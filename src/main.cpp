@@ -6498,7 +6498,7 @@ struct Shell
     int libraryFilter;
     bool libraryOnFilters;
     int storeGameFocus;     // STORE_GAME_FOCUS_*
-    int storeVersionChosen; // the one Install installs - Y picks another (ChooseStoreVersion)
+    int storeVersionChosen; // the one Install installs - the Versions button picks another (ChooseStoreVersion)
     bool storeShotsAsked;   // its screenshots, once its details came
     int storeSimilarScroll; // More like this's first game shown
     float storeGameScroll;  // how far the page has moved up, to show it
@@ -6607,10 +6607,21 @@ static void ShowSidebarPage(Shell &shell, ShellPage page)
         {
             shell.librarySelected = 0;
             shell.libraryScroll = 0;
+            // A game's page belongs to the list it was opened from: another
+            // list shows its grid, not the same game under a new heading.
+            shell.libraryInGame = false;
+            shell.gameFromHome = false;
         }
         shell.page = SHELL_PAGE_LIBRARY;
         shell.libraryFavourites = favourites;
         return;
+    }
+    if (shell.page == SHELL_PAGE_LIBRARY && shell.gameFromHome)
+    {
+        // Opened from Home and left by the sidebar: done with, or coming
+        // back to Games would find the same game where its grid should be.
+        shell.libraryInGame = false;
+        shell.gameFromHome = false;
     }
     shell.page = page;
 }
@@ -6636,6 +6647,9 @@ static void EnterPage(Shell &shell, ShellPage page, bool fromSidebar)
         shell.sidebarFocused = false;
         shell.homeFocus = shell.homeReturnToNav ? HOME_FOCUS_NAV : HOME_FOCUS_RECENTS;
         shell.homeReturnToNav = false;
+        // Games starts on its grid when it's next opened from here, not on
+        // whichever game's page was last left open in it.
+        shell.libraryInGame = false;
         shell.gameFromHome = false;
     }
     else
@@ -9430,12 +9444,15 @@ static StoreGameView MakeStoreGameView(Shell &shell, const Library &lib)
         }
         break;
     }
-    view.buttons[1] = Tr(STR_DLC);
-    view.buttons[2] = Tr(STR_TITLE_UPDATES);
+    // Versions only when there's a choice to make.
+    if (StoreVersionCount() > 1)
+        view.buttons[STORE_GAME_BUTTON_VERSIONS] = Tr(STR_STORE_VERSIONS);
+    view.buttons[STORE_GAME_BUTTON_DLC] = Tr(STR_DLC);
+    view.buttons[STORE_GAME_BUTTON_UPDATES] = Tr(STR_TITLE_UPDATES);
     if (view.indie)
     {
         // Indie games had neither, and Xbox Live's catalog doesn't list them.
-        view.buttonDisabled[1] = view.buttonDisabled[2] = true;
+        view.buttonDisabled[STORE_GAME_BUTTON_DLC] = view.buttonDisabled[STORE_GAME_BUTTON_UPDATES] = true;
         view.loading = false;
         view.description = Tr(STR_INDIE_DESCRIPTION);
 
@@ -9471,7 +9488,7 @@ static StoreGameView MakeStoreGameView(Shell &shell, const Library &lib)
     else if (StoreGameIsXbox())
     {
         // The archive's DLC and title updates are the 360's.
-        view.buttonDisabled[1] = view.buttonDisabled[2] = true;
+        view.buttonDisabled[STORE_GAME_BUTTON_DLC] = view.buttonDisabled[STORE_GAME_BUTTON_UPDATES] = true;
         view.loading = false;
         const bool unlisted = IsUnlistedXboxTitleId(g_storeGame.titleId);
         view.description = Tr(unlisted ? STR_XBOX_UNLISTED_DESCRIPTION : STR_XBOX_DESCRIPTION);
@@ -9544,13 +9561,13 @@ static StoreGameView MakeStoreGameView(Shell &shell, const Library &lib)
         // and screenshots are the real ones - but there's nothing to
         // download, and DLC or a title update without the game is no use.
         view.unavailable = true;
-        view.buttonDisabled[1] = view.buttonDisabled[2] = true;
+        view.buttonDisabled[STORE_GAME_BUTTON_DLC] = view.buttonDisabled[STORE_GAME_BUTTON_UPDATES] = true;
     }
     if (GamePageManages(lib))
-        view.buttons[3] = Tr(STR_STORAGE_MANAGE_SHORT); // else not shown
+        view.buttons[STORE_GAME_BUTTON_MANAGE] = Tr(STR_STORAGE_MANAGE_SHORT); // else not shown
 
     for (int b = 0; b < STORE_GAME_BUTTONS; ++b)
-        g_gameButtonOff[b] = view.buttonDisabled[b];
+        g_gameButtonOff[b] = view.buttonDisabled[b] || view.buttons[b] == NULL; // passed over either way
 
     view.similar = g_similarTiles;
     view.similarCount = g_similarCount;
@@ -9577,12 +9594,13 @@ static bool GamePagePlays(const Shell &shell, const Library &lib)
 static void StepStoreGame(WORD nav, Shell &shell, const Library &lib)
 {
     int &f = shell.storeGameFocus;
-    const int buttons = GamePageManages(lib) ? STORE_GAME_BUTTONS : STORE_GAME_BUTTONS - 1;
+    const int buttons = STORE_GAME_BUTTONS; // the ones not shown are off
 
     if (f < STORE_GAME_FOCUS_SIMILAR)
     {
         // Left and right pass over the greyed-out buttons - an Original Xbox
-        // game's DLC and Title updates - which A can't do anything with.
+        // game's DLC and Title updates - which A can't do anything with, and
+        // the ones not shown: Versions with only one, Manage with nothing in.
         const int b = f - STORE_GAME_FOCUS_BUTTONS;
         if (nav == XINPUT_GAMEPAD_DPAD_LEFT)
         {
@@ -10267,8 +10285,7 @@ static void PublishSidebar(const Shell &shell, const Library &lib)
         sidebar.queueViaPc = job.viaPc;
         break;
     }
-    sidebar.storageUsed = (shell.page == SHELL_PAGE_SETTINGS && shell.settings.section == SETTINGS_SECTION_STORAGE)
-                              ? -1.0f : shell.storage.used;
+    sidebar.storageUsed = shell.page == SHELL_PAGE_SETTINGS ? -1.0f : shell.storage.used; // it has a Storage section
     strncpy(sidebar.storageLabel, shell.storage.label, sizeof(sidebar.storageLabel) - 1);
     sidebar.storageLabel[sizeof(sidebar.storageLabel) - 1] = '\0';
     strncpy(sidebar.storageDetail, shell.storage.detail, sizeof(sidebar.storageDetail) - 1);
@@ -14229,14 +14246,14 @@ static void RenderGamePageFrame(Shell &shell, const Library &lib, UiHint *hints,
             else if (state == STORE_INSTALL_AVAILABLE)
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_INSTALL));
         }
-        else if (f == STORE_GAME_FOCUS_BUTTONS + 1 && !StoreGameIsIndie() && !StoreGameIsXbox())
+        else if (f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_VERSIONS)
+            hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_STORE_VERSIONS));
+        else if (f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_DLC && !StoreGameIsIndie() && !StoreGameIsXbox())
             hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_DLC));
-        else if (f == STORE_GAME_FOCUS_BUTTONS + 2 && !StoreGameIsIndie() && !StoreGameIsXbox())
+        else if (f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_UPDATES && !StoreGameIsIndie() && !StoreGameIsXbox())
             hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_TITLE_UPDATES), TrW(STR_UPDATES));
-        else if (f == STORE_GAME_FOCUS_BUTTONS + 3)
+        else if (f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_MANAGE)
             hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_STORAGE_MANAGE_GAME), TrW(STR_STORAGE_MANAGE_SHORT));
-        if (StoreVersionCount() > 1 && f < STORE_GAME_FOCUS_SIMILAR)
-            hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_STORE_VERSIONS));
         hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_BUTTON_BACK));
     }
 
@@ -15597,12 +15614,9 @@ int main()
         }
         else if (shell.sidebarFocused && shell.page == SHELL_PAGE_SETTINGS)
         {
-            // Settings' own sections, shown as the highlight moves - and down
-            // off the last one, the storage ring.
-            if (input.nav == XINPUT_GAMEPAD_DPAD_DOWN && shell.settings.section == SETTINGS_SECTION_COUNT - 1 &&
-                shell.storage.used >= 0.0f)
-                shell.sidebarOnStorage = true;
-            else if (input.nav == XINPUT_GAMEPAD_DPAD_UP || input.nav == XINPUT_GAMEPAD_DPAD_DOWN)
+            // Settings' own sections, shown as the highlight moves. No storage
+            // ring under them: Settings has its own Storage section.
+            if (input.nav == XINPUT_GAMEPAD_DPAD_UP || input.nav == XINPUT_GAMEPAD_DPAD_DOWN)
                 StepSettingsSection(shell.settings, input.nav == XINPUT_GAMEPAD_DPAD_UP ? -1 : 1, lib, gamesPath);
             else if (pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER))
                 StepSettingsSection(shell.settings, (pressed & XINPUT_GAMEPAD_LEFT_SHOULDER) ? -1 : 1, lib, gamesPath);
@@ -15759,12 +15773,7 @@ int main()
         else if (GamePageOpen(shell))
         {
             const int f = shell.storeGameFocus;
-            if ((pressed & XINPUT_GAMEPAD_Y) && StoreVersionCount() > 1)
-            {
-                ChooseStoreVersion(shell);
-                acted = true;
-            }
-            else if ((pressed & XINPUT_GAMEPAD_B) && shell.page == SHELL_PAGE_LIBRARY)
+            if ((pressed & XINPUT_GAMEPAD_B) && shell.page == SHELL_PAGE_LIBRARY)
             {
                 shell.libraryInGame = false; // back to the library's grid
                 if (shell.gameFromHome)
@@ -15870,7 +15879,13 @@ int main()
                         shell.queueSelected = 0;
                     }
                 }
-                else if ((f == STORE_GAME_FOCUS_BUTTONS + 1 || f == STORE_GAME_FOCUS_BUTTONS + 2) && !StoreGameIsIndie() &&
+                else if (f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_VERSIONS && StoreVersionCount() > 1)
+                {
+                    ChooseStoreVersion(shell);
+                    acted = true;
+                }
+                else if ((f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_DLC ||
+                          f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_UPDATES) && !StoreGameIsIndie() &&
                          !StoreGameIsXbox())
                 {
                     // The library's pickers, open over this page. The version
@@ -15884,7 +15899,7 @@ int main()
                                        sizeof(edition));
                     // Title updates: what's installed first, with the search
                     // a row away.
-                    const bool updates = (f == STORE_GAME_FOCUS_BUTTONS + 2);
+                    const bool updates = (f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_UPDATES);
                     if (updates)
                     {
                         acted = true;
@@ -15901,7 +15916,7 @@ int main()
                         ManageDlc(g_storeGame.titleId, g_storeGame.name, edition, auth);
                     }
                 }
-                else if (f == STORE_GAME_FOCUS_BUTTONS + 3 && GamePageManages(lib))
+                else if (f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_MANAGE && GamePageManages(lib))
                 {
                     // Its parts on every drive, a page over this one.
                     ManageGameStorage(shell, lib, gamesPath, g_storeGame.titleId, g_storeGame.name);
@@ -16533,7 +16548,7 @@ int main()
                         hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_VIEW_IN_THE_QUEUE), TrW(STR_NAV_QUEUE));
                         break;
                     case DISC_TILE_UNREADABLE:
-                        hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_WHY));
+                        hintCount = AddHint(hints, hintCount, UI_BUTTON_A_SHOWN, TrW(STR_WHY));
                         break;
                     default:
                         break;
@@ -16599,7 +16614,7 @@ int main()
                             hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_VIEW_IN_THE_QUEUE), TrW(STR_NAV_QUEUE));
                             break;
                         case DISC_TILE_UNREADABLE:
-                            hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_WHY));
+                            hintCount = AddHint(hints, hintCount, UI_BUTTON_A_SHOWN, TrW(STR_WHY));
                             break;
                         default:
                             break;
@@ -16854,7 +16869,7 @@ int main()
                         // pause - there is nothing to keep and nothing to
                         // carry on from.
                         if (!finished && !IsDiscJobId(sel.id))
-                            hintCount = AddHint(hints, hintCount, UI_BUTTON_A,
+                            hintCount = AddHint(hints, hintCount, UI_BUTTON_A_SHOWN,
                                                 sel.state == QUEUE_PAUSED ? TrW(STR_RESUME) : TrW(STR_PAUSE));
 
                         hintCount = finished ? AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_CLEAR_FROM_LIST), TrW(STR_CLEAR))

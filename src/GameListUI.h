@@ -254,10 +254,15 @@ enum UiButton
     UI_BUTTON_LBRB_NEXT, // LB RB with LB dimmed: on the first page, only RB moves
     UI_BUTTON_LBRB_PREV, // and with RB dimmed, on the last
     UI_BUTTON_LTRT_NEXT, // the same for LT RT
-    UI_BUTTON_LTRT_PREV
+    UI_BUTTON_LTRT_PREV,
+    UI_BUTTON_A_SHOWN    // A, said even so: what it does isn't on the screen
 };
 
-// One button hint in the footer. shortLabel, when non-NULL, is used for every
+// One button hint in the footer. A page's footer leaves out A and B, as the
+// Series X's does: everyone knows A picks and B goes back, and the footer is
+// then only there when a page has more to offer. UI_BUTTON_A_SHOWN is for the
+// rare A that does something nothing on the page says. (Dialogs keep theirs.)
+// shortLabel, when non-NULL, is used for every
 // hint if the full labels don't fit the width of the page - which happens on
 // a 640x480 screen, where the page beside the sidebar is narrow.
 struct UiHint
@@ -817,15 +822,19 @@ void RenderStoreLetterFrame(StoreLetterView &view, const UiHint *hints, int hint
 // A game's page: its wallpaper across the top, the box, the catalog's
 // details, its buttons, the synopsis and screenshots - and under them, More
 // like this, a row of games that scrolls sideways. Its versions are a
-// dialog main.cpp opens over the page (Y).
+// dialog main.cpp opens over the page, from its Versions button.
 //
-// focus: STORE_GAME_FOCUS_BUTTONS + 0..3 is a button, STORE_GAME_FOCUS_SIMILAR
-// + i a game in the row. similarScroll is the row's first game shown, and
-// scroll how far the page has moved up to show it.
-// The Render call keeps what's focused on screen. The buttons are Install,
-// Find DLC, Title updates and Uninstall; a NULL one isn't shown, and only
-// the last may be - Uninstall, while there's nothing installed to remove.
-#define STORE_GAME_BUTTONS        4
+// focus: STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_* is a button,
+// STORE_GAME_FOCUS_SIMILAR + i a game in the row. similarScroll is the row's
+// first game shown, and scroll how far the page has moved up to show it.
+// The Render call keeps what's focused on screen. A NULL button isn't shown:
+// Versions while there's only one, Manage while nothing is installed.
+#define STORE_GAME_BUTTON_INSTALL  0
+#define STORE_GAME_BUTTON_VERSIONS 1
+#define STORE_GAME_BUTTON_DLC      2
+#define STORE_GAME_BUTTON_UPDATES  3
+#define STORE_GAME_BUTTON_MANAGE   4
+#define STORE_GAME_BUTTONS        5
 #define STORE_GAME_FOCUS_BUTTONS  0
 #define STORE_GAME_FOCUS_SIMILAR  STORE_GAME_BUTTONS
 #define STORE_SIMILAR_MAX         24

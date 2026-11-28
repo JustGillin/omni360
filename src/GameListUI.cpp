@@ -2898,6 +2898,7 @@ static int SpriteForButton(UiButton button)
     switch (button)
     {
     case UI_BUTTON_A:     return BUTTON_SPRITE_A;
+    case UI_BUTTON_A_SHOWN: return BUTTON_SPRITE_A;
     case UI_BUTTON_B:     return BUTTON_SPRITE_B;
     case UI_BUTTON_X:     return BUTTON_SPRITE_X;
     case UI_BUTTON_Y:     return BUTTON_SPRITE_Y;
@@ -2915,32 +2916,39 @@ static int SpriteForButton(UiButton button)
 }
 
 // Fills out[] from hints and lays it out at the foot of the page, right
-// aligned. Tries the full labels first and falls back to the short ones, all
+// aligned, without A and B (see UiHint). Tries the full labels first and falls back to the short ones, all
 // together, if they don't fit - mixing the two would read as inconsistent.
 static int LayoutFooter(const UiHint *hints, int hintCount, ButtonHint *out)
 {
     if (hints == NULL || hintCount <= 0)
         return 0;
-    if (hintCount > MAX_FOOTER_HINTS)
-        hintCount = MAX_FOOTER_HINTS;
-
-    for (int i = 0; i < hintCount; ++i)
+    UiHint shown[MAX_FOOTER_HINTS];
+    int count = 0;
+    for (int i = 0; i < hintCount && count < MAX_FOOTER_HINTS; ++i)
     {
-        out[i].sprite = SpriteForButton(hints[i].button);
-        out[i].label = hints[i].label;
+        if (hints[i].button != UI_BUTTON_A && hints[i].button != UI_BUTTON_B)
+            shown[count++] = hints[i];
+    }
+    if (count == 0)
+        return 0;
+
+    for (int i = 0; i < count; ++i)
+    {
+        out[i].sprite = SpriteForButton(shown[i].button);
+        out[i].label = shown[i].label;
     }
 
-    if (LayoutButtonHints(out, hintCount, g_M.contentX) > g_M.contentW)
+    if (LayoutButtonHints(out, count, g_M.contentX) > g_M.contentW)
     {
-        for (int i = 0; i < hintCount; ++i)
+        for (int i = 0; i < count; ++i)
         {
-            if (hints[i].shortLabel != NULL)
-                out[i].label = hints[i].shortLabel;
+            if (shown[i].shortLabel != NULL)
+                out[i].label = shown[i].shortLabel;
         }
     }
 
-    LayoutButtonHintsRight(out, hintCount);
-    return hintCount;
+    LayoutButtonHintsRight(out, count);
+    return count;
 }
 
 // ---------------------------------------------------------------------------
