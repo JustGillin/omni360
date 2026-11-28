@@ -2409,6 +2409,52 @@ static void DrawButtonHintText(const ButtonHint *hints, int count, float centerY
         TextMid(BusyRight() - BusyWidth() + S(34.0f), BusyCenterY(), 0.7f, COL_TEXT2, g_busyLabel);
 }
 
+static void DrawBusyText()
+{
+    if (BusyShown())
+        TextMid(BusyRight() - BusyWidth() + S(34.0f), BusyCenterY(), 0.7f, COL_TEXT2, g_busyLabel);
+}
+
+// The footer as the Series X draws it: over the page rather than under it, on
+// a dark plate, so the page can run to the foot of the screen. LayoutFooter
+// keeps the page's hints here and EndFrame draws them, last, with quads and
+// text of their own - nothing of the page's lands on top. With no hints
+// there's nothing at all.
+#define MAX_FLOATING_HINTS 8
+static ButtonHint g_floatHints[MAX_FLOATING_HINTS];
+static int g_floatHintCount = 0;
+
+static void DrawFloatingFooter()
+{
+    const int count = g_floatHintCount;
+    g_floatHintCount = 0; // a frame without LayoutFooter - a dialog's - has none
+    if (count <= 0)
+        return;
+    const ButtonHint *hints = g_floatHints;
+
+    ClearClip();
+    const float padX = S(20.0f);
+    const float h = HintBadgeHeight() + S(18.0f);
+    const float x0 = hints[0].badgeX - padX;
+    const float x1 = g_M.contentX + g_M.contentW + padX; // LayoutButtonHintsRight ends the last label here
+    const float y0 = g_M.footerY - h * 0.5f;
+    // Grey rather than black, so it shows on the dark pages as well as the
+    // light ones; white on it whatever the theme. The theme's corners, as
+    // every other card has.
+    FillRound(x0, y0, x1 - x0, h, g_M.radius, 0xF22B2B2B);
+    for (int i = 0; i < count; ++i)
+        DrawButtonSprite(hints[i].sprite, hints[i].badgeX, g_M.footerY);
+
+    g_UiFont.Begin();
+    const float labelScale = HINT_LABEL_SCALE * g_M.textScale;
+    g_UiFont.SetBold(false);
+    g_UiFont.SetScaleFactors(labelScale, labelScale);
+    for (int i = 0; i < count; ++i)
+        g_UiFont.DrawText(hints[i].labelX, TextTopForCenter(g_M.footerY, labelScale), 0xFFFFFFFF, hints[i].label);
+    g_UiFont.SetScaleFactors(1.0f, 1.0f);
+    g_UiFont.End();
+}
+
 // Full-screen wash, drawn first every frame: lightest at the top, settling to
 // the background colour seven tenths of the way down.
 static void DrawBackground()
@@ -2651,6 +2697,13 @@ static float StorageRingSize()
 
 // Its centre: level with the footer's hints, nudged up so the ring stays
 // inside the title-safe area.
+// Where a page's content ends: the foot of the title-safe area. The footer's
+// hints float over it rather than taking a strip of their own.
+static float PageBottom()
+{
+    return g_M.screenH - g_M.safeY;
+}
+
 static float StorageCenterY()
 {
     return g_M.footerY - S(8.0f);
@@ -2948,6 +3001,9 @@ static int LayoutFooter(const UiHint *hints, int hintCount, ButtonHint *out)
     }
 
     LayoutButtonHintsRight(out, count);
+    for (int i = 0; i < count; ++i)
+        g_floatHints[i] = out[i];
+    g_floatHintCount = count; // drawn by EndFrame, over the page
     return count;
 }
 
@@ -4628,8 +4684,11 @@ static void DrawShellPopup()
     g_UiFont.End();
 }
 
+static void DrawFloatingFooter();
+
 static void EndFrame()
 {
+    DrawFloatingFooter();
     DrawPageFade();
 
     if (g_popupShown)
@@ -4830,7 +4889,9 @@ static LibraryLayout ComputeLibraryLayout(const LibraryPageView &view)
     L.filtersH = S(42.0f);
     L.bannerY = g_M.listYTitleOnly + (L.showFilters ? L.filtersH + S(18.0f) : 0.0f);
     L.top = L.bannerY + (L.showBanner ? L.bannerH + S(18.0f) : 0.0f);
-    L.bottom = g_M.footerY - S(30.0f);
+    // To the foot of the title-safe area: the footer floats over the grid,
+    // and the row past the last whole one peeks out under it.
+    L.bottom = PageBottom();
 
     L.fullRows = (int)((L.bottom - L.top + L.gap) / L.pitch);
     if (L.fullRows < 1) L.fullRows = 1;
@@ -5299,7 +5360,7 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
     if (items.count == 0)
         FillRound(g_M.contentX, L.top, g_M.contentW, S(150.0f), r, COL_SURFACE);
 
-    DrawButtonHintShapes(footer, footerCount, g_M.footerY);
+    DrawBusyShapes();
     DrawHeaderQuads(showToast);
 
     // --- Pass 2: all text, one Begin/End ---
@@ -5309,7 +5370,7 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
 
     DrawHeaderText(view.heading != NULL ? view.heading : Tr(STR_NAV_GAMES), NULL, showToast); // the sidebar has the count
 
-    DrawButtonHintText(footer, footerCount, g_M.footerY);
+    DrawBusyText();
 
     if (L.showFilters)
         DrawLibraryFilters(view, L, true);
@@ -6711,7 +6772,7 @@ static float ListRowGap()
 
 static int ListVisibleRows()
 {
-    int rows = (int)((g_M.footerY - S(30.0f) - g_M.listY + ListRowGap()) / ListRowHeight());
+    int rows = (int)((PageBottom() - g_M.listY + ListRowGap()) / ListRowHeight());
     return (rows < 1) ? 1 : rows;
 }
 
@@ -6825,7 +6886,7 @@ void RenderListFrame(ListPageView &view, const UiHint *hints, int hintCount)
     if (showScroll)
         DrawScrollbar(g_M.listY, ListVisibleRows() * rowH - ListRowGap(), count, visibleRows, scrollOffset);
 
-    DrawButtonHintShapes(footer, footerCount, g_M.footerY);
+    DrawBusyShapes(); // the hints float over the page: EndFrame
     DrawHeaderQuads(showToast);
 
     // --- Pass 2: all text, one Begin/End ---
@@ -6857,7 +6918,7 @@ void RenderListFrame(ListPageView &view, const UiHint *hints, int hintCount)
     }
     DrawHeaderText(view.heading, sub, showToast);
 
-    DrawButtonHintText(footer, footerCount, g_M.footerY);
+    DrawBusyText();
 
     const float textX = g_M.contentX + S(26.0f);
     const float textMaxW = (g_M.contentX + plateW) - textX - S(20.0f);
@@ -7169,14 +7230,14 @@ void RenderSettingsFrame(SettingsPageView &view, const UiHint *hints, int hintCo
         }
     }
     DrawScrollbarRange(L.top, L.viewH, L.viewH, L.most, view.scroll);
-    DrawButtonHintShapes(footer, footerCount, g_M.footerY);
+    DrawBusyShapes(); // the hints float over the page: EndFrame
     DrawHeaderQuads(showToast);
 
     // --- Pass 2: all text, one Begin/End ---
     g_UiFont.Begin();
     DrawSidebarText(g_sidebar.focused);
     DrawHeaderText(view.title != NULL ? view.title : Tr(STR_NAV_SETTINGS), view.subtitle, showToast);
-    DrawButtonHintText(footer, footerCount, g_M.footerY);
+    DrawBusyText();
 
     const char *help = NULL;
     for (int i = 0; i < count; ++i)
@@ -7269,9 +7330,9 @@ void RenderPlaceholderFrame(const char *heading, const char *message, const char
         return;
 
     ButtonHint footer[MAX_FOOTER_HINTS];
-    int footerCount = LayoutFooter(hints, hintCount, footer);
+    LayoutFooter(hints, hintCount, footer); // floated over the page by EndFrame
 
-    RenderStatusFrameInternal(heading, message, detailLine, footer, footerCount, true);
+    RenderStatusFrameInternal(heading, message, detailLine, NULL, 0, true);
 }
 
 // ---------------------------------------------------------------------------
@@ -8160,7 +8221,7 @@ static WallpaperGridLayout LayOutWallpaperGrid()
     L.filtersY = g_M.listYTitleOnly;
     L.filtersH = S(44.0f);
     L.top = L.filtersY + L.filtersH + S(22.0f);
-    L.bottom = g_M.footerY - S(30.0f);
+    L.bottom = PageBottom();
     L.tileW = (g_M.contentW - ScrollGutter() - (L.cols - 1) * L.gap) / (float)L.cols;
     L.tileH = L.tileW * 9.0f / 16.0f;
     L.rows = (int)((L.bottom - L.top + L.gap) / (L.tileH + L.gap));
@@ -8302,7 +8363,7 @@ void RenderWallpaperFrame(WallpaperPageView &view, const UiHint *hints, int hint
     if (totalRows > L.rows)
         DrawScrollbar(L.top, L.rows * (L.tileH + L.gap) - L.gap, totalRows, L.rows, view.scroll);
 
-    DrawButtonHintShapes(footer, footerCount, g_M.footerY);
+    DrawBusyShapes(); // the hints float over the page: EndFrame
     DrawHeaderQuads(showToast);
 
     // --- Pass 2: text ---
@@ -8310,7 +8371,7 @@ void RenderWallpaperFrame(WallpaperPageView &view, const UiHint *hints, int hint
 
     DrawSidebarText(false);
     DrawHeaderText(view.title, NULL, showToast);
-    DrawButtonHintText(footer, footerCount, g_M.footerY);
+    DrawBusyText();
 
     for (int i = 0; i < view.filterCount && i < 8; ++i)
         TextMid(fx[i] + fw[i] * 0.5f, L.filtersY + L.filtersH * 0.5f, FILTER_LABEL_SIZE,
@@ -8559,7 +8620,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
                   plainLight ? COL_SURFACE : 0x8C000000);
     }
 
-    DrawButtonHintShapes(footer, footerCount, g_M.footerY);
+    DrawBusyShapes(); // the hints float over the page: EndFrame
     if (showToast)
         DrawToastQuads();
     else if (view.clock != NULL)
@@ -8655,7 +8716,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
             TextMid(g_M.screenW * 0.5f, centerY + S(18.0f), 0.8f, COL_DIM, view.emptyHint, ATGFONT_CENTER_X);
     }
 
-    DrawButtonHintText(footer, footerCount, g_M.footerY);
+    DrawBusyText();
 
     g_UiFont.SetBold(false);
     g_UiFont.SetScaleFactors(1.0f, 1.0f);
@@ -8871,7 +8932,7 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
 
     // The page between the header and the footer, which it scrolls inside.
     const float clipTop = g_M.listYTitleOnly - S(6.0f);
-    const float clipBottom = g_M.footerY - S(30.0f);
+    const float clipBottom = PageBottom();
 
     // Scrolled just far enough to show every letter while one has focus, or
     // the focused row of games, and back to the top otherwise - eased, so
@@ -9180,7 +9241,7 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
 
     ClearClip();
 
-    DrawButtonHintShapes(footer, footerCount, g_M.footerY);
+    DrawBusyShapes(); // the hints float over the page: EndFrame
     DrawHeaderQuads(showToast);
     g_pd3dDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
 
@@ -9189,7 +9250,7 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
 
     DrawSidebarText(g_sidebar.focused);
     DrawHeaderText(Tr(STR_NAV_STORE), NULL, showToast);
-    DrawButtonHintText(footer, footerCount, g_M.footerY);
+    DrawBusyText();
 
     // Only lines wholly inside the page: text can't be cut part way.
     SetClip(0.0f, clipTop, g_M.screenW, clipBottom - clipTop);
@@ -9411,7 +9472,7 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
             view.letterFocus = STORE_LETTER_COUNT - 1;
     }
     const float clipTop = g_M.listY - S(6.0f);
-    const float clipBottom = g_M.footerY - S(30.0f);
+    const float clipBottom = PageBottom();
 
     const int rowCount = view.rowCount < STORE_ROWS_MAX ? view.rowCount : STORE_ROWS_MAX;
     if (view.focusRow > rowCount - 1) view.focusRow = rowCount - 1;
@@ -9558,7 +9619,7 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
 
     ClearClip();
 
-    DrawButtonHintShapes(footer, footerCount, g_M.footerY);
+    DrawBusyShapes(); // the hints float over the page: EndFrame
     DrawHeaderQuads(showToast);
     g_pd3dDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
 
@@ -9567,7 +9628,7 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
 
     DrawSidebarText(g_sidebar.focused);
     DrawHeaderText(view.title, view.subtitle, showToast);
-    DrawButtonHintText(footer, footerCount, g_M.footerY);
+    DrawBusyText();
 
     // Each row's name, and a tile's under its focus - or on its tile, where
     // there's no cover to show.
@@ -9719,7 +9780,7 @@ void RenderStoreSectionFrame(StoreSectionView &view, const UiHint *hints, int hi
             FocusRing(x, y, L.cell, L.cell, g_M.radius);
     }
 
-    DrawButtonHintShapes(footer, footerCount, g_M.footerY);
+    DrawBusyShapes(); // the hints float over the page: EndFrame
     DrawHeaderQuads(showToast);
     g_pd3dDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
 
@@ -9728,7 +9789,7 @@ void RenderStoreSectionFrame(StoreSectionView &view, const UiHint *hints, int hi
 
     DrawSidebarText(g_sidebar.focused);
     DrawHeaderText(view.title, view.subtitle, showToast);
-    DrawButtonHintText(footer, footerCount, g_M.footerY);
+    DrawBusyText();
 
     Text(g_M.contentX, L.azLabelY, 0.95f, COL_TEXT, Tr(STR_STORE_A_TO_Z), 0, 0.0f, true);
 
@@ -9845,7 +9906,7 @@ static StoreGridLayout LayOutStoreGrid()
     L.tile = (g_M.contentW - (L.cols - 1) * L.gap) / (float)L.cols;
     L.pitch = L.tile + L.gap;
     L.top = g_M.listY;
-    L.bottom = g_M.footerY - S(30.0f);
+    L.bottom = PageBottom();
     L.fullRows = (int)((L.bottom - L.top + L.gap) / L.pitch);
     if (L.fullRows < 1) L.fullRows = 1;
     return L;
@@ -10141,7 +10202,7 @@ void RenderStoreLetterFrame(StoreLetterView &view, const UiHint *hints, int hint
     if (view.panel != NULL)
         DrawFilterPanelQuads(*view.panel);
 
-    DrawButtonHintShapes(footer, footerCount, g_M.footerY);
+    DrawBusyShapes(); // the hints float over the page: EndFrame
     DrawHeaderQuads(showToast);
 
     // --- Pass 2: all text, one Begin/End ---
@@ -10187,7 +10248,7 @@ void RenderStoreLetterFrame(StoreLetterView &view, const UiHint *hints, int hint
     DrawHeaderText(view.title != NULL ? view.title : title, subtitle, showToast,
                    view.panel != NULL ? textRight - S(24.0f) : 0.0f);
 
-    DrawButtonHintText(footer, footerCount, g_M.footerY);
+    DrawBusyText();
 
     // A tile with no cover has its name written on it, wrapped; one with a
     // cover shows its name only when focused, as the library does.
@@ -10460,7 +10521,7 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
     // The page between the top and the footer, which it scrolls inside: up
     // just far enough to show More like this while a game in it has focus,
     // and back to the top otherwise - eased, as the Store's front page.
-    const float clipBottom = g_M.footerY - S(30.0f);
+    const float clipBottom = PageBottom();
     float target = 0.0f;
     // Room under it for the focused one's growth and ring.
     if (focusSimilar >= 0 && L.similarY + L.similarTile > clipBottom - S(9.0f))
@@ -10658,14 +10719,14 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
         DrawScrollbarRange(trackY, clipBottom - trackY, clipBottom - trackY, scrollMost, view.scroll);
     }
 
-    DrawButtonHintShapes(footer, footerCount, g_M.footerY);
+    DrawBusyShapes(); // the hints float over the page: EndFrame
     DrawHeaderQuads(showToast);
 
     // --- Pass 2: all text, one Begin/End ---
     g_UiFont.Begin();
 
     DrawSidebarText(g_sidebar.focused);
-    DrawButtonHintText(footer, footerCount, g_M.footerY);
+    DrawBusyText();
     DrawHeaderText("", NULL, showToast); // the clock, or a popup - the game's name is the page's title
 
     // Only lines wholly inside the page: text can't be cut part way.
@@ -10878,7 +10939,7 @@ void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount)
 
     const float bandH = (recentCount > 0) ? QueueRecentBandH() : 0.0f;
     const float listTop = g_M.listY + noticeH + noticeGap + bandH;
-    const float listBottom = g_M.footerY - S(30.0f);
+    const float listBottom = PageBottom();
 
     int visibleRows = (int)((listBottom - listTop + QueueRowGap()) / rowH);
     if (visibleRows < 1) visibleRows = 1;
@@ -11040,7 +11101,7 @@ void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount)
             FocusRing(x, recentY, recTile, recTile, R(4.0f));
     }
 
-    DrawButtonHintShapes(footer, footerCount, g_M.footerY);
+    DrawBusyShapes(); // the hints float over the page: EndFrame
     DrawHeaderQuads(showToast);
 
     // --- Pass 2: all text, one Begin/End ---
@@ -11091,7 +11152,7 @@ void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount)
         TextFit(g_M.contentX + S(22.0f), g_M.listY + S(11.0f), 0.8f, COL_TEXT, notice,
                 g_M.contentW - S(44.0f));
 
-    DrawButtonHintText(footer, footerCount, g_M.footerY);
+    DrawBusyText();
 
     for (int row = 0; row < visibleRows; ++row)
     {
@@ -11231,7 +11292,7 @@ static StorageLayout LayOutStorage(int driveCount, int actionCount)
     // actions join the column.
     if (actionCount > 0)
     {
-        const float fit = (g_M.footerY - S(30.0f) - l.top - l.actionGap * (actionCount - 1)) / actionCount;
+        const float fit = (PageBottom() - l.top - l.actionGap * (actionCount - 1)) / actionCount;
         if (fit < l.actionRowH)
             l.actionRowH = fit;
     }
@@ -11241,7 +11302,7 @@ static StorageLayout LayOutStorage(int driveCount, int actionCount)
     l.drivesW = g_M.contentX + g_M.contentW - l.drivesX;
     l.cardGap = S(16.0f);
 
-    const float room = g_M.footerY - S(30.0f) - l.top;
+    const float room = PageBottom() - l.top;
     const int n = driveCount > 0 ? driveCount : 1;
     l.cardH = (room - l.cardGap * (n - 1)) / n;
     if (l.cardH > S(176.0f))
@@ -11379,7 +11440,7 @@ void RenderStorageFrame(StoragePageView &view, const UiHint *hints, int hintCoun
         }
     }
 
-    DrawButtonHintShapes(footer, footerCount, g_M.footerY);
+    DrawBusyShapes(); // the hints float over the page: EndFrame
     DrawHeaderQuads(showToast);
 
     // --- Pass 2: text ---
@@ -11388,7 +11449,7 @@ void RenderStorageFrame(StoragePageView &view, const UiHint *hints, int hintCoun
     if (g_sidebar.shown)
         DrawSidebarText(g_sidebar.focused);
     DrawHeaderText(Tr(STR_STORAGE_TITLE), view.subtitle, showToast);
-    DrawButtonHintText(footer, footerCount, g_M.footerY);
+    DrawBusyText();
 
     for (int i = 0; i < actionCount; ++i)
     {
@@ -11517,7 +11578,7 @@ void RenderStorageListFrame(StorageListView &view, const UiHint *hints, int hint
     const float rowH = StorageListRowH() + StorageListGap();
     const float plateH = StorageListRowH();
     const float listTop = g_M.listY;
-    const float listBottom = g_M.footerY - S(30.0f);
+    const float listBottom = PageBottom();
     const float panelW = g_M.contentW * 0.27f;
     const float listW = g_M.contentW - panelW - S(28.0f);
     const float panelX = g_M.contentX + listW + S(28.0f);
@@ -11590,7 +11651,7 @@ void RenderStorageListFrame(StorageListView &view, const UiHint *hints, int hint
     const float panelH = listBottom - listTop;
     FillRound(panelX, listTop, panelW, panelH, g_M.radius, COL_SURFACE);
 
-    DrawButtonHintShapes(footer, footerCount, g_M.footerY);
+    DrawBusyShapes(); // the hints float over the page: EndFrame
     DrawHeaderQuads(showToast);
 
     // --- Pass 2: text ---
@@ -11600,7 +11661,7 @@ void RenderStorageListFrame(StorageListView &view, const UiHint *hints, int hint
     // over a game's page, with the library's.
     DrawSidebarText(g_sidebar.focused);
     DrawHeaderText(view.title, view.subtitle, showToast);
-    DrawButtonHintText(footer, footerCount, g_M.footerY);
+    DrawBusyText();
 
     if (count == 0 && view.emptyLine != NULL)
         TextFit(g_M.contentX, listTop + S(8.0f), 0.85f, COL_TEXT2, view.emptyLine, listW);
@@ -11665,7 +11726,7 @@ int FilesVisibleRows()
     if (!g_Initialized)
         return 8;
     const float top = g_M.listY + FilesPathH() + S(10.0f);
-    const float bottom = g_M.footerY - S(30.0f);
+    const float bottom = PageBottom();
     const int rows = (int)((bottom - top + FilesRowGap()) / (FilesRowH() + FilesRowGap()));
     return rows > 1 ? rows : 1;
 }
@@ -11746,13 +11807,13 @@ void RenderFilesFrame(FilesPageView &view, const UiHint *hints, int hintCount)
             g_M.contentW = saveW;
         }
     }
-    DrawButtonHintShapes(footer, footerCount, g_M.footerY);
+    DrawBusyShapes(); // the hints float over the page: EndFrame
     DrawHeaderQuads(showToast);
 
     // --- Pass 2: text ---
     g_UiFont.Begin();
     DrawHeaderText(view.title, view.subtitle, showToast);
-    DrawButtonHintText(footer, footerCount, g_M.footerY);
+    DrawBusyText();
 
     for (int p = 0; p < 2; ++p)
     {
