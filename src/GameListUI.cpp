@@ -10976,6 +10976,7 @@ void ShowScreenshotsUI(unsigned long titleId, const int *screenshots, int count,
     if (count > STORE_GAME_SHOTS)
         count = STORE_GAME_SHOTS;
     int at = start < 0 ? 0 : start >= count ? count - 1 : start;
+    int asked = -1; // the one whose full size has been asked for
 
     ResyncUiInput();
     for (;;)
@@ -11004,9 +11005,22 @@ void ShowScreenshotsUI(unsigned long titleId, const int *screenshots, int count,
             w = h * 16.0f / 9.0f;
         }
         const float x = (g_M.screenW - w) * 0.5f, y = (g_M.screenH - h) * 0.5f;
-        const StoreArtTexture *shot = StoreArtFor(titleId, STORE_ART_SCREEN + screenshots[at]);
-        if (shot != NULL)
-            CoverWithArt(shot, x, y, w, h, WithAlpha(0xFFFFFFFF, ArtFade(shot->texture)));
+        // Its full size, from the file the page's half-size one came from:
+        // the half-size one until it's in.
+        if (asked != at)
+        {
+            RequestStoreArt(titleId, STORE_ART_SCREEN_FULL + screenshots[at]);
+            asked = at;
+        }
+        // The half-size one under it, so the sharp one fades in over it
+        // rather than over black.
+        const StoreArtTexture *half = StoreArtFor(titleId, STORE_ART_SCREEN + screenshots[at]);
+        const StoreArtTexture *full = StoreArtFor(titleId, STORE_ART_SCREEN_FULL + screenshots[at]);
+        const float fullFade = full != NULL ? ArtFade(full->texture) : 0.0f;
+        if (half != NULL && fullFade < 1.0f)
+            CoverWithArt(half, x, y, w, h, WithAlpha(0xFFFFFFFF, ArtFade(half->texture)));
+        if (full != NULL)
+            CoverWithArt(full, x, y, w, h, WithAlpha(0xFFFFFFFF, fullFade));
 
         // Which one, as dots along the foot: the current one white.
         if (count > 1)

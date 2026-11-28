@@ -281,6 +281,8 @@ static unsigned char *FetchLaunchBoxBackground(unsigned long titleId, const char
 // NULL if there's nothing to show.
 static unsigned char *LoadArt(unsigned long titleId, StoreArtKind kind, unsigned long *outSize)
 {
+    if (kind >= STORE_ART_SCREEN_FULL)
+        kind -= STORE_ART_SCREEN_FULL - STORE_ART_SCREEN; // the same file; only its decoding differs
     char path[64], marker[64], file[32];
     CachePath(titleId, kind, "jpg", path, sizeof(path));
     CachePath(titleId, kind, "none", marker, sizeof(marker));
@@ -641,7 +643,9 @@ static void DiscardStoreArt(unsigned long titleId, StoreArtKind kind)
 static unsigned long *DecodeArt(unsigned long titleId, StoreArtKind kind, const unsigned char *bytes,
                                 unsigned long size, int *outW, int *outH)
 {
-    const bool screenshot = (kind >= STORE_ART_SCREEN);
+    const bool screenshot = (kind >= STORE_ART_SCREEN && kind < STORE_ART_SCREEN_FULL); // halved
+    // A full-size one is for the whole screen: scaled, as a wallpaper is, only
+    // if it's bigger than that.
     const double started = ImageTimerMs();
     int w = 0, h = 0;
     unsigned long *pixels = DecodeImageToArgb(bytes, size, &w, &h);

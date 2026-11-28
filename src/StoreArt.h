@@ -31,6 +31,9 @@
 typedef int StoreArtKind;
 #define STORE_ART_BACKGROUND 0
 #define STORE_ART_SCREEN     100
+// The same screenshot at its own size, for the full-screen viewer - the page's
+// are halved. Read from the same saved file.
+#define STORE_ART_SCREEN_FULL 200
 #define STORE_MAX_SCREENSHOTS 4
 
 // False if the thread couldn't be created; art then never arrives.
