@@ -146,6 +146,8 @@ PLAYERS_HAVE_REPORTED = Players have reported: {1}
 STORE_NO_ENTRY_NO_FILE = The Xbox Live catalog has no entry for this game, so there's no synopsis or screenshots - and nobody has uploaded it, so there's nothing to install.
 STORE_NO_ENTRY = The Xbox Live catalog has no entry for this game, so there's no synopsis or screenshots. It can still be installed.
 STORE_MORE_LIKE_THIS = More like this
+STORE_SCREENSHOTS = Screenshots
+STORE_ABOUT = About
 
 # ---- Queue
 QUEUE_TO_DO = {1} to do

@@ -819,14 +819,17 @@ int StoreLetterVisibleRows();
 
 void RenderStoreLetterFrame(StoreLetterView &view, const UiHint *hints, int hintCount);
 
-// A game's page: its wallpaper across the top, the box, the catalog's
-// details, its buttons, the synopsis and screenshots - and under them, More
-// like this, a row of games that scrolls sideways. Its versions are a
-// dialog main.cpp opens over the page, from its Versions button.
+// A game's page: its wallpaper filling the screen, with the box, the
+// catalog's details and its buttons along the foot of it. Down from there,
+// each under a heading: Screenshots (one row), About (the synopsis), and More
+// like this, a row of games that scrolls sideways. Its versions are a dialog
+// main.cpp opens over the page, from its Versions button.
 //
 // focus: STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_* is a button,
-// STORE_GAME_FOCUS_SIMILAR + i a game in the row. similarScroll is the row's
-// first game shown, and scroll how far the page has moved up to show it.
+// STORE_GAME_FOCUS_SHOTS + i a screenshot, STORE_GAME_FOCUS_ABOUT the
+// synopsis, STORE_GAME_FOCUS_SIMILAR + i a game in the row. similarScroll is
+// the row's first game shown, and scroll how far the page has moved up to
+// show what has focus.
 // The Render call keeps what's focused on screen. A NULL button isn't shown:
 // Versions while there's only one, Manage while nothing is installed.
 #define STORE_GAME_BUTTON_INSTALL  0
@@ -835,8 +838,11 @@ void RenderStoreLetterFrame(StoreLetterView &view, const UiHint *hints, int hint
 #define STORE_GAME_BUTTON_UPDATES  3
 #define STORE_GAME_BUTTON_MANAGE   4
 #define STORE_GAME_BUTTONS        5
+#define STORE_GAME_SHOTS          4 // StoreArt.h's STORE_MAX_SCREENSHOTS
 #define STORE_GAME_FOCUS_BUTTONS  0
-#define STORE_GAME_FOCUS_SIMILAR  STORE_GAME_BUTTONS
+#define STORE_GAME_FOCUS_SHOTS    STORE_GAME_BUTTONS
+#define STORE_GAME_FOCUS_ABOUT    (STORE_GAME_FOCUS_SHOTS + STORE_GAME_SHOTS)
+#define STORE_GAME_FOCUS_SIMILAR  (STORE_GAME_FOCUS_ABOUT + 1)
 #define STORE_SIMILAR_MAX         24
 
 struct StoreVersionView
@@ -898,6 +904,11 @@ struct StoreGameView
 };
 
 void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCount);
+
+// A game page's screenshots, one at a time over the whole screen, from
+// start: left and right go through them, B goes back to the page. Its own
+// loop, as the dialogs are.
+void ShowScreenshotsUI(unsigned long titleId, const int *screenshots, int count, int start);
 
 // A page with nothing to choose on it - a heading and a line or two of text.
 // For Store, which is a placeholder, and Queue while nothing is downloading.

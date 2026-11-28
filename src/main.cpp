@@ -9317,6 +9317,14 @@ static bool ExitMenu()
 // Which of the game page's buttons were greyed out when it was last built.
 static bool g_gameButtonOff[STORE_GAME_BUTTONS];
 
+// The page's sections, as last drawn: what up and down can stop on, and what
+// A opens - the screenshots full screen, the synopsis whole.
+static int g_gameShotCount = 0;
+static int g_gameShots[STORE_GAME_SHOTS];
+static unsigned long g_gameShotsKey = 0;
+static bool g_gameHasAbout = false;
+static char g_gameAbout[2048];
+
 // Up whenever a game's trainer or what it starts with changes, so the "Trainer
 // on" marks are worked out again rather than read from disk every frame.
 static int g_trainerChoices = 0;
@@ -9569,6 +9577,24 @@ static StoreGameView MakeStoreGameView(Shell &shell, const Library &lib)
     for (int b = 0; b < STORE_GAME_BUTTONS; ++b)
         g_gameButtonOff[b] = view.buttonDisabled[b] || view.buttons[b] == NULL; // passed over either way
 
+    // As RenderStoreGameFrame draws them: nothing below the details while
+    // they load.
+    g_gameShotCount = 0;
+    if (!view.loading && view.screenshots != NULL)
+    {
+        for (int i = 0; i < view.screenshotCount && i < STORE_GAME_SHOTS; ++i)
+            g_gameShots[g_gameShotCount++] = view.screenshots[i];
+    }
+    g_gameShotsKey = view.titleId;
+    g_gameHasAbout = !view.loading;
+    {
+        const char *text = (view.description != NULL && view.description[0] != '\0')
+                               ? view.description
+                               : Tr(view.unavailable ? STR_STORE_NO_ENTRY_NO_FILE : STR_STORE_NO_ENTRY);
+        strncpy(g_gameAbout, text, sizeof(g_gameAbout) - 1);
+        g_gameAbout[sizeof(g_gameAbout) - 1] = '\0';
+    }
+
     view.similar = g_similarTiles;
     view.similarCount = g_similarCount;
     view.similarScroll = shell.storeSimilarScroll;
@@ -9596,7 +9622,36 @@ static void StepStoreGame(WORD nav, Shell &shell, const Library &lib)
     int &f = shell.storeGameFocus;
     const int buttons = STORE_GAME_BUTTONS; // the ones not shown are off
 
-    if (f < STORE_GAME_FOCUS_SIMILAR)
+    // The sections top to bottom, each one stop for up and down: the
+    // buttons, the screenshots, About, More like this - those there are.
+    enum { SEC_BUTTONS, SEC_SHOTS, SEC_ABOUT, SEC_SIMILAR, SEC_COUNT };
+    const bool there[SEC_COUNT] = { true, g_gameShotCount > 0, g_gameHasAbout, g_similarCount > 0 };
+    const int section = f >= STORE_GAME_FOCUS_SIMILAR ? SEC_SIMILAR
+                      : f == STORE_GAME_FOCUS_ABOUT  ? SEC_ABOUT
+                      : f >= STORE_GAME_FOCUS_SHOTS  ? SEC_SHOTS
+                                                     : SEC_BUTTONS;
+
+    if (nav == XINPUT_GAMEPAD_DPAD_UP || nav == XINPUT_GAMEPAD_DPAD_DOWN)
+    {
+        const int step = (nav == XINPUT_GAMEPAD_DPAD_UP) ? -1 : 1;
+        int to = section + step;
+        while (to >= 0 && to < SEC_COUNT && !there[to])
+            to += step;
+        if (to < 0 || to >= SEC_COUNT)
+            return;
+        switch (to)
+        {
+        case SEC_BUTTONS: f = STORE_GAME_FOCUS_BUTTONS; break;
+        case SEC_SHOTS:   f = STORE_GAME_FOCUS_SHOTS; break;
+        case SEC_ABOUT:   f = STORE_GAME_FOCUS_ABOUT; break;
+        case SEC_SIMILAR: f = STORE_GAME_FOCUS_SIMILAR + shell.storeSimilarScroll; break;
+        }
+        return;
+    }
+
+    // Left from the first of a section, as from any first column, is the
+    // sidebar.
+    if (section == SEC_BUTTONS)
     {
         // Left and right pass over the greyed-out buttons - an Original Xbox
         // game's DLC and Title updates - which A can't do anything with, and
@@ -9620,8 +9675,24 @@ static void StepStoreGame(WORD nav, Shell &shell, const Library &lib)
             if (to < buttons)
                 f = STORE_GAME_FOCUS_BUTTONS + to;
         }
-        else if (nav == XINPUT_GAMEPAD_DPAD_DOWN && g_similarCount > 0)
-            f = STORE_GAME_FOCUS_SIMILAR + shell.storeSimilarScroll;
+    }
+    else if (section == SEC_SHOTS)
+    {
+        const int i = f - STORE_GAME_FOCUS_SHOTS;
+        if (nav == XINPUT_GAMEPAD_DPAD_LEFT)
+        {
+            if (i == 0)
+                FocusSidebar(shell);
+            else
+                f--;
+        }
+        else if (nav == XINPUT_GAMEPAD_DPAD_RIGHT && i + 1 < g_gameShotCount)
+            f++;
+    }
+    else if (section == SEC_ABOUT)
+    {
+        if (nav == XINPUT_GAMEPAD_DPAD_LEFT)
+            FocusSidebar(shell);
     }
     else
     {
@@ -9635,8 +9706,6 @@ static void StepStoreGame(WORD nav, Shell &shell, const Library &lib)
         }
         else if (nav == XINPUT_GAMEPAD_DPAD_RIGHT && g + 1 < g_similarCount)
             f++;
-        else if (nav == XINPUT_GAMEPAD_DPAD_UP)
-            f = STORE_GAME_FOCUS_BUTTONS;
     }
 }
 
@@ -15805,7 +15874,19 @@ int main()
                 bool partial = false;
                 const StoreInstallState installState =
                     StoreVersionState(lib, shell.storeVersionChosen, &installFraction, &partial);
-                if (f >= STORE_GAME_FOCUS_SIMILAR)
+                if (f >= STORE_GAME_FOCUS_SHOTS && f < STORE_GAME_FOCUS_ABOUT)
+                {
+                    ShowScreenshotsUI(g_gameShotsKey, g_gameShots, g_gameShotCount, f - STORE_GAME_FOCUS_SHOTS);
+                    acted = true;
+                }
+                else if (f == STORE_GAME_FOCUS_ABOUT)
+                {
+                    // The whole synopsis, where the page has room for six lines.
+                    const char *close[] = { Tr(STR_SYSTEM_CLOSE) };
+                    ShowAlertButtonsUI(g_storeGame.name, g_gameAbout, NULL, close, 1, 20);
+                    acted = true;
+                }
+                else if (f >= STORE_GAME_FOCUS_SIMILAR)
                 {
                     // Copied out first: opening it fills the row afresh.
                     if (f - STORE_GAME_FOCUS_SIMILAR < g_similarCount)

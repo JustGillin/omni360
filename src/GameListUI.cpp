@@ -2441,7 +2441,7 @@ static void DrawFloatingFooter()
     // Grey rather than black, so it shows on the dark pages as well as the
     // light ones; white on it whatever the theme. The theme's corners, as
     // every other card has.
-    FillRound(x0, y0, x1 - x0, h, g_M.radius, 0xF22B2B2B);
+    FillRound(x0, y0, x1 - x0, h, g_M.radius, 0xC72B2B2B); // some of the page showing through
     for (int i = 0; i < count; ++i)
         DrawButtonSprite(hints[i].sprite, hints[i].badgeX, g_M.footerY);
 
@@ -10330,48 +10330,52 @@ static void FormatThousands(unsigned long n, char *out, size_t outSize)
     out[o] = '\0';
 }
 
-// Where everything on a game page is.
+// Where everything on a game page is, before it scrolls.
 struct StoreGameLayout
 {
-    float artX, artW, artH;      // the wallpaper across the top
-    float top, boxS;             // the box
+    float artX, artW;            // the wallpaper: the page beside any sidebar, the screen's height
+    float top, boxS;             // the box, at the foot of the first screen
     float textX, textW;          // beside it
     float titleY, metaY, starsY, buttonsY, buttonH;
-    float aboutY, bodyY, bodyW, lineH;
+    float width;                 // the sections'
+    float headH;                 // a section's heading and the air under it
+    bool shots, about, similar;  // the sections there are
+    float shotsHeadY, shotsY, shotW, shotH, shotGap;
+    float aboutHeadY, bodyY, bodyW, lineH;
     int bodyLines;
-    float shotsX, shotsY, shotW, shotH, shotGap; // two by two, beside the synopsis
-    float artY;                  // the wallpaper's top: 0, less the page's scroll
-    float similarLabelY, similarY, similarTile, similarGap; // More like this
+    float similarLabelY, similarY, similarTile, similarGap;
     int similarAcross;
+    float end;                   // the foot of the last section
 };
 
-// Kept tight so More like this shows above the footer on HD without
-// scrolling: the box and buttons, then the synopsis with the screenshots
-// beside it, then the row. hasShots false - a game the catalog has none
-// for - gives the synopsis the page's width.
-// textLines: how many lines the synopsis needs at the page's full width -
-// with no screenshots beside it, it gets that many, from three to eight, so
-// an Original Xbox game's reported issues can be read to the end.
-static StoreGameLayout LayOutStoreGame(bool hasShots, int textLines)
+// The synopsis on the page: as many lines as this, the rest in its dialog.
+#define STORE_GAME_ABOUT_LINES 6
+
+// The first screen is the wallpaper, with the box, the details and the
+// buttons along its foot. The sections follow under it, each with its
+// heading: Screenshots in one row, About, More like this. A section with
+// nothing in it isn't there.
+static StoreGameLayout LayOutStoreGame(int shotCount, bool about, int textLines, bool similar)
 {
     StoreGameLayout L;
-    // The wallpaper fills the page beside the sidebar - which means the
-    // whole screen on a page that has none. This read g_M.sidebarW outright,
-    // from when every page had one, and left a sidebar's width of gap down
-    // the left of the Store's game pages.
     L.artX = g_sidebar.shown ? g_M.sidebarW : 0.0f;
     L.artW = g_M.screenW - L.artX;
-    L.artH = L.artW * 9.0f / 16.0f;
-
-    // The page scrolls to reach More like this, so the scrollbar's room is
-    // kept whether or not it is needed on this particular game: letting the
-    // width depend on that would move the synopsis about game by game.
-    const float width = g_M.contentW - ScrollGutter();
+    L.width = g_M.contentW;
 
     L.boxS = S(172.0f);
-    L.top = g_M.listY - S(34.0f);
+    L.headH = LineHeight(0.95f) * 1.3f + S(8.0f);
+    const float gap = S(40.0f);
+    // High enough that the first section's heading and the top of what's
+    // under it peek out at the foot of the screen: there's more down there.
+    const float peek = L.headH + S(56.0f);
+    L.top = g_M.screenH - peek - gap - L.boxS;
+    // Beside the sidebar - a game page opened from the library - the page is
+    // too narrow for the wallpaper to carry the first screen: the details go
+    // at the top, as the library's other pages have theirs.
+    if (g_sidebar.shown)
+        L.top = g_M.listY - S(34.0f);
     L.textX = g_M.contentX + L.boxS + S(28.0f);
-    L.textW = g_M.contentX + width - L.textX;
+    L.textW = g_M.contentX + L.width - L.textX;
 
     L.titleY = L.top;
     L.metaY = L.top + LineHeight(1.9f) * 1.25f + S(6.0f);
@@ -10379,51 +10383,104 @@ static StoreGameLayout LayOutStoreGame(bool hasShots, int textLines)
     L.buttonH = RS(52.0f);
     L.buttonsY = L.top + L.boxS - L.buttonH;
 
-    // The synopsis needs no heading. Beside it, the screenshots, and it
-    // runs as far down as they do.
-    L.aboutY = L.top + L.boxS + S(16.0f);
-    L.bodyY = L.aboutY;
-    L.lineH = LineHeight(0.86f) * 1.38f;
-    L.shotGap = S(12.0f);
-    float end;
-    if (hasShots)
-    {
-        L.bodyW = floorf(width * 0.6f);
-        L.shotsX = g_M.contentX + L.bodyW + S(32.0f);
-        L.shotW = (g_M.contentX + width - L.shotsX - L.shotGap) * 0.5f;
-        L.shotH = L.shotW * 9.0f / 16.0f;
-        L.shotsY = L.bodyY;
-        end = L.shotsY + L.shotH * 2.0f + L.shotGap;
-        L.bodyLines = (int)((end - L.bodyY) / L.lineH);
-        if (L.bodyLines < 3)
-            L.bodyLines = 3;
-    }
-    else
-    {
-        L.bodyW = width;
-        L.shotsX = L.shotsY = L.shotW = L.shotH = 0.0f;
-        L.bodyLines = textLines < 3 ? 3 : textLines > 8 ? 8 : textLines;
-        end = L.bodyY + L.lineH * L.bodyLines;
-    }
+    float y = L.top + L.boxS + gap;
 
-    // More like this, its tiles a little smaller than the Store's rows' so
-    // it fits.
-    L.artY = 0.0f;
-    L.similarLabelY = end + S(16.0f);
-    L.similarY = L.similarLabelY + LineHeight(0.92f) * 1.3f + S(4.0f);
+    L.shots = shotCount > 0;
+    L.shotGap = S(16.0f);
+    L.shotW = floorf((L.width - (STORE_GAME_SHOTS - 1) * L.shotGap) / STORE_GAME_SHOTS);
+    L.shotH = floorf(L.shotW * 9.0f / 16.0f);
+    L.shotsHeadY = y;
+    L.shotsY = y + L.headH;
+    if (L.shots)
+        y = L.shotsY + L.shotH + gap;
+
+    L.about = about;
+    L.lineH = LineHeight(0.86f) * 1.38f;
+    L.bodyW = floorf(L.width * 0.8f);
+    L.bodyLines = textLines < 1 ? 1 : textLines > STORE_GAME_ABOUT_LINES ? STORE_GAME_ABOUT_LINES : textLines;
+    L.aboutHeadY = y;
+    L.bodyY = y + L.headH + S(4.0f);
+    if (L.about)
+        y = L.bodyY + L.lineH * L.bodyLines + gap;
+
+    // More like this, its tiles a little smaller than the Store's rows'.
+    L.similar = similar;
     L.similarAcross = StoreRowTilesAcross() + 1;
     L.similarGap = S(14.0f);
-    L.similarTile = floorf((width - (L.similarAcross - 1) * L.similarGap) / L.similarAcross);
+    L.similarTile = floorf((L.width - (L.similarAcross - 1) * L.similarGap) / L.similarAcross);
+    L.similarLabelY = y;
+    L.similarY = y + L.headH;
+    if (L.similar)
+        y = L.similarY + L.similarTile + gap;
+
+    L.end = y - gap;
     return L;
 }
 
-// The page moved up by `scroll`: everything on it but the header and footer.
+// The page moved up by `scroll`.
 static void ScrollStoreGameLayout(StoreGameLayout &L, float scroll)
 {
-    float *ys[] = {&L.artY, &L.top, &L.titleY, &L.metaY, &L.starsY, &L.buttonsY, &L.aboutY, &L.bodyY, &L.shotsY,
-                   &L.similarLabelY, &L.similarY};
+    float *ys[] = {&L.top, &L.titleY, &L.metaY, &L.starsY, &L.buttonsY, &L.shotsHeadY, &L.shotsY, &L.aboutHeadY,
+                   &L.bodyY, &L.similarLabelY, &L.similarY, &L.end};
     for (int i = 0; i < (int)(sizeof(ys) / sizeof(ys[0])); ++i)
         *ys[i] -= scroll;
+}
+
+// Where the page is headed: kept from frame to frame, so each section moves
+// it only as far as it takes to show that section whole - a step at a time
+// down the page rather than a jump to each heading.
+static float g_gameScrollTarget = 0.0f;
+static unsigned long g_gameScrollFor = 0xFFFFFFFF;
+
+// How far the page sits scrolled for what has focus: at the top for the
+// buttons - the whole wallpaper - and otherwise as little moved as shows the
+// focused section, its heading to its foot, as far as the page goes.
+static float StoreGameScrollFor(const StoreGameLayout &L, int focus, unsigned long titleId)
+{
+    if (g_gameScrollFor != titleId)
+    {
+        g_gameScrollFor = titleId;
+        g_gameScrollTarget = 0.0f;
+    }
+    float head, foot;
+    bool more; // a section under this one, to peek out under it
+    if (focus >= STORE_GAME_FOCUS_SIMILAR)
+    {
+        head = L.similarLabelY;
+        foot = L.similarY + L.similarTile * FOCUS_GROW + S(12.0f); // the focused one grows
+        more = false;
+    }
+    else if (focus == STORE_GAME_FOCUS_ABOUT)
+    {
+        head = L.aboutHeadY;
+        foot = L.bodyY + L.lineH * L.bodyLines + S(16.0f); // its plate
+        more = L.similar;
+    }
+    else if (focus >= STORE_GAME_FOCUS_SHOTS)
+    {
+        head = L.shotsHeadY;
+        foot = L.shotsY + L.shotH + S(12.0f);
+        more = L.about || L.similar;
+    }
+    else
+    {
+        g_gameScrollTarget = 0.0f;
+        return 0.0f;
+    }
+    // The next section's heading and a little of it, as the first screen
+    // shows the first section's.
+    if (more)
+        foot += S(40.0f) + L.headH + S(48.0f);
+    float target = g_gameScrollTarget;
+    const float bottom = more ? g_M.screenH : PageBottom() - S(8.0f);
+    if (foot - target > bottom)
+        target = foot - bottom;
+    if (head - target < g_M.listYTitleOnly)
+        target = head - g_M.listYTitleOnly;
+    if (target < 0.0f)
+        target = 0.0f;
+    g_gameScrollTarget = target;
+    return target;
 }
 
 // Where More like this is drawn from: eased towards its first shown, as the
@@ -10473,6 +10530,34 @@ static float StoreGameButtonPad(const StoreGameView &view, float availableW)
     return pad;
 }
 
+// A section's heading on a game page.
+static void DrawStoreGameHeading(float y, const char *text)
+{
+    if (TextInClip(y, LineHeight(0.95f) * 1.2f))
+        Text(g_M.contentX, y, 0.95f, COL_TEXT, text, 0, 0.0f, true);
+}
+
+// Fills x,y,w,h with art, its middle kept and the rest cut off - the way a
+// wallpaper covers a page of another shape.
+static void CoverWithArt(const StoreArtTexture *art, float x, float y, float w, float h, D3DCOLOR tint)
+{
+    float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
+    const float boxAspect = w / h, artAspect = (float)art->width / (float)art->height;
+    if (boxAspect > artAspect)
+    {
+        const float keep = artAspect / boxAspect;
+        v0 = (1.0f - keep) * 0.5f;
+        v1 = v0 + keep;
+    }
+    else
+    {
+        const float keep = boxAspect / artAspect;
+        u0 = (1.0f - keep) * 0.5f;
+        u1 = u0 + keep;
+    }
+    TextureRound(art->texture, x, y, w, h, 0.0f, u0, v0, u1, v1, tint, tint);
+}
+
 void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCount)
 {
     DarkThemeScope darkScope; // over the wallpaper: white text on any theme
@@ -10489,6 +10574,19 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
     const int similarCount = (view.similar != NULL && view.similarCount > 0)
                                  ? (view.similarCount < STORE_SIMILAR_MAX ? view.similarCount : STORE_SIMILAR_MAX)
                                  : 0;
+    // The sections, once the details are in: none while they load.
+    const int shotCount = view.loading ? 0
+                        : (view.screenshotCount < STORE_GAME_SHOTS ? view.screenshotCount : STORE_GAME_SHOTS);
+    const bool about = !view.loading;
+    const bool hasText = view.description != NULL && view.description[0] != '\0';
+    const char *aboutText = hasText ? view.description
+                                    : Tr(view.unavailable ? STR_STORE_NO_ENTRY_NO_FILE : STR_STORE_NO_ENTRY);
+
+    // Focus on something that's gone - a section not there (yet), a game
+    // past the row's end, Manage once there's nothing to manage - moves to
+    // what's nearest, or Install.
+    if (view.focus < 0)
+        view.focus = STORE_GAME_FOCUS_BUTTONS;
     if (view.focus >= STORE_GAME_FOCUS_SIMILAR)
     {
         if (similarCount == 0)
@@ -10496,44 +10594,45 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
         else if (view.focus >= STORE_GAME_FOCUS_SIMILAR + similarCount)
             view.focus = STORE_GAME_FOCUS_SIMILAR + similarCount - 1;
     }
-    else if (view.focus < 0)
+    else if (view.focus == STORE_GAME_FOCUS_ABOUT)
     {
-        view.focus = 0;
+        if (!about)
+            view.focus = STORE_GAME_FOCUS_BUTTONS;
     }
-    // A button that's gone - Uninstall, once there's nothing left to remove.
-    if (view.focus < STORE_GAME_FOCUS_SIMILAR && view.buttons[view.focus - STORE_GAME_FOCUS_BUTTONS] == NULL)
+    else if (view.focus >= STORE_GAME_FOCUS_SHOTS)
+    {
+        if (shotCount == 0)
+            view.focus = STORE_GAME_FOCUS_BUTTONS;
+        else if (view.focus >= STORE_GAME_FOCUS_SHOTS + shotCount)
+            view.focus = STORE_GAME_FOCUS_SHOTS + shotCount - 1;
+    }
+    if (view.focus < STORE_GAME_FOCUS_SHOTS && view.buttons[view.focus - STORE_GAME_FOCUS_BUTTONS] == NULL)
         view.focus = STORE_GAME_FOCUS_BUTTONS;
     const int focusSimilar = (view.focus >= STORE_GAME_FOCUS_SIMILAR) ? view.focus - STORE_GAME_FOCUS_SIMILAR : -1;
+    const int focusShot = (view.focus >= STORE_GAME_FOCUS_SHOTS && view.focus < STORE_GAME_FOCUS_ABOUT)
+                              ? view.focus - STORE_GAME_FOCUS_SHOTS : -1;
+    const bool focusAbout = (view.focus == STORE_GAME_FOCUS_ABOUT);
 
-    const bool hasShots = view.loading || view.screenshotCount > 0;
-    const int textLines = (!hasShots && view.description != NULL)
-                              ? TextWrappedLines(view.description, g_M.contentW - ScrollGutter(), 0.86f, 8)
-                              : 3;
-    StoreGameLayout L = LayOutStoreGame(hasShots, textLines);
+    const StoreGameLayout probe = LayOutStoreGame(shotCount, about, 1, similarCount > 0);
+    const int textLines = about ? TextWrappedLines(aboutText, probe.bodyW, 0.86f, STORE_GAME_ABOUT_LINES) : 1;
+    StoreGameLayout L = LayOutStoreGame(shotCount, about, textLines, similarCount > 0);
     const float r = g_M.radius;
 
-    // Versions are a dialog over the page now (main.cpp), so the page is
-    // always drawn whole.
     const bool pageFocused = view.focused;
     const float textRight = g_M.screenW;
-    const float see = 1.0f;
 
-    // The page between the top and the footer, which it scrolls inside: up
-    // just far enough to show More like this while a game in it has focus,
-    // and back to the top otherwise - eased, as the Store's front page.
-    const float clipBottom = PageBottom();
-    float target = 0.0f;
-    // Room under it for the focused one's growth and ring.
-    if (focusSimilar >= 0 && L.similarY + L.similarTile > clipBottom - S(9.0f))
-        target = L.similarY + L.similarTile - (clipBottom - S(9.0f));
-    // How far the page could move at all, for the scrollbar - taken before
-    // ScrollStoreGameLayout moves the layout's own Y values.
-    float scrollMost = L.similarY + L.similarTile - (clipBottom - S(9.0f));
-    if (scrollMost < 0.0f) scrollMost = 0.0f;
+    // Up and down move the page a section at a time, eased, as the Store's
+    // front page moves.
+    const float target = StoreGameScrollFor(L, view.focus, view.titleId);
     view.scroll += (target - view.scroll) * EaseStep(0.3f);
     if (fabsf(target - view.scroll) < 0.5f)
         view.scroll = target;
-    ScrollStoreGameLayout(L, view.scroll);
+    const float scroll = view.scroll;
+    ScrollStoreGameLayout(L, scroll);
+
+    // The page runs to the foot of the screen, and under the clock at the top.
+    const float clipTop = g_M.listYTitleOnly - S(24.0f);
+    const float clipBottom = g_M.screenH;
 
     // Sideways: the focused game in view, gliding there.
     if (focusSimilar >= 0)
@@ -10582,23 +10681,37 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
     const bool showToast = ToastVisibleThisFrame();
 
     ButtonHint footer[MAX_FOOTER_HINTS];
-    const int footerCount = LayoutFooter(hints, hintCount, footer);
+    LayoutFooter(hints, hintCount, footer); // floated over the page by EndFrame
 
     // --- Pass 1: quads ---
     DrawFrameBase(g_sidebar.focused);
-    SetClip(0.0f, 0.0f, g_M.screenW, clipBottom);
 
-    // The wallpaper across the page, dimmed, darkest at the left where the
-    // text is and fading into the page below.
+    // The wallpaper fills the page and stays put while the page moves over
+    // it. Barely dimmed on the first screen: a shade at the top for the
+    // clock, and one up from the foot for the details. Further down the page
+    // it darkens, so the sections read over it.
+    const float pageH = g_M.screenH;
     const StoreArtTexture *bg = StoreArtFor(view.titleId, STORE_ART_BACKGROUND);
     if (bg != NULL)
+        CoverWithArt(bg, L.artX, 0.0f, L.artW, pageH, WithAlpha(0xFFFFFFFF, ArtFade(bg->texture)));
     {
-        const D3DCOLOR tint = WithAlpha(0x8CFFFFFF, ArtFade(bg->texture));
-        TextureRound(bg->texture, L.artX, L.artY, L.artW, L.artH, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, tint, tint);
-        FillRoundGradient(L.artX, L.artY, L.artW, L.artH, 0.0f, 0xEB0E0E0E, 0x330E0E0E, false);
-        FillRoundGradient(L.artX, L.artY + L.artH * 0.45f, L.artW, L.artH * 0.55f + 1.0f, 0.0f, 0x000E0E0E,
-                          COL_BG_BOTTOM, true);
+        float dim = scroll / S(360.0f);
+        if (dim > 1.0f)
+            dim = 1.0f;
+        if (dim > 0.0f)
+            DrawRect(L.artX, 0.0f, L.artW, pageH, WithAlpha(0xFF0E0E0E, dim * 0.75f));
+        DrawGradientRect(L.artX, 0.0f, L.artW, S(150.0f), 0x990E0E0E, 0x000E0E0E, true);
+        // Beside the sidebar, the details are at the top: the shade starts
+        // there, lighter, and settles under the sections.
+        const float shadeTop = g_sidebar.shown ? 0.0f : L.top - S(230.0f);
+        const float shadeMid = g_sidebar.shown ? L.top + L.boxS + S(40.0f) : L.top + S(30.0f);
+        DrawGradientRect(L.artX, shadeTop, L.artW, shadeMid - shadeTop, g_sidebar.shown ? 0x660E0E0E : 0x000E0E0E,
+                         0xD90E0E0E, true);
+        if (shadeMid < pageH)
+            DrawRect(L.artX, shadeMid, L.artW, pageH - shadeMid, 0xD90E0E0E);
     }
+
+    SetClip(0.0f, clipTop, g_M.screenW, clipBottom - clipTop);
 
     ShadowRound(g_M.contentX, L.top + S(8.0f), L.boxS, L.boxS, r, S(22.0f), COL_SHADOW);
     D3DTexture *pageCover = (view.coverKey != 0) ? StoreCoverFor(view.coverKey) : NULL;
@@ -10640,7 +10753,7 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
             {
                 SetClip(bx, L.buttonsY, bw * f, L.buttonH);
                 FillRoundGradient(bx, L.buttonsY, bw, L.buttonH, r, COL_GREEN_HI, COL_GREEN, true);
-                SetClip(0.0f, 0.0f, g_M.screenW, clipBottom); // back to the page's
+                SetClip(0.0f, clipTop, g_M.screenW, clipBottom - clipTop); // back to the page's
             }
         }
         else
@@ -10679,22 +10792,37 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
     const float badgeW = TextWidth(supportLabel, 0.72f, true) + S(28.0f);
     const float badgeY = L.metaY + (LineHeight(0.86f) * 1.2f - badgeH) * 0.5f;
     if (supportBadge && TextInClip(L.metaY, LineHeight(0.86f) * 1.2f))
-        FillRound(L.textX, badgeY, badgeW, badgeH, badgeH * 0.5f, WithAlpha(supportFill, see));
+        FillRound(L.textX, badgeY, badgeW, badgeH, badgeH * 0.5f, supportFill);
 
-    for (int i = 0; i < view.screenshotCount && i < STORE_MAX_SCREENSHOTS && L.shotW > 0.0f; ++i)
+    // Screenshots, in a row; the focused one ringed.
+    for (int i = 0; i < shotCount; ++i)
     {
-        const float x = L.shotsX + (i % 2) * (L.shotW + L.shotGap);
-        const float y = L.shotsY + (i / 2) * (L.shotH + L.shotGap);
+        const float x = g_M.contentX + i * (L.shotW + L.shotGap);
         const StoreArtTexture *shot = StoreArtFor(view.titleId, STORE_ART_SCREEN + view.screenshots[i]);
+        const bool focused = (i == focusShot && pageFocused);
+        if (focused)
+            ShadowRound(x, L.shotsY + S(8.0f), L.shotW, L.shotH, r, S(20.0f), COL_SHADOW);
         if (shot != NULL)
-            DrawStoreArt(shot, x, y, L.shotW, L.shotH);
+            DrawStoreArt(shot, x, L.shotsY, L.shotW, L.shotH);
         else
-            FillRound(x, y, L.shotW, L.shotH, r, COL_SURFACE);
+            FillRound(x, L.shotsY, L.shotW, L.shotH, r, COL_SURFACE);
+        if (focused)
+            FocusRing(x, L.shotsY, L.shotW, L.shotH, r);
+    }
+
+    // About: a plate behind the synopsis while it has focus - A opens the
+    // whole of it.
+    if (about && focusAbout && pageFocused)
+    {
+        const float px = g_M.contentX - S(18.0f), py = L.bodyY - S(14.0f);
+        const float pw = L.bodyW + S(36.0f), ph = L.lineH * L.bodyLines + S(28.0f);
+        FillRound(px, py, pw, ph, r, 0x33FFFFFF);
+        FocusRing(px, py, pw, ph, r);
     }
 
     // More like this: those across and the next, cut off - two more while
     // it glides - and the focused one last, over them.
-    SetClip(g_M.contentX - S(12.0f), 0.0f, g_M.contentW - ScrollGutter() + S(12.0f), clipBottom);
+    SetClip(g_M.contentX - S(12.0f), clipTop, g_M.contentW + S(24.0f), clipBottom - clipTop);
     for (int i = similarFirst; i < similarCount && i <= similarFirst + L.similarAcross + 1; ++i)
     {
         if (i == focusSimilar)
@@ -10714,11 +10842,6 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
     }
     ClearClip();
 
-    {
-        const float trackY = g_M.listYTitleOnly;
-        DrawScrollbarRange(trackY, clipBottom - trackY, clipBottom - trackY, scrollMost, view.scroll);
-    }
-
     DrawBusyShapes(); // the hints float over the page: EndFrame
     DrawHeaderQuads(showToast);
 
@@ -10730,28 +10853,28 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
     DrawHeaderText("", NULL, showToast); // the clock, or a popup - the game's name is the page's title
 
     // Only lines wholly inside the page: text can't be cut part way.
-    SetClip(0.0f, 0.0f, g_M.screenW, clipBottom);
+    SetClip(0.0f, clipTop, g_M.screenW, clipBottom - clipTop);
 
     const float textW = (L.textX + L.textW < textRight) ? L.textW : textRight - L.textX;
     if (TextInClip(L.titleY, LineHeight(1.9f) * 1.2f))
-        TextFit(L.textX, L.titleY, 1.9f, WithAlpha(COL_TEXT, see), view.name, textW, true);
+        TextFit(L.textX, L.titleY, 1.9f, COL_TEXT, view.name, textW, true);
     if (view.indie && view.coverKey == 0 && TextInClip(L.top, L.boxS))
-        DrawIndieTileName(g_M.contentX, L.top, L.boxS, L.boxS, WithAlpha(COL_TEXT, see), view.name);
+        DrawIndieTileName(g_M.contentX, L.top, L.boxS, L.boxS, COL_TEXT, view.name);
 
     if (TextInClip(L.metaY, LineHeight(0.86f) * 1.2f))
     {
         if (supportBadge)
         {
-            TextMid(L.textX + badgeW * 0.5f, badgeY + badgeH * 0.5f, 0.72f, WithAlpha(supportInk, see), supportLabel,
+            TextMid(L.textX + badgeW * 0.5f, badgeY + badgeH * 0.5f, 0.72f, supportInk, supportLabel,
                     ATGFONT_CENTER_X, 0.0f, true);
             const float metaX = L.textX + badgeW + S(14.0f);
             if (view.meta != NULL && metaX < L.textX + textW)
-                TextFit(metaX, L.metaY, 0.86f, WithAlpha(COL_TEXT2, see), view.meta, L.textX + textW - metaX);
+                TextFit(metaX, L.metaY, 0.86f, COL_TEXT2, view.meta, L.textX + textW - metaX);
         }
         else if (view.meta != NULL)
-            TextFit(L.textX, L.metaY, 0.86f, WithAlpha(COL_TEXT2, see), view.meta, textW);
+            TextFit(L.textX, L.metaY, 0.86f, COL_TEXT2, view.meta, textW);
         else if (!view.indie || view.loading) // an indie game's description already says why there are none
-            TextFit(L.textX, L.metaY, 0.86f, WithAlpha(COL_DIM, see),
+            TextFit(L.textX, L.metaY, 0.86f, COL_DIM,
                     Tr(view.loading ? STR_STORE_LOADING_DETAILS : STR_STORE_NO_DETAILS), textW);
     }
 
@@ -10771,7 +10894,7 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
         }
         line[sizeof(line) - 1] = '\0';
         const float x = L.textX + (view.rating > 0.0f ? 5 * S(24.0f) + S(8.0f) : 0.0f);
-        TextMid(x, L.starsY + S(9.0f), 0.78f, WithAlpha(COL_TEXT2, see), line, ATGFONT_TRUNCATED, L.textX + textW - x);
+        TextMid(x, L.starsY + S(9.0f), 0.78f, COL_TEXT2, line, ATGFONT_TRUNCATED, L.textX + textW - x);
 
         // A trainer set to start with it, so it's never a surprise: after the
         // rest, in the accent.
@@ -10782,8 +10905,7 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
             shown[sizeof(shown) - 1] = '\0';
             const float tx = x + (line[0] != '\0' ? TextWidth(line, 0.78f) : 0.0f);
             if (tx < L.textX + textW)
-                TextMid(tx, L.starsY + S(9.0f), 0.78f, WithAlpha(COL_GREEN_TEXT, see), shown, ATGFONT_TRUNCATED,
-                        L.textX + textW - tx);
+                TextMid(tx, L.starsY + S(9.0f), 0.78f, COL_GREEN_TEXT, shown, ATGFONT_TRUNCATED, L.textX + textW - tx);
         }
     }
 
@@ -10795,30 +10917,25 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
         const float bw = StoreGameLabelWidth(view, i) + buttonPad;
         if (TextInClip(L.buttonsY, L.buttonH) && bx + bw <= textRight)
             TextMid(bx + bw * 0.5f, L.buttonsY + L.buttonH * 0.5f, 0.92f,
-                    WithAlpha(view.buttonDisabled[i] ? COL_DIM : COL_TEXT, see), view.buttons[i], ATGFONT_CENTER_X,
-                    0.0f, true);
+                    view.buttonDisabled[i] ? COL_DIM : COL_TEXT, view.buttons[i], ATGFONT_CENTER_X, 0.0f, true);
         bx += bw + S(16.0f);
     }
 
-    const float bodyW = (g_M.contentX + L.bodyW < textRight) ? L.bodyW : textRight - g_M.contentX;
-    if (!TextInClip(L.bodyY, L.lineH * L.bodyLines))
+    if (L.shots)
+        DrawStoreGameHeading(L.shotsHeadY, Tr(STR_STORE_SCREENSHOTS));
+
+    if (about)
     {
-        // Scrolled off the top.
+        DrawStoreGameHeading(L.aboutHeadY, Tr(STR_STORE_ABOUT));
+        if (TextInClip(L.bodyY, L.lineH * L.bodyLines))
+            TextWrapped(g_M.contentX, L.bodyY, 0.86f, hasText ? COL_TEXT2 : COL_DIM, aboutText, L.bodyW, L.lineH,
+                        L.bodyLines);
     }
-    else if (view.description != NULL && view.description[0] != '\0')
-        TextWrapped(g_M.contentX, L.bodyY, 0.86f, WithAlpha(COL_TEXT2, see), view.description, bodyW, L.lineH,
-                    L.bodyLines);
-    else
-        TextWrapped(g_M.contentX, L.bodyY, 0.86f, WithAlpha(COL_DIM, see),
-                    Tr(view.loading       ? STR_LOADING
-                       : view.unavailable ? STR_STORE_NO_ENTRY_NO_FILE
-                                          : STR_STORE_NO_ENTRY),
-                    bodyW, L.lineH, L.bodyLines);
 
     // More like this: its label, and a game's name under its focus - or on
     // its tile, where there's no cover - once the tile's whole on the page.
-    if (similarCount > 0 && TextInClip(L.similarLabelY, LineHeight(0.92f) * 1.2f))
-        Text(g_M.contentX, L.similarLabelY, 0.92f, WithAlpha(COL_TEXT, see), Tr(STR_STORE_MORE_LIKE_THIS), 0, 0.0f, true);
+    if (similarCount > 0)
+        DrawStoreGameHeading(L.similarLabelY, Tr(STR_STORE_MORE_LIKE_THIS));
     const float pad = S(12.0f);
     for (int i = similarFirst; i < similarCount && i <= similarFirst + L.similarAcross; ++i)
     {
@@ -10834,12 +10951,12 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
         {
             const float nameY = y + s - pad - LineHeight(0.78f) * 1.2f;
             if (TextInClip(nameY, LineHeight(0.78f) * 1.2f))
-                MarqueeTextMid(x + pad, nameY + LineHeight(0.78f) * 0.6f, 0.78f, WithAlpha(COL_TEXT, see),
-                               view.similar[i].name, s - pad * 2.0f, true);
+                MarqueeTextMid(x + pad, nameY + LineHeight(0.78f) * 0.6f, 0.78f, COL_TEXT, view.similar[i].name,
+                               s - pad * 2.0f, true);
         }
         else if (!hasArt && TextInClip(y + pad, s - pad * 2.0f))
         {
-            TextWrapped(x + pad, y + pad, 0.74f, WithAlpha(focused ? COL_TEXT : COL_TEXT2, see), view.similar[i].name,
+            TextWrapped(x + pad, y + pad, 0.74f, focused ? COL_TEXT : COL_TEXT2, view.similar[i].name,
                         s - pad * 2.0f, LineHeight(0.74f) * 1.2f, 4, true);
         }
     }
@@ -10850,6 +10967,63 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
     g_UiFont.End();
 
     EndFrame();
+}
+
+void ShowScreenshotsUI(unsigned long titleId, const int *screenshots, int count, int start)
+{
+    if (!g_Initialized || screenshots == NULL || count <= 0)
+        return;
+    if (count > STORE_GAME_SHOTS)
+        count = STORE_GAME_SHOTS;
+    int at = start < 0 ? 0 : start >= count ? count - 1 : start;
+
+    ResyncUiInput();
+    for (;;)
+    {
+        const UiInput input = PollUiInput();
+        if (input.pressed & (XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_A))
+            break;
+        if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && at > 0)
+            at--;
+        else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT && at + 1 < count)
+            at++;
+
+        // Still arriving, perhaps; and the page's art all kept, for going back.
+        PumpStoreArt();
+        g_storeFrame++;
+        StoreArtFor(titleId, STORE_ART_BACKGROUND);
+        for (int i = 0; i < count; ++i)
+            StoreArtFor(titleId, STORE_ART_SCREEN + screenshots[i]);
+
+        BeginFrame();
+        DrawRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, 0xFF000000);
+        float w = g_M.screenW, h = w * 9.0f / 16.0f;
+        if (h > g_M.screenH)
+        {
+            h = g_M.screenH;
+            w = h * 16.0f / 9.0f;
+        }
+        const float x = (g_M.screenW - w) * 0.5f, y = (g_M.screenH - h) * 0.5f;
+        const StoreArtTexture *shot = StoreArtFor(titleId, STORE_ART_SCREEN + screenshots[at]);
+        if (shot != NULL)
+            CoverWithArt(shot, x, y, w, h, WithAlpha(0xFFFFFFFF, ArtFade(shot->texture)));
+
+        // Which one, as dots along the foot: the current one white.
+        if (count > 1)
+        {
+            const float d = S(10.0f), gap = S(12.0f);
+            const float dotsW = count * d + (count - 1) * gap;
+            const float dotsX = (g_M.screenW - dotsW) * 0.5f;
+            const float dotsY = g_M.screenH - g_M.safeY - d;
+            FillRound(dotsX - S(14.0f), dotsY - S(10.0f), dotsW + S(28.0f), d + S(20.0f), (d + S(20.0f)) * 0.5f,
+                      0x99000000);
+            for (int i = 0; i < count; ++i)
+                FillRound(dotsX + i * (d + gap), dotsY, d, d, d * 0.5f, i == at ? 0xFFFFFFFF : 0x66FFFFFF);
+        }
+        EndFrame();
+        PaceFrame();
+    }
+    ResyncUiInput();
 }
 
 // ---------------------------------------------------------------------------

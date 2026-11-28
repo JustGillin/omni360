@@ -159,6 +159,8 @@ STR(PLAYERS_HAVE_REPORTED,  "Players have reported: {1}")
 STR(STORE_NO_ENTRY_NO_FILE, "The Xbox Live catalog has no entry for this game, so there's no synopsis or screenshots - and nobody has uploaded it, so there's nothing to install.")
 STR(STORE_NO_ENTRY,         "The Xbox Live catalog has no entry for this game, so there's no synopsis or screenshots. It can still be installed.")
 STR(STORE_MORE_LIKE_THIS,   "More like this")
+STR(STORE_SCREENSHOTS,      "Screenshots")
+STR(STORE_ABOUT,            "About")
 
 // ---- Queue ------------------------------------------------------------------
 STR(QUEUE_TO_DO,            "{1} to do")
