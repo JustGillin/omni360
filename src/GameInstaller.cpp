@@ -94,7 +94,9 @@ static int g_nextId = GAME_JOB_ID_BASE;
 //
 // A line a zip, "TITLEID MEDIAID zip name", added to as each install
 // finishes. A title ID alone can't say which disc of a multi-disc game is
-// installed; the media ID can, as each disc's package is named by it.
+// installed; the media ID can, as each disc's package is named by it. A
+// folder game's line is "@TITLEID MEDIAID folder<tab>zip name" - the '@'
+// keeps a build from before them reading it as a package's.
 
 #define INSTALLED_LIST     "game:\\Store\\Installed.txt"
 #define MAX_INSTALLED_ZIPS 256
@@ -104,14 +106,40 @@ struct InstalledZip
     unsigned long titleId;
     unsigned long mediaId;
     char zip[256];
+    char folder[160]; // a folder game's folder; empty for a package
 };
 
 static InstalledZip g_installed[MAX_INSTALLED_ZIPS];
 static int g_installedCount = 0;
 
+static bool PathExists(const char *path);
+
+// The package's header, where a disc of this title and media ID installs.
+// An Original Xbox package is named for its title ID (see IsDiscInstalled).
+static void PackagePathOf(const char *gamesPath, unsigned long titleId, unsigned long mediaId, char *out,
+                          size_t outSize)
+{
+    _snprintf(out, outSize, "%s\\%08lX\\%s\\%08lX", gamesPath, titleId,
+              mediaId == titleId ? "00005000" : "00007000", mediaId);
+    out[outSize - 1] = '\0';
+}
+
+// Whether what a note says was installed is still there.
+static bool NoteStillThere(const InstalledZip &z, const char *gamesPath)
+{
+    if (z.folder[0] != '\0')
+    {
+        char xex[200];
+        _snprintf(xex, sizeof(xex), "%s\\default.xex", z.folder);
+        xex[sizeof(xex) - 1] = '\0';
+        return PathExists(xex);
+    }
+    return IsDiscInstalled(gamesPath, z.titleId, z.mediaId);
+}
+
 // Under the lock, once the installer is running. A later line for the same
 // zip replaces an earlier one.
-static void NoteInstalledZip(const char *zip, unsigned long titleId, unsigned long mediaId)
+static void NoteInstalledZip(const char *zip, unsigned long titleId, unsigned long mediaId, const char *folder)
 {
     int slot = 0;
     while (slot < g_installedCount && strcmp(g_installed[slot].zip, zip) != 0)
@@ -126,9 +154,11 @@ static void NoteInstalledZip(const char *zip, unsigned long titleId, unsigned lo
     g_installed[slot].mediaId = mediaId;
     strncpy(g_installed[slot].zip, zip, sizeof(g_installed[slot].zip) - 1);
     g_installed[slot].zip[sizeof(g_installed[slot].zip) - 1] = '\0';
+    strncpy(g_installed[slot].folder, folder != NULL ? folder : "", sizeof(g_installed[slot].folder) - 1);
+    g_installed[slot].folder[sizeof(g_installed[slot].folder) - 1] = '\0';
 }
 
-// The notes whose packages are still in the games folder.
+// The notes whose games are still there.
 static void LoadInstalledZips(const char *gamesPath)
 {
     g_installedCount = 0;
@@ -136,28 +166,61 @@ static void LoadInstalledZips(const char *gamesPath)
     if (f == NULL)
         return;
 
-    char line[300];
+    char line[460];
     while (fgets(line, sizeof(line), f) != NULL)
     {
         size_t len = strlen(line);
         while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r'))
             line[--len] = '\0';
 
+        const bool folderGame = (line[0] == '@');
+        const char *from = folderGame ? line + 1 : line;
         unsigned long titleId = 0, mediaId = 0;
         int nameAt = 0;
-        if (sscanf(line, "%lx %lx %n", &titleId, &mediaId, &nameAt) < 2 || nameAt <= 0 || line[nameAt] == '\0')
+        if (sscanf(from, "%lx %lx %n", &titleId, &mediaId, &nameAt) < 2 || nameAt <= 0 || from[nameAt] == '\0')
             continue;
-        if (IsDiscInstalled(gamesPath, titleId, mediaId))
-            NoteInstalledZip(line + nameAt, titleId, mediaId);
+
+        InstalledZip z;
+        memset(&z, 0, sizeof(z));
+        z.titleId = titleId;
+        z.mediaId = mediaId;
+        const char *zip = from + nameAt;
+        if (folderGame)
+        {
+            const char *tab = strchr(zip, '\t');
+            if (tab == NULL || (size_t)(tab - zip) >= sizeof(z.folder))
+                continue;
+            memcpy(z.folder, zip, tab - zip);
+            z.folder[tab - zip] = '\0';
+            zip = tab + 1;
+        }
+        if (NoteStillThere(z, gamesPath))
+            NoteInstalledZip(zip, titleId, mediaId, z.folder);
     }
     fclose(f);
 }
 
-// After an install: noted for this session, and in the file for the next.
-static void RecordInstalledZip(const char *zip, unsigned long titleId, unsigned long mediaId)
+static void WriteInstalledLine(FILE *f, const InstalledZip &z)
 {
+    if (z.folder[0] != '\0')
+        fprintf(f, "@%08lX %08lX %s\t%s\r\n", z.titleId, z.mediaId, z.folder, z.zip);
+    else
+        fprintf(f, "%08lX %08lX %s\r\n", z.titleId, z.mediaId, z.zip);
+}
+
+// After an install: noted for this session, and in the file for the next.
+// folder is a folder game's, or NULL for a package.
+static void RecordInstalledZip(const char *zip, unsigned long titleId, unsigned long mediaId, const char *folder)
+{
+    InstalledZip z;
+    memset(&z, 0, sizeof(z));
+    z.titleId = titleId;
+    z.mediaId = mediaId;
+    strncpy(z.zip, zip, sizeof(z.zip) - 1);
+    strncpy(z.folder, folder != NULL ? folder : "", sizeof(z.folder) - 1);
+
     EnterCriticalSection(&g_lock);
-    NoteInstalledZip(zip, titleId, mediaId);
+    NoteInstalledZip(z.zip, titleId, mediaId, z.folder);
     LeaveCriticalSection(&g_lock);
 
     CreateDirectoryA("game:\\Store", NULL); // fails harmlessly once it exists
@@ -167,7 +230,7 @@ static void RecordInstalledZip(const char *zip, unsigned long titleId, unsigned 
         dprintf("[game] couldn't note the install in %s\n", INSTALLED_LIST);
         return;
     }
-    fprintf(f, "%08lX %08lX %s\r\n", titleId, mediaId, zip);
+    WriteInstalledLine(f, z);
     fclose(f);
 }
 
@@ -198,22 +261,39 @@ bool IsGameZipInstalled(const char *zipName)
     return GameZipInstalledAs(zipName, NULL, NULL);
 }
 
-void ForgetInstalledZip(const char *zipName)
+bool GameZipInstalledPath(const char *zipName, char *out, size_t outSize)
 {
-    if (!g_running || zipName == NULL)
-        return;
+    if (!g_running || zipName == NULL || outSize == 0)
+        return false;
 
-    // Out of the list, then the file written afresh from what's left - it's
-    // a few lines, and this keeps it from growing with every reinstall.
-    static InstalledZip kept[MAX_INSTALLED_ZIPS];
-    int keptCount = 0;
+    bool found = false;
+    out[0] = '\0';
     EnterCriticalSection(&g_lock);
-    for (int i = 0; i < g_installedCount; ++i)
+    for (int i = 0; i < g_installedCount && !found; ++i)
     {
-        if (strcmp(g_installed[i].zip, zipName) != 0)
-            g_installed[keptCount++] = g_installed[i];
+        const InstalledZip &z = g_installed[i];
+        if (strcmp(z.zip, zipName) != 0)
+            continue;
+        found = true;
+        if (z.folder[0] != '\0')
+        {
+            _snprintf(out, outSize, "%s", z.folder);
+            out[outSize - 1] = '\0';
+        }
+        else
+            PackagePathOf(g_gamesPath, z.titleId, z.mediaId, out, outSize);
     }
-    g_installedCount = keptCount;
+    LeaveCriticalSection(&g_lock);
+    return found && out[0] != '\0';
+}
+
+// The file written afresh from the notes kept - it's a few lines, and this
+// keeps it from growing with every reinstall.
+static void RewriteInstalledList()
+{
+    static InstalledZip kept[MAX_INSTALLED_ZIPS];
+    EnterCriticalSection(&g_lock);
+    const int keptCount = g_installedCount;
     memcpy(kept, g_installed, keptCount * sizeof(InstalledZip));
     LeaveCriticalSection(&g_lock);
 
@@ -224,8 +304,139 @@ void ForgetInstalledZip(const char *zipName)
         return;
     }
     for (int i = 0; i < keptCount; ++i)
-        fprintf(f, "%08lX %08lX %s\r\n", kept[i].titleId, kept[i].mediaId, kept[i].zip);
+        WriteInstalledLine(f, kept[i]);
     fclose(f);
+}
+
+void ForgetInstalledZip(const char *zipName)
+{
+    if (!g_running || zipName == NULL)
+        return;
+
+    EnterCriticalSection(&g_lock);
+    int keptCount = 0;
+    for (int i = 0; i < g_installedCount; ++i)
+    {
+        if (strcmp(g_installed[i].zip, zipName) != 0)
+            g_installed[keptCount++] = g_installed[i];
+    }
+    g_installedCount = keptCount;
+    LeaveCriticalSection(&g_lock);
+    RewriteInstalledList();
+}
+
+// Out of the notes: every one whose game is at this path - a package's
+// header or a folder game's folder. True if any was.
+static bool ForgetInstalledPath(const char *path)
+{
+    bool forgot = false;
+    EnterCriticalSection(&g_lock);
+    int keptCount = 0;
+    for (int i = 0; i < g_installedCount; ++i)
+    {
+        const InstalledZip &z = g_installed[i];
+        char at[600];
+        if (z.folder[0] != '\0')
+            _snprintf(at, sizeof(at), "%s", z.folder);
+        else
+            PackagePathOf(g_gamesPath, z.titleId, z.mediaId, at, sizeof(at));
+        at[sizeof(at) - 1] = '\0';
+        if (_stricmp(at, path) == 0)
+            forgot = true;
+        else
+            g_installed[keptCount++] = g_installed[i];
+    }
+    g_installedCount = keptCount;
+    LeaveCriticalSection(&g_lock);
+    return forgot;
+}
+
+void RecheckInstalledZips()
+{
+    if (!g_running)
+        return;
+
+    // Looked at outside the lock - the drive can be slow - then the ones
+    // gone taken out under it, by zip, in case a note changed meanwhile.
+    static InstalledZip notes[MAX_INSTALLED_ZIPS];
+    EnterCriticalSection(&g_lock);
+    const int count = g_installedCount;
+    memcpy(notes, g_installed, count * sizeof(InstalledZip));
+    LeaveCriticalSection(&g_lock);
+
+    bool changed = false;
+    for (int i = 0; i < count; ++i)
+    {
+        if (NoteStillThere(notes[i], g_gamesPath))
+            continue;
+        EnterCriticalSection(&g_lock);
+        int keptCount = 0;
+        for (int j = 0; j < g_installedCount; ++j)
+        {
+            if (strcmp(g_installed[j].zip, notes[i].zip) != 0)
+                g_installed[keptCount++] = g_installed[j];
+        }
+        g_installedCount = keptCount;
+        LeaveCriticalSection(&g_lock);
+        changed = true;
+    }
+    if (changed)
+        RewriteInstalledList();
+}
+
+static void RemoveFolder(const char *dir);
+
+// The version this install replaces, now it's in: each of its packages or
+// folders, and the notes for them. Never what the install itself wrote -
+// keep, its package's header or its folder - nor anything inside that.
+// DLC, title updates and saves are the title's, not the version's: kept.
+static void RemoveReplacedVersion(const GameRequest &req, const char *keep)
+{
+    const char *at = req.replaces;
+    bool forgot = false;
+    while (*at != '\0')
+    {
+        const char *end = strchr(at, '\n');
+        const size_t n = end != NULL ? (size_t)(end - at) : strlen(at);
+        char path[600];
+        if (n > 0 && n < sizeof(path))
+        {
+            memcpy(path, at, n);
+            path[n] = '\0';
+            const size_t keepLen = strlen(keep);
+            const bool kept = keep[0] != '\0' &&
+                              (_stricmp(path, keep) == 0 ||
+                               (_strnicmp(path, keep, n) == 0 && keepLen > n && keep[n] == '\\'));
+            if (kept)
+                dprintf("[game] not replacing %s - the new version is there\n", path);
+            else if (GetFileAttributesA(path) & FILE_ATTRIBUTE_DIRECTORY)
+            {
+                if (PathExists(path))
+                {
+                    dprintf("[game] replaced: removing the folder %s\n", path);
+                    RemoveFolder(path);
+                }
+            }
+            else
+            {
+                // A package: its header, and its data beside it.
+                dprintf("[game] replaced: removing the package %s\n", path);
+                DeleteFileA(path);
+                char data[620];
+                _snprintf(data, sizeof(data), "%s.data", path);
+                data[sizeof(data) - 1] = '\0';
+                if (PathExists(data))
+                    RemoveFolder(data);
+            }
+            if (!kept && ForgetInstalledPath(path))
+                forgot = true;
+        }
+        if (end == NULL)
+            break;
+        at = end + 1;
+    }
+    if (forgot)
+        RewriteInstalledList();
 }
 
 // The used slot whose job is in `state`, with the lowest id above `after`
@@ -408,6 +619,13 @@ static void SaveInstallStateLocked()
         AppendQueueStateText(text, sizeof(text), &at, "job=game\nitem=%s\nfile=%s\nsize=%I64u\nname=%s\ntitleid=%08lX\n",
                              job.request.item, job.request.zipName, job.request.zipSize, job.request.name,
                              job.request.titleId);
+        for (const char *r = job.request.replaces; *r != '\0';)
+        {
+            const char *end = strchr(r, '\n');
+            const int n = end != NULL ? (int)(end - r) : (int)strlen(r);
+            AppendQueueStateText(text, sizeof(text), &at, "replaces=%.*s\n", n, r);
+            r = end != NULL ? end + 1 : r + n;
+        }
 
         // job.pause counts as paused even before the download has noticed:
         // the app closing in between must not restart it.
@@ -2240,7 +2458,8 @@ void DiscExtractDir(const char *gamesPath, char *out, size_t outSize)
 
 // imageDir holds the game's files; they become <drive>:\Games\<name>, beside
 // any game of the same name already there rather than over it.
-static void FinishFolderGame(GameJob *job, const char *gamesPath, const char *dir, const char *imageDir)
+static void FinishFolderGame(GameJob *job, const char *gamesPath, const char *dir, const char *imageDir,
+                             unsigned long titleId, unsigned long mediaId)
 {
     const GameRequest &req = job->request;
 
@@ -2266,8 +2485,11 @@ static void FinishFolderGame(GameJob *job, const char *gamesPath, const char *di
     dprintf("[game] installed as a folder game: %s\n", target);
     EndStaging(dir, false);
 
-    // Not in Installed.txt: the library finds it by its title ID, and its
-    // folder is what an uninstall removes - see ProgressOfDisc in main.cpp.
+    // Noted with its folder, so the Store can tell which version it is - and
+    // what to remove when another version replaces it.
+    RecordInstalledZip(req.zipName, titleId != 0 ? titleId : req.titleId, mediaId, target);
+    if (req.replaces[0] != '\0')
+        RemoveReplacedVersion(req, target);
     FinishLocked(job, QUEUE_OUTCOME_INSTALLED, Tr(STR_INSTALLED), Tr(STR_PLAY_IT_FROM_OMNI360_OR), true);
 }
 
@@ -2372,7 +2594,7 @@ static void InstallDiscAsFolder(GameJob *job, GodSource *image, const GodImageIn
 
     if (result == GOD_OK)
     {
-        FinishFolderGame(job, gamesPath, dir, filesDir);
+        FinishFolderGame(job, gamesPath, dir, filesDir, info.title.titleId, info.title.mediaId);
         return;
     }
 
@@ -2943,7 +3165,7 @@ static void RunJob(GameJob *job, const char *gamesPath)
 
     if (folderGame)
     {
-        FinishFolderGame(job, gamesPath, dir, imageDir);
+        FinishFolderGame(job, gamesPath, dir, imageDir, 0, 0);
         return;
     }
 
@@ -3061,7 +3283,9 @@ static void RunJob(GameJob *job, const char *gamesPath)
     {
         // Noted before it's reported, so the Store never sees it finished
         // but not installed.
-        RecordInstalledZip(req.zipName, info.title.titleId, info.title.mediaId);
+        RecordInstalledZip(req.zipName, info.title.titleId, info.title.mediaId, NULL);
+        if (req.replaces[0] != '\0')
+            RemoveReplacedVersion(req, packagePath);
         FinishLocked(job, QUEUE_OUTCOME_INSTALLED, Tr(STR_INSTALLED),
                      Tr(STR_PLAY_IT_FROM_THE_DASHBOARD), true);
     }
@@ -3357,6 +3581,13 @@ void RestoreGameInstalls(const char *authHeader)
             _snprintf(request.name, sizeof(request.name), "%s", value);
         else if (strcmp(key, "titleid") == 0)
             request.titleId = strtoul(value, NULL, 16);
+        else if (strcmp(key, "replaces") == 0)
+        {
+            const size_t have = strlen(request.replaces);
+            if (have + strlen(value) + 2 < sizeof(request.replaces))
+                _snprintf(request.replaces + have, sizeof(request.replaces) - have, "%s%s", have > 0 ? "\n" : "",
+                          value);
+        }
         else if (strcmp(key, "paused") == 0)
             paused = (atoi(value) != 0);
         else if (strcmp(key, "progress") == 0)

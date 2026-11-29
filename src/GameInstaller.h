@@ -48,6 +48,11 @@ struct GameRequest
     unsigned long long zipSize;
     char name[128];     // what the dashboard shows, UTF-8
     unsigned long titleId; // for the Queue's box art; 0 if not known yet
+    // Another version of the game, removed once this one has installed - a
+    // line each, as GameZipInstalledPath gives them: a GOD package's header
+    // or a folder game's folder. Empty for none. A path the install itself
+    // wrote is never removed.
+    char replaces[1024];
 };
 
 // gamesPath is where games install. Also clears out staging folders no
@@ -87,6 +92,14 @@ bool IsGameZipInstalled(const char *zipName);
 // for uninstalling: <games folder>\TITLEID\00007000\MEDIAID - or for an
 // Original Xbox game, ...\00005000\TITLEID, its media ID being its title ID.
 bool GameZipInstalledAs(const char *zipName, unsigned long *outTitleId, unsigned long *outMediaId);
+
+// What an installed zip made, as a path: its package's header, or for one
+// installed as a folder game, its folder. For GameRequest.replaces.
+bool GameZipInstalledPath(const char *zipName, char *out, size_t outSize);
+
+// Drops the notes whose games are no longer on the drive - after Storage or
+// Manage removes something, so the Store stops calling it installed.
+void RecheckInstalledZips();
 
 // Where a folder game installs: a RAR of a game's files (the ZTM sets)
 // rather than its disc is unpacked to <this>\<game's name>, on the drive the

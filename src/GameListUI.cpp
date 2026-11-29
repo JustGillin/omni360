@@ -10491,11 +10491,24 @@ static unsigned long g_similarFor = 0xFFFFFFFF;
 // A game page's button labels. Install's is held at its widest while
 // installing, so it doesn't twitch as the percentage changes. 0 for a button
 // that isn't shown.
+// The Versions button names the chosen version: held to this, and given
+// room for its chevron where it's a choice.
+#define STORE_GAME_VERSION_MAX_W 320.0f
+#define STORE_GAME_CHEVRON_W     30.0f
+
 static float StoreGameLabelWidth(const StoreGameView &view, int i)
 {
     if (view.buttons[i] == NULL)
         return 0.0f;
-    const float w = TextWidth(view.buttons[i], 0.92f, true);
+    float w = TextWidth(view.buttons[i], 0.92f, true);
+    if (i == STORE_GAME_BUTTON_VERSIONS)
+    {
+        if (w > S(STORE_GAME_VERSION_MAX_W))
+            w = S(STORE_GAME_VERSION_MAX_W);
+        if (view.versionPicker)
+            w += S(STORE_GAME_CHEVRON_W);
+        return w;
+    }
     if (i == 0 && view.install == STORE_INSTALL_INSTALLING)
     {
         char full[64];
@@ -10760,6 +10773,14 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
         {
             FillRound(bx, L.buttonsY, bw, L.buttonH, r, plain);
         }
+        if (i == STORE_GAME_BUTTON_VERSIONS && view.versionPicker)
+        {
+            // A chevron down at the label's end: this opens a choice.
+            const float cx = bx + bw - buttonPad * 0.5f - S(9.0f), cy = L.buttonsY + L.buttonH * 0.5f;
+            const float hw = S(6.0f), hh = S(3.5f), t = S(2.5f);
+            DrawLine(cx - hw, cy - hh, cx, cy + hh, t, COL_TEXT);
+            DrawLine(cx, cy + hh, cx + hw, cy - hh, t, COL_TEXT);
+        }
         if (isFocused)
             FocusRing(bx, L.buttonsY, bw, L.buttonH, r);
         bx += bw + S(16.0f);
@@ -10915,7 +10936,14 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
         if (view.buttons[i] == NULL)
             continue;
         const float bw = StoreGameLabelWidth(view, i) + buttonPad;
-        if (TextInClip(L.buttonsY, L.buttonH) && bx + bw <= textRight)
+        if (i == STORE_GAME_BUTTON_VERSIONS && TextInClip(L.buttonsY, L.buttonH) && bx + bw <= textRight)
+        {
+            // From the left, cut short where it's long, the chevron after.
+            const float labelW = bw - buttonPad - (view.versionPicker ? S(STORE_GAME_CHEVRON_W) : 0.0f);
+            TextMid(bx + buttonPad * 0.5f, L.buttonsY + L.buttonH * 0.5f, 0.92f,
+                    view.buttonDisabled[i] ? COL_TEXT2 : COL_TEXT, view.buttons[i], ATGFONT_TRUNCATED, labelW, true);
+        }
+        else if (TextInClip(L.buttonsY, L.buttonH) && bx + bw <= textRight)
             TextMid(bx + bw * 0.5f, L.buttonsY + L.buttonH * 0.5f, 0.92f,
                     view.buttonDisabled[i] ? COL_DIM : COL_TEXT, view.buttons[i], ATGFONT_CENTER_X, 0.0f, true);
         bx += bw + S(16.0f);

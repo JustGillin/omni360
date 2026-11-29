@@ -8566,6 +8566,8 @@ static int g_storeGameBackFocus[STORE_GAME_BACK_MAX][2]; // the focus and More l
 static int g_storeGameBackCount = 0;
 static bool g_openingFromSimilar = false;
 
+static int RecordedStoreVersion(); // with the install states
+
 static void OpenStoreGame(Shell &shell, const StoreGame &game)
 {
     if (!g_openingFromSimilar)
@@ -8610,7 +8612,10 @@ static void OpenStoreGame(Shell &shell, const StoreGame &game)
     else
         shell.storeInGame = true;
     shell.storeGameFocus = STORE_GAME_FOCUS_BUTTONS;
-    shell.storeVersionChosen = BestVersionForFilter(g_storeGame);
+    // The version installed, where Omni360 installed one - Install says
+    // Play for it - or else the best for the filters.
+    const int installedVersion = RecordedStoreVersion();
+    shell.storeVersionChosen = installedVersion >= 0 ? installedVersion : BestVersionForFilter(g_storeGame);
     shell.storeShotsAsked = false;
     shell.storeSimilarScroll = 0;
     shell.storeGameScroll = 0.0f;
@@ -8704,9 +8709,21 @@ static int StoreVersionCount()
     return g_storeArcade != NULL ? 1 : g_storeGame.versionCount;
 }
 
-// Y on a game page: its versions, in the same dialog as its DLC and title
-// updates - the game's name, a tick on the one Install installs, and under
-// each its languages and notes with its size. A picks the one to install.
+// A version's label without its disc count - "USA, Europe" of "USA, Europe
+// · 2 discs" - to name it in a sentence.
+static void VersionPlace(const char *label, char *out, size_t outSize)
+{
+    _snprintf(out, outSize, "%s", label != NULL ? label : "");
+    out[outSize - 1] = '\0';
+    char *dot = strstr(out, "  \xC2\xB7  ");
+    if (dot != NULL && dot > out)
+        *dot = '\0';
+}
+
+// The Versions button on a game page: its versions, in the same dialog as
+// its DLC and title updates - the game's name, a tick on the one Install
+// installs, and under each whether it's the one installed, its languages and
+// notes with its size. A picks the one to install.
 static void ChooseStoreVersion(Shell &shell)
 {
     const int count = StoreVersionCount();
@@ -8715,11 +8732,13 @@ static void ChooseStoreVersion(Shell &shell)
     static char notes[STORE_MAX_VERSIONS][200];
     const char *labels[STORE_MAX_VERSIONS], *rowNotes[STORE_MAX_VERSIONS];
     int icons[STORE_MAX_VERSIONS];
+    const int installed = RecordedStoreVersion();
     for (int v = 0; v < count; ++v)
     {
         const StoreVersionView &ver = g_storeVersions[v];
         const bool detail = ver.detail != NULL && ver.detail[0] != '\0';
-        _snprintf(notes[v], sizeof(notes[v]), "%s%s%s", detail ? ver.detail : "",
+        _snprintf(notes[v], sizeof(notes[v]), "%s%s%s%s%s", v == installed ? Tr(STR_INSTALLED) : "",
+                  v == installed && (detail || ver.size[0] != '\0') ? "  \xC2\xB7  " : "", detail ? ver.detail : "",
                   detail && ver.size[0] != '\0' ? "  \xC2\xB7  " : "", ver.size);
         notes[v][sizeof(notes[v]) - 1] = '\0';
         labels[v] = ver.label;
@@ -8731,7 +8750,11 @@ static void ChooseStoreVersion(Shell &shell)
     const int picked = ShowAlertListExUI(heading, Tr(STR_STORE_VERSIONS_TICKED), labels, rowNotes, count,
                                          shell.storeVersionChosen, icons, NULL, true);
     if (picked >= 0)
+    {
+        // Back on Install, which now speaks for it: the next A installs it.
         shell.storeVersionChosen = picked;
+        shell.storeGameFocus = STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_INSTALL;
+    }
 }
 
 // Whether a game from either list is on the drive: its biggest package, in
@@ -8801,9 +8824,42 @@ enum StoreDiscProgress
     STORE_DISC_INSTALLED
 };
 
+// The version of the open game Omni360 installed - any of its discs noted in
+// Installed.txt - or -1 if none is. Two versions share a title ID, so this is
+// what tells them apart. Asked every frame, so looked up again at most
+// twice a second, or for another game.
+static int RecordedStoreVersion()
+{
+    static unsigned long title = 0xFFFFFFFF;
+    static const char *name = NULL;
+    static DWORD checkedAt = 0;
+    static int recorded = -1;
+    if (title == g_storeGame.titleId && name == g_storeGame.name && GetTickCount() - checkedAt < 500)
+        return recorded;
+    title = g_storeGame.titleId;
+    name = g_storeGame.name;
+    checkedAt = GetTickCount();
+    recorded = -1;
+    if (g_storeArcade != NULL)
+        return recorded;
+    for (int v = 0; v < g_storeGame.versionCount && recorded < 0; ++v)
+    {
+        const StoreRelease *release = StoreReleaseOf(&g_storeGame, v);
+        for (int d = 0; release != NULL && d < release->discCount && recorded < 0; ++d)
+        {
+            const StoreDisc *disc = StoreReleaseDisc(release, d);
+            if (disc != NULL && IsGameZipInstalled(disc->zip))
+                recorded = v;
+        }
+    }
+    return recorded;
+}
+
 // A disc counts as installed once the installer has installed it from this
 // zip - or, for a single-disc version, once the library has its game, however
-// it got there. A title ID can't say which disc of several is installed.
+// it got there, unless Omni360 installed another version of it: then the
+// library's copy is that one. A title ID can't say which disc of several is
+// installed.
 static StoreDiscProgress ProgressOfDisc(const Library &lib, const StoreRelease *release, const StoreDisc *disc,
                                         const QueueJobSnapshot *jobs, int jobCount, float *outFraction)
 {
@@ -8822,7 +8878,7 @@ static StoreDiscProgress ProgressOfDisc(const Library &lib, const StoreRelease *
         return STORE_DISC_INSTALLED;
     // An extracted game's folder holds every disc of it, so it speaks for a
     // multi-disc version too.
-    if (disc->titleId != 0)
+    if (disc->titleId != 0 && RecordedStoreVersion() < 0)
     {
         for (int i = 0; i < lib.count; ++i)
         {
@@ -9452,9 +9508,15 @@ static StoreGameView MakeStoreGameView(Shell &shell, const Library &lib)
         }
         break;
     }
-    // Versions only when there's a choice to make.
-    if (StoreVersionCount() > 1)
-        view.buttons[STORE_GAME_BUTTON_VERSIONS] = Tr(STR_STORE_VERSIONS);
+    // The version Install installs, beside it - a picker where there's a
+    // choice, the version as it is where there isn't. An arcade or indie
+    // game's one version is only ever the game.
+    if (g_storeArcade == NULL && StoreVersionCount() >= 1 && shell.storeVersionChosen < STORE_MAX_VERSIONS)
+    {
+        view.buttons[STORE_GAME_BUTTON_VERSIONS] = g_storeVersions[shell.storeVersionChosen].label;
+        view.versionPicker = StoreVersionCount() > 1;
+        view.buttonDisabled[STORE_GAME_BUTTON_VERSIONS] = !view.versionPicker;
+    }
     view.buttons[STORE_GAME_BUTTON_DLC] = Tr(STR_DLC);
     view.buttons[STORE_GAME_BUTTON_UPDATES] = Tr(STR_TITLE_UPDATES);
     if (view.indie)
@@ -9868,6 +9930,45 @@ static bool InstallStoreVersion(const Shell &shell, const Library &lib, const ch
     static QueueJobSnapshot jobs[MAX_GAME_JOBS];
     const int jobCount = SnapshotGameJobs(jobs, MAX_GAME_JOBS);
 
+    // Another version installed: one version of a game at a time, as the
+    // library shows one a title - this one replaces it, once it's in. Said
+    // first, as it removes a game.
+    static char replaces[sizeof(((GameRequest *)0)->replaces)];
+    replaces[0] = '\0';
+    const int had = RecordedStoreVersion();
+    if (had >= 0 && had != shell.storeVersionChosen)
+    {
+        char oldName[96], newName[96], message[320];
+        VersionPlace(g_storeVersions[had].label, oldName, sizeof(oldName));
+        VersionPlace(g_storeVersions[shell.storeVersionChosen].label, newName, sizeof(newName));
+        TrFormat(message, sizeof(message), STR_REPLACE_VERSION_MESSAGE, oldName, g_storeGame.name, newName);
+        message[sizeof(message) - 1] = '\0';
+        if (!ShowConfirmUI(Tr(STR_REPLACE_VERSION_HEADING), message, Tr(STR_REPLACE_VERSION_NOTE), Tr(STR_REPLACE)))
+            return true;
+
+        const StoreRelease *old = StoreReleaseOf(&g_storeGame, had);
+        for (int d = 0; old != NULL && d < old->discCount; ++d)
+        {
+            const StoreDisc *disc = StoreReleaseDisc(old, d);
+            char path[300];
+            const size_t at = strlen(replaces);
+            if (disc != NULL && GameZipInstalledPath(disc->zip, path, sizeof(path)) &&
+                at + strlen(path) + 2 < sizeof(replaces))
+                _snprintf(replaces + at, sizeof(replaces) - at, "%s%s", at > 0 ? "\n" : "", path);
+        }
+        dprintf("[store] %s: version %d replaces version %d\n", g_storeGame.name, shell.storeVersionChosen, had);
+    }
+
+    // The old version goes with the last disc still to install, when the new
+    // one is whole.
+    int lastDisc = -1;
+    for (int d = 0; d < release->discCount; ++d)
+    {
+        const StoreDisc *disc = StoreReleaseDisc(release, d);
+        if (disc != NULL && ProgressOfDisc(lib, release, disc, jobs, jobCount, NULL) == STORE_DISC_NOT_INSTALLED)
+            lastDisc = d;
+    }
+
     int added = 0;
     GameEnqueueResult failure = GAME_QUEUED;
     for (int d = 0; d < release->discCount && failure == GAME_QUEUED; ++d)
@@ -9891,6 +9992,8 @@ static bool InstallStoreVersion(const Shell &shell, const Library &lib, const ch
         request.name[sizeof(request.name) - 1] = '\0';
         request.zipSize = disc->zipSize;
         request.titleId = disc->titleId;
+        if (d == lastDisc)
+            _snprintf(request.replaces, sizeof(request.replaces), "%s", replaces);
 
         const GameEnqueueResult result = EnqueueGameInstall(request, authHeader);
         if (result == GAME_QUEUED)
@@ -13238,6 +13341,7 @@ static bool RemoveTickedStorage(Shell &shell, const Library &lib, const char *ga
         r.checked = false;
     }
     g_storageRemovals++;
+    RecheckInstalledZips(); // so the Store stops calling it installed
 
     char heading[192];
     TrCount(heading, sizeof(heading), STR_STORAGE_REMOVED_ONE, STR_STORAGE_REMOVED_MANY, picked, g_storageRows[first].name);
@@ -14162,6 +14266,7 @@ static bool RemoveTickedParts(Shell &shell, const Library &lib, const char *game
         ok = RemoveStoragePart(g_storageParts[i], &freed) && ok;
     }
     g_storageRemovals++;
+    RecheckInstalledZips(); // so the Store stops calling it installed
 
     char heading[192];
     TrCount(heading, sizeof(heading), STR_STORAGE_REMOVED_ONE, STR_STORAGE_REMOVED_PARTS_MANY, picked,
