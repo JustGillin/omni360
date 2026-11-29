@@ -48,7 +48,9 @@ Omni360 is a store and a library in one app on the console.
 
 ### General
 
-- **A home screen of its own.** It opens on the games you played last, each under its own wallpaper, with covers and artwork found for you.
+- **A home screen of its own.** It opens on your games, each under its own wallpaper, with covers and artwork found for you - as an endless carousel of everything you have, NXE-style if you like, or just the games you played last.
+- **Make it yours.** Four themes (Xbox Series, Xbox 360, Original Xbox and Light), eight accent colors, three text sizes, and Square, Portrait or Wide tiles. Put a game's art, the theme or your own wallpaper behind Home.
+- **Achievements** on every game's page: what you've unlocked and your gamerscore for it, and a look at a game's achievements before you've played it.
 - **Your whole library in one place**, read straight off the hard drive and sorted into Games, Apps, Homebrew and Emulators - point it at as many folders as you like.
 - **A full store** with featured games, collections, genres, series and search, filtered by region, language or rating. Every game gets a proper page with its description, ratings, screenshots and artwork.
 - **Background downloads.** Everything downloads and installs while you keep browsing, with a popup when each job finishes or fails. Nothing downloads without you choosing it.
