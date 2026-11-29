@@ -98,6 +98,7 @@ extern "C" NTSTATUS XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
 #define THEME_KEY "theme: "                // series (unset), xbox360, original or light
 #define ACCENT_KEY "accent: "              // an accent name, or unset for the theme's own
 #define TEXT_SIZE_KEY "text-size: "        // small (unset), medium or large
+#define TILE_STYLE_KEY "tile-style: "      // square (unset), portrait or wide
 #define INSTALL_TYPE_KEY "install-type: "   // "folder" copies a game's files out rather than making a GOD package - Store and disc installs
 #define HELPER_ID_KEY "helper-id: "       // the paired PC helper (PcHelper.h); empty when not paired
 #define HELPER_TOKEN_KEY "helper-token: " // what it gave this console when it paired
@@ -562,6 +563,19 @@ static int TextSizeSetting()
         if (_stricmp(value, kTextSizeNames[i]) == 0)
             return i;
     return UI_TEXT_SMALL;
+}
+
+// The library's tiles, as UI_TILE_* - the names as settings.txt spells them.
+static const char *const kTileStyleNames[UI_TILE_STYLE_COUNT] = { "square", "portrait", "wide" };
+
+static int TileStyleSetting()
+{
+    char value[16];
+    GetSettingsPath(TILE_STYLE_KEY, "square", value, sizeof(value));
+    for (int i = 0; i < UI_TILE_STYLE_COUNT; ++i)
+        if (_stricmp(value, kTileStyleNames[i]) == 0)
+            return i;
+    return UI_TILE_SQUARE;
 }
 
 // What's behind Home, as UI_HOME_BG_*. The game's wallpaper unless set -
@@ -3466,6 +3480,7 @@ enum SettingsRow
     SETTINGS_ROW_THEME,        // the theme: left and right change it
     SETTINGS_ROW_ACCENT,       // its accent: left and right change it
     SETTINGS_ROW_TEXT_SIZE,    // the text size: left and right change it
+    SETTINGS_ROW_TILE_STYLE,   // the library's tiles: left and right change it
     SETTINGS_ROW_HOME_BACKGROUND, // what's behind Home: left and right change it
     SETTINGS_ROW_WALLPAPER,    // opens the wallpaper picker
     SETTINGS_ROW_RESYNC_LIBRARY, // re-read the library from disk and re-fetch missing icons
@@ -4461,6 +4476,19 @@ static void StepTextSize(int step)
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
     UiSetTextSize(size);
     dprintf("Text size set to %s\n", kTextSizeNames[size]);
+}
+
+// Left and right on the tile style's row: the next style, saved and shown at
+// once.
+static void StepTileStyle(int step)
+{
+    const int style = TileStyleSetting() + step;
+    if (style < 0 || style >= UI_TILE_STYLE_COUNT)
+        return;
+    if (!SetSettingsValue(TILE_STYLE_KEY, style == UI_TILE_SQUARE ? "" : kTileStyleNames[style]))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+    UiSetTileStyle(style);
+    dprintf("Tile style set to %s\n", kTileStyleNames[style]);
 }
 
 // Left and right on the theme's row: the next theme, saved and shown at once.
@@ -5584,6 +5612,18 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
                 SettingsControlView &c = page.rows[page.count - 1].controls[0];
                 c.valueIndex = size;
                 c.valueCount = UI_TEXT_SIZE_COUNT;
+            }
+
+            const StringId tileNames[UI_TILE_STYLE_COUNT] = { STR_TILE_STYLE_SQUARE, STR_TILE_STYLE_PORTRAIT,
+                                                              STR_TILE_STYLE_WIDE };
+            const int tiles = TileStyleSetting();
+            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_TILE_STYLE));
+            AddSettingsControl(page, SETTINGS_CONTROL_VALUE, Tr(tileNames[tiles]), SETTINGS_ROW_TILE_STYLE,
+                               Tr(STR_TILE_STYLE_HELP));
+            {
+                SettingsControlView &c = page.rows[page.count - 1].controls[0];
+                c.valueIndex = tiles;
+                c.valueCount = UI_TILE_STYLE_COUNT;
             }
         }
 
@@ -15425,6 +15465,7 @@ int main()
 
     UiSetTheme(ThemeSetting(), AccentSetting());
     UiSetTextSize(TextSizeSetting());
+    UiSetTileStyle(TileStyleSetting());
     UiSetHomeBackground(HomeBackgroundSetting());
     if (!InitGameListUI())
     {
@@ -16927,6 +16968,11 @@ int main()
                 else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_TEXT_SIZE)
                 {
                     StepTextSize(right ? 1 : -1);
+                    shell.stale = true;
+                }
+                else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_TILE_STYLE)
+                {
+                    StepTileStyle(right ? 1 : -1);
                     shell.stale = true;
                 }
                 else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_INSTALL_TYPE)

@@ -58,6 +58,21 @@ enum UiTextSize
 
 void UiSetTextSize(int size);
 
+// How the games look in the library and on Home: Square - the Series
+// dashboard's, the front of the case beside its banner, the default -
+// Portrait, the front of the case alone, taller than wide, as Aurora and most
+// dashboards have them - or Wide, the game's wallpaper with its name across
+// the foot. Takes effect at once.
+enum UiTileStyle
+{
+    UI_TILE_SQUARE,
+    UI_TILE_PORTRAIT,
+    UI_TILE_WIDE,
+    UI_TILE_STYLE_COUNT
+};
+
+void UiSetTileStyle(int style);
+
 // What's behind Home: the focused game's wallpaper (the default), the
 // theme's own - drawn, not a picture - or one picked from xbox.com.
 enum UiHomeBackground

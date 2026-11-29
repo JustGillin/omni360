@@ -102,8 +102,21 @@ static DetailsSlot g_details[MAX_DETAILS];
 // Names
 // ---------------------------------------------------------------------------
 
+// The kind whose file an image is read from: a full-size screenshot is the
+// screenshot's, a tile's wallpaper the wallpaper's - only their decoding
+// differs.
+static StoreArtKind FileKind(StoreArtKind kind)
+{
+    if (kind == STORE_ART_TILE)
+        return STORE_ART_BACKGROUND;
+    if (kind >= STORE_ART_SCREEN_FULL)
+        return kind - (STORE_ART_SCREEN_FULL - STORE_ART_SCREEN);
+    return kind;
+}
+
 static void FileNameOf(StoreArtKind kind, char *out, size_t outSize)
 {
+    kind = FileKind(kind);
     if (kind >= STORE_ART_SCREEN)
         _snprintf(out, outSize, "screenlg%d.jpg", kind - STORE_ART_SCREEN);
     else
@@ -113,6 +126,7 @@ static void FileNameOf(StoreArtKind kind, char *out, size_t outSize)
 
 static void CachePath(unsigned long titleId, StoreArtKind kind, const char *suffix, char *out, size_t outSize)
 {
+    kind = FileKind(kind);
     if (kind >= STORE_ART_SCREEN)
         _snprintf(out, outSize, STORE_DIR "\\%08lX.s%d.%s", titleId, kind - STORE_ART_SCREEN, suffix);
     else
@@ -281,8 +295,7 @@ static unsigned char *FetchLaunchBoxBackground(unsigned long titleId, const char
 // NULL if there's nothing to show.
 static unsigned char *LoadArt(unsigned long titleId, StoreArtKind kind, unsigned long *outSize)
 {
-    if (kind >= STORE_ART_SCREEN_FULL)
-        kind -= STORE_ART_SCREEN_FULL - STORE_ART_SCREEN; // the same file; only its decoding differs
+    kind = FileKind(kind); // the same file; only its decoding differs
     char path[64], marker[64], file[32];
     CachePath(titleId, kind, "jpg", path, sizeof(path));
     CachePath(titleId, kind, "none", marker, sizeof(marker));
@@ -644,6 +657,7 @@ static unsigned long *DecodeArt(unsigned long titleId, StoreArtKind kind, const 
                                 unsigned long size, int *outW, int *outH)
 {
     const bool screenshot = (kind >= STORE_ART_SCREEN && kind < STORE_ART_SCREEN_FULL); // halved
+    const bool tile = (kind == STORE_ART_TILE); // a wallpaper at a tile's size
     // A full-size one is for the whole screen: scaled, as a wallpaper is, only
     // if it's bigger than that.
     const double started = ImageTimerMs();
@@ -675,7 +689,10 @@ static unsigned long *DecodeArt(unsigned long titleId, StoreArtKind kind, const 
         // bigger than that (LaunchBox fanart is often 1920x1080 or 2560x1440)
         // is scaled down to just cover 1280x720, keeping its shape, so its
         // texture costs no more than the marketplace's own.
-        const float scale = max(WALLPAPER_MAX_W / (float)w, WALLPAPER_MAX_H / (float)h);
+        // A tile's, much smaller again: just covering the tile.
+        const float maxW = tile ? (float)STORE_TILE_ART_W : WALLPAPER_MAX_W;
+        const float maxH = tile ? (float)STORE_TILE_ART_H : WALLPAPER_MAX_H;
+        const float scale = max(maxW / (float)w, maxH / (float)h);
         if (scale < 1.0f)
         {
             const int sw = max(1, (int)(w * scale + 0.5f)), sh = max(1, (int)(h * scale + 0.5f));
@@ -693,7 +710,8 @@ static unsigned long *DecodeArt(unsigned long titleId, StoreArtKind kind, const 
     }
 
     dprintf("[timing] %s %08lX (%dx%d, %lu KB, worker): decode %.1f + scale %.1f ms\n",
-            screenshot ? "screenshot" : "wallpaper", titleId, w, h, size / 1024, decoded - started,
+            screenshot ? "screenshot" : tile ? "tile wallpaper" : "wallpaper", titleId, w, h, size / 1024,
+            decoded - started,
             ImageTimerMs() - decoded);
     *outW = w;
     *outH = h;

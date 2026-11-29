@@ -1243,6 +1243,13 @@ void UiSetTextSize(int size)
     ForgetWrappedText();
 }
 
+static int g_tileStyle = UI_TILE_SQUARE;
+
+void UiSetTileStyle(int style)
+{
+    g_tileStyle = (style >= 0 && style < UI_TILE_STYLE_COUNT) ? style : UI_TILE_SQUARE;
+}
+
 void UiSetHomeBackground(int mode)
 {
     g_homeBackground = (mode >= 0 && mode < UI_HOME_BG_COUNT) ? mode : UI_HOME_BG_GAME;
@@ -3933,6 +3940,110 @@ static void NoteArtArrived(D3DTexture *texture)
     g_artArrivalNext = (g_artArrivalNext + 1) % MAX_ART_ARRIVALS;
 }
 
+// Wide tiles' wallpapers: STORE_ART_TILE, a wallpaper at a tile's size, in a
+// pool of their own so a grid of them doesn't push the game pages' full-size
+// wallpapers and screenshots out of the Store's. The one drawn longest ago
+// goes when there's no room - never one drawn this frame or the last.
+#define MAX_TILE_ART       40
+#define TILE_ART_ASKED_MAX 256
+
+struct TileArt
+{
+    unsigned long titleId;
+    D3DTexture *texture;
+    float width, height;
+    unsigned long lastUsed; // g_storeFrame
+};
+
+static TileArt g_tileArt[MAX_TILE_ART];
+static int g_tileArtCount = 0;
+// Asked for and not arrived: not asked again each frame. A game with no
+// wallpaper never arrives, so it stays here - a ring, the oldest going first.
+static unsigned long g_tileArtAsked[TILE_ART_ASKED_MAX];
+static int g_tileArtAskedCount = 0, g_tileArtAskedNext = 0;
+
+// Marks it as in use.
+static const TileArt *TileArtFor(unsigned long titleId)
+{
+    for (int i = 0; i < g_tileArtCount; ++i)
+    {
+        if (g_tileArt[i].titleId == titleId)
+        {
+            g_tileArt[i].lastUsed = g_storeFrame;
+            return &g_tileArt[i];
+        }
+    }
+    return NULL;
+}
+
+// Asks for a game's, if it could have one and isn't here or on its way:
+// homebrew, indie games and Store entries without a title ID have none.
+static void AskTileArt(unsigned long titleId)
+{
+    if (titleId == 0 || IsHomebrewCoverKey(titleId) || IsIndieGameKey(titleId) ||
+        (titleId & 0xFF000000UL) == 0xEC000000UL) // a Store name's key (StoreCoverKey)
+        return;
+    if (TileArtFor(titleId) != NULL)
+        return;
+    for (int i = 0; i < g_tileArtAskedCount; ++i)
+        if (g_tileArtAsked[i] == titleId)
+            return;
+    g_tileArtAsked[g_tileArtAskedNext] = titleId;
+    g_tileArtAskedNext = (g_tileArtAskedNext + 1) % TILE_ART_ASKED_MAX;
+    if (g_tileArtAskedCount < TILE_ART_ASKED_MAX)
+        g_tileArtAskedCount++;
+    RequestStoreArt(titleId, STORE_ART_TILE);
+}
+
+static void NoteArtArrived(D3DTexture *texture);
+
+// One arrived, from PumpStoreArt: into the pool, and off the asked list -
+// if it's pushed out later, it's asked for again.
+static void TakeTileArt(const StoreArtData &data)
+{
+    for (int i = 0; i < g_tileArtAskedCount; ++i)
+        if (g_tileArtAsked[i] == data.titleId)
+            g_tileArtAsked[i] = 0;
+    if (TileArtFor(data.titleId) != NULL)
+        return;
+    D3DTexture *texture = CreateTextureFromArgb(data.pixels, data.width, data.height);
+    if (texture == NULL)
+        return;
+    int slot = g_tileArtCount;
+    if (slot >= MAX_TILE_ART)
+    {
+        slot = 0;
+        for (int i = 1; i < g_tileArtCount; ++i)
+            if (g_tileArt[i].lastUsed < g_tileArt[slot].lastUsed)
+                slot = i;
+        if (g_tileArt[slot].lastUsed + 1 >= g_storeFrame)
+        {
+            texture->Release();
+            return;
+        }
+        g_tileArt[slot].texture->Release();
+    }
+    else
+        g_tileArtCount++;
+    TileArt &art = g_tileArt[slot];
+    art.titleId = data.titleId;
+    art.texture = texture;
+    art.width = (float)data.width;
+    art.height = (float)data.height;
+    art.lastUsed = g_storeFrame;
+    NoteArtArrived(texture);
+}
+
+static void ReleaseTileArt()
+{
+    for (int i = 0; i < g_tileArtCount; ++i)
+        if (g_tileArt[i].texture != NULL)
+            g_tileArt[i].texture->Release();
+    g_tileArtCount = 0;
+    g_tileArtAskedCount = 0;
+    g_tileArtAskedNext = 0;
+}
+
 // How far into its fade a texture is, 0 to 1, eased out: 1 for one that
 // arrived before the fade's length ago.
 static float ArtFade(D3DTexture *texture)
@@ -4803,6 +4914,135 @@ static void DrawTileArt(D3DTexture *boxArt, const Icon *icon, float x, float y, 
                  0xFFFFFFFF, 0xFFFFFFFF);
 }
 
+// A library tile's height for its width, in the chosen style: a Portrait
+// tile has the front of the case's proportions.
+static float TileHeightFor(float w)
+{
+    if (g_tileStyle == UI_TILE_PORTRAIT)
+        return floorf(w * (float)COVER_SIZE / (float)COVER_FRONT_W);
+    if (g_tileStyle == UI_TILE_WIDE)
+        return floorf(w * 9.0f / 16.0f);
+    return w;
+}
+
+// Whether every tile carries its name, not only the focused one: Wide's
+// wallpapers often don't say which game they are.
+static bool TilesNamed()
+{
+    return g_tileStyle == UI_TILE_WIDE;
+}
+
+// DrawTileArt in the library's style: Square is DrawTileArt; Portrait draws
+// the front alone - the same texture from past its banner - and centres an
+// icon in the taller tile. h is how much of it shows, for the peeking row.
+static void DrawTileArtStyled(unsigned long titleId, D3DTexture *boxArt, const Icon *icon, float x, float y, float w,
+                              float h)
+{
+    if (g_tileStyle == UI_TILE_SQUARE)
+    {
+        DrawTileArt(boxArt, icon, x, y, w, h);
+        return;
+    }
+    const float r = g_M.radius;
+    const float fullH = TileHeightFor(w);
+
+    if (g_tileStyle == UI_TILE_WIDE)
+    {
+        // The wallpaper, cut to fill the tile from its middle - fading in over
+        // the stand-in, if it's only just arrived.
+        AskTileArt(titleId);
+        const TileArt *wall = TileArtFor(titleId);
+        const float fade = wall != NULL ? ArtFade(wall->texture) : 0.0f;
+        if (wall != NULL && fade >= 1.0f)
+        {
+            float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
+            const float tileAspect = w / fullH, artAspect = wall->width / wall->height;
+            if (tileAspect > artAspect)
+            {
+                const float keep = artAspect / tileAspect;
+                v0 = (1.0f - keep) * 0.5f;
+                v1 = v0 + keep;
+            }
+            else
+            {
+                const float keep = tileAspect / artAspect;
+                u0 = (1.0f - keep) * 0.5f;
+                u1 = u0 + keep;
+            }
+            v1 = v0 + (v1 - v0) * (h / fullH); // the peeking row: its top only
+            TextureRound(wall->texture, x, y, w, h, r, u0, v0, u1, v1, 0xFFFFFFFF, 0xFFFFFFFF);
+            return;
+        }
+
+        // None (yet): the front of the case standing at the left of a tile
+        // in the icon's colour - or the icon, without a cover.
+        if (icon != NULL && icon->average != NULL)
+            TextureRound(icon->average, x, y, w, h, r, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF, 0xFF808080);
+        else
+            FillRoundGradient(x, y, w, h, r, COL_SURFACE_HI, COL_SURFACE, true);
+        const float inset = floorf(fullH * 0.09f);
+        const float ch = fullH - inset * 2.0f, cw = floorf(ch * (float)COVER_FRONT_W / (float)COVER_SIZE);
+        float visible = (y + h) - (y + inset);
+        if (visible > ch)
+            visible = ch;
+        if (boxArt != NULL && visible > 0.0f)
+        {
+            const D3DCOLOR tint = WithAlpha(0xFFFFFFFF, ArtFade(boxArt));
+            TextureRound(boxArt, x + inset, y + inset, cw, visible, R(4.0f), (float)COVER_BANNER_W / (float)COVER_SIZE,
+                         0.0f, 1.0f, visible / ch, tint, tint);
+        }
+        else if (icon != NULL && icon->texture != NULL && visible > 0.0f)
+        {
+            const float is = ch * 0.8f;
+            const float iy = y + (fullH - is) * 0.5f;
+            float iv = (y + h) - iy;
+            if (iv > is)
+                iv = is;
+            if (iv > 0.0f)
+                TextureRound(icon->texture, x + (w - is) * 0.5f, iy, is, iv, R(4.0f), 0.0f, 0.0f, 1.0f, iv / is,
+                             0xFFFFFFFF, 0xFFFFFFFF);
+        }
+        if (wall != NULL)
+        {
+            // Arriving: over the stand-in, fading in.
+            float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = h / fullH;
+            const D3DCOLOR tint = WithAlpha(0xFFFFFFFF, fade);
+            TextureRound(wall->texture, x, y, w, h, r, u0, v0, u1, v1, tint, tint);
+        }
+        return;
+    }
+    if (boxArt != NULL)
+    {
+        const float fade = ArtFade(boxArt);
+        if (fade < 1.0f)
+            DrawTileArtStyled(titleId, NULL, icon, x, y, w, h);
+        const D3DCOLOR tint = WithAlpha(0xFFFFFFFF, fade);
+        TextureRound(boxArt, x, y, w, h, r, (float)COVER_BANNER_W / (float)COVER_SIZE, 0.0f, 1.0f, h / fullH, tint,
+                     tint);
+        return;
+    }
+
+    if (icon != NULL && icon->average != NULL)
+        TextureRound(icon->average, x, y, w, h, r, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF, 0xFF808080);
+    else
+        FillRoundGradient(x, y, w, h, r, COL_SURFACE_HI, COL_SURFACE, true);
+    if (icon == NULL || icon->texture == NULL)
+        return;
+
+    float iw = w * 0.485f, ih = w * 0.485f;
+    if (icon->aspect > 1.0f) ih = iw / icon->aspect;
+    else if (icon->aspect < 1.0f) iw = ih * icon->aspect;
+    const float ix = x + (w - iw) * 0.5f;
+    const float iy = y + (fullH - ih) * 0.5f;
+    float visibleH = (y + h) - iy;
+    if (visibleH <= 0.0f)
+        return;
+    if (visibleH > ih)
+        visibleH = ih;
+    TextureRound(icon->texture, ix, iy, iw, visibleH, R(4.0f), 0.0f, 0.0f, 1.0f, visibleH / ih, 0xFFFFFFFF,
+                 0xFFFFFFFF);
+}
+
 // A small square cover - the queue's. The icon fills it, over its average
 // colour in case it has transparency.
 // A cover over x,y,w,h, the texture's u running 0..u1 across it - past 1 only
@@ -4888,7 +5128,8 @@ struct LibraryLayout
     float bannerH;
     float top;      // first row's top edge
     float bottom;   // where the peeking row is cut off
-    float tile;
+    float tile;     // a tile's width
+    float tileH;    // and its height - the same, but for Portrait
     float gap;
     float pitch;    // one row to the next
     int cols;
@@ -4901,13 +5142,14 @@ static LibraryLayout ComputeLibraryLayout(const LibraryPageView &view)
     L.showBanner = (view.bannerText != NULL && view.bannerText[0] != '\0');
     L.bannerH = S(56.0f);
 
-    L.cols = g_M.gridCols;
+    L.cols = LibraryGridColumns();
     L.gap = S(18.0f);
     // The scrollbar's room is always kept, whether or not the grid scrolls
     // right now: taking it only when it does would resize every tile the
     // moment a page grew past one screen.
     L.tile = (g_M.contentW - ScrollGutter() - (L.cols - 1) * L.gap) / (float)L.cols;
-    L.pitch = L.tile + L.gap;
+    L.tileH = TileHeightFor(L.tile);
+    L.pitch = L.tileH + L.gap;
 
     // The filters first, under the heading, then the keys notice, then the grid.
     L.showFilters = view.filters != NULL && view.filterCount > 0;
@@ -4966,7 +5208,11 @@ int LibraryPageVisibleRows(const LibraryPageView &view)
 
 int LibraryGridColumns()
 {
-    return g_M.gridCols;
+    // Portrait's tiles are taller: one more across keeps them a size that
+    // leaves a couple of rows on screen.
+    if (g_tileStyle == UI_TILE_WIDE)
+        return g_M.gridCols > 2 ? g_M.gridCols - 1 : 2; // wider tiles: a column fewer
+    return g_M.gridCols + (g_tileStyle == UI_TILE_PORTRAIT ? 1 : 0);
 }
 
 // The focused tile grows to 105% over a few frames. Kept here between frames:
@@ -5111,6 +5357,16 @@ static D3DCOLOR LetterTileColor(const char *name)
     return colors[hash % (sizeof(colors) / sizeof(colors[0]))];
 }
 
+// The game's title ID, for its wallpaper - none for an app.
+static unsigned long ItemWallpaperId(const LibraryItems &it, int item)
+{
+    if (ItemIsDisc(it, item))
+        return it.view->discTitleId;
+    if (it.view->isApps || it.view->games == NULL)
+        return 0;
+    return it.view->games[ItemGameIndex(it, item)].titleId;
+}
+
 static void DrawItemArt(const LibraryItems &it, int item, float x, float y, float s, float h)
 {
     D3DTexture *boxArt = ItemBoxArt(it, item);
@@ -5119,12 +5375,13 @@ static void DrawItemArt(const LibraryItems &it, int item, float x, float y, floa
     else if (ItemShowsLetter(it, item))
         FillRoundGradient(x, y, s, h, g_M.radius, LetterTileColor(ItemName(it, item)), COL_SURFACE, true);
     else
-        DrawTileArt(boxArt, ItemIcon(it, item), x, y, s, h);
+        DrawTileArtStyled(ItemWallpaperId(it, item), boxArt, ItemIcon(it, item), x, y, s, h);
 }
 
 // Inside the frame's text Begin/End: the letter, in the middle of what the
 // name band leaves of the tile.
-static void DrawItemLetter(const LibraryItems &it, int item, float x, float y, float s, float bandH, bool named)
+static void DrawItemLetter(const LibraryItems &it, int item, float x, float y, float s, float tileH, float bandH,
+                           bool named)
 {
     if (!ItemShowsLetter(it, item))
         return;
@@ -5136,7 +5393,7 @@ static void DrawItemLetter(const LibraryItems &it, int item, float x, float y, f
     float mul = s * 0.42f / LineHeight(1.0f);
     if (mul > 2.6f)
         mul = 2.6f;
-    const float centerY = y + (named ? s - bandH : s) * 0.5f;
+    const float centerY = y + (named ? tileH - bandH : tileH) * 0.5f;
     TextMid(x + s * 0.5f, centerY, mul, 0xD9FFFFFF, letter, ATGFONT_CENTER_X, 0.0f, true);
 }
 
@@ -5204,14 +5461,15 @@ static void DrawPillText(const TilePills &p)
 
 // An installing disc's progress, as a bar across the foot of its tile -
 // above the name band, when the tile has one.
-static void DrawDiscProgress(const LibraryItems &it, int item, float x, float y, float s, float bottomInset)
+static void DrawDiscProgress(const LibraryItems &it, int item, float x, float y, float s, float tileH,
+                             float bottomInset)
 {
     if (!ItemIsDisc(it, item) || it.view->discTile != DISC_TILE_INSTALLING)
         return;
 
     const float barH = S(6.0f);
     const float barX = x + S(12.0f), barW = s - S(24.0f);
-    const float barY = y + s - bottomInset - S(12.0f) - barH;
+    const float barY = y + tileH - bottomInset - S(12.0f) - barH;
 
     FillRound(barX - S(3.0f), barY - S(3.0f), barW + S(6.0f), barH + S(6.0f), (barH + S(6.0f)) * 0.5f, COL_PILL);
     FillRound(barX, barY, barW, barH, barH * 0.5f, COL_TRACK);
@@ -5227,7 +5485,7 @@ static void DrawDiscProgress(const LibraryItems &it, int item, float x, float y,
 // else.
 static bool ItemNamedUnfocused(const LibraryItems &it, int item)
 {
-    return (ItemIsDisc(it, item) || it.view->isApps) && ItemBoxArt(it, item) == NULL;
+    return TilesNamed() || ((ItemIsDisc(it, item) || it.view->isApps) && ItemBoxArt(it, item) == NULL);
 }
 
 void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCount)
@@ -5252,6 +5510,7 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
     items.count = (view.order != NULL ? view.orderCount : gameCount) + items.discItems;
 
     const LibraryLayout L = ComputeLibraryLayout(view);
+    g_storeFrame++; // Wide's wallpapers are marked as in use by it
 
     // Scrolled by whole rows: KeepSelectionVisible works in rows here.
     const int rowCount = (items.count + L.cols - 1) / L.cols;
@@ -5290,7 +5549,7 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
         DrawLibraryFilters(view, L, false);
 
     // Tiles whose text the second pass draws: their pills, and a disc's name.
-    struct TileText { float x, y, s; int item; };
+    struct TileText { float x, y, s, h; int item; };
     TileText tileText[MAX_VISIBLE_TILES];
     int tileTextCount = 0;
 
@@ -5305,11 +5564,11 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
 
         const float y = L.top + row * L.pitch;
         const bool peek = (row == L.fullRows);
-        float h = L.tile;
+        float h = L.tileH;
         if (peek)
         {
             h = (L.bottom + S(20.0f)) - y;
-            if (h > L.tile) h = L.tile;
+            if (h > L.tileH) h = L.tileH;
             if (h < S(30.0f)) break;
         }
 
@@ -5337,19 +5596,20 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
                 // The selected tile while the sidebar has focus: still marked,
                 // so you can see where you'll land.
                 if (item == selected)
-                    StrokeRound(x - S(4.0f), y - S(4.0f), L.tile + S(8.0f), L.tile + S(8.0f),
+                    StrokeRound(x - S(4.0f), y - S(4.0f), L.tile + S(8.0f), L.tileH + S(8.0f),
                                 r > 0.0f ? r + S(4.0f) : 0.0f, S(2.0f), COL_REMEMBERED);
 
                 DrawPillQuads(PillsFor(items, item, x, y, L.tile));
-                DrawDiscProgress(items, item, x, y, L.tile, ItemNamedUnfocused(items, item) ? bandH : 0.0f);
+                DrawDiscProgress(items, item, x, y, L.tile, L.tileH, ItemNamedUnfocused(items, item) ? bandH : 0.0f);
                 if (ItemNamedUnfocused(items, item))
-                    FillRoundGradient(x, y + L.tile - bandH, L.tile, bandH, r, 0x00000000, 0xB3000000, true);
+                    FillRoundGradient(x, y + L.tileH - bandH, L.tile, bandH, r, 0x00000000, 0xB3000000, true);
 
                 if (tileTextCount < MAX_VISIBLE_TILES)
                 {
                     tileText[tileTextCount].x = x;
                     tileText[tileTextCount].y = y;
                     tileText[tileTextCount].s = L.tile;
+                    tileText[tileTextCount].h = L.tileH;
                     tileText[tileTextCount].item = item;
                     tileTextCount++;
                 }
@@ -5362,21 +5622,21 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
                              COL_PEEK_TOP, COL_BG_BOTTOM, true);
     }
 
-    const float focusS = L.tile * grow;
+    const float focusS = L.tile * grow, focusH = L.tileH * grow;
     const float focusOX = focusX - (focusS - L.tile) * 0.5f;
-    const float focusOY = focusY - (focusS - L.tile) * 0.5f;
+    const float focusOY = focusY - (focusH - L.tileH) * 0.5f;
 
     if (focusItem >= 0)
     {
-        ShadowRound(focusOX, focusOY + S(10.0f), focusS, focusS, r, S(26.0f), COL_SHADOW);
-        DrawItemArt(items, focusItem, focusOX, focusOY, focusS, focusS);
-        FocusRing(focusOX, focusOY, focusS, focusS, r);
+        ShadowRound(focusOX, focusOY + S(10.0f), focusS, focusH, r, S(26.0f), COL_SHADOW);
+        DrawItemArt(items, focusItem, focusOX, focusOY, focusS, focusH);
+        FocusRing(focusOX, focusOY, focusS, focusH, r);
 
         // The name, on a band that darkens towards the foot of the tile.
-        FillRoundGradient(focusOX, focusOY + focusS - bandH, focusS, bandH, r, 0x00000000, 0xD9000000, true);
+        FillRoundGradient(focusOX, focusOY + focusH - bandH, focusS, bandH, r, 0x00000000, 0xD9000000, true);
 
         DrawPillQuads(PillsFor(items, focusItem, focusOX, focusOY, focusS));
-        DrawDiscProgress(items, focusItem, focusOX, focusOY, focusS, bandH);
+        DrawDiscProgress(items, focusItem, focusOX, focusOY, focusS, focusH, bandH);
     }
 
     if (rowCount > L.fullRows)
@@ -5411,18 +5671,18 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
     {
         const TileText &t = tileText[i];
         DrawPillText(PillsFor(items, t.item, t.x, t.y, t.s));
-        DrawItemLetter(items, t.item, t.x, t.y, t.s, bandH, ItemNamedUnfocused(items, t.item));
+        DrawItemLetter(items, t.item, t.x, t.y, t.s, t.h, bandH, ItemNamedUnfocused(items, t.item));
 
         if (ItemNamedUnfocused(items, t.item))
-            TextMid(t.x + S(14.0f), t.y + t.s - bandH * 0.5f + S(4.0f), 0.72f, COL_ON_IMAGE2,
+            TextMid(t.x + S(14.0f), t.y + t.h - bandH * 0.5f + S(4.0f), 0.72f, COL_ON_IMAGE2,
                     ItemName(items, t.item), ATGFONT_TRUNCATED, t.s - S(28.0f));
     }
 
     if (focusItem >= 0)
     {
         DrawPillText(PillsFor(items, focusItem, focusOX, focusOY, focusS));
-        DrawItemLetter(items, focusItem, focusOX, focusOY, focusS, bandH, true);
-        MarqueeTextMid(focusOX + S(14.0f), focusOY + focusS - bandH * 0.5f + S(4.0f), 0.8f, COL_ON_IMAGE,
+        DrawItemLetter(items, focusItem, focusOX, focusOY, focusS, focusH, bandH, true);
+        MarqueeTextMid(focusOX + S(14.0f), focusOY + focusH - bandH * 0.5f + S(4.0f), 0.8f, COL_ON_IMAGE,
                        ItemName(items, focusItem), focusS - S(28.0f), true);
     }
 
@@ -7417,6 +7677,7 @@ static void ReleaseStoreArt()
     g_storeArtCount = 0;
     g_pageArtAskedCount = -1;
     ReleaseStoreCovers();
+    ReleaseTileArt();
 }
 
 // Asks for the wallpapers in want - those on the page that aren't loaded -
@@ -7444,6 +7705,12 @@ void PumpStoreArt()
     StoreArtData data;
     if (!TakeStoreArt(&data))
         return;
+    if (data.kind == STORE_ART_TILE)
+    {
+        TakeTileArt(data);
+        free(data.pixels);
+        return;
+    }
 
     if (StoreArtFor(data.titleId, data.kind) != NULL)
     {
@@ -7877,7 +8144,8 @@ struct HomeLayout
 {
     float navY, navH;
     float rowY;
-    float tile, gap;
+    float tile, gap; // a tile's width, and the space between
+    float tileH;     // its height - taller for Portrait
     int across;
 };
 
@@ -7891,7 +8159,8 @@ static HomeLayout LayOutHome()
     // Smaller than they look, because the focused one grows a long way
     // further than the 5% a grid tile does: the difference between the one
     // you are on and the rest is the point of the row.
-    L.tile = S(118.0f);
+    L.tile = g_tileStyle == UI_TILE_WIDE ? S(208.0f) : S(118.0f);
+    L.tileH = TileHeightFor(L.tile);
     L.gap = S(16.0f);
     const float width = g_M.screenW - g_M.safeX * 2.0f;
     L.across = (int)((width + L.gap) / (L.tile + L.gap));
@@ -7900,7 +8169,7 @@ static HomeLayout LayOutHome()
 
     // Up from the footer, so the row clears the button hints whatever the
     // screen is; the name block then takes what's left above it.
-    L.rowY = g_M.footerY - S(46.0f) - L.tile;
+    L.rowY = g_M.footerY - S(46.0f) - L.tileH;
 
     return L;
 }
@@ -8456,30 +8725,32 @@ static void DrawThemeWallpaper()
 
 // One tile in the recents row: the disc's own face when there's no box art
 // for what's in the drive, a cover otherwise.
-static void DrawHomeTileArt(const HomeRecentView &tile, float x, float y, float s)
+static void DrawHomeTileArt(const HomeRecentView &tile, float x, float y, float s, float h)
 {
     // The favourites tile: its first four covers in a 2x2 grid on a dark
     // panel, the way the Xbox dashboard shows a group on Home - the mosaic
     // is what says it's a collection, and the caption over the row names it.
+    // The covers in the tiles' style, the grid centred in the panel.
     if (tile.favourites)
     {
-        FillRoundGradient(x, y, s, s, g_M.radius, 0xFF2A2F2A, 0xFF151815, true);
+        FillRoundGradient(x, y, s, h, g_M.radius, 0xFF2A2F2A, 0xFF151815, true);
         const float pad = s * 0.06f;
-        const float cell = (s - pad * 3.0f) * 0.5f;
+        const float cell = (s - pad * 3.0f) * 0.5f, cellH = TileHeightFor(cell);
+        const float top = y + (h - (cellH * 2.0f + pad)) * 0.5f;
         for (int i = 0; i < tile.coverCount && i < HOME_FAVOURITE_COVERS; ++i)
         {
             const float cx = x + pad + (i % 2) * (cell + pad);
-            const float cy = y + pad + (i / 2) * (cell + pad);
-            DrawTileArt(BoxArtFor(tile.covers[i]), NULL, cx, cy, cell, cell);
+            const float cy = top + (i / 2) * (cellH + pad);
+            DrawTileArtStyled(tile.covers[i], BoxArtFor(tile.covers[i]), NULL, cx, cy, cell, cellH);
         }
         return;
     }
 
     D3DTexture *cover = BoxArtFor(tile.titleId);
     if (tile.disc && cover == NULL)
-        DrawDiscArt(x, y, s, s);
+        DrawDiscArt(x, y, s, h);
     else
-        DrawTileArt(cover, NULL, x, y, s, s);
+        DrawTileArtStyled(tile.titleId, cover, NULL, x, y, s, h);
 
     // What's in the drive: a small disc in the top right corner, on a dark
     // dot so it reads over any cover.
@@ -8492,17 +8763,17 @@ static void DrawHomeTileArt(const HomeRecentView &tile, float x, float y, float 
 
 // The focused tile's name, in a band along its foot, as the library's grid
 // has it. The favourites tile is named for the page it opens.
-static void DrawHomeTileBand(const HomeRecentView &tile, float x, float y, float s, bool text)
+static void DrawHomeTileBand(const HomeRecentView &tile, float x, float y, float s, float h, bool text)
 {
     const float bandH = LineHeight(0.8f) * 1.2f + S(18.0f);
     if (!text)
     {
-        FillRoundGradient(x, y + s - bandH, s, bandH, g_M.radius, 0x00000000, 0xD9000000, true);
+        FillRoundGradient(x, y + h - bandH, s, bandH, g_M.radius, 0x00000000, 0xD9000000, true);
         return;
     }
     const char *name = tile.favourites ? Tr(STR_NAV_FAVOURITES) : tile.name;
     if (name != NULL)
-        MarqueeTextMid(x + S(10.0f), y + s - bandH * 0.5f + S(4.0f), 0.8f, COL_ON_IMAGE, name, s - S(20.0f), true);
+        MarqueeTextMid(x + S(10.0f), y + h - bandH * 0.5f + S(4.0f), 0.8f, COL_ON_IMAGE, name, s - S(20.0f), true);
 }
 
 void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
@@ -8551,9 +8822,9 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
                              ? focusTile - view.recentScroll
                              : -1;
     const bool growTile = recentsFocused && focusCol >= 0;
-    const float focusS = L.tile * grow;
+    const float focusS = L.tile * grow, focusH = L.tileH * grow;
     const float focusOX = g_M.safeX + focusCol * (L.tile + L.gap) - (focusS - L.tile) * 0.5f;
-    const float focusOY = L.rowY - (focusS - L.tile) * 0.5f;
+    const float focusOY = L.rowY - (focusH - L.tileH) * 0.5f;
 
     // Only the focused tile is named, in a band on it: the name no longer
     // sits over the wallpaper, so the wallpaper needs far less shade.
@@ -8623,25 +8894,28 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
 
         const float x = g_M.safeX + i * (L.tile + L.gap);
 
-        DrawHomeTileArt(view.recents[item], x, L.rowY, L.tile);
+        DrawHomeTileArt(view.recents[item], x, L.rowY, L.tile, L.tileH);
+        // Wide's wallpapers don't always say which game: each carries its name.
+        if (TilesNamed())
+            DrawHomeTileBand(view.recents[item], x, L.rowY, L.tile, L.tileH, false);
 
         // Where focus lands when the nav row gives it back.
         if (item == focusTile)
-            StrokeRound(x - S(4.0f), L.rowY - S(4.0f), L.tile + S(8.0f), L.tile + S(8.0f),
+            StrokeRound(x - S(4.0f), L.rowY - S(4.0f), L.tile + S(8.0f), L.tileH + S(8.0f),
                         g_M.radius > 0.0f ? g_M.radius + S(4.0f) : 0.0f, S(2.0f), COL_REMEMBERED);
     }
 
     if (growTile)
     {
-        ShadowRound(focusOX, focusOY + S(10.0f), focusS, focusS, g_M.radius, S(26.0f), COL_SHADOW);
-        DrawHomeTileArt(view.recents[focusTile], focusOX, focusOY, focusS);
-        DrawHomeTileBand(view.recents[focusTile], focusOX, focusOY, focusS, false);
-        FocusRing(focusOX, focusOY, focusS, focusS, g_M.radius);
+        ShadowRound(focusOX, focusOY + S(10.0f), focusS, focusH, g_M.radius, S(26.0f), COL_SHADOW);
+        DrawHomeTileArt(view.recents[focusTile], focusOX, focusOY, focusS, focusH);
+        DrawHomeTileBand(view.recents[focusTile], focusOX, focusOY, focusS, focusH, false);
+        FocusRing(focusOX, focusOY, focusS, focusH, g_M.radius);
     }
 
     if (view.recentCount == 0)
     {
-        FillRound(g_M.safeX, L.rowY, g_M.screenW - g_M.safeX * 2.0f, L.tile, g_M.radius,
+        FillRound(g_M.safeX, L.rowY, g_M.screenW - g_M.safeX * 2.0f, L.tileH, g_M.radius,
                   plainLight ? COL_SURFACE : 0x8C000000);
     }
 
@@ -8727,13 +9001,31 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
                 ATGFONT_CENTER_X, 0.0f, true);
     }
 
-    // The focused tile's name, on its band.
+    // The focused tile's name, on its band - and in Wide, every tile's.
+    if (TilesNamed())
+    {
+        const float bandH = LineHeight(0.8f) * 1.2f + S(18.0f);
+        for (int i = 0; i < L.across; ++i)
+        {
+            const int item = view.recentScroll + i;
+            if (item >= view.recentCount)
+                break;
+            if (growTile && item == focusTile)
+                continue;
+            const HomeRecentView &tile = view.recents[item];
+            const char *name = tile.favourites ? Tr(STR_NAV_FAVOURITES) : tile.name;
+            const float x = g_M.safeX + i * (L.tile + L.gap);
+            if (name != NULL)
+                TextMid(x + S(10.0f), L.rowY + L.tileH - bandH * 0.5f + S(4.0f), 0.72f, COL_ON_IMAGE2, name,
+                        ATGFONT_TRUNCATED, L.tile - S(20.0f));
+        }
+    }
     if (growTile)
-        DrawHomeTileBand(view.recents[focusTile], focusOX, focusOY, focusS, true);
+        DrawHomeTileBand(view.recents[focusTile], focusOX, focusOY, focusS, focusH, true);
 
     if (view.recentCount == 0)
     {
-        const float centerY = L.rowY + L.tile * 0.5f;
+        const float centerY = L.rowY + L.tileH * 0.5f;
         if (view.emptyTitle != NULL)
             TextMid(g_M.screenW * 0.5f, centerY - S(14.0f), 1.0f, COL_TEXT, view.emptyTitle, ATGFONT_CENTER_X, 0.0f,
                     true);

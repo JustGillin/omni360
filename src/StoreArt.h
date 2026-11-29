@@ -34,6 +34,12 @@ typedef int StoreArtKind;
 // The same screenshot at its own size, for the full-screen viewer - the page's
 // are halved. Read from the same saved file.
 #define STORE_ART_SCREEN_FULL 200
+// A game's wallpaper at a library tile's size, for the Wide tiles: the same
+// file as STORE_ART_BACKGROUND, scaled down to just cover this - a grid of
+// them costs what one wallpaper does.
+#define STORE_ART_TILE   300
+#define STORE_TILE_ART_W 384
+#define STORE_TILE_ART_H 216
 #define STORE_MAX_SCREENSHOTS 4
 
 // False if the thread couldn't be created; art then never arrives.
