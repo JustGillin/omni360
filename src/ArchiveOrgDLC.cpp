@@ -193,17 +193,38 @@ static int HttpGetFollowRedirect(const std::string &url, char *dataBuffer, unsig
 // single space, trimming leading/trailing space. Used so "Call of Duty 2:
 // Bonus Pack" and "Call.of.Duty.2.DLC.RF.X360-ZTM.rar" can be compared
 // word-for-word regardless of the punctuation scene-release names use.
+//
+// An apostrophe joins its word rather than splitting it: the scene writes
+// "Asura's Wrath" as "Asuras.Wrath", so "asura s wrath" matched nothing -
+// "asura" isn't a word of the file name - and scored itself out. Straight
+// and curly (U+2018/U+2019) both. Not after a lone letter, though - French
+// "D'Amalur" is two words, "d" and "amalur".
 static void NormalizeForMatch(const char *in, char *out, size_t outSize)
 {
     size_t o = 0;
+    size_t wordAt = 0;        // where the word being written began
     bool lastWasSpace = true; // true so we never emit a leading space
 
     for (size_t i = 0; in[i] != '\0' && o + 1 < outSize; ++i)
     {
         unsigned char c = (unsigned char)in[i];
 
+        size_t apostrophe = 0; // its length in bytes, where it is one
+        if (c == '\'' || c == '`')
+            apostrophe = 1;
+        else if (c == 0xE2 && (unsigned char)in[i + 1] == 0x80 &&
+                 ((unsigned char)in[i + 2] == 0x98 || (unsigned char)in[i + 2] == 0x99))
+            apostrophe = 3;
+        if (apostrophe > 0 && !lastWasSpace && o - wordAt > 1)
+        {
+            i += apostrophe - 1;
+            continue;
+        }
+
         if (isalnum(c))
         {
+            if (lastWasSpace)
+                wordAt = o;
             out[o++] = (char)tolower(c);
             lastWasSpace = false;
         }
@@ -212,6 +233,8 @@ static void NormalizeForMatch(const char *in, char *out, size_t outSize)
             out[o++] = ' ';
             lastWasSpace = true;
         }
+        if (apostrophe > 1)
+            i += apostrophe - 1; // a curly one that splits: the space is written, skip its other bytes
     }
 
     while (o > 0 && out[o - 1] == ' ')
