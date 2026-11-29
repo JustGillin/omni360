@@ -152,6 +152,14 @@ STORE_NO_ENTRY = El catálogo de Xbox Live no tiene este juego, así que no hay 
 STORE_MORE_LIKE_THIS = Más como este
 STORE_SCREENSHOTS = Capturas
 STORE_ABOUT = Acerca de
+STORE_ACHIEVEMENTS = Logros
+ACH_SUMMARY = {1} de {2} desbloqueados  ·  {3} / {4} G
+ACH_SECRET = Logro secreto
+ACH_SECRET_NOTE = Sigue jugando para desbloquearlo.
+ACH_UNLOCKED_ON = Desbloqueado el {1}
+ACH_UNLOCKED = Desbloqueado
+ACH_LOCKED = Bloqueado
+DIALOG_ACHIEVEMENTS_FOR = Logros  ·  {1}
 
 # ---- Queue
 QUEUE_TO_DO = {1} pendientes

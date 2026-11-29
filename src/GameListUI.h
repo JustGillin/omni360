@@ -825,9 +825,13 @@ void RenderStoreLetterFrame(StoreLetterView &view, const UiHint *hints, int hint
 // like this, a row of games that scrolls sideways. Its versions are a dialog
 // main.cpp opens over the page, from its Versions button.
 //
+// Achievements, under About, is the signed-in profile's for the game - there
+// only when it has played it: a count and a row of their pictures.
+//
 // focus: STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_* is a button,
 // STORE_GAME_FOCUS_SHOTS + i a screenshot, STORE_GAME_FOCUS_ABOUT the
-// synopsis, STORE_GAME_FOCUS_SIMILAR + i a game in the row. similarScroll is
+// synopsis, STORE_GAME_FOCUS_ACHIEVEMENTS the achievements (the whole row),
+// STORE_GAME_FOCUS_SIMILAR + i a game in the row. similarScroll is
 // the row's first game shown, and scroll how far the page has moved up to
 // show what has focus.
 // The Render call keeps what's focused on screen. A NULL button isn't shown:
@@ -842,7 +846,10 @@ void RenderStoreLetterFrame(StoreLetterView &view, const UiHint *hints, int hint
 #define STORE_GAME_FOCUS_BUTTONS  0
 #define STORE_GAME_FOCUS_SHOTS    STORE_GAME_BUTTONS
 #define STORE_GAME_FOCUS_ABOUT    (STORE_GAME_FOCUS_SHOTS + STORE_GAME_SHOTS)
-#define STORE_GAME_FOCUS_SIMILAR  (STORE_GAME_FOCUS_ABOUT + 1)
+#define STORE_GAME_FOCUS_ACHIEVEMENTS (STORE_GAME_FOCUS_ABOUT + 1)
+#define STORE_GAME_FOCUS_SIMILAR  (STORE_GAME_FOCUS_ACHIEVEMENTS + 1)
+#define STORE_GAME_ACH_ICONS      24  // the most the page's row shows
+#define STORE_GAME_ACH_ALL        200 // every one's picture, for the dialog: Achievements.h's ACH_MAX
 #define STORE_SIMILAR_MAX         24
 
 struct StoreVersionView
@@ -895,6 +902,16 @@ struct StoreGameView
     StoreInstallState install; // how the first button, Install, is drawn
     float installFraction;     // while installing: 0..1, negative when unknown
 
+    // Achievements: achCount 0 hides the section. achSummary is the line
+    // beside its heading; achEarned/achSecret are the row's, in its order -
+    // achRow of them, their pictures set with SetAchievementIcon.
+    int achCount;
+    const char *achSummary;
+    int achRow;
+    const bool *achEarned;
+    const bool *achSecret;
+    const unsigned long *achCred; // each one's gamerscore, shown on one with no picture
+
     const StoreTileView *similar; // More like this; none hides the row
     int similarCount;
     int similarScroll;
@@ -905,6 +922,34 @@ struct StoreGameView
 };
 
 void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCount);
+
+// An achievement's picture, at index in the page's order (the row's first,
+// the dialog's all) - ARGB pixels, copied. A different titleId drops the
+// last game's.
+void SetAchievementIcon(unsigned long titleId, int index, const unsigned long *pixels, unsigned long w,
+                        unsigned long h);
+
+// A game's achievements in a card over the page, as the Guide has them: the
+// focused one's name, gamerscore and how it's earned over a grid of their
+// pictures (those set with SetAchievementIcon under titleId). Each array has
+// count entries, in the page's order. B goes back. pump, if given, runs each
+// frame - to hand over pictures still arriving.
+struct AchievementsDialogView
+{
+    unsigned long titleId;
+    const char *game;
+    const char *summary;            // "0 of 79 unlocked  ·  0 / 1750 G"
+    int count;
+    const char *const *labels;
+    const char *const *texts;       // how it's earned, or what the game says while it's locked
+    const char *const *status;      // "Unlocked 2026-11-14", or "Locked"
+    const unsigned long *cred;
+    const bool *earned;
+    const bool *secret;
+    void (*pump)();
+};
+
+void ShowAchievementsUI(const AchievementsDialogView &v);
 
 // A game page's screenshots, one at a time over the whole screen, from
 // start: left and right go through them, B goes back to the page. Its own

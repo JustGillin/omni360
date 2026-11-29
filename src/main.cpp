@@ -30,6 +30,8 @@ end-to-end on real hardware against a real 27-game library.
 #include "Trainers.h" // the cheat picker
 #include "LibraryCache.h"
 #include "Recents.h"
+#include "Achievements.h"
+#include "PngDecode.h" // PngFree, for the achievement pictures
 #include "StorageScan.h" // StartStorageScan, for the Storage page
 #include "UiSound.h"
 #include "Featured.h"
@@ -9566,6 +9568,163 @@ static void LaunchBoxShots(Shell &shell, unsigned long key, const char *list, St
     }
 }
 
+// The profile signed in, as UpdateGamerPicture last saw it: its user index,
+// or -1 for nobody.
+static int g_profileUser = -1;
+
+// The game page's achievements, as last drawn: how many (0 for no section),
+// and the row's earned and secret marks in its order.
+static int g_gameAchCount = 0;
+static unsigned long g_gameAchTitle = 0;
+static bool g_gameAchEarned[STORE_GAME_ACH_ICONS];
+static bool g_gameAchSecret[STORE_GAME_ACH_ICONS];
+static unsigned long g_gameAchCred[STORE_GAME_ACH_ICONS];
+static char g_gameAchSummary[96];
+
+// The title the page's achievements are read for: the library's copy where
+// it has one - the profile played that release, which may not be the
+// Store's - or the Store's. None for indie and Original Xbox games, which
+// had none, or with nobody signed in.
+static unsigned long PageAchievementTitle(const Library &lib)
+{
+    if (g_profileUser < 0 || StoreGameIsIndie() || StoreGameIsXbox())
+        return 0;
+    const InstalledGame *copy = PageLibraryGame(lib);
+    if (copy != NULL && copy->titleId != 0 && !IsIndieGameKey(copy->titleId))
+        return copy->titleId;
+    return g_storeGame.titleId;
+}
+
+// "12 of 49  ·  230 / 1000 G"
+static void AchievementSummary(const AchievementInfo *list, int count, char *out, size_t outSize)
+{
+    int earned = 0;
+    unsigned long cred = 0, credTotal = 0;
+    for (int i = 0; i < count; ++i)
+    {
+        credTotal += list[i].cred;
+        if (AchievementIsEarned(list[i]))
+        {
+            earned++;
+            cred += list[i].cred;
+        }
+    }
+    char a[16], b[16], c[16], d[16];
+    _snprintf(a, sizeof(a), "%d", earned);
+    _snprintf(b, sizeof(b), "%d", count);
+    _snprintf(c, sizeof(c), "%lu", cred);
+    _snprintf(d, sizeof(d), "%lu", credTotal);
+    TrFormat(out, outSize, STR_ACH_SUMMARY, a, b, c, d);
+    out[outSize - 1] = '\0';
+}
+
+// The page's title ID, which its achievement pictures are drawn by - the
+// read title may be the library copy's, another release.
+static unsigned long g_gameAchViewTitle = 0;
+static void PumpGameAchievementIcons();
+
+// The page's section: asked for, its pictures made into textures as they
+// come, and its count, summary and row put in the view.
+static void FillGameAchievements(StoreGameView &view, const Library &lib)
+{
+    const unsigned long title = PageAchievementTitle(lib);
+    g_gameAchCount = 0;
+    g_gameAchTitle = title;
+    if (title == 0)
+        return;
+    RequestAchievements(title, (DWORD)g_profileUser);
+    g_gameAchViewTitle = view.titleId; // the pictures are drawn by the page's title ID
+    PumpGameAchievementIcons();
+
+    const AchievementInfo *list = NULL;
+    int count = 0;
+    if (AchievementsFor(title, &list, &count) != ACHIEVEMENTS_READY || count == 0)
+        return;
+    g_gameAchCount = count;
+    const int row = count < STORE_GAME_ACH_ICONS ? count : STORE_GAME_ACH_ICONS;
+    for (int i = 0; i < row; ++i)
+    {
+        g_gameAchEarned[i] = AchievementIsEarned(list[i]);
+        g_gameAchSecret[i] = AchievementIsSecret(list[i]);
+        g_gameAchCred[i] = list[i].cred;
+    }
+    AchievementSummary(list, count, g_gameAchSummary, sizeof(g_gameAchSummary));
+    view.achCount = count;
+    view.achRow = row;
+    view.achEarned = g_gameAchEarned;
+    view.achSecret = g_gameAchSecret;
+    view.achCred = g_gameAchCred;
+    view.achSummary = g_gameAchSummary;
+}
+
+// Pictures read since the last frame, made into the page's textures - for
+// the dialog, which runs its own loop, as the page does in FillGameAchievements.
+static void PumpGameAchievementIcons()
+{
+    int index = 0;
+    unsigned long *pixels = NULL, w = 0, h = 0;
+    while (g_gameAchTitle != 0 && TakeAchievementIcon(g_gameAchTitle, &index, &pixels, &w, &h))
+    {
+        SetAchievementIcon(g_gameAchViewTitle, index, pixels, w, h);
+        PngFree(pixels);
+    }
+}
+
+// A on the Achievements section: all of them, as the Guide shows them - the
+// focused one's name and how it's earned over a grid of their pictures.
+static void ShowGameAchievements()
+{
+    const AchievementInfo *list = NULL;
+    int count = 0;
+    if (g_gameAchTitle == 0 || AchievementsFor(g_gameAchTitle, &list, &count) != ACHIEVEMENTS_READY || count == 0)
+        return;
+    if (count > STORE_GAME_ACH_ALL)
+        count = STORE_GAME_ACH_ALL;
+    static const char *labels[STORE_GAME_ACH_ALL], *texts[STORE_GAME_ACH_ALL], *status[STORE_GAME_ACH_ALL];
+    static char statusText[STORE_GAME_ACH_ALL][64];
+    static unsigned long cred[STORE_GAME_ACH_ALL];
+    static bool earned[STORE_GAME_ACH_ALL], secret[STORE_GAME_ACH_ALL];
+    for (int i = 0; i < count; ++i)
+    {
+        const AchievementInfo &a = list[i];
+        labels[i] = a.label;
+        texts[i] = a.text;
+        cred[i] = a.cred;
+        earned[i] = AchievementIsEarned(a);
+        secret[i] = AchievementIsSecret(a);
+        statusText[i][0] = '\0';
+        FILETIME local;
+        SYSTEMTIME t;
+        if (earned[i] && FileTimeToLocalFileTime(&a.when, &local) && FileTimeToSystemTime(&local, &t))
+        {
+            char day[24];
+            _snprintf(day, sizeof(day), "%04d-%02d-%02d", t.wYear, t.wMonth, t.wDay);
+            day[sizeof(day) - 1] = '\0';
+            TrFormat(statusText[i], sizeof(statusText[i]), STR_ACH_UNLOCKED_ON, day);
+        }
+        else
+            _snprintf(statusText[i], sizeof(statusText[i]), "%s", Tr(earned[i] ? STR_ACH_UNLOCKED : STR_ACH_LOCKED));
+        statusText[i][sizeof(statusText[i]) - 1] = '\0';
+        status[i] = statusText[i];
+    }
+    AchievementsDialogView v;
+    memset(&v, 0, sizeof(v));
+    v.titleId = g_gameAchViewTitle;
+    v.game = g_storeGame.name;
+    v.summary = g_gameAchSummary;
+    v.count = count;
+    v.labels = labels;
+    v.texts = texts;
+    v.status = status;
+    v.cred = cred;
+    v.earned = earned;
+    v.secret = secret;
+    v.pump = PumpGameAchievementIcons;
+    HoldDialogBackdrop();
+    ShowAchievementsUI(v);
+    ReleaseDialogBackdrop();
+}
+
 static StoreGameView MakeStoreGameView(Shell &shell, const Library &lib)
 {
     StoreGameView view;
@@ -9800,6 +9959,7 @@ static StoreGameView MakeStoreGameView(Shell &shell, const Library &lib)
 
     view.similar = g_similarTiles;
     view.similarCount = g_similarCount;
+    FillGameAchievements(view, lib);
     view.similarScroll = shell.storeSimilarScroll;
     view.scroll = shell.storeGameScroll;
     view.focus = shell.storeGameFocus;
@@ -9827,12 +9987,14 @@ static void StepStoreGame(WORD nav, Shell &shell, const Library &lib)
 
     // The sections top to bottom, each one stop for up and down: the
     // buttons, the screenshots, About, More like this - those there are.
-    enum { SEC_BUTTONS, SEC_SHOTS, SEC_ABOUT, SEC_SIMILAR, SEC_COUNT };
-    const bool there[SEC_COUNT] = { true, g_gameShotCount > 0, g_gameHasAbout, g_similarCount > 0 };
-    const int section = f >= STORE_GAME_FOCUS_SIMILAR ? SEC_SIMILAR
-                      : f == STORE_GAME_FOCUS_ABOUT  ? SEC_ABOUT
-                      : f >= STORE_GAME_FOCUS_SHOTS  ? SEC_SHOTS
-                                                     : SEC_BUTTONS;
+    enum { SEC_BUTTONS, SEC_SHOTS, SEC_ABOUT, SEC_ACH, SEC_SIMILAR, SEC_COUNT };
+    const bool there[SEC_COUNT] = { true, g_gameShotCount > 0, g_gameHasAbout, g_gameHasAbout && g_gameAchCount > 0,
+                                    g_similarCount > 0 };
+    const int section = f >= STORE_GAME_FOCUS_SIMILAR      ? SEC_SIMILAR
+                      : f == STORE_GAME_FOCUS_ACHIEVEMENTS ? SEC_ACH
+                      : f == STORE_GAME_FOCUS_ABOUT        ? SEC_ABOUT
+                      : f >= STORE_GAME_FOCUS_SHOTS        ? SEC_SHOTS
+                                                           : SEC_BUTTONS;
 
     if (nav == XINPUT_GAMEPAD_DPAD_UP || nav == XINPUT_GAMEPAD_DPAD_DOWN)
     {
@@ -9847,6 +10009,7 @@ static void StepStoreGame(WORD nav, Shell &shell, const Library &lib)
         case SEC_BUTTONS: f = STORE_GAME_FOCUS_BUTTONS; break;
         case SEC_SHOTS:   f = STORE_GAME_FOCUS_SHOTS; break;
         case SEC_ABOUT:   f = STORE_GAME_FOCUS_ABOUT; break;
+        case SEC_ACH:     f = STORE_GAME_FOCUS_ACHIEVEMENTS; break;
         case SEC_SIMILAR: f = STORE_GAME_FOCUS_SIMILAR + shell.storeSimilarScroll; break;
         }
         return;
@@ -9892,7 +10055,7 @@ static void StepStoreGame(WORD nav, Shell &shell, const Library &lib)
         else if (nav == XINPUT_GAMEPAD_DPAD_RIGHT && i + 1 < g_gameShotCount)
             f++;
     }
-    else if (section == SEC_ABOUT)
+    else if (section == SEC_ABOUT || section == SEC_ACH)
     {
         if (nav == XINPUT_GAMEPAD_DPAD_LEFT)
             FocusSidebar(shell);
@@ -11075,6 +11238,7 @@ static void ReadGamerscore(DWORD user)
 
 static void UpdateGamerPicture(bool signedIn, DWORD user)
 {
+    g_profileUser = signedIn ? (int)user : -1;
     static XUID shown = INVALID_XUID;
     XUID xuid = INVALID_XUID;
     if (signedIn && XUserGetXUID(user, &xuid) != ERROR_SUCCESS)
@@ -16167,6 +16331,11 @@ int main()
                 if (f >= STORE_GAME_FOCUS_SHOTS && f < STORE_GAME_FOCUS_ABOUT)
                 {
                     ShowScreenshotsUI(g_gameShotsKey, g_gameShots, g_gameShotCount, f - STORE_GAME_FOCUS_SHOTS);
+                    acted = true;
+                }
+                else if (f == STORE_GAME_FOCUS_ACHIEVEMENTS)
+                {
+                    ShowGameAchievements();
                     acted = true;
                 }
                 else if (f == STORE_GAME_FOCUS_ABOUT)

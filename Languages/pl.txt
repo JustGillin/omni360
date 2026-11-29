@@ -152,6 +152,14 @@ STORE_NO_ENTRY = Katalog Xbox Live nie ma wpisu dla tej gry, więc nie ma opisu 
 STORE_MORE_LIKE_THIS = Podobne gry
 STORE_SCREENSHOTS = Zrzuty ekranu
 STORE_ABOUT = Informacje
+STORE_ACHIEVEMENTS = Osiągnięcia
+ACH_SUMMARY = Odblokowano {1} z {2}  ·  {3} / {4} G
+ACH_SECRET = Tajne osiągnięcie
+ACH_SECRET_NOTE = Graj dalej, aby je odblokować.
+ACH_UNLOCKED_ON = Odblokowano {1}
+ACH_UNLOCKED = Odblokowano
+ACH_LOCKED = Zablokowane
+DIALOG_ACHIEVEMENTS_FOR = Osiągnięcia  ·  {1}
 
 # ---- Queue
 QUEUE_TO_DO = Do zrobienia: {1}

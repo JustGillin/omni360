@@ -152,6 +152,14 @@ STORE_NO_ENTRY = The Xbox Live catalog has no entry for this game, so there's no
 STORE_MORE_LIKE_THIS = More like this
 STORE_SCREENSHOTS = Screenshots
 STORE_ABOUT = About
+STORE_ACHIEVEMENTS = Achievements
+ACH_SUMMARY = {1} of {2} unlocked  ·  {3} / {4} G
+ACH_SECRET = Secret achievement
+ACH_SECRET_NOTE = Keep playing to unlock it.
+ACH_UNLOCKED_ON = Unlocked {1}
+ACH_UNLOCKED = Unlocked
+ACH_LOCKED = Locked
+DIALOG_ACHIEVEMENTS_FOR = Achievements  ·  {1}
 
 # ---- Queue
 QUEUE_TO_DO = {1} to do

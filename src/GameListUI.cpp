@@ -10339,10 +10339,12 @@ struct StoreGameLayout
     float titleY, metaY, starsY, buttonsY, buttonH;
     float width;                 // the sections'
     float headH;                 // a section's heading and the air under it
-    bool shots, about, similar;  // the sections there are
+    bool shots, about, ach, similar; // the sections there are
     float shotsHeadY, shotsY, shotW, shotH, shotGap;
     float aboutHeadY, bodyY, bodyW, lineH;
     int bodyLines;
+    float achHeadY, achY, achS, achGap; // Achievements: a row of their pictures
+    int achAcross;
     float similarLabelY, similarY, similarTile, similarGap;
     int similarAcross;
     float end;                   // the foot of the last section
@@ -10355,7 +10357,7 @@ struct StoreGameLayout
 // buttons along its foot. The sections follow under it, each with its
 // heading: Screenshots in one row, About, More like this. A section with
 // nothing in it isn't there.
-static StoreGameLayout LayOutStoreGame(int shotCount, bool about, int textLines, bool similar)
+static StoreGameLayout LayOutStoreGame(int shotCount, bool about, int textLines, bool ach, bool similar)
 {
     StoreGameLayout L;
     L.artX = g_sidebar.shown ? g_M.sidebarW : 0.0f;
@@ -10403,6 +10405,19 @@ static StoreGameLayout LayOutStoreGame(int shotCount, bool about, int textLines,
     if (L.about)
         y = L.bodyY + L.lineH * L.bodyLines + gap;
 
+    // Achievements: the profile's, when it has played the game - pictures in
+    // a row, as many as fit across.
+    L.ach = ach;
+    L.achS = S(64.0f);
+    L.achGap = S(14.0f);
+    L.achAcross = (int)((L.width + L.achGap) / (L.achS + L.achGap));
+    if (L.achAcross > STORE_GAME_ACH_ICONS)
+        L.achAcross = STORE_GAME_ACH_ICONS;
+    L.achHeadY = y;
+    L.achY = y + L.headH + S(4.0f);
+    if (L.ach)
+        y = L.achY + L.achS + gap;
+
     // More like this, its tiles a little smaller than the Store's rows'.
     L.similar = similar;
     L.similarAcross = StoreRowTilesAcross() + 1;
@@ -10421,7 +10436,7 @@ static StoreGameLayout LayOutStoreGame(int shotCount, bool about, int textLines,
 static void ScrollStoreGameLayout(StoreGameLayout &L, float scroll)
 {
     float *ys[] = {&L.top, &L.titleY, &L.metaY, &L.starsY, &L.buttonsY, &L.shotsHeadY, &L.shotsY, &L.aboutHeadY,
-                   &L.bodyY, &L.similarLabelY, &L.similarY, &L.end};
+                   &L.bodyY, &L.achHeadY, &L.achY, &L.similarLabelY, &L.similarY, &L.end};
     for (int i = 0; i < (int)(sizeof(ys) / sizeof(ys[0])); ++i)
         *ys[i] -= scroll;
 }
@@ -10450,17 +10465,23 @@ static float StoreGameScrollFor(const StoreGameLayout &L, int focus, unsigned lo
         foot = L.similarY + L.similarTile * FOCUS_GROW + S(12.0f); // the focused one grows
         more = false;
     }
+    else if (focus == STORE_GAME_FOCUS_ACHIEVEMENTS)
+    {
+        head = L.achHeadY;
+        foot = L.achY + L.achS + S(16.0f); // its plate
+        more = L.similar;
+    }
     else if (focus == STORE_GAME_FOCUS_ABOUT)
     {
         head = L.aboutHeadY;
         foot = L.bodyY + L.lineH * L.bodyLines + S(16.0f); // its plate
-        more = L.similar;
+        more = L.ach || L.similar;
     }
     else if (focus >= STORE_GAME_FOCUS_SHOTS)
     {
         head = L.shotsHeadY;
         foot = L.shotsY + L.shotH + S(12.0f);
-        more = L.about || L.similar;
+        more = L.about || L.ach || L.similar;
     }
     else
     {
@@ -10571,6 +10592,30 @@ static void CoverWithArt(const StoreArtTexture *art, float x, float y, float w, 
     TextureRound(art->texture, x, y, w, h, 0.0f, u0, v0, u1, v1, tint, tint);
 }
 
+// The row's achievement pictures, for the one game whose page they're on.
+static D3DTexture *g_achIcons[STORE_GAME_ACH_ALL];
+static unsigned long g_achIconsFor = 0;
+
+void SetAchievementIcon(unsigned long titleId, int index, const unsigned long *pixels, unsigned long w,
+                        unsigned long h)
+{
+    if (titleId != g_achIconsFor)
+    {
+        for (int i = 0; i < STORE_GAME_ACH_ALL; ++i)
+        {
+            if (g_achIcons[i] != NULL)
+                g_achIcons[i]->Release();
+            g_achIcons[i] = NULL;
+        }
+        g_achIconsFor = titleId;
+    }
+    if (!g_Initialized || index < 0 || index >= STORE_GAME_ACH_ALL || pixels == NULL || w == 0 || h == 0)
+        return;
+    if (g_achIcons[index] != NULL)
+        g_achIcons[index]->Release();
+    g_achIcons[index] = CreateTextureFromArgb(pixels, w, h);
+}
+
 void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCount)
 {
     DarkThemeScope darkScope; // over the wallpaper: white text on any theme
@@ -10591,6 +10636,8 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
     const int shotCount = view.loading ? 0
                         : (view.screenshotCount < STORE_GAME_SHOTS ? view.screenshotCount : STORE_GAME_SHOTS);
     const bool about = !view.loading;
+    const bool ach = !view.loading && view.achCount > 0;
+    const int achRow = ach ? (view.achRow < STORE_GAME_ACH_ICONS ? view.achRow : STORE_GAME_ACH_ICONS) : 0;
     const bool hasText = view.description != NULL && view.description[0] != '\0';
     const char *aboutText = hasText ? view.description
                                     : Tr(view.unavailable ? STR_STORE_NO_ENTRY_NO_FILE : STR_STORE_NO_ENTRY);
@@ -10606,6 +10653,11 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
             view.focus = STORE_GAME_FOCUS_BUTTONS;
         else if (view.focus >= STORE_GAME_FOCUS_SIMILAR + similarCount)
             view.focus = STORE_GAME_FOCUS_SIMILAR + similarCount - 1;
+    }
+    else if (view.focus == STORE_GAME_FOCUS_ACHIEVEMENTS)
+    {
+        if (!ach)
+            view.focus = about ? STORE_GAME_FOCUS_ABOUT : STORE_GAME_FOCUS_BUTTONS;
     }
     else if (view.focus == STORE_GAME_FOCUS_ABOUT)
     {
@@ -10625,10 +10677,11 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
     const int focusShot = (view.focus >= STORE_GAME_FOCUS_SHOTS && view.focus < STORE_GAME_FOCUS_ABOUT)
                               ? view.focus - STORE_GAME_FOCUS_SHOTS : -1;
     const bool focusAbout = (view.focus == STORE_GAME_FOCUS_ABOUT);
+    const bool focusAch = (view.focus == STORE_GAME_FOCUS_ACHIEVEMENTS);
 
-    const StoreGameLayout probe = LayOutStoreGame(shotCount, about, 1, similarCount > 0);
+    const StoreGameLayout probe = LayOutStoreGame(shotCount, about, 1, ach, similarCount > 0);
     const int textLines = about ? TextWrappedLines(aboutText, probe.bodyW, 0.86f, STORE_GAME_ABOUT_LINES) : 1;
-    StoreGameLayout L = LayOutStoreGame(shotCount, about, textLines, similarCount > 0);
+    StoreGameLayout L = LayOutStoreGame(shotCount, about, textLines, ach, similarCount > 0);
     const float r = g_M.radius;
 
     const bool pageFocused = view.focused;
@@ -10841,6 +10894,33 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
         FocusRing(px, py, pw, ph, r);
     }
 
+    // Achievements: a plate behind the row while it has focus - A opens the
+    // list. Earned ones in full, the rest dimmed; a secret one still locked
+    // is a blank with a question mark.
+    if (ach)
+    {
+        const int shown = achRow < L.achAcross ? achRow : L.achAcross;
+        if (focusAch && pageFocused)
+        {
+            const float px = g_M.contentX - S(18.0f), py = L.achY - S(14.0f);
+            const float pw = shown * (L.achS + L.achGap) - L.achGap + S(36.0f), ph = L.achS + S(28.0f);
+            FillRound(px, py, pw, ph, r, 0x33FFFFFF);
+            FocusRing(px, py, pw, ph, r);
+        }
+        for (int i = 0; i < shown; ++i)
+        {
+            const float x = g_M.contentX + i * (L.achS + L.achGap);
+            const bool earned = view.achEarned != NULL && view.achEarned[i];
+            const bool secret = view.achSecret != NULL && view.achSecret[i] && !earned;
+            D3DTexture *icon = (g_achIconsFor == view.titleId && !secret) ? g_achIcons[i] : NULL;
+            if (icon != NULL)
+                TextureRound(icon, x, L.achY, L.achS, L.achS, r * 0.6f, 0.0f, 0.0f, 1.0f, 1.0f,
+                             earned ? 0xFFFFFFFF : 0x59FFFFFF, earned ? 0xFFFFFFFF : 0x59FFFFFF);
+            else
+                FillRound(x, L.achY, L.achS, L.achS, r * 0.6f, earned ? COL_SURFACE_HI : 0x33FFFFFF);
+        }
+    }
+
     // More like this: those across and the next, cut off - two more while
     // it glides - and the focused one last, over them.
     SetClip(g_M.contentX - S(12.0f), clipTop, g_M.contentW + S(24.0f), clipBottom - clipTop);
@@ -10960,6 +11040,34 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
                         L.bodyLines);
     }
 
+    if (ach)
+    {
+        DrawStoreGameHeading(L.achHeadY, Tr(STR_STORE_ACHIEVEMENTS));
+        if (view.achSummary != NULL && TextInClip(L.achHeadY, LineHeight(0.95f) * 1.2f))
+        {
+            const float sx = g_M.contentX + TextWidth(Tr(STR_STORE_ACHIEVEMENTS), 0.95f, true) + S(18.0f);
+            TextMid(sx, L.achHeadY + LineHeight(0.95f) * 0.6f, 0.86f, COL_TEXT2, view.achSummary);
+        }
+        const int shown = achRow < L.achAcross ? achRow : L.achAcross;
+        for (int i = 0; i < shown && TextInClip(L.achY, L.achS); ++i)
+        {
+            const bool secret = view.achSecret != NULL && view.achSecret[i] &&
+                                !(view.achEarned != NULL && view.achEarned[i]);
+            const float cx = g_M.contentX + i * (L.achS + L.achGap) + L.achS * 0.5f, cy = L.achY + L.achS * 0.5f;
+            if (secret)
+                TextMid(cx, cy, 1.2f, COL_DIM, "?", ATGFONT_CENTER_X, 0.0f, true);
+            else if ((g_achIconsFor != view.titleId || g_achIcons[i] == NULL) && view.achCred != NULL)
+            {
+                // No picture - the profile keeps one only once it's earned:
+                // what it's worth instead.
+                char cred[16];
+                _snprintf(cred, sizeof(cred), "%luG", view.achCred[i]);
+                cred[sizeof(cred) - 1] = '\0';
+                TextMid(cx, cy, 0.86f, COL_TEXT2, cred, ATGFONT_CENTER_X, 0.0f, true);
+            }
+        }
+    }
+
     // More like this: its label, and a game's name under its focus - or on
     // its tile, where there's no cover - once the tile's whole on the page.
     if (similarCount > 0)
@@ -11065,6 +11173,192 @@ void ShowScreenshotsUI(unsigned long titleId, const int *screenshots, int count,
         EndFrame();
         PaceFrame();
     }
+    ResyncUiInput();
+}
+
+// ---------------------------------------------------------------------------
+// A game's achievements, as the Guide shows them
+// ---------------------------------------------------------------------------
+//
+// A card over the dimmed page: the focused one's name, gamerscore and how
+// it's earned along the top, the pictures in a grid under it - eight across,
+// three rows showing, moving a row at a time - and how many are unlocked at
+// the foot. Earned ones in full, the rest dimmed; a secret one still locked
+// is a blank with a question mark. Its own loop, as the dialogs are; pump
+// runs each frame so pictures still arriving appear.
+
+#define ACH_GRID_ACROSS 8
+#define ACH_GRID_ROWS   3
+
+void ShowAchievementsUI(const AchievementsDialogView &v)
+{
+    if (!g_Initialized || v.count <= 0)
+        return;
+
+    bool ownBackdrop = true;
+    D3DTexture *backdrop = TakeBackdrop(&ownBackdrop);
+
+    const float pad = S(ALERT_PAD);
+    const float cardW = (S(920.0f) < g_M.screenW - S(80.0f)) ? S(920.0f) : g_M.screenW - S(80.0f);
+    const float innerW = cardW - pad * 2.0f;
+    const float cellW = floorf(innerW / ACH_GRID_ACROSS);
+    const float iconS = cellW - S(20.0f);
+    const float cellH = iconS + S(20.0f);
+    // The top: the game, then the focused one's name and gamerscore, two
+    // lines of how it's earned, and whether it is.
+    const float gameH = LineHeight(0.8f) * 1.2f;
+    const float nameH = LineHeight(1.05f) * 1.2f;
+    const float textLineH = LineHeight(0.86f) * 1.2f;
+    const float statusH = LineHeight(0.8f) * 1.3f;
+    const float topH = gameH + nameH + textLineH * 2.0f + statusH;
+    const float gridH = cellH * ACH_GRID_ROWS;
+    const float footH = LineHeight(0.8f) * 1.6f;
+    const float cardH = pad + topH + S(18.0f) + gridH + S(8.0f) + footH + pad * 0.5f;
+    const float cardX = (g_M.screenW - cardW) * 0.5f;
+    const float restY = (g_M.screenH - cardH) * 0.5f;
+    const int rows = (v.count + ACH_GRID_ACROSS - 1) / ACH_GRID_ACROSS;
+
+    ButtonHint hints[1];
+    hints[0].sprite = SpriteForButton(UI_BUTTON_B);
+    hints[0].label = TrW(STR_BUTTON_BACK);
+    LayoutButtonHintsRight(hints, 1);
+
+    int focus = 0, scroll = 0;
+    const bool followsAnother = g_heldBackdrop != NULL && g_heldBackdropShown;
+    const DWORD opened = GetTickCount() - (followsAnother ? (DWORD)ALERT_OPEN_MS + 1 : 0);
+    if (g_heldBackdrop != NULL)
+        g_heldBackdropShown = true;
+
+    ResyncUiInput();
+    for (;;)
+    {
+        const UiInput input = PollUiInput();
+        if (input.pressed & XINPUT_GAMEPAD_B)
+        {
+            PlayUiSound(UI_SOUND_BACK);
+            break;
+        }
+        int to = focus;
+        const int col = focus % ACH_GRID_ACROSS;
+        if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && col > 0)
+            to = focus - 1;
+        else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT && col + 1 < ACH_GRID_ACROSS && focus + 1 < v.count)
+            to = focus + 1;
+        else if (input.nav == XINPUT_GAMEPAD_DPAD_UP && focus >= ACH_GRID_ACROSS)
+            to = focus - ACH_GRID_ACROSS;
+        else if (input.nav == XINPUT_GAMEPAD_DPAD_DOWN && focus / ACH_GRID_ACROSS + 1 < rows)
+            to = (focus + ACH_GRID_ACROSS < v.count) ? focus + ACH_GRID_ACROSS : v.count - 1; // a shorter last row
+        if (to != focus)
+        {
+            focus = to;
+            PlayUiSound(UI_SOUND_MOVE);
+            const int row = focus / ACH_GRID_ACROSS;
+            if (row < scroll)
+                scroll = row;
+            else if (row >= scroll + ACH_GRID_ROWS)
+                scroll = row - ACH_GRID_ROWS + 1;
+        }
+        if (v.pump != NULL)
+            v.pump();
+
+        float t = (float)(GetTickCount() - opened) / ALERT_OPEN_MS;
+        if (t > 1.0f)
+            t = 1.0f;
+        const float a = EaseInOut(t);
+        const float cardY = restY + S(16.0f) * (1.0f - a);
+        const float innerX = cardX + pad;
+        const float gridY = cardY + pad + topH + S(18.0f);
+
+        BeginFrame();
+        if (backdrop != NULL)
+            DrawQuad(backdrop, 0.0f, 0.0f, g_M.screenW, g_M.screenH, 0xFFFFFFFF);
+        else
+            DrawBackground();
+        DrawRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, Faded(COL_ALERT_DIM, a));
+        DrawDialogFooterBand(a);
+        ShadowRound(cardX, cardY + S(6.0f), cardW, cardH, g_M.radius, S(28.0f), Faded(COL_SHADOW, a));
+        FillRound(cardX, cardY, cardW, cardH, g_M.radius, Faded(COL_SURFACE, a));
+        // The top, a shade lighter, as the Guide sets the focused one apart.
+        FillRound(cardX, cardY, cardW, pad + topH + S(6.0f), g_M.radius, Faded(COL_SURFACE_HI, a));
+        DrawRect(cardX, cardY + pad + topH + S(6.0f) - g_M.radius, cardW, g_M.radius, Faded(COL_SURFACE_HI, a));
+
+        for (int r = 0; r < ACH_GRID_ROWS; ++r)
+        {
+            for (int c = 0; c < ACH_GRID_ACROSS; ++c)
+            {
+                const int i = (scroll + r) * ACH_GRID_ACROSS + c;
+                if (i >= v.count)
+                    break;
+                const float x = innerX + c * cellW + (cellW - iconS) * 0.5f;
+                const float y = gridY + r * cellH + (cellH - iconS) * 0.5f;
+                const bool earned = v.earned[i];
+                const bool secret = v.secret[i] && !earned;
+                D3DTexture *icon = (g_achIconsFor == v.titleId && i < STORE_GAME_ACH_ALL && !secret) ? g_achIcons[i]
+                                                                                                    : NULL;
+                const D3DCOLOR tint = Faded(earned ? 0xFFFFFFFF : 0x59FFFFFF, a);
+                if (icon != NULL)
+                    TextureRound(icon, x, y, iconS, iconS, R(6.0f), 0.0f, 0.0f, 1.0f, 1.0f, tint, tint);
+                else
+                    FillRound(x, y, iconS, iconS, R(6.0f), Faded(earned ? COL_ALERT_BTN_HI : COL_SURFACE_HI, a));
+                if (i == focus && t >= 1.0f)
+                    FocusRing(x, y, iconS, iconS, R(6.0f));
+            }
+        }
+        DrawDialogHints(hints, 1, a);
+
+        TextBegin();
+        // The focused one.
+        {
+            const bool earned = v.earned[focus];
+            const bool secret = v.secret[focus] && !earned;
+            float y = cardY + pad;
+            Text(innerX, y, 0.8f, Faded(COL_TEXT2, a), v.game, ATGFONT_TRUNCATED, innerW);
+            y += gameH;
+            char cred[24];
+            _snprintf(cred, sizeof(cred), "%lu G", v.cred[focus]);
+            cred[sizeof(cred) - 1] = '\0';
+            const float credW = TextWidth(cred, 1.05f, true);
+            Text(innerX + innerW - credW, y, 1.05f, Faded(COL_TEXT, a), cred, 0, 0.0f, true);
+            Text(innerX, y, 1.05f, Faded(COL_TEXT, a), secret ? Tr(STR_ACH_SECRET) : v.labels[focus],
+                 ATGFONT_TRUNCATED, innerW - credW - S(24.0f), true);
+            y += nameH;
+            TextWrapped(innerX, y, 0.86f, Faded(COL_TEXT2, a), secret ? Tr(STR_ACH_SECRET_NOTE) : v.texts[focus],
+                        innerW, textLineH, 2);
+            y += textLineH * 2.0f;
+            Text(innerX, y + S(4.0f), 0.8f, Faded(earned ? COL_GREEN_TEXT : COL_DIM, a), v.status[focus],
+                 ATGFONT_TRUNCATED, innerW);
+        }
+        // Secret ones still locked: a question mark on the blank.
+        for (int r = 0; r < ACH_GRID_ROWS; ++r)
+        {
+            for (int c = 0; c < ACH_GRID_ACROSS; ++c)
+            {
+                const int i = (scroll + r) * ACH_GRID_ACROSS + c;
+                if (i >= v.count)
+                    break;
+                if (v.secret[i] && !v.earned[i])
+                    TextMid(innerX + c * cellW + cellW * 0.5f, gridY + r * cellH + cellH * 0.5f, 1.2f,
+                            Faded(COL_DIM, a), "?", ATGFONT_CENTER_X, 0.0f, true);
+            }
+        }
+        // How many, and whether there's more under the rows shown.
+        const float footY = gridY + gridH + S(8.0f);
+        TextMid(innerX, footY + footH * 0.5f, 0.8f, Faded(COL_TEXT2, a), v.summary, ATGFONT_TRUNCATED, innerW);
+        if (scroll + ACH_GRID_ROWS < rows)
+            TextMid(innerX + innerW - S(10.0f), footY + footH * 0.5f, 0.7f, Faded(COL_DIM, a), "\xE2\x96\xBC",
+                    ATGFONT_CENTER_X);
+        if (scroll > 0)
+            TextMid(innerX + innerW - S(34.0f), footY + footH * 0.5f, 0.7f, Faded(COL_DIM, a), "\xE2\x96\xB2",
+                    ATGFONT_CENTER_X);
+        DrawDialogHintText(hints, 1, a);
+        TextEnd();
+
+        EndFrame();
+        PaceFrame();
+    }
+
+    if (backdrop != NULL && ownBackdrop)
+        backdrop->Release();
     ResyncUiInput();
 }
 

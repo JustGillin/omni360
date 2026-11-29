@@ -152,6 +152,14 @@ STORE_NO_ENTRY = Der Xbox Live-Katalog hat keinen Eintrag für dieses Spiel, als
 STORE_MORE_LIKE_THIS = Ähnliche Spiele
 STORE_SCREENSHOTS = Screenshots
 STORE_ABOUT = Info
+STORE_ACHIEVEMENTS = Erfolge
+ACH_SUMMARY = {1} von {2} freigeschaltet  ·  {3} / {4} G
+ACH_SECRET = Geheimer Erfolg
+ACH_SECRET_NOTE = Spiel weiter, um ihn freizuschalten.
+ACH_UNLOCKED_ON = Freigeschaltet am {1}
+ACH_UNLOCKED = Freigeschaltet
+ACH_LOCKED = Gesperrt
+DIALOG_ACHIEVEMENTS_FOR = Erfolge  ·  {1}
 
 # ---- Queue
 QUEUE_TO_DO = {1} offen

@@ -165,6 +165,14 @@ STR(STORE_NO_ENTRY,         "The Xbox Live catalog has no entry for this game, s
 STR(STORE_MORE_LIKE_THIS,   "More like this")
 STR(STORE_SCREENSHOTS,      "Screenshots")
 STR(STORE_ABOUT,            "About")
+STR(STORE_ACHIEVEMENTS, "Achievements")
+STR(ACH_SUMMARY, "{1} of {2} unlocked  \xC2\xB7  {3} / {4} G")
+STR(ACH_SECRET, "Secret achievement")
+STR(ACH_SECRET_NOTE, "Keep playing to unlock it.")
+STR(ACH_UNLOCKED_ON, "Unlocked {1}")
+STR(ACH_UNLOCKED, "Unlocked")
+STR(ACH_LOCKED, "Locked")
+STR(DIALOG_ACHIEVEMENTS_FOR, "Achievements  \xC2\xB7  {1}")
 
 // ---- Queue ------------------------------------------------------------------
 STR(QUEUE_TO_DO,            "{1} to do")
