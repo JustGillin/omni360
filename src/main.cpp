@@ -15566,6 +15566,22 @@ static void ShowScanProgress(Shell &shell, bool reading)
     }
 }
 
+// A first start - no settings.txt yet - begins with the look new users get:
+// medium text, Portrait tiles, and Home as a carousel of every game. The
+// theme (Xbox Series), its green accent and the game's art behind Home are
+// already what an unset setting means. Written rather than made the unset
+// meaning, so anyone already using Omni360 keeps what they see.
+static void WriteNewUserDefaults()
+{
+    SettingsIn in;
+    if (OpenSettings(in))
+        return;
+    const bool ok = SetSettingsValue(TEXT_SIZE_KEY, kTextSizeNames[UI_TEXT_MEDIUM]) &&
+                    SetSettingsValue(TILE_STYLE_KEY, kTileStyleNames[UI_TILE_PORTRAIT]) &&
+                    SetSettingsValue(HOME_VIEW_KEY, kHomeViewNames[HOME_VIEW_GAMES]);
+    dprintf("First start: new user defaults %s\n", ok ? "written" : "NOT written");
+}
+
 int main()
 {
     g_startupStart = g_startupLast = ImageTimerMs();
@@ -15596,6 +15612,8 @@ int main()
                 XexCheckExecutablePrivilege(0) ? "yes" : "NO", haveDashLaunch ? "loaded" : "not loaded");
     }
     StartupStep("mount check + log header");
+
+    WriteNewUserDefaults();
 
     // The network stack, kept up for the session, and the network as the app
     // sees it - the first thing to read when a download won't connect.
