@@ -100,6 +100,7 @@ extern "C" NTSTATUS XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
 #define TEXT_SIZE_KEY "text-size: "        // small (unset), medium or large
 #define TILE_STYLE_KEY "tile-style: "      // square (unset), portrait or wide
 #define HOME_VIEW_KEY "home-view: "        // recent (unset), games or all - Home's row
+#define CAROUSEL_STYLE_KEY "carousel-style: " // default (unset) or nxe - how Home's carousel looks
 #define INSTALL_TYPE_KEY "install-type: "   // "folder" copies a game's files out rather than making a GOD package - Store and disc installs
 #define HELPER_ID_KEY "helper-id: "       // the paired PC helper (PcHelper.h); empty when not paired
 #define HELPER_TOKEN_KEY "helper-token: " // what it gave this console when it paired
@@ -600,6 +601,19 @@ static int HomeViewSetting()
         if (_stricmp(value, kHomeViewNames[i]) == 0)
             return i;
     return HOME_VIEW_RECENT;
+}
+
+// How Home's carousel looks, as UI_CAROUSEL_*.
+static const char *const kCarouselStyleNames[UI_CAROUSEL_STYLE_COUNT] = { "default", "nxe" };
+
+static int CarouselStyleSetting()
+{
+    char value[16];
+    GetSettingsPath(CAROUSEL_STYLE_KEY, "default", value, sizeof(value));
+    for (int i = 0; i < UI_CAROUSEL_STYLE_COUNT; ++i)
+        if (_stricmp(value, kCarouselStyleNames[i]) == 0)
+            return i;
+    return UI_CAROUSEL_DEFAULT;
 }
 
 // What's behind Home, as UI_HOME_BG_*. The game's wallpaper unless set -
@@ -3506,6 +3520,7 @@ enum SettingsRow
     SETTINGS_ROW_TEXT_SIZE,    // the text size: left and right change it
     SETTINGS_ROW_TILE_STYLE,   // the library's tiles: left and right change it
     SETTINGS_ROW_HOME_VIEW,    // what Home's row shows: left and right change it
+    SETTINGS_ROW_CAROUSEL_STYLE, // how its carousel looks: left and right change it
     SETTINGS_ROW_HOME_BACKGROUND, // what's behind Home: left and right change it
     SETTINGS_ROW_WALLPAPER,    // opens the wallpaper picker
     SETTINGS_ROW_RESYNC_LIBRARY, // re-read the library from disk and re-fetch missing icons
@@ -4526,6 +4541,18 @@ static void StepHomeView(int step)
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
     g_homeView = view;
     dprintf("Home view set to %s\n", kHomeViewNames[view]);
+}
+
+// Left and right on the carousel style's row: the next, saved and shown at once.
+static void StepCarouselStyle(int step)
+{
+    const int style = CarouselStyleSetting() + step;
+    if (style < 0 || style >= UI_CAROUSEL_STYLE_COUNT)
+        return;
+    if (!SetSettingsValue(CAROUSEL_STYLE_KEY, style == UI_CAROUSEL_DEFAULT ? "" : kCarouselStyleNames[style]))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+    UiSetCarouselStyle(style);
+    dprintf("Carousel style set to %s\n", kCarouselStyleNames[style]);
 }
 
 // Left and right on the theme's row: the next theme, saved and shown at once.
@@ -5674,6 +5701,21 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
                 SettingsControlView &c = page.rows[page.count - 1].controls[0];
                 c.valueIndex = g_homeView;
                 c.valueCount = HOME_VIEW_COUNT;
+            }
+
+            // Only while Home's row is a carousel: there's nothing for it
+            // to change otherwise.
+            if (g_homeView != HOME_VIEW_RECENT)
+            {
+                const StringId styleNames[UI_CAROUSEL_STYLE_COUNT] = { STR_CAROUSEL_STYLE_DEFAULT,
+                                                                       STR_CAROUSEL_STYLE_NXE };
+                const int style = CarouselStyleSetting();
+                AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_CAROUSEL_STYLE));
+                AddSettingsControl(page, SETTINGS_CONTROL_VALUE, Tr(styleNames[style]), SETTINGS_ROW_CAROUSEL_STYLE,
+                                   Tr(STR_CAROUSEL_STYLE_HELP));
+                SettingsControlView &c = page.rows[page.count - 1].controls[0];
+                c.valueIndex = style;
+                c.valueCount = UI_CAROUSEL_STYLE_COUNT;
             }
         }
 
@@ -15648,6 +15690,7 @@ int main()
     UiSetTileStyle(TileStyleSetting());
     UiSetHomeBackground(HomeBackgroundSetting());
     g_homeView = HomeViewSetting();
+    UiSetCarouselStyle(CarouselStyleSetting());
     if (!InitGameListUI())
     {
         SetConsoleQuiet(false);
@@ -17177,6 +17220,11 @@ int main()
                 {
                     StepHomeView(right ? 1 : -1);
                     FocusLastPlayedOnHome(shell, lib);
+                    shell.stale = true;
+                }
+                else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_CAROUSEL_STYLE)
+                {
+                    StepCarouselStyle(right ? 1 : -1);
                     shell.stale = true;
                 }
                 else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_INSTALL_TYPE)

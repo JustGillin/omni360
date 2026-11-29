@@ -73,6 +73,18 @@ enum UiTileStyle
 
 void UiSetTileStyle(int style);
 
+// How Home's carousel is drawn: the focused tile large at the left with the
+// rest in a flat row after it, or NXE's - the rest going off into the
+// distance, smaller and closer together, over their reflections.
+enum UiCarouselStyle
+{
+    UI_CAROUSEL_DEFAULT,
+    UI_CAROUSEL_NXE,
+    UI_CAROUSEL_STYLE_COUNT
+};
+
+void UiSetCarouselStyle(int style);
+
 // What's behind Home: the focused game's wallpaper (the default), the
 // theme's own - drawn, not a picture - or one picked from xbox.com.
 enum UiHomeBackground

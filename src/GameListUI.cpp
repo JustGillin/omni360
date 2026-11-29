@@ -1250,6 +1250,13 @@ void UiSetTileStyle(int style)
     g_tileStyle = (style >= 0 && style < UI_TILE_STYLE_COUNT) ? style : UI_TILE_SQUARE;
 }
 
+static int g_carouselStyle = UI_CAROUSEL_DEFAULT;
+
+void UiSetCarouselStyle(int style)
+{
+    g_carouselStyle = (style >= 0 && style < UI_CAROUSEL_STYLE_COUNT) ? style : UI_CAROUSEL_DEFAULT;
+}
+
 void UiSetHomeBackground(int mode)
 {
     g_homeBackground = (mode >= 0 && mode < UI_HOME_BG_COUNT) ? mode : UI_HOME_BG_GAME;
@@ -8999,6 +9006,227 @@ static void DrawCarouselText(const HomePageView &view)
     }
 }
 
+// ---------------------------------------------------------------------------
+// The NXE carousel
+// ---------------------------------------------------------------------------
+//
+// The focused cover large at the left, the rest going off to the right into
+// the distance: each smaller than the one before, closer to the next, a
+// little higher and darker, standing over its reflection. The one leaving
+// the front slides off the left edge. Tiles are placed by their depth d -
+// 0 at the front, 1 the next - from the same eased position as the default
+// carousel, so it glides the same way.
+
+#define NXE_BASE      1.55f // the tiles' size at the front, against the row's tiles
+#define NXE_POP       0.14f // the front one grown by this much more
+#define NXE_SHRINK    0.13f // how quickly they get smaller with depth
+#define NXE_RISE      0.16f // how far the far ones' middles rise, of the front tile's height
+#define NXE_REFLECT   0.32f // the reflection's height, of the tile's
+#define NXE_MAX_DEPTH 15 // about fifteen on screen, plus the one leaving
+
+static float g_nxeCountY = 0.0f; // where "8 of 28" goes: under the front tile
+
+struct NxeSlot
+{
+    float x, cy, w, h;
+    float dim; // 0 at the front, towards 1 far off
+};
+
+// A tile's scale at depth d, the front one popped.
+static float NxeScale(float d)
+{
+    if (d < 0.0f)
+        d = 0.0f;
+    return (1.0f + NXE_POP * CarouselNear(d)) / (1.0f + NXE_SHRINK * d);
+}
+
+// The left edge of the tile at whole depth i, in front-tile widths from the
+// front's left edge: each step is the tile's width - edge to edge near the
+// front, as NXE has them, overlapping a little further back.
+static float NxeEdge(int i)
+{
+    float x = 0.0f;
+    for (int k = 0; k < i; ++k)
+    {
+        float o = 1.02f - 0.04f * (float)k;
+        if (o < 0.7f)
+            o = 0.7f;
+        x += NxeScale((float)k) * o;
+    }
+    return x;
+}
+
+static NxeSlot NxeSlotAt(float d, float anchor, float baseW, float baseH, float cy0)
+{
+    NxeSlot s;
+    const float scale = NxeScale(d);
+    s.w = baseW * scale;
+    s.h = baseH * scale;
+    const float front = NxeScale(0.0f);
+    s.dim = 1.0f - scale / front;
+    s.cy = cy0 - s.dim * baseH * front * NXE_RISE;
+    if (d >= 0.0f)
+    {
+        const int i = (int)floorf(d);
+        const float t = d - (float)i;
+        const float a = NxeEdge(i), b = NxeEdge(i + 1);
+        s.x = anchor + baseW * (a + (b - a) * t);
+    }
+    else
+    {
+        // Leaving the front: off past the left edge by the time it's a tile
+        // gone.
+        s.x = anchor + d * (anchor + s.w + S(16.0f));
+        s.dim = 0.0f;
+    }
+    return s;
+}
+
+static void LayOutNxeCarousel(const HomePageView &view, const HomeLayout &L)
+{
+    g_carouselTileCount = 0;
+    const int n = view.recentCount;
+    if (n <= 0)
+        return;
+    const float baseW = L.tile * NXE_BASE, baseH = L.tileH * NXE_BASE;
+    const float frontH = baseH * NxeScale(0.0f);
+    // The front tile's foot where the row's foot is, lifted so its
+    // reflection clears the footer.
+    const float foot = L.rowY + L.tileH - frontH * NXE_REFLECT * 0.45f;
+    const float cy0 = foot - frontH * 0.5f;
+    g_nxeCountY = foot + S(14.0f);
+    const float anchor = g_M.safeX;
+    const int k0 = (int)floorf(g_carouselPos);
+    const float frac = g_carouselPos - (float)k0;
+
+    for (int j = 0; j < n && j <= NXE_MAX_DEPTH && g_carouselTileCount < CAROUSEL_MAX_DRAW; ++j)
+    {
+        const float d = (float)j - frac;
+        const NxeSlot s = NxeSlotAt(d, anchor, baseW, baseH, cy0);
+        if (s.x > g_M.screenW)
+            break;
+        CarouselTile &t = g_carouselTiles[g_carouselTileCount++];
+        t.item = WrapIndex(k0 + j, n);
+        t.x = s.x;
+        t.y = s.cy - s.h * 0.5f;
+        t.w = s.w;
+        t.h = s.h;
+        t.closeness = 1.0f - s.dim; // here: how near the front, for the shading
+    }
+}
+
+// A cover's reflection, under its foot: the bottom of the art, flipped,
+// fading out downwards. Only box art - a letter or a stand-in has nothing
+// worth mirroring - and not Wide, whose art is a wallpaper.
+static void DrawNxeReflection(const HomeRecentView &tile, float x, float y, float w, float h, float strength)
+{
+    if (tile.favourites || g_tileStyle == UI_TILE_WIDE)
+        return;
+    D3DTexture *art = BoxArtFor(tile.titleId);
+    if (art == NULL)
+        return;
+    const float rh = h * NXE_REFLECT;
+    const float u0 = g_tileStyle == UI_TILE_PORTRAIT ? (float)COVER_BANNER_W / (float)COVER_SIZE : 0.0f;
+    const float vBottom = h / (g_tileStyle == UI_TILE_PORTRAIT ? TileHeightFor(w) : w); // the art's v at the foot
+    const float vTop = vBottom - (vBottom * NXE_REFLECT);
+    const D3DCOLOR top = WithAlpha(0xFFFFFFFF, 0.30f * strength * ArtFade(art));
+    TextureRound(art, x, y + h + S(2.0f), w, rh, 0.0f, u0, vBottom, 1.0f, vTop, top, 0x00FFFFFF);
+}
+
+// Where the name over the front tile and the count under it sit: the
+// middles of their lines. From the front slot, so they hold still while the
+// row glides.
+static void NxeTextSpots(float *nameMid, float *countMid)
+{
+    const HomeLayout L = LayOutHome();
+    const float frontH = L.tileH * NXE_BASE * NxeScale(0.0f);
+    const float frontTop = g_nxeCountY - S(14.0f) - frontH;
+    *nameMid = frontTop - LineHeight(1.5f) * 0.5f - S(10.0f);
+    *countMid = g_nxeCountY + LineHeight(0.72f) * 0.5f;
+}
+
+static void DrawNxeCarouselQuads(const HomePageView &view, bool recentsFocused, bool overArt)
+{
+    // Over art, a soft shade behind the name and the count, so white text
+    // still reads on a pale wallpaper.
+    if (overArt && view.recentFocus >= 0 && view.recentFocus < view.recentCount)
+    {
+        float nameMid, countMid;
+        NxeTextSpots(&nameMid, &countMid);
+        const char *name = view.recents[view.recentFocus].name;
+        float w = name != NULL ? TextWidth(name, 1.5f, true) : 0.0f;
+        const float most = g_M.screenW - g_M.safeX * 2.0f;
+        if (w > most)
+            w = most;
+        const float lh = LineHeight(1.5f);
+        if (w > 0.0f)
+            ShadowRound(g_M.safeX - S(8.0f), nameMid - lh * 0.4f, w + S(16.0f), lh * 0.8f, lh * 0.4f, S(34.0f),
+                        0x62000000);
+        const float ch = LineHeight(0.72f);
+        ShadowRound(g_M.safeX - S(6.0f), countMid - ch * 0.4f, S(90.0f), ch * 0.8f, ch * 0.4f, S(24.0f), 0x62000000);
+    }
+
+    // Far to near, so each covers the one behind it; the one leaving the
+    // front (first in the list, while the row moves) last of all.
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        for (int i = g_carouselTileCount - 1; i >= 0; --i)
+        {
+            const CarouselTile &t = g_carouselTiles[i];
+            const bool leaving = (i == 0 && t.x < g_M.safeX - S(1.0f));
+            if (leaving != (pass == 1))
+                continue;
+            const HomeRecentView &tile = view.recents[t.item];
+            const float dim = 1.0f - t.closeness;
+            DrawNxeReflection(tile, t.x, t.y, t.w, t.h, 1.0f - dim);
+            if (dim < 0.05f)
+                ShadowRound(t.x, t.y + S(8.0f), t.w, t.h, g_M.radius, S(22.0f), COL_SHADOW);
+            DrawHomeTileArt(tile, t.x, t.y, t.w, t.h);
+            if (dim > 0.0f)
+                FillRound(t.x, t.y, t.w, t.h, g_M.radius, WithAlpha(0xFF000000, dim * 0.75f > 0.55f ? 0.55f : dim * 0.75f));
+            if (t.item == view.recentFocus && !leaving)
+            {
+                if (recentsFocused)
+                    FocusRing(t.x, t.y, t.w, t.h, g_M.radius);
+                else
+                    StrokeRound(t.x - S(4.0f), t.y - S(4.0f), t.w + S(8.0f), t.h + S(8.0f),
+                                g_M.radius > 0.0f ? g_M.radius + S(4.0f) : 0.0f, S(2.0f), COL_REMEMBERED);
+            }
+        }
+    }
+}
+
+// The focused game's name over the front tile, large, and where it is in
+// the list under it - no bands on the tiles.
+static void DrawNxeCarouselText(const HomePageView &view)
+{
+    for (int i = 0; i < g_carouselTileCount; ++i)
+    {
+        const CarouselTile &t = g_carouselTiles[i];
+        if (t.closeness > 0.9f)
+            DrawHomeTileLetter(view.recents[t.item], t.x, t.y, t.w, t.h);
+    }
+    if (view.recentFocus < 0 || view.recentFocus >= view.recentCount)
+        return;
+    const HomeRecentView &focus = view.recents[view.recentFocus];
+
+    // The theme's text colours: over art they're white, and on a plain
+    // light Home they still read.
+    float nameMid, countMid;
+    NxeTextSpots(&nameMid, &countMid);
+    if (focus.name != NULL)
+        TextMid(g_M.safeX, nameMid, 1.5f, COL_TEXT, focus.name, ATGFONT_TRUNCATED, g_M.screenW - g_M.safeX * 2.0f,
+                true);
+
+    char at[16], of[16], position[64];
+    _snprintf(at, sizeof(at), "%d", view.recentFocus + 1);
+    at[sizeof(at) - 1] = '\0';
+    _snprintf(of, sizeof(of), "%d", view.recentCount);
+    of[sizeof(of) - 1] = '\0';
+    TrFormat(position, sizeof(position), STR_COUNTER_OF, at, of);
+    TextMid(g_M.safeX, countMid, 0.72f, COL_TEXT2, position, 0, 0.0f, true);
+}
+
 void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
 {
     // Over the wallpaper, white text on any theme. With the wallpaper turned
@@ -9110,8 +9338,16 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     if (view.carousel && view.recentCount > 0)
     {
         StepCarousel(view);
-        LayOutCarousel(view, L);
-        DrawCarouselQuads(view, recentsFocused);
+        if (g_carouselStyle == UI_CAROUSEL_NXE)
+        {
+            LayOutNxeCarousel(view, L);
+            DrawNxeCarouselQuads(view, recentsFocused, !plainLight);
+        }
+        else
+        {
+            LayOutCarousel(view, L);
+            DrawCarouselQuads(view, recentsFocused);
+        }
     }
     for (int i = 0; !view.carousel && i < L.across; ++i)
     {
@@ -9232,7 +9468,12 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
 
     // The focused tile's name, on its band - and in Wide, every tile's.
     if (view.carousel)
-        DrawCarouselText(view);
+    {
+        if (g_carouselStyle == UI_CAROUSEL_NXE)
+            DrawNxeCarouselText(view);
+        else
+            DrawCarouselText(view);
+    }
     else if (TilesNamed())
     {
         const float bandH = LineHeight(0.8f) * 1.2f + S(18.0f);
