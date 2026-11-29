@@ -4268,6 +4268,12 @@ static float EaseInOut(float t)
     return 1.0f - u * u * u * 0.5f;
 }
 
+// A dialog opening, as the newer Xbox dashboards do it: the page dims as the
+// card fades in, rising this far into place - quick to start, settling
+// gently (EaseOut). Not the 360's grow from the middle.
+#define DIALOG_OPEN_MS 260.0f
+#define DIALOG_RISE    36.0f
+
 static float Lerp(float a, float b, float t)
 {
     return a + (b - a) * t;
@@ -4599,11 +4605,29 @@ static void PopupBarColumns(const UiPopupView &p, const PopupLayout &L, float *t
 }
 
 static void DrawDialogFooterBand(float a); // with the alerts
+static D3DCOLOR Faded(D3DCOLOR color, float a);
 
 static void DrawShellPopup()
 {
     const UiPopupView &p = g_popup;
-    const PopupLayout L = LayOutPopup(p);
+    PopupLayout L = LayOutPopup(p);
+
+    // Opening: as the dialogs do - the first frame after one without it.
+    static DWORD opened = 0, lastDrawn = 0;
+    const DWORD now = GetTickCount();
+    if (now - lastDrawn > 200)
+        opened = now;
+    lastDrawn = now;
+    float t = (float)(now - opened) / DIALOG_OPEN_MS;
+    if (t > 1.0f)
+        t = 1.0f;
+    const float a = EaseOut(t);
+    const float rise = S(DIALOG_RISE) * (1.0f - a);
+    L.y += rise;
+    L.rowsY += rise;
+    if (L.barsHeadY >= 0.0f)
+        L.barsHeadY += rise;
+    L.barsY += rise;
 
     ButtonHint hints[UI_POPUP_MAX_HINTS];
     for (int i = 0; i < p.hintCount; ++i)
@@ -4616,13 +4640,13 @@ static void DrawShellPopup()
     // --- Quads ---
     ClearClip();
     g_pd3dDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
-    FillRound(0.0f, 0.0f, g_M.screenW, g_M.screenH, 0.0f, 0xB3000000);
-    DrawDialogFooterBand(1.0f); // over the page's own footer
-    ShadowRound(L.x, L.y + S(10.0f), L.w, L.h, g_M.radius, S(30.0f), COL_SHADOW);
-    FillRound(L.x, L.y, L.w, L.h, g_M.radius, COL_SURFACE);
-    FillRound(L.x, L.y, L.w, L.headH, g_M.radius, COL_SURFACE_HI);
+    FillRound(0.0f, 0.0f, g_M.screenW, g_M.screenH, 0.0f, Faded(0xB3000000, a));
+    DrawDialogFooterBand(a); // over the page's own footer
+    ShadowRound(L.x, L.y + S(10.0f), L.w, L.h, g_M.radius, S(30.0f), Faded(COL_SHADOW, a));
+    FillRound(L.x, L.y, L.w, L.h, g_M.radius, Faded(COL_SURFACE, a));
+    FillRound(L.x, L.y, L.w, L.headH, g_M.radius, Faded(COL_SURFACE_HI, a));
     // Square off the heading band's bottom corners.
-    FillRound(L.x, L.y + L.headH - g_M.radius, L.w, g_M.radius, 0.0f, COL_SURFACE_HI);
+    FillRound(L.x, L.y + L.headH - g_M.radius, L.w, g_M.radius, 0.0f, Faded(COL_SURFACE_HI, a));
 
     float trackX = 0.0f, trackW = 0.0f;
     if (p.barCount > 0)
@@ -4635,12 +4659,12 @@ static void DrawShellPopup()
             float f = p.bars[i].fraction;
             if (f < 0.0f) f = 0.0f;
             if (f > 1.0f) f = 1.0f;
-            FillRound(trackX, cy - trackH * 0.5f, trackW, trackH, trackH * 0.5f, COL_TRACK);
+            FillRound(trackX, cy - trackH * 0.5f, trackW, trackH, trackH * 0.5f, Faded(COL_TRACK, a));
             if (f > 0.0f)
             {
                 float fillW = trackW * f;
                 if (fillW < trackH) fillW = trackH;
-                FillRound(trackX, cy - trackH * 0.5f, fillW, trackH, trackH * 0.5f, p.bars[i].color);
+                FillRound(trackX, cy - trackH * 0.5f, fillW, trackH, trackH * 0.5f, Faded(p.bars[i].color, a));
             }
         }
     }
@@ -4654,24 +4678,25 @@ static void DrawShellPopup()
     g_UiFont.Begin();
 
     const float textW = L.w - L.pad * 2.0f;
-    TextMid(L.x + L.pad, L.y + L.headH * 0.5f, 1.2f, COL_TEXT, p.heading, ATGFONT_TRUNCATED, textW, true);
+    TextMid(L.x + L.pad, L.y + L.headH * 0.5f, 1.2f, Faded(COL_TEXT, a), p.heading, ATGFONT_TRUNCATED, textW, true);
 
     for (int i = 0; i < p.rowCount; ++i)
     {
         const float y = L.rowsY + L.rowH * i;
-        TextFit(L.x + L.pad, y, 0.72f, COL_DIM, p.rows[i].label, textW);
-        TextFit(L.x + L.pad, y + LineHeight(0.72f) * 1.15f, 1.1f, COL_TEXT, p.rows[i].value, textW, true);
+        TextFit(L.x + L.pad, y, 0.72f, Faded(COL_DIM, a), p.rows[i].label, textW);
+        TextFit(L.x + L.pad, y + LineHeight(0.72f) * 1.15f, 1.1f, Faded(COL_TEXT, a), p.rows[i].value, textW, true);
     }
 
     if (L.barsHeadY >= 0.0f)
-        TextFit(L.x + L.pad, L.barsHeadY, 0.72f, COL_DIM, p.barsHeading, textW);
+        TextFit(L.x + L.pad, L.barsHeadY, 0.72f, Faded(COL_DIM, a), p.barsHeading, textW);
 
     for (int i = 0; i < p.barCount; ++i)
     {
         const float cy = L.barsY + L.barH * (i + 0.5f);
-        TextMid(L.x + L.pad, cy, 0.8f, COL_TEXT2, p.bars[i].label);
+        TextMid(L.x + L.pad, cy, 0.8f, Faded(COL_TEXT2, a), p.bars[i].label);
         const char *value = p.bars[i].valueText;
-        TextMid(L.x + L.w - L.pad - TextWidth(value, 0.8f, true), cy, 0.8f, COL_TEXT, value, 0, 0.0f, true);
+        TextMid(L.x + L.w - L.pad - TextWidth(value, 0.8f, true), cy, 0.8f, Faded(COL_TEXT, a), value, 0, 0.0f,
+                true);
     }
 
     const float hintScale = HINT_LABEL_SCALE * g_M.textScale;
@@ -5972,7 +5997,7 @@ bool ShowNotesUI(const char *heading, const char *title, const char *body, const
 #define ALERT_PAD       30.0f
 #define ALERT_BUTTON_H  48.0f
 #define ALERT_BUTTON_W  140.0f // at least; wider for a longer label
-#define ALERT_OPEN_MS   150.0f
+#define ALERT_OPEN_MS   DIALOG_OPEN_MS
 #define COL_ALERT_DIM   (g_theme.scrim)
 #define COL_ALERT_BTN   (g_theme.p.button) // the other button - as COL_BUTTON
 #define COL_ALERT_BTN_HI (g_theme.p.buttonHi)
@@ -6337,8 +6362,8 @@ static int RunAlert(const char *heading, const char *message, const char *detail
         float t = (float)(GetTickCount() - opened) / ALERT_OPEN_MS;
         if (t > 1.0f)
             t = 1.0f;
-        const float a = EaseInOut(t);
-        const float cardY = restY + S(16.0f) * (1.0f - a);
+        const float a = EaseOut(t);
+        const float cardY = restY + S(DIALOG_RISE) * (1.0f - a);
 
         BeginFrame();
         if (backdrop != NULL)
@@ -11264,8 +11289,8 @@ void ShowAchievementsUI(const AchievementsDialogView &v)
         float t = (float)(GetTickCount() - opened) / ALERT_OPEN_MS;
         if (t > 1.0f)
             t = 1.0f;
-        const float a = EaseInOut(t);
-        const float cardY = restY + S(16.0f) * (1.0f - a);
+        const float a = EaseOut(t);
+        const float cardY = restY + S(DIALOG_RISE) * (1.0f - a);
         const float innerX = cardX + pad;
         const float gridY = cardY + pad + topH + S(18.0f);
 
