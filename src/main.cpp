@@ -8392,15 +8392,24 @@ static void StepSectionRows(WORD nav, Shell &shell)
     int &row = shell.sectionRow;
     int &place = shell.sectionPlace;
     const SectionRowSet &set = SectionRows(shell.storeSection);
+    // Up and down keep the place on screen, not in the row - each row
+    // scrolls on its own - as the front page's rows do.
+    const int onScreen = row >= 0 ? place - shell.sectionRowScroll[row] : 0;
     if (nav == XINPUT_GAMEPAD_DPAD_UP)
     {
         if (row == 0)
             row = -1; // on the letter it was last on
         else
+        {
             row--;
+            place = shell.sectionRowScroll[row] + (onScreen > 0 ? onScreen : 0);
+        }
     }
     else if (nav == XINPUT_GAMEPAD_DPAD_DOWN && row + 1 < set.count)
+    {
         row++;
+        place = shell.sectionRowScroll[row] + (onScreen > 0 ? onScreen : 0);
+    }
     else if (nav == XINPUT_GAMEPAD_DPAD_LEFT)
     {
         if (place == 0)
@@ -8435,9 +8444,14 @@ static void StepSectionFocus(WORD nav, Shell &shell)
         l = (l + perRow < STORE_LETTER_COUNT) ? l + perRow : STORE_LETTER_COUNT - 1; // a shorter last row
     else if (nav == XINPUT_GAMEPAD_DPAD_DOWN && SectionHasRows(shell.storeSection))
     {
-        // Off the last letters, onto the rows under them.
+        // Off the last letters, onto the rows under them - under about the
+        // same place, as on the front page.
+        const SectionRowSet &set = SectionRows(shell.storeSection);
+        int place = shell.sectionRowScroll[0] + col * StoreRowTilesAcross() / perRow;
+        if (place >= set.counts[0])
+            place = set.counts[0] - 1;
         shell.sectionRow = 0;
-        shell.sectionPlace = 0;
+        shell.sectionPlace = place < 0 ? 0 : place;
     }
 }
 
