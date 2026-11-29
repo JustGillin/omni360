@@ -32,13 +32,41 @@ That writes the private key to `%USERPROFILE%\.omni360\release-signing-key.pem` 
 
 Versions are compared as `MAJOR.MINOR.PATCH`, then an optional suffix after a `-`: `0.3.0` is newer than `0.3.0-beta`, which is newer than `0.2.9`, and `beta.10` is newer than `beta.2`. The tag is the version with a `v` in front: `v0.2.4-beta`.
 
-### 1b. Compile the languages
+### 1b. Bring the languages up to date, then compile them
+
+Every release ships with no language behind, so nothing piles up. If `src/Strings.def` has changed since the last release, start with the template and English (Canada):
+
+```
+python tools/make_languages.py --template
+```
+
+```
+python tools/make_en_ca.py
+```
+
+Then list what the machine-translated languages (the ones marked `@machine = yes`) need:
+
+```
+python tools/make_languages.py --todo
+```
+
+This writes `Languages/todo/<code>.txt` for each language that's behind. Each file has two parts: lines that are **new**, and lines whose **English changed** since they were translated. A changed line comes with a `# was:` comment showing the old English. Changed lines never show up as missing, because the old translation is still there saying the old thing, so they're found from git history.
+
+Translate the text after each `=` in those files, keeping every `{1}`-style placeholder and the words each language already uses (look at the file for its Store, Queue, title updates and so on). For a changed line whose translation still says the right thing, as when only the English capitalization changed, write the existing translation back. Then:
+
+```
+python tools/make_languages.py --merge
+```
+
+This puts the lines into each language file in the template's order. A line left as the English is skipped, so nothing goes in untranslated by accident. A changed line given back unchanged is recorded as checked in `tools/data/translations-reviewed.txt`, so it isn't flagged again. Run `--todo` once more: every language should say "up to date", and the todo files are removed.
+
+Finally, compile:
 
 ```
 python tools/make_languages.py
 ```
 
-This compiles every `Languages/<code>.txt` into `src/LanguagePacks.h`, so the XEX carries them. It prints how many lines each one translates. If `src/Strings.def` has changed since the last release, also run it with `--template` so translators get the new lines. `Languages/README.md` has the details.
+This compiles every `Languages/<code>.txt` into `src/LanguagePacks.h`, so the XEX carries them, and prints how many lines each one translates. It ends with a `WARNING` line for any machine-translated language still behind, which should never be there at release time. `Languages/README.md` has the details.
 
 ### 2. Build and sign
 

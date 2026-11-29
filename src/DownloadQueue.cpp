@@ -635,8 +635,8 @@ static void RunDlcPack(const QueueJob &job, JobResult &result)
     else if (failures == 0)
     {
         // An arcade game shows up in the library straight away, and an indie
-        // game is ready to play; DLC needs the game to be started again.
-        const char *detail = Tr(STR_DLC_RESTART_DASHBOARD);
+        // game is ready to play; DLC is there when its game next starts.
+        const char *detail = Tr(STR_DLC_NEXT_TIME_YOU_PLAY);
         if (strncmp(pack.item, "XBOX_360_XBLIG", 14) == 0)
             detail = Tr(STR_INDIE_READY_TO_PLAY);
         else if (pack.item[0] != '\0')
@@ -705,8 +705,8 @@ static void RunTitleUpdate(const QueueJob &job, JobResult &result)
     if (DownloadTitleUpdate(job.update, job.view.titleId, g_contentBasePath, job.authHeader, dprintf,
                             TitleUpdateProgress))
     {
-        SetResult(result, QUEUE_OUTCOME_INSTALLED, Tr(STR_INSTALLED),
-                  Tr(STR_RESTART_YOUR_DASHBOARD_TO_PICK));
+        // Nothing more to do: the game picks it up when it next starts.
+        SetResult(result, QUEUE_OUTCOME_INSTALLED, Tr(STR_INSTALLED), "");
         return;
     }
 

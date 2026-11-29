@@ -41,5 +41,6 @@ This lists the missing lines, any whose placeholders don't match, and any keys O
 ## For maintainers
 
 - After adding or changing strings in `src/Strings.def`, run `python tools/make_languages.py --template` so translators have the new lines, then `python tools/make_en_ca.py` so English (Canada) picks them up too. That file is generated, so edit the script, not the file.
-- Before a release build, run `python tools/make_languages.py` to compile this folder into `src/LanguagePacks.h`.
+- Before a release, bring the machine-translated languages up to date. `python tools/make_languages.py --todo` lists their new lines and the ones whose English changed since they were translated. Then `--merge` takes the translations back. `RELEASING.md` (step 1b) has the steps.
+- Before a release build, run `python tools/make_languages.py` to compile this folder into `src/LanguagePacks.h`. It warns about any machine-translated language that's behind.
 - `python tools/make_languages.py --pseudo` writes a fake language to `Languages/pseudo/xx.txt`: English with accents, stretched by a third, and in brackets. Copy it to the console's `Languages` folder and pick it. Any text without accents is still hardcoded, and any text whose closing `]` is cut off needs more room.

@@ -4,6 +4,9 @@
     python tools/make_languages.py --template  # rewrite Languages/TEMPLATE.txt from Strings.def
     python tools/make_languages.py --check fr  # what fr.txt is missing, extra or wrong
     python tools/make_languages.py --pseudo    # Languages/pseudo/xx.txt - see below
+    python tools/make_languages.py --todo      # Languages/todo/<code>.txt: what the machine-
+                                               # translated languages need, new and changed
+    python tools/make_languages.py --merge fr  # put todo/fr.txt's translations into fr.txt
 
 Each language is one UTF-8 file, Languages/<code>.txt, of "KEY = text" lines
 with an "@name" line naming it in its own language. Strings.cpp reads the
@@ -230,6 +233,212 @@ def write_header(entries):
     print('wrote %s (%d language%s)' % (os.path.relpath(OUTPUT, ROOT), len(packs), '' if len(packs) == 1 else 's'))
 
 
+# --- Keeping the machine-translated languages up to date --------------------
+#
+# A language falls behind two ways: lines Strings.def gained since it was
+# translated (missing - shown in English), and lines whose English changed
+# after they were translated (stale - still shown, but saying the old thing).
+# The second never shows up as missing, so it is found from git: for each
+# line, the English as it was when the language's text for it last changed,
+# against the English now. The working tree counts as the newest commit, so
+# a line fixed but not yet committed isn't stale.
+
+TODO_DIR = os.path.join(LANG_DIR, 'todo')
+# Changed lines whose translation was checked and still says the right thing
+# - "Add Folder" becoming "Add folder" changes no German - so nothing in the
+# language's file changed to show it was looked at. A tab-separated line
+# each: code, key, the English it was checked against.
+REVIEWED = os.path.join(ROOT, 'tools', 'data', 'translations-reviewed.txt')
+
+
+def read_reviewed():
+    seen = {}
+    if os.path.exists(REVIEWED):
+        for line in open(REVIEWED, encoding='utf-8'):
+            parts = line.rstrip('\n').split('\t')
+            if len(parts) == 3:
+                seen[(parts[0], parts[1])] = unescape_value(parts[2])
+    return seen
+
+
+def write_reviewed(seen):
+    os.makedirs(os.path.dirname(REVIEWED), exist_ok=True)
+    rows = ['%s\t%s\t%s' % (c, k, escape_value(e)) for (c, k), e in sorted(seen.items())]
+    open(REVIEWED, 'w', encoding='utf-8', newline='\n').write('\n'.join(rows) + '\n')
+
+
+def machine_languages():
+    """The codes of the languages marked "@machine = yes"."""
+    codes = []
+    for f in language_files():
+        text = open(os.path.join(LANG_DIR, f), encoding='utf-8-sig').read()
+        if re.search(r'(?m)^\s*@machine\s*=\s*yes\s*$', text):
+            codes.append(f[:-4])
+    return codes
+
+
+def git_show(rev, path):
+    import subprocess
+    out = subprocess.run(['git', '-C', ROOT, 'show', '%s:%s' % (rev, path)], capture_output=True)
+    return out.stdout.decode('utf-8-sig', 'replace') if out.returncode == 0 else None
+
+
+def def_entries_from(text):
+    d = {}
+    for line in text.splitlines():
+        m = STR_LINE.match(line.strip())
+        if m:
+            d[m.group(1)] = c_string_to_text(m.group(2))
+    return d
+
+
+def language_values_from(text):
+    d = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith('#') or '=' not in line:
+            continue
+        key, value = line.split('=', 1)
+        key = key.strip()
+        if not key.startswith('@'):
+            d[key] = unescape_value(value.strip())
+    return d
+
+
+def stale_lines(code, entries):
+    """{key: English it was translated from} for lines whose English changed since."""
+    import subprocess
+    path = 'Languages/%s.txt' % code
+    log = subprocess.run(['git', '-C', ROOT, 'log', '--format=%H', '--reverse', 'HEAD', '--', path],
+                         capture_output=True).stdout.decode().split()
+    states = []
+    for rev in log:
+        lang, eng = git_show(rev, path), git_show(rev, 'src/Strings.def')
+        if lang is not None and eng is not None:
+            states.append((language_values_from(lang), def_entries_from(eng)))
+    states.append((read_language(os.path.join(LANG_DIR, code + '.txt'))[1], dict(entries)))
+
+    translated_from = {}
+    previous = {}
+    for values, english in states:
+        for k, v in values.items():
+            if previous.get(k) != v:
+                translated_from[k] = english.get(k)
+        previous = values
+    now = dict(entries)
+    reviewed = read_reviewed()
+    return {k: e for k, e in translated_from.items()
+            if k in now and k in previous and e is not None and e != now[k] and reviewed.get((code, k)) != now[k]}
+
+
+def write_todo(codes, entries):
+    """Languages/todo/<code>.txt: every line to translate, as English."""
+    os.makedirs(TODO_DIR, exist_ok=True)
+    english = dict(entries)
+    for code in codes:
+        _, values = read_language(os.path.join(LANG_DIR, code + '.txt'))
+        missing = [k for k, _ in entries if k not in values]
+        stale = stale_lines(code, entries)
+        path = os.path.join(TODO_DIR, code + '.txt')
+        if not missing and not stale:
+            if os.path.exists(path):
+                os.remove(path)
+            print('%s: up to date' % code)
+            continue
+        lines = ['# %s: translate the text after each "=", then run' % code,
+                 '#   python tools/make_languages.py --merge %s' % code,
+                 '# Keep every {1}-style placeholder. Lines left as the English are not merged.', '']
+        if missing:
+            lines.append('# ---- New')
+            lines += ['%s = %s' % (k, escape_value(english[k])) for k in missing]
+            lines.append('')
+        if stale:
+            lines.append('# ---- English changed since these were translated')
+            for k, _ in entries:
+                if k in stale:
+                    lines.append('# was: %s' % escape_value(stale[k]))
+                    lines.append('%s = %s' % (k, escape_value(english[k])))
+        open(path, 'w', encoding='utf-8', newline='\n').write('\n'.join(lines) + '\n')
+        print('%s: %d new, %d changed - %s' % (code, len(missing), len(stale), os.path.relpath(path, ROOT)))
+
+
+def merge(code, source, entries):
+    """Puts source's lines into Languages/<code>.txt, rewritten in the template's order."""
+    english = dict(entries)
+    path = os.path.join(LANG_DIR, code + '.txt')
+    _, values = read_language(path)
+    _, new = read_language(source)
+    stale = stale_lines(code, entries)
+    reviewed = read_reviewed()
+    took, kept, same, bad = 0, 0, [], []
+    for k, v in new.items():
+        if k not in english:
+            bad.append('not a string Omni360 has: ' + k)
+        elif k in stale and values.get(k) == v:
+            # Checked, and the translation already said it.
+            reviewed[(code, k)] = english[k]
+            kept += 1
+        elif v == english[k]:
+            same.append(k)
+        elif sorted(set(PLACEHOLDER.findall(v))) != sorted(set(PLACEHOLDER.findall(english[k]))):
+            bad.append('placeholders differ, left out: %s' % k)
+        else:
+            values[k] = v
+            took += 1
+
+    # The file's own header (everything before the first section), then the
+    # template's sections with this language's text.
+    header = []
+    for line in open(path, encoding='utf-8-sig').read().splitlines():
+        if line.strip().startswith('# ----'):
+            break
+        header.append(line)
+    while header and not header[-1].strip():
+        header.pop()
+    out = header + ['', '']
+    started = False
+    for line in template_lines(entries):
+        s = line.strip()
+        if s.startswith('# ----'):
+            started = True
+        if not started:
+            continue
+        if not s or s.startswith('#'):
+            out.append(line)
+            continue
+        k = s.split('=', 1)[0].strip()
+        if k in values:
+            out.append('%s = %s' % (k, escape_value(values[k])))
+    while out and not out[-1].strip():
+        out.pop()
+    open(path, 'w', encoding='utf-8', newline='\n').write('\n'.join(out) + '\n')
+    if kept:
+        write_reviewed(reviewed)
+    print('%s: merged %d lines%s' % (code, took, ', %d checked and unchanged' % kept if kept else ''))
+    if same:
+        print('  %d still the English, left out (add any that really are the same by hand): %s' %
+              (len(same), ', '.join(same)))
+    for b in bad:
+        print('  ' + b)
+
+
+def template_lines(entries):
+    path = os.path.join(LANG_DIR, 'TEMPLATE.txt')
+    if not os.path.exists(path):
+        write_template(entries)
+    return open(path, encoding='utf-8').read().splitlines()
+
+
+def warn_behind(entries):
+    """After compiling: a line for each machine-translated language that's behind."""
+    for code in machine_languages():
+        _, values = read_language(os.path.join(LANG_DIR, code + '.txt'))
+        missing = len([k for k, _ in entries if k not in values])
+        stale = len(stale_lines(code, entries))
+        if missing or stale:
+            print('  WARNING %s: %d new and %d changed lines to translate - run with --todo' % (code, missing, stale))
+
+
 def main():
     # A Windows console's code page can't print most languages' text.
     if hasattr(sys.stdout, 'reconfigure'):
@@ -244,8 +453,17 @@ def main():
         codes = args[args.index('--check') + 1:] or [f[:-4] for f in language_files()]
         for c in codes:
             check(c, entries)
+    elif '--todo' in args:
+        write_todo(args[args.index('--todo') + 1:] or machine_languages(), entries)
+    elif '--merge' in args:
+        rest = args[args.index('--merge') + 1:]
+        codes = rest[:1] or [f[:-4] for f in os.listdir(TODO_DIR) if f.endswith('.txt')]
+        for c in codes:
+            source = rest[1] if len(rest) > 1 else os.path.join(TODO_DIR, c + '.txt')
+            merge(c, source, entries)
     else:
         write_header(entries)
+        warn_behind(entries)
 
 
 if __name__ == '__main__':

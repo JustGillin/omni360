@@ -3467,6 +3467,7 @@ enum SettingsRow
     SETTINGS_ROW_HOME_BACKGROUND, // what's behind Home: left and right change it
     SETTINGS_ROW_WALLPAPER,    // opens the wallpaper picker
     SETTINGS_ROW_RESYNC_LIBRARY, // re-read the library from disk and re-fetch missing icons
+    SETTINGS_ROW_CLEAR_CACHE,    // empty the art cache (ClearArtCache)
     SETTINGS_ROW_LANGUAGE,     // a language's row: A picks it (arg is its index)
     SETTINGS_ROW_LANGUAGE_REFRESH, // looks again for language files beside Omni360
     SETTINGS_ROW_CLOCK,        // 12- or 24-hour, or what the language says: left and right
@@ -5056,6 +5057,8 @@ struct SettingsPage
     char ftpHelp[320];
     char updatesStatus[96];
     char updatesHelp[96];
+    char cacheStatus[48];
+    LONG cacheShown; // the g_cacheGeneration cacheStatus was made from
 
     int section;  // a SettingsSection: which one the rows are
     int focusRow;
@@ -5225,6 +5228,107 @@ static void ScanningRowStatus(const ScanProgressSnapshot &progress, const char *
     else
         TrFormat(out, outSize, STR_SCANNING_ELLIPSIS);
     out[outSize - 1] = '\0';
+}
+
+// ---------------------------------------------------------------------------
+// The art cache: Settings > Library > Clear cache
+// ---------------------------------------------------------------------------
+//
+// Box art in game:\Covers, and the Store's pictures and catalog entries in
+// game:\Store - everything there but Installed.txt, which says which version
+// of each game Omni360 installed, and featured.json. All of it downloads
+// again as it's needed. Wallpapers stay: the one picked for Home is there.
+
+static const char *const kCacheDirs[] = { "game:\\Covers", "game:\\Store" };
+
+// Whether a file in a cache folder is cache, not a record kept there.
+static bool IsCacheFile(const char *name)
+{
+    return _stricmp(name, "Installed.txt") != 0 && _stricmp(name, "featured.json") != 0;
+}
+
+// Every cache file's size, or - with remove - each removed, adding up what it
+// freed. Only files straight in the folders: there are no others.
+static unsigned long long WalkCache(bool remove)
+{
+    unsigned long long total = 0;
+    for (int d = 0; d < sizeof(kCacheDirs) / sizeof(kCacheDirs[0]); ++d)
+    {
+        char pattern[64];
+        _snprintf(pattern, sizeof(pattern), "%s\\*", kCacheDirs[d]);
+        pattern[sizeof(pattern) - 1] = '\0';
+        WIN32_FIND_DATAA found;
+        HANDLE h = FindFirstFileA(pattern, &found);
+        if (h == INVALID_HANDLE_VALUE)
+            continue;
+        do
+        {
+            if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !IsCacheFile(found.cFileName))
+                continue;
+            const unsigned long long size = ((unsigned long long)found.nFileSizeHigh << 32) | found.nFileSizeLow;
+            if (remove)
+            {
+                char path[300];
+                _snprintf(path, sizeof(path), "%s\\%s", kCacheDirs[d], found.cFileName);
+                path[sizeof(path) - 1] = '\0';
+                if (!DeleteFileA(path))
+                    continue; // in use - a picture being saved right now
+            }
+            total += size;
+        } while (FindNextFileA(h, &found));
+        FindClose(h);
+    }
+    return total;
+}
+
+// Measured off the UI thread - a few thousand files - and shown when it's
+// done: g_cacheGeneration goes up each time, which rebuilds the row.
+static unsigned long long g_cacheBytes = 0;
+static volatile LONG g_cacheGeneration = 0; // 0: never measured
+static volatile LONG g_cacheMeasuring = 0;
+static DWORD g_cacheMeasuredAt = 0;
+
+static DWORD WINAPI MeasureCacheEntry(LPVOID)
+{
+    const unsigned long long bytes = WalkCache(false);
+    g_cacheBytes = bytes;
+    g_cacheMeasuredAt = GetTickCount();
+    InterlockedIncrement(&g_cacheGeneration);
+    InterlockedExchange(&g_cacheMeasuring, 0);
+    return 0;
+}
+
+// Measures again, unless it's measuring now or measured in the last half
+// minute - the row asks each time it's built. force: after clearing it.
+static void MeasureCache(bool force)
+{
+    if (g_cacheMeasuring != 0 ||
+        (!force && g_cacheGeneration != 0 && GetTickCount() - g_cacheMeasuredAt < 30000))
+        return;
+    InterlockedExchange(&g_cacheMeasuring, 1);
+    HANDLE thread = CreateThread(NULL, 64 * 1024, MeasureCacheEntry, NULL, 0, NULL);
+    if (thread == NULL)
+        InterlockedExchange(&g_cacheMeasuring, 0);
+    else
+        CloseHandle(thread);
+}
+
+// The Clear button: asked first, as everything comes down again after.
+static void ClearArtCache()
+{
+    char size[32] = "", message[256];
+    FormatBytes(g_cacheBytes, size, sizeof(size));
+    TrFormat(message, sizeof(message), STR_CLEAR_CACHE_MESSAGE, size);
+    if (!ShowConfirmUI(Tr(STR_CLEAR_CACHE_QUESTION), message, NULL, Tr(STR_CLEAR)))
+        return;
+
+    RenderStatusFrame(Tr(STR_CLEARING_CACHE), NULL, NULL);
+    const unsigned long long freed = WalkCache(true);
+    dprintf("[cache] cleared %I64u bytes\n", freed);
+    FormatBytes(freed, size, sizeof(size));
+    TrFormat(message, sizeof(message), STR_STORAGE_FREED, size);
+    ShowShellToast(Tr(STR_CACHE_CLEARED), message, UI_TOAST_SUCCESS);
+    MeasureCache(true);
 }
 
 static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char *gamesPath)
@@ -5680,6 +5784,18 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_MISSING_GAME_ICONS));
         AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_GET_ICONS), SETTINGS_ROW_RESYNC_LIBRARY,
                            Tr(STR_GET_ICONS_HELP));
+
+        // The art saved on the console, and how much of the drive it takes.
+        MeasureCache(false);
+        page.cacheShown = g_cacheGeneration;
+        if (page.cacheShown == 0)
+            _snprintf(page.cacheStatus, sizeof(page.cacheStatus), "%s", Tr(STR_CACHE_MEASURING));
+        else
+            FormatBytes(g_cacheBytes, page.cacheStatus, sizeof(page.cacheStatus));
+        page.cacheStatus[sizeof(page.cacheStatus) - 1] = '\0';
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_CACHE)).status = page.cacheStatus;
+        AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_CLEAR_CACHE), SETTINGS_ROW_CLEAR_CACHE,
+                           Tr(STR_CLEAR_CACHE_HELP));
     }
 
     if (page.section == SETTINGS_SECTION_LANGUAGE)
@@ -5838,6 +5954,9 @@ static void StepSettingsRow(SettingsPage &page, int direction)
 // rows were made - its row and buttons follow it while the page is open.
 static bool SettingsHelperChanged(const SettingsPage &page)
 {
+    // The cache's size, once it's been measured.
+    if (page.section == SETTINGS_SECTION_ASSETS)
+        return page.cacheShown != g_cacheGeneration;
     if (page.section != SETTINGS_SECTION_GENERAL)
         return false;
     char pcName[64];
@@ -6110,6 +6229,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
         StartIconSync(lib.games, lib.count);
         RescanFolders(lib, gamesPath, outcome);
         break;
+    case SETTINGS_ROW_CLEAR_CACHE:  ClearArtCache(); break;
     default:                        break;
     }
 

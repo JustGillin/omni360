@@ -1,0 +1,6 @@
+de	ADD_FOLDER	Add folder
+de	LANGUAGE_REFRESH	Reload
+es	ADD_FOLDER	Add folder
+it	ADD_FOLDER	Add folder
+pl	ADD_FOLDER	Add folder
+pt-br	ADD_FOLDER	Add folder
