@@ -890,10 +890,58 @@ int ListTitleParts(unsigned long titleId, int drive, StoragePart *out, int max)
     return count;
 }
 
+int ListIndieGameParts(const char *const *files, int fileCount, int drive, StoragePart *out, int max)
+{
+    if (drive < 0 || drive >= STORAGE_MAX_DRIVES || out == NULL || max <= 0 || files == NULL)
+        return 0;
+    static StorageScanRequest req;
+    char roots[STORAGE_ALL_ROOTS][512];
+    const int rootCount = RootsOnDrive(drive, req, roots);
+
+    int count = 0;
+    for (int r = 0; r < rootCount; ++r)
+    {
+        if (DriveOf(roots[r]) != drive)
+            continue;
+        for (int i = 0; i < fileCount; ++i)
+        {
+            if (files[i] == NULL || files[i][0] == '\0' || strchr(files[i], '\\') != NULL)
+                continue;
+            char path[600];
+            _snprintf(path, sizeof(path), "%s\\%08lX\\00000002\\%s", roots[r], XNA_RUNTIME_TITLE, files[i]);
+            path[sizeof(path) - 1] = '\0';
+            WIN32_FILE_ATTRIBUTE_DATA attrs;
+            if (!GetFileAttributesExA(path, GetFileExInfoStandard, &attrs) ||
+                (attrs.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+                continue;
+            AddPart(out, max, count, STORAGE_PART_CONTENT, STORAGE_GAME, XNA_RUNTIME_TITLE, drive, path, files[i],
+                    ((unsigned long long)attrs.nFileSizeHigh << 32) | attrs.nFileSizeLow, false);
+        }
+    }
+    return count;
+}
+
+// A part ListIndieGameParts found: a package straight in the Indie Games
+// title's 00000002 folder. The only parts of that title ever removed.
+static bool IsIndieGamePart(const StoragePart &part)
+{
+    char marker[32];
+    _snprintf(marker, sizeof(marker), "\\%08lX\\00000002\\", XNA_RUNTIME_TITLE);
+    marker[sizeof(marker) - 1] = '\0';
+    const size_t n = strlen(marker);
+    const char *at = NULL;
+    for (const char *p = part.path; *p != '\0' && at == NULL; ++p)
+        if (_strnicmp(p, marker, n) == 0)
+            at = p + n;
+    return part.titleId == XNA_RUNTIME_TITLE && part.kind == STORAGE_GAME && part.source == STORAGE_PART_CONTENT &&
+           !part.folder && at != NULL && *at != '\0' && strchr(at, '\\') == NULL;
+}
+
 bool RemoveStoragePart(const StoragePart &part, unsigned long long *freed)
 {
     if (part.drive < 0 || part.drive >= STORAGE_MAX_DRIVES || (part.titleId >> 16) == 0xFFFE ||
-        part.titleId == XNA_RUNTIME_TITLE || !(STORAGE_REMOVABLE_KINDS & (1u << part.kind)))
+        (part.titleId == XNA_RUNTIME_TITLE && !IsIndieGamePart(part)) ||
+        !(STORAGE_REMOVABLE_KINDS & (1u << part.kind)))
         return false;
 
     static StorageScanRequest req;

@@ -8997,6 +8997,7 @@ static StoreInstallState StoreVersionState(const Library &lib, int version, floa
 }
 
 static const InstalledGame *LibraryGameByTitleId(const Library &lib, unsigned long titleId); // with the game pages
+static const InstalledGame *PageLibraryGame(const Library &lib);                              // with the game pages
 
 // Whether the game page offers Manage: something of the game - the game,
 // DLC, an update - is on a drive. Looked for on the drive, so DLC for a game
@@ -9013,6 +9014,12 @@ static bool GamePageManages(const Library &lib)
         libraryGeneration = g_libraryGeneration;
         removals = g_storageRemovals;
         manages = (title != 0 && (LibraryGameByTitleId(lib, title) != NULL || StorageTitleHasContent(title)));
+    }
+    if (StoreGameIsIndie())
+    {
+        // No title ID of its own: Manage is for its packages, while the
+        // library has it.
+        return PageLibraryGame(lib) != NULL;
     }
     return manages;
 }
@@ -14036,6 +14043,38 @@ static char g_storagePartSize[STORAGE_MAX_PARTS][32];
 static int g_storagePartCount = 0;
 static char g_storagePartsName[128];   // the game's
 static int g_storagePartsLibrary = -1; // its library index, for the cover
+// An indie game's packages, by file name: they sit with every other indie
+// game's in the Indie Games title's folder, so its parts are these, not the
+// title's. None for any other game.
+#define STORAGE_INDIE_FILES 8
+static char g_storagePartsIndie[STORAGE_INDIE_FILES][64];
+static int g_storagePartsIndieCount = 0;
+
+// The packages of the library's indie game: the Store's list of them where it
+// lists the game - Castle Miner Z has two - else the one the library found.
+static void SetStoragePartsIndie(const InstalledGame *game)
+{
+    g_storagePartsIndieCount = 0;
+    if (game == NULL || !IsIndieGameKey(game->titleId) || game->folder)
+        return;
+    const char *slash = strrchr(game->packagePath, '\\');
+    const char *file = slash != NULL ? slash + 1 : game->packagePath;
+    const XblaGame *store = IndieGameByPackage(file);
+    const char *at = store != NULL ? store->files : file;
+    while (*at != '\0' && g_storagePartsIndieCount < STORAGE_INDIE_FILES)
+    {
+        const char *space = strchr(at, ' ');
+        const size_t n = space != NULL ? (size_t)(space - at) : strlen(at);
+        if (n > 0 && n < sizeof(g_storagePartsIndie[0]))
+        {
+            memcpy(g_storagePartsIndie[g_storagePartsIndieCount], at, n);
+            g_storagePartsIndie[g_storagePartsIndieCount++][n] = '\0';
+        }
+        if (space == NULL)
+            break;
+        at = space + 1;
+    }
+}
 
 static void ReadStorageParts(const Shell &shell)
 {
@@ -14052,8 +14091,18 @@ static void ReadStorageParts(const Shell &shell)
     {
         if (shell.storagePartsDrive >= 0 && shell.storagePartsDrive != d)
             continue;
-        g_storagePartCount += ListTitleParts(shell.storagePartsTitle, d, g_storageParts + g_storagePartCount,
-                                             STORAGE_MAX_PARTS - g_storagePartCount);
+        if (g_storagePartsIndieCount > 0)
+        {
+            const char *files[STORAGE_INDIE_FILES];
+            for (int i = 0; i < g_storagePartsIndieCount; ++i)
+                files[i] = g_storagePartsIndie[i];
+            g_storagePartCount += ListIndieGameParts(files, g_storagePartsIndieCount, d,
+                                                     g_storageParts + g_storagePartCount,
+                                                     STORAGE_MAX_PARTS - g_storagePartCount);
+        }
+        else
+            g_storagePartCount += ListTitleParts(shell.storagePartsTitle, d, g_storageParts + g_storagePartCount,
+                                                 STORAGE_MAX_PARTS - g_storagePartCount);
     }
 
     static const unsigned char *pngs[STORAGE_MAX_PARTS];
@@ -14079,6 +14128,7 @@ static void OpenStorageParts(Shell &shell, const StorageListRow &row)
     _snprintf(g_storagePartsName, sizeof(g_storagePartsName), "%s", row.name);
     g_storagePartsName[sizeof(g_storagePartsName) - 1] = '\0';
     g_storagePartsLibrary = row.libraryIndex;
+    g_storagePartsIndieCount = 0; // Storage's rows are titles, never one indie game
     ReadStorageParts(shell);
 }
 
@@ -14196,6 +14246,7 @@ static void ManageGameStorage(Shell &shell, const Library &lib, const char *game
     shell.storagePartsScroll = 0;
     const InstalledGame *game = LibraryGameByTitleId(lib, titleId);
     g_storagePartsLibrary = game != NULL ? (int)(game - lib.games) : -1;
+    SetStoragePartsIndie(game);
     _snprintf(g_storagePartsName, sizeof(g_storagePartsName), "%s", name != NULL ? name : "");
     g_storagePartsName[sizeof(g_storagePartsName) - 1] = '\0';
     ReadStorageParts(shell);
@@ -16105,7 +16156,10 @@ int main()
                 else if (f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_MANAGE && GamePageManages(lib))
                 {
                     // Its parts on every drive, a page over this one.
-                    ManageGameStorage(shell, lib, gamesPath, g_storeGame.titleId, g_storeGame.name);
+                    // An indie game by the key the library knows it by.
+                    ManageGameStorage(shell, lib, gamesPath,
+                                      StoreGameIsIndie() ? IndieGameKey(g_storeArcade->name) : g_storeGame.titleId,
+                                      g_storeGame.name);
                     acted = true;
                 }
             }

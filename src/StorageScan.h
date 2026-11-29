@@ -185,6 +185,11 @@ bool StorageTitleHasContent(unsigned long titleId);
 // folders the last scan walked. Sorted by kind, then name.
 int ListTitleParts(unsigned long titleId, int drive, StoragePart *out, int max);
 
+// An indie game's parts on one drive: its packages, by their file names, in
+// the Indie Games title's folder that every indie game shares - so only
+// these, never the others beside them, nor the XNA runtime.
+int ListIndieGameParts(const char *const *files, int fileCount, int drive, StoragePart *out, int max);
+
 // Deletes one part from ListTitleParts - after checking it's still where
 // that would have found it, so nothing else can be passed in. A package's
 // ".data" folder goes with it, and its type and title folders if that left
