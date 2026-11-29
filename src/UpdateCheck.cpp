@@ -20,10 +20,15 @@ DESCRIPTION : Asks GitHub whether there's a newer release. See UpdateCheck.h.
 #include <stdarg.h>
 #include <string>
 
-// The newest twenty, newest first - plenty to find the latest that applies.
+// The newest ten, newest first - plenty to find the latest that applies.
 // api.github.com chains to USERTrust ECC, in TrustAnchors.h for this.
-#define RELEASES_URL "https://api.github.com/repos/JustGillin/omni360/releases?per_page=20"
-#define REPLY_MAX    (256 * 1024)
+//
+// Room for twice what ten releases with every file attached come to (about
+// 200 KB): 0.28.0-beta asked for twenty and stopped at 256 KB, and the list
+// outgrew it the day that version came out, so no console could check.
+// tools/trim_old_helpers.sh keeps the list small for those versions.
+#define RELEASES_URL "https://api.github.com/repos/JustGillin/omni360/releases?per_page=10"
+#define REPLY_MAX    (512 * 1024)
 
 static CRITICAL_SECTION g_lock;
 static bool g_lockReady = false;

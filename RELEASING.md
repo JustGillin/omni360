@@ -148,6 +148,14 @@ gh release edit v0.2.4-beta --draft=false --latest
 
 `--latest` puts it on the repository's front page. Don't pass `--prerelease`: a pre-release is only offered to people already running one (a version with a `-` suffix), and never shows as the latest.
 
+Then take the PC helper's files off the release before it:
+
+```bash
+sh tools/trim_old_helpers.sh
+```
+
+The update check reads GitHub's list of the 20 newest releases, and every attached file makes it longer. Versions up to 0.28.0-beta give up when it passes 256 KB and say they couldn't reach GitHub, so the list has to stay small for them forever. Running helpers only update from the newest release, so older copies of its files aren't needed. The script prints the list's size and warns if it's still too big. Never run it while the new release is a draft: until it's published, running helpers update from the release before it.
+
 The notes themselves stay editable after publishing — they aren't signed, and the console reads them fresh each time it looks. The XEX and its signature don't: see step 3.
 
 ### Writing the notes
