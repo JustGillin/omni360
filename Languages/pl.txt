@@ -155,6 +155,7 @@ STORE_ABOUT = Informacje
 STORE_ACHIEVEMENTS = Osiągnięcia
 ACH_SUMMARY = Odblokowano {1} z {2}  ·  {3} / {4} G
 ACH_SECRET = Tajne osiągnięcie
+ACH_PLAY_FIRST_MESSAGE = Najpierw zagraj w {1}. Potem pełna lista osiągnięć będzie dostępna.
 ACH_SECRET_NOTE = Graj dalej, aby je odblokować.
 ACH_UNLOCKED_ON = Odblokowano {1}
 ACH_UNLOCKED = Odblokowano

@@ -155,6 +155,7 @@ STORE_ABOUT = Info
 STORE_ACHIEVEMENTS = Obiettivi
 ACH_SUMMARY = {1} di {2} sbloccati  ·  {3} / {4} G
 ACH_SECRET = Obiettivo segreto
+ACH_PLAY_FIRST_MESSAGE = Gioca prima a {1}. Dopo, sarà disponibile l'elenco completo degli obiettivi.
 ACH_SECRET_NOTE = Continua a giocare per sbloccarlo.
 ACH_UNLOCKED_ON = Sbloccato il {1}
 ACH_UNLOCKED = Sbloccato

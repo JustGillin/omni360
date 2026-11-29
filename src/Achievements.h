@@ -39,9 +39,16 @@ enum AchievementsState
     ACHIEVEMENTS_NONE,    // nothing asked, or nobody signed in
     ACHIEVEMENTS_LOADING,
     ACHIEVEMENTS_READY,
-    ACHIEVEMENTS_EMPTY    // the profile hasn't played it, or it has none
+    ACHIEVEMENTS_PREVIEW, // the profile hasn't played it (or nobody's signed in): only
+                          // their pictures, from Xbox Live - no names, nothing earned
+    ACHIEVEMENTS_EMPTY    // none to show: not played, and Xbox Live has no pictures
 };
 
+// A game the profile hasn't played still shows its pictures: Xbox Live's
+// image server numbers them from 1 (sometimes from further on - Deadpool's
+// start at 11), so they're found by counting up until they run out, and the
+// numbers found are kept in game:\\Store\\<TID>.achids so it's done once.
+//
 // Reads titleId's for the profile signed in as userIndex, unless it's what's
 // already read or being read. Each new title drops the last one's.
 void RequestAchievements(unsigned long titleId, DWORD userIndex);

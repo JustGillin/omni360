@@ -155,6 +155,7 @@ STORE_ABOUT = Sobre
 STORE_ACHIEVEMENTS = Conquistas
 ACH_SUMMARY = {1} de {2} desbloqueadas  ·  {3} / {4} G
 ACH_SECRET = Conquista secreta
+ACH_PLAY_FIRST_MESSAGE = Jogue {1} primeiro. Depois disso, a lista completa de conquistas estará disponível.
 ACH_SECRET_NOTE = Continue jogando para desbloqueá-la.
 ACH_UNLOCKED_ON = Desbloqueada em {1}
 ACH_UNLOCKED = Desbloqueada

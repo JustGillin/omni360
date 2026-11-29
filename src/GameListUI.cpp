@@ -10953,8 +10953,12 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
     const int shotCount = view.loading ? 0
                         : (view.screenshotCount < STORE_GAME_SHOTS ? view.screenshotCount : STORE_GAME_SHOTS);
     const bool about = !view.loading;
-    const bool ach = !view.loading && view.achCount > 0;
-    const int achRow = ach ? (view.achRow < STORE_GAME_ACH_ICONS ? view.achRow : STORE_GAME_ACH_ICONS) : 0;
+    // While they're read, the section's there with placeholders, so the
+    // page doesn't jump when they come.
+    const bool ach = !view.loading && (view.achCount > 0 || view.achLoading);
+    const int achRow = !ach ? 0
+                     : view.achLoading ? STORE_GAME_ACH_ICONS
+                     : (view.achRow < STORE_GAME_ACH_ICONS ? view.achRow : STORE_GAME_ACH_ICONS);
     const bool hasText = view.description != NULL && view.description[0] != '\0';
     const char *aboutText = hasText ? view.description
                                     : Tr(view.unavailable ? STR_STORE_NO_ENTRY_NO_FILE : STR_STORE_NO_ENTRY);
@@ -11224,15 +11228,27 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
             FillRound(px, py, pw, ph, r, 0x33FFFFFF);
             FocusRing(px, py, pw, ph, r);
         }
+        // A slow pulse for those not here yet - the row while it's read, or a
+        // picture still on its way with nothing else to show.
+        const float pulse = 0.5f + 0.5f * sinf((float)(GetTickCount() % 1600) / 1600.0f * 6.2832f);
+        const D3DCOLOR waiting = WithAlpha(0xFFFFFFFF, 0.08f + 0.10f * pulse);
         for (int i = 0; i < shown; ++i)
         {
             const float x = g_M.contentX + i * (L.achS + L.achGap);
+            if (view.achLoading)
+            {
+                FillRound(x, L.achY, L.achS, L.achS, r * 0.6f, waiting);
+                continue;
+            }
             const bool earned = view.achEarned != NULL && view.achEarned[i];
             const bool secret = view.achSecret != NULL && view.achSecret[i] && !earned;
             D3DTexture *icon = (g_achIconsFor == view.titleId && !secret) ? g_achIcons[i] : NULL;
+            const bool hasCred = view.achCred != NULL && view.achCred[i] > 0;
             if (icon != NULL)
                 TextureRound(icon, x, L.achY, L.achS, L.achS, r * 0.6f, 0.0f, 0.0f, 1.0f, 1.0f,
                              earned ? 0xFFFFFFFF : 0x59FFFFFF, earned ? 0xFFFFFFFF : 0x59FFFFFF);
+            else if (!secret && !hasCred)
+                FillRound(x, L.achY, L.achS, L.achS, r * 0.6f, waiting); // its picture's coming
             else
                 FillRound(x, L.achY, L.achS, L.achS, r * 0.6f, earned ? COL_SURFACE_HI : 0x33FFFFFF);
         }
@@ -11366,14 +11382,15 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
             TextMid(sx, L.achHeadY + LineHeight(0.95f) * 0.6f, 0.86f, COL_TEXT2, view.achSummary);
         }
         const int shown = achRow < L.achAcross ? achRow : L.achAcross;
-        for (int i = 0; i < shown && TextInClip(L.achY, L.achS); ++i)
+        for (int i = 0; !view.achLoading && i < shown && TextInClip(L.achY, L.achS); ++i)
         {
             const bool secret = view.achSecret != NULL && view.achSecret[i] &&
                                 !(view.achEarned != NULL && view.achEarned[i]);
             const float cx = g_M.contentX + i * (L.achS + L.achGap) + L.achS * 0.5f, cy = L.achY + L.achS * 0.5f;
             if (secret)
                 TextMid(cx, cy, 1.2f, COL_DIM, "?", ATGFONT_CENTER_X, 0.0f, true);
-            else if ((g_achIconsFor != view.titleId || g_achIcons[i] == NULL) && view.achCred != NULL)
+            else if ((g_achIconsFor != view.titleId || g_achIcons[i] == NULL) && view.achCred != NULL &&
+                     view.achCred[i] > 0)
             {
                 // No picture - the profile keeps one only once it's earned:
                 // what it's worth instead.

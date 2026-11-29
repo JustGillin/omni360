@@ -155,6 +155,7 @@ STORE_ABOUT = Acerca de
 STORE_ACHIEVEMENTS = Logros
 ACH_SUMMARY = {1} de {2} desbloqueados  ·  {3} / {4} G
 ACH_SECRET = Logro secreto
+ACH_PLAY_FIRST_MESSAGE = Juega primero a {1}. Cuando lo hagas, la lista completa de logros estará disponible.
 ACH_SECRET_NOTE = Sigue jugando para desbloquearlo.
 ACH_UNLOCKED_ON = Desbloqueado el {1}
 ACH_UNLOCKED = Desbloqueado

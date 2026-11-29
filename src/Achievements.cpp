@@ -181,8 +181,11 @@ static int ReadAll(unsigned long titleId, DWORD user, AchievementInfo *out)
 
 // The picture's PNG from the cache, or else Xbox Live - saved for next time.
 // size: the buffer's room in, the PNG's length out. False if neither has it.
-static bool PictureFromXboxLive(unsigned long titleId, unsigned long imageId, unsigned char *png, DWORD *size)
+static bool PictureFromXboxLive(unsigned long titleId, unsigned long imageId, unsigned char *png, DWORD *size,
+                                int *outStatus = NULL)
 {
+    if (outStatus != NULL)
+        *outStatus = 200;
     char path[64];
     _snprintf(path, sizeof(path), ACH_IMAGE_CACHE, titleId, imageId);
     path[sizeof(path) - 1] = '\0';
@@ -204,9 +207,12 @@ static bool PictureFromXboxLive(unsigned long titleId, unsigned long imageId, un
     unsigned long long len = 0;
     // HttpGetPlain wants room for a terminator past the capacity.
     const int status = HttpGetPlain(url, NULL, (char *)png, *size - 1, &len);
+    if (outStatus != NULL)
+        *outStatus = status;
     if (status != 200 || len < 8 || png[0] != 0x89 || png[1] != 'P')
     {
-        dprintf("[achievements] %08lX image %lX: Xbox Live answered %d\n", titleId, imageId, status);
+        if (status != 404)
+            dprintf("[achievements] %08lX image %lX: Xbox Live answered %d\n", titleId, imageId, status);
         return false;
     }
     *size = (DWORD)len;
@@ -218,6 +224,77 @@ static bool PictureFromXboxLive(unsigned long titleId, unsigned long imageId, un
         fclose(f);
     }
     return true;
+}
+
+#define ACH_IDS_CACHE      "game:\\Store\\%08lX.achids"
+#define ACH_PROBE_LEAD     16 // misses allowed before the first picture
+#define ACH_PROBE_TRAIL    4  // misses in a row after one that end the count
+
+// The pictures' numbers for a game nobody has played here: from the file
+// that keeps them, else by asking Xbox Live for each in turn - the pictures
+// found are saved as they come, for the row. How many; 0 for none; -1 if
+// Xbox Live couldn't be reached, so nothing is kept and it's tried again.
+static int ProbePictures(unsigned long titleId, AchievementInfo *out)
+{
+    char path[64];
+    _snprintf(path, sizeof(path), ACH_IDS_CACHE, titleId);
+    path[sizeof(path) - 1] = '\0';
+    int count = 0;
+    FILE *f = fopen(path, "r");
+    if (f != NULL)
+    {
+        unsigned long id = 0;
+        while (count < ACH_MAX && fscanf(f, "%lx", &id) == 1)
+        {
+            memset(&out[count], 0, sizeof(out[count]));
+            out[count].imageId = id;
+            out[count].flags = XACHIEVEMENT_DETAILS_SHOWUNACHIEVED; // not secret: there's a picture
+            count++;
+        }
+        fclose(f);
+        return count;
+    }
+
+    unsigned char *png = (unsigned char *)malloc(TILE_MAX_BYTES);
+    if (png == NULL)
+        return -1;
+    int misses = 0;
+    bool reached = true;
+    for (unsigned long id = 1; id <= ACH_MAX && count < ACH_MAX; ++id)
+    {
+        DWORD size = TILE_MAX_BYTES;
+        int status = 0;
+        if (PictureFromXboxLive(titleId, id, png, &size, &status))
+        {
+            memset(&out[count], 0, sizeof(out[count]));
+            out[count].imageId = id;
+            out[count].flags = XACHIEVEMENT_DETAILS_SHOWUNACHIEVED;
+            count++;
+            misses = 0;
+            continue;
+        }
+        if (status != 404)
+        {
+            reached = false; // not an answer: don't keep a count it didn't finish
+            break;
+        }
+        if (++misses >= (count == 0 ? ACH_PROBE_LEAD : ACH_PROBE_TRAIL))
+            break;
+    }
+    free(png);
+    if (!reached)
+        return -1;
+
+    CreateDirectoryA("game:\\Store", NULL); // fails harmlessly once it exists
+    f = fopen(path, "w");
+    if (f != NULL)
+    {
+        for (int i = 0; i < count; ++i)
+            fprintf(f, "%lX\n", out[i].imageId);
+        fclose(f);
+    }
+    dprintf("[achievements] %08lX: not played here - %d pictures on Xbox Live\n", titleId, count);
+    return count;
 }
 
 struct Job
@@ -233,9 +310,16 @@ static DWORD WINAPI ReadEntry(LPVOID param)
     free(param);
 
     AchievementInfo *list = (AchievementInfo *)malloc(sizeof(AchievementInfo) * ACH_MAX);
-    const int count = list != NULL ? ReadAll(job.titleId, job.user, list) : -1;
+    int count = list != NULL ? ReadAll(job.titleId, job.user, list) : -1;
+    bool preview = false;
     if (count > 0)
         SortForPage(list, count);
+    else if (list != NULL && job.generation == g_generation)
+    {
+        // Not played on this profile: what Xbox Live can show of them.
+        count = ProbePictures(job.titleId, list);
+        preview = true;
+    }
 
     EnterCriticalSection(&g_lock);
     const bool current = (job.generation == g_generation);
@@ -244,7 +328,7 @@ static DWORD WINAPI ReadEntry(LPVOID param)
         if (count > 0)
             memcpy(g_list, list, sizeof(AchievementInfo) * count);
         g_count = count > 0 ? count : 0;
-        g_state = count > 0 ? ACHIEVEMENTS_READY : ACHIEVEMENTS_EMPTY;
+        g_state = count <= 0 ? ACHIEVEMENTS_EMPTY : preview ? ACHIEVEMENTS_PREVIEW : ACHIEVEMENTS_READY;
     }
     LeaveCriticalSection(&g_lock);
     if (current)
@@ -342,7 +426,7 @@ AchievementsState AchievementsFor(unsigned long titleId, const AchievementInfo *
     EnterCriticalSection(&g_lock);
     AchievementsState state = (titleId == g_title) ? g_state : ACHIEVEMENTS_NONE;
     *list = g_list; // only written while the state is LOADING, and then by the worker under the lock
-    *count = (state == ACHIEVEMENTS_READY) ? g_count : 0;
+    *count = (state == ACHIEVEMENTS_READY || state == ACHIEVEMENTS_PREVIEW) ? g_count : 0;
     LeaveCriticalSection(&g_lock);
     return state;
 }

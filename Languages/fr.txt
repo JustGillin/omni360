@@ -155,6 +155,7 @@ STORE_ABOUT = À propos
 STORE_ACHIEVEMENTS = Succès
 ACH_SUMMARY = {1} sur {2} débloqués  ·  {3} / {4} G
 ACH_SECRET = Succès secret
+ACH_PLAY_FIRST_MESSAGE = Jouez d'abord à {1}. Ensuite, la liste complète des succès sera disponible.
 ACH_SECRET_NOTE = Continuez à jouer pour le débloquer.
 ACH_UNLOCKED_ON = Débloqué le {1}
 ACH_UNLOCKED = Débloqué

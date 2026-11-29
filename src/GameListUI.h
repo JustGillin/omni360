@@ -921,6 +921,7 @@ struct StoreGameView
     // beside its heading; achEarned/achSecret are the row's, in its order -
     // achRow of them, their pictures set with SetAchievementIcon.
     int achCount;
+    bool achLoading;        // still being read: the section's there, its row placeholders
     const char *achSummary;
     int achRow;
     const bool *achEarned;

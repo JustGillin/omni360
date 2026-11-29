@@ -9615,6 +9615,7 @@ static int g_profileUser = -1;
 // The game page's achievements, as last drawn: how many (0 for no section),
 // and the row's earned and secret marks in its order.
 static int g_gameAchCount = 0;
+static bool g_gameAchPreview = false; // only Xbox Live's pictures: not played on this profile
 static unsigned long g_gameAchTitle = 0;
 static bool g_gameAchEarned[STORE_GAME_ACH_ICONS];
 static bool g_gameAchSecret[STORE_GAME_ACH_ICONS];
@@ -9627,7 +9628,7 @@ static char g_gameAchSummary[96];
 // had none, or with nobody signed in.
 static unsigned long PageAchievementTitle(const Library &lib)
 {
-    if (g_profileUser < 0 || StoreGameIsIndie() || StoreGameIsXbox())
+    if (StoreGameIsIndie() || StoreGameIsXbox())
         return 0;
     const InstalledGame *copy = PageLibraryGame(lib);
     if (copy != NULL && copy->titleId != 0 && !IsIndieGameKey(copy->titleId))
@@ -9669,18 +9670,22 @@ static void FillGameAchievements(StoreGameView &view, const Library &lib)
 {
     const unsigned long title = PageAchievementTitle(lib);
     g_gameAchCount = 0;
+    g_gameAchPreview = false;
     g_gameAchTitle = title;
     if (title == 0)
         return;
-    RequestAchievements(title, (DWORD)g_profileUser);
+    RequestAchievements(title, g_profileUser >= 0 ? (DWORD)g_profileUser : 0);
     g_gameAchViewTitle = view.titleId; // the pictures are drawn by the page's title ID
     PumpGameAchievementIcons();
 
     const AchievementInfo *list = NULL;
     int count = 0;
-    if (AchievementsFor(title, &list, &count) != ACHIEVEMENTS_READY || count == 0)
+    const AchievementsState state = AchievementsFor(title, &list, &count);
+    view.achLoading = (state == ACHIEVEMENTS_LOADING);
+    if ((state != ACHIEVEMENTS_READY && state != ACHIEVEMENTS_PREVIEW) || count == 0)
         return;
     g_gameAchCount = count;
+    g_gameAchPreview = (state == ACHIEVEMENTS_PREVIEW);
     const int row = count < STORE_GAME_ACH_ICONS ? count : STORE_GAME_ACH_ICONS;
     for (int i = 0; i < row; ++i)
     {
@@ -9688,13 +9693,18 @@ static void FillGameAchievements(StoreGameView &view, const Library &lib)
         g_gameAchSecret[i] = AchievementIsSecret(list[i]);
         g_gameAchCred[i] = list[i].cred;
     }
-    AchievementSummary(list, count, g_gameAchSummary, sizeof(g_gameAchSummary));
+    // Not played: nothing beside the heading - the row of pictures says
+    // enough, and A says the rest.
+    g_gameAchSummary[0] = '\0';
+    if (!g_gameAchPreview)
+        AchievementSummary(list, count, g_gameAchSummary, sizeof(g_gameAchSummary));
+    g_gameAchSummary[sizeof(g_gameAchSummary) - 1] = '\0';
     view.achCount = count;
     view.achRow = row;
     view.achEarned = g_gameAchEarned;
     view.achSecret = g_gameAchSecret;
     view.achCred = g_gameAchCred;
-    view.achSummary = g_gameAchSummary;
+    view.achSummary = g_gameAchSummary[0] != '\0' ? g_gameAchSummary : NULL;
 }
 
 // Pictures read since the last frame, made into the page's textures - for
@@ -9714,6 +9724,16 @@ static void PumpGameAchievementIcons()
 // focused one's name and how it's earned over a grid of their pictures.
 static void ShowGameAchievements()
 {
+    // Not played here: there's nothing to say about them yet but that.
+    if (g_gameAchPreview)
+    {
+        char message[256];
+        TrFormat(message, sizeof(message), STR_ACH_PLAY_FIRST_MESSAGE, g_storeGame.name);
+        message[sizeof(message) - 1] = '\0';
+        const char *close[] = { Tr(STR_SYSTEM_CLOSE) };
+        ShowAlertButtonsUI(Tr(STR_STORE_ACHIEVEMENTS), message, NULL, close, 1, 5);
+        return;
+    }
     const AchievementInfo *list = NULL;
     int count = 0;
     if (g_gameAchTitle == 0 || AchievementsFor(g_gameAchTitle, &list, &count) != ACHIEVEMENTS_READY || count == 0)
