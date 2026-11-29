@@ -328,6 +328,8 @@ struct HomeRecentView
     bool favourites;
     unsigned long covers[HOME_FAVOURITE_COVERS];
     int coverCount;
+
+    bool app; // an app, homebrew or emulator: titleId is its cover's key, and it has no wallpaper
 };
 
 // One button in the nav row. page is what main.cpp does with it when A is
@@ -353,10 +355,15 @@ struct HomePageView
     int navCount;
     int navFocus;
 
-    HomeRecentView recents[HOME_RECENTS_MAX];
+    // The row: main.cpp's array. HOME_RECENTS_MAX of them for the recent
+    // games; as a carousel, every game (and app) in the library, the list
+    // endless - right from the last is the first - and the focused one much
+    // larger, pushing the rest aside as the row glides.
+    HomeRecentView *recents;
     int recentCount;
     int recentFocus;
     int recentScroll; // the first tile shown; the Render call moves it
+    bool carousel;
 
     int focus; // HOME_FOCUS_*
 

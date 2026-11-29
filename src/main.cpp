@@ -99,6 +99,7 @@ extern "C" NTSTATUS XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
 #define ACCENT_KEY "accent: "              // an accent name, or unset for the theme's own
 #define TEXT_SIZE_KEY "text-size: "        // small (unset), medium or large
 #define TILE_STYLE_KEY "tile-style: "      // square (unset), portrait or wide
+#define HOME_VIEW_KEY "home-view: "        // recent (unset), games or all - Home's row
 #define INSTALL_TYPE_KEY "install-type: "   // "folder" copies a game's files out rather than making a GOD package - Store and disc installs
 #define HELPER_ID_KEY "helper-id: "       // the paired PC helper (PcHelper.h); empty when not paired
 #define HELPER_TOKEN_KEY "helper-token: " // what it gave this console when it paired
@@ -576,6 +577,29 @@ static int TileStyleSetting()
         if (_stricmp(value, kTileStyleNames[i]) == 0)
             return i;
     return UI_TILE_SQUARE;
+}
+
+// What Home's row shows: the games played last, or - as a carousel -
+// every game, or every game and app. Read at start and when Settings
+// changes it, not every frame.
+enum HomeView
+{
+    HOME_VIEW_RECENT,
+    HOME_VIEW_GAMES,
+    HOME_VIEW_ALL,
+    HOME_VIEW_COUNT
+};
+static const char *const kHomeViewNames[HOME_VIEW_COUNT] = { "recent", "games", "all" };
+static int g_homeView = HOME_VIEW_RECENT;
+
+static int HomeViewSetting()
+{
+    char value[16];
+    GetSettingsPath(HOME_VIEW_KEY, "recent", value, sizeof(value));
+    for (int i = 0; i < HOME_VIEW_COUNT; ++i)
+        if (_stricmp(value, kHomeViewNames[i]) == 0)
+            return i;
+    return HOME_VIEW_RECENT;
 }
 
 // What's behind Home, as UI_HOME_BG_*. The game's wallpaper unless set -
@@ -3481,6 +3505,7 @@ enum SettingsRow
     SETTINGS_ROW_ACCENT,       // its accent: left and right change it
     SETTINGS_ROW_TEXT_SIZE,    // the text size: left and right change it
     SETTINGS_ROW_TILE_STYLE,   // the library's tiles: left and right change it
+    SETTINGS_ROW_HOME_VIEW,    // what Home's row shows: left and right change it
     SETTINGS_ROW_HOME_BACKGROUND, // what's behind Home: left and right change it
     SETTINGS_ROW_WALLPAPER,    // opens the wallpaper picker
     SETTINGS_ROW_RESYNC_LIBRARY, // re-read the library from disk and re-fetch missing icons
@@ -4489,6 +4514,18 @@ static void StepTileStyle(int step)
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
     UiSetTileStyle(style);
     dprintf("Tile style set to %s\n", kTileStyleNames[style]);
+}
+
+// Left and right on the Home view's row: the next one, saved and used at once.
+static void StepHomeView(int step)
+{
+    const int view = g_homeView + step;
+    if (view < 0 || view >= HOME_VIEW_COUNT)
+        return;
+    if (!SetSettingsValue(HOME_VIEW_KEY, view == HOME_VIEW_RECENT ? "" : kHomeViewNames[view]))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+    g_homeView = view;
+    dprintf("Home view set to %s\n", kHomeViewNames[view]);
 }
 
 // Left and right on the theme's row: the next theme, saved and shown at once.
@@ -5624,6 +5661,19 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
                 SettingsControlView &c = page.rows[page.count - 1].controls[0];
                 c.valueIndex = tiles;
                 c.valueCount = UI_TILE_STYLE_COUNT;
+            }
+
+            const StringId viewNames[HOME_VIEW_COUNT] = { STR_HOME_VIEW_RECENT, STR_HOME_VIEW_GAMES,
+                                                          STR_HOME_VIEW_ALL };
+            const StringId viewHelp[HOME_VIEW_COUNT] = { STR_HOME_VIEW_RECENT_HELP, STR_HOME_VIEW_GAMES_HELP,
+                                                         STR_HOME_VIEW_ALL_HELP };
+            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_HOME_VIEW));
+            AddSettingsControl(page, SETTINGS_CONTROL_VALUE, Tr(viewNames[g_homeView]), SETTINGS_ROW_HOME_VIEW,
+                               Tr(viewHelp[g_homeView]));
+            {
+                SettingsControlView &c = page.rows[page.count - 1].controls[0];
+                c.valueIndex = g_homeView;
+                c.valueCount = HOME_VIEW_COUNT;
             }
         }
 
@@ -11490,12 +11540,26 @@ static void ShowSystemPopup()
     ShowShellPopup(view);
 }
 
+// Home's tiles: the recent games' eight, or as a carousel every game, then
+// every app, homebrew and emulator - and the disc.
+#define HOME_TILES_MAX (MAX_INSTALLED_GAMES + SHELF_COUNT * MAX_SHELF_ITEMS + 1)
+static HomeRecentView g_homeTiles[HOME_TILES_MAX];
+
+static HomeRecentView &AddHomeTile(HomePageView &view)
+{
+    HomeRecentView &tile = view.recents[view.recentCount++];
+    memset(&tile, 0, sizeof(tile));
+    return tile;
+}
+
 static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
 {
     static char clock[16];
 
     HomePageView view;
     memset(&view, 0, sizeof(view));
+    view.recents = g_homeTiles;
+    view.carousel = (g_homeView != HOME_VIEW_RECENT);
 
     static char gamertag[XUSER_NAME_SIZE];
     view.gamertag = SignedInGamertag(gamertag, sizeof(gamertag)) ? gamertag : NULL;
@@ -11527,19 +11591,49 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
     }
 
     // Eight tiles at most, the last of them Favorites when there are any.
-    const int recentRoom = g_favouriteShown > 0 ? HOME_RECENTS_MAX - 1 : HOME_RECENTS_MAX;
+    const int recentRoom = view.carousel ? HOME_TILES_MAX
+                         : g_favouriteShown > 0 ? HOME_RECENTS_MAX - 1 : HOME_RECENTS_MAX;
 
     // The disc first: it's the thing you've just put in, so it's what you
     // most likely came here to start.
     if (shell.hasDisc && view.recentCount < recentRoom)
     {
-        HomeRecentView &tile = view.recents[view.recentCount];
+        HomeRecentView &tile = AddHomeTile(view);
         // Only a disc that read has a title ID worth asking for art by, as
         // the library's tile does.
         tile.titleId = (shell.disc.state == DISC_READY) ? shell.disc.titleId : 0;
         tile.name = shell.discName;
         tile.disc = true;
-        view.recentCount++;
+    }
+
+    // The carousel: every game in the library's order, then - for All games
+    // + apps - each shelf's in its own. No Favorites tile: they're all here.
+    if (view.carousel)
+    {
+        for (int g = 0; g < lib.count && view.recentCount < HOME_TILES_MAX; ++g)
+        {
+            HomeRecentView &tile = AddHomeTile(view);
+            tile.titleId = lib.games[g].titleId;
+            tile.name = ShownName(lib.games[g]);
+        }
+        for (int s = 0; g_homeView == HOME_VIEW_ALL && g_shelvesRead && s < SHELF_COUNT; ++s)
+        {
+            const Shelf &shelf = g_shelves[s];
+            for (int i = 0; i < shelf.count && view.recentCount < HOME_TILES_MAX; ++i)
+            {
+                HomeRecentView &tile = AddHomeTile(view);
+                tile.titleId = shelf.coverKeys[i];
+                const char *renamed = RenamedTo(shelf.items[i].titleId, shelf.items[i].displayName);
+                tile.name = renamed != NULL ? renamed : shelf.items[i].displayName;
+                tile.app = true;
+            }
+        }
+        if (view.recentCount == 0)
+        {
+            view.emptyTitle = Tr(STR_HOME_NO_GAMES);
+            view.emptyHint = Tr(STR_HOME_NO_GAMES_HINT);
+        }
+        return view;
     }
 
     for (int i = 0; i < g_recentCount && view.recentCount < recentRoom; ++i)
@@ -11553,11 +11647,9 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
         if (game == NULL)
             continue; // played once, not installed now
 
-        HomeRecentView &tile = view.recents[view.recentCount];
+        HomeRecentView &tile = AddHomeTile(view);
         tile.titleId = game->titleId;
         tile.name = ShownName(*game);
-        tile.disc = false;
-        view.recentCount++;
     }
 
     if (view.recentCount == 0 && g_favouriteShown == 0)
@@ -11575,7 +11667,7 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
                 g_favouriteShown);
         favouritesCount[sizeof(favouritesCount) - 1] = '\0';
 
-        HomeRecentView &tile = view.recents[view.recentCount++];
+        HomeRecentView &tile = AddHomeTile(view);
         tile.favourites = true;
         tile.name = favouritesCount;
         for (int i = 0; i < g_favouriteShown && tile.coverCount < HOME_FAVOURITE_COVERS; ++i)
@@ -11588,6 +11680,26 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
 
 static const int *LibraryOrder(const Shell &shell, int *count); // with the library's page, below
 static int LibraryDiscItems(const Shell &shell);
+
+// Home's focus on the game played last, wherever the row now has it - when
+// the Home view changes, so the carousel starts somewhere you know.
+static void FocusLastPlayedOnHome(Shell &shell, const Library &lib)
+{
+    shell.homeSelected = 0;
+    shell.homeScroll = 0;
+    if (g_recentCount <= 0)
+        return;
+    const HomePageView view = MakeHomeView(shell, lib);
+    for (int i = 0; i < view.recentCount; ++i)
+    {
+        const HomeRecentView &tile = view.recents[i];
+        if (!tile.disc && !tile.app && !tile.favourites && tile.titleId == g_recents[0].titleId)
+        {
+            shell.homeSelected = i;
+            return;
+        }
+    }
+}
 
 // The library's tile for a library game, on the page as it's showing - so
 // the focus can follow a game the library has just moved.
@@ -12718,9 +12830,39 @@ static int LibraryIndexForTitle(const Library &lib, unsigned long titleId)
 // A or X on a Home tile. The disc's tile is the library's, so it goes
 // through the same place; a game plays, or opens its page in Your Library.
 // True if something took over the screen.
+// The shelf and item an app's tile on Home is - by its cover's key, which
+// is made from its name. False if it's gone since.
+static bool FindHomeApp(const HomeRecentView &tile, int *shelfOut, int *itemOut)
+{
+    for (int s = 0; tile.app && s < SHELF_COUNT; ++s)
+    {
+        for (int i = 0; i < g_shelves[s].count; ++i)
+        {
+            if (g_shelves[s].coverKeys[i] == tile.titleId)
+            {
+                *shelfOut = s;
+                *itemOut = i;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 static bool HomeTileAction(Shell &shell, const Library &lib, const char *gamesPath, WORD pressed,
                            const HomeRecentView &tile)
 {
+    if (tile.app)
+    {
+        int s = 0, i = 0;
+        if ((pressed & XINPUT_GAMEPAD_A) && FindHomeApp(tile, &s, &i))
+        {
+            PlayApp(g_shelves[s].items[i]);
+            return true; // it said why if it's still here
+        }
+        return false;
+    }
+
     if (tile.disc)
     {
         // The game's page is drawn by Games and by the Store, not by Home -
@@ -15487,6 +15629,7 @@ int main()
     UiSetTextSize(TextSizeSetting());
     UiSetTileStyle(TileStyleSetting());
     UiSetHomeBackground(HomeBackgroundSetting());
+    g_homeView = HomeViewSetting();
     if (!InitGameListUI())
     {
         SetConsoleQuiet(false);
@@ -16142,11 +16285,14 @@ int main()
             else
             {
                 const int across = HomeRecentsAcross();
+                // The carousel has no ends: past the last is the first.
+                const bool wrap = home.carousel && home.recentCount > 1;
 
-                if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && shell.homeSelected > 0)
-                    shell.homeSelected--;
-                else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT && shell.homeSelected + 1 < home.recentCount)
-                    shell.homeSelected++;
+                if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && (shell.homeSelected > 0 || wrap))
+                    shell.homeSelected = shell.homeSelected > 0 ? shell.homeSelected - 1 : home.recentCount - 1;
+                else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT &&
+                         (shell.homeSelected + 1 < home.recentCount || wrap))
+                    shell.homeSelected = shell.homeSelected + 1 < home.recentCount ? shell.homeSelected + 1 : 0;
                 else if (input.nav == XINPUT_GAMEPAD_DPAD_UP)
                     shell.homeFocus = HOME_FOCUS_NAV;
                 else if (pressed & XINPUT_GAMEPAD_B)
@@ -16159,6 +16305,9 @@ int main()
                 else if (pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER))
                 {
                     shell.homeSelected += (pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER) ? across : -across;
+                    if (wrap)
+                        shell.homeSelected = ((shell.homeSelected % home.recentCount) + home.recentCount) %
+                                             home.recentCount;
                     if (shell.homeSelected > home.recentCount - 1) shell.homeSelected = home.recentCount - 1;
                     if (shell.homeSelected < 0) shell.homeSelected = 0;
                 }
@@ -16171,6 +16320,17 @@ int main()
                 {
                     // START is the disc's install, as it is in the grid.
                     acted = HomeTileAction(shell, lib, gamesPath, pressed, home.recents[shell.homeSelected]);
+                }
+                else if ((pressed & XINPUT_GAMEPAD_Y) && home.recents[shell.homeSelected].app)
+                {
+                    // The app page's Options: rename.
+                    int s = 0, i = 0;
+                    if (FindHomeApp(home.recents[shell.homeSelected], &s, &i))
+                    {
+                        g_shelves[s].selected = i;
+                        ShelfItemOptions(g_shelves[s]);
+                        acted = true;
+                    }
                 }
                 else if ((pressed & XINPUT_GAMEPAD_Y) && !home.recents[shell.homeSelected].favourites &&
                          !home.recents[shell.homeSelected].disc)
@@ -16995,6 +17155,12 @@ int main()
                     StepTileStyle(right ? 1 : -1);
                     shell.stale = true;
                 }
+                else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_HOME_VIEW)
+                {
+                    StepHomeView(right ? 1 : -1);
+                    FocusLastPlayedOnHome(shell, lib);
+                    shell.stale = true;
+                }
                 else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_INSTALL_TYPE)
                 {
                     // Right is Folder, left GOD; past either end does nothing.
@@ -17163,6 +17329,11 @@ int main()
                         break;
                     }
                 }
+                else if (view.recentCount > 0 && view.recents[view.recentFocus].app)
+                {
+                    hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_START));
+                    hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_OPTIONS));
+                }
                 else if (view.recentCount > 0)
                 {
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_PLAY));
@@ -17171,7 +17342,7 @@ int main()
                         hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_OPTIONS));
                 }
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
-                if (view.recentCount > HomeRecentsAcross())
+                if (!view.carousel && view.recentCount > HomeRecentsAcross())
                     hintCount = AddHint(hints, hintCount,
                                         PageHintButton(view.recentFocus, HomeRecentsAcross(), view.recentCount),
                                         TrW(STR_PAGE));
