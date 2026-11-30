@@ -136,7 +136,35 @@ enum UiHomePart
     UI_HOME_PART_PAGES,   // the page buttons: Games + Apps, Store, Queue, Settings
     UI_HOME_PART_CLOCK,   // the clock, with the battery and helper icons
     UI_HOME_PART_HINTS,   // the controller's button hints
+    UI_HOME_PART_NAME,    // the focused game's name, and where it is in the list
+    UI_HOME_PART_TEMP,    // the console's temperatures
+    UI_HOME_PART_DISC,    // what's in the disc tray
     UI_HOME_PART_COUNT
+};
+
+// Each widget's own options, as an index into its choices.
+enum UiHomeOpt
+{
+    UI_OPT_PROFILE_LAYOUT,  // 0 a row, 1 a column
+    UI_OPT_PROFILE_PICTURE, // 0 round, 1 square
+    UI_OPT_PROFILE_NAME,    // gamertag: 0 hidden, 1 shown
+    UI_OPT_PROFILE_SCORE,   // gamerscore: likewise
+    UI_OPT_PROFILE_ALIGN,   // 0 left, 1 centre (a column's), 2 right - the picture on that side
+    UI_OPT_PAGES_LABELS,    // 0 icons, 1 icons and names, 2 names
+    UI_OPT_PAGES_FOCUS,     // the focused one: 0 a ring, 1 a pill, 2 an underline
+    UI_OPT_CLOCK_HELPER,    // the PC helper's icon: 0 hidden, 1 shown
+    UI_OPT_CLOCK_BATTERY,   // the controller's battery: likewise
+    UI_OPT_HINTS_AB,        // A and B among them: 0 left out, 1 shown
+    UI_OPT_HINTS_PLATE,     // the plate behind them: 0 none, 1 shown
+    UI_OPT_NAME_NAME,       // the game's name: 0 hidden, 1 shown
+    UI_OPT_NAME_COUNT,      // "8 of 28": likewise
+    UI_OPT_NAME_COVER,      // its cover beside the name: 0 none, 1 small, 2 large
+    UI_OPT_NAME_SIZE,       // the name: 0 medium, 1 large, 2 huge - the bigger two over two lines
+    UI_OPT_NAME_ALIGN,      // 0 left, 1 centre, 2 right - a cover on that side, the text lined up with it
+    UI_OPT_TEMP_SENSORS,    // 0 CPU and GPU, 1 all four, 2 CPU alone
+    UI_OPT_TEMP_UNITS,      // 0 Celsius, 1 Fahrenheit
+    UI_OPT_DISC_NAME,       // the disc's name beside it: 0 hidden, 1 shown
+    UI_OPT_COUNT
 };
 
 // A part's place: x across and y down the screen inside the padding, as
@@ -147,6 +175,7 @@ struct UiHomeLayout
 {
     float x[UI_HOME_PART_COUNT], y[UI_HOME_PART_COUNT];
     bool hidden[UI_HOME_PART_COUNT];
+    int opt[UI_OPT_COUNT]; // UiHomeOpt
     float padSide;  // % of the title-safe inset, left and right
     float padEdge;  // and top and bottom
 };
@@ -184,6 +213,10 @@ void UiSetHomeEditControls(const UiHint *hints, int count);
 
 // Where a widget was on the last frame drawn; false when it isn't shown.
 bool UiHomeWidgetRect(int widget, float *x, float *y, float *w, float *h);
+
+// Whether a part would fit at x, y (percentages) without touching another
+// shown one - as big as it was on the last frame drawn.
+bool UiHomePlaceFree(int part, float x, float y);
 void UiSetCarouselLook(const UiCarouselLook &look);
 void UiGetCarouselLook(UiCarouselLook *look);
 
@@ -500,6 +533,14 @@ struct HomePageView
     // Nothing played yet, so the row is a single card pointing at the Store.
     const char *emptyTitle;
     const char *emptyHint;
+
+    // For the widgets: the console's four temperatures (CPU, GPU, memory,
+    // case - degrees C) and their names, and the disc tray - DISC_* from
+    // DiscWorker.h, and the disc's name when it's known.
+    float temps[4];
+    const char *tempNames[4];
+    int disc;
+    const char *discName;
 };
 
 // How many recent tiles fit across, so main.cpp can page by a screenful.

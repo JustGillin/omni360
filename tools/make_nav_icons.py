@@ -384,6 +384,28 @@ def icon_star(d):
     d.line(pts + [pts[0], pts[1]], fill=255, width=wpx(STROKE), joint="curve")
 
 
+def icon_home(d):
+    """Home: a house - a pitched roof over its walls, a door in the middle."""
+    x0, y0, x1, y1 = box()
+    w = x1 - x0
+    cx = (x0 + x1) * 0.5
+    eave = y0 + (y1 - y0) * 0.44
+    wx0, wx1 = x0 + w * 0.15, x1 - w * 0.15
+    door_w, door_top = w * 0.22, y1 - (y1 - y0) * 0.34
+    if FILLED:
+        d.polygon([(wx0, y1), (wx0, eave), (x0, eave + px(1.0)), (cx, y0), (x1, eave + px(1.0)),
+                   (wx1, eave), (wx1, y1)], fill=255)
+    # The walls, then the roof over them, its eaves reaching past.
+    path(d, [(wx0, eave), (wx0, y1), (wx1, y1), (wx1, eave)])
+    path(d, [(x0, eave + px(1.0)), (cx, y0), (x1, eave + px(1.0))])
+    # The door: cut out of the solid, drawn in the outline.
+    if FILLED:
+        d.rectangle([cx - door_w * 0.5, door_top, cx + door_w * 0.5, y1], fill=0)
+    else:
+        path(d, [(cx - door_w * 0.5, y1), (cx - door_w * 0.5, door_top), (cx + door_w * 0.5, door_top),
+                 (cx + door_w * 0.5, y1)])
+
+
 ICONS = [
     ("LIBRARY", icon_library),
     ("APPS", icon_apps),
@@ -403,6 +425,7 @@ ICONS = [
     ("MOVE", icon_move),
     ("TRASH", icon_trash),
     ("STAR", icon_star),  # added last, so the others keep their places
+    ("HOME", icon_home),  # and after it, Home's own page button
 ]
 
 

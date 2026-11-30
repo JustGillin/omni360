@@ -717,7 +717,75 @@ static void ApplyCarouselLook()
 // in settings.txt over it - "home-clock: bottom-left", "home-clock: 30,100"
 // (across and down, as percentages) or "home-clock: hidden".
 static const char *const kHomePartKeys[UI_HOME_PART_COUNT] = { "home-profile: ", "home-pages: ", "home-clock: ",
-                                                               "home-hints: " };
+                                                               "home-hints: ",   "home-name: ",  "home-temp: ",
+                                                               "home-disc: " };
+static const char *const kHomePartNames[UI_HOME_PART_COUNT] = { "Profile",   "Page buttons", "Clock", "Button hints",
+                                                                "Game name", "Temperature",  "Disc" };
+
+// Each widget's options: what a panel row says, its settings.txt key, and
+// its choices - saved as the choice's words, lower case, dashes for spaces.
+struct HomeOptionDef
+{
+    int part, opt;
+    const char *label;
+    const char *key;
+    const char *const *choices;
+    int count;
+};
+static const char *const kOptShown[] = { "Hidden", "Shown" };
+static const char *const kOptProfileLayout[] = { "Row", "Column" };
+static const char *const kOptPicture[] = { "Round", "Square" };
+static const char *const kOptPageLabels[] = { "Icons", "Icons and names", "Names" };
+static const char *const kOptPageFocus[] = { "Ring", "Pill", "Underline" };
+static const char *const kOptSensors[] = { "CPU and GPU", "All four", "CPU" };
+static const char *const kOptUnits[] = { "Celsius", "Fahrenheit" };
+static const char *const kOptCover[] = { "Hidden", "Small", "Large" };
+static const char *const kOptNameSize[] = { "Medium", "Large", "Huge" };
+static const char *const kOptAlign[] = { "Left", "Centre", "Right" };
+static const HomeOptionDef kHomeOptions[] = {
+    { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_LAYOUT, "Layout", "home-profile-layout: ", kOptProfileLayout, 2 },
+    { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_PICTURE, "Picture", "home-profile-picture: ", kOptPicture, 2 },
+    { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_NAME, "Gamertag", "home-profile-gamertag: ", kOptShown, 2 },
+    { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_SCORE, "Gamerscore", "home-profile-gamerscore: ", kOptShown, 2 },
+    { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_ALIGN, "Alignment", "home-profile-align: ", kOptAlign, 3 },
+    { UI_HOME_PART_PAGES, UI_OPT_PAGES_LABELS, "Buttons", "home-pages-buttons: ", kOptPageLabels, 3 },
+    { UI_HOME_PART_PAGES, UI_OPT_PAGES_FOCUS, "Focused button", "home-pages-focus: ", kOptPageFocus, 3 },
+    { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_HELPER, "PC helper icon", "home-clock-helper: ", kOptShown, 2 },
+    { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_BATTERY, "Controller battery", "home-clock-battery: ", kOptShown, 2 },
+    { UI_HOME_PART_HINTS, UI_OPT_HINTS_AB, "A and B", "home-hints-ab: ", kOptShown, 2 },
+    { UI_HOME_PART_HINTS, UI_OPT_HINTS_PLATE, "Background", "home-hints-background: ", kOptShown, 2 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_NAME, "Game name", "home-name-name: ", kOptShown, 2 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_COUNT, "Count", "home-name-count: ", kOptShown, 2 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_COVER, "Cover", "home-name-cover: ", kOptCover, 3 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_SIZE, "Name size", "home-name-size: ", kOptNameSize, 3 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_ALIGN, "Alignment", "home-name-align: ", kOptAlign, 3 },
+    { UI_HOME_PART_TEMP, UI_OPT_TEMP_SENSORS, "Show", "home-temp-show: ", kOptSensors, 3 },
+    { UI_HOME_PART_TEMP, UI_OPT_TEMP_UNITS, "Units", "home-temp-units: ", kOptUnits, 2 },
+    { UI_HOME_PART_DISC, UI_OPT_DISC_NAME, "Disc name", "home-disc-name: ", kOptShown, 2 },
+};
+#define HOME_OPTION_COUNT ((int)(sizeof(kHomeOptions) / sizeof(kHomeOptions[0])))
+
+// The options a widget has, as indexes into kHomeOptions.
+static int HomeOptionsFor(int part, int *list)
+{
+    int n = 0;
+    for (int i = 0; i < HOME_OPTION_COUNT; ++i)
+        if (kHomeOptions[i].part == part)
+            list[n++] = i;
+    return n;
+}
+
+// A choice as settings.txt has it: "Icons and names" is "icons-and-names".
+static void HomeOptionWord(const char *choice, char *out, size_t size)
+{
+    size_t i = 0;
+    for (; choice[i] != '\0' && i + 1 < size; ++i)
+    {
+        const char ch = choice[i];
+        out[i] = ch == ' ' ? '-' : (char)tolower((unsigned char)ch);
+    }
+    out[i] = '\0';
+}
 static const char *const kHomeSnapKeys[UI_HOME_SNAPS] = { "top-left",    "top-centre", "top-right",
                                                           "middle-left", "centre",     "middle-right",
                                                           "bottom-left", "bottom-centre", "bottom-right" };
@@ -754,18 +822,34 @@ static void ApplyHomeLayout()
         for (int k = 0; k < UI_HOME_SNAPS; ++k)
             if (_stricmp(text, kHomeSnapKeys[k]) == 0)
                 snap = k;
+        // A place saved is a widget shown - the newer ones start hidden.
         if (_stricmp(text, "hidden") == 0)
             lay.hidden[i] = true;
         else if (snap >= 0)
+        {
             UiHomeSnap(snap, &lay.x[i], &lay.y[i]);
+            lay.hidden[i] = false;
+        }
         else if (sscanf(text, "%f,%f", &x, &y) == 2)
         {
             lay.x[i] = x;
             lay.y[i] = y;
+            lay.hidden[i] = false;
         }
     }
     ReadCarouselNumber("home-pad-side: ", &lay.padSide);
     ReadCarouselNumber("home-pad-edge: ", &lay.padEdge);
+    for (int i = 0; i < HOME_OPTION_COUNT; ++i)
+    {
+        char text[32], word[32];
+        GetSettingsShort(kHomeOptions[i].key, text, sizeof(text));
+        for (int k = 0; text[0] != '\0' && k < kHomeOptions[i].count; ++k)
+        {
+            HomeOptionWord(kHomeOptions[i].choices[k], word, sizeof(word));
+            if (_stricmp(text, word) == 0)
+                lay.opt[kHomeOptions[i].opt] = k;
+        }
+    }
     UiSetHomeLayout(lay);
 }
 
@@ -3643,6 +3727,7 @@ struct SettingsOutcome
     bool rescanShelves;  // the Apps, Homebrew or Emulators folders changed: read them again, behind the page
     bool keysChanged;    // the saved keys were replaced or removed
     bool openStorage;    // Manage storage: the caller opens the Storage page
+    bool editHome;       // Edit Home: the caller goes to Home and edits it
 };
 
 enum SettingsRow
@@ -3687,6 +3772,7 @@ enum SettingsRow
     SETTINGS_ROW_SIGN_IN,      // the profile signed in at start: A picks it
     SETTINGS_ROW_FTP,          // the FTP server, on or off
     SETTINGS_ROW_MANAGE_STORAGE, // the Storage page
+    SETTINGS_ROW_EDIT_HOME,    // goes to Home and edits it
     SETTINGS_ROW_CREDITS         // where the Store's details and art come from
 };
 
@@ -4697,6 +4783,8 @@ static void StepTileStyle(int step)
 // the carousel-* keys. It's how the theme's carousel options are being
 // tried out; the theme editor will grow from it.
 
+static void StepHomeView(int step); // further down
+
 enum TunerSection
 {
     TUNER_SECTION_CAROUSEL,
@@ -4708,6 +4796,7 @@ enum TunerSection
 enum TunerRow
 {
     TUNER_SECTION,
+    TUNER_VIEW,       // what Home's row shows
     TUNER_PRESET,
     TUNER_FOCUS,
     TUNER_PLACE,
@@ -4733,11 +4822,8 @@ enum TunerRow
 enum TunerLayoutRow
 {
     TUNER_L_SECTION,
-    TUNER_L_PROFILE,
-    TUNER_L_PAGES,
-    TUNER_L_CLOCK,
-    TUNER_L_HINTS,
-    TUNER_L_PAD_SIDE,
+    TUNER_L_PART,     // a widget's shown or hidden, one row each from here
+    TUNER_L_PAD_SIDE = TUNER_L_PART + UI_HOME_PART_COUNT,
     TUNER_L_PAD_EDGE,
     TUNER_L_SAVE,
     TUNER_L_ROW_COUNT
@@ -4798,10 +4884,8 @@ static void PublishTuner()
         UiHomeLayout lay;
         UiGetHomeLayout(&lay);
         TunerText(rows[TUNER_L_SECTION], "Section", kTunerSections[g_tunerSection]);
-        TunerShown(rows[TUNER_L_PROFILE], "Profile", lay, UI_HOME_PART_PROFILE);
-        TunerShown(rows[TUNER_L_PAGES], "Page buttons", lay, UI_HOME_PART_PAGES);
-        TunerShown(rows[TUNER_L_CLOCK], "Clock", lay, UI_HOME_PART_CLOCK);
-        TunerShown(rows[TUNER_L_HINTS], "Button hints", lay, UI_HOME_PART_HINTS);
+        for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
+            TunerShown(rows[TUNER_L_PART + i], kHomePartNames[i], lay, i);
         TunerNumber(rows[TUNER_L_PAD_SIDE], "Side padding", lay.padSide, "%");
         TunerNumber(rows[TUNER_L_PAD_EDGE], "Top and bottom padding", lay.padEdge, "%");
         TunerText(rows[TUNER_L_SAVE], save, "");
@@ -4821,6 +4905,9 @@ static void FillCarouselRows(UiTunerRow *rows)
     UiCarouselLook l;
     UiGetCarouselLook(&l);
     TunerText(rows[TUNER_SECTION], "Section", kTunerSections[g_tunerSection]);
+    static const StringId kViewNames[HOME_VIEW_COUNT] = { STR_HOME_VIEW_RECENT, STR_HOME_VIEW_GAMES,
+                                                          STR_HOME_VIEW_ALL };
+    TunerText(rows[TUNER_VIEW], "Shows", Tr(kViewNames[g_homeView]));
     TunerText(rows[TUNER_PRESET], "Start from", kTunerPresets[g_tunerPreset]);
     TunerText(rows[TUNER_FOCUS], "Focus position", kTunerAt[l.focusAt]);
     TunerNumber(rows[TUNER_PLACE], "Vertical position", l.place, "%");
@@ -4909,6 +4996,12 @@ static void SaveTuner()
     _snprintf(text, sizeof(text), "%d", (int)floorf(lay.padEdge + 0.5f));
     text[sizeof(text) - 1] = '\0';
     ok = SetSettingsValue("home-pad-edge: ", text) && ok;
+    for (int i = 0; i < HOME_OPTION_COUNT; ++i)
+    {
+        char word[32];
+        HomeOptionWord(kHomeOptions[i].choices[lay.opt[kHomeOptions[i].opt]], word, sizeof(word));
+        ok = SetSettingsValue(kHomeOptions[i].key, word) && ok;
+    }
 
     if (!ok)
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
@@ -4925,13 +5018,12 @@ static void StepLayoutRow(int row, int step)
     UiGetHomeLayout(&lay);
     switch (row)
     {
-    case TUNER_L_PROFILE: lay.hidden[UI_HOME_PART_PROFILE] = !lay.hidden[UI_HOME_PART_PROFILE]; break;
-    case TUNER_L_PAGES:   lay.hidden[UI_HOME_PART_PAGES] = !lay.hidden[UI_HOME_PART_PAGES]; break;
-    case TUNER_L_CLOCK:   lay.hidden[UI_HOME_PART_CLOCK] = !lay.hidden[UI_HOME_PART_CLOCK]; break;
-    case TUNER_L_HINTS:   lay.hidden[UI_HOME_PART_HINTS] = !lay.hidden[UI_HOME_PART_HINTS]; break;
     case TUNER_L_PAD_SIDE: StepNumber(&lay.padSide, 10.0f * step); break;
     case TUNER_L_PAD_EDGE: StepNumber(&lay.padEdge, 10.0f * step); break;
-    default: break;
+    default:
+        if (row >= TUNER_L_PART && row < TUNER_L_PART + UI_HOME_PART_COUNT)
+            lay.hidden[row - TUNER_L_PART] = !lay.hidden[row - TUNER_L_PART];
+        break;
     }
     UiSetHomeLayout(lay);
 }
@@ -4948,6 +5040,7 @@ static void StepCarouselRow(int row, int step)
         StepChoice(&g_tunerPreset, step, UI_CAROUSEL_STYLE_COUNT);
         UiCarouselPreset(g_tunerPreset, &l);
         break;
+    case TUNER_VIEW:        StepHomeView(step); break;
     case TUNER_FOCUS:       StepChoice(&l.focusAt, step, 3); break;
     case TUNER_PLACE:       StepNumber(&l.place, 5.0f * step); break;
     case TUNER_SIZE:        StepNumber(&l.size, 1.0f * step); break;
@@ -5021,6 +5114,9 @@ static void TunerInput(const UiInput &input, int *selected, int count)
 // ---------------------------------------------------------------------------
 // Editing Home
 // ---------------------------------------------------------------------------
+static int HomeBackgroundSteps();
+static void StepHomeBackground(int step);
+static void RunWallpaperPicker();
 //
 // Home with every widget outlined: the D-pad picks one out, A opens its
 // options in a panel on the far side of the screen, X picks it up to move it
@@ -5039,10 +5135,9 @@ enum EditPanel
 // The screen panel's rows.
 enum EditScreenRow
 {
-    EDIT_S_PROFILE,
-    EDIT_S_PAGES,
-    EDIT_S_CLOCK,
-    EDIT_S_HINTS,
+    EDIT_S_PART,      // a widget's shown or hidden, one row each from here
+    EDIT_S_BACKGROUND = EDIT_S_PART + UI_HOME_PART_COUNT, // the game's art, the theme's, or a wallpaper
+    EDIT_S_WALLPAPER, // the wallpaper picked: A picks another
     EDIT_S_PAD_SIDE,
     EDIT_S_PAD_EDGE,
     EDIT_S_ROW_COUNT
@@ -5058,16 +5153,24 @@ static int g_editRow = 0;
 // As it all was before editing, for leaving without saving.
 static UiCarouselLook g_editLook0;
 static UiHomeLayout g_editLayout0;
-static int g_editPreset0 = 0, g_editTiles0 = 0;
+static int g_editPreset0 = 0, g_editTiles0 = 0, g_editView0 = 0, g_editBackground0 = 0;
 
-static const char *const kEditWidgetNames[UI_WIDGET_COUNT] = { "Profile", "Page buttons", "Clock", "Button hints",
-                                                               "Carousel" };
 
 static int EditPanelRows()
 {
     if (g_editPanel == EDIT_PANEL_SCREEN)
         return EDIT_S_ROW_COUNT;
-    return TUNER_SAVE - TUNER_PRESET; // the carousel's: the debug panel's rows, from Start from
+    if (g_editPanel == UI_WIDGET_CAROUSEL)
+        return TUNER_SAVE - TUNER_VIEW; // the debug panel's rows, from Start from
+    int list[HOME_OPTION_COUNT];
+    return HomeOptionsFor(g_editPanel, list);
+}
+
+// Whether a widget has options to open.
+static bool EditHasOptions(int widget)
+{
+    int list[HOME_OPTION_COUNT];
+    return widget == UI_WIDGET_CAROUSEL || (widget < UI_HOME_PART_COUNT && HomeOptionsFor(widget, list) > 0);
 }
 
 // Editing's buttons, for the bar along the screen's foot.
@@ -5076,7 +5179,12 @@ static void PublishEditControls()
     UiHint c[8];
     int n = 0;
     const WCHAR *moving = g_editFree ? L"Moving: Freestyle" : L"Moving: Snap";
-    if (g_editOpen && g_editPanel != EDIT_PANEL_NONE)
+    if (g_editOpen && g_editPanel == EDIT_PANEL_SCREEN && g_editRow == EDIT_S_WALLPAPER)
+    {
+        n = AddHint(c, n, UI_BUTTON_A_SHOWN, TrW(STR_CHOOSE), NULL);
+        n = AddHint(c, n, UI_BUTTON_B_SHOWN, L"Close", NULL);
+    }
+    else if (g_editOpen && g_editPanel != EDIT_PANEL_NONE)
     {
         n = AddHint(c, n, UI_BUTTON_DPAD_LR, L"Change", NULL);
         n = AddHint(c, n, UI_BUTTON_B_SHOWN, L"Close", NULL);
@@ -5089,7 +5197,7 @@ static void PublishEditControls()
     }
     else if (g_editOpen)
     {
-        if (g_editSel == UI_WIDGET_CAROUSEL)
+        if (EditHasOptions(g_editSel))
             n = AddHint(c, n, UI_BUTTON_A_SHOWN, L"Options", NULL);
         if (g_editSel < UI_HOME_PART_COUNT)
             n = AddHint(c, n, UI_BUTTON_X, L"Move", NULL);
@@ -5120,19 +5228,39 @@ static void PublishEdit()
     UiTunerRow rows[TUNER_ROW_COUNT];
     if (g_editPanel == EDIT_PANEL_SCREEN)
     {
-        TunerShown(rows[EDIT_S_PROFILE], "Profile", lay, UI_HOME_PART_PROFILE);
-        TunerShown(rows[EDIT_S_PAGES], "Page buttons", lay, UI_HOME_PART_PAGES);
-        TunerShown(rows[EDIT_S_CLOCK], "Clock", lay, UI_HOME_PART_CLOCK);
-        TunerShown(rows[EDIT_S_HINTS], "Button hints", lay, UI_HOME_PART_HINTS);
+        for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
+            TunerShown(rows[EDIT_S_PART + i], kHomePartNames[i], lay, i);
+        static const StringId kModeNames[UI_HOME_BG_COUNT] = { STR_HOME_BG_GAME, STR_HOME_BG_THEME,
+                                                               STR_HOME_BG_CUSTOM };
+        int shown = HomeBackgroundSetting();
+        if (shown >= HomeBackgroundSteps())
+            shown = UI_HOME_BG_THEME;
+        TunerText(rows[EDIT_S_BACKGROUND], "Background", Tr(kModeNames[shown]));
+        char wallpaper[128];
+        HomeWallpaperTitle(wallpaper, sizeof(wallpaper));
+        TunerText(rows[EDIT_S_WALLPAPER], "Wallpaper", wallpaper[0] != '\0' ? wallpaper : Tr(STR_WP_NONE));
         TunerNumber(rows[EDIT_S_PAD_SIDE], "Side padding", lay.padSide, "%");
         TunerNumber(rows[EDIT_S_PAD_EDGE], "Top and bottom padding", lay.padEdge, "%");
         UiSetCarouselTuner(rows, EDIT_S_ROW_COUNT, g_editRow, onLeft, "Screen",
                            "Padding: 100% is the TV-safe area, 0% the screen's edge");
         return;
     }
-    FillCarouselRows(rows);
-    UiSetCarouselTuner(rows + TUNER_PRESET, TUNER_SAVE - TUNER_PRESET, g_editRow, onLeft, "Carousel",
-                       "LB/RB move the carousel   B close");
+    if (g_editPanel == UI_WIDGET_CAROUSEL)
+    {
+        FillCarouselRows(rows);
+        UiSetCarouselTuner(rows + TUNER_VIEW, TUNER_SAVE - TUNER_VIEW, g_editRow, onLeft, "Carousel",
+                           "LB/RB move the carousel   B close");
+        return;
+    }
+    // A widget's own options.
+    int list[HOME_OPTION_COUNT];
+    const int n = HomeOptionsFor(g_editPanel, list);
+    for (int k = 0; k < n; ++k)
+    {
+        const HomeOptionDef &def = kHomeOptions[list[k]];
+        TunerText(rows[k], def.label, def.choices[lay.opt[def.opt]]);
+    }
+    UiSetCarouselTuner(rows, n, g_editRow, onLeft, kHomePartNames[g_editPanel], "B close");
 }
 
 static void OpenHomeEdit()
@@ -5146,6 +5274,8 @@ static void OpenHomeEdit()
     UiGetHomeLayout(&g_editLayout0);
     g_editPreset0 = g_tunerPreset = CarouselStyleSetting();
     g_editTiles0 = TileStyleSetting();
+    g_editView0 = g_homeView;
+    g_editBackground0 = HomeBackgroundSetting();
     PublishEdit();
 }
 
@@ -5160,6 +5290,10 @@ static void CloseHomeEdit(bool keep)
         UiSetHomeLayout(g_editLayout0);
         if (TileStyleSetting() != g_editTiles0)
             StepTileStyle(g_editTiles0 - TileStyleSetting());
+        if (g_homeView != g_editView0)
+            StepHomeView(g_editView0 - g_homeView);
+        if (HomeBackgroundSetting() != g_editBackground0)
+            StepHomeBackground(g_editBackground0 - HomeBackgroundSetting());
     }
     g_editOpen = false;
     g_editPanel = EDIT_PANEL_NONE;
@@ -5195,57 +5329,123 @@ static int EditWidgetToward(int from, int dx, int dy)
     return best;
 }
 
-// The next of 0, 50 and 100 from v, the way of step - with no step, the
+// The snap grid's lines: across, the edges, the middle and the quarters;
+// down, every tenth - the widgets are short, so they want finer steps
+// that way.
+#define EDIT_SNAP_X 25.0f
+#define EDIT_SNAP_Y 10.0f
+
+// The next line from v, every `every`, the way of step - with no step, the
 // nearest, so the other way snaps too.
-static float NextSnap(float v, int step)
+static float NextSnap(float v, int step, float every)
 {
     if (step > 0)
-        return v < 49.99f ? 50.0f : 100.0f;
+    {
+        const float next = (floorf(v / every + 0.01f) + 1.0f) * every;
+        return next > 100.0f ? 100.0f : next;
+    }
     if (step < 0)
-        return v > 50.01f ? 50.0f : 0.0f;
-    return floorf(v / 50.0f + 0.5f) * 50.0f;
+    {
+        const float prev = (ceilf(v / every - 0.01f) - 1.0f) * every;
+        return prev < 0.0f ? 0.0f : prev;
+    }
+    return floorf(v / every + 0.5f) * every;
 }
 
 // Moves a held part: snapping, to the next place on the grid that way;
 // freestyle, a percent that way.
+//
+// Never onto another widget: snapping, it skips past a place that's taken
+// to the next free one that way, or stays; freestyle, it stops against what
+// it meets - unless it's already overlapping something, from before, when
+// it can move off.
 static void EditMoveHeld(int dx, int dy)
 {
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
-    float &x = lay.x[g_editSel], &y = lay.y[g_editSel];
+    const int part = g_editSel;
+    float x = lay.x[part], y = lay.y[part];
+    const bool stuck = !UiHomePlaceFree(part, x, y);
     if (g_editFree)
     {
         x = floorf(x + 0.5f) + (float)dx;
         y = floorf(y + 0.5f) + (float)dy;
+        if (x < 0.0f || x > 100.0f || y < 0.0f || y > 100.0f || (!stuck && !UiHomePlaceFree(part, x, y)))
+            return;
     }
     else
     {
-        x = NextSnap(x, dx);
-        y = NextSnap(y, dy);
+        x = NextSnap(x, dx, EDIT_SNAP_X);
+        y = NextSnap(y, dy, EDIT_SNAP_Y);
+        for (int tries = 0; !stuck && !UiHomePlaceFree(part, x, y); ++tries)
+        {
+            const float nx = NextSnap(x, dx, EDIT_SNAP_X), ny = NextSnap(y, dy, EDIT_SNAP_Y);
+            if (tries > 10 || (nx == x && ny == y))
+                return; // nowhere free that way
+            x = nx;
+            y = ny;
+        }
     }
+    lay.x[part] = x;
+    lay.y[part] = y;
     UiSetHomeLayout(lay);
+}
+
+// Somewhere free for a widget coming back: where it was if that's free,
+// otherwise the nearest free snap place.
+static void EditFindRoom(UiHomeLayout &lay, int part)
+{
+    if (UiHomePlaceFree(part, lay.x[part], lay.y[part]))
+        return;
+    float bestX = lay.x[part], bestY = lay.y[part], best = 1e9f;
+    for (int i = 0; i * EDIT_SNAP_X <= 100.0f; ++i)
+        for (int k = 0; k * EDIT_SNAP_Y <= 100.0f; ++k)
+        {
+            const float x = i * EDIT_SNAP_X, y = k * EDIT_SNAP_Y;
+            const float d = (x - lay.x[part]) * (x - lay.x[part]) + (y - lay.y[part]) * (y - lay.y[part]);
+            if (d < best && UiHomePlaceFree(part, x, y))
+            {
+                best = d;
+                bestX = x;
+                bestY = y;
+            }
+        }
+    lay.x[part] = bestX;
+    lay.y[part] = bestY;
 }
 
 static void EditPanelStep(int step)
 {
     if (g_editPanel == UI_WIDGET_CAROUSEL)
     {
-        StepCarouselRow(g_editRow + TUNER_PRESET, step);
+        StepCarouselRow(g_editRow + TUNER_VIEW, step);
         return;
     }
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
     if (g_editPanel == EDIT_PANEL_SCREEN)
     {
-        switch (g_editRow)
+        if (g_editRow == EDIT_S_BACKGROUND)
+            StepHomeBackground(step);
+        else if (g_editRow == EDIT_S_PAD_SIDE)
+            StepNumber(&lay.padSide, 10.0f * step);
+        else if (g_editRow == EDIT_S_PAD_EDGE)
+            StepNumber(&lay.padEdge, 10.0f * step);
+        else if (g_editRow < UI_HOME_PART_COUNT)
         {
-        case EDIT_S_PROFILE: lay.hidden[UI_HOME_PART_PROFILE] = !lay.hidden[UI_HOME_PART_PROFILE]; break;
-        case EDIT_S_PAGES:   lay.hidden[UI_HOME_PART_PAGES] = !lay.hidden[UI_HOME_PART_PAGES]; break;
-        case EDIT_S_CLOCK:   lay.hidden[UI_HOME_PART_CLOCK] = !lay.hidden[UI_HOME_PART_CLOCK]; break;
-        case EDIT_S_HINTS:   lay.hidden[UI_HOME_PART_HINTS] = !lay.hidden[UI_HOME_PART_HINTS]; break;
-        case EDIT_S_PAD_SIDE: StepNumber(&lay.padSide, 10.0f * step); break;
-        case EDIT_S_PAD_EDGE: StepNumber(&lay.padEdge, 10.0f * step); break;
-        default: break;
+            lay.hidden[g_editRow] = !lay.hidden[g_editRow];
+            if (!lay.hidden[g_editRow])
+                EditFindRoom(lay, g_editRow);
+        }
+    }
+    else
+    {
+        int list[HOME_OPTION_COUNT];
+        const int n = HomeOptionsFor(g_editPanel, list);
+        if (g_editRow < n)
+        {
+            const HomeOptionDef &def = kHomeOptions[list[g_editRow]];
+            StepChoice(&lay.opt[def.opt], step, def.count);
         }
     }
     UiSetHomeLayout(lay);
@@ -5268,7 +5468,12 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
     {
         // A panel: up and down its rows, left and right to change one.
         const int rows = EditPanelRows();
-        if (pressed & (XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_A))
+        if ((pressed & XINPUT_GAMEPAD_A) && g_editPanel == EDIT_PANEL_SCREEN && g_editRow == EDIT_S_WALLPAPER)
+        {
+            RunWallpaperPicker();
+            ResyncUiInput();
+        }
+        else if (pressed & (XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_A))
             g_editPanel = EDIT_PANEL_NONE;
         else if (dy != 0)
             g_editRow = (g_editRow + dy + rows) % rows;
@@ -5294,7 +5499,7 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
         else if (dx != 0 || dy != 0)
             EditMoveHeld(dx, dy);
     }
-    else if ((pressed & XINPUT_GAMEPAD_A) && g_editSel == UI_WIDGET_CAROUSEL)
+    else if ((pressed & XINPUT_GAMEPAD_A) && EditHasOptions(g_editSel))
     {
         g_editPanel = g_editSel;
         g_editRow = 0;
@@ -6500,58 +6705,13 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
                 c.valueCount = UI_TILE_STYLE_COUNT;
             }
 
-            const StringId viewNames[HOME_VIEW_COUNT] = { STR_HOME_VIEW_RECENT, STR_HOME_VIEW_GAMES,
-                                                          STR_HOME_VIEW_ALL };
-            const StringId viewHelp[HOME_VIEW_COUNT] = { STR_HOME_VIEW_RECENT_HELP, STR_HOME_VIEW_GAMES_HELP,
-                                                         STR_HOME_VIEW_ALL_HELP };
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_HOME_VIEW));
-            AddSettingsControl(page, SETTINGS_CONTROL_VALUE, Tr(viewNames[g_homeView]), SETTINGS_ROW_HOME_VIEW,
-                               Tr(viewHelp[g_homeView]));
-            {
-                SettingsControlView &c = page.rows[page.count - 1].controls[0];
-                c.valueIndex = g_homeView;
-                c.valueCount = HOME_VIEW_COUNT;
-            }
-
-            // Only while Home's row is a carousel: there's nothing for it
-            // to change otherwise.
-            if (g_homeView != HOME_VIEW_RECENT)
-            {
-                const StringId styleNames[UI_CAROUSEL_STYLE_COUNT] = { STR_CAROUSEL_STYLE_DEFAULT,
-                                                                       STR_CAROUSEL_STYLE_NXE,
-                                                                       STR_CAROUSEL_STYLE_COVERFLOW };
-                const int style = CarouselStyleSetting();
-                AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_CAROUSEL_STYLE));
-                AddSettingsControl(page, SETTINGS_CONTROL_VALUE, Tr(styleNames[style]), SETTINGS_ROW_CAROUSEL_STYLE,
-                                   Tr(STR_CAROUSEL_STYLE_HELP));
-                SettingsControlView &c = page.rows[page.count - 1].controls[0];
-                c.valueIndex = style;
-                c.valueCount = UI_CAROUSEL_STYLE_COUNT;
-            }
         }
 
-        {
-            const StringId modeNames[UI_HOME_BG_COUNT] = { STR_HOME_BG_GAME, STR_HOME_BG_THEME, STR_HOME_BG_CUSTOM };
-            const StringId modeHelp[UI_HOME_BG_COUNT] = { STR_HOME_BG_GAME_HELP, STR_HOME_BG_THEME_HELP,
-                                                          STR_HOME_BG_CUSTOM_HELP };
-            int shown = HomeBackgroundSetting();
-            if (shown >= HomeBackgroundSteps())
-                shown = UI_HOME_BG_THEME;
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_HOME_BACKGROUND));
-            AddSettingsControl(page, SETTINGS_CONTROL_VALUE, Tr(modeNames[shown]), SETTINGS_ROW_HOME_BACKGROUND,
-                               Tr(modeHelp[shown]));
-            SettingsControlView &c = page.rows[page.count - 1].controls[0];
-            c.valueIndex = shown;
-            c.valueCount = HomeBackgroundSteps();
-
-            // The picked one's name, and the picker.
-            static char wallpaperTitle[128];
-            HomeWallpaperTitle(wallpaperTitle, sizeof(wallpaperTitle));
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_WALLPAPER)).status =
-                wallpaperTitle[0] != '\0' ? wallpaperTitle : Tr(STR_WP_NONE);
-            AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_CHOOSE), SETTINGS_ROW_WALLPAPER,
-                               Tr(STR_WP_ROW_HELP));
-        }
+        // Everything about Home itself - its games, its background, what's
+        // round its edges - is in Edit Home, on Home.
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_EDIT_HOME));
+        AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_EDIT_HOME_BUTTON), SETTINGS_ROW_EDIT_HOME,
+                           Tr(STR_EDIT_HOME_HELP));
 
         AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_CASE_BANNER));
         AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_CASE_BANNER, Tr(STR_CASE_BANNER_HELP));
@@ -7162,6 +7322,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     case SETTINGS_ROW_SIGN_IN:      PickSignInProfile(); break;
     case SETTINGS_ROW_FTP:          ToggleFtp(); break;
     case SETTINGS_ROW_MANAGE_STORAGE: outcome.openStorage = true; break;
+    case SETTINGS_ROW_EDIT_HOME:    outcome.editHome = true; break;
     case SETTINGS_ROW_HELPER_PAIR:  PairPcHelper(); break;
     case SETTINGS_ROW_HELPER_UNPAIR: UnpairPcHelper(); break;
     case SETTINGS_ROW_HELPER_SCAN:  ScanForPcHelper(); break;
@@ -12432,10 +12593,26 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
     FormatClock(clock, sizeof(clock), now);
     view.clock = clock;
 
+    // For the temperature and disc widgets. The SMC is asked at most once a
+    // second, and only while the temperatures are shown.
+    UiHomeLayout lay;
+    UiGetHomeLayout(&lay);
+    if (!lay.hidden[UI_HOME_PART_TEMP])
+        ReadSystemTemps();
+    static const StringId kTempNames[SYSTEM_TEMP_COUNT] = { STR_SYSTEM_TEMP_CPU, STR_SYSTEM_TEMP_GPU,
+                                                            STR_SYSTEM_TEMP_MEMORY, STR_SYSTEM_TEMP_CASE };
+    for (int i = 0; i < SYSTEM_TEMP_COUNT && i < 4; ++i)
+    {
+        view.temps[i] = g_systemTemps[i];
+        view.tempNames[i] = Tr(kTempNames[i]);
+    }
+    view.disc = shell.disc.state;
+    view.discName = shell.discName;
+
     // The four places Home goes. Apps, Homebrew and Emulators aren't here:
     // they sit in the Games page's own sidebar, beside the games, which is
     // why that one reads "Games + Apps".
-    static const ShellPage kHomeNavPages[] = { SHELL_PAGE_LIBRARY, SHELL_PAGE_STORE, SHELL_PAGE_QUEUE,
+    static const ShellPage kHomeNavPages[] = { SHELL_PAGE_HOME, SHELL_PAGE_LIBRARY, SHELL_PAGE_STORE, SHELL_PAGE_QUEUE,
                                                SHELL_PAGE_SETTINGS };
     const int queued = PendingDownloadCount() + PendingDiscJobCount() + PendingGameJobCount() + PendingFileJobCount();
     for (int i = 0; i < (int)(sizeof(kHomeNavPages) / sizeof(kHomeNavPages[0])) && view.navCount < HOME_NAV_MAX;
@@ -12443,7 +12620,9 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
     {
         const ShellPage p = kHomeNavPages[i];
         HomeNavView &item = view.nav[view.navCount++];
-        item.label = (p == SHELL_PAGE_LIBRARY) ? Tr(STR_GAMES_AND_APPS) : ShellPageName(p);
+        item.label = (p == SHELL_PAGE_LIBRARY) ? Tr(STR_GAMES_AND_APPS)
+                   : (p == SHELL_PAGE_HOME)    ? Tr(STR_NAV_HOME)
+                                               : ShellPageName(p);
         item.page = p;
         item.count = (p == SHELL_PAGE_QUEUE) ? queued : 0;
     }
@@ -12534,6 +12713,15 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
     }
 
     return view;
+}
+
+// Whether Home's focus is on the disc's tile, where Start installs it.
+static bool HomeOnDiscTile(const Shell &shell, const Library &lib)
+{
+    if (shell.homeFocus != HOME_FOCUS_RECENTS)
+        return false;
+    const HomePageView home = MakeHomeView(shell, lib);
+    return shell.homeSelected >= 0 && shell.homeSelected < home.recentCount && home.recents[shell.homeSelected].disc;
 }
 
 static const int *LibraryOrder(const Shell &shell, int *count); // with the library's page, below
@@ -17120,9 +17308,11 @@ int main()
             const HomePageView home = MakeHomeView(shell, lib);
             HomeEditInput(input, &shell.homeSelected, home.recentCount);
         }
-        else if (shell.page == SHELL_PAGE_HOME && (pressed & XINPUT_GAMEPAD_X) &&
-                 UiTriggersHeld() == (UI_TRIGGER_LEFT | UI_TRIGGER_RIGHT))
+        else if (shell.page == SHELL_PAGE_HOME && (pressed & XINPUT_GAMEPAD_START) && !g_tunerOpen &&
+                 !HomeOnDiscTile(shell, lib))
         {
+            // Start edits Home - but on the disc's tile, where it installs
+            // the disc, as it does in the grid.
             OpenHomeEdit();
         }
         else if (shell.page == SHELL_PAGE_HOME && g_tunerOpen)
@@ -17176,8 +17366,17 @@ int main()
                     // Straight into the page's content. Landing in the
                     // sidebar (Games and the Queue have it) rather than on
                     // the page would be a stop on the way to nowhere.
-                    EnterPage(shell, (ShellPage)home.nav[shell.homeNavFocus].page, false);
-                    shell.homeReturnToNav = true;
+                    // Home's own button: you're here - down to the games.
+                    if (home.nav[shell.homeNavFocus].page == SHELL_PAGE_HOME)
+                    {
+                        if (home.recentCount > 0)
+                            shell.homeFocus = HOME_FOCUS_RECENTS;
+                    }
+                    else
+                    {
+                        EnterPage(shell, (ShellPage)home.nav[shell.homeNavFocus].page, false);
+                        shell.homeReturnToNav = true;
+                    }
                 }
                 else if (pressed & XINPUT_GAMEPAD_B)
                 {
@@ -18122,6 +18321,11 @@ int main()
 
                 if (changed.openStorage)
                     EnterStoragePage(shell, lib, gamesPath, SHELL_PAGE_SETTINGS, false);
+                if (changed.editHome)
+                {
+                    EnterPage(shell, SHELL_PAGE_HOME, false);
+                    OpenHomeEdit();
+                }
 
                 acted = true;
             }
@@ -18198,6 +18402,9 @@ int main()
             // two small buttons in the middle of the pad, then the face
             // buttons, then B.
             hintCount = AddHint(hints, hintCount, UI_BUTTON_BACK, TrW(STR_SYSTEM));
+            if (!(shell.homeFocus == HOME_FOCUS_RECENTS && view.recentCount > 0 &&
+                  view.recents[view.recentFocus].disc))
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_START, TrW(STR_EDIT_HOME));
 
             if (shell.homeFocus == HOME_FOCUS_NAV)
             {

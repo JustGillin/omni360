@@ -1379,6 +1379,17 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     layout->x[UI_HOME_PART_CLOCK] = 100.0f;
     layout->x[UI_HOME_PART_HINTS] = 100.0f;
     layout->y[UI_HOME_PART_HINTS] = 100.0f;
+    layout->x[UI_HOME_PART_NAME] = 50.0f;
+    layout->y[UI_HOME_PART_NAME] = 100.0f;
+    layout->x[UI_HOME_PART_TEMP] = 100.0f;
+    layout->x[UI_HOME_PART_DISC] = 0.0f;
+    layout->y[UI_HOME_PART_DISC] = 100.0f;
+    layout->hidden[UI_HOME_PART_NAME] = layout->hidden[UI_HOME_PART_TEMP] = layout->hidden[UI_HOME_PART_DISC] = true;
+    layout->opt[UI_OPT_PROFILE_NAME] = layout->opt[UI_OPT_PROFILE_SCORE] = 1;
+    layout->opt[UI_OPT_CLOCK_HELPER] = layout->opt[UI_OPT_CLOCK_BATTERY] = 1;
+    layout->opt[UI_OPT_HINTS_PLATE] = 1;
+    layout->opt[UI_OPT_NAME_NAME] = layout->opt[UI_OPT_NAME_COUNT] = 1;
+    layout->opt[UI_OPT_DISC_NAME] = 1;
     layout->padSide = layout->padEdge = 100.0f;
 }
 
@@ -2627,14 +2638,17 @@ static int g_floatHintCount = 0;
 // Home's layout can move the hints from the bottom right: across by
 // g_floatDx and to the line g_floatY (< 0 for the footer's). For one frame.
 static float g_floatDx = 0.0f, g_floatY = -1.0f;
+static bool g_floatPlate = true; // the hints' plate, for one frame
 
 static void DrawFloatingFooter()
 {
     const int count = g_floatHintCount;
     g_floatHintCount = 0; // a frame without LayoutFooter - a dialog's - has none
     const float dx = g_floatDx, cy = g_floatY >= 0.0f ? g_floatY : g_M.footerY;
+    const bool plate = g_floatPlate;
     g_floatDx = 0.0f;
     g_floatY = -1.0f;
+    g_floatPlate = true;
     if (count <= 0)
         return;
     const ButtonHint *hints = g_floatHints;
@@ -2648,7 +2662,8 @@ static void DrawFloatingFooter()
     // Grey rather than black, so it shows on the dark pages as well as the
     // light ones; white on it whatever the theme. The theme's corners, as
     // every other card has.
-    FillRound(x0, y0, x1 - x0, h, g_M.radius, 0xC72B2B2B); // some of the page showing through
+    if (plate)
+        FillRound(x0, y0, x1 - x0, h, g_M.radius, 0xC72B2B2B); // some of the page showing through
     for (int i = 0; i < count; ++i)
         DrawButtonSprite(hints[i].sprite, hints[i].badgeX + dx, cy);
 
@@ -3179,6 +3194,9 @@ static int SpriteForButton(UiButton button)
 // Fills out[] from hints and lays it out at the foot of the page, right
 // aligned, without A and B (see UiHint). Tries the full labels first and falls back to the short ones, all
 // together, if they don't fit - mixing the two would read as inconsistent.
+// Home's hints widget can show A and B too, and do without its plate.
+static bool g_footerKeepAB = false;
+
 static int LayoutFooter(const UiHint *hints, int hintCount, ButtonHint *out)
 {
     if (hints == NULL || hintCount <= 0)
@@ -3187,7 +3205,7 @@ static int LayoutFooter(const UiHint *hints, int hintCount, ButtonHint *out)
     int count = 0;
     for (int i = 0; i < hintCount && count < MAX_FOOTER_HINTS; ++i)
     {
-        if (hints[i].button != UI_BUTTON_A && hints[i].button != UI_BUTTON_B)
+        if (g_footerKeepAB || (hints[i].button != UI_BUTTON_A && hints[i].button != UI_BUTTON_B))
             shown[count++] = hints[i];
     }
     if (count == 0)
@@ -3429,17 +3447,17 @@ static void DrawBatteryIcon(float right, float centerY, int level)
 
 // The icons left of the clock: the battery, then the PC helper's. Quads
 // only. clockLeft is the clock text's left edge.
-static void DrawClockIcons(float clockLeft, float centerY)
+static void DrawClockIcons(float clockLeft, float centerY, bool showBattery = true, bool showHelper = true)
 {
     float right = clockLeft;
-    const int battery = ControllerBatteryLevel();
+    const int battery = showBattery ? ControllerBatteryLevel() : -1;
     if (battery >= 0)
     {
         right -= S(BATTERY_ICON_GAP);
         DrawBatteryIcon(right, centerY, battery);
         right -= S(BATTERY_ICON_W);
     }
-    if (HelperConnected())
+    if (showHelper && HelperConnected())
         DrawHelperIcon(right - S(HELPER_ICON_GAP), centerY);
 }
 
@@ -8849,6 +8867,7 @@ static int NavIconForPage(int page)
     case SHELL_PAGE_QUEUE:     return NAV_ICON_QUEUE;
     case SHELL_PAGE_SETTINGS:  return NAV_ICON_SETTINGS;
     case SHELL_PAGE_FAVOURITES: return NAV_ICON_STAR; // the sidebar's; Home's row hasn't it
+    case SHELL_PAGE_HOME:      return NAV_ICON_HOME;
     default:                   return NAV_ICON_LIBRARY;
     }
 }
@@ -9445,35 +9464,8 @@ struct HomePartBox
 };
 static HomePartBox g_homeParts[UI_HOME_PART_COUNT];
 static float g_homeRoomTop = 0.0f, g_homeRoomBottom = 0.0f;
-static float g_homeNavX[HOME_NAV_MAX]; // each page button's left edge
+static float g_homeNavX[HOME_NAV_MAX], g_homeNavW[HOME_NAV_MAX]; // each page button's left edge and width
 static bool g_homeEdit = false;        // Home being edited
-
-static float HomeProfileWidth(const HomePageView &view, float pic)
-{
-    float w = 0.0f;
-    if (view.gamertag != NULL && g_gamerPicture != NULL)
-        w += pic + S(12.0f);
-    float text = TextWidth(view.gamertag != NULL ? view.gamertag : "Omni360", 1.0f, true);
-    if (view.gamertag != NULL && view.gamerscore != NULL)
-    {
-        const float score = LineHeight(0.68f) + S(8.0f) + TextWidth(view.gamerscore, 0.8f, true);
-        if (score > text)
-            text = score;
-    }
-    return w + text;
-}
-
-static float HomeClockWidth(const char *clock)
-{
-    if (clock == NULL)
-        return 0.0f;
-    float w = TextWidth(clock, 1.0f, true);
-    if (ControllerBatteryLevel() >= 0)
-        w += S(BATTERY_ICON_GAP) + S(BATTERY_ICON_W);
-    if (HelperConnected())
-        w += S(HELPER_ICON_GAP) + S(HELPER_ICON_W);
-    return w;
-}
 
 // The hints' plate: from a little before the first badge to a little past
 // the last label, as DrawFloatingFooter draws it - the whole of what shows,
@@ -9486,6 +9478,609 @@ static float HomeHintsWidth()
     return g_M.contentX + g_M.contentW - g_floatHints[0].badgeX + S(HOME_HINTS_PAD_X) * 2.0f;
 }
 
+// ---------------------------------------------------------------------------
+// Home's widgets
+// ---------------------------------------------------------------------------
+//
+// What each one is and how big, by its options (UiHomeLayout.opt): sizes
+// for the layout, then the quads and the text, drawn in the frame's two
+// passes. Each draws itself in the box LayOutHomeParts gave it.
+
+#define HOME_NAV_GAP S(10.0f)
+#define HOME_NAV_LABEL 0.8f // the page buttons' names
+
+static int HomeOpt(int opt)
+{
+    return HomeLayoutNow().opt[opt];
+}
+
+// A page button's width: round with an icon alone, a pill wide enough for
+// its name with one.
+static float HomeNavButtonW(const HomePageView &view, int b, float navH)
+{
+    const int labels = HomeOpt(UI_OPT_PAGES_LABELS);
+    const char *label = view.nav[b].label != NULL ? view.nav[b].label : "";
+    if (labels == 1)
+        return S(14.0f) + navH * 0.5f + S(8.0f) + TextWidth(label, HOME_NAV_LABEL, true) + S(18.0f);
+    if (labels == 2)
+        return TextWidth(label, HOME_NAV_LABEL, true) + S(40.0f);
+    return navH;
+}
+
+// The profile's pieces: the picture, the gamertag and the gamerscore, in a
+// row or a column within its box.
+struct HomeProfileGeom
+{
+    bool pic;
+    float picX, picY;
+    const char *name;
+    float nameX, nameMid;
+    DWORD nameAlign;
+    const char *score;
+    float scoreX, scoreMid, scoreW;
+};
+
+static float HomeScoreWidth(const char *score)
+{
+    return score != NULL ? LineHeight(0.68f) + S(8.0f) + TextWidth(score, 0.8f, true) : 0.0f;
+}
+
+static void HomeProfilePieces(const HomePageView &view, bool *pic, const char **name, const char **score)
+{
+    *pic = view.gamertag != NULL && g_gamerPicture != NULL;
+    *name = HomeOpt(UI_OPT_PROFILE_NAME) ? (view.gamertag != NULL ? view.gamertag : "Omni360") : NULL;
+    *score = (HomeOpt(UI_OPT_PROFILE_SCORE) && view.gamertag != NULL) ? view.gamerscore : NULL;
+}
+
+static void HomeProfileSize(const HomePageView &view, float navH, float *w, float *h)
+{
+    bool pic;
+    const char *name, *score;
+    HomeProfilePieces(view, &pic, &name, &score);
+    const float nameW = name != NULL ? TextWidth(name, 1.0f, true) : 0.0f, scoreW = HomeScoreWidth(score);
+    const float text = nameW > scoreW ? nameW : scoreW;
+    if (HomeOpt(UI_OPT_PROFILE_LAYOUT) == 1)
+    {
+        *w = pic && navH > text ? navH : text;
+        *h = (pic ? navH : 0.0f) + (name != NULL ? (pic ? S(6.0f) : 0.0f) + LineHeight(1.0f) : 0.0f) +
+             (score != NULL ? LineHeight(0.8f) : 0.0f);
+    }
+    else
+    {
+        *w = (pic ? navH : 0.0f) + (pic && text > 0.0f ? S(12.0f) : 0.0f) + text;
+        *h = navH;
+    }
+    if (*h <= 0.0f)
+        *w = 0.0f;
+}
+
+static HomeProfileGeom HomeProfileLayout(const HomePageView &view, const HomePartBox &box, float navH)
+{
+    HomeProfileGeom g;
+    HomeProfilePieces(view, &g.pic, &g.name, &g.score);
+    g.scoreW = HomeScoreWidth(g.score);
+    const int align = HomeOpt(UI_OPT_PROFILE_ALIGN);
+    const float right = box.x + box.w;
+    if (HomeOpt(UI_OPT_PROFILE_LAYOUT) == 1)
+    {
+        // A column: the picture, the gamertag under it, the score under
+        // that - each at the left, in the middle or at the right.
+        float y = box.cy - box.h * 0.5f;
+        g.picX = align == 0 ? box.x : (align == 2 ? right - navH : box.x + (box.w - navH) * 0.5f);
+        g.picY = y;
+        if (g.pic)
+            y += navH + S(6.0f);
+        g.nameX = align == 0 ? box.x : (align == 2 ? right : box.x + box.w * 0.5f);
+        g.nameMid = y + LineHeight(1.0f) * 0.5f;
+        g.nameAlign = align == 0 ? 0 : (align == 2 ? ATGFONT_RIGHT : ATGFONT_CENTER_X);
+        if (g.name != NULL)
+            y += LineHeight(1.0f);
+        g.scoreX = align == 0 ? box.x : (align == 2 ? right - g.scoreW : box.x + (box.w - g.scoreW) * 0.5f);
+        g.scoreMid = y + LineHeight(0.8f) * 0.5f;
+        return g;
+    }
+    // A row: the picture, then the gamertag over the score - spread to the
+    // picture's top and bottom, so the two lines span it rather than
+    // crowding its middle. On the right, the picture's at the right and the
+    // text lines up against it.
+    g.picY = box.cy - navH * 0.5f;
+    if (align == 2)
+    {
+        g.picX = right - navH;
+        g.nameX = right - (g.pic ? navH + S(12.0f) : 0.0f);
+        g.scoreX = g.nameX - g.scoreW;
+        g.nameAlign = ATGFONT_RIGHT;
+    }
+    else
+    {
+        g.picX = box.x;
+        g.nameX = g.scoreX = box.x + (g.pic ? navH + S(12.0f) : 0.0f);
+        g.nameAlign = 0;
+    }
+    const bool both = g.name != NULL && g.score != NULL;
+    g.nameMid = both ? box.cy - LineHeight(0.64f) : box.cy;
+    g.scoreMid = both ? box.cy + LineHeight(0.66f) : box.cy;
+    return g;
+}
+
+// The focused game's name, and where it is in the list.
+static const char *HomeNameText(const HomePageView &view, char *count, size_t countSize)
+{
+    count[0] = '\0';
+    if (view.recentFocus < 0 || view.recentFocus >= view.recentCount)
+        return NULL;
+    const HomeRecentView &tile = view.recents[view.recentFocus];
+    if (HomeOpt(UI_OPT_NAME_COUNT))
+    {
+        char at[16], of[16];
+        _snprintf(at, sizeof(at), "%d", view.recentFocus + 1);
+        at[sizeof(at) - 1] = '\0';
+        _snprintf(of, sizeof(of), "%d", view.recentCount);
+        of[sizeof(of) - 1] = '\0';
+        TrFormat(count, countSize, STR_COUNTER_OF, at, of);
+    }
+    if (!HomeOpt(UI_OPT_NAME_NAME))
+        return NULL;
+    return tile.favourites ? Tr(STR_NAV_FAVOURITES) : tile.name;
+}
+
+// The game's name widget laid out: its cover at the left, if it has one,
+// and the name - over one line or two - with the count under it, the text
+// standing on the cover's foot.
+struct HomeNameGeom
+{
+    const char *name;
+    char count[64];
+    float scale;      // the name's
+    int lines;        // it's over
+    float textW, textH;
+    float coverW, coverH; // 0 without
+};
+
+static const float kHomeNameScales[3] = { 1.2f, 1.8f, 2.4f };
+
+static float HomeNameMaxW(int size)
+{
+    return size == 0 ? g_M.screenW - g_M.safeX * 2.0f : g_M.screenW * 0.5f;
+}
+
+static void HomeNameMeasure(const HomePageView &view, const HomeLayout &L, HomeNameGeom &g)
+{
+    g.name = HomeNameText(view, g.count, sizeof(g.count));
+    const int size = HomeOpt(UI_OPT_NAME_SIZE);
+    g.scale = kHomeNameScales[size < 0 || size > 2 ? 0 : size];
+    const float most = HomeNameMaxW(size);
+    g.lines = 0;
+    g.textW = 0.0f;
+    if (g.name != NULL && g.name[0] != '\0')
+    {
+        if (size == 0)
+        {
+            g.lines = 1;
+            g.textW = TextWidth(g.name, g.scale, true);
+            if (g.textW > most)
+                g.textW = most;
+        }
+        else
+        {
+            const WrapLayout &w = LayOutWrap(g.name, most, g.scale, true, 2);
+            g.lines = w.count;
+            for (int i = 0; i < w.count; ++i)
+            {
+                const float lw = SpanWidth(g.name, w.start[i], w.len[i], g.scale, true);
+                if (lw > g.textW)
+                    g.textW = lw > most ? most : lw;
+            }
+        }
+    }
+    const float countW = g.count[0] != '\0' ? TextWidth(g.count, 0.72f, true) : 0.0f;
+    if (countW > g.textW)
+        g.textW = countW;
+    g.textH = g.lines * LineHeight(g.scale) + (g.lines > 0 && g.count[0] != '\0' ? S(4.0f) : 0.0f) +
+              (g.count[0] != '\0' ? LineHeight(0.72f) : 0.0f);
+
+    // The cover, in the tiles' shape.
+    const int cover = HomeOpt(UI_OPT_NAME_COVER);
+    g.coverW = g.coverH = 0.0f;
+    if (cover > 0 && view.recentFocus >= 0 && view.recentFocus < view.recentCount)
+    {
+        g.coverH = S(cover == 1 ? 120.0f : 220.0f);
+        g.coverW = floorf(g.coverH * L.tile / L.tileH);
+    }
+}
+
+static void HomeNameSize(const HomePageView &view, const HomeLayout &L, float *w, float *h)
+{
+    HomeNameGeom g;
+    HomeNameMeasure(view, L, g);
+    const float gap = g.coverW > 0.0f && g.textW > 0.0f ? S(24.0f) : 0.0f;
+    *w = g.coverW + gap + g.textW;
+    *h = g.coverH > g.textH ? g.coverH : g.textH;
+    if (*h <= 0.0f)
+        *w = 0.0f;
+}
+
+// The temperatures shown: which sensors, in order.
+static int HomeTempSensors(int *which)
+{
+    switch (HomeOpt(UI_OPT_TEMP_SENSORS))
+    {
+    case 1: which[0] = 0; which[1] = 1; which[2] = 2; which[3] = 3; return 4;
+    case 2: which[0] = 0; return 1;
+    default: which[0] = 0; which[1] = 1; return 2;
+    }
+}
+
+static void HomeTempValue(const HomePageView &view, int sensor, char *out, size_t size)
+{
+    const float c = view.temps[sensor];
+    // "\xC2\xB0" is the degree sign.
+    if (HomeOpt(UI_OPT_TEMP_UNITS) == 1)
+        _snprintf(out, size, "%d\xC2\xB0" "F", (int)(c * 9.0f / 5.0f + 32.0f + 0.5f));
+    else
+        _snprintf(out, size, "%d\xC2\xB0" "C", (int)(c + 0.5f));
+    out[size - 1] = '\0';
+}
+
+static float HomeTempItemW(const HomePageView &view, int sensor)
+{
+    char value[16];
+    HomeTempValue(view, sensor, value, sizeof(value));
+    const char *name = view.tempNames[sensor] != NULL ? view.tempNames[sensor] : "";
+    return TextWidth(name, 0.7f) + S(6.0f) + TextWidth(value, 1.0f, true);
+}
+
+// What the disc tray says: the disc's name, or what's going on with it.
+static const char *HomeDiscText(const HomePageView &view)
+{
+    if (!HomeOpt(UI_OPT_DISC_NAME))
+        return NULL;
+    switch (view.disc)
+    {
+    case 1:  return "Reading disc...";
+    case 2:  return view.discName != NULL && view.discName[0] != '\0' ? view.discName : "Disc";
+    case 3:  return "Can't read this disc";
+    default: return "No disc";
+    }
+}
+
+static void HomePartSize(const HomePageView &view, const HomeLayout &L, int navCount, int part, float *w, float *h)
+{
+    *w = 0.0f;
+    *h = L.navH;
+    switch (part)
+    {
+    case UI_HOME_PART_PROFILE:
+        HomeProfileSize(view, L.navH, w, h);
+        break;
+    case UI_HOME_PART_PAGES:
+        for (int b = 0; b < navCount && b < HOME_NAV_MAX; ++b)
+            *w += HomeNavButtonW(view, b, L.navH) + (b > 0 ? HOME_NAV_GAP : 0.0f);
+        break;
+    case UI_HOME_PART_CLOCK:
+        if (view.clock == NULL)
+            break;
+        *w = TextWidth(view.clock, 1.0f, true);
+        if (HomeOpt(UI_OPT_CLOCK_BATTERY) && ControllerBatteryLevel() >= 0)
+            *w += S(BATTERY_ICON_GAP) + S(BATTERY_ICON_W);
+        if (HomeOpt(UI_OPT_CLOCK_HELPER) && HelperConnected())
+            *w += S(HELPER_ICON_GAP) + S(HELPER_ICON_W);
+        break;
+    case UI_HOME_PART_HINTS:
+        *w = HomeHintsWidth();
+        *h = HintBadgeHeight() + S(18.0f);
+        break;
+    case UI_HOME_PART_NAME:
+        HomeNameSize(view, L, w, h);
+        break;
+    case UI_HOME_PART_TEMP:
+    {
+        int which[4];
+        const int n = HomeTempSensors(which);
+        for (int k = 0; k < n; ++k)
+            *w += HomeTempItemW(view, which[k]) + (k > 0 ? S(18.0f) : 0.0f);
+        break;
+    }
+    case UI_HOME_PART_DISC:
+    {
+        const char *text = HomeDiscText(view);
+        *w = L.navH * 0.7f + (text != NULL ? S(10.0f) + TextWidth(text, 0.9f, true) : 0.0f);
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+// Text lined up the way its box sits: left at the left, right at the right,
+// centred between.
+static void HomeTextAlign(const HomePartBox &box, int part, float *x, DWORD *align)
+{
+    const float across = HomeLayoutNow().x[part];
+    if (across < 34.0f)
+    {
+        *x = box.x;
+        *align = 0;
+    }
+    else if (across > 66.0f)
+    {
+        *x = box.x + box.w;
+        *align = ATGFONT_RIGHT;
+    }
+    else
+    {
+        *x = box.x + box.w * 0.5f;
+        *align = ATGFONT_CENTER_X;
+    }
+}
+
+static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, const HomeNavRect *nav, int navCount,
+                                bool navFocused, int navFocus, bool plainLight, bool showToast)
+{
+    // The page buttons: round with an icon, pills with names; the focused
+    // one ringed, filled or underlined.
+    const HomePartBox &pages = g_homeParts[UI_HOME_PART_PAGES];
+    if (pages.shown)
+    {
+        const int labels = HomeOpt(UI_OPT_PAGES_LABELS), style = HomeOpt(UI_OPT_PAGES_FOCUS);
+        const float navY = pages.cy - L.navH * 0.5f;
+        // Circles and pills: the radius is half the button, in real pixels.
+        const float navR = UI_ROUNDED_CORNERS ? L.navH * 0.5f : 0.0f;
+        for (int i = 0; i < navCount; ++i)
+        {
+            const bool on = navFocused && i == navFocus;
+            if (style == 0)
+            {
+                FillRound(nav[i].x, navY, nav[i].w, L.navH, navR,
+                          on ? COL_SURFACE_HI : (plainLight ? COL_SURFACE : 0x59000000));
+                if (on)
+                    FocusRing(nav[i].x, navY, nav[i].w, L.navH, navR);
+            }
+            else if (style == 1 && on)
+                FillRound(nav[i].x, navY, nav[i].w, L.navH, navR, COL_FOCUS);
+            else if (style == 2 && on)
+                FillRound(nav[i].x + S(10.0f), navY + L.navH - S(5.0f), nav[i].w - S(20.0f), S(3.0f), S(1.5f),
+                          COL_FOCUS);
+            if (labels != 2)
+            {
+                const float cx = labels == 0 ? nav[i].x + nav[i].w * 0.5f : nav[i].x + S(14.0f) + L.navH * 0.25f;
+                const bool here = view.nav[i].page == SHELL_PAGE_HOME; // the page this is
+                const D3DCOLOR ink = (style == 1 && on) ? 0xFF000000 : ((on || here) ? COL_TEXT : COL_TEXT2);
+                DrawNavIcon(NavIconForPage(view.nav[i].page), cx, navY + L.navH * 0.5f,
+                            L.navH * (labels == 0 ? 0.52f : 0.42f), ink);
+            }
+            // The queue's count, on the rim at the top right.
+            if (view.nav[i].count > 0)
+            {
+                float px, py, pw, ph;
+                HomeNavPill(nav[i], navY, L.navH, view.nav[i].count, &px, &py, &pw, &ph);
+                FillRound(px, py, pw, ph, ph * 0.5f, COL_GREEN);
+            }
+        }
+    }
+
+    const HomePartBox &clock = g_homeParts[UI_HOME_PART_CLOCK];
+    if (!showToast && view.clock != NULL && clock.shown)
+        DrawClockIcons(clock.x + clock.w - TextWidth(view.clock, 1.0f, true), clock.cy,
+                       HomeOpt(UI_OPT_CLOCK_BATTERY) != 0, HomeOpt(UI_OPT_CLOCK_HELPER) != 0);
+
+    // The profile's picture, round or square, and the score's G disc.
+    const HomePartBox &profile = g_homeParts[UI_HOME_PART_PROFILE];
+    if (profile.shown)
+    {
+        const HomeProfileGeom g = HomeProfileLayout(view, profile, L.navH);
+        if (g.pic)
+        {
+            const float r = HomeOpt(UI_OPT_PROFILE_PICTURE) == 1 ? R(6.0f) : (UI_ROUNDED_CORNERS ? L.navH * 0.5f : 0.0f);
+            TextureRound(g_gamerPicture, g.picX, g.picY, L.navH, L.navH, r, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF,
+                         0xFFFFFFFF);
+        }
+        if (g.score != NULL)
+        {
+            const float ring = LineHeight(0.68f);
+            FillRound(g.scoreX, g.scoreMid - ring * 0.5f, ring, ring, ring * 0.5f, COL_TEXT);
+        }
+    }
+
+    // The game's cover, and a soft shade behind its name over art, so it
+    // reads on anything.
+    const HomePartBox &name = g_homeParts[UI_HOME_PART_NAME];
+    if (name.shown)
+    {
+        HomeNameGeom g;
+        HomeNameMeasure(view, L, g);
+        const float top = name.cy - name.h * 0.5f, foot = top + name.h;
+        const bool onRight = HomeOpt(UI_OPT_NAME_ALIGN) == 2;
+        if (g.coverW > 0.0f)
+        {
+            const float cx = onRight ? name.x + name.w - g.coverW : name.x;
+            ShadowRound(cx, foot - g.coverH + S(8.0f), g.coverW, g.coverH, g_M.radius, S(22.0f), COL_SHADOW);
+            DrawHomeTileArt(view.recents[view.recentFocus], cx, foot - g.coverH, g.coverW, g.coverH, 0.0f);
+        }
+        if (!plainLight && g.textH > 0.0f)
+        {
+            const float tx = (g.coverW > 0.0f && !onRight) ? name.x + g.coverW + S(24.0f) : name.x;
+            const float tw = name.w - (g.coverW > 0.0f ? g.coverW + S(24.0f) : 0.0f);
+            ShadowRound(tx - S(10.0f), foot - g.textH * 0.9f, tw + S(20.0f), g.textH * 0.8f, g.textH * 0.3f,
+                        S(30.0f), 0x62000000);
+        }
+    }
+
+    // The disc: bright with something in the tray, faint without.
+    const HomePartBox &disc = g_homeParts[UI_HOME_PART_DISC];
+    if (disc.shown)
+    {
+        const float d = L.navH * 0.7f, cx = disc.x + d * 0.5f;
+        if (view.disc == 0)
+        {
+            FillRound(cx - d * 0.5f, disc.cy - d * 0.5f, d, d, d * 0.5f, 0x33FFFFFF);
+            DrawNavIcon(NAV_ICON_DISC, cx, disc.cy, d * 0.86f, 0x80FFFFFF);
+        }
+        else
+            DrawDiscBadge(cx, disc.cy, d);
+    }
+}
+
+// Inside the frame's text pass.
+static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, const HomeNavRect *nav, int navCount,
+                               bool navFocused, int navFocus, bool plainLight, bool showToast)
+{
+    const HomePartBox &profile = g_homeParts[UI_HOME_PART_PROFILE];
+    if (profile.shown)
+    {
+        const HomeProfileGeom g = HomeProfileLayout(view, profile, L.navH);
+        if (g.name != NULL)
+            TextMid(g.nameX, g.nameMid, 1.0f, COL_TEXT, g.name, g.nameAlign, 0.0f, true);
+        if (g.score != NULL)
+        {
+            const float ring = LineHeight(0.68f);
+            TextMid(g.scoreX + ring * 0.5f, g.scoreMid, 0.5f, g_theme.p.light ? 0xFFFFFFFF : 0xFF000000, "G",
+                    ATGFONT_CENTER_X, 0.0f, true);
+            TextMid(g.scoreX + ring + S(8.0f), g.scoreMid, 0.8f, COL_TEXT, g.score, 0, 0.0f, true);
+        }
+    }
+
+    // The clock, with anything busy under it - over it, at the bottom.
+    const HomePartBox &clock = g_homeParts[UI_HOME_PART_CLOCK];
+    if (!showToast && view.clock != NULL && clock.shown)
+    {
+        const float right = clock.x + clock.w;
+        TextMid(right - TextWidth(view.clock, 1.0f, true), clock.cy, 1.0f, COL_TEXT, view.clock, 0, 0.0f, true);
+        if (clock.bottom)
+            NoteClockBox(right, clock.cy - LineHeight(1.0f) * 0.5f - S(28.0f));
+        else
+            NoteClockBox(right, clock.cy + LineHeight(1.0f) * 0.5f);
+    }
+
+    const HomePartBox &pages = g_homeParts[UI_HOME_PART_PAGES];
+    if (pages.shown)
+    {
+        const int labels = HomeOpt(UI_OPT_PAGES_LABELS), style = HomeOpt(UI_OPT_PAGES_FOCUS);
+        const float navY = pages.cy - L.navH * 0.5f;
+        for (int i = 0; i < navCount; ++i)
+        {
+            const bool on = navFocused && i == navFocus;
+            if (labels != 0 && view.nav[i].label != NULL)
+            {
+                const bool here = view.nav[i].page == SHELL_PAGE_HOME;
+                const D3DCOLOR ink = (style == 1 && on) ? 0xFF000000 : ((on || here) ? COL_TEXT : COL_TEXT2);
+                if (labels == 1)
+                    TextMid(nav[i].x + S(14.0f) + L.navH * 0.5f + S(8.0f), pages.cy, HOME_NAV_LABEL, ink,
+                            view.nav[i].label, 0, 0.0f, true);
+                else
+                    TextMid(nav[i].x + nav[i].w * 0.5f, pages.cy, HOME_NAV_LABEL, ink, view.nav[i].label,
+                            ATGFONT_CENTER_X, 0.0f, true);
+            }
+            if (view.nav[i].count > 0)
+            {
+                float px, py, pw, ph;
+                HomeNavPill(nav[i], navY, L.navH, view.nav[i].count, &px, &py, &pw, &ph);
+                char count[8];
+                _snprintf(count, sizeof(count), "%d", view.nav[i].count > 99 ? 99 : view.nav[i].count);
+                count[sizeof(count) - 1] = '\0';
+                TextMid(px + pw * 0.5f, py + ph * 0.5f, 0.62f, COL_ON_ACCENT, count, ATGFONT_CENTER_X, 0.0f, true);
+            }
+        }
+        // Icons alone don't say which page is which: the focused one's name,
+        // under it - over it, at the bottom - while the row has focus.
+        if (labels == 0 && navFocused && navCount > 0)
+        {
+            const float labelX = nav[navFocus].x + nav[navFocus].w * 0.5f;
+            const float labelY = pages.bottom ? navY - S(16.0f) : navY + L.navH + S(16.0f);
+            if (!plainLight)
+                TextMid(labelX + S(2.0f), labelY + S(2.0f), 0.72f, FocusBright(0xCC000000), view.nav[navFocus].label,
+                        ATGFONT_CENTER_X, 0.0f, true);
+            TextMid(labelX, labelY, 0.72f, FocusBright(COL_TEXT), view.nav[navFocus].label, ATGFONT_CENTER_X, 0.0f,
+                    true);
+        }
+    }
+
+    // The game's name - a line or two - over its count, beside its cover if
+    // it has one, standing on the widget's foot.
+    const HomePartBox &nameBox = g_homeParts[UI_HOME_PART_NAME];
+    if (nameBox.shown)
+    {
+        HomeNameGeom g;
+        HomeNameMeasure(view, L, g);
+        // Lined up left, in the middle or right - beside a cover, against it.
+        const int nameAlign = HomeOpt(UI_OPT_NAME_ALIGN);
+        float x;
+        DWORD align;
+        if (g.coverW > 0.0f && nameAlign == 2)
+        {
+            x = nameBox.x + g.textW;
+            align = ATGFONT_RIGHT;
+        }
+        else if (g.coverW > 0.0f)
+        {
+            x = nameBox.x + g.coverW + S(24.0f);
+            align = 0;
+        }
+        else if (nameAlign == 2)
+        {
+            x = nameBox.x + nameBox.w;
+            align = ATGFONT_RIGHT;
+        }
+        else if (nameAlign == 1)
+        {
+            x = nameBox.x + nameBox.w * 0.5f;
+            align = ATGFONT_CENTER_X;
+        }
+        else
+        {
+            x = nameBox.x;
+            align = 0;
+        }
+        float y = nameBox.cy + nameBox.h * 0.5f - g.textH;
+        if (g.lines == 1 && HomeOpt(UI_OPT_NAME_SIZE) == 0)
+            TextMid(x, y + LineHeight(g.scale) * 0.5f, g.scale, COL_TEXT, g.name, align | ATGFONT_TRUNCATED, g.textW,
+                    true);
+        else if (g.lines > 0)
+        {
+            const WrapLayout &w = LayOutWrap(g.name, HomeNameMaxW(HomeOpt(UI_OPT_NAME_SIZE)), g.scale, true, 2);
+            for (int i = 0; i < w.count; ++i)
+            {
+                char line[256];
+                memcpy(line, g.name + w.start[i], w.len[i]);
+                line[w.len[i]] = '\0';
+                const bool more = w.more && i == w.count - 1;
+                TextMid(x, y + LineHeight(g.scale) * ((float)i + 0.5f), g.scale, COL_TEXT, line,
+                        align | (more ? ATGFONT_TRUNCATED : 0), more ? g.textW : 0.0f, true);
+            }
+        }
+        if (g.lines > 0)
+            y += g.lines * LineHeight(g.scale) + S(4.0f);
+        if (g.count[0] != '\0')
+            TextMid(x, y + LineHeight(0.72f) * 0.5f, 0.72f, COL_TEXT2, g.count, align, 0.0f, true);
+    }
+
+    // The temperatures, each a name and a reading.
+    const HomePartBox &temp = g_homeParts[UI_HOME_PART_TEMP];
+    if (temp.shown)
+    {
+        int which[4];
+        const int n = HomeTempSensors(which);
+        float x = temp.x;
+        for (int k = 0; k < n; ++k)
+        {
+            const int s = which[k];
+            char value[16];
+            HomeTempValue(view, s, value, sizeof(value));
+            const char *name = view.tempNames[s] != NULL ? view.tempNames[s] : "";
+            TextMid(x, temp.cy, 0.7f, COL_TEXT2, name);
+            const float nameW = TextWidth(name, 0.7f) + S(6.0f);
+            TextMid(x + nameW, temp.cy, 1.0f, COL_TEXT, value, 0, 0.0f, true);
+            x += HomeTempItemW(view, s) + S(18.0f);
+        }
+    }
+
+    const HomePartBox &disc = g_homeParts[UI_HOME_PART_DISC];
+    const char *discText = HomeDiscText(view);
+    if (disc.shown && discText != NULL)
+        TextMid(disc.x + L.navH * 0.7f + S(10.0f), disc.cy, 0.9f, view.disc == 2 ? COL_TEXT : COL_TEXT2, discText, 0,
+                0.0f, true);
+}
+
 // After LayoutFooter, so the hints are known.
 static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int navCount)
 {
@@ -9494,20 +10089,15 @@ static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int n
     const float left = padX, right = g_M.screenW - padX, top = padY, bottom = g_M.screenH - padY;
     const float gap = S(24.0f);
 
-    float widths[UI_HOME_PART_COUNT];
-    widths[UI_HOME_PART_PROFILE] = HomeProfileWidth(view, L.navH);
-    widths[UI_HOME_PART_PAGES] = navCount > 0 ? navCount * L.navH + (navCount - 1) * S(10.0f) : 0.0f;
-    widths[UI_HOME_PART_CLOCK] = HomeClockWidth(view.clock);
-    widths[UI_HOME_PART_HINTS] = HomeHintsWidth();
-    for (int b = 0; b < navCount && b < HOME_NAV_MAX; ++b)
-        g_homeNavX[b] = -1.0f;
+    float widths[UI_HOME_PART_COUNT], heights[UI_HOME_PART_COUNT];
+    for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
+        HomePartSize(view, L, navCount, i, &widths[i], &heights[i]);
     for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
     {
         HomePartBox &box = g_homeParts[i];
         box.shown = !lay.hidden[i] && widths[i] > 0.0f;
         box.w = widths[i];
-        // The hints' plate is the footer's height; the rest, the page buttons'.
-        box.h = i == UI_HOME_PART_HINTS ? HintBadgeHeight() + S(18.0f) : L.navH;
+        box.h = heights[i];
         box.cy = top + box.h * 0.5f + (bottom - top - box.h) * lay.y[i] / 100.0f;
         box.bottom = lay.y[i] > 50.0f;
         box.x = left + (right - left - box.w) * lay.x[i] / 100.0f;
@@ -9537,6 +10127,15 @@ static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int n
         }
     }
 
+    // The page buttons along their row.
+    float navX = g_homeParts[UI_HOME_PART_PAGES].x;
+    for (int b = 0; b < navCount && b < HOME_NAV_MAX; ++b)
+    {
+        g_homeNavW[b] = HomeNavButtonW(view, b, L.navH);
+        g_homeNavX[b] = navX;
+        navX += g_homeNavW[b] + HOME_NAV_GAP;
+    }
+
     // The carousel has the room between what's near the top and what's
     // near the bottom; anything in the middle floats over it.
     g_homeRoomTop = top + S(16.0f);
@@ -9554,6 +10153,7 @@ static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int n
 
     // The hints are drawn by EndFrame: moved to their box, or none.
     const HomePartBox &h = g_homeParts[UI_HOME_PART_HINTS];
+    g_floatPlate = lay.opt[UI_OPT_HINTS_PLATE] != 0;
     if (!h.shown)
         g_floatHintCount = 0;
     else
@@ -10311,23 +10911,39 @@ void UiSetHomeEditControls(const UiHint *hints, int count)
     g_homeEditControlCount = count;
 }
 
-// The snap grid: a line through each place a widget's edge or middle can
-// snap to, across and down, and a dot where they cross.
+// The snap grid: a line through each place a widget can snap to - across,
+// the edges, the middle and the quarters; down, every tenth - and a dot
+// where they cross, the edges' and middle's brighter.
+#define HOME_SNAP_COLS 5  // main.cpp's EDIT_SNAP_X: every 25%
+#define HOME_SNAP_ROWS 11 // and EDIT_SNAP_Y: every 10%
 static void DrawHomeEditGrid()
 {
     const UiHomeLayout &lay = HomeLayoutNow();
     const float padX = g_M.safeX * lay.padSide / 100.0f, padY = g_M.safeY * lay.padEdge / 100.0f;
-    const float xs[3] = { padX, g_M.screenW * 0.5f, g_M.screenW - padX };
-    const float ys[3] = { padY, g_M.screenH * 0.5f, g_M.screenH - padY };
-    const float t = S(2.0f), d = S(10.0f);
-    for (int i = 0; i < 3; ++i)
+    float xs[HOME_SNAP_COLS], ys[HOME_SNAP_ROWS];
+    bool xMajor[HOME_SNAP_COLS], yMajor[HOME_SNAP_ROWS];
+    for (int i = 0; i < HOME_SNAP_COLS; ++i)
     {
-        FillRound(xs[i] - t * 0.5f, padY, t, g_M.screenH - padY * 2.0f, 0.0f, 0x18FFFFFF);
-        FillRound(padX, ys[i] - t * 0.5f, g_M.screenW - padX * 2.0f, t, 0.0f, 0x18FFFFFF);
+        xs[i] = padX + (g_M.screenW - padX * 2.0f) * (float)i / (float)(HOME_SNAP_COLS - 1);
+        xMajor[i] = i % 2 == 0; // 0, 50, 100
     }
-    for (int i = 0; i < 3; ++i)
-        for (int k = 0; k < 3; ++k)
-            FillRound(xs[i] - d * 0.5f, ys[k] - d * 0.5f, d, d, d * 0.5f, 0x55FFFFFF);
+    for (int k = 0; k < HOME_SNAP_ROWS; ++k)
+    {
+        ys[k] = padY + (g_M.screenH - padY * 2.0f) * (float)k / (float)(HOME_SNAP_ROWS - 1);
+        yMajor[k] = k % 5 == 0;
+    }
+    const float t = S(2.0f);
+    for (int i = 0; i < HOME_SNAP_COLS; ++i)
+        FillRound(xs[i] - t * 0.5f, padY, t, g_M.screenH - padY * 2.0f, 0.0f, xMajor[i] ? 0x18FFFFFF : 0x0CFFFFFF);
+    for (int k = 0; k < HOME_SNAP_ROWS; ++k)
+        FillRound(padX, ys[k] - t * 0.5f, g_M.screenW - padX * 2.0f, t, 0.0f, yMajor[k] ? 0x18FFFFFF : 0x0CFFFFFF);
+    for (int i = 0; i < HOME_SNAP_COLS; ++i)
+        for (int k = 0; k < HOME_SNAP_ROWS; ++k)
+        {
+            const bool major = xMajor[i] && yMajor[k];
+            const float d = major ? S(10.0f) : S(7.0f);
+            FillRound(xs[i] - d * 0.5f, ys[k] - d * 0.5f, d, d, d * 0.5f, major ? 0x55FFFFFF : 0x33FFFFFF);
+        }
 }
 
 // Editing's buttons, centred along the screen's foot on a plate of their own.
@@ -10382,8 +10998,33 @@ bool UiHomeWidgetRect(int widget, float *x, float *y, float *w, float *h)
     return true;
 }
 
-static const char *const kHomeWidgetNames[UI_WIDGET_COUNT] = { "Profile", "Page buttons", "Clock", "Button hints",
-                                                                "Carousel" };
+bool UiHomePlaceFree(int part, float x, float y)
+{
+    if (part < 0 || part >= UI_HOME_PART_COUNT)
+        return true;
+    const UiHomeLayout &lay = HomeLayoutNow();
+    const float padX = g_M.safeX * lay.padSide / 100.0f, padY = g_M.safeY * lay.padEdge / 100.0f;
+    const float left = padX, right = g_M.screenW - padX, top = padY, bottom = g_M.screenH - padY;
+    const HomePartBox &me = g_homeParts[part];
+    if (me.w <= 0.0f)
+        return true;
+    const float bx = left + (right - left - me.w) * x / 100.0f;
+    const float by = top + (bottom - top - me.h) * y / 100.0f;
+    const float m = S(6.0f); // a little room between them
+    for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
+    {
+        const HomePartBox &o = g_homeParts[i];
+        if (i == part || !o.shown)
+            continue;
+        const float ox = o.x, oy = o.cy - o.h * 0.5f;
+        if (bx < ox + o.w + m && ox < bx + me.w + m && by < oy + o.h + m && oy < by + me.h + m)
+            return false;
+    }
+    return true;
+}
+
+static const char *const kHomeWidgetNames[UI_WIDGET_COUNT] = { "Profile", "Page buttons", "Clock",       "Button hints",
+                                                                "Game name", "Temperature", "Disc", "Carousel" };
 
 static void DrawHomeEdit()
 {
@@ -10563,16 +11204,17 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     const bool showToast = ToastVisibleThisFrame();
 
     ButtonHint footer[MAX_FOOTER_HINTS];
+    g_footerKeepAB = HomeLayoutNow().opt[UI_OPT_HINTS_AB] != 0;
     const int footerCount = LayoutFooter(hints, hintCount, footer);
+    g_footerKeepAB = false;
 
     // Where the profile, page buttons, clock and hints go.
     LayOutHomeParts(view, L, navCount);
-    const HomePartBox &profileBox = g_homeParts[UI_HOME_PART_PROFILE];
-    const HomePartBox &pagesBox = g_homeParts[UI_HOME_PART_PAGES];
-    const HomePartBox &clockBox = g_homeParts[UI_HOME_PART_CLOCK];
-    const float navY = pagesBox.cy - L.navH * 0.5f;
     for (int i = 0; i < navCount; ++i)
-        nav[i].x = g_homeNavX[i] >= 0.0f ? g_homeNavX[i] : pagesBox.x + (float)i * (L.navH + S(10.0f));
+    {
+        nav[i].x = g_homeNavX[i];
+        nav[i].w = g_homeNavW[i];
+    }
 
     // --- Pass 1: quads ---
 
@@ -10590,31 +11232,6 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     {
         FillRoundGradient(0.0f, 0.0f, g_M.screenW, S(140.0f), 0.0f, 0x66000000, 0x00000000, true);
         FillRoundGradient(0.0f, L.rowY, g_M.screenW, g_M.screenH - L.rowY, 0.0f, 0x00000000, 0x80000000, true);
-    }
-
-    // The buttons are circles: the radius is half the button, in real
-    // pixels, not an R() measurement taken at 720p.
-    const float navR = UI_ROUNDED_CORNERS ? L.navH * 0.5f : 0.0f;
-
-    for (int i = 0; pagesBox.shown && i < navCount; ++i)
-    {
-        const bool isFocused = navFocused && i == navFocus;
-        FillRound(nav[i].x, navY, nav[i].w, L.navH, navR,
-                  isFocused ? COL_SURFACE_HI : (plainLight ? COL_SURFACE : 0x59000000));
-        if (isFocused)
-            FocusRing(nav[i].x, navY, nav[i].w, L.navH, navR);
-
-        DrawNavIcon(NavIconForPage(view.nav[i].page), nav[i].x + nav[i].w * 0.5f, navY + L.navH * 0.5f,
-                    L.navH * 0.52f, isFocused ? COL_TEXT : COL_TEXT2);
-
-        // The queue's count, on the rim at the top right: an icon row has
-        // nowhere to put a number beside a name the way the sidebar does.
-        if (view.nav[i].count > 0)
-        {
-            float px, py, pw, ph;
-            HomeNavPill(nav[i], navY, L.navH, view.nav[i].count, &px, &py, &pw, &ph);
-            FillRound(px, py, pw, ph, ph * 0.5f, COL_GREEN);
-        }
     }
 
     if (view.carousel && view.recentCount > 0)
@@ -10661,94 +11278,15 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     DrawBusyShapes(); // the hints float over the page: EndFrame
     if (showToast)
         DrawToastQuads();
-    else if (view.clock != NULL && clockBox.shown)
-        DrawClockIcons(clockBox.x + clockBox.w - TextWidth(view.clock, 1.0f, true), clockBox.cy);
-
-    // The profile's picture, a circle the height of the nav buttons, with
-    // the gamertag after it. Only beside a gamertag: "Omni360" stands alone.
-    float nameX = profileBox.x;
-    if (profileBox.shown && view.gamertag != NULL && g_gamerPicture != NULL)
-    {
-        const float pic = L.navH;
-        TextureRound(g_gamerPicture, profileBox.x, profileBox.cy - pic * 0.5f, pic, pic, UI_ROUNDED_CORNERS ? pic * 0.5f : 0.0f, 0.0f, 0.0f,
-                     1.0f, 1.0f, 0xFFFFFFFF, 0xFFFFFFFF);
-        nameX += pic + S(12.0f);
-    }
-
-    // With a gamerscore, the gamertag moves up and the score sits under it,
-    // after the dashboard's G: a solid disc in the text's colour, the letter
-    // cut out of it in the background's.
-    const bool showScore = profileBox.shown && view.gamertag != NULL && view.gamerscore != NULL;
-    const float navMid = profileBox.cy;
-    // Spread to the picture's top and bottom, so the two lines span it
-    // rather than crowding its middle.
-    const float nameMid = showScore ? navMid - LineHeight(0.64f) : navMid;
-    const float scoreMid = navMid + LineHeight(0.66f);
-    const float scoreRing = LineHeight(0.68f);
-    if (showScore)
-        FillRound(nameX, scoreMid - scoreRing * 0.5f, scoreRing, scoreRing, scoreRing * 0.5f, COL_TEXT);
+    DrawHomeWidgetQuads(view, L, nav, navCount, navFocused, navFocus, plainLight, showToast);
     g_pd3dDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
 
     // --- Pass 2: all text, one Begin/End ---
     g_UiFont.Begin();
 
-    // The profile, or the app's name until there is one.
-    if (profileBox.shown)
-        TextMid(nameX, nameMid, 1.0f, COL_TEXT, view.gamertag != NULL ? view.gamertag : "Omni360", 0, 0.0f, true);
-    if (showScore)
-    {
-        TextMid(nameX + scoreRing * 0.5f, scoreMid, 0.5f, g_theme.p.light ? 0xFFFFFFFF : 0xFF000000, "G",
-                ATGFONT_CENTER_X, 0.0f, true);
-        TextMid(nameX + scoreRing + S(8.0f), scoreMid, 0.8f, COL_TEXT, view.gamerscore, 0, 0.0f, true);
-    }
-
-    // The clock, right-aligned, with its icons left of it - unless the toast
-    // is showing, which takes that corner on every other page too. Free space
-    // is on the Apps page; it no longer sits here.
     if (showToast)
-    {
         DrawToastText();
-    }
-    else if (view.clock != NULL && clockBox.shown)
-    {
-        const float right = clockBox.x + clockBox.w;
-        const float centerY = clockBox.cy;
-        TextMid(right - TextWidth(view.clock, 1.0f, true), centerY, 1.0f, COL_TEXT, view.clock, 0, 0.0f, true);
-        // Anything busy goes under the clock - over it, at the bottom.
-        if (clockBox.bottom)
-            NoteClockBox(right, centerY - LineHeight(1.0f) * 0.5f - S(14.0f) - S(14.0f));
-        else
-            NoteClockBox(right, centerY + LineHeight(1.0f) * 0.5f);
-    }
-
-    for (int i = 0; pagesBox.shown && i < navCount; ++i)
-    {
-        if (view.nav[i].count <= 0)
-            continue;
-        float px, py, pw, ph;
-        HomeNavPill(nav[i], navY, L.navH, view.nav[i].count, &px, &py, &pw, &ph);
-        char count[8];
-        _snprintf(count, sizeof(count), "%d", view.nav[i].count > 99 ? 99 : view.nav[i].count);
-        count[sizeof(count) - 1] = '\0';
-        TextMid(px + pw * 0.5f, py + ph * 0.5f, 0.62f, COL_ON_ACCENT, count, ATGFONT_CENTER_X, 0.0f, true);
-    }
-
-    // What the focused icon is, under the row - icons alone give no way to
-    // learn which is which. Only while the row has focus, so it doesn't sit
-    // over the wallpaper the rest of the time.
-    if (navFocused && navCount > 0 && pagesBox.shown)
-    {
-        // Under the row - over it, at the bottom.
-        // Over the focused button when they're spread out; otherwise the
-        // row's middle, so it holds still as focus moves along.
-        const float labelX = g_homeNavX[navFocus] >= 0.0f ? nav[navFocus].x + L.navH * 0.5f
-                                                          : pagesBox.x + pagesBox.w * 0.5f;
-        const float labelY = pagesBox.bottom ? navY - S(16.0f) : navY + L.navH + S(16.0f);
-        if (!plainLight)
-            TextMid(labelX + S(2.0f), labelY + S(2.0f), 0.72f, FocusBright(0xCC000000), view.nav[navFocus].label,
-                    ATGFONT_CENTER_X, 0.0f, true);
-        TextMid(labelX, labelY, 0.72f, FocusBright(COL_TEXT), view.nav[navFocus].label, ATGFONT_CENTER_X, 0.0f, true);
-    }
+    DrawHomeWidgetText(view, L, nav, navCount, navFocused, navFocus, plainLight, showToast);
 
     // The focused tile's name, on its band - and in Wide, every tile's.
     if (view.carousel)
