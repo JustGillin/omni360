@@ -24,6 +24,7 @@ DESCRIPTION : Home wallpapers from xbox.com - the list, the previews and the
 #define HOME_JPG           WALLPAPER_DIR "\\home.jpg"
 #define HOME_PNG           WALLPAPER_DIR "\\home.png"
 #define HOME_TITLE_FILE    WALLPAPER_DIR "\\home.txt"
+#define OWN_DIR            "game:\\Backgrounds" // your own images
 
 #define LIST_MAX_BYTES     (2 * 1024 * 1024) // about 500KB today
 #define PREVIEW_MAX_BYTES  (1024 * 1024)     // a JPEG preview is under 200KB, a PNG one 90KB
@@ -38,6 +39,37 @@ DESCRIPTION : Home wallpapers from xbox.com - the list, the previews and the
 static CRITICAL_SECTION g_lock;
 static HANDLE g_wake = NULL;
 static HANDLE g_thread = NULL;
+
+static bool IsImageName(const char *name);
+
+// Your images as entries, from start on in entries: their file names, marked
+// so the worker reads them from the folder. How many there are.
+#define OWN_MARK "own:"
+static int OwnEntries(WallpaperEntry *entries, int start, int max)
+{
+    static char names[128][OWN_BACKGROUND_NAME];
+    const int found = ListOwnBackgrounds(names, 128);
+    int n = 0;
+    for (int i = 0; i < found && start + n < max; ++i)
+    {
+        WallpaperEntry &e = entries[start + n++];
+        const char *dot = strrchr(names[i], '.');
+        _snprintf(e.title, sizeof(e.title), "%.*s", (int)(dot - names[i]), names[i]);
+        e.title[sizeof(e.title) - 1] = '\0';
+        e.category = WALLPAPER_YOURS;
+        _snprintf(e.preview, sizeof(e.preview), OWN_MARK "%s", names[i]);
+        e.preview[sizeof(e.preview) - 1] = '\0';
+        strcpy(e.full, e.preview);
+    }
+    return n;
+}
+
+static bool IsOwn(const WallpaperEntry &e)
+{
+    return strncmp(e.preview, OWN_MARK, strlen(OWN_MARK)) == 0;
+}
+
+static int g_xboxCount = 0; // the list's from xbox.com; yours follow
 static bool g_running = false;
 static bool g_shutdown = false;
 
@@ -266,10 +298,13 @@ static bool ParseList(char *script)
         free(entries);
         return false;
     }
+    const int xbox = count;
+    count += OwnEntries(entries, count, MAX_ENTRIES);
 
     EnterCriticalSection(&g_lock);
     g_entries = entries;
     g_entryCount = count;
+    g_xboxCount = xbox;
     LeaveCriticalSection(&g_lock);
     dprintf("[wallpapers] %d in the list\n", count);
     return true;
@@ -307,12 +342,30 @@ static bool LoadList()
 
     if (bytes == NULL)
         bytes = ReadWholeFile(LIST_FILE, LIST_MAX_BYTES, &size);
-    if (bytes == NULL)
-        return false;
+    if (bytes != NULL)
+    {
+        const bool ok = ParseList((char *)bytes);
+        free(bytes);
+        if (ok)
+            return true;
+    }
 
-    const bool ok = ParseList((char *)bytes);
-    free(bytes);
-    return ok;
+    // No xbox.com: your own images still.
+    WallpaperEntry *entries = (WallpaperEntry *)malloc(sizeof(WallpaperEntry) * MAX_ENTRIES);
+    if (entries == NULL)
+        return false;
+    const int own = OwnEntries(entries, 0, MAX_ENTRIES);
+    if (own == 0)
+    {
+        free(entries);
+        return false;
+    }
+    EnterCriticalSection(&g_lock);
+    g_entries = entries;
+    g_entryCount = own;
+    g_xboxCount = 0;
+    LeaveCriticalSection(&g_lock);
+    return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -331,9 +384,52 @@ static void Ready(int index, unsigned long *pixels, int w, int h)
 }
 
 // A preview, from the cache or xbox.com, halved.
+static void LoadOwnPreview(int index, const WallpaperEntry &e)
+{
+    char path[160];
+    _snprintf(path, sizeof(path), OWN_DIR "\\%s", e.preview + strlen(OWN_MARK));
+    path[sizeof(path) - 1] = '\0';
+    unsigned long size = 0;
+    unsigned char *bytes = ReadWholeFile(path, FULL_MAX_BYTES, &size);
+    if (bytes == NULL)
+        return;
+    int w = 0, h = 0;
+    unsigned long *pixels = DecodeImageToArgb(bytes, size, &w, &h);
+    free(bytes);
+    if (pixels == NULL || w < 16 || h < 16)
+    {
+        dprintf("[wallpapers] %s wouldn't decode (%s)\n", path, ImageDecodeError());
+        if (pixels != NULL)
+            free(pixels);
+        return;
+    }
+    // Down to just cover a preview's 480x270.
+    const float scale = max(480.0f / (float)w, 270.0f / (float)h);
+    if (scale < 1.0f)
+    {
+        const int sw = max(1, (int)(w * scale + 0.5f)), sh = max(1, (int)(h * scale + 0.5f));
+        unsigned long *scaled = (unsigned long *)malloc((size_t)sw * sh * sizeof(unsigned long));
+        if (scaled != NULL && ScaleArgb(pixels, w, h, 0.0f, 0.0f, (float)w, (float)h, sw, sh, scaled))
+        {
+            free(pixels);
+            pixels = scaled;
+            w = sw;
+            h = sh;
+        }
+        else if (scaled != NULL)
+            free(scaled);
+    }
+    Ready(index, pixels, w, h);
+}
+
 static void LoadPreview(int index)
 {
     const WallpaperEntry &e = g_entries[index];
+    if (IsOwn(e))
+    {
+        LoadOwnPreview(index, e);
+        return;
+    }
     char path[96];
     CachePathFor(e.preview, path, sizeof(path));
 
@@ -409,6 +505,8 @@ static void LoadHome()
 static bool Pick(int index)
 {
     const WallpaperEntry &e = g_entries[index];
+    if (IsOwn(e))
+        return UseOwnBackground(e.full + strlen(OWN_MARK));
     unsigned long size = 0;
     unsigned char *bytes = FetchAsset(e.full, FULL_MAX_BYTES, &size);
     if (bytes == NULL)
@@ -512,6 +610,8 @@ bool StartWallpapers()
     if (g_running)
         return true;
 
+    CreateDirectoryA(OWN_DIR, NULL); // there to put your own images in, over FTP
+
     InitializeCriticalSection(&g_lock);
     g_wake = CreateEvent(NULL, FALSE, FALSE, NULL);
     if (g_wake == NULL)
@@ -573,6 +673,37 @@ void RequestWallpaperList()
     LeaveCriticalSection(&g_lock);
     if (start)
         SetEvent(g_wake);
+}
+
+bool RefreshOwnWallpapers()
+{
+    if (!g_running)
+        return false;
+    EnterCriticalSection(&g_lock);
+    const bool ready = g_listState == WALLPAPER_LIST_READY && g_entries != NULL;
+    LeaveCriticalSection(&g_lock);
+    if (!ready)
+        return false;
+    static WallpaperEntry fresh[128];
+    const int own = OwnEntries(fresh, 0, 128);
+    EnterCriticalSection(&g_lock);
+    bool changed = (g_entryCount - g_xboxCount) != own;
+    for (int i = 0; i < own && !changed; ++i)
+        changed = strcmp(g_entries[g_xboxCount + i].preview, fresh[i].preview) != 0;
+    if (changed)
+    {
+        for (int i = 0; i < own && g_xboxCount + i < MAX_ENTRIES; ++i)
+            g_entries[g_xboxCount + i] = fresh[i];
+        g_entryCount = g_xboxCount + own;
+        g_requestCount = 0; // previews asked for by place may be for others now
+    }
+    LeaveCriticalSection(&g_lock);
+    return changed;
+}
+
+int OwnWallpapersStart()
+{
+    return g_xboxCount;
 }
 
 WallpaperListState WallpaperListStatus()
@@ -668,6 +799,70 @@ void ResetWallpaperPick()
     if (g_pickState != WALLPAPER_PICK_WORKING)
         g_pickState = WALLPAPER_PICK_IDLE;
     LeaveCriticalSection(&g_lock);
+}
+
+
+static bool IsImageName(const char *name)
+{
+    const char *dot = strrchr(name, '.');
+    return dot != NULL && (_stricmp(dot, ".jpg") == 0 || _stricmp(dot, ".jpeg") == 0 || _stricmp(dot, ".png") == 0);
+}
+
+int ListOwnBackgrounds(char (*names)[OWN_BACKGROUND_NAME], int max)
+{
+    CreateDirectoryA(OWN_DIR, NULL); // so it's there to put images in
+    WIN32_FIND_DATAA found;
+    HANDLE find = FindFirstFileA(OWN_DIR "\\*", &found);
+    if (find == INVALID_HANDLE_VALUE)
+        return 0;
+    int count = 0;
+    do
+    {
+        if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 || !IsImageName(found.cFileName))
+            continue;
+        if (strlen(found.cFileName) >= OWN_BACKGROUND_NAME || count >= max)
+            continue;
+        // A to Z, as they're found.
+        int k = count++;
+        while (k > 0 && _stricmp(names[k - 1], found.cFileName) > 0)
+        {
+            strcpy(names[k], names[k - 1]);
+            --k;
+        }
+        strcpy(names[k], found.cFileName);
+    } while (FindNextFileA(find, &found));
+    FindClose(find);
+    return count;
+}
+
+bool UseOwnBackground(const char *name)
+{
+    if (name == NULL || !IsImageName(name))
+        return false;
+    char path[160];
+    _snprintf(path, sizeof(path), OWN_DIR "\\%s", name);
+    path[sizeof(path) - 1] = '\0';
+    unsigned long size = 0;
+    unsigned char *bytes = ReadWholeFile(path, FULL_MAX_BYTES, &size);
+    if (bytes == NULL)
+    {
+        dprintf("[wallpapers] couldn't read %s\n", path);
+        return false;
+    }
+    const char *dot = strrchr(name, '.');
+    const bool png = _stricmp(dot, ".png") == 0;
+    const bool ok = WriteWholeFile(png ? HOME_PNG : HOME_JPG, bytes, size);
+    free(bytes);
+    if (!ok)
+        return false;
+    DeleteFileA(png ? HOME_JPG : HOME_PNG);
+    // Its title: the file's name without its ending.
+    char title[OWN_BACKGROUND_NAME];
+    _snprintf(title, sizeof(title), "%.*s", (int)(dot - name), name);
+    title[sizeof(title) - 1] = '\0';
+    WriteWholeFile(HOME_TITLE_FILE, (const unsigned char *)title, (unsigned long)strlen(title));
+    dprintf("[wallpapers] Home's wallpaper is now your %s (%lu KB)\n", name, size / 1024);
+    return true;
 }
 
 void RequestHomeWallpaper()

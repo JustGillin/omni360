@@ -9512,6 +9512,18 @@ static void PumpWallpaperArt()
     }
 }
 
+void UiForgetWallpaperPreviews(int from)
+{
+    for (int i = 0; i < WALLPAPER_TEX_MAX; ++i)
+        if (g_wallpaperTex[i].index >= from && g_wallpaperTex[i].texture != NULL)
+        {
+            g_wallpaperTex[i].texture->Release();
+            g_wallpaperTex[i].texture = NULL;
+            g_wallpaperTex[i].index = -2;
+            g_wallpaperTex[i].lastUsed = 0;
+        }
+}
+
 static D3DTexture *WallpaperTextureFor(int index)
 {
     for (int i = 0; i < WALLPAPER_TEX_MAX && g_wallpaperTexReady; ++i)

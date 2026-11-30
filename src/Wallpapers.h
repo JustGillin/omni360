@@ -31,6 +31,7 @@ enum WallpaperCategory
     WALLPAPER_COMMUNITY,
     WALLPAPER_DEVICES,
     WALLPAPER_EVENTS,
+    WALLPAPER_YOURS,  // your own images, from Omni360's Backgrounds folder
     WALLPAPER_CATEGORY_COUNT
 };
 
@@ -87,6 +88,21 @@ void RequestHomeWallpaper();
 bool HasHomeWallpaper();
 // The saved one's title, "" if none.
 void HomeWallpaperTitle(char *out, size_t outSize);
+
+// Your own images, put in Omni360's Backgrounds folder - over FTP that's
+// /Game/Backgrounds - JPEG or PNG, any size. Their file names, A to Z, up to
+// max; the folder's made if it isn't there.
+#define OWN_BACKGROUND_NAME 96
+int ListOwnBackgrounds(char (*names)[OWN_BACKGROUND_NAME], int max);
+// Makes one Home's wallpaper, as picking one from xbox.com does: copied in,
+// titled with its name. False if it couldn't be read or written.
+bool UseOwnBackground(const char *name);
+
+// Your own images are in the list as WALLPAPER_YOURS, after xbox.com's. The
+// folder's looked in again when the picker opens: true if what's in it
+// changed, when the previews from OwnWallpapersStart() on are stale.
+bool RefreshOwnWallpapers();
+int OwnWallpapersStart();
 
 struct WallpaperArt
 {

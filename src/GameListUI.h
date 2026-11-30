@@ -150,6 +150,9 @@ struct UiCustomColors
     float acH, acS, acV;      // the accent
 };
 void UiSetCustomColors(const UiCustomColors &colors);
+
+// The wallpaper picker's previews from index on, let go: the list changed.
+void UiForgetWallpaperPreviews(int from);
 // The same, without resolving the theme again - for working out swatches.
 void UiSetCustomColorsQuiet(const UiCustomColors &colors);
 void UiGetCustomColors(UiCustomColors *colors);
@@ -294,7 +297,7 @@ struct UiTunerRow
     const char *section; // a heading over this row, or NULL
     unsigned long swatch; // a colour shown beside the label; 0 none
 };
-#define UI_TUNER_ROWS_MAX 32
+#define UI_TUNER_ROWS_MAX 40
 void UiSetCarouselTuner(const UiTunerRow *rows, int count, int focus, bool onLeft, const char *title,
                         const char *help);
 

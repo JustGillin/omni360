@@ -5016,7 +5016,7 @@ static void PublishTuner()
         UiSetCarouselTuner(NULL, 0, 0, false, NULL, NULL);
         return;
     }
-    UiTunerRow rows[TUNER_ROW_COUNT];
+    UiTunerRow rows[UI_TUNER_ROWS_MAX]; // the most a panel has - EDIT_S_ROW_COUNT and TUNER_ROW_COUNT fit
     const char *save = g_tunerSaved ? "Saved" : "Save (A)";
     if (g_tunerSection == TUNER_SECTION_LAYOUT)
     {
@@ -5394,6 +5394,11 @@ enum EditScreenRow
     EDIT_S_ROW_COUNT
 };
 
+// Every panel's rows fit the list they're built in - one more row too many
+// wrote past its end and crashed.
+typedef char EditScreenRowsFit[EDIT_S_ROW_COUNT <= UI_TUNER_ROWS_MAX ? 1 : -1];
+typedef char CarouselRowsFit[TUNER_ROW_COUNT <= UI_TUNER_ROWS_MAX ? 1 : -1];
+
 static bool g_editOpen = false;
 static int g_editSel = UI_WIDGET_CAROUSEL;
 static bool g_editHeld = false;
@@ -5486,7 +5491,7 @@ static void PublishEdit()
     }
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
-    UiTunerRow rows[TUNER_ROW_COUNT];
+    UiTunerRow rows[UI_TUNER_ROWS_MAX]; // the most a panel has - EDIT_S_ROW_COUNT and TUNER_ROW_COUNT fit
     if (g_editPanel == EDIT_PANEL_SCREEN)
     {
         for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
@@ -5503,7 +5508,7 @@ static void PublishEdit()
         char wallpaper[128];
         HomeWallpaperTitle(wallpaper, sizeof(wallpaper));
         TunerButton(rows[EDIT_S_WALLPAPER], "Wallpaper", wallpaper[0] != '\0' ? wallpaper : Tr(STR_WP_NONE));
-        rows[EDIT_S_WALLPAPER].help = "Pick a wallpaper from xbox.com, for when the background is a wallpaper.";
+        rows[EDIT_S_WALLPAPER].help = "Pick a wallpaper from xbox.com, or one of your own images.";
         TunerNumber(rows[EDIT_S_DIM], "Dim background", lay.dim, "%", 0.0f, 90.0f);
         rows[EDIT_S_DIM].help = "Darken the background, so what's over it reads better.";
         TunerText(rows[EDIT_S_FLOOR], "NXE floor", kArtFloor[lay.floor]);
@@ -5763,6 +5768,7 @@ static void EditPanelStep(int step)
     {
         if (g_editRow == EDIT_S_BACKGROUND)
             StepHomeBackground(step);
+
         else if (g_editRow == EDIT_S_BUTTONS)
             StepChoice(&lay.buttons, step, 4);
         else if (g_editRow == EDIT_S_DIM)
@@ -5863,6 +5869,7 @@ static bool EditPanelPress()
             ResyncUiInput();
             return true;
         }
+
         if (g_editRow == EDIT_S_RESET)
         {
             UiHomeLayout def;
@@ -7557,8 +7564,9 @@ static void RunWallpaperPicker()
 {
     static int items[1024];
     static const char *names[1024];
-    const char *filterNames[1 + WALLPAPER_CATEGORY_COUNT] = { Tr(STR_WP_ALL), Tr(STR_WP_GAMES), Tr(STR_WP_COMMUNITY),
-                                                              Tr(STR_WP_DEVICES), Tr(STR_WP_EVENTS) };
+    const char *filterNames[1 + WALLPAPER_CATEGORY_COUNT] = { Tr(STR_WP_ALL),     Tr(STR_WP_GAMES),
+                                                              Tr(STR_WP_COMMUNITY), Tr(STR_WP_DEVICES),
+                                                              Tr(STR_WP_EVENTS),    Tr(STR_WP_YOURS) };
     const UiHint gridHints[] = {
         { UI_BUTTON_A, TrW(STR_WP_SET_AS), NULL },
         { UI_BUTTON_B, TrW(STR_BUTTON_BACK), NULL },
@@ -7569,6 +7577,9 @@ static void RunWallpaperPicker()
     };
 
     RequestWallpaperList();
+    // Your images, looked at again: new ones in the folder since.
+    if (RefreshOwnWallpapers())
+        UiForgetWallpaperPreviews(OwnWallpapersStart());
     ResyncUiInput();
 
     int filter = 0, selected = 0, scroll = 0, count = 0, current = -1;
@@ -7712,6 +7723,7 @@ static void RunWallpaperPicker()
         view.filterFocused = onFilters || (built && count == 0);
         view.message = state == WALLPAPER_LIST_FAILED  ? Tr(STR_WP_FAILED)
                        : state != WALLPAPER_LIST_READY ? Tr(STR_WP_LOADING)
+                       : filter == 1 + WALLPAPER_YOURS ? Tr(STR_WP_YOURS_EMPTY)
                                                        : Tr(STR_WP_EMPTY);
         if (view.filterFocused)
             RenderWallpaperFrame(view, filterHints, 1);
@@ -17221,7 +17233,10 @@ int main()
 {
     g_startupStart = g_startupLast = ImageTimerMs();
 
-    remove(LOG_FILE_PATH);
+    // The last run's log kept, one back: after a crash the app starts again,
+    // and its log is what says what happened.
+    remove("game:\\DebugInfo-previous.txt");
+    rename(LOG_FILE_PATH, "game:\\DebugInfo-previous.txt");
 
     MakeConsole("embed:\\font", CONSOLE_COLOR_BLACK, CONSOLE_COLOR_WHITE);
     // The log goes to the file but not the screen: a flash of white log text
