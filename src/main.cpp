@@ -12943,8 +12943,10 @@ static const char *HomeNameDetail(const HomePageView &view, const UiHomeLayout &
     }
     if (lay.opt[UI_OPT_NAME_RATING] && haveInfo && info.ratings > 0 && info.stars > 0)
     {
-        _snprintf(piece, sizeof(piece), "Rated %d.%d", info.stars / 10, info.stars % 10);
-        piece[sizeof(piece) - 1] = '\0';
+        char stars[16];
+        _snprintf(stars, sizeof(stars), "%d.%d", info.stars / 10, info.stars % 10);
+        stars[sizeof(stars) - 1] = '\0';
+        TrFormat(piece, sizeof(piece), STR_WIDGET_RATED, stars);
         AppendDetail(detail, sizeof(detail), piece);
     }
     if (lay.opt[UI_OPT_NAME_ACHIEVEMENTS])
@@ -12970,8 +12972,7 @@ static const char *HomeNameDetail(const HomePageView &view, const UiHomeLayout &
             int earned = 0;
             for (int i = 0; i < count; ++i)
                 earned += AchievementIsEarned(list[i]) ? 1 : 0;
-            _snprintf(piece, sizeof(piece), "%d of %d achievements", earned, count);
-            piece[sizeof(piece) - 1] = '\0';
+            TrFormat(piece, sizeof(piece), STR_WIDGET_ACHIEVEMENTS, TrNum(earned), TrNum(count));
             AppendDetail(detail, sizeof(detail), piece);
         }
     }
@@ -13004,11 +13005,11 @@ static const char *HomeNameDetail(const HomePageView &view, const UiHomeLayout &
             {
                 const unsigned long long days = (b - a) / (10000000ULL * 60 * 60 * 24);
                 if (days == 0)
-                    _snprintf(piece, sizeof(piece), "Played today");
+                    _snprintf(piece, sizeof(piece), "%s", Tr(STR_WIDGET_PLAYED_TODAY));
                 else if (days == 1)
-                    _snprintf(piece, sizeof(piece), "Played yesterday");
+                    _snprintf(piece, sizeof(piece), "%s", Tr(STR_WIDGET_PLAYED_YESTERDAY));
                 else
-                    _snprintf(piece, sizeof(piece), "Played %d days ago", (int)days);
+                    TrFormat(piece, sizeof(piece), STR_WIDGET_PLAYED_DAYS_AGO, TrNum((int)days));
                 piece[sizeof(piece) - 1] = '\0';
                 AppendDetail(detail, sizeof(detail), piece);
             }

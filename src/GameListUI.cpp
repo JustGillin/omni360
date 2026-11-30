@@ -5721,6 +5721,10 @@ static void DrawBoxTile(unsigned long titleId, D3DTexture *boxArt, const Icon *i
 // most of its width and a third of its height, on a soft shade so a light
 // logo reads on a light wallpaper. Only what shows of the tile, for the
 // peeking row. False with no logo (yet), when the card names itself.
+// The part of the next card drawn that shows, across - set by the carousel
+// round each card it draws; showR <= showL when all of it does.
+static float g_cardShowL = 0.0f, g_cardShowR = 0.0f;
+
 static bool DrawCardLogo(unsigned long titleId, float x, float y, float w, float h, float fullH)
 {
     AskTileLogo(titleId);
@@ -5729,14 +5733,27 @@ static bool DrawCardLogo(unsigned long titleId, float x, float y, float w, float
         return false;
     const float fade = ArtFade(logo->texture);
     const float pad = fullH * 0.08f;
-    const float boxW = w * 0.62f, boxH = fullH * 0.34f;
+    // Covered in part: the logo keeps to what shows, against its outer edge.
+    float showL = x, showR = x + w;
+    if (g_cardShowR > g_cardShowL)
+    {
+        showL = g_cardShowL > x ? g_cardShowL : x;
+        showR = g_cardShowR < x + w ? g_cardShowR : x + w;
+    }
+    float boxW = w * 0.62f; // at most what a whole card has, less if less shows
+    if ((showR - showL) - pad * 2.0f < boxW)
+        boxW = (showR - showL) - pad * 2.0f;
+    const float boxH = fullH * 0.34f;
+    if (boxW < S(24.0f))
+        return true; // too little showing for a logo
     float lw = boxW, lh = boxW * logo->height / logo->width;
     if (lh > boxH)
     {
         lh = boxH;
         lw = boxH * logo->width / logo->height;
     }
-    const float lx = x + pad, ly = y + fullH - pad - lh;
+    const bool right = showL > x + 1.0f; // the left's covered: the logo at the right
+    const float lx = right ? showR - pad - lw : showL + pad, ly = y + fullH - pad - lh;
     if (ly + lh > y + h + 0.5f)
         return true; // cut off in the peeking row: it'd be half a logo
     ShadowRound(lx - S(6.0f), ly - S(4.0f), lw + S(12.0f), lh + S(8.0f), lh * 0.3f, S(26.0f),
@@ -9996,10 +10013,10 @@ static const char *HomeDiscText(const HomePageView &view)
         return NULL;
     switch (view.disc)
     {
-    case 1:  return "Reading disc...";
-    case 2:  return view.discName != NULL && view.discName[0] != '\0' ? view.discName : "Disc";
-    case 3:  return "Can't read this disc";
-    default: return "No disc";
+    case 1:  return Tr(STR_WIDGET_READING_DISC);
+    case 2:  return view.discName != NULL && view.discName[0] != '\0' ? view.discName : Tr(STR_DISC_DRIVE);
+    case 3:  return Tr(STR_WIDGET_DISC_UNREADABLE);
+    default: return Tr(STR_WIDGET_NO_DISC);
     }
 }
 
@@ -10015,7 +10032,7 @@ static void HomeDownloadSize(float *w, float *h)
     if (g_sidebar.queueName[0] == '\0')
     {
         // Nothing going: gone, or saying so.
-        *w = HomeOpt(UI_OPT_DOWNLOAD_IDLE) ? TextWidth("Nothing downloading", 0.8f) : 0.0f;
+        *w = HomeOpt(UI_OPT_DOWNLOAD_IDLE) ? TextWidth(Tr(STR_WIDGET_NOTHING_DOWNLOADING), 0.8f) : 0.0f;
         *h = LineHeight(0.8f);
         return;
     }
@@ -10437,7 +10454,7 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
     {
         const float top = dl.cy - dl.h * 0.5f;
         if (g_sidebar.queueName[0] == '\0')
-            TextMid(dl.x, dl.cy, 0.8f, COL_TEXT2, "Nothing downloading");
+            TextMid(dl.x, dl.cy, 0.8f, COL_TEXT2, Tr(STR_WIDGET_NOTHING_DOWNLOADING));
         else
         {
             TextMid(dl.x, top + LineHeight(0.8f) * 0.5f, 0.8f, COL_TEXT, g_sidebar.queueName, ATGFONT_TRUNCATED, dl.w,
@@ -11202,9 +11219,30 @@ static void DrawCarouselQuads(const HomePageView &view, bool recentsFocused, boo
             ShadowRound(x - S(4.0f), y - S(4.0f), w + S(8.0f), h + S(8.0f), g_M.radius, S(34.0f),
                         WithAlpha(CarouselFocusColor(), 0.85f));
 
+        // What of it shows past the nearer games on its side - for a card's
+        // logo now, its name after.
+        float showL = x, showR = x + w;
+        for (int k = 0; k < g_sceneCount && fabsf(g.d) >= 0.5f; ++k)
+        {
+            const CarouselGame &o = g_scene[k];
+            if ((o.d < 0.0f) != (g.d < 0.0f) && fabsf(o.d) >= 0.5f)
+                continue;
+            if (fabsf(o.d) >= fabsf(g.d) || fabsf(g.d) - fabsf(o.d) > 1.5f)
+                continue;
+            float ox, oy, ow, oh;
+            CarouselFrontRect(o, &ox, &oy, &ow, &oh);
+            if (g.d > 0.0f && ox + ow > showL && ox < showR)
+                showL = ox + ow;
+            else if (g.d < 0.0f && ox < showR && ox + ow > showL)
+                showR = ox;
+        }
+
         if (CarouselSquareOn(g))
         {
+            g_cardShowL = showL;
+            g_cardShowR = showR;
             DrawHomeTileArt(tile, x, y, w, h, 0.0f);
+            g_cardShowL = g_cardShowR = 0.0f;
             if (g.dark > 0.0f)
                 FillRound(x, y, w, h, g_M.radius, WithAlpha(0xFF000000, g.dark));
         }
@@ -11244,24 +11282,8 @@ static void DrawCarouselQuads(const HomePageView &view, bool recentsFocused, boo
                                (tile.app || !CardHasLogo(tile.titleId));
             if (named || HomeTileLettered(tile))
             {
-                // On the part of it that shows: the next one nearer the focus,
-                // on its side, may lie over its inner edge - so the name keeps
-                // to the outer one, cut to what's left.
-                float showL = x, showR = x + w;
-                for (int k = 0; k < g_sceneCount; ++k)
-                {
-                    const CarouselGame &o = g_scene[k];
-                    if ((o.d < 0.0f) != (g.d < 0.0f) && fabsf(o.d) >= 0.5f)
-                        continue;
-                    if (fabsf(o.d) >= fabsf(g.d) || fabsf(g.d) - fabsf(o.d) > 1.5f)
-                        continue;
-                    float ox, oy, ow, oh;
-                    CarouselFrontRect(o, &ox, &oy, &ow, &oh);
-                    if (g.d > 0.0f && ox + ow > showL && ox < showR)
-                        showL = ox + ow;
-                    else if (g.d < 0.0f && ox < showR && ox + ow > showL)
-                        showR = ox;
-                }
+                // On the part of it that shows (showL..showR, above): the
+                // name keeps to the outer edge, cut to what's left.
                 const float bandH = LineHeight(0.8f) * 1.2f + S(18.0f);
                 g_pd3dDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
                 g_UiFont.Begin();
