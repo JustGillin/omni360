@@ -61,17 +61,23 @@ void UiSetTextSize(int size);
 // How the games look in the library and on Home: Square - the Series
 // dashboard's, the front of the case beside its banner, the default -
 // Portrait, the front of the case alone, taller than wide, as Aurora and most
-// dashboards have them - or Wide, the game's wallpaper with its name across
-// the foot. Takes effect at once.
+// dashboards have them - Wide, the game's wallpaper with its name across
+// the foot - or Box, the case in 3D, its banner folded round as the spine.
+// Takes effect at once.
 enum UiTileStyle
 {
     UI_TILE_SQUARE,
     UI_TILE_PORTRAIT,
     UI_TILE_WIDE,
+    UI_TILE_BOX,
     UI_TILE_STYLE_COUNT
 };
 
 void UiSetTileStyle(int style);
+
+// Whether a 3D case's front has the cover's banner across its top, as the
+// real cover does - the header the tiles cut off and stand down the side.
+void UiSetCaseBanner(bool on);
 
 // How Home's carousel is drawn: the focused tile large at the left with the
 // rest in a flat row after it, or NXE's - the rest going off into the
@@ -80,10 +86,60 @@ enum UiCarouselStyle
 {
     UI_CAROUSEL_DEFAULT,
     UI_CAROUSEL_NXE,
+    UI_CAROUSEL_COVERFLOW,
     UI_CAROUSEL_STYLE_COUNT
 };
 
 void UiSetCarouselStyle(int style);
+
+// How Home's carousel looks, built from a few numbers rather than picked: the
+// styles above are only starting values for them (UiCarouselPreset). The
+// games stand on a floor in a row; the camera looks at the focused one.
+enum UiCarouselAt { UI_CAROUSEL_AT_LEFT, UI_CAROUSEL_AT_CENTRE, UI_CAROUSEL_AT_RIGHT };
+enum UiCarouselName
+{
+    UI_CAROUSEL_NAME_TILE,  // on a band along the focused tile's foot
+    UI_CAROUSEL_NAME_ABOVE, // large, over the focused game
+    UI_CAROUSEL_NAME_BELOW, // under it
+    UI_CAROUSEL_NAME_HIDDEN
+};
+
+struct UiCarouselLook
+{
+    int focusAt;       // UI_CAROUSEL_AT_*: where the focused game is across the screen
+    float place;       // where the carousel is down the room it has, %: 0 top, 50 middle, 100 bottom
+    float size;        // a game's height, % of the screen's
+    float focusSize;   // the focused game's size, % of the rest's (100-200)
+    float align;       // the rest lined up with it, %: 0 their tops with its top, 50 middles, 100 feet
+    float focusGap;    // extra space either side of it, % of a game's width
+    float rotation;    // degrees the others turn towards it (0-80)
+    float depth;       // degrees the row runs back into the screen (0-75)
+    float spacing;     // space between the others, % of a game's width; below 0 they overlap
+    float perspective; // how strong the 3D looks, 0-100
+    float fade;        // how much darker games get further out, %
+    float reflection;  // the floor's reflections, %
+    bool peek;         // with the focus at an edge, the one before it peeks in
+    int name;          // UI_CAROUSEL_NAME_*
+    bool count;        // "8 of 28"
+};
+
+void UiCarouselPreset(int style, UiCarouselLook *look);
+void UiSetCarouselLook(const UiCarouselLook &look);
+void UiGetCarouselLook(UiCarouselLook *look);
+
+// A debug panel over Home for building the carousel's look live: rows of a
+// name and its value, one of them focused, down one side of the screen.
+// A count of 0 closes it.
+struct UiTunerRow
+{
+    const char *label;
+    char value[24];
+};
+#define UI_TUNER_ROWS_MAX 24
+void UiSetCarouselTuner(const UiTunerRow *rows, int count, int focus, bool onLeft, const char *help);
+
+// The triggers held right now, as UI_TRIGGER_*.
+BYTE UiTriggersHeld();
 
 // What's behind Home: the focused game's wallpaper (the default), the
 // theme's own - drawn, not a picture - or one picked from xbox.com.

@@ -790,12 +790,13 @@ static void ColorToFloat4(D3DCOLOR c, float *out)
     out[3] = ((c >> 24) & 0xFF) / 255.0f; // A
 }
 
-// Core quad draw. gradA/gradB/vertical describe the two-stop gradient the
-// pixel shader applies on top of tint; pass the same color for both to get a
-// flat fill (which is what DrawQuad/DrawRect below do).
-static void DrawQuadUV(D3DTexture *texture, float x, float y, float w, float h,
-                       float u0, float v0, float u1, float v1,
-                       D3DCOLOR tint, D3DCOLOR gradA, D3DCOLOR gradB, bool vertical)
+// Core quad draw, from any four corners - TL, TR, BR, BL, each an x, y in
+// pixels and a u, v - so a tile can be drawn in perspective (the Box tile
+// style). gradA/gradB/vertical describe the two-stop gradient the pixel
+// shader applies on top of tint; pass the same color for both to get a flat
+// fill (which is what DrawQuad/DrawRect below do).
+static void DrawQuadCorners(D3DTexture *texture, const float *xy, const float *uv,
+                            D3DCOLOR tint, D3DCOLOR gradA, D3DCOLOR gradB, bool vertical)
 {
     float tintF[4];
     float gradAF[4];
@@ -872,10 +873,13 @@ static void DrawQuadUV(D3DTexture *texture, float x, float y, float w, float h,
     HRESULT hr = g_pd3dDevice->BeginVertices(D3DPT_QUADLIST, 4, sizeof(QuadVertex), (VOID **)&pVertex);
     if (SUCCEEDED(hr))
     {
-        pVertex[0] = x;         pVertex[1] = y;         pVertex[2] = u0;  pVertex[3] = v0;  // TL
-        pVertex[4] = x + w;     pVertex[5] = y;         pVertex[6] = u1;  pVertex[7] = v0;  // TR
-        pVertex[8] = x + w;     pVertex[9] = y + h;     pVertex[10] = u1; pVertex[11] = v1; // BR
-        pVertex[12] = x;        pVertex[13] = y + h;    pVertex[14] = u0; pVertex[15] = v1; // BL
+        for (int i = 0; i < 4; ++i) // TL, TR, BR, BL
+        {
+            pVertex[i * 4 + 0] = xy[i * 2];
+            pVertex[i * 4 + 1] = xy[i * 2 + 1];
+            pVertex[i * 4 + 2] = uv[i * 2];
+            pVertex[i * 4 + 3] = uv[i * 2 + 1];
+        }
 
         g_pd3dDevice->EndVertices();
     }
@@ -897,6 +901,16 @@ static void DrawQuadUV(D3DTexture *texture, float x, float y, float w, float h,
     g_pd3dDevice->SetVertexDeclaration(NULL);
     g_pd3dDevice->SetVertexShader(NULL);
     g_pd3dDevice->SetPixelShader(NULL);
+}
+
+// The upright rectangle, which is nearly every quad.
+static void DrawQuadUV(D3DTexture *texture, float x, float y, float w, float h,
+                       float u0, float v0, float u1, float v1,
+                       D3DCOLOR tint, D3DCOLOR gradA, D3DCOLOR gradB, bool vertical)
+{
+    const float xy[8] = { x, y, x + w, y, x + w, y + h, x, y + h };
+    const float uv[8] = { u0, v0, u1, v0, u1, v1, u0, v1 };
+    DrawQuadCorners(texture, xy, uv, tint, gradA, gradB, vertical);
 }
 
 // The whole-texture case, which is every call that existed before the badge
@@ -1244,6 +1258,22 @@ void UiSetTextSize(int size)
 }
 
 static int g_tileStyle = UI_TILE_SQUARE;
+static bool g_caseBanner = true;
+
+void UiSetCaseBanner(bool on)
+{
+    g_caseBanner = on;
+}
+
+// A 3D case's width, its height being 1: the front of the cover, and with
+// the banner over it, the banner's height too - which makes it a 360
+// case's shape, half as tall again as it is wide.
+static float CaseWidth()
+{
+    const float front = (float)COVER_SIZE / (float)COVER_FRONT_W; // height over width
+    const float banner = (float)COVER_BANNER_W / (float)COVER_SIZE;
+    return 1.0f / (g_caseBanner ? front + banner : front);
+}
 
 void UiSetTileStyle(int style)
 {
@@ -1252,9 +1282,94 @@ void UiSetTileStyle(int style)
 
 static int g_carouselStyle = UI_CAROUSEL_DEFAULT;
 
+static UiCarouselLook g_look;
+
 void UiSetCarouselStyle(int style)
 {
     g_carouselStyle = (style >= 0 && style < UI_CAROUSEL_STYLE_COUNT) ? style : UI_CAROUSEL_DEFAULT;
+    UiCarouselPreset(g_carouselStyle, &g_look);
+}
+
+// The styles as starting values.
+void UiCarouselPreset(int style, UiCarouselLook *look)
+{
+    UiCarouselLook &l = *look;
+    memset(&l, 0, sizeof(l));
+    l.focusAt = UI_CAROUSEL_AT_LEFT;
+    l.place = 100.0f;
+    l.align = 100.0f;
+    l.focusSize = 100.0f;
+    l.perspective = 60.0f;
+    l.count = true;
+    if (style == UI_CAROUSEL_NXE)
+    {
+        // The focused cover large at the left, the rest going off to the
+        // right into the distance, darker, over their reflections.
+        l.size = 30.0f;
+        l.focusSize = 115.0f;
+        l.depth = 55.0f;
+        l.fade = 60.0f;
+        l.reflection = 30.0f;
+        l.name = UI_CAROUSEL_NAME_ABOVE;
+    }
+    else if (style == UI_CAROUSEL_COVERFLOW)
+    {
+        // The focused game in the middle, square on; the rest stacked either
+        // side, turned towards it, over their reflections.
+        l.focusAt = UI_CAROUSEL_AT_CENTRE;
+        l.place = 50.0f;
+        l.size = 46.0f;
+        l.focusSize = 130.0f;
+        l.focusGap = 25.0f;
+        l.rotation = 62.0f;
+        l.depth = 10.0f;
+        l.spacing = -17.0f;
+        l.perspective = 75.0f;
+        l.fade = 40.0f;
+        l.reflection = 25.0f;
+        l.name = UI_CAROUSEL_NAME_BELOW;
+    }
+    else
+    {
+        // The focused game much larger at the left, the rest in a row after
+        // it, the one before peeking in from the edge.
+        l.size = 18.0f;
+        l.focusSize = 160.0f;
+        l.focusGap = 14.0f;
+        l.spacing = 14.0f;
+        l.peek = true;
+        l.name = UI_CAROUSEL_NAME_TILE;
+        l.count = false;
+    }
+}
+
+static float Clampf(float v, float lo, float hi)
+{
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+void UiGetCarouselLook(UiCarouselLook *look)
+{
+    *look = g_look;
+}
+
+void UiSetCarouselLook(const UiCarouselLook &look)
+{
+    g_look = look;
+    UiCarouselLook &l = g_look;
+    if (l.focusAt < 0 || l.focusAt > UI_CAROUSEL_AT_RIGHT) l.focusAt = UI_CAROUSEL_AT_LEFT;
+    l.place = Clampf(l.place, 0.0f, 100.0f);
+    l.align = Clampf(l.align, 0.0f, 100.0f);
+    if (l.name < 0 || l.name > UI_CAROUSEL_NAME_HIDDEN) l.name = UI_CAROUSEL_NAME_TILE;
+    l.size = Clampf(l.size, 8.0f, 60.0f);
+    l.focusSize = Clampf(l.focusSize, 100.0f, 200.0f);
+    l.focusGap = Clampf(l.focusGap, -50.0f, 100.0f);
+    l.rotation = Clampf(l.rotation, 0.0f, 80.0f);
+    l.depth = Clampf(l.depth, 0.0f, 75.0f);
+    l.spacing = Clampf(l.spacing, -80.0f, 50.0f);
+    l.perspective = Clampf(l.perspective, 0.0f, 100.0f);
+    l.fade = Clampf(l.fade, 0.0f, 100.0f);
+    l.reflection = Clampf(l.reflection, 0.0f, 100.0f);
 }
 
 void UiSetHomeBackground(int mode)
@@ -4927,6 +5042,8 @@ static float TileHeightFor(float w)
 {
     if (g_tileStyle == UI_TILE_PORTRAIT)
         return floorf(w * (float)COVER_SIZE / (float)COVER_FRONT_W);
+    if (g_tileStyle == UI_TILE_BOX)
+        return floorf(w / CaseWidth());
     if (g_tileStyle == UI_TILE_WIDE)
         return floorf(w * 9.0f / 16.0f);
     return w;
@@ -4939,15 +5056,398 @@ static bool TilesNamed()
     return g_tileStyle == UI_TILE_WIDE;
 }
 
+// ---------------------------------------------------------------------------
+// The Box tile style
+// ---------------------------------------------------------------------------
+//
+// The case in 3D, turned about its upright axis so its spine shows at the
+// left. The spine is the cover's own banner folded round the side - each
+// platform's (the 360's green, the Original Xbox's black, Arcade, indie,
+// homebrew) - so every game with a cover has a whole case, nothing more to
+// download. The tile with focus turns to face you.
+//
+// The case is a box one unit tall, centred on the origin, y down and z
+// towards the eye; it's turned, put in perspective, then scaled to stand in
+// the tile. The quads have no depth of their own to correct the texture by,
+// so each face is drawn as upright strips: turning about the upright axis
+// keeps every vertical edge vertical, and a narrow strip's texture bends too
+// little to see.
+
+#define BOX_TURN   26.0f // degrees: a tile without focus
+#define BOX_DEPTH  0.08f // the case's thickness, of its height - a 360 case's, near enough
+#define BOX_CAMERA 2.6f  // a tile's eye distance, in case heights: nearer is more perspective
+#define BOX_STRIPS 8     // the front's strips; the sides have two
+#define BOX_SPINE_SHADE 0xFFB4B4B4 // the spine faces away from the light
+#define BOX_EDGE_SHADE  0xFF9A9A9A // the open edge, a little more
+#define BOX_GRIP_SHADE  0xFF5C5C5C // the finger grip moulded into it
+#define BOX_RIM_X  0.022f // the plastic showing round the cover: at the open edge
+#define BOX_RIM_Y  0.016f // and at the top and the foot
+
+// Where a case is and how it's seen: `size` times as big, standing on its
+// foot; turned about its upright axis; moved to px, pz (case heights; z
+// towards the eye) and py up or down (its foot on the floor at y = 0.5, + py);
+// seen from `eye` case heights away at the height eyeY, then scaled and moved
+// onto the screen. `mirror` draws its reflection in the floor its foot
+// stands on.
+struct BoxView
+{
+    float cosT, sinT;
+    float size;
+    float px, py, pz;
+    float eye, eyeY;
+    float scale, ox, oy; // case units to pixels
+    bool mirror;
+    float reflect; // a reflection's strength at the floor
+};
+
+static void InitBoxView(BoxView &b, float turn)
+{
+    b.cosT = cosf(turn * 3.14159265f / 180.0f);
+    b.sinT = sinf(turn * 3.14159265f / 180.0f);
+    b.size = 1.0f;
+    b.px = b.py = b.pz = 0.0f;
+    b.eye = BOX_CAMERA;
+    b.eyeY = 0.0f;
+    b.scale = 1.0f;
+    b.ox = b.oy = 0.0f;
+    b.mirror = false;
+    b.reflect = 0.24f;
+}
+
+static void BoxProject(const BoxView &b, float x, float y, float z, float *sx, float *sy)
+{
+    if (b.mirror)
+        y = 1.0f - y; // over the floor, y = 0.5
+    y = 0.5f + (y - 0.5f) * b.size + b.py;
+    const float xr = (x * b.cosT + z * b.sinT) * b.size + b.px;
+    const float zr = (-x * b.sinT + z * b.cosT) * b.size + b.pz;
+    const float p = b.eye / (b.eye - zr);
+    *sx = b.ox + xr * p * b.scale;
+    *sy = b.oy + (y - b.eyeY) * p * b.scale;
+}
+
+static D3DCOLOR MulColor(D3DCOLOR a, D3DCOLOR b)
+{
+    D3DCOLOR out = 0;
+    for (int shift = 0; shift < 32; shift += 8)
+        out |= ((((a >> shift) & 0xFF) * ((b >> shift) & 0xFF) + 127) / 255) << shift;
+    return out;
+}
+
+static float BoxHalfW() { return CaseWidth() * 0.5f; }
+
+// The front (x across it), the spine down the left (z across it) and the
+// open edge down the right (z).
+enum BoxFace { BOX_FACE_FRONT, BOX_FACE_SPINE, BOX_FACE_EDGE };
+
+// Whether a face is turned towards the eye.
+static bool BoxFaceShows(const BoxView &b, BoxFace face)
+{
+    const float halfW = BoxHalfW(), halfD = BOX_DEPTH * 0.5f;
+    float nx, nz, lx, lz;
+    if (face == BOX_FACE_FRONT)
+    {
+        nx = b.sinT; nz = b.cosT; lx = 0.0f; lz = halfD;
+    }
+    else if (face == BOX_FACE_SPINE)
+    {
+        nx = -b.cosT; nz = b.sinT; lx = -halfW; lz = 0.0f;
+    }
+    else
+    {
+        nx = b.cosT; nz = -b.sinT; lx = halfW; lz = 0.0f;
+    }
+    const float cx = (lx * b.cosT + lz * b.sinT) * b.size + b.px;
+    const float cz = (-lx * b.sinT + lz * b.cosT) * b.size + b.pz;
+    return nx * -cx + nz * (b.eye - cz) > 0.0f;
+}
+
+// Part of a face, a0..a1 across it and y0..y1 down it, with the texture's
+// u0..u1 and v0..v1 over it.
+static void DrawBoxPatch(const BoxView &b, D3DTexture *texture, BoxFace face, float a0, float a1, float y0, float y1,
+                         float u0, float u1, float v0, float v1, D3DCOLOR tint, D3DCOLOR gradA, D3DCOLOR gradB)
+{
+    const float halfW = BoxHalfW(), halfD = BOX_DEPTH * 0.5f;
+    const int strips = face == BOX_FACE_FRONT ? BOX_STRIPS : 2;
+    for (int i = 0; i < strips; ++i)
+    {
+        const float t0 = (float)i / (float)strips, t1 = (float)(i + 1) / (float)strips;
+        const float aL = a0 + (a1 - a0) * t0, aR = a0 + (a1 - a0) * t1;
+        float xy[8];
+        if (face == BOX_FACE_FRONT)
+        {
+            BoxProject(b, aL, y0, halfD, &xy[0], &xy[1]);
+            BoxProject(b, aR, y0, halfD, &xy[2], &xy[3]);
+            BoxProject(b, aR, y1, halfD, &xy[4], &xy[5]);
+            BoxProject(b, aL, y1, halfD, &xy[6], &xy[7]);
+        }
+        else
+        {
+            const float x = face == BOX_FACE_SPINE ? -halfW : halfW;
+            BoxProject(b, x, y0, aL, &xy[0], &xy[1]);
+            BoxProject(b, x, y0, aR, &xy[2], &xy[3]);
+            BoxProject(b, x, y1, aR, &xy[4], &xy[5]);
+            BoxProject(b, x, y1, aL, &xy[6], &xy[7]);
+        }
+        const float uL = u0 + (u1 - u0) * t0, uR = u0 + (u1 - u0) * t1;
+        const float uv[8] = { uL, v0, uR, v0, uR, v1, uL, v1 };
+        DrawQuadCorners(texture, xy, uv, tint, gradA, gradB, true);
+    }
+}
+
+// The cover's banner across the top of the front, x0..x1 and y0..y1: the
+// strip down the texture's left, turned back the way the cover had it - its
+// foot (the logo) at the left, its left edge at the top.
+static void DrawCaseHeader(const BoxView &b, D3DTexture *texture, float x0, float x1, float y0, float y1,
+                           D3DCOLOR tint, D3DCOLOR gradA, D3DCOLOR gradB)
+{
+    const float halfD = BOX_DEPTH * 0.5f;
+    const float bannerU = (float)COVER_BANNER_W / (float)COVER_SIZE;
+    for (int i = 0; i < BOX_STRIPS; ++i)
+    {
+        const float t0 = (float)i / (float)BOX_STRIPS, t1 = (float)(i + 1) / (float)BOX_STRIPS;
+        const float xL = x0 + (x1 - x0) * t0, xR = x0 + (x1 - x0) * t1;
+        float xy[8];
+        BoxProject(b, xL, y0, halfD, &xy[0], &xy[1]);
+        BoxProject(b, xR, y0, halfD, &xy[2], &xy[3]);
+        BoxProject(b, xR, y1, halfD, &xy[4], &xy[5]);
+        BoxProject(b, xL, y1, halfD, &xy[6], &xy[7]);
+        const float uv[8] = { 0.0f, 1.0f - t0, 0.0f, 1.0f - t1, bannerU, 1.0f - t1, bannerU, 1.0f - t0 };
+        DrawQuadCorners(texture, xy, uv, tint, gradA, gradB, false);
+    }
+}
+
+// The plastic a game's case is made of, by its platform.
+static D3DCOLOR CaseColorFor(unsigned long titleId)
+{
+    switch (titleId != 0 ? CoverCaseKind(titleId) : COVER_CASE_360)
+    {
+    case COVER_CASE_ARCADE:   return 0xFFF08A10;
+    case COVER_CASE_XBOX:     return 0xFF262826;
+    case COVER_CASE_HOMEBREW: return 0xFF2D8FE0;
+    default:                  return 0xFF68C02A; // the 360's green; indie games had no case
+    }
+}
+
+#define SPINE_LABEL_W 512 // a name's strip in the spine-label atlas
+#define SPINE_LABEL_H 32
+#define SPINE_LABELS  40  // strips
+
+// A game's name for its spine: a strip of the spine-label atlas, the name
+// running along it from u = 0 to u1, the tops of its letters at v0.
+struct SpineLabel
+{
+    D3DTexture *texture;
+    float v0, v1, u1;
+};
+
+#define SPINE_CAP    0.15f // the banner's top, over the name
+#define SPINE_FOOT   0.06f // its logo, under it
+
+// The colour of a spine under its name, and of the name, by platform: a 360
+// case's spine is white, an Original Xbox one's black.
+static void SpineColorsFor(unsigned long titleId, D3DCOLOR *body, D3DCOLOR *ink)
+{
+    switch (titleId != 0 ? CoverCaseKind(titleId) : COVER_CASE_360)
+    {
+    case COVER_CASE_XBOX:     *body = 0xFF111311; *ink = 0xFFF2F2F2; break;
+    case COVER_CASE_HOMEBREW: *body = 0xFF2D8FE0; *ink = 0xFFFFFFFF; break;
+    default:                  *body = 0xFFF2F2F2; *ink = 0xFF2A2A2A; break;
+    }
+}
+
+// The name down a spine: the strip turned a quarter, reading from the top,
+// the tops of its letters towards the front - as a case on a shelf has it.
+static void DrawSpineName(const BoxView &b, const SpineLabel &label, float y0, float y1, D3DCOLOR tint,
+                          D3DCOLOR gradA, D3DCOLOR gradB)
+{
+    const float halfW = BoxHalfW(), halfD = BOX_DEPTH * 0.5f;
+    float xy[8];
+    BoxProject(b, -halfW, y0, halfD, &xy[0], &xy[1]);
+    BoxProject(b, -halfW, y0, -halfD, &xy[2], &xy[3]);
+    BoxProject(b, -halfW, y1, -halfD, &xy[4], &xy[5]);
+    BoxProject(b, -halfW, y1, halfD, &xy[6], &xy[7]);
+    const float uv[8] = { 0.0f, label.v0, 0.0f, label.v1, label.u1, label.v1, label.u1, label.v0 };
+    DrawQuadCorners(label.texture, xy, uv, tint, gradA, gradB, false);
+}
+
+// The case: the cover's banner round the spine, its front in a sleeve of
+// plastic, the open edge with its finger grip - whichever of them face the
+// eye. With no cover (yet), a case of the icon's colour, or `blank`, with the
+// icon on its front. Every colour is multiplied by `shade`.
+static void DrawCase(const BoxView &b, D3DTexture *boxArt, const Icon *icon, D3DCOLOR plastic, D3DCOLOR blank,
+                     D3DCOLOR shade, unsigned long titleId = 0, const SpineLabel *label = NULL)
+{
+    const float halfW = BoxHalfW(), halfD = BOX_DEPTH * 0.5f;
+    const float bannerU = (float)COVER_BANNER_W / (float)COVER_SIZE;
+    const float fade = boxArt != NULL ? ArtFade(boxArt) : 0.0f;
+    // A reflection fades out away from the floor - towards the case's top,
+    // v = 0. Patches of plain colour take v from their height to match.
+    const D3DCOLOR gA = b.mirror ? 0x00FFFFFF : 0xFFFFFFFF;
+    const D3DCOLOR gB = b.mirror ? WithAlpha(0xFFFFFFFF, b.reflect) : 0xFFFFFFFF;
+
+    if (BoxFaceShows(b, BOX_FACE_SPINE) && label != NULL)
+    {
+        // A spine as a shelf shows it: the banner's top as a cap, the name
+        // down the middle, the banner's logo at the foot.
+        D3DCOLOR body, ink;
+        SpineColorsFor(titleId, &body, &ink);
+        const D3DCOLOR side = MulColor(shade, BOX_SPINE_SHADE);
+        const float capY = -0.5f + SPINE_CAP, footY = 0.5f - SPINE_FOOT;
+        DrawBoxPatch(b, NULL, BOX_FACE_SPINE, -halfD, halfD, -0.5f, 0.5f, 0.0f, 1.0f, 0.0f, 1.0f, MulColor(body, side),
+                     gA, gB);
+        if (fade > 0.0f)
+        {
+            DrawBoxPatch(b, boxArt, BOX_FACE_SPINE, -halfD, halfD, -0.5f, capY, 0.0f, bannerU, 0.0f, SPINE_CAP,
+                         WithAlpha(side, fade), gA, gB);
+            DrawBoxPatch(b, boxArt, BOX_FACE_SPINE, -halfD, halfD, footY, 0.5f, 0.0f, bannerU, 0.855f, 0.985f,
+                         WithAlpha(side, fade), gA, gB);
+        }
+        // The name from just under the cap, as long as it is, at most to
+        // the logo.
+        const float room = footY - capY - 0.04f;
+        float len = label->u1 * (float)SPINE_LABEL_W / (float)SPINE_LABEL_H * BOX_DEPTH;
+        SpineLabel l = *label;
+        if (len > room)
+        {
+            l.u1 *= room / len;
+            len = room;
+        }
+        DrawSpineName(b, l, capY + 0.02f, capY + 0.02f + len, MulColor(ink, side), gA,
+                      b.mirror ? 0x1EFFFFFF : 0xFFFFFFFF);
+    }
+    else if (BoxFaceShows(b, BOX_FACE_SPINE))
+    {
+        if (fade < 1.0f)
+            DrawBoxPatch(b, NULL, BOX_FACE_SPINE, -halfD, halfD, -0.5f, 0.5f, 0.0f, 1.0f, 0.0f, 1.0f,
+                         MulColor(MulColor(plastic, BOX_SPINE_SHADE), shade), gA, gB);
+        if (fade > 0.0f)
+            DrawBoxPatch(b, boxArt, BOX_FACE_SPINE, -halfD, halfD, -0.5f, 0.5f, 0.0f, bannerU, 0.0f, 1.0f,
+                         WithAlpha(MulColor(shade, BOX_SPINE_SHADE), fade), gA, gB);
+    }
+    if (BoxFaceShows(b, BOX_FACE_EDGE))
+    {
+        DrawBoxPatch(b, NULL, BOX_FACE_EDGE, halfD, -halfD, -0.5f, 0.5f, 0.0f, 1.0f, 0.0f, 1.0f,
+                     MulColor(MulColor(plastic, BOX_EDGE_SHADE), shade), gA, gB);
+        DrawBoxPatch(b, NULL, BOX_FACE_EDGE, halfD * 0.45f, -halfD * 0.45f, -0.17f, 0.17f, 0.0f, 1.0f, 0.33f, 0.67f,
+                     MulColor(MulColor(plastic, BOX_GRIP_SHADE), shade), gA, gB);
+    }
+    if (!BoxFaceShows(b, BOX_FACE_FRONT))
+        return;
+
+    // The plastic, then the cover in its sleeve - flush with the spine, which
+    // it wraps round.
+    DrawBoxPatch(b, NULL, BOX_FACE_FRONT, -halfW, halfW, -0.5f, 0.5f, 0.0f, 1.0f, 0.0f, 1.0f, MulColor(plastic, shade),
+                 gA, gB);
+    const float x1 = halfW - BOX_RIM_X, y0 = -0.5f + BOX_RIM_Y, y1 = 0.5f - BOX_RIM_Y;
+    if (fade < 1.0f)
+    {
+        D3DTexture *avg = icon != NULL ? icon->average : NULL;
+        DrawBoxPatch(b, avg, BOX_FACE_FRONT, -halfW, x1, y0, y1, 0.0f, 1.0f, 0.0f, 1.0f,
+                     MulColor(avg != NULL ? 0xFFFFFFFF : blank, shade), gA,
+                     b.mirror ? gB : (avg != NULL ? 0xFF808080 : 0xFFFFFFFF));
+        if (icon != NULL && icon->texture != NULL)
+        {
+            float iw = halfW * 2.0f * 0.485f, ih = iw;
+            if (icon->aspect > 1.0f) ih = iw / icon->aspect;
+            else if (icon->aspect < 1.0f) iw = ih * icon->aspect;
+            DrawBoxPatch(b, icon->texture, BOX_FACE_FRONT, -iw * 0.5f, iw * 0.5f, -ih * 0.5f, ih * 0.5f, 0.0f, 1.0f,
+                         0.0f, 1.0f, shade, gA, gB);
+        }
+    }
+    if (fade > 0.0f)
+    {
+        // The banner over the art, as tall for the width as it was on the
+        // cover, when it's wanted.
+        float artTop = y0;
+        if (g_caseBanner)
+        {
+            artTop = y0 + (x1 + halfW) * (float)COVER_BANNER_W / (float)COVER_SIZE;
+            DrawCaseHeader(b, boxArt, -halfW, x1, y0, artTop, WithAlpha(shade, fade), gA,
+                           b.mirror ? 0x0AFFFFFF : 0xFFFFFFFF);
+        }
+        DrawBoxPatch(b, boxArt, BOX_FACE_FRONT, -halfW, x1, artTop, y1, bannerU, 1.0f, 0.0f, 1.0f,
+                     WithAlpha(shade, fade), gA, gB);
+    }
+}
+
+// A Box tile: the case standing in the tile x, y, w (its full height
+// TileHeightFor(w)), turned `turn` degrees, every colour multiplied by
+// `shade`. h is how much of the tile shows, for the peeking row.
+static void DrawBoxTile(unsigned long titleId, D3DTexture *boxArt, const Icon *icon, float x, float y, float w,
+                        float h, float turn, D3DCOLOR shade)
+{
+    const float fullH = TileHeightFor(w);
+    if (turn < 0.0f) turn = 0.0f;
+    if (turn > 80.0f) turn = 80.0f;
+    const float halfW = BoxHalfW(), halfD = BOX_DEPTH * 0.5f;
+
+    BoxView b;
+    InitBoxView(b, turn);
+
+    // How big it is turned: the front's corners and the spine's back edge.
+    const float corners[3][2] = { { -halfW, halfD }, { halfW, halfD }, { -halfW, -halfD } };
+    float minX = 1e9f, maxX = -1e9f, minY = 1e9f, maxY = -1e9f;
+    for (int i = 0; i < 3; ++i)
+        for (int k = 0; k < 2; ++k)
+        {
+            float sx, sy;
+            BoxProject(b, corners[i][0], k == 0 ? -0.5f : 0.5f, corners[i][1], &sx, &sy);
+            if (sx < minX) minX = sx;
+            if (sx > maxX) maxX = sx;
+            if (sy < minY) minY = sy;
+            if (sy > maxY) maxY = sy;
+        }
+    // Fitted to the tile, centred across it and standing on its foot. Upright
+    // it fills the tile as Portrait does.
+    const float sw = w / (maxX - minX), sh = fullH / (maxY - minY);
+    b.scale = sw < sh ? sw : sh;
+    b.ox = x + (w - (maxX - minX) * b.scale) * 0.5f - minX * b.scale;
+    b.oy = y + fullH - maxY * b.scale;
+
+    // The peeking row: cut at what shows of the tile, inside any clip.
+    const bool wasOn = g_clipOn;
+    const RECT was = g_clipRect;
+    const bool cut = h < fullH - 0.5f;
+    if (cut)
+    {
+        RECT r;
+        r.left = wasOn ? was.left : 0;
+        r.right = wasOn ? was.right : (LONG)g_M.screenW;
+        r.top = (LONG)y;
+        r.bottom = (LONG)(y + h);
+        if (wasOn && was.top > r.top) r.top = was.top;
+        if (wasOn && was.bottom < r.bottom) r.bottom = was.bottom;
+        g_clipOn = true;
+        g_clipRect = r;
+    }
+
+    DrawCase(b, boxArt, icon, CaseColorFor(titleId), COL_SURFACE_HI, shade);
+
+    if (cut)
+    {
+        g_clipOn = wasOn;
+        g_clipRect = was;
+        ApplyClip();
+    }
+}
+
 // DrawTileArt in the library's style: Square is DrawTileArt; Portrait draws
 // the front alone - the same texture from past its banner - and centres an
-// icon in the taller tile. h is how much of it shows, for the peeking row.
+// icon in the taller tile; Box is DrawBoxTile, turned `turn` degrees and
+// shaded by `shade`, which the other styles ignore. h is how much of it
+// shows, for the peeking row.
 static void DrawTileArtStyled(unsigned long titleId, D3DTexture *boxArt, const Icon *icon, float x, float y, float w,
-                              float h)
+                              float h, float turn = BOX_TURN, D3DCOLOR shade = 0xFFFFFFFF)
 {
     if (g_tileStyle == UI_TILE_SQUARE)
     {
         DrawTileArt(boxArt, icon, x, y, w, h);
+        return;
+    }
+    if (g_tileStyle == UI_TILE_BOX)
+    {
+        DrawBoxTile(titleId, boxArt, icon, x, y, w, h, turn, shade);
         return;
     }
     const float r = g_M.radius;
@@ -5219,7 +5719,7 @@ int LibraryGridColumns()
     // leaves a couple of rows on screen.
     if (g_tileStyle == UI_TILE_WIDE)
         return g_M.gridCols > 2 ? g_M.gridCols - 1 : 2; // wider tiles: a column fewer
-    return g_M.gridCols + (g_tileStyle == UI_TILE_PORTRAIT ? 1 : 0);
+    return g_M.gridCols + (g_tileStyle == UI_TILE_PORTRAIT || g_tileStyle == UI_TILE_BOX ? 1 : 0);
 }
 
 // The focused tile grows to 105% over a few frames. Kept here between frames:
@@ -5374,7 +5874,7 @@ static unsigned long ItemWallpaperId(const LibraryItems &it, int item)
     return it.view->games[ItemGameIndex(it, item)].titleId;
 }
 
-static void DrawItemArt(const LibraryItems &it, int item, float x, float y, float s, float h)
+static void DrawItemArt(const LibraryItems &it, int item, float x, float y, float s, float h, float turn = BOX_TURN)
 {
     D3DTexture *boxArt = ItemBoxArt(it, item);
     if (ItemIsDisc(it, item) && boxArt == NULL)
@@ -5382,7 +5882,7 @@ static void DrawItemArt(const LibraryItems &it, int item, float x, float y, floa
     else if (ItemShowsLetter(it, item))
         FillRoundGradient(x, y, s, h, g_M.radius, LetterTileColor(ItemName(it, item)), COL_SURFACE, true);
     else
-        DrawTileArtStyled(ItemWallpaperId(it, item), boxArt, ItemIcon(it, item), x, y, s, h);
+        DrawTileArtStyled(ItemWallpaperId(it, item), boxArt, ItemIcon(it, item), x, y, s, h, turn);
 }
 
 // Inside the frame's text Begin/End: the letter, in the middle of what the
@@ -5636,7 +6136,9 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
     if (focusItem >= 0)
     {
         ShadowRound(focusOX, focusOY + S(10.0f), focusS, focusH, r, S(26.0f), COL_SHADOW);
-        DrawItemArt(items, focusItem, focusOX, focusOY, focusS, focusH);
+        // A box turns to face you as it grows.
+        const float growT = (grow - 1.0f) / (FOCUS_GROW - 1.0f);
+        DrawItemArt(items, focusItem, focusOX, focusOY, focusS, focusH, BOX_TURN * (1.0f - growT));
         FocusRing(focusOX, focusOY, focusS, focusH, r);
 
         // The name, on a band that darkens towards the foot of the tile.
@@ -5921,6 +6423,11 @@ static BYTE CurrentTriggers()
     if (pad.bRightTrigger > 128)
         triggers |= UI_TRIGGER_RIGHT;
     return triggers;
+}
+
+BYTE UiTriggersHeld()
+{
+    return CurrentTriggers();
 }
 
 // The one direction held, or 0 for none - or for two at once, which on a worn
@@ -8736,7 +9243,8 @@ static void DrawThemeWallpaper()
 
 // One tile in the recents row: the disc's own face when there's no box art
 // for what's in the drive, a cover otherwise.
-static void DrawHomeTileArt(const HomeRecentView &tile, float x, float y, float s, float h)
+static void DrawHomeTileArt(const HomeRecentView &tile, float x, float y, float s, float h, float turn = BOX_TURN,
+                            D3DCOLOR shade = 0xFFFFFFFF)
 {
     // The favourites tile: its first four covers in a 2x2 grid on a dark
     // panel, the way the Xbox dashboard shows a group on Home - the mosaic
@@ -8768,7 +9276,7 @@ static void DrawHomeTileArt(const HomeRecentView &tile, float x, float y, float 
     if (tile.disc && cover == NULL)
         DrawDiscArt(x, y, s, h);
     else
-        DrawTileArtStyled(tile.titleId, cover, NULL, x, y, s, h);
+        DrawTileArtStyled(tile.titleId, cover, NULL, x, y, s, h, turn, shade);
 
     // What's in the drive: a small disc in the top right corner, on a dark
     // dot so it reads over any cover.
@@ -8822,30 +9330,28 @@ static void DrawHomeTileBand(const HomeRecentView &tile, float x, float y, float
 // Home's carousel
 // ---------------------------------------------------------------------------
 //
-// The row as an endless list of every game: the focused one at the left of
-// the row, much larger, the rest pushed along after it. Where the row is is
-// a position eased towards the focus, by the clock rather than the frame -
-// the tiles' sizes follow from how closeness each is to the focus spot, and each
-// is placed against its neighbour, so a tile growing pushes the rest aside
-// smoothly rather than overlapping them.
+// Every carousel is one scene: the games stand on a floor in a row through
+// the focused one, seen by a camera in front of the screen's middle. A few
+// numbers (UiCarouselLook) say how: where the focused game is and how much
+// bigger, how far the rest turn towards it, how steeply the row runs back
+// into the screen, how far apart they are, how strong the perspective is,
+// how they fade and reflect. The old styles are only starting values for
+// them. What stands in the row is the tile style's: a case for Box, a flat
+// cover for the rest - drawn as an ordinary tile while it faces the eye
+// square on, so it keeps its rounded corners, its name band and its letter.
+//
+// The scene's unit is a game's height: x runs right, y down (the floor at
+// y = 0.5), z towards the eye. Where the row is is a position eased towards
+// the focus by the clock, so moving glides whatever the look.
 
-#define CAROUSEL_GROW     1.6f   // the focused tile against the rest
 #define CAROUSEL_EASE_MS  110.0f // the glide's time constant
-#define CAROUSEL_MAX_DRAW 24
+#define CAROUSEL_MAX_DRAW 32
+#define CAROUSEL_MOST     15     // games either side, at most
 
 static float g_carouselPos = 0.0f;    // where the row is: an index, not wrapped
 static float g_carouselTarget = 0.0f; // where it's going
 static int g_carouselFocus = -1, g_carouselCount = -1;
 static DWORD g_carouselTick = 0;
-
-struct CarouselTile
-{
-    int item;
-    float x, y, w, h;
-    float closeness; // 1 at the focus spot, 0 a tile away or more
-};
-static CarouselTile g_carouselTiles[CAROUSEL_MAX_DRAW];
-static int g_carouselTileCount = 0;
 
 static int WrapIndex(int i, int n)
 {
@@ -8886,345 +9392,721 @@ static void StepCarousel(const HomePageView &view)
         g_carouselPos = g_carouselTarget;
 }
 
-// How closeness a tile d tiles from the focus spot is to it: 1 there, 0 a tile
-// away - eased, so the swap of sizes as the row passes is smooth.
-static float CarouselNear(float d)
+// A game in the scene this frame.
+struct CarouselGame
 {
-    const float t = 1.0f - fabsf(d);
-    if (t <= 0.0f)
-        return 0.0f;
+    int item;
+    float d; // from the focus, in games: negative to the left
+    float x, py, z, size, turn, dark; // py: raised off the floor, to line up with the focus's top or middle
+};
+static CarouselGame g_scene[CAROUSEL_MAX_DRAW];
+static int g_sceneCount = 0;
+
+// The camera and the focus spot on screen, this frame.
+static float g_sceneW = 1.0f;  // a game's width, of its height
+static float g_sceneEye = 5.0f, g_sceneEyeY = 0.0f; // the camera's distance and height
+static float g_scenePx = 1.0f; // pixels to a unit, at the focus's depth
+static float g_sceneCamX = 0.0f, g_sceneOy = 0.0f;
+static float g_focusX = 0.0f, g_focusY = 0.0f, g_focusW = 0.0f, g_focusH = 0.0f;
+static float g_sceneNameScale = 1.0f;
+
+static float SmoothStep(float t)
+{
     return t * t * (3.0f - 2.0f * t);
 }
 
-// Where each tile on screen is this frame, into g_carouselTiles: the focus
-// spot at the row's left, the one before it peeking in from the edge.
-static void LayOutCarousel(const HomePageView &view, const HomeLayout &L)
+// The name's size, and the room it and the count take over and under the
+// focused game.
+static float CarouselNameScale()
 {
-    g_carouselTileCount = 0;
+    return g_look.name == UI_CAROUSEL_NAME_ABOVE ? 1.5f : 1.2f;
+}
+
+static float CarouselRoomAbove()
+{
+    return g_look.name == UI_CAROUSEL_NAME_ABOVE ? LineHeight(CarouselNameScale()) + S(10.0f) : 0.0f;
+}
+
+static float CarouselRoomBelow()
+{
+    float room = 0.0f;
+    if (g_look.name == UI_CAROUSEL_NAME_BELOW)
+        room += S(16.0f) + LineHeight(CarouselNameScale());
+    if (g_look.count)
+        room += (room > 0.0f ? S(10.0f) : S(14.0f)) + LineHeight(0.72f);
+    return room;
+}
+
+// A game's pose at whole steps from the focus along one side - 0 the focus.
+struct CarouselPose
+{
+    float x, z, size, turn, dark;
+};
+
+static void LayOutCarouselScene(const HomePageView &view, const HomeLayout &L)
+{
+    g_sceneCount = 0;
     const int n = view.recentCount;
     if (n <= 0)
         return;
-    const float base = L.tile, baseH = L.tileH, gap = L.gap;
-    const float bottom = L.rowY + L.tileH; // tiles grow up from the row's foot
-    const float anchor = g_M.safeX;
+    const UiCarouselLook &l = g_look;
+    const float grow = l.focusSize / 100.0f;
+    const bool box = g_tileStyle == UI_TILE_BOX;
+    g_sceneW = box ? CaseWidth() : L.tile / L.tileH;
+    g_sceneNameScale = CarouselNameScale();
+
+    // How big, and where: the focused game with its name and count over and
+    // under it, at the top, middle or foot of the room between the nav row
+    // and the footer.
+    g_scenePx = floorf(g_M.screenH * l.size / 100.0f);
+    g_focusH = g_scenePx * grow;
+    g_focusW = g_focusH * g_sceneW;
+    const float top = L.navY + L.navH + S(24.0f), bottom = g_M.footerY - S(40.0f);
+    const float above = CarouselRoomAbove(), block = above + g_focusH + CarouselRoomBelow();
+    // Of the room it has to move in, so it never goes under the nav row or
+    // the footer whatever its size.
+    const float blockTop = top + (bottom - top - block) * l.place / 100.0f;
+    g_focusY = blockTop + above;
+    if (l.focusAt == UI_CAROUSEL_AT_LEFT)
+        g_focusX = g_M.safeX;
+    else if (l.focusAt == UI_CAROUSEL_AT_RIGHT)
+        g_focusX = g_M.screenW - g_M.safeX - g_focusW;
+    else
+        g_focusX = (g_M.screenW - g_focusW) * 0.5f;
+
+    // The camera: in front of the screen's middle, from 2 games' heights
+    // away to 20 as the perspective weakens, a little over the focused
+    // game's middle, so a row going back rises as it goes. The focus stands
+    // at the scene's x = 0, z = 0, where a unit is g_scenePx.
+    const float weak = 1.0f - l.perspective / 100.0f;
+    g_sceneEye = 2.0f + 18.0f * weak * weak;
+    g_sceneEyeY = 0.5f - grow * 0.7f;
+    g_sceneCamX = -(g_focusX + g_focusW * 0.5f - g_M.screenW * 0.5f) / g_scenePx;
+    g_sceneOy = g_focusY + g_focusH - (0.5f - g_sceneEyeY) * g_scenePx;
+
+    // Each side: a row along the floor, `depth` back from straight across;
+    // or, with no room that side, one peeking in or none - when the one
+    // leaving goes off past the edge.
+    const float rot = l.rotation * 3.14159265f / 180.0f, dep = l.depth * 3.14159265f / 180.0f;
+    const float wide = g_sceneW * cosf(rot) + (box ? BOX_DEPTH * sinf(rot) : 0.0f); // a turned game's width across
+    CarouselPose pose[2][CAROUSEL_MOST + 2];
+    float most[2];
+    for (int side = 0; side < 2; ++side)
+    {
+        const float sign = side == 0 ? -1.0f : 1.0f;
+        const bool room = side == 0 ? l.focusAt != UI_CAROUSEL_AT_LEFT : l.focusAt != UI_CAROUSEL_AT_RIGHT;
+        const bool gone = !room && !l.peek;
+        most[side] = room ? (float)CAROUSEL_MOST : (l.peek ? 1.999f : 0.999f);
+        float along = 0.0f;
+        for (int k = 0; k < CAROUSEL_MOST + 2; ++k)
+        {
+            CarouselPose &p = pose[side][k];
+            if (k == 1)
+                along = grow * g_sceneW * 0.5f + wide * 0.5f + g_sceneW * l.focusGap / 100.0f;
+            else if (k > 1)
+                along += wide + g_sceneW * l.spacing / 100.0f;
+            p.x = sign * along * cosf(dep);
+            p.z = -along * sinf(dep);
+            if (gone && k > 0)
+            {
+                // Straight off past the screen's edge.
+                const float mid = g_M.screenW * 0.5f;
+                const float edge = side == 0 ? -mid : mid;
+                p.x = g_sceneCamX + (edge + sign * (g_sceneW * g_scenePx * 0.5f + S(16.0f))) / g_scenePx;
+                p.z = 0.0f;
+            }
+            p.size = k == 0 ? grow : 1.0f;
+            p.turn = k == 0 ? 0.0f : -sign * l.rotation;
+            p.dark = l.fade / 100.0f * (1.0f - powf(0.8f, (float)k));
+        }
+    }
+
+    // Each game once, however few, nearest the focus first.
     const int k0 = (int)floorf(g_carouselPos);
     const float frac = g_carouselPos - (float)k0;
+    for (int step = 0; g_sceneCount < n && g_sceneCount < CAROUSEL_MAX_DRAW && step < CAROUSEL_MOST * 2 + 4; ++step)
+    {
+        // 0, 1, -1, 2, -2... from the one at or just past the spot.
+        const int j = (step % 2 == 0) ? -(step / 2) : (step + 1) / 2;
+        const float d = (float)j - frac;
+        const float a = fabsf(d);
+        const int side = d < 0.0f ? 0 : 1;
+        if (a > most[side])
+            continue;
+        const int item = WrapIndex(k0 + j, n);
+        bool placed = false;
+        for (int i = 0; i < g_sceneCount; ++i)
+            placed = placed || g_scene[i].item == item;
+        if (placed)
+            continue;
 
-    // The one at the spot (or just leaving it), then rightwards; then the
-    // one before it, leftwards. Each game once, however few there are.
-    float x = anchor - frac * (base + gap);
-    int drawn = 0;
-    for (int j = 0; drawn < n && g_carouselTileCount < CAROUSEL_MAX_DRAW && x < g_M.screenW; ++j)
-    {
-        const float d = (float)j - frac;
-        const float closeness = CarouselNear(d);
-        const float w = base * (1.0f + (CAROUSEL_GROW - 1.0f) * closeness);
-        const float h = baseH * (1.0f + (CAROUSEL_GROW - 1.0f) * closeness);
-        CarouselTile &t = g_carouselTiles[g_carouselTileCount++];
-        t.item = WrapIndex(k0 + j, n);
-        t.x = x;
-        t.y = bottom - h;
-        t.w = w;
-        t.h = h;
-        t.closeness = closeness;
-        x += w + gap;
-        drawn++;
+        // Between the poses either side of it: eased from the focus to the
+        // first, as a game swings into or out of the spot; evenly after.
+        const int k = (int)floorf(a);
+        float t = a - (float)k;
+        if (k == 0)
+            t = SmoothStep(t);
+        const CarouselPose &p0 = pose[side][k], &p1 = pose[side][k + 1];
+        CarouselGame &g = g_scene[g_sceneCount++];
+        g.item = item;
+        g.d = d;
+        g.x = p0.x + (p1.x - p0.x) * t;
+        g.z = p0.z + (p1.z - p0.z) * t;
+        g.size = p0.size + (p1.size - p0.size) * t;
+        g.turn = p0.turn + (p1.turn - p0.turn) * t;
+        g.dark = p0.dark + (p1.dark - p0.dark) * t;
+        // Lined up with the focus: by the foot (100%), standing on the
+        // floor; towards the top (0%), lifted by up to all of the difference
+        // in height.
+        const float lift = 1.0f - l.align / 100.0f;
+        g.py = -(grow - g.size) * lift;
     }
-    float left = anchor - frac * (base + gap);
-    for (int j = -1; drawn < n && g_carouselTileCount < CAROUSEL_MAX_DRAW && left > 0.0f; --j)
+
+    // Far to near, so each covers what's behind it; level, the nearer the
+    // focus the later.
+    for (int i = 1; i < g_sceneCount; ++i)
     {
-        const float d = (float)j - frac;
-        const float closeness = CarouselNear(d);
-        const float w = base * (1.0f + (CAROUSEL_GROW - 1.0f) * closeness);
-        const float h = baseH * (1.0f + (CAROUSEL_GROW - 1.0f) * closeness);
-        left -= gap + w;
-        CarouselTile &t = g_carouselTiles[g_carouselTileCount++];
-        t.item = WrapIndex(k0 + j, n);
-        t.x = left;
-        t.y = bottom - h;
-        t.w = w;
-        t.h = h;
-        t.closeness = closeness;
-        drawn++;
+        const CarouselGame c = g_scene[i];
+        int k = i - 1;
+        while (k >= 0 && (g_scene[k].z > c.z || (g_scene[k].z == c.z && fabsf(g_scene[k].d) < fabsf(c.d))))
+        {
+            g_scene[k + 1] = g_scene[k];
+            --k;
+        }
+        g_scene[k + 1] = c;
     }
 }
 
-// The quads: the tiles, the nearest the focus last, over the rest; its
-// shadow, ring and name band. Wide names them all.
-static void DrawCarouselQuads(const HomePageView &view, bool recentsFocused)
+static void CarouselView(const CarouselGame &g, BoxView &b, bool mirror)
 {
-    int focusAt = -1;
-    for (int i = 0; i < g_carouselTileCount; ++i)
-        if (focusAt < 0 || g_carouselTiles[i].closeness > g_carouselTiles[focusAt].closeness)
-            focusAt = i;
-    for (int i = 0; i < g_carouselTileCount; ++i)
+    InitBoxView(b, g.turn);
+    b.size = g.size;
+    b.px = g.x - g_sceneCamX;
+    b.py = g.py;
+    b.pz = g.z;
+    b.eye = g_sceneEye;
+    b.eyeY = g_sceneEyeY;
+    b.scale = g_scenePx;
+    b.ox = g_M.screenW * 0.5f;
+    b.oy = g_sceneOy;
+    b.mirror = mirror;
+    b.reflect = g_look.reflection / 100.0f;
+}
+
+// The front of a game on screen, as a rectangle round it.
+static void CarouselFrontRect(const CarouselGame &g, float *x, float *y, float *w, float *h)
+{
+    BoxView b;
+    CarouselView(g, b, false);
+    const bool box = g_tileStyle == UI_TILE_BOX;
+    const float halfW = box ? BoxHalfW() : g_sceneW * 0.5f, z = box ? BOX_DEPTH * 0.5f : 0.0f;
+    float minX = 1e9f, maxX = -1e9f, minY = 1e9f, maxY = -1e9f;
+    for (int i = 0; i < 4; ++i)
     {
-        if (i == focusAt)
-            continue;
-        const CarouselTile &t = g_carouselTiles[i];
-        DrawHomeTileArt(view.recents[t.item], t.x, t.y, t.w, t.h);
-        if (TilesNamed() || HomeTileLettered(view.recents[t.item]))
-            DrawHomeTileBand(view.recents[t.item], t.x, t.y, t.w, t.h, false);
+        float sx, sy;
+        BoxProject(b, (i & 1) ? halfW : -halfW, (i & 2) ? 0.5f : -0.5f, z, &sx, &sy);
+        if (sx < minX) minX = sx;
+        if (sx > maxX) maxX = sx;
+        if (sy < minY) minY = sy;
+        if (sy > maxY) maxY = sy;
     }
-    if (focusAt >= 0)
+    *x = minX;
+    *y = minY;
+    *w = maxX - minX;
+    *h = maxY - minY;
+}
+
+// Whether a flat game faces the eye square on - then it's drawn as a tile.
+static bool CarouselSquareOn(const CarouselGame &g)
+{
+    return g_tileStyle != UI_TILE_BOX && fabsf(g.turn) < 0.5f;
+}
+
+static D3DCOLOR GreyShade(float dark)
+{
+    const DWORD v = (DWORD)((1.0f - dark) * 255.0f + 0.5f);
+    return 0xFF000000 | (v << 16) | (v << 8) | v;
+}
+
+// Part of a flat game's face, x0..x1 and y0..y1, in strips so the texture
+// follows the perspective.
+static void DrawFlatPatch(const BoxView &b, D3DTexture *texture, float x0, float x1, float y0, float y1, float u0,
+                          float u1, float v0, float v1, D3DCOLOR tint, D3DCOLOR gradA, D3DCOLOR gradB)
+{
+    for (int i = 0; i < BOX_STRIPS; ++i)
     {
-        const CarouselTile &t = g_carouselTiles[focusAt];
-        ShadowRound(t.x, t.y + S(10.0f), t.w, t.h, g_M.radius, S(26.0f), COL_SHADOW);
-        DrawHomeTileArt(view.recents[t.item], t.x, t.y, t.w, t.h);
-        DrawHomeTileBand(view.recents[t.item], t.x, t.y, t.w, t.h, false);
-        if (recentsFocused && t.item == view.recentFocus)
-            FocusRing(t.x, t.y, t.w, t.h, g_M.radius);
-        else if (t.item == view.recentFocus)
-            StrokeRound(t.x - S(4.0f), t.y - S(4.0f), t.w + S(8.0f), t.h + S(8.0f),
-                        g_M.radius > 0.0f ? g_M.radius + S(4.0f) : 0.0f, S(2.0f), COL_REMEMBERED);
+        const float t0 = (float)i / (float)BOX_STRIPS, t1 = (float)(i + 1) / (float)BOX_STRIPS;
+        const float xL = x0 + (x1 - x0) * t0, xR = x0 + (x1 - x0) * t1;
+        float xy[8];
+        BoxProject(b, xL, y0, 0.0f, &xy[0], &xy[1]);
+        BoxProject(b, xR, y0, 0.0f, &xy[2], &xy[3]);
+        BoxProject(b, xR, y1, 0.0f, &xy[4], &xy[5]);
+        BoxProject(b, xL, y1, 0.0f, &xy[6], &xy[7]);
+        const float uL = u0 + (u1 - u0) * t0, uR = u0 + (u1 - u0) * t1;
+        const float uv[8] = { uL, v0, uR, v0, uR, v1, uL, v1 };
+        DrawQuadCorners(texture, xy, uv, tint, gradA, gradB, true);
+    }
+}
+
+// A flat game turned, or its reflection: its art in the tile style's cut,
+// over its colour while the art fades in.
+static void DrawFlatGame(const HomeRecentView &tile, const BoxView &b, D3DCOLOR shade)
+{
+    const float halfW = g_sceneW * 0.5f;
+    const D3DCOLOR gA = b.mirror ? 0x00FFFFFF : 0xFFFFFFFF;
+    const D3DCOLOR gB = b.mirror ? WithAlpha(0xFFFFFFFF, b.reflect) : 0xFFFFFFFF;
+    D3DTexture *texture = NULL;
+    float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
+    D3DCOLOR fill = COL_SURFACE_HI;
+    if (tile.favourites)
+        fill = 0xFF2A2F2A;
+    else
+    {
+        D3DTexture *cover = BoxArtFor(tile.titleId);
+        if (tile.app && cover == NULL && tile.name != NULL)
+            fill = LetterTileColor(tile.name);
+        float artAspect = 0.0f;
+        if (g_tileStyle == UI_TILE_WIDE)
+        {
+            AskTileArt(tile.titleId);
+            const TileArt *wall = TileArtFor(tile.titleId);
+            if (wall != NULL)
+            {
+                texture = wall->texture;
+                artAspect = wall->width / wall->height;
+            }
+        }
+        if (texture == NULL && cover != NULL)
+        {
+            texture = cover;
+            if (g_tileStyle != UI_TILE_SQUARE)
+                u0 = (float)COVER_BANNER_W / (float)COVER_SIZE;
+            artAspect = (1.0f - u0);
+        }
+        // Cut to fill the face from its middle.
+        if (texture != NULL && artAspect > 0.0f)
+        {
+            const float aspect = g_sceneW;
+            if (aspect > artAspect)
+            {
+                const float keep = artAspect / aspect;
+                v0 = (1.0f - keep) * 0.5f;
+                v1 = v0 + keep;
+            }
+            else
+            {
+                const float keep = aspect / artAspect;
+                const float mid = (u0 + u1) * 0.5f, half = (u1 - u0) * keep * 0.5f;
+                u0 = mid - half;
+                u1 = mid + half;
+            }
+        }
+    }
+    const float fade = texture != NULL ? ArtFade(texture) : 0.0f;
+    if (fade < 1.0f)
+        DrawFlatPatch(b, NULL, -halfW, halfW, -0.5f, 0.5f, 0.0f, 1.0f, 0.0f, 1.0f, MulColor(fill, shade), gA, gB);
+    if (fade > 0.0f)
+        DrawFlatPatch(b, texture, -halfW, halfW, -0.5f, 0.5f, u0, u1, v0, v1, WithAlpha(shade, fade), gA, gB);
+}
+
+// The names down the spines. Text is only ever drawn flat, so each name is
+// drawn once into the top of the back buffer, before a frame, white on
+// nothing, and copied out into a strip of an atlas that the spines then take
+// turned. Strips are kept for the names last on screen and reused oldest
+// first; a name whose strip isn't ready yet has the banner as its spine.
+#define SPINE_LABEL_BAKE 12 // names drawn in one go, at most
+
+struct SpineStrip
+{
+    unsigned long key;
+    DWORD used;  // g_spineFrame when last wanted
+    bool ready;
+    float textW; // pixels, from the strip's left edge
+};
+static D3DTexture *g_spineAtlas = NULL;
+static bool g_spineAtlasFailed = false;
+static SpineStrip g_spineStrips[SPINE_LABELS];
+static DWORD g_spineFrame = 0;
+
+static unsigned long SpineKey(const HomeRecentView &tile)
+{
+    unsigned long h = 2166136261UL ^ tile.titleId;
+    for (const unsigned char *c = (const unsigned char *)tile.name; c != NULL && *c != 0; ++c)
+        h = (h ^ *c) * 16777619UL;
+    return (h ^ (unsigned long)g_UiFont.GetFace()) | 1UL; // never 0, which is a free strip
+}
+
+static int FindSpineStrip(unsigned long key)
+{
+    for (int i = 0; i < SPINE_LABELS; ++i)
+        if (g_spineStrips[i].key == key)
+            return i;
+    return -1;
+}
+
+static bool SpineLabelFor(const HomeRecentView &tile, SpineLabel *out)
+{
+    if (g_spineAtlas == NULL || tile.name == NULL || tile.favourites)
+        return false;
+    const int i = FindSpineStrip(SpineKey(tile));
+    if (i < 0 || !g_spineStrips[i].ready)
+        return false;
+    out->texture = g_spineAtlas;
+    out->v0 = (float)i / (float)SPINE_LABELS;
+    out->v1 = (float)(i + 1) / (float)SPINE_LABELS;
+    out->u1 = g_spineStrips[i].textW / (float)SPINE_LABEL_W;
+    return true;
+}
+
+// Before the frame: strips for the cases last laid out that haven't one.
+static void BakeSpineLabels(const HomePageView &view)
+{
+    g_spineFrame++;
+    if (g_spineAtlasFailed)
+        return;
+    if (g_spineAtlas == NULL)
+    {
+        if (FAILED(g_pd3dDevice->CreateTexture(SPINE_LABEL_W, SPINE_LABEL_H * SPINE_LABELS, 1, 0, D3DFMT_A8R8G8B8,
+                                               D3DPOOL_DEFAULT, &g_spineAtlas, NULL)))
+        {
+            g_spineAtlas = NULL;
+            g_spineAtlasFailed = true;
+            return;
+        }
+        memset(g_spineStrips, 0, sizeof(g_spineStrips));
+    }
+
+    int strips[SPINE_LABEL_BAKE];
+    const char *names[SPINE_LABEL_BAKE];
+    int count = 0;
+    for (int i = 0; i < g_sceneCount; ++i)
+    {
+        if (g_scene[i].item < 0 || g_scene[i].item >= view.recentCount)
+            continue;
+        const HomeRecentView &tile = view.recents[g_scene[i].item];
+        if (tile.name == NULL || tile.name[0] == '\0' || tile.favourites)
+            continue;
+        const unsigned long key = SpineKey(tile);
+        const int found = FindSpineStrip(key);
+        if (found >= 0)
+        {
+            g_spineStrips[found].used = g_spineFrame;
+            continue;
+        }
+        if (count >= SPINE_LABEL_BAKE)
+            continue;
+        // The strip wanted longest ago - never one wanted this frame.
+        int oldest = -1;
+        for (int k = 0; k < SPINE_LABELS; ++k)
+            if (g_spineStrips[k].used != g_spineFrame &&
+                (oldest < 0 || g_spineStrips[k].used < g_spineStrips[oldest].used))
+                oldest = k;
+        if (oldest < 0)
+            break;
+        g_spineStrips[oldest].key = key;
+        g_spineStrips[oldest].used = g_spineFrame;
+        g_spineStrips[oldest].ready = false;
+        strips[count] = oldest;
+        names[count] = tile.name;
+        count++;
+    }
+    if (count == 0)
+        return;
+
+    // Bold, a line 24 pixels high whatever the text size, from 6 pixels in;
+    // as long as a spine has room for, between its cap and its logo, so a
+    // long name ends "..." rather than being cut off.
+    const float mul = 24.0f / (22.0f * g_M.textScale);
+    const float pad = 6.0f;
+    float most = (1.0f - SPINE_CAP - SPINE_FOOT - 0.06f) / BOX_DEPTH * (float)SPINE_LABEL_H - pad;
+    if (most > (float)SPINE_LABEL_W - pad * 2.0f)
+        most = (float)SPINE_LABEL_W - pad * 2.0f;
+    g_pd3dDevice->Resume();
+    ClearClip();
+    g_pd3dDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+    // White with no alpha, so the letters' edges stay white as they fade.
+    g_pd3dDevice->Clear(0, NULL, D3DCLEAR_TARGET, 0x00FFFFFF, 1.0f, 0);
+    g_UiFont.Begin();
+    for (int i = 0; i < count; ++i)
+        TextMid(pad, (float)(i * SPINE_LABEL_H) + SPINE_LABEL_H * 0.5f, mul, 0xFFFFFFFF, names[i], ATGFONT_TRUNCATED,
+                most, true);
+    g_UiFont.End();
+    for (int i = 0; i < count; ++i)
+    {
+        D3DRECT from;
+        from.x1 = 0;
+        from.y1 = i * SPINE_LABEL_H;
+        from.x2 = SPINE_LABEL_W;
+        from.y2 = (i + 1) * SPINE_LABEL_H;
+        D3DPOINT to;
+        to.x = 0;
+        to.y = strips[i] * SPINE_LABEL_H;
+        g_pd3dDevice->Resolve(D3DRESOLVE_RENDERTARGET0, &from, g_spineAtlas, &to, 0, 0, NULL, 0.0f, 0, NULL);
+        float w = TextWidth(names[i], mul, true);
+        if (w > most)
+            w = most;
+        g_spineStrips[strips[i]].textW = pad + w;
+        g_spineStrips[strips[i]].ready = true;
+    }
+    g_pd3dDevice->Suspend();
+}
+
+// A game's case, or its reflection.
+static void DrawCarouselCase(const HomeRecentView &tile, const BoxView &b, D3DCOLOR shade)
+{
+    D3DTexture *cover = tile.favourites ? NULL : BoxArtFor(tile.titleId);
+    const D3DCOLOR blank = (tile.app && cover == NULL && tile.name != NULL) ? LetterTileColor(tile.name) : COL_SURFACE_HI;
+    SpineLabel label;
+    const bool named = SpineLabelFor(tile, &label);
+    DrawCase(b, cover, NULL, CaseColorFor(tile.titleId), blank, shade, tile.titleId, named ? &label : NULL);
+}
+
+// Whether a game on screen is the focused one at its spot.
+static bool CarouselAtSpot(const CarouselGame &g, const HomePageView &view)
+{
+    return g.item == view.recentFocus && fabsf(g.d) < 0.5f;
+}
+
+// Where the name and the count go: the middles of their lines, and x and
+// the font's flags to line them up with the focus spot. From the spot, so
+// they hold still while the row glides.
+static void CarouselTextSpots(float *nameMid, float *countMid, float *x, DWORD *align)
+{
+    const float lh = LineHeight(g_sceneNameScale), foot = g_focusY + g_focusH;
+    *nameMid = 0.0f;
+    *countMid = foot + S(14.0f) + LineHeight(0.72f) * 0.5f;
+    if (g_look.name == UI_CAROUSEL_NAME_ABOVE)
+        *nameMid = g_focusY - lh * 0.5f - S(10.0f);
+    else if (g_look.name == UI_CAROUSEL_NAME_BELOW)
+    {
+        *nameMid = foot + S(16.0f) + lh * 0.5f;
+        *countMid = *nameMid + lh * 0.5f + LineHeight(0.72f) * 0.5f + S(10.0f);
+    }
+    if (g_look.focusAt == UI_CAROUSEL_AT_LEFT)
+    {
+        *x = g_focusX;
+        *align = 0;
+    }
+    else if (g_look.focusAt == UI_CAROUSEL_AT_RIGHT)
+    {
+        *x = g_focusX + g_focusW;
+        *align = ATGFONT_RIGHT;
+    }
+    else
+    {
+        *x = g_focusX + g_focusW * 0.5f;
+        *align = ATGFONT_CENTER_X;
+    }
+}
+
+static void DrawCarouselQuads(const HomePageView &view, bool recentsFocused, bool overArt)
+{
+    // Over art, a soft shade behind a name and count off the tiles, so white
+    // text still reads on a pale wallpaper.
+    if (overArt && (g_look.name == UI_CAROUSEL_NAME_ABOVE || g_look.name == UI_CAROUSEL_NAME_BELOW || g_look.count) &&
+        view.recentFocus >= 0 && view.recentFocus < view.recentCount)
+    {
+        float nameMid, countMid, x;
+        DWORD align;
+        CarouselTextSpots(&nameMid, &countMid, &x, &align);
+        const char *name = view.recents[view.recentFocus].name;
+        const bool named = g_look.name == UI_CAROUSEL_NAME_ABOVE || g_look.name == UI_CAROUSEL_NAME_BELOW;
+        float w = (named && name != NULL) ? TextWidth(name, g_sceneNameScale, true) : 0.0f;
+        const float most = g_M.screenW - g_M.safeX * 2.0f;
+        if (w > most)
+            w = most;
+        const float cw = S(90.0f);
+        const float lh = LineHeight(g_sceneNameScale), ch = LineHeight(0.72f);
+        const float nx = align == ATGFONT_CENTER_X ? x - w * 0.5f : (align == ATGFONT_RIGHT ? x - w : x);
+        const float cx = align == ATGFONT_CENTER_X ? x - cw * 0.5f : (align == ATGFONT_RIGHT ? x - cw : x);
+        if (w > 0.0f)
+            ShadowRound(nx - S(8.0f), nameMid - lh * 0.4f, w + S(16.0f), lh * 0.8f, lh * 0.4f, S(34.0f), 0x62000000);
+        if (g_look.count)
+            ShadowRound(cx - S(6.0f), countMid - ch * 0.4f, cw + S(12.0f), ch * 0.8f, ch * 0.4f, S(24.0f), 0x62000000);
+    }
+
+    // The reflections, all under the games.
+    if (g_look.reflection > 0.0f)
+        for (int i = 0; i < g_sceneCount; ++i)
+        {
+            const CarouselGame &g = g_scene[i];
+            const HomeRecentView &tile = view.recents[g.item];
+            if (tile.favourites || (tile.app && BoxArtFor(tile.titleId) == NULL))
+                continue; // a letter or a mosaic has nothing worth mirroring
+            BoxView b;
+            CarouselView(g, b, true);
+            if (g_tileStyle == UI_TILE_BOX)
+                DrawCarouselCase(tile, b, GreyShade(g.dark));
+            else
+                DrawFlatGame(tile, b, GreyShade(g.dark));
+        }
+
+    for (int i = 0; i < g_sceneCount; ++i)
+    {
+        const CarouselGame &g = g_scene[i];
+        const HomeRecentView &tile = view.recents[g.item];
+        float x, y, w, h;
+        CarouselFrontRect(g, &x, &y, &w, &h);
+        if (x > g_M.screenW || x + w < 0.0f)
+            continue;
+        const bool spot = fabsf(g.d) < 0.5f;
+        if (spot && g_look.rotation < 1.0f) // a shadow only under a flat row
+            ShadowRound(x, y + S(10.0f), w, h, g_M.radius, S(26.0f), COL_SHADOW);
+
+        if (CarouselSquareOn(g))
+        {
+            DrawHomeTileArt(tile, x, y, w, h, 0.0f);
+            if (g.dark > 0.0f)
+                FillRound(x, y, w, h, g_M.radius, WithAlpha(0xFF000000, g.dark));
+        }
+        else
+        {
+            BoxView b;
+            CarouselView(g, b, false);
+            // A case, unless it's a stand-in a case can't show: a disc in
+            // the drive with no cover, or the favourites' mosaic - those
+            // stay tiles, at the front's place.
+            const bool cover = BoxArtFor(tile.titleId) != NULL;
+            if (g_tileStyle == UI_TILE_BOX && !tile.favourites && (cover || !tile.disc))
+                DrawCarouselCase(tile, b, GreyShade(g.dark));
+            else if (g_tileStyle == UI_TILE_BOX)
+            {
+                DrawHomeTileArt(tile, x, y, w, h, 0.0f);
+                if (g.dark > 0.0f)
+                    FillRound(x, y, w, h, g_M.radius, WithAlpha(0xFF000000, g.dark));
+            }
+            else
+                DrawFlatGame(tile, b, GreyShade(g.dark));
+        }
+
+        // The name band: the focused game's, and with Wide or a letter,
+        // every square-on tile's.
+        if (g_look.name == UI_CAROUSEL_NAME_TILE &&
+            (spot || (CarouselSquareOn(g) && (TilesNamed() || HomeTileLettered(tile)))))
+            DrawHomeTileBand(tile, x, y, w, h, false);
+    }
+
+    // The ring round the focused game, once it's at its spot.
+    for (int i = 0; i < g_sceneCount; ++i)
+    {
+        const CarouselGame &g = g_scene[i];
+        if (!CarouselAtSpot(g, view))
+            continue;
+        float x, y, w, h;
+        CarouselFrontRect(g, &x, &y, &w, &h);
+        const float r = g_tileStyle == UI_TILE_BOX ? R(4.0f) : g_M.radius;
+        if (recentsFocused)
+            FocusRing(x, y, w, h, r);
+        else
+            StrokeRound(x - S(4.0f), y - S(4.0f), w + S(8.0f), h + S(8.0f), r > 0.0f ? r + S(4.0f) : 0.0f, S(2.0f),
+                        COL_REMEMBERED);
     }
 }
 
 static void DrawCarouselText(const HomePageView &view)
 {
-    int focusAt = -1;
-    for (int i = 0; i < g_carouselTileCount; ++i)
-        if (focusAt < 0 || g_carouselTiles[i].closeness > g_carouselTiles[focusAt].closeness)
-            focusAt = i;
     const float bandH = LineHeight(0.8f) * 1.2f + S(18.0f);
-    for (int i = 0; i < g_carouselTileCount; ++i)
+    for (int i = 0; i < g_sceneCount; ++i)
     {
-        if (i == focusAt)
+        const CarouselGame &g = g_scene[i];
+        const HomeRecentView &tile = view.recents[g.item];
+        const bool spot = fabsf(g.d) < 0.5f;
+        if (!spot && !CarouselSquareOn(g))
             continue;
-        const CarouselTile &t = g_carouselTiles[i];
-        const HomeRecentView &tile = view.recents[t.item];
-        DrawHomeTileLetter(tile, t.x, t.y, t.w, t.h);
-        if (tile.name != NULL && (TilesNamed() || HomeTileLettered(tile)))
-            TextMid(t.x + S(10.0f), t.y + t.h - bandH * 0.5f + S(4.0f), 0.72f, COL_ON_IMAGE2, tile.name,
-                    ATGFONT_TRUNCATED, t.w - S(20.0f));
-    }
-    if (focusAt >= 0)
-    {
-        const CarouselTile &t = g_carouselTiles[focusAt];
-        DrawHomeTileLetter(view.recents[t.item], t.x, t.y, t.w, t.h);
-        DrawHomeTileBand(view.recents[t.item], t.x, t.y, t.w, t.h, true);
-    }
-}
-
-// ---------------------------------------------------------------------------
-// The NXE carousel
-// ---------------------------------------------------------------------------
-//
-// The focused cover large at the left, the rest going off to the right into
-// the distance: each smaller than the one before, closer to the next, a
-// little higher and darker, standing over its reflection. The one leaving
-// the front slides off the left edge. Tiles are placed by their depth d -
-// 0 at the front, 1 the next - from the same eased position as the default
-// carousel, so it glides the same way.
-
-#define NXE_BASE      1.55f // the tiles' size at the front, against the row's tiles
-#define NXE_POP       0.14f // the front one grown by this much more
-#define NXE_SHRINK    0.13f // how quickly they get smaller with depth
-#define NXE_RISE      0.16f // how far the far ones' middles rise, of the front tile's height
-#define NXE_REFLECT   0.32f // the reflection's height, of the tile's
-#define NXE_MAX_DEPTH 15 // about fifteen on screen, plus the one leaving
-
-static float g_nxeCountY = 0.0f; // where "8 of 28" goes: under the front tile
-
-struct NxeSlot
-{
-    float x, cy, w, h;
-    float dim; // 0 at the front, towards 1 far off
-};
-
-// A tile's scale at depth d, the front one popped.
-static float NxeScale(float d)
-{
-    if (d < 0.0f)
-        d = 0.0f;
-    return (1.0f + NXE_POP * CarouselNear(d)) / (1.0f + NXE_SHRINK * d);
-}
-
-// The left edge of the tile at whole depth i, in front-tile widths from the
-// front's left edge: each step is the tile's width - edge to edge near the
-// front, as NXE has them, overlapping a little further back.
-static float NxeEdge(int i)
-{
-    float x = 0.0f;
-    for (int k = 0; k < i; ++k)
-    {
-        float o = 1.02f - 0.04f * (float)k;
-        if (o < 0.7f)
-            o = 0.7f;
-        x += NxeScale((float)k) * o;
-    }
-    return x;
-}
-
-static NxeSlot NxeSlotAt(float d, float anchor, float baseW, float baseH, float cy0)
-{
-    NxeSlot s;
-    const float scale = NxeScale(d);
-    s.w = baseW * scale;
-    s.h = baseH * scale;
-    const float front = NxeScale(0.0f);
-    s.dim = 1.0f - scale / front;
-    s.cy = cy0 - s.dim * baseH * front * NXE_RISE;
-    if (d >= 0.0f)
-    {
-        const int i = (int)floorf(d);
-        const float t = d - (float)i;
-        const float a = NxeEdge(i), b = NxeEdge(i + 1);
-        s.x = anchor + baseW * (a + (b - a) * t);
-    }
-    else
-    {
-        // Leaving the front: off past the left edge by the time it's a tile
-        // gone.
-        s.x = anchor + d * (anchor + s.w + S(16.0f));
-        s.dim = 0.0f;
-    }
-    return s;
-}
-
-static void LayOutNxeCarousel(const HomePageView &view, const HomeLayout &L)
-{
-    g_carouselTileCount = 0;
-    const int n = view.recentCount;
-    if (n <= 0)
-        return;
-    const float baseW = L.tile * NXE_BASE, baseH = L.tileH * NXE_BASE;
-    const float frontH = baseH * NxeScale(0.0f);
-    // The front tile's foot where the row's foot is, lifted so its
-    // reflection clears the footer.
-    const float foot = L.rowY + L.tileH - frontH * NXE_REFLECT * 0.45f;
-    const float cy0 = foot - frontH * 0.5f;
-    g_nxeCountY = foot + S(14.0f);
-    const float anchor = g_M.safeX;
-    const int k0 = (int)floorf(g_carouselPos);
-    const float frac = g_carouselPos - (float)k0;
-
-    for (int j = 0; j < n && j <= NXE_MAX_DEPTH && g_carouselTileCount < CAROUSEL_MAX_DRAW; ++j)
-    {
-        const float d = (float)j - frac;
-        const NxeSlot s = NxeSlotAt(d, anchor, baseW, baseH, cy0);
-        if (s.x > g_M.screenW)
-            break;
-        CarouselTile &t = g_carouselTiles[g_carouselTileCount++];
-        t.item = WrapIndex(k0 + j, n);
-        t.x = s.x;
-        t.y = s.cy - s.h * 0.5f;
-        t.w = s.w;
-        t.h = s.h;
-        t.closeness = 1.0f - s.dim; // here: how near the front, for the shading
-    }
-}
-
-// A cover's reflection, under its foot: the bottom of the art, flipped,
-// fading out downwards. Only box art - a letter or a stand-in has nothing
-// worth mirroring - and not Wide, whose art is a wallpaper.
-static void DrawNxeReflection(const HomeRecentView &tile, float x, float y, float w, float h, float strength)
-{
-    if (tile.favourites || g_tileStyle == UI_TILE_WIDE)
-        return;
-    D3DTexture *art = BoxArtFor(tile.titleId);
-    if (art == NULL)
-        return;
-    const float rh = h * NXE_REFLECT;
-    const float u0 = g_tileStyle == UI_TILE_PORTRAIT ? (float)COVER_BANNER_W / (float)COVER_SIZE : 0.0f;
-    const float vBottom = h / (g_tileStyle == UI_TILE_PORTRAIT ? TileHeightFor(w) : w); // the art's v at the foot
-    const float vTop = vBottom - (vBottom * NXE_REFLECT);
-    const D3DCOLOR top = WithAlpha(0xFFFFFFFF, 0.30f * strength * ArtFade(art));
-    TextureRound(art, x, y + h + S(2.0f), w, rh, 0.0f, u0, vBottom, 1.0f, vTop, top, 0x00FFFFFF);
-}
-
-// Where the name over the front tile and the count under it sit: the
-// middles of their lines. From the front slot, so they hold still while the
-// row glides.
-static void NxeTextSpots(float *nameMid, float *countMid)
-{
-    const HomeLayout L = LayOutHome();
-    const float frontH = L.tileH * NXE_BASE * NxeScale(0.0f);
-    const float frontTop = g_nxeCountY - S(14.0f) - frontH;
-    *nameMid = frontTop - LineHeight(1.5f) * 0.5f - S(10.0f);
-    *countMid = g_nxeCountY + LineHeight(0.72f) * 0.5f;
-}
-
-static void DrawNxeCarouselQuads(const HomePageView &view, bool recentsFocused, bool overArt)
-{
-    // Over art, a soft shade behind the name and the count, so white text
-    // still reads on a pale wallpaper.
-    if (overArt && view.recentFocus >= 0 && view.recentFocus < view.recentCount)
-    {
-        float nameMid, countMid;
-        NxeTextSpots(&nameMid, &countMid);
-        const char *name = view.recents[view.recentFocus].name;
-        float w = name != NULL ? TextWidth(name, 1.5f, true) : 0.0f;
-        const float most = g_M.screenW - g_M.safeX * 2.0f;
-        if (w > most)
-            w = most;
-        const float lh = LineHeight(1.5f);
-        if (w > 0.0f)
-            ShadowRound(g_M.safeX - S(8.0f), nameMid - lh * 0.4f, w + S(16.0f), lh * 0.8f, lh * 0.4f, S(34.0f),
-                        0x62000000);
-        const float ch = LineHeight(0.72f);
-        ShadowRound(g_M.safeX - S(6.0f), countMid - ch * 0.4f, S(90.0f), ch * 0.8f, ch * 0.4f, S(24.0f), 0x62000000);
-    }
-
-    // Far to near, so each covers the one behind it; the one leaving the
-    // front (first in the list, while the row moves) last of all.
-    for (int pass = 0; pass < 2; ++pass)
-    {
-        for (int i = g_carouselTileCount - 1; i >= 0; --i)
-        {
-            const CarouselTile &t = g_carouselTiles[i];
-            const bool leaving = (i == 0 && t.x < g_M.safeX - S(1.0f));
-            if (leaving != (pass == 1))
-                continue;
-            const HomeRecentView &tile = view.recents[t.item];
-            const float dim = 1.0f - t.closeness;
-            DrawNxeReflection(tile, t.x, t.y, t.w, t.h, 1.0f - dim);
-            if (dim < 0.05f)
-                ShadowRound(t.x, t.y + S(8.0f), t.w, t.h, g_M.radius, S(22.0f), COL_SHADOW);
-            DrawHomeTileArt(tile, t.x, t.y, t.w, t.h);
-            if (dim > 0.0f)
-                FillRound(t.x, t.y, t.w, t.h, g_M.radius, WithAlpha(0xFF000000, dim * 0.75f > 0.55f ? 0.55f : dim * 0.75f));
-            if (t.item == view.recentFocus && !leaving)
-            {
-                if (recentsFocused)
-                    FocusRing(t.x, t.y, t.w, t.h, g_M.radius);
-                else
-                    StrokeRound(t.x - S(4.0f), t.y - S(4.0f), t.w + S(8.0f), t.h + S(8.0f),
-                                g_M.radius > 0.0f ? g_M.radius + S(4.0f) : 0.0f, S(2.0f), COL_REMEMBERED);
-            }
-        }
-    }
-}
-
-// The focused game's name over the front tile, large, and where it is in
-// the list under it - no bands on the tiles.
-static void DrawNxeCarouselText(const HomePageView &view)
-{
-    for (int i = 0; i < g_carouselTileCount; ++i)
-    {
-        const CarouselTile &t = g_carouselTiles[i];
-        if (t.closeness > 0.9f)
-            DrawHomeTileLetter(view.recents[t.item], t.x, t.y, t.w, t.h);
+        float x, y, w, h;
+        CarouselFrontRect(g, &x, &y, &w, &h);
+        if (x > g_M.screenW || x + w < 0.0f)
+            continue;
+        DrawHomeTileLetter(tile, x, y, w, h);
+        if (g_look.name != UI_CAROUSEL_NAME_TILE)
+            continue;
+        if (spot)
+            DrawHomeTileBand(tile, x, y, w, h, true);
+        else if (tile.name != NULL && (TilesNamed() || HomeTileLettered(tile)))
+            TextMid(x + S(10.0f), y + h - bandH * 0.5f + S(4.0f), 0.72f, COL_ON_IMAGE2, tile.name, ATGFONT_TRUNCATED,
+                    w - S(20.0f));
     }
     if (view.recentFocus < 0 || view.recentFocus >= view.recentCount)
         return;
+
+    // The focused game's name, and where it is in the list. The theme's text
+    // colours: over art they're white, and on a plain light Home they still
+    // read.
     const HomeRecentView &focus = view.recents[view.recentFocus];
-
-    // The theme's text colours: over art they're white, and on a plain
-    // light Home they still read.
-    float nameMid, countMid;
-    NxeTextSpots(&nameMid, &countMid);
-    if (focus.name != NULL)
-        TextMid(g_M.safeX, nameMid, 1.5f, COL_TEXT, focus.name, ATGFONT_TRUNCATED, g_M.screenW - g_M.safeX * 2.0f,
-                true);
-
+    float nameMid, countMid, x;
+    DWORD align;
+    CarouselTextSpots(&nameMid, &countMid, &x, &align);
+    if (focus.name != NULL && (g_look.name == UI_CAROUSEL_NAME_ABOVE || g_look.name == UI_CAROUSEL_NAME_BELOW))
+        TextMid(x, nameMid, g_sceneNameScale, COL_TEXT, focus.name, align | ATGFONT_TRUNCATED,
+                g_M.screenW - g_M.safeX * 2.0f, true);
+    if (!g_look.count)
+        return;
     char at[16], of[16], position[64];
     _snprintf(at, sizeof(at), "%d", view.recentFocus + 1);
     at[sizeof(at) - 1] = '\0';
     _snprintf(of, sizeof(of), "%d", view.recentCount);
     of[sizeof(of) - 1] = '\0';
     TrFormat(position, sizeof(position), STR_COUNTER_OF, at, of);
-    TextMid(g_M.safeX, countMid, 0.72f, COL_TEXT2, position, 0, 0.0f, true);
+    TextMid(x, countMid, 0.72f, COL_TEXT2, position, align, 0.0f, true);
+}
+
+// The carousel's debug panel: main.cpp's rows, drawn over everything else
+// on Home.
+static UiTunerRow g_tunerRows[UI_TUNER_ROWS_MAX];
+static int g_tunerCount = 0, g_tunerFocus = 0;
+static bool g_tunerLeft = false;
+static char g_tunerHelp[96] = "";
+
+void UiSetCarouselTuner(const UiTunerRow *rows, int count, int focus, bool onLeft, const char *help)
+{
+    if (count > UI_TUNER_ROWS_MAX)
+        count = UI_TUNER_ROWS_MAX;
+    for (int i = 0; i < count; ++i)
+        g_tunerRows[i] = rows[i];
+    g_tunerCount = count;
+    g_tunerFocus = focus;
+    g_tunerLeft = onLeft;
+    strncpy(g_tunerHelp, help != NULL ? help : "", sizeof(g_tunerHelp) - 1);
+    g_tunerHelp[sizeof(g_tunerHelp) - 1] = '\0';
+}
+
+static void DrawCarouselTuner()
+{
+    if (g_tunerCount <= 0)
+        return;
+    const float scale = 0.72f;
+    const float rowH = LineHeight(scale) + S(8.0f);
+    const float w = S(380.0f), pad = S(16.0f);
+    const float titleH = LineHeight(0.9f) + S(16.0f), helpH = LineHeight(0.6f) + S(16.0f);
+    const float h = titleH + rowH * (float)g_tunerCount + helpH;
+    const float x = g_tunerLeft ? g_M.safeX : g_M.screenW - g_M.safeX - w;
+    const float y = g_M.safeY;
+    ClearClip();
+    FillRound(x, y, w, h, R(10.0f), 0xE0101410);
+    const float rowsTop = y + titleH;
+    FillRound(x + S(6.0f), rowsTop + rowH * (float)g_tunerFocus, w - S(12.0f), rowH, R(6.0f), COL_FOCUS);
+    g_pd3dDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+
+    g_UiFont.Begin();
+    TextMid(x + pad, y + titleH * 0.5f, 0.9f, 0xFFFFFFFF, "Carousel", 0, 0.0f, true);
+    for (int i = 0; i < g_tunerCount; ++i)
+    {
+        const float mid = rowsTop + rowH * ((float)i + 0.5f);
+        const bool on = i == g_tunerFocus;
+        const D3DCOLOR ink = on ? 0xFF000000 : 0xFFFFFFFF;
+        TextMid(x + pad, mid, scale, ink, g_tunerRows[i].label, 0, 0.0f, on);
+        if (g_tunerRows[i].value[0] != '\0')
+        {
+            char shown[40];
+            _snprintf(shown, sizeof(shown), on ? "< %s >" : "%s", g_tunerRows[i].value);
+            shown[sizeof(shown) - 1] = '\0';
+            TextMid(x + w - pad, mid, scale, on ? 0xFF000000 : 0xFFB8C0B8, shown, ATGFONT_RIGHT, 0.0f, on);
+        }
+    }
+    TextMid(x + pad, y + h - helpH * 0.5f, 0.6f, 0xFFB8C0B8, g_tunerHelp, ATGFONT_TRUNCATED, w - pad * 2.0f);
+    g_UiFont.SetBold(false);
+    g_UiFont.SetScaleFactors(1.0f, 1.0f);
+    g_UiFont.End();
 }
 
 void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
@@ -9286,6 +10168,10 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     if (navFocus > navCount - 1) navFocus = navCount - 1;
     if (navFocus < 0) navFocus = 0;
 
+    // Cases' spines need their names drawn before the frame is.
+    if (view.carousel && g_tileStyle == UI_TILE_BOX)
+        BakeSpineLabels(view);
+
     BeginPageFrame();
     const bool showToast = ToastVisibleThisFrame();
 
@@ -9338,16 +10224,8 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     if (view.carousel && view.recentCount > 0)
     {
         StepCarousel(view);
-        if (g_carouselStyle == UI_CAROUSEL_NXE)
-        {
-            LayOutNxeCarousel(view, L);
-            DrawNxeCarouselQuads(view, recentsFocused, !plainLight);
-        }
-        else
-        {
-            LayOutCarousel(view, L);
-            DrawCarouselQuads(view, recentsFocused);
-        }
+        LayOutCarouselScene(view, L);
+        DrawCarouselQuads(view, recentsFocused, !plainLight);
     }
     for (int i = 0; !view.carousel && i < L.across; ++i)
     {
@@ -9373,7 +10251,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     if (growTile && !view.carousel)
     {
         ShadowRound(focusOX, focusOY + S(10.0f), focusS, focusH, g_M.radius, S(26.0f), COL_SHADOW);
-        DrawHomeTileArt(view.recents[focusTile], focusOX, focusOY, focusS, focusH);
+        DrawHomeTileArt(view.recents[focusTile], focusOX, focusOY, focusS, focusH, BOX_TURN * (1.0f - growT));
         DrawHomeTileBand(view.recents[focusTile], focusOX, focusOY, focusS, focusH, false);
         FocusRing(focusOX, focusOY, focusS, focusH, g_M.radius);
     }
@@ -9468,12 +10346,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
 
     // The focused tile's name, on its band - and in Wide, every tile's.
     if (view.carousel)
-    {
-        if (g_carouselStyle == UI_CAROUSEL_NXE)
-            DrawNxeCarouselText(view);
-        else
-            DrawCarouselText(view);
-    }
+        DrawCarouselText(view);
     else if (TilesNamed())
     {
         const float bandH = LineHeight(0.8f) * 1.2f + S(18.0f);
@@ -9510,6 +10383,8 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     g_UiFont.SetBold(false);
     g_UiFont.SetScaleFactors(1.0f, 1.0f);
     g_UiFont.End();
+
+    DrawCarouselTuner();
 
     EndFrame();
 }

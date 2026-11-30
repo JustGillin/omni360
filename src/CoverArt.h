@@ -55,6 +55,15 @@
 #define COVER_BANNER_W 94                            // the banner down its left
 #define COVER_FRONT_W  (COVER_SIZE - COVER_BANNER_W) // the front of the case, beside it
 
+// Which case a game's cover comes in - the banner its tile was given - so a
+// 3D case can be the right plastic.
+#define COVER_CASE_360      0
+#define COVER_CASE_ARCADE   1
+#define COVER_CASE_XBOX     2
+#define COVER_CASE_HOMEBREW 3
+#define COVER_CASE_INDIE    4
+int CoverCaseKind(unsigned long titleId);
+
 // False if the thread couldn't be created; covers then never arrive.
 bool StartCoverArt();
 

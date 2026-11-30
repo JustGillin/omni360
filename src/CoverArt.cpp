@@ -896,6 +896,18 @@ static int BannerFor(unsigned long titleId)
     return BANNER_DISC;
 }
 
+int CoverCaseKind(unsigned long titleId)
+{
+    switch (BannerFor(titleId))
+    {
+    case BANNER_ARCADE:   return COVER_CASE_ARCADE;
+    case BANNER_XBOX:     return COVER_CASE_XBOX;
+    case BANNER_HOMEBREW: return COVER_CASE_HOMEBREW;
+    case BANNER_INDIE:    return COVER_CASE_INDIE;
+    default:              return COVER_CASE_360;
+    }
+}
+
 static void ReleaseBanners()
 {
     for (int i = 0; i < BANNER_COUNT; ++i)
