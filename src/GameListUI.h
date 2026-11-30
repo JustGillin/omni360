@@ -139,6 +139,8 @@ enum UiHomePart
     UI_HOME_PART_NAME,    // the focused game's name, and where it is in the list
     UI_HOME_PART_TEMP,    // the console's temperatures
     UI_HOME_PART_DISC,    // what's in the disc tray
+    UI_HOME_PART_DOWNLOAD, // the download under way
+    UI_HOME_PART_STORAGE, // how full the drive content installs to is
     UI_HOME_PART_COUNT
 };
 
@@ -161,6 +163,17 @@ enum UiHomeOpt
     UI_OPT_NAME_COVER,      // its cover beside the name: 0 none, 1 small, 2 large
     UI_OPT_NAME_SIZE,       // the name: 0 medium, 1 large, 2 huge - the bigger two over two lines
     UI_OPT_NAME_ALIGN,      // 0 left, 1 centre, 2 right - a cover on that side, the text lined up with it
+    UI_OPT_NAME_GENRE,      // a line of details under the name: its genre (or studio): 0 hidden, 1 shown
+    UI_OPT_NAME_YEAR,       // the year it came out
+    UI_OPT_NAME_RATING,     // its rating on Xbox Live
+    UI_OPT_NAME_ACHIEVEMENTS, // how many of its achievements are earned
+    UI_OPT_NAME_SIZE_ON_DRIVE, // how much room it takes
+    UI_OPT_NAME_PLAYED,     // when it was last played
+    UI_OPT_DOWNLOAD_BAR,    // the progress bar: 0 hidden, 1 shown
+    UI_OPT_DOWNLOAD_IDLE,   // with nothing under way: 0 the widget hides, 1 it says so
+    UI_OPT_STORAGE_STYLE,   // 0 a ring, 1 a bar
+    UI_OPT_STORAGE_NAME,    // the drive's name: 0 hidden, 1 shown
+    UI_OPT_STORAGE_TOTAL,   // "of 931 GB": 0 hidden, 1 shown
     UI_OPT_TEMP_SENSORS,    // 0 CPU and GPU, 1 all four, 2 CPU alone
     UI_OPT_TEMP_UNITS,      // 0 Celsius, 1 Fahrenheit
     UI_OPT_DISC_NAME,       // the disc's name beside it: 0 hidden, 1 shown
@@ -541,6 +554,10 @@ struct HomePageView
     const char *tempNames[4];
     int disc;
     const char *discName;
+
+    // The focused game's details, as the game name widget's options ask for
+    // them, in one line; empty for none.
+    const char *nameDetail;
 };
 
 // How many recent tiles fit across, so main.cpp can page by a screenful.

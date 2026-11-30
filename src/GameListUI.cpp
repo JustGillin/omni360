@@ -1318,7 +1318,7 @@ void UiCarouselPreset(int style, UiCarouselLook *look)
         // side, turned towards it, over their reflections.
         l.focusAt = UI_CAROUSEL_AT_CENTRE;
         l.place = 50.0f;
-        l.size = 46.0f;
+        l.size = 25.0f;
         l.focusSize = 130.0f;
         l.focusGap = 25.0f;
         l.rotation = 62.0f;
@@ -1384,7 +1384,14 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     layout->x[UI_HOME_PART_TEMP] = 100.0f;
     layout->x[UI_HOME_PART_DISC] = 0.0f;
     layout->y[UI_HOME_PART_DISC] = 100.0f;
+    layout->x[UI_HOME_PART_DOWNLOAD] = 0.0f;
+    layout->y[UI_HOME_PART_DOWNLOAD] = 90.0f;
+    layout->x[UI_HOME_PART_STORAGE] = 100.0f;
+    layout->y[UI_HOME_PART_STORAGE] = 90.0f;
     layout->hidden[UI_HOME_PART_NAME] = layout->hidden[UI_HOME_PART_TEMP] = layout->hidden[UI_HOME_PART_DISC] = true;
+    layout->hidden[UI_HOME_PART_DOWNLOAD] = layout->hidden[UI_HOME_PART_STORAGE] = true;
+    layout->opt[UI_OPT_DOWNLOAD_BAR] = 1;
+    layout->opt[UI_OPT_STORAGE_NAME] = 1;
     layout->opt[UI_OPT_PROFILE_NAME] = layout->opt[UI_OPT_PROFILE_SCORE] = 1;
     layout->opt[UI_OPT_CLOCK_HELPER] = layout->opt[UI_OPT_CLOCK_BATTERY] = 1;
     layout->opt[UI_OPT_HINTS_PLATE] = 1;
@@ -9635,6 +9642,7 @@ struct HomeNameGeom
     int lines;        // it's over
     float textW, textH;
     float coverW, coverH; // 0 without
+    const char *detail;   // the line of details, or NULL
 };
 
 static const float kHomeNameScales[3] = { 1.2f, 1.8f, 2.4f };
@@ -9676,8 +9684,18 @@ static void HomeNameMeasure(const HomePageView &view, const HomeLayout &L, HomeN
     const float countW = g.count[0] != '\0' ? TextWidth(g.count, 0.72f, true) : 0.0f;
     if (countW > g.textW)
         g.textW = countW;
-    g.textH = g.lines * LineHeight(g.scale) + (g.lines > 0 && g.count[0] != '\0' ? S(4.0f) : 0.0f) +
-              (g.count[0] != '\0' ? LineHeight(0.72f) : 0.0f);
+    g.detail = view.nameDetail != NULL && view.nameDetail[0] != '\0' ? view.nameDetail : NULL;
+    if (g.detail != NULL)
+    {
+        float dw = TextWidth(g.detail, 0.72f);
+        if (dw > most)
+            dw = most;
+        if (dw > g.textW)
+            g.textW = dw;
+    }
+    const int below = (g.detail != NULL ? 1 : 0) + (g.count[0] != '\0' ? 1 : 0);
+    g.textH = g.lines * LineHeight(g.scale) + (g.lines > 0 && below > 0 ? S(4.0f) : 0.0f) +
+              below * LineHeight(0.72f);
 
     // The cover, in the tiles' shape.
     const int cover = HomeOpt(UI_OPT_NAME_COVER);
@@ -9744,6 +9762,65 @@ static const char *HomeDiscText(const HomePageView &view)
     }
 }
 
+// The download under way - the sidebar's preview of it: its name, then its
+// numbers or what it's doing, and a bar.
+static const char *HomeDownloadLine()
+{
+    return g_sidebar.queueNumbers[0] != '\0' ? g_sidebar.queueNumbers : g_sidebar.queueStatus;
+}
+
+static void HomeDownloadSize(float *w, float *h)
+{
+    if (g_sidebar.queueName[0] == '\0')
+    {
+        // Nothing going: gone, or saying so.
+        *w = HomeOpt(UI_OPT_DOWNLOAD_IDLE) ? TextWidth("Nothing downloading", 0.8f) : 0.0f;
+        *h = LineHeight(0.8f);
+        return;
+    }
+    float tw = TextWidth(g_sidebar.queueName, 0.8f, true);
+    const float lw = TextWidth(HomeDownloadLine(), 0.68f);
+    if (lw > tw)
+        tw = lw;
+    *w = tw < S(220.0f) ? S(220.0f) : (tw > S(380.0f) ? S(380.0f) : tw);
+    *h = LineHeight(0.8f) + LineHeight(0.68f) + (HomeOpt(UI_OPT_DOWNLOAD_BAR) ? S(12.0f) : 0.0f);
+}
+
+// The drive content installs to: the sidebar's ring and words, or a bar.
+static float HomeStorageTextW()
+{
+    float w = HomeOpt(UI_OPT_STORAGE_NAME) ? TextWidth(g_sidebar.storageLabel, 0.8f, true) : 0.0f;
+    const float d = TextWidth(g_sidebar.storageDetail, 0.68f);
+    if (d > w)
+        w = d;
+    const float t = HomeOpt(UI_OPT_STORAGE_TOTAL) ? TextWidth(g_sidebar.storageTotal, 0.68f) : 0.0f;
+    return t > w ? t : w;
+}
+
+static float HomeStorageTextH()
+{
+    return (HomeOpt(UI_OPT_STORAGE_NAME) ? LineHeight(0.8f) : 0.0f) + LineHeight(0.68f) +
+           (HomeOpt(UI_OPT_STORAGE_TOTAL) ? LineHeight(0.68f) : 0.0f);
+}
+
+static void HomeStorageSize(float navH, float *w, float *h)
+{
+    *w = 0.0f;
+    *h = navH;
+    if (g_sidebar.storageUsed < 0.0f)
+        return;
+    const float tw = HomeStorageTextW(), th = HomeStorageTextH();
+    if (HomeOpt(UI_OPT_STORAGE_STYLE) == 1)
+    {
+        *w = tw < S(200.0f) ? S(200.0f) : tw;
+        *h = th + S(12.0f);
+        return;
+    }
+    const float ring = navH * 0.85f;
+    *w = ring + S(12.0f) + tw;
+    *h = th > ring ? th : ring;
+}
+
 static void HomePartSize(const HomePageView &view, const HomeLayout &L, int navCount, int part, float *w, float *h)
 {
     *w = 0.0f;
@@ -9781,6 +9858,12 @@ static void HomePartSize(const HomePageView &view, const HomeLayout &L, int navC
             *w += HomeTempItemW(view, which[k]) + (k > 0 ? S(18.0f) : 0.0f);
         break;
     }
+    case UI_HOME_PART_DOWNLOAD:
+        HomeDownloadSize(w, h);
+        break;
+    case UI_HOME_PART_STORAGE:
+        HomeStorageSize(L.navH, w, h);
+        break;
     case UI_HOME_PART_DISC:
     {
         const char *text = HomeDiscText(view);
@@ -9903,6 +9986,34 @@ static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, c
             const float tw = name.w - (g.coverW > 0.0f ? g.coverW + S(24.0f) : 0.0f);
             ShadowRound(tx - S(10.0f), foot - g.textH * 0.9f, tw + S(20.0f), g.textH * 0.8f, g.textH * 0.3f,
                         S(30.0f), 0x62000000);
+        }
+    }
+
+    // The download's bar.
+    const HomePartBox &dl = g_homeParts[UI_HOME_PART_DOWNLOAD];
+    if (dl.shown && g_sidebar.queueName[0] != '\0' && HomeOpt(UI_OPT_DOWNLOAD_BAR))
+    {
+        const float by = dl.cy + dl.h * 0.5f - S(5.0f), bh = S(5.0f);
+        FillRound(dl.x, by, dl.w, bh, bh * 0.5f, COL_TRACK);
+        if (g_sidebar.queueFraction > 0.0f)
+            FillRound(dl.x, by, dl.w * g_sidebar.queueFraction, bh, bh * 0.5f, COL_GREEN);
+    }
+
+    // The drive: a ring, as the sidebar has it, or a bar.
+    const HomePartBox &st = g_homeParts[UI_HOME_PART_STORAGE];
+    if (st.shown)
+    {
+        const float used = g_sidebar.storageUsed > 1.0f ? 1.0f : g_sidebar.storageUsed;
+        if (HomeOpt(UI_OPT_STORAGE_STYLE) == 1)
+        {
+            const float by = st.cy + st.h * 0.5f - S(6.0f), bh = S(6.0f);
+            FillRound(st.x, by, st.w, bh, bh * 0.5f, COL_TRACK);
+            FillRound(st.x, by, st.w * used, bh, bh * 0.5f, COL_GREEN);
+        }
+        else
+        {
+            const float ring = L.navH * 0.85f;
+            DrawRing(st.x + ring * 0.5f, st.cy, ring * 0.5f, ring * 0.18f, used, COL_GREEN, COL_TRACK);
         }
     }
 
@@ -10050,6 +10161,11 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
         }
         if (g.lines > 0)
             y += g.lines * LineHeight(g.scale) + S(4.0f);
+        if (g.detail != NULL)
+        {
+            TextMid(x, y + LineHeight(0.72f) * 0.5f, 0.72f, COL_TEXT2, g.detail, align | ATGFONT_TRUNCATED, g.textW);
+            y += LineHeight(0.72f);
+        }
         if (g.count[0] != '\0')
             TextMid(x, y + LineHeight(0.72f) * 0.5f, 0.72f, COL_TEXT2, g.count, align, 0.0f, true);
     }
@@ -10072,6 +10188,49 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
             TextMid(x + nameW, temp.cy, 1.0f, COL_TEXT, value, 0, 0.0f, true);
             x += HomeTempItemW(view, s) + S(18.0f);
         }
+    }
+
+    // The download: its name over its numbers - green through the PC helper.
+    const HomePartBox &dl = g_homeParts[UI_HOME_PART_DOWNLOAD];
+    if (dl.shown)
+    {
+        const float top = dl.cy - dl.h * 0.5f;
+        if (g_sidebar.queueName[0] == '\0')
+            TextMid(dl.x, dl.cy, 0.8f, COL_TEXT2, "Nothing downloading");
+        else
+        {
+            TextMid(dl.x, top + LineHeight(0.8f) * 0.5f, 0.8f, COL_TEXT, g_sidebar.queueName, ATGFONT_TRUNCATED, dl.w,
+                    true);
+            TextMid(dl.x, top + LineHeight(0.8f) + LineHeight(0.68f) * 0.5f, 0.68f,
+                    g_sidebar.queueViaPc ? COL_GREEN : COL_TEXT2, HomeDownloadLine(), ATGFONT_TRUNCATED, dl.w);
+        }
+    }
+
+    // The drive: its name, its free space, and its size.
+    const HomePartBox &st = g_homeParts[UI_HOME_PART_STORAGE];
+    if (st.shown)
+    {
+        const bool bar = HomeOpt(UI_OPT_STORAGE_STYLE) == 1;
+        const float ring = L.navH * 0.85f;
+        if (!bar)
+        {
+            char pct[16];
+            const float used = g_sidebar.storageUsed > 1.0f ? 1.0f : g_sidebar.storageUsed;
+            _snprintf(pct, sizeof(pct), "%d%%", (int)(used * 100.0f + 0.5f));
+            pct[sizeof(pct) - 1] = '\0';
+            TextMid(st.x + ring * 0.5f, st.cy, 0.5f, COL_TEXT, pct, ATGFONT_CENTER_X, 0.0f, true);
+        }
+        const float tx = bar ? st.x : st.x + ring + S(12.0f);
+        float y = bar ? st.cy - st.h * 0.5f : st.cy - HomeStorageTextH() * 0.5f;
+        if (HomeOpt(UI_OPT_STORAGE_NAME))
+        {
+            TextMid(tx, y + LineHeight(0.8f) * 0.5f, 0.8f, COL_TEXT, g_sidebar.storageLabel, 0, 0.0f, true);
+            y += LineHeight(0.8f);
+        }
+        TextMid(tx, y + LineHeight(0.68f) * 0.5f, 0.68f, COL_TEXT2, g_sidebar.storageDetail);
+        y += LineHeight(0.68f);
+        if (HomeOpt(UI_OPT_STORAGE_TOTAL))
+            TextMid(tx, y + LineHeight(0.68f) * 0.5f, 0.68f, COL_DIM, g_sidebar.storageTotal);
     }
 
     const HomePartBox &disc = g_homeParts[UI_HOME_PART_DISC];
@@ -11023,8 +11182,9 @@ bool UiHomePlaceFree(int part, float x, float y)
     return true;
 }
 
-static const char *const kHomeWidgetNames[UI_WIDGET_COUNT] = { "Profile", "Page buttons", "Clock",       "Button hints",
-                                                                "Game name", "Temperature", "Disc", "Carousel" };
+static const char *const kHomeWidgetNames[UI_WIDGET_COUNT] = { "Profile",   "Page buttons", "Clock",     "Button hints",
+                                                                "Game name", "Temperature",  "Disc",      "Downloads",
+                                                                "Storage",   "Carousel" };
 
 static void DrawHomeEdit()
 {

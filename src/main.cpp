@@ -718,9 +718,10 @@ static void ApplyCarouselLook()
 // (across and down, as percentages) or "home-clock: hidden".
 static const char *const kHomePartKeys[UI_HOME_PART_COUNT] = { "home-profile: ", "home-pages: ", "home-clock: ",
                                                                "home-hints: ",   "home-name: ",  "home-temp: ",
-                                                               "home-disc: " };
+                                                               "home-disc: ",    "home-downloads: ", "home-storage: " };
 static const char *const kHomePartNames[UI_HOME_PART_COUNT] = { "Profile",   "Page buttons", "Clock", "Button hints",
-                                                                "Game name", "Temperature",  "Disc" };
+                                                                "Game name", "Temperature",  "Disc",  "Downloads",
+                                                                "Storage" };
 
 // Each widget's options: what a panel row says, its settings.txt key, and
 // its choices - saved as the choice's words, lower case, dashes for spaces.
@@ -742,6 +743,8 @@ static const char *const kOptUnits[] = { "Celsius", "Fahrenheit" };
 static const char *const kOptCover[] = { "Hidden", "Small", "Large" };
 static const char *const kOptNameSize[] = { "Medium", "Large", "Huge" };
 static const char *const kOptAlign[] = { "Left", "Centre", "Right" };
+static const char *const kOptIdle[] = { "Hide", "Say so" };
+static const char *const kOptStorageStyle[] = { "Ring", "Bar" };
 static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_LAYOUT, "Layout", "home-profile-layout: ", kOptProfileLayout, 2 },
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_PICTURE, "Picture", "home-profile-picture: ", kOptPicture, 2 },
@@ -759,6 +762,17 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_NAME, UI_OPT_NAME_COVER, "Cover", "home-name-cover: ", kOptCover, 3 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_SIZE, "Name size", "home-name-size: ", kOptNameSize, 3 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_ALIGN, "Alignment", "home-name-align: ", kOptAlign, 3 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_GENRE, "Genre", "home-name-genre: ", kOptShown, 2 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_YEAR, "Year", "home-name-year: ", kOptShown, 2 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_RATING, "Rating", "home-name-rating: ", kOptShown, 2 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_ACHIEVEMENTS, "Achievements", "home-name-achievements: ", kOptShown, 2 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_SIZE_ON_DRIVE, "Size", "home-name-size-on-drive: ", kOptShown, 2 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_PLAYED, "Last played", "home-name-played: ", kOptShown, 2 },
+    { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_BAR, "Progress bar", "home-downloads-bar: ", kOptShown, 2 },
+    { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_IDLE, "When idle", "home-downloads-idle: ", kOptIdle, 2 },
+    { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_STYLE, "Style", "home-storage-style: ", kOptStorageStyle, 2 },
+    { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_NAME, "Drive name", "home-storage-name: ", kOptShown, 2 },
+    { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_TOTAL, "Drive size", "home-storage-total: ", kOptShown, 2 },
     { UI_HOME_PART_TEMP, UI_OPT_TEMP_SENSORS, "Show", "home-temp-show: ", kOptSensors, 3 },
     { UI_HOME_PART_TEMP, UI_OPT_TEMP_UNITS, "Units", "home-temp-units: ", kOptUnits, 2 },
     { UI_HOME_PART_DISC, UI_OPT_DISC_NAME, "Disc name", "home-disc-name: ", kOptShown, 2 },
@@ -12571,6 +12585,149 @@ static HomeRecentView &AddHomeTile(HomePageView &view)
     return tile;
 }
 
+// The focused game's details for the game name widget, as its options ask:
+// its genre (or an Original Xbox game's studio), year, rating, achievements,
+// size and when it was last played - those known, in one line.
+static void AppendDetail(char *out, size_t size, const char *piece)
+{
+    if (piece == NULL || piece[0] == '\0')
+        return;
+    if (out[0] != '\0')
+        AppendText(out, size, STORE_MIDDOT, piece);
+    else
+    {
+        strncpy(out, piece, size - 1);
+        out[size - 1] = '\0';
+    }
+}
+
+// When a game was last played, from Recents.txt - read again every few
+// seconds, not every frame.
+static bool LastPlayedOf(unsigned long titleId, FILETIME *when)
+{
+    static RecentGame recents[MAX_RECENTS];
+    static int count = 0;
+    static DWORD readAt = 0;
+    if (readAt == 0 || GetTickCount() - readAt > 5000)
+    {
+        count = LoadRecents(recents, MAX_RECENTS);
+        readAt = GetTickCount();
+    }
+    for (int i = 0; i < count; ++i)
+        if (recents[i].titleId == titleId && (recents[i].playedLow != 0 || recents[i].playedHigh != 0))
+        {
+            when->dwLowDateTime = recents[i].playedLow;
+            when->dwHighDateTime = recents[i].playedHigh;
+            return true;
+        }
+    return false;
+}
+
+static const char *HomeNameDetail(const HomePageView &view, const UiHomeLayout &lay)
+{
+    static char detail[256];
+    detail[0] = '\0';
+    if (lay.hidden[UI_HOME_PART_NAME] || view.recentFocus < 0 || view.recentFocus >= view.recentCount)
+        return detail;
+    const HomeRecentView &tile = view.recents[view.recentFocus];
+    const unsigned long titleId = tile.titleId;
+    if (tile.favourites || tile.app || titleId == 0)
+        return detail;
+
+    StoreGameInfo info;
+    const bool haveInfo = StoreGameInfoOf(titleId, &info);
+    const XboxInfo *xbox = XboxInfoOf(titleId);
+    char piece[64];
+
+    if (lay.opt[UI_OPT_NAME_GENRE])
+    {
+        if (haveInfo && info.genre > 0)
+            AppendDetail(detail, sizeof(detail), StoreGenreName(info.genre));
+        else if (xbox != NULL)
+            AppendDetail(detail, sizeof(detail), xbox->developer);
+    }
+    if (lay.opt[UI_OPT_NAME_YEAR] && xbox != NULL && xbox->year > 0)
+    {
+        _snprintf(piece, sizeof(piece), "%d", xbox->year);
+        piece[sizeof(piece) - 1] = '\0';
+        AppendDetail(detail, sizeof(detail), piece);
+    }
+    if (lay.opt[UI_OPT_NAME_RATING] && haveInfo && info.ratings > 0 && info.stars > 0)
+    {
+        _snprintf(piece, sizeof(piece), "Rated %d.%d", info.stars / 10, info.stars % 10);
+        piece[sizeof(piece) - 1] = '\0';
+        AppendDetail(detail, sizeof(detail), piece);
+    }
+    if (lay.opt[UI_OPT_NAME_ACHIEVEMENTS])
+    {
+        // Read for a game once focus has rested on it a moment, not for every
+        // game the row passes.
+        static unsigned long settled = 0, asked = 0;
+        static DWORD since = 0;
+        if (titleId != settled)
+        {
+            settled = titleId;
+            since = GetTickCount();
+        }
+        else if (asked != titleId && GetTickCount() - since > 500)
+        {
+            RequestAchievements(titleId, g_profileUser >= 0 ? (DWORD)g_profileUser : 0);
+            asked = titleId;
+        }
+        const AchievementInfo *list = NULL;
+        int count = 0;
+        if (AchievementsFor(titleId, &list, &count) == ACHIEVEMENTS_READY && count > 0)
+        {
+            int earned = 0;
+            for (int i = 0; i < count; ++i)
+                earned += AchievementIsEarned(list[i]) ? 1 : 0;
+            _snprintf(piece, sizeof(piece), "%d of %d achievements", earned, count);
+            piece[sizeof(piece) - 1] = '\0';
+            AppendDetail(detail, sizeof(detail), piece);
+        }
+    }
+    if (lay.opt[UI_OPT_NAME_SIZE_ON_DRIVE])
+    {
+        // From the Storage page's last look round the drives, if there's been one.
+        unsigned long long bytes = 0;
+        const StorageSnapshot *snap = StorageSnapshotAcquire();
+        if (snap != NULL)
+        {
+            for (int i = 0; i < snap->titleCount; ++i)
+                if (snap->titles[i].titleId == titleId)
+                    for (int k = 0; k < STORAGE_KIND_COUNT; ++k)
+                        bytes += snap->titles[i].bytes[k];
+            StorageSnapshotRelease(); // only when there was one to hold
+        }
+        if (bytes > 0 && FormatBytes(bytes, piece, sizeof(piece)))
+            AppendDetail(detail, sizeof(detail), piece);
+    }
+    if (lay.opt[UI_OPT_NAME_PLAYED])
+    {
+        FILETIME when;
+        if (LastPlayedOf(titleId, &when))
+        {
+            FILETIME now;
+            GetSystemTimeAsFileTime(&now);
+            const unsigned long long a = ((unsigned long long)when.dwHighDateTime << 32) | when.dwLowDateTime;
+            const unsigned long long b = ((unsigned long long)now.dwHighDateTime << 32) | now.dwLowDateTime;
+            if (b >= a)
+            {
+                const unsigned long long days = (b - a) / (10000000ULL * 60 * 60 * 24);
+                if (days == 0)
+                    _snprintf(piece, sizeof(piece), "Played today");
+                else if (days == 1)
+                    _snprintf(piece, sizeof(piece), "Played yesterday");
+                else
+                    _snprintf(piece, sizeof(piece), "Played %d days ago", (int)days);
+                piece[sizeof(piece) - 1] = '\0';
+                AppendDetail(detail, sizeof(detail), piece);
+            }
+        }
+    }
+    return detail;
+}
+
 static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
 {
     static char clock[16];
@@ -12670,6 +12827,7 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
             view.emptyTitle = Tr(STR_HOME_NO_GAMES);
             view.emptyHint = Tr(STR_HOME_NO_GAMES_HINT);
         }
+        view.nameDetail = HomeNameDetail(view, lay); // the carousel's row, built
         return view;
     }
 
@@ -12712,6 +12870,7 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
         tile.titleId = tile.covers[0];
     }
 
+    view.nameDetail = HomeNameDetail(view, lay); // once the row is built
     return view;
 }
 
