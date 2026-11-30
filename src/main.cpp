@@ -4747,6 +4747,8 @@ static void TunerText(UiTunerRow &row, const char *label, const char *value)
     row.value[sizeof(row.value) - 1] = '\0';
 }
 
+static void FillCarouselRows(UiTunerRow *rows);
+
 // The rows as they stand, to the panel.
 static void PublishTuner()
 {
@@ -4775,6 +4777,15 @@ static void PublishTuner()
                            "Padding: 100% is the TV-safe area, 0% the screen's edge");
         return;
     }
+    FillCarouselRows(rows);
+    TunerText(rows[TUNER_SAVE], save, "");
+    UiSetCarouselTuner(rows, TUNER_ROW_COUNT, g_tunerRow, g_tunerLeft, "Carousel",
+                       "LB/RB move the carousel   X other side   B close");
+}
+
+// The carousel's rows, TUNER_SECTION to TUNER_SAVE.
+static void FillCarouselRows(UiTunerRow *rows)
+{
     UiCarouselLook l;
     UiGetCarouselLook(&l);
     TunerText(rows[TUNER_SECTION], "Section", kTunerSections[g_tunerSection]);
@@ -4795,9 +4806,7 @@ static void PublishTuner()
     TunerText(rows[TUNER_NAME], "Name", kTunerName[l.name]);
     TunerText(rows[TUNER_COUNT], "Count", l.count ? "On" : "Off");
     TunerText(rows[TUNER_TILES], "Tile style", kTunerTiles[TileStyleSetting()]);
-    TunerText(rows[TUNER_SAVE], save, "");
-    UiSetCarouselTuner(rows, TUNER_ROW_COUNT, g_tunerRow, g_tunerLeft, "Carousel",
-                       "LB/RB move the carousel   X other side   B close");
+    TunerText(rows[TUNER_SAVE], "Save (A)", "");
 }
 
 static void OpenTuner()
@@ -4975,6 +4984,308 @@ static void TunerInput(const UiInput &input, int *selected, int count)
         g_tunerSaved = false;
     }
     PublishTuner();
+}
+
+// ---------------------------------------------------------------------------
+// Editing Home
+// ---------------------------------------------------------------------------
+//
+// Home with every widget outlined: the D-pad picks one out, A opens its
+// options in a panel on the far side of the screen, X picks it up to move it
+// between the six slots - left and right along its edge, up and down to the
+// other one - and Y opens the screen's own options, which is also where a
+// hidden widget comes back from. B leaves, asking whether to keep the
+// changes. The numbers underneath are the debug panel's; this is the way in
+// that groups them by what they change.
+
+enum EditPanel
+{
+    EDIT_PANEL_NONE = -1,
+    EDIT_PANEL_SCREEN = UI_WIDGET_COUNT // the others are the widget's own
+};
+
+// The screen panel's rows.
+enum EditScreenRow
+{
+    EDIT_S_PROFILE,
+    EDIT_S_PAGES,
+    EDIT_S_CLOCK,
+    EDIT_S_HINTS,
+    EDIT_S_SPAN_TOP,
+    EDIT_S_SPAN_BOTTOM,
+    EDIT_S_PAD_SIDE,
+    EDIT_S_PAD_EDGE,
+    EDIT_S_ROW_COUNT
+};
+
+// A part's panel's rows.
+enum EditPartRow
+{
+    EDIT_P_POSITION,
+    EDIT_P_SPREAD,
+    EDIT_P_ROW_COUNT
+};
+
+static bool g_editOpen = false;
+static int g_editSel = UI_WIDGET_CAROUSEL;
+static bool g_editHeld = false;
+static int g_editHeldFrom = 0; // the slot it was picked up from
+static int g_editPanel = EDIT_PANEL_NONE;
+static int g_editRow = 0;
+// As it all was before editing, for leaving without saving.
+static UiCarouselLook g_editLook0;
+static UiHomeLayout g_editLayout0;
+static int g_editPreset0 = 0, g_editTiles0 = 0;
+
+static const char *const kEditWidgetNames[UI_WIDGET_COUNT] = { "Profile", "Page buttons", "Clock", "Button hints",
+                                                               "Carousel" };
+
+static int EditPanelRows()
+{
+    if (g_editPanel == EDIT_PANEL_SCREEN)
+        return EDIT_S_ROW_COUNT;
+    if (g_editPanel == UI_WIDGET_CAROUSEL)
+        return TUNER_SAVE - TUNER_PRESET; // the debug panel's carousel rows, from Start from
+    return EDIT_P_ROW_COUNT;
+}
+
+// Whether a widget's edge is spread, as the part panel's row shows it.
+static bool EditEdgeSpread(const UiHomeLayout &lay, int part)
+{
+    return lay.slot[part] >= UI_SLOT_BOTTOM_LEFT ? lay.spanBottom : lay.spanTop;
+}
+
+static void PublishEdit()
+{
+    UiSetHomeEdit(g_editOpen, g_editSel, g_editHeld);
+    if (!g_editOpen || g_editPanel == EDIT_PANEL_NONE)
+    {
+        UiSetCarouselTuner(NULL, 0, 0, false, NULL, NULL);
+        return;
+    }
+    // On the side away from what it changes, so that stays in view.
+    bool onLeft = false;
+    float x, y, w, h, sx, sy, sw, sh;
+    if (g_editPanel < UI_WIDGET_COUNT && UiHomeWidgetRect(g_editPanel, &x, &y, &w, &h) &&
+        UiHomeWidgetRect(UI_WIDGET_CAROUSEL, &sx, &sy, &sw, &sh))
+        onLeft = x + w * 0.5f > sx + sw * 0.5f; // the carousel's room is the screen's width, centred
+    UiHomeLayout lay;
+    UiGetHomeLayout(&lay);
+    UiTunerRow rows[TUNER_ROW_COUNT];
+    if (g_editPanel == EDIT_PANEL_SCREEN)
+    {
+        TunerText(rows[EDIT_S_PROFILE], "Profile", kTunerSlots[lay.slot[UI_HOME_PART_PROFILE]]);
+        TunerText(rows[EDIT_S_PAGES], "Page buttons", kTunerSlots[lay.slot[UI_HOME_PART_PAGES]]);
+        TunerText(rows[EDIT_S_CLOCK], "Clock", kTunerSlots[lay.slot[UI_HOME_PART_CLOCK]]);
+        TunerText(rows[EDIT_S_HINTS], "Button hints", kTunerSlots[lay.slot[UI_HOME_PART_HINTS]]);
+        TunerText(rows[EDIT_S_SPAN_TOP], "Spread across the top", lay.spanTop ? "On" : "Off");
+        TunerText(rows[EDIT_S_SPAN_BOTTOM], "Spread across the bottom", lay.spanBottom ? "On" : "Off");
+        TunerNumber(rows[EDIT_S_PAD_SIDE], "Side padding", lay.padSide, "%");
+        TunerNumber(rows[EDIT_S_PAD_EDGE], "Top and bottom padding", lay.padEdge, "%");
+        UiSetCarouselTuner(rows, EDIT_S_ROW_COUNT, g_editRow, onLeft, "Screen",
+                           "Padding: 100% is the TV-safe area, 0% the screen's edge");
+        return;
+    }
+    if (g_editPanel == UI_WIDGET_CAROUSEL)
+    {
+        FillCarouselRows(rows);
+        UiSetCarouselTuner(rows + TUNER_PRESET, TUNER_SAVE - TUNER_PRESET, g_editRow, onLeft, "Carousel",
+                           "LB/RB move the carousel   B close");
+        return;
+    }
+    TunerText(rows[EDIT_P_POSITION], "Position", kTunerSlots[lay.slot[g_editPanel]]);
+    TunerText(rows[EDIT_P_SPREAD], "Spread its edge", EditEdgeSpread(lay, g_editPanel) ? "On" : "Off");
+    UiSetCarouselTuner(rows, EDIT_P_ROW_COUNT, g_editRow, onLeft, kEditWidgetNames[g_editPanel], "B close");
+}
+
+static void OpenHomeEdit()
+{
+    g_editOpen = true;
+    g_editSel = UI_WIDGET_CAROUSEL;
+    g_editHeld = false;
+    g_editPanel = EDIT_PANEL_NONE;
+    g_editRow = 0;
+    UiGetCarouselLook(&g_editLook0);
+    UiGetHomeLayout(&g_editLayout0);
+    g_editPreset0 = g_tunerPreset = CarouselStyleSetting();
+    g_editTiles0 = TileStyleSetting();
+    PublishEdit();
+}
+
+static void CloseHomeEdit(bool keep)
+{
+    if (keep)
+        SaveTuner();
+    else
+    {
+        UiSetCarouselStyle(g_editPreset0);
+        UiSetCarouselLook(g_editLook0);
+        UiSetHomeLayout(g_editLayout0);
+        if (TileStyleSetting() != g_editTiles0)
+            StepTileStyle(g_editTiles0 - TileStyleSetting());
+    }
+    g_editOpen = false;
+    g_editPanel = EDIT_PANEL_NONE;
+    PublishEdit();
+}
+
+// The nearest widget from the picked one in a direction - the one most
+// nearly straight that way, then nearest.
+static int EditWidgetToward(int from, int dx, int dy)
+{
+    float fx, fy, fw, fh;
+    if (!UiHomeWidgetRect(from, &fx, &fy, &fw, &fh))
+        return from;
+    const float cx = fx + fw * 0.5f, cy = fy + fh * 0.5f;
+    int best = from;
+    float bestScore = 1e9f;
+    for (int i = 0; i < UI_WIDGET_COUNT; ++i)
+    {
+        float x, y, w, h;
+        if (i == from || !UiHomeWidgetRect(i, &x, &y, &w, &h))
+            continue;
+        const float ox = x + w * 0.5f - cx, oy = y + h * 0.5f - cy;
+        const float along = ox * dx + oy * dy, across = fabsf(ox * dy) + fabsf(oy * dx);
+        if (along <= 1.0f)
+            continue;
+        const float score = along + across * 2.0f;
+        if (score < bestScore)
+        {
+            bestScore = score;
+            best = i;
+        }
+    }
+    return best;
+}
+
+// Moves a held part one slot: left and right along its edge, up and down
+// to the other edge.
+static void EditMoveHeld(int dx, int dy)
+{
+    UiHomeLayout lay;
+    UiGetHomeLayout(&lay);
+    int slot = lay.slot[g_editSel];
+    if (slot == UI_SLOT_HIDDEN)
+        slot = UI_SLOT_TOP_CENTRE;
+    int edge = slot / 3, col = slot % 3;
+    col += dx;
+    if (col < 0) col = 0;
+    if (col > 2) col = 2;
+    if (dy < 0) edge = 0;
+    if (dy > 0) edge = 1;
+    lay.slot[g_editSel] = edge * 3 + col;
+    UiSetHomeLayout(lay);
+}
+
+static void EditPanelStep(int step)
+{
+    if (g_editPanel == UI_WIDGET_CAROUSEL)
+    {
+        StepCarouselRow(g_editRow + TUNER_PRESET, step);
+        return;
+    }
+    UiHomeLayout lay;
+    UiGetHomeLayout(&lay);
+    if (g_editPanel == EDIT_PANEL_SCREEN)
+    {
+        switch (g_editRow)
+        {
+        case EDIT_S_PROFILE: StepChoice(&lay.slot[UI_HOME_PART_PROFILE], step, UI_SLOT_COUNT); break;
+        case EDIT_S_PAGES:   StepChoice(&lay.slot[UI_HOME_PART_PAGES], step, UI_SLOT_COUNT); break;
+        case EDIT_S_CLOCK:   StepChoice(&lay.slot[UI_HOME_PART_CLOCK], step, UI_SLOT_COUNT); break;
+        case EDIT_S_HINTS:   StepChoice(&lay.slot[UI_HOME_PART_HINTS], step, UI_SLOT_COUNT); break;
+        case EDIT_S_SPAN_TOP:    lay.spanTop = !lay.spanTop; break;
+        case EDIT_S_SPAN_BOTTOM: lay.spanBottom = !lay.spanBottom; break;
+        case EDIT_S_PAD_SIDE: StepNumber(&lay.padSide, 10.0f * step); break;
+        case EDIT_S_PAD_EDGE: StepNumber(&lay.padEdge, 10.0f * step); break;
+        default: break;
+        }
+    }
+    else if (g_editRow == EDIT_P_POSITION)
+        StepChoice(&lay.slot[g_editPanel], step, UI_SLOT_COUNT);
+    else if (g_editRow == EDIT_P_SPREAD)
+    {
+        if (lay.slot[g_editPanel] >= UI_SLOT_BOTTOM_LEFT)
+            lay.spanBottom = !lay.spanBottom;
+        else
+            lay.spanTop = !lay.spanTop;
+    }
+    UiSetHomeLayout(lay);
+}
+
+// Edit mode's input; *selected is Home's focused game, moved by LB and RB.
+static void HomeEditInput(const UiInput &input, int *selected, int count)
+{
+    const WORD pressed = input.pressed;
+    int dx = 0, dy = 0;
+    if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT) dx = -1;
+    else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT) dx = 1;
+    else if (input.nav == XINPUT_GAMEPAD_DPAD_UP) dy = -1;
+    else if (input.nav == XINPUT_GAMEPAD_DPAD_DOWN) dy = 1;
+
+    if ((pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER)) && count > 0)
+        *selected = (*selected + ((pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER) ? 1 : -1) + count) % count;
+
+    if (g_editPanel != EDIT_PANEL_NONE)
+    {
+        // A panel: up and down its rows, left and right to change one.
+        const int rows = EditPanelRows();
+        if (pressed & (XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_A))
+            g_editPanel = EDIT_PANEL_NONE;
+        else if (dy != 0)
+            g_editRow = (g_editRow + dy + rows) % rows;
+        else if (dx != 0)
+            EditPanelStep(dx);
+    }
+    else if (g_editHeld)
+    {
+        // Held: the D-pad moves it, A or X puts it down, B puts it back.
+        if (pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_X))
+            g_editHeld = false;
+        else if (pressed & XINPUT_GAMEPAD_B)
+        {
+            UiHomeLayout lay;
+            UiGetHomeLayout(&lay);
+            lay.slot[g_editSel] = g_editHeldFrom;
+            UiSetHomeLayout(lay);
+            g_editHeld = false;
+        }
+        else if (dx != 0 || dy != 0)
+            EditMoveHeld(dx, dy);
+    }
+    else if (pressed & XINPUT_GAMEPAD_A)
+    {
+        g_editPanel = g_editSel;
+        g_editRow = 0;
+    }
+    else if (pressed & XINPUT_GAMEPAD_Y)
+    {
+        g_editPanel = EDIT_PANEL_SCREEN;
+        g_editRow = 0;
+    }
+    else if ((pressed & XINPUT_GAMEPAD_X) && g_editSel < UI_HOME_PART_COUNT)
+    {
+        UiHomeLayout lay;
+        UiGetHomeLayout(&lay);
+        g_editHeldFrom = lay.slot[g_editSel];
+        g_editHeld = true;
+    }
+    else if (pressed & XINPUT_GAMEPAD_B)
+    {
+        const char *labels[] = { "Save changes", "Don't save" };
+        const int picked = ShowAlertListExUI("Leave editing?", NULL, labels, NULL, 2, 0, NULL, NULL, false);
+        if (picked >= 0)
+            CloseHomeEdit(picked == 0);
+        ResyncUiInput();
+    }
+    else if (dx != 0 || dy != 0)
+        g_editSel = EditWidgetToward(g_editSel, dx, dy);
+
+    // A widget hidden from its panel: the carousel is picked instead.
+    float x, y, w, h;
+    if (!UiHomeWidgetRect(g_editSel, &x, &y, &w, &h) && g_editPanel != g_editSel && !g_editHeld)
+        g_editSel = UI_WIDGET_CAROUSEL;
+    PublishEdit();
 }
 
 // Left and right on the Home view's row: the next one, saved and used at once.
@@ -16760,6 +17071,16 @@ int main()
         {
             SystemPopupInput(shell, input);
         }
+        else if (shell.page == SHELL_PAGE_HOME && g_editOpen)
+        {
+            const HomePageView home = MakeHomeView(shell, lib);
+            HomeEditInput(input, &shell.homeSelected, home.recentCount);
+        }
+        else if (shell.page == SHELL_PAGE_HOME && (pressed & XINPUT_GAMEPAD_X) &&
+                 UiTriggersHeld() == (UI_TRIGGER_LEFT | UI_TRIGGER_RIGHT))
+        {
+            OpenHomeEdit();
+        }
         else if (shell.page == SHELL_PAGE_HOME && g_tunerOpen)
         {
             const HomePageView home = MakeHomeView(shell, lib);
@@ -17891,6 +18212,26 @@ int main()
                     hintCount = AddHint(hints, hintCount,
                                         PageHintButton(view.recentFocus, HomeRecentsAcross(), view.recentCount),
                                         TrW(STR_PAGE));
+            }
+            // Editing: its own buttons instead.
+            if (g_editOpen)
+            {
+                hintCount = 0;
+                if (g_editPanel != EDIT_PANEL_NONE)
+                    hintCount = AddHint(hints, hintCount, UI_BUTTON_B_SHOWN, L"Close");
+                else if (g_editHeld)
+                {
+                    hintCount = AddHint(hints, hintCount, UI_BUTTON_A_SHOWN, L"Put down");
+                    hintCount = AddHint(hints, hintCount, UI_BUTTON_B_SHOWN, L"Cancel");
+                }
+                else
+                {
+                    hintCount = AddHint(hints, hintCount, UI_BUTTON_A_SHOWN, L"Options");
+                    if (g_editSel < UI_HOME_PART_COUNT)
+                        hintCount = AddHint(hints, hintCount, UI_BUTTON_X, L"Move");
+                    hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, L"Screen");
+                    hintCount = AddHint(hints, hintCount, UI_BUTTON_B_SHOWN, L"Done");
+                }
             }
             if (shell.systemPopup)
                 ShowSystemPopup();

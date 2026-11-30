@@ -167,6 +167,15 @@ void UiGetHomeLayout(UiHomeLayout *layout);
 // nothing to move to.
 bool UiHomePagesShown();
 bool UiHomePagesAtBottom();
+
+// Editing Home: every widget outlined, one picked out - and, while it's
+// being moved, held. The widgets are Home's parts, then the carousel.
+#define UI_WIDGET_CAROUSEL UI_HOME_PART_COUNT
+#define UI_WIDGET_COUNT (UI_HOME_PART_COUNT + 1)
+void UiSetHomeEdit(bool on, int selected, bool held);
+
+// Where a widget was on the last frame drawn; false when it isn't shown.
+bool UiHomeWidgetRect(int widget, float *x, float *y, float *w, float *h);
 void UiSetCarouselLook(const UiCarouselLook &look);
 void UiGetCarouselLook(UiCarouselLook *look);
 
@@ -382,7 +391,8 @@ enum UiButton
     UI_BUTTON_LBRB_PREV, // and with RB dimmed, on the last
     UI_BUTTON_LTRT_NEXT, // the same for LT RT
     UI_BUTTON_LTRT_PREV,
-    UI_BUTTON_A_SHOWN    // A, said even so: what it does isn't on the screen
+    UI_BUTTON_A_SHOWN,   // A, said even so: what it does isn't on the screen
+    UI_BUTTON_B_SHOWN    // and B - editing Home, where they don't pick and go back
 };
 
 // One button hint in the footer. A page's footer leaves out A and B, as the

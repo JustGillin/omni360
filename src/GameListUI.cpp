@@ -3128,6 +3128,7 @@ static int SpriteForButton(UiButton button)
     {
     case UI_BUTTON_A:     return BUTTON_SPRITE_A;
     case UI_BUTTON_A_SHOWN: return BUTTON_SPRITE_A;
+    case UI_BUTTON_B_SHOWN: return BUTTON_SPRITE_B;
     case UI_BUTTON_B:     return BUTTON_SPRITE_B;
     case UI_BUTTON_X:     return BUTTON_SPRITE_X;
     case UI_BUTTON_Y:     return BUTTON_SPRITE_Y;
@@ -9391,6 +9392,8 @@ struct HomePartBox
 static HomePartBox g_homeParts[UI_HOME_PART_COUNT];
 static float g_homeRoomTop = 0.0f, g_homeRoomBottom = 0.0f;
 static float g_homeNavX[HOME_NAV_MAX]; // each page button's left edge
+static float g_homeBandH = 0.0f;       // a part's height, for its outline
+static bool g_homeEdit = false;        // Home being edited
 
 static float HomeProfileWidth(const HomePageView &view, float pic)
 {
@@ -9437,6 +9440,7 @@ static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int n
     // The lines things are centred on: the top's where the page buttons
     // always were, the bottom's where the hints always were.
     const float cyTop = padY + L.navH * 0.5f, cyBottom = g_M.screenH - padY - S(22.0f);
+    g_homeBandH = L.navH;
 
     float widths[UI_HOME_PART_COUNT];
     widths[UI_HOME_PART_PROFILE] = HomeProfileWidth(view, L.navH);
@@ -9528,7 +9532,9 @@ static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int n
 
     // The hints are drawn by EndFrame: moved to their box, or none.
     const HomePartBox &h = g_homeParts[UI_HOME_PART_HINTS];
-    if (!h.shown)
+    if (!h.shown && g_homeEdit)
+        ; // hidden, but editing's own buttons still show, in the footer
+    else if (!h.shown)
         g_floatHintCount = 0;
     else
     {
@@ -10261,6 +10267,91 @@ static void DrawCarouselText(const HomePageView &view)
     TextMid(x, countMid, 0.72f, COL_TEXT2, position, align, 0.0f, true);
 }
 
+// Editing Home: an outline round every widget, the picked one in the focus
+// colour with its name on a tab - green while it's held, to be moved.
+static bool g_homeEditHeld = false;
+static int g_homeEditSel = 0;
+
+void UiSetHomeEdit(bool on, int selected, bool held)
+{
+    g_homeEdit = on;
+    g_homeEditSel = selected;
+    g_homeEditHeld = held;
+}
+
+bool UiHomeWidgetRect(int widget, float *x, float *y, float *w, float *h)
+{
+    if (widget == UI_WIDGET_CAROUSEL)
+    {
+        *x = g_M.safeX;
+        *y = g_homeRoomTop;
+        *w = g_M.screenW - g_M.safeX * 2.0f;
+        *h = g_homeRoomBottom - g_homeRoomTop;
+        return *h > 0.0f;
+    }
+    if (widget < 0 || widget >= UI_HOME_PART_COUNT || !g_homeParts[widget].shown)
+        return false;
+    const HomePartBox &b = g_homeParts[widget];
+    *x = b.x;
+    *w = b.w;
+    *h = g_homeBandH;
+    *y = b.cy - *h * 0.5f;
+    if (widget == UI_HOME_PART_HINTS)
+    {
+        // The plate round them reaches past the first badge and the last label.
+        *x -= S(20.0f);
+        *w += S(40.0f);
+    }
+    return true;
+}
+
+static const char *const kHomeWidgetNames[UI_WIDGET_COUNT] = { "Profile", "Page buttons", "Clock", "Button hints",
+                                                                "Carousel" };
+
+static void DrawHomeEdit()
+{
+    if (!g_homeEdit)
+        return;
+    ClearClip();
+    const float out = S(8.0f);
+    float tabX = 0.0f, tabY = 0.0f, tabW = 0.0f, tabH = 0.0f;
+    const char *tabText = NULL;
+    for (int i = 0; i < UI_WIDGET_COUNT; ++i)
+    {
+        float x, y, w, h;
+        if (!UiHomeWidgetRect(i, &x, &y, &w, &h))
+            continue;
+        x -= out;
+        y -= out;
+        w += out * 2.0f;
+        h += out * 2.0f;
+        if (i != g_homeEditSel)
+        {
+            StrokeRound(x, y, w, h, R(10.0f), S(2.0f), 0x66FFFFFF);
+            continue;
+        }
+        const D3DCOLOR ring = g_homeEditHeld ? COL_GREEN : COL_FOCUS;
+        FillRound(x, y, w, h, R(10.0f), g_homeEditHeld ? 0x2A40C040 : 0x22FFFFFF);
+        StrokeRound(x, y, w, h, R(10.0f), S(4.0f), ring);
+        // The name on a tab at its top left - under it, when it's at the
+        // screen's top.
+        tabText = kHomeWidgetNames[i];
+        tabH = LineHeight(0.7f) + S(10.0f);
+        tabW = TextWidth(tabText, 0.7f, true) + S(24.0f);
+        tabX = x;
+        tabY = (y - tabH - S(4.0f) < 0.0f) ? y + h + S(4.0f) : y - tabH - S(4.0f);
+        FillRound(tabX, tabY, tabW, tabH, tabH * 0.5f, ring);
+    }
+    g_pd3dDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+    if (tabText == NULL)
+        return;
+    g_UiFont.Begin();
+    TextMid(tabX + S(12.0f), tabY + tabH * 0.5f, 0.7f, 0xFF000000, tabText, 0, 0.0f, true);
+    g_UiFont.SetBold(false);
+    g_UiFont.SetScaleFactors(1.0f, 1.0f);
+    g_UiFont.End();
+}
+
 // The carousel's debug panel: main.cpp's rows, drawn over everything else
 // on Home.
 static UiTunerRow g_tunerRows[UI_TUNER_ROWS_MAX];
@@ -10618,6 +10709,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     g_UiFont.SetScaleFactors(1.0f, 1.0f);
     g_UiFont.End();
 
+    DrawHomeEdit();
     DrawCarouselTuner();
 
     EndFrame();
