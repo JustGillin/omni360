@@ -2326,6 +2326,25 @@ static void TextMid(float x, float centerY, float mul, D3DCOLOR color, const cha
     Text(x, TextTopForCenter(centerY, mul * g_M.textScale), mul, color, utf8, flags, maxW, bold);
 }
 
+// Text with a thin outline round its letters - dark round light text, light
+// round dark - so it reads over any picture without a shade behind it. A
+// plain TextMid when outline is false.
+static float ColorLuma(D3DCOLOR c);
+static void TextMidOutline(bool outline, float x, float centerY, float mul, D3DCOLOR color, const char *utf8,
+                           DWORD flags = 0, float maxW = 0.0f, bool bold = false)
+{
+    if (outline && utf8 != NULL)
+    {
+        const D3DCOLOR ink = ColorLuma(color) > 0.5f ? 0xC0505050 : 0xC0C8C8C8; // grey, softer than black or white
+        const float o = 1.5f * g_M.textScale;
+        static const int kAround[8][2] = { { -1, -1 }, { 0, -1 }, { 1, -1 }, { -1, 0 },
+                                           { 1, 0 },   { -1, 1 }, { 0, 1 },  { 1, 1 } };
+        for (int i = 0; i < 8; ++i)
+            TextMid(x + kAround[i][0] * o, centerY + kAround[i][1] * o, mul, ink, utf8, flags, maxW, bold);
+    }
+    TextMid(x, centerY, mul, color, utf8, flags, maxW, bold);
+}
+
 static float TextWidth(const char *utf8, float mul, bool bold = false)
 {
     if (utf8 == NULL || utf8[0] == '\0')
@@ -2929,7 +2948,19 @@ static void DrawFloatingFooter()
     g_UiFont.SetBold(false);
     g_UiFont.SetScaleFactors(labelScale, labelScale);
     for (int i = 0; i < count; ++i)
+    {
+        // With no plate under them, outlined, so they read over anything.
+        if (!plate)
+        {
+            const float o = 1.5f * g_M.textScale;
+            static const int kAround[8][2] = { { -1, -1 }, { 0, -1 }, { 1, -1 }, { -1, 0 },
+                                               { 1, 0 },   { -1, 1 }, { 0, 1 },  { 1, 1 } };
+            for (int k = 0; k < 8; ++k)
+                g_UiFont.DrawText(hints[i].labelX + dx + kAround[k][0] * o,
+                                  TextTopForCenter(cy, labelScale) + kAround[k][1] * o, 0xC0505050, hints[i].label);
+        }
         g_UiFont.DrawText(hints[i].labelX + dx, TextTopForCenter(cy, labelScale), 0xFFFFFFFF, hints[i].label);
+    }
     g_UiFont.SetScaleFactors(1.0f, 1.0f);
     g_UiFont.End();
 }
@@ -4482,6 +4513,8 @@ struct TileLogo
     D3DTexture *texture;
     float width, height;
     unsigned long lastUsed; // g_storeFrame
+    unsigned long drawnFrame; // when it was last drawn, to fade it in again after a time out of view
+    double shownAt;           // when it last came into view
 };
 static TileLogo g_tileLogos[MAX_TILE_LOGOS];
 static int g_tileLogoCount = 0;
@@ -4540,6 +4573,8 @@ static void TakeTileLogo(const StoreArtData &data)
     g_tileLogos[slot].width = (float)data.width;
     g_tileLogos[slot].height = (float)data.height;
     g_tileLogos[slot].lastUsed = g_storeFrame;
+    g_tileLogos[slot].drawnFrame = 0;
+    g_tileLogos[slot].shownAt = 0.0;
     NoteArtArrived(texture);
 }
 
@@ -5886,35 +5921,38 @@ static void DrawBoxTile(unsigned long titleId, D3DTexture *boxArt, const Icon *i
 // round each card it draws; showR <= showL when all of it does.
 static float g_cardShowL = 0.0f, g_cardShowR = 0.0f;
 
+#define CARD_LOGO_FADE_MS 260.0
+
 static bool DrawCardLogo(unsigned long titleId, float x, float y, float w, float h, float fullH)
 {
     AskTileLogo(titleId);
-    const TileLogo *logo = TileLogoFor(titleId);
-    if (logo == NULL)
+    const TileLogo *found = TileLogoFor(titleId);
+    if (found == NULL)
         return false;
-    const float fade = ArtFade(logo->texture);
+    TileLogo *logo = const_cast<TileLogo *>(found);
+
+    // Faded in as it comes into view - not drawn last frame - not just when
+    // it first arrives.
+    if (logo->drawnFrame + 1 < g_storeFrame)
+        logo->shownAt = TimerMs();
+    logo->drawnFrame = g_storeFrame;
+    float t = (float)((TimerMs() - logo->shownAt) / CARD_LOGO_FADE_MS);
+    if (t > 1.0f)
+        t = 1.0f;
+    const float fade = ArtFade(logo->texture) * (1.0f - (1.0f - t) * (1.0f - t));
+
+    // In the lower left, as big as fits most of the width and a third of the
+    // height - the same wherever the card is; the cards in front of it cover
+    // what they cover.
     const float pad = fullH * 0.08f;
-    // Covered in part: the logo keeps to what shows, against its outer edge.
-    float showL = x, showR = x + w;
-    if (g_cardShowR > g_cardShowL)
-    {
-        showL = g_cardShowL > x ? g_cardShowL : x;
-        showR = g_cardShowR < x + w ? g_cardShowR : x + w;
-    }
-    float boxW = w * 0.62f; // at most what a whole card has, less if less shows
-    if ((showR - showL) - pad * 2.0f < boxW)
-        boxW = (showR - showL) - pad * 2.0f;
-    const float boxH = fullH * 0.34f;
-    if (boxW < S(24.0f))
-        return true; // too little showing for a logo
+    const float boxW = w * 0.62f, boxH = fullH * 0.34f;
     float lw = boxW, lh = boxW * logo->height / logo->width;
     if (lh > boxH)
     {
         lh = boxH;
         lw = boxH * logo->width / logo->height;
     }
-    const bool right = showL > x + 1.0f; // the left's covered: the logo at the right
-    const float lx = right ? showR - pad - lw : showL + pad, ly = y + fullH - pad - lh;
+    const float lx = x + pad, ly = y + fullH - pad - lh;
     if (ly + lh > y + h + 0.5f)
         return true; // cut off in the peeking row: it'd be half a logo
     ShadowRound(lx - S(6.0f), ly - S(4.0f), lw + S(12.0f), lh + S(8.0f), lh * 0.3f, S(26.0f),
@@ -10418,13 +10456,7 @@ static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, c
             ShadowRound(cx, foot - g.coverH + S(8.0f), g.coverW, g.coverH, g_M.radius, S(22.0f), COL_SHADOW);
             DrawHomeTileArt(view.recents[view.recentFocus], cx, foot - g.coverH, g.coverW, g.coverH, 0.0f);
         }
-        if (!plainLight && g.textH > 0.0f)
-        {
-            const float tx = (g.coverW > 0.0f && !onRight) ? name.x + g.coverW + S(24.0f) : name.x;
-            const float tw = name.w - (g.coverW > 0.0f ? g.coverW + S(24.0f) : 0.0f);
-            ShadowRound(tx - S(10.0f), foot - g.textH * 0.9f, tw + S(20.0f), g.textH * 0.8f, g.textH * 0.3f,
-                        S(30.0f), 0x62000000);
-        }
+        // Its text is outlined over art, in the text pass - no shade here.
     }
 
     // The download's bar.
@@ -10582,8 +10614,8 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
         }
         float y = nameBox.cy + nameBox.h * 0.5f - g.textH;
         if (g.lines == 1 && HomeOpt(UI_OPT_NAME_SIZE) == 0)
-            TextMid(x, y + LineHeight(g.scale) * 0.5f, g.scale, COL_TEXT, g.name, align | ATGFONT_TRUNCATED, g.textW,
-                    true);
+            TextMidOutline(!plainLight, x, y + LineHeight(g.scale) * 0.5f, g.scale, COL_TEXT, g.name,
+                           align | ATGFONT_TRUNCATED, g.textW, true);
         else if (g.lines > 0)
         {
             const WrapLayout &w = LayOutWrap(g.name, HomeNameMaxW(HomeOpt(UI_OPT_NAME_SIZE)), g.scale, true, 2);
@@ -10593,19 +10625,21 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
                 memcpy(line, g.name + w.start[i], w.len[i]);
                 line[w.len[i]] = '\0';
                 const bool more = w.more && i == w.count - 1;
-                TextMid(x, y + LineHeight(g.scale) * ((float)i + 0.5f), g.scale, COL_TEXT, line,
-                        align | (more ? ATGFONT_TRUNCATED : 0), more ? g.textW : 0.0f, true);
+                TextMidOutline(!plainLight, x, y + LineHeight(g.scale) * ((float)i + 0.5f), g.scale, COL_TEXT, line,
+                               align | (more ? ATGFONT_TRUNCATED : 0), more ? g.textW : 0.0f, true);
             }
         }
         if (g.lines > 0)
             y += g.lines * LineHeight(g.scale) + S(4.0f);
         if (g.detail != NULL)
         {
-            TextMid(x, y + LineHeight(0.72f) * 0.5f, 0.72f, COL_TEXT2, g.detail, align | ATGFONT_TRUNCATED, g.textW);
+            TextMidOutline(!plainLight, x, y + LineHeight(0.72f) * 0.5f, 0.72f, COL_TEXT2, g.detail,
+                           align | ATGFONT_TRUNCATED, g.textW);
             y += LineHeight(0.72f);
         }
         if (g.count[0] != '\0')
-            TextMid(x, y + LineHeight(0.72f) * 0.5f, 0.72f, COL_TEXT2, g.count, align, 0.0f, true);
+            TextMidOutline(!plainLight, x, y + LineHeight(0.72f) * 0.5f, 0.72f, COL_TEXT2, g.count, align, 0.0f,
+                           true);
     }
 
     // The temperatures, each a name and a reading.
@@ -11341,31 +11375,13 @@ static D3DCOLOR CarouselFocusColor()
     return g_look.focusColor == 1 ? COL_GREEN : COL_FOCUS;
 }
 
+static bool g_carouselOverArt = false; // this frame's: the name and count outlined
+
 static void DrawCarouselQuads(const HomePageView &view, bool recentsFocused, bool overArt)
 {
-    // Over art, a soft shade behind a name and count off the tiles, so white
-    // text still reads on a pale wallpaper.
-    if (overArt && (g_look.name == UI_CAROUSEL_NAME_ABOVE || g_look.name == UI_CAROUSEL_NAME_BELOW || g_look.count) &&
-        view.recentFocus >= 0 && view.recentFocus < view.recentCount)
-    {
-        float nameMid, countMid, x;
-        DWORD align;
-        CarouselTextSpots(&nameMid, &countMid, &x, &align);
-        const char *name = view.recents[view.recentFocus].name;
-        const bool named = g_look.name == UI_CAROUSEL_NAME_ABOVE || g_look.name == UI_CAROUSEL_NAME_BELOW;
-        float w = (named && name != NULL) ? TextWidth(name, g_sceneNameScale, true) : 0.0f;
-        const float most = g_M.screenW - g_M.safeX * 2.0f;
-        if (w > most)
-            w = most;
-        const float cw = S(90.0f);
-        const float lh = LineHeight(g_sceneNameScale), ch = LineHeight(0.72f);
-        const float nx = align == ATGFONT_CENTER_X ? x - w * 0.5f : (align == ATGFONT_RIGHT ? x - w : x);
-        const float cx = align == ATGFONT_CENTER_X ? x - cw * 0.5f : (align == ATGFONT_RIGHT ? x - cw : x);
-        if (w > 0.0f)
-            ShadowRound(nx - S(8.0f), nameMid - lh * 0.4f, w + S(16.0f), lh * 0.8f, lh * 0.4f, S(34.0f), 0x62000000);
-        if (g_look.count)
-            ShadowRound(cx - S(6.0f), countMid - ch * 0.4f, cw + S(12.0f), ch * 0.8f, ch * 0.4f, S(24.0f), 0x62000000);
-    }
+    // Over art, the name and count off the tiles are outlined (in the text
+    // pass), so white text reads on a pale wallpaper.
+    g_carouselOverArt = overArt;
 
     // The reflections, all under the games.
     if (g_look.reflection > 0.0f)
@@ -11530,7 +11546,7 @@ static void DrawCarouselText(const HomePageView &view)
     DWORD align;
     CarouselTextSpots(&nameMid, &countMid, &x, &align);
     if (focus.name != NULL && (g_look.name == UI_CAROUSEL_NAME_ABOVE || g_look.name == UI_CAROUSEL_NAME_BELOW))
-        TextMid(x, nameMid, g_sceneNameScale, COL_TEXT, focus.name, align | ATGFONT_TRUNCATED,
+        TextMidOutline(g_carouselOverArt, x, nameMid, g_sceneNameScale, COL_TEXT, focus.name, align | ATGFONT_TRUNCATED,
                 g_M.screenW - g_M.safeX * 2.0f, true);
     if (!g_look.count)
         return;
@@ -11540,7 +11556,7 @@ static void DrawCarouselText(const HomePageView &view)
     _snprintf(of, sizeof(of), "%d", view.recentCount);
     of[sizeof(of) - 1] = '\0';
     TrFormat(position, sizeof(position), STR_COUNTER_OF, at, of);
-    TextMid(x, countMid, 0.72f, COL_TEXT2, position, align, 0.0f, true);
+    TextMidOutline(g_carouselOverArt, x, countMid, 0.72f, COL_TEXT2, position, align, 0.0f, true);
 }
 
 // Editing Home: an outline round every widget, the picked one in the focus
