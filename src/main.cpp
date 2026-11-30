@@ -713,6 +713,30 @@ static void ApplyCarouselLook()
     UiSetCarouselLook(look);
 }
 
+// Where the parts round Home's edges go: the default layout, with any of
+// them set in settings.txt over it - "home-clock: bottom-left" and so on.
+static const char *const kHomePartKeys[UI_HOME_PART_COUNT] = { "home-profile: ", "home-pages: ", "home-clock: ",
+                                                               "home-hints: " };
+static const char *const kHomeSlotNames[UI_SLOT_COUNT] = { "top-left",    "top-centre",    "top-right", "bottom-left",
+                                                           "bottom-centre", "bottom-right", "hidden" };
+
+static void ApplyHomeLayout()
+{
+    UiHomeLayout lay;
+    UiHomeLayoutDefault(&lay);
+    static const char *const onOff[] = { "off", "on" };
+    for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
+        ReadCarouselChoice(kHomePartKeys[i], kHomeSlotNames, UI_SLOT_COUNT, &lay.slot[i]);
+    int spanTop = lay.spanTop ? 1 : 0, spanBottom = lay.spanBottom ? 1 : 0;
+    ReadCarouselChoice("home-span-top: ", onOff, 2, &spanTop);
+    ReadCarouselChoice("home-span-bottom: ", onOff, 2, &spanBottom);
+    lay.spanTop = spanTop != 0;
+    lay.spanBottom = spanBottom != 0;
+    ReadCarouselNumber("home-pad-side: ", &lay.padSide);
+    ReadCarouselNumber("home-pad-edge: ", &lay.padEdge);
+    UiSetHomeLayout(lay);
+}
+
 // What's behind Home, as UI_HOME_BG_*. The game's wallpaper unless set -
 // or, from before there were three, unless the wallpaper was turned off.
 static const char *const kHomeBackgroundNames[UI_HOME_BG_COUNT] = { "game", "theme", "custom" };
@@ -4641,8 +4665,17 @@ static void StepTileStyle(int step)
 // the carousel-* keys. It's how the theme's carousel options are being
 // tried out; the theme editor will grow from it.
 
+enum TunerSection
+{
+    TUNER_SECTION_CAROUSEL,
+    TUNER_SECTION_LAYOUT,
+    TUNER_SECTION_COUNT
+};
+
+// The carousel's rows; row 0 of every section is the section itself.
 enum TunerRow
 {
+    TUNER_SECTION,
     TUNER_PRESET,
     TUNER_FOCUS,
     TUNER_PLACE,
@@ -4664,16 +4697,41 @@ enum TunerRow
     TUNER_ROW_COUNT
 };
 
+// The layout's.
+enum TunerLayoutRow
+{
+    TUNER_L_SECTION,
+    TUNER_L_PROFILE,
+    TUNER_L_PAGES,
+    TUNER_L_CLOCK,
+    TUNER_L_HINTS,
+    TUNER_L_SPAN_TOP,
+    TUNER_L_SPAN_BOTTOM,
+    TUNER_L_PAD_SIDE,
+    TUNER_L_PAD_EDGE,
+    TUNER_L_SAVE,
+    TUNER_L_ROW_COUNT
+};
+
 static bool g_tunerOpen = false;
+static int g_tunerSection = TUNER_SECTION_CAROUSEL;
 static int g_tunerRow = 0;
 static int g_tunerPreset = 0;
 static bool g_tunerLeft = false;
 static bool g_tunerSaved = false;
 
+static const char *const kTunerSections[] = { "Carousel", "Layout" };
 static const char *const kTunerAt[] = { "Left", "Centre", "Right" };
 static const char *const kTunerName[] = { "On the tile", "Above", "Below", "Hidden" };
 static const char *const kTunerPresets[] = { "Default", "NXE", "Coverflow" };
 static const char *const kTunerTiles[] = { "Square", "Portrait", "Wide", "Box" };
+static const char *const kTunerSlots[UI_SLOT_COUNT] = { "Top left",    "Top centre",    "Top right", "Bottom left",
+                                                        "Bottom centre", "Bottom right", "Hidden" };
+
+static int TunerRowCount()
+{
+    return g_tunerSection == TUNER_SECTION_LAYOUT ? TUNER_L_ROW_COUNT : TUNER_ROW_COUNT;
+}
 
 static void TunerNumber(UiTunerRow &row, const char *label, float value, const char *unit)
 {
@@ -4694,12 +4752,32 @@ static void PublishTuner()
 {
     if (!g_tunerOpen)
     {
-        UiSetCarouselTuner(NULL, 0, 0, false, NULL);
+        UiSetCarouselTuner(NULL, 0, 0, false, NULL, NULL);
+        return;
+    }
+    UiTunerRow rows[TUNER_ROW_COUNT];
+    const char *save = g_tunerSaved ? "Saved" : "Save (A)";
+    if (g_tunerSection == TUNER_SECTION_LAYOUT)
+    {
+        UiHomeLayout lay;
+        UiGetHomeLayout(&lay);
+        TunerText(rows[TUNER_L_SECTION], "Section", kTunerSections[g_tunerSection]);
+        TunerText(rows[TUNER_L_PROFILE], "Profile", kTunerSlots[lay.slot[UI_HOME_PART_PROFILE]]);
+        TunerText(rows[TUNER_L_PAGES], "Page buttons", kTunerSlots[lay.slot[UI_HOME_PART_PAGES]]);
+        TunerText(rows[TUNER_L_CLOCK], "Clock", kTunerSlots[lay.slot[UI_HOME_PART_CLOCK]]);
+        TunerText(rows[TUNER_L_HINTS], "Button hints", kTunerSlots[lay.slot[UI_HOME_PART_HINTS]]);
+        TunerText(rows[TUNER_L_SPAN_TOP], "Spread across the top", lay.spanTop ? "On" : "Off");
+        TunerText(rows[TUNER_L_SPAN_BOTTOM], "Spread across the bottom", lay.spanBottom ? "On" : "Off");
+        TunerNumber(rows[TUNER_L_PAD_SIDE], "Side padding", lay.padSide, "%");
+        TunerNumber(rows[TUNER_L_PAD_EDGE], "Top and bottom padding", lay.padEdge, "%");
+        TunerText(rows[TUNER_L_SAVE], save, "");
+        UiSetCarouselTuner(rows, TUNER_L_ROW_COUNT, g_tunerRow, g_tunerLeft, "Home layout",
+                           "Padding: 100% is the TV-safe area, 0% the screen's edge");
         return;
     }
     UiCarouselLook l;
     UiGetCarouselLook(&l);
-    UiTunerRow rows[TUNER_ROW_COUNT];
+    TunerText(rows[TUNER_SECTION], "Section", kTunerSections[g_tunerSection]);
     TunerText(rows[TUNER_PRESET], "Start from", kTunerPresets[g_tunerPreset]);
     TunerText(rows[TUNER_FOCUS], "Focus position", kTunerAt[l.focusAt]);
     TunerNumber(rows[TUNER_PLACE], "Vertical position", l.place, "%");
@@ -4717,8 +4795,8 @@ static void PublishTuner()
     TunerText(rows[TUNER_NAME], "Name", kTunerName[l.name]);
     TunerText(rows[TUNER_COUNT], "Count", l.count ? "On" : "Off");
     TunerText(rows[TUNER_TILES], "Tile style", kTunerTiles[TileStyleSetting()]);
-    TunerText(rows[TUNER_SAVE], g_tunerSaved ? "Saved" : "Save (A)", "");
-    UiSetCarouselTuner(rows, TUNER_ROW_COUNT, g_tunerRow, g_tunerLeft,
+    TunerText(rows[TUNER_SAVE], save, "");
+    UiSetCarouselTuner(rows, TUNER_ROW_COUNT, g_tunerRow, g_tunerLeft, "Carousel",
                        "LB/RB move the carousel   X other side   B close");
 }
 
@@ -4741,8 +4819,8 @@ static void StepNumber(float *value, float step)
     *value = floorf((*value + step) / step + 0.5f) * step; // stays on the step
 }
 
-// Writes the look to settings.txt: the style it started from and each
-// number over it.
+// Writes the look and the layout to settings.txt: the style the carousel
+// started from and each number over it, and where each part of Home goes.
 static void SaveTuner()
 {
     UiCarouselLook l;
@@ -4775,12 +4853,84 @@ static void SaveTuner()
     ok = SetSettingsValue("carousel-peek: ", l.peek ? "on" : "off") && ok;
     ok = SetSettingsValue("carousel-name: ", name[l.name]) && ok;
     ok = SetSettingsValue("carousel-count: ", l.count ? "on" : "off") && ok;
+
+    UiHomeLayout lay;
+    UiGetHomeLayout(&lay);
+    for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
+        ok = SetSettingsValue(kHomePartKeys[i], kHomeSlotNames[lay.slot[i]]) && ok;
+    ok = SetSettingsValue("home-span-top: ", lay.spanTop ? "on" : "off") && ok;
+    ok = SetSettingsValue("home-span-bottom: ", lay.spanBottom ? "on" : "off") && ok;
+    _snprintf(text, sizeof(text), "%d", (int)floorf(lay.padSide + 0.5f));
+    text[sizeof(text) - 1] = '\0';
+    ok = SetSettingsValue("home-pad-side: ", text) && ok;
+    _snprintf(text, sizeof(text), "%d", (int)floorf(lay.padEdge + 0.5f));
+    text[sizeof(text) - 1] = '\0';
+    ok = SetSettingsValue("home-pad-edge: ", text) && ok;
+
     if (!ok)
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
     UiSetCarouselStyle(g_tunerPreset);
     UiSetCarouselLook(l);
     g_tunerSaved = ok;
-    dprintf("Carousel look saved\n");
+    dprintf("Carousel look and Home layout saved\n");
+}
+
+// A layout row's change.
+static void StepLayoutRow(int row, int step)
+{
+    UiHomeLayout lay;
+    UiGetHomeLayout(&lay);
+    switch (row)
+    {
+    case TUNER_L_PROFILE: StepChoice(&lay.slot[UI_HOME_PART_PROFILE], step, UI_SLOT_COUNT); break;
+    case TUNER_L_PAGES:   StepChoice(&lay.slot[UI_HOME_PART_PAGES], step, UI_SLOT_COUNT); break;
+    case TUNER_L_CLOCK:   StepChoice(&lay.slot[UI_HOME_PART_CLOCK], step, UI_SLOT_COUNT); break;
+    case TUNER_L_HINTS:   StepChoice(&lay.slot[UI_HOME_PART_HINTS], step, UI_SLOT_COUNT); break;
+    case TUNER_L_SPAN_TOP:    lay.spanTop = !lay.spanTop; break;
+    case TUNER_L_SPAN_BOTTOM: lay.spanBottom = !lay.spanBottom; break;
+    case TUNER_L_PAD_SIDE: StepNumber(&lay.padSide, 10.0f * step); break;
+    case TUNER_L_PAD_EDGE: StepNumber(&lay.padEdge, 10.0f * step); break;
+    default: break;
+    }
+    UiSetHomeLayout(lay);
+}
+
+// A carousel row's change.
+static void StepCarouselRow(int row, int step)
+{
+    UiCarouselLook l;
+    UiGetCarouselLook(&l);
+    int on;
+    switch (row)
+    {
+    case TUNER_PRESET:
+        StepChoice(&g_tunerPreset, step, UI_CAROUSEL_STYLE_COUNT);
+        UiCarouselPreset(g_tunerPreset, &l);
+        break;
+    case TUNER_FOCUS:       StepChoice(&l.focusAt, step, 3); break;
+    case TUNER_PLACE:       StepNumber(&l.place, 5.0f * step); break;
+    case TUNER_SIZE:        StepNumber(&l.size, 1.0f * step); break;
+    case TUNER_FOCUS_SIZE:  StepNumber(&l.focusSize, 5.0f * step); break;
+    case TUNER_ALIGN:       StepNumber(&l.align, 5.0f * step); break;
+    case TUNER_FOCUS_GAP:   StepNumber(&l.focusGap, 5.0f * step); break;
+    case TUNER_ROTATION:    StepNumber(&l.rotation, 2.0f * step); break;
+    case TUNER_DEPTH:       StepNumber(&l.depth, 5.0f * step); break;
+    case TUNER_SPACING:     StepNumber(&l.spacing, 5.0f * step); break;
+    case TUNER_PERSPECTIVE: StepNumber(&l.perspective, 5.0f * step); break;
+    case TUNER_FADE:        StepNumber(&l.fade, 5.0f * step); break;
+    case TUNER_REFLECTION:  StepNumber(&l.reflection, 5.0f * step); break;
+    case TUNER_PEEK:        l.peek = !l.peek; break;
+    case TUNER_NAME:        StepChoice(&l.name, step, 4); break;
+    case TUNER_COUNT:       l.count = !l.count; break;
+    case TUNER_TILES:
+        on = TileStyleSetting();
+        StepChoice(&on, step, UI_TILE_STYLE_COUNT);
+        StepTileStyle(on - TileStyleSetting());
+        break;
+    default:
+        break;
+    }
+    UiSetCarouselLook(l);
 }
 
 // The panel's input, while it's open; *selected is Home's focused game,
@@ -4798,53 +4948,30 @@ static void TunerInput(const UiInput &input, int *selected, int count)
         g_tunerLeft = !g_tunerLeft;
     if ((pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER)) && count > 0)
         *selected = (*selected + ((pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER) ? 1 : -1) + count) % count;
+    const int rows = TunerRowCount();
     if (input.nav == XINPUT_GAMEPAD_DPAD_UP)
-        g_tunerRow = (g_tunerRow + TUNER_ROW_COUNT - 1) % TUNER_ROW_COUNT;
+        g_tunerRow = (g_tunerRow + rows - 1) % rows;
     else if (input.nav == XINPUT_GAMEPAD_DPAD_DOWN)
-        g_tunerRow = (g_tunerRow + 1) % TUNER_ROW_COUNT;
+        g_tunerRow = (g_tunerRow + 1) % rows;
 
     int step = 0;
     if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT)
         step = -1;
     else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT)
         step = 1;
-    if ((pressed & XINPUT_GAMEPAD_A) && g_tunerRow == TUNER_SAVE)
+    const int saveRow = g_tunerSection == TUNER_SECTION_LAYOUT ? TUNER_L_SAVE : TUNER_SAVE;
+    if ((pressed & XINPUT_GAMEPAD_A) && g_tunerRow == saveRow)
         SaveTuner();
+    else if (step != 0 && g_tunerRow == 0)
+    {
+        StepChoice(&g_tunerSection, step, TUNER_SECTION_COUNT);
+    }
     else if (step != 0)
     {
-        UiCarouselLook l;
-        UiGetCarouselLook(&l);
-        int on;
-        switch (g_tunerRow)
-        {
-        case TUNER_PRESET:
-            StepChoice(&g_tunerPreset, step, UI_CAROUSEL_STYLE_COUNT);
-            UiCarouselPreset(g_tunerPreset, &l);
-            break;
-        case TUNER_FOCUS:       StepChoice(&l.focusAt, step, 3); break;
-        case TUNER_PLACE:       StepNumber(&l.place, 5.0f * step); break;
-        case TUNER_ALIGN:       StepNumber(&l.align, 5.0f * step); break;
-        case TUNER_SIZE:        StepNumber(&l.size, 1.0f * step); break;
-        case TUNER_FOCUS_SIZE:  StepNumber(&l.focusSize, 5.0f * step); break;
-        case TUNER_FOCUS_GAP:   StepNumber(&l.focusGap, 5.0f * step); break;
-        case TUNER_ROTATION:    StepNumber(&l.rotation, 2.0f * step); break;
-        case TUNER_DEPTH:       StepNumber(&l.depth, 5.0f * step); break;
-        case TUNER_SPACING:     StepNumber(&l.spacing, 5.0f * step); break;
-        case TUNER_PERSPECTIVE: StepNumber(&l.perspective, 5.0f * step); break;
-        case TUNER_FADE:        StepNumber(&l.fade, 5.0f * step); break;
-        case TUNER_REFLECTION:  StepNumber(&l.reflection, 5.0f * step); break;
-        case TUNER_PEEK:        l.peek = !l.peek; break;
-        case TUNER_NAME:        StepChoice(&l.name, step, 4); break;
-        case TUNER_COUNT:       l.count = !l.count; break;
-        case TUNER_TILES:
-            on = TileStyleSetting();
-            StepChoice(&on, step, UI_TILE_STYLE_COUNT);
-            StepTileStyle(on - TileStyleSetting());
-            break;
-        default:
-            break;
-        }
-        UiSetCarouselLook(l);
+        if (g_tunerSection == TUNER_SECTION_LAYOUT)
+            StepLayoutRow(g_tunerRow, step);
+        else
+            StepCarouselRow(g_tunerRow, step);
         g_tunerSaved = false;
     }
     PublishTuner();
@@ -16027,6 +16154,7 @@ int main()
     g_homeView = HomeViewSetting();
     UiSetCarouselStyle(CarouselStyleSetting());
     ApplyCarouselLook();
+    ApplyHomeLayout();
     if (!InitGameListUI())
     {
         SetConsoleQuiet(false);
@@ -16655,6 +16783,11 @@ int main()
             const HomePageView home = MakeHomeView(shell, lib);
             if (home.recentCount == 0)
                 shell.homeFocus = HOME_FOCUS_NAV; // nothing below to go to
+            else if (!UiHomePagesShown())
+                shell.homeFocus = HOME_FOCUS_RECENTS; // no page buttons to be on
+            // The page buttons are above the games, or below them.
+            const WORD toPages = UiHomePagesAtBottom() ? XINPUT_GAMEPAD_DPAD_DOWN : XINPUT_GAMEPAD_DPAD_UP;
+            const WORD toGames = UiHomePagesAtBottom() ? XINPUT_GAMEPAD_DPAD_UP : XINPUT_GAMEPAD_DPAD_DOWN;
 
             if (shell.homeNavFocus > home.navCount - 1)
                 shell.homeNavFocus = home.navCount - 1;
@@ -16671,7 +16804,7 @@ int main()
                     shell.homeNavFocus--;
                 else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT && shell.homeNavFocus + 1 < home.navCount)
                     shell.homeNavFocus++;
-                else if (input.nav == XINPUT_GAMEPAD_DPAD_DOWN && home.recentCount > 0)
+                else if (input.nav == toGames && home.recentCount > 0)
                     shell.homeFocus = HOME_FOCUS_RECENTS;
                 else if ((pressed & XINPUT_GAMEPAD_A) && home.navCount > 0)
                 {
@@ -16700,7 +16833,7 @@ int main()
                 else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT &&
                          (shell.homeSelected + 1 < home.recentCount || wrap))
                     shell.homeSelected = shell.homeSelected + 1 < home.recentCount ? shell.homeSelected + 1 : 0;
-                else if (input.nav == XINPUT_GAMEPAD_DPAD_UP)
+                else if (input.nav == toPages && UiHomePagesShown())
                     shell.homeFocus = HOME_FOCUS_NAV;
                 else if (pressed & XINPUT_GAMEPAD_B)
                 {

@@ -124,6 +124,49 @@ struct UiCarouselLook
 };
 
 void UiCarouselPreset(int style, UiCarouselLook *look);
+
+// Where the things round Home's edges go: each in one of six slots - the top
+// or the bottom, left, centre or right - or hidden. An edge can instead
+// spread what's on it across its whole width, evenly spaced. Padding is how
+// far in from the screen's edges, as a percentage of the title-safe inset:
+// 100 inside it, as a TV that crops needs; 0 touching the screen's edge.
+enum UiHomePart
+{
+    UI_HOME_PART_PROFILE, // gamerpic, gamertag and gamerscore
+    UI_HOME_PART_PAGES,   // the page buttons: Games + Apps, Store, Queue, Settings
+    UI_HOME_PART_CLOCK,   // the clock, with the battery and helper icons
+    UI_HOME_PART_HINTS,   // the controller's button hints
+    UI_HOME_PART_COUNT
+};
+
+enum UiHomeSlot
+{
+    UI_SLOT_TOP_LEFT,
+    UI_SLOT_TOP_CENTRE,
+    UI_SLOT_TOP_RIGHT,
+    UI_SLOT_BOTTOM_LEFT,
+    UI_SLOT_BOTTOM_CENTRE,
+    UI_SLOT_BOTTOM_RIGHT,
+    UI_SLOT_HIDDEN,
+    UI_SLOT_COUNT
+};
+
+struct UiHomeLayout
+{
+    int slot[UI_HOME_PART_COUNT]; // UI_SLOT_*
+    bool spanTop, spanBottom;
+    float padSide;  // % of the title-safe inset, left and right
+    float padEdge;  // and top and bottom
+};
+
+void UiHomeLayoutDefault(UiHomeLayout *layout);
+void UiSetHomeLayout(const UiHomeLayout &layout);
+void UiGetHomeLayout(UiHomeLayout *layout);
+
+// Where the page buttons are, for which way is up to them: hidden, there's
+// nothing to move to.
+bool UiHomePagesShown();
+bool UiHomePagesAtBottom();
 void UiSetCarouselLook(const UiCarouselLook &look);
 void UiGetCarouselLook(UiCarouselLook *look);
 
@@ -136,7 +179,8 @@ struct UiTunerRow
     char value[24];
 };
 #define UI_TUNER_ROWS_MAX 24
-void UiSetCarouselTuner(const UiTunerRow *rows, int count, int focus, bool onLeft, const char *help);
+void UiSetCarouselTuner(const UiTunerRow *rows, int count, int focus, bool onLeft, const char *title,
+                        const char *help);
 
 // The triggers held right now, as UI_TRIGGER_*.
 BYTE UiTriggersHeld();
