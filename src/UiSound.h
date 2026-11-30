@@ -24,4 +24,14 @@ void PlayUiSound(UiSound sound);
 // Settings' Navigation sounds.
 void SetUiSoundsOn(bool on);
 
+// Which set: soft ticks (the first), crisp clicks, or the classic glide.
+enum UiSoundSet
+{
+    UI_SOUND_SET_SOFT,
+    UI_SOUND_SET_CLICK,
+    UI_SOUND_SET_CLASSIC,
+    UI_SOUND_SET_COUNT
+};
+void SetUiSoundSet(int set);
+
 #endif

@@ -754,6 +754,11 @@ static const char *const kOptNameSize[] = { "Medium", "Large", "Huge" };
 static const char *const kOptAlign[] = { "Left", "Centre", "Right" };
 static const char *const kOptIdle[] = { "Hide", "Say so" };
 static const char *const kOptStorageStyle[] = { "Ring", "Bar" };
+// The screen's art choices: the theme's first, then each style - in
+// BUTTON_STYLE_* order for the buttons.
+static const char *const kArtButtons[] = { "Theme", "Jewel", "Flat", "Original Xbox" };
+static const char *const kArtIcons[] = { "Theme", "Outline", "Filled", "Original Xbox" };
+static const char *const kArtSounds[] = { "Theme", "Soft", "Click", "Classic" };
 static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_LAYOUT, "Layout", "home-profile-layout: ", kOptProfileLayout, 2 },
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_PICTURE, "Picture", "home-profile-picture: ", kOptPicture, 2 },
@@ -862,6 +867,14 @@ static void ApplyHomeLayout()
     }
     ReadCarouselNumber("home-pad-side: ", &lay.padSide);
     ReadCarouselNumber("home-pad-edge: ", &lay.padEdge);
+    {
+        static const char *const buttons[] = { "theme", "jewel", "flat", "original-xbox" };
+        static const char *const icons[] = { "theme", "outline", "filled", "original-xbox" };
+        static const char *const sounds[] = { "theme", "soft", "click", "classic" };
+        ReadCarouselChoice("home-buttons: ", buttons, 4, &lay.buttons);
+        ReadCarouselChoice("home-icons: ", icons, 4, &lay.icons);
+        ReadCarouselChoice("home-sounds: ", sounds, 4, &lay.sounds);
+    }
     for (int i = 0; i < HOME_OPTION_COUNT; ++i)
     {
         char text[32], word[32];
@@ -4867,7 +4880,7 @@ static const char *const kTunerSections[] = { "Carousel", "Layout" };
 static const char *const kTunerAt[] = { "Left", "Centre", "Right" };
 static const char *const kTunerName[] = { "On the tile", "Above", "Below", "Hidden" };
 static const char *const kTunerPresets[] = { "Default", "NXE", "Coverflow" };
-static const char *const kTunerTiles[] = { "Square", "Portrait", "Wide", "Box" };
+static const char *const kTunerTiles[] = { "Square", "Portrait", "Card", "Box" };
 static const char *const kTunerFocusStyles[] = { "Ring", "Glow", "Ring and glow", "None" };
 static const char *const kTunerFocusColors[] = { "White", "Accent" };
 static const char *const kTunerScroll[] = { "Slow", "Normal", "Fast", "Instant" };
@@ -5039,6 +5052,14 @@ static void SaveTuner()
     _snprintf(text, sizeof(text), "%d", (int)floorf(lay.padEdge + 0.5f));
     text[sizeof(text) - 1] = '\0';
     ok = SetSettingsValue("home-pad-edge: ", text) && ok;
+    {
+        static const char *const buttons[] = { "theme", "jewel", "flat", "original-xbox" };
+        static const char *const icons[] = { "theme", "outline", "filled", "original-xbox" };
+        static const char *const sounds[] = { "theme", "soft", "click", "classic" };
+        ok = SetSettingsValue("home-buttons: ", buttons[lay.buttons]) && ok;
+        ok = SetSettingsValue("home-icons: ", icons[lay.icons]) && ok;
+        ok = SetSettingsValue("home-sounds: ", sounds[lay.sounds]) && ok;
+    }
     for (int i = 0; i < HOME_OPTION_COUNT; ++i)
     {
         char word[32];
@@ -5185,6 +5206,9 @@ enum EditScreenRow
     EDIT_S_PART,      // a widget's shown or hidden, one row each from here
     EDIT_S_BACKGROUND = EDIT_S_PART + UI_HOME_PART_COUNT, // the game's art, the theme's, or a wallpaper
     EDIT_S_WALLPAPER, // the wallpaper picked: A picks another
+    EDIT_S_BUTTONS,   // the controller buttons' style
+    EDIT_S_ICONS,     // the page icons'
+    EDIT_S_SOUNDS,    // the sounds'
     EDIT_S_PAD_SIDE,
     EDIT_S_PAD_EDGE,
     EDIT_S_ROW_COUNT
@@ -5286,6 +5310,9 @@ static void PublishEdit()
         char wallpaper[128];
         HomeWallpaperTitle(wallpaper, sizeof(wallpaper));
         TunerText(rows[EDIT_S_WALLPAPER], "Wallpaper", wallpaper[0] != '\0' ? wallpaper : Tr(STR_WP_NONE));
+        TunerText(rows[EDIT_S_BUTTONS], "Controller buttons", kArtButtons[lay.buttons]);
+        TunerText(rows[EDIT_S_ICONS], "Page icons", kArtIcons[lay.icons]);
+        TunerText(rows[EDIT_S_SOUNDS], "Sounds", kArtSounds[lay.sounds]);
         TunerNumber(rows[EDIT_S_PAD_SIDE], "Side padding", lay.padSide, "%");
         TunerNumber(rows[EDIT_S_PAD_EDGE], "Top and bottom padding", lay.padEdge, "%");
         UiSetCarouselTuner(rows, EDIT_S_ROW_COUNT, g_editRow, onLeft, "Screen",
@@ -5474,6 +5501,17 @@ static void EditPanelStep(int step)
     {
         if (g_editRow == EDIT_S_BACKGROUND)
             StepHomeBackground(step);
+        else if (g_editRow == EDIT_S_BUTTONS)
+            StepChoice(&lay.buttons, step, 4);
+        else if (g_editRow == EDIT_S_ICONS)
+            StepChoice(&lay.icons, step, 4);
+        else if (g_editRow == EDIT_S_SOUNDS)
+        {
+            StepChoice(&lay.sounds, step, 4);
+            UiSetHomeLayout(lay);
+            PlayUiSound(UI_SOUND_SELECT); // to hear it
+            return;
+        }
         else if (g_editRow == EDIT_S_PAD_SIDE)
             StepNumber(&lay.padSide, 10.0f * step);
         else if (g_editRow == EDIT_S_PAD_EDGE)

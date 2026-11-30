@@ -52,6 +52,7 @@ static IXAudio2MasteringVoice *g_master = NULL;
 static Clip g_clips[UI_SOUND_COUNT];
 static bool g_started = false;
 static bool g_on = true;
+static int g_set = UI_SOUND_SET_SOFT;
 
 static unsigned long g_seed = 1;
 
@@ -128,6 +129,60 @@ static short *Synthesise(const SoundDef &def, UINT32 *outBytes)
     return pcm;
 }
 
+// The sets, three sounds each: move, select, back.
+//
+// from Hz, to Hz, glide ms, length ms, gain, decay ms, noise gain, start ms, rise ms, harmonic
+//
+// Soft is fitted to sounds the user picked: a soft, high tick to move, a
+// short tick for A, and a low round bump for B - its fast fade and long
+// quiet tail as two taps at one pitch. Pure sines, no glide.
+static const Tap kSoftMove[] = { { 523.0f, 523.0f, 1.0f, 40.0f, 0.28f, 21.0f, 0.0f, 0.0f, 4.4f, 0.01f } };
+static const Tap kSoftSelect[] = { { 481.0f, 481.0f, 1.0f, 45.0f, 0.28f, 12.5f, 0.0f, 0.0f, 4.4f, 0.01f } };
+static const Tap kSoftBack[] = { { 187.0f, 187.0f, 1.0f, 215.0f, 0.78f, 18.0f, 0.0f, 0.0f, 4.4f, 0.01f },
+                                 { 187.0f, 187.0f, 1.0f, 215.0f, 0.34f, 110.0f, 0.0f, 0.0f, 4.4f, 0.01f } };
+// Click: short and bright, with a puff of noise at the front - a switch.
+static const Tap kClickMove[] = { { 1800.0f, 1800.0f, 1.0f, 18.0f, 0.18f, 5.0f, 0.25f, 0.0f, 0.5f, 0.2f } };
+static const Tap kClickSelect[] = { { 1400.0f, 1400.0f, 1.0f, 26.0f, 0.24f, 7.0f, 0.35f, 0.0f, 0.5f, 0.25f },
+                                    { 2100.0f, 2100.0f, 1.0f, 18.0f, 0.12f, 5.0f, 0.0f, 22.0f, 0.5f, 0.1f } };
+static const Tap kClickBack[] = { { 900.0f, 900.0f, 1.0f, 30.0f, 0.24f, 9.0f, 0.3f, 0.0f, 0.5f, 0.3f },
+                                  { 600.0f, 600.0f, 1.0f, 30.0f, 0.18f, 9.0f, 0.0f, 28.0f, 0.5f, 0.2f } };
+// Classic: tones that slide - up for move and select, down for back - with
+// a little warmth in a second harmonic, after the dashboards of the time.
+static const Tap kClassicMove[] = { { 660.0f, 880.0f, 14.0f, 70.0f, 0.22f, 30.0f, 0.0f, 0.0f, 3.0f, 0.3f } };
+static const Tap kClassicSelect[] = { { 520.0f, 780.0f, 10.0f, 60.0f, 0.24f, 24.0f, 0.0f, 0.0f, 3.0f, 0.3f },
+                                      { 780.0f, 1040.0f, 10.0f, 90.0f, 0.18f, 40.0f, 0.0f, 50.0f, 3.0f, 0.3f } };
+static const Tap kClassicBack[] = { { 520.0f, 330.0f, 30.0f, 160.0f, 0.4f, 60.0f, 0.0f, 0.0f, 3.0f, 0.35f } };
+
+static const SoundDef kSets[UI_SOUND_SET_COUNT][UI_SOUND_COUNT] = {
+    { { kSoftMove, 1 }, { kSoftSelect, 1 }, { kSoftBack, 2 } },
+    { { kClickMove, 1 }, { kClickSelect, 2 }, { kClickBack, 2 } },
+    { { kClassicMove, 1 }, { kClassicSelect, 2 }, { kClassicBack, 1 } },
+};
+
+// The set's sounds made afresh, the last set's let go.
+static void MakeSoundSet()
+{
+    for (int s = 0; s < UI_SOUND_COUNT; ++s)
+    {
+        if (g_clips[s].voice != NULL)
+        {
+            g_clips[s].voice->Stop(0);
+            g_clips[s].voice->FlushSourceBuffers();
+        }
+        free(g_clips[s].pcm);
+        g_clips[s].pcm = Synthesise(kSets[g_set][s], &g_clips[s].bytes);
+    }
+}
+
+void SetUiSoundSet(int set)
+{
+    if (set < 0 || set >= UI_SOUND_SET_COUNT || set == g_set)
+        return;
+    g_set = set;
+    if (g_started)
+        MakeSoundSet();
+}
+
 bool StartUiSounds()
 {
     if (g_started)
@@ -148,22 +203,6 @@ bool StartUiSounds()
         return false;
     }
 
-    // Fitted to sounds the user picked: a soft, high tick to move, a short
-    // tick for A, and a low round bump for B - its fast fade and long quiet
-    // tail as two taps at one pitch. Pure sines, no glide.
-    //
-    // from Hz, to Hz, glide ms, length ms, gain, decay ms, noise gain, start ms, rise ms, harmonic
-    static const Tap kMove[] = { { 523.0f, 523.0f, 1.0f, 40.0f, 0.28f, 21.0f, 0.0f, 0.0f, 4.4f, 0.01f } };
-    static const Tap kSelect[] = { { 481.0f, 481.0f, 1.0f, 45.0f, 0.28f, 12.5f, 0.0f, 0.0f, 4.4f, 0.01f } };
-    static const Tap kBack[] = { { 187.0f, 187.0f, 1.0f, 215.0f, 0.78f, 18.0f, 0.0f, 0.0f, 4.4f, 0.01f },
-                                 { 187.0f, 187.0f, 1.0f, 215.0f, 0.34f, 110.0f, 0.0f, 0.0f, 4.4f, 0.01f } };
-
-    const SoundDef defs[UI_SOUND_COUNT] = {
-        { kMove, 1 },
-        { kSelect, 1 },
-        { kBack, 2 },
-    };
-
     WAVEFORMATEX format;
     memset(&format, 0, sizeof(format));
     format.wFormatTag = WAVE_FORMAT_PCM;
@@ -176,14 +215,14 @@ bool StartUiSounds()
     memset(g_clips, 0, sizeof(g_clips));
     for (int s = 0; s < UI_SOUND_COUNT; ++s)
     {
-        g_clips[s].pcm = Synthesise(defs[s], &g_clips[s].bytes);
-        if (g_clips[s].pcm == NULL || FAILED(g_audio->CreateSourceVoice(&g_clips[s].voice, &format)))
+        if (FAILED(g_audio->CreateSourceVoice(&g_clips[s].voice, &format)))
         {
             dprintf("[sound] couldn't set up sound %d\n", s);
             g_clips[s].voice = NULL;
         }
     }
     g_started = true;
+    MakeSoundSet();
     dprintf("[sound] interface sounds ready\n");
     return true;
 }

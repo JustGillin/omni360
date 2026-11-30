@@ -193,6 +193,9 @@ struct UiHomeLayout
     float x[UI_HOME_PART_COUNT], y[UI_HOME_PART_COUNT];
     bool hidden[UI_HOME_PART_COUNT];
     int opt[UI_OPT_COUNT]; // UiHomeOpt
+    int buttons;   // the controller buttons, everywhere: 0 the theme's, else 1 + BUTTON_STYLE_*
+    int icons;     // the page icons: 0 the theme's, 1 outline, 2 filled, 3 Original Xbox
+    int sounds;    // UiSoundSet, plus one: 0 the theme's (soft)
     float padSide;  // % of the title-safe inset, left and right
     float padEdge;  // and top and bottom
 };

@@ -1224,6 +1224,23 @@ struct DarkThemeScope
     }
 };
 
+static void UiSetNavIconStyle(int style);
+static const UiHomeLayout &HomeLayoutNow();
+
+// The buttons and icons picked in Edit Home, over the theme's - or the
+// theme's back, for "Theme".
+static void ApplyArtChoices()
+{
+    const UiHomeLayout &lay = HomeLayoutNow();
+    UiSetButtonStyle(lay.buttons > 0 ? lay.buttons - 1 : g_theme.p.buttonStyle);
+    int icons = g_theme.p.buttonStyle == BUTTON_STYLE_JEWEL ? NAV_ICON_STYLE_FILLED
+              : g_theme.p.buttonStyle == BUTTON_STYLE_OG    ? NAV_ICON_STYLE_OG
+                                                            : NAV_ICON_STYLE_OUTLINE;
+    if (lay.icons > 0)
+        icons = lay.icons == 1 ? NAV_ICON_STYLE_OUTLINE : lay.icons == 2 ? NAV_ICON_STYLE_FILLED : NAV_ICON_STYLE_OG;
+    UiSetNavIconStyle(icons);
+}
+
 void UiSetTheme(int theme, int accent)
 {
     ResolveTheme(theme, accent);
@@ -1240,6 +1257,7 @@ void UiSetTheme(int theme, int accent)
     UiSetNavIconStyle(g_theme.p.buttonStyle == BUTTON_STYLE_JEWEL ? NAV_ICON_STYLE_FILLED
                       : g_theme.p.buttonStyle == BUTTON_STYLE_OG  ? NAV_ICON_STYLE_OG
                                                                   : NAV_ICON_STYLE_OUTLINE);
+    ApplyArtChoices(); // any picked in Edit Home over the theme's
 }
 
 // The text size picked in Personalize, as UI_TEXT_*.
@@ -1413,6 +1431,11 @@ void UiSetHomeLayout(const UiHomeLayout &layout)
     }
     g_homeLayout.padSide = Clampf(g_homeLayout.padSide, 0.0f, 300.0f);
     g_homeLayout.padEdge = Clampf(g_homeLayout.padEdge, 0.0f, 300.0f);
+    if (g_homeLayout.buttons < 0 || g_homeLayout.buttons > BUTTON_STYLE_COUNT) g_homeLayout.buttons = 0;
+    if (g_homeLayout.icons < 0 || g_homeLayout.icons > 3) g_homeLayout.icons = 0;
+    if (g_homeLayout.sounds < 0 || g_homeLayout.sounds > UI_SOUND_SET_COUNT) g_homeLayout.sounds = 0;
+    ApplyArtChoices();
+    SetUiSoundSet(g_homeLayout.sounds > 0 ? g_homeLayout.sounds - 1 : UI_SOUND_SET_SOFT);
 }
 
 static const UiHomeLayout &HomeLayoutNow()
@@ -5160,7 +5183,7 @@ static float TileHeightFor(float w)
     if (g_tileStyle == UI_TILE_BOX)
         return floorf(w / CaseWidth());
     if (g_tileStyle == UI_TILE_WIDE)
-        return floorf(w * 9.0f / 16.0f);
+        return floorf(w * 3.0f / 4.0f); // 4:3, as NXE's cards were
     return w;
 }
 
@@ -8811,7 +8834,7 @@ static HomeLayout LayOutHome()
     // Smaller than they look, because the focused one grows a long way
     // further than the 5% a grid tile does: the difference between the one
     // you are on and the rest is the point of the row.
-    L.tile = g_tileStyle == UI_TILE_WIDE ? S(208.0f) : S(118.0f);
+    L.tile = g_tileStyle == UI_TILE_WIDE ? S(176.0f) : S(118.0f);
     L.tileH = TileHeightFor(L.tile);
     L.gap = S(16.0f);
     const float width = g_M.screenW - g_M.safeX * 2.0f;
@@ -9421,6 +9444,15 @@ static void DrawHomeTileArt(const HomeRecentView &tile, float x, float y, float 
     // dot so it reads over any cover.
     if (tile.disc)
     {
+        if (g_tileStyle == UI_TILE_WIDE)
+        {
+            // A card's: small, in its name band's right end, so it doesn't
+            // sit over the art.
+            const float bandH = LineHeight(0.8f) * 1.2f + S(18.0f);
+            const float d = bandH * 1.0f;
+            DrawDiscBadge(x + s - d * 0.5f - S(10.0f), y + h - bandH * 0.5f + S(2.0f), d);
+            return;
+        }
         const float d = s * 0.24f;
         DrawDiscBadge(x + s - d * 0.5f - s * 0.05f, y + d * 0.5f + s * 0.05f, d);
     }
@@ -11003,6 +11035,51 @@ static void DrawCarouselQuads(const HomePageView &view, bool recentsFocused, boo
         if (g_look.name == UI_CAROUSEL_NAME_TILE &&
             (spot || (CarouselSquareOn(g) && (TilesNamed() || HomeTileLettered(tile)))))
             DrawHomeTileBand(tile, x, y, w, h, false);
+
+        // The rest's letters and names, now - straight after their tiles, so
+        // the tiles in front of them cover them too. The focused one's are in
+        // the text pass, over everything.
+        if (!spot && CarouselSquareOn(g))
+        {
+            const bool named = g_look.name == UI_CAROUSEL_NAME_TILE && tile.name != NULL &&
+                               (TilesNamed() || HomeTileLettered(tile));
+            if (named || HomeTileLettered(tile))
+            {
+                // On the part of it that shows: the next one nearer the focus,
+                // on its side, may lie over its inner edge - so the name keeps
+                // to the outer one, cut to what's left.
+                float showL = x, showR = x + w;
+                for (int k = 0; k < g_sceneCount; ++k)
+                {
+                    const CarouselGame &o = g_scene[k];
+                    if ((o.d < 0.0f) != (g.d < 0.0f) && fabsf(o.d) >= 0.5f)
+                        continue;
+                    if (fabsf(o.d) >= fabsf(g.d) || fabsf(g.d) - fabsf(o.d) > 1.5f)
+                        continue;
+                    float ox, oy, ow, oh;
+                    CarouselFrontRect(o, &ox, &oy, &ow, &oh);
+                    if (g.d > 0.0f && ox + ow > showL && ox < showR)
+                        showL = ox + ow;
+                    else if (g.d < 0.0f && ox < showR && ox + ow > showL)
+                        showR = ox;
+                }
+                const float bandH = LineHeight(0.8f) * 1.2f + S(18.0f);
+                g_pd3dDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+                g_UiFont.Begin();
+                if (showR - showL > w * 0.6f)
+                    DrawHomeTileLetter(tile, x, y, w, h);
+                const float room = showR - showL - S(20.0f);
+                if (named && room > S(40.0f))
+                {
+                    const bool right = g.d > 0.0f && showL > x + 1.0f;
+                    TextMid(right ? showR - S(10.0f) : showL + S(10.0f), y + h - bandH * 0.5f + S(4.0f), 0.72f,
+                            COL_ON_IMAGE2, tile.name, (right ? ATGFONT_RIGHT : 0) | ATGFONT_TRUNCATED, room);
+                }
+                g_UiFont.SetBold(false);
+                g_UiFont.SetScaleFactors(1.0f, 1.0f);
+                g_UiFont.End();
+            }
+        }
     }
 
     // The ring round the focused game, once it's at its spot.
@@ -11026,26 +11103,20 @@ static void DrawCarouselQuads(const HomePageView &view, bool recentsFocused, boo
 
 static void DrawCarouselText(const HomePageView &view)
 {
-    const float bandH = LineHeight(0.8f) * 1.2f + S(18.0f);
     for (int i = 0; i < g_sceneCount; ++i)
     {
         const CarouselGame &g = g_scene[i];
         const HomeRecentView &tile = view.recents[g.item];
-        const bool spot = fabsf(g.d) < 0.5f;
-        if (!spot && !CarouselSquareOn(g))
+        // Only the focused one's: the rest's went with their tiles.
+        if (fabsf(g.d) >= 0.5f)
             continue;
         float x, y, w, h;
         CarouselFrontRect(g, &x, &y, &w, &h);
         if (x > g_M.screenW || x + w < 0.0f)
             continue;
         DrawHomeTileLetter(tile, x, y, w, h);
-        if (g_look.name != UI_CAROUSEL_NAME_TILE)
-            continue;
-        if (spot)
+        if (g_look.name == UI_CAROUSEL_NAME_TILE)
             DrawHomeTileBand(tile, x, y, w, h, true);
-        else if (tile.name != NULL && (TilesNamed() || HomeTileLettered(tile)))
-            TextMid(x + S(10.0f), y + h - bandH * 0.5f + S(4.0f), 0.72f, COL_ON_IMAGE2, tile.name, ATGFONT_TRUNCATED,
-                    w - S(20.0f));
     }
     if (view.recentFocus < 0 || view.recentFocus >= view.recentCount)
         return;
