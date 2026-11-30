@@ -704,6 +704,15 @@ static void ApplyCarouselLook()
     ReadCarouselNumber("carousel-perspective: ", &look.perspective);
     ReadCarouselNumber("carousel-fade: ", &look.fade);
     ReadCarouselNumber("carousel-reflection: ", &look.reflection);
+    ReadCarouselNumber("carousel-corners: ", &look.corners);
+    {
+        static const char *const styles[] = { "ring", "glow", "ring-and-glow", "none" };
+        static const char *const colors[] = { "white", "accent" };
+        static const char *const speeds[] = { "slow", "normal", "fast", "instant" };
+        ReadCarouselChoice("carousel-focus-style: ", styles, 4, &look.focusStyle);
+        ReadCarouselChoice("carousel-focus-colour: ", colors, 2, &look.focusColor);
+        ReadCarouselChoice("carousel-scroll: ", speeds, 4, &look.scroll);
+    }
     int peek = look.peek ? 1 : 0, count = look.count ? 1 : 0;
     ReadCarouselChoice("carousel-peek: ", onOff, 2, &peek);
     ReadCarouselChoice("carousel-name: ", name, 4, &look.name);
@@ -4827,6 +4836,10 @@ enum TunerRow
     TUNER_PEEK,
     TUNER_NAME,
     TUNER_COUNT,
+    TUNER_FOCUS_STYLE,
+    TUNER_FOCUS_COLOR,
+    TUNER_CORNERS,
+    TUNER_SCROLL,
     TUNER_TILES,
     TUNER_SAVE,
     TUNER_ROW_COUNT
@@ -4855,6 +4868,9 @@ static const char *const kTunerAt[] = { "Left", "Centre", "Right" };
 static const char *const kTunerName[] = { "On the tile", "Above", "Below", "Hidden" };
 static const char *const kTunerPresets[] = { "Default", "NXE", "Coverflow" };
 static const char *const kTunerTiles[] = { "Square", "Portrait", "Wide", "Box" };
+static const char *const kTunerFocusStyles[] = { "Ring", "Glow", "Ring and glow", "None" };
+static const char *const kTunerFocusColors[] = { "White", "Accent" };
+static const char *const kTunerScroll[] = { "Slow", "Normal", "Fast", "Instant" };
 
 static int TunerRowCount()
 {
@@ -4938,6 +4954,10 @@ static void FillCarouselRows(UiTunerRow *rows)
     TunerText(rows[TUNER_PEEK], "Peek", l.peek ? "On" : "Off");
     TunerText(rows[TUNER_NAME], "Name", kTunerName[l.name]);
     TunerText(rows[TUNER_COUNT], "Count", l.count ? "On" : "Off");
+    TunerText(rows[TUNER_FOCUS_STYLE], "Focus", kTunerFocusStyles[l.focusStyle]);
+    TunerText(rows[TUNER_FOCUS_COLOR], "Focus colour", kTunerFocusColors[l.focusColor]);
+    TunerNumber(rows[TUNER_CORNERS], "Corners", l.corners, "");
+    TunerText(rows[TUNER_SCROLL], "Scroll speed", kTunerScroll[l.scroll]);
     TunerText(rows[TUNER_TILES], "Tile style", kTunerTiles[TileStyleSetting()]);
     TunerText(rows[TUNER_SAVE], "Save (A)", "");
 }
@@ -4985,6 +5005,7 @@ static void SaveTuner()
         { "carousel-perspective: ", l.perspective },
         { "carousel-fade: ", l.fade },
         { "carousel-reflection: ", l.reflection },
+        { "carousel-corners: ", l.corners },
     };
     for (int i = 0; i < (int)(sizeof(numbers) / sizeof(numbers[0])); ++i)
     {
@@ -4995,6 +5016,14 @@ static void SaveTuner()
     ok = SetSettingsValue("carousel-peek: ", l.peek ? "on" : "off") && ok;
     ok = SetSettingsValue("carousel-name: ", name[l.name]) && ok;
     ok = SetSettingsValue("carousel-count: ", l.count ? "on" : "off") && ok;
+    {
+        static const char *const styles[] = { "ring", "glow", "ring-and-glow", "none" };
+        static const char *const colors[] = { "white", "accent" };
+        static const char *const speeds[] = { "slow", "normal", "fast", "instant" };
+        ok = SetSettingsValue("carousel-focus-style: ", styles[l.focusStyle]) && ok;
+        ok = SetSettingsValue("carousel-focus-colour: ", colors[l.focusColor]) && ok;
+        ok = SetSettingsValue("carousel-scroll: ", speeds[l.scroll]) && ok;
+    }
 
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
@@ -5070,6 +5099,10 @@ static void StepCarouselRow(int row, int step)
     case TUNER_PEEK:        l.peek = !l.peek; break;
     case TUNER_NAME:        StepChoice(&l.name, step, 4); break;
     case TUNER_COUNT:       l.count = !l.count; break;
+    case TUNER_FOCUS_STYLE: StepChoice(&l.focusStyle, step, 4); break;
+    case TUNER_FOCUS_COLOR: StepChoice(&l.focusColor, step, 2); break;
+    case TUNER_CORNERS:     StepNumber(&l.corners, 2.0f * step); break;
+    case TUNER_SCROLL:      StepChoice(&l.scroll, step, 4); break;
     case TUNER_TILES:
         on = TileStyleSetting();
         StepChoice(&on, step, UI_TILE_STYLE_COUNT);

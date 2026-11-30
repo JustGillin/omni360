@@ -121,6 +121,10 @@ struct UiCarouselLook
     bool peek;         // with the focus at an edge, the one before it peeks in
     int name;          // UI_CAROUSEL_NAME_*
     bool count;        // "8 of 28"
+    int focusStyle;    // the focused game marked by: 0 a ring, 1 a glow, 2 both, 3 nothing
+    int focusColor;    // the ring's and glow's colour: 0 white, 1 the theme's accent
+    float corners;     // how round the flat tiles' corners are, 0-30 (the theme's are 6)
+    int scroll;        // how quickly it glides: 0 slow, 1 normal, 2 fast, 3 at once
 };
 
 void UiCarouselPreset(int style, UiCarouselLook *look);

@@ -1301,6 +1301,8 @@ void UiCarouselPreset(int style, UiCarouselLook *look)
     l.focusSize = 100.0f;
     l.perspective = 60.0f;
     l.count = true;
+    l.corners = 6.0f;
+    l.scroll = 1;
     if (style == UI_CAROUSEL_NXE)
     {
         // The focused cover large at the left, the rest going off to the
@@ -1460,6 +1462,10 @@ void UiSetCarouselLook(const UiCarouselLook &look)
     l.perspective = Clampf(l.perspective, 0.0f, 100.0f);
     l.fade = Clampf(l.fade, 0.0f, 100.0f);
     l.reflection = Clampf(l.reflection, 0.0f, 100.0f);
+    l.corners = Clampf(l.corners, 0.0f, 30.0f);
+    if (l.focusStyle < 0 || l.focusStyle > 3) l.focusStyle = 0;
+    if (l.focusColor < 0 || l.focusColor > 1) l.focusColor = 0;
+    if (l.scroll < 0 || l.scroll > 3) l.scroll = 1;
 }
 
 void UiSetHomeBackground(int mode)
@@ -2009,11 +2015,16 @@ static void GlideRing(float *x, float *y, float *w, float *h, float *radius)
 
 // The focus ring: white, a little outside the thing focused, its corners
 // following the thing's own. It glides there - see Focus motion above.
-static void FocusRing(float x, float y, float w, float h, float radius)
+static void FocusRingColored(float x, float y, float w, float h, float radius, D3DCOLOR color)
 {
     GlideRing(&x, &y, &w, &h, &radius);
     const float t = S(3.0f), gap = S(3.0f), out = t + gap;
-    StrokeRound(x - out, y - out, w + out * 2.0f, h + out * 2.0f, radius > 0.0f ? radius + out : 0.0f, t, COL_FOCUS);
+    StrokeRound(x - out, y - out, w + out * 2.0f, h + out * 2.0f, radius > 0.0f ? radius + out : 0.0f, t, color);
+}
+
+static void FocusRing(float x, float y, float w, float h, float radius)
+{
+    FocusRingColored(x, y, w, h, radius, COL_FOCUS);
 }
 
 // ---------------------------------------------------------------------------
@@ -10382,7 +10393,9 @@ static void StepCarousel(const HomePageView &view)
     g_carouselTick = now;
     if (dt > 100.0f)
         dt = 100.0f; // a frame that took long - a page switch - doesn't jump
-    const float k = 1.0f - expf(-dt / CAROUSEL_EASE_MS);
+    static const float kEase[4] = { CAROUSEL_EASE_MS * 2.0f, CAROUSEL_EASE_MS, CAROUSEL_EASE_MS * 0.5f, 0.0f };
+    const float ease = kEase[g_look.scroll < 0 || g_look.scroll > 3 ? 1 : g_look.scroll];
+    const float k = ease > 0.0f ? 1.0f - expf(-dt / ease) : 1.0f;
     g_carouselPos += (g_carouselTarget - g_carouselPos) * k;
     if (fabsf(g_carouselTarget - g_carouselPos) < 0.002f)
         g_carouselPos = g_carouselTarget;
@@ -10895,6 +10908,12 @@ static void CarouselTextSpots(float *nameMid, float *countMid, float *x, DWORD *
     }
 }
 
+// The ring's and glow's colour: white, or the theme's accent.
+static D3DCOLOR CarouselFocusColor()
+{
+    return g_look.focusColor == 1 ? COL_GREEN : COL_FOCUS;
+}
+
 static void DrawCarouselQuads(const HomePageView &view, bool recentsFocused, bool overArt)
 {
     // Over art, a soft shade behind a name and count off the tiles, so white
@@ -10948,6 +10967,10 @@ static void DrawCarouselQuads(const HomePageView &view, bool recentsFocused, boo
         const bool spot = fabsf(g.d) < 0.5f;
         if (spot && g_look.rotation < 1.0f) // a shadow only under a flat row
             ShadowRound(x, y + S(10.0f), w, h, g_M.radius, S(26.0f), COL_SHADOW);
+        // A glow round the focused game, under it.
+        if (recentsFocused && CarouselAtSpot(g, view) && (g_look.focusStyle == 1 || g_look.focusStyle == 2))
+            ShadowRound(x - S(4.0f), y - S(4.0f), w + S(8.0f), h + S(8.0f), g_M.radius, S(34.0f),
+                        WithAlpha(CarouselFocusColor(), 0.85f));
 
         if (CarouselSquareOn(g))
         {
@@ -10991,8 +11014,10 @@ static void DrawCarouselQuads(const HomePageView &view, bool recentsFocused, boo
         float x, y, w, h;
         CarouselFrontRect(g, &x, &y, &w, &h);
         const float r = g_tileStyle == UI_TILE_BOX ? R(4.0f) : g_M.radius;
-        if (recentsFocused)
-            FocusRing(x, y, w, h, r);
+        if (recentsFocused && (g_look.focusStyle == 0 || g_look.focusStyle == 2))
+            FocusRingColored(x, y, w, h, r, CarouselFocusColor());
+        else if (recentsFocused)
+            ; // a glow, or nothing: drawn under the game
         else
             StrokeRound(x - S(4.0f), y - S(4.0f), w + S(8.0f), h + S(8.0f), r > 0.0f ? r + S(4.0f) : 0.0f, S(2.0f),
                         COL_REMEMBERED);
@@ -11266,20 +11291,39 @@ static void DrawCarouselTuner()
     const float rowH = LineHeight(scale) + S(8.0f);
     const float w = S(380.0f), pad = S(16.0f);
     const float titleH = LineHeight(0.9f) + S(16.0f), helpH = LineHeight(0.6f) + S(16.0f);
-    const float h = titleH + rowH * (float)g_tunerCount + helpH;
+    // As many rows as fit between the screen's top and foot; more than that
+    // and it scrolls, keeping the focused row in view.
+    int shown = (int)((g_M.screenH - g_M.safeY * 2.0f - titleH - helpH) / rowH);
+    if (shown > g_tunerCount)
+        shown = g_tunerCount;
+    static int first = 0;
+    if (g_tunerFocus < first)
+        first = g_tunerFocus;
+    if (g_tunerFocus >= first + shown)
+        first = g_tunerFocus - shown + 1;
+    if (first > g_tunerCount - shown)
+        first = g_tunerCount - shown;
+    if (first < 0)
+        first = 0;
+    const float h = titleH + rowH * (float)shown + helpH;
     const float x = g_tunerLeft ? g_M.safeX : g_M.screenW - g_M.safeX - w;
     const float y = g_M.safeY;
     ClearClip();
     FillRound(x, y, w, h, R(10.0f), 0xE0101410);
     const float rowsTop = y + titleH;
-    FillRound(x + S(6.0f), rowsTop + rowH * (float)g_tunerFocus, w - S(12.0f), rowH, R(6.0f), COL_FOCUS);
+    FillRound(x + S(6.0f), rowsTop + rowH * (float)(g_tunerFocus - first), w - S(12.0f), rowH, R(6.0f), COL_FOCUS);
+    // More above or below: a small arrow at the panel's right.
+    if (first > 0)
+        FillRound(x + w - S(20.0f), rowsTop - S(8.0f), S(8.0f), S(4.0f), S(2.0f), 0xFFB8C0B8);
+    if (first + shown < g_tunerCount)
+        FillRound(x + w - S(20.0f), rowsTop + rowH * (float)shown + S(2.0f), S(8.0f), S(4.0f), S(2.0f), 0xFFB8C0B8);
     g_pd3dDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
 
     g_UiFont.Begin();
     TextMid(x + pad, y + titleH * 0.5f, 0.9f, 0xFFFFFFFF, g_tunerTitle, 0, 0.0f, true);
-    for (int i = 0; i < g_tunerCount; ++i)
+    for (int i = first; i < first + shown; ++i)
     {
-        const float mid = rowsTop + rowH * ((float)i + 0.5f);
+        const float mid = rowsTop + rowH * ((float)(i - first) + 0.5f);
         const bool on = i == g_tunerFocus;
         const D3DCOLOR ink = on ? 0xFF000000 : 0xFFFFFFFF;
         TextMid(x + pad, mid, scale, ink, g_tunerRows[i].label, 0, 0.0f, on);
@@ -11398,7 +11442,10 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     {
         StepCarousel(view);
         LayOutCarouselScene(view, L);
+        const float themeRadius = g_M.radius;
+        g_M.radius = S(g_look.corners); // the carousel's own corners, for its tiles
         DrawCarouselQuads(view, recentsFocused, !plainLight);
+        g_M.radius = themeRadius;
     }
     for (int i = 0; !view.carousel && i < L.across; ++i)
     {
