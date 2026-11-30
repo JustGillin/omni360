@@ -112,7 +112,7 @@ struct UiCarouselLook
     float focusSize;   // the focused game's size, % of the rest's (100-200)
     float align;       // the rest lined up with it, %: 0 their tops with its top, 50 middles, 100 feet
     float focusGap;    // extra space either side of it, % of a game's width
-    float rotation;    // degrees the others turn towards it (0-80)
+    float rotation;    // degrees the others turn towards it (-90-90; below 0, away; 90 edge on)
     float depth;       // degrees the row runs back into the screen (0-75)
     float spacing;     // space between the others, % of a game's width; below 0 they overlap
     float perspective; // how strong the 3D looks, 0-100
@@ -125,6 +125,15 @@ struct UiCarouselLook
     int focusColor;    // the ring's and glow's colour: 0 white, 1 the theme's accent
     float corners;     // how round the flat tiles' corners are, 0-30 (the theme's are 6)
     int scroll;        // how quickly it glides: 0 slow, 1 normal, 2 fast, 3 at once
+
+    // What Home's games are drawn as - here and in Home's row of recent games;
+    // Games + Apps keeps its own. Art 0 the box cover, 1 the game's wallpaper
+    // (a card, with its logo). With the cover: banner 0 hidden, 1 down the
+    // left as the cover has it, 2 across the top as the case has it; spine,
+    // a 3D case rather than a flat cover.
+    int art;
+    int banner;
+    bool spine;
 };
 
 void UiCarouselPreset(int style, UiCarouselLook *look);
@@ -243,15 +252,28 @@ bool UiHomePlaceFree(int part, float x, float y);
 void UiSetCarouselLook(const UiCarouselLook &look);
 void UiGetCarouselLook(UiCarouselLook *look);
 
-// A debug panel over Home for building the carousel's look live: rows of a
-// name and its value, one of them focused, down one side of the screen.
-// A count of 0 closes it.
+// Edit Home's panel, down one side of the screen: rows of a name and its
+// value, one of them focused. A count of 0 closes it. Labels and choices are
+// English, shown through TrEnglish.
+enum UiTunerKind
+{
+    UI_TUNER_CHOICE, // a value, left and right step through
+    UI_TUNER_NUMBER, // a value with a bar, fill 0..1
+    UI_TUNER_TOGGLE, // a switch, on
+    UI_TUNER_BUTTON  // A does it; value, if any, says what's there now
+};
+
 struct UiTunerRow
 {
     const char *label;
-    char value[24];
+    char value[48];
+    int kind;          // UI_TUNER_*
+    float fill;        // a number's, 0..1
+    bool on;           // a toggle's
+    const char *help;  // a line on the focused row, or NULL
+    const char *section; // a heading over this row, or NULL
 };
-#define UI_TUNER_ROWS_MAX 24
+#define UI_TUNER_ROWS_MAX 32
 void UiSetCarouselTuner(const UiTunerRow *rows, int count, int focus, bool onLeft, const char *title,
                         const char *help);
 

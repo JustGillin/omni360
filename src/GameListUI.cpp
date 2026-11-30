@@ -1276,21 +1276,30 @@ void UiSetTextSize(int size)
 }
 
 static int g_tileStyle = UI_TILE_SQUARE;
-static bool g_caseBanner = true;
+
+// A case's banner: none, down the left as the cover has it, or across the
+// top as the case has it. And a flat case - no spine, no plastic - for a
+// flat cover with its banner on top.
+enum { CASE_BANNER_HIDDEN, CASE_BANNER_LEFT, CASE_BANNER_TOP };
+static int g_caseBanner = CASE_BANNER_TOP;
+static bool g_caseFlat = false;
 
 void UiSetCaseBanner(bool on)
 {
-    g_caseBanner = on;
+    g_caseBanner = on ? CASE_BANNER_TOP : CASE_BANNER_HIDDEN;
 }
 
-// A 3D case's width, its height being 1: the front of the cover, and with
-// the banner over it, the banner's height too - which makes it a 360
-// case's shape, half as tall again as it is wide.
+// A 3D case's width, its height being 1: the front of the cover; with the
+// banner across the top, the banner's height too - which makes it a 360
+// case's shape, half as tall again as it is wide; with the banner down the
+// left, the whole square cover.
 static float CaseWidth()
 {
     const float front = (float)COVER_SIZE / (float)COVER_FRONT_W; // height over width
     const float banner = (float)COVER_BANNER_W / (float)COVER_SIZE;
-    return 1.0f / (g_caseBanner ? front + banner : front);
+    if (g_caseBanner == CASE_BANNER_LEFT)
+        return 1.0f;
+    return 1.0f / (g_caseBanner == CASE_BANNER_TOP ? front + banner : front);
 }
 
 void UiSetTileStyle(int style)
@@ -1372,6 +1381,41 @@ static float Clampf(float v, float lo, float hi)
 {
     return v < lo ? lo : (v > hi ? hi : v);
 }
+
+// Home draws its games as the carousel's look says - the art, the banner,
+// the spine - and everything else as the library's tile style; this swaps
+// them in for as long as it lives.
+struct HomeTilesScope
+{
+    int style, banner;
+    bool flat;
+    HomeTilesScope() : style(g_tileStyle), banner(g_caseBanner), flat(g_caseFlat)
+    {
+        const UiCarouselLook &l = g_look;
+        g_caseFlat = false;
+        if (l.art == 1)
+            g_tileStyle = UI_TILE_WIDE;
+        else if (l.spine)
+        {
+            g_tileStyle = UI_TILE_BOX;
+            g_caseBanner = l.banner;
+        }
+        else if (l.banner == CASE_BANNER_TOP)
+        {
+            g_tileStyle = UI_TILE_BOX; // a case, flat, with its banner on top
+            g_caseBanner = CASE_BANNER_TOP;
+            g_caseFlat = true;
+        }
+        else
+            g_tileStyle = l.banner == CASE_BANNER_LEFT ? UI_TILE_SQUARE : UI_TILE_PORTRAIT;
+    }
+    ~HomeTilesScope()
+    {
+        g_tileStyle = style;
+        g_caseBanner = banner;
+        g_caseFlat = flat;
+    }
+};
 
 static UiHomeLayout g_homeLayout;
 static bool g_homeLayoutSet = false;
@@ -1488,7 +1532,7 @@ void UiSetCarouselLook(const UiCarouselLook &look)
     l.size = Clampf(l.size, 8.0f, 60.0f);
     l.focusSize = Clampf(l.focusSize, 100.0f, 200.0f);
     l.focusGap = Clampf(l.focusGap, -50.0f, 100.0f);
-    l.rotation = Clampf(l.rotation, 0.0f, 80.0f);
+    l.rotation = Clampf(l.rotation, -90.0f, 90.0f);
     l.depth = Clampf(l.depth, 0.0f, 75.0f);
     l.spacing = Clampf(l.spacing, -80.0f, 50.0f);
     l.perspective = Clampf(l.perspective, 0.0f, 100.0f);
@@ -1498,6 +1542,8 @@ void UiSetCarouselLook(const UiCarouselLook &look)
     if (l.focusStyle < 0 || l.focusStyle > 3) l.focusStyle = 0;
     if (l.focusColor < 0 || l.focusColor > 1) l.focusColor = 0;
     if (l.scroll < 0 || l.scroll > 3) l.scroll = 1;
+    if (l.art < 0 || l.art > 1) l.art = 0;
+    if (l.banner < 0 || l.banner > 2) l.banner = 1;
 }
 
 void UiSetHomeBackground(int mode)
@@ -5161,9 +5207,20 @@ static void DrawShellPopup()
 
 static void DrawFloatingFooter();
 
+// Edit Home's panel and its bar of buttons: over everything a page draws,
+// the button hints included, which come last of all. Home asks for them for
+// the frame it's drawing.
+static bool g_homeOverlaysDue = false;
+static void DrawHomeOverlays();
+
 static void EndFrame()
 {
     DrawFloatingFooter();
+    if (g_homeOverlaysDue)
+    {
+        g_homeOverlaysDue = false;
+        DrawHomeOverlays();
+    }
     DrawPageFade();
 
     if (g_popupShown)
@@ -5503,7 +5560,9 @@ static void DrawCase(const BoxView &b, D3DTexture *boxArt, const Icon *icon, D3D
     const D3DCOLOR gA = b.mirror ? 0x00FFFFFF : 0xFFFFFFFF;
     const D3DCOLOR gB = b.mirror ? WithAlpha(0xFFFFFFFF, b.reflect) : 0xFFFFFFFF;
 
-    if (BoxFaceShows(b, BOX_FACE_SPINE) && label != NULL)
+    if (g_caseFlat)
+        ; // a flat cover: only its front
+    else if (BoxFaceShows(b, BOX_FACE_SPINE) && label != NULL)
     {
         // A spine as a shelf shows it: the banner's top as a cap, the name
         // down the middle, the banner's logo at the foot.
@@ -5542,7 +5601,7 @@ static void DrawCase(const BoxView &b, D3DTexture *boxArt, const Icon *icon, D3D
             DrawBoxPatch(b, boxArt, BOX_FACE_SPINE, -halfD, halfD, -0.5f, 0.5f, 0.0f, bannerU, 0.0f, 1.0f,
                          WithAlpha(MulColor(shade, BOX_SPINE_SHADE), fade), gA, gB);
     }
-    if (BoxFaceShows(b, BOX_FACE_EDGE))
+    if (!g_caseFlat && BoxFaceShows(b, BOX_FACE_EDGE))
     {
         DrawBoxPatch(b, NULL, BOX_FACE_EDGE, halfD, -halfD, -0.5f, 0.5f, 0.0f, 1.0f, 0.0f, 1.0f,
                      MulColor(MulColor(plastic, BOX_EDGE_SHADE), shade), gA, gB);
@@ -5553,10 +5612,12 @@ static void DrawCase(const BoxView &b, D3DTexture *boxArt, const Icon *icon, D3D
         return;
 
     // The plastic, then the cover in its sleeve - flush with the spine, which
-    // it wraps round.
-    DrawBoxPatch(b, NULL, BOX_FACE_FRONT, -halfW, halfW, -0.5f, 0.5f, 0.0f, 1.0f, 0.0f, 1.0f, MulColor(plastic, shade),
-                 gA, gB);
-    const float x1 = halfW - BOX_RIM_X, y0 = -0.5f + BOX_RIM_Y, y1 = 0.5f - BOX_RIM_Y;
+    // it wraps round. Flat, the cover alone, to its edges.
+    if (!g_caseFlat)
+        DrawBoxPatch(b, NULL, BOX_FACE_FRONT, -halfW, halfW, -0.5f, 0.5f, 0.0f, 1.0f, 0.0f, 1.0f,
+                     MulColor(plastic, shade), gA, gB);
+    const float x1 = g_caseFlat ? halfW : halfW - BOX_RIM_X;
+    const float y0 = g_caseFlat ? -0.5f : -0.5f + BOX_RIM_Y, y1 = g_caseFlat ? 0.5f : 0.5f - BOX_RIM_Y;
     if (fade < 1.0f)
     {
         D3DTexture *avg = icon != NULL ? icon->average : NULL;
@@ -5577,7 +5638,14 @@ static void DrawCase(const BoxView &b, D3DTexture *boxArt, const Icon *icon, D3D
         // The banner over the art, as tall for the width as it was on the
         // cover, when it's wanted.
         float artTop = y0;
-        if (g_caseBanner)
+        if (g_caseBanner == CASE_BANNER_LEFT)
+        {
+            // The whole cover, its banner down the left, as it comes.
+            DrawBoxPatch(b, boxArt, BOX_FACE_FRONT, -halfW, x1, y0, y1, 0.0f, 1.0f, 0.0f, 1.0f,
+                         WithAlpha(shade, fade), gA, gB);
+            return;
+        }
+        if (g_caseBanner == CASE_BANNER_TOP)
         {
             artTop = y0 + (x1 + halfW) * (float)COVER_BANNER_W / (float)COVER_SIZE;
             DrawCaseHeader(b, boxArt, -halfW, x1, y0, artTop, WithAlpha(shade, fade), gA,
@@ -5595,7 +5663,7 @@ static void DrawBoxTile(unsigned long titleId, D3DTexture *boxArt, const Icon *i
                         float h, float turn, D3DCOLOR shade)
 {
     const float fullH = TileHeightFor(w);
-    if (turn < 0.0f) turn = 0.0f;
+    if (turn < 0.0f || g_caseFlat) turn = 0.0f;
     if (turn > 80.0f) turn = 80.0f;
     const float halfW = BoxHalfW(), halfD = BOX_DEPTH * 0.5f;
 
@@ -8980,6 +9048,7 @@ int HomeRecentsAcross()
 {
     if (!g_Initialized)
         return 1;
+    HomeTilesScope tiles;
     return LayOutHome().across;
 }
 
@@ -10658,7 +10727,7 @@ static void LayOutCarouselScene(const HomePageView &view, const HomeLayout &L)
     // or, with no room that side, one peeking in or none - when the one
     // leaving goes off past the edge.
     const float rot = l.rotation * 3.14159265f / 180.0f, dep = l.depth * 3.14159265f / 180.0f;
-    const float wide = g_sceneW * cosf(rot) + (box ? BOX_DEPTH * sinf(rot) : 0.0f); // a turned game's width across
+    const float wide = g_sceneW * cosf(rot) + (box ? BOX_DEPTH * fabsf(sinf(rot)) : 0.0f); // a turned game's width across, either way
     CarouselPose pose[2][CAROUSEL_MOST + 2];
     float most[2];
     for (int side = 0; side < 2; ++side)
@@ -11443,7 +11512,7 @@ static void DrawHomeEdit()
         StrokeRound(x, y, w, h, R(10.0f), S(4.0f), ring);
         // The name on a tab at its top left - under it, when it's at the
         // screen's top.
-        tabText = kHomeWidgetNames[i];
+        tabText = TrEnglish(kHomeWidgetNames[i]);
         tabH = LineHeight(0.7f) + S(10.0f);
         tabW = TextWidth(tabText, 0.7f, true) + S(24.0f);
         tabX = x;
@@ -11465,7 +11534,7 @@ static void DrawHomeEdit()
 static UiTunerRow g_tunerRows[UI_TUNER_ROWS_MAX];
 static int g_tunerCount = 0, g_tunerFocus = 0;
 static bool g_tunerLeft = false;
-static char g_tunerHelp[96] = "";
+static char g_tunerHelp[160] = "";
 static char g_tunerTitle[48] = "";
 
 void UiSetCarouselTuner(const UiTunerRow *rows, int count, int focus, bool onLeft, const char *title,
@@ -11484,59 +11553,146 @@ void UiSetCarouselTuner(const UiTunerRow *rows, int count, int focus, bool onLef
     g_tunerHelp[sizeof(g_tunerHelp) - 1] = '\0';
 }
 
+// Edit Home's panel, in the theme's colours: a heading, the rows under
+// their sections - numbers with a bar, toggles as switches - and a line
+// about the focused one at the foot. It scrolls when it's taller than the
+// screen, keeping the focused row in view.
 static void DrawCarouselTuner()
 {
     if (g_tunerCount <= 0)
         return;
     const float scale = 0.72f;
-    const float rowH = LineHeight(scale) + S(8.0f);
-    const float w = S(380.0f), pad = S(16.0f);
-    const float titleH = LineHeight(0.9f) + S(16.0f), helpH = LineHeight(0.6f) + S(16.0f);
-    // As many rows as fit between the screen's top and foot; more than that
-    // and it scrolls, keeping the focused row in view.
-    int shown = (int)((g_M.screenH - g_M.safeY * 2.0f - titleH - helpH) / rowH);
-    if (shown > g_tunerCount)
-        shown = g_tunerCount;
-    static int first = 0;
-    if (g_tunerFocus < first)
-        first = g_tunerFocus;
-    if (g_tunerFocus >= first + shown)
-        first = g_tunerFocus - shown + 1;
-    if (first > g_tunerCount - shown)
-        first = g_tunerCount - shown;
-    if (first < 0)
-        first = 0;
-    const float h = titleH + rowH * (float)shown + helpH;
+    const float rowH = LineHeight(scale) + S(12.0f), headH = LineHeight(0.6f) + S(16.0f);
+    const float w = S(400.0f), pad = S(18.0f);
+    const float titleH = LineHeight(0.95f) + S(20.0f);
+    const float r = g_M.radius > 0.0f ? R(12.0f) : 0.0f;
+
+    // The help: the focused row's, else the panel's.
+    const UiTunerRow &focused = g_tunerRows[g_tunerFocus < 0 ? 0 : g_tunerFocus % g_tunerCount];
+    const char *help = focused.help != NULL ? TrEnglish(focused.help) : (g_tunerHelp[0] != '\0' ? g_tunerHelp : NULL);
+    const int helpLines = help != NULL ? TextWrappedLines(help, w - pad * 2.0f, 0.62f, 3) : 0;
+    const float helpH = helpLines > 0 ? helpLines * LineHeight(0.62f) * 1.15f + S(18.0f) : S(8.0f);
+
+    // Each row's top, headings and all, from the first row.
+    float tops[UI_TUNER_ROWS_MAX + 1];
+    float y = 0.0f;
+    for (int i = 0; i < g_tunerCount; ++i)
+    {
+        if (g_tunerRows[i].section != NULL)
+            y += headH;
+        tops[i] = y;
+        y += rowH;
+    }
+    tops[g_tunerCount] = y;
+
+    // What fits, scrolled to the focused row.
+    const float room = g_M.screenH - g_M.safeY * 2.0f - titleH - helpH;
+    static float scroll = 0.0f;
+    const float fTop = tops[g_tunerFocus] - (g_tunerRows[g_tunerFocus].section != NULL ? headH : 0.0f);
+    const float fBot = tops[g_tunerFocus] + rowH;
+    if (fTop < scroll)
+        scroll = fTop;
+    if (fBot > scroll + room)
+        scroll = fBot - room;
+    if (scroll > tops[g_tunerCount] - room)
+        scroll = tops[g_tunerCount] - room;
+    if (scroll < 0.0f)
+        scroll = 0.0f;
+    const float listH = tops[g_tunerCount] < room ? tops[g_tunerCount] : room;
+
+    const float h = titleH + listH + helpH;
     const float x = g_tunerLeft ? g_M.safeX : g_M.screenW - g_M.safeX - w;
-    const float y = g_M.safeY;
+    const float py = g_M.safeY;
+    const float listTop = py + titleH;
     ClearClip();
-    FillRound(x, y, w, h, R(10.0f), 0xE0101410);
-    const float rowsTop = y + titleH;
-    FillRound(x + S(6.0f), rowsTop + rowH * (float)(g_tunerFocus - first), w - S(12.0f), rowH, R(6.0f), COL_FOCUS);
-    // More above or below: a small arrow at the panel's right.
-    if (first > 0)
-        FillRound(x + w - S(20.0f), rowsTop - S(8.0f), S(8.0f), S(4.0f), S(2.0f), 0xFFB8C0B8);
-    if (first + shown < g_tunerCount)
-        FillRound(x + w - S(20.0f), rowsTop + rowH * (float)shown + S(2.0f), S(8.0f), S(4.0f), S(2.0f), 0xFFB8C0B8);
+    ShadowRound(x, py + S(8.0f), w, h, r, S(30.0f), COL_SHADOW);
+    FillRound(x, py, w, h, r, WithAlpha(COL_SURFACE, 0.97f));
+
+    // The rows' quads, cut to the list.
+    RECT clip;
+    clip.left = (LONG)x;
+    clip.right = (LONG)(x + w);
+    clip.top = (LONG)listTop;
+    clip.bottom = (LONG)(listTop + listH);
+    g_clipOn = true;
+    g_clipRect = clip;
+    const float valueRight = x + w - pad;
+    const float barW = S(96.0f), barH = S(5.0f);
+    for (int i = 0; i < g_tunerCount; ++i)
+    {
+        const float ry = listTop + tops[i] - scroll;
+        if (ry + rowH < listTop || ry > listTop + listH)
+            continue;
+        const UiTunerRow &row = g_tunerRows[i];
+        const bool on = i == g_tunerFocus;
+        const float mid = ry + rowH * 0.5f;
+        if (on)
+        {
+            FillRound(x + S(8.0f), ry + S(2.0f), w - S(16.0f), rowH - S(4.0f), R(6.0f), COL_SURFACE_HI);
+            FillRound(x + S(8.0f), ry + S(8.0f), S(4.0f), rowH - S(16.0f), S(2.0f), COL_GREEN);
+        }
+        if (row.kind == UI_TUNER_NUMBER)
+        {
+            const float bx = valueRight - barW;
+            float f = row.fill < 0.0f ? 0.0f : (row.fill > 1.0f ? 1.0f : row.fill);
+            FillRound(bx, mid - barH * 0.5f, barW, barH, barH * 0.5f, COL_TRACK);
+            FillRound(bx, mid - barH * 0.5f, barW * f, barH, barH * 0.5f, on ? COL_GREEN : COL_TEXT2);
+            const float knob = S(12.0f);
+            FillRound(bx + barW * f - knob * 0.5f, mid - knob * 0.5f, knob, knob, knob * 0.5f,
+                      on ? COL_TEXT : COL_TEXT2);
+        }
+        else if (row.kind == UI_TUNER_TOGGLE)
+        {
+            const float tw = S(38.0f), th = S(20.0f), tx = valueRight - tw;
+            FillRound(tx, mid - th * 0.5f, tw, th, th * 0.5f, row.on ? COL_GREEN : COL_TRACK);
+            const float k = th - S(6.0f);
+            FillRound(row.on ? tx + tw - k - S(3.0f) : tx + S(3.0f), mid - k * 0.5f, k, k, k * 0.5f, 0xFFFFFFFF);
+        }
+    }
+    ClearClip();
     g_pd3dDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
 
     g_UiFont.Begin();
-    TextMid(x + pad, y + titleH * 0.5f, 0.9f, 0xFFFFFFFF, g_tunerTitle, 0, 0.0f, true);
-    for (int i = first; i < first + shown; ++i)
+    TextMid(x + pad, py + titleH * 0.5f + S(2.0f), 0.95f, COL_TEXT, TrEnglish(g_tunerTitle), 0, 0.0f, true);
+    for (int i = 0; i < g_tunerCount; ++i)
     {
-        const float mid = rowsTop + rowH * ((float)(i - first) + 0.5f);
-        const bool on = i == g_tunerFocus;
-        const D3DCOLOR ink = on ? 0xFF000000 : 0xFFFFFFFF;
-        TextMid(x + pad, mid, scale, ink, g_tunerRows[i].label, 0, 0.0f, on);
-        if (g_tunerRows[i].value[0] != '\0')
+        const float ry = listTop + tops[i] - scroll;
+        const UiTunerRow &row = g_tunerRows[i];
+        if (row.section != NULL)
         {
-            char shown[40];
-            _snprintf(shown, sizeof(shown), on ? "< %s >" : "%s", g_tunerRows[i].value);
+            const float hy = ry - headH * 0.5f + S(3.0f);
+            if (hy > listTop + S(4.0f) && hy < listTop + listH)
+                TextMid(x + pad, hy, 0.6f, COL_DIM, TrEnglish(row.section), 0, 0.0f, true);
+        }
+        // Whole rows only: the list cuts quads, not text.
+        if (ry < listTop - 1.0f || ry + rowH > listTop + listH + 1.0f)
+            continue;
+        const bool on = i == g_tunerFocus;
+        const float mid = ry + rowH * 0.5f;
+        const float labelX = x + pad + S(6.0f);
+        TextMid(labelX, mid, scale, on ? COL_TEXT : COL_TEXT2, TrEnglish(row.label), ATGFONT_TRUNCATED,
+                w * 0.55f, on);
+        if (row.value[0] == '\0')
+            continue;
+        if (row.kind == UI_TUNER_NUMBER)
+            TextMid(valueRight - barW - S(12.0f), mid, scale, on ? COL_TEXT : COL_TEXT2, row.value, ATGFONT_RIGHT,
+                    0.0f, on);
+        else if (row.kind == UI_TUNER_CHOICE || row.kind == UI_TUNER_BUTTON)
+        {
+            char shown[72];
+            const char *value = TrEnglish(row.value);
+            if (on && row.kind == UI_TUNER_CHOICE)
+                _snprintf(shown, sizeof(shown), "<  %s  >", value);
+            else
+                _snprintf(shown, sizeof(shown), "%s", value);
             shown[sizeof(shown) - 1] = '\0';
-            TextMid(x + w - pad, mid, scale, on ? 0xFF000000 : 0xFFB8C0B8, shown, ATGFONT_RIGHT, 0.0f, on);
+            TextMid(valueRight, mid, scale, on ? COL_TEXT : COL_TEXT2, shown, ATGFONT_RIGHT | ATGFONT_TRUNCATED,
+                    w * 0.42f, on);
         }
     }
-    TextMid(x + pad, y + h - helpH * 0.5f, 0.6f, 0xFFB8C0B8, g_tunerHelp, ATGFONT_TRUNCATED, w - pad * 2.0f);
+    if (help != NULL)
+        TextWrapped(x + pad, listTop + listH + S(10.0f), 0.62f, COL_DIM, help, w - pad * 2.0f,
+                    LineHeight(0.62f) * 1.15f, 3);
     g_UiFont.SetBold(false);
     g_UiFont.SetScaleFactors(1.0f, 1.0f);
     g_UiFont.End();
@@ -11594,6 +11750,13 @@ static void DrawHomeFloor()
     }
 }
 
+static void DrawHomeOverlays()
+{
+    DrawCarouselTuner();
+    if (g_homeEdit)
+        DrawHomeEditControls();
+}
+
 void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
 {
     // Over the wallpaper, white text on any theme. With the wallpaper turned
@@ -11606,6 +11769,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     const bool plainLight = themeBackground && g_theme.p.light;
     if (!g_Initialized)
         return;
+    HomeTilesScope tiles; // Home's games as its own settings say
 
     g_storeFrame++;
 
@@ -11792,9 +11956,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     g_UiFont.End();
 
     DrawHomeEdit();
-    DrawCarouselTuner();
-    if (g_homeEdit)
-        DrawHomeEditControls();
+    g_homeOverlaysDue = true; // the panel and the bar, over the hints: EndFrame
 
     EndFrame();
 }

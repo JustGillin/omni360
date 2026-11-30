@@ -38,6 +38,7 @@ end-to-end on real hardware against a real 27-game library.
 #include "ServiceCheck.h"
 #include "SpeedTest.h"
 #include "GameListUI.h"
+#include "DevBuild.h" // the debug panel is a development build's
 #include "Strings.h" // Tr() - every string the UI shows
 #include "DownloadQueue.h"
 #include "SearchWorker.h"
@@ -705,6 +706,21 @@ static void ApplyCarouselLook()
     ReadCarouselNumber("carousel-fade: ", &look.fade);
     ReadCarouselNumber("carousel-reflection: ", &look.reflection);
     ReadCarouselNumber("carousel-corners: ", &look.corners);
+    {
+        // From the tile style and case banner there were before, until set.
+        const int was = TileStyleSetting();
+        look.art = was == UI_TILE_WIDE ? 1 : 0;
+        look.spine = was == UI_TILE_BOX;
+        look.banner = was == UI_TILE_SQUARE ? 1 : was == UI_TILE_BOX && CaseBannerSetting() ? 2 : 0;
+        static const char *const arts[] = { "cover", "wallpaper" };
+        static const char *const banners[] = { "hidden", "left", "top" };
+        static const char *const onOff[] = { "off", "on" };
+        int spine = look.spine ? 1 : 0;
+        ReadCarouselChoice("carousel-art: ", arts, 2, &look.art);
+        ReadCarouselChoice("carousel-banner: ", banners, 3, &look.banner);
+        ReadCarouselChoice("carousel-spine: ", onOff, 2, &spine);
+        look.spine = spine != 0;
+    }
     {
         static const char *const styles[] = { "ring", "glow", "ring-and-glow", "none" };
         static const char *const colors[] = { "white", "accent" };
@@ -4825,6 +4841,8 @@ static void StepTileStyle(int step)
 // tried out; the theme editor will grow from it.
 
 static void StepHomeView(int step); // further down
+static bool CaseBannerSetting();
+static void ToggleCaseBanner();
 
 enum TunerSection
 {
@@ -4837,28 +4855,36 @@ enum TunerSection
 enum TunerRow
 {
     TUNER_SECTION,
+    // Games
     TUNER_VIEW,       // what Home's row shows
-    TUNER_PRESET,
+    TUNER_ART,        // the box cover, or the game's wallpaper
+    TUNER_BANNER,     // the cover's banner: hidden, left or top
+    TUNER_SPINE,      // a 3D case or a flat cover
+    TUNER_PRESET,     // Presets: A picks one
+    // Position
     TUNER_FOCUS,
     TUNER_PLACE,
     TUNER_SIZE,
     TUNER_FOCUS_SIZE,
     TUNER_ALIGN,
     TUNER_FOCUS_GAP,
+    TUNER_PEEK,
+    // Shape
     TUNER_ROTATION,
     TUNER_DEPTH,
     TUNER_SPACING,
     TUNER_PERSPECTIVE,
+    TUNER_CORNERS,
+    // Look
     TUNER_FADE,
     TUNER_REFLECTION,
-    TUNER_PEEK,
-    TUNER_NAME,
-    TUNER_COUNT,
     TUNER_FOCUS_STYLE,
     TUNER_FOCUS_COLOR,
-    TUNER_CORNERS,
+    // Text
+    TUNER_NAME,
+    TUNER_COUNT,
+    // Motion
     TUNER_SCROLL,
-    TUNER_TILES,
     TUNER_SAVE,
     TUNER_ROW_COUNT
 };
@@ -4878,6 +4904,7 @@ static bool g_tunerOpen = false;
 static int g_tunerSection = TUNER_SECTION_CAROUSEL;
 static int g_tunerRow = 0;
 static int g_tunerPreset = 0;
+static int g_presetPick = -1; // the preset the Presets row shows, before A uses it; -1 the one in use
 static bool g_tunerLeft = false;
 static bool g_tunerSaved = false;
 
@@ -4885,7 +4912,8 @@ static const char *const kTunerSections[] = { "Carousel", "Layout" };
 static const char *const kTunerAt[] = { "Left", "Centre", "Right" };
 static const char *const kTunerName[] = { "On the tile", "Above", "Below", "Hidden" };
 static const char *const kTunerPresets[] = { "Default", "NXE", "Coverflow" };
-static const char *const kTunerTiles[] = { "Square", "Portrait", "Card", "Box" };
+static const char *const kTunerArt[] = { "Cover", "Wallpaper" };
+static const char *const kTunerBanner[] = { "Hidden", "Left", "Top" };
 static const char *const kTunerFocusStyles[] = { "Ring", "Glow", "Ring and glow", "None" };
 static const char *const kTunerFocusColors[] = { "White", "Accent" };
 static const char *const kTunerScroll[] = { "Slow", "Normal", "Fast", "Instant" };
@@ -4895,18 +4923,37 @@ static int TunerRowCount()
     return g_tunerSection == TUNER_SECTION_LAYOUT ? TUNER_L_ROW_COUNT : TUNER_ROW_COUNT;
 }
 
-static void TunerNumber(UiTunerRow &row, const char *label, float value, const char *unit)
-{
-    row.label = label;
-    _snprintf(row.value, sizeof(row.value), "%d%s", (int)floorf(value + 0.5f), unit);
-    row.value[sizeof(row.value) - 1] = '\0';
-}
-
 static void TunerText(UiTunerRow &row, const char *label, const char *value)
 {
+    memset(&row, 0, sizeof(row));
+    row.kind = UI_TUNER_CHOICE;
     row.label = label;
     strncpy(row.value, value, sizeof(row.value) - 1);
     row.value[sizeof(row.value) - 1] = '\0';
+}
+
+// A number, with a bar from lo to hi.
+static void TunerNumber(UiTunerRow &row, const char *label, float value, const char *unit, float lo, float hi)
+{
+    char text[24];
+    _snprintf(text, sizeof(text), "%d%s", (int)floorf(value + 0.5f), unit);
+    text[sizeof(text) - 1] = '\0';
+    TunerText(row, label, text);
+    row.kind = UI_TUNER_NUMBER;
+    row.fill = hi > lo ? (value - lo) / (hi - lo) : 0.0f;
+}
+
+static void TunerToggle(UiTunerRow &row, const char *label, bool on)
+{
+    TunerText(row, label, "");
+    row.kind = UI_TUNER_TOGGLE;
+    row.on = on;
+}
+
+static void TunerButton(UiTunerRow &row, const char *label, const char *value)
+{
+    TunerText(row, label, value != NULL ? value : "");
+    row.kind = UI_TUNER_BUTTON;
 }
 
 static void FillCarouselRows(UiTunerRow *rows);
@@ -4914,7 +4961,7 @@ static void FillCarouselRows(UiTunerRow *rows);
 // A widget's row in a panel: shown or hidden.
 static void TunerShown(UiTunerRow &row, const char *label, const UiHomeLayout &lay, int part)
 {
-    TunerText(row, label, lay.hidden[part] ? "Hidden" : "Shown");
+    TunerToggle(row, label, !lay.hidden[part]);
 }
 
 // The rows as they stand, to the panel.
@@ -4934,20 +4981,21 @@ static void PublishTuner()
         TunerText(rows[TUNER_L_SECTION], "Section", kTunerSections[g_tunerSection]);
         for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
             TunerShown(rows[TUNER_L_PART + i], kHomePartNames[i], lay, i);
-        TunerNumber(rows[TUNER_L_PAD_SIDE], "Side padding", lay.padSide, "%");
-        TunerNumber(rows[TUNER_L_PAD_EDGE], "Top and bottom padding", lay.padEdge, "%");
-        TunerText(rows[TUNER_L_SAVE], save, "");
+        TunerNumber(rows[TUNER_L_PAD_SIDE], "Side padding", lay.padSide, "%", 0.0f, 300.0f);
+        TunerNumber(rows[TUNER_L_PAD_EDGE], "Top and bottom padding", lay.padEdge, "%", 0.0f, 300.0f);
+        TunerButton(rows[TUNER_L_SAVE], save, "");
         UiSetCarouselTuner(rows, TUNER_L_ROW_COUNT, g_tunerRow, g_tunerLeft, "Home layout",
                            "Padding: 100% is the TV-safe area, 0% the screen's edge");
         return;
     }
     FillCarouselRows(rows);
-    TunerText(rows[TUNER_SAVE], save, "");
+    TunerButton(rows[TUNER_SAVE], save, "");
     UiSetCarouselTuner(rows, TUNER_ROW_COUNT, g_tunerRow, g_tunerLeft, "Carousel",
                        "LB/RB move the carousel   X other side   B close");
 }
 
-// The carousel's rows, TUNER_SECTION to TUNER_SAVE.
+// The carousel's rows, TUNER_SECTION to TUNER_SAVE, under their sections,
+// each with a line saying what it does.
 static void FillCarouselRows(UiTunerRow *rows)
 {
     UiCarouselLook l;
@@ -4956,28 +5004,67 @@ static void FillCarouselRows(UiTunerRow *rows)
     static const StringId kViewNames[HOME_VIEW_COUNT] = { STR_HOME_VIEW_RECENT, STR_HOME_VIEW_GAMES,
                                                           STR_HOME_VIEW_ALL };
     TunerText(rows[TUNER_VIEW], "Shows", Tr(kViewNames[g_homeView]));
-    TunerText(rows[TUNER_PRESET], "Start from", kTunerPresets[g_tunerPreset]);
+    rows[TUNER_VIEW].section = "Games";
+    rows[TUNER_VIEW].help = "Which games the carousel has: the ones played lately, or all of them.";
+    TunerText(rows[TUNER_ART], "Art", kTunerArt[l.art]);
+    rows[TUNER_ART].help = "The games' box covers, or their wallpapers with their logos on cards.";
+    TunerText(rows[TUNER_BANNER], "Banner", l.art == 1 ? "-" : kTunerBanner[l.banner]);
+    rows[TUNER_BANNER].help = "The cover's banner: hidden, down the left as on the cover, or across the top as on the case.";
+    TunerToggle(rows[TUNER_SPINE], "Spine", l.spine);
+    rows[TUNER_SPINE].help = "Show each cover as a 3D case, its spine with the game's name, or flat.";
+    TunerText(rows[TUNER_PRESET], "Presets", kTunerPresets[g_presetPick >= 0 ? g_presetPick : g_tunerPreset]);
+    rows[TUNER_PRESET].help = g_presetPick >= 0 && g_presetPick != g_tunerPreset
+                                  ? "Press A to use this preset. It replaces the settings below."
+                                  : "Start again from a ready-made carousel: pick one, then press A.";
+
     TunerText(rows[TUNER_FOCUS], "Focus position", kTunerAt[l.focusAt]);
-    TunerNumber(rows[TUNER_PLACE], "Vertical position", l.place, "%");
-    TunerNumber(rows[TUNER_SIZE], "Size", l.size, "%");
-    TunerNumber(rows[TUNER_FOCUS_SIZE], "Focus size", l.focusSize, "%");
-    TunerNumber(rows[TUNER_ALIGN], "Focus alignment", l.align, "%");
-    TunerNumber(rows[TUNER_FOCUS_GAP], "Focus gap", l.focusGap, "%");
-    TunerNumber(rows[TUNER_ROTATION], "Rotation", l.rotation, " deg");
-    TunerNumber(rows[TUNER_DEPTH], "Depth", l.depth, " deg");
-    TunerNumber(rows[TUNER_SPACING], "Spacing", l.spacing, "%");
-    TunerNumber(rows[TUNER_PERSPECTIVE], "Perspective", l.perspective, "");
-    TunerNumber(rows[TUNER_FADE], "Fade", l.fade, "%");
-    TunerNumber(rows[TUNER_REFLECTION], "Reflection", l.reflection, "%");
-    TunerText(rows[TUNER_PEEK], "Peek", l.peek ? "On" : "Off");
-    TunerText(rows[TUNER_NAME], "Name", kTunerName[l.name]);
-    TunerText(rows[TUNER_COUNT], "Count", l.count ? "On" : "Off");
+    rows[TUNER_FOCUS].section = "Position";
+    rows[TUNER_FOCUS].help = "Where the focused game sits across the screen.";
+    TunerNumber(rows[TUNER_PLACE], "Vertical position", l.place, "%", 0.0f, 100.0f);
+    rows[TUNER_PLACE].help = "Where the carousel sits in the room it has: 0% the top, 100% the bottom.";
+    TunerNumber(rows[TUNER_SIZE], "Size", l.size, "%", 8.0f, 60.0f);
+    rows[TUNER_SIZE].help = "How tall each game is, as a share of the screen's height.";
+    TunerNumber(rows[TUNER_FOCUS_SIZE], "Focus size", l.focusSize, "%", 100.0f, 200.0f);
+    rows[TUNER_FOCUS_SIZE].help = "How much bigger the focused game is than the rest.";
+    TunerNumber(rows[TUNER_ALIGN], "Focus alignment", l.align, "%", 0.0f, 100.0f);
+    rows[TUNER_ALIGN].help = "Line the other games up with the focused one's top (0%), middle (50%) or foot (100%).";
+    TunerNumber(rows[TUNER_FOCUS_GAP], "Focus gap", l.focusGap, "%", -50.0f, 100.0f);
+    rows[TUNER_FOCUS_GAP].help = "Extra room either side of the focused game.";
+    TunerToggle(rows[TUNER_PEEK], "Peek", l.peek);
+    rows[TUNER_PEEK].help = "With the focus at an edge, show the game before it peeking in.";
+
+    TunerNumber(rows[TUNER_ROTATION], "Rotation", l.rotation, "\xC2\xB0", -90.0f, 90.0f);
+    rows[TUNER_ROTATION].section = "Shape";
+    rows[TUNER_ROTATION].help = "How far the other games turn towards the focused one - or, below 0, away from it.";
+    TunerNumber(rows[TUNER_DEPTH], "Depth", l.depth, "\xC2\xB0", 0.0f, 75.0f);
+    rows[TUNER_DEPTH].help = "How steeply the row runs back into the screen.";
+    TunerNumber(rows[TUNER_SPACING], "Spacing", l.spacing, "%", -80.0f, 50.0f);
+    rows[TUNER_SPACING].help = "The space between games. Below 0 they overlap into a stack.";
+    TunerNumber(rows[TUNER_PERSPECTIVE], "Perspective", l.perspective, "", 0.0f, 100.0f);
+    rows[TUNER_PERSPECTIVE].help = "How strong the 3D looks.";
+    TunerNumber(rows[TUNER_CORNERS], "Corners", l.corners, "", 0.0f, 30.0f);
+    rows[TUNER_CORNERS].help = "How round the games' corners are.";
+
+    TunerNumber(rows[TUNER_FADE], "Fade", l.fade, "%", 0.0f, 100.0f);
+    rows[TUNER_FADE].section = "Look";
+    rows[TUNER_FADE].help = "How much darker the games get further from the focus.";
+    TunerNumber(rows[TUNER_REFLECTION], "Reflection", l.reflection, "%", 0.0f, 100.0f);
+    rows[TUNER_REFLECTION].help = "How strongly the games reflect in the floor under them.";
     TunerText(rows[TUNER_FOCUS_STYLE], "Focus", kTunerFocusStyles[l.focusStyle]);
+    rows[TUNER_FOCUS_STYLE].help = "How the focused game is marked.";
     TunerText(rows[TUNER_FOCUS_COLOR], "Focus colour", kTunerFocusColors[l.focusColor]);
-    TunerNumber(rows[TUNER_CORNERS], "Corners", l.corners, "");
+    rows[TUNER_FOCUS_COLOR].help = "The ring's and glow's colour: white, or your theme's accent.";
+
+    TunerText(rows[TUNER_NAME], "Name", kTunerName[l.name]);
+    rows[TUNER_NAME].section = "Text";
+    rows[TUNER_NAME].help = "Where the focused game's name goes.";
+    TunerToggle(rows[TUNER_COUNT], "Count", l.count);
+    rows[TUNER_COUNT].help = "Show where you are in the list, as \"8 of 28\".";
+
     TunerText(rows[TUNER_SCROLL], "Scroll speed", kTunerScroll[l.scroll]);
-    TunerText(rows[TUNER_TILES], "Tile style", kTunerTiles[TileStyleSetting()]);
-    TunerText(rows[TUNER_SAVE], "Save (A)", "");
+    rows[TUNER_SCROLL].section = "Motion";
+    rows[TUNER_SCROLL].help = "How quickly the carousel glides to the next game.";
+    TunerButton(rows[TUNER_SAVE], "Save", "");
 }
 
 static void OpenTuner()
@@ -5041,6 +5128,11 @@ static void SaveTuner()
         ok = SetSettingsValue("carousel-focus-style: ", styles[l.focusStyle]) && ok;
         ok = SetSettingsValue("carousel-focus-colour: ", colors[l.focusColor]) && ok;
         ok = SetSettingsValue("carousel-scroll: ", speeds[l.scroll]) && ok;
+        static const char *const arts[] = { "cover", "wallpaper" };
+        static const char *const banners[] = { "hidden", "left", "top" };
+        ok = SetSettingsValue("carousel-art: ", arts[l.art]) && ok;
+        ok = SetSettingsValue("carousel-banner: ", banners[l.banner]) && ok;
+        ok = SetSettingsValue("carousel-spine: ", l.spine ? "on" : "off") && ok;
     }
 
     UiHomeLayout lay;
@@ -5106,19 +5198,35 @@ static void StepLayoutRow(int row, int step)
     UiSetHomeLayout(lay);
 }
 
+// Presets: left and right pick one, A uses it - in place of the carousel's
+// settings, though not of what the games are drawn as.
+static void UseCarouselPreset()
+{
+    const int picked = g_presetPick >= 0 ? g_presetPick : g_tunerPreset;
+    g_tunerPreset = picked;
+    g_presetPick = -1;
+    UiCarouselLook was, l;
+    UiGetCarouselLook(&was);
+    UiCarouselPreset(picked, &l);
+    l.art = was.art; // a preset is the carousel's shape, not the games'
+    l.banner = was.banner;
+    l.spine = was.spine;
+    UiSetCarouselLook(l);
+}
+
 // A carousel row's change.
 static void StepCarouselRow(int row, int step)
 {
     UiCarouselLook l;
     UiGetCarouselLook(&l);
-    int on;
     switch (row)
     {
-    case TUNER_PRESET:
-        StepChoice(&g_tunerPreset, step, UI_CAROUSEL_STYLE_COUNT);
-        UiCarouselPreset(g_tunerPreset, &l);
-        break;
     case TUNER_VIEW:        StepHomeView(step); break;
+    case TUNER_PRESET:
+        if (g_presetPick < 0)
+            g_presetPick = g_tunerPreset;
+        StepChoice(&g_presetPick, step, UI_CAROUSEL_STYLE_COUNT);
+        break;
     case TUNER_FOCUS:       StepChoice(&l.focusAt, step, 3); break;
     case TUNER_PLACE:       StepNumber(&l.place, 5.0f * step); break;
     case TUNER_SIZE:        StepNumber(&l.size, 1.0f * step); break;
@@ -5138,11 +5246,9 @@ static void StepCarouselRow(int row, int step)
     case TUNER_FOCUS_COLOR: StepChoice(&l.focusColor, step, 2); break;
     case TUNER_CORNERS:     StepNumber(&l.corners, 2.0f * step); break;
     case TUNER_SCROLL:      StepChoice(&l.scroll, step, 4); break;
-    case TUNER_TILES:
-        on = TileStyleSetting();
-        StepChoice(&on, step, UI_TILE_STYLE_COUNT);
-        StepTileStyle(on - TileStyleSetting());
-        break;
+    case TUNER_ART:         StepChoice(&l.art, step, 2); break;
+    case TUNER_BANNER:      StepChoice(&l.banner, step, 3); break;
+    case TUNER_SPINE:       l.spine = !l.spine; break;
     default:
         break;
     }
@@ -5178,6 +5284,8 @@ static void TunerInput(const UiInput &input, int *selected, int count)
     const int saveRow = g_tunerSection == TUNER_SECTION_LAYOUT ? TUNER_L_SAVE : TUNER_SAVE;
     if ((pressed & XINPUT_GAMEPAD_A) && g_tunerRow == saveRow)
         SaveTuner();
+    else if ((pressed & XINPUT_GAMEPAD_A) && g_tunerSection == TUNER_SECTION_CAROUSEL && g_tunerRow == TUNER_PRESET)
+        UseCarouselPreset();
     else if (step != 0 && g_tunerRow == 0)
     {
         StepChoice(&g_tunerSection, step, TUNER_SECTION_COUNT);
@@ -5228,6 +5336,7 @@ enum EditScreenRow
     EDIT_S_FLOOR_HEIGHT,
     EDIT_S_PAD_SIDE,
     EDIT_S_PAD_EDGE,
+    EDIT_S_RESET,     // padding, styles, floor and dimming back to the default
     EDIT_S_ROW_COUNT
 };
 
@@ -5242,6 +5351,7 @@ static int g_editRow = 0;
 static UiCarouselLook g_editLook0;
 static UiHomeLayout g_editLayout0;
 static int g_editPreset0 = 0, g_editTiles0 = 0, g_editView0 = 0, g_editBackground0 = 0;
+static bool g_editBanner0 = true;
 
 
 static int EditPanelRows()
@@ -5251,7 +5361,7 @@ static int EditPanelRows()
     if (g_editPanel == UI_WIDGET_CAROUSEL)
         return TUNER_SAVE - TUNER_VIEW; // the debug panel's rows, from Start from
     int list[HOME_OPTION_COUNT];
-    return HomeOptionsFor(g_editPanel, list);
+    return HomeOptionsFor(g_editPanel, list) + 1; // and Reset to default
 }
 
 // Whether a widget has options to open.
@@ -5266,32 +5376,33 @@ static void PublishEditControls()
 {
     UiHint c[8];
     int n = 0;
-    const WCHAR *moving = g_editFree ? L"Moving: Freestyle" : L"Moving: Snap";
+    const WCHAR *moving = g_editFree ? TrW(STR_EDIT_MOVING_FREE) : TrW(STR_EDIT_MOVING_SNAP);
     if (g_editOpen && g_editPanel == EDIT_PANEL_SCREEN && g_editRow == EDIT_S_WALLPAPER)
     {
         n = AddHint(c, n, UI_BUTTON_A_SHOWN, TrW(STR_CHOOSE), NULL);
-        n = AddHint(c, n, UI_BUTTON_B_SHOWN, L"Close", NULL);
+        n = AddHint(c, n, UI_BUTTON_B_SHOWN, TrW(STR_EDIT_CLOSE), NULL);
     }
     else if (g_editOpen && g_editPanel != EDIT_PANEL_NONE)
     {
-        n = AddHint(c, n, UI_BUTTON_DPAD_LR, L"Change", NULL);
-        n = AddHint(c, n, UI_BUTTON_B_SHOWN, L"Close", NULL);
+        n = AddHint(c, n, UI_BUTTON_A_SHOWN, TrW(STR_SELECT), NULL);
+        n = AddHint(c, n, UI_BUTTON_DPAD_LR, TrW(STR_EDIT_CHANGE), NULL);
+        n = AddHint(c, n, UI_BUTTON_B_SHOWN, TrW(STR_EDIT_CLOSE), NULL);
     }
     else if (g_editOpen && g_editHeld)
     {
-        n = AddHint(c, n, UI_BUTTON_A_SHOWN, L"Put down", NULL);
+        n = AddHint(c, n, UI_BUTTON_A_SHOWN, TrW(STR_EDIT_PUT_DOWN), NULL);
         n = AddHint(c, n, UI_BUTTON_BACK, moving, NULL);
-        n = AddHint(c, n, UI_BUTTON_B_SHOWN, L"Cancel", NULL);
+        n = AddHint(c, n, UI_BUTTON_B_SHOWN, TrW(STR_EDIT_CANCEL), NULL);
     }
     else if (g_editOpen)
     {
         if (EditHasOptions(g_editSel))
-            n = AddHint(c, n, UI_BUTTON_A_SHOWN, L"Options", NULL);
+            n = AddHint(c, n, UI_BUTTON_A_SHOWN, TrW(STR_EDIT_OPTIONS), NULL);
         if (g_editSel < UI_HOME_PART_COUNT)
-            n = AddHint(c, n, UI_BUTTON_X, L"Move", NULL);
-        n = AddHint(c, n, UI_BUTTON_Y, L"Screen", NULL);
+            n = AddHint(c, n, UI_BUTTON_X, TrW(STR_EDIT_MOVE), NULL);
+        n = AddHint(c, n, UI_BUTTON_Y, TrW(STR_EDIT_SCREEN), NULL);
         n = AddHint(c, n, UI_BUTTON_BACK, moving, NULL);
-        n = AddHint(c, n, UI_BUTTON_B_SHOWN, L"Done", NULL);
+        n = AddHint(c, n, UI_BUTTON_B_SHOWN, TrW(STR_EDIT_DONE), NULL);
     }
     UiSetHomeEditControls(c, n);
 }
@@ -5318,32 +5429,46 @@ static void PublishEdit()
     {
         for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
             TunerShown(rows[EDIT_S_PART + i], kHomePartNames[i], lay, i);
+        rows[EDIT_S_PART].section = "Widgets";
         static const StringId kModeNames[UI_HOME_BG_COUNT] = { STR_HOME_BG_GAME, STR_HOME_BG_THEME,
                                                                STR_HOME_BG_CUSTOM };
         int shown = HomeBackgroundSetting();
         if (shown >= HomeBackgroundSteps())
             shown = UI_HOME_BG_THEME;
         TunerText(rows[EDIT_S_BACKGROUND], "Background", Tr(kModeNames[shown]));
+        rows[EDIT_S_BACKGROUND].section = "Background";
+        rows[EDIT_S_BACKGROUND].help = "Behind Home: the focused game's art, the theme's own, or a wallpaper.";
         char wallpaper[128];
         HomeWallpaperTitle(wallpaper, sizeof(wallpaper));
-        TunerText(rows[EDIT_S_WALLPAPER], "Wallpaper", wallpaper[0] != '\0' ? wallpaper : Tr(STR_WP_NONE));
-        TunerText(rows[EDIT_S_BUTTONS], "Controller buttons", kArtButtons[lay.buttons]);
-        TunerText(rows[EDIT_S_ICONS], "Page icons", kArtIcons[lay.icons]);
-        TunerText(rows[EDIT_S_SOUNDS], "Sounds", kArtSounds[lay.sounds]);
-        TunerNumber(rows[EDIT_S_DIM], "Dim background", lay.dim, "%");
+        TunerButton(rows[EDIT_S_WALLPAPER], "Wallpaper", wallpaper[0] != '\0' ? wallpaper : Tr(STR_WP_NONE));
+        rows[EDIT_S_WALLPAPER].help = "Pick a wallpaper from xbox.com, for when the background is a wallpaper.";
+        TunerNumber(rows[EDIT_S_DIM], "Dim background", lay.dim, "%", 0.0f, 90.0f);
+        rows[EDIT_S_DIM].help = "Darken the background, so what's over it reads better.";
         TunerText(rows[EDIT_S_FLOOR], "NXE floor", kArtFloor[lay.floor]);
-        TunerNumber(rows[EDIT_S_FLOOR_HEIGHT], "Floor height", lay.floorHeight, "%");
-        TunerNumber(rows[EDIT_S_PAD_SIDE], "Side padding", lay.padSide, "%");
-        TunerNumber(rows[EDIT_S_PAD_EDGE], "Top and bottom padding", lay.padEdge, "%");
-        UiSetCarouselTuner(rows, EDIT_S_ROW_COUNT, g_editRow, onLeft, "Screen",
-                           "Padding: 100% is the TV-safe area, 0% the screen's edge");
+        rows[EDIT_S_FLOOR].help = "A floor over the background, as the NXE dashboard had, for the games to stand on.";
+        TunerNumber(rows[EDIT_S_FLOOR_HEIGHT], "Floor height", lay.floorHeight, "%", 20.0f, 90.0f);
+        rows[EDIT_S_FLOOR_HEIGHT].help = "Where the floor's horizon is, down the screen.";
+        TunerText(rows[EDIT_S_BUTTONS], "Controller buttons", kArtButtons[lay.buttons]);
+        rows[EDIT_S_BUTTONS].section = "Style";
+        rows[EDIT_S_BUTTONS].help = "How the controller's buttons are drawn, everywhere in the app.";
+        TunerText(rows[EDIT_S_ICONS], "Page icons", kArtIcons[lay.icons]);
+        rows[EDIT_S_ICONS].help = "How the page buttons' icons are drawn.";
+        TunerText(rows[EDIT_S_SOUNDS], "Sounds", kArtSounds[lay.sounds]);
+        rows[EDIT_S_SOUNDS].help = "The sounds as you move and pick things.";
+        TunerNumber(rows[EDIT_S_PAD_SIDE], "Side padding", lay.padSide, "%", 0.0f, 300.0f);
+        rows[EDIT_S_PAD_SIDE].section = "Edges";
+        rows[EDIT_S_PAD_SIDE].help = "How far in from the sides things sit. 100% keeps them where every TV shows them.";
+        TunerNumber(rows[EDIT_S_PAD_EDGE], "Top and bottom padding", lay.padEdge, "%", 0.0f, 300.0f);
+        rows[EDIT_S_PAD_EDGE].help = "How far in from the top and bottom. Below 100% some TVs cut things off.";
+        TunerButton(rows[EDIT_S_RESET], "Reset to default", "");
+        rows[EDIT_S_RESET].help = "Put the background, style and edges back as they were at first.";
+        UiSetCarouselTuner(rows, EDIT_S_ROW_COUNT, g_editRow, onLeft, "Screen", NULL);
         return;
     }
     if (g_editPanel == UI_WIDGET_CAROUSEL)
     {
         FillCarouselRows(rows);
-        UiSetCarouselTuner(rows + TUNER_VIEW, TUNER_SAVE - TUNER_VIEW, g_editRow, onLeft, "Carousel",
-                           "LB/RB move the carousel   B close");
+        UiSetCarouselTuner(rows + TUNER_VIEW, TUNER_SAVE - TUNER_VIEW, g_editRow, onLeft, "Carousel", NULL);
         return;
     }
     // A widget's own options.
@@ -5352,9 +5477,14 @@ static void PublishEdit()
     for (int k = 0; k < n; ++k)
     {
         const HomeOptionDef &def = kHomeOptions[list[k]];
-        TunerText(rows[k], def.label, def.choices[lay.opt[def.opt]]);
+        if (def.choices == kOptShown)
+            TunerToggle(rows[k], def.label, lay.opt[def.opt] != 0);
+        else
+            TunerText(rows[k], def.label, def.choices[lay.opt[def.opt]]);
     }
-    UiSetCarouselTuner(rows, n, g_editRow, onLeft, kHomePartNames[g_editPanel], "B close");
+    TunerButton(rows[n], "Reset to default", "");
+    rows[n].help = "Put this widget's options back as they were at first.";
+    UiSetCarouselTuner(rows, n + 1, g_editRow, onLeft, kHomePartNames[g_editPanel], NULL);
 }
 
 static void OpenHomeEdit()
@@ -5367,9 +5497,11 @@ static void OpenHomeEdit()
     UiGetCarouselLook(&g_editLook0);
     UiGetHomeLayout(&g_editLayout0);
     g_editPreset0 = g_tunerPreset = CarouselStyleSetting();
+    g_presetPick = -1;
     g_editTiles0 = TileStyleSetting();
     g_editView0 = g_homeView;
     g_editBackground0 = HomeBackgroundSetting();
+    g_editBanner0 = CaseBannerSetting();
     PublishEdit();
 }
 
@@ -5388,6 +5520,8 @@ static void CloseHomeEdit(bool keep)
             StepHomeView(g_editView0 - g_homeView);
         if (HomeBackgroundSetting() != g_editBackground0)
             StepHomeBackground(g_editBackground0 - HomeBackgroundSetting());
+        if (CaseBannerSetting() != g_editBanner0)
+            ToggleCaseBanner();
     }
     g_editOpen = false;
     g_editPanel = EDIT_PANEL_NONE;
@@ -5508,6 +5642,8 @@ static void EditFindRoom(UiHomeLayout &lay, int part)
     lay.y[part] = bestY;
 }
 
+static bool EditPanelPress();
+
 static void EditPanelStep(int step)
 {
     if (g_editPanel == UI_WIDGET_CAROUSEL)
@@ -5562,6 +5698,77 @@ static void EditPanelStep(int step)
     UiSetHomeLayout(lay);
 }
 
+// A on a panel's row: a button does its thing, a switch flips. False for a
+// row A means nothing on - it then closes the panel.
+static bool EditPanelPress()
+{
+    UiHomeLayout lay;
+    UiGetHomeLayout(&lay);
+    if (g_editPanel == UI_WIDGET_CAROUSEL)
+    {
+        const int row = g_editRow + TUNER_VIEW;
+        if (row == TUNER_PRESET)
+        {
+            UseCarouselPreset();
+            return true;
+        }
+        if (row == TUNER_PEEK || row == TUNER_COUNT || row == TUNER_SPINE)
+        {
+            StepCarouselRow(row, 1);
+            return true;
+        }
+        return false;
+    }
+    if (g_editPanel == EDIT_PANEL_SCREEN)
+    {
+        if (g_editRow == EDIT_S_WALLPAPER)
+        {
+            RunWallpaperPicker();
+            ResyncUiInput();
+            return true;
+        }
+        if (g_editRow == EDIT_S_RESET)
+        {
+            UiHomeLayout def;
+            UiHomeLayoutDefault(&def);
+            lay.padSide = def.padSide;
+            lay.padEdge = def.padEdge;
+            lay.buttons = def.buttons;
+            lay.icons = def.icons;
+            lay.sounds = def.sounds;
+            lay.dim = def.dim;
+            lay.floor = def.floor;
+            lay.floorHeight = def.floorHeight;
+            UiSetHomeLayout(lay);
+            return true;
+        }
+        if (g_editRow < UI_HOME_PART_COUNT)
+        {
+            EditPanelStep(1);
+            return true;
+        }
+        return false;
+    }
+    int list[HOME_OPTION_COUNT];
+    const int n = HomeOptionsFor(g_editPanel, list);
+    if (g_editRow == n)
+    {
+        // This widget's options as they were at first.
+        UiHomeLayout def;
+        UiHomeLayoutDefault(&def);
+        for (int k = 0; k < n; ++k)
+            lay.opt[kHomeOptions[list[k]].opt] = def.opt[kHomeOptions[list[k]].opt];
+        UiSetHomeLayout(lay);
+        return true;
+    }
+    if (g_editRow < n && kHomeOptions[list[g_editRow]].choices == kOptShown)
+    {
+        EditPanelStep(1);
+        return true;
+    }
+    return false;
+}
+
 // Edit mode's input; *selected is Home's focused game, moved by LB and RB.
 static void HomeEditInput(const UiInput &input, int *selected, int count)
 {
@@ -5579,16 +5786,14 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
     {
         // A panel: up and down its rows, left and right to change one.
         const int rows = EditPanelRows();
-        if ((pressed & XINPUT_GAMEPAD_A) && g_editPanel == EDIT_PANEL_SCREEN && g_editRow == EDIT_S_WALLPAPER)
-        {
-            RunWallpaperPicker();
-            ResyncUiInput();
-        }
+        if ((pressed & XINPUT_GAMEPAD_A) && EditPanelPress())
+            ;
         else if (pressed & (XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_A))
             g_editPanel = EDIT_PANEL_NONE;
         else if (dy != 0)
             g_editRow = (g_editRow + dy + rows) % rows;
-        else if (dx != 0)
+        else if (dx != 0 && !(g_editPanel == EDIT_PANEL_SCREEN &&
+                              (g_editRow == EDIT_S_WALLPAPER || g_editRow == EDIT_S_RESET)))
             EditPanelStep(dx);
     }
     else if (g_editHeld)
@@ -5632,8 +5837,8 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
     }
     else if (pressed & XINPUT_GAMEPAD_B)
     {
-        const char *labels[] = { "Save changes", "Don't save" };
-        const int picked = ShowAlertListExUI("Leave editing?", NULL, labels, NULL, 2, 0, NULL, NULL, false);
+        const char *labels[] = { Tr(STR_EDIT_SAVE_CHANGES), Tr(STR_EDIT_DONT_SAVE) };
+        const int picked = ShowAlertListExUI(Tr(STR_EDIT_LEAVE), NULL, labels, NULL, 2, 0, NULL, NULL, false);
         if (picked >= 0)
             CloseHomeEdit(picked == 0);
         ResyncUiInput();
@@ -6804,18 +7009,8 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
                 c.valueCount = UI_TEXT_SIZE_COUNT;
             }
 
-            const StringId tileNames[UI_TILE_STYLE_COUNT] = { STR_TILE_STYLE_SQUARE, STR_TILE_STYLE_PORTRAIT,
-                                                              STR_TILE_STYLE_WIDE, STR_TILE_STYLE_BOX };
-            const int tiles = TileStyleSetting();
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_TILE_STYLE));
-            AddSettingsControl(page, SETTINGS_CONTROL_VALUE, Tr(tileNames[tiles]), SETTINGS_ROW_TILE_STYLE,
-                               Tr(STR_TILE_STYLE_HELP));
-            {
-                SettingsControlView &c = page.rows[page.count - 1].controls[0];
-                c.valueIndex = tiles;
-                c.valueCount = UI_TILE_STYLE_COUNT;
-            }
-
+            // What the games are drawn as is Home's, in Edit Home; Games + Apps
+            // has covers, as the Store does.
         }
 
         // Everything about Home itself - its games, its background, what's
@@ -6824,9 +7019,6 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_EDIT_HOME_BUTTON), SETTINGS_ROW_EDIT_HOME,
                            Tr(STR_EDIT_HOME_HELP));
 
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_CASE_BANNER));
-        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_CASE_BANNER, Tr(STR_CASE_BANNER_HELP));
-        page.rows[page.count - 1].controls[0].on = CaseBannerSetting();
 
         AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_NAVIGATION_SOUNDS));
         AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_SOUNDS,
@@ -16948,7 +17140,7 @@ int main()
 
     UiSetTheme(ThemeSetting(), AccentSetting());
     UiSetTextSize(TextSizeSetting());
-    UiSetTileStyle(TileStyleSetting());
+    UiSetTileStyle(UI_TILE_SQUARE); // Games + Apps: covers, as the Store has them - Home has its own
     UiSetHomeBackground(HomeBackgroundSetting());
     g_homeView = HomeViewSetting();
     UiSetCarouselStyle(CarouselStyleSetting());
@@ -17576,7 +17768,7 @@ int main()
             const HomePageView home = MakeHomeView(shell, lib);
             TunerInput(input, &shell.homeSelected, home.recentCount);
         }
-        else if (shell.page == SHELL_PAGE_HOME && (pressed & XINPUT_GAMEPAD_Y) &&
+        else if (shell.page == SHELL_PAGE_HOME && DEV_BUILD_STAMP[0] != '\0' && (pressed & XINPUT_GAMEPAD_Y) &&
                  UiTriggersHeld() == (UI_TRIGGER_LEFT | UI_TRIGGER_RIGHT))
         {
             OpenTuner();
