@@ -28,8 +28,10 @@ unsigned long *HalveArgb(const unsigned long *src, int w, int h);
 // The rectangle (srcX, srcY, srcW, srcH) of a w x h image, scaled bilinearly
 // to outW x outH into out. False if out of memory, or outW or outH is over
 // 2048.
+// keepAlpha blends the alpha too, for a logo on nothing; otherwise the
+// result is opaque.
 bool ScaleArgb(const unsigned long *src, int w, int h, float srcX, float srcY, float srcW, float srcH,
-               int outW, int outH, unsigned long *out);
+               int outW, int outH, unsigned long *out, bool keepAlpha = false);
 
 // Milliseconds, for timing lines.
 double ImageTimerMs();

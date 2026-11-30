@@ -40,6 +40,14 @@ typedef int StoreArtKind;
 #define STORE_ART_TILE   300
 #define STORE_TILE_ART_W 384
 #define STORE_TILE_ART_H 216
+// A game's logo on nothing, from LaunchBox (LaunchBoxLogos.h), for the Card
+// tiles to lay over their wallpaper: kept with its alpha, scaled to fit this.
+#define STORE_ART_LOGO   400
+#define STORE_LOGO_W     400
+#define STORE_LOGO_H     200
+
+// Whether LaunchBox has a logo for a title.
+bool HasLaunchBoxLogo(unsigned long titleId);
 #define STORE_MAX_SCREENSHOTS 4
 
 // False if the thread couldn't be created; art then never arrives.

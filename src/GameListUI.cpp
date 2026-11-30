@@ -1324,12 +1324,17 @@ void UiCarouselPreset(int style, UiCarouselLook *look)
     if (style == UI_CAROUSEL_NXE)
     {
         // The focused cover large at the left, the rest going off to the
-        // right into the distance, darker, over their reflections.
-        l.size = 30.0f;
-        l.focusSize = 115.0f;
-        l.depth = 55.0f;
-        l.fade = 60.0f;
-        l.reflection = 30.0f;
+        // right into the distance, darker, over their reflections - tuned
+        // on the console with Card tiles on NXE's floor.
+        l.size = 35.0f;
+        l.focusSize = 110.0f;
+        l.focusGap = 10.0f;
+        l.depth = 40.0f;
+        l.spacing = 30.0f;
+        l.fade = 80.0f;
+        l.reflection = 15.0f;
+        l.corners = 2.0f;
+        l.focusStyle = 3; // none: the front card is the focus
         l.name = UI_CAROUSEL_NAME_ABOVE;
     }
     else if (style == UI_CAROUSEL_COVERFLOW)
@@ -1411,6 +1416,7 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     layout->hidden[UI_HOME_PART_NAME] = layout->hidden[UI_HOME_PART_TEMP] = layout->hidden[UI_HOME_PART_DISC] = true;
     layout->hidden[UI_HOME_PART_DOWNLOAD] = layout->hidden[UI_HOME_PART_STORAGE] = true;
     layout->opt[UI_OPT_DOWNLOAD_BAR] = 1;
+    layout->floorHeight = 55.0f;
     layout->opt[UI_OPT_STORAGE_NAME] = 1;
     layout->opt[UI_OPT_PROFILE_NAME] = layout->opt[UI_OPT_PROFILE_SCORE] = 1;
     layout->opt[UI_OPT_CLOCK_HELPER] = layout->opt[UI_OPT_CLOCK_BATTERY] = 1;
@@ -1434,6 +1440,9 @@ void UiSetHomeLayout(const UiHomeLayout &layout)
     if (g_homeLayout.buttons < 0 || g_homeLayout.buttons > BUTTON_STYLE_COUNT) g_homeLayout.buttons = 0;
     if (g_homeLayout.icons < 0 || g_homeLayout.icons > 3) g_homeLayout.icons = 0;
     if (g_homeLayout.sounds < 0 || g_homeLayout.sounds > UI_SOUND_SET_COUNT) g_homeLayout.sounds = 0;
+    if (g_homeLayout.floor < 0 || g_homeLayout.floor > 3) g_homeLayout.floor = 0;
+    g_homeLayout.floorHeight = Clampf(g_homeLayout.floorHeight, 20.0f, 90.0f);
+    g_homeLayout.dim = Clampf(g_homeLayout.dim, 0.0f, 90.0f);
     ApplyArtChoices();
     SetUiSoundSet(g_homeLayout.sounds > 0 ? g_homeLayout.sounds - 1 : UI_SOUND_SET_SOFT);
 }
@@ -4257,6 +4266,76 @@ static void AskTileArt(unsigned long titleId)
 
 static void NoteArtArrived(D3DTexture *texture);
 
+// Card tiles' logos, the same way as their wallpapers: a small pool by title
+// ID, the oldest let go, each asked for once until it arrives.
+#define MAX_TILE_LOGOS 48
+struct TileLogo
+{
+    unsigned long titleId;
+    D3DTexture *texture;
+    float width, height;
+    unsigned long lastUsed; // g_storeFrame
+};
+static TileLogo g_tileLogos[MAX_TILE_LOGOS];
+static int g_tileLogoCount = 0;
+static unsigned long g_tileLogoAsked[TILE_ART_ASKED_MAX];
+static int g_tileLogoAskedCount = 0, g_tileLogoAskedNext = 0;
+
+static const TileLogo *TileLogoFor(unsigned long titleId)
+{
+    for (int i = 0; i < g_tileLogoCount; ++i)
+        if (g_tileLogos[i].titleId == titleId)
+        {
+            g_tileLogos[i].lastUsed = g_storeFrame;
+            return &g_tileLogos[i];
+        }
+    return NULL;
+}
+
+static void AskTileLogo(unsigned long titleId)
+{
+    if (titleId == 0 || !HasLaunchBoxLogo(titleId) || TileLogoFor(titleId) != NULL)
+        return;
+    for (int i = 0; i < g_tileLogoAskedCount; ++i)
+        if (g_tileLogoAsked[i] == titleId)
+            return;
+    g_tileLogoAsked[g_tileLogoAskedNext] = titleId;
+    g_tileLogoAskedNext = (g_tileLogoAskedNext + 1) % TILE_ART_ASKED_MAX;
+    if (g_tileLogoAskedCount < TILE_ART_ASKED_MAX)
+        g_tileLogoAskedCount++;
+    RequestStoreArt(titleId, STORE_ART_LOGO);
+}
+
+static void TakeTileLogo(const StoreArtData &data)
+{
+    for (int i = 0; i < g_tileLogoAskedCount; ++i)
+        if (g_tileLogoAsked[i] == data.titleId)
+            g_tileLogoAsked[i] = 0;
+    if (TileLogoFor(data.titleId) != NULL)
+        return;
+    D3DTexture *texture = CreateTextureFromArgb(data.pixels, data.width, data.height);
+    if (texture == NULL)
+        return;
+    int slot = g_tileLogoCount;
+    if (slot >= MAX_TILE_LOGOS)
+    {
+        slot = 0;
+        for (int i = 1; i < MAX_TILE_LOGOS; ++i)
+            if (g_tileLogos[i].lastUsed < g_tileLogos[slot].lastUsed)
+                slot = i;
+        if (g_tileLogos[slot].texture != NULL)
+            g_tileLogos[slot].texture->Release();
+    }
+    else
+        g_tileLogoCount++;
+    g_tileLogos[slot].titleId = data.titleId;
+    g_tileLogos[slot].texture = texture;
+    g_tileLogos[slot].width = (float)data.width;
+    g_tileLogos[slot].height = (float)data.height;
+    g_tileLogos[slot].lastUsed = g_storeFrame;
+    NoteArtArrived(texture);
+}
+
 // One arrived, from PumpStoreArt: into the pool, and off the asked list -
 // if it's pushed out later, it's asked for again.
 static void TakeTileArt(const StoreArtData &data)
@@ -5570,6 +5649,41 @@ static void DrawBoxTile(unsigned long titleId, D3DTexture *boxArt, const Icon *i
     }
 }
 
+// A Card's logo, over its wallpaper: in the lower left, as big as fits in
+// most of its width and a third of its height, on a soft shade so a light
+// logo reads on a light wallpaper. Only what shows of the tile, for the
+// peeking row. False with no logo (yet), when the card names itself.
+static bool DrawCardLogo(unsigned long titleId, float x, float y, float w, float h, float fullH)
+{
+    AskTileLogo(titleId);
+    const TileLogo *logo = TileLogoFor(titleId);
+    if (logo == NULL)
+        return false;
+    const float fade = ArtFade(logo->texture);
+    const float pad = fullH * 0.08f;
+    const float boxW = w * 0.62f, boxH = fullH * 0.34f;
+    float lw = boxW, lh = boxW * logo->height / logo->width;
+    if (lh > boxH)
+    {
+        lh = boxH;
+        lw = boxH * logo->width / logo->height;
+    }
+    const float lx = x + pad, ly = y + fullH - pad - lh;
+    if (ly + lh > y + h + 0.5f)
+        return true; // cut off in the peeking row: it'd be half a logo
+    ShadowRound(lx - S(6.0f), ly - S(4.0f), lw + S(12.0f), lh + S(8.0f), lh * 0.3f, S(26.0f),
+                WithAlpha(0xFF000000, 0.45f * fade));
+    TextureRound(logo->texture, lx, ly, lw, lh, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, WithAlpha(0xFFFFFFFF, fade),
+                 WithAlpha(0xFFFFFFFF, fade));
+    return true;
+}
+
+// Whether a Card shows its logo rather than its name.
+static bool CardHasLogo(unsigned long titleId)
+{
+    return g_tileStyle == UI_TILE_WIDE && TileLogoFor(titleId) != NULL;
+}
+
 // DrawTileArt in the library's style: Square is DrawTileArt; Portrait draws
 // the front alone - the same texture from past its banner - and centres an
 // icon in the taller tile; Box is DrawBoxTile, turned `turn` degrees and
@@ -5616,6 +5730,7 @@ static void DrawTileArtStyled(unsigned long titleId, D3DTexture *boxArt, const I
             }
             v1 = v0 + (v1 - v0) * (h / fullH); // the peeking row: its top only
             TextureRound(wall->texture, x, y, w, h, r, u0, v0, u1, v1, 0xFFFFFFFF, 0xFFFFFFFF);
+            DrawCardLogo(titleId, x, y, w, h, fullH);
             return;
         }
 
@@ -6125,11 +6240,15 @@ static void DrawDiscProgress(const LibraryItems &it, int item, float x, float y,
     }
 }
 
+static bool CardHasLogo(unsigned long titleId);
+
 // Whether an unfocused tile carries its name: the disc's, while it has no box
 // art to go by, and an app's without any - the art is the name everywhere
-// else.
+// else. A Card with its game's logo on it is named by that.
 static bool ItemNamedUnfocused(const LibraryItems &it, int item)
 {
+    if (CardHasLogo(ItemWallpaperId(it, item)))
+        return false;
     return TilesNamed() || ((ItemIsDisc(it, item) || it.view->isApps) && ItemBoxArt(it, item) == NULL);
 }
 
@@ -6280,7 +6399,8 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
         FocusRing(focusOX, focusOY, focusS, focusH, r);
 
         // The name, on a band that darkens towards the foot of the tile.
-        FillRoundGradient(focusOX, focusOY + focusH - bandH, focusS, bandH, r, 0x00000000, 0xD9000000, true);
+        if (!CardHasLogo(ItemWallpaperId(items, focusItem)))
+            FillRoundGradient(focusOX, focusOY + focusH - bandH, focusS, bandH, r, 0x00000000, 0xD9000000, true);
 
         DrawPillQuads(PillsFor(items, focusItem, focusOX, focusOY, focusS));
         DrawDiscProgress(items, focusItem, focusOX, focusOY, focusS, focusH, bandH);
@@ -6329,7 +6449,8 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
     {
         DrawPillText(PillsFor(items, focusItem, focusOX, focusOY, focusS));
         DrawItemLetter(items, focusItem, focusOX, focusOY, focusS, focusH, bandH, true);
-        MarqueeTextMid(focusOX + S(14.0f), focusOY + focusH - bandH * 0.5f + S(4.0f), 0.8f, COL_ON_IMAGE,
+        if (!CardHasLogo(ItemWallpaperId(items, focusItem)))
+            MarqueeTextMid(focusOX + S(14.0f), focusOY + focusH - bandH * 0.5f + S(4.0f), 0.8f, COL_ON_IMAGE,
                        ItemName(items, focusItem), focusS - S(28.0f), true);
     }
 
@@ -8386,6 +8507,12 @@ void PumpStoreArt()
         free(data.pixels);
         return;
     }
+    if (data.kind == STORE_ART_LOGO)
+    {
+        TakeTileLogo(data);
+        free(data.pixels);
+        return;
+    }
 
     if (StoreArtFor(data.titleId, data.kind) != NULL)
     {
@@ -9486,6 +9613,8 @@ static void DrawHomeTileLetter(const HomeRecentView &tile, float x, float y, flo
 // has it. The favourites tile is named for the page it opens.
 static void DrawHomeTileBand(const HomeRecentView &tile, float x, float y, float s, float h, bool text)
 {
+    if (!tile.favourites && !tile.app && CardHasLogo(tile.titleId))
+        return; // its logo says it
     const float bandH = LineHeight(0.8f) * 1.2f + S(18.0f);
     if (!text)
     {
@@ -11042,7 +11171,8 @@ static void DrawCarouselQuads(const HomePageView &view, bool recentsFocused, boo
         if (!spot && CarouselSquareOn(g))
         {
             const bool named = g_look.name == UI_CAROUSEL_NAME_TILE && tile.name != NULL &&
-                               (TilesNamed() || HomeTileLettered(tile));
+                               (TilesNamed() || HomeTileLettered(tile)) &&
+                               (tile.app || !CardHasLogo(tile.titleId));
             if (named || HomeTileLettered(tile))
             {
                 // On the part of it that shows: the next one nearer the focus,
@@ -11412,6 +11542,58 @@ static void DrawCarouselTuner()
     g_UiFont.End();
 }
 
+// Over Home's background, under everything else: the background darkened,
+// and NXE's floor - a curved horizon a little above the middle, a light
+// grey floor under it with a brighter band of sheen low down, and a soft
+// shadow along its edge. Drawn in narrow strips so the horizon can bow.
+#define FLOOR_STRIPS 48
+static void DrawHomeFloor()
+{
+    const UiHomeLayout &lay = HomeLayoutNow();
+    if (lay.dim > 0.0f)
+        DrawRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, WithAlpha(0xFF000000, lay.dim / 100.0f));
+    if (lay.floor == 0)
+        return;
+
+    // Its colours: at the horizon, at the sheen, at the screen's foot.
+    D3DCOLOR top, sheen, foot;
+    if (lay.floor == 1)
+    {
+        top = 0xFFB4B4B4;
+        sheen = 0xFFF2F2F2;
+        foot = 0xFFC8C8C8;
+    }
+    else if (lay.floor == 2)
+    {
+        top = 0xFF2A2C2A;
+        sheen = 0xFF4A4C4A;
+        foot = 0xFF1C1E1C;
+    }
+    else
+    {
+        top = COL_SURFACE;
+        sheen = COL_SURFACE_HI;
+        foot = COL_SURFACE;
+    }
+
+    const float W = g_M.screenW, H = g_M.screenH;
+    const float horizon = H * lay.floorHeight / 100.0f;
+    const float bow = H * 0.035f;         // how much lower the edges are than the middle
+    const float sheenY = horizon + (H - horizon) * 0.55f;
+    const float shade = S(14.0f);
+    for (int i = 0; i < FLOOR_STRIPS; ++i)
+    {
+        const float x0 = floorf(W * i / FLOOR_STRIPS), x1 = floorf(W * (i + 1) / FLOOR_STRIPS);
+        const float t = ((x0 + x1) * 0.5f / W) * 2.0f - 1.0f; // -1 at the left, 1 at the right
+        const float y = horizon + bow * t * t;
+        // The soft shadow just above the edge, then the floor in two bands.
+        DrawGradientRect(x0, y - shade, x1 - x0, shade, 0x00000000, 0x30000000, true);
+        if (sheenY > y)
+            DrawGradientRect(x0, y, x1 - x0, sheenY - y, top, sheen, true);
+        DrawGradientRect(x0, sheenY > y ? sheenY : y, x1 - x0, H - (sheenY > y ? sheenY : y), sheen, foot, true);
+    }
+}
+
 void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
 {
     // Over the wallpaper, white text on any theme. With the wallpaper turned
@@ -11502,12 +11684,15 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
 
     // Light shade, only where there's text on the wallpaper: the gamertag,
     // nav row and clock at the top, the footer's hints at the bottom. The
-    // middle is the wallpaper's, and the tiles carry their own names.
+    // middle is the wallpaper's, and the tiles carry their own names. With
+    // a floor, it's the floor at the bottom instead.
     if (!plainLight)
     {
         FillRoundGradient(0.0f, 0.0f, g_M.screenW, S(140.0f), 0.0f, 0x66000000, 0x00000000, true);
-        FillRoundGradient(0.0f, L.rowY, g_M.screenW, g_M.screenH - L.rowY, 0.0f, 0x00000000, 0x80000000, true);
+        if (HomeLayoutNow().floor == 0)
+            FillRoundGradient(0.0f, L.rowY, g_M.screenW, g_M.screenH - L.rowY, 0.0f, 0x00000000, 0x80000000, true);
     }
+    DrawHomeFloor();
 
     if (view.carousel && view.recentCount > 0)
     {
@@ -11582,7 +11767,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
             const HomeRecentView &tile = view.recents[item];
             const char *name = tile.favourites ? Tr(STR_NAV_FAVOURITES) : tile.name;
             const float x = g_M.safeX + i * (L.tile + L.gap);
-            if (name != NULL)
+            if (name != NULL && (tile.favourites || tile.app || !CardHasLogo(tile.titleId)))
                 TextMid(x + S(10.0f), L.rowY + L.tileH - bandH * 0.5f + S(4.0f), 0.72f, COL_ON_IMAGE2, name,
                         ATGFONT_TRUNCATED, L.tile - S(20.0f));
         }

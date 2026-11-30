@@ -105,8 +105,15 @@ static unsigned long LerpRgb(unsigned long a, unsigned long b, unsigned long f)
     return rb | gg;
 }
 
+// The alpha of two pixels blended, f in 256ths towards b, in its place.
+static unsigned long LerpAlpha(unsigned long a, unsigned long b, unsigned long f)
+{
+    const unsigned long aa = a >> 24, ba = b >> 24;
+    return ((aa * (256 - f) + ba * f + 128) >> 8) << 24;
+}
+
 bool ScaleArgb(const unsigned long *src, int w, int h, float srcX, float srcY, float srcW, float srcH,
-               int outW, int outH, unsigned long *out)
+               int outW, int outH, unsigned long *out, bool keepAlpha)
 {
     if (outW < 1 || outH < 1 || outW > 2048 || outH > 2048)
         return false;
@@ -149,7 +156,14 @@ bool ScaleArgb(const unsigned long *src, int w, int h, float srcX, float srcY, f
         {
             const int a = colA[dx], b = colB[dx];
             const unsigned long fx = colF[dx];
-            o[dx] = 0xFF000000 | LerpRgb(LerpRgb(row0[a], row0[b], fx), LerpRgb(row1[a], row1[b], fx), fy);
+            const unsigned long rgb = LerpRgb(LerpRgb(row0[a], row0[b], fx), LerpRgb(row1[a], row1[b], fx), fy);
+            if (keepAlpha)
+            {
+                const unsigned long top = LerpAlpha(row0[a], row0[b], fx), foot = LerpAlpha(row1[a], row1[b], fx);
+                o[dx] = LerpAlpha(top, foot, fy) | rgb;
+            }
+            else
+                o[dx] = 0xFF000000 | rgb;
         }
     }
 

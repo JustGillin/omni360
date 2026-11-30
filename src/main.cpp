@@ -759,6 +759,7 @@ static const char *const kOptStorageStyle[] = { "Ring", "Bar" };
 static const char *const kArtButtons[] = { "Theme", "Jewel", "Flat", "Original Xbox" };
 static const char *const kArtIcons[] = { "Theme", "Outline", "Filled", "Original Xbox" };
 static const char *const kArtSounds[] = { "Theme", "Soft", "Click", "Classic" };
+static const char *const kArtFloor[] = { "Off", "Grey", "Dark", "Theme" };
 static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_LAYOUT, "Layout", "home-profile-layout: ", kOptProfileLayout, 2 },
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_PICTURE, "Picture", "home-profile-picture: ", kOptPicture, 2 },
@@ -874,6 +875,10 @@ static void ApplyHomeLayout()
         ReadCarouselChoice("home-buttons: ", buttons, 4, &lay.buttons);
         ReadCarouselChoice("home-icons: ", icons, 4, &lay.icons);
         ReadCarouselChoice("home-sounds: ", sounds, 4, &lay.sounds);
+        static const char *const floors[] = { "off", "grey", "dark", "theme" };
+        ReadCarouselChoice("home-floor: ", floors, 4, &lay.floor);
+        ReadCarouselNumber("home-floor-height: ", &lay.floorHeight);
+        ReadCarouselNumber("home-dim: ", &lay.dim);
     }
     for (int i = 0; i < HOME_OPTION_COUNT; ++i)
     {
@@ -5059,6 +5064,15 @@ static void SaveTuner()
         ok = SetSettingsValue("home-buttons: ", buttons[lay.buttons]) && ok;
         ok = SetSettingsValue("home-icons: ", icons[lay.icons]) && ok;
         ok = SetSettingsValue("home-sounds: ", sounds[lay.sounds]) && ok;
+        static const char *const floors[] = { "off", "grey", "dark", "theme" };
+        ok = SetSettingsValue("home-floor: ", floors[lay.floor]) && ok;
+        char number[16];
+        _snprintf(number, sizeof(number), "%d", (int)floorf(lay.floorHeight + 0.5f));
+        number[sizeof(number) - 1] = '\0';
+        ok = SetSettingsValue("home-floor-height: ", number) && ok;
+        _snprintf(number, sizeof(number), "%d", (int)floorf(lay.dim + 0.5f));
+        number[sizeof(number) - 1] = '\0';
+        ok = SetSettingsValue("home-dim: ", number) && ok;
     }
     for (int i = 0; i < HOME_OPTION_COUNT; ++i)
     {
@@ -5209,6 +5223,9 @@ enum EditScreenRow
     EDIT_S_BUTTONS,   // the controller buttons' style
     EDIT_S_ICONS,     // the page icons'
     EDIT_S_SOUNDS,    // the sounds'
+    EDIT_S_DIM,       // the background darkened
+    EDIT_S_FLOOR,     // NXE's floor over it
+    EDIT_S_FLOOR_HEIGHT,
     EDIT_S_PAD_SIDE,
     EDIT_S_PAD_EDGE,
     EDIT_S_ROW_COUNT
@@ -5313,6 +5330,9 @@ static void PublishEdit()
         TunerText(rows[EDIT_S_BUTTONS], "Controller buttons", kArtButtons[lay.buttons]);
         TunerText(rows[EDIT_S_ICONS], "Page icons", kArtIcons[lay.icons]);
         TunerText(rows[EDIT_S_SOUNDS], "Sounds", kArtSounds[lay.sounds]);
+        TunerNumber(rows[EDIT_S_DIM], "Dim background", lay.dim, "%");
+        TunerText(rows[EDIT_S_FLOOR], "NXE floor", kArtFloor[lay.floor]);
+        TunerNumber(rows[EDIT_S_FLOOR_HEIGHT], "Floor height", lay.floorHeight, "%");
         TunerNumber(rows[EDIT_S_PAD_SIDE], "Side padding", lay.padSide, "%");
         TunerNumber(rows[EDIT_S_PAD_EDGE], "Top and bottom padding", lay.padEdge, "%");
         UiSetCarouselTuner(rows, EDIT_S_ROW_COUNT, g_editRow, onLeft, "Screen",
@@ -5503,6 +5523,12 @@ static void EditPanelStep(int step)
             StepHomeBackground(step);
         else if (g_editRow == EDIT_S_BUTTONS)
             StepChoice(&lay.buttons, step, 4);
+        else if (g_editRow == EDIT_S_DIM)
+            StepNumber(&lay.dim, 5.0f * step);
+        else if (g_editRow == EDIT_S_FLOOR)
+            StepChoice(&lay.floor, step, 4);
+        else if (g_editRow == EDIT_S_FLOOR_HEIGHT)
+            StepNumber(&lay.floorHeight, 1.0f * step);
         else if (g_editRow == EDIT_S_ICONS)
             StepChoice(&lay.icons, step, 4);
         else if (g_editRow == EDIT_S_SOUNDS)
