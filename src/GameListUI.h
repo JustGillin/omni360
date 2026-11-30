@@ -139,25 +139,27 @@ enum UiHomePart
     UI_HOME_PART_COUNT
 };
 
-enum UiHomeSlot
-{
-    UI_SLOT_TOP_LEFT,
-    UI_SLOT_TOP_CENTRE,
-    UI_SLOT_TOP_RIGHT,
-    UI_SLOT_BOTTOM_LEFT,
-    UI_SLOT_BOTTOM_CENTRE,
-    UI_SLOT_BOTTOM_RIGHT,
-    UI_SLOT_HIDDEN,
-    UI_SLOT_COUNT
-};
-
+// A part's place: x across and y down the screen inside the padding, as
+// percentages - 0 its left (top) edge on the left (top) padding, 50 centred,
+// 100 its right (bottom) edge on the right (bottom) padding - so it can't
+// leave the screen. Parts in the same place sit side by side.
 struct UiHomeLayout
 {
-    int slot[UI_HOME_PART_COUNT]; // UI_SLOT_*
-    bool spanTop, spanBottom;
+    float x[UI_HOME_PART_COUNT], y[UI_HOME_PART_COUNT];
+    bool hidden[UI_HOME_PART_COUNT];
     float padSide;  // % of the title-safe inset, left and right
     float padEdge;  // and top and bottom
 };
+
+// The places the D-pad snaps a part to: the corners, the middles of the
+// edges, and the middle - 0 to 8, the top row first. UiHomeSnapAt is the
+// snap a place is on, or -1.
+#define UI_HOME_SNAPS 9
+void UiHomeSnap(int snap, float *x, float *y);
+int UiHomeSnapAt(float x, float y);
+
+// The right stick, -1 to 1 each way (down is +), with a dead zone.
+void UiGetRightStick(float *x, float *y);
 
 void UiHomeLayoutDefault(UiHomeLayout *layout);
 void UiSetHomeLayout(const UiHomeLayout &layout);
@@ -172,7 +174,13 @@ bool UiHomePagesAtBottom();
 // being moved, held. The widgets are Home's parts, then the carousel.
 #define UI_WIDGET_CAROUSEL UI_HOME_PART_COUNT
 #define UI_WIDGET_COUNT (UI_HOME_PART_COUNT + 1)
-void UiSetHomeEdit(bool on, int selected, bool held);
+// grid shows the places a moved widget snaps to.
+void UiSetHomeEdit(bool on, int selected, bool held, bool grid);
+
+// Editing's own buttons, in a bar of their own pinned to the screen's foot -
+// not in the hints widget, which moves with the layout.
+struct UiHint;
+void UiSetHomeEditControls(const UiHint *hints, int count);
 
 // Where a widget was on the last frame drawn; false when it isn't shown.
 bool UiHomeWidgetRect(int widget, float *x, float *y, float *w, float *h);

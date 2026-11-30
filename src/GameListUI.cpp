@@ -1348,45 +1348,76 @@ static float Clampf(float v, float lo, float hi)
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
-static UiHomeLayout g_homeLayout = { { UI_SLOT_TOP_LEFT, UI_SLOT_TOP_CENTRE, UI_SLOT_TOP_RIGHT, UI_SLOT_BOTTOM_RIGHT },
-                                     false, false, 100.0f, 100.0f };
+static UiHomeLayout g_homeLayout;
+static bool g_homeLayoutSet = false;
+
+void UiHomeSnap(int snap, float *x, float *y)
+{
+    *x = (float)(snap % 3) * 50.0f;
+    *y = (float)(snap / 3) * 50.0f;
+}
+
+int UiHomeSnapAt(float x, float y)
+{
+    for (int i = 0; i < UI_HOME_SNAPS; ++i)
+    {
+        float sx, sy;
+        UiHomeSnap(i, &sx, &sy);
+        if (fabsf(sx - x) < 0.01f && fabsf(sy - y) < 0.01f)
+            return i;
+    }
+    return -1;
+}
 
 // As Home has always been: the profile at the top left, the page buttons in
 // the middle, the clock at the right, the hints at the bottom right.
 void UiHomeLayoutDefault(UiHomeLayout *layout)
 {
     memset(layout, 0, sizeof(*layout));
-    layout->slot[UI_HOME_PART_PROFILE] = UI_SLOT_TOP_LEFT;
-    layout->slot[UI_HOME_PART_PAGES] = UI_SLOT_TOP_CENTRE;
-    layout->slot[UI_HOME_PART_CLOCK] = UI_SLOT_TOP_RIGHT;
-    layout->slot[UI_HOME_PART_HINTS] = UI_SLOT_BOTTOM_RIGHT;
+    layout->x[UI_HOME_PART_PROFILE] = 0.0f;
+    layout->x[UI_HOME_PART_PAGES] = 50.0f;
+    layout->x[UI_HOME_PART_CLOCK] = 100.0f;
+    layout->x[UI_HOME_PART_HINTS] = 100.0f;
+    layout->y[UI_HOME_PART_HINTS] = 100.0f;
     layout->padSide = layout->padEdge = 100.0f;
 }
 
 void UiSetHomeLayout(const UiHomeLayout &layout)
 {
     g_homeLayout = layout;
+    g_homeLayoutSet = true;
     for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
-        if (g_homeLayout.slot[i] < 0 || g_homeLayout.slot[i] >= UI_SLOT_COUNT)
-            g_homeLayout.slot[i] = UI_SLOT_HIDDEN;
+    {
+        g_homeLayout.x[i] = Clampf(g_homeLayout.x[i], 0.0f, 100.0f);
+        g_homeLayout.y[i] = Clampf(g_homeLayout.y[i], 0.0f, 100.0f);
+    }
     g_homeLayout.padSide = Clampf(g_homeLayout.padSide, 0.0f, 300.0f);
     g_homeLayout.padEdge = Clampf(g_homeLayout.padEdge, 0.0f, 300.0f);
 }
 
+static const UiHomeLayout &HomeLayoutNow()
+{
+    if (!g_homeLayoutSet)
+    {
+        UiHomeLayoutDefault(&g_homeLayout);
+        g_homeLayoutSet = true;
+    }
+    return g_homeLayout;
+}
+
 void UiGetHomeLayout(UiHomeLayout *layout)
 {
-    *layout = g_homeLayout;
+    *layout = HomeLayoutNow();
 }
 
 bool UiHomePagesShown()
 {
-    return g_homeLayout.slot[UI_HOME_PART_PAGES] != UI_SLOT_HIDDEN;
+    return !HomeLayoutNow().hidden[UI_HOME_PART_PAGES];
 }
 
 bool UiHomePagesAtBottom()
 {
-    const int slot = g_homeLayout.slot[UI_HOME_PART_PAGES];
-    return slot >= UI_SLOT_BOTTOM_LEFT && slot <= UI_SLOT_BOTTOM_RIGHT;
+    return HomeLayoutNow().y[UI_HOME_PART_PAGES] > 50.0f;
 }
 
 void UiGetCarouselLook(UiCarouselLook *look)
@@ -6380,7 +6411,7 @@ static XINPUT_GAMEPAD MergedGamepad()
 {
     XINPUT_GAMEPAD merged;
     ZeroMemory(&merged, sizeof(merged));
-    int bestStick = 0;
+    int bestStick = 0, bestRight = 0;
 
     for (DWORD i = 0; i < XUSER_MAX_COUNT; ++i)
     {
@@ -6404,6 +6435,16 @@ static XINPUT_GAMEPAD MergedGamepad()
             bestStick = deflection;
             merged.sThumbLX = pad.sThumbLX;
             merged.sThumbLY = pad.sThumbLY;
+        }
+        // The right stick likewise - editing Home moves things with it.
+        ax = pad.sThumbRX < 0 ? -pad.sThumbRX : pad.sThumbRX;
+        ay = pad.sThumbRY < 0 ? -pad.sThumbRY : pad.sThumbRY;
+        deflection = ax > ay ? ax : ay;
+        if (deflection > bestRight)
+        {
+            bestRight = deflection;
+            merged.sThumbRX = pad.sThumbRX;
+            merged.sThumbRY = pad.sThumbRY;
         }
     }
     return merged;
@@ -6476,6 +6517,19 @@ static BYTE CurrentTriggers()
 BYTE UiTriggersHeld()
 {
     return CurrentTriggers();
+}
+
+void UiGetRightStick(float *x, float *y)
+{
+    XINPUT_GAMEPAD pad = MergedGamepad();
+    float v[2] = { pad.sThumbRX / 32767.0f, -pad.sThumbRY / 32767.0f };
+    for (int i = 0; i < 2; ++i)
+    {
+        const float a = fabsf(v[i]);
+        v[i] = a < 0.25f ? 0.0f : (v[i] > 0.0f ? 1.0f : -1.0f) * (a - 0.25f) / 0.75f;
+    }
+    *x = v[0];
+    *y = v[1];
 }
 
 // The one direction held, or 0 for none - or for two at once, which on a worn
@@ -9387,12 +9441,11 @@ struct HomePartBox
 {
     bool shown;
     bool bottom;
-    float x, cy, w; // left edge, the line it's centred on, its width
+    float x, cy, w, h; // left edge, the line it's centred on, its width and height
 };
 static HomePartBox g_homeParts[UI_HOME_PART_COUNT];
 static float g_homeRoomTop = 0.0f, g_homeRoomBottom = 0.0f;
 static float g_homeNavX[HOME_NAV_MAX]; // each page button's left edge
-static float g_homeBandH = 0.0f;       // a part's height, for its outline
 static bool g_homeEdit = false;        // Home being edited
 
 static float HomeProfileWidth(const HomePageView &view, float pic)
@@ -9422,25 +9475,24 @@ static float HomeClockWidth(const char *clock)
     return w;
 }
 
-// The hints from the first badge to the last label - the plate round them
-// reaches a little past both.
+// The hints' plate: from a little before the first badge to a little past
+// the last label, as DrawFloatingFooter draws it - the whole of what shows,
+// so it keeps the same distance from the screen's edges as everything else.
+#define HOME_HINTS_PAD_X 20.0f
 static float HomeHintsWidth()
 {
     if (g_floatHintCount <= 0)
         return 0.0f;
-    return g_M.contentX + g_M.contentW - g_floatHints[0].badgeX;
+    return g_M.contentX + g_M.contentW - g_floatHints[0].badgeX + S(HOME_HINTS_PAD_X) * 2.0f;
 }
 
 // After LayoutFooter, so the hints are known.
 static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int navCount)
 {
-    const UiHomeLayout &lay = g_homeLayout;
+    const UiHomeLayout &lay = HomeLayoutNow();
     const float padX = g_M.safeX * lay.padSide / 100.0f, padY = g_M.safeY * lay.padEdge / 100.0f;
+    const float left = padX, right = g_M.screenW - padX, top = padY, bottom = g_M.screenH - padY;
     const float gap = S(24.0f);
-    // The lines things are centred on: the top's where the page buttons
-    // always were, the bottom's where the hints always were.
-    const float cyTop = padY + L.navH * 0.5f, cyBottom = g_M.screenH - padY - S(22.0f);
-    g_homeBandH = L.navH;
 
     float widths[UI_HOME_PART_COUNT];
     widths[UI_HOME_PART_PROFILE] = HomeProfileWidth(view, L.navH);
@@ -9451,94 +9503,62 @@ static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int n
         g_homeNavX[b] = -1.0f;
     for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
     {
-        g_homeParts[i].shown = lay.slot[i] != UI_SLOT_HIDDEN && widths[i] > 0.0f;
-        g_homeParts[i].w = widths[i];
-        g_homeParts[i].bottom = lay.slot[i] >= UI_SLOT_BOTTOM_LEFT;
-        g_homeParts[i].x = 0.0f;
-        g_homeParts[i].cy = g_homeParts[i].bottom ? cyBottom : cyTop;
+        HomePartBox &box = g_homeParts[i];
+        box.shown = !lay.hidden[i] && widths[i] > 0.0f;
+        box.w = widths[i];
+        // The hints' plate is the footer's height; the rest, the page buttons'.
+        box.h = i == UI_HOME_PART_HINTS ? HintBadgeHeight() + S(18.0f) : L.navH;
+        box.cy = top + box.h * 0.5f + (bottom - top - box.h) * lay.y[i] / 100.0f;
+        box.bottom = lay.y[i] > 50.0f;
+        box.x = left + (right - left - box.w) * lay.x[i] / 100.0f;
     }
 
-    bool used[2] = { false, false };
-    for (int edge = 0; edge < 2; ++edge)
+    bool placed[UI_HOME_PART_COUNT] = { false };
+    // Parts in the same place, side by side, the group placed as one.
+    for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
     {
-        // What's on this edge, left slot to right.
-        int list[UI_HOME_PART_COUNT], n = 0;
-        int col[UI_HOME_PART_COUNT];
-        for (int c = 0; c < 3; ++c)
-            for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
-                if (g_homeParts[i].shown && lay.slot[i] == edge * 3 + c)
-                {
-                    col[n] = c;
-                    list[n++] = i;
-                }
-        if (n == 0)
+        if (!g_homeParts[i].shown || placed[i])
             continue;
-        used[edge] = true;
-        const bool span = edge == 0 ? lay.spanTop : lay.spanBottom;
-        // Spread from edge to edge, the same space between each - every
-        // page button on its own, so a row of them can fill an edge.
-        int items = 0;
-        for (int k = 0; k < n; ++k)
-            items += list[k] == UI_HOME_PART_PAGES ? navCount : 1;
-        if (span && items >= 2)
-        {
-            float total = 0.0f;
-            for (int k = 0; k < n; ++k)
-                total += list[k] == UI_HOME_PART_PAGES ? navCount * L.navH : widths[list[k]];
-            const float between = (g_M.screenW - padX * 2.0f - total) / (float)(items - 1);
-            float x = padX;
-            for (int k = 0; k < n; ++k)
+        int group[UI_HOME_PART_COUNT], n = 0;
+        float total = 0.0f;
+        for (int j = i; j < UI_HOME_PART_COUNT; ++j)
+            if (g_homeParts[j].shown && !placed[j] && fabsf(lay.x[j] - lay.x[i]) < 0.01f &&
+                fabsf(lay.y[j] - lay.y[i]) < 0.01f)
             {
-                HomePartBox &box = g_homeParts[list[k]];
-                box.x = x;
-                if (list[k] == UI_HOME_PART_PAGES)
-                {
-                    for (int b = 0; b < navCount && b < HOME_NAV_MAX; ++b)
-                    {
-                        g_homeNavX[b] = x;
-                        x += L.navH + between;
-                    }
-                    box.w = x - between - box.x;
-                }
-                else
-                    x += widths[list[k]] + between;
+                total += widths[j] + (n > 0 ? gap : 0.0f);
+                group[n++] = j;
             }
-            continue;
-        }
-        for (int c = 0; c < 3; ++c)
+        float x = left + (right - left - total) * lay.x[i] / 100.0f;
+        for (int k = 0; k < n; ++k)
         {
-            float total = 0.0f;
-            int count = 0;
-            for (int k = 0; k < n; ++k)
-                if (col[k] == c)
-                {
-                    total += widths[list[k]] + (count > 0 ? gap : 0.0f);
-                    count++;
-                }
-            if (count == 0)
-                continue;
-            float x = c == 0 ? padX : (c == 1 ? (g_M.screenW - total) * 0.5f : g_M.screenW - padX - total);
-            for (int k = 0; k < n; ++k)
-                if (col[k] == c)
-                {
-                    g_homeParts[list[k]].x = x;
-                    x += widths[list[k]] + gap;
-                }
+            g_homeParts[group[k]].x = x;
+            x += widths[group[k]] + gap;
+            placed[group[k]] = true;
         }
     }
 
-    g_homeRoomTop = used[0] ? cyTop + L.navH * 0.5f + S(24.0f) : padY + S(16.0f);
-    g_homeRoomBottom = used[1] ? cyBottom - S(40.0f) : g_M.screenH - padY - S(16.0f);
+    // The carousel has the room between what's near the top and what's
+    // near the bottom; anything in the middle floats over it.
+    g_homeRoomTop = top + S(16.0f);
+    g_homeRoomBottom = bottom - S(16.0f);
+    for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
+    {
+        const HomePartBox &box = g_homeParts[i];
+        if (!box.shown)
+            continue;
+        if (lay.y[i] < 34.0f && box.cy + box.h * 0.5f + S(24.0f) > g_homeRoomTop)
+            g_homeRoomTop = box.cy + box.h * 0.5f + S(24.0f);
+        else if (lay.y[i] > 66.0f && box.cy - box.h * 0.5f - S(18.0f) < g_homeRoomBottom)
+            g_homeRoomBottom = box.cy - box.h * 0.5f - S(18.0f);
+    }
 
     // The hints are drawn by EndFrame: moved to their box, or none.
     const HomePartBox &h = g_homeParts[UI_HOME_PART_HINTS];
-    if (!h.shown && g_homeEdit)
-        ; // hidden, but editing's own buttons still show, in the footer
-    else if (!h.shown)
+    if (!h.shown)
         g_floatHintCount = 0;
     else
     {
-        g_floatDx = h.x - g_floatHints[0].badgeX;
+        g_floatDx = h.x + S(HOME_HINTS_PAD_X) - g_floatHints[0].badgeX;
         g_floatY = h.cy;
     }
 }
@@ -10269,14 +10289,77 @@ static void DrawCarouselText(const HomePageView &view)
 
 // Editing Home: an outline round every widget, the picked one in the focus
 // colour with its name on a tab - green while it's held, to be moved.
-static bool g_homeEditHeld = false;
+static bool g_homeEditHeld = false, g_homeEditGrid = false;
 static int g_homeEditSel = 0;
+static UiHint g_homeEditControls[MAX_FOOTER_HINTS];
+static int g_homeEditControlCount = 0;
 
-void UiSetHomeEdit(bool on, int selected, bool held)
+void UiSetHomeEdit(bool on, int selected, bool held, bool grid)
 {
     g_homeEdit = on;
     g_homeEditSel = selected;
     g_homeEditHeld = held;
+    g_homeEditGrid = grid;
+}
+
+void UiSetHomeEditControls(const UiHint *hints, int count)
+{
+    if (count > MAX_FOOTER_HINTS)
+        count = MAX_FOOTER_HINTS;
+    for (int i = 0; i < count; ++i)
+        g_homeEditControls[i] = hints[i];
+    g_homeEditControlCount = count;
+}
+
+// The snap grid: a line through each place a widget's edge or middle can
+// snap to, across and down, and a dot where they cross.
+static void DrawHomeEditGrid()
+{
+    const UiHomeLayout &lay = HomeLayoutNow();
+    const float padX = g_M.safeX * lay.padSide / 100.0f, padY = g_M.safeY * lay.padEdge / 100.0f;
+    const float xs[3] = { padX, g_M.screenW * 0.5f, g_M.screenW - padX };
+    const float ys[3] = { padY, g_M.screenH * 0.5f, g_M.screenH - padY };
+    const float t = S(2.0f), d = S(10.0f);
+    for (int i = 0; i < 3; ++i)
+    {
+        FillRound(xs[i] - t * 0.5f, padY, t, g_M.screenH - padY * 2.0f, 0.0f, 0x18FFFFFF);
+        FillRound(padX, ys[i] - t * 0.5f, g_M.screenW - padX * 2.0f, t, 0.0f, 0x18FFFFFF);
+    }
+    for (int i = 0; i < 3; ++i)
+        for (int k = 0; k < 3; ++k)
+            FillRound(xs[i] - d * 0.5f, ys[k] - d * 0.5f, d, d, d * 0.5f, 0x55FFFFFF);
+}
+
+// Editing's buttons, centred along the screen's foot on a plate of their own.
+static void DrawHomeEditControls()
+{
+    const int count = g_homeEditControlCount;
+    if (count <= 0)
+        return;
+    ButtonHint hints[MAX_FOOTER_HINTS];
+    for (int i = 0; i < count; ++i)
+    {
+        hints[i].sprite = SpriteForButton(g_homeEditControls[i].button);
+        hints[i].label = g_homeEditControls[i].label;
+    }
+    const float w = LayoutButtonHints(hints, count, 0.0f);
+    LayoutButtonHints(hints, count, (g_M.screenW - w) * 0.5f);
+    const float padX = S(20.0f), h = HintBadgeHeight() + S(18.0f);
+    const float cy = g_M.screenH - S(10.0f) - h * 0.5f;
+    ClearClip();
+    FillRound(hints[0].badgeX - padX, cy - h * 0.5f, w + padX * 2.0f, h, h * 0.5f, 0xF0101410);
+    StrokeRound(hints[0].badgeX - padX, cy - h * 0.5f, w + padX * 2.0f, h, h * 0.5f, S(2.0f), COL_FOCUS);
+    for (int i = 0; i < count; ++i)
+        DrawButtonSprite(hints[i].sprite, hints[i].badgeX, cy);
+    g_pd3dDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+    g_UiFont.Begin();
+    const float labelScale = HINT_LABEL_SCALE * g_M.textScale;
+    g_UiFont.SetBold(false);
+    g_UiFont.SetScaleFactors(labelScale, labelScale);
+    for (int i = 0; i < count; ++i)
+        g_UiFont.DrawText(hints[i].labelX, TextTopForCenter(cy, labelScale), 0xFFFFFFFF, hints[i].label);
+    g_UiFont.SetScaleFactors(1.0f, 1.0f);
+    g_UiFont.End();
 }
 
 bool UiHomeWidgetRect(int widget, float *x, float *y, float *w, float *h)
@@ -10294,14 +10377,8 @@ bool UiHomeWidgetRect(int widget, float *x, float *y, float *w, float *h)
     const HomePartBox &b = g_homeParts[widget];
     *x = b.x;
     *w = b.w;
-    *h = g_homeBandH;
+    *h = b.h;
     *y = b.cy - *h * 0.5f;
-    if (widget == UI_HOME_PART_HINTS)
-    {
-        // The plate round them reaches past the first badge and the last label.
-        *x -= S(20.0f);
-        *w += S(40.0f);
-    }
     return true;
 }
 
@@ -10313,6 +10390,10 @@ static void DrawHomeEdit()
     if (!g_homeEdit)
         return;
     ClearClip();
+    // The grid only while something's being moved, so it's there when it's
+    // needed and quiet otherwise.
+    if (g_homeEditGrid && g_homeEditHeld)
+        DrawHomeEditGrid();
     const float out = S(8.0f);
     float tabX = 0.0f, tabY = 0.0f, tabW = 0.0f, tabH = 0.0f;
     const char *tabText = NULL;
@@ -10327,7 +10408,7 @@ static void DrawHomeEdit()
         h += out * 2.0f;
         if (i != g_homeEditSel)
         {
-            StrokeRound(x, y, w, h, R(10.0f), S(2.0f), 0x66FFFFFF);
+            StrokeRound(x, y, w, h, R(10.0f), S(1.5f), 0x22FFFFFF); // faint: only the picked one stands out
             continue;
         }
         const D3DCOLOR ring = g_homeEditHeld ? COL_GREEN : COL_FOCUS;
@@ -10711,6 +10792,8 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
 
     DrawHomeEdit();
     DrawCarouselTuner();
+    if (g_homeEdit)
+        DrawHomeEditControls();
 
     EndFrame();
 }

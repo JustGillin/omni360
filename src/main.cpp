@@ -713,12 +713,30 @@ static void ApplyCarouselLook()
     UiSetCarouselLook(look);
 }
 
-// Where the parts round Home's edges go: the default layout, with any of
-// them set in settings.txt over it - "home-clock: bottom-left" and so on.
+// Where the parts round Home go: the default layout, with any of them set
+// in settings.txt over it - "home-clock: bottom-left", "home-clock: 30,100"
+// (across and down, as percentages) or "home-clock: hidden".
 static const char *const kHomePartKeys[UI_HOME_PART_COUNT] = { "home-profile: ", "home-pages: ", "home-clock: ",
                                                                "home-hints: " };
-static const char *const kHomeSlotNames[UI_SLOT_COUNT] = { "top-left",    "top-centre",    "top-right", "bottom-left",
-                                                           "bottom-centre", "bottom-right", "hidden" };
+static const char *const kHomeSnapKeys[UI_HOME_SNAPS] = { "top-left",    "top-centre", "top-right",
+                                                          "middle-left", "centre",     "middle-right",
+                                                          "bottom-left", "bottom-centre", "bottom-right" };
+static const char *const kHomeSnapNames[UI_HOME_SNAPS] = { "Top left",    "Top centre", "Top right",
+                                                           "Middle left", "Centre",     "Middle right",
+                                                           "Bottom left", "Bottom centre", "Bottom right" };
+
+// A part's place in words, as settings.txt has it.
+static void HomePlaceKey(const UiHomeLayout &lay, int part, char *out, size_t size)
+{
+    const int snap = UiHomeSnapAt(lay.x[part], lay.y[part]);
+    if (lay.hidden[part])
+        _snprintf(out, size, "hidden");
+    else if (snap >= 0)
+        _snprintf(out, size, "%s", kHomeSnapKeys[snap]);
+    else
+        _snprintf(out, size, "%d,%d", (int)floorf(lay.x[part] + 0.5f), (int)floorf(lay.y[part] + 0.5f));
+    out[size - 1] = '\0';
+}
 
 static void ApplyHomeLayout()
 {
@@ -726,12 +744,26 @@ static void ApplyHomeLayout()
     UiHomeLayoutDefault(&lay);
     static const char *const onOff[] = { "off", "on" };
     for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
-        ReadCarouselChoice(kHomePartKeys[i], kHomeSlotNames, UI_SLOT_COUNT, &lay.slot[i]);
-    int spanTop = lay.spanTop ? 1 : 0, spanBottom = lay.spanBottom ? 1 : 0;
-    ReadCarouselChoice("home-span-top: ", onOff, 2, &spanTop);
-    ReadCarouselChoice("home-span-bottom: ", onOff, 2, &spanBottom);
-    lay.spanTop = spanTop != 0;
-    lay.spanBottom = spanBottom != 0;
+    {
+        char text[32];
+        GetSettingsShort(kHomePartKeys[i], text, sizeof(text));
+        if (text[0] == '\0')
+            continue;
+        float x, y;
+        int snap = -1;
+        for (int k = 0; k < UI_HOME_SNAPS; ++k)
+            if (_stricmp(text, kHomeSnapKeys[k]) == 0)
+                snap = k;
+        if (_stricmp(text, "hidden") == 0)
+            lay.hidden[i] = true;
+        else if (snap >= 0)
+            UiHomeSnap(snap, &lay.x[i], &lay.y[i]);
+        else if (sscanf(text, "%f,%f", &x, &y) == 2)
+        {
+            lay.x[i] = x;
+            lay.y[i] = y;
+        }
+    }
     ReadCarouselNumber("home-pad-side: ", &lay.padSide);
     ReadCarouselNumber("home-pad-edge: ", &lay.padEdge);
     UiSetHomeLayout(lay);
@@ -4705,8 +4737,6 @@ enum TunerLayoutRow
     TUNER_L_PAGES,
     TUNER_L_CLOCK,
     TUNER_L_HINTS,
-    TUNER_L_SPAN_TOP,
-    TUNER_L_SPAN_BOTTOM,
     TUNER_L_PAD_SIDE,
     TUNER_L_PAD_EDGE,
     TUNER_L_SAVE,
@@ -4725,8 +4755,6 @@ static const char *const kTunerAt[] = { "Left", "Centre", "Right" };
 static const char *const kTunerName[] = { "On the tile", "Above", "Below", "Hidden" };
 static const char *const kTunerPresets[] = { "Default", "NXE", "Coverflow" };
 static const char *const kTunerTiles[] = { "Square", "Portrait", "Wide", "Box" };
-static const char *const kTunerSlots[UI_SLOT_COUNT] = { "Top left",    "Top centre",    "Top right", "Bottom left",
-                                                        "Bottom centre", "Bottom right", "Hidden" };
 
 static int TunerRowCount()
 {
@@ -4749,6 +4777,12 @@ static void TunerText(UiTunerRow &row, const char *label, const char *value)
 
 static void FillCarouselRows(UiTunerRow *rows);
 
+// A widget's row in a panel: shown or hidden.
+static void TunerShown(UiTunerRow &row, const char *label, const UiHomeLayout &lay, int part)
+{
+    TunerText(row, label, lay.hidden[part] ? "Hidden" : "Shown");
+}
+
 // The rows as they stand, to the panel.
 static void PublishTuner()
 {
@@ -4764,12 +4798,10 @@ static void PublishTuner()
         UiHomeLayout lay;
         UiGetHomeLayout(&lay);
         TunerText(rows[TUNER_L_SECTION], "Section", kTunerSections[g_tunerSection]);
-        TunerText(rows[TUNER_L_PROFILE], "Profile", kTunerSlots[lay.slot[UI_HOME_PART_PROFILE]]);
-        TunerText(rows[TUNER_L_PAGES], "Page buttons", kTunerSlots[lay.slot[UI_HOME_PART_PAGES]]);
-        TunerText(rows[TUNER_L_CLOCK], "Clock", kTunerSlots[lay.slot[UI_HOME_PART_CLOCK]]);
-        TunerText(rows[TUNER_L_HINTS], "Button hints", kTunerSlots[lay.slot[UI_HOME_PART_HINTS]]);
-        TunerText(rows[TUNER_L_SPAN_TOP], "Spread across the top", lay.spanTop ? "On" : "Off");
-        TunerText(rows[TUNER_L_SPAN_BOTTOM], "Spread across the bottom", lay.spanBottom ? "On" : "Off");
+        TunerShown(rows[TUNER_L_PROFILE], "Profile", lay, UI_HOME_PART_PROFILE);
+        TunerShown(rows[TUNER_L_PAGES], "Page buttons", lay, UI_HOME_PART_PAGES);
+        TunerShown(rows[TUNER_L_CLOCK], "Clock", lay, UI_HOME_PART_CLOCK);
+        TunerShown(rows[TUNER_L_HINTS], "Button hints", lay, UI_HOME_PART_HINTS);
         TunerNumber(rows[TUNER_L_PAD_SIDE], "Side padding", lay.padSide, "%");
         TunerNumber(rows[TUNER_L_PAD_EDGE], "Top and bottom padding", lay.padEdge, "%");
         TunerText(rows[TUNER_L_SAVE], save, "");
@@ -4866,9 +4898,11 @@ static void SaveTuner()
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
     for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
-        ok = SetSettingsValue(kHomePartKeys[i], kHomeSlotNames[lay.slot[i]]) && ok;
-    ok = SetSettingsValue("home-span-top: ", lay.spanTop ? "on" : "off") && ok;
-    ok = SetSettingsValue("home-span-bottom: ", lay.spanBottom ? "on" : "off") && ok;
+    {
+        char place[24];
+        HomePlaceKey(lay, i, place, sizeof(place));
+        ok = SetSettingsValue(kHomePartKeys[i], place) && ok;
+    }
     _snprintf(text, sizeof(text), "%d", (int)floorf(lay.padSide + 0.5f));
     text[sizeof(text) - 1] = '\0';
     ok = SetSettingsValue("home-pad-side: ", text) && ok;
@@ -4891,12 +4925,10 @@ static void StepLayoutRow(int row, int step)
     UiGetHomeLayout(&lay);
     switch (row)
     {
-    case TUNER_L_PROFILE: StepChoice(&lay.slot[UI_HOME_PART_PROFILE], step, UI_SLOT_COUNT); break;
-    case TUNER_L_PAGES:   StepChoice(&lay.slot[UI_HOME_PART_PAGES], step, UI_SLOT_COUNT); break;
-    case TUNER_L_CLOCK:   StepChoice(&lay.slot[UI_HOME_PART_CLOCK], step, UI_SLOT_COUNT); break;
-    case TUNER_L_HINTS:   StepChoice(&lay.slot[UI_HOME_PART_HINTS], step, UI_SLOT_COUNT); break;
-    case TUNER_L_SPAN_TOP:    lay.spanTop = !lay.spanTop; break;
-    case TUNER_L_SPAN_BOTTOM: lay.spanBottom = !lay.spanBottom; break;
+    case TUNER_L_PROFILE: lay.hidden[UI_HOME_PART_PROFILE] = !lay.hidden[UI_HOME_PART_PROFILE]; break;
+    case TUNER_L_PAGES:   lay.hidden[UI_HOME_PART_PAGES] = !lay.hidden[UI_HOME_PART_PAGES]; break;
+    case TUNER_L_CLOCK:   lay.hidden[UI_HOME_PART_CLOCK] = !lay.hidden[UI_HOME_PART_CLOCK]; break;
+    case TUNER_L_HINTS:   lay.hidden[UI_HOME_PART_HINTS] = !lay.hidden[UI_HOME_PART_HINTS]; break;
     case TUNER_L_PAD_SIDE: StepNumber(&lay.padSide, 10.0f * step); break;
     case TUNER_L_PAD_EDGE: StepNumber(&lay.padEdge, 10.0f * step); break;
     default: break;
@@ -5011,25 +5043,16 @@ enum EditScreenRow
     EDIT_S_PAGES,
     EDIT_S_CLOCK,
     EDIT_S_HINTS,
-    EDIT_S_SPAN_TOP,
-    EDIT_S_SPAN_BOTTOM,
     EDIT_S_PAD_SIDE,
     EDIT_S_PAD_EDGE,
     EDIT_S_ROW_COUNT
 };
 
-// A part's panel's rows.
-enum EditPartRow
-{
-    EDIT_P_POSITION,
-    EDIT_P_SPREAD,
-    EDIT_P_ROW_COUNT
-};
-
 static bool g_editOpen = false;
 static int g_editSel = UI_WIDGET_CAROUSEL;
 static bool g_editHeld = false;
-static int g_editHeldFrom = 0; // the slot it was picked up from
+static float g_editHeldX = 0.0f, g_editHeldY = 0.0f; // where it was picked up from
+static bool g_editFree = false; // moving freely, a percent at a time, rather than snapping to the grid
 static int g_editPanel = EDIT_PANEL_NONE;
 static int g_editRow = 0;
 // As it all was before editing, for leaving without saving.
@@ -5044,20 +5067,43 @@ static int EditPanelRows()
 {
     if (g_editPanel == EDIT_PANEL_SCREEN)
         return EDIT_S_ROW_COUNT;
-    if (g_editPanel == UI_WIDGET_CAROUSEL)
-        return TUNER_SAVE - TUNER_PRESET; // the debug panel's carousel rows, from Start from
-    return EDIT_P_ROW_COUNT;
+    return TUNER_SAVE - TUNER_PRESET; // the carousel's: the debug panel's rows, from Start from
 }
 
-// Whether a widget's edge is spread, as the part panel's row shows it.
-static bool EditEdgeSpread(const UiHomeLayout &lay, int part)
+// Editing's buttons, for the bar along the screen's foot.
+static void PublishEditControls()
 {
-    return lay.slot[part] >= UI_SLOT_BOTTOM_LEFT ? lay.spanBottom : lay.spanTop;
+    UiHint c[8];
+    int n = 0;
+    const WCHAR *moving = g_editFree ? L"Moving: Freestyle" : L"Moving: Snap";
+    if (g_editOpen && g_editPanel != EDIT_PANEL_NONE)
+    {
+        n = AddHint(c, n, UI_BUTTON_DPAD_LR, L"Change", NULL);
+        n = AddHint(c, n, UI_BUTTON_B_SHOWN, L"Close", NULL);
+    }
+    else if (g_editOpen && g_editHeld)
+    {
+        n = AddHint(c, n, UI_BUTTON_A_SHOWN, L"Put down", NULL);
+        n = AddHint(c, n, UI_BUTTON_BACK, moving, NULL);
+        n = AddHint(c, n, UI_BUTTON_B_SHOWN, L"Cancel", NULL);
+    }
+    else if (g_editOpen)
+    {
+        if (g_editSel == UI_WIDGET_CAROUSEL)
+            n = AddHint(c, n, UI_BUTTON_A_SHOWN, L"Options", NULL);
+        if (g_editSel < UI_HOME_PART_COUNT)
+            n = AddHint(c, n, UI_BUTTON_X, L"Move", NULL);
+        n = AddHint(c, n, UI_BUTTON_Y, L"Screen", NULL);
+        n = AddHint(c, n, UI_BUTTON_BACK, moving, NULL);
+        n = AddHint(c, n, UI_BUTTON_B_SHOWN, L"Done", NULL);
+    }
+    UiSetHomeEditControls(c, n);
 }
 
 static void PublishEdit()
 {
-    UiSetHomeEdit(g_editOpen, g_editSel, g_editHeld);
+    UiSetHomeEdit(g_editOpen, g_editSel, g_editHeld, !g_editFree);
+    PublishEditControls();
     if (!g_editOpen || g_editPanel == EDIT_PANEL_NONE)
     {
         UiSetCarouselTuner(NULL, 0, 0, false, NULL, NULL);
@@ -5074,28 +5120,19 @@ static void PublishEdit()
     UiTunerRow rows[TUNER_ROW_COUNT];
     if (g_editPanel == EDIT_PANEL_SCREEN)
     {
-        TunerText(rows[EDIT_S_PROFILE], "Profile", kTunerSlots[lay.slot[UI_HOME_PART_PROFILE]]);
-        TunerText(rows[EDIT_S_PAGES], "Page buttons", kTunerSlots[lay.slot[UI_HOME_PART_PAGES]]);
-        TunerText(rows[EDIT_S_CLOCK], "Clock", kTunerSlots[lay.slot[UI_HOME_PART_CLOCK]]);
-        TunerText(rows[EDIT_S_HINTS], "Button hints", kTunerSlots[lay.slot[UI_HOME_PART_HINTS]]);
-        TunerText(rows[EDIT_S_SPAN_TOP], "Spread across the top", lay.spanTop ? "On" : "Off");
-        TunerText(rows[EDIT_S_SPAN_BOTTOM], "Spread across the bottom", lay.spanBottom ? "On" : "Off");
+        TunerShown(rows[EDIT_S_PROFILE], "Profile", lay, UI_HOME_PART_PROFILE);
+        TunerShown(rows[EDIT_S_PAGES], "Page buttons", lay, UI_HOME_PART_PAGES);
+        TunerShown(rows[EDIT_S_CLOCK], "Clock", lay, UI_HOME_PART_CLOCK);
+        TunerShown(rows[EDIT_S_HINTS], "Button hints", lay, UI_HOME_PART_HINTS);
         TunerNumber(rows[EDIT_S_PAD_SIDE], "Side padding", lay.padSide, "%");
         TunerNumber(rows[EDIT_S_PAD_EDGE], "Top and bottom padding", lay.padEdge, "%");
         UiSetCarouselTuner(rows, EDIT_S_ROW_COUNT, g_editRow, onLeft, "Screen",
                            "Padding: 100% is the TV-safe area, 0% the screen's edge");
         return;
     }
-    if (g_editPanel == UI_WIDGET_CAROUSEL)
-    {
-        FillCarouselRows(rows);
-        UiSetCarouselTuner(rows + TUNER_PRESET, TUNER_SAVE - TUNER_PRESET, g_editRow, onLeft, "Carousel",
-                           "LB/RB move the carousel   B close");
-        return;
-    }
-    TunerText(rows[EDIT_P_POSITION], "Position", kTunerSlots[lay.slot[g_editPanel]]);
-    TunerText(rows[EDIT_P_SPREAD], "Spread its edge", EditEdgeSpread(lay, g_editPanel) ? "On" : "Off");
-    UiSetCarouselTuner(rows, EDIT_P_ROW_COUNT, g_editRow, onLeft, kEditWidgetNames[g_editPanel], "B close");
+    FillCarouselRows(rows);
+    UiSetCarouselTuner(rows + TUNER_PRESET, TUNER_SAVE - TUNER_PRESET, g_editRow, onLeft, "Carousel",
+                       "LB/RB move the carousel   B close");
 }
 
 static void OpenHomeEdit()
@@ -5158,22 +5195,34 @@ static int EditWidgetToward(int from, int dx, int dy)
     return best;
 }
 
-// Moves a held part one slot: left and right along its edge, up and down
-// to the other edge.
+// The next of 0, 50 and 100 from v, the way of step - with no step, the
+// nearest, so the other way snaps too.
+static float NextSnap(float v, int step)
+{
+    if (step > 0)
+        return v < 49.99f ? 50.0f : 100.0f;
+    if (step < 0)
+        return v > 50.01f ? 50.0f : 0.0f;
+    return floorf(v / 50.0f + 0.5f) * 50.0f;
+}
+
+// Moves a held part: snapping, to the next place on the grid that way;
+// freestyle, a percent that way.
 static void EditMoveHeld(int dx, int dy)
 {
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
-    int slot = lay.slot[g_editSel];
-    if (slot == UI_SLOT_HIDDEN)
-        slot = UI_SLOT_TOP_CENTRE;
-    int edge = slot / 3, col = slot % 3;
-    col += dx;
-    if (col < 0) col = 0;
-    if (col > 2) col = 2;
-    if (dy < 0) edge = 0;
-    if (dy > 0) edge = 1;
-    lay.slot[g_editSel] = edge * 3 + col;
+    float &x = lay.x[g_editSel], &y = lay.y[g_editSel];
+    if (g_editFree)
+    {
+        x = floorf(x + 0.5f) + (float)dx;
+        y = floorf(y + 0.5f) + (float)dy;
+    }
+    else
+    {
+        x = NextSnap(x, dx);
+        y = NextSnap(y, dy);
+    }
     UiSetHomeLayout(lay);
 }
 
@@ -5190,25 +5239,14 @@ static void EditPanelStep(int step)
     {
         switch (g_editRow)
         {
-        case EDIT_S_PROFILE: StepChoice(&lay.slot[UI_HOME_PART_PROFILE], step, UI_SLOT_COUNT); break;
-        case EDIT_S_PAGES:   StepChoice(&lay.slot[UI_HOME_PART_PAGES], step, UI_SLOT_COUNT); break;
-        case EDIT_S_CLOCK:   StepChoice(&lay.slot[UI_HOME_PART_CLOCK], step, UI_SLOT_COUNT); break;
-        case EDIT_S_HINTS:   StepChoice(&lay.slot[UI_HOME_PART_HINTS], step, UI_SLOT_COUNT); break;
-        case EDIT_S_SPAN_TOP:    lay.spanTop = !lay.spanTop; break;
-        case EDIT_S_SPAN_BOTTOM: lay.spanBottom = !lay.spanBottom; break;
+        case EDIT_S_PROFILE: lay.hidden[UI_HOME_PART_PROFILE] = !lay.hidden[UI_HOME_PART_PROFILE]; break;
+        case EDIT_S_PAGES:   lay.hidden[UI_HOME_PART_PAGES] = !lay.hidden[UI_HOME_PART_PAGES]; break;
+        case EDIT_S_CLOCK:   lay.hidden[UI_HOME_PART_CLOCK] = !lay.hidden[UI_HOME_PART_CLOCK]; break;
+        case EDIT_S_HINTS:   lay.hidden[UI_HOME_PART_HINTS] = !lay.hidden[UI_HOME_PART_HINTS]; break;
         case EDIT_S_PAD_SIDE: StepNumber(&lay.padSide, 10.0f * step); break;
         case EDIT_S_PAD_EDGE: StepNumber(&lay.padEdge, 10.0f * step); break;
         default: break;
         }
-    }
-    else if (g_editRow == EDIT_P_POSITION)
-        StepChoice(&lay.slot[g_editPanel], step, UI_SLOT_COUNT);
-    else if (g_editRow == EDIT_P_SPREAD)
-    {
-        if (lay.slot[g_editPanel] >= UI_SLOT_BOTTOM_LEFT)
-            lay.spanBottom = !lay.spanBottom;
-        else
-            lay.spanTop = !lay.spanTop;
     }
     UiSetHomeLayout(lay);
 }
@@ -5246,14 +5284,17 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
         {
             UiHomeLayout lay;
             UiGetHomeLayout(&lay);
-            lay.slot[g_editSel] = g_editHeldFrom;
+            lay.x[g_editSel] = g_editHeldX;
+            lay.y[g_editSel] = g_editHeldY;
             UiSetHomeLayout(lay);
             g_editHeld = false;
         }
+        else if (pressed & XINPUT_GAMEPAD_BACK)
+            g_editFree = !g_editFree;
         else if (dx != 0 || dy != 0)
             EditMoveHeld(dx, dy);
     }
-    else if (pressed & XINPUT_GAMEPAD_A)
+    else if ((pressed & XINPUT_GAMEPAD_A) && g_editSel == UI_WIDGET_CAROUSEL)
     {
         g_editPanel = g_editSel;
         g_editRow = 0;
@@ -5263,11 +5304,14 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
         g_editPanel = EDIT_PANEL_SCREEN;
         g_editRow = 0;
     }
+    else if (pressed & XINPUT_GAMEPAD_BACK)
+        g_editFree = !g_editFree;
     else if ((pressed & XINPUT_GAMEPAD_X) && g_editSel < UI_HOME_PART_COUNT)
     {
         UiHomeLayout lay;
         UiGetHomeLayout(&lay);
-        g_editHeldFrom = lay.slot[g_editSel];
+        g_editHeldX = lay.x[g_editSel];
+        g_editHeldY = lay.y[g_editSel];
         g_editHeld = true;
     }
     else if (pressed & XINPUT_GAMEPAD_B)
@@ -18212,26 +18256,6 @@ int main()
                     hintCount = AddHint(hints, hintCount,
                                         PageHintButton(view.recentFocus, HomeRecentsAcross(), view.recentCount),
                                         TrW(STR_PAGE));
-            }
-            // Editing: its own buttons instead.
-            if (g_editOpen)
-            {
-                hintCount = 0;
-                if (g_editPanel != EDIT_PANEL_NONE)
-                    hintCount = AddHint(hints, hintCount, UI_BUTTON_B_SHOWN, L"Close");
-                else if (g_editHeld)
-                {
-                    hintCount = AddHint(hints, hintCount, UI_BUTTON_A_SHOWN, L"Put down");
-                    hintCount = AddHint(hints, hintCount, UI_BUTTON_B_SHOWN, L"Cancel");
-                }
-                else
-                {
-                    hintCount = AddHint(hints, hintCount, UI_BUTTON_A_SHOWN, L"Options");
-                    if (g_editSel < UI_HOME_PART_COUNT)
-                        hintCount = AddHint(hints, hintCount, UI_BUTTON_X, L"Move");
-                    hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, L"Screen");
-                    hintCount = AddHint(hints, hintCount, UI_BUTTON_B_SHOWN, L"Done");
-                }
             }
             if (shell.systemPopup)
                 ShowSystemPopup();
