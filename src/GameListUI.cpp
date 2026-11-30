@@ -1167,6 +1167,125 @@ static float ColorLuma(D3DCOLOR c)
             0.0722f * (float)(c & 0xFF)) / 255.0f;
 }
 
+// ---------------------------------------------------------------------------
+// Colours of your own
+// ---------------------------------------------------------------------------
+//
+// A background, how far surfaces stand from it, the text, and an accent -
+// everything else in the palette worked out from those, as each theme's
+// own palette relates to its few colours.
+
+static UiCustomColors g_custom;
+static float Clampf(float v, float lo, float hi);
+
+static D3DCOLOR Hsv(float h, float s, float v)
+{
+    s = s < 0.0f ? 0.0f : (s > 100.0f ? 1.0f : s / 100.0f);
+    v = v < 0.0f ? 0.0f : (v > 100.0f ? 1.0f : v / 100.0f);
+    h = fmodf(h < 0.0f ? h + 360.0f : h, 360.0f) / 60.0f;
+    const int i = (int)h;
+    const float f = h - (float)i, p = v * (1.0f - s), q = v * (1.0f - s * f), t = v * (1.0f - s * (1.0f - f));
+    float r, g, b;
+    switch (i)
+    {
+    case 0:  r = v; g = t; b = p; break;
+    case 1:  r = q; g = v; b = p; break;
+    case 2:  r = p; g = v; b = t; break;
+    case 3:  r = p; g = q; b = v; break;
+    case 4:  r = t; g = p; b = v; break;
+    default: r = v; g = p; b = q; break;
+    }
+    return 0xFF000000 | ((D3DCOLOR)(r * 255.0f + 0.5f) << 16) | ((D3DCOLOR)(g * 255.0f + 0.5f) << 8) |
+           (D3DCOLOR)(b * 255.0f + 0.5f);
+}
+
+static void ToHsv(D3DCOLOR c, float *h, float *s, float *v)
+{
+    const float r = ((c >> 16) & 0xFF) / 255.0f, g = ((c >> 8) & 0xFF) / 255.0f, b = (c & 0xFF) / 255.0f;
+    const float mx = max(r, max(g, b)), mn = min(r, min(g, b)), d = mx - mn;
+    *v = mx * 100.0f;
+    *s = mx > 0.0f ? d / mx * 100.0f : 0.0f;
+    if (d <= 0.0f)
+        *h = 0.0f;
+    else if (mx == r)
+        *h = 60.0f * fmodf((g - b) / d, 6.0f);
+    else if (mx == g)
+        *h = 60.0f * ((b - r) / d + 2.0f);
+    else
+        *h = 60.0f * ((r - g) / d + 4.0f);
+    if (*h < 0.0f)
+        *h += 360.0f;
+}
+
+static D3DCOLOR CustomBackground() { return Hsv(g_custom.bgH, g_custom.bgS, g_custom.bgV); }
+
+static D3DCOLOR CustomText()
+{
+    if (g_custom.text == UI_TEXT_LIGHT)
+        return 0xFFFFFFFF;
+    if (g_custom.text == UI_TEXT_DARK)
+        return 0xFF1A1A1A;
+    return ColorLuma(CustomBackground()) > 0.5f ? 0xFF1A1A1A : 0xFFFFFFFF;
+}
+
+static D3DCOLOR CustomSurface()
+{
+    return MixColor(CustomBackground(), CustomText(), 0.04f + 0.30f * g_custom.contrast / 100.0f) | 0xFF000000;
+}
+
+unsigned long UiCustomColor(int which)
+{
+    switch (which)
+    {
+    case 0:  return CustomBackground();
+    case 1:  return CustomSurface();
+    case 2:  return CustomText();
+    default: return Hsv(g_custom.acH, g_custom.acS, g_custom.acV);
+    }
+}
+
+// The palette from the four, over the theme's - its button style and glow kept.
+static void ApplyCustomPalette(UiPalette &p)
+{
+    const D3DCOLOR bg = CustomBackground(), text = CustomText(), surface = CustomSurface();
+    const bool light = ColorLuma(text) < 0.5f;
+    p.bgTop = MixColor(bg, text, 0.05f) | 0xFF000000;
+    p.bgBottom = bg;
+    p.rail = MixColor(bg, surface, 0.5f) | 0xFF000000;
+    p.surface = surface;
+    p.surfaceHi = MixColor(surface, text, 0.12f) | 0xFF000000;
+    p.track = MixColor(surface, text, 0.2f) | 0xFF000000;
+    p.divider = MixColor(bg, text, 0.15f) | 0xFF000000;
+    p.text = text;
+    p.text2 = MixColor(text, bg, 0.25f) | 0xFF000000;
+    p.dim = MixColor(text, bg, 0.42f) | 0xFF000000;
+    p.focus = text;
+    p.remembered = (text & 0x00FFFFFF) | 0x2E000000;
+    p.peekTop = (bg & 0x00FFFFFF) | 0x59000000;
+    p.ambientTop = MixColor(bg, text, 0.03f) | 0xFF000000;
+    p.ambientBottom = MixColor(bg, 0xFF000000, light ? 0.1f : 0.4f) | 0xFF000000;
+    p.button = MixColor(surface, text, 0.08f) | 0xFF000000;
+    p.buttonHi = MixColor(surface, text, 0.18f) | 0xFF000000;
+    p.checkEdge = MixColor(surface, text, 0.5f) | 0xFF000000;
+    p.checkEdgeDim = MixColor(surface, text, 0.28f) | 0xFF000000;
+    p.valueEnd = MixColor(surface, text, 0.3f) | 0xFF000000;
+    p.filterDisabled = MixColor(surface, text, 0.32f) | 0xFF000000;
+    p.storageOther = MixColor(surface, text, 0.38f) | 0xFF000000;
+    p.light = light;
+}
+
+// The accent's shades: its fill, the top of its gradients, and shades that
+// read as text on a dark page and on a light one.
+static void CustomAccent(D3DCOLOR *fill, D3DCOLOR *hi, D3DCOLOR *textDark, D3DCOLOR *textLight)
+{
+    *fill = Hsv(g_custom.acH, g_custom.acS, g_custom.acV);
+    *hi = Hsv(g_custom.acH, g_custom.acS, g_custom.acV + 12.0f);
+    *textDark = MixColor(*fill, 0xFFFFFFFF, 0.4f) | 0xFF000000;
+    *textLight = MixColor(*fill, 0xFF000000, 0.25f) | 0xFF000000;
+}
+
+static bool g_customDarkScope = false; // DarkThemeScope's frame: Series, and only the accent of yours
+
 static void ResolveTheme(int theme, int accent)
 {
     if (theme < 0 || theme >= UI_THEME_COUNT)
@@ -1174,23 +1293,31 @@ static void ResolveTheme(int theme, int accent)
     const UiPalette &p = kUiPalettes[theme];
     if (accent < 0 || accent >= UI_ACCENT_COUNT)
         accent = p.accent;
-    const UiAccent &a = kUiAccents[accent];
+    UiAccent a = kUiAccents[accent];
+    UiPalette mine = p;
+    if (g_custom.on)
+    {
+        if (!g_customDarkScope)
+            ApplyCustomPalette(mine);
+        CustomAccent(&a.fill, &a.hi, &a.textDark, &a.textLight);
+    }
 
-    g_theme.p = p;
+    g_theme.p = mine;
     g_theme.id = theme;
     g_theme.accentId = accent;
     g_theme.accent = a.fill;
     g_theme.accentHi = a.hi;
-    g_theme.accentText = p.light ? a.textLight : a.textDark;
+    const UiPalette &q = g_theme.p;
+    g_theme.accentText = q.light ? a.textLight : a.textDark;
     g_theme.accentDim = (a.fill & 0x00FFFFFF) | 0x8C000000;
     g_theme.onAccent = 0xFFFFFFFF; // white on every accent: dark text on one looked muddy
-    g_theme.shadow = p.light ? 0x38000000 : 0x99000000;
-    g_theme.scrim = p.light ? ((p.bgBottom & 0x00FFFFFF) | 0xB8000000) : 0xB0000000;
-    g_theme.band = p.light ? ((p.bgBottom & 0x00FFFFFF) | 0xF0000000) : 0xE8000000;
-    g_theme.focus = p.focus != 0 ? p.focus : g_theme.accentText;
-    g_theme.storeGlow = MixColor(p.bgTop, a.fill, 0.22f) | 0xFF000000;
+    g_theme.shadow = q.light ? 0x38000000 : 0x99000000;
+    g_theme.scrim = q.light ? ((q.bgBottom & 0x00FFFFFF) | 0xB8000000) : 0xB0000000;
+    g_theme.band = q.light ? ((q.bgBottom & 0x00FFFFFF) | 0xF0000000) : 0xE8000000;
+    g_theme.focus = q.focus != 0 ? q.focus : g_theme.accentText;
+    g_theme.storeGlow = MixColor(q.bgTop, a.fill, 0.22f) | 0xFF000000;
     g_theme.ambientGlowA = (a.fill & 0x00FFFFFF) | 0x4D000000;
-    if (theme == UI_THEME_SERIES && accent == UI_ACCENT_GREEN)
+    if (theme == UI_THEME_SERIES && accent == UI_ACCENT_GREEN && !g_custom.on)
     {
         // Series' own, tuned by hand before there were themes.
         g_theme.storeGlow = 0xFF17351A;
@@ -1214,7 +1341,9 @@ struct DarkThemeScope
         if (active)
         {
             saved = g_theme;
+            g_customDarkScope = true; // Series' palette, with your accent if you have one
             ResolveTheme(UI_THEME_SERIES, saved.accentId);
+            g_customDarkScope = false;
         }
     }
     ~DarkThemeScope()
@@ -1239,6 +1368,38 @@ static void ApplyArtChoices()
     if (lay.icons > 0)
         icons = lay.icons == 1 ? NAV_ICON_STYLE_OUTLINE : lay.icons == 2 ? NAV_ICON_STYLE_FILLED : NAV_ICON_STYLE_OG;
     UiSetNavIconStyle(icons);
+}
+
+void UiSetCustomColors(const UiCustomColors &colors)
+{
+    g_custom = colors;
+    g_custom.contrast = Clampf(g_custom.contrast, 0.0f, 100.0f);
+    if (g_custom.text < UI_TEXT_AUTO || g_custom.text > UI_TEXT_DARK)
+        g_custom.text = UI_TEXT_AUTO;
+    if (g_themeResolved)
+        ResolveTheme(g_theme.id, g_theme.accentId);
+}
+
+void UiSetCustomColorsQuiet(const UiCustomColors &colors)
+{
+    g_custom = colors;
+}
+
+void UiGetCustomColors(UiCustomColors *colors)
+{
+    *colors = g_custom;
+}
+
+void UiCustomColorsFromTheme(UiCustomColors *colors)
+{
+    const UiPalette &p = kUiPalettes[g_theme.id >= 0 && g_theme.id < UI_THEME_COUNT ? g_theme.id : 0];
+    const UiAccent &a = kUiAccents[g_theme.accentId >= 0 && g_theme.accentId < UI_ACCENT_COUNT ? g_theme.accentId : 0];
+    memset(colors, 0, sizeof(*colors));
+    colors->on = true;
+    ToHsv(p.bgBottom, &colors->bgH, &colors->bgS, &colors->bgV);
+    ToHsv(a.fill, &colors->acH, &colors->acS, &colors->acV);
+    colors->contrast = 25.0f;
+    colors->text = UI_TEXT_AUTO;
 }
 
 void UiSetTheme(int theme, int accent)
@@ -9585,6 +9746,13 @@ void RenderWallpaperFrame(WallpaperPageView &view, const UiHint *hints, int hint
 static void DrawThemeWallpaper()
 {
     const float w = g_M.screenW, h = g_M.screenH;
+    if (g_custom.on)
+    {
+        // Your colours: the background, lighter towards the top, as the
+        // pages' wash is.
+        FillRoundGradient(0.0f, 0.0f, w, h, 0.0f, COL_BG_TOP, COL_BG_BOTTOM, true);
+        return;
+    }
     switch (g_theme.id)
     {
     case UI_THEME_XBOX360:
@@ -11387,10 +11555,10 @@ void UiSetHomeEditControls(const UiHint *hints, int count)
     g_homeEditControlCount = count;
 }
 
-// The snap grid: a line through each place a widget can snap to - across,
-// the edges, the middle and the quarters; down, every tenth - and a dot
-// where they cross, the edges' and middle's brighter.
-#define HOME_SNAP_COLS 5  // main.cpp's EDIT_SNAP_X: every 25%
+// The snap grid: a line through each place a widget can snap to - every
+// tenth, across and down - and a dot where they cross, the edges' and
+// middle's brighter.
+#define HOME_SNAP_COLS 11 // main.cpp's EDIT_SNAP_X: every 10%
 #define HOME_SNAP_ROWS 11 // and EDIT_SNAP_Y: every 10%
 static void DrawHomeEditGrid()
 {
@@ -11401,7 +11569,7 @@ static void DrawHomeEditGrid()
     for (int i = 0; i < HOME_SNAP_COLS; ++i)
     {
         xs[i] = padX + (g_M.screenW - padX * 2.0f) * (float)i / (float)(HOME_SNAP_COLS - 1);
-        xMajor[i] = i % 2 == 0; // 0, 50, 100
+        xMajor[i] = i % 5 == 0; // 0, 50, 100
     }
     for (int k = 0; k < HOME_SNAP_ROWS; ++k)
     {
@@ -11653,6 +11821,13 @@ static void DrawCarouselTuner()
             FillRound(x + S(8.0f), ry + S(2.0f), w - S(16.0f), rowH - S(4.0f), R(6.0f), COL_SURFACE_HI);
             FillRound(x + S(8.0f), ry + S(8.0f), S(4.0f), rowH - S(16.0f), S(2.0f), COL_GREEN);
         }
+        if (row.swatch != 0)
+        {
+            const float sw = S(18.0f);
+            FillRound(x + pad + S(6.0f), mid - sw * 0.5f, sw, sw, R(4.0f), COL_TEXT2);
+            FillRound(x + pad + S(7.0f), mid - sw * 0.5f + S(1.0f), sw - S(2.0f), sw - S(2.0f), R(3.0f),
+                      (D3DCOLOR)row.swatch);
+        }
         if (row.kind == UI_TUNER_NUMBER)
         {
             const float bx = valueRight - barW;
@@ -11691,7 +11866,7 @@ static void DrawCarouselTuner()
             continue;
         const bool on = i == g_tunerFocus;
         const float mid = ry + rowH * 0.5f;
-        const float labelX = x + pad + S(6.0f);
+        const float labelX = x + pad + S(6.0f) + (row.swatch != 0 ? S(26.0f) : 0.0f);
         TextMid(labelX, mid, scale, on ? COL_TEXT : COL_TEXT2, TrEnglish(row.label), ATGFONT_TRUNCATED,
                 w * 0.55f, on);
         if (row.value[0] == '\0')

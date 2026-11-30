@@ -138,6 +138,26 @@ struct UiCarouselLook
 
 void UiCarouselPreset(int style, UiCarouselLook *look);
 
+// Colours of your own, over the theme's: four picked, the rest worked out
+// from them. Hue 0-360, saturation and brightness 0-100.
+enum UiTextColor { UI_TEXT_AUTO, UI_TEXT_LIGHT, UI_TEXT_DARK };
+struct UiCustomColors
+{
+    bool on;
+    float bgH, bgS, bgV;      // the page's background
+    float contrast;           // how far rows, cards and panels stand from it, 0-100
+    int text;                 // UiTextColor
+    float acH, acS, acV;      // the accent
+};
+void UiSetCustomColors(const UiCustomColors &colors);
+// The same, without resolving the theme again - for working out swatches.
+void UiSetCustomColorsQuiet(const UiCustomColors &colors);
+void UiGetCustomColors(UiCustomColors *colors);
+// The theme's own as custom colours, for starting from.
+void UiCustomColorsFromTheme(UiCustomColors *colors);
+// What they come to: 0 the background, 1 a surface, 2 the text, 3 the accent.
+unsigned long UiCustomColor(int which);
+
 // Where the things round Home's edges go: each in one of six slots - the top
 // or the bottom, left, centre or right - or hidden. An edge can instead
 // spread what's on it across its whole width, evenly spaced. Padding is how
@@ -272,6 +292,7 @@ struct UiTunerRow
     bool on;           // a toggle's
     const char *help;  // a line on the focused row, or NULL
     const char *section; // a heading over this row, or NULL
+    unsigned long swatch; // a colour shown beside the label; 0 none
 };
 #define UI_TUNER_ROWS_MAX 32
 void UiSetCarouselTuner(const UiTunerRow *rows, int count, int focus, bool onLeft, const char *title,

@@ -910,6 +910,50 @@ static void ApplyHomeLayout()
     UiSetHomeLayout(lay);
 }
 
+// Colours of your own: "colors: on", "colors-bg: 210,30,12" (hue,
+// saturation, brightness), "colors-contrast: 25", "colors-text: auto",
+// "colors-accent: 120,85,49".
+static void ReadCustomColors()
+{
+    UiCustomColors cc;
+    memset(&cc, 0, sizeof(cc));
+    cc.contrast = 25.0f;
+    char text[48];
+    GetSettingsShort("colors: ", text, sizeof(text));
+    cc.on = _stricmp(text, "on") == 0;
+    GetSettingsShort("colors-bg: ", text, sizeof(text));
+    if (sscanf(text, "%f,%f,%f", &cc.bgH, &cc.bgS, &cc.bgV) != 3)
+        cc.on = false;
+    GetSettingsShort("colors-accent: ", text, sizeof(text));
+    if (sscanf(text, "%f,%f,%f", &cc.acH, &cc.acS, &cc.acV) != 3)
+        cc.on = false;
+    ReadCarouselNumber("colors-contrast: ", &cc.contrast);
+    static const char *const texts[] = { "auto", "light", "dark" };
+    ReadCarouselChoice("colors-text: ", texts, 3, &cc.text);
+    UiSetCustomColors(cc);
+}
+
+static bool SetSettingsValue(const char *key, const char *value); // further down
+
+static bool SaveCustomColors()
+{
+    UiCustomColors cc;
+    UiGetCustomColors(&cc);
+    static const char *const texts[] = { "auto", "light", "dark" };
+    char text[48];
+    bool ok = SetSettingsValue("colors: ", cc.on ? "on" : "off");
+    _snprintf(text, sizeof(text), "%d,%d,%d", (int)(cc.bgH + 0.5f), (int)(cc.bgS + 0.5f), (int)(cc.bgV + 0.5f));
+    text[sizeof(text) - 1] = '\0';
+    ok = SetSettingsValue("colors-bg: ", text) && ok;
+    _snprintf(text, sizeof(text), "%d,%d,%d", (int)(cc.acH + 0.5f), (int)(cc.acS + 0.5f), (int)(cc.acV + 0.5f));
+    text[sizeof(text) - 1] = '\0';
+    ok = SetSettingsValue("colors-accent: ", text) && ok;
+    _snprintf(text, sizeof(text), "%d", (int)(cc.contrast + 0.5f));
+    text[sizeof(text) - 1] = '\0';
+    ok = SetSettingsValue("colors-contrast: ", text) && ok;
+    return SetSettingsValue("colors-text: ", texts[cc.text]) && ok;
+}
+
 // What's behind Home, as UI_HOME_BG_*. The game's wallpaper unless set -
 // or, from before there were three, unless the wallpaper was turned off.
 static const char *const kHomeBackgroundNames[UI_HOME_BG_COUNT] = { "game", "theme", "custom" };
@@ -5172,6 +5216,7 @@ static void SaveTuner()
         HomeOptionWord(kHomeOptions[i].choices[lay.opt[kHomeOptions[i].opt]], word, sizeof(word));
         ok = SetSettingsValue(kHomeOptions[i].key, word) && ok;
     }
+    ok = SaveCustomColors() && ok;
 
     if (!ok)
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
@@ -5331,6 +5376,15 @@ enum EditScreenRow
     EDIT_S_BUTTONS,   // the controller buttons' style
     EDIT_S_ICONS,     // the page icons'
     EDIT_S_SOUNDS,    // the sounds'
+    EDIT_S_COLORS,    // colours of your own, on or off
+    EDIT_S_BG_HUE,    // the background's hue, saturation, brightness
+    EDIT_S_BG_SAT,
+    EDIT_S_BG_BRIGHT,
+    EDIT_S_CONTRAST,  // how far surfaces stand from it
+    EDIT_S_TEXT,      // the text: auto, light or dark
+    EDIT_S_AC_HUE,    // the accent's hue, saturation, brightness
+    EDIT_S_AC_SAT,
+    EDIT_S_AC_BRIGHT,
     EDIT_S_DIM,       // the background darkened
     EDIT_S_FLOOR,     // NXE's floor over it
     EDIT_S_FLOOR_HEIGHT,
@@ -5352,6 +5406,7 @@ static UiCarouselLook g_editLook0;
 static UiHomeLayout g_editLayout0;
 static int g_editPreset0 = 0, g_editTiles0 = 0, g_editView0 = 0, g_editBackground0 = 0;
 static bool g_editBanner0 = true;
+static UiCustomColors g_editColors0;
 
 
 static int EditPanelRows()
@@ -5422,6 +5477,13 @@ static void PublishEdit()
     if (g_editPanel < UI_WIDGET_COUNT && UiHomeWidgetRect(g_editPanel, &x, &y, &w, &h) &&
         UiHomeWidgetRect(UI_WIDGET_CAROUSEL, &sx, &sy, &sw, &sh))
         onLeft = x + w * 0.5f > sx + sw * 0.5f; // the carousel's room is the screen's width, centred
+    if (g_editPanel == UI_WIDGET_CAROUSEL)
+    {
+        // The carousel fills the width: away from its focused game.
+        UiCarouselLook look;
+        UiGetCarouselLook(&look);
+        onLeft = look.focusAt == UI_CAROUSEL_AT_RIGHT;
+    }
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
     UiTunerRow rows[TUNER_ROW_COUNT];
@@ -5455,6 +5517,44 @@ static void PublishEdit()
         rows[EDIT_S_ICONS].help = "How the page buttons' icons are drawn.";
         TunerText(rows[EDIT_S_SOUNDS], "Sounds", kArtSounds[lay.sounds]);
         rows[EDIT_S_SOUNDS].help = "The sounds as you move and pick things.";
+        {
+            // Colours: yours, or as they'd start from the theme's.
+            UiCustomColors cc;
+            UiGetCustomColors(&cc);
+            if (!cc.on)
+                UiCustomColorsFromTheme(&cc), cc.on = false;
+            static const char *const texts[] = { "Auto", "Light", "Dark" };
+            TunerToggle(rows[EDIT_S_COLORS], "Custom colours", cc.on);
+            rows[EDIT_S_COLORS].section = "Colours";
+            rows[EDIT_S_COLORS].help = "Pick your own background, surfaces, text and accent. Off uses the theme's.";
+            TunerNumber(rows[EDIT_S_BG_HUE], "Background hue", cc.bgH, "", 0.0f, 360.0f);
+            rows[EDIT_S_BG_HUE].help = "The background's colour around the wheel: red, yellow, green, blue, purple.";
+            TunerNumber(rows[EDIT_S_BG_SAT], "Background colourfulness", cc.bgS, "%", 0.0f, 100.0f);
+            rows[EDIT_S_BG_SAT].help = "From grey (0%) to the full colour (100%).";
+            TunerNumber(rows[EDIT_S_BG_BRIGHT], "Background brightness", cc.bgV, "%", 0.0f, 100.0f);
+            rows[EDIT_S_BG_BRIGHT].help = "From black (0%) to the brightest it goes (100%).";
+            TunerNumber(rows[EDIT_S_CONTRAST], "Surface contrast", cc.contrast, "%", 0.0f, 100.0f);
+            rows[EDIT_S_CONTRAST].help = "How far rows, cards and panels stand out from the background.";
+            TunerText(rows[EDIT_S_TEXT], "Text", texts[cc.text]);
+            rows[EDIT_S_TEXT].help = "Auto picks white or black, whichever reads better on the background.";
+            TunerNumber(rows[EDIT_S_AC_HUE], "Accent hue", cc.acH, "", 0.0f, 360.0f);
+            rows[EDIT_S_AC_HUE].help = "The accent - focus, progress bars, highlights - around the wheel.";
+            TunerNumber(rows[EDIT_S_AC_SAT], "Accent colourfulness", cc.acS, "%", 0.0f, 100.0f);
+            TunerNumber(rows[EDIT_S_AC_BRIGHT], "Accent brightness", cc.acV, "%", 0.0f, 100.0f);
+            // What each comes to, beside it - as it would be, while they're off.
+            UiCustomColors was;
+            UiGetCustomColors(&was);
+            UiCustomColors shown = cc;
+            shown.on = true;
+            UiSetCustomColorsQuiet(shown);
+            const unsigned long bg = UiCustomColor(0), surface = UiCustomColor(1), text = UiCustomColor(2),
+                                accent = UiCustomColor(3);
+            UiSetCustomColorsQuiet(was);
+            rows[EDIT_S_BG_HUE].swatch = rows[EDIT_S_BG_SAT].swatch = rows[EDIT_S_BG_BRIGHT].swatch = bg;
+            rows[EDIT_S_CONTRAST].swatch = surface;
+            rows[EDIT_S_TEXT].swatch = text;
+            rows[EDIT_S_AC_HUE].swatch = rows[EDIT_S_AC_SAT].swatch = rows[EDIT_S_AC_BRIGHT].swatch = accent;
+        }
         TunerNumber(rows[EDIT_S_PAD_SIDE], "Side padding", lay.padSide, "%", 0.0f, 300.0f);
         rows[EDIT_S_PAD_SIDE].section = "Edges";
         rows[EDIT_S_PAD_SIDE].help = "How far in from the sides things sit. 100% keeps them where every TV shows them.";
@@ -5502,6 +5602,7 @@ static void OpenHomeEdit()
     g_editView0 = g_homeView;
     g_editBackground0 = HomeBackgroundSetting();
     g_editBanner0 = CaseBannerSetting();
+    UiGetCustomColors(&g_editColors0);
     PublishEdit();
 }
 
@@ -5522,6 +5623,7 @@ static void CloseHomeEdit(bool keep)
             StepHomeBackground(g_editBackground0 - HomeBackgroundSetting());
         if (CaseBannerSetting() != g_editBanner0)
             ToggleCaseBanner();
+        UiSetCustomColors(g_editColors0);
     }
     g_editOpen = false;
     g_editPanel = EDIT_PANEL_NONE;
@@ -5557,10 +5659,9 @@ static int EditWidgetToward(int from, int dx, int dy)
     return best;
 }
 
-// The snap grid's lines: across, the edges, the middle and the quarters;
-// down, every tenth - the widgets are short, so they want finer steps
-// that way.
-#define EDIT_SNAP_X 25.0f
+// The snap grid's lines: every tenth, across and down - fine enough to set
+// things close together without going freestyle.
+#define EDIT_SNAP_X 10.0f
 #define EDIT_SNAP_Y 10.0f
 
 // The next line from v, every `every`, the way of step - with no step, the
@@ -5644,6 +5745,11 @@ static void EditFindRoom(UiHomeLayout &lay, int part)
 
 static bool EditPanelPress();
 
+static float Clamp100(float v)
+{
+    return v < 0.0f ? 0.0f : (v > 100.0f ? 100.0f : v);
+}
+
 static void EditPanelStep(int step)
 {
     if (g_editPanel == UI_WIDGET_CAROUSEL)
@@ -5673,6 +5779,36 @@ static void EditPanelStep(int step)
             UiSetHomeLayout(lay);
             PlayUiSound(UI_SOUND_SELECT); // to hear it
             return;
+        }
+        else if (g_editRow >= EDIT_S_COLORS && g_editRow <= EDIT_S_AC_BRIGHT)
+        {
+            UiCustomColors cc;
+            UiGetCustomColors(&cc);
+            if (g_editRow == EDIT_S_COLORS)
+            {
+                if (cc.on)
+                    cc.on = false;
+                else
+                    UiCustomColorsFromTheme(&cc); // on, from the theme's
+            }
+            else
+            {
+                if (!cc.on)
+                    UiCustomColorsFromTheme(&cc);
+                switch (g_editRow)
+                {
+                case EDIT_S_BG_HUE:    cc.bgH = fmodf(cc.bgH + 10.0f * step + 360.0f, 360.0f); break;
+                case EDIT_S_BG_SAT:    cc.bgS = Clamp100(cc.bgS + 5.0f * step); break;
+                case EDIT_S_BG_BRIGHT: cc.bgV = Clamp100(cc.bgV + 5.0f * step); break;
+                case EDIT_S_CONTRAST:  cc.contrast = Clamp100(cc.contrast + 5.0f * step); break;
+                case EDIT_S_TEXT:      StepChoice(&cc.text, step, 3); break;
+                case EDIT_S_AC_HUE:    cc.acH = fmodf(cc.acH + 10.0f * step + 360.0f, 360.0f); break;
+                case EDIT_S_AC_SAT:    cc.acS = Clamp100(cc.acS + 5.0f * step); break;
+                case EDIT_S_AC_BRIGHT: cc.acV = Clamp100(cc.acV + 5.0f * step); break;
+                default: break;
+                }
+            }
+            UiSetCustomColors(cc);
         }
         else if (g_editRow == EDIT_S_PAD_SIDE)
             StepNumber(&lay.padSide, 10.0f * step);
@@ -5740,9 +5876,13 @@ static bool EditPanelPress()
             lay.floor = def.floor;
             lay.floorHeight = def.floorHeight;
             UiSetHomeLayout(lay);
+            UiCustomColors cc;
+            UiGetCustomColors(&cc);
+            cc.on = false;
+            UiSetCustomColors(cc);
             return true;
         }
-        if (g_editRow < UI_HOME_PART_COUNT)
+        if (g_editRow < UI_HOME_PART_COUNT || g_editRow == EDIT_S_COLORS)
         {
             EditPanelStep(1);
             return true;
@@ -17139,6 +17279,7 @@ int main()
     }
     StartupStep("language");
 
+    ReadCustomColors(); // over the theme, as it's resolved
     UiSetTheme(ThemeSetting(), AccentSetting());
     UiSetTextSize(TextSizeSetting());
     UiSetTileStyle(UI_TILE_SQUARE); // Games + Apps: covers, as the Store has them - Home has its own
