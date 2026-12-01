@@ -954,12 +954,12 @@ CHECK_XBOX_NAMES_MISSING = Xbox Live can't be found from your network, so game d
 CHECK_CLOCK_WRONG = Your console's clock is {1} off, so secure downloads fail. Fix it with Set clock from the internet in Settings, buddy.
 CHECK_SOME_FAILED = {1} of {2} services couldn't be reached - see below, eh.
 CHECK_WIFI_DROPS = Your Wi-Fi looks shaky. If downloads stall or stop, a network cable is steadier, eh.
-SPEED_BUILT_IN_WIFI = Your console's built-in Wi-Fi is the slowest part: it tops out around 2 MB/s. A network cable is about 5 times faster.
+SPEED_BUILT_IN_WIFI = Your console's built-in Wi-Fi is the slowest part, at {1} MB/s here. A network cable is usually several times faster.
 CHECK_CONSOLE = Console
 CHECK_CONSOLE_ORIGINAL = Xbox 360 ({1})
 CHECK_CONSOLE_S = Xbox 360 S ({1})
 CHECK_CONSOLE_E = Xbox 360 E ({1})
-QUEUE_BUILT_IN_WIFI = On its built-in Wi-Fi, this console downloads at about 2 MB/s. A network cable is about 5 times faster, buddy.
+QUEUE_BUILT_IN_WIFI = Downloads over this console's built-in Wi-Fi are usually much slower than over a network cable, buddy.
 
 # ---- PcHelper.cpp: pairing
 THE_HELPER_ISNT_RUNNING_ON = The helper isn't running on your PC - start it and try again.

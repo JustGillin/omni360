@@ -954,12 +954,12 @@ CHECK_XBOX_NAMES_MISSING = Xbox Live no se encuentra desde tu red, así que los 
 CHECK_CLOCK_WRONG = El reloj de tu consola está desfasado {1}, así que las descargas seguras fallan. Corrígelo con Poner la hora por internet en Ajustes.
 CHECK_SOME_FAILED = No se pudo llegar a {1} de {2} servicios: mira abajo.
 CHECK_WIFI_DROPS = Tu Wi-Fi parece inestable. Si las descargas se atascan o se paran, un cable de red es más estable.
-SPEED_BUILT_IN_WIFI = El Wi-Fi integrado de tu consola es la parte más lenta: no pasa de unos 2 MB/s. Con un cable de red va unas 5 veces más rápido.
+SPEED_BUILT_IN_WIFI = El Wi-Fi integrado de tu consola es la parte más lenta, con {1} MB/s aquí. Con un cable de red suele ir varias veces más rápido.
 CHECK_CONSOLE = Consola
-CHECK_CONSOLE_E = Xbox 360 E ({1})
-CHECK_CONSOLE_S = Xbox 360 S ({1})
 CHECK_CONSOLE_ORIGINAL = Xbox 360 ({1})
-QUEUE_BUILT_IN_WIFI = Con su Wi-Fi integrado, esta consola descarga a unos 2 MB/s. Con un cable de red va unas 5 veces más rápido.
+CHECK_CONSOLE_S = Xbox 360 S ({1})
+CHECK_CONSOLE_E = Xbox 360 E ({1})
+QUEUE_BUILT_IN_WIFI = Las descargas por el Wi-Fi integrado de esta consola suelen ser mucho más lentas que con un cable de red.
 
 # ---- PcHelper.cpp: pairing
 THE_HELPER_ISNT_RUNNING_ON = El asistente no está abierto en tu PC - ábrelo e inténtalo de nuevo.

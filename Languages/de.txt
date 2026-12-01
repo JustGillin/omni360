@@ -954,12 +954,12 @@ CHECK_XBOX_NAMES_MISSING = Xbox Live ist von deinem Netzwerk aus nicht zu finden
 CHECK_CLOCK_WRONG = Die Uhr deiner Konsole geht {1} falsch, daher schlagen sichere Downloads fehl. Stell sie mit „Uhr aus dem Internet stellen“ in den Einstellungen.
 CHECK_SOME_FAILED = {1} von {2} Diensten waren nicht erreichbar - siehe unten.
 CHECK_WIFI_DROPS = Dein WLAN wirkt wackelig. Wenn Downloads hängen oder abbrechen, ist ein Netzwerkkabel stabiler.
-SPEED_BUILT_IN_WIFI = Das eingebaute WLAN deiner Konsole ist der langsamste Teil: Mehr als etwa 2 MB/s schafft es nicht. Mit Netzwerkkabel geht es etwa 5-mal so schnell.
+SPEED_BUILT_IN_WIFI = Das eingebaute WLAN deiner Konsole ist der langsamste Teil, hier mit {1} MB/s. Mit Netzwerkkabel geht es meist um ein Vielfaches schneller.
 CHECK_CONSOLE = Konsole
-CHECK_CONSOLE_E = Xbox 360 E ({1})
-CHECK_CONSOLE_S = Xbox 360 S ({1})
 CHECK_CONSOLE_ORIGINAL = Xbox 360 ({1})
-QUEUE_BUILT_IN_WIFI = Über ihr eingebautes WLAN lädt diese Konsole mit etwa 2 MB/s. Mit Netzwerkkabel geht es etwa 5-mal so schnell.
+CHECK_CONSOLE_S = Xbox 360 S ({1})
+CHECK_CONSOLE_E = Xbox 360 E ({1})
+QUEUE_BUILT_IN_WIFI = Über das eingebaute WLAN dieser Konsole sind Downloads meist viel langsamer als mit Netzwerkkabel.
 
 # ---- PcHelper.cpp: pairing
 THE_HELPER_ISNT_RUNNING_ON = Der Helper läuft nicht auf deinem PC - starte ihn und versuch es nochmal.

@@ -7,8 +7,8 @@
 //
 // The SMC's version (command 0x12) names the motherboard, and the board names
 // the model. What matters to downloads: the 360 S and E have Wi-Fi built in,
-// and it's 2.4 GHz only - about 2 MB/s on a good day against 11 MB/s on a
-// cable. The original 360 has no Wi-Fi of its own; its adapters plug in, and
+// and it's 2.4 GHz only - one Trinity did 2 MB/s on it against 11 MB/s on a
+// cable, though the signal decides. The original 360 has no Wi-Fi of its own; its adapters plug in, and
 // some of them are dual-band.
 
 enum ConsoleBoard
@@ -35,7 +35,7 @@ bool ConsoleIsSlimOrE(ConsoleBoard board);
 // On Wi-Fi right now, from the network link.
 bool OnWifiNow();
 
-// On a 360 S or E's built-in Wi-Fi right now: downloads top out around 2 MB/s.
+// On a 360 S or E's built-in Wi-Fi right now: downloads are usually much slower than on a cable.
 bool OnBuiltInWifiNow();
 
 #endif

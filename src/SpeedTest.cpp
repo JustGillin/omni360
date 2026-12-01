@@ -997,9 +997,19 @@ static std::string Verdict(const SpeedResults &r)
         return Tr(g_auth == NULL ? STR_SPEED_ADD_KEYS : STR_SPEED_ARCHIVE_UNREACHABLE);
 
     // A 360 S or E on its own Wi-Fi: that is the limit, whatever else is.
-    // 2 MB/s on Wi-Fi against 11 on a cable, the same console (2026-12-01).
+    // How fast it goes depends on the signal, so the figure is the one just
+    // measured - the plain download's, or archive.org's without one - not a
+    // number for every console (one did 2 MB/s on Wi-Fi, 11 on a cable).
     if (OnBuiltInWifi())
-        return Tr(STR_SPEED_BUILT_IN_WIFI);
+    {
+        const double wifi = r.plain > 0.0 ? r.plain : archive;
+        char mbs[16], line[320];
+        _snprintf(mbs, sizeof(mbs), "%.1f", wifi);
+        mbs[sizeof(mbs) - 1] = '\0';
+        TrFormat(line, sizeof(line), STR_SPEED_BUILT_IN_WIFI, mbs);
+        line[sizeof(line) - 1] = '\0';
+        return line;
+    }
 
     // The helper beats archive.org by a clear margin: that's the news, more
     // than which part of the direct route is slowest.
@@ -1062,7 +1072,7 @@ static const char *BlockingSetting(const Service &svc)
     return g_setup.livestrong == DASHLAUNCH_SETTING_ON ? "livestrong" : NULL;
 }
 
-// The 360 S or E on its built-in Wi-Fi: about 2 MB/s whatever else is true.
+// The 360 S or E on its built-in Wi-Fi: the limit, whatever else is true.
 static bool OnBuiltInWifi()
 {
     return (g_setup.link & XNET_ETHERNET_LINK_ACTIVE) && (g_setup.link & XNET_ETHERNET_LINK_WIRELESS) &&
