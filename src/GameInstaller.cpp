@@ -18,6 +18,7 @@ DESCRIPTION : Downloads a Redump game's zip from archive.org and installs it as
 #include "XboxTLS.h"       // XboxTLS_SetThreadIoTimeout
 #include "StoreArt.h"      // FetchTitleIcon
 #include "ServiceCheck.h"  // ReportConnectionRate: whose fault a slow one is
+#include "ConsoleModel.h"  // OnWifiNow: a longer stall timeout there
 #include "parsing.h"       // UrlEncodeFormValue
 #include "OutputConsole.h"
 #include "RarHeaders.h"     // a game kept in a RAR
@@ -1302,6 +1303,11 @@ static std::string HostOf(const std::string &url); // with the server ranking, b
 // restarts at about 0.5 MB/s, and a minute with a stall in it went from
 // 1.0-2.3 MB/s to about 2.5. Measured over four stalls in five minutes.
 #define STALL_TIMEOUT_MS   3000
+// On Wi-Fi, gaps of a few seconds are the line's normal state, not a stall:
+// issue #25's log dropped dozens of connections at 3 seconds that resumed at
+// the same speed, each one a new TLS handshake over the slow link. Unmeasured
+// as yet against 3 - the log says which one a download used.
+#define WIFI_STALL_TIMEOUT_MS 6000
 #define HELPER_STALL_MS    60000 // the PC helper, which may be waiting on archive.org
 
 // Slow drops and failed retries on one server before moving to the next.
@@ -1531,7 +1537,11 @@ static DWORD WINAPI ConnectionEntry(LPVOID param)
     Download *d = args->d;
     const int slot = args->slot;
 
-    XboxTLS_SetThreadIoTimeout(STALL_TIMEOUT_MS);
+    const bool wifi = OnWifiNow();
+    XboxTLS_SetThreadIoTimeout(wifi ? WIFI_STALL_TIMEOUT_MS : STALL_TIMEOUT_MS);
+    if (slot == 0)
+        dprintf("[game] on %s: a connection is dropped after %d s with nothing arriving\n", wifi ? "Wi-Fi" : "a cable",
+                (wifi ? WIFI_STALL_TIMEOUT_MS : STALL_TIMEOUT_MS) / 1000);
     PcHelperSetThreadBypass(true); // this installer picks the helper itself
 
     for (;;)

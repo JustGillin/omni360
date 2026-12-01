@@ -949,11 +949,17 @@ CHECK_DNS_NO_ANSWER = Nessuna risposta dal DNS
 CHECK_COULDNT_CONNECT = Connessione non riuscita
 CHECK_SECURE_FAILED = Connessione sicura non riuscita
 CHECK_NO_REPLY = Nessuna risposta
-CHECK_LIVE_BLOCKED = L'impostazione {1} di DashLaunch blocca Xbox Live, quindi dettagli dei giochi, obiettivi e alcune immagini non si caricheranno. I download non ne risentono.
-CHECK_XBOX_NAMES_MISSING = I server di Xbox Live non si trovano dalla tua rete, quindi dettagli dei giochi, obiettivi e alcune immagini non si caricheranno. I download non ne risentono.
-CHECK_CLOCK_WRONG = L'orologio della console è sbagliato di {1} e questo fa fallire i download sicuri. Usa Imposta l'ora da Internet nelle Impostazioni.
-CHECK_SOME_FAILED = {1} servizi su {2} non sono raggiungibili: sono elencati qui sotto.
-CHECK_WIFI_DROPS = La console è in Wi-Fi e la connessione sembra instabile. Se i download si bloccano o si fermano, un cavo di rete è più stabile.
+CHECK_LIVE_BLOCKED = L'impostazione {1} di DashLaunch blocca Xbox Live, quindi dettagli dei giochi e alcune immagini non si caricheranno. I download funzionano comunque.
+CHECK_XBOX_NAMES_MISSING = Xbox Live non si trova dalla tua rete, quindi dettagli dei giochi e alcune immagini non si caricheranno. I download funzionano comunque.
+CHECK_CLOCK_WRONG = L'orologio della console è sbagliato di {1}, quindi i download sicuri falliscono. Correggilo con Imposta l'ora da Internet nelle Impostazioni.
+CHECK_SOME_FAILED = {1} servizi su {2} non sono raggiungibili: vedi sotto.
+CHECK_WIFI_DROPS = Il Wi-Fi sembra instabile. Se i download si bloccano o si fermano, un cavo di rete è più stabile.
+SPEED_BUILT_IN_WIFI = Il Wi-Fi integrato della console è la parte più lenta: arriva al massimo a circa 2 MB/s. Con un cavo di rete è circa 5 volte più veloce.
+CHECK_CONSOLE = Console
+CHECK_CONSOLE_E = Xbox 360 E ({1})
+CHECK_CONSOLE_S = Xbox 360 S ({1})
+CHECK_CONSOLE_ORIGINAL = Xbox 360 ({1})
+QUEUE_BUILT_IN_WIFI = Con il Wi-Fi integrato, questa console scarica a circa 2 MB/s. Con un cavo di rete è circa 5 volte più veloce.
 
 # ---- PcHelper.cpp: pairing
 THE_HELPER_ISNT_RUNNING_ON = L'helper non è attivo sul PC - avvialo e riprova.

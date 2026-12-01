@@ -949,11 +949,17 @@ CHECK_DNS_NO_ANSWER = El DNS no responde
 CHECK_COULDNT_CONNECT = No se pudo conectar
 CHECK_SECURE_FAILED = Falló la conexión segura
 CHECK_NO_REPLY = Sin respuesta
-CHECK_LIVE_BLOCKED = El ajuste {1} de DashLaunch está bloqueando Xbox Live, así que los detalles de los juegos, los logros y algunas imágenes no se cargarán. Las descargas no se ven afectadas.
-CHECK_XBOX_NAMES_MISSING = Los servidores de Xbox Live no se encuentran desde tu red, así que los detalles de los juegos, los logros y algunas imágenes no se cargarán. Las descargas no se ven afectadas.
-CHECK_CLOCK_WRONG = El reloj de tu consola está desfasado {1}, lo que hace fallar las descargas seguras. Usa Poner la hora por internet en Ajustes.
-CHECK_SOME_FAILED = No se pudo llegar a {1} de {2} servicios: aparecen abajo.
-CHECK_WIFI_DROPS = Tu consola está por Wi-Fi y la conexión parece inestable. Si las descargas se atascan o se paran, un cable de red es más estable.
+CHECK_LIVE_BLOCKED = El ajuste {1} de DashLaunch bloquea Xbox Live, así que los detalles de los juegos y algunas imágenes no se cargarán. Las descargas siguen funcionando.
+CHECK_XBOX_NAMES_MISSING = Xbox Live no se encuentra desde tu red, así que los detalles de los juegos y algunas imágenes no se cargarán. Las descargas siguen funcionando.
+CHECK_CLOCK_WRONG = El reloj de tu consola está desfasado {1}, así que las descargas seguras fallan. Corrígelo con Poner la hora por internet en Ajustes.
+CHECK_SOME_FAILED = No se pudo llegar a {1} de {2} servicios: mira abajo.
+CHECK_WIFI_DROPS = Tu Wi-Fi parece inestable. Si las descargas se atascan o se paran, un cable de red es más estable.
+SPEED_BUILT_IN_WIFI = El Wi-Fi integrado de tu consola es la parte más lenta: no pasa de unos 2 MB/s. Con un cable de red va unas 5 veces más rápido.
+CHECK_CONSOLE = Consola
+CHECK_CONSOLE_E = Xbox 360 E ({1})
+CHECK_CONSOLE_S = Xbox 360 S ({1})
+CHECK_CONSOLE_ORIGINAL = Xbox 360 ({1})
+QUEUE_BUILT_IN_WIFI = Con su Wi-Fi integrado, esta consola descarga a unos 2 MB/s. Con un cable de red va unas 5 veces más rápido.
 
 # ---- PcHelper.cpp: pairing
 THE_HELPER_ISNT_RUNNING_ON = El asistente no está abierto en tu PC - ábrelo e inténtalo de nuevo.

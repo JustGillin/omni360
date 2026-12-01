@@ -52,6 +52,7 @@ end-to-end on real hardware against a real 27-game library.
 #include "GameInstaller.h"
 #include "QueueState.h" // TakeRestoredTally, for the one line about last time
 #include "NightMode.h"
+#include "ConsoleModel.h" // OnBuiltInWifiNow: the Queue's Wi-Fi tip
 #include "ClockSync.h"   // SyncClock, StartClockSync
 #include "Profiles.h"    // ListProfiles, SignInProfile - auto sign-in
 #include "GameMarks.h"   // favourites and renamed games
@@ -17746,6 +17747,24 @@ int main()
 
                 char notice[NOTICE_MAX];
                 GetServiceNotice(notice, sizeof(notice));
+                // Nothing else to say, something downloading, and a 360 S or
+                // E on its own Wi-Fi: that's the ceiling, and a cable lifts it
+                // five times over. The link checked once a second.
+                if (notice[0] == '\0' && RunningJobCount() > 0)
+                {
+                    static DWORD wifiCheckedAt = 0;
+                    static bool builtInWifi = false;
+                    if (wifiCheckedAt == 0 || GetTickCount() - wifiCheckedAt > 1000)
+                    {
+                        builtInWifi = OnBuiltInWifiNow();
+                        wifiCheckedAt = GetTickCount() | 1;
+                    }
+                    if (builtInWifi)
+                    {
+                        _snprintf(notice, sizeof(notice), "%s", Tr(STR_QUEUE_BUILT_IN_WIFI));
+                        notice[sizeof(notice) - 1] = '\0';
+                    }
+                }
                 view.notice = notice;
 
                 RenderQueueFrame(view, hints, hintCount);

@@ -949,11 +949,17 @@ CHECK_DNS_NO_ANSWER = DNS nie odpowiada
 CHECK_COULDNT_CONNECT = Nie udało się połączyć
 CHECK_SECURE_FAILED = Bezpieczne połączenie nie powiodło się
 CHECK_NO_REPLY = Brak odpowiedzi
-CHECK_LIVE_BLOCKED = Ustawienie {1} w DashLaunch blokuje Xbox Live, więc szczegóły gier, osiągnięcia i część grafik się nie wczytają. Nie wpływa to na pobieranie.
-CHECK_XBOX_NAMES_MISSING = Serwerów Xbox Live nie da się znaleźć z Twojej sieci, więc szczegóły gier, osiągnięcia i część grafik się nie wczytają. Nie wpływa to na pobieranie.
-CHECK_CLOCK_WRONG = Zegar konsoli różni się o {1}, przez co bezpieczne pobieranie się nie udaje. Użyj opcji Ustaw zegar z internetu w Ustawieniach.
-CHECK_SOME_FAILED = Nie udało się połączyć z {1} z {2} usług - są wymienione niżej.
-CHECK_WIFI_DROPS = Konsola jest na Wi-Fi, a połączenie wygląda na niestabilne. Jeśli pobieranie się zacina lub zatrzymuje, kabel sieciowy będzie stabilniejszy.
+CHECK_LIVE_BLOCKED = Ustawienie {1} w DashLaunch blokuje Xbox Live, więc szczegóły gier i część grafik się nie wczytają. Pobieranie nadal działa.
+CHECK_XBOX_NAMES_MISSING = Xbox Live nie da się znaleźć z Twojej sieci, więc szczegóły gier i część grafik się nie wczytają. Pobieranie nadal działa.
+CHECK_CLOCK_WRONG = Zegar konsoli różni się o {1}, więc bezpieczne pobieranie się nie udaje. Popraw go opcją Ustaw zegar z internetu w Ustawieniach.
+CHECK_SOME_FAILED = Nie udało się połączyć z {1} z {2} usług - zobacz niżej.
+CHECK_WIFI_DROPS = Twoje Wi-Fi wygląda na niestabilne. Jeśli pobieranie się zacina lub zatrzymuje, kabel sieciowy będzie stabilniejszy.
+SPEED_BUILT_IN_WIFI = Wbudowane Wi-Fi konsoli jest najwolniejszym elementem: daje najwyżej około 2 MB/s. Z kablem sieciowym jest około 5 razy szybciej.
+CHECK_CONSOLE = Konsola
+CHECK_CONSOLE_E = Xbox 360 E ({1})
+CHECK_CONSOLE_S = Xbox 360 S ({1})
+CHECK_CONSOLE_ORIGINAL = Xbox 360 ({1})
+QUEUE_BUILT_IN_WIFI = Na wbudowanym Wi-Fi ta konsola pobiera z prędkością około 2 MB/s. Z kablem sieciowym jest około 5 razy szybciej.
 
 # ---- PcHelper.cpp: pairing
 THE_HELPER_ISNT_RUNNING_ON = Pomocnik nie działa na PC - uruchom go i spróbuj ponownie.

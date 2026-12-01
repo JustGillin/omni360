@@ -949,11 +949,17 @@ CHECK_DNS_NO_ANSWER = O DNS não responde
 CHECK_COULDNT_CONNECT = Não foi possível conectar
 CHECK_SECURE_FAILED = A conexão segura falhou
 CHECK_NO_REPLY = Sem resposta
-CHECK_LIVE_BLOCKED = A opção {1} do DashLaunch está bloqueando a Xbox Live, então detalhes dos jogos, conquistas e algumas imagens não vão carregar. Os downloads não são afetados.
-CHECK_XBOX_NAMES_MISSING = Os servidores da Xbox Live não são encontrados a partir da sua rede, então detalhes dos jogos, conquistas e algumas imagens não vão carregar. Os downloads não são afetados.
-CHECK_CLOCK_WRONG = O relógio do seu console está errado em {1}, o que faz os downloads seguros falharem. Use Acertar o relógio pela internet nas Configurações.
-CHECK_SOME_FAILED = {1} de {2} serviços não puderam ser alcançados - eles estão listados abaixo.
-CHECK_WIFI_DROPS = Seu console está no Wi-Fi e a conexão parece instável. Se os downloads travarem ou pararem, um cabo de rede é mais estável.
+CHECK_LIVE_BLOCKED = A opção {1} do DashLaunch bloqueia a Xbox Live, então detalhes dos jogos e algumas imagens não vão carregar. Os downloads continuam funcionando.
+CHECK_XBOX_NAMES_MISSING = A Xbox Live não é encontrada a partir da sua rede, então detalhes dos jogos e algumas imagens não vão carregar. Os downloads continuam funcionando.
+CHECK_CLOCK_WRONG = O relógio do seu console está errado em {1}, então os downloads seguros falham. Corrija com Acertar o relógio pela internet nas Configurações.
+CHECK_SOME_FAILED = {1} de {2} serviços não puderam ser alcançados - veja abaixo.
+CHECK_WIFI_DROPS = Seu Wi-Fi parece instável. Se os downloads travarem ou pararem, um cabo de rede é mais estável.
+SPEED_BUILT_IN_WIFI = O Wi-Fi embutido do seu console é a parte mais lenta: ele não passa de uns 2 MB/s. Com um cabo de rede fica umas 5 vezes mais rápido.
+CHECK_CONSOLE = Console
+CHECK_CONSOLE_E = Xbox 360 E ({1})
+CHECK_CONSOLE_S = Xbox 360 S ({1})
+CHECK_CONSOLE_ORIGINAL = Xbox 360 ({1})
+QUEUE_BUILT_IN_WIFI = No Wi-Fi embutido, este console baixa a uns 2 MB/s. Com um cabo de rede fica umas 5 vezes mais rápido.
 
 # ---- PcHelper.cpp: pairing
 THE_HELPER_ISNT_RUNNING_ON = O helper não está rodando no seu PC - inicie e tente de novo.

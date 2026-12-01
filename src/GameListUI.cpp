@@ -6833,9 +6833,11 @@ int ShowAlertListCancelUI(const char *heading, const char *message, const char *
 }
 
 int ShowAlertListExUI(const char *heading, const char *message, const char **labels, const char **notes, int count,
-                      int focus, const int *icons, const int *kinds, bool notesBelow, const char *detailLine)
+                      int focus, const int *icons, const int *kinds, bool notesBelow, const char *detailLine,
+                      int messageLines)
 {
-    return RunAlert(heading, message, detailLine, 5, NULL, 0, labels, notes, count, focus, icons, kinds, notesBelow);
+    return RunAlert(heading, message, detailLine, messageLines, NULL, 0, labels, notes, count, focus, icons, kinds,
+                    notesBelow);
 }
 
 int ShowAlertToggleListUI(const char *heading, const char *message, const char **labels, const char **notes,
