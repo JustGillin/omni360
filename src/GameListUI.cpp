@@ -1229,9 +1229,17 @@ static D3DCOLOR CustomText()
     return ColorLuma(CustomBackground()) > 0.5f ? 0xFF1A1A1A : 0xFFFFFFFF;
 }
 
+// Which way surfaces stand out from the background: lighter on a dark one,
+// darker on a light one - by the background's own brightness, not the
+// text's, so picking light or dark text doesn't move the panels and floor.
+static D3DCOLOR CustomAway()
+{
+    return ColorLuma(CustomBackground()) > 0.55f ? 0xFF000000 : 0xFFFFFFFF;
+}
+
 static D3DCOLOR CustomSurface()
 {
-    return MixColor(CustomBackground(), CustomText(), 0.04f + 0.30f * g_custom.contrast / 100.0f) | 0xFF000000;
+    return MixColor(CustomBackground(), CustomAway(), 0.04f + 0.30f * g_custom.contrast / 100.0f) | 0xFF000000;
 }
 
 unsigned long UiCustomColor(int which)
@@ -1254,7 +1262,7 @@ static void ApplyCustomPalette(UiPalette &p)
     p.bgBottom = bg;
     p.rail = MixColor(bg, surface, 0.5f) | 0xFF000000;
     p.surface = surface;
-    p.surfaceHi = MixColor(surface, text, 0.12f) | 0xFF000000;
+    p.surfaceHi = MixColor(surface, CustomAway(), 0.12f) | 0xFF000000;
     p.track = MixColor(surface, text, 0.2f) | 0xFF000000;
     p.divider = MixColor(bg, text, 0.15f) | 0xFF000000;
     p.text = text;
