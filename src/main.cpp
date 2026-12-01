@@ -8062,7 +8062,8 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         // The theme: a whole look, picked from a list - Edit Home changes it
         // from there.
         {
-            char inUse[64];
+            // Static: the row keeps this pointer and draws from it later.
+            static char inUse[64];
             ThemeInUse(inUse, sizeof(inUse));
             AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_THEME));
             AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, inUse, SETTINGS_ROW_THEME, Tr(STR_THEMES_HELP));
