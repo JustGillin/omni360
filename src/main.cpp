@@ -1019,6 +1019,7 @@ static void ApplyHomeLayout()
                 lay.opt[kHomeOptions[i].opt] = k;
         }
     }
+    UiResolveArtChoices(&lay);
     UiSetHomeLayout(lay);
 }
 
@@ -1075,18 +1076,22 @@ static const char *const kHomeBackgroundNames[UI_HOME_BG_COUNT] = { "game", "sol
 static const char *const kThemeLooks[UI_THEME_COUNT] = {
     // Series: black, with a glow of the accent wandering over it.
     "home-background: solid\nhome-solid: 0,0,0\n"
-    "home-fx-roll: off\nhome-fx-stage-light: off\nhome-fx-glow: on\nfont: open-sans\n",
+    "home-fx-roll: off\nhome-fx-stage-light: off\nhome-fx-glow: on\nfont: open-sans\n"
+    "home-buttons: flat\nhome-icons: outline\nhome-sounds: soft\n",
     // Xbox 360: silver, lighter at the top, with the light from above.
     "home-background: gradient\nhome-gradient: linear\nhome-gradient-angle: 0\nhome-gradient-colours: 2\n"
     "home-gradient-1: 210,1,96\nhome-gradient-2: 210,7,71\nhome-gradient-motion: still\n"
-    "home-fx-roll: off\nhome-fx-stage-light: on\nhome-fx-glow: off\nfont: selawik\n",
+    "home-fx-roll: off\nhome-fx-stage-light: on\nhome-fx-glow: off\nfont: selawik\n"
+    "home-buttons: jewel\nhome-icons: filled\nhome-sounds: soft\n",
     // Original Xbox: dark green, brighter towards the edges, the grid rolling.
     "home-background: gradient\nhome-gradient: radial\nhome-gradient-colours: 2\n"
     "home-gradient-1: 124,90,12\nhome-gradient-2: 124,88,24\nhome-gradient-motion: still\n"
-    "home-fx-roll: on\nhome-fx-stage-light: off\nhome-fx-glow: off\nfont: space-grotesk\n",
+    "home-fx-roll: on\nhome-fx-stage-light: off\nhome-fx-glow: off\nfont: space-grotesk\n"
+    "home-buttons: original-xbox\nhome-icons: original-xbox\nhome-sounds: soft\n",
     // Light: plain light grey.
     "home-background: solid\nhome-solid: 0,0,96\n"
-    "home-fx-roll: off\nhome-fx-stage-light: off\nhome-fx-glow: off\nfont: open-sans\n",
+    "home-fx-roll: off\nhome-fx-stage-light: off\nhome-fx-glow: off\nfont: open-sans\n"
+    "home-buttons: flat\nhome-icons: outline\nhome-sounds: soft\n",
 };
 
 static int HomeBackgroundSetting()
@@ -1244,6 +1249,13 @@ static int ListFontFiles(char (*out)[64], int max)
 // The font a setting's value says, put on.
 static void ApplyFontValue(const char *value)
 {
+    // Unset - from before the font was a setting of its own - is the font
+    // the theme's colours came with.
+    if (value[0] == '\0')
+    {
+        static const char *const kBaseFonts[UI_THEME_COUNT] = { "open-sans", "selawik", "space-grotesk", "open-sans" };
+        value = kBaseFonts[ThemeSetting()];
+    }
     _snprintf(g_fontSetting, sizeof(g_fontSetting), "%s", value);
     g_fontSetting[sizeof(g_fontSetting) - 1] = '\0';
     if (value[0] == '\0')
@@ -1306,21 +1318,21 @@ static void FontDisplayName(const char *value, char *out, size_t size)
     out[size - 1] = '\0';
 }
 
-// Left and right on the font: the theme's, each preset, then each file.
+// Left and right on the font: each preset, then each file.
 static void StepFont(int step)
 {
     static char files[64][64];
     const int fileCount = ListFontFiles(files, 64);
-    const int total = 1 + FONT_PRESET_COUNT + fileCount;
+    const int total = FONT_PRESET_COUNT + fileCount;
     int at = 0;
     for (int i = 0; i < FONT_PRESET_COUNT; ++i)
         if (_stricmp(g_fontSetting, kFontPresets[i].key) == 0)
-            at = 1 + i;
+            at = i;
     for (int i = 0; i < fileCount; ++i)
         if (_stricmp(g_fontSetting, files[i]) == 0)
-            at = 1 + FONT_PRESET_COUNT + i;
+            at = FONT_PRESET_COUNT + i;
     at = ((at + step) % total + total) % total;
-    ApplyFontValue(at == 0 ? "" : (at <= FONT_PRESET_COUNT ? kFontPresets[at - 1].key : files[at - 1 - FONT_PRESET_COUNT]));
+    ApplyFontValue(at < FONT_PRESET_COUNT ? kFontPresets[at].key : files[at - FONT_PRESET_COUNT]);
 }
 
 // The PC helper's pairing, from settings.txt into PcHelper.
@@ -6391,7 +6403,7 @@ static void ThemeValue(const std::string &text, const char *key, char *out, size
 // by the app: a theme.txt of settings any theme can have. Written when one is
 // missing, or when it's Omni360's and older than this version - never over
 // a theme of yours, even one of the same name.
-#define BUILT_IN_THEMES_VERSION 1
+#define BUILT_IN_THEMES_VERSION 2 // 2: buttons, icons and sounds spelled out
 
 static void EnsureBuiltInThemes()
 {
@@ -6881,6 +6893,14 @@ static void EditFindRoom(UiHomeLayout &lay, int part)
 
 static bool EditPanelPress();
 
+// Buttons, icons and sounds: their three styles, 1 to 3 - 0 was "the
+// theme's" and is resolved as soon as it's read.
+static void StepArtChoice(int *value, int step)
+{
+    const int v = *value < 1 ? 1 : *value;
+    *value = 1 + ((v - 1 + step) % 3 + 3) % 3;
+}
+
 static float Clamp100(float v)
 {
     return v < 0.0f ? 0.0f : (v > 100.0f ? 100.0f : v);
@@ -6902,7 +6922,7 @@ static void EditPanelStep(int step)
             StepHomeBackground(step);
 
         else if (srow == EDIT_S_BUTTONS)
-            StepChoice(&lay.buttons, step, 4);
+            StepArtChoice(&lay.buttons, step);
         else if (srow == EDIT_S_DIM)
             StepNumber(&lay.dim, 5.0f * step);
         else if (srow == EDIT_S_FLOOR)
@@ -6949,12 +6969,12 @@ static void EditPanelStep(int step)
         else if (srow == EDIT_S_GRAD_SPEED)
             lay.gradSpeed = Clamp100(lay.gradSpeed + 5.0f * step);
         else if (srow == EDIT_S_ICONS)
-            StepChoice(&lay.icons, step, 4);
+            StepArtChoice(&lay.icons, step);
         else if (srow == EDIT_S_FONT)
             StepFont(step);
         else if (srow == EDIT_S_SOUNDS)
         {
-            StepChoice(&lay.sounds, step, 4);
+            StepArtChoice(&lay.sounds, step);
             UiSetHomeLayout(lay);
             PlayUiSound(UI_SOUND_SELECT); // to hear it
             return;
@@ -7065,6 +7085,7 @@ static bool EditPanelPress()
             lay.buttons = def.buttons;
             lay.icons = def.icons;
             lay.sounds = def.sounds;
+            UiResolveArtChoices(&lay); // the defaults are the theme's: what it draws
             lay.dim = def.dim;
             lay.floor = def.floor;
             lay.floorHeight = def.floorHeight;

@@ -311,6 +311,11 @@ void UiGetRightStick(float *x, float *y);
 
 void UiHomeLayoutDefault(UiHomeLayout *layout);
 void UiSetHomeLayout(const UiHomeLayout &layout);
+
+// Controller buttons, page icons and sounds left at 0 ("the theme's", from
+// before they were the theme's own settings) set to what the theme in use
+// drew: its button style, the icons that go with it, soft sounds.
+void UiResolveArtChoices(UiHomeLayout *layout);
 void UiGetHomeLayout(UiHomeLayout *layout);
 
 // Where the page buttons are, for which way is up to them: hidden, there's

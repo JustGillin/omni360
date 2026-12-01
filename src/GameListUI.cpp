@@ -1415,6 +1415,16 @@ static const UiHomeLayout &HomeLayoutNow();
 
 // The buttons and icons picked in Edit Home, over the theme's - or the
 // theme's back, for "Theme".
+void UiResolveArtChoices(UiHomeLayout *layout)
+{
+    if (layout->buttons <= 0)
+        layout->buttons = 1 + g_theme.p.buttonStyle;
+    if (layout->icons <= 0)
+        layout->icons = g_theme.p.buttonStyle == BUTTON_STYLE_JEWEL ? 2 : g_theme.p.buttonStyle == BUTTON_STYLE_OG ? 3 : 1;
+    if (layout->sounds <= 0)
+        layout->sounds = 1 + UI_SOUND_SET_SOFT;
+}
+
 static void ApplyArtChoices()
 {
     const UiHomeLayout &lay = HomeLayoutNow();
