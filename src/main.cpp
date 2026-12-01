@@ -792,8 +792,6 @@ static const char *const kGradientShapeKeys[UI_GRADIENT_SHAPE_COUNT] = { "linear
 static const char *const kGradientShapeNames[UI_GRADIENT_SHAPE_COUNT] = { "Straight", "Round" };
 static const char *const kGradientMotionKeys[UI_GRADIENT_MOTION_COUNT] = { "still", "flow", "turn", "breathe" };
 static const char *const kGradientMotionNames[UI_GRADIENT_MOTION_COUNT] = { "Still", "Flow", "Turn", "Breathe" };
-static const char *const kThemeMotionKeys[2] = { "still", "moving" };
-static const char *const kThemeMotionNames[2] = { "Still", "Moving" };
 static const char *const kGradientColorKeys[3] = { "home-gradient-1: ", "home-gradient-2: ", "home-gradient-3: " };
 static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_LAYOUT, "Layout", "home-profile-layout: ", kOptProfileLayout, 2 },
@@ -962,7 +960,33 @@ static void ApplyHomeLayout()
         }
         ReadCarouselChoice("home-gradient-motion: ", kGradientMotionKeys, UI_GRADIENT_MOTION_COUNT, &lay.gradMotion);
         ReadCarouselNumber("home-gradient-speed: ", &lay.gradSpeed);
-        ReadCarouselChoice("home-theme-motion: ", kThemeMotionKeys, 2, &lay.themeMotion);
+        // Effects. Before they were three, "home-theme-motion: moving" moved
+        // the theme's own background: that theme's effect.
+        char text[16];
+        GetSettingsShort("home-theme-motion: ", text, sizeof(text));
+        if (_stricmp(text, "moving") == 0)
+        {
+            const int theme = ThemeSetting();
+            if (theme == UI_THEME_ORIGINAL)
+                lay.fxRoll = true;
+            else if (theme == UI_THEME_XBOX360)
+                lay.fxStageLight = true;
+            else
+                lay.fxGlow = true;
+        }
+        static const char *const onOff[] = { "off", "on" };
+        int fx = -1;
+        ReadCarouselChoice("home-fx-roll: ", onOff, 2, &fx);
+        if (fx >= 0)
+            lay.fxRoll = fx == 1;
+        fx = -1;
+        ReadCarouselChoice("home-fx-stage-light: ", onOff, 2, &fx);
+        if (fx >= 0)
+            lay.fxStageLight = fx == 1;
+        fx = -1;
+        ReadCarouselChoice("home-fx-glow: ", onOff, 2, &fx);
+        if (fx >= 0)
+            lay.fxGlow = fx == 1;
     }
     for (int i = 0; i < HOME_OPTION_COUNT; ++i)
     {
@@ -5294,7 +5318,10 @@ static void SaveTuner()
         _snprintf(number, sizeof(number), "%d", (int)floorf(lay.gradSpeed + 0.5f));
         number[sizeof(number) - 1] = '\0';
         ok = SetSettingsValue("home-gradient-speed: ", number) && ok;
-        ok = SetSettingsValue("home-theme-motion: ", kThemeMotionKeys[lay.themeMotion ? 1 : 0]) && ok;
+        ok = SetSettingsValue("home-theme-motion: ", "") && ok; // the effects say it now
+        ok = SetSettingsValue("home-fx-roll: ", lay.fxRoll ? "on" : "off") && ok;
+        ok = SetSettingsValue("home-fx-stage-light: ", lay.fxStageLight ? "on" : "off") && ok;
+        ok = SetSettingsValue("home-fx-glow: ", lay.fxGlow ? "on" : "off") && ok;
     }
     for (int i = 0; i < HOME_OPTION_COUNT; ++i)
     {
@@ -5460,10 +5487,12 @@ enum EditScreenRow
     EDIT_S_PART,      // a widget's shown or hidden, one row each from here
     EDIT_S_BACKGROUND = EDIT_S_PART + UI_HOME_PART_COUNT, // the game's art, the theme's, or a wallpaper
     EDIT_S_WALLPAPER, // the wallpaper picked: A picks another
-    EDIT_S_THEME_MOTION, // the theme's own background: still or moving
     EDIT_S_DIM,       // the background darkened
     EDIT_S_FLOOR,     // NXE's floor over it
     EDIT_S_FLOOR_HEIGHT,
+    EDIT_S_FX_ROLL,   // effects over the background, on any theme
+    EDIT_S_FX_STAGE,
+    EDIT_S_FX_GLOW,
     EDIT_S_GRAD_SHAPE,  // the Gradient background: straight or round
     EDIT_S_GRAD_ANGLE,
     EDIT_S_GRAD_STOPS,  // two colours or three
@@ -5521,8 +5550,6 @@ static bool ScreenRowShown(int row)
     const int bg = HomeBackgroundSetting();
     if (row == EDIT_S_WALLPAPER)
         return bg == UI_HOME_BG_CUSTOM;
-    if (row == EDIT_S_THEME_MOTION)
-        return bg == UI_HOME_BG_THEME;
     if (row == EDIT_S_FLOOR_HEIGHT)
         return lay.floor != 0;
     if (row >= EDIT_S_GRAD_SHAPE && row <= EDIT_S_GRAD_SPEED)
@@ -5723,14 +5750,19 @@ static void PublishEdit()
         HomeWallpaperTitle(wallpaper, sizeof(wallpaper));
         TunerButton(rows[EDIT_S_WALLPAPER], "Wallpaper", wallpaper[0] != '\0' ? wallpaper : Tr(STR_WP_NONE));
         rows[EDIT_S_WALLPAPER].help = "Pick a wallpaper from xbox.com, or one of your own images.";
-        TunerText(rows[EDIT_S_THEME_MOTION], "Theme background", kThemeMotionNames[lay.themeMotion ? 1 : 0]);
-        rows[EDIT_S_THEME_MOTION].help = "The theme's own background, still or slowly moving.";
         TunerNumber(rows[EDIT_S_DIM], "Dim background", lay.dim, "%", 0.0f, 90.0f);
         rows[EDIT_S_DIM].help = "Darken the background, so what's over it reads better.";
         TunerText(rows[EDIT_S_FLOOR], "NXE floor", kArtFloor[lay.floor]);
         rows[EDIT_S_FLOOR].help = "A floor over the background, as the NXE dashboard had, for the games to stand on.";
         TunerNumber(rows[EDIT_S_FLOOR_HEIGHT], "Floor height", lay.floorHeight, "%", 20.0f, 90.0f);
         rows[EDIT_S_FLOOR_HEIGHT].help = "Where the floor's horizon is, down the screen.";
+        TunerToggle(rows[EDIT_S_FX_ROLL], "Roll", lay.fxRoll);
+        rows[EDIT_S_FX_ROLL].section = "Effects";
+        rows[EDIT_S_FX_ROLL].help = "The Original Xbox's grid, rolling slowly with a wave of light, in your accent colour.";
+        TunerToggle(rows[EDIT_S_FX_STAGE], "Stage light", lay.fxStageLight);
+        rows[EDIT_S_FX_STAGE].help = "A soft light from above, swaying slowly, as on the Xbox 360.";
+        TunerToggle(rows[EDIT_S_FX_GLOW], "Accent glow", lay.fxGlow);
+        rows[EDIT_S_FX_GLOW].help = "A soft glow in your accent colour, drifting slowly around the screen.";
         TunerText(rows[EDIT_S_GRAD_SHAPE], "Shape", kGradientShapeNames[lay.gradShape]);
         rows[EDIT_S_GRAD_SHAPE].section = "Gradient";
         rows[EDIT_S_GRAD_SHAPE].help = "Straight across the screen, or round from the middle. Shows with the Gradient background.";
@@ -6460,8 +6492,12 @@ static void EditPanelStep(int step)
             StepChoice(&lay.floor, step, 4);
         else if (srow == EDIT_S_FLOOR_HEIGHT)
             StepNumber(&lay.floorHeight, 1.0f * step);
-        else if (srow == EDIT_S_THEME_MOTION)
-            lay.themeMotion = lay.themeMotion ? 0 : 1;
+        else if (srow == EDIT_S_FX_ROLL)
+            lay.fxRoll = !lay.fxRoll;
+        else if (srow == EDIT_S_FX_STAGE)
+            lay.fxStageLight = !lay.fxStageLight;
+        else if (srow == EDIT_S_FX_GLOW)
+            lay.fxGlow = !lay.fxGlow;
         else if (srow == EDIT_S_GRAD_SHAPE)
             StepChoice(&lay.gradShape, step, UI_GRADIENT_SHAPE_COUNT);
         else if (srow == EDIT_S_GRAD_ANGLE)
@@ -6604,7 +6640,9 @@ static bool EditPanelPress()
             memcpy(lay.gradColor, def.gradColor, sizeof(lay.gradColor));
             lay.gradMotion = def.gradMotion;
             lay.gradSpeed = def.gradSpeed;
-            lay.themeMotion = def.themeMotion;
+            lay.fxRoll = def.fxRoll;
+            lay.fxStageLight = def.fxStageLight;
+            lay.fxGlow = def.fxGlow;
             UiSetHomeLayout(lay);
             UiCustomColors cc;
             UiGetCustomColors(&cc);
@@ -6612,7 +6650,7 @@ static bool EditPanelPress()
             UiSetCustomColors(cc);
             return true;
         }
-        if (srow < UI_HOME_PART_COUNT)
+        if (srow < UI_HOME_PART_COUNT || srow == EDIT_S_FX_ROLL || srow == EDIT_S_FX_STAGE || srow == EDIT_S_FX_GLOW)
         {
             EditPanelStep(1);
             return true;

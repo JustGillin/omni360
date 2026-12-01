@@ -403,7 +403,7 @@ static const char g_strOgWallShader[] =
     "};\n"
     "uniform float4 AmbFrame : register(c1);\n" // y: 1/width, z: 1/height, w: width/height
     "uniform float4 OgLine : register(c2);\n"   // the lines' colour: the accent
-    "uniform float4 OgMove : register(c3);\n"   // x: 1 moving, 0 still
+    "uniform float4 OgMove : register(c3);\n"   // x: 1 rolling, 0 still; y: 1 only the lines, over another background
     "float4 OgPixelShader( VS_OUT In ) : COLOR0\n"
     "{\n"
     "    float2 uv = In.Pixel * AmbFrame.yz;\n"
@@ -423,10 +423,10 @@ static const char g_strOgWallShader[] =
     "    float mesh = saturate( ( d - 0.45 ) * 20.0 );\n"
     "    float edge = saturate( rr * 1.25 );\n"
     "    float wave = 1.0 + OgMove.x * 0.6 * ( 0.5 + 0.5 * sin( rr * 9.0 - AmbFrame.x * 1.1 ) );\n"
-    "    float3 col = float3( 0.02, 0.2, 0.03 ) * ( 0.6 + 0.55 * edge );\n"
-    "    col += OgLine.rgb * wave * ( grid * ( 0.08 + 0.32 * edge ) + mesh * ( 0.04 + 0.1 * edge ) );\n"
+    "    float lines = wave * ( grid * ( 0.08 + 0.32 * edge ) + mesh * ( 0.04 + 0.1 * edge ) );\n"
+    "    float3 col = float3( 0.02, 0.2, 0.03 ) * ( 0.6 + 0.55 * edge ) + OgLine.rgb * lines;\n"
     "    col += ( frac( dot( In.Pixel, float2( 0.0637, 0.1051 ) ) ) - 0.5 ) * 0.005;\n"
-    "    return float4( col, 1.0 );\n"
+    "    return lerp( float4( col, 1.0 ), float4( OgLine.rgb, saturate( lines * 1.6 ) ), OgMove.y );\n"
     "}\n";
 
 // Home's Gradient background: two or three colours along a line - straight
@@ -2079,7 +2079,7 @@ static void FillRoundGradient(float x, float y, float w, float h, float radius,
 // and it is taken in seconds as a float, which stays exact enough for the
 // wave arithmetic for a session far longer than anyone leaves a dashboard
 // sitting on an empty page.
-static void DrawFullScreenShader(D3DPixelShader *pixelShader);
+static void DrawFullScreenShader(D3DPixelShader *pixelShader, bool blend = false);
 
 static void DrawAmbientBackground()
 {
@@ -2111,7 +2111,7 @@ static void DrawAmbientBackground()
 
 // The whole screen through one of the full-screen pixel shaders, on the
 // ambient vertex shader; its constants are the caller's to set first.
-static void DrawFullScreenShader(D3DPixelShader *pixelShader)
+static void DrawFullScreenShader(D3DPixelShader *pixelShader, bool blend)
 {
     g_pd3dDevice->SetTexture(0, NULL);
     g_pd3dDevice->SetVertexDeclaration(g_pQuadVertexDecl);
@@ -2120,8 +2120,12 @@ static void DrawFullScreenShader(D3DPixelShader *pixelShader)
 
     // The same full state setup every other draw here does - each one sets
     // the device's state in full rather than trusting what was left behind.
-    // Blending off: this is the bottom of the page and it is opaque.
-    g_pd3dDevice->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+    // Blending off: this is the bottom of the page and it is opaque - unless
+    // it's drawn over another background, as the grid can be.
+    g_pd3dDevice->SetRenderState(D3DRS_ALPHABLENDENABLE, blend ? TRUE : FALSE);
+    g_pd3dDevice->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+    g_pd3dDevice->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+    g_pd3dDevice->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
     g_pd3dDevice->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
     g_pd3dDevice->SetRenderState(D3DRS_FILLMODE, D3DFILL_SOLID);
     g_pd3dDevice->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
@@ -9953,8 +9957,51 @@ static void DrawGradientWallpaper()
 // The theme's own wallpaper, behind Home when it's picked over the games':
 // Series plain black, Light plain white, the 360's silver gradient with a
 // soft light from above, and the Original Xbox's green grid.
-// With the theme's background set moving: a soft glow of the accent drifting
-// slowly over it, on a long loop that never quite repeats.
+// Home's effects' clock, in seconds.
+static float HomeEffectTime()
+{
+    static double startedAt = 0.0;
+    if (startedAt == 0.0)
+        startedAt = TimerMs();
+    return (float)fmod((TimerMs() - startedAt) * 0.001, 100000.0);
+}
+
+// Whether the theme's own background, this frame, already had the grid or
+// the light from above - so the effect moved that one rather than adding.
+static bool g_wallHadGrid = false, g_wallHadLight = false;
+
+// The Original Xbox's grid: the whole background, or with over set only its
+// lines in the accent, over whatever is there. rolling, it drifts and a band
+// of light rolls out from the middle.
+static bool DrawOgGrid(float t, bool rolling, bool over)
+{
+    if (g_pOgWallPixelShader == NULL || !g_ambientReady)
+        return false;
+    const float w = g_M.screenW, h = g_M.screenH;
+    float frame[4] = {t, 1.0f / w, 1.0f / h, w / h};
+    float lines[4];
+    ColorToFloat4(g_theme.accent, lines);
+    float move[4] = {rolling ? 1.0f : 0.0f, over ? 1.0f : 0.0f, 0.0f, 0.0f};
+    g_pd3dDevice->SetPixelShaderConstantF(1, frame, 1);
+    g_pd3dDevice->SetPixelShaderConstantF(2, lines, 1);
+    g_pd3dDevice->SetPixelShaderConstantF(3, move, 1);
+    DrawFullScreenShader(g_pOgWallPixelShader, over);
+    return true;
+}
+
+// The 360's soft light from above; swaying, it moves side to side and
+// brightens and fades a little.
+static void DrawStageLight(float t, bool swaying, float strength)
+{
+    const float w = g_M.screenW, h = g_M.screenH;
+    const float sway = swaying ? w * 0.14f * sinf(t * 0.13f) : 0.0f;
+    const float light = strength * (swaying ? 1.0f + 0.4f * sinf(t * 0.21f + 0.7f) : 1.0f);
+    ShadowRound(w * 0.18f + sway, -h * 0.35f, w * 0.64f, h * 0.62f, h * 0.31f, S(260.0f),
+                WithAlpha(0xFFFFFFFF, light > 1.0f ? 1.0f : light));
+}
+
+// A soft glow of the accent drifting slowly over the background, on a long
+// loop that never quite repeats.
 static void DrawThemeGlow(float t, float alpha)
 {
     const float w = g_M.screenW, h = g_M.screenH;
@@ -9967,59 +10014,51 @@ static void DrawThemeGlow(float t, float alpha)
 static void DrawThemeWallpaper()
 {
     const float w = g_M.screenW, h = g_M.screenH;
-    const bool moving = HomeLayoutNow().themeMotion != 0;
-    static double startedAt = 0.0;
-    if (startedAt == 0.0)
-        startedAt = TimerMs();
-    const float t = (float)fmod((TimerMs() - startedAt) * 0.001, 100000.0);
+    const UiHomeLayout &lay = HomeLayoutNow();
+    const float t = HomeEffectTime();
     if (g_custom.on)
     {
         // Your colours: the background, lighter towards the top, as the
         // pages' wash is.
         FillRoundGradient(0.0f, 0.0f, w, h, 0.0f, COL_BG_TOP, COL_BG_BOTTOM, true);
-        if (moving)
-            DrawThemeGlow(t, 0.45f);
         return;
     }
     switch (g_theme.id)
     {
     case UI_THEME_XBOX360:
-    {
-        // Moving, the light from above sways from side to side and brightens
-        // and fades a little.
+        // Its light from above is the stage light: on, it sways.
         FillRoundGradient(0.0f, 0.0f, w, h, 0.0f, 0xFFF3F4F5, 0xFFA9AFB5, true);
-        const float sway = moving ? w * 0.14f * sinf(t * 0.13f) : 0.0f;
-        const float light = moving ? 0.6f + 0.25f * sinf(t * 0.21f + 0.7f) : 0.6f;
-        ShadowRound(w * 0.18f + sway, -h * 0.35f, w * 0.64f, h * 0.62f, h * 0.31f, S(260.0f),
-                    WithAlpha(0xFFFFFFFF, light));
+        DrawStageLight(t, lay.fxStageLight, 0.6f);
+        g_wallHadLight = true;
         break;
-    }
     case UI_THEME_ORIGINAL:
-        if (g_pOgWallPixelShader != NULL && g_ambientReady)
-        {
-            float frame[4] = {t, 1.0f / w, 1.0f / h, w / h};
-            float lines[4];
-            ColorToFloat4(g_theme.accent, lines);
-            float move[4] = {moving ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
-            g_pd3dDevice->SetPixelShaderConstantF(1, frame, 1);
-            g_pd3dDevice->SetPixelShaderConstantF(2, lines, 1);
-            g_pd3dDevice->SetPixelShaderConstantF(3, move, 1);
-            DrawFullScreenShader(g_pOgWallPixelShader);
-        }
+        // Its grid is the roll's: on, it rolls.
+        if (DrawOgGrid(t, lay.fxRoll, false))
+            g_wallHadGrid = true;
         else
             FillRoundGradient(0.0f, 0.0f, w, h, 0.0f, 0xFF0A300C, 0xFF06220A, true);
         break;
     case UI_THEME_LIGHT:
         DrawRect(0.0f, 0.0f, w, h, 0xFFF4F4F4);
-        if (moving)
-            DrawThemeGlow(t, 0.35f);
         break;
     default:
         DrawRect(0.0f, 0.0f, w, h, 0xFF000000);
-        if (moving)
-            DrawThemeGlow(t, 0.6f);
         break;
     }
+}
+
+// Home's effects, over whatever background is there - any theme's, a
+// game's art, the gradient or a wallpaper.
+static void DrawHomeEffects()
+{
+    const UiHomeLayout &lay = HomeLayoutNow();
+    const float t = HomeEffectTime();
+    if (lay.fxRoll && !g_wallHadGrid)
+        DrawOgGrid(t, true, true);
+    if (lay.fxStageLight && !g_wallHadLight)
+        DrawStageLight(t, true, g_theme.p.light ? 0.6f : 0.3f);
+    if (lay.fxGlow)
+        DrawThemeGlow(t, g_theme.p.light ? 0.35f : 0.55f);
 }
 
 // One tile in the recents row: the disc's own face when there's no box art
@@ -12449,6 +12488,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
 
     // --- Pass 1: quads ---
 
+    g_wallHadGrid = g_wallHadLight = false;
     if (picked)
         DrawHomeWallpaperPicked();
     else if (gradient)
@@ -12457,6 +12497,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
         DrawThemeWallpaper();
     else
         DrawHomeWallpaper(HomeWallpaper(view, focusTile));
+    DrawHomeEffects();
 
     // Light shade, only where there's text on the wallpaper: the gamertag,
     // nav row and clock at the top, the footer's hints at the bottom. The

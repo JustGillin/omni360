@@ -266,7 +266,13 @@ struct UiHomeLayout
     float gradColor[3][3];
     int gradMotion;      // UI_GRADIENT_MOTION_*
     float gradSpeed;     // %
-    int themeMotion;     // the theme's own background: 0 still, 1 slowly moving
+    // Effects over whatever is behind Home, on any theme: the Original Xbox's
+    // grid rolling, the 360's light from above swaying, a glow in the accent
+    // wandering. On the theme whose own background has the grid or the
+    // light, that one moves instead of a second being drawn.
+    bool fxRoll;
+    bool fxStageLight;
+    bool fxGlow;
     char image[96]; // the image widget's file, in game:\\Images; "" for none
     float padSide;  // % of the title-safe inset, left and right
     float padEdge;  // and top and bottom
