@@ -267,13 +267,14 @@ struct UiHomeLayout
     int buttons;   // the controller buttons, everywhere: 0 the theme's, else 1 + BUTTON_STYLE_*
     int icons;     // the page icons: 0 the theme's, 1 outline, 2 filled, 3 Original Xbox
     int sounds;    // UiSoundSet, plus one: 0 the theme's (soft)
-    // Art and sounds of your own, over the three above when set: a PNG in
-    // game:\\Buttons laid out as the built-in button atlas, one in
-    // game:\\Icons laid out as the page icons', a folder in game:\\Sounds with
-    // move.wav, select.wav and back.wav.
-    char buttonsFile[64];
-    char iconsFile[64];
-    char soundsFolder[64];
+    // Art and sounds of your own, over the three above when set: a PNG laid
+    // out as the built-in button atlas, one laid out as the page icons', a
+    // folder with move.wav, select.wav and back.wav. "Name.png" is one in
+    // game:\\Buttons (Icons, Sounds); "Theme/Name.png" one in that theme's
+    // folder, game:\\Themes\\Theme\\Buttons.
+    char buttonsFile[128];
+    char iconsFile[128];
+    char soundsFolder[128];
     int floor;     // NXE's floor over the background: 0 none, 1 grey, 2 dark, 3 the theme's
     float floorHeight; // where its horizon is, % down the screen
     float dim;     // how much the background is darkened, %

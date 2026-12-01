@@ -55,7 +55,7 @@ static Clip g_clips[UI_SOUND_COUNT];
 static bool g_started = false;
 static bool g_on = true;
 static int g_set = UI_SOUND_SET_SOFT;
-static char g_folder[160] = ""; // SetUiSoundFolder's; "" for the set's own
+static char g_folder[260] = ""; // SetUiSoundFolder's; "" for the set's own
 
 static unsigned long g_seed = 1;
 
@@ -290,7 +290,7 @@ static void MakeSoundSet()
         SynthFormat(&format);
         if (g_folder[0] != '\0')
         {
-            char path[200];
+            char path[300];
             _snprintf(path, sizeof(path), "%s\\%s", g_folder, kFiles[s]);
             path[sizeof(path) - 1] = '\0';
             g_clips[s].pcm = ReadWav(path, &format, &g_clips[s].bytes);

@@ -668,7 +668,7 @@ static void ReadCarouselNumber(const char *key, float *value)
 // the name, or "" when it's one of the words.
 static void ReadArtFile(const char *key, const char *const *words, char *out, size_t size)
 {
-    char text[64];
+    char text[128];
     GetSettingsShort(key, text, sizeof(text));
     out[0] = '\0';
     if (text[0] == '\0')
@@ -1191,7 +1191,7 @@ static const FontPreset kFontPresets[] = {
 #define FONT_PRESET_COUNT ((int)(sizeof(kFontPresets) / sizeof(kFontPresets[0])))
 
 // The font as it is now - Edit Home changes it before it's saved.
-static char g_fontSetting[96] = "";
+static char g_fontSetting[160] = "";
 
 static bool FileExists(const char *path)
 {
@@ -1207,9 +1207,9 @@ static bool HasBoldInName(const char *name)
     return strstr(lower, "bold") != NULL;
 }
 
-// A font file's bold beside it, in Fonts: its name with Bold or SemiBold for
+// A font file's bold beside it in dir: its name with Bold or SemiBold for
 // Regular, or after it. "" if there's none.
-static void FontBoldSibling(const char *file, char *out, size_t size)
+static void FontBoldSibling(const char *dir, const char *file, char *out, size_t size)
 {
     out[0] = '\0';
     char stem[96];
@@ -1227,10 +1227,10 @@ static void FontBoldSibling(const char *file, char *out, size_t size)
     static const char *const kSuffixes[] = { "-Bold", "-SemiBold", " Bold", "Bold" };
     for (int i = 0; i < 4; ++i)
     {
-        char name[128], path[192];
+        char name[128], path[300];
         _snprintf(name, sizeof(name), "%s%s.ttf", base, kSuffixes[i]);
         name[sizeof(name) - 1] = '\0';
-        _snprintf(path, sizeof(path), FONTS_DIR "\\%s", name);
+        _snprintf(path, sizeof(path), "%s\\%s", dir, name);
         path[sizeof(path) - 1] = '\0';
         if (FileExists(path))
         {
@@ -1241,13 +1241,15 @@ static void FontBoldSibling(const char *file, char *out, size_t size)
     }
 }
 
-// The fonts in the Fonts folder to pick from: each .ttf but the bolds.
-static int ListFontFiles(char (*out)[64], int max)
+// The fonts in a folder to pick from: each .ttf but the bolds.
+static int ListFontFiles(const char *dir, char (*out)[64], int max)
 {
     int n = 0;
-    CreateDirectoryA(FONTS_DIR, NULL);
+    char pattern[260];
+    _snprintf(pattern, sizeof(pattern), "%s\\*.ttf", dir);
+    pattern[sizeof(pattern) - 1] = '\0';
     WIN32_FIND_DATAA found;
-    HANDLE find = FindFirstFileA(FONTS_DIR "\\*.ttf", &found);
+    HANDLE find = FindFirstFileA(pattern, &found);
     if (find == INVALID_HANDLE_VALUE)
         return 0;
     do
@@ -1276,8 +1278,7 @@ static int ListFontFiles(char (*out)[64], int max)
 static int ListArtIn(const char *dir, bool folders, char (*out)[64], int max)
 {
     int n = 0;
-    CreateDirectoryA(dir, NULL);
-    char pattern[64];
+    char pattern[260];
     _snprintf(pattern, sizeof(pattern), "%s\\*", dir);
     pattern[sizeof(pattern) - 1] = '\0';
     WIN32_FIND_DATAA found;
@@ -1307,12 +1308,114 @@ static int ListArtIn(const char *dir, bool folders, char (*out)[64], int max)
     return n;
 }
 
+// Buttons, icons, sounds and fonts of your own: loose in Omni360's own
+// folders, or in a theme's folder - where they stay; using a theme copies
+// nothing. A value is "Name.png" for a loose one, "Theme/Name.png" for a
+// theme's.
+enum ArtKind
+{
+    ART_BUTTONS,
+    ART_ICONS,
+    ART_SOUNDS,
+    ART_FONTS,
+    ART_KIND_COUNT
+};
+static const char *const kArtSub[ART_KIND_COUNT] = { "Buttons", "Icons", "Sounds", "" }; // a theme's fonts sit at its top
+static const char *const kArtOwn[ART_KIND_COUNT] = { BUTTONS_DIR, ICONS_DIR, SOUNDS_DIR, FONTS_DIR };
+
+#define THEMES_FOLDER "game:\\Themes" // THEMES_DIR, further down
+
+// The folder a kind is in: Omni360's own, or a theme's.
+static void ArtDir(int kind, const char *theme, size_t themeLen, char *out, size_t size)
+{
+    if (theme == NULL || themeLen == 0)
+        _snprintf(out, size, "%s", kArtOwn[kind]);
+    else if (kArtSub[kind][0] == '\0')
+        _snprintf(out, size, THEMES_FOLDER "\\%.*s", (int)themeLen, theme);
+    else
+        _snprintf(out, size, THEMES_FOLDER "\\%.*s\\%s", (int)themeLen, theme, kArtSub[kind]);
+    out[size - 1] = '\0';
+}
+
+// A value's folder and name.
+static const char *ArtSplit(int kind, const char *value, char *dir, size_t size)
+{
+    const char *slash = strchr(value, '/');
+    if (slash == NULL)
+    {
+        ArtDir(kind, NULL, 0, dir, size);
+        return value;
+    }
+    ArtDir(kind, value, (size_t)(slash - value), dir, size);
+    return slash + 1;
+}
+
+// Where a value's file (or sounds folder) is.
+static void ArtPath(int kind, const char *value, char *out, size_t size)
+{
+    char dir[260];
+    const char *name = ArtSplit(kind, value, dir, sizeof(dir));
+    _snprintf(out, size, "%s\\%s", dir, name);
+    out[size - 1] = '\0';
+}
+
+static int ListKind(int kind, const char *dir, char (*out)[64], int max)
+{
+    return kind == ART_FONTS ? ListFontFiles(dir, out, max) : ListArtIn(dir, kind == ART_SOUNDS, out, max);
+}
+
+// Every one to pick from: the loose ones, then each theme's, by theme.
+#define ART_CHOICES_MAX 96
+static int ListArtChoices(int kind, char (*out)[128], int max)
+{
+    int n = 0;
+    static char names[64][64];
+    char dir[260];
+    CreateDirectoryA(kArtOwn[kind], NULL);
+    int count = ListKind(kind, kArtOwn[kind], names, 64);
+    for (int i = 0; i < count && n < max; ++i)
+        _snprintf(out[n++], 128, "%s", names[i]);
+
+    WIN32_FIND_DATAA found;
+    HANDLE find = FindFirstFileA(THEMES_FOLDER "\\*", &found);
+    if (find == INVALID_HANDLE_VALUE)
+        return n;
+    static char themes[64][64];
+    int themeCount = 0;
+    do
+    {
+        if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && found.cFileName[0] != '.' &&
+            strlen(found.cFileName) < 64 && themeCount < 64)
+        {
+            int k = themeCount++;
+            while (k > 0 && _stricmp(themes[k - 1], found.cFileName) > 0)
+            {
+                strcpy(themes[k], themes[k - 1]);
+                --k;
+            }
+            strcpy(themes[k], found.cFileName);
+        }
+    } while (FindNextFileA(find, &found));
+    FindClose(find);
+    for (int t = 0; t < themeCount && n < max; ++t)
+    {
+        ArtDir(kind, themes[t], strlen(themes[t]), dir, sizeof(dir));
+        count = ListKind(kind, dir, names, 64);
+        for (int i = 0; i < count && n < max; ++i)
+        {
+            _snprintf(out[n], 128, "%s/%s", themes[t], names[i]);
+            out[n++][127] = '\0';
+        }
+    }
+    return n;
+}
+
 // Left and right on buttons, icons or sounds: the three built-in styles
 // (*style, 1 to 3), then each of yours (file).
-static void StepArtOrFile(int *style, char *file, size_t size, const char *dir, bool folders, int step)
+static void StepArtOrFile(int *style, char *file, size_t size, int kind, int step)
 {
-    static char items[64][64];
-    const int count = ListArtIn(dir, folders, items, 64);
+    static char items[ART_CHOICES_MAX][128];
+    const int count = ListArtChoices(kind, items, ART_CHOICES_MAX);
     const int total = 3 + count;
     int at = (*style < 1 ? 1 : *style) - 1;
     for (int i = 0; i < count; ++i)
@@ -1331,14 +1434,27 @@ static void StepArtOrFile(int *style, char *file, size_t size, const char *dir, 
     }
 }
 
-// A file of yours as Edit Home names it: without its extension.
-static void ArtFileName(const char *file, char *out, size_t size)
+// A file of yours as Edit Home names it: without its extension or
+// "-Regular", and with the theme it's from after it - "Gunmetal (Gears of
+// War)".
+static void ArtFileName(const char *value, char *out, size_t size)
 {
-    _snprintf(out, size, "%s", file);
-    out[size - 1] = '\0';
-    char *dot = strrchr(out, '.');
+    const char *slash = strchr(value, '/');
+    const char *name = slash != NULL ? slash + 1 : value;
+    char base[128];
+    _snprintf(base, sizeof(base), "%s", name);
+    base[sizeof(base) - 1] = '\0';
+    char *dot = strrchr(base, '.');
     if (dot != NULL)
         *dot = '\0';
+    const size_t n = strlen(base);
+    if (n > 8 && _stricmp(base + n - 8, "-Regular") == 0)
+        base[n - 8] = '\0';
+    if (slash != NULL)
+        _snprintf(out, size, "%s (%.*s)", base, (int)(slash - value), value);
+    else
+        _snprintf(out, size, "%s", base);
+    out[size - 1] = '\0';
 }
 
 // The font a setting's value says, put on.
@@ -1364,28 +1480,37 @@ static void ApplyFontValue(const char *value)
             UiSetFont(kFontPresets[i].face, NULL, NULL);
             return;
         }
-    char path[192];
-    _snprintf(path, sizeof(path), FONTS_DIR "\\%s", value);
+    char path[300], dir[260];
+    const char *name = ArtSplit(ART_FONTS, value, dir, sizeof(dir));
+    _snprintf(path, sizeof(path), "%s\\%s", dir, name);
     path[sizeof(path) - 1] = '\0';
     if (!FileExists(path))
     {
-        dprintf("[fonts] %s isn't in the Fonts folder - the theme's font instead\n", value);
+        dprintf("[fonts] %s isn't there - the theme's font instead\n", path);
         UiSetFont(-1, NULL, NULL);
         return;
     }
+    // XUI's locator: the path under game:, forward slashes.
     char bold[96], file[128], boldFile[128];
-    FontBoldSibling(value, bold, sizeof(bold));
-    _snprintf(file, sizeof(file), "Fonts/%s", value);
+    FontBoldSibling(dir, name, bold, sizeof(bold));
+    const char *under = dir + 6; // past "game:\\"
+    _snprintf(file, sizeof(file), "%s/%s", under, name);
     file[sizeof(file) - 1] = '\0';
-    _snprintf(boldFile, sizeof(boldFile), "Fonts/%s", bold);
+    _snprintf(boldFile, sizeof(boldFile), "%s/%s", under, bold);
     boldFile[sizeof(boldFile) - 1] = '\0';
+    for (char *p = file; *p != '\0'; ++p)
+        if (*p == '\\')
+            *p = '/';
+    for (char *p = boldFile; *p != '\0'; ++p)
+        if (*p == '\\')
+            *p = '/';
     UiSetFont(UI_FACE_CUSTOM, file, bold[0] != '\0' ? boldFile : NULL);
     dprintf("[fonts] %s, bold %s\n", value, bold[0] != '\0' ? bold : "(the same)");
 }
 
 static void ApplyFontSetting()
 {
-    char value[96];
+    char value[160];
     GetSettingsShort(FONT_KEY, value, sizeof(value));
     ApplyFontValue(value);
 }
@@ -1397,15 +1522,7 @@ static void FontDisplayName(const char *value, char *out, size_t size)
         _snprintf(out, size, "Theme");
     else
     {
-        // A file's name without .ttf or -Regular.
-        _snprintf(out, size, "%s", value);
-        out[size - 1] = '\0';
-        char *dot = strrchr(out, '.');
-        if (dot != NULL && _stricmp(dot, ".ttf") == 0)
-            *dot = '\0';
-        const size_t n = strlen(out);
-        if (n > 8 && _stricmp(out + n - 8, "-Regular") == 0)
-            out[n - 8] = '\0';
+        ArtFileName(value, out, size);
         for (int i = 0; i < FONT_PRESET_COUNT; ++i)
             if (_stricmp(value, kFontPresets[i].key) == 0)
                 _snprintf(out, size, "%s", kFontPresets[i].name);
@@ -1413,11 +1530,12 @@ static void FontDisplayName(const char *value, char *out, size_t size)
     out[size - 1] = '\0';
 }
 
-// Left and right on the font: each preset, then each file.
+// Left and right on the font: each preset, then each file - loose or a
+// theme's.
 static void StepFont(int step)
 {
-    static char files[64][64];
-    const int fileCount = ListFontFiles(files, 64);
+    static char files[ART_CHOICES_MAX][128];
+    const int fileCount = ListArtChoices(ART_FONTS, files, ART_CHOICES_MAX);
     const int total = FONT_PRESET_COUNT + fileCount;
     int at = 0;
     for (int i = 0; i < FONT_PRESET_COUNT; ++i)
@@ -6224,7 +6342,7 @@ static void PublishEdit()
         rows[EDIT_S_GRAD_MOTION].help = "Still, or moving slowly: the colours flowing, the angle turning, or breathing in and out.";
         TunerNumber(rows[EDIT_S_GRAD_SPEED], "Speed", lay.gradSpeed, "%", 0.0f, 100.0f);
         rows[EDIT_S_GRAD_SPEED].help = "How fast it moves.";
-        char artName[64];
+        char artName[96];
         ArtFileName(lay.buttonsFile, artName, sizeof(artName));
         TunerText(rows[EDIT_S_BUTTONS], "Controller buttons", lay.buttonsFile[0] != '\0' ? artName : kArtButtons[lay.buttons]);
         rows[EDIT_S_BUTTONS].section = "Style";
@@ -6234,7 +6352,8 @@ static void PublishEdit()
         TunerText(rows[EDIT_S_ICONS], "Page icons", lay.iconsFile[0] != '\0' ? artName : kArtIcons[lay.icons]);
         rows[EDIT_S_ICONS].help = "How the page buttons' icons are drawn. Add your own: white PNGs laid out "
                                   "as the built-in ones, in /Game/Icons.";
-        TunerText(rows[EDIT_S_SOUNDS], "Sounds", lay.soundsFolder[0] != '\0' ? lay.soundsFolder : kArtSounds[lay.sounds]);
+        ArtFileName(lay.soundsFolder, artName, sizeof(artName));
+        TunerText(rows[EDIT_S_SOUNDS], "Sounds", lay.soundsFolder[0] != '\0' ? artName : kArtSounds[lay.sounds]);
         rows[EDIT_S_SOUNDS].help = "The sounds as you move and pick things. Add your own: a folder in "
                                    "/Game/Sounds with move.wav, select.wav and back.wav.";
         {
@@ -6526,69 +6645,96 @@ static void CopyFilesInto(const char *from, const char *pattern, const char *to)
     FindClose(h);
 }
 
-// A theme's own buttons, icons and sounds: in its folder as Buttons\\,
-// Icons\\ and Sounds\\<name>\\, copied to Omni360's own folders of those
-// names when it's used - and from them into it when it's saved.
-static void CopyThemeArt(const char *themeFolder, bool intoTheme)
+// Saving a look as a theme: each file of yours it uses - loose, or another
+// theme's - copied into the theme's folder (fonts with their bold, sounds
+// as their folder), so it travels whole.
+static void CopyArtIntoTheme(const char *themeFolder)
 {
-    static const char *const kDirs[2] = { "Buttons", "Icons" };
-    static const char *const kOwn[2] = { BUTTONS_DIR, ICONS_DIR };
-    char themeDir[260];
-    for (int i = 0; i < 2; ++i)
-    {
-        _snprintf(themeDir, sizeof(themeDir), "%s\\%s", themeFolder, kDirs[i]);
-        themeDir[sizeof(themeDir) - 1] = '\0';
-        if (!intoTheme)
-        {
-            CopyFilesInto(themeDir, "*.png", kOwn[i]);
-            CopyFilesInto(themeDir, "*.jpg", kOwn[i]);
-        }
-    }
-    _snprintf(themeDir, sizeof(themeDir), "%s\\Sounds", themeFolder);
-    themeDir[sizeof(themeDir) - 1] = '\0';
-    if (!intoTheme)
-    {
-        static char folders[32][64];
-        const int n = ListArtIn(themeDir, true, folders, 32);
-        CreateDirectoryA(SOUNDS_DIR, NULL);
-        for (int i = 0; i < n; ++i)
-        {
-            char from[260], to[260];
-            _snprintf(from, sizeof(from), "%s\\%s", themeDir, folders[i]);
-            from[sizeof(from) - 1] = '\0';
-            _snprintf(to, sizeof(to), SOUNDS_DIR "\\%s", folders[i]);
-            to[sizeof(to) - 1] = '\0';
-            CopyFilesInto(from, "*.wav", to);
-        }
-        return;
-    }
-    // Into a theme: only what the look uses.
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
-    const char *files[2] = { lay.buttonsFile, lay.iconsFile };
-    for (int i = 0; i < 2; ++i)
+    const char *values[ART_KIND_COUNT] = { lay.buttonsFile, lay.iconsFile, lay.soundsFolder, g_fontSetting };
+    for (int kind = 0; kind < ART_KIND_COUNT; ++kind)
     {
-        if (files[i][0] == '\0')
+        const char *value = values[kind];
+        if (value[0] == '\0' || (kind == ART_FONTS && strchr(value, '.') == NULL))
+            continue; // a built-in style or a preset font
+        char fromDir[260], toDir[260];
+        const char *name = ArtSplit(kind, value, fromDir, sizeof(fromDir));
+        if (kArtSub[kind][0] != '\0')
+            _snprintf(toDir, sizeof(toDir), "%s\\%s", themeFolder, kArtSub[kind]);
+        else
+            _snprintf(toDir, sizeof(toDir), "%s", themeFolder);
+        toDir[sizeof(toDir) - 1] = '\0';
+        if (_stricmp(fromDir, toDir) == 0)
+            continue; // already this theme's
+        CreateDirectoryA(toDir, NULL);
+        char from[300], to[300];
+        if (kind == ART_SOUNDS)
+        {
+            _snprintf(from, sizeof(from), "%s\\%s", fromDir, name);
+            from[sizeof(from) - 1] = '\0';
+            _snprintf(to, sizeof(to), "%s\\%s", toDir, name);
+            to[sizeof(to) - 1] = '\0';
+            CopyFilesInto(from, "*.wav", to);
             continue;
-        char src[260], dstDir[260], dst[260];
-        _snprintf(src, sizeof(src), "%s\\%s", kOwn[i], files[i]);
-        src[sizeof(src) - 1] = '\0';
-        _snprintf(dstDir, sizeof(dstDir), "%s\\%s", themeFolder, kDirs[i]);
-        dstDir[sizeof(dstDir) - 1] = '\0';
-        _snprintf(dst, sizeof(dst), "%s\\%s", dstDir, files[i]);
-        dst[sizeof(dst) - 1] = '\0';
-        CreateDirectoryA(dstDir, NULL);
-        CopyWholeFile(src, dst);
+        }
+        char bold[96] = "";
+        if (kind == ART_FONTS)
+            FontBoldSibling(fromDir, name, bold, sizeof(bold));
+        const char *files[2] = { name, bold };
+        for (int i = 0; i < 2; ++i)
+        {
+            if (files[i][0] == '\0')
+                continue;
+            _snprintf(from, sizeof(from), "%s\\%s", fromDir, files[i]);
+            from[sizeof(from) - 1] = '\0';
+            _snprintf(to, sizeof(to), "%s\\%s", toDir, files[i]);
+            to[sizeof(to) - 1] = '\0';
+            CopyWholeFile(from, to);
+        }
     }
-    if (lay.soundsFolder[0] != '\0')
+}
+
+// A look line as a theme.txt has it: buttons, icons, sounds and font by
+// their own name, as they sit in the theme's folder.
+static std::string ThemeArtLine(const char *line)
+{
+    static const char *const kKeys[] = { "home-buttons: ", "home-icons: ", "home-sounds: ", FONT_KEY };
+    for (int i = 0; i < 4; ++i)
     {
-        char from[260], to[260];
-        _snprintf(from, sizeof(from), SOUNDS_DIR "\\%s", lay.soundsFolder);
-        from[sizeof(from) - 1] = '\0';
-        CreateDirectoryA(themeDir, NULL);
-        _snprintf(to, sizeof(to), "%s\\%s", themeDir, lay.soundsFolder);
-        to[sizeof(to) - 1] = '\0';
-        CopyFilesInto(from, "*.wav", to);
+        const size_t len = strlen(kKeys[i]);
+        if (strncmp(line, kKeys[i], len) == 0)
+        {
+            const char *slash = strchr(line + len, '/');
+            if (slash != NULL)
+                return std::string(kKeys[i]) + (slash + 1);
+        }
+    }
+    return line;
+}
+
+// Using a theme: its theme.txt names its own buttons, icons, sounds and font
+// plainly; in settings.txt they're the theme's - "Theme/Name.png" - read
+// from its folder where they are.
+static void PointArtAtTheme(const char *themeFolderName)
+{
+    static const char *const kKeys[ART_KIND_COUNT] = { "home-buttons: ", "home-icons: ", "home-sounds: ", FONT_KEY };
+    for (int kind = 0; kind < ART_KIND_COUNT; ++kind)
+    {
+        char value[128];
+        GetSettingsShort(kKeys[kind], value, sizeof(value));
+        if (value[0] == '\0' || strchr(value, '/') != NULL)
+            continue;
+        char dir[260], path[300];
+        ArtDir(kind, themeFolderName, strlen(themeFolderName), dir, sizeof(dir));
+        _snprintf(path, sizeof(path), "%s\\%s", dir, value);
+        path[sizeof(path) - 1] = '\0';
+        if (!FileExists(path))
+            continue; // a built-in style's word, a preset, or a loose file
+        char pointed[200];
+        _snprintf(pointed, sizeof(pointed), "%s/%s", themeFolderName, value);
+        pointed[sizeof(pointed) - 1] = '\0';
+        SetSettingsValue(kKeys[kind], pointed);
     }
 }
 
@@ -6779,29 +6925,7 @@ static bool UseTheme(const ThemeEntry &theme)
             from[sizeof(from) - 1] = '\0';
             UseWallpaperFile(from, theme.name);
         }
-        CopyThemeArt(folder, false); // its buttons, icons and sounds
-        // Its fonts: every .ttf in its folder, into Fonts.
-        {
-            char pattern[200];
-            _snprintf(pattern, sizeof(pattern), "%s\\*.ttf", folder);
-            pattern[sizeof(pattern) - 1] = '\0';
-            WIN32_FIND_DATAA found;
-            HANDLE find = FindFirstFileA(pattern, &found);
-            if (find != INVALID_HANDLE_VALUE)
-            {
-                CreateDirectoryA(FONTS_DIR, NULL);
-                do
-                {
-                    char ttf[260], to[260];
-                    _snprintf(ttf, sizeof(ttf), "%s\\%s", folder, found.cFileName);
-                    ttf[sizeof(ttf) - 1] = '\0';
-                    _snprintf(to, sizeof(to), FONTS_DIR "\\%s", found.cFileName);
-                    to[sizeof(to) - 1] = '\0';
-                    CopyWholeFile(ttf, to);
-                } while (FindNextFileA(find, &found));
-                FindClose(find);
-            }
-        }
+        PointArtAtTheme(theme.folder); // its buttons, icons, sounds and font, where they are
         ThemeValue(look, "home-image-file: ", file, sizeof(file));
         if (file[0] != '\0')
         {
@@ -6877,7 +7001,7 @@ static bool SaveLookAsTheme()
         while (SettingsGets(line, sizeof(line), &in))
             if (line[0] != '#' && IsLookSetting(line) && !IsThemeOwnKey(line))
             {
-                text += line;
+                text += ThemeArtLine(line);
                 if (text[text.size() - 1] != '\n')
                     text += "\n";
             }
@@ -6888,26 +7012,7 @@ static bool SaveLookAsTheme()
     char wallpaper[32];
     if (HomeBackgroundSetting() == UI_HOME_BG_CUSTOM && CopyHomeWallpaper(folder, wallpaper, sizeof(wallpaper)))
         text += std::string("wallpaper: ") + wallpaper + "\n";
-    CopyThemeArt(folder, true); // buttons, icons and sounds of yours it uses
-    // Its font, if it's a file of yours, and that font's bold.
-    if (g_fontSetting[0] != '\0')
-    {
-        char bold[96];
-        FontBoldSibling(g_fontSetting, bold, sizeof(bold));
-        const char *files[2] = { g_fontSetting, bold };
-        for (int i = 0; i < 2; ++i)
-        {
-            if (files[i][0] == '\0')
-                continue;
-            char from[200], to[200];
-            _snprintf(from, sizeof(from), FONTS_DIR "\\%s", files[i]);
-            from[sizeof(from) - 1] = '\0';
-            _snprintf(to, sizeof(to), "%s\\%s", folder, files[i]);
-            to[sizeof(to) - 1] = '\0';
-            if (FileExists(from))
-                CopyWholeFile(from, to);
-        }
-    }
+    CopyArtIntoTheme(folder); // buttons, icons, sounds and font of yours it uses
     char image[96];
     GetSettingsShort("home-image-file: ", image, sizeof(image));
     if (image[0] != '\0')
@@ -7109,7 +7214,7 @@ static void EditPanelStep(int step)
             StepHomeBackground(step);
 
         else if (srow == EDIT_S_BUTTONS)
-            StepArtOrFile(&lay.buttons, lay.buttonsFile, sizeof(lay.buttonsFile), BUTTONS_DIR, false, step);
+            StepArtOrFile(&lay.buttons, lay.buttonsFile, sizeof(lay.buttonsFile), ART_BUTTONS, step);
         else if (srow == EDIT_S_DIM)
             StepNumber(&lay.dim, 5.0f * step);
         else if (srow == EDIT_S_FLOOR)
@@ -7156,12 +7261,12 @@ static void EditPanelStep(int step)
         else if (srow == EDIT_S_GRAD_SPEED)
             lay.gradSpeed = Clamp100(lay.gradSpeed + 5.0f * step);
         else if (srow == EDIT_S_ICONS)
-            StepArtOrFile(&lay.icons, lay.iconsFile, sizeof(lay.iconsFile), ICONS_DIR, false, step);
+            StepArtOrFile(&lay.icons, lay.iconsFile, sizeof(lay.iconsFile), ART_ICONS, step);
         else if (srow == EDIT_S_FONT)
             StepFont(step);
         else if (srow == EDIT_S_SOUNDS)
         {
-            StepArtOrFile(&lay.sounds, lay.soundsFolder, sizeof(lay.soundsFolder), SOUNDS_DIR, true, step);
+            StepArtOrFile(&lay.sounds, lay.soundsFolder, sizeof(lay.soundsFolder), ART_SOUNDS, step);
             UiSetHomeLayout(lay);
             PlayUiSound(UI_SOUND_SELECT); // to hear it
             return;

@@ -707,15 +707,26 @@ static D3DTexture *LoadAtlasFile(const char *path, int width, int height)
 }
 
 // The files in use for the buttons and icons; "" for the built-in art.
-static char g_buttonFile[64] = "", g_navIconFile[64] = "";
+static char g_buttonFile[128] = "", g_navIconFile[128] = "";
+
+// Where a file of yours is: "Name.png" in game:\<sub>, "Theme/Name.png" in
+// that theme's folder's <sub>.
+static void ArtFilePath(const char *sub, const char *value, char *out, size_t size)
+{
+    const char *slash = strchr(value, '/');
+    if (slash != NULL)
+        _snprintf(out, size, "game:\\Themes\\%.*s\\%s\\%s", (int)(slash - value), value, sub, slash + 1);
+    else
+        _snprintf(out, size, "game:\\%s\\%s", sub, value);
+    out[size - 1] = '\0';
+}
 
 static bool CreateButtonAtlas()
 {
     if (g_buttonFile[0] != '\0')
     {
-        char path[160];
-        _snprintf(path, sizeof(path), "game:\\Buttons\\%s", g_buttonFile);
-        path[sizeof(path) - 1] = '\0';
+        char path[260];
+        ArtFilePath("Buttons", g_buttonFile, path, sizeof(path));
         g_pButtonAtlas = LoadAtlasFile(path, BUTTON_ATLAS_WIDTH, BUTTON_ATLAS_HEIGHT);
         if (g_pButtonAtlas != NULL)
             return true;
@@ -753,7 +764,7 @@ static void SetButtonArt(int style, const char *file)
         return;
 
     const int previous = g_buttonStyle;
-    char previousFile[64];
+    char previousFile[128];
     strcpy(previousFile, g_buttonFile);
     g_buttonStyle = style;
     _snprintf(g_buttonFile, sizeof(g_buttonFile), "%s", want);
@@ -786,9 +797,8 @@ static bool CreateNavIcons()
 {
     if (g_navIconFile[0] != '\0')
     {
-        char path[160];
-        _snprintf(path, sizeof(path), "game:\\Icons\\%s", g_navIconFile);
-        path[sizeof(path) - 1] = '\0';
+        char path[260];
+        ArtFilePath("Icons", g_navIconFile, path, sizeof(path));
         g_pNavIcons = LoadAtlasFile(path, NAV_ICON_ATLAS_WIDTH, NAV_ICON_ATLAS_HEIGHT);
         if (g_pNavIcons != NULL)
             return true;
@@ -822,7 +832,7 @@ static void SetNavIconArt(int style, const char *file)
         return;
 
     const int previous = g_navIconStyle;
-    char previousFile[64];
+    char previousFile[128];
     strcpy(previousFile, g_navIconFile);
     g_navIconStyle = style;
     _snprintf(g_navIconFile, sizeof(g_navIconFile), "%s", want);
@@ -1871,10 +1881,9 @@ void UiSetHomeLayout(const UiHomeLayout &layout)
     g_homeLayout.soundsFolder[sizeof(g_homeLayout.soundsFolder) - 1] = '\0';
     ApplyArtChoices();
     SetUiSoundSet(g_homeLayout.sounds > 0 ? g_homeLayout.sounds - 1 : UI_SOUND_SET_SOFT);
-    char sounds[128] = "";
+    char sounds[260] = "";
     if (g_homeLayout.soundsFolder[0] != '\0')
-        _snprintf(sounds, sizeof(sounds), "game:\\Sounds\\%s", g_homeLayout.soundsFolder);
-    sounds[sizeof(sounds) - 1] = '\0';
+        ArtFilePath("Sounds", g_homeLayout.soundsFolder, sounds, sizeof(sounds));
     SetUiSoundFolder(sounds);
 }
 
