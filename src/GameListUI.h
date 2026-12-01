@@ -1640,7 +1640,8 @@ enum AlertRowKind
 };
 
 int ShowAlertListExUI(const char *heading, const char *message, const char **labels, const char **notes, int count,
-                      int focus, const int *icons, const int *kinds, bool notesBelow, const char *detailLine = NULL);
+                      int focus, const int *icons, const int *kinds, bool notesBelow, const char *detailLine = NULL,
+                      int messageLines = 5);
 
 // The same, for rows that are each turned on or off: A's word in the footer
 // follows the focused row (pickLabels[row] - "Turn on", "Turn off"), and

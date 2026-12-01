@@ -53,6 +53,7 @@ end-to-end on real hardware against a real 27-game library.
 #include "GameInstaller.h"
 #include "QueueState.h" // TakeRestoredTally, for the one line about last time
 #include "NightMode.h"
+#include "ConsoleModel.h" // OnBuiltInWifiNow: the Queue's Wi-Fi tip
 #include "ClockSync.h"   // SyncClock, StartClockSync
 #include "Profiles.h"    // ListProfiles, SignInProfile - auto sign-in
 #include "GameMarks.h"   // favourites and renamed games
@@ -11990,8 +11991,9 @@ static StoreGameView MakeStoreGameView(Shell &shell, const Library &lib)
     g_gameShotsKey = view.titleId;
     g_gameHasAbout = !view.loading;
     {
-        const char *text = (view.description != NULL && view.description[0] != '\0')
-                               ? view.description
+        const char *text = (view.description != NULL && view.description[0] != '\0') ? view.description
+                           : StoreCatalogBlocked()
+                               ? Tr(view.unavailable ? STR_STORE_LIVE_BLOCKED_NO_FILE : STR_STORE_LIVE_BLOCKED)
                                : Tr(view.unavailable ? STR_STORE_NO_ENTRY_NO_FILE : STR_STORE_NO_ENTRY);
         strncpy(g_gameAbout, text, sizeof(g_gameAbout) - 1);
         g_gameAbout[sizeof(g_gameAbout) - 1] = '\0';
@@ -19854,6 +19856,24 @@ int main()
 
                 char notice[NOTICE_MAX];
                 GetServiceNotice(notice, sizeof(notice));
+                // Nothing else to say, something downloading, and a 360 S or
+                // E on its own Wi-Fi: that's the ceiling, and a cable lifts it
+                // five times over. The link checked once a second.
+                if (notice[0] == '\0' && RunningJobCount() > 0)
+                {
+                    static DWORD wifiCheckedAt = 0;
+                    static bool builtInWifi = false;
+                    if (wifiCheckedAt == 0 || GetTickCount() - wifiCheckedAt > 1000)
+                    {
+                        builtInWifi = OnBuiltInWifiNow();
+                        wifiCheckedAt = GetTickCount() | 1;
+                    }
+                    if (builtInWifi)
+                    {
+                        _snprintf(notice, sizeof(notice), "%s", Tr(STR_QUEUE_BUILT_IN_WIFI));
+                        notice[sizeof(notice) - 1] = '\0';
+                    }
+                }
                 view.notice = notice;
 
                 RenderQueueFrame(view, hints, hintCount);

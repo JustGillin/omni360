@@ -25,6 +25,9 @@ TLS handshakes) and times the bytes after, over MEASURE_MS.
 #include "OutputConsole.h"
 #include "XboxTLS.h"       // XboxTLS_SetThreadSuites
 #include "PcHelper.h"      // PcHelperSetThreadBypass
+#include "Launch.h"        // DashLaunchSetting: liveblock, livestrong
+#include "ClockSync.h"     // QueryClockOffset
+#include "ConsoleModel.h"  // the 360 S and E: Wi-Fi built in, 2.4 GHz only
 #include "inc\bearssl.h"
 
 #define WARMUP_MAX_MS   5000  // waiting for every connection's first byte, at most
@@ -76,6 +79,83 @@ enum ArchiveRun
 static const int kRunConnections[RUN_COUNT] = { 1, 1, 2, 3 };
 static const int kRunSuites[RUN_COUNT] = { XBOXTLS_SUITES_SERVER_CHOICE, XBOXTLS_SUITES_CHACHA,
                                            XBOXTLS_SUITES_DEFAULT, XBOXTLS_SUITES_DEFAULT };
+
+// ---------------------------------------------------------------------------
+// Every service the app talks to, tried once
+// ---------------------------------------------------------------------------
+//
+// A slow download is one problem; a service that can't be reached at all is
+// another, and the log only shows it as a scatter of failures (issue #25's
+// "catalog.xboxlive.com: no such name" was DashLaunch's liveblock). Each host
+// is looked up, connected to, and asked for something small - any HTTP
+// answer, even an error, means the console got through.
+
+enum ProbeKind
+{
+    PROBE_HTTPS,
+    PROBE_HTTP, // the Xbox Live hosts the app asks over plain HTTP
+    PROBE_NTP   // the time server, over UDP
+};
+
+// Hosts DashLaunch's livestrong answers "no such name" for. liveblock on its
+// own doesn't touch them: with it on and livestrong off, every one of them
+// connected (2026-12-01, a Corona on Wi-Fi) - it blocks Live's sign-in, not
+// these. livestrong only works with liveblock on.
+enum BlockedBy
+{
+    BLOCKED_BY_NOTHING,
+    BLOCKED_BY_LIVESTRONG
+};
+
+struct Service
+{
+    const char *host;
+    const char *path;
+    ProbeKind kind;
+    BlockedBy blockedBy;
+};
+
+static const Service kServices[] = {
+    { "archive.org", "/robots.txt", PROBE_HTTPS, BLOCKED_BY_NOTHING },       // downloads, search, sign-in
+    { "s3.us.archive.org", "/", PROBE_HTTPS, BLOCKED_BY_NOTHING },           // checking the keys
+    { "api.github.com", "/zen", PROBE_HTTPS, BLOCKED_BY_NOTHING },           // updates, featured, trainers
+    { "raw.githubusercontent.com", "/JustGillin/omni360/master/featured.json", PROBE_HTTPS,
+      BLOCKED_BY_NOTHING },                                                  // the service check, Original Xbox art
+    { "github.com", "/robots.txt", PROBE_HTTPS, BLOCKED_BY_NOTHING },        // downloading an update
+    { "xboxunity.net", "/", PROBE_HTTPS, BLOCKED_BY_NOTHING },               // covers, title updates
+    { "consolemods.org", "/robots.txt", PROBE_HTTPS, BLOCKED_BY_NOTHING },   // the homebrew store
+    { "images.launchbox-app.com", "/", PROBE_HTTPS, BLOCKED_BY_NOTHING },    // store art
+    { "catalog.xboxlive.com", "/", PROBE_HTTP, BLOCKED_BY_LIVESTRONG },       // game details
+    { "image.xboxlive.com", "/", PROBE_HTTP, BLOCKED_BY_LIVESTRONG },         // icons, achievements
+    { "download.xbox.com", "/", PROBE_HTTP, BLOCKED_BY_LIVESTRONG },         // box art, screenshots
+    { "www.xbox.com", "/robots.txt", PROBE_HTTPS, BLOCKED_BY_LIVESTRONG },   // the wallpaper list
+    { "assets.xboxservices.com", "/", PROBE_HTTPS, BLOCKED_BY_NOTHING },     // wallpapers; livestrong leaves it be
+    { "pool.ntp.org", NULL, PROBE_NTP, BLOCKED_BY_NOTHING },                 // setting the clock
+};
+#define SERVICE_COUNT (sizeof(kServices) / sizeof(kServices[0]))
+
+enum ProbeResult
+{
+    PROBE_CONNECTED,
+    PROBE_NAME_NOT_FOUND, // what liveblock and livestrong answer
+    PROBE_DNS_NO_ANSWER,
+    PROBE_COULDNT_CONNECT,
+    PROBE_SECURE_FAILED,  // connected, but no HTTPS answer: TLS, or the clock
+    PROBE_NO_REPLY        // connected (or sent, for NTP), and nothing came back
+};
+
+struct SetupResults
+{
+    DWORD link;               // XNetGetEthernetLinkStatus
+    ConsoleBoard board;       // from the SMC
+    DashLaunchSettingState liveblock, livestrong;
+    bool clockChecked;
+    long long clockOffset;    // seconds, positive when the console is behind
+    ProbeResult probe[SERVICE_COUNT];
+    DWORD probeMs[SERVICE_COUNT];
+    int archiveDrops;         // archive.org connections the server dropped during the runs
+};
+static SetupResults g_setup;
 
 struct SpeedResults
 {
@@ -420,6 +500,163 @@ static double TestHelper()
 }
 
 // ---------------------------------------------------------------------------
+// 0. Each service, once
+// ---------------------------------------------------------------------------
+
+static const char *ProbeName(ProbeResult r)
+{
+    switch (r)
+    {
+    case PROBE_CONNECTED: return "connected";
+    case PROBE_NAME_NOT_FOUND: return "the DNS server says there's no such name";
+    case PROBE_DNS_NO_ANSWER: return "no answer from the DNS server";
+    case PROBE_COULDNT_CONNECT: return "couldn't connect";
+    case PROBE_SECURE_FAILED: return "connected, but the secure connection failed";
+    default: return "connected, but no reply";
+    }
+}
+
+// A TCP connection to an address already looked up, with 5-second timeouts.
+static SOCKET ConnectIp(const char *ip, unsigned short port)
+{
+    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s == INVALID_SOCKET)
+        return s;
+    BOOL yes = TRUE;
+    DWORD timeoutMs = 5000;
+    setsockopt(s, SOL_SOCKET, XBOX_SO_BYPASS_SECURITY, (PCSTR)&yes, sizeof(yes));
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (PCSTR)&timeoutMs, sizeof(timeoutMs));
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (PCSTR)&timeoutMs, sizeof(timeoutMs));
+    sockaddr_in sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    sa.sin_port = htons(port);
+    sa.sin_addr.s_addr = inet_addr(ip);
+    if (connect(s, (sockaddr *)&sa, sizeof(sa)) == SOCKET_ERROR)
+    {
+        closesocket(s);
+        return INVALID_SOCKET;
+    }
+    return s;
+}
+
+// The first line of a plain-HTTP answer to GET path: "HTTP/1.1 404 ..." is a
+// server that's there, whatever it thinks of the request.
+static bool PlainHttpAnswers(SOCKET s, const char *host, const char *path, int *status)
+{
+    char request[256];
+    const int len = _snprintf(request, sizeof(request),
+                              "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: Xbox Live Client/2.0.17559.0\r\n"
+                              "Connection: close\r\n\r\n",
+                              path, host);
+    if (len <= 0 || send(s, request, len, 0) != len)
+        return false;
+    char reply[64];
+    int got = 0, n;
+    while (got < 12 && (n = recv(s, reply + got, sizeof(reply) - 1 - got, 0)) > 0)
+        got += n;
+    if (got < 12 || strncmp(reply, "HTTP/1.", 7) != 0)
+        return false;
+    *status = atoi(reply + 9);
+    return true;
+}
+
+static ProbeResult ProbeService(const Service &svc, int *httpStatus)
+{
+    *httpStatus = 0;
+    if (svc.kind == PROBE_NTP)
+    {
+        // Looked up first, so a missing name is told apart from no reply.
+        char ip[64];
+        const DnsResult dns = ResolveDNSWhy(svc.host, ip, sizeof(ip));
+        if (dns != DNS_RESOLVED)
+            return dns == DNS_NO_SUCH_NAME ? PROBE_NAME_NOT_FOUND
+                   : dns == DNS_NO_ANSWER  ? PROBE_DNS_NO_ANSWER
+                                           : PROBE_COULDNT_CONNECT;
+        g_setup.clockChecked = QueryClockOffset(&g_setup.clockOffset);
+        return g_setup.clockChecked ? PROBE_CONNECTED : PROBE_NO_REPLY;
+    }
+
+    char ip[64];
+    const DnsResult dns = ResolveDNSWhy(svc.host, ip, sizeof(ip));
+    if (dns == DNS_NO_SUCH_NAME)
+        return PROBE_NAME_NOT_FOUND;
+    if (dns == DNS_NO_ANSWER)
+        return PROBE_DNS_NO_ANSWER;
+    if (dns != DNS_RESOLVED)
+        return PROBE_COULDNT_CONNECT;
+
+    SOCKET s = ConnectIp(ip, svc.kind == PROBE_HTTP ? 80 : 443);
+    if (s == INVALID_SOCKET)
+        return PROBE_COULDNT_CONNECT;
+    if (svc.kind == PROBE_HTTP)
+    {
+        const bool answered = PlainHttpAnswers(s, svc.host, svc.path, httpStatus);
+        closesocket(s);
+        return answered ? PROBE_CONNECTED : PROBE_NO_REPLY;
+    }
+    closesocket(s); // TCP gets through; now the whole HTTPS request
+
+    char url[192];
+    _snprintf(url, sizeof(url), "https://%s%s", svc.host, svc.path);
+    url[sizeof(url) - 1] = '\0';
+    // Room for a page whose server ignores the one-byte Range.
+    static char body[32 * 1024];
+    unsigned long long len = sizeof(body) - 1;
+    int status = httpRequestHTTPS(url, HTTP_GET, NULL, "Range: bytes=0-0\r\n", "", body, &len, false, NULL, 0,
+                                  QuietPrint);
+    // Once more on no answer, as the keys check does: the first connection
+    // to s3.us.archive.org offers ChaCha20, which it refuses, and the client
+    // only offers every suite from the next one (XboxTLS_RefusedChacha).
+    if (status <= 0)
+    {
+        len = sizeof(body) - 1;
+        status = httpRequestHTTPS(url, HTTP_GET, NULL, "Range: bytes=0-0\r\n", "", body, &len, false, NULL, 0,
+                                  QuietPrint);
+    }
+    *httpStatus = status;
+    return status > 0 ? PROBE_CONNECTED : PROBE_SECURE_FAILED;
+}
+
+static void CheckSetup()
+{
+    g_setup.link = XNetGetEthernetLinkStatus();
+    g_setup.board = GetConsoleBoard();
+    g_setup.liveblock = DashLaunchSetting("liveblock");
+    g_setup.livestrong = DashLaunchSetting("livestrong");
+    static const char *const kSettingNames[] = { "DashLaunch isn't loaded", "no launch.ini", "off", "on" };
+    dprintf("[speedtest] console: %s; network: %s; DashLaunch liveblock %s, livestrong %s\n",
+            g_setup.board == BOARD_UNKNOWN ? "unknown board" : ConsoleBoardName(g_setup.board),
+            !(g_setup.link & XNET_ETHERNET_LINK_ACTIVE) ? "no link"
+            : (g_setup.link & XNET_ETHERNET_LINK_WIRELESS) ? "wireless" : "wired",
+            kSettingNames[g_setup.liveblock], kSettingNames[g_setup.livestrong]);
+
+    if (!NetUp())
+    {
+        for (size_t i = 0; i < SERVICE_COUNT; ++i)
+            g_setup.probe[i] = PROBE_COULDNT_CONNECT;
+        return;
+    }
+    XboxTLS_SetThreadIoTimeout(ARCHIVE_IO_TIMEOUT_MS);
+    for (size_t i = 0; i < SERVICE_COUNT && !Cancelled(); ++i)
+    {
+        int status = 0;
+        const DWORD started = GetTickCount();
+        g_setup.probe[i] = ProbeService(kServices[i], &status);
+        g_setup.probeMs[i] = GetTickCount() - started;
+        if (status > 0)
+            dprintf("[speedtest] %s: %s (HTTP %d, %lu ms)\n", kServices[i].host, ProbeName(g_setup.probe[i]), status,
+                    g_setup.probeMs[i]);
+        else
+            dprintf("[speedtest] %s: %s (%lu ms)\n", kServices[i].host, ProbeName(g_setup.probe[i]),
+                    g_setup.probeMs[i]);
+    }
+    NetDown();
+    if (g_setup.clockChecked)
+        dprintf("[speedtest] console clock: off by %lld s (positive: behind)\n", g_setup.clockOffset);
+}
+
+// ---------------------------------------------------------------------------
 // 2. Decrypting, on one core
 // ---------------------------------------------------------------------------
 
@@ -630,6 +867,9 @@ static double TestArchive(int connections, int suites, unsigned short *outSuite)
     for (int i = 0; i < started; ++i)
     {
         CloseHandle(threads[i]);
+        if (g_slotStatus[i] != HTTP_STATUS_CANCELLED &&
+            !((g_slotStatus[i] == 206 || g_slotStatus[i] == 200) && g_slotBytes[i] >= ARCHIVE_SLOT_SPAN))
+            g_setup.archiveDrops++;
         dprintf("[speedtest]   connection %d: %.1f MB, %s, %s (HTTP %d)\n", i + 1, g_slotBytes[i] / MB,
                 SuiteName(g_slotSuite[i]), EndingOf(g_slotStatus[i], g_slotBytes[i]), g_slotStatus[i]);
     }
@@ -646,8 +886,13 @@ static DWORD WINAPI SpeedTestEntry(LPVOID)
     // archive.org, measured - never the PC helper, which would answer a
     // request for the test file by downloading all of it on the PC.
     PcHelperSetThreadBypass(true);
-    SetPhase(Tr(STR_CHECKING_YOUR_INTERNET_CONNECTION));
-    g_results.plain = TestPlain(PLAIN_NEAR);
+    SetPhase(Tr(STR_CHECKING_EACH_SERVICE));
+    CheckSetup();
+
+    if (!Cancelled())
+        SetPhase(Tr(STR_CHECKING_YOUR_INTERNET_CONNECTION));
+    if (!Cancelled())
+        g_results.plain = TestPlain(PLAIN_NEAR);
     dprintf("[speedtest] network, no encryption, nearby (%s): %.2f MB/s\n", kPlainHosts[PLAIN_NEAR], g_results.plain);
 
     if (!Cancelled())
@@ -741,6 +986,8 @@ static double BestArchive(const SpeedResults &r)
     return best;
 }
 
+static bool OnBuiltInWifi();
+
 // What the numbers say, for anyone: which of the three is the slowest. The
 // console's figure is ChaCha20's, which archive.org downloads now use.
 static std::string Verdict(const SpeedResults &r)
@@ -748,6 +995,21 @@ static std::string Verdict(const SpeedResults &r)
     const double archive = BestArchive(r);
     if (archive < 0.0)
         return Tr(g_auth == NULL ? STR_SPEED_ADD_KEYS : STR_SPEED_ARCHIVE_UNREACHABLE);
+
+    // A 360 S or E on its own Wi-Fi: that is the limit, whatever else is.
+    // How fast it goes depends on the signal, so the figure is the one just
+    // measured - the plain download's, or archive.org's without one - not a
+    // number for every console (one did 2 MB/s on Wi-Fi, 11 on a cable).
+    if (OnBuiltInWifi())
+    {
+        const double wifi = r.plain > 0.0 ? r.plain : archive;
+        char mbs[16], line[320];
+        _snprintf(mbs, sizeof(mbs), "%.1f", wifi);
+        mbs[sizeof(mbs) - 1] = '\0';
+        TrFormat(line, sizeof(line), STR_SPEED_BUILT_IN_WIFI, mbs);
+        line[sizeof(line) - 1] = '\0';
+        return line;
+    }
 
     // The helper beats archive.org by a clear margin: that's the news, more
     // than which part of the direct route is slowest.
@@ -772,6 +1034,223 @@ static std::string Verdict(const SpeedResults &r)
     if (internet > 0.0 && internet <= console)
         return Tr(STR_SPEED_INTERNET_LIMIT);
     return Tr(STR_SPEED_CONSOLE_LIMIT);
+}
+
+// The report's rows: speed (heading and up to 4), setup (heading and 4), and
+// services (heading and one each).
+#define MAX_REPORT_ROWS (5 + 6 + 1 + (int)SERVICE_COUNT)
+
+// "3 hours", in the largest unit that reads naturally.
+static void FormatClockAmount(char *out, size_t outSize, long long offset)
+{
+    long long size = offset < 0 ? -offset : offset;
+    StringId unit = STR_CLOCK_SECONDS;
+    if (size >= 2 * 86400)
+    {
+        size /= 86400;
+        unit = STR_CLOCK_DAYS;
+    }
+    else if (size >= 2 * 3600)
+    {
+        size /= 3600;
+        unit = STR_CLOCK_HOURS;
+    }
+    else if (size >= 2 * 60)
+    {
+        size /= 60;
+        unit = STR_CLOCK_MINUTES;
+    }
+    TrFormat(out, outSize, unit, TrNum((long)size));
+    out[outSize - 1] = '\0';
+}
+
+// The DashLaunch setting that explains a host's missing name, or NULL.
+static const char *BlockingSetting(const Service &svc)
+{
+    if (svc.blockedBy == BLOCKED_BY_NOTHING)
+        return NULL;
+    return g_setup.livestrong == DASHLAUNCH_SETTING_ON ? "livestrong" : NULL;
+}
+
+// The 360 S or E on its built-in Wi-Fi: the limit, whatever else is true.
+static bool OnBuiltInWifi()
+{
+    return (g_setup.link & XNET_ETHERNET_LINK_ACTIVE) && (g_setup.link & XNET_ETHERNET_LINK_WIRELESS) &&
+           ConsoleIsSlimOrE(g_setup.board);
+}
+
+// Adds a sentence to the problems, two at most: the screen has room for the
+// verdict and two, and the rows below show every detail anyway.
+static void AddProblem(std::string &out, int &count, const char *line)
+{
+    if (count >= 2)
+        return;
+    if (!out.empty())
+        out += " ";
+    out += line;
+    count++;
+}
+
+// What else the checks found, each in a sentence for anyone, the most
+// important first; "" if nothing.
+static std::string Problems()
+{
+    std::string out;
+    int count = 0;
+    char line[320];
+
+    // A clock a day or more out fails certificates: everything else waits on it.
+    if (g_setup.clockChecked && (g_setup.clockOffset > 86400 || g_setup.clockOffset < -86400))
+    {
+        char amount[48];
+        FormatClockAmount(amount, sizeof(amount), g_setup.clockOffset);
+        TrFormat(line, sizeof(line), STR_CHECK_CLOCK_WRONG, amount);
+        line[sizeof(line) - 1] = '\0';
+        AddProblem(out, count, line);
+    }
+
+    // Xbox Live's names missing: DashLaunch's doing, or the network's.
+    bool xboxMissing = false;
+    const char *setting = NULL;
+    int failed = 0;
+    for (size_t i = 0; i < SERVICE_COUNT; ++i)
+    {
+        const ProbeResult r = g_setup.probe[i];
+        if (r == PROBE_CONNECTED)
+            continue;
+        if (r == PROBE_NAME_NOT_FOUND && kServices[i].blockedBy != BLOCKED_BY_NOTHING)
+        {
+            xboxMissing = true;
+            if (setting == NULL)
+                setting = BlockingSetting(kServices[i]);
+            continue;
+        }
+        failed++;
+    }
+    if (xboxMissing)
+    {
+        if (setting != NULL)
+            TrFormat(line, sizeof(line), STR_CHECK_LIVE_BLOCKED, setting);
+        else
+            TrFormat(line, sizeof(line), STR_CHECK_XBOX_NAMES_MISSING);
+        line[sizeof(line) - 1] = '\0';
+        AddProblem(out, count, line);
+    }
+
+    if (failed > 0)
+    {
+        char n1[16], n2[16];
+        _snprintf(n1, sizeof(n1), "%d", failed);
+        n1[sizeof(n1) - 1] = '\0';
+        _snprintf(n2, sizeof(n2), "%d", (int)SERVICE_COUNT);
+        n2[sizeof(n2) - 1] = '\0';
+        TrFormat(line, sizeof(line), STR_CHECK_SOME_FAILED, n1, n2);
+        line[sizeof(line) - 1] = '\0';
+        AddProblem(out, count, line);
+    }
+
+    // On Wi-Fi, with signs of a shaky line: connections dropped, or the
+    // plain download slow or failed. Not on a 360 S or E's own Wi-Fi, where
+    // the verdict has already said it.
+    const bool wireless = (g_setup.link & XNET_ETHERNET_LINK_ACTIVE) && (g_setup.link & XNET_ETHERNET_LINK_WIRELESS);
+    if (wireless && !OnBuiltInWifi() && (g_setup.archiveDrops > 0 || g_results.plain < 1.0))
+    {
+        TrFormat(line, sizeof(line), STR_CHECK_WIFI_DROPS);
+        line[sizeof(line) - 1] = '\0';
+        AddProblem(out, count, line);
+    }
+    return out;
+}
+
+static void SettingNote(DashLaunchSettingState state, char *out, size_t outSize)
+{
+    if (state == DASHLAUNCH_SETTING_NO_DASHLAUNCH)
+        TrFormat(out, outSize, STR_CHECK_NO_DASHLAUNCH);
+    else
+        TrFormat(out, outSize, state == DASHLAUNCH_SETTING_ON ? STR_CHECK_ON : STR_CHECK_OFF);
+    out[outSize - 1] = '\0';
+}
+
+// The setup and the services, after the speed rows; returns the new count.
+static int AddSetupRows(const char **labels, char (*notes)[64], int *kinds, int rows)
+{
+    labels[rows] = Tr(STR_CHECK_YOUR_SETUP);
+    notes[rows][0] = '\0';
+    kinds[rows++] = ALERT_ROW_HEADING;
+
+    labels[rows] = Tr(STR_CHECK_CONSOLE);
+    if (g_setup.board == BOARD_UNKNOWN)
+        TrFormat(notes[rows], 64, STR_SPEED_COULDNT_CHECK);
+    else
+        TrFormat(notes[rows], 64,
+                 g_setup.board == BOARD_WINCHESTER ? STR_CHECK_CONSOLE_E
+                 : ConsoleIsSlimOrE(g_setup.board) ? STR_CHECK_CONSOLE_S
+                                                   : STR_CHECK_CONSOLE_ORIGINAL,
+                 ConsoleBoardName(g_setup.board));
+    kinds[rows++] = ALERT_ROW_INFO;
+
+    labels[rows] = Tr(STR_CHECK_NETWORK);
+    TrFormat(notes[rows], 64, !(g_setup.link & XNET_ETHERNET_LINK_ACTIVE) ? STR_CHECK_NOT_CONNECTED
+                              : (g_setup.link & XNET_ETHERNET_LINK_WIRELESS) ? STR_CHECK_WIFI
+                                                                             : STR_CHECK_WIRED);
+    kinds[rows++] = ALERT_ROW_INFO;
+
+    labels[rows] = "liveblock"; // DashLaunch's own names, as in launch.ini
+    SettingNote(g_setup.liveblock, notes[rows], 64);
+    kinds[rows++] = ALERT_ROW_INFO;
+    labels[rows] = "livestrong";
+    SettingNote(g_setup.livestrong, notes[rows], 64);
+    kinds[rows++] = ALERT_ROW_INFO;
+
+    labels[rows] = Tr(STR_CHECK_CONSOLE_CLOCK);
+    if (!g_setup.clockChecked)
+        TrFormat(notes[rows], 64, STR_SPEED_COULDNT_CHECK);
+    else if (g_setup.clockOffset <= 120 && g_setup.clockOffset >= -120)
+        TrFormat(notes[rows], 64, STR_CHECK_CLOCK_RIGHT);
+    else
+    {
+        char amount[48];
+        FormatClockAmount(amount, sizeof(amount), g_setup.clockOffset);
+        TrFormat(notes[rows], 64, STR_CHECK_CLOCK_OFF_BY, amount);
+    }
+    kinds[rows++] = ALERT_ROW_INFO;
+
+    labels[rows] = Tr(STR_CHECK_SERVICES);
+    notes[rows][0] = '\0';
+    kinds[rows++] = ALERT_ROW_HEADING;
+    for (size_t i = 0; i < SERVICE_COUNT; ++i)
+    {
+        labels[rows] = kServices[i].host;
+        const char *setting = BlockingSetting(kServices[i]);
+        switch (g_setup.probe[i])
+        {
+        case PROBE_CONNECTED:
+            TrFormat(notes[rows], 64, STR_CHECK_CONNECTED);
+            break;
+        case PROBE_NAME_NOT_FOUND:
+            if (setting != NULL)
+                TrFormat(notes[rows], 64, STR_CHECK_BLOCKED_BY, setting);
+            else
+                TrFormat(notes[rows], 64, STR_CHECK_NAME_NOT_FOUND);
+            break;
+        case PROBE_DNS_NO_ANSWER:
+            TrFormat(notes[rows], 64, STR_CHECK_DNS_NO_ANSWER);
+            break;
+        case PROBE_COULDNT_CONNECT:
+            TrFormat(notes[rows], 64, STR_CHECK_COULDNT_CONNECT);
+            break;
+        case PROBE_SECURE_FAILED:
+            TrFormat(notes[rows], 64, STR_CHECK_SECURE_FAILED);
+            break;
+        default:
+            TrFormat(notes[rows], 64, STR_CHECK_NO_REPLY);
+            break;
+        }
+        kinds[rows++] = ALERT_ROW_INFO;
+    }
+    for (int i = 0; i < rows; ++i)
+        notes[i][63] = '\0';
+    return rows;
 }
 
 static void RunSpeedTestHeld(const char *authHeader, const char *scratchPath);
@@ -853,7 +1332,8 @@ static void RunSpeedTestHeld(const char *authHeader, const char *scratchPath)
     }
     g_phase[0] = '\0';
     g_step = 0;
-    g_steps = ((authHeader != NULL) ? 3 + RUN_COUNT : 3) + (g_helperOn ? 1 : 0);
+    g_steps = ((authHeader != NULL) ? 4 + RUN_COUNT : 4) + (g_helperOn ? 1 : 0); // 4: services, near, far, console
+    memset(&g_setup, 0, sizeof(g_setup));
     g_live = 0.0;
     g_cancel = 0;
     g_finished = 0;
@@ -948,13 +1428,27 @@ static void RunSpeedTestHeld(const char *authHeader, const char *scratchPath)
     // Three numbers anyone can read, a row each, under what they say; the
     // log has every run, and the ciphers. The far-away server's speed is for
     // the verdict and the log, not here: a second internet number only puzzles.
-    const std::string verdict = Verdict(g_results);
+    std::string verdict = Verdict(g_results);
     dprintf("[speedtest] %s\n", verdict.c_str());
 
-    static char notes[4][48];
-    const char *labels[4], *rowNotes[4];
-    int kinds[4];
+    // What else the checks found, after the speed: each in a sentence.
+    const std::string problems = Problems();
+    if (!problems.empty())
+    {
+        dprintf("[speedtest] also: %s\n", problems.c_str());
+        verdict += "\n\n";
+        verdict += problems;
+    }
+
+    // Speed, then the setup, then every service - a heading over each.
+    static char notes[MAX_REPORT_ROWS][64];
+    const char *labels[MAX_REPORT_ROWS], *rowNotes[MAX_REPORT_ROWS];
+    int kinds[MAX_REPORT_ROWS];
     int rows = 0;
+    labels[rows] = Tr(STR_CHECK_SPEED);
+    notes[rows][0] = '\0';
+    kinds[rows] = ALERT_ROW_HEADING;
+    rows++;
     labels[rows] = Tr(STR_YOUR_INTERNET_CONNECTION);
     RateNote(g_results.plain, notes[rows], sizeof(notes[rows]));
     rows++;
@@ -977,11 +1471,11 @@ static void RunSpeedTestHeld(const char *authHeader, const char *scratchPath)
             RateNote(g_results.helper, notes[rows], sizeof(notes[rows]));
         rows++;
     }
-    for (int i = 0; i < rows; ++i)
-    {
-        rowNotes[i] = notes[i];
+    for (int i = 1; i < rows; ++i)
         kinds[i] = ALERT_ROW_INFO; // to read: B closes it
-    }
-    ShowAlertListExUI(Tr(STR_SPEED_TEST), verdict.c_str(), labels, rowNotes, rows, 0, NULL, kinds, false,
-                      Tr(STR_THE_DETAILS_ARE_IN_DEBUGINFO));
+    rows = AddSetupRows(labels, notes, kinds, rows);
+    for (int i = 0; i < rows; ++i)
+        rowNotes[i] = notes[i];
+    ShowAlertListExUI(Tr(STR_SPEED_TEST), verdict.c_str(), labels, rowNotes, rows, 1, NULL, kinds, false,
+                      Tr(STR_THE_DETAILS_ARE_IN_DEBUGINFO), 9);
 }

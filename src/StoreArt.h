@@ -117,6 +117,10 @@ void SetStoreLocale(const char *locale);
 // Where a game's details have got to; out is filled in when they're ready.
 StoreDetailsState GetStoreDetails(unsigned long titleId, StoreDetails *out);
 
+// The Xbox Live catalog's name is blocked this session - DashLaunch's
+// livestrong - so a game without a cached entry has no details to wait for.
+bool StoreCatalogBlocked();
+
 // The game's own 64x64 icon, as a PNG, from Xbox Live's title image service
 // (image.xboxlive.com, plain HTTP) - for a Games on Demand package's
 // thumbnail, which the dashboard and Aurora show. Blocks, so only from a

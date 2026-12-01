@@ -1454,6 +1454,11 @@ int httpRequestHTTPS(const std::string URL, HttpMethod method, const char *reque
     printFunction("Resolving DNS\n");
     char ip[64] = {0};
 
+    // Blocked this session (livestrong): five tries three seconds apart would
+    // only spend 12 seconds failing, and log each one.
+    if (DnsNameBlocked(domain))
+        goto downloadFailed;
+
     for (int i = 0; i < 5; i++) // try DNS 5 times until it works.
     {
         if (ip[0] != '\0')
@@ -1669,6 +1674,11 @@ static bool SessionConnect(HttpsSession *s, const char *domain)
     // between attempts: the session holds the stack up for its whole life,
     // so restarting it here would pull it out from under the session.
     char ip[64] = "";
+    if (DnsNameBlocked(domain))
+    {
+        XboxTLS_Free(&s->ctx); // blocked this session: no retries, no line
+        return false;
+    }
     for (int attempt = 0; attempt < 3 && ip[0] == '\0'; ++attempt)
     {
         if (ResolveDNS(domain, ip, sizeof(ip)))

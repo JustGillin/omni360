@@ -7931,9 +7931,11 @@ int ShowAlertListCancelUI(const char *heading, const char *message, const char *
 }
 
 int ShowAlertListExUI(const char *heading, const char *message, const char **labels, const char **notes, int count,
-                      int focus, const int *icons, const int *kinds, bool notesBelow, const char *detailLine)
+                      int focus, const int *icons, const int *kinds, bool notesBelow, const char *detailLine,
+                      int messageLines)
 {
-    return RunAlert(heading, message, detailLine, 5, NULL, 0, labels, notes, count, focus, icons, kinds, notesBelow);
+    return RunAlert(heading, message, detailLine, messageLines, NULL, 0, labels, notes, count, focus, icons, kinds,
+                    notesBelow);
 }
 
 int ShowAlertToggleListUI(const char *heading, const char *message, const char **labels, const char **notes,
@@ -14324,8 +14326,12 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
                      : view.achLoading ? STORE_GAME_ACH_ICONS
                      : (view.achRow < STORE_GAME_ACH_ICONS ? view.achRow : STORE_GAME_ACH_ICONS);
     const bool hasText = view.description != NULL && view.description[0] != '\0';
+    // The catalog blocked (livestrong) isn't the catalog having nothing.
+    const bool liveBlocked = !hasText && StoreCatalogBlocked();
     const char *aboutText = hasText ? view.description
-                                    : Tr(view.unavailable ? STR_STORE_NO_ENTRY_NO_FILE : STR_STORE_NO_ENTRY);
+                            : liveBlocked
+                                ? Tr(view.unavailable ? STR_STORE_LIVE_BLOCKED_NO_FILE : STR_STORE_LIVE_BLOCKED)
+                                : Tr(view.unavailable ? STR_STORE_NO_ENTRY_NO_FILE : STR_STORE_NO_ENTRY);
 
     // Focus on something that's gone - a section not there (yet), a game
     // past the row's end, Manage once there's nothing to manage - moves to

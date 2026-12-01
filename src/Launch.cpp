@@ -346,21 +346,28 @@ static unsigned long XexFileTitleId(const char *path)
     return titleId;
 }
 
-// launch.ini's Default=, from the first launch.ini DashLaunch would find -
-// the USB ports' roots, then the hard drive's. Empty if there's none.
-static void ReadDashLaunchDefault(char *out, size_t outSize)
+// A value from the first launch.ini DashLaunch would find - the USB ports'
+// roots, then the hard drive's: key = value under [section]. False, with out
+// empty, if there's no launch.ini or the key isn't in it; iniFound says
+// whether there was a launch.ini at all.
+static bool ReadLaunchIniValue(const char *section, const char *key, char *out, size_t outSize, bool *iniFound)
 {
     out[0] = '\0';
+    if (iniFound != NULL)
+        *iniFound = false;
     static const char *const kIniPaths[] = { "Usb0:\\launch.ini", "Usb1:\\launch.ini", "Usb2:\\launch.ini",
                                              "Hdd1:\\launch.ini" };
+    const size_t sectionLen = strlen(section), keyLen = strlen(key);
     for (int i = 0; i < sizeof(kIniPaths) / sizeof(kIniPaths[0]); ++i)
     {
         FILE *f = NULL;
         if (fopen_s(&f, kIniPaths[i], "r") != 0 || f == NULL)
             continue;
+        if (iniFound != NULL)
+            *iniFound = true;
         char line[512];
-        bool inPaths = false;
-        while (fgets(line, sizeof(line), f) != NULL)
+        bool inSection = false, found = false;
+        while (!found && fgets(line, sizeof(line), f) != NULL)
         {
             char *s = line;
             while (*s == ' ' || *s == '\t')
@@ -370,27 +377,57 @@ static void ReadDashLaunchDefault(char *out, size_t outSize)
                 *--end = '\0';
             if (*s == '[')
             {
-                inPaths = _strnicmp(s, "[Paths]", 7) == 0;
+                inSection = _strnicmp(s + 1, section, sectionLen) == 0 && s[1 + sectionLen] == ']';
                 continue;
             }
-            if (!inPaths || _strnicmp(s, "Default", 7) != 0)
+            if (!inSection || _strnicmp(s, key, keyLen) != 0)
                 continue;
-            char *value = s + 7;
+            char *value = s + keyLen;
             while (*value == ' ' || *value == '\t')
                 ++value;
             if (*value != '=')
-                continue;
+                continue; // a longer key that starts the same
             ++value;
             while (*value == ' ' || *value == '\t')
                 ++value;
+            // A comment after the value: "liveblock = true ; blocks Live".
+            char *comment = strpbrk(value, ";#");
+            if (comment != NULL)
+            {
+                *comment = '\0';
+                char *tail = comment;
+                while (tail > value && (tail[-1] == ' ' || tail[-1] == '\t'))
+                    *--tail = '\0';
+            }
             _snprintf(out, outSize, "%s", value);
             out[outSize - 1] = '\0';
-            break;
+            found = true;
         }
         fclose(f);
-        dprintf("[launch] %s: Default = \"%s\"\n", kIniPaths[i], out);
-        return; // DashLaunch uses the first one it finds
+        dprintf("[launch] %s: [%s] %s = \"%s\"%s\n", kIniPaths[i], section, key, out, found ? "" : " (not set)");
+        return found; // DashLaunch uses the first one it finds
     }
+    return false;
+}
+
+// launch.ini's Default=. Empty if there's none.
+static void ReadDashLaunchDefault(char *out, size_t outSize)
+{
+    ReadLaunchIniValue("Paths", "Default", out, outSize, NULL);
+}
+
+DashLaunchSettingState DashLaunchSetting(const char *key)
+{
+    HANDLE dashLaunch = NULL;
+    if (XexGetModuleHandle("launch.xex", &dashLaunch) < 0 || dashLaunch == NULL)
+        return DASHLAUNCH_SETTING_NO_DASHLAUNCH;
+    char value[64];
+    bool iniFound = false;
+    if (!ReadLaunchIniValue("Settings", key, value, sizeof(value), &iniFound))
+        return iniFound ? DASHLAUNCH_SETTING_OFF : DASHLAUNCH_SETTING_NO_INI; // DashLaunch's defaults are off
+    return (_stricmp(value, "true") == 0 || _stricmp(value, "yes") == 0 || strcmp(value, "1") == 0)
+               ? DASHLAUNCH_SETTING_ON
+               : DASHLAUNCH_SETTING_OFF;
 }
 
 bool DefaultDashboardIsOmni360()

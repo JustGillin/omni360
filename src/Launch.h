@@ -40,6 +40,18 @@ void LaunchXboxDashboard();
 // file can't be read.
 bool DefaultDashboardIsOmni360();
 
+// A true/false setting from DashLaunch's launch.ini [Settings] - liveblock,
+// livestrong - as the file has it. DashLaunch reads the file when the console
+// starts, so a change since then shows here before it takes effect.
+enum DashLaunchSettingState
+{
+    DASHLAUNCH_SETTING_NO_DASHLAUNCH, // not loaded: nothing reads launch.ini
+    DASHLAUNCH_SETTING_NO_INI,        // loaded, but no launch.ini was found
+    DASHLAUNCH_SETTING_OFF,           // false, or not in the file (DashLaunch's default)
+    DASHLAUNCH_SETTING_ON
+};
+DashLaunchSettingState DashLaunchSetting(const char *key);
+
 // The Guide plugin (GuidePlugin/), carried inside Omni360's XEX, written to
 // Hdd1:\Omni360 and loaded into the system through DashLaunch - as Aurora
 // loads its own - so it outlives Omni360 until the console is turned off.

@@ -103,12 +103,9 @@ static bool AskNtp(const char *ip, unsigned long long *fileTime)
     return ok;
 }
 
-ClockSyncResult SyncClock(long long *offsetSeconds)
+// The server's time, and how far ahead of the console's clock it is.
+static bool AskTime(unsigned long long *serverTime, long long *offset)
 {
-    if (offsetSeconds != NULL)
-        *offsetSeconds = 0;
-
-    unsigned long long serverTime = 0;
     bool answered = false;
     // The pool hands out a different server each lookup, so a second try
     // is a second server rather than the same silent one again.
@@ -120,15 +117,38 @@ ClockSyncResult SyncClock(long long *offsetSeconds)
             dprintf("[clock] no address for %s\n", NTP_SERVER);
             continue;
         }
-        answered = AskNtp(ip, &serverTime);
+        answered = AskNtp(ip, serverTime);
     }
     if (!answered)
-        return CLOCK_SYNC_NO_ANSWER;
+        return false;
 
     FILETIME now;
     GetSystemTimeAsFileTime(&now);
     const unsigned long long ours = ((unsigned long long)now.dwHighDateTime << 32) | now.dwLowDateTime;
-    const long long offset = ((long long)serverTime - (long long)ours) / 10000000LL;
+    *offset = ((long long)*serverTime - (long long)ours) / 10000000LL;
+    return true;
+}
+
+bool QueryClockOffset(long long *offsetSeconds)
+{
+    unsigned long long serverTime = 0;
+    long long offset = 0;
+    if (!AskTime(&serverTime, &offset))
+        return false;
+    if (offsetSeconds != NULL)
+        *offsetSeconds = offset;
+    return true;
+}
+
+ClockSyncResult SyncClock(long long *offsetSeconds)
+{
+    if (offsetSeconds != NULL)
+        *offsetSeconds = 0;
+
+    unsigned long long serverTime = 0;
+    long long offset = 0;
+    if (!AskTime(&serverTime, &offset))
+        return CLOCK_SYNC_NO_ANSWER;
     if (offsetSeconds != NULL)
         *offsetSeconds = offset;
 
