@@ -837,12 +837,35 @@ static const HomeOptionDef kHomeOptions[] = {
 };
 #define HOME_OPTION_COUNT ((int)(sizeof(kHomeOptions) / sizeof(kHomeOptions[0])))
 
-// The options a widget has, as indexes into kHomeOptions.
+// Whether a widget's option applies to how its others are set: the rings'
+// only when the picture pulses with rings, the name's size and lines only
+// when the name is shown.
+static bool HomeOptionApplies(int opt, const UiHomeLayout &lay)
+{
+    switch (opt)
+    {
+    case UI_OPT_RING_DURATION:
+    case UI_OPT_RING_COUNT:
+    case UI_OPT_RING_SIZE:
+    case UI_OPT_RING_SPACING:
+        return lay.opt[UI_OPT_IMAGE_PULSE] == 1;
+    case UI_OPT_NAME_SIZE:
+    case UI_OPT_NAME_LINES:
+        return lay.opt[UI_OPT_NAME_NAME] != 0;
+    default:
+        return true;
+    }
+}
+
+// The options Edit Home shows for a widget, as indexes into kHomeOptions:
+// those that apply now.
 static int HomeOptionsFor(int part, int *list)
 {
+    UiHomeLayout lay;
+    UiGetHomeLayout(&lay);
     int n = 0;
     for (int i = 0; i < HOME_OPTION_COUNT; ++i)
-        if (kHomeOptions[i].part == part)
+        if (kHomeOptions[i].part == part && HomeOptionApplies(kHomeOptions[i].opt, lay))
             list[n++] = i;
     return n;
 }
@@ -5836,6 +5859,8 @@ static void PublishEdit()
     }
     TunerButton(rows[n + extra], "Reset to default", "");
     rows[n + extra].help = "Put this widget's options back as they were at first.";
+    if (g_editRow > n + extra)
+        g_editRow = n + extra; // rows went with an option changed
     UiSetCarouselTuner(rows, n + extra + 1, g_editRow, onLeft, kHomePartNames[g_editPanel], NULL);
 }
 
