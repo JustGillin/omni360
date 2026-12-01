@@ -10103,8 +10103,9 @@ static StoreGameView MakeStoreGameView(Shell &shell, const Library &lib)
     g_gameShotsKey = view.titleId;
     g_gameHasAbout = !view.loading;
     {
-        const char *text = (view.description != NULL && view.description[0] != '\0')
-                               ? view.description
+        const char *text = (view.description != NULL && view.description[0] != '\0') ? view.description
+                           : StoreCatalogBlocked()
+                               ? Tr(view.unavailable ? STR_STORE_LIVE_BLOCKED_NO_FILE : STR_STORE_LIVE_BLOCKED)
                                : Tr(view.unavailable ? STR_STORE_NO_ENTRY_NO_FILE : STR_STORE_NO_ENTRY);
         strncpy(g_gameAbout, text, sizeof(g_gameAbout) - 1);
         g_gameAbout[sizeof(g_gameAbout) - 1] = '\0';

@@ -15,6 +15,15 @@ enum DnsResult
 };
 DnsResult ResolveDNSWhy(const char *domain, char *resolvedIP, int ipBufferSize);
 
+// The DNS server said this name doesn't exist, earlier this session - what
+// DashLaunch's livestrong answers for Xbox Live's hosts. Asking again only
+// fails again, so callers skip the request, its retries and its log line;
+// the name's first failure was logged once already.
+bool DnsNameBlocked(const char *domain);
+
+// The same for a URL's host: "http://download.xbox.com/..." and the like.
+bool UrlHostBlocked(const char *url);
+
 int searchDnsCache(const char *domain, char *ip, int ipSize);
 
 // Writes the console's network as this app sees it to the log, once: the

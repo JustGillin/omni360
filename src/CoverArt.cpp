@@ -8,6 +8,7 @@ DESCRIPTION : Box art from Xbox Live, else xboxunity.net, looked up, cut to a ti
 #include "CoverArt.h"
 #include "downloadFile.h"
 #include "HttpPlain.h"
+#include "dns.h"       // UrlHostBlocked: livestrong
 #include "OutputConsole.h"
 #include "cJSON.h"
 #include "ImageDecode.h"
@@ -338,6 +339,11 @@ static FetchResult FetchBoxArt(unsigned long titleId, Download *out)
     char url[160];
     _snprintf(url, sizeof(url), BOXART_URL, titleId);
     url[sizeof(url) - 1] = '\0';
+
+    // download.xbox.com blocked this session (livestrong): on to the next
+    // source, without a line for every game.
+    if (UrlHostBlocked(url))
+        return FETCH_FAILED;
 
     char *image = (char *)malloc(BOXART_BUFFER_BYTES + 1);
     if (image == NULL)

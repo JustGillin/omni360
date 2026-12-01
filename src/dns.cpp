@@ -90,6 +90,26 @@ static void NoteMissing(const char *domain)
     LeaveCriticalSection(MissingLock());
 }
 
+bool DnsNameBlocked(const char *domain)
+{
+    return domain != NULL && domain[0] != '\0' && KnownMissing(domain);
+}
+
+bool UrlHostBlocked(const char *url)
+{
+    if (url == NULL)
+        return false;
+    const char *host = strstr(url, "://");
+    host = (host != NULL) ? host + 3 : url;
+    char name[128];
+    size_t n = strcspn(host, ":/?");
+    if (n == 0 || n >= sizeof(name))
+        return false;
+    memcpy(name, host, n);
+    name[n] = '\0';
+    return KnownMissing(name);
+}
+
 bool ResolveDNS(const char *domain, char *resolvedIP, int ipBufferSize)
 {
     return ResolveDNSWhy(domain, resolvedIP, ipBufferSize) == DNS_RESOLVED;

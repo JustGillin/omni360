@@ -129,7 +129,7 @@ static const Service kServices[] = {
     { "image.xboxlive.com", "/", PROBE_HTTP, BLOCKED_BY_LIVESTRONG },         // icons, achievements
     { "download.xbox.com", "/", PROBE_HTTP, BLOCKED_BY_LIVESTRONG },         // box art, screenshots
     { "www.xbox.com", "/robots.txt", PROBE_HTTPS, BLOCKED_BY_LIVESTRONG },   // the wallpaper list
-    { "assets.xboxservices.com", "/", PROBE_HTTPS, BLOCKED_BY_LIVESTRONG },  // wallpapers
+    { "assets.xboxservices.com", "/", PROBE_HTTPS, BLOCKED_BY_NOTHING },     // wallpapers; livestrong leaves it be
     { "pool.ntp.org", NULL, PROBE_NTP, BLOCKED_BY_NOTHING },                 // setting the clock
 };
 #define SERVICE_COUNT (sizeof(kServices) / sizeof(kServices[0]))

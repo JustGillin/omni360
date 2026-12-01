@@ -84,6 +84,11 @@ static SOCKET ConnectFor(const char *url, std::string *request, DWORD timeoutMs 
         return INVALID_SOCKET;
     }
 
+    // Blocked this session (livestrong): no retries, and no line per image -
+    // the DNS lookup said so once already.
+    if (DnsNameBlocked(host))
+        return INVALID_SOCKET;
+
     char ip[64] = "";
     for (int attempt = 0; attempt < 3; ++attempt)
     {
