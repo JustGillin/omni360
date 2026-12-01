@@ -250,6 +250,7 @@ enum UiParticleStyle
 {
     UI_PARTICLES_SPECKS,
     UI_PARTICLES_BOKEH,
+    UI_PARTICLES_RINGS, // rings growing out from a point and fading, as NXE's background had
     UI_PARTICLES_STYLE_COUNT
 };
 

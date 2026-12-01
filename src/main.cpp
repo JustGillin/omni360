@@ -792,8 +792,8 @@ static const char *const kGradientShapeKeys[UI_GRADIENT_SHAPE_COUNT] = { "linear
 static const char *const kGradientShapeNames[UI_GRADIENT_SHAPE_COUNT] = { "Straight", "Round" };
 static const char *const kGradientMotionKeys[UI_GRADIENT_MOTION_COUNT] = { "still", "flow", "turn", "breathe" };
 static const char *const kGradientMotionNames[UI_GRADIENT_MOTION_COUNT] = { "Still", "Flow", "Turn", "Breathe" };
-static const char *const kParticleStyleKeys[UI_PARTICLES_STYLE_COUNT] = { "specks", "bokeh" };
-static const char *const kParticleStyleNames[UI_PARTICLES_STYLE_COUNT] = { "Specks", "Bokeh" };
+static const char *const kParticleStyleKeys[UI_PARTICLES_STYLE_COUNT] = { "specks", "bokeh", "rings" };
+static const char *const kParticleStyleNames[UI_PARTICLES_STYLE_COUNT] = { "Specks", "Bokeh", "Rings" };
 static const char *const kParticleColorKeys[2] = { "white", "accent" };
 static const char *const kParticleColorNames[2] = { "White", "Accent" };
 static const char *const kGradientColorKeys[3] = { "home-gradient-1: ", "home-gradient-2: ", "home-gradient-3: " };
@@ -5867,7 +5867,7 @@ static void PublishEdit()
         TunerToggle(rows[EDIT_S_FX_PARTICLES], "Particles", lay.fxParticles);
         rows[EDIT_S_FX_PARTICLES].help = "Little lights floating over the background.";
         TunerText(rows[EDIT_S_PART_STYLE], "Particle style", kParticleStyleNames[lay.particleStyle]);
-        rows[EDIT_S_PART_STYLE].help = "Specks: small bright dots rising and twinkling. Bokeh: big soft circles drifting.";
+        rows[EDIT_S_PART_STYLE].help = "Specks: small dots rising and twinkling. Bokeh: big soft circles drifting. Rings: rings growing and fading, as on NXE.";
         TunerNumber(rows[EDIT_S_PART_AMOUNT], "Particle amount", lay.particleAmount, "%", 0.0f, 100.0f);
         rows[EDIT_S_PART_AMOUNT].help = "How many there are.";
         TunerText(rows[EDIT_S_PART_COLOR], "Particle colour", kParticleColorNames[lay.particleColor ? 1 : 0]);

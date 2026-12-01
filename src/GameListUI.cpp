@@ -10054,15 +10054,36 @@ static void DrawParticles(float t)
     const UiHomeLayout &lay = HomeLayoutNow();
     const float W = g_M.screenW, H = g_M.screenH;
     const bool bokeh = lay.particleStyle == UI_PARTICLES_BOKEH;
+    const bool rings = lay.particleStyle == UI_PARTICLES_RINGS;
     const float amount = Clampf(lay.particleAmount, 0.0f, 100.0f) / 100.0f;
-    const int count = bokeh ? 4 + (int)(amount * 32.0f) : 12 + (int)(amount * (PARTICLES_MAX - 12));
+    const int count = rings ? 2 + (int)(amount * 14.0f)
+                            : (bokeh ? 4 + (int)(amount * 32.0f) : 12 + (int)(amount * (PARTICLES_MAX - 12)));
     const float speed = 0.2f + 1.8f * Clampf(lay.particleSpeed, 0.0f, 100.0f) / 100.0f;
     const D3DCOLOR ink = lay.particleColor == 1 ? g_theme.accent : 0xFFFFFFFF;
     for (int i = 0; i < count; ++i)
     {
         const float r0 = ParticleHash(i, 0), r1 = ParticleHash(i, 1), r2 = ParticleHash(i, 2);
         const float r3 = ParticleHash(i, 3), r4 = ParticleHash(i, 4);
-        if (bokeh)
+        if (rings)
+        {
+            // Each ring lives a few seconds, growing from a point and fading
+            // as it goes; then it's born again somewhere else - where, from
+            // the hash of its number and how many times it's been born.
+            const float life = (4.0f + 4.0f * r2) / speed;
+            const float age = t / life + r0;
+            const int born = (int)floorf(age);
+            const float k = age - (float)born; // 0..1 through this life
+            const float x = W * ParticleHash(i * 31 + born, 5), y = H * ParticleHash(i * 31 + born, 6);
+            const float most = S(140.0f + 220.0f * ParticleHash(i * 31 + born, 7));
+            const float d = most * (0.08f + 0.92f * k);
+            const float a = (0.18f + 0.22f * r4) * (k < 0.12f ? k / 0.12f : 1.0f) * (1.0f - k) * (1.0f - k);
+            if (a > 0.005f)
+            {
+                StrokeRound(x - d * 0.5f, y - d * 0.5f, d, d, d * 0.5f, S(1.5f + 2.0f * r3), WithAlpha(ink, a));
+                ShadowRound(x - d * 0.5f, y - d * 0.5f, d, d, d * 0.5f, S(10.0f), WithAlpha(ink, a * 0.2f));
+            }
+        }
+        else if (bokeh)
         {
             // Big and soft, slow, any way, breathing in and out.
             const float d = S(40.0f + 110.0f * r2);
