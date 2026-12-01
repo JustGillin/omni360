@@ -5486,10 +5486,61 @@ static int g_editTheme0 = 0;
 static char g_editAccent0[24] = ""; // as settings.txt had it: "" for the theme's own
 
 
+// Whether a Screen row applies to what's picked now: the wallpaper's only
+// with a wallpaper behind Home, the gradient's only with the gradient - and
+// within it, the angle only when it's straight, the third colour only with
+// three, the speed only when it moves - and the floor's height only with a
+// floor.
+static bool ScreenRowShown(int row)
+{
+    UiHomeLayout lay;
+    UiGetHomeLayout(&lay);
+    const int bg = HomeBackgroundSetting();
+    if (row == EDIT_S_WALLPAPER)
+        return bg == UI_HOME_BG_CUSTOM;
+    if (row == EDIT_S_THEME_MOTION)
+        return bg == UI_HOME_BG_THEME;
+    if (row == EDIT_S_FLOOR_HEIGHT)
+        return lay.floor != 0;
+    if (row >= EDIT_S_GRAD_SHAPE && row <= EDIT_S_GRAD_SPEED)
+    {
+        if (bg != UI_HOME_BG_GRADIENT)
+            return false;
+        if (row == EDIT_S_GRAD_ANGLE)
+            return lay.gradShape == UI_GRADIENT_LINEAR;
+        if (row >= EDIT_S_GRAD_COLOR + 6 && row < EDIT_S_GRAD_MOTION)
+            return lay.gradStops == 3;
+        if (row == EDIT_S_GRAD_SPEED)
+            return lay.gradMotion != UI_GRADIENT_STILL;
+    }
+    return true;
+}
+
+// The Screen rows shown, in order, as EDIT_S_*; their count.
+static int ScreenRowsShown(int *rows)
+{
+    int n = 0;
+    for (int r = 0; r < EDIT_S_ROW_COUNT; ++r)
+        if (ScreenRowShown(r))
+            rows[n++] = r;
+    return n;
+}
+
+// The Screen row focused, as EDIT_S_*.
+static int ScreenRowNow()
+{
+    int rows[EDIT_S_ROW_COUNT];
+    const int n = ScreenRowsShown(rows);
+    return rows[g_editRow < 0 ? 0 : (g_editRow < n ? g_editRow : n - 1)];
+}
+
 static int EditPanelRows()
 {
     if (g_editPanel == EDIT_PANEL_SCREEN)
-        return EDIT_S_ROW_COUNT;
+    {
+        int rows[EDIT_S_ROW_COUNT];
+        return ScreenRowsShown(rows);
+    }
     if (g_editPanel == UI_WIDGET_CAROUSEL)
         return TUNER_SAVE - TUNER_VIEW; // the debug panel's rows, from Start from
     int list[HOME_OPTION_COUNT];
@@ -5513,7 +5564,7 @@ static void PublishEditControls()
     UiHint c[8];
     int n = 0;
     const WCHAR *moving = g_editFree ? TrW(STR_EDIT_MOVING_FREE) : TrW(STR_EDIT_MOVING_SNAP);
-    if (g_editOpen && g_editPanel == EDIT_PANEL_SCREEN && g_editRow == EDIT_S_WALLPAPER)
+    if (g_editOpen && g_editPanel == EDIT_PANEL_SCREEN && ScreenRowNow() == EDIT_S_WALLPAPER)
     {
         n = AddHint(c, n, UI_BUTTON_A_SHOWN, TrW(STR_CHOOSE), NULL);
         n = AddHint(c, n, UI_BUTTON_B_SHOWN, TrW(STR_EDIT_CLOSE), NULL);
@@ -5680,7 +5731,26 @@ static void PublishEdit()
         rows[EDIT_S_PAD_EDGE].help = "How far in from the top and bottom. Below 100% some TVs cut things off.";
         TunerButton(rows[EDIT_S_RESET], "Reset to default", "");
         rows[EDIT_S_RESET].help = "Put the background, style and edges back as they were at first.";
-        UiSetCarouselTuner(rows, EDIT_S_ROW_COUNT, g_editRow, onLeft, "Screen", NULL);
+        int shownRows[EDIT_S_ROW_COUNT];
+        const int count = ScreenRowsShown(shownRows);
+        UiTunerRow visible[UI_TUNER_ROWS_MAX];
+        const char *heading = NULL;
+        for (int r = 0, k = 0; r < EDIT_S_ROW_COUNT; ++r)
+        {
+            if (k < count && shownRows[k] == r)
+            {
+                visible[k] = rows[r];
+                if (visible[k].section == NULL)
+                    visible[k].section = heading;
+                heading = NULL;
+                ++k;
+            }
+            else if (rows[r].section != NULL)
+                heading = rows[r].section;
+        }
+        if (g_editRow >= count)
+            g_editRow = count - 1;
+        UiSetCarouselTuner(visible, count, g_editRow, onLeft, "Screen", NULL);
         return;
     }
     if (g_editPanel == UI_WIDGET_CAROUSEL)
@@ -6300,54 +6370,55 @@ static void EditPanelStep(int step)
     UiGetHomeLayout(&lay);
     if (g_editPanel == EDIT_PANEL_SCREEN)
     {
-        if (g_editRow == EDIT_S_BACKGROUND)
+        const int srow = ScreenRowNow();
+        if (srow == EDIT_S_BACKGROUND)
             StepHomeBackground(step);
 
-        else if (g_editRow == EDIT_S_BUTTONS)
+        else if (srow == EDIT_S_BUTTONS)
             StepChoice(&lay.buttons, step, 4);
-        else if (g_editRow == EDIT_S_DIM)
+        else if (srow == EDIT_S_DIM)
             StepNumber(&lay.dim, 5.0f * step);
-        else if (g_editRow == EDIT_S_FLOOR)
+        else if (srow == EDIT_S_FLOOR)
             StepChoice(&lay.floor, step, 4);
-        else if (g_editRow == EDIT_S_FLOOR_HEIGHT)
+        else if (srow == EDIT_S_FLOOR_HEIGHT)
             StepNumber(&lay.floorHeight, 1.0f * step);
-        else if (g_editRow == EDIT_S_THEME_MOTION)
+        else if (srow == EDIT_S_THEME_MOTION)
             lay.themeMotion = lay.themeMotion ? 0 : 1;
-        else if (g_editRow == EDIT_S_GRAD_SHAPE)
+        else if (srow == EDIT_S_GRAD_SHAPE)
             StepChoice(&lay.gradShape, step, UI_GRADIENT_SHAPE_COUNT);
-        else if (g_editRow == EDIT_S_GRAD_ANGLE)
+        else if (srow == EDIT_S_GRAD_ANGLE)
             lay.gradAngle = fmodf(lay.gradAngle + 15.0f * step + 360.0f, 360.0f);
-        else if (g_editRow == EDIT_S_GRAD_STOPS)
+        else if (srow == EDIT_S_GRAD_STOPS)
             lay.gradStops = lay.gradStops == 3 ? 2 : 3;
-        else if (g_editRow >= EDIT_S_GRAD_COLOR && g_editRow < EDIT_S_GRAD_MOTION)
+        else if (srow >= EDIT_S_GRAD_COLOR && srow < EDIT_S_GRAD_MOTION)
         {
-            float *v = &lay.gradColor[(g_editRow - EDIT_S_GRAD_COLOR) / 3][(g_editRow - EDIT_S_GRAD_COLOR) % 3];
-            if ((g_editRow - EDIT_S_GRAD_COLOR) % 3 == 0)
+            float *v = &lay.gradColor[(srow - EDIT_S_GRAD_COLOR) / 3][(srow - EDIT_S_GRAD_COLOR) % 3];
+            if ((srow - EDIT_S_GRAD_COLOR) % 3 == 0)
                 *v = fmodf(*v + 10.0f * step + 360.0f, 360.0f);
             else
                 *v = Clamp100(*v + 5.0f * step);
         }
-        else if (g_editRow == EDIT_S_GRAD_MOTION)
+        else if (srow == EDIT_S_GRAD_MOTION)
             StepChoice(&lay.gradMotion, step, UI_GRADIENT_MOTION_COUNT);
-        else if (g_editRow == EDIT_S_GRAD_SPEED)
+        else if (srow == EDIT_S_GRAD_SPEED)
             lay.gradSpeed = Clamp100(lay.gradSpeed + 5.0f * step);
-        else if (g_editRow == EDIT_S_ICONS)
+        else if (srow == EDIT_S_ICONS)
             StepChoice(&lay.icons, step, 4);
-        else if (g_editRow == EDIT_S_SOUNDS)
+        else if (srow == EDIT_S_SOUNDS)
         {
             StepChoice(&lay.sounds, step, 4);
             UiSetHomeLayout(lay);
             PlayUiSound(UI_SOUND_SELECT); // to hear it
             return;
         }
-        else if (g_editRow >= EDIT_S_BG_HUE && g_editRow <= EDIT_S_AC_BRIGHT)
+        else if (srow >= EDIT_S_BG_HUE && srow <= EDIT_S_AC_BRIGHT)
         {
             UiCustomColors cc;
             UiGetCustomColors(&cc);
             {
                 if (!cc.on)
                     UiCustomColorsFromTheme(&cc);
-                switch (g_editRow)
+                switch (srow)
                 {
                 case EDIT_S_BG_HUE:    cc.bgH = fmodf(cc.bgH + 10.0f * step + 360.0f, 360.0f); break;
                 case EDIT_S_BG_SAT:    cc.bgS = Clamp100(cc.bgS + 5.0f * step); break;
@@ -6362,15 +6433,15 @@ static void EditPanelStep(int step)
             }
             UiSetCustomColors(cc);
         }
-        else if (g_editRow == EDIT_S_PAD_SIDE)
+        else if (srow == EDIT_S_PAD_SIDE)
             StepNumber(&lay.padSide, 10.0f * step);
-        else if (g_editRow == EDIT_S_PAD_EDGE)
+        else if (srow == EDIT_S_PAD_EDGE)
             StepNumber(&lay.padEdge, 10.0f * step);
-        else if (g_editRow < UI_HOME_PART_COUNT)
+        else if (srow < UI_HOME_PART_COUNT)
         {
-            lay.hidden[g_editRow] = !lay.hidden[g_editRow];
-            if (!lay.hidden[g_editRow])
-                EditFindRoom(lay, g_editRow);
+            lay.hidden[srow] = !lay.hidden[srow];
+            if (!lay.hidden[srow])
+                EditFindRoom(lay, srow);
         }
     }
     else
@@ -6429,14 +6500,15 @@ static bool EditPanelPress()
     }
     if (g_editPanel == EDIT_PANEL_SCREEN)
     {
-        if (g_editRow == EDIT_S_WALLPAPER)
+        const int srow = ScreenRowNow();
+        if (srow == EDIT_S_WALLPAPER)
         {
             RunWallpaperPicker();
             ResyncUiInput();
             return true;
         }
 
-        if (g_editRow == EDIT_S_RESET)
+        if (srow == EDIT_S_RESET)
         {
             UiHomeLayout def;
             UiHomeLayoutDefault(&def);
@@ -6462,7 +6534,7 @@ static bool EditPanelPress()
             UiSetCustomColors(cc);
             return true;
         }
-        if (g_editRow < UI_HOME_PART_COUNT)
+        if (srow < UI_HOME_PART_COUNT)
         {
             EditPanelStep(1);
             return true;
@@ -6514,7 +6586,7 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
         else if (dy != 0)
             g_editRow = (g_editRow + dy + rows) % rows;
         else if (dx != 0 && !(g_editPanel == EDIT_PANEL_SCREEN &&
-                              (g_editRow == EDIT_S_WALLPAPER || g_editRow == EDIT_S_RESET)))
+                              (ScreenRowNow() == EDIT_S_WALLPAPER || ScreenRowNow() == EDIT_S_RESET)))
             EditPanelStep(dx);
     }
     else if (g_editHeld)
@@ -6968,7 +7040,7 @@ static void ToggleEjectAfterInstall()
 // the steps once there is one.
 static int HomeBackgroundSteps()
 {
-    return HasHomeWallpaper() ? UI_HOME_BG_COUNT : UI_HOME_BG_CUSTOM;
+    return UI_HOME_BG_COUNT; // Wallpaper too before one's picked: its row picks one
 }
 
 static void StepHomeBackground(int step)
