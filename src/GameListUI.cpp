@@ -1466,10 +1466,16 @@ void UiCustomAccentFromPreset(UiCustomColors *colors, int accent)
     ToHsv(kUiAccents[accent].fill, &colors->acH, &colors->acS, &colors->acV);
 }
 
-void UiSetTheme(int theme, int accent)
+static int g_fontChoice = -1; // UiSetFont's: -1 the theme's own
+
+// The face the font setting and the theme come to.
+static void ApplyFace()
 {
-    ResolveTheme(theme, accent);
-    UiSetButtonStyle(g_theme.p.buttonStyle);
+    if (g_fontChoice >= 0)
+    {
+        g_UiFont.SetFace(g_fontChoice);
+        return;
+    }
     // The Series dashboard's type is Segoe UI, which can't be shipped; Open
     // Sans is the openly licensed face nearest it. The original's own type
     // can't be either, so Space Grotesk stands in, for something as
@@ -1477,6 +1483,29 @@ void UiSetTheme(int theme, int accent)
     g_UiFont.SetFace(g_theme.id == UI_THEME_SERIES || g_theme.id == UI_THEME_LIGHT ? UI_FACE_OPEN_SANS
                      : g_theme.id == UI_THEME_ORIGINAL                            ? UI_FACE_SPACE_GROTESK
                                                                                   : UI_FACE_SELAWIK);
+}
+
+static void ForgetWrappedText(); // with the wrapping, below
+
+void UiSetFont(int face, const char *file, const char *boldFile)
+{
+    if (face == UI_FACE_CUSTOM)
+    {
+        if (file == NULL || file[0] == '\0')
+            face = -1;
+        else
+            g_UiFont.SetCustomFace(file, boldFile);
+    }
+    g_fontChoice = (face >= 0 && face < UI_FACE_COUNT) ? face : -1;
+    ApplyFace();
+    ForgetWrappedText(); // paragraphs were measured in the old face
+}
+
+void UiSetTheme(int theme, int accent)
+{
+    ResolveTheme(theme, accent);
+    UiSetButtonStyle(g_theme.p.buttonStyle);
+    ApplyFace();
     // The icons go with the buttons: solid beside the 360's jewels, glowing
     // beside the original's ovals, outlines beside the flat ones.
     UiSetNavIconStyle(g_theme.p.buttonStyle == BUTTON_STYLE_JEWEL ? NAV_ICON_STYLE_FILLED
@@ -3206,27 +3235,7 @@ struct BoldGlyphs
 static BoldGlyphs BoldGlyphsInUse()
 {
     BoldGlyphs g;
-    if (g_UiFont.GetFace() == UI_FACE_OPEN_SANS)
-    {
-        g.em = 2048.0f;
-        g.oAdvance = 1612.0f;
-        g.cap = 1462.0f;
-        g.digitTop = 1483.0f;
-    }
-    else if (g_UiFont.GetFace() == UI_FACE_SPACE_GROTESK)
-    {
-        g.em = 1000.0f;
-        g.oAdvance = 676.0f;
-        g.cap = 700.0f;
-        g.digitTop = 700.0f;
-    }
-    else
-    {
-        g.em = SELAWIK_EM;
-        g.oAdvance = SELAWIK_O_ADVANCE;
-        g.cap = SELAWIK_CAP;
-        g.digitTop = SELAWIK_DIGIT_TOP;
-    }
+    g_UiFont.GetBoldGlyphs(&g.em, &g.oAdvance, &g.cap, &g.digitTop);
     return g;
 }
 
@@ -3264,9 +3273,9 @@ static BetaBadge LayOutBetaBadge()
     static float nameEm = 0.0f, labelEm = 0.0f, nameW = 0.0f, labelW = 0.0f;
     static int measuredFace = -1;
     static float measuredScale = 0.0f;
-    if (nameEm == 0.0f || measuredFace != g_UiFont.GetFace() || measuredScale != g_M.textScale)
+    if (nameEm == 0.0f || measuredFace != g_UiFont.GetFaceKey() || measuredScale != g_M.textScale)
     {
-        measuredFace = g_UiFont.GetFace();
+        measuredFace = g_UiFont.GetFaceKey();
         measuredScale = g_M.textScale;
         nameEm = BoldEm(1.1f);
         labelEm = BoldEm(BETA_LABEL_SIZE);
@@ -11695,7 +11704,7 @@ static unsigned long SpineKey(const HomeRecentView &tile)
     unsigned long h = 2166136261UL ^ tile.titleId;
     for (const unsigned char *c = (const unsigned char *)tile.name; c != NULL && *c != 0; ++c)
         h = (h ^ *c) * 16777619UL;
-    return (h ^ (unsigned long)g_UiFont.GetFace()) | 1UL; // never 0, which is a free strip
+    return (h ^ (unsigned long)g_UiFont.GetFaceKey()) | 1UL; // never 0, which is a free strip
 }
 
 static int FindSpineStrip(unsigned long key)

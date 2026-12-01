@@ -38,6 +38,7 @@ end-to-end on real hardware against a real 27-game library.
 #include "ServiceCheck.h"
 #include "SpeedTest.h"
 #include "GameListUI.h"
+#include "UiText.h" // UI_FACE_*, for the font setting
 #include "DevBuild.h" // the debug panel is a development build's
 #include "Strings.h" // Tr() - every string the UI shows
 #include "DownloadQueue.h"
@@ -1074,18 +1075,18 @@ static const char *const kHomeBackgroundNames[UI_HOME_BG_COUNT] = { "game", "sol
 static const char *const kThemeLooks[UI_THEME_COUNT] = {
     // Series: black, with a glow of the accent wandering over it.
     "home-background: solid\nhome-solid: 0,0,0\n"
-    "home-fx-roll: off\nhome-fx-stage-light: off\nhome-fx-glow: on\n",
+    "home-fx-roll: off\nhome-fx-stage-light: off\nhome-fx-glow: on\nfont: open-sans\n",
     // Xbox 360: silver, lighter at the top, with the light from above.
     "home-background: gradient\nhome-gradient: linear\nhome-gradient-angle: 0\nhome-gradient-colours: 2\n"
     "home-gradient-1: 210,1,96\nhome-gradient-2: 210,7,71\nhome-gradient-motion: still\n"
-    "home-fx-roll: off\nhome-fx-stage-light: on\nhome-fx-glow: off\n",
+    "home-fx-roll: off\nhome-fx-stage-light: on\nhome-fx-glow: off\nfont: selawik\n",
     // Original Xbox: dark green, brighter towards the edges, the grid rolling.
     "home-background: gradient\nhome-gradient: radial\nhome-gradient-colours: 2\n"
     "home-gradient-1: 124,90,12\nhome-gradient-2: 124,88,24\nhome-gradient-motion: still\n"
-    "home-fx-roll: on\nhome-fx-stage-light: off\nhome-fx-glow: off\n",
+    "home-fx-roll: on\nhome-fx-stage-light: off\nhome-fx-glow: off\nfont: space-grotesk\n",
     // Light: plain light grey.
     "home-background: solid\nhome-solid: 0,0,96\n"
-    "home-fx-roll: off\nhome-fx-stage-light: off\nhome-fx-glow: off\n",
+    "home-fx-roll: off\nhome-fx-stage-light: off\nhome-fx-glow: off\nfont: open-sans\n",
 };
 
 static int HomeBackgroundSetting()
@@ -1127,13 +1128,199 @@ static void MigrateThemeBackground()
             key[keyLen] = '\0';
             memcpy(val, colon + 2, valLen);
             val[valLen] = '\0';
-            if (!(strncmp(key, "home-fx-", 8) == 0 && strcmp(val, "off") == 0))
+            if (strncmp(key, "home-", 5) == 0 && !(strncmp(key, "home-fx-", 8) == 0 && strcmp(val, "off") == 0))
                 SetSettingsValue(key, val);
         }
         look = end + 1;
     }
     SetSettingsValue(HOME_WALLPAPER_KEY, "");
     dprintf("[themes] Home's Theme background became the theme's own look\n");
+}
+
+// ---------------------------------------------------------------------------
+// The font
+// ---------------------------------------------------------------------------
+//
+// "font: " in settings.txt: unset for the theme's own, a preset's word, or
+// the name of a TrueType file in Omni360's Fonts folder (game:\Fonts). A
+// file's bold is found beside it by name - Mine-Regular.ttf's Mine-Bold.ttf
+// or Mine-SemiBold.ttf - or the regular draws bold too.
+#define FONT_KEY "font: "
+#define FONTS_DIR "game:\\Fonts"
+
+struct FontPreset
+{
+    const char *key;
+    const char *name;
+    int face;
+};
+static const FontPreset kFontPresets[] = {
+    { "selawik", "Selawik", UI_FACE_SELAWIK },
+    { "open-sans", "Open Sans", UI_FACE_OPEN_SANS },
+    { "space-grotesk", "Space Grotesk", UI_FACE_SPACE_GROTESK },
+    { "barlow", "Barlow", UI_FACE_BARLOW },
+    { "titillium-web", "Titillium Web", UI_FACE_TITILLIUM },
+    { "chakra-petch", "Chakra Petch", UI_FACE_CHAKRA_PETCH },
+};
+#define FONT_PRESET_COUNT ((int)(sizeof(kFontPresets) / sizeof(kFontPresets[0])))
+
+// The font as it is now - Edit Home changes it before it's saved.
+static char g_fontSetting[96] = "";
+
+static bool FileExists(const char *path)
+{
+    return GetFileAttributesA(path) != (DWORD)-1; // INVALID_FILE_ATTRIBUTES, which the XDK lacks
+}
+
+static bool HasBoldInName(const char *name)
+{
+    char lower[96];
+    _snprintf(lower, sizeof(lower), "%s", name);
+    lower[sizeof(lower) - 1] = '\0';
+    _strlwr(lower);
+    return strstr(lower, "bold") != NULL;
+}
+
+// A font file's bold beside it, in Fonts: its name with Bold or SemiBold for
+// Regular, or after it. "" if there's none.
+static void FontBoldSibling(const char *file, char *out, size_t size)
+{
+    out[0] = '\0';
+    char stem[96];
+    _snprintf(stem, sizeof(stem), "%s", file);
+    stem[sizeof(stem) - 1] = '\0';
+    char *dot = strrchr(stem, '.');
+    if (dot != NULL)
+        *dot = '\0';
+    char base[96];
+    _snprintf(base, sizeof(base), "%s", stem);
+    base[sizeof(base) - 1] = '\0';
+    const size_t n = strlen(base);
+    if (n > 8 && _stricmp(base + n - 8, "-Regular") == 0)
+        base[n - 8] = '\0';
+    static const char *const kSuffixes[] = { "-Bold", "-SemiBold", " Bold", "Bold" };
+    for (int i = 0; i < 4; ++i)
+    {
+        char name[128], path[192];
+        _snprintf(name, sizeof(name), "%s%s.ttf", base, kSuffixes[i]);
+        name[sizeof(name) - 1] = '\0';
+        _snprintf(path, sizeof(path), FONTS_DIR "\\%s", name);
+        path[sizeof(path) - 1] = '\0';
+        if (FileExists(path))
+        {
+            _snprintf(out, size, "%s", name);
+            out[size - 1] = '\0';
+            return;
+        }
+    }
+}
+
+// The fonts in the Fonts folder to pick from: each .ttf but the bolds.
+static int ListFontFiles(char (*out)[64], int max)
+{
+    int n = 0;
+    CreateDirectoryA(FONTS_DIR, NULL);
+    WIN32_FIND_DATAA found;
+    HANDLE find = FindFirstFileA(FONTS_DIR "\\*.ttf", &found);
+    if (find == INVALID_HANDLE_VALUE)
+        return 0;
+    do
+    {
+        if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || strlen(found.cFileName) >= 64 ||
+            HasBoldInName(found.cFileName))
+            continue;
+        int k = n < max ? n++ : max - 1;
+        while (k > 0 && _stricmp(out[k - 1], found.cFileName) > 0)
+        {
+            strcpy(out[k], out[k - 1]);
+            --k;
+        }
+        strcpy(out[k], found.cFileName);
+    } while (FindNextFileA(find, &found) && n < max);
+    FindClose(find);
+    return n;
+}
+
+// The font a setting's value says, put on.
+static void ApplyFontValue(const char *value)
+{
+    _snprintf(g_fontSetting, sizeof(g_fontSetting), "%s", value);
+    g_fontSetting[sizeof(g_fontSetting) - 1] = '\0';
+    if (value[0] == '\0')
+    {
+        UiSetFont(-1, NULL, NULL);
+        return;
+    }
+    for (int i = 0; i < FONT_PRESET_COUNT; ++i)
+        if (_stricmp(value, kFontPresets[i].key) == 0)
+        {
+            UiSetFont(kFontPresets[i].face, NULL, NULL);
+            return;
+        }
+    char path[192];
+    _snprintf(path, sizeof(path), FONTS_DIR "\\%s", value);
+    path[sizeof(path) - 1] = '\0';
+    if (!FileExists(path))
+    {
+        dprintf("[fonts] %s isn't in the Fonts folder - the theme's font instead\n", value);
+        UiSetFont(-1, NULL, NULL);
+        return;
+    }
+    char bold[96], file[128], boldFile[128];
+    FontBoldSibling(value, bold, sizeof(bold));
+    _snprintf(file, sizeof(file), "Fonts/%s", value);
+    file[sizeof(file) - 1] = '\0';
+    _snprintf(boldFile, sizeof(boldFile), "Fonts/%s", bold);
+    boldFile[sizeof(boldFile) - 1] = '\0';
+    UiSetFont(UI_FACE_CUSTOM, file, bold[0] != '\0' ? boldFile : NULL);
+    dprintf("[fonts] %s, bold %s\n", value, bold[0] != '\0' ? bold : "(the same)");
+}
+
+static void ApplyFontSetting()
+{
+    char value[96];
+    GetSettingsShort(FONT_KEY, value, sizeof(value));
+    ApplyFontValue(value);
+}
+
+// The font's name as Edit Home shows it.
+static void FontDisplayName(const char *value, char *out, size_t size)
+{
+    if (value[0] == '\0')
+        _snprintf(out, size, "Theme");
+    else
+    {
+        // A file's name without .ttf or -Regular.
+        _snprintf(out, size, "%s", value);
+        out[size - 1] = '\0';
+        char *dot = strrchr(out, '.');
+        if (dot != NULL && _stricmp(dot, ".ttf") == 0)
+            *dot = '\0';
+        const size_t n = strlen(out);
+        if (n > 8 && _stricmp(out + n - 8, "-Regular") == 0)
+            out[n - 8] = '\0';
+        for (int i = 0; i < FONT_PRESET_COUNT; ++i)
+            if (_stricmp(value, kFontPresets[i].key) == 0)
+                _snprintf(out, size, "%s", kFontPresets[i].name);
+    }
+    out[size - 1] = '\0';
+}
+
+// Left and right on the font: the theme's, each preset, then each file.
+static void StepFont(int step)
+{
+    static char files[64][64];
+    const int fileCount = ListFontFiles(files, 64);
+    const int total = 1 + FONT_PRESET_COUNT + fileCount;
+    int at = 0;
+    for (int i = 0; i < FONT_PRESET_COUNT; ++i)
+        if (_stricmp(g_fontSetting, kFontPresets[i].key) == 0)
+            at = 1 + i;
+    for (int i = 0; i < fileCount; ++i)
+        if (_stricmp(g_fontSetting, files[i]) == 0)
+            at = 1 + FONT_PRESET_COUNT + i;
+    at = ((at + step) % total + total) % total;
+    ApplyFontValue(at == 0 ? "" : (at <= FONT_PRESET_COUNT ? kFontPresets[at - 1].key : files[at - 1 - FONT_PRESET_COUNT]));
 }
 
 // The PC helper's pairing, from settings.txt into PcHelper.
@@ -5421,6 +5608,7 @@ static void SaveTuner()
         ok = SetSettingsValue(kHomeOptions[i].key, word) && ok;
     }
     ok = SaveCustomColors() && ok;
+    ok = SetSettingsValue(FONT_KEY, g_fontSetting) && ok;
     ok = SetSettingsValue("home-image-file: ", lay.image) && ok;
 
     if (!ok)
@@ -5599,6 +5787,7 @@ enum EditScreenRow
     EDIT_S_BUTTONS,   // the controller buttons' style
     EDIT_S_ICONS,     // the page icons'
     EDIT_S_SOUNDS,    // the sounds'
+    EDIT_S_FONT,      // the typeface: the theme's, a preset, or one of yours
     EDIT_S_BG_HUE,    // the background's hue, saturation, brightness
     EDIT_S_BG_SAT,
     EDIT_S_BG_BRIGHT,
@@ -5633,6 +5822,7 @@ static bool g_editBanner0 = true;
 static UiCustomColors g_editColors0;
 static int g_editTheme0 = 0;
 static char g_editAccent0[24] = ""; // as settings.txt had it: "" for the theme's own
+static char g_editFont0[96] = "";
 
 
 // Whether a Screen row applies to what's picked now: the wallpaper's only
@@ -5935,6 +6125,13 @@ static void PublishEdit()
         TunerText(rows[EDIT_S_SOUNDS], "Sounds", kArtSounds[lay.sounds]);
         rows[EDIT_S_SOUNDS].help = "The sounds as you move and pick things.";
         {
+            char fontName[96];
+            FontDisplayName(g_fontSetting, fontName, sizeof(fontName));
+            TunerText(rows[EDIT_S_FONT], "Font", fontName);
+            rows[EDIT_S_FONT].help = "The font everywhere in the app. Add your own: put .ttf files in "
+                                     "Omni360's Fonts folder - over FTP, /Game/Fonts.";
+        }
+        {
             // Colours: yours, or as they'd start from the theme's.
             UiCustomColors cc;
             UiGetCustomColors(&cc);
@@ -6041,6 +6238,7 @@ static void OpenHomeEdit()
     UiGetCustomColors(&g_editColors0);
     g_editTheme0 = ThemeSetting();
     GetSettingsShort(ACCENT_KEY, g_editAccent0, sizeof(g_editAccent0));
+    _snprintf(g_editFont0, sizeof(g_editFont0), "%s", g_fontSetting);
     PublishEdit();
 }
 
@@ -6066,6 +6264,7 @@ static void CloseHomeEdit(bool keep)
         SetSettingsValue(ACCENT_KEY, g_editAccent0);
         UiSetCustomColors(g_editColors0);
         UiSetTheme(ThemeSetting(), AccentSetting());
+        ApplyFontValue(g_editFont0);
     }
     g_editOpen = false;
     g_editPanel = EDIT_PANEL_NONE;
@@ -6099,7 +6298,7 @@ static bool IsLookSetting(const char *line)
     if (strncmp(line, "home-view: ", 11) == 0)
         return false; // what Home's row shows is yours, not the theme's
     static const char *const kPrefixes[] = { "theme: ", "accent: ", "carousel-", "home-", "colors", "tile-style: ",
-                                             "case-banner: ", THEME_NAME_KEY, THEME_FOLDER_KEY };
+                                             "case-banner: ", "font: ", THEME_NAME_KEY, THEME_FOLDER_KEY };
     for (int i = 0; i < (int)(sizeof(kPrefixes) / sizeof(kPrefixes[0])); ++i)
         if (strncmp(line, kPrefixes[i], strlen(kPrefixes[i])) == 0)
             return true;
@@ -6188,24 +6387,59 @@ static void ThemeValue(const std::string &text, const char *key, char *out, size
     }
 }
 
-// The built-in themes, then the Themes folder's, A to Z.
+// Omni360's own themes are theme folders like anyone's, written into Themes
+// by the app: a theme.txt of settings any theme can have. Written when one is
+// missing, or when it's Omni360's and older than this version - never over
+// a theme of yours, even one of the same name.
+#define BUILT_IN_THEMES_VERSION 1
+
+static void EnsureBuiltInThemes()
+{
+    CreateDirectoryA(THEMES_DIR, NULL);
+    for (int i = 0; i < UI_THEME_COUNT; ++i)
+    {
+        char folder[160], path[200];
+        _snprintf(folder, sizeof(folder), THEMES_DIR "\\%s", kBuiltInThemeNames[i]);
+        folder[sizeof(folder) - 1] = '\0';
+        _snprintf(path, sizeof(path), "%s\\theme.txt", folder);
+        path[sizeof(path) - 1] = '\0';
+        std::string old;
+        if (ReadFileText(path, old, 256 * 1024))
+        {
+            char author[64], version[16];
+            ThemeValue(old, "author: ", author, sizeof(author));
+            ThemeValue(old, "version: ", version, sizeof(version));
+            if (strcmp(author, "Omni360") != 0 || atoi(version) >= BUILT_IN_THEMES_VERSION)
+                continue;
+        }
+        char head[256];
+        _snprintf(head, sizeof(head),
+                  "# An Omni360 theme: its look, as settings.txt has it.\n"
+                  "name: %s\nauthor: Omni360\nversion: %d\ntheme: %s\n",
+                  kBuiltInThemeNames[i], BUILT_IN_THEMES_VERSION, kThemeNames[i]);
+        head[sizeof(head) - 1] = '\0';
+        const std::string text = std::string(head) + kThemeLooks[i];
+        CreateDirectoryA(folder, NULL);
+        FILE *f = fopen(path, "wb");
+        if (f == NULL)
+            continue;
+        fwrite(text.data(), 1, text.size(), f);
+        fclose(f);
+        dprintf("[themes] wrote %s\n", path);
+    }
+}
+
+// The Themes folder's: Omni360's own first, in their order, then the rest
+// A to Z.
 static int ListThemes(ThemeEntry *out, int max)
 {
     int count = 0;
-    for (int i = 0; i < UI_THEME_COUNT && count < max; ++i)
-    {
-        ThemeEntry &e = out[count++];
-        memset(&e, 0, sizeof(e));
-        _snprintf(e.name, sizeof(e.name), "%s", kBuiltInThemeNames[i]);
-        _snprintf(e.author, sizeof(e.author), "Omni360");
-        e.builtIn = i;
-    }
-    CreateDirectoryA(THEMES_DIR, NULL);
+    EnsureBuiltInThemes();
     WIN32_FIND_DATAA found;
     HANDLE find = FindFirstFileA(THEMES_DIR "\\*", &found);
     if (find == INVALID_HANDLE_VALUE)
         return count;
-    const int firstFolder = count;
+    const int firstFolder = 0;
     do
     {
         if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 || found.cFileName[0] == '.' || count >= max ||
@@ -6234,6 +6468,19 @@ static int ListThemes(ThemeEntry *out, int max)
         out[k] = e;
     } while (FindNextFileA(find, &found));
     FindClose(find);
+
+    // Omni360's own to the front.
+    int front = 0;
+    for (int b = 0; b < UI_THEME_COUNT; ++b)
+        for (int k = front; k < count; ++k)
+            if (_stricmp(out[k].folder, kBuiltInThemeNames[b]) == 0 && strcmp(out[k].author, "Omni360") == 0)
+            {
+                const ThemeEntry e = out[k];
+                for (int j = k; j > front; --j)
+                    out[j] = out[j - 1];
+                out[front++] = e;
+                break;
+            }
     return count;
 }
 
@@ -6243,6 +6490,7 @@ static void ReloadLook()
     MigrateThemeBackground();
     ReadCustomColors();
     UiSetTheme(ThemeSetting(), AccentSetting());
+    ApplyFontSetting();
     UiSetHomeBackground(HomeBackgroundSetting());
     UiSetCarouselStyle(CarouselStyleSetting());
     ApplyCarouselLook();
@@ -6325,6 +6573,28 @@ static bool UseTheme(const ThemeEntry &theme)
             _snprintf(from, sizeof(from), "%s\\%s", folder, file);
             from[sizeof(from) - 1] = '\0';
             UseWallpaperFile(from, theme.name);
+        }
+        // Its fonts: every .ttf in its folder, into Fonts.
+        {
+            char pattern[200];
+            _snprintf(pattern, sizeof(pattern), "%s\\*.ttf", folder);
+            pattern[sizeof(pattern) - 1] = '\0';
+            WIN32_FIND_DATAA found;
+            HANDLE find = FindFirstFileA(pattern, &found);
+            if (find != INVALID_HANDLE_VALUE)
+            {
+                CreateDirectoryA(FONTS_DIR, NULL);
+                do
+                {
+                    char ttf[260], to[260];
+                    _snprintf(ttf, sizeof(ttf), "%s\\%s", folder, found.cFileName);
+                    ttf[sizeof(ttf) - 1] = '\0';
+                    _snprintf(to, sizeof(to), FONTS_DIR "\\%s", found.cFileName);
+                    to[sizeof(to) - 1] = '\0';
+                    CopyWholeFile(ttf, to);
+                } while (FindNextFileA(find, &found));
+                FindClose(find);
+            }
         }
         ThemeValue(look, "home-image-file: ", file, sizeof(file));
         if (file[0] != '\0')
@@ -6412,6 +6682,25 @@ static bool SaveLookAsTheme()
     char wallpaper[32];
     if (HomeBackgroundSetting() == UI_HOME_BG_CUSTOM && CopyHomeWallpaper(folder, wallpaper, sizeof(wallpaper)))
         text += std::string("wallpaper: ") + wallpaper + "\n";
+    // Its font, if it's a file of yours, and that font's bold.
+    if (g_fontSetting[0] != '\0')
+    {
+        char bold[96];
+        FontBoldSibling(g_fontSetting, bold, sizeof(bold));
+        const char *files[2] = { g_fontSetting, bold };
+        for (int i = 0; i < 2; ++i)
+        {
+            if (files[i][0] == '\0')
+                continue;
+            char from[200], to[200];
+            _snprintf(from, sizeof(from), FONTS_DIR "\\%s", files[i]);
+            from[sizeof(from) - 1] = '\0';
+            _snprintf(to, sizeof(to), "%s\\%s", folder, files[i]);
+            to[sizeof(to) - 1] = '\0';
+            if (FileExists(from))
+                CopyWholeFile(from, to);
+        }
+    }
     char image[96];
     GetSettingsShort("home-image-file: ", image, sizeof(image));
     if (image[0] != '\0')
@@ -6661,6 +6950,8 @@ static void EditPanelStep(int step)
             lay.gradSpeed = Clamp100(lay.gradSpeed + 5.0f * step);
         else if (srow == EDIT_S_ICONS)
             StepChoice(&lay.icons, step, 4);
+        else if (srow == EDIT_S_FONT)
+            StepFont(step);
         else if (srow == EDIT_S_SOUNDS)
         {
             StepChoice(&lay.sounds, step, 4);
@@ -6788,6 +7079,7 @@ static bool EditPanelPress()
             lay.fxStageLight = def.fxStageLight;
             lay.fxGlow = def.fxGlow;
             lay.fxParticles = def.fxParticles;
+            ApplyFontValue("");
             lay.particleStyle = def.particleStyle;
             lay.particleAmount = def.particleAmount;
             lay.particleColor = def.particleColor;
@@ -18208,9 +18500,11 @@ int main()
     StartupStep("language");
 
     MigrateThemeBackground();
+    EnsureBuiltInThemes(); // Omni360's own themes, as folders in Themes
     ReadCustomColors(); // over the theme, as it's resolved
     PublishThemeFolder();
     UiSetTheme(ThemeSetting(), AccentSetting());
+    ApplyFontSetting();
     UiSetTextSize(TextSizeSetting());
     UiSetTileStyle(UI_TILE_SQUARE); // Games + Apps: covers, as the Store has them - Home has its own
     UiSetHomeBackground(HomeBackgroundSetting());

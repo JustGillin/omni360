@@ -12,6 +12,11 @@ byte arrays.
                                                        not the dashboard's own
                                                        type, but as futuristic
   Space Grotesk Bold Media/Fonts/SpaceGrotesk-Bold.ttf its bold
+  Barlow, Titillium Web, Chakra Petch (Regular + SemiBold each)
+                    Media/Fonts/<Name>-Regular.ttf / -SemiBold.ttf
+                                                       font presets anyone's
+                                                       theme can pick, from
+                                                       github.com/google/fonts
 
 Selawik Regular is not here: it travels as the XEX's "selawk" section (see
 AdditionalSections in XboxTLS2.vcxproj). The others can't, because a fourth
@@ -36,6 +41,12 @@ FONTS = [
     ('kOpenSansSemiBoldTtf', 'OpenSans-SemiBold.ttf', 'Open Sans SemiBold'),
     ('kSpaceGroteskTtf', 'SpaceGrotesk-Regular.ttf', 'Space Grotesk Regular'),
     ('kSpaceGroteskBoldTtf', 'SpaceGrotesk-Bold.ttf', 'Space Grotesk Bold'),
+    ('kBarlowTtf', 'Barlow-Regular.ttf', 'Barlow Regular'),
+    ('kBarlowBoldTtf', 'Barlow-SemiBold.ttf', 'Barlow SemiBold'),
+    ('kTitilliumTtf', 'TitilliumWeb-Regular.ttf', 'Titillium Web Regular'),
+    ('kTitilliumBoldTtf', 'TitilliumWeb-SemiBold.ttf', 'Titillium Web SemiBold'),
+    ('kChakraPetchTtf', 'ChakraPetch-Regular.ttf', 'Chakra Petch Regular'),
+    ('kChakraPetchBoldTtf', 'ChakraPetch-SemiBold.ttf', 'Chakra Petch SemiBold'),
 ]
 
 lines = [

@@ -66,23 +66,49 @@ struct FaceInfo
     // On top of matching Selawik's capitals: Open Sans is a little wider than
     // Selawik, and the layout's widths were set against Selawik's.
     float tighten;
+    // Its bold's em, O advance, capitals and digits' top, in font units - for
+    // the BETA badge. Measured from the files with fontTools.
+    float boldEm, boldOAdvance, boldCap, boldDigitTop;
 };
 
-static const FaceInfo kFaces[UI_FACE_COUNT] =
+static FaceInfo kFaces[UI_FACE_COUNT] =
 {
     // UI_FACE_SELAWIK
     { { UITEXT_TYPEFACE_NAME, NULL, NULL, 0 },
       { L"Selawik Bold", "selawkb.ttf", kSelawikBoldTtf, kSelawikBoldTtfSize },
-      1.0f },
+      1.0f, 2048.0f, 1553.0f, 1434.0f, 1460.0f },
     // UI_FACE_OPEN_SANS: SemiBold for bold, the Series dashboard's weight.
     { { L"Open Sans", "opensans.ttf", kOpenSansTtf, kOpenSansTtfSize },
       { L"Open Sans SemiBold", "opensanssb.ttf", kOpenSansSemiBoldTtf, kOpenSansSemiBoldTtfSize },
-      0.97f },
+      0.97f, 2048.0f, 1612.0f, 1462.0f, 1483.0f },
     // UI_FACE_SPACE_GROTESK: as wide again as Open Sans, so tightened as much.
     { { L"Space Grotesk", "spacegrotesk.ttf", kSpaceGroteskTtf, kSpaceGroteskTtfSize },
       { L"Space Grotesk Bold", "spacegroteskb.ttf", kSpaceGroteskBoldTtf, kSpaceGroteskBoldTtfSize },
-      0.96f },
+      0.96f, 1000.0f, 676.0f, 700.0f, 700.0f },
+    // UI_FACE_BARLOW: narrower than Selawik already, so left its own width.
+    { { L"Barlow", "barlow.ttf", kBarlowTtf, kBarlowTtfSize },
+      { L"Barlow SemiBold", "barlowsb.ttf", kBarlowBoldTtf, kBarlowBoldTtfSize },
+      1.0f, 1000.0f, 621.0f, 700.0f, 700.0f },
+    // UI_FACE_TITILLIUM
+    { { L"Titillium Web", "titillium.ttf", kTitilliumTtf, kTitilliumTtfSize },
+      { L"Titillium Web SemiBold", "titilliumsb.ttf", kTitilliumBoldTtf, kTitilliumBoldTtfSize },
+      1.0f, 1000.0f, 656.0f, 685.0f, 671.0f },
+    // UI_FACE_CHAKRA_PETCH: 2% wider than Selawik.
+    { { L"Chakra Petch", "chakrapetch.ttf", kChakraPetchTtf, kChakraPetchTtfSize },
+      { L"Chakra Petch SemiBold", "chakrapetchsb.ttf", kChakraPetchBoldTtf, kChakraPetchBoldTtfSize },
+      0.98f, 1000.0f, 692.0f, 700.0f, 700.0f },
+    // UI_FACE_CUSTOM: filled in by SetCustomFace, its file read from where
+    // it is rather than written out (data NULL). Selawik Bold's numbers for
+    // the badge, since the file's own aren't read on the console.
+    { { L"", NULL, NULL, 0 }, { L"", NULL, NULL, 0 }, 1.0f, 2048.0f, 1553.0f, 1434.0f, 1460.0f },
 };
+
+// The custom face's names and files, as kFaces' entry points at them. Each
+// file gets a name of its own - "Custom 1", "Custom 2" - since a name XUI
+// already knows can't be pointed at another file.
+static WCHAR g_customName[32], g_customBoldName[32];
+static char g_customFile[128], g_customBoldFile[128];
+static int g_customGeneration = 0;
 
 // What became of each face: whether it's registered, and how it's sized and
 // placed to stand in for Selawik.
@@ -308,10 +334,12 @@ static bool EnsureFontFile(const FaceFile &f)
 // with XUI under its name.
 static bool RegisterFontFile(const FaceFile &f)
 {
-    if (!EnsureFontFile(f))
+    if (f.file == NULL || f.file[0] == '\0')
+        return false;
+    if (f.data != NULL && !EnsureFontFile(f))
         return false;
 
-    WCHAR uri[64];
+    WCHAR uri[160];
     swprintf_s(uri, ARRAYSIZE(uri), L"file://game:/%S", f.file);
 
     TypefaceDescriptor desc;
@@ -374,7 +402,7 @@ static void LoadFace(int face)
     st.tried = true;
 
     const FaceInfo &info = kFaces[face];
-    if (info.regular.file != NULL && !RegisterFontFile(info.regular))
+    if (face != UI_FACE_SELAWIK && !RegisterFontFile(info.regular))
     {
         dprintf("[UiText] face %d unavailable; Selawik draws instead\n", face);
         return;
@@ -392,6 +420,49 @@ static void LoadFace(int face)
         dprintf("[UiText] face %d: scale %.3f, %.3f px down per point\n", face, st.scale, st.dyPerPoint);
     }
     st.loaded = true;
+}
+
+void UiFont::SetCustomFace(const char *regular, const char *bold)
+{
+    const bool same = regular != NULL && strcmp(regular, g_customFile) == 0 &&
+                      strcmp(bold != NULL ? bold : "", g_customBoldFile) == 0;
+    if (same)
+        return;
+    // Its fonts so far were the old file's.
+    for (int i = g_fontCount - 1; i >= 0; --i)
+        if (g_fonts[i].face == UI_FACE_CUSTOM)
+            DropCachedFont(i);
+    ++g_customGeneration;
+    _snprintf(g_customFile, sizeof(g_customFile), "%s", regular != NULL ? regular : "");
+    g_customFile[sizeof(g_customFile) - 1] = '\0';
+    _snprintf(g_customBoldFile, sizeof(g_customBoldFile), "%s", bold != NULL ? bold : "");
+    g_customBoldFile[sizeof(g_customBoldFile) - 1] = '\0';
+    swprintf_s(g_customName, ARRAYSIZE(g_customName), L"Custom %d", g_customGeneration);
+    swprintf_s(g_customBoldName, ARRAYSIZE(g_customBoldName), L"Custom %d Bold", g_customGeneration);
+    FaceInfo &info = kFaces[UI_FACE_CUSTOM];
+    info.regular.name = g_customName;
+    info.regular.file = g_customFile;
+    info.bold.name = g_customBoldName;
+    info.bold.file = g_customBoldFile;
+    FaceState &st = g_faceState[UI_FACE_CUSTOM];
+    memset(&st, 0, sizeof(st));
+    if (m_ready && m_face == UI_FACE_CUSTOM)
+        LoadFace(UI_FACE_CUSTOM);
+}
+
+int UiFont::GetFaceKey() const
+{
+    const int face = GetFace();
+    return face == UI_FACE_CUSTOM ? face + 16 * g_customGeneration : face;
+}
+
+void UiFont::GetBoldGlyphs(float *em, float *oAdvance, float *cap, float *digitTop) const
+{
+    const FaceInfo &info = kFaces[GetFace()];
+    *em = info.boldEm;
+    *oAdvance = info.boldOAdvance;
+    *cap = info.boldCap;
+    *digitTop = info.boldDigitTop;
 }
 
 void UiFont::SetFace(int face)

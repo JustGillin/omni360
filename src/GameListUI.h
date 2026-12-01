@@ -43,6 +43,11 @@ enum UiAccentId
 };
 
 void UiSetTheme(int theme, int accent);
+
+// The typeface everything is written in: -1 the theme's own, else a
+// UI_FACE_* preset, or UI_FACE_CUSTOM with file the TrueType file's path
+// under game: ("Fonts/Mine.ttf") and boldFile its bold's, or NULL.
+void UiSetFont(int face, const char *file, const char *boldFile);
 int UiThemeDefaultAccent(int theme);
 
 // How big the text is: Small (the default) is roomiest; Medium and Large are

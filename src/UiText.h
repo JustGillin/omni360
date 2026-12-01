@@ -52,6 +52,10 @@ enum UiFace
     UI_FACE_SELAWIK,   // the Xbox 360 theme's, and the fallback for any other
     UI_FACE_OPEN_SANS, // the Series and Light themes'
     UI_FACE_SPACE_GROTESK, // the Original Xbox theme's
+    UI_FACE_BARLOW,    // presets anyone can pick, from Google Fonts
+    UI_FACE_TITILLIUM,
+    UI_FACE_CHAKRA_PETCH,
+    UI_FACE_CUSTOM,    // a TrueType file of your own: SetCustomFace says which
     UI_FACE_COUNT
 };
 
@@ -94,6 +98,20 @@ public:
     // The face text is actually drawn in: SetFace's, or Selawik if that
     // couldn't be loaded.
     int GetFace() const;
+
+    // UI_FACE_CUSTOM's files, as paths under game: with forward slashes
+    // ("Fonts/Mine.ttf"); bold NULL draws bold in the regular. Takes effect
+    // at the next SetFace(UI_FACE_CUSTOM).
+    void SetCustomFace(const char *regular, const char *bold);
+
+    // GetFace, but different for each custom file too - for caches of
+    // anything measured in the face.
+    int GetFaceKey() const;
+
+    // The bold face's em, O advance, capital height and digit top, in its
+    // own units - what the BETA badge is laid out by. A custom face reports
+    // Selawik Bold's.
+    void GetBoldGlyphs(float *em, float *oAdvance, float *cap, float *digitTop) const;
 
     // dwFlags takes UITEXT_* (identical to ATGFONT_*). fMaxPixelWidth bounds
     // the text and, with UITEXT_TRUNCATED, shortens it to a word and "...".
