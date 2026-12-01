@@ -59,6 +59,13 @@ DESCRIPTION : Downloads a Redump game's zip from archive.org and installs it as
 // #3). PIECE_TRIES caps the total, so a piece that crawls still ends.
 #define PIECE_ATTEMPTS    6
 #define PIECE_TRIES       200
+// When the tries ran out because no server answered at all - not a refusal,
+// not an HTTP error, just no connection - the network is down rather than
+// the servers, and PIECE_ATTEMPTS' backoff is only half a minute. A Wi-Fi
+// drop of two minutes ended a download that way (issue #25). The piece keeps
+// trying every OFFLINE_RETRY_MS until the network is back, for so long.
+#define OFFLINE_WAIT_MS   (10 * 60 * 1000)
+#define OFFLINE_RETRY_MS  10000
 #define STAGING_FOLDER    "Omni360Staging"
 #define SPACE_MARGIN      (64ULL * 1024 * 1024)
 #define AUTH_MAX          256
@@ -1564,10 +1571,46 @@ static DWORD WINAPI ConnectionEntry(LPVOID param)
         unsigned long long have = 0; // bytes of the piece already in tempPath
         int fruitless = 0;           // tries in a row that brought nothing
         int tries = 0;
+        bool noAnswer = false;  // the last try reached no server at all
+        DWORD offlineSince = 0; // when the tries ran out to no answers; 0 while they haven't
         DWORD started = GetTickCount();
-        while (!got && !Stopping(d) && fruitless < PIECE_ATTEMPTS && tries < PIECE_TRIES)
+        while (!got && !Stopping(d))
         {
-            if (tries++ > 0)
+            if (fruitless >= PIECE_ATTEMPTS)
+            {
+                // Out of tries. Only a network that's gone earns more.
+                if (!noAnswer)
+                    break;
+                if (offlineSince == 0)
+                {
+                    offlineSince = GetTickCount();
+                    dprintf("[game] piece %lu: no server is answering - waiting for the network to come back\n",
+                            index);
+                }
+                else if (GetTickCount() - offlineSince > OFFLINE_WAIT_MS)
+                {
+                    dprintf("[game] piece %lu: the network didn't come back in %d minutes - stopping\n", index,
+                            OFFLINE_WAIT_MS / 60000);
+                    break;
+                }
+            }
+            else if (tries >= PIECE_TRIES)
+            {
+                break;
+            }
+
+            if (offlineSince != 0)
+            {
+                // A short sleep at a time, so a pause or cancel still lands.
+                for (DWORD waited = 0; waited < OFFLINE_RETRY_MS && !Stopping(d); waited += 500)
+                    Sleep(500);
+                if (Stopping(d))
+                    break;
+                dprintf("[game] piece %lu: trying again after %lu s without a network\n", index,
+                        (GetTickCount() - offlineSince) / 1000);
+                started = GetTickCount();
+            }
+            else if (tries++ > 0)
             {
                 if (fruitless == 0)
                     dprintf("[game] piece %lu: %I64u of %I64u bytes in, resuming (try %d of %d)\n", index, have,
@@ -1698,6 +1741,19 @@ static DWORD WINAPI ConnectionEntry(LPVOID param)
                 fruitless = 0;
             else
                 ++fruitless;
+
+            // No HTTP status at all: the connection or the request itself
+            // failed. A server that answers - even with an error - is there.
+            noAnswer = !got && have == resumeFrom && status <= 0 && status != HTTP_STATUS_CANCELLED;
+            if (!noAnswer && offlineSince != 0)
+            {
+                dprintf("[game] piece %lu: the network is back after %lu s\n", index,
+                        (GetTickCount() - offlineSince) / 1000);
+                // A fresh set of tries: the ones before were spent on a
+                // network that wasn't there.
+                offlineSince = 0;
+                fruitless = 0;
+            }
         }
         if (!got)
             DeleteFileA(tempPath);
