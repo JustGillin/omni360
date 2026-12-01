@@ -426,6 +426,37 @@ static const char g_strOgWallShader[] =
     "    return float4( col, 1.0 );\n"
     "}\n";
 
+// Home's Gradient background: two or three colours along a line - straight
+// across at an angle, or out from the middle - with the line wavered by a
+// couple of slow sine waves when it's set to flow. Two colours come as three
+// with the middle one half way, so there's one way to mix. Dithered a
+// little against banding, as the Original Xbox wallpaper is.
+static const char g_strGradientShader[] =
+    "struct VS_OUT\n"
+    "{\n"
+    "    float4 Position : POSITION;\n"
+    "    float2 Pixel : TEXCOORD0;\n"
+    "};\n"
+    "uniform float4 AmbFrame : register(c1);\n"  // y: 1/width, z: 1/height, w: width/height
+    "uniform float4 GradA : register(c2);\n"
+    "uniform float4 GradB : register(c3);\n"
+    "uniform float4 GradC : register(c4);\n"
+    "uniform float4 GradShape : register(c5);\n" // xy: the line, so it spans 0..1; z: 1 round; w: round's scale
+    "uniform float4 GradFlow : register(c6);\n"  // x: phase, y: how much it wavers, z: how far it's slid
+    "float4 GradientPixelShader( VS_OUT In ) : COLOR0\n"
+    "{\n"
+    "    float2 uv = In.Pixel * AmbFrame.yz;\n"
+    "    float2 p = float2( ( uv.x - 0.5 ) * AmbFrame.w, uv.y - 0.5 );\n"
+    "    float t = lerp( dot( p, GradShape.xy ) + 0.5 + GradFlow.z, length( p ) * GradShape.w, GradShape.z );\n"
+    "    float wave = sin( p.y * 3.1 + GradFlow.x ) * 0.6 + sin( p.x * 2.3 - GradFlow.x * 0.7 + sin( p.y * 1.7 + GradFlow.x * 0.5 ) ) * 0.4;\n"
+    "    t = saturate( t + GradFlow.y * wave );\n"
+    "    float3 col = ( t < 0.5 ) ? lerp( GradA.rgb, GradB.rgb, t * 2.0 ) : lerp( GradB.rgb, GradC.rgb, t * 2.0 - 1.0 );\n"
+    "    col += ( frac( dot( In.Pixel, float2( 0.0637, 0.1051 ) ) ) - 0.5 ) * 0.006;\n"
+    "    return float4( col, 1.0 );\n"
+    "}\n";
+
+static D3DPixelShader *g_pGradientPixelShader = NULL; // NULL: the Gradient background is drawn without one
+
 static D3DPixelShader *g_pOgWallPixelShader = NULL; // NULL: the Original Xbox wallpaper is a plain gradient
 
 // False if it didn't compile - Home then draws a plain two-stop gradient
@@ -498,6 +529,15 @@ static void CreateAmbientShader()
     {
         if (FAILED(g_pd3dDevice->CreatePixelShader((DWORD *)code->GetBufferPointer(), &g_pOgWallPixelShader)))
             g_pOgWallPixelShader = NULL;
+        code->Release();
+    }
+
+    // The Gradient background, likewise. Without it, a plain two-colour
+    // gradient from top to bottom.
+    if (CompileShader(g_strGradientShader, sizeof(g_strGradientShader) - 1, "GradientPixelShader", "ps.2.0", &code))
+    {
+        if (FAILED(g_pd3dDevice->CreatePixelShader((DWORD *)code->GetBufferPointer(), &g_pGradientPixelShader)))
+            g_pGradientPixelShader = NULL;
         code->Release();
     }
 }
@@ -1200,6 +1240,11 @@ static D3DCOLOR Hsv(float h, float s, float v)
            (D3DCOLOR)(b * 255.0f + 0.5f);
 }
 
+unsigned long UiHsv(float h, float s, float v)
+{
+    return Hsv(h, s, v);
+}
+
 static void ToHsv(D3DCOLOR c, float *h, float *s, float *v)
 {
     const float r = ((c >> 16) & 0xFF) / 255.0f, g = ((c >> 8) & 0xFF) / 255.0f, b = (c & 0xFF) / 255.0f;
@@ -1653,6 +1698,12 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     layout->opt[UI_OPT_NAME_NAME] = layout->opt[UI_OPT_NAME_COUNT] = 1;
     layout->opt[UI_OPT_DISC_NAME] = 1;
     layout->padSide = layout->padEdge = 100.0f;
+    // A deep blue into a dark purple, from the top left.
+    layout->gradAngle = 45.0f;
+    layout->gradStops = 2;
+    static const float kColors[3][3] = { { 215.0f, 80.0f, 45.0f }, { 275.0f, 70.0f, 18.0f }, { 185.0f, 75.0f, 35.0f } };
+    memcpy(layout->gradColor, kColors, sizeof(kColors));
+    layout->gradSpeed = 30.0f;
 }
 
 void UiSetHomeLayout(const UiHomeLayout &layout)
@@ -9817,6 +9868,85 @@ void RenderWallpaperFrame(WallpaperPageView &view, const UiHint *hints, int hint
     EndFrame();
 }
 
+// The Gradient background, as Home's layout has it. Its motion runs on a
+// phase of its own, stepped by the speed each frame, so changing the speed
+// doesn't jump it.
+static void DrawGradientWallpaper()
+{
+    const UiHomeLayout &lay = HomeLayoutNow();
+    const float w = g_M.screenW, h = g_M.screenH;
+    const int stops = lay.gradStops == 3 ? 3 : 2;
+    D3DCOLOR c[3];
+    for (int i = 0; i < 3; ++i)
+        c[i] = Hsv(lay.gradColor[i][0], lay.gradColor[i][1], lay.gradColor[i][2]);
+    const D3DCOLOR last = c[stops - 1];
+
+    static double lastAt = 0.0;
+    static float phase = 0.0f;
+    const double now = TimerMs();
+    float dt = lastAt == 0.0 ? 0.0f : (float)((now - lastAt) * 0.001);
+    if (dt > 0.1f)
+        dt = 0.1f; // after a while unseen, carry on from where it was
+    lastAt = now;
+    const float speed = 0.05f + 1.5f * Clampf(lay.gradSpeed, 0.0f, 100.0f) / 100.0f;
+    if (lay.gradMotion != UI_GRADIENT_STILL)
+        phase = fmodf(phase + dt * speed, 6.2831853f * 1000.0f);
+
+    if (g_pGradientPixelShader == NULL || !g_ambientReady)
+    {
+        FillRoundGradient(0.0f, 0.0f, w, h, 0.0f, c[0], last, true);
+        return;
+    }
+
+    // The line: the angle's direction, scaled so the screen's two farthest
+    // corners along it are 0 and 1.
+    float angle = lay.gradAngle;
+    if (lay.gradMotion == UI_GRADIENT_TURN)
+        angle += phase * 57.29578f * 0.25f;
+    const float rad = angle * 0.017453293f;
+    const float aspect = w / h;
+    float dx = sinf(rad), dy = cosf(rad);
+    const float reach = fabsf(dx) * aspect + fabsf(dy); // the corners' span along it
+    dx /= reach;
+    dy /= reach;
+    // Round: the first colour in the middle, the last at the corners.
+    float roundScale = 1.0f / sqrtf(aspect * aspect * 0.25f + 0.25f);
+    float flow = 0.0f, slide = 0.0f;
+    if (lay.gradMotion == UI_GRADIENT_FLOW)
+        flow = 0.12f;
+    else if (lay.gradMotion == UI_GRADIENT_BREATHE)
+    {
+        // Round, it swells; straight across, the colours slide back and
+        // forth along it - squeezing them round the middle barely showed.
+        roundScale *= 1.0f + 0.18f * sinf(phase);
+        slide = 0.22f * sinf(phase);
+    }
+
+    float frame[4] = { 0.0f, 1.0f / w, 1.0f / h, aspect };
+    float a[4], b[4], cc[4];
+    ColorToFloat4(c[0], a);
+    if (stops == 3)
+    {
+        ColorToFloat4(c[1], b);
+        ColorToFloat4(c[2], cc);
+    }
+    else
+    {
+        ColorToFloat4(c[1], cc);
+        for (int i = 0; i < 4; ++i)
+            b[i] = (a[i] + cc[i]) * 0.5f;
+    }
+    float shape[4] = { dx, dy, lay.gradShape == UI_GRADIENT_RADIAL ? 1.0f : 0.0f, roundScale };
+    float waver[4] = { phase, flow, slide, 0.0f };
+    g_pd3dDevice->SetPixelShaderConstantF(1, frame, 1);
+    g_pd3dDevice->SetPixelShaderConstantF(2, a, 1);
+    g_pd3dDevice->SetPixelShaderConstantF(3, b, 1);
+    g_pd3dDevice->SetPixelShaderConstantF(4, cc, 1);
+    g_pd3dDevice->SetPixelShaderConstantF(5, shape, 1);
+    g_pd3dDevice->SetPixelShaderConstantF(6, waver, 1);
+    DrawFullScreenShader(g_pGradientPixelShader);
+}
+
 // The theme's own wallpaper, behind Home when it's picked over the games':
 // Series plain black, Light plain white, the 360's silver gradient with a
 // soft light from above, and the Original Xbox's green grid.
@@ -12211,7 +12341,9 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     // shades and text shadows that were there for the art are left out.
     PumpWallpaperArt();
     const bool picked = g_homeBackground == UI_HOME_BG_CUSTOM && g_homeWallTex != NULL;
-    const bool themeBackground = g_homeBackground != UI_HOME_BG_GAME && !picked;
+    // The gradient is like art: white text over it, on any theme.
+    const bool gradient = g_homeBackground == UI_HOME_BG_GRADIENT;
+    const bool themeBackground = g_homeBackground != UI_HOME_BG_GAME && !picked && !gradient;
     DarkThemeScope darkScope(!themeBackground);
     const bool plainLight = themeBackground && g_theme.p.light;
     if (!g_Initialized)
@@ -12288,6 +12420,8 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
 
     if (picked)
         DrawHomeWallpaperPicked();
+    else if (gradient)
+        DrawGradientWallpaper();
     else if (themeBackground)
         DrawThemeWallpaper();
     else

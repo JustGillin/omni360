@@ -96,7 +96,7 @@ extern "C" NTSTATUS XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
 #define AUTO_UPDATE_KEY "auto-update: "    // "yes" installs one found at start
 #define SOUNDS_KEY "nav-sounds: "         // "off" silences the interface
 #define CASE_BANNER_KEY "case-banner: "   // "off" leaves the banner off 3D cases
-#define HOME_BACKGROUND_KEY "home-background: " // game (unset), theme or custom
+#define HOME_BACKGROUND_KEY "home-background: " // game (unset), theme, gradient or custom
 #define HOME_WALLPAPER_KEY "home-wallpaper: "   // before home-background: "off" meant the theme's
 #define THEME_KEY "theme: "                // series (unset), xbox360, original or light
 #define ACCENT_KEY "accent: "              // an accent name, or unset for the theme's own
@@ -787,6 +787,12 @@ static const char *const kArtButtons[] = { "Theme", "Jewel", "Flat", "Original X
 static const char *const kArtIcons[] = { "Theme", "Outline", "Filled", "Original Xbox" };
 static const char *const kArtSounds[] = { "Theme", "Soft", "Click", "Classic" };
 static const char *const kArtFloor[] = { "Off", "Grey", "Dark", "Theme" };
+// The Gradient background's, in settings.txt and in Edit Home.
+static const char *const kGradientShapeKeys[UI_GRADIENT_SHAPE_COUNT] = { "linear", "radial" };
+static const char *const kGradientShapeNames[UI_GRADIENT_SHAPE_COUNT] = { "Straight", "Round" };
+static const char *const kGradientMotionKeys[UI_GRADIENT_MOTION_COUNT] = { "still", "flow", "turn", "breathe" };
+static const char *const kGradientMotionNames[UI_GRADIENT_MOTION_COUNT] = { "Still", "Flow", "Turn", "Breathe" };
+static const char *const kGradientColorKeys[3] = { "home-gradient-1: ", "home-gradient-2: ", "home-gradient-3: " };
 static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_LAYOUT, "Layout", "home-profile-layout: ", kOptProfileLayout, 2 },
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_PICTURE, "Picture", "home-profile-picture: ", kOptPicture, 2 },
@@ -915,6 +921,22 @@ static void ApplyHomeLayout()
         ReadCarouselChoice("home-floor: ", floors, 4, &lay.floor);
         ReadCarouselNumber("home-floor-height: ", &lay.floorHeight);
         ReadCarouselNumber("home-dim: ", &lay.dim);
+        ReadCarouselChoice("home-gradient: ", kGradientShapeKeys, UI_GRADIENT_SHAPE_COUNT, &lay.gradShape);
+        ReadCarouselNumber("home-gradient-angle: ", &lay.gradAngle);
+        float stops = 0.0f;
+        ReadCarouselNumber("home-gradient-colours: ", &stops);
+        if (stops == 2.0f || stops == 3.0f)
+            lay.gradStops = (int)stops;
+        for (int i = 0; i < 3; ++i)
+        {
+            char text[32];
+            float hsv[3];
+            GetSettingsShort(kGradientColorKeys[i], text, sizeof(text));
+            if (sscanf(text, "%f,%f,%f", &hsv[0], &hsv[1], &hsv[2]) == 3)
+                memcpy(lay.gradColor[i], hsv, sizeof(hsv));
+        }
+        ReadCarouselChoice("home-gradient-motion: ", kGradientMotionKeys, UI_GRADIENT_MOTION_COUNT, &lay.gradMotion);
+        ReadCarouselNumber("home-gradient-speed: ", &lay.gradSpeed);
     }
     for (int i = 0; i < HOME_OPTION_COUNT; ++i)
     {
@@ -976,7 +998,7 @@ static bool SaveCustomColors()
 
 // What's behind Home, as UI_HOME_BG_*. The game's wallpaper unless set -
 // or, from before there were three, unless the wallpaper was turned off.
-static const char *const kHomeBackgroundNames[UI_HOME_BG_COUNT] = { "game", "theme", "custom" };
+static const char *const kHomeBackgroundNames[UI_HOME_BG_COUNT] = { "game", "theme", "gradient", "custom" };
 
 static int HomeBackgroundSetting()
 {
@@ -5229,6 +5251,23 @@ static void SaveTuner()
         _snprintf(number, sizeof(number), "%d", (int)floorf(lay.dim + 0.5f));
         number[sizeof(number) - 1] = '\0';
         ok = SetSettingsValue("home-dim: ", number) && ok;
+        ok = SetSettingsValue("home-gradient: ", kGradientShapeKeys[lay.gradShape]) && ok;
+        _snprintf(number, sizeof(number), "%d", (int)floorf(lay.gradAngle + 0.5f));
+        number[sizeof(number) - 1] = '\0';
+        ok = SetSettingsValue("home-gradient-angle: ", number) && ok;
+        ok = SetSettingsValue("home-gradient-colours: ", lay.gradStops == 3 ? "3" : "2") && ok;
+        for (int i = 0; i < 3; ++i)
+        {
+            char hsv[32];
+            _snprintf(hsv, sizeof(hsv), "%d,%d,%d", (int)(lay.gradColor[i][0] + 0.5f), (int)(lay.gradColor[i][1] + 0.5f),
+                      (int)(lay.gradColor[i][2] + 0.5f));
+            hsv[sizeof(hsv) - 1] = '\0';
+            ok = SetSettingsValue(kGradientColorKeys[i], hsv) && ok;
+        }
+        ok = SetSettingsValue("home-gradient-motion: ", kGradientMotionKeys[lay.gradMotion]) && ok;
+        _snprintf(number, sizeof(number), "%d", (int)floorf(lay.gradSpeed + 0.5f));
+        number[sizeof(number) - 1] = '\0';
+        ok = SetSettingsValue("home-gradient-speed: ", number) && ok;
     }
     for (int i = 0; i < HOME_OPTION_COUNT; ++i)
     {
@@ -5394,6 +5433,15 @@ enum EditScreenRow
     EDIT_S_PART,      // a widget's shown or hidden, one row each from here
     EDIT_S_BACKGROUND = EDIT_S_PART + UI_HOME_PART_COUNT, // the game's art, the theme's, or a wallpaper
     EDIT_S_WALLPAPER, // the wallpaper picked: A picks another
+    EDIT_S_DIM,       // the background darkened
+    EDIT_S_FLOOR,     // NXE's floor over it
+    EDIT_S_FLOOR_HEIGHT,
+    EDIT_S_GRAD_SHAPE,  // the Gradient background: straight or round
+    EDIT_S_GRAD_ANGLE,
+    EDIT_S_GRAD_STOPS,  // two colours or three
+    EDIT_S_GRAD_COLOR,  // each colour's hue, colourfulness, brightness: nine rows
+    EDIT_S_GRAD_MOTION = EDIT_S_GRAD_COLOR + 9,
+    EDIT_S_GRAD_SPEED,
     EDIT_S_BUTTONS,   // the controller buttons' style
     EDIT_S_ICONS,     // the page icons'
     EDIT_S_SOUNDS,    // the sounds'
@@ -5405,9 +5453,6 @@ enum EditScreenRow
     EDIT_S_AC_HUE,    // the accent's hue, saturation, brightness
     EDIT_S_AC_SAT,
     EDIT_S_AC_BRIGHT,
-    EDIT_S_DIM,       // the background darkened
-    EDIT_S_FLOOR,     // NXE's floor over it
-    EDIT_S_FLOOR_HEIGHT,
     EDIT_S_PAD_SIDE,
     EDIT_S_PAD_EDGE,
     EDIT_S_RESET,     // padding, styles, floor and dimming back to the default
@@ -5524,13 +5569,13 @@ static void PublishEdit()
             TunerShown(rows[EDIT_S_PART + i], kHomePartNames[i], lay, i);
         rows[EDIT_S_PART].section = "Widgets";
         static const StringId kModeNames[UI_HOME_BG_COUNT] = { STR_HOME_BG_GAME, STR_HOME_BG_THEME,
-                                                               STR_HOME_BG_CUSTOM };
+                                                               STR_HOME_BG_GRADIENT, STR_HOME_BG_CUSTOM };
         int shown = HomeBackgroundSetting();
         if (shown >= HomeBackgroundSteps())
             shown = UI_HOME_BG_THEME;
         TunerText(rows[EDIT_S_BACKGROUND], "Background", Tr(kModeNames[shown]));
         rows[EDIT_S_BACKGROUND].section = "Background";
-        rows[EDIT_S_BACKGROUND].help = "Behind Home: the focused game's art, the theme's own, or a wallpaper.";
+        rows[EDIT_S_BACKGROUND].help = "Behind Home: the focused game's art, the theme's own, a gradient, or a wallpaper.";
         char wallpaper[128];
         HomeWallpaperTitle(wallpaper, sizeof(wallpaper));
         TunerButton(rows[EDIT_S_WALLPAPER], "Wallpaper", wallpaper[0] != '\0' ? wallpaper : Tr(STR_WP_NONE));
@@ -5541,6 +5586,43 @@ static void PublishEdit()
         rows[EDIT_S_FLOOR].help = "A floor over the background, as the NXE dashboard had, for the games to stand on.";
         TunerNumber(rows[EDIT_S_FLOOR_HEIGHT], "Floor height", lay.floorHeight, "%", 20.0f, 90.0f);
         rows[EDIT_S_FLOOR_HEIGHT].help = "Where the floor's horizon is, down the screen.";
+        TunerText(rows[EDIT_S_GRAD_SHAPE], "Shape", kGradientShapeNames[lay.gradShape]);
+        rows[EDIT_S_GRAD_SHAPE].section = "Gradient";
+        rows[EDIT_S_GRAD_SHAPE].help = "Straight across the screen, or round from the middle. Shows with the Gradient background.";
+        TunerNumber(rows[EDIT_S_GRAD_ANGLE], "Angle", lay.gradAngle, "", 0.0f, 360.0f);
+        rows[EDIT_S_GRAD_ANGLE].help = "Which way a straight gradient runs: 0 the first colour at the top, 90 at the left.";
+        TunerText(rows[EDIT_S_GRAD_STOPS], "Colours", lay.gradStops == 3 ? "3" : "2");
+        rows[EDIT_S_GRAD_STOPS].help = "Two colours, or three with one in the middle.";
+        {
+            static const char *const kLabels[3][3] = {
+                { "First colour hue", "First colour colourfulness", "First colour brightness" },
+                { "Second colour hue", "Second colour colourfulness", "Second colour brightness" },
+                { "Third colour hue", "Third colour colourfulness", "Third colour brightness" } };
+            static const char *const kUnits[3] = { "", "%", "%" };
+            static const float kMax[3] = { 360.0f, 100.0f, 100.0f };
+            for (int c = 0; c < 3; ++c)
+            {
+                const unsigned long swatch = UiHsv(lay.gradColor[c][0], lay.gradColor[c][1], lay.gradColor[c][2]);
+                for (int k = 0; k < 3; ++k)
+                {
+                    UiTunerRow &row = rows[EDIT_S_GRAD_COLOR + c * 3 + k];
+                    TunerNumber(row, kLabels[c][k], lay.gradColor[c][k], kUnits[k], 0.0f, kMax[k]);
+                    row.swatch = swatch;
+                    if (c == 2)
+                        row.help = "Only with three colours: the last one, with the second in the middle.";
+                    else if (k == 0)
+                        row.help = "The colour around the wheel: red, yellow, green, blue, purple.";
+                    else if (k == 1)
+                        row.help = "From grey (0%) to the full colour (100%).";
+                    else
+                        row.help = "From black (0%) to the brightest it goes (100%).";
+                }
+            }
+        }
+        TunerText(rows[EDIT_S_GRAD_MOTION], "Motion", kGradientMotionNames[lay.gradMotion]);
+        rows[EDIT_S_GRAD_MOTION].help = "Still, or moving slowly: the colours flowing, the angle turning, or breathing in and out.";
+        TunerNumber(rows[EDIT_S_GRAD_SPEED], "Speed", lay.gradSpeed, "%", 0.0f, 100.0f);
+        rows[EDIT_S_GRAD_SPEED].help = "How fast it moves.";
         TunerText(rows[EDIT_S_BUTTONS], "Controller buttons", kArtButtons[lay.buttons]);
         rows[EDIT_S_BUTTONS].section = "Style";
         rows[EDIT_S_BUTTONS].help = "How the controller's buttons are drawn, everywhere in the app.";
@@ -6222,6 +6304,24 @@ static void EditPanelStep(int step)
             StepChoice(&lay.floor, step, 4);
         else if (g_editRow == EDIT_S_FLOOR_HEIGHT)
             StepNumber(&lay.floorHeight, 1.0f * step);
+        else if (g_editRow == EDIT_S_GRAD_SHAPE)
+            StepChoice(&lay.gradShape, step, UI_GRADIENT_SHAPE_COUNT);
+        else if (g_editRow == EDIT_S_GRAD_ANGLE)
+            lay.gradAngle = fmodf(lay.gradAngle + 15.0f * step + 360.0f, 360.0f);
+        else if (g_editRow == EDIT_S_GRAD_STOPS)
+            lay.gradStops = lay.gradStops == 3 ? 2 : 3;
+        else if (g_editRow >= EDIT_S_GRAD_COLOR && g_editRow < EDIT_S_GRAD_MOTION)
+        {
+            float *v = &lay.gradColor[(g_editRow - EDIT_S_GRAD_COLOR) / 3][(g_editRow - EDIT_S_GRAD_COLOR) % 3];
+            if ((g_editRow - EDIT_S_GRAD_COLOR) % 3 == 0)
+                *v = fmodf(*v + 10.0f * step + 360.0f, 360.0f);
+            else
+                *v = Clamp100(*v + 5.0f * step);
+        }
+        else if (g_editRow == EDIT_S_GRAD_MOTION)
+            StepChoice(&lay.gradMotion, step, UI_GRADIENT_MOTION_COUNT);
+        else if (g_editRow == EDIT_S_GRAD_SPEED)
+            lay.gradSpeed = Clamp100(lay.gradSpeed + 5.0f * step);
         else if (g_editRow == EDIT_S_ICONS)
             StepChoice(&lay.icons, step, 4);
         else if (g_editRow == EDIT_S_SOUNDS)
@@ -6339,6 +6439,12 @@ static bool EditPanelPress()
             lay.dim = def.dim;
             lay.floor = def.floor;
             lay.floorHeight = def.floorHeight;
+            lay.gradShape = def.gradShape;
+            lay.gradAngle = def.gradAngle;
+            lay.gradStops = def.gradStops;
+            memcpy(lay.gradColor, def.gradColor, sizeof(lay.gradColor));
+            lay.gradMotion = def.gradMotion;
+            lay.gradSpeed = def.gradSpeed;
             UiSetHomeLayout(lay);
             UiCustomColors cc;
             UiGetCustomColors(&cc);

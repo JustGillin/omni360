@@ -231,6 +231,21 @@ enum UiHomeOpt
 // percentages - 0 its left (top) edge on the left (top) padding, 50 centred,
 // 100 its right (bottom) edge on the right (bottom) padding - so it can't
 // leave the screen. Parts in the same place sit side by side.
+enum UiGradientShape
+{
+    UI_GRADIENT_LINEAR, // straight across, at gradAngle
+    UI_GRADIENT_RADIAL, // round from the middle: the first colour there
+    UI_GRADIENT_SHAPE_COUNT
+};
+enum UiGradientMotion
+{
+    UI_GRADIENT_STILL,
+    UI_GRADIENT_FLOW,    // the colours waver and drift, as lava lamps do
+    UI_GRADIENT_TURN,    // the angle goes slowly round
+    UI_GRADIENT_BREATHE, // it swells and settles
+    UI_GRADIENT_MOTION_COUNT
+};
+
 struct UiHomeLayout
 {
     float x[UI_HOME_PART_COUNT], y[UI_HOME_PART_COUNT];
@@ -242,6 +257,15 @@ struct UiHomeLayout
     int floor;     // NXE's floor over the background: 0 none, 1 grey, 2 dark, 3 the theme's
     float floorHeight; // where its horizon is, % down the screen
     float dim;     // how much the background is darkened, %
+    // The Gradient background: two or three colours (hue 0-360, colourfulness
+    // and brightness 0-100 each), straight across at an angle or round from
+    // the middle, still or moving.
+    int gradShape;       // UI_GRADIENT_*
+    float gradAngle;     // degrees: 0 the first colour at the top, 90 at the left
+    int gradStops;       // 2 or 3
+    float gradColor[3][3];
+    int gradMotion;      // UI_GRADIENT_MOTION_*
+    float gradSpeed;     // %
     char image[96]; // the image widget's file, in game:\\Images; "" for none
     float padSide;  // % of the title-safe inset, left and right
     float padEdge;  // and top and bottom
@@ -309,7 +333,7 @@ struct UiTunerRow
     const char *section; // a heading over this row, or NULL
     unsigned long swatch; // a colour shown beside the label; 0 none
 };
-#define UI_TUNER_ROWS_MAX 40
+#define UI_TUNER_ROWS_MAX 48
 void UiSetCarouselTuner(const UiTunerRow *rows, int count, int focus, bool onLeft, const char *title,
                         const char *help);
 
@@ -322,10 +346,15 @@ enum UiHomeBackground
 {
     UI_HOME_BG_GAME,
     UI_HOME_BG_THEME,
-    UI_HOME_BG_CUSTOM,
+    UI_HOME_BG_GRADIENT, // UiHomeLayout's gradient
+    UI_HOME_BG_CUSTOM,   // last: it's only a step once there's a wallpaper
     UI_HOME_BG_COUNT
 };
 void UiSetHomeBackground(int mode);
+
+// A colour from hue (0-360), colourfulness and brightness (0-100), as the
+// colour sliders give them.
+unsigned long UiHsv(float h, float s, float v);
 
 // The wallpaper picker: Xbox's wallpapers from xbox.com in a grid of
 // previews, by category. items are indexes into Wallpapers.h's list, in the
