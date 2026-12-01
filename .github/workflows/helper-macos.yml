@@ -16,6 +16,10 @@ on:
         required: false
         default: ""
   push:
+    # Branches only: GitHub skips the paths filter for tag pushes, so without
+    # this every release tag started a build, helper changed or not.
+    branches:
+      - "**"
     paths:
       - "helper/**"
       - ".github/workflows/helper-macos.yml"
