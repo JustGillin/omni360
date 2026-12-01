@@ -3,6 +3,18 @@
 
 bool ResolveDNS(const char *domain, char *resolvedIP, int ipBufferSize);
 
+// The same, saying why a lookup failed - the speed test's connection check.
+// A name the DNS server says doesn't exist is what DashLaunch's liveblock and
+// livestrong answer for the hosts they block.
+enum DnsResult
+{
+    DNS_RESOLVED,
+    DNS_NO_SUCH_NAME, // the server says there's no such name (or it's blocked)
+    DNS_NO_ANSWER,    // nothing back in 5 seconds
+    DNS_FAILED        // any other failure, or the network isn't up
+};
+DnsResult ResolveDNSWhy(const char *domain, char *resolvedIP, int ipBufferSize);
+
 int searchDnsCache(const char *domain, char *ip, int ipSize);
 
 // Writes the console's network as this app sees it to the log, once: the

@@ -26,6 +26,11 @@ enum ClockSyncResult
 // NULL, gets how far the clock was off: positive when it was behind.
 ClockSyncResult SyncClock(long long *offsetSeconds);
 
+// Asks without setting anything - the speed test's check. False if no server
+// answered; else offsetSeconds is how far the clock is off, positive when
+// it's behind.
+bool QueryClockOffset(long long *offsetSeconds);
+
 // SyncClock on a thread of its own, for the check at start, so starting
 // isn't held up by a server that doesn't answer. The result goes to the log.
 void StartClockSync();

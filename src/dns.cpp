@@ -92,14 +92,20 @@ static void NoteMissing(const char *domain)
 
 bool ResolveDNS(const char *domain, char *resolvedIP, int ipBufferSize)
 {
+    return ResolveDNSWhy(domain, resolvedIP, ipBufferSize) == DNS_RESOLVED;
+}
+
+DnsResult ResolveDNSWhy(const char *domain, char *resolvedIP, int ipBufferSize)
+{
     XNDNS *pxndns = NULL;
+    DnsResult why = DNS_FAILED;
     int lookupResult;
     int i;
     bool success = false;
     bool missing = false;
 
     if (domain == NULL || resolvedIP == NULL || ipBufferSize <= 0)
-        return false;
+        return DNS_FAILED;
 
     resolvedIP[0] = '\0';
 
@@ -108,13 +114,13 @@ bool ResolveDNS(const char *domain, char *resolvedIP, int ipBufferSize)
     if (strspn(domain, "0123456789.") == strlen(domain) && inet_addr(domain) != INADDR_NONE)
     {
         if ((int)strlen(domain) >= ipBufferSize)
-            return false;
+            return DNS_FAILED;
         strcpy(resolvedIP, domain);
-        return true;
+        return DNS_RESOLVED;
     }
 
     if (KnownMissing(domain))
-        return false;
+        return DNS_NO_SUCH_NAME;
 
     // XNetDnsLookup or the returned XNDNS block can fault if the network stack
     // is not ready yet, so keep the whole interaction guarded and fail cleanly.
@@ -143,6 +149,7 @@ bool ResolveDNS(const char *domain, char *resolvedIP, int ipBufferSize)
                 // something else from the console's DNS server.
                 const int status = pxndns->iStatus;
                 missing = (status == WSAHOST_NOT_FOUND);
+                why = missing ? DNS_NO_SUCH_NAME : status == WSAEINPROGRESS ? DNS_NO_ANSWER : DNS_FAILED;
                 dprintf("[dns] %s: %s (status %d)\n", domain,
                         status == WSAEINPROGRESS ? "no answer in 5 seconds"
                         : status == WSAHOST_NOT_FOUND ? "the DNS server says there's no such name"
@@ -169,7 +176,7 @@ bool ResolveDNS(const char *domain, char *resolvedIP, int ipBufferSize)
         }
 
         resolvedIP[0] = '\0';
-        return false;
+        return DNS_FAILED;
     }
 
     if (pxndns != NULL)
@@ -185,7 +192,7 @@ bool ResolveDNS(const char *domain, char *resolvedIP, int ipBufferSize)
 
     if (missing)
         NoteMissing(domain);
-    return success;
+    return success ? DNS_RESOLVED : why;
 }
 
 int searchDnsCache(const char *domain, char *ip, int ipSize)
