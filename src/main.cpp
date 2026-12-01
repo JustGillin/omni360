@@ -5534,6 +5534,67 @@ static int ScreenRowNow()
     return rows[g_editRow < 0 ? 0 : (g_editRow < n ? g_editRow : n - 1)];
 }
 
+// Whether a Carousel row applies: Recent is a plain row of tiles that only
+// takes the carousel's art, so with it only what's shown on the tiles is
+// there. With wallpaper art there's no banner or spine; with the focus in the
+// middle nothing peeks in; with no focus mark, it has no colour.
+static bool CarouselRowShown(int row)
+{
+    UiCarouselLook l;
+    UiGetCarouselLook(&l);
+    if (row == TUNER_BANNER || row == TUNER_SPINE)
+        return l.art == 0;
+    if (g_homeView == HOME_VIEW_RECENT)
+        return row == TUNER_VIEW || row == TUNER_ART;
+    if (row == TUNER_PEEK)
+        return l.focusAt != UI_CAROUSEL_AT_CENTRE;
+    if (row == TUNER_FOCUS_COLOR)
+        return l.focusStyle != 3; // None
+    return true;
+}
+
+// The Carousel rows Edit Home shows, in order, as TUNER_*; their count.
+static int CarouselRowsShown(int *rows)
+{
+    int n = 0;
+    for (int r = TUNER_VIEW; r < TUNER_SAVE; ++r)
+        if (CarouselRowShown(r))
+            rows[n++] = r;
+    return n;
+}
+
+// The Carousel row focused, as TUNER_*.
+static int CarouselRowNow()
+{
+    int rows[TUNER_ROW_COUNT];
+    const int n = CarouselRowsShown(rows);
+    return rows[g_editRow < 0 ? 0 : (g_editRow < n ? g_editRow : n - 1)];
+}
+
+// Only the rows shown, into visible; a hidden row's heading passes to the
+// next one shown. g_editRow is kept on one of them.
+static int CompactTunerRows(const UiTunerRow *rows, const int *shown, int count, int first, int last,
+                            UiTunerRow *visible)
+{
+    const char *heading = NULL;
+    for (int r = first, k = 0; r < last; ++r)
+    {
+        if (k < count && shown[k] == r)
+        {
+            visible[k] = rows[r];
+            if (visible[k].section == NULL)
+                visible[k].section = heading;
+            heading = NULL;
+            ++k;
+        }
+        else if (rows[r].section != NULL)
+            heading = rows[r].section;
+    }
+    if (g_editRow >= count)
+        g_editRow = count - 1;
+    return count;
+}
+
 static int EditPanelRows()
 {
     if (g_editPanel == EDIT_PANEL_SCREEN)
@@ -5542,7 +5603,10 @@ static int EditPanelRows()
         return ScreenRowsShown(rows);
     }
     if (g_editPanel == UI_WIDGET_CAROUSEL)
-        return TUNER_SAVE - TUNER_VIEW; // the debug panel's rows, from Start from
+    {
+        int rows[TUNER_ROW_COUNT];
+        return CarouselRowsShown(rows); // the debug panel's rows that apply, from Shows
+    }
     int list[HOME_OPTION_COUNT];
     return HomeOptionsFor(g_editPanel, list) + 1 + (g_editPanel == UI_HOME_PART_IMAGE ? 1 : 0); // Image, Reset
 }
@@ -5734,29 +5798,18 @@ static void PublishEdit()
         int shownRows[EDIT_S_ROW_COUNT];
         const int count = ScreenRowsShown(shownRows);
         UiTunerRow visible[UI_TUNER_ROWS_MAX];
-        const char *heading = NULL;
-        for (int r = 0, k = 0; r < EDIT_S_ROW_COUNT; ++r)
-        {
-            if (k < count && shownRows[k] == r)
-            {
-                visible[k] = rows[r];
-                if (visible[k].section == NULL)
-                    visible[k].section = heading;
-                heading = NULL;
-                ++k;
-            }
-            else if (rows[r].section != NULL)
-                heading = rows[r].section;
-        }
-        if (g_editRow >= count)
-            g_editRow = count - 1;
+        CompactTunerRows(rows, shownRows, count, 0, EDIT_S_ROW_COUNT, visible);
         UiSetCarouselTuner(visible, count, g_editRow, onLeft, "Screen", NULL);
         return;
     }
     if (g_editPanel == UI_WIDGET_CAROUSEL)
     {
         FillCarouselRows(rows);
-        UiSetCarouselTuner(rows + TUNER_VIEW, TUNER_SAVE - TUNER_VIEW, g_editRow, onLeft, "Carousel", NULL);
+        int shownRows[TUNER_ROW_COUNT];
+        const int count = CarouselRowsShown(shownRows);
+        UiTunerRow visible[UI_TUNER_ROWS_MAX];
+        CompactTunerRows(rows, shownRows, count, TUNER_VIEW, TUNER_SAVE, visible);
+        UiSetCarouselTuner(visible, count, g_editRow, onLeft, "Carousel", NULL);
         return;
     }
     // A widget's own options.
@@ -6363,7 +6416,7 @@ static void EditPanelStep(int step)
 {
     if (g_editPanel == UI_WIDGET_CAROUSEL)
     {
-        StepCarouselRow(g_editRow + TUNER_VIEW, step);
+        StepCarouselRow(CarouselRowNow(), step);
         return;
     }
     UiHomeLayout lay;
@@ -6485,7 +6538,7 @@ static bool EditPanelPress()
     UiGetHomeLayout(&lay);
     if (g_editPanel == UI_WIDGET_CAROUSEL)
     {
-        const int row = g_editRow + TUNER_VIEW;
+        const int row = CarouselRowNow();
         if (row == TUNER_PRESET)
         {
             UseCarouselPreset();
