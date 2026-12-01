@@ -96,7 +96,7 @@ extern "C" NTSTATUS XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
 #define AUTO_UPDATE_KEY "auto-update: "    // "yes" installs one found at start
 #define SOUNDS_KEY "nav-sounds: "         // "off" silences the interface
 #define CASE_BANNER_KEY "case-banner: "   // "off" leaves the banner off 3D cases
-#define HOME_BACKGROUND_KEY "home-background: " // game (unset), theme, gradient or custom
+#define HOME_BACKGROUND_KEY "home-background: " // game (unset), solid, gradient or custom
 #define HOME_WALLPAPER_KEY "home-wallpaper: "   // before home-background: "off" meant the theme's
 #define THEME_KEY "theme: "                // series (unset), xbox360, original or light
 #define ACCENT_KEY "accent: "              // an accent name, or unset for the theme's own
@@ -960,6 +960,13 @@ static void ApplyHomeLayout()
         }
         ReadCarouselChoice("home-gradient-motion: ", kGradientMotionKeys, UI_GRADIENT_MOTION_COUNT, &lay.gradMotion);
         ReadCarouselNumber("home-gradient-speed: ", &lay.gradSpeed);
+        {
+            char text[32];
+            float hsv[3];
+            GetSettingsShort("home-solid: ", text, sizeof(text));
+            if (sscanf(text, "%f,%f,%f", &hsv[0], &hsv[1], &hsv[2]) == 3)
+                memcpy(lay.solidColor, hsv, sizeof(hsv));
+        }
         // Effects. Before they were three, "home-theme-motion: moving" moved
         // the theme's own background: that theme's effect.
         char text[16];
@@ -1046,19 +1053,75 @@ static bool SaveCustomColors()
     return SetSettingsValue("colors-text: ", texts[cc.text]) && ok;
 }
 
-// What's behind Home, as UI_HOME_BG_*. The game's wallpaper unless set -
-// or, from before there were three, unless the wallpaper was turned off.
-static const char *const kHomeBackgroundNames[UI_HOME_BG_COUNT] = { "game", "theme", "gradient", "custom" };
+// What's behind Home, as UI_HOME_BG_*. The game's wallpaper unless set.
+static const char *const kHomeBackgroundNames[UI_HOME_BG_COUNT] = { "game", "solid", "gradient", "custom" };
+
+// The built-in themes' looks behind Home - a background and an effect,
+// all of them settings anyone's theme can have. Written with "theme:" when
+// one is picked.
+static const char *const kThemeLooks[UI_THEME_COUNT] = {
+    // Series: black, with a glow of the accent wandering over it.
+    "home-background: solid\nhome-solid: 0,0,0\n"
+    "home-fx-roll: off\nhome-fx-stage-light: off\nhome-fx-glow: on\n",
+    // Xbox 360: silver, lighter at the top, with the light from above.
+    "home-background: gradient\nhome-gradient: linear\nhome-gradient-angle: 0\nhome-gradient-colours: 2\n"
+    "home-gradient-1: 210,1,96\nhome-gradient-2: 210,7,71\nhome-gradient-motion: still\n"
+    "home-fx-roll: off\nhome-fx-stage-light: on\nhome-fx-glow: off\n",
+    // Original Xbox: dark green, brighter towards the edges, the grid rolling.
+    "home-background: gradient\nhome-gradient: radial\nhome-gradient-colours: 2\n"
+    "home-gradient-1: 124,90,12\nhome-gradient-2: 124,88,24\nhome-gradient-motion: still\n"
+    "home-fx-roll: on\nhome-fx-stage-light: off\nhome-fx-glow: off\n",
+    // Light: plain light grey.
+    "home-background: solid\nhome-solid: 0,0,96\n"
+    "home-fx-roll: off\nhome-fx-stage-light: off\nhome-fx-glow: off\n",
+};
 
 static int HomeBackgroundSetting()
 {
     char value[16];
-    GetSettingsPath(HOME_BACKGROUND_KEY, "", value, sizeof(value));
+    GetSettingsShort(HOME_BACKGROUND_KEY, value, sizeof(value));
     for (int i = 0; i < UI_HOME_BG_COUNT; ++i)
         if (_stricmp(value, kHomeBackgroundNames[i]) == 0)
             return i;
-    GetSettingsPath(HOME_WALLPAPER_KEY, "yes", value, sizeof(value));
-    return _stricmp(value, "off") == 0 ? UI_HOME_BG_THEME : UI_HOME_BG_GAME;
+    if (_stricmp(value, "theme") == 0)
+        return UI_HOME_BG_SOLID; // until MigrateThemeBackground has run
+    GetSettingsShort(HOME_WALLPAPER_KEY, value, sizeof(value));
+    return _stricmp(value, "off") == 0 ? UI_HOME_BG_SOLID : UI_HOME_BG_GAME;
+}
+
+static bool SetSettingsValue(const char *key, const char *value);
+
+// Before Solid colour there was "Theme" - the theme's own background behind
+// Home, and before that "home-wallpaper: off". Either becomes the theme's
+// look from kThemeLooks, written once. Its effect is turned on; effects you
+// had on stay on.
+static void MigrateThemeBackground()
+{
+    char value[16], old[16];
+    GetSettingsShort(HOME_BACKGROUND_KEY, value, sizeof(value));
+    GetSettingsShort(HOME_WALLPAPER_KEY, old, sizeof(old));
+    if (!(_stricmp(value, "theme") == 0 || (value[0] == '\0' && _stricmp(old, "off") == 0)))
+        return;
+    const char *look = kThemeLooks[ThemeSetting()];
+    while (*look != '\0')
+    {
+        const char *end = strchr(look, '\n');
+        const char *colon = strstr(look, ": ");
+        char key[48], val[32];
+        const size_t keyLen = (size_t)(colon - look) + 2, valLen = (size_t)(end - colon) - 2;
+        if (keyLen < sizeof(key) && valLen < sizeof(val))
+        {
+            memcpy(key, look, keyLen);
+            key[keyLen] = '\0';
+            memcpy(val, colon + 2, valLen);
+            val[valLen] = '\0';
+            if (!(strncmp(key, "home-fx-", 8) == 0 && strcmp(val, "off") == 0))
+                SetSettingsValue(key, val);
+        }
+        look = end + 1;
+    }
+    SetSettingsValue(HOME_WALLPAPER_KEY, "");
+    dprintf("[themes] Home's Theme background became the theme's own look\n");
 }
 
 // The PC helper's pairing, from settings.txt into PcHelper.
@@ -5318,6 +5381,13 @@ static void SaveTuner()
         _snprintf(number, sizeof(number), "%d", (int)floorf(lay.gradSpeed + 0.5f));
         number[sizeof(number) - 1] = '\0';
         ok = SetSettingsValue("home-gradient-speed: ", number) && ok;
+        {
+            char hsv[32];
+            _snprintf(hsv, sizeof(hsv), "%d,%d,%d", (int)(lay.solidColor[0] + 0.5f), (int)(lay.solidColor[1] + 0.5f),
+                      (int)(lay.solidColor[2] + 0.5f));
+            hsv[sizeof(hsv) - 1] = '\0';
+            ok = SetSettingsValue("home-solid: ", hsv) && ok;
+        }
         ok = SetSettingsValue("home-theme-motion: ", "") && ok; // the effects say it now
         ok = SetSettingsValue("home-fx-roll: ", lay.fxRoll ? "on" : "off") && ok;
         ok = SetSettingsValue("home-fx-stage-light: ", lay.fxStageLight ? "on" : "off") && ok;
@@ -5493,7 +5563,8 @@ enum EditScreenRow
     EDIT_S_FX_ROLL,   // effects over the background, on any theme
     EDIT_S_FX_STAGE,
     EDIT_S_FX_GLOW,
-    EDIT_S_GRAD_SHAPE,  // the Gradient background: straight or round
+    EDIT_S_SOLID,       // the Solid colour background: hue, colourfulness, brightness - three rows
+    EDIT_S_GRAD_SHAPE = EDIT_S_SOLID + 3, // the Gradient background: straight or round
     EDIT_S_GRAD_ANGLE,
     EDIT_S_GRAD_STOPS,  // two colours or three
     EDIT_S_GRAD_COLOR,  // each colour's hue, colourfulness, brightness: nine rows
@@ -5552,6 +5623,8 @@ static bool ScreenRowShown(int row)
         return bg == UI_HOME_BG_CUSTOM;
     if (row == EDIT_S_FLOOR_HEIGHT)
         return lay.floor != 0;
+    if (row >= EDIT_S_SOLID && row < EDIT_S_SOLID + 3)
+        return bg == UI_HOME_BG_SOLID;
     if (row >= EDIT_S_GRAD_SHAPE && row <= EDIT_S_GRAD_SPEED)
     {
         if (bg != UI_HOME_BG_GRADIENT)
@@ -5738,14 +5811,14 @@ static void PublishEdit()
         for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
             TunerShown(rows[EDIT_S_PART + i], kHomePartNames[i], lay, i);
         rows[EDIT_S_PART].section = "Widgets";
-        static const StringId kModeNames[UI_HOME_BG_COUNT] = { STR_HOME_BG_GAME, STR_HOME_BG_THEME,
+        static const StringId kModeNames[UI_HOME_BG_COUNT] = { STR_HOME_BG_GAME, STR_HOME_BG_SOLID,
                                                                STR_HOME_BG_GRADIENT, STR_HOME_BG_CUSTOM };
         int shown = HomeBackgroundSetting();
         if (shown >= HomeBackgroundSteps())
-            shown = UI_HOME_BG_THEME;
+            shown = UI_HOME_BG_SOLID;
         TunerText(rows[EDIT_S_BACKGROUND], "Background", Tr(kModeNames[shown]));
         rows[EDIT_S_BACKGROUND].section = "Background";
-        rows[EDIT_S_BACKGROUND].help = "Behind Home: the focused game's art, the theme's own, a gradient, or a wallpaper.";
+        rows[EDIT_S_BACKGROUND].help = "Behind Home: the focused game's art, a solid colour, a gradient, or a wallpaper.";
         char wallpaper[128];
         HomeWallpaperTitle(wallpaper, sizeof(wallpaper));
         TunerButton(rows[EDIT_S_WALLPAPER], "Wallpaper", wallpaper[0] != '\0' ? wallpaper : Tr(STR_WP_NONE));
@@ -5763,6 +5836,22 @@ static void PublishEdit()
         rows[EDIT_S_FX_STAGE].help = "A soft light from above, swaying slowly, as on the Xbox 360.";
         TunerToggle(rows[EDIT_S_FX_GLOW], "Accent glow", lay.fxGlow);
         rows[EDIT_S_FX_GLOW].help = "A soft glow in your accent colour, drifting slowly around the screen.";
+        {
+            static const char *const kLabels[3] = { "Hue", "Colourfulness", "Brightness" };
+            static const char *const kUnits[3] = { "", "%", "%" };
+            static const char *const kHelp[3] = { "The colour around the wheel: red, yellow, green, blue, purple.",
+                                                  "From grey (0%) to the full colour (100%).",
+                                                  "From black (0%) to the brightest it goes (100%)." };
+            static const float kMax[3] = { 360.0f, 100.0f, 100.0f };
+            const unsigned long swatch = UiHsv(lay.solidColor[0], lay.solidColor[1], lay.solidColor[2]);
+            for (int k = 0; k < 3; ++k)
+            {
+                TunerNumber(rows[EDIT_S_SOLID + k], kLabels[k], lay.solidColor[k], kUnits[k], 0.0f, kMax[k]);
+                rows[EDIT_S_SOLID + k].swatch = swatch;
+                rows[EDIT_S_SOLID + k].help = kHelp[k];
+            }
+            rows[EDIT_S_SOLID].section = "Solid colour";
+        }
         TunerText(rows[EDIT_S_GRAD_SHAPE], "Shape", kGradientShapeNames[lay.gradShape]);
         rows[EDIT_S_GRAD_SHAPE].section = "Gradient";
         rows[EDIT_S_GRAD_SHAPE].help = "Straight across the screen, or round from the middle. Shows with the Gradient background.";
@@ -6113,6 +6202,7 @@ static int ListThemes(ThemeEntry *out, int max)
 // The look's settings put back as Edit Home and startup read them.
 static void ReloadLook()
 {
+    MigrateThemeBackground();
     ReadCustomColors();
     UiSetTheme(ThemeSetting(), AccentSetting());
     UiSetHomeBackground(HomeBackgroundSetting());
@@ -6130,7 +6220,7 @@ static bool UseTheme(const ThemeEntry &theme)
     char folder[160] = "";
     if (theme.builtIn >= 0)
     {
-        look = std::string("theme: ") + kThemeNames[theme.builtIn] + "\n";
+        look = std::string("theme: ") + kThemeNames[theme.builtIn] + "\n" + kThemeLooks[theme.builtIn];
     }
     else
     {
@@ -6498,6 +6588,11 @@ static void EditPanelStep(int step)
             lay.fxStageLight = !lay.fxStageLight;
         else if (srow == EDIT_S_FX_GLOW)
             lay.fxGlow = !lay.fxGlow;
+        else if (srow >= EDIT_S_SOLID && srow < EDIT_S_SOLID + 3)
+        {
+            float *v = &lay.solidColor[srow - EDIT_S_SOLID];
+            *v = srow == EDIT_S_SOLID ? fmodf(*v + 10.0f * step + 360.0f, 360.0f) : Clamp100(*v + 5.0f * step);
+        }
         else if (srow == EDIT_S_GRAD_SHAPE)
             StepChoice(&lay.gradShape, step, UI_GRADIENT_SHAPE_COUNT);
         else if (srow == EDIT_S_GRAD_ANGLE)
@@ -6634,6 +6729,7 @@ static bool EditPanelPress()
             lay.dim = def.dim;
             lay.floor = def.floor;
             lay.floorHeight = def.floorHeight;
+            memcpy(lay.solidColor, def.solidColor, sizeof(lay.solidColor));
             lay.gradShape = def.gradShape;
             lay.gradAngle = def.gradAngle;
             lay.gradStops = def.gradStops;
@@ -7163,7 +7259,7 @@ static void StepHomeBackground(int step)
 {
     int mode = HomeBackgroundSetting();
     if (mode >= HomeBackgroundSteps())
-        mode = UI_HOME_BG_THEME; // its wallpaper has gone; it showed as the theme's
+        mode = UI_HOME_BG_SOLID; // its wallpaper has gone; it showed the solid colour
     mode += step;
     if (mode < 0 || mode >= HomeBackgroundSteps())
         return;
@@ -18056,6 +18152,7 @@ int main()
     }
     StartupStep("language");
 
+    MigrateThemeBackground();
     ReadCustomColors(); // over the theme, as it's resolved
     PublishThemeFolder();
     UiSetTheme(ThemeSetting(), AccentSetting());

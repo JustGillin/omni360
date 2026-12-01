@@ -9954,9 +9954,6 @@ static void DrawGradientWallpaper()
     DrawFullScreenShader(g_pGradientPixelShader);
 }
 
-// The theme's own wallpaper, behind Home when it's picked over the games':
-// Series plain black, Light plain white, the 360's silver gradient with a
-// soft light from above, and the Original Xbox's green grid.
 // Home's effects' clock, in seconds.
 static float HomeEffectTime()
 {
@@ -9965,10 +9962,6 @@ static float HomeEffectTime()
         startedAt = TimerMs();
     return (float)fmod((TimerMs() - startedAt) * 0.001, 100000.0);
 }
-
-// Whether the theme's own background, this frame, already had the grid or
-// the light from above - so the effect moved that one rather than adding.
-static bool g_wallHadGrid = false, g_wallHadLight = false;
 
 // The Original Xbox's grid: the whole background, or with over set only its
 // lines in the accent, over whatever is there. rolling, it drifts and a band
@@ -10011,40 +10004,30 @@ static void DrawThemeGlow(float t, float alpha)
     ShadowRound(cx - gw * 0.5f, cy - gh * 0.5f, gw, gh, gh * 0.5f, S(300.0f), WithAlpha(g_theme.accent, a));
 }
 
-static void DrawThemeWallpaper()
+// The Solid colour background.
+static void DrawSolidWallpaper()
 {
-    const float w = g_M.screenW, h = g_M.screenH;
     const UiHomeLayout &lay = HomeLayoutNow();
-    const float t = HomeEffectTime();
-    if (g_custom.on)
-    {
-        // Your colours: the background, lighter towards the top, as the
-        // pages' wash is.
-        FillRoundGradient(0.0f, 0.0f, w, h, 0.0f, COL_BG_TOP, COL_BG_BOTTOM, true);
-        return;
-    }
-    switch (g_theme.id)
-    {
-    case UI_THEME_XBOX360:
-        // Its light from above is the stage light: on, it sways.
-        FillRoundGradient(0.0f, 0.0f, w, h, 0.0f, 0xFFF3F4F5, 0xFFA9AFB5, true);
-        DrawStageLight(t, lay.fxStageLight, 0.6f);
-        g_wallHadLight = true;
-        break;
-    case UI_THEME_ORIGINAL:
-        // Its grid is the roll's: on, it rolls.
-        if (DrawOgGrid(t, lay.fxRoll, false))
-            g_wallHadGrid = true;
-        else
-            FillRoundGradient(0.0f, 0.0f, w, h, 0.0f, 0xFF0A300C, 0xFF06220A, true);
-        break;
-    case UI_THEME_LIGHT:
-        DrawRect(0.0f, 0.0f, w, h, 0xFFF4F4F4);
-        break;
-    default:
-        DrawRect(0.0f, 0.0f, w, h, 0xFF000000);
-        break;
-    }
+    DrawRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, Hsv(lay.solidColor[0], lay.solidColor[1], lay.solidColor[2]));
+}
+
+// Whether Home's solid colour or gradient is light - on average, by how
+// bright it looks - so a light theme's dark text goes over it.
+static float Luma(D3DCOLOR c)
+{
+    return (0.299f * ((c >> 16) & 0xFF) + 0.587f * ((c >> 8) & 0xFF) + 0.114f * (c & 0xFF)) / 255.0f;
+}
+
+static bool HomeColorsLight(bool gradient)
+{
+    const UiHomeLayout &lay = HomeLayoutNow();
+    if (!gradient)
+        return Luma(Hsv(lay.solidColor[0], lay.solidColor[1], lay.solidColor[2])) > 0.6f;
+    const int stops = lay.gradStops == 3 ? 3 : 2;
+    float sum = 0.0f;
+    for (int i = 0; i < stops; ++i)
+        sum += Luma(Hsv(lay.gradColor[i][0], lay.gradColor[i][1], lay.gradColor[i][2]));
+    return sum / stops > 0.6f;
 }
 
 // Home's effects, over whatever background is there - any theme's, a
@@ -10053,9 +10036,9 @@ static void DrawHomeEffects()
 {
     const UiHomeLayout &lay = HomeLayoutNow();
     const float t = HomeEffectTime();
-    if (lay.fxRoll && !g_wallHadGrid)
+    if (lay.fxRoll)
         DrawOgGrid(t, true, true);
-    if (lay.fxStageLight && !g_wallHadLight)
+    if (lay.fxStageLight)
         DrawStageLight(t, true, g_theme.p.light ? 0.6f : 0.3f);
     if (lay.fxGlow)
         DrawThemeGlow(t, g_theme.p.light ? 0.35f : 0.55f);
@@ -12406,16 +12389,16 @@ static void DrawHomeOverlays()
 
 void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
 {
-    // Over the wallpaper, white text on any theme. With the wallpaper turned
-    // off, Home is the theme's own, light or dark, and on a light one the
-    // shades and text shadows that were there for the art are left out.
+    // Over art or a dark colour, white text on any theme. Over a light colour
+    // on a light theme, the theme's own dark text, and the shades and text
+    // shadows that are there for art are left out.
     PumpWallpaperArt();
     const bool picked = g_homeBackground == UI_HOME_BG_CUSTOM && g_homeWallTex != NULL;
-    // The gradient is like art: white text over it, on any theme.
     const bool gradient = g_homeBackground == UI_HOME_BG_GRADIENT;
-    const bool themeBackground = g_homeBackground != UI_HOME_BG_GAME && !picked && !gradient;
-    DarkThemeScope darkScope(!themeBackground);
-    const bool plainLight = themeBackground && g_theme.p.light;
+    // A solid colour - also in the wallpaper's place until one is picked.
+    const bool solid = !gradient && !picked && g_homeBackground != UI_HOME_BG_GAME;
+    const bool plainLight = (solid || gradient) && g_theme.p.light && HomeColorsLight(gradient);
+    DarkThemeScope darkScope(!plainLight);
     if (!g_Initialized)
         return;
     HomeTilesScope tiles; // Home's games as its own settings say
@@ -12488,13 +12471,12 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
 
     // --- Pass 1: quads ---
 
-    g_wallHadGrid = g_wallHadLight = false;
     if (picked)
         DrawHomeWallpaperPicked();
     else if (gradient)
         DrawGradientWallpaper();
-    else if (themeBackground)
-        DrawThemeWallpaper();
+    else if (solid)
+        DrawSolidWallpaper();
     else
         DrawHomeWallpaper(HomeWallpaper(view, focusTile));
     DrawHomeEffects();

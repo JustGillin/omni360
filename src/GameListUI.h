@@ -266,6 +266,7 @@ struct UiHomeLayout
     float gradColor[3][3];
     int gradMotion;      // UI_GRADIENT_MOTION_*
     float gradSpeed;     // %
+    float solidColor[3]; // the Solid colour background: hue, colourfulness, brightness
     // Effects over whatever is behind Home, on any theme: the Original Xbox's
     // grid rolling, the 360's light from above swaying, a glow in the accent
     // wandering. On the theme whose own background has the grid or the
@@ -340,7 +341,7 @@ struct UiTunerRow
     const char *section; // a heading over this row, or NULL
     unsigned long swatch; // a colour shown beside the label; 0 none
 };
-#define UI_TUNER_ROWS_MAX 48
+#define UI_TUNER_ROWS_MAX 56
 void UiSetCarouselTuner(const UiTunerRow *rows, int count, int focus, bool onLeft, const char *title,
                         const char *help);
 
@@ -352,7 +353,7 @@ BYTE UiTriggersHeld();
 enum UiHomeBackground
 {
     UI_HOME_BG_GAME,
-    UI_HOME_BG_THEME,
+    UI_HOME_BG_SOLID,    // one colour, UiHomeLayout's solidColor
     UI_HOME_BG_GRADIENT, // UiHomeLayout's gradient
     UI_HOME_BG_CUSTOM,   // last: it's only a step once there's a wallpaper
     UI_HOME_BG_COUNT
