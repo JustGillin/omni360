@@ -12,6 +12,7 @@ DESCRIPTION : The interface's sounds. See UiSound.h.
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h> // fopen, _snprintf: sound files of your own
 
 #define SOUND_RATE 48000
 
@@ -45,6 +46,7 @@ struct Clip
     short *pcm;
     UINT32 bytes;
     IXAudio2SourceVoice *voice;
+    WAVEFORMATEX format; // the voice's: the synthesised 48 kHz mono, or a file's
 };
 
 static IXAudio2 *g_audio = NULL;
@@ -53,6 +55,7 @@ static Clip g_clips[UI_SOUND_COUNT];
 static bool g_started = false;
 static bool g_on = true;
 static int g_set = UI_SOUND_SET_SOFT;
+static char g_folder[160] = ""; // SetUiSoundFolder's; "" for the set's own
 
 static unsigned long g_seed = 1;
 
@@ -159,9 +162,121 @@ static const SoundDef kSets[UI_SOUND_SET_COUNT][UI_SOUND_COUNT] = {
     { { kClassicMove, 1 }, { kClassicSelect, 2 }, { kClassicBack, 1 } },
 };
 
-// The set's sounds made afresh, the last set's let go.
+static void SynthFormat(WAVEFORMATEX *format)
+{
+    memset(format, 0, sizeof(*format));
+    format->wFormatTag = WAVE_FORMAT_PCM;
+    format->nChannels = 1;
+    format->nSamplesPerSec = SOUND_RATE;
+    format->wBitsPerSample = 16;
+    format->nBlockAlign = 2;
+    format->nAvgBytesPerSec = SOUND_RATE * 2;
+}
+
+static unsigned long Le32(const unsigned char *p)
+{
+    return (unsigned long)p[0] | ((unsigned long)p[1] << 8) | ((unsigned long)p[2] << 16) | ((unsigned long)p[3] << 24);
+}
+
+static unsigned short Le16(const unsigned char *p)
+{
+    return (unsigned short)(p[0] | (p[1] << 8));
+}
+
+// A WAV file's samples, for XAudio2: 16-bit PCM only, its samples turned
+// big-endian as the console's audio wants them. NULL if it isn't one, or is
+// over two seconds.
+static short *ReadWav(const char *path, WAVEFORMATEX *format, UINT32 *outBytes)
+{
+    FILE *f = fopen(path, "rb");
+    if (f == NULL)
+        return NULL;
+    fseek(f, 0, SEEK_END);
+    const long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    unsigned char *file = (size > 44 && size < 2 * 1024 * 1024) ? (unsigned char *)malloc(size) : NULL;
+    const bool read = file != NULL && fread(file, 1, size, f) == (size_t)size;
+    fclose(f);
+    if (!read || memcmp(file, "RIFF", 4) != 0 || memcmp(file + 8, "WAVE", 4) != 0)
+    {
+        free(file);
+        dprintf("[sound] %s isn't a WAV file\n", path);
+        return NULL;
+    }
+    bool haveFormat = false;
+    short *pcm = NULL;
+    long at = 12;
+    while (at + 8 <= size)
+    {
+        const unsigned long len = Le32(file + at + 4);
+        const unsigned char *body = file + at + 8;
+        if (at + 8 + (long)len > size)
+            break;
+        if (memcmp(file + at, "fmt ", 4) == 0 && len >= 16)
+        {
+            SynthFormat(format);
+            const unsigned short tag = Le16(body), channels = Le16(body + 2), bits = Le16(body + 14);
+            const unsigned long rate = Le32(body + 4);
+            if (tag != 1 || bits != 16 || channels < 1 || channels > 2 || rate < 8000 || rate > 48000)
+            {
+                dprintf("[sound] %s: only 16-bit PCM, mono or stereo, up to 48 kHz\n", path);
+                break;
+            }
+            format->nChannels = channels;
+            format->nSamplesPerSec = rate;
+            format->nBlockAlign = (WORD)(channels * 2);
+            format->nAvgBytesPerSec = rate * channels * 2;
+            haveFormat = true;
+        }
+        else if (memcmp(file + at, "data", 4) == 0 && haveFormat)
+        {
+            const UINT32 bytes = (UINT32)(len & ~1UL);
+            if (bytes == 0 || bytes > format->nAvgBytesPerSec * 2)
+            {
+                dprintf("[sound] %s is empty or over two seconds\n", path);
+                break;
+            }
+            pcm = (short *)malloc(bytes);
+            if (pcm != NULL)
+            {
+                for (UINT32 i = 0; i < bytes / 2; ++i)
+                    pcm[i] = (short)Le16(body + i * 2);
+                *outBytes = bytes;
+                dprintf("[sound] %s: %lu Hz, %d channel(s), %lu ms\n", path, (unsigned long)format->nSamplesPerSec,
+                        (int)format->nChannels, (unsigned long)(bytes * 1000UL / format->nAvgBytesPerSec));
+            }
+            break;
+        }
+        at += 8 + (long)((len + 1) & ~1UL);
+    }
+    free(file);
+    return pcm;
+}
+
+// A clip's voice for its format: made again when the format changes.
+static void VoiceFor(Clip &clip, const WAVEFORMATEX &format)
+{
+    if (clip.voice != NULL && memcmp(&clip.format, &format, sizeof(format)) == 0)
+        return;
+    if (clip.voice != NULL)
+    {
+        clip.voice->DestroyVoice();
+        clip.voice = NULL;
+    }
+    clip.format = format;
+    if (FAILED(g_audio->CreateSourceVoice(&clip.voice, &clip.format)))
+    {
+        dprintf("[sound] couldn't set up a voice for %lu Hz, %d channels\n", (unsigned long)format.nSamplesPerSec,
+                (int)format.nChannels);
+        clip.voice = NULL;
+    }
+}
+
+// The set's sounds made afresh - or, with a folder, its files where they
+// read - the last ones let go.
 static void MakeSoundSet()
 {
+    static const char *const kFiles[UI_SOUND_COUNT] = { "move.wav", "select.wav", "back.wav" };
     for (int s = 0; s < UI_SOUND_COUNT; ++s)
     {
         if (g_clips[s].voice != NULL)
@@ -170,8 +285,33 @@ static void MakeSoundSet()
             g_clips[s].voice->FlushSourceBuffers();
         }
         free(g_clips[s].pcm);
-        g_clips[s].pcm = Synthesise(kSets[g_set][s], &g_clips[s].bytes);
+        g_clips[s].pcm = NULL;
+        WAVEFORMATEX format;
+        SynthFormat(&format);
+        if (g_folder[0] != '\0')
+        {
+            char path[200];
+            _snprintf(path, sizeof(path), "%s\\%s", g_folder, kFiles[s]);
+            path[sizeof(path) - 1] = '\0';
+            g_clips[s].pcm = ReadWav(path, &format, &g_clips[s].bytes);
+            if (g_clips[s].pcm == NULL)
+                SynthFormat(&format);
+        }
+        if (g_clips[s].pcm == NULL)
+            g_clips[s].pcm = Synthesise(kSets[g_set][s], &g_clips[s].bytes);
+        VoiceFor(g_clips[s], format);
     }
+}
+
+void SetUiSoundFolder(const char *folder)
+{
+    const char *want = folder != NULL ? folder : "";
+    if (strcmp(want, g_folder) == 0)
+        return;
+    _snprintf(g_folder, sizeof(g_folder), "%s", want);
+    g_folder[sizeof(g_folder) - 1] = '\0';
+    if (g_started)
+        MakeSoundSet();
 }
 
 void SetUiSoundSet(int set)
@@ -203,24 +343,7 @@ bool StartUiSounds()
         return false;
     }
 
-    WAVEFORMATEX format;
-    memset(&format, 0, sizeof(format));
-    format.wFormatTag = WAVE_FORMAT_PCM;
-    format.nChannels = 1;
-    format.nSamplesPerSec = SOUND_RATE;
-    format.wBitsPerSample = 16;
-    format.nBlockAlign = 2;
-    format.nAvgBytesPerSec = SOUND_RATE * 2;
-
-    memset(g_clips, 0, sizeof(g_clips));
-    for (int s = 0; s < UI_SOUND_COUNT; ++s)
-    {
-        if (FAILED(g_audio->CreateSourceVoice(&g_clips[s].voice, &format)))
-        {
-            dprintf("[sound] couldn't set up sound %d\n", s);
-            g_clips[s].voice = NULL;
-        }
-    }
+    memset(g_clips, 0, sizeof(g_clips)); // MakeSoundSet makes each one's voice
     g_started = true;
     MakeSoundSet();
     dprintf("[sound] interface sounds ready\n");

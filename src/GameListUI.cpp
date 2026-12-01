@@ -659,8 +659,67 @@ void SetGamerPicture(const unsigned long *pixels, unsigned long w, unsigned long
 // tools/make_button_atlas.py and compiled in as PNG bytes, then decoded by the
 // same in-house decoder that rescues the cover thumbnails - so there is no
 // file to deploy beside the XEX, and no dependence on which PNGs D3DX takes.
+// Art of your own in place of an atlas: a PNG (or JPEG) under game:, scaled to
+// the atlas's size if it's another - its cells must be where the built-in
+// ones are. NULL if it can't be read.
+static D3DTexture *LoadAtlasFile(const char *path, int width, int height)
+{
+    FILE *f = fopen(path, "rb");
+    if (f == NULL)
+    {
+        dprintf("[ui] %s isn't there\n", path);
+        return NULL;
+    }
+    fseek(f, 0, SEEK_END);
+    const long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    unsigned char *bytes = (size > 0 && size < 8 * 1024 * 1024) ? (unsigned char *)malloc(size) : NULL;
+    const bool read = bytes != NULL && fread(bytes, 1, size, f) == (size_t)size;
+    fclose(f);
+    if (!read)
+    {
+        free(bytes);
+        return NULL;
+    }
+    int w = 0, h = 0;
+    unsigned long *pixels = DecodeImageToArgb(bytes, (unsigned long)size, &w, &h);
+    free(bytes);
+    if (pixels == NULL)
+    {
+        dprintf("[ui] %s wouldn't decode (%s)\n", path, ImageDecodeError());
+        return NULL;
+    }
+    if (w != width || h != height)
+    {
+        unsigned long *scaled = (unsigned long *)malloc((size_t)width * height * sizeof(unsigned long));
+        if (scaled == NULL || !ScaleArgb(pixels, w, h, 0.0f, 0.0f, (float)w, (float)h, width, height, scaled, true))
+        {
+            free(scaled);
+            free(pixels);
+            return NULL;
+        }
+        free(pixels);
+        pixels = scaled;
+    }
+    D3DTexture *tex = CreateTextureFromArgb(pixels, width, height);
+    free(pixels);
+    return tex;
+}
+
+// The files in use for the buttons and icons; "" for the built-in art.
+static char g_buttonFile[64] = "", g_navIconFile[64] = "";
+
 static bool CreateButtonAtlas()
 {
+    if (g_buttonFile[0] != '\0')
+    {
+        char path[160];
+        _snprintf(path, sizeof(path), "game:\\Buttons\\%s", g_buttonFile);
+        path[sizeof(path) - 1] = '\0';
+        g_pButtonAtlas = LoadAtlasFile(path, BUTTON_ATLAS_WIDTH, BUTTON_ATLAS_HEIGHT);
+        if (g_pButtonAtlas != NULL)
+            return true;
+    }
     unsigned long *pixels = NULL;
     unsigned long w = 0, h = 0;
     const char *error = NULL;
@@ -681,13 +740,24 @@ static bool CreateButtonAtlas()
 // Switches the footer's buttons to another style (BUTTON_STYLE_*). Before the
 // UI is up it only records the choice; after, it rebuilds the one texture, and
 // keeps the old one if the new one won't decode.
-void UiSetButtonStyle(int style)
+// With a file, its art in the style's cells - laid out as the flat
+// buttons, so their boxes.
+static void SetButtonArt(int style, const char *file)
 {
-    if (style < 0 || style >= BUTTON_STYLE_COUNT || style == g_buttonStyle)
+    if (style < 0 || style >= BUTTON_STYLE_COUNT)
+        return;
+    const char *want = file != NULL ? file : "";
+    if (want[0] != '\0')
+        style = BUTTON_STYLE_FLAT;
+    if (style == g_buttonStyle && strcmp(want, g_buttonFile) == 0)
         return;
 
     const int previous = g_buttonStyle;
+    char previousFile[64];
+    strcpy(previousFile, g_buttonFile);
     g_buttonStyle = style;
+    _snprintf(g_buttonFile, sizeof(g_buttonFile), "%s", want);
+    g_buttonFile[sizeof(g_buttonFile) - 1] = '\0';
     if (!g_Initialized)
         return;
 
@@ -701,13 +771,28 @@ void UiSetButtonStyle(int style)
     }
 
     g_buttonStyle = previous;
+    strcpy(g_buttonFile, previousFile);
     g_pButtonAtlas = old;
+}
+
+void UiSetButtonStyle(int style)
+{
+    SetButtonArt(style, NULL);
 }
 
 // Home's nav icons, the same way. White with an alpha mask, so one copy
 // serves both the focused and unfocused tints.
 static bool CreateNavIcons()
 {
+    if (g_navIconFile[0] != '\0')
+    {
+        char path[160];
+        _snprintf(path, sizeof(path), "game:\\Icons\\%s", g_navIconFile);
+        path[sizeof(path) - 1] = '\0';
+        g_pNavIcons = LoadAtlasFile(path, NAV_ICON_ATLAS_WIDTH, NAV_ICON_ATLAS_HEIGHT);
+        if (g_pNavIcons != NULL)
+            return true;
+    }
     unsigned long *pixels = NULL;
     unsigned long w = 0, h = 0;
     const char *error = NULL;
@@ -728,13 +813,20 @@ static bool CreateNavIcons()
 // Switches the icons to another style (NAV_ICON_STYLE_*), as UiSetButtonStyle
 // does the buttons: before the UI is up it only records it; after, it rebuilds
 // the texture, keeping the old one if the new one won't decode.
-static void UiSetNavIconStyle(int style)
+static void SetNavIconArt(int style, const char *file)
 {
-    if (style < 0 || style >= NAV_ICON_STYLE_COUNT || style == g_navIconStyle)
+    if (style < 0 || style >= NAV_ICON_STYLE_COUNT)
+        return;
+    const char *want = file != NULL ? file : "";
+    if (style == g_navIconStyle && strcmp(want, g_navIconFile) == 0)
         return;
 
     const int previous = g_navIconStyle;
+    char previousFile[64];
+    strcpy(previousFile, g_navIconFile);
     g_navIconStyle = style;
+    _snprintf(g_navIconFile, sizeof(g_navIconFile), "%s", want);
+    g_navIconFile[sizeof(g_navIconFile) - 1] = '\0';
     if (!g_Initialized)
         return;
 
@@ -748,7 +840,13 @@ static void UiSetNavIconStyle(int style)
     }
 
     g_navIconStyle = previous;
+    strcpy(g_navIconFile, previousFile);
     g_pNavIcons = old;
+}
+
+static void UiSetNavIconStyle(int style)
+{
+    SetNavIconArt(style, NULL);
 }
 
 // Settings' language flags: full colour, drawn untinted.
@@ -1428,13 +1526,13 @@ void UiResolveArtChoices(UiHomeLayout *layout)
 static void ApplyArtChoices()
 {
     const UiHomeLayout &lay = HomeLayoutNow();
-    UiSetButtonStyle(lay.buttons > 0 ? lay.buttons - 1 : g_theme.p.buttonStyle);
+    SetButtonArt(lay.buttons > 0 ? lay.buttons - 1 : g_theme.p.buttonStyle, lay.buttonsFile);
     int icons = g_theme.p.buttonStyle == BUTTON_STYLE_JEWEL ? NAV_ICON_STYLE_FILLED
               : g_theme.p.buttonStyle == BUTTON_STYLE_OG    ? NAV_ICON_STYLE_OG
                                                             : NAV_ICON_STYLE_OUTLINE;
     if (lay.icons > 0)
         icons = lay.icons == 1 ? NAV_ICON_STYLE_OUTLINE : lay.icons == 2 ? NAV_ICON_STYLE_FILLED : NAV_ICON_STYLE_OG;
-    UiSetNavIconStyle(icons);
+    SetNavIconArt(icons, lay.iconsFile);
 }
 
 void UiSetCustomColors(const UiCustomColors &colors)
@@ -1768,8 +1866,16 @@ void UiSetHomeLayout(const UiHomeLayout &layout)
     if (g_homeLayout.floor < 0 || g_homeLayout.floor > 3) g_homeLayout.floor = 0;
     g_homeLayout.floorHeight = Clampf(g_homeLayout.floorHeight, 20.0f, 90.0f);
     g_homeLayout.dim = Clampf(g_homeLayout.dim, 0.0f, 90.0f);
+    g_homeLayout.buttonsFile[sizeof(g_homeLayout.buttonsFile) - 1] = '\0';
+    g_homeLayout.iconsFile[sizeof(g_homeLayout.iconsFile) - 1] = '\0';
+    g_homeLayout.soundsFolder[sizeof(g_homeLayout.soundsFolder) - 1] = '\0';
     ApplyArtChoices();
     SetUiSoundSet(g_homeLayout.sounds > 0 ? g_homeLayout.sounds - 1 : UI_SOUND_SET_SOFT);
+    char sounds[128] = "";
+    if (g_homeLayout.soundsFolder[0] != '\0')
+        _snprintf(sounds, sizeof(sounds), "game:\\Sounds\\%s", g_homeLayout.soundsFolder);
+    sounds[sizeof(sounds) - 1] = '\0';
+    SetUiSoundFolder(sounds);
 }
 
 static const UiHomeLayout &HomeLayoutNow()

@@ -664,6 +664,22 @@ static void ReadCarouselNumber(const char *key, float *value)
         *value = (float)atof(text);
 }
 
+// A setting that's one of four words or the name of a file of your own:
+// the name, or "" when it's one of the words.
+static void ReadArtFile(const char *key, const char *const *words, char *out, size_t size)
+{
+    char text[64];
+    GetSettingsShort(key, text, sizeof(text));
+    out[0] = '\0';
+    if (text[0] == '\0')
+        return;
+    for (int i = 0; i < 4; ++i)
+        if (_stricmp(text, words[i]) == 0)
+            return;
+    _snprintf(out, size, "%s", text);
+    out[size - 1] = '\0';
+}
+
 static void ReadCarouselChoice(const char *key, const char *const *names, int count, int *value)
 {
     char text[32];
@@ -945,6 +961,11 @@ static void ApplyHomeLayout()
         ReadCarouselChoice("home-buttons: ", buttons, 4, &lay.buttons);
         ReadCarouselChoice("home-icons: ", icons, 4, &lay.icons);
         ReadCarouselChoice("home-sounds: ", sounds, 4, &lay.sounds);
+        // Or files of your own: a word that isn't one of the three is a PNG
+        // in Buttons or Icons, or a folder in Sounds.
+        ReadArtFile("home-buttons: ", buttons, lay.buttonsFile, sizeof(lay.buttonsFile));
+        ReadArtFile("home-icons: ", icons, lay.iconsFile, sizeof(lay.iconsFile));
+        ReadArtFile("home-sounds: ", sounds, lay.soundsFolder, sizeof(lay.soundsFolder));
         static const char *const floors[] = { "off", "grey", "dark", "theme" };
         ReadCarouselChoice("home-floor: ", floors, 4, &lay.floor);
         ReadCarouselNumber("home-floor-height: ", &lay.floorHeight);
@@ -1244,6 +1265,80 @@ static int ListFontFiles(char (*out)[64], int max)
     } while (FindNextFileA(find, &found) && n < max);
     FindClose(find);
     return n;
+}
+
+// Your own buttons, icons and sounds: what's in game:\\Buttons and
+// game:\\Icons (PNG or JPEG), and the folders in game:\\Sounds.
+#define BUTTONS_DIR "game:\\Buttons"
+#define ICONS_DIR "game:\\Icons"
+#define SOUNDS_DIR "game:\\Sounds"
+
+static int ListArtIn(const char *dir, bool folders, char (*out)[64], int max)
+{
+    int n = 0;
+    CreateDirectoryA(dir, NULL);
+    char pattern[64];
+    _snprintf(pattern, sizeof(pattern), "%s\\*", dir);
+    pattern[sizeof(pattern) - 1] = '\0';
+    WIN32_FIND_DATAA found;
+    HANDLE find = FindFirstFileA(pattern, &found);
+    if (find == INVALID_HANDLE_VALUE)
+        return 0;
+    do
+    {
+        const bool isDir = (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        if (found.cFileName[0] == '.' || isDir != folders || strlen(found.cFileName) >= 64)
+            continue;
+        if (!folders)
+        {
+            const char *dot = strrchr(found.cFileName, '.');
+            if (dot == NULL || (_stricmp(dot, ".png") != 0 && _stricmp(dot, ".jpg") != 0 && _stricmp(dot, ".jpeg") != 0))
+                continue;
+        }
+        int k = n < max ? n++ : max - 1;
+        while (k > 0 && _stricmp(out[k - 1], found.cFileName) > 0)
+        {
+            strcpy(out[k], out[k - 1]);
+            --k;
+        }
+        strcpy(out[k], found.cFileName);
+    } while (FindNextFileA(find, &found) && n < max);
+    FindClose(find);
+    return n;
+}
+
+// Left and right on buttons, icons or sounds: the three built-in styles
+// (*style, 1 to 3), then each of yours (file).
+static void StepArtOrFile(int *style, char *file, size_t size, const char *dir, bool folders, int step)
+{
+    static char items[64][64];
+    const int count = ListArtIn(dir, folders, items, 64);
+    const int total = 3 + count;
+    int at = (*style < 1 ? 1 : *style) - 1;
+    for (int i = 0; i < count; ++i)
+        if (file[0] != '\0' && _stricmp(file, items[i]) == 0)
+            at = 3 + i;
+    at = ((at + step) % total + total) % total;
+    if (at < 3)
+    {
+        *style = at + 1;
+        file[0] = '\0';
+    }
+    else
+    {
+        _snprintf(file, size, "%s", items[at - 3]);
+        file[size - 1] = '\0';
+    }
+}
+
+// A file of yours as Edit Home names it: without its extension.
+static void ArtFileName(const char *file, char *out, size_t size)
+{
+    _snprintf(out, size, "%s", file);
+    out[size - 1] = '\0';
+    char *dot = strrchr(out, '.');
+    if (dot != NULL)
+        *dot = '\0';
 }
 
 // The font a setting's value says, put on.
@@ -5563,9 +5658,9 @@ static void SaveTuner()
         static const char *const buttons[] = { "theme", "jewel", "flat", "original-xbox" };
         static const char *const icons[] = { "theme", "outline", "filled", "original-xbox" };
         static const char *const sounds[] = { "theme", "soft", "click", "classic" };
-        ok = SetSettingsValue("home-buttons: ", buttons[lay.buttons]) && ok;
-        ok = SetSettingsValue("home-icons: ", icons[lay.icons]) && ok;
-        ok = SetSettingsValue("home-sounds: ", sounds[lay.sounds]) && ok;
+        ok = SetSettingsValue("home-buttons: ", lay.buttonsFile[0] != '\0' ? lay.buttonsFile : buttons[lay.buttons]) && ok;
+        ok = SetSettingsValue("home-icons: ", lay.iconsFile[0] != '\0' ? lay.iconsFile : icons[lay.icons]) && ok;
+        ok = SetSettingsValue("home-sounds: ", lay.soundsFolder[0] != '\0' ? lay.soundsFolder : sounds[lay.sounds]) && ok;
         static const char *const floors[] = { "off", "grey", "dark", "theme" };
         ok = SetSettingsValue("home-floor: ", floors[lay.floor]) && ok;
         char number[16];
@@ -6129,13 +6224,19 @@ static void PublishEdit()
         rows[EDIT_S_GRAD_MOTION].help = "Still, or moving slowly: the colours flowing, the angle turning, or breathing in and out.";
         TunerNumber(rows[EDIT_S_GRAD_SPEED], "Speed", lay.gradSpeed, "%", 0.0f, 100.0f);
         rows[EDIT_S_GRAD_SPEED].help = "How fast it moves.";
-        TunerText(rows[EDIT_S_BUTTONS], "Controller buttons", kArtButtons[lay.buttons]);
+        char artName[64];
+        ArtFileName(lay.buttonsFile, artName, sizeof(artName));
+        TunerText(rows[EDIT_S_BUTTONS], "Controller buttons", lay.buttonsFile[0] != '\0' ? artName : kArtButtons[lay.buttons]);
         rows[EDIT_S_BUTTONS].section = "Style";
-        rows[EDIT_S_BUTTONS].help = "How the controller's buttons are drawn, everywhere in the app.";
-        TunerText(rows[EDIT_S_ICONS], "Page icons", kArtIcons[lay.icons]);
-        rows[EDIT_S_ICONS].help = "How the page buttons' icons are drawn.";
-        TunerText(rows[EDIT_S_SOUNDS], "Sounds", kArtSounds[lay.sounds]);
-        rows[EDIT_S_SOUNDS].help = "The sounds as you move and pick things.";
+        rows[EDIT_S_BUTTONS].help = "How the controller's buttons are drawn, everywhere. Add your own: "
+                                    "PNGs laid out as the built-in ones, in /Game/Buttons.";
+        ArtFileName(lay.iconsFile, artName, sizeof(artName));
+        TunerText(rows[EDIT_S_ICONS], "Page icons", lay.iconsFile[0] != '\0' ? artName : kArtIcons[lay.icons]);
+        rows[EDIT_S_ICONS].help = "How the page buttons' icons are drawn. Add your own: white PNGs laid out "
+                                  "as the built-in ones, in /Game/Icons.";
+        TunerText(rows[EDIT_S_SOUNDS], "Sounds", lay.soundsFolder[0] != '\0' ? lay.soundsFolder : kArtSounds[lay.sounds]);
+        rows[EDIT_S_SOUNDS].help = "The sounds as you move and pick things. Add your own: a folder in "
+                                   "/Game/Sounds with move.wav, select.wav and back.wav.";
         {
             char fontName[96];
             FontDisplayName(g_fontSetting, fontName, sizeof(fontName));
@@ -6399,6 +6500,98 @@ static void ThemeValue(const std::string &text, const char *key, char *out, size
     }
 }
 
+// Every file in from matching pattern ("*.png") copied into to, made if
+// need be.
+static void CopyFilesInto(const char *from, const char *pattern, const char *to)
+{
+    char find[260];
+    _snprintf(find, sizeof(find), "%s\\%s", from, pattern);
+    find[sizeof(find) - 1] = '\0';
+    WIN32_FIND_DATAA found;
+    HANDLE h = FindFirstFileA(find, &found);
+    if (h == INVALID_HANDLE_VALUE)
+        return;
+    CreateDirectoryA(to, NULL);
+    do
+    {
+        if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+            continue;
+        char src[260], dst[260];
+        _snprintf(src, sizeof(src), "%s\\%s", from, found.cFileName);
+        src[sizeof(src) - 1] = '\0';
+        _snprintf(dst, sizeof(dst), "%s\\%s", to, found.cFileName);
+        dst[sizeof(dst) - 1] = '\0';
+        CopyWholeFile(src, dst);
+    } while (FindNextFileA(h, &found));
+    FindClose(h);
+}
+
+// A theme's own buttons, icons and sounds: in its folder as Buttons\\,
+// Icons\\ and Sounds\\<name>\\, copied to Omni360's own folders of those
+// names when it's used - and from them into it when it's saved.
+static void CopyThemeArt(const char *themeFolder, bool intoTheme)
+{
+    static const char *const kDirs[2] = { "Buttons", "Icons" };
+    static const char *const kOwn[2] = { BUTTONS_DIR, ICONS_DIR };
+    char themeDir[260];
+    for (int i = 0; i < 2; ++i)
+    {
+        _snprintf(themeDir, sizeof(themeDir), "%s\\%s", themeFolder, kDirs[i]);
+        themeDir[sizeof(themeDir) - 1] = '\0';
+        if (!intoTheme)
+        {
+            CopyFilesInto(themeDir, "*.png", kOwn[i]);
+            CopyFilesInto(themeDir, "*.jpg", kOwn[i]);
+        }
+    }
+    _snprintf(themeDir, sizeof(themeDir), "%s\\Sounds", themeFolder);
+    themeDir[sizeof(themeDir) - 1] = '\0';
+    if (!intoTheme)
+    {
+        static char folders[32][64];
+        const int n = ListArtIn(themeDir, true, folders, 32);
+        CreateDirectoryA(SOUNDS_DIR, NULL);
+        for (int i = 0; i < n; ++i)
+        {
+            char from[260], to[260];
+            _snprintf(from, sizeof(from), "%s\\%s", themeDir, folders[i]);
+            from[sizeof(from) - 1] = '\0';
+            _snprintf(to, sizeof(to), SOUNDS_DIR "\\%s", folders[i]);
+            to[sizeof(to) - 1] = '\0';
+            CopyFilesInto(from, "*.wav", to);
+        }
+        return;
+    }
+    // Into a theme: only what the look uses.
+    UiHomeLayout lay;
+    UiGetHomeLayout(&lay);
+    const char *files[2] = { lay.buttonsFile, lay.iconsFile };
+    for (int i = 0; i < 2; ++i)
+    {
+        if (files[i][0] == '\0')
+            continue;
+        char src[260], dstDir[260], dst[260];
+        _snprintf(src, sizeof(src), "%s\\%s", kOwn[i], files[i]);
+        src[sizeof(src) - 1] = '\0';
+        _snprintf(dstDir, sizeof(dstDir), "%s\\%s", themeFolder, kDirs[i]);
+        dstDir[sizeof(dstDir) - 1] = '\0';
+        _snprintf(dst, sizeof(dst), "%s\\%s", dstDir, files[i]);
+        dst[sizeof(dst) - 1] = '\0';
+        CreateDirectoryA(dstDir, NULL);
+        CopyWholeFile(src, dst);
+    }
+    if (lay.soundsFolder[0] != '\0')
+    {
+        char from[260], to[260];
+        _snprintf(from, sizeof(from), SOUNDS_DIR "\\%s", lay.soundsFolder);
+        from[sizeof(from) - 1] = '\0';
+        CreateDirectoryA(themeDir, NULL);
+        _snprintf(to, sizeof(to), "%s\\%s", themeDir, lay.soundsFolder);
+        to[sizeof(to) - 1] = '\0';
+        CopyFilesInto(from, "*.wav", to);
+    }
+}
+
 // Omni360's own themes are theme folders like anyone's, written into Themes
 // by the app: a theme.txt of settings any theme can have. Written when one is
 // missing, or when it's Omni360's and older than this version - never over
@@ -6586,6 +6779,7 @@ static bool UseTheme(const ThemeEntry &theme)
             from[sizeof(from) - 1] = '\0';
             UseWallpaperFile(from, theme.name);
         }
+        CopyThemeArt(folder, false); // its buttons, icons and sounds
         // Its fonts: every .ttf in its folder, into Fonts.
         {
             char pattern[200];
@@ -6694,6 +6888,7 @@ static bool SaveLookAsTheme()
     char wallpaper[32];
     if (HomeBackgroundSetting() == UI_HOME_BG_CUSTOM && CopyHomeWallpaper(folder, wallpaper, sizeof(wallpaper)))
         text += std::string("wallpaper: ") + wallpaper + "\n";
+    CopyThemeArt(folder, true); // buttons, icons and sounds of yours it uses
     // Its font, if it's a file of yours, and that font's bold.
     if (g_fontSetting[0] != '\0')
     {
@@ -6893,14 +7088,6 @@ static void EditFindRoom(UiHomeLayout &lay, int part)
 
 static bool EditPanelPress();
 
-// Buttons, icons and sounds: their three styles, 1 to 3 - 0 was "the
-// theme's" and is resolved as soon as it's read.
-static void StepArtChoice(int *value, int step)
-{
-    const int v = *value < 1 ? 1 : *value;
-    *value = 1 + ((v - 1 + step) % 3 + 3) % 3;
-}
-
 static float Clamp100(float v)
 {
     return v < 0.0f ? 0.0f : (v > 100.0f ? 100.0f : v);
@@ -6922,7 +7109,7 @@ static void EditPanelStep(int step)
             StepHomeBackground(step);
 
         else if (srow == EDIT_S_BUTTONS)
-            StepArtChoice(&lay.buttons, step);
+            StepArtOrFile(&lay.buttons, lay.buttonsFile, sizeof(lay.buttonsFile), BUTTONS_DIR, false, step);
         else if (srow == EDIT_S_DIM)
             StepNumber(&lay.dim, 5.0f * step);
         else if (srow == EDIT_S_FLOOR)
@@ -6969,12 +7156,12 @@ static void EditPanelStep(int step)
         else if (srow == EDIT_S_GRAD_SPEED)
             lay.gradSpeed = Clamp100(lay.gradSpeed + 5.0f * step);
         else if (srow == EDIT_S_ICONS)
-            StepArtChoice(&lay.icons, step);
+            StepArtOrFile(&lay.icons, lay.iconsFile, sizeof(lay.iconsFile), ICONS_DIR, false, step);
         else if (srow == EDIT_S_FONT)
             StepFont(step);
         else if (srow == EDIT_S_SOUNDS)
         {
-            StepArtChoice(&lay.sounds, step);
+            StepArtOrFile(&lay.sounds, lay.soundsFolder, sizeof(lay.soundsFolder), SOUNDS_DIR, true, step);
             UiSetHomeLayout(lay);
             PlayUiSound(UI_SOUND_SELECT); // to hear it
             return;
@@ -7085,6 +7272,7 @@ static bool EditPanelPress()
             lay.buttons = def.buttons;
             lay.icons = def.icons;
             lay.sounds = def.sounds;
+            lay.buttonsFile[0] = lay.iconsFile[0] = lay.soundsFolder[0] = '\0';
             UiResolveArtChoices(&lay); // the defaults are the theme's: what it draws
             lay.dim = def.dim;
             lay.floor = def.floor;

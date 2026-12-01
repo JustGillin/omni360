@@ -34,4 +34,9 @@ enum UiSoundSet
 };
 void SetUiSoundSet(int set);
 
+// Sounds of your own, over the set: a folder with move.wav, select.wav and
+// back.wav - 16-bit PCM, mono or stereo, any rate. A file that's missing or
+// can't be read keeps the set's sound. NULL or "" goes back to the set.
+void SetUiSoundFolder(const char *folder);
+
 #endif
