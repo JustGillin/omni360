@@ -792,6 +792,10 @@ static const char *const kGradientShapeKeys[UI_GRADIENT_SHAPE_COUNT] = { "linear
 static const char *const kGradientShapeNames[UI_GRADIENT_SHAPE_COUNT] = { "Straight", "Round" };
 static const char *const kGradientMotionKeys[UI_GRADIENT_MOTION_COUNT] = { "still", "flow", "turn", "breathe" };
 static const char *const kGradientMotionNames[UI_GRADIENT_MOTION_COUNT] = { "Still", "Flow", "Turn", "Breathe" };
+static const char *const kParticleStyleKeys[UI_PARTICLES_STYLE_COUNT] = { "specks", "bokeh" };
+static const char *const kParticleStyleNames[UI_PARTICLES_STYLE_COUNT] = { "Specks", "Bokeh" };
+static const char *const kParticleColorKeys[2] = { "white", "accent" };
+static const char *const kParticleColorNames[2] = { "White", "Accent" };
 static const char *const kGradientColorKeys[3] = { "home-gradient-1: ", "home-gradient-2: ", "home-gradient-3: " };
 static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_LAYOUT, "Layout", "home-profile-layout: ", kOptProfileLayout, 2 },
@@ -994,6 +998,14 @@ static void ApplyHomeLayout()
         ReadCarouselChoice("home-fx-glow: ", onOff, 2, &fx);
         if (fx >= 0)
             lay.fxGlow = fx == 1;
+        fx = -1;
+        ReadCarouselChoice("home-fx-particles: ", onOff, 2, &fx);
+        if (fx >= 0)
+            lay.fxParticles = fx == 1;
+        ReadCarouselChoice("home-particles-style: ", kParticleStyleKeys, UI_PARTICLES_STYLE_COUNT, &lay.particleStyle);
+        ReadCarouselNumber("home-particles-amount: ", &lay.particleAmount);
+        ReadCarouselChoice("home-particles-colour: ", kParticleColorKeys, 2, &lay.particleColor);
+        ReadCarouselNumber("home-particles-speed: ", &lay.particleSpeed);
     }
     for (int i = 0; i < HOME_OPTION_COUNT; ++i)
     {
@@ -5392,6 +5404,15 @@ static void SaveTuner()
         ok = SetSettingsValue("home-fx-roll: ", lay.fxRoll ? "on" : "off") && ok;
         ok = SetSettingsValue("home-fx-stage-light: ", lay.fxStageLight ? "on" : "off") && ok;
         ok = SetSettingsValue("home-fx-glow: ", lay.fxGlow ? "on" : "off") && ok;
+        ok = SetSettingsValue("home-fx-particles: ", lay.fxParticles ? "on" : "off") && ok;
+        ok = SetSettingsValue("home-particles-style: ", kParticleStyleKeys[lay.particleStyle]) && ok;
+        ok = SetSettingsValue("home-particles-colour: ", kParticleColorKeys[lay.particleColor ? 1 : 0]) && ok;
+        _snprintf(number, sizeof(number), "%d", (int)floorf(lay.particleAmount + 0.5f));
+        number[sizeof(number) - 1] = '\0';
+        ok = SetSettingsValue("home-particles-amount: ", number) && ok;
+        _snprintf(number, sizeof(number), "%d", (int)floorf(lay.particleSpeed + 0.5f));
+        number[sizeof(number) - 1] = '\0';
+        ok = SetSettingsValue("home-particles-speed: ", number) && ok;
     }
     for (int i = 0; i < HOME_OPTION_COUNT; ++i)
     {
@@ -5563,6 +5584,11 @@ enum EditScreenRow
     EDIT_S_FX_ROLL,   // effects over the background, on any theme
     EDIT_S_FX_STAGE,
     EDIT_S_FX_GLOW,
+    EDIT_S_FX_PARTICLES,  // particles, and their options while they're on
+    EDIT_S_PART_STYLE,
+    EDIT_S_PART_AMOUNT,
+    EDIT_S_PART_COLOR,
+    EDIT_S_PART_SPEED,
     EDIT_S_SOLID,       // the Solid colour background: hue, colourfulness, brightness - three rows
     EDIT_S_GRAD_SHAPE = EDIT_S_SOLID + 3, // the Gradient background: straight or round
     EDIT_S_GRAD_ANGLE,
@@ -5623,6 +5649,8 @@ static bool ScreenRowShown(int row)
         return bg == UI_HOME_BG_CUSTOM;
     if (row == EDIT_S_FLOOR_HEIGHT)
         return lay.floor != 0;
+    if (row >= EDIT_S_PART_STYLE && row <= EDIT_S_PART_SPEED)
+        return lay.fxParticles;
     if (row >= EDIT_S_SOLID && row < EDIT_S_SOLID + 3)
         return bg == UI_HOME_BG_SOLID;
     if (row >= EDIT_S_GRAD_SHAPE && row <= EDIT_S_GRAD_SPEED)
@@ -5836,6 +5864,16 @@ static void PublishEdit()
         rows[EDIT_S_FX_STAGE].help = "A soft light from above, swaying slowly, as on the Xbox 360.";
         TunerToggle(rows[EDIT_S_FX_GLOW], "Accent glow", lay.fxGlow);
         rows[EDIT_S_FX_GLOW].help = "A soft glow in your accent colour, drifting slowly around the screen.";
+        TunerToggle(rows[EDIT_S_FX_PARTICLES], "Particles", lay.fxParticles);
+        rows[EDIT_S_FX_PARTICLES].help = "Little lights floating over the background.";
+        TunerText(rows[EDIT_S_PART_STYLE], "Particle style", kParticleStyleNames[lay.particleStyle]);
+        rows[EDIT_S_PART_STYLE].help = "Specks: small bright dots rising and twinkling. Bokeh: big soft circles drifting.";
+        TunerNumber(rows[EDIT_S_PART_AMOUNT], "Particle amount", lay.particleAmount, "%", 0.0f, 100.0f);
+        rows[EDIT_S_PART_AMOUNT].help = "How many there are.";
+        TunerText(rows[EDIT_S_PART_COLOR], "Particle colour", kParticleColorNames[lay.particleColor ? 1 : 0]);
+        rows[EDIT_S_PART_COLOR].help = "White, or your accent colour.";
+        TunerNumber(rows[EDIT_S_PART_SPEED], "Particle speed", lay.particleSpeed, "%", 0.0f, 100.0f);
+        rows[EDIT_S_PART_SPEED].help = "How fast they move.";
         {
             static const char *const kLabels[3] = { "Hue", "Colourfulness", "Brightness" };
             static const char *const kUnits[3] = { "", "%", "%" };
@@ -6588,6 +6626,16 @@ static void EditPanelStep(int step)
             lay.fxStageLight = !lay.fxStageLight;
         else if (srow == EDIT_S_FX_GLOW)
             lay.fxGlow = !lay.fxGlow;
+        else if (srow == EDIT_S_FX_PARTICLES)
+            lay.fxParticles = !lay.fxParticles;
+        else if (srow == EDIT_S_PART_STYLE)
+            StepChoice(&lay.particleStyle, step, UI_PARTICLES_STYLE_COUNT);
+        else if (srow == EDIT_S_PART_AMOUNT)
+            lay.particleAmount = Clamp100(lay.particleAmount + 5.0f * step);
+        else if (srow == EDIT_S_PART_COLOR)
+            lay.particleColor = lay.particleColor ? 0 : 1;
+        else if (srow == EDIT_S_PART_SPEED)
+            lay.particleSpeed = Clamp100(lay.particleSpeed + 5.0f * step);
         else if (srow >= EDIT_S_SOLID && srow < EDIT_S_SOLID + 3)
         {
             float *v = &lay.solidColor[srow - EDIT_S_SOLID];
@@ -6739,6 +6787,11 @@ static bool EditPanelPress()
             lay.fxRoll = def.fxRoll;
             lay.fxStageLight = def.fxStageLight;
             lay.fxGlow = def.fxGlow;
+            lay.fxParticles = def.fxParticles;
+            lay.particleStyle = def.particleStyle;
+            lay.particleAmount = def.particleAmount;
+            lay.particleColor = def.particleColor;
+            lay.particleSpeed = def.particleSpeed;
             UiSetHomeLayout(lay);
             UiCustomColors cc;
             UiGetCustomColors(&cc);
@@ -6746,7 +6799,8 @@ static bool EditPanelPress()
             UiSetCustomColors(cc);
             return true;
         }
-        if (srow < UI_HOME_PART_COUNT || srow == EDIT_S_FX_ROLL || srow == EDIT_S_FX_STAGE || srow == EDIT_S_FX_GLOW)
+        if (srow < UI_HOME_PART_COUNT || srow == EDIT_S_FX_ROLL || srow == EDIT_S_FX_STAGE || srow == EDIT_S_FX_GLOW ||
+            srow == EDIT_S_FX_PARTICLES)
         {
             EditPanelStep(1);
             return true;

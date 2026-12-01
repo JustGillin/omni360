@@ -246,6 +246,13 @@ enum UiGradientMotion
     UI_GRADIENT_MOTION_COUNT
 };
 
+enum UiParticleStyle
+{
+    UI_PARTICLES_SPECKS,
+    UI_PARTICLES_BOKEH,
+    UI_PARTICLES_STYLE_COUNT
+};
+
 struct UiHomeLayout
 {
     float x[UI_HOME_PART_COUNT], y[UI_HOME_PART_COUNT];
@@ -274,6 +281,13 @@ struct UiHomeLayout
     bool fxRoll;
     bool fxStageLight;
     bool fxGlow;
+    // Particles over the background: specks rising and twinkling, or big soft
+    // bokeh circles drifting.
+    bool fxParticles;
+    int particleStyle;     // UI_PARTICLES_*
+    float particleAmount;  // %
+    int particleColor;     // 0 white, 1 the accent
+    float particleSpeed;   // %
     char image[96]; // the image widget's file, in game:\\Images; "" for none
     float padSide;  // % of the title-safe inset, left and right
     float padEdge;  // and top and bottom

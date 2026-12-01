@@ -1701,6 +1701,8 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     layout->opt[UI_OPT_NAME_NAME] = layout->opt[UI_OPT_NAME_COUNT] = 1;
     layout->opt[UI_OPT_DISC_NAME] = 1;
     layout->padSide = layout->padEdge = 100.0f;
+    layout->particleAmount = 40.0f;
+    layout->particleSpeed = 30.0f;
     // A deep blue into a dark purple, from the top left.
     layout->gradAngle = 45.0f;
     layout->gradStops = 2;
@@ -10032,6 +10034,66 @@ static bool HomeColorsLight(bool gradient)
 
 // Home's effects, over whatever background is there - any theme's, a
 // game's art, the gradient or a wallpaper.
+// Particles: each one's own from a fixed hash of its number - where it
+// starts, how big, how fast, how it sways - and where it is now from the
+// clock, so nothing is kept between frames. Specks rise and twinkle; bokeh
+// circles drift slowly, any way, and fade in and out. Both wrap round the
+// screen's edges.
+#define PARTICLES_MAX 140
+static float ParticleHash(int i, int k) // 0..1
+{
+    unsigned long h = (unsigned long)(i * 7919 + k * 104729 + 12345);
+    h ^= h >> 13;
+    h *= 0x5bd1e995UL;
+    h ^= h >> 15;
+    return (float)(h & 0xFFFF) / 65535.0f;
+}
+
+static void DrawParticles(float t)
+{
+    const UiHomeLayout &lay = HomeLayoutNow();
+    const float W = g_M.screenW, H = g_M.screenH;
+    const bool bokeh = lay.particleStyle == UI_PARTICLES_BOKEH;
+    const float amount = Clampf(lay.particleAmount, 0.0f, 100.0f) / 100.0f;
+    const int count = bokeh ? 4 + (int)(amount * 32.0f) : 12 + (int)(amount * (PARTICLES_MAX - 12));
+    const float speed = 0.2f + 1.8f * Clampf(lay.particleSpeed, 0.0f, 100.0f) / 100.0f;
+    const D3DCOLOR ink = lay.particleColor == 1 ? g_theme.accent : 0xFFFFFFFF;
+    for (int i = 0; i < count; ++i)
+    {
+        const float r0 = ParticleHash(i, 0), r1 = ParticleHash(i, 1), r2 = ParticleHash(i, 2);
+        const float r3 = ParticleHash(i, 3), r4 = ParticleHash(i, 4);
+        if (bokeh)
+        {
+            // Big and soft, slow, any way, breathing in and out.
+            const float d = S(40.0f + 110.0f * r2);
+            const float ang = r3 * 6.2831853f;
+            const float v = S(6.0f + 10.0f * r4) * speed;
+            float x = fmodf(r0 * (W + d * 2.0f) + cosf(ang) * v * t, W + d * 2.0f);
+            float y = fmodf(r1 * (H + d * 2.0f) + sinf(ang) * v * t, H + d * 2.0f);
+            if (x < 0.0f) x += W + d * 2.0f;
+            if (y < 0.0f) y += H + d * 2.0f;
+            x -= d;
+            y -= d;
+            const float a = (0.05f + 0.08f * r4) * (0.6f + 0.4f * sinf(t * (0.3f + 0.4f * r3) + r0 * 6.28f));
+            ShadowRound(x - d * 0.5f, y - d * 0.5f, d, d, d * 0.5f, d * 0.35f, WithAlpha(ink, a));
+        }
+        else
+        {
+            // Small and bright, rising, swaying a little, twinkling.
+            const float d = S(2.0f + 3.5f * r2);
+            const float v = S(12.0f + 30.0f * r3) * speed;
+            float y = fmodf(r1 * (H + 20.0f) - v * t, H + 20.0f);
+            if (y < 0.0f)
+                y += H + 20.0f;
+            y -= 10.0f;
+            const float x = r0 * W + S(18.0f) * sinf(t * (0.4f + 0.5f * r4) + r1 * 6.28f);
+            const float a = (0.25f + 0.45f * r4) * (0.55f + 0.45f * sinf(t * (1.0f + 2.0f * r3) + r2 * 6.28f));
+            ShadowRound(x - d * 0.5f, y - d * 0.5f, d, d, d * 0.5f, d * 1.5f, WithAlpha(ink, a * 0.5f));
+            FillRound(x - d * 0.5f, y - d * 0.5f, d, d, d * 0.5f, WithAlpha(ink, a));
+        }
+    }
+}
+
 static void DrawHomeEffects()
 {
     const UiHomeLayout &lay = HomeLayoutNow();
@@ -10042,6 +10104,8 @@ static void DrawHomeEffects()
         DrawStageLight(t, true, g_theme.p.light ? 0.6f : 0.3f);
     if (lay.fxGlow)
         DrawThemeGlow(t, g_theme.p.light ? 0.35f : 0.55f);
+    if (lay.fxParticles)
+        DrawParticles(t);
 }
 
 // One tile in the recents row: the disc's own face when there's no box art
