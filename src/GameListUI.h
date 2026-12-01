@@ -158,6 +158,8 @@ void UiSetCustomColorsQuiet(const UiCustomColors &colors);
 void UiGetCustomColors(UiCustomColors *colors);
 // The theme's own as custom colours, for starting from.
 void UiCustomColorsFromTheme(UiCustomColors *colors);
+// An accent preset (UI_ACCENT_*) as your colours' accent.
+void UiCustomAccentFromPreset(UiCustomColors *colors, int accent);
 // What they come to: 0 the background, 1 a surface, 2 the text, 3 the accent.
 unsigned long UiCustomColor(int which);
 
@@ -177,6 +179,7 @@ enum UiHomePart
     UI_HOME_PART_DISC,    // what's in the disc tray
     UI_HOME_PART_DOWNLOAD, // the download under way
     UI_HOME_PART_STORAGE, // how full the drive content installs to is
+    UI_HOME_PART_IMAGE,   // an image of your own, from Omni360's Images folder
     UI_HOME_PART_COUNT
 };
 
@@ -199,6 +202,8 @@ enum UiHomeOpt
     UI_OPT_NAME_COVER,      // its cover beside the name: 0 none, 1 small, 2 large
     UI_OPT_NAME_SIZE,       // the name: 0 medium, 1 large, 2 huge - the bigger two over two lines
     UI_OPT_NAME_ALIGN,      // 0 left, 1 centre, 2 right - a cover on that side, the text lined up with it
+    UI_OPT_NAME_WIDTH,      // how wide the name may run: 0 by its size, 1 30%, 2 45%, 3 65% of the screen, 4 all
+    UI_OPT_NAME_LINES,      // over how many lines: 0 by its size, 1, 2 or 3
     UI_OPT_NAME_GENRE,      // a line of details under the name: its genre (or studio): 0 hidden, 1 shown
     UI_OPT_NAME_YEAR,       // the year it came out
     UI_OPT_NAME_RATING,     // its rating on Xbox Live
@@ -210,6 +215,12 @@ enum UiHomeOpt
     UI_OPT_STORAGE_STYLE,   // 0 a ring, 1 a bar
     UI_OPT_STORAGE_NAME,    // the drive's name: 0 hidden, 1 shown
     UI_OPT_STORAGE_TOTAL,   // "of 931 GB": 0 hidden, 1 shown
+    UI_OPT_IMAGE_SIZE,      // 0 small, 1 medium, 2 large
+    UI_OPT_IMAGE_PULSE,     // 0 none, 1 rings spreading out over the floor under it, 2 a slow glow
+    UI_OPT_RING_DURATION,   // a ring's life: 1 to 6 seconds, as 0 to 5
+    UI_OPT_RING_COUNT,      // rings at once: 1 to 16, as 0 to 15
+    UI_OPT_RING_SIZE,       // how far they spread: 0 small, 1 medium, 2 large, 3 huge
+    UI_OPT_RING_SPACING,    // 0 evenly, 1 at random gaps round the even one
     UI_OPT_TEMP_SENSORS,    // 0 CPU and GPU, 1 all four, 2 CPU alone
     UI_OPT_TEMP_UNITS,      // 0 Celsius, 1 Fahrenheit
     UI_OPT_DISC_NAME,       // the disc's name beside it: 0 hidden, 1 shown
@@ -231,6 +242,7 @@ struct UiHomeLayout
     int floor;     // NXE's floor over the background: 0 none, 1 grey, 2 dark, 3 the theme's
     float floorHeight; // where its horizon is, % down the screen
     float dim;     // how much the background is darkened, %
+    char image[96]; // the image widget's file, in game:\\Images; "" for none
     float padSide;  // % of the title-safe inset, left and right
     float padEdge;  // and top and bottom
 };

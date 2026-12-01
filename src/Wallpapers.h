@@ -32,6 +32,7 @@ enum WallpaperCategory
     WALLPAPER_DEVICES,
     WALLPAPER_EVENTS,
     WALLPAPER_YOURS,  // your own images, from Omni360's Backgrounds folder
+    WALLPAPER_THEME,  // the theme in use's, from its folder's Wallpapers
     WALLPAPER_CATEGORY_COUNT
 };
 
@@ -97,12 +98,25 @@ int ListOwnBackgrounds(char (*names)[OWN_BACKGROUND_NAME], int max);
 // Makes one Home's wallpaper, as picking one from xbox.com does: copied in,
 // titled with its name. False if it couldn't be read or written.
 bool UseOwnBackground(const char *name);
+// Any picture, by its path, as Home's wallpaper, with a title to show.
+bool UseWallpaperFile(const char *path, const char *title);
+// Home's wallpaper copied into folder, as wallpaper.jpg or .png - that name
+// in fileName. False if there's none.
+bool CopyHomeWallpaper(const char *folder, char *fileName, size_t size);
 
 // Your own images are in the list as WALLPAPER_YOURS, after xbox.com's. The
 // folder's looked in again when the picker opens: true if what's in it
 // changed, when the previews from OwnWallpapersStart() on are stale.
 bool RefreshOwnWallpapers();
+
+// The image widget's pictures: Omni360's Images folder (/Game/Images over
+// FTP), PNG or JPEG, A to Z. The folder's made if it isn't there.
+int ListWidgetImages(char (*names)[OWN_BACKGROUND_NAME], int max);
 int OwnWallpapersStart();
+
+// The theme in use's folder (game:\\Themes\\<name>), whose Wallpapers
+// folder fills the picker's Theme tab; "" for a built-in theme.
+void SetThemeWallpaperFolder(const char *folder);
 
 struct WallpaperArt
 {

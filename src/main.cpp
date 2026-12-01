@@ -743,10 +743,11 @@ static void ApplyCarouselLook()
 // (across and down, as percentages) or "home-clock: hidden".
 static const char *const kHomePartKeys[UI_HOME_PART_COUNT] = { "home-profile: ", "home-pages: ", "home-clock: ",
                                                                "home-hints: ",   "home-name: ",  "home-temp: ",
-                                                               "home-disc: ",    "home-downloads: ", "home-storage: " };
+                                                               "home-disc: ",    "home-downloads: ", "home-storage: ",
+                                                               "home-image: " };
 static const char *const kHomePartNames[UI_HOME_PART_COUNT] = { "Profile",   "Page buttons", "Clock", "Button hints",
                                                                 "Game name", "Temperature",  "Disc",  "Downloads",
-                                                                "Storage" };
+                                                                "Storage",   "Image" };
 
 // Each widget's options: what a panel row says, its settings.txt key, and
 // its choices - saved as the choice's words, lower case, dashes for spaces.
@@ -768,8 +769,17 @@ static const char *const kOptUnits[] = { "Celsius", "Fahrenheit" };
 static const char *const kOptCover[] = { "Hidden", "Small", "Large" };
 static const char *const kOptNameSize[] = { "Medium", "Large", "Huge" };
 static const char *const kOptAlign[] = { "Left", "Centre", "Right" };
+static const char *const kOptNameWidth[] = { "Auto", "Narrow", "Medium", "Wide", "Full" };
+static const char *const kOptNameLines[] = { "Auto", "1", "2", "3" };
 static const char *const kOptIdle[] = { "Hide", "Say so" };
 static const char *const kOptStorageStyle[] = { "Ring", "Bar" };
+static const char *const kOptImageSize[] = { "Small", "Medium", "Large" };
+static const char *const kOptPulse[] = { "Off", "Rings", "Glow" };
+static const char *const kOptRingSeconds[] = { "1 s", "2 s", "3 s", "4 s", "5 s", "6 s" };
+static const char *const kOptRingCount[] = { "1", "2", "3", "4", "5", "6", "7", "8",
+                                             "9", "10", "11", "12", "13", "14", "15", "16" };
+static const char *const kOptRingSpacing[] = { "Even", "Random" };
+static const char *const kOptRingSize[] = { "Small", "Medium", "Large", "Huge" };
 // The screen's art choices: the theme's first, then each style - in
 // BUTTON_STYLE_* order for the buttons.
 static const char *const kArtButtons[] = { "Theme", "Jewel", "Flat", "Original Xbox" };
@@ -793,6 +803,8 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_NAME, UI_OPT_NAME_COVER, "Cover", "home-name-cover: ", kOptCover, 3 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_SIZE, "Name size", "home-name-size: ", kOptNameSize, 3 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_ALIGN, "Alignment", "home-name-align: ", kOptAlign, 3 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_WIDTH, "Width", "home-name-width: ", kOptNameWidth, 5 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_LINES, "Lines", "home-name-lines: ", kOptNameLines, 4 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_GENRE, "Genre", "home-name-genre: ", kOptShown, 2 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_YEAR, "Year", "home-name-year: ", kOptShown, 2 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_RATING, "Rating", "home-name-rating: ", kOptShown, 2 },
@@ -804,6 +816,12 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_STYLE, "Style", "home-storage-style: ", kOptStorageStyle, 2 },
     { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_NAME, "Drive name", "home-storage-name: ", kOptShown, 2 },
     { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_TOTAL, "Drive size", "home-storage-total: ", kOptShown, 2 },
+    { UI_HOME_PART_IMAGE, UI_OPT_IMAGE_SIZE, "Size", "home-image-size: ", kOptImageSize, 3 },
+    { UI_HOME_PART_IMAGE, UI_OPT_IMAGE_PULSE, "Pulse", "home-image-pulse: ", kOptPulse, 3 },
+    { UI_HOME_PART_IMAGE, UI_OPT_RING_DURATION, "Ring duration", "home-image-ring-duration: ", kOptRingSeconds, 6 },
+    { UI_HOME_PART_IMAGE, UI_OPT_RING_COUNT, "Rings", "home-image-rings: ", kOptRingCount, 16 },
+    { UI_HOME_PART_IMAGE, UI_OPT_RING_SIZE, "Ring size", "home-image-ring-size: ", kOptRingSize, 4 },
+    { UI_HOME_PART_IMAGE, UI_OPT_RING_SPACING, "Spacing", "home-image-ring-spacing: ", kOptRingSpacing, 2 },
     { UI_HOME_PART_TEMP, UI_OPT_TEMP_SENSORS, "Show", "home-temp-show: ", kOptSensors, 3 },
     { UI_HOME_PART_TEMP, UI_OPT_TEMP_UNITS, "Units", "home-temp-units: ", kOptUnits, 2 },
     { UI_HOME_PART_DISC, UI_OPT_DISC_NAME, "Disc name", "home-disc-name: ", kOptShown, 2 },
@@ -884,6 +902,7 @@ static void ApplyHomeLayout()
     }
     ReadCarouselNumber("home-pad-side: ", &lay.padSide);
     ReadCarouselNumber("home-pad-edge: ", &lay.padEdge);
+    GetSettingsShort("home-image-file: ", lay.image, sizeof(lay.image));
     {
         static const char *const buttons[] = { "theme", "jewel", "flat", "original-xbox" };
         static const char *const icons[] = { "theme", "outline", "filled", "original-xbox" };
@@ -5217,6 +5236,7 @@ static void SaveTuner()
         ok = SetSettingsValue(kHomeOptions[i].key, word) && ok;
     }
     ok = SaveCustomColors() && ok;
+    ok = SetSettingsValue("home-image-file: ", lay.image) && ok;
 
     if (!ok)
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
@@ -5376,7 +5396,6 @@ enum EditScreenRow
     EDIT_S_BUTTONS,   // the controller buttons' style
     EDIT_S_ICONS,     // the page icons'
     EDIT_S_SOUNDS,    // the sounds'
-    EDIT_S_COLORS,    // colours of your own, on or off
     EDIT_S_BG_HUE,    // the background's hue, saturation, brightness
     EDIT_S_BG_SAT,
     EDIT_S_BG_BRIGHT,
@@ -5412,6 +5431,8 @@ static UiHomeLayout g_editLayout0;
 static int g_editPreset0 = 0, g_editTiles0 = 0, g_editView0 = 0, g_editBackground0 = 0;
 static bool g_editBanner0 = true;
 static UiCustomColors g_editColors0;
+static int g_editTheme0 = 0;
+static char g_editAccent0[24] = ""; // as settings.txt had it: "" for the theme's own
 
 
 static int EditPanelRows()
@@ -5421,8 +5442,12 @@ static int EditPanelRows()
     if (g_editPanel == UI_WIDGET_CAROUSEL)
         return TUNER_SAVE - TUNER_VIEW; // the debug panel's rows, from Start from
     int list[HOME_OPTION_COUNT];
-    return HomeOptionsFor(g_editPanel, list) + 1; // and Reset to default
+    return HomeOptionsFor(g_editPanel, list) + 1 + (g_editPanel == UI_HOME_PART_IMAGE ? 1 : 0); // Image, Reset
 }
+
+// The image widget's pictures, as its panel last listed them.
+static char g_widgetImages[64][OWN_BACKGROUND_NAME];
+static int g_widgetImageCount = 0;
 
 // Whether a widget has options to open.
 static bool EditHasOptions(int widget)
@@ -5529,11 +5554,9 @@ static void PublishEdit()
             if (!cc.on)
                 UiCustomColorsFromTheme(&cc), cc.on = false;
             static const char *const texts[] = { "Auto", "Light", "Dark" };
-            TunerToggle(rows[EDIT_S_COLORS], "Custom colours", cc.on);
-            rows[EDIT_S_COLORS].section = "Colours";
-            rows[EDIT_S_COLORS].help = "Pick your own background, surfaces, text and accent. Off uses the theme's.";
             TunerNumber(rows[EDIT_S_BG_HUE], "Background hue", cc.bgH, "", 0.0f, 360.0f);
             rows[EDIT_S_BG_HUE].help = "The background's colour around the wheel: red, yellow, green, blue, purple.";
+            rows[EDIT_S_BG_HUE].section = "Colours";
             TunerNumber(rows[EDIT_S_BG_SAT], "Background colourfulness", cc.bgS, "%", 0.0f, 100.0f);
             rows[EDIT_S_BG_SAT].help = "From grey (0%) to the full colour (100%).";
             TunerNumber(rows[EDIT_S_BG_BRIGHT], "Background brightness", cc.bgV, "%", 0.0f, 100.0f);
@@ -5587,9 +5610,20 @@ static void PublishEdit()
         else
             TunerText(rows[k], def.label, def.choices[lay.opt[def.opt]]);
     }
-    TunerButton(rows[n], "Reset to default", "");
-    rows[n].help = "Put this widget's options back as they were at first.";
-    UiSetCarouselTuner(rows, n + 1, g_editRow, onLeft, kHomePartNames[g_editPanel], NULL);
+    int extra = 0;
+    if (g_editPanel == UI_HOME_PART_IMAGE)
+    {
+        // Which picture: the Images folder's, looked at again as the panel shows.
+        g_widgetImageCount = ListWidgetImages(g_widgetImages, 64);
+        TunerText(rows[n], "Image", lay.image[0] != '\0' ? lay.image : "None");
+        rows[n].help = g_widgetImageCount > 0
+                           ? "Pick a picture from Omni360's Images folder."
+                           : "Put PNG or JPG pictures in Omni360's Images folder - over FTP, /Game/Images - to pick them here.";
+        extra = 1;
+    }
+    TunerButton(rows[n + extra], "Reset to default", "");
+    rows[n + extra].help = "Put this widget's options back as they were at first.";
+    UiSetCarouselTuner(rows, n + extra + 1, g_editRow, onLeft, kHomePartNames[g_editPanel], NULL);
 }
 
 static void OpenHomeEdit()
@@ -5608,6 +5642,8 @@ static void OpenHomeEdit()
     g_editBackground0 = HomeBackgroundSetting();
     g_editBanner0 = CaseBannerSetting();
     UiGetCustomColors(&g_editColors0);
+    g_editTheme0 = ThemeSetting();
+    GetSettingsShort(ACCENT_KEY, g_editAccent0, sizeof(g_editAccent0));
     PublishEdit();
 }
 
@@ -5628,11 +5664,419 @@ static void CloseHomeEdit(bool keep)
             StepHomeBackground(g_editBackground0 - HomeBackgroundSetting());
         if (CaseBannerSetting() != g_editBanner0)
             ToggleCaseBanner();
+        if (ThemeSetting() != g_editTheme0)
+            SetSettingsValue(THEME_KEY, kThemeNames[g_editTheme0]);
+        SetSettingsValue(ACCENT_KEY, g_editAccent0);
         UiSetCustomColors(g_editColors0);
+        UiSetTheme(ThemeSetting(), AccentSetting());
     }
     g_editOpen = false;
     g_editPanel = EDIT_PANEL_NONE;
     PublishEdit();
+}
+
+// ---------------------------------------------------------------------------
+// Themes
+// ---------------------------------------------------------------------------
+//
+// A theme is a whole look: its colours, its carousel, where its widgets are
+// and how they look, its background - every setting Edit Home changes. It's
+// a folder, game:\Themes\<name>, holding theme.txt - those settings as
+// settings.txt has them, after a name, an author and a version - and the
+// pictures it uses: its wallpaper, and its image widget's picture. Series,
+// Xbox 360, Original Xbox and Light are built in. Using one puts its
+// settings in place of the look's in settings.txt - any it leaves out going
+// back to the default - and its pictures where Home looks for them; Edit
+// Home then changes it from there, and can save the look as a theme of its
+// own.
+
+#define THEMES_DIR "game:\\Themes"
+#define THEME_NAME_KEY "theme-name: " // the theme in use, by name
+#define THEME_FOLDER_KEY "theme-folder: " // its folder in Themes; unset for a built-in
+static bool SignedInGamertag(char *out, size_t outSize);
+#define MAX_THEMES 32
+
+// Whether a settings line is part of the look: what a theme sets.
+static bool IsLookSetting(const char *line)
+{
+    if (strncmp(line, "home-view: ", 11) == 0)
+        return false; // what Home's row shows is yours, not the theme's
+    static const char *const kPrefixes[] = { "theme: ", "accent: ", "carousel-", "home-", "colors", "tile-style: ",
+                                             "case-banner: ", THEME_NAME_KEY, THEME_FOLDER_KEY };
+    for (int i = 0; i < (int)(sizeof(kPrefixes) / sizeof(kPrefixes[0])); ++i)
+        if (strncmp(line, kPrefixes[i], strlen(kPrefixes[i])) == 0)
+            return true;
+    return false;
+}
+
+// The theme's own name and folder: settings.txt's, never in a theme.txt.
+static bool IsThemeOwnKey(const char *line)
+{
+    return strncmp(line, THEME_NAME_KEY, strlen(THEME_NAME_KEY)) == 0 ||
+           strncmp(line, THEME_FOLDER_KEY, strlen(THEME_FOLDER_KEY)) == 0;
+}
+
+// Tells the wallpapers which theme folder's Wallpapers to list.
+static void PublishThemeFolder()
+{
+    char name[64];
+    GetSettingsShort(THEME_FOLDER_KEY, name, sizeof(name));
+    char folder[128] = "";
+    if (name[0] != '\0')
+    {
+        _snprintf(folder, sizeof(folder), THEMES_DIR "\\%s", name);
+        folder[sizeof(folder) - 1] = '\0';
+    }
+    SetThemeWallpaperFolder(folder);
+}
+
+struct ThemeEntry
+{
+    char name[64];
+    char author[64];
+    char folder[64]; // under THEMES_DIR; "" for a built-in
+    int builtIn;     // UI_THEME_* for one; -1 for a folder's
+};
+
+static const char *const kBuiltInThemeNames[UI_THEME_COUNT] = { "Series", "Xbox 360", "Original Xbox", "Light" };
+
+static bool ReadFileText(const char *path, std::string &out, size_t most)
+{
+    FILE *f = fopen(path, "rb");
+    if (f == NULL)
+        return false;
+    char chunk[4096];
+    size_t got;
+    out.clear();
+    while ((got = fread(chunk, 1, sizeof(chunk), f)) > 0 && out.size() < most)
+        out.append(chunk, got);
+    fclose(f);
+    return true;
+}
+
+static bool CopyWholeFile(const char *from, const char *to)
+{
+    std::string bytes;
+    if (!ReadFileText(from, bytes, 16 * 1024 * 1024))
+        return false;
+    FILE *f = fopen(to, "wb");
+    if (f == NULL)
+        return false;
+    bool ok = fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
+    ok = (fclose(f) == 0) && ok;
+    return ok;
+}
+
+// A theme.txt's value for key, "" if it hasn't one.
+static void ThemeValue(const std::string &text, const char *key, char *out, size_t size)
+{
+    out[0] = '\0';
+    const size_t keyLen = strlen(key);
+    size_t at = 0;
+    while (at < text.size())
+    {
+        size_t end = text.find('\n', at);
+        if (end == std::string::npos)
+            end = text.size();
+        if (text.compare(at, keyLen, key) == 0)
+        {
+            std::string value = text.substr(at + keyLen, end - at - keyLen);
+            while (!value.empty() && (value[value.size() - 1] == '\r' || value[value.size() - 1] == ' '))
+                value.erase(value.size() - 1);
+            _snprintf(out, size, "%s", value.c_str());
+            out[size - 1] = '\0';
+            return;
+        }
+        at = end + 1;
+    }
+}
+
+// The built-in themes, then the Themes folder's, A to Z.
+static int ListThemes(ThemeEntry *out, int max)
+{
+    int count = 0;
+    for (int i = 0; i < UI_THEME_COUNT && count < max; ++i)
+    {
+        ThemeEntry &e = out[count++];
+        memset(&e, 0, sizeof(e));
+        _snprintf(e.name, sizeof(e.name), "%s", kBuiltInThemeNames[i]);
+        _snprintf(e.author, sizeof(e.author), "Omni360");
+        e.builtIn = i;
+    }
+    CreateDirectoryA(THEMES_DIR, NULL);
+    WIN32_FIND_DATAA found;
+    HANDLE find = FindFirstFileA(THEMES_DIR "\\*", &found);
+    if (find == INVALID_HANDLE_VALUE)
+        return count;
+    const int firstFolder = count;
+    do
+    {
+        if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 || found.cFileName[0] == '.' || count >= max ||
+            strlen(found.cFileName) >= 64)
+            continue;
+        char path[160];
+        _snprintf(path, sizeof(path), THEMES_DIR "\\%s\\theme.txt", found.cFileName);
+        path[sizeof(path) - 1] = '\0';
+        std::string text;
+        if (!ReadFileText(path, text, 256 * 1024))
+            continue;
+        ThemeEntry e;
+        memset(&e, 0, sizeof(e));
+        e.builtIn = -1;
+        _snprintf(e.folder, sizeof(e.folder), "%s", found.cFileName);
+        ThemeValue(text, "name: ", e.name, sizeof(e.name));
+        if (e.name[0] == '\0')
+            _snprintf(e.name, sizeof(e.name), "%s", found.cFileName);
+        ThemeValue(text, "author: ", e.author, sizeof(e.author));
+        int k = count++;
+        while (k > firstFolder && _stricmp(out[k - 1].name, e.name) > 0)
+        {
+            out[k] = out[k - 1];
+            --k;
+        }
+        out[k] = e;
+    } while (FindNextFileA(find, &found));
+    FindClose(find);
+    return count;
+}
+
+// The look's settings put back as Edit Home and startup read them.
+static void ReloadLook()
+{
+    ReadCustomColors();
+    UiSetTheme(ThemeSetting(), AccentSetting());
+    UiSetHomeBackground(HomeBackgroundSetting());
+    UiSetCarouselStyle(CarouselStyleSetting());
+    ApplyCarouselLook();
+    ApplyHomeLayout();
+    RequestHomeWallpaper();
+}
+
+// Uses a theme: its settings in place of the look's, its pictures where
+// Home looks for them. False if settings.txt couldn't be written.
+static bool UseTheme(const ThemeEntry &theme)
+{
+    std::string look;
+    char folder[160] = "";
+    if (theme.builtIn >= 0)
+    {
+        look = std::string("theme: ") + kThemeNames[theme.builtIn] + "\n";
+    }
+    else
+    {
+        _snprintf(folder, sizeof(folder), THEMES_DIR "\\%s", theme.folder);
+        folder[sizeof(folder) - 1] = '\0';
+        char path[200];
+        _snprintf(path, sizeof(path), "%s\\theme.txt", folder);
+        path[sizeof(path) - 1] = '\0';
+        if (!ReadFileText(path, look, 256 * 1024))
+            return false;
+    }
+
+    // settings.txt without the look's lines, then the theme's - one write.
+    std::string contents;
+    SettingsIn in;
+    if (OpenSettings(in))
+    {
+        char line[512];
+        while (SettingsGets(line, sizeof(line), &in))
+            if (line[0] == '#' || !IsLookSetting(line))
+                contents += line;
+        if (!contents.empty() && contents[contents.size() - 1] != '\n')
+            contents += "\n";
+    }
+    size_t at = 0;
+    while (at < look.size())
+    {
+        size_t end = look.find('\n', at);
+        if (end == std::string::npos)
+            end = look.size();
+        std::string line = look.substr(at, end - at);
+        while (!line.empty() && line[line.size() - 1] == '\r')
+            line.erase(line.size() - 1);
+        if (!line.empty() && IsLookSetting(line.c_str()) && !IsThemeOwnKey(line.c_str()))
+            contents += line + "\n";
+        at = end + 1;
+    }
+    contents += std::string(THEME_NAME_KEY) + theme.name + "\n";
+    if (theme.builtIn < 0)
+        contents += std::string(THEME_FOLDER_KEY) + theme.folder + "\n";
+    SetThemeWallpaperFolder(folder);
+
+    FILE *out = fopen(SETTINGS_TEMP_FILE, "w");
+    if (out == NULL)
+        return false;
+    bool ok = fwrite(contents.data(), 1, contents.size(), out) == contents.size();
+    ok = (fclose(out) == 0) && ok;
+    if (!ok)
+    {
+        remove(SETTINGS_TEMP_FILE);
+        return false;
+    }
+    remove(SETTINGS_FILE);
+    ok = rename(SETTINGS_TEMP_FILE, SETTINGS_FILE) == 0;
+    ForgetSettingsCache();
+
+    // Its pictures: the wallpaper as Home's, the image widget's into Images.
+    if (theme.builtIn < 0)
+    {
+        char file[96], from[260];
+        ThemeValue(look, "wallpaper: ", file, sizeof(file));
+        if (file[0] != '\0')
+        {
+            _snprintf(from, sizeof(from), "%s\\%s", folder, file);
+            from[sizeof(from) - 1] = '\0';
+            UseWallpaperFile(from, theme.name);
+        }
+        ThemeValue(look, "home-image-file: ", file, sizeof(file));
+        if (file[0] != '\0')
+        {
+            char to[200];
+            _snprintf(from, sizeof(from), "%s\\%s", folder, file);
+            from[sizeof(from) - 1] = '\0';
+            _snprintf(to, sizeof(to), "game:\\Images\\%s", file);
+            to[sizeof(to) - 1] = '\0';
+            CreateDirectoryA("game:\\Images", NULL);
+            CopyWholeFile(from, to);
+        }
+    }
+    ReloadLook();
+    dprintf("[themes] using \"%s\"\n", theme.name);
+    return ok;
+}
+
+// The theme in use, by name: the one last used or saved, or the built-in
+// one the look's based on.
+static void ThemeInUse(char *out, size_t size)
+{
+    GetSettingsShort(THEME_NAME_KEY, out, size);
+    if (out[0] == '\0')
+        _snprintf(out, size, "%s", kBuiltInThemeNames[ThemeSetting()]);
+    out[size - 1] = '\0';
+}
+
+// Saves the look - as Edit Home has it now, saved first - as a theme of its
+// own: asks its name, and makes its folder with its settings and pictures.
+static bool SaveLookAsTheme()
+{
+    char current[64];
+    ThemeInUse(current, sizeof(current));
+    WCHAR suggested[64];
+    Utf8ToWideText(current, suggested, 64);
+    std::string typed;
+    if (OpenKeyboardToString(XUSER_INDEX_ANY, &typed, TrW(STR_THEME_SAVE_AS), TrW(STR_THEME_NAME_HELP), suggested) !=
+        ERROR_SUCCESS)
+        return false;
+    TrimInPlace(typed);
+    if (typed.empty())
+        return false;
+
+    // Its folder: the name, without what a file name can't have.
+    char folderName[48];
+    size_t n = 0;
+    for (size_t i = 0; i < typed.size() && n + 1 < sizeof(folderName); ++i)
+    {
+        const char ch = typed[i];
+        if (strchr("\\/:*?\"<>|", ch) == NULL && (unsigned char)ch >= 32)
+            folderName[n++] = ch;
+    }
+    folderName[n] = '\0';
+    if (n == 0)
+        return false;
+    char folder[160];
+    _snprintf(folder, sizeof(folder), THEMES_DIR "\\%s", folderName);
+    folder[sizeof(folder) - 1] = '\0';
+    CreateDirectoryA(THEMES_DIR, NULL);
+    CreateDirectoryA(folder, NULL);
+
+    SaveTuner(); // what Edit Home has, in settings.txt
+    char author[XUSER_NAME_SIZE] = "";
+    SignedInGamertag(author, sizeof(author));
+    std::string text = "# An Omni360 theme: its look, as settings.txt has it.\n";
+    text += "name: " + typed + "\n";
+    text += std::string("author: ") + author + "\n";
+    text += "version: 1\n";
+    SettingsIn in;
+    if (OpenSettings(in))
+    {
+        char line[512];
+        while (SettingsGets(line, sizeof(line), &in))
+            if (line[0] != '#' && IsLookSetting(line) && !IsThemeOwnKey(line))
+            {
+                text += line;
+                if (text[text.size() - 1] != '\n')
+                    text += "\n";
+            }
+    }
+
+    // Its pictures: Home's wallpaper when the background is it, and the
+    // image widget's.
+    char wallpaper[32];
+    if (HomeBackgroundSetting() == UI_HOME_BG_CUSTOM && CopyHomeWallpaper(folder, wallpaper, sizeof(wallpaper)))
+        text += std::string("wallpaper: ") + wallpaper + "\n";
+    char image[96];
+    GetSettingsShort("home-image-file: ", image, sizeof(image));
+    if (image[0] != '\0')
+    {
+        char from[200], to[200];
+        _snprintf(from, sizeof(from), "game:\\Images\\%s", image);
+        from[sizeof(from) - 1] = '\0';
+        _snprintf(to, sizeof(to), "%s\\%s", folder, image);
+        to[sizeof(to) - 1] = '\0';
+        CopyWholeFile(from, to);
+    }
+
+    char path[200];
+    _snprintf(path, sizeof(path), "%s\\theme.txt", folder);
+    path[sizeof(path) - 1] = '\0';
+    FILE *f = fopen(path, "wb");
+    if (f == NULL)
+        return false;
+    bool ok = fwrite(text.data(), 1, text.size(), f) == text.size();
+    ok = (fclose(f) == 0) && ok;
+    if (ok)
+    {
+        SetSettingsValue(THEME_NAME_KEY, typed.c_str());
+        SetSettingsValue(THEME_FOLDER_KEY, folderName);
+        char more[200];
+        _snprintf(more, sizeof(more), "%s\\Wallpapers", folder);
+        more[sizeof(more) - 1] = '\0';
+        CreateDirectoryA(more, NULL);
+        SetThemeWallpaperFolder(folder);
+        ShowShellToast(Tr(STR_THEME_SAVED), typed.c_str(), UI_TOAST_SUCCESS);
+        dprintf("[themes] saved the look as \"%s\"\n", typed.c_str());
+    }
+    return ok;
+}
+
+// Personalize's Theme: every theme, picked from a list, used after asking.
+static void PickTheme()
+{
+    static ThemeEntry themes[MAX_THEMES];
+    const int count = ListThemes(themes, MAX_THEMES);
+    char current[64];
+    ThemeInUse(current, sizeof(current));
+    const char *labels[MAX_THEMES];
+    const char *notes[MAX_THEMES];
+    int focus = 0;
+    for (int i = 0; i < count; ++i)
+    {
+        labels[i] = themes[i].name;
+        notes[i] = themes[i].author[0] != '\0' ? themes[i].author : NULL;
+        if (strcmp(themes[i].name, current) == 0)
+            focus = i;
+    }
+    const int picked = ShowAlertListExUI(Tr(STR_THEMES), Tr(STR_THEMES_HELP), labels, notes, count, focus, NULL,
+                                         NULL, false);
+    ResyncUiInput();
+    if (picked < 0 || picked >= count)
+        return;
+    if (!ShowConfirmUI(themes[picked].name, Tr(STR_THEME_USE_HELP), NULL, Tr(STR_THEME_USE)))
+        return;
+    if (!UseTheme(themes[picked]))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+    else
+        ShowShellToast(Tr(STR_THEME_IN_USE), themes[picked].name, UI_TOAST_SUCCESS);
 }
 
 // The nearest widget from the picked one in a direction - the one most
@@ -5786,18 +6230,10 @@ static void EditPanelStep(int step)
             PlayUiSound(UI_SOUND_SELECT); // to hear it
             return;
         }
-        else if (g_editRow >= EDIT_S_COLORS && g_editRow <= EDIT_S_AC_BRIGHT)
+        else if (g_editRow >= EDIT_S_BG_HUE && g_editRow <= EDIT_S_AC_BRIGHT)
         {
             UiCustomColors cc;
             UiGetCustomColors(&cc);
-            if (g_editRow == EDIT_S_COLORS)
-            {
-                if (cc.on)
-                    cc.on = false;
-                else
-                    UiCustomColorsFromTheme(&cc); // on, from the theme's
-            }
-            else
             {
                 if (!cc.on)
                     UiCustomColorsFromTheme(&cc);
@@ -5835,6 +6271,26 @@ static void EditPanelStep(int step)
         {
             const HomeOptionDef &def = kHomeOptions[list[g_editRow]];
             StepChoice(&lay.opt[def.opt], step, def.count);
+        }
+        else if (g_editPanel == UI_HOME_PART_IMAGE && g_editRow == n && g_widgetImageCount > 0)
+        {
+            // The next picture in the folder - or none, past either end.
+            int at = -1;
+            for (int i = 0; i < g_widgetImageCount; ++i)
+                if (strcmp(g_widgetImages[i], lay.image) == 0)
+                    at = i;
+            at += step;
+            if (at < -1)
+                at = g_widgetImageCount - 1;
+            if (at >= g_widgetImageCount)
+                at = -1;
+            if (at < 0)
+                lay.image[0] = '\0';
+            else
+            {
+                strncpy(lay.image, g_widgetImages[at], sizeof(lay.image) - 1);
+                lay.image[sizeof(lay.image) - 1] = '\0';
+            }
         }
     }
     UiSetHomeLayout(lay);
@@ -5889,7 +6345,7 @@ static bool EditPanelPress()
             UiSetCustomColors(cc);
             return true;
         }
-        if (g_editRow < UI_HOME_PART_COUNT || g_editRow == EDIT_S_COLORS)
+        if (g_editRow < UI_HOME_PART_COUNT)
         {
             EditPanelStep(1);
             return true;
@@ -5898,7 +6354,8 @@ static bool EditPanelPress()
     }
     int list[HOME_OPTION_COUNT];
     const int n = HomeOptionsFor(g_editPanel, list);
-    if (g_editRow == n)
+    const int resetRow = n + (g_editPanel == UI_HOME_PART_IMAGE ? 1 : 0);
+    if (g_editRow == resetRow)
     {
         // This widget's options as they were at first.
         UiHomeLayout def;
@@ -5984,9 +6441,17 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
     }
     else if (pressed & XINPUT_GAMEPAD_B)
     {
-        const char *labels[] = { Tr(STR_EDIT_SAVE_CHANGES), Tr(STR_EDIT_DONT_SAVE) };
-        const int picked = ShowAlertListExUI(Tr(STR_EDIT_LEAVE), NULL, labels, NULL, 2, 0, NULL, NULL, false);
-        if (picked >= 0)
+        const char *labels[] = { Tr(STR_EDIT_SAVE_CHANGES), Tr(STR_THEME_SAVE_AS), Tr(STR_EDIT_DONT_SAVE) };
+        const int picked = ShowAlertListExUI(Tr(STR_EDIT_LEAVE), NULL, labels, NULL, 3, 0, NULL, NULL, false);
+        if (picked == 1)
+        {
+            // Saved as it is, then as a theme - cancelling the name keeps
+            // editing.
+            ResyncUiInput();
+            if (SaveLookAsTheme())
+                CloseHomeEdit(true);
+        }
+        else if (picked >= 0)
             CloseHomeEdit(picked == 0);
         ResyncUiInput();
     }
@@ -7120,29 +7585,8 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
     if (page.section == SETTINGS_SECTION_PERSONALIZE)
     {
         {
-            const StringId themeNames[UI_THEME_COUNT] = { STR_THEME_SERIES, STR_THEME_XBOX360, STR_THEME_ORIGINAL,
-                                                          STR_THEME_LIGHT };
-            const StringId accentNames[UI_ACCENT_COUNT] = { STR_ACCENT_GREEN, STR_ACCENT_LIME, STR_ACCENT_BLUE,
-                                                            STR_ACCENT_TEAL, STR_ACCENT_PURPLE, STR_ACCENT_PINK,
-                                                            STR_ACCENT_RED, STR_ACCENT_ORANGE };
-            const int theme = ThemeSetting();
-            const int accent = AccentSetting();
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_THEME));
-            AddSettingsControl(page, SETTINGS_CONTROL_VALUE, Tr(themeNames[theme]), SETTINGS_ROW_THEME,
-                               Tr(STR_THEME_HELP));
-            {
-                SettingsControlView &c = page.rows[page.count - 1].controls[0];
-                c.valueIndex = theme;
-                c.valueCount = UI_THEME_COUNT;
-            }
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_ACCENT_COLOR));
-            AddSettingsControl(page, SETTINGS_CONTROL_VALUE, Tr(accentNames[accent]), SETTINGS_ROW_ACCENT,
-                               Tr(STR_ACCENT_HELP));
-            {
-                SettingsControlView &c = page.rows[page.count - 1].controls[0];
-                c.valueIndex = accent;
-                c.valueCount = UI_ACCENT_COUNT;
-            }
+            // The theme and its accent are in Edit Home, with the colours
+            // that start from them.
 
             const StringId sizeNames[UI_TEXT_SIZE_COUNT] = { STR_TEXT_SIZE_SMALL, STR_TEXT_SIZE_MEDIUM,
                                                              STR_TEXT_SIZE_LARGE };
@@ -7158,6 +7602,15 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
 
             // What the games are drawn as is Home's, in Edit Home; Games + Apps
             // has covers, as the Store does.
+        }
+
+        // The theme: a whole look, picked from a list - Edit Home changes it
+        // from there.
+        {
+            char inUse[64];
+            ThemeInUse(inUse, sizeof(inUse));
+            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_THEME));
+            AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, inUse, SETTINGS_ROW_THEME, Tr(STR_THEMES_HELP));
         }
 
         // Everything about Home itself - its games, its background, what's
@@ -7566,7 +8019,8 @@ static void RunWallpaperPicker()
     static const char *names[1024];
     const char *filterNames[1 + WALLPAPER_CATEGORY_COUNT] = { Tr(STR_WP_ALL),     Tr(STR_WP_GAMES),
                                                               Tr(STR_WP_COMMUNITY), Tr(STR_WP_DEVICES),
-                                                              Tr(STR_WP_EVENTS),    Tr(STR_WP_YOURS) };
+                                                              Tr(STR_WP_EVENTS),    Tr(STR_WP_YOURS),
+                                                              Tr(STR_WP_THEME) };
     const UiHint gridHints[] = {
         { UI_BUTTON_A, TrW(STR_WP_SET_AS), NULL },
         { UI_BUTTON_B, TrW(STR_BUTTON_BACK), NULL },
@@ -7724,6 +8178,7 @@ static void RunWallpaperPicker()
         view.message = state == WALLPAPER_LIST_FAILED  ? Tr(STR_WP_FAILED)
                        : state != WALLPAPER_LIST_READY ? Tr(STR_WP_LOADING)
                        : filter == 1 + WALLPAPER_YOURS ? Tr(STR_WP_YOURS_EMPTY)
+                       : filter == 1 + WALLPAPER_THEME ? Tr(STR_WP_THEME_EMPTY)
                                                        : Tr(STR_WP_EMPTY);
         if (view.filterFocused)
             RenderWallpaperFrame(view, filterHints, 1);
@@ -7778,6 +8233,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     case SETTINGS_ROW_FTP:          ToggleFtp(); break;
     case SETTINGS_ROW_MANAGE_STORAGE: outcome.openStorage = true; break;
     case SETTINGS_ROW_EDIT_HOME:    outcome.editHome = true; break;
+    case SETTINGS_ROW_THEME:        PickTheme(); break;
     case SETTINGS_ROW_HELPER_PAIR:  PairPcHelper(); break;
     case SETTINGS_ROW_HELPER_UNPAIR: UnpairPcHelper(); break;
     case SETTINGS_ROW_HELPER_SCAN:  ScanForPcHelper(); break;
@@ -17295,6 +17751,7 @@ int main()
     StartupStep("language");
 
     ReadCustomColors(); // over the theme, as it's resolved
+    PublishThemeFolder();
     UiSetTheme(ThemeSetting(), AccentSetting());
     UiSetTextSize(TextSizeSetting());
     UiSetTileStyle(UI_TILE_SQUARE); // Games + Apps: covers, as the Store has them - Home has its own
@@ -18838,11 +19295,6 @@ int main()
                 {
                     StepUpdatesAtStart(right ? 1 : -1);
                     shell.settingsStale = true;
-                }
-                else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_THEME)
-                {
-                    StepTheme(right ? 1 : -1);
-                    shell.stale = true;
                 }
                 else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_HOME_BACKGROUND)
                 {
