@@ -266,6 +266,7 @@ struct UiHomeLayout
     float gradColor[3][3];
     int gradMotion;      // UI_GRADIENT_MOTION_*
     float gradSpeed;     // %
+    int themeMotion;     // the theme's own background: 0 still, 1 slowly moving
     char image[96]; // the image widget's file, in game:\\Images; "" for none
     float padSide;  // % of the title-safe inset, left and right
     float padEdge;  // and top and bottom

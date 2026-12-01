@@ -403,12 +403,14 @@ static const char g_strOgWallShader[] =
     "};\n"
     "uniform float4 AmbFrame : register(c1);\n" // y: 1/width, z: 1/height, w: width/height
     "uniform float4 OgLine : register(c2);\n"   // the lines' colour: the accent
+    "uniform float4 OgMove : register(c3);\n"   // x: 1 moving, 0 still
     "float4 OgPixelShader( VS_OUT In ) : COLOR0\n"
     "{\n"
     "    float2 uv = In.Pixel * AmbFrame.yz;\n"
     "    float2 p = float2( ( uv.x - 0.5 ) * AmbFrame.w, uv.y - 0.5 );\n"
     "    float r2 = dot( p, p );\n"
-    "    float2 w = p / ( 1.0 + 0.3 * r2 );\n"
+    "    float rr = sqrt( r2 );\n"
+    "    float2 w = p / ( 1.0 + 0.3 * r2 ) + OgMove.x * AmbFrame.x * float2( 0.004, 0.0015 );\n"
     "    float2 fg = abs( frac( w * 16.0 ) - 0.5 );\n"
     "    float grid = saturate( ( max( fg.x, fg.y ) - 0.465 ) * 28.0 );\n"
     "    float2 q = w * 40.0;\n"
@@ -419,9 +421,10 @@ static const char g_strOgWallShader[] =
     "    float2 ag = abs( g );\n"
     "    float d = max( dot( ag, float2( 0.5, 0.8660254 ) ), ag.x );\n"
     "    float mesh = saturate( ( d - 0.45 ) * 20.0 );\n"
-    "    float edge = saturate( sqrt( r2 ) * 1.25 );\n"
+    "    float edge = saturate( rr * 1.25 );\n"
+    "    float wave = 1.0 + OgMove.x * 0.6 * ( 0.5 + 0.5 * sin( rr * 9.0 - AmbFrame.x * 1.1 ) );\n"
     "    float3 col = float3( 0.02, 0.2, 0.03 ) * ( 0.6 + 0.55 * edge );\n"
-    "    col += OgLine.rgb * ( grid * ( 0.08 + 0.32 * edge ) + mesh * ( 0.04 + 0.1 * edge ) );\n"
+    "    col += OgLine.rgb * wave * ( grid * ( 0.08 + 0.32 * edge ) + mesh * ( 0.04 + 0.1 * edge ) );\n"
     "    col += ( frac( dot( In.Pixel, float2( 0.0637, 0.1051 ) ) ) - 0.5 ) * 0.005;\n"
     "    return float4( col, 1.0 );\n"
     "}\n";
@@ -9950,33 +9953,57 @@ static void DrawGradientWallpaper()
 // The theme's own wallpaper, behind Home when it's picked over the games':
 // Series plain black, Light plain white, the 360's silver gradient with a
 // soft light from above, and the Original Xbox's green grid.
+// With the theme's background set moving: a soft glow of the accent drifting
+// slowly over it, on a long loop that never quite repeats.
+static void DrawThemeGlow(float t, float alpha)
+{
+    const float w = g_M.screenW, h = g_M.screenH;
+    const float gw = w * 0.55f, gh = h * 0.7f;
+    const float cx = w * (0.5f + 0.32f * sinf(t * 0.071f)), cy = h * (0.45f + 0.22f * sinf(t * 0.053f + 1.3f));
+    const float a = alpha * (0.75f + 0.25f * sinf(t * 0.11f));
+    ShadowRound(cx - gw * 0.5f, cy - gh * 0.5f, gw, gh, gh * 0.5f, S(300.0f), WithAlpha(g_theme.accent, a));
+}
+
 static void DrawThemeWallpaper()
 {
     const float w = g_M.screenW, h = g_M.screenH;
+    const bool moving = HomeLayoutNow().themeMotion != 0;
+    static double startedAt = 0.0;
+    if (startedAt == 0.0)
+        startedAt = TimerMs();
+    const float t = (float)fmod((TimerMs() - startedAt) * 0.001, 100000.0);
     if (g_custom.on)
     {
         // Your colours: the background, lighter towards the top, as the
         // pages' wash is.
         FillRoundGradient(0.0f, 0.0f, w, h, 0.0f, COL_BG_TOP, COL_BG_BOTTOM, true);
+        if (moving)
+            DrawThemeGlow(t, 0.45f);
         return;
     }
     switch (g_theme.id)
     {
     case UI_THEME_XBOX360:
+    {
+        // Moving, the light from above sways from side to side and brightens
+        // and fades a little.
         FillRoundGradient(0.0f, 0.0f, w, h, 0.0f, 0xFFF3F4F5, 0xFFA9AFB5, true);
-        ShadowRound(w * 0.18f, -h * 0.35f, w * 0.64f, h * 0.62f, h * 0.31f, S(260.0f), 0x99FFFFFF);
+        const float sway = moving ? w * 0.14f * sinf(t * 0.13f) : 0.0f;
+        const float light = moving ? 0.6f + 0.25f * sinf(t * 0.21f + 0.7f) : 0.6f;
+        ShadowRound(w * 0.18f + sway, -h * 0.35f, w * 0.64f, h * 0.62f, h * 0.31f, S(260.0f),
+                    WithAlpha(0xFFFFFFFF, light));
         break;
+    }
     case UI_THEME_ORIGINAL:
         if (g_pOgWallPixelShader != NULL && g_ambientReady)
         {
-            static double startedAt = 0.0;
-            if (startedAt == 0.0)
-                startedAt = TimerMs();
-            float frame[4] = {(float)((TimerMs() - startedAt) * 0.001), 1.0f / w, 1.0f / h, w / h};
+            float frame[4] = {t, 1.0f / w, 1.0f / h, w / h};
             float lines[4];
             ColorToFloat4(g_theme.accent, lines);
+            float move[4] = {moving ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
             g_pd3dDevice->SetPixelShaderConstantF(1, frame, 1);
             g_pd3dDevice->SetPixelShaderConstantF(2, lines, 1);
+            g_pd3dDevice->SetPixelShaderConstantF(3, move, 1);
             DrawFullScreenShader(g_pOgWallPixelShader);
         }
         else
@@ -9984,9 +10011,13 @@ static void DrawThemeWallpaper()
         break;
     case UI_THEME_LIGHT:
         DrawRect(0.0f, 0.0f, w, h, 0xFFF4F4F4);
+        if (moving)
+            DrawThemeGlow(t, 0.35f);
         break;
     default:
         DrawRect(0.0f, 0.0f, w, h, 0xFF000000);
+        if (moving)
+            DrawThemeGlow(t, 0.6f);
         break;
     }
 }

@@ -792,6 +792,8 @@ static const char *const kGradientShapeKeys[UI_GRADIENT_SHAPE_COUNT] = { "linear
 static const char *const kGradientShapeNames[UI_GRADIENT_SHAPE_COUNT] = { "Straight", "Round" };
 static const char *const kGradientMotionKeys[UI_GRADIENT_MOTION_COUNT] = { "still", "flow", "turn", "breathe" };
 static const char *const kGradientMotionNames[UI_GRADIENT_MOTION_COUNT] = { "Still", "Flow", "Turn", "Breathe" };
+static const char *const kThemeMotionKeys[2] = { "still", "moving" };
+static const char *const kThemeMotionNames[2] = { "Still", "Moving" };
 static const char *const kGradientColorKeys[3] = { "home-gradient-1: ", "home-gradient-2: ", "home-gradient-3: " };
 static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_LAYOUT, "Layout", "home-profile-layout: ", kOptProfileLayout, 2 },
@@ -937,6 +939,7 @@ static void ApplyHomeLayout()
         }
         ReadCarouselChoice("home-gradient-motion: ", kGradientMotionKeys, UI_GRADIENT_MOTION_COUNT, &lay.gradMotion);
         ReadCarouselNumber("home-gradient-speed: ", &lay.gradSpeed);
+        ReadCarouselChoice("home-theme-motion: ", kThemeMotionKeys, 2, &lay.themeMotion);
     }
     for (int i = 0; i < HOME_OPTION_COUNT; ++i)
     {
@@ -5268,6 +5271,7 @@ static void SaveTuner()
         _snprintf(number, sizeof(number), "%d", (int)floorf(lay.gradSpeed + 0.5f));
         number[sizeof(number) - 1] = '\0';
         ok = SetSettingsValue("home-gradient-speed: ", number) && ok;
+        ok = SetSettingsValue("home-theme-motion: ", kThemeMotionKeys[lay.themeMotion ? 1 : 0]) && ok;
     }
     for (int i = 0; i < HOME_OPTION_COUNT; ++i)
     {
@@ -5433,6 +5437,7 @@ enum EditScreenRow
     EDIT_S_PART,      // a widget's shown or hidden, one row each from here
     EDIT_S_BACKGROUND = EDIT_S_PART + UI_HOME_PART_COUNT, // the game's art, the theme's, or a wallpaper
     EDIT_S_WALLPAPER, // the wallpaper picked: A picks another
+    EDIT_S_THEME_MOTION, // the theme's own background: still or moving
     EDIT_S_DIM,       // the background darkened
     EDIT_S_FLOOR,     // NXE's floor over it
     EDIT_S_FLOOR_HEIGHT,
@@ -5580,6 +5585,8 @@ static void PublishEdit()
         HomeWallpaperTitle(wallpaper, sizeof(wallpaper));
         TunerButton(rows[EDIT_S_WALLPAPER], "Wallpaper", wallpaper[0] != '\0' ? wallpaper : Tr(STR_WP_NONE));
         rows[EDIT_S_WALLPAPER].help = "Pick a wallpaper from xbox.com, or one of your own images.";
+        TunerText(rows[EDIT_S_THEME_MOTION], "Theme background", kThemeMotionNames[lay.themeMotion ? 1 : 0]);
+        rows[EDIT_S_THEME_MOTION].help = "The theme's own background, still or slowly moving.";
         TunerNumber(rows[EDIT_S_DIM], "Dim background", lay.dim, "%", 0.0f, 90.0f);
         rows[EDIT_S_DIM].help = "Darken the background, so what's over it reads better.";
         TunerText(rows[EDIT_S_FLOOR], "NXE floor", kArtFloor[lay.floor]);
@@ -6304,6 +6311,8 @@ static void EditPanelStep(int step)
             StepChoice(&lay.floor, step, 4);
         else if (g_editRow == EDIT_S_FLOOR_HEIGHT)
             StepNumber(&lay.floorHeight, 1.0f * step);
+        else if (g_editRow == EDIT_S_THEME_MOTION)
+            lay.themeMotion = lay.themeMotion ? 0 : 1;
         else if (g_editRow == EDIT_S_GRAD_SHAPE)
             StepChoice(&lay.gradShape, step, UI_GRADIENT_SHAPE_COUNT);
         else if (g_editRow == EDIT_S_GRAD_ANGLE)
@@ -6445,6 +6454,7 @@ static bool EditPanelPress()
             memcpy(lay.gradColor, def.gradColor, sizeof(lay.gradColor));
             lay.gradMotion = def.gradMotion;
             lay.gradSpeed = def.gradSpeed;
+            lay.themeMotion = def.themeMotion;
             UiSetHomeLayout(lay);
             UiCustomColors cc;
             UiGetCustomColors(&cc);
