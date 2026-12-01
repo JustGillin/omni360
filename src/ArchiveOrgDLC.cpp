@@ -1621,9 +1621,53 @@ static int DownloadFileRange(const std::string &fileUrl0, unsigned long long fro
     int fruitless = 0;
     int httpStatus = 206;
 
-    for (int attempt = 1; staged < length && attempt <= MAX_TOTAL && fruitless < MAX_FRUITLESS; ++attempt)
+    // Out of tries with no server answering at all - DNS silent, nothing
+    // connecting - means the network itself is gone, as a Wi-Fi drop does
+    // for a minute or two (issue #26). Then it keeps trying every
+    // OFFLINE_RETRY_MS for up to OFFLINE_WAIT_MS instead of giving up.
+    const DWORD OFFLINE_WAIT_MS = 10 * 60 * 1000;
+    const DWORD OFFLINE_RETRY_MS = 10000;
+    bool noAnswer = false;
+    DWORD offlineSince = 0;
+
+    for (int attempt = 1; staged < length; ++attempt)
     {
-        if (attempt > 1)
+        if (fruitless >= MAX_FRUITLESS || attempt > MAX_TOTAL)
+        {
+            if (!noAnswer)
+                break;
+            if (offlineSince == 0)
+            {
+                offlineSince = GetTickCount();
+                printFunction("  No server is answering - waiting for the network to come back\n");
+            }
+            else if (GetTickCount() - offlineSince > OFFLINE_WAIT_MS)
+            {
+                printFunction("  The network didn't come back in %lu minutes\n", OFFLINE_WAIT_MS / 60000);
+                break;
+            }
+        }
+
+        if (offlineSince != 0)
+        {
+            // A short sleep at a time, asking the queue each time, so a
+            // cancel or pause still lands while it waits.
+            bool stop = false;
+            for (DWORD waited = 0; waited < OFFLINE_RETRY_MS && !stop; waited += 500)
+            {
+                Sleep(500);
+                if (progressFn != NULL && !progressFn(staged, reportTotal, 0, 0))
+                    stop = true;
+            }
+            if (stop)
+            {
+                httpStatus = HTTP_STATUS_CANCELLED;
+                break;
+            }
+            printFunction("  Trying again after %lu s without a network, at %I64u of %I64u bytes\n",
+                          (GetTickCount() - offlineSince) / 1000, staged, length);
+        }
+        else if (attempt > 1)
         {
             printFunction("  Resuming at %I64u of %I64u bytes (attempt %d)\n", staged, length, attempt);
             Sleep(2000);
@@ -1647,8 +1691,17 @@ static int DownloadFileRange(const std::string &fileUrl0, unsigned long long fro
             else if (status != 206 && status != 200)
             {
                 httpStatus = status;
-                if (status == 401 || status == 403 || status == 404)
+                if (status == 401 || status == 403 || status == 404 || status == HTTP_STATUS_CANCELLED)
                     break;
+                noAnswer = status <= 0;
+                if (offlineSince != 0 && !noAnswer)
+                {
+                    // Something answered, if not well: no longer a network
+                    // that's gone, so the usual count from here.
+                    printFunction("  The network is back after %lu s\n", (GetTickCount() - offlineSince) / 1000);
+                    offlineSince = 0;
+                    fruitless = 0;
+                }
                 fruitless++;
                 continue;
             }
@@ -1688,6 +1741,14 @@ static int DownloadFileRange(const std::string &fileUrl0, unsigned long long fro
             fruitless = 0;
         else
             fruitless++;
+
+        noAnswer = staged == before && httpStatus <= 0;
+        if (offlineSince != 0 && !noAnswer)
+        {
+            printFunction("  The network is back after %lu s\n", (GetTickCount() - offlineSince) / 1000);
+            offlineSince = 0;
+            fruitless = 0;
+        }
 
         if (DriveFreeSpace(destPath, &freeSpace) && staged < length &&
             freeSpace < (length - staged) + alsoNeeds + DISK_SPACE_MARGIN)
