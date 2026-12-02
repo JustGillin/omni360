@@ -1882,8 +1882,11 @@ void UiSetHomeLayout(const UiHomeLayout &layout)
         UiHomeTile &tile = g_homeLayout.tiles[t];
         if (tile.look < 0 || tile.look >= UI_TILE_LOOK_COUNT) tile.look = UI_TILE_LOOK_SERIES;
         if (tile.shape < 0 || tile.shape >= UI_TILE_SHAPE_COUNT) tile.shape = UI_TILE_SHAPE_1_1;
-        if (tile.rows < UI_TILE_ROWS_MIN) tile.rows = UI_TILE_ROWS_MIN;
-        if (tile.rows > UI_TILE_ROWS_MAX) tile.rows = UI_TILE_ROWS_MAX;
+        bool knownAcross = false;
+        for (int a = 0; a < UI_TILE_ACROSS_COUNT; ++a)
+            knownAcross = knownAcross || tile.across == kUiTileAcross[a];
+        if (!knownAcross && tile.oldRows <= 0)
+            tile.across = 6;
         if (tile.kind < 0 || tile.kind >= UI_TILE_KIND_COUNT) tile.kind = UI_TILE_KIND_ACTION;
         if (tile.color < 0 || tile.color >= UI_TILE_COLOR_COUNT) tile.color = UI_TILE_COLOR_ACCENT;
         if (tile.col < 0) tile.col = 0;
@@ -11359,16 +11362,75 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
 // Home's tiles
 // ---------------------------------------------------------------------------
 //
-// On a grid of square cells, UI_HOME_GRID_ROWS to the screen's height,
-// counted from the padding's top left. A tile is `rows` cells tall and its
-// shape's share of that wide, rounded to whole cells so tiles of any shape
-// line up; a sliver between cells keeps them apart.
+// The grid: 60 columns across the room inside the padding, with gaps; rows
+// stepped so a square tile six across is 13 rows. See UiHomeGrid.
 
 typedef char UiIconsMatch[(UI_NAVICON_COUNT == NAV_ICON_COUNT && UI_NAVICON_HOME == NAV_ICON_HOME) ? 1 : -1];
 
-float UiHomeGridUnit()
+UiHomeGrid UiHomeGridNow()
 {
-    return floorf(g_M.screenH / (float)UI_HOME_GRID_ROWS);
+    const UiHomeLayout &lay = HomeLayoutNow();
+    UiHomeGrid g;
+    const float padX = g_M.safeX * lay.padSide / 100.0f, padY = g_M.safeY * lay.padEdge / 100.0f;
+    const float w = g_M.screenW - padX * 2.0f, h = g_M.screenH - padY * 2.0f;
+    g.x = padX;
+    g.y = padY;
+    g.gap = floorf(w * 0.006f + 0.5f);
+    g.colW = (w - (UI_HOME_GRID_COLS - 1) * g.gap) / UI_HOME_GRID_COLS;
+    g.colPitch = g.colW + g.gap;
+    const float square = 10.0f * g.colW + 9.0f * g.gap; // six across
+    g.rowPitch = (square + g.gap) / 13.0f;
+    g.rowH = g.rowPitch - g.gap;
+    g.cols = UI_HOME_GRID_COLS;
+    g.rows = (int)((h + g.gap) / g.rowPitch);
+    return g;
+}
+
+static const float kTileRatios[UI_TILE_SHAPE_COUNT] = { 1.0f, 4.0f / 3.0f, 16.0f / 9.0f };
+
+// A tile's width and true height, in pixels.
+static void TileSize(const UiHomeGrid &g, const UiHomeTile &tile, float *w, float *h)
+{
+    const int cols = UI_HOME_GRID_COLS / (tile.across > 0 ? tile.across : 6);
+    *w = cols * g.colW + (cols - 1) * g.gap;
+    *h = *w / kTileRatios[tile.shape < 0 || tile.shape >= UI_TILE_SHAPE_COUNT ? 0 : tile.shape];
+}
+
+void UiHomeTileSpan(const UiHomeTile &tile, int *cols, int *rows)
+{
+    const UiHomeGrid g = UiHomeGridNow();
+    float w, h;
+    TileSize(g, tile, &w, &h);
+    *cols = UI_HOME_GRID_COLS / (tile.across > 0 ? tile.across : 6);
+    *rows = (int)floorf((h + g.gap) / g.rowPitch + 0.5f);
+    if (*rows < 1)
+        *rows = 1;
+}
+
+// A tile from before the grid: its size and place in cells of 1/18 the
+// screen's height, turned into the size across nearest its width and the
+// column and row nearest where it was.
+static void ConvertOldTile(UiHomeTile &tile, const UiHomeGrid &g)
+{
+    const float unit = floorf(g_M.screenH / 18.0f);
+    const int oldCells = (int)floorf(tile.oldRows * kTileRatios[tile.shape] + 0.5f);
+    const float oldW = oldCells * unit - floorf(unit * 0.2f);
+    float best = 1e9f;
+    for (int a = 0; a < UI_TILE_ACROSS_COUNT; ++a)
+    {
+        const int cols = UI_HOME_GRID_COLS / kUiTileAcross[a];
+        const float d = fabsf(cols * g.colW + (cols - 1) * g.gap - oldW);
+        if (d < best)
+        {
+            best = d;
+            tile.across = kUiTileAcross[a];
+        }
+    }
+    // On its own size's columns, so tiles that sat side by side still do.
+    const int span = UI_HOME_GRID_COLS / tile.across;
+    tile.col = (int)floorf(tile.col * unit / (span * g.colPitch) + 0.5f) * span;
+    tile.row = (int)floorf(tile.row * unit / g.rowPitch + 0.5f);
+    tile.oldRows = 0;
 }
 
 struct HomeTileBox
@@ -11378,34 +11440,29 @@ struct HomeTileBox
 };
 static HomeTileBox g_homeTileBoxes[UI_HOME_TILES_MAX];
 
-static int TileCells(const UiHomeTile &tile)
-{
-    static const float kRatios[UI_TILE_SHAPE_COUNT] = { 1.0f, 4.0f / 3.0f, 16.0f / 9.0f };
-    const int cells = (int)floorf(tile.rows * kRatios[tile.shape] + 0.5f);
-    return cells < 1 ? 1 : cells;
-}
-
 static void LayOutHomeTiles()
 {
-    const UiHomeLayout &lay = HomeLayoutNow();
-    const float unit = UiHomeGridUnit(), gap = floorf(unit * 0.2f);
-    const float padX = g_M.safeX * lay.padSide / 100.0f, padY = g_M.safeY * lay.padEdge / 100.0f;
-    const int cols = (int)((g_M.screenW - padX * 2.0f) / unit), rows = (int)((g_M.screenH - padY * 2.0f) / unit);
+    const UiHomeGrid g = UiHomeGridNow();
     for (int i = 0; i < UI_HOME_TILES_MAX; ++i)
     {
-        const UiHomeTile &tile = lay.tiles[i];
+        if (g_homeLayout.tiles[i].used && g_homeLayout.tiles[i].oldRows > 0)
+            ConvertOldTile(g_homeLayout.tiles[i], g);
+        const UiHomeTile &tile = HomeLayoutNow().tiles[i];
         HomeTileBox &b = g_homeTileBoxes[i];
         b.shown = tile.used;
         if (!b.shown)
             continue;
-        const int wide = TileCells(tile);
+        int cols, rows;
+        UiHomeTileSpan(tile, &cols, &rows);
         // Kept on the screen: a tile past the edge comes back in.
-        const int col = tile.col + wide > cols ? (cols - wide > 0 ? cols - wide : 0) : tile.col;
-        const int row = tile.row + tile.rows > rows ? (rows - tile.rows > 0 ? rows - tile.rows : 0) : tile.row;
-        b.x = padX + col * unit;
-        b.y = padY + row * unit;
-        b.w = wide * unit - gap;
-        b.h = tile.rows * unit - gap;
+        int col = tile.col, row = tile.row;
+        if (col + cols > g.cols) col = g.cols - cols;
+        if (row + rows > g.rows) row = g.rows - rows;
+        if (col < 0) col = 0;
+        if (row < 0) row = 0;
+        b.x = g.x + col * g.colPitch;
+        b.y = g.y + row * g.rowPitch;
+        TileSize(g, tile, &b.w, &b.h);
     }
 }
 
@@ -11558,7 +11615,7 @@ static void DrawHomeTileText(const HomePageView &view, int i, bool focused)
     const float grow = focused ? (metro ? 1.03f : 1.06f) : 1.0f;
     const float w = b.w * grow, h = b.h * grow, x = b.x - (w - b.w) * 0.5f, y = b.y - (h - b.h) * 0.5f;
     const bool action = tile.kind == UI_TILE_KIND_ACTION || (view.tiles[i].titleId == 0 && !view.tiles[i].favourites);
-    const float scale = h < UiHomeGridUnit() * 3.5f ? 0.56f : 0.66f;
+    const float scale = h < g_M.screenH * 0.19f ? 0.56f : 0.66f;
     if (metro || action)
     {
         // On it, at its foot on the left.
@@ -11804,23 +11861,20 @@ static void LayOutCarouselScene(const HomePageView &view, const HomeLayout &L)
     // On Home's grid, as the tiles are: its top on a row, kept on the screen.
     // A layout from before has its row worked out once from where the
     // Vertical position put it in the room between the edges' widgets.
-    const UiHomeLayout &lay = HomeLayoutNow();
-    const float unit = UiHomeGridUnit();
-    const float padY = g_M.safeY * lay.padEdge / 100.0f;
-    if (lay.carouselRow < 0)
+    const UiHomeGrid grid = UiHomeGridNow();
+    if (HomeLayoutNow().carouselRow < 0)
     {
         const float oldTop = top + (bottom - top - block) * l.place / 100.0f;
-        g_homeLayout.carouselRow = (int)floorf((oldTop - padY) / unit + 0.5f);
+        g_homeLayout.carouselRow = (int)floorf((oldTop - grid.y) / grid.rowPitch + 0.5f);
         if (g_homeLayout.carouselRow < 0)
             g_homeLayout.carouselRow = 0;
     }
-    const int rowsOnScreen = (int)((g_M.screenH - padY * 2.0f) / unit);
-    const int blockRows = (int)ceilf(block / unit);
+    const int blockRows = (int)ceilf((block + grid.gap) / grid.rowPitch);
     int row = HomeLayoutNow().carouselRow;
-    g_carouselRowMax = rowsOnScreen - blockRows > 0 ? rowsOnScreen - blockRows : 0;
+    g_carouselRowMax = grid.rows - blockRows > 0 ? grid.rows - blockRows : 0;
     if (row > g_carouselRowMax)
         row = g_carouselRowMax;
-    const float blockTop = padY + row * unit;
+    const float blockTop = grid.y + row * grid.rowPitch;
     g_carouselBoxY = blockTop;
     g_carouselBoxH = block;
     g_focusY = blockTop + above;

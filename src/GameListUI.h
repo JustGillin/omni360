@@ -253,10 +253,13 @@ enum UiGradientMotion
 
 // Tiles: as many as you like, each a game, Favourites, the Nth game played
 // lately, or an icon that opens something - drawn as the 360's Metro tiles
-// or the Series's. They sit on Home's grid: a cell is UiHomeGridUnit() square,
-// a tile `rows` cells tall and as many wide as its shape makes it.
+// or the Series's. They sit on Home's grid (UiHomeGridNow): 60 columns with
+// gaps between them, so 1, 2, 3, 4, 5, 6, 10 or 12 tiles across each fill
+// the width exactly; and rows a little taller than a column is wide, so that
+// six square tiles across are 13 rows tall, five 4:3 are 12 and four 16:9
+// are 11 - each within 2% of its true shape, which it's drawn at.
 #define UI_HOME_TILES_MAX 24
-#define UI_HOME_GRID_ROWS 18 // the grid's cell: the screen's height over this
+#define UI_HOME_GRID_COLS 60
 
 enum UiTileLook
 {
@@ -279,14 +282,18 @@ enum UiTileKind
     UI_TILE_KIND_ACTION,     // action, with its icon and label
     UI_TILE_KIND_COUNT
 };
-#define UI_TILE_ROWS_MIN 2
-#define UI_TILE_ROWS_MAX 12
+// How many of a tile fit across: its size. The choices, smallest last.
+#define UI_TILE_ACROSS_COUNT 8
+static const int kUiTileAcross[UI_TILE_ACROSS_COUNT] = { 1, 2, 3, 4, 5, 6, 10, 12 };
 
 struct UiHomeTile
 {
     bool used;
-    int col, row;          // its top left cell, inside the padding
-    int look, shape, rows; // UI_TILE_LOOK_*, UI_TILE_SHAPE_*, cells tall
+    int col, row;          // its top left: a grid column and row, inside the padding
+    int look, shape;       // UI_TILE_LOOK_*, UI_TILE_SHAPE_*
+    int across;            // how many of it fill a row: kUiTileAcross's
+    int oldRows;           // from before the grid: cells of 1/18 the screen tall, and col/row in them;
+                           // turned into across/col/row once. 0 for none.
     int kind;              // UI_TILE_KIND_*
     unsigned long titleId;
     int recent;
@@ -310,8 +317,19 @@ enum UiTileColor
     UI_TILE_COLOR_COUNT
 };
 
-// A cell of Home's grid, in pixels.
-float UiHomeGridUnit();
+// Home's grid, in pixels: where its first column and row are, how wide a
+// column is, the gap between, how tall a row is, and how many there are.
+struct UiHomeGrid
+{
+    float x, y;
+    float colW, gap, colPitch;
+    float rowH, rowPitch;
+    int cols, rows;
+};
+UiHomeGrid UiHomeGridNow();
+
+// How many columns and rows a tile takes on the grid.
+void UiHomeTileSpan(const UiHomeTile &tile, int *cols, int *rows);
 
 // The icons a tile can show - NavIcons.h's, in its order.
 enum UiIconId

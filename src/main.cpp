@@ -882,8 +882,9 @@ static void ParseTile(const char *text, UiHomeTile *tile)
         return;
     tile->used = true;
     tile->look = UI_TILE_LOOK_SERIES;
-    tile->rows = 4;
+    tile->across = 0;
     tile->kind = UI_TILE_KIND_ACTION;
+    int oldRows = 4;
     tile->icon = -1;
     const char *p = text;
     while (*p != '\0')
@@ -915,7 +916,9 @@ static void ParseTile(const char *text, UiHomeTile *tile)
         else if (strcmp(word, "shape") == 0)
             tile->shape = TileWord(v, kTileShapeKeys, UI_TILE_SHAPE_COUNT, UI_TILE_SHAPE_1_1);
         else if (strcmp(word, "rows") == 0)
-            tile->rows = atoi(v);
+            oldRows = atoi(v); // from before the grid
+        else if (strcmp(word, "across") == 0)
+            tile->across = atoi(v);
         else if (strcmp(word, "at") == 0)
             sscanf(v, "%d,%d", &tile->col, &tile->row);
         else if (strcmp(word, "shows") == 0)
@@ -938,6 +941,8 @@ static void ParseTile(const char *text, UiHomeTile *tile)
     }
     if (tile->recent < 0)
         tile->recent = 0;
+    if (tile->across <= 0)
+        tile->oldRows = oldRows > 0 ? oldRows : 4; // placed on the old grid: the UI converts it
 }
 
 static void FormatTile(const UiHomeTile &tile, char *out, size_t size)
@@ -947,8 +952,8 @@ static void FormatTile(const UiHomeTile &tile, char *out, size_t size)
         out[0] = '\0';
         return;
     }
-    _snprintf(out, size, "look=%s shape=%s rows=%d at=%d,%d shows=%s game=%08lX recent=%d action=%s color=%s icon=%s%s%s",
-              kTileLookKeys[tile.look], kTileShapeKeys[tile.shape], tile.rows, tile.col, tile.row,
+    _snprintf(out, size, "look=%s shape=%s across=%d at=%d,%d shows=%s game=%08lX recent=%d action=%s color=%s icon=%s%s%s",
+              kTileLookKeys[tile.look], kTileShapeKeys[tile.shape], tile.across, tile.col, tile.row,
               kTileKindKeys[tile.kind], tile.titleId, tile.recent + 1, kTileActions[tile.action].key,
               kTileColorKeys[tile.color], tile.icon >= 0 ? kTileIconKeys[tile.icon] : "default",
               tile.label[0] != '\0' ? " label=" : "", tile.label);
@@ -1200,7 +1205,7 @@ static void ApplyHomeLayout()
         char text[16];
         GetSettingsShort("home-carousel: ", text, sizeof(text));
         lay.carouselHidden = _stricmp(text, "hidden") == 0;
-        GetSettingsShort("home-carousel-row: ", text, sizeof(text));
+        GetSettingsShort("home-carousel-y: ", text, sizeof(text)); // grid rows; "home-carousel-row:" was the old grid's
         lay.carouselRow = text[0] != '\0' ? atoi(text) : -1;
     }
     UiResolveArtChoices(&lay);
@@ -6009,7 +6014,7 @@ static void SaveTuner()
         char rowText[16];
         _snprintf(rowText, sizeof(rowText), "%d", lay.carouselRow);
         rowText[sizeof(rowText) - 1] = '\0';
-        ok = SetSettingsValue("home-carousel-row: ", rowText) && ok;
+        ok = SetSettingsValue("home-carousel-y: ", rowText) && ok;
     }
     ok = SetSettingsValue("home-image-file: ", lay.image) && ok;
 
@@ -6411,18 +6416,20 @@ static int AddHomeTile()
     tile.used = true;
     tile.look = UI_TILE_LOOK_SERIES;
     tile.shape = UI_TILE_SHAPE_1_1;
-    tile.rows = 4;
+    tile.across = 6;
     tile.kind = UI_TILE_KIND_ACTION;
     tile.action = TILE_GO_EDIT_HOME;
     tile.icon = -1;
     tile.color = UI_TILE_COLOR_ACCENT;
-    // Free: no other tile's cells under it - scanning from the middle of the
-    // screen's height down, then from its top.
-    const int rowsDown = UI_HOME_GRID_ROWS - 4;
+    // Free: no other tile under it - scanning from the middle of the
+    // screen's height down, then from its top, a tile's width at a time.
+    const UiHomeGrid g = UiHomeGridNow();
+    int cols, rows;
+    UiHomeTileSpan(tile, &cols, &rows);
     bool placed = false;
     for (int pass = 0; pass < 2 && !placed; ++pass)
-        for (int r = pass == 0 ? rowsDown / 2 : 0; r <= rowsDown && !placed; ++r)
-            for (int col = 0; col < 28 && !placed; ++col)
+        for (int r = pass == 0 ? g.rows / 2 : 0; r + rows <= g.rows && !placed; ++r)
+            for (int col = 0; col + cols <= g.cols && !placed; col += cols)
             {
                 bool clear = true;
                 for (int o = 0; o < UI_HOME_TILES_MAX && clear; ++o)
@@ -6430,10 +6437,9 @@ static int AddHomeTile()
                     const UiHomeTile &other = lay.tiles[o];
                     if (o == slot || !other.used)
                         continue;
-                    static const float kRatios[UI_TILE_SHAPE_COUNT] = { 1.0f, 4.0f / 3.0f, 16.0f / 9.0f };
-                    const int wide = (int)floorf(other.rows * kRatios[other.shape] + 0.5f);
-                    if (col < other.col + wide && other.col < col + 4 && r < other.row + other.rows &&
-                        other.row < r + 4)
+                    int oc, orr;
+                    UiHomeTileSpan(other, &oc, &orr);
+                    if (col < other.col + oc && other.col < col + cols && r < other.row + orr && other.row < r + rows)
                         clear = false;
                 }
                 if (clear)
@@ -6507,13 +6513,13 @@ static void FillTileRows(UiTunerRow *rows, const UiHomeTile &tile)
     TunerText(rows[TILE_R_SHAPE], "Shape", kTileShapeNames[tile.shape]);
     rows[TILE_R_SHAPE].help = "Square, 4:3 or wide. Wide game tiles show the game's wallpaper.";
     {
-        static char size[24];
-        _snprintf(size, sizeof(size), "%d rows tall", tile.rows);
+        char size[24];
+        _snprintf(size, sizeof(size), tile.across == 1 ? "Full width" : "%d across", tile.across);
         size[sizeof(size) - 1] = '\0';
-        TunerNumber(rows[TILE_R_SIZE], "Size", (float)tile.rows, "", (float)UI_TILE_ROWS_MIN, (float)UI_TILE_ROWS_MAX);
-        _snprintf(rows[TILE_R_SIZE].value, sizeof(rows[TILE_R_SIZE].value), "%s", size);
+        TunerText(rows[TILE_R_SIZE], "Size", size);
     }
-    rows[TILE_R_SIZE].help = "How tall it is, in the grid's rows. Tiles of the same size line up.";
+    rows[TILE_R_SIZE].help = "How many of it fill a row. Four wide, five 4:3 or six square tiles across line up "
+                             "edge to edge.";
     TunerText(rows[TILE_R_COLOR], "Colour", kTileColorNames[tile.color]);
     rows[TILE_R_COLOR].help = "Behind its icon, or a game's cover until its art is here.";
     TunerButton(rows[TILE_R_REMOVE], "Remove tile", "");
@@ -7538,10 +7544,25 @@ static void EditMoveHeld(int dx, int dy)
         // A tile: a cell at a time, kept on the screen (the layout keeps its
         // far edge on).
         UiHomeTile &tile = lay.tiles[g_editSel - UI_WIDGET_TILE0];
-        float x0, y0, w0, h0;
-        UiHomeTileRect(g_editSel - UI_WIDGET_TILE0, &x0, &y0, &w0, &h0);
-        tile.col += dx;
-        tile.row += dy;
+        const UiHomeGrid g = UiHomeGridNow();
+        int cols, rows;
+        UiHomeTileSpan(tile, &cols, &rows);
+        if (g_editFree)
+        {
+            tile.col += dx;
+            tile.row += dy;
+        }
+        else
+        {
+            // Snapping: a whole tile at a time, on its own size's places - so
+            // tiles of a size line up edge to edge.
+            if (dx != 0)
+                tile.col = (tile.col / cols + dx) * cols;
+            if (dy != 0)
+                tile.row = (tile.row / rows + dy) * rows;
+        }
+        if (tile.col + cols > g.cols) tile.col = g.cols - cols;
+        if (tile.row + rows > g.rows) tile.row = g.rows - rows;
         if (tile.col < 0) tile.col = 0;
         if (tile.row < 0) tile.row = 0;
         UiSetHomeLayout(lay);
@@ -7632,9 +7653,17 @@ static void EditPanelStep(int step)
         case TILE_R_LOOK:   StepChoice(&tile.look, step, UI_TILE_LOOK_COUNT); break;
         case TILE_R_SHAPE:  StepChoice(&tile.shape, step, UI_TILE_SHAPE_COUNT); break;
         case TILE_R_SIZE:
-            tile.rows += step;
-            if (tile.rows < UI_TILE_ROWS_MIN) tile.rows = UI_TILE_ROWS_MIN;
-            if (tile.rows > UI_TILE_ROWS_MAX) tile.rows = UI_TILE_ROWS_MAX;
+        {
+            // Right: smaller - more across.
+            int at = 0;
+            for (int a = 0; a < UI_TILE_ACROSS_COUNT; ++a)
+                if (kUiTileAcross[a] == tile.across)
+                    at = a;
+            at += step;
+            if (at < 0) at = 0;
+            if (at >= UI_TILE_ACROSS_COUNT) at = UI_TILE_ACROSS_COUNT - 1;
+            tile.across = kUiTileAcross[at];
+        }
             break;
         case TILE_R_COLOR:  StepChoice(&tile.color, step, UI_TILE_COLOR_COUNT); break;
         case TILE_R_GAME:
