@@ -6391,6 +6391,7 @@ enum TileRow
     TILE_R_SHAPE,
     TILE_R_SIZE,
     TILE_R_COLOR,
+    TILE_R_DUPLICATE,
     TILE_R_REMOVE,
     TILE_R_COUNT
 };
@@ -6427,6 +6428,66 @@ static int TileRowNow()
     int rows[TILE_R_COUNT];
     const int n = TileRowsShown(rows);
     return rows[g_editRow < 0 ? 0 : (g_editRow < n ? g_editRow : n - 1)];
+}
+
+// Whether a tile the size of `tile` fits at col, row without covering any
+// other tile but `self`.
+static bool TileFitsAt(const UiHomeLayout &lay, int self, const UiHomeTile &tile, int col, int row)
+{
+    const UiHomeGrid g = UiHomeGridNow();
+    int cols, rows;
+    UiHomeTileSpan(tile, &cols, &rows);
+    if (col < 0 || row < 0 || col + cols > g.cols || row + rows > g.rows)
+        return false;
+    for (int o = 0; o < UI_HOME_TILES_MAX; ++o)
+    {
+        const UiHomeTile &other = lay.tiles[o];
+        if (o == self || !other.used)
+            continue;
+        int oc, orr;
+        UiHomeTileSpan(other, &oc, &orr);
+        if (col < other.col + oc && other.col < col + cols && row < other.row + orr && other.row < row + rows)
+            return false;
+    }
+    return true;
+}
+
+// A copy of tile t: to its right if there's room, else under it, to its
+// left, over it - else the first free place. Its index, or -1 with no room
+// for another tile.
+static int DuplicateHomeTile(UiHomeLayout &lay, int t)
+{
+    int slot = -1;
+    for (int i = 0; i < UI_HOME_TILES_MAX && slot < 0; ++i)
+        if (!lay.tiles[i].used)
+            slot = i;
+    if (slot < 0)
+        return -1;
+    UiHomeTile copy = lay.tiles[t];
+    int cols, rows;
+    UiHomeTileSpan(copy, &cols, &rows);
+    const int gap = 1; // a column or row between, as tiles are usually set
+    const int tries[4][2] = { { copy.col + cols + gap, copy.row }, { copy.col, copy.row + rows + gap },
+                              { copy.col - cols - gap, copy.row }, { copy.col, copy.row - rows - gap } };
+    bool placed = false;
+    for (int k = 0; k < 4 && !placed; ++k)
+        if (TileFitsAt(lay, slot, copy, tries[k][0], tries[k][1]))
+        {
+            copy.col = tries[k][0];
+            copy.row = tries[k][1];
+            placed = true;
+        }
+    const UiHomeGrid g = UiHomeGridNow();
+    for (int r = 0; r + rows <= g.rows && !placed; ++r)
+        for (int col = 0; col + cols <= g.cols && !placed; ++col)
+            if (TileFitsAt(lay, slot, copy, col, r))
+            {
+                copy.col = col;
+                copy.row = r;
+                placed = true;
+            }
+    lay.tiles[slot] = copy; // where the original is, if nowhere's free: X moves it
+    return slot;
 }
 
 // A new tile: Customize home, square, in the first place on the grid it
@@ -6552,6 +6613,9 @@ static void FillTileRows(UiTunerRow *rows, const UiHomeTile &tile)
                              "edge to edge.";
     TunerText(rows[TILE_R_COLOR], "Colour", kTileColorNames[tile.color]);
     rows[TILE_R_COLOR].help = "Behind its icon, or a game's cover until its art is here.";
+    TunerButton(rows[TILE_R_DUPLICATE], "Duplicate tile", "");
+    rows[TILE_R_DUPLICATE].help = "A copy of this tile - what it shows, its style, shape, size and colour - picked up "
+                                  "to move where you want it.";
     TunerButton(rows[TILE_R_REMOVE], "Remove tile", "");
     rows[TILE_R_REMOVE].help = "Take this tile off Home.";
 }
@@ -7903,6 +7967,23 @@ static bool EditPanelPress()
             ResyncUiInput();
             return true;
         }
+        case TILE_R_DUPLICATE:
+        {
+            const int copy = DuplicateHomeTile(lay, t);
+            if (copy >= 0)
+            {
+                UiSetHomeLayout(lay);
+                // The copy picked up, as X would: the D-pad takes it where
+                // it's wanted and A puts it down - beside the original if
+                // there was room, over it if there wasn't.
+                g_editSel = UI_WIDGET_TILE0 + copy;
+                g_editPanel = EDIT_PANEL_NONE;
+                g_editHeldX = (float)lay.tiles[copy].col;
+                g_editHeldY = (float)lay.tiles[copy].row;
+                g_editHeld = true;
+            }
+            return true;
+        }
         case TILE_R_REMOVE:
             memset(&tile, 0, sizeof(tile));
             UiSetHomeLayout(lay);
@@ -8029,7 +8110,8 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
         else if (dx != 0 && !(g_editPanel == EDIT_PANEL_SCREEN &&
                               (ScreenRowNow() == EDIT_S_WALLPAPER || ScreenRowNow() == EDIT_S_RESET ||
                                ScreenRowNow() == EDIT_S_ADD_TILE)) &&
-                 !(EditingTile() && (TileRowNow() == TILE_R_LABEL || TileRowNow() == TILE_R_REMOVE)))
+                 !(EditingTile() && (TileRowNow() == TILE_R_LABEL || TileRowNow() == TILE_R_REMOVE ||
+                                     TileRowNow() == TILE_R_DUPLICATE)))
             EditPanelStep(dx);
     }
     else if (g_editHeld)
