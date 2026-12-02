@@ -7535,8 +7535,8 @@ static int EditWidgetToward(int from, int dx, int dy)
 
 // The snap grid's lines: every tenth, across and down - fine enough to set
 // things close together without going freestyle.
-#define EDIT_SNAP_X 10.0f
-#define EDIT_SNAP_Y 10.0f
+#define EDIT_SNAP_X 5.0f
+#define EDIT_SNAP_Y 5.0f
 
 // The next line from v, every `every`, the way of step - with no step, the
 // nearest, so the other way snaps too.
@@ -7588,20 +7588,10 @@ static void EditMoveHeld(int dx, int dy)
         const UiHomeGrid g = UiHomeGridNow();
         int cols, rows;
         UiHomeTileSpan(tile, &cols, &rows);
-        if (g_editFree)
-        {
-            tile.col += dx;
-            tile.row += dy;
-        }
-        else
-        {
-            // Snapping: a whole tile at a time, on its own size's places - so
-            // tiles of a size line up edge to edge.
-            if (dx != 0)
-                tile.col = (tile.col / cols + dx) * cols;
-            if (dy != 0)
-                tile.row = (tile.row / rows + dy) * rows;
-        }
+        // A column or row at a time, snapping or not: every one is a grid
+        // line, evenly spaced, and every tile size's edges are on them.
+        tile.col += dx;
+        tile.row += dy;
         if (tile.col + cols > g.cols) tile.col = g.cols - cols;
         if (tile.row + rows > g.rows) tile.row = g.rows - rows;
         if (tile.col < 0) tile.col = 0;

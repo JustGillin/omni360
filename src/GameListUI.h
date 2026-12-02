@@ -337,6 +337,8 @@ void UiHomeMargins(int *cols, int *rows);
 // How many columns and rows a tile takes on the grid.
 void UiHomeTileSpan(const UiHomeTile &tile, int *cols, int *rows);
 
+
+
 // The icons a tile can show - NavIcons.h's, in its order.
 enum UiIconId
 {

@@ -12576,24 +12576,47 @@ void UiSetHomeEditControls(const UiHint *hints, int count)
 // The snap grid: a line through each place a widget can snap to - every
 // tenth, across and down - and a dot where they cross, the edges' and
 // middle's brighter.
-#define HOME_SNAP_COLS 11 // main.cpp's EDIT_SNAP_X: every 10%
-#define HOME_SNAP_ROWS 11 // and EDIT_SNAP_Y: every 10%
+#define HOME_SNAP_COLS 21 // main.cpp's EDIT_SNAP_X: every 5%
+#define HOME_SNAP_ROWS 21 // and EDIT_SNAP_Y: every 5%
 static void DrawHomeEditGrid()
 {
     const UiHomeLayout &lay = HomeLayoutNow();
     float padX, padY;
     HomePad(&padX, &padY);
+    if (g_homeEditSel >= UI_WIDGET_CAROUSEL)
+    {
+        // A tile or the carousel: every column and row, faint, as they snap
+        // to each - the six-across tiles' edges brighter, so the big
+        // divisions stand out.
+        const UiHomeGrid g = UiHomeGridNow();
+        const float t = S(1.0f), bottom = g.y + g.rows * g.rowPitch - g.gap;
+        for (int col = 0; col <= g.cols; ++col)
+        {
+            const float x = g.x + col * g.colPitch - (col == g.cols ? g.gap : 0.0f);
+            const bool major = col % 10 == 0;
+            FillRound(x - (major ? t : t * 0.5f), g.y, major ? t * 2.0f : t, bottom - g.y, 0.0f,
+                      major ? 0x26FFFFFF : 0x0AFFFFFF);
+        }
+        for (int row = 0; row <= g.rows; ++row)
+        {
+            const float y = g.y + row * g.rowPitch;
+            const bool major = row % 13 == 0;
+            FillRound(g.x, y - (major ? t : t * 0.5f), g_M.screenW - g.x * 2.0f, major ? t * 2.0f : t, 0.0f,
+                      major ? 0x26FFFFFF : 0x0AFFFFFF);
+        }
+        return;
+    }
     float xs[HOME_SNAP_COLS], ys[HOME_SNAP_ROWS];
     bool xMajor[HOME_SNAP_COLS], yMajor[HOME_SNAP_ROWS];
     for (int i = 0; i < HOME_SNAP_COLS; ++i)
     {
         xs[i] = padX + (g_M.screenW - padX * 2.0f) * (float)i / (float)(HOME_SNAP_COLS - 1);
-        xMajor[i] = i % 5 == 0; // 0, 50, 100
+        xMajor[i] = i % 10 == 0; // 0, 50, 100
     }
     for (int k = 0; k < HOME_SNAP_ROWS; ++k)
     {
         ys[k] = padY + (g_M.screenH - padY * 2.0f) * (float)k / (float)(HOME_SNAP_ROWS - 1);
-        yMajor[k] = k % 5 == 0;
+        yMajor[k] = k % 10 == 0;
     }
     const float t = S(2.0f);
     for (int i = 0; i < HOME_SNAP_COLS; ++i)
