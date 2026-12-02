@@ -251,6 +251,76 @@ enum UiGradientMotion
     UI_GRADIENT_MOTION_COUNT
 };
 
+// Tiles: as many as you like, each a game, Favourites, the Nth game played
+// lately, or an icon that opens something - drawn as the 360's Metro tiles
+// or the Series's. They sit on Home's grid: a cell is UiHomeGridUnit() square,
+// a tile `rows` cells tall and as many wide as its shape makes it.
+#define UI_HOME_TILES_MAX 24
+#define UI_HOME_GRID_ROWS 18 // the grid's cell: the screen's height over this
+
+enum UiTileLook
+{
+    UI_TILE_LOOK_METRO,  // square corners, its name always on it
+    UI_TILE_LOOK_SERIES, // rounded, its name under it when focused
+    UI_TILE_LOOK_COUNT
+};
+enum UiTileShape
+{
+    UI_TILE_SHAPE_1_1,
+    UI_TILE_SHAPE_4_3,
+    UI_TILE_SHAPE_16_9,
+    UI_TILE_SHAPE_COUNT
+};
+enum UiTileKind
+{
+    UI_TILE_KIND_GAME,       // titleId
+    UI_TILE_KIND_FAVOURITES,
+    UI_TILE_KIND_RECENT,     // the recent'th game played lately, from 0
+    UI_TILE_KIND_ACTION,     // action, with its icon and label
+    UI_TILE_KIND_COUNT
+};
+#define UI_TILE_ROWS_MIN 2
+#define UI_TILE_ROWS_MAX 12
+
+struct UiHomeTile
+{
+    bool used;
+    int col, row;          // its top left cell, inside the padding
+    int look, shape, rows; // UI_TILE_LOOK_*, UI_TILE_SHAPE_*, cells tall
+    int kind;              // UI_TILE_KIND_*
+    unsigned long titleId;
+    int recent;
+    int action;            // main.cpp's
+    int icon;              // a NavIconId, or -1 for the action's own
+    int color;             // UI_TILE_COLOR_*
+    char label[40];        // "" for the action's own name
+};
+
+enum UiTileColor
+{
+    UI_TILE_COLOR_ACCENT,
+    UI_TILE_COLOR_DARK,
+    UI_TILE_COLOR_GREEN,
+    UI_TILE_COLOR_BLUE,
+    UI_TILE_COLOR_TEAL,
+    UI_TILE_COLOR_PURPLE,
+    UI_TILE_COLOR_RED,
+    UI_TILE_COLOR_ORANGE,
+    UI_TILE_COLOR_GREY,
+    UI_TILE_COLOR_COUNT
+};
+
+// A cell of Home's grid, in pixels.
+float UiHomeGridUnit();
+
+// The icons a tile can show - NavIcons.h's, in its order.
+enum UiIconId
+{
+    UI_NAVICON_LIBRARY, UI_NAVICON_APPS, UI_NAVICON_HOMEBREW, UI_NAVICON_EMULATORS, UI_NAVICON_STORE, UI_NAVICON_QUEUE,
+    UI_NAVICON_SETTINGS, UI_NAVICON_DRIVE, UI_NAVICON_USB, UI_NAVICON_FOLDER, UI_NAVICON_CHECK, UI_NAVICON_KEYBOARD, UI_NAVICON_FILE,
+    UI_NAVICON_DISC, UI_NAVICON_COPY, UI_NAVICON_MOVE, UI_NAVICON_TRASH, UI_NAVICON_STAR, UI_NAVICON_HOME, UI_NAVICON_COUNT
+};
+
 enum UiParticleStyle
 {
     UI_PARTICLES_SPECKS,
@@ -302,6 +372,7 @@ struct UiHomeLayout
     float particleAmount;  // %
     int particleColor;     // 0 white, 1 the accent
     float particleSpeed;   // %
+    UiHomeTile tiles[UI_HOME_TILES_MAX];
     char image[96]; // the image widget's file, in game:\\Images; "" for none
     float padSide;  // % of the title-safe inset, left and right
     float padEdge;  // and top and bottom
@@ -335,6 +406,9 @@ bool UiHomePagesAtBottom();
 // being moved, held. The widgets are Home's parts, then the carousel.
 #define UI_WIDGET_CAROUSEL UI_HOME_PART_COUNT
 #define UI_WIDGET_COUNT (UI_HOME_PART_COUNT + 1)
+// Tile i, as a widget in editing: after the parts and the carousel.
+#define UI_WIDGET_TILE0 UI_WIDGET_COUNT
+#define UI_WIDGET_ALL (UI_WIDGET_COUNT + UI_HOME_TILES_MAX)
 // grid shows the places a moved widget snaps to.
 void UiSetHomeEdit(bool on, int selected, bool held, bool grid);
 
@@ -619,7 +693,8 @@ struct UiHint
 enum HomeFocus
 {
     HOME_FOCUS_NAV,
-    HOME_FOCUS_RECENTS
+    HOME_FOCUS_RECENTS,
+    HOME_FOCUS_TILE
 };
 
 // The favourites tile's covers: a 2x2 grid in one tile.
@@ -696,7 +771,23 @@ struct HomePageView
     // The focused game's details, as the game name widget's options ask for
     // them, in one line; empty for none.
     const char *nameDetail;
+
+    // The tiles' games, by tile: titleId 0 for none (an action, or a game
+    // that isn't installed - name then says so). tileFocus is the focused
+    // tile, -1 for none; tileLabels each one's name as drawn.
+    HomeRecentView tiles[UI_HOME_TILES_MAX];
+    const char *tileLabels[UI_HOME_TILES_MAX];
+    int tileIcons[UI_HOME_TILES_MAX];
+    int tileFocus;
 };
+
+// Where tile i and page button i were on the last frame drawn; false when
+// it isn't shown.
+bool UiHomeTileRect(int tile, float *x, float *y, float *w, float *h);
+bool UiHomeNavRect(int button, float *x, float *y, float *w, float *h);
+// The games' row as drawn - its focused game's height, across the screen -
+// for the D-pad to aim at, rather than all the room the carousel has.
+bool UiHomeGamesRect(float *x, float *y, float *w, float *h);
 
 // How many recent tiles fit across, so main.cpp can page by a screenful.
 int HomeRecentsAcross();

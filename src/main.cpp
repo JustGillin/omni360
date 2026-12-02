@@ -813,6 +813,156 @@ static const char *const kParticleStyleKeys[UI_PARTICLES_STYLE_COUNT] = { "speck
 static const char *const kParticleStyleNames[UI_PARTICLES_STYLE_COUNT] = { "Specks", "Bokeh", "Rings" };
 static const char *const kParticleColorKeys[2] = { "white", "accent" };
 static const char *const kParticleColorNames[2] = { "White", "Accent" };
+// Tiles: what an icon tile opens, and the words settings.txt keeps them by.
+enum TileAction
+{
+    TILE_GO_EDIT_HOME,
+    TILE_GO_GAMES,
+    TILE_GO_FAVOURITES,
+    TILE_GO_APPS,
+    TILE_GO_HOMEBREW,
+    TILE_GO_EMULATORS,
+    TILE_GO_STORE,
+    TILE_GO_QUEUE,
+    TILE_GO_SETTINGS,
+    TILE_GO_STORAGE,
+    TILE_GO_THEMES,
+    TILE_GO_WALLPAPERS,
+    TILE_GO_COUNT
+};
+struct TileActionDef
+{
+    const char *key;
+    const char *name;
+    int icon;
+};
+static const TileActionDef kTileActions[TILE_GO_COUNT] = {
+    { "edit-home", "Customize home", UI_NAVICON_HOME },   { "games", "Games", UI_NAVICON_LIBRARY },
+    { "favourites", "Favourites", UI_NAVICON_STAR },       { "apps", "Apps", UI_NAVICON_APPS },
+    { "homebrew", "Homebrew", UI_NAVICON_HOMEBREW },       { "emulators", "Emulators", UI_NAVICON_EMULATORS },
+    { "store", "Store", UI_NAVICON_STORE },                { "queue", "Queue", UI_NAVICON_QUEUE },
+    { "settings", "Settings", UI_NAVICON_SETTINGS },       { "storage", "Storage", UI_NAVICON_DRIVE },
+    { "themes", "Themes", UI_NAVICON_STAR },               { "wallpapers", "Wallpapers", UI_NAVICON_FILE },
+};
+static const char *const kTileLookKeys[UI_TILE_LOOK_COUNT] = { "metro", "series" };
+static const char *const kTileLookNames[UI_TILE_LOOK_COUNT] = { "Xbox 360", "Xbox Series" };
+static const char *const kTileShapeKeys[UI_TILE_SHAPE_COUNT] = { "1x1", "4x3", "16x9" };
+static const char *const kTileShapeNames[UI_TILE_SHAPE_COUNT] = { "Square (1:1)", "4:3", "Wide (16:9)" };
+static const char *const kTileKindKeys[UI_TILE_KIND_COUNT] = { "game", "favourites", "recent", "action" };
+static const char *const kTileKindNames[UI_TILE_KIND_COUNT] = { "A game", "Favourites", "Recently played",
+                                                                 "Icon and action" };
+static const char *const kTileColorKeys[UI_TILE_COLOR_COUNT] = { "accent", "dark",   "green", "blue",  "teal",
+                                                                  "purple", "red",    "orange", "grey" };
+static const char *const kTileColorNames[UI_TILE_COLOR_COUNT] = { "Accent", "Dark",   "Green",  "Blue", "Teal",
+                                                                   "Purple", "Red",    "Orange", "Grey" };
+static const char *const kTileIconKeys[UI_NAVICON_COUNT] = { "games", "apps", "homebrew", "emulators", "store",
+                                                           "queue", "settings", "drive", "usb", "folder", "check",
+                                                           "keyboard", "file", "disc", "copy", "move", "trash",
+                                                           "star", "home" };
+static const char *const kTileIconNames[UI_NAVICON_COUNT] = { "Games", "Apps", "Homebrew", "Emulators", "Store",
+                                                            "Queue", "Settings", "Drive", "USB", "Folder", "Check",
+                                                            "Keyboard", "File", "Disc", "Copy", "Move", "Trash",
+                                                            "Star", "Home" };
+
+static int TileWord(const char *word, const char *const *keys, int count, int fallback)
+{
+    for (int i = 0; i < count; ++i)
+        if (_stricmp(word, keys[i]) == 0)
+            return i;
+    return fallback;
+}
+
+// A tile as settings.txt keeps it, one line: "look=series shape=1x1 rows=4
+// at=2,10 shows=action action=edit-home color=accent icon=home label=...",
+// label last, as it may have spaces. "" for none.
+static void ParseTile(const char *text, UiHomeTile *tile)
+{
+    memset(tile, 0, sizeof(*tile));
+    if (text[0] == '\0')
+        return;
+    tile->used = true;
+    tile->look = UI_TILE_LOOK_SERIES;
+    tile->rows = 4;
+    tile->kind = UI_TILE_KIND_ACTION;
+    tile->icon = -1;
+    const char *p = text;
+    while (*p != '\0')
+    {
+        while (*p == ' ')
+            ++p;
+        if (strncmp(p, "label=", 6) == 0)
+        {
+            _snprintf(tile->label, sizeof(tile->label), "%s", p + 6);
+            tile->label[sizeof(tile->label) - 1] = '\0';
+            break;
+        }
+        char word[64];
+        int n = 0;
+        while (p[n] != '\0' && p[n] != ' ' && n < (int)sizeof(word) - 1)
+        {
+            word[n] = p[n];
+            ++n;
+        }
+        word[n] = '\0';
+        p += n;
+        char *eq = strchr(word, '=');
+        if (eq == NULL)
+            continue;
+        *eq = '\0';
+        const char *v = eq + 1;
+        if (strcmp(word, "look") == 0)
+            tile->look = TileWord(v, kTileLookKeys, UI_TILE_LOOK_COUNT, UI_TILE_LOOK_SERIES);
+        else if (strcmp(word, "shape") == 0)
+            tile->shape = TileWord(v, kTileShapeKeys, UI_TILE_SHAPE_COUNT, UI_TILE_SHAPE_1_1);
+        else if (strcmp(word, "rows") == 0)
+            tile->rows = atoi(v);
+        else if (strcmp(word, "at") == 0)
+            sscanf(v, "%d,%d", &tile->col, &tile->row);
+        else if (strcmp(word, "shows") == 0)
+            tile->kind = TileWord(v, kTileKindKeys, UI_TILE_KIND_COUNT, UI_TILE_KIND_ACTION);
+        else if (strcmp(word, "game") == 0)
+            tile->titleId = strtoul(v, NULL, 16);
+        else if (strcmp(word, "recent") == 0)
+            tile->recent = atoi(v) - 1;
+        else if (strcmp(word, "action") == 0)
+        {
+            tile->action = 0;
+            for (int i = 0; i < TILE_GO_COUNT; ++i)
+                if (_stricmp(v, kTileActions[i].key) == 0)
+                    tile->action = i;
+        }
+        else if (strcmp(word, "color") == 0)
+            tile->color = TileWord(v, kTileColorKeys, UI_TILE_COLOR_COUNT, UI_TILE_COLOR_ACCENT);
+        else if (strcmp(word, "icon") == 0)
+            tile->icon = TileWord(v, kTileIconKeys, UI_NAVICON_COUNT, -1);
+    }
+    if (tile->recent < 0)
+        tile->recent = 0;
+}
+
+static void FormatTile(const UiHomeTile &tile, char *out, size_t size)
+{
+    if (!tile.used)
+    {
+        out[0] = '\0';
+        return;
+    }
+    _snprintf(out, size, "look=%s shape=%s rows=%d at=%d,%d shows=%s game=%08lX recent=%d action=%s color=%s icon=%s%s%s",
+              kTileLookKeys[tile.look], kTileShapeKeys[tile.shape], tile.rows, tile.col, tile.row,
+              kTileKindKeys[tile.kind], tile.titleId, tile.recent + 1, kTileActions[tile.action].key,
+              kTileColorKeys[tile.color], tile.icon >= 0 ? kTileIconKeys[tile.icon] : "default",
+              tile.label[0] != '\0' ? " label=" : "", tile.label);
+    out[size - 1] = '\0';
+}
+
+static const char *TileKey(int i)
+{
+    static char key[24];
+    _snprintf(key, sizeof(key), "home-tile-%d: ", i + 1);
+    key[sizeof(key) - 1] = '\0';
+    return key;
+}
+
 static const char *const kGradientColorKeys[3] = { "home-gradient-1: ", "home-gradient-2: ", "home-gradient-3: " };
 static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_LAYOUT, "Layout", "home-profile-layout: ", kOptProfileLayout, 2 },
@@ -1039,6 +1189,12 @@ static void ApplyHomeLayout()
             if (_stricmp(text, word) == 0)
                 lay.opt[kHomeOptions[i].opt] = k;
         }
+    }
+    for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
+    {
+        char text[200];
+        GetSettingsShort(TileKey(t), text, sizeof(text));
+        ParseTile(text, &lay.tiles[t]);
     }
     UiResolveArtChoices(&lay);
     UiSetHomeLayout(lay);
@@ -5834,6 +5990,12 @@ static void SaveTuner()
     }
     ok = SaveCustomColors() && ok;
     ok = SetSettingsValue(FONT_KEY, g_fontSetting) && ok;
+    for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
+    {
+        char tileText[200];
+        FormatTile(lay.tiles[t], tileText, sizeof(tileText));
+        ok = SetSettingsValue(TileKey(t), tileText) && ok;
+    }
     ok = SetSettingsValue("home-image-file: ", lay.image) && ok;
 
     if (!ok)
@@ -5982,14 +6144,15 @@ static void RunWallpaperPicker();
 enum EditPanel
 {
     EDIT_PANEL_NONE = -1,
-    EDIT_PANEL_SCREEN = UI_WIDGET_COUNT // the others are the widget's own
+    EDIT_PANEL_SCREEN = UI_WIDGET_ALL // the others are the widget's own, tiles' too
 };
 
 // The screen panel's rows.
 enum EditScreenRow
 {
     EDIT_S_PART,      // a widget's shown or hidden, one row each from here
-    EDIT_S_BACKGROUND = EDIT_S_PART + UI_HOME_PART_COUNT, // the game's art, the theme's, or a wallpaper
+    EDIT_S_ADD_TILE = EDIT_S_PART + UI_HOME_PART_COUNT, // a new tile: A adds it
+    EDIT_S_BACKGROUND, // the game's art, the theme's, or a wallpaper
     EDIT_S_WALLPAPER, // the wallpaper picked: A picks another
     EDIT_S_DIM,       // the background darkened
     EDIT_S_FLOOR,     // NXE's floor over it
@@ -6161,8 +6324,191 @@ static int CompactTunerRows(const UiTunerRow *rows, const int *shown, int count,
     return count;
 }
 
+// A tile's panel. Its game, which played-lately slot, its action and icon
+// and name show only for the kinds that have them.
+enum TileRow
+{
+    TILE_R_SHOWS,
+    TILE_R_GAME,
+    TILE_R_RECENT,
+    TILE_R_ACTION,
+    TILE_R_ICON,
+    TILE_R_LABEL,
+    TILE_R_LOOK,
+    TILE_R_SHAPE,
+    TILE_R_SIZE,
+    TILE_R_COLOR,
+    TILE_R_REMOVE,
+    TILE_R_COUNT
+};
+
+// The library Home was last drawn from - for Edit Home's game picker.
+static const Library *g_tileLibrary = NULL;
+
+static bool EditingTile()
+{
+    return g_editPanel >= UI_WIDGET_TILE0 && g_editPanel < UI_WIDGET_ALL;
+}
+
+static int TileRowsShown(int *rows)
+{
+    UiHomeLayout lay;
+    UiGetHomeLayout(&lay);
+    const UiHomeTile &tile = lay.tiles[EditingTile() ? g_editPanel - UI_WIDGET_TILE0 : 0];
+    int n = 0;
+    for (int r = 0; r < TILE_R_COUNT; ++r)
+    {
+        if (r == TILE_R_GAME && tile.kind != UI_TILE_KIND_GAME)
+            continue;
+        if (r == TILE_R_RECENT && tile.kind != UI_TILE_KIND_RECENT)
+            continue;
+        if ((r == TILE_R_ACTION || r == TILE_R_ICON || r == TILE_R_LABEL) && tile.kind != UI_TILE_KIND_ACTION)
+            continue;
+        rows[n++] = r;
+    }
+    return n;
+}
+
+static int TileRowNow()
+{
+    int rows[TILE_R_COUNT];
+    const int n = TileRowsShown(rows);
+    return rows[g_editRow < 0 ? 0 : (g_editRow < n ? g_editRow : n - 1)];
+}
+
+// A new tile: Customize home, square, in the first place on the grid it
+// fits without covering another tile. Its index, or -1 with no room left.
+static int AddHomeTile()
+{
+    UiHomeLayout lay;
+    UiGetHomeLayout(&lay);
+    int slot = -1;
+    for (int i = 0; i < UI_HOME_TILES_MAX && slot < 0; ++i)
+        if (!lay.tiles[i].used)
+            slot = i;
+    if (slot < 0)
+        return -1;
+    UiHomeTile &tile = lay.tiles[slot];
+    memset(&tile, 0, sizeof(tile));
+    tile.used = true;
+    tile.look = UI_TILE_LOOK_SERIES;
+    tile.shape = UI_TILE_SHAPE_1_1;
+    tile.rows = 4;
+    tile.kind = UI_TILE_KIND_ACTION;
+    tile.action = TILE_GO_EDIT_HOME;
+    tile.icon = -1;
+    tile.color = UI_TILE_COLOR_ACCENT;
+    // Free: no other tile's cells under it - scanning from the middle of the
+    // screen's height down, then from its top.
+    const int rowsDown = UI_HOME_GRID_ROWS - 4;
+    bool placed = false;
+    for (int pass = 0; pass < 2 && !placed; ++pass)
+        for (int r = pass == 0 ? rowsDown / 2 : 0; r <= rowsDown && !placed; ++r)
+            for (int col = 0; col < 28 && !placed; ++col)
+            {
+                bool clear = true;
+                for (int o = 0; o < UI_HOME_TILES_MAX && clear; ++o)
+                {
+                    const UiHomeTile &other = lay.tiles[o];
+                    if (o == slot || !other.used)
+                        continue;
+                    static const float kRatios[UI_TILE_SHAPE_COUNT] = { 1.0f, 4.0f / 3.0f, 16.0f / 9.0f };
+                    const int wide = (int)floorf(other.rows * kRatios[other.shape] + 0.5f);
+                    if (col < other.col + wide && other.col < col + 4 && r < other.row + other.rows &&
+                        other.row < r + 4)
+                        clear = false;
+                }
+                if (clear)
+                {
+                    tile.col = col;
+                    tile.row = r;
+                    placed = true;
+                }
+            }
+    UiSetHomeLayout(lay);
+    return slot;
+}
+
+// A on a tile's Game row: every game in the library in a list to pick from.
+static void PickTileGame(UiHomeTile &tile)
+{
+    const Library *lib = g_tileLibrary;
+    if (lib == NULL || lib->count == 0)
+        return;
+    static const char *names[MAX_INSTALLED_GAMES];
+    int focus = 0;
+    for (int g = 0; g < lib->count; ++g)
+    {
+        names[g] = ShownName(lib->games[g]);
+        if (lib->games[g].titleId == tile.titleId)
+            focus = g;
+    }
+    const int picked = ShowAlertListExUI("Pick a game", NULL, names, NULL, lib->count, focus, NULL, NULL, false);
+    ResyncUiInput();
+    if (picked >= 0 && picked < lib->count)
+        tile.titleId = lib->games[picked].titleId;
+}
+
+static const char *TileGameName(unsigned long titleId)
+{
+    if (titleId == 0)
+        return "None - press A";
+    for (int g = 0; g_tileLibrary != NULL && g < g_tileLibrary->count; ++g)
+        if (g_tileLibrary->games[g].titleId == titleId)
+            return ShownName(g_tileLibrary->games[g]);
+    return "Not installed";
+}
+
+static void FillTileRows(UiTunerRow *rows, const UiHomeTile &tile)
+{
+    TunerText(rows[TILE_R_SHOWS], "Shows", kTileKindNames[tile.kind]);
+    rows[TILE_R_SHOWS].section = "Tile";
+    rows[TILE_R_SHOWS].help = "A game, your favourites, a game you played lately, or an icon that opens something.";
+    TunerButton(rows[TILE_R_GAME], "Game", TileGameName(tile.titleId));
+    rows[TILE_R_GAME].help = "Press A to pick from your games, or left and right to step through them.";
+    {
+        static char which[32];
+        if (tile.recent == 0)
+            _snprintf(which, sizeof(which), "The last played");
+        else
+            _snprintf(which, sizeof(which), "%d before that", tile.recent);
+        which[sizeof(which) - 1] = '\0';
+        TunerText(rows[TILE_R_RECENT], "Which game", which);
+    }
+    rows[TILE_R_RECENT].help = "The game you played last, or one before it. The tile changes as you play.";
+    TunerText(rows[TILE_R_ACTION], "Opens", kTileActions[tile.action].name);
+    rows[TILE_R_ACTION].help = "What A on the tile opens.";
+    TunerText(rows[TILE_R_ICON], "Icon", tile.icon >= 0 ? kTileIconNames[tile.icon] : "Its own");
+    rows[TILE_R_ICON].help = "The picture on the tile.";
+    TunerButton(rows[TILE_R_LABEL], "Name", tile.label[0] != '\0' ? tile.label : kTileActions[tile.action].name);
+    rows[TILE_R_LABEL].help = "Press A to type the tile's name. Leave it empty for what it opens.";
+    TunerText(rows[TILE_R_LOOK], "Style", kTileLookNames[tile.look]);
+    rows[TILE_R_LOOK].section = "Look";
+    rows[TILE_R_LOOK].help = "Xbox 360: square corners, its name always on it. Xbox Series: rounded, a game's name "
+                             "under it when it's picked.";
+    TunerText(rows[TILE_R_SHAPE], "Shape", kTileShapeNames[tile.shape]);
+    rows[TILE_R_SHAPE].help = "Square, 4:3 or wide. Wide game tiles show the game's wallpaper.";
+    {
+        static char size[24];
+        _snprintf(size, sizeof(size), "%d rows tall", tile.rows);
+        size[sizeof(size) - 1] = '\0';
+        TunerNumber(rows[TILE_R_SIZE], "Size", (float)tile.rows, "", (float)UI_TILE_ROWS_MIN, (float)UI_TILE_ROWS_MAX);
+        _snprintf(rows[TILE_R_SIZE].value, sizeof(rows[TILE_R_SIZE].value), "%s", size);
+    }
+    rows[TILE_R_SIZE].help = "How tall it is, in the grid's rows. Tiles of the same size line up.";
+    TunerText(rows[TILE_R_COLOR], "Colour", kTileColorNames[tile.color]);
+    rows[TILE_R_COLOR].help = "Behind its icon, or a game's cover until its art is here.";
+    TunerButton(rows[TILE_R_REMOVE], "Remove tile", "");
+    rows[TILE_R_REMOVE].help = "Take this tile off Home.";
+}
+
 static int EditPanelRows()
 {
+    if (EditingTile())
+    {
+        int rows[TILE_R_COUNT];
+        return TileRowsShown(rows);
+    }
     if (g_editPanel == EDIT_PANEL_SCREEN)
     {
         int rows[EDIT_S_ROW_COUNT];
@@ -6185,7 +6531,8 @@ static int g_widgetImageCount = 0;
 static bool EditHasOptions(int widget)
 {
     int list[HOME_OPTION_COUNT];
-    return widget == UI_WIDGET_CAROUSEL || (widget < UI_HOME_PART_COUNT && HomeOptionsFor(widget, list) > 0);
+    return widget == UI_WIDGET_CAROUSEL || (widget >= UI_WIDGET_TILE0 && widget < UI_WIDGET_ALL) ||
+           (widget < UI_HOME_PART_COUNT && HomeOptionsFor(widget, list) > 0);
 }
 
 // Editing's buttons, for the bar along the screen's foot.
@@ -6215,7 +6562,7 @@ static void PublishEditControls()
     {
         if (EditHasOptions(g_editSel))
             n = AddHint(c, n, UI_BUTTON_A_SHOWN, TrW(STR_EDIT_OPTIONS), NULL);
-        if (g_editSel < UI_HOME_PART_COUNT)
+        if (g_editSel < UI_HOME_PART_COUNT || g_editSel >= UI_WIDGET_TILE0)
             n = AddHint(c, n, UI_BUTTON_X, TrW(STR_EDIT_MOVE), NULL);
         n = AddHint(c, n, UI_BUTTON_Y, TrW(STR_EDIT_SCREEN), NULL);
         n = AddHint(c, n, UI_BUTTON_BACK, moving, NULL);
@@ -6236,7 +6583,7 @@ static void PublishEdit()
     // On the side away from what it changes, so that stays in view.
     bool onLeft = false;
     float x, y, w, h, sx, sy, sw, sh;
-    if (g_editPanel < UI_WIDGET_COUNT && UiHomeWidgetRect(g_editPanel, &x, &y, &w, &h) &&
+    if (g_editPanel < UI_WIDGET_ALL && UiHomeWidgetRect(g_editPanel, &x, &y, &w, &h) &&
         UiHomeWidgetRect(UI_WIDGET_CAROUSEL, &sx, &sy, &sw, &sh))
         onLeft = x + w * 0.5f > sx + sw * 0.5f; // the carousel's room is the screen's width, centred
     if (g_editPanel == UI_WIDGET_CAROUSEL)
@@ -6254,6 +6601,9 @@ static void PublishEdit()
         for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
             TunerShown(rows[EDIT_S_PART + i], kHomePartNames[i], lay, i);
         rows[EDIT_S_PART].section = "Widgets";
+        TunerButton(rows[EDIT_S_ADD_TILE], "Add a tile", "");
+        rows[EDIT_S_ADD_TILE].help = "A tile for a game, your favourites, a game you played lately, or an icon "
+                                     "that opens a page. Add as many as you like.";
         static const StringId kModeNames[UI_HOME_BG_COUNT] = { STR_HOME_BG_GAME, STR_HOME_BG_SOLID,
                                                                STR_HOME_BG_GRADIENT, STR_HOME_BG_CUSTOM };
         int shown = HomeBackgroundSetting();
@@ -6421,6 +6771,16 @@ static void PublishEdit()
         UiTunerRow visible[UI_TUNER_ROWS_MAX];
         CompactTunerRows(rows, shownRows, count, TUNER_VIEW, TUNER_SAVE, visible);
         UiSetCarouselTuner(visible, count, g_editRow, onLeft, "Carousel", NULL);
+        return;
+    }
+    if (EditingTile())
+    {
+        FillTileRows(rows, lay.tiles[g_editPanel - UI_WIDGET_TILE0]);
+        int shownRows[TILE_R_COUNT];
+        const int count = TileRowsShown(shownRows);
+        UiTunerRow visible[UI_TUNER_ROWS_MAX];
+        CompactTunerRows(rows, shownRows, count, 0, TILE_R_COUNT, visible);
+        UiSetCarouselTuner(visible, count, g_editRow, onLeft, "Tile", NULL);
         return;
     }
     // A widget's own options.
@@ -7088,7 +7448,7 @@ static int EditWidgetToward(int from, int dx, int dy)
     const float cx = fx + fw * 0.5f, cy = fy + fh * 0.5f;
     int best = from;
     float bestScore = 1e9f;
-    for (int i = 0; i < UI_WIDGET_COUNT; ++i)
+    for (int i = 0; i < UI_WIDGET_ALL; ++i)
     {
         float x, y, w, h;
         if (i == from || !UiHomeWidgetRect(i, &x, &y, &w, &h))
@@ -7140,6 +7500,20 @@ static void EditMoveHeld(int dx, int dy)
 {
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
+    if (g_editSel >= UI_WIDGET_TILE0 && g_editSel < UI_WIDGET_ALL)
+    {
+        // A tile: a cell at a time, kept on the screen (the layout keeps its
+        // far edge on).
+        UiHomeTile &tile = lay.tiles[g_editSel - UI_WIDGET_TILE0];
+        float x0, y0, w0, h0;
+        UiHomeTileRect(g_editSel - UI_WIDGET_TILE0, &x0, &y0, &w0, &h0);
+        tile.col += dx;
+        tile.row += dy;
+        if (tile.col < 0) tile.col = 0;
+        if (tile.row < 0) tile.row = 0;
+        UiSetHomeLayout(lay);
+        return;
+    }
     const int part = g_editSel;
     float x = lay.x[part], y = lay.y[part];
     const bool stuck = !UiHomePlaceFree(part, x, y);
@@ -7207,6 +7581,46 @@ static void EditPanelStep(int step)
     }
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
+    if (EditingTile())
+    {
+        UiHomeTile &tile = lay.tiles[g_editPanel - UI_WIDGET_TILE0];
+        switch (TileRowNow())
+        {
+        case TILE_R_SHOWS:  StepChoice(&tile.kind, step, UI_TILE_KIND_COUNT); break;
+        case TILE_R_RECENT: tile.recent = tile.recent + step < 0 ? 0 : (tile.recent + step > 9 ? 9 : tile.recent + step); break;
+        case TILE_R_ACTION: StepChoice(&tile.action, step, TILE_GO_COUNT); break;
+        case TILE_R_ICON:
+        {
+            int icon = tile.icon + 1; // 0 its own, then each
+            StepChoice(&icon, step, UI_NAVICON_COUNT + 1);
+            tile.icon = icon - 1;
+            break;
+        }
+        case TILE_R_LOOK:   StepChoice(&tile.look, step, UI_TILE_LOOK_COUNT); break;
+        case TILE_R_SHAPE:  StepChoice(&tile.shape, step, UI_TILE_SHAPE_COUNT); break;
+        case TILE_R_SIZE:
+            tile.rows += step;
+            if (tile.rows < UI_TILE_ROWS_MIN) tile.rows = UI_TILE_ROWS_MIN;
+            if (tile.rows > UI_TILE_ROWS_MAX) tile.rows = UI_TILE_ROWS_MAX;
+            break;
+        case TILE_R_COLOR:  StepChoice(&tile.color, step, UI_TILE_COLOR_COUNT); break;
+        case TILE_R_GAME:
+            if (g_tileLibrary != NULL && g_tileLibrary->count > 0)
+            {
+                int at = -1;
+                for (int g = 0; g < g_tileLibrary->count; ++g)
+                    if (g_tileLibrary->games[g].titleId == tile.titleId)
+                        at = g;
+                at = at < 0 ? 0 : ((at + step) % g_tileLibrary->count + g_tileLibrary->count) % g_tileLibrary->count;
+                tile.titleId = g_tileLibrary->games[at].titleId;
+            }
+            break;
+        default:
+            break;
+        }
+        UiSetHomeLayout(lay);
+        return;
+    }
     if (g_editPanel == EDIT_PANEL_SCREEN)
     {
         const int srow = ScreenRowNow();
@@ -7358,9 +7772,56 @@ static bool EditPanelPress()
         }
         return false;
     }
+    if (EditingTile())
+    {
+        const int t = g_editPanel - UI_WIDGET_TILE0;
+        UiHomeTile &tile = lay.tiles[t];
+        switch (TileRowNow())
+        {
+        case TILE_R_GAME:
+            PickTileGame(tile);
+            UiSetHomeLayout(lay);
+            return true;
+        case TILE_R_LABEL:
+        {
+            WCHAR start[48];
+            Utf8ToWideText(tile.label, start, 48);
+            std::string typed;
+            if (OpenKeyboardToString(XUSER_INDEX_ANY, &typed, L"Tile name", L"Leave it empty for what it opens.",
+                                     start) == ERROR_SUCCESS)
+            {
+                TrimInPlace(typed);
+                _snprintf(tile.label, sizeof(tile.label), "%s", typed.c_str());
+                tile.label[sizeof(tile.label) - 1] = '\0';
+                UiSetHomeLayout(lay);
+            }
+            ResyncUiInput();
+            return true;
+        }
+        case TILE_R_REMOVE:
+            memset(&tile, 0, sizeof(tile));
+            UiSetHomeLayout(lay);
+            g_editPanel = EDIT_PANEL_NONE;
+            g_editSel = UI_WIDGET_CAROUSEL;
+            return true;
+        default:
+            return false;
+        }
+    }
     if (g_editPanel == EDIT_PANEL_SCREEN)
     {
         const int srow = ScreenRowNow();
+        if (srow == EDIT_S_ADD_TILE)
+        {
+            const int t = AddHomeTile();
+            if (t >= 0)
+            {
+                g_editSel = UI_WIDGET_TILE0 + t;
+                g_editPanel = g_editSel;
+                g_editRow = 0;
+            }
+            return true;
+        }
         if (srow == EDIT_S_WALLPAPER)
         {
             RunWallpaperPicker();
@@ -7458,7 +7919,9 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
         else if (dy != 0)
             g_editRow = (g_editRow + dy + rows) % rows;
         else if (dx != 0 && !(g_editPanel == EDIT_PANEL_SCREEN &&
-                              (ScreenRowNow() == EDIT_S_WALLPAPER || ScreenRowNow() == EDIT_S_RESET)))
+                              (ScreenRowNow() == EDIT_S_WALLPAPER || ScreenRowNow() == EDIT_S_RESET ||
+                               ScreenRowNow() == EDIT_S_ADD_TILE)) &&
+                 !(EditingTile() && (TileRowNow() == TILE_R_LABEL || TileRowNow() == TILE_R_REMOVE)))
             EditPanelStep(dx);
     }
     else if (g_editHeld)
@@ -7470,8 +7933,16 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
         {
             UiHomeLayout lay;
             UiGetHomeLayout(&lay);
-            lay.x[g_editSel] = g_editHeldX;
-            lay.y[g_editSel] = g_editHeldY;
+            if (g_editSel >= UI_WIDGET_TILE0 && g_editSel < UI_WIDGET_ALL)
+            {
+                lay.tiles[g_editSel - UI_WIDGET_TILE0].col = (int)g_editHeldX;
+                lay.tiles[g_editSel - UI_WIDGET_TILE0].row = (int)g_editHeldY;
+            }
+            else
+            {
+                lay.x[g_editSel] = g_editHeldX;
+                lay.y[g_editSel] = g_editHeldY;
+            }
             UiSetHomeLayout(lay);
             g_editHeld = false;
         }
@@ -7498,6 +7969,14 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
         UiGetHomeLayout(&lay);
         g_editHeldX = lay.x[g_editSel];
         g_editHeldY = lay.y[g_editSel];
+        g_editHeld = true;
+    }
+    else if ((pressed & XINPUT_GAMEPAD_X) && g_editSel >= UI_WIDGET_TILE0 && g_editSel < UI_WIDGET_ALL)
+    {
+        UiHomeLayout lay;
+        UiGetHomeLayout(&lay);
+        g_editHeldX = (float)lay.tiles[g_editSel - UI_WIDGET_TILE0].col;
+        g_editHeldY = (float)lay.tiles[g_editSel - UI_WIDGET_TILE0].row;
         g_editHeld = true;
     }
     else if (pressed & XINPUT_GAMEPAD_B)
@@ -9529,6 +10008,8 @@ struct Shell
     // Home: which of its two rows has focus (HOME_FOCUS_*), and where it is
     // in each.
     int homeFocus;
+    int homeTile; // with HOME_FOCUS_TILE: which
+    int homeReturnTile; // the tile a page was opened from, to come back to; -1 none
     int homeNavFocus;
     int homeSelected;
     int homeScroll;
@@ -9851,6 +10332,12 @@ static void EnterPage(Shell &shell, ShellPage page, bool fromSidebar)
         shell.sidebarFocused = false;
         shell.homeFocus = shell.homeReturnToNav ? HOME_FOCUS_NAV : HOME_FOCUS_RECENTS;
         shell.homeReturnToNav = false;
+        if (shell.homeReturnTile >= 0)
+        {
+            shell.homeFocus = HOME_FOCUS_TILE;
+            shell.homeTile = shell.homeReturnTile;
+        }
+        shell.homeReturnTile = -1;
         // Games starts on its grid when it's next opened from here, not on
         // whichever game's page was last left open in it.
         shell.libraryInGame = false;
@@ -14689,6 +15176,68 @@ static const char *HomeNameDetail(const HomePageView &view, const UiHomeLayout &
     return detail;
 }
 
+// What each tile shows: its game, the Nth played lately, the favourites -
+// or, for an icon tile, its icon and name.
+static void FillHomeTileViews(HomePageView &view, const Shell &shell, const Library &lib, const UiHomeLayout &lay)
+{
+    g_tileLibrary = &lib;
+    static char labels[UI_HOME_TILES_MAX][64];
+    view.tileFocus = shell.homeFocus == HOME_FOCUS_TILE ? shell.homeTile : -1;
+    for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
+    {
+        const UiHomeTile &tile = lay.tiles[t];
+        HomeRecentView &v = view.tiles[t];
+        memset(&v, 0, sizeof(v));
+        view.tileLabels[t] = labels[t];
+        view.tileIcons[t] = -1;
+        labels[t][0] = '\0';
+        if (!tile.used)
+            continue;
+        unsigned long want = 0;
+        if (tile.kind == UI_TILE_KIND_GAME)
+            want = tile.titleId;
+        else if (tile.kind == UI_TILE_KIND_RECENT && tile.recent < g_recentCount)
+            want = g_recents[tile.recent].titleId;
+        if (tile.kind == UI_TILE_KIND_GAME || tile.kind == UI_TILE_KIND_RECENT)
+        {
+            for (int g = 0; g < lib.count && v.titleId == 0; ++g)
+                if (want != 0 && lib.games[g].titleId == want)
+                {
+                    v.titleId = want;
+                    v.name = ShownName(lib.games[g]);
+                }
+            if (v.titleId != 0)
+                _snprintf(labels[t], sizeof(labels[t]), "%s", v.name);
+            else
+            {
+                _snprintf(labels[t], sizeof(labels[t]), "%s",
+                          tile.kind == UI_TILE_KIND_RECENT ? "Nothing played" : (want != 0 ? "Not installed" : "Pick a game"));
+                view.tileIcons[t] = UI_NAVICON_LIBRARY;
+            }
+        }
+        else if (tile.kind == UI_TILE_KIND_FAVOURITES)
+        {
+            v.favourites = true;
+            for (int i = 0; i < g_favouriteShown && v.coverCount < HOME_FAVOURITE_COVERS; ++i)
+                v.covers[v.coverCount++] = lib.games[g_favouriteOrder[i]].titleId;
+            v.titleId = v.coverCount > 0 ? v.covers[0] : 0;
+            _snprintf(labels[t], sizeof(labels[t]), "%s", Tr(STR_NAV_FAVOURITES));
+            if (v.coverCount == 0)
+            {
+                v.favourites = false;
+                view.tileIcons[t] = UI_NAVICON_STAR;
+            }
+        }
+        else
+        {
+            const TileActionDef &a = kTileActions[tile.action < 0 || tile.action >= TILE_GO_COUNT ? 0 : tile.action];
+            _snprintf(labels[t], sizeof(labels[t]), "%s", tile.label[0] != '\0' ? tile.label : a.name);
+            view.tileIcons[t] = tile.icon >= 0 ? tile.icon : a.icon;
+        }
+        labels[t][sizeof(labels[t]) - 1] = '\0';
+    }
+}
+
 static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
 {
     static char clock[16];
@@ -14789,6 +15338,7 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
             view.emptyHint = Tr(STR_HOME_NO_GAMES_HINT);
         }
         view.nameDetail = HomeNameDetail(view, lay); // the carousel's row, built
+        FillHomeTileViews(view, shell, lib, lay);
         return view;
     }
 
@@ -14832,6 +15382,7 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
     }
 
     view.nameDetail = HomeNameDetail(view, lay); // once the row is built
+    FillHomeTileViews(view, shell, lib, lay);
     return view;
 }
 
@@ -16013,6 +16564,175 @@ static bool FindHomeApp(const HomeRecentView &tile, int *shelfOut, int *itemOut)
         }
     }
     return false;
+}
+
+// ---------------------------------------------------------------------------
+// Home's focus, by place
+// ---------------------------------------------------------------------------
+//
+// With tiles anywhere, the D-pad goes to whatever is nearest that way - a
+// page button, the games, a tile - as on the Series dashboard.
+
+static bool HomeFocusRect(const Shell &shell, float *x, float *y, float *w, float *h)
+{
+    if (shell.homeFocus == HOME_FOCUS_NAV)
+        return UiHomeNavRect(shell.homeNavFocus, x, y, w, h);
+    if (shell.homeFocus == HOME_FOCUS_TILE)
+        return UiHomeTileRect(shell.homeTile, x, y, w, h);
+    return UiHomeGamesRect(x, y, w, h);
+}
+
+// Moves focus the D-pad's way to the nearest thing there; false if there's
+// nothing that way.
+static bool MoveHomeFocus(Shell &shell, const HomePageView &home, WORD nav)
+{
+    const int dx = nav == XINPUT_GAMEPAD_DPAD_LEFT ? -1 : (nav == XINPUT_GAMEPAD_DPAD_RIGHT ? 1 : 0);
+    const int dy = nav == XINPUT_GAMEPAD_DPAD_UP ? -1 : (nav == XINPUT_GAMEPAD_DPAD_DOWN ? 1 : 0);
+    if (dx == 0 && dy == 0)
+        return false;
+    float ax, ay, aw, ah;
+    if (!HomeFocusRect(shell, &ax, &ay, &aw, &ah))
+        return false;
+    const float acx = ax + aw * 0.5f, acy = ay + ah * 0.5f;
+
+    int bestFocus = -1, bestIndex = 0;
+    float bestScore = 1e9f;
+    // Page buttons, the games, then the tiles.
+    const int total = HOME_NAV_MAX + 1 + UI_HOME_TILES_MAX;
+    for (int k = 0; k < total; ++k)
+    {
+        int focus, index;
+        float x, y, w, h;
+        if (k < HOME_NAV_MAX)
+        {
+            focus = HOME_FOCUS_NAV;
+            index = k;
+            if (k >= home.navCount || !UiHomePagesShown() || !UiHomeNavRect(k, &x, &y, &w, &h))
+                continue;
+        }
+        else if (k == HOME_NAV_MAX)
+        {
+            // The games span the screen: only up or down to them, never
+            // sideways - left from a tile once landed there, and A played
+            // whatever game was focused.
+            focus = HOME_FOCUS_RECENTS;
+            index = 0;
+            if (dx != 0 || home.recentCount == 0 || !UiHomeGamesRect(&x, &y, &w, &h))
+                continue;
+        }
+        else
+        {
+            focus = HOME_FOCUS_TILE;
+            index = k - HOME_NAV_MAX - 1;
+            if (!UiHomeTileRect(index, &x, &y, &w, &h))
+                continue;
+        }
+        if (focus == shell.homeFocus &&
+            (focus == HOME_FOCUS_RECENTS || (focus == HOME_FOCUS_NAV ? index == shell.homeNavFocus : index == shell.homeTile)))
+            continue;
+        const float cx = x + w * 0.5f, cy = y + h * 0.5f;
+        // Its near edge past ours that way, and how far off to the side.
+        float along, gap, off;
+        if (dx != 0)
+        {
+            if ((cx - acx) * dx <= 0.0f)
+                continue;
+            along = dx > 0 ? x - (ax + aw) : ax - (x + w);
+            gap = y > ay + ah ? y - (ay + ah) : (ay > y + h ? ay - (y + h) : 0.0f);
+            off = fabsf(cy - acy);
+            if (gap > 0.0f)
+                continue; // sideways only to what's level with it - not up to the page buttons
+        }
+        else
+        {
+            if ((cy - acy) * dy <= 0.0f)
+                continue;
+            along = dy > 0 ? y - (ay + ah) : ay - (y + h);
+            gap = x > ax + aw ? x - (ax + aw) : (ax > x + w ? ax - (x + w) : 0.0f);
+            off = fabsf(cx - acx);
+        }
+        const float score = (along > 0.0f ? along : 0.0f) + gap * 2.0f + off * 0.05f;
+        if (score < bestScore)
+        {
+            bestScore = score;
+            bestFocus = focus;
+            bestIndex = index;
+        }
+    }
+    if (bestFocus < 0)
+        return false;
+    shell.homeFocus = bestFocus;
+    if (bestFocus == HOME_FOCUS_NAV)
+        shell.homeNavFocus = bestIndex;
+    else if (bestFocus == HOME_FOCUS_TILE)
+        shell.homeTile = bestIndex;
+    return true;
+}
+
+static void PickTheme();
+static void RunWallpaperPicker();
+static bool HomeTileAction(Shell &shell, const Library &lib, const char *gamesPath, WORD pressed,
+                           const HomeRecentView &tile);
+
+// An icon tile's action: a page, Edit Home, the themes or the wallpapers.
+static void RunTileAction(Shell &shell, int action, int tile)
+{
+    static const ShellPage kPages[TILE_GO_COUNT] = { SHELL_PAGE_HOME,      SHELL_PAGE_LIBRARY, SHELL_PAGE_FAVOURITES,
+                                                     SHELL_PAGE_APPS,      SHELL_PAGE_HOMEBREW, SHELL_PAGE_EMULATORS,
+                                                     SHELL_PAGE_STORE,     SHELL_PAGE_QUEUE,    SHELL_PAGE_SETTINGS,
+                                                     SHELL_PAGE_STORAGE,   SHELL_PAGE_HOME,     SHELL_PAGE_HOME };
+    switch (action)
+    {
+    case TILE_GO_EDIT_HOME:
+        OpenHomeEdit();
+        return;
+    case TILE_GO_THEMES:
+        PickTheme();
+        ResyncUiInput();
+        return;
+    case TILE_GO_WALLPAPERS:
+        RunWallpaperPicker();
+        ResyncUiInput();
+        return;
+    default:
+        if (action > 0 && action < TILE_GO_COUNT && kPages[action] != SHELL_PAGE_HOME)
+        {
+            shell.homeReturnTile = tile;
+            EnterPage(shell, kPages[action], false);
+        }
+        return;
+    }
+}
+
+// A, X or START on the focused tile.
+static bool HomeTileWidgetAction(Shell &shell, const Library &lib, const char *gamesPath, WORD pressed,
+                                 const HomePageView &home)
+{
+    UiHomeLayout lay;
+    UiGetHomeLayout(&lay);
+    const int t = shell.homeTile;
+    if (t < 0 || t >= UI_HOME_TILES_MAX || !lay.tiles[t].used)
+        return false;
+    const UiHomeTile &tile = lay.tiles[t];
+    if (tile.kind == UI_TILE_KIND_ACTION)
+    {
+        if (!(pressed & XINPUT_GAMEPAD_A))
+            return false;
+        RunTileAction(shell, tile.action, t);
+        return true;
+    }
+    if (tile.kind == UI_TILE_KIND_FAVOURITES)
+    {
+        if (!(pressed & XINPUT_GAMEPAD_A))
+            return false;
+        shell.homeReturnTile = t;
+        EnterPage(shell, SHELL_PAGE_FAVOURITES, false);
+        return true;
+    }
+    if (home.tiles[t].titleId == 0)
+        return false;
+    shell.homeReturnTile = t;
+    return HomeTileAction(shell, lib, gamesPath, pressed, home.tiles[t]);
 }
 
 static bool HomeTileAction(Shell &shell, const Library &lib, const char *gamesPath, WORD pressed,
@@ -19142,6 +19862,7 @@ int main()
     shell.homeFocus = HOME_FOCUS_RECENTS;
     shell.homeNavFocus = 0;
     shell.homeReturnToNav = false;
+    shell.homeReturnTile = -1;
     shell.gameFromHome = false;
     shell.homeSelected = 0;
     shell.homeScroll = 0;
@@ -19464,7 +20185,16 @@ int main()
             // then chrome, then the Exit menu - runs up and down here instead
             // of left and right.
             const HomePageView home = MakeHomeView(shell, lib);
-            if (home.recentCount == 0)
+            if (shell.homeFocus == HOME_FOCUS_TILE)
+            {
+                // A tile taken away while it had focus: back to the games.
+                float tx, ty, tw, th;
+                if (!UiHomeTileRect(shell.homeTile, &tx, &ty, &tw, &th))
+                    shell.homeFocus = home.recentCount > 0 ? HOME_FOCUS_RECENTS : HOME_FOCUS_NAV;
+            }
+            if (shell.homeFocus == HOME_FOCUS_TILE)
+                ; // where it is
+            else if (home.recentCount == 0)
                 shell.homeFocus = HOME_FOCUS_NAV; // nothing below to go to
             else if (!UiHomePagesShown())
                 shell.homeFocus = HOME_FOCUS_RECENTS; // no page buttons to be on
@@ -19481,9 +20211,27 @@ int main()
             if (shell.homeSelected < 0)
                 shell.homeSelected = 0;
 
-            if (shell.homeFocus == HOME_FOCUS_NAV)
+            if (shell.homeFocus == HOME_FOCUS_TILE)
             {
-                if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && shell.homeNavFocus > 0)
+                if (input.nav != 0 && MoveHomeFocus(shell, home, input.nav))
+                    ;
+                else if (pressed & XINPUT_GAMEPAD_B)
+                {
+                    exitRequested = ExitMenu();
+                    acted = !exitRequested;
+                }
+                else if (pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_START))
+                    acted = HomeTileWidgetAction(shell, lib, gamesPath, pressed, home);
+            }
+            else if (shell.homeFocus == HOME_FOCUS_NAV)
+            {
+                // Off the row's ends, and down off it, to whatever's nearest.
+                if ((input.nav == toGames || input.nav == toPages ||
+                     (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && shell.homeNavFocus == 0) ||
+                     (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT && shell.homeNavFocus + 1 >= home.navCount)) &&
+                    MoveHomeFocus(shell, home, input.nav))
+                    ;
+                else if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && shell.homeNavFocus > 0)
                     shell.homeNavFocus--;
                 else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT && shell.homeNavFocus + 1 < home.navCount)
                     shell.homeNavFocus++;
@@ -19520,7 +20268,14 @@ int main()
                 // The carousel has no ends: past the last is the first.
                 const bool wrap = home.carousel && home.recentCount > 1;
 
-                if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && (shell.homeSelected > 0 || wrap))
+                // Up and down - and off the row's ends, when it has them - to
+                // whatever's nearest.
+                if ((input.nav == XINPUT_GAMEPAD_DPAD_UP || input.nav == XINPUT_GAMEPAD_DPAD_DOWN ||
+                     (!wrap && input.nav == XINPUT_GAMEPAD_DPAD_LEFT && shell.homeSelected == 0) ||
+                     (!wrap && input.nav == XINPUT_GAMEPAD_DPAD_RIGHT && shell.homeSelected + 1 >= home.recentCount)) &&
+                    MoveHomeFocus(shell, home, input.nav))
+                    ;
+                else if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && (shell.homeSelected > 0 || wrap))
                     shell.homeSelected = shell.homeSelected > 0 ? shell.homeSelected - 1 : home.recentCount - 1;
                 else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT &&
                          (shell.homeSelected + 1 < home.recentCount || wrap))
@@ -20532,6 +21287,22 @@ int main()
             if (shell.homeFocus == HOME_FOCUS_NAV)
             {
                 if (view.navCount > 0)
+                    hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_OPEN));
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+            }
+            else if (shell.homeFocus == HOME_FOCUS_TILE)
+            {
+                UiHomeLayout tileLay;
+                UiGetHomeLayout(&tileLay);
+                const int t = shell.homeTile >= 0 && shell.homeTile < UI_HOME_TILES_MAX ? shell.homeTile : 0;
+                const bool game = (tileLay.tiles[t].kind == UI_TILE_KIND_GAME || tileLay.tiles[t].kind == UI_TILE_KIND_RECENT) &&
+                                  view.tiles[t].titleId != 0;
+                if (game)
+                {
+                    hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_PLAY));
+                    hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_VIEW_GAME), TrW(STR_VIEW));
+                }
+                else if (tileLay.tiles[t].kind == UI_TILE_KIND_ACTION || view.tiles[t].favourites)
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_OPEN));
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
             }
