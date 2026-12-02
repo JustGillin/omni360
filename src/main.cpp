@@ -14421,7 +14421,7 @@ static unsigned long FocusSignature(const Shell &shell)
 {
     const int parts[] = {
         shell.page, shell.sidebarFocused, shell.librarySelected, shell.libraryInGame,
-        shell.homeFocus, shell.homeNavFocus, shell.homeSelected,
+        shell.homeFocus, shell.homeNavFocus, shell.homeSelected, shell.homeTile,
         shell.settings.section, shell.settings.focusRow, shell.settings.focusCol, DiscSpeedSetting(),
         InstallAsFolderSetting() ? 1 : 0,
         shell.queueSelected,
