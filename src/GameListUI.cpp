@@ -1849,6 +1849,7 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     layout->opt[UI_OPT_NAME_NAME] = layout->opt[UI_OPT_NAME_COUNT] = 1;
     layout->opt[UI_OPT_DISC_NAME] = 1;
     layout->padSide = layout->padEdge = 100.0f;
+    layout->marginCols = layout->marginRows = -1;
     layout->particleAmount = 40.0f;
     layout->particleSpeed = 30.0f;
     // A deep blue into a dark purple, from the top left.
@@ -11367,22 +11368,71 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
 
 typedef char UiIconsMatch[(UI_NAVICON_COUNT == NAV_ICON_COUNT && UI_NAVICON_HOME == NAV_ICON_HOME) ? 1 : -1];
 
-UiHomeGrid UiHomeGridNow()
+// The gap between columns and rows, in pixels.
+static float HomeGridGap()
+{
+    return floorf(g_M.screenW * 0.0054f + 0.5f);
+}
+
+// A column's step with m columns of margin each side: 60 + 2m of them across
+// the whole screen. A row's is a column's ten thirteenths, so six square
+// tiles across are 13 rows.
+static float HomeColPitch(int m)
+{
+    return (g_M.screenW + HomeGridGap()) / (float)(UI_HOME_GRID_COLS + 2 * m);
+}
+
+void UiHomeMargins(int *cols, int *rows)
 {
     const UiHomeLayout &lay = HomeLayoutNow();
+    int m = lay.marginCols;
+    if (m < 0)
+    {
+        // From the old padding: the whole columns nearest it.
+        const float want = g_M.safeX * lay.padSide / 100.0f;
+        float best = 1e9f;
+        for (int k = 0; k <= UI_HOME_MARGIN_MAX; ++k)
+            if (fabsf(k * HomeColPitch(k) - want) < best)
+            {
+                best = fabsf(k * HomeColPitch(k) - want);
+                m = k;
+            }
+    }
+    int r = lay.marginRows;
+    if (r < 0)
+    {
+        const float rowPitch = HomeColPitch(m) * 10.0f / 13.0f;
+        r = (int)floorf(g_M.safeY * lay.padEdge / 100.0f / rowPitch + 0.5f);
+        if (r > UI_HOME_MARGIN_MAX) r = UI_HOME_MARGIN_MAX;
+    }
+    *cols = m;
+    *rows = r;
+}
+
+// The margins in pixels: from the screen's sides and its top and bottom.
+static void HomePad(float *padX, float *padY)
+{
+    int m, r;
+    UiHomeMargins(&m, &r);
+    const float pitch = HomeColPitch(m);
+    *padX = m * pitch;
+    *padY = r * pitch * 10.0f / 13.0f;
+}
+
+UiHomeGrid UiHomeGridNow()
+{
     UiHomeGrid g;
-    const float padX = g_M.safeX * lay.padSide / 100.0f, padY = g_M.safeY * lay.padEdge / 100.0f;
-    const float w = g_M.screenW - padX * 2.0f, h = g_M.screenH - padY * 2.0f;
-    g.x = padX;
-    g.y = padY;
-    g.gap = floorf(w * 0.006f + 0.5f);
-    g.colW = (w - (UI_HOME_GRID_COLS - 1) * g.gap) / UI_HOME_GRID_COLS;
-    g.colPitch = g.colW + g.gap;
-    const float square = 10.0f * g.colW + 9.0f * g.gap; // six across
-    g.rowPitch = (square + g.gap) / 13.0f;
+    int m, r;
+    UiHomeMargins(&m, &r);
+    g.gap = HomeGridGap();
+    g.colPitch = HomeColPitch(m);
+    g.colW = g.colPitch - g.gap;
+    g.rowPitch = g.colPitch * 10.0f / 13.0f;
     g.rowH = g.rowPitch - g.gap;
+    g.x = m * g.colPitch;
+    g.y = r * g.rowPitch;
     g.cols = UI_HOME_GRID_COLS;
-    g.rows = (int)((h + g.gap) / g.rowPitch);
+    g.rows = (int)((g_M.screenH - g.y * 2.0f + g.gap) / g.rowPitch);
     return g;
 }
 
@@ -11632,7 +11682,8 @@ static void DrawHomeTileText(const HomePageView &view, int i, bool focused)
 static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int navCount)
 {
     const UiHomeLayout &lay = HomeLayoutNow();
-    const float padX = g_M.safeX * lay.padSide / 100.0f, padY = g_M.safeY * lay.padEdge / 100.0f;
+    float padX, padY;
+    HomePad(&padX, &padY);
     const float left = padX, right = g_M.screenW - padX, top = padY, bottom = g_M.screenH - padY;
     const float gap = S(24.0f);
 
@@ -12530,7 +12581,8 @@ void UiSetHomeEditControls(const UiHint *hints, int count)
 static void DrawHomeEditGrid()
 {
     const UiHomeLayout &lay = HomeLayoutNow();
-    const float padX = g_M.safeX * lay.padSide / 100.0f, padY = g_M.safeY * lay.padEdge / 100.0f;
+    float padX, padY;
+    HomePad(&padX, &padY);
     float xs[HOME_SNAP_COLS], ys[HOME_SNAP_ROWS];
     bool xMajor[HOME_SNAP_COLS], yMajor[HOME_SNAP_ROWS];
     for (int i = 0; i < HOME_SNAP_COLS; ++i)
@@ -12653,7 +12705,8 @@ bool UiHomePlaceFree(int part, float x, float y)
     if (part < 0 || part >= UI_HOME_PART_COUNT)
         return true;
     const UiHomeLayout &lay = HomeLayoutNow();
-    const float padX = g_M.safeX * lay.padSide / 100.0f, padY = g_M.safeY * lay.padEdge / 100.0f;
+    float padX, padY;
+    HomePad(&padX, &padY);
     const float left = padX, right = g_M.screenW - padX, top = padY, bottom = g_M.screenH - padY;
     const HomePartBox &me = g_homeParts[part];
     if (me.w <= 0.0f)

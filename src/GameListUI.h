@@ -318,7 +318,9 @@ enum UiTileColor
 };
 
 // Home's grid, in pixels: where its first column and row are, how wide a
-// column is, the gap between, how tall a row is, and how many there are.
+// column is, the gap between, how tall a row is, and how many there are -
+// inside the margins. It covers the whole screen: the margins are its own
+// columns and rows, so there are always 60 columns between them.
 struct UiHomeGrid
 {
     float x, y;
@@ -327,6 +329,10 @@ struct UiHomeGrid
     int cols, rows;
 };
 UiHomeGrid UiHomeGridNow();
+
+// The margins as they come to now, -1s worked out: columns and rows.
+void UiHomeMargins(int *cols, int *rows);
+#define UI_HOME_MARGIN_MAX 12
 
 // How many columns and rows a tile takes on the grid.
 void UiHomeTileSpan(const UiHomeTile &tile, int *cols, int *rows);
@@ -397,8 +403,12 @@ struct UiHomeLayout
     // worked out once from the carousel's Vertical position.
     int carouselRow;
     char image[96]; // the image widget's file, in game:\\Images; "" for none
-    float padSide;  // % of the title-safe inset, left and right
-    float padEdge;  // and top and bottom
+    float padSide;  // from before the margins: % of the title-safe inset, left and right
+    float padEdge;  // and top and bottom - only to work out the margins once
+    // The edges: whole grid columns at each side and rows at the top and
+    // bottom that nothing sits in. -1: not set yet, worked out from the
+    // padding above (100% is the area every TV shows).
+    int marginCols, marginRows;
 };
 
 // The places the D-pad snaps a part to: the corners, the middles of the

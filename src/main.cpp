@@ -1108,6 +1108,13 @@ static void ApplyHomeLayout()
     }
     ReadCarouselNumber("home-pad-side: ", &lay.padSide);
     ReadCarouselNumber("home-pad-edge: ", &lay.padEdge);
+    {
+        char text[16];
+        GetSettingsShort("home-margin-side: ", text, sizeof(text));
+        lay.marginCols = text[0] != '\0' ? atoi(text) : -1;
+        GetSettingsShort("home-margin-edge: ", text, sizeof(text));
+        lay.marginRows = text[0] != '\0' ? atoi(text) : -1;
+    }
     GetSettingsShort("home-image-file: ", lay.image, sizeof(lay.image));
     {
         static const char *const buttons[] = { "theme", "jewel", "flat", "original-xbox" };
@@ -5772,11 +5779,15 @@ static void PublishTuner()
         TunerText(rows[TUNER_L_SECTION], "Section", kTunerSections[g_tunerSection]);
         for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
             TunerShown(rows[TUNER_L_PART + i], kHomePartNames[i], lay, i);
-        TunerNumber(rows[TUNER_L_PAD_SIDE], "Side padding", lay.padSide, "%", 0.0f, 300.0f);
-        TunerNumber(rows[TUNER_L_PAD_EDGE], "Top and bottom padding", lay.padEdge, "%", 0.0f, 300.0f);
+        {
+            int mc, mr;
+            UiHomeMargins(&mc, &mr);
+            TunerNumber(rows[TUNER_L_PAD_SIDE], "Side margin", (float)mc, " col", 0.0f, (float)UI_HOME_MARGIN_MAX);
+            TunerNumber(rows[TUNER_L_PAD_EDGE], "Top and bottom margin", (float)mr, " rows", 0.0f, (float)UI_HOME_MARGIN_MAX);
+        }
         TunerButton(rows[TUNER_L_SAVE], save, "");
         UiSetCarouselTuner(rows, TUNER_L_ROW_COUNT, g_tunerRow, g_tunerLeft, "Home layout",
-                           "Padding: 100% is the TV-safe area, 0% the screen's edge");
+                           "Margins in grid columns and rows: 0 is the screen's edge");
         return;
     }
     FillCarouselRows(rows);
@@ -5934,12 +5945,20 @@ static void SaveTuner()
         HomePlaceKey(lay, i, place, sizeof(place));
         ok = SetSettingsValue(kHomePartKeys[i], place) && ok;
     }
-    _snprintf(text, sizeof(text), "%d", (int)floorf(lay.padSide + 0.5f));
-    text[sizeof(text) - 1] = '\0';
-    ok = SetSettingsValue("home-pad-side: ", text) && ok;
-    _snprintf(text, sizeof(text), "%d", (int)floorf(lay.padEdge + 0.5f));
-    text[sizeof(text) - 1] = '\0';
-    ok = SetSettingsValue("home-pad-edge: ", text) && ok;
+    {
+        // The margins, worked out if they weren't set - the padding is no
+        // longer read once they are.
+        int mc, mr;
+        UiHomeMargins(&mc, &mr);
+        _snprintf(text, sizeof(text), "%d", mc);
+        text[sizeof(text) - 1] = '\0';
+        ok = SetSettingsValue("home-margin-side: ", text) && ok;
+        _snprintf(text, sizeof(text), "%d", mr);
+        text[sizeof(text) - 1] = '\0';
+        ok = SetSettingsValue("home-margin-edge: ", text) && ok;
+        ok = SetSettingsValue("home-pad-side: ", "") && ok;
+        ok = SetSettingsValue("home-pad-edge: ", "") && ok;
+    }
     {
         static const char *const buttons[] = { "theme", "jewel", "flat", "original-xbox" };
         static const char *const icons[] = { "theme", "outline", "filled", "original-xbox" };
@@ -6033,8 +6052,19 @@ static void StepLayoutRow(int row, int step)
     UiGetHomeLayout(&lay);
     switch (row)
     {
-    case TUNER_L_PAD_SIDE: StepNumber(&lay.padSide, 10.0f * step); break;
-    case TUNER_L_PAD_EDGE: StepNumber(&lay.padEdge, 10.0f * step); break;
+    case TUNER_L_PAD_SIDE:
+    case TUNER_L_PAD_EDGE:
+    {
+        int mc, mr;
+        UiHomeMargins(&mc, &mr);
+        if (row == TUNER_L_PAD_SIDE)
+            mc = mc + step < 0 ? 0 : (mc + step > UI_HOME_MARGIN_MAX ? UI_HOME_MARGIN_MAX : mc + step);
+        else
+            mr = mr + step < 0 ? 0 : (mr + step > UI_HOME_MARGIN_MAX ? UI_HOME_MARGIN_MAX : mr + step);
+        lay.marginCols = mc;
+        lay.marginRows = mr;
+        break;
+    }
     default:
         if (row >= TUNER_L_PART && row < TUNER_L_PART + UI_HOME_PART_COUNT)
             lay.hidden[row - TUNER_L_PART] = !lay.hidden[row - TUNER_L_PART];
@@ -6774,11 +6804,22 @@ static void PublishEdit()
             rows[EDIT_S_TEXT].swatch = text;
             rows[EDIT_S_AC_HUE].swatch = rows[EDIT_S_AC_SAT].swatch = rows[EDIT_S_AC_BRIGHT].swatch = accent;
         }
-        TunerNumber(rows[EDIT_S_PAD_SIDE], "Side padding", lay.padSide, "%", 0.0f, 300.0f);
-        rows[EDIT_S_PAD_SIDE].section = "Edges";
-        rows[EDIT_S_PAD_SIDE].help = "How far in from the sides things sit. 100% keeps them where every TV shows them.";
-        TunerNumber(rows[EDIT_S_PAD_EDGE], "Top and bottom padding", lay.padEdge, "%", 0.0f, 300.0f);
-        rows[EDIT_S_PAD_EDGE].help = "How far in from the top and bottom. Below 100% some TVs cut things off.";
+        {
+            int mc, mr;
+            UiHomeMargins(&mc, &mr);
+            char side[24], edge[24];
+            _snprintf(side, sizeof(side), mc == 1 ? "1 column" : "%d columns", mc);
+            side[sizeof(side) - 1] = '\0';
+            _snprintf(edge, sizeof(edge), mr == 1 ? "1 row" : "%d rows", mr);
+            edge[sizeof(edge) - 1] = '\0';
+            TunerText(rows[EDIT_S_PAD_SIDE], "Side margin", side);
+            rows[EDIT_S_PAD_SIDE].section = "Edges";
+            rows[EDIT_S_PAD_SIDE].help = "Grid columns left empty at each side. 0 is the screen's edge; some TVs cut "
+                                         "off the first few.";
+            TunerText(rows[EDIT_S_PAD_EDGE], "Top and bottom margin", edge);
+            rows[EDIT_S_PAD_EDGE].help = "Grid rows left empty at the top and bottom. 0 is the screen's edge; some "
+                                         "TVs cut off the first few.";
+        }
         TunerButton(rows[EDIT_S_RESET], "Reset to default", "");
         rows[EDIT_S_RESET].help = "Put the background, style and edges back as they were at first.";
         int shownRows[EDIT_S_ROW_COUNT];
@@ -7772,9 +7813,19 @@ static void EditPanelStep(int step)
             UiSetCustomColors(cc);
         }
         else if (srow == EDIT_S_PAD_SIDE)
-            StepNumber(&lay.padSide, 10.0f * step);
+        {
+            int mc, mr;
+            UiHomeMargins(&mc, &mr);
+            lay.marginCols = mc + step < 0 ? 0 : (mc + step > UI_HOME_MARGIN_MAX ? UI_HOME_MARGIN_MAX : mc + step);
+            lay.marginRows = mr;
+        }
         else if (srow == EDIT_S_PAD_EDGE)
-            StepNumber(&lay.padEdge, 10.0f * step);
+        {
+            int mc, mr;
+            UiHomeMargins(&mc, &mr);
+            lay.marginCols = mc;
+            lay.marginRows = mr + step < 0 ? 0 : (mr + step > UI_HOME_MARGIN_MAX ? UI_HOME_MARGIN_MAX : mr + step);
+        }
         else if (srow < UI_HOME_PART_COUNT)
         {
             lay.hidden[srow] = !lay.hidden[srow];
@@ -7899,6 +7950,8 @@ static bool EditPanelPress()
             UiHomeLayoutDefault(&def);
             lay.padSide = def.padSide;
             lay.padEdge = def.padEdge;
+            lay.marginCols = def.marginCols; // the TV-safe area, worked out again
+            lay.marginRows = def.marginRows;
             lay.buttons = def.buttons;
             lay.icons = def.icons;
             lay.sounds = def.sounds;
