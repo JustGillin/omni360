@@ -373,6 +373,7 @@ struct UiHomeLayout
     int particleColor;     // 0 white, 1 the accent
     float particleSpeed;   // %
     UiHomeTile tiles[UI_HOME_TILES_MAX];
+    bool carouselHidden; // Home without its games' row: tiles and widgets only
     char image[96]; // the image widget's file, in game:\\Images; "" for none
     float padSide;  // % of the title-safe inset, left and right
     float padEdge;  // and top and bottom
@@ -448,7 +449,7 @@ struct UiTunerRow
     const char *section; // a heading over this row, or NULL
     unsigned long swatch; // a colour shown beside the label; 0 none
 };
-#define UI_TUNER_ROWS_MAX 56
+#define UI_TUNER_ROWS_MAX 64
 void UiSetCarouselTuner(const UiTunerRow *rows, int count, int focus, bool onLeft, const char *title,
                         const char *help);
 

@@ -9611,11 +9611,13 @@ struct HomeWallpapers
 };
 
 // Which wallpapers to draw this frame, and what to ask for.
-static HomeWallpapers HomeWallpaper(const HomePageView &view, int focus)
+static HomeWallpapers HomeWallpaper(const HomePageView &view, int focus, unsigned long instead = 0)
 {
-    // An app has no wallpaper: its titleId is only its cover's key.
+    // An app has no wallpaper: its titleId is only its cover's key. A game
+    // tile with focus has its own game's.
     const unsigned long wanted =
-        (focus >= 0 && focus < view.recentCount && !view.recents[focus].app) ? view.recents[focus].titleId : 0;
+        instead != 0 ? instead
+                     : ((focus >= 0 && focus < view.recentCount && !view.recents[focus].app) ? view.recents[focus].titleId : 0);
 
     if (wanted != g_homeArtWanted)
     {
@@ -12506,17 +12508,19 @@ static void DrawHomeEditControls()
     g_UiFont.End();
 }
 
+// The games' row on the last frame drawn: the carousel's focused game's
+// height, or the recent row's; 0 tall with no row.
+static float g_gamesRowY = 0.0f, g_gamesRowH = 0.0f;
+
 bool UiHomeGamesRect(float *x, float *y, float *w, float *h)
 {
-    if (g_focusH > 0.0f)
-    {
-        *x = g_M.safeX;
-        *w = g_M.screenW - g_M.safeX * 2.0f;
-        *y = g_focusY;
-        *h = g_focusH;
-        return true;
-    }
-    return UiHomeWidgetRect(UI_WIDGET_CAROUSEL, x, y, w, h);
+    if (g_gamesRowH <= 0.0f)
+        return false;
+    *x = g_M.safeX;
+    *w = g_M.screenW - g_M.safeX * 2.0f;
+    *y = g_gamesRowY;
+    *h = g_gamesRowH;
+    return true;
 }
 
 bool UiHomeNavRect(int button, float *x, float *y, float *w, float *h)
@@ -12537,6 +12541,8 @@ bool UiHomeWidgetRect(int widget, float *x, float *y, float *w, float *h)
         return UiHomeTileRect(widget - UI_WIDGET_TILE0, x, y, w, h);
     if (widget == UI_WIDGET_CAROUSEL)
     {
+        if (HomeLayoutNow().carouselHidden)
+            return false;
         *x = g_M.safeX;
         *y = g_homeRoomTop;
         *w = g_M.screenW - g_M.safeX * 2.0f;
@@ -12901,6 +12907,8 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
 
     const bool navFocused = (view.focus == HOME_FOCUS_NAV);
     const int focusTile = view.recentCount > 0 ? view.recentFocus : -1;
+    // Home without the games' row: none drawn, and nothing for the D-pad.
+    const bool rowHidden = HomeLayoutNow().carouselHidden;
 
     // The focused tile swells, eased over a few frames, and is drawn after
     // its neighbours so it can grow over them - as the library's grid does,
@@ -12956,7 +12964,13 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     else if (solid)
         DrawSolidWallpaper();
     else
-        DrawHomeWallpaper(HomeWallpaper(view, focusTile));
+    {
+        unsigned long tileGame = 0;
+        if (view.tileFocus >= 0 && view.tileFocus < UI_HOME_TILES_MAX && !view.tiles[view.tileFocus].app &&
+            !view.tiles[view.tileFocus].favourites)
+            tileGame = view.tiles[view.tileFocus].titleId;
+        DrawHomeWallpaper(HomeWallpaper(view, rowHidden ? -1 : focusTile, tileGame));
+    }
     DrawHomeEffects();
 
     // Light shade, only where there's text on the wallpaper: the gamertag,
@@ -12971,7 +12985,8 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     }
     DrawHomeFloor();
 
-    if (view.carousel && view.recentCount > 0)
+    g_gamesRowY = g_gamesRowH = 0.0f;
+    if (!rowHidden && view.carousel && view.recentCount > 0)
     {
         StepCarousel(view);
         LayOutCarouselScene(view, L);
@@ -12979,8 +12994,15 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
         g_M.radius = S(g_look.corners); // the carousel's own corners, for its tiles
         DrawCarouselQuads(view, recentsFocused, !plainLight);
         g_M.radius = themeRadius;
+        g_gamesRowY = g_focusY;
+        g_gamesRowH = g_focusH;
     }
-    for (int i = 0; !view.carousel && i < L.across; ++i)
+    else if (!rowHidden && view.recentCount > 0)
+    {
+        g_gamesRowY = L.rowY;
+        g_gamesRowH = L.tileH;
+    }
+    for (int i = 0; !rowHidden && !view.carousel && i < L.across; ++i)
     {
         const int item = view.recentScroll + i;
         if (item >= view.recentCount)
@@ -13001,7 +13023,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
                         g_M.radius > 0.0f ? g_M.radius + S(4.0f) : 0.0f, S(2.0f), COL_REMEMBERED);
     }
 
-    if (growTile && !view.carousel)
+    if (growTile && !view.carousel && !rowHidden)
     {
         ShadowRound(focusOX, focusOY + S(10.0f), focusS, focusH, g_M.radius, S(26.0f), COL_SHADOW);
         DrawHomeTileArt(view.recents[focusTile], focusOX, focusOY, focusS, focusH, BOX_TURN * (1.0f - growT));
@@ -13009,7 +13031,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
         FocusRing(focusOX, focusOY, focusS, focusH, g_M.radius);
     }
 
-    if (view.recentCount == 0)
+    if (view.recentCount == 0 && !rowHidden)
     {
         FillRound(g_M.safeX, L.rowY, g_M.screenW - g_M.safeX * 2.0f, L.tileH, g_M.radius,
                   plainLight ? COL_SURFACE : 0x8C000000);
@@ -13039,7 +13061,9 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
             DrawHomeTileText(view, t, t == view.tileFocus && !g_homeEdit);
 
     // The focused tile's name, on its band - and in Wide, every tile's.
-    if (view.carousel)
+    if (rowHidden)
+        ;
+    else if (view.carousel)
         DrawCarouselText(view);
     else if (TilesNamed())
     {
@@ -13059,10 +13083,10 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
                         ATGFONT_TRUNCATED, L.tile - S(20.0f));
         }
     }
-    if (growTile && !view.carousel)
+    if (growTile && !view.carousel && !rowHidden)
         DrawHomeTileBand(view.recents[focusTile], focusOX, focusOY, focusS, focusH, true);
 
-    if (view.recentCount == 0)
+    if (view.recentCount == 0 && !rowHidden)
     {
         const float centerY = L.rowY + L.tileH * 0.5f;
         if (view.emptyTitle != NULL)

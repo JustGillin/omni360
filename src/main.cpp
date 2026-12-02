@@ -1196,6 +1196,11 @@ static void ApplyHomeLayout()
         GetSettingsShort(TileKey(t), text, sizeof(text));
         ParseTile(text, &lay.tiles[t]);
     }
+    {
+        char text[16];
+        GetSettingsShort("home-carousel: ", text, sizeof(text));
+        lay.carouselHidden = _stricmp(text, "hidden") == 0;
+    }
     UiResolveArtChoices(&lay);
     UiSetHomeLayout(lay);
 }
@@ -5996,6 +6001,7 @@ static void SaveTuner()
         FormatTile(lay.tiles[t], tileText, sizeof(tileText));
         ok = SetSettingsValue(TileKey(t), tileText) && ok;
     }
+    ok = SetSettingsValue("home-carousel: ", lay.carouselHidden ? "hidden" : "shown") && ok;
     ok = SetSettingsValue("home-image-file: ", lay.image) && ok;
 
     if (!ok)
@@ -6151,7 +6157,8 @@ enum EditPanel
 enum EditScreenRow
 {
     EDIT_S_PART,      // a widget's shown or hidden, one row each from here
-    EDIT_S_ADD_TILE = EDIT_S_PART + UI_HOME_PART_COUNT, // a new tile: A adds it
+    EDIT_S_CAROUSEL = EDIT_S_PART + UI_HOME_PART_COUNT, // the games' row, shown or hidden
+    EDIT_S_ADD_TILE, // a new tile: A adds it
     EDIT_S_BACKGROUND, // the game's art, the theme's, or a wallpaper
     EDIT_S_WALLPAPER, // the wallpaper picked: A picks another
     EDIT_S_DIM,       // the background darkened
@@ -6562,8 +6569,7 @@ static void PublishEditControls()
     {
         if (EditHasOptions(g_editSel))
             n = AddHint(c, n, UI_BUTTON_A_SHOWN, TrW(STR_EDIT_OPTIONS), NULL);
-        if (g_editSel < UI_HOME_PART_COUNT || g_editSel >= UI_WIDGET_TILE0)
-            n = AddHint(c, n, UI_BUTTON_X, TrW(STR_EDIT_MOVE), NULL);
+        n = AddHint(c, n, UI_BUTTON_X, TrW(STR_EDIT_MOVE), NULL); // every widget moves
         n = AddHint(c, n, UI_BUTTON_Y, TrW(STR_EDIT_SCREEN), NULL);
         n = AddHint(c, n, UI_BUTTON_BACK, moving, NULL);
         n = AddHint(c, n, UI_BUTTON_B_SHOWN, TrW(STR_EDIT_DONE), NULL);
@@ -6601,6 +6607,8 @@ static void PublishEdit()
         for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
             TunerShown(rows[EDIT_S_PART + i], kHomePartNames[i], lay, i);
         rows[EDIT_S_PART].section = "Widgets";
+        TunerToggle(rows[EDIT_S_CAROUSEL], "Carousel", !lay.carouselHidden);
+        rows[EDIT_S_CAROUSEL].help = "The row of games. Off, Home is tiles and widgets only.";
         TunerButton(rows[EDIT_S_ADD_TILE], "Add a tile", "");
         rows[EDIT_S_ADD_TILE].help = "A tile for a game, your favourites, a game you played lately, or an icon "
                                      "that opens a page. Add as many as you like.";
@@ -7498,6 +7506,19 @@ static float NextSnap(float v, int step, float every)
 // it can move off.
 static void EditMoveHeld(int dx, int dy)
 {
+    if (g_editSel == UI_WIDGET_CAROUSEL)
+    {
+        // The games' row: up and down in the room between what's at the top
+        // and the bottom, a tenth at a time (a percent freestyle). It spans
+        // the screen, so there's no sideways.
+        UiCarouselLook look;
+        UiGetCarouselLook(&look);
+        const float step = g_editFree ? 1.0f : 10.0f;
+        float place = g_editFree ? look.place + dy * step : (floorf(look.place / step + 0.5f) + dy) * step;
+        look.place = place < 0.0f ? 0.0f : (place > 100.0f ? 100.0f : place);
+        UiSetCarouselLook(look);
+        return;
+    }
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
     if (g_editSel >= UI_WIDGET_TILE0 && g_editSel < UI_WIDGET_ALL)
@@ -7635,6 +7656,8 @@ static void EditPanelStep(int step)
             StepChoice(&lay.floor, step, 4);
         else if (srow == EDIT_S_FLOOR_HEIGHT)
             StepNumber(&lay.floorHeight, 1.0f * step);
+        else if (srow == EDIT_S_CAROUSEL)
+            lay.carouselHidden = !lay.carouselHidden;
         else if (srow == EDIT_S_FX_ROLL)
             lay.fxRoll = !lay.fxRoll;
         else if (srow == EDIT_S_FX_STAGE)
@@ -7866,7 +7889,8 @@ static bool EditPanelPress()
             UiSetCustomColors(cc);
             return true;
         }
-        if (srow < UI_HOME_PART_COUNT || srow == EDIT_S_FX_ROLL || srow == EDIT_S_FX_STAGE || srow == EDIT_S_FX_GLOW ||
+        if (srow < UI_HOME_PART_COUNT || srow == EDIT_S_CAROUSEL || srow == EDIT_S_FX_ROLL || srow == EDIT_S_FX_STAGE ||
+            srow == EDIT_S_FX_GLOW ||
             srow == EDIT_S_FX_PARTICLES)
         {
             EditPanelStep(1);
@@ -7933,7 +7957,14 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
         {
             UiHomeLayout lay;
             UiGetHomeLayout(&lay);
-            if (g_editSel >= UI_WIDGET_TILE0 && g_editSel < UI_WIDGET_ALL)
+            if (g_editSel == UI_WIDGET_CAROUSEL)
+            {
+                UiCarouselLook look;
+                UiGetCarouselLook(&look);
+                look.place = g_editHeldY;
+                UiSetCarouselLook(look);
+            }
+            else if (g_editSel >= UI_WIDGET_TILE0 && g_editSel < UI_WIDGET_ALL)
             {
                 lay.tiles[g_editSel - UI_WIDGET_TILE0].col = (int)g_editHeldX;
                 lay.tiles[g_editSel - UI_WIDGET_TILE0].row = (int)g_editHeldY;
@@ -7971,6 +8002,13 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
         g_editHeldY = lay.y[g_editSel];
         g_editHeld = true;
     }
+    else if ((pressed & XINPUT_GAMEPAD_X) && g_editSel == UI_WIDGET_CAROUSEL)
+    {
+        UiCarouselLook look;
+        UiGetCarouselLook(&look);
+        g_editHeldY = look.place;
+        g_editHeld = true;
+    }
     else if ((pressed & XINPUT_GAMEPAD_X) && g_editSel >= UI_WIDGET_TILE0 && g_editSel < UI_WIDGET_ALL)
     {
         UiHomeLayout lay;
@@ -8001,7 +8039,11 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
     // A widget hidden from its panel: the carousel is picked instead.
     float x, y, w, h;
     if (!UiHomeWidgetRect(g_editSel, &x, &y, &w, &h) && g_editPanel != g_editSel && !g_editHeld)
+    {
         g_editSel = UI_WIDGET_CAROUSEL;
+        for (int i = 0; i < UI_WIDGET_ALL && !UiHomeWidgetRect(g_editSel, &x, &y, &w, &h); ++i)
+            g_editSel = i;
+    }
     PublishEdit();
 }
 
@@ -20192,7 +20234,24 @@ int main()
                 if (!UiHomeTileRect(shell.homeTile, &tx, &ty, &tw, &th))
                     shell.homeFocus = home.recentCount > 0 ? HOME_FOCUS_RECENTS : HOME_FOCUS_NAV;
             }
-            if (shell.homeFocus == HOME_FOCUS_TILE)
+            UiHomeLayout homeLay;
+            UiGetHomeLayout(&homeLay);
+            if (homeLay.carouselHidden && shell.homeFocus == HOME_FOCUS_RECENTS)
+            {
+                // No games' row: the first tile, or the page buttons.
+                shell.homeFocus = HOME_FOCUS_NAV;
+                for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
+                {
+                    float tx, ty, tw, th;
+                    if (UiHomeTileRect(t, &tx, &ty, &tw, &th))
+                    {
+                        shell.homeFocus = HOME_FOCUS_TILE;
+                        shell.homeTile = t;
+                        break;
+                    }
+                }
+            }
+            if (shell.homeFocus == HOME_FOCUS_TILE || homeLay.carouselHidden)
                 ; // where it is
             else if (home.recentCount == 0)
                 shell.homeFocus = HOME_FOCUS_NAV; // nothing below to go to
@@ -20235,7 +20294,7 @@ int main()
                     shell.homeNavFocus--;
                 else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT && shell.homeNavFocus + 1 < home.navCount)
                     shell.homeNavFocus++;
-                else if (input.nav == toGames && home.recentCount > 0)
+                else if (input.nav == toGames && home.recentCount > 0 && !homeLay.carouselHidden)
                     shell.homeFocus = HOME_FOCUS_RECENTS;
                 else if ((pressed & XINPUT_GAMEPAD_A) && home.navCount > 0)
                 {
