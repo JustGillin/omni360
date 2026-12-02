@@ -1520,6 +1520,15 @@ struct DarkThemeScope
 
 static void UiSetNavIconStyle(int style);
 static const UiHomeLayout &HomeLayoutNow();
+static void HomePad(float *padX, float *padY); // Home's margins, in pixels
+
+// Home's side margin: where its games and widgets start from the left edge.
+static float HomeSideX()
+{
+    float x, y;
+    HomePad(&x, &y);
+    return x;
+}
 
 // The buttons and icons picked in Edit Home, over the theme's - or the
 // theme's back, for "Theme".
@@ -9487,7 +9496,7 @@ static HomeLayout LayOutHome()
     L.tile = g_tileStyle == UI_TILE_WIDE ? S(176.0f) : S(118.0f);
     L.tileH = TileHeightFor(L.tile);
     L.gap = S(16.0f);
-    const float width = g_M.screenW - g_M.safeX * 2.0f;
+    const float width = g_M.screenW - HomeSideX() * 2.0f;
     L.across = (int)((width + L.gap) / (L.tile + L.gap));
     if (L.across < 1) L.across = 1;
     if (L.across > HOME_RECENTS_MAX) L.across = HOME_RECENTS_MAX;
@@ -11930,9 +11939,9 @@ static void LayOutCarouselScene(const HomePageView &view, const HomeLayout &L)
     g_carouselBoxH = block;
     g_focusY = blockTop + above;
     if (l.focusAt == UI_CAROUSEL_AT_LEFT)
-        g_focusX = g_M.safeX;
+        g_focusX = HomeSideX();
     else if (l.focusAt == UI_CAROUSEL_AT_RIGHT)
-        g_focusX = g_M.screenW - g_M.safeX - g_focusW;
+        g_focusX = g_M.screenW - HomeSideX() - g_focusW;
     else
         g_focusX = (g_M.screenW - g_focusW) * 0.5f;
 
@@ -12537,7 +12546,7 @@ static void DrawCarouselText(const HomePageView &view)
     CarouselTextSpots(&nameMid, &countMid, &x, &align);
     if (focus.name != NULL && (g_look.name == UI_CAROUSEL_NAME_ABOVE || g_look.name == UI_CAROUSEL_NAME_BELOW))
         TextMidOutline(g_carouselOverArt, x, nameMid, g_sceneNameScale, COL_TEXT, focus.name, align | ATGFONT_TRUNCATED,
-                g_M.screenW - g_M.safeX * 2.0f, true);
+                g_M.screenW - HomeSideX() * 2.0f, true);
     if (!g_look.count)
         return;
     char at[16], of[16], position[64];
@@ -12672,8 +12681,8 @@ bool UiHomeGamesRect(float *x, float *y, float *w, float *h)
 {
     if (g_gamesRowH <= 0.0f)
         return false;
-    *x = g_M.safeX;
-    *w = g_M.screenW - g_M.safeX * 2.0f;
+    *x = HomeSideX();
+    *w = g_M.screenW - HomeSideX() * 2.0f;
     *y = g_gamesRowY;
     *h = g_gamesRowH;
     return true;
@@ -12701,15 +12710,15 @@ bool UiHomeWidgetRect(int widget, float *x, float *y, float *w, float *h)
             return false;
         if (g_carouselBoxH > 0.0f)
         {
-            *x = g_M.safeX;
+            *x = HomeSideX();
             *y = g_carouselBoxY;
-            *w = g_M.screenW - g_M.safeX * 2.0f;
+            *w = g_M.screenW - HomeSideX() * 2.0f;
             *h = g_carouselBoxH;
             return true;
         }
-        *x = g_M.safeX;
+        *x = HomeSideX();
         *y = g_homeRoomTop;
-        *w = g_M.screenW - g_M.safeX * 2.0f;
+        *w = g_M.screenW - HomeSideX() * 2.0f;
         *h = g_homeRoomBottom - g_homeRoomTop;
         return *h > 0.0f;
     }
@@ -13088,7 +13097,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
                              : -1;
     const bool growTile = recentsFocused && focusCol >= 0;
     const float focusS = L.tile * grow, focusH = L.tileH * grow;
-    const float focusOX = g_M.safeX + focusCol * (L.tile + L.gap) - (focusS - L.tile) * 0.5f;
+    const float focusOX = HomeSideX() + focusCol * (L.tile + L.gap) - (focusS - L.tile) * 0.5f;
     const float focusOY = L.rowY - (focusH - L.tileH) * 0.5f;
 
     // Only the focused tile is named, in a band on it: the name no longer
@@ -13175,7 +13184,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
         if (growTile && item == focusTile)
             continue; // after the rest, so it can grow over its neighbours
 
-        const float x = g_M.safeX + i * (L.tile + L.gap);
+        const float x = HomeSideX() + i * (L.tile + L.gap);
 
         DrawHomeTileArt(view.recents[item], x, L.rowY, L.tile, L.tileH);
         // Wide's wallpapers don't always say which game: each carries its name.
