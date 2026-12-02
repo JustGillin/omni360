@@ -1200,6 +1200,8 @@ static void ApplyHomeLayout()
         char text[16];
         GetSettingsShort("home-carousel: ", text, sizeof(text));
         lay.carouselHidden = _stricmp(text, "hidden") == 0;
+        GetSettingsShort("home-carousel-row: ", text, sizeof(text));
+        lay.carouselRow = text[0] != '\0' ? atoi(text) : -1;
     }
     UiResolveArtChoices(&lay);
     UiSetHomeLayout(lay);
@@ -6002,6 +6004,13 @@ static void SaveTuner()
         ok = SetSettingsValue(TileKey(t), tileText) && ok;
     }
     ok = SetSettingsValue("home-carousel: ", lay.carouselHidden ? "hidden" : "shown") && ok;
+    if (lay.carouselRow >= 0)
+    {
+        char rowText[16];
+        _snprintf(rowText, sizeof(rowText), "%d", lay.carouselRow);
+        rowText[sizeof(rowText) - 1] = '\0';
+        ok = SetSettingsValue("home-carousel-row: ", rowText) && ok;
+    }
     ok = SetSettingsValue("home-image-file: ", lay.image) && ok;
 
     if (!ok)
@@ -6282,6 +6291,8 @@ static bool CarouselRowShown(int row)
         return l.art == 0;
     if (g_homeView == HOME_VIEW_RECENT)
         return row == TUNER_VIEW || row == TUNER_ART;
+    if (row == TUNER_PLACE)
+        return false; // where it is is its grid row: X moves it
     if (row == TUNER_PEEK)
         return l.focusAt != UI_CAROUSEL_AT_CENTRE;
     if (row == TUNER_FOCUS_COLOR)
@@ -7506,21 +7517,22 @@ static float NextSnap(float v, int step, float every)
 // it can move off.
 static void EditMoveHeld(int dx, int dy)
 {
-    if (g_editSel == UI_WIDGET_CAROUSEL)
-    {
-        // The games' row: up and down in the room between what's at the top
-        // and the bottom, a tenth at a time (a percent freestyle). It spans
-        // the screen, so there's no sideways.
-        UiCarouselLook look;
-        UiGetCarouselLook(&look);
-        const float step = g_editFree ? 1.0f : 10.0f;
-        float place = g_editFree ? look.place + dy * step : (floorf(look.place / step + 0.5f) + dy) * step;
-        look.place = place < 0.0f ? 0.0f : (place > 100.0f ? 100.0f : place);
-        UiSetCarouselLook(look);
-        return;
-    }
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
+    if (g_editSel == UI_WIDGET_CAROUSEL)
+    {
+        // The games' row: up and down a grid row at a time, as tiles move.
+        // It spans the screen, so there's no sideways; the layout keeps it on.
+        if (lay.carouselRow < 0)
+            lay.carouselRow = 0;
+        lay.carouselRow += dy;
+        if (lay.carouselRow > UiHomeCarouselRowMax())
+            lay.carouselRow = UiHomeCarouselRowMax();
+        if (lay.carouselRow < 0)
+            lay.carouselRow = 0;
+        UiSetHomeLayout(lay);
+        return;
+    }
     if (g_editSel >= UI_WIDGET_TILE0 && g_editSel < UI_WIDGET_ALL)
     {
         // A tile: a cell at a time, kept on the screen (the layout keeps its
@@ -7958,12 +7970,7 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
             UiHomeLayout lay;
             UiGetHomeLayout(&lay);
             if (g_editSel == UI_WIDGET_CAROUSEL)
-            {
-                UiCarouselLook look;
-                UiGetCarouselLook(&look);
-                look.place = g_editHeldY;
-                UiSetCarouselLook(look);
-            }
+                lay.carouselRow = (int)g_editHeldY;
             else if (g_editSel >= UI_WIDGET_TILE0 && g_editSel < UI_WIDGET_ALL)
             {
                 lay.tiles[g_editSel - UI_WIDGET_TILE0].col = (int)g_editHeldX;
@@ -8004,9 +8011,9 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
     }
     else if ((pressed & XINPUT_GAMEPAD_X) && g_editSel == UI_WIDGET_CAROUSEL)
     {
-        UiCarouselLook look;
-        UiGetCarouselLook(&look);
-        g_editHeldY = look.place;
+        UiHomeLayout lay;
+        UiGetHomeLayout(&lay);
+        g_editHeldY = (float)lay.carouselRow;
         g_editHeld = true;
     }
     else if ((pressed & XINPUT_GAMEPAD_X) && g_editSel >= UI_WIDGET_TILE0 && g_editSel < UI_WIDGET_ALL)

@@ -1815,6 +1815,7 @@ int UiHomeSnapAt(float x, float y)
 void UiHomeLayoutDefault(UiHomeLayout *layout)
 {
     memset(layout, 0, sizeof(*layout));
+    layout->carouselRow = -1;
     layout->x[UI_HOME_PART_PROFILE] = 0.0f;
     layout->x[UI_HOME_PART_PAGES] = 50.0f;
     layout->x[UI_HOME_PART_CLOCK] = 100.0f;
@@ -11738,6 +11739,13 @@ static float g_sceneEye = 5.0f, g_sceneEyeY = 0.0f; // the camera's distance and
 static float g_scenePx = 1.0f; // pixels to a unit, at the focus's depth
 static float g_sceneCamX = 0.0f, g_sceneOy = 0.0f;
 static float g_focusX = 0.0f, g_focusY = 0.0f, g_focusW = 0.0f, g_focusH = 0.0f;
+static float g_carouselBoxY = 0.0f, g_carouselBoxH = 0.0f; // the row as drawn: name, game, count
+static int g_carouselRowMax = 1000;
+
+int UiHomeCarouselRowMax()
+{
+    return g_carouselRowMax;
+}
 static float g_sceneNameScale = 1.0f;
 
 static float SmoothStep(float t)
@@ -11793,9 +11801,28 @@ static void LayOutCarouselScene(const HomePageView &view, const HomeLayout &L)
     g_focusW = g_focusH * g_sceneW;
     const float top = g_homeRoomTop, bottom = g_homeRoomBottom;
     const float above = CarouselRoomAbove(), block = above + g_focusH + CarouselRoomBelow();
-    // Of the room it has to move in, so it never goes under the nav row or
-    // the footer whatever its size.
-    const float blockTop = top + (bottom - top - block) * l.place / 100.0f;
+    // On Home's grid, as the tiles are: its top on a row, kept on the screen.
+    // A layout from before has its row worked out once from where the
+    // Vertical position put it in the room between the edges' widgets.
+    const UiHomeLayout &lay = HomeLayoutNow();
+    const float unit = UiHomeGridUnit();
+    const float padY = g_M.safeY * lay.padEdge / 100.0f;
+    if (lay.carouselRow < 0)
+    {
+        const float oldTop = top + (bottom - top - block) * l.place / 100.0f;
+        g_homeLayout.carouselRow = (int)floorf((oldTop - padY) / unit + 0.5f);
+        if (g_homeLayout.carouselRow < 0)
+            g_homeLayout.carouselRow = 0;
+    }
+    const int rowsOnScreen = (int)((g_M.screenH - padY * 2.0f) / unit);
+    const int blockRows = (int)ceilf(block / unit);
+    int row = HomeLayoutNow().carouselRow;
+    g_carouselRowMax = rowsOnScreen - blockRows > 0 ? rowsOnScreen - blockRows : 0;
+    if (row > g_carouselRowMax)
+        row = g_carouselRowMax;
+    const float blockTop = padY + row * unit;
+    g_carouselBoxY = blockTop;
+    g_carouselBoxH = block;
     g_focusY = blockTop + above;
     if (l.focusAt == UI_CAROUSEL_AT_LEFT)
         g_focusX = g_M.safeX;
@@ -12543,6 +12570,14 @@ bool UiHomeWidgetRect(int widget, float *x, float *y, float *w, float *h)
     {
         if (HomeLayoutNow().carouselHidden)
             return false;
+        if (g_carouselBoxH > 0.0f)
+        {
+            *x = g_M.safeX;
+            *y = g_carouselBoxY;
+            *w = g_M.screenW - g_M.safeX * 2.0f;
+            *h = g_carouselBoxH;
+            return true;
+        }
         *x = g_M.safeX;
         *y = g_homeRoomTop;
         *w = g_M.screenW - g_M.safeX * 2.0f;

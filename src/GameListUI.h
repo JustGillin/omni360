@@ -374,6 +374,10 @@ struct UiHomeLayout
     float particleSpeed;   // %
     UiHomeTile tiles[UI_HOME_TILES_MAX];
     bool carouselHidden; // Home without its games' row: tiles and widgets only
+    // The games' row's top - its name over the focused game - in grid rows
+    // from the padding's top, as a tile's is; -1 until it's set, when it's
+    // worked out once from the carousel's Vertical position.
+    int carouselRow;
     char image[96]; // the image widget's file, in game:\\Images; "" for none
     float padSide;  // % of the title-safe inset, left and right
     float padEdge;  // and top and bottom
@@ -789,6 +793,9 @@ bool UiHomeNavRect(int button, float *x, float *y, float *w, float *h);
 // The games' row as drawn - its focused game's height, across the screen -
 // for the D-pad to aim at, rather than all the room the carousel has.
 bool UiHomeGamesRect(float *x, float *y, float *w, float *h);
+// The lowest grid row the games' row can start on and still fit, as of the
+// last frame drawn.
+int UiHomeCarouselRowMax();
 
 // How many recent tiles fit across, so main.cpp can page by a screenful.
 int HomeRecentsAcross();
