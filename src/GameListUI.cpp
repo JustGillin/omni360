@@ -1912,6 +1912,7 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     layout->floorHeight = 55.0f;
     layout->opt[UI_OPT_STORAGE_NAME] = 1;
     layout->opt[UI_OPT_PROFILE_NAME] = layout->opt[UI_OPT_PROFILE_SCORE] = 1;
+    layout->opt[UI_OPT_PROFILE_SIZE] = 1;
     layout->opt[UI_OPT_CLOCK_HELPER] = layout->opt[UI_OPT_CLOCK_BATTERY] = 1;
     layout->opt[UI_OPT_HINTS_PLATE] = 1;
     layout->opt[UI_OPT_NAME_NAME] = layout->opt[UI_OPT_NAME_COUNT] = 1;
@@ -10778,48 +10779,87 @@ static float HomeNavButtonW(const HomePageView &view, int b, float navH)
     return navH;
 }
 
-// The profile's pieces: the picture, the gamertag and the gamerscore, in a
-// row or a column within its box.
+// The profile's pieces: the picture, the gamertag, the gamerscore and a
+// line of achievements, in a row or a column within its box - all scaled by
+// its Size. With nobody signed in, an empty picture and "Sign in".
 struct HomeProfileGeom
 {
     bool pic;
-    float picX, picY;
+    float picX, picY, picSize;
     const char *name;
     float nameX, nameMid;
     DWORD nameAlign;
     const char *score;
     float scoreX, scoreMid, scoreW;
+    const char *ach;
+    float achX, achMid;
+    float k; // the Size's scale
 };
 
-static float HomeScoreWidth(const char *score)
+#define HOME_PROFILE_ACH_SCALE 0.62f
+
+static float HomeProfileScale()
 {
-    return score != NULL ? LineHeight(0.68f) + S(8.0f) + TextWidth(score, 0.8f, true) : 0.0f;
+    static const float kScales[3] = { 0.75f, 1.0f, 1.4f };
+    const int size = HomeOpt(UI_OPT_PROFILE_SIZE);
+    return kScales[size < 0 || size > 2 ? 1 : size];
 }
 
-static void HomeProfilePieces(const HomePageView &view, bool *pic, const char **name, const char **score)
+static float HomeScoreWidth(const char *score, float k)
 {
-    *pic = view.gamertag != NULL && g_gamerPicture != NULL;
-    *name = HomeOpt(UI_OPT_PROFILE_NAME) ? (view.gamertag != NULL ? view.gamertag : "Omni360") : NULL;
+    return score != NULL ? LineHeight(0.68f * k) + S(8.0f) * k + TextWidth(score, 0.8f * k, true) : 0.0f;
+}
+
+static void HomeProfilePieces(const HomePageView &view, bool *pic, const char **name, const char **score,
+                              const char **ach)
+{
+    // Signed in: the picture once it's read. Nobody: an empty picture, to be
+    // focused and pressed.
+    *pic = view.gamertag == NULL || g_gamerPicture != NULL;
+    if (view.gamertag == NULL)
+        *name = view.signIn != NULL ? view.signIn : "Sign in";
+    else
+        *name = HomeOpt(UI_OPT_PROFILE_NAME) ? view.gamertag : NULL;
     *score = (HomeOpt(UI_OPT_PROFILE_SCORE) && view.gamertag != NULL) ? view.gamerscore : NULL;
+    // The achievements and the games played: either, or both on one line.
+    static char line[128];
+    const char *earned = HomeOpt(UI_OPT_PROFILE_ACHIEVEMENTS) ? view.achievements : NULL;
+    const char *played = HomeOpt(UI_OPT_PROFILE_GAMES) ? view.gamesPlayed : NULL;
+    *ach = NULL;
+    if (view.gamertag == NULL)
+        return;
+    if (earned != NULL && played != NULL)
+    {
+        _snprintf(line, sizeof(line), "%s  \xC2\xB7  %s", earned, played);
+        line[sizeof(line) - 1] = '\0';
+        *ach = line;
+    }
+    else
+        *ach = earned != NULL ? earned : played;
 }
 
 static void HomeProfileSize(const HomePageView &view, float navH, float *w, float *h)
 {
     bool pic;
-    const char *name, *score;
-    HomeProfilePieces(view, &pic, &name, &score);
-    const float nameW = name != NULL ? TextWidth(name, 1.0f, true) : 0.0f, scoreW = HomeScoreWidth(score);
-    const float text = nameW > scoreW ? nameW : scoreW;
+    const char *name, *score, *ach;
+    HomeProfilePieces(view, &pic, &name, &score, &ach);
+    const float k = HomeProfileScale(), picSize = navH * k;
+    const float nameW = name != NULL ? TextWidth(name, 1.0f * k, true) : 0.0f, scoreW = HomeScoreWidth(score, k);
+    const float achW = ach != NULL ? TextWidth(ach, HOME_PROFILE_ACH_SCALE * k, true) : 0.0f;
+    float text = nameW > scoreW ? nameW : scoreW;
+    if (achW > text)
+        text = achW;
+    const float lines = (name != NULL ? LineHeight(1.0f * k) : 0.0f) + (score != NULL ? LineHeight(0.8f * k) : 0.0f) +
+                        (ach != NULL ? LineHeight(HOME_PROFILE_ACH_SCALE * k) : 0.0f);
     if (HomeOpt(UI_OPT_PROFILE_LAYOUT) == 1)
     {
-        *w = pic && navH > text ? navH : text;
-        *h = (pic ? navH : 0.0f) + (name != NULL ? (pic ? S(6.0f) : 0.0f) + LineHeight(1.0f) : 0.0f) +
-             (score != NULL ? LineHeight(0.8f) : 0.0f);
+        *w = pic && picSize > text ? picSize : text;
+        *h = (pic ? picSize : 0.0f) + (pic && lines > 0.0f ? S(6.0f) * k : 0.0f) + lines;
     }
     else
     {
-        *w = (pic ? navH : 0.0f) + (pic && text > 0.0f ? S(12.0f) : 0.0f) + text;
-        *h = navH;
+        *w = (pic ? picSize : 0.0f) + (pic && text > 0.0f ? S(12.0f) * k : 0.0f) + text;
+        *h = pic && picSize > lines ? picSize : lines;
     }
     if (*h <= 0.0f)
         *w = 0.0f;
@@ -10828,49 +10868,80 @@ static void HomeProfileSize(const HomePageView &view, float navH, float *w, floa
 static HomeProfileGeom HomeProfileLayout(const HomePageView &view, const HomePartBox &box, float navH)
 {
     HomeProfileGeom g;
-    HomeProfilePieces(view, &g.pic, &g.name, &g.score);
-    g.scoreW = HomeScoreWidth(g.score);
+    HomeProfilePieces(view, &g.pic, &g.name, &g.score, &g.ach);
+    g.k = HomeProfileScale();
+    g.picSize = navH * g.k;
+    g.scoreW = HomeScoreWidth(g.score, g.k);
+    const float achW = g.ach != NULL ? TextWidth(g.ach, HOME_PROFILE_ACH_SCALE * g.k, true) : 0.0f;
+    const float nameH = LineHeight(1.0f * g.k), scoreH = LineHeight(0.8f * g.k);
+    const float achH = LineHeight(HOME_PROFILE_ACH_SCALE * g.k);
     const int align = HomeOpt(UI_OPT_PROFILE_ALIGN);
     const float right = box.x + box.w;
     if (HomeOpt(UI_OPT_PROFILE_LAYOUT) == 1)
     {
         // A column: the picture, the gamertag under it, the score under
-        // that - each at the left, in the middle or at the right.
+        // that, then the achievements - each at the left, in the middle or
+        // at the right.
         float y = box.cy - box.h * 0.5f;
-        g.picX = align == 0 ? box.x : (align == 2 ? right - navH : box.x + (box.w - navH) * 0.5f);
+        g.picX = align == 0 ? box.x : (align == 2 ? right - g.picSize : box.x + (box.w - g.picSize) * 0.5f);
         g.picY = y;
         if (g.pic)
-            y += navH + S(6.0f);
+            y += g.picSize + S(6.0f) * g.k;
         g.nameX = align == 0 ? box.x : (align == 2 ? right : box.x + box.w * 0.5f);
-        g.nameMid = y + LineHeight(1.0f) * 0.5f;
+        g.nameMid = y + nameH * 0.5f;
         g.nameAlign = align == 0 ? 0 : (align == 2 ? ATGFONT_RIGHT : ATGFONT_CENTER_X);
         if (g.name != NULL)
-            y += LineHeight(1.0f);
+            y += nameH;
         g.scoreX = align == 0 ? box.x : (align == 2 ? right - g.scoreW : box.x + (box.w - g.scoreW) * 0.5f);
-        g.scoreMid = y + LineHeight(0.8f) * 0.5f;
+        g.scoreMid = y + scoreH * 0.5f;
+        if (g.score != NULL)
+            y += scoreH;
+        g.achX = align == 0 ? box.x : (align == 2 ? right - achW : box.x + (box.w - achW) * 0.5f);
+        g.achMid = y + achH * 0.5f;
         return g;
     }
-    // A row: the picture, then the gamertag over the score - spread to the
-    // picture's top and bottom, so the two lines span it rather than
-    // crowding its middle. On the right, the picture's at the right and the
-    // text lines up against it.
-    g.picY = box.cy - navH * 0.5f;
+    // A row: the picture, then the gamertag over the score (and the
+    // achievements under that) - the lines spread over the picture's height
+    // rather than crowding its middle. On the right, the picture's at the
+    // right and the text lines up against it.
+    g.picY = box.cy - g.picSize * 0.5f;
+    const float gap = g.pic ? g.picSize + S(12.0f) * g.k : 0.0f;
     if (align == 2)
     {
-        g.picX = right - navH;
-        g.nameX = right - (g.pic ? navH + S(12.0f) : 0.0f);
+        g.picX = right - g.picSize;
+        g.nameX = right - gap;
         g.scoreX = g.nameX - g.scoreW;
+        g.achX = g.nameX - achW;
         g.nameAlign = ATGFONT_RIGHT;
     }
     else
     {
         g.picX = box.x;
-        g.nameX = g.scoreX = box.x + (g.pic ? navH + S(12.0f) : 0.0f);
+        g.nameX = g.scoreX = g.achX = box.x + gap;
         g.nameAlign = 0;
     }
-    const bool both = g.name != NULL && g.score != NULL;
-    g.nameMid = both ? box.cy - LineHeight(0.64f) : box.cy;
-    g.scoreMid = both ? box.cy + LineHeight(0.66f) : box.cy;
+    const int lines = (g.name != NULL) + (g.score != NULL) + (g.ach != NULL);
+    if (lines <= 1)
+    {
+        g.nameMid = g.scoreMid = g.achMid = box.cy;
+        return g;
+    }
+    if (lines == 2 && g.ach == NULL)
+    {
+        g.nameMid = box.cy - LineHeight(0.64f * g.k);
+        g.scoreMid = box.cy + LineHeight(0.66f * g.k);
+        return g;
+    }
+    // Three lines, or one with the achievements: stacked, centred as a block.
+    float y = box.cy - ((g.name != NULL ? nameH : 0.0f) + (g.score != NULL ? scoreH : 0.0f) +
+                        (g.ach != NULL ? achH : 0.0f)) * 0.5f;
+    g.nameMid = y + nameH * 0.5f;
+    if (g.name != NULL)
+        y += nameH;
+    g.scoreMid = y + scoreH * 0.5f;
+    if (g.score != NULL)
+        y += scoreH;
+    g.achMid = y + achH * 0.5f;
     return g;
 }
 
@@ -11386,15 +11457,32 @@ static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, c
     if (profile.shown)
     {
         const HomeProfileGeom g = HomeProfileLayout(view, profile, L.navH);
-        if (g.pic)
-        {
-            const float r = HomeOpt(UI_OPT_PROFILE_PICTURE) == 1 ? R(6.0f) : (UI_ROUNDED_CORNERS ? L.navH * 0.5f : 0.0f);
-            TextureRound(g_gamerPicture, g.picX, g.picY, L.navH, L.navH, r, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF,
+        const float r = HomeOpt(UI_OPT_PROFILE_PICTURE) == 1 ? R(6.0f) * g.k
+                                                              : (UI_ROUNDED_CORNERS ? g.picSize * 0.5f : 0.0f);
+        if (g.pic && view.gamertag != NULL && g_gamerPicture != NULL)
+            TextureRound(g_gamerPicture, g.picX, g.picY, g.picSize, g.picSize, r, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF,
                          0xFFFFFFFF);
+        else if (g.pic)
+        {
+            // Nobody signed in: an empty picture, a head and shoulders in it.
+            FillRound(g.picX, g.picY, g.picSize, g.picSize, r, 0x33FFFFFF);
+            const float cx = g.picX + g.picSize * 0.5f, head = g.picSize * 0.26f;
+            FillRound(cx - head * 0.5f, g.picY + g.picSize * 0.2f, head, head, head * 0.5f, 0x99FFFFFF);
+            const float bw = g.picSize * 0.48f, bh = g.picSize * 0.2f;
+            FillRound(cx - bw * 0.5f, g.picY + g.picSize * 0.52f, bw, bh, bh * 0.5f, 0x99FFFFFF);
+        }
+        if (view.focus == HOME_FOCUS_PROFILE && !g_homeEdit)
+        {
+            // Focused: the picture ringed, or the whole widget without one.
+            if (g.pic)
+                FocusRing(g.picX, g.picY, g.picSize, g.picSize, r);
+            else
+                FocusRing(profile.x - S(8.0f), profile.cy - profile.h * 0.5f - S(4.0f), profile.w + S(16.0f),
+                          profile.h + S(8.0f), R(8.0f));
         }
         if (g.score != NULL)
         {
-            const float ring = LineHeight(0.68f);
+            const float ring = LineHeight(0.68f * g.k);
             FillRound(g.scoreX, g.scoreMid - ring * 0.5f, ring, ring, ring * 0.5f, COL_TEXT);
         }
     }
@@ -11494,14 +11582,17 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
     {
         const HomeProfileGeom g = HomeProfileLayout(view, profile, L.navH);
         if (g.name != NULL)
-            TextMid(g.nameX, g.nameMid, 1.0f, COL_TEXT, g.name, g.nameAlign, 0.0f, true);
+            TextMid(g.nameX, g.nameMid, 1.0f * g.k, view.gamertag != NULL ? COL_TEXT : COL_TEXT2, g.name, g.nameAlign,
+                    0.0f, true);
         if (g.score != NULL)
         {
-            const float ring = LineHeight(0.68f);
-            TextMid(g.scoreX + ring * 0.5f, g.scoreMid, 0.5f, g_theme.p.light ? 0xFFFFFFFF : 0xFF000000, "G",
+            const float ring = LineHeight(0.68f * g.k);
+            TextMid(g.scoreX + ring * 0.5f, g.scoreMid, 0.5f * g.k, g_theme.p.light ? 0xFFFFFFFF : 0xFF000000, "G",
                     ATGFONT_CENTER_X, 0.0f, true);
-            TextMid(g.scoreX + ring + S(8.0f), g.scoreMid, 0.8f, COL_TEXT, g.score, 0, 0.0f, true);
+            TextMid(g.scoreX + ring + S(8.0f) * g.k, g.scoreMid, 0.8f * g.k, COL_TEXT, g.score, 0, 0.0f, true);
         }
+        if (g.ach != NULL)
+            TextMid(g.achX, g.achMid, HOME_PROFILE_ACH_SCALE * g.k, COL_TEXT2, g.ach, 0, 0.0f, true);
     }
 
     // The clock, with anything busy under it - over it, at the bottom.
@@ -13024,6 +13115,18 @@ bool UiHomeNavRect(int button, float *x, float *y, float *w, float *h)
         return false;
     *x = g_homeNavX[button];
     *w = g_homeNavW[button];
+    *h = b.h;
+    *y = b.cy - b.h * 0.5f;
+    return true;
+}
+
+bool UiHomeProfileRect(float *x, float *y, float *w, float *h)
+{
+    const HomePartBox &b = g_homeParts[UI_HOME_PART_PROFILE];
+    if (!b.shown || b.w <= 0.0f || b.h <= 0.0f)
+        return false;
+    *x = b.x;
+    *w = b.w;
     *h = b.h;
     *y = b.cy - b.h * 0.5f;
     return true;

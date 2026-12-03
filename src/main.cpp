@@ -1044,6 +1044,9 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_NAME, "Gamertag", "home-profile-gamertag: ", kOptShown, 2 },
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_SCORE, "Gamerscore", "home-profile-gamerscore: ", kOptShown, 2 },
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_ALIGN, "Alignment", "home-profile-align: ", kOptAlign, 3 },
+    { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_SIZE, "Size", "home-profile-size: ", kOptImageSize, 3 },
+    { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_ACHIEVEMENTS, "Achievements", "home-profile-achievements: ", kOptShown, 2 },
+    { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_GAMES, "Games played", "home-profile-games: ", kOptShown, 2 },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_LABELS, "Buttons", "home-pages-buttons: ", kOptPageLabels, 3 },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_FOCUS, "Focused button", "home-pages-focus: ", kOptPageFocus, 3 },
     { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_HELPER, "PC helper icon", "home-clock-helper: ", kOptShown, 2 },
@@ -7094,10 +7097,13 @@ static void PublishEdit()
     for (int k = 0; k < n; ++k)
     {
         const HomeOptionDef &def = kHomeOptions[list[k]];
+        int value = lay.opt[def.opt];
+        if (def.opt == UI_OPT_PROFILE_ALIGN && lay.opt[UI_OPT_PROFILE_LAYOUT] == 0 && value == 1)
+            value = 0; // a row's Centre is drawn as Left - say so
         if (def.choices == kOptShown)
-            TunerToggle(rows[k], def.label, lay.opt[def.opt] != 0);
+            TunerToggle(rows[k], def.label, value != 0);
         else
-            TunerText(rows[k], def.label, def.choices[lay.opt[def.opt]]);
+            TunerText(rows[k], def.label, def.choices[value]);
     }
     int extra = 0;
     if (g_editPanel == UI_HOME_PART_IMAGE)
@@ -8356,6 +8362,13 @@ static void EditPanelStep(int step)
         {
             const HomeOptionDef &def = kHomeOptions[list[g_editRow]];
             StepChoice(&lay.opt[def.opt], step, def.count);
+            // The profile's row has no middle - only a column's Centre: a
+            // row's Alignment is Left or Right, stepping past Centre.
+            const bool row = lay.opt[UI_OPT_PROFILE_LAYOUT] == 0;
+            if (def.opt == UI_OPT_PROFILE_ALIGN && row && lay.opt[def.opt] == 1)
+                StepChoice(&lay.opt[def.opt], step, def.count);
+            if (def.opt == UI_OPT_PROFILE_LAYOUT && row && lay.opt[UI_OPT_PROFILE_ALIGN] == 1)
+                lay.opt[UI_OPT_PROFILE_ALIGN] = 0;
         }
         else if (g_editPanel == UI_HOME_PART_IMAGE && g_editRow == n && g_widgetImageCount > 0)
         {
@@ -15473,22 +15486,39 @@ extern "C" DWORD XamUserReadProfileSettings(DWORD titleId, DWORD userIndex, DWOR
                                            PXUSER_READ_PROFILE_SETTING_RESULT results, PXOVERLAPPED overlapped);
 
 static char g_gamerscore[16];
+// Achievements earned and games played, from the same read: the profile
+// widget's Achievements line. Both -1 until read.
+static long g_profileAchievements = -1, g_profileTitles = -1;
 
 static void ReadGamerscore(DWORD user)
 {
     g_gamerscore[0] = '\0';
-    const DWORD ids[1] = { XPROFILE_GAMERCARD_CRED };
-    BYTE buffer[256];
+    g_profileAchievements = g_profileTitles = -1;
+    const DWORD ids[3] = { XPROFILE_GAMERCARD_CRED, XPROFILE_GAMERCARD_ACHIEVEMENTS_EARNED,
+                           XPROFILE_GAMERCARD_TITLES_PLAYED };
+    BYTE buffer[512];
     DWORD size = sizeof(buffer);
     PXUSER_READ_PROFILE_SETTING_RESULT result = (PXUSER_READ_PROFILE_SETTING_RESULT)buffer;
-    const DWORD status = XamUserReadProfileSettings(0, user, 0, NULL, 1, ids, &size, result, NULL);
+    const DWORD status = XamUserReadProfileSettings(0, user, 0, NULL, 3, ids, &size, result, NULL);
     if (status != ERROR_SUCCESS || result->dwSettingsLen < 1 || result->pSettings == NULL)
     {
         dprintf("[profile] couldn't read the gamerscore: %08lX\n", (unsigned long)status);
         return;
     }
-    _snprintf(g_gamerscore, sizeof(g_gamerscore), "%ld", (long)result->pSettings[0].data.nData);
-    g_gamerscore[sizeof(g_gamerscore) - 1] = '\0';
+    for (DWORD i = 0; i < result->dwSettingsLen; ++i)
+    {
+        const XUSER_PROFILE_SETTING &setting = result->pSettings[i];
+        const long value = (long)setting.data.nData;
+        if (setting.dwSettingId == XPROFILE_GAMERCARD_CRED)
+        {
+            _snprintf(g_gamerscore, sizeof(g_gamerscore), "%ld", value);
+            g_gamerscore[sizeof(g_gamerscore) - 1] = '\0';
+        }
+        else if (setting.dwSettingId == XPROFILE_GAMERCARD_ACHIEVEMENTS_EARNED)
+            g_profileAchievements = value;
+        else if (setting.dwSettingId == XPROFILE_GAMERCARD_TITLES_PLAYED)
+            g_profileTitles = value;
+    }
 }
 
 static void UpdateGamerPicture(bool signedIn, DWORD user)
@@ -15505,6 +15535,7 @@ static void UpdateGamerPicture(bool signedIn, DWORD user)
     if (xuid == INVALID_XUID)
     {
         g_gamerscore[0] = '\0';
+        g_profileAchievements = g_profileTitles = -1;
         SetGamerPicture(NULL, 0, 0);
         return;
     }
@@ -15915,6 +15946,28 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
     static char gamertag[XUSER_NAME_SIZE];
     view.gamertag = SignedInGamertag(gamertag, sizeof(gamertag)) ? gamertag : NULL;
     view.gamerscore = (view.gamertag != NULL && g_gamerscore[0] != '\0') ? g_gamerscore : NULL;
+    // "1,240 achievements" and "87 games": the profile widget shows either or both.
+    static char earned[48], played[48];
+    earned[0] = played[0] = '\0';
+    if (view.gamertag != NULL && g_profileAchievements >= 0)
+    {
+        if (g_profileAchievements == 1)
+            _snprintf(earned, sizeof(earned), "%s", Tr(STR_WIDGET_PROFILE_ACHIEVEMENT));
+        else
+            TrFormat(earned, sizeof(earned), STR_WIDGET_PROFILE_ACHIEVEMENTS, TrNum(g_profileAchievements));
+        earned[sizeof(earned) - 1] = '\0';
+    }
+    if (view.gamertag != NULL && g_profileTitles >= 0)
+    {
+        if (g_profileTitles == 1)
+            _snprintf(played, sizeof(played), "%s", Tr(STR_WIDGET_PROFILE_GAME));
+        else
+            TrFormat(played, sizeof(played), STR_WIDGET_PROFILE_GAMES, TrNum(g_profileTitles));
+        played[sizeof(played) - 1] = '\0';
+    }
+    view.achievements = earned[0] != '\0' ? earned : NULL;
+    view.gamesPlayed = played[0] != '\0' ? played : NULL;
+    view.signIn = Tr(STR_SIGN_IN);
     view.focus = shell.homeFocus;
     view.navFocus = shell.homeNavFocus;
     view.recentFocus = shell.homeSelected;
@@ -17244,6 +17297,8 @@ static bool HomeFocusRect(const Shell &shell, float *x, float *y, float *w, floa
         return UiHomeNavRect(shell.homeNavFocus, x, y, w, h);
     if (shell.homeFocus == HOME_FOCUS_TILE)
         return UiHomeTileRect(shell.homeTile, x, y, w, h);
+    if (shell.homeFocus == HOME_FOCUS_PROFILE)
+        return UiHomeProfileRect(x, y, w, h);
     return UiHomeGamesRect(x, y, w, h);
 }
 
@@ -17262,8 +17317,8 @@ static bool MoveHomeFocus(Shell &shell, const HomePageView &home, WORD nav)
 
     int bestFocus = -1, bestIndex = 0;
     float bestScore = 1e9f;
-    // Page buttons, the games, then the tiles.
-    const int total = HOME_NAV_MAX + 1 + UI_HOME_TILES_MAX;
+    // Page buttons, the games, the tiles, then the profile.
+    const int total = HOME_NAV_MAX + 1 + UI_HOME_TILES_MAX + 1;
     for (int k = 0; k < total; ++k)
     {
         int focus, index;
@@ -17285,15 +17340,23 @@ static bool MoveHomeFocus(Shell &shell, const HomePageView &home, WORD nav)
             if (dx != 0 || home.recentCount == 0 || !UiHomeGamesRect(&x, &y, &w, &h))
                 continue;
         }
-        else
+        else if (k < total - 1)
         {
             focus = HOME_FOCUS_TILE;
             index = k - HOME_NAV_MAX - 1;
             if (!UiHomeTileRect(index, &x, &y, &w, &h))
                 continue;
         }
+        else
+        {
+            focus = HOME_FOCUS_PROFILE;
+            index = 0;
+            if (!UiHomeProfileRect(&x, &y, &w, &h))
+                continue;
+        }
         if (focus == shell.homeFocus &&
-            (focus == HOME_FOCUS_RECENTS || (focus == HOME_FOCUS_NAV ? index == shell.homeNavFocus : index == shell.homeTile)))
+            (focus == HOME_FOCUS_RECENTS || focus == HOME_FOCUS_PROFILE ||
+             (focus == HOME_FOCUS_NAV ? index == shell.homeNavFocus : index == shell.homeTile)))
             continue;
         const float cx = x + w * 0.5f, cy = y + h * 0.5f;
         // Its near edge past ours that way, and how far off to the side.
@@ -20859,6 +20922,13 @@ int main()
                 if (!UiHomeTileRect(shell.homeTile, &tx, &ty, &tw, &th))
                     shell.homeFocus = home.recentCount > 0 ? HOME_FOCUS_RECENTS : HOME_FOCUS_NAV;
             }
+            else if (shell.homeFocus == HOME_FOCUS_PROFILE)
+            {
+                // The profile hidden while it had focus: back to the games.
+                float px, py, pw, ph;
+                if (!UiHomeProfileRect(&px, &py, &pw, &ph))
+                    shell.homeFocus = home.recentCount > 0 ? HOME_FOCUS_RECENTS : HOME_FOCUS_NAV;
+            }
             UiHomeLayout homeLay;
             UiGetHomeLayout(&homeLay);
             if (homeLay.carouselHidden && shell.homeFocus == HOME_FOCUS_RECENTS)
@@ -20876,7 +20946,8 @@ int main()
                     }
                 }
             }
-            if (shell.homeFocus == HOME_FOCUS_TILE || homeLay.carouselHidden)
+            if (shell.homeFocus == HOME_FOCUS_TILE || shell.homeFocus == HOME_FOCUS_PROFILE ||
+                homeLay.carouselHidden)
                 ; // where it is
             else if (home.recentCount == 0)
                 shell.homeFocus = HOME_FOCUS_NAV; // nothing below to go to
@@ -20906,6 +20977,25 @@ int main()
                 }
                 else if (pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_START))
                     acted = HomeTileWidgetAction(shell, lib, gamesPath, pressed, home);
+            }
+            else if (shell.homeFocus == HOME_FOCUS_PROFILE)
+            {
+                if (input.nav != 0 && MoveHomeFocus(shell, home, input.nav))
+                    ;
+                else if (pressed & XINPUT_GAMEPAD_B)
+                {
+                    exitRequested = ExitMenu();
+                    acted = !exitRequested;
+                }
+                else if (pressed & XINPUT_GAMEPAD_A)
+                {
+                    // The Guide's own sign-in: pick a profile, switch, or sign
+                    // out. The widget follows within a second (SignedInGamertag).
+                    const DWORD r = XShowSigninUI(1, XSSUI_FLAGS_ALLOW_SIGNOUT);
+                    if (r != ERROR_SUCCESS)
+                        dprintf("[profile] sign-in UI: %08lX\n", (unsigned long)r);
+                    acted = true;
+                }
             }
             else if (shell.homeFocus == HOME_FOCUS_NAV)
             {
@@ -21972,6 +22062,12 @@ int main()
             {
                 if (view.navCount > 0)
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_OPEN));
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+            }
+            else if (shell.homeFocus == HOME_FOCUS_PROFILE)
+            {
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_A,
+                                    TrW(view.gamertag != NULL ? STR_SWITCH_PROFILE : STR_SIGN_IN));
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
             }
             else if (shell.homeFocus == HOME_FOCUS_TILE)

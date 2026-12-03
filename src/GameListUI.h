@@ -197,6 +197,9 @@ enum UiHomeOpt
     UI_OPT_PROFILE_NAME,    // gamertag: 0 hidden, 1 shown
     UI_OPT_PROFILE_SCORE,   // gamerscore: likewise
     UI_OPT_PROFILE_ALIGN,   // 0 left, 1 centre (a column's), 2 right - the picture on that side
+    UI_OPT_PROFILE_SIZE,    // 0 small, 1 medium, 2 large
+    UI_OPT_PROFILE_ACHIEVEMENTS, // achievements earned, on a line under the score: 0 hidden, 1 shown
+    UI_OPT_PROFILE_GAMES,   // games played, on that line: likewise
     UI_OPT_PAGES_LABELS,    // 0 icons, 1 icons and names, 2 names
     UI_OPT_PAGES_FOCUS,     // the focused one: 0 a ring, 1 a pill, 2 an underline
     UI_OPT_CLOCK_HELPER,    // the PC helper's icon: 0 hidden, 1 shown
@@ -757,7 +760,8 @@ enum HomeFocus
 {
     HOME_FOCUS_NAV,
     HOME_FOCUS_RECENTS,
-    HOME_FOCUS_TILE
+    HOME_FOCUS_TILE,
+    HOME_FOCUS_PROFILE // the profile widget: A signs in or switches
 };
 
 // The favourites tile's covers: a 2x2 grid in one tile.
@@ -800,6 +804,9 @@ struct HomePageView
     // there's a profile to show, and the row then starts with the app's name.
     const char *gamertag;
     const char *gamerscore; // digits, under the gamertag; NULL for none
+    const char *achievements; // "1,240 achievements", under the score; NULL for none
+    const char *gamesPlayed;  // "87 games", beside it; NULL for none
+    const char *signIn;       // what the profile says with nobody signed in
     const char *clock;
     const char *storage;
 
@@ -848,6 +855,7 @@ struct HomePageView
 // it isn't shown.
 bool UiHomeTileRect(int tile, float *x, float *y, float *w, float *h);
 bool UiHomeNavRect(int button, float *x, float *y, float *w, float *h);
+bool UiHomeProfileRect(float *x, float *y, float *w, float *h);
 // The games' row as drawn - its focused game's height, across the screen -
 // for the D-pad to aim at, rather than all the room the carousel has.
 bool UiHomeGamesRect(float *x, float *y, float *w, float *h);
