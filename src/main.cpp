@@ -789,6 +789,7 @@ static const char *const kOptNameBgColor[] = { "Black", "Dark grey", "Grey", "Ac
 static const char *const kOptOpacity[] = { "25%", "50%", "75%", "100%" };
 static const char *const kOptPad[] = { "Thin", "Medium", "Thick" };
 static const char *const kOptTempStyle[] = { "Text", "Rings" };
+static const char *const kOptDownloadDetails[] = { "Percent and speed", "Percent and time left", "Percent" };
 static const char *const kOptPageFocus[] = { "Ring", "Pill", "Underline", "Bold text" };
 static const char *const kOptSensors[] = { "CPU and GPU", "All four", "CPU" };
 static const char *const kOptUnits[] = { "Celsius", "Fahrenheit" };
@@ -1108,6 +1109,11 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_NAME, UI_OPT_NAME_BG_PAD, "Padding", "home-name-padding: ", kOptPad, 3 },
     { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_BAR, "Progress bar", "home-downloads-bar: ", kOptShown, 2 },
     { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_IDLE, "When idle", "home-downloads-idle: ", kOptIdle, 2 },
+    { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_DETAILS, "Details", "home-downloads-details: ", kOptDownloadDetails, 3 },
+    { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_COVER, "Game's cover", "home-downloads-cover: ", kOptShown, 2 },
+    { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_MORE, "How many more", "home-downloads-more: ", kOptShown, 2 },
+    { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_SIZE, "Size", "home-downloads-size: ", kOptImageSize, 3 },
+    { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_PLATE, "Background", "home-downloads-background: ", kOptShown, 2 },
     { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_STYLE, "Style", "home-storage-style: ", kOptStorageStyle, 2 },
     { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_NAME, "Drive name", "home-storage-name: ", kOptShown, 2 },
     { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_TOTAL, "Drive size", "home-storage-total: ", kOptShown, 2 },
@@ -15028,6 +15034,11 @@ static void RefreshShell(Shell &shell, Library &lib, const char *contentBasePath
 
 // Every frame, so the blocking screens - a search, a key check - show the
 // sidebar as it was when they started.
+// The job Home's downloads widget shows, from the sidebar's last look: X on
+// it pauses or resumes that one.
+static int g_homeDownloadJob = -1;
+static bool g_homeDownloadPaused = false;
+
 static void PublishSidebar(const Shell &shell, const Library &lib)
 {
     ShellSidebar sidebar;
@@ -15049,14 +15060,39 @@ static void PublishSidebar(const Shell &shell, const Library &lib)
     // The first job under way, previewed above the storage ring - not on the
     // Queue page, which is the same thing at full size. The rows are this
     // frame's (SnapshotQueue runs first).
-    sidebar.queueName[0] = sidebar.queueStatus[0] = sidebar.queueNumbers[0] = '\0';
+    sidebar.queueName[0] = sidebar.queueStatus[0] = sidebar.queueNumbers[0] = sidebar.queueLeft[0] = '\0';
     sidebar.queueFraction = -1.0f;
     sidebar.queueViaPc = false;
-    for (int i = 0; i < shell.queueCount && shell.page != SHELL_PAGE_QUEUE; ++i)
+    sidebar.queueJobId = -1;
+    sidebar.queueTitleId = 0;
+    sidebar.queuePaused = false;
+    sidebar.queueMore = 0;
+    // The first one under way - or, with none, the first paused, so Home's
+    // widget can resume it.
+    int shownJob = -1;
+    for (int i = 0; i < shell.queueCount && shownJob < 0; ++i)
+        if (shell.queueJobs[i].state == QUEUE_ACTIVE)
+            shownJob = i;
+    for (int i = 0; i < shell.queueCount && shownJob < 0; ++i)
+        if (shell.queueJobs[i].state == QUEUE_PAUSED)
+            shownJob = i;
+    for (int i = shownJob; i >= 0 && i < shell.queueCount && shell.page != SHELL_PAGE_QUEUE; ++i)
     {
         const QueueJobSnapshot &job = shell.queueJobs[i];
-        if (job.state != QUEUE_ACTIVE)
-            continue;
+        sidebar.queueJobId = job.id;
+        sidebar.queueTitleId = job.titleId;
+        sidebar.queuePaused = job.state == QUEUE_PAUSED;
+        sidebar.queueMore = sidebar.queueCount > 1 ? sidebar.queueCount - 1 : 0;
+        if (job.secondsLeft > 0 && job.bytesPerSec > 0)
+        {
+            const int h = (int)(job.secondsLeft / 3600), m = (int)((job.secondsLeft / 60) % 60),
+                      sec = (int)(job.secondsLeft % 60);
+            if (h > 0)
+                _snprintf(sidebar.queueLeft, sizeof(sidebar.queueLeft), "%d:%02d:%02d", h, m, sec);
+            else
+                _snprintf(sidebar.queueLeft, sizeof(sidebar.queueLeft), "%d:%02d", m, sec);
+            sidebar.queueLeft[sizeof(sidebar.queueLeft) - 1] = '\0';
+        }
         const QueueRowView &row = shell.queueRows[i];
         // A game's install is titled by its zip on the card, with the game's
         // name under it; the name is what fits here.
@@ -15065,7 +15101,12 @@ static void PublishSidebar(const Shell &shell, const Library &lib)
             name = job.gameName;
         _snprintf(sidebar.queueName, sizeof(sidebar.queueName), "%s", name != NULL ? name : "");
         sidebar.queueName[sizeof(sidebar.queueName) - 1] = '\0';
-        if (job.bytesPerSec > 0 && job.fraction >= 0.0f)
+        if (sidebar.queuePaused)
+        {
+            _snprintf(sidebar.queueStatus, sizeof(sidebar.queueStatus), "%s", Tr(STR_PAUSED));
+            sidebar.queueStatus[sizeof(sidebar.queueStatus) - 1] = '\0';
+        }
+        else if (job.bytesPerSec > 0 && job.fraction >= 0.0f)
         {
             // Downloading: the numbers say it, and the green says through the
             // PC - the card's longer line wouldn't fit the sidebar.
@@ -15102,6 +15143,8 @@ static void PublishSidebar(const Shell &shell, const Library &lib)
     sidebar.section = shell.settings.section;
 
     SetShellSidebar(sidebar);
+    g_homeDownloadJob = sidebar.queueJobId;
+    g_homeDownloadPaused = sidebar.queuePaused;
 }
 
 // ---------------------------------------------------------------------------
@@ -17494,6 +17537,8 @@ static bool HomeFocusRect(const Shell &shell, float *x, float *y, float *w, floa
         return UiHomeProfileRect(x, y, w, h);
     if (shell.homeFocus == HOME_FOCUS_DISC)
         return UiHomeDiscRect(x, y, w, h);
+    if (shell.homeFocus == HOME_FOCUS_DOWNLOAD)
+        return UiHomeDownloadRect(x, y, w, h);
     return UiHomeGamesRect(x, y, w, h);
 }
 
@@ -17512,8 +17557,8 @@ static bool MoveHomeFocus(Shell &shell, const HomePageView &home, WORD nav)
 
     int bestFocus = -1, bestIndex = 0;
     float bestScore = 1e9f;
-    // Page buttons, the games, the tiles, the profile, then the disc.
-    const int total = HOME_NAV_MAX + 1 + UI_HOME_TILES_MAX + 2;
+    // Page buttons, the games, the tiles, the profile, the disc, then the downloads.
+    const int total = HOME_NAV_MAX + 1 + UI_HOME_TILES_MAX + 3;
     for (int k = 0; k < total; ++k)
     {
         int focus, index;
@@ -17535,29 +17580,37 @@ static bool MoveHomeFocus(Shell &shell, const HomePageView &home, WORD nav)
             if (dx != 0 || home.recentCount == 0 || !UiHomeGamesRect(&x, &y, &w, &h))
                 continue;
         }
-        else if (k < total - 2)
+        else if (k < total - 3)
         {
             focus = HOME_FOCUS_TILE;
             index = k - HOME_NAV_MAX - 1;
             if (!UiHomeTileRect(index, &x, &y, &w, &h))
                 continue;
         }
-        else if (k == total - 2)
+        else if (k == total - 3)
         {
             focus = HOME_FOCUS_PROFILE;
             index = 0;
             if (!UiHomeProfileRect(&x, &y, &w, &h))
                 continue;
         }
-        else
+        else if (k == total - 2)
         {
             focus = HOME_FOCUS_DISC;
             index = 0;
             if (!UiHomeDiscRect(&x, &y, &w, &h))
                 continue;
         }
+        else
+        {
+            focus = HOME_FOCUS_DOWNLOAD;
+            index = 0;
+            if (!UiHomeDownloadRect(&x, &y, &w, &h))
+                continue;
+        }
         if (focus == shell.homeFocus &&
             (focus == HOME_FOCUS_RECENTS || focus == HOME_FOCUS_PROFILE || focus == HOME_FOCUS_DISC ||
+             focus == HOME_FOCUS_DOWNLOAD ||
              (focus == HOME_FOCUS_NAV ? index == shell.homeNavFocus : index == shell.homeTile)))
             continue;
         const float cx = x + w * 0.5f, cy = y + h * 0.5f;
@@ -21129,12 +21182,15 @@ int main()
                 if (!UiHomeTileRect(shell.homeTile, &tx, &ty, &tw, &th))
                     shell.homeFocus = home.recentCount > 0 ? HOME_FOCUS_RECENTS : HOME_FOCUS_NAV;
             }
-            else if (shell.homeFocus == HOME_FOCUS_PROFILE || shell.homeFocus == HOME_FOCUS_DISC)
+            else if (shell.homeFocus == HOME_FOCUS_PROFILE || shell.homeFocus == HOME_FOCUS_DISC ||
+                     shell.homeFocus == HOME_FOCUS_DOWNLOAD)
             {
-                // The profile or the disc hidden while it had focus: back to the games.
+                // The widget hidden while it had focus: back to the games.
                 float px, py, pw, ph;
-                if (shell.homeFocus == HOME_FOCUS_PROFILE ? !UiHomeProfileRect(&px, &py, &pw, &ph)
-                                                          : !UiHomeDiscRect(&px, &py, &pw, &ph))
+                const bool gone = shell.homeFocus == HOME_FOCUS_PROFILE ? !UiHomeProfileRect(&px, &py, &pw, &ph)
+                                : shell.homeFocus == HOME_FOCUS_DISC    ? !UiHomeDiscRect(&px, &py, &pw, &ph)
+                                                                        : !UiHomeDownloadRect(&px, &py, &pw, &ph);
+                if (gone)
                     shell.homeFocus = home.recentCount > 0 ? HOME_FOCUS_RECENTS : HOME_FOCUS_NAV;
             }
             UiHomeLayout homeLay;
@@ -21155,7 +21211,8 @@ int main()
                 }
             }
             if (shell.homeFocus == HOME_FOCUS_TILE || shell.homeFocus == HOME_FOCUS_PROFILE ||
-                shell.homeFocus == HOME_FOCUS_DISC || homeLay.carouselHidden)
+                shell.homeFocus == HOME_FOCUS_DISC || shell.homeFocus == HOME_FOCUS_DOWNLOAD ||
+                homeLay.carouselHidden)
                 ; // where it is
             else if (home.recentCount == 0)
                 shell.homeFocus = HOME_FOCUS_NAV; // nothing below to go to
@@ -21187,6 +21244,38 @@ int main()
                 }
                 else if (pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_START))
                     acted = HomeTileWidgetAction(shell, lib, gamesPath, pressed, home);
+            }
+            else if (shell.homeFocus == HOME_FOCUS_DOWNLOAD)
+            {
+                if (input.nav != 0 && MoveHomeFocus(shell, home, input.nav))
+                    ;
+                else if (pressed & XINPUT_GAMEPAD_B)
+                {
+                    exitRequested = ExitMenu();
+                    acted = !exitRequested;
+                }
+                else if (pressed & XINPUT_GAMEPAD_A)
+                    EnterPage(shell, SHELL_PAGE_QUEUE, false);
+                else if ((pressed & XINPUT_GAMEPAD_X) && g_homeDownloadJob >= 0)
+                {
+                    // Pause or resume it, as A on its Queue row does - a disc's
+                    // or a file job has no pause.
+                    const int id = g_homeDownloadJob;
+                    if (!IsDiscJobId(id) && !IsFileJobId(id))
+                    {
+                        if (g_homeDownloadPaused)
+                        {
+                            if (IsGameJobId(id))
+                                ResumeGameJob(id);
+                            else
+                                ResumeQueueJob(id);
+                        }
+                        else if (IsGameJobId(id))
+                            PauseGameJob(id);
+                        else
+                            PauseQueueJob(id);
+                    }
+                }
             }
             else if (shell.homeFocus == HOME_FOCUS_DISC)
             {
@@ -22315,6 +22404,14 @@ int main()
             {
                 if (view.navCount > 0)
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_OPEN));
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+            }
+            else if (shell.homeFocus == HOME_FOCUS_DOWNLOAD)
+            {
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_VIEW_IN_THE_QUEUE), TrW(STR_NAV_QUEUE));
+                if (g_homeDownloadJob >= 0 && !IsDiscJobId(g_homeDownloadJob) && !IsFileJobId(g_homeDownloadJob))
+                    hintCount = AddHint(hints, hintCount, UI_BUTTON_X,
+                                        TrW(g_homeDownloadPaused ? STR_RESUME : STR_PAUSE), NULL);
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
             }
             else if (shell.homeFocus == HOME_FOCUS_DISC)

@@ -1909,6 +1909,7 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     layout->opt[UI_OPT_RING_COUNT] = 2;    // 3 at once
     layout->opt[UI_OPT_RING_SIZE] = 1;
     layout->opt[UI_OPT_DOWNLOAD_BAR] = 1;
+    layout->opt[UI_OPT_DOWNLOAD_SIZE] = 1;
     layout->floorHeight = 55.0f;
     layout->opt[UI_OPT_STORAGE_NAME] = 1;
     layout->opt[UI_OPT_PROFILE_NAME] = layout->opt[UI_OPT_PROFILE_SCORE] = 1;
@@ -11556,28 +11557,140 @@ static const char *HomeDiscText(const HomePageView &view)
     }
 }
 
-// The download under way - the sidebar's preview of it: its name, then its
-// numbers or what it's doing, and a bar.
-static const char *HomeDownloadLine()
+// The download under way - the sidebar's preview of it: its game's cover,
+// its name (and how many more wait), its percentage with its speed or time
+// left - or what it's doing - and a bar. Scaled by its Size, on a plate if
+// it has one.
+static float HomeDownloadScale()
 {
-    return g_sidebar.queueNumbers[0] != '\0' ? g_sidebar.queueNumbers : g_sidebar.queueStatus;
+    static const float kScales[3] = { 0.8f, 1.0f, 1.3f };
+    const int size = HomeOpt(UI_OPT_DOWNLOAD_SIZE);
+    return kScales[size < 0 || size > 2 ? 1 : size];
 }
 
-static void HomeDownloadSize(float *w, float *h)
+static float HomeDownloadPadH()
 {
+    return HomeOpt(UI_OPT_DOWNLOAD_PLATE) ? S(16.0f) * HomeDownloadScale() : 0.0f;
+}
+
+static float HomeDownloadPadV()
+{
+    return HomeOpt(UI_OPT_DOWNLOAD_PLATE) ? S(10.0f) * HomeDownloadScale() : 0.0f;
+}
+
+static const char *HomeDownloadLine()
+{
+    static char line[96];
+    // Paused, unpacking, installing: what it's doing, whatever the details.
+    if (g_sidebar.queueNumbers[0] == '\0' || g_sidebar.queuePaused)
+        return g_sidebar.queueStatus;
+    const int details = HomeOpt(UI_OPT_DOWNLOAD_DETAILS);
+    if (details == 0)
+        return g_sidebar.queueNumbers;
+    const int percent = (int)(g_sidebar.queueFraction * 100.0f);
+    if (details == 1 && g_sidebar.queueLeft[0] != '\0')
+    {
+        char left[48];
+        TrFormat(left, sizeof(left), STR_WIDGET_TIME_LEFT, g_sidebar.queueLeft);
+        left[sizeof(left) - 1] = '\0';
+        _snprintf(line, sizeof(line), "%d%%  \xC2\xB7  %s", percent, left);
+    }
+    else
+        _snprintf(line, sizeof(line), "%d%%", percent);
+    line[sizeof(line) - 1] = '\0';
+    return line;
+}
+
+static const char *HomeDownloadMore()
+{
+    static char more[32];
+    if (!HomeOpt(UI_OPT_DOWNLOAD_MORE) || g_sidebar.queueMore <= 0)
+        return NULL;
+    char n[12];
+    _snprintf(n, sizeof(n), "%d", g_sidebar.queueMore);
+    n[sizeof(n) - 1] = '\0';
+    TrFormat(more, sizeof(more), STR_WIDGET_MORE_QUEUED, n);
+    more[sizeof(more) - 1] = '\0';
+    return more;
+}
+
+struct HomeDownloadGeom
+{
+    float k;
+    float coverX, coverY, coverW, coverH; // 0 wide without
+    float textX, textW, textTop;
+    float textH;
+};
+
+static float HomeDownloadTextH(float k)
+{
+    return LineHeight(0.8f * k) + LineHeight(0.68f * k) + (HomeOpt(UI_OPT_DOWNLOAD_BAR) ? S(12.0f) * k : 0.0f);
+}
+
+static void HomeDownloadMeasure(const HomeLayout &L, float *coverW, float *coverH, float *textW)
+{
+    const float k = HomeDownloadScale();
+    *coverW = *coverH = 0.0f;
     if (g_sidebar.queueName[0] == '\0')
     {
-        // Nothing going: gone, or saying so.
-        *w = HomeOpt(UI_OPT_DOWNLOAD_IDLE) ? TextWidth(Tr(STR_WIDGET_NOTHING_DOWNLOADING), 0.8f) : 0.0f;
-        *h = LineHeight(0.8f);
+        *textW = HomeOpt(UI_OPT_DOWNLOAD_IDLE) ? TextWidth(Tr(STR_WIDGET_NOTHING_DOWNLOADING), 0.8f * k) : 0.0f;
         return;
     }
-    float tw = TextWidth(g_sidebar.queueName, 0.8f, true);
-    const float lw = TextWidth(HomeDownloadLine(), 0.68f);
+    float tw = TextWidth(g_sidebar.queueName, 0.8f * k, true);
+    const char *more = HomeDownloadMore();
+    if (more != NULL)
+        tw += S(12.0f) * k + TextWidth(more, 0.62f * k);
+    const float lw = TextWidth(HomeDownloadLine(), 0.68f * k);
     if (lw > tw)
         tw = lw;
-    *w = tw < S(220.0f) ? S(220.0f) : (tw > S(380.0f) ? S(380.0f) : tw);
-    *h = LineHeight(0.8f) + LineHeight(0.68f) + (HomeOpt(UI_OPT_DOWNLOAD_BAR) ? S(12.0f) : 0.0f);
+    *textW = tw < S(220.0f) * k ? S(220.0f) * k : (tw > S(380.0f) * k ? S(380.0f) * k : tw);
+    if (HomeOpt(UI_OPT_DOWNLOAD_COVER) && g_sidebar.queueTitleId != 0)
+    {
+        *coverH = HomeDownloadTextH(k) * 1.15f;
+        *coverW = floorf(*coverH * L.tile / L.tileH);
+    }
+}
+
+static void HomeDownloadSize(const HomeLayout &L, float *w, float *h)
+{
+    const float k = HomeDownloadScale();
+    float cw, ch, tw;
+    HomeDownloadMeasure(L, &cw, &ch, &tw);
+    if (tw <= 0.0f)
+    {
+        *w = *h = 0.0f;
+        return;
+    }
+    const float th = g_sidebar.queueName[0] == '\0' ? LineHeight(0.8f * k) : HomeDownloadTextH(k);
+    *w = cw + (cw > 0.0f ? S(12.0f) * k : 0.0f) + tw + HomeDownloadPadH() * 2.0f;
+    *h = (ch > th ? ch : th) + HomeDownloadPadV() * 2.0f;
+}
+
+static HomeDownloadGeom HomeDownloadLayout(const HomeLayout &L, const HomePartBox &box)
+{
+    HomeDownloadGeom g;
+    g.k = HomeDownloadScale();
+    float tw;
+    HomeDownloadMeasure(L, &g.coverW, &g.coverH, &tw);
+    g.coverX = box.x + HomeDownloadPadH();
+    g.coverY = box.cy - g.coverH * 0.5f;
+    g.textX = g.coverX + g.coverW + (g.coverW > 0.0f ? S(12.0f) * g.k : 0.0f);
+    g.textW = tw;
+    g.textH = g_sidebar.queueName[0] == '\0' ? LineHeight(0.8f * g.k) : HomeDownloadTextH(g.k);
+    g.textTop = box.cy - g.textH * 0.5f;
+    return g;
+}
+
+bool UiHomeDownloadRect(float *x, float *y, float *w, float *h)
+{
+    const HomePartBox &b = g_homeParts[UI_HOME_PART_DOWNLOAD];
+    if (!b.shown || b.w <= 0.0f || b.h <= 0.0f)
+        return false;
+    *x = b.x;
+    *w = b.w;
+    *h = b.h;
+    *y = b.cy - b.h * 0.5f;
+    return true;
 }
 
 // The drive content installs to: the sidebar's ring and words, or a bar.
@@ -11945,7 +12058,7 @@ static void HomePartSize(const HomePageView &view, const HomeLayout &L, int navC
         HomeTempSize(view, L.navH, w, h);
         break;
     case UI_HOME_PART_DOWNLOAD:
-        HomeDownloadSize(w, h);
+        HomeDownloadSize(L, w, h);
         break;
     case UI_HOME_PART_STORAGE:
         HomeStorageSize(L.navH, w, h);
@@ -12187,14 +12300,32 @@ static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, c
         }
     }
 
-    // The download's bar.
+    // The download: its plate, its game's cover, its bar - and a ring with focus.
     const HomePartBox &dl = g_homeParts[UI_HOME_PART_DOWNLOAD];
-    if (dl.shown && g_sidebar.queueName[0] != '\0' && HomeOpt(UI_OPT_DOWNLOAD_BAR))
+    if (dl.shown && dl.w > 0.0f)
     {
-        const float by = dl.cy + dl.h * 0.5f - S(5.0f), bh = S(5.0f);
-        FillRound(dl.x, by, dl.w, bh, bh * 0.5f, COL_TRACK);
-        if (g_sidebar.queueFraction > 0.0f)
-            FillRound(dl.x, by, dl.w * g_sidebar.queueFraction, bh, bh * 0.5f, COL_GREEN);
+        const float top = dl.cy - dl.h * 0.5f;
+        if (HomeOpt(UI_OPT_DOWNLOAD_PLATE))
+            FillRound(dl.x, top, dl.w, dl.h, g_M.radius, plainLight ? COL_SURFACE : 0x59000000);
+        const HomeDownloadGeom g = HomeDownloadLayout(L, dl);
+        if (g.coverW > 0.0f)
+        {
+            HomeRecentView cover;
+            memset(&cover, 0, sizeof(cover));
+            cover.titleId = g_sidebar.queueTitleId;
+            ShadowRound(g.coverX, g.coverY + S(4.0f), g.coverW, g.coverH, g_M.radius, S(14.0f), COL_SHADOW);
+            DrawHomeTileArt(cover, g.coverX, g.coverY, g.coverW, g.coverH, 0.0f);
+        }
+        if (g_sidebar.queueName[0] != '\0' && HomeOpt(UI_OPT_DOWNLOAD_BAR))
+        {
+            const float bh = S(5.0f) * g.k, by = g.textTop + g.textH - bh;
+            FillRound(g.textX, by, g.textW, bh, bh * 0.5f, COL_TRACK);
+            if (g_sidebar.queueFraction > 0.0f)
+                FillRound(g.textX, by, g.textW * g_sidebar.queueFraction, bh, bh * 0.5f,
+                          g_sidebar.queuePaused ? COL_TEXT2 : COL_GREEN);
+        }
+        if (view.focus == HOME_FOCUS_DOWNLOAD && !g_homeEdit)
+            FocusRing(dl.x - S(6.0f), top - S(6.0f), dl.w + S(12.0f), dl.h + S(12.0f), g_M.radius + S(4.0f));
     }
 
     // The image: its picture - glowing softly in and out if it pulses - or,
@@ -12500,17 +12631,24 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
 
     // The download: its name over its numbers - green through the PC helper.
     const HomePartBox &dl = g_homeParts[UI_HOME_PART_DOWNLOAD];
-    if (dl.shown)
+    if (dl.shown && dl.w > 0.0f)
     {
-        const float top = dl.cy - dl.h * 0.5f;
+        const HomeDownloadGeom g = HomeDownloadLayout(L, dl);
         if (g_sidebar.queueName[0] == '\0')
-            TextMid(dl.x, dl.cy, 0.8f, COL_TEXT2, Tr(STR_WIDGET_NOTHING_DOWNLOADING));
+            TextMid(g.textX, dl.cy, 0.8f * g.k, COL_TEXT2, Tr(STR_WIDGET_NOTHING_DOWNLOADING));
         else
         {
-            TextMid(dl.x, top + LineHeight(0.8f) * 0.5f, 0.8f, COL_TEXT, g_sidebar.queueName, ATGFONT_TRUNCATED, dl.w,
-                    true);
-            TextMid(dl.x, top + LineHeight(0.8f) + LineHeight(0.68f) * 0.5f, 0.68f,
-                    g_sidebar.queueViaPc ? COL_GREEN : COL_TEXT2, HomeDownloadLine(), ATGFONT_TRUNCATED, dl.w);
+            // The name, with how many more at its line's end.
+            const char *more = HomeDownloadMore();
+            const float moreW = more != NULL ? TextWidth(more, 0.62f * g.k) : 0.0f;
+            const float nameMid = g.textTop + LineHeight(0.8f * g.k) * 0.5f;
+            TextMid(g.textX, nameMid, 0.8f * g.k, COL_TEXT, g_sidebar.queueName, ATGFONT_TRUNCATED,
+                    g.textW - (more != NULL ? moreW + S(12.0f) * g.k : 0.0f), true);
+            if (more != NULL)
+                TextMid(g.textX + g.textW, nameMid, 0.62f * g.k, COL_TEXT2, more, ATGFONT_RIGHT);
+            TextMid(g.textX, g.textTop + LineHeight(0.8f * g.k) + LineHeight(0.68f * g.k) * 0.5f, 0.68f * g.k,
+                    g_sidebar.queueViaPc && !g_sidebar.queuePaused ? COL_GREEN : COL_TEXT2, HomeDownloadLine(),
+                    ATGFONT_TRUNCATED, g.textW);
         }
     }
 

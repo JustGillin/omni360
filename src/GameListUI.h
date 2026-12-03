@@ -254,6 +254,11 @@ enum UiHomeOpt
     UI_OPT_NAME_BG_PAD,     // room round the text inside it: 0 thin, 1 medium, 2 thick
     UI_OPT_DOWNLOAD_BAR,    // the progress bar: 0 hidden, 1 shown
     UI_OPT_DOWNLOAD_IDLE,   // with nothing under way: 0 the widget hides, 1 it says so
+    UI_OPT_DOWNLOAD_COVER,  // the game's cover beside it: 0 no, 1 yes
+    UI_OPT_DOWNLOAD_MORE,   // "+3 more" waiting after it: 0 hidden, 1 shown
+    UI_OPT_DOWNLOAD_DETAILS, // its line: 0 percent and speed, 1 percent and time left, 2 percent
+    UI_OPT_DOWNLOAD_SIZE,   // 0 small, 1 medium, 2 large
+    UI_OPT_DOWNLOAD_PLATE,  // a plate behind it: 0 none, 1 shown
     UI_OPT_STORAGE_STYLE,   // 0 a ring, 1 a bar
     UI_OPT_STORAGE_NAME,    // the drive's name: 0 hidden, 1 shown
     UI_OPT_STORAGE_TOTAL,   // "of 931 GB": 0 hidden, 1 shown
@@ -683,6 +688,14 @@ struct ShellSidebar
     char queueNumbers[64];
     float queueFraction;
     bool queueViaPc;
+    // For Home's downloads widget: the job's ID and game (its cover), whether
+    // it's paused, how long it has left ("3:21"; "" unknown), and how many
+    // more wait after it.
+    int queueJobId;            // -1 none
+    unsigned long queueTitleId;
+    bool queuePaused;
+    char queueLeft[24];
+    int queueMore;
 
     // Pages left out of the sidebar - Apps, Homebrew or Emulators with no
     // folders. The ones under them move up into their place.
@@ -806,7 +819,8 @@ enum HomeFocus
     HOME_FOCUS_RECENTS,
     HOME_FOCUS_TILE,
     HOME_FOCUS_PROFILE, // the profile widget: A signs in or switches
-    HOME_FOCUS_DISC     // the disc widget: A plays, X its page, START installs
+    HOME_FOCUS_DISC,    // the disc widget: A plays, X its page, START installs
+    HOME_FOCUS_DOWNLOAD // the downloads widget: A the Queue, X pause or resume
 };
 
 // The favourites tile's covers: a 2x2 grid in one tile.
@@ -910,6 +924,7 @@ bool UiHomeTileRect(int tile, float *x, float *y, float *w, float *h);
 bool UiHomeNavRect(int button, float *x, float *y, float *w, float *h);
 bool UiHomeProfileRect(float *x, float *y, float *w, float *h);
 bool UiHomeDiscRect(float *x, float *y, float *w, float *h);
+bool UiHomeDownloadRect(float *x, float *y, float *w, float *h);
 // The games' row as drawn - its focused game's height, across the screen -
 // for the D-pad to aim at, rather than all the room the carousel has.
 bool UiHomeGamesRect(float *x, float *y, float *w, float *h);
