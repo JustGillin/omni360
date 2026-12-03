@@ -1919,7 +1919,10 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     layout->opt[UI_OPT_PAGES_SHOW_SETTINGS] = 1;
     layout->opt[UI_OPT_CLOCK_HELPER] = layout->opt[UI_OPT_CLOCK_BATTERY] = 1;
     layout->opt[UI_OPT_CLOCK_SIZE] = 1;
+    layout->opt[UI_OPT_CLOCK_ALIGN] = 2;
     layout->opt[UI_OPT_HINTS_PLATE] = 1;
+    layout->opt[UI_OPT_HINTS_SIZE] = 1;
+    layout->opt[UI_OPT_HINTS_LABELS] = layout->opt[UI_OPT_HINTS_SYSTEM] = 1;
     layout->opt[UI_OPT_NAME_NAME] = layout->opt[UI_OPT_NAME_COUNT] = 1;
     layout->opt[UI_OPT_DISC_NAME] = 1;
     layout->padSide = layout->padEdge = 100.0f;
@@ -3058,15 +3061,17 @@ static float HintSpriteScale()
 }
 
 // Walks the hints left to right from startX, measuring each label. Returns
-// the total width.
-static float LayoutButtonHints(ButtonHint *hints, int count, float startX)
+// the total width. scale sizes the whole of them; with noLabels they're
+// buttons alone, closer together.
+static float LayoutButtonHints(ButtonHint *hints, int count, float startX, float scale = 1.0f,
+                               bool noLabels = false)
 {
-    float k = HintSpriteScale();
-    float gapBadgeToLabel = S(8.0f);
-    float gapBetweenHints = S(28.0f);
+    float k = HintSpriteScale() * scale;
+    float gapBadgeToLabel = noLabels ? 0.0f : S(8.0f) * scale;
+    float gapBetweenHints = (noLabels ? S(14.0f) : S(28.0f)) * scale;
 
     g_UiFont.SetBold(false);
-    g_UiFont.SetScaleFactors(HINT_LABEL_SCALE * g_M.textScale, HINT_LABEL_SCALE * g_M.textScale);
+    g_UiFont.SetScaleFactors(HINT_LABEL_SCALE * g_M.textScale * scale, HINT_LABEL_SCALE * g_M.textScale * scale);
 
     float x = startX;
 
@@ -3076,26 +3081,27 @@ static float LayoutButtonHints(ButtonHint *hints, int count, float startX)
         hints[i].badgeW = (float)kButtonSprites[g_buttonStyle][hints[i].sprite & SPRITE_ID_MASK].boxW * k;
         hints[i].labelX = x + hints[i].badgeW + gapBadgeToLabel;
 
-        x = hints[i].labelX + g_UiFont.GetTextWidth(hints[i].label) + gapBetweenHints;
+        x = hints[i].labelX + (noLabels ? 0.0f : g_UiFont.GetTextWidth(hints[i].label)) + gapBetweenHints;
     }
 
     return (count > 0) ? x - gapBetweenHints - startX : 0.0f;
 }
 
 // Right-aligned to the page's edge, as on the dashboard.
-static void LayoutButtonHintsRight(ButtonHint *hints, int count)
+static void LayoutButtonHintsRight(ButtonHint *hints, int count, float scale = 1.0f, bool noLabels = false)
 {
-    float width = LayoutButtonHints(hints, count, g_M.contentX);
-    LayoutButtonHints(hints, count, g_M.contentX + g_M.contentW - width);
+    float width = LayoutButtonHints(hints, count, g_M.contentX, scale, noLabels);
+    LayoutButtonHints(hints, count, g_M.contentX + g_M.contentW - width, scale, noLabels);
 }
 
 // One button icon, its left edge at boxX and centred vertically on centerY.
 // Returns the on-screen width of the button itself (not its shadow). A pair
 // sprite (LB RB) can carry SPRITE_DIM_LEFT or SPRITE_DIM_RIGHT, which draws
 // that half faint: the bumper that can't page any further.
-static float DrawButtonSprite(int sprite, float boxX, float centerY)
+static float DrawButtonSprite(int sprite, float boxX, float centerY, float scale = 1.0f, float alpha = 1.0f)
 {
-    const float k = HintSpriteScale();
+    const float k = HintSpriteScale() * scale;
+    const D3DCOLOR white = WithAlpha(0xFFFFFFFF, alpha);
     const float invW = 1.0f / (float)BUTTON_ATLAS_WIDTH;
     const float invH = 1.0f / (float)BUTTON_ATLAS_HEIGHT;
 
@@ -3113,15 +3119,15 @@ static float DrawButtonSprite(int sprite, float boxX, float centerY)
         DrawQuadUV(g_pButtonAtlas, cellX, cellY, (float)s.cellW * k, (float)s.cellH * k,
                    (float)s.cellX * invW, (float)s.cellY * invH,
                    (float)(s.cellX + s.cellW) * invW, (float)(s.cellY + s.cellH) * invH,
-                   0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, true);
+                   white, 0xFFFFFFFF, 0xFFFFFFFF, true);
         return (float)s.boxW * k;
     }
 
     // Two halves, split down the middle of the button's box.
     const int split = s.boxX + s.boxW / 2;
-    const D3DCOLOR faint = 0x52FFFFFF;
-    const D3DCOLOR left = (dim & SPRITE_DIM_LEFT) ? faint : 0xFFFFFFFF;
-    const D3DCOLOR right = (dim & SPRITE_DIM_RIGHT) ? faint : 0xFFFFFFFF;
+    const D3DCOLOR faint = WithAlpha(0xFFFFFFFF, 0.32f * alpha);
+    const D3DCOLOR left = (dim & SPRITE_DIM_LEFT) ? faint : white;
+    const D3DCOLOR right = (dim & SPRITE_DIM_RIGHT) ? faint : white;
     DrawQuadUV(g_pButtonAtlas, cellX, cellY, (float)split * k, (float)s.cellH * k,
                (float)s.cellX * invW, (float)s.cellY * invH,
                (float)(s.cellX + split) * invW, (float)(s.cellY + s.cellH) * invH,
@@ -3251,6 +3257,13 @@ static int g_floatHintCount = 0;
 // g_floatDx and to the line g_floatY (< 0 for the footer's). For one frame.
 static float g_floatDx = 0.0f, g_floatY = -1.0f;
 static bool g_floatPlate = true; // the hints' plate, for one frame
+// Home's hints widget: their size, buttons without names, and how far
+// they've faded with nothing pressed. Kept from LayoutFooter to EndFrame,
+// then back to the footer's own.
+static float g_floatScale = 1.0f;
+static bool g_floatNoLabels = false;
+static float g_floatAlpha = 1.0f;
+static DWORD g_uiLastInput = 0; // when anything was last pressed or held
 
 static void DrawFloatingFooter()
 {
@@ -3258,16 +3271,21 @@ static void DrawFloatingFooter()
     g_floatHintCount = 0; // a frame without LayoutFooter - a dialog's - has none
     const float dx = g_floatDx, cy = g_floatY >= 0.0f ? g_floatY : g_M.footerY;
     const bool plate = g_floatPlate;
+    const float scale = g_floatScale, alpha = g_floatAlpha;
+    const bool noLabels = g_floatNoLabels;
     g_floatDx = 0.0f;
     g_floatY = -1.0f;
     g_floatPlate = true;
-    if (count <= 0)
+    g_floatScale = 1.0f;
+    g_floatNoLabels = false;
+    g_floatAlpha = 1.0f;
+    if (count <= 0 || alpha <= 0.0f)
         return;
     const ButtonHint *hints = g_floatHints;
 
     ClearClip();
-    const float padX = S(20.0f);
-    const float h = HintBadgeHeight() + S(18.0f);
+    const float padX = S(20.0f) * scale;
+    const float h = (HintBadgeHeight() + S(18.0f)) * scale;
     const float x0 = hints[0].badgeX - padX + dx;
     const float x1 = g_M.contentX + g_M.contentW + padX + dx; // LayoutButtonHintsRight ends the last label here
     const float y0 = cy - h * 0.5f;
@@ -3275,12 +3293,14 @@ static void DrawFloatingFooter()
     // light ones; white on it whatever the theme. The theme's corners, as
     // every other card has.
     if (plate)
-        FillRound(x0, y0, x1 - x0, h, g_M.radius, 0xC72B2B2B); // some of the page showing through
+        FillRound(x0, y0, x1 - x0, h, g_M.radius, WithAlpha(0xC72B2B2B, alpha)); // some of the page showing through
     for (int i = 0; i < count; ++i)
-        DrawButtonSprite(hints[i].sprite, hints[i].badgeX + dx, cy);
+        DrawButtonSprite(hints[i].sprite, hints[i].badgeX + dx, cy, scale, alpha);
+    if (noLabels)
+        return;
 
     g_UiFont.Begin();
-    const float labelScale = HINT_LABEL_SCALE * g_M.textScale;
+    const float labelScale = HINT_LABEL_SCALE * g_M.textScale * scale;
     g_UiFont.SetBold(false);
     g_UiFont.SetScaleFactors(labelScale, labelScale);
     for (int i = 0; i < count; ++i)
@@ -3293,9 +3313,11 @@ static void DrawFloatingFooter()
                                                { 1, 0 },   { -1, 1 }, { 0, 1 },  { 1, 1 } };
             for (int k = 0; k < 8; ++k)
                 g_UiFont.DrawText(hints[i].labelX + dx + kAround[k][0] * o,
-                                  TextTopForCenter(cy, labelScale) + kAround[k][1] * o, 0xC0505050, hints[i].label);
+                                  TextTopForCenter(cy, labelScale) + kAround[k][1] * o, WithAlpha(0xC0505050, alpha),
+                                  hints[i].label);
         }
-        g_UiFont.DrawText(hints[i].labelX + dx, TextTopForCenter(cy, labelScale), 0xFFFFFFFF, hints[i].label);
+        g_UiFont.DrawText(hints[i].labelX + dx, TextTopForCenter(cy, labelScale), WithAlpha(0xFFFFFFFF, alpha),
+                          hints[i].label);
     }
     g_UiFont.SetScaleFactors(1.0f, 1.0f);
     g_UiFont.End();
@@ -3798,8 +3820,11 @@ static int SpriteForButton(UiButton button)
 // Fills out[] from hints and lays it out at the foot of the page, right
 // aligned, without A and B (see UiHint). Tries the full labels first and falls back to the short ones, all
 // together, if they don't fit - mixing the two would read as inconsistent.
-// Home's hints widget can show A and B too, and do without its plate.
+// Home's hints widget can show A and B too, and do without its plate - and
+// be sized, and drop the names.
 static bool g_footerKeepAB = false;
+static float g_footerScale = 1.0f;
+static bool g_footerNoLabels = false;
 
 static int LayoutFooter(const UiHint *hints, int hintCount, ButtonHint *out)
 {
@@ -3821,7 +3846,7 @@ static int LayoutFooter(const UiHint *hints, int hintCount, ButtonHint *out)
         out[i].label = shown[i].label;
     }
 
-    if (LayoutButtonHints(out, count, g_M.contentX) > g_M.contentW)
+    if (LayoutButtonHints(out, count, g_M.contentX, g_footerScale, g_footerNoLabels) > g_M.contentW)
     {
         for (int i = 0; i < count; ++i)
         {
@@ -3830,10 +3855,12 @@ static int LayoutFooter(const UiHint *hints, int hintCount, ButtonHint *out)
         }
     }
 
-    LayoutButtonHintsRight(out, count);
+    LayoutButtonHintsRight(out, count, g_footerScale, g_footerNoLabels);
     for (int i = 0; i < count; ++i)
         g_floatHints[i] = out[i];
     g_floatHintCount = count; // drawn by EndFrame, over the page
+    g_floatScale = g_footerScale;
+    g_floatNoLabels = g_footerNoLabels;
     return count;
 }
 
@@ -7388,6 +7415,8 @@ UiInput PollUiInput()
     input.pressed = input.held & ~g_inputPrev;
     input.nav = 0;
     const BYTE triggers = CurrentTriggers();
+    if (input.held != 0 || triggers != 0 || g_uiLastInput == 0)
+        g_uiLastInput = GetTickCount(); // the hints widget's Hide when idle
     input.triggers = triggers & ~g_triggersPrev;
     g_triggersPrev = triggers;
     g_inputPrev = input.held;
@@ -10817,7 +10846,7 @@ static float HomeHintsWidth()
 {
     if (g_floatHintCount <= 0)
         return 0.0f;
-    return g_M.contentX + g_M.contentW - g_floatHints[0].badgeX + S(HOME_HINTS_PAD_X) * 2.0f;
+    return g_M.contentX + g_M.contentW - g_floatHints[0].badgeX + S(HOME_HINTS_PAD_X) * g_floatScale * 2.0f;
 }
 
 // ---------------------------------------------------------------------------
@@ -11490,29 +11519,51 @@ static HomeClockGeom HomeClockLayout(const HomePageView &view, float navH, float
 {
     HomeClockGeom g;
     g.k = HomeClockScale();
-    const float pad = HomeClockPad(), right = boxX + boxW - pad, rowH = navH * g.k;
-    const int dateAt = HomeOpt(UI_OPT_CLOCK_DATE);
+    const float pad = HomeClockPad(), left = boxX + pad, right = boxX + boxW - pad, rowH = navH * g.k;
+    const float gap = S(14.0f) * g.k; // every icon's gap is this, and the date's
+    const int dateAt = HomeOpt(UI_OPT_CLOCK_DATE), align = HomeOpt(UI_OPT_CLOCK_ALIGN);
     g.date = dateAt == 1 ? view.date : (dateAt == 2 ? view.dateShort : NULL);
-    g.timeRight = right;
+    const bool beside = g.date != NULL && dateAt == 2;
     // Under the date, the time keeps to the row's top half; the date takes
     // the line below.
     g.timeMid = boxTop + rowH * 0.5f;
     const float timeW = TextWidth(view.clock, 1.0f * g.k, true);
-    float iconsRight = right - timeW;
-    g.dateAlign = ATGFONT_RIGHT;
-    if (g.date != NULL && dateAt == 2)
+    const float besideW = beside ? gap + TextWidth(g.date, 0.8f * g.k, false) : 0.0f;
+    const float iconsW = HomeClockIcons(0.0f, 0.0f, g.k, false);
+    const float rowW = timeW + besideW + iconsW;
+    const float start = align == 0 ? left : (align == 1 ? left + (right - left - rowW) * 0.5f : right - rowW);
+    if (align == 0)
     {
-        // Beside: between the icons and the time, a little apart.
-        g.dateX = iconsRight - S(14.0f) * g.k;
-        g.dateMid = g.timeMid;
-        iconsRight = g.dateX - TextWidth(g.date, 0.8f * g.k, false);
+        // Left: the time first, the date after it, then the icons - each
+        // icon's gap on its left.
+        g.timeRight = start + timeW;
+        if (beside)
+        {
+            g.dateX = g.timeRight + gap;
+            g.dateAlign = 0;
+        }
+        g.iconsRight = g.timeRight + besideW + gap + iconsW;
     }
+    else
+    {
+        // The icons, the date, then the time at the end.
+        g.timeRight = start + rowW;
+        if (beside)
+        {
+            g.dateX = g.timeRight - timeW - gap;
+            g.dateAlign = ATGFONT_RIGHT;
+        }
+        g.iconsRight = start + iconsW;
+    }
+    if (beside)
+        g.dateMid = g.timeMid;
     else if (g.date != NULL)
     {
-        g.dateX = right;
+        // Under: lined up as the widget is.
+        g.dateX = align == 0 ? left : (align == 1 ? (left + right) * 0.5f : right);
+        g.dateAlign = align == 0 ? 0 : (align == 1 ? ATGFONT_CENTER_X : ATGFONT_RIGHT);
         g.dateMid = boxTop + rowH * 0.5f + LineHeight(1.0f * g.k) * 0.5f + LineHeight(HOME_CLOCK_DATE_SCALE * g.k) * 0.5f;
     }
-    g.iconsRight = iconsRight;
     return g;
 }
 
@@ -11578,7 +11629,7 @@ static void HomePartSize(const HomePageView &view, const HomeLayout &L, int navC
         break;
     case UI_HOME_PART_HINTS:
         *w = HomeHintsWidth();
-        *h = HintBadgeHeight() + S(18.0f);
+        *h = (HintBadgeHeight() + S(18.0f)) * g_floatScale;
         break;
     case UI_HOME_PART_NAME:
         HomeNameSize(view, L, w, h);
@@ -12478,11 +12529,20 @@ static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int n
     // The hints are drawn by EndFrame: moved to their box, or none.
     const HomePartBox &h = g_homeParts[UI_HOME_PART_HINTS];
     g_floatPlate = lay.opt[UI_OPT_HINTS_PLATE] != 0;
+    // Hide when idle: gone half a second after five without a press, back
+    // with the next. Always there while Home is being edited.
+    g_floatAlpha = 1.0f;
+    if (lay.opt[UI_OPT_HINTS_IDLE] && !g_homeEdit)
+    {
+        const DWORD idle = GetTickCount() - g_uiLastInput;
+        if (idle > 5000)
+            g_floatAlpha = idle > 5500 ? 0.0f : 1.0f - (float)(idle - 5000) / 500.0f;
+    }
     if (!h.shown)
         g_floatHintCount = 0;
     else
     {
-        g_floatDx = h.x + S(HOME_HINTS_PAD_X) - g_floatHints[0].badgeX;
+        g_floatDx = h.x + S(HOME_HINTS_PAD_X) * g_floatScale - g_floatHints[0].badgeX;
         g_floatY = h.cy;
     }
 }
@@ -13845,8 +13905,16 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
 
     ButtonHint footer[MAX_FOOTER_HINTS];
     g_footerKeepAB = HomeLayoutNow().opt[UI_OPT_HINTS_AB] != 0;
+    {
+        static const float kHintScales[3] = { 0.8f, 1.0f, 1.3f };
+        const int size = HomeLayoutNow().opt[UI_OPT_HINTS_SIZE];
+        g_footerScale = kHintScales[size < 0 || size > 2 ? 1 : size];
+        g_footerNoLabels = HomeLayoutNow().opt[UI_OPT_HINTS_LABELS] == 0;
+    }
     const int footerCount = LayoutFooter(hints, hintCount, footer);
     g_footerKeepAB = false;
+    g_footerScale = 1.0f;
+    g_footerNoLabels = false;
 
     // Where the profile, page buttons, clock and hints go.
     LayOutHomeParts(view, L, navCount);

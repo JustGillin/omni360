@@ -224,8 +224,13 @@ enum UiHomeOpt
     UI_OPT_CLOCK_DATE,      // the date: 0 hidden, 1 under the time, 2 beside it (shortened)
     UI_OPT_CLOCK_SIZE,      // 0 small, 1 medium, 2 large
     UI_OPT_CLOCK_PLATE,     // a plate behind it: 0 none, 1 shown
+    UI_OPT_CLOCK_ALIGN,     // 0 left (the time first, the icons after it), 1 centre, 2 right (icons, then the time)
     UI_OPT_HINTS_AB,        // A and B among them: 0 left out, 1 shown
     UI_OPT_HINTS_PLATE,     // the plate behind them: 0 none, 1 shown
+    UI_OPT_HINTS_SIZE,      // 0 small, 1 medium, 2 large
+    UI_OPT_HINTS_LABELS,    // their names: 0 hidden (buttons alone), 1 shown
+    UI_OPT_HINTS_IDLE,      // fade out a few seconds after the last press: 0 no, 1 yes
+    UI_OPT_HINTS_SYSTEM,    // BACK's System and START's Edit Home among them: 0 left out, 1 shown
     UI_OPT_NAME_NAME,       // the game's name: 0 hidden, 1 shown
     UI_OPT_NAME_COUNT,      // "8 of 28": likewise
     UI_OPT_NAME_COVER,      // its cover beside the name: 0 none, 1 small, 2 large

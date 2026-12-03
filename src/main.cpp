@@ -1070,9 +1070,14 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_NETWORK, "Network", "home-clock-network: ", kOptShown, 2 },
     { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_DATE, "Date", "home-clock-date: ", kOptClockDate, 3 },
     { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_SIZE, "Size", "home-clock-size: ", kOptImageSize, 3 },
+    { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_ALIGN, "Alignment", "home-clock-align: ", kOptAlign, 3 },
     { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_PLATE, "Background", "home-clock-background: ", kOptShown, 2 },
     { UI_HOME_PART_HINTS, UI_OPT_HINTS_AB, "A and B", "home-hints-ab: ", kOptShown, 2 },
     { UI_HOME_PART_HINTS, UI_OPT_HINTS_PLATE, "Background", "home-hints-background: ", kOptShown, 2 },
+    { UI_HOME_PART_HINTS, UI_OPT_HINTS_SIZE, "Size", "home-hints-size: ", kOptImageSize, 3 },
+    { UI_HOME_PART_HINTS, UI_OPT_HINTS_LABELS, "Labels", "home-hints-labels: ", kOptShown, 2 },
+    { UI_HOME_PART_HINTS, UI_OPT_HINTS_IDLE, "Hide when idle", "home-hints-idle: ", kOptShown, 2 },
+    { UI_HOME_PART_HINTS, UI_OPT_HINTS_SYSTEM, "System and Edit Home", "home-hints-system: ", kOptShown, 2 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_NAME, "Game name", "home-name-name: ", kOptShown, 2 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_COUNT, "Count", "home-name-count: ", kOptShown, 2 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_COVER, "Cover", "home-name-cover: ", kOptCover, 3 },
@@ -22130,9 +22135,14 @@ int main()
             // it's found. First, with START beside it when there is one: the
             // two small buttons in the middle of the pad, then the face
             // buttons, then B.
-            hintCount = AddHint(hints, hintCount, UI_BUTTON_BACK, TrW(STR_SYSTEM));
-            if (!(shell.homeFocus == HOME_FOCUS_RECENTS && view.recentCount > 0 &&
-                  view.recents[view.recentFocus].disc))
+            // The hints widget can leave these two out: they're always the same.
+            UiHomeLayout hintLay;
+            UiGetHomeLayout(&hintLay);
+            const bool system = hintLay.opt[UI_OPT_HINTS_SYSTEM] != 0;
+            if (system)
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_BACK, TrW(STR_SYSTEM));
+            if (system && !(shell.homeFocus == HOME_FOCUS_RECENTS && view.recentCount > 0 &&
+                            view.recents[view.recentFocus].disc))
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_START, TrW(STR_EDIT_HOME));
 
             if (shell.homeFocus == HOME_FOCUS_NAV)
