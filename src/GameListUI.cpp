@@ -7460,6 +7460,11 @@ UiInput PollUiInput()
     return input;
 }
 
+unsigned long UiIdleMs()
+{
+    return GetTickCount() - g_uiLastInput;
+}
+
 void ResyncUiInput()
 {
     g_inputPrev = CurrentButtons();
@@ -13470,6 +13475,7 @@ static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int n
 
 static float g_carouselPos = 0.0f;    // where the row is: an index, not wrapped
 static float g_carouselTarget = 0.0f; // where it's going
+static float g_carouselVel = 0.0f;    // with Bounce: how fast it's moving, steps a millisecond
 static int g_carouselFocus = -1, g_carouselCount = -1;
 static DWORD g_carouselTick = 0;
 
@@ -13489,18 +13495,32 @@ static void StepCarousel(const HomePageView &view)
         g_carouselCount = n;
         g_carouselFocus = view.recentFocus;
         g_carouselPos = g_carouselTarget = (float)view.recentFocus;
+        g_carouselVel = 0.0f;
         g_carouselTick = now;
         return;
     }
     if (view.recentFocus != g_carouselFocus)
     {
         int d = view.recentFocus - g_carouselFocus;
-        if (d > n / 2)
+        // The short way round - unless it stops at its ends, when there's
+        // only the one way.
+        if (!view.carouselStops && d > n / 2)
             d -= n;
-        else if (d < -n / 2)
+        else if (!view.carouselStops && d < -n / 2)
             d += n;
         g_carouselTarget += (float)d;
         g_carouselFocus = view.recentFocus;
+    }
+    if (view.carouselStops)
+    {
+        // Laps gone round while it was endless, taken off, so where it is
+        // is the game's own place in the list.
+        const float laps = g_carouselTarget - (float)view.recentFocus;
+        if (laps != 0.0f)
+        {
+            g_carouselTarget -= laps;
+            g_carouselPos -= laps;
+        }
     }
     float dt = (float)(now - g_carouselTick);
     g_carouselTick = now;
@@ -13508,6 +13528,34 @@ static void StepCarousel(const HomePageView &view)
         dt = 100.0f; // a frame that took long - a page switch - doesn't jump
     static const float kEase[4] = { CAROUSEL_EASE_MS * 2.0f, CAROUSEL_EASE_MS, CAROUSEL_EASE_MS * 0.5f, 0.0f };
     const float ease = kEase[g_look.scroll < 0 || g_look.scroll > 3 ? 1 : g_look.scroll];
+    if (g_look.bounce > 0.5f && ease > 0.0f)
+    {
+        // Bounce: a spring, damped just enough that a step runs past by
+        // Bounce% and comes back - the overshoot o of a damped spring is
+        // exp(-zeta pi / sqrt(1 - zeta^2)), so zeta from o. Its speed from
+        // the Scroll speed's, so it settles in about the same time.
+        float o = g_look.bounce / 100.0f;
+        if (o > 0.5f)
+            o = 0.5f;
+        const float lo = logf(o);
+        const float zeta = -lo / sqrtf(3.14159265f * 3.14159265f + lo * lo);
+        const float omega = 1.0f / (ease * 0.7f);
+        // In small steps, so a long frame doesn't fling it.
+        for (float left = dt; left > 0.0f; left -= 4.0f)
+        {
+            const float h = left < 4.0f ? left : 4.0f;
+            const float acc = omega * omega * (g_carouselTarget - g_carouselPos) - 2.0f * zeta * omega * g_carouselVel;
+            g_carouselVel += acc * h;
+            g_carouselPos += g_carouselVel * h;
+        }
+        if (fabsf(g_carouselTarget - g_carouselPos) < 0.002f && fabsf(g_carouselVel) < 0.00005f)
+        {
+            g_carouselPos = g_carouselTarget;
+            g_carouselVel = 0.0f;
+        }
+        return;
+    }
+    g_carouselVel = 0.0f;
     const float k = ease > 0.0f ? 1.0f - expf(-dt / ease) : 1.0f;
     g_carouselPos += (g_carouselTarget - g_carouselPos) * k;
     if (fabsf(g_carouselTarget - g_carouselPos) < 0.002f)
@@ -13751,6 +13799,8 @@ static void LayOutCarouselScene(const HomePageView &view, const HomeLayout &L)
         const int side = d < 0.0f ? 0 : 1;
         if (a > most[side])
             continue;
+        if (view.carouselStops && (k0 + j < 0 || k0 + j >= n))
+            continue; // nothing before the first or after the last
         const int item = WrapIndex(k0 + j, n);
         bool placed = false;
         for (int i = 0; i < g_sceneCount; ++i)
@@ -14669,6 +14719,11 @@ static int g_tunerCount = 0, g_tunerFocus = 0;
 static bool g_tunerLeft = false;
 static char g_tunerHelp[160] = "";
 static char g_tunerTitle[48] = "";
+
+int UiTunerRowKind(int row)
+{
+    return row >= 0 && row < g_tunerCount ? g_tunerRows[row].kind : -1;
+}
 
 void UiSetCarouselTuner(const UiTunerRow *rows, int count, int focus, bool onLeft, const char *title,
                         const char *help)

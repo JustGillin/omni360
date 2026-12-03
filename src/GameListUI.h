@@ -129,6 +129,7 @@ struct UiCarouselLook
     float perspective; // how strong the 3D looks, 0-100
     float fade;        // how much darker games get further out, %
     float reflection;  // the floor's reflections, %
+    float bounce;      // how far a glide runs past the game and springs back, % of a step; 0 none
     bool peek;         // with the focus at an edge, the one before it peeks in
     int name;          // UI_CAROUSEL_NAME_*
     bool count;        // "8 of 28"
@@ -578,6 +579,8 @@ struct UiTunerRow
 #define UI_TUNER_ROWS_MAX 96
 void UiSetCarouselTuner(const UiTunerRow *rows, int count, int focus, bool onLeft, const char *title,
                         const char *help);
+// The kind of the panel's row as last set (UI_TUNER_*), or -1 for none.
+int UiTunerRowKind(int row);
 
 // The triggers held right now, as UI_TRIGGER_*.
 BYTE UiTriggersHeld();
@@ -786,6 +789,9 @@ struct UiInput
 // Call once per frame.
 UiInput PollUiInput();
 
+// How long since anything on the pad was pressed or held, in ms.
+unsigned long UiIdleMs();
+
 // The wait at the end of a frame: what's left of a 60th of a second after
 // its work, at least 1 ms. Every UI loop ends its frame with this.
 void PaceFrame();
@@ -932,6 +938,7 @@ struct HomePageView
     int recentFocus;
     int recentScroll; // the first tile shown; the Render call moves it
     bool carousel;
+    bool carouselStops; // stops at its first and last game: nothing drawn past them
 
     int focus; // HOME_FOCUS_*
 
