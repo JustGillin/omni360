@@ -9873,11 +9873,11 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
             c.valueCount = DISC_SPEED_FULL;
         }
 
-        // How a Store game installs: left and right change it.
+        // How a Store download or a disc installs: left and right change it.
         const bool asFolder = InstallAsFolderSetting();
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_INSTALL_DISC_GAMES_AS));
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_INSTALL_GAMES_AS));
         AddSettingsControl(page, SETTINGS_CONTROL_VALUE, asFolder ? Tr(STR_FOLDER_DEFAULT_XEX) : Tr(STR_GAMES_ON_DEMAND),
-                           SETTINGS_ROW_INSTALL_TYPE, Tr(STR_ONLY_AFFECTS_RETAIL_XBOX_360));
+                           SETTINGS_ROW_INSTALL_TYPE, Tr(STR_STORE_AND_DISCS_OG_ALWAYS_GOD));
         {
             SettingsControlView &c = page.rows[page.count - 1].controls[0];
             c.valueIndex = asFolder ? 1 : 0;
