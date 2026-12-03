@@ -1884,6 +1884,7 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     memset(layout, 0, sizeof(*layout));
     UiButtonDesignDefault(&layout->buttonDesign);
     layout->carouselRow = -1;
+    layout->carouselCol = -1;
     layout->x[UI_HOME_PART_PROFILE] = 0.0f;
     layout->x[UI_HOME_PART_PAGES] = 50.0f;
     layout->x[UI_HOME_PART_CLOCK] = 100.0f;
@@ -2027,6 +2028,7 @@ void UiSetCarouselLook(const UiCarouselLook &look)
 {
     g_look = look;
     UiCarouselLook &l = g_look;
+    if (l.direction < 0 || l.direction > 1) l.direction = 0;
     if (l.focusAt < 0 || l.focusAt > UI_CAROUSEL_AT_RIGHT) l.focusAt = UI_CAROUSEL_AT_LEFT;
     l.place = Clampf(l.place, 0.0f, 100.0f);
     l.align = Clampf(l.align, 0.0f, 100.0f);
@@ -13214,11 +13216,21 @@ static float g_scenePx = 1.0f; // pixels to a unit, at the focus's depth
 static float g_sceneCamX = 0.0f, g_sceneOy = 0.0f;
 static float g_focusX = 0.0f, g_focusY = 0.0f, g_focusW = 0.0f, g_focusH = 0.0f;
 static float g_carouselBoxY = 0.0f, g_carouselBoxH = 0.0f; // the row as drawn: name, game, count
-static int g_carouselRowMax = 1000;
+static int g_carouselRowMax = 1000, g_carouselColMin = 0, g_carouselColMax = 1000;
 
 int UiHomeCarouselRowMax()
 {
     return g_carouselRowMax;
+}
+
+int UiHomeCarouselColMax()
+{
+    return g_carouselColMax;
+}
+
+int UiHomeCarouselColMin()
+{
+    return g_carouselColMin;
 }
 static float g_sceneNameScale = 1.0f;
 
@@ -13227,8 +13239,19 @@ static float SmoothStep(float t)
     return t * t * (3.0f - 2.0f * t);
 }
 
+// Whether the games run down the screen in a column, rather than across.
+static bool CarouselDown()
+{
+    return g_look.direction == 1;
+}
+
+bool UiCarouselDown()
+{
+    return CarouselDown();
+}
+
 // The name's size, and the room it and the count take over and under the
-// focused game.
+// focused game - none in a column, where they're beside it.
 static float CarouselNameScale()
 {
     return g_look.name == UI_CAROUSEL_NAME_ABOVE ? 1.5f : 1.2f;
@@ -13236,11 +13259,15 @@ static float CarouselNameScale()
 
 static float CarouselRoomAbove()
 {
+    if (CarouselDown())
+        return 0.0f;
     return g_look.name == UI_CAROUSEL_NAME_ABOVE ? LineHeight(CarouselNameScale()) + S(10.0f) : 0.0f;
 }
 
 static float CarouselRoomBelow()
 {
+    if (CarouselDown())
+        return 0.0f;
     float room = 0.0f;
     if (g_look.name == UI_CAROUSEL_NAME_BELOW)
         room += S(16.0f) + LineHeight(CarouselNameScale());
@@ -13250,9 +13277,10 @@ static float CarouselRoomBelow()
 }
 
 // A game's pose at whole steps from the focus along one side - 0 the focus.
+// y: in a column, its middle's distance down from the focus's middle.
 struct CarouselPose
 {
-    float x, z, size, turn, dark;
+    float x, y, z, size, turn, dark;
 };
 
 static void LayOutCarouselScene(const HomePageView &view, const HomeLayout &L)
@@ -13301,14 +13329,38 @@ static void LayOutCarouselScene(const HomePageView &view, const HomeLayout &L)
         g_focusX = g_M.screenW - HomeSideX() - g_focusW;
     else
         g_focusX = (g_M.screenW - g_focusW) * 0.5f;
+    if (CarouselDown())
+    {
+        // A column is on the grid across too: its focused game's middle on
+        // a line between grid columns - the screen's middle is one, so it
+        // can be centred exactly, whatever its width - kept on the screen.
+        // Worked out once from Focus position, then moved in Edit Home.
+        const float half = (g_focusW + grid.gap) * 0.5f / grid.colPitch;
+        g_carouselColMin = (int)ceilf(half);
+        g_carouselColMax = (int)floorf((float)grid.cols - half);
+        if (g_carouselColMax < g_carouselColMin)
+            g_carouselColMax = g_carouselColMin;
+        if (HomeLayoutNow().carouselCol < 0)
+            g_homeLayout.carouselCol =
+                (int)floorf((g_focusX + g_focusW * 0.5f + grid.gap * 0.5f - grid.x) / grid.colPitch + 0.5f);
+        int col = HomeLayoutNow().carouselCol;
+        if (col > g_carouselColMax)
+            col = g_carouselColMax;
+        if (col < g_carouselColMin)
+            col = g_carouselColMin;
+        g_focusX = grid.x + col * grid.colPitch - grid.gap * 0.5f - g_focusW * 0.5f;
+    }
 
     // The camera: in front of the screen's middle, from 2 games' heights
     // away to 20 as the perspective weakens, a little over the focused
     // game's middle, so a row going back rises as it goes. The focus stands
     // at the scene's x = 0, z = 0, where a unit is g_scenePx.
     const float weak = 1.0f - l.perspective / 100.0f;
+    const bool down = CarouselDown();
     g_sceneEye = 2.0f + 18.0f * weak * weak;
-    g_sceneEyeY = 0.5f - grow * 0.7f;
+    // A column is seen level with the focus's middle, so it runs back the
+    // same way up and down.
+    g_sceneEyeY = down ? 0.5f - grow * 0.5f : 0.5f - grow * 0.7f;
     g_sceneCamX = -(g_focusX + g_focusW * 0.5f - g_M.screenW * 0.5f) / g_scenePx;
     g_sceneOy = g_focusY + g_focusH - (0.5f - g_sceneEyeY) * g_scenePx;
 
@@ -13319,7 +13371,29 @@ static void LayOutCarouselScene(const HomePageView &view, const HomeLayout &L)
     const float wide = g_sceneW * cosf(rot) + (box ? BOX_DEPTH * fabsf(sinf(rot)) : 0.0f); // a turned game's width across, either way
     CarouselPose pose[2][CAROUSEL_MOST + 2];
     float most[2];
-    for (int side = 0; side < 2; ++side)
+    for (int side = 0; side < 2 && down; ++side)
+    {
+        // A column: above (side 0) and below, straight, `depth` back from
+        // upright; off the screen's top and bottom they're simply not drawn.
+        const float sign = side == 0 ? -1.0f : 1.0f;
+        most[side] = (float)CAROUSEL_MOST;
+        float along = 0.0f;
+        for (int k = 0; k < CAROUSEL_MOST + 2; ++k)
+        {
+            CarouselPose &p = pose[side][k];
+            if (k == 1)
+                along = grow * 0.5f + 0.5f + l.focusGap / 100.0f;
+            else if (k > 1)
+                along += 1.0f + l.spacing / 100.0f;
+            p.x = 0.0f;
+            p.y = sign * along * cosf(dep);
+            p.z = -along * sinf(dep);
+            p.size = k == 0 ? grow : 1.0f;
+            p.turn = 0.0f;
+            p.dark = l.fade / 100.0f * (1.0f - powf(0.8f, (float)k));
+        }
+    }
+    for (int side = 0; side < 2 && !down; ++side)
     {
         const float sign = side == 0 ? -1.0f : 1.0f;
         const bool room = side == 0 ? l.focusAt != UI_CAROUSEL_AT_LEFT : l.focusAt != UI_CAROUSEL_AT_RIGHT;
@@ -13334,6 +13408,7 @@ static void LayOutCarouselScene(const HomePageView &view, const HomeLayout &L)
             else if (k > 1)
                 along += wide + g_sceneW * l.spacing / 100.0f;
             p.x = sign * along * cosf(dep);
+            p.y = 0.0f;
             p.z = -along * sinf(dep);
             if (gone && k > 0)
             {
@@ -13383,6 +13458,15 @@ static void LayOutCarouselScene(const HomePageView &view, const HomeLayout &L)
         g.size = p0.size + (p1.size - p0.size) * t;
         g.turn = p0.turn + (p1.turn - p0.turn) * t;
         g.dark = p0.dark + (p1.dark - p0.dark) * t;
+        if (down)
+        {
+            // Its middle where the pose says; lined up across with the
+            // focus's left edge (0%), middle (50%) or right edge (100%).
+            const float y = p0.y + (p1.y - p0.y) * t;
+            g.py = -grow * 0.5f + y + g.size * 0.5f;
+            g.x += (grow - g.size) * g_sceneW * 0.5f * (l.align / 50.0f - 1.0f);
+            continue;
+        }
         // Lined up with the focus: by the foot (100%), standing on the
         // floor; towards the top (0%), lifted by up to all of the difference
         // in height.
@@ -13697,10 +13781,41 @@ static bool CarouselAtSpot(const CarouselGame &g, const HomePageView &view)
 
 // Where the name and the count go: the middles of their lines, and x and
 // the font's flags to line them up with the focus spot. From the spot, so
-// they hold still while the row glides.
-static void CarouselTextSpots(float *nameMid, float *countMid, float *x, DWORD *align)
+// they hold still while the row glides. *maxW: how wide the name can be.
+static void CarouselTextSpots(float *nameMid, float *countMid, float *x, DWORD *align, float *maxW)
 {
     const float lh = LineHeight(g_sceneNameScale), foot = g_focusY + g_focusH;
+    *maxW = g_M.screenW - HomeSideX() * 2.0f;
+    if (CarouselDown())
+    {
+        // Beside the focused game, on the side with more room: the
+        // name level with its top (Above) or its foot (Below), the count
+        // under the name - or, with no name there, at its foot.
+        const float countH = LineHeight(0.72f), gap = S(28.0f);
+        if (g_focusX + g_focusW * 0.5f > g_M.screenW * 0.5f)
+        {
+            *x = g_focusX - gap;
+            *align = ATGFONT_RIGHT;
+            *maxW = *x - HomeSideX();
+        }
+        else
+        {
+            *x = g_focusX + g_focusW + gap;
+            *align = 0;
+            *maxW = g_M.screenW - HomeSideX() - *x;
+        }
+        if (*maxW < S(40.0f))
+            *maxW = S(40.0f);
+        *countMid = foot - countH * 0.5f;
+        if (g_look.name == UI_CAROUSEL_NAME_ABOVE)
+        {
+            *nameMid = g_focusY + lh * 0.5f;
+            *countMid = *nameMid + lh * 0.5f + countH * 0.5f + S(10.0f);
+        }
+        else
+            *nameMid = foot - (g_look.count ? countH + S(10.0f) : 0.0f) - lh * 0.5f;
+        return;
+    }
     *nameMid = 0.0f;
     *countMid = foot + S(14.0f) + LineHeight(0.72f) * 0.5f;
     if (g_look.name == UI_CAROUSEL_NAME_ABOVE)
@@ -13741,8 +13856,8 @@ static void DrawCarouselQuads(const HomePageView &view, bool recentsFocused, boo
     // pass), so white text reads on a pale wallpaper.
     g_carouselOverArt = overArt;
 
-    // The reflections, all under the games.
-    if (g_look.reflection > 0.0f)
+    // The reflections, all under the games - a column has no floor.
+    if (g_look.reflection > 0.0f && !CarouselDown())
         for (int i = 0; i < g_sceneCount; ++i)
         {
             const CarouselGame &g = g_scene[i];
@@ -13763,10 +13878,10 @@ static void DrawCarouselQuads(const HomePageView &view, bool recentsFocused, boo
         const HomeRecentView &tile = view.recents[g.item];
         float x, y, w, h;
         CarouselFrontRect(g, &x, &y, &w, &h);
-        if (x > g_M.screenW || x + w < 0.0f)
+        if (x > g_M.screenW || x + w < 0.0f || y > g_M.screenH || y + h < 0.0f)
             continue;
         const bool spot = fabsf(g.d) < 0.5f;
-        if (spot && g_look.rotation < 1.0f) // a shadow only under a flat row
+        if (spot && (g_look.rotation < 1.0f || CarouselDown())) // a shadow only under a flat row
             ShadowRound(x, y + S(10.0f), w, h, g_M.radius, S(26.0f), COL_SHADOW);
         // A glow round the focused game, under it.
         if (recentsFocused && CarouselAtSpot(g, view) && (g_look.focusStyle == 1 || g_look.focusStyle == 2))
@@ -13774,9 +13889,10 @@ static void DrawCarouselQuads(const HomePageView &view, bool recentsFocused, boo
                         WithAlpha(CarouselFocusColor(), 0.85f));
 
         // What of it shows past the nearer games on its side - for a card's
-        // logo now, its name after.
+        // logo now, its name after. In a column they stack down, so all of
+        // it across shows.
         float showL = x, showR = x + w;
-        for (int k = 0; k < g_sceneCount && fabsf(g.d) >= 0.5f; ++k)
+        for (int k = 0; k < g_sceneCount && fabsf(g.d) >= 0.5f && !CarouselDown(); ++k)
         {
             const CarouselGame &o = g_scene[k];
             if ((o.d < 0.0f) != (g.d < 0.0f) && fabsf(o.d) >= 0.5f)
@@ -13898,12 +14014,12 @@ static void DrawCarouselText(const HomePageView &view)
     // colours: over art they're white, and on a plain light Home they still
     // read.
     const HomeRecentView &focus = view.recents[view.recentFocus];
-    float nameMid, countMid, x;
+    float nameMid, countMid, x, maxW;
     DWORD align;
-    CarouselTextSpots(&nameMid, &countMid, &x, &align);
+    CarouselTextSpots(&nameMid, &countMid, &x, &align, &maxW);
     if (focus.name != NULL && (g_look.name == UI_CAROUSEL_NAME_ABOVE || g_look.name == UI_CAROUSEL_NAME_BELOW))
         TextMidOutline(g_carouselOverArt, x, nameMid, g_sceneNameScale, COL_TEXT, focus.name, align | ATGFONT_TRUNCATED,
-                g_M.screenW - HomeSideX() * 2.0f, true);
+                maxW, true);
     if (!g_look.count)
         return;
     char at[16], of[16], position[64];
@@ -14033,13 +14149,14 @@ static void DrawHomeEditControls()
 // The games' row on the last frame drawn: the carousel's focused game's
 // height, or the recent row's; 0 tall with no row.
 static float g_gamesRowY = 0.0f, g_gamesRowH = 0.0f;
+static float g_gamesRowX = 0.0f, g_gamesRowW = 0.0f; // a column's focused game; 0 wide: across the screen
 
 bool UiHomeGamesRect(float *x, float *y, float *w, float *h)
 {
     if (g_gamesRowH <= 0.0f)
         return false;
-    *x = HomeSideX();
-    *w = g_M.screenW - HomeSideX() * 2.0f;
+    *x = g_gamesRowW > 0.0f ? g_gamesRowX : HomeSideX();
+    *w = g_gamesRowW > 0.0f ? g_gamesRowW : g_M.screenW - HomeSideX() * 2.0f;
     *y = g_gamesRowY;
     *h = g_gamesRowH;
     return true;
@@ -14089,6 +14206,15 @@ bool UiHomeWidgetRect(int widget, float *x, float *y, float *w, float *h)
     {
         if (HomeLayoutNow().carouselHidden)
             return false;
+        if (g_carouselBoxH > 0.0f && CarouselDown())
+        {
+            // A column: the focused game's spot, which is what moves.
+            *x = g_focusX;
+            *y = g_focusY;
+            *w = g_focusW;
+            *h = g_focusH;
+            return true;
+        }
         if (g_carouselBoxH > 0.0f)
         {
             *x = HomeSideX();
@@ -14152,6 +14278,36 @@ static void DrawHomeEdit()
     // needed and quiet otherwise.
     if (g_homeEditGrid && g_homeEditHeld)
         DrawHomeEditGrid();
+    // Moving something: a guide through the screen's middle while it's
+    // centred on it - upright for across, level for down, as design tools
+    // have them.
+    if (g_homeEditHeld)
+    {
+        float x, y, w, h;
+        if (UiHomeWidgetRect(g_homeEditSel, &x, &y, &w, &h))
+        {
+            const D3DCOLOR guide = 0xFFFF4FA0;
+            const float t = S(2.0f), midX = g_M.screenW * 0.5f, midY = g_M.screenH * 0.5f;
+            // A tile or the carousel moves a grid cell at a time, and the
+            // rows needn't split the screen evenly: centred is the cell
+            // nearest the middle. The rest move by percent and can be exact.
+            float nearX = S(1.5f), nearY = S(1.5f);
+            if (g_homeEditSel >= UI_WIDGET_CAROUSEL)
+            {
+                const UiHomeGrid g = UiHomeGridNow();
+                nearX = g.colPitch * 0.5f - 0.01f;
+                nearY = g.rowPitch * 0.5f - 0.01f;
+            }
+            float padX, padY;
+            HomePad(&padX, &padY);
+            // (A row spans the screen, so it's always centred across: no guide.)
+            const bool across = !(g_homeEditSel == UI_WIDGET_CAROUSEL && !CarouselDown());
+            if (across && fabsf(x + w * 0.5f - midX) < nearX)
+                FillRound(midX - t * 0.5f, padY, t, g_M.screenH - padY * 2.0f, 0.0f, guide);
+            if (fabsf(y + h * 0.5f - midY) < nearY)
+                FillRound(padX, midY - t * 0.5f, g_M.screenW - padX * 2.0f, t, 0.0f, guide);
+        }
+    }
     const float out = S(8.0f);
     float tabX = 0.0f, tabY = 0.0f, tabW = 0.0f, tabH = 0.0f;
     const char *tabText = NULL;
@@ -14550,7 +14706,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     }
     DrawHomeFloor();
 
-    g_gamesRowY = g_gamesRowH = 0.0f;
+    g_gamesRowY = g_gamesRowH = g_gamesRowX = g_gamesRowW = 0.0f;
     if (!rowHidden && view.carousel && view.recentCount > 0)
     {
         StepCarousel(view);
@@ -14561,6 +14717,11 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
         g_M.radius = themeRadius;
         g_gamesRowY = g_focusY;
         g_gamesRowH = g_focusH;
+        if (CarouselDown())
+        {
+            g_gamesRowX = g_focusX;
+            g_gamesRowW = g_focusW;
+        }
     }
     else if (!rowHidden && view.recentCount > 0)
     {

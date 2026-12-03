@@ -711,6 +711,8 @@ static void ApplyCarouselLook()
     static const char *const at[] = { "left", "centre", "right" };
     static const char *const name[] = { "tile", "above", "below", "hidden" };
     static const char *const onOff[] = { "off", "on" };
+    static const char *const directions[] = { "across", "down" };
+    ReadCarouselChoice("carousel-direction: ", directions, 2, &look.direction);
     ReadCarouselChoice("carousel-focus: ", at, 3, &look.focusAt);
     ReadCarouselPercent("carousel-place: ", &look.place);
     ReadCarouselNumber("carousel-size: ", &look.size);
@@ -1347,6 +1349,8 @@ static void ApplyHomeLayout()
         lay.carouselHidden = _stricmp(text, "hidden") == 0;
         GetSettingsShort("home-carousel-y: ", text, sizeof(text)); // grid rows; "home-carousel-row:" was the old grid's
         lay.carouselRow = text[0] != '\0' ? atoi(text) : -1;
+        GetSettingsShort("home-carousel-x: ", text, sizeof(text)); // a column's, in grid columns
+        lay.carouselCol = text[0] != '\0' ? atoi(text) : -1;
     }
     UiResolveArtChoices(&lay);
     UiSetHomeLayout(lay);
@@ -5838,6 +5842,7 @@ enum TunerRow
     TUNER_SPINE,      // a 3D case or a flat cover
     TUNER_PRESET,     // Presets: A picks one
     // Position
+    TUNER_DIRECTION,  // a row across, or a column down
     TUNER_FOCUS,
     TUNER_PLACE,
     TUNER_SIZE,
@@ -5887,6 +5892,8 @@ static bool g_tunerSaved = false;
 static const char *const kTunerSections[] = { "Carousel", "Layout" };
 static const char *const kTunerAt[] = { "Left", "Centre", "Right" };
 static const char *const kTunerName[] = { "On the tile", "Above", "Below", "Hidden" };
+static const char *const kTunerNameDown[] = { "On the tile", "Beside, at its top", "Beside, at its foot", "Hidden" };
+static const char *const kTunerDirection[] = { "Across", "Down" };
 static const char *const kTunerPresets[] = { "Default", "NXE", "Coverflow" };
 static const char *const kTunerArt[] = { "Cover", "Wallpaper" };
 static const char *const kTunerBanner[] = { "Hidden", "Left", "Top" };
@@ -5997,9 +6004,13 @@ static void FillCarouselRows(UiTunerRow *rows)
                                   ? "Press A to use this preset. It replaces the settings below."
                                   : "Start again from a ready-made carousel: pick one, then press A.";
 
+    const bool down = l.direction == 1;
+    TunerText(rows[TUNER_DIRECTION], "Direction", kTunerDirection[down ? 1 : 0]);
+    rows[TUNER_DIRECTION].section = "Position";
+    rows[TUNER_DIRECTION].help = "Whether the games run across the screen in a row, or down it in a column.";
     TunerText(rows[TUNER_FOCUS], "Focus position", kTunerAt[l.focusAt]);
-    rows[TUNER_FOCUS].section = "Position";
-    rows[TUNER_FOCUS].help = "Where the focused game sits across the screen.";
+    rows[TUNER_FOCUS].help = down ? "Where the column sits across the screen."
+                                  : "Where the focused game sits across the screen.";
     TunerNumber(rows[TUNER_PLACE], "Vertical position", l.place, "%", 0.0f, 100.0f);
     rows[TUNER_PLACE].help = "Where the carousel sits in the room it has: 0% the top, 100% the bottom.";
     TunerNumber(rows[TUNER_SIZE], "Size", l.size, "%", 8.0f, 60.0f);
@@ -6007,7 +6018,8 @@ static void FillCarouselRows(UiTunerRow *rows)
     TunerNumber(rows[TUNER_FOCUS_SIZE], "Focus size", l.focusSize, "%", 100.0f, 200.0f);
     rows[TUNER_FOCUS_SIZE].help = "How much bigger the focused game is than the rest.";
     TunerNumber(rows[TUNER_ALIGN], "Focus alignment", l.align, "%", 0.0f, 100.0f);
-    rows[TUNER_ALIGN].help = "Line the other games up with the focused one's top (0%), middle (50%) or foot (100%).";
+    rows[TUNER_ALIGN].help = down ? "Line the other games up with the focused one's left edge (0%), middle (50%) or right edge (100%)."
+                                  : "Line the other games up with the focused one's top (0%), middle (50%) or foot (100%).";
     TunerNumber(rows[TUNER_FOCUS_GAP], "Focus gap", l.focusGap, "%", -50.0f, 100.0f);
     rows[TUNER_FOCUS_GAP].help = "Extra room either side of the focused game.";
     TunerToggle(rows[TUNER_PEEK], "Peek", l.peek);
@@ -6035,7 +6047,7 @@ static void FillCarouselRows(UiTunerRow *rows)
     TunerText(rows[TUNER_FOCUS_COLOR], "Focus colour", kTunerFocusColors[l.focusColor]);
     rows[TUNER_FOCUS_COLOR].help = "The ring's and glow's colour: white, or your theme's accent.";
 
-    TunerText(rows[TUNER_NAME], "Name", kTunerName[l.name]);
+    TunerText(rows[TUNER_NAME], "Name", (down ? kTunerNameDown : kTunerName)[l.name]);
     rows[TUNER_NAME].section = "Text";
     rows[TUNER_NAME].help = "Where the focused game's name goes.";
     TunerToggle(rows[TUNER_COUNT], "Count", l.count);
@@ -6077,6 +6089,7 @@ static void SaveTuner()
     char text[16];
     bool ok = SetSettingsValue(CAROUSEL_STYLE_KEY,
                                g_tunerPreset == UI_CAROUSEL_DEFAULT ? "" : kCarouselStyleNames[g_tunerPreset]);
+    ok = SetSettingsValue("carousel-direction: ", l.direction == 1 ? "down" : "across") && ok;
     ok = SetSettingsValue("carousel-focus: ", at[l.focusAt]) && ok;
     struct { const char *key; float value; } numbers[] = {
         { "carousel-place: ", l.place },
@@ -6214,6 +6227,13 @@ static void SaveTuner()
         rowText[sizeof(rowText) - 1] = '\0';
         ok = SetSettingsValue("home-carousel-y: ", rowText) && ok;
     }
+    if (lay.carouselCol >= 0)
+    {
+        char colText[16];
+        _snprintf(colText, sizeof(colText), "%d", lay.carouselCol);
+        colText[sizeof(colText) - 1] = '\0';
+        ok = SetSettingsValue("home-carousel-x: ", colText) && ok;
+    }
     ok = SetSettingsValue("home-image-file: ", lay.image) && ok;
 
     if (!ok)
@@ -6265,6 +6285,7 @@ static void UseCarouselPreset()
     l.art = was.art; // a preset is the carousel's shape, not the games'
     l.banner = was.banner;
     l.spine = was.spine;
+    l.direction = was.direction; // and which way it runs
     UiSetCarouselLook(l);
 }
 
@@ -6281,6 +6302,7 @@ static void StepCarouselRow(int row, int step)
             g_presetPick = g_tunerPreset;
         StepChoice(&g_presetPick, step, UI_CAROUSEL_STYLE_COUNT);
         break;
+    case TUNER_DIRECTION:   StepChoice(&l.direction, step, 2); break;
     case TUNER_FOCUS:       StepChoice(&l.focusAt, step, 3); break;
     case TUNER_PLACE:       StepNumber(&l.place, 5.0f * step); break;
     case TUNER_SIZE:        StepNumber(&l.size, 1.0f * step); break;
@@ -6529,6 +6551,10 @@ static bool CarouselRowShown(int row)
         return row == TUNER_VIEW || row == TUNER_ART;
     if (row == TUNER_PLACE)
         return false; // where it is is its grid row: X moves it
+    if (row == TUNER_FOCUS && l.direction == 1)
+        return false; // and a column's grid column too
+    if (l.direction == 1 && (row == TUNER_PEEK || row == TUNER_ROTATION || row == TUNER_REFLECTION))
+        return false; // a column doesn't turn, has no floor, and runs off the top and bottom
     if (row == TUNER_PEEK)
         return l.focusAt != UI_CAROUSEL_AT_CENTRE;
     if (row == TUNER_FOCUS_COLOR)
@@ -8132,7 +8158,8 @@ static void EditMoveHeld(int dx, int dy)
     if (g_editSel == UI_WIDGET_CAROUSEL)
     {
         // The games' row: up and down a grid row at a time, as tiles move.
-        // It spans the screen, so there's no sideways; the layout keeps it on.
+        // A row spans the screen, so there's no sideways; a column moves
+        // sideways a grid column at a time too. The layout keeps it on.
         if (lay.carouselRow < 0)
             lay.carouselRow = 0;
         lay.carouselRow += dy;
@@ -8140,6 +8167,16 @@ static void EditMoveHeld(int dx, int dy)
             lay.carouselRow = UiHomeCarouselRowMax();
         if (lay.carouselRow < 0)
             lay.carouselRow = 0;
+        if (UiCarouselDown())
+        {
+            if (lay.carouselCol < UiHomeCarouselColMin())
+                lay.carouselCol = UiHomeCarouselColMin();
+            lay.carouselCol += dx;
+            if (lay.carouselCol > UiHomeCarouselColMax())
+                lay.carouselCol = UiHomeCarouselColMax();
+            if (lay.carouselCol < UiHomeCarouselColMin())
+                lay.carouselCol = UiHomeCarouselColMin();
+        }
         UiSetHomeLayout(lay);
         return;
     }
@@ -8661,7 +8698,10 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
             UiHomeLayout lay;
             UiGetHomeLayout(&lay);
             if (g_editSel == UI_WIDGET_CAROUSEL)
+            {
                 lay.carouselRow = (int)g_editHeldY;
+                lay.carouselCol = (int)g_editHeldX;
+            }
             else if (g_editSel >= UI_WIDGET_TILE0 && g_editSel < UI_WIDGET_ALL)
             {
                 lay.tiles[g_editSel - UI_WIDGET_TILE0].col = (int)g_editHeldX;
@@ -8704,6 +8744,7 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
     {
         UiHomeLayout lay;
         UiGetHomeLayout(&lay);
+        g_editHeldX = (float)lay.carouselCol;
         g_editHeldY = (float)lay.carouselRow;
         g_editHeld = true;
     }
@@ -17542,6 +17583,17 @@ static bool HomeFocusRect(const Shell &shell, float *x, float *y, float *w, floa
     return UiHomeGamesRect(x, y, w, h);
 }
 
+// Whether Home's games run down the screen in a column - up and down move
+// through them, left and right leave them.
+static bool HomeGamesDown(const HomePageView &home)
+{
+    if (!home.carousel)
+        return false;
+    UiCarouselLook look;
+    UiGetCarouselLook(&look);
+    return look.direction == 1;
+}
+
 // Moves focus the D-pad's way to the nearest thing there; false if there's
 // nothing that way.
 static bool MoveHomeFocus(Shell &shell, const HomePageView &home, WORD nav)
@@ -17574,10 +17626,12 @@ static bool MoveHomeFocus(Shell &shell, const HomePageView &home, WORD nav)
         {
             // The games span the screen: only up or down to them, never
             // sideways - left from a tile once landed there, and A played
-            // whatever game was focused.
+            // whatever game was focused. A column the other way about: only
+            // from the side.
             focus = HOME_FOCUS_RECENTS;
             index = 0;
-            if (dx != 0 || home.recentCount == 0 || !UiHomeGamesRect(&x, &y, &w, &h))
+            if ((HomeGamesDown(home) ? dy != 0 : dx != 0) || home.recentCount == 0 ||
+                !UiHomeGamesRect(&x, &y, &w, &h))
                 continue;
         }
         else if (k < total - 3)
@@ -21377,21 +21431,25 @@ int main()
                 const int across = HomeRecentsAcross();
                 // The carousel has no ends: past the last is the first.
                 const bool wrap = home.carousel && home.recentCount > 1;
+                // Along the games, and off them: left and right along a row,
+                // up and down a column.
+                const bool down = HomeGamesDown(home);
+                const WORD prev = down ? XINPUT_GAMEPAD_DPAD_UP : XINPUT_GAMEPAD_DPAD_LEFT;
+                const WORD next = down ? XINPUT_GAMEPAD_DPAD_DOWN : XINPUT_GAMEPAD_DPAD_RIGHT;
+                const bool off = input.nav != 0 && input.nav != prev && input.nav != next;
 
-                // Up and down - and off the row's ends, when it has them - to
-                // whatever's nearest.
-                if ((input.nav == XINPUT_GAMEPAD_DPAD_UP || input.nav == XINPUT_GAMEPAD_DPAD_DOWN ||
-                     (!wrap && input.nav == XINPUT_GAMEPAD_DPAD_LEFT && shell.homeSelected == 0) ||
-                     (!wrap && input.nav == XINPUT_GAMEPAD_DPAD_RIGHT && shell.homeSelected + 1 >= home.recentCount)) &&
+                // Off their sides - and off the row's ends, when it has them -
+                // to whatever's nearest.
+                if ((off || (!wrap && input.nav == prev && shell.homeSelected == 0) ||
+                     (!wrap && input.nav == next && shell.homeSelected + 1 >= home.recentCount)) &&
                     MoveHomeFocus(shell, home, input.nav))
                     ;
-                else if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && (shell.homeSelected > 0 || wrap))
+                else if (input.nav == prev && (shell.homeSelected > 0 || wrap))
                     shell.homeSelected = shell.homeSelected > 0 ? shell.homeSelected - 1 : home.recentCount - 1;
-                else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT &&
-                         (shell.homeSelected + 1 < home.recentCount || wrap))
+                else if (input.nav == next && (shell.homeSelected + 1 < home.recentCount || wrap))
                     shell.homeSelected = shell.homeSelected + 1 < home.recentCount ? shell.homeSelected + 1 : 0;
-                else if (input.nav == toPages && UiHomePagesShown())
-                    shell.homeFocus = HOME_FOCUS_NAV;
+                else if ((down ? off : input.nav == toPages) && UiHomePagesShown())
+                    shell.homeFocus = HOME_FOCUS_NAV; // a column: sideways to nothing, up to the page buttons
                 else if (pressed & XINPUT_GAMEPAD_B)
                 {
                     // Home is the root, so B here leaves the app wherever

@@ -112,6 +112,11 @@ enum UiCarouselName
 
 struct UiCarouselLook
 {
+    // The way the games run: 0 across, in a row; 1 down, in a column, with
+    // the name beside the focused game. Down, align lines the rest up across
+    // (0 left edges, 50 middles, 100 right edges), focusGap and spacing are
+    // a game's height, and there's no turning, reflection or peek.
+    int direction;
     int focusAt;       // UI_CAROUSEL_AT_*: where the focused game is across the screen
     float place;       // where the carousel is down the room it has, %: 0 top, 50 middle, 100 bottom
     float size;        // a game's height, % of the screen's
@@ -460,6 +465,10 @@ struct UiHomeLayout
     // from the padding's top, as a tile's is; -1 until it's set, when it's
     // worked out once from the carousel's Vertical position.
     int carouselRow;
+    // A column's middle - its focused game's - as the grid line that many
+    // columns from the padding's left; -1 until it's set, when it's worked
+    // out once from Focus position.
+    int carouselCol;
     char image[128]; // the image widget's file: "Name.png" in game:\\Images, "Theme/Name.png" a theme's; "" for none
     float padSide;  // from before the margins: % of the title-safe inset, left and right
     float padEdge;  // and top and bottom - only to work out the margins once
@@ -925,12 +934,18 @@ bool UiHomeNavRect(int button, float *x, float *y, float *w, float *h);
 bool UiHomeProfileRect(float *x, float *y, float *w, float *h);
 bool UiHomeDiscRect(float *x, float *y, float *w, float *h);
 bool UiHomeDownloadRect(float *x, float *y, float *w, float *h);
-// The games' row as drawn - its focused game's height, across the screen -
-// for the D-pad to aim at, rather than all the room the carousel has.
+// The games' row as drawn - its focused game's height, across the screen;
+// a column's focused game itself - for the D-pad to aim at, rather than all
+// the room the carousel has.
 bool UiHomeGamesRect(float *x, float *y, float *w, float *h);
 // The lowest grid row the games' row can start on and still fit, as of the
 // last frame drawn.
 int UiHomeCarouselRowMax();
+// And the grid lines a column of games' middle can be on and still fit.
+int UiHomeCarouselColMin();
+int UiHomeCarouselColMax();
+// Whether Home's games run down the screen in a column.
+bool UiCarouselDown();
 
 // How many recent tiles fit across, so main.cpp can page by a screenful.
 int HomeRecentsAcross();
