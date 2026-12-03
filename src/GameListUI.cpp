@@ -1911,6 +1911,7 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     layout->opt[UI_OPT_RING_SIZE] = 1;
     layout->opt[UI_OPT_DOWNLOAD_BAR] = 1;
     layout->opt[UI_OPT_DOWNLOAD_SIZE] = 1;
+    layout->opt[UI_OPT_DOWNLOAD_IDLE] = 1; // "Nothing downloading" - a widget turned on is seen
     layout->floorHeight = 55.0f;
     layout->opt[UI_OPT_STORAGE_NAME] = 1;
     layout->opt[UI_OPT_PROFILE_NAME] = layout->opt[UI_OPT_PROFILE_SCORE] = 1;
@@ -11635,7 +11636,10 @@ static void HomeDownloadMeasure(const HomeLayout &L, float *coverW, float *cover
     *coverW = *coverH = 0.0f;
     if (g_sidebar.queueName[0] == '\0')
     {
-        *textW = HomeOpt(UI_OPT_DOWNLOAD_IDLE) ? TextWidth(Tr(STR_WIDGET_NOTHING_DOWNLOADING), 0.8f * k) : 0.0f;
+        // Gone when idle, if it hides then - but never while Home is being
+        // edited, or it can't be found to change that.
+        *textW = (HomeOpt(UI_OPT_DOWNLOAD_IDLE) || g_homeEdit) ? TextWidth(Tr(STR_WIDGET_NOTHING_DOWNLOADING), 0.8f * k)
+                                                               : 0.0f;
         return;
     }
     float tw = TextWidth(g_sidebar.queueName, 0.8f * k, true);
@@ -11899,16 +11903,50 @@ static float HomeClockPad()
 
 // The icons' width, from their gaps; draw puts them in, right to left from
 // right.
+// The battery as a percentage. The 360 only tells it in the Guide's three
+// bars, so it goes in thirds; empty is "Low".
+static const char *HomeBatteryPercent(int level)
+{
+    static const char *const kPercents[4] = { NULL, "33%", "67%", "100%" };
+    return level <= 0 ? Tr(STR_WIDGET_BATTERY_LOW) : kPercents[level > 3 ? 3 : level];
+}
+
+// Where the battery's percentage goes - set as the icons are drawn, for the
+// text pass after.
+static float g_clockBatteryTextX = -1.0f, g_clockBatteryTextY = 0.0f, g_clockBatteryScale = 1.0f;
+static int g_clockBatteryLevel = -1;
+
 static float HomeClockIcons(float right, float centerY, float k, bool draw)
 {
     float x = right;
     const int battery = HomeOpt(UI_OPT_CLOCK_BATTERY) ? ControllerBatteryLevel() : -1;
+    if (draw)
+        g_clockBatteryTextX = -1.0f;
     if (battery >= 0)
     {
+        const int style = HomeOpt(UI_OPT_CLOCK_BATTERY_STYLE);
         x -= S(BATTERY_ICON_GAP) * k;
-        if (draw)
-            DrawBatteryIcon(x, centerY, battery, k);
-        x -= S(BATTERY_ICON_W) * k;
+        if (style != 0)
+        {
+            // The percentage, nearest the time; the icon, if both, before it.
+            const float tw = TextWidth(HomeBatteryPercent(battery), 0.8f * k, true);
+            if (draw)
+            {
+                g_clockBatteryTextX = x - tw;
+                g_clockBatteryTextY = centerY;
+                g_clockBatteryScale = k;
+                g_clockBatteryLevel = battery;
+            }
+            x -= tw;
+            if (style == 2)
+                x -= S(6.0f) * k;
+        }
+        if (style != 1)
+        {
+            if (draw)
+                DrawBatteryIcon(x, centerY, battery, k);
+            x -= S(BATTERY_ICON_W) * k;
+        }
     }
     if (HomeOpt(UI_OPT_CLOCK_NETWORK))
     {
@@ -12453,6 +12491,10 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
         if (g.date != NULL)
             TextMid(g.dateX, g.dateMid, (HomeOpt(UI_OPT_CLOCK_DATE) == 2 ? 0.8f : HOME_CLOCK_DATE_SCALE) * g.k,
                     COL_TEXT2, g.date, g.dateAlign, 0.0f, false);
+        if (g_clockBatteryTextX >= 0.0f)
+            TextMid(g_clockBatteryTextX, g_clockBatteryTextY, 0.8f * g_clockBatteryScale,
+                    g_clockBatteryLevel <= 0 ? COL_ERROR : COL_TEXT2, HomeBatteryPercent(g_clockBatteryLevel), 0,
+                    0.0f, true);
         // Anything busy: under it - over it, at the bottom.
         if (clock.bottom)
             NoteClockBox(right, top - S(28.0f));

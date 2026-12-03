@@ -230,6 +230,7 @@ enum UiHomeOpt
     UI_OPT_CLOCK_SIZE,      // 0 small, 1 medium, 2 large
     UI_OPT_CLOCK_PLATE,     // a plate behind it: 0 none, 1 shown
     UI_OPT_CLOCK_ALIGN,     // 0 left (the time first, the icons after it), 1 centre, 2 right (icons, then the time)
+    UI_OPT_CLOCK_BATTERY_STYLE, // the battery: 0 its icon, 1 a percentage, 2 both
     UI_OPT_HINTS_AB,        // A and B among them: 0 left out, 1 shown
     UI_OPT_HINTS_PLATE,     // the plate behind them: 0 none, 1 shown
     UI_OPT_HINTS_SIZE,      // 0 small, 1 medium, 2 large

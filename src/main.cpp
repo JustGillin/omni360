@@ -790,6 +790,7 @@ static const char *const kOptNameBgColor[] = { "Black", "Dark grey", "Grey", "Ac
                                                "Teal", "Purple", "Red", "Orange", "Yellow", "White" };
 static const char *const kOptOpacity[] = { "25%", "50%", "75%", "100%" };
 static const char *const kOptPad[] = { "Thin", "Medium", "Thick" };
+static const char *const kOptBatteryStyle[] = { "Icon", "Percentage", "Icon and percentage" };
 static const char *const kOptTempStyle[] = { "Text", "Rings" };
 static const char *const kOptDownloadDetails[] = { "Percent and speed", "Percent and time left", "Percent" };
 static const char *const kOptPageFocus[] = { "Ring", "Pill", "Underline", "Bold text" };
@@ -1077,6 +1078,7 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_SETTINGS, "Settings", "home-pages-settings: ", kOptShown, 2 },
     { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_HELPER, "PC helper icon", "home-clock-helper: ", kOptShown, 2 },
     { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_BATTERY, "Controller battery", "home-clock-battery: ", kOptShown, 2 },
+    { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_BATTERY_STYLE, "Battery as", "home-clock-battery-style: ", kOptBatteryStyle, 3 },
     { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_NETWORK, "Network", "home-clock-network: ", kOptShown, 2 },
     { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_DATE, "Date", "home-clock-date: ", kOptClockDate, 3 },
     { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_SIZE, "Size", "home-clock-size: ", kOptImageSize, 3 },
@@ -1156,6 +1158,8 @@ static bool HomeOptionApplies(int opt, const UiHomeLayout &lay)
     case UI_OPT_NAME_SIZE:
     case UI_OPT_NAME_LINES:
         return lay.opt[UI_OPT_NAME_NAME] != 0;
+    case UI_OPT_CLOCK_BATTERY_STYLE:
+        return lay.opt[UI_OPT_CLOCK_BATTERY] != 0;
     case UI_OPT_NAME_BG_COLOR:
     case UI_OPT_NAME_BG_OPACITY:
     case UI_OPT_NAME_BG_PAD:
