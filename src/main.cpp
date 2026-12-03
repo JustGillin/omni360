@@ -782,6 +782,12 @@ static const char *const kOptProfileLayout[] = { "Row", "Column" };
 static const char *const kOptPicture[] = { "Round", "Square" };
 static const char *const kOptPageLabels[] = { "Icons", "Icons and names", "Names" };
 static const char *const kOptClockDate[] = { "Hidden", "Under", "Beside" };
+static const char *const kOptNameDescription[] = { "Hidden", "2 lines", "4 lines" };
+static const char *const kOptNameBg[] = { "None", "Plate", "Bar" };
+static const char *const kOptNameBgColor[] = { "Black", "Dark grey", "Grey", "Accent", "Green", "Blue",
+                                               "Teal", "Purple", "Red", "Orange", "Yellow", "White" };
+static const char *const kOptOpacity[] = { "25%", "50%", "75%", "100%" };
+static const char *const kOptPad[] = { "Thin", "Medium", "Thick" };
 static const char *const kOptPageFocus[] = { "Ring", "Pill", "Underline", "Bold text" };
 static const char *const kOptSensors[] = { "CPU and GPU", "All four", "CPU" };
 static const char *const kOptUnits[] = { "Celsius", "Fahrenheit" };
@@ -1091,6 +1097,14 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_NAME, UI_OPT_NAME_ACHIEVEMENTS, "Achievements", "home-name-achievements: ", kOptShown, 2 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_SIZE_ON_DRIVE, "Size", "home-name-size-on-drive: ", kOptShown, 2 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_PLAYED, "Last played", "home-name-played: ", kOptShown, 2 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_PLATFORM, "Platform", "home-name-platform: ", kOptShown, 2 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_LOGO, "Logo for the name", "home-name-logo: ", kOptShown, 2 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_DESCRIPTION, "Description", "home-name-description: ", kOptNameDescription, 3 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_FADE, "Fade on change", "home-name-fade: ", kOptShown, 2 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_BG, "Background", "home-name-background: ", kOptNameBg, 3 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_BG_COLOR, "Background colour", "home-name-background-colour: ", kOptNameBgColor, 12 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_BG_OPACITY, "Background opacity", "home-name-background-opacity: ", kOptOpacity, 4 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_BG_PAD, "Padding", "home-name-padding: ", kOptPad, 3 },
     { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_BAR, "Progress bar", "home-downloads-bar: ", kOptShown, 2 },
     { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_IDLE, "When idle", "home-downloads-idle: ", kOptIdle, 2 },
     { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_STYLE, "Style", "home-storage-style: ", kOptStorageStyle, 2 },
@@ -1123,6 +1137,10 @@ static bool HomeOptionApplies(int opt, const UiHomeLayout &lay)
     case UI_OPT_NAME_SIZE:
     case UI_OPT_NAME_LINES:
         return lay.opt[UI_OPT_NAME_NAME] != 0;
+    case UI_OPT_NAME_BG_COLOR:
+    case UI_OPT_NAME_BG_OPACITY:
+    case UI_OPT_NAME_BG_PAD:
+        return lay.opt[UI_OPT_NAME_BG] != 0;
     default:
         return true;
     }
@@ -15902,7 +15920,61 @@ static const char *HomeNameDetail(const HomePageView &view, const UiHomeLayout &
             }
         }
     }
+    if (lay.opt[UI_OPT_NAME_PLATFORM])
+    {
+        static const StringId kPlatforms[] = { STR_FILTER_XBOX_360, STR_FILTER_ARCADE, STR_FILTER_ORIGINAL_XBOX,
+                                               STR_NAV_HOMEBREW, STR_CONTENT_INDIE_GAME };
+        const int kind = tile.disc ? COVER_CASE_360 : CoverCaseKind(titleId);
+        if (kind >= 0 && kind < (int)(sizeof(kPlatforms) / sizeof(kPlatforms[0])))
+            AppendDetail(detail, sizeof(detail), Tr(kPlatforms[kind]));
+    }
     return detail;
+}
+
+// The focused game's description, for the game name widget: an Original
+// Xbox game's from LaunchBox, built in; a 360 or Arcade game's from Xbox
+// Live's catalog, asked for once the focus has rested a moment, so
+// scrolling past doesn't fetch every game. Lines run together - the widget
+// wraps it to two or four.
+static const char *HomeNameDescription(const HomePageView &view, const UiHomeLayout &lay)
+{
+    static char text[1200];
+    text[0] = '\0';
+    if (lay.hidden[UI_HOME_PART_NAME] || !lay.opt[UI_OPT_NAME_DESCRIPTION] || view.recentFocus < 0 ||
+        view.recentFocus >= view.recentCount)
+        return NULL;
+    const HomeRecentView &tile = view.recents[view.recentFocus];
+    if (tile.favourites || tile.app || tile.titleId == 0)
+        return NULL;
+    const char *from = NULL;
+    const XboxInfo *xbox = XboxInfoOf(tile.titleId);
+    static StoreDetails details;
+    if (xbox != NULL && xbox->overview != NULL && xbox->overview[0] != '\0')
+        from = xbox->overview;
+    else
+    {
+        static unsigned long settled = 0, asked = 0;
+        static DWORD since = 0;
+        if (tile.titleId != settled)
+        {
+            settled = tile.titleId;
+            since = GetTickCount();
+        }
+        else if (asked != settled && GetTickCount() - since > 600)
+        {
+            asked = settled;
+            RequestStoreDetails(settled);
+        }
+        if (GetStoreDetails(tile.titleId, &details) == STORE_DETAILS_READY && details.description[0] != '\0')
+            from = details.description;
+    }
+    if (from == NULL)
+        return NULL;
+    size_t n = 0;
+    for (const char *p = from; *p != '\0' && n + 1 < sizeof(text); ++p)
+        text[n++] = (*p == '\n' || *p == '\r') ? ' ' : *p;
+    text[n] = '\0';
+    return text;
 }
 
 // What each tile shows: its game, the Nth played lately, the favourites -
@@ -16119,6 +16191,7 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
             view.emptyHint = Tr(STR_HOME_NO_GAMES_HINT);
         }
         view.nameDetail = HomeNameDetail(view, lay); // the carousel's row, built
+        view.nameDescription = HomeNameDescription(view, lay);
         FillHomeTileViews(view, shell, lib, lay);
         return view;
     }
@@ -16163,6 +16236,7 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
     }
 
     view.nameDetail = HomeNameDetail(view, lay); // once the row is built
+    view.nameDescription = HomeNameDescription(view, lay);
     FillHomeTileViews(view, shell, lib, lay);
     return view;
 }

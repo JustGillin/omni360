@@ -1924,6 +1924,8 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     layout->opt[UI_OPT_HINTS_SIZE] = 1;
     layout->opt[UI_OPT_HINTS_LABELS] = layout->opt[UI_OPT_HINTS_SYSTEM] = 1;
     layout->opt[UI_OPT_NAME_NAME] = layout->opt[UI_OPT_NAME_COUNT] = 1;
+    layout->opt[UI_OPT_NAME_BG_OPACITY] = 2;
+    layout->opt[UI_OPT_NAME_BG_PAD] = 1;
     layout->opt[UI_OPT_DISC_NAME] = 1;
     layout->padSide = layout->padEdge = 100.0f;
     layout->marginCols = layout->marginRows = -1;
@@ -2674,7 +2676,8 @@ static void TextMidOutline(bool outline, float x, float centerY, float mul, D3DC
 {
     if (outline && utf8 != NULL)
     {
-        const D3DCOLOR ink = ColorLuma(color) > 0.5f ? 0xC0505050 : 0xC0C8C8C8; // grey, softer than black or white
+        D3DCOLOR ink = ColorLuma(color) > 0.5f ? 0xC0505050 : 0xC0C8C8C8; // grey, softer than black or white
+        ink = WithAlpha(ink, (float)(color >> 24) / 255.0f);                // faded with the text
         const float o = 1.5f * g_M.textScale;
         static const int kAround[8][2] = { { -1, -1 }, { 0, -1 }, { 1, -1 }, { -1, 0 },
                                            { 1, 0 },   { -1, 1 }, { 0, 1 },  { 1, 1 } };
@@ -11114,7 +11117,15 @@ struct HomeNameGeom
     float textW, textH;
     float coverW, coverH; // 0 without
     const char *detail;   // the line of details, or NULL
+    D3DTexture *logo;     // in place of the name, or NULL
+    float logoW, logoH;
+    const char *desc;     // the description, or NULL
+    int descLines;
+    float descW;
 };
+
+#define HOME_NAME_DESC_SCALE 0.66f
+#define HOME_NAME_SMALL 0.72f
 
 static const float kHomeNameScales[3] = { 1.2f, 1.8f, 2.4f };
 
@@ -11147,7 +11158,30 @@ static void HomeNameMeasure(const HomePageView &view, const HomeLayout &L, HomeN
     const float most = HomeNameMaxW(size);
     g.lines = 0;
     g.textW = 0.0f;
-    if (g.name != NULL && g.name[0] != '\0')
+    g.logo = NULL;
+    g.logoW = g.logoH = 0.0f;
+    // The game's logo for its name, when there is one: as tall as the name
+    // would be over two lines, no wider than it may run.
+    if (HomeOpt(UI_OPT_NAME_LOGO) && g.name != NULL && view.recentFocus >= 0 && view.recentFocus < view.recentCount &&
+        !view.recents[view.recentFocus].favourites && !view.recents[view.recentFocus].app)
+    {
+        const unsigned long titleId = view.recents[view.recentFocus].titleId;
+        AskTileLogo(titleId);
+        const TileLogo *logo = TileLogoFor(titleId);
+        if (logo != NULL && logo->width > 0.0f && logo->height > 0.0f)
+        {
+            g.logo = logo->texture;
+            g.logoH = LineHeight(g.scale) * 1.6f;
+            g.logoW = g.logoH * logo->width / logo->height;
+            if (g.logoW > most)
+            {
+                g.logoW = most;
+                g.logoH = most * logo->height / logo->width;
+            }
+            g.textW = g.logoW;
+        }
+    }
+    if (g.logo == NULL && g.name != NULL && g.name[0] != '\0')
     {
         if (HomeNameLines(size) == 1)
         {
@@ -11180,9 +11214,30 @@ static void HomeNameMeasure(const HomePageView &view, const HomeLayout &L, HomeN
         if (dw > g.textW)
             g.textW = dw;
     }
+    // The description, wrapped to two or four lines as wide as the name may run.
+    g.desc = NULL;
+    g.descLines = 0;
+    g.descW = 0.0f;
+    const int descOpt = HomeOpt(UI_OPT_NAME_DESCRIPTION);
+    if (descOpt > 0 && view.nameDescription != NULL && view.nameDescription[0] != '\0')
+    {
+        g.desc = view.nameDescription;
+        const WrapLayout &w = LayOutWrap(g.desc, most, HOME_NAME_DESC_SCALE, false, descOpt == 1 ? 2 : 4);
+        g.descLines = w.count;
+        for (int i = 0; i < w.count; ++i)
+        {
+            const float lw = SpanWidth(g.desc, w.start[i], w.len[i], HOME_NAME_DESC_SCALE, false);
+            if (lw > g.descW)
+                g.descW = lw > most ? most : lw;
+        }
+        if (g.descW > g.textW)
+            g.textW = g.descW;
+    }
     const int below = (g.detail != NULL ? 1 : 0) + (g.count[0] != '\0' ? 1 : 0);
-    g.textH = g.lines * LineHeight(g.scale) + (g.lines > 0 && below > 0 ? S(4.0f) : 0.0f) +
-              below * LineHeight(0.72f);
+    const float top = g.logo != NULL ? g.logoH : g.lines * LineHeight(g.scale);
+    g.textH = top + (top > 0.0f && below > 0 ? S(4.0f) : 0.0f) + below * LineHeight(HOME_NAME_SMALL);
+    if (g.descLines > 0)
+        g.textH += S(8.0f) + g.descLines * LineHeight(HOME_NAME_DESC_SCALE);
 
     // The cover, in the tiles' shape.
     const int cover = HomeOpt(UI_OPT_NAME_COVER);
@@ -11194,6 +11249,77 @@ static void HomeNameMeasure(const HomePageView &view, const HomeLayout &L, HomeN
     }
 }
 
+// Its background: none, a plate round it, or a bar right across the screen
+// - the colour, how see-through, and the room round the text.
+static float HomeNamePadV()
+{
+    if (HomeOpt(UI_OPT_NAME_BG) == 0)
+        return 0.0f;
+    static const float kPads[3] = { 6.0f, 14.0f, 26.0f };
+    const int pad = HomeOpt(UI_OPT_NAME_BG_PAD);
+    return S(kPads[pad < 0 || pad > 2 ? 1 : pad]);
+}
+
+static float HomeNamePadH()
+{
+    return HomeOpt(UI_OPT_NAME_BG) == 1 ? HomeNamePadV() + S(10.0f) : 0.0f; // a bar runs off the screen's sides
+}
+
+static D3DCOLOR HomeNameBgColor()
+{
+    static const D3DCOLOR kColors[12] = { 0xFF000000, 0xFF1E1E1E, 0xFF4C4A48, 0,          0xFF107C10, 0xFF0063B1,
+                                          0xFF00827A, 0xFF5C2D91, 0xFFC50F1F, 0xFFCA5010, 0xFFF2E20C, 0xFFFFFFFF };
+    static const float kAlphas[4] = { 0.25f, 0.5f, 0.75f, 1.0f };
+    int c = HomeOpt(UI_OPT_NAME_BG_COLOR);
+    if (c < 0 || c > 11)
+        c = 0;
+    const D3DCOLOR color = c == 3 ? (g_theme.accent | 0xFF000000) : kColors[c];
+    const int a = HomeOpt(UI_OPT_NAME_BG_OPACITY);
+    return WithAlpha(color, kAlphas[a < 0 || a > 3 ? 2 : a]);
+}
+
+// Dark text on a light background that's mostly there; the theme's otherwise.
+static bool HomeNameDarkText()
+{
+    if (HomeOpt(UI_OPT_NAME_BG) == 0 || HomeOpt(UI_OPT_NAME_BG_OPACITY) < 2)
+        return false;
+    return ColorLuma(HomeNameBgColor()) > 0.6f;
+}
+
+// Fade on change: how far in the focused game's name is, 0 to 1 - eased
+// over a quarter second from when it changed.
+#define HOME_NAME_FADE_MS 260.0
+static float HomeNameFade(const HomePageView &view)
+{
+    static unsigned long shown = 0xFFFFFFFF;
+    static double changedAt = 0.0;
+    if (!HomeOpt(UI_OPT_NAME_FADE))
+        return 1.0f;
+    const unsigned long id = view.recentFocus >= 0 && view.recentFocus < view.recentCount
+                                 ? view.recents[view.recentFocus].titleId ^ (unsigned long)view.recentFocus
+                                 : 0;
+    if (id != shown)
+    {
+        shown = id;
+        changedAt = TimerMs();
+    }
+    float t = (float)((TimerMs() - changedAt) / HOME_NAME_FADE_MS);
+    if (t > 1.0f)
+        t = 1.0f;
+    return 1.0f - (1.0f - t) * (1.0f - t);
+}
+
+// The box less its background's room: where the cover and text go.
+static HomePartBox HomeNameInner(const HomePartBox &box)
+{
+    HomePartBox in = box;
+    const float padH = HomeNamePadH(), padV = HomeNamePadV();
+    in.x += padH;
+    in.w -= padH * 2.0f;
+    in.h -= padV * 2.0f;
+    return in;
+}
+
 static void HomeNameSize(const HomePageView &view, const HomeLayout &L, float *w, float *h)
 {
     HomeNameGeom g;
@@ -11202,7 +11328,44 @@ static void HomeNameSize(const HomePageView &view, const HomeLayout &L, float *w
     *w = g.coverW + gap + g.textW;
     *h = g.coverH > g.textH ? g.coverH : g.textH;
     if (*h <= 0.0f)
+    {
         *w = 0.0f;
+        return;
+    }
+    *w += HomeNamePadH() * 2.0f;
+    *h += HomeNamePadV() * 2.0f;
+}
+
+// Where its text starts and how it lines up: left, in the middle or right -
+// beside a cover, against it.
+static void HomeNameTextX(const HomePartBox &box, const HomeNameGeom &g, float *x, DWORD *align)
+{
+    const int nameAlign = HomeOpt(UI_OPT_NAME_ALIGN);
+    if (g.coverW > 0.0f && nameAlign == 2)
+    {
+        *x = box.x + g.textW;
+        *align = ATGFONT_RIGHT;
+    }
+    else if (g.coverW > 0.0f)
+    {
+        *x = box.x + g.coverW + S(24.0f);
+        *align = 0;
+    }
+    else if (nameAlign == 2)
+    {
+        *x = box.x + box.w;
+        *align = ATGFONT_RIGHT;
+    }
+    else if (nameAlign == 1)
+    {
+        *x = box.x + box.w * 0.5f;
+        *align = ATGFONT_CENTER_X;
+    }
+    else
+    {
+        *x = box.x;
+        *align = 0;
+    }
 }
 
 // The temperatures shown: which sensors, in order.
@@ -11798,18 +11961,45 @@ static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, c
 
     // The game's cover, and a soft shade behind its name over art, so it
     // reads on anything.
-    const HomePartBox &name = g_homeParts[UI_HOME_PART_NAME];
-    if (name.shown)
+    const HomePartBox &nameOuter = g_homeParts[UI_HOME_PART_NAME];
+    if (nameOuter.shown && nameOuter.w > 0.0f)
     {
+        // Its plate, or a bar right across the screen, as Aurora's game bar.
+        const int bg = HomeOpt(UI_OPT_NAME_BG);
+        const float outerTop = nameOuter.cy - nameOuter.h * 0.5f;
+        if (bg == 1)
+            FillRound(nameOuter.x, outerTop, nameOuter.w, nameOuter.h, g_M.radius, HomeNameBgColor());
+        else if (bg == 2)
+            FillRound(0.0f, outerTop, g_M.screenW, nameOuter.h, 0.0f, HomeNameBgColor());
+
+        const HomePartBox name = HomeNameInner(nameOuter);
         HomeNameGeom g;
         HomeNameMeasure(view, L, g);
+        const float fade = HomeNameFade(view);
         const float top = name.cy - name.h * 0.5f, foot = top + name.h;
         const bool onRight = HomeOpt(UI_OPT_NAME_ALIGN) == 2;
         if (g.coverW > 0.0f)
         {
             const float cx = onRight ? name.x + name.w - g.coverW : name.x;
-            ShadowRound(cx, foot - g.coverH + S(8.0f), g.coverW, g.coverH, g_M.radius, S(22.0f), COL_SHADOW);
-            DrawHomeTileArt(view.recents[view.recentFocus], cx, foot - g.coverH, g.coverW, g.coverH, 0.0f);
+            ShadowRound(cx, foot - g.coverH + S(8.0f), g.coverW, g.coverH, g_M.radius, S(22.0f),
+                        WithAlpha(COL_SHADOW, fade));
+            DrawHomeTileArt(view.recents[view.recentFocus], cx, foot - g.coverH, g.coverW, g.coverH, 0.0f,
+                            WithAlpha(0xFFFFFFFF, fade));
+        }
+        // The logo in the name's place: at the top of the text, lined up as it is.
+        if (g.logo != NULL)
+        {
+            float x;
+            DWORD align;
+            HomeNameTextX(name, g, &x, &align);
+            const float lx = align == ATGFONT_RIGHT ? x - g.logoW : (align == ATGFONT_CENTER_X ? x - g.logoW * 0.5f : x);
+            const float ly = foot - g.textH;
+            const float a = fade * ArtFade(g.logo);
+            if (bg == 0)
+                ShadowRound(lx - S(6.0f), ly - S(4.0f), g.logoW + S(12.0f), g.logoH + S(8.0f), g.logoH * 0.3f,
+                            S(26.0f), WithAlpha(0xFF000000, 0.45f * a));
+            TextureRound(g.logo, lx, ly, g.logoW, g.logoH, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, WithAlpha(0xFFFFFFFF, a),
+                         WithAlpha(0xFFFFFFFF, a));
         }
         // Its text is outlined over art, in the text pass - no shade here.
     }
@@ -11985,43 +12175,27 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
 
     // The game's name - a line or two - over its count, beside its cover if
     // it has one, standing on the widget's foot.
-    const HomePartBox &nameBox = g_homeParts[UI_HOME_PART_NAME];
-    if (nameBox.shown)
+    const HomePartBox &nameOuterBox = g_homeParts[UI_HOME_PART_NAME];
+    if (nameOuterBox.shown && nameOuterBox.w > 0.0f)
     {
+        const HomePartBox nameBox = HomeNameInner(nameOuterBox);
         HomeNameGeom g;
         HomeNameMeasure(view, L, g);
-        // Lined up left, in the middle or right - beside a cover, against it.
-        const int nameAlign = HomeOpt(UI_OPT_NAME_ALIGN);
         float x;
         DWORD align;
-        if (g.coverW > 0.0f && nameAlign == 2)
-        {
-            x = nameBox.x + g.textW;
-            align = ATGFONT_RIGHT;
-        }
-        else if (g.coverW > 0.0f)
-        {
-            x = nameBox.x + g.coverW + S(24.0f);
-            align = 0;
-        }
-        else if (nameAlign == 2)
-        {
-            x = nameBox.x + nameBox.w;
-            align = ATGFONT_RIGHT;
-        }
-        else if (nameAlign == 1)
-        {
-            x = nameBox.x + nameBox.w * 0.5f;
-            align = ATGFONT_CENTER_X;
-        }
-        else
-        {
-            x = nameBox.x;
-            align = 0;
-        }
+        HomeNameTextX(nameBox, g, &x, &align);
+        // On a background: no outline, and dark letters on a light one. Faded
+        // in as the game changes, if it is.
+        const float fade = HomeNameFade(view);
+        const bool outline = !plainLight && HomeOpt(UI_OPT_NAME_BG) == 0;
+        const bool dark = HomeNameDarkText();
+        const D3DCOLOR ink = WithAlpha(dark ? 0xFF101010 : COL_TEXT, fade);
+        const D3DCOLOR ink2 = WithAlpha(dark ? 0xC0101010 : COL_TEXT2, fade);
         float y = nameBox.cy + nameBox.h * 0.5f - g.textH;
-        if (g.lines == 1 && HomeNameLines(HomeOpt(UI_OPT_NAME_SIZE)) == 1)
-            TextMidOutline(!plainLight, x, y + LineHeight(g.scale) * 0.5f, g.scale, COL_TEXT, g.name,
+        if (g.logo != NULL)
+            ; // drawn with the quads
+        else if (g.lines == 1 && HomeNameLines(HomeOpt(UI_OPT_NAME_SIZE)) == 1)
+            TextMidOutline(outline, x, y + LineHeight(g.scale) * 0.5f, g.scale, ink, g.name,
                            align | ATGFONT_TRUNCATED, g.textW, true);
         else if (g.lines > 0)
         {
@@ -12033,21 +12207,45 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
                 memcpy(line, g.name + w.start[i], w.len[i]);
                 line[w.len[i]] = '\0';
                 const bool more = w.more && i == w.count - 1;
-                TextMidOutline(!plainLight, x, y + LineHeight(g.scale) * ((float)i + 0.5f), g.scale, COL_TEXT, line,
+                TextMidOutline(outline, x, y + LineHeight(g.scale) * ((float)i + 0.5f), g.scale, ink, line,
                                align | (more ? ATGFONT_TRUNCATED : 0), more ? g.textW : 0.0f, true);
             }
         }
-        if (g.lines > 0)
+        if (g.logo != NULL)
+            y += g.logoH + S(4.0f);
+        else if (g.lines > 0)
             y += g.lines * LineHeight(g.scale) + S(4.0f);
         if (g.detail != NULL)
         {
-            TextMidOutline(!plainLight, x, y + LineHeight(0.72f) * 0.5f, 0.72f, COL_TEXT2, g.detail,
+            TextMidOutline(outline, x, y + LineHeight(HOME_NAME_SMALL) * 0.5f, HOME_NAME_SMALL, ink2, g.detail,
                            align | ATGFONT_TRUNCATED, g.textW);
-            y += LineHeight(0.72f);
+            y += LineHeight(HOME_NAME_SMALL);
         }
         if (g.count[0] != '\0')
-            TextMidOutline(!plainLight, x, y + LineHeight(0.72f) * 0.5f, 0.72f, COL_TEXT2, g.count, align, 0.0f,
-                           true);
+        {
+            TextMidOutline(outline, x, y + LineHeight(HOME_NAME_SMALL) * 0.5f, HOME_NAME_SMALL, ink2, g.count, align,
+                           0.0f, true);
+            y += LineHeight(HOME_NAME_SMALL);
+        }
+        if (g.descLines > 0)
+        {
+            // The description, wrapped as it was measured.
+            y += S(8.0f);
+            const int descOpt = HomeOpt(UI_OPT_NAME_DESCRIPTION);
+            const WrapLayout &w = LayOutWrap(g.desc, HomeNameMaxW(HomeOpt(UI_OPT_NAME_SIZE)), HOME_NAME_DESC_SCALE,
+                                             false, descOpt == 1 ? 2 : 4);
+            for (int i = 0; i < w.count; ++i)
+            {
+                char line[256];
+                const int len = w.len[i] < 255 ? w.len[i] : 255;
+                memcpy(line, g.desc + w.start[i], len);
+                line[len] = '\0';
+                const bool more = w.more && i == w.count - 1;
+                TextMidOutline(outline, x, y + LineHeight(HOME_NAME_DESC_SCALE) * ((float)i + 0.5f),
+                               HOME_NAME_DESC_SCALE, ink2, line, align | (more ? ATGFONT_TRUNCATED : 0),
+                               more ? g.descW : 0.0f);
+            }
+        }
     }
 
     // The temperatures, each a name and a reading.

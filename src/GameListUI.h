@@ -244,6 +244,14 @@ enum UiHomeOpt
     UI_OPT_NAME_ACHIEVEMENTS, // how many of its achievements are earned
     UI_OPT_NAME_SIZE_ON_DRIVE, // how much room it takes
     UI_OPT_NAME_PLAYED,     // when it was last played
+    UI_OPT_NAME_PLATFORM,   // Xbox 360, Original Xbox, Arcade, Indie game or Homebrew
+    UI_OPT_NAME_LOGO,       // the game's logo in place of its name, when it has one: 0 no, 1 yes
+    UI_OPT_NAME_DESCRIPTION, // its description under the rest: 0 hidden, 1 two lines, 2 four
+    UI_OPT_NAME_FADE,       // fade across when the game changes: 0 no, 1 yes
+    UI_OPT_NAME_BG,         // behind it: 0 nothing (the text outlined), 1 a plate round it, 2 a bar across the screen
+    UI_OPT_NAME_BG_COLOR,   // the plate's or bar's: UiNameBgColor
+    UI_OPT_NAME_BG_OPACITY, // 0 25%, 1 50%, 2 75%, 3 solid
+    UI_OPT_NAME_BG_PAD,     // room round the text inside it: 0 thin, 1 medium, 2 thick
     UI_OPT_DOWNLOAD_BAR,    // the progress bar: 0 hidden, 1 shown
     UI_OPT_DOWNLOAD_IDLE,   // with nothing under way: 0 the widget hides, 1 it says so
     UI_OPT_STORAGE_STYLE,   // 0 a ring, 1 a bar
@@ -871,6 +879,7 @@ struct HomePageView
     // The focused game's details, as the game name widget's options ask for
     // them, in one line; empty for none.
     const char *nameDetail;
+    const char *nameDescription; // its description, on one line to wrap; NULL for none
 
     // The tiles' games, by tile: titleId 0 for none (an action, or a game
     // that isn't installed - name then says so). tileFocus is the focused
