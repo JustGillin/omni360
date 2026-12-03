@@ -268,6 +268,11 @@ enum UiHomeOpt
     UI_OPT_STORAGE_STYLE,   // 0 a ring, 1 a bar
     UI_OPT_STORAGE_NAME,    // the drive's name: 0 hidden, 1 shown
     UI_OPT_STORAGE_TOTAL,   // "of 931 GB": 0 hidden, 1 shown
+    UI_OPT_STORAGE_DRIVES,  // 0 the drive content installs to, 1 every drive
+    UI_OPT_STORAGE_HEAT,    // amber past 85% full, red past 95%: 0 no, 1 yes
+    UI_OPT_STORAGE_PERCENT, // how full, in the ring: 0 hidden, 1 shown
+    UI_OPT_STORAGE_SIZE,    // 0 small, 1 medium, 2 large
+    UI_OPT_STORAGE_PLATE,   // a plate behind it: 0 none, 1 shown
     UI_OPT_IMAGE_SIZE,      // 0 small, 1 medium, 2 large
     UI_OPT_IMAGE_PULSE,     // 0 none, 1 rings spreading out over the floor under it, 2 a slow glow
     UI_OPT_RING_DURATION,   // a ring's life: 1 to 6 seconds, as 0 to 5
@@ -830,7 +835,8 @@ enum HomeFocus
     HOME_FOCUS_TILE,
     HOME_FOCUS_PROFILE, // the profile widget: A signs in or switches
     HOME_FOCUS_DISC,    // the disc widget: A plays, X its page, START installs
-    HOME_FOCUS_DOWNLOAD // the downloads widget: A the Queue, X pause or resume
+    HOME_FOCUS_DOWNLOAD, // the downloads widget: A the Queue, X pause or resume
+    HOME_FOCUS_STORAGE   // the storage widget: A the Storage page
 };
 
 // The favourites tile's covers: a 2x2 grid in one tile.
@@ -867,6 +873,16 @@ struct HomeNavView
     int count;
     int icon;   // a NavIconId; -1 for the page's own
     int action; // main.cpp's: what A on it does
+};
+
+// A drive, as Home's storage widget shows it.
+#define HOME_DRIVES_MAX 4
+struct HomeDriveView
+{
+    char name[48];   // "Hard drive", "USB drive 1" - or the install drive's "Hdd1"
+    char detail[48]; // "27.7 GB free"
+    char total[48];  // "of 293 GB"
+    float used;      // 0..1
 };
 
 struct HomePageView
@@ -912,6 +928,9 @@ struct HomePageView
     const char *discName;
     unsigned long discTitleId; // a game disc's, for its cover; 0 for none
     float discProgress;        // how far its install is, 0..1; < 0 none under way
+    // The storage widget's drives: the one content installs to, or all.
+    HomeDriveView drives[HOME_DRIVES_MAX];
+    int driveCount;
     bool trayOpen;             // the tray is out: said so, and the widget stays to close it
 
     // The focused game's details, as the game name widget's options ask for
@@ -935,6 +954,7 @@ bool UiHomeNavRect(int button, float *x, float *y, float *w, float *h);
 bool UiHomeProfileRect(float *x, float *y, float *w, float *h);
 bool UiHomeDiscRect(float *x, float *y, float *w, float *h);
 bool UiHomeDownloadRect(float *x, float *y, float *w, float *h);
+bool UiHomeStorageRect(float *x, float *y, float *w, float *h);
 // The games' row as drawn - its focused game's height, across the screen;
 // a column's focused game itself - for the D-pad to aim at, rather than all
 // the room the carousel has.

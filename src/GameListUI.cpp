@@ -1914,6 +1914,8 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     layout->opt[UI_OPT_DOWNLOAD_IDLE] = 1; // "Nothing downloading" - a widget turned on is seen
     layout->floorHeight = 55.0f;
     layout->opt[UI_OPT_STORAGE_NAME] = 1;
+    layout->opt[UI_OPT_STORAGE_HEAT] = layout->opt[UI_OPT_STORAGE_PERCENT] = 1;
+    layout->opt[UI_OPT_STORAGE_SIZE] = 1;
     layout->opt[UI_OPT_PROFILE_NAME] = layout->opt[UI_OPT_PROFILE_SCORE] = 1;
     layout->opt[UI_OPT_PROFILE_SIZE] = 1;
     layout->opt[UI_OPT_PAGES_SIZE] = 1;
@@ -11700,38 +11702,119 @@ bool UiHomeDownloadRect(float *x, float *y, float *w, float *h)
 }
 
 // The drive content installs to: the sidebar's ring and words, or a bar.
-static float HomeStorageTextW()
+// The storage widget: a drive each - a ring (how full in it) or a bar,
+// beside its name, its free space and its size - the one content installs
+// to, or all of them down a column. Scaled by its Size, on a plate if it has
+// one; amber and red as a drive fills, if coloured.
+static float HomeStorageScale()
 {
-    float w = HomeOpt(UI_OPT_STORAGE_NAME) ? TextWidth(g_sidebar.storageLabel, 0.8f, true) : 0.0f;
-    const float d = TextWidth(g_sidebar.storageDetail, 0.68f);
-    if (d > w)
-        w = d;
-    const float t = HomeOpt(UI_OPT_STORAGE_TOTAL) ? TextWidth(g_sidebar.storageTotal, 0.68f) : 0.0f;
+    static const float kScales[3] = { 0.8f, 1.0f, 1.3f };
+    const int size = HomeOpt(UI_OPT_STORAGE_SIZE);
+    return kScales[size < 0 || size > 2 ? 1 : size];
+}
+
+static float HomeStoragePadH()
+{
+    return HomeOpt(UI_OPT_STORAGE_PLATE) ? S(16.0f) * HomeStorageScale() : 0.0f;
+}
+
+static float HomeStoragePadV()
+{
+    return HomeOpt(UI_OPT_STORAGE_PLATE) ? S(10.0f) * HomeStorageScale() : 0.0f;
+}
+
+static D3DCOLOR HomeStorageInk(float used)
+{
+    if (!HomeOpt(UI_OPT_STORAGE_HEAT))
+        return COL_GREEN;
+    return used >= 0.95f ? COL_ERROR : (used >= 0.85f ? COL_AMBER : COL_GREEN);
+}
+
+static float HomeStorageTextW(const HomeDriveView &d)
+{
+    const float k = HomeStorageScale();
+    float w = HomeOpt(UI_OPT_STORAGE_NAME) ? TextWidth(d.name, 0.8f * k, true) : 0.0f;
+    const float dw = TextWidth(d.detail, 0.68f * k);
+    if (dw > w)
+        w = dw;
+    const float t = HomeOpt(UI_OPT_STORAGE_TOTAL) ? TextWidth(d.total, 0.68f * k) : 0.0f;
     return t > w ? t : w;
 }
 
 static float HomeStorageTextH()
 {
-    return (HomeOpt(UI_OPT_STORAGE_NAME) ? LineHeight(0.8f) : 0.0f) + LineHeight(0.68f) +
-           (HomeOpt(UI_OPT_STORAGE_TOTAL) ? LineHeight(0.68f) : 0.0f);
+    const float k = HomeStorageScale();
+    return (HomeOpt(UI_OPT_STORAGE_NAME) ? LineHeight(0.8f * k) : 0.0f) + LineHeight(0.68f * k) +
+           (HomeOpt(UI_OPT_STORAGE_TOTAL) ? LineHeight(0.68f * k) : 0.0f);
 }
 
-static void HomeStorageSize(float navH, float *w, float *h)
+static float HomeStorageRingD(float navH)
 {
-    *w = 0.0f;
-    *h = navH;
-    if (g_sidebar.storageUsed < 0.0f)
-        return;
-    const float tw = HomeStorageTextW(), th = HomeStorageTextH();
+    return navH * 0.85f * HomeStorageScale();
+}
+
+// One drive's width and height.
+static void HomeStorageItemSize(const HomeDriveView &d, float navH, float *w, float *h)
+{
+    const float k = HomeStorageScale(), tw = HomeStorageTextW(d), th = HomeStorageTextH();
     if (HomeOpt(UI_OPT_STORAGE_STYLE) == 1)
     {
-        *w = tw < S(200.0f) ? S(200.0f) : tw;
-        *h = th + S(12.0f);
+        *w = tw < S(200.0f) * k ? S(200.0f) * k : tw;
+        *h = th + S(12.0f) * k;
         return;
     }
-    const float ring = navH * 0.85f;
-    *w = ring + S(12.0f) + tw;
-    *h = th > ring ? th : ring;
+    const float ring = HomeStorageRingD(navH);
+    *w = ring + S(12.0f) * k + tw;
+    *h = ring > th ? ring : th;
+    if (*h < navH * k)
+        *h = navH * k;
+}
+
+static float HomeStorageGap()
+{
+    return S(12.0f) * HomeStorageScale();
+}
+
+static void HomeStorageSize(const HomePageView &view, float navH, float *w, float *h)
+{
+    *w = *h = 0.0f;
+    for (int i = 0; i < view.driveCount; ++i)
+    {
+        float iw, ih;
+        HomeStorageItemSize(view.drives[i], navH, &iw, &ih);
+        if (iw > *w)
+            *w = iw;
+        *h += ih + (i > 0 ? HomeStorageGap() : 0.0f);
+    }
+    if (*w <= 0.0f)
+        return;
+    *w += HomeStoragePadH() * 2.0f;
+    *h += HomeStoragePadV() * 2.0f;
+}
+
+// Drive i's top, inside the box.
+static float HomeStorageItemTop(const HomePageView &view, const HomePartBox &box, float navH, int i)
+{
+    float y = box.cy - box.h * 0.5f + HomeStoragePadV();
+    for (int j = 0; j < i; ++j)
+    {
+        float iw, ih;
+        HomeStorageItemSize(view.drives[j], navH, &iw, &ih);
+        y += ih + HomeStorageGap();
+    }
+    return y;
+}
+
+bool UiHomeStorageRect(float *x, float *y, float *w, float *h)
+{
+    const HomePartBox &b = g_homeParts[UI_HOME_PART_STORAGE];
+    if (!b.shown || b.w <= 0.0f || b.h <= 0.0f)
+        return false;
+    *x = b.x;
+    *w = b.w;
+    *h = b.h;
+    *y = b.cy - b.h * 0.5f;
+    return true;
 }
 
 // The image widget's picture, read from game:\\Images when the layout names
@@ -12101,7 +12184,7 @@ static void HomePartSize(const HomePageView &view, const HomeLayout &L, int navC
         HomeDownloadSize(L, w, h);
         break;
     case UI_HOME_PART_STORAGE:
-        HomeStorageSize(L.navH, w, h);
+        HomeStorageSize(view, L.navH, w, h);
         break;
     case UI_HOME_PART_IMAGE:
         EnsureImageWidget();
@@ -12393,22 +12476,38 @@ static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, c
             StrokeRound(img.x, top, img.w, img.h, R(8.0f), S(2.0f), 0x66FFFFFF);
     }
 
-    // The drive: a ring, as the sidebar has it, or a bar.
+    // The drives: each a ring, as the sidebar has it, or a bar - on a plate,
+    // ringed with focus.
     const HomePartBox &st = g_homeParts[UI_HOME_PART_STORAGE];
-    if (st.shown)
+    if (st.shown && st.w > 0.0f)
     {
-        const float used = g_sidebar.storageUsed > 1.0f ? 1.0f : g_sidebar.storageUsed;
-        if (HomeOpt(UI_OPT_STORAGE_STYLE) == 1)
+        const float k = HomeStorageScale();
+        if (HomeOpt(UI_OPT_STORAGE_PLATE))
+            FillRound(st.x, st.cy - st.h * 0.5f, st.w, st.h, g_M.radius, plainLight ? COL_SURFACE : 0x59000000);
+        const float x = st.x + HomeStoragePadH(), w = st.w - HomeStoragePadH() * 2.0f;
+        for (int i = 0; i < view.driveCount; ++i)
         {
-            const float by = st.cy + st.h * 0.5f - S(6.0f), bh = S(6.0f);
-            FillRound(st.x, by, st.w, bh, bh * 0.5f, COL_TRACK);
-            FillRound(st.x, by, st.w * used, bh, bh * 0.5f, COL_GREEN);
+            const HomeDriveView &d = view.drives[i];
+            float iw, ih;
+            HomeStorageItemSize(d, L.navH, &iw, &ih);
+            const float top = HomeStorageItemTop(view, st, L.navH, i);
+            const float used = d.used > 1.0f ? 1.0f : (d.used < 0.0f ? 0.0f : d.used);
+            if (HomeOpt(UI_OPT_STORAGE_STYLE) == 1)
+            {
+                const float bh = S(6.0f) * k, by = top + ih - bh;
+                FillRound(x, by, w, bh, bh * 0.5f, COL_TRACK);
+                FillRound(x, by, w * used, bh, bh * 0.5f, HomeStorageInk(used));
+            }
+            else
+            {
+                const float ring = HomeStorageRingD(L.navH);
+                DrawRing(x + ring * 0.5f, top + ih * 0.5f, ring * 0.5f, ring * 0.18f, used, HomeStorageInk(used),
+                         COL_TRACK);
+            }
         }
-        else
-        {
-            const float ring = L.navH * 0.85f;
-            DrawRing(st.x + ring * 0.5f, st.cy, ring * 0.5f, ring * 0.18f, used, COL_GREEN, COL_TRACK);
-        }
+        if (view.focus == HOME_FOCUS_STORAGE && !g_homeEdit)
+            FocusRing(st.x - S(6.0f), st.cy - st.h * 0.5f - S(6.0f), st.w + S(12.0f), st.h + S(12.0f),
+                      g_M.radius + S(4.0f));
     }
 
     // The disc: bright with something in the tray, faint without - or the
@@ -12696,31 +12795,40 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
         }
     }
 
-    // The drive: its name, its free space, and its size.
+    // The drives: each its name, its free space, and its size.
     const HomePartBox &st = g_homeParts[UI_HOME_PART_STORAGE];
-    if (st.shown)
+    if (st.shown && st.w > 0.0f)
     {
+        const float k = HomeStorageScale();
         const bool bar = HomeOpt(UI_OPT_STORAGE_STYLE) == 1;
-        const float ring = L.navH * 0.85f;
-        if (!bar)
+        const float ring = HomeStorageRingD(L.navH);
+        const float x = st.x + HomeStoragePadH();
+        for (int i = 0; i < view.driveCount; ++i)
         {
-            char pct[16];
-            const float used = g_sidebar.storageUsed > 1.0f ? 1.0f : g_sidebar.storageUsed;
-            _snprintf(pct, sizeof(pct), "%d%%", (int)(used * 100.0f + 0.5f));
-            pct[sizeof(pct) - 1] = '\0';
-            TextMid(st.x + ring * 0.5f, st.cy, 0.5f, COL_TEXT, pct, ATGFONT_CENTER_X, 0.0f, true);
+            const HomeDriveView &d = view.drives[i];
+            float iw, ih;
+            HomeStorageItemSize(d, L.navH, &iw, &ih);
+            const float top = HomeStorageItemTop(view, st, L.navH, i), mid = top + ih * 0.5f;
+            if (!bar && HomeOpt(UI_OPT_STORAGE_PERCENT))
+            {
+                char pct[16];
+                const float used = d.used > 1.0f ? 1.0f : d.used;
+                _snprintf(pct, sizeof(pct), "%d%%", (int)(used * 100.0f + 0.5f));
+                pct[sizeof(pct) - 1] = '\0';
+                TextMid(x + ring * 0.5f, mid, 0.5f * k, COL_TEXT, pct, ATGFONT_CENTER_X, 0.0f, true);
+            }
+            const float tx = bar ? x : x + ring + S(12.0f) * k;
+            float y = bar ? top : mid - HomeStorageTextH() * 0.5f;
+            if (HomeOpt(UI_OPT_STORAGE_NAME))
+            {
+                TextMid(tx, y + LineHeight(0.8f * k) * 0.5f, 0.8f * k, COL_TEXT, d.name, 0, 0.0f, true);
+                y += LineHeight(0.8f * k);
+            }
+            TextMid(tx, y + LineHeight(0.68f * k) * 0.5f, 0.68f * k, COL_TEXT2, d.detail);
+            y += LineHeight(0.68f * k);
+            if (HomeOpt(UI_OPT_STORAGE_TOTAL))
+                TextMid(tx, y + LineHeight(0.68f * k) * 0.5f, 0.68f * k, COL_DIM, d.total);
         }
-        const float tx = bar ? st.x : st.x + ring + S(12.0f);
-        float y = bar ? st.cy - st.h * 0.5f : st.cy - HomeStorageTextH() * 0.5f;
-        if (HomeOpt(UI_OPT_STORAGE_NAME))
-        {
-            TextMid(tx, y + LineHeight(0.8f) * 0.5f, 0.8f, COL_TEXT, g_sidebar.storageLabel, 0, 0.0f, true);
-            y += LineHeight(0.8f);
-        }
-        TextMid(tx, y + LineHeight(0.68f) * 0.5f, 0.68f, COL_TEXT2, g_sidebar.storageDetail);
-        y += LineHeight(0.68f);
-        if (HomeOpt(UI_OPT_STORAGE_TOTAL))
-            TextMid(tx, y + LineHeight(0.68f) * 0.5f, 0.68f, COL_DIM, g_sidebar.storageTotal);
     }
 
     const HomePartBox &disc = g_homeParts[UI_HOME_PART_DISC];

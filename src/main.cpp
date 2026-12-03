@@ -791,6 +791,7 @@ static const char *const kOptNameBgColor[] = { "Black", "Dark grey", "Grey", "Ac
 static const char *const kOptOpacity[] = { "25%", "50%", "75%", "100%" };
 static const char *const kOptPad[] = { "Thin", "Medium", "Thick" };
 static const char *const kOptBatteryStyle[] = { "Icon", "Percentage", "Icon and percentage" };
+static const char *const kOptStorageDrives[] = { "Install drive", "All drives" };
 static const char *const kOptTempStyle[] = { "Text", "Rings" };
 static const char *const kOptDownloadDetails[] = { "Percent and speed", "Percent and time left", "Percent" };
 static const char *const kOptPageFocus[] = { "Ring", "Pill", "Underline", "Bold text" };
@@ -1121,6 +1122,11 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_STYLE, "Style", "home-storage-style: ", kOptStorageStyle, 2 },
     { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_NAME, "Drive name", "home-storage-name: ", kOptShown, 2 },
     { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_TOTAL, "Drive size", "home-storage-total: ", kOptShown, 2 },
+    { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_DRIVES, "Drives", "home-storage-drives: ", kOptStorageDrives, 2 },
+    { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_PERCENT, "Percentage", "home-storage-percent: ", kOptShown, 2 },
+    { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_HEAT, "Colour by fullness", "home-storage-heat: ", kOptShown, 2 },
+    { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_SIZE, "Size", "home-storage-size: ", kOptImageSize, 3 },
+    { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_PLATE, "Background", "home-storage-background: ", kOptShown, 2 },
     { UI_HOME_PART_IMAGE, UI_OPT_IMAGE_SIZE, "Size", "home-image-size: ", kOptImageSize, 3 },
     { UI_HOME_PART_IMAGE, UI_OPT_IMAGE_PULSE, "Pulse", "home-image-pulse: ", kOptPulse, 3 },
     { UI_HOME_PART_IMAGE, UI_OPT_RING_DURATION, "Ring duration", "home-image-ring-duration: ", kOptRingSeconds, 6 },
@@ -1158,6 +1164,8 @@ static bool HomeOptionApplies(int opt, const UiHomeLayout &lay)
     case UI_OPT_NAME_SIZE:
     case UI_OPT_NAME_LINES:
         return lay.opt[UI_OPT_NAME_NAME] != 0;
+    case UI_OPT_STORAGE_PERCENT:
+        return lay.opt[UI_OPT_STORAGE_STYLE] == 0; // a ring's
     case UI_OPT_CLOCK_BATTERY_STYLE:
         return lay.opt[UI_OPT_CLOCK_BATTERY] != 0;
     case UI_OPT_NAME_BG_COLOR:
@@ -16138,6 +16146,58 @@ static void FillHomeTileViews(HomePageView &view, const Shell &shell, const Libr
     }
 }
 
+// The storage widget's drives: the one content installs to, as the sidebar
+// has it, or every drive - the hard drive and the USB ones - each asked how
+// full it is at most every ten seconds, and only while the widget shows.
+static void FillHomeDrives(HomePageView &view, const Shell &shell, const UiHomeLayout &lay)
+{
+    view.driveCount = 0;
+    if (lay.hidden[UI_HOME_PART_STORAGE])
+        return;
+    if (!lay.opt[UI_OPT_STORAGE_DRIVES])
+    {
+        if (shell.storage.used < 0.0f)
+            return;
+        HomeDriveView &d = view.drives[view.driveCount++];
+        _snprintf(d.name, sizeof(d.name), "%s", shell.storage.label);
+        _snprintf(d.detail, sizeof(d.detail), "%s", shell.storage.detail);
+        _snprintf(d.total, sizeof(d.total), "%s", shell.storage.total);
+        d.name[sizeof(d.name) - 1] = d.detail[sizeof(d.detail) - 1] = d.total[sizeof(d.total) - 1] = '\0';
+        d.used = shell.storage.used;
+        return;
+    }
+    static const char *const kRoots[HOME_DRIVES_MAX] = { "Hdd1:\\", "Usb0:\\", "Usb1:\\", "Usb2:\\" };
+    static StorageStatus statuses[HOME_DRIVES_MAX];
+    static DWORD readAt = 0;
+    static bool read = false;
+    if (!read || GetTickCount() - readAt >= 10000)
+    {
+        read = true;
+        readAt = GetTickCount();
+        for (int i = 0; i < HOME_DRIVES_MAX; ++i)
+            ReadStorageStatus(kRoots[i], &statuses[i]);
+    }
+    for (int i = 0; i < HOME_DRIVES_MAX; ++i)
+    {
+        if (statuses[i].used < 0.0f)
+            continue; // not there
+        HomeDriveView &d = view.drives[view.driveCount++];
+        if (i == 0)
+            _snprintf(d.name, sizeof(d.name), "%s", Tr(STR_STORAGE_HARD_DRIVE));
+        else
+        {
+            char n[8];
+            _snprintf(n, sizeof(n), "%d", i);
+            n[sizeof(n) - 1] = '\0';
+            TrFormat(d.name, sizeof(d.name), STR_STORAGE_USB_DRIVE, n);
+        }
+        _snprintf(d.detail, sizeof(d.detail), "%s", statuses[i].detail);
+        _snprintf(d.total, sizeof(d.total), "%s", statuses[i].total);
+        d.name[sizeof(d.name) - 1] = d.detail[sizeof(d.detail) - 1] = d.total[sizeof(d.total) - 1] = '\0';
+        d.used = statuses[i].used;
+    }
+}
+
 static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
 {
     static char clock[16];
@@ -16204,6 +16264,7 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
     view.discName = shell.discName;
     view.discTitleId = (shell.hasDisc && shell.disc.state == DISC_READY) ? shell.disc.titleId : 0;
     view.trayOpen = DiscTrayOpen();
+    FillHomeDrives(view, shell, lay);
     // The disc's install, if one is under way: the disc job that's running.
     view.discProgress = -1.0f;
     if (!lay.hidden[UI_HOME_PART_DISC] && PendingDiscJobCount() > 0)
@@ -17584,6 +17645,8 @@ static bool HomeFocusRect(const Shell &shell, float *x, float *y, float *w, floa
         return UiHomeDiscRect(x, y, w, h);
     if (shell.homeFocus == HOME_FOCUS_DOWNLOAD)
         return UiHomeDownloadRect(x, y, w, h);
+    if (shell.homeFocus == HOME_FOCUS_STORAGE)
+        return UiHomeStorageRect(x, y, w, h);
     return UiHomeGamesRect(x, y, w, h);
 }
 
@@ -17613,8 +17676,8 @@ static bool MoveHomeFocus(Shell &shell, const HomePageView &home, WORD nav)
 
     int bestFocus = -1, bestIndex = 0;
     float bestScore = 1e9f;
-    // Page buttons, the games, the tiles, the profile, the disc, then the downloads.
-    const int total = HOME_NAV_MAX + 1 + UI_HOME_TILES_MAX + 3;
+    // Page buttons, the games, the tiles, the profile, the disc, the downloads, then the storage.
+    const int total = HOME_NAV_MAX + 1 + UI_HOME_TILES_MAX + 4;
     for (int k = 0; k < total; ++k)
     {
         int focus, index;
@@ -17638,37 +17701,44 @@ static bool MoveHomeFocus(Shell &shell, const HomePageView &home, WORD nav)
                 !UiHomeGamesRect(&x, &y, &w, &h))
                 continue;
         }
-        else if (k < total - 3)
+        else if (k < total - 4)
         {
             focus = HOME_FOCUS_TILE;
             index = k - HOME_NAV_MAX - 1;
             if (!UiHomeTileRect(index, &x, &y, &w, &h))
                 continue;
         }
-        else if (k == total - 3)
+        else if (k == total - 4)
         {
             focus = HOME_FOCUS_PROFILE;
             index = 0;
             if (!UiHomeProfileRect(&x, &y, &w, &h))
                 continue;
         }
-        else if (k == total - 2)
+        else if (k == total - 3)
         {
             focus = HOME_FOCUS_DISC;
             index = 0;
             if (!UiHomeDiscRect(&x, &y, &w, &h))
                 continue;
         }
-        else
+        else if (k == total - 2)
         {
             focus = HOME_FOCUS_DOWNLOAD;
             index = 0;
             if (!UiHomeDownloadRect(&x, &y, &w, &h))
                 continue;
         }
+        else
+        {
+            focus = HOME_FOCUS_STORAGE;
+            index = 0;
+            if (!UiHomeStorageRect(&x, &y, &w, &h))
+                continue;
+        }
         if (focus == shell.homeFocus &&
             (focus == HOME_FOCUS_RECENTS || focus == HOME_FOCUS_PROFILE || focus == HOME_FOCUS_DISC ||
-             focus == HOME_FOCUS_DOWNLOAD ||
+             focus == HOME_FOCUS_DOWNLOAD || focus == HOME_FOCUS_STORAGE ||
              (focus == HOME_FOCUS_NAV ? index == shell.homeNavFocus : index == shell.homeTile)))
             continue;
         const float cx = x + w * 0.5f, cy = y + h * 0.5f;
@@ -21241,13 +21311,14 @@ int main()
                     shell.homeFocus = home.recentCount > 0 ? HOME_FOCUS_RECENTS : HOME_FOCUS_NAV;
             }
             else if (shell.homeFocus == HOME_FOCUS_PROFILE || shell.homeFocus == HOME_FOCUS_DISC ||
-                     shell.homeFocus == HOME_FOCUS_DOWNLOAD)
+                     shell.homeFocus == HOME_FOCUS_DOWNLOAD || shell.homeFocus == HOME_FOCUS_STORAGE)
             {
                 // The widget hidden while it had focus: back to the games.
                 float px, py, pw, ph;
-                const bool gone = shell.homeFocus == HOME_FOCUS_PROFILE ? !UiHomeProfileRect(&px, &py, &pw, &ph)
-                                : shell.homeFocus == HOME_FOCUS_DISC    ? !UiHomeDiscRect(&px, &py, &pw, &ph)
-                                                                        : !UiHomeDownloadRect(&px, &py, &pw, &ph);
+                const bool gone = shell.homeFocus == HOME_FOCUS_PROFILE  ? !UiHomeProfileRect(&px, &py, &pw, &ph)
+                                : shell.homeFocus == HOME_FOCUS_DISC     ? !UiHomeDiscRect(&px, &py, &pw, &ph)
+                                : shell.homeFocus == HOME_FOCUS_DOWNLOAD ? !UiHomeDownloadRect(&px, &py, &pw, &ph)
+                                                                         : !UiHomeStorageRect(&px, &py, &pw, &ph);
                 if (gone)
                     shell.homeFocus = home.recentCount > 0 ? HOME_FOCUS_RECENTS : HOME_FOCUS_NAV;
             }
@@ -21270,7 +21341,7 @@ int main()
             }
             if (shell.homeFocus == HOME_FOCUS_TILE || shell.homeFocus == HOME_FOCUS_PROFILE ||
                 shell.homeFocus == HOME_FOCUS_DISC || shell.homeFocus == HOME_FOCUS_DOWNLOAD ||
-                homeLay.carouselHidden)
+                shell.homeFocus == HOME_FOCUS_STORAGE || homeLay.carouselHidden)
                 ; // where it is
             else if (home.recentCount == 0)
                 shell.homeFocus = HOME_FOCUS_NAV; // nothing below to go to
@@ -21302,6 +21373,18 @@ int main()
                 }
                 else if (pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_START))
                     acted = HomeTileWidgetAction(shell, lib, gamesPath, pressed, home);
+            }
+            else if (shell.homeFocus == HOME_FOCUS_STORAGE)
+            {
+                if (input.nav != 0 && MoveHomeFocus(shell, home, input.nav))
+                    ;
+                else if (pressed & XINPUT_GAMEPAD_B)
+                {
+                    exitRequested = ExitMenu();
+                    acted = !exitRequested;
+                }
+                else if (pressed & XINPUT_GAMEPAD_A)
+                    RunTileAction(shell, lib, gamesPath, TILE_GO_STORAGE, -1); // measured on the way in; B back here
             }
             else if (shell.homeFocus == HOME_FOCUS_DOWNLOAD)
             {
@@ -22466,6 +22549,11 @@ int main()
             {
                 if (view.navCount > 0)
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_OPEN));
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+            }
+            else if (shell.homeFocus == HOME_FOCUS_STORAGE)
+            {
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_OPEN));
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
             }
             else if (shell.homeFocus == HOME_FOCUS_DOWNLOAD)
