@@ -265,6 +265,11 @@ enum UiHomeOpt
     UI_OPT_RING_SPACING,    // 0 evenly, 1 at random gaps round the even one
     UI_OPT_TEMP_SENSORS,    // 0 CPU and GPU, 1 all four, 2 CPU alone
     UI_OPT_TEMP_UNITS,      // 0 Celsius, 1 Fahrenheit
+    UI_OPT_TEMP_HEAT,       // readings amber when warm, red when hot: 0 no, 1 yes
+    UI_OPT_TEMP_STYLE,      // 0 text, 1 a ring each, filling as it heats
+    UI_OPT_TEMP_LAYOUT,     // 0 a row, 1 a column
+    UI_OPT_TEMP_SIZE,       // 0 small, 1 medium, 2 large
+    UI_OPT_TEMP_PLATE,      // a plate behind them: 0 none, 1 shown
     UI_OPT_DISC_NAME,       // the disc's name beside it: 0 hidden, 1 shown
     UI_OPT_COUNT
 };

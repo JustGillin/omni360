@@ -788,6 +788,7 @@ static const char *const kOptNameBgColor[] = { "Black", "Dark grey", "Grey", "Ac
                                                "Teal", "Purple", "Red", "Orange", "Yellow", "White" };
 static const char *const kOptOpacity[] = { "25%", "50%", "75%", "100%" };
 static const char *const kOptPad[] = { "Thin", "Medium", "Thick" };
+static const char *const kOptTempStyle[] = { "Text", "Rings" };
 static const char *const kOptPageFocus[] = { "Ring", "Pill", "Underline", "Bold text" };
 static const char *const kOptSensors[] = { "CPU and GPU", "All four", "CPU" };
 static const char *const kOptUnits[] = { "Celsius", "Fahrenheit" };
@@ -1118,6 +1119,11 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_IMAGE, UI_OPT_RING_SPACING, "Spacing", "home-image-ring-spacing: ", kOptRingSpacing, 2 },
     { UI_HOME_PART_TEMP, UI_OPT_TEMP_SENSORS, "Show", "home-temp-show: ", kOptSensors, 3 },
     { UI_HOME_PART_TEMP, UI_OPT_TEMP_UNITS, "Units", "home-temp-units: ", kOptUnits, 2 },
+    { UI_HOME_PART_TEMP, UI_OPT_TEMP_HEAT, "Colour by heat", "home-temp-heat: ", kOptShown, 2 },
+    { UI_HOME_PART_TEMP, UI_OPT_TEMP_STYLE, "Style", "home-temp-style: ", kOptTempStyle, 2 },
+    { UI_HOME_PART_TEMP, UI_OPT_TEMP_LAYOUT, "Layout", "home-temp-layout: ", kOptProfileLayout, 2 },
+    { UI_HOME_PART_TEMP, UI_OPT_TEMP_SIZE, "Size", "home-temp-size: ", kOptImageSize, 3 },
+    { UI_HOME_PART_TEMP, UI_OPT_TEMP_PLATE, "Background", "home-temp-background: ", kOptShown, 2 },
     { UI_HOME_PART_DISC, UI_OPT_DISC_NAME, "Disc name", "home-disc-name: ", kOptShown, 2 },
 };
 #define HOME_OPTION_COUNT ((int)(sizeof(kHomeOptions) / sizeof(kHomeOptions[0])))

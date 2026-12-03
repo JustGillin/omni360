@@ -1921,6 +1921,7 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     layout->opt[UI_OPT_CLOCK_SIZE] = 1;
     layout->opt[UI_OPT_CLOCK_ALIGN] = 2;
     layout->opt[UI_OPT_HINTS_PLATE] = 1;
+    layout->opt[UI_OPT_TEMP_SIZE] = 1;
     layout->opt[UI_OPT_HINTS_SIZE] = 1;
     layout->opt[UI_OPT_HINTS_LABELS] = layout->opt[UI_OPT_HINTS_SYSTEM] = 1;
     layout->opt[UI_OPT_NAME_NAME] = layout->opt[UI_OPT_NAME_COUNT] = 1;
@@ -11390,12 +11391,110 @@ static void HomeTempValue(const HomePageView &view, int sensor, char *out, size_
     out[size - 1] = '\0';
 }
 
-static float HomeTempItemW(const HomePageView &view, int sensor)
+// The temperatures' Size, their plate's room, and how hot a reading is:
+// 0 fine, 1 warm (60 C), 2 hot (75 C).
+static float HomeTempScale()
 {
+    static const float kScales[3] = { 0.8f, 1.0f, 1.35f };
+    const int size = HomeOpt(UI_OPT_TEMP_SIZE);
+    return kScales[size < 0 || size > 2 ? 1 : size];
+}
+
+static float HomeTempPadH()
+{
+    return HomeOpt(UI_OPT_TEMP_PLATE) ? S(16.0f) * HomeTempScale() : 0.0f;
+}
+
+static float HomeTempPadV()
+{
+    return HomeOpt(UI_OPT_TEMP_PLATE) ? S(8.0f) * HomeTempScale() : 0.0f;
+}
+
+static int HomeTempHeat(const HomePageView &view, int sensor)
+{
+    const float c = view.temps[sensor];
+    return c >= 75.0f ? 2 : (c >= 60.0f ? 1 : 0);
+}
+
+// A reading's colour: amber or red by its heat, if they're coloured.
+static D3DCOLOR HomeTempInk(const HomePageView &view, int sensor, D3DCOLOR fine)
+{
+    if (!HomeOpt(UI_OPT_TEMP_HEAT))
+        return fine;
+    const int heat = HomeTempHeat(view, sensor);
+    return heat == 2 ? COL_ERROR : (heat == 1 ? COL_AMBER : fine);
+}
+
+// A ring's size, and one reading's width and height: its name and value in
+// text, or a ring with the value in it and the name beside.
+static float HomeTempRingD(float navH)
+{
+    return navH * 0.8f * HomeTempScale();
+}
+
+static float HomeTempItemW(const HomePageView &view, int sensor, float navH)
+{
+    const float k = HomeTempScale();
+    const char *name = view.tempNames[sensor] != NULL ? view.tempNames[sensor] : "";
+    if (HomeOpt(UI_OPT_TEMP_STYLE) == 1)
+        return HomeTempRingD(navH) + S(8.0f) * k + TextWidth(name, 0.7f * k);
     char value[16];
     HomeTempValue(view, sensor, value, sizeof(value));
-    const char *name = view.tempNames[sensor] != NULL ? view.tempNames[sensor] : "";
-    return TextWidth(name, 0.7f) + S(6.0f) + TextWidth(value, 1.0f, true);
+    return TextWidth(name, 0.7f * k) + S(6.0f) * k + TextWidth(value, 1.0f * k, true);
+}
+
+static float HomeTempItemH(float navH)
+{
+    return HomeOpt(UI_OPT_TEMP_STYLE) == 1 ? HomeTempRingD(navH) : LineHeight(1.0f * HomeTempScale());
+}
+
+// Where reading k of n goes: its left edge and middle, along the row or
+// down the column, inside the box's plate.
+static void HomeTempItemAt(const HomePageView &view, const HomePartBox &box, float navH, const int *which, int k,
+                           float *x, float *cy)
+{
+    const float sc = HomeTempScale(), padH = HomeTempPadH(), padV = HomeTempPadV();
+    const float top = box.cy - box.h * 0.5f;
+    if (HomeOpt(UI_OPT_TEMP_LAYOUT) == 1)
+    {
+        const float h = HomeTempItemH(navH);
+        *x = box.x + padH;
+        *cy = top + padV + k * (h + S(6.0f) * sc) + h * 0.5f;
+        return;
+    }
+    float left = box.x + padH;
+    for (int i = 0; i < k; ++i)
+        left += HomeTempItemW(view, which[i], navH) + S(18.0f) * sc;
+    *x = left;
+    *cy = box.cy;
+}
+
+static void HomeTempSize(const HomePageView &view, float navH, float *w, float *h)
+{
+    int which[4];
+    const int n = HomeTempSensors(which);
+    const float sc = HomeTempScale();
+    *w = *h = 0.0f;
+    if (n <= 0)
+        return;
+    if (HomeOpt(UI_OPT_TEMP_LAYOUT) == 1)
+    {
+        for (int k = 0; k < n; ++k)
+        {
+            const float iw = HomeTempItemW(view, which[k], navH);
+            if (iw > *w)
+                *w = iw;
+        }
+        *h = n * HomeTempItemH(navH) + (n - 1) * S(6.0f) * sc;
+    }
+    else
+    {
+        for (int k = 0; k < n; ++k)
+            *w += HomeTempItemW(view, which[k], navH) + (k > 0 ? S(18.0f) * sc : 0.0f);
+        *h = HomeOpt(UI_OPT_TEMP_PLATE) ? HomeTempItemH(navH) : navH * sc;
+    }
+    *w += HomeTempPadH() * 2.0f;
+    *h += HomeTempPadV() * 2.0f;
 }
 
 // What the disc tray says: the disc's name, or what's going on with it.
@@ -11798,13 +11897,8 @@ static void HomePartSize(const HomePageView &view, const HomeLayout &L, int navC
         HomeNameSize(view, L, w, h);
         break;
     case UI_HOME_PART_TEMP:
-    {
-        int which[4];
-        const int n = HomeTempSensors(which);
-        for (int k = 0; k < n; ++k)
-            *w += HomeTempItemW(view, which[k]) + (k > 0 ? S(18.0f) : 0.0f);
+        HomeTempSize(view, L.navH, w, h);
         break;
-    }
     case UI_HOME_PART_DOWNLOAD:
         HomeDownloadSize(w, h);
         break;
@@ -12002,6 +12096,33 @@ static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, c
                          WithAlpha(0xFFFFFFFF, a));
         }
         // Its text is outlined over art, in the text pass - no shade here.
+    }
+
+    // The temperatures' plate, and their rings - filled from 30 to 90 C.
+    const HomePartBox &tempBox = g_homeParts[UI_HOME_PART_TEMP];
+    if (tempBox.shown && tempBox.w > 0.0f)
+    {
+        if (HomeOpt(UI_OPT_TEMP_PLATE))
+        {
+            const float thin = tempBox.w < tempBox.h ? tempBox.w : tempBox.h;
+            FillRound(tempBox.x, tempBox.cy - tempBox.h * 0.5f, tempBox.w, tempBox.h,
+                      UI_ROUNDED_CORNERS ? (thin * 0.5f < R(18.0f) ? thin * 0.5f : R(18.0f)) : 0.0f,
+                      plainLight ? COL_SURFACE : 0x59000000);
+        }
+        if (HomeOpt(UI_OPT_TEMP_STYLE) == 1)
+        {
+            int which[4];
+            const int n = HomeTempSensors(which);
+            const float d = HomeTempRingD(L.navH);
+            for (int k = 0; k < n; ++k)
+            {
+                float x, cy;
+                HomeTempItemAt(view, tempBox, L.navH, which, k, &x, &cy);
+                float fill = (view.temps[which[k]] - 30.0f) / 60.0f;
+                fill = fill < 0.0f ? 0.0f : (fill > 1.0f ? 1.0f : fill);
+                DrawRing(x + d * 0.5f, cy, d * 0.5f, d * 0.14f, fill, HomeTempInk(view, which[k], COL_GREEN), COL_TRACK);
+            }
+        }
     }
 
     // The download's bar.
@@ -12254,17 +12375,32 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
     {
         int which[4];
         const int n = HomeTempSensors(which);
-        float x = temp.x;
-        for (int k = 0; k < n; ++k)
+        const float k = HomeTempScale();
+        const bool rings = HomeOpt(UI_OPT_TEMP_STYLE) == 1;
+        const float d = HomeTempRingD(L.navH);
+        for (int i = 0; i < n; ++i)
         {
-            const int s = which[k];
+            const int s = which[i];
+            float x, cy;
+            HomeTempItemAt(view, temp, L.navH, which, i, &x, &cy);
             char value[16];
             HomeTempValue(view, s, value, sizeof(value));
             const char *name = view.tempNames[s] != NULL ? view.tempNames[s] : "";
-            TextMid(x, temp.cy, 0.7f, COL_TEXT2, name);
-            const float nameW = TextWidth(name, 0.7f) + S(6.0f);
-            TextMid(x + nameW, temp.cy, 1.0f, COL_TEXT, value, 0, 0.0f, true);
-            x += HomeTempItemW(view, s) + S(18.0f);
+            if (rings)
+            {
+                // The number in the ring, without its unit; the name beside.
+                const size_t len = strlen(value);
+                if (len > 0 && (value[len - 1] == 'C' || value[len - 1] == 'F'))
+                    value[len - 1] = '\0';
+                TextMid(x + d * 0.5f, cy, 0.6f * k, HomeTempInk(view, s, COL_TEXT), value, ATGFONT_CENTER_X, 0.0f, true);
+                TextMid(x + d + S(8.0f) * k, cy, 0.7f * k, COL_TEXT2, name);
+            }
+            else
+            {
+                TextMid(x, cy, 0.7f * k, COL_TEXT2, name);
+                const float nameW = TextWidth(name, 0.7f * k) + S(6.0f) * k;
+                TextMid(x + nameW, cy, 1.0f * k, HomeTempInk(view, s, COL_TEXT), value, 0, 0.0f, true);
+            }
         }
     }
 
