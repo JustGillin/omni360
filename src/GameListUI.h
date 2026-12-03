@@ -326,10 +326,12 @@ enum UiGradientMotion
 #define UI_HOME_TILES_MAX 24
 #define UI_HOME_GRID_COLS 60
 
+// A tile's corners - and with them its fill (flat, or a soft sheen), its
+// focus ring and how much it grows. Kept as the looks they came from.
 enum UiTileLook
 {
-    UI_TILE_LOOK_METRO,  // square corners, its name always on it
-    UI_TILE_LOOK_SERIES, // rounded, its name under it when focused
+    UI_TILE_LOOK_METRO,  // square corners, as the 360's Metro tiles
+    UI_TILE_LOOK_SERIES, // rounded, as the Series's
     UI_TILE_LOOK_COUNT
 };
 enum UiTileShape
@@ -345,6 +347,7 @@ enum UiTileKind
     UI_TILE_KIND_FAVOURITES,
     UI_TILE_KIND_RECENT,     // the recent'th game played lately, from 0
     UI_TILE_KIND_ACTION,     // action, with its icon and label
+    UI_TILE_KIND_PICTURE,    // picture: an image of your own, filling it
     UI_TILE_KIND_COUNT
 };
 // How many of a tile fit across: its size. The choices, smallest last.
@@ -366,6 +369,21 @@ struct UiHomeTile
     int icon;              // a NavIconId, or -1 for the action's own
     int color;             // UI_TILE_COLOR_*
     char label[40];        // "" for the action's own name
+    char picture[128];     // a picture tile's: "Name.png" in game:\\Images, "Theme/Name.png" a theme's
+    int nameMode;          // UI_TILE_NAME_*
+    bool live;             // a game's: turns between its cover and its wallpaper (or logo)
+    int fill;              // its colour's opacity: 0 25%, 1 50%, 2 75%, 3 solid
+};
+
+// Where a tile's name goes.
+enum UiTileName
+{
+    UI_TILE_NAME_STYLE,   // unset - from before there was a choice; read as the look had it
+    UI_TILE_NAME_ALWAYS,  // on the tile, at its foot
+    UI_TILE_NAME_FOCUSED, // under it, while it's focused
+    UI_TILE_NAME_NEVER,
+    UI_TILE_NAME_UNDER,   // under it, always
+    UI_TILE_NAME_COUNT
 };
 
 enum UiTileColor

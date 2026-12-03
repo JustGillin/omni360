@@ -11824,24 +11824,16 @@ static D3DTexture *g_imageWidgetTex = NULL;
 static float g_imageWidgetW = 0.0f, g_imageWidgetH = 0.0f;
 static char g_imageWidgetFile[128] = "";
 
-static void EnsureImageWidget()
+// A picture from game:\\Images (or a theme's), as a texture: transparency
+// kept, a PNG's; no bigger than 512 a side. False if it won't read.
+static bool LoadHomePicture(const char *file, D3DTexture **tex, float *outW, float *outH)
 {
-    const char *want = HomeLayoutNow().image;
-    if (strcmp(want, g_imageWidgetFile) == 0)
-        return;
-    strncpy(g_imageWidgetFile, want, sizeof(g_imageWidgetFile) - 1);
-    g_imageWidgetFile[sizeof(g_imageWidgetFile) - 1] = '\0';
-    if (g_imageWidgetTex != NULL)
-        g_imageWidgetTex->Release();
-    g_imageWidgetTex = NULL;
-    if (want[0] == '\0')
-        return;
-
+    *tex = NULL;
     char path[260];
-    ArtFilePath("Images", want, path, sizeof(path));
+    ArtFilePath("Images", file, path, sizeof(path));
     FILE *f = fopen(path, "rb");
     if (f == NULL)
-        return;
+        return false;
     fseek(f, 0, SEEK_END);
     const long size = ftell(f);
     fseek(f, 0, SEEK_SET);
@@ -11851,7 +11843,7 @@ static void EnsureImageWidget()
     if (!read)
     {
         free(bytes);
-        return;
+        return false;
     }
     int w = 0, h = 0;
     unsigned long *pixels = DecodeImageToArgb(bytes, (unsigned long)size, &w, &h);
@@ -11859,7 +11851,7 @@ static void EnsureImageWidget()
     if (pixels == NULL)
     {
         dprintf("[home] image %s wouldn't decode (%s)\n", path, ImageDecodeError());
-        return;
+        return false;
     }
     // No bigger than 512 a side: it's a corner's picture, not a screen's.
     const float scale = min(512.0f / (float)w, 512.0f / (float)h);
@@ -11877,12 +11869,53 @@ static void EnsureImageWidget()
         else if (scaled != NULL)
             free(scaled);
     }
-    g_imageWidgetTex = CreateTextureFromArgb(pixels, w, h);
+    *tex = CreateTextureFromArgb(pixels, w, h);
     free(pixels);
-    g_imageWidgetW = (float)w;
-    g_imageWidgetH = (float)h;
+    *outW = (float)w;
+    *outH = (float)h;
+    if (*tex != NULL)
+        NoteArtArrived(*tex);
+    return *tex != NULL;
+}
+
+static void EnsureImageWidget()
+{
+    const char *want = HomeLayoutNow().image;
+    if (strcmp(want, g_imageWidgetFile) == 0)
+        return;
+    strncpy(g_imageWidgetFile, want, sizeof(g_imageWidgetFile) - 1);
+    g_imageWidgetFile[sizeof(g_imageWidgetFile) - 1] = '\0';
     if (g_imageWidgetTex != NULL)
-        NoteArtArrived(g_imageWidgetTex);
+        g_imageWidgetTex->Release();
+    g_imageWidgetTex = NULL;
+    if (want[0] != '\0')
+        LoadHomePicture(want, &g_imageWidgetTex, &g_imageWidgetW, &g_imageWidgetH);
+}
+
+// Picture tiles' pictures, one per tile, read again when the tile names
+// another.
+struct TilePicture
+{
+    char file[128];
+    D3DTexture *tex;
+    float w, h;
+};
+static TilePicture g_tilePictures[UI_HOME_TILES_MAX];
+
+static const TilePicture *TilePictureFor(int i, const char *want)
+{
+    TilePicture &p = g_tilePictures[i];
+    if (strcmp(want, p.file) != 0)
+    {
+        strncpy(p.file, want, sizeof(p.file) - 1);
+        p.file[sizeof(p.file) - 1] = '\0';
+        if (p.tex != NULL)
+            p.tex->Release();
+        p.tex = NULL;
+        if (want[0] != '\0')
+            LoadHomePicture(want, &p.tex, &p.w, &p.h);
+    }
+    return p.tex != NULL ? &p : NULL;
 }
 
 static int Clampi(int v, int lo, int hi)
@@ -13079,8 +13112,43 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         ShadowRound(x, y + S(8.0f), w, h, r, S(24.0f), 0x80000000);
 
     const HomeRecentView &game = view.tiles[i];
-    const D3DCOLOR fill = TileColor(tile.color);
-    if (tile.kind == UI_TILE_KIND_ACTION || game.titleId == 0 && !game.favourites)
+    static const float kFillAlpha[4] = { 0.25f, 0.5f, 0.75f, 1.0f };
+    const D3DCOLOR fill = WithAlpha(TileColor(tile.color), kFillAlpha[tile.fill < 0 || tile.fill > 3 ? 3 : tile.fill]);
+    if (tile.kind == UI_TILE_KIND_PICTURE)
+    {
+        // Its colour, the picture over it filling it - cropped to its shape,
+        // so a photo fills it and a logo's see-through shows the colour.
+        if (metro)
+            DrawRect(x, y, w, h, fill);
+        else
+            FillRoundGradient(x, y, w, h, r, MixColor(fill, 0xFFFFFFFF, 0.12f), fill, true);
+        const TilePicture *pic = TilePictureFor(i, tile.picture);
+        if (pic != NULL)
+        {
+            float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
+            const float tileAspect = w / h, artAspect = pic->w / pic->h;
+            if (tileAspect > artAspect)
+            {
+                const float keep = artAspect / tileAspect;
+                v0 = (1.0f - keep) * 0.5f;
+                v1 = v0 + keep;
+            }
+            else
+            {
+                const float keep = tileAspect / artAspect;
+                u0 = (1.0f - keep) * 0.5f;
+                u1 = u0 + keep;
+            }
+            const float a = ArtFade(pic->tex);
+            TextureRound(pic->tex, x, y, w, h, r, u0, v0, u1, v1, WithAlpha(0xFFFFFFFF, a), WithAlpha(0xFFFFFFFF, a));
+        }
+        else
+        {
+            const float size = (h < w ? h : w) * 0.36f;
+            DrawNavIcon(NAV_ICON_FILE, x + w * 0.5f, y + h * 0.5f, size, 0x99FFFFFF);
+        }
+    }
+    else if (tile.kind == UI_TILE_KIND_ACTION || game.titleId == 0 && !game.favourites)
     {
         // A colour, its icon in the middle.
         if (metro)
@@ -13160,8 +13228,64 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         }
     }
 
-    // Metro: its name in a band at its foot, always - over art, darkened.
-    if (metro && (tile.kind != UI_TILE_KIND_ACTION) && (game.titleId != 0 || game.favourites))
+    // Live: now and then its wallpaper over a square one's cover, or its
+    // logo over a wide one's wallpaper - eased in and out, each tile on a
+    // beat of its own so they don't all turn at once.
+    if (tile.live && (tile.kind == UI_TILE_KIND_GAME || tile.kind == UI_TILE_KIND_RECENT) && game.titleId != 0 &&
+        !game.favourites && !game.app)
+    {
+        const float period = 12.0f, t = fmodf((float)(TimerMs() / 1000.0) + i * 1.7f, period);
+        float alt = t < 6.0f ? 0.0f : 1.0f;
+        if (t > 6.0f && t < 6.6f)
+            alt = (t - 6.0f) / 0.6f;
+        else if (t > 11.4f)
+            alt = (period - t) / 0.6f;
+        if (alt > 0.0f)
+        {
+            if (tile.shape == UI_TILE_SHAPE_1_1)
+            {
+                AskTileArt(game.titleId);
+                const TileArt *wall = TileArtFor(game.titleId);
+                if (wall != NULL)
+                {
+                    float u0 = 0.0f, u1 = 1.0f;
+                    const float keep = (w / h) / (wall->width / wall->height);
+                    if (keep < 1.0f)
+                    {
+                        u0 = (1.0f - keep) * 0.5f;
+                        u1 = u0 + keep;
+                    }
+                    TextureRound(wall->texture, x, y, w, h, r, u0, 0.0f, u1, 1.0f, WithAlpha(0xFFFFFFFF, alt),
+                                 WithAlpha(0xFFFFFFFF, alt));
+                }
+            }
+            else
+            {
+                AskTileLogo(game.titleId);
+                const TileLogo *logo = TileLogoFor(game.titleId);
+                if (logo != NULL && logo->width > 0.0f)
+                {
+                    FillRound(x, y, w, h, r, WithAlpha(0xFF000000, 0.45f * alt));
+                    float lw = w * 0.7f, lh = lw * logo->height / logo->width;
+                    if (lh > h * 0.6f)
+                    {
+                        lh = h * 0.6f;
+                        lw = lh * logo->width / logo->height;
+                    }
+                    TextureRound(logo->texture, x + (w - lw) * 0.5f, y + (h - lh) * 0.5f, lw, lh, 0.0f, 0.0f, 0.0f,
+                                 1.0f, 1.0f, WithAlpha(0xFFFFFFFF, alt), WithAlpha(0xFFFFFFFF, alt));
+                }
+            }
+        }
+    }
+
+    // Its name in a band at its foot, over art, darkened: Metro's always,
+    // or any tile's set to show it always.
+    const bool artTile = tile.kind == UI_TILE_KIND_PICTURE || (tile.kind != UI_TILE_KIND_ACTION &&
+                                                               (game.titleId != 0 || game.favourites));
+    const bool nameOnIt = (tile.nameMode == UI_TILE_NAME_STYLE && metro) || tile.nameMode == UI_TILE_NAME_ALWAYS;
+    const char *bandLabel = view.tileLabels[i];
+    if (artTile && nameOnIt && bandLabel != NULL && bandLabel[0] != '\0')
     {
         const float bandH = LineHeight(0.62f) + S(12.0f);
         DrawGradientRect(x, y + h - bandH * 1.6f, w, bandH * 1.6f, 0x00000000, 0xC0000000, true);
@@ -13186,9 +13310,24 @@ static void DrawHomeTileText(const HomePageView &view, int i, bool focused)
     const bool metro = tile.look == UI_TILE_LOOK_METRO;
     const float grow = focused ? (metro ? 1.03f : 1.06f) : 1.0f;
     const float w = b.w * grow, h = b.h * grow, x = b.x - (w - b.w) * 0.5f, y = b.y - (h - b.h) * 0.5f;
-    const bool action = tile.kind == UI_TILE_KIND_ACTION || (view.tiles[i].titleId == 0 && !view.tiles[i].favourites);
+    const bool action = tile.kind == UI_TILE_KIND_ACTION ||
+                        (tile.kind != UI_TILE_KIND_PICTURE && view.tiles[i].titleId == 0 && !view.tiles[i].favourites);
     const float scale = h < g_M.screenH * 0.19f ? 0.56f : 0.66f;
-    if (metro || action)
+    // Its Name shown: never; under it only while focused; on it always; or
+    // as its style has it - Metro on it, an icon's on it, a Series game's
+    // under it when focused.
+    if (tile.nameMode == UI_TILE_NAME_NEVER)
+        return;
+    if (tile.nameMode == UI_TILE_NAME_FOCUSED || tile.nameMode == UI_TILE_NAME_UNDER)
+    {
+        // Under it: while focused only, or always - moving along only when
+        // focused, as long names do.
+        if (focused || tile.nameMode == UI_TILE_NAME_UNDER)
+            MarqueeTextMid(x, y + h + S(12.0f) + LineHeight(0.72f) * 0.5f, 0.72f, COL_ON_IMAGE, label, w + S(80.0f),
+                           focused);
+        return;
+    }
+    if (metro || action || tile.nameMode == UI_TILE_NAME_ALWAYS || tile.kind == UI_TILE_KIND_PICTURE)
     {
         // On it, at its foot on the left.
         const float pad = S(10.0f);
