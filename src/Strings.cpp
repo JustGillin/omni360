@@ -517,6 +517,22 @@ void FormatClock(char *out, size_t outSize, const SYSTEMTIME &time)
     }
 }
 
+void FormatDate(char *out, size_t outSize, const SYSTEMTIME &time, bool shortened)
+{
+    static const StringId kDays[7] = { STR_DAY_SUNDAY, STR_DAY_MONDAY, STR_DAY_TUESDAY, STR_DAY_WEDNESDAY, STR_DAY_THURSDAY, STR_DAY_FRIDAY, STR_DAY_SATURDAY };
+    static const StringId kDaysShort[7] = { STR_DAY_SHORT_SUNDAY, STR_DAY_SHORT_MONDAY, STR_DAY_SHORT_TUESDAY, STR_DAY_SHORT_WEDNESDAY, STR_DAY_SHORT_THURSDAY, STR_DAY_SHORT_FRIDAY, STR_DAY_SHORT_SATURDAY };
+    static const StringId kMonths[12] = { STR_MONTH_JANUARY, STR_MONTH_FEBRUARY, STR_MONTH_MARCH, STR_MONTH_APRIL, STR_MONTH_MAY, STR_MONTH_JUNE, STR_MONTH_JULY, STR_MONTH_AUGUST, STR_MONTH_SEPTEMBER, STR_MONTH_OCTOBER, STR_MONTH_NOVEMBER, STR_MONTH_DECEMBER };
+    static const StringId kMonthsShort[12] = { STR_MONTH_SHORT_JANUARY, STR_MONTH_SHORT_FEBRUARY, STR_MONTH_SHORT_MARCH, STR_MONTH_SHORT_APRIL, STR_MONTH_SHORT_MAY, STR_MONTH_SHORT_JUNE, STR_MONTH_SHORT_JULY, STR_MONTH_SHORT_AUGUST, STR_MONTH_SHORT_SEPTEMBER, STR_MONTH_SHORT_OCTOBER, STR_MONTH_SHORT_NOVEMBER, STR_MONTH_SHORT_DECEMBER };
+    const int day = time.wDayOfWeek % 7, month = (time.wMonth + 11) % 12;
+    char date[8];
+    _snprintf(date, sizeof(date), "%d", (int)time.wDay);
+    date[sizeof(date) - 1] = '\0';
+    if (shortened)
+        TrFormat(out, outSize, STR_DATE_SHORT, Tr(kDaysShort[day]), Tr(kMonthsShort[month]), date);
+    else
+        TrFormat(out, outSize, STR_DATE_LONG, Tr(kDays[day]), Tr(kMonths[month]), date);
+}
+
 static void FormatClockTime(char *out, size_t outSize, const SYSTEMTIME &time)
 {
     char minute[4];

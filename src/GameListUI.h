@@ -220,6 +220,10 @@ enum UiHomeOpt
     UI_OPT_PAGES_SHOW_SETTINGS,
     UI_OPT_CLOCK_HELPER,    // the PC helper's icon: 0 hidden, 1 shown
     UI_OPT_CLOCK_BATTERY,   // the controller's battery: likewise
+    UI_OPT_CLOCK_NETWORK,   // the network's link - wired, wireless or none: likewise
+    UI_OPT_CLOCK_DATE,      // the date: 0 hidden, 1 under the time, 2 beside it (shortened)
+    UI_OPT_CLOCK_SIZE,      // 0 small, 1 medium, 2 large
+    UI_OPT_CLOCK_PLATE,     // a plate behind it: 0 none, 1 shown
     UI_OPT_HINTS_AB,        // A and B among them: 0 left out, 1 shown
     UI_OPT_HINTS_PLATE,     // the plate behind them: 0 none, 1 shown
     UI_OPT_NAME_NAME,       // the game's name: 0 hidden, 1 shown
@@ -827,6 +831,8 @@ struct HomePageView
     const char *gamesPlayed;  // "87 games", beside it; NULL for none
     const char *signIn;       // what the profile says with nobody signed in
     const char *clock;
+    const char *date;      // "Wednesday, December 3"
+    const char *dateShort; // "Wed, Dec 3"
     const char *storage;
 
     HomeNavView nav[HOME_NAV_MAX];

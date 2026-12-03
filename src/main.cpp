@@ -781,6 +781,7 @@ static const char *const kOptShown[] = { "Hidden", "Shown" };
 static const char *const kOptProfileLayout[] = { "Row", "Column" };
 static const char *const kOptPicture[] = { "Round", "Square" };
 static const char *const kOptPageLabels[] = { "Icons", "Icons and names", "Names" };
+static const char *const kOptClockDate[] = { "Hidden", "Under", "Beside" };
 static const char *const kOptPageFocus[] = { "Ring", "Pill", "Underline", "Bold text" };
 static const char *const kOptSensors[] = { "CPU and GPU", "All four", "CPU" };
 static const char *const kOptUnits[] = { "Celsius", "Fahrenheit" };
@@ -1066,6 +1067,10 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_SETTINGS, "Settings", "home-pages-settings: ", kOptShown, 2 },
     { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_HELPER, "PC helper icon", "home-clock-helper: ", kOptShown, 2 },
     { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_BATTERY, "Controller battery", "home-clock-battery: ", kOptShown, 2 },
+    { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_NETWORK, "Network", "home-clock-network: ", kOptShown, 2 },
+    { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_DATE, "Date", "home-clock-date: ", kOptClockDate, 3 },
+    { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_SIZE, "Size", "home-clock-size: ", kOptImageSize, 3 },
+    { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_PLATE, "Background", "home-clock-background: ", kOptShown, 2 },
     { UI_HOME_PART_HINTS, UI_OPT_HINTS_AB, "A and B", "home-hints-ab: ", kOptShown, 2 },
     { UI_HOME_PART_HINTS, UI_OPT_HINTS_PLATE, "Background", "home-hints-background: ", kOptShown, 2 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_NAME, "Game name", "home-name-name: ", kOptShown, 2 },
@@ -16000,6 +16005,11 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
     GetLocalTime(&now);
     FormatClock(clock, sizeof(clock), now);
     view.clock = clock;
+    static char date[64], dateShort[32];
+    FormatDate(date, sizeof(date), now, false);
+    FormatDate(dateShort, sizeof(dateShort), now, true);
+    view.date = date;
+    view.dateShort = dateShort;
 
     // For the temperature and disc widgets. The SMC is asked at most once a
     // second, and only while the temperatures are shown.

@@ -1918,6 +1918,7 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     layout->opt[UI_OPT_PAGES_SHOW_STORE] = layout->opt[UI_OPT_PAGES_SHOW_QUEUE] = 1;
     layout->opt[UI_OPT_PAGES_SHOW_SETTINGS] = 1;
     layout->opt[UI_OPT_CLOCK_HELPER] = layout->opt[UI_OPT_CLOCK_BATTERY] = 1;
+    layout->opt[UI_OPT_CLOCK_SIZE] = 1;
     layout->opt[UI_OPT_HINTS_PLATE] = 1;
     layout->opt[UI_OPT_NAME_NAME] = layout->opt[UI_OPT_NAME_COUNT] = 1;
     layout->opt[UI_OPT_DISC_NAME] = 1;
@@ -3947,14 +3948,15 @@ static bool HelperConnected()
 }
 
 // right is the icon's right edge, centerY the clock text's middle.
-static void DrawHelperIcon(float right, float centerY)
+// k scales it, as Home's clock's Size does.
+static void DrawHelperIcon(float right, float centerY, float k = 1.0f)
 {
-    const float w = S(HELPER_ICON_W), h = S(14.0f);
-    const float x = right - w, y = centerY - h * 0.5f - S(2.0f);
-    FillRound(x, y, w, h, S(3.0f), COL_GREEN_TEXT);                                    // the screen
-    FillRound(x + S(2.0f), y + S(2.0f), w - S(4.0f), h - S(4.0f), S(1.5f), COL_GREEN); // its glass
-    FillRound(x + w * 0.5f - S(2.0f), y + h, S(4.0f), S(3.0f), 0.0f, COL_GREEN_TEXT);   // the stand
-    FillRound(x + w * 0.5f - S(6.0f), y + h + S(3.0f), S(12.0f), S(2.0f), S(1.0f), COL_GREEN_TEXT);
+    const float w = S(HELPER_ICON_W) * k, h = S(14.0f) * k;
+    const float x = right - w, y = centerY - h * 0.5f - S(2.0f) * k;
+    FillRound(x, y, w, h, S(3.0f) * k, COL_GREEN_TEXT);                                            // the screen
+    FillRound(x + S(2.0f) * k, y + S(2.0f) * k, w - S(4.0f) * k, h - S(4.0f) * k, S(1.5f) * k, COL_GREEN); // its glass
+    FillRound(x + w * 0.5f - S(2.0f) * k, y + h, S(4.0f) * k, S(3.0f) * k, 0.0f, COL_GREEN_TEXT);   // the stand
+    FillRound(x + w * 0.5f - S(6.0f) * k, y + h + S(3.0f) * k, S(12.0f) * k, S(2.0f) * k, S(1.0f) * k, COL_GREEN_TEXT);
 }
 
 // The controller's battery, left of the clock as on the Series X|S
@@ -4026,28 +4028,83 @@ static int ControllerBatteryLevel()
 }
 
 // right is the icon's right edge, centerY the clock text's middle.
-static void DrawBatteryIcon(float right, float centerY, int level)
+static void DrawBatteryIcon(float right, float centerY, int level, float k = 1.0f)
 {
-    const float nubW = S(2.5f), nubH = S(6.0f);
-    const float w = S(BATTERY_ICON_W) - nubW, h = S(14.0f);
-    const float x = right - S(BATTERY_ICON_W), y = centerY - h * 0.5f + S(1.0f); // level with the digits, which sit low in their line
-    const float line = S(1.5f);
+    const float nubW = S(2.5f) * k, nubH = S(6.0f) * k;
+    const float w = S(BATTERY_ICON_W) * k - nubW, h = S(14.0f) * k;
+    const float x = right - S(BATTERY_ICON_W) * k, y = centerY - h * 0.5f + S(1.0f) * k; // level with the digits, which sit low in their line
+    const float line = S(1.5f) * k;
 
-    StrokeRound(x, y, w, h, S(3.0f), line, COL_TEXT);
-    FillRound(x + w, y + (h - nubH) * 0.5f, nubW, nubH, S(1.0f), COL_TEXT);
+    StrokeRound(x, y, w, h, S(3.0f) * k, line, COL_TEXT);
+    FillRound(x + w, y + (h - nubH) * 0.5f, nubW, nubH, S(1.0f) * k, COL_TEXT);
 
-    const float inset = line + S(1.5f);
-    const float slotGap = S(1.5f);
+    const float inset = line + S(1.5f) * k;
+    const float slotGap = S(1.5f) * k;
     const float slotW = (w - inset * 2.0f - slotGap * 2.0f) / 3.0f;
     const float slotH = h - inset * 2.0f;
     if (level <= 0)
     {
         // Empty: a red sliver, as the dashboards warn.
-        FillRound(x + inset, y + inset, slotW * 0.45f, slotH, S(1.0f), COL_ERROR);
+        FillRound(x + inset, y + inset, slotW * 0.45f, slotH, S(1.0f) * k, COL_ERROR);
         return;
     }
     for (int i = 0; i < level && i < 3; ++i)
-        FillRound(x + inset + i * (slotW + slotGap), y + inset, slotW, slotH, S(1.0f), COL_TEXT);
+        FillRound(x + inset + i * (slotW + slotGap), y + inset, slotW, slotH, S(1.0f) * k, COL_TEXT);
+}
+
+// The network's link, as Home's clock can show it: 0 none, 1 a cable,
+// 2 wireless. Asked at most every two seconds.
+#define NETWORK_ICON_W 20.0f
+#define NETWORK_ICON_GAP 14.0f
+static int NetworkLink()
+{
+    static DWORD polledAt = 0;
+    static int link = 0;
+    if (polledAt != 0 && GetTickCount() - polledAt < 2000)
+        return link;
+    polledAt = GetTickCount();
+    const DWORD status = XNetGetEthernetLinkStatus();
+    link = !(status & XNET_ETHERNET_LINK_ACTIVE) ? 0 : ((status & XNET_ETHERNET_LINK_WIRELESS) ? 2 : 1);
+    return link;
+}
+
+// Wireless: three arcs over a dot. A cable: a network port. None: the port
+// dimmed, struck through in red. right is its right edge.
+static void DrawNetworkIcon(float right, float centerY, int link, float k)
+{
+    const float w = S(NETWORK_ICON_W) * k, h = S(15.0f) * k;
+    const float x = right - w, top = centerY - h * 0.5f;
+    if (link == 2)
+    {
+        const float cx = x + w * 0.5f, cy = top + h;
+        const float line = S(2.0f) * k;
+        FillRound(cx - line, cy - line * 2.0f, line * 2.0f, line * 2.0f, line, COL_TEXT);
+        for (int a = 1; a <= 3; ++a)
+        {
+            const float r = h * (0.2f + 0.27f * a);
+            float px = 0.0f, py = 0.0f;
+            for (int seg = 0; seg <= 8; ++seg)
+            {
+                const float ang = 3.14159265f * (1.25f + 0.5f * seg / 8.0f); // 225 to 315 degrees: pointing up
+                const float nx = cx + r * cosf(ang), ny = cy - line + r * sinf(ang);
+                if (seg > 0)
+                    DrawLine(px, py, nx, ny, line, COL_TEXT);
+                px = nx;
+                py = ny;
+            }
+        }
+        return;
+    }
+    // The port: a box with a tab under it and its pins along the top.
+    const D3DCOLOR ink = link == 1 ? COL_TEXT : COL_TEXT2;
+    const float line = S(1.5f) * k;
+    const float bw = w * 0.8f, bx = x + (w - bw) * 0.5f, bh = h * 0.78f;
+    StrokeRound(bx, top, bw, bh, S(2.0f) * k, line, ink);
+    FillRound(bx + bw * 0.32f, top + bh, bw * 0.36f, h - bh, 0.0f, ink);
+    for (int p = 0; p < 3; ++p)
+        FillRound(bx + bw * (0.27f + 0.2f * p) - line * 0.5f, top + line * 2.0f, line, bh * 0.35f, 0.0f, ink);
+    if (link == 0)
+        DrawLine(x, top + h, x + w, top, S(2.0f) * k, COL_ERROR);
 }
 
 // The icons left of the clock: the battery, then the PC helper's. Quads
@@ -11370,6 +11427,117 @@ static void HomeImageSize(float navH, float *w, float *h)
     *w = g_imageWidgetTex != NULL && g_imageWidgetH > 0.0f ? *h * g_imageWidgetW / g_imageWidgetH : *h;
 }
 
+// Home's clock: the time, the icons left of it (the battery, the PC
+// helper, the network), and the date under it or beside it - all scaled by
+// its Size, on a plate if it has one.
+static float HomeClockScale()
+{
+    static const float kScales[3] = { 0.8f, 1.0f, 1.4f };
+    const int size = HomeOpt(UI_OPT_CLOCK_SIZE);
+    return kScales[size < 0 || size > 2 ? 1 : size];
+}
+
+#define HOME_CLOCK_DATE_SCALE 0.62f
+
+// The plate's room at the sides; the row is already as tall as the
+// profile's, so it needs none above and below.
+static float HomeClockPad()
+{
+    return HomeOpt(UI_OPT_CLOCK_PLATE) ? S(18.0f) * HomeClockScale() : 0.0f;
+}
+
+// The icons' width, from their gaps; draw puts them in, right to left from
+// right.
+static float HomeClockIcons(float right, float centerY, float k, bool draw)
+{
+    float x = right;
+    const int battery = HomeOpt(UI_OPT_CLOCK_BATTERY) ? ControllerBatteryLevel() : -1;
+    if (battery >= 0)
+    {
+        x -= S(BATTERY_ICON_GAP) * k;
+        if (draw)
+            DrawBatteryIcon(x, centerY, battery, k);
+        x -= S(BATTERY_ICON_W) * k;
+    }
+    if (HomeOpt(UI_OPT_CLOCK_NETWORK))
+    {
+        x -= S(NETWORK_ICON_GAP) * k;
+        if (draw)
+            DrawNetworkIcon(x, centerY, NetworkLink(), k);
+        x -= S(NETWORK_ICON_W) * k;
+    }
+    if (HomeOpt(UI_OPT_CLOCK_HELPER) && HelperConnected())
+    {
+        x -= S(HELPER_ICON_GAP) * k;
+        if (draw)
+            DrawHelperIcon(x, centerY, k);
+        x -= S(HELPER_ICON_W) * k;
+    }
+    return right - x;
+}
+
+struct HomeClockGeom
+{
+    float k;
+    float timeRight, timeMid; // the time's right edge and middle
+    float iconsRight;         // where the icons start, right to left
+    const char *date;
+    float dateX, dateMid;
+    DWORD dateAlign;
+};
+
+static HomeClockGeom HomeClockLayout(const HomePageView &view, float navH, float boxX, float boxW, float boxTop)
+{
+    HomeClockGeom g;
+    g.k = HomeClockScale();
+    const float pad = HomeClockPad(), right = boxX + boxW - pad, rowH = navH * g.k;
+    const int dateAt = HomeOpt(UI_OPT_CLOCK_DATE);
+    g.date = dateAt == 1 ? view.date : (dateAt == 2 ? view.dateShort : NULL);
+    g.timeRight = right;
+    // Under the date, the time keeps to the row's top half; the date takes
+    // the line below.
+    g.timeMid = boxTop + rowH * 0.5f;
+    const float timeW = TextWidth(view.clock, 1.0f * g.k, true);
+    float iconsRight = right - timeW;
+    g.dateAlign = ATGFONT_RIGHT;
+    if (g.date != NULL && dateAt == 2)
+    {
+        // Beside: between the icons and the time, a little apart.
+        g.dateX = iconsRight - S(14.0f) * g.k;
+        g.dateMid = g.timeMid;
+        iconsRight = g.dateX - TextWidth(g.date, 0.8f * g.k, false);
+    }
+    else if (g.date != NULL)
+    {
+        g.dateX = right;
+        g.dateMid = boxTop + rowH * 0.5f + LineHeight(1.0f * g.k) * 0.5f + LineHeight(HOME_CLOCK_DATE_SCALE * g.k) * 0.5f;
+    }
+    g.iconsRight = iconsRight;
+    return g;
+}
+
+static void HomeClockSize(const HomePageView &view, float navH, float *w, float *h)
+{
+    const float k = HomeClockScale(), pad = HomeClockPad();
+    const int dateAt = HomeOpt(UI_OPT_CLOCK_DATE);
+    float row = TextWidth(view.clock, 1.0f * k, true) + HomeClockIcons(0.0f, 0.0f, k, false);
+    *h = navH * k;
+    if (dateAt == 2 && view.dateShort != NULL)
+        row += S(14.0f) * k + TextWidth(view.dateShort, 0.8f * k, false);
+    *w = row;
+    if (dateAt == 1 && view.date != NULL)
+    {
+        const float dateW = TextWidth(view.date, HOME_CLOCK_DATE_SCALE * k, false);
+        if (dateW > *w)
+            *w = dateW;
+        // The date's line under the time, which sits at the row's middle.
+        const float under = LineHeight(1.0f * k) * 0.5f + LineHeight(HOME_CLOCK_DATE_SCALE * k) - navH * k * 0.5f;
+        if (under > 0.0f)
+            *h += under + S(8.0f) * k;
+    }
+    *w += pad * 2.0f;
+}
+
 static void HomePartSize(const HomePageView &view, const HomeLayout &L, int navCount, int part, float *w, float *h)
 {
     *w = 0.0f;
@@ -11406,11 +11574,7 @@ static void HomePartSize(const HomePageView &view, const HomeLayout &L, int navC
     case UI_HOME_PART_CLOCK:
         if (view.clock == NULL)
             break;
-        *w = TextWidth(view.clock, 1.0f, true);
-        if (HomeOpt(UI_OPT_CLOCK_BATTERY) && ControllerBatteryLevel() >= 0)
-            *w += S(BATTERY_ICON_GAP) + S(BATTERY_ICON_W);
-        if (HomeOpt(UI_OPT_CLOCK_HELPER) && HelperConnected())
-            *w += S(HELPER_ICON_GAP) + S(HELPER_ICON_W);
+        HomeClockSize(view, L.navH, w, h);
         break;
     case UI_HOME_PART_HINTS:
         *w = HomeHintsWidth();
@@ -11534,8 +11698,17 @@ static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, c
 
     const HomePartBox &clock = g_homeParts[UI_HOME_PART_CLOCK];
     if (!showToast && view.clock != NULL && clock.shown)
-        DrawClockIcons(clock.x + clock.w - TextWidth(view.clock, 1.0f, true), clock.cy,
-                       HomeOpt(UI_OPT_CLOCK_BATTERY) != 0, HomeOpt(UI_OPT_CLOCK_HELPER) != 0);
+    {
+        const float top = clock.cy - clock.h * 0.5f;
+        if (HomeOpt(UI_OPT_CLOCK_PLATE))
+        {
+            const float thin = clock.w < clock.h ? clock.w : clock.h;
+            FillRound(clock.x, top, clock.w, clock.h, UI_ROUNDED_CORNERS ? thin * 0.5f : 0.0f,
+                      plainLight ? COL_SURFACE : 0x59000000);
+        }
+        const HomeClockGeom g = HomeClockLayout(view, L.navH, clock.x, clock.w, top);
+        HomeClockIcons(g.iconsRight, g.timeMid, g.k, true);
+    }
 
     // The profile's picture, round or square, and the score's G disc.
     const HomePartBox &profile = g_homeParts[UI_HOME_PART_PROFILE];
@@ -11684,12 +11857,18 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
     const HomePartBox &clock = g_homeParts[UI_HOME_PART_CLOCK];
     if (!showToast && view.clock != NULL && clock.shown)
     {
-        const float right = clock.x + clock.w;
-        TextMid(right - TextWidth(view.clock, 1.0f, true), clock.cy, 1.0f, COL_TEXT, view.clock, 0, 0.0f, true);
+        const float right = clock.x + clock.w, top = clock.cy - clock.h * 0.5f;
+        const HomeClockGeom g = HomeClockLayout(view, L.navH, clock.x, clock.w, top);
+        TextMid(g.timeRight - TextWidth(view.clock, 1.0f * g.k, true), g.timeMid, 1.0f * g.k, COL_TEXT, view.clock, 0,
+                0.0f, true);
+        if (g.date != NULL)
+            TextMid(g.dateX, g.dateMid, (HomeOpt(UI_OPT_CLOCK_DATE) == 2 ? 0.8f : HOME_CLOCK_DATE_SCALE) * g.k,
+                    COL_TEXT2, g.date, g.dateAlign, 0.0f, false);
+        // Anything busy: under it - over it, at the bottom.
         if (clock.bottom)
-            NoteClockBox(right, clock.cy - LineHeight(1.0f) * 0.5f - S(28.0f));
+            NoteClockBox(right, top - S(28.0f));
         else
-            NoteClockBox(right, clock.cy + LineHeight(1.0f) * 0.5f);
+            NoteClockBox(right, top + clock.h);
     }
 
     const HomePartBox &pages = g_homeParts[UI_HOME_PART_PAGES];

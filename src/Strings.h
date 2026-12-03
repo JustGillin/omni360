@@ -93,6 +93,9 @@ bool       Clock24Hour(); // what the clock is now, after the setting and the la
 // The time as the header and Home show it: "9:41 PM" or "21:41".
 void FormatClock(char *out, size_t outSize, const SYSTEMTIME &time);
 
+// The date: "Wednesday, December 3", or shortened "Wed, Dec 3".
+void FormatDate(char *out, size_t outSize, const SYSTEMTIME &time, bool shortened);
+
 // Switches every Tr lookup to the language with this code; an unknown code,
 // or "en", is English. Returns the index now in use. Pointers Tr gave out
 // before stay valid - old tables are kept, not freed - so a worker thread
