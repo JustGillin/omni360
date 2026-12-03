@@ -201,7 +201,23 @@ enum UiHomeOpt
     UI_OPT_PROFILE_ACHIEVEMENTS, // achievements earned, on a line under the score: 0 hidden, 1 shown
     UI_OPT_PROFILE_GAMES,   // games played, on that line: likewise
     UI_OPT_PAGES_LABELS,    // 0 icons, 1 icons and names, 2 names
-    UI_OPT_PAGES_FOCUS,     // the focused one: 0 a ring, 1 a pill, 2 an underline
+    UI_OPT_PAGES_FOCUS,     // the focused one: 0 a ring, 1 a pill, 2 an underline, 3 bold text (the rest plain and dim)
+    UI_OPT_PAGES_LAYOUT,    // 0 a row, 1 a column
+    UI_OPT_PAGES_SIZE,      // 0 small, 1 medium, 2 large
+    UI_OPT_PAGES_PLATE,     // one plate behind them all: 0 none, 1 shown
+    // Which buttons there are, each 0 hidden, 1 shown - in the order they sit.
+    UI_OPT_PAGES_SHOW_HOME,
+    UI_OPT_PAGES_SHOW_GAMES,
+    UI_OPT_PAGES_SHOW_FAVOURITES,
+    UI_OPT_PAGES_SHOW_APPS,
+    UI_OPT_PAGES_SHOW_HOMEBREW,
+    UI_OPT_PAGES_SHOW_EMULATORS,
+    UI_OPT_PAGES_SHOW_STORE,
+    UI_OPT_PAGES_SHOW_QUEUE,
+    UI_OPT_PAGES_SHOW_STORAGE,
+    UI_OPT_PAGES_SHOW_THEMES,
+    UI_OPT_PAGES_SHOW_WALLPAPERS,
+    UI_OPT_PAGES_SHOW_SETTINGS,
     UI_OPT_CLOCK_HELPER,    // the PC helper's icon: 0 hidden, 1 shown
     UI_OPT_CLOCK_BATTERY,   // the controller's battery: likewise
     UI_OPT_HINTS_AB,        // A and B among them: 0 left out, 1 shown
@@ -444,6 +460,7 @@ void UiGetHomeLayout(UiHomeLayout *layout);
 // nothing to move to.
 bool UiHomePagesShown();
 bool UiHomePagesAtBottom();
+bool UiHomePagesColumn(); // the page buttons down a column, not along a row
 
 // Editing Home: every widget outlined, one picked out - and, while it's
 // being moved, held. The widgets are Home's parts, then the carousel.
@@ -754,7 +771,7 @@ struct UiHint
 // the moving; this only draws.
 
 #define HOME_RECENTS_MAX 8 // the favourites tile included; a 4:3 screen scrolls the last few
-#define HOME_NAV_MAX 8
+#define HOME_NAV_MAX 12 // UI_OPT_PAGES_SHOW_*
 
 enum HomeFocus
 {
@@ -796,6 +813,8 @@ struct HomeNavView
     const char *label;
     int page;   // a ShellPage, or -1 for something that isn't one
     int count;
+    int icon;   // a NavIconId; -1 for the page's own
+    int action; // main.cpp's: what A on it does
 };
 
 struct HomePageView

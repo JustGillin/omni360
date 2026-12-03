@@ -781,7 +781,7 @@ static const char *const kOptShown[] = { "Hidden", "Shown" };
 static const char *const kOptProfileLayout[] = { "Row", "Column" };
 static const char *const kOptPicture[] = { "Round", "Square" };
 static const char *const kOptPageLabels[] = { "Icons", "Icons and names", "Names" };
-static const char *const kOptPageFocus[] = { "Ring", "Pill", "Underline" };
+static const char *const kOptPageFocus[] = { "Ring", "Pill", "Underline", "Bold text" };
 static const char *const kOptSensors[] = { "CPU and GPU", "All four", "CPU" };
 static const char *const kOptUnits[] = { "Celsius", "Fahrenheit" };
 static const char *const kOptCover[] = { "Hidden", "Small", "Large" };
@@ -1048,7 +1048,22 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_ACHIEVEMENTS, "Achievements", "home-profile-achievements: ", kOptShown, 2 },
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_GAMES, "Games played", "home-profile-games: ", kOptShown, 2 },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_LABELS, "Buttons", "home-pages-buttons: ", kOptPageLabels, 3 },
-    { UI_HOME_PART_PAGES, UI_OPT_PAGES_FOCUS, "Focused button", "home-pages-focus: ", kOptPageFocus, 3 },
+    { UI_HOME_PART_PAGES, UI_OPT_PAGES_FOCUS, "Focused button", "home-pages-focus: ", kOptPageFocus, 4 },
+    { UI_HOME_PART_PAGES, UI_OPT_PAGES_LAYOUT, "Layout", "home-pages-layout: ", kOptProfileLayout, 2 },
+    { UI_HOME_PART_PAGES, UI_OPT_PAGES_SIZE, "Size", "home-pages-size: ", kOptImageSize, 3 },
+    { UI_HOME_PART_PAGES, UI_OPT_PAGES_PLATE, "Background", "home-pages-background: ", kOptShown, 2 },
+    { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_HOME, "Home", "home-pages-home: ", kOptShown, 2 },
+    { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_GAMES, "Games + Apps", "home-pages-games: ", kOptShown, 2 },
+    { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_FAVOURITES, "Favourites", "home-pages-favourites: ", kOptShown, 2 },
+    { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_APPS, "Apps", "home-pages-apps: ", kOptShown, 2 },
+    { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_HOMEBREW, "Homebrew", "home-pages-homebrew: ", kOptShown, 2 },
+    { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_EMULATORS, "Emulators", "home-pages-emulators: ", kOptShown, 2 },
+    { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_STORE, "Store", "home-pages-store: ", kOptShown, 2 },
+    { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_QUEUE, "Queue", "home-pages-queue: ", kOptShown, 2 },
+    { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_STORAGE, "Storage", "home-pages-storage: ", kOptShown, 2 },
+    { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_THEMES, "Themes", "home-pages-themes: ", kOptShown, 2 },
+    { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_WALLPAPERS, "Wallpapers", "home-pages-wallpapers: ", kOptShown, 2 },
+    { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_SETTINGS, "Settings", "home-pages-settings: ", kOptShown, 2 },
     { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_HELPER, "PC helper icon", "home-clock-helper: ", kOptShown, 2 },
     { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_BATTERY, "Controller battery", "home-clock-battery: ", kOptShown, 2 },
     { UI_HOME_PART_HINTS, UI_OPT_HINTS_AB, "A and B", "home-hints-ab: ", kOptShown, 2 },
@@ -7104,6 +7119,8 @@ static void PublishEdit()
             TunerToggle(rows[k], def.label, value != 0);
         else
             TunerText(rows[k], def.label, def.choices[value]);
+        if (def.opt == UI_OPT_PAGES_SHOW_HOME)
+            rows[k].section = "Buttons shown";
     }
     int extra = 0;
     if (g_editPanel == UI_HOME_PART_IMAGE)
@@ -15293,6 +15310,12 @@ static void EnterStoragePage(Shell &shell, const Library &lib, const char *games
 static void LeaveStoragePage(Shell &shell)
 {
     shell.filesOpen = false;
+    if (!shell.storageFromRing && shell.storageReturn == SHELL_PAGE_HOME)
+    {
+        // Opened from a tile or a page button on Home: back to it.
+        EnterPage(shell, SHELL_PAGE_HOME, false);
+        return;
+    }
     if (!shell.storageFromRing)
     {
         shell.page = SHELL_PAGE_SETTINGS;
@@ -15994,22 +16017,47 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
     view.disc = shell.disc.state;
     view.discName = shell.discName;
 
-    // The four places Home goes. Apps, Homebrew and Emulators aren't here:
-    // they sit in the Games page's own sidebar, beside the games, which is
-    // why that one reads "Games + Apps".
-    static const ShellPage kHomeNavPages[] = { SHELL_PAGE_HOME, SHELL_PAGE_LIBRARY, SHELL_PAGE_STORE, SHELL_PAGE_QUEUE,
-                                               SHELL_PAGE_SETTINGS };
-    const int queued = PendingDownloadCount() + PendingDiscJobCount() + PendingGameJobCount() + PendingFileJobCount();
-    for (int i = 0; i < (int)(sizeof(kHomeNavPages) / sizeof(kHomeNavPages[0])) && view.navCount < HOME_NAV_MAX;
-         ++i)
+    // The page buttons, those the widget shows: Home, Games + Apps, Store,
+    // Queue and Settings at first; Favourites, Apps, Homebrew, Emulators,
+    // Storage, Themes and Wallpapers to add - each what the icon tile of
+    // that name opens.
+    struct NavButtonDef
     {
-        const ShellPage p = kHomeNavPages[i];
+        int opt;
+        int action;      // TILE_GO_*, or -1 for Home itself
+        ShellPage page;  // what it's the page of, for its icon and "you're here"; Home for none
+        StringId name;
+    };
+    static const NavButtonDef kNavButtons[HOME_NAV_MAX] = {
+        { UI_OPT_PAGES_SHOW_HOME, -1, SHELL_PAGE_HOME, STR_NAV_HOME },
+        { UI_OPT_PAGES_SHOW_GAMES, TILE_GO_GAMES, SHELL_PAGE_LIBRARY, STR_GAMES_AND_APPS },
+        { UI_OPT_PAGES_SHOW_FAVOURITES, TILE_GO_FAVOURITES, SHELL_PAGE_FAVOURITES, STR_NAV_FAVOURITES },
+        { UI_OPT_PAGES_SHOW_APPS, TILE_GO_APPS, SHELL_PAGE_APPS, STR_NAV_APPS },
+        { UI_OPT_PAGES_SHOW_HOMEBREW, TILE_GO_HOMEBREW, SHELL_PAGE_HOMEBREW, STR_NAV_HOMEBREW },
+        { UI_OPT_PAGES_SHOW_EMULATORS, TILE_GO_EMULATORS, SHELL_PAGE_EMULATORS, STR_NAV_EMULATORS },
+        { UI_OPT_PAGES_SHOW_STORE, TILE_GO_STORE, SHELL_PAGE_STORE, STR_NAV_STORE },
+        { UI_OPT_PAGES_SHOW_QUEUE, TILE_GO_QUEUE, SHELL_PAGE_QUEUE, STR_NAV_QUEUE },
+        { UI_OPT_PAGES_SHOW_STORAGE, TILE_GO_STORAGE, SHELL_PAGE_STORAGE, STR_STORAGE_TITLE },
+        { UI_OPT_PAGES_SHOW_THEMES, TILE_GO_THEMES, SHELL_PAGE_HOME, STR_THEMES },
+        { UI_OPT_PAGES_SHOW_WALLPAPERS, TILE_GO_WALLPAPERS, SHELL_PAGE_HOME, STR_WALLPAPERS },
+        { UI_OPT_PAGES_SHOW_SETTINGS, TILE_GO_SETTINGS, SHELL_PAGE_SETTINGS, STR_NAV_SETTINGS },
+    };
+    const int queued = PendingDownloadCount() + PendingDiscJobCount() + PendingGameJobCount() + PendingFileJobCount();
+    for (int i = 0; i < HOME_NAV_MAX && view.navCount < HOME_NAV_MAX; ++i)
+    {
+        const NavButtonDef &d = kNavButtons[i];
+        if (!lay.opt[d.opt])
+            continue;
         HomeNavView &item = view.nav[view.navCount++];
-        item.label = (p == SHELL_PAGE_LIBRARY) ? Tr(STR_GAMES_AND_APPS)
-                   : (p == SHELL_PAGE_HOME)    ? Tr(STR_NAV_HOME)
-                                               : ShellPageName(p);
-        item.page = p;
-        item.count = (p == SHELL_PAGE_QUEUE) ? queued : 0;
+        item.label = Tr(d.name);
+        item.action = d.action;
+        // Themes and Wallpapers open pickers, not pages: their own icons, and
+        // never "here".
+        item.page = d.action >= 0 && d.page == SHELL_PAGE_HOME ? -1 : d.page;
+        item.icon = d.action >= 0 ? kTileActions[d.action].icon : -1;
+        if (d.action == TILE_GO_FAVOURITES || d.action == TILE_GO_THEMES)
+            item.icon = UI_NAVICON_STAR;
+        item.count = (d.page == SHELL_PAGE_QUEUE) ? queued : 0;
     }
 
     // Eight tiles at most, the last of them Favorites when there are any.
@@ -17403,7 +17451,7 @@ static bool HomeTileAction(Shell &shell, const Library &lib, const char *gamesPa
                            const HomeRecentView &tile);
 
 // An icon tile's action: a page, Edit Home, the themes or the wallpapers.
-static void RunTileAction(Shell &shell, int action, int tile)
+static void RunTileAction(Shell &shell, const Library &lib, const char *gamesPath, int action, int tile)
 {
     static const ShellPage kPages[TILE_GO_COUNT] = { SHELL_PAGE_HOME,      SHELL_PAGE_LIBRARY, SHELL_PAGE_FAVOURITES,
                                                      SHELL_PAGE_APPS,      SHELL_PAGE_HOMEBREW, SHELL_PAGE_EMULATORS,
@@ -17421,6 +17469,11 @@ static void RunTileAction(Shell &shell, int action, int tile)
     case TILE_GO_WALLPAPERS:
         RunWallpaperPicker();
         ResyncUiInput();
+        return;
+    case TILE_GO_STORAGE:
+        // Measured on the way in, as from Settings; B comes back to Home.
+        shell.homeReturnTile = tile;
+        EnterStoragePage(shell, lib, gamesPath, SHELL_PAGE_HOME, false);
         return;
     default:
         if (action > 0 && action < TILE_GO_COUNT && kPages[action] != SHELL_PAGE_HOME)
@@ -17446,7 +17499,7 @@ static bool HomeTileWidgetAction(Shell &shell, const Library &lib, const char *g
     {
         if (!(pressed & XINPUT_GAMEPAD_A))
             return false;
-        RunTileAction(shell, tile.action, t);
+        RunTileAction(shell, lib, gamesPath, tile.action, t);
         return true;
     }
     if (tile.kind == UI_TILE_KIND_FAVOURITES)
@@ -20957,6 +21010,8 @@ int main()
             const WORD toPages = UiHomePagesAtBottom() ? XINPUT_GAMEPAD_DPAD_DOWN : XINPUT_GAMEPAD_DPAD_UP;
             const WORD toGames = UiHomePagesAtBottom() ? XINPUT_GAMEPAD_DPAD_UP : XINPUT_GAMEPAD_DPAD_DOWN;
 
+            if (shell.homeFocus == HOME_FOCUS_NAV && home.navCount == 0 && home.recentCount > 0)
+                shell.homeFocus = HOME_FOCUS_RECENTS; // every page button switched off
             if (shell.homeNavFocus > home.navCount - 1)
                 shell.homeNavFocus = home.navCount - 1;
             if (shell.homeNavFocus < 0)
@@ -21000,7 +21055,15 @@ int main()
             else if (shell.homeFocus == HOME_FOCUS_NAV)
             {
                 // Off the row's ends, and down off it, to whatever's nearest.
-                if ((input.nav == toGames || input.nav == toPages ||
+                // A column goes by place every way: up and down it, and off
+                // its sides.
+                if (UiHomePagesColumn() && input.nav != 0)
+                {
+                    if (!MoveHomeFocus(shell, home, input.nav) && input.nav == toGames && home.recentCount > 0 &&
+                        !homeLay.carouselHidden)
+                        shell.homeFocus = HOME_FOCUS_RECENTS;
+                }
+                else if ((input.nav == toGames || input.nav == toPages ||
                      (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && shell.homeNavFocus == 0) ||
                      (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT && shell.homeNavFocus + 1 >= home.navCount)) &&
                     MoveHomeFocus(shell, home, input.nav))
@@ -21017,15 +21080,19 @@ int main()
                     // sidebar (Games and the Queue have it) rather than on
                     // the page would be a stop on the way to nowhere.
                     // Home's own button: you're here - down to the games.
-                    if (home.nav[shell.homeNavFocus].page == SHELL_PAGE_HOME)
+                    const HomeNavView &button = home.nav[shell.homeNavFocus];
+                    if (button.action < 0)
                     {
                         if (home.recentCount > 0)
                             shell.homeFocus = HOME_FOCUS_RECENTS;
                     }
                     else
                     {
-                        EnterPage(shell, (ShellPage)home.nav[shell.homeNavFocus].page, false);
-                        shell.homeReturnToNav = true;
+                        // What the icon tile of its name opens - a page, or a
+                        // picker that comes back here.
+                        RunTileAction(shell, lib, gamesPath, button.action, -1);
+                        if (shell.page != SHELL_PAGE_HOME)
+                            shell.homeReturnToNav = true;
                     }
                 }
                 else if (pressed & XINPUT_GAMEPAD_B)

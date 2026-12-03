@@ -1913,6 +1913,10 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     layout->opt[UI_OPT_STORAGE_NAME] = 1;
     layout->opt[UI_OPT_PROFILE_NAME] = layout->opt[UI_OPT_PROFILE_SCORE] = 1;
     layout->opt[UI_OPT_PROFILE_SIZE] = 1;
+    layout->opt[UI_OPT_PAGES_SIZE] = 1;
+    layout->opt[UI_OPT_PAGES_SHOW_HOME] = layout->opt[UI_OPT_PAGES_SHOW_GAMES] = 1;
+    layout->opt[UI_OPT_PAGES_SHOW_STORE] = layout->opt[UI_OPT_PAGES_SHOW_QUEUE] = 1;
+    layout->opt[UI_OPT_PAGES_SHOW_SETTINGS] = 1;
     layout->opt[UI_OPT_CLOCK_HELPER] = layout->opt[UI_OPT_CLOCK_BATTERY] = 1;
     layout->opt[UI_OPT_HINTS_PLATE] = 1;
     layout->opt[UI_OPT_NAME_NAME] = layout->opt[UI_OPT_NAME_COUNT] = 1;
@@ -1997,6 +2001,11 @@ bool UiHomePagesShown()
 bool UiHomePagesAtBottom()
 {
     return HomeLayoutNow().y[UI_HOME_PART_PAGES] > 50.0f;
+}
+
+bool UiHomePagesColumn()
+{
+    return HomeLayoutNow().opt[UI_OPT_PAGES_LAYOUT] == 1;
 }
 
 void UiGetCarouselLook(UiCarouselLook *look)
@@ -9583,6 +9592,7 @@ int HomeRecentsAcross()
 struct HomeNavRect
 {
     float x, w;
+    float y, h;
 };
 
 // The nav row, centred across the page as a group: square buttons, all the
@@ -9601,6 +9611,8 @@ static int LayOutHomeNav(const HomePageView &view, float size, HomeNavRect *out)
     {
         out[i].x = x;
         out[i].w = size;
+        out[i].y = 0.0f;
+        out[i].h = size;
         x += size + gap;
     }
     return count;
@@ -10737,6 +10749,7 @@ struct HomePartBox
 static HomePartBox g_homeParts[UI_HOME_PART_COUNT];
 static float g_homeRoomTop = 0.0f, g_homeRoomBottom = 0.0f;
 static float g_homeNavX[HOME_NAV_MAX], g_homeNavW[HOME_NAV_MAX]; // each page button's left edge and width
+static float g_homeNavY[HOME_NAV_MAX], g_homeNavH[HOME_NAV_MAX]; // and its top and height
 static bool g_homeEdit = false;        // Home being edited
 
 // The hints' plate: from a little before the first badge to a little past
@@ -10766,17 +10779,54 @@ static int HomeOpt(int opt)
     return HomeLayoutNow().opt[opt];
 }
 
+// The page buttons' Size: how much bigger or smaller than the profile's
+// row height they are, and so their names and gaps with them.
+static float HomeNavScale()
+{
+    static const float kScales[3] = { 0.75f, 1.0f, 1.3f };
+    const int size = HomeOpt(UI_OPT_PAGES_SIZE);
+    return kScales[size < 0 || size > 2 ? 1 : size];
+}
+
+static bool HomeNavColumn()
+{
+    return HomeOpt(UI_OPT_PAGES_LAYOUT) == 1;
+}
+
+// Room round the buttons inside their plate, if they have one.
+static float HomeNavPad()
+{
+    return HomeOpt(UI_OPT_PAGES_PLATE) ? S(8.0f) * HomeNavScale() : 0.0f;
+}
+
 // A page button's width: round with an icon alone, a pill wide enough for
-// its name with one.
-static float HomeNavButtonW(const HomePageView &view, int b, float navH)
+// its name with one. size is the button's height.
+static float HomeNavButtonW(const HomePageView &view, int b, float size)
 {
     const int labels = HomeOpt(UI_OPT_PAGES_LABELS);
+    const float k = HomeNavScale();
     const char *label = view.nav[b].label != NULL ? view.nav[b].label : "";
     if (labels == 1)
-        return S(14.0f) + navH * 0.5f + S(8.0f) + TextWidth(label, HOME_NAV_LABEL, true) + S(18.0f);
+        return S(14.0f) * k + size * 0.5f + S(8.0f) * k + TextWidth(label, HOME_NAV_LABEL * k, true) + S(18.0f) * k;
     if (labels == 2)
-        return TextWidth(label, HOME_NAV_LABEL, true) + S(40.0f);
-    return navH;
+        return TextWidth(label, HOME_NAV_LABEL * k, true) + S(40.0f) * k;
+    return size;
+}
+
+// Every button's width: in a column, all as wide as the widest, so they
+// line up.
+static void HomeNavWidths(const HomePageView &view, int navCount, float size, float *widths)
+{
+    float widest = 0.0f;
+    for (int b = 0; b < navCount && b < HOME_NAV_MAX; ++b)
+    {
+        widths[b] = HomeNavButtonW(view, b, size);
+        if (widths[b] > widest)
+            widest = widths[b];
+    }
+    if (HomeNavColumn())
+        for (int b = 0; b < navCount && b < HOME_NAV_MAX; ++b)
+            widths[b] = widest;
 }
 
 // The profile's pieces: the picture, the gamertag, the gamerscore and a
@@ -11330,9 +11380,29 @@ static void HomePartSize(const HomePageView &view, const HomeLayout &L, int navC
         HomeProfileSize(view, L.navH, w, h);
         break;
     case UI_HOME_PART_PAGES:
-        for (int b = 0; b < navCount && b < HOME_NAV_MAX; ++b)
-            *w += HomeNavButtonW(view, b, L.navH) + (b > 0 ? HOME_NAV_GAP : 0.0f);
+    {
+        // A row of buttons, or a column - with a plate's room round them.
+        const float size = L.navH * HomeNavScale(), gap = HOME_NAV_GAP * HomeNavScale(), pad = HomeNavPad();
+        float widths[HOME_NAV_MAX];
+        HomeNavWidths(view, navCount, size, widths);
+        const int n = navCount < HOME_NAV_MAX ? navCount : HOME_NAV_MAX;
+        if (n <= 0)
+            break;
+        if (HomeNavColumn())
+        {
+            *w = widths[0];
+            *h = n * size + (n - 1) * gap;
+        }
+        else
+        {
+            for (int b = 0; b < n; ++b)
+                *w += widths[b] + (b > 0 ? gap : 0.0f);
+            *h = size;
+        }
+        *w += pad * 2.0f;
+        *h += pad * 2.0f;
         break;
+    }
     case UI_HOME_PART_CLOCK:
         if (view.clock == NULL)
             break;
@@ -11411,37 +11481,52 @@ static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, c
     if (pages.shown)
     {
         const int labels = HomeOpt(UI_OPT_PAGES_LABELS), style = HomeOpt(UI_OPT_PAGES_FOCUS);
-        const float navY = pages.cy - L.navH * 0.5f;
-        // Circles and pills: the radius is half the button, in real pixels.
-        const float navR = UI_ROUNDED_CORNERS ? L.navH * 0.5f : 0.0f;
+        const bool plate = HomeOpt(UI_OPT_PAGES_PLATE) != 0;
+        const float k = HomeNavScale();
+        // One plate behind them all, as the Series groups its own: round
+        // at the ends, along a row or down a column.
+        if (plate && navCount > 0)
+        {
+            const float top = pages.cy - pages.h * 0.5f;
+            const float thin = pages.w < pages.h ? pages.w : pages.h;
+            FillRound(pages.x, top, pages.w, pages.h, UI_ROUNDED_CORNERS ? thin * 0.5f : 0.0f,
+                      plainLight ? COL_SURFACE : 0x59000000);
+        }
         for (int i = 0; i < navCount; ++i)
         {
             const bool on = navFocused && i == navFocus;
+            const float navY = nav[i].y, navH = nav[i].h;
+            // Circles and pills: the radius is half the button, in real pixels.
+            const float navR = UI_ROUNDED_CORNERS ? navH * 0.5f : 0.0f;
             if (style == 0)
             {
-                FillRound(nav[i].x, navY, nav[i].w, L.navH, navR,
-                          on ? COL_SURFACE_HI : (plainLight ? COL_SURFACE : 0x59000000));
+                // On a plate, only the focused one has a back of its own.
+                if (on || !plate)
+                    FillRound(nav[i].x, navY, nav[i].w, navH, navR,
+                              on ? COL_SURFACE_HI : (plainLight ? COL_SURFACE : 0x59000000));
                 if (on)
-                    FocusRing(nav[i].x, navY, nav[i].w, L.navH, navR);
+                    FocusRing(nav[i].x, navY, nav[i].w, navH, navR);
             }
             else if (style == 1 && on)
-                FillRound(nav[i].x, navY, nav[i].w, L.navH, navR, COL_FOCUS);
+                FillRound(nav[i].x, navY, nav[i].w, navH, navR, COL_FOCUS);
             else if (style == 2 && on)
-                FillRound(nav[i].x + S(10.0f), navY + L.navH - S(5.0f), nav[i].w - S(20.0f), S(3.0f), S(1.5f),
-                          COL_FOCUS);
+                FillRound(nav[i].x + S(10.0f) * k, navY + navH - S(5.0f) * k, nav[i].w - S(20.0f) * k, S(3.0f) * k,
+                          S(1.5f) * k, COL_FOCUS);
             if (labels != 2)
             {
-                const float cx = labels == 0 ? nav[i].x + nav[i].w * 0.5f : nav[i].x + S(14.0f) + L.navH * 0.25f;
-                const bool here = view.nav[i].page == SHELL_PAGE_HOME; // the page this is
+                const float cx = labels == 0 ? nav[i].x + nav[i].w * 0.5f : nav[i].x + S(14.0f) * k + navH * 0.25f;
+                // In Bold text only the focused one is lit - and a little larger.
+                const bool here = style != 3 && view.nav[i].page == SHELL_PAGE_HOME; // the page this is
                 const D3DCOLOR ink = (style == 1 && on) ? 0xFF000000 : ((on || here) ? COL_TEXT : COL_TEXT2);
-                DrawNavIcon(NavIconForPage(view.nav[i].page), cx, navY + L.navH * 0.5f,
-                            L.navH * (labels == 0 ? 0.52f : 0.42f), ink);
+                const int icon = view.nav[i].icon >= 0 ? view.nav[i].icon : NavIconForPage(view.nav[i].page);
+                const float grow = (style == 3 && on) ? 1.15f : 1.0f;
+                DrawNavIcon(icon, cx, navY + navH * 0.5f, navH * (labels == 0 ? 0.52f : 0.42f) * grow, ink);
             }
             // The queue's count, on the rim at the top right.
             if (view.nav[i].count > 0)
             {
                 float px, py, pw, ph;
-                HomeNavPill(nav[i], navY, L.navH, view.nav[i].count, &px, &py, &pw, &ph);
+                HomeNavPill(nav[i], navY, navH, view.nav[i].count, &px, &py, &pw, &ph);
                 FillRound(px, py, pw, ph, ph * 0.5f, COL_GREEN);
             }
         }
@@ -11611,42 +11696,60 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
     if (pages.shown)
     {
         const int labels = HomeOpt(UI_OPT_PAGES_LABELS), style = HomeOpt(UI_OPT_PAGES_FOCUS);
-        const float navY = pages.cy - L.navH * 0.5f;
+        const float k = HomeNavScale();
         for (int i = 0; i < navCount; ++i)
         {
             const bool on = navFocused && i == navFocus;
+            const float navY = nav[i].y, navH = nav[i].h, mid = navY + navH * 0.5f;
             if (labels != 0 && view.nav[i].label != NULL)
             {
-                const bool here = view.nav[i].page == SHELL_PAGE_HOME;
+                // Bold text: the focused name bold and bright, the rest plain
+                // and dim.
+                const bool here = style != 3 && view.nav[i].page == SHELL_PAGE_HOME;
                 const D3DCOLOR ink = (style == 1 && on) ? 0xFF000000 : ((on || here) ? COL_TEXT : COL_TEXT2);
+                const bool bold = style != 3 || on;
                 if (labels == 1)
-                    TextMid(nav[i].x + S(14.0f) + L.navH * 0.5f + S(8.0f), pages.cy, HOME_NAV_LABEL, ink,
-                            view.nav[i].label, 0, 0.0f, true);
+                    TextMid(nav[i].x + S(14.0f) * k + navH * 0.5f + S(8.0f) * k, mid, HOME_NAV_LABEL * k, ink,
+                            view.nav[i].label, 0, 0.0f, bold);
                 else
-                    TextMid(nav[i].x + nav[i].w * 0.5f, pages.cy, HOME_NAV_LABEL, ink, view.nav[i].label,
-                            ATGFONT_CENTER_X, 0.0f, true);
+                    TextMid(nav[i].x + nav[i].w * 0.5f, mid, HOME_NAV_LABEL * k, ink, view.nav[i].label,
+                            ATGFONT_CENTER_X, 0.0f, bold);
             }
             if (view.nav[i].count > 0)
             {
                 float px, py, pw, ph;
-                HomeNavPill(nav[i], navY, L.navH, view.nav[i].count, &px, &py, &pw, &ph);
+                HomeNavPill(nav[i], navY, navH, view.nav[i].count, &px, &py, &pw, &ph);
                 char count[8];
                 _snprintf(count, sizeof(count), "%d", view.nav[i].count > 99 ? 99 : view.nav[i].count);
                 count[sizeof(count) - 1] = '\0';
                 TextMid(px + pw * 0.5f, py + ph * 0.5f, 0.62f, COL_ON_ACCENT, count, ATGFONT_CENTER_X, 0.0f, true);
             }
         }
-        // Icons alone don't say which page is which: the focused one's name,
-        // under it - over it, at the bottom - while the row has focus.
+        // Icons alone don't say which page is which: the focused one's name
+        // while they have focus - under the row (over it, at the bottom), or
+        // beside the column, on the side toward the middle.
         if (labels == 0 && navFocused && navCount > 0)
         {
-            const float labelX = nav[navFocus].x + nav[navFocus].w * 0.5f;
-            const float labelY = pages.bottom ? navY - S(16.0f) : navY + L.navH + S(16.0f);
+            const HomeNavRect &f = nav[navFocus];
+            float labelX, labelY;
+            DWORD align = ATGFONT_CENTER_X;
+            if (HomeNavColumn())
+            {
+                labelY = f.y + f.h * 0.5f;
+                const bool leftSide = pages.x + pages.w * 0.5f < g_M.screenW * 0.5f;
+                const float edge = pages.x + (leftSide ? pages.w : 0.0f);
+                labelX = leftSide ? edge + S(14.0f) : edge - S(14.0f);
+                align = leftSide ? 0 : ATGFONT_RIGHT;
+            }
+            else
+            {
+                labelX = f.x + f.w * 0.5f;
+                labelY = pages.bottom ? pages.cy - pages.h * 0.5f - S(16.0f) : pages.cy + pages.h * 0.5f + S(16.0f);
+            }
             if (!plainLight)
                 TextMid(labelX + S(2.0f), labelY + S(2.0f), 0.72f, FocusBright(0xCC000000), view.nav[navFocus].label,
-                        ATGFONT_CENTER_X, 0.0f, true);
-            TextMid(labelX, labelY, 0.72f, FocusBright(COL_TEXT), view.nav[navFocus].label, ATGFONT_CENTER_X, 0.0f,
-                    true);
+                        align, 0.0f, true);
+            TextMid(labelX, labelY, 0.72f, FocusBright(COL_TEXT), view.nav[navFocus].label, align, 0.0f, true);
         }
     }
 
@@ -12154,13 +12257,26 @@ static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int n
         }
     }
 
-    // The page buttons along their row.
-    float navX = g_homeParts[UI_HOME_PART_PAGES].x;
-    for (int b = 0; b < navCount && b < HOME_NAV_MAX; ++b)
+    // The page buttons along their row, or down their column.
     {
-        g_homeNavW[b] = HomeNavButtonW(view, b, L.navH);
-        g_homeNavX[b] = navX;
-        navX += g_homeNavW[b] + HOME_NAV_GAP;
+        const HomePartBox &pb = g_homeParts[UI_HOME_PART_PAGES];
+        const float size = L.navH * HomeNavScale(), gap = HOME_NAV_GAP * HomeNavScale(), pad = HomeNavPad();
+        float widths[HOME_NAV_MAX];
+        HomeNavWidths(view, navCount, size, widths);
+        float navX = pb.x + pad, navY = pb.cy - pb.h * 0.5f + pad;
+        for (int b = 0; b < navCount && b < HOME_NAV_MAX; ++b)
+        {
+            g_homeNavW[b] = widths[b];
+            g_homeNavH[b] = size;
+            g_homeNavX[b] = navX;
+            g_homeNavY[b] = navY;
+            if (HomeNavColumn())
+                navY += size + gap;
+            else
+                navX += widths[b] + gap;
+        }
+        for (int b = navCount; b < HOME_NAV_MAX; ++b)
+            g_homeNavW[b] = 0.0f;
     }
 
     // The carousel has the room between what's near the top and what's
@@ -13115,8 +13231,8 @@ bool UiHomeNavRect(int button, float *x, float *y, float *w, float *h)
         return false;
     *x = g_homeNavX[button];
     *w = g_homeNavW[button];
-    *h = b.h;
-    *y = b.cy - b.h * 0.5f;
+    *h = g_homeNavH[button];
+    *y = g_homeNavY[button];
     return true;
 }
 
@@ -13559,6 +13675,8 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     {
         nav[i].x = g_homeNavX[i];
         nav[i].w = g_homeNavW[i];
+        nav[i].y = g_homeNavY[i];
+        nav[i].h = g_homeNavH[i];
     }
 
     // --- Pass 1: quads ---
