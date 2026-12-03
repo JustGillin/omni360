@@ -1,0 +1,132 @@
+# Making a theme
+
+A theme is a whole look for Omni360: colours, Home's carousel and widgets,
+background, wallpapers, fonts, sounds, controller buttons and page icons. It
+is one folder in `game:\Themes` (over FTP, `/Game/Themes`). Personalize >
+Theme lists every folder there that has a `theme.txt`.
+
+The easiest start is to build the look on the console in Edit Home, then
+choose **Save as a theme** when you leave. That writes the folder for you;
+add more wallpapers, fonts or sounds to it afterwards.
+
+## The folder
+
+```
+Themes\Gears of War\
+  theme.txt               the manifest (below)
+  preview.jpg             the picture the Themes page shows (or .png), 16:9 -
+                          without one it shows the theme's wallpaper
+  Wallpapers\  Ashes.jpg  Embers.png ...
+  Fonts\       BlackOpsOne-Regular.ttf  BlackOpsOne-Bold.ttf ...
+  Sounds\      Gears\  move.wav select.wav back.wav page.wav ...
+               Quiet\  move.wav ...
+  Buttons\     Gunmetal.png ...
+  Icons\       Cogs.png ...
+  Images\      Cog.png ...
+```
+
+Every folder can hold as many as you like. `theme.txt` says which one the
+theme **starts with**; the others are alternates people can switch to:
+
+| Folder | Holds | Switch in |
+| --- | --- | --- |
+| `Wallpapers\` | PNG or JPEG, ideally 1280x720 or 1920x1080 | Personalize > Wallpaper, **Theme** tab |
+| `Fonts\` | TrueType `.ttf`. A bold is found by name beside the regular: `Name-Regular.ttf` + `Name-Bold.ttf` or `Name-SemiBold.ttf`. Without one, the regular is used for bold too. | Edit Home > Style > Font |
+| `Sounds\<set>\` | one folder per sound set, WAV files named below | Edit Home > Style > Sounds |
+| `Buttons\` | a 256x256 PNG laid out like the built-in button atlas (`tools/make_skin_sample.py` makes a template) | Edit Home > Style > Controller buttons |
+| `Icons\` | a 256x512 PNG laid out like the built-in page icons | Edit Home > Style > Page icons |
+| `Images\` | PNG or JPEG for the Image widget, up to 512 px a side | Edit Home > Image widget |
+
+Alternates show as "Name (Theme)" in those lists. Nothing is copied out of
+the folder when a theme is used, so deleting the folder removes everything.
+
+### Sounds
+
+A sound set is a folder of 16-bit PCM WAV files (mono or stereo, any rate,
+keep them short). Only the files you include are used:
+
+| File | When it plays | Without the file |
+| --- | --- | --- |
+| `move.wav` | focus moves | the built-in tick |
+| `select.wav` | A | the built-in sound |
+| `back.wav` | B | the built-in sound |
+| `page.wav` | moving to another page | `move.wav` |
+| `open.wav` | a dialog or list opens | nothing |
+| `toast.wav` | a notice appears | nothing |
+| `error.wav` | a notice that something went wrong | `toast.wav` |
+| `startup.wav` | Omni360 has started | nothing |
+
+## theme.txt
+
+Plain text, one `key: value` per line. Lines starting with `#` are comments.
+
+```
+format: 2
+name: Gears of War
+author: YourGamertag
+version: 1.2
+description: Gunmetal and embers.
+
+wallpaper: Ashes.jpg
+font: BlackOpsOne-Regular.ttf
+home-sounds: Gears
+home-buttons: Gunmetal.png
+home-icons: Cogs.png
+home-image-file: Cog.png
+
+theme: series
+accent: red
+...
+```
+
+- `format` - the layout version of the theme folder (this page describes 2).
+  It is the only number Omni360 checks. A theme with a higher format still
+  loads in an older Omni360, which warns that some of it may not show.
+- `name`, `author`, `version`, `description` - shown on the Themes page
+  (Personalize > Theme) beside the preview. `version` is yours: any text,
+  for telling your releases apart.
+
+The Themes page also deletes a theme (X): its whole folder. Omni360's own
+themes and the one in use can't be deleted.
+- `wallpaper`, `font`, `home-sounds`, `home-buttons`, `home-icons`,
+  `home-image-file` - what the theme starts with, by file (or sound set
+  folder) name inside its own folders. `font` can also be a built-in font:
+  `selawik`, `open-sans`, `space-grotesk`, `barlow`, `titillium-web`,
+  `chakra-petch`. Buttons and icons can be a built-in style instead: `flat`,
+  `jewel`, `original-xbox` (buttons) and `outline`, `filled`,
+  `original-xbox` (icons). Sounds can be `soft`, `click` or `classic`.
+- Everything else is the look as Edit Home saves it to `settings.txt`
+  (`theme`, `accent`, `colors-*`, `carousel-*`, `home-*`). The easiest way
+  to get these right is to save from Edit Home and edit the result.
+
+Unknown lines are ignored, and anything left out falls back to the default,
+so a theme keeps working as Omni360 adds settings.
+
+### Controller buttons without an image
+
+Instead of a `Buttons\` PNG, a theme can describe its buttons and Omni360
+draws them (Edit Home > Style > Controller buttons > Custom):
+
+```
+home-buttons: design
+home-button-shape: diamond          circle, rounded, square, diamond, oval
+home-button-colours: classic        classic, accent, one, own
+home-button-colour: 210,70,80       with "one": hue, colourfulness, brightness
+home-button-hues: 100,2,212,46      with "own": A, B, X and Y's hues
+home-button-fill: glossy            solid, gradient, glossy, outline
+home-button-border: thin            none, thin, thick
+home-button-border-colour: white    darker, white, black, letter
+home-button-letter: white           white, dark, black, colour
+home-button-effect: glow            none, shadow, glow
+home-button-others: colour          grey, colour (LB, RB, triggers, Start, Back)
+```
+
+Anything left out takes the default: circle, classic, solid, no border,
+white letters, no effect, grey others.
+
+## Older themes (format 1)
+
+Themes saved before format 2 have no `format:` line. They kept their font,
+wallpaper and Image widget picture loose at the top of the folder, not in
+`Fonts\`, `Wallpapers\` and `Images\`. Omni360 still finds them there, so
+nothing needs moving. Saving the look as a theme again writes format 2.

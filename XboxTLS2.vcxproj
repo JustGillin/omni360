@@ -394,6 +394,8 @@
     <ClInclude Include="src\StoreCatalog.h" />
     <ClInclude Include="src\StoreArt.h" />
     <ClInclude Include="src\Wallpapers.h" />
+    <ClInclude Include="src\ButtonDesign.h" />
+    <ClInclude Include="src\ButtonGlyphs.h" />
     <ClInclude Include="src\UpdateCheck.h" />
     <ClInclude Include="src\UpdateKey.h" />
     <ClInclude Include="src\StoreTitles.h" />
@@ -510,6 +512,7 @@
     <ClCompile Include="src\StoreCatalog.cpp" />
     <ClCompile Include="src\StoreArt.cpp" />
     <ClCompile Include="src\Wallpapers.cpp" />
+    <ClCompile Include="src\ButtonDesign.cpp" />
     <ClCompile Include="src\UpdateCheck.cpp" />
     <ClCompile Include="src\InflateSource.cpp" />
     <ClCompile Include="src\DownloadQueue.cpp" />

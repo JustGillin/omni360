@@ -156,7 +156,7 @@ static const Tap kClassicSelect[] = { { 520.0f, 780.0f, 10.0f, 60.0f, 0.24f, 24.
                                       { 780.0f, 1040.0f, 10.0f, 90.0f, 0.18f, 40.0f, 0.0f, 50.0f, 3.0f, 0.3f } };
 static const Tap kClassicBack[] = { { 520.0f, 330.0f, 30.0f, 160.0f, 0.4f, 60.0f, 0.0f, 0.0f, 3.0f, 0.35f } };
 
-static const SoundDef kSets[UI_SOUND_SET_COUNT][UI_SOUND_COUNT] = {
+static const SoundDef kSets[UI_SOUND_SET_COUNT][UI_SOUND_BUILT_IN_COUNT] = {
     { { kSoftMove, 1 }, { kSoftSelect, 1 }, { kSoftBack, 2 } },
     { { kClickMove, 1 }, { kClickSelect, 2 }, { kClickBack, 2 } },
     { { kClassicMove, 1 }, { kClassicSelect, 2 }, { kClassicBack, 1 } },
@@ -276,7 +276,8 @@ static void VoiceFor(Clip &clip, const WAVEFORMATEX &format)
 // read - the last ones let go.
 static void MakeSoundSet()
 {
-    static const char *const kFiles[UI_SOUND_COUNT] = { "move.wav", "select.wav", "back.wav" };
+    static const char *const kFiles[UI_SOUND_COUNT] = { "move.wav",  "select.wav", "back.wav",   "page.wav",
+                                                        "open.wav",  "toast.wav",  "error.wav", "startup.wav" };
     for (int s = 0; s < UI_SOUND_COUNT; ++s)
     {
         if (g_clips[s].voice != NULL)
@@ -297,9 +298,10 @@ static void MakeSoundSet()
             if (g_clips[s].pcm == NULL)
                 SynthFormat(&format);
         }
-        if (g_clips[s].pcm == NULL)
+        if (g_clips[s].pcm == NULL && s < UI_SOUND_BUILT_IN_COUNT)
             g_clips[s].pcm = Synthesise(kSets[g_set][s], &g_clips[s].bytes);
-        VoiceFor(g_clips[s], format);
+        if (g_clips[s].pcm != NULL)
+            VoiceFor(g_clips[s], format);
     }
 }
 
@@ -354,6 +356,12 @@ void PlayUiSound(UiSound sound)
 {
     if (!g_started || !g_on || sound < 0 || sound >= UI_SOUND_COUNT)
         return;
+    // A sound the set has no file for: page as move, error as toast, the
+    // rest quiet.
+    if (g_clips[sound].pcm == NULL && sound == UI_SOUND_PAGE)
+        sound = UI_SOUND_MOVE;
+    if (g_clips[sound].pcm == NULL && sound == UI_SOUND_ERROR)
+        sound = UI_SOUND_TOAST;
     Clip &clip = g_clips[sound];
     if (clip.voice == NULL || clip.pcm == NULL)
         return;

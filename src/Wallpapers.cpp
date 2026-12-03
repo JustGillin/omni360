@@ -889,7 +889,7 @@ bool UseOwnBackground(const char *name)
     return UseWallpaperFile(path, title);
 }
 
-bool CopyHomeWallpaper(const char *folder, char *fileName, size_t size)
+bool CopyHomeWallpaper(const char *folder, const char *name, char *fileName, size_t size)
 {
     for (int i = 0; i < 2; ++i)
     {
@@ -898,7 +898,7 @@ bool CopyHomeWallpaper(const char *folder, char *fileName, size_t size)
         unsigned char *bytes = ReadWholeFile(from, FULL_MAX_BYTES, &length);
         if (bytes == NULL)
             continue;
-        _snprintf(fileName, size, "wallpaper.%s", i == 0 ? "jpg" : "png");
+        _snprintf(fileName, size, "%s.%s", name, i == 0 ? "jpg" : "png");
         fileName[size - 1] = '\0';
         char to[200];
         _snprintf(to, sizeof(to), "%s\\%s", folder, fileName);

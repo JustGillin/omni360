@@ -100,9 +100,9 @@ int ListOwnBackgrounds(char (*names)[OWN_BACKGROUND_NAME], int max);
 bool UseOwnBackground(const char *name);
 // Any picture, by its path, as Home's wallpaper, with a title to show.
 bool UseWallpaperFile(const char *path, const char *title);
-// Home's wallpaper copied into folder, as wallpaper.jpg or .png - that name
-// in fileName. False if there's none.
-bool CopyHomeWallpaper(const char *folder, char *fileName, size_t size);
+// Home's wallpaper copied into folder, as <name>.jpg or .png - that file's
+// name in fileName. False if there's none.
+bool CopyHomeWallpaper(const char *folder, const char *name, char *fileName, size_t size);
 
 // Your own images are in the list as WALLPAPER_YOURS, after xbox.com's. The
 // folder's looked in again when the picker opens: true if what's in it

@@ -11,6 +11,14 @@ enum UiSound
     UI_SOUND_MOVE,
     UI_SOUND_SELECT,
     UI_SOUND_BACK,
+    UI_SOUND_BUILT_IN_COUNT, // the sets make these three; the rest are files only
+    // A sound set's folder may also have these. Without its file, page
+    // plays move's sound and the rest stay quiet.
+    UI_SOUND_PAGE = UI_SOUND_BUILT_IN_COUNT, // page.wav: to another page
+    UI_SOUND_OPEN,    // open.wav: a dialog or list opens
+    UI_SOUND_TOAST,   // toast.wav: a notice in the corner
+    UI_SOUND_ERROR,   // error.wav: a notice that something went wrong (toast.wav without it)
+    UI_SOUND_STARTUP, // startup.wav: Omni360 has started
     UI_SOUND_COUNT
 };
 
@@ -35,8 +43,9 @@ enum UiSoundSet
 void SetUiSoundSet(int set);
 
 // Sounds of your own, over the set: a folder with move.wav, select.wav and
-// back.wav - 16-bit PCM, mono or stereo, any rate. A file that's missing or
-// can't be read keeps the set's sound. NULL or "" goes back to the set.
+// back.wav - and any of page, open, toast, error and startup.wav - 16-bit
+// PCM, mono or stereo, any rate. A file that's missing or can't be read
+// keeps the set's sound. NULL or "" goes back to the set.
 void SetUiSoundFolder(const char *folder);
 
 #endif

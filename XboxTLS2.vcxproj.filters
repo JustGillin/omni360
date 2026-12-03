@@ -187,6 +187,9 @@
     <ClCompile Include="src\StoreArt.cpp">
       <Filter>Source Files\Store</Filter>
     </ClCompile>
+    <ClCompile Include="src\ButtonDesign.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="src\Wallpapers.cpp">
       <Filter>Source Files\Store</Filter>
     </ClCompile>

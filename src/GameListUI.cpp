@@ -710,19 +710,42 @@ static D3DTexture *LoadAtlasFile(const char *path, int width, int height)
 static char g_buttonFile[128] = "", g_navIconFile[128] = "";
 
 // Where a file of yours is: "Name.png" in game:\<sub>, "Theme/Name.png" in
-// that theme's folder's <sub>.
+// that theme's folder's <sub> - or loose at the theme's top, where a format
+// 1 theme kept its pictures.
 static void ArtFilePath(const char *sub, const char *value, char *out, size_t size)
 {
     const char *slash = strchr(value, '/');
     if (slash != NULL)
+    {
         _snprintf(out, size, "game:\\Themes\\%.*s\\%s\\%s", (int)(slash - value), value, sub, slash + 1);
+        out[size - 1] = '\0';
+        if (GetFileAttributesA(out) == (DWORD)-1)
+            _snprintf(out, size, "game:\\Themes\\%.*s\\%s", (int)(slash - value), value, slash + 1);
+    }
     else
         _snprintf(out, size, "game:\\%s\\%s", sub, value);
     out[size - 1] = '\0';
 }
 
+// Buttons drawn from settings (ButtonDesign.cpp) in place of an atlas: the
+// design, and the accent it was drawn with.
+static bool g_buttonDesigned = false;
+static UiButtonDesign g_buttonDesign;
+static D3DCOLOR g_buttonDesignAccent = 0;
+
 static bool CreateButtonAtlas()
 {
+    if (g_buttonDesigned)
+    {
+        unsigned long *pixels = RenderButtonDesign(g_buttonDesign, g_buttonDesignAccent);
+        if (pixels != NULL)
+        {
+            g_pButtonAtlas = CreateTextureFromArgb(pixels, BUTTON_ATLAS_WIDTH, BUTTON_ATLAS_HEIGHT);
+            free(pixels);
+            if (g_pButtonAtlas != NULL)
+                return true;
+        }
+    }
     if (g_buttonFile[0] != '\0')
     {
         char path[260];
@@ -760,12 +783,14 @@ static void SetButtonArt(int style, const char *file)
     const char *want = file != NULL ? file : "";
     if (want[0] != '\0')
         style = BUTTON_STYLE_FLAT;
-    if (style == g_buttonStyle && strcmp(want, g_buttonFile) == 0)
+    if (!g_buttonDesigned && style == g_buttonStyle && strcmp(want, g_buttonFile) == 0)
         return;
 
     const int previous = g_buttonStyle;
+    const bool previousDesigned = g_buttonDesigned;
     char previousFile[128];
     strcpy(previousFile, g_buttonFile);
+    g_buttonDesigned = false;
     g_buttonStyle = style;
     _snprintf(g_buttonFile, sizeof(g_buttonFile), "%s", want);
     g_buttonFile[sizeof(g_buttonFile) - 1] = '\0';
@@ -782,7 +807,36 @@ static void SetButtonArt(int style, const char *file)
     }
 
     g_buttonStyle = previous;
+    g_buttonDesigned = previousDesigned;
     strcpy(g_buttonFile, previousFile);
+    g_pButtonAtlas = old;
+}
+
+// Buttons drawn from a design: laid out as the flat ones, or the Original
+// Xbox's for its wide ovals. Drawn again only when it or the accent changes.
+static void SetButtonDesign(const UiButtonDesign &design, D3DCOLOR accent)
+{
+    const int style = design.shape == UI_BTN_SHAPE_OVAL ? BUTTON_STYLE_OG : BUTTON_STYLE_FLAT;
+    if (g_buttonDesigned && style == g_buttonStyle && accent == g_buttonDesignAccent &&
+        memcmp(&design, &g_buttonDesign, sizeof(design)) == 0)
+        return;
+    g_buttonDesigned = true;
+    g_buttonDesign = design;
+    g_buttonDesignAccent = accent;
+    g_buttonStyle = style;
+    g_buttonFile[0] = '\0';
+    if (!g_Initialized)
+        return;
+    D3DTexture *old = g_pButtonAtlas;
+    g_pButtonAtlas = NULL;
+    const DWORD started = GetTickCount();
+    if (CreateButtonAtlas())
+    {
+        if (old != NULL)
+            old->Release();
+        dprintf("[ui] buttons drawn from the design in %lu ms\n", (unsigned long)(GetTickCount() - started));
+        return;
+    }
     g_pButtonAtlas = old;
 }
 
@@ -1545,7 +1599,11 @@ void UiResolveArtChoices(UiHomeLayout *layout)
 static void ApplyArtChoices()
 {
     const UiHomeLayout &lay = HomeLayoutNow();
-    SetButtonArt(lay.buttons > 0 ? lay.buttons - 1 : g_theme.p.buttonStyle, lay.buttonsFile);
+    if (lay.buttons == UI_BUTTONS_DESIGNED && lay.buttonsFile[0] == '\0')
+        SetButtonDesign(lay.buttonDesign, g_theme.accent);
+    else
+        SetButtonArt(lay.buttons > 0 && lay.buttons < UI_BUTTONS_DESIGNED ? lay.buttons - 1 : g_theme.p.buttonStyle,
+                     lay.buttonsFile);
     int icons = g_theme.p.buttonStyle == BUTTON_STYLE_JEWEL ? NAV_ICON_STYLE_FILLED
               : g_theme.p.buttonStyle == BUTTON_STYLE_OG    ? NAV_ICON_STYLE_OG
                                                             : NAV_ICON_STYLE_OUTLINE;
@@ -1824,6 +1882,7 @@ int UiHomeSnapAt(float x, float y)
 void UiHomeLayoutDefault(UiHomeLayout *layout)
 {
     memset(layout, 0, sizeof(*layout));
+    UiButtonDesignDefault(&layout->buttonDesign);
     layout->carouselRow = -1;
     layout->x[UI_HOME_PART_PROFILE] = 0.0f;
     layout->x[UI_HOME_PART_PAGES] = 50.0f;
@@ -1880,7 +1939,7 @@ void UiSetHomeLayout(const UiHomeLayout &layout)
     }
     g_homeLayout.padSide = Clampf(g_homeLayout.padSide, 0.0f, 300.0f);
     g_homeLayout.padEdge = Clampf(g_homeLayout.padEdge, 0.0f, 300.0f);
-    if (g_homeLayout.buttons < 0 || g_homeLayout.buttons > BUTTON_STYLE_COUNT) g_homeLayout.buttons = 0;
+    if (g_homeLayout.buttons < 0 || g_homeLayout.buttons > UI_BUTTONS_DESIGNED) g_homeLayout.buttons = 0;
     if (g_homeLayout.icons < 0 || g_homeLayout.icons > 3) g_homeLayout.icons = 0;
     if (g_homeLayout.sounds < 0 || g_homeLayout.sounds > UI_SOUND_SET_COUNT) g_homeLayout.sounds = 0;
     g_homeLayout.image[sizeof(g_homeLayout.image) - 1] = '\0';
@@ -3791,6 +3850,8 @@ static ShellToast g_toast = {false, 0, UI_TOAST_INFO, "", ""};
 
 void ShowShellToast(const char *heading, const char *message, UiToastTone tone)
 {
+    PlayUiSound(tone == UI_TOAST_ERROR ? UI_SOUND_ERROR : UI_SOUND_TOAST); // a theme's; quiet without
+
     g_toast.shown = true;
     g_toast.shownAt = GetTickCount();
     g_toast.tone = tone;
@@ -7470,6 +7531,7 @@ void ShowMessageUI(const char *heading, const char *message, const char *detailL
 {
     if (!g_Initialized)
         return;
+    PlayUiSound(UI_SOUND_OPEN);
 
     WORD prevButtons = CurrentButtons();
 
@@ -7757,6 +7819,7 @@ static int RunAlert(const char *heading, const char *message, const char *detail
         count = ALERT_MAX_BUTTONS;
     if (list)
         count = 0;
+    PlayUiSound(UI_SOUND_OPEN); // a theme's open.wav; quiet without one
 
     const bool hasMessage = (message != NULL && message[0] != '\0');
     const bool hasDetail = (detailLine != NULL && detailLine[0] != '\0');
@@ -10040,6 +10103,273 @@ void RenderWallpaperFrame(WallpaperPageView &view, const UiHint *hints, int hint
     EndFrame();
 }
 
+// ---------------------------------------------------------------------------
+// The Themes page
+// ---------------------------------------------------------------------------
+
+// The previews decoded so far, by path: a few, the oldest let go.
+#define THEME_PREVIEW_MAX 6
+struct ThemePreview
+{
+    char path[260];
+    D3DTexture *texture; // NULL for one that wouldn't load
+    float w, h;
+    unsigned long lastUsed;
+};
+static ThemePreview g_themePreviews[THEME_PREVIEW_MAX];
+static int g_themePreviewNow = -1; // the slot shown, or -1 for none
+static unsigned long g_themePreviewClock = 0;
+
+void UiForgetThemePreviews()
+{
+    for (int i = 0; i < THEME_PREVIEW_MAX; ++i)
+    {
+        if (g_themePreviews[i].texture != NULL)
+            g_themePreviews[i].texture->Release();
+        memset(&g_themePreviews[i], 0, sizeof(g_themePreviews[i]));
+    }
+    g_themePreviewNow = -1;
+}
+
+void UiSetThemePreview(const char *path)
+{
+    g_themePreviewNow = -1;
+    if (!g_Initialized || path == NULL || path[0] == '\0')
+        return;
+    ++g_themePreviewClock;
+    int slot = 0;
+    for (int i = 0; i < THEME_PREVIEW_MAX; ++i)
+    {
+        if (g_themePreviews[i].path[0] != '\0' && _stricmp(g_themePreviews[i].path, path) == 0)
+        {
+            g_themePreviews[i].lastUsed = g_themePreviewClock;
+            g_themePreviewNow = i;
+            return;
+        }
+        if (g_themePreviews[i].lastUsed < g_themePreviews[slot].lastUsed)
+            slot = i;
+    }
+    ThemePreview &p = g_themePreviews[slot];
+    if (p.texture != NULL)
+        p.texture->Release();
+    memset(&p, 0, sizeof(p));
+    strncpy(p.path, path, sizeof(p.path) - 1);
+    p.lastUsed = g_themePreviewClock;
+    g_themePreviewNow = slot;
+
+    FILE *f = fopen(path, "rb");
+    if (f == NULL)
+        return;
+    fseek(f, 0, SEEK_END);
+    const long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    unsigned char *bytes = (size > 0 && size < 8 * 1024 * 1024) ? (unsigned char *)malloc(size) : NULL;
+    const bool read = bytes != NULL && fread(bytes, 1, size, f) == (size_t)size;
+    fclose(f);
+    if (!read)
+    {
+        free(bytes);
+        return;
+    }
+    int w = 0, h = 0;
+    unsigned long *pixels = DecodeImageToArgb(bytes, (unsigned long)size, &w, &h);
+    free(bytes);
+    if (pixels == NULL)
+    {
+        dprintf("[themes] preview %s wouldn't decode (%s)\n", path, ImageDecodeError());
+        return;
+    }
+    // No wider than the panel needs.
+    if (w > 640)
+    {
+        const int sw = 640, sh = max(1, (int)(h * 640.0f / w + 0.5f));
+        unsigned long *scaled = (unsigned long *)malloc((size_t)sw * sh * sizeof(unsigned long));
+        if (scaled != NULL && ScaleArgb(pixels, w, h, 0.0f, 0.0f, (float)w, (float)h, sw, sh, scaled))
+        {
+            free(pixels);
+            pixels = scaled;
+            w = sw;
+            h = sh;
+        }
+        else if (scaled != NULL)
+            free(scaled);
+    }
+    p.texture = CreateTextureFromArgb(pixels, w, h);
+    free(pixels);
+    p.w = (float)w;
+    p.h = (float)h;
+    if (p.texture != NULL)
+        NoteArtArrived(p.texture);
+}
+
+struct ThemePageLayout
+{
+    float top, bottom, listX, listW, rowH, gap, panelX, panelW, previewH;
+    int rows;
+};
+
+static ThemePageLayout LayOutThemePage()
+{
+    ThemePageLayout L;
+    L.top = g_M.listYTitleOnly;
+    L.bottom = PageBottom();
+    L.gap = S(8.0f);
+    L.rowH = LineHeight(0.9f) + S(34.0f);
+    L.listX = g_M.contentX;
+    L.listW = g_M.contentW * 0.38f;
+    L.panelX = L.listX + L.listW + ScrollGutter() + S(40.0f);
+    L.panelW = g_M.contentX + g_M.contentW - L.panelX;
+    L.previewH = L.panelW * 9.0f / 16.0f;
+    L.rows = (int)((L.bottom - L.top + L.gap) / (L.rowH + L.gap));
+    if (L.rows < 1)
+        L.rows = 1;
+    return L;
+}
+
+void RenderThemePageFrame(ThemePageView &view, const UiHint *hints, int hintCount)
+{
+    if (!g_Initialized)
+        return;
+
+    const ThemePageLayout L = LayOutThemePage();
+    const int count = view.names != NULL && view.count > 0 ? view.count : 0;
+    if (view.selected < view.scroll)
+        view.scroll = view.selected;
+    if (view.selected >= view.scroll + L.rows)
+        view.scroll = view.selected - L.rows + 1;
+    if (view.scroll > count - L.rows) view.scroll = count - L.rows;
+    if (view.scroll < 0) view.scroll = 0;
+
+    BeginPageFrame();
+    const bool showToast = ToastVisibleThisFrame();
+    ButtonHint footer[MAX_FOOTER_HINTS];
+    const int footerCount = LayoutFooter(hints, hintCount, footer);
+    (void)footerCount;
+
+    // --- Pass 1: quads ---
+    DrawFrameBase(false);
+
+    const float tickD = S(24.0f);
+    for (int r = 0; r < L.rows; ++r)
+    {
+        const int i = view.scroll + r;
+        if (i >= count)
+            break;
+        const float y = L.top + r * (L.rowH + L.gap);
+        FillRound(L.listX, y, L.listW, L.rowH, g_M.radius, i == view.selected ? COL_SURFACE_HI : COL_SURFACE);
+        if (i == view.inUse)
+        {
+            FillRound(L.listX + L.listW - tickD - S(16.0f), y + (L.rowH - tickD) * 0.5f, tickD, tickD,
+                      tickD * 0.5f, COL_GREEN);
+            DrawTick(L.listX + L.listW - tickD * 0.5f - S(16.0f), y + L.rowH * 0.5f, tickD, COL_ON_ACCENT);
+        }
+        if (i == view.selected)
+            FocusRing(L.listX, y, L.listW, L.rowH, g_M.radius);
+    }
+    if (count > L.rows) // beside the list, not at the page's edge
+        DrawScrollbarAt(L.listX + L.listW + ScrollGutter(), L.top, L.rows * (L.rowH + L.gap) - L.gap, count, L.rows,
+                        view.scroll);
+
+    // The preview: its picture, or a plain card the name goes on.
+    const bool hasFocus = view.selected >= 0 && view.selected < count;
+    const ThemePreview *preview =
+        g_themePreviewNow >= 0 && g_themePreviews[g_themePreviewNow].texture != NULL ? &g_themePreviews[g_themePreviewNow]
+                                                                                     : NULL;
+    if (hasFocus)
+    {
+        ShadowRound(L.panelX, L.top + S(10.0f), L.panelW, L.previewH, g_M.radius, S(26.0f), COL_SHADOW);
+        if (preview != NULL)
+        {
+            const D3DCOLOR tint = WithAlpha(0xFFFFFFFF, ArtFade(preview->texture));
+            DrawCoverTexture(preview->texture, preview->w, preview->h, L.panelX, L.top, L.panelW, L.previewH,
+                             g_M.radius, tint);
+        }
+        else
+            FillRoundGradient(L.panelX, L.top, L.panelW, L.previewH, g_M.radius, COL_STORE_GLOW, COL_SURFACE, false);
+        if (view.selected == view.inUse)
+        {
+            const float pillH = LineHeight(0.75f) + S(14.0f);
+            const float pillW = TextWidth(view.inUseLabel, 0.75f, true) + S(28.0f);
+            FillRound(L.panelX + L.panelW - pillW - S(14.0f), L.top + S(14.0f), pillW, pillH, pillH * 0.5f,
+                      COL_GREEN);
+        }
+    }
+
+    DrawBusyShapes();
+    DrawHeaderQuads(showToast);
+
+    // --- Pass 2: text ---
+    g_UiFont.Begin();
+
+    DrawSidebarText(false);
+    DrawHeaderText(view.title, NULL, showToast);
+    DrawBusyText();
+
+    for (int r = 0; r < L.rows; ++r)
+    {
+        const int i = view.scroll + r;
+        if (i >= count)
+            break;
+        const float y = L.top + r * (L.rowH + L.gap);
+        const float right = i == view.inUse ? tickD + S(28.0f) : S(16.0f);
+        const bool author = view.authors != NULL && view.authors[i] != NULL && view.authors[i][0] != '\0';
+        const float nameW = L.listW - S(40.0f) - right;
+        if (author)
+        {
+            const float authorW = min(TextWidth(view.authors[i], 0.75f), nameW * 0.45f);
+            TextMid(L.listX + L.listW - right - authorW, y + L.rowH * 0.5f, 0.75f, COL_TEXT2, view.authors[i],
+                    ATGFONT_TRUNCATED, authorW);
+            TextMid(L.listX + S(20.0f), y + L.rowH * 0.5f, 0.9f, COL_TEXT, view.names[i], ATGFONT_TRUNCATED,
+                    nameW - authorW - S(12.0f), true);
+        }
+        else
+            TextMid(L.listX + S(20.0f), y + L.rowH * 0.5f, 0.9f, COL_TEXT, view.names[i], ATGFONT_TRUNCATED, nameW,
+                    true);
+    }
+
+    if (hasFocus)
+    {
+        if (preview == NULL)
+            TextMid(L.panelX + L.panelW * 0.5f, L.top + L.previewH * 0.5f, 1.6f, COL_ON_IMAGE,
+                    view.names[view.selected], ATGFONT_CENTER_X | ATGFONT_TRUNCATED, L.panelW - S(48.0f), true);
+        if (view.selected == view.inUse)
+        {
+            const float pillH = LineHeight(0.75f) + S(14.0f);
+            const float pillW = TextWidth(view.inUseLabel, 0.75f, true) + S(28.0f);
+            TextMid(L.panelX + L.panelW - S(14.0f) - pillW * 0.5f, L.top + S(14.0f) + pillH * 0.5f, 0.75f,
+                    COL_ON_ACCENT, view.inUseLabel, ATGFONT_CENTER_X, 0.0f, true);
+        }
+        float y = L.top + L.previewH + S(26.0f);
+        Text(L.panelX, y, 1.3f, COL_TEXT, view.names[view.selected], ATGFONT_TRUNCATED, L.panelW, true);
+        y += LineHeight(1.3f) + S(8.0f);
+        if (view.byLine != NULL && view.byLine[0] != '\0')
+        {
+            Text(L.panelX, y, 0.8f, COL_TEXT2, view.byLine, ATGFONT_TRUNCATED, L.panelW);
+            y += LineHeight(0.8f) + S(14.0f);
+        }
+        const float lineH = LineHeight(0.85f) * 1.15f;
+        const int room = (int)((L.bottom - y) / lineH);
+        if (view.description != NULL && view.description[0] != '\0' && room > 0)
+        {
+            const int used = TextWrapped(L.panelX, y, 0.85f, COL_TEXT, view.description, L.panelW, lineH,
+                                         room > 6 ? 6 : room);
+            y += used * lineH + S(10.0f);
+        }
+        if (view.note != NULL && view.note[0] != '\0' && y + lineH <= L.bottom)
+            TextWrapped(L.panelX, y, 0.8f, COL_GREEN_TEXT, view.note, L.panelW, lineH, 2);
+    }
+
+    if (count == 0)
+        TextMid(g_M.contentX + g_M.contentW * 0.5f, (L.top + L.bottom) * 0.5f, 1.0f, COL_TEXT2, Tr(STR_THEMES_HELP),
+                ATGFONT_CENTER_X, 0.0f, true);
+
+    g_UiFont.SetBold(false);
+    g_UiFont.SetScaleFactors(1.0f, 1.0f);
+    g_UiFont.End();
+
+    EndFrame();
+}
+
 // The Gradient background, as Home's layout has it. Its motion runs on a
 // phase of its own, stepped by the speed each frame, so changing the speed
 // doesn't jump it.
@@ -10775,7 +11105,7 @@ static void HomeStorageSize(float navH, float *w, float *h)
 // another; transparency kept, a PNG's.
 static D3DTexture *g_imageWidgetTex = NULL;
 static float g_imageWidgetW = 0.0f, g_imageWidgetH = 0.0f;
-static char g_imageWidgetFile[96] = "";
+static char g_imageWidgetFile[128] = "";
 
 static void EnsureImageWidget()
 {
@@ -10790,9 +11120,8 @@ static void EnsureImageWidget()
     if (want[0] == '\0')
         return;
 
-    char path[160];
-    _snprintf(path, sizeof(path), "game:\\Images\\%s", want);
-    path[sizeof(path) - 1] = '\0';
+    char path[260];
+    ArtFilePath("Images", want, path, sizeof(path));
     FILE *f = fopen(path, "rb");
     if (f == NULL)
         return;

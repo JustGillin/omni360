@@ -2,6 +2,7 @@
 #define GAME_LIST_UI_H
 
 #include "StfsParser.h"
+#include "ButtonDesign.h" // UiButtonDesign, in UiHomeLayout
 
 // Sets up the icon/quad-rendering shader + vertex declaration + a 1x1 white
 // texture (for solid-color rects), and this UI's own Font instance (Console
@@ -355,12 +356,16 @@ enum UiParticleStyle
     UI_PARTICLES_STYLE_COUNT
 };
 
+#define UI_BUTTONS_DESIGNED 4 // UiHomeLayout.buttons: drawn from its buttonDesign
+
 struct UiHomeLayout
 {
     float x[UI_HOME_PART_COUNT], y[UI_HOME_PART_COUNT];
     bool hidden[UI_HOME_PART_COUNT];
     int opt[UI_OPT_COUNT]; // UiHomeOpt
-    int buttons;   // the controller buttons, everywhere: 0 the theme's, else 1 + BUTTON_STYLE_*
+    int buttons;   // the controller buttons, everywhere: 0 the theme's, else 1 + BUTTON_STYLE_*, or
+                   // UI_BUTTONS_DESIGNED - drawn from buttonDesign
+    UiButtonDesign buttonDesign;
     int icons;     // the page icons: 0 the theme's, 1 outline, 2 filled, 3 Original Xbox
     int sounds;    // UiSoundSet, plus one: 0 the theme's (soft)
     // Art and sounds of your own, over the three above when set: a PNG laid
@@ -404,7 +409,7 @@ struct UiHomeLayout
     // from the padding's top, as a tile's is; -1 until it's set, when it's
     // worked out once from the carousel's Vertical position.
     int carouselRow;
-    char image[96]; // the image widget's file, in game:\\Images; "" for none
+    char image[128]; // the image widget's file: "Name.png" in game:\\Images, "Theme/Name.png" a theme's; "" for none
     float padSide;  // from before the margins: % of the title-safe inset, left and right
     float padEdge;  // and top and bottom - only to work out the margins once
     // The edges: whole grid columns at each side and rows at the top and
@@ -483,7 +488,7 @@ struct UiTunerRow
     const char *section; // a heading over this row, or NULL
     unsigned long swatch; // a colour shown beside the label; 0 none
 };
-#define UI_TUNER_ROWS_MAX 64
+#define UI_TUNER_ROWS_MAX 96
 void UiSetCarouselTuner(const UiTunerRow *rows, int count, int focus, bool onLeft, const char *title,
                         const char *help);
 
@@ -532,6 +537,29 @@ struct WallpaperPageView
 };
 
 void RenderWallpaperFrame(WallpaperPageView &view, const UiHint *hints, int hintCount);
+
+// The Themes page: every theme down the left, the focused one's preview
+// picture and details on the right.
+struct ThemePageView
+{
+    const char *title;
+    const char *const *names;
+    const char *const *authors;
+    int count;
+    int selected;
+    int scroll;
+    int inUse;               // the row of the theme in use, or -1
+    const char *byLine;      // the focused theme's "Author · version"
+    const char *description; // its description, or ""
+    const char *note;        // a line under it (a newer format), or ""
+    const char *inUseLabel;  // "In use"
+};
+// The focused theme's preview picture: its path, decoded and kept (the last
+// few are), or "" for none - a plain card with the name then.
+void UiSetThemePreview(const char *path);
+// Lets the previews go, after a theme's folder is deleted.
+void UiForgetThemePreviews();
+void RenderThemePageFrame(ThemePageView &view, const UiHint *hints, int hintCount);
 int WallpaperGridColumns();
 int WallpaperGridRows();
 // Turns finished previews and Home's wallpaper into textures; Render calls do

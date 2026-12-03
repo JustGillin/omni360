@@ -666,14 +666,14 @@ static void ReadCarouselNumber(const char *key, float *value)
 
 // A setting that's one of four words or the name of a file of your own:
 // the name, or "" when it's one of the words.
-static void ReadArtFile(const char *key, const char *const *words, char *out, size_t size)
+static void ReadArtFile(const char *key, const char *const *words, char *out, size_t size, int wordCount = 4)
 {
     char text[128];
     GetSettingsShort(key, text, sizeof(text));
     out[0] = '\0';
     if (text[0] == '\0')
         return;
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < wordCount; ++i)
         if (_stricmp(text, words[i]) == 0)
             return;
     _snprintf(out, size, "%s", text);
@@ -800,7 +800,76 @@ static const char *const kOptRingSpacing[] = { "Even", "Random" };
 static const char *const kOptRingSize[] = { "Small", "Medium", "Large", "Huge" };
 // The screen's art choices: the theme's first, then each style - in
 // BUTTON_STYLE_* order for the buttons.
-static const char *const kArtButtons[] = { "Theme", "Jewel", "Flat", "Original Xbox" };
+static const char *const kArtButtons[] = { "Theme", "Jewel", "Flat", "Original Xbox", "Custom" };
+// The buttons drawn from settings (ButtonDesign.h): settings.txt's words and
+// Edit Home's names.
+static const char *const kBtnShapeKeys[UI_BTN_SHAPE_COUNT] = { "circle", "rounded", "square", "diamond", "oval" };
+static const char *const kBtnShapeNames[UI_BTN_SHAPE_COUNT] = { "Circle", "Rounded", "Square", "Diamond", "Oval" };
+static const char *const kBtnColourKeys[UI_BTN_COLOURS_COUNT] = { "classic", "accent", "one", "own" };
+static const char *const kBtnColourNames[UI_BTN_COLOURS_COUNT] = { "Classic", "Accent colour", "One colour", "A colour each" };
+static const char *const kBtnFillKeys[UI_BTN_FILL_COUNT] = { "solid", "gradient", "glossy", "outline" };
+static const char *const kBtnFillNames[UI_BTN_FILL_COUNT] = { "Solid", "Gradient", "Glossy", "Outline" };
+static const char *const kBtnBorderKeys[3] = { "none", "thin", "thick" };
+static const char *const kBtnBorderNames[3] = { "None", "Thin", "Thick" };
+static const char *const kBtnBorderColourKeys[UI_BTN_BORDER_COLOUR_COUNT] = { "darker", "white", "black", "letter" };
+static const char *const kBtnBorderColourNames[UI_BTN_BORDER_COLOUR_COUNT] = { "Darker", "White", "Black", "Letter's" };
+static const char *const kBtnLetterKeys[UI_BTN_LETTER_COUNT] = { "white", "dark", "black", "colour" };
+static const char *const kBtnLetterNames[UI_BTN_LETTER_COUNT] = { "White", "Dark", "Black", "Button's colour" };
+static const char *const kBtnEffectKeys[UI_BTN_EFFECT_COUNT] = { "none", "shadow", "glow" };
+static const char *const kBtnEffectNames[UI_BTN_EFFECT_COUNT] = { "None", "Shadow", "Glow" };
+static const char *const kBtnOthersKeys[2] = { "grey", "colour" };
+static const char *const kBtnOthersNames[2] = { "Grey", "Coloured" };
+
+static bool SetSettingsValue(const char *key, const char *value);
+
+// The buttons' design from settings.txt: home-button-* keys, any left out
+// as the default's.
+static void ReadButtonDesign(UiButtonDesign *d)
+{
+    UiButtonDesignDefault(d);
+    ReadCarouselChoice("home-button-shape: ", kBtnShapeKeys, UI_BTN_SHAPE_COUNT, &d->shape);
+    ReadCarouselChoice("home-button-colours: ", kBtnColourKeys, UI_BTN_COLOURS_COUNT, &d->colours);
+    ReadCarouselChoice("home-button-fill: ", kBtnFillKeys, UI_BTN_FILL_COUNT, &d->fill);
+    ReadCarouselChoice("home-button-border: ", kBtnBorderKeys, 3, &d->border);
+    ReadCarouselChoice("home-button-border-colour: ", kBtnBorderColourKeys, UI_BTN_BORDER_COLOUR_COUNT,
+                       &d->borderColour);
+    ReadCarouselChoice("home-button-letter: ", kBtnLetterKeys, UI_BTN_LETTER_COUNT, &d->letter);
+    ReadCarouselChoice("home-button-effect: ", kBtnEffectKeys, UI_BTN_EFFECT_COUNT, &d->effect);
+    ReadCarouselChoice("home-button-others: ", kBtnOthersKeys, 2, &d->shoulders);
+    char text[48];
+    float v[4];
+    GetSettingsShort("home-button-colour: ", text, sizeof(text));
+    if (sscanf(text, "%f,%f,%f", &v[0], &v[1], &v[2]) == 3)
+        memcpy(d->one, v, sizeof(d->one));
+    GetSettingsShort("home-button-hues: ", text, sizeof(text));
+    if (sscanf(text, "%f,%f,%f,%f", &v[0], &v[1], &v[2], &v[3]) == 4)
+        memcpy(d->own, v, sizeof(d->own));
+}
+
+// And back: every key, or with NULL none (another kind of buttons).
+static bool SaveButtonDesign(const UiButtonDesign *d)
+{
+    bool ok = true;
+    char one[48] = "", hues[48] = "";
+    if (d != NULL)
+    {
+        _snprintf(one, sizeof(one), "%d,%d,%d", (int)(d->one[0] + 0.5f), (int)(d->one[1] + 0.5f),
+                  (int)(d->one[2] + 0.5f));
+        _snprintf(hues, sizeof(hues), "%d,%d,%d,%d", (int)(d->own[0] + 0.5f), (int)(d->own[1] + 0.5f),
+                  (int)(d->own[2] + 0.5f), (int)(d->own[3] + 0.5f));
+    }
+    ok = SetSettingsValue("home-button-shape: ", d != NULL ? kBtnShapeKeys[d->shape] : "") && ok;
+    ok = SetSettingsValue("home-button-colours: ", d != NULL ? kBtnColourKeys[d->colours] : "") && ok;
+    ok = SetSettingsValue("home-button-colour: ", one) && ok;
+    ok = SetSettingsValue("home-button-hues: ", hues) && ok;
+    ok = SetSettingsValue("home-button-fill: ", d != NULL ? kBtnFillKeys[d->fill] : "") && ok;
+    ok = SetSettingsValue("home-button-border: ", d != NULL ? kBtnBorderKeys[d->border] : "") && ok;
+    ok = SetSettingsValue("home-button-border-colour: ", d != NULL ? kBtnBorderColourKeys[d->borderColour] : "") && ok;
+    ok = SetSettingsValue("home-button-letter: ", d != NULL ? kBtnLetterKeys[d->letter] : "") && ok;
+    ok = SetSettingsValue("home-button-effect: ", d != NULL ? kBtnEffectKeys[d->effect] : "") && ok;
+    ok = SetSettingsValue("home-button-others: ", d != NULL ? kBtnOthersKeys[d->shoulders] : "") && ok;
+    return ok;
+}
 static const char *const kArtIcons[] = { "Theme", "Outline", "Filled", "Original Xbox" };
 static const char *const kArtSounds[] = { "Theme", "Soft", "Click", "Classic" };
 static const char *const kArtFloor[] = { "Off", "Grey", "Dark", "Theme" };
@@ -1117,15 +1186,16 @@ static void ApplyHomeLayout()
     }
     GetSettingsShort("home-image-file: ", lay.image, sizeof(lay.image));
     {
-        static const char *const buttons[] = { "theme", "jewel", "flat", "original-xbox" };
+        static const char *const buttons[] = { "theme", "jewel", "flat", "original-xbox", "design" };
         static const char *const icons[] = { "theme", "outline", "filled", "original-xbox" };
         static const char *const sounds[] = { "theme", "soft", "click", "classic" };
-        ReadCarouselChoice("home-buttons: ", buttons, 4, &lay.buttons);
+        ReadCarouselChoice("home-buttons: ", buttons, 5, &lay.buttons);
         ReadCarouselChoice("home-icons: ", icons, 4, &lay.icons);
         ReadCarouselChoice("home-sounds: ", sounds, 4, &lay.sounds);
         // Or files of your own: a word that isn't one of the three is a PNG
         // in Buttons or Icons, or a folder in Sounds.
-        ReadArtFile("home-buttons: ", buttons, lay.buttonsFile, sizeof(lay.buttonsFile));
+        ReadArtFile("home-buttons: ", buttons, lay.buttonsFile, sizeof(lay.buttonsFile), 5);
+        ReadButtonDesign(&lay.buttonDesign);
         ReadArtFile("home-icons: ", icons, lay.iconsFile, sizeof(lay.iconsFile));
         ReadArtFile("home-sounds: ", sounds, lay.soundsFolder, sizeof(lay.soundsFolder));
         static const char *const floors[] = { "off", "grey", "dark", "theme" };
@@ -1493,10 +1563,14 @@ enum ArtKind
     ART_ICONS,
     ART_SOUNDS,
     ART_FONTS,
+    ART_IMAGES, // the image widget's pictures
     ART_KIND_COUNT
 };
-static const char *const kArtSub[ART_KIND_COUNT] = { "Buttons", "Icons", "Sounds", "" }; // a theme's fonts sit at its top
-static const char *const kArtOwn[ART_KIND_COUNT] = { BUTTONS_DIR, ICONS_DIR, SOUNDS_DIR, FONTS_DIR };
+#define IMAGES_DIR "game:\\Images"
+// A theme keeps each kind in a folder of its own. Format 1 themes had their
+// fonts and pictures loose at the top of the theme; they're still found there.
+static const char *const kArtSub[ART_KIND_COUNT] = { "Buttons", "Icons", "Sounds", "Fonts", "Images" };
+static const char *const kArtOwn[ART_KIND_COUNT] = { BUTTONS_DIR, ICONS_DIR, SOUNDS_DIR, FONTS_DIR, IMAGES_DIR };
 
 #define THEMES_FOLDER "game:\\Themes" // THEMES_DIR, further down
 
@@ -1505,11 +1579,34 @@ static void ArtDir(int kind, const char *theme, size_t themeLen, char *out, size
 {
     if (theme == NULL || themeLen == 0)
         _snprintf(out, size, "%s", kArtOwn[kind]);
-    else if (kArtSub[kind][0] == '\0')
-        _snprintf(out, size, THEMES_FOLDER "\\%.*s", (int)themeLen, theme);
     else
         _snprintf(out, size, THEMES_FOLDER "\\%.*s\\%s", (int)themeLen, theme, kArtSub[kind]);
     out[size - 1] = '\0';
+}
+
+// A theme's file of a kind: in the theme's folder for the kind, or - a
+// format 1 theme's font or picture - loose at its top. dir is where it is;
+// false if it's in neither (dir is then the kind's folder).
+static bool ThemeArtDir(int kind, const char *theme, size_t themeLen, const char *name, char *dir, size_t size)
+{
+    ArtDir(kind, theme, themeLen, dir, size);
+    char path[300];
+    _snprintf(path, sizeof(path), "%s\\%s", dir, name);
+    path[sizeof(path) - 1] = '\0';
+    if (GetFileAttributesA(path) != (DWORD)-1)
+        return true;
+    if (kind != ART_FONTS && kind != ART_IMAGES)
+        return false;
+    char top[260];
+    _snprintf(top, sizeof(top), THEMES_FOLDER "\\%.*s", (int)themeLen, theme);
+    top[sizeof(top) - 1] = '\0';
+    _snprintf(path, sizeof(path), "%s\\%s", top, name);
+    path[sizeof(path) - 1] = '\0';
+    if (GetFileAttributesA(path) == (DWORD)-1)
+        return false;
+    _snprintf(dir, size, "%s", top);
+    dir[size - 1] = '\0';
+    return true;
 }
 
 // A value's folder and name.
@@ -1521,7 +1618,7 @@ static const char *ArtSplit(int kind, const char *value, char *dir, size_t size)
         ArtDir(kind, NULL, 0, dir, size);
         return value;
     }
-    ArtDir(kind, value, (size_t)(slash - value), dir, size);
+    ThemeArtDir(kind, value, (size_t)(slash - value), slash + 1, dir, size);
     return slash + 1;
 }
 
@@ -1576,10 +1673,28 @@ static int ListArtChoices(int kind, char (*out)[128], int max)
     {
         ArtDir(kind, themes[t], strlen(themes[t]), dir, sizeof(dir));
         count = ListKind(kind, dir, names, 64);
+        const int first = n;
         for (int i = 0; i < count && n < max; ++i)
         {
             _snprintf(out[n], 128, "%s/%s", themes[t], names[i]);
             out[n++][127] = '\0';
+        }
+        if (kind != ART_FONTS)
+            continue;
+        // A format 1 theme's fonts, loose at its top.
+        _snprintf(dir, sizeof(dir), THEMES_FOLDER "\\%s", themes[t]);
+        dir[sizeof(dir) - 1] = '\0';
+        count = ListKind(kind, dir, names, 64);
+        for (int i = 0; i < count && n < max; ++i)
+        {
+            char value[128];
+            _snprintf(value, sizeof(value), "%s/%s", themes[t], names[i]);
+            value[sizeof(value) - 1] = '\0';
+            bool seen = false;
+            for (int k = first; k < n && !seen; ++k)
+                seen = _stricmp(out[k], value) == 0;
+            if (!seen)
+                strcpy(out[n++], value);
         }
     }
     return n;
@@ -1587,24 +1702,24 @@ static int ListArtChoices(int kind, char (*out)[128], int max)
 
 // Left and right on buttons, icons or sounds: the three built-in styles
 // (*style, 1 to 3), then each of yours (file).
-static void StepArtOrFile(int *style, char *file, size_t size, int kind, int step)
+static void StepArtOrFile(int *style, char *file, size_t size, int kind, int step, int builtIns = 3)
 {
     static char items[ART_CHOICES_MAX][128];
     const int count = ListArtChoices(kind, items, ART_CHOICES_MAX);
-    const int total = 3 + count;
+    const int total = builtIns + count;
     int at = (*style < 1 ? 1 : *style) - 1;
     for (int i = 0; i < count; ++i)
         if (file[0] != '\0' && _stricmp(file, items[i]) == 0)
-            at = 3 + i;
+            at = builtIns + i;
     at = ((at + step) % total + total) % total;
-    if (at < 3)
+    if (at < builtIns)
     {
         *style = at + 1;
         file[0] = '\0';
     }
     else
     {
-        _snprintf(file, size, "%s", items[at - 3]);
+        _snprintf(file, size, "%s", items[at - builtIns]);
         file[size - 1] = '\0';
     }
 }
@@ -5770,7 +5885,7 @@ static void PublishTuner()
         UiSetCarouselTuner(NULL, 0, 0, false, NULL, NULL);
         return;
     }
-    UiTunerRow rows[UI_TUNER_ROWS_MAX]; // the most a panel has - EDIT_S_ROW_COUNT and TUNER_ROW_COUNT fit
+    static UiTunerRow rows[UI_TUNER_ROWS_MAX]; // static, off the stack; the most a panel has - EDIT_S_ROW_COUNT and TUNER_ROW_COUNT fit
     const char *save = g_tunerSaved ? "Saved" : "Save (A)";
     if (g_tunerSection == TUNER_SECTION_LAYOUT)
     {
@@ -5960,10 +6075,11 @@ static void SaveTuner()
         ok = SetSettingsValue("home-pad-edge: ", "") && ok;
     }
     {
-        static const char *const buttons[] = { "theme", "jewel", "flat", "original-xbox" };
+        static const char *const buttons[] = { "theme", "jewel", "flat", "original-xbox", "design" };
         static const char *const icons[] = { "theme", "outline", "filled", "original-xbox" };
         static const char *const sounds[] = { "theme", "soft", "click", "classic" };
         ok = SetSettingsValue("home-buttons: ", lay.buttonsFile[0] != '\0' ? lay.buttonsFile : buttons[lay.buttons]) && ok;
+        ok = SaveButtonDesign(lay.buttons == UI_BUTTONS_DESIGNED && lay.buttonsFile[0] == '\0' ? &lay.buttonDesign : NULL) && ok;
         ok = SetSettingsValue("home-icons: ", lay.iconsFile[0] != '\0' ? lay.iconsFile : icons[lay.icons]) && ok;
         ok = SetSettingsValue("home-sounds: ", lay.soundsFolder[0] != '\0' ? lay.soundsFolder : sounds[lay.sounds]) && ok;
         static const char *const floors[] = { "off", "grey", "dark", "theme" };
@@ -6224,6 +6340,16 @@ enum EditScreenRow
     EDIT_S_GRAD_MOTION = EDIT_S_GRAD_COLOR + 9,
     EDIT_S_GRAD_SPEED,
     EDIT_S_BUTTONS,   // the controller buttons' style
+    EDIT_S_BTN_SHAPE, // Your own design's: shown with it picked
+    EDIT_S_BTN_COLOURS,
+    EDIT_S_BTN_ONE,   // One colour: hue, colourfulness, brightness - three rows
+    EDIT_S_BTN_OWN = EDIT_S_BTN_ONE + 3, // A colour each: A, B, X and Y's hues - four rows
+    EDIT_S_BTN_FILL = EDIT_S_BTN_OWN + 4,
+    EDIT_S_BTN_BORDER,
+    EDIT_S_BTN_BORDER_COLOUR,
+    EDIT_S_BTN_LETTER,
+    EDIT_S_BTN_EFFECT,
+    EDIT_S_BTN_OTHERS,
     EDIT_S_ICONS,     // the page icons'
     EDIT_S_SOUNDS,    // the sounds'
     EDIT_S_FONT,      // the typeface: the theme's, a preset, or one of yours
@@ -6276,6 +6402,18 @@ static bool ScreenRowShown(int row)
     const int bg = HomeBackgroundSetting();
     if (row == EDIT_S_WALLPAPER)
         return bg == UI_HOME_BG_CUSTOM;
+    if (row >= EDIT_S_BTN_SHAPE && row <= EDIT_S_BTN_OTHERS)
+    {
+        const UiButtonDesign &d = lay.buttonDesign;
+        if (lay.buttons != UI_BUTTONS_DESIGNED || lay.buttonsFile[0] != '\0')
+            return false;
+        if (row >= EDIT_S_BTN_ONE && row < EDIT_S_BTN_OWN)
+            return d.colours == UI_BTN_COLOURS_ONE;
+        if (row >= EDIT_S_BTN_OWN && row < EDIT_S_BTN_FILL)
+            return d.colours == UI_BTN_COLOURS_OWN;
+        if (row == EDIT_S_BTN_BORDER_COLOUR)
+            return d.border > 0 || d.fill == UI_BTN_FILL_OUTLINE;
+    }
     if (row == EDIT_S_FLOOR_HEIGHT)
         return lay.floor != 0;
     if (row >= EDIT_S_PART_STYLE && row <= EDIT_S_PART_SPEED)
@@ -6642,7 +6780,7 @@ static int EditPanelRows()
 }
 
 // The image widget's pictures, as its panel last listed them.
-static char g_widgetImages[64][OWN_BACKGROUND_NAME];
+static char g_widgetImages[ART_CHOICES_MAX][128]; // "Name.png", or "Theme/Name.png" for a theme's
 static int g_widgetImageCount = 0;
 
 // Whether a widget has options to open.
@@ -6712,7 +6850,7 @@ static void PublishEdit()
     }
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
-    UiTunerRow rows[UI_TUNER_ROWS_MAX]; // the most a panel has - EDIT_S_ROW_COUNT and TUNER_ROW_COUNT fit
+    static UiTunerRow rows[UI_TUNER_ROWS_MAX]; // static, off the stack; the most a panel has - EDIT_S_ROW_COUNT and TUNER_ROW_COUNT fit
     if (g_editPanel == EDIT_PANEL_SCREEN)
     {
         for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
@@ -6815,8 +6953,45 @@ static void PublishEdit()
         ArtFileName(lay.buttonsFile, artName, sizeof(artName));
         TunerText(rows[EDIT_S_BUTTONS], "Controller buttons", lay.buttonsFile[0] != '\0' ? artName : kArtButtons[lay.buttons]);
         rows[EDIT_S_BUTTONS].section = "Style";
-        rows[EDIT_S_BUTTONS].help = "How the controller's buttons are drawn, everywhere. Add your own: "
-                                    "PNGs laid out as the built-in ones, in /Game/Buttons.";
+        rows[EDIT_S_BUTTONS].help = "How the controller's buttons look. Custom is set up below; "
+                                    "PNGs go in /Game/Buttons.";
+        {
+            const UiButtonDesign &d = lay.buttonDesign;
+            TunerText(rows[EDIT_S_BTN_SHAPE], "Button shape", kBtnShapeNames[d.shape]);
+            rows[EDIT_S_BTN_SHAPE].help = "The shape of A, B, X and Y. The others follow it.";
+            TunerText(rows[EDIT_S_BTN_COLOURS], "Button colours", kBtnColourNames[d.colours]);
+            rows[EDIT_S_BTN_COLOURS].help = "Green, red, blue and yellow; your accent colour; one colour for all; "
+                                            "or a colour each.";
+            static const char *const kOneLabels[3] = { "Button hue", "Button colourfulness", "Button brightness" };
+            static const char *const kUnits[3] = { "", "%", "%" };
+            static const float kMax[3] = { 360.0f, 100.0f, 100.0f };
+            const unsigned long swatch = UiHsv(d.one[0], d.one[1], d.one[2]);
+            for (int k = 0; k < 3; ++k)
+            {
+                TunerNumber(rows[EDIT_S_BTN_ONE + k], kOneLabels[k], d.one[k], kUnits[k], 0.0f, kMax[k]);
+                rows[EDIT_S_BTN_ONE + k].swatch = swatch;
+                rows[EDIT_S_BTN_ONE + k].help = "The one colour all the buttons are.";
+            }
+            static const char *const kOwnLabels[4] = { "A hue", "B hue", "X hue", "Y hue" };
+            for (int k = 0; k < 4; ++k)
+            {
+                TunerNumber(rows[EDIT_S_BTN_OWN + k], kOwnLabels[k], d.own[k], "", 0.0f, 360.0f);
+                rows[EDIT_S_BTN_OWN + k].swatch = UiHsv(d.own[k], 78.0f, 82.0f);
+                rows[EDIT_S_BTN_OWN + k].help = "This button's colour, around the wheel.";
+            }
+            TunerText(rows[EDIT_S_BTN_FILL], "Button fill", kBtnFillNames[d.fill]);
+            rows[EDIT_S_BTN_FILL].help = "One flat colour, light to dark, shiny like the 360's, or just an outline.";
+            TunerText(rows[EDIT_S_BTN_BORDER], "Button border", kBtnBorderNames[d.border]);
+            rows[EDIT_S_BTN_BORDER].help = "A line round the edge.";
+            TunerText(rows[EDIT_S_BTN_BORDER_COLOUR], "Border colour", kBtnBorderColourNames[d.borderColour]);
+            rows[EDIT_S_BTN_BORDER_COLOUR].help = "The border's colour.";
+            TunerText(rows[EDIT_S_BTN_LETTER], "Button letters", kBtnLetterNames[d.letter]);
+            rows[EDIT_S_BTN_LETTER].help = "The colour of A, B, X, Y and the other buttons' marks.";
+            TunerText(rows[EDIT_S_BTN_EFFECT], "Button effect", kBtnEffectNames[d.effect]);
+            rows[EDIT_S_BTN_EFFECT].help = "A soft shadow under them, or a glow of their colour round them.";
+            TunerText(rows[EDIT_S_BTN_OTHERS], "Other buttons", kBtnOthersNames[d.shoulders]);
+            rows[EDIT_S_BTN_OTHERS].help = "LB, RB, the triggers, Start and Back: grey, or coloured like the rest.";
+        }
         ArtFileName(lay.iconsFile, artName, sizeof(artName));
         TunerText(rows[EDIT_S_ICONS], "Page icons", lay.iconsFile[0] != '\0' ? artName : kArtIcons[lay.icons]);
         rows[EDIT_S_ICONS].help = "How the page buttons' icons are drawn. Add your own: white PNGs laid out "
@@ -6888,7 +7063,7 @@ static void PublishEdit()
         rows[EDIT_S_RESET].help = "Put the background, style and edges back as they were at first.";
         int shownRows[EDIT_S_ROW_COUNT];
         const int count = ScreenRowsShown(shownRows);
-        UiTunerRow visible[UI_TUNER_ROWS_MAX];
+        static UiTunerRow visible[UI_TUNER_ROWS_MAX]; // static: a few KB, off the stack
         CompactTunerRows(rows, shownRows, count, 0, EDIT_S_ROW_COUNT, visible);
         UiSetCarouselTuner(visible, count, g_editRow, onLeft, "Screen", NULL);
         return;
@@ -6898,7 +7073,7 @@ static void PublishEdit()
         FillCarouselRows(rows);
         int shownRows[TUNER_ROW_COUNT];
         const int count = CarouselRowsShown(shownRows);
-        UiTunerRow visible[UI_TUNER_ROWS_MAX];
+        static UiTunerRow visible[UI_TUNER_ROWS_MAX]; // static: a few KB, off the stack
         CompactTunerRows(rows, shownRows, count, TUNER_VIEW, TUNER_SAVE, visible);
         UiSetCarouselTuner(visible, count, g_editRow, onLeft, "Carousel", NULL);
         return;
@@ -6908,7 +7083,7 @@ static void PublishEdit()
         FillTileRows(rows, lay.tiles[g_editPanel - UI_WIDGET_TILE0]);
         int shownRows[TILE_R_COUNT];
         const int count = TileRowsShown(shownRows);
-        UiTunerRow visible[UI_TUNER_ROWS_MAX];
+        static UiTunerRow visible[UI_TUNER_ROWS_MAX]; // static: a few KB, off the stack
         CompactTunerRows(rows, shownRows, count, 0, TILE_R_COUNT, visible);
         UiSetCarouselTuner(visible, count, g_editRow, onLeft, "Tile", NULL);
         return;
@@ -6928,10 +7103,12 @@ static void PublishEdit()
     if (g_editPanel == UI_HOME_PART_IMAGE)
     {
         // Which picture: the Images folder's, looked at again as the panel shows.
-        g_widgetImageCount = ListWidgetImages(g_widgetImages, 64);
-        TunerText(rows[n], "Image", lay.image[0] != '\0' ? lay.image : "None");
+        g_widgetImageCount = ListArtChoices(ART_IMAGES, g_widgetImages, ART_CHOICES_MAX);
+        static char imageName[160];
+        ArtFileName(lay.image, imageName, sizeof(imageName));
+        TunerText(rows[n], "Image", lay.image[0] != '\0' ? imageName : "None");
         rows[n].help = g_widgetImageCount > 0
-                           ? "Pick a picture from Omni360's Images folder."
+                           ? "Pick a picture from Omni360's Images folder, or a theme's."
                            : "Put PNG or JPG pictures in Omni360's Images folder - over FTP, /Game/Images - to pick them here.";
         extra = 1;
     }
@@ -7009,6 +7186,12 @@ static void CloseHomeEdit(bool keep)
 // own.
 
 #define THEMES_DIR "game:\\Themes"
+// theme.txt's "format:" - how its folder is laid out and what it may say.
+// None is 1 (fonts and pictures loose at the top). 2: a folder per kind -
+// Wallpapers, Fonts, Sounds, Buttons, Icons, Images. Bump it when a theme
+// may say something an older app can't show; older apps still load it.
+#define THEME_FORMAT 2
+#define THEME_FORMAT_TEXT "2"
 #define THEME_NAME_KEY "theme-name: " // the theme in use, by name
 #define THEME_FOLDER_KEY "theme-folder: " // its folder in Themes; unset for a built-in
 static bool SignedInGamertag(char *out, size_t outSize);
@@ -7053,6 +7236,10 @@ struct ThemeEntry
     char name[64];
     char author[64];
     char folder[64]; // under THEMES_DIR; "" for a built-in
+    char description[256];
+    char version[32];
+    char preview[200]; // its preview picture's path, or "" for none
+    int format;      // theme.txt's "format:", 1 if it hasn't one
     int builtIn;     // UI_THEME_* for one; -1 for a folder's
 };
 
@@ -7142,7 +7329,7 @@ static void CopyArtIntoTheme(const char *themeFolder)
 {
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
-    const char *values[ART_KIND_COUNT] = { lay.buttonsFile, lay.iconsFile, lay.soundsFolder, g_fontSetting };
+    const char *values[ART_KIND_COUNT] = { lay.buttonsFile, lay.iconsFile, lay.soundsFolder, g_fontSetting, lay.image };
     for (int kind = 0; kind < ART_KIND_COUNT; ++kind)
     {
         const char *value = values[kind];
@@ -7150,10 +7337,7 @@ static void CopyArtIntoTheme(const char *themeFolder)
             continue; // a built-in style or a preset font
         char fromDir[260], toDir[260];
         const char *name = ArtSplit(kind, value, fromDir, sizeof(fromDir));
-        if (kArtSub[kind][0] != '\0')
-            _snprintf(toDir, sizeof(toDir), "%s\\%s", themeFolder, kArtSub[kind]);
-        else
-            _snprintf(toDir, sizeof(toDir), "%s", themeFolder);
+        _snprintf(toDir, sizeof(toDir), "%s\\%s", themeFolder, kArtSub[kind]);
         toDir[sizeof(toDir) - 1] = '\0';
         if (_stricmp(fromDir, toDir) == 0)
             continue; // already this theme's
@@ -7189,8 +7373,9 @@ static void CopyArtIntoTheme(const char *themeFolder)
 // their own name, as they sit in the theme's folder.
 static std::string ThemeArtLine(const char *line)
 {
-    static const char *const kKeys[] = { "home-buttons: ", "home-icons: ", "home-sounds: ", FONT_KEY };
-    for (int i = 0; i < 4; ++i)
+    static const char *const kKeys[] = { "home-buttons: ", "home-icons: ", "home-sounds: ", FONT_KEY,
+                                         "home-image-file: " };
+    for (int i = 0; i < (int)(sizeof(kKeys) / sizeof(kKeys[0])); ++i)
     {
         const size_t len = strlen(kKeys[i]);
         if (strncmp(line, kKeys[i], len) == 0)
@@ -7208,18 +7393,16 @@ static std::string ThemeArtLine(const char *line)
 // from its folder where they are.
 static void PointArtAtTheme(const char *themeFolderName)
 {
-    static const char *const kKeys[ART_KIND_COUNT] = { "home-buttons: ", "home-icons: ", "home-sounds: ", FONT_KEY };
+    static const char *const kKeys[ART_KIND_COUNT] = { "home-buttons: ", "home-icons: ", "home-sounds: ", FONT_KEY,
+                                                       "home-image-file: " };
     for (int kind = 0; kind < ART_KIND_COUNT; ++kind)
     {
         char value[128];
         GetSettingsShort(kKeys[kind], value, sizeof(value));
         if (value[0] == '\0' || strchr(value, '/') != NULL)
             continue;
-        char dir[260], path[300];
-        ArtDir(kind, themeFolderName, strlen(themeFolderName), dir, sizeof(dir));
-        _snprintf(path, sizeof(path), "%s\\%s", dir, value);
-        path[sizeof(path) - 1] = '\0';
-        if (!FileExists(path))
+        char dir[260];
+        if (!ThemeArtDir(kind, themeFolderName, strlen(themeFolderName), value, dir, sizeof(dir)))
             continue; // a built-in style's word, a preset, or a loose file
         char pointed[200];
         _snprintf(pointed, sizeof(pointed), "%s/%s", themeFolderName, value);
@@ -7232,7 +7415,7 @@ static void PointArtAtTheme(const char *themeFolderName)
 // by the app: a theme.txt of settings any theme can have. Written when one is
 // missing, or when it's Omni360's and older than this version - never over
 // a theme of yours, even one of the same name.
-#define BUILT_IN_THEMES_VERSION 2 // 2: buttons, icons and sounds spelled out
+#define BUILT_IN_THEMES_VERSION 3 // 2: buttons, icons and sounds spelled out; 3: format 2
 
 static void EnsureBuiltInThemes()
 {
@@ -7255,8 +7438,8 @@ static void EnsureBuiltInThemes()
         }
         char head[256];
         _snprintf(head, sizeof(head),
-                  "# An Omni360 theme: its look, as settings.txt has it.\n"
-                  "name: %s\nauthor: Omni360\nversion: %d\ntheme: %s\n",
+                  "# An Omni360 theme - see docs/themes.md.\n"
+                  "format: " THEME_FORMAT_TEXT "\nname: %s\nauthor: Omni360\nversion: %d\ntheme: %s\n",
                   kBuiltInThemeNames[i], BUILT_IN_THEMES_VERSION, kThemeNames[i]);
         head[sizeof(head) - 1] = '\0';
         const std::string text = std::string(head) + kThemeLooks[i];
@@ -7268,6 +7451,54 @@ static void EnsureBuiltInThemes()
         fclose(f);
         dprintf("[themes] wrote %s\n", path);
     }
+}
+
+// A theme's preview picture: its preview.jpg or .png, or else the wallpaper
+// it starts with, or else the first in its Wallpapers. "" for none.
+static void ThemePreviewPath(const char *folderName, const std::string &text, char *out, size_t size)
+{
+    char folder[160];
+    _snprintf(folder, sizeof(folder), THEMES_DIR "\\%s", folderName);
+    folder[sizeof(folder) - 1] = '\0';
+    char wallpaper[96];
+    ThemeValue(text, "wallpaper: ", wallpaper, sizeof(wallpaper));
+    char tries[4][260];
+    _snprintf(tries[0], 260, "%s\\preview.jpg", folder);
+    _snprintf(tries[1], 260, "%s\\preview.png", folder);
+    _snprintf(tries[2], 260, "%s\\Wallpapers\\%s", folder, wallpaper);
+    _snprintf(tries[3], 260, "%s\\%s", folder, wallpaper);
+    for (int i = 0; i < 4; ++i)
+    {
+        tries[i][259] = '\0';
+        if (i >= 2 && wallpaper[0] == '\0')
+            break;
+        if (FileExists(tries[i]))
+        {
+            _snprintf(out, size, "%s", tries[i]);
+            out[size - 1] = '\0';
+            return;
+        }
+    }
+    out[0] = '\0';
+    char find[260];
+    _snprintf(find, sizeof(find), "%s\\Wallpapers\\*", folder);
+    find[sizeof(find) - 1] = '\0';
+    WIN32_FIND_DATAA found;
+    HANDLE h = FindFirstFileA(find, &found);
+    if (h == INVALID_HANDLE_VALUE)
+        return;
+    do
+    {
+        const char *dot = strrchr(found.cFileName, '.');
+        if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 && dot != NULL &&
+            (_stricmp(dot, ".jpg") == 0 || _stricmp(dot, ".jpeg") == 0 || _stricmp(dot, ".png") == 0))
+        {
+            _snprintf(out, size, "%s\\Wallpapers\\%s", folder, found.cFileName);
+            out[size - 1] = '\0';
+            break;
+        }
+    } while (FindNextFileA(h, &found));
+    FindClose(h);
 }
 
 // The Themes folder's: Omni360's own first, in their order, then the rest
@@ -7300,6 +7531,12 @@ static int ListThemes(ThemeEntry *out, int max)
         if (e.name[0] == '\0')
             _snprintf(e.name, sizeof(e.name), "%s", found.cFileName);
         ThemeValue(text, "author: ", e.author, sizeof(e.author));
+        ThemeValue(text, "description: ", e.description, sizeof(e.description));
+        ThemeValue(text, "version: ", e.version, sizeof(e.version));
+        ThemePreviewPath(found.cFileName, text, e.preview, sizeof(e.preview));
+        char format[16];
+        ThemeValue(text, "format: ", format, sizeof(format));
+        e.format = atoi(format) > 0 ? atoi(format) : 1;
         int k = count++;
         while (k > firstFolder && _stricmp(out[k - 1].name, e.name) > 0)
         {
@@ -7404,29 +7641,34 @@ static bool UseTheme(const ThemeEntry &theme)
     ok = rename(SETTINGS_TEMP_FILE, SETTINGS_FILE) == 0;
     ForgetSettingsCache();
 
-    // Its pictures: the wallpaper as Home's, the image widget's into Images.
+    // Its wallpaper as Home's - from its Wallpapers, or (format 1) its top -
+    // and its buttons, icons, sounds, font and picture where they are.
     if (theme.builtIn < 0)
     {
         char file[96], from[260];
         ThemeValue(look, "wallpaper: ", file, sizeof(file));
         if (file[0] != '\0')
         {
-            _snprintf(from, sizeof(from), "%s\\%s", folder, file);
+            // Its title as the picker's Theme tab names it - the file's name -
+            // or, loose at the top, the theme's.
+            char title[96];
+            _snprintf(title, sizeof(title), "%s", file);
+            title[sizeof(title) - 1] = '\0';
+            char *dot = strrchr(title, '.');
+            if (dot != NULL)
+                *dot = '\0';
+            _snprintf(from, sizeof(from), "%s\\Wallpapers\\%s", folder, file);
             from[sizeof(from) - 1] = '\0';
-            UseWallpaperFile(from, theme.name);
+            if (!FileExists(from))
+            {
+                _snprintf(from, sizeof(from), "%s\\%s", folder, file);
+                from[sizeof(from) - 1] = '\0';
+                _snprintf(title, sizeof(title), "%s", theme.name);
+                title[sizeof(title) - 1] = '\0';
+            }
+            UseWallpaperFile(from, title);
         }
-        PointArtAtTheme(theme.folder); // its buttons, icons, sounds and font, where they are
-        ThemeValue(look, "home-image-file: ", file, sizeof(file));
-        if (file[0] != '\0')
-        {
-            char to[200];
-            _snprintf(from, sizeof(from), "%s\\%s", folder, file);
-            from[sizeof(from) - 1] = '\0';
-            _snprintf(to, sizeof(to), "game:\\Images\\%s", file);
-            to[sizeof(to) - 1] = '\0';
-            CreateDirectoryA("game:\\Images", NULL);
-            CopyWholeFile(from, to);
-        }
+        PointArtAtTheme(theme.folder);
     }
     ReloadLook();
     dprintf("[themes] using \"%s\"\n", theme.name);
@@ -7480,10 +7722,29 @@ static bool SaveLookAsTheme()
     SaveTuner(); // what Edit Home has, in settings.txt
     char author[XUSER_NAME_SIZE] = "";
     SignedInGamertag(author, sizeof(author));
-    std::string text = "# An Omni360 theme: its look, as settings.txt has it.\n";
+    // Saved over a theme: its version and description kept.
+    char version[32] = "1", description[256] = "";
+    {
+        char oldPath[200];
+        _snprintf(oldPath, sizeof(oldPath), "%s\\theme.txt", folder);
+        oldPath[sizeof(oldPath) - 1] = '\0';
+        std::string old;
+        if (ReadFileText(oldPath, old, 256 * 1024))
+        {
+            char was[32];
+            ThemeValue(old, "version: ", was, sizeof(was));
+            if (was[0] != '\0')
+                strcpy(version, was);
+            ThemeValue(old, "description: ", description, sizeof(description));
+        }
+    }
+    std::string text = "# An Omni360 theme - see docs/themes.md.\n";
+    text += "format: " THEME_FORMAT_TEXT "\n";
     text += "name: " + typed + "\n";
     text += std::string("author: ") + author + "\n";
-    text += "version: 1\n";
+    text += std::string("version: ") + version + "\n";
+    if (description[0] != '\0')
+        text += std::string("description: ") + description + "\n";
     SettingsIn in;
     if (OpenSettings(in))
     {
@@ -7497,23 +7758,27 @@ static bool SaveLookAsTheme()
             }
     }
 
-    // Its pictures: Home's wallpaper when the background is it, and the
-    // image widget's.
-    char wallpaper[32];
-    if (HomeBackgroundSetting() == UI_HOME_BG_CUSTOM && CopyHomeWallpaper(folder, wallpaper, sizeof(wallpaper)))
-        text += std::string("wallpaper: ") + wallpaper + "\n";
-    CopyArtIntoTheme(folder); // buttons, icons, sounds and font of yours it uses
-    char image[96];
-    GetSettingsShort("home-image-file: ", image, sizeof(image));
-    if (image[0] != '\0')
+    // Home's wallpaper, when the background is it, into its Wallpapers by
+    // its title - the one it starts with; the rest there are alternates.
+    if (HomeBackgroundSetting() == UI_HOME_BG_CUSTOM)
     {
-        char from[200], to[200];
-        _snprintf(from, sizeof(from), "game:\\Images\\%s", image);
-        from[sizeof(from) - 1] = '\0';
-        _snprintf(to, sizeof(to), "%s\\%s", folder, image);
-        to[sizeof(to) - 1] = '\0';
-        CopyWholeFile(from, to);
+        char title[96], name[64];
+        HomeWallpaperTitle(title, sizeof(title));
+        size_t k = 0;
+        for (size_t i = 0; title[i] != '\0' && k + 1 < sizeof(name); ++i)
+            if (strchr("\\/:*?\"<>|.", title[i]) == NULL && (unsigned char)title[i] >= 32)
+                name[k++] = title[i];
+        name[k] = '\0';
+        if (k == 0)
+            strcpy(name, "Wallpaper");
+        char walls[200], wallpaper[96];
+        _snprintf(walls, sizeof(walls), "%s\\Wallpapers", folder);
+        walls[sizeof(walls) - 1] = '\0';
+        CreateDirectoryA(walls, NULL);
+        if (CopyHomeWallpaper(walls, name, wallpaper, sizeof(wallpaper)))
+            text += std::string("wallpaper: ") + wallpaper + "\n";
     }
+    CopyArtIntoTheme(folder); // buttons, icons, sounds, font and picture of yours it uses
 
     char path[200];
     _snprintf(path, sizeof(path), "%s\\theme.txt", folder);
@@ -7538,34 +7803,200 @@ static bool SaveLookAsTheme()
     return ok;
 }
 
-// Personalize's Theme: every theme, picked from a list, used after asking.
+// Omni360's own themes: written back whenever they're missing, so never
+// deleted.
+static bool IsBuiltInTheme(const ThemeEntry &theme)
+{
+    if (strcmp(theme.author, "Omni360") != 0)
+        return false;
+    for (int b = 0; b < UI_THEME_COUNT; ++b)
+        if (_stricmp(theme.folder, kBuiltInThemeNames[b]) == 0)
+            return true;
+    return false;
+}
+
+// Deletes path and everything in it. False if anything couldn't be.
+static bool DeleteFolderTree(const char *path, int depth)
+{
+    if (depth > 16)
+        return false;
+    bool ok = true;
+    char pattern[300];
+    _snprintf(pattern, sizeof(pattern), "%s\\*", path);
+    pattern[sizeof(pattern) - 1] = '\0';
+    WIN32_FIND_DATAA found;
+    HANDLE h = FindFirstFileA(pattern, &found);
+    if (h != INVALID_HANDLE_VALUE)
+    {
+        do
+        {
+            if (strcmp(found.cFileName, ".") == 0 || strcmp(found.cFileName, "..") == 0)
+                continue;
+            char child[300];
+            _snprintf(child, sizeof(child), "%s\\%s", path, found.cFileName);
+            child[sizeof(child) - 1] = '\0';
+            if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+                ok = DeleteFolderTree(child, depth + 1) && ok;
+            else
+            {
+                SetFileAttributesA(child, FILE_ATTRIBUTE_NORMAL);
+                ok = DeleteFileA(child) != FALSE && ok;
+            }
+        } while (FindNextFileA(h, &found));
+        FindClose(h);
+    }
+    return RemoveDirectoryA(path) != FALSE && ok;
+}
+
+// Personalize's Theme: the Themes page - every theme down the left, the
+// focused one's preview and details on the right. A uses one, X deletes
+// one (not a built-in one, nor the one in use).
 static void PickTheme()
 {
     static ThemeEntry themes[MAX_THEMES];
-    const int count = ListThemes(themes, MAX_THEMES);
-    char current[64];
-    ThemeInUse(current, sizeof(current));
-    const char *labels[MAX_THEMES];
-    const char *notes[MAX_THEMES];
-    int focus = 0;
-    for (int i = 0; i < count; ++i)
-    {
-        labels[i] = themes[i].name;
-        notes[i] = themes[i].author[0] != '\0' ? themes[i].author : NULL;
-        if (strcmp(themes[i].name, current) == 0)
-            focus = i;
-    }
-    const int picked = ShowAlertListExUI(Tr(STR_THEMES), Tr(STR_THEMES_HELP), labels, notes, count, focus, NULL,
-                                         NULL, false);
+    const char *names[MAX_THEMES];
+    const char *authors[MAX_THEMES];
+    int count = 0, selected = -1, scroll = 0, inUse = -1;
+    bool relist = true;
+    int shownPreview = -2;     // the theme whose preview is up
+    DWORD settledSince = 0;    // when the focus last moved: previews load once it rests
     ResyncUiInput();
-    if (picked < 0 || picked >= count)
-        return;
-    if (!ShowConfirmUI(themes[picked].name, Tr(STR_THEME_USE_HELP), NULL, Tr(STR_THEME_USE)))
-        return;
-    if (!UseTheme(themes[picked]))
-        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
-    else
-        ShowShellToast(Tr(STR_THEME_IN_USE), themes[picked].name, UI_TOAST_SUCCESS);
+
+    for (;;)
+    {
+        if (relist)
+        {
+            char wanted[64] = "";
+            if (selected >= 0 && selected < count)
+                strcpy(wanted, themes[selected].folder[0] != '\0' ? themes[selected].folder : themes[selected].name);
+            count = ListThemes(themes, MAX_THEMES);
+            char current[64];
+            ThemeInUse(current, sizeof(current));
+            inUse = -1;
+            int found = -1;
+            for (int i = 0; i < count; ++i)
+            {
+                names[i] = themes[i].name;
+                authors[i] = themes[i].author;
+                if (inUse < 0 && strcmp(themes[i].name, current) == 0)
+                    inUse = i;
+                if (wanted[0] != '\0' && _stricmp(themes[i].folder, wanted) == 0)
+                    found = i;
+            }
+            selected = found >= 0 ? found : (selected < 0 ? (inUse >= 0 ? inUse : 0) : min(selected, count - 1));
+            if (selected < 0)
+                selected = 0;
+            shownPreview = -2;
+            settledSince = 0;
+            relist = false;
+        }
+
+        const UiInput input = PollUiInput();
+        const bool focusOk = selected >= 0 && selected < count;
+        const bool canDelete = focusOk && selected != inUse && !IsBuiltInTheme(themes[selected]);
+        if (input.pressed & XINPUT_GAMEPAD_B)
+        {
+            PlayUiSound(UI_SOUND_BACK);
+            break;
+        }
+        int moved = selected;
+        if (input.nav == XINPUT_GAMEPAD_DPAD_UP)
+            moved = selected - 1;
+        else if (input.nav == XINPUT_GAMEPAD_DPAD_DOWN)
+            moved = selected + 1;
+        else if (input.pressed & XINPUT_GAMEPAD_LEFT_SHOULDER)
+            moved = selected - 6;
+        else if (input.pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER)
+            moved = selected + 6;
+        if (moved >= count) moved = count - 1;
+        if (moved < 0) moved = 0;
+        if (moved != selected)
+        {
+            PlayUiSound(UI_SOUND_MOVE);
+            selected = moved;
+            settledSince = GetTickCount();
+        }
+        else if ((input.pressed & XINPUT_GAMEPAD_A) && focusOk)
+        {
+            const ThemeEntry &theme = themes[selected];
+            if (ShowConfirmUI(theme.name, Tr(STR_THEME_USE_HELP), NULL, Tr(STR_THEME_USE)))
+            {
+                if (!UseTheme(theme))
+                    ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+                else
+                    ShowShellToast(Tr(STR_THEME_IN_USE), theme.name, UI_TOAST_SUCCESS);
+                relist = true;
+            }
+            ResyncUiInput();
+            continue;
+        }
+        else if ((input.pressed & XINPUT_GAMEPAD_X) && canDelete)
+        {
+            const ThemeEntry theme = themes[selected];
+            if (ShowConfirmUI(theme.name, Tr(STR_THEME_DELETE_HELP), NULL, Tr(STR_THEME_DELETE)))
+            {
+                char folder[160];
+                _snprintf(folder, sizeof(folder), THEMES_DIR "\\%s", theme.folder);
+                folder[sizeof(folder) - 1] = '\0';
+                UiForgetThemePreviews();
+                const bool ok = DeleteFolderTree(folder, 0);
+                dprintf("[themes] deleted \"%s\" (%s)%s\n", theme.name, folder, ok ? "" : " - some files stayed");
+                if (ok)
+                    ShowShellToast(Tr(STR_THEME_DELETED), theme.name, UI_TOAST_SUCCESS);
+                else
+                    ShowMessageUI(Tr(STR_THEME_DELETE), Tr(STR_THEME_NOT_DELETED), NULL);
+                relist = true;
+            }
+            ResyncUiInput();
+            continue;
+        }
+
+        // The preview: at once the first time, then once the focus rests.
+        if (selected != shownPreview && (shownPreview == -2 || GetTickCount() - settledSince > 180))
+        {
+            UiSetThemePreview(focusOk ? themes[selected].preview : "");
+            shownPreview = selected;
+        }
+
+        char byLine[128] = "";
+        if (focusOk)
+        {
+            const ThemeEntry &t = themes[selected];
+            if (t.author[0] != '\0' && t.version[0] != '\0' && !IsBuiltInTheme(t))
+            {
+                char version[48];
+                TrFormat(version, sizeof(version), STR_HOMEBREW_VERSION, t.version);
+                _snprintf(byLine, sizeof(byLine), "%s  \xC2\xB7  %s", t.author, version);
+            }
+            else
+                _snprintf(byLine, sizeof(byLine), "%s", t.author);
+            byLine[sizeof(byLine) - 1] = '\0';
+        }
+
+        UiHint hints[3];
+        int hintCount = 0;
+        hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_THEME_USE), NULL);
+        if (canDelete)
+            hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_THEME_DELETE), NULL);
+        hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_BUTTON_BACK), NULL);
+
+        ThemePageView view;
+        view.title = Tr(STR_THEMES);
+        view.names = names;
+        view.authors = authors;
+        view.count = count;
+        view.selected = selected;
+        view.scroll = scroll;
+        view.inUse = inUse;
+        view.byLine = byLine;
+        view.description = focusOk ? themes[selected].description : "";
+        view.note = focusOk && themes[selected].format > THEME_FORMAT ? Tr(STR_THEME_NEWER) : "";
+        view.inUseLabel = Tr(STR_THEME_IN_USE_BADGE);
+        RenderThemePageFrame(view, hints, hintCount);
+        scroll = view.scroll;
+        PaceFrame();
+    }
+    ResyncUiInput();
 }
 
 // The nearest widget from the picked one in a direction - the one most
@@ -7785,7 +8216,37 @@ static void EditPanelStep(int step)
             StepHomeBackground(step);
 
         else if (srow == EDIT_S_BUTTONS)
-            StepArtOrFile(&lay.buttons, lay.buttonsFile, sizeof(lay.buttonsFile), ART_BUTTONS, step);
+            StepArtOrFile(&lay.buttons, lay.buttonsFile, sizeof(lay.buttonsFile), ART_BUTTONS, step, 4);
+        else if (srow >= EDIT_S_BTN_SHAPE && srow <= EDIT_S_BTN_OTHERS)
+        {
+            UiButtonDesign &d = lay.buttonDesign;
+            if (srow == EDIT_S_BTN_SHAPE)
+                StepChoice(&d.shape, step, UI_BTN_SHAPE_COUNT);
+            else if (srow == EDIT_S_BTN_COLOURS)
+                StepChoice(&d.colours, step, UI_BTN_COLOURS_COUNT);
+            else if (srow >= EDIT_S_BTN_ONE && srow < EDIT_S_BTN_OWN)
+            {
+                float *v = &d.one[srow - EDIT_S_BTN_ONE];
+                *v = srow == EDIT_S_BTN_ONE ? fmodf(*v + 10.0f * step + 360.0f, 360.0f) : Clamp100(*v + 5.0f * step);
+            }
+            else if (srow >= EDIT_S_BTN_OWN && srow < EDIT_S_BTN_FILL)
+            {
+                float *v = &d.own[srow - EDIT_S_BTN_OWN];
+                *v = fmodf(*v + 10.0f * step + 360.0f, 360.0f);
+            }
+            else if (srow == EDIT_S_BTN_FILL)
+                StepChoice(&d.fill, step, UI_BTN_FILL_COUNT);
+            else if (srow == EDIT_S_BTN_BORDER)
+                StepChoice(&d.border, step, 3);
+            else if (srow == EDIT_S_BTN_BORDER_COLOUR)
+                StepChoice(&d.borderColour, step, UI_BTN_BORDER_COLOUR_COUNT);
+            else if (srow == EDIT_S_BTN_LETTER)
+                StepChoice(&d.letter, step, UI_BTN_LETTER_COUNT);
+            else if (srow == EDIT_S_BTN_EFFECT)
+                StepChoice(&d.effect, step, UI_BTN_EFFECT_COUNT);
+            else
+                d.shoulders = d.shoulders ? 0 : 1;
+        }
         else if (srow == EDIT_S_DIM)
             StepNumber(&lay.dim, 5.0f * step);
         else if (srow == EDIT_S_FLOOR)
@@ -8027,6 +8488,7 @@ static bool EditPanelPress()
             lay.icons = def.icons;
             lay.sounds = def.sounds;
             lay.buttonsFile[0] = lay.iconsFile[0] = lay.soundsFolder[0] = '\0';
+            lay.buttonDesign = def.buttonDesign;
             UiResolveArtChoices(&lay); // the defaults are the theme's: what it draws
             lay.dim = def.dim;
             lay.floor = def.floor;
@@ -19757,6 +20219,7 @@ int main()
         WaitForExit();
         return EXIT_FAILURE;
     }
+    PlayUiSound(UI_SOUND_STARTUP); // a theme's startup.wav; quiet without one
 
     StartupStep("UI init");
 
@@ -20350,6 +20813,7 @@ int main()
         bool acted = false; // something ran that took over the screen
         bool exitRequested = false;
         const unsigned long focusBefore = (pressed != 0 || input.nav != 0) ? FocusSignature(shell) : 0;
+        const int pageBefore = shell.page; // a move onto another page plays page.wav
 
         if (shell.page == SHELL_PAGE_HOME && shell.systemPopup)
         {
@@ -21466,7 +21930,7 @@ int main()
             else if (pressed & XINPUT_GAMEPAD_B)
                 PlayUiSound(UI_SOUND_BACK);
             else
-                PlayUiSound(UI_SOUND_MOVE);
+                PlayUiSound(shell.page != pageBefore ? UI_SOUND_PAGE : UI_SOUND_MOVE);
         }
 
         if (acted)
