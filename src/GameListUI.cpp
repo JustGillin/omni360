@@ -1920,7 +1920,7 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     layout->opt[UI_OPT_PROFILE_NAME] = layout->opt[UI_OPT_PROFILE_SCORE] = 1;
     layout->opt[UI_OPT_PROFILE_SIZE] = 1;
     layout->opt[UI_OPT_PAGES_SIZE] = 1;
-    layout->opt[UI_OPT_PAGES_SHOW_HOME] = layout->opt[UI_OPT_PAGES_SHOW_GAMES] = 1;
+    layout->opt[UI_OPT_PAGES_SHOW_GAMES] = 1; // no Home button: it's the page they're on
     layout->opt[UI_OPT_PAGES_SHOW_STORE] = layout->opt[UI_OPT_PAGES_SHOW_QUEUE] = 1;
     layout->opt[UI_OPT_PAGES_SHOW_SETTINGS] = 1;
     layout->opt[UI_OPT_CLOCK_HELPER] = layout->opt[UI_OPT_CLOCK_BATTERY] = 1;

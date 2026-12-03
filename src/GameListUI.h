@@ -212,7 +212,7 @@ enum UiHomeOpt
     UI_OPT_PAGES_SIZE,      // 0 small, 1 medium, 2 large
     UI_OPT_PAGES_PLATE,     // one plate behind them all: 0 none, 1 shown
     // Which buttons there are, each 0 hidden, 1 shown - in the order they sit.
-    UI_OPT_PAGES_SHOW_HOME,
+    UI_OPT_PAGES_SHOW_HOME,     // unused: Home's button is gone - the page buttons are only on Home
     UI_OPT_PAGES_SHOW_GAMES,
     UI_OPT_PAGES_SHOW_FAVOURITES,
     UI_OPT_PAGES_SHOW_APPS,

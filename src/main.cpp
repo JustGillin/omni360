@@ -1156,7 +1156,6 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_LAYOUT, "Layout", "home-pages-layout: ", kOptProfileLayout, 2 },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_SIZE, "Size", "home-pages-size: ", kOptImageSize, 3 },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_PLATE, "Background", "home-pages-background: ", kOptShown, 2 },
-    { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_HOME, "Home", "home-pages-home: ", kOptShown, 2 },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_GAMES, "Games + Apps", "home-pages-games: ", kOptShown, 2 },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_FAVOURITES, "Favourites", "home-pages-favourites: ", kOptShown, 2 },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_APPS, "Apps", "home-pages-apps: ", kOptShown, 2 },
@@ -7368,7 +7367,7 @@ static void PublishEdit()
             TunerToggle(rows[k], def.label, value != 0);
         else
             TunerText(rows[k], def.label, def.choices[value]);
-        if (def.opt == UI_OPT_PAGES_SHOW_HOME)
+        if (def.opt == UI_OPT_PAGES_SHOW_GAMES)
             rows[k].section = "Buttons shown";
     }
     int extra = 0;
@@ -16606,8 +16605,7 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
         ShellPage page;  // what it's the page of, for its icon and "you're here"; Home for none
         StringId name;
     };
-    static const NavButtonDef kNavButtons[HOME_NAV_MAX] = {
-        { UI_OPT_PAGES_SHOW_HOME, -1, SHELL_PAGE_HOME, STR_NAV_HOME },
+    static const NavButtonDef kNavButtons[] = {
         { UI_OPT_PAGES_SHOW_GAMES, TILE_GO_GAMES, SHELL_PAGE_LIBRARY, STR_GAMES_AND_APPS },
         { UI_OPT_PAGES_SHOW_FAVOURITES, TILE_GO_FAVOURITES, SHELL_PAGE_FAVOURITES, STR_NAV_FAVOURITES },
         { UI_OPT_PAGES_SHOW_APPS, TILE_GO_APPS, SHELL_PAGE_APPS, STR_NAV_APPS },
@@ -16621,7 +16619,7 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
         { UI_OPT_PAGES_SHOW_SETTINGS, TILE_GO_SETTINGS, SHELL_PAGE_SETTINGS, STR_NAV_SETTINGS },
     };
     const int queued = PendingDownloadCount() + PendingDiscJobCount() + PendingGameJobCount() + PendingFileJobCount();
-    for (int i = 0; i < HOME_NAV_MAX && view.navCount < HOME_NAV_MAX; ++i)
+    for (int i = 0; i < (int)(sizeof(kNavButtons) / sizeof(kNavButtons[0])) && view.navCount < HOME_NAV_MAX; ++i)
     {
         const NavButtonDef &d = kNavButtons[i];
         if (!lay.opt[d.opt])
