@@ -1904,7 +1904,8 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     layout->x[UI_HOME_PART_IMAGE] = 100.0f;
     layout->y[UI_HOME_PART_IMAGE] = 100.0f;
     layout->hidden[UI_HOME_PART_IMAGE] = true;
-    layout->opt[UI_OPT_IMAGE_SIZE] = 1;
+    layout->opt[UI_OPT_IMAGE_SIZE] = 2; // Medium
+    layout->opt[UI_OPT_IMAGE_OPACITY] = 3;
     layout->opt[UI_OPT_IMAGE_PULSE] = 1;
     layout->opt[UI_OPT_RING_DURATION] = 2; // 3 seconds
     layout->opt[UI_OPT_RING_COUNT] = 2;    // 3 at once
@@ -11959,9 +11960,9 @@ static void DrawImageRings(float cx, float cy, float w, float alpha)
 // with none yet, a square - so editing can still find it.
 static void HomeImageSize(float navH, float *w, float *h)
 {
-    static const float kHeights[3] = { 1.0f, 1.8f, 3.0f };
+    static const float kHeights[5] = { 0.6f, 1.0f, 1.8f, 3.0f, 4.6f };
     const int size = HomeOpt(UI_OPT_IMAGE_SIZE);
-    *h = navH * kHeights[size < 0 || size > 2 ? 1 : size];
+    *h = navH * kHeights[size < 0 || size > 4 ? 2 : size];
     *w = g_imageWidgetTex != NULL && g_imageWidgetH > 0.0f ? *h * g_imageWidgetW / g_imageWidgetH : *h;
 }
 
@@ -12469,8 +12470,33 @@ static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, c
                             WithAlpha(0xFFFFFFFF, (0.08f + 0.22f * beat) * alpha));
                 alpha *= 0.82f + 0.18f * beat;
             }
-            TextureRound(g_imageWidgetTex, img.x, top, img.w, img.h, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f,
-                         WithAlpha(0xFFFFFFFF, alpha), WithAlpha(0xFFFFFFFF, alpha));
+            static const float kOpacities[4] = { 0.25f, 0.5f, 0.75f, 1.0f };
+            const int opacity = HomeOpt(UI_OPT_IMAGE_OPACITY);
+            alpha *= kOpacities[opacity < 0 || opacity > 3 ? 3 : opacity];
+            // Its motion: a slow bob, a gentle tilt either way, or turning
+            // round once every eighteen seconds. Rings and glow stay put.
+            const float t = (float)(TimerMs() / 1000.0);
+            const int motion = HomeOpt(UI_OPT_IMAGE_MOTION);
+            if (motion == 0)
+                TextureRound(g_imageWidgetTex, img.x, top, img.w, img.h, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f,
+                             WithAlpha(0xFFFFFFFF, alpha), WithAlpha(0xFFFFFFFF, alpha));
+            else
+            {
+                const float dy = motion == 1 ? sinf(t * 0.9f) * img.h * 0.05f : 0.0f;
+                const float angle = motion == 2 ? sinf(t * 0.7f) * 0.10f : (motion == 3 ? t * 0.349f : 0.0f);
+                const float cx = img.x + img.w * 0.5f, cy = top + img.h * 0.5f + dy;
+                const float c = cosf(angle), sn = sinf(angle), hw = img.w * 0.5f, hh = img.h * 0.5f;
+                static const float kCorners[4][2] = { { -1.0f, -1.0f }, { 1.0f, -1.0f }, { 1.0f, 1.0f }, { -1.0f, 1.0f } };
+                float xy[8];
+                for (int k = 0; k < 4; ++k)
+                {
+                    const float px = kCorners[k][0] * hw, py = kCorners[k][1] * hh;
+                    xy[k * 2] = cx + px * c - py * sn;
+                    xy[k * 2 + 1] = cy + px * sn + py * c;
+                }
+                static const float kUV[8] = { 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f };
+                DrawQuadCorners(g_imageWidgetTex, xy, kUV, WithAlpha(0xFFFFFFFF, alpha), 0xFFFFFFFF, 0xFFFFFFFF, true);
+            }
         }
         else
             StrokeRound(img.x, top, img.w, img.h, R(8.0f), S(2.0f), 0x66FFFFFF);

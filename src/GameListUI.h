@@ -273,8 +273,10 @@ enum UiHomeOpt
     UI_OPT_STORAGE_PERCENT, // how full, in the ring: 0 hidden, 1 shown
     UI_OPT_STORAGE_SIZE,    // 0 small, 1 medium, 2 large
     UI_OPT_STORAGE_PLATE,   // a plate behind it: 0 none, 1 shown
-    UI_OPT_IMAGE_SIZE,      // 0 small, 1 medium, 2 large
+    UI_OPT_IMAGE_SIZE,      // 0 extra small, 1 small, 2 medium, 3 large, 4 extra large
     UI_OPT_IMAGE_PULSE,     // 0 none, 1 rings spreading out over the floor under it, 2 a slow glow
+    UI_OPT_IMAGE_OPACITY,   // 0 25%, 1 50%, 2 75%, 3 solid
+    UI_OPT_IMAGE_MOTION,    // 0 still, 1 floating up and down, 2 swaying, 3 spinning slowly
     UI_OPT_RING_DURATION,   // a ring's life: 1 to 6 seconds, as 0 to 5
     UI_OPT_RING_COUNT,      // rings at once: 1 to 16, as 0 to 15
     UI_OPT_RING_SIZE,       // how far they spread: 0 small, 1 medium, 2 large, 3 huge

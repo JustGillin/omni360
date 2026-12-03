@@ -805,6 +805,10 @@ static const char *const kOptNameLines[] = { "Auto", "1", "2", "3" };
 static const char *const kOptIdle[] = { "Hide", "Say so" };
 static const char *const kOptStorageStyle[] = { "Ring", "Bar" };
 static const char *const kOptImageSize[] = { "Small", "Medium", "Large" };
+// The image's: two more, either end. Kept by word in settings.txt, so the
+// three it had read back as before.
+static const char *const kOptImageSizes[] = { "Extra small", "Small", "Medium", "Large", "Extra large" };
+static const char *const kOptImageMotion[] = { "None", "Float", "Sway", "Spin" };
 static const char *const kOptPulse[] = { "Off", "Rings", "Glow" };
 static const char *const kOptRingSeconds[] = { "1 s", "2 s", "3 s", "4 s", "5 s", "6 s" };
 static const char *const kOptRingCount[] = { "1", "2", "3", "4", "5", "6", "7", "8",
@@ -1127,7 +1131,9 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_HEAT, "Colour by fullness", "home-storage-heat: ", kOptShown, 2 },
     { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_SIZE, "Size", "home-storage-size: ", kOptImageSize, 3 },
     { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_PLATE, "Background", "home-storage-background: ", kOptShown, 2 },
-    { UI_HOME_PART_IMAGE, UI_OPT_IMAGE_SIZE, "Size", "home-image-size: ", kOptImageSize, 3 },
+    { UI_HOME_PART_IMAGE, UI_OPT_IMAGE_SIZE, "Size", "home-image-size: ", kOptImageSizes, 5 },
+    { UI_HOME_PART_IMAGE, UI_OPT_IMAGE_OPACITY, "Opacity", "home-image-opacity: ", kOptOpacity, 4 },
+    { UI_HOME_PART_IMAGE, UI_OPT_IMAGE_MOTION, "Motion", "home-image-motion: ", kOptImageMotion, 4 },
     { UI_HOME_PART_IMAGE, UI_OPT_IMAGE_PULSE, "Pulse", "home-image-pulse: ", kOptPulse, 3 },
     { UI_HOME_PART_IMAGE, UI_OPT_RING_DURATION, "Ring duration", "home-image-ring-duration: ", kOptRingSeconds, 6 },
     { UI_HOME_PART_IMAGE, UI_OPT_RING_COUNT, "Rings", "home-image-rings: ", kOptRingCount, 16 },
