@@ -271,6 +271,11 @@ enum UiHomeOpt
     UI_OPT_TEMP_SIZE,       // 0 small, 1 medium, 2 large
     UI_OPT_TEMP_PLATE,      // a plate behind them: 0 none, 1 shown
     UI_OPT_DISC_NAME,       // the disc's name beside it: 0 hidden, 1 shown
+    UI_OPT_DISC_COVER,      // a game disc's cover in place of the disc: 0 no, 1 yes
+    UI_OPT_DISC_IDLE,       // with no disc in: 0 the widget hides, 1 it says so
+    UI_OPT_DISC_SIZE,       // 0 small, 1 medium, 2 large
+    UI_OPT_DISC_PLATE,      // a plate behind it: 0 none, 1 shown
+    UI_OPT_DISC_PROGRESS,   // while it installs, how far, with a bar: 0 hidden, 1 shown
     UI_OPT_COUNT
 };
 
@@ -800,7 +805,8 @@ enum HomeFocus
     HOME_FOCUS_NAV,
     HOME_FOCUS_RECENTS,
     HOME_FOCUS_TILE,
-    HOME_FOCUS_PROFILE // the profile widget: A signs in or switches
+    HOME_FOCUS_PROFILE, // the profile widget: A signs in or switches
+    HOME_FOCUS_DISC     // the disc widget: A plays, X its page, START installs
 };
 
 // The favourites tile's covers: a 2x2 grid in one tile.
@@ -880,6 +886,9 @@ struct HomePageView
     const char *tempNames[4];
     int disc;
     const char *discName;
+    unsigned long discTitleId; // a game disc's, for its cover; 0 for none
+    float discProgress;        // how far its install is, 0..1; < 0 none under way
+    bool trayOpen;             // the tray is out: said so, and the widget stays to close it
 
     // The focused game's details, as the game name widget's options ask for
     // them, in one line; empty for none.
@@ -900,6 +909,7 @@ struct HomePageView
 bool UiHomeTileRect(int tile, float *x, float *y, float *w, float *h);
 bool UiHomeNavRect(int button, float *x, float *y, float *w, float *h);
 bool UiHomeProfileRect(float *x, float *y, float *w, float *h);
+bool UiHomeDiscRect(float *x, float *y, float *w, float *h);
 // The games' row as drawn - its focused game's height, across the screen -
 // for the D-pad to aim at, rather than all the room the carousel has.
 bool UiHomeGamesRect(float *x, float *y, float *w, float *h);

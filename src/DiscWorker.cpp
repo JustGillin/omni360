@@ -184,6 +184,17 @@ bool IsDiscInstalled(const char *gamesPath, unsigned long titleId, unsigned long
 // on the same call as the tray state below and NightMode's power-off.
 #define SMC_TRAY       0x8B
 #define SMC_TRAY_OPEN  0x60
+#define SMC_TRAY_CLOSE 0x62
+
+// What the SMC's tray state reads (seen on a console, 2026-12-03): 0x62
+// shut, 0x63 coming out, 0x60 out. As the worker last read it.
+#define TRAY_STATE_OUT     0x60
+#define TRAY_STATE_OPENING 0x63
+static volatile LONG g_trayState = 0;
+// Home's Y on the disc widget: 1 out, 2 in - sent by the worker, as the
+// install's eject is. Sent from the UI thread the SMC dropped it
+// (2026-12-03): the worker's tray polls share the channel.
+static volatile LONG g_trayRequest = 0;
 
 static volatile LONG g_ejectAfterInstall = 0;
 
@@ -201,8 +212,11 @@ static void OpenTray()
     request[0] = SMC_TRAY;
     request[1] = SMC_TRAY_OPEN;
     dprintf("[disc] opening the tray - the install is done\n");
-    HalSendSMCMessage(request, reply);
-    dprintf("[disc] the SMC answered the tray: %02X %02X\n", reply[0], reply[1]);
+    // No reply buffer: the tray command has no answer, and asked for one the
+    // call never returned - the tray came out, but this worker stopped there
+    // for good (2026-12-03). The SMC's queries (the tray state) do answer.
+    HalSendSMCMessage(request, NULL);
+    (void)reply;
 }
 
 static int ReadTrayState()
@@ -213,7 +227,43 @@ static int ReadTrayState()
     memset(reply, 0, sizeof(reply));
     request[0] = 0x0A;
     HalSendSMCMessage(request, reply);
+    InterlockedExchange(&g_trayState, reply[1]);
     return reply[1];
+}
+
+bool DiscTrayOpen()
+{
+    const LONG state = g_trayState;
+    return state == TRAY_STATE_OUT || state == TRAY_STATE_OPENING;
+}
+
+// Asks the worker; it sends it on its next turn. (xboxkrnl's export 36,
+// HalOpenCloseODDTray, froze the console outright when called from Home -
+// 2026-12-03 - so never that.)
+void ToggleDiscTray()
+{
+    const bool open = DiscTrayOpen();
+    dprintf("[disc] %s the tray, asked on Home (state 0x%02X)\n", open ? "closing" : "opening", (int)g_trayState);
+    InterlockedExchange(&g_trayRequest, open ? 2 : 1);
+    // Taken as done until the worker reads it again, so a second press
+    // goes the other way rather than asking the same thing twice.
+    InterlockedExchange(&g_trayState, open ? SMC_TRAY_CLOSE : TRAY_STATE_OUT);
+    if (g_wake != NULL)
+        SetEvent(g_wake);
+}
+
+// On the worker: the tray out or in, as Home asked.
+static void SendTrayRequest(bool out)
+{
+    unsigned char request[16];
+    unsigned char reply[16];
+    memset(request, 0, sizeof(request));
+    memset(reply, 0, sizeof(reply));
+    request[0] = SMC_TRAY;
+    request[1] = out ? SMC_TRAY_OPEN : SMC_TRAY_CLOSE;
+    HalSendSMCMessage(request, NULL); // no answer to wait for - see OpenTray
+    (void)reply;
+    dprintf("[disc] tray %s sent\n", out ? "out" : "in");
 }
 
 // Under the lock.
@@ -694,6 +744,11 @@ static DWORD WINAPI DiscEntry(LPVOID)
         }
         memcpy(gamesPath, g_gamesPath, sizeof(gamesPath));
         LeaveCriticalSection(&g_lock);
+
+        // Home's Y on the disc widget, before anything else this turn.
+        const LONG trayAsk = InterlockedExchange(&g_trayRequest, 0);
+        if (trayAsk != 0)
+            SendTrayRequest(trayAsk == 1);
 
         if (install != NULL)
         {

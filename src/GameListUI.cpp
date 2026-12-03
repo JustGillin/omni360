@@ -1928,6 +1928,8 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     layout->opt[UI_OPT_NAME_BG_OPACITY] = 2;
     layout->opt[UI_OPT_NAME_BG_PAD] = 1;
     layout->opt[UI_OPT_DISC_NAME] = 1;
+    layout->opt[UI_OPT_DISC_IDLE] = layout->opt[UI_OPT_DISC_PROGRESS] = 1;
+    layout->opt[UI_OPT_DISC_SIZE] = 1;
     layout->padSide = layout->padEdge = 100.0f;
     layout->marginCols = layout->marginRows = -1;
     layout->particleAmount = 40.0f;
@@ -11497,6 +11499,49 @@ static void HomeTempSize(const HomePageView &view, float navH, float *w, float *
     *h += HomeTempPadV() * 2.0f;
 }
 
+// The disc widget: the disc (or a game disc's cover), its name, and while
+// it installs how far it's got - scaled by its Size, on a plate if it has
+// one; gone with no disc in, if it hides then.
+static float HomeDiscScale()
+{
+    static const float kScales[3] = { 0.8f, 1.0f, 1.35f };
+    const int size = HomeOpt(UI_OPT_DISC_SIZE);
+    return kScales[size < 0 || size > 2 ? 1 : size];
+}
+
+static float HomeDiscPadH()
+{
+    return HomeOpt(UI_OPT_DISC_PLATE) ? S(14.0f) * HomeDiscScale() : 0.0f;
+}
+
+static float HomeDiscPadV()
+{
+    return HomeOpt(UI_OPT_DISC_PLATE) ? S(8.0f) * HomeDiscScale() : 0.0f;
+}
+
+static bool HomeDiscCover(const HomePageView &view)
+{
+    return HomeOpt(UI_OPT_DISC_COVER) && view.disc == 2 && view.discTitleId != 0;
+}
+
+// The picture's size: the disc's circle, or the cover in the tiles' shape.
+static void HomeDiscPicture(const HomePageView &view, const HomeLayout &L, float *w, float *h)
+{
+    const float k = HomeDiscScale();
+    if (HomeDiscCover(view))
+    {
+        *h = L.navH * 1.3f * k;
+        *w = floorf(*h * L.tile / L.tileH);
+        return;
+    }
+    *w = *h = L.navH * 0.7f * k;
+}
+
+static bool HomeDiscProgressShown(const HomePageView &view)
+{
+    return HomeOpt(UI_OPT_DISC_PROGRESS) && view.discProgress >= 0.0f;
+}
+
 // What the disc tray says: the disc's name, or what's going on with it.
 static const char *HomeDiscText(const HomePageView &view)
 {
@@ -11507,7 +11552,7 @@ static const char *HomeDiscText(const HomePageView &view)
     case 1:  return Tr(STR_WIDGET_READING_DISC);
     case 2:  return view.discName != NULL && view.discName[0] != '\0' ? view.discName : Tr(STR_DISC_DRIVE);
     case 3:  return Tr(STR_WIDGET_DISC_UNREADABLE);
-    default: return Tr(STR_WIDGET_NO_DISC);
+    default: return Tr(view.trayOpen ? STR_WIDGET_TRAY_OPEN : STR_WIDGET_NO_DISC);
     }
 }
 
@@ -11913,8 +11958,25 @@ static void HomePartSize(const HomePageView &view, const HomeLayout &L, int navC
         break;
     case UI_HOME_PART_DISC:
     {
+        if (view.disc == 0 && !view.trayOpen && !HomeOpt(UI_OPT_DISC_IDLE) && !g_homeEdit)
+            break; // nothing in, and it hides then - but not with the tray out, so Y can close it
+        const float k = HomeDiscScale();
+        float pw, ph;
+        HomeDiscPicture(view, L, &pw, &ph);
         const char *text = HomeDiscText(view);
-        *w = L.navH * 0.7f + (text != NULL ? S(10.0f) + TextWidth(text, 0.9f, true) : 0.0f);
+        float textW = text != NULL ? TextWidth(text, 0.9f * k, true) : 0.0f;
+        float textH = text != NULL ? LineHeight(0.9f * k) : 0.0f;
+        if (HomeDiscProgressShown(view))
+        {
+            // "Installing 42%" under the name, and a bar under that.
+            if (textW < S(180.0f) * k)
+                textW = S(180.0f) * k;
+            textH += LineHeight(0.7f * k) + S(10.0f) * k;
+        }
+        *w = pw + (textW > 0.0f ? S(10.0f) * k + textW : 0.0f) + HomeDiscPadH() * 2.0f;
+        *h = (ph > textH ? ph : textH) + HomeDiscPadV() * 2.0f;
+        if (*h < L.navH && !HomeOpt(UI_OPT_DISC_PLATE))
+            *h = L.navH;
         break;
     }
     default:
@@ -12178,18 +12240,50 @@ static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, c
         }
     }
 
-    // The disc: bright with something in the tray, faint without.
+    // The disc: bright with something in the tray, faint without - or the
+    // game's cover; ringed when it has focus; and its install's bar.
     const HomePartBox &disc = g_homeParts[UI_HOME_PART_DISC];
-    if (disc.shown)
+    if (disc.shown && disc.w > 0.0f)
     {
-        const float d = L.navH * 0.7f, cx = disc.x + d * 0.5f;
-        if (view.disc == 0)
+        const float k = HomeDiscScale();
+        if (HomeOpt(UI_OPT_DISC_PLATE))
+            FillRound(disc.x, disc.cy - disc.h * 0.5f, disc.w, disc.h, g_M.radius,
+                      plainLight ? COL_SURFACE : 0x59000000);
+        float pw, ph;
+        HomeDiscPicture(view, L, &pw, &ph);
+        const float px = disc.x + HomeDiscPadH(), py = disc.cy - ph * 0.5f;
+        const bool focused = view.focus == HOME_FOCUS_DISC && !g_homeEdit;
+        if (HomeDiscCover(view))
         {
-            FillRound(cx - d * 0.5f, disc.cy - d * 0.5f, d, d, d * 0.5f, 0x33FFFFFF);
-            DrawNavIcon(NAV_ICON_DISC, cx, disc.cy, d * 0.86f, 0x80FFFFFF);
+            HomeRecentView cover;
+            memset(&cover, 0, sizeof(cover));
+            cover.titleId = view.discTitleId;
+            ShadowRound(px, py + S(6.0f), pw, ph, g_M.radius, S(18.0f), COL_SHADOW);
+            DrawHomeTileArt(cover, px, py, pw, ph, 0.0f);
+            if (focused)
+                FocusRing(px, py, pw, ph, g_M.radius);
         }
         else
-            DrawDiscBadge(cx, disc.cy, d);
+        {
+            const float cx = px + pw * 0.5f;
+            if (view.disc == 0)
+            {
+                FillRound(cx - pw * 0.5f, disc.cy - pw * 0.5f, pw, pw, pw * 0.5f, 0x33FFFFFF);
+                DrawNavIcon(NAV_ICON_DISC, cx, disc.cy, pw * 0.86f, 0x80FFFFFF);
+            }
+            else
+                DrawDiscBadge(cx, disc.cy, pw);
+            if (focused)
+                FocusRing(px, py, pw, pw, pw * 0.5f);
+        }
+        if (HomeDiscProgressShown(view))
+        {
+            const float tx = px + pw + S(10.0f) * k, tw = disc.x + disc.w - HomeDiscPadH() - tx;
+            const float textTop = disc.cy - (LineHeight(0.9f * k) + LineHeight(0.7f * k) + S(10.0f) * k) * 0.5f;
+            const float by = textTop + LineHeight(0.9f * k) + LineHeight(0.7f * k) + S(4.0f) * k, bh = S(5.0f) * k;
+            FillRound(tx, by, tw, bh, bh * 0.5f, COL_TRACK);
+            FillRound(tx, by, tw * (view.discProgress > 1.0f ? 1.0f : view.discProgress), bh, bh * 0.5f, COL_GREEN);
+        }
     }
 }
 
@@ -12449,9 +12543,25 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
 
     const HomePartBox &disc = g_homeParts[UI_HOME_PART_DISC];
     const char *discText = HomeDiscText(view);
-    if (disc.shown && discText != NULL)
-        TextMid(disc.x + L.navH * 0.7f + S(10.0f), disc.cy, 0.9f, view.disc == 2 ? COL_TEXT : COL_TEXT2, discText, 0,
-                0.0f, true);
+    if (disc.shown && disc.w > 0.0f)
+    {
+        const float k = HomeDiscScale();
+        float pw, ph;
+        HomeDiscPicture(view, L, &pw, &ph);
+        const float tx = disc.x + HomeDiscPadH() + pw + S(10.0f) * k;
+        if (HomeDiscProgressShown(view))
+        {
+            const float textTop = disc.cy - (LineHeight(0.9f * k) + LineHeight(0.7f * k) + S(10.0f) * k) * 0.5f;
+            if (discText != NULL)
+                TextMid(tx, textTop + LineHeight(0.9f * k) * 0.5f, 0.9f * k, COL_TEXT, discText, 0, 0.0f, true);
+            char line[64];
+            _snprintf(line, sizeof(line), "%s %d%%", Tr(STR_INSTALLING), (int)(view.discProgress * 100.0f + 0.5f));
+            line[sizeof(line) - 1] = '\0';
+            TextMid(tx, textTop + LineHeight(0.9f * k) + LineHeight(0.7f * k) * 0.5f, 0.7f * k, COL_TEXT2, line);
+        }
+        else if (discText != NULL)
+            TextMid(tx, disc.cy, 0.9f * k, view.disc == 2 ? COL_TEXT : COL_TEXT2, discText, 0, 0.0f, true);
+    }
 }
 
 // After LayoutFooter, so the hints are known.
@@ -13806,6 +13916,18 @@ bool UiHomeNavRect(int button, float *x, float *y, float *w, float *h)
     *w = g_homeNavW[button];
     *h = g_homeNavH[button];
     *y = g_homeNavY[button];
+    return true;
+}
+
+bool UiHomeDiscRect(float *x, float *y, float *w, float *h)
+{
+    const HomePartBox &b = g_homeParts[UI_HOME_PART_DISC];
+    if (!b.shown || b.w <= 0.0f || b.h <= 0.0f)
+        return false;
+    *x = b.x;
+    *w = b.w;
+    *h = b.h;
+    *y = b.cy - b.h * 0.5f;
     return true;
 }
 

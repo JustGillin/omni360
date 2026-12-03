@@ -1125,6 +1125,11 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_TEMP, UI_OPT_TEMP_SIZE, "Size", "home-temp-size: ", kOptImageSize, 3 },
     { UI_HOME_PART_TEMP, UI_OPT_TEMP_PLATE, "Background", "home-temp-background: ", kOptShown, 2 },
     { UI_HOME_PART_DISC, UI_OPT_DISC_NAME, "Disc name", "home-disc-name: ", kOptShown, 2 },
+    { UI_HOME_PART_DISC, UI_OPT_DISC_COVER, "Game's cover", "home-disc-cover: ", kOptShown, 2 },
+    { UI_HOME_PART_DISC, UI_OPT_DISC_IDLE, "With no disc", "home-disc-idle: ", kOptIdle, 2 },
+    { UI_HOME_PART_DISC, UI_OPT_DISC_PROGRESS, "Install progress", "home-disc-progress: ", kOptShown, 2 },
+    { UI_HOME_PART_DISC, UI_OPT_DISC_SIZE, "Size", "home-disc-size: ", kOptImageSize, 3 },
+    { UI_HOME_PART_DISC, UI_OPT_DISC_PLATE, "Background", "home-disc-background: ", kOptShown, 2 },
 };
 #define HOME_OPTION_COUNT ((int)(sizeof(kHomeOptions) / sizeof(kHomeOptions[0])))
 
@@ -16109,6 +16114,21 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
     }
     view.disc = shell.disc.state;
     view.discName = shell.discName;
+    view.discTitleId = (shell.hasDisc && shell.disc.state == DISC_READY) ? shell.disc.titleId : 0;
+    view.trayOpen = DiscTrayOpen();
+    // The disc's install, if one is under way: the disc job that's running.
+    view.discProgress = -1.0f;
+    if (!lay.hidden[UI_HOME_PART_DISC] && PendingDiscJobCount() > 0)
+    {
+        static QueueJobSnapshot jobs[MAX_DISC_JOBS];
+        const int n = SnapshotDiscJobs(jobs, MAX_DISC_JOBS);
+        for (int i = 0; i < n; ++i)
+            if (jobs[i].state == QUEUE_ACTIVE)
+            {
+                view.discProgress = jobs[i].fraction >= 0.0f ? jobs[i].fraction : 0.0f;
+                break;
+            }
+    }
 
     // The page buttons, those the widget shows: Home, Games + Apps, Store,
     // Queue and Settings at first; Favourites, Apps, Homebrew, Emulators,
@@ -16247,9 +16267,39 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
     return view;
 }
 
+// The disc's buttons, as its state allows - the same on its tile, the disc
+// widget and the grid.
+static int AddDiscHints(const Shell &shell, UiHint *hints, int hintCount)
+{
+    switch (DiscTileState(shell))
+    {
+    case DISC_TILE_READY:
+        hintCount = AddHint(hints, hintCount, UI_BUTTON_START, TrW(STR_INSTALL_TO_HARD_DRIVE), TrW(STR_INSTALL));
+        hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_PLAY), NULL);
+        hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_VIEW_GAME), TrW(STR_VIEW));
+        break;
+    case DISC_TILE_INSTALLED:
+        hintCount = AddHint(hints, hintCount, UI_BUTTON_START, TrW(STR_INSTALL_AGAIN), TrW(STR_REINSTALL));
+        hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_PLAY), NULL);
+        hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_VIEW_GAME), TrW(STR_VIEW));
+        break;
+    case DISC_TILE_INSTALLING:
+        hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_VIEW_IN_THE_QUEUE), TrW(STR_NAV_QUEUE));
+        break;
+    case DISC_TILE_UNREADABLE:
+        hintCount = AddHint(hints, hintCount, UI_BUTTON_A_SHOWN, TrW(STR_WHY), NULL);
+        break;
+    default:
+        break;
+    }
+    return hintCount;
+}
+
 // Whether Home's focus is on the disc's tile, where Start installs it.
 static bool HomeOnDiscTile(const Shell &shell, const Library &lib)
 {
+    if (shell.homeFocus == HOME_FOCUS_DISC)
+        return shell.hasDisc; // the disc widget: Start installs there too
     if (shell.homeFocus != HOME_FOCUS_RECENTS)
         return false;
     const HomePageView home = MakeHomeView(shell, lib);
@@ -17442,6 +17492,8 @@ static bool HomeFocusRect(const Shell &shell, float *x, float *y, float *w, floa
         return UiHomeTileRect(shell.homeTile, x, y, w, h);
     if (shell.homeFocus == HOME_FOCUS_PROFILE)
         return UiHomeProfileRect(x, y, w, h);
+    if (shell.homeFocus == HOME_FOCUS_DISC)
+        return UiHomeDiscRect(x, y, w, h);
     return UiHomeGamesRect(x, y, w, h);
 }
 
@@ -17460,8 +17512,8 @@ static bool MoveHomeFocus(Shell &shell, const HomePageView &home, WORD nav)
 
     int bestFocus = -1, bestIndex = 0;
     float bestScore = 1e9f;
-    // Page buttons, the games, the tiles, then the profile.
-    const int total = HOME_NAV_MAX + 1 + UI_HOME_TILES_MAX + 1;
+    // Page buttons, the games, the tiles, the profile, then the disc.
+    const int total = HOME_NAV_MAX + 1 + UI_HOME_TILES_MAX + 2;
     for (int k = 0; k < total; ++k)
     {
         int focus, index;
@@ -17483,22 +17535,29 @@ static bool MoveHomeFocus(Shell &shell, const HomePageView &home, WORD nav)
             if (dx != 0 || home.recentCount == 0 || !UiHomeGamesRect(&x, &y, &w, &h))
                 continue;
         }
-        else if (k < total - 1)
+        else if (k < total - 2)
         {
             focus = HOME_FOCUS_TILE;
             index = k - HOME_NAV_MAX - 1;
             if (!UiHomeTileRect(index, &x, &y, &w, &h))
                 continue;
         }
-        else
+        else if (k == total - 2)
         {
             focus = HOME_FOCUS_PROFILE;
             index = 0;
             if (!UiHomeProfileRect(&x, &y, &w, &h))
                 continue;
         }
+        else
+        {
+            focus = HOME_FOCUS_DISC;
+            index = 0;
+            if (!UiHomeDiscRect(&x, &y, &w, &h))
+                continue;
+        }
         if (focus == shell.homeFocus &&
-            (focus == HOME_FOCUS_RECENTS || focus == HOME_FOCUS_PROFILE ||
+            (focus == HOME_FOCUS_RECENTS || focus == HOME_FOCUS_PROFILE || focus == HOME_FOCUS_DISC ||
              (focus == HOME_FOCUS_NAV ? index == shell.homeNavFocus : index == shell.homeTile)))
             continue;
         const float cx = x + w * 0.5f, cy = y + h * 0.5f;
@@ -21070,11 +21129,12 @@ int main()
                 if (!UiHomeTileRect(shell.homeTile, &tx, &ty, &tw, &th))
                     shell.homeFocus = home.recentCount > 0 ? HOME_FOCUS_RECENTS : HOME_FOCUS_NAV;
             }
-            else if (shell.homeFocus == HOME_FOCUS_PROFILE)
+            else if (shell.homeFocus == HOME_FOCUS_PROFILE || shell.homeFocus == HOME_FOCUS_DISC)
             {
-                // The profile hidden while it had focus: back to the games.
+                // The profile or the disc hidden while it had focus: back to the games.
                 float px, py, pw, ph;
-                if (!UiHomeProfileRect(&px, &py, &pw, &ph))
+                if (shell.homeFocus == HOME_FOCUS_PROFILE ? !UiHomeProfileRect(&px, &py, &pw, &ph)
+                                                          : !UiHomeDiscRect(&px, &py, &pw, &ph))
                     shell.homeFocus = home.recentCount > 0 ? HOME_FOCUS_RECENTS : HOME_FOCUS_NAV;
             }
             UiHomeLayout homeLay;
@@ -21095,7 +21155,7 @@ int main()
                 }
             }
             if (shell.homeFocus == HOME_FOCUS_TILE || shell.homeFocus == HOME_FOCUS_PROFILE ||
-                homeLay.carouselHidden)
+                shell.homeFocus == HOME_FOCUS_DISC || homeLay.carouselHidden)
                 ; // where it is
             else if (home.recentCount == 0)
                 shell.homeFocus = HOME_FOCUS_NAV; // nothing below to go to
@@ -21127,6 +21187,31 @@ int main()
                 }
                 else if (pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_START))
                     acted = HomeTileWidgetAction(shell, lib, gamesPath, pressed, home);
+            }
+            else if (shell.homeFocus == HOME_FOCUS_DISC)
+            {
+                if (input.nav != 0 && MoveHomeFocus(shell, home, input.nav))
+                    ;
+                else if (pressed & XINPUT_GAMEPAD_B)
+                {
+                    exitRequested = ExitMenu();
+                    acted = !exitRequested;
+                }
+                else if (pressed & XINPUT_GAMEPAD_Y)
+                {
+                    ToggleDiscTray(); // out, or back in
+                    acted = true;
+                }
+                else if ((pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_START)) && shell.hasDisc)
+                {
+                    // What the disc's tile does: play, its page, install.
+                    HomeRecentView tile;
+                    memset(&tile, 0, sizeof(tile));
+                    tile.disc = true;
+                    tile.titleId = shell.disc.state == DISC_READY ? shell.disc.titleId : 0;
+                    tile.name = shell.discName;
+                    acted = HomeTileAction(shell, lib, gamesPath, pressed, tile);
+                }
             }
             else if (shell.homeFocus == HOME_FOCUS_PROFILE)
             {
@@ -22222,13 +22307,21 @@ int main()
             if (system)
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_BACK, TrW(STR_SYSTEM));
             if (system && !(shell.homeFocus == HOME_FOCUS_RECENTS && view.recentCount > 0 &&
-                            view.recents[view.recentFocus].disc))
+                            view.recents[view.recentFocus].disc) &&
+                !(shell.homeFocus == HOME_FOCUS_DISC && shell.hasDisc)) // Start installs there
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_START, TrW(STR_EDIT_HOME));
 
             if (shell.homeFocus == HOME_FOCUS_NAV)
             {
                 if (view.navCount > 0)
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_OPEN));
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+            }
+            else if (shell.homeFocus == HOME_FOCUS_DISC)
+            {
+                if (shell.hasDisc)
+                    hintCount = AddDiscHints(shell, hints, hintCount);
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(DiscTrayOpen() ? STR_CLOSE_TRAY : STR_OPEN_TRAY));
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
             }
             else if (shell.homeFocus == HOME_FOCUS_PROFILE)
@@ -22264,29 +22357,7 @@ int main()
                 // the same as they do on the grid.
                 const bool onDisc = view.recentCount > 0 && view.recents[view.recentFocus].disc;
                 if (onDisc)
-                {
-                    switch (DiscTileState(shell))
-                    {
-                    case DISC_TILE_READY:
-                        hintCount = AddHint(hints, hintCount, UI_BUTTON_START, TrW(STR_INSTALL_TO_HARD_DRIVE), TrW(STR_INSTALL));
-                        hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_PLAY));
-                        hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_VIEW_GAME), TrW(STR_VIEW));
-                        break;
-                    case DISC_TILE_INSTALLED:
-                        hintCount = AddHint(hints, hintCount, UI_BUTTON_START, TrW(STR_INSTALL_AGAIN), TrW(STR_REINSTALL));
-                        hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_PLAY));
-                        hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_VIEW_GAME), TrW(STR_VIEW));
-                        break;
-                    case DISC_TILE_INSTALLING:
-                        hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_VIEW_IN_THE_QUEUE), TrW(STR_NAV_QUEUE));
-                        break;
-                    case DISC_TILE_UNREADABLE:
-                        hintCount = AddHint(hints, hintCount, UI_BUTTON_A_SHOWN, TrW(STR_WHY));
-                        break;
-                    default:
-                        break;
-                    }
-                }
+                    hintCount = AddDiscHints(shell, hints, hintCount);
                 else if (view.recentCount > 0 && view.recents[view.recentFocus].app)
                 {
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_START));

@@ -82,6 +82,11 @@ void QuietDiscAfterCopy();
 // install leaves the disc in.
 void SetEjectAfterInstall(bool eject);
 
+// The tray: whether it's out (or on its way out), as the worker last read
+// it, and out or in at a word - Home's disc widget's Y.
+bool DiscTrayOpen();
+void ToggleDiscTray();
+
 void GetDiscInfo(DiscInfo *out);
 
 // Whether this disc is installed in the games folder already - its header is
