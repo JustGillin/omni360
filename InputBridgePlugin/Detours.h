@@ -91,7 +91,8 @@ public:
 		HookSource(HookSource),
 		HookTarget(HookTarget),
 		TrampolineAddress(NULL),
-		OriginalLength(0)
+		OriginalLength(0),
+		Suspended(false)
 	{
 
 	}
@@ -320,6 +321,26 @@ public:
 		return true;
 	}
 
+	// Puts the original instructions back but keeps the trampoline, so
+	// Resume can hook again without growing the shared trampoline buffer.
+	bool Suspend()
+	{
+		if (!this->HookSource || !this->OriginalLength || this->Suspended)
+			return false;
+		memcpy(this->HookSource, this->OriginalInstructions, this->OriginalLength);
+		this->Suspended = true;
+		return true;
+	}
+
+	bool Resume()
+	{
+		if (!this->HookSource || !this->OriginalLength || !this->Suspended)
+			return false;
+		Detour::WriteFarBranch(this->HookSource, this->HookTarget, false, false);
+		this->Suspended = false;
+		return true;
+	}
+
 	bool Remove()
 	{
 		if (this->HookSource && this->OriginalLength)
@@ -328,6 +349,7 @@ public:
 
 			this->OriginalLength = 0;
 			this->HookSource = NULL;
+			this->Suspended = false;
 
 			return true;
 		}
@@ -347,6 +369,7 @@ private:
 	BYTE*       TrampolineAddress;          // Pointer to the trampoline for this detour.
 	BYTE        OriginalInstructions[30]; // Any bytes overwritten by the hook.
 	SIZE_T      OriginalLength;             // The amount of bytes overwritten by the hook.
+	bool        Suspended;                  // Original instructions back in place for now (Suspend).
 
 	//
 	// Shared

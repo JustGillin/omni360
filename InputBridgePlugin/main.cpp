@@ -1021,6 +1021,52 @@ bool InstallHook(Detour& detour, const char* name, void* source, void* target)
 	return installed;
 }
 
+// The 360's Original Xbox emulator: xbox.xex starts, plays the boot logo,
+// then loads one of the xefu emulators. With the XAM input hooks in, every
+// Original Xbox game hung or crashed ("Fatal Crash Intercepted") on that logo -
+// from Omni360 and Aurora alike, with the network off too (stage=7); without
+// the plugin they ran (2026-12-02). So while the emulator is loaded, XAM gets
+// its own code back and no virtual pad is bound; the hooks return after it.
+static bool OriginalXboxEmulatorRunning()
+{
+	return GetModuleHandleA("xbox.xex") != NULL || GetModuleHandleA("xefu.xex") != NULL;
+}
+
+static void SuspendHooks(bool suspend)
+{
+	Detour* hooks[] = { &XamInputGetStateDetour, &XamInputGetCapabilitiesDetour,
+	                    &XamInputSetStateDetour, &XamInactivityDetectRecentActivityDetour };
+	for (int i = 0; i < 4; ++i) {
+		if (suspend)
+			hooks[i]->Suspend();
+		else
+			hooks[i]->Resume();
+	}
+}
+
+DWORD WINAPI EmulatorWatcher(LPVOID)
+{
+	bool suspended = false;
+	for (;;) {
+		const bool emulator = OriginalXboxEmulatorRunning();
+		if (emulator && !suspended) {
+			for (int i = 0; i < 4; ++i)
+				RemoveDevice(i);
+			SuspendHooks(true);
+			suspended = true;
+			BridgeLog("Original Xbox emulator started (title %08X): input hooks off", XamGetCurrentTitleId());
+		}
+		else if (!emulator && suspended) {
+			SuspendHooks(false);
+			suspended = false;
+			BridgeLog("Original Xbox emulator gone (title %08X): input hooks back", XamGetCurrentTitleId());
+		}
+		// xbox.xex plays its logo for a few seconds before the emulator
+		// proper loads, so this is well inside that.
+		Sleep(20);
+	}
+}
+
 // Everything that touches XAM runs here, once the dashboard is up, so a bad
 // hook can no longer stop the console from booting.
 DWORD WINAPI BridgeWorker(LPVOID)
@@ -1077,6 +1123,10 @@ DWORD WINAPI BridgeWorker(LPVOID)
 		InstallHook(XamInactivityDetectRecentActivityDetour, "XamInactivityDetectRecentActivity", inactivity, (void*)XamInactivityDetectRecentActivityHook);
 	else
 		BridgeLog("Skipping the inactivity hook: address is wrong for this XAM");
+	HANDLE watcher = nullptr;
+	DWORD watcherResult = ExCreateThread(&watcher, 0x10000, nullptr, nullptr, EmulatorWatcher, nullptr, 2);
+	BridgeLog("Emulator watcher: %ld", watcherResult);
+
 	if (bootStage < STAGE_NETWORK) { BridgeLog("Stage %d: stopping before network", bootStage); return 0; }
 
 	BridgeLog("XAM input hooks done; starting network");
