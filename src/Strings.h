@@ -52,9 +52,13 @@ char *TrFormat(char *out, size_t outSize, StringId id,
 // be in one call; UI thread only.
 const char *TrNum(long n);
 
+// Whether the language in use is written in Cyrillic (@script = cyrillic):
+// the UI then draws in a typeface that has its letters.
+bool LanguageNeedsCyrillic();
+
 // TrFormat with {1} = n, picking idOne when n is 1 and idOther otherwise.
-// Languages with more plural forms will need more than this; it is the
-// one place to grow them.
+// A language with more plural forms writes them into one string, "a | b |
+// c", and its @plural rule picks - in TrFormat, so every count string can.
 char *TrCount(char *out, size_t outSize, StringId idOne, StringId idOther, long n,
               const char *a2 = NULL, const char *a3 = NULL);
 

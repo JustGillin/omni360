@@ -15,6 +15,7 @@ DESCRIPTION : XUI-backed implementation of the UI's text renderer. See
 #include <d3dx9math.h>
 #include <stdio.h> // swprintf_s, for the section:// locator
 #include <math.h>  // fabsf
+#include "Strings.h" // LanguageNeedsCyrillic
 
 #include "UiText.h"
 #include "AtgConsole.h"
@@ -465,10 +466,121 @@ void UiFont::GetBoldGlyphs(float *em, float *oAdvance, float *cap, float *digitT
     *digitTop = info.boldDigitTop;
 }
 
+// ---------------------------------------------------------------------------
+// Letters a face hasn't got
+// ---------------------------------------------------------------------------
+// Of the faces here only Open Sans has Cyrillic, so in a language written
+// in it every other face draws Open Sans instead - a custom file too, unless
+// its cmap says it has the letters.
+
+static int g_wantedFace = UI_FACE_SELAWIK; // SetFace's, before any stand-in
+
+static unsigned long ReadBe(const unsigned char *p, int bytes)
+{
+    unsigned long v = 0;
+    for (int i = 0; i < bytes; ++i)
+        v = (v << 8) | p[i];
+    return v;
+}
+
+// Whether a TrueType file maps the codepoint to a glyph: its cmap's
+// Unicode table, format 4 or 12. False for a file it can't read.
+static bool TtfHasCodepoint(const char *path, unsigned long cp)
+{
+    FILE *f = fopen(path, "rb");
+    if (f == NULL)
+        return false;
+    bool has = false;
+    unsigned char head[12];
+    if (fread(head, 1, 12, f) == 12)
+    {
+        const int tables = (int)ReadBe(head + 4, 2);
+        unsigned long cmapAt = 0, cmapLen = 0;
+        for (int i = 0; i < tables && i < 64; ++i)
+        {
+            unsigned char rec[16];
+            if (fread(rec, 1, 16, f) != 16)
+                break;
+            if (memcmp(rec, "cmap", 4) == 0)
+            {
+                cmapAt = ReadBe(rec + 8, 4);
+                cmapLen = ReadBe(rec + 12, 4);
+            }
+        }
+        unsigned char *cmap = cmapLen > 0 && cmapLen < 4 * 1024 * 1024 ? (unsigned char *)malloc(cmapLen) : NULL;
+        if (cmap != NULL && fseek(f, (long)cmapAt, SEEK_SET) == 0 && fread(cmap, 1, cmapLen, f) == cmapLen)
+        {
+            const int subtables = (int)ReadBe(cmap + 2, 2);
+            for (int i = 0; i < subtables && !has && 4 + i * 8 + 8 <= (int)cmapLen; ++i)
+            {
+                const unsigned char *rec = cmap + 4 + i * 8;
+                const unsigned long platform = ReadBe(rec, 2), encoding = ReadBe(rec + 2, 2), at = ReadBe(rec + 4, 4);
+                if (!((platform == 3 && (encoding == 1 || encoding == 10)) || platform == 0) || at + 8 > cmapLen)
+                    continue;
+                const unsigned char *t = cmap + at;
+                const unsigned long format = ReadBe(t, 2);
+                if (format == 4)
+                {
+                    const unsigned long len = ReadBe(t + 2, 2), segs = ReadBe(t + 6, 2) / 2;
+                    if (at + len > cmapLen || 14 + segs * 8 + 2 > len)
+                        continue;
+                    const unsigned char *ends = t + 14, *starts = t + 16 + segs * 2;
+                    for (unsigned long s = 0; s < segs; ++s)
+                        if (cp >= ReadBe(starts + s * 2, 2) && cp <= ReadBe(ends + s * 2, 2) && ReadBe(starts + s * 2, 2) != 0xFFFF)
+                            has = true;
+                }
+                else if (format == 12)
+                {
+                    const unsigned long groups = ReadBe(t + 12, 4);
+                    if (at + 16 + groups * 12 > cmapLen)
+                        continue;
+                    for (unsigned long g = 0; g < groups; ++g)
+                        if (cp >= ReadBe(t + 16 + g * 12, 4) && cp <= ReadBe(t + 20 + g * 12, 4))
+                            has = true;
+                }
+            }
+        }
+        free(cmap);
+    }
+    fclose(f);
+    return has;
+}
+
+static bool FaceHasCyrillic(int face)
+{
+    if (face == UI_FACE_OPEN_SANS)
+        return true;
+    if (face != UI_FACE_CUSTOM)
+        return false;
+    // A file of your own: asked once for each one set.
+    static int askedFor = -1;
+    static bool answer = false;
+    if (askedFor != g_customGeneration)
+    {
+        char path[160];
+        _snprintf(path, sizeof(path), "game:\\%s", g_customFile);
+        path[sizeof(path) - 1] = '\0';
+        for (char *c = path; *c != '\0'; ++c)
+            if (*c == '/')
+                *c = '\\';
+        answer = TtfHasCodepoint(path, 0x0416); // Ж
+        askedFor = g_customGeneration;
+    }
+    return answer;
+}
+
+void UiFont::RefreshFace()
+{
+    SetFace(g_wantedFace);
+}
+
 void UiFont::SetFace(int face)
 {
     if (face < 0 || face >= UI_FACE_COUNT)
         face = UI_FACE_SELAWIK;
+    g_wantedFace = face;
+    if (LanguageNeedsCyrillic() && !FaceHasCyrillic(face))
+        face = UI_FACE_OPEN_SANS;
     m_face = face;
     if (!m_ready)
         return;

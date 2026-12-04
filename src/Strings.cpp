@@ -29,6 +29,19 @@ static const char *const kNames[STR_COUNT] =
 #undef STR
 };
 
+// How a count picks its form, when a string has several separated by
+// " | " (Languages/README.md). Plain: 1, and everything else. Russian: one
+// (1, 21, 31...), few (2-4, 22-24...), many (5-20, 25-30...). Polish: 1,
+// few (2-4, 22-24...), many (the rest).
+enum
+{
+    PLURAL_PLAIN,
+    PLURAL_RU,
+    PLURAL_PL
+};
+
+static int CurrentPluralRule(); // the language in use's, below
+
 // The table Tr reads. Swapped whole, as one pointer, when the language
 // changes; the old one is never freed (see SetLanguage).
 static const char *const *volatile g_table = kEnglish;
@@ -70,6 +83,54 @@ char *TrFormat(char *out, size_t outSize, StringId id, const char *a1, const cha
 
     const char *args[4] = { a1, a2, a3, a4 };
     const char *src = Tr(id);
+
+    // Forms for counts, "{1} игра | {1} игры | {1} игр": the one the count -
+    // the first argument that's a whole number - calls for.
+    char form[1024];
+    if (strstr(src, " | ") != NULL)
+    {
+        long count = 1;
+        for (int i = 0; i < 4; ++i)
+        {
+            const char *a = args[i];
+            if (a == NULL || a[0] == '\0')
+                continue;
+            const char *p = a[0] == '-' ? a + 1 : a;
+            while (*p >= '0' && *p <= '9')
+                ++p;
+            if (*p == '\0' && p != a)
+            {
+                count = atol(a);
+                break;
+            }
+        }
+        const long n10 = (count < 0 ? -count : count) % 10, n100 = (count < 0 ? -count : count) % 100;
+        const bool few = n10 >= 2 && n10 <= 4 && !(n100 >= 12 && n100 <= 14);
+        const int rule = CurrentPluralRule();
+        int which;
+        if (rule == PLURAL_RU)
+            which = (n10 == 1 && n100 != 11) ? 0 : (few ? 1 : 2);
+        else if (rule == PLURAL_PL)
+            which = count == 1 ? 0 : (few ? 1 : 2);
+        else
+            which = count == 1 ? 0 : 1;
+        // The which'th form, or the last there is.
+        const char *start = src;
+        for (int k = 0; k < which; ++k)
+        {
+            const char *bar = strstr(start, " | ");
+            if (bar == NULL)
+                break;
+            start = bar + 3;
+        }
+        const char *end = strstr(start, " | ");
+        size_t len = end != NULL ? (size_t)(end - start) : strlen(start);
+        if (len >= sizeof(form))
+            len = sizeof(form) - 1;
+        memcpy(form, start, len);
+        form[len] = '\0';
+        src = form;
+    }
     size_t n = 0;
 
     while (*src != '\0' && n + 1 < outSize)
@@ -160,6 +221,8 @@ struct Language
     char flag[8];                        // @flag: a code from tools/make_flags.py, may be empty
     bool clock24;                        // @clock = 24
     bool machine;                        // @machine = yes
+    int plural;                          // @plural: PLURAL_*, how a count picks among "a | b | c"
+    bool cyrillic;                       // @script = cyrillic: needs a font with those letters
     const char *builtIn; // the compiled-in text, or NULL for a file-only language
 };
 
@@ -167,6 +230,17 @@ static Language g_languages[MAX_LANGUAGES];
 static int g_languageCount = 0;
 static int g_current = 0;
 static int g_translated = 0;
+
+static int CurrentPluralRule()
+{
+    return g_current > 0 && g_current < g_languageCount ? g_languages[g_current].plural : PLURAL_PLAIN;
+}
+
+bool LanguageNeedsCyrillic()
+{
+    return g_current > 0 && g_current < g_languageCount && g_languages[g_current].cyrillic;
+}
+
 
 // The text of game:\Languages\<code>.txt, or NULL. Caller frees.
 static char *ReadLanguageFile(const char *code)
@@ -282,6 +356,12 @@ static void AddLanguage(const char *code, const char *text, const char *builtIn)
     char machine[8];
     ReadLanguageMeta(text, "@machine", machine, sizeof(machine));
     l.machine = (_stricmp(machine, "yes") == 0);
+    char plural[16];
+    ReadLanguageMeta(text, "@plural", plural, sizeof(plural));
+    l.plural = _stricmp(plural, "ru") == 0 ? PLURAL_RU : (_stricmp(plural, "pl") == 0 ? PLURAL_PL : PLURAL_PLAIN);
+    char script[16];
+    ReadLanguageMeta(text, "@script", script, sizeof(script));
+    l.cyrillic = _stricmp(script, "cyrillic") == 0;
     if (l.name[0] == '\0')
     {
         _snprintf(l.name, sizeof(l.name), "%s", code);

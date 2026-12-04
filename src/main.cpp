@@ -6262,6 +6262,7 @@ static void PickLanguage(int index)
     if (index < 0 || index >= LanguageCount())
         return;
     const int now = SetLanguage(LanguageCode(index));
+    UiRefreshFaceForLanguage(); // Cyrillic needs a face with its letters
     SetStoreLocale(XboxLocaleForLanguage()); // game pages' synopsis and genres
     if (!SetSettingsValue(LANGUAGE_KEY, LanguageCode(now)))
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
@@ -12463,6 +12464,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
         // again, so an edited file shows without picking another first.
         FindLanguages();
         SetLanguage(LanguageCode(CurrentLanguage()));
+        UiRefreshFaceForLanguage();
         SetStoreLocale(XboxLocaleForLanguage());
         break;
     case SETTINGS_ROW_RESYNC_LIBRARY:
@@ -22697,6 +22699,7 @@ int main()
         LanguageSetting(language, sizeof(language));
         FindLanguages();
         SetLanguage(language);
+        UiRefreshFaceForLanguage();
         SetStoreLocale(XboxLocaleForLanguage());
         SetClockStyle(ClockSetting());
     }

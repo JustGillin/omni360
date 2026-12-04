@@ -23,7 +23,13 @@ Some languages started as machine translations so Omni360 didn't launch with Eng
 - `{1}`, `{2}`, `{3}` and `{4}` are filled in by Omni360, with things like a game's name, a number or a size. Keep every one the English line has, and add none. You can move them around if your grammar needs a different order. If a line's placeholders don't match the English, Omni360 shows that line in English and says so in the log.
 - `\n` is a line break.
 - Lines starting with `#` are comments.
-- Some strings come in pairs, for one and for more than one, such as `COUNT_GAME` and `COUNT_GAMES`. If your language has more plural forms than that, translate them as best you can and say so in your pull request.
+- Some strings come in pairs, for one and for more than one, such as `COUNT_GAME` and `COUNT_GAMES`. If your language has more plural forms than that, write them all in the "more than one" line, separated by ` | `, and add an `@plural` line saying which rule picks among them:
+  - `@plural = ru` (Russian, Ukrainian): three forms - for 1, 21, 31...; for 2-4, 22-24...; for 5-20, 25-30... - as in `COUNT_GAMES = {1} игра | {1} игры | {1} игр`.
+  - `@plural = pl` (Polish): the same, but the first form is for 1 alone.
+  - With no `@plural`, a line with two forms uses the first for 1 and the second for everything else.
+
+  Any line with a number in it can have forms this way, not only the pairs. The number is the first placeholder that's filled with a whole number.
+- A language written in Cyrillic adds `@script = cyrillic`. Omni360 then draws in Open Sans, the one built-in typeface with those letters, whatever font the theme picks.
 - Keep labels about as short as the English. Button and menu labels have little room, and long text gets cut off with "...".
 
 ## Trying it on the console

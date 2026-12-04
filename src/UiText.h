@@ -95,6 +95,10 @@ public:
     // records the choice. A face that can't be loaded draws Selawik instead.
     void SetFace(int face);
 
+    // SetFace's face again - after the language changes, as a language
+    // written in Cyrillic draws a face without its letters in Open Sans.
+    void RefreshFace();
+
     // The face text is actually drawn in: SetFace's, or Selawik if that
     // couldn't be loaded.
     int GetFace() const;

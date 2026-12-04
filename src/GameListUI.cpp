@@ -7915,6 +7915,11 @@ static void PngChunk(std::string &png, const char *type, const std::string &data
     png.append(c, 4);
 }
 
+void UiRefreshFaceForLanguage()
+{
+    g_UiFont.RefreshFace();
+}
+
 bool UiSaveScreenPng(const char *path, int w)
 {
     const int h = (int)floorf(w * g_M.screenH / g_M.screenW + 0.5f);
