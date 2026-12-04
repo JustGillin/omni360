@@ -66,6 +66,8 @@ name: Gears of War
 author: YourGamertag
 version: 1.2
 description: Gunmetal and embers.
+tags: dark, red, gears of war, games
+min-app: 0.29.0
 
 wallpaper: Ashes.jpg
 font: BlackOpsOne-Regular.ttf
@@ -80,14 +82,20 @@ accent: red
 ```
 
 - `format` - the layout version of the theme folder (this page describes 2).
-  It is the only number Omni360 checks. A theme with a higher format still
-  loads in an older Omni360, which warns that some of it may not show.
+  A theme with a higher format still loads in an older Omni360, which warns
+  that some of it may not show.
+- `min-app` - the Omni360 version the theme was made with (numbers only,
+  `0.29.0`). Saving from Edit Home writes it. An older Omni360 still loads
+  the theme, with the same warning; the Theme Store will use it to say
+  "needs an update".
 - `name`, `author`, `version`, `description` - shown on the Themes page
   (Personalize > Theme) beside the preview. `version` is yours: any text,
   for telling your releases apart.
-
-The Themes page also deletes a theme (X): its whole folder. Omni360's own
-themes and the one in use can't be deleted.
+- `tags` - words to find the theme by in the Theme Store, separated by
+  commas: its colours (`dark`, `light`, `red`), mood (`minimal`, `retro`,
+  `neon`), subject (`anime`, `beach`, `space`) and the game, show or
+  character it's about (`naruto`, `halo`). Lowercase, a few words each,
+  up to about 10 tags. Kept when you save over the theme from Edit Home.
 - `wallpaper`, `font`, `home-sounds`, `home-buttons`, `home-icons`,
   `home-image-file` - what the theme starts with, by file (or sound set
   folder) name inside its own folders. `font` can also be a built-in font:
@@ -99,8 +107,13 @@ themes and the one in use can't be deleted.
   (`theme`, `accent`, `colors-*`, `carousel-*`, `home-*`). The easiest way
   to get these right is to save from Edit Home and edit the result.
 
-Unknown lines are ignored, and anything left out falls back to the default,
-so a theme keeps working as Omni360 adds settings.
+Unknown lines are ignored, and anything left out (or left blank, like
+`accent:`) falls back to the default, so a theme keeps working as Omni360
+adds settings. Saving from Edit Home writes every setting that has a value,
+so the theme stays the same even if a later Omni360 changes a default.
+
+The Themes page also deletes a theme (X): its whole folder. Omni360's own
+themes and the one in use can't be deleted.
 
 ### Controller buttons without an image
 

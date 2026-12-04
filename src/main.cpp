@@ -7521,8 +7521,31 @@ struct ThemeEntry
     char version[32];
     char preview[200]; // its preview picture's path, or "" for none
     int format;      // theme.txt's "format:", 1 if it hasn't one
+    bool newerApp;   // its "min-app:" is newer than this Omni360
     int builtIn;     // UI_THEME_* for one; -1 for a folder's
 };
+
+// This Omni360's version as a theme's "min-app:" has it: numbers only,
+// "0.29.0" for "0.29.0-beta".
+static void ThemeAppVersion(char *out, size_t size)
+{
+    _snprintf(out, size, "%s", CURRENT_VERSION);
+    out[size - 1] = '\0';
+    out[strcspn(out, "-+ ")] = '\0';
+}
+
+// Whether a settings line says anything: "accent: " with nothing after it
+// reads the same as no line at all, so a theme.txt leaves it out.
+static bool LineHasValue(const char *line)
+{
+    const char *colon = strchr(line, ':');
+    if (colon == NULL)
+        return false;
+    for (const char *c = colon + 1; *c != '\0'; ++c)
+        if (*c != ' ' && *c != '\t' && *c != '\r' && *c != '\n')
+            return true;
+    return false;
+}
 
 static const char *const kBuiltInThemeNames[UI_THEME_COUNT] = { "Series", "Xbox 360", "Original Xbox", "Light" };
 
@@ -7818,6 +7841,10 @@ static int ListThemes(ThemeEntry *out, int max)
         char format[16];
         ThemeValue(text, "format: ", format, sizeof(format));
         e.format = atoi(format) > 0 ? atoi(format) : 1;
+        char minApp[32], app[32];
+        ThemeValue(text, "min-app: ", minApp, sizeof(minApp));
+        ThemeAppVersion(app, sizeof(app));
+        e.newerApp = minApp[0] != '\0' && CompareVersions(minApp, app) > 0;
         int k = count++;
         while (k > firstFolder && _stricmp(out[k - 1].name, e.name) > 0)
         {
@@ -8003,8 +8030,8 @@ static bool SaveLookAsTheme()
     SaveTuner(); // what Edit Home has, in settings.txt
     char author[XUSER_NAME_SIZE] = "";
     SignedInGamertag(author, sizeof(author));
-    // Saved over a theme: its version and description kept.
-    char version[32] = "1", description[256] = "";
+    // Saved over a theme: its version, description and tags kept.
+    char version[32] = "1", description[256] = "", tags[256] = "";
     {
         char oldPath[200];
         _snprintf(oldPath, sizeof(oldPath), "%s\\theme.txt", folder);
@@ -8017,6 +8044,7 @@ static bool SaveLookAsTheme()
             if (was[0] != '\0')
                 strcpy(version, was);
             ThemeValue(old, "description: ", description, sizeof(description));
+            ThemeValue(old, "tags: ", tags, sizeof(tags));
         }
     }
     std::string text = "# An Omni360 theme - see docs/themes.md.\n";
@@ -8026,12 +8054,17 @@ static bool SaveLookAsTheme()
     text += std::string("version: ") + version + "\n";
     if (description[0] != '\0')
         text += std::string("description: ") + description + "\n";
+    if (tags[0] != '\0')
+        text += std::string("tags: ") + tags + "\n";
+    char app[32];
+    ThemeAppVersion(app, sizeof(app));
+    text += std::string("min-app: ") + app + "\n"; // what it was made with: older apps may miss some of it
     SettingsIn in;
     if (OpenSettings(in))
     {
         char line[512];
         while (SettingsGets(line, sizeof(line), &in))
-            if (line[0] != '#' && IsLookSetting(line) && !IsThemeOwnKey(line))
+            if (line[0] != '#' && IsLookSetting(line) && !IsThemeOwnKey(line) && LineHasValue(line))
             {
                 text += ThemeArtLine(line);
                 if (text[text.size() - 1] != '\n')
@@ -8271,7 +8304,7 @@ static void PickTheme()
         view.inUse = inUse;
         view.byLine = byLine;
         view.description = focusOk ? themes[selected].description : "";
-        view.note = focusOk && themes[selected].format > THEME_FORMAT ? Tr(STR_THEME_NEWER) : "";
+        view.note = focusOk && (themes[selected].format > THEME_FORMAT || themes[selected].newerApp) ? Tr(STR_THEME_NEWER) : "";
         view.inUseLabel = Tr(STR_THEME_IN_USE_BADGE);
         RenderThemePageFrame(view, hints, hintCount);
         scroll = view.scroll;
