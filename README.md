@@ -49,12 +49,13 @@ Omni360 is a store and a library in one app on the console.
 ### General
 
 - **A home screen of its own.** It opens on your games, each under its own wallpaper, with covers and artwork found for you - as an endless carousel of everything you have, NXE-style if you like, or just the games you played last.
-- **Make it yours.** Four themes (Xbox Series, Xbox 360, Original Xbox and Light), eight accent colors, three text sizes, and Square, Portrait or Wide tiles. Put a game's art, the theme or your own wallpaper behind Home.
+- **Make it yours.** Edit Home lets you move everything around Home and change how it all looks: the carousel's shape, tiles for your favourite games, widgets like a clock or your downloads, any colour you like, and your own wallpapers, fonts, sounds and button art.
+- **Themes, and a Theme Store.** Save your look as a theme, download themes other people made from the Store, or share your own from the console with a QR code.
 - **Achievements** on every game's page: what you've unlocked and your gamerscore for it, and a look at a game's achievements before you've played it.
 - **Your whole library in one place**, read straight off the hard drive and sorted into Games, Apps, Homebrew and Emulators - point it at as many folders as you like.
 - **A full store** with featured games, collections, genres, series and search, filtered by region, language or rating. Every game gets a proper page with its description, ratings, screenshots and artwork.
 - **Background downloads.** Everything downloads and installs while you keep browsing, with a popup when each job finishes or fails. Nothing downloads without you choosing it.
-- **Seven languages.**
+- **Eight languages**, Russian included.
 - **Updates itself** from inside the app, installing only releases signed with the project's key.
 - **Faster downloads with the optional [PC/Mac helper](#faster-downloads-with-the-pc-helper-optional).**
 

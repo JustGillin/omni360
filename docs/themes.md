@@ -6,16 +6,23 @@ is one folder in `game:\Themes` (over FTP, `/Game/Themes`). Personalize >
 Theme lists every folder there that has a `theme.txt`.
 
 The easiest start is to build the look on the console in Edit Home, then
-choose **Save as a theme** when you leave. That writes the folder for you;
-add more wallpapers, fonts or sounds to it afterwards.
+choose **Save as a theme** when you leave. That writes the folder for you,
+with a preview picture taken from Home; add more wallpapers, fonts or sounds
+to it afterwards.
+
+To share it, open the theme on the Themes page and press **Y Share**: scan
+the QR code with your phone (or open the address on a PC) to get its zip,
+then submit it to the Theme Store from there. See
+[theme-store.md](theme-store.md) for how submissions are checked.
 
 ## The folder
 
 ```
 Themes\Gears of War\
   theme.txt               the manifest (below)
-  preview.jpg             the picture the Themes page shows (or .png), 16:9 -
-                          without one it shows the theme's wallpaper
+  preview.png             the picture the Themes page shows (or .jpg), 16:9 -
+                          Save as a theme takes one; without one the page
+                          shows the theme's wallpaper. The Theme Store needs one
   Wallpapers\  Ashes.jpg  Embers.png ...
   Fonts\       BlackOpsOne-Regular.ttf  BlackOpsOne-Bold.ttf ...
   Sounds\      Gears\  move.wav select.wav back.wav page.wav ...
@@ -31,7 +38,7 @@ theme **starts with**; the others are alternates people can switch to:
 | Folder | Holds | Switch in |
 | --- | --- | --- |
 | `Wallpapers\` | PNG or JPEG, ideally 1280x720 or 1920x1080 | Personalize > Wallpaper, **Theme** tab |
-| `Fonts\` | TrueType `.ttf`. A bold is found by name beside the regular: `Name-Regular.ttf` + `Name-Bold.ttf` or `Name-SemiBold.ttf`. Without one, the regular is used for bold too. | Edit Home > Style > Font |
+| `Fonts\` | TrueType `.ttf`. A bold is found by name beside the regular: `Name-Regular.ttf` + `Name-Bold.ttf` or `Name-SemiBold.ttf`. Without one, the regular is used for bold too. To share the theme, the font must be free to share - Google Fonts' (SIL Open Font License or Apache) are; Windows' own, like Segoe UI, aren't. In Russian, a font without Cyrillic letters is drawn in Open Sans instead. | Edit Home > Style > Font |
 | `Sounds\<set>\` | one folder per sound set, WAV files named below | Edit Home > Style > Sounds |
 | `Buttons\` | a 256x256 PNG laid out like the built-in button atlas (`tools/make_skin_sample.py` makes a template) | Edit Home > Style > Controller buttons |
 | `Icons\` | a 256x512 PNG laid out like the built-in page icons | Edit Home > Style > Page icons |
