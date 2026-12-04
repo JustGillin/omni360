@@ -2041,7 +2041,7 @@ void UiSetCarouselLook(const UiCarouselLook &look)
     l.focusSize = Clampf(l.focusSize, 100.0f, 200.0f);
     l.focusGap = Clampf(l.focusGap, -50.0f, 100.0f);
     l.rotation = Clampf(l.rotation, -90.0f, 90.0f);
-    l.depth = Clampf(l.depth, 0.0f, 75.0f);
+    l.depth = Clampf(l.depth, -75.0f, 75.0f);
     l.spacing = Clampf(l.spacing, -80.0f, 50.0f);
     l.perspective = Clampf(l.perspective, 0.0f, 100.0f);
     l.fade = Clampf(l.fade, 0.0f, 100.0f);
@@ -6005,7 +6005,12 @@ static void BoxProject(const BoxView &b, float x, float y, float z, float *sx, f
     y = 0.5f + (y - 0.5f) * b.size + b.py;
     const float xr = (x * b.cosT + z * b.sinT) * b.size + b.px;
     const float zr = (-x * b.sinT + z * b.cosT) * b.size + b.pz;
-    const float p = b.eye / (b.eye - zr);
+    // A point at or past the eye would flip or blow up: held just short of it.
+    // (The carousel leaves out games that come that near: a negative depth.)
+    float away = b.eye - zr;
+    if (away < b.eye * 0.1f)
+        away = b.eye * 0.1f;
+    const float p = b.eye / away;
     *sx = b.ox + xr * p * b.scale;
     *sy = b.oy + (y - b.eyeY) * p * b.scale;
 }
@@ -13840,12 +13845,40 @@ static void LayOutCarouselScene(const HomePageView &view, const HomeLayout &L)
     }
 
     // Far to near, so each covers what's behind it; level, the nearer the
-    // focus the later.
+    // focus the later. Two on the same side are weighed where they overlap -
+    // the inner one's outer edge against the outer one's inner edge - since
+    // a turned game's edges are well in front of and behind its middle: by
+    // their middles, a row coming out (a negative depth) would put each game
+    // over the one inside it even where that one is nearer.
+    struct Order
+    {
+        static float EdgeZ(const CarouselGame &g, float edge, float halfW)
+        {
+            return g.z - edge * halfW * sinf(g.turn * 3.14159265f / 180.0f) * g.size;
+        }
+        // Whether a is drawn after b.
+        static bool After(const CarouselGame &a, const CarouselGame &b, float halfW)
+        {
+            const bool aOuter = fabsf(a.d) > fabsf(b.d);
+            const CarouselGame &outer = aOuter ? a : b, &inner = aOuter ? b : a;
+            if (outer.d * inner.d >= 0.0f || fabsf(inner.d) < 0.5f) // the same side, or one's the focus
+            {
+                const float s = outer.d < 0.0f ? -1.0f : 1.0f;
+                const float zo = EdgeZ(outer, -s, halfW), zi = EdgeZ(inner, s, halfW);
+                if (zo != zi)
+                    return aOuter ? zo > zi : zi > zo;
+            }
+            else if (a.z != b.z)
+                return a.z > b.z;
+            return !aOuter; // level: the nearer the focus the later
+        }
+    };
+    const float halfW = box ? BoxHalfW() : g_sceneW * 0.5f;
     for (int i = 1; i < g_sceneCount; ++i)
     {
         const CarouselGame c = g_scene[i];
         int k = i - 1;
-        while (k >= 0 && (g_scene[k].z > c.z || (g_scene[k].z == c.z && fabsf(g_scene[k].d) < fabsf(c.d))))
+        while (k >= 0 && Order::After(g_scene[k], c, halfW))
         {
             g_scene[k + 1] = g_scene[k];
             --k;
@@ -13982,6 +14015,14 @@ static void DrawFlatGame(const HomeRecentView &tile, const BoxView &b, D3DCOLOR 
     const float fade = texture != NULL ? ArtFade(texture) : 0.0f;
     if (fade < 1.0f)
         DrawFlatPatch(b, NULL, -halfW, halfW, -0.5f, 0.5f, 0.0f, 1.0f, 0.0f, 1.0f, MulColor(fill, shade), gA, gB);
+        // A negative depth brings the row towards the camera: a game about
+        // to reach it is left out, rather than filling the screen.
+        const float reach = g.size * (g_sceneW > 1.0f ? g_sceneW : 1.0f) * 0.5f + 0.5f;
+        if (g.z > 0.0f && g.z > g_sceneEye - reach)
+        {
+            --g_sceneCount;
+            continue;
+        }
     if (fade > 0.0f)
         DrawFlatPatch(b, texture, -halfW, halfW, -0.5f, 0.5f, u0, u1, v0, v1, WithAlpha(shade, fade), gA, gB);
 }
@@ -15275,6 +15316,19 @@ static bool StoreFocusRect(const StoreLayout &L, const StorePageView &view, int 
         StoreCollectionRect(L, cr, c, collShown[cr], x, y);
         *w = L.collW;
         *h = L.collH;
+    }
+
+    // The popup last, in its own passes: widgets and tiles can sit in the
+    // top right, and their quads and text would otherwise cover it.
+    if (showToast)
+    {
+        ClearClip();
+        DrawToastQuads();
+        g_UiFont.Begin();
+        DrawToastText();
+        g_UiFont.SetBold(false);
+        g_UiFont.SetScaleFactors(1.0f, 1.0f);
+        g_UiFont.End();
     }
     else
     {

@@ -6138,8 +6138,8 @@ static void FillCarouselRows(UiTunerRow *rows)
     TunerNumber(rows[TUNER_ROTATION], "Rotation", l.rotation, "\xC2\xB0", -90.0f, 90.0f);
     rows[TUNER_ROTATION].section = "Shape";
     rows[TUNER_ROTATION].help = "How far the other games turn towards the focused one - or, below 0, away from it.";
-    TunerNumber(rows[TUNER_DEPTH], "Depth", l.depth, "\xC2\xB0", 0.0f, 75.0f);
-    rows[TUNER_DEPTH].help = "How steeply the row runs back into the screen.";
+    TunerNumber(rows[TUNER_DEPTH], "Depth", l.depth, "\xC2\xB0", -75.0f, 75.0f);
+    rows[TUNER_DEPTH].help = "How steeply the row runs back into the screen - or, below 0, out towards you.";
     TunerNumber(rows[TUNER_SPACING], "Spacing", l.spacing, "%", -80.0f, 50.0f);
     rows[TUNER_SPACING].help = "The space between games. Below 0 they overlap into a stack.";
     TunerNumber(rows[TUNER_PERSPECTIVE], "Perspective", l.perspective, "", 0.0f, 100.0f);
