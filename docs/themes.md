@@ -125,17 +125,37 @@ home-buttons: design
 home-button-shape: diamond          circle, rounded, square, diamond, oval
 home-button-colours: classic        classic, accent, one, own
 home-button-colour: 210,70,80       with "one": hue, colourfulness, brightness
-home-button-hues: 100,2,212,46      with "own": A, B, X and Y's hues
+home-button-own: theme,red,hsv:212:78:82,yellow
+                                    with "own": A, B, X and Y's colours ("theme" their classic one)
 home-button-fill: glossy            solid, gradient, glossy, outline
-home-button-border: thin            none, thin, thick
-home-button-border-colour: white    darker, white, black, letter
-home-button-letter: white           white, dark, black, colour
+home-button-border: 2               its width, 0 (none) to 12
+home-button-border-colour: white    darker, letter, or any colour
+home-button-letter: white           dark, colour (the button's), or any colour
 home-button-effect: glow            none, shadow, glow
 home-button-others: colour          grey, colour (LB, RB, triggers, Start, Back)
 ```
 
 Anything left out takes the default: circle, classic, solid, no border,
-white letters, no effect, grey others.
+white letters, no effect, grey others. Older themes' words still read:
+`home-button-hues` (as hues), and `none`, `thin`, `thick` for the border.
+
+### Colours and numbers
+
+Every colour setting takes the same words: `theme` (what the theme draws
+there), `accent`, a preset (`white`, `light-grey`, `grey`, `dark-grey`,
+`black`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`, `purple`,
+`pink`) or your own as `hsv 210 60 80` - hue 0-360, colourfulness and
+brightness 0-100. A tile's line writes it `hsv:210:60:80`.
+
+Sizes, opacities, padding, corners and counts are numbers. A widget's
+`-size` is a percentage, 100 its old Medium; older themes' `small`,
+`medium` and `large` still read as the sizes they were. Each widget has a
+background - `home-<widget>-background: none`, `plate` or `bar` - with
+`-background-colour`, `-background-opacity` (0-100), `-corners` (`-1`
+its own shape, else 0-30), `-padding` (`-1` its own, else pixels) and
+`-text-colour`. A tile has `cols=` (its width in grid columns, 1-60; older
+themes' `across=` still reads), `corners=0`-`30` and `fill=` (its opacity,
+0-100).
 
 ## Older themes (format 1)
 

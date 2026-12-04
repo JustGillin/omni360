@@ -66,11 +66,11 @@ struct UiButtonDesign
     int shape;        // UiButtonShape
     int colours;      // UiButtonColours
     float one[3];     // UI_BTN_COLOURS_ONE: hue, colourfulness, brightness
-    float own[4];     // UI_BTN_COLOURS_OWN: A, B, X and Y's hues
+    int own[4];       // UI_BTN_COLOURS_OWN: A, B, X and Y's, UI_COLOUR_* - "Theme" its classic colour
     int fill;         // UiButtonFill
-    int border;       // 0 none, 1 thin, 2 thick
-    int borderColour; // UiButtonBorderColour
-    int letter;       // UiButtonLetter
+    int border;       // its width: 0 none, up to 12 (Thin was 2, Thick 4)
+    int borderColour; // UI_COLOUR_*: UI_COLOUR_DARKER, UI_COLOUR_LETTERS, or a colour
+    int letter;       // UI_COLOUR_*: UI_COLOUR_BUTTON_DARK, UI_COLOUR_BUTTONS, or a colour
     int effect;       // UiButtonEffect
     int shoulders;    // the other buttons: 0 grey, 1 the colour (the accent with Classic or a colour each)
 };

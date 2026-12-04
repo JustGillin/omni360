@@ -26,14 +26,12 @@ void UiButtonDesignDefault(UiButtonDesign *d)
     d->one[0] = 210.0f;
     d->one[1] = 70.0f;
     d->one[2] = 80.0f;
-    d->own[0] = 100.0f; // A green
-    d->own[1] = 2.0f;   // B red
-    d->own[2] = 212.0f; // X blue
-    d->own[3] = 46.0f;  // Y yellow
+    for (int k = 0; k < 4; ++k)
+        d->own[k] = UI_COLOUR_THEME; // each its classic colour
     d->fill = UI_BTN_FILL_SOLID;
     d->border = 0;
-    d->borderColour = UI_BTN_BORDER_DARKER;
-    d->letter = UI_BTN_LETTER_WHITE;
+    d->borderColour = UI_COLOUR_DARKER;
+    d->letter = UI_COLOUR_PRESET0; // white
     d->effect = UI_BTN_EFFECT_NONE;
     d->shoulders = 0;
 }
@@ -178,7 +176,9 @@ static Rgb PieceColour(const UiButtonDesign &d, const ButtonPiece &piece, unsign
     {
     case UI_BTN_COLOURS_ACCENT: return theAccent;
     case UI_BTN_COLOURS_ONE:    return one;
-    case UI_BTN_COLOURS_OWN:    return FromArgb(UiHsv(d.own[piece.face], 78.0f, 82.0f));
+    case UI_BTN_COLOURS_OWN:
+        return d.own[piece.face] == UI_COLOUR_THEME ? kClassic[piece.face]
+                                                    : FromArgb(UiColourResolve(d.own[piece.face], accent));
     default:                    return kClassic[piece.face];
     }
 }
@@ -204,7 +204,7 @@ unsigned long *RenderButtonDesign(const UiButtonDesign &d, unsigned long accent)
     }
 
     const bool outline = d.fill == UI_BTN_FILL_OUTLINE;
-    float borderW = d.border == 1 ? 2.0f : d.border == 2 ? 4.0f : 0.0f;
+    float borderW = (float)(d.border < 0 ? 0 : (d.border > 12 ? 12 : d.border));
     if (outline && borderW < 2.5f)
         borderW = 2.5f; // an outline is its border
     const float margin = 6.0f; // room for the shadow or glow, inside the cell
@@ -214,22 +214,21 @@ unsigned long *RenderButtonDesign(const UiButtonDesign &d, unsigned long accent)
         const ButtonPiece &piece = kButtonPieces[i];
         const PieceShape s = ShapeFor(piece, d.shape);
         const Rgb c = PieceColour(d, piece, accent);
-        Rgb letter = Make(255, 255, 255);
-        if (d.letter == UI_BTN_LETTER_DARK)
+        Rgb letter;
+        if (d.letter == UI_COLOUR_BUTTON_DARK)
             letter = Scale(c, 0.28f);
-        else if (d.letter == UI_BTN_LETTER_BLACK)
-            letter = Make(18, 18, 18);
-        else if (d.letter == UI_BTN_LETTER_COLOUR)
+        else if (d.letter == UI_COLOUR_BUTTONS)
             letter = outline ? c : Mix(c, Make(255, 255, 255), 0.55f); // on its own colour it would vanish
+        else
+            letter = FromArgb(UiColourResolve(d.letter, 0xFFFFFFFF));
         Rgb border = Scale(c, 0.55f);
         if (outline)
             border = c;
-        if (d.borderColour == UI_BTN_BORDER_WHITE)
-            border = Make(255, 255, 255);
-        else if (d.borderColour == UI_BTN_BORDER_BLACK)
-            border = Make(18, 18, 18);
-        else if (d.borderColour == UI_BTN_BORDER_LETTER)
+        if (d.borderColour == UI_COLOUR_LETTERS)
             border = letter;
+        else if (d.borderColour != UI_COLOUR_DARKER)
+            border = FromArgb(UiColourResolve(d.borderColour, 0xFF000000 | ((DWORD)(border.r) << 16) |
+                                                                  ((DWORD)(border.g) << 8) | (DWORD)(border.b)));
         const Rgb top = Mix(c, Make(255, 255, 255), 0.28f), bottom = Scale(c, 0.78f);
 
         const float extentX = max(s.a, (float)piece.w * 0.5f) + margin, extentY = max(s.b, (float)piece.h * 0.5f) + margin;

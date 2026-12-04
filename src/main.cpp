@@ -730,6 +730,70 @@ enum
     CAROUSEL_SHOW_FAVOURITES,
     CAROUSEL_SHOW_COUNT
 };
+// A colour as settings.txt has it - "theme", "accent", a preset's word or
+// "hsv 210 60 80" - and back. False for words it doesn't know.
+static const char *const kColourSpecialKeys[] = { "darker", "letter", "dark", "colour", "nxe-grey", "nxe-dark" };
+static const char *const kColourSpecialNames[] = { "Darker", "Letter's", "Dark", "Button's colour", "NXE grey",
+                                                   "NXE dark" };
+#define COLOUR_SPECIALS 6
+
+static bool ParseColourValue(const char *text, int *value)
+{
+    for (int k = 0; k < COLOUR_SPECIALS; ++k)
+        if (_stricmp(text, kColourSpecialKeys[k]) == 0)
+            return *value = UI_COLOUR_DARKER + k, true;
+    if (_strnicmp(text, "hsv:", 4) == 0)
+    {
+        float h, sat, v;
+        if (sscanf(text + 4, "%f:%f:%f", &h, &sat, &v) == 3)
+            return *value = UiColourCustom(h, sat, v), true;
+        return false;
+    }
+    if (_stricmp(text, "theme") == 0)
+        return *value = UI_COLOUR_THEME, true;
+    if (_stricmp(text, "accent") == 0)
+        return *value = UI_COLOUR_ACCENT, true;
+    for (int k = 0; k < UI_COLOUR_PRESETS; ++k)
+        if (_stricmp(text, UiColourPresetKey(k)) == 0)
+            return *value = UI_COLOUR_PRESET0 + k, true;
+    float h, sat, v;
+    if (_strnicmp(text, "hsv ", 4) == 0 && sscanf(text + 4, "%f %f %f", &h, &sat, &v) == 3)
+        return *value = UiColourCustom(h, sat, v), true;
+    return false;
+}
+
+// compact: "hsv:210:60:80", for a tile's line, where words are split at
+// spaces.
+static void FormatColourValue(int value, char *out, size_t size, bool compact = false)
+{
+    if (UiColourIsCustom(value))
+        _snprintf(out, size, compact ? "hsv:%d:%d:%d" : "hsv %d %d %d", (value >> 16) & 0x1FF, (value >> 8) & 0x7F,
+                  value & 0x7F);
+    else if (value >= UI_COLOUR_DARKER && value < UI_COLOUR_DARKER + COLOUR_SPECIALS)
+        _snprintf(out, size, "%s", kColourSpecialKeys[value - UI_COLOUR_DARKER]);
+    else if (value == UI_COLOUR_ACCENT)
+        _snprintf(out, size, "accent");
+    else if (value >= UI_COLOUR_PRESET0 && value < UI_COLOUR_PRESET0 + UI_COLOUR_PRESETS)
+        _snprintf(out, size, "%s", UiColourPresetKey(value - UI_COLOUR_PRESET0));
+    else
+        _snprintf(out, size, "theme");
+    out[size - 1] = '\0';
+}
+
+// A colour's name for its row: "Theme", "Accent", "Dark grey", or "Custom".
+static const char *ColourValueName(int value)
+{
+    if (UiColourIsCustom(value))
+        return "Custom";
+    if (value >= UI_COLOUR_DARKER && value < UI_COLOUR_DARKER + COLOUR_SPECIALS)
+        return kColourSpecialNames[value - UI_COLOUR_DARKER];
+    if (value == UI_COLOUR_ACCENT)
+        return "Accent";
+    if (value >= UI_COLOUR_PRESET0 && value < UI_COLOUR_PRESET0 + UI_COLOUR_PRESETS)
+        return UiColourPresetName(value - UI_COLOUR_PRESET0);
+    return "Theme";
+}
+
 static const char *const kCarouselEndsKeys[2] = { "endless", "stop" };
 static const char *const kCarouselEndsNames[2] = { "Endless", "Stop at the ends" };
 static const char *const kCarouselShowKeys[CAROUSEL_SHOW_COUNT] = { "all", "360", "xbox", "arcade", "indie",
@@ -801,11 +865,24 @@ static void ApplyCarouselLook()
     }
     {
         static const char *const styles[] = { "ring", "glow", "ring-and-glow", "none" };
-        static const char *const colors[] = { "white", "accent" };
         static const char *const speeds[] = { "slow", "normal", "fast", "instant" };
         ReadCarouselChoice("carousel-focus-style: ", styles, 4, &look.focusStyle);
-        ReadCarouselChoice("carousel-focus-colour: ", colors, 2, &look.focusColor);
+        {
+            // "white" was the theme's focus colour - before it was any.
+            char text[32];
+            GetSettingsShort("carousel-focus-colour: ", text, sizeof(text));
+            if (_stricmp(text, "white") == 0)
+                look.focusColor = UI_COLOUR_THEME;
+            else if (text[0] != '\0')
+                ParseColourValue(text, &look.focusColor);
+        }
         ReadCarouselChoice("carousel-scroll: ", speeds, 4, &look.scroll);
+        {
+            char text[32];
+            GetSettingsShort("carousel-text-colour: ", text, sizeof(text));
+            if (text[0] != '\0')
+                ParseColourValue(text, &look.textColor);
+        }
         ReadCarouselChoice("carousel-moving: ", kCarouselMovingKeys, 2, &look.moving);
     }
     int peek = look.peek ? 1 : 0, count = look.count ? 1 : 0;
@@ -831,6 +908,17 @@ static const char *const kHomePartNames[UI_HOME_PART_COUNT] = { "Profile",   "Pa
 
 // Each widget's options: what a panel row says, its settings.txt key, and
 // its choices - saved as the choice's words, lower case, dashes for spaces.
+// A number keeps its value itself (lo to hi, stepping by step, round from
+// one end to the other if it wraps), saved as digits; choices are then the
+// words it was saved as before it was a number, and legacy what each comes
+// to. A colour keeps a UI_COLOUR_* value, saved as "theme", "accent", a
+// preset's word or "hsv H S V".
+enum HomeOptionType
+{
+    HOME_OPT_CHOICE,
+    HOME_OPT_NUMBER,
+    HOME_OPT_COLOUR
+};
 struct HomeOptionDef
 {
     int part, opt;
@@ -838,17 +926,37 @@ struct HomeOptionDef
     const char *key;
     const char *const *choices;
     int count;
+    int type;            // HomeOptionType
+    float lo, hi, step;  // a number's
+    const char *unit;
+    const int *legacy;   // a number's value for each of choices, read from before
+    bool wrap;
+    const char *atLo;    // what a number says at lo, if not the number: "Auto", "Hidden"
 };
 static const char *const kOptShown[] = { "Hidden", "Shown" };
 static const char *const kOptProfileLayout[] = { "Row", "Column" };
 static const char *const kOptPicture[] = { "Round", "Square" };
 static const char *const kOptPageLabels[] = { "Icons", "Icons and names", "Names" };
-static const char *const kOptClockDate[] = { "Hidden", "Under", "Beside" };
+static const char *const kOptClockDate[] = { "None", "Under", "Beside" };
 static const char *const kOptNameDescription[] = { "Hidden", "2 lines", "4 lines" };
 static const char *const kOptNameBg[] = { "None", "Plate", "Bar" };
-static const char *const kOptNameBgColor[] = { "Black", "Dark grey", "Grey", "Accent", "Green", "Blue",
-                                               "Teal", "Purple", "Red", "Orange", "Yellow", "White" };
 static const char *const kOptOpacity[] = { "25%", "50%", "75%", "100%" };
+static const int kOptOpacityLegacy[] = { 25, 50, 75, 100 };
+// The sizes each widget's Small, Medium and Large were, as percentages.
+static const int kSize75_130[] = { 75, 100, 130 };
+static const int kSize75_140[] = { 75, 100, 140 };
+static const int kSize80_130[] = { 80, 100, 130 };
+static const int kSize80_135[] = { 80, 100, 135 };
+static const int kSize80_140[] = { 80, 100, 140 };
+static const int kImageSizeLegacy[] = { 33, 56, 100, 167, 256 };
+static const int kNameSizeLegacy[] = { 100, 150, 200 };
+static const int kNameWidthLegacy[] = { 0, 30, 45, 65, 100 };
+static const int kNameLinesLegacy[] = { 0, 1, 2, 3 };
+static const int kDescriptionLegacy[] = { 0, 2, 4 };
+static const int kPadLegacy[] = { 6, 14, 26 };
+static const int kRingSecondsLegacy[] = { 1, 2, 3, 4, 5, 6 };
+static const int kRingCountLegacy[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 };
+static const int kRingSizeLegacy[] = { 59, 100, 148, 222 };
 static const char *const kOptPad[] = { "Thin", "Medium", "Thick" };
 static const char *const kOptBatteryStyle[] = { "Icon", "Percentage", "Icon and percentage" };
 static const char *const kOptStorageDrives[] = { "Install drive", "All drives" };
@@ -857,19 +965,19 @@ static const char *const kOptDownloadDetails[] = { "Percent and speed", "Percent
 static const char *const kOptPageFocus[] = { "Ring", "Pill", "Underline", "Bold text" };
 static const char *const kOptSensors[] = { "CPU and GPU", "All four", "CPU" };
 static const char *const kOptUnits[] = { "Celsius", "Fahrenheit" };
-static const char *const kOptCover[] = { "Hidden", "Small", "Large" };
+static const char *const kOptCover[] = { "None", "Small", "Large" };
 static const char *const kOptNameSize[] = { "Medium", "Large", "Huge" };
 static const char *const kOptAlign[] = { "Left", "Centre", "Right" };
 static const char *const kOptNameWidth[] = { "Auto", "Narrow", "Medium", "Wide", "Full" };
 static const char *const kOptNameLines[] = { "Auto", "1", "2", "3" };
-static const char *const kOptIdle[] = { "Hide", "Say so" };
+static const char *const kOptIdle[] = { "Hidden", "Say so" };
 static const char *const kOptStorageStyle[] = { "Ring", "Bar" };
 static const char *const kOptImageSize[] = { "Small", "Medium", "Large" };
 // The image's: two more, either end. Kept by word in settings.txt, so the
 // three it had read back as before.
 static const char *const kOptImageSizes[] = { "Extra small", "Small", "Medium", "Large", "Extra large" };
 static const char *const kOptImageMotion[] = { "None", "Float", "Sway", "Spin" };
-static const char *const kOptPulse[] = { "Off", "Rings", "Glow" };
+static const char *const kOptPulse[] = { "None", "Rings", "Glow" };
 static const char *const kOptRingSeconds[] = { "1 s", "2 s", "3 s", "4 s", "5 s", "6 s" };
 static const char *const kOptRingCount[] = { "1", "2", "3", "4", "5", "6", "7", "8",
                                              "9", "10", "11", "12", "13", "14", "15", "16" };
@@ -886,12 +994,6 @@ static const char *const kBtnColourKeys[UI_BTN_COLOURS_COUNT] = { "classic", "ac
 static const char *const kBtnColourNames[UI_BTN_COLOURS_COUNT] = { "Classic", "Accent colour", "One colour", "A colour each" };
 static const char *const kBtnFillKeys[UI_BTN_FILL_COUNT] = { "solid", "gradient", "glossy", "outline" };
 static const char *const kBtnFillNames[UI_BTN_FILL_COUNT] = { "Solid", "Gradient", "Glossy", "Outline" };
-static const char *const kBtnBorderKeys[3] = { "none", "thin", "thick" };
-static const char *const kBtnBorderNames[3] = { "None", "Thin", "Thick" };
-static const char *const kBtnBorderColourKeys[UI_BTN_BORDER_COLOUR_COUNT] = { "darker", "white", "black", "letter" };
-static const char *const kBtnBorderColourNames[UI_BTN_BORDER_COLOUR_COUNT] = { "Darker", "White", "Black", "Letter's" };
-static const char *const kBtnLetterKeys[UI_BTN_LETTER_COUNT] = { "white", "dark", "black", "colour" };
-static const char *const kBtnLetterNames[UI_BTN_LETTER_COUNT] = { "White", "Dark", "Black", "Button's colour" };
 static const char *const kBtnEffectKeys[UI_BTN_EFFECT_COUNT] = { "none", "shadow", "glow" };
 static const char *const kBtnEffectNames[UI_BTN_EFFECT_COUNT] = { "None", "Shadow", "Glow" };
 static const char *const kBtnOthersKeys[2] = { "grey", "colour" };
@@ -907,49 +1009,97 @@ static void ReadButtonDesign(UiButtonDesign *d)
     ReadCarouselChoice("home-button-shape: ", kBtnShapeKeys, UI_BTN_SHAPE_COUNT, &d->shape);
     ReadCarouselChoice("home-button-colours: ", kBtnColourKeys, UI_BTN_COLOURS_COUNT, &d->colours);
     ReadCarouselChoice("home-button-fill: ", kBtnFillKeys, UI_BTN_FILL_COUNT, &d->fill);
-    ReadCarouselChoice("home-button-border: ", kBtnBorderKeys, 3, &d->border);
-    ReadCarouselChoice("home-button-border-colour: ", kBtnBorderColourKeys, UI_BTN_BORDER_COLOUR_COUNT,
-                       &d->borderColour);
-    ReadCarouselChoice("home-button-letter: ", kBtnLetterKeys, UI_BTN_LETTER_COUNT, &d->letter);
+    {
+        // Its width; from before, None, Thin and Thick.
+        char width[16];
+        GetSettingsShort("home-button-border: ", width, sizeof(width));
+        if (_stricmp(width, "none") == 0)
+            d->border = 0;
+        else if (_stricmp(width, "thin") == 0)
+            d->border = 2;
+        else if (_stricmp(width, "thick") == 0)
+            d->border = 4;
+        else if (width[0] >= '0' && width[0] <= '9')
+            d->border = atoi(width) > 12 ? 12 : atoi(width);
+    }
+    char text[48];
+    // The border's and letter's colours: their words from before ("darker",
+    // "white", "black", "letter"; "white", "dark", "black", "colour") are
+    // colour words now, or the specials of the same name.
+    GetSettingsShort("home-button-border-colour: ", text, sizeof(text));
+    if (text[0] != '\0')
+        ParseColourValue(text, &d->borderColour);
+    GetSettingsShort("home-button-letter: ", text, sizeof(text));
+    if (text[0] != '\0')
+        ParseColourValue(text, &d->letter);
     ReadCarouselChoice("home-button-effect: ", kBtnEffectKeys, UI_BTN_EFFECT_COUNT, &d->effect);
     ReadCarouselChoice("home-button-others: ", kBtnOthersKeys, 2, &d->shoulders);
-    char text[48];
     float v[4];
     GetSettingsShort("home-button-colour: ", text, sizeof(text));
     if (sscanf(text, "%f,%f,%f", &v[0], &v[1], &v[2]) == 3)
         memcpy(d->one, v, sizeof(d->one));
-    GetSettingsShort("home-button-hues: ", text, sizeof(text));
-    if (sscanf(text, "%f,%f,%f,%f", &v[0], &v[1], &v[2], &v[3]) == 4)
-        memcpy(d->own, v, sizeof(d->own));
+    // A colour each: four colour words, or from before only their hues.
+    char own[128];
+    GetSettingsShort("home-button-own: ", own, sizeof(own));
+    if (own[0] != '\0')
+    {
+        char *next = own;
+        for (int k = 0; k < 4 && next != NULL; ++k)
+        {
+            char *comma = strchr(next, ',');
+            if (comma != NULL)
+                *comma = '\0';
+            ParseColourValue(next, &d->own[k]);
+            next = comma != NULL ? comma + 1 : NULL;
+        }
+    }
+    else
+    {
+        GetSettingsShort("home-button-hues: ", text, sizeof(text));
+        if (sscanf(text, "%f,%f,%f,%f", &v[0], &v[1], &v[2], &v[3]) == 4)
+            for (int k = 0; k < 4; ++k)
+                d->own[k] = UiColourCustom(v[k], 78.0f, 82.0f);
+    }
 }
 
 // And back: every key, or with NULL none (another kind of buttons).
 static bool SaveButtonDesign(const UiButtonDesign *d)
 {
     bool ok = true;
-    char one[48] = "", hues[48] = "";
+    char one[48] = "", own[128] = "", border[32] = "", letter[32] = "";
     if (d != NULL)
     {
         _snprintf(one, sizeof(one), "%d,%d,%d", (int)(d->one[0] + 0.5f), (int)(d->one[1] + 0.5f),
                   (int)(d->one[2] + 0.5f));
-        _snprintf(hues, sizeof(hues), "%d,%d,%d,%d", (int)(d->own[0] + 0.5f), (int)(d->own[1] + 0.5f),
-                  (int)(d->own[2] + 0.5f), (int)(d->own[3] + 0.5f));
+        for (int k = 0; k < 4; ++k)
+        {
+            char word[32];
+            FormatColourValue(d->own[k], word, sizeof(word), true);
+            strcat(own, word);
+            if (k < 3)
+                strcat(own, ",");
+        }
+        FormatColourValue(d->borderColour, border, sizeof(border));
+        FormatColourValue(d->letter, letter, sizeof(letter));
     }
     ok = SetSettingsValue("home-button-shape: ", d != NULL ? kBtnShapeKeys[d->shape] : "") && ok;
     ok = SetSettingsValue("home-button-colours: ", d != NULL ? kBtnColourKeys[d->colours] : "") && ok;
     ok = SetSettingsValue("home-button-colour: ", one) && ok;
-    ok = SetSettingsValue("home-button-hues: ", hues) && ok;
+    ok = SetSettingsValue("home-button-own: ", own) && ok;
+    ok = SetSettingsValue("home-button-hues: ", "") && ok; // as home-button-own now
     ok = SetSettingsValue("home-button-fill: ", d != NULL ? kBtnFillKeys[d->fill] : "") && ok;
-    ok = SetSettingsValue("home-button-border: ", d != NULL ? kBtnBorderKeys[d->border] : "") && ok;
-    ok = SetSettingsValue("home-button-border-colour: ", d != NULL ? kBtnBorderColourKeys[d->borderColour] : "") && ok;
-    ok = SetSettingsValue("home-button-letter: ", d != NULL ? kBtnLetterKeys[d->letter] : "") && ok;
+    char borderWidth[8] = "";
+    if (d != NULL)
+        _snprintf(borderWidth, sizeof(borderWidth), "%d", d->border);
+    ok = SetSettingsValue("home-button-border: ", borderWidth) && ok;
+    ok = SetSettingsValue("home-button-border-colour: ", border) && ok;
+    ok = SetSettingsValue("home-button-letter: ", letter) && ok;
     ok = SetSettingsValue("home-button-effect: ", d != NULL ? kBtnEffectKeys[d->effect] : "") && ok;
     ok = SetSettingsValue("home-button-others: ", d != NULL ? kBtnOthersKeys[d->shoulders] : "") && ok;
     return ok;
 }
 static const char *const kArtIcons[] = { "Theme", "Outline", "Filled", "Original Xbox" };
 static const char *const kArtSounds[] = { "Theme", "Soft", "Click", "Classic" };
-static const char *const kArtFloor[] = { "Off", "Grey", "Dark", "Theme" };
 // The Gradient background's, in settings.txt and in Edit Home.
 static const char *const kGradientShapeKeys[UI_GRADIENT_SHAPE_COUNT] = { "linear", "radial" };
 static const char *const kGradientShapeNames[UI_GRADIENT_SHAPE_COUNT] = { "Straight", "Round" };
@@ -957,8 +1107,6 @@ static const char *const kGradientMotionKeys[UI_GRADIENT_MOTION_COUNT] = { "stil
 static const char *const kGradientMotionNames[UI_GRADIENT_MOTION_COUNT] = { "Still", "Flow", "Turn", "Breathe" };
 static const char *const kParticleStyleKeys[UI_PARTICLES_STYLE_COUNT] = { "specks", "bokeh", "rings" };
 static const char *const kParticleStyleNames[UI_PARTICLES_STYLE_COUNT] = { "Specks", "Bokeh", "Rings" };
-static const char *const kParticleColorKeys[2] = { "white", "accent" };
-static const char *const kParticleColorNames[2] = { "White", "Accent" };
 // Tiles: what an icon tile opens, and the words settings.txt keeps them by.
 enum TileAction
 {
@@ -1007,7 +1155,7 @@ static const char *const kTileKindNames[UI_TILE_KIND_COUNT] = { "A game", "Favou
                                                                  "Icon and action", "A picture" };
 static const char *const kTileNameKeys[UI_TILE_NAME_COUNT] = { "style", "always", "focused", "never", "under" };
 static const char *const kTileNameNames[UI_TILE_NAME_COUNT] = { "On the tile", "On the tile", "Under it, when focused",
-                                                                "Never", "Under it" };
+                                                                "None", "Under it" };
 static const char *const kTileFillKeys[4] = { "25", "50", "75", "100" };
 static const char *const kTileColorKeys[UI_TILE_COLOR_COUNT] = { "accent", "dark",   "green", "blue",  "teal",
                                                                   "purple", "red",    "orange", "grey" };
@@ -1040,11 +1188,12 @@ static void ParseTile(const char *text, UiHomeTile *tile)
         return;
     tile->used = true;
     tile->look = UI_TILE_LOOK_SERIES;
-    tile->across = 0;
+    tile->cols = 0;
     tile->kind = UI_TILE_KIND_ACTION;
     int oldRows = 4;
     tile->icon = -1;
-    tile->fill = 3;
+    tile->fill = 100;
+    tile->corners = -1; // from its look, unless it says
     const char *p = text;
     while (*p != '\0')
     {
@@ -1088,8 +1237,15 @@ static void ParseTile(const char *text, UiHomeTile *tile)
             tile->shape = TileWord(v, kTileShapeKeys, UI_TILE_SHAPE_COUNT, UI_TILE_SHAPE_1_1);
         else if (strcmp(word, "rows") == 0)
             oldRows = atoi(v); // from before the grid
-        else if (strcmp(word, "across") == 0)
-            tile->across = atoi(v);
+        else if (strcmp(word, "cols") == 0)
+            tile->cols = atoi(v);
+        else if (strcmp(word, "across") == 0 && tile->cols <= 0)
+        {
+            // From before: how many fit across. "cols" says it exactly.
+            const int across = atoi(v);
+            if (across > 0)
+                tile->cols = UI_HOME_GRID_COLS / across;
+        }
         else if (strcmp(word, "at") == 0)
             sscanf(v, "%d,%d", &tile->col, &tile->row);
         else if (strcmp(word, "shows") == 0)
@@ -1106,15 +1262,27 @@ static void ParseTile(const char *text, UiHomeTile *tile)
                     tile->action = i;
         }
         else if (strcmp(word, "color") == 0)
-            tile->color = TileWord(v, kTileColorKeys, UI_TILE_COLOR_COUNT, UI_TILE_COLOR_ACCENT);
+        {
+            // A colour word - from before, "dark" was the dark grey.
+            tile->color = UI_COLOUR_ACCENT;
+            if (_stricmp(v, "dark") == 0)
+                tile->color = UI_COLOUR_PRESET0 + 3;
+            else
+                ParseColourValue(v, &tile->color);
+        }
         else if (strcmp(word, "icon") == 0)
             tile->icon = TileWord(v, kTileIconKeys, UI_NAVICON_COUNT, -1);
         else if (strcmp(word, "name") == 0)
             tile->nameMode = TileWord(v, kTileNameKeys, UI_TILE_NAME_COUNT, UI_TILE_NAME_STYLE);
+        else if (strcmp(word, "corners") == 0)
+            tile->corners = atoi(v);
         else if (strcmp(word, "live") == 0)
             tile->live = _stricmp(v, "on") == 0;
         else if (strcmp(word, "fill") == 0)
-            tile->fill = TileWord(v, kTileFillKeys, 4, 3);
+        {
+            const int fill = atoi(v); // "25", "50", "75" and "100" were its words
+            tile->fill = fill < 0 ? 0 : (fill > 100 ? 100 : fill);
+        }
     }
     if (tile->recent < 0)
         tile->recent = 0;
@@ -1126,8 +1294,20 @@ static void ParseTile(const char *text, UiHomeTile *tile)
                           tile->kind == UI_TILE_KIND_PICTURE)
                              ? UI_TILE_NAME_ALWAYS
                              : UI_TILE_NAME_FOCUSED;
-    if (tile->across <= 0)
+    if (tile->corners < 0)
+        tile->corners = tile->look == UI_TILE_LOOK_METRO ? 0 : 10; // as the two looks had them
+    if (tile->cols <= 0)
         tile->oldRows = oldRows > 0 ? oldRows : 4; // placed on the old grid: the UI converts it
+}
+
+// "across" as older Omni360s read it: the size of theirs nearest a width.
+static int AcrossForCols(int cols)
+{
+    int best = 6;
+    for (int a = 0; a < UI_TILE_ACROSS_COUNT; ++a)
+        if (abs(UI_HOME_GRID_COLS / kUiTileAcross[a] - cols) < abs(UI_HOME_GRID_COLS / best - cols))
+            best = kUiTileAcross[a];
+    return best;
 }
 
 static void FormatTile(const UiHomeTile &tile, char *out, size_t size)
@@ -1137,14 +1317,20 @@ static void FormatTile(const UiHomeTile &tile, char *out, size_t size)
         out[0] = '\0';
         return;
     }
+    char color[32], fill[8];
+    FormatColourValue(tile.color, color, sizeof(color), true);
+    _snprintf(fill, sizeof(fill), "%d", tile.fill);
+    fill[sizeof(fill) - 1] = '\0';
     _snprintf(out, size,
-              "look=%s shape=%s across=%d at=%d,%d shows=%s game=%08lX recent=%d action=%s color=%s icon=%s name=%s "
-              "live=%s fill=%s%s%s%s%s",
-              kTileLookKeys[tile.look], kTileShapeKeys[tile.shape], tile.across, tile.col, tile.row,
+              "look=%s shape=%s cols=%d across=%d at=%d,%d shows=%s game=%08lX recent=%d action=%s color=%s icon=%s "
+              "name=%s "
+              "live=%s fill=%s corners=%d%s%s%s%s",
+              kTileLookKeys[tile.look], kTileShapeKeys[tile.shape], tile.cols, AcrossForCols(tile.cols), tile.col,
+              tile.row,
               kTileKindKeys[tile.kind], tile.titleId, tile.recent + 1, kTileActions[tile.action].key,
-              kTileColorKeys[tile.color], tile.icon >= 0 ? kTileIconKeys[tile.icon] : "default",
+              color, tile.icon >= 0 ? kTileIconKeys[tile.icon] : "default",
               kTileNameKeys[tile.nameMode < 0 || tile.nameMode >= UI_TILE_NAME_COUNT ? 0 : tile.nameMode],
-              tile.live ? "on" : "off", kTileFillKeys[tile.fill < 0 || tile.fill > 3 ? 3 : tile.fill],
+              tile.live ? "on" : "off", fill, tile.corners,
               tile.picture[0] != '\0' ? " picture=" : "", tile.picture,
               tile.label[0] != '\0' ? " label=" : "", tile.label);
     out[size - 1] = '\0';
@@ -1165,14 +1351,33 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_NAME, "Gamertag", "home-profile-gamertag: ", kOptShown, 2 },
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_SCORE, "Gamerscore", "home-profile-gamerscore: ", kOptShown, 2 },
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_ALIGN, "Alignment", "home-profile-align: ", kOptAlign, 3 },
-    { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_SIZE, "Size", "home-profile-size: ", kOptImageSize, 3 },
+    { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_SIZE, "Size", "home-profile-size: ", kOptImageSize, 3,
+      HOME_OPT_NUMBER, 25.0f, 300.0f, 5.0f, "%", kSize75_140 },
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_ACHIEVEMENTS, "Achievements", "home-profile-achievements: ", kOptShown, 2 },
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_GAMES, "Games played", "home-profile-games: ", kOptShown, 2 },
+    { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_PLATE, "Background", "home-profile-background: ", kOptNameBg, 3 },
+    { UI_HOME_PART_PROFILE, UI_OPT_PLATE_COLOUR + UI_HOME_PART_PROFILE, "Background colour", "home-profile-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
+    { UI_HOME_PART_PROFILE, UI_OPT_PLATE_OPACITY + UI_HOME_PART_PROFILE, "Background opacity", "home-profile-background-opacity: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_PROFILE, UI_OPT_PLATE_CORNERS + UI_HOME_PART_PROFILE, "Corners", "home-profile-corners: ", NULL, 0,
+      HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_PROFILE, UI_OPT_PLATE_PAD + UI_HOME_PART_PROFILE, "Padding", "home-profile-padding: ", NULL, 0,
+      HOME_OPT_NUMBER, -1.0f, 60.0f, 2.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_PROFILE, UI_OPT_TEXT_COLOUR + UI_HOME_PART_PROFILE, "Text colour", "home-profile-text-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_LABELS, "Buttons", "home-pages-buttons: ", kOptPageLabels, 3 },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_FOCUS, "Focused button", "home-pages-focus: ", kOptPageFocus, 4 },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_LAYOUT, "Layout", "home-pages-layout: ", kOptProfileLayout, 2 },
-    { UI_HOME_PART_PAGES, UI_OPT_PAGES_SIZE, "Size", "home-pages-size: ", kOptImageSize, 3 },
-    { UI_HOME_PART_PAGES, UI_OPT_PAGES_PLATE, "Background", "home-pages-background: ", kOptShown, 2 },
+    { UI_HOME_PART_PAGES, UI_OPT_PAGES_SIZE, "Size", "home-pages-size: ", kOptImageSize, 3,
+      HOME_OPT_NUMBER, 25.0f, 300.0f, 5.0f, "%", kSize75_130 },
+    { UI_HOME_PART_PAGES, UI_OPT_PAGES_PLATE, "Background", "home-pages-background: ", kOptNameBg, 3 },
+    { UI_HOME_PART_PAGES, UI_OPT_PLATE_COLOUR + UI_HOME_PART_PAGES, "Background colour", "home-pages-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
+    { UI_HOME_PART_PAGES, UI_OPT_PLATE_OPACITY + UI_HOME_PART_PAGES, "Background opacity", "home-pages-background-opacity: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_PAGES, UI_OPT_PLATE_CORNERS + UI_HOME_PART_PAGES, "Corners", "home-pages-corners: ", NULL, 0,
+      HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_PAGES, UI_OPT_PLATE_PAD + UI_HOME_PART_PAGES, "Padding", "home-pages-padding: ", NULL, 0,
+      HOME_OPT_NUMBER, -1.0f, 60.0f, 2.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_PAGES, UI_OPT_TEXT_COLOUR + UI_HOME_PART_PAGES, "Text colour", "home-pages-text-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_GAMES, "Games + Apps", "home-pages-games: ", kOptShown, 2 },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_FAVOURITES, "Favourites", "home-pages-favourites: ", kOptShown, 2 },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_APPS, "Apps", "home-pages-apps: ", kOptShown, 2 },
@@ -1189,72 +1394,146 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_BATTERY_STYLE, "Battery as", "home-clock-battery-style: ", kOptBatteryStyle, 3 },
     { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_NETWORK, "Network", "home-clock-network: ", kOptShown, 2 },
     { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_DATE, "Date", "home-clock-date: ", kOptClockDate, 3 },
-    { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_SIZE, "Size", "home-clock-size: ", kOptImageSize, 3 },
+    { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_SIZE, "Size", "home-clock-size: ", kOptImageSize, 3,
+      HOME_OPT_NUMBER, 25.0f, 300.0f, 5.0f, "%", kSize80_140 },
     { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_ALIGN, "Alignment", "home-clock-align: ", kOptAlign, 3 },
-    { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_PLATE, "Background", "home-clock-background: ", kOptShown, 2 },
+    { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_PLATE, "Background", "home-clock-background: ", kOptNameBg, 3 },
+    { UI_HOME_PART_CLOCK, UI_OPT_PLATE_COLOUR + UI_HOME_PART_CLOCK, "Background colour", "home-clock-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
+    { UI_HOME_PART_CLOCK, UI_OPT_PLATE_OPACITY + UI_HOME_PART_CLOCK, "Background opacity", "home-clock-background-opacity: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_CLOCK, UI_OPT_PLATE_CORNERS + UI_HOME_PART_CLOCK, "Corners", "home-clock-corners: ", NULL, 0,
+      HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_CLOCK, UI_OPT_PLATE_PAD + UI_HOME_PART_CLOCK, "Padding", "home-clock-padding: ", NULL, 0,
+      HOME_OPT_NUMBER, -1.0f, 60.0f, 2.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_CLOCK, UI_OPT_TEXT_COLOUR + UI_HOME_PART_CLOCK, "Text colour", "home-clock-text-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_HINTS, UI_OPT_HINTS_AB, "A and B", "home-hints-ab: ", kOptShown, 2 },
-    { UI_HOME_PART_HINTS, UI_OPT_HINTS_PLATE, "Background", "home-hints-background: ", kOptShown, 2 },
-    { UI_HOME_PART_HINTS, UI_OPT_HINTS_SIZE, "Size", "home-hints-size: ", kOptImageSize, 3 },
+    { UI_HOME_PART_HINTS, UI_OPT_HINTS_PLATE, "Background", "home-hints-background: ", kOptNameBg, 3 },
+    { UI_HOME_PART_HINTS, UI_OPT_PLATE_COLOUR + UI_HOME_PART_HINTS, "Background colour", "home-hints-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
+    { UI_HOME_PART_HINTS, UI_OPT_PLATE_OPACITY + UI_HOME_PART_HINTS, "Background opacity", "home-hints-background-opacity: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_HINTS, UI_OPT_PLATE_CORNERS + UI_HOME_PART_HINTS, "Corners", "home-hints-corners: ", NULL, 0,
+      HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_HINTS, UI_OPT_TEXT_COLOUR + UI_HOME_PART_HINTS, "Text colour", "home-hints-text-colour: ", NULL, 0, HOME_OPT_COLOUR },
+    { UI_HOME_PART_HINTS, UI_OPT_HINTS_SIZE, "Size", "home-hints-size: ", kOptImageSize, 3,
+      HOME_OPT_NUMBER, 25.0f, 300.0f, 5.0f, "%", kSize80_130 },
     { UI_HOME_PART_HINTS, UI_OPT_HINTS_LABELS, "Labels", "home-hints-labels: ", kOptShown, 2 },
     { UI_HOME_PART_HINTS, UI_OPT_HINTS_IDLE, "Hide when idle", "home-hints-idle: ", kOptShown, 2 },
     { UI_HOME_PART_HINTS, UI_OPT_HINTS_SYSTEM, "System and Edit Home", "home-hints-system: ", kOptShown, 2 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_NAME, "Game name", "home-name-name: ", kOptShown, 2 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_COUNT, "Count", "home-name-count: ", kOptShown, 2 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_COVER, "Cover", "home-name-cover: ", kOptCover, 3 },
-    { UI_HOME_PART_NAME, UI_OPT_NAME_SIZE, "Name size", "home-name-size: ", kOptNameSize, 3 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_SIZE, "Name size", "home-name-size: ", kOptNameSize, 3,
+      HOME_OPT_NUMBER, 50.0f, 400.0f, 5.0f, "%", kNameSizeLegacy },
     { UI_HOME_PART_NAME, UI_OPT_NAME_ALIGN, "Alignment", "home-name-align: ", kOptAlign, 3 },
-    { UI_HOME_PART_NAME, UI_OPT_NAME_WIDTH, "Width", "home-name-width: ", kOptNameWidth, 5 },
-    { UI_HOME_PART_NAME, UI_OPT_NAME_LINES, "Lines", "home-name-lines: ", kOptNameLines, 4 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_WIDTH, "Width", "home-name-width: ", kOptNameWidth, 5,
+      HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%", kNameWidthLegacy, false, "Auto" },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_LINES, "Lines", "home-name-lines: ", kOptNameLines, 4,
+      HOME_OPT_NUMBER, 0.0f, 6.0f, 1.0f, "", kNameLinesLegacy, false, "Auto" },
     { UI_HOME_PART_NAME, UI_OPT_NAME_GENRE, "Genre", "home-name-genre: ", kOptShown, 2 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_YEAR, "Year", "home-name-year: ", kOptShown, 2 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_RATING, "Rating", "home-name-rating: ", kOptShown, 2 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_ACHIEVEMENTS, "Achievements", "home-name-achievements: ", kOptShown, 2 },
-    { UI_HOME_PART_NAME, UI_OPT_NAME_SIZE_ON_DRIVE, "Size", "home-name-size-on-drive: ", kOptShown, 2 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_SIZE_ON_DRIVE, "Size on drive", "home-name-size-on-drive: ", kOptShown, 2 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_PLAYED, "Last played", "home-name-played: ", kOptShown, 2 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_PLATFORM, "Platform", "home-name-platform: ", kOptShown, 2 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_LOGO, "Logo for the name", "home-name-logo: ", kOptShown, 2 },
-    { UI_HOME_PART_NAME, UI_OPT_NAME_DESCRIPTION, "Description", "home-name-description: ", kOptNameDescription, 3 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_DESCRIPTION, "Description", "home-name-description: ", kOptNameDescription, 3,
+      HOME_OPT_NUMBER, 0.0f, 8.0f, 1.0f, " lines", kDescriptionLegacy, false, "None" },
     { UI_HOME_PART_NAME, UI_OPT_NAME_FADE, "Fade on change", "home-name-fade: ", kOptShown, 2 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_BG, "Background", "home-name-background: ", kOptNameBg, 3 },
-    { UI_HOME_PART_NAME, UI_OPT_NAME_BG_COLOR, "Background colour", "home-name-background-colour: ", kOptNameBgColor, 12 },
-    { UI_HOME_PART_NAME, UI_OPT_NAME_BG_OPACITY, "Background opacity", "home-name-background-opacity: ", kOptOpacity, 4 },
-    { UI_HOME_PART_NAME, UI_OPT_NAME_BG_PAD, "Padding", "home-name-padding: ", kOptPad, 3 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_BG_COLOR, "Background colour", "home-name-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_BG_OPACITY, "Background opacity", "home-name-background-opacity: ", kOptOpacity, 4,
+      HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%", kOptOpacityLegacy },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_BG_PAD, "Padding", "home-name-padding: ", kOptPad, 3,
+      HOME_OPT_NUMBER, 0.0f, 60.0f, 2.0f, "", kPadLegacy },
+    { UI_HOME_PART_NAME, UI_OPT_PLATE_CORNERS + UI_HOME_PART_NAME, "Corners", "home-name-corners: ", NULL, 0,
+      HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_NAME, UI_OPT_TEXT_COLOUR + UI_HOME_PART_NAME, "Text colour", "home-name-text-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_BAR, "Progress bar", "home-downloads-bar: ", kOptShown, 2 },
     { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_IDLE, "When idle", "home-downloads-idle: ", kOptIdle, 2 },
     { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_DETAILS, "Details", "home-downloads-details: ", kOptDownloadDetails, 3 },
     { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_COVER, "Game's cover", "home-downloads-cover: ", kOptShown, 2 },
     { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_MORE, "How many more", "home-downloads-more: ", kOptShown, 2 },
-    { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_SIZE, "Size", "home-downloads-size: ", kOptImageSize, 3 },
-    { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_PLATE, "Background", "home-downloads-background: ", kOptShown, 2 },
+    { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_SIZE, "Size", "home-downloads-size: ", kOptImageSize, 3,
+      HOME_OPT_NUMBER, 25.0f, 300.0f, 5.0f, "%", kSize80_130 },
+    { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_PLATE, "Background", "home-downloads-background: ", kOptNameBg, 3 },
+    { UI_HOME_PART_DOWNLOAD, UI_OPT_PLATE_COLOUR + UI_HOME_PART_DOWNLOAD, "Background colour", "home-downloads-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
+    { UI_HOME_PART_DOWNLOAD, UI_OPT_PLATE_OPACITY + UI_HOME_PART_DOWNLOAD, "Background opacity", "home-downloads-background-opacity: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_DOWNLOAD, UI_OPT_PLATE_CORNERS + UI_HOME_PART_DOWNLOAD, "Corners", "home-downloads-corners: ", NULL, 0,
+      HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_DOWNLOAD, UI_OPT_PLATE_PAD + UI_HOME_PART_DOWNLOAD, "Padding", "home-downloads-padding: ", NULL, 0,
+      HOME_OPT_NUMBER, -1.0f, 60.0f, 2.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_DOWNLOAD, UI_OPT_TEXT_COLOUR + UI_HOME_PART_DOWNLOAD, "Text colour", "home-downloads-text-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_STYLE, "Style", "home-storage-style: ", kOptStorageStyle, 2 },
     { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_NAME, "Drive name", "home-storage-name: ", kOptShown, 2 },
     { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_TOTAL, "Drive size", "home-storage-total: ", kOptShown, 2 },
     { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_DRIVES, "Drives", "home-storage-drives: ", kOptStorageDrives, 2 },
     { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_PERCENT, "Percentage", "home-storage-percent: ", kOptShown, 2 },
     { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_HEAT, "Colour by fullness", "home-storage-heat: ", kOptShown, 2 },
-    { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_SIZE, "Size", "home-storage-size: ", kOptImageSize, 3 },
-    { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_PLATE, "Background", "home-storage-background: ", kOptShown, 2 },
-    { UI_HOME_PART_IMAGE, UI_OPT_IMAGE_SIZE, "Size", "home-image-size: ", kOptImageSizes, 5 },
-    { UI_HOME_PART_IMAGE, UI_OPT_IMAGE_OPACITY, "Opacity", "home-image-opacity: ", kOptOpacity, 4 },
+    { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_SIZE, "Size", "home-storage-size: ", kOptImageSize, 3,
+      HOME_OPT_NUMBER, 25.0f, 300.0f, 5.0f, "%", kSize80_130 },
+    { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_PLATE, "Background", "home-storage-background: ", kOptNameBg, 3 },
+    { UI_HOME_PART_STORAGE, UI_OPT_PLATE_COLOUR + UI_HOME_PART_STORAGE, "Background colour", "home-storage-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
+    { UI_HOME_PART_STORAGE, UI_OPT_PLATE_OPACITY + UI_HOME_PART_STORAGE, "Background opacity", "home-storage-background-opacity: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_STORAGE, UI_OPT_PLATE_CORNERS + UI_HOME_PART_STORAGE, "Corners", "home-storage-corners: ", NULL, 0,
+      HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_STORAGE, UI_OPT_PLATE_PAD + UI_HOME_PART_STORAGE, "Padding", "home-storage-padding: ", NULL, 0,
+      HOME_OPT_NUMBER, -1.0f, 60.0f, 2.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_STORAGE, UI_OPT_TEXT_COLOUR + UI_HOME_PART_STORAGE, "Text colour", "home-storage-text-colour: ", NULL, 0, HOME_OPT_COLOUR },
+    { UI_HOME_PART_IMAGE, UI_OPT_IMAGE_SIZE, "Size", "home-image-size: ", kOptImageSizes, 5,
+      HOME_OPT_NUMBER, 10.0f, 400.0f, 5.0f, "%", kImageSizeLegacy },
+    { UI_HOME_PART_IMAGE, UI_OPT_IMAGE_OPACITY, "Opacity", "home-image-opacity: ", kOptOpacity, 4,
+      HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%", kOptOpacityLegacy },
     { UI_HOME_PART_IMAGE, UI_OPT_IMAGE_MOTION, "Motion", "home-image-motion: ", kOptImageMotion, 4 },
     { UI_HOME_PART_IMAGE, UI_OPT_IMAGE_PULSE, "Pulse", "home-image-pulse: ", kOptPulse, 3 },
-    { UI_HOME_PART_IMAGE, UI_OPT_RING_DURATION, "Ring duration", "home-image-ring-duration: ", kOptRingSeconds, 6 },
-    { UI_HOME_PART_IMAGE, UI_OPT_RING_COUNT, "Rings", "home-image-rings: ", kOptRingCount, 16 },
-    { UI_HOME_PART_IMAGE, UI_OPT_RING_SIZE, "Ring size", "home-image-ring-size: ", kOptRingSize, 4 },
-    { UI_HOME_PART_IMAGE, UI_OPT_RING_SPACING, "Spacing", "home-image-ring-spacing: ", kOptRingSpacing, 2 },
+    { UI_HOME_PART_IMAGE, UI_OPT_RING_DURATION, "Ring duration", "home-image-ring-duration: ", kOptRingSeconds, 6,
+      HOME_OPT_NUMBER, 1.0f, 30.0f, 1.0f, " s", kRingSecondsLegacy },
+    { UI_HOME_PART_IMAGE, UI_OPT_RING_COUNT, "Rings", "home-image-rings: ", kOptRingCount, 16,
+      HOME_OPT_NUMBER, 1.0f, 32.0f, 1.0f, "", kRingCountLegacy },
+    { UI_HOME_PART_IMAGE, UI_OPT_RING_SIZE, "Ring size", "home-image-ring-size: ", kOptRingSize, 4,
+      HOME_OPT_NUMBER, 25.0f, 400.0f, 5.0f, "%", kRingSizeLegacy },
+    { UI_HOME_PART_IMAGE, UI_OPT_RING_SPACING, "Ring timing", "home-image-ring-spacing: ", kOptRingSpacing, 2 },
+    { UI_HOME_PART_IMAGE, UI_OPT_IMAGE_PLATE, "Background", "home-image-background: ", kOptNameBg, 3 },
+    { UI_HOME_PART_IMAGE, UI_OPT_PLATE_COLOUR + UI_HOME_PART_IMAGE, "Background colour", "home-image-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
+    { UI_HOME_PART_IMAGE, UI_OPT_PLATE_OPACITY + UI_HOME_PART_IMAGE, "Background opacity", "home-image-background-opacity: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_IMAGE, UI_OPT_PLATE_CORNERS + UI_HOME_PART_IMAGE, "Corners", "home-image-corners: ", NULL, 0,
+      HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_IMAGE, UI_OPT_PLATE_PAD + UI_HOME_PART_IMAGE, "Padding", "home-image-padding: ", NULL, 0,
+      HOME_OPT_NUMBER, -1.0f, 60.0f, 2.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_TEMP, UI_OPT_TEMP_SENSORS, "Show", "home-temp-show: ", kOptSensors, 3 },
     { UI_HOME_PART_TEMP, UI_OPT_TEMP_UNITS, "Units", "home-temp-units: ", kOptUnits, 2 },
     { UI_HOME_PART_TEMP, UI_OPT_TEMP_HEAT, "Colour by heat", "home-temp-heat: ", kOptShown, 2 },
     { UI_HOME_PART_TEMP, UI_OPT_TEMP_STYLE, "Style", "home-temp-style: ", kOptTempStyle, 2 },
     { UI_HOME_PART_TEMP, UI_OPT_TEMP_LAYOUT, "Layout", "home-temp-layout: ", kOptProfileLayout, 2 },
-    { UI_HOME_PART_TEMP, UI_OPT_TEMP_SIZE, "Size", "home-temp-size: ", kOptImageSize, 3 },
-    { UI_HOME_PART_TEMP, UI_OPT_TEMP_PLATE, "Background", "home-temp-background: ", kOptShown, 2 },
+    { UI_HOME_PART_TEMP, UI_OPT_TEMP_SIZE, "Size", "home-temp-size: ", kOptImageSize, 3,
+      HOME_OPT_NUMBER, 25.0f, 300.0f, 5.0f, "%", kSize80_135 },
+    { UI_HOME_PART_TEMP, UI_OPT_TEMP_PLATE, "Background", "home-temp-background: ", kOptNameBg, 3 },
+    { UI_HOME_PART_TEMP, UI_OPT_PLATE_COLOUR + UI_HOME_PART_TEMP, "Background colour", "home-temp-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
+    { UI_HOME_PART_TEMP, UI_OPT_PLATE_OPACITY + UI_HOME_PART_TEMP, "Background opacity", "home-temp-background-opacity: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_TEMP, UI_OPT_PLATE_CORNERS + UI_HOME_PART_TEMP, "Corners", "home-temp-corners: ", NULL, 0,
+      HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_TEMP, UI_OPT_PLATE_PAD + UI_HOME_PART_TEMP, "Padding", "home-temp-padding: ", NULL, 0,
+      HOME_OPT_NUMBER, -1.0f, 60.0f, 2.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_TEMP, UI_OPT_TEXT_COLOUR + UI_HOME_PART_TEMP, "Text colour", "home-temp-text-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_DISC, UI_OPT_DISC_NAME, "Disc name", "home-disc-name: ", kOptShown, 2 },
     { UI_HOME_PART_DISC, UI_OPT_DISC_COVER, "Game's cover", "home-disc-cover: ", kOptShown, 2 },
     { UI_HOME_PART_DISC, UI_OPT_DISC_IDLE, "With no disc", "home-disc-idle: ", kOptIdle, 2 },
     { UI_HOME_PART_DISC, UI_OPT_DISC_PROGRESS, "Install progress", "home-disc-progress: ", kOptShown, 2 },
-    { UI_HOME_PART_DISC, UI_OPT_DISC_SIZE, "Size", "home-disc-size: ", kOptImageSize, 3 },
-    { UI_HOME_PART_DISC, UI_OPT_DISC_PLATE, "Background", "home-disc-background: ", kOptShown, 2 },
+    { UI_HOME_PART_DISC, UI_OPT_DISC_SIZE, "Size", "home-disc-size: ", kOptImageSize, 3,
+      HOME_OPT_NUMBER, 25.0f, 300.0f, 5.0f, "%", kSize80_135 },
+    { UI_HOME_PART_DISC, UI_OPT_DISC_PLATE, "Background", "home-disc-background: ", kOptNameBg, 3 },
+    { UI_HOME_PART_DISC, UI_OPT_PLATE_COLOUR + UI_HOME_PART_DISC, "Background colour", "home-disc-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
+    { UI_HOME_PART_DISC, UI_OPT_PLATE_OPACITY + UI_HOME_PART_DISC, "Background opacity", "home-disc-background-opacity: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_DISC, UI_OPT_PLATE_CORNERS + UI_HOME_PART_DISC, "Corners", "home-disc-corners: ", NULL, 0,
+      HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_DISC, UI_OPT_PLATE_PAD + UI_HOME_PART_DISC, "Padding", "home-disc-padding: ", NULL, 0,
+      HOME_OPT_NUMBER, -1.0f, 60.0f, 2.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_DISC, UI_OPT_TEXT_COLOUR + UI_HOME_PART_DISC, "Text colour", "home-disc-text-colour: ", NULL, 0, HOME_OPT_COLOUR },
 };
 #define HOME_OPTION_COUNT ((int)(sizeof(kHomeOptions) / sizeof(kHomeOptions[0])))
 
@@ -1282,8 +1561,18 @@ static bool HomeOptionApplies(int opt, const UiHomeLayout &lay)
     case UI_OPT_NAME_BG_PAD:
         return lay.opt[UI_OPT_NAME_BG] != 0;
     default:
-        return true;
+        break;
     }
+    // A widget's background colour, opacity, corners and padding: with a
+    // background.
+    if (opt >= UI_OPT_PLATE_COLOUR && opt < UI_OPT_TEXT_COLOUR)
+    {
+        static const int kStyle[UI_HOME_PART_COUNT] = {
+            UI_OPT_PROFILE_PLATE, UI_OPT_PAGES_PLATE, UI_OPT_CLOCK_PLATE,    UI_OPT_HINTS_PLATE,   UI_OPT_NAME_BG,
+            UI_OPT_TEMP_PLATE,    UI_OPT_DISC_PLATE,  UI_OPT_DOWNLOAD_PLATE, UI_OPT_STORAGE_PLATE, UI_OPT_IMAGE_PLATE };
+        return lay.opt[kStyle[(opt - UI_OPT_PLATE_COLOUR) % UI_HOME_PART_COUNT]] != 0;
+    }
+    return true;
 }
 
 // The options Edit Home shows for a widget, as indexes into kHomeOptions:
@@ -1310,6 +1599,70 @@ static void HomeOptionWord(const char *choice, char *out, size_t size)
     }
     out[i] = '\0';
 }
+// A home option's value read from settings.txt (or a theme.txt) - over
+// *value only if the text means something.
+static void ReadHomeOptionText(const HomeOptionDef &def, const char *text, int *value)
+{
+    if (text[0] == '\0')
+        return;
+    if (def.type == HOME_OPT_COLOUR)
+    {
+        ParseColourValue(text, value);
+        return;
+    }
+    char word[32];
+    // A list's nothing has had other words - Off, Hide, Hidden, None: any of
+    // them reads as whichever this list has now, after its own words.
+    const bool nothing = _stricmp(text, "off") == 0 || _stricmp(text, "hide") == 0 ||
+                         _stricmp(text, "hidden") == 0 || _stricmp(text, "none") == 0;
+    // And a background that was Shown is a Plate.
+    if (_stricmp(text, "shown") == 0 && def.choices == kOptNameBg)
+    {
+        *value = 1;
+        return;
+    }
+    static const char *const kNothing[] = { "none", "hidden" };
+    for (int pass = 0; pass < 3; ++pass)
+    {
+        if (pass > 0 && !nothing)
+            break;
+        const char *wanted = pass == 0 ? text : kNothing[pass - 1];
+        for (int k = 0; k < def.count; ++k)
+        {
+            HomeOptionWord(def.choices[k], word, sizeof(word));
+            if (_stricmp(wanted, word) == 0)
+            {
+                *value = def.type == HOME_OPT_NUMBER && def.legacy != NULL ? def.legacy[k] : k;
+                return;
+            }
+        }
+    }
+    if (def.type == HOME_OPT_NUMBER)
+    {
+        char *end = NULL;
+        const double n = strtod(text, &end);
+        if (end != text)
+        {
+            float v = (float)n;
+            v = v < def.lo ? def.lo : (v > def.hi ? def.hi : v);
+            *value = (int)floorf(v + 0.5f);
+        }
+    }
+}
+
+static void FormatHomeOption(const HomeOptionDef &def, int value, char *out, size_t size)
+{
+    if (def.type == HOME_OPT_COLOUR)
+        FormatColourValue(value, out, size);
+    else if (def.type == HOME_OPT_NUMBER)
+    {
+        _snprintf(out, size, "%d", value);
+        out[size - 1] = '\0';
+    }
+    else
+        HomeOptionWord(def.choices[value < 0 || value >= def.count ? 0 : value], out, size);
+}
+
 static const char *const kHomeSnapKeys[UI_HOME_SNAPS] = { "top-left",    "top-centre", "top-right",
                                                           "middle-left", "centre",     "middle-right",
                                                           "bottom-left", "bottom-centre", "bottom-right" };
@@ -1384,8 +1737,19 @@ static void ApplyHomeLayout()
         ReadButtonDesign(&lay.buttonDesign);
         ReadArtFile("home-icons: ", icons, lay.iconsFile, sizeof(lay.iconsFile));
         ReadArtFile("home-sounds: ", sounds, lay.soundsFolder, sizeof(lay.soundsFolder));
-        static const char *const floors[] = { "off", "grey", "dark", "theme" };
-        ReadCarouselChoice("home-floor: ", floors, 4, &lay.floor);
+        {
+            // Off, or its colour: NXE's grey or dark, the theme's, or any.
+            char text[32];
+            GetSettingsShort("home-floor: ", text, sizeof(text));
+            if (_stricmp(text, "off") == 0)
+                lay.floor = 0;
+            else if (_stricmp(text, "grey") == 0)
+                lay.floor = 1, lay.floorColour = UI_COLOUR_FLOOR_GREY;
+            else if (_stricmp(text, "dark") == 0)
+                lay.floor = 1, lay.floorColour = UI_COLOUR_FLOOR_DARK;
+            else if (text[0] != '\0' && ParseColourValue(text, &lay.floorColour))
+                lay.floor = 1;
+        }
         ReadCarouselNumber("home-floor-height: ", &lay.floorHeight);
         ReadCarouselNumber("home-dim: ", &lay.dim);
         ReadCarouselChoice("home-gradient: ", kGradientShapeKeys, UI_GRADIENT_SHAPE_COUNT, &lay.gradShape);
@@ -1444,19 +1808,19 @@ static void ApplyHomeLayout()
             lay.fxParticles = fx == 1;
         ReadCarouselChoice("home-particles-style: ", kParticleStyleKeys, UI_PARTICLES_STYLE_COUNT, &lay.particleStyle);
         ReadCarouselNumber("home-particles-amount: ", &lay.particleAmount);
-        ReadCarouselChoice("home-particles-colour: ", kParticleColorKeys, 2, &lay.particleColor);
+        {
+            char text[32];
+            GetSettingsShort("home-particles-colour: ", text, sizeof(text));
+            if (text[0] != '\0')
+                ParseColourValue(text, &lay.particleColor); // "white" and "accent" from before read as they were
+        }
         ReadCarouselNumber("home-particles-speed: ", &lay.particleSpeed);
     }
     for (int i = 0; i < HOME_OPTION_COUNT; ++i)
     {
-        char text[32], word[32];
+        char text[32];
         GetSettingsShort(kHomeOptions[i].key, text, sizeof(text));
-        for (int k = 0; text[0] != '\0' && k < kHomeOptions[i].count; ++k)
-        {
-            HomeOptionWord(kHomeOptions[i].choices[k], word, sizeof(word));
-            if (_stricmp(text, word) == 0)
-                lay.opt[kHomeOptions[i].opt] = k;
-        }
+        ReadHomeOptionText(kHomeOptions[i], text, &lay.opt[kHomeOptions[i].opt]);
     }
     for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
     {
@@ -5985,6 +6349,7 @@ enum TunerRow
     // Text
     TUNER_NAME,
     TUNER_COUNT,
+    TUNER_TEXT_COLOR,
     // Motion
     TUNER_SCROLL,
     TUNER_BOUNCE,
@@ -6020,12 +6385,12 @@ static bool g_tunerSaved = false;
 
 static const char *const kTunerSections[] = { "Carousel", "Layout" };
 static const char *const kTunerAt[] = { "Left", "Centre", "Right" };
-static const char *const kTunerName[] = { "On the tile", "Above", "Below", "Hidden" };
-static const char *const kTunerNameDown[] = { "On the tile", "Beside, at its top", "Beside, at its foot", "Hidden" };
-static const char *const kTunerDirection[] = { "Across", "Down" };
+static const char *const kTunerName[] = { "On the tile", "Above", "Below", "None" };
+static const char *const kTunerNameDown[] = { "On the tile", "Beside, at its top", "Beside, at its foot", "None" };
+static const char *const kTunerDirection[] = { "Row", "Column" };
 static const char *const kTunerPresets[UI_CAROUSEL_STYLE_COUNT] = { "Default", "NXE", "Coverflow", "Recent" };
 static const char *const kTunerArt[] = { "Cover", "Wallpaper" };
-static const char *const kTunerBanner[] = { "Hidden", "Left", "Top" };
+static const char *const kTunerBanner[] = { "None", "Left", "Top" };
 static const char *const kTunerFocusStyles[] = { "Ring", "Glow", "Ring and glow", "None" };
 static const char *const kTunerFocusColors[] = { "White", "Accent" };
 static const char *const kTunerScroll[] = { "Slow", "Normal", "Fast", "Instant" };
@@ -6067,6 +6432,29 @@ static void TunerButton(UiTunerRow &row, const char *label, const char *value)
     TunerText(row, label, value != NULL ? value : "");
     row.kind = UI_TUNER_BUTTON;
 }
+
+// What a colour row sets.
+enum ColourTargetKind
+{
+    COLOUR_TARGET_HOME_OPTION,   // a widget's: lay.opt[index]
+    COLOUR_TARGET_TILE,          // tile index's
+    COLOUR_TARGET_FOCUS,         // the carousel's focus mark
+    COLOUR_TARGET_CAROUSEL_TEXT, // the carousel's name and count
+    COLOUR_TARGET_PARTICLES,
+    COLOUR_TARGET_FLOOR,
+    COLOUR_TARGET_SOLID,         // the Solid colour background
+    COLOUR_TARGET_GRADIENT,      // the gradient's colour index
+    COLOUR_TARGET_BUTTON_ONE,    // the buttons' One colour
+    COLOUR_TARGET_BUTTON_OWN,    // button index's, with A colour each
+    COLOUR_TARGET_BUTTON_BORDER,
+    COLOUR_TARGET_BUTTON_LETTER,
+    COLOUR_TARGET_THEME_BG,      // the app's colours: the background
+    COLOUR_TARGET_THEME_ACCENT   // and the accent
+};
+static void TunerColour(UiTunerRow &row, const char *label, int kind, int index);
+static void StepColourTarget(int kind, int index, int step);
+static void OpenColourPicker(int kind, int index, const char *title);
+
 
 static void FillCarouselRows(UiTunerRow *rows);
 
@@ -6133,7 +6521,7 @@ static void FillCarouselRows(UiTunerRow *rows)
                                   : "Start again from a ready-made carousel: pick one, then press A.";
 
     const bool down = l.direction == 1;
-    TunerText(rows[TUNER_DIRECTION], "Direction", kTunerDirection[down ? 1 : 0]);
+    TunerText(rows[TUNER_DIRECTION], "Layout", kTunerDirection[down ? 1 : 0]);
     rows[TUNER_DIRECTION].section = "Position";
     rows[TUNER_DIRECTION].help = "Whether the games run across the screen in a row, or down it in a column.";
     TunerText(rows[TUNER_FOCUS], "Focus position", kTunerAt[l.focusAt]);
@@ -6142,24 +6530,24 @@ static void FillCarouselRows(UiTunerRow *rows)
                                            : "Where the focused game sits across the screen.";
     TunerNumber(rows[TUNER_PLACE], "Vertical position", l.place, "%", 0.0f, 100.0f);
     rows[TUNER_PLACE].help = "Where the carousel sits in the room it has: 0% the top, 100% the bottom.";
-    TunerNumber(rows[TUNER_SIZE], "Size", l.size, "%", 8.0f, 60.0f);
+    TunerNumber(rows[TUNER_SIZE], "Size", l.size, "%", 2.0f, 100.0f);
     rows[TUNER_SIZE].help = "How tall each game is, as a share of the screen's height.";
-    TunerNumber(rows[TUNER_FOCUS_SIZE], "Focus size", l.focusSize, "%", 100.0f, 200.0f);
+    TunerNumber(rows[TUNER_FOCUS_SIZE], "Focus size", l.focusSize, "%", 25.0f, 400.0f);
     rows[TUNER_FOCUS_SIZE].help = "How much bigger the focused game is than the rest.";
     TunerNumber(rows[TUNER_ALIGN], "Focus alignment", l.align, "%", 0.0f, 100.0f);
     rows[TUNER_ALIGN].help = down ? "Line the other games up with the focused one's left edge (0%), middle (50%) or right edge (100%)."
                                   : "Line the other games up with the focused one's top (0%), middle (50%) or foot (100%).";
-    TunerNumber(rows[TUNER_FOCUS_GAP], "Focus gap", l.focusGap, "%", -50.0f, 100.0f);
+    TunerNumber(rows[TUNER_FOCUS_GAP], "Focus gap", l.focusGap, "%", -100.0f, 200.0f);
     rows[TUNER_FOCUS_GAP].help = "Extra room either side of the focused game.";
     TunerToggle(rows[TUNER_PEEK], "Peek", l.peek);
     rows[TUNER_PEEK].help = "With the focus at an edge, show the game before it peeking in.";
 
-    TunerNumber(rows[TUNER_ROTATION], "Rotation", l.rotation, "\xC2\xB0", -90.0f, 90.0f);
+    TunerNumber(rows[TUNER_ROTATION], "Rotation", l.rotation, "\xC2\xB0", -180.0f, 180.0f);
     rows[TUNER_ROTATION].section = "Shape";
     rows[TUNER_ROTATION].help = "How far the other games turn towards the focused one - or, below 0, away from it.";
-    TunerNumber(rows[TUNER_DEPTH], "Depth", l.depth, "\xC2\xB0", -75.0f, 75.0f);
+    TunerNumber(rows[TUNER_DEPTH], "Depth", l.depth, "\xC2\xB0", -90.0f, 90.0f);
     rows[TUNER_DEPTH].help = "How steeply the row runs back into the screen - or, below 0, out towards you.";
-    TunerNumber(rows[TUNER_SPACING], "Spacing", l.spacing, "%", -80.0f, 50.0f);
+    TunerNumber(rows[TUNER_SPACING], "Spacing", l.spacing, "%", -100.0f, 200.0f);
     rows[TUNER_SPACING].help = "The space between games. Below 0 they overlap into a stack.";
     TunerNumber(rows[TUNER_PERSPECTIVE], "Perspective", l.perspective, "", 0.0f, 100.0f);
     rows[TUNER_PERSPECTIVE].help = "How strong the 3D looks.";
@@ -6173,7 +6561,7 @@ static void FillCarouselRows(UiTunerRow *rows)
     rows[TUNER_REFLECTION].help = "How strongly the games reflect in the floor under them.";
     TunerText(rows[TUNER_FOCUS_STYLE], "Focus", kTunerFocusStyles[l.focusStyle]);
     rows[TUNER_FOCUS_STYLE].help = "How the focused game is marked.";
-    TunerText(rows[TUNER_FOCUS_COLOR], "Focus colour", kTunerFocusColors[l.focusColor]);
+    TunerColour(rows[TUNER_FOCUS_COLOR], "Focus colour", COLOUR_TARGET_FOCUS, 0);
     rows[TUNER_FOCUS_COLOR].help = "The ring's and glow's colour: white, or your theme's accent.";
 
     TunerText(rows[TUNER_NAME], "Name", (down ? kTunerNameDown : kTunerName)[l.name]);
@@ -6181,11 +6569,13 @@ static void FillCarouselRows(UiTunerRow *rows)
     rows[TUNER_NAME].help = "Where the focused game's name goes.";
     TunerToggle(rows[TUNER_COUNT], "Count", l.count);
     rows[TUNER_COUNT].help = "Show where you are in the list, as \"8 of 28\".";
+    TunerColour(rows[TUNER_TEXT_COLOR], "Text colour", COLOUR_TARGET_CAROUSEL_TEXT, 0);
+    rows[TUNER_TEXT_COLOR].help = "The name over or under the games, and the count. A opens the picker.";
 
     TunerText(rows[TUNER_SCROLL], "Scroll speed", kTunerScroll[l.scroll]);
     rows[TUNER_SCROLL].section = "Motion";
     rows[TUNER_SCROLL].help = "How quickly the carousel glides to the next game.";
-    TunerNumber(rows[TUNER_BOUNCE], "Bounce", l.bounce, "%", 0.0f, 50.0f);
+    TunerNumber(rows[TUNER_BOUNCE], "Bounce", l.bounce, "%", 0.0f, 100.0f);
     rows[TUNER_BOUNCE].help = "How far it runs past the game and springs back, as a share of one step. 0 glides "
                               "straight there.";
     TunerText(rows[TUNER_MOVING], "Moving", kCarouselMovingNames[l.moving == 1 ? 1 : 0]);
@@ -6225,9 +6615,13 @@ static void StepChoice(int *value, int step, int count)
     *value = ((*value + step) % count + count) % count;
 }
 
+// How many steps a number moves at once: 1, more while left or right is
+// held, ten with a trigger. Choices always move one.
+static int g_editStepMul = 1;
+
 static void StepNumber(float *value, float step)
 {
-    *value = floorf((*value + step) / step + 0.5f) * step; // stays on the step
+    *value = floorf((*value + step * g_editStepMul) / step + 0.5f) * step; // stays on the step
 }
 
 // Writes the look and the layout to settings.txt: the style the carousel
@@ -6269,11 +6663,15 @@ static void SaveTuner()
     ok = SetSettingsValue("carousel-count: ", l.count ? "on" : "off") && ok;
     {
         static const char *const styles[] = { "ring", "glow", "ring-and-glow", "none" };
-        static const char *const colors[] = { "white", "accent" };
         static const char *const speeds[] = { "slow", "normal", "fast", "instant" };
         ok = SetSettingsValue("carousel-focus-style: ", styles[l.focusStyle]) && ok;
-        ok = SetSettingsValue("carousel-focus-colour: ", colors[l.focusColor]) && ok;
+        char focusColour[32];
+        FormatColourValue(l.focusColor, focusColour, sizeof(focusColour));
+        ok = SetSettingsValue("carousel-focus-colour: ", focusColour) && ok;
         ok = SetSettingsValue("carousel-scroll: ", speeds[l.scroll]) && ok;
+        char textColour[32];
+        FormatColourValue(l.textColor, textColour, sizeof(textColour));
+        ok = SetSettingsValue("carousel-text-colour: ", textColour) && ok;
         ok = SetSettingsValue("carousel-moving: ", kCarouselMovingKeys[l.moving == 1 ? 1 : 0]) && ok;
         ok = SetSettingsValue("carousel-ends: ", kCarouselEndsKeys[g_carouselEnds]) && ok;
         ok = SetSettingsValue("carousel-show: ", kCarouselShowKeys[g_carouselShow]) && ok;
@@ -6320,8 +6718,24 @@ static void SaveTuner()
         ok = SaveButtonDesign(lay.buttons == UI_BUTTONS_DESIGNED && lay.buttonsFile[0] == '\0' ? &lay.buttonDesign : NULL) && ok;
         ok = SetSettingsValue("home-icons: ", lay.iconsFile[0] != '\0' ? lay.iconsFile : icons[lay.icons]) && ok;
         ok = SetSettingsValue("home-sounds: ", lay.soundsFolder[0] != '\0' ? lay.soundsFolder : sounds[lay.sounds]) && ok;
-        static const char *const floors[] = { "off", "grey", "dark", "theme" };
-        ok = SetSettingsValue("home-floor: ", floors[lay.floor]) && ok;
+        char floorText[32] = "off";
+        if (lay.floor != 0)
+        {
+            if (lay.floorColour == UI_COLOUR_FLOOR_GREY)
+                strcpy(floorText, "grey"); // the words from before, for NXE's own
+            else if (lay.floorColour == UI_COLOUR_FLOOR_DARK)
+                strcpy(floorText, "dark");
+            else if (lay.floorColour == UI_COLOUR_PRESET0 + 2)
+            {
+                // The Grey preset - "grey" is NXE's floor here.
+                float h, sat, v;
+                UiToHsv(UiColourResolve(lay.floorColour, 0), &h, &sat, &v);
+                FormatColourValue(UiColourCustom(h, sat, v), floorText, sizeof(floorText));
+            }
+            else
+                FormatColourValue(lay.floorColour, floorText, sizeof(floorText));
+        }
+        ok = SetSettingsValue("home-floor: ", floorText) && ok;
         char number[16];
         _snprintf(number, sizeof(number), "%d", (int)floorf(lay.floorHeight + 0.5f));
         number[sizeof(number) - 1] = '\0';
@@ -6359,7 +6773,9 @@ static void SaveTuner()
         ok = SetSettingsValue("home-fx-glow: ", lay.fxGlow ? "on" : "off") && ok;
         ok = SetSettingsValue("home-fx-particles: ", lay.fxParticles ? "on" : "off") && ok;
         ok = SetSettingsValue("home-particles-style: ", kParticleStyleKeys[lay.particleStyle]) && ok;
-        ok = SetSettingsValue("home-particles-colour: ", kParticleColorKeys[lay.particleColor ? 1 : 0]) && ok;
+        char particles[32];
+        FormatColourValue(lay.particleColor, particles, sizeof(particles));
+        ok = SetSettingsValue("home-particles-colour: ", particles) && ok;
         _snprintf(number, sizeof(number), "%d", (int)floorf(lay.particleAmount + 0.5f));
         number[sizeof(number) - 1] = '\0';
         ok = SetSettingsValue("home-particles-amount: ", number) && ok;
@@ -6370,7 +6786,7 @@ static void SaveTuner()
     for (int i = 0; i < HOME_OPTION_COUNT; ++i)
     {
         char word[32];
-        HomeOptionWord(kHomeOptions[i].choices[lay.opt[kHomeOptions[i].opt]], word, sizeof(word));
+        FormatHomeOption(kHomeOptions[i], lay.opt[kHomeOptions[i].opt], word, sizeof(word));
         ok = SetSettingsValue(kHomeOptions[i].key, word) && ok;
     }
     ok = SaveCustomColors() && ok;
@@ -6490,13 +6906,19 @@ static void StepCarouselRow(int row, int step)
     case TUNER_PEEK:        l.peek = !l.peek; break;
     case TUNER_NAME:        StepChoice(&l.name, step, 4); break;
     case TUNER_COUNT:       l.count = !l.count; break;
+    case TUNER_TEXT_COLOR:
+        UiSetCarouselLook(l);
+        StepColourTarget(COLOUR_TARGET_CAROUSEL_TEXT, 0, step);
+        return;
     case TUNER_FOCUS_STYLE: StepChoice(&l.focusStyle, step, 4); break;
-    case TUNER_FOCUS_COLOR: StepChoice(&l.focusColor, step, 2); break;
-    case TUNER_CORNERS:     StepNumber(&l.corners, 2.0f * step); break;
+    case TUNER_FOCUS_COLOR:
+        UiSetCarouselLook(l);
+        StepColourTarget(COLOUR_TARGET_FOCUS, 0, step);
+        return;
+    case TUNER_CORNERS:     StepNumber(&l.corners, 1.0f * step); break;
     case TUNER_SCROLL:      StepChoice(&l.scroll, step, 4); break;
     case TUNER_BOUNCE:
-        StepNumber(&l.bounce, 5.0f * step);
-        l.bounce = l.bounce < 0.0f ? 0.0f : (l.bounce > 50.0f ? 50.0f : l.bounce);
+        StepNumber(&l.bounce, 5.0f * step); // kept 0-100 by the look
         break;
     case TUNER_ENDS:        StepChoice(&g_carouselEnds, step, 2); break;
     case TUNER_SHOW:        StepChoice(&g_carouselShow, step, CAROUSEL_SHOW_COUNT); g_carouselRefocus = true; break;
@@ -6517,6 +6939,7 @@ static void StepCarouselRow(int row, int step)
 // moved by LB and RB.
 static void TunerInput(const UiInput &input, int *selected, int count)
 {
+    g_editStepMul = 1; // Edit Home's holding speeds up its own numbers, not these
     const WORD pressed = input.pressed;
     if (pressed & (XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_Y))
     {
@@ -6589,7 +7012,8 @@ enum EditScreenRow
     EDIT_S_BACKGROUND, // the game's art, the theme's, or a wallpaper
     EDIT_S_WALLPAPER, // the wallpaper picked: A picks another
     EDIT_S_DIM,       // the background darkened
-    EDIT_S_FLOOR,     // NXE's floor over it
+    EDIT_S_FLOOR,     // NXE's floor over it, shown or not
+    EDIT_S_FLOOR_COLOUR,
     EDIT_S_FLOOR_HEIGHT,
     EDIT_S_FX_ROLL,   // effects over the background, on any theme
     EDIT_S_FX_STAGE,
@@ -6599,18 +7023,18 @@ enum EditScreenRow
     EDIT_S_PART_AMOUNT,
     EDIT_S_PART_COLOR,
     EDIT_S_PART_SPEED,
-    EDIT_S_SOLID,       // the Solid colour background: hue, colourfulness, brightness - three rows
-    EDIT_S_GRAD_SHAPE = EDIT_S_SOLID + 3, // the Gradient background: straight or round
+    EDIT_S_SOLID,       // the Solid colour background's colour
+    EDIT_S_GRAD_SHAPE,  // the Gradient background: straight or round
     EDIT_S_GRAD_ANGLE,
     EDIT_S_GRAD_STOPS,  // two colours or three
-    EDIT_S_GRAD_COLOR,  // each colour's hue, colourfulness, brightness: nine rows
-    EDIT_S_GRAD_MOTION = EDIT_S_GRAD_COLOR + 9,
+    EDIT_S_GRAD_COLOR,  // its colours: three rows
+    EDIT_S_GRAD_MOTION = EDIT_S_GRAD_COLOR + 3,
     EDIT_S_GRAD_SPEED,
     EDIT_S_BUTTONS,   // the controller buttons' style
     EDIT_S_BTN_SHAPE, // Your own design's: shown with it picked
     EDIT_S_BTN_COLOURS,
-    EDIT_S_BTN_ONE,   // One colour: hue, colourfulness, brightness - three rows
-    EDIT_S_BTN_OWN = EDIT_S_BTN_ONE + 3, // A colour each: A, B, X and Y's hues - four rows
+    EDIT_S_BTN_ONE,   // One colour's colour
+    EDIT_S_BTN_OWN,   // A colour each: A, B, X and Y's - four rows
     EDIT_S_BTN_FILL = EDIT_S_BTN_OWN + 4,
     EDIT_S_BTN_BORDER,
     EDIT_S_BTN_BORDER_COLOUR,
@@ -6620,14 +7044,10 @@ enum EditScreenRow
     EDIT_S_ICONS,     // the page icons'
     EDIT_S_SOUNDS,    // the sounds'
     EDIT_S_FONT,      // the typeface: the theme's, a preset, or one of yours
-    EDIT_S_BG_HUE,    // the background's hue, saturation, brightness
-    EDIT_S_BG_SAT,
-    EDIT_S_BG_BRIGHT,
+    EDIT_S_BG_COLOUR, // the background's colour
     EDIT_S_CONTRAST,  // how far surfaces stand from it
     EDIT_S_TEXT,      // the text: auto, light or dark
-    EDIT_S_AC_HUE,    // the accent's hue, saturation, brightness
-    EDIT_S_AC_SAT,
-    EDIT_S_AC_BRIGHT,
+    EDIT_S_AC_COLOUR, // the accent's
     EDIT_S_PAD_SIDE,
     EDIT_S_PAD_EDGE,
     EDIT_S_RESET,     // padding, styles, floor and dimming back to the default
@@ -6674,18 +7094,18 @@ static bool ScreenRowShown(int row)
         const UiButtonDesign &d = lay.buttonDesign;
         if (lay.buttons != UI_BUTTONS_DESIGNED || lay.buttonsFile[0] != '\0')
             return false;
-        if (row >= EDIT_S_BTN_ONE && row < EDIT_S_BTN_OWN)
+        if (row == EDIT_S_BTN_ONE)
             return d.colours == UI_BTN_COLOURS_ONE;
         if (row >= EDIT_S_BTN_OWN && row < EDIT_S_BTN_FILL)
             return d.colours == UI_BTN_COLOURS_OWN;
         if (row == EDIT_S_BTN_BORDER_COLOUR)
             return d.border > 0 || d.fill == UI_BTN_FILL_OUTLINE;
     }
-    if (row == EDIT_S_FLOOR_HEIGHT)
+    if (row == EDIT_S_FLOOR_HEIGHT || row == EDIT_S_FLOOR_COLOUR)
         return lay.floor != 0;
     if (row >= EDIT_S_PART_STYLE && row <= EDIT_S_PART_SPEED)
         return lay.fxParticles;
-    if (row >= EDIT_S_SOLID && row < EDIT_S_SOLID + 3)
+    if (row == EDIT_S_SOLID)
         return bg == UI_HOME_BG_SOLID;
     if (row >= EDIT_S_GRAD_SHAPE && row <= EDIT_S_GRAD_SPEED)
     {
@@ -6693,12 +7113,63 @@ static bool ScreenRowShown(int row)
             return false;
         if (row == EDIT_S_GRAD_ANGLE)
             return lay.gradShape == UI_GRADIENT_LINEAR;
-        if (row >= EDIT_S_GRAD_COLOR + 6 && row < EDIT_S_GRAD_MOTION)
+        if (row == EDIT_S_GRAD_COLOR + 2)
             return lay.gradStops == 3;
         if (row == EDIT_S_GRAD_SPEED)
             return lay.gradMotion != UI_GRADIENT_STILL;
     }
     return true;
+}
+
+// A Screen row that's a colour: what it sets. False for the others.
+static bool ScreenColourTarget(int srow, int *kind, int *index)
+{
+    *index = 0;
+    if (srow == EDIT_S_FLOOR_COLOUR)
+        *kind = COLOUR_TARGET_FLOOR;
+    else if (srow == EDIT_S_PART_COLOR)
+        *kind = COLOUR_TARGET_PARTICLES;
+    else if (srow == EDIT_S_SOLID)
+        *kind = COLOUR_TARGET_SOLID;
+    else if (srow >= EDIT_S_GRAD_COLOR && srow < EDIT_S_GRAD_COLOR + 3)
+        *kind = COLOUR_TARGET_GRADIENT, *index = srow - EDIT_S_GRAD_COLOR;
+    else if (srow == EDIT_S_BTN_ONE)
+        *kind = COLOUR_TARGET_BUTTON_ONE;
+    else if (srow >= EDIT_S_BTN_OWN && srow < EDIT_S_BTN_OWN + 4)
+        *kind = COLOUR_TARGET_BUTTON_OWN, *index = srow - EDIT_S_BTN_OWN;
+    else if (srow == EDIT_S_BTN_BORDER_COLOUR)
+        *kind = COLOUR_TARGET_BUTTON_BORDER;
+    else if (srow == EDIT_S_BTN_LETTER)
+        *kind = COLOUR_TARGET_BUTTON_LETTER;
+    else if (srow == EDIT_S_BG_COLOUR)
+        *kind = COLOUR_TARGET_THEME_BG;
+    else if (srow == EDIT_S_AC_COLOUR)
+        *kind = COLOUR_TARGET_THEME_ACCENT;
+    else
+        return false;
+    return true;
+}
+
+// The picker's heading for a Screen colour row.
+static const char *ScreenColourTitle(int srow)
+{
+    static const char *const kOwn[4] = { "A colour", "B colour", "X colour", "Y colour" };
+    static const char *const kGrad[3] = { "First colour", "Second colour", "Third colour" };
+    if (srow >= EDIT_S_GRAD_COLOR && srow < EDIT_S_GRAD_COLOR + 3)
+        return kGrad[srow - EDIT_S_GRAD_COLOR];
+    if (srow >= EDIT_S_BTN_OWN && srow < EDIT_S_BTN_OWN + 4)
+        return kOwn[srow - EDIT_S_BTN_OWN];
+    switch (srow)
+    {
+    case EDIT_S_FLOOR_COLOUR:      return "Floor colour";
+    case EDIT_S_PART_COLOR:        return "Particle colour";
+    case EDIT_S_SOLID:             return "Solid colour";
+    case EDIT_S_BTN_ONE:           return "Button colour";
+    case EDIT_S_BTN_BORDER_COLOUR: return "Border colour";
+    case EDIT_S_BTN_LETTER:        return "Button letters";
+    case EDIT_S_BG_COLOUR:         return "Background colour";
+    default:                       return "Accent colour";
+    }
 }
 
 // The Screen rows shown, in order, as EDIT_S_*; their count.
@@ -6740,6 +7211,8 @@ static bool CarouselRowShown(int row)
         return l.focusAt != UI_CAROUSEL_AT_CENTRE;
     if (row == TUNER_FOCUS_COLOR)
         return l.focusStyle != 3; // None
+    if (row == TUNER_TEXT_COLOR)
+        return l.count || l.name == UI_CAROUSEL_NAME_ABOVE || l.name == UI_CAROUSEL_NAME_BELOW;
     if (row == TUNER_BOUNCE)
         return l.scroll != 3; // Instant has no glide to spring
     return true;
@@ -6800,6 +7273,7 @@ enum TileRow
     TILE_R_LABEL,
     TILE_R_LIVE,
     TILE_R_LOOK,
+    TILE_R_CORNERS,
     TILE_R_NAME,
     TILE_R_SHAPE,
     TILE_R_SIZE,
@@ -6927,12 +7401,13 @@ static int AddHomeTile()
     tile.used = true;
     tile.look = UI_TILE_LOOK_SERIES;
     tile.shape = UI_TILE_SHAPE_1_1;
-    tile.across = 6;
+    tile.cols = 10; // six across
     tile.kind = UI_TILE_KIND_ACTION;
     tile.action = TILE_GO_EDIT_HOME;
     tile.icon = -1;
-    tile.color = UI_TILE_COLOR_ACCENT;
-    tile.fill = 3; // solid
+    tile.color = UI_COLOUR_ACCENT;
+    tile.fill = 100; // solid
+    tile.corners = 10;
     tile.nameMode = UI_TILE_NAME_ALWAYS;
     // Free: no other tile under it - scanning from the middle of the
     // screen's height down, then from its top, a tile's width at a time.
@@ -7039,25 +7514,35 @@ static void FillTileRows(UiTunerRow *rows, const UiHomeTile &tile)
     TunerToggle(rows[TILE_R_LIVE], "Live", tile.live);
     rows[TILE_R_LIVE].help = "Turns now and then between the game's cover and its wallpaper - or, on a wide tile, "
                              "its logo - as the 360's live tiles did.";
-    TunerText(rows[TILE_R_LOOK], "Corners", kTileLookNames[tile.look]);
+    TunerToggle(rows[TILE_R_LOOK], "Sheen", tile.look != UI_TILE_LOOK_METRO);
     rows[TILE_R_LOOK].section = "Look";
-    rows[TILE_R_LOOK].help = "Square and flat, as the 360's tiles - or rounded with a soft sheen, as the Series's.";
+    rows[TILE_R_LOOK].help = "A soft sheen over it and a shadow when focused, as the Series's tiles - or flat, as the "
+                             "360's.";
+    TunerNumber(rows[TILE_R_CORNERS], "Corners", (float)tile.corners, "", 0.0f, 30.0f);
+    rows[TILE_R_CORNERS].help = "How round its corners are: 0 square, as the 360's.";
     TunerText(rows[TILE_R_SHAPE], "Shape", kTileShapeNames[tile.shape]);
     rows[TILE_R_SHAPE].help = "Square, 4:3 or wide. Wide game tiles show the game's wallpaper.";
     {
         char size[24];
-        _snprintf(size, sizeof(size), tile.across == 1 ? "Full width" : "%d across", tile.across);
+        // Its width in columns - and, when it fills a row exactly, how many
+        // across that is.
+        const int cols = tile.cols;
+        if (cols >= UI_HOME_GRID_COLS)
+            _snprintf(size, sizeof(size), "%d columns - full width", cols);
+        else if (UI_HOME_GRID_COLS % cols == 0)
+            _snprintf(size, sizeof(size), cols == 1 ? "1 column - %d across" : "%d columns - %d across", cols,
+                      UI_HOME_GRID_COLS / cols);
+        else
+            _snprintf(size, sizeof(size), "%d columns", cols);
         size[sizeof(size) - 1] = '\0';
-        TunerText(rows[TILE_R_SIZE], "Size", size);
+        TunerNumber(rows[TILE_R_SIZE], "Width", (float)cols, "", 1.0f, (float)UI_HOME_GRID_COLS);
+        strcpy(rows[TILE_R_SIZE].value, size);
     }
-    rows[TILE_R_SIZE].help = "How many of it fill a row. Four wide, five 4:3 or six square tiles across line up "
-                             "edge to edge.";
-    TunerText(rows[TILE_R_COLOR], "Colour", kTileColorNames[tile.color]);
-    rows[TILE_R_COLOR].help = "Behind its icon, or a game's cover until its art is here.";
-    {
-        static const char *const kFills[4] = { "25%", "50%", "75%", "100%" };
-        TunerText(rows[TILE_R_FILL], "Colour opacity", kFills[tile.fill < 0 || tile.fill > 3 ? 3 : tile.fill]);
-    }
+    rows[TILE_R_SIZE].help = "Its width, in Home's grid columns (60 across the screen). Any width; those that say "
+                             "\"across\" fill a row exactly. LT and RT go further.";
+    TunerColour(rows[TILE_R_COLOR], "Colour", COLOUR_TARGET_TILE, g_editPanel - UI_WIDGET_TILE0);
+    rows[TILE_R_COLOR].help = "Behind its icon, or a game's cover until its art is here. A opens the picker.";
+    TunerNumber(rows[TILE_R_FILL], "Opacity", (float)tile.fill, "%", 0.0f, 100.0f);
     rows[TILE_R_FILL].help = "How solid its colour is - see-through lets the wallpaper show behind its icon.";
     TunerText(rows[TILE_R_NAME], "Name",
               kTileNameNames[tile.nameMode < 0 || tile.nameMode >= UI_TILE_NAME_COUNT ? 0 : tile.nameMode]);
@@ -7135,6 +7620,373 @@ static void PublishEditControls()
     UiSetHomeEditControls(c, n);
 }
 
+// ---------------------------------------------------------------------------
+// The colour picker
+// ---------------------------------------------------------------------------
+//
+// Every colour row's: A on one opens it in place of the panel, over Home so
+// the change shows as it's made. A strip of colours - the theme's own, the
+// accent, the presets, and Custom - and under it Hue, Colourfulness and
+// Brightness, which make it Custom from wherever it was. A keeps it, B puts
+// back what was there. Left and right on the colour row itself step along
+// the same strip without opening it.
+
+#define COLOUR_STRIP_MAX 24
+#define COLOUR_STRIP_CUSTOM (-1)
+
+// Those kept as hue, colourfulness and brightness, not a colour value: any
+// colour picked is kept as what it looks like.
+static bool ColourTargetIsHsv(int kind)
+{
+    return kind == COLOUR_TARGET_SOLID || kind == COLOUR_TARGET_GRADIENT || kind == COLOUR_TARGET_BUTTON_ONE ||
+           kind == COLOUR_TARGET_THEME_BG || kind == COLOUR_TARGET_THEME_ACCENT;
+}
+
+// What a widget's "Theme" colour is.
+static int HomeOptionThemeColour(int opt)
+{
+    if (opt >= UI_OPT_TEXT_COLOUR && opt < UI_OPT_TEXT_COLOUR + UI_HOME_PART_COUNT)
+        return 2; // the theme's text
+    return 1;     // a plate: the theme's surface
+}
+
+// What "Theme" comes to for each.
+static unsigned long ColourTargetTheme(int kind, int index)
+{
+    static const unsigned long kClassic[4] = { 0xFF3CA028, 0xFFD2322C, 0xFF1E70D2, 0xFFCEA000 };
+    switch (kind)
+    {
+    case COLOUR_TARGET_HOME_OPTION:  return UiThemeColour(HomeOptionThemeColour(index));
+    case COLOUR_TARGET_FOCUS:        return UiThemeColour(4);
+    case COLOUR_TARGET_CAROUSEL_TEXT: return UiThemeColour(2);
+    case COLOUR_TARGET_PARTICLES:    return UiThemeColour(2);
+    case COLOUR_TARGET_SOLID:
+    case COLOUR_TARGET_GRADIENT:     return UiThemeColour(0);
+    case COLOUR_TARGET_BUTTON_ONE:   return UiThemeColour(3);
+    case COLOUR_TARGET_BUTTON_OWN:   return kClassic[index & 3];
+    case COLOUR_TARGET_THEME_BG:
+    case COLOUR_TARGET_THEME_ACCENT:
+    {
+        UiCustomColors t;
+        UiCustomColorsFromTheme(&t);
+        return kind == COLOUR_TARGET_THEME_BG ? UiHsv(t.bgH, t.bgS, t.bgV) : UiHsv(t.acH, t.acS, t.acV);
+    }
+    default:                         return UiThemeColour(1);
+    }
+}
+
+// The colours a row's strip offers, left to right; Custom last.
+static int BuildColourStrip(int kind, int *out)
+{
+    int n = 0;
+    if (kind == COLOUR_TARGET_BUTTON_BORDER)
+        out[n++] = UI_COLOUR_DARKER, out[n++] = UI_COLOUR_LETTERS;
+    else if (kind == COLOUR_TARGET_BUTTON_LETTER)
+        out[n++] = UI_COLOUR_BUTTON_DARK, out[n++] = UI_COLOUR_BUTTONS;
+    else
+        out[n++] = UI_COLOUR_THEME;
+    if (kind == COLOUR_TARGET_FLOOR)
+        out[n++] = UI_COLOUR_FLOOR_GREY, out[n++] = UI_COLOUR_FLOOR_DARK;
+    if (kind != COLOUR_TARGET_THEME_ACCENT)
+        out[n++] = UI_COLOUR_ACCENT;
+    for (int k = 0; k < UI_COLOUR_PRESETS; ++k)
+        out[n++] = UI_COLOUR_PRESET0 + k;
+    out[n++] = COLOUR_STRIP_CUSTOM;
+    return n;
+}
+
+// What a value looks like on a row.
+static unsigned long ColourValueSwatch(int kind, int index, int value)
+{
+    switch (value)
+    {
+    case UI_COLOUR_THEME:       return ColourTargetTheme(kind, index);
+    case UI_COLOUR_DARKER:      return 0xFF1C4A14;
+    case UI_COLOUR_LETTERS:     return 0xFFFFFFFF;
+    case UI_COLOUR_BUTTON_DARK: return 0xFF10300C;
+    case UI_COLOUR_BUTTONS:     return 0xFF3CA028;
+    case UI_COLOUR_FLOOR_GREY:  return 0xFFA2A4A6;
+    case UI_COLOUR_FLOOR_DARK:  return 0xFF2A2C2A;
+    default:                    return UiColourResolve(value, ColourTargetTheme(kind, index));
+    }
+}
+
+static const char *ColourTargetValueName(int kind, int value)
+{
+    if (kind == COLOUR_TARGET_BUTTON_OWN && value == UI_COLOUR_THEME)
+        return "Classic";
+    return ColourValueName(value);
+}
+
+// Hue, colourfulness and brightness as a colour value: the strip's colour
+// it looks like, if one does, else Custom.
+static int MatchHsvColour(int kind, int index, float h, float sat, float v)
+{
+    const unsigned long c = UiHsv(h, sat, v);
+    int strip[COLOUR_STRIP_MAX];
+    const int n = BuildColourStrip(kind, strip);
+    for (int k = 0; k < n; ++k)
+    {
+        if (strip[k] == COLOUR_STRIP_CUSTOM)
+            continue;
+        const unsigned long o = ColourValueSwatch(kind, index, strip[k]);
+        bool same = true;
+        for (int shift = 0; shift < 24 && same; shift += 8)
+            same = abs((int)((c >> shift) & 0xFF) - (int)((o >> shift) & 0xFF)) <= 3;
+        if (same)
+            return strip[k];
+    }
+    return UiColourCustom(h, sat, v);
+}
+
+static int ColourTargetGet(int kind, int index)
+{
+    UiHomeLayout lay;
+    UiGetHomeLayout(&lay);
+    switch (kind)
+    {
+    case COLOUR_TARGET_HOME_OPTION:   return lay.opt[index];
+    case COLOUR_TARGET_TILE:          return lay.tiles[index].color;
+    case COLOUR_TARGET_PARTICLES:     return lay.particleColor;
+    case COLOUR_TARGET_FLOOR:         return lay.floorColour;
+    case COLOUR_TARGET_BUTTON_OWN:    return lay.buttonDesign.own[index & 3];
+    case COLOUR_TARGET_BUTTON_BORDER: return lay.buttonDesign.borderColour;
+    case COLOUR_TARGET_BUTTON_LETTER: return lay.buttonDesign.letter;
+    case COLOUR_TARGET_FOCUS:
+    case COLOUR_TARGET_CAROUSEL_TEXT:
+    {
+        UiCarouselLook l;
+        UiGetCarouselLook(&l);
+        return kind == COLOUR_TARGET_FOCUS ? l.focusColor : l.textColor;
+    }
+    case COLOUR_TARGET_SOLID:
+        return MatchHsvColour(kind, index, lay.solidColor[0], lay.solidColor[1], lay.solidColor[2]);
+    case COLOUR_TARGET_GRADIENT:
+    {
+        const float *c = lay.gradColor[index % 3];
+        return MatchHsvColour(kind, index, c[0], c[1], c[2]);
+    }
+    case COLOUR_TARGET_BUTTON_ONE:
+    {
+        const float *c = lay.buttonDesign.one;
+        return MatchHsvColour(kind, index, c[0], c[1], c[2]);
+    }
+    default:
+    {
+        UiCustomColors cc;
+        UiGetCustomColors(&cc);
+        if (!cc.on)
+            UiCustomColorsFromTheme(&cc);
+        return kind == COLOUR_TARGET_THEME_BG ? MatchHsvColour(kind, index, cc.bgH, cc.bgS, cc.bgV)
+                                              : MatchHsvColour(kind, index, cc.acH, cc.acS, cc.acV);
+    }
+    }
+}
+
+static void ColourTargetSet(int kind, int index, int value)
+{
+    if (kind == COLOUR_TARGET_FOCUS || kind == COLOUR_TARGET_CAROUSEL_TEXT)
+    {
+        UiCarouselLook l;
+        UiGetCarouselLook(&l);
+        (kind == COLOUR_TARGET_FOCUS ? l.focusColor : l.textColor) = value;
+        UiSetCarouselLook(l);
+        return;
+    }
+    // Kept as hue, colourfulness and brightness: what it looks like - or,
+    // for Custom, as set, so a grey keeps its hue.
+    float hsv[3];
+    if (UiColourIsCustom(value))
+    {
+        hsv[0] = (float)((value >> 16) & 0x1FF);
+        hsv[1] = (float)((value >> 8) & 0x7F);
+        hsv[2] = (float)(value & 0x7F);
+    }
+    else
+        UiToHsv(ColourValueSwatch(kind, index, value), &hsv[0], &hsv[1], &hsv[2]);
+    if (kind == COLOUR_TARGET_THEME_BG || kind == COLOUR_TARGET_THEME_ACCENT)
+    {
+        UiCustomColors cc;
+        UiGetCustomColors(&cc);
+        if (!cc.on)
+            UiCustomColorsFromTheme(&cc);
+        cc.on = true;
+        if (kind == COLOUR_TARGET_THEME_BG)
+            cc.bgH = hsv[0], cc.bgS = hsv[1], cc.bgV = hsv[2];
+        else
+            cc.acH = hsv[0], cc.acS = hsv[1], cc.acV = hsv[2];
+        UiSetCustomColors(cc);
+        return;
+    }
+    UiHomeLayout lay;
+    UiGetHomeLayout(&lay);
+    switch (kind)
+    {
+    case COLOUR_TARGET_HOME_OPTION:   lay.opt[index] = value; break;
+    case COLOUR_TARGET_TILE:          lay.tiles[index].color = value; break;
+    case COLOUR_TARGET_PARTICLES:     lay.particleColor = value; break;
+    case COLOUR_TARGET_FLOOR:         lay.floorColour = value; break;
+    case COLOUR_TARGET_BUTTON_OWN:    lay.buttonDesign.own[index & 3] = value; break;
+    case COLOUR_TARGET_BUTTON_BORDER: lay.buttonDesign.borderColour = value; break;
+    case COLOUR_TARGET_BUTTON_LETTER: lay.buttonDesign.letter = value; break;
+    case COLOUR_TARGET_SOLID:         memcpy(lay.solidColor, hsv, sizeof(hsv)); break;
+    case COLOUR_TARGET_GRADIENT:      memcpy(lay.gradColor[index % 3], hsv, sizeof(hsv)); break;
+    case COLOUR_TARGET_BUTTON_ONE:    memcpy(lay.buttonDesign.one, hsv, sizeof(hsv)); break;
+    default: break;
+    }
+    UiSetHomeLayout(lay);
+}
+
+// A value's place on its strip (Custom's for one of your own, the first
+// for one it doesn't have).
+static int ColourStripAt(const int *strip, int n, int value)
+{
+    if (UiColourIsCustom(value))
+        return n - 1;
+    for (int k = 0; k < n; ++k)
+        if (strip[k] == value)
+            return k;
+    return 0;
+}
+
+// Custom as it starts from a value: the value itself if it's one of your
+// own, else what it looks like.
+static int ColourCustomFrom(int kind, int index, int value)
+{
+    if (UiColourIsCustom(value))
+        return value;
+    float h, sat, v;
+    UiToHsv(ColourValueSwatch(kind, index, value), &h, &sat, &v);
+    return UiColourCustom(h, sat, v);
+}
+
+// Left or right on a colour row: the next colour along its strip.
+static void StepColourTarget(int kind, int index, int step)
+{
+    int strip[COLOUR_STRIP_MAX];
+    const int n = BuildColourStrip(kind, strip);
+    const int value = ColourTargetGet(kind, index);
+    int at = ColourStripAt(strip, n, value);
+    at = ((at + step) % n + n) % n;
+    ColourTargetSet(kind, index, strip[at] == COLOUR_STRIP_CUSTOM ? ColourCustomFrom(kind, index, value) : strip[at]);
+}
+
+// A colour row: its name, a swatch of it, left and right along the strip,
+// A for the picker.
+static void TunerColour(UiTunerRow &row, const char *label, int kind, int index)
+{
+    const int value = ColourTargetGet(kind, index);
+    TunerText(row, label, ColourTargetValueName(kind, value));
+    row.swatch = ColourValueSwatch(kind, index, value);
+    row.help = "Left and right step through the colours. A opens the picker, with a colour of your own.";
+}
+
+struct ColourPicker
+{
+    bool open;
+    int kind, index;    // what it sets: ColourTargetKind, and which
+    const char *title;
+    int row;            // 0 the strip, 1-3 hue, colourfulness, brightness
+    int custom;         // the Custom swatch's colour
+    // Everything as it was, for B.
+    UiHomeLayout lay;
+    UiCarouselLook look;
+    UiCustomColors colors;
+};
+static ColourPicker g_colourPick;
+
+static void OpenColourPicker(int kind, int index, const char *title)
+{
+    g_colourPick.open = true;
+    g_colourPick.kind = kind;
+    g_colourPick.index = index;
+    g_colourPick.title = title;
+    g_colourPick.row = 0;
+    g_colourPick.custom = ColourCustomFrom(kind, index, ColourTargetGet(kind, index));
+    UiGetHomeLayout(&g_colourPick.lay);
+    UiGetCarouselLook(&g_colourPick.look);
+    UiGetCustomColors(&g_colourPick.colors);
+}
+
+static void PublishColourPicker(bool onLeft)
+{
+    const int kind = g_colourPick.kind, index = g_colourPick.index;
+    static int strip[COLOUR_STRIP_MAX];
+    static unsigned long swatches[COLOUR_STRIP_MAX];
+    const int n = BuildColourStrip(kind, strip);
+    for (int k = 0; k < n; ++k)
+        swatches[k] = strip[k] == COLOUR_STRIP_CUSTOM ? UiColourResolve(g_colourPick.custom, 0)
+                                                      : ColourValueSwatch(kind, index, strip[k]);
+    const int value = ColourTargetGet(kind, index);
+    static UiTunerRow rows[4];
+    static char name[80];
+    _snprintf(name, sizeof(name), "%s. A keeps it, B puts back what was there.", ColourTargetValueName(kind, value));
+    name[sizeof(name) - 1] = '\0';
+    TunerText(rows[0], "Colour", "");
+    rows[0].kind = UI_TUNER_SWATCHES;
+    rows[0].swatches = swatches;
+    rows[0].swatchCount = n;
+    rows[0].swatchPick = ColourStripAt(strip, n, value);
+    rows[0].help = name;
+    const int shown = ColourCustomFrom(kind, index, value);
+    TunerNumber(rows[1], "Hue", (float)((shown >> 16) & 0x1FF), "\xC2\xB0", 0.0f, 360.0f);
+    rows[1].section = "Custom";
+    rows[1].help = "The colour around the wheel: red, yellow, green, blue, purple. LT and RT go further.";
+    TunerNumber(rows[2], "Colourfulness", (float)((shown >> 8) & 0x7F), "%", 0.0f, 100.0f);
+    rows[2].help = "From grey (0%) to the full colour (100%).";
+    TunerNumber(rows[3], "Brightness", (float)(shown & 0x7F), "%", 0.0f, 100.0f);
+    rows[3].help = "From black (0%) to the brightest it goes (100%).";
+    rows[1].swatch = rows[2].swatch = rows[3].swatch = ColourValueSwatch(kind, index, value);
+    UiSetCarouselTuner(rows, 4, g_colourPick.row, onLeft, g_colourPick.title, NULL);
+}
+
+// The picker's input, while it's open.
+static void ColourPickerInput(const UiInput &input, int dx, int dy)
+{
+    const int kind = g_colourPick.kind, index = g_colourPick.index;
+    if (input.pressed & XINPUT_GAMEPAD_A)
+    {
+        g_colourPick.open = false;
+        return;
+    }
+    if (input.pressed & XINPUT_GAMEPAD_B)
+    {
+        UiSetHomeLayout(g_colourPick.lay);
+        UiSetCarouselLook(g_colourPick.look);
+        UiSetCustomColors(g_colourPick.colors);
+        g_colourPick.open = false;
+        return;
+    }
+    if (dy != 0)
+        g_colourPick.row = (g_colourPick.row + dy + 4) % 4;
+    if (dx == 0)
+        return;
+    const int value = ColourTargetGet(kind, index);
+    if (g_colourPick.row == 0)
+    {
+        int strip[COLOUR_STRIP_MAX];
+        const int n = BuildColourStrip(kind, strip);
+        int at = ColourStripAt(strip, n, value);
+        at = ((at + dx) % n + n) % n;
+        ColourTargetSet(kind, index, strip[at] == COLOUR_STRIP_CUSTOM ? g_colourPick.custom : strip[at]);
+        return;
+    }
+    // A slider: Custom, from what's there now.
+    const int seed = ColourCustomFrom(kind, index, value);
+    float hsv[3] = { (float)((seed >> 16) & 0x1FF), (float)((seed >> 8) & 0x7F), (float)(seed & 0x7F) };
+    const int n = dx * g_editStepMul;
+    if (g_colourPick.row == 1)
+        hsv[0] = fmodf(hsv[0] + 5.0f * n + 3600.0f, 360.0f);
+    else
+    {
+        float &c = hsv[g_colourPick.row - 1];
+        c += 2.0f * n;
+        c = c < 0.0f ? 0.0f : (c > 100.0f ? 100.0f : c);
+    }
+    g_colourPick.custom = UiColourCustom(hsv[0], hsv[1], hsv[2]);
+    ColourTargetSet(kind, index, g_colourPick.custom);
+}
+
 static void PublishEdit()
 {
     UiSetHomeEdit(g_editOpen, g_editSel, g_editHeld, !g_editFree);
@@ -7156,6 +8008,11 @@ static void PublishEdit()
         UiCarouselLook look;
         UiGetCarouselLook(&look);
         onLeft = look.focusAt == UI_CAROUSEL_AT_RIGHT;
+    }
+    if (g_colourPick.open)
+    {
+        PublishColourPicker(onLeft);
+        return;
     }
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
@@ -7182,11 +8039,12 @@ static void PublishEdit()
         HomeWallpaperTitle(wallpaper, sizeof(wallpaper));
         TunerButton(rows[EDIT_S_WALLPAPER], "Wallpaper", wallpaper[0] != '\0' ? wallpaper : Tr(STR_WP_NONE));
         rows[EDIT_S_WALLPAPER].help = "Pick a wallpaper from xbox.com, or one of your own images.";
-        TunerNumber(rows[EDIT_S_DIM], "Dim background", lay.dim, "%", 0.0f, 90.0f);
+        TunerNumber(rows[EDIT_S_DIM], "Dim background", lay.dim, "%", 0.0f, 100.0f);
         rows[EDIT_S_DIM].help = "Darken the background, so what's over it reads better.";
-        TunerText(rows[EDIT_S_FLOOR], "NXE floor", kArtFloor[lay.floor]);
+        TunerToggle(rows[EDIT_S_FLOOR], "NXE floor", lay.floor != 0);
         rows[EDIT_S_FLOOR].help = "A floor over the background, as the NXE dashboard had, for the games to stand on.";
-        TunerNumber(rows[EDIT_S_FLOOR_HEIGHT], "Floor height", lay.floorHeight, "%", 20.0f, 90.0f);
+        TunerColour(rows[EDIT_S_FLOOR_COLOUR], "Floor colour", COLOUR_TARGET_FLOOR, 0);
+        TunerNumber(rows[EDIT_S_FLOOR_HEIGHT], "Floor height", lay.floorHeight, "%", 0.0f, 100.0f);
         rows[EDIT_S_FLOOR_HEIGHT].help = "Where the floor's horizon is, down the screen.";
         TunerToggle(rows[EDIT_S_FX_ROLL], "Roll", lay.fxRoll);
         rows[EDIT_S_FX_ROLL].section = "Effects";
@@ -7201,26 +8059,11 @@ static void PublishEdit()
         rows[EDIT_S_PART_STYLE].help = "Specks: small dots rising and twinkling. Bokeh: big soft circles drifting. Rings: rings growing and fading, as on NXE.";
         TunerNumber(rows[EDIT_S_PART_AMOUNT], "Particle amount", lay.particleAmount, "%", 0.0f, 100.0f);
         rows[EDIT_S_PART_AMOUNT].help = "How many there are.";
-        TunerText(rows[EDIT_S_PART_COLOR], "Particle colour", kParticleColorNames[lay.particleColor ? 1 : 0]);
-        rows[EDIT_S_PART_COLOR].help = "White, or your accent colour.";
+        TunerColour(rows[EDIT_S_PART_COLOR], "Particle colour", COLOUR_TARGET_PARTICLES, 0);
         TunerNumber(rows[EDIT_S_PART_SPEED], "Particle speed", lay.particleSpeed, "%", 0.0f, 100.0f);
         rows[EDIT_S_PART_SPEED].help = "How fast they move.";
-        {
-            static const char *const kLabels[3] = { "Hue", "Colourfulness", "Brightness" };
-            static const char *const kUnits[3] = { "", "%", "%" };
-            static const char *const kHelp[3] = { "The colour around the wheel: red, yellow, green, blue, purple.",
-                                                  "From grey (0%) to the full colour (100%).",
-                                                  "From black (0%) to the brightest it goes (100%)." };
-            static const float kMax[3] = { 360.0f, 100.0f, 100.0f };
-            const unsigned long swatch = UiHsv(lay.solidColor[0], lay.solidColor[1], lay.solidColor[2]);
-            for (int k = 0; k < 3; ++k)
-            {
-                TunerNumber(rows[EDIT_S_SOLID + k], kLabels[k], lay.solidColor[k], kUnits[k], 0.0f, kMax[k]);
-                rows[EDIT_S_SOLID + k].swatch = swatch;
-                rows[EDIT_S_SOLID + k].help = kHelp[k];
-            }
-            rows[EDIT_S_SOLID].section = "Solid colour";
-        }
+        TunerColour(rows[EDIT_S_SOLID], "Colour", COLOUR_TARGET_SOLID, 0);
+        rows[EDIT_S_SOLID].section = "Solid colour";
         TunerText(rows[EDIT_S_GRAD_SHAPE], "Shape", kGradientShapeNames[lay.gradShape]);
         rows[EDIT_S_GRAD_SHAPE].section = "Gradient";
         rows[EDIT_S_GRAD_SHAPE].help = "Straight across the screen, or round from the middle. Shows with the Gradient background.";
@@ -7229,30 +8072,10 @@ static void PublishEdit()
         TunerText(rows[EDIT_S_GRAD_STOPS], "Colours", lay.gradStops == 3 ? "3" : "2");
         rows[EDIT_S_GRAD_STOPS].help = "Two colours, or three with one in the middle.";
         {
-            static const char *const kLabels[3][3] = {
-                { "First colour hue", "First colour colourfulness", "First colour brightness" },
-                { "Second colour hue", "Second colour colourfulness", "Second colour brightness" },
-                { "Third colour hue", "Third colour colourfulness", "Third colour brightness" } };
-            static const char *const kUnits[3] = { "", "%", "%" };
-            static const float kMax[3] = { 360.0f, 100.0f, 100.0f };
+            static const char *const kLabels[3] = { "First colour", "Second colour", "Third colour" };
             for (int c = 0; c < 3; ++c)
-            {
-                const unsigned long swatch = UiHsv(lay.gradColor[c][0], lay.gradColor[c][1], lay.gradColor[c][2]);
-                for (int k = 0; k < 3; ++k)
-                {
-                    UiTunerRow &row = rows[EDIT_S_GRAD_COLOR + c * 3 + k];
-                    TunerNumber(row, kLabels[c][k], lay.gradColor[c][k], kUnits[k], 0.0f, kMax[k]);
-                    row.swatch = swatch;
-                    if (c == 2)
-                        row.help = "Only with three colours: the last one, with the second in the middle.";
-                    else if (k == 0)
-                        row.help = "The colour around the wheel: red, yellow, green, blue, purple.";
-                    else if (k == 1)
-                        row.help = "From grey (0%) to the full colour (100%).";
-                    else
-                        row.help = "From black (0%) to the brightest it goes (100%).";
-                }
-            }
+                TunerColour(rows[EDIT_S_GRAD_COLOR + c], kLabels[c], COLOUR_TARGET_GRADIENT, c);
+            rows[EDIT_S_GRAD_COLOR + 2].help = "The last one, with the second in the middle. A opens the picker.";
         }
         TunerText(rows[EDIT_S_GRAD_MOTION], "Motion", kGradientMotionNames[lay.gradMotion]);
         rows[EDIT_S_GRAD_MOTION].help = "Still, or moving slowly: the colours flowing, the angle turning, or breathing in and out.";
@@ -7271,31 +8094,19 @@ static void PublishEdit()
             TunerText(rows[EDIT_S_BTN_COLOURS], "Button colours", kBtnColourNames[d.colours]);
             rows[EDIT_S_BTN_COLOURS].help = "Green, red, blue and yellow; your accent colour; one colour for all; "
                                             "or a colour each.";
-            static const char *const kOneLabels[3] = { "Button hue", "Button colourfulness", "Button brightness" };
-            static const char *const kUnits[3] = { "", "%", "%" };
-            static const float kMax[3] = { 360.0f, 100.0f, 100.0f };
-            const unsigned long swatch = UiHsv(d.one[0], d.one[1], d.one[2]);
-            for (int k = 0; k < 3; ++k)
-            {
-                TunerNumber(rows[EDIT_S_BTN_ONE + k], kOneLabels[k], d.one[k], kUnits[k], 0.0f, kMax[k]);
-                rows[EDIT_S_BTN_ONE + k].swatch = swatch;
-                rows[EDIT_S_BTN_ONE + k].help = "The one colour all the buttons are.";
-            }
-            static const char *const kOwnLabels[4] = { "A hue", "B hue", "X hue", "Y hue" };
+            TunerColour(rows[EDIT_S_BTN_ONE], "Button colour", COLOUR_TARGET_BUTTON_ONE, 0);
+            static const char *const kOwnLabels[4] = { "A colour", "B colour", "X colour", "Y colour" };
             for (int k = 0; k < 4; ++k)
-            {
-                TunerNumber(rows[EDIT_S_BTN_OWN + k], kOwnLabels[k], d.own[k], "", 0.0f, 360.0f);
-                rows[EDIT_S_BTN_OWN + k].swatch = UiHsv(d.own[k], 78.0f, 82.0f);
-                rows[EDIT_S_BTN_OWN + k].help = "This button's colour, around the wheel.";
-            }
+                TunerColour(rows[EDIT_S_BTN_OWN + k], kOwnLabels[k], COLOUR_TARGET_BUTTON_OWN, k);
             TunerText(rows[EDIT_S_BTN_FILL], "Button fill", kBtnFillNames[d.fill]);
             rows[EDIT_S_BTN_FILL].help = "One flat colour, light to dark, shiny like the 360's, or just an outline.";
-            TunerText(rows[EDIT_S_BTN_BORDER], "Button border", kBtnBorderNames[d.border]);
-            rows[EDIT_S_BTN_BORDER].help = "A line round the edge.";
-            TunerText(rows[EDIT_S_BTN_BORDER_COLOUR], "Border colour", kBtnBorderColourNames[d.borderColour]);
-            rows[EDIT_S_BTN_BORDER_COLOUR].help = "The border's colour.";
-            TunerText(rows[EDIT_S_BTN_LETTER], "Button letters", kBtnLetterNames[d.letter]);
-            rows[EDIT_S_BTN_LETTER].help = "The colour of A, B, X, Y and the other buttons' marks.";
+            TunerNumber(rows[EDIT_S_BTN_BORDER], "Button border", (float)d.border, "", 0.0f, 12.0f);
+            if (d.border == 0)
+                strcpy(rows[EDIT_S_BTN_BORDER].value, "None");
+            rows[EDIT_S_BTN_BORDER].help = "A line round the edge, this wide.";
+            TunerColour(rows[EDIT_S_BTN_BORDER_COLOUR], "Border colour", COLOUR_TARGET_BUTTON_BORDER, 0);
+            TunerColour(rows[EDIT_S_BTN_LETTER], "Button letters", COLOUR_TARGET_BUTTON_LETTER, 0);
+            rows[EDIT_S_BTN_LETTER].help = "The colour of A, B, X, Y and the other buttons' marks. A opens the picker.";
             TunerText(rows[EDIT_S_BTN_EFFECT], "Button effect", kBtnEffectNames[d.effect]);
             rows[EDIT_S_BTN_EFFECT].help = "A soft shadow under them, or a glow of their colour round them.";
             TunerText(rows[EDIT_S_BTN_OTHERS], "Other buttons", kBtnOthersNames[d.shoulders]);
@@ -7323,21 +8134,15 @@ static void PublishEdit()
             if (!cc.on)
                 UiCustomColorsFromTheme(&cc), cc.on = false;
             static const char *const texts[] = { "Auto", "Light", "Dark" };
-            TunerNumber(rows[EDIT_S_BG_HUE], "Background hue", cc.bgH, "", 0.0f, 360.0f);
-            rows[EDIT_S_BG_HUE].help = "The background's colour around the wheel: red, yellow, green, blue, purple.";
-            rows[EDIT_S_BG_HUE].section = "Colours";
-            TunerNumber(rows[EDIT_S_BG_SAT], "Background colourfulness", cc.bgS, "%", 0.0f, 100.0f);
-            rows[EDIT_S_BG_SAT].help = "From grey (0%) to the full colour (100%).";
-            TunerNumber(rows[EDIT_S_BG_BRIGHT], "Background brightness", cc.bgV, "%", 0.0f, 100.0f);
-            rows[EDIT_S_BG_BRIGHT].help = "From black (0%) to the brightest it goes (100%).";
+            TunerColour(rows[EDIT_S_BG_COLOUR], "Background colour", COLOUR_TARGET_THEME_BG, 0);
+            rows[EDIT_S_BG_COLOUR].help = "The app's background, everywhere. A opens the picker.";
+            rows[EDIT_S_BG_COLOUR].section = "Colours";
             TunerNumber(rows[EDIT_S_CONTRAST], "Surface contrast", cc.contrast, "%", 0.0f, 100.0f);
             rows[EDIT_S_CONTRAST].help = "How far rows, cards and panels stand out from the background.";
             TunerText(rows[EDIT_S_TEXT], "Text", texts[cc.text]);
             rows[EDIT_S_TEXT].help = "Auto picks white or black, whichever reads better on the background.";
-            TunerNumber(rows[EDIT_S_AC_HUE], "Accent hue", cc.acH, "", 0.0f, 360.0f);
-            rows[EDIT_S_AC_HUE].help = "The accent - focus, progress bars, highlights - around the wheel.";
-            TunerNumber(rows[EDIT_S_AC_SAT], "Accent colourfulness", cc.acS, "%", 0.0f, 100.0f);
-            TunerNumber(rows[EDIT_S_AC_BRIGHT], "Accent brightness", cc.acV, "%", 0.0f, 100.0f);
+            TunerColour(rows[EDIT_S_AC_COLOUR], "Accent colour", COLOUR_TARGET_THEME_ACCENT, 0);
+            rows[EDIT_S_AC_COLOUR].help = "The accent - focus, progress bars, highlights. A opens the picker.";
             // What each comes to, beside it - as it would be, while they're off.
             UiCustomColors was;
             UiGetCustomColors(&was);
@@ -7347,10 +8152,10 @@ static void PublishEdit()
             const unsigned long bg = UiCustomColor(0), surface = UiCustomColor(1), text = UiCustomColor(2),
                                 accent = UiCustomColor(3);
             UiSetCustomColorsQuiet(was);
-            rows[EDIT_S_BG_HUE].swatch = rows[EDIT_S_BG_SAT].swatch = rows[EDIT_S_BG_BRIGHT].swatch = bg;
+            rows[EDIT_S_BG_COLOUR].swatch = bg;
             rows[EDIT_S_CONTRAST].swatch = surface;
             rows[EDIT_S_TEXT].swatch = text;
-            rows[EDIT_S_AC_HUE].swatch = rows[EDIT_S_AC_SAT].swatch = rows[EDIT_S_AC_BRIGHT].swatch = accent;
+            rows[EDIT_S_AC_COLOUR].swatch = accent;
         }
         {
             int mc, mr;
@@ -7407,7 +8212,15 @@ static void PublishEdit()
         int value = lay.opt[def.opt];
         if (def.opt == UI_OPT_PROFILE_ALIGN && lay.opt[UI_OPT_PROFILE_LAYOUT] == 0 && value == 1)
             value = 0; // a row's Centre is drawn as Left - say so
-        if (def.choices == kOptShown)
+        if (def.type == HOME_OPT_NUMBER)
+        {
+            TunerNumber(rows[k], def.label, (float)value, def.unit, def.lo, def.hi);
+            if (def.atLo != NULL && value <= (int)def.lo)
+                _snprintf(rows[k].value, sizeof(rows[k].value), "%s", def.atLo);
+        }
+        else if (def.type == HOME_OPT_COLOUR)
+            TunerColour(rows[k], def.label, COLOUR_TARGET_HOME_OPTION, def.opt);
+        else if (def.choices == kOptShown)
             TunerToggle(rows[k], def.label, value != 0);
         else
             TunerText(rows[k], def.label, def.choices[value]);
@@ -7438,6 +8251,7 @@ static int g_editBrowse0[5]; // the carousel's browsing, as editing found it
 
 static void OpenHomeEdit()
 {
+    g_colourPick.open = false;
     g_editOpen = true;
     g_editSel = UI_WIDGET_CAROUSEL;
     g_editHeld = false;
@@ -9046,6 +9860,8 @@ static float Clamp100(float v)
 
 static void EditPanelStep(int step)
 {
+    const int nstep = step * g_editStepMul; // a number's; a choice moves one
+
     if (g_editPanel == UI_WIDGET_CAROUSEL)
     {
         StepCarouselRow(CarouselRowNow(), step);
@@ -9069,22 +9885,30 @@ static void EditPanelStep(int step)
             break;
         }
         case TILE_R_LOOK:   StepChoice(&tile.look, step, UI_TILE_LOOK_COUNT); break;
+        case TILE_R_CORNERS:
+        {
+            const int c = tile.corners + step * g_editStepMul;
+            tile.corners = c < 0 ? 0 : (c > 30 ? 30 : c);
+            break;
+        }
         case TILE_R_SHAPE:  StepChoice(&tile.shape, step, UI_TILE_SHAPE_COUNT); break;
         case TILE_R_SIZE:
         {
-            // Right: smaller - more across.
-            int at = 0;
-            for (int a = 0; a < UI_TILE_ACROSS_COUNT; ++a)
-                if (kUiTileAcross[a] == tile.across)
-                    at = a;
-            at += step;
-            if (at < 0) at = 0;
-            if (at >= UI_TILE_ACROSS_COUNT) at = UI_TILE_ACROSS_COUNT - 1;
-            tile.across = kUiTileAcross[at];
-        }
+            // Right: wider, a column at a time.
+            const int cols = tile.cols + step * g_editStepMul;
+            tile.cols = cols < 1 ? 1 : (cols > UI_HOME_GRID_COLS ? UI_HOME_GRID_COLS : cols);
             break;
-        case TILE_R_COLOR:  StepChoice(&tile.color, step, UI_TILE_COLOR_COUNT); break;
-        case TILE_R_FILL:   StepChoice(&tile.fill, step, 4); break;
+        }
+        case TILE_R_COLOR:
+            UiSetHomeLayout(lay);
+            StepColourTarget(COLOUR_TARGET_TILE, g_editPanel - UI_WIDGET_TILE0, step);
+            return;
+        case TILE_R_FILL:
+        {
+            const int fill = tile.fill + 5 * step * g_editStepMul;
+            tile.fill = fill < 0 ? 0 : (fill > 100 ? 100 : fill);
+            break;
+        }
         case TILE_R_NAME:
         {
             // On the tile, under it, under it when focused, never - round.
@@ -9141,6 +9965,7 @@ static void EditPanelStep(int step)
     if (g_editPanel == EDIT_PANEL_SCREEN)
     {
         const int srow = ScreenRowNow();
+        int colourKind = 0, colourIndex = 0;
         if (srow == EDIT_S_BACKGROUND)
             StepHomeBackground(step);
 
@@ -9153,33 +9978,25 @@ static void EditPanelStep(int step)
                 StepChoice(&d.shape, step, UI_BTN_SHAPE_COUNT);
             else if (srow == EDIT_S_BTN_COLOURS)
                 StepChoice(&d.colours, step, UI_BTN_COLOURS_COUNT);
-            else if (srow >= EDIT_S_BTN_ONE && srow < EDIT_S_BTN_OWN)
+            else if (ScreenColourTarget(srow, &colourKind, &colourIndex))
             {
-                float *v = &d.one[srow - EDIT_S_BTN_ONE];
-                *v = srow == EDIT_S_BTN_ONE ? fmodf(*v + 10.0f * step + 360.0f, 360.0f) : Clamp100(*v + 5.0f * step);
-            }
-            else if (srow >= EDIT_S_BTN_OWN && srow < EDIT_S_BTN_FILL)
-            {
-                float *v = &d.own[srow - EDIT_S_BTN_OWN];
-                *v = fmodf(*v + 10.0f * step + 360.0f, 360.0f);
+                UiSetHomeLayout(lay);
+                StepColourTarget(colourKind, colourIndex, step);
+                return;
             }
             else if (srow == EDIT_S_BTN_FILL)
                 StepChoice(&d.fill, step, UI_BTN_FILL_COUNT);
             else if (srow == EDIT_S_BTN_BORDER)
-                StepChoice(&d.border, step, 3);
-            else if (srow == EDIT_S_BTN_BORDER_COLOUR)
-                StepChoice(&d.borderColour, step, UI_BTN_BORDER_COLOUR_COUNT);
-            else if (srow == EDIT_S_BTN_LETTER)
-                StepChoice(&d.letter, step, UI_BTN_LETTER_COUNT);
+                d.border = d.border + nstep < 0 ? 0 : (d.border + nstep > 12 ? 12 : d.border + nstep);
             else if (srow == EDIT_S_BTN_EFFECT)
                 StepChoice(&d.effect, step, UI_BTN_EFFECT_COUNT);
             else
                 d.shoulders = d.shoulders ? 0 : 1;
         }
         else if (srow == EDIT_S_DIM)
-            StepNumber(&lay.dim, 5.0f * step);
+            StepNumber(&lay.dim, 5.0f * nstep);
         else if (srow == EDIT_S_FLOOR)
-            StepChoice(&lay.floor, step, 4);
+            lay.floor = lay.floor ? 0 : 1;
         else if (srow == EDIT_S_FLOOR_HEIGHT)
             StepNumber(&lay.floorHeight, 1.0f * step);
         else if (srow == EDIT_S_CAROUSEL)
@@ -9195,34 +10012,19 @@ static void EditPanelStep(int step)
         else if (srow == EDIT_S_PART_STYLE)
             StepChoice(&lay.particleStyle, step, UI_PARTICLES_STYLE_COUNT);
         else if (srow == EDIT_S_PART_AMOUNT)
-            lay.particleAmount = Clamp100(lay.particleAmount + 5.0f * step);
-        else if (srow == EDIT_S_PART_COLOR)
-            lay.particleColor = lay.particleColor ? 0 : 1;
+            lay.particleAmount = Clamp100(lay.particleAmount + 5.0f * nstep);
         else if (srow == EDIT_S_PART_SPEED)
-            lay.particleSpeed = Clamp100(lay.particleSpeed + 5.0f * step);
-        else if (srow >= EDIT_S_SOLID && srow < EDIT_S_SOLID + 3)
-        {
-            float *v = &lay.solidColor[srow - EDIT_S_SOLID];
-            *v = srow == EDIT_S_SOLID ? fmodf(*v + 10.0f * step + 360.0f, 360.0f) : Clamp100(*v + 5.0f * step);
-        }
+            lay.particleSpeed = Clamp100(lay.particleSpeed + 5.0f * nstep);
         else if (srow == EDIT_S_GRAD_SHAPE)
             StepChoice(&lay.gradShape, step, UI_GRADIENT_SHAPE_COUNT);
         else if (srow == EDIT_S_GRAD_ANGLE)
-            lay.gradAngle = fmodf(lay.gradAngle + 15.0f * step + 360.0f, 360.0f);
+            lay.gradAngle = fmodf(lay.gradAngle + 15.0f * nstep + 360.0f, 360.0f);
         else if (srow == EDIT_S_GRAD_STOPS)
             lay.gradStops = lay.gradStops == 3 ? 2 : 3;
-        else if (srow >= EDIT_S_GRAD_COLOR && srow < EDIT_S_GRAD_MOTION)
-        {
-            float *v = &lay.gradColor[(srow - EDIT_S_GRAD_COLOR) / 3][(srow - EDIT_S_GRAD_COLOR) % 3];
-            if ((srow - EDIT_S_GRAD_COLOR) % 3 == 0)
-                *v = fmodf(*v + 10.0f * step + 360.0f, 360.0f);
-            else
-                *v = Clamp100(*v + 5.0f * step);
-        }
         else if (srow == EDIT_S_GRAD_MOTION)
             StepChoice(&lay.gradMotion, step, UI_GRADIENT_MOTION_COUNT);
         else if (srow == EDIT_S_GRAD_SPEED)
-            lay.gradSpeed = Clamp100(lay.gradSpeed + 5.0f * step);
+            lay.gradSpeed = Clamp100(lay.gradSpeed + 5.0f * nstep);
         else if (srow == EDIT_S_ICONS)
             StepArtOrFile(&lay.icons, lay.iconsFile, sizeof(lay.iconsFile), ART_ICONS, step);
         else if (srow == EDIT_S_FONT)
@@ -9234,26 +10036,23 @@ static void EditPanelStep(int step)
             PlayUiSound(UI_SOUND_SELECT); // to hear it
             return;
         }
-        else if (srow >= EDIT_S_BG_HUE && srow <= EDIT_S_AC_BRIGHT)
+        else if (ScreenColourTarget(srow, &colourKind, &colourIndex))
+        {
+            UiSetHomeLayout(lay);
+            StepColourTarget(colourKind, colourIndex, step);
+            return;
+        }
+        else if (srow == EDIT_S_CONTRAST || srow == EDIT_S_TEXT)
         {
             UiCustomColors cc;
             UiGetCustomColors(&cc);
-            {
-                if (!cc.on)
-                    UiCustomColorsFromTheme(&cc);
-                switch (srow)
-                {
-                case EDIT_S_BG_HUE:    cc.bgH = fmodf(cc.bgH + 10.0f * step + 360.0f, 360.0f); break;
-                case EDIT_S_BG_SAT:    cc.bgS = Clamp100(cc.bgS + 5.0f * step); break;
-                case EDIT_S_BG_BRIGHT: cc.bgV = Clamp100(cc.bgV + 5.0f * step); break;
-                case EDIT_S_CONTRAST:  cc.contrast = Clamp100(cc.contrast + 5.0f * step); break;
-                case EDIT_S_TEXT:      StepChoice(&cc.text, step, 3); break;
-                case EDIT_S_AC_HUE:    cc.acH = fmodf(cc.acH + 10.0f * step + 360.0f, 360.0f); break;
-                case EDIT_S_AC_SAT:    cc.acS = Clamp100(cc.acS + 5.0f * step); break;
-                case EDIT_S_AC_BRIGHT: cc.acV = Clamp100(cc.acV + 5.0f * step); break;
-                default: break;
-                }
-            }
+            if (!cc.on)
+                UiCustomColorsFromTheme(&cc);
+            cc.on = true;
+            if (srow == EDIT_S_CONTRAST)
+                cc.contrast = Clamp100(cc.contrast + 5.0f * nstep);
+            else
+                StepChoice(&cc.text, step, 3);
             UiSetCustomColors(cc);
         }
         else if (srow == EDIT_S_PAD_SIDE)
@@ -9284,7 +10083,32 @@ static void EditPanelStep(int step)
         if (g_editRow < n)
         {
             const HomeOptionDef &def = kHomeOptions[list[g_editRow]];
-            StepChoice(&lay.opt[def.opt], step, def.count);
+            int &value = lay.opt[def.opt];
+            if (def.type == HOME_OPT_NUMBER)
+            {
+                float v = (float)value + def.step * nstep;
+                const float span = def.hi - def.lo;
+                if (def.wrap && span > 0.0f)
+                    v = def.lo + fmodf(fmodf(v - def.lo, span) + span, span);
+                else
+                    v = v < def.lo ? def.lo : (v > def.hi ? def.hi : v);
+                // On the step - but the ends as they are, so a low end off
+                // the step (Auto's -1) can be reached again.
+                if (v <= def.lo)
+                    value = (int)def.lo;
+                else if (v >= def.hi)
+                    value = (int)def.hi;
+                else
+                    value = (int)floorf(v / def.step + 0.5f) * (int)def.step;
+            }
+            else if (def.type == HOME_OPT_COLOUR)
+            {
+                UiSetHomeLayout(lay);
+                StepColourTarget(COLOUR_TARGET_HOME_OPTION, def.opt, step);
+                UiGetHomeLayout(&lay);
+            }
+            else
+                StepChoice(&value, step, def.count);
             // The profile's row has no middle - only a column's Centre: a
             // row's Alignment is Left or Right, stepping past Centre.
             const bool row = lay.opt[UI_OPT_PROFILE_LAYOUT] == 0;
@@ -9331,6 +10155,16 @@ static bool EditPanelPressRow()
             UseCarouselPreset();
             return true;
         }
+        if (row == TUNER_FOCUS_COLOR)
+        {
+            OpenColourPicker(COLOUR_TARGET_FOCUS, 0, "Focus colour");
+            return true;
+        }
+        if (row == TUNER_TEXT_COLOR)
+        {
+            OpenColourPicker(COLOUR_TARGET_CAROUSEL_TEXT, 0, "Text colour");
+            return true;
+        }
         if (row == TUNER_PEEK || row == TUNER_COUNT || row == TUNER_SPINE || row == TUNER_MOVING)
         {
             StepCarouselRow(row, 1);
@@ -9344,6 +10178,9 @@ static bool EditPanelPressRow()
         UiHomeTile &tile = lay.tiles[t];
         switch (TileRowNow())
         {
+        case TILE_R_COLOR:
+            OpenColourPicker(COLOUR_TARGET_TILE, t, "Tile colour");
+            return true;
         case TILE_R_GAME:
             PickTileGame(tile);
             UiSetHomeLayout(lay);
@@ -9411,6 +10248,12 @@ static bool EditPanelPressRow()
             ResyncUiInput();
             return true;
         }
+        int colourKind, colourIndex;
+        if (ScreenColourTarget(srow, &colourKind, &colourIndex))
+        {
+            OpenColourPicker(colourKind, colourIndex, ScreenColourTitle(srow));
+            return true;
+        }
 
         if (srow == EDIT_S_RESET)
         {
@@ -9428,6 +10271,7 @@ static bool EditPanelPressRow()
             UiResolveArtChoices(&lay); // the defaults are the theme's: what it draws
             lay.dim = def.dim;
             lay.floor = def.floor;
+            lay.floorColour = def.floorColour;
             lay.floorHeight = def.floorHeight;
             memcpy(lay.solidColor, def.solidColor, sizeof(lay.solidColor));
             lay.gradShape = def.gradShape;
@@ -9453,6 +10297,7 @@ static bool EditPanelPressRow()
             return true;
         }
         if (srow < UI_HOME_PART_COUNT || srow == EDIT_S_CAROUSEL || srow == EDIT_S_FX_ROLL || srow == EDIT_S_FX_STAGE ||
+            srow == EDIT_S_FLOOR ||
             srow == EDIT_S_FX_GLOW ||
             srow == EDIT_S_FX_PARTICLES)
         {
@@ -9472,6 +10317,12 @@ static bool EditPanelPressRow()
         for (int k = 0; k < n; ++k)
             lay.opt[kHomeOptions[list[k]].opt] = def.opt[kHomeOptions[list[k]].opt];
         UiSetHomeLayout(lay);
+        return true;
+    }
+    if (g_editRow < n && kHomeOptions[list[g_editRow]].type == HOME_OPT_COLOUR)
+    {
+        const HomeOptionDef &def = kHomeOptions[list[g_editRow]];
+        OpenColourPicker(COLOUR_TARGET_HOME_OPTION, def.opt, def.label);
         return true;
     }
     if (g_editRow < n && kHomeOptions[list[g_editRow]].choices == kOptShown)
@@ -9543,6 +10394,33 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
 
     if ((pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER)) && count > 0)
         *selected = (*selected + ((pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER) ? 1 : -1) + count) % count;
+
+    // Numbers move further the longer left or right is held: one step at a
+    // time for the first half second, then 2, 5 and 10 at a go. A trigger
+    // moves one ten steps.
+    {
+        static DWORD heldSince = 0;
+        const WORD sides = XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_RIGHT;
+        if ((input.pressed & sides) || !(input.held & sides))
+            heldSince = GetTickCount();
+        const DWORD held = GetTickCount() - heldSince;
+        g_editStepMul = held < 600 ? 1 : (held < 1500 ? 2 : (held < 3000 ? 5 : 10));
+        if (dx == 0 && g_editPanel != EDIT_PANEL_NONE && !g_editHeld &&
+            (input.triggers == UI_TRIGGER_LEFT || input.triggers == UI_TRIGGER_RIGHT) &&
+            (g_colourPick.open ? g_colourPick.row > 0 : UiTunerRowKind(g_editRow) == UI_TUNER_NUMBER))
+        {
+            dx = input.triggers == UI_TRIGGER_RIGHT ? 1 : -1;
+            g_editStepMul = 10;
+        }
+    }
+
+    if (g_colourPick.open && g_editPanel != EDIT_PANEL_NONE)
+    {
+        ColourPickerInput(input, dx, dy);
+        g_editStepMul = 1;
+        PublishEdit(); // the picker's rows as they are now
+        return;
+    }
 
     if (g_editPanel != EDIT_PANEL_NONE)
     {

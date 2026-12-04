@@ -135,7 +135,8 @@ struct UiCarouselLook
     int name;          // UI_CAROUSEL_NAME_*
     bool count;        // "8 of 28"
     int focusStyle;    // the focused game marked by: 0 a ring, 1 a glow, 2 both, 3 nothing
-    int focusColor;    // the ring's and glow's colour: 0 white, 1 the theme's accent
+    int focusColor;    // the ring's and glow's colour, UI_COLOUR_*: "Theme" the theme's focus
+    int textColor;     // the name and count over or under it, UI_COLOUR_*: "Theme" the theme's text
     float corners;     // how round the flat tiles' corners are, 0-30 (the theme's are 6)
     int scroll;        // how quickly it glides: 0 slow, 1 normal, 2 fast, 3 at once
     // 0: the row slides, the focus staying where Focus position puts it. 1:
@@ -215,7 +216,7 @@ enum UiHomeOpt
     UI_OPT_PAGES_FOCUS,     // the focused one: 0 a ring, 1 a pill, 2 an underline, 3 bold text (the rest plain and dim)
     UI_OPT_PAGES_LAYOUT,    // 0 a row, 1 a column
     UI_OPT_PAGES_SIZE,      // 0 small, 1 medium, 2 large
-    UI_OPT_PAGES_PLATE,     // one plate behind them all: 0 none, 1 shown
+    UI_OPT_PAGES_PLATE, // behind it: 0 none, 1 a plate, 2 a bar across the screen
     // Which buttons there are, each 0 hidden, 1 shown - in the order they sit.
     UI_OPT_PAGES_SHOW_HOME,     // unused: Home's button is gone - the page buttons are only on Home
     UI_OPT_PAGES_SHOW_GAMES,
@@ -234,11 +235,11 @@ enum UiHomeOpt
     UI_OPT_CLOCK_NETWORK,   // the network's link - wired, wireless or none: likewise
     UI_OPT_CLOCK_DATE,      // the date: 0 hidden, 1 under the time, 2 beside it (shortened)
     UI_OPT_CLOCK_SIZE,      // 0 small, 1 medium, 2 large
-    UI_OPT_CLOCK_PLATE,     // a plate behind it: 0 none, 1 shown
+    UI_OPT_CLOCK_PLATE, // behind it: 0 none, 1 a plate, 2 a bar across the screen
     UI_OPT_CLOCK_ALIGN,     // 0 left (the time first, the icons after it), 1 centre, 2 right (icons, then the time)
     UI_OPT_CLOCK_BATTERY_STYLE, // the battery: 0 its icon, 1 a percentage, 2 both
     UI_OPT_HINTS_AB,        // A and B among them: 0 left out, 1 shown
-    UI_OPT_HINTS_PLATE,     // the plate behind them: 0 none, 1 shown
+    UI_OPT_HINTS_PLATE, // behind it: 0 none, 1 a plate, 2 a bar across the screen
     UI_OPT_HINTS_SIZE,      // 0 small, 1 medium, 2 large
     UI_OPT_HINTS_LABELS,    // their names: 0 hidden (buttons alone), 1 shown
     UI_OPT_HINTS_IDLE,      // fade out a few seconds after the last press: 0 no, 1 yes
@@ -270,7 +271,7 @@ enum UiHomeOpt
     UI_OPT_DOWNLOAD_MORE,   // "+3 more" waiting after it: 0 hidden, 1 shown
     UI_OPT_DOWNLOAD_DETAILS, // its line: 0 percent and speed, 1 percent and time left, 2 percent
     UI_OPT_DOWNLOAD_SIZE,   // 0 small, 1 medium, 2 large
-    UI_OPT_DOWNLOAD_PLATE,  // a plate behind it: 0 none, 1 shown
+    UI_OPT_DOWNLOAD_PLATE, // behind it: 0 none, 1 a plate, 2 a bar across the screen
     UI_OPT_STORAGE_STYLE,   // 0 a ring, 1 a bar
     UI_OPT_STORAGE_NAME,    // the drive's name: 0 hidden, 1 shown
     UI_OPT_STORAGE_TOTAL,   // "of 931 GB": 0 hidden, 1 shown
@@ -278,7 +279,7 @@ enum UiHomeOpt
     UI_OPT_STORAGE_HEAT,    // amber past 85% full, red past 95%: 0 no, 1 yes
     UI_OPT_STORAGE_PERCENT, // how full, in the ring: 0 hidden, 1 shown
     UI_OPT_STORAGE_SIZE,    // 0 small, 1 medium, 2 large
-    UI_OPT_STORAGE_PLATE,   // a plate behind it: 0 none, 1 shown
+    UI_OPT_STORAGE_PLATE, // behind it: 0 none, 1 a plate, 2 a bar across the screen
     UI_OPT_IMAGE_SIZE,      // 0 extra small, 1 small, 2 medium, 3 large, 4 extra large
     UI_OPT_IMAGE_PULSE,     // 0 none, 1 rings spreading out over the floor under it, 2 a slow glow
     UI_OPT_IMAGE_OPACITY,   // 0 25%, 1 50%, 2 75%, 3 solid
@@ -293,13 +294,25 @@ enum UiHomeOpt
     UI_OPT_TEMP_STYLE,      // 0 text, 1 a ring each, filling as it heats
     UI_OPT_TEMP_LAYOUT,     // 0 a row, 1 a column
     UI_OPT_TEMP_SIZE,       // 0 small, 1 medium, 2 large
-    UI_OPT_TEMP_PLATE,      // a plate behind them: 0 none, 1 shown
+    UI_OPT_TEMP_PLATE, // behind it: 0 none, 1 a plate, 2 a bar across the screen
     UI_OPT_DISC_NAME,       // the disc's name beside it: 0 hidden, 1 shown
     UI_OPT_DISC_COVER,      // a game disc's cover in place of the disc: 0 no, 1 yes
     UI_OPT_DISC_IDLE,       // with no disc in: 0 the widget hides, 1 it says so
     UI_OPT_DISC_SIZE,       // 0 small, 1 medium, 2 large
-    UI_OPT_DISC_PLATE,      // a plate behind it: 0 none, 1 shown
+    UI_OPT_DISC_PLATE, // behind it: 0 none, 1 a plate, 2 a bar across the screen
     UI_OPT_DISC_PROGRESS,   // while it installs, how far, with a bar: 0 hidden, 1 shown
+    // Every widget's background and text, one of each per UiHomePart (+ the
+    // part): its background's colour (UI_COLOUR_*: "Theme" the translucent
+    // plate it always had), opacity %, corners (-1 its own shape, else 0-30)
+    // and padding (-1 its own, else pixels at 100% size); its text's colour.
+    // The game name keeps its own colour, opacity and padding above.
+    UI_OPT_PLATE_COLOUR,
+    UI_OPT_PLATE_OPACITY = UI_OPT_PLATE_COLOUR + UI_HOME_PART_COUNT,
+    UI_OPT_PLATE_CORNERS = UI_OPT_PLATE_OPACITY + UI_HOME_PART_COUNT,
+    UI_OPT_PLATE_PAD = UI_OPT_PLATE_CORNERS + UI_HOME_PART_COUNT,
+    UI_OPT_TEXT_COLOUR = UI_OPT_PLATE_PAD + UI_HOME_PART_COUNT,
+    UI_OPT_PROFILE_PLATE = UI_OPT_TEXT_COLOUR + UI_HOME_PART_COUNT, // behind it: 0 none, 1 a plate, 2 a bar
+    UI_OPT_IMAGE_PLATE,     // likewise
     UI_OPT_COUNT
 };
 
@@ -356,7 +369,8 @@ enum UiTileKind
     UI_TILE_KIND_PICTURE,    // picture: an image of your own, filling it
     UI_TILE_KIND_COUNT
 };
-// How many of a tile fit across: its size. The choices, smallest last.
+// The sizes "N across" a tile had before its width was any number of
+// columns: kept to read old settings and convert tiles from before the grid.
 #define UI_TILE_ACROSS_COUNT 8
 static const int kUiTileAcross[UI_TILE_ACROSS_COUNT] = { 1, 2, 3, 4, 5, 6, 10, 12 };
 
@@ -365,7 +379,7 @@ struct UiHomeTile
     bool used;
     int col, row;          // its top left: a grid column and row, inside the padding
     int look, shape;       // UI_TILE_LOOK_*, UI_TILE_SHAPE_*
-    int across;            // how many of it fill a row: kUiTileAcross's
+    int cols;              // its width in grid columns, 1 to UI_HOME_GRID_COLS (60): 10 is six across
     int oldRows;           // from before the grid: cells of 1/18 the screen tall, and col/row in them;
                            // turned into across/col/row once. 0 for none.
     int kind;              // UI_TILE_KIND_*
@@ -373,12 +387,13 @@ struct UiHomeTile
     int recent;
     int action;            // main.cpp's
     int icon;              // a NavIconId, or -1 for the action's own
-    int color;             // UI_TILE_COLOR_*
+    int color;             // a UI_COLOUR_* value: "Theme" is the theme's surface
     char label[40];        // "" for the action's own name
     char picture[128];     // a picture tile's: "Name.png" in game:\\Images, "Theme/Name.png" a theme's
     int nameMode;          // UI_TILE_NAME_*
     bool live;             // a game's: turns between its cover and its wallpaper (or logo)
-    int fill;              // its colour's opacity: 0 25%, 1 50%, 2 75%, 3 solid
+    int fill;              // its colour's opacity, 0-100%
+    int corners;           // how round its corners are, 0-30 as the carousel's
 };
 
 // Where a tile's name goes.
@@ -464,7 +479,8 @@ struct UiHomeLayout
     char buttonsFile[128];
     char iconsFile[128];
     char soundsFolder[128];
-    int floor;     // NXE's floor over the background: 0 none, 1 grey, 2 dark, 3 the theme's
+    int floor;     // NXE's floor over the background: 0 none, 1 shown
+    int floorColour; // its colour, UI_COLOUR_*: NXE's grey or dark, the theme's, or any
     float floorHeight; // where its horizon is, % down the screen
     float dim;     // how much the background is darkened, %
     // The Gradient background: two or three colours (hue 0-360, colourfulness
@@ -489,7 +505,7 @@ struct UiHomeLayout
     bool fxParticles;
     int particleStyle;     // UI_PARTICLES_*
     float particleAmount;  // %
-    int particleColor;     // 0 white, 1 the accent
+    int particleColor;     // UI_COLOUR_*: "Theme" is the theme's text colour
     float particleSpeed;   // %
     UiHomeTile tiles[UI_HOME_TILES_MAX];
     bool carouselHidden; // Home without its games' row: tiles and widgets only
@@ -567,7 +583,8 @@ enum UiTunerKind
     UI_TUNER_CHOICE, // a value, left and right step through
     UI_TUNER_NUMBER, // a value with a bar, fill 0..1
     UI_TUNER_TOGGLE, // a switch, on
-    UI_TUNER_BUTTON  // A does it; value, if any, says what's there now
+    UI_TUNER_BUTTON, // A does it; value, if any, says what's there now
+    UI_TUNER_SWATCHES // a strip of colours across the row, swatchPick ringed
 };
 
 struct UiTunerRow
@@ -580,6 +597,10 @@ struct UiTunerRow
     const char *help;  // a line on the focused row, or NULL
     const char *section; // a heading over this row, or NULL
     unsigned long swatch; // a colour shown beside the label; 0 none
+    // UI_TUNER_SWATCHES: the colours, left to right, and the one picked.
+    const unsigned long *swatches;
+    int swatchCount;
+    int swatchPick;
 };
 #define UI_TUNER_ROWS_MAX 96
 void UiSetCarouselTuner(const UiTunerRow *rows, int count, int focus, bool onLeft, const char *title,
@@ -605,6 +626,38 @@ void UiSetHomeBackground(int mode);
 // A colour from hue (0-360), colourfulness and brightness (0-100), as the
 // colour sliders give them.
 unsigned long UiHsv(float h, float s, float v);
+// And back: a colour's hue (0-360), colourfulness and brightness (0-100).
+void UiToHsv(unsigned long color, float *h, float *s, float *v);
+
+// A colour option's value, as every colour row keeps it in an int: the
+// theme's own (what the thing drew before it had a colour of its own), the
+// accent, one of the presets, or a colour of your own from hue,
+// colourfulness and brightness.
+#define UI_COLOUR_THEME 0
+#define UI_COLOUR_ACCENT 1
+#define UI_COLOUR_PRESET0 2
+#define UI_COLOUR_PRESETS 13 // White, Light grey, Grey, Dark grey, Black, Red, Orange, Yellow, Green, Teal, Blue, Purple, Pink
+#define UI_COLOUR_CUSTOM_FLAG 0x40000000
+// Colours some rows have that aren't one colour but follow something: a
+// button's border darker than it, or its letter's colour; a letter dark in
+// the button's colour, or the button's colour itself; NXE's own grey and
+// dark floors.
+#define UI_COLOUR_DARKER 0x100
+#define UI_COLOUR_LETTERS 0x101
+#define UI_COLOUR_BUTTON_DARK 0x102
+#define UI_COLOUR_BUTTONS 0x103
+#define UI_COLOUR_FLOOR_GREY 0x104
+#define UI_COLOUR_FLOOR_DARK 0x105
+int UiColourCustom(float h, float s, float v);
+bool UiColourIsCustom(int value);
+// What value comes to, themeColour standing in for "the theme's".
+unsigned long UiColourResolve(int value, unsigned long themeColour);
+// The theme's own colours, as drawn now: 0 the background, 1 a surface (rows,
+// cards, plates), 2 the text, 3 the accent, 4 the focus ring.
+unsigned long UiThemeColour(int which);
+// A preset's name ("Dark grey") and settings.txt word ("dark-grey").
+const char *UiColourPresetName(int preset);
+const char *UiColourPresetKey(int preset);
 
 // The wallpaper picker: Xbox's wallpapers from xbox.com in a grid of
 // previews, by category. items are indexes into Wallpapers.h's list, in the
