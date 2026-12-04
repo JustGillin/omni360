@@ -241,6 +241,9 @@
     <ClCompile Include="src\Featured.cpp">
       <Filter>Source Files\Store</Filter>
     </ClCompile>
+    <ClCompile Include="src\ThemeStore.cpp">
+      <Filter>Source Files\Store</Filter>
+    </ClCompile>
     <ClCompile Include="src\ServiceCheck.cpp">
       <Filter>Source Files\Network</Filter>
     </ClCompile>
@@ -1327,6 +1330,9 @@
       <Filter>Source Files\Interface</Filter>
     </ClInclude>
     <ClInclude Include="src\Featured.h">
+      <Filter>Source Files\Store</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ThemeStore.h">
       <Filter>Source Files\Store</Filter>
     </ClInclude>
     <ClInclude Include="src\ServiceCheck.h">

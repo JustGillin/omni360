@@ -10341,13 +10341,16 @@ void UiSetThemePreview(const char *path)
 struct ThemePageLayout
 {
     float top, bottom, listX, listW, rowH, gap, panelX, panelW, previewH;
+    float tabsY, tabsH; // the Installed / Store chips, when there are tabs
     int rows;
 };
 
-static ThemePageLayout LayOutThemePage()
+static ThemePageLayout LayOutThemePage(bool tabs)
 {
     ThemePageLayout L;
-    L.top = g_M.listYTitleOnly;
+    L.tabsY = g_M.listYTitleOnly;
+    L.tabsH = S(42.0f); // as the wallpaper picker's categories
+    L.top = tabs ? L.tabsY + L.tabsH + S(18.0f) : g_M.listYTitleOnly;
     L.bottom = PageBottom();
     L.gap = S(8.0f);
     L.rowH = LineHeight(0.9f) + S(34.0f);
@@ -10367,7 +10370,7 @@ void RenderThemePageFrame(ThemePageView &view, const UiHint *hints, int hintCoun
     if (!g_Initialized)
         return;
 
-    const ThemePageLayout L = LayOutThemePage();
+    const ThemePageLayout L = LayOutThemePage(view.tabCount > 0);
     const int count = view.names != NULL && view.count > 0 ? view.count : 0;
     if (view.selected < view.scroll)
         view.scroll = view.selected;
@@ -10384,6 +10387,21 @@ void RenderThemePageFrame(ThemePageView &view, const UiHint *hints, int hintCoun
 
     // --- Pass 1: quads ---
     DrawFrameBase(false);
+
+    // The tabs, as the wallpaper picker's categories: the one shown filled.
+    float tabX[4], tabW[4];
+    const int tabs = view.tabs != NULL ? (view.tabCount < 4 ? view.tabCount : 4) : 0;
+    {
+        float x = g_M.contentX;
+        for (int i = 0; i < tabs; ++i)
+        {
+            tabW[i] = TextWidth(view.tabs[i], FILTER_LABEL_SIZE, true) + S(40.0f);
+            tabX[i] = x;
+            if (i == view.tab)
+                FillRound(x, L.tabsY, tabW[i], L.tabsH, L.tabsH * 0.5f, COL_GREEN);
+            x += tabW[i] + S(6.0f);
+        }
+    }
 
     const float tickD = S(24.0f);
     for (int r = 0; r < L.rows; ++r)
@@ -10408,6 +10426,10 @@ void RenderThemePageFrame(ThemePageView &view, const UiHint *hints, int hintCoun
 
     // The preview: its picture, or a plain card the name goes on.
     const bool hasFocus = view.selected >= 0 && view.selected < count;
+    // The pill on the preview: what the page says of it ("Installed",
+    // "Update"), or else whether it's the theme in use.
+    const char *pill = view.badge != NULL && view.badge[0] != '\0' ? view.badge
+                     : (view.selected == view.inUse ? view.inUseLabel : NULL);
     const ThemePreview *preview =
         g_themePreviewNow >= 0 && g_themePreviews[g_themePreviewNow].texture != NULL ? &g_themePreviews[g_themePreviewNow]
                                                                                      : NULL;
@@ -10422,10 +10444,10 @@ void RenderThemePageFrame(ThemePageView &view, const UiHint *hints, int hintCoun
         }
         else
             FillRoundGradient(L.panelX, L.top, L.panelW, L.previewH, g_M.radius, COL_STORE_GLOW, COL_SURFACE, false);
-        if (view.selected == view.inUse)
+        if (pill != NULL)
         {
             const float pillH = LineHeight(0.75f) + S(14.0f);
-            const float pillW = TextWidth(view.inUseLabel, 0.75f, true) + S(28.0f);
+            const float pillW = TextWidth(pill, 0.75f, true) + S(28.0f);
             FillRound(L.panelX + L.panelW - pillW - S(14.0f), L.top + S(14.0f), pillW, pillH, pillH * 0.5f,
                       COL_GREEN);
         }
@@ -10438,8 +10460,12 @@ void RenderThemePageFrame(ThemePageView &view, const UiHint *hints, int hintCoun
     g_UiFont.Begin();
 
     DrawSidebarText(false);
-    DrawHeaderText(view.title, NULL, showToast);
+    DrawHeaderText(view.title, view.subtitle, showToast);
     DrawBusyText();
+
+    for (int i = 0; i < tabs; ++i)
+        TextMid(tabX[i] + tabW[i] * 0.5f, L.tabsY + L.tabsH * 0.5f, FILTER_LABEL_SIZE,
+                i == view.tab ? COL_ON_ACCENT : COL_TEXT2, view.tabs[i], ATGFONT_CENTER_X, 0.0f, true);
 
     for (int r = 0; r < L.rows; ++r)
     {
@@ -10468,12 +10494,12 @@ void RenderThemePageFrame(ThemePageView &view, const UiHint *hints, int hintCoun
         if (preview == NULL)
             TextMid(L.panelX + L.panelW * 0.5f, L.top + L.previewH * 0.5f, 1.6f, COL_ON_IMAGE,
                     view.names[view.selected], ATGFONT_CENTER_X | ATGFONT_TRUNCATED, L.panelW - S(48.0f), true);
-        if (view.selected == view.inUse)
+        if (pill != NULL)
         {
             const float pillH = LineHeight(0.75f) + S(14.0f);
-            const float pillW = TextWidth(view.inUseLabel, 0.75f, true) + S(28.0f);
+            const float pillW = TextWidth(pill, 0.75f, true) + S(28.0f);
             TextMid(L.panelX + L.panelW - S(14.0f) - pillW * 0.5f, L.top + S(14.0f) + pillH * 0.5f, 0.75f,
-                    COL_ON_ACCENT, view.inUseLabel, ATGFONT_CENTER_X, 0.0f, true);
+                    COL_ON_ACCENT, pill, ATGFONT_CENTER_X, 0.0f, true);
         }
         float y = L.top + L.previewH + S(26.0f);
         Text(L.panelX, y, 1.3f, COL_TEXT, view.names[view.selected], ATGFONT_TRUNCATED, L.panelW, true);
@@ -10491,13 +10517,18 @@ void RenderThemePageFrame(ThemePageView &view, const UiHint *hints, int hintCoun
                                          room > 6 ? 6 : room);
             y += used * lineH + S(10.0f);
         }
+        if (view.tagsLine != NULL && view.tagsLine[0] != '\0' && y + lineH <= L.bottom)
+        {
+            Text(L.panelX, y, 0.8f, COL_TEXT2, view.tagsLine, ATGFONT_TRUNCATED, L.panelW);
+            y += lineH + S(8.0f);
+        }
         if (view.note != NULL && view.note[0] != '\0' && y + lineH <= L.bottom)
             TextWrapped(L.panelX, y, 0.8f, COL_GREEN_TEXT, view.note, L.panelW, lineH, 2);
     }
 
     if (count == 0)
-        TextMid(g_M.contentX + g_M.contentW * 0.5f, (L.top + L.bottom) * 0.5f, 1.0f, COL_TEXT2, Tr(STR_THEMES_HELP),
-                ATGFONT_CENTER_X, 0.0f, true);
+        TextMid(g_M.contentX + g_M.contentW * 0.5f, (L.top + L.bottom) * 0.5f, 1.0f, COL_TEXT2,
+                view.emptyText != NULL ? view.emptyText : Tr(STR_THEMES_HELP), ATGFONT_CENTER_X, 0.0f, true);
 
     g_UiFont.SetBold(false);
     g_UiFont.SetScaleFactors(1.0f, 1.0f);

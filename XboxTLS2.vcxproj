@@ -437,6 +437,7 @@
     <ClInclude Include="src\XboxUnity.h" />
     <ClInclude Include="src\UiSound.h" />
     <ClInclude Include="src\Featured.h" />
+    <ClInclude Include="src\ThemeStore.h" />
     <ClInclude Include="src\ServiceCheck.h" />
     <ClInclude Include="src\XboxCompat.h" />
     <ClInclude Include="src\XefuChoices.h" />
@@ -547,6 +548,7 @@
     <ClCompile Include="src\XboxUnity.cpp" />
     <ClCompile Include="src\UiSound.cpp" />
     <ClCompile Include="src\Featured.cpp" />
+    <ClCompile Include="src\ThemeStore.cpp" />
     <ClCompile Include="src\ServiceCheck.cpp" />
     <ClCompile Include="src\XboxCompat.cpp" />
     <ClCompile Include="src\ZipExtract.cpp" />

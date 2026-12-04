@@ -1,21 +1,88 @@
-# Theme Store index (draft)
+# Theme Store (design)
 
-Not built yet. This is the plan for how the Store's Themes section finds,
-filters and downloads themes.
+Not built yet. How people share themes, how they're checked, and how
+Omni360 finds, downloads and applies them.
 
-## How it fits together
+## Decisions (2026-12-03)
 
-- Each theme is a folder as described in [themes.md](themes.md): `theme.txt`,
-  `preview.jpg`, `Wallpapers\` and so on. Creators only ever write
-  `theme.txt`, never JSON.
-- Themes live in a GitHub repo, one folder each (submitted by pull request).
-- A script (later a GitHub Action on every merge) reads each folder's
-  `theme.txt`, zips the folder, shrinks the preview, and writes one
-  `themes.json` for the whole repo.
-- The console downloads `themes.json` (cJSON is already in `src/`), shows
-  and filters the list, then downloads a theme's zip into `game:\Themes`.
+- **Hosted on GitHub, free:** a public repo of its own (`omni360-themes`),
+  separate from the app.
+- **Themes are Release assets**, not folders in the repo. The repo stays
+  small (the index, previews, the checking scripts), and GitHub counts each
+  asset's downloads for free.
+- **One reviewer for now:** the maintainer approves every theme.
+- **Fan art is allowed** (game wallpapers, logos), with a takedown process
+  for rights holders, as Aurora's skin scene works.
+- **No submitting from the app yet.** The app helps creators get a ready
+  zip off the console (phase 3).
+
+## How a theme gets in
+
+Submitting is an **issue form**, not a pull request: creators don't need
+git, only a GitHub account and a zip.
+
+1. **Make it** on the console: Edit Home, then "Save as a theme". Get the
+   zip onto a PC (FTP for now; phase 3 makes this easy).
+2. **Submit:** the repo's "Submit a theme" issue form. Fields: the zip
+   attached, and checkboxes - the art is mine or fan art I'm allowed to
+   share as fan art, fonts are free to share, nothing adult or hateful.
+   Updating a theme is the same form with "Update to: <id>".
+3. **Checks run by themselves** (a GitHub Action on the issue). The Action
+   comments with the results and the preview, and labels the issue
+   `checks-passed` or `needs-changes`. See [Checks](#checks).
+4. **Review:** the maintainer looks at the preview, the pictures and the
+   text, and comments `/approve` (or asks for changes, or closes it).
+5. **Publish** (the Action, on `/approve`):
+   - builds the final zip from the cleaned files (not the uploaded zip),
+   - makes a Release `<id>-v<version>` with that zip as its asset,
+   - writes `previews/<id>.jpg` and regenerates `themes.json` on `main`,
+   - closes the issue with a link, and records the submitter as the theme's
+     owner.
+6. **Updates:** only the owner's GitHub account (or the maintainer) can
+   update a theme. Each update is a new Release; the index points at the
+   newest.
+
+## Checks
+
+Strangers' files are read by decoders on the console, so nothing is
+published as uploaded.
+
+**Structure**
+- A zip of one theme folder; `theme.txt` at its top, in `format: 2`.
+- Only these files: `theme.txt`, `preview.jpg/png`, and `Wallpapers\`
+  (JPEG/PNG), `Fonts\` (TTF), `Sounds\<set>\` (WAV), `Buttons\`, `Icons\`,
+  `Images\` (PNG/JPEG). Anything else is refused.
+- No absolute paths, no `..`, nothing nested deeper than the layout allows.
+- Every file `theme.txt` names exists.
+- Size caps: 20 MB per theme, 8 MB per file (to be tuned).
+
+**Cleaning**
+- Every image is decoded and re-encoded (drops anything hidden in it);
+  wallpapers kept at most 1920x1080, `Images\`, `Buttons\` and `Icons\` at
+  most 512 px a side (the console's limit).
+- WAVs must be 16-bit PCM and short; fonts must open as TrueType.
+
+**Content (flags for the maintainer; nothing is decided automatically)**
+- Name, description and tags against a bad-word list.
+- Each picture given an NSFW score; high scores are pointed out in the
+  comment.
+
+**Preview**
+- A `preview.jpg` is required: a screenshot of Home with the theme
+  (phase 3 makes the app take it). Shrunk to 512 px wide for the index.
+
+## Takedowns and reports
+
+- A "Report a theme" issue form: the theme, the reason (copyright, adult,
+  hateful, broken), and for copyright who's asking.
+- The maintainer runs the `remove` workflow: the theme leaves the index and
+  its Releases are deleted. Consoles that already have it keep it.
+- `TAKEDOWN.md` in the repo explains the process for rights holders.
 
 ## themes.json
+
+Served from the repo (`raw.githubusercontent.com`), so the console never
+calls the GitHub API (60 requests an hour without a login).
 
 ```json
 {
@@ -26,20 +93,23 @@ filters and downloads themes.
     { "tag": "anime", "count": 12 },
     { "tag": "naruto", "count": 3 }
   ],
+  "featured": ["gears-of-war"],
   "themes": [
     {
       "id": "gears-of-war",
       "name": "Gears of War",
       "author": "YourGamertag",
+      "owner": "github-login",
       "version": "1.2",
       "description": "Gunmetal and embers.",
       "tags": ["dark", "red", "gears of war", "games"],
       "format": 2,
       "minApp": "0.29.0",
       "preview": "previews/gears-of-war.jpg",
-      "download": "themes/gears-of-war.zip",
+      "download": "https://github.com/<org>/omni360-themes/releases/download/gears-of-war-v1.2/gears-of-war.zip",
       "size": 3481233,
-      "sha1": "...",
+      "sha256": "...",
+      "downloads": 1520,
       "added": "2026-12-01",
       "updated": "2026-12-03"
     }
@@ -51,22 +121,26 @@ filters and downloads themes.
   older apps can't read; adding fields doesn't need a bump.
 - `tags` (top) lists every tag with how many themes use it, most used first,
   so the console can show the filter list without counting tags itself.
-- `id` is the folder name made lowercase with dashes. It's stable, so
-  "installed" and "update available" can be matched across renames.
+- `featured` is the maintainer's picks, shown first.
+- `id` is the folder name made lowercase with dashes, set at first publish
+  and never changed, so "installed" and "update available" match across
+  renames.
+- `owner` is the GitHub account that may update it; `author` is the credit
+  shown (from `theme.txt`).
 - `name`, `author`, `version`, `description`, `tags`, `format` and `minApp`
   come straight from `theme.txt`.
-- `preview` and `download` are relative to the index's URL. Previews are
-  shrunk to at most 512 px wide (the console's PNG/JPEG limit) and saved as
-  JPEG.
-- `size` and `sha1` let the console show the size before downloading and
-  check the download afterwards.
-- `added` and `updated` come from git, for "New" and "Recently updated"
-  sorting.
+- `preview` is relative to the index's URL; `download` is the Release
+  asset's URL.
+- `size` and `sha256` let the console show the size first and check the
+  download after.
+- `downloads` is the sum over the theme's Releases, refreshed by a nightly
+  Action, for "Popular".
+- `added` and `updated` are the first and latest publish dates.
 
 ## Tags
 
 - `theme.txt` has `tags: dark, anime, naruto`, comma-separated.
-- The script tidies tags: lowercase, trims spaces, merges duplicates, and
+- The Action tidies tags: lowercase, trims spaces, merges duplicates, and
   maps a few spellings to one word, Canadian spelling winning: `gray` →
   `grey`, `color` → `colour`, `favorite` → `favourite`.
 - Suggested groups for the filter screen: **Colour** (dark, light, red,
@@ -76,11 +150,30 @@ filters and downloads themes.
   Game/show.
 - Search matches name, author, description and tags.
 
-## Console side (later)
+## Console side
 
-- Store > Themes: grid of previews, filter by tag (a modal list from the top
-  `tags`), sort by New / Updated / A–Z, search with the keyboard.
-- Installed themes show "Installed", or "Update" when the index `version`
-  differs from the local `theme.txt`'s.
-- `minApp` newer than this Omni360: still listed, marked "Needs an update".
-- Download into `game:\Themes\<folder>`, unzip, then offer to use it.
+- **Store > Themes:** Featured first, then a grid of previews. Sort (a
+  modal): Popular, New, Updated, A–Z. Filter (a modal): by tag group. Search
+  with the keyboard.
+- **A theme's page:** the preview large, name, author, description, tags,
+  size, and Download / Use / Update / Delete as fits.
+- **Installing:** download the zip, check its sha256, unzip with
+  ZipExtract (refusing any path outside the folder) into
+  `game:\Themes\<id>`, add `store-id:` and `store-version:` lines to its
+  `theme.txt`, then offer to use it.
+- **Updates:** a theme whose `store-version` differs from the index's shows
+  "Update"; Personalize > Theme can say so too.
+- **minApp** newer than this Omni360: still listed, marked "Needs an
+  update", and not installed until then.
+
+## Build order
+
+1. **The repo and its Actions:** issue forms, checks, publish on
+   `/approve`, the index, nightly download counts, remove, `TAKEDOWN.md`.
+   Seed it with the maintainer's own themes, so phase 2 has something to
+   show.
+2. **The console:** Store > Themes, a theme's page, install, update,
+   delete.
+3. **Creators:** "Save as a theme" also takes the preview screenshot and
+   writes `<name>.zip`, and hands it to the PC (the helper, or a QR code to
+   a page on the phone).

@@ -35,6 +35,7 @@ end-to-end on real hardware against a real 27-game library.
 #include "StorageScan.h" // StartStorageScan, for the Storage page
 #include "UiSound.h"
 #include "Featured.h"
+#include "ThemeStore.h"
 #include "ServiceCheck.h"
 #include "SpeedTest.h"
 #include "GameListUI.h"
@@ -7538,7 +7539,7 @@ static void CloseHomeEdit(bool keep)
 #define THEME_NAME_KEY "theme-name: " // the theme in use, by name
 #define THEME_FOLDER_KEY "theme-folder: " // its folder in Themes; unset for a built-in
 static bool SignedInGamertag(char *out, size_t outSize);
-#define MAX_THEMES 32
+#define MAX_THEMES 64
 
 // Whether a settings line is part of the look: what a theme sets.
 static bool IsLookSetting(const char *line)
@@ -7585,6 +7586,8 @@ struct ThemeEntry
     int format;      // theme.txt's "format:", 1 if it hasn't one
     bool newerApp;   // its "min-app:" is newer than this Omni360
     int builtIn;     // UI_THEME_* for one; -1 for a folder's
+    char storeId[48];      // from the Theme Store: its id there ("store-id:"), else ""
+    char storeVersion[24]; // and the version downloaded
 };
 
 // This Omni360's version as a theme's "min-app:" has it: numbers only,
@@ -7907,6 +7910,8 @@ static int ListThemes(ThemeEntry *out, int max)
         ThemeValue(text, "min-app: ", minApp, sizeof(minApp));
         ThemeAppVersion(app, sizeof(app));
         e.newerApp = minApp[0] != '\0' && CompareVersions(minApp, app) > 0;
+        ThemeValue(text, "store-id: ", e.storeId, sizeof(e.storeId));
+        ThemeValue(text, "store-version: ", e.storeVersion, sizeof(e.storeVersion));
         int k = count++;
         while (k > firstFolder && _stricmp(out[k - 1].name, e.name) > 0)
         {
@@ -8227,15 +8232,263 @@ static bool DeleteFolderTree(const char *path, int depth)
 // Personalize's Theme: the Themes page - every theme down the left, the
 // focused one's preview and details on the right. A uses one, X deletes
 // one (not a built-in one, nor the one in use).
+// ---------------------------------------------------------------------------
+// The Theme Store's side of the Themes page
+// ---------------------------------------------------------------------------
+
+enum ThemeSort
+{
+    THEME_SORT_POPULAR, // featured first, then the most downloaded
+    THEME_SORT_NEW,
+    THEME_SORT_UPDATED,
+    THEME_SORT_AZ,
+    THEME_SORT_COUNT
+};
+
+static const char *ThemeSortName(int sort)
+{
+    switch (sort)
+    {
+    case THEME_SORT_NEW:     return Tr(STR_THEME_SORT_NEWEST);
+    case THEME_SORT_UPDATED: return Tr(STR_THEME_SORT_UPDATED);
+    case THEME_SORT_AZ:      return Tr(STR_SORT_A_TO_Z);
+    default:                 return Tr(STR_STORE_ROW_POPULAR);
+    }
+}
+
+// Whether a comes before b in the sort.
+static bool StoreThemeBefore(const StoreTheme &a, const StoreTheme &b, int sort)
+{
+    int c = 0;
+    if (sort == THEME_SORT_POPULAR)
+    {
+        if (a.featured != b.featured)
+            return a.featured;
+        if (a.downloads != b.downloads)
+            return a.downloads > b.downloads;
+    }
+    else if (sort == THEME_SORT_NEW)
+        c = -strcmp(a.added, b.added);
+    else if (sort == THEME_SORT_UPDATED)
+        c = -strcmp(a.updated, b.updated);
+    if (c != 0)
+        return c < 0;
+    return _stricmp(a.name, b.name) < 0;
+}
+
+static bool StoreThemeHasTag(const StoreTheme &t, const char *tag)
+{
+    if (tag[0] == '\0')
+        return true;
+    for (int i = 0; i < t.tagCount; ++i)
+        if (strcmp(t.tags[i], tag) == 0)
+            return true;
+    return false;
+}
+
+// The store's themes that have tag ("" for all), in the sort's order.
+static int OrderStoreThemes(const StoreTheme *all, int count, int sort, const char *tag, int *out)
+{
+    int n = 0;
+    for (int i = 0; i < count; ++i)
+    {
+        if (!StoreThemeHasTag(all[i], tag))
+            continue;
+        int k = n++;
+        while (k > 0 && StoreThemeBefore(all[i], all[out[k - 1]], sort))
+        {
+            out[k] = out[k - 1];
+            --k;
+        }
+        out[k] = i;
+    }
+    return n;
+}
+
+// The installed copy of a store theme: the folder whose theme.txt has its id.
+static int InstalledStoreTheme(const ThemeEntry *themes, int count, const StoreTheme &t)
+{
+    for (int i = 0; i < count; ++i)
+        if (themes[i].storeId[0] != '\0' && strcmp(themes[i].storeId, t.id) == 0)
+            return i;
+    return -1;
+}
+
+// The download's progress dialog, drawn from its read loop. B cancels.
+static const char *g_themeDownloadName = "";
+static bool g_themeDownloadCancelled = false;
+static bool ThemeDownloadProgress(unsigned long long done, unsigned long long total, unsigned long long, unsigned long long)
+{
+    char doneText[32], totalText[32], detail[96] = "";
+    if (total > 0 && FormatBytes(done, doneText, sizeof(doneText)) && FormatBytes(total, totalText, sizeof(totalText)))
+        _snprintf(detail, sizeof(detail), "%s / %s", doneText, totalText);
+    detail[sizeof(detail) - 1] = '\0';
+    RenderProgressDialog(Tr(STR_THEME_DOWNLOADING), g_themeDownloadName, detail,
+                         total > 0 ? (float)((double)done / (double)total) : -1.0f, UI_BUTTON_B, TrW(STR_BUTTON_CANCEL));
+    const UiInput input = PollUiInput();
+    if (input.pressed & XINPUT_GAMEPAD_B)
+    {
+        PlayUiSound(UI_SOUND_BACK);
+        g_themeDownloadCancelled = true;
+    }
+    return !g_themeDownloadCancelled;
+}
+
+// A folder name in Themes for a new theme: its name without what a file name
+// can't have, short enough for the drive (42 characters), and not one that's
+// there already - "NXE (2)" beside your own "NXE".
+static void NewThemeFolderName(const char *name, char *out, size_t size)
+{
+    char base[36];
+    size_t n = 0;
+    for (const char *p = name; *p != '\0' && n + 1 < sizeof(base); ++p)
+        if (strchr("\\/:*?\"<>|", *p) == NULL && (unsigned char)*p >= 32)
+            base[n++] = *p;
+    while (n > 0 && (base[n - 1] == ' ' || base[n - 1] == '.'))
+        --n;
+    base[n] = '\0';
+    if (n == 0)
+        strcpy(base, "Theme");
+    for (int k = 1; k < 100; ++k)
+    {
+        if (k == 1)
+            _snprintf(out, size, "%s", base);
+        else
+            _snprintf(out, size, "%s (%d)", base, k);
+        out[size - 1] = '\0';
+        char path[200];
+        _snprintf(path, sizeof(path), THEMES_DIR "\\%s", out);
+        path[sizeof(path) - 1] = '\0';
+        if (GetFileAttributesA(path) == (DWORD)-1)
+            return;
+    }
+}
+
+// Downloads a store theme into Themes - a new folder, or over the copy it
+// updates - and marks it with its id and version. Its folder name into
+// folderOut. False after saying what went wrong (or if it was cancelled).
+static bool InstallStoreTheme(const StoreTheme &t, const ThemeEntry *existing, char *folderOut, size_t folderSize)
+{
+    CreateDirectoryA(THEMES_DIR, NULL);
+    const char *temp = THEMES_DIR "\\.download"; // a dot folder: the Themes page passes over it
+    UiForgetThemePreviews();
+    DeleteFolderTree(temp, 0);
+
+    g_themeDownloadName = t.name;
+    g_themeDownloadCancelled = false;
+    BeginProgressDialog();
+    ThemeDownloadProgress(0, t.size, 0, 0);
+    const ThemeInstallResult result = DownloadStoreTheme(t, temp, ThemeDownloadProgress);
+    EndProgressDialog();
+    ResyncUiInput();
+    if (result != THEME_INSTALL_OK)
+    {
+        DeleteFolderTree(temp, 0);
+        if (result != THEME_INSTALL_CANCELLED)
+            ShowMessageUI(Tr(STR_THEME_DOWNLOAD_FAILED),
+                          Tr(result == THEME_INSTALL_BAD_FILE        ? STR_THEME_BAD_FILE_HELP
+                             : result == THEME_INSTALL_UNPACK_FAILED ? STR_THEME_UNPACK_FAILED_HELP
+                                                                     : STR_THEME_DOWNLOAD_FAILED_HELP),
+                          NULL);
+        return false;
+    }
+
+    // Where it came from, for "Installed" and "Update" next time.
+    char txt[200];
+    _snprintf(txt, sizeof(txt), "%s\\theme.txt", temp);
+    txt[sizeof(txt) - 1] = '\0';
+    FILE *f = fopen(txt, "ab");
+    if (f != NULL)
+    {
+        fprintf(f, "store-id: %s\r\nstore-version: %s\r\n", t.id, t.version);
+        fclose(f);
+    }
+
+    char folder[64];
+    if (existing != NULL)
+        _snprintf(folder, sizeof(folder), "%s", existing->folder);
+    else
+        NewThemeFolderName(t.name, folder, sizeof(folder));
+    folder[sizeof(folder) - 1] = '\0';
+    char path[200], old[200];
+    _snprintf(path, sizeof(path), THEMES_DIR "\\%s", folder);
+    path[sizeof(path) - 1] = '\0';
+    _snprintf(old, sizeof(old), THEMES_DIR "\\.replaced");
+    old[sizeof(old) - 1] = '\0';
+    DeleteFolderTree(old, 0);
+    bool ok;
+    if (existing != NULL && GetFileAttributesA(path) != (DWORD)-1)
+    {
+        // The update in place of the old copy; the old copy back if that fails.
+        ok = MoveFileA(path, old) != FALSE;
+        if (ok && MoveFileA(temp, path) == FALSE)
+        {
+            MoveFileA(old, path);
+            ok = false;
+        }
+        DeleteFolderTree(old, 0);
+    }
+    else
+        ok = MoveFileA(temp, path) != FALSE;
+    if (!ok)
+    {
+        DeleteFolderTree(temp, 0);
+        ShowMessageUI(Tr(STR_THEME_DOWNLOAD_FAILED), Tr(STR_THEME_UNPACK_FAILED_HELP), NULL);
+        return false;
+    }
+    _snprintf(folderOut, folderSize, "%s", folder);
+    folderOut[folderSize - 1] = '\0';
+    dprintf("[theme store] %s %s into %s\n", existing != NULL ? "updated" : "installed", t.id, path);
+    return true;
+}
+
+// The theme that's in folder, from a fresh list - after it was downloaded.
+static bool FindThemeByFolder(ThemeEntry *themes, int count, const char *folder, ThemeEntry *out)
+{
+    for (int i = 0; i < count; ++i)
+        if (_stricmp(themes[i].folder, folder) == 0)
+        {
+            *out = themes[i];
+            return true;
+        }
+    return false;
+}
+
+// Asks, then uses the theme: the A of the Installed tab, and what follows a
+// download.
+static bool AskAndUseTheme(const ThemeEntry &theme, const char *message)
+{
+    if (!ShowConfirmUI(theme.name, message, NULL, Tr(STR_THEME_USE)))
+        return false;
+    if (!UseTheme(theme))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+    else
+        ShowShellToast(Tr(STR_THEME_IN_USE), theme.name, UI_TOAST_SUCCESS);
+    return true;
+}
+
+// The Themes page: Installed - every theme in Themes, to use or delete - and
+// Store - the Theme Store's, to download, update or use. LB and RB switch.
 static void PickTheme()
 {
+    enum { TAB_INSTALLED, TAB_STORE, TAB_COUNT };
     static ThemeEntry themes[MAX_THEMES];
-    const char *names[MAX_THEMES];
-    const char *authors[MAX_THEMES];
+    static StoreTheme store[THEME_STORE_MAX];
+    static int storeOrder[THEME_STORE_MAX];
+    static int tab = TAB_INSTALLED;         // kept between visits
+    static int sort = THEME_SORT_POPULAR;
+    static char tag[28] = "";               // the filter: "" for every theme
+    const char *names[THEME_STORE_MAX > MAX_THEMES ? THEME_STORE_MAX : MAX_THEMES];
+    const char *authors[THEME_STORE_MAX > MAX_THEMES ? THEME_STORE_MAX : MAX_THEMES];
     int count = 0, selected = -1, scroll = 0, inUse = -1;
-    bool relist = true;
-    int shownPreview = -2;     // the theme whose preview is up
-    DWORD settledSince = 0;    // when the focus last moved: previews load once it rests
+    int storeCount = 0, storeShown = 0, storeSelected = 0, storeScroll = 0;
+    ThemeStoreState storeState = THEME_STORE_LOADING;
+    unsigned long storeSeen = (unsigned long)-1;
+    bool relist = true, reorder = true;
+    char shownPreview[220] = "\x01";        // the preview up now ("" none; \x01 not yet asked)
+    DWORD settledSince = 0;                 // when the focus last moved: previews load once it rests
+    if (tab == TAB_STORE)
+        StartThemeStore();
     ResyncUiInput();
 
     for (;;)
@@ -8252,8 +8505,6 @@ static void PickTheme()
             int found = -1;
             for (int i = 0; i < count; ++i)
             {
-                names[i] = themes[i].name;
-                authors[i] = themes[i].author;
                 if (inUse < 0 && strcmp(themes[i].name, current) == 0)
                     inUse = i;
                 if (wanted[0] != '\0' && _stricmp(themes[i].folder, wanted) == 0)
@@ -8262,46 +8513,195 @@ static void PickTheme()
             selected = found >= 0 ? found : (selected < 0 ? (inUse >= 0 ? inUse : 0) : min(selected, count - 1));
             if (selected < 0)
                 selected = 0;
-            shownPreview = -2;
+            strcpy(shownPreview, "\x01");
             settledSince = 0;
             relist = false;
         }
 
+        // The store's list: again when it changes (the fetch finishing) or the
+        // sort or filter does, keeping the focus on the same theme.
+        if (tab == TAB_STORE)
+        {
+            unsigned long changes = 0;
+            const ThemeStoreState state = GetThemeStore(NULL, 0, &storeCount, &changes);
+            if (changes != storeSeen || reorder)
+            {
+                char focusId[48] = "";
+                if (storeSelected >= 0 && storeSelected < storeShown)
+                    strcpy(focusId, store[storeOrder[storeSelected]].id);
+                storeState = GetThemeStore(store, THEME_STORE_MAX, &storeCount, &storeSeen);
+                storeShown = OrderStoreThemes(store, storeCount, sort, tag, storeOrder);
+                if (storeShown == 0 && tag[0] != '\0')
+                {
+                    tag[0] = '\0'; // that tag's gone from the store
+                    storeShown = OrderStoreThemes(store, storeCount, sort, tag, storeOrder);
+                }
+                storeSelected = 0;
+                for (int i = 0; i < storeShown; ++i)
+                    if (focusId[0] != '\0' && strcmp(store[storeOrder[i]].id, focusId) == 0)
+                        storeSelected = i;
+                strcpy(shownPreview, "\x01");
+                reorder = false;
+            }
+            else
+                storeState = state;
+        }
+
+        const bool onStore = tab == TAB_STORE;
+        const int rows = onStore ? storeShown : count;
+        int &focus = onStore ? storeSelected : selected;
+        const bool focusOk = focus >= 0 && focus < rows;
+        const StoreTheme *st = onStore && focusOk ? &store[storeOrder[focus]] : NULL;
+        const int installedAt = st != NULL ? InstalledStoreTheme(themes, count, *st) : -1;
+        bool needsApp = false;
+        if (st != NULL && st->minApp[0] != '\0')
+        {
+            char app[32];
+            ThemeAppVersion(app, sizeof(app));
+            needsApp = CompareVersions(st->minApp, app) > 0;
+        }
+        const bool storeUpdate = installedAt >= 0 && strcmp(themes[installedAt].storeVersion, st->version) != 0;
+        const bool canDelete = !onStore && focusOk && selected != inUse && !IsBuiltInTheme(themes[selected]);
+
         const UiInput input = PollUiInput();
-        const bool focusOk = selected >= 0 && selected < count;
-        const bool canDelete = focusOk && selected != inUse && !IsBuiltInTheme(themes[selected]);
         if (input.pressed & XINPUT_GAMEPAD_B)
         {
             PlayUiSound(UI_SOUND_BACK);
             break;
         }
-        int moved = selected;
+        if (input.pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER))
+        {
+            const int next = (input.pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER) ? TAB_STORE : TAB_INSTALLED;
+            if (next != tab)
+            {
+                PlayUiSound(UI_SOUND_PAGE);
+                tab = next;
+                if (tab == TAB_STORE)
+                    StartThemeStore();
+                reorder = true;
+                strcpy(shownPreview, "\x01");
+            }
+            continue;
+        }
+        int moved = focus;
         if (input.nav == XINPUT_GAMEPAD_DPAD_UP)
-            moved = selected - 1;
+            moved = focus - 1;
         else if (input.nav == XINPUT_GAMEPAD_DPAD_DOWN)
-            moved = selected + 1;
-        else if (input.pressed & XINPUT_GAMEPAD_LEFT_SHOULDER)
-            moved = selected - 6;
-        else if (input.pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER)
-            moved = selected + 6;
-        if (moved >= count) moved = count - 1;
+            moved = focus + 1;
+        if (moved >= rows) moved = rows - 1;
         if (moved < 0) moved = 0;
-        if (moved != selected)
+        if (moved != focus)
         {
             PlayUiSound(UI_SOUND_MOVE);
-            selected = moved;
+            focus = moved;
             settledSince = GetTickCount();
         }
-        else if ((input.pressed & XINPUT_GAMEPAD_A) && focusOk)
+        else if ((input.pressed & XINPUT_GAMEPAD_A) && !onStore && focusOk)
         {
-            const ThemeEntry &theme = themes[selected];
-            if (ShowConfirmUI(theme.name, Tr(STR_THEME_USE_HELP), NULL, Tr(STR_THEME_USE)))
+            AskAndUseTheme(themes[selected], Tr(STR_THEME_USE_HELP));
+            relist = true;
+            ResyncUiInput();
+            continue;
+        }
+        else if ((input.pressed & XINPUT_GAMEPAD_A) && onStore && storeState == THEME_STORE_FAILED)
+        {
+            StartThemeStore(); // try again
+            continue;
+        }
+        else if ((input.pressed & XINPUT_GAMEPAD_A) && st != NULL)
+        {
+            const StoreTheme chosen = *st; // the list may change under the dialogs
+            if (needsApp)
             {
-                if (!UseTheme(theme))
-                    ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
-                else
-                    ShowShellToast(Tr(STR_THEME_IN_USE), theme.name, UI_TOAST_SUCCESS);
-                relist = true;
+                char message[200];
+                TrFormat(message, sizeof(message), STR_THEME_NEEDS_APP, chosen.minApp);
+                ShowMessageUI(chosen.name, message, NULL);
+            }
+            else if (installedAt >= 0 && !storeUpdate)
+                AskAndUseTheme(themes[installedAt], Tr(STR_THEME_USE_HELP));
+            else
+            {
+                const bool updating = installedAt >= 0;
+                const ThemeEntry was = updating ? themes[installedAt] : ThemeEntry();
+                char folder[64];
+                if (InstallStoreTheme(chosen, updating ? &was : NULL, folder, sizeof(folder)))
+                {
+                    count = ListThemes(themes, MAX_THEMES);
+                    ThemeEntry now;
+                    if (FindThemeByFolder(themes, count, folder, &now))
+                    {
+                        ShowShellToast(Tr(updating ? STR_THEME_UPDATED : STR_THEME_DOWNLOADED), now.name,
+                                       UI_TOAST_SUCCESS);
+                        AskAndUseTheme(now, Tr(STR_THEME_USE_NOW));
+                    }
+                }
+            }
+            relist = true;
+            ResyncUiInput();
+            continue;
+        }
+        else if ((input.pressed & XINPUT_GAMEPAD_Y) && onStore && storeCount > 0)
+        {
+            const char *labels[THEME_SORT_COUNT];
+            for (int i = 0; i < THEME_SORT_COUNT; ++i)
+                labels[i] = ThemeSortName(i);
+            const int picked = ShowAlertListExUI(Tr(STR_THEME_SORT), NULL, labels, NULL, THEME_SORT_COUNT, sort, NULL,
+                                                 NULL, false);
+            if (picked >= 0 && picked != sort)
+            {
+                sort = picked;
+                reorder = true;
+            }
+            ResyncUiInput();
+            continue;
+        }
+        else if ((input.pressed & XINPUT_GAMEPAD_X) && onStore && storeCount > 0)
+        {
+            // Every tag the store's themes have, the most used first.
+            static char tags[64][28];
+            int uses[64];
+            int tagCount = 0;
+            for (int i = 0; i < storeCount; ++i)
+                for (int k = 0; k < store[i].tagCount; ++k)
+                {
+                    int j = 0;
+                    while (j < tagCount && strcmp(tags[j], store[i].tags[k]) != 0)
+                        ++j;
+                    if (j == tagCount && tagCount < 64)
+                    {
+                        strcpy(tags[tagCount], store[i].tags[k]);
+                        uses[tagCount++] = 0;
+                    }
+                    if (j < tagCount)
+                        uses[j]++;
+                }
+            for (int a = 1; a < tagCount; ++a)
+                for (int b = a; b > 0 && uses[b] > uses[b - 1]; --b)
+                {
+                    char t[28];
+                    strcpy(t, tags[b]);
+                    strcpy(tags[b], tags[b - 1]);
+                    strcpy(tags[b - 1], t);
+                    const int u = uses[b];
+                    uses[b] = uses[b - 1];
+                    uses[b - 1] = u;
+                }
+            const char *labels[65];
+            labels[0] = Tr(STR_STORE_ALL);
+            int current = 0;
+            for (int i = 0; i < tagCount; ++i)
+            {
+                labels[i + 1] = tags[i];
+                if (strcmp(tags[i], tag) == 0)
+                    current = i + 1;
+            }
+            const int picked =
+                ShowAlertListExUI(Tr(STR_FILTER), NULL, labels, NULL, tagCount + 1, current, NULL, NULL, false);
+            if (picked >= 0 && picked != current)
+            {
+                _snprintf(tag, sizeof(tag), "%s", picked == 0 ? "" : tags[picked - 1]);
+                tag[sizeof(tag) - 1] = '\0';
+                reorder = true;
             }
             ResyncUiInput();
             continue;
@@ -8327,49 +8727,153 @@ static void PickTheme()
             continue;
         }
 
-        // The preview: at once the first time, then once the focus rests.
-        if (selected != shownPreview && (shownPreview == -2 || GetTickCount() - settledSince > 180))
+        // The preview: at once the first time, then once the focus rests. A
+        // store theme's comes down first, so it's asked for until it's here.
+        if (shownPreview[0] == '\x01' || GetTickCount() - settledSince > 180)
         {
-            UiSetThemePreview(focusOk ? themes[selected].preview : "");
-            shownPreview = selected;
-        }
-
-        char byLine[128] = "";
-        if (focusOk)
-        {
-            const ThemeEntry &t = themes[selected];
-            if (t.author[0] != '\0' && t.version[0] != '\0' && !IsBuiltInTheme(t))
+            char path[220] = "";
+            if (st != NULL)
             {
-                char version[48];
-                TrFormat(version, sizeof(version), STR_HOMEBREW_VERSION, t.version);
-                _snprintf(byLine, sizeof(byLine), "%s  \xC2\xB7  %s", t.author, version);
+                if (!ThemeStorePreview(*st, path, sizeof(path)))
+                    path[0] = '\0';
             }
-            else
-                _snprintf(byLine, sizeof(byLine), "%s", t.author);
-            byLine[sizeof(byLine) - 1] = '\0';
+            else if (!onStore && focusOk)
+                _snprintf(path, sizeof(path), "%s", themes[selected].preview);
+            path[sizeof(path) - 1] = '\0';
+            if (strcmp(path, shownPreview) != 0)
+            {
+                UiSetThemePreview(path);
+                strcpy(shownPreview, path);
+            }
         }
 
-        UiHint hints[3];
+        // The focused theme's lines.
+        char byLine[200] = "", tagsLine[300] = "", note[200] = "", subtitle[96] = "";
+        const char *description = "";
+        const char *badge = NULL;
+        if (onStore)
+        {
+            for (int i = 0; i < rows; ++i)
+            {
+                names[i] = store[storeOrder[i]].name;
+                authors[i] = store[storeOrder[i]].author;
+            }
+            if (tag[0] != '\0')
+                _snprintf(subtitle, sizeof(subtitle), "%s  \xC2\xB7  %s", ThemeSortName(sort), tag);
+            else
+                _snprintf(subtitle, sizeof(subtitle), "%s", ThemeSortName(sort));
+            subtitle[sizeof(subtitle) - 1] = '\0';
+            if (st != NULL)
+            {
+                char version[48], size[32] = "", downloads[48];
+                TrFormat(version, sizeof(version), STR_HOMEBREW_VERSION, st->version);
+                FormatBytes(st->size, size, sizeof(size));
+                if (st->downloads == 1)
+                    _snprintf(downloads, sizeof(downloads), "%s", Tr(STR_THEME_DOWNLOAD_ONE));
+                else
+                {
+                    char n[16];
+                    _snprintf(n, sizeof(n), "%ld", st->downloads);
+                    n[sizeof(n) - 1] = '\0';
+                    TrFormat(downloads, sizeof(downloads), STR_THEME_DOWNLOADS, n);
+                }
+                _snprintf(byLine, sizeof(byLine), "%s  \xC2\xB7  %s  \xC2\xB7  %s  \xC2\xB7  %s", st->author, version,
+                          size, downloads);
+                byLine[sizeof(byLine) - 1] = '\0';
+                description = st->description;
+                for (int i = 0; i < st->tagCount; ++i)
+                {
+                    if (i > 0)
+                        strncat(tagsLine, "  \xC2\xB7  ", sizeof(tagsLine) - strlen(tagsLine) - 1);
+                    strncat(tagsLine, st->tags[i], sizeof(tagsLine) - strlen(tagsLine) - 1);
+                }
+                if (needsApp)
+                    TrFormat(note, sizeof(note), STR_THEME_NEEDS_APP, st->minApp);
+                badge = storeUpdate ? Tr(STR_UPDATE) : (installedAt >= 0 ? Tr(STR_INSTALLED) : NULL);
+            }
+        }
+        else
+        {
+            for (int i = 0; i < count; ++i)
+            {
+                names[i] = themes[i].name;
+                authors[i] = themes[i].author;
+            }
+            if (focusOk)
+            {
+                const ThemeEntry &t = themes[selected];
+                if (t.author[0] != '\0' && t.version[0] != '\0' && !IsBuiltInTheme(t))
+                {
+                    char version[48];
+                    TrFormat(version, sizeof(version), STR_HOMEBREW_VERSION, t.version);
+                    _snprintf(byLine, sizeof(byLine), "%s  \xC2\xB7  %s", t.author, version);
+                }
+                else
+                    _snprintf(byLine, sizeof(byLine), "%s", t.author);
+                byLine[sizeof(byLine) - 1] = '\0';
+                description = t.description;
+                if (t.format > THEME_FORMAT || t.newerApp)
+                    _snprintf(note, sizeof(note), "%s", Tr(STR_THEME_NEWER));
+            }
+        }
+
+        UiHint hints[5];
         int hintCount = 0;
-        hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_THEME_USE), NULL);
-        if (canDelete)
-            hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_THEME_DELETE), NULL);
+        if (!onStore)
+        {
+            hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_THEME_USE), NULL);
+            if (canDelete)
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_THEME_DELETE), NULL);
+        }
+        else
+        {
+            if (st != NULL && !needsApp)
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_A,
+                                    TrW(storeUpdate ? STR_UPDATE : installedAt >= 0 ? STR_THEME_USE : STR_TRAINER_DOWNLOAD),
+                                    NULL);
+            else if (storeState == THEME_STORE_FAILED)
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_TRY_AGAIN), NULL);
+            if (storeCount > 0)
+            {
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_THEME_SORT), NULL);
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_FILTER), NULL);
+            }
+        }
+        hintCount = AddHint(hints, hintCount, UI_BUTTON_LBRB, TrW(onStore ? STR_INSTALLED : STR_NAV_STORE), NULL);
         hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_BUTTON_BACK), NULL);
 
+        static const char *tabNames[TAB_COUNT];
+        tabNames[TAB_INSTALLED] = Tr(STR_INSTALLED);
+        tabNames[TAB_STORE] = Tr(STR_NAV_STORE);
+
         ThemePageView view;
+        memset(&view, 0, sizeof(view));
         view.title = Tr(STR_THEMES);
         view.names = names;
         view.authors = authors;
-        view.count = count;
-        view.selected = selected;
-        view.scroll = scroll;
-        view.inUse = inUse;
+        view.count = rows;
+        view.selected = focus;
+        view.scroll = onStore ? storeScroll : scroll;
+        view.inUse = onStore ? -1 : inUse;
         view.byLine = byLine;
-        view.description = focusOk ? themes[selected].description : "";
-        view.note = focusOk && (themes[selected].format > THEME_FORMAT || themes[selected].newerApp) ? Tr(STR_THEME_NEWER) : "";
+        view.description = description;
+        view.note = note;
         view.inUseLabel = Tr(STR_THEME_IN_USE_BADGE);
+        view.tabs = tabNames;
+        view.tabCount = TAB_COUNT;
+        view.tab = tab;
+        view.subtitle = onStore && storeCount > 0 ? subtitle : NULL;
+        view.badge = badge;
+        view.tagsLine = tagsLine;
+        if (onStore)
+            view.emptyText = storeState == THEME_STORE_LOADING  ? Tr(STR_THEME_STORE_LOADING)
+                           : storeState == THEME_STORE_FAILED ? Tr(STR_THEME_STORE_FAILED)
+                                                              : Tr(STR_THEME_STORE_EMPTY);
         RenderThemePageFrame(view, hints, hintCount);
-        scroll = view.scroll;
+        if (onStore)
+            storeScroll = view.scroll;
+        else
+            scroll = view.scroll;
         PaceFrame();
     }
     ResyncUiInput();

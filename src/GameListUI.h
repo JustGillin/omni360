@@ -648,6 +648,15 @@ struct ThemePageView
     const char *description; // its description, or ""
     const char *note;        // a line under it (a newer format), or ""
     const char *inUseLabel;  // "In use"
+
+    // Installed and Store: chips over the list, `tab` filled. tabCount 0 for none.
+    const char *const *tabs;
+    int tabCount;
+    int tab;
+    const char *subtitle;     // beside the title - the Store's sort and filter - or NULL
+    const char *badge;        // the pill on the preview in place of "In use" ("Installed", "Update"), or NULL
+    const char *tagsLine;     // under the description - the Store's tags - or NULL
+    const char *emptyText;    // what an empty list says; NULL for the Themes page's help
 };
 // The focused theme's preview picture: its path, decoded and kept (the last
 // few are), or "" for none - a plain card with the name then.
