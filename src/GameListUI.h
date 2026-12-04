@@ -93,6 +93,7 @@ enum UiCarouselStyle
     UI_CAROUSEL_DEFAULT,
     UI_CAROUSEL_NXE,
     UI_CAROUSEL_COVERFLOW,
+    UI_CAROUSEL_RECENT, // a flat row along the foot, the focus moving along it - Home's old recent games
     UI_CAROUSEL_STYLE_COUNT
 };
 
@@ -137,9 +138,13 @@ struct UiCarouselLook
     int focusColor;    // the ring's and glow's colour: 0 white, 1 the theme's accent
     float corners;     // how round the flat tiles' corners are, 0-30 (the theme's are 6)
     int scroll;        // how quickly it glides: 0 slow, 1 normal, 2 fast, 3 at once
+    // 0: the row slides, the focus staying where Focus position puts it. 1:
+    // the games stay put and the focus moves along them, the row sliding
+    // only to keep it on the screen; Focus position is then where the row
+    // starts, and there's no focus gap or peek.
+    int moving;
 
-    // What Home's games are drawn as - here and in Home's row of recent games;
-    // Games + Apps keeps its own. Art 0 the box cover, 1 the game's wallpaper
+    // What Home's games are drawn as; Games + Apps keeps its own. Art 0 the box cover, 1 the game's wallpaper
     // (a card, with its logo). With the cover: banner 0 hidden, 1 down the
     // left as the cover has it, 2 across the top as the case has it; spine,
     // a 3D case rather than a flat cover.
@@ -887,6 +892,19 @@ struct HomeRecentView
     int coverCount;
 
     bool app; // an app, homebrew or emulator: titleId is its cover's key, and it has no wallpaper
+
+    // The carousel with nothing in it: one stand-in tile, drawn in the
+    // carousel's own look - a panel with `icon` (a NavIconId) on it, named
+    // "No titles found", counted as 0 of 0. HOME_EMPTY_* says why, for what
+    // main.cpp's buttons on it do.
+    int empty;
+    int icon;
+};
+enum HomeEmptyKind
+{
+    HOME_EMPTY_NONE,
+    HOME_EMPTY_LIBRARY, // no games at all: A the Store, X the library folders
+    HOME_EMPTY_FILTER,  // games, but none the carousel's Show picks: A its options
 };
 
 // One button in the nav row. page is what main.cpp does with it when A is
@@ -929,15 +947,11 @@ struct HomePageView
     int navCount;
     int navFocus;
 
-    // The row: main.cpp's array. HOME_RECENTS_MAX of them for the recent
-    // games; as a carousel, every game (and app) in the library, the list
-    // endless - right from the last is the first - and the focused one much
-    // larger, pushing the rest aside as the row glides.
+    // The carousel: main.cpp's array - the disc, then the games (and apps)
+    // its Show, Order and Limit pick.
     HomeRecentView *recents;
     int recentCount;
     int recentFocus;
-    int recentScroll; // the first tile shown; the Render call moves it
-    bool carousel;
     bool carouselStops; // stops at its first and last game: nothing drawn past them
 
     int focus; // HOME_FOCUS_*

@@ -1802,6 +1802,20 @@ void UiCarouselPreset(int style, UiCarouselLook *look)
         l.reflection = 25.0f;
         l.name = UI_CAROUSEL_NAME_BELOW;
     }
+    else if (style == UI_CAROUSEL_RECENT)
+    {
+        // Home's old row of recent games: flat tiles along the foot from the
+        // left, the focus moving along them and growing a quarter over its
+        // neighbours from its middle. main.cpp's preset adds the browsing:
+        // played lately first, eight of them, stopping at the ends.
+        l.size = 16.0f;
+        l.focusSize = 125.0f;
+        l.align = 50.0f;
+        l.spacing = 14.0f;
+        l.name = UI_CAROUSEL_NAME_TILE;
+        l.count = false;
+        l.moving = 1;
+    }
     else
     {
         // The focused game much larger at the left, the rest in a row after
@@ -9842,7 +9856,7 @@ static HomeWallpapers HomeWallpaper(const HomePageView &view, int focus, unsigne
         for (int n = -1; n <= 1; n += 2)
         {
             int i = focus + n;
-            if (view.carousel && view.recentCount > 0)
+            if (view.recentCount > 0)
                 i = (i + view.recentCount) % view.recentCount; // the list goes round
             if (i < 0 || i >= view.recentCount || view.recents[i].app)
                 continue;
@@ -10768,6 +10782,18 @@ static void DrawHomeTileArt(const HomeRecentView &tile, float x, float y, float 
         return;
     }
 
+    // The carousel's stand-in when it has nothing to show: a panel, its icon
+    // in the room the name band leaves.
+    if (tile.empty)
+    {
+        FillRoundGradient(x, y, s, h, g_M.radius, MixColor(COL_SURFACE_HI, 0xFFFFFFFF, 0.06f), COL_SURFACE, true);
+        StrokeRound(x, y, s, h, g_M.radius, S(1.5f), WithAlpha(COL_TEXT, 0.18f));
+        const float bandH = LineHeight(0.8f) * 1.2f + S(18.0f);
+        const float size = (h - bandH < s ? h - bandH : s) * 0.5f;
+        DrawNavIcon(tile.icon, x + s * 0.5f, y + (h - bandH) * 0.5f + S(4.0f), size, WithAlpha(COL_TEXT, 0.75f));
+        return;
+    }
+
     D3DTexture *cover = BoxArtFor(tile.titleId);
     // An app with no cover: its first letter on a colour of its own, as the
     // Apps page has it - DrawHomeTileLetter puts the letter on.
@@ -11114,9 +11140,9 @@ static const char *HomeNameText(const HomePageView &view, char *count, size_t co
     if (HomeOpt(UI_OPT_NAME_COUNT))
     {
         char at[16], of[16];
-        _snprintf(at, sizeof(at), "%d", view.recentFocus + 1);
+        _snprintf(at, sizeof(at), "%d", tile.empty ? 0 : view.recentFocus + 1);
         at[sizeof(at) - 1] = '\0';
-        _snprintf(of, sizeof(of), "%d", view.recentCount);
+        _snprintf(of, sizeof(of), "%d", tile.empty ? 0 : view.recentCount);
         of[sizeof(of) - 1] = '\0';
         TrFormat(count, countSize, STR_COUNTER_OF, at, of);
     }
@@ -13483,6 +13509,20 @@ static float g_carouselTarget = 0.0f; // where it's going
 static float g_carouselVel = 0.0f;    // with Bounce: how fast it's moving, steps a millisecond
 static int g_carouselFocus = -1, g_carouselCount = -1;
 static DWORD g_carouselTick = 0;
+static float g_carouselDt = 0.0f;     // this frame's milliseconds, for the anchor's glide
+// With the focus moving (UiCarouselLook::moving): the game at Focus
+// position, as an index - the row slides only to keep the focus on screen.
+static float g_anchorPos = 0.0f, g_anchorTarget = 0.0f;
+static bool g_anchorReset = true;
+
+// Whether the carousel's position runs from the first game to the last,
+// never round: stopping at its ends, or with the focus moving - whose row
+// slides back to the start when the D-pad wraps, rather than showing a game
+// twice.
+static bool CarouselNoLaps(const HomePageView &view)
+{
+    return view.carouselStops || g_look.moving == 1;
+}
 
 static int WrapIndex(int i, int n)
 {
@@ -13502,21 +13542,24 @@ static void StepCarousel(const HomePageView &view)
         g_carouselPos = g_carouselTarget = (float)view.recentFocus;
         g_carouselVel = 0.0f;
         g_carouselTick = now;
+        g_carouselDt = 0.0f;
+        g_anchorReset = true;
         return;
     }
+    const bool noLaps = CarouselNoLaps(view);
     if (view.recentFocus != g_carouselFocus)
     {
         int d = view.recentFocus - g_carouselFocus;
         // The short way round - unless it stops at its ends, when there's
         // only the one way.
-        if (!view.carouselStops && d > n / 2)
+        if (!noLaps && d > n / 2)
             d -= n;
-        else if (!view.carouselStops && d < -n / 2)
+        else if (!noLaps && d < -n / 2)
             d += n;
         g_carouselTarget += (float)d;
         g_carouselFocus = view.recentFocus;
     }
-    if (view.carouselStops)
+    if (noLaps)
     {
         // Laps gone round while it was endless, taken off, so where it is
         // is the game's own place in the list.
@@ -13531,6 +13574,7 @@ static void StepCarousel(const HomePageView &view)
     g_carouselTick = now;
     if (dt > 100.0f)
         dt = 100.0f; // a frame that took long - a page switch - doesn't jump
+    g_carouselDt = dt;
     static const float kEase[4] = { CAROUSEL_EASE_MS * 2.0f, CAROUSEL_EASE_MS, CAROUSEL_EASE_MS * 0.5f, 0.0f };
     const float ease = kEase[g_look.scroll < 0 || g_look.scroll > 3 ? 1 : g_look.scroll];
     if (g_look.bounce > 0.5f && ease > 0.0f)
@@ -13651,6 +13695,107 @@ struct CarouselPose
     float x, y, z, size, turn, dark;
 };
 
+static void CarouselFrontRect(const CarouselGame &g, float *x, float *y, float *w, float *h);
+
+// With the focus moving: a game slot steps from the anchor (the spot Focus
+// position puts the row's start at) and d games from the focus. The games
+// keep their places; the focus grows where it is, turns square on, and the
+// rest turn towards it and darken with distance from it.
+static void PlaceMovingGame(CarouselGame &g, float slot, float d, float stepAlong, float dep, float grow, bool down)
+{
+    const UiCarouselLook &l = g_look;
+    const float along = slot * stepAlong;
+    const float a = fabsf(d);
+    const float f = a < 1.0f ? 1.0f - SmoothStep(a) : 0.0f; // 1 at the focus, 0 a game away
+    g.d = d;
+    g.x = down ? 0.0f : along * cosf(dep);
+    g.z = -along * sinf(dep);
+    g.size = 1.0f + (grow - 1.0f) * f;
+    g.turn = down ? 0.0f : (d < 0.0f ? 1.0f : -1.0f) * l.rotation * (1.0f - f);
+    g.dark = l.fade / 100.0f * (1.0f - powf(0.8f, a));
+    if (down)
+    {
+        g.py = -grow * 0.5f + along * cosf(dep) + g.size * 0.5f;
+        g.x += (grow - g.size) * g_sceneW * 0.5f * (l.align / 50.0f - 1.0f);
+    }
+    else
+        g.py = -(grow - g.size) * (1.0f - l.align / 100.0f);
+}
+
+// Whether a game at its plain size, a slot from the anchor, is all on the
+// screen - inside the side margins across, or Home's room down.
+static bool MovingSlotFits(float slot, float stepAlong, float dep, float grow, bool down)
+{
+    CarouselGame g;
+    memset(&g, 0, sizeof(g));
+    PlaceMovingGame(g, slot, slot < 0.0f ? -2.0f : 2.0f, stepAlong, dep, grow, down);
+    float x, y, w, h;
+    CarouselFrontRect(g, &x, &y, &w, &h);
+    if (down)
+        return y >= g_homeRoomTop - 0.5f && y + h <= g_homeRoomBottom + 0.5f;
+    return x >= HomeSideX() - 0.5f && x + w <= g_M.screenW - HomeSideX() + 0.5f;
+}
+
+static void LayOutMovingFocus(const HomePageView &view, float wide, float dep, float grow, bool down)
+{
+    const UiCarouselLook &l = g_look;
+    const int n = view.recentCount;
+    float stepAlong = down ? 1.0f + l.spacing / 100.0f : wide + g_sceneW * l.spacing / 100.0f;
+    if (stepAlong < 0.05f)
+        stepAlong = 0.05f;
+
+    // How many games fit after the anchor, and before it.
+    int fit[2] = { 0, 0 };
+    for (int side = 0; side < 2; ++side)
+        while (fit[side] < CAROUSEL_MOST &&
+               MovingSlotFits((side == 0 ? -1.0f : 1.0f) * (float)(fit[side] + 1), stepAlong, dep, grow, down))
+            ++fit[side];
+
+    // The anchor: moved only as far as keeps the focus among the games that
+    // fit, and never past the first or last game - with fewer games than
+    // fit, the row sits at Focus position's end of the screen (or middle).
+    float t = g_anchorTarget;
+    const float focus = g_carouselTarget;
+    if (focus - t > (float)fit[1])
+        t = focus - (float)fit[1];
+    if (t - focus > (float)fit[0])
+        t = focus + (float)fit[0];
+    const float lo = (float)fit[0], hi = (float)(n - 1 - fit[1]);
+    if (lo <= hi)
+        t = t < lo ? lo : (t > hi ? hi : t);
+    else
+        t = l.focusAt == UI_CAROUSEL_AT_LEFT ? 0.0f
+          : l.focusAt == UI_CAROUSEL_AT_RIGHT ? (float)(n - 1) : (float)(n - 1) * 0.5f;
+    g_anchorTarget = t;
+    static const float kEase[4] = { CAROUSEL_EASE_MS * 2.0f, CAROUSEL_EASE_MS, CAROUSEL_EASE_MS * 0.5f, 0.0f };
+    const float ease = kEase[l.scroll < 0 || l.scroll > 3 ? 1 : l.scroll];
+    if (g_anchorReset || ease <= 0.0f)
+        g_anchorPos = t;
+    else
+        g_anchorPos += (t - g_anchorPos) * (1.0f - expf(-g_carouselDt / ease));
+    if (fabsf(t - g_anchorPos) < 0.002f)
+        g_anchorPos = t;
+    g_anchorReset = false;
+
+    // Every game from one before the first that fits to one after the last.
+    int first = (int)floorf(g_anchorPos) - fit[0] - 1, last = (int)ceilf(g_anchorPos) + fit[1] + 1;
+    if (first < 0)
+        first = 0;
+    if (last > n - 1)
+        last = n - 1;
+    for (int j = first; j <= last && g_sceneCount < CAROUSEL_MAX_DRAW; ++j)
+    {
+        CarouselGame &g = g_scene[g_sceneCount++];
+        g.item = j;
+        PlaceMovingGame(g, (float)j - g_anchorPos, (float)j - g_carouselPos, stepAlong, dep, grow, down);
+        // A negative depth brings the row towards the camera: a game about
+        // to reach it is left out, rather than filling the screen.
+        const float reach = g.size * (g_sceneW > 1.0f ? g_sceneW : 1.0f) * 0.5f + 0.5f;
+        if (g.z > 0.0f && g.z > g_sceneEye - reach)
+            --g_sceneCount;
+    }
+}
+
 static void LayOutCarouselScene(const HomePageView &view, const HomeLayout &L)
 {
     g_sceneCount = 0;
@@ -13729,7 +13874,18 @@ static void LayOutCarouselScene(const HomePageView &view, const HomeLayout &L)
     // A column is seen level with the focus's middle, so it runs back the
     // same way up and down.
     g_sceneEyeY = down ? 0.5f - grow * 0.5f : 0.5f - grow * 0.7f;
-    g_sceneCamX = -(g_focusX + g_focusW * 0.5f - g_M.screenW * 0.5f) / g_scenePx;
+    // The spot's middle across. With the focus moving, the spot is the row's
+    // start, which a game at its plain size fills - the focus grows past it.
+    float spotMid = g_focusX + g_focusW * 0.5f;
+    if (l.moving == 1 && !down)
+    {
+        const float shift = (g_focusW - g_scenePx * g_sceneW) * 0.5f;
+        if (l.focusAt == UI_CAROUSEL_AT_LEFT)
+            spotMid -= shift;
+        else if (l.focusAt == UI_CAROUSEL_AT_RIGHT)
+            spotMid += shift;
+    }
+    g_sceneCamX = -(spotMid - g_M.screenW * 0.5f) / g_scenePx;
     g_sceneOy = g_focusY + g_focusH - (0.5f - g_sceneEyeY) * g_scenePx;
 
     // Each side: a row along the floor, `depth` back from straight across;
@@ -13792,10 +13948,13 @@ static void LayOutCarouselScene(const HomePageView &view, const HomeLayout &L)
         }
     }
 
+    if (l.moving == 1)
+        LayOutMovingFocus(view, wide, dep, grow, down);
+
     // Each game once, however few, nearest the focus first.
     const int k0 = (int)floorf(g_carouselPos);
     const float frac = g_carouselPos - (float)k0;
-    for (int step = 0; g_sceneCount < n && g_sceneCount < CAROUSEL_MAX_DRAW && step < CAROUSEL_MOST * 2 + 4; ++step)
+    for (int step = 0; l.moving != 1 && g_sceneCount < n && g_sceneCount < CAROUSEL_MAX_DRAW && step < CAROUSEL_MOST * 2 + 4; ++step)
     {
         // 0, 1, -1, 2, -2... from the one at or just past the spot.
         const int j = (step % 2 == 0) ? -(step / 2) : (step + 1) / 2;
@@ -13828,6 +13987,14 @@ static void LayOutCarouselScene(const HomePageView &view, const HomeLayout &L)
         g.size = p0.size + (p1.size - p0.size) * t;
         g.turn = p0.turn + (p1.turn - p0.turn) * t;
         g.dark = p0.dark + (p1.dark - p0.dark) * t;
+        // A negative depth brings the row towards the camera: a game about
+        // to reach it is left out, rather than filling the screen.
+        const float reach = g.size * (g_sceneW > 1.0f ? g_sceneW : 1.0f) * 0.5f + 0.5f;
+        if (g.z > 0.0f && g.z > g_sceneEye - reach)
+        {
+            --g_sceneCount;
+            continue;
+        }
         if (down)
         {
             // Its middle where the pose says; lined up across with the
@@ -13884,6 +14051,25 @@ static void LayOutCarouselScene(const HomePageView &view, const HomeLayout &L)
             --k;
         }
         g_scene[k + 1] = c;
+    }
+
+    // With the focus moving, the name and count go with the focused game,
+    // wherever along the row it is.
+    if (l.moving == 1)
+    {
+        int best = -1;
+        for (int i = 0; i < g_sceneCount; ++i)
+            if (best < 0 || fabsf(g_scene[i].d) < fabsf(g_scene[best].d))
+                best = i;
+        if (best >= 0)
+        {
+            float x, y, w, h;
+            CarouselFrontRect(g_scene[best], &x, &y, &w, &h);
+            if (down)
+                g_focusY = y + (h - g_focusH) * 0.5f;
+            else
+                g_focusX = x + (w - g_focusW) * 0.5f;
+        }
     }
 }
 
@@ -13970,6 +14156,8 @@ static void DrawFlatGame(const HomeRecentView &tile, const BoxView &b, D3DCOLOR 
     D3DCOLOR fill = COL_SURFACE_HI;
     if (tile.favourites)
         fill = 0xFF2A2F2A;
+    else if (tile.empty)
+        fill = COL_SURFACE_HI;
     else
     {
         D3DTexture *cover = BoxArtFor(tile.titleId);
@@ -14015,14 +14203,6 @@ static void DrawFlatGame(const HomeRecentView &tile, const BoxView &b, D3DCOLOR 
     const float fade = texture != NULL ? ArtFade(texture) : 0.0f;
     if (fade < 1.0f)
         DrawFlatPatch(b, NULL, -halfW, halfW, -0.5f, 0.5f, 0.0f, 1.0f, 0.0f, 1.0f, MulColor(fill, shade), gA, gB);
-        // A negative depth brings the row towards the camera: a game about
-        // to reach it is left out, rather than filling the screen.
-        const float reach = g.size * (g_sceneW > 1.0f ? g_sceneW : 1.0f) * 0.5f + 0.5f;
-        if (g.z > 0.0f && g.z > g_sceneEye - reach)
-        {
-            --g_sceneCount;
-            continue;
-        }
     if (fade > 0.0f)
         DrawFlatPatch(b, texture, -halfW, halfW, -0.5f, 0.5f, u0, u1, v0, v1, WithAlpha(shade, fade), gA, gB);
 }
@@ -14064,7 +14244,7 @@ static int FindSpineStrip(unsigned long key)
 
 static bool SpineLabelFor(const HomeRecentView &tile, SpineLabel *out)
 {
-    if (g_spineAtlas == NULL || tile.name == NULL || tile.favourites)
+    if (g_spineAtlas == NULL || tile.name == NULL || tile.favourites || tile.empty)
         return false;
     const int i = FindSpineStrip(SpineKey(tile));
     if (i < 0 || !g_spineStrips[i].ready)
@@ -14102,7 +14282,7 @@ static void BakeSpineLabels(const HomePageView &view)
         if (g_scene[i].item < 0 || g_scene[i].item >= view.recentCount)
             continue;
         const HomeRecentView &tile = view.recents[g_scene[i].item];
-        if (tile.name == NULL || tile.name[0] == '\0' || tile.favourites)
+        if (tile.name == NULL || tile.name[0] == '\0' || tile.favourites || tile.empty)
             continue;
         const unsigned long key = SpineKey(tile);
         const int found = FindSpineStrip(key);
@@ -14268,7 +14448,7 @@ static void DrawCarouselQuads(const HomePageView &view, bool recentsFocused, boo
         {
             const CarouselGame &g = g_scene[i];
             const HomeRecentView &tile = view.recents[g.item];
-            if (tile.favourites || (tile.app && BoxArtFor(tile.titleId) == NULL))
+            if (tile.favourites || tile.empty || (tile.app && BoxArtFor(tile.titleId) == NULL))
                 continue; // a letter or a mosaic has nothing worth mirroring
             BoxView b;
             CarouselView(g, b, true);
@@ -14330,7 +14510,7 @@ static void DrawCarouselQuads(const HomePageView &view, bool recentsFocused, boo
             // the drive with no cover, or the favourites' mosaic - those
             // stay tiles, at the front's place.
             const bool cover = BoxArtFor(tile.titleId) != NULL;
-            if (g_tileStyle == UI_TILE_BOX && !tile.favourites && (cover || !tile.disc))
+            if (g_tileStyle == UI_TILE_BOX && !tile.favourites && !tile.empty && (cover || !tile.disc))
                 DrawCarouselCase(tile, b, GreyShade(g.dark));
             else if (g_tileStyle == UI_TILE_BOX)
             {
@@ -14429,9 +14609,9 @@ static void DrawCarouselText(const HomePageView &view)
     if (!g_look.count)
         return;
     char at[16], of[16], position[64];
-    _snprintf(at, sizeof(at), "%d", view.recentFocus + 1);
+    _snprintf(at, sizeof(at), "%d", focus.empty ? 0 : view.recentFocus + 1);
     at[sizeof(at) - 1] = '\0';
-    _snprintf(of, sizeof(of), "%d", view.recentCount);
+    _snprintf(of, sizeof(of), "%d", focus.empty ? 0 : view.recentCount);
     of[sizeof(of) - 1] = '\0';
     TrFormat(position, sizeof(position), STR_COUNTER_OF, at, of);
     TextMidOutline(g_carouselOverArt, x, countMid, 0.72f, COL_TEXT2, position, align, 0.0f, true);
@@ -15013,43 +15193,13 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
 
     const HomeLayout L = LayOutHome();
 
-    if (view.recentCount > HOME_RECENTS_MAX && !view.carousel) view.recentCount = HOME_RECENTS_MAX;
     if (view.recentFocus > view.recentCount - 1) view.recentFocus = view.recentCount - 1;
     if (view.recentFocus < 0) view.recentFocus = 0;
 
-    // The focused tile on screen, a tile at a time.
-    if (view.recentScroll > view.recentFocus)
-        view.recentScroll = view.recentFocus;
-    if (view.recentFocus >= view.recentScroll + L.across)
-        view.recentScroll = view.recentFocus - L.across + 1;
-    if (view.recentScroll > view.recentCount - L.across)
-        view.recentScroll = view.recentCount - L.across;
-    if (view.recentScroll < 0)
-        view.recentScroll = 0;
-
     const bool navFocused = (view.focus == HOME_FOCUS_NAV);
-    const int focusTile = view.recentCount > 0 ? view.recentFocus : -1;
     // Home without the games' row: none drawn, and nothing for the D-pad.
     const bool rowHidden = HomeLayoutNow().carouselHidden;
-
-    // The focused tile swells, eased over a few frames, and is drawn after
-    // its neighbours so it can grow over them - as the library's grid does,
-    // but much further: FocusGrowFor only gives the timing, and the size it
-    // eases to is this page's own.
     const bool recentsFocused = (view.focus == HOME_FOCUS_RECENTS);
-    const float growT =
-        (FocusGrowFor(view.recentFocus, recentsFocused && view.recentCount > 0) - 1.0f) / (FOCUS_GROW - 1.0f);
-    const float grow = 1.0f + growT * (HOME_FOCUS_GROW - 1.0f);
-    const int focusCol = (focusTile >= view.recentScroll && focusTile < view.recentScroll + L.across)
-                             ? focusTile - view.recentScroll
-                             : -1;
-    const bool growTile = recentsFocused && focusCol >= 0;
-    const float focusS = L.tile * grow, focusH = L.tileH * grow;
-    const float focusOX = HomeSideX() + focusCol * (L.tile + L.gap) - (focusS - L.tile) * 0.5f;
-    const float focusOY = L.rowY - (focusH - L.tileH) * 0.5f;
-
-    // Only the focused tile is named, in a band on it: the name no longer
-    // sits over the wallpaper, so the wallpaper needs far less shade.
 
     HomeNavRect nav[HOME_NAV_MAX];
     const int navCount = LayOutHomeNav(view, L.navH, nav);
@@ -15058,7 +15208,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     if (navFocus < 0) navFocus = 0;
 
     // Cases' spines need their names drawn before the frame is.
-    if (view.carousel && g_tileStyle == UI_TILE_BOX)
+    if (g_tileStyle == UI_TILE_BOX)
         BakeSpineLabels(view);
 
     BeginPageFrame();
@@ -15101,6 +15251,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
         if (view.tileFocus >= 0 && view.tileFocus < UI_HOME_TILES_MAX && !view.tiles[view.tileFocus].app &&
             !view.tiles[view.tileFocus].favourites)
             tileGame = view.tiles[view.tileFocus].titleId;
+        const int focusTile = view.recentCount > 0 ? view.recentFocus : -1;
         DrawHomeWallpaper(HomeWallpaper(view, rowHidden ? -1 : focusTile, tileGame));
     }
     DrawHomeEffects();
@@ -15118,7 +15269,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     DrawHomeFloor();
 
     g_gamesRowY = g_gamesRowH = g_gamesRowX = g_gamesRowW = 0.0f;
-    if (!rowHidden && view.carousel && view.recentCount > 0)
+    if (!rowHidden && view.recentCount > 0)
     {
         StepCarousel(view);
         LayOutCarouselScene(view, L);
@@ -15134,49 +15285,9 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
             g_gamesRowW = g_focusW;
         }
     }
-    else if (!rowHidden && view.recentCount > 0)
-    {
-        g_gamesRowY = L.rowY;
-        g_gamesRowH = L.tileH;
-    }
-    for (int i = 0; !rowHidden && !view.carousel && i < L.across; ++i)
-    {
-        const int item = view.recentScroll + i;
-        if (item >= view.recentCount)
-            break;
-        if (growTile && item == focusTile)
-            continue; // after the rest, so it can grow over its neighbours
 
-        const float x = HomeSideX() + i * (L.tile + L.gap);
-
-        DrawHomeTileArt(view.recents[item], x, L.rowY, L.tile, L.tileH);
-        // Wide's wallpapers don't always say which game: each carries its name.
-        if (TilesNamed())
-            DrawHomeTileBand(view.recents[item], x, L.rowY, L.tile, L.tileH, false);
-
-        // Where focus lands when the nav row gives it back.
-        if (item == focusTile)
-            StrokeRound(x - S(4.0f), L.rowY - S(4.0f), L.tile + S(8.0f), L.tileH + S(8.0f),
-                        g_M.radius > 0.0f ? g_M.radius + S(4.0f) : 0.0f, S(2.0f), COL_REMEMBERED);
-    }
-
-    if (growTile && !view.carousel && !rowHidden)
-    {
-        ShadowRound(focusOX, focusOY + S(10.0f), focusS, focusH, g_M.radius, S(26.0f), COL_SHADOW);
-        DrawHomeTileArt(view.recents[focusTile], focusOX, focusOY, focusS, focusH, BOX_TURN * (1.0f - growT));
-        DrawHomeTileBand(view.recents[focusTile], focusOX, focusOY, focusS, focusH, false);
-        FocusRing(focusOX, focusOY, focusS, focusH, g_M.radius);
-    }
-
-    if (view.recentCount == 0 && !rowHidden)
-    {
-        FillRound(g_M.safeX, L.rowY, g_M.screenW - g_M.safeX * 2.0f, L.tileH, g_M.radius,
-                  plainLight ? COL_SURFACE : 0x8C000000);
-    }
 
     DrawBusyShapes(); // the hints float over the page: EndFrame
-    if (showToast)
-        DrawToastQuads();
     DrawHomeWidgetQuads(view, L, nav, navCount, navFocused, navFocus, plainLight, showToast);
     // The tiles, the focused one last so it's over its neighbours.
     for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
@@ -15190,48 +15301,14 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     // --- Pass 2: all text, one Begin/End ---
     g_UiFont.Begin();
 
-    if (showToast)
-        DrawToastText();
     DrawHomeWidgetText(view, L, nav, navCount, navFocused, navFocus, plainLight, showToast);
     for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
         if (g_homeTileBoxes[t].shown)
             DrawHomeTileText(view, t, t == view.tileFocus && !g_homeEdit);
 
     // The focused tile's name, on its band - and in Wide, every tile's.
-    if (rowHidden)
-        ;
-    else if (view.carousel)
+    if (!rowHidden && view.recentCount > 0)
         DrawCarouselText(view);
-    else if (TilesNamed())
-    {
-        const float bandH = LineHeight(0.8f) * 1.2f + S(18.0f);
-        for (int i = 0; i < L.across; ++i)
-        {
-            const int item = view.recentScroll + i;
-            if (item >= view.recentCount)
-                break;
-            if (growTile && item == focusTile)
-                continue;
-            const HomeRecentView &tile = view.recents[item];
-            const char *name = tile.favourites ? Tr(STR_NAV_FAVOURITES) : tile.name;
-            const float x = g_M.safeX + i * (L.tile + L.gap);
-            if (name != NULL && (tile.favourites || tile.app || !CardHasLogo(tile.titleId)))
-                TextMid(x + S(10.0f), L.rowY + L.tileH - bandH * 0.5f + S(4.0f), 0.72f, COL_ON_IMAGE2, name,
-                        ATGFONT_TRUNCATED, L.tile - S(20.0f));
-        }
-    }
-    if (growTile && !view.carousel && !rowHidden)
-        DrawHomeTileBand(view.recents[focusTile], focusOX, focusOY, focusS, focusH, true);
-
-    if (view.recentCount == 0 && !rowHidden)
-    {
-        const float centerY = L.rowY + L.tileH * 0.5f;
-        if (view.emptyTitle != NULL)
-            TextMid(g_M.screenW * 0.5f, centerY - S(14.0f), 1.0f, COL_TEXT, view.emptyTitle, ATGFONT_CENTER_X, 0.0f,
-                    true);
-        if (view.emptyHint != NULL)
-            TextMid(g_M.screenW * 0.5f, centerY + S(18.0f), 0.8f, COL_DIM, view.emptyHint, ATGFONT_CENTER_X);
-    }
 
     DrawBusyText();
 
@@ -15240,6 +15317,19 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     g_UiFont.End();
 
     DrawHomeEdit();
+
+    // The popup last, in its own passes: widgets and tiles can sit in the
+    // top right, and their quads and text would otherwise cover it.
+    if (showToast)
+    {
+        ClearClip();
+        DrawToastQuads();
+        g_UiFont.Begin();
+        DrawToastText();
+        g_UiFont.SetBold(false);
+        g_UiFont.SetScaleFactors(1.0f, 1.0f);
+        g_UiFont.End();
+    }
     g_homeOverlaysDue = true; // the panel and the bar, over the hints: EndFrame
 
     EndFrame();
@@ -15316,19 +15406,6 @@ static bool StoreFocusRect(const StoreLayout &L, const StorePageView &view, int 
         StoreCollectionRect(L, cr, c, collShown[cr], x, y);
         *w = L.collW;
         *h = L.collH;
-    }
-
-    // The popup last, in its own passes: widgets and tiles can sit in the
-    // top right, and their quads and text would otherwise cover it.
-    if (showToast)
-    {
-        ClearClip();
-        DrawToastQuads();
-        g_UiFont.Begin();
-        DrawToastText();
-        g_UiFont.SetBold(false);
-        g_UiFont.SetScaleFactors(1.0f, 1.0f);
-        g_UiFont.End();
     }
     else
     {

@@ -598,26 +598,27 @@ static int TileStyleSetting()
 // changes it, not every frame.
 enum HomeView
 {
-    HOME_VIEW_RECENT,
     HOME_VIEW_GAMES,
     HOME_VIEW_ALL,
     HOME_VIEW_COUNT
 };
-static const char *const kHomeViewNames[HOME_VIEW_COUNT] = { "recent", "games", "all" };
-static int g_homeView = HOME_VIEW_RECENT;
+static const char *const kHomeViewNames[HOME_VIEW_COUNT] = { "games", "all" };
+static int g_homeView = HOME_VIEW_GAMES;
 
+// "recent" (or unset) was Home's old row of recent games: now the carousel's
+// Recent preset, which MigrateRecentHomeView puts in its place.
 static int HomeViewSetting()
 {
     char value[16];
-    GetSettingsPath(HOME_VIEW_KEY, "recent", value, sizeof(value));
+    GetSettingsPath(HOME_VIEW_KEY, "games", value, sizeof(value));
     for (int i = 0; i < HOME_VIEW_COUNT; ++i)
         if (_stricmp(value, kHomeViewNames[i]) == 0)
             return i;
-    return HOME_VIEW_RECENT;
+    return HOME_VIEW_GAMES;
 }
 
 // How Home's carousel looks, as UI_CAROUSEL_*.
-static const char *const kCarouselStyleNames[UI_CAROUSEL_STYLE_COUNT] = { "default", "nxe", "coverflow" };
+static const char *const kCarouselStyleNames[UI_CAROUSEL_STYLE_COUNT] = { "default", "nxe", "coverflow", "recent" };
 
 static int CarouselStyleSetting()
 {
@@ -711,7 +712,12 @@ static void ReadCarouselPercent(const char *key, float *value)
 static int g_carouselEnds = 0;    // 0 endless, 1 stops at the first and last
 static int g_carouselShow = 0;    // 0 all, then by platform: CAROUSEL_SHOW_*
 static int g_carouselOrder = 0;   // 0 A to Z, 1 played lately first, 2 added lately first
+static int g_carouselLimit = 0;   // 0 every game Show picks; 1-CAROUSEL_LIMIT_MOST, only the first that many
+// Show, Order or Limit changed: a different list, so the focus goes back to
+// its first game - not left where it was, or clamped to its last.
+static bool g_carouselRefocus = false;
 static bool g_carouselAttract = false;
+#define CAROUSEL_LIMIT_MOST 10
 enum
 {
     CAROUSEL_SHOW_ALL,
@@ -720,28 +726,37 @@ enum
     CAROUSEL_SHOW_ARCADE,
     CAROUSEL_SHOW_INDIE,
     CAROUSEL_SHOW_HOMEBREW,
+    CAROUSEL_SHOW_FAVOURITES,
     CAROUSEL_SHOW_COUNT
 };
 static const char *const kCarouselEndsKeys[2] = { "endless", "stop" };
 static const char *const kCarouselEndsNames[2] = { "Endless", "Stop at the ends" };
 static const char *const kCarouselShowKeys[CAROUSEL_SHOW_COUNT] = { "all", "360", "xbox", "arcade", "indie",
-                                                                    "homebrew" };
+                                                                    "homebrew", "favourites" };
 static const char *const kCarouselShowNames[CAROUSEL_SHOW_COUNT] = { "Everything", "Xbox 360", "Original Xbox",
-                                                                     "Arcade", "Indie games", "Homebrew" };
+                                                                     "Arcade", "Indie games", "Homebrew",
+                                                                     "Favourites" };
 static const char *const kCarouselOrderKeys[3] = { "a-z", "played", "added" };
 static const char *const kCarouselOrderNames[3] = { "A to Z", "Played lately", "Added lately" };
+static const char *const kCarouselMovingKeys[2] = { "row", "focus" };
+static const char *const kCarouselMovingNames[2] = { "Row slides", "Focus moves" };
 
 static void ReadCarouselChoice(const char *key, const char *const *words, int count, int *out);
+static void GetSettingsShort(const char *key, char *out, size_t outSize);
 static void ReadCarouselBrowsing()
 {
     static const char *const onOff[] = { "off", "on" };
-    g_carouselEnds = g_carouselShow = g_carouselOrder = 0;
+    g_carouselEnds = g_carouselShow = g_carouselOrder = g_carouselLimit = 0;
     int attract = 0;
     ReadCarouselChoice("carousel-ends: ", kCarouselEndsKeys, 2, &g_carouselEnds);
     ReadCarouselChoice("carousel-show: ", kCarouselShowKeys, CAROUSEL_SHOW_COUNT, &g_carouselShow);
     ReadCarouselChoice("carousel-order: ", kCarouselOrderKeys, 3, &g_carouselOrder);
     ReadCarouselChoice("carousel-attract: ", onOff, 2, &attract);
     g_carouselAttract = attract != 0;
+    char limit[16];
+    GetSettingsShort("carousel-limit: ", limit, sizeof(limit)); // "all", or a number
+    const int most = atoi(limit);
+    g_carouselLimit = most < 0 ? 0 : (most > CAROUSEL_LIMIT_MOST ? CAROUSEL_LIMIT_MOST : most);
 }
 
 static void ApplyCarouselLook()
@@ -790,6 +805,7 @@ static void ApplyCarouselLook()
         ReadCarouselChoice("carousel-focus-style: ", styles, 4, &look.focusStyle);
         ReadCarouselChoice("carousel-focus-colour: ", colors, 2, &look.focusColor);
         ReadCarouselChoice("carousel-scroll: ", speeds, 4, &look.scroll);
+        ReadCarouselChoice("carousel-moving: ", kCarouselMovingKeys, 2, &look.moving);
     }
     int peek = look.peek ? 1 : 0, count = look.count ? 1 : 0;
     ReadCarouselChoice("carousel-peek: ", onOff, 2, &peek);
@@ -5971,10 +5987,12 @@ enum TunerRow
     // Motion
     TUNER_SCROLL,
     TUNER_BOUNCE,
+    TUNER_MOVING,     // the row slides, or the focus moves along it
     // Browsing
     TUNER_ENDS,
     TUNER_SHOW,
     TUNER_ORDER,
+    TUNER_LIMIT,      // all of them, or only the first 1-10
     TUNER_ATTRACT,
     TUNER_SAVE,
     TUNER_ROW_COUNT
@@ -6004,7 +6022,7 @@ static const char *const kTunerAt[] = { "Left", "Centre", "Right" };
 static const char *const kTunerName[] = { "On the tile", "Above", "Below", "Hidden" };
 static const char *const kTunerNameDown[] = { "On the tile", "Beside, at its top", "Beside, at its foot", "Hidden" };
 static const char *const kTunerDirection[] = { "Across", "Down" };
-static const char *const kTunerPresets[] = { "Default", "NXE", "Coverflow" };
+static const char *const kTunerPresets[UI_CAROUSEL_STYLE_COUNT] = { "Default", "NXE", "Coverflow", "Recent" };
 static const char *const kTunerArt[] = { "Cover", "Wallpaper" };
 static const char *const kTunerBanner[] = { "Hidden", "Left", "Top" };
 static const char *const kTunerFocusStyles[] = { "Ring", "Glow", "Ring and glow", "None" };
@@ -6098,11 +6116,10 @@ static void FillCarouselRows(UiTunerRow *rows)
     UiCarouselLook l;
     UiGetCarouselLook(&l);
     TunerText(rows[TUNER_SECTION], "Section", kTunerSections[g_tunerSection]);
-    static const StringId kViewNames[HOME_VIEW_COUNT] = { STR_HOME_VIEW_RECENT, STR_HOME_VIEW_GAMES,
-                                                          STR_HOME_VIEW_ALL };
+    static const StringId kViewNames[HOME_VIEW_COUNT] = { STR_HOME_VIEW_GAMES, STR_HOME_VIEW_ALL };
     TunerText(rows[TUNER_VIEW], "Shows", Tr(kViewNames[g_homeView]));
     rows[TUNER_VIEW].section = "Games";
-    rows[TUNER_VIEW].help = "Which games the carousel has: the ones played lately, or all of them.";
+    rows[TUNER_VIEW].help = "Your games, or your games and then your apps. Browsing below picks which and how many.";
     TunerText(rows[TUNER_ART], "Art", kTunerArt[l.art]);
     rows[TUNER_ART].help = "The games' box covers, or their wallpapers with their logos on cards.";
     TunerText(rows[TUNER_BANNER], "Banner", l.art == 1 ? "-" : kTunerBanner[l.banner]);
@@ -6120,7 +6137,8 @@ static void FillCarouselRows(UiTunerRow *rows)
     rows[TUNER_DIRECTION].help = "Whether the games run across the screen in a row, or down it in a column.";
     TunerText(rows[TUNER_FOCUS], "Focus position", kTunerAt[l.focusAt]);
     rows[TUNER_FOCUS].help = down ? "Where the column sits across the screen."
-                                  : "Where the focused game sits across the screen.";
+                           : l.moving == 1 ? "Where the row starts: the left, the middle or the right."
+                                           : "Where the focused game sits across the screen.";
     TunerNumber(rows[TUNER_PLACE], "Vertical position", l.place, "%", 0.0f, 100.0f);
     rows[TUNER_PLACE].help = "Where the carousel sits in the room it has: 0% the top, 100% the bottom.";
     TunerNumber(rows[TUNER_SIZE], "Size", l.size, "%", 8.0f, 60.0f);
@@ -6169,14 +6187,23 @@ static void FillCarouselRows(UiTunerRow *rows)
     TunerNumber(rows[TUNER_BOUNCE], "Bounce", l.bounce, "%", 0.0f, 50.0f);
     rows[TUNER_BOUNCE].help = "How far it runs past the game and springs back, as a share of one step. 0 glides "
                               "straight there.";
+    TunerText(rows[TUNER_MOVING], "Moving", kCarouselMovingNames[l.moving == 1 ? 1 : 0]);
+    rows[TUNER_MOVING].help = "The row slides under a focus that stays put, or the games stay put and the focus "
+                              "moves along them.";
     TunerText(rows[TUNER_ENDS], "Ends", kCarouselEndsNames[g_carouselEnds]);
     rows[TUNER_ENDS].section = "Browsing";
     rows[TUNER_ENDS].help = "Round from the last game to the first, or stop at either end.";
     TunerText(rows[TUNER_SHOW], "Show", kCarouselShowNames[g_carouselShow]);
-    rows[TUNER_SHOW].help = "Every game, or only one kind. Apps join only with everything.";
+    rows[TUNER_SHOW].help = "Every game, only one kind, or your favourites. Apps join only with everything.";
     TunerText(rows[TUNER_ORDER], "Order", kCarouselOrderNames[g_carouselOrder]);
     rows[TUNER_ORDER].help = "A to Z, the games you played last first, or the ones added last first. LT and RT "
                              "jump by letter.";
+    char limit[8] = "All";
+    if (g_carouselLimit > 0)
+        _snprintf(limit, sizeof(limit), "%d", g_carouselLimit);
+    TunerText(rows[TUNER_LIMIT], "Limit", limit);
+    rows[TUNER_LIMIT].help = "All of them, or only the first few in this order - with Played lately, your last 6 "
+                             "games, say.";
     TunerToggle(rows[TUNER_ATTRACT], "Glide when idle", g_carouselAttract);
     rows[TUNER_ATTRACT].help = "Left alone a minute, the carousel moves on by itself every few seconds, as a shop's "
                                "display would. Any press stops it.";
@@ -6246,9 +6273,14 @@ static void SaveTuner()
         ok = SetSettingsValue("carousel-focus-style: ", styles[l.focusStyle]) && ok;
         ok = SetSettingsValue("carousel-focus-colour: ", colors[l.focusColor]) && ok;
         ok = SetSettingsValue("carousel-scroll: ", speeds[l.scroll]) && ok;
+        ok = SetSettingsValue("carousel-moving: ", kCarouselMovingKeys[l.moving == 1 ? 1 : 0]) && ok;
         ok = SetSettingsValue("carousel-ends: ", kCarouselEndsKeys[g_carouselEnds]) && ok;
         ok = SetSettingsValue("carousel-show: ", kCarouselShowKeys[g_carouselShow]) && ok;
         ok = SetSettingsValue("carousel-order: ", kCarouselOrderKeys[g_carouselOrder]) && ok;
+        char limit[8] = "all";
+        if (g_carouselLimit > 0)
+            _snprintf(limit, sizeof(limit), "%d", g_carouselLimit);
+        ok = SetSettingsValue("carousel-limit: ", limit) && ok;
         ok = SetSettingsValue("carousel-attract: ", g_carouselAttract ? "on" : "off") && ok;
         static const char *const arts[] = { "cover", "wallpaper" };
         static const char *const banners[] = { "hidden", "left", "top" };
@@ -6416,6 +6448,16 @@ static void UseCarouselPreset()
     l.spine = was.spine;
     l.direction = was.direction; // and which way it runs
     UiSetCarouselLook(l);
+    if (picked == UI_CAROUSEL_RECENT)
+    {
+        // The old recent row's browsing too: the last eight played of every
+        // kind, first to last.
+        g_carouselShow = CAROUSEL_SHOW_ALL;
+        g_carouselOrder = 1;
+        g_carouselLimit = 8;
+        g_carouselEnds = 1;
+        g_carouselRefocus = true;
+    }
 }
 
 // A carousel row's change.
@@ -6456,8 +6498,10 @@ static void StepCarouselRow(int row, int step)
         l.bounce = l.bounce < 0.0f ? 0.0f : (l.bounce > 50.0f ? 50.0f : l.bounce);
         break;
     case TUNER_ENDS:        StepChoice(&g_carouselEnds, step, 2); break;
-    case TUNER_SHOW:        StepChoice(&g_carouselShow, step, CAROUSEL_SHOW_COUNT); break;
-    case TUNER_ORDER:       StepChoice(&g_carouselOrder, step, 3); break;
+    case TUNER_SHOW:        StepChoice(&g_carouselShow, step, CAROUSEL_SHOW_COUNT); g_carouselRefocus = true; break;
+    case TUNER_ORDER:       StepChoice(&g_carouselOrder, step, 3); g_carouselRefocus = true; break;
+    case TUNER_LIMIT:       StepChoice(&g_carouselLimit, step, CAROUSEL_LIMIT_MOST + 1); g_carouselRefocus = true; break;
+    case TUNER_MOVING:      StepChoice(&l.moving, step, 2); break;
     case TUNER_ATTRACT:     g_carouselAttract = !g_carouselAttract; break;
     case TUNER_ART:         StepChoice(&l.art, step, 2); break;
     case TUNER_BANNER:      StepChoice(&l.banner, step, 3); break;
@@ -6674,18 +6718,17 @@ static int ScreenRowNow()
     return rows[g_editRow < 0 ? 0 : (g_editRow < n ? g_editRow : n - 1)];
 }
 
-// Whether a Carousel row applies: Recent is a plain row of tiles that only
-// takes the carousel's art, so with it only what's shown on the tiles is
-// there. With wallpaper art there's no banner or spine; with the focus in the
-// middle nothing peeks in; with no focus mark, it has no colour.
+// Whether a Carousel row applies. With wallpaper art there's no banner or
+// spine; with the focus in the middle nothing peeks in; with no focus mark,
+// it has no colour; with the focus moving, there's no gap round it or peek.
 static bool CarouselRowShown(int row)
 {
     UiCarouselLook l;
     UiGetCarouselLook(&l);
     if (row == TUNER_BANNER || row == TUNER_SPINE)
         return l.art == 0;
-    if (g_homeView == HOME_VIEW_RECENT)
-        return row == TUNER_VIEW || row == TUNER_ART;
+    if (l.moving == 1 && (row == TUNER_FOCUS_GAP || row == TUNER_PEEK))
+        return false;
     if (row == TUNER_PLACE)
         return false; // where it is is its grid row: X moves it
     if (row == TUNER_FOCUS && l.direction == 1)
@@ -7390,7 +7433,7 @@ static void PublishEdit()
     UiSetCarouselTuner(rows, n + extra + 1, g_editRow, onLeft, kHomePartNames[g_editPanel], NULL);
 }
 
-static int g_editBrowse0[4]; // the carousel's browsing, as editing found it
+static int g_editBrowse0[5]; // the carousel's browsing, as editing found it
 
 static void OpenHomeEdit()
 {
@@ -7409,12 +7452,29 @@ static void OpenHomeEdit()
     g_editBrowse0[1] = g_carouselShow;
     g_editBrowse0[2] = g_carouselOrder;
     g_editBrowse0[3] = g_carouselAttract ? 1 : 0;
+    g_editBrowse0[4] = g_carouselLimit;
     g_editBackground0 = HomeBackgroundSetting();
     g_editBanner0 = CaseBannerSetting();
     UiGetCustomColors(&g_editColors0);
     g_editTheme0 = ThemeSetting();
     GetSettingsShort(ACCENT_KEY, g_editAccent0, sizeof(g_editAccent0));
     _snprintf(g_editFont0, sizeof(g_editFont0), "%s", g_fontSetting);
+    PublishEdit();
+}
+
+// Edit Home, with the carousel's options open on Show: from the stand-in tile
+// a Show that matches nothing leaves on Home.
+static void OpenCarouselShowOptions()
+{
+    OpenHomeEdit();
+    g_editSel = UI_WIDGET_CAROUSEL;
+    g_editPanel = UI_WIDGET_CAROUSEL;
+    g_editRow = 0;
+    int rows[TUNER_ROW_COUNT];
+    const int n = CarouselRowsShown(rows);
+    for (int i = 0; i < n; ++i)
+        if (rows[i] == TUNER_SHOW)
+            g_editRow = i;
     PublishEdit();
 }
 
@@ -7435,6 +7495,8 @@ static void CloseHomeEdit(bool keep)
         g_carouselShow = g_editBrowse0[1];
         g_carouselOrder = g_editBrowse0[2];
         g_carouselAttract = g_editBrowse0[3] != 0;
+        g_carouselLimit = g_editBrowse0[4];
+        g_carouselRefocus = true;
         if (HomeBackgroundSetting() != g_editBackground0)
             StepHomeBackground(g_editBackground0 - HomeBackgroundSetting());
         if (CaseBannerSetting() != g_editBanner0)
@@ -8765,7 +8827,7 @@ static bool EditPanelPressRow()
             UseCarouselPreset();
             return true;
         }
-        if (row == TUNER_PEEK || row == TUNER_COUNT || row == TUNER_SPINE)
+        if (row == TUNER_PEEK || row == TUNER_COUNT || row == TUNER_SPINE || row == TUNER_MOVING)
         {
             StepCarouselRow(row, 1);
             return true;
@@ -8932,6 +8994,39 @@ static bool EditPanelPress()
     return kind == UI_TUNER_NUMBER;
 }
 
+// The focused panel row's own name (TUNER_*, EDIT_S_* or TILE_R_*), for the
+// panels whose rows come and go with what's set; -1 for the others.
+static int EditRowId()
+{
+    if (g_editPanel == UI_WIDGET_CAROUSEL)
+        return CarouselRowNow();
+    if (g_editPanel == EDIT_PANEL_SCREEN)
+        return ScreenRowNow();
+    if (EditingTile())
+        return TileRowNow();
+    return -1;
+}
+
+// After a change that shows or hides rows above it - Moving, Art, a tile's
+// Shows - the focus stays on the row it was on, not on whatever row now has
+// its place in the list.
+static void KeepEditRow(int panel, int id)
+{
+    if (id < 0 || g_editPanel != panel)
+        return;
+    int rows[TUNER_ROW_COUNT + EDIT_S_ROW_COUNT + TILE_R_COUNT];
+    int n = 0;
+    if (panel == UI_WIDGET_CAROUSEL)
+        n = CarouselRowsShown(rows);
+    else if (panel == EDIT_PANEL_SCREEN)
+        n = ScreenRowsShown(rows);
+    else if (EditingTile())
+        n = TileRowsShown(rows);
+    for (int i = 0; i < n; ++i)
+        if (rows[i] == id)
+            g_editRow = i;
+}
+
 // Edit mode's input; *selected is Home's focused game, moved by LB and RB.
 static void HomeEditInput(const UiInput &input, int *selected, int count)
 {
@@ -8949,8 +9044,9 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
     {
         // A panel: up and down its rows, left and right to change one.
         const int rows = EditPanelRows();
+        const int panel = g_editPanel, rowId = EditRowId();
         if ((pressed & XINPUT_GAMEPAD_A) && EditPanelPress())
-            ;
+            KeepEditRow(panel, rowId);
         else if (pressed & (XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_A))
             g_editPanel = EDIT_PANEL_NONE;
         else if (dy != 0)
@@ -8960,7 +9056,10 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
                                ScreenRowNow() == EDIT_S_ADD_TILE)) &&
                  !(EditingTile() && (TileRowNow() == TILE_R_LABEL || TileRowNow() == TILE_R_REMOVE ||
                                      TileRowNow() == TILE_R_DUPLICATE)))
+        {
             EditPanelStep(dx);
+            KeepEditRow(panel, rowId);
+        }
     }
     else if (g_editHeld)
     {
@@ -9066,7 +9165,7 @@ static void StepHomeView(int step)
     const int view = g_homeView + step;
     if (view < 0 || view >= HOME_VIEW_COUNT)
         return;
-    if (!SetSettingsValue(HOME_VIEW_KEY, view == HOME_VIEW_RECENT ? "" : kHomeViewNames[view]))
+    if (!SetSettingsValue(HOME_VIEW_KEY, kHomeViewNames[view]))
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
     g_homeView = view;
     dprintf("Home view set to %s\n", kHomeViewNames[view]);
@@ -11067,7 +11166,6 @@ struct Shell
     int homeReturnTile; // the tile a page was opened from, to come back to; -1 none
     int homeNavFocus;
     int homeSelected;
-    int homeScroll;
 
     // Where Home's focus goes back to. homeReturnToNav: the page was opened
     // from the nav row, so coming back lands on that icon, not the shelf.
@@ -16469,12 +16567,14 @@ static int CarouselOrder(const Library &lib, int *out, int most)
 {
     static int cached[HOME_TILES_MAX];
     static int cachedCount = -1;
-    static int keyGeneration = -1, keyShow = -1, keyOrder = -1, keyCount = -1, keyRecents = -1;
+    static int keyGeneration = -1, keyShow = -1, keyOrder = -1, keyCount = -1, keyRecents = -1, keyMarks = -1;
     static unsigned long keyFirst = 0;
     const unsigned long first = g_recentCount > 0 ? g_recents[0].titleId : 0;
     if (cachedCount < 0 || keyGeneration != g_libraryGeneration || keyShow != g_carouselShow ||
-        keyOrder != g_carouselOrder || keyCount != lib.count || keyRecents != g_recentCount || keyFirst != first)
+        keyOrder != g_carouselOrder || keyCount != lib.count || keyRecents != g_recentCount || keyFirst != first ||
+        keyMarks != g_marksVersion)
     {
+        keyMarks = g_marksVersion;
         keyGeneration = g_libraryGeneration;
         keyShow = g_carouselShow;
         keyOrder = g_carouselOrder;
@@ -16483,12 +16583,18 @@ static int CarouselOrder(const Library &lib, int *out, int most)
         keyFirst = first;
         // Show: by the case each game comes in.
         static const int kKinds[CAROUSEL_SHOW_COUNT] = { -1, COVER_CASE_360, COVER_CASE_XBOX, COVER_CASE_ARCADE,
-                                                         COVER_CASE_INDIE, COVER_CASE_HOMEBREW };
+                                                         COVER_CASE_INDIE, COVER_CASE_HOMEBREW, -1 };
         static unsigned long long when[HOME_TILES_MAX];
         cachedCount = 0;
         for (int g = 0; g < lib.count && cachedCount < HOME_TILES_MAX; ++g)
         {
-            if (g_carouselShow != CAROUSEL_SHOW_ALL && CoverCaseKind(lib.games[g].titleId) != kKinds[g_carouselShow])
+            if (g_carouselShow == CAROUSEL_SHOW_FAVOURITES)
+            {
+                if (!IsFavourite(lib.games[g].titleId, lib.games[g].displayName))
+                    continue;
+            }
+            else if (g_carouselShow != CAROUSEL_SHOW_ALL &&
+                     CoverCaseKind(lib.games[g].titleId) != kKinds[g_carouselShow])
                 continue;
             unsigned long long t = 0;
             if (g_carouselOrder == 1)
@@ -16552,7 +16658,6 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
     HomePageView view;
     memset(&view, 0, sizeof(view));
     view.recents = g_homeTiles;
-    view.carousel = (g_homeView != HOME_VIEW_RECENT);
     view.carouselStops = g_carouselEnds == 1;
 
     static char gamertag[XUSER_NAME_SIZE];
@@ -16583,7 +16688,6 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
     view.focus = shell.homeFocus;
     view.navFocus = shell.homeNavFocus;
     view.recentFocus = shell.homeSelected;
-    view.recentScroll = shell.homeScroll;
 
     SYSTEMTIME now;
     GetLocalTime(&now);
@@ -16669,13 +16773,9 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
         item.count = (d.page == SHELL_PAGE_QUEUE) ? queued : 0;
     }
 
-    // Eight tiles at most, the last of them Favorites when there are any.
-    const int recentRoom = view.carousel ? HOME_TILES_MAX
-                         : g_favouriteShown > 0 ? HOME_RECENTS_MAX - 1 : HOME_RECENTS_MAX;
-
     // The disc first: it's the thing you've just put in, so it's what you
     // most likely came here to start.
-    if (shell.hasDisc && view.recentCount < recentRoom)
+    if (shell.hasDisc)
     {
         HomeRecentView &tile = AddHomeTile(view);
         // Only a disc that read has a title ID worth asking for art by, as
@@ -16685,80 +16785,51 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
         tile.disc = true;
     }
 
-    // The carousel: every game in the library's order, then - for All games
-    // + apps - each shelf's in its own. No Favorites tile: they're all here.
-    if (view.carousel)
+    // The carousel: the games Show picks in Order's order, then - for All
+    // games + apps - each shelf's in its own; Limit's first few of them, the
+    // disc not counted.
+    int room = HOME_TILES_MAX;
+    if (g_carouselLimit > 0 && view.recentCount + g_carouselLimit < room)
+        room = view.recentCount + g_carouselLimit;
+    int order[HOME_TILES_MAX];
+    const int ordered = CarouselOrder(lib, order, HOME_TILES_MAX);
+    for (int k = 0; k < ordered && view.recentCount < room; ++k)
     {
-        int order[HOME_TILES_MAX];
-        const int ordered = CarouselOrder(lib, order, HOME_TILES_MAX);
-        for (int k = 0; k < ordered && view.recentCount < HOME_TILES_MAX; ++k)
+        const int g = order[k];
+        HomeRecentView &tile = AddHomeTile(view);
+        tile.titleId = lib.games[g].titleId;
+        tile.name = ShownName(lib.games[g]);
+    }
+    for (int s = 0; g_homeView == HOME_VIEW_ALL && g_carouselShow == CAROUSEL_SHOW_ALL && g_shelvesRead &&
+                    s < SHELF_COUNT; ++s)
+    {
+        const Shelf &shelf = g_shelves[s];
+        for (int i = 0; i < shelf.count && view.recentCount < room; ++i)
         {
-            const int g = order[k];
             HomeRecentView &tile = AddHomeTile(view);
-            tile.titleId = lib.games[g].titleId;
-            tile.name = ShownName(lib.games[g]);
+            tile.titleId = shelf.coverKeys[i];
+            const char *renamed = RenamedTo(shelf.items[i].titleId, shelf.items[i].displayName);
+            tile.name = renamed != NULL ? renamed : shelf.items[i].displayName;
+            tile.app = true;
         }
-        for (int s = 0; g_homeView == HOME_VIEW_ALL && g_carouselShow == CAROUSEL_SHOW_ALL && g_shelvesRead &&
-                        s < SHELF_COUNT; ++s)
-        {
-            const Shelf &shelf = g_shelves[s];
-            for (int i = 0; i < shelf.count && view.recentCount < HOME_TILES_MAX; ++i)
-            {
-                HomeRecentView &tile = AddHomeTile(view);
-                tile.titleId = shelf.coverKeys[i];
-                const char *renamed = RenamedTo(shelf.items[i].titleId, shelf.items[i].displayName);
-                tile.name = renamed != NULL ? renamed : shelf.items[i].displayName;
-                tile.app = true;
-            }
-        }
-        if (view.recentCount == 0)
-        {
-            view.emptyTitle = Tr(STR_HOME_NO_GAMES);
-            view.emptyHint = Tr(STR_HOME_NO_GAMES_HINT);
-        }
-        view.nameDetail = HomeNameDetail(view, lay); // the carousel's row, built
-        view.nameDescription = HomeNameDescription(view, lay);
-        FillHomeTileViews(view, shell, lib, lay);
-        return view;
     }
-
-    for (int i = 0; i < g_recentCount && view.recentCount < recentRoom; ++i)
+    // Nothing: one stand-in tile, in the carousel's own look, so it's never
+    // empty. With no games at all, A is the Store and X the library folders;
+    // with games the carousel's Show leaves out, A is its options.
+    if (view.recentCount == 0)
     {
-        const InstalledGame *game = NULL;
-        for (int g = 0; g < lib.count && game == NULL; ++g)
-        {
-            if (lib.games[g].titleId == g_recents[i].titleId)
-                game = &lib.games[g];
-        }
-        if (game == NULL)
-            continue; // played once, not installed now
-
         HomeRecentView &tile = AddHomeTile(view);
-        tile.titleId = game->titleId;
-        tile.name = ShownName(*game);
-    }
-
-    if (view.recentCount == 0 && g_favouriteShown == 0)
-    {
-        view.emptyTitle = Tr(lib.count > 0 ? STR_HOME_NOTHING_PLAYED : STR_HOME_NO_GAMES);
-        view.emptyHint = Tr(lib.count > 0 ? STR_HOME_NOTHING_PLAYED_HINT : STR_HOME_NO_GAMES_HINT);
-    }
-
-    // Favorites, last in the row: a 2x2 of the first ones' covers, the first
-    // one's wallpaper behind it, and A opens the Favorites page.
-    if (g_favouriteShown > 0 && view.recentCount < HOME_RECENTS_MAX)
-    {
-        static char favouritesCount[48];
-        TrCount(favouritesCount, sizeof(favouritesCount), STR_STORE_GAME_COUNT_ONE, STR_STORE_GAME_COUNT,
-                g_favouriteShown);
-        favouritesCount[sizeof(favouritesCount) - 1] = '\0';
-
-        HomeRecentView &tile = AddHomeTile(view);
-        tile.favourites = true;
-        tile.name = favouritesCount;
-        for (int i = 0; i < g_favouriteShown && tile.coverCount < HOME_FAVOURITE_COVERS; ++i)
-            tile.covers[tile.coverCount++] = lib.games[g_favouriteOrder[i]].titleId;
-        tile.titleId = tile.covers[0];
+        tile.name = Tr(STR_HOME_NO_TITLES);
+        if (lib.count == 0)
+        {
+            tile.empty = HOME_EMPTY_LIBRARY;
+            tile.icon = UI_NAVICON_STORE;
+        }
+        else
+        {
+            tile.empty = HOME_EMPTY_FILTER;
+            tile.icon = g_carouselShow == CAROUSEL_SHOW_FAVOURITES ? UI_NAVICON_STAR : UI_NAVICON_LIBRARY;
+        }
     }
 
     view.nameDetail = HomeNameDetail(view, lay); // once the row is built
@@ -16814,7 +16885,6 @@ static int LibraryDiscItems(const Shell &shell);
 static void FocusLastPlayedOnHome(Shell &shell, const Library &lib)
 {
     shell.homeSelected = 0;
-    shell.homeScroll = 0;
     if (g_recentCount <= 0)
         return;
     const HomePageView view = MakeHomeView(shell, lib);
@@ -18005,8 +18075,6 @@ static bool HomeFocusRect(const Shell &shell, float *x, float *y, float *w, floa
 // through them, left and right leave them.
 static bool HomeGamesDown(const HomePageView &home)
 {
-    if (!home.carousel)
-        return false;
     UiCarouselLook look;
     UiGetCarouselLook(&look);
     return look.direction == 1;
@@ -20976,6 +21044,41 @@ static void WriteNewUserDefaults()
     dprintf("First start: new user defaults %s\n", ok ? "written" : "NOT written");
 }
 
+// Home's old row of recent games ("home-view: recent", or unset) is now the
+// carousel's Recent preset: the same row, built from the carousel's own
+// settings. Once, for anyone still on it: the preset's look in place of the
+// carousel's (which the old row never showed - all but what its games are
+// drawn as), its browsing, and the row back at Home's foot.
+static void MigrateRecentHomeView()
+{
+    char view[16];
+    GetSettingsShort(HOME_VIEW_KEY, view, sizeof(view));
+    if (view[0] != '\0' && _stricmp(view, "recent") != 0)
+        return;
+    static const char *const kLookKeys[] = {
+        "carousel-direction: ", "carousel-focus: ", "carousel-place: ", "carousel-align: ", "carousel-size: ",
+        "carousel-focus-size: ", "carousel-focus-gap: ", "carousel-rotation: ", "carousel-depth: ",
+        "carousel-spacing: ", "carousel-perspective: ", "carousel-fade: ", "carousel-reflection: ",
+        "carousel-bounce: ", "carousel-corners: ", "carousel-focus-style: ", "carousel-focus-colour: ",
+        "carousel-scroll: ", "carousel-moving: ", "carousel-peek: ", "carousel-name: ", "carousel-count: ",
+        "carousel-show: ", "home-carousel-y: ", "home-carousel-x: ",
+    };
+    bool ok = true;
+    for (int i = 0; i < (int)(sizeof(kLookKeys) / sizeof(kLookKeys[0])); ++i)
+    {
+        char was[8];
+        GetSettingsShort(kLookKeys[i], was, sizeof(was));
+        if (was[0] != '\0')
+            ok = SetSettingsValue(kLookKeys[i], "") && ok;
+    }
+    ok = SetSettingsValue(CAROUSEL_STYLE_KEY, kCarouselStyleNames[UI_CAROUSEL_RECENT]) && ok;
+    ok = SetSettingsValue("carousel-order: ", "played") && ok;
+    ok = SetSettingsValue("carousel-limit: ", "8") && ok;
+    ok = SetSettingsValue("carousel-ends: ", "stop") && ok;
+    ok = SetSettingsValue(HOME_VIEW_KEY, kHomeViewNames[HOME_VIEW_GAMES]) && ok;
+    dprintf("Home's recent row moved to the Recent carousel preset%s\n", ok ? "" : " - NOT all saved");
+}
+
 int main()
 {
     g_startupStart = g_startupLast = ImageTimerMs();
@@ -21050,6 +21153,7 @@ int main()
     UiSetTextSize(TextSizeSetting());
     UiSetTileStyle(UI_TILE_SQUARE); // Games + Apps: covers, as the Store has them - Home has its own
     UiSetHomeBackground(HomeBackgroundSetting());
+    MigrateRecentHomeView();
     g_homeView = HomeViewSetting();
     UiSetCarouselStyle(CarouselStyleSetting());
     ApplyCarouselLook();
@@ -21374,7 +21478,6 @@ int main()
     shell.homeReturnTile = -1;
     shell.gameFromHome = false;
     shell.homeSelected = 0;
-    shell.homeScroll = 0;
     shell.librarySelected = 0;
     shell.libraryScroll = -1;
     shell.settings.focusRow = 0;
@@ -21957,12 +22060,12 @@ int main()
                 const int across = HomeRecentsAcross();
                 // The carousel has no ends - past the last is the first -
                 // unless it's set to stop at them.
-                const bool wrap = home.carousel && home.recentCount > 1 && g_carouselEnds == 0;
+                const bool wrap = home.recentCount > 1 && g_carouselEnds == 0;
 
                 // Glide when idle: left alone a minute, on to the next game
                 // every four seconds. Any press is input, and stops it.
                 static DWORD glidedAt = 0;
-                if (g_carouselAttract && home.carousel && home.recentCount > 1 && pressed == 0 && input.nav == 0 &&
+                if (g_carouselAttract && home.recentCount > 1 && pressed == 0 && input.nav == 0 &&
                     UiIdleMs() > 60000 && GetTickCount() - glidedAt > 4000)
                 {
                     glidedAt = GetTickCount();
@@ -21971,7 +22074,7 @@ int main()
 
                 // LT and RT: to the next letter's first game, or back to the
                 // start of this one's (the one before's, from its start).
-                const bool letterJump = home.carousel && home.recentCount > 1 &&
+                const bool letterJump = home.recentCount > 1 &&
                                         (input.triggers == UI_TRIGGER_LEFT || input.triggers == UI_TRIGGER_RIGHT) &&
                                         UiTriggersHeld() != (UI_TRIGGER_LEFT | UI_TRIGGER_RIGHT);
                 if (letterJump)
@@ -22047,12 +22150,28 @@ int main()
                     if (shell.homeSelected > home.recentCount - 1) shell.homeSelected = home.recentCount - 1;
                     if (shell.homeSelected < 0) shell.homeSelected = 0;
                 }
-                else if ((pressed & XINPUT_GAMEPAD_A) && home.recents[shell.homeSelected].favourites)
+                else if (home.recents[shell.homeSelected].empty != HOME_EMPTY_NONE)
                 {
-                    EnterPage(shell, SHELL_PAGE_FAVOURITES, false);
+                    // The stand-in tile: no games at all - A the Store, X the
+                    // folders the library is read from; or none Show picks -
+                    // A its options.
+                    const int why = home.recents[shell.homeSelected].empty;
+                    if ((pressed & XINPUT_GAMEPAD_A) && why == HOME_EMPTY_LIBRARY)
+                        EnterPage(shell, SHELL_PAGE_STORE, false);
+                    else if ((pressed & XINPUT_GAMEPAD_X) && why == HOME_EMPTY_LIBRARY)
+                    {
+                        EnterPage(shell, SHELL_PAGE_SETTINGS, false);
+                        shell.sidebarFocused = false;
+                        shell.settings.section = SETTINGS_SECTION_ASSETS;
+                        shell.settings.focusRow = 0;
+                        shell.settings.focusCol = 0;
+                        shell.settings.scroll = 0.0f;
+                        BuildSettingsPage(shell.settings, lib, gamesPath);
+                    }
+                    else if ((pressed & XINPUT_GAMEPAD_A) && why == HOME_EMPTY_FILTER)
+                        OpenCarouselShowOptions();
                 }
-                else if ((pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_START)) &&
-                         !home.recents[shell.homeSelected].favourites)
+                else if (pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_START))
                 {
                     // START is the disc's install, as it is in the grid.
                     acted = HomeTileAction(shell, lib, gamesPath, pressed, home.recents[shell.homeSelected]);
@@ -22068,8 +22187,7 @@ int main()
                         acted = true;
                     }
                 }
-                else if ((pressed & XINPUT_GAMEPAD_Y) && !home.recents[shell.homeSelected].favourites &&
-                         !home.recents[shell.homeSelected].disc)
+                else if ((pressed & XINPUT_GAMEPAD_Y) && !home.recents[shell.homeSelected].disc)
                 {
                     // The same Options as on the grid: favourite, rename, trainer.
                     const int index = LibraryIndexForTitle(lib, home.recents[shell.homeSelected].titleId);
@@ -23022,6 +23140,11 @@ int main()
         {
         case SHELL_PAGE_HOME:
         {
+            if (g_carouselRefocus)
+            {
+                shell.homeSelected = 0;
+                g_carouselRefocus = false;
+            }
             HomePageView view = MakeHomeView(shell, lib);
 
             // BACK opens the System panel from anywhere on Home - said, so
@@ -23087,9 +23210,15 @@ int main()
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_OPEN));
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
             }
-            else if (view.recentCount > 0 && view.recents[view.recentFocus].favourites)
+            else if (view.recentCount > 0 && view.recents[view.recentFocus].empty == HOME_EMPTY_LIBRARY)
             {
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_OPEN));
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_NAV_STORE));
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_HOME_FOLDERS));
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+            }
+            else if (view.recentCount > 0 && view.recents[view.recentFocus].empty == HOME_EMPTY_FILTER)
+            {
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_FILTER));
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
             }
             else
@@ -23112,15 +23241,10 @@ int main()
                         hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_OPTIONS));
                 }
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
-                if (!view.carousel && view.recentCount > HomeRecentsAcross())
-                    hintCount = AddHint(hints, hintCount,
-                                        PageHintButton(view.recentFocus, HomeRecentsAcross(), view.recentCount),
-                                        TrW(STR_PAGE));
             }
             if (shell.systemPopup)
                 ShowSystemPopup();
             RenderHomeFrame(view, hints, hintCount);
-            shell.homeScroll = view.recentScroll;
             break;
         }
 
