@@ -582,16 +582,21 @@ int XamInactivityDetectRecentActivityHook(DWORD r3) {
 	return XamInactivityDetectRecentActivityDetour.GetOriginal<decltype(&XamInactivityDetectRecentActivityHook)>()(r3);
 }
 
+// Read again while the PC can't be reached (see StartWSConnection): quiet,
+// so retries don't fill the log.
+static bool g_quietConfig = false;
+#define ConfigLog(...) do { if (!g_quietConfig) BridgeLog(__VA_ARGS__); } while (0)
+
 bool ReadConfig()
 {
 	if (gotIp) return true;
 
-	BridgeLog("Reading config: %s", pluginPath);
+	ConfigLog("Reading config: %s", pluginPath);
 	bool sawIp = false;
 	FILE* file = fopen(pluginPath, "r");
 	if (!file)
 	{
-		BridgeLog("Config not found");
+		ConfigLog("Config not found");
 		return false;
 	}
 
@@ -631,15 +636,15 @@ bool ReadConfig()
 		}
 	}
 	fclose(file);
-	BridgeLog("Config: stage=%d delay=%lums", bootStage, hookDelayMs);
+	ConfigLog("Config: stage=%d delay=%lums", bootStage, hookDelayMs);
 
 	if (!sawIp || inet_addr(ip) == INADDR_NONE || port < 1 || port > 65535)
 	{
-		BridgeLog("Invalid IP or port in config");
+		ConfigLog("Invalid IP or port in config");
 		return false;
 	}
 	gotIp = true;
-	BridgeLog("Config loaded: target %s:%d", ip, port);
+	ConfigLog("Config loaded: target %s:%d", ip, port);
 	return true;
 }
 
@@ -735,8 +740,29 @@ DWORD WINAPI StartWSConnection(LPVOID) {
         target.sin_addr.s_addr = inet_addr(ip);
 
         if (NetDll_connect(static_cast<XNCALLER_TYPE>(XNCALLER_SYSAPP), sock, (SOCKADDR*)&target, sizeof(target)) == SOCKET_ERROR) {
-            BridgeLog("Connect to %s:%d failed, socket error %d; retrying", ip, port, NetDll_WSAGetLastError());
+            static int failures = 0;
+            if (failures++ % 20 == 0) // once a minute, not every try
+                BridgeLog("Connect to %s:%d failed, socket error %d; retrying", ip, port, NetDll_WSAGetLastError());
             NetDll_closesocket(static_cast<XNCALLER_TYPE>(XNCALLER_SYSAPP), sock);
+            // The PC's address moves with DHCP: the config is read again
+            // every few tries, so a new ip= written to it over XBDM is
+            // picked up without a restart. A bad file keeps the old one.
+            if (failures % 3 == 0) {
+                char was[sizeof(ip)];
+                const int wasPort = port;
+                strcpy(was, ip);
+                gotIp = false;
+                g_quietConfig = true;
+                const bool read = ReadConfig();
+                g_quietConfig = false;
+                if (!read) {
+                    strcpy(ip, was);
+                    port = wasPort;
+                    gotIp = true;
+                }
+                else if (strcmp(was, ip) != 0 || wasPort != port)
+                    BridgeLog("Config changed: target now %s:%d", ip, port);
+            }
             Sleep(3000);
             continue;
         }
