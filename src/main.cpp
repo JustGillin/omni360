@@ -5277,7 +5277,6 @@ enum SettingsRow
     SETTINGS_ROW_HELPER_USE,   // whether downloads go through it
     SETTINGS_ROW_INSTALL_TYPE, // Games on Demand or folder games, for Store installs
     SETTINGS_ROW_THEME,        // the theme: left and right change it
-    SETTINGS_ROW_ACCENT,       // its accent: left and right change it
     SETTINGS_ROW_TEXT_SIZE,    // the text size: left and right change it
     SETTINGS_ROW_TILE_STYLE,   // the library's tiles: left and right change it
     SETTINGS_ROW_HOME_VIEW,    // what Home's row shows: left and right change it
@@ -10578,18 +10577,6 @@ static void StepTheme(int step)
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
     UiSetTheme(theme, -1);
     dprintf("Theme set to %s\n", kThemeNames[theme]);
-}
-
-// Left and right on the accent's row.
-static void StepAccent(int step)
-{
-    const int accent = AccentSetting() + step;
-    if (accent < 0 || accent >= UI_ACCENT_COUNT)
-        return;
-    if (!SetSettingsValue(ACCENT_KEY, kAccentNames[accent]))
-        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
-    UiSetTheme(ThemeSetting(), accent);
-    dprintf("Accent set to %s\n", kAccentNames[accent]);
 }
 
 // Left, right or A on the install type's row: the other one, saved.
@@ -24369,11 +24356,6 @@ int main()
                 else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_HOME_BACKGROUND)
                 {
                     StepHomeBackground(right ? 1 : -1);
-                    shell.stale = true;
-                }
-                else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_ACCENT)
-                {
-                    StepAccent(right ? 1 : -1);
                     shell.stale = true;
                 }
                 else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_TEXT_SIZE)

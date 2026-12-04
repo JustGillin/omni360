@@ -2,9 +2,9 @@
 
 **Where it stands:** batches 1-4 built (not yet on the console); batch 5
 partly done (docs/themes.md). Still open: translations for the new rows,
-Settings > Personalize's Accent colour onto the same picker (it isn't in
-Edit Home, where the picker lives), the carousel's Scroll speed as a number,
-"Focus position" vs "Alignment".
+the carousel's Scroll speed as a number, "Focus position" vs "Alignment".
+(Settings > Personalize has no accent row any more - the accent is Edit
+Home > Screen > Colours > Accent colour, on the picker.)
 
 The first audit ([ui-audit.md](ui-audit.md)) added what was missing. This one
 goes through the options that already exist and makes the same *kind* of
