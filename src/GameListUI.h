@@ -471,6 +471,7 @@ struct UiHomeLayout
     UiButtonDesign buttonDesign;
     int icons;     // the page icons: 0 the theme's, 1 outline, 2 filled, 3 Original Xbox
     int sounds;    // UiSoundSet, plus one: 0 the theme's (soft)
+    float soundVolume; // how loud they are, %: 100 as the files are
     // Art and sounds of your own, over the three above when set: a PNG laid
     // out as the built-in button atlas, one laid out as the page icons', a
     // folder with move.wav, select.wav and back.wav. "Name.png" is one in

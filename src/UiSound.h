@@ -32,6 +32,10 @@ void PlayUiSound(UiSound sound);
 // Settings' Navigation sounds.
 void SetUiSoundsOn(bool on);
 
+// How loud they all are, 0 (silent) to 1 (as made): their mastering voice's
+// volume. Kept from before StartUiSounds.
+void SetUiSoundVolume(float volume);
+
 // Which set: soft ticks (the first), crisp clicks, or the classic glide.
 enum UiSoundSet
 {

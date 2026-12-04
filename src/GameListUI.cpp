@@ -1963,6 +1963,7 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     memset(layout, 0, sizeof(*layout));
     UiButtonDesignDefault(&layout->buttonDesign);
     layout->particleColor = UI_COLOUR_PRESET0; // white
+    layout->soundVolume = 100.0f;
     for (int part = 0; part < UI_HOME_PART_COUNT; ++part)
     {
         layout->opt[UI_OPT_PLATE_OPACITY + part] = 100;
@@ -2073,6 +2074,8 @@ void UiSetHomeLayout(const UiHomeLayout &layout)
     g_homeLayout.iconsFile[sizeof(g_homeLayout.iconsFile) - 1] = '\0';
     g_homeLayout.soundsFolder[sizeof(g_homeLayout.soundsFolder) - 1] = '\0';
     ApplyArtChoices();
+    g_homeLayout.soundVolume = Clampf(g_homeLayout.soundVolume, 0.0f, 100.0f);
+    SetUiSoundVolume(g_homeLayout.soundVolume / 100.0f);
     SetUiSoundSet(g_homeLayout.sounds > 0 ? g_homeLayout.sounds - 1 : UI_SOUND_SET_SOFT);
     char sounds[260] = "";
     if (g_homeLayout.soundsFolder[0] != '\0')

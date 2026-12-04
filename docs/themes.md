@@ -72,6 +72,7 @@ min-app: 0.29.0
 wallpaper: Ashes.jpg
 font: BlackOpsOne-Regular.ttf
 home-sounds: Gears
+home-sounds-volume: 70
 home-buttons: Gunmetal.png
 home-icons: Cogs.png
 home-image-file: Cog.png

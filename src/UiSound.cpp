@@ -51,6 +51,7 @@ struct Clip
 
 static IXAudio2 *g_audio = NULL;
 static IXAudio2MasteringVoice *g_master = NULL;
+static float g_volume = 1.0f;
 static Clip g_clips[UI_SOUND_COUNT];
 static bool g_started = false;
 static bool g_on = true;
@@ -345,6 +346,7 @@ bool StartUiSounds()
         return false;
     }
 
+    g_master->SetVolume(g_volume);
     memset(g_clips, 0, sizeof(g_clips)); // MakeSoundSet makes each one's voice
     g_started = true;
     MakeSoundSet();
@@ -381,4 +383,11 @@ void PlayUiSound(UiSound sound)
 void SetUiSoundsOn(bool on)
 {
     g_on = on;
+}
+
+void SetUiSoundVolume(float volume)
+{
+    g_volume = volume < 0.0f ? 0.0f : (volume > 1.0f ? 1.0f : volume);
+    if (g_master != NULL)
+        g_master->SetVolume(g_volume);
 }

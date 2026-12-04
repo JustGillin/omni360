@@ -1738,6 +1738,7 @@ static void ApplyHomeLayout()
         ReadButtonDesign(&lay.buttonDesign);
         ReadArtFile("home-icons: ", icons, lay.iconsFile, sizeof(lay.iconsFile));
         ReadArtFile("home-sounds: ", sounds, lay.soundsFolder, sizeof(lay.soundsFolder));
+        ReadCarouselNumber("home-sounds-volume: ", &lay.soundVolume);
         {
             // Off, or its colour: NXE's grey or dark, the theme's, or any.
             char text[32];
@@ -6719,6 +6720,12 @@ static void SaveTuner()
         ok = SaveButtonDesign(lay.buttons == UI_BUTTONS_DESIGNED && lay.buttonsFile[0] == '\0' ? &lay.buttonDesign : NULL) && ok;
         ok = SetSettingsValue("home-icons: ", lay.iconsFile[0] != '\0' ? lay.iconsFile : icons[lay.icons]) && ok;
         ok = SetSettingsValue("home-sounds: ", lay.soundsFolder[0] != '\0' ? lay.soundsFolder : sounds[lay.sounds]) && ok;
+        {
+            char volume[16];
+            _snprintf(volume, sizeof(volume), "%d", (int)floorf(lay.soundVolume + 0.5f));
+            volume[sizeof(volume) - 1] = '\0';
+            ok = SetSettingsValue("home-sounds-volume: ", volume) && ok;
+        }
         char floorText[32] = "off";
         if (lay.floor != 0)
         {
@@ -7044,6 +7051,7 @@ enum EditScreenRow
     EDIT_S_BTN_OTHERS,
     EDIT_S_ICONS,     // the page icons'
     EDIT_S_SOUNDS,    // the sounds'
+    EDIT_S_SOUND_VOLUME, // and how loud
     EDIT_S_FONT,      // the typeface: the theme's, a preset, or one of yours
     EDIT_S_BG_COLOUR, // the background's colour
     EDIT_S_CONTRAST,  // how far surfaces stand from it
@@ -8121,6 +8129,9 @@ static void PublishEdit()
         TunerText(rows[EDIT_S_SOUNDS], "Sounds", lay.soundsFolder[0] != '\0' ? artName : kArtSounds[lay.sounds]);
         rows[EDIT_S_SOUNDS].help = "The sounds as you move and pick things. Add your own: a folder in "
                                    "/Game/Sounds with move.wav, select.wav and back.wav.";
+        TunerNumber(rows[EDIT_S_SOUND_VOLUME], "Sound volume", lay.soundVolume, "%", 0.0f, 100.0f);
+        rows[EDIT_S_SOUND_VOLUME].help = "How loud the sounds are. Each step plays one, to hear it. Saved with a theme, "
+                                         "so a theme's own sounds can come at the right level.";
         {
             char fontName[96];
             FontDisplayName(g_fontSetting, fontName, sizeof(fontName));
@@ -10183,6 +10194,13 @@ static void EditPanelStep(int step)
             StepArtOrFile(&lay.icons, lay.iconsFile, sizeof(lay.iconsFile), ART_ICONS, step);
         else if (srow == EDIT_S_FONT)
             StepFont(step);
+        else if (srow == EDIT_S_SOUND_VOLUME)
+        {
+            lay.soundVolume = Clamp100(lay.soundVolume + 5.0f * nstep);
+            UiSetHomeLayout(lay);
+            PlayUiSound(UI_SOUND_MOVE); // to hear how loud
+            return;
+        }
         else if (srow == EDIT_S_SOUNDS)
         {
             StepArtOrFile(&lay.sounds, lay.soundsFolder, sizeof(lay.soundsFolder), ART_SOUNDS, step);
@@ -10420,6 +10438,7 @@ static bool EditPanelPressRow()
             lay.buttons = def.buttons;
             lay.icons = def.icons;
             lay.sounds = def.sounds;
+            lay.soundVolume = def.soundVolume;
             lay.buttonsFile[0] = lay.iconsFile[0] = lay.soundsFolder[0] = '\0';
             lay.buttonDesign = def.buttonDesign;
             UiResolveArtChoices(&lay); // the defaults are the theme's: what it draws
