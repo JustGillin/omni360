@@ -8425,7 +8425,11 @@ static bool LineHasValue(const char *line)
     return false;
 }
 
-static const char *const kBuiltInThemeNames[UI_THEME_COUNT] = { "Series", "Xbox 360", "Original Xbox", "Light" };
+// Omni360's own theme: the one it starts with. The looks of the community's
+// are theirs to make; the three Omni360 once shipped beside it are gone.
+#define OMNI360_THEME_NAME "Omni360"
+static const char *const kOldBuiltInThemes[] = { "Series", "Xbox 360", "Original Xbox", "Light" };
+#define OLD_BUILT_IN_THEMES ((int)(sizeof(kOldBuiltInThemes) / sizeof(kOldBuiltInThemes[0])))
 
 static bool ReadFileText(const char *path, std::string &out, size_t most)
 {
@@ -8593,19 +8597,43 @@ static void PointArtAtTheme(const char *themeFolderName)
     }
 }
 
-// Omni360's own themes are theme folders like anyone's, written into Themes
-// by the app: a theme.txt of settings any theme can have. Written when one is
+// Omni360's own theme is a theme folder like anyone's, written into Themes
+// by the app: a theme.txt of settings any theme can have. Written when it's
 // missing, or when it's Omni360's and older than this version - never over
 // a theme of yours, even one of the same name.
-#define BUILT_IN_THEMES_VERSION 3 // 2: buttons, icons and sounds spelled out; 3: format 2
+#define BUILT_IN_THEMES_VERSION 4 // 2: buttons, icons and sounds spelled out; 3: format 2; 4: one, Omni360
+
+static bool DeleteFolderTree(const char *path, int depth);
 
 static void EnsureBuiltInThemes()
 {
     CreateDirectoryA(THEMES_DIR, NULL);
-    for (int i = 0; i < UI_THEME_COUNT; ++i)
+    // The ones Omni360 used to write - Series (now Omni360), Xbox 360,
+    // Original Xbox and Light - deleted where Omni360 wrote them. One with
+    // another author is someone's own, and stays. A look made from one is
+    // in settings.txt, so nothing on Home changes.
+    for (int i = 0; i < OLD_BUILT_IN_THEMES; ++i)
     {
         char folder[160], path[200];
-        _snprintf(folder, sizeof(folder), THEMES_DIR "\\%s", kBuiltInThemeNames[i]);
+        _snprintf(folder, sizeof(folder), THEMES_DIR "\\%s", kOldBuiltInThemes[i]);
+        folder[sizeof(folder) - 1] = '\0';
+        _snprintf(path, sizeof(path), "%s\\theme.txt", folder);
+        path[sizeof(path) - 1] = '\0';
+        std::string old;
+        char author[64];
+        if (!ReadFileText(path, old, 256 * 1024))
+            continue;
+        ThemeValue(old, "author: ", author, sizeof(author));
+        if (strcmp(author, "Omni360") != 0)
+            continue;
+        UiForgetThemePreviews();
+        dprintf("[themes] %s %s\n", DeleteFolderTree(folder, 0) ? "removed" : "couldn't remove", folder);
+    }
+    // Omni360's own, on the Series palette.
+    const int i = UI_THEME_SERIES;
+    {
+        char folder[160], path[200];
+        _snprintf(folder, sizeof(folder), THEMES_DIR "\\%s", OMNI360_THEME_NAME);
         folder[sizeof(folder) - 1] = '\0';
         _snprintf(path, sizeof(path), "%s\\theme.txt", folder);
         path[sizeof(path) - 1] = '\0';
@@ -8616,19 +8644,19 @@ static void EnsureBuiltInThemes()
             ThemeValue(old, "author: ", author, sizeof(author));
             ThemeValue(old, "version: ", version, sizeof(version));
             if (strcmp(author, "Omni360") != 0 || atoi(version) >= BUILT_IN_THEMES_VERSION)
-                continue;
+                return;
         }
         char head[256];
         _snprintf(head, sizeof(head),
                   "# An Omni360 theme - see docs/themes.md.\n"
                   "format: " THEME_FORMAT_TEXT "\nname: %s\nauthor: Omni360\nversion: %d\ntheme: %s\n",
-                  kBuiltInThemeNames[i], BUILT_IN_THEMES_VERSION, kThemeNames[i]);
+                  OMNI360_THEME_NAME, BUILT_IN_THEMES_VERSION, kThemeNames[i]);
         head[sizeof(head) - 1] = '\0';
         const std::string text = std::string(head) + kThemeLooks[i];
         CreateDirectoryA(folder, NULL);
         FILE *f = fopen(path, "wb");
         if (f == NULL)
-            continue;
+            return;
         fwrite(text.data(), 1, text.size(), f);
         fclose(f);
         dprintf("[themes] wrote %s\n", path);
@@ -8736,17 +8764,15 @@ static int ListThemes(ThemeEntry *out, int max)
     FindClose(find);
 
     // Omni360's own to the front.
-    int front = 0;
-    for (int b = 0; b < UI_THEME_COUNT; ++b)
-        for (int k = front; k < count; ++k)
-            if (_stricmp(out[k].folder, kBuiltInThemeNames[b]) == 0 && strcmp(out[k].author, "Omni360") == 0)
-            {
-                const ThemeEntry e = out[k];
-                for (int j = k; j > front; --j)
-                    out[j] = out[j - 1];
-                out[front++] = e;
-                break;
-            }
+    for (int k = 0; k < count; ++k)
+        if (_stricmp(out[k].folder, OMNI360_THEME_NAME) == 0 && strcmp(out[k].author, "Omni360") == 0)
+        {
+            const ThemeEntry e = out[k];
+            for (int j = k; j > 0; --j)
+                out[j] = out[j - 1];
+            out[0] = e;
+            break;
+        }
     return count;
 }
 
@@ -8868,8 +8894,8 @@ static bool UseTheme(const ThemeEntry &theme)
 static void ThemeInUse(char *out, size_t size)
 {
     GetSettingsShort(THEME_NAME_KEY, out, size);
-    if (out[0] == '\0')
-        _snprintf(out, size, "%s", kBuiltInThemeNames[ThemeSetting()]);
+    if (out[0] == '\0' || strcmp(out, "Series") == 0) // Series is Omni360's own now
+        _snprintf(out, size, "%s", OMNI360_THEME_NAME);
     out[size - 1] = '\0';
 }
 
@@ -8997,16 +9023,11 @@ static bool SaveLookAsTheme()
     return ok;
 }
 
-// Omni360's own themes: written back whenever they're missing, so never
+// Omni360's own theme: written back whenever it's missing, so never
 // deleted.
 static bool IsBuiltInTheme(const ThemeEntry &theme)
 {
-    if (strcmp(theme.author, "Omni360") != 0)
-        return false;
-    for (int b = 0; b < UI_THEME_COUNT; ++b)
-        if (_stricmp(theme.folder, kBuiltInThemeNames[b]) == 0)
-            return true;
-    return false;
+    return strcmp(theme.author, "Omni360") == 0 && _stricmp(theme.folder, OMNI360_THEME_NAME) == 0;
 }
 
 // Deletes path and everything in it. False if anything couldn't be.

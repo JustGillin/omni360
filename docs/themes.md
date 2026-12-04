@@ -113,7 +113,14 @@ adds settings. Saving from Edit Home writes every setting that has a value,
 so the theme stays the same even if a later Omni360 changes a default.
 
 The Themes page also deletes a theme (X): its whole folder. Omni360's own
-themes and the one in use can't be deleted.
+theme and the one in use can't be deleted.
+
+Omni360 ships one theme of its own, **Omni360**. The Series, Xbox 360,
+Original Xbox and Light themes it used to write are removed from Themes
+when Omni360 starts (only the copies it wrote - author `Omni360`). The
+looks people want from those dashboards are for the community's themes.
+The palettes underneath stay, so a theme.txt can still say `theme:
+xbox360`, `original` or `light` to start from one.
 
 ### Controller buttons without an image
 
