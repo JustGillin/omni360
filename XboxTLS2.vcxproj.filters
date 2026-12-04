@@ -244,6 +244,9 @@
     <ClCompile Include="src\ThemeStore.cpp">
       <Filter>Source Files\Store</Filter>
     </ClCompile>
+    <ClCompile Include="src\ThemeShare.cpp">
+      <Filter>Source Files\Store</Filter>
+    </ClCompile>
     <ClCompile Include="src\ServiceCheck.cpp">
       <Filter>Source Files\Network</Filter>
     </ClCompile>
@@ -1333,6 +1336,9 @@
       <Filter>Source Files\Store</Filter>
     </ClInclude>
     <ClInclude Include="src\ThemeStore.h">
+      <Filter>Source Files\Store</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ThemeShare.h">
       <Filter>Source Files\Store</Filter>
     </ClInclude>
     <ClInclude Include="src\ServiceCheck.h">

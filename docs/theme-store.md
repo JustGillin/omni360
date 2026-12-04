@@ -1,7 +1,8 @@
 # Theme Store (design)
 
-Not built yet. How people share themes, how they're checked, and how
-Omni360 finds, downloads and applies them.
+How people share themes, how they're checked, and how Omni360 finds,
+downloads and applies them. All three phases below are built: the repo is
+[JustGillin/omni360-themes](https://github.com/JustGillin/omni360-themes).
 
 ## Decisions (2026-12-03)
 
@@ -177,3 +178,19 @@ calls the GitHub API (60 requests an hour without a login).
 3. **Creators:** "Save as a theme" also takes the preview screenshot and
    writes `<name>.zip`, and hands it to the PC (the helper, or a QR code to
    a page on the phone).
+
+## Sharing from the console (phase 3, as built)
+
+- **Save as a theme** (leaving Edit Home) saves the look, closes Edit Home,
+  waits for Home to settle (45 frames), then saves the screen shrunk to 512
+  px wide as the theme's `preview.png` - replacing a `preview.jpg` it had -
+  and only then shows "Theme saved", so the notice isn't in the picture.
+- **Themes > Installed > Y Share**, on a theme of yours (not Omni360's,
+  not one downloaded from the store): packs the folder into
+  `Themes\.share\<folder>.zip` (stored, one folder at the top; theme.txt
+  without its `store-id`/`store-version` lines; refused over 20 MB), then
+  serves a one-time page at `http://<console>:36066/<code>`, shown as a QR
+  code. The page offers the zip and links the "Submit a theme" form. A
+  theme with no preview asks first, since the store needs one.
+- Closing the dialog stops the page and deletes the zip. If it was
+  downloaded, a notice says to submit it from the page.

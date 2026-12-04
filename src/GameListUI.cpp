@@ -50,10 +50,12 @@ animation is viable.
 #include "UiSound.h"      // ShowChoiceUI's moves
 #include "PcHelper.h"     // the "your PC is helping" icon by the clock
 #include "Wallpapers.h"   // Home's wallpaper from xbox.com, and the picker's previews
+#include "zlib/zlib.h"     // crc32 and adler32, for the PNG a theme's preview is saved as
 
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#include <string>
 
 // Milliseconds on the high-resolution counter, for timing the image work done
 // on this thread - covers and Store art are decoded on their workers, but
@@ -7897,6 +7899,113 @@ static D3DTexture *SnapshotFrontBuffer()
     g_pd3dDevice->Suspend();
     front->Release();
     return copy;
+}
+
+// A PNG's chunk: its length, type and data, then the CRC of type and data.
+static void PngChunk(std::string &png, const char *type, const std::string &data)
+{
+    const unsigned long n = (unsigned long)data.size();
+    const char len[4] = { (char)(n >> 24), (char)(n >> 16), (char)(n >> 8), (char)n };
+    png.append(len, 4);
+    std::string body(type, 4);
+    body += data;
+    png += body;
+    const unsigned long crc = crc32(0L, (const Bytef *)body.data(), (uInt)body.size());
+    const char c[4] = { (char)(crc >> 24), (char)(crc >> 16), (char)(crc >> 8), (char)crc };
+    png.append(c, 4);
+}
+
+bool UiSaveScreenPng(const char *path, int w)
+{
+    const int h = (int)floorf(w * g_M.screenH / g_M.screenW + 0.5f);
+    D3DTexture *front = NULL;
+    if (FAILED(g_pd3dDevice->GetFrontBuffer(&front)) || front == NULL)
+        return false;
+    D3DTexture *shot = NULL;
+    if (FAILED(g_pd3dDevice->CreateTexture((UINT)w, (UINT)h, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &shot, NULL)))
+    {
+        front->Release();
+        return false;
+    }
+    // The last frame drawn small in the top left of the render target, and
+    // resolved out of it into a texture. Resolve writes it tiled, as the GPU
+    // keeps textures - read back pixel by pixel through the tiling below.
+    BeginFrame();
+    DrawQuad(front, 0.0f, 0.0f, (float)w, (float)h, 0xFFFFFFFF);
+    D3DRECT from = { 0, 0, w, h };
+    g_pd3dDevice->Resolve(D3DRESOLVE_RENDERTARGET0, &from, shot, NULL, 0, 0, NULL, 0.0f, 0, NULL);
+    g_pd3dDevice->Suspend();
+    g_pd3dDevice->BlockUntilIdle();
+    front->Release();
+
+    D3DLOCKED_RECT locked;
+    if (FAILED(shot->LockRect(0, &locked, NULL, D3DLOCK_READONLY)))
+    {
+        shot->Release();
+        return false;
+    }
+    // Rows of RGB, each after a "no filter" byte, in stored deflate blocks.
+    std::string raw;
+    raw.reserve((size_t)h * (w * 3 + 1));
+    for (int y = 0; y < h; ++y)
+    {
+        raw += '\0';
+        const DWORD *texels = (const DWORD *)locked.pBits;
+        for (int x = 0; x < w; ++x)
+        {
+            const DWORD p = texels[XGAddress2DTiledOffset((UINT)x, (UINT)y, (UINT)w, 4)];
+            raw += (char)((p >> 16) & 0xFF);
+            raw += (char)((p >> 8) & 0xFF);
+            raw += (char)(p & 0xFF);
+        }
+    }
+    shot->UnlockRect(0);
+    shot->Release();
+    std::string z;
+    z += (char)0x78;
+    z += (char)0x01;
+    for (size_t at = 0; at < raw.size() || at == 0;)
+    {
+        const size_t n = raw.size() - at > 65535 ? 65535 : raw.size() - at;
+        const bool last = at + n >= raw.size();
+        z += (char)(last ? 1 : 0);
+        z += (char)(n & 0xFF);
+        z += (char)(n >> 8);
+        z += (char)(~n & 0xFF);
+        z += (char)((~n >> 8) & 0xFF);
+        z.append(raw, at, n);
+        at += n;
+        if (last)
+            break;
+    }
+    const unsigned long adler = adler32(1L, (const Bytef *)raw.data(), (uInt)raw.size());
+    z += (char)(adler >> 24);
+    z += (char)(adler >> 16);
+    z += (char)(adler >> 8);
+    z += (char)adler;
+
+    std::string png("\x89PNG\r\n\x1A\n", 8), ihdr;
+    const unsigned long dims[2] = { (unsigned long)w, (unsigned long)h };
+    for (int k = 0; k < 2; ++k)
+    {
+        ihdr += (char)(dims[k] >> 24);
+        ihdr += (char)(dims[k] >> 16);
+        ihdr += (char)(dims[k] >> 8);
+        ihdr += (char)dims[k];
+    }
+    ihdr += (char)8; // bits
+    ihdr += (char)2; // RGB
+    ihdr += std::string(3, '\0');
+    PngChunk(png, "IHDR", ihdr);
+    PngChunk(png, "IDAT", z);
+    PngChunk(png, "IEND", std::string());
+    FILE *f = fopen(path, "wb");
+    if (f == NULL)
+        return false;
+    bool ok = fwrite(png.data(), 1, png.size(), f) == png.size();
+    ok = (fclose(f) == 0) && ok;
+    dprintf("[ui] saved the screen, %dx%d, to %s%s\n", w, h, path, ok ? "" : " - NOT written");
+    return ok;
 }
 
 // The colour with its alpha scaled by a (0..1) - for the alert fading in.

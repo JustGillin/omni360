@@ -36,6 +36,7 @@ end-to-end on real hardware against a real 27-game library.
 #include "UiSound.h"
 #include "Featured.h"
 #include "ThemeStore.h"
+#include "ThemeShare.h"
 #include "ServiceCheck.h"
 #include "SpeedTest.h"
 #include "GameListUI.h"
@@ -8899,37 +8900,105 @@ static void ThemeInUse(char *out, size_t size)
     out[size - 1] = '\0';
 }
 
+// A theme just saved: its preview is taken from Home once Edit Home has
+// closed and the look has settled - and "Theme saved" shown after, so it
+// isn't in the picture.
+static char g_previewPath[200] = "";
+static char g_previewTheme[64] = "";
+static int g_previewFrames = 0;
+#define PREVIEW_SETTLE_FRAMES 45 // the carousel's glide and the panels' fades, done
+
+static void TakePendingPreview()
+{
+    if (g_previewPath[0] == '\0' || --g_previewFrames > 0)
+        return;
+    // Its own picture in place of any it had.
+    char jpg[200];
+    _snprintf(jpg, sizeof(jpg), "%s", g_previewPath);
+    jpg[sizeof(jpg) - 1] = '\0';
+    char *dot = strrchr(jpg, '.');
+    if (dot != NULL)
+        strcpy(dot, ".jpg");
+    DeleteFileA(jpg);
+    UiSaveScreenPng(g_previewPath, 512);
+    UiForgetThemePreviews();
+    ShowShellToast(Tr(STR_THEME_SAVED), g_previewTheme, UI_TOAST_SUCCESS);
+    g_previewPath[0] = '\0';
+}
+
 // Saves the look - as Edit Home has it now, saved first - as a theme of its
 // own: asks its name, and makes its folder with its settings and pictures.
 static bool SaveLookAsTheme()
 {
     char current[64];
     ThemeInUse(current, sizeof(current));
-    WCHAR suggested[64];
-    Utf8ToWideText(current, suggested, 64);
-    std::string typed;
-    if (OpenKeyboardToString(XUSER_INDEX_ANY, &typed, TrW(STR_THEME_SAVE_AS), TrW(STR_THEME_NAME_HELP), suggested) !=
-        ERROR_SUCCESS)
-        return false;
-    TrimInPlace(typed);
-    if (typed.empty())
-        return false;
-
-    // Its folder: the name, without what a file name can't have.
+    std::string typed = current;
     char folderName[48];
-    size_t n = 0;
-    for (size_t i = 0; i < typed.size() && n + 1 < sizeof(folderName); ++i)
-    {
-        const char ch = typed[i];
-        if (strchr("\\/:*?\"<>|", ch) == NULL && (unsigned char)ch >= 32)
-            folderName[n++] = ch;
-    }
-    folderName[n] = '\0';
-    if (n == 0)
-        return false;
     char folder[160];
-    _snprintf(folder, sizeof(folder), THEMES_DIR "\\%s", folderName);
-    folder[sizeof(folder) - 1] = '\0';
+    for (;;)
+    {
+        WCHAR suggested[64];
+        Utf8ToWideText(typed.c_str(), suggested, 64);
+        if (OpenKeyboardToString(XUSER_INDEX_ANY, &typed, TrW(STR_THEME_SAVE_AS), TrW(STR_THEME_NAME_HELP),
+                                 suggested) != ERROR_SUCCESS)
+            return false;
+        ResyncUiInput();
+        TrimInPlace(typed);
+        if (typed.empty())
+            return false;
+
+        // Its folder: the name, without what a file name can't have.
+        size_t n = 0;
+        for (size_t i = 0; i < typed.size() && n + 1 < sizeof(folderName); ++i)
+        {
+            const char ch = typed[i];
+            if (strchr("\\/:*?\"<>|", ch) == NULL && (unsigned char)ch >= 32)
+                folderName[n++] = ch;
+        }
+        folderName[n] = '\0';
+        if (n == 0)
+            return false;
+        _snprintf(folder, sizeof(folder), THEMES_DIR "\\%s", folderName);
+        folder[sizeof(folder) - 1] = '\0';
+
+        // A theme there already: Omni360's own can't be replaced; any other
+        // only once you've said so - saying whose it is, or that it came from
+        // the store.
+        char oldPath[200];
+        _snprintf(oldPath, sizeof(oldPath), "%s\\theme.txt", folder);
+        oldPath[sizeof(oldPath) - 1] = '\0';
+        std::string old;
+        if (!ReadFileText(oldPath, old, 256 * 1024))
+            break;
+        char oldName[64], oldAuthor[64], storeId[48], me[XUSER_NAME_SIZE] = "";
+        ThemeValue(old, "name: ", oldName, sizeof(oldName));
+        ThemeValue(old, "author: ", oldAuthor, sizeof(oldAuthor));
+        ThemeValue(old, "store-id: ", storeId, sizeof(storeId));
+        SignedInGamertag(me, sizeof(me));
+        if (oldName[0] == '\0')
+            _snprintf(oldName, sizeof(oldName), "%s", folderName);
+        if (strcmp(oldAuthor, "Omni360") == 0 && _stricmp(folderName, OMNI360_THEME_NAME) == 0)
+        {
+            ShowMessageUI(Tr(STR_THEME_SAVE_AS), Tr(STR_THEME_BUILT_IN_NAME), NULL);
+            ResyncUiInput();
+            continue;
+        }
+        char heading[128], message[320];
+        TrFormat(heading, sizeof(heading), STR_THEME_REPLACE_HEADING, oldName);
+        if (storeId[0] != '\0')
+            TrFormat(message, sizeof(message), STR_THEME_REPLACE_DOWNLOADED, oldName);
+        else if (oldAuthor[0] != '\0' && me[0] != '\0' && strcmp(oldAuthor, me) != 0)
+            TrFormat(message, sizeof(message), STR_THEME_REPLACE_OTHER, oldName, oldAuthor);
+        else
+            TrFormat(message, sizeof(message), STR_THEME_REPLACE_YOURS, oldName);
+        const char *labels[3] = { Tr(STR_THEME_REPLACE), Tr(STR_THEME_OTHER_NAME), Tr(STR_EDIT_CANCEL) };
+        const int picked = ShowAlertListExUI(heading, message, labels, NULL, 3, 1, NULL, NULL, false);
+        ResyncUiInput();
+        if (picked == 0)
+            break;
+        if (picked != 1)
+            return false; // Cancel, or B: still editing
+    }
     CreateDirectoryA(THEMES_DIR, NULL);
     CreateDirectoryA(folder, NULL);
 
@@ -9017,7 +9086,11 @@ static bool SaveLookAsTheme()
         more[sizeof(more) - 1] = '\0';
         CreateDirectoryA(more, NULL);
         SetThemeWallpaperFolder(folder);
-        ShowShellToast(Tr(STR_THEME_SAVED), typed.c_str(), UI_TOAST_SUCCESS);
+        _snprintf(g_previewPath, sizeof(g_previewPath), "%s\\preview.png", folder);
+        g_previewPath[sizeof(g_previewPath) - 1] = '\0';
+        _snprintf(g_previewTheme, sizeof(g_previewTheme), "%s", typed.c_str());
+        g_previewTheme[sizeof(g_previewTheme) - 1] = '\0';
+        g_previewFrames = PREVIEW_SETTLE_FRAMES;
         dprintf("[themes] saved the look as \"%s\"\n", typed.c_str());
     }
     return ok;
@@ -9288,6 +9361,49 @@ static bool FindThemeByFolder(ThemeEntry *themes, int count, const char *folder,
     return false;
 }
 
+// Shares a theme of yours (ThemeShare.h): packs it, then shows the page's
+// address as a QR code until the dialog's closed.
+static void ShareTheme(const ThemeEntry &theme)
+{
+    if (theme.preview[0] == '\0' &&
+        !ShowConfirmUI(theme.name, Tr(STR_THEME_SHARE_NO_PREVIEW), NULL, Tr(STR_THEME_SHARE)))
+        return;
+    char dir[160], zip[200];
+    _snprintf(dir, sizeof(dir), THEMES_DIR "\\.share"); // a dot folder: the Themes page passes over it
+    dir[sizeof(dir) - 1] = '\0';
+    CreateDirectoryA(dir, NULL);
+    _snprintf(zip, sizeof(zip), "%s\\%s.zip", dir, theme.folder);
+    zip[sizeof(zip) - 1] = '\0';
+    const ThemeZipResult packed = ZipThemeFolder(theme.folder, zip);
+    if (packed != THEME_ZIP_OK)
+    {
+        ShowMessageUI(Tr(STR_THEME_SHARE_FAILED),
+                      Tr(packed == THEME_ZIP_TOO_BIG ? STR_THEME_SHARE_TOO_BIG : STR_THEME_SHARE_PACK_FAILED), NULL);
+        return;
+    }
+    char fileName[96], url[96] = "";
+    _snprintf(fileName, sizeof(fileName), "%s.zip", theme.folder);
+    fileName[sizeof(fileName) - 1] = '\0';
+    if (!StartThemeShare(zip, fileName, theme.name, url, sizeof(url)))
+    {
+        DeleteFileA(zip);
+        ShowMessageUI(Tr(STR_THEME_SHARE_FAILED), Tr(STR_THEME_SHARE_NO_NETWORK), NULL);
+        return;
+    }
+    const int qrSize = MakeSignInQr(url);
+    char scan[192];
+    TrFormat(scan, sizeof(scan), STR_THEME_SHARE_SCAN, url + 7); // without "http://": it's typed without
+    scan[sizeof(scan) - 1] = '\0';
+    const char *labels[1] = { Tr(STR_EDIT_DONE) };
+    ShowAlertQrUI(theme.name, Tr(STR_THEME_SHARE_MESSAGE), scan, labels, 1, 0, g_signInQr, qrSize, NULL);
+    const int downloads = ThemeShareDownloads();
+    StopThemeShare();
+    DeleteFileA(zip);
+    dprintf("[share] %s: downloaded %d times\n", theme.name, downloads);
+    if (downloads > 0)
+        ShowShellToast(theme.name, Tr(STR_THEME_SHARE_DOWNLOADED), UI_TOAST_SUCCESS);
+}
+
 // Asks, then uses the theme: the A of the Installed tab, and what follows a
 // download.
 static bool AskAndUseTheme(const ThemeEntry &theme, const char *message)
@@ -9333,17 +9449,23 @@ static void PickTheme()
             if (selected >= 0 && selected < count)
                 strcpy(wanted, themes[selected].folder[0] != '\0' ? themes[selected].folder : themes[selected].name);
             count = ListThemes(themes, MAX_THEMES);
-            char current[64];
+            // The theme in use: by its folder - two themes can share a name -
+            // or, with none saved (Omni360's own, or from before), its name.
+            char current[64], currentFolder[64];
             ThemeInUse(current, sizeof(current));
+            GetSettingsShort(THEME_FOLDER_KEY, currentFolder, sizeof(currentFolder));
             inUse = -1;
             int found = -1;
             for (int i = 0; i < count; ++i)
             {
-                if (inUse < 0 && strcmp(themes[i].name, current) == 0)
+                if (inUse < 0 && currentFolder[0] != '\0' && _stricmp(themes[i].folder, currentFolder) == 0)
                     inUse = i;
                 if (wanted[0] != '\0' && _stricmp(themes[i].folder, wanted) == 0)
                     found = i;
             }
+            for (int i = 0; i < count && inUse < 0; ++i)
+                if (strcmp(themes[i].name, current) == 0)
+                    inUse = i;
             selected = found >= 0 ? found : (selected < 0 ? (inUse >= 0 ? inUse : 0) : min(selected, count - 1));
             if (selected < 0)
                 selected = 0;
@@ -9396,6 +9518,9 @@ static void PickTheme()
         }
         const bool storeUpdate = installedAt >= 0 && strcmp(themes[installedAt].storeVersion, st->version) != 0;
         const bool canDelete = !onStore && focusOk && selected != inUse && !IsBuiltInTheme(themes[selected]);
+        // Yours to share: not Omni360's, and not one downloaded from the store.
+        const bool canShare = !onStore && focusOk && !IsBuiltInTheme(themes[selected]) &&
+                              themes[selected].storeId[0] == '\0';
 
         const UiInput input = PollUiInput();
         if (input.pressed & XINPUT_GAMEPAD_B)
@@ -9540,6 +9665,12 @@ static void PickTheme()
             ResyncUiInput();
             continue;
         }
+        else if ((input.pressed & XINPUT_GAMEPAD_Y) && canShare)
+        {
+            ShareTheme(themes[selected]);
+            ResyncUiInput();
+            continue;
+        }
         else if ((input.pressed & XINPUT_GAMEPAD_X) && canDelete)
         {
             const ThemeEntry theme = themes[selected];
@@ -9651,11 +9782,13 @@ static void PickTheme()
             }
         }
 
-        UiHint hints[5];
+        UiHint hints[6];
         int hintCount = 0;
         if (!onStore)
         {
             hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_THEME_USE), NULL);
+            if (canShare)
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_THEME_SHARE), NULL);
             if (canDelete)
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_THEME_DELETE), NULL);
         }
@@ -17834,6 +17967,19 @@ static const char *HomeNameDescription(const HomePageView &view, const UiHomeLay
     return text;
 }
 
+// A game's name as the Store has it - a disc game's, or an arcade game's -
+// or NULL if it hasn't got it.
+static const char *StoreNameForTitle(unsigned long titleId)
+{
+    if (titleId == 0)
+        return NULL;
+    static StoreGame game;
+    if (StoreGameByTitleId(titleId, &game) && game.name != NULL && game.name[0] != '\0')
+        return game.name;
+    const XblaGame *xbla = XblaGameByTitleId(titleId);
+    return xbla != NULL && xbla->name != NULL && xbla->name[0] != '\0' ? xbla->name : NULL;
+}
+
 // What each tile shows: its game, the Nth played lately, the favourites -
 // or, for an icon tile, its icon and name.
 static void FillHomeTileViews(HomePageView &view, const Shell &shell, const Library &lib, const UiHomeLayout &lay)
@@ -17868,8 +18014,14 @@ static void FillHomeTileViews(HomePageView &view, const Shell &shell, const Libr
                 _snprintf(labels[t], sizeof(labels[t]), "%s", v.name);
             else
             {
+                // A theme's game you haven't got: its name, if the Store has
+                // it - A takes you to it there.
+                const char *storeName = tile.kind == UI_TILE_KIND_GAME ? StoreNameForTitle(want) : NULL;
                 _snprintf(labels[t], sizeof(labels[t]), "%s",
-                          tile.kind == UI_TILE_KIND_RECENT ? "Nothing played" : (want != 0 ? "Not installed" : "Pick a game"));
+                          tile.kind == UI_TILE_KIND_RECENT ? Tr(STR_TILE_NOTHING_PLAYED)
+                          : storeName != NULL             ? storeName
+                          : want != 0                     ? Tr(STR_TILE_NOT_INSTALLED)
+                                                          : Tr(STR_TILE_PICK_A_GAME));
                 view.tileIcons[t] = UI_NAVICON_LIBRARY;
             }
         }
@@ -19696,7 +19848,23 @@ static bool HomeTileWidgetAction(Shell &shell, const Library &lib, const char *g
         return true;
     }
     if (home.tiles[t].titleId == 0)
-        return false;
+    {
+        // A game the library hasn't got - one a theme's tile names: A opens
+        // its page in the Store, if the Store has it.
+        if (tile.kind != UI_TILE_KIND_GAME || tile.titleId == 0 || !(pressed & XINPUT_GAMEPAD_A))
+            return false;
+        StoreGame game;
+        const XblaGame *xbla = NULL;
+        if (!StoreGameByTitleId(tile.titleId, &game) && (xbla = XblaGameByTitleId(tile.titleId)) == NULL)
+            return false;
+        shell.homeReturnTile = t;
+        EnterPage(shell, SHELL_PAGE_STORE, false);
+        if (xbla != NULL)
+            OpenArcadeGame(shell, *xbla);
+        else
+            OpenStoreGame(shell, game);
+        return true;
+    }
     shell.homeReturnTile = t;
     return HomeTileAction(shell, lib, gamesPath, pressed, home.tiles[t]);
 }
@@ -24593,6 +24761,8 @@ int main()
                 }
                 else if (tileLay.tiles[t].kind == UI_TILE_KIND_ACTION || view.tiles[t].favourites)
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_OPEN));
+                else if (tileLay.tiles[t].kind == UI_TILE_KIND_GAME && StoreNameForTitle(tileLay.tiles[t].titleId) != NULL)
+                    hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_NAV_STORE));
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
             }
             else if (view.recentCount > 0 && view.recents[view.recentFocus].empty == HOME_EMPTY_LIBRARY)
@@ -24630,6 +24800,8 @@ int main()
             if (shell.systemPopup)
                 ShowSystemPopup();
             RenderHomeFrame(view, hints, hintCount);
+            if (!g_editOpen && !shell.systemPopup && !g_tunerOpen)
+                TakePendingPreview();
             break;
         }
 

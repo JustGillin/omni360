@@ -714,6 +714,9 @@ struct ThemePageView
 // The focused theme's preview picture: its path, decoded and kept (the last
 // few are), or "" for none - a plain card with the name then.
 void UiSetThemePreview(const char *path);
+// The last frame shown, shrunk to w pixels wide, saved as a PNG - a theme's
+// preview. False if it couldn't be.
+bool UiSaveScreenPng(const char *path, int w);
 // Lets the previews go, after a theme's folder is deleted.
 void UiForgetThemePreviews();
 void RenderThemePageFrame(ThemePageView &view, const UiHint *hints, int hintCount);
