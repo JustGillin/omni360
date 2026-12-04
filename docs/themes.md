@@ -59,6 +59,10 @@ keep them short). Only the files you include are used:
 ## theme.txt
 
 Plain text, one `key: value` per line. Lines starting with `#` are comments.
+Saving from Edit Home writes a comment above each line you'd edit by hand
+(name, author, version, description, tags, min-app), and leaves description
+and tags in even when empty, so there's a place to fill them in. The rest -
+the look - has no comments: change it in Edit Home and save over the theme.
 
 ```
 format: 2

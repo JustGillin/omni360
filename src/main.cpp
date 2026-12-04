@@ -9034,18 +9034,29 @@ static bool SaveLookAsTheme()
             ThemeValue(old, "tags: ", tags, sizeof(tags));
         }
     }
-    std::string text = "# An Omni360 theme - see docs/themes.md.\n";
+    // The lines people edit by hand, each with a comment saying what it's
+    // for; then the look, as Edit Home saved it. Description and tags are
+    // written even empty, so there's a place to fill in.
+    std::string text = "# An Omni360 theme - see docs/themes.md.\n"
+                       "# The lines down to min-app are yours to edit by hand. The rest is the look as\n"
+                       "# Edit Home saved it: change that in Edit Home, then save over the theme.\n";
     text += "format: " THEME_FORMAT_TEXT "\n";
+    text += "# What it's called, in the Themes list and the Theme Store.\n";
     text += "name: " + typed + "\n";
+    text += "# Who made it: shown under its name.\n";
     text += std::string("author: ") + author + "\n";
+    text += "# Raise it each time you share a new version (1, 2, 3...). The Theme Store needs it higher for an update.\n";
     text += std::string("version: ") + version + "\n";
-    if (description[0] != '\0')
-        text += std::string("description: ") + description + "\n";
-    if (tags[0] != '\0')
-        text += std::string("tags: ") + tags + "\n";
+    text += "# A sentence or two about it, for its page in the Theme Store.\n";
+    text += std::string("description: ") + description + "\n";
+    text += "# A few words, separated by commas, for the Theme Store's filters: its colours, its mood\n"
+            "# (dark, retro, minimal), and the game, show or console it's about.\n";
+    text += std::string("tags: ") + tags + "\n";
     char app[32];
     ThemeAppVersion(app, sizeof(app));
+    text += "# The oldest Omni360 it works in: the version it was saved with. Leave it as it is.\n";
     text += std::string("min-app: ") + app + "\n"; // what it was made with: older apps may miss some of it
+    text += "# ---- The look\n";
     SettingsIn in;
     if (OpenSettings(in))
     {
