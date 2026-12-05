@@ -108,6 +108,8 @@ Remove the line to go back to downloading from consolemods.org.
 
 Copy `Omni360.xex`, plus `ArchiveOrgKeys.txt` and `settings.txt` if you made them, into a single folder on the console — something like `Hdd1:\Apps\Omni360\` or `Usb0:\Apps\Omni360\`. Keep them together, and do not put any other `.xex` in that folder. Omni360 keeps its caches beside them: `Covers\` and `Store\` for artwork, `Library.cache` for the game list it draws at startup, and `Recents.txt` for what Home shows. All four can be deleted safely; they rebuild.
 
+`CustomCovers\` is yours, and Omni360 never clears it. Put a JPEG or PNG there (up to 2048 pixels a side) and pick it with **Y → Change cover** on a game. A file named for a game's title ID (`4D5307E6.jpg`) is used for that game without picking, and so is a `.bin` made by [Omni360-cover-maker](https://github.com/Stitch3010/Omni360-cover-maker).
+
 Three ways to get them across:
 
 - **USB drive** — easiest. Copy to a FAT32 drive from your PC or phone, then either run from the USB or use a file manager (Aurora, XEX Menu) to move the files to the internal HDD.

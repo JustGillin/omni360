@@ -1196,6 +1196,10 @@ int LibraryCoverRoom();
 // in 30 s: the main loop asks the cover worker for them.
 int TakeWantedCovers(unsigned long *out, int max);
 
+// A cover that changed - Change cover - let go of and asked for again, so
+// the new one is drawn the next time it arrives. Call between frames.
+void ReloadBoxArt(unsigned long titleId);
+
 // Drops the cached cover art, so the next library frame loads it afresh. Call
 // after rescanning the library: the cache is matched to the game list by count
 // alone, so a new library of the same size would otherwise show the old one's

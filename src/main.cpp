@@ -19017,6 +19017,72 @@ static void GetPackTrainer(unsigned long titleId, const char *shownName)
 static void ManageGameStorage(Shell &shell, const Library &lib, const char *gamesPath, unsigned long titleId,
                               const char *name); // with Storage, below
 
+// Change cover, from a game's options: Automatic, xboxunity's other covers
+// for it, and the pictures put in CustomCovers - the one picked kept as the
+// game's custom cover (CoverArt.h), and drawn straight away. key is what its
+// cover is asked for by; only a real title ID has xboxunity's to offer.
+static void ChangeGameCover(unsigned long key, const char *shown)
+{
+    enum { MAX_UNITY = 12, MAX_PICTURES = 20, MAX_ROWS = 1 + MAX_PICTURES + MAX_UNITY };
+    static CoverChoice unity[MAX_UNITY];
+    static char pictures[MAX_PICTURES][CUSTOM_PICTURE_NAME];
+    static char notes[MAX_ROWS][96];
+
+    int unityCount = 0;
+    const bool titleId = !IsHomebrewCoverKey(key) && !IsIndieGameKey(key);
+    if (titleId)
+    {
+        RenderStatusFrame(Tr(STR_COVER_LOOKING), shown, NULL);
+        unityCount = ListXboxUnityCovers(key, unity, MAX_UNITY);
+    }
+    const int pictureCount = ListCustomPictures(pictures, MAX_PICTURES);
+
+    const char *labels[MAX_ROWS];
+    const char *rowNotes[MAX_ROWS];
+    int count = 0;
+    labels[count] = Tr(STR_COVER_AUTOMATIC);
+    rowNotes[count++] = Tr(STR_COVER_AUTOMATIC_NOTE);
+    for (int p = 0; p < pictureCount; ++p)
+    {
+        labels[count] = pictures[p];
+        rowNotes[count++] = Tr(STR_COVER_YOUR_PICTURE);
+    }
+    for (int u = 0; u < unityCount; ++u)
+    {
+        TrFormat(notes[count], sizeof(notes[count]), STR_COVER_BY, unity[u].uploader, unity[u].year,
+                 TrNum((long)unity[u].rating));
+        notes[count][sizeof(notes[count]) - 1] = '\0';
+        labels[count] = Tr(unity[u].official ? STR_COVER_OFFICIAL : STR_COVER_COMMUNITY);
+        rowNotes[count] = notes[count];
+        count++;
+    }
+
+    const char *message = Tr(titleId && unityCount < 0 ? STR_COVER_HELP_NO_XBOXUNITY : STR_COVER_HELP);
+    const int picked =
+        ShowAlertListExUI(Tr(STR_CHANGE_COVER), message, labels, rowNotes, count, 0, NULL, NULL, true, shown);
+    if (picked < 0 || picked >= count)
+        return;
+
+    bool ok;
+    if (picked == 0)
+    {
+        ok = RemoveCustomCover(key);
+    }
+    else
+    {
+        RenderStatusFrame(Tr(STR_CHANGE_COVER), shown, NULL);
+        if (picked <= pictureCount)
+            ok = SetCustomCoverFromPicture(key, pictures[picked - 1]);
+        else
+            ok = SetCustomCoverFromXboxUnity(key, unity[picked - 1 - pictureCount].id);
+    }
+    ReloadBoxArt(key);
+    if (ok)
+        ShowShellToast(Tr(STR_COVER_CHANGED), shown, UI_TOAST_SUCCESS);
+    else
+        ShowShellToast(Tr(STR_COVER_NOT_CHANGED), Tr(STR_COVER_NOT_CHANGED_DETAIL), UI_TOAST_ERROR);
+}
+
 // Y on a library game, on Home or the grid: favourite it, rename it, and
 // what its page's buttons do - DLC, title updates, its trainer, Manage - so
 // they're a press away wherever the game is.
@@ -19041,14 +19107,15 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         OPTION_FAVOURITE,
         OPTION_RENAME,
         OPTION_ORIGINAL_NAME,
+        OPTION_CHANGE_COVER,
         OPTION_DLC,
         OPTION_TITLE_UPDATES,
         OPTION_TRAINER,
         OPTION_GET_TRAINER,
         OPTION_MANAGE
     };
-    const char *labels[8];
-    int options[8];
+    const char *labels[9];
+    int options[9];
     int count = 0;
     labels[count] = Tr(favourite ? STR_REMOVE_FROM_FAVOURITES : STR_ADD_TO_FAVOURITES);
     options[count++] = OPTION_FAVOURITE;
@@ -19059,6 +19126,8 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         labels[count] = Tr(STR_USE_THE_ORIGINAL_NAME);
         options[count++] = OPTION_ORIGINAL_NAME;
     }
+    labels[count] = Tr(STR_CHANGE_COVER);
+    options[count++] = OPTION_CHANGE_COVER;
     // DLC and title updates as the game's page has them: a 360 or Arcade
     // game's - Original Xbox and indie games had neither.
     const LibraryFilter kind = FilterOfGame(lib.games[index]);
@@ -19102,7 +19171,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     // it, and came out darker.
     HoldDialogBackdrop();
     // The trainer's row says when it's set to start, as the game's page does.
-    const char *notes[8] = { NULL };
+    const char *notes[9] = { NULL };
     for (int i = 0; i < count; ++i)
         if (options[i] == OPTION_TRAINER && TrainerOnFor(lib, titleId))
             notes[i] = Tr(STR_TRAINER_CHEAT_ON);
@@ -19116,6 +19185,8 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         ManageDlc(titleId, name, "", auth);
     else if (picked >= 0 && options[picked] == OPTION_TITLE_UPDATES)
         ManageTitleUpdates(titleId, name, "", InstalledMediaId(lib, titleId), auth);
+    else if (picked >= 0 && options[picked] == OPTION_CHANGE_COVER)
+        ChangeGameCover(titleId, shown);
     ReleaseDialogBackdrop();
     if (picked < 0)
         return;
@@ -19157,6 +19228,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         ManageGameStorage(shell, lib, gamesPath, titleId, shown);
         break;
     case OPTION_TRAINER:
+    case OPTION_CHANGE_COVER:
     case OPTION_GET_TRAINER:
     case OPTION_DLC:
     case OPTION_TITLE_UPDATES:

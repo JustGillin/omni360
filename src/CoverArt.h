@@ -79,6 +79,55 @@ void RequestCoverArt(const unsigned long *titleIds, int count);
 // a later RequestCoverArt listing it hands it over again.
 void ForgetCoverArt(unsigned long titleId);
 
+// ---------------------------------------------------------------------------
+// Your own covers
+// ---------------------------------------------------------------------------
+//
+// game:\CustomCovers is yours: Omni360 reads it ahead of any download and
+// never clears it, as it may game:\Covers. A file named for a game's cover
+// key - its title ID, or a homebrew or indie game's key - is its cover:
+//
+//   XXXXXXXX.jpg / .png  a picture, up to 2048 pixels a side, cut to the
+//                        front as a download is
+//   XXXXXXXX.bin         a front already cut, in game:\Covers' format - what
+//                        Omni360-cover-maker writes
+//
+// Change cover (Y on a library game) writes the .bin, from one of
+// xboxunity's other covers or a picture of any name put in the folder.
+#define CUSTOM_COVER_DIR "game:\\CustomCovers"
+
+bool HasCustomCover(unsigned long key);
+
+// Deletes key's files from the folder - the downloaded cover is used again.
+// False if one couldn't be deleted.
+bool RemoveCustomCover(unsigned long key);
+
+// One of xboxunity's covers for a game, for Change cover's list.
+struct CoverChoice
+{
+    char id[16];       // CoverID, digits only
+    bool official;
+    int rating;        // 0-5
+    char uploader[32];
+    char year[8];
+};
+
+// Up to max of xboxunity's covers for titleId, best rated first (official
+// first among equals); -1 if xboxunity couldn't be asked. Blocks on the
+// network.
+int ListXboxUnityCovers(unsigned long titleId, CoverChoice *out, int max);
+
+// key's custom cover made from xboxunity's cover coverId, or from fileName,
+// a picture in CUSTOM_COVER_DIR. Blocks. False if it couldn't be fetched,
+// decoded or written.
+bool SetCustomCoverFromXboxUnity(unsigned long key, const char *coverId);
+bool SetCustomCoverFromPicture(unsigned long key, const char *fileName);
+
+// The pictures in CUSTOM_COVER_DIR that aren't named for a key - the ones
+// to pick from - by file name, sorted. How many.
+#define CUSTOM_PICTURE_NAME 64
+int ListCustomPictures(char (*names)[CUSTOM_PICTURE_NAME], int max);
+
 // Homebrew - the Apps, Homebrew and Emulators pages' - has no title ID to
 // find a cover by: most homebrew executables carry none, and xboxunity files
 // homebrew under numbers of its own. So each is asked for by a key made from

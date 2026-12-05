@@ -28,6 +28,10 @@ DESCRIPTION : Box art from Xbox Live, else xboxunity.net, looked up, cut to a ti
 #define COVER_DIR          "game:\\Covers"
 #define COVER_INFO_URL     "https://xboxunity.net/Resources/Lib/CoverInfo.php?titleid=%08lX"
 #define COVER_IMAGE_URL    "https://xboxunity.net/Resources/Lib/Cover.php?size=large&cid=%s"
+// Where Cover.php sends you since late 2026 - by a 301 whose Location is
+// malformed ("http:/assets..."), so the file is asked for here directly,
+// with Cover.php after it in case that changes back.
+#define COVER_ASSET_URL    "https://assets.xboxunity.net/web/Covers/%08lX/%s/Cover.jpg"
 #define TITLE_SEARCH_URL   "https://xboxunity.net/Resources/Lib/TitleList.php?page=0&count=20&search=%s&sort=3&direction=1&category=0&filter=0"
 
 // Homebrew covers' keys: 0xEB, then 24 bits of the name's hash. A title ID's
@@ -151,12 +155,9 @@ static void CoverPath(unsigned long titleId, const char *extension, char *out, s
     out[outSize - 1] = '\0';
 }
 
-// The cached front, or NULL.
-static unsigned char *ReadCachedCover(unsigned long titleId)
+// A front kept as a .bin - the cache's, or one of yours - or NULL.
+static unsigned char *ReadFrontFile(const char *path)
 {
-    char path[64];
-    CoverPath(titleId, "bin", path, sizeof(path));
-
     FILE *f = fopen(path, "rb");
     if (f == NULL)
         return NULL;
@@ -175,7 +176,17 @@ static unsigned char *ReadCachedCover(unsigned long titleId)
         }
     }
     fclose(f);
+    return pixels;
+}
 
+// The cached front, or NULL.
+static unsigned char *ReadCachedCover(unsigned long titleId)
+{
+    char path[64];
+    CoverPath(titleId, "bin", path, sizeof(path));
+    if (GetFileAttributesA(path) == (DWORD)-1)
+        return NULL;
+    unsigned char *pixels = ReadFrontFile(path);
     if (pixels == NULL)
     {
         // Truncated or from some other version - fetched afresh instead.
@@ -247,6 +258,193 @@ static void WriteCoverFile(unsigned long titleId, const unsigned long *pixels)
     {
         DeleteFileA(noneMarker); // it has a cover now
     }
+}
+
+// ---------------------------------------------------------------------------
+// Your own covers - see CoverArt.h
+// ---------------------------------------------------------------------------
+
+static unsigned long *CutCoverFront(const unsigned long *image, int w, int h); // below
+
+static const char *const kCustomExtensions[] = { "bin", "jpg", "jpeg", "png" };
+#define CUSTOM_EXTENSION_COUNT 4
+#define CUSTOM_PICTURE_BYTES (8 * 1024 * 1024) // a picture bigger than this isn't a cover
+
+static void CustomCoverPath(unsigned long key, const char *extension, char *out, size_t outSize)
+{
+    _snprintf(out, outSize, CUSTOM_COVER_DIR "\\%08lX.%s", key, extension);
+    out[outSize - 1] = '\0';
+}
+
+// A picture file, decoded and cut to the front as a download is. NULL if it
+// can't be read or decoded; why goes to the log.
+static unsigned long *FrontFromPicture(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (f == NULL)
+        return NULL;
+    fseek(f, 0, SEEK_END);
+    const long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (size <= 0 || size > CUSTOM_PICTURE_BYTES)
+    {
+        fclose(f);
+        dprintf("[covers] %s: %ld bytes - not a picture to use\n", path, size);
+        return NULL;
+    }
+    unsigned char *bytes = (unsigned char *)malloc((size_t)size);
+    const bool read = bytes != NULL && fread(bytes, 1, (size_t)size, f) == (size_t)size;
+    fclose(f);
+    if (!read)
+    {
+        free(bytes);
+        return NULL;
+    }
+    int w = 0, h = 0;
+    unsigned long *image = DecodeImageToArgb(bytes, (unsigned long)size, &w, &h);
+    free(bytes);
+    if (image == NULL || w < 16 || h < 16)
+    {
+        dprintf("[covers] %s wouldn't decode (%s) - a JPEG or PNG up to 2048 pixels a side is wanted\n", path,
+                ImageDecodeError());
+        if (image != NULL)
+            free(image);
+        return NULL;
+    }
+    unsigned long *front = CutCoverFront(image, w, h);
+    free(image);
+    return front;
+}
+
+// key's custom cover, or NULL: a .bin as it is, else a picture.
+static unsigned long *ReadCustomCover(unsigned long key)
+{
+    for (int e = 0; e < CUSTOM_EXTENSION_COUNT; ++e)
+    {
+        char path[96];
+        CustomCoverPath(key, kCustomExtensions[e], path, sizeof(path));
+        if (GetFileAttributesA(path) == (DWORD)-1)
+            continue;
+        unsigned long *front = e == 0 ? (unsigned long *)ReadFrontFile(path) : FrontFromPicture(path);
+        if (front != NULL)
+            return front;
+        dprintf("[covers] %s isn't a cover Omni360 can use - left as it is\n", path);
+    }
+    return NULL;
+}
+
+bool HasCustomCover(unsigned long key)
+{
+    for (int e = 0; e < CUSTOM_EXTENSION_COUNT; ++e)
+    {
+        char path[96];
+        CustomCoverPath(key, kCustomExtensions[e], path, sizeof(path));
+        if (GetFileAttributesA(path) != (DWORD)-1)
+            return true;
+    }
+    return false;
+}
+
+bool RemoveCustomCover(unsigned long key)
+{
+    bool ok = true;
+    for (int e = 0; e < CUSTOM_EXTENSION_COUNT; ++e)
+    {
+        char path[96];
+        CustomCoverPath(key, kCustomExtensions[e], path, sizeof(path));
+        if (GetFileAttributesA(path) != (DWORD)-1 && !DeleteFileA(path))
+        {
+            dprintf("[covers] couldn't delete %s\n", path);
+            ok = false;
+        }
+    }
+    return ok;
+}
+
+// front as key's custom cover: the .bin, and no other file of key's left to
+// be read ahead of it.
+static bool WriteCustomCover(unsigned long key, const unsigned long *front)
+{
+    CreateDirectoryA(CUSTOM_COVER_DIR, NULL);
+    char path[96], temp[100];
+    CustomCoverPath(key, "bin", path, sizeof(path));
+    _snprintf(temp, sizeof(temp), "%s.tmp", path);
+    temp[sizeof(temp) - 1] = '\0';
+    FILE *f = fopen(temp, "wb");
+    if (f == NULL)
+    {
+        dprintf("[covers] couldn't write %s\n", temp);
+        return false;
+    }
+    CoverFileHeader header = {COVER_FILE_MAGIC, COVER_FRONT_W, COVER_SIZE, 0};
+    bool ok = fwrite(&header, sizeof(header), 1, f) == 1 &&
+              fwrite(front, 1, COVER_PIXEL_BYTES, f) == COVER_PIXEL_BYTES;
+    ok = fclose(f) == 0 && ok;
+    if (!ok || !RemoveCustomCover(key) || rename(temp, path) != 0)
+    {
+        dprintf("[covers] writing %s failed\n", path);
+        DeleteFileA(temp);
+        return false;
+    }
+    dprintf("[covers] %08lX: your cover is %s\n", key, path);
+    return true;
+}
+
+bool SetCustomCoverFromPicture(unsigned long key, const char *fileName)
+{
+    if (strchr(fileName, '\\') != NULL || strchr(fileName, '/') != NULL)
+        return false;
+    char path[300];
+    _snprintf(path, sizeof(path), CUSTOM_COVER_DIR "\\%s", fileName);
+    path[sizeof(path) - 1] = '\0';
+    unsigned long *front = FrontFromPicture(path);
+    if (front == NULL)
+        return false;
+    const bool ok = WriteCustomCover(key, front);
+    free(front);
+    return ok;
+}
+
+// Whether fileName is one of the folder's own - a key's file - rather than a
+// picture to pick: eight hex digits, then a known extension (or .tmp).
+static bool IsKeyFileName(const char *fileName)
+{
+    for (int i = 0; i < 8; ++i)
+        if (!isxdigit((unsigned char)fileName[i]))
+            return false;
+    return fileName[8] == '.';
+}
+
+static bool IsPictureName(const char *fileName)
+{
+    const char *dot = strrchr(fileName, '.');
+    return dot != NULL && (_stricmp(dot, ".jpg") == 0 || _stricmp(dot, ".jpeg") == 0 || _stricmp(dot, ".png") == 0);
+}
+
+static int ComparePictureNames(const void *a, const void *b)
+{
+    return _stricmp((const char *)a, (const char *)b);
+}
+
+int ListCustomPictures(char (*names)[CUSTOM_PICTURE_NAME], int max)
+{
+    WIN32_FIND_DATAA found;
+    HANDLE h = FindFirstFileA(CUSTOM_COVER_DIR "\\*", &found);
+    if (h == INVALID_HANDLE_VALUE)
+        return 0;
+    int count = 0;
+    do
+    {
+        if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+            continue;
+        if (!IsPictureName(found.cFileName) || IsKeyFileName(found.cFileName) ||
+            strlen(found.cFileName) >= CUSTOM_PICTURE_NAME)
+            continue;
+        strcpy(names[count++], found.cFileName);
+    } while (count < max && FindNextFileA(h, &found));
+    FindClose(h);
+    qsort(names, count, CUSTOM_PICTURE_NAME, ComparePictureNames);
+    return count;
 }
 
 // ---------------------------------------------------------------------------
@@ -406,6 +604,39 @@ static FetchResult FetchMobCatCover(unsigned long titleId, Download *out)
 
 // xboxunity's cover, for a game Xbox Live has no box art for - a Japan-only
 // disc, say: the whole case insert, cut to its front below.
+// xboxunity's cover coverId for titleId: the image file itself, else by
+// Cover.php. FETCH_FAILED if neither answered with it.
+static FetchResult FetchXboxUnityImage(unsigned long titleId, const char *coverId, Download *out)
+{
+    char *image = (char *)malloc(IMAGE_BUFFER_BYTES);
+    if (image == NULL)
+        return FETCH_FAILED;
+
+    for (int attempt = 0; attempt < 2; ++attempt)
+    {
+        char url[256];
+        if (attempt == 0)
+            _snprintf(url, sizeof(url), COVER_ASSET_URL, titleId, coverId);
+        else
+            _snprintf(url, sizeof(url), COVER_IMAGE_URL, coverId);
+        url[sizeof(url) - 1] = '\0';
+
+        unsigned long long imageLen = IMAGE_BUFFER_BYTES;
+        const int status =
+            httpRequestHTTPS(url, HTTP_GET, NULL, NULL, "", image, &imageLen, false, NULL, 0, QuietPrint);
+        if (status == 200 && imageLen >= 64)
+        {
+            out->bytes = (unsigned char *)image;
+            out->size = (unsigned long)imageLen;
+            return FETCH_OK;
+        }
+        dprintf("[covers] %08lX: cover %s (%s) -> HTTP %d, %I64u bytes\n", titleId, coverId,
+                attempt == 0 ? "asset" : "Cover.php", status, imageLen);
+    }
+    free(image);
+    return FETCH_FAILED;
+}
+
 static FetchResult FetchXboxUnityCover(unsigned long titleId, Download *out)
 {
     char url[256];
@@ -433,25 +664,100 @@ static FetchResult FetchXboxUnityCover(unsigned long titleId, Download *out)
     if (!haveCover)
         return FETCH_NO_COVER;
 
-    _snprintf(url, sizeof(url), COVER_IMAGE_URL, coverId);
-    url[sizeof(url) - 1] = '\0';
+    return FetchXboxUnityImage(titleId, coverId, out);
+}
 
-    char *image = (char *)malloc(IMAGE_BUFFER_BYTES);
-    if (image == NULL)
-        return FETCH_FAILED;
+static int CompareCoverChoices(const void *a, const void *b)
+{
+    const CoverChoice *x = (const CoverChoice *)a, *y = (const CoverChoice *)b;
+    if (x->rating != y->rating)
+        return y->rating - x->rating;
+    return (int)y->official - (int)x->official;
+}
 
-    unsigned long long imageLen = IMAGE_BUFFER_BYTES;
-    status = httpRequestHTTPS(url, HTTP_GET, NULL, NULL, "", image, &imageLen, false, NULL, 0, QuietPrint);
-    if (status != 200 || imageLen < 64)
+static void CopyJsonString(const cJSON *item, const char *key, char *out, size_t outSize)
+{
+    const cJSON *value = cJSON_GetObjectItemCaseSensitive(item, key);
+    out[0] = '\0';
+    if (cJSON_IsString(value) && value->valuestring != NULL)
     {
-        dprintf("[covers] %08lX: cover %s -> HTTP %d, %I64u bytes\n", titleId, coverId, status, imageLen);
-        free(image);
-        return FETCH_FAILED;
+        _snprintf(out, outSize, "%s", value->valuestring);
+        out[outSize - 1] = '\0';
     }
+}
 
-    out->bytes = (unsigned char *)image;
-    out->size = (unsigned long)imageLen;
-    return FETCH_OK;
+int ListXboxUnityCovers(unsigned long titleId, CoverChoice *out, int max)
+{
+    char url[256];
+    _snprintf(url, sizeof(url), COVER_INFO_URL, titleId);
+    url[sizeof(url) - 1] = '\0';
+    char *info = (char *)malloc(INFO_BUFFER_BYTES + 1);
+    if (info == NULL)
+        return -1;
+    unsigned long long infoLen = INFO_BUFFER_BYTES;
+    const int status = httpRequestHTTPS(url, HTTP_GET, NULL, NULL, "", info, &infoLen, false, NULL, 0, QuietPrint);
+    if (status != 200)
+    {
+        dprintf("[covers] %08lX: cover list for Change cover -> HTTP %d\n", titleId, status);
+        free(info);
+        return -1;
+    }
+    info[infoLen] = '\0';
+
+    int count = 0;
+    cJSON *root = cJSON_ParseWithLength(info, (size_t)infoLen);
+    free(info);
+    if (root == NULL)
+        return 0;
+    const cJSON *cover = NULL;
+    cJSON_ArrayForEach(cover, cJSON_GetObjectItemCaseSensitive(root, "Covers"))
+    {
+        if (count >= max)
+            break;
+        CoverChoice &c = out[count];
+        memset(&c, 0, sizeof(c));
+        CopyJsonString(cover, "CoverID", c.id, sizeof(c.id));
+        bool digits = c.id[0] != '\0';
+        for (const char *p = c.id; *p != '\0'; ++p)
+            digits = digits && *p >= '0' && *p <= '9';
+        if (!digits)
+            continue; // only digits go into the next URL
+        char text[32];
+        CopyJsonString(cover, "Official", text, sizeof(text));
+        c.official = strcmp(text, "1") == 0;
+        CopyJsonString(cover, "Rating", text, sizeof(text));
+        c.rating = atoi(text);
+        CopyJsonString(cover, "Username", c.uploader, sizeof(c.uploader));
+        CopyJsonString(cover, "UploadedDate", text, sizeof(text));
+        _snprintf(c.year, sizeof(c.year), "%.4s", text);
+        count++;
+    }
+    cJSON_Delete(root);
+    qsort(out, count, sizeof(CoverChoice), CompareCoverChoices);
+    return count;
+}
+
+bool SetCustomCoverFromXboxUnity(unsigned long key, const char *coverId)
+{
+    for (const char *p = coverId; *p != '\0'; ++p)
+        if (*p < '0' || *p > '9')
+            return false;
+    Download download;
+    memset(&download, 0, sizeof(download));
+    if (FetchXboxUnityImage(key, coverId, &download) != FETCH_OK)
+        return false;
+    int w = 0, h = 0;
+    unsigned long *decoded = DecodeImageToArgb(download.bytes, download.size, &w, &h);
+    free(download.bytes);
+    if (decoded == NULL)
+        return false;
+    unsigned long *front = CutCoverFront(decoded, w, h);
+    free(decoded);
+    if (front == NULL)
+        return false;
+    const bool ok = WriteCustomCover(key, front);
+    free(front);
+    return ok;
 }
 
 // ---------------------------------------------------------------------------
@@ -1207,7 +1513,13 @@ static void HandOver(unsigned long titleId, unsigned long *tile, bool forStore)
 // still to be cached.
 static unsigned long *LoadFront(unsigned long titleId, bool forStore, int worker, bool *outFresh)
 {
-    unsigned long *front = (unsigned long *)ReadCachedCover(titleId);
+    // Yours, ahead of everything - and never written to the cache.
+    unsigned long *front = ReadCustomCover(titleId);
+    *outFresh = false;
+    if (front != NULL)
+        return front;
+
+    front = (unsigned long *)ReadCachedCover(titleId);
     *outFresh = (front == NULL);
     if (front != NULL)
         return front;

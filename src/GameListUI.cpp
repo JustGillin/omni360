@@ -4904,6 +4904,42 @@ static D3DTexture *StoreCoverFor(unsigned long titleId)
     return NULL;
 }
 
+void ReloadBoxArt(unsigned long titleId)
+{
+    if (titleId == 0)
+        return;
+    // The old texture may still be in the GPU's last frame.
+    g_pd3dDevice->BlockUntilIdle();
+    for (int i = 0; i < g_boxArtCount; ++i)
+    {
+        if (g_boxArt[i].titleId != titleId)
+            continue;
+        if (g_boxArt[i].texture != NULL)
+            g_boxArt[i].texture->Release();
+        g_boxArt[i] = g_boxArt[--g_boxArtCount];
+        break;
+    }
+    for (int i = 0; i < g_storeCoverCount; ++i)
+    {
+        if (g_storeCovers[i].titleId != titleId)
+            continue;
+        if (g_storeCovers[i].texture != NULL)
+            g_storeCovers[i].texture->Release();
+        g_storeCovers[i] = g_storeCovers[--g_storeCoverCount];
+        break;
+    }
+    for (int i = 0; i < g_coverAskCount; ++i)
+    {
+        if (g_coverAsks[i].titleId == titleId)
+        {
+            g_coverAsks[i].at = GetTickCount() - BOX_ART_ASK_EVERY;
+            break;
+        }
+    }
+    ForgetCoverArt(titleId);
+    WantCover(titleId);
+}
+
 static void ReleaseStoreCovers()
 {
     for (int i = 0; i < g_storeCoverCount; ++i)
