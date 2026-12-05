@@ -1024,8 +1024,8 @@ static std::string Verdict(const SpeedResults &r)
         others = console;
 
     // Far away is as slow as archive.org: distance, not archive.org - the
-    // 360 can't keep much data on its way at once (see the README's Known
-    // limitations), which tells over a long way. Said without the why.
+    // 360 can't keep much data on its way at once (see docs/download-speed.md),
+    // which tells over a long way. Said without the why.
     const double farAway = r.plainFar; // not "far": windows.h defines that away
     if (farAway > 0.0 && internet > 0.0 && farAway < internet * 0.6 && archive >= farAway * 0.7)
         return Tr(STR_SPEED_FAR_AWAY);
