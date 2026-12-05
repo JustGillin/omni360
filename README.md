@@ -61,7 +61,7 @@ Omni360 is a dashboard, a store and a library in one app on the console. Launch 
 
 - **A home screen of its own.** It opens on your games, each under its own wallpaper, with covers and artwork found for you - as an endless carousel of everything you have, NXE-style if you like, or just the games you played last.
 - **Make it yours.** Edit Home lets you move everything around Home and change how it all looks: the carousel's shape, tiles for your favourite games, widgets like a clock or your downloads, any colour you like, and your own wallpapers, fonts, sounds and button art.
-- **Your own covers.** Press Y on a game and choose Change cover: pick another cover from XboxUnity, or a picture of your own put in the `CustomCovers` folder beside Omni360.
+- **Your own covers.** Press Y on a game and choose Change cover: pick from every cover found on Xbox Live, Xbox Unity, LaunchBox and MobCat, or press Y to use a picture of your own from a USB drive or the hard drive.
 - **Themes, and a Theme Store.** Save your look as a theme, download themes other people made from the Store, or share your own from the console with a QR code.
 - **Achievements** on every game's page: what you've unlocked and your gamerscore for it, and a look at a game's achievements before you've played it.
 - **Your whole library in one place**, read straight off the hard drive and sorted into Games, Apps, Homebrew and Emulators - point it at as many folders as you like.
