@@ -1,0 +1,29 @@
+# Checks that every relative link and image in the Markdown still points at
+# something: a file that exists, and a #section that exists in it. Catches a
+# page renamed or deleted, or a heading reworded, that something links to.
+# Web links aren't fetched. Run it locally with
+#
+#     python tools/check_doc_links.py
+name: Docs
+
+on:
+  # Every pull request, not only ones touching Markdown: deleting an image or
+  # renaming a file a page links to breaks a link too. It takes seconds.
+  pull_request:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check links
+        run: python tools/check_doc_links.py

@@ -12,8 +12,6 @@
 
 - [How it works](how-it-works.md) - the library, the Store, installs, DLC, disc installs and the Original Xbox emulator, with the files behind each. Start here.
 - [Project Layout](project-layout.md) - the solution's projects, the folders, and the core source files.
-- [Networking And TLS](networking-and-tls.md) - DNS, XboxTLS, trust anchors, cipher suites and the request headers.
-- [HTTP Downloads](http-downloads.md) - the request entry points, response parsing, redirects, chunked decoding and progress.
 - [Theme Store](theme-store.md) - how themes are submitted, checked, published and installed.
 - [`COMPILING.md`](../COMPILING.md) and [`RELEASING.md`](../RELEASING.md) - building, and publishing a signed release.
 - [`Languages/README.md`](../Languages/README.md) - translating Omni360.
@@ -21,10 +19,9 @@
 ## Reference and working notes
 
 - [Keeping `featured.json` filled](featured-instructions.md) - instructions for planning the Store's weekly featured games.
-- [Non-game discs in the Store](non-game-discs.md) - every Store disc that isn't a game, by kind.
-- [`dev/`](dev/README.md) - UI audits and handoff notes kept while building Omni360.
+- [`dev/`](dev/README.md) - UI audits, handoff notes and reference lists kept while building Omni360.
 
-The networking and HTTP documents started as AI-generated docs for X-Store, the project Omni360 was forked from, and have since been brought up to date with Omni360's code. Where any document and the source disagree, the source is right.
+Below the level of these documents, the source comments are the documentation: most files open with what they do, and the networking layer is described at the top of `src/downloadFile.h` and `src/XboxTLS.h`. Where any document and the source disagree, the source is right.
 
 The ATG framework under `Common/` is intentionally not documented in depth. It is Microsoft helper/sample code used for console rendering, input, resources, and related XDK support.
 
@@ -39,6 +36,6 @@ The app opens on **Home**: the games played most recently (`Recents.cpp`), the f
 - **DLC** comes from the `msx360gcdlc` item as `.rar` archives. Their member lists are read by walking the RAR header chain over small `Range` requests. A stored member is then read straight out of the RAR, and a compressed one is unpacked on the console by `dmc_unrar` as it downloads; archive.org's virtual-path URL, which serves a member already extracted, is only the fallback. Members land in `Content\0000000000000000\{TitleID}\{ContentType}\{ContentID}`. Avatar-item members are skipped.
 - **Title updates** come from the `microsoft_xbox360_title-updates` item as `.zip` archives holding a single member. Its name is read from the zip's central directory and decides the destination: a lowercase `tu...` name installs under `{TitleID}\000B0000\`, an uppercase `TU_...` name into the console's `Cache` folder.
 
-Networking still goes through `downloadFileHTTPS()` / `httpRequestHTTPS()` in `downloadFile.cpp`, which parses the URL, initializes XNet/Winsock, builds an `XboxTLSContext`, injects hardcoded trust anchors, resolves DNS, performs a BearSSL TLS 1.2 handshake, sends an HTTP/1.1 request, and streams the response into either a file or a memory buffer. That layer was inherited from X-Store and has grown since: resuming with `Range` requests, keep-alive sessions and ChaCha20-first cipher suites. The networking docs above cover it.
+Networking still goes through `downloadFileHTTPS()` / `httpRequestHTTPS()` in `downloadFile.cpp`, which parses the URL, initializes XNet/Winsock, builds an `XboxTLSContext`, injects hardcoded trust anchors, resolves DNS, performs a BearSSL TLS 1.2 handshake, sends an HTTP/1.1 request, and streams the response into either a file or a memory buffer. That layer was inherited from X-Store and has grown since: resuming with `Range` requests, keep-alive sessions and ChaCha20-first cipher suites. The top of `src/downloadFile.h` and `src/XboxTLS.h` describes it.
 
 The project is built around console limitations: no normal OS certificate store, limited memory, FATX/FAT32 file-size limits, and Xbox path aliases such as `game:\`. Most of the custom glue exists to keep large downloads streaming rather than loading whole files into RAM.
