@@ -1388,6 +1388,7 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_STORE, "Store", "home-pages-store: ", kOptShown, 2 },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_QUEUE, "Queue", "home-pages-queue: ", kOptShown, 2 },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_STORAGE, "Storage", "home-pages-storage: ", kOptShown, 2 },
+    { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_FILES, "Files", "home-pages-files: ", kOptShown, 2 },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_THEMES, "Themes", "home-pages-themes: ", kOptShown, 2 },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_WALLPAPERS, "Wallpapers", "home-pages-wallpapers: ", kOptShown, 2 },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_SETTINGS, "Settings", "home-pages-settings: ", kOptShown, 2 },
@@ -4837,6 +4838,8 @@ static void ManageDlcHeld(unsigned long titleId, const char *gameName, const cha
             break; // B - the installed rows can't be picked
         if (ShowOnlineDlc(titleId, gameName, edition, auth))
             g_storageRemovals++; // the game page looks again
+        if (g_dlcViewQueue)
+            break; // View in the queue: straight there, not back to this list first
     }
     FreeTitleParts(parts, partCount);
     partCount = 0;
@@ -18745,6 +18748,7 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
         { UI_OPT_PAGES_SHOW_STORE, TILE_GO_STORE, SHELL_PAGE_STORE, STR_NAV_STORE },
         { UI_OPT_PAGES_SHOW_QUEUE, TILE_GO_QUEUE, SHELL_PAGE_QUEUE, STR_NAV_QUEUE },
         { UI_OPT_PAGES_SHOW_STORAGE, TILE_GO_STORAGE, SHELL_PAGE_STORAGE, STR_STORAGE_TITLE },
+        { UI_OPT_PAGES_SHOW_FILES, TILE_GO_FILES, SHELL_PAGE_HOME, STR_FILES_TITLE },
         { UI_OPT_PAGES_SHOW_THEMES, TILE_GO_THEMES, SHELL_PAGE_HOME, STR_THEMES },
         { UI_OPT_PAGES_SHOW_WALLPAPERS, TILE_GO_WALLPAPERS, SHELL_PAGE_HOME, STR_WALLPAPERS },
         { UI_OPT_PAGES_SHOW_SETTINGS, TILE_GO_SETTINGS, SHELL_PAGE_SETTINGS, STR_NAV_SETTINGS },
@@ -19469,10 +19473,10 @@ static void ChangeGameCoverHeld(unsigned long key, const char *shown)
         for (int u = 0; u < unityCount; ++u)
         {
             rows.unity[u] = unity[u];
-            TrFormat(notes[count], sizeof(notes[count]), STR_COVER_BY, unity[u].uploader, unity[u].year,
-                     TrNum((long)unity[u].rating));
+            TrFormat(notes[count], sizeof(notes[count]), unity[u].official ? STR_COVER_OFFICIAL_BY : STR_COVER_COMMUNITY_BY,
+                     unity[u].uploader, unity[u].year, TrNum((long)unity[u].rating));
             notes[count][sizeof(notes[count]) - 1] = '\0';
-            labels[count] = Tr(unity[u].official ? STR_COVER_OFFICIAL : STR_COVER_COMMUNITY);
+            labels[count] = Tr(STR_COVER_XBOXUNITY);
             rowNotes[count] = notes[count];
             rows.index[count] = u;
             rows.kinds[count++] = COVER_ROW_UNITY;

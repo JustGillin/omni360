@@ -14,8 +14,12 @@
 // Pixels are 0xAARRGGBB, row after row with no padding, malloc'd - free them
 // with free().
 
-// NULL if it isn't a JPEG or PNG it can read, or is over 2048 either way.
+// NULL if it isn't a JPEG or PNG it can read, or is over 2560 either way.
 unsigned long *DecodeImageToArgb(const unsigned char *data, unsigned long size, int *outW, int *outH);
+
+// The same, up to 4096 a side when the console has the memory free - for one
+// picture at a time, as Change cover's previews, never the cover workers.
+unsigned long *DecodeLargeImageToArgb(const unsigned char *data, unsigned long size, int *outW, int *outH);
 
 // Why the last decode failed, for the log. Shared between threads, so only
 // a hint.

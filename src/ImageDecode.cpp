@@ -22,15 +22,19 @@ DESCRIPTION : JPEGs and PNGs to ARGB pixels through stb_image, and the scaling
 #define STBI_NO_HDR
 #define STBI_NO_SIMD
 #define STBI_NO_THREAD_LOCALS
-// The largest side decoded. 2560 rather than 2048 for LaunchBox's scan of the
-// Xbox Live Arcade Compilation Disc, 1519x2156 - about 13 MB decoded, on a
-// cover worker. Larger is refused rather than risk running out of memory.
-#define STBI_MAX_DIMENSIONS 2560
+// The largest side DecodeImageToArgb decodes. 2560 rather than 2048 for
+// LaunchBox's scan of the Xbox Live Arcade Compilation Disc, 1519x2156 -
+// about 13 MB decoded, on a cover worker. Larger is refused rather than risk
+// running out of memory. DecodeLargeImageToArgb, for one picture at a time,
+// goes to 4096 when there's the memory for it.
+#define DECODE_MAX_SIDE 2560
+#define DECODE_LARGE_MAX_SIDE 4096
+#define STBI_MAX_DIMENSIONS DECODE_LARGE_MAX_SIDE
 #pragma warning(push, 0)
 #include "stb_image.h"
 #pragma warning(pop)
 
-unsigned long *DecodeImageToArgb(const unsigned char *data, unsigned long size, int *outW, int *outH)
+static unsigned long *DecodeArgb(const unsigned char *data, unsigned long size, int *outW, int *outH)
 {
     int w = 0, h = 0, channels = 0;
     unsigned char *rgba = stbi_load_from_memory(data, (int)size, &w, &h, &channels, 4);
@@ -55,6 +59,43 @@ unsigned long *DecodeImageToArgb(const unsigned char *data, unsigned long size, 
     *outW = w;
     *outH = h;
     return pixels; // stb_image allocates with malloc, so free() frees it
+}
+
+// Its size from the header alone; false if it isn't one stb_image reads or
+// a side is over maxSide.
+static bool ImageFits(const unsigned char *data, unsigned long size, int maxSide, int *w, int *h)
+{
+    int channels = 0;
+    if (!stbi_info_from_memory(data, (int)size, w, h, &channels))
+        return false;
+    return *w >= 1 && *h >= 1 && *w <= maxSide && *h <= maxSide;
+}
+
+unsigned long *DecodeImageToArgb(const unsigned char *data, unsigned long size, int *outW, int *outH)
+{
+    int w = 0, h = 0;
+    if (!ImageFits(data, size, DECODE_MAX_SIDE, &w, &h))
+        return NULL;
+    return DecodeArgb(data, size, outW, outH);
+}
+
+unsigned long *DecodeLargeImageToArgb(const unsigned char *data, unsigned long size, int *outW, int *outH)
+{
+    int w = 0, h = 0;
+    if (!ImageFits(data, size, DECODE_LARGE_MAX_SIDE, &w, &h))
+        return NULL;
+    if (w > DECODE_MAX_SIDE || h > DECODE_MAX_SIDE)
+    {
+        // A JPEG's decode holds its pixels (4 bytes each) and, until they're
+        // made, its components (about 3 more) - so 8 a pixel, and 64 MB to
+        // spare for everything else.
+        MEMORYSTATUS status;
+        GlobalMemoryStatus(&status);
+        const unsigned long long needed = (unsigned long long)w * h * 8 + 64ULL * 1024 * 1024;
+        if (status.dwAvailPhys < needed)
+            return NULL;
+    }
+    return DecodeArgb(data, size, outW, outH);
 }
 
 const char *ImageDecodeError()

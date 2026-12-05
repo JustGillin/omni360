@@ -132,7 +132,7 @@ unsigned long *DownloadedCoverFront(unsigned long key);
 // source has no cover for key. The Fronts block on the network.
 //  - Xbox Live's box art, for a 360 game's title ID;
 //  - MobCat's, for an Original Xbox game (HasMobCatCover says first);
-//  - LaunchBox's, for the games picked into LaunchBoxCovers.h.
+//  - LaunchBox's, for any game in LaunchBoxFronts.h or LaunchBoxCovers.h.
 unsigned long *XboxLiveCoverFront(unsigned long key);
 bool HasMobCatCover(unsigned long key);
 unsigned long *MobCatCoverFront(unsigned long key);
