@@ -3,6 +3,8 @@
 
 #include "StfsParser.h" // InstalledGame
 
+#include <stddef.h>
+
 // ---------------------------------------------------------------------------
 // Games kept as extracted disc folders
 // ---------------------------------------------------------------------------
@@ -32,6 +34,11 @@
 #define FOLDER_GAME_DEPTH_MAX 6
 int EnumerateFolderGames(const char *root, InstalledGame *outGames, int maxGames, int maxDepth,
                          void printFunction(const char *_format, ...));
+
+// A folder game's own folder, from its packagePath: the folder above it
+// when that's a disc folder (Disc1, "Disc 2", DVD1), which is where a
+// multi-disc game's discs all are; else the path itself.
+void FolderGameTopFolder(const char *packagePath, char *out, size_t outSize);
 
 // Apps and homebrew, for the Apps and Homebrew pages: the same walk, but a
 // folder is one when it holds default.xex or default.xbe at its top - or,

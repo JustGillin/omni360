@@ -24,6 +24,12 @@ struct StfsTitleInfo
     unsigned long contentType;  // e.g. 0x00000002 = Marketplace Content (DLC), 0x00007000 = Game on Demand, etc.
     char displayName[256];      // UTF-8, decoded from whichever encoding the package actually used
 
+    // From the header's execution info (0x354): which release and which disc.
+    // 0 where the header leaves them out.
+    unsigned long mediaId;
+    unsigned char discNumber;   // 1-based
+    unsigned char discCount;    // discs in its set
+
     unsigned char *titleThumbnail;   // malloc'd PNG bytes (the box art icon) - NULL if the package has none. Caller must free().
     unsigned long titleThumbnailSize;
 
@@ -51,13 +57,36 @@ bool StfsParseTitleInfo(const unsigned char *header, unsigned long length, StfsT
 // Frees outInfo->titleThumbnail if set.
 void StfsFreeTitleInfo(StfsTitleInfo *info);
 
+// One more disc of a multi-disc game: where it is, as packagePath and folder
+// say for the game's own (first) disc.
+struct InstalledDisc
+{
+    unsigned char number; // 1-based
+    bool folder;
+    unsigned long mediaId;
+    char path[512];
+};
+
 struct InstalledGame
 {
     unsigned long titleId;
     unsigned long contentType;
     char displayName[256];
-    char packagePath[512]; // the representative package this info was read from - or a folder game's folder
+    char packagePath[512]; // the package this info was read from - or a folder game's folder (its disc's, for a disc folder)
     bool folder;           // an extracted game's folder (FolderGames.h), not a package
+
+    // Which release and disc packagePath is, from its header; 0 where it
+    // doesn't say. An Original Xbox game's media ID is always 0.
+    unsigned long mediaId;
+    unsigned char discNumber;
+    unsigned char discCount; // discs in its set, per the header
+
+    // A multi-disc game is one entry: packagePath its lowest disc found, the
+    // rest here, by number. malloc'd, NULL for none; FreeInstalledGames frees
+    // it. The scan lists each disc as an entry of its own; the library folds
+    // them together (MergeNewGames, main.cpp).
+    InstalledDisc *otherDiscs;
+    int otherDiscCount;
 
     // The package's two embedded images, kept from the scan so drawing the
     // library doesn't read every header a second time. malloc'd PNG bytes,
@@ -68,8 +97,8 @@ struct InstalledGame
     unsigned long contentThumbnailSize;
 };
 
-// Frees the images held by games[0..count). Call before scanning into the
-// same array again.
+// Frees the images and disc lists held by games[0..count). Call before
+// scanning into the same array again.
 void FreeInstalledGames(InstalledGame *games, int count);
 
 // Content types worth listing as "games" in the picker - deliberately
@@ -85,8 +114,11 @@ bool IsGameContentType(unsigned long contentType);
 bool IsIndieGame(unsigned long titleId, unsigned long contentType);
 
 // Walks contentBasePath (e.g. "Hdd1:\Content\0000000000000000") for
-// TitleID\ContentType\* entries, opens one representative package per
-// title, and fills outGames (caller-allocated, up to maxGames).
+// TitleID\ContentType\* entries, opens every package in a game content-type
+// folder, and fills outGames (caller-allocated, up to maxGames). A title's
+// packages are each an entry - a multi-disc game's discs, or two games that
+// share a title ID (GTA IV and Episodes from Liberty City) - for the caller
+// to fold together or keep apart.
 //
 // Only content-type folders whose name is a game content type are opened -
 // DLC, title updates, avatar items and the rest are passed over by name,

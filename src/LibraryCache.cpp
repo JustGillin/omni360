@@ -17,7 +17,12 @@ DESCRIPTION : The library as last read, kept for the next start. See LibraryCach
 
 // Bumped whenever what's written changes, so an old file is ignored rather
 // than misread.
-#define LIBRARY_CACHE_MAGIC 0x4F4C4331UL // "OLC1"
+// OLC2 (0.30): each entry's media ID and disc, and a multi-disc game's
+// other discs.
+#define LIBRARY_CACHE_MAGIC 0x4F4C4332UL // "OLC2"
+
+// More than this many discs to one game is a damaged file.
+#define MAX_CACHED_DISCS 16
 
 // An image bigger than this isn't one a package holds - the file is damaged.
 #define MAX_CACHED_IMAGE (64 * 1024)
@@ -104,7 +109,16 @@ bool SaveLibraryCache(const char *folders, const InstalledGame *games, int count
         ok = WriteLong(f, g.titleId) && WriteLong(f, g.contentType) && WriteBytes(f, &flags, 1) &&
              WriteString(f, g.displayName) && WriteString(f, g.packagePath) &&
              WriteLong(f, g.titleThumbnailSize) && WriteBytes(f, g.titleThumbnail, g.titleThumbnailSize) &&
-             WriteLong(f, g.contentThumbnailSize) && WriteBytes(f, g.contentThumbnail, g.contentThumbnailSize);
+             WriteLong(f, g.contentThumbnailSize) && WriteBytes(f, g.contentThumbnail, g.contentThumbnailSize) &&
+             WriteLong(f, g.mediaId) && WriteBytes(f, &g.discNumber, 1) && WriteBytes(f, &g.discCount, 1) &&
+             WriteLong(f, (unsigned long)g.otherDiscCount);
+        for (int d = 0; ok && d < g.otherDiscCount; ++d)
+        {
+            const InstalledDisc &disc = g.otherDiscs[d];
+            const unsigned char discFlags = disc.folder ? 1 : 0;
+            ok = WriteBytes(f, &disc.number, 1) && WriteBytes(f, &discFlags, 1) && WriteLong(f, disc.mediaId) &&
+                 WriteString(f, disc.path);
+        }
     }
 
     ok = (fclose(f) == 0) && ok;
@@ -163,6 +177,24 @@ int LoadLibraryCache(const char *folders, InstalledGame *games, int maxGames, in
              ReadString(f, g.packagePath, sizeof(g.packagePath)) &&
              ReadImage(f, &g.titleThumbnail, &g.titleThumbnailSize) &&
              ReadImage(f, &g.contentThumbnail, &g.contentThumbnailSize);
+
+        unsigned long discs = 0;
+        ok = ok && ReadLong(f, &g.mediaId) && ReadBytes(f, &g.discNumber, 1) && ReadBytes(f, &g.discCount, 1) &&
+             ReadLong(f, &discs) && discs <= MAX_CACHED_DISCS;
+        if (ok && discs > 0)
+        {
+            g.otherDiscs = (InstalledDisc *)calloc(discs, sizeof(InstalledDisc));
+            ok = g.otherDiscs != NULL;
+            for (unsigned long d = 0; ok && d < discs; ++d)
+            {
+                InstalledDisc &disc = g.otherDiscs[d];
+                unsigned char discFlags = 0;
+                ok = ReadBytes(f, &disc.number, 1) && ReadBytes(f, &discFlags, 1) && ReadLong(f, &disc.mediaId) &&
+                     ReadString(f, disc.path, sizeof(disc.path));
+                disc.folder = (discFlags & 1) != 0;
+                g.otherDiscCount = (int)d + 1;
+            }
+        }
         if (!ok)
         {
             FreeInstalledGames(&g, 1);

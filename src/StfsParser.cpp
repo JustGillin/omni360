@@ -288,6 +288,12 @@ bool StfsParseTitleInfo(const unsigned char *header, unsigned long length, StfsT
     outInfo->contentType = ReadBE32(header + 0x0344);
     outInfo->titleId = ReadBE32(header + 0x0360);
 
+    // The execution info: media ID at 0x354, disc number and the set's disc
+    // count at 0x366/0x367 (as GodConvert writes them).
+    outInfo->mediaId = ReadBE32(header + 0x0354);
+    outInfo->discNumber = header[0x0366];
+    outInfo->discCount = header[0x0367];
+
     DecodeDisplayName(header + 0x0411, 0x80, outInfo->displayName, sizeof(outInfo->displayName));
 
     // Only look for a thumbnail if the file actually extends that far - a
@@ -442,10 +448,15 @@ void FreeInstalledGames(InstalledGame *games, int count)
         if (games[i].contentThumbnail != NULL)
             free(games[i].contentThumbnail);
 
+        if (games[i].otherDiscs != NULL)
+            free(games[i].otherDiscs);
+
         games[i].titleThumbnail = NULL;
         games[i].titleThumbnailSize = 0;
         games[i].contentThumbnail = NULL;
         games[i].contentThumbnailSize = 0;
+        games[i].otherDiscs = NULL;
+        games[i].otherDiscCount = 0;
     }
 }
 
@@ -509,10 +520,9 @@ int EnumerateInstalledGames(const char *contentBasePath, InstalledGame *outGames
         if (hCtFind == INVALID_HANDLE_VALUE)
             continue;
 
-        bool foundForThisTitle = false;
-
-        // The Indie Games title's folder holds every indie game, so each of
-        // its packages is one - not just the first.
+        // Every package in a game folder is read: a multi-disc game's discs
+        // sit side by side in it, and two games can share a title ID. The
+        // library folds discs together and drops second copies.
         unsigned long folderTitleId = 0;
         const bool indieTitle = ContentTypeFromFolderName(titleFindData.cFileName, &folderTitleId) &&
                                 folderTitleId == INDIE_GAMES_TITLE_ID;
@@ -572,8 +582,12 @@ int EnumerateInstalledGames(const char *contentBasePath, InstalledGame *outGames
                     if (game && count < maxGames)
                     {
                         InstalledGame *g = &outGames[count];
+                        memset(g, 0, sizeof(*g));
                         g->titleId = info.titleId;
                         g->contentType = info.contentType;
+                        g->mediaId = info.contentType == 0x00005000 ? 0 : info.mediaId;
+                        g->discNumber = info.discNumber;
+                        g->discCount = info.discCount;
                         strncpy(g->displayName, info.displayName, sizeof(g->displayName) - 1);
                         g->displayName[sizeof(g->displayName) - 1] = '\0';
                         strncpy(g->packagePath, packagePath, sizeof(g->packagePath) - 1);
@@ -590,7 +604,6 @@ int EnumerateInstalledGames(const char *contentBasePath, InstalledGame *outGames
                         info.contentThumbnail = NULL;
 
                         count++;
-                        foundForThisTitle = !indie;
                         ScanProgressGame();
                     }
 
@@ -632,11 +645,11 @@ int EnumerateInstalledGames(const char *contentBasePath, InstalledGame *outGames
                     }
                 }
 
-            } while (!foundForThisTitle && count < maxGames && FindNextFileA(hPkgFind, &pkgFindData));
+            } while (count < maxGames && FindNextFileA(hPkgFind, &pkgFindData));
 
             FindClose(hPkgFind);
 
-        } while (!foundForThisTitle && count < maxGames && FindNextFileA(hCtFind, &ctFindData));
+        } while (count < maxGames && FindNextFileA(hCtFind, &ctFindData));
 
         FindClose(hCtFind);
 

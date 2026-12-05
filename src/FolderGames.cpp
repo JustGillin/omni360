@@ -91,8 +91,24 @@ struct FolderScan
     int packageFolders; // named folders read as Content trees - see Visit
     int packageGames;
     int maxDepth;
+    int empty; // folders with nothing found in them - see NoteEmptyFolder
     void (*print)(const char *_format, ...);
 };
+
+// The first few folders a scan found nothing in, with what's in them -
+// where a game that isn't showing usually is (issue #35). Only the deepest:
+// a folder whose subfolders were listed already isn't listed again. Capped,
+// so a folder of music or a backup doesn't fill the log.
+#define EMPTY_FOLDERS_LOGGED 25
+static void NoteEmptyFolder(FolderScan &scan, const char *dir, int files, int folders, const char *firstFile)
+{
+    scan.empty++;
+    if (scan.empty <= EMPTY_FOLDERS_LOGGED)
+        scan.print("  %s -> no game found (%d file(s), %d folder(s)%s%s)\n", dir, files, folders,
+                   firstFile[0] != '\0' ? ", e.g. " : "", firstFile);
+    else if (scan.empty == EMPTY_FOLDERS_LOGGED + 1)
+        scan.print("  ... more folders with no game found aren't listed\n");
+}
 
 // The package scan's own lines, less its per-folder summary: a library
 // sorted into a folder a game has hundreds of them (issue #20, 355). The
@@ -112,8 +128,9 @@ static void NestedPackagePrint(const char *format, ...)
     g_nestedPrint("%s", line);
 }
 
-// The game in dir, whose executable is exe: added unless it's another disc
-// of one already found.
+// The game in dir, whose executable is exe. Each disc folder is an entry of
+// its own - its path the disc's folder, which is what starts - named for the
+// folder above it; the library folds a game's discs together.
 static void AddGame(FolderScan &scan, const char *dir, const char *exe)
 {
     GodTitleInfo info;
@@ -126,7 +143,8 @@ static void AddGame(FolderScan &scan, const char *dir, const char *exe)
         return;
     }
 
-    // A disc folder's game is the folder above it - when there is one.
+    // A disc folder's game is named for the folder above it - when there is
+    // one.
     char folder[512];
     _snprintf(folder, sizeof(folder), "%s", dir);
     folder[sizeof(folder) - 1] = '\0';
@@ -137,11 +155,6 @@ static void AddGame(FolderScan &scan, const char *dir, const char *exe)
             *slash = '\0';
     }
 
-    for (int i = 0; i < scan.count; ++i)
-    {
-        if (scan.out[i].titleId == info.titleId)
-            return; // its other disc, or a second copy - the first found stands
-    }
     if (scan.count >= scan.max)
         return;
 
@@ -151,7 +164,10 @@ static void AddGame(FolderScan &scan, const char *dir, const char *exe)
     game.titleId = info.titleId;
     game.contentType = info.contentType;
     game.folder = true;
-    _snprintf(game.packagePath, sizeof(game.packagePath), "%s", folder);
+    game.mediaId = info.contentType == GOD_CONTENT_XBOX_ORIGINAL ? 0 : info.mediaId;
+    game.discNumber = info.discNumber;
+    game.discCount = info.discCount;
+    _snprintf(game.packagePath, sizeof(game.packagePath), "%s", dir);
     game.packagePath[sizeof(game.packagePath) - 1] = '\0';
 
     const char *name = info.name[0] != '\0' ? info.name : LastPart(folder);
@@ -160,6 +176,18 @@ static void AddGame(FolderScan &scan, const char *dir, const char *exe)
     else
         _snprintf(game.displayName, sizeof(game.displayName), "Title %08lX", info.titleId);
     game.displayName[sizeof(game.displayName) - 1] = '\0';
+}
+
+void FolderGameTopFolder(const char *packagePath, char *out, size_t outSize)
+{
+    _snprintf(out, outSize, "%s", packagePath);
+    out[outSize - 1] = '\0';
+    if (IsDiscFolderName(LastPart(out)))
+    {
+        char *slash = strrchr(out, '\\');
+        if (slash != NULL && slash > out && slash[-1] != ':')
+            *slash = '\0';
+    }
 }
 
 static void Visit(FolderScan &scan, const char *dir, int depth)
@@ -186,9 +214,6 @@ static void Visit(FolderScan &scan, const char *dir, int depth)
         return;
     }
 
-    if (depth >= scan.maxDepth)
-        return;
-
     char pattern[600];
     _snprintf(pattern, sizeof(pattern), "%s\\*", dir);
     pattern[sizeof(pattern) - 1] = '\0';
@@ -196,12 +221,31 @@ static void Visit(FolderScan &scan, const char *dir, int depth)
     HANDLE h = FindFirstFileA(pattern, &found);
     if (h == INVALID_HANDLE_VALUE)
         return;
+
+    // Below the scan depth, the folder is only looked at to say what's in
+    // it, if nothing's found.
+    const bool tooDeep = depth >= scan.maxDepth;
+    const int countBefore = scan.count;
+    const int emptyBefore = scan.empty;
+    int files = 0, folders = 0;
+    char firstFile[64] = "";
     bool titleFolders = false;
     do
     {
         if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+        {
+            if (files++ == 0)
+            {
+                _snprintf(firstFile, sizeof(firstFile), "%s", found.cFileName);
+                firstFile[sizeof(firstFile) - 1] = '\0';
+            }
             continue;
+        }
         const char *name = found.cFileName;
+        if (strcmp(name, ".") != 0 && strcmp(name, "..") != 0)
+            folders++;
+        if (tooDeep)
+            continue;
         if (strlen(name) == 8 && IsHexFolderName(name))
             titleFolders = true;
         if (SkippedFolder(name))
@@ -249,6 +293,11 @@ static void Visit(FolderScan &scan, const char *dir, int depth)
         scan.packageFolders++;
         scan.packageGames += packages;
     }
+
+    // Nothing here, and nothing said about anything below it: worth a line.
+    // The library folder itself has the summary.
+    if (depth > 0 && scan.count == countBefore && scan.empty == emptyBefore && scan.count < scan.max)
+        NoteEmptyFolder(scan, dir, files, folders, firstFile);
 }
 
 int EnumerateFolderGames(const char *root, InstalledGame *outGames, int maxGames, int maxDepth,
@@ -264,11 +313,11 @@ int EnumerateFolderGames(const char *root, InstalledGame *outGames, int maxGames
 
     Visit(scan, root, 0);
 
-    if (scan.count > 0 || scan.unreadable > 0)
+    if (scan.count > 0 || scan.unreadable > 0 || scan.empty > 0)
         printFunction("Folder scan of %s: %d folder(s), %d game(s) (%d of them packages, in %d named folder(s)), "
-                      "%d unreadable, %lu ms\n",
+                      "%d unreadable, %d with no game found, %lu ms\n",
                       root, scan.foldersSeen, scan.count, scan.packageGames, scan.packageFolders, scan.unreadable,
-                      (unsigned long)(GetTickCount() - startedAt));
+                      scan.empty, (unsigned long)(GetTickCount() - startedAt));
     return scan.count;
 }
 
