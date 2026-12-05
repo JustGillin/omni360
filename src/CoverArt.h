@@ -125,7 +125,23 @@ int ListXboxUnityCovers(unsigned long titleId, CoverChoice *out, int max);
 //    goes back to. NULL if it hasn't one (yet).
 unsigned long *XboxUnityCoverFront(unsigned long titleId, const char *coverId);
 unsigned long *CustomPictureFront(const char *fileName);
+unsigned long *PictureFileFront(const char *path); // a JPG or PNG anywhere - one picked on a USB drive
 unsigned long *DownloadedCoverFront(unsigned long key);
+
+// Change cover's other sources, as fronts like those above - NULL where the
+// source has no cover for key. The Fronts block on the network.
+//  - Xbox Live's box art, for a 360 game's title ID;
+//  - MobCat's, for an Original Xbox game (HasMobCatCover says first);
+//  - LaunchBox's, for the games picked into LaunchBoxCovers.h.
+unsigned long *XboxLiveCoverFront(unsigned long key);
+bool HasMobCatCover(unsigned long key);
+unsigned long *MobCatCoverFront(unsigned long key);
+bool HasLaunchBoxCover(unsigned long key);
+unsigned long *LaunchBoxCoverFront(unsigned long key);
+
+// xboxunity's number for a homebrew's name, as its search finds it - which
+// ListXboxUnityCovers takes as a title ID. 0 if it hasn't the name. Blocks.
+unsigned long HomebrewXboxUnityId(const char *name);
 
 // front as key's custom cover: written to CUSTOM_COVER_DIR as <key>.bin.
 // False if it couldn't be written.

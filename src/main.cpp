@@ -19228,108 +19228,315 @@ static void ManageGameStorage(Shell &shell, const Library &lib, const char *game
 
 // What Change cover's picker shows of each row, loaded as the focus reaches
 // it and kept, so the one picked is written without fetching it again.
-enum { COVER_MAX_UNITY = 12, COVER_MAX_PICTURES = 20, COVER_MAX_ROWS = 1 + COVER_MAX_PICTURES + COVER_MAX_UNITY };
+enum { COVER_MAX_UNITY = 12, COVER_MAX_PICTURES = 20, COVER_MAX_ROWS = 6 + COVER_MAX_PICTURES + COVER_MAX_UNITY };
+enum CoverRowKind
+{
+    COVER_ROW_AUTOMATIC, // what Omni360 downloaded
+    COVER_ROW_PICTURE,   // one in CustomCovers
+    COVER_ROW_FILE,      // one picked from a drive with Y
+    COVER_ROW_XBOX_LIVE,
+    COVER_ROW_MOBCAT,
+    COVER_ROW_LAUNCHBOX,
+    COVER_ROW_UNITY      // one of xboxunity's
+};
 struct CoverPickerRows
 {
     unsigned long key;
-    int pictureCount;
+    unsigned long unityTitleId; // key, or xboxunity's number for a homebrew's name
+    int count;
+    CoverRowKind kinds[COVER_MAX_ROWS];
+    int index[COVER_MAX_ROWS]; // into pictures or unity
     CoverChoice unity[COVER_MAX_UNITY];
     char pictures[COVER_MAX_PICTURES][CUSTOM_PICTURE_NAME];
+    char file[MAX_TEXT_LENGTH]; // COVER_ROW_FILE's path
     unsigned long *fronts[COVER_MAX_ROWS]; // malloc'd, NULL until loaded or for none
 };
 
 static const unsigned long *LoadCoverPickerRow(int row, void *ctx, int *w, int *h)
 {
     CoverPickerRows &rows = *(CoverPickerRows *)ctx;
-    if (row < 0 || row >= COVER_MAX_ROWS)
+    if (row < 0 || row >= rows.count)
         return NULL;
     if (rows.fronts[row] == NULL)
     {
-        if (row == 0)
-            rows.fronts[row] = DownloadedCoverFront(rows.key); // what Automatic goes back to
-        else if (row <= rows.pictureCount)
-            rows.fronts[row] = CustomPictureFront(rows.pictures[row - 1]);
-        else
-            rows.fronts[row] = XboxUnityCoverFront(rows.key, rows.unity[row - 1 - rows.pictureCount].id);
+        switch (rows.kinds[row])
+        {
+        case COVER_ROW_AUTOMATIC: rows.fronts[row] = DownloadedCoverFront(rows.key); break;
+        case COVER_ROW_PICTURE:   rows.fronts[row] = CustomPictureFront(rows.pictures[rows.index[row]]); break;
+        case COVER_ROW_FILE:      rows.fronts[row] = PictureFileFront(rows.file); break;
+        case COVER_ROW_XBOX_LIVE: rows.fronts[row] = XboxLiveCoverFront(rows.key); break;
+        case COVER_ROW_MOBCAT:    rows.fronts[row] = MobCatCoverFront(rows.key); break;
+        case COVER_ROW_LAUNCHBOX: rows.fronts[row] = LaunchBoxCoverFront(rows.key); break;
+        case COVER_ROW_UNITY:
+            rows.fronts[row] = XboxUnityCoverFront(rows.unityTitleId, rows.unity[rows.index[row]].id);
+            break;
+        default: break;
+        }
     }
     *w = COVER_FRONT_W;
     *h = COVER_SIZE;
     return rows.fronts[row];
 }
 
-// Change cover, from a game's options: Automatic, the pictures put in
-// CustomCovers, and xboxunity's other covers for it - each one's picture
-// shown before it's picked, as Aurora does. The one picked is kept as the
-// game's custom cover (CoverArt.h), and drawn straight away. key is what its
-// cover is asked for by; only a real title ID has xboxunity's to offer.
+static bool IsCoverPictureName(const char *name)
+{
+    const char *dot = strrchr(name, '.');
+    return dot != NULL && (_stricmp(dot, ".jpg") == 0 || _stricmp(dot, ".jpeg") == 0 || _stricmp(dot, ".png") == 0);
+}
+
+// Y in Change cover: a picture from any drive - a USB stick, the hard drive -
+// found by going to it, as the folder picker does: the drives, then each
+// folder's folders and its JPGs and PNGs. A opens a folder or picks a
+// picture, B goes up a level, Y leaves. Opens where the last one was found.
+// False if none was picked.
+static bool PickCoverPicture(char *out, size_t outSize)
+{
+    static char lastFolder[MAX_TEXT_LENGTH] = "";
+    static FolderEntry entries[FOLDER_PICKER_MAX];
+    static const char *labels[FOLDER_PICKER_MAX];
+    static int icons[FOLDER_PICKER_MAX];
+    static int which[FOLDER_PICKER_MAX]; // each row's entry
+    char path[MAX_TEXT_LENGTH] = "";
+    if (lastFolder[0] != '\0' && FolderExists(lastFolder))
+    {
+        _snprintf(path, sizeof(path), "%s", lastFolder);
+        path[sizeof(path) - 1] = '\0';
+    }
+    char cameFrom[FOLDER_ENTRY_NAME_SIZE] = "";
+
+    for (;;)
+    {
+        int count = 0;
+        int focus = 0;
+        if (path[0] == '\0')
+        {
+            static const char *notes[FOLDER_PICKER_MAX];
+            const int drives = ListDrives(entries, FOLDER_PICKER_MAX);
+            for (int i = 0; i < drives; ++i)
+            {
+                if (_stricmp(entries[i].name, cameFrom) == 0)
+                    focus = count;
+                icons[count] = _strnicmp(entries[i].name, "Usb", 3) == 0 ? UI_ICON_USB : UI_ICON_DRIVE;
+                labels[count] = entries[i].name;
+                notes[count++] = DriveKind(entries[i].name);
+            }
+            const int chosen = ShowAlertListUI(Tr(STR_COVER_PICK_PICTURE), Tr(STR_CHOOSE_A_DRIVE), labels, notes, count,
+                                               focus, icons);
+            if (chosen < 0)
+                return false;
+            _snprintf(path, sizeof(path), "%s", entries[chosen].name);
+            path[sizeof(path) - 1] = '\0';
+            cameFrom[0] = '\0';
+            continue;
+        }
+
+        const int listed = ListFolder(path, true, entries, FOLDER_PICKER_MAX);
+        if (listed < 0)
+        {
+            ShowMessageUI(Tr(STR_COULDNT_OPEN_THIS_FOLDER), path, NULL);
+            GoUpFolder(path, sizeof(path), cameFrom, sizeof(cameFrom));
+            continue;
+        }
+        for (int i = 0; i < listed; ++i)
+        {
+            if (!entries[i].folder && !IsCoverPictureName(entries[i].name))
+                continue;
+            if (_stricmp(entries[i].name, cameFrom) == 0)
+                focus = count;
+            icons[count] = entries[i].folder ? UI_ICON_FOLDER : UI_ICON_FILE;
+            labels[count] = entries[i].name;
+            which[count++] = i;
+        }
+        if (count == 0)
+        {
+            ShowMessageUI(Tr(STR_COVER_NO_PICTURES_HERE), path, NULL);
+            GoUpFolder(path, sizeof(path), cameFrom, sizeof(cameFrom));
+            continue;
+        }
+
+        const int chosen = ShowAlertListCancelUI(Tr(STR_COVER_PICK_PICTURE), path, labels, NULL, count, focus, icons);
+        if (chosen == ALERT_LIST_CANCELLED)
+            return false;
+        if (chosen < 0)
+        {
+            GoUpFolder(path, sizeof(path), cameFrom, sizeof(cameFrom)); // B: up a level
+            continue;
+        }
+        const FolderEntry &entry = entries[which[chosen]];
+        char child[MAX_TEXT_LENGTH];
+        if (!FolderChild(path, entry.name, child, sizeof(child)))
+            continue;
+        if (entry.folder)
+        {
+            _snprintf(path, sizeof(path), "%s", child);
+            path[sizeof(path) - 1] = '\0';
+            cameFrom[0] = '\0';
+            continue;
+        }
+        _snprintf(lastFolder, sizeof(lastFolder), "%s", path);
+        lastFolder[sizeof(lastFolder) - 1] = '\0';
+        _snprintf(out, outSize, "%s", child);
+        out[outSize - 1] = '\0';
+        return true;
+    }
+}
+
+// Change cover, from a game's options: Automatic, your pictures in
+// CustomCovers, one picked from a drive with Y - then every source's covers for it -
+// Xbox Live's, MobCat's, LaunchBox's, xboxunity's - each one's picture
+// beside the list before it's picked. key is a title ID or a name key.
+static void ChangeGameCoverHeld(unsigned long key, const char *shown)
+{
+    static CoverPickerRows rows;
+    static char notes[COVER_MAX_ROWS][96];
+
+    // A title ID's sources are asked by it; homebrew's xboxunity covers by
+    // its name. An indie game, or a Store game without a title ID, has
+    // LaunchBox's at most.
+    const unsigned long tag = key & 0xFF000000UL;
+    const bool homebrew = IsHomebrewCoverKey(key);
+    const bool hasTitleId = !homebrew && !IsIndieGameKey(key) && tag != 0xEC000000UL;
+
+    unsigned long unityTitleId = hasTitleId ? key : 0;
+    if (homebrew)
+        unityTitleId = HomebrewXboxUnityId(shown);
+    static CoverChoice unity[COVER_MAX_UNITY];
+    int unityCount = 0;
+    if (unityTitleId != 0)
+        unityCount = ListXboxUnityCovers(unityTitleId, unity, COVER_MAX_UNITY);
+    unsigned long *xboxLive = hasTitleId ? XboxLiveCoverFront(key) : NULL; // listed only if it has one
+
+    int focus = 0;
+    static char pickedFile[MAX_TEXT_LENGTH];
+    pickedFile[0] = '\0';
+    bool focusPicked = false;
+    for (;;)
+    {
+        memset(&rows, 0, sizeof(rows));
+        rows.key = key;
+        rows.unityTitleId = unityTitleId;
+        const char *labels[COVER_MAX_ROWS];
+        const char *rowNotes[COVER_MAX_ROWS];
+        int &count = rows.count;
+
+        labels[count] = Tr(STR_COVER_AUTOMATIC);
+        rowNotes[count] = Tr(STR_COVER_AUTOMATIC_NOTE);
+        rows.kinds[count++] = COVER_ROW_AUTOMATIC;
+
+        // A picture just picked with Y: next, with focus, to be seen first.
+        if (pickedFile[0] != '\0')
+        {
+            _snprintf(rows.file, sizeof(rows.file), "%s", pickedFile);
+            rows.file[sizeof(rows.file) - 1] = '\0';
+            const char *name = strrchr(rows.file, '\\');
+            labels[count] = name != NULL ? name + 1 : rows.file;
+            rowNotes[count] = Tr(STR_COVER_YOUR_PICTURE);
+            if (focusPicked)
+                focus = count;
+            focusPicked = false;
+            rows.kinds[count++] = COVER_ROW_FILE;
+        }
+
+        const int pictureCount = ListCustomPictures(rows.pictures, COVER_MAX_PICTURES);
+        for (int p = 0; p < pictureCount; ++p)
+        {
+            labels[count] = rows.pictures[p];
+            rowNotes[count] = Tr(STR_COVER_YOUR_PICTURE);
+            rows.index[count] = p;
+            rows.kinds[count++] = COVER_ROW_PICTURE;
+        }
+        if (xboxLive != NULL)
+        {
+            labels[count] = Tr(STR_COVER_XBOX_LIVE);
+            rowNotes[count] = Tr(STR_COVER_XBOX_LIVE_NOTE);
+            rows.fronts[count] = (unsigned long *)malloc((size_t)COVER_FRONT_W * COVER_SIZE * 4);
+            if (rows.fronts[count] != NULL)
+                memcpy(rows.fronts[count], xboxLive, (size_t)COVER_FRONT_W * COVER_SIZE * 4);
+            rows.kinds[count++] = COVER_ROW_XBOX_LIVE;
+        }
+        if (hasTitleId && HasMobCatCover(key))
+        {
+            labels[count] = Tr(STR_COVER_MOBCAT);
+            rowNotes[count] = Tr(STR_COVER_MOBCAT_NOTE);
+            rows.kinds[count++] = COVER_ROW_MOBCAT;
+        }
+        if (HasLaunchBoxCover(key))
+        {
+            labels[count] = Tr(STR_COVER_LAUNCHBOX);
+            rowNotes[count] = Tr(STR_COVER_LAUNCHBOX_NOTE);
+            rows.kinds[count++] = COVER_ROW_LAUNCHBOX;
+        }
+        for (int u = 0; u < unityCount; ++u)
+        {
+            rows.unity[u] = unity[u];
+            TrFormat(notes[count], sizeof(notes[count]), STR_COVER_BY, unity[u].uploader, unity[u].year,
+                     TrNum((long)unity[u].rating));
+            notes[count][sizeof(notes[count]) - 1] = '\0';
+            labels[count] = Tr(unity[u].official ? STR_COVER_OFFICIAL : STR_COVER_COMMUNITY);
+            rowNotes[count] = notes[count];
+            rows.index[count] = u;
+            rows.kinds[count++] = COVER_ROW_UNITY;
+        }
+
+        const char *message = Tr(unityTitleId != 0 && unityCount < 0 ? STR_COVER_HELP_NO_XBOXUNITY : STR_COVER_HELP);
+        char heading[300];
+        _snprintf(heading, sizeof(heading), "%s" STORE_MIDDOT "%s", Tr(STR_CHANGE_COVER), shown);
+        heading[sizeof(heading) - 1] = '\0';
+        bool addOwn = false;
+        const int picked = ShowCoverPickerUI(heading, message, labels, rowNotes, count, focus, LoadCoverPickerRow,
+                                             &rows, TrW(STR_COVER_ADD_OWN_BUTTON), &addOwn);
+
+        // Y: a picture from a drive. Then the list again - with it, focused,
+        // if one was picked; else on the row it was on.
+        if (addOwn)
+        {
+            for (int i = 0; i < COVER_MAX_ROWS; ++i)
+                free(rows.fronts[i]);
+            char path[MAX_TEXT_LENGTH];
+            if (PickCoverPicture(path, sizeof(path)))
+            {
+                _snprintf(pickedFile, sizeof(pickedFile), "%s", path);
+                pickedFile[sizeof(pickedFile) - 1] = '\0';
+                focusPicked = true;
+            }
+            else
+                focus = picked;
+            continue;
+        }
+
+        bool ok = true;
+        if (picked == 0)
+            ok = RemoveCustomCover(key);
+        else if (picked > 0 && picked < count)
+        {
+            // Seen in the picker, so normally loaded already; fetched now if
+            // A came before it was.
+            int w = 0, h = 0;
+            const unsigned long *front = LoadCoverPickerRow(picked, &rows, &w, &h);
+            ok = SetCustomCoverFront(key, front);
+        }
+        for (int i = 0; i < COVER_MAX_ROWS; ++i)
+            free(rows.fronts[i]);
+        free(xboxLive);
+        if (picked < 0 || picked >= count)
+            return;
+        ReloadBoxArt(key);
+        if (ok)
+            ShowShellToast(Tr(STR_COVER_CHANGED), shown, UI_TOAST_SUCCESS);
+        else
+            ShowShellToast(Tr(STR_COVER_NOT_CHANGED), Tr(STR_COVER_NOT_CHANGED_DETAIL), UI_TOAST_ERROR);
+        return;
+    }
+}
+
+// The picker, and the how-to it opens, over the page it was opened from:
+// one backdrop held for both, and no screen of its own while the lists
+// are fetched - the page stays as it was until the picker appears.
 static void ChangeGameCover(unsigned long key, const char *shown)
 {
-    enum { MAX_UNITY = COVER_MAX_UNITY, MAX_PICTURES = COVER_MAX_PICTURES, MAX_ROWS = COVER_MAX_ROWS };
-    static CoverPickerRows rows;
-    memset(&rows, 0, sizeof(rows));
-    rows.key = key;
-    CoverChoice *unity = rows.unity;
-    char (*pictures)[CUSTOM_PICTURE_NAME] = rows.pictures;
-    static char notes[MAX_ROWS][96];
-
-    int unityCount = 0;
-    const bool titleId = !IsHomebrewCoverKey(key) && !IsIndieGameKey(key);
-    if (titleId)
-    {
-        RenderStatusFrame(Tr(STR_COVER_LOOKING), shown, NULL);
-        unityCount = ListXboxUnityCovers(key, unity, MAX_UNITY);
-    }
-    const int pictureCount = ListCustomPictures(pictures, MAX_PICTURES);
-    rows.pictureCount = pictureCount;
-
-    const char *labels[MAX_ROWS];
-    const char *rowNotes[MAX_ROWS];
-    int count = 0;
-    labels[count] = Tr(STR_COVER_AUTOMATIC);
-    rowNotes[count++] = Tr(STR_COVER_AUTOMATIC_NOTE);
-    for (int p = 0; p < pictureCount; ++p)
-    {
-        labels[count] = pictures[p];
-        rowNotes[count++] = Tr(STR_COVER_YOUR_PICTURE);
-    }
-    for (int u = 0; u < unityCount; ++u)
-    {
-        TrFormat(notes[count], sizeof(notes[count]), STR_COVER_BY, unity[u].uploader, unity[u].year,
-                 TrNum((long)unity[u].rating));
-        notes[count][sizeof(notes[count]) - 1] = '\0';
-        labels[count] = Tr(unity[u].official ? STR_COVER_OFFICIAL : STR_COVER_COMMUNITY);
-        rowNotes[count] = notes[count];
-        count++;
-    }
-
-    const char *message = Tr(titleId && unityCount < 0 ? STR_COVER_HELP_NO_XBOXUNITY : STR_COVER_HELP);
-    char heading[300];
-    _snprintf(heading, sizeof(heading), "%s" STORE_MIDDOT "%s", Tr(STR_CHANGE_COVER), shown);
-    heading[sizeof(heading) - 1] = '\0';
-    const int picked = ShowCoverPickerUI(heading, message, labels, rowNotes, count, 0, LoadCoverPickerRow, &rows);
-
-    bool ok = true;
-    if (picked == 0)
-    {
-        ok = RemoveCustomCover(key);
-    }
-    else if (picked > 0 && picked < count)
-    {
-        // Seen in the picker, so normally loaded already; fetched now if A
-        // came before it was.
-        int w = 0, h = 0;
-        const unsigned long *front = LoadCoverPickerRow(picked, &rows, &w, &h);
-        ok = SetCustomCoverFront(key, front);
-    }
-    for (int i = 0; i < MAX_ROWS; ++i)
-        free(rows.fronts[i]);
-    if (picked < 0 || picked >= count)
-        return;
-    ReloadBoxArt(key);
-    if (ok)
-        ShowShellToast(Tr(STR_COVER_CHANGED), shown, UI_TOAST_SUCCESS);
-    else
-        ShowShellToast(Tr(STR_COVER_NOT_CHANGED), Tr(STR_COVER_NOT_CHANGED_DETAIL), UI_TOAST_ERROR);
+    HoldDialogBackdrop();
+    ChangeGameCoverHeld(key, shown);
+    ReleaseDialogBackdrop();
 }
 
 // Y on a library game, on Home or the grid: favourite it, rename it, and

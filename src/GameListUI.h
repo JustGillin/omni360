@@ -2107,10 +2107,12 @@ int ShowAlertListYActionUI(const char *heading, const char *message, const char 
 // picked. load(row, ctx, &w, &h) gives a row's picture - ARGB pixels the
 // caller keeps, NULL for none - asked once a row, when the focus has rested
 // on it a moment, so scrolling doesn't wait on the network. Returns the row
-// A picked, or -1 for B.
+// A picked, or -1 for B. With a yLabel, Y is in the footer too: it returns
+// the focused row with *yPressed set.
 typedef const unsigned long *(*CoverPickerLoadFn)(int row, void *ctx, int *w, int *h);
 int ShowCoverPickerUI(const char *heading, const char *message, const char **labels, const char **notes, int count,
-                      int focus, CoverPickerLoadFn load, void *ctx);
+                      int focus, CoverPickerLoadFn load, void *ctx, const WCHAR *yLabel = NULL,
+                      bool *yPressed = NULL);
 
 // The same, for rows that are each turned on or off: A's word in the footer
 // follows the focused row (pickLabels[row] - "Turn on", "Turn off"), and

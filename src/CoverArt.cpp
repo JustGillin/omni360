@@ -30,8 +30,10 @@ DESCRIPTION : Box art from Xbox Live, else xboxunity.net, looked up, cut to a ti
 #define COVER_IMAGE_URL    "https://xboxunity.net/Resources/Lib/Cover.php?size=large&cid=%s"
 // Where Cover.php sends you since late 2026 - by a 301 whose Location is
 // malformed ("http:/assets..."), so the file is asked for here directly,
-// with Cover.php after it in case that changes back.
-#define COVER_ASSET_URL    "https://assets.xboxunity.net/web/Covers/%08lX/%s/Cover.jpg"
+// with Cover.php after it in case that changes back. Uploads are kept as
+// Cover.jpg or Cover.png - many community ones the latter, though what's in
+// it is often a JPEG - so both are tried.
+#define COVER_ASSET_URL    "https://assets.xboxunity.net/web/Covers/%08lX/%s/Cover.%s"
 #define TITLE_SEARCH_URL   "https://xboxunity.net/Resources/Lib/TitleList.php?page=0&count=20&search=%s&sort=3&direction=1&category=0&filter=0"
 
 // Homebrew covers' keys: 0xEB, then 24 bits of the name's hash. A title ID's
@@ -400,6 +402,11 @@ unsigned long *CustomPictureFront(const char *fileName)
     return FrontFromPicture(path);
 }
 
+unsigned long *PictureFileFront(const char *path)
+{
+    return FrontFromPicture(path);
+}
+
 unsigned long *DownloadedCoverFront(unsigned long key)
 {
     return (unsigned long *)ReadCachedCover(key);
@@ -617,11 +624,12 @@ static FetchResult FetchXboxUnityImage(unsigned long titleId, const char *coverI
     if (image == NULL)
         return FETCH_FAILED;
 
-    for (int attempt = 0; attempt < 2; ++attempt)
+    static const char *const attempts[] = { "jpg", "png", "Cover.php" };
+    for (int attempt = 0; attempt < 3; ++attempt)
     {
         char url[256];
-        if (attempt == 0)
-            _snprintf(url, sizeof(url), COVER_ASSET_URL, titleId, coverId);
+        if (attempt < 2)
+            _snprintf(url, sizeof(url), COVER_ASSET_URL, titleId, coverId, attempts[attempt]);
         else
             _snprintf(url, sizeof(url), COVER_IMAGE_URL, coverId);
         url[sizeof(url) - 1] = '\0';
@@ -635,8 +643,9 @@ static FetchResult FetchXboxUnityImage(unsigned long titleId, const char *coverI
             out->size = (unsigned long)imageLen;
             return FETCH_OK;
         }
-        dprintf("[covers] %08lX: cover %s (%s) -> HTTP %d, %I64u bytes\n", titleId, coverId,
-                attempt == 0 ? "asset" : "Cover.php", status, imageLen);
+        if (!(attempt == 0 && status == 404)) // a .png upload, most likely: asked for next
+            dprintf("[covers] %08lX: cover %s (%s) -> HTTP %d, %I64u bytes\n", titleId, coverId,
+                    attempts[attempt], status, imageLen);
     }
     free(image);
     return FETCH_FAILED;
@@ -1028,6 +1037,77 @@ static FetchResult FindHomebrewOnXboxUnity(const char *name, unsigned long *outI
     if (strlen(shorter) < 3 || strcmp(shorter, name) == 0)
         return FETCH_NO_COVER;
     return SearchHomebrew(shorter, shorter, false, outId);
+}
+
+// ---------------------------------------------------------------------------
+// Change cover's other sources
+// ---------------------------------------------------------------------------
+
+// A download's front, cut as a tile's is; frees the download. NULL if it
+// wasn't fetched or wouldn't decode.
+static unsigned long *FrontOfDownload(FetchResult result, Download &download)
+{
+    if (result != FETCH_OK)
+        return NULL;
+    int w = 0, h = 0;
+    unsigned long *decoded = DecodeImageToArgb(download.bytes, download.size, &w, &h);
+    free(download.bytes);
+    if (decoded == NULL)
+        return NULL;
+    unsigned long *front = CutCoverFront(decoded, w, h);
+    free(decoded);
+    return front;
+}
+
+// A title ID, not one of the name keys made for games without one.
+static bool IsTitleIdKey(unsigned long key)
+{
+    const unsigned long tag = key & 0xFF000000UL;
+    return key != 0 && tag != HOMEBREW_KEY_TAG && tag != STORE_NAME_KEY_TAG && tag != INDIE_KEY_TAG;
+}
+
+bool HasMobCatCover(unsigned long key)
+{
+    return IsTitleIdKey(key) && MobCatXmidForTitleId(key) != NULL;
+}
+
+bool HasLaunchBoxCover(unsigned long key)
+{
+    return LaunchBoxCoverFile(key) != NULL;
+}
+
+unsigned long *XboxLiveCoverFront(unsigned long key)
+{
+    // Xbox Live's box art is the 360's: none for an Original Xbox game.
+    if (!IsTitleIdKey(key) || MobCatXmidForTitleId(key) != NULL)
+        return NULL;
+    Download download;
+    memset(&download, 0, sizeof(download));
+    return FrontOfDownload(FetchBoxArt(key, &download), download);
+}
+
+unsigned long *MobCatCoverFront(unsigned long key)
+{
+    if (!HasMobCatCover(key))
+        return NULL;
+    Download download;
+    memset(&download, 0, sizeof(download));
+    return FrontOfDownload(FetchMobCatCover(key, &download), download);
+}
+
+unsigned long *LaunchBoxCoverFront(unsigned long key)
+{
+    Download download;
+    memset(&download, 0, sizeof(download));
+    return FrontOfDownload(FetchLaunchBoxCover(key, &download), download);
+}
+
+unsigned long HomebrewXboxUnityId(const char *name)
+{
+    unsigned long id = 0;
+    if (name == NULL || name[0] == '\0' || FindHomebrewOnXboxUnity(name, &id) != FETCH_OK)
+        return 0;
+    return id;
 }
 
 // ---------------------------------------------------------------------------

@@ -8157,6 +8157,23 @@ static D3DTexture *TakeBackdrop(bool *owned)
 // a list of rows to pick from inside the card, as the emulator chooser has.
 // Returns the button or row pressed, or -1 for B (0 for a lone OK).
 // A list row's kind (AlertRowKind), and what that lets it do.
+// A dialog list's scroll after the focus moves: a row of room kept past the
+// focus while there's more that way, so the next row always shows and it's
+// plain the list goes on - the scrollbar beside it says how far.
+static int DialogListScroll(int focus, int count, int rowsShown, int scroll)
+{
+    const int room = rowsShown >= 3 ? 1 : 0;
+    if (focus - room < scroll)
+        scroll = focus - room;
+    else if (focus + room >= scroll + rowsShown)
+        scroll = focus + room - rowsShown + 1;
+    if (scroll > count - rowsShown)
+        scroll = count - rowsShown;
+    if (scroll < 0)
+        scroll = 0;
+    return scroll;
+}
+
 static bool AlertRowPicks(const int *kinds, int i)     { return kinds == NULL || kinds[i] == ALERT_ROW_PICK; }
 static bool AlertRowFocuses(const int *kinds, int i)   { return kinds == NULL || kinds[i] != ALERT_ROW_HEADING; }
 
@@ -8303,9 +8320,7 @@ static int RunAlert(const char *heading, const char *message, const char *detail
                      : (buttonFocus >= 0 && buttonFocus < count ? buttonFocus : 0);
     while (list && focus + 1 < listCount && !AlertRowFocuses(rowKinds, focus))
         focus++;
-    int scroll = 0;
-    if (list && focus >= rowsShown)
-        scroll = focus - rowsShown + 1;
+    int scroll = list ? DialogListScroll(focus, listCount, rowsShown, 0) : 0;
     if (list && g_alertRowPickLabels != NULL)
     {
         hints[0].label = g_alertRowPickLabels[focus];
@@ -8382,10 +8397,7 @@ static int RunAlert(const char *heading, const char *message, const char *detail
                 hints[0].label = g_alertRowPickLabels[focus];
                 LayoutButtonHintsRight(hints, hintCount);
             }
-            if (focus < scroll)
-                scroll = focus;
-            else if (focus >= scroll + rowsShown)
-                scroll = focus - rowsShown + 1;
+            scroll = DialogListScroll(focus, listCount, rowsShown, scroll);
             // A heading just above stays in view with its first row.
             if (focus > 0 && !AlertRowFocuses(rowKinds, focus - 1) && focus - 1 < scroll)
                 scroll = focus - 1;
@@ -8486,6 +8498,9 @@ static int RunAlert(const char *heading, const char *message, const char *detail
                                 Faded(rowIcons[i] == UI_ICON_DELETE ? COL_ERROR : i == focus ? COL_TEXT : COL_TEXT2,
                                       a));
             }
+            if (listCount > rowsShown)
+                DrawScrollbarAt(cardX + cardW - pad * 0.4f, footY, rowsShown * rowH - S(6.0f), listCount, rowsShown,
+                                scroll);
         }
         else
         {
@@ -8632,8 +8647,10 @@ int ShowAlertListYActionUI(const char *heading, const char *message, const char 
 #define PICKER_SETTLE_MS 220 // how long the focus rests on a row before its picture is fetched
 
 int ShowCoverPickerUI(const char *heading, const char *message, const char **labels, const char **notes, int count,
-                      int focus, CoverPickerLoadFn load, void *ctx)
+                      int focus, CoverPickerLoadFn load, void *ctx, const WCHAR *yLabel, bool *yPressed)
 {
+    if (yPressed != NULL)
+        *yPressed = false;
     if (!g_Initialized || count <= 0)
         return -1;
     if (count > PICKER_MAX)
@@ -8673,16 +8690,23 @@ int ShowCoverPickerUI(const char *heading, const char *message, const char **lab
     const float cardX = (g_M.screenW - cardW) * 0.5f;
     const float restY = (g_M.screenH - cardH) * 0.5f;
 
-    ButtonHint hints[2];
-    hints[0].sprite = SpriteForButton(UI_BUTTON_A);
-    hints[0].label = TrW(STR_SELECT);
-    hints[1].sprite = SpriteForButton(UI_BUTTON_B);
-    hints[1].label = TrW(STR_BUTTON_BACK);
-    LayoutButtonHintsRight(hints, 2);
+    // A, then Y when there is one, then B - last, as on every page.
+    ButtonHint hints[3];
+    int hintCount = 0;
+    hints[hintCount].sprite = SpriteForButton(UI_BUTTON_A);
+    hints[hintCount++].label = TrW(STR_SELECT);
+    if (yLabel != NULL)
+    {
+        hints[hintCount].sprite = SpriteForButton(UI_BUTTON_Y);
+        hints[hintCount++].label = yLabel;
+    }
+    hints[hintCount].sprite = SpriteForButton(UI_BUTTON_B);
+    hints[hintCount++].label = TrW(STR_BUTTON_BACK);
+    LayoutButtonHintsRight(hints, hintCount);
 
     if (focus < 0 || focus >= count)
         focus = 0;
-    int scroll = focus >= rowsShown ? focus - rowsShown + 1 : 0;
+    int scroll = DialogListScroll(focus, count, rowsShown, 0);
     DWORD settledAt = GetTickCount();
     int result = -1;
     const bool followsAnother = g_heldBackdrop != NULL && g_heldBackdropShown;
@@ -8705,6 +8729,14 @@ int ShowCoverPickerUI(const char *heading, const char *message, const char **lab
             PlayUiSound(UI_SOUND_BACK);
             break;
         }
+        if (yLabel != NULL && (input.pressed & XINPUT_GAMEPAD_Y))
+        {
+            PlayUiSound(UI_SOUND_SELECT);
+            if (yPressed != NULL)
+                *yPressed = true;
+            result = focus;
+            break;
+        }
         int to = focus;
         if (input.nav == XINPUT_GAMEPAD_DPAD_UP && focus > 0)
             to = focus - 1;
@@ -8715,10 +8747,7 @@ int ShowCoverPickerUI(const char *heading, const char *message, const char **lab
             focus = to;
             settledAt = GetTickCount();
             PlayUiSound(UI_SOUND_MOVE);
-            if (focus < scroll)
-                scroll = focus;
-            else if (focus >= scroll + rowsShown)
-                scroll = focus - rowsShown + 1;
+            scroll = DialogListScroll(focus, count, rowsShown, scroll);
         }
 
         float t = (float)(GetTickCount() - opened) / ALERT_OPEN_MS;
@@ -8766,7 +8795,9 @@ int ShowCoverPickerUI(const char *heading, const char *message, const char **lab
             else
                 FillRound(listX, y, rowListW, plateH, 0.0f, Faded(COL_ALERT_BTN, a));
         }
-        DrawDialogHints(hints, 2, a);
+        if (count > rowsShown)
+            DrawScrollbarAt(cardX + cardW - pad * 0.4f, bodyY, rowsShown * rowH - S(6.0f), count, rowsShown, scroll);
+        DrawDialogHints(hints, hintCount, a);
 
         TextBegin();
         Text(previewX, cardY + pad, 1.15f, Faded(COL_TEXT, a), heading, ATGFONT_TRUNCATED, textW, true);
@@ -8796,7 +8827,7 @@ int ShowCoverPickerUI(const char *heading, const char *message, const char **lab
         if (scroll + rowsShown < count)
             TextMid(listX + rowListW * 0.5f, bodyY + rowsShown * rowH + S(8.0f), 0.7f, Faded(COL_DIM, a),
                     "\xE2\x96\xBC", ATGFONT_CENTER_X);
-        DrawDialogHintText(hints, 2, a);
+        DrawDialogHintText(hints, hintCount, a);
         TextEnd();
         EndFrame();
         PaceFrame();
