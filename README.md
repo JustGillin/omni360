@@ -40,11 +40,22 @@ If you'd rather use keys, get them at [archive.org/account/s3.php](https://archi
 
 The [Setup Guide](docs/Setup%20Guide.md) covers the whole thing step by step, including where games and downloads go.
 
+### Use it as your dashboard
+
+Omni360 can be the first thing you see when the console starts: Home, your games, themes, the Store, and restart or turn off from the Exit menu. With DashLaunch, set `Default` in `launch.ini` to where you put it:
+
+```ini
+[Paths]
+Default = Hdd:\Apps\Omni360\Omni360.xex
+```
+
+Keep Aurora or another file manager on the console as well, and give it a button (`BUT_X = Hdd:\Apps\Aurora\Aurora.xex`) so holding that button at startup opens it instead. When Omni360 is the default, its Exit menu offers the Xbox Dashboard instead of Exit. On a soft-modded console, DashLaunch only loads once the exploit has run, so start the exploit as usual first. More in the [Setup Guide](docs/Setup%20Guide.md#7-make-it-your-dashboard-optional).
+
 <br>
 
 ## What it does
 
-Omni360 is a store and a library in one app on the console.
+Omni360 is a dashboard, a store and a library in one app on the console. Launch it like any other app, or [make it your dashboard](#use-it-as-your-dashboard).
 
 ### General
 

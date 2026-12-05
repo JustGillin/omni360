@@ -135,6 +135,27 @@ Launch `Omni360.xex` from a file manager or your dashboard's home screen.
 
 Because DLC matching is deliberately loose — it has to cope with release-group naming like `Halo.1.Combat.Evolved.Anniversary` — read the filename before confirming. That check is the reason auto-selection was removed.
 
+## 7. Make it your dashboard (optional)
+
+Omni360 works as a full dashboard: Home, your games and apps, themes, the Store, and restart or turn off from the Exit menu. To have the console start in it, set DashLaunch's `Default` path.
+
+1. Open `launch.ini` — DashLaunch reads the first one it finds, on a USB drive or at the root of the hard drive.
+2. Under `[Paths]`, point `Default` at Omni360, using the folder you copied it to in step 4. DashLaunch calls the hard drive `Hdd:` and the first USB port `Usb:`:
+
+   ```ini
+   [Paths]
+   Default = Hdd:\Apps\Omni360\Omni360.xex
+   BUT_X = Hdd:\Apps\Aurora\Aurora.xex
+   ```
+
+3. Restart the console.
+
+Keep a second way in. The `BUT_X` line above means holding **X** while the console starts opens Aurora instead, so a broken or missing `Omni360.xex` never leaves you stuck. Any file manager works there.
+
+When Omni360 is the default, **B** on Home opens the Exit menu without a plain Exit (it would only open Omni360 again). It offers **Xbox Dashboard**, **Restart** and **Turn off** instead. Games you start return to Omni360 when you quit them.
+
+**Soft-modded consoles** (BadUpdate, ABadAvatar, PeerPressure): `Default` needs DashLaunch, which only loads once the exploit has run. Start the exploit as usual each time the console turns on, and DashLaunch takes over from there. Without DashLaunch, launch Omni360 from a file manager as in step 6.
+
 ## Troubleshooting
 
 `game:\DebugInfo.txt` is the log, and it keeps recording even once the drawn UI takes over the screen. Check it first.
