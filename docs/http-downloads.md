@@ -2,15 +2,17 @@
 
 `downloadFile.cpp` is responsible for transferring HTTP response bodies after a TLS connection is established.
 
-## Entry Point
+## Entry Points
 
-The public function is:
+`downloadFile.h` declares three ways in:
 
-```text
-downloadFileHTTPS(URL, fileName, dataBuffer, outputBufferSize, downloadIntoFile, printFunction)
-```
+- `httpRequestHTTPS()` is the general one: GET or POST with a body, extra header lines (`Range`, `Cookie`, `Authorization`), `Set-Cookie` capture, a `progressFn` callback that can also cancel, a known total size for responses without `Content-Length`, and `appendToFile` for resuming a file with a `Range` request (only a 206 is accepted then, since a 200 would be the whole file again).
+- `downloadFileHTTPS()` is a GET-only wrapper around it, kept from X-Store.
+- `HttpsSession` (`HttpsSessionOpen`, `HttpsSessionGet`, `HttpsSessionClose`) keeps one keep-alive connection per host for runs of small buffer-mode GETs, such as the dozens of `Range` requests that walk a RAR's headers. TLS setup is the slow part on the 360, so reusing the connection saves most of the time. A reused connection that the server closed while idle is retried once on a fresh one. Responses are read by `ReadHttpResponse()` (`HttpResponse.cpp`), which finds the end of a response from the response itself rather than waiting for the connection to close.
 
-Parameters:
+Large downloads to a file go through `httpRequestHTTPS()`, which hands the writing to a `FileWriter` thread so the receiving thread never waits for the drive.
+
+`downloadFileHTTPS()` takes:
 
 - `URL`: full HTTPS URL.
 - `fileName`: output path when writing to disk.
@@ -79,13 +81,13 @@ Depending on caller mode, it writes the redirect URL to:
 
 It then returns `302` as a successful redirect discovery rather than a failed transfer.
 
-The updater uses this behavior to follow up to 5 redirects while downloading release assets. The normal game download path does not follow arbitrary redirects; it mainly relies on the Vimm media URL and primary/secondary domain fallback in `getGame()`.
+File-mode requests do **not** follow redirects themselves: the caller resolves a 302 through buffer mode first, then downloads from the URL it got.
 
 ## Non-200 Status Handling
 
 For non-200 status codes, `DumpResponse()` logs the status. Special handling:
 
-- `429`: explains that Vimm allows only one download at a time and gives the cancel URL.
+- `429`: logs that the request was rate-limited.
 - `404`: logs page not found.
 - `302`: handled as redirect as described above.
 
@@ -112,11 +114,7 @@ The first body bytes that arrived with the headers are written before the functi
 
 ## Split Download Files
 
-If `fileName` ends in `.001`, file mode enables split output. This is used for the downloaded 7z archive:
-
-```text
-game:\tmp.7z.001
-```
+If `fileName` ends in `.001`, file mode enables split output. X-Store used this for its downloaded 7z archives; nothing in Omni360 asks for a `.001` file now, so it is unused but kept.
 
 The split threshold is:
 
@@ -155,7 +153,7 @@ Chunked downloads are supported for memory/file output in general, but chunked s
 ERROR: chunked split file not supported yet
 ```
 
-The Vimm archive request asks for identity encoding, so normal large archive downloads are expected to use content length plus connection close, not chunked transfer.
+Every request asks for identity encoding, so large downloads are expected to come with a `Content-Length`, not chunked.
 
 ## Progress Reporting
 

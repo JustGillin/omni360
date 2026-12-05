@@ -139,7 +139,7 @@ A download coming through your computer shows its speed in green with **+ PC**. 
 - **A game disc that was in the tray when the console started can say "Unrecognized Disc"** on consoles modded with BadAvatar/XeUnshackle. The console checks the disc while the exploit is starting up and rejects it until it's taken out. Eject it and put it back in, and it plays — from Omni360, Aurora or the stock dashboard alike. Omni360 can still read and install the disc either way.
 - **Key entry** on the on-screen keyboard isn't masked.
 - **DLC matching is deliberately loose**, since packs are named every which way, so it can offer the wrong pack. You always confirm the pack yourself.
-- **Some features won't work if Xbox Live is blocked.** Omni360 fetches game descriptions, Store artwork, wallpapers, and Xbox 360 game icons from Xbox Live. If your console uses Liveblock, Livestrong, or any other DNS-level Xbox Live block, those won't load. Original Xbox game icons come from MobCat's game list instead and aren't affected.
+- **Some features won't work if Xbox Live is blocked.** Omni360 fetches game descriptions, Store artwork, wallpapers, and Xbox 360 game icons from Xbox Live. If DashLaunch's `livestrong` is on, or another DNS-level block covers Xbox Live's servers, those won't load. `liveblock` on its own doesn't block them. Original Xbox game icons come from MobCat's game list instead and aren't affected.
 
 <br>
 
@@ -149,7 +149,7 @@ Omni360 started from [X-Store](https://github.com/951261/X-Store) by 951261, whi
 
 The two are separate apps now, and X-Store is a great one. It's well worth trying alongside Omni360.
 
-For how Omni360 compares with X-Store, GodStix, ConsoleCrate and ReLive — where each gets its games, what it covers, how fast it downloads, and whether it's open source — see [How Omni360 compares](docs/comparison.md).
+For how Omni360 compares with X-Store, GodStix, Valkyrie, ConsoleCrate and ReLive — where each gets its games, what it covers, how fast it downloads, and whether it's open source — see [How Omni360 compares](docs/comparison.md).
 
 <br>
 

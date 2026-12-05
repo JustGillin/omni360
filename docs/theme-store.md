@@ -14,8 +14,8 @@ downloads and applies them. All three phases below are built: the repo is
 - **One reviewer for now:** the maintainer approves every theme.
 - **Fan art is allowed** (game wallpapers, logos), with a takedown process
   for rights holders, as Aurora's skin scene works.
-- **No submitting from the app yet.** The app helps creators get a ready
-  zip off the console (phase 3).
+- **No submitting from the app.** The app helps creators get a ready zip
+  off the console, with **Y Share** (phase 3); submitting is on GitHub.
 
 ## How a theme gets in
 
@@ -23,7 +23,8 @@ Submitting is an **issue form**, not a pull request: creators don't need
 git, only a GitHub account and a zip.
 
 1. **Make it** on the console: Edit Home, then "Save as a theme". Get the
-   zip onto a PC (FTP for now; phase 3 makes this easy).
+   zip onto a phone or PC with **Y Share** on the Themes page (see
+   [Sharing from the console](#sharing-from-the-console-phase-3-as-built)).
 2. **Submit:** the repo's "Submit a theme" issue form. Fields: the zip
    attached, and checkboxes - the art is mine or fan art I'm allowed to
    share as fan art, fonts are free to share, nothing adult or hateful.
@@ -69,8 +70,9 @@ published as uploaded.
   comment.
 
 **Preview**
-- A `preview.jpg` is required: a screenshot of Home with the theme
-  (phase 3 makes the app take it). Shrunk to 512 px wide for the index.
+- A preview (`preview.png` or `preview.jpg`) is required: a screenshot of
+  Home with the theme, which "Save as a theme" takes. Shrunk to 512 px wide
+  for the index, as `previews/<id>.jpg`.
 
 ## Takedowns and reports
 

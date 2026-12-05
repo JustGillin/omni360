@@ -1,6 +1,6 @@
 # Omni360 Input Bridge
 
-This DashLaunch plugin injects one to four virtual XInput gamepads into the Xbox 360. The PC helper sends button and axis reports over a local TCP/WebSocket connection. It is based on [WirelessInput360](https://github.com/UncreativeXenon/WirelessInput360); see `THIRD_PARTY_LICENSE.txt` for the MIT license.
+This DashLaunch plugin injects one to four virtual XInput gamepads into the Xbox 360. A Python script on a PC, `tools/omni360_input_bridge.py` (the *bridge script* below), sends button and axis reports over a local TCP/WebSocket connection. It is separate from Omni360 Helper, the download helper. It is based on [WirelessInput360](https://github.com/UncreativeXenon/WirelessInput360); see `THIRD_PARTY_LICENSE.txt` for the MIT license.
 
 ## Compatibility
 
@@ -15,16 +15,16 @@ Open `Omni360InputBridge.vcxproj` in Visual Studio 2010 with the Xbox 360 XDK in
 
 ## Install
 
-1. Copy `Omni360InputBridge.xex` and a configured `Omni360InputBridge.ini` into the same folder on the console. Start from `Omni360InputBridge.ini.example` and replace `192.0.2.1` with the PC's LAN IPv4 address. Leave the port at `36062` unless you also change the PC helper's `--port`.
+1. Copy `Omni360InputBridge.xex` and a configured `Omni360InputBridge.ini` into the same folder on the console. Start from `Omni360InputBridge.ini.example` and replace `192.0.2.1` with the PC's LAN IPv4 address. Leave the port at `36062` unless you also change the bridge script's `--port`.
 2. Add the XEX to an unused plugin slot in the DashLaunch-compatible configuration you already use. Preserve the existing plugin entries, including XBDM if you rely on it.
-3. Start the PC helper before the plugin starts:
+3. Start the bridge script before the plugin starts:
 
    ```powershell
    python tools/omni360_input_bridge.py serve
    ```
 
    If you know the Xbox IP from Neighborhood, you can restrict incoming connections to it with `--xbox-ip 192.168.1.42`.
-4. Run ABadAvatar and its configured loader, then allow the helper through Windows Firewall on your private LAN if Windows asks. The Xbox connects outbound to the PC on TCP port 36062.
+4. Run ABadAvatar and its configured loader, then allow the bridge script through Windows Firewall on your private LAN if Windows asks. The Xbox connects outbound to the PC on TCP port 36062.
 
 ## Startup and troubleshooting
 
@@ -39,7 +39,7 @@ Before hooking, the plugin checks the hardcoded XAM addresses against the expect
 
 ## Send input
 
-The PC helper requires Python 3.10 or newer and has no third-party dependencies. Run these from another terminal while `serve` is running:
+The bridge script requires Python 3.10 or newer and has no third-party dependencies. Run these from another terminal while `serve` is running:
 
 ```powershell
 python tools/omni360_input_bridge.py status
@@ -53,4 +53,4 @@ python tools/omni360_input_bridge.py disconnect
 
 `tap` defaults to 120 ms; set `--ms` to change it. Commands target slot 0 by default; use `--slot 1` through `--slot 3` to select another virtual controller. `neutral` centers sticks and releases buttons. `disconnect` removes that virtual controller. Stick values range from -1 to 1; positive Y means up, and positive X means right. Trigger values range from 0 to 1.
 
-The helper accepts the Xbox connection on the LAN, while its command socket listens only on `127.0.0.1`. Do not forward the TCP port from your router.
+The bridge script accepts the Xbox connection on the LAN, while its command socket listens only on `127.0.0.1`. Do not forward the TCP port from your router.

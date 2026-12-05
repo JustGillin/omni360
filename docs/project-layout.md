@@ -6,9 +6,11 @@ The project file keeps its original name even though the app no longer does — 
 
 ## Solution Projects
 
-Only two projects remain:
+The solution has three projects:
 
-`XboxTLS2.vcxproj` is the main executable. It holds the app entry point, the archive.org client, the drawn UI, STFS parsing, HTTPS download logic, the XboxTLS wrapper, the DNS helper, logging, and the embedded BearSSL sources.
+`XboxTLS2.vcxproj` is the main executable. It holds the app entry point, the archive.org client, the drawn UI, STFS parsing, HTTPS download logic, the XboxTLS wrapper, the DNS helper, logging, and the embedded BearSSL, zlib, LZMA and dmc_unrar sources.
+
+`GuidePlugin/Omni360Guide.vcxproj` builds `Omni360Guide.xex`, a small system module for an "Omni360 Home" button in the Xbox Guide (the `guide-home:` setting). It is built first: the main project embeds it in `Omni360.xex` as a section (`AdditionalSections` in `XboxTLS2.vcxproj`), and `LoadGuidePlugin` in `Launch.cpp` loads it from there.
 
 `Common/AtgFramework2010.vcxproj` builds the ATG framework — Microsoft helper/sample code. The app uses it for the on-screen console, D3D device setup and font rendering. Its internals are out of scope here.
 
@@ -16,7 +18,22 @@ X-Store's other five projects (`user interface`, `7zip`, `xiso extract`, `update
 
 ## App-Owned Source Areas
 
-All of the app's own source - and the headers generated into it by `tools/` - is in `src/`; the files below are there. The repository's top level keeps only the solution, the project files, `xex.xml` and the documentation, with `Common/`, `SSL/`, `zlib/`, `Media/` and `tools/` beside them.
+All of the app's own source - and the headers generated into it by `tools/` - is in `src/`; the files below are the core of it. [How it works](how-it-works.md) names the files behind each feature (installs, DLC, disc installs, the Original Xbox emulator).
+
+The repository's top level has the solution, the project files and `xex.xml`, and these folders:
+
+| Folder | What's in it |
+|---|---|
+| `src/` | the app's own source |
+| `GuidePlugin/` | the Guide plugin, above |
+| `InputBridgePlugin/` | a separate DashLaunch plugin that injects virtual controllers, driven from a PC by `tools/omni360_input_bridge.py`. Not in the solution; its README says how to build and use it. Its `xkelib/` folder is also what the Guide plugin builds against |
+| `helper/` | Omni360 Helper, the PC/Mac/Linux download helper, in Go. See [PC helper](pc-helper.md) and `RELEASING.md` |
+| `Languages/` | the translations, compiled into `src/LanguagePacks.h` by `tools/make_languages.py`. See `Languages/README.md` |
+| `tools/` | the scripts that generate headers in `src/`, plus build, signing and release helpers |
+| `Media/` | fonts and art compiled into the XEX |
+| `Common/` | Microsoft's ATG framework |
+| `SSL/`, `zlib/`, `lzma/`, `dmc_unrar/` | vendored BearSSL, zlib, 7-Zip's LZMA decoder and dmc_unrar |
+| `docs/` | these documents |
 
 `main.cpp` drives the whole user-facing flow: mounting drive aliases, console setup, the game-list session loop, settings parsing, and the DLC / title-update download paths.
 
@@ -30,7 +47,7 @@ Two pieces of chrome live here and are worth knowing apart. The **sidebar** is t
 
 `StfsParser.cpp` / `.h` reads STFS package headers — title ID, display name and the embedded thumbnail used as cover art. Field offsets come from the Free60 wiki's STFS page (Metadata Version 1).
 
-`Keyboard.cpp` / `.h` wraps the XDK on-screen keyboard, used for first-run key entry.
+`Keyboard.cpp` / `.h` wraps the XDK on-screen keyboard, used for typed text such as signing in to Internet Archive with the controller.
 
 `downloadFile.cpp` / `.h` implements HTTPS downloads and HTTP response handling on top of XboxTLS. It streams to a file or fills a caller-provided memory buffer, and reports byte-level progress through a callback. Note that file-mode requests do **not** follow redirects — the caller re-resolves a 302 through buffer mode.
 
@@ -40,7 +57,7 @@ Two pieces of chrome live here and are worth knowing apart. The **sidebar** is t
 
 `parsing.cpp` / `.h` holds low-level helpers for URLs, HTTP headers, transfer-encoding detection and chunk sizes, plus `LogEscapePercent()` — the logging path formats twice, so a `%` in a URL has to be doubled or the string is mangled.
 
-`OutputConsole.cpp` / `.h` and `Debug.cpp` / `.h` log to the ATG console, the debug channel and `game:\DebugInfo.txt`. `SetConsoleQuiet()` stops the console repainting over the drawn UI without silencing the log.
+`OutputConsole.cpp` / `.h` and `Debug.cpp` / `.h` log to the ATG console, the debug channel and `game:\DebugInfo.txt`. `dprintf()` writes to all three; `log_printf()` and `debug_tls()` skip the on-screen console, for quieter internal logging. `SetConsoleQuiet()` stops the console repainting over the drawn UI without silencing the log.
 
 `driveMount.c` / `.h` (named `Corona4G.c` / `.h` in X-Store) comes from a Simple 360 NAND Flasher-style helper set. The app uses its `mount()` wrapper to create the `game:`, `Usb0:`, `Usb1:` and `Hdd:` aliases — nothing else in the project declares `mount()`, so it is load-bearing despite looking like vendor debris. The NAND read/write helpers in the same file are inherited and unused.
 
@@ -60,7 +77,9 @@ Two pieces of chrome live here and are worth knowing apart. The **sidebar** is t
 
 `Common/` is ATG/XDK sample framework code, treated as a black box.
 
-`cJSON.c` / `.h` is MIT-licensed third-party JSON parsing. It was originally pulled in for the updater's GitHub release JSON; the updater is gone, but `ArchiveOrgDLC.cpp` now uses cJSON to parse archive.org's item metadata, so it is still live.
+`zlib/` inflates zip members, `lzma/` is 7-Zip's own decoder for `.7z` archives (`SevenZip.cpp`), and `dmc_unrar/` unpacks RAR (`RarUnpack.cpp`).
+
+`src/cJSON.c` / `.h` is MIT-licensed third-party JSON parsing, used for archive.org's item metadata and GitHub's release list, among others.
 
 ## Build Artifacts
 
@@ -76,4 +95,4 @@ Generated output under `Release/`, `Debug/`, `Profile/`, `ipch/` and `Common/Rel
 
 `game:\Library.cache` is the game list as last scanned, drawn at startup while the drive is read behind it; `game:\Recents.txt` is what Home's row shows. Both can be deleted safely.
 
-Downloads are written straight to their final destination — `Content\0000000000000000\{TitleID}\{ContentType}\` for DLC and lowercase `tu...` updates, `{device}\Cache\` for uppercase `TU_...` updates. There is no temporary archive or extraction folder, because archive.org serves members already extracted.
+DLC and title updates end up in `Content\0000000000000000\{TitleID}\{ContentType}\` (DLC and lowercase `tu...` updates) or `{device}\Cache\` (uppercase `TU_...` updates). A game download is kept in a staging folder of 32 MB pieces, with a note saying what it is, so it can carry on after a restart; the pieces are removed once the game is installed, and a staging folder with no readable note is swept at startup. `game:\QueuedDownloads.txt` holds the Queue's unfinished jobs from one run to the next.

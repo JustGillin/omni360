@@ -12,7 +12,7 @@ Sadly, there is extremely little information around creating native Xbox 360 pro
 1. Install Visual Studio 2010 and the official XDK
 2. Clone this Git Repository
 3. From within Visual Studio 2010, open *Omni360.sln*
-4. In the solution explorer on the left you should see two projects: AtgFramework and XboxTLS. Right click each one and click Build, with XboxTLS **last** — it links against AtgFramework. (X-Store had seven projects here; the other five were deleted along with the features that needed them.)
+4. In the solution explorer on the left you should see three projects: AtgFramework, Omni360Guide and XboxTLS. Building XboxTLS (or the whole solution) builds the other two first: XboxTLS links against AtgFramework, and embeds the Omni360Guide plugin inside `Omni360.xex`. If you build them one at a time, build XboxTLS **last**. Omni360Guide uses the `xkelib` headers and library in `InputBridgePlugin/xkelib`, so keep that folder.
 5. Once everything has built successfully, navigate to the *Release* folder using file explorer. In this folder you should find *Omni360.xex*. Transfer this to your console and launch it. See `docs/Setup Guide.md` for what else needs to go alongside it.
 6. To view the standard output of the Xbox, you will need to use a program on your PC called Xbox Watson. It is quite buggy, but it is what Microsoft provided developers with. To prevent some of the bugs, the program can be run in Windows 7 compatability mode.
 
