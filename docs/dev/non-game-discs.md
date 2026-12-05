@@ -1,5 +1,7 @@
 # Non-game discs in the Store
 
+A reference list of what the Store carries besides games: magazine coverdiscs, demos, betas, add-on and bonus discs, and applications. Nothing reads this file; it's a snapshot for anyone deciding how the Store should treat these discs, and it isn't kept up to date by any script.
+
 Every Store disc that isn't a game: 350 of 3408, from `src/StoreTitles.h` (2026-11-12). Grouped by Redump's category. Discs Redump has no category for were sorted by hand, and the real games among them left out.
 
 ## Coverdiscs (magazine discs) (200)

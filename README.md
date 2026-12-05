@@ -118,118 +118,28 @@ Omni360 is a dashboard, a store and a library in one app on the console. Launch 
 
 ## Faster downloads with the PC helper (optional)
 
-Omni360 works on its own, but if you have a computer on the same network, **Omni360 Helper** can often make Store downloads faster. The computer downloads from Internet Archive and hands the game straight to the console over your network, while the console still checks, installs and manages everything. It works for disc games, Arcade games, DLC and title updates.
+Omni360 works on its own, but if you have a computer on the same network, **Omni360 Helper** can often make Store downloads faster: the computer downloads from Internet Archive and hands the game to the console over your network, up to about 10 MB/s against the usual 2-7 MB/s. The console still checks, installs and manages everything.
 
-How much faster depends on your internet and on Internet Archive that day. The console tops out around 10 MB/s through the helper, against usually 2-7 MB/s on its own. Some days it's a big jump, some days barely any - see *Why isn't it faster?* below.
-
-1. Download the helper for your computer from the [latest release](https://github.com/JustGillin/omni360/releases) and run it:
-   - **Windows:** `Omni360Helper.exe`. Allow it through Windows Firewall when asked (private networks are enough). It sits in the system tray.
-   - **Mac:** `Omni360Helper-macos.zip`, which unzips to *Omni360 Helper*. The first time, right-click it and choose **Open**, since it isn't from the App Store. Allow incoming network connections when macOS asks. It sits in the menu bar.
-   - **Linux:** `Omni360Helper-linux`, untested so far. Its icon needs a desktop that shows tray icons.
+1. Download the helper for your computer (`Omni360Helper.exe` for Windows, `Omni360Helper-macos.zip` for Mac, `Omni360Helper-linux`) from the [latest release](https://github.com/JustGillin/omni360/releases) and run it. Allow it through the firewall when asked.
 2. On the console: **Settings → General → PC helper → Pair**.
 3. Your computer asks whether to allow the Xbox. Check it shows the same code as your TV, and allow it.
 
-<table>
-  <tr>
-    <td width="55%"><img src="docs/screenshots/helper-pair.png" alt="The helper asking whether to let the Xbox at 192.168.68.72 download through this PC, with the code 0274"><br><sub><b>Pairing</b>: allow the Xbox once, after checking the code matches your TV.</sub></td>
-    <td width="45%"><img src="docs/screenshots/helper-tray.png" alt="The helper's tray menu: connected to the Xbox, downloading 007 - Nightfire at 11.0 MB/s"><br><sub><b>The tray menu</b>: whether your Xbox is connected, and what's downloading.</sub></td>
-  </tr>
-  <tr>
-    <td colspan="2"><img src="docs/screenshots/helper-queue.png" alt="The Queue: 007 - Nightfire downloading through the PC at 10.1 MB/s, its numbers in green with + PC, and a green monitor beside the clock"><br><sub><b>On the console</b>: a download coming through your PC shows its speed in green with <b>+ PC</b>, and the monitor beside the clock says the helper is connected.</sub></td>
-  </tr>
-</table>
+<img src="docs/screenshots/helper-queue.png" width="640" alt="The Queue: 007 - Nightfire downloading through the PC at 10.1 MB/s, its numbers in green with + PC">
 
-<details>
-<summary><b>On a Mac</b></summary>
-
-<table>
-  <tr>
-    <td width="60%"><img src="docs/screenshots/helper-mac-pair.png" alt="The Mac helper asking whether to let the Xbox at 192.168.68.72 download through this Mac, with the code 1811"><br><sub><b>Pairing</b>: the same check, as a Mac dialog.</sub></td>
-    <td width="40%"><img src="docs/screenshots/helper-mac-firewall.png" alt="macOS asking whether Omni360 Helper may accept incoming network connections"><br><sub><b>The firewall</b>: choose Allow, or the Xbox can't reach it.</sub></td>
-  </tr>
-  <tr>
-    <td colspan="2"><img src="docs/screenshots/helper-mac-menu.png" alt="The helper's menu bar menu: connected to the Xbox, downloading 007 - Blood Stone at 7.8 MB/s"><br><sub><b>The menu bar</b>: whether your Xbox is connected, and what's downloading.</sub></td>
-  </tr>
-</table>
-
-</details>
-
-That's it. While the helper is running:
-
-- A small green monitor sits beside the clock on the console.
-- On the Queue, a download coming through your computer shows its speed in green with **+ PC**.
-- The helper's icon is a green disc that spins while it downloads, and its menu shows the game and the speed. It turns grey when no Xbox is connected, such as when Omni360 is closed.
-
-If you switch the computer off or close the helper partway through, the download carries on from Internet Archive by itself, and moves back to the computer when the helper returns. Pairing keeps other devices on your network out, since the console passes your Internet Archive keys along with each download.
-
-- **Where downloads go:** **Change downloads folder…** in the helper's menu picks another drive or folder. The helper makes an `Omni360Helper` folder inside the one you pick and clears out the old one.
-- **Updates:** from version 1.1.0 the helper updates itself. When a new release is out, its menu offers **Update to …**, and it installs the update by itself once nothing has downloaded for a while (untick **Install updates automatically** to stop that). It only installs an update signed with the project's key. If you have an older helper, download the new one from the release page once.
-- If the console and the helper are too far apart in version to work together, **Settings → PC helper** says which one needs updating, and so does the helper's menu.
-
-<details>
-<summary><b>Why it can be faster</b></summary>
-<br>
-
-The 360 gives each connection a fixed 255 KB receive buffer (see *Known limitations*), so from Internet Archive's servers, tens of milliseconds away, each connection tops out around 3.5 MB/s. On your home network the round trip is about a millisecond, so the console can take data almost as fast as its 100 Mbit network port allows, around 10 MB/s.
-
-Your computer has no such limit: it downloads with several connections at once. On a good day that's measured at 9 MB/s with four connections and 12 MB/s with eight, which keeps it ahead of the console, so the console's network port becomes the limit instead.
-
-The helper also keeps recent downloads (50 GB by default, oldest removed first), so installing the same game on a second console is just the copy over your network.
-
-</details>
-
-<details>
-<summary><b>Why isn't it faster?</b></summary>
-<br>
-
-The helper can only pass the game on as fast as your computer gets it from Internet Archive. A few things can make that no faster than the console on its own:
-
-- **Internet Archive has slowed your connection down.** After a lot of downloading in one day, Internet Archive limits a household's speed, and that limit covers your computer and your console alike. Downloads often start fast and then drop off. It usually lifts by the next day.
-- **That game's server is slow.** Each game lives on one of Internet Archive's servers, and some are much slower than others on a given day. Neither your computer nor your console can do anything about it.
-- **Your console was already doing well.** The console tops out around 10 MB/s through the helper. If it was already getting 6-7 MB/s on its own, there's less room to gain.
-- **Your computer's connection.** A computer on weak Wi-Fi may not get much more than the console does on its cable.
-
-A good check: download the same game in your computer's web browser. If that's slow too, it's Internet Archive or your internet, not the helper. The helper's menu shows the speed it's getting, and the Queue shows the console's, so you can see which side is slower.
-
-</details>
+A download coming through your computer shows its speed in green with **+ PC**. If the helper goes away partway through, the download carries on from Internet Archive by itself. The [PC helper guide](docs/pc-helper.md) covers the Mac and Linux details, updates, and [why it isn't always faster](docs/download-speed.md#why-isnt-the-helper-faster).
 
 <br>
 
 ## Known limitations
 
-- **Downloads are slower than on a PC** — usually 2-4 MB/s from Internet Archive, so a game takes half an hour or more, where a PC on the same internet gets 5-8 MB/s. It's the 360's own networking, not your internet or Omni360. **Settings → Download speed** checks your console in about a minute, and the optional [PC helper](#faster-downloads-with-the-pc-helper-optional) can get around it, up to about 10 MB/s.
-
-  <details>
-  <summary><b>Why the 360 is slower over distance</b></summary>
-  <br>
-
-  A download connection can only have so much data on its way at once — its *receive buffer* — before it has to wait for the next round trip to the server. So one connection's top speed is that buffer divided by the round trip.
-
-  The 360's networking won't give a connection more than **255 KB** of receive buffer, however much an app asks for: the setting is a single byte, counted in KB (`cfgSockDefaultRecvBufsizeInK` in the XDK's `winsockx.h`). Windows grows its buffer to several MB on a long connection, so a PC isn't held back the same way.
-
-  Measured on a console with Settings' speed test (October 2026):
-
-  | Server | Round trip | 255 KB ÷ round trip | Measured |
-  |---|---|---|---|
-  | CacheFly, a nearby CDN, plain HTTP | 4 ms | ~60 MB/s — the 100 Mbit port is the limit instead | 11.1 MB/s |
-  | thinkbroadband, UK, plain HTTP | 100 ms | ~2.5 MB/s | 2.3 MB/s |
-  | Internet Archive's storage server | 52 ms | ~4.8 MB/s | 2.2-3.4 MB/s |
-
-  What it isn't:
-
-  - **Your internet or the console's network port** — the nearby server reaches the 100 Mbit port's full 11 MB/s.
-  - **The console's processor** — it decrypts HTTPS at about 25 MB/s per core with ChaCha20-Poly1305, which Omni360 asks Internet Archive for. (Internet Archive's servers would otherwise pick AES-GCM, which the console only manages at about 5 MB/s.)
-  - **Something more connections would fix** — each connection gets its own buffer, but Internet Archive drops or stalls extra parallel requests from one console, so game installs use two.
-
-  </details>
-
+- **Downloads are slower than on a PC** — usually 2-4 MB/s from Internet Archive, so a game takes half an hour or more, where a PC on the same internet gets 5-8 MB/s. It's the 360's own networking, not your internet or Omni360. **Settings → Download speed** checks your console in about a minute, and the optional [PC helper](#faster-downloads-with-the-pc-helper-optional) can get around it, up to about 10 MB/s. [Why the 360 is slower](docs/download-speed.md) has the details and measurements.
 - **About 20 games install slowly.** Internet Archive only has them as compressed archives (the DiRT series and Deadpool among them), which have to be unpacked on the console as they download. Deadpool took over an hour. The Store marks them and asks before starting one, and if one is stopped it starts over from the beginning. A few dozen games aren't on Internet Archive at all.
 - **A multi-disc game installed some other way** — from real discs, or another tool — can't be uninstalled by version from its Store page, since Omni360 can't tell which disc is which. Its own library entry still can be, if the Store hasn't got it.
 - **A scratched disc can fail partway through a disc install.** Lower the disc read speed in Settings and try again.
 - **A game disc that was in the tray when the console started can say "Unrecognized Disc"** on consoles modded with BadAvatar/XeUnshackle. The console checks the disc while the exploit is starting up and rejects it until it's taken out. Eject it and put it back in, and it plays — from Omni360, Aurora or the stock dashboard alike. Omni360 can still read and install the disc either way.
 - **Key entry** on the on-screen keyboard isn't masked.
-- **DLC matching is deliberately loose** — it has to cope with release-group names like `Halo.1.Combat.Evolved.Anniversary...` and abbreviated display names like `CoD: World at War`. It scores candidates 0-100 on how much of the game's name appears in the filename, and penalises a missing number heavily so "Halo 3" doesn't offer "Halo 4". You always confirm the pack yourself.
-- **Some features won't work if Xbox Live is blocked.** Omni360 fetches game descriptions, Store artwork, wallpapers, and Xbox 360 game icons from Xbox Live. If your console uses Liveblock, Livestrong, or any other DNS-level Xbox Live block, those won't load. Original Xbox game icons come from MobCat's game list instead and aren't affected.
+- **DLC matching is deliberately loose**, since packs are named every which way, so it can offer the wrong pack. You always confirm the pack yourself.
+- **Some features won't work if Xbox Live is blocked.** Omni360 fetches game descriptions, Store artwork, wallpapers, and Xbox 360 game icons from Xbox Live. If DashLaunch's `livestrong` is on, or another DNS-level block covers Xbox Live's servers, those won't load. `liveblock` on its own doesn't block them. Original Xbox game icons come from MobCat's game list instead and aren't affected.
 
 <br>
 
@@ -239,7 +149,7 @@ Omni360 started from [X-Store](https://github.com/951261/X-Store) by 951261, whi
 
 The two are separate apps now, and X-Store is a great one. It's well worth trying alongside Omni360.
 
-For how Omni360 compares with X-Store, GodStix, ConsoleCrate and ReLive — where each gets its games, what it covers, how fast it downloads, and whether it's open source — see [How Omni360 compares](docs/comparison.md).
+For how Omni360 compares with X-Store, GodStix, Valkyrie, ConsoleCrate and ReLive — where each gets its games, what it covers, how fast it downloads, and whether it's open source — see [How Omni360 compares](docs/comparison.md).
 
 <br>
 

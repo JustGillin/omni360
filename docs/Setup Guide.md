@@ -173,4 +173,4 @@ When Omni360 is the default, **B** on Home opens the Exit menu without a plain E
 - **Nothing will connect, but Aurora can** — look for `WSA error 10060` in the log: every connection is timing out, so something between the console and the internet is dropping the app's connections. Open an issue on GitHub with the log; it helps to say how the console is modded and which plugins it runs.
 - **Garbled game names** — STFS display-name encoding. `StfsParser.cpp` detects UTF-8 versus UTF-16BE per file and re-encodes both to UTF-8. If a name still looks wrong, that is worth reporting rather than expected.
 
-A game download picks up where it stopped after a stall, but not across a restart: quitting the app mid-download removes what was downloaded, and it has to be started again. DLC and title update downloads that fail have to be retried by hand.
+Unfinished downloads survive quitting Omni360 or turning the console off: the Queue is saved, and each one carries on from where it stopped the next time Omni360 starts. A paused one stays paused. A download that failed isn't retried by itself; start it again from the game's page.

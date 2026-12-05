@@ -1,0 +1,55 @@
+# Omni360 Helper (PC/Mac)
+
+Omni360 works on its own, but if you have a computer on the same network, **Omni360 Helper** can often make Store downloads faster. The computer downloads from Internet Archive and hands the game straight to the console over your network, while the console still checks, installs and manages everything. It works for disc games, Arcade games, DLC and title updates.
+
+The console tops out around 10 MB/s through the helper, against usually 2-7 MB/s on its own. How much it helps depends on your internet and on Internet Archive that day: see [Download speed](download-speed.md) for why it's faster and why sometimes it isn't.
+
+## Setting it up
+
+1. Download the helper for your computer from the [latest release](https://github.com/JustGillin/omni360/releases) and run it:
+   - **Windows:** `Omni360Helper.exe`. Allow it through Windows Firewall when asked (private networks are enough). It sits in the system tray.
+   - **Mac:** `Omni360Helper-macos.zip`, which unzips to *Omni360 Helper*. The first time, right-click it and choose **Open**, since it isn't from the App Store. Allow incoming network connections when macOS asks. It sits in the menu bar.
+   - **Linux:** `Omni360Helper-linux`, untested so far. Its icon needs a desktop that shows tray icons.
+2. On the console: **Settings → General → PC helper → Pair**.
+3. Your computer asks whether to allow the Xbox. Check it shows the same code as your TV, and allow it.
+
+<table>
+  <tr>
+    <td width="55%"><img src="screenshots/helper-pair.png" alt="The helper asking whether to let the Xbox at 192.168.68.72 download through this PC, with the code 0274"><br><sub><b>Pairing</b>: allow the Xbox once, after checking the code matches your TV.</sub></td>
+    <td width="45%"><img src="screenshots/helper-tray.png" alt="The helper's tray menu: connected to the Xbox, downloading 007 - Nightfire at 11.0 MB/s"><br><sub><b>The tray menu</b>: whether your Xbox is connected, and what's downloading.</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="screenshots/helper-queue.png" alt="The Queue: 007 - Nightfire downloading through the PC at 10.1 MB/s, its numbers in green with + PC, and a green monitor beside the clock"><br><sub><b>On the console</b>: a download coming through your PC shows its speed in green with <b>+ PC</b>, and the monitor beside the clock says the helper is connected.</sub></td>
+  </tr>
+</table>
+
+<details>
+<summary><b>On a Mac</b></summary>
+
+<table>
+  <tr>
+    <td width="60%"><img src="screenshots/helper-mac-pair.png" alt="The Mac helper asking whether to let the Xbox at 192.168.68.72 download through this Mac, with the code 1811"><br><sub><b>Pairing</b>: the same check, as a Mac dialog.</sub></td>
+    <td width="40%"><img src="screenshots/helper-mac-firewall.png" alt="macOS asking whether Omni360 Helper may accept incoming network connections"><br><sub><b>The firewall</b>: choose Allow, or the Xbox can't reach it.</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="screenshots/helper-mac-menu.png" alt="The helper's menu bar menu: connected to the Xbox, downloading 007 - Blood Stone at 7.8 MB/s"><br><sub><b>The menu bar</b>: whether your Xbox is connected, and what's downloading.</sub></td>
+  </tr>
+</table>
+
+</details>
+
+## While it's running
+
+- A small green monitor sits beside the clock on the console.
+- On the Queue, a download coming through your computer shows its speed in green with **+ PC**.
+- The helper's icon is a green disc that spins while it downloads, and its menu shows the game and the speed. It turns grey when no Xbox is connected, such as when Omni360 is closed.
+
+## If the computer goes away
+
+If you switch the computer off or close the helper partway through, the download carries on from Internet Archive by itself, and moves back to the computer when the helper returns. Pairing keeps other devices on your network out, since the console passes your Internet Archive keys along with each download.
+
+## Settings and updates
+
+- **Where downloads go:** **Change downloads folder…** in the helper's menu picks another drive or folder. The helper makes an `Omni360Helper` folder inside the one you pick and clears out the old one.
+- **Updates:** from version 1.1.0 the helper updates itself. When a new release is out, its menu offers **Update to …**, and it installs the update by itself once nothing has downloaded for a while (untick **Install updates automatically** to stop that). It only installs an update signed with the project's key. If you have an older helper, download the new one from the release page once.
+- If the console and the helper are too far apart in version to work together, **Settings → PC helper** says which one needs updating, and so does the helper's menu.

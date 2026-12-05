@@ -2,7 +2,7 @@
 
 There are several ways to add games and manage content on a modded Xbox 360. This page compares **Omni360**, **X-Store**, **GodStix**, **Valkyrie**, **ConsoleCrate** and **ReLive**. They overlap, but they are not all trying to do the same thing: some focus on downloading games, some are broader dashboards, and ReLive is a different kind of service altogether.
 
-This comparison combines Omni360 project details, hands-on testing of X-Store, GodStix and Valkyrie, and publicly available documentation. GodStix was tested on **version 0.9.2**; Valkyrie on a build dated **6 November 2026** (the 6.x series). Features that were not found or could not be verified are labelled that way rather than treated as definitely absent. Download speeds are individual observations, not controlled benchmarks. Last reviewed: **November 21, 2026**.
+This comparison combines Omni360 project details, hands-on testing of X-Store, GodStix and Valkyrie, and publicly available documentation. GodStix was tested on **version 0.9.2**; Valkyrie on a build dated **6 November 2026** (the 6.x series). Features that were not found or could not be verified are labelled that way rather than treated as definitely absent. Download speeds are individual observations, not controlled benchmarks. Last reviewed: **November 21, 2026**; Omni360's own details updated **December 5, 2026**.
 
 If something here is wrong or out of date, [open an issue](https://github.com/JustGillin/omni360/issues) and we'll update it.
 
@@ -10,7 +10,7 @@ If something here is wrong or out of date, [open an issue](https://github.com/Ju
 
 | | **Omni360** | **X-Store** | **GodStix 0.9.2** | **Valkyrie** | **ConsoleCrate** | **ReLive** |
 |---|---|---|---|---|---|---|
-| **What it is** | Store, library and content-management app | Focused game/content downloader | Dashboard with store, library and social features | Dashboard for RGH/JTAG consoles: library, themes and content management, with a PC companion (Valhalla) | Dashboard/store project | Stealth service for connecting a modded console to Xbox Live |
+| **What it is** | Dashboard, store and library in one app, with content management | Focused game/content downloader | Dashboard with store, library and social features | Dashboard for RGH/JTAG consoles: library, themes and content management, with a PC companion (Valhalla) | Dashboard/store project | Stealth service for connecting a modded console to Xbox Live |
 | **Interface** | Controller-friendly native app | Simple, text-driven menu | Graphical dashboard with sidebar and multiple sections | Graphical dashboard with eight swappable themes; Series X is the default | Separate dashboard experience | Not a dashboard/store equivalent |
 | **Game source** | Internet Archive | Internet Archive | Private service; underlying file source not confirmed | None built in: no store. Games come from your own discs and files, or are sent from a PC by Valhalla | Its own service; original source not confirmed | Not applicable / not confirmed |
 | **Account needed** | Free Internet Archive account to download | Free Internet Archive account to download | Guest access is available with a daily download allowance; account needed for social features and higher-tier access | No | Not confirmed | Service account / connection requirements depend on setup |
@@ -24,6 +24,7 @@ If something here is wrong or out of date, [open an issue](https://github.com/Ju
 | **Downloads survive closing the app?** | Yes; pause and resume on next launch | No; app must remain open | No; downloads did not survive closing the app in testing | Not applicable | Not confirmed | Not applicable |
 | **Pause / resume** | Yes | Very basic pause (up to 30 seconds, according to release notes); no automatic recovery after closing | Cancel available; no pause option found | Not applicable | Not confirmed | Not applicable |
 | **Download limits** | No app-imposed daily limit | No app-imposed daily limit | Guest screen showed 8 downloads per day; starting and cancelling a download still consumes one | Not applicable | Not stated | Not applicable |
+| **Themes / customization** | Yes; Edit Home, saved themes, a Theme Store and sharing from the console | Not confirmed | Yes; a `godstix-theme.ini` with colours and background/logo images | Yes; eight built-in dashboard themes | Not confirmed | Not applicable |
 | **File manager / FTP** | Yes / Yes | Not a main feature | Yes / Yes | Yes / Yes, plus a web page on the console and console-to-console copy | File manager listed in prior research | Not applicable |
 | **Open source** | Yes, AGPL-3.0 | Yes, AGPL-3.0 | No public source found | No public source found; free | No public source found in prior research | No public source found in prior research |
 
@@ -53,7 +54,7 @@ Omni360 is intended to manage the whole path from a physical disc or downloaded 
 - Shows recently played games and a separate favourites page.
 - Xbox 360 and XBLA entries can show artwork, descriptions, genres, ratings and popularity sourced from Xbox Live's public metadata.
 - Original Xbox entries show artwork and community compatibility feedback rather than the same description data.
-- The current library is alphabetically sorted; search, user-defined sorting and filters are not currently available.
+- The library can be filtered by kind (Xbox 360, Original Xbox, Arcade, Indie) and by favourites. It is sorted alphabetically; search and other sort orders are not currently available.
 
 **Downloads and content management**
 
@@ -82,7 +83,8 @@ Omni360 is intended to manage the whole path from a physical disc or downloaded 
 - Controller-friendly interface, multiple storage devices and external USB installation.
 - Shows time and can synchronize it over the internet, useful if the console's CMOS battery is no longer keeping time.
 - Temperature and IP information are available through a hidden menu.
-- No themes or home-screen customization yet; themes are planned.
+- A customizable home screen (Edit Home: carousel, tiles, widgets, colours, wallpapers, fonts, sounds and button art), saved as themes. A Theme Store downloads themes other people made, and a theme can be shared from the console with a QR code.
+- Change any game's cover, from Xbox Live, Xbox Unity, LaunchBox and MobCat or your own picture.
 - Public source code under AGPL-3.0.
 
 Omni360 needs a free Internet Archive account for its downloads. It does not require an Xbox Live sign-in; Xbox Live's public servers are used for metadata only.
