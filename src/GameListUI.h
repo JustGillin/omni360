@@ -2096,6 +2096,22 @@ int ShowAlertListExUI(const char *heading, const char *message, const char **lab
                       int focus, const int *icons, const int *kinds, bool notesBelow, const char *detailLine = NULL,
                       int messageLines = 5);
 
+// The same, with a second thing to do with the focused row on Y - yLabel in
+// the footer: it returns the row too, with *yPressed set. Issue #27: a DLC
+// pack installed whole, without opening it first.
+int ShowAlertListYActionUI(const char *heading, const char *message, const char **labels, const char **notes,
+                           int count, int focus, bool notesBelow, const WCHAR *yLabel, bool *yPressed);
+
+// Change cover's picker: the covers to choose from in a list on the right,
+// the focused one's picture large on the left, so it's seen before it's
+// picked. load(row, ctx, &w, &h) gives a row's picture - ARGB pixels the
+// caller keeps, NULL for none - asked once a row, when the focus has rested
+// on it a moment, so scrolling doesn't wait on the network. Returns the row
+// A picked, or -1 for B.
+typedef const unsigned long *(*CoverPickerLoadFn)(int row, void *ctx, int *w, int *h);
+int ShowCoverPickerUI(const char *heading, const char *message, const char **labels, const char **notes, int count,
+                      int focus, CoverPickerLoadFn load, void *ctx);
+
 // The same, for rows that are each turned on or off: A's word in the footer
 // follows the focused row (pickLabels[row] - "Turn on", "Turn off"), and
 // backLabel is B's ("Done"). Shown again by the caller after each change.

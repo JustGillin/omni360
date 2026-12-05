@@ -43,6 +43,11 @@ struct DiscInfo
     unsigned int discCount;
     unsigned long regions;    // GOD_REGION_*; 0 if the disc didn't say
     unsigned long long outputSize; // what the installed package takes
+    // An install or DLC disc (GodIsContentDisc): it installs its packages,
+    // contentBytes of them, for contentTitleId's game - not itself.
+    bool contentDisc;
+    unsigned long long contentBytes;
+    unsigned long contentTitleId;
     char reason[96];          // DISC_UNREADABLE: why
 
     // An Original Xbox disc's own name, from its default.xbe; empty for a 360

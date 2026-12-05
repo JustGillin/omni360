@@ -15,11 +15,9 @@
 # finds its DLC: the search looks under the entry's name and the chosen
 # version's edition both. See FindDlcRarFilenames in src/ArchiveOrgDLC.cpp.
 
-# The Xbox Live catalog and src/TitleNames.h both call 545407F2 "GTA IV";
-# Episodes from Liberty City has its own ID there (5454086E) and only shares
-# this one on disc. Without this the entry reads Episodes from Liberty City,
-# because "Episodes" sorts before "IV".
-545407F2=Grand Theft Auto IV
+# 545407F2 (Grand Theft Auto IV, and Episodes from Liberty City on the same
+# ID) was named here while the two were one entry. They're two now - see
+# store-splits.txt - each named by its own discs.
 
 # Its disc carries the Japanese title too, after a "~".
 4D53085F=Viva Pinata: Trouble in Paradise

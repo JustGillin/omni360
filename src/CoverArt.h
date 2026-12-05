@@ -117,11 +117,19 @@ struct CoverChoice
 // network.
 int ListXboxUnityCovers(unsigned long titleId, CoverChoice *out, int max);
 
-// key's custom cover made from xboxunity's cover coverId, or from fileName,
-// a picture in CUSTOM_COVER_DIR. Blocks. False if it couldn't be fetched,
-// decoded or written.
-bool SetCustomCoverFromXboxUnity(unsigned long key, const char *coverId);
-bool SetCustomCoverFromPicture(unsigned long key, const char *fileName);
+// A cover's front, COVER_FRONT_W x COVER_SIZE ARGB pixels, malloc'd (free
+// it), for Change cover to show before it's picked - or NULL:
+//  - xboxunity's cover coverId for titleId (blocks on the network);
+//  - fileName, a picture in CUSTOM_COVER_DIR;
+//  - the one Omni360 downloaded for key, from its cache - what Automatic
+//    goes back to. NULL if it hasn't one (yet).
+unsigned long *XboxUnityCoverFront(unsigned long titleId, const char *coverId);
+unsigned long *CustomPictureFront(const char *fileName);
+unsigned long *DownloadedCoverFront(unsigned long key);
+
+// front as key's custom cover: written to CUSTOM_COVER_DIR as <key>.bin.
+// False if it couldn't be written.
+bool SetCustomCoverFront(unsigned long key, const unsigned long *front);
 
 // The pictures in CUSTOM_COVER_DIR that aren't named for a key - the ones
 // to pick from - by file name, sorted. How many.

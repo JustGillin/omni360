@@ -52,6 +52,13 @@ enum DashLaunchSettingState
 };
 DashLaunchSettingState DashLaunchSetting(const char *key);
 
+// Sets key = true under [Settings] in the first launch.ini DashLaunch reads -
+// the line changed where it's there, added where it isn't - keeping the file
+// as it was beside it, as launch.ini.omni360.bak (once). DashLaunch reads it
+// at boot, so it takes a restart. False if there's no launch.ini or it
+// couldn't be written.
+bool TurnOnDashLaunchSetting(const char *key);
+
 // The Guide plugin (GuidePlugin/), carried inside Omni360's XEX, written to
 // Hdd1:\Omni360 and loaded into the system through DashLaunch - as Aurora
 // loads its own - so it outlives Omni360 until the console is turned off.

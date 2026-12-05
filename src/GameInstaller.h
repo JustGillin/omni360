@@ -114,6 +114,16 @@ void FolderGamesRoot(const char *gamesPath, char *out, size_t outSize);
 // (issue #11). Set from Settings; takes effect from the next install.
 void SetGameInstallAsFolder(bool asFolder);
 
+// Where an install disc's or DLC disc's packages go: the add-ons drive's
+// Content\0000000000000000 (Settings > Where new things go). Until it's set,
+// the games folder.
+void SetGameInstallerContentPath(const char *contentBasePath);
+
+// What starts a folder game of this title in place of default.xex - "game.xex"
+// for Watch_Dogs, whose install disc is merged into its play disc's folder -
+// or NULL for default.xex.
+const char *FolderGameLaunchName(unsigned long titleId);
+
 // Whether this title ID is one of the XBLA compilation discs.
 bool IsCompilationDisc(unsigned long titleId);
 
@@ -136,6 +146,14 @@ void DiscExtractDir(const char *gamesPath, char *out, size_t outSize);
 // be moved. 0 means the disc held none - install it as a folder game then.
 int InstallCompilationPackages(const char *extractedDir, const char *gamesPath);
 
+// For a content disc's copied-out content folder (GodIsContentDisc): every
+// package in it moved to the add-ons drive's Content folder, under the title
+// ID and content type its header says - fallbackTitleId and 00000002 where the
+// header names neither. Returns how many are in place, or -1 if one couldn't
+// be moved; firstPath (may be NULL) gets the first.
+int InstallContentDiscPackages(const char *extractedDir, const char *gamesPath, unsigned long fallbackTitleId,
+                               char *firstPath, size_t firstPathSize);
+
 // Removes a folder and everything in it.
 void RemoveFolderTree(const char *dir);
 
@@ -143,6 +161,12 @@ void RemoveFolderTree(const char *dir);
 // rather than over it. outTarget gets where it went.
 bool MoveIntoFolderGames(const char *gamesPath, const char *name, const char *fromDir,
                          char *outTarget, size_t outTargetSize);
+
+// The same for one disc of a multi-disc game (discCount > 1, from its
+// default.xex): to <drive>:\Games\<name>\Disc<N>, where autoswap and the
+// library find the other discs. A single disc goes as MoveIntoFolderGames.
+bool MoveDiscIntoFolderGames(const char *gamesPath, const char *name, int discNumber, int discCount,
+                             const char *fromDir, char *outTarget, size_t outTargetSize);
 
 // After an uninstall: the zip's note is dropped, here and in Installed.txt.
 void ForgetInstalledZip(const char *zipName);

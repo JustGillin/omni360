@@ -47,6 +47,12 @@ bool IsUnlistedXboxTitleId(unsigned long titleId);
 // with it, a USA or World one first. False if no game has it.
 bool StoreGameByTitleId(unsigned long titleId, StoreGame *out);
 
+// Every game with a title ID - its own, or one of its discs' - up to max,
+// the 360's then the Original Xbox's. Usually one: two where one title ID is
+// two games (GTA IV and Episodes from Liberty City, 545407F2), split by
+// tools/data/store-splits.txt.
+int StoreGamesByTitleId(unsigned long titleId, StoreGame *out, int max);
+
 // The Store front page's rows under its A to Z - Popular, Top rated, a genre
 // each - from StoreRows.h (tools/make_store_rows.py).
 int StoreRowCount();

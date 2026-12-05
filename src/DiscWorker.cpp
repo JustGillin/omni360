@@ -114,6 +114,10 @@ struct DiscJob
     bool handedOver; // finished, and given to TakeFinishedDiscJob already
     bool told;       // a record, and already counted in a startup summary
     unsigned long mediaId;
+    // The disc's own title ID, which RunInstall checks the drive against.
+    // snap.titleId is the game's: on an add-on disc, its packages' - not the
+    // installer's FFED2000 - so the Queue shows the game's name and cover.
+    unsigned long discTitleId;
 };
 
 static CRITICAL_SECTION g_lock;
@@ -327,6 +331,9 @@ static bool ProbeDisc(bool lastChance)
         g_disc.discCount = info.title.discCount;
         g_disc.regions = info.title.regions;
         g_disc.outputSize = info.outputSize;
+        g_disc.contentDisc = !IsCompilationDisc(info.title.titleId) && GodIsContentDisc(info);
+        g_disc.contentBytes = info.contentBytes;
+        g_disc.contentTitleId = info.contentTitleId;
         memcpy(g_disc.name, info.title.name, sizeof(g_disc.name));
         g_disc.name[sizeof(g_disc.name) - 1] = '\0';
         g_disc.original = (info.title.contentType == GOD_CONTENT_XBOX_ORIGINAL);
@@ -337,6 +344,7 @@ static bool ProbeDisc(bool lastChance)
     else
     {
         g_disc.titleId = 0;
+        g_disc.contentDisc = false;
         g_disc.mediaId = 0;
         g_disc.name[0] = '\0';
         _snprintf(g_disc.reason, sizeof(g_disc.reason), "%s",
@@ -496,7 +504,7 @@ static void RunInstall(DiscJob *job, const char *gamesPath)
     if (opened)
         result = GodInspect(&disc, &info);
 
-    if (!opened || result != GOD_OK || info.title.titleId != job->snap.titleId || info.title.mediaId != job->mediaId)
+    if (!opened || result != GOD_OK || info.title.titleId != job->discTitleId || info.title.mediaId != job->mediaId)
     {
         if (opened)
             disc.Close();
@@ -509,8 +517,16 @@ static void RunInstall(DiscJob *job, const char *gamesPath)
 
     // A folder game, by the setting or because it's an XBLA compilation disc
     // - see GameInstaller.h. Its files take about what the disc's used part does.
-    const bool asFolder = InstallDiscAsFolderGame(info.title);
-    const unsigned long long installSize = asFolder ? info.usedSize : info.outputSize;
+    // A content disc - an install or DLC disc - puts its packages in the
+    // Content folder rather than installing itself (see GodIsContentDisc).
+    const bool contentDisc = !IsCompilationDisc(info.title.titleId) && GodIsContentDisc(info);
+    const bool asFolder = !contentDisc && InstallDiscAsFolderGame(info.title);
+    const unsigned long long installSize = contentDisc ? info.contentBytes
+                                           : asFolder  ? info.usedSize
+                                                       : info.outputSize;
+    dprintf("[disc] files %I64u bytes, %I64u of them under content\n", info.fileBytes, info.contentBytes);
+    if (contentDisc)
+        dprintf("[disc] a content disc - installing its packages\n");
     if (asFolder)
         dprintf("[disc] installing as a folder game%s\n",
                 IsCompilationDisc(info.title.titleId) ? " - a compilation disc" : "");
@@ -543,7 +559,7 @@ static void RunInstall(DiscJob *job, const char *gamesPath)
     Sleep(SPINDLE_SETTLE_MS);
 
     EnterCriticalSection(&g_lock);
-    job->snap.bytesTotal = info.usedSize;
+    job->snap.bytesTotal = contentDisc ? info.contentBytes : info.usedSize;
     _snprintf(job->snap.phase, sizeof(job->snap.phase), "%s", Tr(STR_COPYING_FROM_THE_DISC));
     LeaveCriticalSection(&g_lock);
 
@@ -558,14 +574,39 @@ static void RunInstall(DiscJob *job, const char *gamesPath)
     // had, offline say, and the dashboard shows its placeholder.
     static unsigned char icon[GOD_ICON_MAX];
     unsigned long iconSize = 0;
-    if (!asFolder && !FetchTitleIcon(info.title.titleId, icon, sizeof(icon), &iconSize))
+    if (!asFolder && !contentDisc && !FetchTitleIcon(info.title.titleId, icon, sizeof(icon), &iconSize))
         iconSize = 0;
 
     char packagePath[600] = "";
     GodTimings timings;
     memset(&timings, 0, sizeof(timings));
     int compilationPackages = 0;
-    if (asFolder)
+    int contentPackages = 0;
+    if (contentDisc)
+    {
+        // Only the content folder copied off the disc, then each package to
+        // where the console looks for it.
+        char extractDir[340];
+        DiscExtractDir(gamesPath, extractDir, sizeof(extractDir));
+        RemoveFolderTree(extractDir); // what a stopped one left
+        if (!CreateDirectoryA(extractDir, NULL))
+            result = GOD_WRITE_FAILED;
+        else
+        {
+            ReadAheadSource ahead(&disc, 1024 * 1024, 8);
+            result = GodExtract(&ahead, info, extractDir, InstallProgressCallback, &progress, &timings, "content");
+        }
+        if (result == GOD_OK)
+        {
+            contentPackages = InstallContentDiscPackages(
+                extractDir, gamesPath, info.contentTitleId != 0 ? info.contentTitleId : info.title.titleId,
+                packagePath, sizeof(packagePath));
+            if (contentPackages < 0)
+                result = GOD_WRITE_FAILED;
+        }
+        RemoveFolderTree(extractDir);
+    }
+    else if (asFolder)
     {
         // Copied into the staging folder, then moved into Games whole, so a
         // half-copied game never shows in the library.
@@ -591,7 +632,8 @@ static void RunInstall(DiscJob *job, const char *gamesPath)
                 RemoveFolderTree(extractDir);
         }
         if (result == GOD_OK && compilationPackages == 0 &&
-            !MoveIntoFolderGames(gamesPath, job->snap.gameName, extractDir, packagePath, sizeof(packagePath)))
+            !MoveDiscIntoFolderGames(gamesPath, job->snap.gameName, info.title.discNumber, info.title.discCount,
+                                     extractDir, packagePath, sizeof(packagePath)))
             result = GOD_WRITE_FAILED;
         if (result != GOD_OK)
             RemoveFolderTree(extractDir);
@@ -667,7 +709,18 @@ static void RunInstall(DiscJob *job, const char *gamesPath)
         n2[sizeof(n2) - 1] = '\0';
         _snprintf(n3, sizeof(n3), "%u", (unsigned)info.title.discNumber + 1);
         n3[sizeof(n3) - 1] = '\0';
-        if (compilationPackages > 0)
+        if (contentDisc)
+        {
+            char count[16];
+            _snprintf(count, sizeof(count), "%d", contentPackages);
+            count[sizeof(count) - 1] = '\0';
+            if (contentPackages <= 0)
+                _snprintf(detail, sizeof(detail), "%s", Tr(STR_NO_ADD_ONS_ON_DISC));
+            else
+                TrFormat(detail, sizeof(detail),
+                         contentPackages == 1 ? STR_ADD_ONS_INSTALLED_ONE : STR_ADD_ONS_INSTALLED, count);
+        }
+        else if (compilationPackages > 0)
             TrFormat(detail, sizeof(detail),
                      compilationPackages == 1 ? STR_ARCADE_GAMES_SEPARATE_ONE : STR_ARCADE_GAMES_SEPARATE, n1);
         else if (info.title.discCount > 1 && info.title.discNumber < info.title.discCount)
@@ -778,6 +831,7 @@ static DWORD WINAPI DiscEntry(LPVOID)
             EnterCriticalSection(&g_lock);
             SetDiscState(DISC_NONE);
             g_disc.titleId = 0;
+            g_disc.contentDisc = false;
             g_disc.mediaId = 0;
             LeaveCriticalSection(&g_lock);
 
@@ -1062,7 +1116,8 @@ DiscInstallResult QueueDiscInstall(unsigned long titleId, unsigned long mediaId,
         job.snap.kind = QUEUE_JOB_DISC_INSTALL;
         job.snap.state = QUEUE_WAITING;
         job.snap.outcome = QUEUE_OUTCOME_NONE;
-        job.snap.titleId = titleId;
+        job.discTitleId = titleId;
+        job.snap.titleId = g_disc.contentDisc && g_disc.contentTitleId != 0 ? g_disc.contentTitleId : titleId;
         job.snap.fraction = -1.0f;
         _snprintf(job.snap.gameName, sizeof(job.snap.gameName), "%s", name != NULL ? name : "");
         job.snap.gameName[sizeof(job.snap.gameName) - 1] = '\0';

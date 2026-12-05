@@ -4,13 +4,13 @@
 // another set it lacks (see make_store_titles.py), sorted by the
 // name the Store shows, USA and World versions of a game first. Title IDs
 // are from Redump's datfile 2026-06-15 03-15-02, by each disc's serial.
-// 3310 zips; title IDs matched: exact 2497, same title 624, region 104, TitleNames.h 25, by hand 36, none 24.
+// 3310 zips; title IDs matched: exact 2497, same title 624, region 104, TitleNames.h 25, by hand 37, none 23.
 // Then 83 from XBOX_360_1 to _6, for games the Redump collection lacks -
 // zips, and RARs that hold their disc image uncompressed.
 // Then 15 folder games from the ZTM sets, named in tools/data/store-ids.txt -
 // RARs of a game's files, unpacked into <drive>:\Games on the console.
 //
-// 10 games named by hand, where the discs sharing a title ID are not all
+// 9 games named by hand, where the discs sharing a title ID are not all
 // the same game. See tools/data/store-names.txt.
 
 #ifndef STORE_TITLES_H
@@ -90,7 +90,7 @@ struct StoreGame
 #define STORE_SYSTEM_XBOX360 0
 #define STORE_SYSTEM_XBOX    1 // XboxTitles.h's games, the Original Xbox's
 
-#define STORE_GAME_COUNT       1487
+#define STORE_GAME_COUNT       1488
 #define STORE_MAX_LETTER_GAMES 154 // the most under one letter
 #define STORE_MAX_VERSIONS     14 // the most versions of one game
 #define STORE_MAX_DISCS        4 // the most discs in one version
@@ -3179,7 +3179,7 @@ static const StoreDisc kStoreDiscs[] =
     { 30, 0, 0x0001, 0x00, 1, 0x4156084C, 6689822315ULL, "Transformers - War for Cybertron (USA) (En,Fr).zip" },
     { 30, 0, 0x0004, 0x00, 1, 0x4156084C, 6704812417ULL, "Transformers - War for Cybertron (Europe) (Es,It).zip" },
     { 30, 0, 0x0005, 0x00, 0, 0x4D5309C5, 7367231694ULL, "Triple Pack (USA, Europe).zip" },
-    { 30, 0, 0x0004, 0x00, 0, 0x555308AC, 7098841677ULL, "Triple Pack - Outland + From Dust + Beyond Good & Evil HD (Europe).zip" },
+    { 30, 0, 0x0004, 0x00, 1, 0x555308AC, 7098841677ULL, "Triple Pack - Outland + From Dust + Beyond Good & Evil HD (Europe).zip" },
     { 30, 0, 0x0005, 0x00, 1, 0x45410898, 7266123637ULL, "Trivial Pursuit (USA, Europe) (En,Fr,De,Es,It).zip" },
     { 30, 0, 0x0005, 0x00, 1, 0x4B5907D6, 7322087929ULL, "Tropico 3 (USA, Europe) (En,Fr,De,Es,It).zip" },
     { 30, 0, 0x0008, 0x00, 1, 0x4B5907D6, 7326344161ULL, "Tropico 3 (Japan).zip" },
@@ -4799,8 +4799,8 @@ static const unsigned short kStoreReleaseDiscs[] =
     1393,
     1394,
     1395,
-    1397,
     1396,
+    1397,
     1398,
     1399,
     1400,
@@ -7656,9 +7656,9 @@ static const StoreRelease kStoreReleases[] =
     { "Europe", "En, Fr, De, Es, It", 4905958824ULL, 1304, 1 },
     { "USA, Europe", "En, Fr, De, Es, It", 8022988580ULL, 1305, 1 },
     { "USA, Europe", "En, Fr", 7327703454ULL, 1306, 1 },
-    { "World", "Grand Theft Auto: Episodes from Liberty City  \302\267  En, Fr, De, Es, It", 6879723429ULL, 1307, 1 },
-    { "USA", "En, Fr, De, Es, It", 6806103314ULL, 1308, 1 },
-    { "Japan", "Grand Theft Auto: Episodes from Liberty City", 6890297028ULL, 1309, 1 },
+    { "World", "En, Fr, De, Es, It", 6879723429ULL, 1307, 1 },
+    { "Japan", "", 6890297028ULL, 1308, 1 },
+    { "USA", "En, Fr, De, Es, It", 6806103314ULL, 1309, 1 },
     { "Australia", "En, Fr, De, Es, It", 6806102642ULL, 1310, 1 },
     { "Europe, Asia", "En, Fr, De, Es, It", 6806106965ULL, 1311, 1 },
     { "Japan", "", 6813038025ULL, 1312, 1 },
@@ -9829,7 +9829,8 @@ static const StoreGame kStoreGames[] =
     { "The Golden Compass", 0x534507ED, 0x0005, 1226, 2, 'G' },
     { "GoldenEye 007: Reloaded", 0x415608AF, 0x0005, 1228, 1, 'G' },
     { "Grand Slam Tennis 2", 0x45410891, 0x0005, 1229, 1, 'G' },
-    { "Grand Theft Auto IV", 0x545407F2, 0x003F, 1230, 6, 'G' },
+    { "Grand Theft Auto: Episodes from Liberty City", 0x545407F2, 0x000A, 1230, 2, 'G' },
+    { "Grand Theft Auto IV", 0x545407F2, 0x003D, 1232, 4, 'G' },
     { "Grand Theft Auto: San Andreas", 0x545408B8, 0x0002, 1236, 1, 'G' },
     { "Grand Theft Auto V", 0x545408A7, 0x000A, 1237, 2, 'G' },
     { "Gray Matter", 0x445407D4, 0x0004, 1239, 1, 'G' },

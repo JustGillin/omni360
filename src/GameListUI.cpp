@@ -8163,6 +8163,11 @@ static bool AlertRowFocuses(const int *kinds, int i)   { return kinds == NULL ||
 // Set around a list whose Y leaves it - see ShowAlertListCancelUI.
 static bool g_alertYCancels = false;
 
+// Set around a list whose Y is a second action on the focused row - see
+// ShowAlertListYActionUI.
+static const WCHAR *g_alertYLabel = NULL;
+static bool g_alertYPressed = false;
+
 // Set around a list of rows each turned on or off - see ShowAlertToggleListUI:
 // A's word for each row, and B's.
 static const WCHAR *const *g_alertRowPickLabels = NULL;
@@ -8260,7 +8265,7 @@ static int RunAlert(const char *heading, const char *message, const char *detail
     // Its buttons, in the screen's footer as every page has them: a list's
     // A Select and B Back; a lone button's own word on A; otherwise A Select
     // and B Cancel.
-    ButtonHint hints[3];
+    ButtonHint hints[4];
     int hintCount = 0;
     static WCHAR loneLabel[64];
     hints[hintCount].sprite = SpriteForButton(UI_BUTTON_A);
@@ -8276,6 +8281,11 @@ static int RunAlert(const char *heading, const char *message, const char *detail
         {
             hints[hintCount].sprite = SpriteForButton(UI_BUTTON_Y);
             hints[hintCount++].label = TrW(STR_BUTTON_CANCEL);
+        }
+        if (list && g_alertYLabel != NULL)
+        {
+            hints[hintCount].sprite = SpriteForButton(UI_BUTTON_Y);
+            hints[hintCount++].label = g_alertYLabel;
         }
         hints[hintCount].sprite = SpriteForButton(UI_BUTTON_B); // last, as on every page
         hints[hintCount++].label = list ? (g_alertBackLabel != NULL ? g_alertBackLabel : TrW(STR_BUTTON_BACK))
@@ -8335,6 +8345,13 @@ static int RunAlert(const char *heading, const char *message, const char *detail
         {
             PlayUiSound(UI_SOUND_BACK);
             result = ALERT_LIST_CANCELLED;
+            break;
+        }
+        if (list && g_alertYLabel != NULL && (input.pressed & XINPUT_GAMEPAD_Y) && AlertRowPicks(rowKinds, focus))
+        {
+            PlayUiSound(UI_SOUND_SELECT);
+            g_alertYPressed = true;
+            result = focus;
             break;
         }
         int to = focus;
@@ -8594,6 +8611,217 @@ int ShowAlertListExUI(const char *heading, const char *message, const char **lab
 {
     return RunAlert(heading, message, detailLine, messageLines, NULL, 0, labels, notes, count, focus, icons, kinds,
                     notesBelow);
+}
+
+int ShowAlertListYActionUI(const char *heading, const char *message, const char **labels, const char **notes,
+                           int count, int focus, bool notesBelow, const WCHAR *yLabel, bool *yPressed)
+{
+    g_alertYLabel = yLabel;
+    g_alertYPressed = false;
+    const int result =
+        RunAlert(heading, message, NULL, 5, NULL, 0, labels, notes, count, focus, NULL, NULL, notesBelow);
+    *yPressed = g_alertYPressed && result >= 0;
+    g_alertYLabel = NULL;
+    g_alertYPressed = false;
+    return result;
+}
+
+#define PICKER_MAX       40
+#define PICKER_PREVIEW_H 330.0f
+#define PICKER_LIST_W    480.0f
+#define PICKER_SETTLE_MS 220 // how long the focus rests on a row before its picture is fetched
+
+int ShowCoverPickerUI(const char *heading, const char *message, const char **labels, const char **notes, int count,
+                      int focus, CoverPickerLoadFn load, void *ctx)
+{
+    if (!g_Initialized || count <= 0)
+        return -1;
+    if (count > PICKER_MAX)
+        count = PICKER_MAX;
+    PlayUiSound(UI_SOUND_OPEN);
+
+    bool ownBackdrop = true;
+    D3DTexture *backdrop = TakeBackdrop(&ownBackdrop);
+    D3DTexture *pictures[PICKER_MAX];
+    bool asked[PICKER_MAX];
+    memset(pictures, 0, sizeof(pictures));
+    memset(asked, 0, sizeof(asked));
+
+    // The picture beside the list, at a cover's own proportions.
+    const float pad = S(ALERT_PAD);
+    const float previewH = S(PICKER_PREVIEW_H);
+    const float previewW = previewH * (float)COVER_FRONT_W / (float)COVER_SIZE;
+    const float listGap = S(28.0f);
+    const float listW = S(PICKER_LIST_W);
+    float cardW = pad + previewW + listGap + listW + pad;
+    if (cardW > g_M.screenW - S(80.0f))
+        cardW = g_M.screenW - S(80.0f);
+    const float textW = cardW - pad * 2.0f;
+    const float rowListW = cardW - pad * 2.0f - previewW - listGap;
+    const float titleH = LineHeight(1.15f);
+    const float messageLineH = LineHeight(0.9f) * 1.15f;
+    const bool hasMessage = message != NULL && message[0] != '\0';
+    const int messageLines = hasMessage ? TextWrappedLines(message, textW, 0.9f, 3) : 0;
+    const float rowH = RS(ALERT_LIST_ROW_H) * 1.5f;
+    int rowsShown = (int)(previewH / rowH);
+    if (rowsShown < 1)
+        rowsShown = 1;
+    if (rowsShown > count)
+        rowsShown = count;
+    const float bodyH = previewH > rowsShown * rowH ? previewH : rowsShown * rowH;
+    const float cardH = pad + titleH + S(12.0f) + messageLines * messageLineH + S(20.0f) + bodyH + pad;
+    const float cardX = (g_M.screenW - cardW) * 0.5f;
+    const float restY = (g_M.screenH - cardH) * 0.5f;
+
+    ButtonHint hints[2];
+    hints[0].sprite = SpriteForButton(UI_BUTTON_A);
+    hints[0].label = TrW(STR_SELECT);
+    hints[1].sprite = SpriteForButton(UI_BUTTON_B);
+    hints[1].label = TrW(STR_BUTTON_BACK);
+    LayoutButtonHintsRight(hints, 2);
+
+    if (focus < 0 || focus >= count)
+        focus = 0;
+    int scroll = focus >= rowsShown ? focus - rowsShown + 1 : 0;
+    DWORD settledAt = GetTickCount();
+    int result = -1;
+    const bool followsAnother = g_heldBackdrop != NULL && g_heldBackdropShown;
+    const DWORD opened = GetTickCount() - (followsAnother ? (DWORD)ALERT_OPEN_MS + 1 : 0);
+    if (g_heldBackdrop != NULL)
+        g_heldBackdropShown = true;
+
+    ResyncUiInput();
+    for (;;)
+    {
+        const UiInput input = PollUiInput();
+        if (input.pressed & XINPUT_GAMEPAD_A)
+        {
+            PlayUiSound(UI_SOUND_SELECT);
+            result = focus;
+            break;
+        }
+        if (input.pressed & XINPUT_GAMEPAD_B)
+        {
+            PlayUiSound(UI_SOUND_BACK);
+            break;
+        }
+        int to = focus;
+        if (input.nav == XINPUT_GAMEPAD_DPAD_UP && focus > 0)
+            to = focus - 1;
+        else if (input.nav == XINPUT_GAMEPAD_DPAD_DOWN && focus + 1 < count)
+            to = focus + 1;
+        if (to != focus)
+        {
+            focus = to;
+            settledAt = GetTickCount();
+            PlayUiSound(UI_SOUND_MOVE);
+            if (focus < scroll)
+                scroll = focus;
+            else if (focus >= scroll + rowsShown)
+                scroll = focus - rowsShown + 1;
+        }
+
+        float t = (float)(GetTickCount() - opened) / ALERT_OPEN_MS;
+        if (t > 1.0f)
+            t = 1.0f;
+        const float a = EaseOut(t);
+        const float cardY = restY + S(DIALOG_RISE) * (1.0f - a);
+        const float bodyY = cardY + pad + titleH + S(12.0f) + messageLines * messageLineH + S(20.0f);
+        const float previewX = cardX + pad;
+        const float previewY = bodyY + (bodyH - previewH) * 0.5f;
+        const float listX = previewX + previewW + listGap;
+
+        BeginFrame();
+        if (backdrop != NULL)
+            DrawQuad(backdrop, 0.0f, 0.0f, g_M.screenW, g_M.screenH, 0xFFFFFFFF);
+        else
+            DrawBackground();
+        DrawRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, Faded(COL_ALERT_DIM, a));
+        DrawDialogFooterBand(a);
+        ShadowRound(cardX, cardY + S(6.0f), cardW, cardH, g_M.radius, S(28.0f), Faded(COL_SHADOW, a));
+        FillRound(cardX, cardY, cardW, cardH, g_M.radius, Faded(COL_SURFACE, a));
+
+        // The focused row's picture - or a plate saying it's coming, or that
+        // there's none.
+        if (pictures[focus] != NULL)
+        {
+            const D3DCOLOR tint = Faded(0xFFFFFFFF, a);
+            TextureRound(pictures[focus], previewX, previewY, previewW, previewH, R(6.0f), 0.0f, 0.0f, 1.0f, 1.0f,
+                         tint, tint);
+        }
+        else
+            FillRound(previewX, previewY, previewW, previewH, R(6.0f), Faded(COL_SURFACE_HI, a));
+
+        const float plateH = rowH - S(6.0f);
+        for (int r = 0; r < rowsShown; ++r)
+        {
+            const int i = scroll + r;
+            const float y = bodyY + r * rowH;
+            if (i == focus)
+            {
+                FillRound(listX, y, rowListW, plateH, 0.0f, Faded(COL_ALERT_BTN_HI, a));
+                if (t >= 1.0f)
+                    FocusRing(listX, y, rowListW, plateH, 0.0f);
+            }
+            else
+                FillRound(listX, y, rowListW, plateH, 0.0f, Faded(COL_ALERT_BTN, a));
+        }
+        DrawDialogHints(hints, 2, a);
+
+        TextBegin();
+        Text(previewX, cardY + pad, 1.15f, Faded(COL_TEXT, a), heading, ATGFONT_TRUNCATED, textW, true);
+        if (hasMessage)
+            TextWrapped(previewX, cardY + pad + titleH + S(12.0f), 0.9f, Faded(COL_TEXT, a), message, textW,
+                        messageLineH, 3);
+        if (pictures[focus] == NULL)
+            TextMid(previewX + previewW * 0.5f, previewY + previewH * 0.5f, 0.85f, Faded(COL_TEXT2, a),
+                    Tr(asked[focus] ? STR_COVER_NO_PICTURE : STR_COVER_LOADING), ATGFONT_CENTER_X);
+        for (int r = 0; r < rowsShown; ++r)
+        {
+            const int i = scroll + r;
+            const float cy = bodyY + r * rowH + plateH * 0.5f;
+            const bool hasNote = notes != NULL && notes[i] != NULL && notes[i][0] != '\0';
+            const float labelH = LineHeight(0.85f) * 1.1f, noteH = LineHeight(0.76f) * 1.1f;
+            const float top = cy - (labelH + (hasNote ? noteH : 0.0f)) * 0.5f;
+            TextMid(listX + S(22.0f), top + labelH * 0.5f, 0.85f, Faded(COL_TEXT, a), labels[i], ATGFONT_TRUNCATED,
+                    rowListW - S(44.0f), true);
+            if (hasNote)
+                TextMid(listX + S(22.0f), top + labelH + noteH * 0.5f, 0.76f,
+                        Faded(i == focus ? COL_TEXT : COL_TEXT2, a), notes[i], ATGFONT_TRUNCATED,
+                        rowListW - S(44.0f));
+        }
+        if (scroll > 0)
+            TextMid(listX + rowListW * 0.5f, bodyY - S(12.0f), 0.7f, Faded(COL_DIM, a), "\xE2\x96\xB2",
+                    ATGFONT_CENTER_X);
+        if (scroll + rowsShown < count)
+            TextMid(listX + rowListW * 0.5f, bodyY + rowsShown * rowH + S(8.0f), 0.7f, Faded(COL_DIM, a),
+                    "\xE2\x96\xBC", ATGFONT_CENTER_X);
+        DrawDialogHintText(hints, 2, a);
+        TextEnd();
+        EndFrame();
+        PaceFrame();
+
+        // After the frame saying it's coming: the row's picture, once the
+        // focus has rested on it.
+        if (!asked[focus] && GetTickCount() - settledAt >= PICKER_SETTLE_MS)
+        {
+            asked[focus] = true;
+            int w = 0, h = 0;
+            const unsigned long *pixels = load(focus, ctx, &w, &h);
+            if (pixels != NULL && w > 0 && h > 0)
+                pictures[focus] = CreateTextureFromArgb(pixels, (unsigned long)w, (unsigned long)h);
+            ResyncUiInput(); // presses while it fetched aren't a scroll
+        }
+    }
+
+    g_pd3dDevice->BlockUntilIdle();
+    for (int i = 0; i < count; ++i)
+        if (pictures[i] != NULL)
+            pictures[i]->Release();
+    if (backdrop != NULL && ownBackdrop)
+        backdrop->Release();
+    ResyncUiInput();
+    return result;
 }
 
 int ShowAlertToggleListUI(const char *heading, const char *message, const char **labels, const char **notes,

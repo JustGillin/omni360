@@ -1,0 +1,19 @@
+# Omni360 - title IDs that are more than one game
+#
+# group_games in make_store_titles.py puts a disc into the game listed before
+# it with the same name shown, or with a title ID one of its discs has. The
+# title ID is what ties a localized disc to its game (007 - Ein Quantum Trost
+# to Quantum of Solace), so it stays the rule. A title ID here is the
+# exception: its discs are told apart by name alone, so each game sharing it
+# is a Store entry of its own, with its own versions.
+#
+# The app tells which entry a library game is by the zip its media ID was
+# installed from (Store\Installed.txt), then by name - see "One title ID, two
+# games" in src/main.cpp.
+#
+# A line is a title ID; '#' starts a comment.
+
+# Grand Theft Auto IV and Grand Theft Auto: Episodes from Liberty City share
+# 545407F2 on disc (the Xbox Live catalog gives Episodes its own, 5454086E).
+# As one entry, installing one replaced the other.
+545407F2

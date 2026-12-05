@@ -83,6 +83,7 @@ NAMES = os.path.join(ROOT, "tools", "data", "store-names.txt")
 # Discs whose title ID no rule here finds - see hand_ids.
 IDS = os.path.join(ROOT, "tools", "data", "store-ids.txt")
 GROUPS = os.path.join(ROOT, "tools", "data", "store-groups.txt")
+SPLITS = os.path.join(ROOT, "tools", "data", "store-splits.txt")
 # From https://r-roms.github.io/Microsoft/microsoft-xbox.
 XBOX_ITEMS = ["numberssymbols", "a", "b", "c_part1", "c_part2", "d_part1", "d_part2", "e", "f", "g", "h",
               "i", "j", "k", "l", "m_part1", "m_part2", "n_part1", "n_part2", "o_part1", "o_part2", "p", "q",
@@ -235,7 +236,21 @@ def hand_groups(path):
     return out
 
 
-def group_games(rows, joins=None):
+def hand_splits(path):
+    """store-splits.txt: the title IDs that are more than one game, whose
+    discs group_games joins by name alone. A missing file is not an error."""
+    out = set()
+    if not os.path.exists(path):
+        return out
+    with io.open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.split("#", 1)[0].strip()
+            if line:
+                out.add(int(line, 16))
+    return out
+
+
+def group_games(rows, joins=None, splits=frozenset()):
     """The Store's games: the discs of each letter, in the table's order,
     gathered into games. A disc is a version of a game listed before it with
     the same name shown, or with a title ID one of its versions has -
@@ -267,7 +282,7 @@ def group_games(rows, joins=None):
         game = None
         edition = False  # joining the game as a special edition of it
         for g in reversed(out[letter_start:]):
-            if g[1] == display or (tid and any(rows[v][8] == tid for v in g[4])):
+            if g[1] == display or (tid and tid not in splits and any(rows[v][8] == tid for v in g[4])):
                 game = g
                 break
             if base_name(g[1]) == base_name(display):
@@ -637,6 +652,11 @@ def rename_games(store_games, names):
         new = names.get(g[2])
         if new is None or new == g[1]:
             continue
+        if sum(1 for other in store_games if other[2] == g[2]) > 1:
+            # Split by store-splits.txt: a name by title ID would give every
+            # game sharing it the same one.
+            print("store-names.txt: %08X is split into games of their own - not renamed" % g[2])
+            continue
         renamed.append((g[1], new))
         g[1] = new
         g[0] = letter_of(new)
@@ -753,6 +773,9 @@ def xbox_header(version, total, how, not_compatible, rows, store_games, releases
 def main():
     parser = argparse.ArgumentParser(description="Build StoreTitles.h, or XboxTitles.h with --system xbox.")
     parser.add_argument("--system", choices=["xbox360", "xbox"], default="xbox360")
+    parser.add_argument("--datfile",
+                        help="a Redump datfile zip saved earlier, in place of fetching the latest - to rebuild a catalog "
+                             "exactly; each fetch is saved to tools/cache/ for this")
     parser.add_argument("--keys", default=xbla.DEFAULT_KEYS,
                         help="ArchiveOrgKeys.txt, for reading the RARs' headers (default: %(default)s)")
     args = parser.parse_args()
@@ -762,12 +785,23 @@ def main():
     other_items = [] if xbox else OTHER_ITEMS
     backcompat = load_backcompat() if xbox else None
 
-    print("fetching the Redump datfile...")
-    blob = fetch(XBOX_DAT_URL if xbox else DAT_URL)
+    if args.datfile:
+        print("reading the Redump datfile %s..." % args.datfile)
+        with open(args.datfile, "rb") as f:
+            blob = f.read()
+    else:
+        print("fetching the Redump datfile...")
+        blob = fetch(XBOX_DAT_URL if xbox else DAT_URL)
     with zipfile.ZipFile(io.BytesIO(blob)) as z:
         dat_name = [n for n in z.namelist() if n.endswith(".dat")][0]
         dat = ET.fromstring(z.read(dat_name))
     version = dat.findtext("header/version") or "?"
+    if not args.datfile:
+        # Kept, so this catalog can be built again from the same one.
+        saved = os.path.join(ROOT, "tools", "cache", "redump_%s_%s.zip" % (args.system, re.sub(r"[^0-9A-Za-z]+", "-", version)))
+        with open(saved, "wb") as f:
+            f.write(blob)
+        print("saved it as %s" % saved)
 
     games = {}
     by_title = {}
@@ -1008,7 +1042,8 @@ def main():
             print("    %s: %s" % (zn, why))
 
     rows.sort()
-    store_games = group_games(rows, None if xbox else hand_groups(GROUPS))
+    store_games = group_games(rows, None if xbox else hand_groups(GROUPS),
+                              frozenset() if xbox else hand_splits(SPLITS))
 
     # Before the releases are built, so a disc whose title is no longer the
     # game's name shows as an edition on its own version - which is how the
@@ -1068,6 +1103,7 @@ def main():
     L.append("#define STORE_FLAG_PREVIEW  0x02 // a beta or prototype")
     L.append("#define STORE_FLAG_REVISION 0x04 // a later pressing (\"Rev 1\")")
     L.append("#define STORE_FLAG_UNPACKS  0x08 // a compressed RAR, unpacked on the console as it downloads - slow")
+    L.append("#define STORE_FLAG_UNLISTED 0x10 // an Original Xbox game off Microsoft's list - it needs the hacked emulators")
     L.append("")
     L.append("enum StoreCategory // Redump's")
     L.append("{")

@@ -390,19 +390,24 @@ static bool WriteCustomCover(unsigned long key, const unsigned long *front)
     return true;
 }
 
-bool SetCustomCoverFromPicture(unsigned long key, const char *fileName)
+unsigned long *CustomPictureFront(const char *fileName)
 {
     if (strchr(fileName, '\\') != NULL || strchr(fileName, '/') != NULL)
-        return false;
+        return NULL;
     char path[300];
     _snprintf(path, sizeof(path), CUSTOM_COVER_DIR "\\%s", fileName);
     path[sizeof(path) - 1] = '\0';
-    unsigned long *front = FrontFromPicture(path);
-    if (front == NULL)
-        return false;
-    const bool ok = WriteCustomCover(key, front);
-    free(front);
-    return ok;
+    return FrontFromPicture(path);
+}
+
+unsigned long *DownloadedCoverFront(unsigned long key)
+{
+    return (unsigned long *)ReadCachedCover(key);
+}
+
+bool SetCustomCoverFront(unsigned long key, const unsigned long *front)
+{
+    return front != NULL && WriteCustomCover(key, front);
 }
 
 // Whether fileName is one of the folder's own - a key's file - rather than a
@@ -737,27 +742,23 @@ int ListXboxUnityCovers(unsigned long titleId, CoverChoice *out, int max)
     return count;
 }
 
-bool SetCustomCoverFromXboxUnity(unsigned long key, const char *coverId)
+unsigned long *XboxUnityCoverFront(unsigned long titleId, const char *coverId)
 {
     for (const char *p = coverId; *p != '\0'; ++p)
         if (*p < '0' || *p > '9')
-            return false;
+            return NULL;
     Download download;
     memset(&download, 0, sizeof(download));
-    if (FetchXboxUnityImage(key, coverId, &download) != FETCH_OK)
-        return false;
+    if (FetchXboxUnityImage(titleId, coverId, &download) != FETCH_OK)
+        return NULL;
     int w = 0, h = 0;
     unsigned long *decoded = DecodeImageToArgb(download.bytes, download.size, &w, &h);
     free(download.bytes);
     if (decoded == NULL)
-        return false;
+        return NULL;
     unsigned long *front = CutCoverFront(decoded, w, h);
     free(decoded);
-    if (front == NULL)
-        return false;
-    const bool ok = WriteCustomCover(key, front);
-    free(front);
-    return ok;
+    return front;
 }
 
 // ---------------------------------------------------------------------------

@@ -128,6 +128,24 @@ static void NestedPackagePrint(const char *format, ...)
     g_nestedPrint("%s", line);
 }
 
+// What exe is by its first bytes: GOD_CONTENT_GAMES_ON_DEMAND for an
+// Xbox 360 executable, GOD_CONTENT_XBOX_ORIGINAL for an Original Xbox one,
+// 0 for neither - an empty or half-copied file.
+static unsigned long ExecutableKind(const char *exe)
+{
+    unsigned char magic[4];
+    FILE *file = fopen(exe, "rb");
+    if (file == NULL)
+        return 0;
+    const bool read = fread(magic, 1, sizeof(magic), file) == sizeof(magic);
+    fclose(file);
+    if (read && memcmp(magic, "XEX2", 4) == 0)
+        return GOD_CONTENT_GAMES_ON_DEMAND;
+    if (read && memcmp(magic, "XBEH", 4) == 0)
+        return GOD_CONTENT_XBOX_ORIGINAL;
+    return 0;
+}
+
 // The game in dir, whose executable is exe. Each disc folder is an entry of
 // its own - its path the disc's folder, which is what starts - named for the
 // folder above it; the library folds a game's discs together.
@@ -137,10 +155,20 @@ static void AddGame(FolderScan &scan, const char *dir, const char *exe)
     const GodResult result = GodReadExecutableFile(exe, &info);
     if (result != GOD_OK)
     {
-        scan.print("  %s -> not readable as a game (%s)\n", exe, GodResultText(result));
-        scan.unreadable++;
-        ScanProgressSkipped();
-        return;
+        // Homebrew often has no execution ID - no title or media ID - and
+        // still starts, so an executable that's really one is listed, named
+        // for its folder. Issue #38.
+        const unsigned long kind = ExecutableKind(exe);
+        if (kind == 0)
+        {
+            scan.print("  %s -> not readable as a game (%s)\n", exe, GodResultText(result));
+            scan.unreadable++;
+            ScanProgressSkipped();
+            return;
+        }
+        scan.print("  %s -> no title ID (%s), listed anyway\n", exe, GodResultText(result));
+        memset(&info, 0, sizeof(info));
+        info.contentType = kind;
     }
 
     // A disc folder's game is named for the folder above it - when there is

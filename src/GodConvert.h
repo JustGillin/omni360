@@ -76,6 +76,9 @@ struct GodImageInfo
     const char *imageType;          // "XGD2", "XGD3", ... for logs
     unsigned long long rootOffset;  // where the game partition starts in the image
     unsigned long long usedSize;    // bytes of the partition the game's files reach
+    unsigned long long fileBytes;   // every file's size, added up
+    unsigned long long contentBytes; // the files under a top-level "content" folder
+    unsigned long contentTitleId;   // the game the first package there is for, from its header; 0 if none
 
     unsigned long blockCount;       // 4KB blocks to copy
     unsigned long partCount;        // Data files
@@ -104,6 +107,13 @@ GodResult GodReadExecutableFile(const char *path, GodTitleInfo *out);
 // Reads the image's filesystem and default.xex, and works out how big the
 // package will be - enough to check the free space before starting.
 GodResult GodInspect(GodSource *source, GodImageInfo *outInfo);
+
+// A disc that is mostly a content folder: packages for the console's Content
+// folder, with a small default.xex that copies them there - an install disc
+// (Batman: Arkham Origins disc 2) or Microsoft's stock DLC installer
+// (Fallout 3 GOTY disc 2, Mass Effect's bonus disc...). Its packages are
+// what to install, not a Games on Demand package of the disc.
+bool GodIsContentDisc(const GodImageInfo &info);
 
 // Called after every sub-hash group (816KB) with bytes of the image copied so
 // far. Returning false cancels the conversion.
@@ -175,9 +185,12 @@ GodResult GodConvert(GodSource *source, const GodImageInfo &info, const char *co
 // source is read front to back. progress gets bytes of file data written of
 // the total. On failure what was written is left for the caller to remove.
 // FATX holds names of at most 42 characters; a longer one fails as
-// GOD_WRITE_FAILED.
+// GOD_WRITE_FAILED. With onlyUnder, just that top-level folder (and what's
+// in it) is copied out - a content disc's "content" folder, say; several
+// are "a|b".
 GodResult GodExtract(GodSource *source, const GodImageInfo &info, const char *destDir,
-                     GodProgressFn progress, void *progressContext, GodTimings *outTimings = 0);
+                     GodProgressFn progress, void *progressContext, GodTimings *outTimings = 0,
+                     const char *onlyUnder = 0);
 
 // Patches an already-written package header to add an icon if it has none.
 // Reads the header, writes the icon into both thumbnail slots, recomputes the

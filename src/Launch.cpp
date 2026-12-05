@@ -11,8 +11,10 @@ DESCRIPTION : Starting games and other apps. See Launch.h.
 #include <stdio.h>
 #include <string.h>
 #include <ctype.h>
+#include <string>
 #include "driveMount.h" // mount, for the disc's drive
 #include "Trainers.h"   // StartTrainerFor
+#include "GameInstaller.h" // FolderGameLaunchName
 
 // NTSTATUSes, which xtl.h doesn't define.
 extern "C" LONG XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
@@ -191,10 +193,26 @@ void LaunchInstalledGame(const InstalledGame &game)
     StartTrainerFor(game.titleId, game.displayName);
     if (game.folder)
     {
-        // Whichever the scan found it by.
+        // Whichever the scan found it by - or, for a game whose install disc
+        // was merged into it (Watch_Dogs), the executable that skips the
+        // install step.
         char exe[600];
-        _snprintf(exe, sizeof(exe), "%s\\default.xex", game.packagePath);
-        exe[sizeof(exe) - 1] = '\0';
+        const char *special = FolderGameLaunchName(game.titleId);
+        exe[0] = '\0';
+        if (special != NULL)
+        {
+            _snprintf(exe, sizeof(exe), "%s\\%s", game.packagePath, special);
+            exe[sizeof(exe) - 1] = '\0';
+            if (!IsFile(exe))
+                exe[0] = '\0';
+            else
+                dprintf("[launch] %08lX starts through %s\n", game.titleId, special);
+        }
+        if (exe[0] == '\0')
+        {
+            _snprintf(exe, sizeof(exe), "%s\\default.xex", game.packagePath);
+            exe[sizeof(exe) - 1] = '\0';
+        }
         if (!IsFile(exe))
         {
             _snprintf(exe, sizeof(exe), "%s\\default.xbe", game.packagePath);
@@ -408,6 +426,97 @@ static bool ReadLaunchIniValue(const char *section, const char *key, char *out, 
         return found; // DashLaunch uses the first one it finds
     }
     return false;
+}
+
+bool TurnOnDashLaunchSetting(const char *key)
+{
+    static const char *const kIniPaths[] = { "Usb0:\\launch.ini", "Usb1:\\launch.ini", "Usb2:\\launch.ini",
+                                             "Hdd1:\\launch.ini" };
+    const char *path = NULL;
+    for (int i = 0; i < sizeof(kIniPaths) / sizeof(kIniPaths[0]) && path == NULL; ++i)
+        if (GetFileAttributesA(kIniPaths[i]) != (DWORD)-1)
+            path = kIniPaths[i];
+    if (path == NULL)
+        return false;
+
+    FILE *f = NULL;
+    if (fopen_s(&f, path, "rb") != 0 || f == NULL)
+        return false;
+    fseek(f, 0, SEEK_END);
+    const long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (size <= 0 || size > 256 * 1024)
+    {
+        fclose(f);
+        return false;
+    }
+    std::string text((size_t)size, '\0');
+    const bool read = fread(&text[0], 1, (size_t)size, f) == (size_t)size;
+    fclose(f);
+    if (!read)
+        return false;
+
+    const char *newline = text.find("\r\n") != std::string::npos ? "\r\n" : "\n";
+    const std::string setting = std::string(key) + " = true";
+    const size_t keyLen = strlen(key);
+
+    // Line by line: the key's line in [Settings] replaced, else a line added
+    // after the section's heading, else the section added at the end.
+    bool inSettings = false, done = false;
+    size_t settingsLineEnd = std::string::npos;
+    for (size_t at = 0; at < text.size() && !done;)
+    {
+        size_t end = text.find('\n', at);
+        const size_t next = end == std::string::npos ? text.size() : end + 1;
+        if (end == std::string::npos)
+            end = text.size();
+        size_t s = at;
+        while (s < end && (text[s] == ' ' || text[s] == '\t'))
+            ++s;
+        if (s < end && text[s] == '[')
+        {
+            inSettings = _strnicmp(text.c_str() + s, "[Settings]", 10) == 0;
+            if (inSettings)
+                settingsLineEnd = next;
+        }
+        else if (inSettings && end - s > keyLen && _strnicmp(text.c_str() + s, key, keyLen) == 0)
+        {
+            size_t v = s + keyLen;
+            while (v < end && (text[v] == ' ' || text[v] == '\t'))
+                ++v;
+            if (v < end && text[v] == '=')
+            {
+                size_t lineEnd = end;
+                if (lineEnd > at && text[lineEnd - 1] == '\r')
+                    --lineEnd;
+                text.replace(s, lineEnd - s, setting);
+                done = true;
+            }
+        }
+        at = next;
+    }
+    if (!done && settingsLineEnd != std::string::npos)
+        text.insert(settingsLineEnd, setting + newline);
+    else if (!done)
+        text += std::string(newline) + "[Settings]" + newline + setting + newline;
+
+    char backup[64], temp[64];
+    _snprintf(backup, sizeof(backup), "%s.omni360.bak", path);
+    _snprintf(temp, sizeof(temp), "%s.tmp", path);
+    if (GetFileAttributesA(backup) == (DWORD)-1)
+        CopyFileA(path, backup, TRUE);
+    if (fopen_s(&f, temp, "wb") != 0 || f == NULL)
+        return false;
+    bool ok = fwrite(text.data(), 1, text.size(), f) == text.size();
+    ok = fclose(f) == 0 && ok;
+    if (!ok || remove(path) != 0 || rename(temp, path) != 0)
+    {
+        dprintf("[launch] couldn't write %s\n", path);
+        remove(temp);
+        return false;
+    }
+    dprintf("[launch] %s: [Settings] %s = true\n", path, key);
+    return true;
 }
 
 // launch.ini's Default=. Empty if there's none.

@@ -138,6 +138,35 @@ static bool FindByTitleId(const StoreGame *games, int count, unsigned long title
     return false;
 }
 
+static int AllByTitleId(const StoreGame *games, int count, unsigned long titleId, StoreGame *out, int max)
+{
+    int found = 0;
+    for (int i = 0; i < count && found < max; ++i)
+    {
+        bool has = games[i].titleId == titleId;
+        for (int v = 0; v < games[i].versionCount && !has; ++v)
+        {
+            const StoreRelease *release = StoreReleaseOf(&games[i], v);
+            for (int d = 0; release != NULL && d < release->discCount && !has; ++d)
+            {
+                const StoreDisc *disc = StoreReleaseDisc(release, d);
+                has = disc != NULL && disc->titleId == titleId;
+            }
+        }
+        if (has)
+            out[found++] = games[i];
+    }
+    return found;
+}
+
+int StoreGamesByTitleId(unsigned long titleId, StoreGame *out, int max)
+{
+    if (out == NULL || titleId == 0 || max <= 0)
+        return 0;
+    const int found = AllByTitleId(kStoreGames, STORE_GAME_COUNT, titleId, out, max);
+    return found + AllByTitleId(kXboxGames, XBOX_GAME_COUNT, titleId, out + found, max - found);
+}
+
 bool StoreGameByTitleId(unsigned long titleId, StoreGame *out)
 {
     if (out == NULL || titleId == 0)

@@ -104,7 +104,10 @@ static int g_nextId = GAME_JOB_ID_BASE;
 // finishes. A title ID alone can't say which disc of a multi-disc game is
 // installed; the media ID can, as each disc's package is named by it. A
 // folder game's line is "@TITLEID MEDIAID folder<tab>zip name" - the '@'
-// keeps a build from before them reading it as a package's.
+// keeps a build from before them reading it as a package's. A content disc's
+// (GodIsContentDisc) is "+TITLEID MEDIAID package<tab>zip name": it installs
+// no game, only packages into the Content folder, and the first of them
+// stands for the rest.
 
 #define INSTALLED_LIST     "game:\\Store\\Installed.txt"
 #define MAX_INSTALLED_ZIPS 256
@@ -114,7 +117,8 @@ struct InstalledZip
     unsigned long titleId;
     unsigned long mediaId;
     char zip[256];
-    char folder[160]; // a folder game's folder; empty for a package
+    char folder[160]; // a folder game's folder, or a content disc's first package; empty for a package
+    bool content;     // a content disc's: folder is a package, not a game to start or replace
 };
 
 static InstalledZip g_installed[MAX_INSTALLED_ZIPS];
@@ -135,6 +139,8 @@ static void PackagePathOf(const char *gamesPath, unsigned long titleId, unsigned
 // Whether what a note says was installed is still there.
 static bool NoteStillThere(const InstalledZip &z, const char *gamesPath)
 {
+    if (z.content)
+        return PathExists(z.folder);
     if (z.folder[0] != '\0')
     {
         char xex[200];
@@ -147,7 +153,8 @@ static bool NoteStillThere(const InstalledZip &z, const char *gamesPath)
 
 // Under the lock, once the installer is running. A later line for the same
 // zip replaces an earlier one.
-static void NoteInstalledZip(const char *zip, unsigned long titleId, unsigned long mediaId, const char *folder)
+static void NoteInstalledZip(const char *zip, unsigned long titleId, unsigned long mediaId, const char *folder,
+                             bool content)
 {
     int slot = 0;
     while (slot < g_installedCount && strcmp(g_installed[slot].zip, zip) != 0)
@@ -164,6 +171,7 @@ static void NoteInstalledZip(const char *zip, unsigned long titleId, unsigned lo
     g_installed[slot].zip[sizeof(g_installed[slot].zip) - 1] = '\0';
     strncpy(g_installed[slot].folder, folder != NULL ? folder : "", sizeof(g_installed[slot].folder) - 1);
     g_installed[slot].folder[sizeof(g_installed[slot].folder) - 1] = '\0';
+    g_installed[slot].content = content;
 }
 
 // The notes whose games are still there.
@@ -181,17 +189,31 @@ static void LoadInstalledZips(const char *gamesPath)
         while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r'))
             line[--len] = '\0';
 
-        const bool folderGame = (line[0] == '@');
+        const bool contentDisc = (line[0] == '+');
+        const bool folderGame = (line[0] == '@') || contentDisc; // both carry a path before the zip
         const char *from = folderGame ? line + 1 : line;
-        unsigned long titleId = 0, mediaId = 0;
-        int nameAt = 0;
-        if (sscanf(from, "%lx %lx %n", &titleId, &mediaId, &nameAt) < 2 || nameAt <= 0 || from[nameAt] == '\0')
+        // "TITLEID MEDIAID name", read without sscanf's %n: the console's
+        // runtime doesn't fill it in, so every note was dropped here at
+        // startup (2026-12-05) - a multi-disc game then read as not installed.
+        char *end = NULL;
+        const unsigned long titleId = strtoul(from, &end, 16);
+        if (end == from || *end != ' ')
             continue;
+        const char *mediaAt = end + 1;
+        const unsigned long mediaId = strtoul(mediaAt, &end, 16);
+        if (end == mediaAt || *end != ' ')
+            continue;
+        while (*end == ' ')
+            ++end;
+        if (*end == '\0')
+            continue;
+        const int nameAt = (int)(end - from);
 
         InstalledZip z;
         memset(&z, 0, sizeof(z));
         z.titleId = titleId;
         z.mediaId = mediaId;
+        z.content = contentDisc;
         const char *zip = from + nameAt;
         if (folderGame)
         {
@@ -203,32 +225,43 @@ static void LoadInstalledZips(const char *gamesPath)
             zip = tab + 1;
         }
         if (NoteStillThere(z, gamesPath))
-            NoteInstalledZip(zip, titleId, mediaId, z.folder);
+            NoteInstalledZip(zip, titleId, mediaId, z.folder, z.content);
+        else
+        {
+            char shown[600];
+            LogEscapePercent(zip, shown, sizeof(shown));
+            dprintf("[game] install note dropped - %08lX %08lX isn't in %s: %s\n", titleId, mediaId, gamesPath,
+                    shown);
+        }
     }
     fclose(f);
+    dprintf("[game] %d install note(s) kept, against %s\n", g_installedCount, gamesPath);
 }
 
 static void WriteInstalledLine(FILE *f, const InstalledZip &z)
 {
     if (z.folder[0] != '\0')
-        fprintf(f, "@%08lX %08lX %s\t%s\r\n", z.titleId, z.mediaId, z.folder, z.zip);
+        fprintf(f, "%c%08lX %08lX %s\t%s\r\n", z.content ? '+' : '@', z.titleId, z.mediaId, z.folder, z.zip);
     else
         fprintf(f, "%08lX %08lX %s\r\n", z.titleId, z.mediaId, z.zip);
 }
 
 // After an install: noted for this session, and in the file for the next.
-// folder is a folder game's, or NULL for a package.
-static void RecordInstalledZip(const char *zip, unsigned long titleId, unsigned long mediaId, const char *folder)
+// folder is a folder game's, or NULL for a package - or, with content, a
+// content disc's first package.
+static void RecordInstalledZip(const char *zip, unsigned long titleId, unsigned long mediaId, const char *folder,
+                               bool content = false)
 {
     InstalledZip z;
     memset(&z, 0, sizeof(z));
     z.titleId = titleId;
     z.mediaId = mediaId;
+    z.content = content;
     strncpy(z.zip, zip, sizeof(z.zip) - 1);
     strncpy(z.folder, folder != NULL ? folder : "", sizeof(z.folder) - 1);
 
     EnterCriticalSection(&g_lock);
-    NoteInstalledZip(z.zip, titleId, mediaId, z.folder);
+    NoteInstalledZip(z.zip, titleId, mediaId, z.folder, content);
     LeaveCriticalSection(&g_lock);
 
     CreateDirectoryA("game:\\Store", NULL); // fails harmlessly once it exists
@@ -282,6 +315,10 @@ bool GameZipInstalledPath(const char *zipName, char *out, size_t outSize)
         const InstalledZip &z = g_installed[i];
         if (strcmp(z.zip, zipName) != 0)
             continue;
+        // A content disc's packages are add-ons for the game: no game to
+        // start, and nothing a new version of it should take away.
+        if (z.content)
+            break;
         found = true;
         if (z.folder[0] != '\0')
         {
@@ -423,6 +460,16 @@ static void RemoveReplacedVersion(const GameRequest &req, const char *keep)
                 {
                     dprintf("[game] replaced: removing the folder %s\n", path);
                     RemoveFolder(path);
+                    // A disc folder's game folder goes with its last disc -
+                    // RemoveDirectory takes only an empty one.
+                    const char *slash = strrchr(path, '\\');
+                    if (slash != NULL && _strnicmp(slash + 1, "Disc", 4) == 0)
+                    {
+                        char parent[600];
+                        _snprintf(parent, sizeof(parent), "%.*s", (int)(slash - path), path);
+                        parent[sizeof(parent) - 1] = '\0';
+                        RemoveDirectoryA(parent);
+                    }
                 }
             }
             else
@@ -2421,8 +2468,64 @@ void RemoveFolderTree(const char *dir)
     RemoveFolder(dir);
 }
 
-// One folder of InstallCompilationPackages' walk, and the ones in it.
-static int MovePackagesIn(const char *dir, const char *gamesPath, int depth)
+// Renamed into place, or copied there and the original deleted when it's on
+// another drive.
+static bool MoveOrCopyFile(const char *from, const char *to)
+{
+    if (MoveFileA(from, to))
+        return true;
+    const DWORD moveError = GetLastError();
+    if (CopyFileA(from, to, TRUE))
+    {
+        DeleteFileA(from);
+        return true;
+    }
+    dprintf("[game] couldn't move %s to %s (error %lu, then %lu copying)\n", from, to, moveError, GetLastError());
+    DeleteFileA(to); // what a failed copy left
+    return false;
+}
+
+// An SVOD package's data folder - its Data0000... files, one level - copied
+// to another drive.
+static bool CopyDataFolder(const char *from, const char *to)
+{
+    if (!CreateDirectoryA(to, NULL) && GetLastError() != ERROR_ALREADY_EXISTS)
+        return false;
+    char pattern[640];
+    _snprintf(pattern, sizeof(pattern), "%s\\*", from);
+    pattern[sizeof(pattern) - 1] = '\0';
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pattern, &fd);
+    if (h == INVALID_HANDLE_VALUE)
+        return true;
+    bool ok = true;
+    do
+    {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+            continue;
+        char a[640], b[640];
+        _snprintf(a, sizeof(a), "%s\\%s", from, fd.cFileName);
+        a[sizeof(a) - 1] = '\0';
+        _snprintf(b, sizeof(b), "%s\\%s", to, fd.cFileName);
+        b[sizeof(b) - 1] = '\0';
+        ok = MoveOrCopyFile(a, b);
+    } while (ok && FindNextFileA(h, &fd));
+    FindClose(h);
+    return ok;
+}
+
+// What MovePackagesIn takes, and where to.
+struct PackageMove
+{
+    bool arcadeOnly;              // a compilation disc: its Arcade games, not its demos and videos
+    unsigned long fallbackTitleId; // for a package whose header names no game
+    char firstPath[160];          // the first package now in place, for the install note
+};
+
+// One folder of a disc's walk for packages, and the ones in it: each moved
+// to <gamesPath>\<title ID>\<content type> as its own header says - where
+// the console looks for it, whatever folder the disc kept it in.
+static int MovePackagesIn(const char *dir, const char *gamesPath, int depth, PackageMove &move)
 {
     if (depth > 12)
         return 0;
@@ -2446,7 +2549,7 @@ static int MovePackagesIn(const char *dir, const char *gamesPath, int depth)
 
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
         {
-            const int more = MovePackagesIn(path, gamesPath, depth + 1);
+            const int more = MovePackagesIn(path, gamesPath, depth + 1, move);
             if (more < 0) { moved = -1; break; }
             moved += more;
             continue;
@@ -2459,14 +2562,31 @@ static int MovePackagesIn(const char *dir, const char *gamesPath, int depth)
         StfsTitleInfo info;
         if (!StfsReadTitleInfo(path, &info))
             continue;
-        const unsigned long titleId = info.titleId, contentType = info.contentType;
-        dprintf("[game] compilation package %s: title %08lX, type %08lX, \"%s\"\n", fd.cFileName, titleId,
-                contentType, info.displayName);
+        unsigned long titleId = info.titleId, contentType = info.contentType;
+        dprintf("[game] disc package %s: title %08lX, type %08lX, \"%s\"\n", fd.cFileName, titleId, contentType,
+                info.displayName);
         StfsFreeTitleInfo(&info);
-        // The Arcade games only. The discs carry extras too - retail
-        // demos (Viva Pinata, Surf's Up) and videos - left behind.
-        if (titleId == 0 || contentType != 0x000D0000UL)
-            continue;
+        if (move.arcadeOnly)
+        {
+            // The Arcade games only. The discs carry extras too - retail
+            // demos (Viva Pinata, Surf's Up) and videos - left behind.
+            if (titleId == 0 || contentType != 0x000D0000UL)
+                continue;
+        }
+        else
+        {
+            // The stock DLC installer keeps its packages in FFED2000 then
+            // FFFFFFFF, Batman: Arkham Origins in its own ID then FFFFFFFF -
+            // the headers have the real ones, but a header without them goes
+            // where ConsoleMods' list puts every one of these: the game's
+            // add-ons.
+            if (titleId == 0 || titleId == 0xFFFFFFFFUL || titleId == 0xFFED2000UL)
+                titleId = move.fallbackTitleId;
+            if (contentType == 0 || contentType == 0xFFFFFFFFUL)
+                contentType = 0x00000002UL;
+            if (titleId == 0)
+                continue;
+        }
 
         char titleDir[600], typeDir[600], target[600];
         _snprintf(titleDir, sizeof(titleDir), "%s\\%08lX", gamesPath, titleId);
@@ -2481,13 +2601,15 @@ static int MovePackagesIn(const char *dir, const char *gamesPath, int depth)
         {
             dprintf("[game] %s is installed already - leaving it\n", target);
             moved++; // there all the same
+            if (move.firstPath[0] == '\0' && strlen(target) < sizeof(move.firstPath))
+                strcpy(move.firstPath, target);
             continue;
         }
-        // The games folder and the staging folder are on the same drive, so
-        // this is a rename.
-        if (!MoveFileA(path, target))
+        // A rename when the staging folder is on the same drive - always for
+        // the games folder; the add-ons drive can be another, and then it's
+        // a copy.
+        if (!MoveOrCopyFile(path, target))
         {
-            dprintf("[game] couldn't move %s to %s (error %lu)\n", path, target, GetLastError());
             moved = -1;
             break;
         }
@@ -2497,9 +2619,14 @@ static int MovePackagesIn(const char *dir, const char *gamesPath, int depth)
         dataFrom[sizeof(dataFrom) - 1] = '\0';
         _snprintf(dataTo, sizeof(dataTo), "%s.data", target);
         dataTo[sizeof(dataTo) - 1] = '\0';
-        if (PathExists(dataFrom))
-            MoveFileA(dataFrom, dataTo);
+        if (PathExists(dataFrom) && !MoveFileA(dataFrom, dataTo) && !CopyDataFolder(dataFrom, dataTo))
+        {
+            moved = -1;
+            break;
+        }
         moved++;
+        if (move.firstPath[0] == '\0' && strlen(target) < sizeof(move.firstPath))
+            strcpy(move.firstPath, target);
     } while (FindNextFileA(h, &fd));
     FindClose(h);
     return moved;
@@ -2508,7 +2635,10 @@ static int MovePackagesIn(const char *dir, const char *gamesPath, int depth)
 int InstallCompilationPackages(const char *extractedDir, const char *gamesPath)
 {
     CreateDirectoryA(gamesPath, NULL);
-    const int moved = MovePackagesIn(extractedDir, gamesPath, 0);
+    PackageMove move;
+    memset(&move, 0, sizeof(move));
+    move.arcadeOnly = true;
+    const int moved = MovePackagesIn(extractedDir, gamesPath, 0, move);
     dprintf("[game] compilation: %d package%s moved into %s\n", moved, moved == 1 ? "" : "s", gamesPath);
     return moved;
 }
@@ -2522,10 +2652,55 @@ void DiscExtractDir(const char *gamesPath, char *out, size_t outSize)
     out[outSize - 1] = '\0';
 }
 
+bool MoveDiscIntoFolderGames(const char *gamesPath, const char *gameName, int discNumber, int discCount,
+                             const char *fromDir, char *target, size_t targetSize)
+{
+    if (discCount <= 1 || discNumber < 1)
+        return MoveIntoFolderGames(gamesPath, gameName, fromDir, target, targetSize);
+
+    // <Games>\<name>\Disc<N>, the layout DashLaunch's autoswap and the
+    // library's scan both know (ConsoleMods: "rename the folder for each disc
+    // as Disc1, Disc2"). The game's folder is the first of "<name>",
+    // "<name> (2)"... that isn't another game and hasn't this disc yet, so
+    // the discs of one install end up together, and a second copy of the
+    // game (another version) in a folder of its own.
+    char root[64], name[48];
+    FolderGamesRoot(gamesPath, root, sizeof(root));
+    CreateDirectoryA(root, NULL);
+    FolderNameFor(gameName, name, sizeof(name));
+    for (int n = 1; n < 100; ++n)
+    {
+        char parent[120];
+        if (n == 1)
+            _snprintf(parent, sizeof(parent), "%s\\%s", root, name);
+        else
+            _snprintf(parent, sizeof(parent), "%s\\%.38s (%d)", root, name, n);
+        parent[sizeof(parent) - 1] = '\0';
+        char probe[160];
+        _snprintf(probe, sizeof(probe), "%s\\default.xex", parent);
+        probe[sizeof(probe) - 1] = '\0';
+        if (PathExists(probe))
+            continue; // a game of its own, not discs
+        _snprintf(target, targetSize, "%s\\Disc%d", parent, discNumber);
+        target[targetSize - 1] = '\0';
+        if (PathExists(target))
+            continue;
+        CreateDirectoryA(parent, NULL);
+        if (!MoveFileA(fromDir, target))
+        {
+            dprintf("[game] couldn't move %s to %s (error %lu)\n", fromDir, target, GetLastError());
+            return false;
+        }
+        return true;
+    }
+    return false;
+}
+
 // imageDir holds the game's files; they become <drive>:\Games\<name>, beside
-// any game of the same name already there rather than over it.
+// any game of the same name already there rather than over it - or, for one
+// disc of several, <drive>:\Games\<name>\Disc<N>.
 static void FinishFolderGame(GameJob *job, const char *gamesPath, const char *dir, const char *imageDir,
-                             unsigned long titleId, unsigned long mediaId)
+                             unsigned long titleId, unsigned long mediaId, int discNumber = 0, int discCount = 0)
 {
     const GameRequest &req = job->request;
 
@@ -2541,7 +2716,7 @@ static void FinishFolderGame(GameJob *job, const char *gamesPath, const char *di
     }
 
     char target[160];
-    if (!MoveIntoFolderGames(gamesPath, req.name, imageDir, target, sizeof(target)))
+    if (!MoveDiscIntoFolderGames(gamesPath, req.name, discNumber, discCount, imageDir, target, sizeof(target)))
     {
         EndStaging(dir, false);
         FinishLocked(job, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_WRITE_THE_GAME),
@@ -2660,7 +2835,8 @@ static void InstallDiscAsFolder(GameJob *job, GodSource *image, const GodImageIn
 
     if (result == GOD_OK)
     {
-        FinishFolderGame(job, gamesPath, dir, filesDir, info.title.titleId, info.title.mediaId);
+        FinishFolderGame(job, gamesPath, dir, filesDir, info.title.titleId, info.title.mediaId,
+                         info.title.discNumber, info.title.discCount);
         return;
     }
 
@@ -2674,6 +2850,353 @@ static void InstallDiscAsFolder(GameJob *job, GodSource *image, const GodImageIn
                      Tr(STR_CHECK_THE_DRIVE_THE_GAMES), true);
     else
         FinishLocked(job, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_INSTALL), GodResultText(result), true);
+}
+
+// Where Arcade, DLC and updates go (Settings > Where new things go): a
+// drive's Content\0000000000000000. Empty until main sets it - the games
+// folder then.
+static char g_contentPath[160] = "";
+
+void SetGameInstallerContentPath(const char *contentBasePath)
+{
+    _snprintf(g_contentPath, sizeof(g_contentPath), "%s", contentBasePath != NULL ? contentBasePath : "");
+    g_contentPath[sizeof(g_contentPath) - 1] = '\0';
+}
+
+int InstallContentDiscPackages(const char *extractedDir, const char *gamesPath, unsigned long fallbackTitleId,
+                               char *firstPath, size_t firstPathSize)
+{
+    const char *root = g_contentPath[0] != '\0' ? g_contentPath : gamesPath;
+    CreateDirectoryA(root, NULL);
+    PackageMove move;
+    memset(&move, 0, sizeof(move));
+    move.arcadeOnly = false;
+    move.fallbackTitleId = fallbackTitleId;
+    const int packages = MovePackagesIn(extractedDir, root, 0, move);
+    dprintf("[game] content disc: %d package%s into %s\n", packages, packages == 1 ? "" : "s", root);
+    if (firstPath != NULL && firstPathSize > 0)
+    {
+        _snprintf(firstPath, firstPathSize, "%s", move.firstPath);
+        firstPath[firstPathSize - 1] = '\0';
+    }
+    return packages;
+}
+
+// A content disc (GodIsContentDisc): only its content folder copied out, and
+// each package in it moved to where the console looks for it. No game
+// package - the disc's default.xex only copies these. Noted as a "+" line,
+// by its first package.
+static void InstallContentDisc(GameJob *job, GodSource *image, const GodImageInfo &info, const char *gamesPath,
+                               const char *dir, bool keepOnStop)
+{
+    const GameRequest &req = job->request;
+    char filesDir[340];
+    _snprintf(filesDir, sizeof(filesDir), "%s\\files", dir);
+    filesDir[sizeof(filesDir) - 1] = '\0';
+    RemoveFolder(filesDir); // what a stopped extract left
+    if (!CreateDirectoryA(filesDir, NULL))
+    {
+        EndStaging(dir, keepOnStop);
+        FinishLocked(job, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_WRITE_THE_GAME),
+                     Tr(STR_CHECK_THE_DRIVE_THE_GAMES), true);
+        return;
+    }
+
+    ConvertProgress progress;
+    progress.job = job;
+    progress.started = GetTickCount();
+    SetPhase(job, GAME_STEP_INSTALLING, Tr(STR_INSTALLING), 0, info.contentBytes, 0);
+
+    GodTimings timings;
+    memset(&timings, 0, sizeof(timings));
+    GodResult result;
+    {
+        ReadAheadSource ahead(image, 1024 * 1024, 8);
+        result = GodExtract(&ahead, info, filesDir, ConvertProgressFn, &progress, &timings, "content");
+    }
+    DWORD seconds = (GetTickCount() - progress.started) / 1000;
+    dprintf("[game] content extract %s after %lu:%02lu - waiting for data %.0fs, writing %.0fs\n",
+            GodResultText(result), (unsigned long)(seconds / 60), (unsigned long)(seconds % 60),
+            timings.readMs / 1000.0, timings.writeMs / 1000.0);
+
+    if (result != GOD_OK)
+    {
+        RemoveFolder(filesDir);
+        EndStaging(dir, keepOnStop && (result == GOD_WRITE_FAILED ||
+                                       (result == GOD_CANCELLED && (ClosingDown() || Paused(job)))));
+        if (result == GOD_CANCELLED)
+            FinishLocked(job, QUEUE_OUTCOME_CANCELLED, Tr(STR_STOPPED), Tr(STR_NOTHING_WAS_INSTALLED), false);
+        else if (result == GOD_WRITE_FAILED)
+            FinishLocked(job, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_WRITE_THE_GAME),
+                         Tr(STR_CHECK_THE_DRIVE_THE_GAMES), true);
+        else
+            FinishLocked(job, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_INSTALL), GodResultText(result), true);
+        return;
+    }
+
+    char firstPath[160] = "";
+    // The game the packages are for: the first one's header says, where the
+    // disc's own default.xex is the stock installer's FFED2000.
+    const unsigned long fallback = info.contentTitleId != 0 ? info.contentTitleId
+                                   : req.titleId != 0       ? req.titleId
+                                                            : info.title.titleId;
+    const int packages = InstallContentDiscPackages(filesDir, gamesPath, fallback, firstPath, sizeof(firstPath));
+    RemoveFolder(filesDir);
+    EndStaging(dir, false);
+
+    if (packages < 0)
+    {
+        FinishLocked(job, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_WRITE_THE_GAME), Tr(STR_CHECK_THE_DRIVE_THE_GAMES),
+                     true);
+        return;
+    }
+    if (packages == 0 || firstPath[0] == '\0')
+    {
+        FinishLocked(job, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_INSTALL), Tr(STR_NO_ADD_ONS_ON_DISC), true);
+        return;
+    }
+
+    RecordInstalledZip(req.zipName, info.title.titleId, info.title.mediaId, firstPath, true);
+    char detail[160], count[16];
+    _snprintf(count, sizeof(count), "%d", packages);
+    count[sizeof(count) - 1] = '\0';
+    TrFormat(detail, sizeof(detail), packages == 1 ? STR_ADD_ONS_INSTALLED_ONE : STR_ADD_ONS_INSTALLED, count);
+    detail[sizeof(detail) - 1] = '\0';
+    FinishLocked(job, QUEUE_OUTCOME_INSTALLED, Tr(STR_INSTALLED), detail, true);
+}
+
+// ---------------------------------------------------------------------------
+// Games whose install disc has to be merged into the play disc
+// ---------------------------------------------------------------------------
+//
+// Watch_Dogs' install disc has no packages, only the files its installer
+// signs on the fly into an HDD install - which the play disc, started from a
+// Games on Demand package, can't read ("This disc is unreadable", 2026-12-05).
+// What works (ConsoleMods, "Installation Disc"): one folder game - the play
+// disc's files, plus what's in the install disc's installation1 and
+// installation2 folders, at its top - started through game.xex.
+
+struct MergedDiscGame
+{
+    unsigned long titleId;
+    const char *installFolders; // on the install disc, "a|b": their contents go to the folder's top
+    const char *launchName;     // what starts it, in place of default.xex
+};
+
+static const MergedDiscGame kMergedDiscGames[] = {
+    { 0x555308B7, "installation1|installation2", "game.xex" }, // Watch_Dogs
+};
+
+static const MergedDiscGame *MergedDiscGameFor(unsigned long titleId)
+{
+    for (size_t i = 0; i < sizeof(kMergedDiscGames) / sizeof(kMergedDiscGames[0]); ++i)
+        if (kMergedDiscGames[i].titleId == titleId)
+            return &kMergedDiscGames[i];
+    return NULL;
+}
+
+const char *FolderGameLaunchName(unsigned long titleId)
+{
+    const MergedDiscGame *game = MergedDiscGameFor(titleId);
+    return game != NULL ? game->launchName : NULL;
+}
+
+// Everything in fromDir moved into toDir, folders merged; a file toDir has
+// already is kept (the discs' copies are the same). False if one couldn't
+// be moved.
+static bool MergeFolderInto(const char *fromDir, const char *toDir, int depth)
+{
+    if (depth > 12)
+        return false;
+    if (!CreateDirectoryA(toDir, NULL) && GetLastError() != ERROR_ALREADY_EXISTS)
+    {
+        dprintf("[game] couldn't make %s (error %lu)\n", toDir, GetLastError());
+        return false;
+    }
+    char pattern[600];
+    _snprintf(pattern, sizeof(pattern), "%s\\*", fromDir);
+    pattern[sizeof(pattern) - 1] = '\0';
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pattern, &fd);
+    if (h == INVALID_HANDLE_VALUE)
+        return true;
+    bool ok = true;
+    do
+    {
+        if (strcmp(fd.cFileName, ".") == 0 || strcmp(fd.cFileName, "..") == 0)
+            continue;
+        char from[600], to[600];
+        _snprintf(from, sizeof(from), "%s\\%s", fromDir, fd.cFileName);
+        from[sizeof(from) - 1] = '\0';
+        _snprintf(to, sizeof(to), "%s\\%s", toDir, fd.cFileName);
+        to[sizeof(to) - 1] = '\0';
+        const bool isDir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        if (!PathExists(to))
+        {
+            if (!MoveFileA(from, to))
+            {
+                dprintf("[game] couldn't move %s to %s (error %lu)\n", from, to, GetLastError());
+                ok = false;
+            }
+        }
+        else if (isDir)
+            ok = MergeFolderInto(from, to, depth + 1);
+        else
+            dprintf("[game] %s is there already - kept\n", to);
+    } while (ok && FindNextFileA(h, &fd));
+    FindClose(h);
+    return ok;
+}
+
+// The first file in dir, as a path under target - what stands for the
+// install disc in its note.
+static bool FirstFileIn(const char *dir, const char *target, char *out, size_t outSize)
+{
+    char pattern[600];
+    _snprintf(pattern, sizeof(pattern), "%s\\*", dir);
+    pattern[sizeof(pattern) - 1] = '\0';
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pattern, &fd);
+    if (h == INVALID_HANDLE_VALUE)
+        return false;
+    bool found = false;
+    do
+    {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+        {
+            _snprintf(out, outSize, "%s\\%s", target, fd.cFileName);
+            out[outSize - 1] = '\0';
+            found = strlen(out) + 1 < outSize;
+        }
+    } while (!found && FindNextFileA(h, &fd));
+    FindClose(h);
+    return found;
+}
+
+// One disc of a merged game. Its install folders are copied out first: a
+// disc that has them is the install disc, and only their contents go in.
+// Otherwise it's the play disc, copied out whole. Either way into
+// <Games>\<name>, so the discs can come in either order.
+static void InstallMergedDisc(GameJob *job, GodSource *image, const GodImageInfo &info, const char *gamesPath,
+                              const char *dir, bool keepOnStop, const MergedDiscGame &game)
+{
+    const GameRequest &req = job->request;
+    char filesDir[340];
+    _snprintf(filesDir, sizeof(filesDir), "%s\\files", dir);
+    filesDir[sizeof(filesDir) - 1] = '\0';
+    RemoveFolder(filesDir); // what a stopped extract left
+    if (!CreateDirectoryA(filesDir, NULL))
+    {
+        EndStaging(dir, keepOnStop);
+        FinishLocked(job, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_WRITE_THE_GAME),
+                     Tr(STR_CHECK_THE_DRIVE_THE_GAMES), true);
+        return;
+    }
+
+    ConvertProgress progress;
+    progress.job = job;
+    progress.started = GetTickCount();
+    SetPhase(job, GAME_STEP_INSTALLING, Tr(STR_INSTALLING), 0, info.usedSize, 0);
+
+    GodTimings timings;
+    memset(&timings, 0, sizeof(timings));
+    GodResult result;
+    {
+        ReadAheadSource ahead(image, 1024 * 1024, 8);
+        result = GodExtract(&ahead, info, filesDir, ConvertProgressFn, &progress, &timings, game.installFolders);
+    }
+
+    // Which disc: the install disc has the first of its folders.
+    char firstFolder[48];
+    _snprintf(firstFolder, sizeof(firstFolder), "%s", game.installFolders);
+    firstFolder[sizeof(firstFolder) - 1] = '\0';
+    char *bar = strchr(firstFolder, '|');
+    if (bar != NULL)
+        *bar = '\0';
+    char probe[400];
+    _snprintf(probe, sizeof(probe), "%s\\%s", filesDir, firstFolder);
+    probe[sizeof(probe) - 1] = '\0';
+    const bool installDisc = (result == GOD_OK && PathExists(probe));
+
+    if (result == GOD_OK && !installDisc)
+    {
+        // The play disc: the whole of it.
+        dprintf("[game] %s: the play disc - copying it out whole\n", req.name);
+        RemoveFolder(filesDir);
+        CreateDirectoryA(filesDir, NULL);
+        ReadAheadSource ahead(image, 1024 * 1024, 8);
+        result = GodExtract(&ahead, info, filesDir, ConvertProgressFn, &progress, &timings);
+    }
+    DWORD seconds = (GetTickCount() - progress.started) / 1000;
+    dprintf("[game] merged-disc extract %s after %lu:%02lu (%s disc)\n", GodResultText(result),
+            (unsigned long)(seconds / 60), (unsigned long)(seconds % 60), installDisc ? "install" : "play");
+
+    if (result != GOD_OK)
+    {
+        RemoveFolder(filesDir);
+        EndStaging(dir, keepOnStop && (result == GOD_WRITE_FAILED ||
+                                       (result == GOD_CANCELLED && (ClosingDown() || Paused(job)))));
+        if (result == GOD_CANCELLED)
+            FinishLocked(job, QUEUE_OUTCOME_CANCELLED, Tr(STR_STOPPED), Tr(STR_NOTHING_WAS_INSTALLED), false);
+        else if (result == GOD_WRITE_FAILED)
+            FinishLocked(job, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_WRITE_THE_GAME),
+                         Tr(STR_CHECK_THE_DRIVE_THE_GAMES), true);
+        else
+            FinishLocked(job, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_INSTALL), GodResultText(result), true);
+        return;
+    }
+
+    // Where both discs go: the same folder every time, not one beside it.
+    char root[64], name[48], target[160];
+    FolderGamesRoot(gamesPath, root, sizeof(root));
+    CreateDirectoryA(root, NULL);
+    FolderNameFor(req.name, name, sizeof(name));
+    _snprintf(target, sizeof(target), "%s\\%s", root, name);
+    target[sizeof(target) - 1] = '\0';
+
+    bool ok = true;
+    char notePath[160] = "";
+    if (installDisc)
+    {
+        // Each install folder's contents, to the top of the game's folder.
+        for (const char *folder = game.installFolders; ok && *folder != '\0';)
+        {
+            const char *next = strchr(folder, '|');
+            const size_t len = next != NULL ? (size_t)(next - folder) : strlen(folder);
+            char from[400];
+            _snprintf(from, sizeof(from), "%s\\%.*s", filesDir, (int)len, folder);
+            from[sizeof(from) - 1] = '\0';
+            if (PathExists(from))
+            {
+                if (notePath[0] == '\0')
+                    FirstFileIn(from, target, notePath, sizeof(notePath));
+                ok = MergeFolderInto(from, target, 0);
+            }
+            folder = next != NULL ? next + 1 : folder + len;
+        }
+    }
+    else
+        ok = MergeFolderInto(filesDir, target, 0);
+
+    RemoveFolder(filesDir);
+    EndStaging(dir, false);
+    if (!ok || (installDisc && notePath[0] == '\0'))
+    {
+        FinishLocked(job, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_WRITE_THE_GAME), Tr(STR_CHECK_THE_DRIVE_THE_GAMES),
+                     true);
+        return;
+    }
+    dprintf("[game] %s: %s disc merged into %s\n", req.name, installDisc ? "install" : "play", target);
+
+    // The install disc's note stands on one of its files, as it brings no
+    // default.xex; the play disc's is the folder game's.
+    if (installDisc)
+        RecordInstalledZip(req.zipName, info.title.titleId, info.title.mediaId, notePath, true);
+    else
+        RecordInstalledZip(req.zipName, info.title.titleId, info.title.mediaId, target);
+    if (req.replaces[0] != '\0')
+        RemoveReplacedVersion(req, target);
+    FinishLocked(job, QUEUE_OUTCOME_INSTALLED, Tr(STR_INSTALLED), Tr(STR_PLAY_IT_FROM_OMNI360_OR), true);
 }
 
 static void RunJob(GameJob *job, const char *gamesPath)
@@ -3275,8 +3798,18 @@ static void RunJob(GameJob *job, const char *gamesPath)
     // A folder game, by choice or because it's a compilation disc - never an
     // Original Xbox disc, which only runs as a package.
     const bool compilation = IsCompilationDisc(info.title.titleId);
-    const bool asFolder = InstallDiscAsFolderGame(info.title);
-    const unsigned long long installSize = asFolder ? info.usedSize : info.outputSize;
+    // A content disc - an install or DLC disc - installs its packages, not
+    // itself: its default.xex only copies them, and as a Games on Demand
+    // package it was a tile that did nothing useful.
+    const MergedDiscGame *merged = MergedDiscGameFor(info.title.titleId);
+    const bool contentDisc = !compilation && merged == NULL && GodIsContentDisc(info);
+    const bool asFolder = !contentDisc && (merged != NULL || InstallDiscAsFolderGame(info.title));
+    const unsigned long long installSize = contentDisc ? info.contentBytes
+                                           : asFolder  ? info.usedSize
+                                                       : info.outputSize;
+    dprintf("[game] files %I64u bytes, %I64u of them under content\n", info.fileBytes, info.contentBytes);
+    if (contentDisc)
+        dprintf("[game] a content disc - installing its packages\n");
     if (asFolder)
         dprintf("[game] installing as a folder game%s\n", compilation ? " - a compilation disc" : "");
 
@@ -3296,6 +3829,19 @@ static void RunJob(GameJob *job, const char *gamesPath)
         return;
     }
 
+    if (contentDisc)
+    {
+        InstallContentDisc(job, image, info, gamesPath, dir, !compressedRar);
+        free(points);
+        return;
+    }
+    if (merged != NULL)
+    {
+        dprintf("[game] %s: install and play discs merge into one folder game\n", req.name);
+        InstallMergedDisc(job, image, info, gamesPath, dir, !compressedRar, *merged);
+        free(points);
+        return;
+    }
     if (asFolder)
     {
         InstallDiscAsFolder(job, image, info, gamesPath, dir, !compressedRar);

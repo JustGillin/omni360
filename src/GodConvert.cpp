@@ -146,6 +146,9 @@ struct DirWalk
 
     unsigned long long usedEnd; // furthest byte any table or file reaches
     unsigned long entries;
+    unsigned long long fileBytes;
+    unsigned long long contentBytes; // under a top-level "content" folder
+    unsigned long contentTitleId;    // the first package's there, from its header
 
     bool foundXex;
     unsigned long xexSector;
@@ -206,7 +209,8 @@ static bool NameIs(const unsigned char *name, unsigned long len, const char *wan
 // and never cross a sector boundary; the rest of a sector is 0xFF. The tables
 // are really binary trees (the first two fields are child offsets), but every
 // entry of a table is in its sectors, so reading them in order finds them all.
-static GodResult WalkTable(DirWalk &w, unsigned long sector, unsigned long size, int depth, bool isRoot)
+static GodResult WalkTable(DirWalk &w, unsigned long sector, unsigned long size, int depth, bool isRoot,
+                           bool inContent = false)
 {
     if (size == 0)
         return GOD_OK;
@@ -272,7 +276,26 @@ static GodResult WalkTable(DirWalk &w, unsigned long sector, unsigned long size,
                 if (end > w.usedEnd)
                     w.usedEnd = end;
                 if (!isDirectory) // a directory's table is added as it's walked
+                {
                     AddExtent(w, (unsigned long long)entSector * SECTOR_SIZE, entSize);
+                    w.fileBytes += entSize;
+                    if (inContent)
+                        w.contentBytes += entSize;
+                    // The game a content disc is for: the stock DLC
+                    // installer's own default.xex says FFED2000, but each
+                    // package's header names its game. The first package
+                    // is enough - "CON ", "LIVE" or "PIRS", title ID at 0x360.
+                    if (inContent && w.contentTitleId == 0 && entSize >= 0xA000 &&
+                        (unsigned long long)entSector * SECTOR_SIZE + 0x364 <= w.partitionSize)
+                    {
+                        unsigned char head[0x364];
+                        if (w.source->ReadAt(w.rootOffset + (unsigned long long)entSector * SECTOR_SIZE, head,
+                                             sizeof(head)) &&
+                            (memcmp(head, "CON ", 4) == 0 || memcmp(head, "LIVE", 4) == 0 ||
+                             memcmp(head, "PIRS", 4) == 0))
+                            w.contentTitleId = ReadBE32(head + 0x360);
+                    }
+                }
             }
 
             if (isRoot && !isDirectory && NameIs(e + 14, nameLen, "default.xex"))
@@ -290,7 +313,8 @@ static GodResult WalkTable(DirWalk &w, unsigned long sector, unsigned long size,
 
             if (isDirectory)
             {
-                result = WalkTable(w, entSector, entSize, depth + 1, false);
+                result = WalkTable(w, entSector, entSize, depth + 1, false,
+                                   inContent || (isRoot && NameIs(e + 14, nameLen, "content")));
                 if (result != GOD_OK)
                     break;
             }
@@ -567,6 +591,9 @@ GodResult GodInspect(GodSource *source, GodImageInfo *outInfo)
     outInfo->imageType = type->name;
     outInfo->rootOffset = type->rootOffset;
     outInfo->usedSize = (w.usedEnd < w.partitionSize) ? w.usedEnd : w.partitionSize;
+    outInfo->fileBytes = w.fileBytes;
+    outInfo->contentBytes = w.contentBytes;
+    outInfo->contentTitleId = w.contentTitleId;
 
     outInfo->blockCount = (unsigned long)((outInfo->usedSize + BLOCK_SIZE - 1) / BLOCK_SIZE);
     outInfo->partCount = (outInfo->blockCount + BLOCKS_PER_PART - 1) / BLOCKS_PER_PART;
@@ -577,6 +604,14 @@ GodResult GodInspect(GodSource *source, GodImageInfo *outInfo)
                         + (unsigned long long)(outInfo->partCount - 1) * PART_FILE_BLOCKS * BLOCK_SIZE
                         + PartFileSize(LastPartBlocks(*outInfo));
     return GOD_OK;
+}
+
+bool GodIsContentDisc(const GodImageInfo &info)
+{
+    // Most of what's on it, and enough to matter: a play disc can carry a
+    // few small packages (avatar items, a demo) beside the game.
+    return info.title.contentType != GOD_CONTENT_XBOX_ORIGINAL && info.contentBytes >= 64ULL * 1024 * 1024 &&
+           info.contentBytes * 2 > info.fileBytes;
 }
 
 // ---------------------------------------------------------------------------
@@ -1260,8 +1295,26 @@ static bool NameFitsFatx(const std::string &path)
     }
 }
 
+// Whether path is one of the folders - "a|b" - or inside one, case aside, as
+// discs differ.
+static bool PathUnder(const std::string &path, const char *folders)
+{
+    for (const char *folder = folders; *folder != '\0';)
+    {
+        const char *bar = strchr(folder, '|');
+        const size_t len = bar != NULL ? (size_t)(bar - folder) : strlen(folder);
+        if (len > 0 && path.size() >= len && _strnicmp(path.c_str(), folder, len) == 0 &&
+            (path.size() == len || path[len] == '\\'))
+            return true;
+        if (bar == NULL)
+            break;
+        folder = bar + 1;
+    }
+    return false;
+}
+
 GodResult GodExtract(GodSource *source, const GodImageInfo &info, const char *destDir,
-                     GodProgressFn progress, void *progressContext, GodTimings *outTimings)
+                     GodProgressFn progress, void *progressContext, GodTimings *outTimings, const char *onlyUnder)
 {
     GodTimings timings;
     memset(&timings, 0, sizeof(timings));
@@ -1281,6 +1334,14 @@ GodResult GodExtract(GodSource *source, const GodImageInfo &info, const char *de
                                     ReadLE32(descriptor + 24), std::string(), 0, entries);
     if (result != GOD_OK)
         return result;
+    if (onlyUnder != NULL)
+    {
+        size_t kept = 0;
+        for (size_t i = 0; i < entries.size(); ++i)
+            if (PathUnder(entries[i].path, onlyUnder))
+                entries[kept++] = entries[i];
+        entries.resize(kept);
+    }
 
     // FATX refuses some characters a disc allows - '+' in "pegi_portugal_4+.png"
     // gave error 123 - so they become '_'. Only menu art on compilation discs
