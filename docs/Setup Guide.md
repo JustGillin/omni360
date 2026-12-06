@@ -55,7 +55,7 @@ The app works with no settings file. Everything here is set on the console in **
 
 Folders are scanned for Games on Demand, arcade games and installed packages (the `{TitleID}\{ContentType}\...` layout, even when it's kept under folders of its own like `Games\Xbox 360\Halo 3\...`), and for extracted games (a folder with a `default.xex`). Apps are folders holding `default.xex` or `default.xbe`, or just one other `.xex`, such as Aurora's `Aurora.xex`.
 
-**Scan depth** is how many folders down from a path things are looked for: 0 means the folder is a game itself, 1 means games are in folders right inside it, and so on up to 6. It's 3 unless you change it, and a row only shows it when it isn't.
+**Scan depth** is how many folders down from a path things are looked for: 0 means the folder is a game itself, 1 means games are in folders right inside it, and so on up to 6. It's 3 unless you change it, and a row only shows it when it isn't. An **Always looked in** folder that something installs to takes **A** for its scan depth too. When it's looked in for more than one kind, that's the depth for the kind that installs there (homebrew, say), and games in a Content folder they don't install to are still looked for 3 deep.
 
 **AutoScan**, beside **Scan now**, reads your folders again each time Omni360 starts. Turn it off and Omni360 starts with the list from last time, which is quicker for big libraries; **Scan now** finds anything new. While a scan runs, the line under the clock shows how far it's got, and a message says what it found when it's done.
 

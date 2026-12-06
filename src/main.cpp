@@ -3008,7 +3008,8 @@ struct LibraryFolderRow
     unsigned installs;   // bit per FolderKind: the kinds that install here
     bool exists;
     int counts[FOLDER_KIND_COUNT]; // found there at the last scan, per kind; -1 still going; FOLDER_COUNT_NONE
-    int depth;           // its scan depth
+    int depths[FOLDER_KIND_COUNT]; // its scan depth for each kind it's looked in for; -1 for the rest
+    int depth;           // its scan depth for the kind A changes it for - RowDepthKind
 };
 
 #define MAX_FOLDER_ROWS (MAX_LIBRARY_FOLDERS + SHELF_COUNT * MAX_SHELF_PATHS)
@@ -3046,7 +3047,10 @@ static void AddFolderRow(const char *path, FolderKind kind, bool always, bool in
         row.content = IsContentFolderPath(row.path);
         row.exists = FolderExistsRecently(row.path);
         for (int k = 0; k < FOLDER_KIND_COUNT; ++k)
+        {
             row.counts[k] = FOLDER_COUNT_NONE;
+            row.depths[k] = -1;
+        }
         row.depth = depth;
     }
     LibraryFolderRow &row = g_folderRows[i];
@@ -3055,7 +3059,18 @@ static void AddFolderRow(const char *path, FolderKind kind, bool always, bool in
     if (installs)
         row.installs |= 1u << kind;
     row.counts[kind] = found;
+    if (row.depths[kind] < 0)
+        row.depths[kind] = depth;
 }
+
+// The row's scan depth for kind - the first kind's where it isn't looked in
+// for that one.
+static int RowKindDepth(const LibraryFolderRow &row, FolderKind kind)
+{
+    return row.depths[kind] >= 0 ? row.depths[kind] : row.depth;
+}
+
+static FolderKind RowDepthKind(const LibraryFolderRow &row);
 
 // "Hdd1 · Content folder" for "Hdd1:\Content\0000000000000000"; other
 // folders as they are.
@@ -3106,6 +3121,11 @@ static void FindLibraryFolders(const Library &lib)
             AddFolderRow(shelf.paths[p], kind, p == shelf.installIndex, p == shelf.installIndex,
                          g_shelvesRead && !g_shelfPathsNewer ? shelf.found[p] : -1, shelf.depths[p]);
     }
+    // A folder looked in for several kinds shows the depth A changes: a
+    // Content folder that homebrew installs to is games' at 3 too, and
+    // showed that after homebrew's was set to 6. Issue #48.
+    for (int i = 0; i < g_folderRowCount; ++i)
+        g_folderRows[i].depth = RowKindDepth(g_folderRows[i], RowDepthKind(g_folderRows[i]));
     if (g_folderRowCount > 1)
         qsort(g_folderRows, g_folderRowCount, sizeof(LibraryFolderRow), CompareFolderRows);
 }
@@ -5713,7 +5733,7 @@ static void FolderRowMenu(int index, Library &lib, const char *gamesPath, Settin
     }
 
     char depthLabel[64];
-    TrFormat(depthLabel, sizeof(depthLabel), STR_SCAN_DEPTH_VALUE, TrNum(row.depth));
+    TrFormat(depthLabel, sizeof(depthLabel), STR_SCAN_DEPTH_VALUE, TrNum(RowKindDepth(row, ShownFolderKind(row))));
     depthLabel[sizeof(depthLabel) - 1] = '\0';
     enum { MENU_DEPTH, MENU_CHANGE, MENU_REMOVE };
     const char *labels[3];
@@ -5734,7 +5754,7 @@ static void FolderRowMenu(int index, Library &lib, const char *gamesPath, Settin
     {
         LibraryFolderRow current;
         if (CurrentFolderRow(index, gamesPath, outcome, &current))
-            SetFolderDepth(current.kind, current.path, current.depth, lib, gamesPath, outcome);
+            SetFolderDepth(current.kind, current.path, RowKindDepth(current, current.kind), lib, gamesPath, outcome);
     }
     else if (action == MENU_CHANGE)
         ReplaceFolderRow(index, lib, gamesPath, outcome);
@@ -11655,6 +11675,19 @@ static void FormatKernelVersion(char *out, size_t outSize); // with the System p
 // Storage: sizes per title per drive, read on a thread (StorageScan.h)
 // ---------------------------------------------------------------------------
 
+// What Storage knows a library game by: its title ID - DLC and updates are
+// filed under it - but a folder game without one (homebrew ports such as
+// re3 and reVC) by a key made from its folder, in HomebrewCoverKey's range,
+// so two of them aren't one title with both games in it. Issue #47.
+static unsigned long StorageKeyFor(const InstalledGame &game)
+{
+    if (game.titleId != 0 || !game.folder)
+        return game.titleId;
+    char top[512];
+    FolderGameTopFolder(game.packagePath, top, sizeof(top));
+    return HomebrewCoverKey(top);
+}
+
 // The library's folders and folder games, handed to the scan. False if one
 // is already running.
 static void FillStorageRequest(const Library &lib, const char *gamesPath, StorageScanRequest &request)
@@ -11669,7 +11702,7 @@ static void FillStorageRequest(const Library &lib, const char *gamesPath, Storag
             continue;
         // The whole game's folder, every disc of it.
         StorageFolderGame &f = request.folders[request.folderCount++];
-        f.titleId = lib.games[i].titleId;
+        f.titleId = StorageKeyFor(lib.games[i]);
         FolderGameTopFolder(lib.games[i].packagePath, f.path, sizeof(f.path));
     }
 }
@@ -11701,7 +11734,7 @@ static const char *StorageTitleName(unsigned long titleId)
 {
     for (int i = 0; g_storageNamesFrom != NULL && i < g_storageNamesFrom->count; ++i)
     {
-        if (g_storageNamesFrom->games[i].titleId == titleId)
+        if (StorageKeyFor(g_storageNamesFrom->games[i]) == titleId)
             return g_storageNamesFrom->games[i].displayName;
     }
     return LookupTitleName(titleId);
@@ -19830,6 +19863,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         return;
     // Copied out: a rename re-sorts the library under the reference.
     const unsigned long titleId = lib.games[index].titleId;
+    const unsigned long storageKey = StorageKeyFor(lib.games[index]);
     char name[256];
     _snprintf(name, sizeof(name), "%s", lib.games[index].displayName);
     name[sizeof(name) - 1] = '\0';
@@ -19968,7 +20002,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         break;
     case OPTION_MANAGE:
         // A page over this one; B comes back to it.
-        ManageGameStorage(shell, lib, gamesPath, titleId, shown);
+        ManageGameStorage(shell, lib, gamesPath, storageKey, shown);
         break;
     case OPTION_TRAINER:
     case OPTION_CHANGE_COVER:
@@ -21759,7 +21793,7 @@ static void StorageTitleNameFor(const Library &lib, unsigned long titleId, int *
     const char *name = NULL;
     for (int i = 0; i < lib.count && name == NULL; ++i)
     {
-        if (lib.games[i].titleId != titleId)
+        if (StorageKeyFor(lib.games[i]) != titleId)
             continue;
         *libraryIndex = i;
         name = (i < MAX_INSTALLED_GAMES && g_shownNames[i] != NULL) ? g_shownNames[i] : lib.games[i].displayName;
@@ -22933,7 +22967,11 @@ static void ManageGameStorage(Shell &shell, const Library &lib, const char *game
     shell.storagePartsDrive = -1;
     shell.storagePartsSelected = 0;
     shell.storagePartsScroll = 0;
-    const InstalledGame *game = LibraryGameByTitleId(lib, titleId);
+    // titleId is Storage's key for it (StorageKeyFor).
+    const InstalledGame *game = NULL;
+    for (int i = 0; i < lib.count && game == NULL; ++i)
+        if (StorageKeyFor(lib.games[i]) == titleId)
+            game = &lib.games[i];
     g_storagePartsLibrary = game != NULL ? (int)(game - lib.games) : -1;
     SetStoragePartsIndie(game);
     _snprintf(g_storagePartsName, sizeof(g_storagePartsName), "%s", name != NULL ? name : "");
