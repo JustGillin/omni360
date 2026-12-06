@@ -1,7 +1,8 @@
 # Instructions: keeping `featured.json` filled
 
 You maintain `featured.json`, in the root of this repository. It decides which
-games the Omni360 Store shows at the top of its front page. Omni360 is an
+games the Omni360 Store shows at the top of its front page (and, in a part
+you leave alone, the featured homebrew). Omni360 is an
 Xbox 360 app. Your job: plan the featured games for the next **12 weeks**,
 week by week, then check your work with the tool.
 
@@ -27,6 +28,9 @@ week by week, then check your work with the tool.
   more.
 - If two events cover the same day, the one earlier in the file wins. Avoid
   overlaps.
+- **homebrew**: the Featured row on the Store's Homebrew page. **Leave it
+  alone** when you plan the games: see
+  [Featured homebrew](#featured-homebrew) below.
 
 ## Rules (all of them are required)
 
@@ -117,3 +121,34 @@ This prints exactly what the Store will show that day.
 
 Report a short table: each week's dates, its label, and its games by name.
 Then list any big releases you found but could not feature, and why.
+
+## Featured homebrew
+
+The same file lists the homebrew shown in the **Featured** row of the Store's
+**Homebrew** page. These are added by the maintainer, **only for creators who
+have said yes to it**. Never add, remove or reorder one while planning games.
+
+```json
+"homebrew": [
+  { "name": "Tube360", "author": "revive360", "repo": "revive360/tube360",
+    "asset": "-xbox360.zip", "folder": "Tube360", "kind": "app",
+    "description": "YouTube on the Xbox 360..." }
+]
+```
+
+- **repo**: the GitHub repository, `owner/name`. Omni360 installs its
+  **latest release**, so a new version needs no change here.
+- **asset**: how the name of the release's file ends. It must match exactly
+  one `.zip` or `.7z` file with the whole app in it, in one folder or none.
+  Pick an ending that stays the same from release to release.
+- **folder**: the folder it installs as, under **Apps**, **Homebrew** or
+  **Emulators**, chosen by **kind** (`app`, `homebrew` or `emulator`). Use the
+  folder name the creator's own install steps use, so a copy someone already
+  has is shown as installed.
+- **description**: plain words about what it does and what it needs. Include
+  anything a user should know before installing: an account it needs, data
+  it sends.
+- Up to 8. The row shows them in the file's order.
+
+Check with `python tools/featured.py check --releases`, which asks GitHub for
+each one's latest release and prints the file it would install.

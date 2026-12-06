@@ -772,6 +772,51 @@ static void HomebrewStagingPath(const char *kindFolder, const char *url, char *o
     out[outSize - 1] = '\0';
 }
 
+// Where a URL leads. A featured homebrew's file is a GitHub Release's, which
+// github.com sends on by a redirect to where it's kept - a signed address
+// good for a few minutes, so it's asked for on every run, a resume included,
+// and never kept. Anything else is fetched as it is. The client hands a
+// redirect's Location back rather than following it (downloadFile.h).
+// Returns 200 with out set, or the status to report.
+static int FollowRedirects(const char *url, char *out, size_t outSize)
+{
+    _snprintf(out, outSize, "%s", url);
+    out[outSize - 1] = '\0';
+    if (_strnicmp(url, "https://github.com/", 19) != 0)
+        return 200;
+
+    const unsigned long long capacity = 8 * 1024; // GitHub's are about 950 characters
+    char *buffer = (char *)malloc((size_t)capacity + 1);
+    if (buffer == NULL)
+        return -1;
+    buffer[capacity] = '\0';
+    int result = -1;
+    for (int hop = 0; hop < 5; ++hop)
+    {
+        unsigned long long len = capacity;
+        const int status = httpRequestHTTPS(out, HTTP_GET, NULL, "", "", buffer, &len, false, NULL, 0, dprintf);
+        if (status != 301 && status != 302 && status != 303 && status != 307 && status != 308)
+        {
+            // github.com answering for itself: a 404 for a release since
+            // taken down, say. (A file small enough to fit is fetched again,
+            // to the drive.)
+            result = status;
+            break;
+        }
+        if (_strnicmp(buffer, "https://", 8) != 0 || strlen(buffer) >= outSize)
+            break; // only ever on to another HTTPS address
+        _snprintf(out, outSize, "%s", buffer);
+        out[outSize - 1] = '\0';
+        if (_strnicmp(out, "https://github.com/", 19) != 0)
+        {
+            result = 200; // where it's kept
+            break;
+        }
+    }
+    free(buffer);
+    return result;
+}
+
 // Each archive downloaded beside where it's going, unpacked, and deleted.
 //
 // A download that stops part way is kept, and the next run of the job asks
@@ -785,6 +830,7 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
 {
     const HomebrewJobSpec &hb = job.homebrew;
     char archive[600], dest[600];
+    static char fetchUrl[2048]; // where it's fetched from: a GitHub file's signed address runs to ~950 characters
     _snprintf(dest, sizeof(dest), "%s\\%s", hb.kindFolder, hb.folder);
     dest[sizeof(dest) - 1] = '\0';
     CreateDirectoryA(hb.kindFolder, NULL); // the first install of its kind; already there is fine
@@ -831,7 +877,7 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
             remove(archive);
             status = HttpDownloadPlain(url, archive, WorkerDownloadProgress);
         }
-        else
+        else if ((status = FollowRedirects(url, fetchUrl, sizeof(fetchUrl))) == 200)
         {
             const unsigned long long staged = FileSizeOf(archive);
             char range[64];
@@ -845,7 +891,7 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
             }
 
             g_progressBase = staged; // so the bar carries on rather than restarting
-            status = httpRequestHTTPS(url, HTTP_GET, NULL, staged > 0 ? range : NULL, archive, NULL, NULL, true,
+            status = httpRequestHTTPS(fetchUrl, HTTP_GET, NULL, staged > 0 ? range : NULL, archive, NULL, NULL, true,
                                       NULL, 0, dprintf, 0, WorkerDownloadProgress, staged > 0);
             g_progressBase = 0;
 
@@ -866,7 +912,7 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
                 dprintf("[homebrew] couldn't carry on (status %d) - fetching %s from the start\n", status,
                         UrlFileName(url));
                 remove(archive);
-                status = httpRequestHTTPS(url, HTTP_GET, NULL, NULL, archive, NULL, NULL, true, NULL, 0, dprintf, 0,
+                status = httpRequestHTTPS(fetchUrl, HTTP_GET, NULL, NULL, archive, NULL, NULL, true, NULL, 0, dprintf, 0,
                                           WorkerDownloadProgress);
             }
         }
@@ -889,7 +935,7 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
                 SetResult(result, QUEUE_OUTCOME_CANCELLED, Tr(STR_CANCELLED),
                           i == 0 ? Tr(STR_NOTHING_WAS_INSTALLED) : Tr(STR_ITS_FIRST_PARTS_ARE_INSTALLED));
             }
-            else if (status == 403 && hb.mirror[0] == '\0')
+            else if (status == 403 && hb.mirror[0] == '\0' && strstr(url, "consolemods.org") != NULL)
             {
                 // Omni360 is allowed through the bot protection by its user
                 // agent, so a 403 now means that arrangement has lapsed

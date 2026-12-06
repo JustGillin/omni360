@@ -6,6 +6,7 @@ DESCRIPTION : The Store's featured games, from featured.json in the
 */
 
 #include "Featured.h"
+#include "HomebrewCatalog.h" // HomebrewKind - the featured homebrew's kinds
 #include "Strings.h" // Tr() - every string the UI shows
 #include "StoreCatalog.h" // StoreGameByTitleId: only games the Store has
 #include "ServiceCheck.h" // GetProbeNotice, when the file hasn't set one
@@ -15,6 +16,7 @@ DESCRIPTION : The Store's featured games, from featured.json in the
 
 #include <xtl.h>
 #include <stdio.h>
+#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
@@ -35,6 +37,13 @@ static bool g_lockReady = false;
 static FeaturedSet g_set;
 static unsigned long g_changes = 0;
 static char g_notice[NOTICE_MAX] = "";
+
+// The featured homebrew, and its releases once they're asked for.
+static FeaturedHomebrew g_homebrew[FEATURED_HOMEBREW_MAX];
+static int g_homebrewCount = 0;
+static unsigned long g_homebrewChanges = 0;
+static HANDLE g_fetchDone = NULL;   // set once the file's fetch is over, however it went
+static bool g_lookingUp = false;
 
 // ---------------------------------------------------------------------------
 // Dates
@@ -165,6 +174,99 @@ static void ReadNotice(const cJSON *root, const Today &today, char *out, size_t 
     dprintf("[featured] notice: %s\n", out);
 }
 
+// ---------------------------------------------------------------------------
+// The featured homebrew
+// ---------------------------------------------------------------------------
+
+// A repo's "owner/name": letters, digits, '.', '-' and '_', one '/'. It goes
+// into a URL, so nothing else.
+static bool RepoIsPlain(const char *repo)
+{
+    int slashes = 0;
+    if (repo[0] == '\0' || repo[0] == '/')
+        return false;
+    for (const char *c = repo; *c != '\0'; ++c)
+    {
+        if (*c == '/')
+            slashes++;
+        else if (!isalnum((unsigned char)*c) && *c != '.' && *c != '-' && *c != '_')
+            return false;
+    }
+    return slashes == 1 && repo[strlen(repo) - 1] != '/';
+}
+
+// A folder name: it's joined onto a path, so no separators, drive or '..'.
+static bool FolderIsPlain(const char *folder)
+{
+    return folder[0] != '\0' && folder[0] != '.' && strpbrk(folder, "\/:*?\"<>|") == NULL;
+}
+
+static void CopyString(const cJSON *item, const char *key, char *out, size_t outSize)
+{
+    const cJSON *value = cJSON_GetObjectItemCaseSensitive(item, key);
+    _snprintf(out, outSize, "%s", cJSON_IsString(value) ? value->valuestring : "");
+    out[outSize - 1] = '\0';
+}
+
+// The file's "homebrew" list - none if it has none, so taking one out of the
+// file takes it off the page. A release already found for the same repo and
+// file is kept.
+static void ReadHomebrew(const cJSON *root)
+{
+    FeaturedHomebrew list[FEATURED_HOMEBREW_MAX];
+    int count = 0;
+    const cJSON *item = NULL;
+    cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(root, "homebrew"))
+    {
+        if (count == FEATURED_HOMEBREW_MAX)
+            break;
+        FeaturedHomebrew &hb = list[count];
+        memset(&hb, 0, sizeof(hb));
+        CopyString(item, "name", hb.name, sizeof(hb.name));
+        CopyString(item, "author", hb.author, sizeof(hb.author));
+        CopyString(item, "description", hb.description, sizeof(hb.description));
+        CopyString(item, "repo", hb.repo, sizeof(hb.repo));
+        CopyString(item, "asset", hb.asset, sizeof(hb.asset));
+        CopyString(item, "folder", hb.folder, sizeof(hb.folder));
+        char kind[16];
+        CopyString(item, "kind", kind, sizeof(kind));
+        hb.kind = _stricmp(kind, "emulator") == 0   ? HOMEBREW_KIND_EMULATOR
+                  : _stricmp(kind, "homebrew") == 0 ? HOMEBREW_KIND_HOMEBREW
+                                                    : HOMEBREW_KIND_APP;
+        if (hb.name[0] == '\0' || hb.asset[0] == '\0' || !RepoIsPlain(hb.repo) || !FolderIsPlain(hb.folder))
+        {
+            dprintf("[featured] homebrew \"%s\" left out: it needs a name, repo, asset and plain folder\n", hb.name);
+            continue;
+        }
+        count++;
+    }
+
+    EnterCriticalSection(&g_lock);
+    for (int i = 0; i < count; ++i)
+    {
+        for (int j = 0; j < g_homebrewCount; ++j)
+        {
+            const FeaturedHomebrew &was = g_homebrew[j];
+            if (_stricmp(was.repo, list[i].repo) == 0 && _stricmp(was.asset, list[i].asset) == 0)
+            {
+                list[i].release = was.release;
+                memcpy(list[i].version, was.version, sizeof(was.version));
+                memcpy(list[i].published, was.published, sizeof(was.published));
+                memcpy(list[i].url, was.url, sizeof(was.url));
+                list[i].size = was.size;
+                break;
+            }
+        }
+    }
+    if (count != g_homebrewCount || memcmp(list, g_homebrew, count * sizeof(list[0])) != 0)
+    {
+        memcpy(g_homebrew, list, count * sizeof(list[0]));
+        g_homebrewCount = count;
+        g_homebrewChanges++;
+    }
+    LeaveCriticalSection(&g_lock);
+}
+
 // Today's set from the file's text: an event running today, else this week's
 // in the rotation. False if the file gives none that can be used. The
 // notice is read whatever comes of the set - the two are unrelated, and a
@@ -180,6 +282,7 @@ static bool Choose(const char *text, size_t len, const Today &today, FeaturedSet
         return false;
     }
     ReadNotice(root, today, notice, noticeSize);
+    ReadHomebrew(root);
 
     bool chosen = false;
     if (today.known)
@@ -265,7 +368,18 @@ static void QuietPrint(const char *format, ...)
         dprintf("%s", line);
 }
 
-static DWORD WINAPI FetchEntry(LPVOID)
+static DWORD WINAPI FetchOnce(LPVOID);
+
+// The fetch, then word that it's over - the homebrew's releases wait on it.
+static DWORD WINAPI FetchEntry(LPVOID param)
+{
+    const DWORD result = FetchOnce(param);
+    if (g_fetchDone != NULL)
+        SetEvent(g_fetchDone);
+    return result;
+}
+
+static DWORD WINAPI FetchOnce(LPVOID)
 {
     char *reply = (char *)malloc(FEATURED_MAX + 1);
     HttpsSession *session = HttpsSessionOpen(QuietPrint);
@@ -347,9 +461,15 @@ void StartFeatured()
     }
     Publish(set);
 
+    if (g_fetchDone == NULL)
+        g_fetchDone = CreateEvent(NULL, TRUE, FALSE, NULL);
     HANDLE thread = CreateThread(NULL, 256 * 1024, FetchEntry, NULL, CREATE_SUSPENDED, NULL);
     if (thread == NULL)
+    {
+        if (g_fetchDone != NULL)
+            SetEvent(g_fetchDone);
         return;
+    }
 #ifdef _XBOX
     XSetThreadProcessor(thread, 5); // with the update check and the art workers: one request
 #endif
@@ -394,4 +514,185 @@ void GetServiceNotice(char *out, size_t outSize)
     // nothing to say does the console's own verdict show.
     if (out[0] == '\0')
         GetProbeNotice(out, outSize);
+}
+
+// ---------------------------------------------------------------------------
+// The featured homebrew's releases
+// ---------------------------------------------------------------------------
+
+#define RELEASE_URL     "https://api.github.com/repos/%s/releases/latest"
+#define RELEASE_ACCEPT  "Accept: application/vnd.github+json\r\n"
+#define RELEASE_MAX     (256 * 1024) // a release's notes are in the reply too; Tube360's was 23 KB
+
+static bool EndsWith(const char *text, const char *end)
+{
+    const size_t n = strlen(text), m = strlen(end);
+    return m <= n && _stricmp(text + n - m, end) == 0;
+}
+
+// The latest release's file for hb from GitHub's reply: version, date,
+// address and size into *hb. FEATURED_RELEASE_FOUND or _NO_FILE.
+static int ReadRelease(const char *reply, size_t len, FeaturedHomebrew *hb)
+{
+    cJSON *root = cJSON_ParseWithLength(reply, len);
+    if (root == NULL)
+        return FEATURED_RELEASE_FAILED;
+    int result = FEATURED_RELEASE_NO_FILE;
+
+    // Only a file of this repo's own releases, on github.com.
+    char prefix[160];
+    _snprintf(prefix, sizeof(prefix), "https://github.com/%s/releases/download/", hb->repo);
+    prefix[sizeof(prefix) - 1] = '\0';
+
+    const cJSON *asset = NULL;
+    cJSON_ArrayForEach(asset, cJSON_GetObjectItemCaseSensitive(root, "assets"))
+    {
+        const cJSON *name = cJSON_GetObjectItemCaseSensitive(asset, "name");
+        const cJSON *url = cJSON_GetObjectItemCaseSensitive(asset, "browser_download_url");
+        const cJSON *size = cJSON_GetObjectItemCaseSensitive(asset, "size");
+        if (!cJSON_IsString(name) || !cJSON_IsString(url) || !EndsWith(name->valuestring, hb->asset))
+            continue;
+        if (_strnicmp(url->valuestring, prefix, strlen(prefix)) != 0 ||
+            strlen(url->valuestring) >= sizeof(hb->url))
+            continue;
+        _snprintf(hb->url, sizeof(hb->url), "%s", url->valuestring);
+        hb->url[sizeof(hb->url) - 1] = '\0';
+        hb->size = cJSON_IsNumber(size) && size->valuedouble > 0 ? (unsigned long long)size->valuedouble : 0;
+        CopyString(root, "tag_name", hb->version, sizeof(hb->version));
+        CopyString(root, "published_at", hb->published, sizeof(hb->published));
+        hb->published[10] = '\0'; // "2026-12-05T14:57:51Z": the date, less the time
+        result = FEATURED_RELEASE_FOUND;
+        break;
+    }
+    cJSON_Delete(root);
+    return result;
+}
+
+static void SetRelease(const char *repo, const char *asset, const FeaturedHomebrew *from, int release)
+{
+    EnterCriticalSection(&g_lock);
+    for (int i = 0; i < g_homebrewCount; ++i)
+    {
+        FeaturedHomebrew &hb = g_homebrew[i];
+        if (_stricmp(hb.repo, repo) != 0 || _stricmp(hb.asset, asset) != 0)
+            continue;
+        hb.release = release;
+        if (from != NULL)
+        {
+            memcpy(hb.version, from->version, sizeof(hb.version));
+            memcpy(hb.published, from->published, sizeof(hb.published));
+            memcpy(hb.url, from->url, sizeof(hb.url));
+            hb.size = from->size;
+        }
+    }
+    g_homebrewChanges++;
+    LeaveCriticalSection(&g_lock);
+}
+
+static DWORD WINAPI LookUpEntry(LPVOID)
+{
+    // The file first: a first start has no list until it's fetched.
+    if (g_fetchDone != NULL)
+        WaitForSingleObject(g_fetchDone, 30 * 1000);
+
+    FeaturedHomebrew list[FEATURED_HOMEBREW_MAX];
+    int count = 0;
+    EnterCriticalSection(&g_lock);
+    for (int i = 0; i < g_homebrewCount; ++i)
+    {
+        if (g_homebrew[i].release == FEATURED_RELEASE_FOUND || g_homebrew[i].release == FEATURED_RELEASE_NO_FILE)
+            continue;
+        g_homebrew[i].release = FEATURED_RELEASE_ASKING;
+        list[count++] = g_homebrew[i];
+    }
+    g_homebrewChanges++;
+    LeaveCriticalSection(&g_lock);
+
+    char *reply = count > 0 ? (char *)malloc(RELEASE_MAX + 1) : NULL;
+    HttpsSession *session = reply != NULL ? HttpsSessionOpen(QuietPrint) : NULL;
+    for (int i = 0; i < count; ++i)
+    {
+        FeaturedHomebrew &hb = list[i];
+        int release = FEATURED_RELEASE_FAILED;
+        if (session != NULL)
+        {
+            char url[200];
+            _snprintf(url, sizeof(url), RELEASE_URL, hb.repo);
+            url[sizeof(url) - 1] = '\0';
+            unsigned long long len = RELEASE_MAX;
+            const int status = HttpsSessionGet(session, url, RELEASE_ACCEPT, reply, &len);
+            if (status == 200 && len <= RELEASE_MAX)
+            {
+                reply[len] = '\0';
+                release = ReadRelease(reply, (size_t)len, &hb);
+            }
+            else if (status == 404)
+            {
+                release = FEATURED_RELEASE_NO_FILE; // no release at all
+            }
+            dprintf("[featured] %s: HTTP %d, %s %s\n", hb.repo, status,
+                    release == FEATURED_RELEASE_FOUND ? hb.version : "no file ending",
+                    release == FEATURED_RELEASE_FOUND ? hb.url : hb.asset);
+        }
+        SetRelease(hb.repo, hb.asset, release == FEATURED_RELEASE_FOUND ? &hb : NULL, release);
+    }
+    HttpsSessionClose(session);
+    free(reply);
+
+    EnterCriticalSection(&g_lock);
+    g_lookingUp = false;
+    LeaveCriticalSection(&g_lock);
+    return 0;
+}
+
+void LookUpFeaturedHomebrew()
+{
+    if (!g_lockReady)
+        return;
+    EnterCriticalSection(&g_lock);
+    bool needed = !g_lookingUp;
+    if (needed)
+    {
+        // Something to ask about - or a list that may yet come.
+        needed = (g_homebrewCount == 0);
+        for (int i = 0; i < g_homebrewCount && !needed; ++i)
+            needed = g_homebrew[i].release == FEATURED_RELEASE_NOT_ASKED ||
+                     g_homebrew[i].release == FEATURED_RELEASE_FAILED;
+    }
+    if (needed)
+        g_lookingUp = true;
+    LeaveCriticalSection(&g_lock);
+    if (!needed)
+        return;
+
+    HANDLE thread = CreateThread(NULL, 256 * 1024, LookUpEntry, NULL, CREATE_SUSPENDED, NULL);
+    if (thread == NULL)
+    {
+        EnterCriticalSection(&g_lock);
+        g_lookingUp = false;
+        LeaveCriticalSection(&g_lock);
+        return;
+    }
+#ifdef _XBOX
+    XSetThreadProcessor(thread, 5);
+#endif
+    ResumeThread(thread);
+    CloseHandle(thread);
+}
+
+int GetFeaturedHomebrew(FeaturedHomebrew *out, int max, unsigned long *changeCount)
+{
+    if (!g_lockReady)
+    {
+        if (changeCount != NULL)
+            *changeCount = 0;
+        return 0;
+    }
+    EnterCriticalSection(&g_lock);
+    const int count = g_homebrewCount < max ? g_homebrewCount : max;
+    memcpy(out, g_homebrew, count * sizeof(out[0]));
+    if (changeCount != NULL)
+        *changeCount = g_homebrewChanges;
+    LeaveCriticalSection(&g_lock);
+    return count;
 }

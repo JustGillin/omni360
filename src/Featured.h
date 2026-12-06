@@ -7,6 +7,8 @@
 // The Store's featured games
 // ---------------------------------------------------------------------------
 //
+// (The featured homebrew is further down.)
+//
 // Chosen by featured.json in the repository, so they change without a new
 // release - and mostly without anyone changing that either:
 //
@@ -62,5 +64,65 @@ void GetFeatured(FeaturedSet *out, unsigned long *changeCount);
 
 // Today's notice, or "" if there is none. Safe before StartFeatured.
 void GetServiceNotice(char *out, size_t outSize);
+
+// ---------------------------------------------------------------------------
+// The Store's featured homebrew
+// ---------------------------------------------------------------------------
+//
+// The Homebrew page's Featured row: homebrew from creators who said yes to
+// it, published as GitHub Releases rather than in the ConsoleMods repo. The
+// same file lists them, so one can be added without a release:
+//
+//   "homebrew": [
+//     { "name": "Tube360", "repo": "revive360/tube360", "asset": "-xbox360.zip",
+//       "folder": "Tube360", "kind": "app", "author": "revive360",
+//       "description": "YouTube on the Xbox 360..." }
+//   ]
+//
+// Each installs from its repo's latest release - so it's never a version
+// behind - the file attached to it whose name ends with "asset": a .zip or a
+// .7z with everything in it, in one folder or none. It unpacks into "folder"
+// under its kind's folder ("app", "homebrew" or "emulator"), as the
+// ConsoleMods repo's do. Only release files on github.com are taken.
+//
+// The releases are asked for when the Homebrew page first opens, not at
+// start, so a console that never opens it never asks.
+#define FEATURED_HOMEBREW_MAX 8
+
+enum FeaturedRelease
+{
+    FEATURED_RELEASE_NOT_ASKED,
+    FEATURED_RELEASE_ASKING,
+    FEATURED_RELEASE_FOUND,
+    FEATURED_RELEASE_FAILED,  // GitHub couldn't be asked - worth asking again
+    FEATURED_RELEASE_NO_FILE  // the latest release has no file that matches "asset"
+};
+
+struct FeaturedHomebrew
+{
+    char name[64];
+    char author[64];
+    char description[600];
+    char repo[96];   // "owner/name"
+    char asset[48];  // how the file's name ends
+    char folder[64];
+    int kind;        // HomebrewKind
+
+    // From the latest release, once asked.
+    int release;     // FeaturedRelease
+    char version[48];
+    char published[12]; // "2026-12-05"
+    char url[256];
+    unsigned long long size;
+};
+
+// The featured homebrew, in the file's order. How many. changeCount goes up
+// each time the list or a release changes.
+int GetFeaturedHomebrew(FeaturedHomebrew *out, int max, unsigned long *changeCount);
+
+// Asks GitHub for each one's latest release, on a thread of its own, after
+// the file's fetch is done. Once a session - again only if GitHub couldn't be
+// reached. Returns at once.
+void LookUpFeaturedHomebrew();
 
 #endif

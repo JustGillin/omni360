@@ -88,6 +88,8 @@ Without `xbla-path:`, arcade games, DLC and updates go to the Content folder of 
 
 **Homebrew in the Store.** The Store's **Homebrew** button lists the ConsoleMods repo's apps, homebrew games and emulators, the same list Aurora's Xbox 360 Homebrew Store shows. **A** shows an item's details, and **Install** adds it to the Queue. Each install goes to its kind's folder under **Where new things go**. The list is built into Omni360 for now; `tools/make_homebrew.py` explains how to update it.
 
+Above those rows, **Featured** shows homebrew whose creators agreed to be in the Store, installed from their own GitHub pages rather than ConsoleMods: XenonNow (GeForce NOW) and Tube360 (YouTube) to start with. Each one is always its creator's latest release. Opening the Homebrew page asks GitHub for those releases, so the first look at a featured item can say it's still asking; try again a moment later. The list comes from `featured.json` in this repository, so it can change without an Omni360 update.
+
 ConsoleMods' bot protection used to refuse Omni360 outright. They now let it through by the user agent it sends, agreed with them in November 2026, so downloads work as they are — please don't change that agent. A "Refused by ConsoleMods" message means something has changed at their end; it's worth reporting.
 
 <details>

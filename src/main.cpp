@@ -13066,13 +13066,15 @@ struct Shell
     bool announceScan; // the read rescanLibrary asks for was asked for in Settings: a toast says how it went
     bool rescanShelves; // likewise the Apps, Homebrew and Emulators pages, for a homebrew install
 
-    // The Store's Homebrew page, open over the front page: the ConsoleMods
-    // repo's apps, homebrew and emulators, a row of tiles each.
+    // The Store's Homebrew page, open over the front page: the featured
+    // homebrew, then the ConsoleMods repo's apps, homebrew and emulators, a
+    // row of tiles each. Rows are HOMEBREW_ROW_* - one that's empty isn't
+    // shown.
     bool storeInHomebrew;
     int homebrewRow;
     int homebrewPlace;
-    int homebrewRowScroll[HOMEBREW_KIND_COUNT]; // each row's first tile shown
-    float homebrewScroll;                       // pixels the page has moved up
+    int homebrewRowScroll[HOMEBREW_KIND_COUNT + 1]; // each row's first tile shown
+    float homebrewScroll;                           // pixels the page has moved up
 
     // What takes a file read or a drive query to find out, so it's refreshed
     // only when something may have changed it - on the way back from any
@@ -17106,17 +17108,38 @@ static bool InstallStoreVersion(const Shell &shell, const Library &lib, const ch
 // in, so the two share it. A shows an item's details, and Install queues it
 // into the first folder of its kind in Settings - or Hdd1:\Apps, \Homebrew or
 // \Emulators, which then becomes that folder.
+//
+// Above them, Featured: homebrew whose creators said yes to it, from their
+// own GitHub Releases - the list in featured.json, each one's latest release
+// asked for when the page opens (Featured.h). The same tiles and details;
+// Install fetches the release's file.
 
 static const FolderKind kHomebrewFolderKinds[HOMEBREW_KIND_COUNT] = { FOLDER_APPS, FOLDER_HOMEBREW, FOLDER_EMULATORS };
 static const StringId kHomebrewHeadings[HOMEBREW_KIND_COUNT] = { STR_NAV_APPS, STR_NAV_HOMEBREW, STR_NAV_EMULATORS };
 static const char *const kHomebrewDefaultFolders[HOMEBREW_KIND_COUNT] = { "Hdd1:\\Apps", "Hdd1:\\Homebrew",
                                                                           "Hdd1:\\Emulators" };
 
+// The page's rows: Featured, then a kind each (HOMEBREW_ROW_KINDS + kind).
+#define HOMEBREW_ROW_FEATURED 0
+#define HOMEBREW_ROW_KINDS    1
+#define HOMEBREW_ROW_COUNT    (HOMEBREW_ROW_KINDS + HOMEBREW_KIND_COUNT)
+
 // The tiles, in kHomebrewItems' order - by kind, then title - so each row is
 // a run of them, starting at its kind's first.
 static StoreTileView g_homebrewTiles[HOMEBREW_ITEM_COUNT];
 static bool g_homebrewInstalled[HOMEBREW_ITEM_COUNT];
 static int g_homebrewRowStart[HOMEBREW_KIND_COUNT + 1];
+
+// The featured homebrew, as Featured.h last gave it, and its tiles.
+static FeaturedHomebrew g_featuredHomebrew[FEATURED_HOMEBREW_MAX];
+static StoreTileView g_featuredHomebrewTiles[FEATURED_HOMEBREW_MAX];
+static bool g_featuredHomebrewInstalled[FEATURED_HOMEBREW_MAX];
+static int g_featuredHomebrewCount = 0;
+static unsigned long g_featuredHomebrewChanges = (unsigned long)-1;
+
+// The page's rows that have something in them, in order, as last drawn.
+static int g_homebrewShownRows[HOMEBREW_ROW_COUNT];
+static int g_homebrewShownCount = 0;
 
 // Where an item of kind installs. *isSet: it's a folder from Settings, not
 // the usual one.
@@ -17163,23 +17186,28 @@ static void MakeHomebrewTiles()
     }
 }
 
-// The item a row's tile is.
+// The catalog item a kind's row's tile is.
 static int HomebrewItemAt(int row, int place)
 {
-    return g_homebrewRowStart[row] + place;
+    return g_homebrewRowStart[row - HOMEBREW_ROW_KINDS] + place;
 }
 
 static int HomebrewRowCount(int row)
 {
-    return g_homebrewRowStart[row + 1] - g_homebrewRowStart[row];
+    if (row == HOMEBREW_ROW_FEATURED)
+        return g_featuredHomebrewCount;
+    if (row < HOMEBREW_ROW_KINDS || row >= HOMEBREW_ROW_COUNT)
+        return 0;
+    const int kind = row - HOMEBREW_ROW_KINDS;
+    return g_homebrewRowStart[kind + 1] - g_homebrewRowStart[kind];
 }
 
 // The names behind every homebrew cover key: the Apps, Homebrew and Emulators
-// pages' items, by their names, and the catalog's, by their folders - for
-// the cover worker to search xboxunity for.
+// pages' items, by their names, and the catalog's and the featured ones', by
+// their folders - for the cover worker to search xboxunity for.
 static void NameHomebrewCovers()
 {
-    static const char *names[SHELF_COUNT * MAX_SHELF_ITEMS + HOMEBREW_ITEM_COUNT];
+    static const char *names[SHELF_COUNT * MAX_SHELF_ITEMS + HOMEBREW_ITEM_COUNT + FEATURED_HOMEBREW_MAX];
     int named = 0;
     if (g_shelvesRead)
     {
@@ -17189,7 +17217,36 @@ static void NameHomebrewCovers()
     }
     for (int i = 0; i < HOMEBREW_ITEM_COUNT; ++i)
         names[named++] = kHomebrewItems[i].folder;
+    for (int i = 0; i < g_featuredHomebrewCount; ++i)
+        names[named++] = g_featuredHomebrew[i].folder;
     SetHomebrewCoverNames(names, named);
+}
+
+static void RefreshHomebrewPage();
+
+// The featured homebrew from Featured.h, when it's changed: a list fetched,
+// or a release found. Each frame the page is up - it's a counter compared
+// until then.
+static void TakeFeaturedHomebrew()
+{
+    FeaturedHomebrew latest[FEATURED_HOMEBREW_MAX];
+    unsigned long changes = 0;
+    const int count = GetFeaturedHomebrew(latest, FEATURED_HOMEBREW_MAX, &changes);
+    if (changes == g_featuredHomebrewChanges)
+        return;
+    g_featuredHomebrewChanges = changes;
+    memcpy(g_featuredHomebrew, latest, count * sizeof(latest[0]));
+    g_featuredHomebrewCount = count;
+    for (int i = 0; i < count; ++i)
+    {
+        StoreTileView &tile = g_featuredHomebrewTiles[i];
+        tile.titleId = HomebrewCoverKey(g_featuredHomebrew[i].folder);
+        tile.name = g_featuredHomebrew[i].name;
+        tile.letter = 0;
+        tile.indie = false;
+    }
+    NameHomebrewCovers();
+    RefreshHomebrewPage(); // which of them are installed
 }
 
 // Which items are installed - their folder is in their kind's. One listing
@@ -17225,11 +17282,22 @@ static void RefreshHomebrewPage()
             key[c] = (char)tolower((unsigned char)key[c]);
         g_homebrewInstalled[i] = present[item.kind].find(key) != std::string::npos;
     }
+    for (int i = 0; i < g_featuredHomebrewCount; ++i)
+    {
+        const FeaturedHomebrew &item = g_featuredHomebrew[i];
+        std::string key = std::string("|") + item.folder + "|";
+        for (size_t c = 0; c < key.size(); ++c)
+            key[c] = (char)tolower((unsigned char)key[c]);
+        g_featuredHomebrewInstalled[i] = item.kind >= 0 && item.kind < HOMEBREW_KIND_COUNT &&
+                                         present[item.kind].find(key) != std::string::npos;
+    }
 }
 
 static void OpenHomebrew(Shell &shell)
 {
     MakeHomebrewTiles();
+    LookUpFeaturedHomebrew(); // their latest releases, the first time
+    TakeFeaturedHomebrew();
     NameHomebrewCovers();
     RefreshHomebrewPage();
     shell.storeInHomebrew = true;
@@ -17251,33 +17319,85 @@ static StoreRowsView MakeHomebrewView(const Shell &shell)
     subtitle[sizeof(subtitle) - 1] = '\0';
     view.subtitle = subtitle;
 
-    for (int k = 0; k < HOMEBREW_KIND_COUNT; ++k)
+    // The rows with something in them - Featured has nothing until
+    // featured.json has been read - and focus on the same row's place among
+    // them, or the first.
+    TakeFeaturedHomebrew();
+    g_homebrewShownCount = 0;
+    view.focusRow = 0;
+    for (int r = 0; r < HOMEBREW_ROW_COUNT; ++r)
     {
-        StoreRowView &row = view.rows[k];
-        row.name = Tr(kHomebrewHeadings[k]);
-        row.tiles = &g_homebrewTiles[g_homebrewRowStart[k]];
-        row.count = HomebrewRowCount(k);
-        row.scroll = shell.homebrewRowScroll[k];
-        view.installed[k] = &g_homebrewInstalled[g_homebrewRowStart[k]];
+        if (HomebrewRowCount(r) == 0)
+            continue;
+        const int v = g_homebrewShownCount++;
+        g_homebrewShownRows[v] = r;
+        StoreRowView &row = view.rows[v];
+        if (r == HOMEBREW_ROW_FEATURED)
+        {
+            row.name = Tr(STR_STORE_FEATURED);
+            row.tiles = g_featuredHomebrewTiles;
+            view.installed[v] = g_featuredHomebrewInstalled;
+        }
+        else
+        {
+            const int k = r - HOMEBREW_ROW_KINDS;
+            row.name = Tr(kHomebrewHeadings[k]);
+            row.tiles = &g_homebrewTiles[g_homebrewRowStart[k]];
+            view.installed[v] = &g_homebrewInstalled[g_homebrewRowStart[k]];
+        }
+        row.count = HomebrewRowCount(r);
+        row.scroll = shell.homebrewRowScroll[r];
+        if (r == shell.homebrewRow)
+            view.focusRow = v;
     }
-    view.rowCount = HOMEBREW_KIND_COUNT;
-    view.focusRow = shell.homebrewRow;
+    view.rowCount = g_homebrewShownCount;
     view.focusPlace = shell.homebrewPlace;
     view.scroll = shell.homebrewScroll;
     view.focused = !shell.sidebarFocused;
     return view;
 }
 
-// A on an item: its details, and Install. Takes over the screen.
-static void ShowHomebrewItem(Shell &shell, int index)
+// Where focus is on the page, kept from the frame just drawn - by the page's
+// rows, not the ones shown, so Featured turning up doesn't move it.
+static void KeepHomebrewView(Shell &shell, const StoreRowsView &view)
 {
-    const HomebrewItem &item = kHomebrewItems[index];
+    if (g_homebrewShownCount == 0)
+        return;
+    shell.homebrewRow = g_homebrewShownRows[view.focusRow];
+    shell.homebrewPlace = view.focusPlace;
+    shell.homebrewScroll = view.scroll;
+    for (int v = 0; v < g_homebrewShownCount; ++v)
+        shell.homebrewRowScroll[g_homebrewShownRows[v]] = view.rows[v].scroll;
+}
+
+// An item's details, the catalog's or a featured one's.
+struct HomebrewShown
+{
+    const char *title;
+    const char *version;     // may be empty
+    const char *author;      // may be empty
+    const char *size;        // may be empty
+    const char *description; // may be empty
+    const char *from;        // a line under those, or NULL
+    const char *folder;
+    int kind;                // HomebrewKind
+    bool installed;
+    const char *const *urls; // NULL: nothing to install yet...
+    int urlCount;
+    const char *why;         // ...and this says why, under it all
+};
+
+// A on an item: its details, and Install. Takes over the screen.
+static void ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
+{
     bool set;
     const char *kindFolder = HomebrewKindFolder(item.kind, &set);
     char mirror[MAX_TEXT_LENGTH];
     HomebrewMirror(mirror, sizeof(mirror));
 
     std::string body = item.description;
+    if (item.from != NULL && item.from[0] != '\0')
+        body = std::string(item.from) + (body.empty() ? "" : "\n\n") + body;
     char facts[160] = "";
     if (item.version[0] != '\0')
         TrFormat(facts, sizeof(facts), STR_HOMEBREW_VERSION, item.version);
@@ -17303,15 +17423,22 @@ static void ShowHomebrewItem(Shell &shell, int index)
         drive[colon - kindFolder + 1] = '\0';
     }
     char foot[MAX_TEXT_LENGTH + 160];
-    TrFormat(foot, sizeof(foot), g_homebrewInstalled[index] ? STR_HOMEBREW_INSTALLED_IN : STR_HOMEBREW_INSTALLS_TO,
+    TrFormat(foot, sizeof(foot), item.installed ? STR_HOMEBREW_INSTALLED_IN : STR_HOMEBREW_INSTALLS_TO,
              Tr(kHomebrewHeadings[item.kind]), drive[0] != '\0' ? drive : kindFolder);
     if (mirror[0] != '\0')
         AppendText(foot, sizeof(foot), "  -  ", "from your test mirror");
 
-    if (!ShowNotesUI(Tr(kHomebrewHeadings[item.kind]), item.title, body.c_str(), foot,
-                     g_homebrewInstalled[index] ? TrW(STR_INSTALL_AGAIN) : TrW(STR_INSTALL)))
+    if (item.urls == NULL)
+    {
+        // Nothing to install yet: the details, and why.
+        ShowNotesUI(Tr(kHomebrewHeadings[item.kind]), item.title, body.c_str(),
+                    item.why != NULL ? item.why : foot);
         return;
-    if (g_homebrewInstalled[index] &&
+    }
+    if (!ShowNotesUI(Tr(kHomebrewHeadings[item.kind]), item.title, body.c_str(), foot,
+                     item.installed ? TrW(STR_INSTALL_AGAIN) : TrW(STR_INSTALL)))
+        return;
+    if (item.installed &&
         !ShowConfirmUI(Tr(STR_INSTALL_AGAIN_2), item.title,
                        Tr(STR_FILES_IT_BRINGS_ARE_REPLACED), Tr(STR_INSTALL)))
         return;
@@ -17326,7 +17453,10 @@ static void ShowHomebrewItem(Shell &shell, int index)
     memset(&spec, 0, sizeof(spec));
     _snprintf(spec.title, sizeof(spec.title), "%s", item.title);
     for (int u = 0; u < item.urlCount && u < HOMEBREW_MAX_URLS; ++u)
-        _snprintf(spec.urls[u], sizeof(spec.urls[u]), "%s", kHomebrewUrls[item.firstUrl + u]);
+    {
+        _snprintf(spec.urls[u], sizeof(spec.urls[u]), "%s", item.urls[u]);
+        spec.urls[u][sizeof(spec.urls[u]) - 1] = '\0';
+    }
     spec.urlCount = item.urlCount < HOMEBREW_MAX_URLS ? item.urlCount : HOMEBREW_MAX_URLS;
     _snprintf(spec.kindFolder, sizeof(spec.kindFolder), "%s", kindFolder);
     _snprintf(spec.folder, sizeof(spec.folder), "%s", item.folder);
@@ -17334,6 +17464,73 @@ static void ShowHomebrewItem(Shell &shell, int index)
     spec.title[sizeof(spec.title) - 1] = spec.kindFolder[sizeof(spec.kindFolder) - 1] = '\0';
     spec.folder[sizeof(spec.folder) - 1] = spec.mirror[sizeof(spec.mirror) - 1] = '\0';
     ReportEnqueue(EnqueueHomebrew(spec), item.title);
+}
+
+// A on one of the ConsoleMods repo's.
+static void ShowHomebrewItem(Shell &shell, int index)
+{
+    const HomebrewItem &item = kHomebrewItems[index];
+    HomebrewShown shown;
+    memset(&shown, 0, sizeof(shown));
+    shown.title = item.title;
+    shown.version = item.version;
+    shown.author = item.author;
+    shown.size = item.size;
+    shown.description = item.description;
+    shown.folder = item.folder;
+    shown.kind = item.kind;
+    shown.installed = g_homebrewInstalled[index];
+    shown.urls = &kHomebrewUrls[item.firstUrl];
+    shown.urlCount = item.urlCount;
+    ShowHomebrewDetails(shell, shown);
+}
+
+// A on a featured one: from its latest release on GitHub - or, while that
+// isn't known, its details and why it can't be installed yet.
+static void ShowFeaturedHomebrew(Shell &shell, int index)
+{
+    const FeaturedHomebrew &item = g_featuredHomebrew[index];
+    if (item.release == FEATURED_RELEASE_FAILED)
+        LookUpFeaturedHomebrew(); // again, for when this closes
+
+    // "v0.4.1" reads "Version 0.4.1", as the catalog's do.
+    const char *version = item.version;
+    if ((version[0] == 'v' || version[0] == 'V') && isdigit((unsigned char)version[1]))
+        version++;
+    char size[64] = "";
+    if (item.size > 0)
+        FormatBytes(item.size, size, sizeof(size));
+    char from[200];
+    if (item.release == FEATURED_RELEASE_FOUND && item.published[0] != '\0')
+        TrFormat(from, sizeof(from), STR_HOMEBREW_FROM_GITHUB_ON, item.repo, item.published);
+    else
+        TrFormat(from, sizeof(from), STR_HOMEBREW_FROM_GITHUB, item.repo);
+    from[sizeof(from) - 1] = '\0';
+
+    HomebrewShown shown;
+    memset(&shown, 0, sizeof(shown));
+    shown.title = item.name;
+    shown.version = item.release == FEATURED_RELEASE_FOUND ? version : "";
+    shown.author = item.author;
+    shown.size = size;
+    shown.description = item.description;
+    shown.from = from;
+    shown.folder = item.folder;
+    shown.kind = item.kind;
+    shown.installed = g_featuredHomebrewInstalled[index];
+    const char *url = item.url;
+    if (item.release == FEATURED_RELEASE_FOUND)
+    {
+        shown.urls = &url;
+        shown.urlCount = 1;
+    }
+    else
+    {
+        shown.why = Tr(item.release == FEATURED_RELEASE_NO_FILE ? STR_HOMEBREW_NO_RELEASE_FILE
+                       : item.release == FEATURED_RELEASE_FAILED ? STR_HOMEBREW_GITHUB_UNREACHABLE
+                                                                 : STR_HOMEBREW_ASKING_GITHUB);
+    }
+    ShowHomebrewDetails(shell, shown);
 }
 
 // A on the front page. True if something took over the screen.
@@ -26515,9 +26712,12 @@ int main()
             {
                 FocusSidebar(shell);
             }
-            else if ((pressed & XINPUT_GAMEPAD_A) && HomebrewRowCount(row) > 0)
+            else if ((pressed & XINPUT_GAMEPAD_A) && place >= 0 && place < HomebrewRowCount(row))
             {
-                ShowHomebrewItem(shell, HomebrewItemAt(row, place));
+                if (row == HOMEBREW_ROW_FEATURED)
+                    ShowFeaturedHomebrew(shell, place);
+                else
+                    ShowHomebrewItem(shell, HomebrewItemAt(row, place));
                 RefreshHomebrewPage(); // its folder may be new
                 acted = true;
             }
@@ -26534,7 +26734,7 @@ int main()
                 // The next row with something in it, on the tile in the same
                 // place on screen - or its last, if it's shorter.
                 const int step = (input.nav == XINPUT_GAMEPAD_DPAD_UP) ? -1 : 1;
-                for (int next = row + step; next >= 0 && next < HOMEBREW_KIND_COUNT; next += step)
+                for (int next = row + step; next >= 0 && next < HOMEBREW_ROW_COUNT; next += step)
                 {
                     if (HomebrewRowCount(next) == 0)
                         continue;
@@ -27327,11 +27527,7 @@ int main()
 
                 StoreRowsView view = MakeHomebrewView(shell);
                 RenderStoreRowsFrame(view, hints, hintCount);
-                shell.homebrewRow = view.focusRow;
-                shell.homebrewPlace = view.focusPlace;
-                shell.homebrewScroll = view.scroll;
-                for (int k = 0; k < HOMEBREW_KIND_COUNT; ++k)
-                    shell.homebrewRowScroll[k] = view.rows[k].scroll;
+                KeepHomebrewView(shell, view);
             }
             else if (shell.storeInLetter)
             {

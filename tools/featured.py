@@ -3,6 +3,8 @@
   python tools/featured.py search "gears of war"   title IDs for a name
   python tools/featured.py check                   check featured.json
   python tools/featured.py check --art             ...and that each game has a wallpaper (asks Xbox Live)
+  python tools/featured.py check --releases        ...and that each featured homebrew's latest release
+                                                   has its file (asks GitHub)
   python tools/featured.py show 2026-11-02         what the Store features that day
 
 Reads the Store's own lists (src/StoreTitles.h, src/XboxTitles.h), so a title
@@ -20,6 +22,10 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 FEATURED = os.path.join(ROOT, 'featured.json')
 MAX_GAMES = 5
 LABEL_BYTES = 63  # FeaturedSet::label, less its terminator
+HOMEBREW_MAX = 8      # FEATURED_HOMEBREW_MAX
+HOMEBREW_FIELDS = {'name': 63, 'author': 63, 'description': 599, 'repo': 95, 'asset': 47, 'folder': 41}
+HOMEBREW_KINDS = ('app', 'homebrew', 'emulator')
+REPO = re.compile(r'^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$')
 ART_URL = 'http://download.xbox.com/content/images/66acd000-77fe-1000-9115-d802%s/1033/background.jpg'
 
 ROW = re.compile(r'^\s*\{ "((?:[^"\\]|\\.)*)", 0x([0-9A-F]{8}), 0x[0-9A-F]+, \d+, \d+, \'.\'(, STORE_SYSTEM_XBOX)? \},')
@@ -98,7 +104,49 @@ def check_games(games, where, shown, errors, warnings, ids):
             ids.add(tid)
 
 
-def check(art):
+def check_homebrew(items, releases, errors, warnings):
+    """The featured homebrew: what Featured.cpp's ReadHomebrew takes, and with
+    releases, that GitHub's latest release has a file it would install."""
+    if len(items) > HOMEBREW_MAX:
+        errors.append('homebrew: only the first %d are shown' % HOMEBREW_MAX)
+    for n, item in enumerate(items, 1):
+        where = 'homebrew %d (%s)' % (n, item.get('name', 'no name'))
+        for field, most in HOMEBREW_FIELDS.items():
+            value = item.get(field, '')
+            if field != 'author' and not value:
+                errors.append('%s: needs a %s' % (where, field))
+            if len(value.encode('utf-8')) > most:
+                errors.append('%s: %s is longer than %d bytes' % (where, field, most))
+        if item.get('repo') and not REPO.match(item['repo']):
+            errors.append('%s: repo should be "owner/name"' % where)
+        folder = item.get('folder', '')
+        if folder.startswith('.') or any(c in folder for c in '\\/:*?"<>|'):
+            errors.append('%s: folder should be a plain folder name' % where)
+        if item.get('kind', 'app') not in HOMEBREW_KINDS:
+            errors.append('%s: kind is one of %s' % (where, ', '.join(HOMEBREW_KINDS)))
+        if releases and REPO.match(item.get('repo', '')):
+            url = 'https://api.github.com/repos/%s/releases/latest' % item['repo']
+            try:
+                request = urllib.request.Request(url, headers={'Accept': 'application/vnd.github+json'})
+                with urllib.request.urlopen(request, timeout=15) as r:
+                    release = json.load(r)
+            except Exception as e:
+                errors.append('%s: GitHub: %s' % (where, e))
+                continue
+            prefix = 'https://github.com/%s/releases/download/' % item['repo']
+            files = [a for a in release.get('assets', [])
+                     if a['name'].lower().endswith(item.get('asset', '').lower())
+                     and a['browser_download_url'].startswith(prefix)]
+            if not files:
+                errors.append('%s: %s has no file ending "%s"' % (where, release.get('tag_name'), item.get('asset')))
+            else:
+                print('%s: %s, %s (%.1f MB)' % (where, release.get('tag_name'), files[0]['name'],
+                                               files[0]['size'] / 1e6))
+                if len(files[0]['browser_download_url']) >= 256:
+                    errors.append("%s: the file's address is longer than 255 characters" % where)
+
+
+def check(art, releases=False):
     shown = by_id(load_games())
     errors, warnings, ids = [], [], set()
     try:
@@ -153,6 +201,8 @@ def check(art):
             if not ok:
                 errors.append('%s (%s) has no wallpaper on Xbox Live - pick another game' % (tid, shown[tid][0]))
 
+    check_homebrew(data.get('homebrew', []), releases, errors, warnings)
+
     for w in warnings:
         print('warning: ' + w)
     for e in errors:
@@ -186,7 +236,7 @@ if __name__ == '__main__':
     if len(sys.argv) >= 3 and sys.argv[1] == 'search':
         search(sys.argv[2:])
     elif len(sys.argv) >= 2 and sys.argv[1] == 'check':
-        sys.exit(check('--art' in sys.argv))
+        sys.exit(check('--art' in sys.argv, '--releases' in sys.argv))
     elif len(sys.argv) == 3 and sys.argv[1] == 'show':
         show(sys.argv[2])
     else:

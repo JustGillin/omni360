@@ -18,7 +18,7 @@
 
 ## Reference and working notes
 
-- [Keeping `featured.json` filled](featured-instructions.md) - instructions for planning the Store's weekly featured games.
+- [Keeping `featured.json` filled](featured-instructions.md) - instructions for planning the Store's weekly featured games, and how the featured homebrew is listed.
 - [`dev/`](dev/README.md) - UI audits, handoff notes and reference lists kept while building Omni360.
 
 Below the level of these documents, the source comments are the documentation: most files open with what they do, and the networking layer is described at the top of `src/downloadFile.h` and `src/XboxTLS.h`. Where any document and the source disagree, the source is right.

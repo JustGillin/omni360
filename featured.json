@@ -75,5 +75,25 @@
     ["4D530919", "4D5307DC", "4D5307D3"],
     ["4541080F", "4D5307E8", "425307D5"],
     ["4C4107D7", "45410914", "4D5307ED"]
+  ],
+  "homebrew": [
+    {
+      "name": "XenonNow",
+      "author": "PrincessGhostface",
+      "repo": "PrincessGhostface/XenonNow",
+      "asset": ".zip",
+      "folder": "XenonNow",
+      "kind": "app",
+      "description": "Cloud gaming on the Xbox 360: an unofficial GeForce NOW client. Sign in with your phone, pick from your library and the catalog, and stream your PC games to the console with sound and your controller.\n\nNeeds your own GeForce NOW account. Not made or approved by NVIDIA, whose terms don't allow unofficial clients, so its maker suggests a spare account. A wired connection works best."
+    },
+    {
+      "name": "Tube360",
+      "author": "revive360",
+      "repo": "revive360/tube360",
+      "asset": "-xbox360.zip",
+      "folder": "Tube360",
+      "kind": "app",
+      "description": "YouTube on the Xbox 360, with no PC needed: your own account, live streams, 720p at 60 fps, and sound through a Google Nest. It updates itself from its own Settings.\n\nIt sends crash reports to its maker unless you turn them off in its Settings."
+    }
   ]
 }
