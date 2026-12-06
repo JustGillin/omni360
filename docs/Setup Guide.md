@@ -121,6 +121,8 @@ Copy `Omni360.xex`, plus `ArchiveOrgKeys.txt` and `settings.txt` if you made the
 
 The easiest way to use your own cover: **Y → Change cover** on a game, then press **Y** again to pick a JPEG or PNG from a USB drive or the hard drive. `CustomCovers\` is yours too, and Omni360 never clears it. Put a JPEG or PNG there (up to 2048 pixels a side) and pick it with **Y → Change cover** on a game. A file named for a game's title ID (`4D5307E6.jpg`) is used for that game without picking, and so is a `.bin` made by [Omni360-cover-maker](https://github.com/Stitch3010/Omni360-cover-maker).
 
+**Y → Change background** and **Y → Change logo** work the same way: Automatic (what Omni360 found), Xbox Live's background for a 360 game (Original Xbox games never had one, so it isn't listed for them), LaunchBox's fanart and gameplay screenshots (up to four of each) or its logo where it has them, or **Y** for a JPEG or PNG of your own, up to 4096 pixels a side. A logo looks best as a PNG with a clear background. What you pick is kept in `CustomArt\` beside the app, resized to fit (a background to 1280x720, a logo inside 800x400), and shown on Home, the game's page and the Wide and Card tiles. **Automatic** goes back to the downloaded one.
+
 Three ways to get them across:
 
 - **USB drive** — easiest. Copy to a FAT32 drive from your PC or phone, then either run from the USB or use a file manager (Aurora, XEX Menu) to move the files to the internal HDD.

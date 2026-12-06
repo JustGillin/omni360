@@ -82,6 +82,51 @@ bool StoreArtPending(unsigned long titleId, StoreArtKind kind);
 // an Original Xbox game can have, as the marketplace has none of theirs.
 bool HasLaunchBoxBackground(unsigned long titleId);
 
+// ---------------------------------------------------------------------------
+// Your own wallpaper and logo - Change background and Change logo (#45)
+// ---------------------------------------------------------------------------
+//
+// game:\CustomArt is yours, as game:\CustomCovers is: a game's wallpaper is
+// XXXXXXXX.bg.jpg (or .png) and its logo XXXXXXXX.logo.png (or .jpg), named
+// for its cover key - its title ID, or a homebrew or indie game's key. Read
+// ahead of anything downloaded, wherever that art is shown: Home, the game
+// page, the Wide and Card tiles. A logo keeps its transparency.
+#define CUSTOM_ART_DIR "game:\\CustomArt"
+#define CUSTOM_ART_MAX_BYTES (8 * 1024 * 1024)
+
+// Whether key has its own wallpaper (logo false) or logo. From a list read
+// once and kept by SetCustomArt, so it's cheap enough to ask every frame.
+// The UI thread's.
+bool HasCustomArt(unsigned long key, bool logo);
+
+// bytes - a JPG or PNG as it is - as key's own wallpaper or logo; NULL
+// removes it, and the downloaded one is used again. False if it couldn't be
+// written or removed.
+bool SetCustomArt(unsigned long key, bool logo, const unsigned char *bytes, unsigned long size);
+
+// The pickers' choices, as the file's bytes, malloc'd (free them), or NULL
+// where there's none:
+//  - what was downloaded for it, from the cache - what Automatic goes back to;
+//  - Xbox Live's wallpaper, for a 360 game's title ID (blocks on the network);
+//  - LaunchBox's wallpaper or logo, where it has one (blocks on the network);
+//  - a picture anywhere - one picked on a USB drive.
+unsigned char *DownloadedArtBytes(unsigned long key, bool logo, unsigned long *outSize);
+unsigned char *XboxLiveBackgroundBytes(unsigned long key, unsigned long *outSize);
+unsigned char *LaunchBoxArtBytes(unsigned long key, bool logo, unsigned long *outSize);
+
+// Change background's LaunchBox choices for key: its fanart, then its
+// gameplay screenshots (LaunchBoxArt.h, up to four of each) - or, for a game
+// that table hasn't got, the wallpaper and screenshots the Store shows for
+// it - as file names on images.launchbox-app.com, *screenshot saying which
+// each is. How many were written.
+#define LAUNCHBOX_FILE_NAME 64
+int LaunchBoxBackgroundChoices(unsigned long key, char (*files)[LAUNCHBOX_FILE_NAME], bool *screenshot, int max);
+
+// One of those, as the file's bytes (blocks on the network); NULL if it
+// can't be had.
+unsigned char *LaunchBoxImageBytes(const char *file, unsigned long *outSize);
+unsigned char *PictureFileBytes(const char *path, unsigned long *outSize);
+
 // A game's catalog entry, as the game page shows it. Strings are UTF-8 and
 // may be empty.
 struct StoreDetails

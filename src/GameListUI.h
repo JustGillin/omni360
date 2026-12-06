@@ -2127,11 +2127,17 @@ int ShowAlertListYActionUI(const char *heading, const char *message, const char 
 // caller keeps, NULL for none - asked once a row, when the focus has rested
 // on it a moment, so scrolling doesn't wait on the network. Returns the row
 // A picked, or -1 for B. With a yLabel, Y is in the footer too: it returns
-// the focused row with *yPressed set.
+// the focused row with *yPressed set. previewAspect, the preview's width over
+// its height, is a cover's when 0; with one given - Change background's and
+// Change logo's - each picture is fitted inside the box at its own shape.
 typedef const unsigned long *(*CoverPickerLoadFn)(int row, void *ctx, int *w, int *h);
 int ShowCoverPickerUI(const char *heading, const char *message, const char **labels, const char **notes, int count,
                       int focus, CoverPickerLoadFn load, void *ctx, const WCHAR *yLabel = NULL,
-                      bool *yPressed = NULL);
+                      bool *yPressed = NULL, float previewAspect = 0.0f);
+
+// After Change background or Change logo: key's wallpaper, tile art and
+// logo let go, so each is read again - the new one - where it's next shown.
+void ReloadStoreArtFor(unsigned long key);
 
 // The same, for rows that are each turned on or off: A's word in the footer
 // follows the focused row (pickLabels[row] - "Turn on", "Turn off"), and

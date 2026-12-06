@@ -20050,6 +20050,257 @@ static void ChangeGameCover(unsigned long key, const char *shown)
     ReleaseDialogBackdrop();
 }
 
+// Change background and Change logo (issue #45), from a game's options -
+// as Change cover is: Automatic, a picture from a drive with Y, then the
+// sources that have one for it - Xbox Live's wallpaper (a 360 game's),
+// LaunchBox's wallpaper or logo - each one's picture beside the list before
+// it's picked. What's picked is kept in game:\CustomArt (StoreArt.h), and
+// shown wherever that art is: Home, the game page, the Wide and Card tiles.
+enum ArtRowKind
+{
+    ART_ROW_AUTOMATIC, // what Omni360 downloaded
+    ART_ROW_FILE,      // one picked from a drive with Y
+    ART_ROW_XBOX_LIVE,
+    ART_ROW_LAUNCHBOX  // a logo's, or one of a wallpaper's LaunchBox choices - fanart or a screenshot
+};
+#define ART_MAX_LAUNCHBOX 8
+#define ART_MAX_ROWS (3 + ART_MAX_LAUNCHBOX)
+#define ART_PREVIEW_W 640
+#define ART_PREVIEW_H 360
+struct ArtPickerRows
+{
+    unsigned long key;
+    bool logo;
+    int count;
+    ArtRowKind kinds[ART_MAX_ROWS];
+    char file[MAX_TEXT_LENGTH]; // ART_ROW_FILE's path
+    // A wallpaper's LaunchBox choices, and each ART_ROW_LAUNCHBOX row's one
+    // of them (-1 for a logo's).
+    char launchBox[ART_MAX_LAUNCHBOX][LAUNCHBOX_FILE_NAME];
+    bool launchBoxShot[ART_MAX_LAUNCHBOX];
+    int index[ART_MAX_ROWS];
+    // Each row's file as it came, fetched once, and its preview from it.
+    bool fetched[ART_MAX_ROWS];
+    unsigned char *bytes[ART_MAX_ROWS];
+    unsigned long sizes[ART_MAX_ROWS];
+    unsigned long *previews[ART_MAX_ROWS];
+    int previewW[ART_MAX_ROWS], previewH[ART_MAX_ROWS];
+};
+
+static void FetchArtRow(ArtPickerRows &rows, int row)
+{
+    if (rows.fetched[row])
+        return;
+    rows.fetched[row] = true;
+    unsigned long size = 0;
+    unsigned char *bytes = NULL;
+    switch (rows.kinds[row])
+    {
+    case ART_ROW_AUTOMATIC: bytes = DownloadedArtBytes(rows.key, rows.logo, &size); break;
+    case ART_ROW_FILE:      bytes = PictureFileBytes(rows.file, &size); break;
+    case ART_ROW_XBOX_LIVE: bytes = XboxLiveBackgroundBytes(rows.key, &size); break;
+    case ART_ROW_LAUNCHBOX:
+        bytes = rows.index[row] >= 0 ? LaunchBoxImageBytes(rows.launchBox[rows.index[row]], &size)
+                                     : LaunchBoxArtBytes(rows.key, rows.logo, &size);
+        break;
+    default: break;
+    }
+    rows.bytes[row] = bytes;
+    rows.sizes[row] = bytes != NULL ? size : 0;
+}
+
+static const unsigned long *LoadArtPickerRow(int row, void *ctx, int *w, int *h)
+{
+    ArtPickerRows &rows = *(ArtPickerRows *)ctx;
+    if (row < 0 || row >= rows.count)
+        return NULL;
+    if (rows.previews[row] == NULL)
+    {
+        FetchArtRow(rows, row);
+        int iw = 0, ih = 0;
+        unsigned long *pixels =
+            rows.bytes[row] != NULL ? DecodeLargeImageToArgb(rows.bytes[row], rows.sizes[row], &iw, &ih) : NULL;
+        if (pixels == NULL || iw < 1 || ih < 1)
+        {
+            free(pixels);
+            return NULL;
+        }
+        // Fitted inside the preview's size, at its own shape.
+        float scale = min((float)ART_PREVIEW_W / (float)iw, (float)ART_PREVIEW_H / (float)ih);
+        if (scale < 1.0f)
+        {
+            const int sw = max(1, (int)(iw * scale + 0.5f)), sh = max(1, (int)(ih * scale + 0.5f));
+            unsigned long *scaled = (unsigned long *)malloc((size_t)sw * sh * sizeof(unsigned long));
+            if (scaled != NULL &&
+                ScaleArgb(pixels, iw, ih, 0.0f, 0.0f, (float)iw, (float)ih, sw, sh, scaled, rows.logo))
+            {
+                free(pixels);
+                pixels = scaled;
+                iw = sw;
+                ih = sh;
+            }
+            else
+            {
+                free(scaled);
+                free(pixels);
+                return NULL;
+            }
+        }
+        rows.previews[row] = pixels;
+        rows.previewW[row] = iw;
+        rows.previewH[row] = ih;
+    }
+    *w = rows.previewW[row];
+    *h = rows.previewH[row];
+    return rows.previews[row];
+}
+
+static void FreeArtRows(ArtPickerRows &rows)
+{
+    for (int i = 0; i < ART_MAX_ROWS; ++i)
+    {
+        free(rows.bytes[i]);
+        free(rows.previews[i]);
+    }
+    memset(&rows, 0, sizeof(rows));
+}
+
+static void ChangeGameArtHeld(unsigned long key, const char *shown, bool logo)
+{
+    static ArtPickerRows rows;
+    memset(&rows, 0, sizeof(rows));
+    // A 360 game's title ID: not homebrew, an indie game or a Store name's key.
+    const bool hasTitleId = !IsHomebrewCoverKey(key) && !IsIndieGameKey(key) && (key & 0xFF000000UL) != 0xEC000000UL;
+    // Xbox Live never had wallpapers for Original Xbox games, so its row
+    // would always be empty: one the Store knows, or the library has
+    // installed as one.
+    bool original = IsXboxTitleId(key);
+    for (int i = 0; !original && g_appLibrary != NULL && i < g_appLibrary->count; ++i)
+        original = g_appLibrary->games[i].titleId == key &&
+                   g_appLibrary->games[i].contentType == GOD_CONTENT_XBOX_ORIGINAL;
+
+    int focus = 0;
+    static char pickedFile[MAX_TEXT_LENGTH];
+    pickedFile[0] = '\0';
+    bool focusPicked = false;
+    for (;;)
+    {
+        FreeArtRows(rows);
+        rows.key = key;
+        rows.logo = logo;
+        const char *labels[ART_MAX_ROWS];
+        const char *rowNotes[ART_MAX_ROWS];
+        int &count = rows.count;
+
+        labels[count] = Tr(STR_COVER_AUTOMATIC);
+        rowNotes[count] = Tr(logo ? STR_LOGO_AUTOMATIC_NOTE : STR_BACKGROUND_AUTOMATIC_NOTE);
+        rows.kinds[count++] = ART_ROW_AUTOMATIC;
+
+        // A picture just picked with Y: next, with focus, to be seen first.
+        if (pickedFile[0] != '\0')
+        {
+            _snprintf(rows.file, sizeof(rows.file), "%s", pickedFile);
+            rows.file[sizeof(rows.file) - 1] = '\0';
+            const char *name = strrchr(rows.file, '\\');
+            labels[count] = name != NULL ? name + 1 : rows.file;
+            rowNotes[count] = Tr(STR_COVER_YOUR_PICTURE);
+            if (focusPicked)
+                focus = count;
+            focusPicked = false;
+            rows.kinds[count++] = ART_ROW_FILE;
+        }
+        if (!logo && hasTitleId && !original)
+        {
+            labels[count] = Tr(STR_COVER_XBOX_LIVE);
+            rowNotes[count] = Tr(STR_BACKGROUND_XBOX_LIVE_NOTE);
+            rows.kinds[count++] = ART_ROW_XBOX_LIVE;
+        }
+        if (logo && HasLaunchBoxLogo(key))
+        {
+            labels[count] = Tr(STR_COVER_LAUNCHBOX);
+            rowNotes[count] = Tr(STR_COVER_LAUNCHBOX_NOTE);
+            rows.index[count] = -1;
+            rows.kinds[count++] = ART_ROW_LAUNCHBOX;
+        }
+        // A wallpaper's: every fanart and gameplay screenshot LaunchBox has,
+        // numbered within each kind.
+        static char launchBoxLabels[ART_MAX_LAUNCHBOX][64];
+        const int choices = logo ? 0 : LaunchBoxBackgroundChoices(key, rows.launchBox, rows.launchBoxShot,
+                                                                   ART_MAX_LAUNCHBOX);
+        int fanartN = 0, shotN = 0;
+        for (int c = 0; c < choices && count < ART_MAX_ROWS; ++c)
+        {
+            TrFormat(launchBoxLabels[c], sizeof(launchBoxLabels[c]),
+                     rows.launchBoxShot[c] ? STR_LAUNCHBOX_SCREENSHOT_N : STR_LAUNCHBOX_FANART_N,
+                     TrNum(rows.launchBoxShot[c] ? ++shotN : ++fanartN));
+            launchBoxLabels[c][sizeof(launchBoxLabels[c]) - 1] = '\0';
+            labels[count] = launchBoxLabels[c];
+            rowNotes[count] = Tr(STR_COVER_LAUNCHBOX_NOTE);
+            rows.index[count] = c;
+            rows.kinds[count++] = ART_ROW_LAUNCHBOX;
+        }
+
+        char heading[300];
+        _snprintf(heading, sizeof(heading), "%s" STORE_MIDDOT "%s", Tr(logo ? STR_CHANGE_LOGO : STR_CHANGE_BACKGROUND),
+                  shown);
+        heading[sizeof(heading) - 1] = '\0';
+        bool addOwn = false;
+        // A wallpaper's box is the screen's shape; a logo's twice as wide as
+        // it's high, as the Card tiles lay one out.
+        const int picked = ShowCoverPickerUI(heading, Tr(logo ? STR_LOGO_HELP : STR_BACKGROUND_HELP), labels,
+                                             rowNotes, count, focus, LoadArtPickerRow, &rows,
+                                             TrW(STR_COVER_ADD_OWN_BUTTON), &addOwn, logo ? 2.0f : 16.0f / 9.0f);
+
+        // Y: a picture from a drive. Then the list again - with it, focused,
+        // if one was picked; else on the row it was on.
+        if (addOwn)
+        {
+            char path[MAX_TEXT_LENGTH];
+            if (PickCoverPicture(path, sizeof(path)))
+            {
+                _snprintf(pickedFile, sizeof(pickedFile), "%s", path);
+                pickedFile[sizeof(pickedFile) - 1] = '\0';
+                focusPicked = true;
+            }
+            else
+                focus = picked;
+            continue;
+        }
+
+        if (picked < 0 || picked >= count)
+        {
+            FreeArtRows(rows);
+            return;
+        }
+        bool ok = true;
+        if (picked == 0)
+            ok = SetCustomArt(key, logo, NULL, 0);
+        else
+        {
+            // Seen in the picker, so normally fetched already; fetched now if
+            // A came before it was.
+            FetchArtRow(rows, picked);
+            ok = rows.bytes[picked] != NULL && SetCustomArt(key, logo, rows.bytes[picked], rows.sizes[picked]);
+        }
+        FreeArtRows(rows);
+        ReloadStoreArtFor(key);
+        if (ok)
+            ShowShellToast(Tr(logo ? STR_LOGO_CHANGED : STR_BACKGROUND_CHANGED), shown, UI_TOAST_SUCCESS);
+        else
+            ShowShellToast(Tr(logo ? STR_LOGO_NOT_CHANGED : STR_BACKGROUND_NOT_CHANGED), Tr(STR_ART_NOT_CHANGED_DETAIL),
+                           UI_TOAST_ERROR);
+        return;
+    }
+}
+
+// Over the page it was opened from, as Change cover is.
+static void ChangeGameArt(unsigned long key, const char *shown, bool logo)
+{
+    HoldDialogBackdrop();
+    ChangeGameArtHeld(key, shown, logo);
+    ReleaseDialogBackdrop();
+}
+
 // Y on a library game, on Home or the grid: favourite it, rename it, and
 // what its page's buttons do - DLC, title updates, its trainer, Manage - so
 // they're a press away wherever the game is.
@@ -20076,14 +20327,16 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         OPTION_RENAME,
         OPTION_ORIGINAL_NAME,
         OPTION_CHANGE_COVER,
+        OPTION_CHANGE_BACKGROUND,
+        OPTION_CHANGE_LOGO,
         OPTION_DLC,
         OPTION_TITLE_UPDATES,
         OPTION_TRAINER,
         OPTION_GET_TRAINER,
         OPTION_MANAGE
     };
-    const char *labels[9];
-    int options[9];
+    const char *labels[11];
+    int options[11];
     int count = 0;
     labels[count] = Tr(favourite ? STR_REMOVE_FROM_FAVOURITES : STR_ADD_TO_FAVOURITES);
     options[count++] = OPTION_FAVOURITE;
@@ -20096,6 +20349,15 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     }
     labels[count] = Tr(STR_CHANGE_COVER);
     options[count++] = OPTION_CHANGE_COVER;
+    // Its wallpaper and logo too (issue #45) - by the key its art is asked
+    // for by, which a folder game without a title ID hasn't got.
+    if (titleId != 0)
+    {
+        labels[count] = Tr(STR_CHANGE_BACKGROUND);
+        options[count++] = OPTION_CHANGE_BACKGROUND;
+        labels[count] = Tr(STR_CHANGE_LOGO);
+        options[count++] = OPTION_CHANGE_LOGO;
+    }
     // DLC and title updates as the game's page has them: a 360 or Arcade
     // game's - Original Xbox and indie games had neither.
     const LibraryFilter kind = FilterOfGame(lib.games[index]);
@@ -20155,6 +20417,10 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         ManageTitleUpdates(titleId, name, "", InstalledMediaId(lib, titleId), auth);
     else if (picked >= 0 && options[picked] == OPTION_CHANGE_COVER)
         ChangeGameCover(titleId, shown);
+    else if (picked >= 0 && options[picked] == OPTION_CHANGE_BACKGROUND)
+        ChangeGameArt(titleId, shown, false);
+    else if (picked >= 0 && options[picked] == OPTION_CHANGE_LOGO)
+        ChangeGameArt(titleId, shown, true);
     ReleaseDialogBackdrop();
     if (picked < 0)
         return;
@@ -20202,6 +20468,8 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         break;
     case OPTION_TRAINER:
     case OPTION_CHANGE_COVER:
+    case OPTION_CHANGE_BACKGROUND:
+    case OPTION_CHANGE_LOGO:
     case OPTION_GET_TRAINER:
     case OPTION_DLC:
     case OPTION_TITLE_UPDATES:

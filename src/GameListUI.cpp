@@ -5044,8 +5044,11 @@ static const TileArt *TileArtFor(unsigned long titleId)
 // homebrew, indie games and Store entries without a title ID have none.
 static void AskTileArt(unsigned long titleId)
 {
-    if (titleId == 0 || IsHomebrewCoverKey(titleId) || IsIndieGameKey(titleId) ||
-        (titleId & 0xFF000000UL) == 0xEC000000UL) // a Store name's key (StoreCoverKey)
+    if (titleId == 0)
+        return;
+    if ((IsHomebrewCoverKey(titleId) || IsIndieGameKey(titleId) ||
+         (titleId & 0xFF000000UL) == 0xEC000000UL) && // a Store name's key (StoreCoverKey)
+        !HasCustomArt(titleId, false)) // unless you gave it one (Change background)
         return;
     if (TileArtFor(titleId) != NULL)
         return;
@@ -5091,7 +5094,7 @@ static const TileLogo *TileLogoFor(unsigned long titleId)
 
 static void AskTileLogo(unsigned long titleId)
 {
-    if (titleId == 0 || !HasLaunchBoxLogo(titleId) || TileLogoFor(titleId) != NULL)
+    if (titleId == 0 || (!HasLaunchBoxLogo(titleId) && !HasCustomArt(titleId, true)) || TileLogoFor(titleId) != NULL)
         return;
     for (int i = 0; i < g_tileLogoAskedCount; ++i)
         if (g_tileLogoAsked[i] == titleId)
@@ -8651,7 +8654,8 @@ int ShowAlertListYActionUI(const char *heading, const char *message, const char 
 #define PICKER_SETTLE_MS 220 // how long the focus rests on a row before its picture is fetched
 
 int ShowCoverPickerUI(const char *heading, const char *message, const char **labels, const char **notes, int count,
-                      int focus, CoverPickerLoadFn load, void *ctx, const WCHAR *yLabel, bool *yPressed)
+                      int focus, CoverPickerLoadFn load, void *ctx, const WCHAR *yLabel, bool *yPressed,
+                      float previewAspect)
 {
     if (yPressed != NULL)
         *yPressed = false;
@@ -8664,14 +8668,17 @@ int ShowCoverPickerUI(const char *heading, const char *message, const char **lab
     bool ownBackdrop = true;
     D3DTexture *backdrop = TakeBackdrop(&ownBackdrop);
     D3DTexture *pictures[PICKER_MAX];
+    float pictureW[PICKER_MAX], pictureH[PICKER_MAX];
     bool asked[PICKER_MAX];
     memset(pictures, 0, sizeof(pictures));
     memset(asked, 0, sizeof(asked));
 
-    // The picture beside the list, at a cover's own proportions.
+    // The picture beside the list, at a cover's own proportions - or the
+    // shape asked for, shorter so a wide one leaves the list its room.
     const float pad = S(ALERT_PAD);
-    const float previewH = S(PICKER_PREVIEW_H);
-    const float previewW = previewH * (float)COVER_FRONT_W / (float)COVER_SIZE;
+    const bool fitted = previewAspect > 0.0f;
+    const float previewH = S(fitted ? PICKER_PREVIEW_H * 0.75f : PICKER_PREVIEW_H);
+    const float previewW = previewH * (fitted ? previewAspect : (float)COVER_FRONT_W / (float)COVER_SIZE);
     const float listGap = S(28.0f);
     const float listW = S(PICKER_LIST_W);
     float cardW = pad + previewW + listGap + listW + pad;
@@ -8684,7 +8691,17 @@ int ShowCoverPickerUI(const char *heading, const char *message, const char **lab
     const bool hasMessage = message != NULL && message[0] != '\0';
     const int messageLines = hasMessage ? TextWrappedLines(message, textW, 0.9f, 3) : 0;
     const float rowH = RS(ALERT_LIST_ROW_H) * 1.5f;
-    int rowsShown = (int)(previewH / rowH);
+    // The list taller than the preview, so more than two or three rows show
+    // at a large text size - as many as fit on the screen with the rest of
+    // the card.
+    const float chromeH = pad + titleH + S(12.0f) + messageLines * messageLineH + S(20.0f) + pad;
+    const float roomH = g_M.screenH - S(DIALOG_RISE) - S(120.0f) - chromeH;
+    float listH = S(PICKER_PREVIEW_H * 1.5f);
+    if (listH > roomH)
+        listH = roomH;
+    if (listH < previewH)
+        listH = previewH;
+    int rowsShown = (int)(listH / rowH);
     if (rowsShown < 1)
         rowsShown = 1;
     if (rowsShown > count)
@@ -8776,7 +8793,21 @@ int ShowCoverPickerUI(const char *heading, const char *message, const char **lab
 
         // The focused row's picture - or a plate saying it's coming, or that
         // there's none.
-        if (pictures[focus] != NULL)
+        if (pictures[focus] != NULL && fitted)
+        {
+            // Inside the box at its own shape, on the plate - a logo's
+            // clear parts show the plate through them.
+            FillRound(previewX, previewY, previewW, previewH, R(6.0f), Faded(COL_SURFACE_HI, a));
+            float w = previewW, h = previewW * pictureH[focus] / pictureW[focus];
+            if (h > previewH)
+            {
+                h = previewH;
+                w = previewH * pictureW[focus] / pictureH[focus];
+            }
+            DrawQuad(pictures[focus], previewX + (previewW - w) * 0.5f, previewY + (previewH - h) * 0.5f, w, h,
+                     Faded(0xFFFFFFFF, a));
+        }
+        else if (pictures[focus] != NULL)
         {
             const D3DCOLOR tint = Faded(0xFFFFFFFF, a);
             TextureRound(pictures[focus], previewX, previewY, previewW, previewH, R(6.0f), 0.0f, 0.0f, 1.0f, 1.0f,
@@ -8844,7 +8875,11 @@ int ShowCoverPickerUI(const char *heading, const char *message, const char **lab
             int w = 0, h = 0;
             const unsigned long *pixels = load(focus, ctx, &w, &h);
             if (pixels != NULL && w > 0 && h > 0)
+            {
                 pictures[focus] = CreateTextureFromArgb(pixels, (unsigned long)w, (unsigned long)h);
+                pictureW[focus] = (float)w;
+                pictureH[focus] = (float)h;
+            }
             ResyncUiInput(); // presses while it fetched aren't a scroll
         }
     }
@@ -9693,6 +9728,60 @@ static const StoreArtTexture *StoreArtFor(unsigned long titleId, StoreArtKind ki
         }
     }
     return NULL;
+}
+
+void ReloadStoreArtFor(unsigned long key)
+{
+    if (key == 0)
+        return;
+    // The old textures may still be in the GPU's last frame.
+    g_pd3dDevice->BlockUntilIdle();
+    int kept = 0;
+    for (int i = 0; i < g_storeArtCount; ++i)
+    {
+        if (g_storeArt[i].titleId == key && (g_storeArt[i].kind == STORE_ART_BACKGROUND ||
+                                             g_storeArt[i].kind == STORE_ART_TILE))
+        {
+            if (g_storeArt[i].texture != NULL)
+                g_storeArt[i].texture->Release();
+            continue;
+        }
+        g_storeArt[kept++] = g_storeArt[i];
+    }
+    g_storeArtCount = kept;
+    g_pageArtAskedCount = -1;
+
+    kept = 0;
+    for (int i = 0; i < g_tileArtCount; ++i)
+    {
+        if (g_tileArt[i].titleId == key)
+        {
+            if (g_tileArt[i].texture != NULL)
+                g_tileArt[i].texture->Release();
+            continue;
+        }
+        g_tileArt[kept++] = g_tileArt[i];
+    }
+    g_tileArtCount = kept;
+    for (int i = 0; i < g_tileArtAskedCount; ++i)
+        if (g_tileArtAsked[i] == key)
+            g_tileArtAsked[i] = 0;
+
+    kept = 0;
+    for (int i = 0; i < g_tileLogoCount; ++i)
+    {
+        if (g_tileLogos[i].titleId == key)
+        {
+            if (g_tileLogos[i].texture != NULL)
+                g_tileLogos[i].texture->Release();
+            continue;
+        }
+        g_tileLogos[kept++] = g_tileLogos[i];
+    }
+    g_tileLogoCount = kept;
+    for (int i = 0; i < g_tileLogoAskedCount; ++i)
+        if (g_tileLogoAsked[i] == key)
+            g_tileLogoAsked[i] = 0;
 }
 
 static void ReleaseStoreArt()
