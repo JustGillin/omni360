@@ -18,7 +18,8 @@ enum ZipResult
     ZIP_NO_MEMORY,
     ZIP_CORRUPT,        // a header out of place, bad deflate data, or a CRC that didn't match
     ZIP_WRITE_FAILED,   // a file or folder couldn't be made - a full drive
-    ZIP_CANCELLED
+    ZIP_CANCELLED,
+    ZIP_EMPTY           // nothing in it was unpacked - every file outside stripFolder, or none at all
 };
 
 const char *ZipResultText(ZipResult result);
@@ -32,7 +33,10 @@ typedef bool (*ZipProgressFn)(unsigned long long bytesDone, unsigned long long b
 // that name (case aside) is unpacked, and every folder down to and including
 // it is left out of the path - so "Hacked_Xefu_Pack/Compatibility/xefu.xex"
 // with stripFolder "Compatibility" lands as destDir\xefu.xex, whatever the
-// pack's top folder happens to be called. stripFolder may be NULL.
+// pack's top folder happens to be called. A zip with no such folder at all
+// is unpacked as it is. stripFolder may be NULL. Folders may be separated by
+// '\' as Windows tools write them, as well as '/'. ZIP_EMPTY if nothing was
+// unpacked.
 //
 // Names with ".." or a drive in them are refused rather than written
 // outside destDir. A name FATX can't hold - over 42 characters - is left

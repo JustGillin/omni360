@@ -28,6 +28,7 @@ const char *ZipResultText(ZipResult result)
     case ZIP_CORRUPT:      return "The zip is damaged";
     case ZIP_WRITE_FAILED: return "A file couldn't be written - is the drive full?";
     case ZIP_CANCELLED:    return "Cancelled";
+    case ZIP_EMPTY:        return "Nothing in the zip was for here";
     }
     return "Unknown error";
 }
@@ -273,6 +274,8 @@ ZipResult ExtractZip(const char *archivePath, const char *destDir, const char *s
 
     // The unpacked total first, for the progress bar.
     unsigned long long total = 0;
+    int unpacked = 0; // files written
+    int landing0 = 0; // files that would be, counted on the first pass
     for (int pass = 0; pass < 2 && result == ZIP_OK; ++pass)
     {
         unsigned long long done = 0;
@@ -306,6 +309,13 @@ ZipResult ExtractZip(const char *archivePath, const char *destDir, const char *s
             memcpy(name, h + 46, copyLen);
             name[copyLen] = '\0';
             at = next;
+            // Zips made on Windows - PowerShell's Compress-Archive, for one -
+            // separate folders with '\', which the format says is '/'.
+            // XenonNow's releases are: read as '/', its one file landed
+            // nowhere.
+            for (char *c = name; *c != '\0'; ++c)
+                if (*c == '\\')
+                    *c = '/';
 
             char landing[600];
             bool tooLong = false;
@@ -323,6 +333,7 @@ ZipResult ExtractZip(const char *archivePath, const char *destDir, const char *s
             if (pass == 0)
             {
                 total += m.size;
+                ++landing0;
                 continue;
             }
 
@@ -348,10 +359,26 @@ ZipResult ExtractZip(const char *archivePath, const char *destDir, const char *s
                 break;
             }
             done += m.size;
+            ++unpacked;
             if (progress != NULL && !progress(done, total))
                 result = ZIP_CANCELLED;
         }
+
+        // No stripFolder in it at all: everything, as it is, as ExtractSevenZip
+        // does - a homebrew zipped without a folder of its own.
+        if (pass == 0 && landing0 == 0 && result == ZIP_OK && stripFolder != NULL && stripFolder[0] != '\0')
+        {
+            dprintf("[zip] no %s folder in it - unpacking it as it is\n", stripFolder);
+            stripFolder = NULL;
+            total = 0;
+            pass = -1;
+        }
     }
+
+    // Nothing in it was for here - every file outside stripFolder, say. Not
+    // an install, whatever else went right.
+    if (result == ZIP_OK && unpacked == 0)
+        result = ZIP_EMPTY;
 
     free(dir);
     free(out);
