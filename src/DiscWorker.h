@@ -107,8 +107,10 @@ enum DiscInstallResult
 };
 
 // Installs the disc now in the drive, if it's still the one with this title
-// and media ID, under name (UTF-8, what the dashboard shows).
-DiscInstallResult QueueDiscInstall(unsigned long titleId, unsigned long mediaId, const char *name);
+// and media ID, under name (UTF-8, what the dashboard shows). gamesPath is
+// the games folder picked for it, or NULL for the one set in Settings.
+DiscInstallResult QueueDiscInstall(unsigned long titleId, unsigned long mediaId, const char *name,
+                                   const char *gamesPath = NULL);
 
 // Disc install jobs, in the download queue's terms, so the Queue page can
 // list them with the downloads. Their ids start at DISC_JOB_ID_BASE, which no

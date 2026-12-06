@@ -48,6 +48,9 @@ struct QueueJob
     TitleUpdateMatch update;   // QUEUE_JOB_TITLE_UPDATE
     HomebrewJobSpec homebrew;  // QUEUE_JOB_HOMEBREW
     char authHeader[IAS3_AUTH_HEADER_MAX];
+    // The Content folder this one installs to - its game's drive's, with
+    // "Same drive as the game" on (issue #50). Empty for Settings' one.
+    char contentBase[512];
 
     // The worker's own counters, kept here so its progress callbacks - which
     // get nothing but byte counts - can turn them into a fraction for the
@@ -203,6 +206,8 @@ static void SaveQueueStateLocked()
             continue; // disc and game installs are their own workers' to keep
         }
 
+        if (job.contentBase[0] != '\0')
+            AppendQueueStateText(text, QUEUE_STATE_MAX, &at, "content=%s\n", job.contentBase);
         if (paused)
             AppendQueueStateText(text, QUEUE_STATE_MAX, &at, "paused=1\n");
         if (job.view.fraction >= 0.0f)
@@ -1077,7 +1082,8 @@ static DWORD WINAPI WorkerEntry(LPVOID)
             SyncView(g_jobs[slot]);
             g_activeSlot = slot;
             work = g_jobs[slot];
-            CopyText(g_contentBasePath, sizeof(g_contentBasePath), g_settingsContentPath);
+            CopyText(g_contentBasePath, sizeof(g_contentBasePath),
+                     work.contentBase[0] != '\0' ? work.contentBase : g_settingsContentPath);
         }
 
         LeaveCriticalSection(&g_lock);
@@ -1259,7 +1265,8 @@ static int FreeSlot()
 // then: everything else is queued ready to run.
 static EnqueueResult Enqueue(QueueJobKind kind, const DlcRarMatch *pack, const TitleUpdateMatch *update,
                              const char *gameName, unsigned long titleId, const char *authHeader,
-                             const HomebrewJobSpec *homebrew = NULL, bool paused = false)
+                             const HomebrewJobSpec *homebrew = NULL, bool paused = false,
+                             const char *contentBase = NULL)
 {
     if (!g_running)
         return ENQUEUE_UNAVAILABLE;
@@ -1304,6 +1311,7 @@ static EnqueueResult Enqueue(QueueJobKind kind, const DlcRarMatch *pack, const T
     if (homebrew != NULL)
         job.homebrew = *homebrew;
     CopyText(job.authHeader, sizeof(job.authHeader), authHeader);
+    CopyText(job.contentBase, sizeof(job.contentBase), contentBase);
 
     job.view.titleId = titleId;
     CopyText(job.view.gameName, sizeof(job.view.gameName), gameName);
@@ -1319,15 +1327,15 @@ static EnqueueResult Enqueue(QueueJobKind kind, const DlcRarMatch *pack, const T
 }
 
 EnqueueResult EnqueueDlcPack(const DlcRarMatch &pack, const char *gameName, unsigned long titleId,
-                             const char *authHeader)
+                             const char *authHeader, const char *contentBase)
 {
-    return Enqueue(QUEUE_JOB_DLC_PACK, &pack, NULL, gameName, titleId, authHeader);
+    return Enqueue(QUEUE_JOB_DLC_PACK, &pack, NULL, gameName, titleId, authHeader, NULL, false, contentBase);
 }
 
 EnqueueResult EnqueueTitleUpdate(const TitleUpdateMatch &update, const char *gameName, unsigned long titleId,
-                                 const char *authHeader)
+                                 const char *authHeader, const char *contentBase)
 {
-    return Enqueue(QUEUE_JOB_TITLE_UPDATE, NULL, &update, gameName, titleId, authHeader);
+    return Enqueue(QUEUE_JOB_TITLE_UPDATE, NULL, &update, gameName, titleId, authHeader, NULL, false, contentBase);
 }
 
 static EnqueueResult EnqueueHomebrewSpec(const HomebrewJobSpec &spec, bool paused)
@@ -1360,6 +1368,7 @@ struct RestoredJob
     HomebrewJobSpec homebrew;
     char gameName[128];
     unsigned long titleId;
+    char contentBase[512];
     bool paused;
     float progress; // how far it had got, 0..1; negative if the file didn't say
 
@@ -1463,10 +1472,11 @@ static void QueueRestored(const RestoredJob &job, const char *authHeader, int *q
     EnqueueResult result = ENQUEUE_UNAVAILABLE;
 
     if (job.kind == QUEUE_JOB_DLC_PACK && job.pack.filename[0] != '\0')
-        result = Enqueue(QUEUE_JOB_DLC_PACK, &job.pack, NULL, job.gameName, job.titleId, authHeader, NULL, job.paused);
+        result = Enqueue(QUEUE_JOB_DLC_PACK, &job.pack, NULL, job.gameName, job.titleId, authHeader, NULL, job.paused,
+                         job.contentBase);
     else if (job.kind == QUEUE_JOB_TITLE_UPDATE && job.update.filename[0] != '\0')
         result = Enqueue(QUEUE_JOB_TITLE_UPDATE, NULL, &job.update, job.gameName, job.titleId, authHeader, NULL,
-                         job.paused);
+                         job.paused, job.contentBase);
     else if (job.kind == QUEUE_JOB_HOMEBREW && job.homebrew.urlCount > 0)
         result = EnqueueHomebrewSpec(job.homebrew, job.paused);
     else
@@ -1531,6 +1541,8 @@ void RestoreDownloadQueue(const char *authHeader)
             job.titleId = strtoul(value, NULL, 16);
         else if (strcmp(key, "paused") == 0)
             job.paused = (atoi(value) != 0);
+        else if (strcmp(key, "content") == 0)
+            CopyText(job.contentBase, sizeof(job.contentBase), value);
         else if (strcmp(key, "progress") == 0)
             job.progress = atoi(value) / 1000.0f;
         else if (job.finished)

@@ -142,11 +142,13 @@ enum EnqueueResult
 };
 
 // authHeader is copied into the job, so a job keeps the keys it was queued
-// with even if they're changed in Settings while it waits.
+// with even if they're changed in Settings while it waits. contentBase is the
+// Content folder this one installs to - its game's drive's (issue #50) - or
+// NULL for the one Settings has.
 EnqueueResult EnqueueDlcPack(const DlcRarMatch &pack, const char *gameName, unsigned long titleId,
-                             const char *authHeader);
+                             const char *authHeader, const char *contentBase = NULL);
 EnqueueResult EnqueueTitleUpdate(const TitleUpdateMatch &update, const char *gameName, unsigned long titleId,
-                                 const char *authHeader);
+                                 const char *authHeader, const char *contentBase = NULL);
 
 // A homebrew install: each .7z (or .zip) downloaded in turn into kindFolder,
 // unpacked into kindFolder\folder - over what's there, as Aurora's Homebrew

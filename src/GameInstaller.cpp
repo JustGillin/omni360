@@ -96,6 +96,18 @@ static char g_gamesPath[512] = "";
 static GameJob g_jobs[MAX_GAME_JOBS];
 static int g_nextId = GAME_JOB_ID_BASE;
 
+// Where a job installs: the folder picked for it, or the games path.
+static const char *JobGamesPath(const GameJob &job)
+{
+    return job.request.installTo[0] != '\0' ? job.request.installTo : g_gamesPath;
+}
+
+static void CopyGamesPath(const GameJob *job, char *out, size_t outSize)
+{
+    _snprintf(out, outSize, "%s", job != NULL ? JobGamesPath(*job) : g_gamesPath);
+    out[outSize - 1] = '\0';
+}
+
 // ---------------------------------------------------------------------------
 // What's been installed, by zip - see IsGameZipInstalled
 // ---------------------------------------------------------------------------
@@ -107,7 +119,10 @@ static int g_nextId = GAME_JOB_ID_BASE;
 // keeps a build from before them reading it as a package's. A content disc's
 // (GodIsContentDisc) is "+TITLEID MEDIAID package<tab>zip name": it installs
 // no game, only packages into the Content folder, and the first of them
-// stands for the rest.
+// stands for the rest. A package installed to a games folder that was picked
+// for it rather than the games path is "=TITLEID MEDIAID folder<tab>zip
+// name", the folder being that games folder; a build from before them skips
+// the line.
 
 #define INSTALLED_LIST     "game:\\Store\\Installed.txt"
 #define MAX_INSTALLED_ZIPS 256
@@ -119,6 +134,7 @@ struct InstalledZip
     char zip[256];
     char folder[160]; // a folder game's folder, or a content disc's first package; empty for a package
     bool content;     // a content disc's: folder is a package, not a game to start or replace
+    char root[160];   // a package's games folder, when it isn't the games path; empty when it is
 };
 
 static InstalledZip g_installed[MAX_INSTALLED_ZIPS];
@@ -136,9 +152,16 @@ static void PackagePathOf(const char *gamesPath, unsigned long titleId, unsigned
     out[outSize - 1] = '\0';
 }
 
+// The games folder a note's package is in: its own, or the games path.
+static const char *NoteRoot(const InstalledZip &z, const char *gamesPath)
+{
+    return z.root[0] != '\0' ? z.root : gamesPath;
+}
+
 // Whether what a note says was installed is still there.
 static bool NoteStillThere(const InstalledZip &z, const char *gamesPath)
 {
+    gamesPath = NoteRoot(z, gamesPath);
     if (z.content)
         return PathExists(z.folder);
     if (z.folder[0] != '\0')
@@ -154,7 +177,7 @@ static bool NoteStillThere(const InstalledZip &z, const char *gamesPath)
 // Under the lock, once the installer is running. A later line for the same
 // zip replaces an earlier one.
 static void NoteInstalledZip(const char *zip, unsigned long titleId, unsigned long mediaId, const char *folder,
-                             bool content)
+                             bool content, const char *root)
 {
     int slot = 0;
     while (slot < g_installedCount && strcmp(g_installed[slot].zip, zip) != 0)
@@ -172,6 +195,8 @@ static void NoteInstalledZip(const char *zip, unsigned long titleId, unsigned lo
     strncpy(g_installed[slot].folder, folder != NULL ? folder : "", sizeof(g_installed[slot].folder) - 1);
     g_installed[slot].folder[sizeof(g_installed[slot].folder) - 1] = '\0';
     g_installed[slot].content = content;
+    strncpy(g_installed[slot].root, root != NULL ? root : "", sizeof(g_installed[slot].root) - 1);
+    g_installed[slot].root[sizeof(g_installed[slot].root) - 1] = '\0';
 }
 
 // The notes whose games are still there.
@@ -190,7 +215,8 @@ static void LoadInstalledZips(const char *gamesPath)
             line[--len] = '\0';
 
         const bool contentDisc = (line[0] == '+');
-        const bool folderGame = (line[0] == '@') || contentDisc; // both carry a path before the zip
+        const bool pickedRoot = (line[0] == '='); // a package in a games folder of its own
+        const bool folderGame = (line[0] == '@') || contentDisc || pickedRoot; // all carry a path before the zip
         const char *from = folderGame ? line + 1 : line;
         // "TITLEID MEDIAID name", read without sscanf's %n: the console's
         // runtime doesn't fill it in, so every note was dropped here at
@@ -223,9 +249,14 @@ static void LoadInstalledZips(const char *gamesPath)
             memcpy(z.folder, zip, tab - zip);
             z.folder[tab - zip] = '\0';
             zip = tab + 1;
+            if (pickedRoot)
+            {
+                memcpy(z.root, z.folder, sizeof(z.root));
+                z.folder[0] = '\0';
+            }
         }
         if (NoteStillThere(z, gamesPath))
-            NoteInstalledZip(zip, titleId, mediaId, z.folder, z.content);
+            NoteInstalledZip(zip, titleId, mediaId, z.folder, z.content, z.root);
         else
         {
             char shown[600];
@@ -242,15 +273,18 @@ static void WriteInstalledLine(FILE *f, const InstalledZip &z)
 {
     if (z.folder[0] != '\0')
         fprintf(f, "%c%08lX %08lX %s\t%s\r\n", z.content ? '+' : '@', z.titleId, z.mediaId, z.folder, z.zip);
+    else if (z.root[0] != '\0')
+        fprintf(f, "=%08lX %08lX %s\t%s\r\n", z.titleId, z.mediaId, z.root, z.zip);
     else
         fprintf(f, "%08lX %08lX %s\r\n", z.titleId, z.mediaId, z.zip);
 }
 
 // After an install: noted for this session, and in the file for the next.
 // folder is a folder game's, or NULL for a package - or, with content, a
-// content disc's first package.
+// content disc's first package. root is a package's games folder when it
+// was picked for it, else NULL.
 static void RecordInstalledZip(const char *zip, unsigned long titleId, unsigned long mediaId, const char *folder,
-                               bool content = false)
+                               bool content = false, const char *root = NULL)
 {
     InstalledZip z;
     memset(&z, 0, sizeof(z));
@@ -259,9 +293,10 @@ static void RecordInstalledZip(const char *zip, unsigned long titleId, unsigned 
     z.content = content;
     strncpy(z.zip, zip, sizeof(z.zip) - 1);
     strncpy(z.folder, folder != NULL ? folder : "", sizeof(z.folder) - 1);
+    strncpy(z.root, root != NULL ? root : "", sizeof(z.root) - 1);
 
     EnterCriticalSection(&g_lock);
-    NoteInstalledZip(z.zip, titleId, mediaId, z.folder, content);
+    NoteInstalledZip(z.zip, titleId, mediaId, z.folder, content, z.root);
     LeaveCriticalSection(&g_lock);
 
     CreateDirectoryA("game:\\Store", NULL); // fails harmlessly once it exists
@@ -326,7 +361,7 @@ bool GameZipInstalledPath(const char *zipName, char *out, size_t outSize)
             out[outSize - 1] = '\0';
         }
         else
-            PackagePathOf(g_gamesPath, z.titleId, z.mediaId, out, outSize);
+            PackagePathOf(NoteRoot(z, g_gamesPath), z.titleId, z.mediaId, out, outSize);
     }
     LeaveCriticalSection(&g_lock);
     return found && out[0] != '\0';
@@ -384,7 +419,7 @@ static bool ForgetInstalledPath(const char *path)
         if (z.folder[0] != '\0')
             _snprintf(at, sizeof(at), "%s", z.folder);
         else
-            PackagePathOf(g_gamesPath, z.titleId, z.mediaId, at, sizeof(at));
+            PackagePathOf(NoteRoot(z, g_gamesPath), z.titleId, z.mediaId, at, sizeof(at));
         at[sizeof(at) - 1] = '\0';
         if (_stricmp(at, path) == 0)
             forgot = true;
@@ -674,6 +709,8 @@ static void SaveInstallStateLocked()
         AppendQueueStateText(text, sizeof(text), &at, "job=game\nitem=%s\nfile=%s\nsize=%I64u\nname=%s\ntitleid=%08lX\n",
                              job.request.item, job.request.zipName, job.request.zipSize, job.request.name,
                              job.request.titleId);
+        if (job.request.installTo[0] != '\0')
+            AppendQueueStateText(text, sizeof(text), &at, "installto=%s\n", job.request.installTo);
         for (const char *r = job.request.replaces; *r != '\0';)
         {
             const char *end = strchr(r, '\n');
@@ -3895,7 +3932,8 @@ static void RunJob(GameJob *job, const char *gamesPath)
     {
         // Noted before it's reported, so the Store never sees it finished
         // but not installed.
-        RecordInstalledZip(req.zipName, info.title.titleId, info.title.mediaId, NULL);
+        RecordInstalledZip(req.zipName, info.title.titleId, info.title.mediaId, NULL, false,
+                           req.installTo[0] != '\0' ? gamesPath : NULL);
         if (req.replaces[0] != '\0')
             RemoveReplacedVersion(req, packagePath);
         FinishLocked(job, QUEUE_OUTCOME_INSTALLED, Tr(STR_INSTALLED),
@@ -3938,7 +3976,8 @@ static DWORD WINAPI InstallerEntry(LPVOID)
             Finish(job, QUEUE_OUTCOME_CANCELLED, Tr(STR_STOPPED), Tr(STR_NOTHING_WAS_INSTALLED), false);
             job = NULL;
         }
-        memcpy(gamesPath, g_gamesPath, sizeof(gamesPath));
+        // Its own folder, when one was picked for it.
+        CopyGamesPath(job, gamesPath, sizeof(gamesPath));
         LeaveCriticalSection(&g_lock);
 
         if (job == NULL)
@@ -4191,6 +4230,8 @@ void RestoreGameInstalls(const char *authHeader)
             request.zipSize = _strtoui64(value, NULL, 10);
         else if (strcmp(key, "name") == 0)
             _snprintf(request.name, sizeof(request.name), "%s", value);
+        else if (strcmp(key, "installto") == 0)
+            _snprintf(request.installTo, sizeof(request.installTo), "%s", value);
         else if (strcmp(key, "titleid") == 0)
             request.titleId = strtoul(value, NULL, 16);
         else if (strcmp(key, "replaces") == 0)
@@ -4324,7 +4365,7 @@ void CancelGameJob(int id)
         if (job.snap.state == QUEUE_PAUSED || job.snap.state == QUEUE_WAITING)
         {
             char root[300], dir[320];
-            StagingRoot(g_gamesPath, root, sizeof(root));
+            StagingRoot(JobGamesPath(job), root, sizeof(root));
             StagingDirFor(root, job.request, dir, sizeof(dir));
             Finish(&job, QUEUE_OUTCOME_CANCELLED, Tr(STR_STOPPED), Tr(STR_NOTHING_WAS_INSTALLED), false);
             LeaveCriticalSection(&g_lock);
@@ -4443,7 +4484,7 @@ void RemoveGameJob(int id)
             if (!inUse)
             {
                 char root[300];
-                StagingRoot(g_gamesPath, root, sizeof(root));
+                StagingRoot(JobGamesPath(g_jobs[i]), root, sizeof(root));
                 StagingDirFor(root, g_jobs[i].request, dir, sizeof(dir));
             }
 

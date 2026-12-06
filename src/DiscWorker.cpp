@@ -118,6 +118,9 @@ struct DiscJob
     // snap.titleId is the game's: on an add-on disc, its packages' - not the
     // installer's FFED2000 - so the Queue shows the game's name and cover.
     unsigned long discTitleId;
+    // The games folder picked for it (Ask each time, issue #50); empty for
+    // the games path.
+    char gamesPath[256];
 };
 
 static CRITICAL_SECTION g_lock;
@@ -796,6 +799,11 @@ static DWORD WINAPI DiscEntry(LPVOID)
             install->snap.state = QUEUE_ACTIVE;
         }
         memcpy(gamesPath, g_gamesPath, sizeof(gamesPath));
+        if (install != NULL && install->gamesPath[0] != '\0')
+        {
+            _snprintf(gamesPath, sizeof(gamesPath), "%s", install->gamesPath);
+            gamesPath[sizeof(gamesPath) - 1] = '\0';
+        }
         LeaveCriticalSection(&g_lock);
 
         // Home's Y on the disc widget, before anything else this turn.
@@ -1090,7 +1098,8 @@ void RestoreDiscRecords()
     free(text);
 }
 
-DiscInstallResult QueueDiscInstall(unsigned long titleId, unsigned long mediaId, const char *name)
+DiscInstallResult QueueDiscInstall(unsigned long titleId, unsigned long mediaId, const char *name,
+                                   const char *gamesPath)
 {
     if (!g_running)
         return DISC_INSTALL_UNAVAILABLE;
@@ -1136,6 +1145,8 @@ DiscInstallResult QueueDiscInstall(unsigned long titleId, unsigned long mediaId,
         job.snap.title[sizeof(job.snap.title) - 1] = '\0';
 
         job.mediaId = mediaId;
+        _snprintf(job.gamesPath, sizeof(job.gamesPath), "%s", gamesPath != NULL ? gamesPath : "");
+        job.gamesPath[sizeof(job.gamesPath) - 1] = '\0';
         g_pendingInstall = slot;
         g_disc.installing = true;
     }

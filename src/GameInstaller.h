@@ -53,6 +53,10 @@ struct GameRequest
     // or a folder game's folder. Empty for none. A path the install itself
     // wrote is never removed.
     char replaces[1024];
+    // The games folder this one installs to, when it was picked for it (Ask
+    // each time, issue #50). Empty for the installer's own - the games path.
+    // A folder install goes to that drive's Games folder, as ever.
+    char installTo[256];
 };
 
 // gamesPath is where games install. Also clears out staging folders no

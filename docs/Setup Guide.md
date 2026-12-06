@@ -47,6 +47,11 @@ The app works with no settings file. Everything here is set on the console in **
 
 **Arcade, DLC & updates** asks for a drive, not a folder: the console only finds them in a drive's `Content\0000000000000000` folder, so that's where they go. A row's folder doesn't have to exist yet. "(made on first install)" means Omni360 creates it the first time something installs there.
 
+If your games are on more than one drive:
+
+- **Ask each time**, beside **Games**, makes each Store download and disc install ask where it goes. The choices are your games folders, as listed under **Where Omni360 looks**, each with its drive's free space; **B** cancels the install. With installs set to plain folders, a game goes in the chosen drive's `Games` folder, so that's what's listed, once a drive. An add-on disc isn't asked: its packages go to the add-ons drive.
+- **Keep with game**, beside **Arcade, DLC & updates**, puts a game's DLC and title updates in the Content folder on the drive the game is on, so the game and its add-ons stay together. Arcade games, and add-ons for a game you play from its disc, still go to the drive picked on that row. Title updates the console keeps in its cache (the `TU_` files) always go on the hard drive.
+
 **Where Omni360 looks** lists every folder that's read for your games and apps:
 
 - Every drive's **Content** folder, and every folder from **Where new things go**, is always looked in. These say **Always looked in**, and the help line underneath says why. They can't be removed here; change the row above instead.
@@ -69,6 +74,8 @@ A drive the dashboard formatted as Xbox storage keeps its files in a container O
 games-path: Hdd1:\Games                      # the first is where games install
 games-path: Usb0:\Games|5                    # more folders of games; |5 is a scan depth
 xbla-path: Hdd1:\Content\0000000000000000    # where arcade games, DLC and updates go
+games-ask: yes                               # Ask each time: pick a games folder for each install
+addons-follow-game: yes                      # Keep with game: DLC and updates go with their game
 apps-install: Hdd1:\Apps                     # where each kind installs
 homebrew-install: Hdd1:\Homebrew
 emulators-install: Hdd1:\Emulators

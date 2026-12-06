@@ -123,6 +123,8 @@ extern "C" NTSTATUS XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
 #define FTP_PASSWORD_KEY "ftp-password: "   // and password; xboxftp unless set
 #define SIGN_IN_KEY "sign-in-at-start: "    // a profile's offline XUID in hex, signed in at start when nobody is; "ask" for the sign-in screen (#33); "off" or absent for none
 #define AUTOSCAN_KEY "library-autoscan: "
+#define GAMES_ASK_KEY "games-ask: "              // "yes": Store downloads and disc installs ask which games folder (#50)
+#define ADDONS_FOLLOW_KEY "addons-follow-game: " // "yes": a game's DLC and updates go to its drive (#50)
 #define SETUP_KEY "setup: "             // first setup: the step it got to, or "done" (RunFirstSetup)
 #define SETUP_OLD_DEFAULT_KEY "setup-old-default: " // launch.ini's Default= before setup set it to Omni360; "none" for none
 // First setup's, used by Settings too (further down).
@@ -2456,6 +2458,25 @@ static bool AutoScanOn()
     return _stricmp(value, "off") != 0;
 }
 
+// Ask each time, beside Games under "Where new things go" (issue #50): Store
+// downloads and disc installs ask which games folder to use. Off unless set.
+static bool GamesAskOn()
+{
+    char value[16];
+    GetSettingsPath(GAMES_ASK_KEY, "", value, sizeof(value));
+    return _stricmp(value, "yes") == 0;
+}
+
+// Keep with game, beside Arcade, DLC & updates (issue #50): a game's DLC and
+// title updates go to the Content folder on the drive the game is on, so a
+// game and its add-ons stay together. Off unless set.
+static bool AddOnsFollowGameOn()
+{
+    char value[16];
+    GetSettingsPath(ADDONS_FOLLOW_KEY, "", value, sizeof(value));
+    return _stricmp(value, "yes") == 0;
+}
+
 // Whether to ask GitHub for a newer version at start. On unless turned off.
 static bool UpdateChecksOn()
 {
@@ -4067,6 +4088,40 @@ static int FindTitleUpdateJob(const char *fileName)
     return id;
 }
 
+// The library, for the DLC and update pickers to find a game's drive by.
+// Set once in main; it lives as long as the app.
+static const Library *g_appLibrary = NULL;
+
+// Where titleId's DLC and title updates go: the add-ons drive's Content
+// folder - or, with Keep with game on (issue #50), the Content folder on the
+// drive the game is on, made if it isn't there yet. A game the library
+// hasn't got - one played from its disc - goes to the add-ons drive.
+static void AddOnsPathFor(unsigned long titleId, char *out, size_t outSize)
+{
+    _snprintf(out, outSize, "%s", g_contentBase);
+    out[outSize - 1] = '\0';
+    if (!AddOnsFollowGameOn() || g_appLibrary == NULL || titleId == 0)
+        return;
+    for (int i = 0; i < g_appLibrary->count; ++i)
+    {
+        const InstalledGame &game = g_appLibrary->games[i];
+        if (game.titleId != titleId)
+            continue;
+        char drive[16];
+        DriveOfPath(game.packagePath, drive, sizeof(drive));
+        if (drive[0] == '\0' || IsDiscPath(drive))
+            return;
+        char content[64];
+        _snprintf(content, sizeof(content), "%s\\Content", drive);
+        content[sizeof(content) - 1] = '\0';
+        CreateDirectoryA(content, NULL);
+        _snprintf(out, outSize, "%s" CONTENT_BASE_SUFFIX, drive);
+        out[outSize - 1] = '\0';
+        CreateDirectoryA(out, NULL);
+        return;
+    }
+}
+
 static void ShowOnlineTitleUpdates(unsigned long titleId, const char *gameName, const char *edition,
                                    unsigned long mediaId, TitleUpdateAuth &auth)
 {
@@ -4217,7 +4272,9 @@ static void ShowOnlineTitleUpdates(unsigned long titleId, const char *gameName, 
                 ShowAlertUI(Tr(STR_TU_XBOXUNITY_DIDNT_ANSWER), Tr(STR_TU_TRY_AGAIN_LATER), NULL, NULL, NULL);
                 continue;
             }
-            TitleUpdateFolderFor(titleId, fileName, g_contentBase, folder, sizeof(folder));
+            char addOns[MAX_TEXT_LENGTH];
+            AddOnsPathFor(titleId, addOns, sizeof(addOns));
+            TitleUpdateFolderFor(titleId, fileName, addOns, folder, sizeof(folder));
             RememberTitleUpdateNumber(u.contentId, u.version);
             const int jobId = EnqueueTitleUpdateDownload(url, folder, fileName, md5, size, titleId, heading);
             if (jobId == 0)
@@ -4237,7 +4294,9 @@ static void ShowOnlineTitleUpdates(unsigned long titleId, const char *gameName, 
             continue;
         static InstalledTitleUpdate before[MAX_TITLE_UPDATES];
         const int beforeCount = ListTitleUpdates(titleId, before, MAX_TITLE_UPDATES);
-        const EnqueueResult queued = EnqueueTitleUpdate(a, gameName, titleId, auth.header);
+        char addOns[MAX_TEXT_LENGTH];
+        AddOnsPathFor(titleId, addOns, sizeof(addOns));
+        const EnqueueResult queued = EnqueueTitleUpdate(a, gameName, titleId, auth.header, addOns);
         const int jobId = FindTitleUpdateJob(a.filename);
         if ((queued != ENQUEUE_ADDED && queued != ENQUEUE_ALREADY_QUEUED) || jobId == 0)
         {
@@ -4772,7 +4831,9 @@ static bool ShowOnlineDlc(unsigned long titleId, const char *gameName, const cha
             break;
     }
 
-    const EnqueueResult queued = EnqueueDlcPack(pack, gameName, titleId, auth.header);
+    char addOns[MAX_TEXT_LENGTH];
+    AddOnsPathFor(titleId, addOns, sizeof(addOns));
+    const EnqueueResult queued = EnqueueDlcPack(pack, gameName, titleId, auth.header, addOns);
     if (queued != ENQUEUE_ADDED && queued != ENQUEUE_ALREADY_QUEUED)
     {
         ShowShellToast(Tr(STR_FILES_QUEUE_FULL), Tr(STR_FILES_TRY_AGAIN_WHEN), UI_TOAST_ERROR);
@@ -5424,6 +5485,20 @@ static void BuildLibraryFolders(const char *gamesPath)
 // The folders as one string - Library.cache keeps the one it was read with,
 // and is only used for the same. Each with its depth when it isn't the usual
 // one, so a cache from before depths still fits.
+// Whether a disc is installed in the games path or any folder the library
+// reads games from - with Ask each time (issue #50) it can be in any of
+// them. A file open a folder, so asked once a disc, not every frame.
+static bool DiscInstalledAnywhere(const char *gamesPath, unsigned long titleId, unsigned long mediaId)
+{
+    if (IsDiscInstalled(gamesPath, titleId, mediaId))
+        return true;
+    for (int i = 0; i < g_libraryFolders.count; ++i)
+        if (!SameFolder(g_libraryFolders.paths[i], gamesPath) &&
+            IsDiscInstalled(g_libraryFolders.paths[i], titleId, mediaId))
+            return true;
+    return false;
+}
+
 static void LibraryFoldersKey(const LibraryFolders &list, char *out, size_t outSize)
 {
     out[0] = '\0';
@@ -5498,6 +5573,8 @@ enum SettingsRow
     SETTINGS_ROW_ADD_FOLDER,   // another library folder, typed
     SETTINGS_ROW_SCAN_NOW,     // every folder read again
     SETTINGS_ROW_ADDONS_DRIVE, // which drive's Content folder arcade games, DLC and updates go to
+    SETTINGS_ROW_GAMES_ASK,    // Ask each time: Store downloads and disc installs ask which games folder (#50)
+    SETTINGS_ROW_ADDONS_FOLLOW, // Keep with game: a game's DLC and updates go to its drive (#50)
     SETTINGS_ROW_KIND_INSTALL, // where the Homebrew store installs a kind (arg is the FolderKind)
     SETTINGS_ROW_AUTOSCAN,     // whether the library is read again at start, on or off
     SETTINGS_ROW_GUIDE_HOME,   // Omni360 Home in the Xbox Guide, on or off
@@ -11337,6 +11414,18 @@ static void ToggleAutoScan()
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
 }
 
+static void ToggleGamesAsk()
+{
+    if (!SetSettingsValue(GAMES_ASK_KEY, GamesAskOn() ? "off" : "yes"))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+}
+
+static void ToggleAddOnsFollowGame()
+{
+    if (!SetSettingsValue(ADDONS_FOLLOW_KEY, AddOnsFollowGameOn() ? "off" : "yes"))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+}
+
 static void ToggleEjectAfterInstall()
 {
     const bool on = !EjectAfterInstallSetting();
@@ -11922,6 +12011,9 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
             AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_NAV_GAMES)).status = page.placeStatus[0];
             AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_CHANGE), SETTINGS_ROW_GAMES_FOLDER,
                                Tr(STR_PLACE_GAMES_HELP));
+            AddSettingsControl(page, SETTINGS_CONTROL_CHECK, Tr(STR_GAMES_ASK), SETTINGS_ROW_GAMES_ASK,
+                               Tr(STR_GAMES_ASK_HELP));
+            page.rows[page.count - 1].controls[1].on = GamesAskOn();
 
             // A drive's what's picked, so a drive's what it shows.
             DriveOfPath(g_contentBase, page.placeStatus[1], sizeof(page.placeStatus[1]));
@@ -11929,6 +12021,9 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
             AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_PLACE_ADDONS)).status = page.placeStatus[1];
             AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_CHANGE), SETTINGS_ROW_ADDONS_DRIVE,
                                Tr(STR_PLACE_ADDONS_HELP));
+            AddSettingsControl(page, SETTINGS_CONTROL_CHECK, Tr(STR_ADDONS_FOLLOW), SETTINGS_ROW_ADDONS_FOLLOW,
+                               Tr(STR_ADDONS_FOLLOW_HELP));
+            page.rows[page.count - 1].controls[1].on = AddOnsFollowGameOn();
 
             static const FolderKind kinds[3] = { FOLDER_APPS, FOLDER_HOMEBREW, FOLDER_EMULATORS };
             for (int k = 0; k < 3; ++k)
@@ -12736,6 +12831,8 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
         RescanFolders(lib, gamesPath, outcome);
         break;
     case SETTINGS_ROW_AUTOSCAN:     ToggleAutoScan(); break;
+    case SETTINGS_ROW_GAMES_ASK:    ToggleGamesAsk(); break;
+    case SETTINGS_ROW_ADDONS_FOLLOW: ToggleAddOnsFollowGame(); break;
     case SETTINGS_ROW_GUIDE_HOME:   ToggleGuideHome(); break;
     case SETTINGS_ROW_KEYS:         ChangeKeys(outcome); break;
     case SETTINGS_ROW_REMOVE_KEYS:  RemoveKeys(outcome); break;
@@ -16966,11 +17063,98 @@ static bool ConfirmCompilationInstall()
                          Tr(STR_INSTALL));
 }
 
+// Ask each time (issue #50): which games folder name goes to. The choices
+// are the folders the library reads games from that are there - where games
+// install, each drive's Content folder, the ones added in Settings - each
+// with its drive's free space, the games path in focus. A folder install
+// goes to its drive's Games folder (FolderGamesRoot), so with asFolder it's
+// that that's shown, once a drive. The folder into out, as a games path;
+// false if B. Without the setting, or with only one place to go, it's
+// gamesPath (or that one place) without asking.
+static bool PickGamesFolder(const char *name, const char *gamesPath, bool asFolder, char *out, size_t outSize)
+{
+    _snprintf(out, outSize, "%s", gamesPath);
+    out[outSize - 1] = '\0';
+    if (!GamesAskOn())
+        return true;
+
+    static char paths[MAX_LIBRARY_FOLDERS][MAX_TEXT_LENGTH];
+    static char shown[MAX_LIBRARY_FOLDERS][MAX_TEXT_LENGTH];
+    static char labels[MAX_LIBRARY_FOLDERS][MAX_TEXT_LENGTH];
+    static char notes[MAX_LIBRARY_FOLDERS][64];
+    const char *labelPtrs[MAX_LIBRARY_FOLDERS];
+    const char *notePtrs[MAX_LIBRARY_FOLDERS];
+    int count = 0, focus = 0;
+    for (int i = 0; i < g_libraryFolders.count && count < MAX_LIBRARY_FOLDERS; ++i)
+    {
+        const char *path = g_libraryFolders.paths[i];
+        if (IsDiscPath(path) || !FolderExistsRecently(path))
+            continue;
+        char where[MAX_TEXT_LENGTH];
+        if (asFolder)
+            FolderGamesRoot(path, where, sizeof(where));
+        else
+            _snprintf(where, sizeof(where), "%s", path);
+        where[sizeof(where) - 1] = '\0';
+        int seen = -1;
+        for (int j = 0; j < count && seen < 0; ++j)
+            if (SameFolder(shown[j], where))
+                seen = j;
+        if (seen >= 0)
+        {
+            if (SameFolder(path, gamesPath))
+                focus = seen; // the games path's drive, listed by another folder on it
+            continue;
+        }
+
+        _snprintf(paths[count], MAX_TEXT_LENGTH, "%s", path);
+        paths[count][MAX_TEXT_LENGTH - 1] = '\0';
+        _snprintf(shown[count], MAX_TEXT_LENGTH, "%s", where);
+        shown[count][MAX_TEXT_LENGTH - 1] = '\0';
+        FolderDisplayName(where, labels[count], MAX_TEXT_LENGTH);
+        notes[count][0] = '\0';
+        unsigned long long freeSpace = 0;
+        if (DriveFreeSpace(path, &freeSpace))
+        {
+            char size[32];
+            FormatBytes(freeSpace, size, sizeof(size));
+            TrFormat(notes[count], sizeof(notes[count]), STR_FREE_SPACE, size);
+            notes[count][sizeof(notes[count]) - 1] = '\0';
+        }
+        labelPtrs[count] = labels[count];
+        notePtrs[count] = notes[count];
+        if (SameFolder(path, gamesPath))
+            focus = count;
+        count++;
+    }
+    if (count <= 1)
+    {
+        if (count == 1)
+        {
+            _snprintf(out, outSize, "%s", paths[0]);
+            out[outSize - 1] = '\0';
+        }
+        return true;
+    }
+
+    char heading[MAX_TEXT_LENGTH];
+    TrFormat(heading, sizeof(heading), STR_GAMES_ASK_HEADING, name);
+    heading[sizeof(heading) - 1] = '\0';
+    const int picked = ShowAlertListExUI(heading, NULL, labelPtrs, notePtrs, count, focus, NULL, NULL, true);
+    if (picked < 0 || picked >= count)
+        return false;
+    _snprintf(out, outSize, "%s", paths[picked]);
+    out[outSize - 1] = '\0';
+    dprintf("[store] %s goes to %s\n", name, out);
+    return true;
+}
+
 // Install on a game page: every disc of the chosen version that isn't
 // installed or on its way, in disc order, queued for GameInstaller. One that's
 // unpacked on the console asks first, as it takes a lot longer. True if that
 // question took over the screen.
-static bool InstallStoreVersion(const Shell &shell, const Library &lib, const char *authHeader, bool *viewQueue)
+static bool InstallStoreVersion(const Shell &shell, const Library &lib, const char *gamesPath, const char *authHeader,
+                                bool *viewQueue)
 {
     *viewQueue = false;
     if (g_storeArcade != NULL)
@@ -17075,6 +17259,16 @@ static bool InstallStoreVersion(const Shell &shell, const Library &lib, const ch
             lastDisc = d;
     }
 
+    // Where it goes, when that's asked: once for every disc.
+    char installTo[sizeof(((GameRequest *)0)->installTo)] = "";
+    if (lastDisc >= 0 && GamesAskOn())
+    {
+        if (!PickGamesFolder(g_storeGame.name, gamesPath, !StoreGameIsXbox() && InstallAsFolderSetting(), installTo,
+                             sizeof(installTo)))
+            return true;
+        ResyncUiInput();
+    }
+
     int added = 0;
     GameEnqueueResult failure = GAME_QUEUED;
     for (int d = 0; d < release->discCount && failure == GAME_QUEUED; ++d)
@@ -17100,6 +17294,8 @@ static bool InstallStoreVersion(const Shell &shell, const Library &lib, const ch
         request.titleId = disc->titleId;
         if (d == lastDisc)
             _snprintf(request.replaces, sizeof(request.replaces), "%s", replaces);
+        _snprintf(request.installTo, sizeof(request.installTo), "%s", installTo);
+        request.installTo[sizeof(request.installTo) - 1] = '\0';
 
         const GameEnqueueResult result = EnqueueGameInstall(request, authHeader);
         if (result == GAME_QUEUED)
@@ -17714,7 +17910,7 @@ static void RefreshShell(Shell &shell, Library &lib, const char *contentBasePath
             checkedGeneration != g_libraryGeneration || checkedRemovals != g_storageRemovals ||
             _stricmp(checkedPath, gamesPath) != 0)
         {
-            checkedInstalled = IsDiscInstalled(gamesPath, shell.disc.titleId, shell.disc.mediaId);
+            checkedInstalled = DiscInstalledAnywhere(gamesPath, shell.disc.titleId, shell.disc.mediaId);
             checkedTitle = shell.disc.titleId;
             checkedMedia = shell.disc.mediaId;
             checkedGeneration = g_libraryGeneration;
@@ -20477,7 +20673,7 @@ static void UpdateDisc(Shell &shell, const Library &lib, const char *gamesPath)
                 id[sizeof(id) - 1] = '\0';
                 TrFormat(shell.discName, sizeof(shell.discName), STR_DISC_TITLE_ID, id);
             }
-            shell.discInstalled = IsDiscInstalled(gamesPath, now.titleId, now.mediaId);
+            shell.discInstalled = DiscInstalledAnywhere(gamesPath, now.titleId, now.mediaId);
         }
         else if (now.state == DISC_READING)
         {
@@ -20620,6 +20816,21 @@ static bool StartDiscInstall(Shell &shell, const char *gamesPath)
     if (compilation && !ConfirmCompilationInstall())
         return true;
 
+    // Where it goes, when that's asked (issue #50). An add-on disc's packages
+    // go to the add-ons drive whatever's picked, so it isn't asked.
+    char picked[MAX_TEXT_LENGTH];
+    _snprintf(picked, sizeof(picked), "%s", gamesPath);
+    picked[sizeof(picked) - 1] = '\0';
+    if (!disc.contentDisc && GamesAskOn())
+    {
+        if (!PickGamesFolder(shell.discName, gamesPath, !disc.original && InstallAsFolderSetting(), picked,
+                             sizeof(picked)))
+            return true;
+        ResyncUiInput();
+    }
+    const bool pickedOther = !SameFolder(picked, gamesPath);
+    gamesPath = picked;
+
     // An add-on disc copies only its packages - to the add-ons drive.
     const unsigned long long installBytes = disc.contentDisc ? disc.contentBytes : disc.outputSize;
     unsigned long long freeSpace = 0;
@@ -20654,7 +20865,7 @@ static bool StartDiscInstall(Shell &shell, const char *gamesPath)
     }
 
     char detail[160];
-    switch (QueueDiscInstall(disc.titleId, disc.mediaId, name.c_str()))
+    switch (QueueDiscInstall(disc.titleId, disc.mediaId, name.c_str(), pickedOther ? picked : NULL))
     {
     case DISC_INSTALL_QUEUED:
         _snprintf(detail, sizeof(detail), "%s" "  \xC2\xB7  " "%s, on the Queue page", name.c_str(), sizeText);
@@ -25399,6 +25610,7 @@ int main()
     // actually waits on now draws a real frame instead of leaving whatever
     // was last on screen.
     static Library lib; // static: with its folder list it's too big for main's stack
+    g_appLibrary = &lib;
     lib.count = 0;
     lib.folders.count = 0;
     memset(lib.folderFound, 0, sizeof(lib.folderFound));
@@ -26711,7 +26923,7 @@ int main()
                     const bool hadAuth = haveAuth;
                     bool viewQueue = false;
                     if (EnsureAuthHeader(haveAuth, authHeader, sizeof(authHeader)) &&
-                        InstallStoreVersion(shell, lib, authHeader, &viewQueue))
+                        InstallStoreVersion(shell, lib, gamesPath, authHeader, &viewQueue))
                         acted = true;
                     if (!hadAuth)
                         acted = true;
