@@ -13073,7 +13073,7 @@ struct Shell
     bool storeInHomebrew;
     int homebrewRow;
     int homebrewPlace;
-    int homebrewRowScroll[HOMEBREW_KIND_COUNT + 1]; // each row's first tile shown
+    int homebrewRowScroll[HOMEBREW_KIND_COUNT + 2]; // each row's first tile shown
     float homebrewScroll;                           // pixels the page has moved up
 
     // What takes a file read or a drive query to find out, so it's refreshed
@@ -13651,19 +13651,19 @@ static StorePageView MakeStoreView(const Shell &shell)
 
 // The featured tile next to tile f in the D-pad's direction - the nearest
 // whose side faces it, its middle closest in line - or -1 for none.
-static int NextFeaturedTile(int f, WORD nav)
+static int NextFeaturedTile(int count, int f, WORD nav)
 {
     float ax, ay, aw, ah;
-    StoreFeaturedTileRect(g_featuredCount, f, &ax, &ay, &aw, &ah);
+    StoreFeaturedTileRect(count, f, &ax, &ay, &aw, &ah);
     const float acx = ax + aw * 0.5f, acy = ay + ah * 0.5f, slack = 2.0f;
     int best = -1;
     float bestScore = 0.0f;
-    for (int j = 0; j < g_featuredCount; ++j)
+    for (int j = 0; j < count; ++j)
     {
         if (j == f)
             continue;
         float bx, by, bw, bh;
-        StoreFeaturedTileRect(g_featuredCount, j, &bx, &by, &bw, &bh);
+        StoreFeaturedTileRect(count, j, &bx, &by, &bw, &bh);
         const float bcx = bx + bw * 0.5f, bcy = by + bh * 0.5f;
         float along, across;
         if (nav == XINPUT_GAMEPAD_DPAD_RIGHT && bx >= ax + aw - slack)
@@ -13720,7 +13720,7 @@ static void StepStoreFocus(WORD nav, Shell &shell)
     if (i < STORE_FOCUS_BUTTONS)
     {
         const int f = i - STORE_FOCUS_FEATURED;
-        const int next = NextFeaturedTile(f, nav);
+        const int next = NextFeaturedTile(g_featuredCount, f, nav);
         if (next >= 0)
             i = STORE_FOCUS_FEATURED + next;
         else if (nav == XINPUT_GAMEPAD_DPAD_LEFT)
@@ -17119,9 +17119,13 @@ static const StringId kHomebrewHeadings[HOMEBREW_KIND_COUNT] = { STR_NAV_APPS, S
 static const char *const kHomebrewDefaultFolders[HOMEBREW_KIND_COUNT] = { "Hdd1:\\Apps", "Hdd1:\\Homebrew",
                                                                           "Hdd1:\\Emulators" };
 
-// The page's rows: Featured, then a kind each (HOMEBREW_ROW_KINDS + kind).
-#define HOMEBREW_ROW_FEATURED 0
-#define HOMEBREW_ROW_KINDS    1
+// The page's rows: the featured tiles across the top - the first
+// STORE_FEATURED_MAX of them, by their wallpapers, as the front page's - a
+// row of any more, then a kind each (HOMEBREW_ROW_KINDS + kind). On the
+// tiles, the place is which tile.
+#define HOMEBREW_ROW_HERO     0
+#define HOMEBREW_ROW_FEATURED 1
+#define HOMEBREW_ROW_KINDS    2
 #define HOMEBREW_ROW_COUNT    (HOMEBREW_ROW_KINDS + HOMEBREW_KIND_COUNT)
 
 // The tiles, in kHomebrewItems' order - by kind, then title - so each row is
@@ -17194,8 +17198,10 @@ static int HomebrewItemAt(int row, int place)
 
 static int HomebrewRowCount(int row)
 {
+    if (row == HOMEBREW_ROW_HERO)
+        return g_featuredHomebrewCount < STORE_FEATURED_MAX ? g_featuredHomebrewCount : STORE_FEATURED_MAX;
     if (row == HOMEBREW_ROW_FEATURED)
-        return g_featuredHomebrewCount;
+        return g_featuredHomebrewCount > STORE_FEATURED_MAX ? g_featuredHomebrewCount - STORE_FEATURED_MAX : 0;
     if (row < HOMEBREW_ROW_KINDS || row >= HOMEBREW_ROW_COUNT)
         return 0;
     const int kind = row - HOMEBREW_ROW_KINDS;
@@ -17319,13 +17325,35 @@ static StoreRowsView MakeHomebrewView(const Shell &shell)
     subtitle[sizeof(subtitle) - 1] = '\0';
     view.subtitle = subtitle;
 
-    // The rows with something in them - Featured has nothing until
-    // featured.json has been read - and focus on the same row's place among
-    // them, or the first.
+    // The featured tiles across the top, by their wallpapers, with who made
+    // each under the large one's name.
     TakeFeaturedHomebrew();
+    static char featuredDetail[96];
+    const int heroCount = HomebrewRowCount(HOMEBREW_ROW_HERO);
+    for (int i = 0; i < heroCount; ++i)
+    {
+        view.featured[i].titleId = g_featuredHomebrewTiles[i].titleId;
+        view.featured[i].name = g_featuredHomebrew[i].name;
+        view.featured[i].detail = NULL;
+    }
+    if (heroCount > 0 && g_featuredHomebrew[0].author[0] != '\0')
+    {
+        TrFormat(featuredDetail, sizeof(featuredDetail), STR_HOMEBREW_BY, g_featuredHomebrew[0].author);
+        featuredDetail[sizeof(featuredDetail) - 1] = '\0';
+        view.featured[0].detail = featuredDetail;
+    }
+    view.featuredCount = heroCount;
+    view.featuredInstalled = g_featuredHomebrewInstalled;
+    view.featuredLabel = Tr(STR_STORE_FEATURED);
+    const bool onHero = heroCount > 0 && shell.homebrewRow == HOMEBREW_ROW_HERO;
+    view.featuredFocus = onHero ? shell.homebrewPlace : -1;
+
+    // The rows with something in them - the featured ones past the tiles,
+    // which have nothing until featured.json has been read - and focus on
+    // the same row's place among them, or the first.
     g_homebrewShownCount = 0;
     view.focusRow = 0;
-    for (int r = 0; r < HOMEBREW_ROW_COUNT; ++r)
+    for (int r = HOMEBREW_ROW_FEATURED; r < HOMEBREW_ROW_COUNT; ++r)
     {
         if (HomebrewRowCount(r) == 0)
             continue;
@@ -17334,9 +17362,9 @@ static StoreRowsView MakeHomebrewView(const Shell &shell)
         StoreRowView &row = view.rows[v];
         if (r == HOMEBREW_ROW_FEATURED)
         {
-            row.name = Tr(STR_STORE_FEATURED);
-            row.tiles = g_featuredHomebrewTiles;
-            view.installed[v] = g_featuredHomebrewInstalled;
+            row.name = Tr(STR_HOMEBREW_MORE_FEATURED);
+            row.tiles = &g_featuredHomebrewTiles[STORE_FEATURED_MAX];
+            view.installed[v] = &g_featuredHomebrewInstalled[STORE_FEATURED_MAX];
         }
         else
         {
@@ -17351,7 +17379,8 @@ static StoreRowsView MakeHomebrewView(const Shell &shell)
             view.focusRow = v;
     }
     view.rowCount = g_homebrewShownCount;
-    view.focusPlace = shell.homebrewPlace;
+    // On the tiles, the rows keep where they are.
+    view.focusPlace = onHero ? view.rows[view.focusRow].scroll : shell.homebrewPlace;
     view.scroll = shell.homebrewScroll;
     view.focused = !shell.sidebarFocused;
     return view;
@@ -17361,13 +17390,19 @@ static StoreRowsView MakeHomebrewView(const Shell &shell)
 // rows, not the ones shown, so Featured turning up doesn't move it.
 static void KeepHomebrewView(Shell &shell, const StoreRowsView &view)
 {
-    if (g_homebrewShownCount == 0)
-        return;
-    shell.homebrewRow = g_homebrewShownRows[view.focusRow];
-    shell.homebrewPlace = view.focusPlace;
     shell.homebrewScroll = view.scroll;
     for (int v = 0; v < g_homebrewShownCount; ++v)
         shell.homebrewRowScroll[g_homebrewShownRows[v]] = view.rows[v].scroll;
+    if (view.featuredFocus >= 0)
+    {
+        shell.homebrewRow = HOMEBREW_ROW_HERO;
+        shell.homebrewPlace = view.featuredFocus;
+    }
+    else if (g_homebrewShownCount > 0)
+    {
+        shell.homebrewRow = g_homebrewShownRows[view.focusRow];
+        shell.homebrewPlace = view.focusPlace;
+    }
 }
 
 // An item's details, the catalog's or a featured one's.
@@ -26708,6 +26743,43 @@ int main()
             {
                 shell.storeInHomebrew = false; // back to the front page, on its button
             }
+            else if (row == HOMEBREW_ROW_HERO && HomebrewRowCount(row) > 0)
+            {
+                // The featured tiles: the D-pad goes to the one beside, as on
+                // the front page; off their left edge to the sidebar, below
+                // them to the first row, under where it was.
+                const int heroCount = HomebrewRowCount(row);
+                if (place > heroCount - 1)
+                    place = heroCount - 1;
+                if (pressed & XINPUT_GAMEPAD_A)
+                {
+                    ShowFeaturedHomebrew(shell, place);
+                    RefreshHomebrewPage();
+                    acted = true;
+                }
+                else if (input.nav != 0)
+                {
+                    const int next = NextFeaturedTile(heroCount, place, input.nav);
+                    if (next >= 0)
+                        place = next;
+                    else if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT)
+                        FocusSidebar(shell);
+                    else if (input.nav == XINPUT_GAMEPAD_DPAD_DOWN)
+                    {
+                        for (int below = HOMEBREW_ROW_HERO + 1; below < HOMEBREW_ROW_COUNT; ++below)
+                        {
+                            if (HomebrewRowCount(below) == 0)
+                                continue;
+                            const int column = StoreRowsColumnUnder(heroCount, place);
+                            place = shell.homebrewRowScroll[below] + column;
+                            if (place > HomebrewRowCount(below) - 1)
+                                place = HomebrewRowCount(below) - 1;
+                            row = below;
+                            break;
+                        }
+                    }
+                }
+            }
             else if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && place == 0)
             {
                 FocusSidebar(shell);
@@ -26715,7 +26787,7 @@ int main()
             else if ((pressed & XINPUT_GAMEPAD_A) && place >= 0 && place < HomebrewRowCount(row))
             {
                 if (row == HOMEBREW_ROW_FEATURED)
-                    ShowFeaturedHomebrew(shell, place);
+                    ShowFeaturedHomebrew(shell, STORE_FEATURED_MAX + place);
                 else
                     ShowHomebrewItem(shell, HomebrewItemAt(row, place));
                 RefreshHomebrewPage(); // its folder may be new
@@ -26739,6 +26811,13 @@ int main()
                     if (HomebrewRowCount(next) == 0)
                         continue;
                     const int column = place - shell.homebrewRowScroll[row];
+                    if (next == HOMEBREW_ROW_HERO)
+                    {
+                        // Up to the featured tile over it.
+                        place = StoreRowsFeaturedAbove(HomebrewRowCount(next), column);
+                        row = next;
+                        break;
+                    }
                     place = shell.homebrewRowScroll[next] + column;
                     if (place > HomebrewRowCount(next) - 1)
                         place = HomebrewRowCount(next) - 1;

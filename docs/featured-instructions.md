@@ -148,7 +148,12 @@ have said yes to it**. Never add, remove or reorder one while planning games.
 - **description**: plain words about what it does and what it needs. Include
   anything a user should know before installing: an account it needs, data
   it sends.
-- Up to 8. The row shows them in the file's order.
+- Up to 8, in the file's order: the first five as large tiles with wallpapers,
+  the rest in a row under them.
+- **Art:** each needs a wallpaper and a cover in `art/homebrew/`, or its
+  tile is plain. Make them with `python tools/homebrew_art.py make <folder>
+  --icon icon.png` (add `--wallpaper` for a 16:9 picture of its own), then
+  `python tools/homebrew_art.py check`.
 
 Check with `python tools/featured.py check --releases`, which asks GitHub for
 each one's latest release and prints the file it would install.

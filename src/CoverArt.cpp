@@ -822,6 +822,31 @@ static FetchResult FetchLaunchBoxFile(unsigned long key, const char *file, unsig
     return FETCH_OK;
 }
 
+// Omni360's own cover for a homebrew key (HomebrewArtUrl): FETCH_NO_COVER
+// when the repository has none - a 404 - so xboxunity is asked instead.
+static FetchResult FetchHomebrewArtCover(unsigned long key, Download *out)
+{
+    char url[256];
+    if (!HomebrewArtUrl(key, "cover.jpg", url, sizeof(url)))
+        return FETCH_NO_COVER;
+    char *image = (char *)malloc(IMAGE_BUFFER_BYTES);
+    if (image == NULL)
+        return FETCH_FAILED;
+    unsigned long long imageLen = IMAGE_BUFFER_BYTES;
+    const int status = httpRequestHTTPS(url, HTTP_GET, NULL, NULL, "", image, &imageLen, false, NULL, 0, QuietPrint);
+    if (status != 200 || imageLen < 64)
+    {
+        free(image);
+        if (status == 404)
+            return FETCH_NO_COVER;
+        dprintf("[covers] %08lX: Omni360's homebrew art -> HTTP %d\n", key, status);
+        return FETCH_FAILED;
+    }
+    out->bytes = (unsigned char *)image;
+    out->size = (unsigned long)imageLen;
+    return FETCH_OK;
+}
+
 static FetchResult FetchLaunchBoxCover(unsigned long key, Download *out)
 {
     return FetchLaunchBoxFile(key, LaunchBoxCoverFile(key), IMAGE_BUFFER_BYTES, out);
@@ -947,6 +972,23 @@ static void Normalise(const char *in, char *out, size_t outSize)
             out[n++] = (char)tolower((unsigned char)*in);
     }
     out[n] = '\0';
+}
+
+bool HomebrewArtUrl(unsigned long key, const char *file, char *out, size_t outSize)
+{
+    char name[HOMEBREW_NAME_MAX];
+    if (!g_running || !IsHomebrewCoverKey(key) || !HomebrewNameFor(key, name, sizeof(name)))
+        return false;
+    // The last part of a path-like name: "Copy to USB Drive\SDL Quake" is
+    // SDL Quake.
+    const char *last = strrchr(name, '\\');
+    char slug[HOMEBREW_NAME_MAX];
+    Normalise(last != NULL ? last + 1 : name, slug, sizeof(slug));
+    if (slug[0] == '\0')
+        return false;
+    _snprintf(out, outSize, HOMEBREW_ART_URL, slug, file);
+    out[outSize - 1] = '\0';
+    return true;
 }
 
 // The name less a version at its end - "RetroArchV3" to "RetroArch", "Exult
@@ -1453,6 +1495,18 @@ static unsigned long *FetchFront(unsigned long titleId, unsigned long *downloade
             return NULL;
         }
         const double started = ImageTimerMs();
+
+        // Omni360's own art first: made for the tile, where xboxunity has
+        // a third of the Store's homebrew.
+        FetchResult own = FetchHomebrewArtCover(titleId, &download);
+        if (own == FETCH_OK)
+        {
+            *fetchMs = ImageTimerMs() - started;
+            *downloaded = download.size;
+            dprintf("[covers] \"%s\": Omni360's homebrew art\n", name);
+            return DecodeFront(titleId, "Omni360", download, imageW, imageH, decodeMs, cutMs);
+        }
+
         unsigned long unityId = 0;
         FetchResult found = FindHomebrewOnXboxUnity(name, &unityId);
         if (found == FETCH_OK)

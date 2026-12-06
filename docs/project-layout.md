@@ -31,6 +31,7 @@ The repository's top level has the solution, the project files and `xex.xml`, an
 | `Languages/` | the translations, compiled into `src/LanguagePacks.h` by `tools/make_languages.py`. See `Languages/README.md` |
 | `tools/` | the scripts that generate headers in `src/`, plus build, signing and release helpers |
 | `Media/` | fonts and art compiled into the XEX |
+| `art/homebrew/` | homebrew covers and wallpapers the console fetches from GitHub, not compiled in: a folder an app, made and checked by `tools/homebrew_art.py` |
 | `Common/` | Microsoft's ATG framework |
 | `SSL/`, `zlib/`, `lzma/`, `dmc_unrar/` | vendored BearSSL, zlib, 7-Zip's LZMA decoder and dmc_unrar |
 | `docs/` | these documents |

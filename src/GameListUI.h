@@ -1466,7 +1466,25 @@ struct StoreRowsView
     const char *letters;
     const int *letterCounts;
     int letterFocus;
+
+    // Featured tiles over the rows, laid out as the front page's - the
+    // Homebrew page's featured homebrew: featuredCount of them (0 for none,
+    // up to STORE_FEATURED_MAX), each by its wallpaper, under featuredLabel.
+    // featuredFocus is the tile with focus, or -1 while it's on the rows.
+    // featuredInstalled: a flag a tile, or NULL.
+    const char *featuredLabel;
+    StoreFeaturedView featured[STORE_FEATURED_MAX];
+    int featuredCount;
+    int featuredFocus;
+    const bool *featuredInstalled;
 };
+
+// A rows page's featured tiles sit among themselves as the front page's do,
+// so StoreFeaturedTileRect steps between them. Between them and the first
+// row: which tile is nearest above the row's column'th tile on screen, and
+// which column is under tile i.
+int StoreRowsFeaturedAbove(int count, int column);
+int StoreRowsColumnUnder(int count, int i);
 
 void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCount);
 

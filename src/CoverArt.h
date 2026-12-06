@@ -164,6 +164,15 @@ int ListCustomPictures(char (*names)[CUSTOM_PICTURE_NAME], int max);
 unsigned long HomebrewCoverKey(const char *name);
 bool IsHomebrewCoverKey(unsigned long key);
 
+// Omni360's own homebrew art, in this repository's art/homebrew folder -
+// a folder an app, named by its name's letters and digits in lower case
+// ("GamePad 36ster" is gamepad36ster), holding cover.jpg (a case front,
+// asked for before xboxunity) and wallpaper.jpg (1280x720, the Store's
+// featured tiles). tools/homebrew_art.py makes them. The address of `file`
+// for a homebrew key whose name is known; false otherwise.
+#define HOMEBREW_ART_URL "https://raw.githubusercontent.com/JustGillin/omni360/master/art/homebrew/%s/%s"
+bool HomebrewArtUrl(unsigned long key, const char *file, char *out, size_t outSize);
+
 // What a Store game's cover is asked for by: its title ID, or for one with
 // none, a key made from its name - in a range no title ID uses - which the
 // worker looks for in LaunchBoxCovers.h alone.

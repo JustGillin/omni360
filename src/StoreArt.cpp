@@ -319,6 +319,34 @@ static unsigned char *FetchLaunchBoxBackground(unsigned long titleId, const char
     return (unsigned char *)image;
 }
 
+// A homebrew's wallpaper, from Omni360's own art (CoverArt.h's
+// HomebrewArtUrl), kept at path. A 404 leaves the .none marker, so it's
+// asked again only after a week; NULL either way.
+static unsigned char *FetchHomebrewWallpaper(unsigned long key, const char *path, const char *marker,
+                                             unsigned long *outSize)
+{
+    char url[256];
+    if (!HomebrewArtUrl(key, "wallpaper.jpg", url, sizeof(url)) || WrittenRecently(marker))
+        return NULL;
+    char *image = (char *)malloc(IMAGE_MAX_BYTES + 1);
+    if (image == NULL)
+        return NULL;
+    unsigned long long len = IMAGE_MAX_BYTES;
+    const int status = httpRequestHTTPS(url, HTTP_GET, NULL, NULL, "", image, &len, false, NULL, 0, QuietPrint);
+    if (status != 200 || len < 64)
+    {
+        dprintf("[store] %08lX: Omni360's homebrew wallpaper -> HTTP %d\n", key, status);
+        free(image);
+        if (status == 404)
+            WriteWholeFile(marker, NULL, 0);
+        return NULL;
+    }
+    if (!WriteWholeFile(path, (unsigned char *)image, (unsigned long)len))
+        dprintf("[store] couldn't write %s\n", path);
+    *outSize = (unsigned long)len;
+    return (unsigned char *)image;
+}
+
 // From the cache, else the marketplace, else LaunchBox for a wallpaper.
 // NULL if there's nothing to show.
 static unsigned char *LoadArt(unsigned long titleId, StoreArtKind kind, unsigned long *outSize)
@@ -353,6 +381,9 @@ static unsigned char *LoadArt(unsigned long titleId, StoreArtKind kind, unsigned
     // An indie game's key is no title ID: the marketplace has nothing by it.
     if (IsIndieGameKey(titleId))
         return NULL;
+    // Nor a homebrew's: its wallpaper is Omni360's own art, or there's none.
+    if (IsHomebrewCoverKey(titleId))
+        return kind == STORE_ART_BACKGROUND ? FetchHomebrewWallpaper(titleId, path, marker, outSize) : NULL;
     if (WrittenRecently(marker))
         return NULL;
 

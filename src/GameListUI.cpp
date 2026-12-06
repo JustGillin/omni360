@@ -16722,6 +16722,45 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
 static float g_rowsPageShown[STORE_ROWS_MAX];
 static bool g_rowsPageShownPlaced = false;
 
+// The middle of a featured tile, across - only where it is across matters
+// between it and the row under it, so the front page's layout does.
+static float FeaturedMidX(int count, int i)
+{
+    float x, y, w, h;
+    StoreFeaturedRect(LayOutStore(), count, i, &x, &y, &w, &h);
+    return x + w * 0.5f;
+}
+
+int StoreRowsFeaturedAbove(int count, int column)
+{
+    if (count <= 0)
+        return -1;
+    const StoreLayout L = LayOutStore();
+    const float cx = g_M.contentX + column * (L.rowTile + L.rowGap) + L.rowTile * 0.5f;
+    // The lowest tile over that point, else the nearest across.
+    int best = 0;
+    float bestScore = 1e9f;
+    for (int i = 0; i < count && i < STORE_FEATURED_MAX; ++i)
+    {
+        float x, y, w, h;
+        StoreFeaturedRect(L, count, i, &x, &y, &w, &h);
+        const float score = (cx >= x && cx <= x + w) ? -(y + h) : 1e6f + fabsf(cx - (x + w * 0.5f));
+        if (score < bestScore)
+        {
+            best = i;
+            bestScore = score;
+        }
+    }
+    return best;
+}
+
+int StoreRowsColumnUnder(int count, int i)
+{
+    const StoreLayout L = LayOutStore();
+    const int column = (int)floorf((FeaturedMidX(count, i) - g_M.contentX) / (L.rowTile + L.rowGap));
+    return column < 0 ? 0 : (column > L.across - 1 ? L.across - 1 : column);
+}
+
 void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCount)
 {
     if (!g_Initialized)
@@ -16735,6 +16774,20 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
     L.rowsY = g_M.listY;
     const bool hasLetters = view.letters != NULL;
     const bool onLetters = hasLetters && view.letterFocus >= 0;
+
+    // Or under featured tiles, as the front page's: a label, then the tiles.
+    const int heroCount = (hasLetters || view.featuredCount < 0)   ? 0
+                          : view.featuredCount > STORE_FEATURED_MAX ? STORE_FEATURED_MAX
+                                                                    : view.featuredCount;
+    if (heroCount == 0 || view.featuredFocus >= heroCount)
+        view.featuredFocus = heroCount - 1;
+    const bool onHero = heroCount > 0 && view.featuredFocus >= 0;
+    if (heroCount > 0 && !hasLetters)
+    {
+        L.labelY = g_M.listY;
+        L.top = L.labelY + LineHeight(1.05f) * 1.3f + S(10.0f);
+        L.rowsY = L.top + L.heroH + S(30.0f);
+    }
     if (hasLetters)
     {
         L.azLabelY = g_M.listY;
@@ -16772,8 +16825,8 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
         target = (rowTop + rowBottom) * 0.5f - clipTop - (clipBottom - clipTop) * 0.5f;
         if (target > most) target = most;
         if (target < 0.0f) target = 0.0f;
-        if (onLetters)
-            target = 0.0f; // the letters are at the top
+        if (onLetters || onHero)
+            target = 0.0f; // the letters, or the featured tiles, are at the top
 
         StoreRowView &row = view.rows[focusRow];
         if (focusPlace < row.scroll)
@@ -16804,13 +16857,21 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
     for (int r = 0; r < rowCount; ++r)
         rowShown[r] = Glide(g_rowsPageShown[r], view.rows[r].scroll);
 
-    // The focused tile, grown and drawn last.
-    const bool hasFocus = view.focused && focusCount > 0 && !onLetters;
-    const float growT = (FocusGrowFor(focusRow * 1000 + focusPlace, hasFocus) - 1.0f) / (FOCUS_GROW - 1.0f);
+    // The focused tile, grown and drawn last - a row's, or a featured one.
+    const bool hasFocus = view.focused && focusCount > 0 && !onLetters && !onHero;
+    const bool heroFocus = view.focused && onHero;
+    const int growKey = heroFocus ? 900000 + view.featuredFocus : focusRow * 1000 + focusPlace;
+    const float growT = (FocusGrowFor(growKey, hasFocus || heroFocus) - 1.0f) / (FOCUS_GROW - 1.0f);
     float gx = 0.0f, gy = 0.0f, gw = L.rowTile, gh = L.rowTile;
     if (hasFocus)
     {
         StoreRowTileRect(L, focusRow, focusPlace, rowShown[focusRow], &gx, &gy);
+        gy += sy;
+        GrowFocused(growT, &gx, &gy, &gw, &gh);
+    }
+    else if (heroFocus)
+    {
+        StoreFeaturedRect(L, heroCount, view.featuredFocus, &gx, &gy, &gw, &gh);
         gy += sy;
         GrowFocused(growT, &gx, &gy, &gw, &gh);
     }
@@ -16842,6 +16903,31 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
         if (isFocused)
             FocusRing(x, y, L.cell, L.cell, g_M.radius);
     }
+
+    // The featured tiles, by their wallpapers - the focused one with the
+    // focused row tile, last - and their wallpapers asked for.
+    unsigned long wantArt[STORE_FEATURED_MAX];
+    int wantArtCount = 0;
+    for (int i = 0; i < heroCount; ++i)
+    {
+        if (StoreArtFor(view.featured[i].titleId, STORE_ART_BACKGROUND) == NULL)
+            wantArt[wantArtCount++] = view.featured[i].titleId;
+        if (heroFocus && i == view.featuredFocus)
+            continue;
+        float x, y, w, h;
+        StoreFeaturedRect(L, heroCount, i, &x, &y, &w, &h);
+        y += sy;
+        if (y + h < clipTop || y > clipBottom)
+            continue;
+        DrawFeaturedTile(view.featured[i].titleId, x, y, w, h);
+        if (view.featuredInstalled != NULL && view.featuredInstalled[i])
+        {
+            const TilePill p = PillFor(Tr(STR_PILL_INSTALLED), x, y, w);
+            FillRound(p.x, p.y, p.w, p.h, p.h * 0.5f, COL_PILL);
+        }
+    }
+    if (heroCount > 0)
+        RequestMissingPageArt(wantArt, wantArtCount);
 
     // Each row's tiles across, and the next cut off at the edge to show
     // there's more - two more while they glide. Covers are asked for as they
@@ -16889,6 +16975,17 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
         }
         FocusRing(gx, gy, gw, gh, r);
     }
+    else if (heroFocus)
+    {
+        ShadowRound(gx, gy + S(10.0f), gw, gh, r, S(26.0f), COL_SHADOW);
+        DrawFeaturedTile(view.featured[view.featuredFocus].titleId, gx, gy, gw, gh);
+        if (view.featuredInstalled != NULL && view.featuredInstalled[view.featuredFocus])
+        {
+            const TilePill p = PillFor(Tr(STR_PILL_INSTALLED), gx, gy, gw);
+            FillRound(p.x, p.y, p.w, p.h, p.h * 0.5f, COL_PILL);
+        }
+        FocusRing(gx, gy, gw, gh, r);
+    }
 
     ClearClip();
 
@@ -16923,6 +17020,51 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
             const bool empty = (view.letterCounts != NULL && view.letterCounts[i] == 0);
             TextMid(x + L.cell * 0.5f, y + L.cell * 0.5f, 1.2f, empty ? COL_DIM : COL_TEXT,
                     LetterTileLabel(view.letters[i]), ATGFONT_CENTER_X, 0.0f, true);
+        }
+    }
+
+    // The featured tiles' label and names, as the front page's.
+    if (heroCount > 0 && TextInClip(L.labelY + sy, LineHeight(1.05f) * 1.2f))
+        TextFit(g_M.contentX, L.labelY + sy, 1.05f, COL_TEXT,
+                view.featuredLabel != NULL ? view.featuredLabel : Tr(STR_STORE_FEATURED), g_M.contentW, true);
+    for (int i = 0; i < heroCount; ++i)
+    {
+        const StoreFeaturedView &f = view.featured[i];
+        const bool focused = heroFocus && i == view.featuredFocus;
+        float x, y, w, h;
+        StoreFeaturedRect(L, heroCount, i, &x, &y, &w, &h);
+        y += sy;
+        if (focused)
+            x = gx, y = gy, w = gw, h = gh;
+
+        if (view.featuredInstalled != NULL && view.featuredInstalled[i])
+        {
+            const TilePill p = PillFor(Tr(STR_PILL_INSTALLED), x, y, w);
+            if (TextInClip(p.y, p.h))
+                TextMid(p.x + p.w * 0.5f, p.y + p.h * 0.5f, 0.56f, COL_ON_IMAGE, Tr(STR_PILL_INSTALLED),
+                        ATGFONT_CENTER_X, 0.0f, true);
+        }
+        if (i == 0)
+        {
+            const float heroPad = S(28.0f);
+            const float detailY = y + h - S(26.0f) - LineHeight(0.8f) * 1.2f;
+            const float nameY = detailY - S(6.0f) - LineHeight(1.4f) * 1.2f;
+            if (TextInClip(nameY, LineHeight(1.4f) * 1.2f))
+                TextFit(x + heroPad, nameY, 1.4f, COL_ON_IMAGE, f.name, w - heroPad * 2.0f, true);
+            if (f.detail != NULL && TextInClip(detailY, LineHeight(0.8f) * 1.2f))
+                TextFit(x + heroPad, detailY, 0.8f, COL_ON_IMAGE2, f.detail, w - heroPad * 2.0f);
+        }
+        else
+        {
+            const float sidePad = S(18.0f);
+            const float nameY = y + h - sidePad - LineHeight(0.9f) * 1.2f;
+            if (!TextInClip(nameY, LineHeight(0.9f) * 1.2f))
+                continue;
+            if (focused)
+                MarqueeTextMid(x + sidePad, nameY + LineHeight(0.9f) * 0.6f, 0.9f, COL_ON_IMAGE, f.name,
+                               w - sidePad * 2.0f, true);
+            else
+                TextFit(x + sidePad, nameY, 0.9f, COL_ON_IMAGE, f.name, w - sidePad * 2.0f, true);
         }
     }
 
