@@ -20578,8 +20578,15 @@ static void SetupDone(const SetupPaint &P, const UiSetupView &v, DWORD now)
         }
         else
         {
-            TextMid(textX, cy - S(10.0f), 0.8f, Faded(COL_TEXT, a), tip.heading, 0, tw - S(96.0f), true);
-            TextMid(textX, cy + S(11.0f), 0.62f, Faded(COL_TEXT2, a), tip.text, ATGFONT_TRUNCATED, tw - S(96.0f));
+            // Two lines of text when a language needs them, the heading
+            // lifted to make room: never cut off.
+            const float textW = tw - S(96.0f);
+            const float lh = LineHeight(0.62f) * 1.12f;
+            const int lines = TextWrappedLines(tip.text, textW, 0.62f, 2);
+            const float lift = lines > 1 ? lh * 0.5f : 0.0f;
+            TextMid(textX, cy - S(10.0f) - lift, 0.8f, Faded(COL_TEXT, a), tip.heading, 0, textW, true);
+            TextWrapped(textX, TextTopForCenter(cy + S(11.0f) - lift, 0.62f * g_M.textScale), 0.62f,
+                        Faded(COL_TEXT2, a), tip.text, textW, lh, 2);
         }
     }
     a = SetupRise(P, 3 + v.tipCount, &dy);

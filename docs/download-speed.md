@@ -1,6 +1,6 @@
 # Download speed
 
-Why downloads on the 360 are slower than on a PC, and what the optional [PC helper](pc-helper.md) can and can't do about it. **Settings → Download speed** checks your own console in about a minute.
+Why downloads on the 360 are slower than on a PC, and what the optional [PC helper](pc-helper.md) can and can't do about it. **Settings → General → Speed test** checks your own console in about a minute.
 
 ## Why the 360 is slower over distance
 

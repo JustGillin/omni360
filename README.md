@@ -94,6 +94,10 @@ Omni360 is a dashboard, a store and a library in one app on the console. Launch 
 
 <table>
   <tr>
+    <td width="50%"><img src="docs/screenshots/setup-use.png" alt="First setup: How will you use Omni360? As my dashboard, or as an app"><br><sub><b>First setup</b>: one question - your dashboard, or an app you open from Aurora - and the rest is set to match. Your network and drives are already being checked while you choose.</sub></td>
+    <td width="50%"><img src="docs/screenshots/setup-storage.png" alt="First setup's storage screen: 54 games and 17 apps found on Hdd1: and Usb0:, with their covers"><br><sub><b>Found for you</b>: games and apps on every drive, their covers fetched before you reach Home, and a say in where new downloads go.</sub></td>
+  </tr>
+  <tr>
     <td width="50%"><img src="docs/screenshots/home.png" alt="Home: the games played most recently as a row of covers, over Halo 3's wallpaper"><br><sub><b>Home</b>: picks up where you left off. The games you played last sit in a row, the disc in the drive first, each under its own full-screen wallpaper, with covers found for you. Your gamertag and gamerscore are up top, and B gets you out, restarts or turns the console off.</sub></td>
     <td width="50%"><img src="docs/screenshots/library.png" alt="Games: installed games as a grid of covers, with All games, Xbox 360, Original Xbox, Arcade and Indie games filters along the top"><br><sub><b>Games</b>: everything on your drives in one grid, whether it's a Games on Demand package, an arcade or indie game, or a plain folder with a default.xex. Filter by kind, favourite or rename anything with Y, and keep an eye on your downloads and free space from the sidebar.</sub></td>
   </tr>
@@ -122,7 +126,7 @@ Omni360 is a dashboard, a store and a library in one app on the console. Launch 
 Omni360 works on its own, but if you have a computer on the same network, **Omni360 Helper** can often make Store downloads faster: the computer downloads from Internet Archive and hands the game to the console over your network, up to about 10 MB/s against the usual 2-7 MB/s. The console still checks, installs and manages everything.
 
 1. Download the helper for your computer (`Omni360Helper.exe` for Windows, `Omni360Helper-macos.zip` for Mac, `Omni360Helper-linux`) from the [latest release](https://github.com/JustGillin/omni360/releases) and run it. Allow it through the firewall when asked.
-2. On the console: **Settings → General → PC helper → Pair**.
+2. On the console: **PC helper** on first setup's network screen, or **Settings → General → PC helper → Pair** later.
 3. Your computer asks whether to allow the Xbox. Check it shows the same code as your TV, and allow it.
 
 <img src="docs/screenshots/helper-queue.png" width="640" alt="The Queue: 007 - Nightfire downloading through the PC at 10.1 MB/s, its numbers in green with + PC">
@@ -133,7 +137,7 @@ A download coming through your computer shows its speed in green with **+ PC**. 
 
 ## Known limitations
 
-- **Downloads are slower than on a PC** — usually 2-4 MB/s from Internet Archive, so a game takes half an hour or more, where a PC on the same internet gets 5-8 MB/s. It's the 360's own networking, not your internet or Omni360. **Settings → Download speed** checks your console in about a minute, and the optional [PC helper](#faster-downloads-with-the-pc-helper-optional) can get around it, up to about 10 MB/s. [Why the 360 is slower](docs/download-speed.md) has the details and measurements.
+- **Downloads are slower than on a PC** — usually 2-4 MB/s from Internet Archive, so a game takes half an hour or more, where a PC on the same internet gets 5-8 MB/s. It's the 360's own networking, not your internet or Omni360. First setup tells you what your console gets, and **Settings → General → Speed test** checks it in more detail in about a minute, and the optional [PC helper](#faster-downloads-with-the-pc-helper-optional) can get around it, up to about 10 MB/s. [Why the 360 is slower](docs/download-speed.md) has the details and measurements.
 - **About 20 games install slowly.** Internet Archive only has them as compressed archives (the DiRT series and Deadpool among them), which have to be unpacked on the console as they download. Deadpool took over an hour. The Store marks them and asks before starting one, and if one is stopped it starts over from the beginning. A few dozen games aren't on Internet Archive at all.
 - **A multi-disc game installed some other way** — from real discs, or another tool — can't be uninstalled by version from its Store page, since Omni360 can't tell which disc is which. Its own library entry still can be, if the Store hasn't got it.
 - **A scratched disc can fail partway through a disc install.** Lower the disc read speed in Settings and try again.
