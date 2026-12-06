@@ -1,0 +1,604 @@
+<title>Omni360 First Setup</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a design review of a console screen, the screen itself leads
+   IDEA the real Omni360 first-run flow on a TV, driven like a controller
+   PICTURE the 1280x720 console frame, live, with background jobs running
+   COLOUR Series charcoal #0E0E0E/#1C1C1C, white ink, Xbox green #107C10, red/blue/yellow only on buttons
+   TYPE Open Sans (the Series theme's own font), 600/700 for titles
+   LAYOUT TV frame full width at the top; scenario switches + per-step notes in two columns below; stacks on phones */
+:root{color-scheme:dark;--bg:#0c0c0c;--ink:#ececec;--dim:#9a9a9a;--line:#2a2a2a;--ac:#107C10;--ach:#1FA01F;--acl:#6CC96C;--s1:#161616;--s2:#1f1f1f;--s3:#2a2a2a;--red:#D13438;--blue:#0078D4;--yel:#D9A400}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Open Sans",system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 24px;padding-bottom:0}
+.head h1{font-size:clamp(28px,4vw,40px);line-height:1.05;letter-spacing:-.02em;margin:0;font-weight:700}
+.head p{margin:0;color:var(--dim);font-size:15px}
+kbd{font:600 13px "Open Sans",sans-serif;background:var(--s3);border-radius:5px;padding:1px 6px;color:#fff}
+.tv{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;border-radius:12px;background:#000;box-shadow:0 0 0 1px #262626,0 24px 60px -30px #000;user-select:none}
+.stage{position:absolute;left:0;top:0;width:1280px;height:720px;transform-origin:0 0;overflow:hidden;background:radial-gradient(900px 500px at 85% -10%,#12301255,transparent 70%),radial-gradient(700px 500px at 0% 110%,#0f2a0f44,transparent 70%),#0e0e0e;font-family:"Open Sans",sans-serif;color:#fff}
+.topbar{position:absolute;left:64px;right:64px;top:30px;height:44px;display:flex;align-items:center;gap:24px;z-index:3}
+.wm{font-weight:700;font-size:24px;letter-spacing:-.01em;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.beta{font-size:10px;font-weight:700;background:var(--ac);border-radius:9px;padding:1px 7px;transform:translateY(-8px)}
+.steps{flex:1;display:flex;justify-content:center;gap:6px;transition:opacity .3s}
+.sp{display:flex;flex-direction:column;align-items:center;gap:6px;width:104px;font-size:13px;color:#8f8f8f;font-weight:600}
+.sp i{display:block;height:4px;width:100%;border-radius:2px;background:#2f2f2f;position:relative;overflow:hidden}
+.sp i::after{content:"";position:absolute;inset:0;background:var(--ac);transform:scaleX(0);transform-origin:left;transition:transform .45s cubic-bezier(.2,.8,.2,1)}
+.sp.done i::after,.sp.on i::after{transform:scaleX(1)}
+.sp.on{color:#fff}
+.sp.done{color:#c4c4c4}
+.sp.sug span::after{content:" *";color:var(--acl)}
+.chips{display:flex;gap:8px;transition:opacity .3s}
+.chip{display:flex;align-items:center;gap:8px;height:32px;padding:0 12px;border-radius:16px;background:#ffffff12;font-size:13px;font-weight:600;color:#ddd;white-space:nowrap}
+.chip svg{width:16px;height:16px}
+.clock{font-size:20px;font-weight:600;white-space:nowrap;color:#eee}
+.hide{opacity:0;pointer-events:none}
+.views{position:absolute;left:64px;right:64px;top:104px;bottom:86px}
+.v{position:absolute;inset:0;transition:transform .45s cubic-bezier(.2,.8,.2,1),opacity .35s}
+.from-r,.to-l{transform:translateX(80px);opacity:0}
+.from-l,.to-r{transform:translateX(-80px);opacity:0}
+.to-l{transform:translateX(-80px)}
+.to-r{transform:translateX(80px)}
+.st{animation:rise .55s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--d,0)*70ms + 120ms)}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}}
+.t{font-size:40px;font-weight:700;letter-spacing:-.015em;margin:0;line-height:1.1}
+.lead{font-size:19px;color:#c4c4c4;margin:10px 0 0;max-width:900px;line-height:1.45;min-height:28px}
+.footer{position:absolute;left:64px;right:64px;bottom:26px;height:40px;display:flex;align-items:center;gap:24px;z-index:3}
+.desc{flex:1;font-size:17px;color:#c4c4c4;transition:opacity .2s}
+.hints{display:flex;gap:26px}
+.hint{display:flex;align-items:center;gap:10px;font-size:18px;color:#eee;cursor:pointer;white-space:nowrap}
+.gb{width:30px;height:30px;border-radius:50%;display:inline-grid;place-items:center;font-weight:700;font-size:15px;color:#fff;flex:none}
+.gb.A{background:var(--ac)}.gb.B{background:var(--red)}.gb.X{background:var(--blue)}.gb.Y{background:var(--yel);color:#111}
+.gb.w{width:auto;padding:0 10px;border-radius:15px;background:#555;font-size:12px;letter-spacing:.02em}
+[data-f]{cursor:pointer;outline:3px solid transparent;outline-offset:3px;transition:outline-color .15s,transform .2s cubic-bezier(.2,.8,.2,1),background .2s,box-shadow .2s}
+[data-f].f{outline-color:#fff}
+.pbtn,.sbtn{display:inline-flex;align-items:center;justify-content:center;height:52px;padding:0 34px;border-radius:6px;font-size:19px;font-weight:600;background:#2f2f2f}
+.pbtn.f{background:var(--ac)}
+.acts{position:absolute;left:0;bottom:0;display:flex;gap:16px}
+/* welcome */
+.vw{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding-bottom:30px}
+.logo{display:flex;align-items:center;height:96px;font-size:76px;font-weight:700;letter-spacing:-.02em}
+.o{position:relative;width:70px;height:70px;border-radius:50%;border:0 solid var(--ac);margin-right:4px;animation:ring .45s 1.25s cubic-bezier(.2,.8,.2,1) forwards}
+.o i{position:absolute;left:50%;top:50%;width:24px;height:24px;margin:-12px;border-radius:50%;background:var(--ach);box-shadow:0 0 30px var(--ac);animation:drop 1.25s cubic-bezier(.3,.6,.4,1) both,gone .3s 1.3s forwards}
+@keyframes drop{0%{transform:translateY(-220px)}38%{transform:translateY(0)}55%{transform:translateY(-70px)}72%{transform:translateY(0)}84%{transform:translateY(-16px)}100%{transform:translateY(0) scale(1.2)}}
+@keyframes gone{to{opacity:0;transform:scale(2.6)}}
+@keyframes ring{to{border-width:14px;box-shadow:0 0 40px -6px var(--ac)}}
+.mni{clip-path:inset(0 100% 0 0);animation:reveal .6s 1.55s cubic-bezier(.2,.8,.2,1) forwards}
+@keyframes reveal{to{clip-path:inset(0 0 0 0)}}
+.vw .wt{font-size:34px;font-weight:600;margin:34px 0 6px;animation:rise .6s 2.1s both}
+.vw .wl{font-size:19px;color:#bdbdbd;margin:0 0 34px;animation:rise .6s 2.2s both}
+.vw .pbtn{animation:rise .6s 2.35s both;min-width:280px;height:58px;font-size:21px}
+.lang{margin-top:22px;display:flex;align-items:center;gap:10px;font-size:16px;color:#ccc;padding:8px 14px;border-radius:6px;animation:rise .6s 2.5s both}
+.lang svg{width:18px;height:18px}
+.lang .dim,.dimt{color:#8f8f8f}
+/* step 1 */
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-top:34px}
+.card{background:var(--s2);border-radius:10px;padding:0 0 26px;overflow:hidden;position:relative}
+.card.f{transform:scale(1.025);background:#262626;box-shadow:0 20px 50px -20px #000}
+.card .art{height:220px;background:linear-gradient(180deg,#1a1a1a,#141414);display:grid;place-items:center;border-bottom:1px solid #2a2a2a}
+.card .art svg{width:400px;height:180px}
+.card h3{font-size:26px;font-weight:700;margin:22px 28px 6px}
+.card p{font-size:17px;color:#c4c4c4;margin:0 28px;line-height:1.45}
+.card .pick{position:absolute;top:16px;right:16px;font-size:13px;font-weight:700;background:var(--ac);padding:3px 10px;border-radius:12px}
+.card .warn{color:#f0c060;font-size:15px;margin-top:10px}
+/* rows */
+.rows{margin-top:26px;display:flex;flex-direction:column;gap:6px;max-width:1152px}
+.row{height:58px;border-radius:6px;background:var(--s2);display:flex;align-items:center;gap:16px;padding:0 24px;font-size:19px}
+.row.f{background:#2a2a2a}
+.row .rl{flex:1}
+.row .rv{color:#c4c4c4;font-weight:600}
+.row.dis{opacity:.5;cursor:default}
+.chk{width:28px;height:28px;border-radius:4px;border:2px solid #8f8f8f;display:grid;place-items:center;transition:background .2s,border-color .2s}
+.chk svg{width:18px;height:18px;opacity:0;transform:scale(.4);transition:all .25s cubic-bezier(.3,1.6,.5,1)}
+.chk.on{background:var(--ac);border-color:var(--ac)}
+.chk.on svg{opacity:1;transform:none}
+.tag{font-size:12px;font-weight:700;color:var(--acl);background:#107c1026;padding:2px 9px;border-radius:10px}
+.tag.n{color:#f0c060;background:#f0c06020}
+/* network */
+.g3{display:grid;grid-template-columns:460px 1fr;gap:28px;margin-top:26px}
+.panel{background:var(--s2);border-radius:10px}
+.gp{padding:22px 26px;position:relative;height:388px}
+.gauge{width:100%;height:auto;display:block}
+.gt{fill:none;stroke:#2f2f2f;stroke-width:16;stroke-linecap:round}
+.gv{fill:none;stroke:var(--ach);stroke-width:16;stroke-linecap:round;transition:stroke-dashoffset .2s linear;filter:drop-shadow(0 0 10px #107c1088)}
+.gl{fill:#8f8f8f;font:600 12px "Open Sans",sans-serif}
+.spd{position:absolute;left:0;right:0;top:118px;text-align:center}
+.spd b{font-size:60px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.spd span{display:block;font-size:15px;color:#9a9a9a;margin-top:-6px}
+.connp{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:600;margin-top:12px}
+.connp svg{width:22px;height:22px}
+.exp{font-size:16px;color:#c4c4c4;margin-top:8px;line-height:1.45}
+.exp b{color:#fff}
+.tipw{margin-top:10px;font-size:15px;color:#f0c060;line-height:1.4}
+.svcs{padding:8px 0}
+.svc{display:grid;grid-template-columns:44px 1fr auto;align-items:center;padding:0 22px;height:61px;border-bottom:1px solid #262626;opacity:.55;transition:opacity .3s}
+.svc:last-child{border:0}
+.svc[data-s=run],.svc[data-s=ok],.svc[data-s=bad]{opacity:1}
+.svc b{display:block;font-size:17px;font-weight:600}
+.svc small{display:block;font-size:14px;color:#9a9a9a;margin-top:-2px}
+.svc em{font-style:normal;font-size:15px;font-weight:600;color:#c4c4c4;text-align:right}
+.svc[data-s=ok] em{color:var(--acl)}
+.svc[data-s=bad] em{color:#ff8a8c}
+.svc em small{font-weight:400;color:#9a9a9a}
+.si{width:26px;height:26px;display:grid;place-items:center}
+.si svg{width:24px;height:24px;animation:pop .35s cubic-bezier(.3,1.6,.5,1)}
+@keyframes pop{from{transform:scale(.3);opacity:0}}
+.dot{width:8px;height:8px;border-radius:50%;background:#555}
+.spin{width:18px;height:18px;border:2.5px solid #ffffff2a;border-top-color:var(--acl);border-radius:50%;animation:sp .75s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+/* storage */
+.g4{display:grid;grid-template-columns:1fr 520px;gap:28px;margin-top:24px}
+.drives{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.drv{display:flex;gap:16px;align-items:center;padding:16px 18px;position:relative;overflow:hidden}
+.drv svg{width:56px;height:56px;flex:none}
+.drv b{font-size:19px;display:block}
+.drv small{font-size:14px;color:#9a9a9a;display:block}
+.drv .cnt{font-size:15px;font-weight:600;color:var(--acl);display:block;margin-top:2px}
+.sweep{position:absolute;inset:0;background:linear-gradient(90deg,transparent,#ffffff10,transparent);transform:translateX(-100%);animation:sw 1.2s linear infinite}
+.drv.done .sweep{display:none}
+@keyframes sw{to{transform:translateX(100%)}}
+.sub{font-size:15px;font-weight:600;color:#9a9a9a;margin:24px 0 8px}
+.g4 .rows{margin-top:0}
+.why{font-size:15px;color:#9a9a9a;margin:10px 2px 0}
+.covers{padding:18px 20px}
+.ch{display:flex;justify-content:space-between;font-size:17px;margin-bottom:12px}
+.ch span{color:#c4c4c4;font-variant-numeric:tabular-nums}
+.cg{display:grid;grid-template-columns:repeat(8,1fr);gap:8px;perspective:600px}
+.tile{aspect-ratio:3/4;border-radius:4px;background:#262626;position:relative;overflow:hidden}
+.tile::before{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,#ffffff0d 50%,transparent 70%);background-size:200% 100%;animation:shim 1.4s linear infinite}
+@keyframes shim{from{background-position:200% 0}to{background-position:-200% 0}}
+.tile .art{position:absolute;inset:0;opacity:0;transform:rotateY(-80deg);transition:transform .5s cubic-bezier(.2,.8,.2,1),opacity .3s;background:linear-gradient(160deg,hsl(var(--h) 55% 42%),hsl(calc(var(--h) + 40) 60% 14%))}
+.tile.got .art{opacity:1;transform:none}
+.tile .art::before{content:"";position:absolute;left:0;top:0;bottom:0;width:13%;background:linear-gradient(180deg,#5cc12a,#107c10)}
+.tile .tn{position:absolute;left:16%;right:5%;bottom:6%;font-size:8.5px;font-weight:700;line-height:1.15;text-shadow:0 1px 2px #000}
+.bar{height:4px;background:#2f2f2f;border-radius:2px;margin-top:14px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--ach);width:0;transition:width .2s linear}
+.cfoot{font-size:14px;color:#9a9a9a;margin-top:10px}
+.empty{padding:30px;display:flex;gap:20px;align-items:flex-start}
+.empty svg{width:48px;height:48px;flex:none;color:#f0c060}
+.empty b{font-size:22px;display:block}
+.empty p{font-size:17px;color:#c4c4c4;margin:6px 0 0}
+/* sign in */
+.g5{display:grid;grid-template-columns:300px 1fr;gap:44px;margin-top:30px;align-items:start}
+.qr{padding:22px;text-align:center}
+.qrs{width:256px;height:256px;border-radius:6px;display:block}
+.qr small{display:block;margin-top:12px;font-size:14px;color:#9a9a9a}
+.g5 h4{font-size:26px;margin:6px 0 8px}
+.g5 p{font-size:18px;color:#c4c4c4;margin:0 0 26px;max-width:560px;line-height:1.45}
+.g5 .col{display:flex;flex-direction:column;align-items:flex-start;gap:12px}
+.wait{display:flex;align-items:center;gap:12px;font-size:16px;color:#9a9a9a;margin-top:12px}
+.ok{display:flex;align-items:center;gap:16px;font-size:24px;font-weight:600;margin-top:40px;animation:rise .5s both}
+.ok svg{width:44px;height:44px}
+/* done */
+.g6{display:grid;grid-template-columns:600px 1fr;gap:40px;margin-top:26px}
+.mini{height:338px;border-radius:10px;position:relative;overflow:hidden;background:linear-gradient(200deg,#1d3550 0%,#0c121a 48%,#3a2410 100%)}
+.mini::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#000a,transparent 55%)}
+.mnav{position:absolute;top:18px;left:50%;transform:translateX(-50%);display:flex;gap:10px;z-index:2;padding:6px;border-radius:24px}
+.mnav i{width:30px;height:30px;border-radius:50%;background:#ffffff1a;display:grid;place-items:center}
+.mnav svg{width:16px;height:16px}
+.mnav.hl{animation:hl 2s 1s ease-in-out infinite}
+@keyframes hl{0%,100%{box-shadow:0 0 0 2px #6cc96c00}50%{box-shadow:0 0 0 3px #6cc96c}}
+.mav{position:absolute;left:20px;top:18px;width:30px;height:30px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#d4f06c,#3f9f15);z-index:2}
+.mclk{position:absolute;right:20px;top:22px;font-size:14px;font-weight:600;z-index:2}
+.mt{position:absolute;left:20px;bottom:96px;z-index:2}
+.mt small{display:block;font-size:10px;color:var(--acl);font-weight:700}
+.mt b{font-size:24px}
+.mtiles{position:absolute;left:20px;right:20px;bottom:18px;display:flex;gap:8px;z-index:2}
+.mtiles i{flex:1;aspect-ratio:1;border-radius:4px;background:linear-gradient(160deg,hsl(var(--h) 50% 40%),hsl(var(--h) 60% 14%))}
+.mtiles i:first-child{outline:2px solid #fff;outline-offset:2px}
+.callout{position:absolute;z-index:3;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;background:#0e0e0ee6;border:1px solid #6cc96c88;padding:5px 11px 5px 6px;border-radius:16px;animation:rise .5s both}
+.callout .gb{width:auto;height:22px;padding:0 8px;font-size:10px;border-radius:11px}
+.c1{left:50%;top:62px;transform:translateX(-50%);animation-delay:.5s}
+.c2{right:24px;top:140px;animation-delay:.8s}
+.tips{display:flex;flex-direction:column;gap:14px}
+.tip{display:flex;gap:16px;align-items:center;background:var(--s2);border-radius:8px;padding:14px 18px}
+.tip .gs{display:flex;gap:6px;min-width:84px}
+.tip b{display:block;font-size:18px}
+.tip small{display:block;font-size:15px;color:#c4c4c4}
+.tip .qrs{width:72px;height:72px}
+.sum{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.sum span{font-size:14px;font-weight:600;background:#ffffff12;border-radius:14px;padding:4px 12px;color:#ddd}
+.sum span svg{width:13px;height:13px;vertical-align:-2px;margin-right:4px}
+/* modal */
+.modal{position:absolute;inset:0;z-index:5;display:grid;place-items:center;background:#000000a8;backdrop-filter:blur(3px);opacity:0;transition:opacity .2s}
+.modal.open{opacity:1}
+.mbox{width:620px;background:#1f1f1f;border-radius:12px;padding:26px 26px 20px;transform:translateY(16px) scale(.98);transition:transform .3s cubic-bezier(.2,.8,.2,1)}
+.modal.open .mbox{transform:none}
+.mbox h3{font-size:26px;margin:0 0 4px}
+.mbox p{margin:0 0 16px;color:#c4c4c4;font-size:16px}
+.mi{height:56px;border-radius:6px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:18px;background:#272727;margin-top:6px}
+.mi.f{background:#333}
+.mi small{color:#9a9a9a;font-size:15px}
+.homeov{position:absolute;inset:0;z-index:6;background:#0e0e0e;display:grid;place-items:center;text-align:center;animation:fadein .5s both}
+@keyframes fadein{from{opacity:0}}
+.homeov b{font-size:30px;display:block}
+.homeov p{color:#9a9a9a;font-size:18px}
+/* below the TV */
+.below{display:grid;grid-template-columns:320px 1fr;gap:clamp(20px,3vw,40px);margin-top:24px}
+.below h2{font-size:20px;margin:0 0 10px;letter-spacing:-.01em}
+.scen{display:flex;flex-direction:column;gap:14px}
+.sg label{display:block;font-size:13px;color:var(--dim);margin-bottom:5px}
+.seg{display:flex;flex-wrap:wrap;gap:4px;background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:3px}
+.seg button{flex:1;font:600 14px "Open Sans",sans-serif;color:#ccc;background:none;border:0;border-radius:6px;padding:8px 8px;cursor:pointer;min-height:40px;white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--ac);color:#fff}
+.seg button:hover{color:#fff}
+.act{font:600 14px "Open Sans",sans-serif;color:#fff;background:var(--s3);border:1px solid #3a3a3a;border-radius:8px;padding:10px 14px;cursor:pointer;min-height:44px}
+.act:hover{background:#333}
+.acts2{display:flex;flex-wrap:wrap;gap:8px}
+.notes{background:var(--s1);border:1px solid var(--line);border-radius:12px;padding:20px 24px}
+.notes h3{font-size:22px;margin:0 0 4px;letter-spacing:-.01em}
+.notes .nk{font-size:14px;color:var(--acl);font-weight:600;margin:0 0 12px}
+.notes ul{margin:0;padding-left:20px;display:grid;gap:6px}
+.notes li{font-size:15.5px;color:#d4d4d4}
+.notes code,.ideas code{font-size:14px;background:#ffffff10;padding:0 5px;border-radius:4px;overflow-wrap:anywhere}
+.ideas h2{font-size:24px;margin:0 0 4px;letter-spacing:-.01em}
+.ideas>p{color:var(--dim);margin:0 0 16px}
+.ig{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px}
+.ig div{background:var(--s1);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.ig b{display:block;font-size:16px;margin-bottom:2px}
+.ig span{font-size:15px;color:#c4c4c4}
+@media(max-width:820px){.below{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}}
+</style>
+
+<div class="band head wrap">
+  <h1>Omni360 first setup</h1>
+  <p>Clickable mockup. Arrow keys move, <kbd>Enter</kbd> is A, <kbd>Esc</kbd> is B, <kbd>Y</kbd> and <kbd>X</kbd> too. Or click.</p>
+</div>
+
+<div class="band wrap" style="padding-top:18px">
+  <div class="tv" id="tv" tabindex="0" aria-label="Console screen mockup">
+    <div class="stage" id="stage">
+      <div class="topbar">
+        <div class="wm">Omni360<span class="beta">BETA</span></div>
+        <div class="steps" id="steps"></div>
+        <div class="chips" id="chips"></div>
+        <div class="clock">4:29 PM</div>
+      </div>
+      <div class="views" id="views"></div>
+      <div class="footer"><div class="desc" id="desc"></div><div class="hints" id="hints"></div></div>
+      <div class="modal" id="modal" hidden></div>
+      <div class="homeov" id="homeov" hidden><div><b>Home opens here</b><p>Setup is finished and won't show again.</p><div class="hint" data-key="A" style="justify-content:center"><span class="gb A">A</span>Run setup again</div></div></div>
+    </div>
+  </div>
+
+  <div class="below">
+    <section class="scen" aria-label="Scenario">
+      <h2>Try a different console</h2>
+      <div class="sg"><label>Connection</label><div class="seg" data-k="conn"><button data-v="wired">Cable</button><button data-v="wifi">Wi-Fi</button></div></div>
+      <div class="sg"><label>Xbox Live servers</label><div class="seg" data-k="live"><button data-v="1">Reachable</button><button data-v="0">Blocked</button></div></div>
+      <div class="sg"><label>Drives</label><div class="seg" data-k="drives"><button data-v="hdd">Hdd1:</button><button data-v="both">Hdd1: + Usb0:</button><button data-v="none">None</button></div></div>
+      <div class="sg"><label>DashLaunch</label><div class="seg" data-k="dl"><button data-v="1">Running</button><button data-v="0">Not running</button></div></div>
+      <div class="acts2"><button class="act" id="phone">Phone signs in</button><button class="act" id="restart">Start over</button></div>
+    </section>
+    <section class="notes" id="notes" aria-live="polite"></section>
+  </div>
+</div>
+
+<div class="band wrap ideas">
+  <h2>Also worth building in</h2>
+  <p>Things that answer the repeat questions before anyone asks them. The starred step above is one of them.</p>
+  <div class="ig">
+    <div><b>Sign-in as a step</b><span>The roadmap calls the Internet Archive sign-in the biggest barrier. Asking for it here, with the phone QR, means the first Store download just works.</span></div>
+    <div><b>Fix the clock first</b><span>A wrong date breaks every secure connection and looks like "nothing works". Check it before anything else and set it quietly.</span></div>
+    <div><b>Language from the console</b><span>Pick the language from the console's own setting so nobody has to find it in Settings. X on the welcome screen changes it.</span></div>
+    <div><b>Most free space wins</b><span>Default install folders go to the drive with the most room, and an existing Games folder beats making a new one.</span></div>
+    <div><b>Keep the old Default=</b><span>Back up launch.ini before changing Default=, so switching to "As an app" later puts the old dashboard back.</span></div>
+    <div><b>FAQ on the phone</b><span>A QR on the last screen (and in Settings &gt; About) opens the FAQ on a phone. Nobody reads a readme on a PC while holding a controller.</span></div>
+    <div><b>Speed as minutes</b><span>"A 7 GB game takes about 22 minutes" sets expectations better than MB/s. Save it as this console's baseline for the slow-download check.</span></div>
+    <div><b>Resume and rerun</b><span>Leaving halfway picks up at the same step next time. Settings &gt; General gets "Run setup again".</span></div>
+    <div><b>Upgraders skip it</b><span>Only show setup when there's no settings.txt. People updating get a one-screen "What's new" instead.</span></div>
+    <div><b>First-visit hints</b><span>One-line tips the first time each page opens (Store: "Y searches"), each shown once. Cheaper than more setup screens.</span></div>
+  </div>
+</div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const stage=$('#stage'),tv=$('#tv'),views=$('#views'),modal=$('#modal');
+const fit=()=>{stage.style.transform=`scale(${tv.clientWidth/1280})`};
+const tvObs=new ResizeObserver(fit);tvObs.observe(tv);
+
+const I={
+ check:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#107C10"/><path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+ tick:'<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+ cross:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#D13438"/><path d="M8 8l8 8M16 8l-8 8" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>',
+ wired:'<svg viewBox="0 0 24 24" fill="none" stroke="#6CC96C" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16v4"/></svg>',
+ wifi:'<svg viewBox="0 0 24 24" fill="none" stroke="#f0c060" stroke-width="2" stroke-linecap="round"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 16a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19.2" r="1.3" fill="#f0c060" stroke="none"/></svg>',
+ drive:'<svg viewBox="0 0 24 24" fill="none" stroke="#ccc" stroke-width="2"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="17" cy="12" r="1.2" fill="#ccc"/></svg>',
+ globe:'<svg viewBox="0 0 24 24" fill="none" stroke="#ccc" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>',
+ warn:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5" stroke-linecap="round"/></svg>',
+ grid:'<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>',
+ bag:'<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="4" y="8" width="16" height="12" rx="1.5"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>',
+ dl:'<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
+ gear:'<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>'
+};
+const spin='<span class="spin"></span>';
+
+const S={step:0,mode:null,prefs:{},sc:{conn:'wired',live:'1',drives:'both',dl:'1'},signed:false,paths:{},picked:false,N0:null,D0:null,f:null,modal:null,lang:'English',home:false,auto:null};
+const now=()=>performance.now()/1000;
+const nt=()=>S.N0==null?0:now()-S.N0;
+const dt=()=>S.D0==null?0:now()-S.D0;
+const clamp=x=>Math.max(0,Math.min(1,x));
+const ease=x=>1-Math.pow(1-clamp(x),3);
+
+const LABELS=['Use','Settings','Network','Storage','Sign in','Done'];
+const SVC=[
+ {n:'Console clock',f:'Secure downloads need the right date',at:.2,d:.8,r:()=>['ok','Set from the internet']},
+ {n:'Internet Archive',f:'Store downloads',at:1,d:.9,r:()=>['ok','Reachable']},
+ {n:'GitHub',f:'Omni360 updates and featured games',at:1.3,d:.6,r:()=>['ok','Reachable']},
+ {n:'Xbox Live',f:'Covers, descriptions and achievements',at:1.6,d:1.2,r:()=>S.sc.live==='1'?['ok','Reachable']:['bad','Blocked<small><br>Usually DashLaunch\'s liveblock</small>']},
+ {n:'Xbox Unity',f:'Title updates and covers',at:2,d:.8,r:()=>['ok','Reachable']},
+ {n:'LaunchBox',f:'Original Xbox and Indie covers',at:2.4,d:.7,r:()=>['ok','Reachable']}
+];
+const SP0=3.4,SPD=5.5,NETEND=SP0+SPD,SCAN=4.2,COV=9;
+const target=()=>S.sc.conn==='wired'?5.4:1.8;
+const mins=()=>Math.round(7*1024/target()/60);
+
+const HDD={n:'Hdd1:',kind:'Internal',size:250,free:91,games:27,apps:6};
+const USB={n:'Usb0:',kind:'USB',size:500,free:412,games:14,apps:0};
+const drives=()=>S.sc.drives==='none'?[]:S.sc.drives==='hdd'?[HDD]:[HDD,USB];
+const tot=k=>drives().reduce((a,d)=>a+d[k],0);
+const best=()=>drives().slice().sort((a,b)=>b.free-a.free)[0];
+function setPaths(){if(S.picked)return;const b=best();S.paths=b?{games:b.n+'\\Games',apps:b.n+'\\Apps'}:{games:'None',apps:'None'}}
+setPaths();
+
+const TITLES=['Halo 3','Gears of War 2','Fable II','Forza Motorsport 4','Red Dead Redemption','Mass Effect 2','Skate 3','Portal 2','Left 4 Dead 2','BioShock','Fallout 3','Crackdown','Alan Wake','Burnout Paradise','Rock Band 3','Lost Odyssey','Viva Pinata','Halo: Reach','Castle Crashers','Braid','Limbo','Saints Row 2','Dead Rising','Mirror\'s Edge'];
+
+function qr(n,seed){let s=seed;const r=()=>(s=s*16807%2147483647)/2147483647;let p='';const fp=(x,y)=>(x<8&&y<8)||(x>=n-8&&y<8)||(x<8&&y>=n-8);for(let y=0;y<n;y++)for(let x=0;x<n;x++){if(!fp(x,y)&&r()<.48)p+=`M${x} ${y}h1v1h-1z`}const f=(x,y)=>`M${x} ${y}h7v7h-7zM${x+1} ${y+1}v5h5v-5zM${x+2} ${y+2}h3v3h-3z`;return `<svg class="qrs" viewBox="-2 -2 ${n+4} ${n+4}" shape-rendering="crispEdges"><rect x="-2" y="-2" width="${n+4}" height="${n+4}" fill="#fff"/><path d="${p}${f(0,0)}${f(n-7,0)}${f(0,n-7)}" fill="#111" fill-rule="evenodd"/></svg>`}
+const ring=(pct)=>`<svg viewBox="0 0 56 56"><circle cx="28" cy="28" r="22" fill="none" stroke="#333" stroke-width="7"/><circle cx="28" cy="28" r="22" fill="none" stroke="#107C10" stroke-width="7" stroke-dasharray="${(pct*138.2).toFixed(1)} 200" transform="rotate(-90 28 28)" stroke-linecap="round"/><text x="28" y="32" text-anchor="middle" fill="#fff" font-size="12" font-weight="700" font-family="Open Sans">${Math.round(pct*100)}%</text></svg>`;
+
+const ART_DASH=`<svg viewBox="0 0 400 180"><defs><linearGradient id="wg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1d3550"/><stop offset=".6" stop-color="#0c121a"/><stop offset="1" stop-color="#3a2410"/></linearGradient></defs>
+<circle cx="56" cy="92" r="28" fill="#141414" stroke="#6CC96C" stroke-width="3"/><path d="M56 78v13M47 83a13 13 0 1 0 18 0" fill="none" stroke="#6CC96C" stroke-width="3" stroke-linecap="round"/>
+<path d="M94 92h36" stroke="#555" stroke-width="3" stroke-dasharray="4 6"/><path d="M128 85l9 7-9 7" fill="none" stroke="#777" stroke-width="3"/>
+<rect x="150" y="18" width="232" height="140" rx="9" fill="#0a0a0a" stroke="#3a3a3a" stroke-width="2"/><rect x="158" y="26" width="216" height="124" rx="3" fill="url(#wg)"/>
+<g fill="#ffffff30"><circle cx="246" cy="40" r="6"/><circle cx="262" cy="40" r="6"/><circle cx="278" cy="40" r="6"/><circle cx="294" cy="40" r="6"/></g><circle cx="172" cy="40" r="6" fill="#5cc12a"/>
+<rect x="168" y="84" width="44" height="7" rx="2" fill="#fff"/><rect x="168" y="76" width="30" height="4" rx="2" fill="#6CC96C"/>
+<g><rect x="168" y="102" width="34" height="38" rx="3" fill="#2a5a7a" stroke="#fff" stroke-width="2"/><rect x="208" y="104" width="30" height="34" rx="3" fill="#6a3a2a"/><rect x="244" y="104" width="30" height="34" rx="3" fill="#3a5a2a"/><rect x="280" y="104" width="30" height="34" rx="3" fill="#4a3a6a"/><rect x="316" y="104" width="30" height="34" rx="3" fill="#6a5a2a"/></g>
+<rect x="234" y="160" width="64" height="6" rx="3" fill="#2a2a2a"/></svg>`;
+const ART_APP=`<svg viewBox="0 0 400 180"><rect x="84" y="18" width="232" height="140" rx="9" fill="#0a0a0a" stroke="#3a3a3a" stroke-width="2"/><rect x="92" y="26" width="216" height="124" rx="3" fill="#1b1d22"/>
+<g fill="#2c3038"><rect x="104" y="40" width="58" height="44" rx="3"/><rect x="171" y="40" width="58" height="44" rx="3"/><rect x="104" y="92" width="58" height="44" rx="3"/><rect x="171" y="92" width="58" height="44" rx="3"/><rect x="238" y="92" width="58" height="44" rx="3"/></g>
+<rect x="238" y="40" width="58" height="44" rx="3" fill="#107C10"/><circle cx="267" cy="58" r="8.5" fill="none" stroke="#fff" stroke-width="4"/><rect x="250" y="71" width="34" height="4" rx="2" fill="#ffffffb0"/>
+<rect x="234" y="36" width="66" height="52" rx="5" fill="none" stroke="#fff" stroke-width="2.5"/>
+<rect x="168" y="160" width="64" height="6" rx="3" fill="#2a2a2a"/></svg>`;
+
+const ROWS=[
+ {k:'boot',l:'Start Omni360 when the console turns on',d:'Omni360 opens instead of your current dashboard. Sets Default= in launch.ini and keeps a copy of the old one.'},
+ {k:'guide',l:'Guide button opens Omni360 Home',d:'In any game, press the Guide button and pick Home to come back to Omni360.'},
+ {k:'ftp',l:'FTP server',d:'Copy files from a PC with any FTP app while Omni360 is open. Address: 192.168.1.50'},
+ {k:'clock',l:'Set clock from the internet at start',d:'Downloads need the right date, and a console that was unplugged often has the wrong one.'},
+ {k:'upd',l:'Check for Omni360 updates',d:'Looks for a new version each time Omni360 starts.'},
+ {k:'snd',l:'Navigation sounds',d:'A soft tick as you move around, and a sound for A and B.'}
+];
+const DASHK=['boot','guide','ftp'];
+const defaults=m=>({boot:m==='dash'&&S.sc.dl==='1',guide:m==='dash',ftp:m==='dash',clock:true,upd:true,snd:true});
+
+const V=[
+()=>`<div class="v vw">
+ <div class="logo"><span class="o"><i></i></span><span class="mni">mni360</span></div>
+ <div class="wt">Let's get you set up</div>
+ <div class="wl">About a minute. Most of it happens while you read.</div>
+ <div class="pbtn" data-f data-act="next" data-init>Get started</div>
+ <div class="lang" data-f data-act="lang" data-desc="Comes from your console's language setting.">${I.globe}<span>Language: <b>${S.lang}</b> <span class="dim">${S.lang==='English'?'from your console':'chosen here'}</span></span></div>
+</div>`,
+()=>`<div class="v">
+ <h2 class="t st">How will you use Omni360?</h2>
+ <p class="lead st" style="--d:1">We'll set things up to match. You can switch any time in Settings.</p>
+ <div class="cards">
+  <div class="card st" style="--d:2" data-f data-act="mode:dash" ${S.mode!=='app'?'data-init':''} data-desc="Best if Omni360 is the main thing you use.">${S.mode==='dash'?'<span class="pick">Chosen</span>':''}<div class="art">${ART_DASH}</div><h3>As my dashboard</h3><p>Omni360 is the first thing you see when the console turns on. The Guide button brings you back from any game.</p>${S.sc.dl==='0'?`<p class="warn">DashLaunch isn't running, so Omni360 can't start at power on yet.</p>`:''}</div>
+  <div class="card st" style="--d:3" data-f data-act="mode:app" ${S.mode==='app'?'data-init':''} data-desc="Best if you already like Aurora or another dashboard.">${S.mode==='app'?'<span class="pick">Chosen</span>':''}<div class="art">${ART_APP}</div><h3>As an app</h3><p>Keep Aurora or the Xbox dashboard. Open Omni360 from there when you want to install or download games.</p></div>
+ </div></div>`,
+()=>`<div class="v">
+ <h2 class="t st">Set up ${S.mode==='dash'?'as your dashboard':'as an app'}</h2>
+ <p class="lead st" style="--d:1">These are picked for you. Change anything that doesn't fit.</p>
+ <div class="rows">${ROWS.map((r,i)=>{const dis=r.k==='boot'&&S.sc.dl==='0';return `<div class="row st${dis?' dis':''}" style="--d:${i+2}" data-f data-act="tog:${r.k}" data-desc="${dis?'Needs DashLaunch. Install it and this can be turned on from Settings.':r.d}"${i===0?' data-init':''}><span class="rl">${r.l}</span>${dis?'<span class="tag n">Needs DashLaunch</span>':DASHK.includes(r.k)&&S.prefs[r.k]?`<span class="tag">For dashboards</span>`:''}<span class="chk${S.prefs[r.k]?' on':''}">${I.tick}</span></div>`}).join('')}</div>
+ <div class="acts st" style="--d:9"><div class="pbtn" data-f data-act="next">Continue</div></div></div>`,
+()=>`<div class="v">
+ <h2 class="t st" id="nt">Checking your connection</h2>
+ <p class="lead st" style="--d:1" id="nl"></p>
+ <div class="g3">
+  <div class="panel gp st" style="--d:2">
+   <svg class="gauge" viewBox="0 0 300 172"><path class="gt" d="M28 158A122 122 0 0 1 272 158"/><path class="gv" id="ga" d="M28 158A122 122 0 0 1 272 158" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/><text class="gl" x="28" y="172" text-anchor="middle">0</text><text class="gl" x="272" y="172" text-anchor="middle">11 MB/s</text></svg>
+   <div class="spd"><b id="spd">0.0</b><span>MB/s from the Internet Archive</span></div>
+   <div class="connp" id="conn"></div>
+   <div class="exp" id="exp"></div>
+  </div>
+  <div class="panel svcs st" style="--d:3">${SVC.map((s,i)=>`<div class="svc" id="svc${i}" data-s=""><span class="si"></span><div><b>${s.n}</b><small>${s.f}</small></div><em></em></div>`).join('')}</div>
+ </div>
+ <div class="acts st" style="--d:4"><div class="pbtn" data-f data-act="next" data-init>Continue</div><div class="sbtn" data-f data-act="retest">Test again</div></div></div>`,
+()=>{const ds=drives();return `<div class="v">
+ <h2 class="t st" id="st"></h2>
+ <p class="lead st" style="--d:1" id="sl"></p>
+ ${ds.length?`<div class="g4">
+  <div>
+   <div class="drives st" style="--d:2">${ds.map((d,i)=>`<div class="drv panel" id="drv${i}">${ring((d.size-d.free)/d.size)}<div><b>${d.n}</b><small>${d.kind} · ${d.free} GB free of ${d.size} GB</small><span class="cnt" id="dc${i}"></span></div><i class="sweep"></i></div>`).join('')}</div>
+   <div class="sub st" style="--d:3">New downloads go to</div>
+   <div class="rows st" style="--d:4">
+    <div class="row" data-f data-act="path:games" data-init data-desc="Where Store games, disc installs and title updates go."><span class="rl">Games</span><span class="rv">${S.paths.games}</span></div>
+    <div class="row" data-f data-act="path:apps" data-desc="Where homebrew from the Store goes."><span class="rl">Apps</span><span class="rv">${S.paths.apps}</span></div>
+   </div>
+   <p class="why st" style="--d:5">${S.picked?'Your choice.':ds.length>1?`Picked ${best().n} because it has the most free space.`:`${best().n} is the only drive.`}</p>
+  </div>
+  <div class="panel covers st" style="--d:3"><div class="ch"><b>Covers</b><span id="cc"></span></div>
+   <div class="cg">${TITLES.map((n,i)=>`<div class="tile" id="tl${i}" style="--h:${(i*47)%360}"><div class="art"><span class="tn">${n}</span></div></div>`).join('')}</div>
+   <div class="bar"><i id="cb"></i></div><div class="cfoot">Saved now, so Home and Games look right the first time.</div></div>
+ </div>`:`<div class="panel empty st" style="--d:2;margin-top:28px;max-width:900px">${I.warn}<div><b>No hard drive or USB drive found</b><p>Games need somewhere to go. Plug in a hard drive, or a USB drive of 16 GB or more. It shows up here by itself.</p></div></div>`}
+ <div class="acts st" style="--d:6"><div class="pbtn" data-f data-act="next"${ds.length?'':' data-init'}>Continue</div></div></div>`},
+()=>`<div class="v">
+ <h2 class="t st">Sign in to the Internet Archive</h2>
+ <p class="lead st" style="--d:1">Store downloads come from the Internet Archive, and a free account is all it takes. You can look around the Store without one.</p>
+ <div class="g5">
+  <div class="panel qr st" style="--d:2">${qr(29,90210)}<small>or go to 192.168.1.50:36065/k7m2p9qa</small></div>
+  <div class="col st" style="--d:3">${S.signed?`<div class="ok">${I.check}Signed in. Downloads are ready.</div>`:`
+   <h4>Scan with your phone</h4>
+   <p>Sign in on your phone and this screen moves on by itself. No typing with a controller.</p>
+   <div class="pbtn" data-f data-act="signhere">Sign in here instead</div>
+   <div class="sbtn" data-f data-act="next" data-init>Not now</div>
+   <div class="wait">${spin}Waiting for your phone</div>`}</div>
+ </div></div>`,
+()=>{const g=tot('games');return `<div class="v">
+ <h2 class="t st">You're all set</h2>
+ <div class="sum st" style="--d:1"><span>${S.mode==='app'?'Set up as an app':'Set up as your dashboard'}</span><span>${g} games found</span><span>${S.sc.conn==='wired'?'Cable':'Wi-Fi'} · ${target().toFixed(1)} MB/s</span><span>${S.signed?'Signed in':'Not signed in'}</span></div>
+ <div class="g6">
+  <div class="mini st" style="--d:2"><div class="mav"></div><div class="mnav hl"><i>${I.grid}</i><i>${I.bag}</i><i>${I.dl}</i><i>${I.gear}</i></div><div class="mclk">4:29 PM</div>
+   <div class="callout c1"><span class="gb w" style="background:#3a3a3a">LB</span><span class="gb w" style="background:#3a3a3a">RB</span>Games, Store, Queue, Settings</div>
+   <div class="callout c2"><span class="gb w">START</span>Customize Home</div>
+   <div class="mt"><small>CONTINUE PLAYING</small><b>${TITLES[0]}</b></div>
+   <div class="mtiles">${[200,20,120,280,40,330,170].map(h=>`<i style="--h:${h}"></i>`).join('')}</div></div>
+  <div class="tips">
+   <div class="tip st" style="--d:3"><span class="gs"><span class="gb w">START</span></span><div><b>Make Home yours</b><small>Press Start on Home to change the layout, wallpaper and what shows.</small></div></div>
+   <div class="tip st" style="--d:4"><span class="gs"><span class="gb w">LB</span><span class="gb w">RB</span></span><div><b>Your games and the Store</b><small>Use the tabs at the top of Home, or LB and RB.</small></div></div>
+   ${S.prefs.guide?`<div class="tip st" style="--d:5"><span class="gs"><span class="gb w" style="background:#107C10">Guide</span></span><div><b>Back from any game</b><small>Guide button, then Home.</small></div></div>`:''}
+   <div class="tip st" style="--d:6">${qr(21,4242)}<div><b>Stuck?</b><small>Scan for answers to common questions.</small></div></div>
+   <div class="st" style="--d:7"><div class="pbtn" data-f data-act="home" data-init>Go to Home</div></div>
+  </div>
+ </div></div>`}
+];
+
+const HINTS=[[['A','Get started'],['X','Language']],[['A','Choose'],['B','Back']],[['A','Change'],['B','Back'],['Y','Continue']],[['A','Select'],['B','Back'],['X','Test again']],[['A','Select'],['B','Back'],['Y','Continue']],[['A','Select'],['B','Back']],[['A','Select'],['B','Back']]];
+
+const NOTES=[
+ {h:'Welcome',k:'Shown once, when there is no settings.txt',l:['The startup animation plays straight into this screen, so the first thing anyone sees is the logo, not a scan.','Language comes from the console\'s own setting. X changes it here instead of hunting in Settings.','Pressing A starts the network check and the drive scan in the background. Watch the chips top right.']},
+ {h:'How will you use Omni360?',k:'One choice sets up five things',l:['<b>Dashboard</b>: Default= in launch.ini (old file kept as <code>launch.ini.bak</code>), Guide plugin on, FTP on.','<b>App</b>: all three off. Aurora keeps its own FTP and Guide.','If Default= already points at Omni360, the dashboard card is focused first.','DashLaunch not running: the dashboard card still works and says why it can\'t start at power on. Try it in the panel on the left.']},
+ {h:'Settings it picked',k:'Same rows as Settings > General',l:['Same names and checkboxes as Settings, so people recognise them later.','The footer explains whichever row is focused, as Settings does.','Nothing is written until Continue. B goes back and can switch the choice cleanly.','"For dashboards" marks the rows the choice turned on.']},
+ {h:'Network',k:'Started on the first screen, usually done by now',l:['Cable or Wi-Fi from XNetGetEthernetLinkStatus.','Clock first: a wrong date fails every HTTPS connection, which looks like "nothing works".','One small request per service. A blocked one says what\'s lost and what fills in for it.','Speed: the Internet Archive on 2 connections for about 5 seconds, shown as minutes for a 7 GB game. Saved as this console\'s baseline for the slow-download check.','Wi-Fi gets one line suggesting a cable, nothing more.']},
+ {h:'Storage',k:'Started on the first screen, covers keep going after Continue',l:['Same scanner as Rescan drives. Counts tick up as it goes.','Install folders default to the drive with the most free space; existing Games and Apps folders win over new ones.','Covers download for everything found, so Home and Games look finished on the first visit.','No drive: says plainly what to plug in. Try "None" on the left.']},
+ {h:'Sign in (suggested)',k:'Not in your list, added for review',l:['The phone QR and the on-console sign-in both exist already (PhoneSignIn, ArchiveOrgSignIn).','Skipped when keys are already saved.','"Not now" is focused first so nobody feels stuck; the Store still browses.','Use "Phone signs in" on the left to see it move on by itself.']},
+ {h:'Done',k:'Points at the real places',l:['Callouts point at the tabs and START on a small copy of their Home.','The Guide line only appears when the Guide plugin is on.','The FAQ QR answers the repeat questions on a phone. Settings > General gets "Run setup again".']}
+];
+
+function chrome(){
+ $('#steps').innerHTML=LABELS.map((l,i)=>`<div class="sp${i+1<S.step?' done':''}${i+1===S.step?' on':''}${i===4?' sug':''}"><i></i><span>${l}</span></div>`).join('');
+ $('#steps').classList.toggle('hide',S.step===0);
+ $('#chips').classList.toggle('hide',S.step===0||S.step===6);
+ hints();
+ const n=NOTES[S.step];
+ $('#notes').innerHTML=`<h3>${S.step?S.step+'. ':''}${n.h}</h3><p class="nk">${n.k}</p><ul>${n.l.map(x=>`<li>${x}</li>`).join('')}</ul>`;
+}
+function hints(){const h=S.modal?[['A','Select'],['B','Close']]:HINTS[S.step];$('#hints').innerHTML=h.map(([k,l])=>`<div class="hint" data-key="${k}"><span class="gb ${k}">${k}</span>${l}</div>`).join('')}
+
+const cur=()=>views.querySelector('.v.cur');
+const q=id=>{const v=cur();return v&&v.querySelector('#'+id)};
+function setF(el){if(S.f)S.f.classList.remove('f');S.f=el;if(el)el.classList.add('f');$('#desc').textContent=(el&&el.dataset.desc)||''}
+function mount(html,dir){
+ const w=document.createElement('div');w.innerHTML=html;const v=w.firstElementChild;const old=cur();
+ v.classList.add('cur');
+ if(dir){v.classList.add(dir>0?'from-r':'from-l')}
+ views.append(v);
+ if(old){old.classList.remove('cur');if(dir){old.classList.add(dir>0?'to-l':'to-r');setTimeout(()=>old.remove(),460)}else old.remove()}
+ if(dir){v.getBoundingClientRect();requestAnimationFrame(()=>v.classList.remove('from-r','from-l'))}
+ return v;
+}
+function go(n,dir){
+ clearTimeout(S.auto);
+ if(n===1&&S.N0==null){S.N0=now();S.D0=now()}
+ S.step=n;const v=mount(V[n](),dir||1);
+ setF(v.querySelector('[data-init]')||v.querySelector('[data-f]'));
+ chrome();live();
+}
+function rerender(){
+ const a=S.f&&S.f.dataset.act;const v=mount(V[S.step](),0);
+ v.querySelectorAll('.st').forEach(e=>e.style.animation='none');
+ setF((a&&[...v.querySelectorAll('[data-f]')].find(e=>e.dataset.act===a))||v.querySelector('[data-init]')||v.querySelector('[data-f]'));
+ chrome();live();
+}
+
+function openModal(title,sub,items){
+ S.modal=true;modal.hidden=false;
+ modal.innerHTML=`<div class="mbox"><h3>${title}</h3>${sub?`<p>${sub}</p>`:''}${items.map(it=>`<div class="mi" data-f data-act="${it.a}">${it.l}${it.s?`<small>${it.s}</small>`:''}</div>`).join('')}</div>`;
+ requestAnimationFrame(()=>modal.classList.add('open'));
+ setF(modal.querySelector('[data-f]'));hints();
+}
+function closeModal(){S.modal=false;modal.classList.remove('open');setTimeout(()=>{if(!S.modal)modal.hidden=true},200);const v=cur();setF(v&&(v.querySelector('[data-init]')||v.querySelector('[data-f]')));hints()}
+
+function signedIn(){S.signed=true;if(S.step===5){rerender();S.auto=setTimeout(()=>{if(S.step===5)go(6,1)},1500)}}
+
+function act(a){
+ if(!a)return;const [k,v]=a.split(':');
+ if(k==='next'){if(S.step<6)go(S.step+1,1);return}
+ if(k==='mode'){if(S.mode!==v)S.prefs=defaults(v);S.mode=v;go(2,1);return}
+ if(k==='tog'){if(v==='boot'&&S.sc.dl==='0')return;S.prefs[v]=!S.prefs[v];const r=S.f;r.querySelector('.chk').classList.toggle('on',S.prefs[v]);const tg=r.querySelector('.tag');if(DASHK.includes(v)){if(S.prefs[v]&&!tg)r.querySelector('.rl').insertAdjacentHTML('afterend','<span class="tag">For dashboards</span>');if(!S.prefs[v]&&tg)tg.remove()}return}
+ if(k==='retest'){S.N0=now();return}
+ if(k==='lang'){openModal('Language','',['English','Deutsch','Español','Français','Italiano','Português'].map(l=>({l,a:'setlang:'+l,s:l===S.lang?'Current':''})));return}
+ if(k==='setlang'){S.lang=v;closeModal();rerender();return}
+ if(k==='path'){openModal(v==='games'?'Put new games on':'Put new apps on','You can add more folders later in Settings > Library.',drives().map(d=>({l:`${d.n}\\${v==='games'?'Games':'Apps'}`,s:`${d.free} GB free${d.games&&v==='games'?' · '+d.games+' games':''}`,a:`pick:${v}:${d.n}`})).concat([{l:'Choose another folder',s:'',a:'noop'}]));return}
+ if(k==='pick'){const p=a.split(':');S.paths[p[1]]=p[2]+':\\'+(p[1]==='games'?'Games':'Apps');S.picked=true;closeModal();rerender();return}
+ if(k==='signhere'){openModal('Sign in here','Uses the console keyboard for your email and password.',[{l:'Email',s:'you@example.com',a:'noop'},{l:'Password',s:'••••••••',a:'noop'},{l:'Sign in',s:'',a:'dosign'}]);return}
+ if(k==='dosign'){closeModal();signedIn();return}
+ if(k==='home'){S.home=true;$('#homeov').hidden=false;return}
+}
+
+function move(dir){
+ const root=S.modal?modal:cur();if(!root)return;
+ const els=[...root.querySelectorAll('[data-f]')];if(!S.f){setF(els[0]);return}
+ const r=S.f.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;let bestE=null,bd=1e9;
+ for(const e of els){if(e===S.f)continue;const b=e.getBoundingClientRect(),x=b.left+b.width/2-cx,y=b.top+b.height/2-cy;
+  const m=dir==='R'?x:dir==='L'?-x:dir==='D'?y:-y,o=dir==='R'||dir==='L'?Math.abs(y):Math.abs(x);
+  if(m<=4)continue;const d=m+o*2.2;if(d<bd){bd=d;bestE=e}}
+ if(bestE)setF(bestE);
+}
+function press(k){
+ if(S.home){if(k==='A')restart();return}
+ if(k==='A'){if(S.f)act(S.f.dataset.act);return}
+ if(k==='B'){if(S.modal)closeModal();else if(S.step>0)go(S.step-1,-1);return}
+ if(S.modal)return;
+ if(k==='Y'&&(S.step===2||S.step===4)){go(S.step+1,1);return}
+ if(k==='X'){if(S.step===0)act('lang');if(S.step===3)act('retest');return}
+ if('UDLR'.includes(k))move(k);
+}
+function restart(){S.home=false;$('#homeov').hidden=true;S.mode=null;S.signed=false;S.picked=false;S.N0=S.D0=null;S.prefs={};setPaths();if(S.modal)closeModal();go(0,-1)}
+
+const KEYS={ArrowUp:'U',ArrowDown:'D',ArrowLeft:'L',ArrowRight:'R',Enter:'A',' ':'A',a:'A',Escape:'B',Backspace:'B',b:'B',y:'Y',x:'X'};
+document.addEventListener('keydown',e=>{if(e.target.closest&&e.target.closest('.scen'))return;const k=KEYS[e.key]||KEYS[e.key.toLowerCase&&e.key.toLowerCase()];if(!k)return;e.preventDefault();press(k)});
+stage.addEventListener('click',e=>{const h=e.target.closest('[data-key]');if(h){press(h.dataset.key);return}const f=e.target.closest('[data-f]');if(f&&!f.classList.contains('dis')){setF(f);act(f.dataset.act)}});
+stage.addEventListener('mouseover',e=>{const f=e.target.closest('[data-f]');if(f&&f!==S.f&&(!S.modal||modal.contains(f)))setF(f)});
+
+/* live jobs */
+function svcState(i,t){const s=SVC[i];if(t<s.at)return['wait'];if(t<s.at+s.d)return['run'];return s.r()}
+function live(){
+ const n=nt(),d=dt(),ds=drives(),G=tot('games'),A=tot('apps');
+ const netDone=n>=NETEND,scanDone=d>=SCAN,cov=Math.round(G*clamp((d-SCAN)/COV)),covDone=cov>=G;
+ const spd=n<SP0?0:netDone?target():target()*ease((n-SP0)/SPD*1.4)+Math.sin(n*9)*.18*(1-clamp((n-SP0)/SPD));
+ const chips=[(netDone?(S.sc.conn==='wired'?I.wired:I.wifi):spin)+(netDone?`${target().toFixed(1)} MB/s`:'Checking network'),
+  ds.length?((scanDone?(covDone?I.check:spin):spin)+(scanDone?(covDone?`${G} games`:`Covers ${cov} of ${G}`):`Finding games ${Math.round(G*ease(d/SCAN))}`)):I.drive+'No drives'];
+ const ch=$('#chips');const html=chips.map(c=>`<div class="chip">${c}</div>`).join('');if(ch.dataset.h!==html){ch.innerHTML=html;ch.dataset.h=html}
+ if(S.step===3){
+  SVC.forEach((s,i)=>{const r=q('svc'+i);if(!r)return;const [st,txt]=svcState(i,n);if(r.dataset.s!==st){r.dataset.s=st;r.querySelector('.si').innerHTML=st==='wait'?'<span class="dot"></span>':st==='run'?spin:st==='ok'?I.check:I.cross;r.querySelector('em').innerHTML=st==='wait'?'':st==='run'?'Checking':txt}});
+  const sp=q('spd');if(sp)sp.textContent=Math.max(0,spd).toFixed(1);
+  const ga=q('ga');if(ga)ga.setAttribute('stroke-dashoffset',(100-clamp(spd/11)*100).toFixed(1));
+  const w=S.sc.conn==='wired';
+  const set=(id,h)=>{const e=q(id);if(e&&e.dataset.h!==h){e.innerHTML=h;e.dataset.h=h}};
+  set('conn',(w?I.wired:I.wifi)+(w?'Cable · 100 Mbps':'Wi-Fi'));
+  set('exp',netDone?`<b>A 7 GB game takes about ${mins()} minutes.</b> Downloads keep going in the background, and the Queue can run them overnight.${w?'':`<div class="tipw">The Xbox 360's Wi-Fi is slow. A network cable is usually about 3 times faster.</div>`}`:n<SP0?'Speed test starts once the services answer.':'Measuring a real download from the Internet Archive…');
+  set('nt',netDone?(S.sc.live==='1'?'Your connection is good':'Your connection works'):'Checking your connection');
+  set('nl',netDone?(S.sc.live==='1'?'Everything Omni360 uses is reachable.':'Xbox Live is blocked, so covers come from Xbox Unity and LaunchBox instead. Everything else works.'):'This started while you were choosing. It takes a few seconds.');
+ }
+ if(S.step===4&&ds.length){
+  const set=(id,h)=>{const e=q(id);if(e&&e.dataset.h!==h){e.innerHTML=h;e.dataset.h=h}};
+  set('st',scanDone?`Found ${G} games and ${A} apps`:'Looking for your games');
+  set('sl',scanDone?(covDone?'Covers are ready. Check where new downloads should go.':'Getting covers for them now. You can carry on; it finishes in the background.'):`Checking ${ds.map(x=>x.n).join(' and ')}. This started on the first screen.`);
+  ds.forEach((x,i)=>{const p=ease(d/SCAN);set('dc'+i,scanDone?`${x.games} games${x.apps?', '+x.apps+' apps':''}`:`Scanning… ${Math.round(x.games*p)} games`);const e=q('drv'+i);if(e)e.classList.toggle('done',scanDone)});
+  set('cc',scanDone?`${cov} of ${G}`:'Waiting for the scan');
+  const per=Math.floor(cov*TITLES.length/Math.max(G,1));TITLES.forEach((_,i)=>{const e=q('tl'+i);if(e)e.classList.toggle('got',i<per)});
+  const cb=q('cb');if(cb)cb.style.width=(G?cov/G*100:0)+'%';
+ }
+ if(S.step===4&&!ds.length){const e=q('st');if(e&&!e.textContent){e.textContent='Where should games go?';q('sl').textContent='We looked on every port.'}}
+}
+setInterval(live,80);
+
+/* scenario panel */
+function syncSeg(){document.querySelectorAll('.seg').forEach(s=>s.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(S.sc[s.dataset.k]===b.dataset.v))))}
+document.querySelectorAll('.seg').forEach(s=>s.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const k=s.dataset.k;S.sc[k]=b.dataset.v;syncSeg();
+ if((k==='conn'||k==='live')&&S.N0!=null)S.N0=now();
+ if(k==='drives'){S.picked=false;setPaths();if(S.D0!=null)S.D0=now()}
+ if(k==='dl'&&S.mode)S.prefs.boot=S.mode==='dash'&&S.sc.dl==='1';
+ if(S.home)return;if(S.modal)closeModal();rerender()}));
+$('#phone').addEventListener('click',()=>{if(!S.signed)signedIn()});
+$('#restart').addEventListener('click',restart);
+syncSeg();
+go(0,0);
+}
+</script>

@@ -364,6 +364,10 @@ static unsigned long XexFileTitleId(const char *path)
     return titleId;
 }
 
+// Where DashLaunch looks for launch.ini, in its order.
+static const char *const kIniPaths[] = { "Usb0:\\launch.ini", "Usb1:\\launch.ini", "Usb2:\\launch.ini",
+                                         "Hdd1:\\launch.ini" };
+
 // A value from the first launch.ini DashLaunch would find - the USB ports'
 // roots, then the hard drive's: key = value under [section]. False, with out
 // empty, if there's no launch.ini or the key isn't in it; iniFound says
@@ -373,8 +377,6 @@ static bool ReadLaunchIniValue(const char *section, const char *key, char *out, 
     out[0] = '\0';
     if (iniFound != NULL)
         *iniFound = false;
-    static const char *const kIniPaths[] = { "Usb0:\\launch.ini", "Usb1:\\launch.ini", "Usb2:\\launch.ini",
-                                             "Hdd1:\\launch.ini" };
     const size_t sectionLen = strlen(section), keyLen = strlen(key);
     for (int i = 0; i < sizeof(kIniPaths) / sizeof(kIniPaths[0]); ++i)
     {
@@ -428,42 +430,57 @@ static bool ReadLaunchIniValue(const char *section, const char *key, char *out, 
     return false;
 }
 
-bool TurnOnDashLaunchSetting(const char *key)
+// The first launch.ini DashLaunch reads, or NULL if there's none.
+static const char *FirstLaunchIni()
 {
-    static const char *const kIniPaths[] = { "Usb0:\\launch.ini", "Usb1:\\launch.ini", "Usb2:\\launch.ini",
-                                             "Hdd1:\\launch.ini" };
-    const char *path = NULL;
-    for (int i = 0; i < sizeof(kIniPaths) / sizeof(kIniPaths[0]) && path == NULL; ++i)
+    for (int i = 0; i < sizeof(kIniPaths) / sizeof(kIniPaths[0]); ++i)
         if (GetFileAttributesA(kIniPaths[i]) != (DWORD)-1)
-            path = kIniPaths[i];
+            return kIniPaths[i];
+    return NULL;
+}
+
+// key = value under [section] in the first launch.ini DashLaunch reads: the
+// key's line changed where it's there, added under the section's heading
+// where it isn't, the section added at the end where that isn't either. A
+// NULL value takes the key's line out. The file as it was is kept beside it
+// as launch.ini.omni360.bak, the first time only. With create, a console
+// with no launch.ini gets one on Hdd1:.
+static bool SetLaunchIniValue(const char *section, const char *key, const char *value, bool create)
+{
+    const char *path = FirstLaunchIni();
+    std::string text;
     if (path == NULL)
-        return false;
-
-    FILE *f = NULL;
-    if (fopen_s(&f, path, "rb") != 0 || f == NULL)
-        return false;
-    fseek(f, 0, SEEK_END);
-    const long size = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (size <= 0 || size > 256 * 1024)
     {
-        fclose(f);
-        return false;
+        if (!create || value == NULL)
+            return false;
+        path = "Hdd1:\\launch.ini";
     }
-    std::string text((size_t)size, '\0');
-    const bool read = fread(&text[0], 1, (size_t)size, f) == (size_t)size;
-    fclose(f);
-    if (!read)
-        return false;
+    else
+    {
+        FILE *f = NULL;
+        if (fopen_s(&f, path, "rb") != 0 || f == NULL)
+            return false;
+        fseek(f, 0, SEEK_END);
+        const long size = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        if (size < 0 || size > 256 * 1024)
+        {
+            fclose(f);
+            return false;
+        }
+        text.assign((size_t)size, '\0');
+        const bool read = size == 0 || fread(&text[0], 1, (size_t)size, f) == (size_t)size;
+        fclose(f);
+        if (!read)
+            return false;
+    }
 
-    const char *newline = text.find("\r\n") != std::string::npos ? "\r\n" : "\n";
-    const std::string setting = std::string(key) + " = true";
-    const size_t keyLen = strlen(key);
+    const char *newline = text.find("\r\n") != std::string::npos || text.empty() ? "\r\n" : "\n";
+    const std::string setting = value != NULL ? std::string(key) + " = " + value : std::string();
+    const size_t keyLen = strlen(key), sectionLen = strlen(section);
 
-    // Line by line: the key's line in [Settings] replaced, else a line added
-    // after the section's heading, else the section added at the end.
-    bool inSettings = false, done = false;
-    size_t settingsLineEnd = std::string::npos;
+    bool inSection = false, done = false;
+    size_t sectionLineEnd = std::string::npos;
     for (size_t at = 0; at < text.size() && !done;)
     {
         size_t end = text.find('\n', at);
@@ -475,54 +492,151 @@ bool TurnOnDashLaunchSetting(const char *key)
             ++s;
         if (s < end && text[s] == '[')
         {
-            inSettings = _strnicmp(text.c_str() + s, "[Settings]", 10) == 0;
-            if (inSettings)
-                settingsLineEnd = next;
+            inSection = end - s > sectionLen + 1 && _strnicmp(text.c_str() + s + 1, section, sectionLen) == 0 &&
+                        text[s + 1 + sectionLen] == ']';
+            if (inSection)
+                sectionLineEnd = next;
         }
-        else if (inSettings && end - s > keyLen && _strnicmp(text.c_str() + s, key, keyLen) == 0)
+        else if (inSection && end - s > keyLen && _strnicmp(text.c_str() + s, key, keyLen) == 0)
         {
             size_t v = s + keyLen;
             while (v < end && (text[v] == ' ' || text[v] == '\t'))
                 ++v;
             if (v < end && text[v] == '=')
             {
-                size_t lineEnd = end;
-                if (lineEnd > at && text[lineEnd - 1] == '\r')
-                    --lineEnd;
-                text.replace(s, lineEnd - s, setting);
+                if (value == NULL)
+                    text.erase(at, next - at); // the whole line, its newline too
+                else
+                {
+                    size_t lineEnd = end;
+                    if (lineEnd > at && text[lineEnd - 1] == '\r')
+                        --lineEnd;
+                    text.replace(s, lineEnd - s, setting);
+                }
                 done = true;
             }
         }
         at = next;
     }
-    if (!done && settingsLineEnd != std::string::npos)
-        text.insert(settingsLineEnd, setting + newline);
+    if (!done && value == NULL)
+        return true; // not there: nothing to take out
+    if (!done && sectionLineEnd != std::string::npos)
+        text.insert(sectionLineEnd, setting + newline);
     else if (!done)
-        text += std::string(newline) + "[Settings]" + newline + setting + newline;
+    {
+        if (!text.empty() && text[text.size() - 1] != '\n')
+            text += newline;
+        text += std::string("[") + section + "]" + newline + setting + newline;
+    }
 
     char backup[64], temp[64];
     _snprintf(backup, sizeof(backup), "%s.omni360.bak", path);
+    backup[sizeof(backup) - 1] = '\0';
     _snprintf(temp, sizeof(temp), "%s.tmp", path);
-    if (GetFileAttributesA(backup) == (DWORD)-1)
+    temp[sizeof(temp) - 1] = '\0';
+    const bool existed = GetFileAttributesA(path) != (DWORD)-1;
+    if (existed && GetFileAttributesA(backup) == (DWORD)-1)
         CopyFileA(path, backup, TRUE);
+    FILE *f = NULL;
     if (fopen_s(&f, temp, "wb") != 0 || f == NULL)
         return false;
     bool ok = fwrite(text.data(), 1, text.size(), f) == text.size();
     ok = fclose(f) == 0 && ok;
-    if (!ok || remove(path) != 0 || rename(temp, path) != 0)
+    if (!ok || (existed && remove(path) != 0) || rename(temp, path) != 0)
     {
         dprintf("[launch] couldn't write %s\n", path);
         remove(temp);
         return false;
     }
-    dprintf("[launch] %s: [Settings] %s = true\n", path, key);
+    if (value != NULL)
+        dprintf("[launch] %s: [%s] %s = %s\n", path, section, key, value);
+    else
+        dprintf("[launch] %s: [%s] %s taken out\n", path, section, key);
     return true;
+}
+
+bool TurnOnDashLaunchSetting(const char *key)
+{
+    return SetLaunchIniValue("Settings", key, "true", false);
+}
+
+bool DashLaunchLoaded()
+{
+    HANDLE dashLaunch = NULL;
+    return XexGetModuleHandle("launch.xex", &dashLaunch) >= 0 && dashLaunch != NULL;
+}
+
+// The kernel's record of a loaded module (LDR_DATA_TABLE_ENTRY), as far as
+// its full path: FullDllName, a counted UTF-16 string, sits after the three
+// list links and the image's header, base and size.
+struct LoadedModuleRecord
+{
+    LIST_ENTRY links[3];
+    PVOID ntHeaders;     // 0x18
+    PVOID imageBase;     // 0x1C
+    DWORD sizeOfNtImage; // 0x20
+    USHORT fullNameLength;    // 0x24, in bytes
+    USHORT fullNameMaxLength; // 0x26
+    PWSTR fullName;           // 0x28
+};
+
+bool OwnXexPath(char *out, size_t outSize)
+{
+    out[0] = '\0';
+    // A NULL name is the title's own executable; default.xex, as it's
+    // shipped, in case the kernel doesn't take NULL.
+    HANDLE self = NULL;
+    if (XexGetModuleHandle(NULL, &self) < 0 || self == NULL)
+    {
+        self = NULL;
+        if (XexGetModuleHandle("default.xex", &self) < 0 || self == NULL)
+            return false;
+    }
+    const LoadedModuleRecord *record = (const LoadedModuleRecord *)self;
+    if (record->fullName == NULL || record->fullNameLength == 0)
+        return false;
+    const size_t chars = record->fullNameLength / sizeof(WCHAR);
+    if (chars + 1 > outSize)
+        return false;
+    for (size_t i = 0; i < chars; ++i)
+    {
+        const WCHAR c = record->fullName[i];
+        if (c == 0 || c > 0x7E)
+            return false; // a path DashLaunch reads is ASCII
+        out[i] = (char)c;
+    }
+    out[chars] = '\0';
+    // Only a path on a drive DashLaunch can start from - not a disc, or
+    // "game:" with no device behind it.
+    for (int i = 0; i < sizeof(kDashLaunchDrives) / sizeof(kDashLaunchDrives[0]); ++i)
+    {
+        const size_t len = strlen(kDashLaunchDrives[i][0]);
+        if (_strnicmp(out, kDashLaunchDrives[i][0], len) == 0 && (out[len] == '\\' || out[len] == '\0'))
+        {
+            dprintf("[launch] Omni360 runs from %s\n", out);
+            return true;
+        }
+    }
+    dprintf("[launch] Omni360 runs from %s - not a drive DashLaunch starts from\n", out);
+    out[0] = '\0';
+    return false;
 }
 
 // launch.ini's Default=. Empty if there's none.
 static void ReadDashLaunchDefault(char *out, size_t outSize)
 {
     ReadLaunchIniValue("Paths", "Default", out, outSize, NULL);
+}
+
+bool DashLaunchDefault(char *out, size_t outSize)
+{
+    ReadDashLaunchDefault(out, outSize);
+    return out[0] != '\0';
+}
+
+bool SetDashLaunchDefault(const char *path)
+{
+    return SetLaunchIniValue("Paths", "Default", path, true);
 }
 
 DashLaunchSettingState DashLaunchSetting(const char *key)

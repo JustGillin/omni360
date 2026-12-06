@@ -59,6 +59,24 @@ DashLaunchSettingState DashLaunchSetting(const char *key);
 // couldn't be written.
 bool TurnOnDashLaunchSetting(const char *key);
 
+// Whether DashLaunch is running - the only thing that reads launch.ini.
+bool DashLaunchLoaded();
+
+// launch.ini's [Paths] Default= as the file has it. False, with out empty,
+// when there's none.
+bool DashLaunchDefault(char *out, size_t outSize);
+
+// Sets Default= - what DashLaunch starts in place of the Xbox Dashboard - to
+// path, or takes the line out for NULL. Makes Hdd1:\launch.ini on a console
+// that has none. The file as it was is kept beside it as
+// launch.ini.omni360.bak, once. Takes effect from the next start.
+bool SetDashLaunchDefault(const char *path);
+
+// Where Omni360's own XEX is, as DashLaunch names it
+// ("\Device\Harddisk0\Partition1\Apps\Omni360\default.xex"). False when it
+// runs from somewhere DashLaunch can't start it from.
+bool OwnXexPath(char *out, size_t outSize);
+
 // The Guide plugin (GuidePlugin/), carried inside Omni360's XEX, written to
 // Hdd1:\Omni360 and loaded into the system through DashLaunch - as Aurora
 // loads its own - so it outlives Omni360 until the console is turned off.

@@ -123,6 +123,8 @@ extern "C" NTSTATUS XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
 #define FTP_PASSWORD_KEY "ftp-password: "   // and password; xboxftp unless set
 #define SIGN_IN_KEY "sign-in-at-start: "    // a profile's offline XUID in hex, signed in at start when nobody is; "ask" for the sign-in screen (#33); "off" or absent for none
 #define AUTOSCAN_KEY "library-autoscan: "
+#define SETUP_KEY "setup: "             // first setup: the step it got to, or "done" (RunFirstSetup)
+#define SETUP_OLD_DEFAULT_KEY "setup-old-default: " // launch.ini's Default= before setup set it to Omni360; "none" for none
 #define GUIDE_HOME_KEY "guide-home: "     // "yes": the Guide's Xbox Home becomes Omni360 Home (GuidePlugin/) // "off": start with the library kept from last time, read again only on Scan now
 #define HOMEBREW_MIRROR_KEY "homebrew-mirror: " // for testing: homebrew from "http://PC:8000", a folder of the repo's .7z files
 #define CREDENTIALS_FILE "game:\\ArchiveOrgKeys.txt"
@@ -5457,6 +5459,7 @@ struct SettingsOutcome
     bool keysChanged;    // the saved keys were replaced or removed
     bool openStorage;    // Manage storage: the caller opens the Storage page
     bool editHome;       // Edit Home: the caller goes to Home and edits it
+    bool goHome;         // first setup ran again and ended on Go to Home
 };
 
 enum SettingsRow
@@ -5501,7 +5504,8 @@ enum SettingsRow
     SETTINGS_ROW_FTP,          // the FTP server, on or off
     SETTINGS_ROW_MANAGE_STORAGE, // the Storage page
     SETTINGS_ROW_EDIT_HOME,    // goes to Home and edits it
-    SETTINGS_ROW_CREDITS         // where the Store's details and art come from
+    SETTINGS_ROW_CREDITS,        // where the Store's details and art come from
+    SETTINGS_ROW_RUN_SETUP       // first setup, from the start
 };
 
 // Rescans with the library folders now in settings.txt.
@@ -6169,6 +6173,9 @@ static void ChangeAddOnsDrive(Library &lib, const char *gamesPath, SettingsOutco
     RescanFolders(lib, gamesPath, outcome);
 }
 
+static bool SetGamesFolder(Library &lib, char *gamesPath, size_t gamesPathSize, const char *newPath,
+                           SettingsOutcome &outcome);
+
 static void ChangeGamesFolder(Library &lib, char *gamesPath, size_t gamesPathSize, SettingsOutcome &outcome)
 {
     // Picked, opening at the folder it is now; Type a path is still there,
@@ -6198,6 +6205,22 @@ static void ChangeGamesFolder(Library &lib, char *gamesPath, size_t gamesPathSiz
         return;
     }
 
+    if (!SetGamesFolder(lib, gamesPath, gamesPathSize, newPath, outcome))
+    {
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_USING_THIS_FOLDER_FOR_NOW),
+                      Tr(STR_IT_WILL_GO_BACK_TO));
+    }
+}
+
+// Where games install, from now on: newPath, which is there. Saved, used for
+// this session whether it saved or not, with downloads moving to its
+// drive's Content folder, and the library read again. False if it couldn't
+// be saved.
+static bool SetGamesFolder(Library &lib, char *gamesPath, size_t gamesPathSize, const char *newPath,
+                           SettingsOutcome &outcome)
+{
+    if (strlen(newPath) >= gamesPathSize)
+        return false;
     // The games key's lines again: the new folder first, at the depth the
     // old one had; the old one kept as a folder you added, so the games in
     // it don't disappear - unless it's a Content folder, which is looked in
@@ -6224,12 +6247,7 @@ static void ChangeGamesFolder(Library &lib, char *gamesPath, size_t gamesPathSiz
     dprintf("Content path now %s\n", g_contentBase);
 
     RescanFolders(lib, gamesPath, outcome);
-
-    if (!saved)
-    {
-        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_USING_THIS_FOLDER_FOR_NOW),
-                      Tr(STR_IT_WILL_GO_BACK_TO));
-    }
+    return saved;
 }
 
 static void ChangeKeys(SettingsOutcome &outcome)
@@ -12243,6 +12261,11 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_GUIDE_HOME));
         AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_GUIDE_HOME, Tr(STR_GUIDE_HOME_HELP));
         page.rows[page.count - 1].controls[0].on = GuideHomeOn();
+
+        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_SETUP));
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_SETUP_ROW));
+        AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_SETUP_RUN_AGAIN), SETTINGS_ROW_RUN_SETUP,
+                           Tr(STR_SETUP_RUN_AGAIN_HELP));
     }
 
     if (page.section == SETTINGS_SECTION_ASSETS)
@@ -12647,6 +12670,8 @@ static void RunWallpaperPicker()
     ResyncUiInput();
 }
 
+static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, bool canLeave);
+
 static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, char *gamesPath, size_t gamesPathSize)
 {
     SettingsOutcome outcome = {false, false};
@@ -12669,6 +12694,13 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     case SETTINGS_ROW_KEYS:         ChangeKeys(outcome); break;
     case SETTINGS_ROW_REMOVE_KEYS:  RemoveKeys(outcome); break;
     case SETTINGS_ROW_UPDATES:      ShowUpdate(); break;
+    case SETTINGS_ROW_RUN_SETUP:
+    {
+        // Done, as it was, if it's left from the welcome.
+        SetSettingsValue(SETUP_KEY, "");
+        outcome.goHome = RunFirstSetup(lib, gamesPath, gamesPathSize, true);
+        break;
+    }
     case SETTINGS_ROW_CREDITS:
     {
         const char *ok[1] = { Tr(STR_BUTTON_OK) };
@@ -23482,20 +23514,1352 @@ static void ShowScanProgress(Shell &shell, bool reading)
     }
 }
 
+// ---------------------------------------------------------------------------
+// First setup
+// ---------------------------------------------------------------------------
+//
+// What a first start opens with, before Home: how Omni360 will be used
+// (which sets up starting at power on, the Guide button and FTP), those
+// settings to look over, the network, where things install, the Internet
+// Archive sign-in when there are no keys yet, and where to go next. Drawn
+// by RenderSetupFrame (GameListUI.cpp).
+//
+// The slow parts start on the first screen, so they're mostly done by the
+// time they're shown: the network check (SpeedTest.h) and a look round the
+// drives for Games, Apps, Homebrew and Emulators folders the library
+// doesn't read yet. Those are added straight away - they're the person's
+// own things - and read behind the screens, their covers fetched as they
+// are found.
+//
+// settings.txt's "setup:" says where it got to, so leaving part way picks
+// up there next time; "done" once it's finished. Settings > General runs it
+// again.
+
+#define SETUP_HELP_URL "https://github.com/JustGillin/omni360#readme"
+
+enum SetupPref
+{
+    SETUP_PREF_POWER_ON,
+    SETUP_PREF_GUIDE,
+    SETUP_PREF_FTP,
+    SETUP_PREF_CLOCK,
+    SETUP_PREF_UPDATES,
+    SETUP_PREF_SOUNDS,
+    SETUP_PREF_COUNT
+};
+
+static const char *const kSetupStepNames[UI_SETUP_STEP_COUNT] = { "welcome", "use",     "settings", "network",
+                                                                  "storage", "sign-in", "done" };
+
+#define SETUP_MAX_FOUND 12
+
+struct SetupFoundFolder
+{
+    char path[64];
+    FolderKind kind;
+    int items;
+};
+
+// The look round the drives, on a thread of its own. Written by it until
+// done is set; read by the UI thread only after.
+struct SetupSurvey
+{
+    volatile LONG done;
+    int driveCount;
+    char drives[UI_SETUP_MAX_DRIVES][16];
+    unsigned long long capacity[UI_SETUP_MAX_DRIVES], freeBytes[UI_SETUP_MAX_DRIVES];
+    int foundCount;
+    SetupFoundFolder found[SETUP_MAX_FOUND];
+};
+static SetupSurvey g_survey;
+
+static int CountSubfolders(const char *path)
+{
+    char pattern[MAX_TEXT_LENGTH];
+    _snprintf(pattern, sizeof(pattern), "%s\\*", path);
+    pattern[sizeof(pattern) - 1] = '\0';
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pattern, &fd);
+    if (h == INVALID_HANDLE_VALUE)
+        return 0;
+    int n = 0;
+    do
+    {
+        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && strcmp(fd.cFileName, ".") != 0 &&
+            strcmp(fd.cFileName, "..") != 0)
+            n++;
+    } while (n < 9999 && FindNextFileA(h, &fd));
+    FindClose(h);
+    return n;
+}
+
+static DWORD WINAPI SetupSurveyEntry(LPVOID)
+{
+    static const struct
+    {
+        const char *name;
+        FolderKind kind;
+    } kFolders[] = { { "Games", FOLDER_GAMES }, { "Apps", FOLDER_APPS }, { "Homebrew", FOLDER_HOMEBREW },
+                     { "Emulators", FOLDER_EMULATORS } };
+
+    FolderEntry drives[8];
+    const int found = ListDrives(drives, 8);
+    for (int d = 0; d < found && g_survey.driveCount < UI_SETUP_MAX_DRIVES; ++d)
+    {
+        if (IsDiscPath(drives[d].name))
+            continue;
+        char root[24];
+        _snprintf(root, sizeof(root), "%s\\", drives[d].name);
+        root[sizeof(root) - 1] = '\0';
+        ULARGE_INTEGER freeToCaller, total;
+        if (!GetDiskFreeSpaceExA(root, &freeToCaller, &total, NULL) || total.QuadPart == 0)
+            continue;
+        const int i = g_survey.driveCount++;
+        _snprintf(g_survey.drives[i], sizeof(g_survey.drives[i]), "%s", drives[d].name);
+        g_survey.drives[i][sizeof(g_survey.drives[i]) - 1] = '\0';
+        g_survey.capacity[i] = total.QuadPart;
+        g_survey.freeBytes[i] = freeToCaller.QuadPart;
+
+        for (int f = 0; f < (int)(sizeof(kFolders) / sizeof(kFolders[0])) && g_survey.foundCount < SETUP_MAX_FOUND;
+             ++f)
+        {
+            SetupFoundFolder &out = g_survey.found[g_survey.foundCount];
+            _snprintf(out.path, sizeof(out.path), "%s\\%s", drives[d].name, kFolders[f].name);
+            out.path[sizeof(out.path) - 1] = '\0';
+            if (!FolderExists(out.path))
+                continue;
+            out.items = CountSubfolders(out.path);
+            out.kind = kFolders[f].kind;
+            if (out.items > 0)
+            {
+                dprintf("[setup] found %s: %d folders in it\n", out.path, out.items);
+                g_survey.foundCount++;
+            }
+        }
+    }
+    dprintf("[setup] drives: %d, folders worth reading: %d\n", g_survey.driveCount, g_survey.foundCount);
+    InterlockedExchange(&g_survey.done, 1);
+    return 0;
+}
+
+struct SetupState
+{
+    int step;
+    int dir;
+    int focus;
+    int mode; // -1 none yet, 0 dashboard, 1 app
+    bool prefs[SETUP_PREF_COUNT];
+    bool dashLaunch;
+    bool started;      // the network check and the survey
+    bool foldersAdded; // the survey's folders written and a read started
+    int addedCount;
+    char added[SETUP_MAX_FOUND][64];
+    bool gamesPicked, appsPicked;
+    char appsPath[MAX_TEXT_LENGTH];
+    bool signInStep;
+    bool signedIn;
+    DWORD signedAt;
+    bool phoneOn;
+    char phoneUrl[96];
+    int qrSize;
+    int helpQrSize;
+    bool haveAuth;
+    char auth[IAS3_AUTH_HEADER_MAX];
+    const char *gamesPath; // the scratch drive for the speed, measured again once signed in
+};
+
+static unsigned char g_helpQr[(SIGN_IN_QR_VERSION_MAX * 4 + 17) * (SIGN_IN_QR_VERSION_MAX * 4 + 17)];
+
+static void SaveSetupStep(int step)
+{
+    SetSettingsValue(SETUP_KEY, step >= UI_SETUP_DONE ? "done" : kSetupStepNames[step]);
+}
+
+static void SetupDefaults(SetupState &st, int mode)
+{
+    st.mode = mode;
+    const bool dash = mode == 0;
+    st.prefs[SETUP_PREF_POWER_ON] = dash && st.dashLaunch;
+    st.prefs[SETUP_PREF_GUIDE] = dash;
+    st.prefs[SETUP_PREF_FTP] = dash;
+    st.prefs[SETUP_PREF_CLOCK] = true;
+    st.prefs[SETUP_PREF_UPDATES] = true;
+    st.prefs[SETUP_PREF_SOUNDS] = true;
+}
+
+// The settings as they're chosen on the second screen, saved and put to
+// use. Starting at power on writes launch.ini's Default=, keeping the one it
+// replaces in settings.txt so turning it off puts that back.
+static void ApplySetupPrefs(const SetupState &st)
+{
+    const bool *p = st.prefs;
+    bool ok = SetSettingsValue(SOUNDS_KEY, p[SETUP_PREF_SOUNDS] ? "yes" : "off");
+    SetUiSoundsOn(p[SETUP_PREF_SOUNDS]);
+    ok = SetSettingsValue(CLOCK_SYNC_KEY, p[SETUP_PREF_CLOCK] ? "yes" : "off") && ok;
+    ok = SetSettingsValue(UPDATE_CHECK_KEY, p[SETUP_PREF_UPDATES] ? "yes" : "off") && ok;
+
+    if (p[SETUP_PREF_FTP] != FtpSetting())
+    {
+        ok = SetSettingsValue(FTP_KEY, p[SETUP_PREF_FTP] ? "yes" : "off") && ok;
+        if (p[SETUP_PREF_FTP])
+            StartFtpFromSettings();
+        else
+            StopFtpServer(3000);
+    }
+
+    if (p[SETUP_PREF_GUIDE] != GuideHomeOn())
+    {
+        ok = SetSettingsValue(GUIDE_HOME_KEY, p[SETUP_PREF_GUIDE] ? "yes" : "off") && ok;
+        if (p[SETUP_PREF_GUIDE])
+        {
+            const GuidePluginResult r = LoadGuidePlugin();
+            dprintf("[setup] Guide plugin: %d\n", (int)r);
+        }
+    }
+
+    if (!ok)
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+
+    if (!st.dashLaunch)
+        return;
+    const bool isOurs = DefaultDashboardIsOmni360();
+    if (p[SETUP_PREF_POWER_ON] && !isOurs)
+    {
+        char own[512];
+        if (!OwnXexPath(own, sizeof(own)))
+        {
+            ShowAlertUI(Tr(STR_SETUP_DEFAULT_FAILED), Tr(STR_SETUP_DEFAULT_FAILED_TEXT), NULL, NULL, NULL);
+            return;
+        }
+        char was[512];
+        DashLaunchDefault(was, sizeof(was));
+        SetSettingsValue(SETUP_OLD_DEFAULT_KEY, was[0] != '\0' ? was : "none");
+        if (!SetDashLaunchDefault(own))
+            ShowAlertUI(Tr(STR_SETUP_DEFAULT_FAILED), Tr(STR_SETUP_DEFAULT_FAILED_TEXT), NULL, NULL, NULL);
+    }
+    else if (!p[SETUP_PREF_POWER_ON] && isOurs)
+    {
+        // Back to what it was, if it was setup that changed it.
+        char was[512];
+        GetSettingsPath(SETUP_OLD_DEFAULT_KEY, "", was, sizeof(was));
+        if (was[0] != '\0')
+        {
+            SetDashLaunchDefault(_stricmp(was, "none") == 0 ? NULL : was);
+            SetSettingsValue(SETUP_OLD_DEFAULT_KEY, "");
+        }
+    }
+}
+
+// The library's games on a drive ("Hdd1:").
+static int SetupGamesOn(const Library &lib, const char *drive)
+{
+    const size_t len = strlen(drive);
+    int n = 0;
+    for (int i = 0; i < lib.count; ++i)
+        if (_strnicmp(lib.games[i].packagePath, drive, len) == 0)
+            n++;
+    return n;
+}
+
+static int SetupAppCount()
+{
+    int n = 0;
+    for (int s = 0; s < SHELF_COUNT; ++s)
+        n += g_shelves[s].count;
+    return n;
+}
+
+// The drive with the most room, or -1.
+static int SetupRoomiestDrive()
+{
+    int best = -1;
+    for (int i = 0; i < g_survey.driveCount; ++i)
+        if (best < 0 || g_survey.freeBytes[i] > g_survey.freeBytes[best])
+            best = i;
+    return best;
+}
+
+static bool SetupDriveThere(const char *path)
+{
+    char drive[16];
+    DriveOfPath(path, drive, sizeof(drive));
+    for (int i = 0; i < g_survey.driveCount; ++i)
+        if (_stricmp(drive, g_survey.drives[i]) == 0)
+            return true;
+    return false;
+}
+
+// Once the drives are known: their folders the library doesn't read yet
+// added and read, and where games and apps install moved off a drive that
+// isn't there.
+static void SetupUseSurvey(SetupState &st, Library &lib, char *gamesPath, size_t gamesPathSize)
+{
+    SettingsOutcome outcome = { false, false };
+
+    // Where each kind installs now: with no install folder set, that's the
+    // first of its folders - so a folder added below would quietly become
+    // it. Pinned first, where nothing is set, so adding only adds.
+    for (int k = FOLDER_HOMEBREW; k < FOLDER_KIND_COUNT; ++k)
+    {
+        char now[MAX_TEXT_LENGTH];
+        int depth;
+        bool isSet;
+        KindInstallFolder((FolderKind)k, now, sizeof(now), &depth, &isSet);
+        bool adding = false;
+        for (int i = 0; i < g_survey.foundCount; ++i)
+            adding = adding || (g_survey.found[i].kind == k && !FolderScannedFor(g_survey.found[i].path, (FolderKind)k));
+        if (adding && !isSet)
+            SetSettingsValue(kKindInstallKeys[k], now);
+    }
+
+    for (int i = 0; i < g_survey.foundCount; ++i)
+    {
+        const SetupFoundFolder &f = g_survey.found[i];
+        if (FolderScannedFor(f.path, f.kind))
+            continue;
+        const FolderEdit edit = { NULL, f.path, FOLDER_GAME_DEPTH, NULL, 0, NULL, NULL };
+        if (!WriteFolderKind(f.kind, gamesPath, edit))
+            continue;
+        dprintf("[setup] %s folder added: %s\n", kFolderKindNames[f.kind], f.path);
+        if (f.kind == FOLDER_GAMES)
+            outcome.rescanLibrary = true;
+        else
+            outcome.rescanShelves = true;
+        if (st.addedCount < SETUP_MAX_FOUND)
+        {
+            _snprintf(st.added[st.addedCount], sizeof(st.added[0]), "%s", f.path);
+            st.added[st.addedCount][sizeof(st.added[0]) - 1] = '\0';
+            st.addedCount++;
+        }
+    }
+
+    // A console with no Hdd1: installs to the roomiest drive it has.
+    const int best = SetupRoomiestDrive();
+    if (best >= 0 && !SetupDriveThere(gamesPath))
+    {
+        char content[MAX_TEXT_LENGTH], dir[64];
+        _snprintf(dir, sizeof(dir), "%s\\Content", g_survey.drives[best]);
+        dir[sizeof(dir) - 1] = '\0';
+        CreateDirectoryA(dir, NULL);
+        _snprintf(content, sizeof(content), "%s" CONTENT_BASE_SUFFIX, g_survey.drives[best]);
+        content[sizeof(content) - 1] = '\0';
+        CreateDirectoryA(content, NULL);
+        SetGamesFolder(lib, gamesPath, gamesPathSize, content, outcome);
+    }
+    int depth;
+    bool isSet;
+    KindInstallFolder(FOLDER_APPS, st.appsPath, sizeof(st.appsPath), &depth, &isSet);
+    if (best >= 0 && !SetupDriveThere(st.appsPath))
+    {
+        _snprintf(st.appsPath, sizeof(st.appsPath), "%s\\Apps", g_survey.drives[best]);
+        st.appsPath[sizeof(st.appsPath) - 1] = '\0';
+        CreateDirectoryA(st.appsPath, NULL);
+        if (SetSettingsValue(APPS_INSTALL_KEY, st.appsPath))
+            outcome.rescanShelves = true;
+    }
+
+    if (outcome.rescanLibrary || outcome.rescanShelves)
+        StartLibraryRescan(gamesPath, outcome.rescanLibrary || outcome.libraryChanged, outcome.rescanShelves);
+}
+
+// "Hdd1:\Content" for the Content folder, which is long and the same on
+// every drive; anything else as it is.
+static void SetupFolderLabel(const char *path, char *out, size_t outSize)
+{
+    if (IsContentFolderPath(path))
+    {
+        char drive[16];
+        DriveOfPath(path, drive, sizeof(drive));
+        _snprintf(out, outSize, "%s\\Content", drive);
+    }
+    else
+        _snprintf(out, outSize, "%s", path);
+    out[outSize - 1] = '\0';
+}
+
+// A on the Games row: each drive's Content folder - where the Xbox
+// dashboard keeps games - and the Games folders found, or another folder.
+static void SetupPickGamesFolder(SetupState &st, Library &lib, char *gamesPath, size_t gamesPathSize)
+{
+    static char labels[UI_SETUP_MAX_DRIVES + SETUP_MAX_FOUND + 1][MAX_TEXT_LENGTH];
+    static char notes[UI_SETUP_MAX_DRIVES + SETUP_MAX_FOUND + 1][64];
+    static char paths[UI_SETUP_MAX_DRIVES + SETUP_MAX_FOUND][MAX_TEXT_LENGTH];
+    const char *labelPtrs[UI_SETUP_MAX_DRIVES + SETUP_MAX_FOUND + 1];
+    const char *notePtrs[UI_SETUP_MAX_DRIVES + SETUP_MAX_FOUND + 1];
+    int n = 0, current = 0;
+    for (int i = 0; i < g_survey.driveCount; ++i, ++n)
+    {
+        _snprintf(paths[n], sizeof(paths[n]), "%s" CONTENT_BASE_SUFFIX, g_survey.drives[i]);
+        paths[n][sizeof(paths[n]) - 1] = '\0';
+        SetupFolderLabel(paths[n], labels[n], sizeof(labels[n]));
+        char freeText[32];
+        FormatBytes(g_survey.freeBytes[i], freeText, sizeof(freeText));
+        TrFormat(notes[n], sizeof(notes[n]), STR_SETUP_FREE, freeText);
+        if (SameFolder(paths[n], gamesPath))
+            current = n;
+    }
+    for (int i = 0; i < g_survey.foundCount; ++i)
+    {
+        if (g_survey.found[i].kind != FOLDER_GAMES)
+            continue;
+        _snprintf(paths[n], sizeof(paths[n]), "%s", g_survey.found[i].path);
+        paths[n][sizeof(paths[n]) - 1] = '\0';
+        _snprintf(labels[n], sizeof(labels[n]), "%s", g_survey.found[i].path);
+        labels[n][sizeof(labels[n]) - 1] = '\0';
+        TrCount(notes[n], sizeof(notes[n]), STR_COUNT_GAME, STR_COUNT_GAMES, g_survey.found[i].items);
+        notes[n][sizeof(notes[n]) - 1] = '\0';
+        if (SameFolder(paths[n], gamesPath))
+            current = n;
+        n++;
+    }
+    const int other = n;
+    _snprintf(labels[n], sizeof(labels[n]), "%s", Tr(STR_SETUP_ANOTHER_FOLDER));
+    labels[n][sizeof(labels[n]) - 1] = '\0';
+    notes[n][0] = '\0';
+    n++;
+    for (int i = 0; i < n; ++i)
+    {
+        labelPtrs[i] = labels[i];
+        notePtrs[i] = notes[i][0] != '\0' ? notes[i] : NULL;
+    }
+
+    const int picked = ShowAlertListExUI(Tr(STR_SETUP_PUT_GAMES_ON), Tr(STR_SETUP_PUT_HELP), labelPtrs, notePtrs, n,
+                                         current, NULL, NULL, true);
+    SettingsOutcome outcome = { false, false };
+    if (picked == other)
+        ChangeGamesFolder(lib, gamesPath, gamesPathSize, outcome);
+    else if (picked >= 0 && picked < other && !SameFolder(paths[picked], gamesPath))
+    {
+        if (IsContentFolderPath(paths[picked]))
+        {
+            char dir[64], drive[16];
+            DriveOfPath(paths[picked], drive, sizeof(drive));
+            _snprintf(dir, sizeof(dir), "%s\\Content", drive);
+            dir[sizeof(dir) - 1] = '\0';
+            CreateDirectoryA(dir, NULL);
+            CreateDirectoryA(paths[picked], NULL);
+        }
+        if (!SetGamesFolder(lib, gamesPath, gamesPathSize, paths[picked], outcome))
+            ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_USING_THIS_FOLDER_FOR_NOW), Tr(STR_IT_WILL_GO_BACK_TO));
+    }
+    if (outcome.rescanLibrary)
+    {
+        st.gamesPicked = true;
+        StartLibraryRescan(gamesPath, true, false);
+    }
+    ResyncUiInput();
+}
+
+// A on the Apps row: an Apps folder on each drive, made if it isn't there.
+static void SetupPickAppsFolder(SetupState &st, const char *gamesPath)
+{
+    static char labels[UI_SETUP_MAX_DRIVES][MAX_TEXT_LENGTH];
+    static char notes[UI_SETUP_MAX_DRIVES][32];
+    const char *labelPtrs[UI_SETUP_MAX_DRIVES];
+    const char *notePtrs[UI_SETUP_MAX_DRIVES];
+    int current = 0;
+    for (int i = 0; i < g_survey.driveCount; ++i)
+    {
+        _snprintf(labels[i], sizeof(labels[i]), "%s\\Apps", g_survey.drives[i]);
+        labels[i][sizeof(labels[i]) - 1] = '\0';
+        char freeText[32];
+        FormatBytes(g_survey.freeBytes[i], freeText, sizeof(freeText));
+        TrFormat(notes[i], sizeof(notes[i]), STR_SETUP_FREE, freeText);
+        labelPtrs[i] = labels[i];
+        notePtrs[i] = notes[i];
+        if (SameFolder(labels[i], st.appsPath))
+            current = i;
+    }
+    if (g_survey.driveCount == 0)
+        return;
+    const int picked = ShowAlertListExUI(Tr(STR_SETUP_PUT_APPS_IN), Tr(STR_SETUP_PUT_HELP), labelPtrs, notePtrs,
+                                         g_survey.driveCount, current, NULL, NULL, true);
+    if (picked >= 0 && picked < g_survey.driveCount && !SameFolder(labels[picked], st.appsPath))
+    {
+        CreateDirectoryA(labels[picked], NULL);
+        if (SetSettingsValue(APPS_INSTALL_KEY, labels[picked]))
+        {
+            _snprintf(st.appsPath, sizeof(st.appsPath), "%s", labels[picked]);
+            st.appsPath[sizeof(st.appsPath) - 1] = '\0';
+            st.appsPicked = true;
+            StartLibraryRescan(gamesPath, false, true);
+        }
+        else
+            ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), labels[picked]);
+    }
+    ResyncUiInput();
+}
+
+static void SetupStartPhone(SetupState &st)
+{
+    if (st.phoneOn || st.signedIn)
+        return;
+    st.phoneUrl[0] = '\0';
+    st.phoneOn = StartPhoneSignIn(st.phoneUrl, sizeof(st.phoneUrl));
+    st.qrSize = st.phoneOn ? MakeSignInQr(st.phoneUrl) : 0;
+}
+
+static void SetupStopPhone(SetupState &st)
+{
+    if (st.phoneOn)
+        StopPhoneSignIn();
+    st.phoneOn = false;
+}
+
+static void SetupSignedIn(SetupState &st)
+{
+    st.signedIn = true;
+    st.signedAt = GetTickCount();
+    PlayUiSound(UI_SOUND_SELECT);
+    // The speed needs the keys: measured now, behind the last screen.
+    st.haveAuth = QuietAuthHeader(st.auth, sizeof(st.auth));
+    if (st.haveAuth && st.gamesPath != NULL)
+        StartSetupNetCheck(st.auth, st.gamesPath);
+}
+
+// The phone, if it's signed in: the keys saved as the question saves them.
+static void SetupPollPhone(SetupState &st)
+{
+    if (!st.phoneOn || !PhoneSignedIn())
+        return;
+    const bool saved = SaveKeys(g_phoneAccess, g_phoneSecret);
+    if (!g_phoneSecret.empty())
+        SecureZeroMemory(&g_phoneSecret[0], g_phoneSecret.size());
+    g_phoneSecret.clear();
+    g_phoneAccess.clear();
+    SetupStopPhone(st);
+    if (saved)
+        SetupSignedIn(st);
+    else
+        ShowMessageUI(Tr(STR_KEYS_NOT_SAVED), Tr(STR_ARCHIVEORGKEYS_TXT_COULD_NOT_BE), Tr(STR_YOUR_PREVIOUS_KEYS_IF_ANY));
+}
+
+static int SetupFocusCount(const SetupState &st, int rowCount, int buttonCount)
+{
+    switch (st.step)
+    {
+    case UI_SETUP_WELCOME: return 2;
+    case UI_SETUP_USE:     return 2;
+    case UI_SETUP_SIGN_IN: return st.signedIn ? 0 : 2;
+    default:               return rowCount + buttonCount;
+    }
+}
+
+// Everything the frame shows, from where things are now. Strings live in
+// statics: the view points at them.
+static void BuildSetupView(UiSetupView &v, const SetupState &st, const Library &lib, const char *gamesPath)
+{
+    static char language[96], speed[16], chipNet[48], chipLib[48], expect[256], title[96], lead[256];
+    static char driveDetail[UI_SETUP_MAX_DRIVES][64], driveCount[UI_SETUP_MAX_DRIVES][48];
+    static char gamesValue[MAX_TEXT_LENGTH], appsValue[MAX_TEXT_LENGTH], note[512], coversCount[32];
+    static char caption[128], summary[4][64];
+
+    memset(&v, 0, sizeof(v));
+    v.step = st.step;
+    v.dir = st.dir;
+    v.focus = st.focus;
+    v.stepNames[0] = Tr(STR_SETUP_STEP_USE);
+    v.stepNames[1] = Tr(STR_SETUP_STEP_SETTINGS);
+    v.stepNames[2] = Tr(STR_SETUP_STEP_NETWORK);
+    v.stepNames[3] = Tr(STR_SETUP_STEP_STORAGE);
+    v.stepNames[4] = Tr(STR_SETUP_STEP_SIGN_IN);
+    v.stepNames[5] = Tr(STR_SETUP_STEP_DONE);
+    v.signInStep = st.signInStep;
+
+    // The network, as far as it's got.
+    SetupNetStatus net;
+    GetSetupNetStatus(&net);
+    const bool archiveOk = net.service[SETUP_SVC_ARCHIVE] == SETUP_SVC_OK;
+    if (st.started)
+    {
+        if (!net.done)
+        {
+            v.chipNetwork = Tr(STR_SETUP_CHIP_NETWORK);
+            v.chipNetworkMark = UI_SETUP_MARK_BUSY;
+        }
+        else if (net.speedMBps > 0.0)
+        {
+            char mbps[16];
+            _snprintf(mbps, sizeof(mbps), "%.1f", net.speedMBps);
+            mbps[sizeof(mbps) - 1] = '\0';
+            TrFormat(chipNet, sizeof(chipNet), STR_SETUP_CHIP_SPEED, mbps);
+            v.chipNetwork = chipNet;
+            v.chipNetworkMark = net.wireless ? UI_SETUP_MARK_WARN : UI_SETUP_MARK_OK;
+        }
+        else
+        {
+            v.chipNetwork = Tr(!net.linkUp ? STR_SETUP_CONN_NONE : net.wireless ? STR_SETUP_CONN_WIFI : STR_SETUP_CONN_CABLE);
+            v.chipNetworkMark = net.linkUp && archiveOk ? UI_SETUP_MARK_OK : UI_SETUP_MARK_BAD;
+        }
+    }
+
+    // The library, as far as it's got.
+    const bool surveyed = InterlockedCompareExchange(&g_survey.done, 0, 0) != 0;
+    const bool scanning = st.started && (!surveyed || g_rescan.running || !g_shelvesRead);
+    int coversDone = 0, coversTotal = 0;
+    CoverArtProgress(&coversDone, &coversTotal);
+    const bool coversReady = coversDone >= coversTotal;
+    const int apps = SetupAppCount();
+    if (st.started)
+    {
+        if (scanning)
+        {
+            v.chipLibrary = Tr(STR_SETUP_CHIP_FINDING);
+            v.chipLibraryMark = UI_SETUP_MARK_BUSY;
+        }
+        else if (!coversReady)
+        {
+            char done[16], all[16];
+            _snprintf(done, sizeof(done), "%d", coversDone);
+            _snprintf(all, sizeof(all), "%d", coversTotal);
+            TrFormat(chipLib, sizeof(chipLib), STR_SETUP_CHIP_COVERS, done, all);
+            v.chipLibrary = chipLib;
+            v.chipLibraryMark = UI_SETUP_MARK_BUSY;
+        }
+        else
+        {
+            TrCount(chipLib, sizeof(chipLib), STR_COUNT_GAME, STR_COUNT_GAMES, lib.count);
+            v.chipLibrary = chipLib;
+            v.chipLibraryMark = UI_SETUP_MARK_OK;
+        }
+    }
+    for (int i = 0; i < lib.count && v.coverCount < UI_SETUP_MAX_COVERS; ++i)
+        if (lib.games[i].titleId != 0)
+            v.coverIds[v.coverCount++] = lib.games[i].titleId;
+
+    switch (st.step)
+    {
+    case UI_SETUP_WELCOME:
+        v.title = Tr(STR_SETUP_WELCOME);
+        v.lead = Tr(STR_SETUP_WELCOME_LINE);
+        v.welcomeButton = Tr(STR_SETUP_GET_STARTED);
+        TrFormat(language, sizeof(language), STR_SETUP_LANGUAGE, LanguageName(CurrentLanguage()));
+        v.language = language;
+        v.help = st.focus == 1 ? Tr(STR_SETUP_LANGUAGE_HELP) : NULL;
+        break;
+
+    case UI_SETUP_USE:
+        v.title = Tr(STR_SETUP_USE_TITLE);
+        v.lead = Tr(STR_SETUP_USE_LEAD);
+        v.cardTitle[0] = Tr(STR_SETUP_AS_DASHBOARD);
+        v.cardText[0] = Tr(STR_SETUP_AS_DASHBOARD_TEXT);
+        v.cardNote[0] = st.dashLaunch ? NULL : Tr(STR_SETUP_NO_DASHLAUNCH_NOTE);
+        v.cardTitle[1] = Tr(STR_SETUP_AS_APP);
+        v.cardText[1] = Tr(STR_SETUP_AS_APP_TEXT);
+        v.chosen = st.mode;
+        v.chosenLabel = Tr(STR_SETUP_CHOSEN);
+        v.help = Tr(st.focus == 0 ? STR_SETUP_AS_DASHBOARD_HELP : STR_SETUP_AS_APP_HELP);
+        break;
+
+    case UI_SETUP_SETTINGS:
+    {
+        static const StringId kLabels[SETUP_PREF_COUNT] = { STR_SETUP_ROW_POWER_ON, STR_SETUP_ROW_GUIDE,
+                                                            STR_FTP_SERVER,         STR_SETUP_ROW_CLOCK,
+                                                            STR_SETUP_ROW_UPDATES,  STR_SETUP_ROW_SOUNDS };
+        static const StringId kHelp[SETUP_PREF_COUNT] = { STR_SETUP_ROW_POWER_ON_HELP, STR_SETUP_ROW_GUIDE_HELP,
+                                                          STR_SETUP_ROW_FTP_HELP,      STR_SETUP_ROW_CLOCK_HELP,
+                                                          STR_SETUP_ROW_UPDATES_HELP,  STR_SETUP_ROW_SOUNDS_HELP };
+        v.title = Tr(st.mode == 0 ? STR_SETUP_SETTINGS_DASH : STR_SETUP_SETTINGS_APP);
+        v.lead = Tr(STR_SETUP_SETTINGS_LEAD);
+        v.rowCount = SETUP_PREF_COUNT;
+        for (int i = 0; i < SETUP_PREF_COUNT; ++i)
+        {
+            UiSetupRow &r = v.rows[i];
+            r.label = Tr(kLabels[i]);
+            r.on = st.prefs[i];
+            const bool dashOnly = i <= SETUP_PREF_FTP;
+            if (i == SETUP_PREF_POWER_ON && !st.dashLaunch)
+            {
+                r.disabled = true;
+                r.tag = Tr(STR_SETUP_NEEDS_DASHLAUNCH);
+                r.warnTag = true;
+            }
+            else if (dashOnly && st.prefs[i])
+                r.tag = Tr(STR_SETUP_FOR_DASHBOARDS);
+        }
+        v.buttonCount = 1;
+        v.buttons[0] = Tr(STR_BUTTON_CONTINUE);
+        if (st.focus < SETUP_PREF_COUNT)
+            v.help = Tr(st.focus == SETUP_PREF_POWER_ON && !st.dashLaunch ? STR_SETUP_NEEDS_DASHLAUNCH_HELP
+                                                                         : kHelp[st.focus]);
+        break;
+    }
+
+    case UI_SETUP_NETWORK:
+    {
+        static const StringId kNames[SETUP_SVC_COUNT] = { STR_SETUP_SVC_CLOCK,     STR_SETUP_SVC_ARCHIVE,
+                                                          STR_SETUP_SVC_GITHUB,    STR_SETUP_SVC_XBOX_LIVE,
+                                                          STR_SETUP_SVC_XBOX_UNITY, STR_SETUP_SVC_LAUNCHBOX };
+        static const StringId kWhat[SETUP_SVC_COUNT] = {
+            STR_SETUP_SVC_CLOCK_WHAT,     STR_SETUP_SVC_ARCHIVE_WHAT,   STR_SETUP_SVC_GITHUB_WHAT,
+            STR_SETUP_SVC_XBOX_LIVE_WHAT, STR_SETUP_SVC_XBOX_UNITY_WHAT, STR_SETUP_SVC_LAUNCHBOX_WHAT
+        };
+        bool liveBlocked = false, someFailed = false;
+        v.checkCount = SETUP_SVC_COUNT;
+        for (int i = 0; i < SETUP_SVC_COUNT; ++i)
+        {
+            UiSetupCheck &c = v.checks[i];
+            c.name = Tr(kNames[i]);
+            c.what = Tr(kWhat[i]);
+            switch (net.service[i])
+            {
+            case SETUP_SVC_WAITING:
+                c.mark = UI_SETUP_MARK_WAITING;
+                break;
+            case SETUP_SVC_CHECKING:
+                c.mark = UI_SETUP_MARK_BUSY;
+                c.status = Tr(STR_SETUP_SVC_CHECKING);
+                break;
+            case SETUP_SVC_OK:
+                c.mark = UI_SETUP_MARK_OK;
+                c.status = Tr(i == SETUP_SVC_CLOCK && net.clock == SETUP_CLOCK_SET ? STR_SETUP_CLOCK_SET
+                              : i == SETUP_SVC_CLOCK                              ? STR_SETUP_CLOCK_RIGHT
+                                                                                  : STR_SETUP_SVC_REACHABLE);
+                break;
+            case SETUP_SVC_BLOCKED:
+                c.mark = i == SETUP_SVC_ARCHIVE ? UI_SETUP_MARK_BAD : UI_SETUP_MARK_WARN;
+                c.status = Tr(STR_SETUP_SVC_BLOCKED);
+                c.why = Tr(STR_SETUP_SVC_BLOCKED_WHY);
+                if (i == SETUP_SVC_XBOX_LIVE)
+                    liveBlocked = true;
+                else
+                    someFailed = true;
+                break;
+            default:
+                c.mark = i == SETUP_SVC_ARCHIVE || i == SETUP_SVC_CLOCK ? UI_SETUP_MARK_BAD : UI_SETUP_MARK_WARN;
+                c.status = Tr(i == SETUP_SVC_CLOCK && net.clock == SETUP_CLOCK_WRONG ? STR_SETUP_CLOCK_WRONG
+                                                                                     : STR_SETUP_SVC_NO_ANSWER);
+                someFailed = true;
+                break;
+            }
+        }
+        const double mbps = net.measuring ? net.liveMBps : net.speedMBps;
+        v.speed = mbps > 0.0 ? (float)mbps : 0.0f;
+        v.speedMax = 11.0f; // the 360's 100 Mbit port
+        _snprintf(speed, sizeof(speed), "%.1f", mbps > 0.0 ? mbps : 0.0);
+        speed[sizeof(speed) - 1] = '\0';
+        v.speedText = speed;
+        v.speedUnit = Tr(STR_SETUP_SPEED_UNIT);
+        v.connected = net.linkUp || !net.done;
+        v.wireless = net.wireless;
+        v.connection = Tr(!net.linkUp && net.done ? STR_SETUP_CONN_NONE
+                          : net.wireless          ? STR_SETUP_CONN_WIFI
+                                                  : STR_SETUP_CONN_CABLE);
+        if (net.done && net.speedMBps > 0.0)
+        {
+            const double minutes = 7.0 * 1024.0 / net.speedMBps / 60.0;
+            char n[16], first[128];
+            if (minutes < 90.0)
+            {
+                _snprintf(n, sizeof(n), "%d", (int)(minutes + 0.5) < 1 ? 1 : (int)(minutes + 0.5));
+                n[sizeof(n) - 1] = '\0';
+                TrFormat(first, sizeof(first), STR_SETUP_EXPECT_MINUTES, n);
+            }
+            else
+            {
+                _snprintf(n, sizeof(n), "%d", (int)(minutes / 60.0 + 0.5));
+                n[sizeof(n) - 1] = '\0';
+                TrFormat(first, sizeof(first), STR_SETUP_EXPECT_HOURS, n);
+            }
+            _snprintf(expect, sizeof(expect), "%s %s", first, Tr(STR_SETUP_EXPECT_MORE));
+            expect[sizeof(expect) - 1] = '\0';
+            v.expect = expect;
+        }
+        else
+            v.expect = Tr(net.measuring              ? STR_SETUP_SPEED_MEASURING
+                          : !st.haveAuth && archiveOk ? STR_SETUP_SPEED_AFTER_SIGN_IN
+                          : net.done                 ? STR_SETUP_SPEED_SKIPPED
+                                                     : STR_SETUP_SPEED_WAITING);
+        if (!st.haveAuth && !net.measuring)
+            v.speedText = "-";
+        v.tip = net.done && net.linkUp && net.wireless ? Tr(STR_SETUP_WIFI_TIP) : NULL;
+
+        if (!net.done)
+        {
+            v.title = Tr(STR_SETUP_NET_CHECKING);
+            v.lead = Tr(STR_SETUP_NET_LEAD_RUNNING);
+        }
+        else if (!net.linkUp)
+        {
+            v.title = Tr(STR_SETUP_NET_NO_LINK);
+            v.lead = Tr(STR_SETUP_NET_LEAD_NO_LINK);
+        }
+        else if (!archiveOk)
+        {
+            v.title = Tr(STR_SETUP_NET_PROBLEM);
+            v.lead = Tr(STR_SETUP_NET_LEAD_ARCHIVE);
+        }
+        else if (someFailed || liveBlocked)
+        {
+            v.title = Tr(STR_SETUP_NET_WORKS);
+            v.lead = Tr(someFailed ? STR_SETUP_NET_LEAD_SOME : STR_SETUP_NET_LEAD_LIVE);
+        }
+        else
+        {
+            v.title = Tr(STR_SETUP_NET_GOOD);
+            v.lead = Tr(STR_SETUP_NET_LEAD_GOOD);
+        }
+        v.buttonCount = 2;
+        v.buttons[0] = Tr(STR_BUTTON_CONTINUE);
+        v.buttons[1] = Tr(STR_SETUP_TEST_AGAIN);
+        break;
+    }
+
+    case UI_SETUP_STORAGE:
+    {
+        const int games = lib.count;
+        char gamesText[48], appsText[48], driveList[96] = "";
+        TrCount(gamesText, sizeof(gamesText), STR_COUNT_GAME, STR_COUNT_GAMES, games);
+        TrCount(appsText, sizeof(appsText), STR_COUNT_APP, STR_COUNT_APPS, apps);
+        for (int i = 0; i < g_survey.driveCount && surveyed; ++i)
+        {
+            const size_t len = strlen(driveList);
+            _snprintf(driveList + len, sizeof(driveList) - len, "%s%s", i > 0 ? ", " : "", g_survey.drives[i]);
+            driveList[sizeof(driveList) - 1] = '\0';
+        }
+        if (scanning)
+        {
+            v.title = Tr(STR_SETUP_STORAGE_LOOKING);
+            TrFormat(lead, sizeof(lead), STR_SETUP_STORAGE_LEAD_SCAN, driveList[0] != '\0' ? driveList : "Hdd1:");
+            v.lead = lead;
+        }
+        else
+        {
+            if (games == 0 && apps == 0)
+                v.title = Tr(STR_SETUP_STORAGE_NOTHING);
+            else
+            {
+                if (apps > 0 && games > 0)
+                    TrFormat(title, sizeof(title), STR_SETUP_STORAGE_FOUND, gamesText, appsText);
+                else
+                    TrFormat(title, sizeof(title), STR_SETUP_STORAGE_FOUND_ONE, games > 0 ? gamesText : appsText);
+                v.title = title;
+            }
+            v.lead = Tr(games == 0      ? STR_SETUP_STORAGE_LEAD_EMPTY
+                        : !coversReady ? STR_SETUP_STORAGE_LEAD_COVERS
+                                       : STR_SETUP_STORAGE_LEAD_DONE);
+        }
+
+        if (surveyed && g_survey.driveCount == 0)
+        {
+            v.noDrivesTitle = Tr(STR_SETUP_NO_DRIVES);
+            v.noDrivesText = Tr(STR_SETUP_NO_DRIVES_TEXT);
+            v.buttonCount = 1;
+            v.buttons[0] = Tr(STR_BUTTON_CONTINUE);
+            break;
+        }
+        v.driveCount = surveyed ? g_survey.driveCount : 0;
+        for (int i = 0; i < v.driveCount; ++i)
+        {
+            UiSetupDrive &d = v.drives[i];
+            d.name = g_survey.drives[i];
+            char freeText[32], totalText[32];
+            FormatBytes(g_survey.freeBytes[i], freeText, sizeof(freeText));
+            FormatBytes(g_survey.capacity[i], totalText, sizeof(totalText));
+            TrFormat(driveDetail[i], sizeof(driveDetail[i]), STR_SETUP_DRIVE_FREE, freeText, totalText);
+            d.detail = driveDetail[i];
+            d.used = g_survey.capacity[i] > 0
+                         ? 1.0f - (float)((double)g_survey.freeBytes[i] / (double)g_survey.capacity[i])
+                         : -1.0f;
+            d.scanning = scanning;
+            if (scanning)
+                d.count = Tr(STR_SETUP_DRIVE_SCANNING);
+            else
+            {
+                TrCount(driveCount[i], sizeof(driveCount[i]), STR_COUNT_GAME, STR_COUNT_GAMES,
+                        SetupGamesOn(lib, g_survey.drives[i]));
+                d.count = driveCount[i];
+            }
+        }
+        if (!surveyed)
+        {
+            // Not known yet: the drive the library is on, scanning.
+            v.driveCount = 1;
+            DriveOfPath(gamesPath, driveDetail[0], sizeof(driveDetail[0]));
+            v.drives[0].name = driveDetail[0];
+            v.drives[0].detail = "";
+            v.drives[0].count = Tr(STR_SETUP_DRIVE_SCANNING);
+            v.drives[0].used = -1.0f;
+            v.drives[0].scanning = true;
+        }
+
+        v.rowsHeading = Tr(STR_SETUP_GO_TO);
+        v.rowCount = 2;
+        SetupFolderLabel(gamesPath, gamesValue, sizeof(gamesValue));
+        v.rows[0].label = Tr(STR_NAV_GAMES);
+        v.rows[0].value = gamesValue;
+        _snprintf(appsValue, sizeof(appsValue), "%s", st.appsPath);
+        appsValue[sizeof(appsValue) - 1] = '\0';
+        v.rows[1].label = Tr(STR_NAV_APPS);
+        v.rows[1].value = appsValue;
+
+        // Why games go where they go, then what else is read.
+        note[0] = '\0';
+        if (st.gamesPicked)
+            _snprintf(note, sizeof(note), "%s", Tr(STR_SETUP_PICKED_YOURS));
+        else if (IsContentFolderPath(gamesPath))
+            _snprintf(note, sizeof(note), "%s", Tr(STR_SETUP_PICKED_DASHBOARD));
+        note[sizeof(note) - 1] = '\0';
+        if (st.addedCount > 0)
+        {
+            char list[256] = "", also[300];
+            for (int i = 0; i < st.addedCount; ++i)
+            {
+                const size_t len = strlen(list);
+                _snprintf(list + len, sizeof(list) - len, "%s%s", i > 0 ? ", " : "", st.added[i]);
+                list[sizeof(list) - 1] = '\0';
+            }
+            TrFormat(also, sizeof(also), STR_SETUP_ALSO_LOOKING, list);
+            const size_t len = strlen(note);
+            _snprintf(note + len, sizeof(note) - len, "%s%s", len > 0 ? " " : "", also);
+            note[sizeof(note) - 1] = '\0';
+        }
+        v.rowsNote = note[0] != '\0' ? note : NULL;
+
+        v.coversHeading = Tr(STR_SETUP_COVERS);
+        if (scanning)
+            v.coversCount = Tr(STR_SETUP_COVERS_WAITING);
+        else
+        {
+            char done[16], all[16];
+            _snprintf(done, sizeof(done), "%d", coversDone);
+            _snprintf(all, sizeof(all), "%d", coversTotal);
+            TrFormat(coversCount, sizeof(coversCount), STR_SETUP_COVERS_OF, done, all);
+            v.coversCount = coversCount;
+        }
+        v.coversProgress = scanning ? 0.0f : coversTotal > 0 ? (float)coversDone / coversTotal : 1.0f;
+        v.coversFoot = Tr(STR_SETUP_COVERS_FOOT);
+        v.buttonCount = 1;
+        v.buttons[0] = Tr(STR_BUTTON_CONTINUE);
+        v.help = st.focus == 0 ? Tr(STR_SETUP_GAMES_ROW_HELP) : st.focus == 1 ? Tr(STR_SETUP_APPS_ROW_HELP) : NULL;
+        break;
+    }
+
+    case UI_SETUP_SIGN_IN:
+        v.title = Tr(STR_SETUP_SIGN_IN_TITLE);
+        v.lead = Tr(STR_SETUP_SIGN_IN_LEAD);
+        v.qr = st.qrSize > 0 ? g_signInQr : NULL;
+        v.qrSize = st.qrSize;
+        if (st.phoneOn)
+        {
+            TrFormat(caption, sizeof(caption), STR_SETUP_OR_GO_TO, st.phoneUrl + 7); // without "http://"
+            v.qrCaption = caption;
+        }
+        v.signHeading = Tr(STR_SETUP_SCAN_PHONE);
+        v.signText = Tr(STR_SETUP_SCAN_PHONE_TEXT);
+        v.waiting = st.phoneOn ? Tr(STR_SETUP_WAITING_PHONE) : NULL;
+        v.signedInText = st.signedIn ? Tr(STR_SETUP_SIGNED_IN) : NULL;
+        v.buttonCount = 2;
+        v.buttons[0] = Tr(STR_SETUP_SIGN_IN_HERE);
+        v.buttons[1] = Tr(STR_NOT_NOW);
+        break;
+
+    case UI_SETUP_DONE:
+    {
+        v.title = Tr(STR_SETUP_DONE_TITLE);
+        int n = 0;
+        v.summary[n++] = Tr(st.mode == 0 ? STR_SETUP_SETTINGS_DASH : STR_SETUP_SETTINGS_APP);
+        TrCount(summary[1], sizeof(summary[1]), STR_COUNT_GAME, STR_COUNT_GAMES, lib.count);
+        v.summary[n++] = summary[1];
+        if (net.done && net.speedMBps > 0.0)
+        {
+            _snprintf(summary[2], sizeof(summary[2]), "%s, %.1f MB/s",
+                      Tr(net.wireless ? STR_SETUP_CONN_WIFI : STR_SETUP_CONN_CABLE), net.speedMBps);
+            summary[2][sizeof(summary[2]) - 1] = '\0';
+            v.summary[n++] = summary[2];
+        }
+        v.summary[n++] = Tr(!st.signInStep || st.signedIn ? STR_SETUP_SUM_SIGNED_IN : STR_SETUP_SUM_NOT_SIGNED_IN);
+        v.summaryCount = n;
+
+        int t = 0;
+        v.tips[t].button = UI_BUTTON_START;
+        v.tips[t].heading = Tr(STR_SETUP_TIP_HOME);
+        v.tips[t++].text = Tr(STR_SETUP_TIP_HOME_TEXT);
+        v.tips[t].button = UI_BUTTON_A;
+        v.tips[t].heading = Tr(STR_SETUP_TIP_PAGES);
+        v.tips[t++].text = Tr(STR_SETUP_TIP_PAGES_TEXT);
+        if (st.prefs[SETUP_PREF_GUIDE])
+        {
+            v.tips[t].button = UI_SETUP_GUIDE_GLYPH;
+            v.tips[t].heading = Tr(STR_SETUP_TIP_GUIDE);
+            v.tips[t++].text = Tr(STR_SETUP_TIP_GUIDE_TEXT);
+        }
+        if (st.helpQrSize > 0)
+        {
+            v.tips[t].button = -1;
+            v.tips[t].heading = Tr(STR_SETUP_TIP_HELP);
+            v.tips[t++].text = Tr(STR_SETUP_TIP_HELP_TEXT);
+            v.helpQr = g_helpQr;
+            v.helpQrSize = st.helpQrSize;
+        }
+        v.tipCount = t;
+        v.calloutPages = Tr(STR_SETUP_TIP_PAGES);
+        v.calloutStart = Tr(STR_SETUP_TIP_HOME);
+        v.buttonCount = 1;
+        v.buttons[0] = Tr(STR_SETUP_GO_HOME);
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+static int SetupNextStep(const SetupState &st, int step)
+{
+    ++step;
+    if (step == UI_SETUP_SIGN_IN && !st.signInStep)
+        ++step;
+    return step;
+}
+
+static int SetupPrevStep(const SetupState &st, int step)
+{
+    --step;
+    if (step == UI_SETUP_SIGN_IN && !st.signInStep)
+        --step;
+    return step;
+}
+
+static void SetupGo(SetupState &st, int step, int dir)
+{
+    if (st.step == UI_SETUP_SIGN_IN && step != UI_SETUP_SIGN_IN)
+        SetupStopPhone(st);
+    st.step = step;
+    st.dir = dir;
+    st.focus = 0;
+    if (step == UI_SETUP_USE)
+        st.focus = st.mode == 1 ? 1 : 0;
+    if (step == UI_SETUP_SIGN_IN)
+    {
+        st.focus = 1; // Not now: nobody feels stuck
+        SetupStartPhone(st);
+    }
+    if (step == UI_SETUP_STORAGE)
+        st.focus = 2; // Continue, under the two rows; with fewer it's pulled back
+    SaveSetupStep(step);
+}
+
+static void PickSetupLanguage()
+{
+    static const char *labels[32];
+    const int count = LanguageCount() < 32 ? LanguageCount() : 32;
+    for (int i = 0; i < count; ++i)
+        labels[i] = LanguageName(i);
+    const int picked = ShowAlertListExUI(Tr(STR_LANGUAGES_HEADING), NULL, labels, NULL, count, CurrentLanguage(),
+                                         NULL, NULL, false);
+    if (picked >= 0 && picked != CurrentLanguage())
+        PickLanguage(picked);
+    ResyncUiInput();
+}
+
+static void AddSetupHint(UiHint *hints, int &count, UiButton button, const WCHAR *label)
+{
+    hints[count].button = button;
+    hints[count].label = label;
+    hints[count].shortLabel = NULL;
+    count++;
+}
+
+// Runs it, from the step settings.txt says it got to, until Go to Home -
+// true then. canLeave (from Settings): B on the welcome leaves, false.
+static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, bool canLeave)
+{
+    bool finished = true;
+    static SetupState st;
+    memset(&st, 0, sizeof(st));
+    memset(&g_survey, 0, sizeof(g_survey));
+    st.mode = -1;
+    st.gamesPath = gamesPath;
+    st.dashLaunch = DashLaunchLoaded();
+    {
+        std::string access, secret;
+        st.signInStep = !LoadSavedKeys(access, secret);
+    }
+    if (DefaultDashboardIsOmni360())
+        SetupDefaults(st, 0);
+    else
+    {
+        // Nothing picked yet: the settings as they are now, for a second run.
+        st.prefs[SETUP_PREF_GUIDE] = GuideHomeOn();
+        st.prefs[SETUP_PREF_FTP] = FtpSetting();
+        st.prefs[SETUP_PREF_CLOCK] = true;
+        st.prefs[SETUP_PREF_UPDATES] = UpdateChecksOn();
+        st.prefs[SETUP_PREF_SOUNDS] = UiSoundsSetting();
+    }
+    st.helpQrSize = 0;
+    {
+        static uint8_t code[qrcodegen_BUFFER_LEN_FOR_VERSION(SIGN_IN_QR_VERSION_MAX)];
+        static uint8_t temp[qrcodegen_BUFFER_LEN_FOR_VERSION(SIGN_IN_QR_VERSION_MAX)];
+        if (qrcodegen_encodeText(SETUP_HELP_URL, temp, code, qrcodegen_Ecc_LOW, qrcodegen_VERSION_MIN,
+                                 SIGN_IN_QR_VERSION_MAX, qrcodegen_Mask_AUTO, true))
+        {
+            st.helpQrSize = qrcodegen_getSize(code);
+            for (int y = 0; y < st.helpQrSize; ++y)
+                for (int x = 0; x < st.helpQrSize; ++x)
+                    g_helpQr[y * st.helpQrSize + x] = qrcodegen_getModule(code, x, y) ? 1 : 0;
+        }
+    }
+
+    // Where it got to last time; the welcome otherwise.
+    int resume = UI_SETUP_WELCOME;
+    {
+        char was[16];
+        GetSettingsShort(SETUP_KEY, was, sizeof(was));
+        for (int i = UI_SETUP_USE; i < UI_SETUP_DONE; ++i)
+            if (_stricmp(was, kSetupStepNames[i]) == 0)
+                resume = i;
+        if (resume == UI_SETUP_SIGN_IN && !st.signInStep)
+            resume = UI_SETUP_DONE;
+        if (resume > UI_SETUP_USE && st.mode < 0)
+            resume = UI_SETUP_USE; // the choice the later steps follow wasn't made
+    }
+    {
+        // Where launch.ini's Default= would point, said in the log up front
+        // (OwnXexPath logs it) - the first thing to check if setting it fails.
+        char own[512];
+        OwnXexPath(own, sizeof(own));
+    }
+    dprintf("[setup] starting at %s\n", kSetupStepNames[resume]);
+    SetupGo(st, resume, 1);
+    {
+        int depth;
+        bool isSet;
+        KindInstallFolder(FOLDER_APPS, st.appsPath, sizeof(st.appsPath), &depth, &isSet);
+    }
+
+    ResyncUiInput();
+    UiSetupView view;
+    for (;;)
+    {
+        // Started on leaving the welcome - or straight away, resuming past it.
+        if (!st.started && st.step > UI_SETUP_WELCOME)
+        {
+            st.started = true;
+            st.haveAuth = QuietAuthHeader(st.auth, sizeof(st.auth));
+            StartSetupNetCheck(st.haveAuth ? st.auth : NULL, gamesPath);
+            HANDLE survey = CreateThread(NULL, 64 * 1024, SetupSurveyEntry, NULL, 0, NULL);
+            if (survey != NULL)
+                CloseHandle(survey);
+            else
+                InterlockedExchange(&g_survey.done, 1);
+        }
+        if (st.started && !st.foldersAdded && InterlockedCompareExchange(&g_survey.done, 0, 0) != 0 && g_shelvesRead)
+        {
+            st.foldersAdded = true;
+            SetupUseSurvey(st, lib, gamesPath, gamesPathSize);
+        }
+
+        PollLibraryRescan(g_shell, lib, gamesPath);
+        PumpCoverArt();
+        PumpWantedCovers();
+        if (st.step == UI_SETUP_SIGN_IN)
+        {
+            SetupPollPhone(st);
+            if (st.signedIn && GetTickCount() - st.signedAt > 1500)
+                SetupGo(st, SetupNextStep(st, st.step), 1);
+        }
+
+        BuildSetupView(view, st, lib, gamesPath);
+        const int focusCount = SetupFocusCount(st, view.rowCount, view.buttonCount);
+
+        const UiInput input = PollUiInput();
+        const WORD pressed = input.pressed;
+        int move = 0; // -1 back, +1 forward along the focus order
+        if (input.nav == XINPUT_GAMEPAD_DPAD_UP || input.nav == XINPUT_GAMEPAD_DPAD_LEFT)
+            move = -1;
+        else if (input.nav == XINPUT_GAMEPAD_DPAD_DOWN || input.nav == XINPUT_GAMEPAD_DPAD_RIGHT)
+            move = 1;
+        // Left and right move only where things sit side by side.
+        const bool across = st.step == UI_SETUP_USE || st.step == UI_SETUP_NETWORK;
+        if ((input.nav == XINPUT_GAMEPAD_DPAD_LEFT || input.nav == XINPUT_GAMEPAD_DPAD_RIGHT) && !across)
+            move = 0;
+        if ((input.nav == XINPUT_GAMEPAD_DPAD_UP || input.nav == XINPUT_GAMEPAD_DPAD_DOWN) && across)
+            move = 0;
+
+        if (move != 0 && focusCount > 0)
+        {
+            int next = st.focus + move;
+            // The power-on row can't be changed without DashLaunch: stepped over.
+            if (st.step == UI_SETUP_SETTINGS && next == SETUP_PREF_POWER_ON && !st.dashLaunch)
+                next += move;
+            if (next >= 0 && next < focusCount)
+            {
+                st.focus = next;
+                PlayUiSound(UI_SOUND_MOVE);
+            }
+        }
+        else if (pressed & XINPUT_GAMEPAD_B)
+        {
+            if (st.step > UI_SETUP_WELCOME)
+            {
+                PlayUiSound(UI_SOUND_BACK);
+                SetupGo(st, SetupPrevStep(st, st.step), -1);
+            }
+            else if (canLeave)
+            {
+                PlayUiSound(UI_SOUND_BACK);
+                finished = false;
+                break;
+            }
+        }
+        else if ((pressed & XINPUT_GAMEPAD_Y) && (st.step == UI_SETUP_SETTINGS || st.step == UI_SETUP_STORAGE))
+        {
+            PlayUiSound(UI_SOUND_SELECT);
+            if (st.step == UI_SETUP_SETTINGS)
+                ApplySetupPrefs(st);
+            SetupGo(st, SetupNextStep(st, st.step), 1);
+        }
+        else if ((pressed & XINPUT_GAMEPAD_X) && st.step == UI_SETUP_WELCOME)
+        {
+            PickSetupLanguage();
+        }
+        else if ((pressed & XINPUT_GAMEPAD_X) && st.step == UI_SETUP_NETWORK)
+        {
+            PlayUiSound(UI_SOUND_SELECT);
+            StartSetupNetCheck(st.haveAuth ? st.auth : NULL, gamesPath);
+        }
+        else if (pressed & XINPUT_GAMEPAD_A)
+        {
+            PlayUiSound(UI_SOUND_SELECT);
+            const int f = st.focus;
+            if (st.step == UI_SETUP_DONE)
+                break; // Go to Home
+            switch (st.step)
+            {
+            case UI_SETUP_WELCOME:
+                if (f == 1)
+                    PickSetupLanguage();
+                else
+                    SetupGo(st, UI_SETUP_USE, 1);
+                break;
+            case UI_SETUP_USE:
+                if (st.mode != f)
+                    SetupDefaults(st, f);
+                SetupGo(st, UI_SETUP_SETTINGS, 1);
+                break;
+            case UI_SETUP_SETTINGS:
+                if (f < SETUP_PREF_COUNT)
+                {
+                    if (!(f == SETUP_PREF_POWER_ON && !st.dashLaunch))
+                        st.prefs[f] = !st.prefs[f];
+                }
+                else
+                {
+                    ApplySetupPrefs(st);
+                    SetupGo(st, SetupNextStep(st, st.step), 1);
+                }
+                break;
+            case UI_SETUP_NETWORK:
+                if (f == 1)
+                    StartSetupNetCheck(st.haveAuth ? st.auth : NULL, gamesPath);
+                else
+                    SetupGo(st, SetupNextStep(st, st.step), 1);
+                break;
+            case UI_SETUP_STORAGE:
+                if (view.rowCount > 0 && f == 0)
+                    SetupPickGamesFolder(st, lib, gamesPath, gamesPathSize);
+                else if (view.rowCount > 0 && f == 1)
+                    SetupPickAppsFolder(st, gamesPath);
+                else
+                    SetupGo(st, SetupNextStep(st, st.step), 1);
+                break;
+            case UI_SETUP_SIGN_IN:
+                if (f == 0)
+                {
+                    SetupStopPhone(st);
+                    if (SignInWithPassword() == KEY_ENTRY_SAVED)
+                        SetupSignedIn(st);
+                    else
+                        SetupStartPhone(st);
+                    ResyncUiInput();
+                }
+                else
+                    SetupGo(st, SetupNextStep(st, st.step), 1);
+                break;
+            default:
+                break;
+            }
+        }
+
+        // Storage's focus: the rows may have come or gone with the drives.
+        BuildSetupView(view, st, lib, gamesPath);
+        const int count = SetupFocusCount(st, view.rowCount, view.buttonCount);
+        if (st.focus >= count)
+            st.focus = count > 0 ? count - 1 : 0;
+        view.focus = st.focus;
+
+        UiHint hints[4];
+        int hintCount = 0;
+        switch (st.step)
+        {
+        case UI_SETUP_WELCOME:
+            AddSetupHint(hints, hintCount, UI_BUTTON_A, TrW(STR_SETUP_GET_STARTED));
+            AddSetupHint(hints, hintCount, UI_BUTTON_X, TrW(STR_LANGUAGES_HEADING));
+            if (canLeave)
+                AddSetupHint(hints, hintCount, UI_BUTTON_B_SHOWN, TrW(STR_BUTTON_BACK));
+            break;
+        case UI_SETUP_USE:
+            AddSetupHint(hints, hintCount, UI_BUTTON_A, TrW(STR_SETUP_CHOOSE));
+            AddSetupHint(hints, hintCount, UI_BUTTON_B, TrW(STR_BUTTON_BACK));
+            break;
+        case UI_SETUP_SETTINGS:
+            AddSetupHint(hints, hintCount, UI_BUTTON_A, TrW(STR_SETUP_CHANGE));
+            AddSetupHint(hints, hintCount, UI_BUTTON_B, TrW(STR_BUTTON_BACK));
+            AddSetupHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_BUTTON_CONTINUE));
+            break;
+        case UI_SETUP_NETWORK:
+            AddSetupHint(hints, hintCount, UI_BUTTON_A, TrW(STR_SETUP_CHOOSE));
+            AddSetupHint(hints, hintCount, UI_BUTTON_B, TrW(STR_BUTTON_BACK));
+            AddSetupHint(hints, hintCount, UI_BUTTON_X, TrW(STR_SETUP_TEST_AGAIN));
+            break;
+        case UI_SETUP_STORAGE:
+            AddSetupHint(hints, hintCount, UI_BUTTON_A, TrW(STR_SETUP_CHOOSE));
+            AddSetupHint(hints, hintCount, UI_BUTTON_B, TrW(STR_BUTTON_BACK));
+            AddSetupHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_BUTTON_CONTINUE));
+            break;
+        default:
+            AddSetupHint(hints, hintCount, UI_BUTTON_A, TrW(st.step == UI_SETUP_DONE ? STR_SETUP_GO_HOME : STR_SETUP_CHOOSE));
+            AddSetupHint(hints, hintCount, UI_BUTTON_B, TrW(STR_BUTTON_BACK));
+            break;
+        }
+        RenderSetupFrame(view, hints, hintCount);
+        PaceFrame();
+    }
+
+    SetupStopPhone(st);
+    StopSetupNetCheck();
+    SaveSetupStep(UI_SETUP_DONE);
+    dprintf("[setup] %s: %s\n", finished ? "done" : "left", st.mode == 0 ? "dashboard" : "app");
+    ResyncUiInput();
+    return finished;
+}
+
+// Whether a start should open with first setup: one with no settings.txt
+// yet (firstStart), or one left part way through.
+static bool SetupWanted(bool firstStart)
+{
+    char was[16];
+    GetSettingsShort(SETUP_KEY, was, sizeof(was));
+    if (was[0] == '\0')
+        return firstStart;
+    return _stricmp(was, "done") != 0;
+}
+
 // A first start - no settings.txt yet - begins with the look new users get:
 // medium text, Portrait tiles, and Home as a carousel of every game. The
 // theme (Xbox Series), its green accent and the game's art behind Home are
 // already what an unset setting means. Written rather than made the unset
 // meaning, so anyone already using Omni360 keeps what they see.
-static void WriteNewUserDefaults()
+static bool WriteNewUserDefaults()
 {
     SettingsIn in;
     if (OpenSettings(in))
-        return;
+        return false;
     const bool ok = SetSettingsValue(TEXT_SIZE_KEY, kTextSizeNames[UI_TEXT_MEDIUM]) &&
                     SetSettingsValue(TILE_STYLE_KEY, kTileStyleNames[UI_TILE_PORTRAIT]) &&
                     SetSettingsValue(HOME_VIEW_KEY, kHomeViewNames[HOME_VIEW_GAMES]);
     dprintf("First start: new user defaults %s\n", ok ? "written" : "NOT written");
+    return true;
 }
 
 // Home's old row of recent games ("home-view: recent", or unset) is now the
@@ -23567,7 +24931,7 @@ int main()
     }
     StartupStep("mount check + log header");
 
-    WriteNewUserDefaults();
+    const bool firstStart = WriteNewUserDefaults();
 
     // The network stack, kept up for the session, and the network as the app
     // sees it - the first thing to read when a download won't connect.
@@ -23958,7 +25322,16 @@ int main()
     char authHeader[IAS3_AUTH_HEADER_MAX];
     bool haveAuth = false;
 
-    FadeOutStartupScreen();
+    // A first start - or one that left setup part way - goes through first
+    // setup, which picks up from the startup's mark; otherwise the mark
+    // fades into Home.
+    if (SetupWanted(firstStart))
+    {
+        RunFirstSetup(lib, gamesPath, sizeof(gamesPath), false);
+        shell.stale = true;
+    }
+    else
+        FadeOutStartupScreen();
 
     ResyncUiInput();
 
@@ -25533,6 +26906,11 @@ int main()
                 {
                     EnterPage(shell, SHELL_PAGE_HOME, false);
                     OpenHomeEdit();
+                }
+                if (changed.goHome)
+                {
+                    shell.stale = true;
+                    EnterPage(shell, SHELL_PAGE_HOME, false);
                 }
 
                 acted = true;

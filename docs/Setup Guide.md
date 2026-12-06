@@ -21,7 +21,7 @@ Use a released `Omni360.xex`, or build it: `XboxTLS2.vcxproj` from `Omni360.sln`
 
 ## 2. Signing in to Internet Archive
 
-Nothing to prepare: the first time Omni360 starts, it asks you to sign in, three ways:
+Nothing to prepare: first setup, the screens the first start opens with, asks you to sign in (see [Run it](#6-run-it)). Later, the Store and Settings ask the same way. Three ways:
 
 - **With your phone** — scan the QR code on screen and sign in on the page it opens. The page only exists while the question is on screen, and only on your home network.
 - **On the console** — your email and password, typed with the controller.
@@ -126,6 +126,15 @@ While you are there, make sure Aurora can see `Omni360.xex` so you can launch it
 
 Launch `Omni360.xex` from a file manager or your dashboard's home screen.
 
+The first start opens with **first setup**. Its slow parts start on the first screen, so they're mostly done by the time you reach them:
+
+- **How will you use Omni360?** **As my dashboard** turns on starting at power on (see [step 7](#7-make-it-your-dashboard-optional)), the Guide button's Home and the FTP server; **As an app** leaves all three off. The next screen shows those settings with clock setting, update checks and navigation sounds, to change before anything is saved.
+- **Network**: cable or Wi-Fi, the console's clock (set from the internet if it's wrong, which secure downloads need), and whether Internet Archive, GitHub, Xbox Live, Xbox Unity and LaunchBox answer. With keys saved it measures a real download from Internet Archive and says how long a 7 GB game would take; without them, the speed is measured after you sign in.
+- **Storage**: every drive, and any `Games`, `Apps`, `Homebrew` or `Emulators` folder at a drive's root, which is added to **Settings → Library** and read straight away. Covers download for everything found. **Games** and **Apps** say where new downloads go; **A** changes them.
+- **Sign in** to Internet Archive, as in [step 2](#2-signing-in-to-internet-archive) - only when no keys are saved. **Not now** skips it.
+
+Leaving part way picks up at the same screen next start. **Settings → General → First setup → Run again** goes through it again; **B** on its first screen leaves.
+
 1. The app mounts drive aliases, then scans your library and reads each title's name and icon out of its package header. This is offline and takes a moment on a large library; covers fill in over the next few seconds, and are cached after the first run.
 2. **Home** is where it starts: the games you played most recently, and a row of icons across the top for **Games + Apps**, **Store**, **Queue** and **Settings**. Move with the **D-pad or left stick**, **up** from the games to reach the icons. **B** goes back to Home from anywhere, and **B** on Home asks whether to exit.
 3. **Games + Apps** has a sidebar of its own — **Games**, and **Apps**, **Homebrew** or **Emulators** once those have folders. Left from the first column reaches it. The Store, the Queue and Settings have no sidebar; they open full width.
@@ -140,6 +149,8 @@ Because DLC matching is deliberately loose — it has to cope with release-group
 ## 7. Make it your dashboard (optional)
 
 Omni360 works as a full dashboard: Home, your games and apps, themes, the Store, and restart or turn off from the Exit menu. To have the console start in it, set DashLaunch's `Default` path.
+
+First setup does this for you: choose **As my dashboard** with **Start Omni360 when the console turns on** ticked. It writes `Default` in the first `launch.ini` DashLaunch reads (or makes `Hdd1:\launch.ini` if there's none), keeps the file as it was beside it as `launch.ini.omni360.bak`, and remembers the old `Default` so running setup again as an app puts it back. It needs DashLaunch running. To do it by hand instead:
 
 1. Open `launch.ini` — DashLaunch reads the first one it finds, on a USB drive or at the root of the hard drive.
 2. Under `[Paths]`, point `Default` at Omni360, using the folder you copied it to in step 4. DashLaunch calls the hard drive `Hdd:` and the first USB port `Usb:`:

@@ -32,7 +32,7 @@ A home screen you can make your own, a store of thousands of Xbox 360 and Origin
 
 1. Download `Omni360.xex` from the [latest release](https://github.com/JustGillin/omni360/releases).
 2. Copy `Omni360.xex` into a folder of its own on the console, and launch it.
-3. Sign in to Internet Archive when it asks: scan the QR code with your phone and sign in there, or type your email and password with the controller. You can also skip it and sign in later, from the Store or Settings.
+3. Follow first setup. It asks whether Omni360 is your dashboard or an app, checks your network, finds your games on every drive, then asks you to sign in to Internet Archive: scan the QR code with your phone and sign in there, or type your email and password with the controller. You can also skip signing in and do it later, from the Store or Settings.
 
    <img src="docs/screenshots/ia-sign-in.png" width="640" alt="Signing in to Internet Archive: a QR code to scan with your phone, or Sign in with the controller">
 
@@ -42,7 +42,7 @@ The [Setup Guide](docs/Setup%20Guide.md) covers the whole thing step by step, in
 
 ### Use it as your dashboard
 
-Omni360 can be the first thing you see when the console starts: Home, your games, themes, the Store, and restart or turn off from the Exit menu. With DashLaunch, set `Default` in `launch.ini` to where you put it:
+Omni360 can be the first thing you see when the console starts: Home, your games, themes, the Store, and restart or turn off from the Exit menu. Choose **As my dashboard** in first setup (or **Settings → General → First setup → Run again**) and, with DashLaunch running, Omni360 sets `Default` in `launch.ini` for you, keeping the file as it was beside it as `launch.ini.omni360.bak`. Or set it yourself, to where you put it:
 
 ```ini
 [Paths]
@@ -59,6 +59,7 @@ Omni360 is a dashboard, a store and a library in one app on the console. Launch 
 
 ### General
 
+- **Sets itself up.** The first start asks one question - dashboard or app - and sets the rest to match. It checks every service it uses and says what a download will take, finds your games, apps and homebrew on every drive, and fetches their covers while you read.
 - **A home screen of its own.** It opens on your games, each under its own wallpaper, with covers and artwork found for you - as an endless carousel of everything you have, NXE-style if you like, or just the games you played last.
 - **Make it yours.** Edit Home lets you move everything around Home and change how it all looks: the carousel's shape, tiles for your favourite games, widgets like a clock or your downloads, any colour you like, and your own wallpapers, fonts, sounds and button art.
 - **Your own covers.** Press Y on a game and choose Change cover: pick from every cover found on Xbox Live, Xbox Unity, LaunchBox and MobCat, or press Y to use a picture of your own from a USB drive or the hard drive.

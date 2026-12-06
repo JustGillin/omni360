@@ -2150,4 +2150,167 @@ bool ShowConfirmUI(const char *heading, const char *message, const char *detailL
 int ShowChoiceUI(const char *heading, const char *subheading, const char **labels, const char **sublabels,
                  int count, const WCHAR *chooseLabel);
 
+// ---------------------------------------------------------------------------
+// First setup
+// ---------------------------------------------------------------------------
+//
+// The screens a first start opens with (main.cpp RunFirstSetup): welcome,
+// how it's used, the settings that picked, the network, storage, the
+// Internet Archive sign-in and a last screen pointing at Home. main.cpp owns
+// what's focused and every string; this draws one frame of whichever step.
+// A step changing (step differs from the last frame's) slides the new one in
+// from the side dir says.
+
+enum UiSetupStep
+{
+    UI_SETUP_WELCOME,
+    UI_SETUP_USE,
+    UI_SETUP_SETTINGS,
+    UI_SETUP_NETWORK,
+    UI_SETUP_STORAGE,
+    UI_SETUP_SIGN_IN,
+    UI_SETUP_DONE,
+    UI_SETUP_STEP_COUNT
+};
+
+// A row's status mark: the network check's services, the chips.
+enum UiSetupMark
+{
+    UI_SETUP_MARK_NONE,
+    UI_SETUP_MARK_WAITING, // a dim dot
+    UI_SETUP_MARK_BUSY,    // spinning
+    UI_SETUP_MARK_OK,      // a green tick
+    UI_SETUP_MARK_BAD,     // a red cross
+    UI_SETUP_MARK_WARN     // amber
+};
+
+#define UI_SETUP_MAX_ROWS    8
+#define UI_SETUP_MAX_CHECKS  6
+#define UI_SETUP_MAX_DRIVES  4
+#define UI_SETUP_MAX_COVERS  24
+#define UI_SETUP_MAX_BUTTONS 3
+#define UI_SETUP_MAX_TIPS    4
+
+struct UiSetupRow
+{
+    const char *label;
+    const char *value; // on the right, for a folder; NULL for a checkbox
+    const char *tag;   // a small pill beside the label, or NULL
+    bool on;           // the checkbox
+    bool disabled;
+    bool warnTag;      // the tag in amber, not the accent
+};
+
+struct UiSetupCheck
+{
+    const char *name;
+    const char *what;
+    const char *status;
+    const char *why; // under the status, or NULL
+    int mark;        // UiSetupMark
+};
+
+struct UiSetupDrive
+{
+    const char *name;   // "Hdd1:"
+    const char *detail; // "91 GB free of 250 GB"
+    const char *count;  // "27 games"
+    float used;         // 0-1, < 0 hides the ring
+    bool scanning;
+};
+
+#define UI_SETUP_GUIDE_GLYPH (-2) // a tip's button: the Guide button
+
+struct UiSetupTip
+{
+    int button; // UiButton, -1 for the help QR, or UI_SETUP_GUIDE_GLYPH
+    const char *heading;
+    const char *text;
+};
+
+struct UiSetupView
+{
+    int step;  // UiSetupStep
+    int dir;   // +1 arrived going forward, -1 back
+    int focus; // the step's controls, in the order below
+
+    const char *stepNames[6]; // the bar along the top: Use .. Done
+    bool signInStep;          // the bar has Sign in in it
+
+    // The two jobs started on the first screen, top right; NULL hides one.
+    const char *chipNetwork;
+    int chipNetworkMark;
+    const char *chipLibrary;
+    int chipLibraryMark;
+
+    const char *title;
+    const char *lead;
+    const char *help; // the footer's left: what the focused control does
+
+    // Welcome: the title is the heading under the mark.
+    const char *welcomeButton;
+    const char *language;
+
+    // Use: two cards. chosen is -1 before a pick.
+    const char *cardTitle[2];
+    const char *cardText[2];
+    const char *cardNote[2];
+    const char *chosenLabel;
+    int chosen;
+
+    // Settings and Storage: rows, then buttons.
+    int rowCount;
+    UiSetupRow rows[UI_SETUP_MAX_ROWS];
+    const char *rowsHeading; // over the rows, or NULL
+    const char *rowsNote;    // under them, or NULL
+    int buttonCount;
+    const char *buttons[UI_SETUP_MAX_BUTTONS];
+
+    // Network.
+    float speed;         // MB/s on the ring
+    float speedMax;      // the ring's full turn
+    const char *speedText;
+    const char *speedUnit;
+    const char *connection; // "Cable"
+    bool wireless;
+    bool connected;
+    const char *expect;
+    const char *tip; // amber, or NULL
+    int checkCount;
+    UiSetupCheck checks[UI_SETUP_MAX_CHECKS];
+
+    // Storage.
+    int driveCount;
+    UiSetupDrive drives[UI_SETUP_MAX_DRIVES];
+    const char *noDrivesTitle; // instead of the drives, when there are none
+    const char *noDrivesText;
+    const char *coversHeading;
+    const char *coversCount;
+    const char *coversFoot;
+    float coversProgress; // 0-1
+    int coverCount;
+    unsigned long coverIds[UI_SETUP_MAX_COVERS]; // the library's; drawn as they arrive
+
+    // Sign in.
+    const unsigned char *qr; // qrSize * qrSize, 1 a dark module
+    int qrSize;
+    const char *qrCaption;
+    const char *signHeading;
+    const char *signText;
+    const char *waiting;
+    const char *signedInText; // non-NULL once signed in
+
+    // Done.
+    int summaryCount;
+    const char *summary[4];
+    int tipCount;
+    UiSetupTip tips[UI_SETUP_MAX_TIPS];
+    const unsigned char *helpQr;
+    int helpQrSize;
+    const char *calloutPages; // on the little Home
+    const char *calloutStart;
+};
+
+void RenderSetupFrame(const UiSetupView &view, const UiHint *hints, int hintCount);
+
 #endif

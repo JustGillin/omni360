@@ -1904,6 +1904,25 @@ void RequestCoverArt(const unsigned long *titleIds, int count)
     SetEvent(g_wake);
 }
 
+// How far the worker is through RequestCoverArt's list: those finished -
+// fetched, read from the cache, or found to have none - of all of them.
+void CoverArtProgress(int *done, int *total)
+{
+    *done = *total = 0;
+    if (!g_running)
+        return;
+    EnterCriticalSection(&g_lock);
+    int running = 0;
+    for (int i = 0; i < g_jobCount; ++i)
+        if (g_jobs[i].forLibrary)
+            running++;
+    *total = g_requestedCount;
+    *done = g_nextRequest - running;
+    LeaveCriticalSection(&g_lock);
+    if (*done < 0)
+        *done = 0;
+}
+
 void ForgetCoverArt(unsigned long titleId)
 {
     if (!g_running)

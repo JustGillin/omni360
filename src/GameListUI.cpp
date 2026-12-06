@@ -5488,13 +5488,17 @@ static void ReleaseWordPieces()
 }
 
 // A piece, `dx` pixels along from its place in the word.
+// How far the mark is drawn above its place in the middle - first setup's
+// welcome lifts it to make room under it. 0 everywhere else.
+static float g_markDy = 0.0f;
+
 static void DrawWordPiece(const WordPiece &piece, float dx, float alpha)
 {
     if (piece.texture == NULL)
         return;
     const StartupWord &w = g_word;
     const D3DCOLOR tint = ((D3DCOLOR)(alpha * 255.0f + 0.5f) << 24) | 0x00FFFFFF;
-    DrawQuad(piece.texture, w.x + (piece.at - piece.penX) * w.k + dx, w.baseline - piece.baseline * w.k,
+    DrawQuad(piece.texture, w.x + (piece.at - piece.penX) * w.k + dx, w.baseline - piece.baseline * w.k + g_markDy,
              piece.w * w.k, piece.h * w.k, tint);
 }
 
@@ -5630,11 +5634,11 @@ static void DrawStartupMark(float hold, float alpha)
     const float k = g_M.screenH / 1080.0f;
     const float glow = EaseOut(Clamp01(hold));
     if (glow > 0.0f)
-        ShadowRound(g_M.screenW * 0.5f - 1.0f, g_M.screenH * 0.5f - 1.0f, 2.0f, 2.0f, 1.0f, 360.0f * k,
+        ShadowRound(g_M.screenW * 0.5f - 1.0f, g_M.screenH * 0.5f - 1.0f + g_markDy, 2.0f, 2.0f, 1.0f, 360.0f * k,
                     WithAlpha(COL_GREEN_HI, 0.25f * glow * alpha));
 
     const float badge = IsBetaBuild() ? EaseOut(Seg(hold, 0.12f, 0.5f)) : 0.0f;
-    const float rise = (1.0f - badge) * 10.0f * k;
+    const float rise = (1.0f - badge) * 10.0f * k + g_markDy;
     for (int i = 0; i < PIECE_COUNT; ++i)
         DrawWordPiece(g_pieces[i], 0.0f, alpha);
 
@@ -19654,6 +19658,998 @@ void RenderFilesFrame(FilesPageView &view, const UiHint *hints, int hintCount)
     g_UiFont.SetBold(false);
     g_UiFont.SetScaleFactors(1.0f, 1.0f);
     g_UiFont.End();
+
+    EndFrame();
+}
+
+// ---------------------------------------------------------------------------
+// First setup
+// ---------------------------------------------------------------------------
+//
+// One frame of a first-setup step (UiSetupView, GameListUI.h). Every step is
+// drawn twice per frame from the same layout - its quads, then its text -
+// so the two can't drift apart. A new step slides in from the side it's
+// coming from and its parts rise in one after another; the welcome's mark
+// is the startup screen's, lifted to make room under it, so the startup
+// hands over to it without a seam.
+
+#define SETUP_SLIDE_MS   450.0f
+#define SETUP_RISE_MS    550.0f
+#define SETUP_RISE_STEP  70.0f
+#define SETUP_RISE_DELAY 120.0f
+#define COL_SETUP_RED    0xFFD13438
+
+static int g_setupLastStep = -1;
+static DWORD g_setupStepAt = 0;
+static int g_setupDir = 1;
+static bool g_setupWelcomed = false; // the welcome's mark has lifted once
+
+struct SetupPaint
+{
+    bool text;   // this pass draws the text; the other, the quads
+    float t;     // ms since the step appeared
+    float x, w;  // the content's left edge, slid, and its width
+    float top;   // the title's centre line
+    float bottom; // the content's foot: buttons sit on it
+};
+
+// Part k of a step coming in: how far it still has to rise, and its alpha.
+static float SetupRise(const SetupPaint &P, int k, float *dy)
+{
+    const float p = EaseOut(Clamp01((P.t - SETUP_RISE_DELAY - SETUP_RISE_STEP * k) / SETUP_RISE_MS));
+    *dy = (1.0f - p) * S(16.0f);
+    return p;
+}
+
+static void SetupSpinner(float cx, float cy, float r, float a)
+{
+    const int head = (int)((GetTickCount() % 800) / 100);
+    for (int i = 0; i < 8; ++i)
+    {
+        const float angle = i * 6.2831853f / 8.0f;
+        const int age = (head - i + 8) % 8;
+        const float alpha = 1.0f - age * 0.11f;
+        const float d = r * 0.46f;
+        FillDot(cx + sinf(angle) * r, cy - cosf(angle) * r, d, d, Faded(COL_GREEN_TEXT, alpha * a));
+    }
+}
+
+static void SetupMark(int mark, float cx, float cy, float d, float a)
+{
+    switch (mark)
+    {
+    case UI_SETUP_MARK_WAITING:
+        FillDot(cx, cy, d * 0.3f, d * 0.3f, Faded(COL_DIM, a));
+        break;
+    case UI_SETUP_MARK_BUSY:
+        SetupSpinner(cx, cy, d * 0.36f, a);
+        break;
+    case UI_SETUP_MARK_OK:
+        FillDot(cx, cy, d, d, Faded(COL_GREEN, a));
+        DrawTick(cx, cy, d, Faded(COL_ON_ACCENT, a));
+        break;
+    case UI_SETUP_MARK_BAD:
+    {
+        FillDot(cx, cy, d, d, Faded(COL_SETUP_RED, a));
+        const float e = d * 0.18f, t = d * 0.11f;
+        DrawLine(cx - e, cy - e, cx + e, cy + e, t, Faded(0xFFFFFFFF, a));
+        DrawLine(cx + e, cy - e, cx - e, cy + e, t, Faded(0xFFFFFFFF, a));
+        break;
+    }
+    case UI_SETUP_MARK_WARN:
+        FillDot(cx, cy, d, d, Faded(COL_AMBER, a));
+        DrawLine(cx, cy - d * 0.22f, cx, cy + d * 0.04f, d * 0.12f, Faded(0xFF1A1A1A, a));
+        FillDot(cx, cy + d * 0.2f, d * 0.12f, d * 0.12f, Faded(0xFF1A1A1A, a));
+        break;
+    default:
+        break;
+    }
+}
+
+// A QR code: dark modules on white, the four-module quiet zone round it,
+// whole pixels a module so a phone's camera reads it.
+static void SetupQr(float x, float y, float side, const unsigned char *qr, int n, float a)
+{
+    if (qr == NULL || n <= 0)
+        return;
+    const int quiet = 4, across = n + quiet * 2;
+    const float module = floorf(side / across);
+    const float drawn = module * across;
+    x = floorf(x + (side - drawn) * 0.5f);
+    y = floorf(y + (side - drawn) * 0.5f);
+    FillRound(x, y, drawn, drawn, R(6.0f), Faded(0xFFFFFFFF, a));
+    const D3DCOLOR dark = Faded(0xFF000000, a);
+    for (int row = 0; row < n; ++row)
+    {
+        for (int col = 0; col < n;)
+        {
+            if (!qr[row * n + col])
+            {
+                ++col;
+                continue;
+            }
+            int end = col + 1;
+            while (end < n && qr[row * n + end])
+                ++end;
+            DrawRect(x + (quiet + col) * module, y + (quiet + row) * module, (end - col) * module, module, dark);
+            col = end;
+        }
+    }
+}
+
+static float SetupButtonWidth(const char *label)
+{
+    const float w = TextWidth(label, 0.92f, true) + S(64.0f);
+    return w < S(190.0f) ? S(190.0f) : w;
+}
+
+static void SetupButton(const SetupPaint &P, float x, float y, float w, float h, const char *label, bool focused,
+                        float a)
+{
+    if (!P.text)
+    {
+        FillRound(x, y, w, h, g_M.radius, Faded(focused ? COL_GREEN : COL_BUTTON, a));
+        if (focused)
+            FocusRing(x, y, w, h, g_M.radius);
+    }
+    else
+        TextMid(x + w * 0.5f, y + h * 0.5f, 0.92f, Faded(focused ? COL_ON_ACCENT : COL_TEXT, a), label,
+                ATGFONT_CENTER_X, 0.0f, true);
+}
+
+// A row of buttons from x, along y; the focused one is buttons[focus].
+static void SetupButtons(const SetupPaint &P, const UiSetupView &v, float x, float y, int focus, int k)
+{
+    float dy;
+    const float a = SetupRise(P, k, &dy);
+    const float h = S(48.0f);
+    for (int i = 0; i < v.buttonCount; ++i)
+    {
+        const float w = SetupButtonWidth(v.buttons[i]);
+        SetupButton(P, x, y + dy, w, h, v.buttons[i], focus == i, a);
+        x += w + S(14.0f);
+    }
+}
+
+// The title and the line under it, as every step but the welcome has them.
+static void SetupHeading(const SetupPaint &P, const UiSetupView &v)
+{
+    if (!P.text)
+        return;
+    float dy;
+    float a = SetupRise(P, 0, &dy);
+    TextMid(P.x, P.top + dy, 1.75f, Faded(COL_TEXT, a), v.title, 0, P.w, true);
+    if (v.lead != NULL)
+    {
+        a = SetupRise(P, 1, &dy);
+        TextWrapped(P.x, P.top + S(30.0f) + dy, 0.9f, Faded(COL_TEXT2, a), v.lead, P.w * 0.8f,
+                    LineHeight(0.9f) * 1.15f, 2);
+    }
+}
+
+// The bar along the top: the name on the left, the steps in the middle,
+// the two background jobs on the right.
+static void SetupChrome(const UiSetupView &v, bool text, DWORD now)
+{
+    if (v.step == UI_SETUP_WELCOME)
+        return;
+    const float cy = g_M.safeY + S(14.0f);
+    const float left = g_M.safeX, right = g_M.screenW - g_M.safeX;
+
+    // The name.
+    const char *name = "Omni360";
+    const float nameW = TextWidth(name, 1.1f, true);
+    float wordEnd = left + nameW;
+    if (IsBetaBuild())
+    {
+        const float pillW = TextWidth("BETA", 0.45f, true) + S(14.0f), pillH = S(16.0f);
+        const float px = left + nameW + S(6.0f), py = cy - S(18.0f);
+        if (!text)
+            FillRound(px, py, pillW, pillH, pillH * 0.5f, COL_GREEN);
+        else
+            TextMid(px + pillW * 0.5f, py + pillH * 0.5f, 0.45f, COL_ON_ACCENT, "BETA", ATGFONT_CENTER_X, 0.0f, true);
+        wordEnd = px + pillW;
+    }
+    if (text)
+        TextMid(left, cy, 1.1f, COL_TEXT, name, 0, 0.0f, true);
+
+    // The jobs, from the right.
+    const char *chips[2] = { v.chipLibrary, v.chipNetwork };
+    const int marks[2] = { v.chipLibraryMark, v.chipNetworkMark };
+    float x = right;
+    for (int i = 0; i < 2; ++i)
+    {
+        if (chips[i] == NULL)
+            continue;
+        const float h = S(30.0f), w = S(36.0f) + TextWidth(chips[i], 0.6f, true) + S(14.0f);
+        x -= w;
+        if (!text)
+        {
+            FillRound(x, cy - h * 0.5f, w, h, h * 0.5f, 0x1CFFFFFF);
+            SetupMark(marks[i], x + S(18.0f), cy, S(16.0f), 1.0f);
+        }
+        else
+            TextMid(x + S(34.0f), cy, 0.6f, COL_TEXT2, chips[i], 0, 0.0f, true);
+        x -= S(8.0f);
+    }
+
+    // The steps, between the two.
+    int ids[6], n = 0;
+    for (int s = UI_SETUP_USE; s <= UI_SETUP_DONE; ++s)
+        if (s != UI_SETUP_SIGN_IN || v.signInStep)
+            ids[n++] = s;
+    const float gap = S(6.0f);
+    const float from = wordEnd + S(28.0f), to = x - S(20.0f);
+    float segW = (to - from - gap * (n - 1)) / n;
+    if (segW > S(86.0f))
+        segW = S(86.0f);
+    if (segW < S(20.0f))
+        return;
+    float sx = (from + to) * 0.5f - (segW * n + gap * (n - 1)) * 0.5f;
+    const float barY = cy - S(12.0f), barH = S(4.0f);
+    const float fill = EaseOut(Clamp01((float)(now - g_setupStepAt) / SETUP_SLIDE_MS));
+    for (int i = 0; i < n; ++i, sx += segW + gap)
+    {
+        const int s = ids[i];
+        const bool done = s < v.step, on = s == v.step;
+        const char *label = v.stepNames[s - UI_SETUP_USE];
+        if (!text)
+        {
+            FillRound(sx, barY, segW, barH, barH * 0.5f, COL_TRACK);
+            const float f = done ? 1.0f : on ? (g_setupDir > 0 ? fill : 1.0f) : 0.0f;
+            if (f > 0.0f)
+                FillRound(sx, barY, segW * f, barH, barH * 0.5f, COL_GREEN);
+        }
+        else if (label != NULL && TextWidth(label, 0.58f, on) <= segW + gap)
+            TextMid(sx + segW * 0.5f, cy + S(9.0f), 0.58f, on ? COL_TEXT : done ? COL_TEXT2 : COL_DIM, label,
+                    ATGFONT_CENTER_X, 0.0f, on);
+    }
+}
+
+// ---- Welcome ----------------------------------------------------------------
+
+static void SetupWelcome(const SetupPaint &P, const UiSetupView &v)
+{
+    // The first time, the mark rests where the startup left it, then lifts;
+    // coming back to it, it's up already.
+    const float t = g_setupWelcomed ? P.t + 2000.0f : P.t;
+    const float lift = EaseInOut(Clamp01((t - 250.0f) / 700.0f));
+    const float up = S(170.0f) * lift;
+    if (!P.text)
+    {
+        g_markDy = -up;
+        DrawStartupMark(1.0f, 1.0f);
+        g_markDy = 0.0f;
+    }
+    if (lift >= 1.0f)
+        g_setupWelcomed = true;
+
+    const float cx = g_M.screenW * 0.5f + (P.x - g_M.safeX);
+    const float y0 = g_M.screenH * 0.5f - up + S(104.0f);
+    float a[4], dy[4];
+    for (int k = 0; k < 4; ++k)
+    {
+        const float p = EaseOut(Clamp01((t - 800.0f - SETUP_RISE_STEP * k) / SETUP_RISE_MS));
+        a[k] = p;
+        dy[k] = (1.0f - p) * S(16.0f);
+    }
+
+    if (P.text)
+    {
+        TextMid(cx, y0 + dy[0], 1.45f, Faded(COL_TEXT, a[0]), v.title, ATGFONT_CENTER_X, 0.0f, true);
+        TextMid(cx, y0 + S(42.0f) + dy[1], 0.9f, Faded(COL_TEXT2, a[1]), v.lead, ATGFONT_CENTER_X);
+    }
+    const float bw = SetupButtonWidth(v.welcomeButton) + S(40.0f), bh = S(52.0f);
+    SetupButton(P, cx - bw * 0.5f, y0 + S(94.0f) + dy[2], bw, bh, v.welcomeButton, v.focus == 0, a[2]);
+
+    // The language, a quiet line that's still a control.
+    if (v.language != NULL)
+    {
+        const float lw = TextWidth(v.language, 0.75f) + S(28.0f), lh = S(34.0f);
+        const float lx = cx - lw * 0.5f, ly = y0 + S(176.0f) + dy[3];
+        if (!P.text)
+        {
+            if (v.focus == 1)
+            {
+                FillRound(lx, ly, lw, lh, g_M.radius, Faded(COL_SURFACE_HI, a[3]));
+                FocusRing(lx, ly, lw, lh, g_M.radius);
+            }
+        }
+        else
+            TextMid(cx, ly + lh * 0.5f, 0.75f, Faded(v.focus == 1 ? COL_TEXT : COL_TEXT2, a[3]), v.language,
+                    ATGFONT_CENTER_X);
+    }
+}
+
+// ---- Use ----------------------------------------------------------------------
+
+// An arc of a circle, from one angle to another clockwise, in degrees from
+// 12 o'clock - short round-ended strokes, which DrawRing (always from the
+// top) can't do.
+static void SetupArc(float cx, float cy, float r, float thickness, float from, float to, D3DCOLOR color)
+{
+    const int steps = 24;
+    const float k = 3.1415927f / 180.0f;
+    float px = cx + sinf(from * k) * r, py = cy - cosf(from * k) * r;
+    for (int i = 1; i <= steps; ++i)
+    {
+        const float t = (from + (to - from) * i / steps) * k;
+        const float x = cx + sinf(t) * r, y = cy - cosf(t) * r;
+        DrawLine(px, py, x, y, thickness, color);
+        px = x;
+        py = y;
+    }
+}
+
+// The cards' pictures, drawn in a 400 x 180 space fitted to the box.
+struct SetupArt
+{
+    float ox, oy, k, a;
+    float X(float x) const { return ox + x * k; }
+    float Y(float y) const { return oy + y * k; }
+    float L(float d) const { return d * k; }
+    D3DCOLOR C(D3DCOLOR c) const { return Faded(c, a); }
+};
+
+static SetupArt SetupArtFit(float x, float y, float w, float h, float a)
+{
+    SetupArt art;
+    art.k = (w / 400.0f < h / 180.0f ? w / 400.0f : h / 180.0f) * 0.9f;
+    art.ox = x + (w - 400.0f * art.k) * 0.5f;
+    art.oy = y + (h - 180.0f * art.k) * 0.5f;
+    art.a = a;
+    return art;
+}
+
+// Power on, and Omni360's Home on the TV.
+static void SetupArtDashboard(const SetupArt &d)
+{
+    const float r = d.L(28.0f);
+    FillDot(d.X(56.0f), d.Y(92.0f), r * 2.0f, r * 2.0f, d.C(0xFF141414));
+    StrokeRound(d.X(56.0f) - r, d.Y(92.0f) - r, r * 2.0f, r * 2.0f, r, d.L(3.0f), d.C(0xFF6CC96C));
+    SetupArc(d.X(56.0f), d.Y(94.0f), d.L(12.0f), d.L(3.0f), 40.0f, 320.0f, d.C(0xFF6CC96C));
+    DrawLine(d.X(56.0f), d.Y(79.0f), d.X(56.0f), d.Y(92.0f), d.L(3.0f), d.C(0xFF6CC96C));
+    for (int i = 0; i < 3; ++i)
+        DrawLine(d.X(94.0f + i * 12.0f), d.Y(92.0f), d.X(100.0f + i * 12.0f), d.Y(92.0f), d.L(3.0f), d.C(0xFF555555));
+    DrawLine(d.X(128.0f), d.Y(85.0f), d.X(136.0f), d.Y(92.0f), d.L(3.0f), d.C(0xFF777777));
+    DrawLine(d.X(136.0f), d.Y(92.0f), d.X(128.0f), d.Y(99.0f), d.L(3.0f), d.C(0xFF777777));
+
+    FillRound(d.X(150.0f), d.Y(18.0f), d.L(232.0f), d.L(140.0f), d.L(9.0f), d.C(0xFF0A0A0A));
+    StrokeRound(d.X(150.0f), d.Y(18.0f), d.L(232.0f), d.L(140.0f), d.L(9.0f), d.L(2.0f), d.C(0xFF3A3A3A));
+    FillRoundGradient(d.X(158.0f), d.Y(26.0f), d.L(216.0f), d.L(124.0f), d.L(3.0f), d.C(0xFF107C10),
+                      d.C(0xFF0A2A0A), true);
+    FillDot(d.X(172.0f), d.Y(40.0f), d.L(12.0f), d.L(12.0f), d.C(0xFF5CC12A));
+    for (int i = 0; i < 4; ++i)
+        FillDot(d.X(246.0f + i * 16.0f), d.Y(40.0f), d.L(12.0f), d.L(12.0f), d.C(0x40FFFFFF));
+    FillRound(d.X(168.0f), d.Y(76.0f), d.L(30.0f), d.L(4.0f), d.L(2.0f), d.C(0xFF6CC96C));
+    FillRound(d.X(168.0f), d.Y(84.0f), d.L(44.0f), d.L(7.0f), d.L(2.0f), d.C(0xFFFFFFFF));
+    static const D3DCOLOR kTiles[5] = { 0xFF5A5A5A, 0xFF484848, 0xFF484848, 0xFF484848, 0xFF484848 };
+    for (int i = 0; i < 5; ++i)
+    {
+        const float tx = i == 0 ? 168.0f : 172.0f + i * 36.0f, ty = i == 0 ? 102.0f : 104.0f;
+        const float tw = i == 0 ? 34.0f : 30.0f, th = i == 0 ? 38.0f : 34.0f;
+        FillRound(d.X(tx), d.Y(ty), d.L(tw), d.L(th), d.L(3.0f), d.C(kTiles[i]));
+        if (i == 0)
+            StrokeRound(d.X(tx), d.Y(ty), d.L(tw), d.L(th), d.L(3.0f), d.L(2.0f), d.C(0xFFFFFFFF));
+    }
+    FillRound(d.X(234.0f), d.Y(160.0f), d.L(64.0f), d.L(6.0f), d.L(3.0f), d.C(0xFF2A2A2A));
+}
+
+// Another dashboard's grid, with Omni360 as one of its tiles.
+static void SetupArtApp(const SetupArt &d)
+{
+    FillRound(d.X(84.0f), d.Y(18.0f), d.L(232.0f), d.L(140.0f), d.L(9.0f), d.C(0xFF0A0A0A));
+    StrokeRound(d.X(84.0f), d.Y(18.0f), d.L(232.0f), d.L(140.0f), d.L(9.0f), d.L(2.0f), d.C(0xFF3A3A3A));
+    FillRound(d.X(92.0f), d.Y(26.0f), d.L(216.0f), d.L(124.0f), d.L(3.0f), d.C(0xFF1B1D22));
+    static const float kTiles[5][2] = { { 104, 40 }, { 171, 40 }, { 104, 92 }, { 171, 92 }, { 238, 92 } };
+    for (int i = 0; i < 5; ++i)
+        FillRound(d.X(kTiles[i][0]), d.Y(kTiles[i][1]), d.L(58.0f), d.L(44.0f), d.L(3.0f), d.C(0xFF2C3038));
+    FillRound(d.X(238.0f), d.Y(40.0f), d.L(58.0f), d.L(44.0f), d.L(3.0f), d.C(0xFF107C10));
+    DrawRing(d.X(267.0f), d.Y(58.0f), d.L(9.0f), d.L(4.0f), 1.0f, d.C(0xFFFFFFFF), d.C(0xFFFFFFFF));
+    FillRound(d.X(250.0f), d.Y(72.0f), d.L(34.0f), d.L(4.0f), d.L(2.0f), d.C(0xB0FFFFFF));
+    StrokeRound(d.X(234.0f), d.Y(36.0f), d.L(66.0f), d.L(52.0f), d.L(5.0f), d.L(2.5f), d.C(0xFFFFFFFF));
+    FillRound(d.X(168.0f), d.Y(160.0f), d.L(64.0f), d.L(6.0f), d.L(3.0f), d.C(0xFF2A2A2A));
+}
+
+static void SetupUse(const SetupPaint &P, const UiSetupView &v)
+{
+    SetupHeading(P, v);
+    const float gap = S(28.0f);
+    const float cw = (P.w - gap) * 0.5f;
+    const float y = P.top + S(92.0f);
+    float ch = P.bottom - y;
+    if (ch > S(300.0f))
+        ch = S(300.0f);
+    const float artH = ch * 0.52f;
+    for (int i = 0; i < 2; ++i)
+    {
+        float dy;
+        const float a = SetupRise(P, 2 + i, &dy);
+        const bool focused = v.focus == i;
+        const float grow = focused ? 1.02f : 1.0f;
+        const float bx = P.x + i * (cw + gap), by = y + dy;
+        const float w = cw * grow, h = ch * grow;
+        const float x0 = bx - (w - cw) * 0.5f, y0 = by - (h - ch) * 0.5f;
+        const float pad = S(26.0f);
+        if (!P.text)
+        {
+            if (focused)
+                ShadowRound(x0, y0 + S(10.0f), w, h, g_M.radius, S(26.0f), Faded(COL_SHADOW, a));
+            FillRound(x0, y0, w, h, g_M.radius, Faded(focused ? COL_SURFACE_HI : COL_SURFACE, a));
+            FillRoundGradient(x0, y0, w, artH, g_M.radius, Faded(0xFF1C1C1C, a), Faded(0xFF141414, a), true);
+            const SetupArt art = SetupArtFit(x0, y0, w, artH, a);
+            if (i == 0)
+                SetupArtDashboard(art);
+            else
+                SetupArtApp(art);
+            if (v.chosen == i && v.chosenLabel != NULL)
+            {
+                const float pw = TextWidth(v.chosenLabel, 0.55f, true) + S(20.0f), ph = S(22.0f);
+                FillRound(x0 + w - pw - S(14.0f), y0 + S(14.0f), pw, ph, ph * 0.5f, Faded(COL_GREEN, a));
+            }
+            if (focused)
+                FocusRing(x0, y0, w, h, g_M.radius);
+        }
+        else
+        {
+            if (v.chosen == i && v.chosenLabel != NULL)
+            {
+                const float pw = TextWidth(v.chosenLabel, 0.55f, true) + S(20.0f), ph = S(22.0f);
+                TextMid(x0 + w - pw * 0.5f - S(14.0f), y0 + S(14.0f) + ph * 0.5f, 0.55f, Faded(COL_ON_ACCENT, a),
+                        v.chosenLabel, ATGFONT_CENTER_X, 0.0f, true);
+            }
+            const float ty = y0 + artH + S(30.0f);
+            TextMid(x0 + pad, ty, 1.25f, Faded(COL_TEXT, a), v.cardTitle[i], 0, w - pad * 2.0f, true);
+            const float lh = LineHeight(0.82f) * 1.18f;
+            const int lines = TextWrapped(x0 + pad, ty + S(20.0f), 0.82f, Faded(COL_TEXT2, a), v.cardText[i],
+                                          w - pad * 2.0f, lh, 3);
+            if (v.cardNote[i] != NULL)
+                TextWrapped(x0 + pad, ty + S(26.0f) + lh * lines, 0.72f, Faded(COL_AMBER, a), v.cardNote[i],
+                            w - pad * 2.0f, LineHeight(0.72f) * 1.15f, 2);
+        }
+    }
+}
+
+// ---- Rows: Settings, and Storage's folders --------------------------------
+
+// The rows from y, then (unless buttons is false) the buttons under them.
+// Returns where the rows end.
+static float SetupRows(const SetupPaint &P, const UiSetupView &v, float x, float y, float w, int k)
+{
+    const float rowH = S(50.0f), gap = S(6.0f);
+    for (int i = 0; i < v.rowCount; ++i)
+    {
+        const UiSetupRow &r = v.rows[i];
+        float dy;
+        const float a = SetupRise(P, k + i, &dy) * (r.disabled ? 0.55f : 1.0f);
+        const float ry = y + i * (rowH + gap) + dy, cy = ry + rowH * 0.5f;
+        const bool focused = v.focus == i;
+        const float labelW = TextWidth(r.label, 0.9f);
+        const float tagX = x + S(24.0f) + labelW + S(14.0f);
+        const float tagW = r.tag != NULL ? TextWidth(r.tag, 0.55f, true) + S(20.0f) : 0.0f;
+        if (!P.text)
+        {
+            FillRound(x, ry, w, rowH, g_M.radius, Faded(focused ? COL_SURFACE_HI : COL_SURFACE, a));
+            if (r.tag != NULL)
+                FillRound(tagX, cy - S(11.0f), tagW, S(22.0f), S(11.0f),
+                          Faded(r.warnTag ? 0x2EF0BE12 : WithAlpha(COL_GREEN, 0.28f), a));
+            if (r.value == NULL)
+                DrawCheckQuads(x + w - S(24.0f) - SettingsCheck(), cy, r.on, r.disabled);
+            else
+            {
+                // A chevron: it opens a list.
+                const float ax = x + w - S(26.0f);
+                DrawLine(ax - S(4.0f), cy - S(7.0f), ax + S(3.0f), cy, S(2.2f), Faded(COL_TEXT2, a));
+                DrawLine(ax + S(3.0f), cy, ax - S(4.0f), cy + S(7.0f), S(2.2f), Faded(COL_TEXT2, a));
+            }
+            if (focused)
+                FocusRing(x, ry, w, rowH, g_M.radius);
+        }
+        else
+        {
+            TextMid(x + S(24.0f), cy, 0.9f, Faded(COL_TEXT, a), r.label);
+            if (r.tag != NULL)
+                TextMid(tagX + tagW * 0.5f, cy, 0.55f, Faded(r.warnTag ? COL_AMBER : COL_GREEN_TEXT, a), r.tag,
+                        ATGFONT_CENTER_X, 0.0f, true);
+            if (r.value != NULL)
+            {
+                const float vw = TextWidth(r.value, 0.85f, true);
+                TextMid(x + w - S(46.0f) - vw, cy, 0.85f, Faded(COL_TEXT2, a), r.value, 0, 0.0f, true);
+            }
+        }
+    }
+    return y + v.rowCount * (rowH + gap) - gap;
+}
+
+static void SetupSettings(const SetupPaint &P, const UiSetupView &v)
+{
+    SetupHeading(P, v);
+    SetupRows(P, v, P.x, P.top + S(92.0f), P.w, 2);
+    SetupButtons(P, v, P.x, P.bottom - S(48.0f), v.focus - v.rowCount, 3 + v.rowCount);
+}
+
+// ---- Network ------------------------------------------------------------------
+
+static void SetupNetwork(const SetupPaint &P, const UiSetupView &v)
+{
+    SetupHeading(P, v);
+    const float y = P.top + S(92.0f);
+    const float bottom = P.bottom - S(48.0f) - S(22.0f);
+    const float h = bottom - y;
+    const float lw = P.w * 0.36f, gap = S(24.0f);
+    const float pad = S(24.0f);
+
+    // The speed, as a ring like the storage one, and what it means.
+    {
+        float dy;
+        const float a = SetupRise(P, 2, &dy);
+        const float px = P.x, py = y + dy;
+        float r = h * 0.27f;
+        if (r > S(78.0f))
+            r = S(78.0f);
+        const float cx = px + lw * 0.5f, cy = py + pad + r;
+        const float frac = v.speedMax > 0.0f ? Clamp01(v.speed / v.speedMax) : 0.0f;
+        const float textY = cy + r + S(30.0f);
+        if (!P.text)
+        {
+            FillRound(px, py, lw, h, g_M.radius, Faded(COL_SURFACE, a));
+            // Nothing measured yet: the track alone, no sliver of green.
+            DrawRing(cx, cy, r, S(13.0f), frac > 0.002f ? frac : 0.002f,
+                     Faded(frac > 0.002f ? COL_GREEN_HI : COL_TRACK, a), Faded(COL_TRACK, a));
+            FillDot(px + pad + S(6.0f), textY, S(12.0f), S(12.0f),
+                    Faded(!v.connected ? COL_SETUP_RED : v.wireless ? COL_AMBER : COL_GREEN_HI, a));
+        }
+        else
+        {
+            if (v.speedText != NULL)
+                TextMid(cx, cy - S(6.0f), 2.1f, Faded(COL_TEXT, a), v.speedText, ATGFONT_CENTER_X, 0.0f, true);
+            if (v.speedUnit != NULL)
+                TextMid(cx, cy + S(26.0f), 0.55f, Faded(COL_TEXT2, a), v.speedUnit, ATGFONT_CENTER_X, r * 1.6f);
+            if (v.connection != NULL)
+                TextMid(px + pad + S(20.0f), textY, 0.85f, Faded(COL_TEXT, a), v.connection, 0, 0.0f, true);
+            const float lh = LineHeight(0.7f) * 1.15f;
+            int lines = 0;
+            if (v.expect != NULL)
+                lines = TextWrapped(px + pad, textY + S(22.0f), 0.7f, Faded(COL_TEXT2, a), v.expect, lw - pad * 2.0f,
+                                    lh, 4);
+            if (v.tip != NULL)
+                TextWrapped(px + pad, textY + S(30.0f) + lh * lines, 0.68f, Faded(COL_AMBER, a), v.tip,
+                            lw - pad * 2.0f, LineHeight(0.68f) * 1.15f, 3);
+        }
+    }
+
+    // The services.
+    {
+        float dy;
+        const float a = SetupRise(P, 3, &dy);
+        const float px = P.x + lw + gap, pw = P.w - lw - gap, py = y + dy;
+        const int n = v.checkCount > 0 ? v.checkCount : 1;
+        const float rh = h / n;
+        if (!P.text)
+            FillRound(px, py, pw, h, g_M.radius, Faded(COL_SURFACE, a));
+        for (int i = 0; i < v.checkCount; ++i)
+        {
+            const UiSetupCheck &c = v.checks[i];
+            const float cy = py + rh * (i + 0.5f);
+            const float ra = a * (c.mark == UI_SETUP_MARK_WAITING ? 0.55f : 1.0f);
+            if (!P.text)
+            {
+                if (i > 0)
+                    DrawRect(px + S(16.0f), py + rh * i, pw - S(32.0f), S(1.0f), Faded(COL_DIVIDER, a));
+                SetupMark(c.mark, px + S(32.0f), cy, S(22.0f), ra);
+            }
+            else
+            {
+                TextMid(px + S(58.0f), cy - S(9.0f), 0.82f, Faded(COL_TEXT, ra), c.name, 0, 0.0f, true);
+                TextMid(px + S(58.0f), cy + S(11.0f), 0.62f, Faded(COL_TEXT2, ra), c.what, 0, pw * 0.5f);
+                if (c.status != NULL)
+                {
+                    const D3DCOLOR col = c.mark == UI_SETUP_MARK_OK     ? COL_GREEN_TEXT
+                                         : c.mark == UI_SETUP_MARK_BAD  ? COL_ERROR
+                                         : c.mark == UI_SETUP_MARK_WARN ? COL_AMBER
+                                                                        : COL_TEXT2;
+                    const float sw = TextWidth(c.status, 0.7f, true);
+                    TextMid(px + pw - S(22.0f) - sw, c.why != NULL ? cy - S(8.0f) : cy, 0.7f, Faded(col, ra),
+                            c.status, 0, 0.0f, true);
+                    if (c.why != NULL)
+                    {
+                        const float ww = TextWidth(c.why, 0.55f);
+                        TextMid(px + pw - S(22.0f) - ww, cy + S(11.0f), 0.55f, Faded(COL_TEXT2, ra), c.why);
+                    }
+                }
+            }
+        }
+    }
+    SetupButtons(P, v, P.x, P.bottom - S(48.0f), v.focus, 4);
+}
+
+// ---- Storage ------------------------------------------------------------------
+
+static void SetupStorage(const SetupPaint &P, const UiSetupView &v, DWORD now)
+{
+    SetupHeading(P, v);
+    const float y = P.top + S(92.0f);
+    if (v.driveCount == 0)
+    {
+        float dy;
+        const float a = SetupRise(P, 2, &dy);
+        const float w = P.w * 0.75f, h = S(130.0f);
+        if (!P.text)
+        {
+            FillRound(P.x, y + dy, w, h, g_M.radius, Faded(COL_SURFACE, a));
+            SetupMark(UI_SETUP_MARK_WARN, P.x + S(48.0f), y + dy + S(44.0f), S(40.0f), a);
+        }
+        else
+        {
+            TextMid(P.x + S(88.0f), y + dy + S(38.0f), 1.1f, Faded(COL_TEXT, a), v.noDrivesTitle, 0, 0.0f, true);
+            TextWrapped(P.x + S(88.0f), y + dy + S(56.0f), 0.8f, Faded(COL_TEXT2, a), v.noDrivesText,
+                        w - S(112.0f), LineHeight(0.8f) * 1.15f, 3);
+        }
+        SetupButtons(P, v, P.x, P.bottom - S(48.0f), v.focus, 3);
+        return;
+    }
+
+    const float coversW = P.w * 0.44f, gap = S(28.0f);
+    const float lw = P.w - coversW - gap;
+
+    // The drives, two to a row.
+    float dy;
+    float a = SetupRise(P, 2, &dy);
+    const float cardH = S(78.0f), cardGap = S(12.0f);
+    const float cardW = (lw - cardGap) * 0.5f;
+    for (int i = 0; i < v.driveCount; ++i)
+    {
+        const UiSetupDrive &d = v.drives[i];
+        const float cx = P.x + (i % 2) * (cardW + cardGap), cy = y + (i / 2) * (cardH + cardGap) + dy;
+        const float ringR = S(25.0f), ringX = cx + S(18.0f) + ringR, mid = cy + cardH * 0.5f;
+        const float tx = ringX + ringR + S(16.0f), tw = cx + cardW - tx - S(12.0f);
+        if (!P.text)
+        {
+            FillRound(cx, cy, cardW, cardH, g_M.radius, Faded(COL_SURFACE, a));
+            if (d.used >= 0.0f)
+                DrawRing(ringX, mid, ringR, S(7.0f), d.used > 0.002f ? d.used : 0.002f, Faded(COL_GREEN, a),
+                         Faded(COL_TRACK, a));
+            if (d.scanning)
+            {
+                // A sheen crossing it while it's read.
+                const float p = (float)(now % 1200) / 1200.0f;
+                const float sw = cardW * 0.4f, sx = cx - sw + (cardW + sw) * p;
+                SetClip(cx, cy, cardW, cardH);
+                FillRoundGradient(sx, cy, sw * 0.5f, cardH, 0.0f, 0x00FFFFFF, Faded(0x12FFFFFF, a), false);
+                FillRoundGradient(sx + sw * 0.5f, cy, sw * 0.5f, cardH, 0.0f, Faded(0x12FFFFFF, a), 0x00FFFFFF,
+                                  false);
+                ClearClip();
+            }
+        }
+        else
+        {
+            if (d.used >= 0.0f)
+            {
+                char pct[8];
+                _snprintf(pct, sizeof(pct), "%d%%", (int)(d.used * 100.0f + 0.5f));
+                pct[sizeof(pct) - 1] = '\0';
+                TextMid(ringX, mid, 0.5f, Faded(COL_TEXT, a), pct, ATGFONT_CENTER_X, 0.0f, true);
+            }
+            TextMid(tx, mid - S(20.0f), 0.9f, Faded(COL_TEXT, a), d.name, 0, tw, true);
+            TextMid(tx, mid + S(1.0f), 0.6f, Faded(COL_TEXT2, a), d.detail, ATGFONT_TRUNCATED, tw);
+            if (d.count != NULL)
+                TextMid(tx, mid + S(20.0f), 0.64f, Faded(COL_GREEN_TEXT, a), d.count, ATGFONT_TRUNCATED, tw, true);
+        }
+    }
+    const int cardRows = (v.driveCount + 1) / 2;
+    float ry = y + cardRows * (cardH + cardGap) + S(10.0f);
+
+    // Where new things go.
+    a = SetupRise(P, 3, &dy);
+    if (P.text && v.rowsHeading != NULL)
+        TextMid(P.x, ry + S(10.0f) + dy, 0.66f, Faded(COL_TEXT2, a), v.rowsHeading, 0, 0.0f, true);
+    const float rowsEnd = SetupRows(P, v, P.x, ry + S(26.0f), lw, 4);
+    if (P.text && v.rowsNote != NULL)
+    {
+        a = SetupRise(P, 6, &dy);
+        TextWrapped(P.x + S(2.0f), rowsEnd + S(10.0f) + dy, 0.62f, Faded(COL_TEXT2, a), v.rowsNote, lw,
+                    LineHeight(0.62f) * 1.15f, 2);
+    }
+
+    // The covers, as they come.
+    a = SetupRise(P, 3, &dy);
+    {
+        const float px = P.x + lw + gap, py = y + dy, pad = S(18.0f);
+        const int cols = 8, rows = 3;
+        const float tg = S(8.0f);
+        const float tile = (coversW - pad * 2.0f - tg * (cols - 1)) / cols;
+        const float gridY = py + S(46.0f);
+        const float barY = gridY + rows * (tile + tg) + S(6.0f);
+        const float ph = barY - py + S(48.0f);
+        if (!P.text)
+        {
+            FillRound(px, py, coversW, ph, g_M.radius, Faded(COL_SURFACE, a));
+            for (int i = 0; i < cols * rows; ++i)
+            {
+                const float tx = px + pad + (i % cols) * (tile + tg), ty = gridY + (i / cols) * (tile + tg);
+                D3DTexture *t = i < v.coverCount ? BoxArtFor(v.coverIds[i]) : NULL;
+                FillRound(tx, ty, tile, tile, R(4.0f), Faded(COL_SURFACE_HI, a));
+                if (t != NULL)
+                {
+                    const D3DCOLOR tint = Faded(0xFFFFFFFF, ArtFade(t) * a);
+                    TextureRound(t, tx, ty, tile, tile, R(4.0f), 0.0f, 0.0f, 1.0f, 1.0f, tint, tint);
+                }
+            }
+            FillRound(px + pad, barY, coversW - pad * 2.0f, S(4.0f), S(2.0f), Faded(COL_TRACK, a));
+            if (v.coversProgress > 0.0f)
+                FillRound(px + pad, barY, (coversW - pad * 2.0f) * Clamp01(v.coversProgress), S(4.0f), S(2.0f),
+                          Faded(COL_GREEN_HI, a));
+        }
+        else
+        {
+            TextMid(px + pad, py + S(24.0f), 0.85f, Faded(COL_TEXT, a), v.coversHeading, 0, 0.0f, true);
+            if (v.coversCount != NULL)
+            {
+                const float cw = TextWidth(v.coversCount, 0.7f);
+                TextMid(px + coversW - pad - cw, py + S(24.0f), 0.7f, Faded(COL_TEXT2, a), v.coversCount);
+            }
+            if (v.coversFoot != NULL)
+                TextWrapped(px + pad, barY + S(14.0f), 0.6f, Faded(COL_TEXT2, a), v.coversFoot, coversW - pad * 2.0f,
+                            LineHeight(0.6f) * 1.15f, 2);
+        }
+    }
+    SetupButtons(P, v, P.x, P.bottom - S(48.0f), v.focus - v.rowCount, 7);
+}
+
+// ---- Sign in --------------------------------------------------------------------
+
+static void SetupSignIn(const SetupPaint &P, const UiSetupView &v)
+{
+    SetupHeading(P, v);
+    const float y = P.top + S(100.0f);
+    float side = P.bottom - y - S(40.0f);
+    if (side > S(250.0f))
+        side = S(250.0f);
+    float dy;
+    float a = SetupRise(P, 2, &dy);
+    const float pad = S(18.0f);
+    if (!P.text)
+    {
+        FillRound(P.x, y + dy, side + pad * 2.0f, side + pad * 2.0f + S(30.0f), g_M.radius, Faded(COL_SURFACE, a));
+        SetupQr(P.x + pad, y + dy + pad, side, v.qr, v.qrSize, a);
+    }
+    else if (v.qrCaption != NULL)
+        TextMid(P.x + pad + side * 0.5f, y + dy + pad + side + S(20.0f), 0.6f, Faded(COL_TEXT2, a), v.qrCaption,
+                ATGFONT_CENTER_X, side + pad);
+
+    const float cx = P.x + side + pad * 2.0f + S(44.0f), cw = P.x + P.w - cx;
+    a = SetupRise(P, 3, &dy);
+    if (v.signedInText != NULL)
+    {
+        const float my = y + S(60.0f) + dy;
+        if (!P.text)
+            SetupMark(UI_SETUP_MARK_OK, cx + S(24.0f), my, S(48.0f), a);
+        else
+            TextMid(cx + S(64.0f), my, 1.2f, Faded(COL_TEXT, a), v.signedInText, 0, cw - S(64.0f), true);
+        return;
+    }
+    if (P.text)
+    {
+        TextMid(cx, y + S(14.0f) + dy, 1.2f, Faded(COL_TEXT, a), v.signHeading, 0, cw, true);
+        TextWrapped(cx, y + S(36.0f) + dy, 0.85f, Faded(COL_TEXT2, a), v.signText, cw * 0.85f,
+                    LineHeight(0.85f) * 1.18f, 3);
+    }
+    a = SetupRise(P, 4, &dy);
+    float by = y + S(118.0f) + dy;
+    for (int i = 0; i < v.buttonCount; ++i)
+    {
+        const float w = SetupButtonWidth(v.buttons[i]);
+        SetupButton(P, cx, by, w, S(48.0f), v.buttons[i], v.focus == i, a);
+        by += S(48.0f) + S(12.0f);
+    }
+    if (v.waiting != NULL)
+    {
+        if (!P.text)
+            SetupSpinner(cx + S(10.0f), by + S(14.0f), S(7.0f), a);
+        else
+            TextMid(cx + S(28.0f), by + S(14.0f), 0.7f, Faded(COL_TEXT2, a), v.waiting);
+    }
+}
+
+// ---- Done ---------------------------------------------------------------------
+
+static void SetupDone(const SetupPaint &P, const UiSetupView &v, DWORD now)
+{
+    SetupHeading(P, v);
+    float dy;
+    float a = SetupRise(P, 1, &dy);
+
+    // What was set up, as pills under the title.
+    {
+        float x = P.x;
+        const float py = P.top + S(32.0f) + dy, ph = S(28.0f);
+        for (int i = 0; i < v.summaryCount; ++i)
+        {
+            const float w = TextWidth(v.summary[i], 0.62f, true) + S(24.0f);
+            if (!P.text)
+                FillRound(x, py, w, ph, ph * 0.5f, Faded(0x1CFFFFFF, a));
+            else
+                TextMid(x + w * 0.5f, py + ph * 0.5f, 0.62f, Faded(COL_TEXT2, a), v.summary[i], ATGFONT_CENTER_X,
+                        0.0f, true);
+            x += w + S(8.0f);
+        }
+    }
+
+    const float y = P.top + S(92.0f);
+    const float mw = P.w * 0.5f;
+    float mh = mw * 9.0f / 16.0f;
+    if (mh > P.bottom - y)
+        mh = P.bottom - y;
+
+    // A little Home, pointing at where things are.
+    a = SetupRise(P, 2, &dy);
+    {
+        const float mx = P.x, my = y + dy;
+        const float navD = S(26.0f), navGap = S(8.0f);
+        const float navW = navD * 4.0f + navGap * 3.0f;
+        const float navX = mx + (mw - navW) * 0.5f, navY = my + S(16.0f);
+        const float tilesY = my + mh - S(18.0f);
+        const int tiles = v.coverCount < 6 ? (v.coverCount > 0 ? v.coverCount : 6) : 6;
+        const float tg = S(8.0f), tile = (mw - S(40.0f) - tg * 5.0f) / 6.0f;
+        const float pulse = 0.5f + 0.5f * sinf((float)(now % 2000) / 2000.0f * 6.2831853f);
+        const float startW = TextWidth(v.calloutStart != NULL ? v.calloutStart : "", 0.55f, true) + S(64.0f);
+        const float startX = mx + mw - startW - S(18.0f), startY = my + mh * 0.38f;
+        const float pagesW = TextWidth(v.calloutPages != NULL ? v.calloutPages : "", 0.55f, true) + S(24.0f);
+        const float pagesX = mx + (mw - pagesW) * 0.5f, pagesY = navY + navD + S(10.0f);
+        if (!P.text)
+        {
+            FillRoundGradient(mx, my, mw, mh, g_M.radius, Faded(0xFF107C10, a), Faded(0xFF0A2A0A, a), true);
+            FillRoundGradient(mx, my + mh * 0.45f, mw, mh * 0.55f, g_M.radius, 0x00000000, Faded(0xA0000000, a), true);
+            FillDot(mx + S(28.0f), navY + navD * 0.5f, navD, navD, Faded(0xFF5CC12A, a));
+            for (int i = 0; i < 4; ++i)
+                FillDot(navX + navD * 0.5f + i * (navD + navGap), navY + navD * 0.5f, navD, navD, Faded(0x30FFFFFF, a));
+            StrokeRound(navX - S(5.0f), navY - S(5.0f), navW + S(10.0f), navD + S(10.0f), (navD + S(10.0f)) * 0.5f,
+                        S(2.5f), Faded(WithAlpha(COL_GREEN_TEXT, pulse), a));
+            for (int i = 0; i < tiles; ++i)
+            {
+                const float tx = mx + S(20.0f) + i * (tile + tg), ty = tilesY - tile;
+                D3DTexture *t = i < v.coverCount ? BoxArtFor(v.coverIds[i]) : NULL;
+                if (t != NULL)
+                {
+                    const D3DCOLOR tint = Faded(0xFFFFFFFF, ArtFade(t) * a);
+                    TextureRound(t, tx, ty, tile, tile, R(3.0f), 0.0f, 0.0f, 1.0f, 1.0f, tint, tint);
+                }
+                else
+                    FillRound(tx, ty, tile, tile, R(3.0f), Faded(0x30FFFFFF, a));
+                if (i == 0)
+                    StrokeRound(tx - S(2.0f), ty - S(2.0f), tile + S(4.0f), tile + S(4.0f), R(4.0f), S(2.0f),
+                                Faded(0xFFFFFFFF, a));
+            }
+            if (v.calloutPages != NULL)
+                FillRound(pagesX, pagesY, pagesW, S(26.0f), S(13.0f), Faded(0xE60E0E0E, a));
+            if (v.calloutStart != NULL)
+            {
+                FillRound(startX, startY, startW, S(30.0f), S(15.0f), Faded(0xE60E0E0E, a));
+                StrokeRound(startX, startY, startW, S(30.0f), S(15.0f), S(1.5f),
+                            Faded(WithAlpha(COL_GREEN_TEXT, 0.4f + 0.6f * pulse), a));
+                DrawButtonSprite(BUTTON_SPRITE_START, startX + S(8.0f), startY + S(15.0f), 0.8f, a);
+            }
+        }
+        else
+        {
+            if (v.calloutPages != NULL)
+                TextMid(pagesX + pagesW * 0.5f, pagesY + S(13.0f), 0.55f, Faded(COL_ON_IMAGE, a), v.calloutPages,
+                        ATGFONT_CENTER_X, 0.0f, true);
+            if (v.calloutStart != NULL)
+                TextMid(startX + S(52.0f), startY + S(15.0f), 0.55f, Faded(COL_ON_IMAGE, a), v.calloutStart, 0, 0.0f,
+                        true);
+        }
+    }
+
+    // The tips, and Go to Home.
+    const float tx = P.x + mw + S(32.0f), tw = P.x + P.w - tx;
+    const float tipH = S(62.0f), tipGap = S(10.0f);
+    for (int i = 0; i < v.tipCount; ++i)
+    {
+        const UiSetupTip &tip = v.tips[i];
+        a = SetupRise(P, 3 + i, &dy);
+        const float ty = y + i * (tipH + tipGap) + dy, cy = ty + tipH * 0.5f;
+        const float textX = tx + S(84.0f);
+        if (!P.text)
+        {
+            FillRound(tx, ty, tw, tipH, g_M.radius, Faded(COL_SURFACE, a));
+            const float iconX = tx + S(40.0f); // every tip's icon centred here
+            if (tip.button >= 0)
+            {
+                const int sprite = SpriteForButton((UiButton)tip.button);
+                const float w = (float)kButtonSprites[g_buttonStyle][sprite & SPRITE_ID_MASK].boxW * HintSpriteScale();
+                DrawButtonSprite(sprite, iconX - w * 0.5f, cy, 1.0f, a);
+            }
+            else if (tip.button == UI_SETUP_GUIDE_GLYPH)
+            {
+                // The Guide button: grey, with its ring of light lit for
+                // player one - the top-left quarter, 9 to 12 o'clock.
+                const float d = HintBadgeHeight();
+                const float ringR = d * 0.5f + S(3.5f), ringT = S(3.0f);
+                FillDot(iconX, cy, d, d, Faded(0xFF6A6A6A, a));
+                SetupArc(iconX, cy, ringR, ringT, 0.0f, 360.0f, Faded(0xFF3A3A3A, a));
+                SetupArc(iconX, cy, ringR, ringT, 270.0f, 360.0f, Faded(0xFF6CC96C, a));
+            }
+            else
+            {
+                const float q = tipH - S(10.0f);
+                SetupQr(iconX - q * 0.5f, ty + S(5.0f), q, v.helpQr, v.helpQrSize, a);
+            }
+        }
+        else
+        {
+            TextMid(textX, cy - S(10.0f), 0.8f, Faded(COL_TEXT, a), tip.heading, 0, tw - S(96.0f), true);
+            TextMid(textX, cy + S(11.0f), 0.62f, Faded(COL_TEXT2, a), tip.text, ATGFONT_TRUNCATED, tw - S(96.0f));
+        }
+    }
+    a = SetupRise(P, 3 + v.tipCount, &dy);
+    const float by = y + v.tipCount * (tipH + tipGap) + S(8.0f) + dy;
+    for (int i = 0; i < v.buttonCount; ++i)
+        SetupButton(P, tx, by, SetupButtonWidth(v.buttons[i]), S(48.0f), v.buttons[i], v.focus == i, a);
+}
+
+// ---- The frame ------------------------------------------------------------------
+
+static void SetupStepPass(const SetupPaint &P, const UiSetupView &v, DWORD now)
+{
+    switch (v.step)
+    {
+    case UI_SETUP_WELCOME:  SetupWelcome(P, v); break;
+    case UI_SETUP_USE:      SetupUse(P, v); break;
+    case UI_SETUP_SETTINGS: SetupSettings(P, v); break;
+    case UI_SETUP_NETWORK:  SetupNetwork(P, v); break;
+    case UI_SETUP_STORAGE:  SetupStorage(P, v, now); break;
+    case UI_SETUP_SIGN_IN:  SetupSignIn(P, v); break;
+    case UI_SETUP_DONE:     SetupDone(P, v, now); break;
+    default: break;
+    }
+}
+
+void RenderSetupFrame(const UiSetupView &view, const UiHint *hints, int hintCount)
+{
+    if (!g_Initialized)
+        return;
+    const DWORD now = GetTickCount();
+    if (view.step != g_setupLastStep)
+    {
+        g_setupLastStep = view.step;
+        g_setupStepAt = now;
+        g_setupDir = view.dir < 0 ? -1 : 1;
+    }
+
+    BeginFrame(); // not a page: no fade in over the startup's hand-over
+    ButtonHint footer[MAX_FOOTER_HINTS];
+    const int footerCount = LayoutFooter(hints, hintCount, footer);
+
+    SetupPaint P;
+    P.t = (float)(now - g_setupStepAt);
+    const float slide = g_setupDir * S(80.0f) * (1.0f - EaseOut(Clamp01(P.t / SETUP_SLIDE_MS)));
+    P.x = g_M.safeX + slide;
+    P.w = g_M.screenW - g_M.safeX * 2.0f;
+    P.top = g_M.safeY + S(78.0f);
+    P.bottom = g_M.footerY - S(40.0f);
+
+    // Quads.
+    P.text = false;
+    ClearClip();
+    if (view.step == UI_SETUP_WELCOME)
+        DrawStartupBackground(1.0f);
+    else
+        DrawBackground();
+    SetupChrome(view, false, now);
+    SetupStepPass(P, view, now);
+
+    // Text.
+    P.text = true;
+    TextBegin();
+    SetupChrome(view, true, now);
+    SetupStepPass(P, view, now);
+    if (view.help != NULL)
+    {
+        const float right = footerCount > 0 ? footer[0].badgeX - S(28.0f) : g_M.screenW - g_M.safeX;
+        TextMid(g_M.safeX, g_M.footerY, 0.72f, COL_TEXT2, view.help, ATGFONT_TRUNCATED, right - g_M.safeX);
+    }
+    TextEnd();
 
     EndFrame();
 }

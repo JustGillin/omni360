@@ -200,6 +200,16 @@ static void QuietPrint(const char *format, ...)
 {
 }
 
+static void EnsureLock()
+{
+    static bool initialized = false;
+    if (!initialized)
+    {
+        InitializeCriticalSection(&g_lock);
+        initialized = true;
+    }
+}
+
 static void SetPhase(const char *phase)
 {
     EnterCriticalSection(&g_lock);
@@ -226,6 +236,8 @@ static unsigned long long SlotTotal(int slots)
 
 // The transfers are running: waits for every slot's first byte (or
 // WARMUP_MAX_MS), then times MEASURE_MS. Returns MB/s, or -1 if nothing came.
+static DWORD g_measureMs = MEASURE_MS; // first setup's check measures for less
+
 static double Measure(int slots)
 {
     const DWORD start = GetTickCount();
@@ -243,7 +255,7 @@ static double Measure(int slots)
     const unsigned long long base = SlotTotal(slots);
     unsigned long long lastBytes = base;
     DWORD lastAt = from;
-    while (GetTickCount() - from < MEASURE_MS && !Cancelled())
+    while (GetTickCount() - from < g_measureMs && !Cancelled())
     {
         Sleep(500);
         const DWORD now = GetTickCount();
@@ -721,6 +733,7 @@ static void TestDecrypt(double *outChacha, double *outGcm)
 // ---------------------------------------------------------------------------
 
 static std::string g_archiveUrl; // the storage server's, the redirect followed once
+static const char *g_archiveTestUrl = ARCHIVE_TEST_URL; // what's asked for: first setup's, without keys, is public
 
 // httpRequestHTTPS's progress has no context, so one function per slot.
 static bool SlotProgress(int slot, unsigned long long done)
@@ -800,12 +813,12 @@ static bool ResolveArchiveUrl()
     char headers[256];
     _snprintf(headers, sizeof(headers), "%sRange: bytes=0-0\r\n", g_auth);
     headers[sizeof(headers) - 1] = '\0';
-    const int status = httpRequestHTTPS(ARCHIVE_TEST_URL, HTTP_GET, NULL, headers, "", redirect, &len, false,
+    const int status = httpRequestHTTPS(g_archiveTestUrl, HTTP_GET, NULL, headers, "", redirect, &len, false,
                                         NULL, 0, QuietPrint);
     if (status == 302 && redirect[0] != '\0')
         g_archiveUrl = redirect;
     else if (status == 206 || status == 200)
-        g_archiveUrl = ARCHIVE_TEST_URL;
+        g_archiveUrl = g_archiveTestUrl;
     else
     {
         dprintf("[speedtest] archive.org answered HTTP %d\n", status);
@@ -1266,12 +1279,7 @@ void RunSpeedTestUI(const char *authHeader, const char *scratchPath)
 
 static void RunSpeedTestHeld(const char *authHeader, const char *scratchPath)
 {
-    static bool initialized = false;
-    if (!initialized)
-    {
-        InitializeCriticalSection(&g_lock);
-        initialized = true;
-    }
+    EnsureLock();
 
     // A test stopped moments ago may still be closing its connections, and
     // shares everything below: wait for it first (seconds at most), or B
@@ -1478,4 +1486,202 @@ static void RunSpeedTestHeld(const char *authHeader, const char *scratchPath)
         rowNotes[i] = notes[i];
     ShowAlertListExUI(Tr(STR_SPEED_TEST), verdict.c_str(), labels, rowNotes, rows, 1, NULL, kinds, false,
                       Tr(STR_THE_DETAILS_ARE_IN_DEBUGINFO), 9);
+}
+
+// ---------------------------------------------------------------------------
+// First setup's network check
+// ---------------------------------------------------------------------------
+//
+// The same probes as the speed test's first part, grouped into the rows
+// first setup shows, then archive.org on two connections - as downloads
+// connect - for a few seconds. Without keys it asks for a public file, which
+// the same storage servers hand out. The clock is first: a wrong date fails
+// every HTTPS probe after it, so a clock found off is set before they run.
+
+#define SETUP_MEASURE_MS 6000
+#define SETUP_CLOCK_SLACK_S 120 // off by more than this is set
+// Only with keys. Public files were tried for a console without them (an
+// Ubuntu ISO, then a 3.5 GB file on a US storage server): 0.46 MB/s on two
+// connections, where the same console and line got about 9 MB/s from a
+// game's item signed in, and the PC 2.8 MB/s on one connection to the public
+// file (2026-12-05). A number that far off is worse than none, so without
+// keys first setup measures after its sign-in instead.
+
+// Which of kServices' hosts each row stands for.
+static const char *const kSetupHosts[SETUP_SVC_COUNT][5] = {
+    { "pool.ntp.org", NULL },
+    { "archive.org", "s3.us.archive.org", NULL },
+    { "api.github.com", "raw.githubusercontent.com", "github.com", NULL },
+    { "catalog.xboxlive.com", "image.xboxlive.com", "download.xbox.com", "www.xbox.com", NULL },
+    { "xboxunity.net", NULL },
+    { "images.launchbox-app.com", NULL },
+};
+
+static SetupNetStatus g_net;     // under g_lock
+static HANDLE g_netWorker = NULL;
+static std::string g_netAuth;
+
+static void SetNetRow(int row, int state)
+{
+    EnterCriticalSection(&g_lock);
+    g_net.service[row] = state;
+    LeaveCriticalSection(&g_lock);
+}
+
+static DWORD WINAPI SetupNetEntry(LPVOID)
+{
+    PcHelperSetThreadBypass(true); // the console's own line, not the helper's
+    const DWORD link = XNetGetEthernetLinkStatus();
+    EnterCriticalSection(&g_lock);
+    g_net.linkUp = (link & XNET_ETHERNET_LINK_ACTIVE) != 0;
+    g_net.wireless = (link & XNET_ETHERNET_LINK_WIRELESS) != 0;
+    LeaveCriticalSection(&g_lock);
+    dprintf("[setup] network: %s\n", !(link & XNET_ETHERNET_LINK_ACTIVE) ? "no link"
+                                     : (link & XNET_ETHERNET_LINK_WIRELESS) ? "wireless" : "wired");
+
+    memset(&g_setup, 0, sizeof(g_setup));
+    const bool up = (link & XNET_ETHERNET_LINK_ACTIVE) && NetUp();
+    XboxTLS_SetThreadIoTimeout(ARCHIVE_IO_TIMEOUT_MS);
+    for (int row = 0; row < SETUP_SVC_COUNT && !Cancelled(); ++row)
+    {
+        SetNetRow(row, SETUP_SVC_CHECKING);
+        bool blocked = false, failed = false;
+        for (int h = 0; h < 5 && kSetupHosts[row][h] != NULL && !Cancelled(); ++h)
+        {
+            size_t i = 0;
+            while (i < SERVICE_COUNT && strcmp(kServices[i].host, kSetupHosts[row][h]) != 0)
+                ++i;
+            if (i == SERVICE_COUNT)
+                continue;
+            int status = 0;
+            const ProbeResult r = up ? ProbeService(kServices[i], &status) : PROBE_COULDNT_CONNECT;
+            dprintf("[setup] %s: %s\n", kServices[i].host, ProbeName(r));
+            if (r == PROBE_NAME_NOT_FOUND)
+                blocked = true;
+            else if (r != PROBE_CONNECTED)
+                failed = true;
+        }
+        if (row == SETUP_SVC_CLOCK)
+        {
+            int clock = SETUP_CLOCK_UNKNOWN;
+            if (g_setup.clockChecked)
+            {
+                const long long off = g_setup.clockOffset < 0 ? -g_setup.clockOffset : g_setup.clockOffset;
+                if (off <= SETUP_CLOCK_SLACK_S)
+                    clock = SETUP_CLOCK_RIGHT;
+                else
+                {
+                    long long offset = 0;
+                    const ClockSyncResult set = SyncClock(&offset);
+                    clock = (set == CLOCK_SYNC_SET || set == CLOCK_SYNC_ALREADY_RIGHT) ? SETUP_CLOCK_SET
+                                                                                      : SETUP_CLOCK_WRONG;
+                    dprintf("[setup] clock was off by %lld s: %s\n", g_setup.clockOffset,
+                            clock == SETUP_CLOCK_SET ? "set" : "couldn't set it");
+                }
+            }
+            EnterCriticalSection(&g_lock);
+            g_net.clock = clock;
+            LeaveCriticalSection(&g_lock);
+            failed = clock == SETUP_CLOCK_UNKNOWN || clock == SETUP_CLOCK_WRONG;
+            blocked = false;
+        }
+        SetNetRow(row, blocked ? SETUP_SVC_BLOCKED : failed ? SETUP_SVC_FAILED : SETUP_SVC_OK);
+    }
+    if (up)
+        NetDown();
+
+    // The speed: archive.org answered, and there's a drive for the data.
+    double rate = -1.0;
+    EnterCriticalSection(&g_lock);
+    const bool archiveOk = g_net.service[SETUP_SVC_ARCHIVE] == SETUP_SVC_OK;
+    LeaveCriticalSection(&g_lock);
+    if (!Cancelled() && archiveOk && g_scratchDrive[0] != '\0' && !g_netAuth.empty())
+    {
+        g_auth = g_netAuth.c_str();
+        g_archiveTestUrl = ARCHIVE_TEST_URL;
+        if (ResolveArchiveUrl())
+        {
+            EnterCriticalSection(&g_lock);
+            g_net.measuring = true;
+            g_live = 0.0;
+            LeaveCriticalSection(&g_lock);
+            g_measureMs = SETUP_MEASURE_MS;
+            unsigned short suite = 0;
+            rate = TestArchive(2, XBOXTLS_SUITES_DEFAULT, &suite);
+            g_measureMs = MEASURE_MS;
+            dprintf("[setup] archive.org: %.2f MB/s on 2 connections\n", rate);
+        }
+        g_archiveTestUrl = ARCHIVE_TEST_URL;
+    }
+
+    EnterCriticalSection(&g_lock);
+    g_net.measuring = false;
+    g_net.speedMBps = rate;
+    g_net.done = true;
+    LeaveCriticalSection(&g_lock);
+    return 0;
+}
+
+bool StartSetupNetCheck(const char *authHeader, const char *scratchPath)
+{
+    EnsureLock();
+    if (g_netWorker != NULL)
+    {
+        if (WaitForSingleObject(g_netWorker, 0) == WAIT_TIMEOUT)
+            return true; // still going: that one counts
+        CloseHandle(g_netWorker);
+        g_netWorker = NULL;
+    }
+    if (g_stoppingWorker != NULL)
+        return false; // a speed test still closing - not during first setup
+
+    EnterCriticalSection(&g_lock);
+    memset(&g_net, 0, sizeof(g_net));
+    g_net.speedMBps = -1.0;
+    g_live = 0.0;
+    LeaveCriticalSection(&g_lock);
+    g_cancel = 0;
+    g_netAuth = authHeader != NULL ? authHeader : "";
+
+    g_scratchDrive[0] = '\0';
+    const char *colon = scratchPath != NULL ? strchr(scratchPath, ':') : NULL;
+    const size_t driveLen = colon != NULL ? (size_t)(colon - scratchPath + 1) : 0;
+    if (driveLen > 0 && driveLen < sizeof(g_scratchDrive))
+    {
+        memcpy(g_scratchDrive, scratchPath, driveLen);
+        g_scratchDrive[driveLen] = '\0';
+        char staging[32];
+        _snprintf(staging, sizeof(staging), "%s\\Omni360-partial", g_scratchDrive);
+        staging[sizeof(staging) - 1] = '\0';
+        CreateDirectoryA(staging, NULL);
+    }
+
+    g_netWorker = CreateThread(NULL, 256 * 1024, SetupNetEntry, NULL, CREATE_SUSPENDED, NULL);
+    if (g_netWorker == NULL)
+        return false;
+    XSetThreadProcessor(g_netWorker, 3);
+    ResumeThread(g_netWorker);
+    return true;
+}
+
+void GetSetupNetStatus(SetupNetStatus *out)
+{
+    EnsureLock();
+    EnterCriticalSection(&g_lock);
+    *out = g_net;
+    out->liveMBps = g_net.measuring ? g_live : 0.0;
+    LeaveCriticalSection(&g_lock);
+}
+
+void StopSetupNetCheck()
+{
+    if (g_netWorker == NULL)
+        return;
+    InterlockedExchange(&g_cancel, 1);
+    InterlockedExchange(&g_stopTransfers, 1);
+    if (WaitForSingleObject(g_netWorker, STOP_WAIT_MS) == WAIT_TIMEOUT)
+        g_stoppingWorker = g_netWorker; // the speed test waits for it, if it's opened soon
+    else
+        CloseHandle(g_netWorker);
+    g_netWorker = NULL;
 }

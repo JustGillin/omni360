@@ -79,6 +79,9 @@ void RequestCoverArt(const unsigned long *titleIds, int count);
 // a later RequestCoverArt listing it hands it over again.
 void ForgetCoverArt(unsigned long titleId);
 
+// How far it is through the last RequestCoverArt list: done of total.
+void CoverArtProgress(int *done, int *total);
+
 // ---------------------------------------------------------------------------
 // Your own covers
 // ---------------------------------------------------------------------------
