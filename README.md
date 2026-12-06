@@ -66,7 +66,7 @@ Omni360 is a dashboard, a store and a library in one app on the console. Launch 
 - **Themes, and a Theme Store.** Save your look as a theme, download themes other people made from the Store, or share your own from the console with a QR code.
 - **Achievements** on every game's page: what you've unlocked and your gamerscore for it, and a look at a game's achievements before you've played it.
 - **Your whole library in one place**, read straight off the hard drive and sorted into Games, Apps, Homebrew and Emulators - point it at as many folders as you like.
-- **Homebrew in the Store**: the ConsoleMods repo's apps, games and emulators, and featured apps from their creators - XenonNow for GeForce NOW and Tube360 for YouTube - always at their latest version.
+- **Homebrew in the Store**: the ConsoleMods repo's apps, games and emulators, and featured apps from their creators - [XenonNow](https://github.com/PrincessGhostface/XenonNow) for GeForce NOW and [Tube360](https://github.com/revive360/tube360) for YouTube - always at their latest version. If you like them, give them a star on GitHub.
 - **A full store** with featured games, collections, genres, series and search, filtered by region, language or rating. Every game gets a proper page with its description, ratings, screenshots and artwork.
 - **Background downloads.** Everything downloads and installs while you keep browsing, with a popup when each job finishes or fails. Nothing downloads without you choosing it.
 - **Eight languages**, Russian included.
