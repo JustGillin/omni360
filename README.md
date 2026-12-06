@@ -2,9 +2,9 @@
 
 # Omni360
 
-### Get games onto your modded Xbox 360, from the Xbox 360
+### A dashboard, store and library for your modded Xbox 360
 
-Browse thousands of games, DLC and title updates, install them in the background, and play them right from Omni360 - or from the dashboard or Aurora. No PC needed once it's set up.
+A home screen you can make your own, a store of thousands of Xbox 360 and Original Xbox games, DLC and title updates that install in the background, and everything on your hard drive in one library. No PC needed once it's set up.
 
 <br>
 
