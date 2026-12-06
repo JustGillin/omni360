@@ -480,6 +480,27 @@ static DWORD WINAPI HelperEntry(LPVOID param)
     return 0;
 }
 
+// The paired helper's address, from "http://192.168.1.20:36061", into
+// g_helperHost and g_helperPort. False when it isn't paired, in use and
+// running.
+static bool LoadHelperAddress()
+{
+    char helperUrl[64], helperName[64];
+    if (!PcHelperUrl(helperUrl, sizeof(helperUrl), g_helperToken, sizeof(g_helperToken), helperName,
+                     sizeof(helperName)))
+        return false;
+    const char *host = strstr(helperUrl, "://");
+    host = host != NULL ? host + 3 : helperUrl;
+    const char *colon = strchr(host, ':');
+    const size_t n = colon != NULL ? (size_t)(colon - host) : strlen(host);
+    if (n == 0 || n >= sizeof(g_helperHost))
+        return false;
+    memcpy(g_helperHost, host, n);
+    g_helperHost[n] = '\0';
+    g_helperPort = (unsigned short)(colon != NULL ? atoi(colon + 1) : 80);
+    return true;
+}
+
 static double TestHelper()
 {
     if (!NetUp())
@@ -1310,24 +1331,7 @@ static void RunSpeedTestHeld(const char *authHeader, const char *scratchPath)
     g_results.plain = g_results.plainFar = g_results.chacha = g_results.gcm = g_results.helper = -1.0;
     g_results.helperTooOld = false;
 
-    // The helper's address, from "http://192.168.1.20:36061".
-    char helperUrl[64], helperName[64];
-    g_helperOn = PcHelperUrl(helperUrl, sizeof(helperUrl), g_helperToken, sizeof(g_helperToken), helperName,
-                             sizeof(helperName));
-    if (g_helperOn)
-    {
-        const char *host = strstr(helperUrl, "://");
-        host = host != NULL ? host + 3 : helperUrl;
-        const char *colon = strchr(host, ':');
-        const size_t n = colon != NULL ? (size_t)(colon - host) : strlen(host);
-        g_helperOn = n > 0 && n < sizeof(g_helperHost);
-        if (g_helperOn)
-        {
-            memcpy(g_helperHost, host, n);
-            g_helperHost[n] = '\0';
-            g_helperPort = (unsigned short)(colon != NULL ? atoi(colon + 1) : 80);
-        }
-    }
+    g_helperOn = LoadHelperAddress();
     for (int i = 0; i < RUN_COUNT; ++i)
         g_results.archive[i] = -1.0;
     // A copy: a stopped test can outlive the caller's buffer (g_stoppingWorker).
@@ -1613,10 +1617,30 @@ static DWORD WINAPI SetupNetEntry(LPVOID)
         }
         g_archiveTestUrl = ARCHIVE_TEST_URL;
     }
+    EnterCriticalSection(&g_lock);
+    g_net.speedMBps = rate;
+    LeaveCriticalSection(&g_lock);
+
+    // Through the PC helper, when one is paired and running: the network
+    // between them, which is what a download through it gets at most.
+    double helper = -1.0;
+    if (!Cancelled() && LoadHelperAddress())
+    {
+        EnterCriticalSection(&g_lock);
+        g_net.measuring = true;
+        g_net.measuringHelper = true;
+        g_live = 0.0;
+        LeaveCriticalSection(&g_lock);
+        g_measureMs = SETUP_MEASURE_MS;
+        helper = TestHelper();
+        g_measureMs = MEASURE_MS;
+        dprintf("[setup] PC helper: %.2f MB/s on %d connections\n", helper, HELPER_CONNECTIONS);
+    }
 
     EnterCriticalSection(&g_lock);
     g_net.measuring = false;
-    g_net.speedMBps = rate;
+    g_net.measuringHelper = false;
+    g_net.helperMBps = helper;
     g_net.done = true;
     LeaveCriticalSection(&g_lock);
     return 0;
@@ -1638,6 +1662,7 @@ bool StartSetupNetCheck(const char *authHeader, const char *scratchPath)
     EnterCriticalSection(&g_lock);
     memset(&g_net, 0, sizeof(g_net));
     g_net.speedMBps = -1.0;
+    g_net.helperMBps = -1.0;
     g_live = 0.0;
     LeaveCriticalSection(&g_lock);
     g_cancel = 0;

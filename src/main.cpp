@@ -125,6 +125,10 @@ extern "C" NTSTATUS XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
 #define AUTOSCAN_KEY "library-autoscan: "
 #define SETUP_KEY "setup: "             // first setup: the step it got to, or "done" (RunFirstSetup)
 #define SETUP_OLD_DEFAULT_KEY "setup-old-default: " // launch.ini's Default= before setup set it to Omni360; "none" for none
+// First setup's, used by Settings too (further down).
+static void ToggleStartAtPowerOn();
+static bool StartsAtPowerOn();
+
 #define GUIDE_HOME_KEY "guide-home: "     // "yes": the Guide's Xbox Home becomes Omni360 Home (GuidePlugin/) // "off": start with the library kept from last time, read again only on Scan now
 #define HOMEBREW_MIRROR_KEY "homebrew-mirror: " // for testing: homebrew from "http://PC:8000", a folder of the repo's .7z files
 #define CREDENTIALS_FILE "game:\\ArchiveOrgKeys.txt"
@@ -5505,7 +5509,8 @@ enum SettingsRow
     SETTINGS_ROW_MANAGE_STORAGE, // the Storage page
     SETTINGS_ROW_EDIT_HOME,    // goes to Home and edits it
     SETTINGS_ROW_CREDITS,        // where the Store's details and art come from
-    SETTINGS_ROW_RUN_SETUP       // first setup, from the start
+    SETTINGS_ROW_RUN_SETUP,      // first setup, from the start
+    SETTINGS_ROW_POWER_ON        // launch.ini's Default= set to Omni360, or back
 };
 
 // Rescans with the library folders now in settings.txt.
@@ -12263,6 +12268,14 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         page.rows[page.count - 1].controls[0].on = GuideHomeOn();
 
         AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_SETUP));
+        {
+            const bool dashLaunch = DashLaunchLoaded();
+            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_SETUP_ROW_POWER_ON)).status =
+                dashLaunch ? NULL : Tr(STR_POWER_ON_NEEDS_DASHLAUNCH);
+            AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_POWER_ON,
+                               Tr(dashLaunch ? STR_POWER_ON_HELP : STR_SETUP_NEEDS_DASHLAUNCH_HELP));
+            page.rows[page.count - 1].controls[0].on = dashLaunch && StartsAtPowerOn();
+        }
         AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_SETUP_ROW));
         AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_SETUP_RUN_AGAIN), SETTINGS_ROW_RUN_SETUP,
                            Tr(STR_SETUP_RUN_AGAIN_HELP));
@@ -12694,6 +12707,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     case SETTINGS_ROW_KEYS:         ChangeKeys(outcome); break;
     case SETTINGS_ROW_REMOVE_KEYS:  RemoveKeys(outcome); break;
     case SETTINGS_ROW_UPDATES:      ShowUpdate(); break;
+    case SETTINGS_ROW_POWER_ON:     ToggleStartAtPowerOn(); break;
     case SETTINGS_ROW_RUN_SETUP:
     {
         // Done, as it was, if it's left from the welcome.
@@ -23687,6 +23701,69 @@ static void SetupDefaults(SetupState &st, int mode)
     st.prefs[SETUP_PREF_SOUNDS] = true;
 }
 
+// Whether launch.ini's Default= starts Omni360: read from the file once,
+// then kept as it's changed here (reading it means reading an XEX header).
+static int g_startsAtPowerOn = -1;
+
+static bool StartsAtPowerOn()
+{
+    if (g_startsAtPowerOn < 0)
+        g_startsAtPowerOn = DefaultDashboardIsOmni360() ? 1 : 0;
+    return g_startsAtPowerOn != 0;
+}
+
+// Starting at power on, on or off: launch.ini's Default= set to this copy
+// of Omni360, the one it replaces remembered in settings.txt; or off, that
+// one put back. With nothing remembered, off takes the line out when
+// removeUnknown, and leaves it otherwise. False if launch.ini couldn't be
+// changed (or Omni360's own path found). Needs DashLaunch.
+static bool SetStartAtPowerOn(bool on, bool removeUnknown)
+{
+    const bool isOurs = StartsAtPowerOn();
+    if (on == isOurs)
+        return true;
+    if (on)
+    {
+        char own[512];
+        if (!OwnXexPath(own, sizeof(own)))
+            return false;
+        char was[512];
+        DashLaunchDefault(was, sizeof(was));
+        SetSettingsValue(SETUP_OLD_DEFAULT_KEY, was[0] != '\0' ? was : "none");
+        if (!SetDashLaunchDefault(own))
+            return false;
+        g_startsAtPowerOn = 1;
+        return true;
+    }
+    char was[512];
+    GetSettingsPath(SETUP_OLD_DEFAULT_KEY, "", was, sizeof(was));
+    if (was[0] == '\0' && !removeUnknown)
+        return true;
+    if (!SetDashLaunchDefault(was[0] == '\0' || _stricmp(was, "none") == 0 ? NULL : was))
+        return false;
+    SetSettingsValue(SETUP_OLD_DEFAULT_KEY, "");
+    g_startsAtPowerOn = 0;
+    return true;
+}
+
+// Settings' row: A turns it on or off, and says it's from the next start -
+// DashLaunch reads launch.ini only then. Without DashLaunch, says why not.
+static void ToggleStartAtPowerOn()
+{
+    if (!DashLaunchLoaded())
+    {
+        ShowAlertUI(Tr(STR_POWER_ON_NEEDS_DASHLAUNCH), Tr(STR_SETUP_NEEDS_DASHLAUNCH_HELP), NULL, NULL, NULL);
+        return;
+    }
+    const bool on = !StartsAtPowerOn();
+    if (!SetStartAtPowerOn(on, true))
+    {
+        ShowAlertUI(Tr(STR_SETUP_DEFAULT_FAILED), Tr(STR_SETUP_DEFAULT_FAILED_TEXT), NULL, NULL, NULL);
+        return;
+    }
+    ShowShellToast(Tr(on ? STR_POWER_ON_SET : STR_POWER_ON_OFF), Tr(STR_POWER_ON_NEXT_START), UI_TOAST_SUCCESS);
+}
+
 // The settings as they're chosen on the second screen, saved and put to
 // use. Starting at power on writes launch.ini's Default=, keeping the one it
 // replaces in settings.txt so turning it off puts that back.
@@ -23720,34 +23797,10 @@ static void ApplySetupPrefs(const SetupState &st)
     if (!ok)
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
 
-    if (!st.dashLaunch)
-        return;
-    const bool isOurs = DefaultDashboardIsOmni360();
-    if (p[SETUP_PREF_POWER_ON] && !isOurs)
-    {
-        char own[512];
-        if (!OwnXexPath(own, sizeof(own)))
-        {
-            ShowAlertUI(Tr(STR_SETUP_DEFAULT_FAILED), Tr(STR_SETUP_DEFAULT_FAILED_TEXT), NULL, NULL, NULL);
-            return;
-        }
-        char was[512];
-        DashLaunchDefault(was, sizeof(was));
-        SetSettingsValue(SETUP_OLD_DEFAULT_KEY, was[0] != '\0' ? was : "none");
-        if (!SetDashLaunchDefault(own))
-            ShowAlertUI(Tr(STR_SETUP_DEFAULT_FAILED), Tr(STR_SETUP_DEFAULT_FAILED_TEXT), NULL, NULL, NULL);
-    }
-    else if (!p[SETUP_PREF_POWER_ON] && isOurs)
-    {
-        // Back to what it was, if it was setup that changed it.
-        char was[512];
-        GetSettingsPath(SETUP_OLD_DEFAULT_KEY, "", was, sizeof(was));
-        if (was[0] != '\0')
-        {
-            SetDashLaunchDefault(_stricmp(was, "none") == 0 ? NULL : was);
-            SetSettingsValue(SETUP_OLD_DEFAULT_KEY, "");
-        }
-    }
+    // Off from setup only undoes what Omni360 did: a Default= set by hand
+    // to Omni360 stays, as picking "As an app" shouldn't quietly take it.
+    if (st.dashLaunch && !SetStartAtPowerOn(p[SETUP_PREF_POWER_ON], false))
+        ShowAlertUI(Tr(STR_SETUP_DEFAULT_FAILED), Tr(STR_SETUP_DEFAULT_FAILED_TEXT), NULL, NULL, NULL);
 }
 
 // The library's games on a drive ("Hdd1:").
@@ -23990,6 +24043,32 @@ static void SetupPickAppsFolder(SetupState &st, const char *gamesPath)
     ResyncUiInput();
 }
 
+// The network screen's PC helper button: who it's paired with, or Settings'
+// own Find PC and pairing. Not while the check runs - a scan takes most of
+// the sockets the console has. Paired now, the speed is measured again,
+// through it.
+static void SetupPcHelper(SetupState &st, const char *gamesPath)
+{
+    SetupNetStatus net;
+    GetSetupNetStatus(&net);
+    if (!net.done)
+        return;
+    char name[64] = "";
+    if (GetPcHelperStatus(name, sizeof(name)) == PC_HELPER_PAIRED_ONLINE)
+    {
+        char message[160];
+        TrFormat(message, sizeof(message), STR_SETUP_PC_HELPER_PAIRED, name);
+        ShowAlertUI(Tr(STR_PC_HELPER), message, NULL, NULL, NULL);
+    }
+    else
+    {
+        ScanForPcHelper();
+        if (GetPcHelperStatus(name, sizeof(name)) == PC_HELPER_PAIRED_ONLINE)
+            StartSetupNetCheck(st.haveAuth ? st.auth : NULL, gamesPath);
+    }
+    ResyncUiInput();
+}
+
 static void SetupStartPhone(SetupState &st)
 {
     if (st.phoneOn || st.signedIn)
@@ -24077,10 +24156,11 @@ static void BuildSetupView(UiSetupView &v, const SetupState &st, const Library &
             v.chipNetwork = Tr(STR_SETUP_CHIP_NETWORK);
             v.chipNetworkMark = UI_SETUP_MARK_BUSY;
         }
-        else if (net.speedMBps > 0.0)
+        else if (net.speedMBps > 0.0 || net.helperMBps > 0.0)
         {
+            // What downloads get: through the helper, when there is one.
             char mbps[16];
-            _snprintf(mbps, sizeof(mbps), "%.1f", net.speedMBps);
+            _snprintf(mbps, sizeof(mbps), "%.1f", net.helperMBps > 0.0 ? net.helperMBps : net.speedMBps);
             mbps[sizeof(mbps) - 1] = '\0';
             TrFormat(chipNet, sizeof(chipNet), STR_SETUP_CHIP_SPEED, mbps);
             v.chipNetwork = chipNet;
@@ -24233,9 +24313,14 @@ static void BuildSetupView(UiSetupView &v, const SetupState &st, const Library &
                 break;
             }
         }
-        const double mbps = net.measuring ? net.liveMBps : net.speedMBps;
+        // Through the helper when it's measured: that's what downloads get.
+        char helperName[64] = "";
+        const bool helperPaired = GetPcHelperStatus(helperName, sizeof(helperName)) == PC_HELPER_PAIRED_ONLINE;
+        const bool viaHelper = net.helperMBps > 0.0;
+        const double best = viaHelper ? net.helperMBps : net.speedMBps;
+        const double mbps = net.measuring ? net.liveMBps : best;
         v.speed = mbps > 0.0 ? (float)mbps : 0.0f;
-        v.speedMax = 11.0f; // the 360's 100 Mbit port
+        v.speedMax = 12.0f; // the 360's 100 Mbit port, about 11.9 MB/s
         _snprintf(speed, sizeof(speed), "%.1f", mbps > 0.0 ? mbps : 0.0);
         speed[sizeof(speed) - 1] = '\0';
         v.speedText = speed;
@@ -24245,9 +24330,15 @@ static void BuildSetupView(UiSetupView &v, const SetupState &st, const Library &
         v.connection = Tr(!net.linkUp && net.done ? STR_SETUP_CONN_NONE
                           : net.wireless          ? STR_SETUP_CONN_WIFI
                                                   : STR_SETUP_CONN_CABLE);
-        if (net.done && net.speedMBps > 0.0)
+        if (viaHelper && helperName[0] != '\0')
         {
-            const double minutes = 7.0 * 1024.0 / net.speedMBps / 60.0;
+            static char through[128];
+            TrFormat(through, sizeof(through), STR_SETUP_CONN_THROUGH, v.connection, helperName);
+            v.connection = through;
+        }
+        if (net.done && best > 0.0)
+        {
+            const double minutes = 7.0 * 1024.0 / best / 60.0;
             char n[16], first[128];
             if (minutes < 90.0)
             {
@@ -24266,13 +24357,22 @@ static void BuildSetupView(UiSetupView &v, const SetupState &st, const Library &
             v.expect = expect;
         }
         else
-            v.expect = Tr(net.measuring              ? STR_SETUP_SPEED_MEASURING
+            v.expect = Tr(net.measuringHelper        ? STR_SETUP_SPEED_MEASURING_HELPER
+                          : net.measuring            ? STR_SETUP_SPEED_MEASURING
                           : !st.haveAuth && archiveOk ? STR_SETUP_SPEED_AFTER_SIGN_IN
                           : net.done                 ? STR_SETUP_SPEED_SKIPPED
                                                      : STR_SETUP_SPEED_WAITING);
-        if (!st.haveAuth && !net.measuring)
+        if (!st.haveAuth && !net.measuring && !viaHelper)
             v.speedText = "-";
-        v.tip = net.done && net.linkUp && net.wireless ? Tr(STR_SETUP_WIFI_TIP) : NULL;
+        // One tip at most: Wi-Fi's, or - slow, with no helper - the helper.
+        v.tip = NULL;
+        if (net.done && net.linkUp && !viaHelper)
+        {
+            if (net.wireless)
+                v.tip = Tr(STR_SETUP_WIFI_TIP);
+            else if (!helperPaired && net.speedMBps > 0.0 && net.speedMBps < 4.0)
+                v.tip = Tr(STR_SETUP_PC_HELPER_TIP);
+        }
 
         if (!net.done)
         {
@@ -24299,9 +24399,21 @@ static void BuildSetupView(UiSetupView &v, const SetupState &st, const Library &
             v.title = Tr(STR_SETUP_NET_GOOD);
             v.lead = Tr(STR_SETUP_NET_LEAD_GOOD);
         }
-        v.buttonCount = 2;
+        v.buttonCount = 3;
         v.buttons[0] = Tr(STR_BUTTON_CONTINUE);
         v.buttons[1] = Tr(STR_SETUP_TEST_AGAIN);
+        v.buttons[2] = Tr(STR_PC_HELPER);
+        if (st.focus == 2)
+        {
+            static char paired[160];
+            if (helperPaired)
+            {
+                TrFormat(paired, sizeof(paired), STR_SETUP_PC_HELPER_PAIRED, helperName);
+                v.help = paired;
+            }
+            else
+                v.help = Tr(STR_SETUP_PC_HELPER_HELP);
+        }
         break;
     }
 
@@ -24461,10 +24573,11 @@ static void BuildSetupView(UiSetupView &v, const SetupState &st, const Library &
         v.summary[n++] = Tr(st.mode == 0 ? STR_SETUP_SETTINGS_DASH : STR_SETUP_SETTINGS_APP);
         TrCount(summary[1], sizeof(summary[1]), STR_COUNT_GAME, STR_COUNT_GAMES, lib.count);
         v.summary[n++] = summary[1];
-        if (net.done && net.speedMBps > 0.0)
+        const double got = net.helperMBps > 0.0 ? net.helperMBps : net.speedMBps;
+        if (net.done && got > 0.0)
         {
             _snprintf(summary[2], sizeof(summary[2]), "%s, %.1f MB/s",
-                      Tr(net.wireless ? STR_SETUP_CONN_WIFI : STR_SETUP_CONN_CABLE), net.speedMBps);
+                      Tr(net.wireless ? STR_SETUP_CONN_WIFI : STR_SETUP_CONN_CABLE), got);
             summary[2][sizeof(summary[2]) - 1] = '\0';
             v.summary[n++] = summary[2];
         }
@@ -24575,7 +24688,7 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
         std::string access, secret;
         st.signInStep = !LoadSavedKeys(access, secret);
     }
-    if (DefaultDashboardIsOmni360())
+    if (StartsAtPowerOn())
         SetupDefaults(st, 0);
     else
     {
@@ -24752,6 +24865,8 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
             case UI_SETUP_NETWORK:
                 if (f == 1)
                     StartSetupNetCheck(st.haveAuth ? st.auth : NULL, gamesPath);
+                else if (f == 2)
+                    SetupPcHelper(st, gamesPath);
                 else
                     SetupGo(st, SetupNextStep(st, st.step), 1);
                 break;

@@ -42,7 +42,7 @@ The [Setup Guide](docs/Setup%20Guide.md) covers the whole thing step by step, in
 
 ### Use it as your dashboard
 
-Omni360 can be the first thing you see when the console starts: Home, your games, themes, the Store, and restart or turn off from the Exit menu. Choose **As my dashboard** in first setup (or **Settings → General → First setup → Run again**) and, with DashLaunch running, Omni360 sets `Default` in `launch.ini` for you, keeping the file as it was beside it as `launch.ini.omni360.bak`. Or set it yourself, to where you put it:
+Omni360 can be the first thing you see when the console starts: Home, your games, themes, the Store, and restart or turn off from the Exit menu. Choose **As my dashboard** in first setup, or tick **Settings → General → Start Omni360 when the console turns on**, and, with DashLaunch running, Omni360 sets `Default` in `launch.ini` for you, keeping the file as it was beside it as `launch.ini.omni360.bak`. Or set it yourself, to where you put it:
 
 ```ini
 [Paths]

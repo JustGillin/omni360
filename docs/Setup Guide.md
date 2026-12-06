@@ -129,7 +129,7 @@ Launch `Omni360.xex` from a file manager or your dashboard's home screen.
 The first start opens with **first setup**. Its slow parts start on the first screen, so they're mostly done by the time you reach them:
 
 - **How will you use Omni360?** **As my dashboard** turns on starting at power on (see [step 7](#7-make-it-your-dashboard-optional)), the Guide button's Home and the FTP server; **As an app** leaves all three off. The next screen shows those settings with clock setting, update checks and navigation sounds, to change before anything is saved.
-- **Network**: cable or Wi-Fi, the console's clock (set from the internet if it's wrong, which secure downloads need), and whether Internet Archive, GitHub, Xbox Live, Xbox Unity and LaunchBox answer. With keys saved it measures a real download from Internet Archive and says how long a 7 GB game would take; without them, the speed is measured after you sign in.
+- **Network**: cable or Wi-Fi, the console's clock (set from the internet if it's wrong, which secure downloads need), and whether Internet Archive, GitHub, Xbox Live, Xbox Unity and LaunchBox answer. With keys saved it measures a real download from Internet Archive and says how long a 7 GB game would take; without them, the speed is measured after you sign in. With a [PC helper](pc-helper.md) paired and running, it measures through that too and goes by the faster. **PC helper** beside **Test again** finds and pairs one, as in Settings.
 - **Storage**: every drive, and any `Games`, `Apps`, `Homebrew` or `Emulators` folder at a drive's root, which is added to **Settings → Library** and read straight away. Covers download for everything found. **Games** and **Apps** say where new downloads go; **A** changes them.
 - **Sign in** to Internet Archive, as in [step 2](#2-signing-in-to-internet-archive) - only when no keys are saved. **Not now** skips it.
 
@@ -150,7 +150,7 @@ Because DLC matching is deliberately loose — it has to cope with release-group
 
 Omni360 works as a full dashboard: Home, your games and apps, themes, the Store, and restart or turn off from the Exit menu. To have the console start in it, set DashLaunch's `Default` path.
 
-First setup does this for you: choose **As my dashboard** with **Start Omni360 when the console turns on** ticked. It writes `Default` in the first `launch.ini` DashLaunch reads (or makes `Hdd1:\launch.ini` if there's none), keeps the file as it was beside it as `launch.ini.omni360.bak`, and remembers the old `Default` so running setup again as an app puts it back. It needs DashLaunch running. To do it by hand instead:
+First setup does this for you: choose **As my dashboard** with **Start Omni360 when the console turns on** ticked. The same box is in **Settings → General → Setup**, to turn it on or off later; unticking it there puts back the `Default` Omni360 replaced, or takes the line out if it didn't replace one. It writes `Default` in the first `launch.ini` DashLaunch reads (or makes `Hdd1:\launch.ini` if there's none), keeps the file as it was beside it as `launch.ini.omni360.bak`, and remembers the old `Default` so running setup again as an app puts it back. It needs DashLaunch running. To do it by hand instead:
 
 1. Open `launch.ini` — DashLaunch reads the first one it finds, on a USB drive or at the root of the hard drive.
 2. Under `[Paths]`, point `Default` at Omni360, using the folder you copied it to in step 4. DashLaunch calls the hard drive `Hdd:` and the first USB port `Usb:`:

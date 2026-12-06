@@ -614,6 +614,24 @@ bool OwnXexPath(char *out, size_t outSize)
         if (_strnicmp(out, kDashLaunchDrives[i][0], len) == 0 && (out[len] == '\\' || out[len] == '\0'))
         {
             dprintf("[launch] Omni360 runs from %s\n", out);
+            // In the names launch.ini is usually written with, as people
+            // write it by hand and the Setup Guide shows: "Hdd:\..." rather
+            // than the device path.
+            static const char *const kShort[][2] = { { "\\Device\\Harddisk0\\Partition1", "Hdd:" },
+                                                     { "\\Device\\Mass0", "Usb:" },
+                                                     { "\\Device\\Mass1", "Usb1:" },
+                                                     { "\\Device\\Mass2", "Usb2:" } };
+            for (int k = 0; k < sizeof(kShort) / sizeof(kShort[0]); ++k)
+            {
+                const size_t kl = strlen(kShort[k][0]);
+                if (_strnicmp(out, kShort[k][0], kl) == 0 && out[kl] == '\\')
+                {
+                    std::string shorter = std::string(kShort[k][1]) + (out + kl);
+                    _snprintf(out, outSize, "%s", shorter.c_str());
+                    out[outSize - 1] = '\0';
+                    break;
+                }
+            }
             return true;
         }
     }

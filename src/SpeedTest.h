@@ -33,7 +33,8 @@ void RunSpeedTestUI(const char *authHeader, const char *scratchPath);
 // First setup's network check, on a thread of its own: cable or Wi-Fi, the
 // clock (set when it's off), each kind of service the app talks to, then
 // archive.org's speed on two connections for a few seconds - with keys
-// only: authHeader NULL leaves the speed out. scratchPath is on the
+// only: authHeader NULL leaves the speed out - then, with a PC helper paired
+// and running, the speed through it. scratchPath is on the
 // drive the test data goes to (deleted after); NULL or no drive skips the
 // speed. Starting it while it runs does nothing.
 enum SetupService
@@ -67,8 +68,10 @@ struct SetupNetStatus
     int service[SETUP_SVC_COUNT]; // SetupServiceState
     int clock;                    // SetupClockState
     bool measuring;
-    double liveMBps;  // while measuring
-    double speedMBps; // the result, or < 0 for none
+    bool measuringHelper; // the second measurement: through the PC helper
+    double liveMBps;   // while measuring
+    double speedMBps;  // archive.org directly, or < 0 for none
+    double helperMBps; // through the paired PC helper, or < 0 for none (not paired, or not running)
     bool done;
 };
 bool StartSetupNetCheck(const char *authHeader, const char *scratchPath);
