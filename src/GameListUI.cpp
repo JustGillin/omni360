@@ -11895,12 +11895,14 @@ struct HomeNameGeom
     const char *detail;   // the line of details, or NULL
     D3DTexture *logo;     // in place of the name, or NULL
     float logoW, logoH;
+    bool hideName;        // its logo's still coming: the name waits, rather than showing and being swapped
     const char *desc;     // the description, or NULL
     int descLines;
     float descW;
 };
 
 #define HOME_NAME_DESC_SCALE 0.66f
+#define HOME_NAME_LOGO_WAIT_MS 2000.0 // longest the name waits for its logo
 #define HOME_NAME_SMALL 0.72f
 
 // The name's size, %: 100 the old Medium, 150 Large, 200 Huge.
@@ -11939,6 +11941,7 @@ static void HomeNameMeasure(const HomePageView &view, const HomeLayout &L, HomeN
     g.textW = 0.0f;
     g.logo = NULL;
     g.logoW = g.logoH = 0.0f;
+    g.hideName = false;
     // The game's logo for its name, when there is one: as tall as the name
     // would be over two lines, no wider than it may run.
     if (HomeOpt(UI_OPT_NAME_LOGO) && g.name != NULL && view.recentFocus >= 0 && view.recentFocus < view.recentCount &&
@@ -11958,6 +11961,20 @@ static void HomeNameMeasure(const HomePageView &view, const HomeLayout &L, HomeN
                 g.logoH = most * logo->height / logo->width;
             }
             g.textW = g.logoW;
+        }
+        else if (StoreArtPending(titleId, STORE_ART_LOGO))
+        {
+            // On its way: the name waits for it rather than showing and
+            // being swapped a moment later - but not for long, so a slow
+            // connection doesn't leave the name out.
+            static unsigned long waitingFor = 0;
+            static double since = 0.0;
+            if (waitingFor != titleId)
+            {
+                waitingFor = titleId;
+                since = TimerMs();
+            }
+            g.hideName = TimerMs() - since < HOME_NAME_LOGO_WAIT_MS;
         }
     }
     if (g.logo == NULL && g.name != NULL && g.name[0] != '\0')
@@ -13492,8 +13509,8 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
         const D3DCOLOR ink = WithAlpha(dark ? 0xFF101010 : COL_TEXT, fade);
         const D3DCOLOR ink2 = WithAlpha(dark ? 0xC0101010 : COL_TEXT2, fade);
         float y = nameBox.cy + nameBox.h * 0.5f - g.textH;
-        if (g.logo != NULL)
-            ; // drawn with the quads
+        if (g.logo != NULL || g.hideName)
+            ; // drawn with the quads, or its logo's still coming
         else if (g.lines == 1 && HomeNameLines(HomeOpt(UI_OPT_NAME_SIZE)) == 1)
             TextMidOutline(outline, x, y + LineHeight(g.scale) * 0.5f, g.scale, ink, g.name,
                            align | ATGFONT_TRUNCATED, g.textW, true);

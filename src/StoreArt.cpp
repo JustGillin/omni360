@@ -687,6 +687,7 @@ unsigned char *LaunchBoxImageBytes(const char *file, unsigned long *outSize)
     const int status = httpRequestHTTPS(url, HTTP_GET, NULL, NULL, "", image, &len, false, NULL, 0, QuietPrint);
     if (status != 200 || len < 64)
     {
+        dprintf("[store] LaunchBox %s -> HTTP %d, %I64u bytes\n", file, status, len);
         free(image);
         return NULL;
     }
@@ -719,11 +720,28 @@ static unsigned char *LoadArt(unsigned long titleId, StoreArtKind kind, unsigned
     if (bytes != NULL)
         return bytes;
 
-    // A logo is LaunchBox's or nothing.
+    // A logo is LaunchBox's or nothing. Some of its PNGs are several MB and
+    // thousands of pixels wide - past the 1MB the rest is read at, and the
+    // decoder's 2560 - so each is fetched whole, then kept fitted inside
+    // 800x400 as your own are (EncodeCustomArt): small for the Card tiles to
+    // decode a screenful of.
     if (kind == STORE_ART_LOGO)
     {
         const char *logo = LaunchBoxLogoFile(titleId);
-        return logo != NULL ? FetchLaunchBoxBackground(titleId, logo, path, outSize) : NULL;
+        unsigned long size = 0;
+        unsigned char *raw = logo != NULL ? LaunchBoxImageBytes(logo, &size) : NULL;
+        if (raw == NULL)
+            return NULL;
+        unsigned long len = 0;
+        unsigned char *fitted = EncodeCustomArt(raw, size, true, &len);
+        dprintf("[store] %08lX: LaunchBox logo %lu KB, kept as %lu KB\n", titleId, size / 1024, len / 1024);
+        free(raw);
+        if (fitted == NULL)
+            return NULL;
+        if (!WriteWholeFile(path, fitted, len))
+            dprintf("[store] couldn't write %s\n", path);
+        *outSize = len;
+        return fitted;
     }
 
     // A wallpaper LaunchBox has is for a game the marketplace has none for -
