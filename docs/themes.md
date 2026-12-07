@@ -277,7 +277,16 @@ In Edit Home, adding and taking away is the same for everything:
 The carousel's options start with **This carousel** (**Show**, **Order**,
 **Limit**, **Add another** and **Remove**), then **Shared between
 carousels**: the look every carousel has. In Edit Home, move to a carousel
-with the D-pad to pick it, and **X** moves it.
+with the D-pad to pick it, and **X** moves it. With nothing more that way
+on the page, the D-pad goes on to the page beside or under it, as on Home.
+
+**Text > Title** (`carousel-title:` `hidden`, `shown` or `with-count`)
+puts what each carousel shows over its row: "Xbox 360", "Arcade",
+"Recently played" for everything in the order you played it. **With how
+many** adds how many games it has, smaller, after it. **Title size**
+(`carousel-title-size:`, a percentage) sets how big it is. A title lines
+up with the row's start, as **Focus position** has it, and a column down
+has none.
 
 ## Older themes (format 1)
 

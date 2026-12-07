@@ -15256,11 +15256,26 @@ static float CarouselNameScale()
     return g_look.name == UI_CAROUSEL_NAME_ABOVE ? 1.5f : 1.2f;
 }
 
+// The title over a row across: its size, and the room it takes.
+static float CarouselTitleScale()
+{
+    const float size = g_look.titleSize > 0.0f ? g_look.titleSize : 100.0f;
+    return 1.15f * Clampf(size, 25.0f, 300.0f) / 100.0f;
+}
+
+static float CarouselTitleRoom()
+{
+    if (CarouselDown() || g_look.title == 0)
+        return 0.0f;
+    return LineHeight(CarouselTitleScale()) + S(14.0f);
+}
+
 static float CarouselRoomAbove()
 {
     if (CarouselDown())
         return 0.0f;
-    return g_look.name == UI_CAROUSEL_NAME_ABOVE ? LineHeight(CarouselNameScale()) + S(10.0f) : 0.0f;
+    return CarouselTitleRoom() +
+           (g_look.name == UI_CAROUSEL_NAME_ABOVE ? LineHeight(CarouselNameScale()) + S(10.0f) : 0.0f);
 }
 
 static float CarouselRoomBelow()
@@ -16193,6 +16208,35 @@ static void DrawCarouselText(const HomePageView &view)
         if (g_look.name == UI_CAROUSEL_NAME_TILE)
             DrawHomeTileBand(tile, x, y, w, h, true);
     }
+    if (CarouselTitleRoom() > 0.0f && view.carouselTitle != NULL && view.carouselTitle[0] != 0)
+    {
+        // Its title over the row, "Arcade", lined up with the row's start
+        // as Focus position has it; with how many games after it, smaller.
+        const bool ownInk = g_look.textColor != UI_COLOUR_THEME;
+        const D3DCOLOR ink = ownInk ? (D3DCOLOR)UiColourResolve(g_look.textColor, COL_TEXT) : COL_TEXT;
+        const D3DCOLOR ink2 = ownInk ? WithAlpha(ink, 0.72f) : COL_TEXT2;
+        const float scale = CarouselTitleScale(), countScale = scale * 0.5f;
+        const float mid = g_carouselBoxY + LineHeight(scale) * 0.5f;
+        char count[16];
+        count[0] = 0;
+        if (g_look.title == 2)
+            _snprintf(count, sizeof(count), "%d", view.recentCount);
+        count[sizeof(count) - 1] = 0;
+        const float gap = S(14.0f);
+        const float titleW = TextWidth(view.carouselTitle, scale);
+        const float countW = count[0] != 0 ? gap + TextWidth(count, countScale) : 0.0f;
+        const float side = HomeSideX();
+        float x = side;
+        if (g_look.focusAt == UI_CAROUSEL_AT_RIGHT)
+            x = g_M.screenW - side - titleW - countW;
+        else if (g_look.focusAt == UI_CAROUSEL_AT_CENTRE)
+            x = (g_M.screenW - titleW - countW) * 0.5f;
+        x += g_carouselShiftX;
+        TextMidOutline(g_carouselOverArt, x, mid, scale, ink, view.carouselTitle, 0, 0.0f, false);
+        if (count[0] != 0)
+            TextMidOutline(g_carouselOverArt, x + titleW + gap, mid + LineHeight(scale) * 0.12f, countScale, ink2,
+                           count, 0, 0.0f, false);
+    }
     if (view.recentFocus < 0 || view.recentFocus >= view.recentCount)
         return;
 
@@ -16990,6 +17034,7 @@ static void DrawCarouselGhost(const HomePageView &view, const HomeCarouselGhost 
     other.recentFocus = ghost.focus < 0 ? 0 : (ghost.focus >= ghost.count ? ghost.count - 1 : ghost.focus);
     other.focus = HOME_FOCUS_TILE; // not the one in use: no focus ring
     other.carouselPage = ghost.page;
+    other.carouselTitle = ghost.title;
     other.ghostCount = 0;
     g_carouselFocus = other.recentFocus;
     g_carouselCount = other.recentCount;

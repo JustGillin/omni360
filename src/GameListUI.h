@@ -137,6 +137,8 @@ struct UiCarouselLook
     int focusStyle;    // the focused game marked by: 0 a ring, 1 a glow, 2 both, 3 nothing
     int focusColor;    // the ring's and glow's colour, UI_COLOUR_*: "Theme" the theme's focus
     int textColor;     // the name and count over or under it, UI_COLOUR_*: "Theme" the theme's text
+    int title;         // what it shows over the row, "Arcade": 0 nothing, 1 its title, 2 with how many games
+    float titleSize;   // the title's size, % - 0 read as 100
     float corners;     // how round the flat tiles' corners are, 0-30 (the theme's are 6)
     int scroll;        // how quickly it glides: 0 slow, 1 normal, 2 fast, 3 at once
     // 0: the row slides, the focus staying where Focus position puts it. 1:
@@ -1066,6 +1068,7 @@ struct HomeCarouselGhost
     const HomeRecentView *recents;
     int count;
     int focus;
+    const char *title; // what it shows, "Arcade"
 };
 // A page can have more than one carousel, each in its own place: a slot is
 // a page and which of its carousels, the first's the page's own number.
@@ -1084,6 +1087,7 @@ struct HomePageView
     // Its own place on the grid; not carouselOwnPlace, Home's carousel's.
     bool carouselOwnPlace;
     int carouselRow, carouselCol;
+    const char *carouselTitle; // what it shows, "Arcade", for its title over the row
     bool carouselOff; // the carousel in use is off (page 1's taken away): not drawn; the others still are
     HomeCarouselGhost ghosts[UI_HOME_GHOSTS_MAX];
     int ghostCount;

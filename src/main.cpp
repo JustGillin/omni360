@@ -999,6 +999,17 @@ static const char *const kCarouselShowNames[CAROUSEL_SHOW_COUNT] = { "Everything
                                                                      "Arcade", "Indie games", "Homebrew",
                                                                      "Favourites" };
 static const char *const kCarouselOrderKeys[3] = { "a-z", "played", "added" };
+
+// A carousel's title, for over its row: what it shows - "Recently played"
+// for everything by when it was played, as the Recent row is.
+static const char *CarouselTitle(int show, int order)
+{
+    static const char *const kTitles[CAROUSEL_SHOW_COUNT] = { "All games", "Xbox 360", "Original Xbox", "Arcade",
+                                                              "Indie games", "Homebrew", "Favourites" };
+    if (show == 0 && order == 1)
+        return "Recently played";
+    return kTitles[show < 0 || show >= CAROUSEL_SHOW_COUNT ? 0 : show];
+}
 static const char *const kCarouselOrderNames[3] = { "A to Z", "Played lately", "Added lately" };
 static const char *const kCarouselMovingKeys[2] = { "row", "focus" };
 static const char *const kCarouselMovingNames[2] = { "Row slides", "Focus moves" };
@@ -1157,6 +1168,14 @@ static void ApplyCarouselLook()
         ReadCarouselChoice("carousel-moving: ", kCarouselMovingKeys, 2, &look.moving);
     }
     int peek = look.peek ? 1 : 0, count = look.count ? 1 : 0;
+    {
+        static const char *const titles[] = { "hidden", "shown", "with-count" };
+        ReadCarouselChoice("carousel-title: ", titles, 3, &look.title);
+        char text[16];
+        GetSettingsShort("carousel-title-size: ", text, sizeof(text));
+        if (text[0] != 0)
+            look.titleSize = (float)atoi(text);
+    }
     ReadCarouselChoice("carousel-peek: ", onOff, 2, &peek);
     ReadCarouselChoice("carousel-name: ", name, 4, &look.name);
     ReadCarouselChoice("carousel-count: ", onOff, 2, &count);
@@ -7083,6 +7102,8 @@ enum TunerRow
     TUNER_FOCUS_STYLE,
     TUNER_FOCUS_COLOR,
     // Text
+    TUNER_TITLE,      // what it shows, over the row: "Arcade"
+    TUNER_TITLE_SIZE,
     TUNER_NAME,
     TUNER_COUNT,
     TUNER_TEXT_COLOR,
@@ -7298,8 +7319,17 @@ static void FillCarouselRows(UiTunerRow *rows)
     TunerColour(rows[TUNER_FOCUS_COLOR], "Focus colour", COLOUR_TARGET_FOCUS, 0);
     rows[TUNER_FOCUS_COLOR].help = "The ring's and glow's colour: white, or your theme's accent.";
 
+    {
+        static const char *const titles[] = { "None", "Shown", "With how many" };
+        TunerText(rows[TUNER_TITLE], "Title", titles[l.title < 0 || l.title > 2 ? 0 : l.title]);
+        rows[TUNER_TITLE].section = "Text";
+        rows[TUNER_TITLE].help = "What each carousel shows, over its row - Arcade, Xbox 360 - and how many games are "
+                                 "in it, if you like.";
+        TunerNumber(rows[TUNER_TITLE_SIZE], "Title size", l.titleSize > 0.0f ? l.titleSize : 100.0f, "%", 25.0f,
+                    300.0f);
+        rows[TUNER_TITLE_SIZE].help = "How big the title is.";
+    }
     TunerText(rows[TUNER_NAME], "Name", (down ? kTunerNameDown : kTunerName)[l.name]);
-    rows[TUNER_NAME].section = "Text";
     rows[TUNER_NAME].help = "Where the focused game's name goes.";
     TunerToggle(rows[TUNER_COUNT], "Count", l.count);
     rows[TUNER_COUNT].help = "Show where you are in the list, as \"8 of 28\".";
@@ -7402,6 +7432,14 @@ static void SaveTuner()
     ok = SetSettingsValue("carousel-peek: ", l.peek ? "on" : "off") && ok;
     ok = SetSettingsValue("carousel-name: ", name[l.name]) && ok;
     ok = SetSettingsValue("carousel-count: ", l.count ? "on" : "off") && ok;
+    {
+        static const char *const titles[] = { "hidden", "shown", "with-count" };
+        ok = SetSettingsValue("carousel-title: ", titles[l.title < 0 || l.title > 2 ? 0 : l.title]) && ok;
+        char text[16];
+        _snprintf(text, sizeof(text), "%d", (int)(l.titleSize > 0.0f ? l.titleSize : 100.0f));
+        text[sizeof(text) - 1] = 0;
+        ok = SetSettingsValue("carousel-title-size: ", text) && ok;
+    }
     {
         static const char *const styles[] = { "ring", "glow", "ring-and-glow", "none" };
         static const char *const speeds[] = { "slow", "normal", "fast", "instant" };
@@ -7725,6 +7763,13 @@ static void StepCarouselRow(int row, int step)
     case TUNER_PEEK:        l.peek = !l.peek; break;
     case TUNER_NAME:        StepChoice(&l.name, step, 4); break;
     case TUNER_COUNT:       l.count = !l.count; break;
+    case TUNER_TITLE:       StepChoice(&l.title, step, 3); break;
+    case TUNER_TITLE_SIZE:
+        if (l.titleSize <= 0.0f)
+            l.titleSize = 100.0f;
+        StepNumber(&l.titleSize, 5.0f * step);
+        l.titleSize = l.titleSize < 25.0f ? 25.0f : (l.titleSize > 300.0f ? 300.0f : l.titleSize);
+        break;
     case TUNER_TEXT_COLOR:
         UiSetCarouselLook(l);
         StepColourTarget(COLOUR_TARGET_CAROUSEL_TEXT, 0, step);
@@ -8030,7 +8075,11 @@ static bool CarouselRowShown(int row)
     UiGetCarouselLook(&l);
     if (row == TUNER_BANNER || row == TUNER_SPINE)
         return l.art == 0;
-    if (l.moving == 1 && (row == TUNER_FOCUS_GAP || row == TUNER_PEEK))
+    if (l.moving == 1 && row == TUNER_PEEK)
+        return false;
+    if ((row == TUNER_TITLE || row == TUNER_TITLE_SIZE) && l.direction == 1)
+        return false; // a column has no top to put it over
+    if (row == TUNER_TITLE_SIZE && l.title == 0)
         return false;
     if (row == TUNER_PLACE)
         return false; // where it is is its grid row: X moves it
@@ -11414,7 +11463,43 @@ static int EditWidgetToward(int from, int dx, int dy)
         g_carouselPageAsked = ghostBest;
         return UI_WIDGET_CAROUSEL;
     }
-    return best;
+    if (best != from)
+        return best;
+
+    // Nothing more that way on this page: the page that way, as on Home -
+    // its row in the next column, or that column's last if it's shorter.
+    UiHomeLayout lay;
+    UiGetHomeLayout(&lay);
+    const int here = UiHomePageShown();
+    const int col = UI_HOME_PAGE_COL(here) + dx;
+    int row = UI_HOME_PAGE_ROW(here) + dy;
+    if (col < 0 || col >= UI_HOME_PAGE_COLS || row < 0 || row >= UI_HOME_PAGE_ROWS)
+        return from;
+    while (row > 0 && dx != 0 && !UiHomePageExists(lay, UI_HOME_PAGE_ID(col, row)))
+        --row;
+    const int page = UI_HOME_PAGE_ID(col, row);
+    if (!UiHomePageExists(lay, page))
+        return from;
+    // Something on it: its first carousel, else a tile, else a widget.
+    int pick = -1;
+    for (int c = 0; c < UI_HOME_CAROUSEL_COPIES && pick < 0; ++c)
+        if (g_pageCarousels[UI_HOME_CAROUSEL_SLOT(page, c)].on)
+        {
+            g_carouselPageAsked = UI_HOME_CAROUSEL_SLOT(page, c);
+            pick = UI_WIDGET_CAROUSEL;
+        }
+    for (int t = 0; t < UI_HOME_TILES_MAX && pick < 0; ++t)
+        if (lay.tiles[t].used && lay.tiles[t].page == page)
+            pick = UI_WIDGET_TILE0 + t;
+    for (int p = 0; p < UI_HOME_PART_COUNT && pick < 0; ++p)
+        if (!lay.hidden[p] && UiHomePartPage(p) == page)
+            pick = p;
+    if (pick < 0)
+        pick = from; // an empty page: shown, with nothing on it picked
+    g_editSel = pick;
+    PublishEdit();
+    UiHomeEditShowPage(page);
+    return pick;
 }
 
 // The snap grid's lines: every tenth, across and down - fine enough to set
@@ -20788,6 +20873,7 @@ static void AddCarouselGhosts(HomePageView &view, const Shell &shell, const Libr
     view.carouselOff = !g_pageCarousels[g_carouselPage].on;
     view.carouselOwnPlace = g_pageCarousels[g_carouselPage].row >= 0;
     view.carouselRow = g_pageCarousels[g_carouselPage].row;
+    view.carouselTitle = CarouselTitle(g_carouselShow, g_carouselOrder);
     view.carouselCol = g_pageCarousels[g_carouselPage].col;
     view.ghostCount = 0;
     float scrollCol, scrollRow;
@@ -20827,6 +20913,7 @@ static void AddCarouselGhosts(HomePageView &view, const Shell &shell, const Libr
             g.recents = row.recents;
             g.count = row.recentCount;
             g.focus = g_pageCarousels[p].selected;
+            g.title = CarouselTitle(g_pageCarousels[p].show, g_pageCarousels[p].order);
         }
     }
 }
