@@ -2226,6 +2226,8 @@ static void ApplyHomeLayout()
         lay.carouselRow = text[0] != '\0' ? atoi(text) : -1;
         GetSettingsShort("home-carousel-x: ", text, sizeof(text)); // a column's, in grid columns
         lay.carouselCol = text[0] != '\0' ? atoi(text) : -1;
+        GetSettingsShort("home-page-scroll: ", text, sizeof(text)); // "page" or "needed"
+        lay.pageScroll = _stricmp(text, "needed") == 0 ? 1 : 0;
     }
     FitPageGrid(lay);
     UiResolveArtChoices(&lay);
@@ -7578,6 +7580,7 @@ static void SaveTuner()
         ok = SetSettingsValue(TileKey(t), tileText) && ok;
     }
     ok = SetSettingsValue("home-carousel: ", lay.carouselHidden ? "hidden" : "shown") && ok;
+    ok = SetSettingsValue("home-page-scroll: ", lay.pageScroll == 1 ? "needed" : "page") && ok;
     if (lay.carouselRow >= 0)
     {
         char rowText[16];
@@ -7793,6 +7796,7 @@ enum EditScreenRow
     EDIT_S_ADD_WIDGET, // a new widget: A picks which
     EDIT_S_ADD_TILE, // a new tile: A adds it
     EDIT_S_PAGES,    // Home's pages: A opens the page map
+    EDIT_S_PAGE_SCROLL, // up and down: a whole page, or as far as needed
     EDIT_S_BACKGROUND, // the game's art, the theme's, or a wallpaper
     EDIT_S_WALLPAPER, // the wallpaper picked: A picks another
     EDIT_S_DIM,       // the background darkened
@@ -9163,6 +9167,10 @@ static void PublishEdit()
             _snprintf(pages, sizeof(pages), count == 1 ? "1 page" : "%d pages", count);
             pages[sizeof(pages) - 1] = '\0';
             TunerButton(rows[EDIT_S_PAGES], "Pages", pages);
+            TunerText(rows[EDIT_S_PAGE_SCROLL], "Page scrolling",
+                      lay.pageScroll == 1 ? "As far as needed" : "Whole page");
+            rows[EDIT_S_PAGE_SCROLL].help = "Going down to the page under this one: all the way to it, or only as far "
+                                            "as shows what you went to, with some of each page on the screen.";
             rows[EDIT_S_PAGES].help = "Add, remove and go to Home's pages: side by side, as the 360's dashboard, "
                                       "and down under each other, as the Xbox Series's.";
         }
@@ -11564,6 +11572,8 @@ static void EditPanelStep(int step)
             StepNumber(&lay.dim, 5.0f * nstep);
         else if (srow == EDIT_S_FLOOR)
             lay.floor = lay.floor ? 0 : 1;
+        else if (srow == EDIT_S_PAGE_SCROLL)
+            lay.pageScroll = lay.pageScroll == 1 ? 0 : 1;
         else if (srow == EDIT_S_FLOOR_HEIGHT)
             StepNumber(&lay.floorHeight, 1.0f * step);
         else if (srow == EDIT_S_CAROUSEL)
@@ -11924,7 +11934,7 @@ static bool EditPanelPressRow()
             return true;
         }
         if (srow < UI_HOME_KINDS || srow == EDIT_S_CAROUSEL || srow == EDIT_S_FX_ROLL || srow == EDIT_S_FX_STAGE ||
-            srow == EDIT_S_FLOOR ||
+            srow == EDIT_S_FLOOR || srow == EDIT_S_PAGE_SCROLL ||
             srow == EDIT_S_FX_GLOW ||
             srow == EDIT_S_FX_PARTICLES)
         {

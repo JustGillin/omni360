@@ -202,6 +202,15 @@ carousel's last and first games lead on to the column beside it instead of
 going round again. LB and RB go to the column before and after from
 anywhere on Home.
 
+**Screen > Page scrolling** (`home-page-scroll:`) is how far Home goes
+up and down between pages. `page`, the default, goes a whole page at a
+time. `needed` goes only as far as brings what you moved to on the screen,
+as the Xbox Series's Home does: from a carousel at the bottom of page 2,
+Down to a carousel at the top of 2a shows the end of one page and the
+start of the next together. Widgets on every page stay where they are, and
+what scrolls stays between them. Left and right still go a whole column,
+and Edit Home always shows whole pages.
+
 Click the right stick on Home to zoom out and see every page at once, laid
 out as the grid is. The D-pad (or LB and RB) picks a page; **A**, or the
 right stick again, zooms back in to it, and **B** goes back to where you

@@ -11577,6 +11577,9 @@ struct HomePartBox
 };
 static HomePartBox g_homeParts[UI_HOME_PART_COUNT];
 static float g_homeRoomTop = 0.0f, g_homeRoomBottom = 0.0f;
+// The room between what's on every page at the top and at the bottom - what
+// Home scrolls under - for scrolling only as far as needed.
+static float g_scrollRoomTop = 0.0f, g_scrollRoomBottom = 0.0f;
 // Each page button's left edge and width, and its top and height - each copy's.
 static float g_homeNavX[UI_HOME_COPIES][HOME_NAV_MAX], g_homeNavW[UI_HOME_COPIES][HOME_NAV_MAX];
 static float g_homeNavY[UI_HOME_COPIES][HOME_NAV_MAX], g_homeNavH[UI_HOME_COPIES][HOME_NAV_MAX];
@@ -14141,6 +14144,7 @@ static HomeTileBox g_homeTileBoxes[UI_HOME_TILES_MAX];
 // it has pages. g_homeScrollX/Y is where Home's shown, in pages, gliding to
 // the focused thing's page: a tile's or widget's own, the carousel's.
 static float g_homeScrollX = 0.0f, g_homeScrollY = 0.0f;
+static float g_homeScrollWantY = 0.0f; // scrolling as far as needed: where it's going down its column
 static int g_homePageWant = 0;
 static int g_homeEditPage = -1, g_homeEditPageSel = -1; // from the page map, while that's still picked out
 static int g_carouselDrawPage = 0;    // the page the carousel being laid out is on
@@ -14844,6 +14848,18 @@ static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int n
     // near the bottom; anything in the middle floats over it.
     g_homeRoomTop = top + S(16.0f);
     g_homeRoomBottom = bottom - S(16.0f);
+    g_scrollRoomTop = top + S(16.0f);
+    g_scrollRoomBottom = bottom - S(16.0f);
+    for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
+    {
+        const HomePartBox &box = g_homeParts[i];
+        if (!box.shown || lay.partPage[i] != UI_HOME_PAGE_EVERY)
+            continue;
+        if (lay.y[i] < 50.0f && box.cy + box.h * 0.5f + S(16.0f) > g_scrollRoomTop)
+            g_scrollRoomTop = box.cy + box.h * 0.5f + S(16.0f);
+        else if (lay.y[i] >= 50.0f && box.cy - box.h * 0.5f - S(16.0f) < g_scrollRoomBottom)
+            g_scrollRoomBottom = box.cy - box.h * 0.5f - S(16.0f);
+    }
     for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
     {
         const HomePartBox &box = g_homeParts[i];
@@ -16632,6 +16648,45 @@ static void DrawHomeFloor()
     }
 }
 
+// The focused thing's top and height on its page, in pixels from the
+// page's top - from where it's laid out, so it's known before the page is
+// on the screen. False for a widget on every page, or not known.
+static bool FocusOnPage(const HomePageView &view, int part, int page, float *top, float *height)
+{
+    if (view.focus == HOME_FOCUS_TILE && view.tileFocus >= 0 && view.tileFocus < UI_HOME_TILES_MAX)
+    {
+        const HomeTileBox &b = g_homeTileBoxes[view.tileFocus];
+        if (!b.shown)
+            return false;
+        *top = b.y - HomePageShiftY(page);
+        *height = b.h;
+        return true;
+    }
+    if (view.focus == HOME_FOCUS_RECENTS)
+    {
+        // The carousel: its row on the grid, its name and count with it, as
+        // it was last laid out (every carousel has the same look).
+        const UiHomeGrid g = UiHomeGridNow();
+        int row = view.carouselOwnPlace ? view.carouselRow : HomeLayoutNow().carouselRow;
+        if (row < 0 || g_carouselBoxH <= 0.0f)
+            return false;
+        if (row > g_carouselRowMax)
+            row = g_carouselRowMax;
+        *top = g.y + row * g.rowPitch;
+        *height = g_carouselBoxH;
+        return true;
+    }
+    if (part >= 0 && part < UI_HOME_PART_COUNT && g_homeParts[part].shown &&
+        UiHomePartPage(part) != UI_HOME_PAGE_EVERY)
+    {
+        const HomePartBox &b = g_homeParts[part];
+        *top = b.cy - b.h * 0.5f;
+        *height = b.h;
+        return true;
+    }
+    return false;
+}
+
 static void DrawHomeOverlays()
 {
     DrawCarouselTuner();
@@ -16947,7 +17002,38 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
             g_homePageWant = UiHomePartPage(part);
         if (!UiHomePageExists(HomeLayoutNow(), g_homePageWant))
             g_homePageWant = 0;
-        const float wantX = (float)UI_HOME_PAGE_COL(g_homePageWant), wantY = (float)UI_HOME_PAGE_ROW(g_homePageWant);
+        const float wantX = (float)UI_HOME_PAGE_COL(g_homePageWant);
+        float wantY = (float)UI_HOME_PAGE_ROW(g_homePageWant);
+        float onTop, onH;
+        if (HomeLayoutNow().pageScroll == 1 && !g_homeEdit && g_explodeT <= 0.0f && !g_explodeOut &&
+            FocusOnPage(view, part, g_homePageWant, &onTop, &onH))
+        {
+            // Only as far as brings it between what's on every page at the
+            // top and bottom: from where it was going, no further than that.
+            // Taller than the room: its top shows.
+            const float pageH = g_M.screenH + HomePageGapY();
+            const float row = (float)UI_HOME_PAGE_ROW(g_homePageWant);
+            const float lo = row + (onTop + onH - g_scrollRoomBottom) / pageH;
+            const float hi = row + (onTop - g_scrollRoomTop) / pageH;
+            float s = g_homeScrollWantY;
+            if (s < lo)
+                s = lo;
+            if (s > hi)
+                s = hi;
+            // Not past the column's first page or its last.
+            int rows = HomeLayoutNow().pageRows[UI_HOME_PAGE_COL(g_homePageWant)];
+            if (rows < 1)
+                rows = 1;
+            s = Clampf(s, 0.0f, (float)(rows - 1));
+            wantY = s;
+            g_homeScrollWantY = s;
+        }
+        else if (HomeLayoutNow().pageScroll == 1 && !g_homeEdit && g_explodeT <= 0.0f && !g_explodeOut &&
+                 view.focus != HOME_FOCUS_TILE && view.focus != HOME_FOCUS_RECENTS &&
+                 (part < 0 || UiHomePartPage(part) == UI_HOME_PAGE_EVERY))
+            wantY = g_homeScrollWantY; // a widget on every page: Home stays where it is
+        else
+            g_homeScrollWantY = wantY;
         g_homeScrollX += (wantX - g_homeScrollX) * EaseStep(0.18f);
         g_homeScrollY += (wantY - g_homeScrollY) * EaseStep(0.18f);
         if (fabsf(wantX - g_homeScrollX) < 0.002f)

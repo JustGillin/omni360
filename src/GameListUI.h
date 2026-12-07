@@ -559,6 +559,10 @@ struct UiHomeLayout
     // columns from the padding's left; -1 until it's set, when it's worked
     // out once from Focus position.
     int carouselCol;
+    // Up and down between pages: 0 a whole page at a time; 1 only as far as
+    // brings what's focused on the screen, as the Xbox Series's Home does -
+    // the bottom of one page and the top of the next shown together.
+    int pageScroll;
     char image[UI_HOME_COPIES][128]; // each image widget's file: "Name.png" in game:\\Images, "Theme/Name.png" a theme's; "" for none
     float padSide;  // from before the margins: % of the title-safe inset, left and right
     float padEdge;  // and top and bottom - only to work out the margins once
