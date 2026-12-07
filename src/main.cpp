@@ -826,6 +826,15 @@ static int g_carouselPageAsked = -1; // a page's carousel to use, from Edit Home
 
 static void StepChoice(int *value, int step, int count);
 
+// A page's name's line in settings.txt: "home-page-name-2a: ".
+static void HomePageNameKey(int page, char *key, int size)
+{
+    char name[8];
+    UiHomePageName(page, name, sizeof(name));
+    _snprintf(key, size, "home-page-name-%s: ", name);
+    key[size - 1] = '\0';
+}
+
 // How many pages a column of Home's grid has, 0 past the last.
 static int PageColumnRows(const UiHomeLayout &lay, int col)
 {
@@ -1239,7 +1248,7 @@ struct HomeOptionDef
 };
 static const char *const kOptShown[] = { "Hidden", "Shown" };
 static const char *const kOptProfileLayout[] = { "Row", "Column" };
-static const char *const kOptDotsStyle[] = { "Dots", "Lines", "Numbers" };
+static const char *const kOptDotsStyle[] = { "Dots", "Lines", "Numbers", "Names" };
 static const char *const kOptDotsLayout[] = { "Map", "Row", "Column" };
 static const char *const kOptPicture[] = { "Round", "Square" };
 static const char *const kOptPageLabels[] = { "Icons", "Icons and names", "Names" };
@@ -1821,11 +1830,11 @@ static const HomeOptionDef kHomeOptions[] = {
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_IMAGE, UI_OPT_PLATE_PAD + UI_HOME_PART_IMAGE, "Padding", "home-image-padding: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 60.0f, 2.0f, "", NULL, false, "Auto" },
-    { UI_HOME_PART_PAGEDOTS, UI_OPT_DOTS_STYLE, "Style", "home-page-dots-style: ", kOptDotsStyle, 3 },
+    { UI_HOME_PART_PAGEDOTS, UI_OPT_DOTS_STYLE, "Style", "home-page-dots-style: ", kOptDotsStyle, 4 },
     { UI_HOME_PART_PAGEDOTS, UI_OPT_DOTS_LAYOUT, "Layout", "home-page-dots-layout: ", kOptDotsLayout, 3 },
     { UI_HOME_PART_PAGEDOTS, UI_OPT_DOTS_SIZE, "Size", "home-page-dots-size: ", NULL, 0,
       HOME_OPT_NUMBER, 25.0f, 300.0f, 5.0f, "%" },
-    { UI_HOME_PART_PAGEDOTS, UI_OPT_DOTS_IDLE, "With one page", "home-page-dots-one: ", kOptShown, 2 },
+    { UI_HOME_PART_PAGEDOTS, UI_OPT_DOTS_IDLE, "Show with one page", "home-page-dots-one: ", kOptShown, 2 },
     { UI_HOME_PART_PAGEDOTS, UI_OPT_DOTS_PLATE, "Background", "home-page-dots-background: ", kOptNameBg, 3 },
     { UI_HOME_PART_PAGEDOTS, UI_OPT_PLATE_COLOUR + UI_HOME_PART_PAGEDOTS, "Background colour", "home-page-dots-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_PAGEDOTS, UI_OPT_PLATE_OPACITY + UI_HOME_PART_PAGEDOTS, "Background opacity", "home-page-dots-background-opacity: ", NULL, 0,
@@ -2228,6 +2237,12 @@ static void ApplyHomeLayout()
         lay.carouselCol = text[0] != '\0' ? atoi(text) : -1;
         GetSettingsShort("home-page-scroll: ", text, sizeof(text)); // "page" or "needed"
         lay.pageScroll = _stricmp(text, "needed") == 0 ? 1 : 0;
+    }
+    for (int p = 0; p < UI_HOME_PAGES_MAX; ++p)
+    {
+        char key[32];
+        HomePageNameKey(p, key, sizeof(key));
+        GetSettingsShort(key, lay.pageNames[p], sizeof(lay.pageNames[p]));
     }
     FitPageGrid(lay);
     UiResolveArtChoices(&lay);
@@ -7581,6 +7596,14 @@ static void SaveTuner()
     }
     ok = SetSettingsValue("home-carousel: ", lay.carouselHidden ? "hidden" : "shown") && ok;
     ok = SetSettingsValue("home-page-scroll: ", lay.pageScroll == 1 ? "needed" : "page") && ok;
+    for (int p = 0; p < UI_HOME_PAGES_MAX; ++p)
+    {
+        char key[32], was[32];
+        HomePageNameKey(p, key, sizeof(key));
+        GetSettingsShort(key, was, sizeof(was));
+        if (strcmp(was, lay.pageNames[p]) != 0)
+            ok = SetSettingsValue(key, lay.pageNames[p]) && ok;
+    }
     if (lay.carouselRow >= 0)
     {
         char rowText[16];
@@ -8423,6 +8446,8 @@ static void PublishEditControls()
         n = AddHint(c, n, UI_BUTTON_A_SHOWN, onPage ? L"Go to page" : L"Add a page", NULL);
         if (onPage && (g_pageMap.col != 0 || g_pageMap.row != 0))
             n = AddHint(c, n, UI_BUTTON_X, L"Remove page", NULL);
+        if (onPage)
+            n = AddHint(c, n, UI_BUTTON_Y, L"Rename", NULL);
         n = AddHint(c, n, UI_BUTTON_B_SHOWN, TrW(STR_EDIT_CLOSE), NULL);
     }
     else if (g_editOpen && g_editPanel == EDIT_PANEL_SCREEN && ScreenRowNow() == EDIT_S_WALLPAPER)
@@ -8572,6 +8597,14 @@ static void RemoveHomePage(int page, int to)
     for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
         if (lay.partPage[i] != UI_HOME_PAGE_EVERY)
             lay.partPage[i] = Remap::Page(lay.partPage[i], col, row, columnGone);
+    {
+        static char names[UI_HOME_PAGES_MAX][24];
+        memset(names, 0, sizeof(names));
+        for (int p = 0; p < UI_HOME_PAGES_MAX; ++p)
+            if (p != page && lay.pageNames[p][0] != '\0')
+                memcpy(names[Remap::Page(p, col, row, columnGone)], lay.pageNames[p], sizeof(names[0]));
+        memcpy(lay.pageNames, names, sizeof(names));
+    }
     static PageCarousel moved[UI_HOME_CAROUSEL_SLOTS];
     memset(moved, 0, sizeof(moved));
     for (int s = 0; s < UI_HOME_CAROUSEL_SLOTS; ++s)
@@ -8691,6 +8724,39 @@ static void AskRemoveHomePage()
         g_pageMap.row = PageMapCellsIn(lay, g_pageMap.col) - 1;
 }
 
+static std::string Utf8AsKeyboardText(const char *utf8);
+static std::string Latin1ToUtf8(const std::string &in);
+
+// Y in the page map: the page's own name, typed. Left empty, it goes by its
+// number again.
+static void RenameHomePage(int page)
+{
+    UiHomeLayout lay;
+    UiGetHomeLayout(&lay);
+    char id[8], title[48];
+    UiHomePageName(page, id, sizeof(id));
+    _snprintf(title, sizeof(title), "Name page %s", id);
+    title[sizeof(title) - 1] = '\0';
+    WCHAR wideTitle[48], wideNow[32];
+    Utf8ToWideText(title, wideTitle, 48);
+    Utf8ToWideText(lay.pageNames[page], wideNow, 32);
+    std::string typed;
+    const DWORD r = OpenKeyboardToString(XUSER_INDEX_ANY, &typed, wideTitle,
+                                         L"What the page indicator and the page map call it. Leave it empty for its number.",
+                                         wideNow);
+    ResyncUiInput();
+    if (r != ERROR_SUCCESS)
+        return;
+    TrimInPlace(typed);
+    // Unchanged, kept as it was: the keyboard gives text back a byte a letter.
+    const std::string name = typed == Utf8AsKeyboardText(lay.pageNames[page]) ? std::string(lay.pageNames[page])
+                                                                             : Latin1ToUtf8(typed);
+    UiGetHomeLayout(&lay);
+    _snprintf(lay.pageNames[page], sizeof(lay.pageNames[page]), "%s", name.c_str());
+    lay.pageNames[page][sizeof(lay.pageNames[page]) - 1] = '\0';
+    UiSetHomeLayout(lay);
+}
+
 static void PageMapInput(const UiInput &input, int dx, int dy)
 {
     UiHomeLayout lay;
@@ -8736,6 +8802,8 @@ static void PageMapInput(const UiInput &input, int dx, int dy)
         dprintf("[pages] X on page %d\n", page);
         AskRemoveHomePage();
     }
+    else if ((input.pressed & XINPUT_GAMEPAD_Y) && UiHomePageExists(lay, page))
+        RenameHomePage(page);
 }
 
 // ---------------------------------------------------------------------------

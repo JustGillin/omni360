@@ -13066,9 +13066,59 @@ static HomeDotsMetrics HomeDotsSizes()
     return m;
 }
 
+// The Names style: every page's name, as a row or a column - or the map,
+// each column of the grid as wide as its widest name.
+static float HomeDotsNameScale()
+{
+    return 0.6f * HomeDotsScale();
+}
+
+static float HomeDotsNameWidth(int page)
+{
+    char title[32];
+    UiHomePageTitle(page, title, sizeof(title));
+    return TextWidth(title, HomeDotsNameScale(), true);
+}
+
+static void HomeDotsNameMark(int page, int index, float *x, float *y, float *w, float *h)
+{
+    const int layout = HomeOpt(UI_OPT_DOTS_LAYOUT);
+    const float gap = S(18.0f) * HomeDotsScale(), lineH = LineHeight(HomeDotsNameScale());
+    *w = HomeDotsNameWidth(page);
+    *h = lineH;
+    int order[UI_HOME_PAGES_MAX];
+    const int n = UiHomePageOrder(HomeLayoutNow(), order);
+    if (layout == 0)
+    {
+        // The map: across by column, down by row.
+        float at = 0.0f;
+        for (int col = 0; col < UI_HOME_PAGE_COL(page); ++col)
+        {
+            float widest = 0.0f;
+            for (int i = 0; i < n; ++i)
+                if (UI_HOME_PAGE_COL(order[i]) == col && HomeDotsNameWidth(order[i]) > widest)
+                    widest = HomeDotsNameWidth(order[i]);
+            at += widest + gap;
+        }
+        *x = at;
+        *y = UI_HOME_PAGE_ROW(page) * (lineH + gap * 0.3f);
+        return;
+    }
+    float at = 0.0f;
+    for (int i = 0; i < index && i < n; ++i)
+        at += (layout == 2 ? lineH + gap * 0.3f : HomeDotsNameWidth(order[i]) + gap);
+    *x = layout == 2 ? 0.0f : at;
+    *y = layout == 2 ? at : 0.0f;
+}
+
 // Where page p's mark goes, from the marks' top left, and its size.
 static void HomeDotsMark(int page, int index, float *x, float *y, float *w, float *h)
 {
+    if (HomeOpt(UI_OPT_DOTS_STYLE) == 3)
+    {
+        HomeDotsNameMark(page, index, x, y, w, h);
+        return;
+    }
     const HomeDotsMetrics m = HomeDotsSizes();
     const int layout = HomeOpt(UI_OPT_DOTS_LAYOUT);
     const bool here = page == HomePageShown();
@@ -13477,8 +13527,9 @@ static void DrawHomeWidgetQuadsOne(const HomePageView &view, const HomeLayout &L
     {
         const float top = dots.cy - dots.h * 0.5f;
         const float thin = dots.w < dots.h ? dots.w : dots.h;
-        DrawHomePlate(UI_HOME_PART_PAGEDOTS, dots.x, top, dots.w, dots.h, thin * 0.5f, plainLight);
-        if (HomeOpt(UI_OPT_DOTS_STYLE) != 2)
+        DrawHomePlate(UI_HOME_PART_PAGEDOTS, dots.x, top, dots.w, dots.h,
+                      HomeOpt(UI_OPT_DOTS_STYLE) == 3 ? g_M.radius : thin * 0.5f, plainLight);
+        if (HomeOpt(UI_OPT_DOTS_STYLE) < 2)
         {
             HomeTextInk partInk(UI_HOME_PART_PAGEDOTS);
             const bool lines = HomeOpt(UI_OPT_DOTS_STYLE) == 1;
@@ -13824,6 +13875,27 @@ static void DrawHomeWidgetTextOne(const HomePageView &view, const HomeLayout &L,
         HomeDotsNumbers(text, sizeof(text));
         TextMid(dotsText.x + dotsText.w * 0.5f, dotsText.cy, 0.6f * HomeDotsScale(), COL_TEXT, text, ATGFONT_CENTER_X,
                 0.0f, true);
+    }
+    if (dotsText.shown && dotsText.w > 0.0f && HomeOpt(UI_OPT_DOTS_STYLE) == 3)
+    {
+        // Every page's name, the one shown bright and bold.
+        HomeTextInk partInk(UI_HOME_PART_PAGEDOTS);
+        float iw, ih;
+        HomeDotsInner(&iw, &ih);
+        const float top = dotsText.cy - dotsText.h * 0.5f;
+        const float x0 = dotsText.x + (dotsText.w - iw) * 0.5f, y0 = top + (dotsText.h - ih) * 0.5f;
+        int order[UI_HOME_PAGES_MAX];
+        const int n = UiHomePageOrder(HomeLayoutNow(), order);
+        for (int i = 0; i < n; ++i)
+        {
+            float x, y, w, h;
+            HomeDotsMark(order[i], i, &x, &y, &w, &h);
+            const bool here = order[i] == HomePageShown();
+            char title[32];
+            UiHomePageTitle(order[i], title, sizeof(title));
+            Text(x0 + x, y0 + y, HomeDotsNameScale(), here ? COL_TEXT : WithAlpha(COL_TEXT, 0.5f), title, 0, 0.0f,
+                 here);
+        }
     }
 
     // The temperatures, each a name and a reading.
@@ -14237,6 +14309,17 @@ void UiHomePageName(int page, char *out, int size)
     out[size - 1] = '\0';
 }
 
+void UiHomePageTitle(int page, char *out, int size)
+{
+    if (page >= 0 && page < UI_HOME_PAGES_MAX && HomeLayoutNow().pageNames[page][0] != '\0')
+    {
+        _snprintf(out, size, "%s", HomeLayoutNow().pageNames[page]);
+        out[size - 1] = '\0';
+        return;
+    }
+    UiHomePageName(page, out, size);
+}
+
 int UiHomePageParse(const char *text)
 {
     if (text == NULL || text[0] < '1' || text[0] > '9')
@@ -14384,8 +14467,8 @@ static void DrawPageMap()
                 continue;
             }
             const int page = UI_HOME_PAGE_ID(c, row);
-            char name[8];
-            UiHomePageName(page, name, sizeof(name));
+            char name[32];
+            UiHomePageTitle(page, name, sizeof(name));
             TextMid(mid, y + m.ch * 0.4f, big, COL_TEXT, name, ATGFONT_CENTER_X, 0.0f, true);
             int tiles = 0;
             for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
@@ -16913,9 +16996,12 @@ static void DrawExplodedNames()
     {
         float x, y, w, h;
         ExplodedPageRect(order[i], &x, &y, &w, &h);
-        char name[16], label[24];
+        char name[16], label[32];
         UiHomePageName(order[i], name, sizeof(name));
-        _snprintf(label, sizeof(label), "Page %s", name);
+        if (HomeLayoutNow().pageNames[order[i]][0] != '\0')
+            _snprintf(label, sizeof(label), "%s", HomeLayoutNow().pageNames[order[i]]);
+        else
+            _snprintf(label, sizeof(label), "Page %s", name);
         label[sizeof(label) - 1] = '\0';
         const bool picked = g_explodeOut && order[i] == g_explodePick;
         Text(x + S(4.0f), y - LineHeight(0.6f) - S(6.0f), 0.6f,

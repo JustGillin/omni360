@@ -193,7 +193,9 @@ round it; **A** on a page goes to it, **A** on a **+** adds a page there
 (under a column, or a new column after the last), and **X** removes a page.
 If a page has things on it, Omni360 asks whether to move them to the page
 before it or delete them. Page 1 can't be removed. Pages after a removed
-one move up (or left) to fill its place.
+one move up (or left) to fill its place. **Y** names a page, "Games" say;
+left empty, it goes by its number again. A name is
+`home-page-name-2a: Games`, and it moves with its page.
 
 On Home, Right and Left go to the next column (to the page in the same
 row, or its last if it's shorter), and Down and Up go down and up a
@@ -219,8 +221,9 @@ come back as you zoom in. The hints stay, and show **A** and **B** here
 even if the hints widget leaves them out.
 
 The **Page indicator** widget (`home-page-dots:`) shows which page you're
-on: `home-page-dots-style:` `dots`, `lines` or `numbers` (the page's name,
-"2a"), `-layout:` `map` (laid out as the grid is), `row` or `column`,
+on: `home-page-dots-style:` `dots`, `lines`, `numbers` (the page shown,
+"2a") or `names` (every page's name, or its number with none, the one
+shown bright), `-layout:` `map` (laid out as the grid is), `row` or `column`,
 `-size:` (a percentage), and `-one:` `shown` or `hidden` with only one page
 (hidden by default). It has a background and colour like any widget.
 

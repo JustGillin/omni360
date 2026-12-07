@@ -563,6 +563,9 @@ struct UiHomeLayout
     // brings what's focused on the screen, as the Xbox Series's Home does -
     // the bottom of one page and the top of the next shown together.
     int pageScroll;
+    // Each page's own name, "Games" say - "home-page-name-2a: Games"; "" for
+    // none, when it goes by its number.
+    char pageNames[UI_HOME_PAGES_MAX][24];
     char image[UI_HOME_COPIES][128]; // each image widget's file: "Name.png" in game:\\Images, "Theme/Name.png" a theme's; "" for none
     float padSide;  // from before the margins: % of the title-safe inset, left and right
     float padEdge;  // and top and bottom - only to work out the margins once
@@ -1156,6 +1159,8 @@ int UiHomePageColumns(const UiHomeLayout &lay);
 bool UiHomePageExists(const UiHomeLayout &lay, int page);
 int UiHomePageOrder(const UiHomeLayout &lay, int *pages);
 void UiHomePageName(int page, char *out, int size);
+// What a page is called where people read it: its own name, or "2a".
+void UiHomePageTitle(int page, char *out, int size);
 int UiHomePageParse(const char *text);
 int UiHomePageCount();
 // In Edit Home: show this page - from the page map - until something else
