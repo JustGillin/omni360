@@ -9773,6 +9773,7 @@ static void OpenHomeEdit()
     GetSettingsShort(ACCENT_KEY, g_editAccent0, sizeof(g_editAccent0));
     _snprintf(g_editFont0, sizeof(g_editFont0), "%s", g_fontSetting);
     PublishEdit();
+    UiHomeEditShowPage(UiHomePageShown()); // stays on the page you're on, not the carousel's
 }
 
 // Edit Home, with the carousel's options open on Show: from the stand-in tile
