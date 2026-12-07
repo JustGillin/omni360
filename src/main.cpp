@@ -30426,9 +30426,8 @@ int main()
         lastParts[PART_DRAW] = partEnd - partRest;
         lastEnd = partEnd;
 
-        // Device is created with D3DPRESENT_INTERVAL_IMMEDIATE (no vsync), so
-        // pace the loop by hand instead of hammering Present() as fast as the
-        // CPU can spin. Not a real vsync wait - just ~60fps.
+        // Present waits for the vertical blank (D3DPRESENT_INTERVAL_ONE, so
+        // nothing tears); this only sleeps out what's left of a quick frame.
         PaceFrame();
     }
 

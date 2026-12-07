@@ -7714,11 +7714,12 @@ void PaceFrame()
 {
     const double now = TimerMs();
     double wait = (g_paceLast > 0.0) ? FRAME_MS - (now - g_paceLast) : FRAME_MS;
-    if (wait < 1.0)
-        wait = 1.0;
+    // Present waits for the vertical blank, so a frame that took its time
+    // already has: only a quick one sleeps the rest of its 1/60th.
     if (wait > FRAME_MS)
         wait = FRAME_MS;
-    Sleep((DWORD)(wait + 0.5));
+    if (wait >= 1.0)
+        Sleep((DWORD)(wait + 0.5));
     const double after = TimerMs();
     if (g_paceLast > 0.0)
     {

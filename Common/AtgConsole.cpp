@@ -56,7 +56,7 @@ D3DPRESENT_PARAMETERS Console::m_d3dpp =
     D3DFMT_D24S8,       // AutoDepthStencilFormat;
     0,                  // Flags;
     0,                  // FullScreen_RefreshRateInHz;
-    D3DPRESENT_INTERVAL_IMMEDIATE, // FullScreen_PresentationInterval;
+    D3DPRESENT_INTERVAL_ONE, // FullScreen_PresentationInterval: on the vertical blank, so a moving page never tears
 };
 
 
