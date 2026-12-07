@@ -14158,14 +14158,70 @@ UiHomeGrid UiHomeGridNow()
     return g;
 }
 
-static const float kTileRatios[UI_TILE_SHAPE_COUNT] = { 1.0f, 4.0f / 3.0f, 16.0f / 9.0f };
+static const float kTileRatios[UI_TILE_SHAPE_COUNT] = { 1.0f, 4.0f / 3.0f, 16.0f / 9.0f, 3.0f / 4.0f, 9.0f / 16.0f };
+
+static void TileSize(const UiHomeGrid &g, const UiHomeTile &tile, float *w, float *h);
+
+// Wider than tall: a game's wallpaper there, where square and tall have its cover.
+static bool TileIsWide(const UiHomeTile &tile)
+{
+    float w, h;
+    TileSize(UiHomeGridNow(), tile, &w, &h);
+    return w > h * 1.15f;
+}
+
+static int TileRowsFor(const UiHomeGrid &g, int cols, int shape)
+{
+    if (cols <= 0)
+        cols = 10;
+    const float w = cols * g.colW + (cols - 1) * g.gap;
+    const float h = w / kTileRatios[shape < 0 || shape >= UI_TILE_SHAPE_COUNT ? 0 : shape];
+    const int rows = (int)floorf((h + g.gap) / g.rowPitch + 0.5f);
+    return rows < 1 ? 1 : rows;
+}
+
+int UiTileRowsForShape(int cols, int shape)
+{
+    return TileRowsFor(UiHomeGridNow(), cols, shape);
+}
+
+// A game's cover in a tile: whole in a square, banner and all; in a tall
+// one, the front of the case alone - no banner cut in half - its full
+// height, with its sides cut to fit.
+static void DrawTileCover(D3DTexture *cover, float x, float y, float w, float h)
+{
+    if (cover == NULL || h <= w)
+    {
+        DrawTileArt(cover, NULL, x, y, w, h);
+        return;
+    }
+    const float fade = ArtFade(cover);
+    if (fade < 1.0f)
+        DrawTileArt(NULL, NULL, x, y, w, h);
+    const float bannerU = (float)COVER_BANNER_W / (float)COVER_SIZE, frontU = 1.0f - bannerU;
+    const float frontAspect = (float)COVER_FRONT_W / (float)COVER_SIZE;
+    float u0 = bannerU, u1 = 1.0f, v1 = 1.0f;
+    if (w / h < frontAspect)
+    {
+        const float keep = (w / h) / frontAspect; // narrower than the front: its sides cut
+        u0 = bannerU + frontU * (1.0f - keep) * 0.5f;
+        u1 = u0 + frontU * keep;
+    }
+    else
+        v1 = frontAspect / (w / h); // wider: its foot cut
+    const D3DCOLOR tint = WithAlpha(0xFFFFFFFF, fade);
+    TextureRound(cover, x, y, w, h, g_M.radius, u0, 0.0f, u1, v1, tint, tint);
+}
 
 // A tile's width and true height, in pixels.
 static void TileSize(const UiHomeGrid &g, const UiHomeTile &tile, float *w, float *h)
 {
     const int cols = tile.cols > 0 ? tile.cols : 10;
     *w = cols * g.colW + (cols - 1) * g.gap;
-    *h = *w / kTileRatios[tile.shape < 0 || tile.shape >= UI_TILE_SHAPE_COUNT ? 0 : tile.shape];
+    if (tile.tall > 0)
+        *h = tile.tall * g.rowPitch - g.gap; // whole rows: its foot on a grid line
+    else
+        *h = *w / kTileRatios[tile.shape < 0 || tile.shape >= UI_TILE_SHAPE_COUNT ? 0 : tile.shape];
 }
 
 void UiHomeTileSpan(const UiHomeTile &tile, int *cols, int *rows)
@@ -14241,14 +14297,21 @@ bool UiHomeExploded()
 }
 
 // The room between pages: none in, opening up as Home is pulled back.
+// Pages apart: 12% of the screen in the page map; on Home, closer by the
+// page peek, so the edges of the next pages show.
+static float HomePagePeek()
+{
+    return (1.0f - g_explodeT) * HomeLayoutNow().pagePeek / 100.0f;
+}
+
 static float HomePageGapX()
 {
-    return g_explodeT * g_M.screenW * 0.12f;
+    return g_explodeT * g_M.screenW * 0.12f - HomePagePeek() * g_M.screenW;
 }
 
 static float HomePageGapY()
 {
-    return g_explodeT * g_M.screenH * 0.12f;
+    return g_explodeT * g_M.screenH * 0.12f - HomePagePeek() * g_M.screenH;
 }
 
 // Whether a box is out of the camera's sight, so not worth drawing.
@@ -14568,6 +14631,8 @@ static void LayOutHomeTiles()
     {
         if (g_homeLayout.tiles[i].used && g_homeLayout.tiles[i].oldRows > 0)
             ConvertOldTile(g_homeLayout.tiles[i], g);
+        if (g_homeLayout.tiles[i].used && g_homeLayout.tiles[i].tall <= 0)
+            g_homeLayout.tiles[i].tall = TileRowsFor(g, g_homeLayout.tiles[i].cols, g_homeLayout.tiles[i].shape);
         const UiHomeTile &tile = HomeLayoutNow().tiles[i];
         HomeTileBox &b = g_homeTileBoxes[i];
         b.shown = tile.used;
@@ -14613,14 +14678,14 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
     const UiHomeTile &tile = HomeLayoutNow().tiles[i];
     const HomeTileBox &b = g_homeTileBoxes[i];
     const bool metro = tile.look == UI_TILE_LOOK_METRO;
-    const float grow = focused ? (metro ? 1.03f : 1.06f) : 1.0f;
+    const float grow = focused ? 1.06f : 1.0f;
     const float w = b.w * grow, h = b.h * grow, x = b.x - (w - b.w) * 0.5f, y = b.y - (h - b.h) * 0.5f;
     const float r = R((float)tile.corners);
     const float saved = g_M.radius;
     g_M.radius = r;
 
-    if (!metro && focused)
-        ShadowRound(x, y + S(8.0f), w, h, r, S(24.0f), 0x80000000);
+    if (focused)
+        ShadowRound(x, y + S(8.0f), w, h, r, S(24.0f), metro ? 0x90000000 : 0x80000000);
 
     const HomeRecentView &game = view.tiles[i];
     const D3DCOLOR fill = WithAlpha(TileColor(tile.color), Clampf((float)tile.fill, 0.0f, 100.0f) / 100.0f);
@@ -14681,9 +14746,13 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
             FillRoundGradient(x, y, w, h, r, 0xFF2A2F2A, 0xFF151815, true);
         const int n = game.coverCount;
         const bool row = w > h * 1.2f;
-        const float pad = h * 0.07f;
-        const float cell = row ? (h - pad * 2.0f) : (h - pad * 3.0f) * 0.5f;
+        const float pad = (h < w ? h : w) * 0.07f;
         const int across = row ? 4 : 2;
+        // As big as fits both ways, so a tile narrower than it's tall keeps them inside.
+        float cell = row ? (h - pad * 2.0f) : (h - pad * 3.0f) * 0.5f;
+        const float fitW = (w - pad * (across + 1)) / across;
+        if (cell > fitW)
+            cell = fitW;
         const float startX = x + (w - (cell * across + pad * (across - 1))) * 0.5f;
         const float startY = row ? y + pad : y + (h - (cell * 2.0f + pad)) * 0.5f;
         for (int k = 0; k < n && k < 4; ++k)
@@ -14699,7 +14768,7 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         // until that's here, its cover in the middle of the colour.
         D3DTexture *cover = BoxArtFor(game.titleId);
         bool drawn = false;
-        if (tile.shape != UI_TILE_SHAPE_1_1 && !game.app)
+        if (TileIsWide(tile) && !game.app)
         {
             AskTileArt(game.titleId);
             const TileArt *wall = TileArtFor(game.titleId);
@@ -14725,8 +14794,8 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         }
         if (!drawn)
         {
-            if (tile.shape == UI_TILE_SHAPE_1_1)
-                DrawTileArt(cover, NULL, x, y, w, h);
+            if (!TileIsWide(tile))
+                DrawTileCover(cover, x, y, w, h);
             else
             {
                 if (metro)
@@ -14752,7 +14821,7 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
             alt = (period - t) / 0.6f;
         if (alt > 0.0f)
         {
-            if (tile.shape == UI_TILE_SHAPE_1_1)
+            if (!TileIsWide(tile))
             {
                 AskTileArt(game.titleId);
                 const TileArt *wall = TileArtFor(game.titleId);
@@ -14797,13 +14866,22 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
     const char *bandLabel = view.tileLabels[i];
     if (artTile && nameOnIt && bandLabel != NULL && bandLabel[0] != '\0')
     {
-        const float bandH = LineHeight(0.62f) + S(12.0f);
-        DrawGradientRect(x, y + h - bandH * 1.6f, w, bandH * 1.6f, 0x00000000, 0xC0000000, true);
+        if (metro)
+        {
+            const float scale = h < g_M.screenH * 0.19f ? 0.56f : 0.66f; // as DrawHomeTileText's
+            const float bandH = LineHeight(scale) + S(20.0f);
+            DrawRect(x, y + h - bandH, w, bandH, 0xB0000000);
+        }
+        else
+        {
+            const float bandH = LineHeight(0.62f) + S(12.0f);
+            DrawGradientRect(x, y + h - bandH * 1.6f, w, bandH * 1.6f, 0x00000000, 0xC0000000, true);
+        }
     }
     if (focused)
     {
         if (metro)
-            StrokeRound(x - S(3.0f), y - S(3.0f), w + S(6.0f), h + S(6.0f), 0.0f, S(3.0f), 0xFFFFFFFF);
+            ; // the 360's: it grows and lifts, no ring
         else
             StrokeRound(x - S(5.0f), y - S(5.0f), w + S(10.0f), h + S(10.0f), r + S(5.0f), S(4.0f), 0xFFFFFFFF);
     }
@@ -14818,7 +14896,7 @@ static void DrawHomeTileText(const HomePageView &view, int i, bool focused)
     if (label == NULL || label[0] == '\0')
         return;
     const bool metro = tile.look == UI_TILE_LOOK_METRO;
-    const float grow = focused ? (metro ? 1.03f : 1.06f) : 1.0f;
+    const float grow = focused ? 1.06f : 1.0f;
     const float w = b.w * grow, h = b.h * grow, x = b.x - (w - b.w) * 0.5f, y = b.y - (h - b.h) * 0.5f;
     const bool action = tile.kind == UI_TILE_KIND_ACTION ||
                         (tile.kind != UI_TILE_KIND_PICTURE && view.tiles[i].titleId == 0 && !view.tiles[i].favourites);
@@ -17084,6 +17162,8 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
             g_homePageWant = HomeTilePage(HomeLayoutNow().tiles[view.tileFocus]);
         else if (view.focus == HOME_FOCUS_RECENTS)
             g_homePageWant = view.carouselPage;
+        else if (view.focus == HOME_FOCUS_PAGE)
+            g_homePageWant = view.focusPage;
         else if (part >= 0 && UiHomePartPage(part) != UI_HOME_PAGE_EVERY)
             g_homePageWant = UiHomePartPage(part);
         if (!UiHomePageExists(HomeLayoutNow(), g_homePageWant))
@@ -17115,7 +17195,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
             g_homeScrollWantY = s;
         }
         else if (HomeLayoutNow().pageScroll == 1 && !g_homeEdit && g_explodeT <= 0.0f && !g_explodeOut &&
-                 view.focus != HOME_FOCUS_TILE && view.focus != HOME_FOCUS_RECENTS &&
+                 view.focus != HOME_FOCUS_TILE && view.focus != HOME_FOCUS_RECENTS && view.focus != HOME_FOCUS_PAGE &&
                  (part < 0 || UiHomePartPage(part) == UI_HOME_PAGE_EVERY))
             wantY = g_homeScrollWantY; // a widget on every page: Home stays where it is
         else
@@ -17299,6 +17379,23 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     }
     for (int gi = 0; gi < view.ghostCount; ++gi)
         DrawCarouselGhost(view, view.ghosts[gi], L, true, !plainLight);
+    if (view.focus == HOME_FOCUS_PAGE && !g_homeEdit && g_explodeT <= 0.0f)
+    {
+        // An empty page focused: its name, and what A does, in its middle.
+        const float cx = HomePageShiftX(view.focusPage) + g_M.screenW * 0.5f;
+        const float cy = HomePageShiftY(view.focusPage) + g_M.screenH * 0.5f;
+        char title[32];
+        UiHomePageTitle(view.focusPage, title, sizeof(title));
+        char line[48];
+        if (HomeLayoutNow().pageNames[view.focusPage][0] != '\0')
+            _snprintf(line, sizeof(line), "%s", title);
+        else
+            _snprintf(line, sizeof(line), "Page %s", title);
+        line[sizeof(line) - 1] = '\0';
+        TextMid(cx, cy - LineHeight(1.1f) * 0.6f, 1.1f, COL_TEXT, line, ATGFONT_CENTER_X, 0.0f, true);
+        TextMid(cx, cy + LineHeight(0.7f) * 0.6f, 0.7f, COL_TEXT2,
+                "Nothing on this page yet. Press A to add a widget or a tile.", ATGFONT_CENTER_X);
+    }
     if (exploded)
     {
         UseHomeCamera(false);

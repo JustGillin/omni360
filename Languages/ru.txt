@@ -436,6 +436,7 @@ THEME_NOT_DELETED = Не удалось удалить некоторые фай
 THEME_SAVE_AS = Сохранить как тему
 TILE_NOT_INSTALLED = Не установлено
 TILE_NOTHING_PLAYED = Ещё не запускалась
+TILE_PLAY_GAME = Играть в %s
 TILE_PICK_A_GAME = Выбери игру
 THEME_NAME_HELP = Название темы. Она сохранится в папке Themes в Omni360, чтобы ты мог использовать её снова или поделиться.
 THEME_REPLACE_HEADING = Заменить {1}?

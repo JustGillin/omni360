@@ -361,7 +361,7 @@ enum UiGradientMotion
 // the width exactly; and rows a little taller than a column is wide, so that
 // six square tiles across are 13 rows tall, five 4:3 are 12 and four 16:9
 // are 11 - each within 2% of its true shape, which it's drawn at.
-#define UI_HOME_TILES_MAX 24
+#define UI_HOME_TILES_MAX 48
 #define UI_HOME_GRID_COLS 60
 // Home's pages, a screen each, in a grid: columns side by side, each going
 // down as far as it has pages - "2" the second column's top, "2a" the page
@@ -389,6 +389,8 @@ enum UiTileShape
     UI_TILE_SHAPE_1_1,
     UI_TILE_SHAPE_4_3,
     UI_TILE_SHAPE_16_9,
+    UI_TILE_SHAPE_3_4,  // tall: a cover's shape
+    UI_TILE_SHAPE_9_16, // taller still
     UI_TILE_SHAPE_COUNT
 };
 enum UiTileKind
@@ -411,6 +413,8 @@ struct UiHomeTile
     int col, row;          // its top left: a grid column and row, inside the padding
     int look, shape;       // UI_TILE_LOOK_*, UI_TILE_SHAPE_*
     int cols;              // its width in grid columns, 1 to UI_HOME_GRID_COLS (60): 10 is six across
+    int tall;              // its height in grid rows, so its foot is on a grid line as its top is; 0 from
+                           // before, worked out once from shape. shape is then only what set it.
     int oldRows;           // from before the grid: cells of 1/18 the screen tall, and col/row in them;
                            // turned into across/col/row once. 0 for none.
     int kind;              // UI_TILE_KIND_*
@@ -472,6 +476,8 @@ void UiHomeMargins(int *cols, int *rows);
 
 // How many columns and rows a tile takes on the grid.
 void UiHomeTileSpan(const UiHomeTile &tile, int *cols, int *rows);
+// The rows tall nearest a shape (UI_TILE_SHAPE_*) at a width in columns.
+int UiTileRowsForShape(int cols, int shape);
 
 
 
@@ -563,6 +569,9 @@ struct UiHomeLayout
     // brings what's focused on the screen, as the Xbox Series's Home does -
     // the bottom of one page and the top of the next shown together.
     int pageScroll;
+    // How much of the pages beside and under this one shows at its edges, in
+    // percent of the screen: 0 none. "home-page-peek: 10".
+    int pagePeek;
     // Each page's own name, "Games" say - "home-page-name-2a: Games"; "" for
     // none, when it goes by its number.
     char pageNames[UI_HOME_PAGES_MAX][24];
@@ -984,7 +993,8 @@ enum HomeFocus
     HOME_FOCUS_PROFILE, // the profile widget: A signs in or switches
     HOME_FOCUS_DISC,    // the disc widget: A plays, X its page, START installs
     HOME_FOCUS_DOWNLOAD, // the downloads widget: A the Queue, X pause or resume
-    HOME_FOCUS_STORAGE   // the storage widget: A the Storage page
+    HOME_FOCUS_STORAGE,  // the storage widget: A the Storage page
+    HOME_FOCUS_PAGE      // a page with nothing on it, so it can still be gone to: A adds something
 };
 
 // The favourites tile's covers: a 2x2 grid in one tile.
@@ -1103,6 +1113,7 @@ struct HomePageView
 
     int focus; // HOME_FOCUS_*
     int focusCopy; // which copy of the widget focus is on: page buttons, profile, disc, downloads, storage
+    int focusPage; // with HOME_FOCUS_PAGE: the empty page
 
     // Nothing played yet, so the row is a single card pointing at the Store.
     const char *emptyTitle;

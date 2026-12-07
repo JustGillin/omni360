@@ -1464,8 +1464,9 @@ static const TileActionDef kTileActions[TILE_GO_COUNT] = {
 };
 static const char *const kTileLookKeys[UI_TILE_LOOK_COUNT] = { "metro", "series" };
 static const char *const kTileLookNames[UI_TILE_LOOK_COUNT] = { "Square", "Rounded" };
-static const char *const kTileShapeKeys[UI_TILE_SHAPE_COUNT] = { "1x1", "4x3", "16x9" };
-static const char *const kTileShapeNames[UI_TILE_SHAPE_COUNT] = { "Square (1:1)", "4:3", "Wide (16:9)" };
+static const char *const kTileShapeKeys[UI_TILE_SHAPE_COUNT] = { "1x1", "4x3", "16x9", "3x4", "9x16" };
+static const char *const kTileShapeNames[UI_TILE_SHAPE_COUNT] = { "Square (1:1)", "4:3", "Wide (16:9)", "3:4",
+                                                                  "Tall (9:16)" };
 static const char *const kTileKindKeys[UI_TILE_KIND_COUNT] = { "game", "favourites", "recent", "action", "picture" };
 static const char *const kTileKindNames[UI_TILE_KIND_COUNT] = { "A game", "Favourites", "Recently played",
                                                                  "Icon and action", "A picture" };
@@ -1555,6 +1556,8 @@ static void ParseTile(const char *text, UiHomeTile *tile)
             oldRows = atoi(v); // from before the grid
         else if (strcmp(word, "cols") == 0)
             tile->cols = atoi(v);
+        else if (strcmp(word, "tall") == 0)
+            tile->tall = atoi(v) < 0 ? 0 : atoi(v);
         else if (strcmp(word, "across") == 0 && tile->cols <= 0)
         {
             // From before: how many fit across. "cols" says it exactly.
@@ -1650,13 +1653,13 @@ static void FormatTile(const UiHomeTile &tile, char *out, size_t size)
     _snprintf(out, size,
               "look=%s shape=%s cols=%d across=%d at=%d,%d shows=%s game=%08lX recent=%d action=%s color=%s icon=%s "
               "name=%s "
-              "live=%s fill=%s corners=%d%s%s%s%s%s",
+              "live=%s fill=%s corners=%d tall=%d%s%s%s%s%s",
               kTileLookKeys[tile.look], kTileShapeKeys[tile.shape], tile.cols, AcrossForCols(tile.cols), tile.col,
               tile.row,
               kTileKindKeys[tile.kind], tile.titleId, tile.recent + 1, kTileActions[tile.action].key,
               color, tile.icon >= 0 ? kTileIconKeys[tile.icon] : "default",
               kTileNameKeys[tile.nameMode < 0 || tile.nameMode >= UI_TILE_NAME_COUNT ? 0 : tile.nameMode],
-              tile.live ? "on" : "off", fill, tile.corners, pageText,
+              tile.live ? "on" : "off", fill, tile.corners, tile.tall, pageText,
               tile.picture[0] != '\0' ? " picture=" : "", tile.picture,
               tile.label[0] != '\0' ? " label=" : "", tile.label);
     out[size - 1] = '\0';
@@ -2237,6 +2240,8 @@ static void ApplyHomeLayout()
         lay.carouselCol = text[0] != '\0' ? atoi(text) : -1;
         GetSettingsShort("home-page-scroll: ", text, sizeof(text)); // "page" or "needed"
         lay.pageScroll = _stricmp(text, "needed") == 0 ? 1 : 0;
+        GetSettingsShort("home-page-peek: ", text, sizeof(text)); // percent of the screen
+        lay.pagePeek = atoi(text) < 0 ? 0 : (atoi(text) > 30 ? 30 : atoi(text));
     }
     for (int p = 0; p < UI_HOME_PAGES_MAX; ++p)
     {
@@ -7596,6 +7601,12 @@ static void SaveTuner()
     }
     ok = SetSettingsValue("home-carousel: ", lay.carouselHidden ? "hidden" : "shown") && ok;
     ok = SetSettingsValue("home-page-scroll: ", lay.pageScroll == 1 ? "needed" : "page") && ok;
+    {
+        char peek[8];
+        _snprintf(peek, sizeof(peek), "%d", lay.pagePeek);
+        peek[sizeof(peek) - 1] = '\0';
+        ok = SetSettingsValue("home-page-peek: ", peek) && ok;
+    }
     for (int p = 0; p < UI_HOME_PAGES_MAX; ++p)
     {
         char key[32], was[32];
@@ -7820,6 +7831,7 @@ enum EditScreenRow
     EDIT_S_ADD_TILE, // a new tile: A adds it
     EDIT_S_PAGES,    // Home's pages: A opens the page map
     EDIT_S_PAGE_SCROLL, // up and down: a whole page, or as far as needed
+    EDIT_S_PAGE_PEEK,   // how much of the next pages shows at the edges
     EDIT_S_BACKGROUND, // the game's art, the theme's, or a wallpaper
     EDIT_S_WALLPAPER, // the wallpaper picked: A picks another
     EDIT_S_DIM,       // the background darkened
@@ -7899,7 +7911,8 @@ static bool ScreenRowShown(int row)
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
     const int bg = HomeBackgroundSetting();
-    if ((row >= EDIT_S_PART && row < EDIT_S_PART + UI_HOME_KINDS) || row == EDIT_S_CAROUSEL)
+    if ((row >= EDIT_S_PART && row < EDIT_S_PART + UI_HOME_KINDS) || row == EDIT_S_CAROUSEL ||
+        row == EDIT_S_ADD_TILE)
         return false; // widgets and carousels come from Add a widget and go with their own Remove
     if (row == EDIT_S_WALLPAPER)
         return bg == UI_HOME_BG_CUSTOM;
@@ -8103,6 +8116,7 @@ enum TileRow
     TILE_R_NAME,
     TILE_R_SHAPE,
     TILE_R_SIZE,
+    TILE_R_HEIGHT,  // its height in grid rows
     TILE_R_COLOR,
     TILE_R_FILL,
     TILE_R_PAGE,
@@ -8229,6 +8243,7 @@ static int AddHomeTile()
     tile.look = UI_TILE_LOOK_SERIES;
     tile.shape = UI_TILE_SHAPE_1_1;
     tile.cols = 10; // six across
+    tile.tall = UiTileRowsForShape(tile.cols, tile.shape);
     tile.kind = UI_TILE_KIND_ACTION;
     tile.action = TILE_GO_EDIT_HOME;
     tile.icon = -1;
@@ -8348,8 +8363,11 @@ static void FillTileRows(UiTunerRow *rows, const UiHomeTile &tile)
                              "360's.";
     TunerNumber(rows[TILE_R_CORNERS], "Corners", (float)tile.corners, "", 0.0f, 30.0f);
     rows[TILE_R_CORNERS].help = "How round its corners are: 0 square, as the 360's.";
-    TunerText(rows[TILE_R_SHAPE], "Shape", kTileShapeNames[tile.shape]);
-    rows[TILE_R_SHAPE].help = "Square, 4:3 or wide. Wide game tiles show the game's wallpaper.";
+    // A shape sets its height for its width; a height of its own is Custom.
+    TunerText(rows[TILE_R_SHAPE], "Shape",
+              tile.tall == UiTileRowsForShape(tile.cols, tile.shape) ? kTileShapeNames[tile.shape] : "Custom");
+    rows[TILE_R_SHAPE].help = "Sets its height for its width: square, wide or tall. Wide game tiles show the game's "
+                              "wallpaper; square and tall, its cover.";
     {
         char size[24];
         // Its width in columns - and, when it fills a row exactly, how many
@@ -8368,6 +8386,15 @@ static void FillTileRows(UiTunerRow *rows, const UiHomeTile &tile)
     }
     rows[TILE_R_SIZE].help = "Its width, in Home's grid columns (60 across the screen). Any width; those that say "
                              "\"across\" fill a row exactly. LT and RT go further.";
+    {
+        static char tallText[16];
+        _snprintf(tallText, sizeof(tallText), tile.tall == 1 ? "1 row" : "%d rows", tile.tall);
+        tallText[sizeof(tallText) - 1] = '\0';
+        TunerNumber(rows[TILE_R_HEIGHT], "Height", (float)tile.tall, "", 1.0f, 40.0f);
+        strcpy(rows[TILE_R_HEIGHT].value, tallText);
+        rows[TILE_R_HEIGHT].help = "Its height, in Home's grid rows, so tiles side by side line up. LT and RT go "
+                                   "further.";
+    }
     TunerColour(rows[TILE_R_COLOR], "Colour", COLOUR_TARGET_TILE, g_editPanel - UI_WIDGET_TILE0);
     rows[TILE_R_COLOR].help = "Behind its icon, or a game's cover until its art is here. A opens the picker.";
     TunerNumber(rows[TILE_R_FILL], "Opacity", (float)tile.fill, "%", 0.0f, 100.0f);
@@ -9224,8 +9251,8 @@ static void PublishEdit()
         TunerToggle(rows[EDIT_S_CAROUSEL], "Carousel", !lay.carouselHidden);
         TunerButton(rows[EDIT_S_ADD_WIDGET], "Add a widget", "");
         rows[EDIT_S_ADD_WIDGET].section = "Widgets";
-        rows[EDIT_S_ADD_WIDGET].help = "A carousel, a clock, your profile, downloads, a picture and more, on the "
-                                       "page you're on.";
+        rows[EDIT_S_ADD_WIDGET].help = "A carousel, a tile, a clock, your profile, downloads, a picture and more, "
+                                       "on the page you're on.";
         TunerButton(rows[EDIT_S_ADD_TILE], "Add a tile", "");
         rows[EDIT_S_ADD_TILE].help = "A tile for a game, your favourites, a game you played lately, or an icon "
                                      "that opens a page. Add as many as you like.";
@@ -9239,6 +9266,15 @@ static void PublishEdit()
                       lay.pageScroll == 1 ? "As far as needed" : "Whole page");
             rows[EDIT_S_PAGE_SCROLL].help = "Going down to the page under this one: all the way to it, or only as far "
                                             "as shows what you went to, with some of each page on the screen.";
+            static char peekText[16];
+            if (lay.pagePeek <= 0)
+                strcpy(peekText, "Off");
+            else
+                _snprintf(peekText, sizeof(peekText), "%d%%", lay.pagePeek);
+            peekText[sizeof(peekText) - 1] = '\0';
+            TunerText(rows[EDIT_S_PAGE_PEEK], "Page peek", peekText);
+            rows[EDIT_S_PAGE_PEEK].help = "Brings the pages beside and under this one closer, so their edges show. "
+                                          "Leave room at the page's edges, or the next page's widgets cover yours.";
             rows[EDIT_S_PAGES].help = "Add, remove and go to Home's pages: side by side, as the 360's dashboard, "
                                       "and down under each other, as the Xbox Series's.";
         }
@@ -9591,9 +9627,11 @@ static int PickHomeWidget()
 {
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
-    const char *labels[UI_HOME_KINDS + 1];
-    const char *notes[UI_HOME_KINDS + 1];
-    static char noteText[UI_HOME_KINDS + 1][32];
+    // Every widget kind, then the carousel, then a tile - listed A to Z.
+    const int kCarouselEntry = UI_HOME_KINDS, kTileEntry = UI_HOME_KINDS + 1, kEntries = UI_HOME_KINDS + 2;
+    const char *labels[UI_HOME_KINDS + 2];
+    const char *notes[UI_HOME_KINDS + 2];
+    static char noteText[UI_HOME_KINDS + 2][32];
     for (int kind = 0; kind < UI_HOME_KINDS; ++kind)
     {
         int on = 0;
@@ -9627,10 +9665,49 @@ static int PickHomeWidget()
         labels[UI_HOME_KINDS] = "Carousel";
         notes[UI_HOME_KINDS] = t;
     }
-    const int kind =
-        ShowAlertListExUI("Add a widget", NULL, labels, notes, UI_HOME_KINDS + 1, 0, NULL, NULL, false);
+    {
+        // A tile: as many as you like; how many on the page you're on.
+        const int page = UiHomePageShown();
+        int on = 0;
+        for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
+            on += lay.tiles[t].used && lay.tiles[t].page == page ? 1 : 0;
+        char *t = noteText[kTileEntry];
+        if (on > 0)
+            _snprintf(t, 32, "%d on this page", on);
+        else
+            t[0] = '\0';
+        t[31] = '\0';
+        labels[kTileEntry] = "Tile";
+        notes[kTileEntry] = t;
+    }
+    int order[UI_HOME_KINDS + 2];
+    for (int i = 0; i < kEntries; ++i)
+        order[i] = i;
+    for (int i = 1; i < kEntries; ++i) // A to Z: a handful, so an insertion sort
+        for (int j = i; j > 0 && _stricmp(labels[order[j - 1]], labels[order[j]]) > 0; --j)
+        {
+            const int k = order[j];
+            order[j] = order[j - 1];
+            order[j - 1] = k;
+        }
+    const char *shownLabels[UI_HOME_KINDS + 2];
+    const char *shownNotes[UI_HOME_KINDS + 2];
+    for (int i = 0; i < kEntries; ++i)
+    {
+        shownLabels[i] = labels[order[i]];
+        shownNotes[i] = notes[order[i]];
+    }
+    const int picked = ShowAlertListExUI("Add a widget", NULL, shownLabels, shownNotes, kEntries, 0, NULL, NULL, false);
     ResyncUiInput();
-    if (kind == UI_HOME_KINDS)
+    if (picked < 0 || picked >= kEntries)
+        return -1;
+    const int kind = order[picked];
+    if (kind == kTileEntry)
+    {
+        const int t = AddHomeTile();
+        return t >= 0 ? UI_WIDGET_TILE0 + t : -1;
+    }
+    if (kind == kCarouselEntry)
     {
         const int slot = AddCarouselTo(UiHomePageShown(), g_carouselPage);
         if (slot < 0)
@@ -11531,7 +11608,19 @@ static void EditPanelStep(int step)
             tile.corners = c < 0 ? 0 : (c > 30 ? 30 : c);
             break;
         }
-        case TILE_R_SHAPE:  StepChoice(&tile.shape, step, UI_TILE_SHAPE_COUNT); break;
+        case TILE_R_SHAPE:
+            // The next shape, its height with it; from Custom, the shape it was.
+            if (tile.tall == UiTileRowsForShape(tile.cols, tile.shape))
+                StepChoice(&tile.shape, step, UI_TILE_SHAPE_COUNT);
+            tile.tall = UiTileRowsForShape(tile.cols, tile.shape);
+            break;
+        case TILE_R_HEIGHT:
+        {
+            const UiHomeGrid g = UiHomeGridNow();
+            const int tall = tile.tall + step * g_editStepMul;
+            tile.tall = tall < 1 ? 1 : (tall > g.rows ? g.rows : tall);
+            break;
+        }
         case TILE_R_SIZE:
         {
             // Right: wider, a column at a time.
@@ -11642,6 +11731,11 @@ static void EditPanelStep(int step)
             lay.floor = lay.floor ? 0 : 1;
         else if (srow == EDIT_S_PAGE_SCROLL)
             lay.pageScroll = lay.pageScroll == 1 ? 0 : 1;
+        else if (srow == EDIT_S_PAGE_PEEK)
+        {
+            const int peek = lay.pagePeek + (step > 0 ? 5 : -5);
+            lay.pagePeek = peek < 0 ? 0 : (peek > 30 ? 30 : peek);
+        }
         else if (srow == EDIT_S_FLOOR_HEIGHT)
             StepNumber(&lay.floorHeight, 1.0f * step);
         else if (srow == EDIT_S_CAROUSEL)
@@ -14337,6 +14431,7 @@ struct Shell
     // in each.
     int homeFocus;
     int homeTile; // with HOME_FOCUS_TILE: which
+    int homePage; // with HOME_FOCUS_PAGE: the empty page
     int homeReturnTile; // the tile a page was opened from, to come back to; -1 none
     int homeNavFocus;
     int homeFocusCopy; // which copy of the focused widget: page buttons, profile, disc, downloads, storage
@@ -20214,7 +20309,9 @@ static void FillHomeTileViews(HomePageView &view, const Shell &shell, const Libr
                     v.titleId = want;
                     v.name = ShownName(lib.games[g]);
                 }
-            if (v.titleId != 0)
+            if (v.titleId != 0 && tile.kind == UI_TILE_KIND_RECENT && tile.recent == 0)
+                _snprintf(labels[t], sizeof(labels[t]), Tr(STR_TILE_PLAY_GAME), v.name); // the 360's "Play Halo 4"
+            else if (v.titleId != 0)
                 _snprintf(labels[t], sizeof(labels[t]), "%s", v.name);
             else
             {
@@ -20532,6 +20629,8 @@ static int HomeFocusPage(const Shell &shell)
         return lay.tiles[shell.homeTile].page;
     if (shell.homeFocus == HOME_FOCUS_RECENTS)
         return UI_HOME_CAROUSEL_SLOT_PAGE(g_carouselPage);
+    if (shell.homeFocus == HOME_FOCUS_PAGE)
+        return shell.homePage;
     const int part = UiHomeFocusPart(shell.homeFocus, shell.homeFocusCopy);
     return part >= 0 ? UiHomePartPage(part) : -1;
 }
@@ -20581,7 +20680,11 @@ static bool FocusHomePage(Shell &shell, int page)
                 return true;
             }
         }
-    return false;
+    if (!UiHomePageExists(lay, page))
+        return false;
+    shell.homeFocus = HOME_FOCUS_PAGE; // nothing on it: the page itself
+    shell.homePage = page;
+    return true;
 }
 
 // The exploded view: R3 on Home pulls the camera back to every page at
@@ -20763,6 +20866,7 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
     view.signIn = Tr(STR_SIGN_IN);
     view.focus = shell.homeFocus;
     view.focusCopy = shell.homeFocusCopy;
+    view.focusPage = shell.homePage;
     view.navFocus = shell.homeNavFocus;
     view.recentFocus = shell.homeSelected;
 
@@ -22806,6 +22910,17 @@ static bool HomeFocusRect(const Shell &shell, float *x, float *y, float *w, floa
         return UiHomeDownloadRect(x, y, w, h, copy);
     if (shell.homeFocus == HOME_FOCUS_STORAGE)
         return UiHomeStorageRect(x, y, w, h, copy);
+    if (shell.homeFocus == HOME_FOCUS_PAGE)
+    {
+        // The page itself, where it is now.
+        UiHomeLayout lay;
+        UiGetHomeLayout(&lay);
+        if (!UiHomePageExists(lay, shell.homePage))
+            return false;
+        UiHomePageShift(shell.homePage, x, y);
+        UiHomePageSize(w, h);
+        return true;
+    }
     return UiHomeGamesRect(x, y, w, h);
 }
 
@@ -23039,6 +23154,10 @@ static bool MoveHomeFocus(Shell &shell, const HomePageView &home, WORD nav)
             FocusHomeSpot(shell, spots[best]);
             return true;
         }
+        // Nothing on it: the page itself, so a new one can be got back to.
+        shell.homeFocus = HOME_FOCUS_PAGE;
+        shell.homePage = page;
+        return true;
     }
 }
 
@@ -28168,7 +28287,8 @@ int main()
             }
             if (shell.homeFocus == HOME_FOCUS_TILE || shell.homeFocus == HOME_FOCUS_PROFILE ||
                 shell.homeFocus == HOME_FOCUS_DISC || shell.homeFocus == HOME_FOCUS_DOWNLOAD ||
-                shell.homeFocus == HOME_FOCUS_STORAGE || !g_pageCarousels[g_carouselPage].on)
+                shell.homeFocus == HOME_FOCUS_STORAGE || shell.homeFocus == HOME_FOCUS_PAGE ||
+                !g_pageCarousels[g_carouselPage].on)
                 ; // where it is
             else if (home.recentCount == 0)
                 shell.homeFocus = HOME_FOCUS_NAV; // nothing below to go to
@@ -28345,6 +28465,32 @@ int main()
                     tile.titleId = shell.disc.state == DISC_READY ? DiscArtTitleId(shell.disc) : 0;
                     tile.name = shell.discName;
                     acted = HomeTileAction(shell, lib, gamesPath, pressed, tile);
+                }
+            }
+            else if (shell.homeFocus == HOME_FOCUS_PAGE)
+            {
+                // An empty page: the D-pad off it; A into Edit Home on it, at
+                // Add a widget; B the Exit menu, as everywhere on Home.
+                if (input.nav != 0)
+                    MoveHomeFocus(shell, home, input.nav);
+                else if (pressed & XINPUT_GAMEPAD_A)
+                {
+                    const int page = shell.homePage;
+                    OpenHomeEdit();
+                    UiHomeEditShowPage(page);
+                    g_editPanel = EDIT_PANEL_SCREEN;
+                    int rows[EDIT_S_ROW_COUNT];
+                    const int n = ScreenRowsShown(rows);
+                    g_editRow = 0;
+                    for (int r = 0; r < n; ++r)
+                        if (rows[r] == EDIT_S_ADD_WIDGET)
+                            g_editRow = r;
+                    acted = true;
+                }
+                else if (pressed & XINPUT_GAMEPAD_B)
+                {
+                    exitRequested = ExitMenu();
+                    acted = !exitRequested;
                 }
             }
             else if (shell.homeFocus == HOME_FOCUS_PROFILE)
@@ -29612,6 +29758,11 @@ int main()
                 if (shell.hasDisc)
                     hintCount = AddDiscHints(shell, hints, hintCount);
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(DiscTrayOpen() ? STR_CLOSE_TRAY : STR_OPEN_TRAY));
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+            }
+            else if (shell.homeFocus == HOME_FOCUS_PAGE)
+            {
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_EDIT_HOME));
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
             }
             else if (shell.homeFocus == HOME_FOCUS_PROFILE)

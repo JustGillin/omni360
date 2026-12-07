@@ -173,8 +173,11 @@ background - `home-<widget>-background: none`, `plate` or `bar` - with
 `-background-colour`, `-background-opacity` (0-100), `-corners` (`-1`
 its own shape, else 0-30), `-padding` (`-1` its own, else pixels) and
 `-text-colour`. A tile has `cols=` (its width in grid columns, 1-60; older
-themes' `across=` still reads), `corners=0`-`30` and `fill=` (its opacity,
-0-100).
+themes' `across=` still reads), `tall=` (its height in grid rows, so tiles
+side by side line up; left out, it comes from `shape=`), `corners=0`-`30`
+and `fill=` (its opacity, 0-100). In Edit Home a tile's **Width** and
+**Height** set them; **Shape** sets the height for the width, and shows
+**Custom** once the height is your own.
 
 ### Pages
 
@@ -202,7 +205,8 @@ row, or its last if it's shorter), and Down and Up go down and up a
 column, once there's nothing more that way on the page you're on. The
 carousel's last and first games lead on to the column beside it instead of
 going round again. LB and RB go to the column before and after from
-anywhere on Home.
+anywhere on Home. A page with nothing on it yet is still somewhere to
+go: it says so, and **A** there opens Edit Home on it at **Add a widget**.
 
 **Screen > Page scrolling** (`home-page-scroll:`) is how far Home goes
 up and down between pages. `page`, the default, goes a whole page at a
@@ -212,6 +216,15 @@ Down to a carousel at the top of 2a shows the end of one page and the
 start of the next together. Widgets on every page stay where they are, and
 what scrolls stays between them. Left and right still go a whole column,
 and Edit Home always shows whole pages.
+
+**Screen > Page peek** (`home-page-peek:`, a percent of the screen, 0 to
+30 in steps of 5) brings the pages beside and under the one you're on
+closer, so their edges show at the sides and bottom, as the 360's
+dashboard shows the next column's tiles. Leave room at a page's edges:
+with a big peek, the next page's widgets can cover your own. The page map
+shows pages apart as always.
+
+Home holds up to 48 tiles across all its pages.
 
 Click the right stick on Home to zoom out and see every page at once, laid
 out as the grid is. The D-pad (or LB and RB) picks a page; **A**, or the
@@ -253,9 +266,9 @@ its number after the widget's word: `home-clock-2: 80,10`,
 
 In Edit Home, adding and taking away is the same for everything:
 
-- **Screen > Add a widget** lists the carousel and every kind of widget,
-  with how many are on Home. **Screen > Add a tile** adds a tile. Either
-  goes on the page you're looking at.
+- **Screen > Add a widget** lists the carousel, a tile and every kind of
+  widget, A to Z, with how many are on Home. What you pick goes on the
+  page you're looking at.
 - **Add another**, in a carousel's, tile's or widget's options, adds a copy
   of it on the same page to move and change on its own. A carousel's copy
   goes below it, with its **Show**, **Order** and **Limit**.

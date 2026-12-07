@@ -434,6 +434,7 @@ THEME_NOT_DELETED = Some of the theme's files couldn't be deleted.
 THEME_SAVE_AS = Save as a theme
 TILE_NOT_INSTALLED = Not installed
 TILE_NOTHING_PLAYED = Nothing played
+TILE_PLAY_GAME = Play %s
 TILE_PICK_A_GAME = Pick a game
 THEME_NAME_HELP = A name for your theme. It's saved in Omni360's Themes folder, to use again or share.
 THEME_REPLACE_HEADING = Replace {1}?
