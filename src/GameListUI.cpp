@@ -110,6 +110,7 @@ static const char g_strQuadShader[] =
     "    float4 Position : POSITION;\n"
     "    float2 TexCoord0 : TEXCOORD0;\n"
     "};\n"
+    "uniform float4 Camera : register(c8);\n" // Home's: zoom, -, x, y - 1, 0, 0, 0 elsewhere
     "VS_OUT QuadVertexShader( VS_IN In )\n"
     "{\n"
     "    VS_OUT Out;\n"
@@ -124,8 +125,8 @@ static const char g_strQuadShader[] =
     // top-left, unaffected by any render state" symptom). Matching
     // Common/AtgFont.cpp's FontVertexShader exactly: pass pixel coordinates
     // straight through (the -0.5 is texel-center alignment, same as Font's).
-    "    Out.Position.x = In.Pos.x - 0.5;\n"
-    "    Out.Position.y = In.Pos.y - 0.5;\n"
+    "    Out.Position.x = In.Pos.x * Camera.x + Camera.z - 0.5;\n"
+    "    Out.Position.y = In.Pos.y * Camera.x + Camera.w - 0.5;\n"
     "    Out.Position.z = 0.0;\n"
     "    Out.Position.w = 1.0;\n"
     "    Out.TexCoord0 = In.Tex;\n"
@@ -239,11 +240,12 @@ static const char g_strShapeShader[] =
     "    float2 TexCoord0 : TEXCOORD0;\n"
     "    float2 Pixel : TEXCOORD1;\n"
     "};\n"
+    "uniform float4 Camera : register(c8);\n"
     "VS_OUT ShapeVertexShader( VS_IN In )\n"
     "{\n"
     "    VS_OUT Out;\n"
-    "    Out.Position.x = In.Pos.x - 0.5;\n"
-    "    Out.Position.y = In.Pos.y - 0.5;\n"
+    "    Out.Position.x = In.Pos.x * Camera.x + Camera.z - 0.5;\n"
+    "    Out.Position.y = In.Pos.y * Camera.x + Camera.w - 0.5;\n"
     "    Out.Position.z = 0.0;\n"
     "    Out.Position.w = 1.0;\n"
     "    Out.TexCoord0 = In.Tex;\n"
@@ -956,6 +958,22 @@ static bool CreatePublisherLogos()
 static bool g_clipOn = false;
 static RECT g_clipRect;
 
+// Home's camera, for the exploded view: what's drawn through it lands at
+// its position * zoom + (x, y) - the quads' and shapes' vertex shaders
+// (constant c8), the text's XUI transform, and the scissor. Off, as drawn.
+static float g_camZoom = 1.0f, g_camX = 0.0f, g_camY = 0.0f;
+static bool g_camOn = false;
+static float g_camConst[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
+// Everything drawn faded: its alpha times this. The exploded view fades the
+// widgets on every page out with it. 1 is as asked.
+static float g_drawFade = 1.0f;
+
+static void SetDrawFade(float fade)
+{
+    g_drawFade = fade < 0.0f ? 0.0f : fade;
+    UiTextSetFade(g_drawFade);
+}
+
 static void SetClip(float x, float y, float w, float h)
 {
     g_clipOn = true;
@@ -974,13 +992,36 @@ static void ApplyClip()
 {
     if (g_clipOn)
     {
-        g_pd3dDevice->SetScissorRect(&g_clipRect);
+        RECT r = g_clipRect;
+        if (g_camOn)
+        {
+            // Where the camera puts it, kept on the screen.
+            r.left = (LONG)(g_clipRect.left * g_camZoom + g_camX);
+            r.top = (LONG)(g_clipRect.top * g_camZoom + g_camY);
+            r.right = (LONG)(g_clipRect.right * g_camZoom + g_camX);
+            r.bottom = (LONG)(g_clipRect.bottom * g_camZoom + g_camY);
+            if (r.left < 0) r.left = 0;
+            if (r.top < 0) r.top = 0;
+            if (r.right < r.left) r.right = r.left;
+            if (r.bottom < r.top) r.bottom = r.top;
+        }
+        g_pd3dDevice->SetScissorRect(&r);
         g_pd3dDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, TRUE);
     }
     else
     {
         g_pd3dDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
     }
+}
+
+static void UseHomeCamera(bool on)
+{
+    g_camOn = on && (g_camZoom != 1.0f || g_camX != 0.0f || g_camY != 0.0f);
+    g_camConst[0] = g_camOn ? g_camZoom : 1.0f;
+    g_camConst[2] = g_camOn ? g_camX : 0.0f;
+    g_camConst[3] = g_camOn ? g_camY : 0.0f;
+    UiTextSetCamera(g_camConst[0], g_camConst[2], g_camConst[3]);
+    ApplyClip();
 }
 
 // Whether a line of text from y to y + h is wholly inside the clip.
@@ -1012,6 +1053,7 @@ static void DrawQuadCorners(D3DTexture *texture, const float *xy, const float *u
     ColorToFloat4(tint, tintF);
     ColorToFloat4(gradA, gradAF);
     ColorToFloat4(gradB, gradBF);
+    tintF[3] *= g_drawFade;
 
     float axis[4] = {vertical ? 0.0f : 1.0f, vertical ? 1.0f : 0.0f, 0.0f, 0.0f};
 
@@ -1031,6 +1073,7 @@ static void DrawQuadCorners(D3DTexture *texture, const float *xy, const float *u
     g_pd3dDevice->SetTexture(0, texture != NULL ? texture : g_pWhiteTexture);
     g_pd3dDevice->SetVertexDeclaration(g_pQuadVertexDecl);
     g_pd3dDevice->SetVertexShader(g_pQuadVertexShader);
+    g_pd3dDevice->SetVertexShaderConstantF(8, g_camConst, 1);
     g_pd3dDevice->SetPixelShader(g_pQuadPixelShader);
 
     // Explicit, complete state setup - matching Font::DrawText's own list in
@@ -2364,6 +2407,9 @@ static void DrawShape(D3DTexture *texture, float x, float y, float w, float h, f
     ColorToFloat4(tint, tintF);
     ColorToFloat4(gradA, gradAF);
     ColorToFloat4(gradB, gradBF);
+    tintF[3] *= g_drawFade;
+    if (style.ring)
+        gradBF[3] *= g_drawFade; // a ring's unused part is GradB alone
 
     float radius = style.radius;
     float maxRadius = (w < h ? w : h) * 0.5f;
@@ -2387,6 +2433,7 @@ static void DrawShape(D3DTexture *texture, float x, float y, float w, float h, f
     g_pd3dDevice->SetTexture(0, texture != NULL ? texture : g_pWhiteTexture);
     g_pd3dDevice->SetVertexDeclaration(g_pQuadVertexDecl);
     g_pd3dDevice->SetVertexShader(g_pShapeVertexShader);
+    g_pd3dDevice->SetVertexShaderConstantF(8, g_camConst, 1);
     g_pd3dDevice->SetPixelShader(g_pShapePixelShader);
 
     g_pd3dDevice->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
@@ -13993,6 +14040,45 @@ static float g_carouselShiftX = 0.0f; // and how far that moves it on the screen
 static float g_carouselShiftY = 0.0f;
 static bool g_pageMapOpen = false;
 static int g_pageMapCol = 0, g_pageMapRow = 0;
+static bool g_explodeOut = false;  // the exploded view asked for
+static int g_explodePick = 0;      // the page ringed in it
+static float g_explodeT = 0.0f;    // 0 all the way in, 1 all the way out
+
+void UiHomeExplode(bool out, int pick)
+{
+    g_explodeOut = out;
+    g_explodePick = pick;
+}
+
+bool UiHomeExploded()
+{
+    return g_explodeOut || g_explodeT > 0.0f;
+}
+
+// The room between pages: none in, opening up as Home is pulled back.
+static float HomePageGapX()
+{
+    return g_explodeT * g_M.screenW * 0.12f;
+}
+
+static float HomePageGapY()
+{
+    return g_explodeT * g_M.screenH * 0.12f;
+}
+
+// Whether a box is out of the camera's sight, so not worth drawing.
+static bool HomeOffView(float x, float y, float w, float h)
+{
+    float x0 = 0.0f, y0 = 0.0f, x1 = g_M.screenW, y1 = g_M.screenH;
+    if (g_explodeT > 0.0f && g_camZoom > 0.0f)
+    {
+        x0 = -g_camX / g_camZoom;
+        y0 = -g_camY / g_camZoom;
+        x1 = (g_M.screenW - g_camX) / g_camZoom;
+        y1 = (g_M.screenH - g_camY) / g_camZoom;
+    }
+    return x > x1 || x + w < x0 || y > y1 || y + h < y0;
+}
 static bool g_pageMapCarousel[UI_HOME_PAGES_MAX];
 
 int UiHomePageColumns(const UiHomeLayout &lay)
@@ -14208,12 +14294,12 @@ static void DrawPageMap()
 
 static float HomePageShiftX(int page)
 {
-    return ((float)UI_HOME_PAGE_COL(page) - g_homeScrollX) * g_M.screenW;
+    return ((float)UI_HOME_PAGE_COL(page) - g_homeScrollX) * (g_M.screenW + HomePageGapX());
 }
 
 static float HomePageShiftY(int page)
 {
-    return ((float)UI_HOME_PAGE_ROW(page) - g_homeScrollY) * g_M.screenH;
+    return ((float)UI_HOME_PAGE_ROW(page) - g_homeScrollY) * (g_M.screenH + HomePageGapY());
 }
 
 void UiHomePageSize(float *w, float *h)
@@ -14231,6 +14317,8 @@ void UiHomePageShift(int page, float *x, float *y)
 // Whether any of a page is on the screen.
 static bool HomePageOnScreen(int page)
 {
+    if (g_explodeT > 0.0f)
+        return !HomeOffView(HomePageShiftX(page), HomePageShiftY(page), g_M.screenW, g_M.screenH);
     return fabsf((float)UI_HOME_PAGE_COL(page) - g_homeScrollX) < 1.0f &&
            fabsf((float)UI_HOME_PAGE_ROW(page) - g_homeScrollY) < 1.0f;
 }
@@ -15675,7 +15763,7 @@ static void DrawCarouselQuads(const HomePageView &view, bool recentsFocused, boo
         const HomeRecentView &tile = view.recents[g.item];
         float x, y, w, h;
         CarouselFrontRect(g, &x, &y, &w, &h);
-        if (x > g_M.screenW || x + w < 0.0f || y > g_M.screenH || y + h < 0.0f)
+        if (HomeOffView(x, y, w, h))
             continue;
         const bool spot = fabsf(g.d) < 0.5f;
         if (spot && (g_look.rotation < 1.0f || CarouselDown())) // a shadow only under a flat row
@@ -15798,7 +15886,7 @@ static void DrawCarouselText(const HomePageView &view)
             continue;
         float x, y, w, h;
         CarouselFrontRect(g, &x, &y, &w, &h);
-        if (x > g_M.screenW || x + w < 0.0f)
+        if (HomeOffView(x, y, w, h))
             continue;
         DrawHomeTileLetter(tile, x, y, w, h);
         if (g_look.name == UI_CAROUSEL_NAME_TILE)
@@ -16478,8 +16566,15 @@ static void RestoreCarouselState(const CarouselState &c)
 // Laid out first - g_carouselShiftX/Y are its page's.
 static bool ClipCarouselToPage()
 {
-    if ((g_carouselShiftX == 0.0f && g_carouselShiftY == 0.0f) || g_clipOn)
+    if (((g_carouselShiftX == 0.0f && g_carouselShiftY == 0.0f) && !g_camOn) || g_clipOn)
         return false;
+    if (g_camOn)
+    {
+        // Its whole page, where the camera puts it.
+        SetClip(g_carouselShiftX, g_carouselShiftY, g_M.screenW, g_M.screenH);
+        ApplyClip();
+        return true;
+    }
     const float left = Clampf(g_carouselShiftX, 0.0f, g_M.screenW),
                 right = Clampf(g_carouselShiftX + g_M.screenW, 0.0f, g_M.screenW),
                 top = Clampf(g_carouselShiftY, 0.0f, g_M.screenH),
@@ -16533,6 +16628,85 @@ static void DrawCarouselGhost(const HomePageView &view, const HomeCarouselGhost 
     RestoreCarouselState(saved);
 }
 
+// Which widgets are drawn: exploded, those on a page of their own go
+// through the camera and those on every page over it, so they're drawn in
+// two goes with the others put out of sight - and put back.
+enum
+{
+    HOME_PARTS_ALL,
+    HOME_PARTS_PAGED,
+    HOME_PARTS_EVERY_PAGE
+};
+static bool g_partsShown[UI_HOME_PART_COUNT];
+static bool g_partsKept = false;
+
+static void KeepHomeParts(int which)
+{
+    if (!g_partsKept)
+        for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
+            g_partsShown[i] = g_homeParts[i].shown;
+    for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
+    {
+        const bool every = UiHomePartPage(i) == UI_HOME_PAGE_EVERY;
+        g_homeParts[i].shown = g_partsShown[i] && (which == HOME_PARTS_ALL ||
+                                                   (which == HOME_PARTS_EVERY_PAGE) == every);
+    }
+    g_partsKept = which != HOME_PARTS_ALL;
+}
+
+// Where the camera puts a page: its box on the screen.
+static void ExplodedPageRect(int page, float *x, float *y, float *w, float *h)
+{
+    *x = HomePageShiftX(page) * g_camZoom + g_camX;
+    *y = HomePageShiftY(page) * g_camZoom + g_camY;
+    *w = g_M.screenW * g_camZoom;
+    *h = g_M.screenH * g_camZoom;
+}
+
+// Each page a card - a darker pane with a thin edge - through the camera,
+// coming in as Home pulls back.
+static void DrawExplodedCards()
+{
+    int order[UI_HOME_PAGES_MAX];
+    const int n = UiHomePageOrder(HomeLayoutNow(), order);
+    const float r = S(36.0f) * g_explodeT;
+    for (int i = 0; i < n; ++i)
+    {
+        const float x = HomePageShiftX(order[i]), y = HomePageShiftY(order[i]);
+        FillRound(x, y, g_M.screenW, g_M.screenH, r, WithAlpha(0xFF000000, 0.38f * g_explodeT));
+        StrokeRound(x, y, g_M.screenW, g_M.screenH, r, S(4.0f), WithAlpha(0xFFFFFFFF, 0.16f * g_explodeT));
+    }
+}
+
+// The picked page's ring, on the screen over it all.
+static void DrawExplodedPick()
+{
+    if (!g_explodeOut || !UiHomePageExists(HomeLayoutNow(), g_explodePick))
+        return;
+    float x, y, w, h;
+    ExplodedPageRect(g_explodePick, &x, &y, &w, &h);
+    FocusRing(x - S(5.0f), y - S(5.0f), w + S(10.0f), h + S(10.0f), S(36.0f) * g_camZoom + S(5.0f));
+}
+
+// Each page's name over its card's top left, at the text's own size.
+static void DrawExplodedNames()
+{
+    int order[UI_HOME_PAGES_MAX];
+    const int n = UiHomePageOrder(HomeLayoutNow(), order);
+    for (int i = 0; i < n; ++i)
+    {
+        float x, y, w, h;
+        ExplodedPageRect(order[i], &x, &y, &w, &h);
+        char name[16], label[24];
+        UiHomePageName(order[i], name, sizeof(name));
+        _snprintf(label, sizeof(label), "Page %s", name);
+        label[sizeof(label) - 1] = '\0';
+        const bool picked = g_explodeOut && order[i] == g_explodePick;
+        Text(x + S(4.0f), y - LineHeight(0.6f) - S(6.0f), 0.6f,
+             WithAlpha(COL_TEXT, (picked ? 1.0f : 0.7f) * g_explodeT), label, 0, w, picked);
+    }
+}
+
 void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
 {
     // Over art or a dark colour, white text on any theme. Over a light colour
@@ -16575,7 +16749,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     const bool showToast = ToastVisibleThisFrame();
 
     ButtonHint footer[MAX_FOOTER_HINTS];
-    g_footerKeepAB = HomeLayoutNow().opt[UI_OPT_HINTS_AB] != 0;
+    g_footerKeepAB = HomeLayoutNow().opt[UI_OPT_HINTS_AB] != 0 || g_explodeOut; // exploded, A and B are all there is
     {
         g_footerScale = Clampf((float)HomeLayoutNow().opt[UI_OPT_HINTS_SIZE], 25.0f, 300.0f) / 100.0f;
         g_footerNoLabels = HomeLayoutNow().opt[UI_OPT_HINTS_LABELS] == 0;
@@ -16620,6 +16794,43 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
             g_homeScrollY = wantY;
     }
 
+    // The exploded view: the camera pulled back from the page shown to the
+    // whole grid's middle, zoomed out till it fits between the top and
+    // bottom bars, the pages drawn apart as it goes.
+    {
+        if (g_homeEdit)
+            g_explodeOut = false;
+        const float target = g_explodeOut ? 1.0f : 0.0f;
+        g_explodeT += (target - g_explodeT) * EaseStep(0.16f);
+        if (fabsf(target - g_explodeT) < 0.002f)
+            g_explodeT = target;
+        g_camZoom = 1.0f;
+        g_camX = g_camY = 0.0f;
+        if (g_explodeT > 0.0f)
+        {
+            const UiHomeLayout &lay = HomeLayoutNow();
+            const int cols = UiHomePageColumns(lay);
+            int rows = 1;
+            for (int c = 0; c < cols; ++c)
+                if (HomePageRows(lay, c) > rows)
+                    rows = HomePageRows(lay, c);
+            const float W = g_M.screenW, H = g_M.screenH, gapX = HomePageGapX(), gapY = HomePageGapY();
+            const float gridW = cols * W + (cols - 1) * gapX, gridH = rows * H + (rows - 1) * gapY;
+            float fit = W * 0.86f / gridW;
+            if ((H - S(230.0f)) / gridH < fit)
+                fit = (H - S(230.0f)) / gridH;
+            if (fit > 0.62f)
+                fit = 0.62f; // one page still stands back, as a card
+            const float e = g_explodeT;
+            g_camZoom = 1.0f + (fit - 1.0f) * e;
+            const float gx = -g_homeScrollX * (W + gapX) + gridW * 0.5f,
+                        gy = -g_homeScrollY * (H + gapY) + gridH * 0.5f;
+            const float cx = W * 0.5f + (gx - W * 0.5f) * e, cy = H * 0.5f + (gy - H * 0.5f) * e;
+            g_camX = W * 0.5f - cx * g_camZoom;
+            g_camY = H * 0.5f + S(12.0f) * e - cy * g_camZoom;
+        }
+    }
+
     // Where the profile, page buttons, clock and hints go.
     LayOutHomeParts(view, L, navCount);
     for (int i = 0; i < navCount; ++i)
@@ -16662,6 +16873,12 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     DrawHomeFloor();
 
     g_gamesRowY = g_gamesRowH = g_gamesRowX = g_gamesRowW = 0.0f;
+    const bool exploded = g_explodeT > 0.0f;
+    if (exploded)
+    {
+        UseHomeCamera(true);
+        DrawExplodedCards();
+    }
     const bool carouselOnScreen = HomePageOnScreen(view.carouselPage);
     if (!rowHidden && view.recentCount > 0)
     {
@@ -16696,7 +16913,12 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
             DrawCarouselGhost(view, view.ghosts[gi], L, false, !plainLight);
 
 
-    DrawBusyShapes(); // the hints float over the page: EndFrame
+    if (!exploded)
+        DrawBusyShapes(); // the hints float over the page: EndFrame
+    // Exploded, the widgets on a page of their own go with it, through the
+    // camera; those on every page stay where they are, over it all.
+    if (exploded)
+        KeepHomeParts(HOME_PARTS_PAGED);
     DrawHomeWidgetQuads(view, L, nav, navCount, navFocused, navFocus, plainLight, showToast);
     // The tiles, the focused one last so it's over its neighbours.
     for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
@@ -16705,11 +16927,28 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     if (view.tileFocus >= 0 && view.tileFocus < UI_HOME_TILES_MAX && g_homeTileBoxes[view.tileFocus].shown &&
         !g_homeEdit)
         DrawHomeTileQuads(view, view.tileFocus, true);
+    if (exploded)
+    {
+        UseHomeCamera(false);
+        KeepHomeParts(HOME_PARTS_EVERY_PAGE);
+        SetDrawFade(1.0f - g_explodeT); // out of the way while the pages are all shown
+        if (g_explodeT < 1.0f)
+            DrawHomeWidgetQuads(view, L, nav, navCount, navFocused, navFocus, plainLight, showToast);
+        SetDrawFade(1.0f);
+        KeepHomeParts(HOME_PARTS_ALL);
+        DrawExplodedPick();
+        DrawBusyShapes();
+    }
     g_pd3dDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
 
     // --- Pass 2: all text, one Begin/End ---
     g_UiFont.Begin();
 
+    if (exploded)
+    {
+        UseHomeCamera(true);
+        KeepHomeParts(HOME_PARTS_PAGED);
+    }
     DrawHomeWidgetText(view, L, nav, navCount, navFocused, navFocus, plainLight, showToast);
     for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
         if (g_homeTileBoxes[t].shown)
@@ -16725,6 +16964,17 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     if (!rowHidden)
         for (int gi = 0; gi < view.ghostCount; ++gi)
             DrawCarouselGhost(view, view.ghosts[gi], L, true, !plainLight);
+    if (exploded)
+    {
+        UseHomeCamera(false);
+        KeepHomeParts(HOME_PARTS_EVERY_PAGE);
+        SetDrawFade(1.0f - g_explodeT);
+        if (g_explodeT < 1.0f)
+            DrawHomeWidgetText(view, L, nav, navCount, navFocused, navFocus, plainLight, showToast);
+        SetDrawFade(1.0f);
+        KeepHomeParts(HOME_PARTS_ALL);
+        DrawExplodedNames();
+    }
 
     DrawBusyText();
 

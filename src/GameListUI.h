@@ -1033,7 +1033,7 @@ struct HomeCarouselGhost
     int count;
     int focus;
 };
-#define UI_HOME_GHOSTS_MAX 3 // a glide from 3b to 2a passes four pages
+#define UI_HOME_GHOSTS_MAX 8 // a glide from 3b to 2a passes four pages; the exploded view shows them all
 
 struct HomePageView
 {
@@ -1130,6 +1130,11 @@ void UiHomeEditShowPage(int page);
 // out (a page, or a + where one can be added).
 // carousels: which pages have one, for what each box says.
 void UiSetPageMap(bool open, int col, int row, const bool *carousels);
+// The exploded view: Home's camera pulled back until every page shows as a
+// card in its place, `pick` ringed. UiHomeExploded() is true from the moment
+// it's asked for until it's all the way back in.
+void UiHomeExplode(bool out, int pick);
+bool UiHomeExploded();
 // The carousel shown where it is at once, on focus - not gliding there:
 // after it's changed to another page's games.
 void UiCarouselJumpTo(int focus);

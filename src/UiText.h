@@ -36,6 +36,12 @@ pre-UI log output, which has to work before any of this is initialised.
 
 #include <xtl.h>
 
+// Text seen through Home's camera: drawn at zoom times its size, then moved
+// by (x, y) pixels. 1, 0, 0 is as written.
+void UiTextSetCamera(float zoom, float x, float y);
+// Text faded out: its colour's alpha times `fade`. 1 is as written.
+void UiTextSetFade(float fade);
+
 // Same values ATG::Font uses, so callers can keep passing ATGFONT_* without
 // caring which renderer is underneath.
 #define UITEXT_LEFT       0x00000000

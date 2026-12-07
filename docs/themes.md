@@ -202,6 +202,13 @@ carousel's last and first games lead on to the column beside it instead of
 going round again. LB and RB go to the column before and after from
 anywhere on Home.
 
+Click the right stick on Home to zoom out and see every page at once, laid
+out as the grid is. The D-pad (or LB and RB) picks a page; **A**, or the
+right stick again, zooms back in to it, and **B** goes back to where you
+were. Widgets shown on every page fade out while you're zoomed out, and
+come back as you zoom in. The hints stay, and show **A** and **B** here
+even if the hints widget leaves them out.
+
 The **Page indicator** widget (`home-page-dots:`) shows which page you're
 on: `home-page-dots-style:` `dots`, `lines` or `numbers` (the page's name,
 "2a"), `-layout:` `map` (laid out as the grid is), `row` or `column`,

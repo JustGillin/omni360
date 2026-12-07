@@ -19745,7 +19745,7 @@ static void FillHomeDrives(HomePageView &view, const Shell &shell, const UiHomeL
 // the choices or what was played last change - not every frame.
 // Kept for a few Show and Order pairs at once: another page's carousel,
 // drawn as Home scrolls past it, asks for its own every frame.
-#define CAROUSEL_ORDER_SLOTS 4 // up to four carousels show while Home moves
+#define CAROUSEL_ORDER_SLOTS 8 // up to four carousels show while Home moves; every page's, exploded
 struct CarouselOrderSlot
 {
     int cached[HOME_TILES_MAX];
@@ -20015,6 +20015,72 @@ static bool FocusHomePage(Shell &shell, int page)
     return false;
 }
 
+// The exploded view: R3 on Home pulls the camera back to every page at
+// once. The D-pad (and LB, RB) picks one; A - or R3 again - goes in to it,
+// B back to where you were.
+static bool g_homeExploded = false;
+static int g_explodePick = 0;
+
+static void ExplodedInput(Shell &shell, const UiInput &input)
+{
+    UiHomeLayout lay;
+    UiGetHomeLayout(&lay);
+    const WORD pressed = input.pressed;
+    if (!g_homeExploded)
+    {
+        g_explodePick = HomeFocusPage(shell);
+        if (g_explodePick < 0 || !UiHomePageExists(lay, g_explodePick))
+            g_explodePick = UiHomePageShown();
+        g_homeExploded = true;
+        PlayUiSound(UI_SOUND_SELECT);
+        UiHomeExplode(true, g_explodePick);
+        return;
+    }
+    if (pressed & XINPUT_GAMEPAD_B)
+    {
+        g_homeExploded = false;
+        PlayUiSound(UI_SOUND_BACK);
+        UiHomeExplode(false, g_explodePick);
+        return;
+    }
+    if (pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_RIGHT_THUMB))
+    {
+        FocusHomePage(shell, g_explodePick); // nothing there to focus: back to where you were
+        g_homeExploded = false;
+        PlayUiSound(UI_SOUND_SELECT);
+        UiHomeExplode(false, g_explodePick);
+        return;
+    }
+    int dx = input.nav == XINPUT_GAMEPAD_DPAD_LEFT ? -1 : (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT ? 1 : 0);
+    const int dy = input.nav == XINPUT_GAMEPAD_DPAD_UP ? -1 : (input.nav == XINPUT_GAMEPAD_DPAD_DOWN ? 1 : 0);
+    if (pressed & XINPUT_GAMEPAD_LEFT_SHOULDER)
+        dx = -1;
+    if (pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER)
+        dx = 1;
+    int col = UI_HOME_PAGE_COL(g_explodePick), row = UI_HOME_PAGE_ROW(g_explodePick);
+    if (dx != 0)
+    {
+        col += dx;
+        if (col < 0 || col >= UiHomePageColumns(lay))
+            return;
+        const int rows = PageColumnRows(lay, col);
+        if (row >= rows)
+            row = rows - 1;
+    }
+    if (dy != 0)
+    {
+        row += dy;
+        if (row < 0 || row >= PageColumnRows(lay, col))
+            return;
+    }
+    if (dx != 0 || dy != 0)
+    {
+        g_explodePick = UI_HOME_PAGE_ID(col, row);
+        PlayUiSound(UI_SOUND_MOVE);
+        UiHomeExplode(true, g_explodePick);
+    }
+}
+
 // The carousel in use is the one on the page you're on, when it has one.
 static void FollowCarouselPage(Shell &shell)
 {
@@ -20048,15 +20114,17 @@ static void AddCarouselGhosts(HomePageView &view, const Shell &shell, const Libr
     float scrollCol, scrollRow;
     UiHomeScroll(&scrollCol, &scrollRow);
     const int left = (int)floorf(scrollCol), top = (int)floorf(scrollRow);
-    for (int k = 0; k < 4 && view.ghostCount < UI_HOME_GHOSTS_MAX; ++k)
+    const bool every = UiHomeExploded(); // pulled back: every page's
+    for (int k = 0; k < (every ? UI_HOME_PAGES_MAX : 4) && view.ghostCount < UI_HOME_GHOSTS_MAX; ++k)
     {
-        const int pageCol = left + (k & 1), pageRow = top + (k >> 1);
+        const int pageCol = every ? UI_HOME_PAGE_COL(k) : left + (k & 1),
+                  pageRow = every ? UI_HOME_PAGE_ROW(k) : top + (k >> 1);
         if (pageCol < 0 || pageRow < 0 || pageCol >= UI_HOME_PAGE_COLS || pageRow >= UI_HOME_PAGE_ROWS)
             continue;
         const int p = UI_HOME_PAGE_ID(pageCol, pageRow);
         if (p == g_carouselPage || !g_pageCarousels[p].on)
             continue;
-        if (fabsf((float)pageCol - scrollCol) >= 1.0f || fabsf((float)pageRow - scrollRow) >= 1.0f)
+        if (!every && (fabsf((float)pageCol - scrollCol) >= 1.0f || fabsf((float)pageRow - scrollRow) >= 1.0f))
             continue;
         const int show = g_carouselShow, order = g_carouselOrder, limit = g_carouselLimit;
         g_carouselShow = g_pageCarousels[p].show;
@@ -27425,6 +27493,11 @@ int main()
             const HomePageView home = MakeHomeView(shell, lib);
             HomeEditInput(input, &shell.homeSelected, home.recentCount);
         }
+        else if (shell.page == SHELL_PAGE_HOME && !g_tunerOpen &&
+                 (g_homeExploded || (pressed & XINPUT_GAMEPAD_RIGHT_THUMB)))
+        {
+            ExplodedInput(shell, input);
+        }
         else if (shell.page == SHELL_PAGE_HOME && (pressed & XINPUT_GAMEPAD_START) && !g_tunerOpen &&
                  !HomeOnDiscTile(shell, lib))
         {
@@ -28879,6 +28952,7 @@ int main()
         {
         case SHELL_PAGE_HOME:
         {
+            const int hintsBefore = hintCount;
             FollowCarouselPage(shell);
             if (g_carouselRefocus)
             {
@@ -28984,6 +29058,12 @@ int main()
                         hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_OPTIONS));
                 }
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+            }
+            if (g_homeExploded)
+            {
+                hintCount = hintsBefore;
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_A, L"Go to page");
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, L"Back");
             }
             if (shell.systemPopup)
                 ShowSystemPopup();

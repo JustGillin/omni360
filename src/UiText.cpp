@@ -758,6 +758,21 @@ void UiFont::Begin()
     XuiRenderSetViewTransform(g_hDC, &matView);
 }
 
+static float g_textCamZoom = 1.0f, g_textCamX = 0.0f, g_textCamY = 0.0f;
+static float g_textFade = 1.0f;
+
+void UiTextSetFade(float fade)
+{
+    g_textFade = fade;
+}
+
+void UiTextSetCamera(float zoom, float x, float y)
+{
+    g_textCamZoom = zoom;
+    g_textCamX = x;
+    g_textCamY = y;
+}
+
 void UiFont::End()
 {
     if (!m_ready)
@@ -894,11 +909,15 @@ void UiFont::DrawText(float sx, float sy, DWORD dwColor, const WCHAR *strText,
 
     D3DXMATRIX matPos;
     D3DXMatrixIdentity(&matPos);
-    matPos._41 = originX;
-    matPos._42 = sy;
+    matPos._11 = g_textCamZoom;
+    matPos._22 = g_textCamZoom;
+    matPos._41 = originX * g_textCamZoom + g_textCamX;
+    matPos._42 = sy * g_textCamZoom + g_textCamY;
     XuiRenderSetTransform(g_hDC, &matPos);
 
     XuiSelectFont(g_hDC, font);
+    if (g_textFade < 1.0f)
+        dwColor = (dwColor & 0x00FFFFFF) | ((DWORD)((dwColor >> 24) * (g_textFade > 0.0f ? g_textFade : 0.0f)) << 24);
     XuiSetColorFactor(g_hDC, dwColor);
 
     XuiDrawText(g_hDC, strText, style, 0, &rect);
