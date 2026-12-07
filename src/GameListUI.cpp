@@ -11546,7 +11546,8 @@ static void DrawHomeTileLetter(const HomeRecentView &tile, float x, float y, flo
 
 // The focused tile's name, in a band along its foot, as the library's grid
 // has it. The favourites tile is named for the page it opens.
-static void DrawHomeTileBand(const HomeRecentView &tile, float x, float y, float s, float h, bool text)
+static void DrawHomeTileBand(const HomeRecentView &tile, float x, float y, float s, float h, bool text,
+                             bool live = true)
 {
     if (!tile.favourites && !tile.app && CardHasLogo(tile.titleId))
         return; // its logo says it
@@ -11557,8 +11558,13 @@ static void DrawHomeTileBand(const HomeRecentView &tile, float x, float y, float
         return;
     }
     const char *name = tile.favourites ? Tr(STR_NAV_FAVOURITES) : tile.name;
-    if (name != NULL)
+    // Fading in and scrolling only while it's what has the focus; otherwise
+    // still, so a move elsewhere on Home doesn't dim it.
+    if (name != NULL && live)
         MarqueeTextMid(x + S(10.0f), y + h - bandH * 0.5f + S(4.0f), 0.8f, COL_ON_IMAGE, name, s - S(20.0f), true);
+    else if (name != NULL)
+        TextMid(x + S(10.0f), y + h - bandH * 0.5f + S(4.0f), 0.8f, COL_ON_IMAGE, name, ATGFONT_TRUNCATED,
+                s - S(20.0f), true);
 }
 
 // ---------------------------------------------------------------------------
@@ -14911,17 +14917,25 @@ static void DrawHomeTileText(const HomePageView &view, int i, bool focused)
     {
         // Under it: while focused only, or always - moving along only when
         // focused, as long names do.
-        if (focused || tile.nameMode == UI_TILE_NAME_UNDER)
+        // Only the focused one fades in and scrolls; the rest are still.
+        if (focused)
             MarqueeTextMid(x, y + h + S(12.0f) + LineHeight(0.72f) * 0.5f, 0.72f, COL_ON_IMAGE, label, w + S(80.0f),
-                           focused);
+                           true);
+        else if (tile.nameMode == UI_TILE_NAME_UNDER)
+            TextMid(x, y + h + S(12.0f) + LineHeight(0.72f) * 0.5f, 0.72f, COL_ON_IMAGE, label, ATGFONT_TRUNCATED,
+                    w + S(80.0f), false);
         return;
     }
     if (metro || action || tile.nameMode == UI_TILE_NAME_ALWAYS || tile.kind == UI_TILE_KIND_PICTURE)
     {
         // On it, at its foot on the left.
         const float pad = S(10.0f);
-        MarqueeTextMid(x + pad, y + h - pad - LineHeight(scale) * 0.5f, scale, 0xFFFFFFFF, label, w - pad * 2.0f,
-                       focused);
+        if (focused)
+            MarqueeTextMid(x + pad, y + h - pad - LineHeight(scale) * 0.5f, scale, 0xFFFFFFFF, label, w - pad * 2.0f,
+                           true);
+        else
+            TextMid(x + pad, y + h - pad - LineHeight(scale) * 0.5f, scale, 0xFFFFFFFF, label, ATGFONT_TRUNCATED,
+                    w - pad * 2.0f, false);
         return;
     }
     // Series: a game's name under it, only while it's focused.
@@ -16221,7 +16235,7 @@ static void DrawCarouselText(const HomePageView &view)
             continue;
         DrawHomeTileLetter(tile, x, y, w, h);
         if (g_look.name == UI_CAROUSEL_NAME_TILE)
-            DrawHomeTileBand(tile, x, y, w, h, true);
+            DrawHomeTileBand(tile, x, y, w, h, true, view.focus == HOME_FOCUS_RECENTS);
     }
     if (CarouselTitleRoom() > 0.0f && view.carouselTitle != NULL && view.carouselTitle[0] != 0)
     {
@@ -16534,7 +16548,7 @@ bool UiHomePlaceFree(int part, float x, float y)
     return true;
 }
 
-static const char *const kHomeWidgetNames[UI_WIDGET_COUNT] = { "Profile",   "Page buttons", "Clock",     "Button hints",
+static const char *const kHomeWidgetNames[UI_HOME_KINDS + 1] = { "Profile",   "Page buttons", "Clock",     "Button hints",
                                                                 "Game name", "Temperature",  "Disc",      "Downloads",
                                                                 "Storage",   "Image",        "Page indicator", "Carousel" };
 
@@ -16599,7 +16613,18 @@ static void DrawHomeEdit()
         StrokeRound(x, y, w, h, R(10.0f), S(4.0f), ring);
         // The name on a tab at its top left - under it, when it's at the
         // screen's top.
-        tabText = TrEnglish(i >= UI_WIDGET_TILE0 ? "Tile" : kHomeWidgetNames[i]);
+        // By its kind - a widget's copies share it, with their number after.
+        static char tabName[40];
+        const char *kindName = i >= UI_WIDGET_TILE0      ? "Tile"
+                             : i == UI_WIDGET_CAROUSEL ? kHomeWidgetNames[UI_HOME_KINDS]
+                                                       : kHomeWidgetNames[UI_HOME_PART_KIND(i)];
+        const int copy = i < UI_WIDGET_CAROUSEL ? UI_HOME_PART_COPY(i) : 0;
+        if (copy > 0)
+            _snprintf(tabName, sizeof(tabName), "%s %d", TrEnglish(kindName), copy + 1);
+        else
+            _snprintf(tabName, sizeof(tabName), "%s", TrEnglish(kindName));
+        tabName[sizeof(tabName) - 1] = 0;
+        tabText = tabName;
         tabH = LineHeight(0.7f) + S(10.0f);
         tabW = TextWidth(tabText, 0.7f, true) + S(24.0f);
         tabX = x;
