@@ -14144,6 +14144,7 @@ static float g_homeScrollX = 0.0f, g_homeScrollY = 0.0f;
 static int g_homePageWant = 0;
 static int g_homeEditPage = -1, g_homeEditPageSel = -1; // from the page map, while that's still picked out
 static int g_carouselDrawPage = 0;    // the page the carousel being laid out is on
+static int g_carouselPlaceRow = -1, g_carouselPlaceCol = -1; // and its own place, -1 Home's carousel's
 static float g_carouselShiftX = 0.0f; // and how far that moves it on the screen
 static float g_carouselShiftY = 0.0f;
 static bool g_pageMapOpen = false;
@@ -15237,7 +15238,7 @@ static void LayOutCarouselScene(const HomePageView &view, const HomeLayout &L)
             g_homeLayout.carouselRow = 0;
     }
     const int blockRows = (int)ceilf((block + grid.gap) / grid.rowPitch);
-    int row = HomeLayoutNow().carouselRow;
+    int row = g_carouselPlaceRow >= 0 ? g_carouselPlaceRow : HomeLayoutNow().carouselRow;
     g_carouselRowMax = grid.rows - blockRows > 0 ? grid.rows - blockRows : 0;
     if (row > g_carouselRowMax)
         row = g_carouselRowMax;
@@ -15267,7 +15268,7 @@ static void LayOutCarouselScene(const HomePageView &view, const HomeLayout &L)
         if (HomeLayoutNow().carouselCol < 0)
             g_homeLayout.carouselCol =
                 (int)floorf((g_focusX + g_focusW * 0.5f + grid.gap * 0.5f - grid.x) / grid.colPitch + 0.5f);
-        int col = HomeLayoutNow().carouselCol;
+        int col = g_carouselPlaceCol >= 0 ? g_carouselPlaceCol : HomeLayoutNow().carouselCol;
         if (col > g_carouselColMax)
             col = g_carouselColMax;
         if (col < g_carouselColMin)
@@ -16632,7 +16633,7 @@ static void DrawHomeOverlays()
 struct CarouselState
 {
     float pos, target, vel, dt, anchorPos, anchorTarget;
-    int focus, count, sceneCount, rowMax, colMin, colMax, drawPage;
+    int focus, count, sceneCount, rowMax, colMin, colMax, drawPage, placeRow, placeCol;
     float shiftX, shiftY;
     DWORD tick;
     bool anchorReset, overArt;
@@ -16649,6 +16650,7 @@ static void SaveCarouselState(CarouselState &c)
     c.focus = g_carouselFocus; c.count = g_carouselCount; c.tick = g_carouselTick;
     c.sceneCount = g_sceneCount; c.rowMax = g_carouselRowMax; c.colMin = g_carouselColMin;
     c.colMax = g_carouselColMax; c.drawPage = g_carouselDrawPage; c.overArt = g_carouselOverArt;
+    c.placeRow = g_carouselPlaceRow; c.placeCol = g_carouselPlaceCol;
     c.shiftX = g_carouselShiftX;
     c.shiftY = g_carouselShiftY;
     c.sceneW = g_sceneW; c.eye = g_sceneEye; c.eyeY = g_sceneEyeY; c.px = g_scenePx; c.camX = g_sceneCamX;
@@ -16666,6 +16668,7 @@ static void RestoreCarouselState(const CarouselState &c)
     g_carouselFocus = c.focus; g_carouselCount = c.count; g_carouselTick = c.tick;
     g_sceneCount = c.sceneCount; g_carouselRowMax = c.rowMax; g_carouselColMin = c.colMin;
     g_carouselColMax = c.colMax; g_carouselDrawPage = c.drawPage; g_carouselOverArt = c.overArt;
+    g_carouselPlaceRow = c.placeRow; g_carouselPlaceCol = c.placeCol;
     g_carouselShiftX = c.shiftX;
     g_carouselShiftY = c.shiftY;
     g_sceneW = c.sceneW; g_sceneEye = c.eye; g_sceneEyeY = c.eyeY; g_scenePx = c.px; g_sceneCamX = c.camX;
@@ -16707,6 +16710,25 @@ static void EndCarouselClip(bool clipped)
     ApplyClip();
 }
 
+struct GhostBox
+{
+    bool shown;
+    float x, y, w, h;
+};
+static GhostBox g_ghostBoxes[UI_HOME_CAROUSEL_SLOTS];
+
+bool UiHomeGhostRect(int slot, float *x, float *y, float *w, float *h)
+{
+    if (slot < 0 || slot >= UI_HOME_CAROUSEL_SLOTS || !g_ghostBoxes[slot].shown)
+        return false;
+    const GhostBox &b = g_ghostBoxes[slot];
+    *x = b.x;
+    *y = b.y;
+    *w = b.w;
+    *h = b.h;
+    return true;
+}
+
 static void DrawCarouselGhost(const HomePageView &view, const HomeCarouselGhost &ghost, const HomeLayout &L,
                               bool text, bool overArt)
 {
@@ -16728,7 +16750,19 @@ static void DrawCarouselGhost(const HomePageView &view, const HomeCarouselGhost 
     g_carouselDt = 0.0f;
     g_anchorReset = true;
     g_carouselDrawPage = ghost.page;
+    g_carouselPlaceRow = ghost.row;
+    g_carouselPlaceCol = ghost.col;
     LayOutCarouselScene(other, L);
+    if (ghost.slot >= 0 && ghost.slot < UI_HOME_CAROUSEL_SLOTS)
+    {
+        // Its games, for the D-pad to aim at: as the one in use's are.
+        GhostBox &b = g_ghostBoxes[ghost.slot];
+        b.shown = true;
+        b.y = g_focusY;
+        b.h = g_focusH;
+        b.x = CarouselDown() ? g_focusX : HomeSideX() + g_carouselShiftX;
+        b.w = CarouselDown() ? g_focusW : g_M.screenW - HomeSideX() * 2.0f;
+    }
     const bool clipped = ClipCarouselToPage();
     if (text)
         DrawCarouselText(other);
@@ -16988,6 +17022,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     DrawHomeFloor();
 
     g_gamesRowY = g_gamesRowH = g_gamesRowX = g_gamesRowW = 0.0f;
+    memset(g_ghostBoxes, 0, sizeof(g_ghostBoxes));
     const bool exploded = g_explodeT > 0.0f;
     if (exploded)
     {
@@ -16999,6 +17034,8 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     {
         StepCarousel(view);
         g_carouselDrawPage = view.carouselPage;
+        g_carouselPlaceRow = view.carouselOwnPlace ? view.carouselRow : -1;
+        g_carouselPlaceCol = view.carouselOwnPlace ? view.carouselCol : -1;
         LayOutCarouselScene(view, L);
         const float themeRadius = g_M.radius;
         g_M.radius = S(g_look.corners); // the carousel's own corners, for its tiles

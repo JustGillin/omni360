@@ -1043,17 +1043,29 @@ struct HomeDriveView
 struct HomeCarouselGhost
 {
     int page;
+    int slot;     // which carousel: UI_HOME_CAROUSEL_SLOT's
+    int row, col; // its place on the grid; -1 Home's carousel's
     const HomeRecentView *recents;
     int count;
     int focus;
 };
-#define UI_HOME_GHOSTS_MAX 8 // a glide from 3b to 2a passes four pages; the exploded view shows them all
+// A page can have more than one carousel, each in its own place: a slot is
+// a page and which of its carousels, the first's the page's own number.
+#define UI_HOME_CAROUSEL_COPIES 3
+#define UI_HOME_CAROUSEL_SLOTS (UI_HOME_PAGES_MAX * UI_HOME_CAROUSEL_COPIES)
+#define UI_HOME_CAROUSEL_SLOT(page, copy) ((page) + (copy) * UI_HOME_PAGES_MAX)
+#define UI_HOME_CAROUSEL_SLOT_PAGE(slot) ((slot) % UI_HOME_PAGES_MAX)
+#define UI_HOME_CAROUSEL_SLOT_COPY(slot) ((slot) / UI_HOME_PAGES_MAX)
+#define UI_HOME_GHOSTS_MAX 16 // a glide from 3b to 2a passes four pages, a few carousels each; exploded, as many as fit
 
 struct HomePageView
 {
     // The page the carousel is on, and the other pages' carousels on the
     // screen as it scrolls.
     int carouselPage;
+    // Its own place on the grid; not carouselOwnPlace, Home's carousel's.
+    bool carouselOwnPlace;
+    int carouselRow, carouselCol;
     HomeCarouselGhost ghosts[UI_HOME_GHOSTS_MAX];
     int ghostCount;
     // Along the top. clock may be NULL; gamertag is NULL until
@@ -1157,6 +1169,8 @@ bool UiHomeExploded();
 void UiCarouselJumpTo(int focus);
 // copy: which of the widget's copies.
 bool UiHomeNavRect(int button, float *x, float *y, float *w, float *h, int copy = 0);
+// A carousel not in use, as last drawn (its games' row): false if it wasn't.
+bool UiHomeGhostRect(int slot, float *x, float *y, float *w, float *h);
 bool UiHomeProfileRect(float *x, float *y, float *w, float *h, int copy = 0);
 bool UiHomeDiscRect(float *x, float *y, float *w, float *h, int copy = 0);
 bool UiHomeDownloadRect(float *x, float *y, float *w, float *h, int copy = 0);
