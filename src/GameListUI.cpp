@@ -1969,7 +1969,9 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
         layout->opt[UI_OPT_PLATE_OPACITY + part] = 100;
         layout->opt[UI_OPT_PLATE_CORNERS + part] = -1;
         layout->opt[UI_OPT_PLATE_PAD + part] = -1;
+        layout->partPage[part] = UI_HOME_PAGE_EVERY;
     }
+    layout->partPage[UI_HOME_PART_NAME] = 0; // the games' name goes with their row
     layout->floorColour = UI_COLOUR_FLOOR_GREY;
     layout->carouselRow = -1;
     layout->carouselCol = -1;
@@ -1992,6 +1994,10 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     layout->x[UI_HOME_PART_IMAGE] = 100.0f;
     layout->y[UI_HOME_PART_IMAGE] = 100.0f;
     layout->hidden[UI_HOME_PART_IMAGE] = true;
+    layout->pageRows[0] = 1; // one page
+    layout->x[UI_HOME_PART_PAGEDOTS] = 100.0f;
+    layout->y[UI_HOME_PART_PAGEDOTS] = 50.0f;
+    layout->opt[UI_OPT_DOTS_SIZE] = 100; // %
     layout->opt[UI_OPT_IMAGE_SIZE] = 100; // %
     layout->opt[UI_OPT_IMAGE_OPACITY] = 100;
     layout->opt[UI_OPT_IMAGE_PULSE] = 1;
@@ -11563,7 +11569,7 @@ static int HomePlateStyleOpt(int part)
     static const int kOpts[UI_HOME_PART_COUNT] = { UI_OPT_PROFILE_PLATE, UI_OPT_PAGES_PLATE,   UI_OPT_CLOCK_PLATE,
                                                    UI_OPT_HINTS_PLATE,   UI_OPT_NAME_BG,       UI_OPT_TEMP_PLATE,
                                                    UI_OPT_DISC_PLATE,    UI_OPT_DOWNLOAD_PLATE, UI_OPT_STORAGE_PLATE,
-                                                   UI_OPT_IMAGE_PLATE };
+                                                   UI_OPT_IMAGE_PLATE,   UI_OPT_DOTS_PLATE };
     return kOpts[part];
 }
 
@@ -12930,6 +12936,118 @@ static void HomeClockSize(const HomePageView &view, float navH, float *w, float 
     *w += pad * 2.0f;
 }
 
+// The page indicator: a dot (or a line) for each of Home's pages, the one
+// shown bright - laid out as the grid is (Map), or every page in a row or a
+// column, the one shown long; or the page's name, "2a".
+static int HomePageCount();
+static int HomePageShown();
+
+static float HomeDotsScale()
+{
+    return Clampf((float)HomeOpt(UI_OPT_DOTS_SIZE), 25.0f, 300.0f) / 100.0f;
+}
+
+static void HomeDotsNumbers(char *out, size_t size)
+{
+    UiHomePageName(HomePageShown(), out, (int)size);
+}
+
+// A mark's size: its length along the row or column, the shown one's, its
+// thickness, and the gap between.
+struct HomeDotsMetrics
+{
+    float mark, on, thick, gap;
+};
+
+static HomeDotsMetrics HomeDotsSizes()
+{
+    const float k = HomeDotsScale();
+    const bool lines = HomeOpt(UI_OPT_DOTS_STYLE) == 1;
+    HomeDotsMetrics m;
+    m.mark = S(lines ? 26.0f : 8.0f) * k;
+    m.on = S(lines ? 26.0f : 22.0f) * k;
+    m.thick = S(lines ? 4.0f : 8.0f) * k;
+    m.gap = S(lines ? 6.0f : 10.0f) * k;
+    if (HomeOpt(UI_OPT_DOTS_LAYOUT) == 0)
+        m.on = m.mark; // a map: the shown one bright, all the same size so they line up
+    return m;
+}
+
+// Where page p's mark goes, from the marks' top left, and its size.
+static void HomeDotsMark(int page, int index, float *x, float *y, float *w, float *h)
+{
+    const HomeDotsMetrics m = HomeDotsSizes();
+    const int layout = HomeOpt(UI_OPT_DOTS_LAYOUT);
+    const bool here = page == HomePageShown();
+    if (layout == 0)
+    {
+        // The map: each column's pages down under its top one. A line is
+        // wide and thin, so the rows' pitch is its thickness's, not its length's.
+        const float pitchX = m.mark + m.gap, pitchY = m.thick + m.gap;
+        *x = UI_HOME_PAGE_COL(page) * pitchX;
+        *y = UI_HOME_PAGE_ROW(page) * pitchY;
+        *w = m.mark;
+        *h = m.thick;
+        return;
+    }
+    // Every page in a row or a column, the shown one long.
+    float at = 0.0f;
+    int order[UI_HOME_PAGES_MAX];
+    UiHomePageOrder(HomeLayoutNow(), order);
+    for (int i = 0; i < index; ++i)
+        at += (order[i] == HomePageShown() ? m.on : m.mark) + m.gap;
+    const float len = here ? m.on : m.mark;
+    if (layout == 2)
+    {
+        *x = 0.0f;
+        *y = at;
+        *w = m.thick;
+        *h = len;
+    }
+    else
+    {
+        *x = at;
+        *y = 0.0f;
+        *w = len;
+        *h = m.thick;
+    }
+}
+
+// The marks alone, without the plate's room.
+static void HomeDotsInner(float *w, float *h)
+{
+    if (HomeOpt(UI_OPT_DOTS_STYLE) == 2)
+    {
+        char text[16];
+        HomeDotsNumbers(text, sizeof(text));
+        *w = TextWidth(text, 0.6f * HomeDotsScale(), true);
+        *h = LineHeight(0.6f * HomeDotsScale());
+        return;
+    }
+    int order[UI_HOME_PAGES_MAX];
+    const int n = UiHomePageOrder(HomeLayoutNow(), order);
+    *w = *h = 0.0f;
+    for (int i = 0; i < n; ++i)
+    {
+        float x, y, mw, mh;
+        HomeDotsMark(order[i], i, &x, &y, &mw, &mh);
+        if (x + mw > *w)
+            *w = x + mw;
+        if (y + mh > *h)
+            *h = y + mh;
+    }
+}
+
+static float HomeDotsPadH()
+{
+    return HomePlatePadH(UI_HOME_PART_PAGEDOTS, S(10.0f) * HomeDotsScale(), HomeDotsScale());
+}
+
+static float HomeDotsPadV()
+{
+    return HomePlatePadV(UI_HOME_PART_PAGEDOTS, S(10.0f) * HomeDotsScale(), HomeDotsScale());
+}
+
 static void HomePartSize(const HomePageView &view, const HomeLayout &L, int navCount, int part, float *w, float *h)
 {
     *w = 0.0f;
@@ -12983,6 +13101,13 @@ static void HomePartSize(const HomePageView &view, const HomeLayout &L, int navC
         break;
     case UI_HOME_PART_STORAGE:
         HomeStorageSize(view, L.navH, w, h);
+        break;
+    case UI_HOME_PART_PAGEDOTS:
+        if (HomePageCount() <= 1 && !HomeOpt(UI_OPT_DOTS_IDLE) && !g_homeEdit)
+            break; // one page: nothing to show
+        HomeDotsInner(w, h);
+        *w += HomeDotsPadH() * 2.0f;
+        *h += HomeDotsPadV() * 2.0f;
         break;
     case UI_HOME_PART_IMAGE:
         EnsureImageWidget();
@@ -13247,6 +13372,34 @@ static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, c
         }
         if (view.focus == HOME_FOCUS_DOWNLOAD && !g_homeEdit)
             FocusRing(dl.x - S(6.0f), top - S(6.0f), dl.w + S(12.0f), dl.h + S(12.0f), g_M.radius + S(4.0f));
+    }
+
+    // The page indicator's plate, and its dots or lines.
+    const HomePartBox &dots = g_homeParts[UI_HOME_PART_PAGEDOTS];
+    if (dots.shown && dots.w > 0.0f)
+    {
+        const float top = dots.cy - dots.h * 0.5f;
+        const float thin = dots.w < dots.h ? dots.w : dots.h;
+        DrawHomePlate(UI_HOME_PART_PAGEDOTS, dots.x, top, dots.w, dots.h, thin * 0.5f, plainLight);
+        if (HomeOpt(UI_OPT_DOTS_STYLE) != 2)
+        {
+            HomeTextInk partInk(UI_HOME_PART_PAGEDOTS);
+            const bool lines = HomeOpt(UI_OPT_DOTS_STYLE) == 1;
+            float iw, ih;
+            HomeDotsInner(&iw, &ih);
+            const float x0 = dots.x + (dots.w - iw) * 0.5f, y0 = top + (dots.h - ih) * 0.5f;
+            int order[UI_HOME_PAGES_MAX];
+            const int n = UiHomePageOrder(HomeLayoutNow(), order);
+            for (int i = 0; i < n; ++i)
+            {
+                float x, y, w, h;
+                HomeDotsMark(order[i], i, &x, &y, &w, &h);
+                const bool here = order[i] == HomePageShown();
+                const D3DCOLOR c = here ? WithAlpha(COL_TEXT, 0.95f) : WithAlpha(COL_TEXT, lines ? 0.3f : 0.4f);
+                const float thin = w < h ? w : h;
+                FillRound(x0 + x, y0 + y, w, h, thin * 0.5f, c);
+            }
+        }
     }
 
     // The image: its picture - glowing softly in and out if it pulses - or,
@@ -13565,6 +13718,17 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
         }
     }
 
+    // The page indicator's numbers.
+    const HomePartBox &dotsText = g_homeParts[UI_HOME_PART_PAGEDOTS];
+    if (dotsText.shown && dotsText.w > 0.0f && HomeOpt(UI_OPT_DOTS_STYLE) == 2)
+    {
+        HomeTextInk partInk(UI_HOME_PART_PAGEDOTS);
+        char text[16];
+        HomeDotsNumbers(text, sizeof(text));
+        TextMid(dotsText.x + dotsText.w * 0.5f, dotsText.cy, 0.6f * HomeDotsScale(), COL_TEXT, text, ATGFONT_CENTER_X,
+                0.0f, true);
+    }
+
     // The temperatures, each a name and a reading.
     const HomePartBox &temp = g_homeParts[UI_HOME_PART_TEMP];
     if (temp.shown)
@@ -13818,6 +13982,299 @@ struct HomeTileBox
 };
 static HomeTileBox g_homeTileBoxes[UI_HOME_TILES_MAX];
 
+// Home's pages: a grid of columns, each a screen wide, going down as far as
+// it has pages. g_homeScrollX/Y is where Home's shown, in pages, gliding to
+// the focused thing's page: a tile's or widget's own, the carousel's.
+static float g_homeScrollX = 0.0f, g_homeScrollY = 0.0f;
+static int g_homePageWant = 0;
+static int g_homeEditPage = -1, g_homeEditPageSel = -1; // from the page map, while that's still picked out
+static int g_carouselDrawPage = 0;    // the page the carousel being laid out is on
+static float g_carouselShiftX = 0.0f; // and how far that moves it on the screen
+static float g_carouselShiftY = 0.0f;
+static bool g_pageMapOpen = false;
+static int g_pageMapCol = 0, g_pageMapRow = 0;
+static bool g_pageMapCarousel[UI_HOME_PAGES_MAX];
+
+int UiHomePageColumns(const UiHomeLayout &lay)
+{
+    int cols = 1;
+    while (cols < UI_HOME_PAGE_COLS && lay.pageRows[cols] > 0)
+        ++cols;
+    return cols;
+}
+
+static int HomePageRows(const UiHomeLayout &lay, int col)
+{
+    if (col == 0)
+        return lay.pageRows[0] < 1 ? 1 : (lay.pageRows[0] > UI_HOME_PAGE_ROWS ? UI_HOME_PAGE_ROWS : lay.pageRows[0]);
+    if (col < 0 || col >= UiHomePageColumns(lay))
+        return 0;
+    return lay.pageRows[col] > UI_HOME_PAGE_ROWS ? UI_HOME_PAGE_ROWS : lay.pageRows[col];
+}
+
+bool UiHomePageExists(const UiHomeLayout &lay, int page)
+{
+    return page >= 0 && page < UI_HOME_PAGES_MAX && UI_HOME_PAGE_ROW(page) < HomePageRows(lay, UI_HOME_PAGE_COL(page));
+}
+
+int UiHomePageOrder(const UiHomeLayout &lay, int *pages)
+{
+    int n = 0;
+    const int cols = UiHomePageColumns(lay);
+    for (int c = 0; c < cols; ++c)
+        for (int r = 0; r < HomePageRows(lay, c); ++r)
+            pages[n++] = UI_HOME_PAGE_ID(c, r);
+    return n;
+}
+
+void UiHomePageName(int page, char *out, int size)
+{
+    if (page < 0 || page >= UI_HOME_PAGES_MAX)
+        page = 0;
+    if (UI_HOME_PAGE_ROW(page) == 0)
+        _snprintf(out, size, "%d", UI_HOME_PAGE_COL(page) + 1);
+    else
+        _snprintf(out, size, "%d%c", UI_HOME_PAGE_COL(page) + 1, 'a' + UI_HOME_PAGE_ROW(page) - 1);
+    out[size - 1] = '\0';
+}
+
+int UiHomePageParse(const char *text)
+{
+    if (text == NULL || text[0] < '1' || text[0] > '9')
+        return -1;
+    const int col = atoi(text) - 1;
+    while (*text >= '0' && *text <= '9')
+        ++text;
+    int row = 0;
+    if (*text >= 'a' && *text <= 'z')
+        row = *text - 'a' + 1;
+    else if (*text >= 'A' && *text <= 'Z')
+        row = *text - 'A' + 1;
+    if (col < 0 || col >= UI_HOME_PAGE_COLS || row >= UI_HOME_PAGE_ROWS)
+        return -1;
+    return UI_HOME_PAGE_ID(col, row);
+}
+
+static int HomePageShown()
+{
+    return g_homePageWant;
+}
+
+int UiHomePageShown()
+{
+    return g_homePageWant;
+}
+
+void UiHomeScroll(float *col, float *row)
+{
+    *col = g_homeScrollX;
+    *row = g_homeScrollY;
+}
+
+void UiSetPageMap(bool open, int col, int row, const bool *carousels)
+{
+    g_pageMapOpen = open;
+    g_pageMapCol = col;
+    g_pageMapRow = row;
+    if (carousels != NULL)
+        memcpy(g_pageMapCarousel, carousels, sizeof(g_pageMapCarousel));
+}
+
+static int HomeTilePage(const UiHomeTile &tile);
+
+// The page map, over Home in Edit Home: a box for each page, laid out as
+// the grid is, with a + under each column and after the last, where a page
+// can go. Its buttons are in the footer.
+struct PageMapLayout
+{
+    int cols, gridCols, rowsMost;
+    float k, cw, ch, gap, pad, titleH, helpH;
+    float cardX, cardY, cardW, cardH, gx, gy;
+};
+
+static int PageMapCells(const UiHomeLayout &lay, int col)
+{
+    const int cols = UiHomePageColumns(lay);
+    if (col < cols)
+    {
+        const int rows = HomePageRows(lay, col);
+        return rows + (rows < UI_HOME_PAGE_ROWS ? 1 : 0);
+    }
+    return col == cols && cols < UI_HOME_PAGE_COLS ? 1 : 0;
+}
+
+static PageMapLayout LayOutPageMap()
+{
+    const UiHomeLayout &lay = HomeLayoutNow();
+    PageMapLayout m;
+    m.cols = UiHomePageColumns(lay);
+    m.gridCols = m.cols + (m.cols < UI_HOME_PAGE_COLS ? 1 : 0);
+    m.rowsMost = 1;
+    for (int c = 0; c < m.gridCols; ++c)
+        if (PageMapCells(lay, c) > m.rowsMost)
+            m.rowsMost = PageMapCells(lay, c);
+    m.pad = S(28.0f);
+    m.titleH = LineHeight(0.9f) + S(6.0f);
+    m.helpH = LineHeight(0.6f) * 2.0f + S(18.0f);
+    const float cw = S(150.0f), ch = S(84.0f), gap = S(16.0f);
+    const float needW = m.gridCols * cw + (m.gridCols - 1) * gap, needH = m.rowsMost * ch + (m.rowsMost - 1) * gap;
+    const float roomW = g_M.screenW - g_M.safeX * 2.0f - m.pad * 2.0f,
+                roomH = g_M.screenH * 0.78f - m.pad * 2.0f - m.titleH - m.helpH;
+    m.k = 1.0f;
+    if (needW * m.k > roomW)
+        m.k = roomW / needW;
+    if (needH * m.k > roomH)
+        m.k = roomH / needH;
+    m.cw = cw * m.k;
+    m.ch = ch * m.k;
+    m.gap = gap * m.k;
+    const float gridW = needW * m.k, gridH = needH * m.k;
+    m.cardW = (gridW > S(560.0f) ? gridW : S(560.0f)) + m.pad * 2.0f;
+    m.cardH = m.pad * 2.0f + m.titleH + m.helpH + gridH;
+    m.cardX = (g_M.screenW - m.cardW) * 0.5f;
+    m.cardY = (g_M.screenH - m.cardH) * 0.5f;
+    m.gx = m.cardX + (m.cardW - gridW) * 0.5f;
+    m.gy = m.cardY + m.pad + m.titleH + m.helpH;
+    return m;
+}
+
+static void DrawPageMap()
+{
+    if (!g_pageMapOpen || !g_homeEdit)
+        return;
+    const UiHomeLayout &lay = HomeLayoutNow();
+    const PageMapLayout m = LayOutPageMap();
+    ClearClip();
+    ApplyClip();
+    DrawRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, 0x99000000);
+    FillRound(m.cardX, m.cardY, m.cardW, m.cardH, g_M.radius, COL_SURFACE);
+    const float r = R(10.0f);
+    for (int c = 0; c < m.gridCols; ++c)
+    {
+        const int rows = HomePageRows(lay, c), cells = PageMapCells(lay, c);
+        for (int row = 0; row < cells; ++row)
+        {
+            const float x = m.gx + c * (m.cw + m.gap), y = m.gy + row * (m.ch + m.gap);
+            if (row < rows)
+                FillRound(x, y, m.cw, m.ch, r, COL_SURFACE_HI);
+            else
+                StrokeRound(x, y, m.cw, m.ch, r, S(2.0f), WithAlpha(COL_TEXT, 0.3f));
+            if (UI_HOME_PAGE_ID(c, row) == HomePageShown() && row < rows)
+                FillRound(x + S(10.0f) * m.k, y + S(10.0f) * m.k, S(10.0f) * m.k, S(10.0f) * m.k, S(5.0f) * m.k,
+                          COL_GREEN);
+            if (c == g_pageMapCol && row == g_pageMapRow)
+                FocusRing(x - S(4.0f), y - S(4.0f), m.cw + S(8.0f), m.ch + S(8.0f), r + S(4.0f));
+        }
+    }
+    g_UiFont.Begin();
+    Text(m.cardX + m.pad, m.cardY + m.pad, 0.9f, COL_TEXT, "Pages", 0, 0.0f, true);
+    Text(m.cardX + m.pad, m.cardY + m.pad + m.titleH, 0.6f, COL_TEXT2,
+         "Left and right go between columns, down a column to the pages under it. "
+         "A on a + adds a page there.",
+         0, m.cardW - m.pad * 2.0f);
+    const float big = 0.85f * (m.k < 0.6f ? 0.6f : m.k), small = 0.55f * (m.k < 0.75f ? 0.75f : m.k);
+    for (int c = 0; c < m.gridCols; ++c)
+    {
+        const int rows = HomePageRows(lay, c), cells = PageMapCells(lay, c);
+        for (int row = 0; row < cells; ++row)
+        {
+            const float x = m.gx + c * (m.cw + m.gap), y = m.gy + row * (m.ch + m.gap), mid = x + m.cw * 0.5f;
+            if (row >= rows)
+            {
+                TextMid(mid, y + m.ch * 0.5f, 1.1f * (m.k < 0.6f ? 0.6f : m.k), COL_TEXT2, "+", ATGFONT_CENTER_X);
+                continue;
+            }
+            const int page = UI_HOME_PAGE_ID(c, row);
+            char name[8];
+            UiHomePageName(page, name, sizeof(name));
+            TextMid(mid, y + m.ch * 0.4f, big, COL_TEXT, name, ATGFONT_CENTER_X, 0.0f, true);
+            int tiles = 0;
+            for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
+                if (lay.tiles[t].used && HomeTilePage(lay.tiles[t]) == page)
+                    ++tiles;
+            char info[48];
+            if (g_pageMapCarousel[page])
+                _snprintf(info, sizeof(info), tiles == 0 ? "Carousel" : (tiles == 1 ? "Carousel, 1 tile" : "Carousel, %d tiles"), tiles);
+            else
+                _snprintf(info, sizeof(info), tiles == 0 ? "Empty" : (tiles == 1 ? "1 tile" : "%d tiles"), tiles);
+            info[sizeof(info) - 1] = '\0';
+            TextMid(mid, y + m.ch * 0.74f, small, COL_TEXT2, info, ATGFONT_CENTER_X, m.cw - S(8.0f));
+        }
+    }
+    g_UiFont.SetBold(false);
+    g_UiFont.SetScaleFactors(1.0f, 1.0f);
+    g_UiFont.End();
+}
+
+static float HomePageShiftX(int page)
+{
+    return ((float)UI_HOME_PAGE_COL(page) - g_homeScrollX) * g_M.screenW;
+}
+
+static float HomePageShiftY(int page)
+{
+    return ((float)UI_HOME_PAGE_ROW(page) - g_homeScrollY) * g_M.screenH;
+}
+
+void UiHomePageSize(float *w, float *h)
+{
+    *w = g_M.screenW;
+    *h = g_M.screenH;
+}
+
+void UiHomePageShift(int page, float *x, float *y)
+{
+    *x = HomePageShiftX(page);
+    *y = HomePageShiftY(page);
+}
+
+// Whether any of a page is on the screen.
+static bool HomePageOnScreen(int page)
+{
+    return fabsf((float)UI_HOME_PAGE_COL(page) - g_homeScrollX) < 1.0f &&
+           fabsf((float)UI_HOME_PAGE_ROW(page) - g_homeScrollY) < 1.0f;
+}
+
+static int HomeTilePage(const UiHomeTile &tile)
+{
+    return tile.page < 0 ? 0 : (tile.page >= UI_HOME_PAGES_MAX ? UI_HOME_PAGES_MAX - 1 : tile.page);
+}
+
+int UiHomePartPage(int part)
+{
+    if (part < 0 || part >= UI_HOME_PART_COUNT)
+        return UI_HOME_PAGE_EVERY;
+    const int page = HomeLayoutNow().partPage[part];
+    if (page < 0)
+        return UI_HOME_PAGE_EVERY;
+    return page >= UI_HOME_PAGES_MAX ? UI_HOME_PAGES_MAX - 1 : page;
+}
+
+// The widget a Home focus is on, or -1: the tiles and the carousel aren't.
+int UiHomeFocusPart(int focus)
+{
+    switch (focus)
+    {
+    case HOME_FOCUS_NAV: return UI_HOME_PART_PAGES;
+    case HOME_FOCUS_PROFILE: return UI_HOME_PART_PROFILE;
+    case HOME_FOCUS_DISC: return UI_HOME_PART_DISC;
+    case HOME_FOCUS_DOWNLOAD: return UI_HOME_PART_DOWNLOAD;
+    case HOME_FOCUS_STORAGE: return UI_HOME_PART_STORAGE;
+    }
+    return -1;
+}
+
+static int HomePageCount()
+{
+    int pages[UI_HOME_PAGES_MAX];
+    return UiHomePageOrder(HomeLayoutNow(), pages);
+}
+
+int UiHomePageCount()
+{
+    return HomePageCount();
+}
+
 static void LayOutHomeTiles()
 {
     const UiHomeGrid g = UiHomeGridNow();
@@ -13839,7 +14296,8 @@ static void LayOutHomeTiles()
         if (col < 0) col = 0;
         if (row < 0) row = 0;
         b.x = g.x + col * g.colPitch;
-        b.y = g.y + row * g.rowPitch;
+        b.x += HomePageShiftX(HomeTilePage(tile));
+        b.y = g.y + row * g.rowPitch + HomePageShiftY(HomeTilePage(tile));
         TileSize(g, tile, &b.w, &b.h);
     }
 }
@@ -14124,6 +14582,8 @@ static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int n
         box.w = widths[i];
         box.h = heights[i];
         box.cy = top + box.h * 0.5f + (bottom - top - box.h) * lay.y[i] / 100.0f;
+        if (UiHomePartPage(i) != UI_HOME_PAGE_EVERY) // on its page, scrolling with it
+            box.cy += HomePageShiftY(UiHomePartPage(i));
         box.bottom = lay.y[i] > 50.0f;
         box.x = left + (right - left - box.w) * lay.x[i] / 100.0f;
     }
@@ -14138,7 +14598,7 @@ static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int n
         float total = 0.0f;
         for (int j = i; j < UI_HOME_PART_COUNT; ++j)
             if (g_homeParts[j].shown && !placed[j] && fabsf(lay.x[j] - lay.x[i]) < 0.01f &&
-                fabsf(lay.y[j] - lay.y[i]) < 0.01f)
+                fabsf(lay.y[j] - lay.y[i]) < 0.01f && UiHomePartPage(j) == UiHomePartPage(i))
             {
                 total += widths[j] + (n > 0 ? gap : 0.0f);
                 group[n++] = j;
@@ -14151,6 +14611,10 @@ static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int n
             placed[group[k]] = true;
         }
     }
+
+    for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
+        if (UiHomePartPage(i) != UI_HOME_PAGE_EVERY)
+            g_homeParts[i].x += HomePageShiftX(UiHomePartPage(i)); // across once placed; down above
 
     // The page buttons along their row, or down their column.
     {
@@ -14269,6 +14733,12 @@ static int WrapIndex(int i, int n)
 }
 
 // The position, eased towards the focus - the short way round the list.
+void UiCarouselJumpTo(int focus)
+{
+    (void)focus;
+    g_carouselFocus = -1; // StepCarousel starts again where the view's focus is
+}
+
 static void StepCarousel(const HomePageView &view)
 {
     const int n = view.recentCount;
@@ -14570,7 +15040,9 @@ static void LayOutCarouselScene(const HomePageView &view, const HomeLayout &L)
     g_carouselRowMax = grid.rows - blockRows > 0 ? grid.rows - blockRows : 0;
     if (row > g_carouselRowMax)
         row = g_carouselRowMax;
-    const float blockTop = grid.y + row * grid.rowPitch;
+    const float blockTop = grid.y + row * grid.rowPitch + HomePageShiftY(g_carouselDrawPage); // on its page
+    g_carouselShiftX = HomePageShiftX(g_carouselDrawPage);
+    g_carouselShiftY = HomePageShiftY(g_carouselDrawPage);
     g_carouselBoxY = blockTop;
     g_carouselBoxH = block;
     g_focusY = blockTop + above;
@@ -14625,6 +15097,7 @@ static void LayOutCarouselScene(const HomePageView &view, const HomeLayout &L)
     }
     g_sceneCamX = -(spotMid - g_M.screenW * 0.5f) / g_scenePx;
     g_sceneOy = g_focusY + g_focusH - (0.5f - g_sceneEyeY) * g_scenePx;
+    g_focusX += g_carouselShiftX; // the camera's worked out as on the first page; then the whole row moves
 
     // Each side: a row along the floor, `depth` back from straight across;
     // or, with no room that side, one peeking in or none - when the one
@@ -14821,7 +15294,7 @@ static void CarouselView(const CarouselGame &g, BoxView &b, bool mirror)
     b.eye = g_sceneEye;
     b.eyeY = g_sceneEyeY;
     b.scale = g_scenePx;
-    b.ox = g_M.screenW * 0.5f;
+    b.ox = g_M.screenW * 0.5f + g_carouselShiftX;
     b.oy = g_sceneOy;
     b.mirror = mirror;
     b.reflect = g_look.reflection / 100.0f;
@@ -15363,6 +15836,12 @@ static void DrawCarouselText(const HomePageView &view)
 // colour with its name on a tab - green while it's held, to be moved.
 static bool g_homeEditHeld = false, g_homeEditGrid = false;
 static int g_homeEditSel = 0;
+
+void UiHomeEditShowPage(int page)
+{
+    g_homeEditPage = page;
+    g_homeEditPageSel = g_homeEditSel;
+}
 static UiHint g_homeEditControls[MAX_FOOTER_HINTS];
 static int g_homeEditControlCount = 0;
 
@@ -15545,7 +16024,7 @@ bool UiHomeWidgetRect(int widget, float *x, float *y, float *w, float *h)
         }
         if (g_carouselBoxH > 0.0f)
         {
-            *x = HomeSideX();
+            *x = HomeSideX() + g_carouselShiftX; // on its page, across too
             *y = g_carouselBoxY;
             *w = g_M.screenW - HomeSideX() * 2.0f;
             *h = g_carouselBoxH;
@@ -15595,7 +16074,7 @@ bool UiHomePlaceFree(int part, float x, float y)
 
 static const char *const kHomeWidgetNames[UI_WIDGET_COUNT] = { "Profile",   "Page buttons", "Clock",     "Button hints",
                                                                 "Game name", "Temperature",  "Disc",      "Downloads",
-                                                                "Storage",   "Image",        "Carousel" };
+                                                                "Storage",   "Image",        "Page indicator", "Carousel" };
 
 static void DrawHomeEdit()
 {
@@ -15944,6 +16423,116 @@ static void DrawHomeOverlays()
         DrawHomeEditControls();
 }
 
+// Another page's carousel, as it was left: the carousel's state put aside,
+// set to rest on that one's focused game, laid out on its page and drawn,
+// then put back - so the carousel in use carries on as it was.
+struct CarouselState
+{
+    float pos, target, vel, dt, anchorPos, anchorTarget;
+    int focus, count, sceneCount, rowMax, colMin, colMax, drawPage;
+    float shiftX, shiftY;
+    DWORD tick;
+    bool anchorReset, overArt;
+    float sceneW, eye, eyeY, px, camX, oy, nameScale;
+    float fx, fy, fw, fh, boxY, boxH;
+    float rowY, rowH, rowX, rowW;
+    CarouselGame scene[CAROUSEL_MAX_DRAW];
+};
+
+static void SaveCarouselState(CarouselState &c)
+{
+    c.pos = g_carouselPos; c.target = g_carouselTarget; c.vel = g_carouselVel; c.dt = g_carouselDt;
+    c.anchorPos = g_anchorPos; c.anchorTarget = g_anchorTarget; c.anchorReset = g_anchorReset;
+    c.focus = g_carouselFocus; c.count = g_carouselCount; c.tick = g_carouselTick;
+    c.sceneCount = g_sceneCount; c.rowMax = g_carouselRowMax; c.colMin = g_carouselColMin;
+    c.colMax = g_carouselColMax; c.drawPage = g_carouselDrawPage; c.overArt = g_carouselOverArt;
+    c.shiftX = g_carouselShiftX;
+    c.shiftY = g_carouselShiftY;
+    c.sceneW = g_sceneW; c.eye = g_sceneEye; c.eyeY = g_sceneEyeY; c.px = g_scenePx; c.camX = g_sceneCamX;
+    c.oy = g_sceneOy; c.nameScale = g_sceneNameScale;
+    c.fx = g_focusX; c.fy = g_focusY; c.fw = g_focusW; c.fh = g_focusH; c.boxY = g_carouselBoxY;
+    c.boxH = g_carouselBoxH;
+    c.rowY = g_gamesRowY; c.rowH = g_gamesRowH; c.rowX = g_gamesRowX; c.rowW = g_gamesRowW;
+    memcpy(c.scene, g_scene, sizeof(g_scene));
+}
+
+static void RestoreCarouselState(const CarouselState &c)
+{
+    g_carouselPos = c.pos; g_carouselTarget = c.target; g_carouselVel = c.vel; g_carouselDt = c.dt;
+    g_anchorPos = c.anchorPos; g_anchorTarget = c.anchorTarget; g_anchorReset = c.anchorReset;
+    g_carouselFocus = c.focus; g_carouselCount = c.count; g_carouselTick = c.tick;
+    g_sceneCount = c.sceneCount; g_carouselRowMax = c.rowMax; g_carouselColMin = c.colMin;
+    g_carouselColMax = c.colMax; g_carouselDrawPage = c.drawPage; g_carouselOverArt = c.overArt;
+    g_carouselShiftX = c.shiftX;
+    g_carouselShiftY = c.shiftY;
+    g_sceneW = c.sceneW; g_sceneEye = c.eye; g_sceneEyeY = c.eyeY; g_scenePx = c.px; g_sceneCamX = c.camX;
+    g_sceneOy = c.oy; g_sceneNameScale = c.nameScale;
+    g_focusX = c.fx; g_focusY = c.fy; g_focusW = c.fw; g_focusH = c.fh; g_carouselBoxY = c.boxY;
+    g_carouselBoxH = c.boxH;
+    g_gamesRowY = c.rowY; g_gamesRowH = c.rowH; g_gamesRowX = c.rowX; g_gamesRowW = c.rowW;
+    memcpy(g_scene, c.scene, sizeof(g_scene));
+}
+
+// A carousel is cut to its own page while Home moves: its row runs on past
+// the screen's edges, and would show on the page beside it as they slide.
+// Laid out first - g_carouselShiftX/Y are its page's.
+static bool ClipCarouselToPage()
+{
+    if ((g_carouselShiftX == 0.0f && g_carouselShiftY == 0.0f) || g_clipOn)
+        return false;
+    const float left = Clampf(g_carouselShiftX, 0.0f, g_M.screenW),
+                right = Clampf(g_carouselShiftX + g_M.screenW, 0.0f, g_M.screenW),
+                top = Clampf(g_carouselShiftY, 0.0f, g_M.screenH),
+                bottom = Clampf(g_carouselShiftY + g_M.screenH, 0.0f, g_M.screenH);
+    SetClip(left, top, right - left, bottom - top);
+    ApplyClip();
+    return true;
+}
+
+static void EndCarouselClip(bool clipped)
+{
+    if (!clipped)
+        return;
+    ClearClip();
+    ApplyClip();
+}
+
+static void DrawCarouselGhost(const HomePageView &view, const HomeCarouselGhost &ghost, const HomeLayout &L,
+                              bool text, bool overArt)
+{
+    if (ghost.count <= 0 || ghost.recents == NULL || !HomePageOnScreen(ghost.page))
+        return;
+    static CarouselState saved; // static: the scene is a few KB
+    SaveCarouselState(saved);
+    HomePageView other = view;
+    other.recents = (HomeRecentView *)ghost.recents;
+    other.recentCount = ghost.count;
+    other.recentFocus = ghost.focus < 0 ? 0 : (ghost.focus >= ghost.count ? ghost.count - 1 : ghost.focus);
+    other.focus = HOME_FOCUS_TILE; // not the one in use: no focus ring
+    other.carouselPage = ghost.page;
+    other.ghostCount = 0;
+    g_carouselFocus = other.recentFocus;
+    g_carouselCount = other.recentCount;
+    g_carouselPos = g_carouselTarget = (float)other.recentFocus;
+    g_carouselVel = 0.0f;
+    g_carouselDt = 0.0f;
+    g_anchorReset = true;
+    g_carouselDrawPage = ghost.page;
+    LayOutCarouselScene(other, L);
+    const bool clipped = ClipCarouselToPage();
+    if (text)
+        DrawCarouselText(other);
+    else
+    {
+        const float themeRadius = g_M.radius;
+        g_M.radius = S(g_look.corners);
+        DrawCarouselQuads(other, false, overArt);
+        g_M.radius = themeRadius;
+    }
+    EndCarouselClip(clipped);
+    RestoreCarouselState(saved);
+}
+
 void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
 {
     // Over art or a dark colour, white text on any theme. Over a light colour
@@ -15996,6 +16585,41 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     g_footerScale = 1.0f;
     g_footerNoLabels = false;
 
+    // The page the focus is on - a tile's, a widget's, the carousel's -
+    // glided to; one on every page leaves Home where it is.
+    {
+        const int part = UiHomeFocusPart(view.focus);
+        if (g_homeEdit && g_homeEditPage >= 0 && g_homeEditSel == g_homeEditPageSel)
+            g_homePageWant = g_homeEditPage; // from the page map
+        else if (g_homeEdit)
+        {
+            // Editing: the page of what's picked out; one on every page
+            // leaves Home where it is.
+            g_homeEditPage = -1;
+            if (g_homeEditSel >= UI_WIDGET_TILE0 && g_homeEditSel < UI_WIDGET_ALL)
+                g_homePageWant = HomeTilePage(HomeLayoutNow().tiles[g_homeEditSel - UI_WIDGET_TILE0]);
+            else if (g_homeEditSel == UI_WIDGET_CAROUSEL)
+                g_homePageWant = view.carouselPage;
+            else if (UiHomePartPage(g_homeEditSel) != UI_HOME_PAGE_EVERY)
+                g_homePageWant = UiHomePartPage(g_homeEditSel);
+        }
+        else if (view.focus == HOME_FOCUS_TILE && view.tileFocus >= 0 && view.tileFocus < UI_HOME_TILES_MAX)
+            g_homePageWant = HomeTilePage(HomeLayoutNow().tiles[view.tileFocus]);
+        else if (view.focus == HOME_FOCUS_RECENTS)
+            g_homePageWant = view.carouselPage;
+        else if (part >= 0 && UiHomePartPage(part) != UI_HOME_PAGE_EVERY)
+            g_homePageWant = UiHomePartPage(part);
+        if (!UiHomePageExists(HomeLayoutNow(), g_homePageWant))
+            g_homePageWant = 0;
+        const float wantX = (float)UI_HOME_PAGE_COL(g_homePageWant), wantY = (float)UI_HOME_PAGE_ROW(g_homePageWant);
+        g_homeScrollX += (wantX - g_homeScrollX) * EaseStep(0.18f);
+        g_homeScrollY += (wantY - g_homeScrollY) * EaseStep(0.18f);
+        if (fabsf(wantX - g_homeScrollX) < 0.002f)
+            g_homeScrollX = wantX;
+        if (fabsf(wantY - g_homeScrollY) < 0.002f)
+            g_homeScrollY = wantY;
+    }
+
     // Where the profile, page buttons, clock and hints go.
     LayOutHomeParts(view, L, navCount);
     for (int i = 0; i < navCount; ++i)
@@ -16038,13 +16662,20 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     DrawHomeFloor();
 
     g_gamesRowY = g_gamesRowH = g_gamesRowX = g_gamesRowW = 0.0f;
+    const bool carouselOnScreen = HomePageOnScreen(view.carouselPage);
     if (!rowHidden && view.recentCount > 0)
     {
         StepCarousel(view);
+        g_carouselDrawPage = view.carouselPage;
         LayOutCarouselScene(view, L);
         const float themeRadius = g_M.radius;
         g_M.radius = S(g_look.corners); // the carousel's own corners, for its tiles
-        DrawCarouselQuads(view, recentsFocused, !plainLight);
+        if (carouselOnScreen)
+        {
+            const bool clipped = ClipCarouselToPage();
+            DrawCarouselQuads(view, recentsFocused, !plainLight);
+            EndCarouselClip(clipped);
+        }
         g_M.radius = themeRadius;
         g_gamesRowY = g_focusY;
         g_gamesRowH = g_focusH;
@@ -16053,7 +16684,16 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
             g_gamesRowX = g_focusX;
             g_gamesRowW = g_focusW;
         }
+        else if (g_carouselShiftX != 0.0f)
+        {
+            // A row across another page, side by side: the screen's width there.
+            g_gamesRowX = HomeSideX() + g_carouselShiftX;
+            g_gamesRowW = g_M.screenW - HomeSideX() * 2.0f;
+        }
     }
+    if (!rowHidden)
+        for (int gi = 0; gi < view.ghostCount; ++gi)
+            DrawCarouselGhost(view, view.ghosts[gi], L, false, !plainLight);
 
 
     DrawBusyShapes(); // the hints float over the page: EndFrame
@@ -16076,8 +16716,15 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
             DrawHomeTileText(view, t, t == view.tileFocus && !g_homeEdit);
 
     // The focused tile's name, on its band - and in Wide, every tile's.
-    if (!rowHidden && view.recentCount > 0)
+    if (!rowHidden && view.recentCount > 0 && carouselOnScreen)
+    {
+        const bool clipped = ClipCarouselToPage();
         DrawCarouselText(view);
+        EndCarouselClip(clipped);
+    }
+    if (!rowHidden)
+        for (int gi = 0; gi < view.ghostCount; ++gi)
+            DrawCarouselGhost(view, view.ghosts[gi], L, true, !plainLight);
 
     DrawBusyText();
 
@@ -16086,6 +16733,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     g_UiFont.End();
 
     DrawHomeEdit();
+    DrawPageMap();
 
     // The popup last, in its own passes: widgets and tiles can sit in the
     // top right, and their quads and text would otherwise cover it.

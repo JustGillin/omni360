@@ -176,6 +176,55 @@ its own shape, else 0-30), `-padding` (`-1` its own, else pixels) and
 themes' `across=` still reads), `corners=0`-`30` and `fill=` (its opacity,
 0-100).
 
+### Pages
+
+Home's pages are a grid: columns side by side, as the 360's dashboard had,
+and each column can go down as far as you like, as the Xbox Series's does.
+Page 1 is the first column's top; `2` is the next column's, `2a` the page
+under it, `2b` the one under that. Up to 8 columns, each up to 8 pages.
+
+`home-page-columns:` says how many pages each column has, left to right:
+`home-page-columns: 1 2 3` is page 1 on its own, then 2 and 2a, then 3,
+3a and 3b. Left out, Home has one page (it grows to any page a tile, widget
+or carousel is put on).
+
+In Edit Home, **Screen > Pages** opens a map of them. The D-pad moves
+round it; **A** on a page goes to it, **A** on a **+** adds a page there
+(under a column, or a new column after the last), and **X** removes a page.
+If a page has things on it, Omni360 asks whether to move them to the page
+before it or delete them. Page 1 can't be removed. Pages after a removed
+one move up (or left) to fill its place.
+
+On Home, Right and Left go to the next column (to the page in the same
+row, or its last if it's shorter), and Down and Up go down and up a
+column, once there's nothing more that way on the page you're on. The
+carousel's last and first games lead on to the column beside it instead of
+going round again. LB and RB go to the column before and after from
+anywhere on Home.
+
+The **Page indicator** widget (`home-page-dots:`) shows which page you're
+on: `home-page-dots-style:` `dots`, `lines` or `numbers` (the page's name,
+"2a"), `-layout:` `map` (laid out as the grid is), `row` or `column`,
+`-size:` (a percentage), and `-one:` `shown` or `hidden` with only one page
+(hidden by default). It has a background and colour like any widget.
+
+Page 1 has Home's carousel. Another page can have one of its own, with
+its own **Show**, **Order** and **Limit** - Xbox 360 games on one page and
+your favourites on the next, say - in the same look and place as the
+first: `carousel-page-2a: show=favourites order=played limit=all` (the
+words `carousel-show`, `-order` and `-limit` take). In Edit Home it's the
+carousel's options, under **Pages**: **Add a carousel to page 2** copies
+it to the first page without one (or a new column, if every page has one),
+and **Remove this carousel** takes one off. Each carousel keeps its own
+focused game.
+
+A tile's line takes `page=2a` (page 1 is left out). A widget has
+`home-<widget>-page:` - a page, or `every` to stay where it is on the
+screen as Home moves. By default the game's name is on page 1 with the
+carousel, and every other widget is on every page. In Edit Home it's
+**Shown on**, under **Pages**, in each tile's and widget's options. **Add
+a tile** puts the new tile on the page you're looking at.
+
 ## Older themes (format 1)
 
 Themes saved before format 2 have no `format:` line. They kept their font,

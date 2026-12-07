@@ -198,6 +198,7 @@ enum UiHomePart
     UI_HOME_PART_DOWNLOAD, // the download under way
     UI_HOME_PART_STORAGE, // how full the drive content installs to is
     UI_HOME_PART_IMAGE,   // an image of your own, from Omni360's Images folder
+    UI_HOME_PART_PAGEDOTS, // which of Home's pages is shown: dots, lines or "2 / 3"
     UI_HOME_PART_COUNT
 };
 
@@ -302,6 +303,10 @@ enum UiHomeOpt
     UI_OPT_DISC_SIZE,       // 0 small, 1 medium, 2 large
     UI_OPT_DISC_PLATE, // behind it: 0 none, 1 a plate, 2 a bar across the screen
     UI_OPT_DISC_PROGRESS,   // while it installs, how far, with a bar: 0 hidden, 1 shown
+    UI_OPT_DOTS_STYLE,      // the page indicator: 0 dots, 1 lines, 2 numbers ("2 / 3")
+    UI_OPT_DOTS_LAYOUT,     // 0 along the pages (down: a column, across: a row), 1 a row, 2 a column
+    UI_OPT_DOTS_SIZE,       // %, 100 as it was
+    UI_OPT_DOTS_IDLE,       // with only one page: 0 hidden, 1 shown
     // Every widget's background and text, one of each per UiHomePart (+ the
     // part): its background's colour (UI_COLOUR_*: "Theme" the translucent
     // plate it always had), opacity %, corners (-1 its own shape, else 0-30)
@@ -314,6 +319,7 @@ enum UiHomeOpt
     UI_OPT_TEXT_COLOUR = UI_OPT_PLATE_PAD + UI_HOME_PART_COUNT,
     UI_OPT_PROFILE_PLATE = UI_OPT_TEXT_COLOUR + UI_HOME_PART_COUNT, // behind it: 0 none, 1 a plate, 2 a bar
     UI_OPT_IMAGE_PLATE,     // likewise
+    UI_OPT_DOTS_PLATE,      // likewise
     UI_OPT_COUNT
 };
 
@@ -345,6 +351,18 @@ enum UiGradientMotion
 // are 11 - each within 2% of its true shape, which it's drawn at.
 #define UI_HOME_TILES_MAX 24
 #define UI_HOME_GRID_COLS 60
+// Home's pages, a screen each, in a grid: columns side by side, each going
+// down as far as it has pages - "2" the second column's top, "2a" the page
+// under it. A page is a number, column * UI_HOME_PAGE_ROWS + row; 0 the
+// first. A widget on every page stays where it is on the screen as Home
+// moves.
+#define UI_HOME_PAGE_COLS 8
+#define UI_HOME_PAGE_ROWS 8
+#define UI_HOME_PAGES_MAX (UI_HOME_PAGE_COLS * UI_HOME_PAGE_ROWS)
+#define UI_HOME_PAGE_ID(col, row) ((col) * UI_HOME_PAGE_ROWS + (row))
+#define UI_HOME_PAGE_COL(page) ((page) / UI_HOME_PAGE_ROWS)
+#define UI_HOME_PAGE_ROW(page) ((page) % UI_HOME_PAGE_ROWS)
+#define UI_HOME_PAGE_EVERY -1
 
 // A tile's corners - and with them its fill (flat, or a soft sheen), its
 // focus ring and how much it grows. Kept as the looks they came from.
@@ -395,6 +413,7 @@ struct UiHomeTile
     bool live;             // a game's: turns between its cover and its wallpaper (or logo)
     int fill;              // its colour's opacity, 0-100%
     int corners;           // how round its corners are, 0-30 as the carousel's
+    int page;              // PROOF OF CONCEPT: which screen of Home it's on, 0 the first, 1 the one under it
 };
 
 // Where a tile's name goes.
@@ -466,6 +485,13 @@ struct UiHomeLayout
 {
     float x[UI_HOME_PART_COUNT], y[UI_HOME_PART_COUNT];
     bool hidden[UI_HOME_PART_COUNT];
+    // Which of Home's pages each is on, 0 the first: UI_HOME_PAGE_EVERY
+    // stays put on all of them (the clock, the profile). The game's name
+    // goes with the carousel, on the first.
+    int partPage[UI_HOME_PART_COUNT];
+    // How many pages each column has, left to right; 0 past the last. The
+    // first always has one at least.
+    unsigned char pageRows[UI_HOME_PAGE_COLS];
     int opt[UI_OPT_COUNT]; // UiHomeOpt
     int buttons;   // the controller buttons, everywhere: 0 the theme's, else 1 + BUTTON_STYLE_*, or
                    // UI_BUTTONS_DESIGNED - drawn from buttonDesign
@@ -998,8 +1024,24 @@ struct HomeDriveView
     float used;      // 0..1
 };
 
+// Another page's carousel, drawn as it was left while Home scrolls past it:
+// the carousel being used is the view's own, on carouselPage.
+struct HomeCarouselGhost
+{
+    int page;
+    const HomeRecentView *recents;
+    int count;
+    int focus;
+};
+#define UI_HOME_GHOSTS_MAX 3 // a glide from 3b to 2a passes four pages
+
 struct HomePageView
 {
+    // The page the carousel is on, and the other pages' carousels on the
+    // screen as it scrolls.
+    int carouselPage;
+    HomeCarouselGhost ghosts[UI_HOME_GHOSTS_MAX];
+    int ghostCount;
     // Along the top. clock may be NULL; gamertag is NULL until
     // there's a profile to show, and the row then starts with the app's name.
     const char *gamertag;
@@ -1060,6 +1102,37 @@ struct HomePageView
 // Where tile i and page button i were on the last frame drawn; false when
 // it isn't shown.
 bool UiHomeTileRect(int tile, float *x, float *y, float *w, float *h);
+// Which page widget part is on (UI_HOME_PAGE_EVERY: all of them), and the
+// widget a HOME_FOCUS_* is on (-1: a tile or the carousel).
+int UiHomePartPage(int part);
+int UiHomeFocusPart(int focus);
+// Where Home is, in pages across and down (1.5: half way from one to the
+// next), and the page it's on or going to.
+void UiHomeScroll(float *col, float *row);
+int UiHomePageShown();
+// How far a page's things are moved on the screen from where they'd be if
+// it were the one shown.
+void UiHomePageShift(int page, float *x, float *y);
+void UiHomePageSize(float *w, float *h); // a page: the screen
+// The grid: its columns, whether a page is in it, its pages in reading
+// order (1, 2, 2a, 3 ...), a page's name ("2a") and the page a name means
+// (-1 none).
+int UiHomePageColumns(const UiHomeLayout &lay);
+bool UiHomePageExists(const UiHomeLayout &lay, int page);
+int UiHomePageOrder(const UiHomeLayout &lay, int *pages);
+void UiHomePageName(int page, char *out, int size);
+int UiHomePageParse(const char *text);
+int UiHomePageCount();
+// In Edit Home: show this page - from the page map - until something else
+// is picked out.
+void UiHomeEditShowPage(int page);
+// The page map, over Home in Edit Home: open or not, and the cell picked
+// out (a page, or a + where one can be added).
+// carousels: which pages have one, for what each box says.
+void UiSetPageMap(bool open, int col, int row, const bool *carousels);
+// The carousel shown where it is at once, on focus - not gliding there:
+// after it's changed to another page's games.
+void UiCarouselJumpTo(int focus);
 bool UiHomeNavRect(int button, float *x, float *y, float *w, float *h);
 bool UiHomeProfileRect(float *x, float *y, float *w, float *h);
 bool UiHomeDiscRect(float *x, float *y, float *w, float *h);

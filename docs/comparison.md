@@ -84,7 +84,7 @@ Omni360 is intended to manage the whole path from a physical disc or downloaded 
 - Controller-friendly interface, multiple storage devices and external USB installation.
 - Shows time and can synchronize it over the internet, useful if the console's CMOS battery is no longer keeping time.
 - Temperature and IP information are available through a hidden menu.
-- A customizable home screen (Edit Home: carousel, tiles, widgets, colours, wallpapers, fonts, sounds and button art), saved as themes. A Theme Store downloads themes other people made, and a theme can be shared from the console with a QR code.
+- A customizable home screen (Edit Home: carousel, tiles, widgets, a grid of pages across and down, colours, wallpapers, fonts, sounds and button art), saved as themes. A Theme Store downloads themes other people made, and a theme can be shared from the console with a QR code.
 - Change any game's cover, from Xbox Live, Xbox Unity, LaunchBox and MobCat or your own picture.
 - Public source code under AGPL-3.0.
 
