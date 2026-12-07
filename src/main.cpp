@@ -780,6 +780,39 @@ static int CarouselBlockRows()
     return (int)ceilf(h / g.rowPitch) + 2;
 }
 
+// Moving a carousel other than page 1's first: it takes a place of its own,
+// from where it is - not Home's carousel's, which page 1's and any other
+// page's first that was never moved share.
+static void OwnCarouselPlace()
+{
+    PageCarousel &pc = g_pageCarousels[g_carouselPage];
+    if (g_carouselPage == 0 || pc.row >= 0)
+        return;
+    int r, c;
+    CarouselPlaceNow(&r, &c);
+    pc.row = r;
+    pc.col = c;
+}
+
+// Page 1's first carousel is on or off by the layout's home-carousel:, so
+// it can be taken away like any other while the rest stay.
+static void SyncFirstCarousel()
+{
+    UiHomeLayout lay;
+    UiGetHomeLayout(&lay);
+    g_pageCarousels[0].on = !lay.carouselHidden;
+}
+
+// A slot's place: its own, or Home's carousel's.
+static void SlotPlace(int slot, int *row, int *col)
+{
+    const PageCarousel &pc = g_pageCarousels[slot];
+    UiHomeLayout lay;
+    UiGetHomeLayout(&lay);
+    *row = pc.row >= 0 ? pc.row : (lay.carouselRow < 0 ? 0 : lay.carouselRow);
+    *col = pc.row >= 0 ? pc.col : lay.carouselCol;
+}
+
 // A free slot on the page for another carousel, -1 with it full.
 static int FreeCarouselCopy(int page)
 {
@@ -874,20 +907,6 @@ static void HomePageLabel(int page, char *out, int size)
     out[size - 1] = '\0';
 }
 
-// The first page without a carousel - or, with each having one, a new
-// column's; -1 with no room for one.
-static int FreeCarouselPage()
-{
-    UiHomeLayout lay;
-    UiGetHomeLayout(&lay);
-    int order[UI_HOME_PAGES_MAX];
-    const int n = UiHomePageOrder(lay, order);
-    for (int i = 0; i < n; ++i)
-        if (!g_pageCarousels[order[i]].on)
-            return order[i];
-    const int cols = UiHomePageColumns(lay);
-    return cols < UI_HOME_PAGE_COLS ? UI_HOME_PAGE_ID(cols, 0) : -1;
-}
 enum
 {
     CAROUSEL_SHOW_ALL,
@@ -7009,7 +7028,13 @@ enum TunerSection
 enum TunerRow
 {
     TUNER_SECTION,
-    // Games
+    // This carousel's own: which games, and where
+    TUNER_SHOW,
+    TUNER_ORDER,
+    TUNER_LIMIT,      // all of them, or only the first 1-10
+    TUNER_PAGE_ANOTHER, // Add another: one more on this page, in a place of its own
+    TUNER_PAGE_REMOVE, // Remove: this carousel off its page
+    // Shared between carousels from here. Games
     TUNER_VIEW,       // what Home's row shows
     TUNER_ART,        // the box cover, or the game's wallpaper
     TUNER_BANNER,     // the cover's banner: hidden, left or top
@@ -7045,14 +7070,7 @@ enum TunerRow
     TUNER_MOVING,     // the row slides, or the focus moves along it
     // Browsing
     TUNER_ENDS,
-    TUNER_SHOW,
-    TUNER_ORDER,
-    TUNER_LIMIT,      // all of them, or only the first 1-10
     TUNER_ATTRACT,
-    // Pages
-    TUNER_PAGE_ADD,    // a copy of this carousel on the first page without one
-    TUNER_PAGE_REMOVE, // this carousel, off its page (not the first's)
-    TUNER_PAGE_ANOTHER, // another carousel on this page, in a place of its own
     TUNER_SAVE,
     TUNER_ROW_COUNT
 };
@@ -7201,6 +7219,7 @@ static void FillCarouselRows(UiTunerRow *rows)
     static const StringId kViewNames[HOME_VIEW_COUNT] = { STR_HOME_VIEW_GAMES, STR_HOME_VIEW_ALL };
     TunerText(rows[TUNER_VIEW], "Shows", Tr(kViewNames[g_homeView]));
     rows[TUNER_VIEW].section = "Games";
+    rows[TUNER_VIEW].group = "Shared between carousels";
     rows[TUNER_VIEW].help = "Your games, or your games and then your apps. Browsing below picks which and how many.";
     TunerText(rows[TUNER_ART], "Art", kTunerArt[l.art]);
     rows[TUNER_ART].help = "The games' box covers, or their wallpapers with their logos on cards.";
@@ -7279,6 +7298,8 @@ static void FillCarouselRows(UiTunerRow *rows)
     rows[TUNER_ENDS].help = "Round from the last game to the first, or stop at either end.";
     TunerText(rows[TUNER_SHOW], "Show", kCarouselShowNames[g_carouselShow]);
     rows[TUNER_SHOW].help = "Every game, only one kind, or your favourites. Apps join only with everything.";
+    rows[TUNER_SHOW].group = "This carousel";
+    rows[TUNER_SHOW].section = "Games shown";
     TunerText(rows[TUNER_ORDER], "Order", kCarouselOrderNames[g_carouselOrder]);
     rows[TUNER_ORDER].help = "A to Z, the games you played last first, or the ones added last first. LT and RT "
                              "jump by letter.";
@@ -7288,22 +7309,11 @@ static void FillCarouselRows(UiTunerRow *rows)
     TunerText(rows[TUNER_LIMIT], "Limit", limit);
     rows[TUNER_LIMIT].help = "All of them, or only the first few in this order - with Played lately, your last 6 "
                              "games, say.";
-    {
-        static char add[40];
-        char name[8];
-        UiHomePageName(FreeCarouselPage() < 0 ? 0 : FreeCarouselPage(), name, sizeof(name));
-        _snprintf(add, sizeof(add), "Add a carousel to page %s", name);
-        add[sizeof(add) - 1] = '\0';
-        TunerButton(rows[TUNER_PAGE_ADD], add, "");
-        rows[TUNER_PAGE_ADD].section = "Pages";
-        rows[TUNER_PAGE_ADD].help = "A copy of this carousel on the first page without one - or a new page beside "
-                                    "the last. Change its Show and Order there to fill it with other games.";
-        TunerButton(rows[TUNER_PAGE_REMOVE], "Remove this carousel", "");
-        rows[TUNER_PAGE_REMOVE].help = "Take this carousel off its page. The first page's first stays.";
-        TunerButton(rows[TUNER_PAGE_ANOTHER], "Add another to this page", "");
-        rows[TUNER_PAGE_ANOTHER].help = "A copy of this carousel on the same page, below it. Move it, and change its "
-                                        "Show and Order to fill it with other games. Up to three a page.";
-    }
+    TunerButton(rows[TUNER_PAGE_ANOTHER], "Add another", "");
+    rows[TUNER_PAGE_ANOTHER].help = "Another carousel on this page, below this one, with its Show, Order and Limit. "
+                                    "Up to three a page.";
+    TunerButton(rows[TUNER_PAGE_REMOVE], "Remove", "");
+    rows[TUNER_PAGE_REMOVE].help = "Take this carousel off Home. Add a widget, on Screen, puts one back.";
     TunerToggle(rows[TUNER_ATTRACT], "Glide when idle", g_carouselAttract);
     rows[TUNER_ATTRACT].help = "Left alone a minute, the carousel moves on by itself every few seconds, as a shop's "
                                "display would. Any press stops it.";
@@ -7862,8 +7872,8 @@ static bool ScreenRowShown(int row)
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
     const int bg = HomeBackgroundSetting();
-    if (row >= EDIT_S_PART && row < EDIT_S_PART + UI_HOME_KINDS)
-        return false; // widgets come from Add a widget and go with their own Remove
+    if ((row >= EDIT_S_PART && row < EDIT_S_PART + UI_HOME_KINDS) || row == EDIT_S_CAROUSEL)
+        return false; // widgets and carousels come from Add a widget and go with their own Remove
     if (row == EDIT_S_WALLPAPER)
         return bg == UI_HOME_BG_CUSTOM;
     if (row >= EDIT_S_BTN_SHAPE && row <= EDIT_S_BTN_OTHERS)
@@ -7972,10 +7982,8 @@ static int ScreenRowNow()
 // it has no colour; with the focus moving, there's no gap round it or peek.
 static bool CarouselRowShown(int row)
 {
-    if (row == TUNER_PAGE_ADD)
-        return FreeCarouselPage() >= 0;
     if (row == TUNER_PAGE_REMOVE)
-        return g_carouselPage != 0;
+        return true;
     if (row == TUNER_PAGE_ANOTHER)
         return FreeCarouselCopy(UI_HOME_CAROUSEL_SLOT_PAGE(g_carouselPage)) >= 0;
     UiCarouselLook l;
@@ -8005,7 +8013,7 @@ static bool CarouselRowShown(int row)
 static int CarouselRowsShown(int *rows)
 {
     int n = 0;
-    for (int r = TUNER_VIEW; r < TUNER_SAVE; ++r)
+    for (int r = TUNER_SECTION + 1; r < TUNER_SAVE; ++r)
         if (CarouselRowShown(r))
             rows[n++] = r;
     return n;
@@ -8024,7 +8032,7 @@ static int CarouselRowNow()
 static int CompactTunerRows(const UiTunerRow *rows, const int *shown, int count, int first, int last,
                             UiTunerRow *visible)
 {
-    const char *heading = NULL;
+    const char *heading = NULL, *group = NULL;
     for (int r = first, k = 0; r < last; ++r)
     {
         if (k < count && shown[k] == r)
@@ -8032,11 +8040,19 @@ static int CompactTunerRows(const UiTunerRow *rows, const int *shown, int count,
             visible[k] = rows[r];
             if (visible[k].section == NULL)
                 visible[k].section = heading;
+            if (visible[k].group == NULL)
+                visible[k].group = group;
             heading = NULL;
+            group = NULL;
             ++k;
         }
-        else if (rows[r].section != NULL)
-            heading = rows[r].section;
+        else
+        {
+            if (rows[r].section != NULL)
+                heading = rows[r].section;
+            if (rows[r].group != NULL)
+                group = rows[r].group;
+        }
     }
     if (g_editRow >= count)
         g_editRow = count - 1;
@@ -8341,10 +8357,10 @@ static void FillTileRows(UiTunerRow *rows, const UiHomeTile &tile)
     }
     rows[TILE_R_PAGE].help = "Which of Home's pages it's on: 1 with the games, 2 beside it, 2a under 2. Screen > "
                              "Pages adds more.";
-    TunerButton(rows[TILE_R_DUPLICATE], "Duplicate tile", "");
+    TunerButton(rows[TILE_R_DUPLICATE], "Add another", "");
     rows[TILE_R_DUPLICATE].help = "A copy of this tile - what it shows, its style, shape, size and colour - picked up "
                                   "to move where you want it.";
-    TunerButton(rows[TILE_R_REMOVE], "Remove tile", "");
+    TunerButton(rows[TILE_R_REMOVE], "Remove", "");
     rows[TILE_R_REMOVE].help = "Take this tile off Home.";
 }
 
@@ -9134,11 +9150,10 @@ static void PublishEdit()
         for (int i = 0; i < UI_HOME_KINDS; ++i)
             TunerShown(rows[EDIT_S_PART + i], kHomePartNames[i], lay, i);
         TunerToggle(rows[EDIT_S_CAROUSEL], "Carousel", !lay.carouselHidden);
-        rows[EDIT_S_CAROUSEL].section = "Widgets";
-        rows[EDIT_S_CAROUSEL].help = "The row of games. Off, Home is tiles and widgets only.";
         TunerButton(rows[EDIT_S_ADD_WIDGET], "Add a widget", "");
-        rows[EDIT_S_ADD_WIDGET].help = "A clock, your profile, downloads, a picture and more, on the page you're on. "
-                                       "Up to four of each.";
+        rows[EDIT_S_ADD_WIDGET].section = "Widgets";
+        rows[EDIT_S_ADD_WIDGET].help = "A carousel, a clock, your profile, downloads, a picture and more, on the "
+                                       "page you're on.";
         TunerButton(rows[EDIT_S_ADD_TILE], "Add a tile", "");
         rows[EDIT_S_ADD_TILE].help = "A tile for a game, your favourites, a game you played lately, or an icon "
                                      "that opens a page. Add as many as you like.";
@@ -9315,7 +9330,7 @@ static void PublishEdit()
         int shownRows[TUNER_ROW_COUNT];
         const int count = CarouselRowsShown(shownRows);
         static UiTunerRow visible[UI_TUNER_ROWS_MAX]; // static: a few KB, off the stack
-        CompactTunerRows(rows, shownRows, count, TUNER_VIEW, TUNER_SAVE, visible);
+        CompactTunerRows(rows, shownRows, count, TUNER_SECTION + 1, TUNER_SAVE, visible);
         UiSetCarouselTuner(visible, count, g_editRow, onLeft, "Carousel", NULL);
         return;
     }
@@ -9444,6 +9459,54 @@ static int AddHomeCopy(int part)
 
 static void EditFindRoom(UiHomeLayout &lay, int part);
 
+static void SyncCarouselPage(int selected);
+
+// A carousel added to page: page 1's own back if it was taken away; a page
+// without one gets it in Home's carousel's place; a page with one, another
+// below its last (above, with no room). A copy of from's Show, Order and
+// Limit. Its slot, or -1 with the page full.
+static int AddCarouselTo(int page, int from)
+{
+    SyncCarouselPage(-1);
+    UiHomeLayout lay;
+    UiGetHomeLayout(&lay);
+    if (page == 0 && lay.carouselHidden)
+    {
+        lay.carouselHidden = false;
+        UiSetHomeLayout(lay);
+        g_pageCarousels[0].on = true;
+        return 0;
+    }
+    int slot = -1, below = -1;
+    if (FirstCarouselOn(page) < 0)
+        slot = page;
+    else
+    {
+        slot = FreeCarouselCopy(page);
+        for (int c = 0; c < UI_HOME_CAROUSEL_COPIES; ++c)
+            if (g_pageCarousels[UI_HOME_CAROUSEL_SLOT(page, c)].on)
+                below = UI_HOME_CAROUSEL_SLOT(page, c);
+    }
+    if (slot < 0)
+        return -1;
+    PageCarousel &pc = g_pageCarousels[slot];
+    pc = g_pageCarousels[from];
+    pc.on = true;
+    pc.selected = 0;
+    pc.row = pc.col = -1;
+    if (below >= 0)
+    {
+        int r, c;
+        SlotPlace(below, &r, &c);
+        const int rows = CarouselBlockRows(), next = r + rows;
+        pc.row = next <= UiHomeCarouselRowMax() ? next : (r - rows >= 0 ? r - rows : 0);
+        pc.col = c;
+    }
+    GrowPageGrid(lay, page);
+    UiSetHomeLayout(lay);
+    return slot;
+}
+
 // Add a widget, from Screen: which kind, in a list, each saying how many are
 // on Home. The first of a kind comes back where it was if there's room; the
 // others are copies of the first, on the page shown. The new widget's part,
@@ -9452,9 +9515,9 @@ static int PickHomeWidget()
 {
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
-    const char *labels[UI_HOME_KINDS];
-    const char *notes[UI_HOME_KINDS];
-    static char noteText[UI_HOME_KINDS][32];
+    const char *labels[UI_HOME_KINDS + 1];
+    const char *notes[UI_HOME_KINDS + 1];
+    static char noteText[UI_HOME_KINDS + 1][32];
     for (int kind = 0; kind < UI_HOME_KINDS; ++kind)
     {
         int on = 0;
@@ -9471,8 +9534,34 @@ static int PickHomeWidget()
         labels[kind] = kHomePartNames[kind];
         notes[kind] = noteText[kind];
     }
-    const int kind = ShowAlertListExUI("Add a widget", NULL, labels, notes, UI_HOME_KINDS, 0, NULL, NULL, false);
+    {
+        // The carousel: how many on the page you're on, up to three.
+        const int page = UiHomePageShown();
+        int on = 0;
+        for (int c = 0; c < UI_HOME_CAROUSEL_COPIES; ++c)
+            on += g_pageCarousels[UI_HOME_CAROUSEL_SLOT(page, c)].on ? 1 : 0;
+        char *t = noteText[UI_HOME_KINDS];
+        if (on >= UI_HOME_CAROUSEL_COPIES)
+            _snprintf(t, 32, "%d on this page, the most", on);
+        else if (on > 0)
+            _snprintf(t, 32, "%d on this page", on);
+        else
+            t[0] = '\0';
+        t[31] = '\0';
+        labels[UI_HOME_KINDS] = "Carousel";
+        notes[UI_HOME_KINDS] = t;
+    }
+    const int kind =
+        ShowAlertListExUI("Add a widget", NULL, labels, notes, UI_HOME_KINDS + 1, 0, NULL, NULL, false);
     ResyncUiInput();
+    if (kind == UI_HOME_KINDS)
+    {
+        const int slot = AddCarouselTo(UiHomePageShown(), g_carouselPage);
+        if (slot < 0)
+            return -1;
+        g_carouselPageAsked = slot;
+        return UI_WIDGET_CAROUSEL;
+    }
     if (kind < 0 || kind >= UI_HOME_KINDS)
         return -1;
     if (lay.hidden[kind])
@@ -11207,6 +11296,8 @@ static void EditMoveHeld(int dx, int dy)
 {
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
+    if (g_editSel == UI_WIDGET_CAROUSEL)
+        OwnCarouselPlace();
     if (g_editSel == UI_WIDGET_CAROUSEL && g_pageCarousels[g_carouselPage].row >= 0)
     {
         // A carousel with its place its own: the same, kept in its slot.
@@ -11646,45 +11737,29 @@ static bool EditPanelPressRow()
             UseCarouselPreset();
             return true;
         }
-        if (row == TUNER_PAGE_ADD && FreeCarouselPage() >= 0)
+        if (row == TUNER_PAGE_REMOVE)
         {
-            SyncCarouselPage(-1);
-            const int page = FreeCarouselPage();
-            g_pageCarousels[page] = g_pageCarousels[g_carouselPage];
-            g_pageCarousels[page].on = true;
-            g_pageCarousels[page].selected = 0;
-            g_carouselPageAsked = page;
-            UiHomeLayout lay;
-            UiGetHomeLayout(&lay);
-            GrowPageGrid(lay, page);
-            UiSetHomeLayout(lay);
-            return true;
-        }
-        if (row == TUNER_PAGE_REMOVE && g_carouselPage != 0)
-        {
+            // Page 1's first goes by the layout; any other, by its slot. Then
+            // another on the page, if any, as the panel closes.
+            if (g_carouselPage == 0)
+            {
+                UiHomeLayout lay;
+                UiGetHomeLayout(&lay);
+                lay.carouselHidden = true;
+                UiSetHomeLayout(lay);
+            }
             g_pageCarousels[g_carouselPage].on = false;
             const int left = FirstCarouselOn(UI_HOME_CAROUSEL_SLOT_PAGE(g_carouselPage));
-            g_carouselPageAsked = left >= 0 ? left : 0; // another on the page, or the first page's
-            g_editRow = 0;
+            if (left >= 0)
+                g_carouselPageAsked = left;
+            g_editPanel = EDIT_PANEL_NONE;
             return true;
         }
         if (row == TUNER_PAGE_ANOTHER)
         {
-            const int slot = FreeCarouselCopy(UI_HOME_CAROUSEL_SLOT_PAGE(g_carouselPage));
+            const int slot = AddCarouselTo(UI_HOME_CAROUSEL_SLOT_PAGE(g_carouselPage), g_carouselPage);
             if (slot >= 0)
             {
-                SyncCarouselPage(-1);
-                // Below this one where there's room, or above it.
-                int r, c;
-                CarouselPlaceNow(&r, &c);
-                const int below = r + CarouselBlockRows();
-                g_pageCarousels[slot] = g_pageCarousels[g_carouselPage];
-                g_pageCarousels[slot].on = true;
-                g_pageCarousels[slot].selected = 0;
-                g_pageCarousels[slot].row = below <= UiHomeCarouselRowMax() ? below : (r - CarouselBlockRows() >= 0
-                                                                                          ? r - CarouselBlockRows()
-                                                                                          : 0);
-                g_pageCarousels[slot].col = c;
                 g_carouselPageAsked = slot;
                 g_editRow = 0;
             }
@@ -12022,7 +12097,7 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
             g_editRow = (g_editRow + dy + rows) % rows;
         else if (dx != 0 && !(g_editPanel == EDIT_PANEL_SCREEN &&
                               (ScreenRowNow() == EDIT_S_WALLPAPER || ScreenRowNow() == EDIT_S_RESET ||
-                               ScreenRowNow() == EDIT_S_ADD_TILE)) &&
+                               ScreenRowNow() == EDIT_S_ADD_TILE || ScreenRowNow() == EDIT_S_ADD_WIDGET)) &&
                  !(EditingTile() && (TileRowNow() == TILE_R_LABEL || TileRowNow() == TILE_R_REMOVE ||
                                      TileRowNow() == TILE_R_DUPLICATE)))
         {
@@ -12091,6 +12166,7 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
     {
         UiHomeLayout lay;
         UiGetHomeLayout(&lay);
+        OwnCarouselPlace();
         int r, c;
         CarouselPlaceNow(&r, &c);
         g_editHeldX = (float)c;
@@ -20499,6 +20575,7 @@ static void ExplodedInput(Shell &shell, const UiInput &input)
 // The carousel in use is the one on the page you're on, when it has one.
 static void FollowCarouselPage(Shell &shell)
 {
+    SyncFirstCarousel();
     if (g_carouselPageAsked == CAROUSEL_PAGE_RELOAD)
     {
         g_carouselPageAsked = -1;
@@ -20524,7 +20601,9 @@ static void FollowCarouselPage(Shell &shell)
 static HomeRecentView g_ghostTiles[UI_HOME_GHOSTS_MAX][HOME_TILES_MAX];
 static void AddCarouselGhosts(HomePageView &view, const Shell &shell, const Library &lib)
 {
+    SyncFirstCarousel();
     view.carouselPage = UI_HOME_CAROUSEL_SLOT_PAGE(g_carouselPage);
+    view.carouselOff = !g_pageCarousels[g_carouselPage].on;
     view.carouselOwnPlace = g_pageCarousels[g_carouselPage].row >= 0;
     view.carouselRow = g_pageCarousels[g_carouselPage].row;
     view.carouselCol = g_pageCarousels[g_carouselPage].col;
@@ -27994,7 +28073,7 @@ int main()
             }
             UiHomeLayout homeLay;
             UiGetHomeLayout(&homeLay);
-            if (homeLay.carouselHidden && shell.homeFocus == HOME_FOCUS_RECENTS)
+            if (!g_pageCarousels[g_carouselPage].on && shell.homeFocus == HOME_FOCUS_RECENTS)
             {
                 // No games' row: the first tile, or the page buttons.
                 shell.homeFocus = HOME_FOCUS_NAV;
@@ -28011,7 +28090,7 @@ int main()
             }
             if (shell.homeFocus == HOME_FOCUS_TILE || shell.homeFocus == HOME_FOCUS_PROFILE ||
                 shell.homeFocus == HOME_FOCUS_DISC || shell.homeFocus == HOME_FOCUS_DOWNLOAD ||
-                shell.homeFocus == HOME_FOCUS_STORAGE || homeLay.carouselHidden)
+                shell.homeFocus == HOME_FOCUS_STORAGE || !g_pageCarousels[g_carouselPage].on)
                 ; // where it is
             else if (home.recentCount == 0)
                 shell.homeFocus = HOME_FOCUS_NAV; // nothing below to go to
@@ -28217,7 +28296,7 @@ int main()
                 if (UiHomePagesColumn(navCopy) && input.nav != 0)
                 {
                     if (!MoveHomeFocus(shell, home, input.nav) && input.nav == toGames && home.recentCount > 0 &&
-                        !homeLay.carouselHidden)
+                        !!g_pageCarousels[g_carouselPage].on)
                         shell.homeFocus = HOME_FOCUS_RECENTS;
                 }
                 else if ((input.nav == toGames || input.nav == toPages ||
@@ -28229,7 +28308,7 @@ int main()
                     shell.homeNavFocus--;
                 else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT && shell.homeNavFocus + 1 < navCount)
                     shell.homeNavFocus++;
-                else if (input.nav == toGames && home.recentCount > 0 && !homeLay.carouselHidden)
+                else if (input.nav == toGames && home.recentCount > 0 && !!g_pageCarousels[g_carouselPage].on)
                     shell.homeFocus = HOME_FOCUS_RECENTS;
                 else if ((pressed & XINPUT_GAMEPAD_A) && navCount > 0)
                 {

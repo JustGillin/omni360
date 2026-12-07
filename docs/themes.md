@@ -218,38 +218,41 @@ on: `home-page-dots-style:` `dots`, `lines` or `numbers` (the page's name,
 Page 1 has Home's carousel. Another page can have one of its own, with
 its own **Show**, **Order** and **Limit** - Xbox 360 games on one page and
 your favourites on the next, say - in the same look and place as the
-first: `carousel-page-2a: show=favourites order=played limit=all` (the
-words `carousel-show`, `-order` and `-limit` take). In Edit Home it's the
-carousel's options, under **Pages**: **Add a carousel to page 2** copies
-it to the first page without one (or a new column, if every page has one),
-and **Remove this carousel** takes one off. Each carousel keeps its own
-focused game.
-
-A page can have up to three carousels, each in its own place, say your
-Xbox 360 games with your favourites under them. **Add another to this
-page**, under **Pages**, copies the carousel to the same page, below it.
-They all have the same look; each has its own **Show**, **Order** and
-**Limit**. On Home the D-pad goes between them like anything else. In Edit
-Home, move to one with the D-pad to pick it, and **X** moves it. A page's
-second and third are `carousel-page-2a-2:` and `-3:`, and
-`carousel-page-1-2:` for page 1's second. Their lines add their place on
-the grid: `row=14 col=-1`.
+first until you move it: `carousel-page-2a: show=favourites order=played
+limit=all` (the words `carousel-show`, `-order` and `-limit` take). A page
+can have up to three, each in its own place: your Xbox 360 games with your
+favourites under them. A page's second and third are
+`carousel-page-2a-2:` and `-3:` (`carousel-page-1-2:` for page 1's), and
+their lines add their place on the grid: `row=14 col=-1`. Every carousel
+has the same look. Each keeps its own focused game, and on Home the D-pad
+goes between them like anything else. `home-carousel: hidden` takes page
+1's first away.
 
 A tile's line takes `page=2a` (page 1 is left out). A widget has
 `home-<widget>-page:` - a page, or `every` to stay where it is on the
 screen as Home moves. By default the game's name is on page 1 with the
 carousel, and every other widget is on every page. In Edit Home it's
-**Shown on**, under **Pages**, in each tile's and widget's options. **Add
-a tile** puts the new tile on the page you're looking at.
+**Shown on**, under **Pages**, in each tile's and widget's options.
 
-In Edit Home, **Screen > Add a widget** lists every kind of widget and how
-many of each are on Home. The one you pick goes on the page you're looking
-at. Each can be on Home up to four times, say a small clock on page 1 and a
-big one on page 2 (the button hints only once). **Add another**, at the
-bottom of a widget's options, adds a copy with the same options, to move
-and change on its own. **Remove** there takes a widget off Home. A copy's lines have its number after
-the widget's word: `home-clock-2: 80,10`, `home-clock-2-size: 150`,
-`home-clock-2-page: 2`.
+Each widget can be on Home up to four times, say a small clock on page 1
+and a big one on page 2 (the button hints only once). A copy's lines have
+its number after the widget's word: `home-clock-2: 80,10`,
+`home-clock-2-size: 150`, `home-clock-2-page: 2`.
+
+In Edit Home, adding and taking away is the same for everything:
+
+- **Screen > Add a widget** lists the carousel and every kind of widget,
+  with how many are on Home. **Screen > Add a tile** adds a tile. Either
+  goes on the page you're looking at.
+- **Add another**, in a carousel's, tile's or widget's options, adds a copy
+  of it on the same page to move and change on its own. A carousel's copy
+  goes below it, with its **Show**, **Order** and **Limit**.
+- **Remove**, at the bottom of the options, takes it off Home.
+
+The carousel's options start with **This carousel** (**Show**, **Order**,
+**Limit**, **Add another** and **Remove**), then **Shared between
+carousels**: the look every carousel has. In Edit Home, move to a carousel
+with the D-pad to pick it, and **X** moves it.
 
 ## Older themes (format 1)
 

@@ -638,6 +638,7 @@ struct UiTunerRow
     bool on;           // a toggle's
     const char *help;  // a line on the focused row, or NULL
     const char *section; // a heading over this row, or NULL
+    const char *group;   // a bigger heading over that, starting a group of sections; NULL for none
     unsigned long swatch; // a colour shown beside the label; 0 none
     // UI_TUNER_SWATCHES: the colours, left to right, and the one picked.
     const unsigned long *swatches;
@@ -1066,6 +1067,7 @@ struct HomePageView
     // Its own place on the grid; not carouselOwnPlace, Home's carousel's.
     bool carouselOwnPlace;
     int carouselRow, carouselCol;
+    bool carouselOff; // the carousel in use is off (page 1's taken away): not drawn; the others still are
     HomeCarouselGhost ghosts[UI_HOME_GHOSTS_MAX];
     int ghostCount;
     // Along the top. clock may be NULL; gamertag is NULL until

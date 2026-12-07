@@ -16209,13 +16209,15 @@ bool UiHomeProfileRect(float *x, float *y, float *w, float *h, int copy)
     return true;
 }
 
+static bool g_activeCarouselOff = false; // the last view's carouselOff
+
 bool UiHomeWidgetRect(int widget, float *x, float *y, float *w, float *h)
 {
     if (widget >= UI_WIDGET_TILE0)
         return UiHomeTileRect(widget - UI_WIDGET_TILE0, x, y, w, h);
     if (widget == UI_WIDGET_CAROUSEL)
     {
-        if (HomeLayoutNow().carouselHidden)
+        if (g_activeCarouselOff)
             return false;
         if (g_carouselBoxH > 0.0f && CarouselDown())
         {
@@ -16397,6 +16399,7 @@ static void DrawCarouselTuner()
         return;
     const float scale = 0.72f;
     const float rowH = LineHeight(scale) + S(12.0f), headH = LineHeight(0.6f) + S(16.0f);
+    const float groupH = LineHeight(0.8f) + S(20.0f);
     const float w = S(400.0f), pad = S(18.0f);
     const float titleH = LineHeight(0.95f) + S(20.0f);
     const float r = g_M.radius > 0.0f ? R(12.0f) : 0.0f;
@@ -16412,6 +16415,8 @@ static void DrawCarouselTuner()
     float y = 0.0f;
     for (int i = 0; i < g_tunerCount; ++i)
     {
+        if (g_tunerRows[i].group != NULL)
+            y += groupH;
         if (g_tunerRows[i].section != NULL)
             y += headH;
         tops[i] = y;
@@ -16422,7 +16427,8 @@ static void DrawCarouselTuner()
     // What fits, scrolled to the focused row.
     const float room = g_M.screenH - g_M.safeY * 2.0f - titleH - helpH;
     static float scroll = 0.0f;
-    const float fTop = tops[g_tunerFocus] - (g_tunerRows[g_tunerFocus].section != NULL ? headH : 0.0f);
+    const float fTop = tops[g_tunerFocus] - (g_tunerRows[g_tunerFocus].section != NULL ? headH : 0.0f) -
+                       (g_tunerRows[g_tunerFocus].group != NULL ? groupH : 0.0f);
     const float fBot = tops[g_tunerFocus] + rowH;
     if (fTop < scroll)
         scroll = fTop;
@@ -16523,6 +16529,12 @@ static void DrawCarouselTuner()
             const float hy = ry - headH * 0.5f + S(3.0f);
             if (hy > listTop + S(4.0f) && hy < listTop + listH)
                 TextMid(x + pad, hy, 0.6f, COL_DIM, TrEnglish(row.section), 0, 0.0f, true);
+        }
+        if (row.group != NULL)
+        {
+            const float gy = ry - (row.section != NULL ? headH : 0.0f) - groupH * 0.5f + S(4.0f);
+            if (gy > listTop + S(4.0f) && gy < listTop + listH)
+                TextMid(x + pad, gy, 0.8f, COL_TEXT, TrEnglish(row.group), 0, 0.0f, true);
         }
         // Whole rows only: the list cuts quads, not text.
         if (ry < listTop - 1.0f || ry + rowH > listTop + listH + 1.0f)
@@ -16881,7 +16893,8 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
 
     const bool navFocused = (view.focus == HOME_FOCUS_NAV);
     // Home without the games' row: none drawn, and nothing for the D-pad.
-    const bool rowHidden = HomeLayoutNow().carouselHidden;
+    const bool rowHidden = view.carouselOff;
+    g_activeCarouselOff = view.carouselOff;
     const bool recentsFocused = (view.focus == HOME_FOCUS_RECENTS);
 
     HomeNavRect nav[HOME_NAV_MAX];
@@ -17060,9 +17073,8 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
             g_gamesRowW = g_M.screenW - HomeSideX() * 2.0f;
         }
     }
-    if (!rowHidden)
-        for (int gi = 0; gi < view.ghostCount; ++gi)
-            DrawCarouselGhost(view, view.ghosts[gi], L, false, !plainLight);
+    for (int gi = 0; gi < view.ghostCount; ++gi)
+        DrawCarouselGhost(view, view.ghosts[gi], L, false, !plainLight);
 
 
     if (!exploded)
@@ -17113,9 +17125,8 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
         DrawCarouselText(view);
         EndCarouselClip(clipped);
     }
-    if (!rowHidden)
-        for (int gi = 0; gi < view.ghostCount; ++gi)
-            DrawCarouselGhost(view, view.ghosts[gi], L, true, !plainLight);
+    for (int gi = 0; gi < view.ghostCount; ++gi)
+        DrawCarouselGhost(view, view.ghosts[gi], L, true, !plainLight);
     if (exploded)
     {
         UseHomeCamera(false);
