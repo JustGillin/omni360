@@ -15295,7 +15295,17 @@ static void PlaceMovingGame(CarouselGame &g, float slot, float d, float stepAlon
     const float a = fabsf(d);
     const float f = a < 1.0f ? 1.0f - SmoothStep(a) : 0.0f; // 1 at the focus, 0 a game away
     g.d = d;
-    g.x = down ? 0.0f : along * cosf(dep);
+    // Room for the focus: it grows from its leading edge rather than its
+    // middle, so it stays inside the row's start, and the games after it move
+    // along by its growth and the focus gap, those before it by the gap.
+    float roomAlong = 0.0f;
+    if (!down)
+    {
+        const float G = (grow - 1.0f) * g_sceneW, gap = g_sceneW * l.focusGap / 100.0f;
+        const float s = SmoothStep(a < 1.0f ? a : 1.0f);
+        roomAlong = G * 0.5f * f + (d > 0.0f ? (G + gap) * s : -gap * s);
+    }
+    g.x = down ? 0.0f : (along + roomAlong) * cosf(dep);
     g.z = -along * sinf(dep);
     g.size = 1.0f + (grow - 1.0f) * f;
     g.turn = down ? 0.0f : (d < 0.0f ? 1.0f : -1.0f) * l.rotation * (1.0f - f);
@@ -16336,6 +16346,16 @@ static void DrawHomeEditControls()
 // height, or the recent row's; 0 tall with no row.
 static float g_gamesRowY = 0.0f, g_gamesRowH = 0.0f;
 static float g_gamesRowX = 0.0f, g_gamesRowW = 0.0f; // a column's focused game; 0 wide: across the screen
+static float g_activeFocusX = 0.0f, g_activeFocusW = 0.0f; // the carousel in use's focused game, across
+
+bool UiHomeCarouselFocusSpan(float *x, float *w)
+{
+    if (g_activeFocusW <= 0.0f)
+        return false;
+    *x = g_activeFocusX;
+    *w = g_activeFocusW;
+    return true;
+}
 
 bool UiHomeGamesRect(float *x, float *y, float *w, float *h)
 {
@@ -17287,6 +17307,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     DrawHomeFloor();
 
     g_gamesRowY = g_gamesRowH = g_gamesRowX = g_gamesRowW = 0.0f;
+    g_activeFocusW = 0.0f;
     memset(g_ghostBoxes, 0, sizeof(g_ghostBoxes));
     const bool exploded = g_explodeT > 0.0f;
     if (exploded)
@@ -17313,6 +17334,8 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
         g_M.radius = themeRadius;
         g_gamesRowY = g_focusY;
         g_gamesRowH = g_focusH;
+        g_activeFocusX = g_focusX;
+        g_activeFocusW = g_focusW;
         if (CarouselDown())
         {
             g_gamesRowX = g_focusX;

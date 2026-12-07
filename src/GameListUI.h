@@ -1201,6 +1201,9 @@ bool UiHomeStorageRect(float *x, float *y, float *w, float *h, int copy = 0);
 // a column's focused game itself - for the D-pad to aim at, rather than all
 // the room the carousel has.
 bool UiHomeGamesRect(float *x, float *y, float *w, float *h);
+// The focused game's left and width in the carousel in use, for the D-pad to
+// go up and down from it rather than the row's middle; false with none.
+bool UiHomeCarouselFocusSpan(float *x, float *w);
 // The lowest grid row the games' row can start on and still fit, as of the
 // last frame drawn.
 int UiHomeCarouselRowMax();

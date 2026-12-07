@@ -23044,6 +23044,10 @@ static bool MoveHomeFocus(Shell &shell, const HomePageView &home, WORD nav)
     float ax, ay, aw, ah;
     if (!HomeFocusRect(shell, &ax, &ay, &aw, &ah))
         return false;
+    // Up and down from a row across: from its focused game, not the row's
+    // middle - the tile or page button over or under it.
+    if (shell.homeFocus == HOME_FOCUS_RECENTS && dy != 0 && !HomeGamesDown(home))
+        UiHomeCarouselFocusSpan(&ax, &aw);
     const float acx = ax + aw * 0.5f, acy = ay + ah * 0.5f;
     static HomeFocusSpot spots[HOME_FOCUS_SPOTS_MAX];
     const int n = HomeFocusSpots(home, spots);
