@@ -1088,6 +1088,7 @@ struct HomePageView
     bool carouselOwnPlace;
     int carouselRow, carouselCol;
     const char *carouselTitle; // what it shows, "Arcade", for its title over the row
+    int carouselSlot;          // which carousel is in use, UI_HOME_CAROUSEL_SLOT's, for its own place in its row
     bool carouselOff; // the carousel in use is off (page 1's taken away): not drawn; the others still are
     HomeCarouselGhost ghosts[UI_HOME_GHOSTS_MAX];
     int ghostCount;

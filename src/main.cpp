@@ -20870,6 +20870,7 @@ static void AddCarouselGhosts(HomePageView &view, const Shell &shell, const Libr
 {
     SyncFirstCarousel();
     view.carouselPage = UI_HOME_CAROUSEL_SLOT_PAGE(g_carouselPage);
+    view.carouselSlot = g_carouselPage;
     view.carouselOff = !g_pageCarousels[g_carouselPage].on;
     view.carouselOwnPlace = g_pageCarousels[g_carouselPage].row >= 0;
     view.carouselRow = g_pageCarousels[g_carouselPage].row;

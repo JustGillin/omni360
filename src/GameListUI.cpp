@@ -15096,6 +15096,12 @@ static float g_carouselDt = 0.0f;     // this frame's milliseconds, for the anch
 // position, as an index - the row slides only to keep the focus on screen.
 static float g_anchorPos = 0.0f, g_anchorTarget = 0.0f;
 static bool g_anchorReset = true;
+// Each carousel's own anchor, kept: one carousel scrolling, or the focus going
+// from one to another, never moves another's row. g_layoutSlot is the one
+// being laid out; -1 none of Home's.
+static float g_slotAnchor[UI_HOME_CAROUSEL_SLOTS];
+static bool g_slotAnchorSet[UI_HOME_CAROUSEL_SLOTS];
+static int g_layoutSlot = -1;
 
 // Whether the carousel's position runs from the first game to the last,
 // never round: stopping at its ends, or with the focus moving - whose row
@@ -15367,6 +15373,9 @@ static void LayOutMovingFocus(const HomePageView &view, float wide, float dep, f
     // The anchor: moved only as far as keeps the focus among the games that
     // fit, and never past the first or last game - with fewer games than
     // fit, the row sits at Focus position's end of the screen (or middle).
+    const int slot = g_layoutSlot >= 0 && g_layoutSlot < UI_HOME_CAROUSEL_SLOTS ? g_layoutSlot : -1;
+    if (g_anchorReset && slot >= 0)
+        g_anchorTarget = g_slotAnchorSet[slot] ? g_slotAnchor[slot] : g_carouselTarget;
     float t = g_anchorTarget;
     const float focus = g_carouselTarget;
     if (focus - t > (float)fit[1])
@@ -15380,6 +15389,11 @@ static void LayOutMovingFocus(const HomePageView &view, float wide, float dep, f
         t = l.focusAt == UI_CAROUSEL_AT_LEFT ? 0.0f
           : l.focusAt == UI_CAROUSEL_AT_RIGHT ? (float)(n - 1) : (float)(n - 1) * 0.5f;
     g_anchorTarget = t;
+    if (slot >= 0)
+    {
+        g_slotAnchor[slot] = t;
+        g_slotAnchorSet[slot] = true;
+    }
     static const float kEase[4] = { CAROUSEL_EASE_MS * 2.0f, CAROUSEL_EASE_MS, CAROUSEL_EASE_MS * 0.5f, 0.0f };
     const float ease = kEase[l.scroll < 0 || l.scroll > 3 ? 1 : l.scroll];
     if (g_anchorReset || ease <= 0.0f)
@@ -17046,7 +17060,9 @@ static void DrawCarouselGhost(const HomePageView &view, const HomeCarouselGhost 
     g_carouselDrawPage = ghost.page;
     g_carouselPlaceRow = ghost.row;
     g_carouselPlaceCol = ghost.col;
+    g_layoutSlot = ghost.slot;
     LayOutCarouselScene(other, L);
+    g_layoutSlot = -1;
     if (ghost.slot >= 0 && ghost.slot < UI_HOME_CAROUSEL_SLOTS)
     {
         // Its games, for the D-pad to aim at: as the one in use's are.
@@ -17368,7 +17384,9 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
         g_carouselDrawPage = view.carouselPage;
         g_carouselPlaceRow = view.carouselOwnPlace ? view.carouselRow : -1;
         g_carouselPlaceCol = view.carouselOwnPlace ? view.carouselCol : -1;
+        g_layoutSlot = view.carouselSlot;
         LayOutCarouselScene(view, L);
+        g_layoutSlot = -1;
         const float themeRadius = g_M.radius;
         g_M.radius = S(g_look.corners); // the carousel's own corners, for its tiles
         if (carouselOnScreen)
