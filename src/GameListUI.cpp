@@ -2007,13 +2007,14 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     UiButtonDesignDefault(&layout->buttonDesign);
     layout->particleColor = UI_COLOUR_PRESET0; // white
     layout->soundVolume = 100.0f;
-    for (int part = 0; part < UI_HOME_PART_COUNT; ++part)
+    for (int kind = 0; kind < UI_HOME_KINDS; ++kind)
     {
-        layout->opt[UI_OPT_PLATE_OPACITY + part] = 100;
-        layout->opt[UI_OPT_PLATE_CORNERS + part] = -1;
-        layout->opt[UI_OPT_PLATE_PAD + part] = -1;
-        layout->partPage[part] = UI_HOME_PAGE_EVERY;
+        layout->opt[0][UI_OPT_PLATE_OPACITY + kind] = 100;
+        layout->opt[0][UI_OPT_PLATE_CORNERS + kind] = -1;
+        layout->opt[0][UI_OPT_PLATE_PAD + kind] = -1;
     }
+    for (int part = 0; part < UI_HOME_PART_COUNT; ++part)
+        layout->partPage[part] = UI_HOME_PAGE_EVERY;
     layout->partPage[UI_HOME_PART_NAME] = 0; // the games' name goes with their row
     layout->floorColour = UI_COLOUR_FLOOR_GREY;
     layout->carouselRow = -1;
@@ -2040,41 +2041,41 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     layout->pageRows[0] = 1; // one page
     layout->x[UI_HOME_PART_PAGEDOTS] = 100.0f;
     layout->y[UI_HOME_PART_PAGEDOTS] = 50.0f;
-    layout->opt[UI_OPT_DOTS_SIZE] = 100; // %
-    layout->opt[UI_OPT_IMAGE_SIZE] = 100; // %
-    layout->opt[UI_OPT_IMAGE_OPACITY] = 100;
-    layout->opt[UI_OPT_IMAGE_PULSE] = 1;
-    layout->opt[UI_OPT_RING_DURATION] = 3; // seconds
-    layout->opt[UI_OPT_RING_COUNT] = 3;    // at once
-    layout->opt[UI_OPT_RING_SIZE] = 100;
-    layout->opt[UI_OPT_DOWNLOAD_BAR] = 1;
-    layout->opt[UI_OPT_DOWNLOAD_SIZE] = 100;
-    layout->opt[UI_OPT_DOWNLOAD_IDLE] = 1; // "Nothing downloading" - a widget turned on is seen
+    layout->opt[0][UI_OPT_DOTS_SIZE] = 100; // %
+    layout->opt[0][UI_OPT_IMAGE_SIZE] = 100; // %
+    layout->opt[0][UI_OPT_IMAGE_OPACITY] = 100;
+    layout->opt[0][UI_OPT_IMAGE_PULSE] = 1;
+    layout->opt[0][UI_OPT_RING_DURATION] = 3; // seconds
+    layout->opt[0][UI_OPT_RING_COUNT] = 3;    // at once
+    layout->opt[0][UI_OPT_RING_SIZE] = 100;
+    layout->opt[0][UI_OPT_DOWNLOAD_BAR] = 1;
+    layout->opt[0][UI_OPT_DOWNLOAD_SIZE] = 100;
+    layout->opt[0][UI_OPT_DOWNLOAD_IDLE] = 1; // "Nothing downloading" - a widget turned on is seen
     layout->floorHeight = 55.0f;
-    layout->opt[UI_OPT_STORAGE_NAME] = 1;
-    layout->opt[UI_OPT_STORAGE_HEAT] = layout->opt[UI_OPT_STORAGE_PERCENT] = 1;
-    layout->opt[UI_OPT_STORAGE_SIZE] = 100;
-    layout->opt[UI_OPT_PROFILE_NAME] = layout->opt[UI_OPT_PROFILE_SCORE] = 1;
-    layout->opt[UI_OPT_PROFILE_SIZE] = 100;
-    layout->opt[UI_OPT_PAGES_SIZE] = 100;
-    layout->opt[UI_OPT_PAGES_SHOW_GAMES] = 1; // no Home button: it's the page they're on
-    layout->opt[UI_OPT_PAGES_SHOW_STORE] = layout->opt[UI_OPT_PAGES_SHOW_QUEUE] = 1;
-    layout->opt[UI_OPT_PAGES_SHOW_SETTINGS] = 1;
-    layout->opt[UI_OPT_CLOCK_HELPER] = layout->opt[UI_OPT_CLOCK_BATTERY] = 1;
-    layout->opt[UI_OPT_CLOCK_SIZE] = 100;
-    layout->opt[UI_OPT_CLOCK_ALIGN] = 2;
-    layout->opt[UI_OPT_HINTS_PLATE] = 1;
-    layout->opt[UI_OPT_TEMP_SIZE] = 100;
-    layout->opt[UI_OPT_HINTS_SIZE] = 100;
-    layout->opt[UI_OPT_HINTS_LABELS] = layout->opt[UI_OPT_HINTS_SYSTEM] = 1;
-    layout->opt[UI_OPT_NAME_NAME] = layout->opt[UI_OPT_NAME_COUNT] = 1;
-    layout->opt[UI_OPT_NAME_BG_COLOR] = UI_COLOUR_PRESET0 + 4; // black
-    layout->opt[UI_OPT_NAME_BG_OPACITY] = 75;
-    layout->opt[UI_OPT_NAME_BG_PAD] = 14;
-    layout->opt[UI_OPT_NAME_SIZE] = 100;
-    layout->opt[UI_OPT_DISC_NAME] = 1;
-    layout->opt[UI_OPT_DISC_IDLE] = layout->opt[UI_OPT_DISC_PROGRESS] = 1;
-    layout->opt[UI_OPT_DISC_SIZE] = 100;
+    layout->opt[0][UI_OPT_STORAGE_NAME] = 1;
+    layout->opt[0][UI_OPT_STORAGE_HEAT] = layout->opt[0][UI_OPT_STORAGE_PERCENT] = 1;
+    layout->opt[0][UI_OPT_STORAGE_SIZE] = 100;
+    layout->opt[0][UI_OPT_PROFILE_NAME] = layout->opt[0][UI_OPT_PROFILE_SCORE] = 1;
+    layout->opt[0][UI_OPT_PROFILE_SIZE] = 100;
+    layout->opt[0][UI_OPT_PAGES_SIZE] = 100;
+    layout->opt[0][UI_OPT_PAGES_SHOW_GAMES] = 1; // no Home button: it's the page they're on
+    layout->opt[0][UI_OPT_PAGES_SHOW_STORE] = layout->opt[0][UI_OPT_PAGES_SHOW_QUEUE] = 1;
+    layout->opt[0][UI_OPT_PAGES_SHOW_SETTINGS] = 1;
+    layout->opt[0][UI_OPT_CLOCK_HELPER] = layout->opt[0][UI_OPT_CLOCK_BATTERY] = 1;
+    layout->opt[0][UI_OPT_CLOCK_SIZE] = 100;
+    layout->opt[0][UI_OPT_CLOCK_ALIGN] = 2;
+    layout->opt[0][UI_OPT_HINTS_PLATE] = 1;
+    layout->opt[0][UI_OPT_TEMP_SIZE] = 100;
+    layout->opt[0][UI_OPT_HINTS_SIZE] = 100;
+    layout->opt[0][UI_OPT_HINTS_LABELS] = layout->opt[0][UI_OPT_HINTS_SYSTEM] = 1;
+    layout->opt[0][UI_OPT_NAME_NAME] = layout->opt[0][UI_OPT_NAME_COUNT] = 1;
+    layout->opt[0][UI_OPT_NAME_BG_COLOR] = UI_COLOUR_PRESET0 + 4; // black
+    layout->opt[0][UI_OPT_NAME_BG_OPACITY] = 75;
+    layout->opt[0][UI_OPT_NAME_BG_PAD] = 14;
+    layout->opt[0][UI_OPT_NAME_SIZE] = 100;
+    layout->opt[0][UI_OPT_DISC_NAME] = 1;
+    layout->opt[0][UI_OPT_DISC_IDLE] = layout->opt[0][UI_OPT_DISC_PROGRESS] = 1;
+    layout->opt[0][UI_OPT_DISC_SIZE] = 100;
     layout->padSide = layout->padEdge = 100.0f;
     layout->marginCols = layout->marginRows = -1;
     layout->particleAmount = 40.0f;
@@ -2085,6 +2086,19 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     static const float kColors[3][3] = { { 215.0f, 80.0f, 45.0f }, { 275.0f, 70.0f, 18.0f }, { 185.0f, 75.0f, 35.0f } };
     memcpy(layout->gradColor, kColors, sizeof(kColors));
     layout->gradSpeed = 30.0f;
+    // The copies: as the first starts, but not on Home.
+    for (int c = 1; c < UI_HOME_COPIES; ++c)
+    {
+        memcpy(layout->opt[c], layout->opt[0], sizeof(layout->opt[0]));
+        for (int kind = 0; kind < UI_HOME_KINDS; ++kind)
+        {
+            const int part = UI_HOME_PART_ID(kind, c);
+            layout->x[part] = layout->x[kind];
+            layout->y[part] = layout->y[kind];
+            layout->partPage[part] = layout->partPage[kind];
+            layout->hidden[part] = true;
+        }
+    }
 }
 
 void UiSetHomeLayout(const UiHomeLayout &layout)
@@ -2101,7 +2115,10 @@ void UiSetHomeLayout(const UiHomeLayout &layout)
     if (g_homeLayout.buttons < 0 || g_homeLayout.buttons > UI_BUTTONS_DESIGNED) g_homeLayout.buttons = 0;
     if (g_homeLayout.icons < 0 || g_homeLayout.icons > 3) g_homeLayout.icons = 0;
     if (g_homeLayout.sounds < 0 || g_homeLayout.sounds > UI_SOUND_SET_COUNT) g_homeLayout.sounds = 0;
-    g_homeLayout.image[sizeof(g_homeLayout.image) - 1] = '\0';
+    for (int c = 0; c < UI_HOME_COPIES; ++c)
+        g_homeLayout.image[c][sizeof(g_homeLayout.image[c]) - 1] = '\0';
+    for (int c = 1; c < UI_HOME_COPIES; ++c)
+        g_homeLayout.hidden[UI_HOME_PART_ID(UI_HOME_PART_HINTS, c)] = true; // the hints are only ever one
     g_homeLayout.floor = g_homeLayout.floor != 0 ? 1 : 0;
     g_homeLayout.floorHeight = Clampf(g_homeLayout.floorHeight, 0.0f, 100.0f);
     g_homeLayout.dim = Clampf(g_homeLayout.dim, 0.0f, 100.0f);
@@ -2152,14 +2169,14 @@ bool UiHomePagesShown()
     return !HomeLayoutNow().hidden[UI_HOME_PART_PAGES];
 }
 
-bool UiHomePagesAtBottom()
+bool UiHomePagesAtBottom(int copy)
 {
-    return HomeLayoutNow().y[UI_HOME_PART_PAGES] > 50.0f;
+    return HomeLayoutNow().y[UI_HOME_PART_ID(UI_HOME_PART_PAGES, copy)] > 50.0f;
 }
 
-bool UiHomePagesColumn()
+bool UiHomePagesColumn(int copy)
 {
-    return HomeLayoutNow().opt[UI_OPT_PAGES_LAYOUT] == 1;
+    return HomeLayoutNow().opt[copy][UI_OPT_PAGES_LAYOUT] == 1;
 }
 
 void UiGetCarouselLook(UiCarouselLook *look)
@@ -10368,7 +10385,7 @@ struct HomeNavRect
 // same size, since each is an icon rather than a name.
 static int LayOutHomeNav(const HomePageView &view, float size, HomeNavRect *out)
 {
-    const int count = view.navCount < HOME_NAV_MAX ? view.navCount : HOME_NAV_MAX;
+    const int count = view.navCount[0] < HOME_NAV_MAX ? view.navCount[0] : HOME_NAV_MAX;
     const float gap = S(10.0f);
 
     const float total = count * size + (count > 0 ? (count - 1) * gap : 0.0f);
@@ -11560,8 +11577,9 @@ struct HomePartBox
 };
 static HomePartBox g_homeParts[UI_HOME_PART_COUNT];
 static float g_homeRoomTop = 0.0f, g_homeRoomBottom = 0.0f;
-static float g_homeNavX[HOME_NAV_MAX], g_homeNavW[HOME_NAV_MAX]; // each page button's left edge and width
-static float g_homeNavY[HOME_NAV_MAX], g_homeNavH[HOME_NAV_MAX]; // and its top and height
+// Each page button's left edge and width, and its top and height - each copy's.
+static float g_homeNavX[UI_HOME_COPIES][HOME_NAV_MAX], g_homeNavW[UI_HOME_COPIES][HOME_NAV_MAX];
+static float g_homeNavY[UI_HOME_COPIES][HOME_NAV_MAX], g_homeNavH[UI_HOME_COPIES][HOME_NAV_MAX];
 static bool g_homeEdit = false;        // Home being edited
 
 // The hints' plate: from a little before the first badge to a little past
@@ -11586,10 +11604,23 @@ static float HomeHintsWidth()
 #define HOME_NAV_GAP S(10.0f)
 #define HOME_NAV_LABEL 0.8f // the page buttons' names
 
+// The copy of each widget being laid out or drawn: HomeOpt reads its
+// options, and HP(kind) is that kind's part in it.
+static int g_partCopy = 0;
+#define HP(kind) UI_HOME_PART_ID((kind), g_partCopy)
+
 static int HomeOpt(int opt)
 {
-    return HomeLayoutNow().opt[opt];
+    return HomeLayoutNow().opt[g_partCopy][opt];
 }
+
+// Lays out or draws a part's copy, as long as this is in scope.
+struct HomeCopyScope
+{
+    int was;
+    explicit HomeCopyScope(int part) : was(g_partCopy) { g_partCopy = UI_HOME_PART_COPY(part); }
+    ~HomeCopyScope() { g_partCopy = was; }
+};
 
 // The page buttons' Size: how much bigger or smaller than the profile's
 // row height they are, and so their names and gaps with them.
@@ -11613,7 +11644,8 @@ static bool HomeNavColumn()
 // The option that says whether a part has a background.
 static int HomePlateStyleOpt(int part)
 {
-    static const int kOpts[UI_HOME_PART_COUNT] = { UI_OPT_PROFILE_PLATE, UI_OPT_PAGES_PLATE,   UI_OPT_CLOCK_PLATE,
+    part = UI_HOME_PART_KIND(part);
+    static const int kOpts[UI_HOME_KINDS] = { UI_OPT_PROFILE_PLATE, UI_OPT_PAGES_PLATE,   UI_OPT_CLOCK_PLATE,
                                                    UI_OPT_HINTS_PLATE,   UI_OPT_NAME_BG,       UI_OPT_TEMP_PLATE,
                                                    UI_OPT_DISC_PLATE,    UI_OPT_DOWNLOAD_PLATE, UI_OPT_STORAGE_PLATE,
                                                    UI_OPT_IMAGE_PLATE,   UI_OPT_DOTS_PLATE };
@@ -11631,6 +11663,7 @@ static D3DCOLOR HomeNameBgColor();
 // own, at its opacity.
 static D3DCOLOR HomePlateColour(int part, bool plainLight)
 {
+    part = UI_HOME_PART_KIND(part);
     if (part == UI_HOME_PART_NAME)
         return HomeNameBgColor();
     const float opacity = Clampf((float)HomeOpt(UI_OPT_PLATE_OPACITY + part), 0.0f, 100.0f) / 100.0f;
@@ -11647,6 +11680,7 @@ static D3DCOLOR HomePlateColour(int part, bool plainLight)
 // half its height.
 static float HomePlateRadius(int part, float own, float h)
 {
+    part = UI_HOME_PART_KIND(part);
     const int c = HomeOpt(UI_OPT_PLATE_CORNERS + part);
     const float r = c < 0 ? own : R((float)c);
     return r > h * 0.5f ? h * 0.5f : r;
@@ -11655,6 +11689,7 @@ static float HomePlateRadius(int part, float own, float h)
 // The room round what's on it, across (own: its own, at the size it's at).
 static float HomePlatePadH(int part, float own, float k)
 {
+    part = UI_HOME_PART_KIND(part);
     if (HomePlateStyle(part) == 0)
         return 0.0f;
     const int p = HomeOpt(UI_OPT_PLATE_PAD + part);
@@ -11664,6 +11699,7 @@ static float HomePlatePadH(int part, float own, float k)
 // And down: half as much as across, when it's set.
 static float HomePlatePadV(int part, float own, float k)
 {
+    part = UI_HOME_PART_KIND(part);
     if (HomePlateStyle(part) == 0)
         return 0.0f;
     const int p = HomeOpt(UI_OPT_PLATE_PAD + part);
@@ -11692,7 +11728,7 @@ struct HomeTextInk
     bool on;
     explicit HomeTextInk(int part)
     {
-        const int value = HomeOpt(UI_OPT_TEXT_COLOUR + part);
+        const int value = HomeOpt(UI_OPT_TEXT_COLOUR + UI_HOME_PART_KIND(part));
         on = value != UI_COLOUR_THEME;
         text = COL_TEXT;
         text2 = COL_TEXT2;
@@ -11725,7 +11761,7 @@ static float HomeNavButtonW(const HomePageView &view, int b, float size)
 {
     const int labels = HomeOpt(UI_OPT_PAGES_LABELS);
     const float k = HomeNavScale();
-    const char *label = view.nav[b].label != NULL ? view.nav[b].label : "";
+    const char *label = view.nav[g_partCopy][b].label != NULL ? view.nav[g_partCopy][b].label : "";
     if (labels == 1)
         return S(14.0f) * k + size * 0.5f + S(8.0f) * k + TextWidth(label, HOME_NAV_LABEL * k, true) + S(18.0f) * k;
     if (labels == 2)
@@ -12054,7 +12090,8 @@ static void HomeNameMeasure(const HomePageView &view, const HomeLayout &L, HomeN
     const float countW = g.count[0] != '\0' ? TextWidth(g.count, 0.72f, true) : 0.0f;
     if (countW > g.textW)
         g.textW = countW;
-    g.detail = view.nameDetail != NULL && view.nameDetail[0] != '\0' ? view.nameDetail : NULL;
+    const char *detail = view.nameDetail[g_partCopy];
+    g.detail = detail != NULL && detail[0] != '\0' ? detail : NULL;
     if (g.detail != NULL)
     {
         float dw = TextWidth(g.detail, 0.72f);
@@ -12068,9 +12105,10 @@ static void HomeNameMeasure(const HomePageView &view, const HomeLayout &L, HomeN
     g.descLines = 0;
     g.descW = 0.0f;
     const int descOpt = HomeOpt(UI_OPT_NAME_DESCRIPTION);
-    if (descOpt > 0 && view.nameDescription != NULL && view.nameDescription[0] != '\0')
+    const char *description = view.nameDescription[g_partCopy];
+    if (descOpt > 0 && description != NULL && description[0] != '\0')
     {
-        g.desc = view.nameDescription;
+        g.desc = description;
         const WrapLayout &w = LayOutWrap(g.desc, most, HOME_NAME_DESC_SCALE, false, descOpt > 8 ? 8 : descOpt);
         g.descLines = w.count;
         for (int i = 0; i < w.count; ++i)
@@ -12514,9 +12552,9 @@ static HomeDownloadGeom HomeDownloadLayout(const HomeLayout &L, const HomePartBo
     return g;
 }
 
-bool UiHomeDownloadRect(float *x, float *y, float *w, float *h)
+bool UiHomeDownloadRect(float *x, float *y, float *w, float *h, int copy)
 {
-    const HomePartBox &b = g_homeParts[UI_HOME_PART_DOWNLOAD];
+    const HomePartBox &b = g_homeParts[UI_HOME_PART_ID(UI_HOME_PART_DOWNLOAD, copy)];
     if (!b.shown || b.w <= 0.0f || b.h <= 0.0f)
         return false;
     *x = b.x;
@@ -12601,10 +12639,10 @@ static float HomeStorageGap()
 static void HomeStorageSize(const HomePageView &view, float navH, float *w, float *h)
 {
     *w = *h = 0.0f;
-    for (int i = 0; i < view.driveCount; ++i)
+    for (int i = 0; i < view.driveCount[g_partCopy]; ++i)
     {
         float iw, ih;
-        HomeStorageItemSize(view.drives[i], navH, &iw, &ih);
+        HomeStorageItemSize(view.drives[g_partCopy][i], navH, &iw, &ih);
         if (iw > *w)
             *w = iw;
         *h += ih + (i > 0 ? HomeStorageGap() : 0.0f);
@@ -12622,15 +12660,15 @@ static float HomeStorageItemTop(const HomePageView &view, const HomePartBox &box
     for (int j = 0; j < i; ++j)
     {
         float iw, ih;
-        HomeStorageItemSize(view.drives[j], navH, &iw, &ih);
+        HomeStorageItemSize(view.drives[g_partCopy][j], navH, &iw, &ih);
         y += ih + HomeStorageGap();
     }
     return y;
 }
 
-bool UiHomeStorageRect(float *x, float *y, float *w, float *h)
+bool UiHomeStorageRect(float *x, float *y, float *w, float *h, int copy)
 {
-    const HomePartBox &b = g_homeParts[UI_HOME_PART_STORAGE];
+    const HomePartBox &b = g_homeParts[UI_HOME_PART_ID(UI_HOME_PART_STORAGE, copy)];
     if (!b.shown || b.w <= 0.0f || b.h <= 0.0f)
         return false;
     *x = b.x;
@@ -12642,9 +12680,14 @@ bool UiHomeStorageRect(float *x, float *y, float *w, float *h)
 
 // The image widget's picture, read from game:\\Images when the layout names
 // another; transparency kept, a PNG's.
-static D3DTexture *g_imageWidgetTex = NULL;
-static float g_imageWidgetW = 0.0f, g_imageWidgetH = 0.0f;
-static char g_imageWidgetFile[128] = "";
+static D3DTexture *g_imageWidgetTexs[UI_HOME_COPIES];
+static float g_imageWidgetWs[UI_HOME_COPIES], g_imageWidgetHs[UI_HOME_COPIES];
+static char g_imageWidgetFiles[UI_HOME_COPIES][128];
+// The copy's own, as each image widget has its own picture.
+#define g_imageWidgetTex g_imageWidgetTexs[g_partCopy]
+#define g_imageWidgetW g_imageWidgetWs[g_partCopy]
+#define g_imageWidgetH g_imageWidgetHs[g_partCopy]
+#define g_imageWidgetFile g_imageWidgetFiles[g_partCopy]
 
 // A picture from game:\\Images (or a theme's), as a texture: transparency
 // kept, a PNG's; no bigger than 512 a side. False if it won't read.
@@ -12702,7 +12745,7 @@ static bool LoadHomePicture(const char *file, D3DTexture **tex, float *outW, flo
 
 static void EnsureImageWidget()
 {
-    const char *want = HomeLayoutNow().image;
+    const char *want = HomeLayoutNow().image[g_partCopy];
     if (strcmp(want, g_imageWidgetFile) == 0)
         return;
     strncpy(g_imageWidgetFile, want, sizeof(g_imageWidgetFile) - 1);
@@ -13097,9 +13140,13 @@ static float HomeDotsPadV()
 
 static void HomePartSize(const HomePageView &view, const HomeLayout &L, int navCount, int part, float *w, float *h)
 {
+    const HomeCopyScope scope(part);
+    navCount = view.navCount[g_partCopy];
     *w = 0.0f;
     *h = L.navH;
-    switch (part)
+    if (g_partCopy > 0 && UI_HOME_PART_KIND(part) == UI_HOME_PART_HINTS)
+        return; // only ever one
+    switch (UI_HOME_PART_KIND(part))
     {
     case UI_HOME_PART_PROFILE:
         HomeProfileSize(view, L.navH, w, h);
@@ -13212,12 +13259,12 @@ static void HomeTextAlign(const HomePartBox &box, int part, float *x, DWORD *ali
     }
 }
 
-static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, const HomeNavRect *nav, int navCount,
-                                bool navFocused, int navFocus, bool plainLight, bool showToast)
+static void DrawHomeWidgetQuadsOne(const HomePageView &view, const HomeLayout &L, const HomeNavRect *nav, int navCount,
+                                   bool navFocused, int navFocus, bool plainLight, bool showToast)
 {
     // The page buttons: round with an icon, pills with names; the focused
     // one ringed, filled or underlined.
-    const HomePartBox &pages = g_homeParts[UI_HOME_PART_PAGES];
+    const HomePartBox &pages = g_homeParts[HP(UI_HOME_PART_PAGES)];
     if (pages.shown)
     {
         const int labels = HomeOpt(UI_OPT_PAGES_LABELS), style = HomeOpt(UI_OPT_PAGES_FOCUS);
@@ -13256,23 +13303,23 @@ static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, c
             {
                 const float cx = labels == 0 ? nav[i].x + nav[i].w * 0.5f : nav[i].x + S(14.0f) * k + navH * 0.25f;
                 // In Bold text only the focused one is lit - and a little larger.
-                const bool here = style != 3 && view.nav[i].page == SHELL_PAGE_HOME; // the page this is
+                const bool here = style != 3 && view.nav[g_partCopy][i].page == SHELL_PAGE_HOME; // the page this is
                 const D3DCOLOR ink = (style == 1 && on) ? 0xFF000000 : ((on || here) ? COL_TEXT : COL_TEXT2);
-                const int icon = view.nav[i].icon >= 0 ? view.nav[i].icon : NavIconForPage(view.nav[i].page);
+                const int icon = view.nav[g_partCopy][i].icon >= 0 ? view.nav[g_partCopy][i].icon : NavIconForPage(view.nav[g_partCopy][i].page);
                 const float grow = (style == 3 && on) ? 1.15f : 1.0f;
                 DrawNavIcon(icon, cx, navY + navH * 0.5f, navH * (labels == 0 ? 0.52f : 0.42f) * grow, ink);
             }
             // The queue's count, on the rim at the top right.
-            if (view.nav[i].count > 0)
+            if (view.nav[g_partCopy][i].count > 0)
             {
                 float px, py, pw, ph;
-                HomeNavPill(nav[i], navY, navH, view.nav[i].count, &px, &py, &pw, &ph);
+                HomeNavPill(nav[i], navY, navH, view.nav[g_partCopy][i].count, &px, &py, &pw, &ph);
                 FillRound(px, py, pw, ph, ph * 0.5f, COL_GREEN);
             }
         }
     }
 
-    const HomePartBox &clock = g_homeParts[UI_HOME_PART_CLOCK];
+    const HomePartBox &clock = g_homeParts[HP(UI_HOME_PART_CLOCK)];
     if (!showToast && view.clock != NULL && clock.shown)
     {
         const float top = clock.cy - clock.h * 0.5f;
@@ -13286,7 +13333,7 @@ static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, c
     }
 
     // The profile's picture, round or square, and the score's G disc.
-    const HomePartBox &profile = g_homeParts[UI_HOME_PART_PROFILE];
+    const HomePartBox &profile = g_homeParts[HP(UI_HOME_PART_PROFILE)];
     if (profile.shown)
     {
         {
@@ -13311,7 +13358,7 @@ static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, c
             const float bw = g.picSize * 0.48f, bh = g.picSize * 0.2f;
             FillRound(cx - bw * 0.5f, g.picY + g.picSize * 0.52f, bw, bh, bh * 0.5f, 0x99FFFFFF);
         }
-        if (view.focus == HOME_FOCUS_PROFILE && !g_homeEdit)
+        if ((view.focus == HOME_FOCUS_PROFILE && view.focusCopy == g_partCopy) && !g_homeEdit)
         {
             // Focused: the picture ringed, or the whole widget without one.
             if (g.pic)
@@ -13329,7 +13376,7 @@ static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, c
 
     // The game's cover, and a soft shade behind its name over art, so it
     // reads on anything.
-    const HomePartBox &nameOuter = g_homeParts[UI_HOME_PART_NAME];
+    const HomePartBox &nameOuter = g_homeParts[HP(UI_HOME_PART_NAME)];
     if (nameOuter.shown && nameOuter.w > 0.0f)
     {
         // Its plate, or a bar right across the screen, as Aurora's game bar.
@@ -13370,7 +13417,7 @@ static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, c
     }
 
     // The temperatures' plate, and their rings - filled from 30 to 90 C.
-    const HomePartBox &tempBox = g_homeParts[UI_HOME_PART_TEMP];
+    const HomePartBox &tempBox = g_homeParts[HP(UI_HOME_PART_TEMP)];
     if (tempBox.shown && tempBox.w > 0.0f)
     {
         {
@@ -13395,7 +13442,7 @@ static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, c
     }
 
     // The download: its plate, its game's cover, its bar - and a ring with focus.
-    const HomePartBox &dl = g_homeParts[UI_HOME_PART_DOWNLOAD];
+    const HomePartBox &dl = g_homeParts[HP(UI_HOME_PART_DOWNLOAD)];
     if (dl.shown && dl.w > 0.0f)
     {
         const float top = dl.cy - dl.h * 0.5f;
@@ -13417,12 +13464,12 @@ static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, c
                 FillRound(g.textX, by, g.textW * g_sidebar.queueFraction, bh, bh * 0.5f,
                           g_sidebar.queuePaused ? COL_TEXT2 : COL_GREEN);
         }
-        if (view.focus == HOME_FOCUS_DOWNLOAD && !g_homeEdit)
+        if ((view.focus == HOME_FOCUS_DOWNLOAD && view.focusCopy == g_partCopy) && !g_homeEdit)
             FocusRing(dl.x - S(6.0f), top - S(6.0f), dl.w + S(12.0f), dl.h + S(12.0f), g_M.radius + S(4.0f));
     }
 
     // The page indicator's plate, and its dots or lines.
-    const HomePartBox &dots = g_homeParts[UI_HOME_PART_PAGEDOTS];
+    const HomePartBox &dots = g_homeParts[HP(UI_HOME_PART_PAGEDOTS)];
     if (dots.shown && dots.w > 0.0f)
     {
         const float top = dots.cy - dots.h * 0.5f;
@@ -13451,7 +13498,7 @@ static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, c
 
     // The image: its picture - glowing softly in and out if it pulses - or,
     // with none yet, an empty frame to find it by while editing.
-    const HomePartBox &img = g_homeParts[UI_HOME_PART_IMAGE];
+    const HomePartBox &img = g_homeParts[HP(UI_HOME_PART_IMAGE)];
     if (img.shown)
     {
         const float top = img.cy - img.h * 0.5f;
@@ -13505,15 +13552,15 @@ static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, c
 
     // The drives: each a ring, as the sidebar has it, or a bar - on a plate,
     // ringed with focus.
-    const HomePartBox &st = g_homeParts[UI_HOME_PART_STORAGE];
+    const HomePartBox &st = g_homeParts[HP(UI_HOME_PART_STORAGE)];
     if (st.shown && st.w > 0.0f)
     {
         const float k = HomeStorageScale();
         DrawHomePlate(UI_HOME_PART_STORAGE, st.x, st.cy - st.h * 0.5f, st.w, st.h, g_M.radius, plainLight);
         const float x = st.x + HomeStoragePadH(), w = st.w - HomeStoragePadH() * 2.0f;
-        for (int i = 0; i < view.driveCount; ++i)
+        for (int i = 0; i < view.driveCount[g_partCopy]; ++i)
         {
-            const HomeDriveView &d = view.drives[i];
+            const HomeDriveView &d = view.drives[g_partCopy][i];
             float iw, ih;
             HomeStorageItemSize(d, L.navH, &iw, &ih);
             const float top = HomeStorageItemTop(view, st, L.navH, i);
@@ -13531,14 +13578,14 @@ static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, c
                          COL_TRACK);
             }
         }
-        if (view.focus == HOME_FOCUS_STORAGE && !g_homeEdit)
+        if ((view.focus == HOME_FOCUS_STORAGE && view.focusCopy == g_partCopy) && !g_homeEdit)
             FocusRing(st.x - S(6.0f), st.cy - st.h * 0.5f - S(6.0f), st.w + S(12.0f), st.h + S(12.0f),
                       g_M.radius + S(4.0f));
     }
 
     // The disc: bright with something in the tray, faint without - or the
     // game's cover; ringed when it has focus; and its install's bar.
-    const HomePartBox &disc = g_homeParts[UI_HOME_PART_DISC];
+    const HomePartBox &disc = g_homeParts[HP(UI_HOME_PART_DISC)];
     if (disc.shown && disc.w > 0.0f)
     {
         const float k = HomeDiscScale();
@@ -13546,7 +13593,7 @@ static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, c
         float pw, ph;
         HomeDiscPicture(view, L, &pw, &ph);
         const float px = disc.x + HomeDiscPadH(), py = disc.cy - ph * 0.5f;
-        const bool focused = view.focus == HOME_FOCUS_DISC && !g_homeEdit;
+        const bool focused = (view.focus == HOME_FOCUS_DISC && view.focusCopy == g_partCopy) && !g_homeEdit;
         if (HomeDiscCover(view))
         {
             HomeRecentView cover;
@@ -13582,10 +13629,10 @@ static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, c
 }
 
 // Inside the frame's text pass.
-static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, const HomeNavRect *nav, int navCount,
-                               bool navFocused, int navFocus, bool plainLight, bool showToast)
+static void DrawHomeWidgetTextOne(const HomePageView &view, const HomeLayout &L, const HomeNavRect *nav, int navCount,
+                                  bool navFocused, int navFocus, bool plainLight, bool showToast)
 {
-    const HomePartBox &profile = g_homeParts[UI_HOME_PART_PROFILE];
+    const HomePartBox &profile = g_homeParts[HP(UI_HOME_PART_PROFILE)];
     if (profile.shown)
     {
         HomeTextInk partInk(UI_HOME_PART_PROFILE);
@@ -13605,7 +13652,7 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
     }
 
     // The clock, with anything busy under it - over it, at the bottom.
-    const HomePartBox &clock = g_homeParts[UI_HOME_PART_CLOCK];
+    const HomePartBox &clock = g_homeParts[HP(UI_HOME_PART_CLOCK)];
     if (!showToast && view.clock != NULL && clock.shown)
     {
         HomeTextInk partInk(UI_HOME_PART_CLOCK);
@@ -13627,7 +13674,7 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
             NoteClockBox(right, top + clock.h);
     }
 
-    const HomePartBox &pages = g_homeParts[UI_HOME_PART_PAGES];
+    const HomePartBox &pages = g_homeParts[HP(UI_HOME_PART_PAGES)];
     if (pages.shown)
     {
         HomeTextInk partInk(UI_HOME_PART_PAGES);
@@ -13637,26 +13684,26 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
         {
             const bool on = navFocused && i == navFocus;
             const float navY = nav[i].y, navH = nav[i].h, mid = navY + navH * 0.5f;
-            if (labels != 0 && view.nav[i].label != NULL)
+            if (labels != 0 && view.nav[g_partCopy][i].label != NULL)
             {
                 // Bold text: the focused name bold and bright, the rest plain
                 // and dim.
-                const bool here = style != 3 && view.nav[i].page == SHELL_PAGE_HOME;
+                const bool here = style != 3 && view.nav[g_partCopy][i].page == SHELL_PAGE_HOME;
                 const D3DCOLOR ink = (style == 1 && on) ? 0xFF000000 : ((on || here) ? COL_TEXT : COL_TEXT2);
                 const bool bold = style != 3 || on;
                 if (labels == 1)
                     TextMid(nav[i].x + S(14.0f) * k + navH * 0.5f + S(8.0f) * k, mid, HOME_NAV_LABEL * k, ink,
-                            view.nav[i].label, 0, 0.0f, bold);
+                            view.nav[g_partCopy][i].label, 0, 0.0f, bold);
                 else
-                    TextMid(nav[i].x + nav[i].w * 0.5f, mid, HOME_NAV_LABEL * k, ink, view.nav[i].label,
+                    TextMid(nav[i].x + nav[i].w * 0.5f, mid, HOME_NAV_LABEL * k, ink, view.nav[g_partCopy][i].label,
                             ATGFONT_CENTER_X, 0.0f, bold);
             }
-            if (view.nav[i].count > 0)
+            if (view.nav[g_partCopy][i].count > 0)
             {
                 float px, py, pw, ph;
-                HomeNavPill(nav[i], navY, navH, view.nav[i].count, &px, &py, &pw, &ph);
+                HomeNavPill(nav[i], navY, navH, view.nav[g_partCopy][i].count, &px, &py, &pw, &ph);
                 char count[8];
-                _snprintf(count, sizeof(count), "%d", view.nav[i].count > 99 ? 99 : view.nav[i].count);
+                _snprintf(count, sizeof(count), "%d", view.nav[g_partCopy][i].count > 99 ? 99 : view.nav[g_partCopy][i].count);
                 count[sizeof(count) - 1] = '\0';
                 TextMid(px + pw * 0.5f, py + ph * 0.5f, 0.62f, COL_ON_ACCENT, count, ATGFONT_CENTER_X, 0.0f, true);
             }
@@ -13683,15 +13730,15 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
                 labelY = pages.bottom ? pages.cy - pages.h * 0.5f - S(16.0f) : pages.cy + pages.h * 0.5f + S(16.0f);
             }
             if (!plainLight)
-                TextMid(labelX + S(2.0f), labelY + S(2.0f), 0.72f, FocusBright(0xCC000000), view.nav[navFocus].label,
+                TextMid(labelX + S(2.0f), labelY + S(2.0f), 0.72f, FocusBright(0xCC000000), view.nav[g_partCopy][navFocus].label,
                         align, 0.0f, true);
-            TextMid(labelX, labelY, 0.72f, FocusBright(COL_TEXT), view.nav[navFocus].label, align, 0.0f, true);
+            TextMid(labelX, labelY, 0.72f, FocusBright(COL_TEXT), view.nav[g_partCopy][navFocus].label, align, 0.0f, true);
         }
     }
 
     // The game's name - a line or two - over its count, beside its cover if
     // it has one, standing on the widget's foot.
-    const HomePartBox &nameOuterBox = g_homeParts[UI_HOME_PART_NAME];
+    const HomePartBox &nameOuterBox = g_homeParts[HP(UI_HOME_PART_NAME)];
     if (nameOuterBox.shown && nameOuterBox.w > 0.0f)
     {
         HomeTextInk partInk(UI_HOME_PART_NAME);
@@ -13766,7 +13813,7 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
     }
 
     // The page indicator's numbers.
-    const HomePartBox &dotsText = g_homeParts[UI_HOME_PART_PAGEDOTS];
+    const HomePartBox &dotsText = g_homeParts[HP(UI_HOME_PART_PAGEDOTS)];
     if (dotsText.shown && dotsText.w > 0.0f && HomeOpt(UI_OPT_DOTS_STYLE) == 2)
     {
         HomeTextInk partInk(UI_HOME_PART_PAGEDOTS);
@@ -13777,7 +13824,7 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
     }
 
     // The temperatures, each a name and a reading.
-    const HomePartBox &temp = g_homeParts[UI_HOME_PART_TEMP];
+    const HomePartBox &temp = g_homeParts[HP(UI_HOME_PART_TEMP)];
     if (temp.shown)
     {
         HomeTextInk partInk(UI_HOME_PART_TEMP);
@@ -13813,7 +13860,7 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
     }
 
     // The download: its name over its numbers - green through the PC helper.
-    const HomePartBox &dl = g_homeParts[UI_HOME_PART_DOWNLOAD];
+    const HomePartBox &dl = g_homeParts[HP(UI_HOME_PART_DOWNLOAD)];
     if (dl.shown && dl.w > 0.0f)
     {
         HomeTextInk partInk(UI_HOME_PART_DOWNLOAD);
@@ -13837,7 +13884,7 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
     }
 
     // The drives: each its name, its free space, and its size.
-    const HomePartBox &st = g_homeParts[UI_HOME_PART_STORAGE];
+    const HomePartBox &st = g_homeParts[HP(UI_HOME_PART_STORAGE)];
     if (st.shown && st.w > 0.0f)
     {
         HomeTextInk partInk(UI_HOME_PART_STORAGE);
@@ -13845,9 +13892,9 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
         const bool bar = HomeOpt(UI_OPT_STORAGE_STYLE) == 1;
         const float ring = HomeStorageRingD(L.navH);
         const float x = st.x + HomeStoragePadH();
-        for (int i = 0; i < view.driveCount; ++i)
+        for (int i = 0; i < view.driveCount[g_partCopy]; ++i)
         {
-            const HomeDriveView &d = view.drives[i];
+            const HomeDriveView &d = view.drives[g_partCopy][i];
             float iw, ih;
             HomeStorageItemSize(d, L.navH, &iw, &ih);
             const float top = HomeStorageItemTop(view, st, L.navH, i), mid = top + ih * 0.5f;
@@ -13873,7 +13920,7 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
         }
     }
 
-    const HomePartBox &disc = g_homeParts[UI_HOME_PART_DISC];
+    const HomePartBox &disc = g_homeParts[HP(UI_HOME_PART_DISC)];
     const char *discText = HomeDiscText(view);
     if (disc.shown && disc.w > 0.0f)
     {
@@ -13895,6 +13942,67 @@ static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, co
         else if (discText != NULL)
             TextMid(tx, disc.cy, 0.9f * k, view.disc == 2 ? COL_TEXT : COL_TEXT2, discText, 0, 0.0f, true);
     }
+}
+
+// Each copy of the widgets in turn: those whose part in it is shown, with
+// that copy's own page buttons, focused if the focus is on them.
+static bool HomeCopyShown(int copy)
+{
+    for (int kind = 0; kind < UI_HOME_KINDS; ++kind)
+        if (g_homeParts[UI_HOME_PART_ID(kind, copy)].shown)
+            return true;
+    return false;
+}
+
+static int HomeCopyNav(const HomePageView &view, int copy, HomeNavRect *nav, bool *focused, int *focus)
+{
+    const int count = view.navCount[copy] < HOME_NAV_MAX ? view.navCount[copy] : HOME_NAV_MAX;
+    for (int i = 0; i < count; ++i)
+    {
+        nav[i].x = g_homeNavX[copy][i];
+        nav[i].w = g_homeNavW[copy][i];
+        nav[i].y = g_homeNavY[copy][i];
+        nav[i].h = g_homeNavH[copy][i];
+    }
+    *focused = view.focus == HOME_FOCUS_NAV && view.focusCopy == copy;
+    *focus = view.navFocus > count - 1 ? count - 1 : view.navFocus;
+    if (*focus < 0)
+        *focus = 0;
+    return count;
+}
+
+static void DrawHomeWidgetQuads(const HomePageView &view, const HomeLayout &L, const HomeNavRect *, int, bool, int,
+                                bool plainLight, bool showToast)
+{
+    for (int c = 0; c < UI_HOME_COPIES; ++c)
+    {
+        if (!HomeCopyShown(c))
+            continue;
+        g_partCopy = c;
+        HomeNavRect nav[HOME_NAV_MAX];
+        bool focused;
+        int focus;
+        const int count = HomeCopyNav(view, c, nav, &focused, &focus);
+        DrawHomeWidgetQuadsOne(view, L, nav, count, focused, focus, plainLight, showToast && c == 0);
+    }
+    g_partCopy = 0;
+}
+
+static void DrawHomeWidgetText(const HomePageView &view, const HomeLayout &L, const HomeNavRect *, int, bool, int,
+                               bool plainLight, bool showToast)
+{
+    for (int c = 0; c < UI_HOME_COPIES; ++c)
+    {
+        if (!HomeCopyShown(c))
+            continue;
+        g_partCopy = c;
+        HomeNavRect nav[HOME_NAV_MAX];
+        bool focused;
+        int focus;
+        const int count = HomeCopyNav(view, c, nav, &focused, &focus);
+        DrawHomeWidgetTextOne(view, L, nav, count, focused, focus, plainLight, showToast && c == 0);
+    }
+    g_partCopy = 0;
 }
 
 // After LayoutFooter, so the hints are known.
@@ -14339,15 +14447,17 @@ int UiHomePartPage(int part)
 }
 
 // The widget a Home focus is on, or -1: the tiles and the carousel aren't.
-int UiHomeFocusPart(int focus)
+int UiHomeFocusPart(int focus, int copy)
 {
+    if (copy < 0 || copy >= UI_HOME_COPIES)
+        copy = 0;
     switch (focus)
     {
-    case HOME_FOCUS_NAV: return UI_HOME_PART_PAGES;
-    case HOME_FOCUS_PROFILE: return UI_HOME_PART_PROFILE;
-    case HOME_FOCUS_DISC: return UI_HOME_PART_DISC;
-    case HOME_FOCUS_DOWNLOAD: return UI_HOME_PART_DOWNLOAD;
-    case HOME_FOCUS_STORAGE: return UI_HOME_PART_STORAGE;
+    case HOME_FOCUS_NAV: return UI_HOME_PART_ID(UI_HOME_PART_PAGES, copy);
+    case HOME_FOCUS_PROFILE: return UI_HOME_PART_ID(UI_HOME_PART_PROFILE, copy);
+    case HOME_FOCUS_DISC: return UI_HOME_PART_ID(UI_HOME_PART_DISC, copy);
+    case HOME_FOCUS_DOWNLOAD: return UI_HOME_PART_ID(UI_HOME_PART_DOWNLOAD, copy);
+    case HOME_FOCUS_STORAGE: return UI_HOME_PART_ID(UI_HOME_PART_STORAGE, copy);
     }
     return -1;
 }
@@ -14704,26 +14814,29 @@ static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int n
         if (UiHomePartPage(i) != UI_HOME_PAGE_EVERY)
             g_homeParts[i].x += HomePageShiftX(UiHomePartPage(i)); // across once placed; down above
 
-    // The page buttons along their row, or down their column.
+    // The page buttons along their row, or down their column - each copy's.
+    for (int c = 0; c < UI_HOME_COPIES; ++c)
     {
-        const HomePartBox &pb = g_homeParts[UI_HOME_PART_PAGES];
+        const HomeCopyScope scope(UI_HOME_PART_ID(UI_HOME_PART_PAGES, c));
+        const HomePartBox &pb = g_homeParts[HP(UI_HOME_PART_PAGES)];
+        const int count = view.navCount[c];
         const float size = L.navH * HomeNavScale(), gap = HOME_NAV_GAP * HomeNavScale(), pad = HomeNavPad();
         float widths[HOME_NAV_MAX];
-        HomeNavWidths(view, navCount, size, widths);
+        HomeNavWidths(view, count, size, widths);
         float navX = pb.x + pad, navY = pb.cy - pb.h * 0.5f + pad;
-        for (int b = 0; b < navCount && b < HOME_NAV_MAX; ++b)
+        for (int b = 0; b < count && b < HOME_NAV_MAX; ++b)
         {
-            g_homeNavW[b] = widths[b];
-            g_homeNavH[b] = size;
-            g_homeNavX[b] = navX;
-            g_homeNavY[b] = navY;
+            g_homeNavW[c][b] = widths[b];
+            g_homeNavH[c][b] = size;
+            g_homeNavX[c][b] = navX;
+            g_homeNavY[c][b] = navY;
             if (HomeNavColumn())
                 navY += size + gap;
             else
                 navX += widths[b] + gap;
         }
-        for (int b = navCount; b < HOME_NAV_MAX; ++b)
-            g_homeNavW[b] = 0.0f;
+        for (int b = count; b < HOME_NAV_MAX; ++b)
+            g_homeNavW[c][b] = 0.0f;
     }
 
     // The carousel has the room between what's near the top and what's
@@ -14745,19 +14858,19 @@ static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int n
 
     // The hints are drawn by EndFrame: moved to their box, or none.
     const HomePartBox &h = g_homeParts[UI_HOME_PART_HINTS];
-    g_floatPlate = lay.opt[UI_OPT_HINTS_PLATE] != 0;
-    g_floatBar = lay.opt[UI_OPT_HINTS_PLATE] == 2;
+    g_floatPlate = lay.opt[0][UI_OPT_HINTS_PLATE] != 0;
+    g_floatBar = lay.opt[0][UI_OPT_HINTS_PLATE] == 2;
     g_floatPlateColour = HomePlateColour(UI_HOME_PART_HINTS, false);
     {
-        const int c = lay.opt[UI_OPT_PLATE_CORNERS + UI_HOME_PART_HINTS];
+        const int c = lay.opt[0][UI_OPT_PLATE_CORNERS + UI_HOME_PART_HINTS];
         g_floatRadius = c < 0 ? -1.0f : R((float)c);
-        const int ink = lay.opt[UI_OPT_TEXT_COLOUR + UI_HOME_PART_HINTS];
+        const int ink = lay.opt[0][UI_OPT_TEXT_COLOUR + UI_HOME_PART_HINTS];
         g_floatInk = ink == UI_COLOUR_THEME ? 0 : (D3DCOLOR)UiColourResolve(ink, 0xFFFFFFFF);
     }
     // Hide when idle: gone half a second after five without a press, back
     // with the next. Always there while Home is being edited.
     g_floatAlpha = 1.0f;
-    if (lay.opt[UI_OPT_HINTS_IDLE] && !g_homeEdit)
+    if (lay.opt[0][UI_OPT_HINTS_IDLE] && !g_homeEdit)
     {
         const DWORD idle = GetTickCount() - g_uiLastInput;
         if (idle > 5000)
@@ -16057,21 +16170,23 @@ bool UiHomeGamesRect(float *x, float *y, float *w, float *h)
     return true;
 }
 
-bool UiHomeNavRect(int button, float *x, float *y, float *w, float *h)
+bool UiHomeNavRect(int button, float *x, float *y, float *w, float *h, int copy)
 {
-    const HomePartBox &b = g_homeParts[UI_HOME_PART_PAGES];
-    if (!b.shown || button < 0 || button >= HOME_NAV_MAX || g_homeNavW[button] <= 0.0f)
+    if (copy < 0 || copy >= UI_HOME_COPIES)
         return false;
-    *x = g_homeNavX[button];
-    *w = g_homeNavW[button];
-    *h = g_homeNavH[button];
-    *y = g_homeNavY[button];
+    const HomePartBox &b = g_homeParts[UI_HOME_PART_ID(UI_HOME_PART_PAGES, copy)];
+    if (!b.shown || button < 0 || button >= HOME_NAV_MAX || g_homeNavW[copy][button] <= 0.0f)
+        return false;
+    *x = g_homeNavX[copy][button];
+    *w = g_homeNavW[copy][button];
+    *h = g_homeNavH[copy][button];
+    *y = g_homeNavY[copy][button];
     return true;
 }
 
-bool UiHomeDiscRect(float *x, float *y, float *w, float *h)
+bool UiHomeDiscRect(float *x, float *y, float *w, float *h, int copy)
 {
-    const HomePartBox &b = g_homeParts[UI_HOME_PART_DISC];
+    const HomePartBox &b = g_homeParts[UI_HOME_PART_ID(UI_HOME_PART_DISC, copy)];
     if (!b.shown || b.w <= 0.0f || b.h <= 0.0f)
         return false;
     *x = b.x;
@@ -16081,9 +16196,9 @@ bool UiHomeDiscRect(float *x, float *y, float *w, float *h)
     return true;
 }
 
-bool UiHomeProfileRect(float *x, float *y, float *w, float *h)
+bool UiHomeProfileRect(float *x, float *y, float *w, float *h, int copy)
 {
-    const HomePartBox &b = g_homeParts[UI_HOME_PART_PROFILE];
+    const HomePartBox &b = g_homeParts[UI_HOME_PART_ID(UI_HOME_PART_PROFILE, copy)];
     if (!b.shown || b.w <= 0.0f || b.h <= 0.0f)
         return false;
     *x = b.x;
@@ -16749,10 +16864,10 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     const bool showToast = ToastVisibleThisFrame();
 
     ButtonHint footer[MAX_FOOTER_HINTS];
-    g_footerKeepAB = HomeLayoutNow().opt[UI_OPT_HINTS_AB] != 0 || g_explodeOut; // exploded, A and B are all there is
+    g_footerKeepAB = HomeLayoutNow().opt[0][UI_OPT_HINTS_AB] != 0 || g_explodeOut; // exploded, A and B are all there is
     {
-        g_footerScale = Clampf((float)HomeLayoutNow().opt[UI_OPT_HINTS_SIZE], 25.0f, 300.0f) / 100.0f;
-        g_footerNoLabels = HomeLayoutNow().opt[UI_OPT_HINTS_LABELS] == 0;
+        g_footerScale = Clampf((float)HomeLayoutNow().opt[0][UI_OPT_HINTS_SIZE], 25.0f, 300.0f) / 100.0f;
+        g_footerNoLabels = HomeLayoutNow().opt[0][UI_OPT_HINTS_LABELS] == 0;
     }
     const int footerCount = LayoutFooter(hints, hintCount, footer);
     g_footerKeepAB = false;
@@ -16762,7 +16877,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     // The page the focus is on - a tile's, a widget's, the carousel's -
     // glided to; one on every page leaves Home where it is.
     {
-        const int part = UiHomeFocusPart(view.focus);
+        const int part = UiHomeFocusPart(view.focus, view.focusCopy);
         if (g_homeEdit && g_homeEditPage >= 0 && g_homeEditSel == g_homeEditPageSel)
             g_homePageWant = g_homeEditPage; // from the page map
         else if (g_homeEdit)
@@ -16835,10 +16950,10 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     LayOutHomeParts(view, L, navCount);
     for (int i = 0; i < navCount; ++i)
     {
-        nav[i].x = g_homeNavX[i];
-        nav[i].w = g_homeNavW[i];
-        nav[i].y = g_homeNavY[i];
-        nav[i].h = g_homeNavH[i];
+        nav[i].x = g_homeNavX[0][i];
+        nav[i].w = g_homeNavW[0][i];
+        nav[i].y = g_homeNavY[0][i];
+        nav[i].h = g_homeNavH[0][i];
     }
 
     // --- Pass 1: quads ---

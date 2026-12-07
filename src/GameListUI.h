@@ -199,8 +199,20 @@ enum UiHomePart
     UI_HOME_PART_STORAGE, // how full the drive content installs to is
     UI_HOME_PART_IMAGE,   // an image of your own, from Omni360's Images folder
     UI_HOME_PART_PAGEDOTS, // which of Home's pages is shown: dots, lines or "2 / 3"
-    UI_HOME_PART_COUNT
+    UI_HOME_KINDS
 };
+
+// Each kind of widget can be on Home up to UI_HOME_COPIES times - a clock on
+// page 1 and a bigger one on page 2 - each with its own place, page and
+// options. A part is a kind and a copy: copy 0 is the one there always was,
+// its index the kind's own, so UI_HOME_PART_CLOCK is the first clock. The
+// others start hidden; a hidden copy past the first isn't on Home at all.
+// The button hints are only ever one (they're the footer).
+#define UI_HOME_COPIES 4
+#define UI_HOME_PART_COUNT (UI_HOME_KINDS * UI_HOME_COPIES)
+#define UI_HOME_PART_ID(kind, copy) ((kind) + (copy) * UI_HOME_KINDS)
+#define UI_HOME_PART_KIND(part) ((part) % UI_HOME_KINDS)
+#define UI_HOME_PART_COPY(part) ((part) / UI_HOME_KINDS)
 
 // Each widget's own options, as an index into its choices.
 enum UiHomeOpt
@@ -313,11 +325,11 @@ enum UiHomeOpt
     // and padding (-1 its own, else pixels at 100% size); its text's colour.
     // The game name keeps its own colour, opacity and padding above.
     UI_OPT_PLATE_COLOUR,
-    UI_OPT_PLATE_OPACITY = UI_OPT_PLATE_COLOUR + UI_HOME_PART_COUNT,
-    UI_OPT_PLATE_CORNERS = UI_OPT_PLATE_OPACITY + UI_HOME_PART_COUNT,
-    UI_OPT_PLATE_PAD = UI_OPT_PLATE_CORNERS + UI_HOME_PART_COUNT,
-    UI_OPT_TEXT_COLOUR = UI_OPT_PLATE_PAD + UI_HOME_PART_COUNT,
-    UI_OPT_PROFILE_PLATE = UI_OPT_TEXT_COLOUR + UI_HOME_PART_COUNT, // behind it: 0 none, 1 a plate, 2 a bar
+    UI_OPT_PLATE_OPACITY = UI_OPT_PLATE_COLOUR + UI_HOME_KINDS,
+    UI_OPT_PLATE_CORNERS = UI_OPT_PLATE_OPACITY + UI_HOME_KINDS,
+    UI_OPT_PLATE_PAD = UI_OPT_PLATE_CORNERS + UI_HOME_KINDS,
+    UI_OPT_TEXT_COLOUR = UI_OPT_PLATE_PAD + UI_HOME_KINDS,
+    UI_OPT_PROFILE_PLATE = UI_OPT_TEXT_COLOUR + UI_HOME_KINDS, // behind it: 0 none, 1 a plate, 2 a bar
     UI_OPT_IMAGE_PLATE,     // likewise
     UI_OPT_DOTS_PLATE,      // likewise
     UI_OPT_COUNT
@@ -492,7 +504,9 @@ struct UiHomeLayout
     // How many pages each column has, left to right; 0 past the last. The
     // first always has one at least.
     unsigned char pageRows[UI_HOME_PAGE_COLS];
-    int opt[UI_OPT_COUNT]; // UiHomeOpt
+    // Each copy's own options (UiHomeOpt), its widget's among them: a part's
+    // are opt[UI_HOME_PART_COPY(part)]. The button hints' are the first's.
+    int opt[UI_HOME_COPIES][UI_OPT_COUNT];
     int buttons;   // the controller buttons, everywhere: 0 the theme's, else 1 + BUTTON_STYLE_*, or
                    // UI_BUTTONS_DESIGNED - drawn from buttonDesign
     UiButtonDesign buttonDesign;
@@ -545,7 +559,7 @@ struct UiHomeLayout
     // columns from the padding's left; -1 until it's set, when it's worked
     // out once from Focus position.
     int carouselCol;
-    char image[128]; // the image widget's file: "Name.png" in game:\\Images, "Theme/Name.png" a theme's; "" for none
+    char image[UI_HOME_COPIES][128]; // each image widget's file: "Name.png" in game:\\Images, "Theme/Name.png" a theme's; "" for none
     float padSide;  // from before the margins: % of the title-safe inset, left and right
     float padEdge;  // and top and bottom - only to work out the margins once
     // The edges: whole grid columns at each side and rows at the top and
@@ -576,8 +590,8 @@ void UiGetHomeLayout(UiHomeLayout *layout);
 // Where the page buttons are, for which way is up to them: hidden, there's
 // nothing to move to.
 bool UiHomePagesShown();
-bool UiHomePagesAtBottom();
-bool UiHomePagesColumn(); // the page buttons down a column, not along a row
+bool UiHomePagesAtBottom(int copy = 0);
+bool UiHomePagesColumn(int copy = 0); // the page buttons down a column, not along a row
 
 // Editing Home: every widget outlined, one picked out - and, while it's
 // being moved, held. The widgets are Home's parts, then the carousel.
@@ -1054,8 +1068,9 @@ struct HomePageView
     const char *dateShort; // "Wed, Dec 3"
     const char *storage;
 
-    HomeNavView nav[HOME_NAV_MAX];
-    int navCount;
+    // Each copy of the page buttons' own buttons, as its options pick them.
+    HomeNavView nav[UI_HOME_COPIES][HOME_NAV_MAX];
+    int navCount[UI_HOME_COPIES];
     int navFocus;
 
     // The carousel: main.cpp's array - the disc, then the games (and apps)
@@ -1066,6 +1081,7 @@ struct HomePageView
     bool carouselStops; // stops at its first and last game: nothing drawn past them
 
     int focus; // HOME_FOCUS_*
+    int focusCopy; // which copy of the widget focus is on: page buttons, profile, disc, downloads, storage
 
     // Nothing played yet, so the row is a single card pointing at the Store.
     const char *emptyTitle;
@@ -1081,14 +1097,15 @@ struct HomePageView
     unsigned long discTitleId; // a game disc's, for its cover; 0 for none
     float discProgress;        // how far its install is, 0..1; < 0 none under way
     // The storage widget's drives: the one content installs to, or all.
-    HomeDriveView drives[HOME_DRIVES_MAX];
-    int driveCount;
+    HomeDriveView drives[UI_HOME_COPIES][HOME_DRIVES_MAX]; // each copy's, by its own Drives
+    int driveCount[UI_HOME_COPIES];
     bool trayOpen;             // the tray is out: said so, and the widget stays to close it
 
     // The focused game's details, as the game name widget's options ask for
     // them, in one line; empty for none.
-    const char *nameDetail;
-    const char *nameDescription; // its description, on one line to wrap; NULL for none
+    // Each copy's, by its own options.
+    const char *nameDetail[UI_HOME_COPIES];
+    const char *nameDescription[UI_HOME_COPIES]; // its description, on one line to wrap; NULL for none
 
     // The tiles' games, by tile: titleId 0 for none (an action, or a game
     // that isn't installed - name then says so). tileFocus is the focused
@@ -1105,7 +1122,7 @@ bool UiHomeTileRect(int tile, float *x, float *y, float *w, float *h);
 // Which page widget part is on (UI_HOME_PAGE_EVERY: all of them), and the
 // widget a HOME_FOCUS_* is on (-1: a tile or the carousel).
 int UiHomePartPage(int part);
-int UiHomeFocusPart(int focus);
+int UiHomeFocusPart(int focus, int copy = 0);
 // Where Home is, in pages across and down (1.5: half way from one to the
 // next), and the page it's on or going to.
 void UiHomeScroll(float *col, float *row);
@@ -1138,11 +1155,12 @@ bool UiHomeExploded();
 // The carousel shown where it is at once, on focus - not gliding there:
 // after it's changed to another page's games.
 void UiCarouselJumpTo(int focus);
-bool UiHomeNavRect(int button, float *x, float *y, float *w, float *h);
-bool UiHomeProfileRect(float *x, float *y, float *w, float *h);
-bool UiHomeDiscRect(float *x, float *y, float *w, float *h);
-bool UiHomeDownloadRect(float *x, float *y, float *w, float *h);
-bool UiHomeStorageRect(float *x, float *y, float *w, float *h);
+// copy: which of the widget's copies.
+bool UiHomeNavRect(int button, float *x, float *y, float *w, float *h, int copy = 0);
+bool UiHomeProfileRect(float *x, float *y, float *w, float *h, int copy = 0);
+bool UiHomeDiscRect(float *x, float *y, float *w, float *h, int copy = 0);
+bool UiHomeDownloadRect(float *x, float *y, float *w, float *h, int copy = 0);
+bool UiHomeStorageRect(float *x, float *y, float *w, float *h, int copy = 0);
 // The games' row as drawn - its focused game's height, across the screen;
 // a column's focused game itself - for the D-pad to aim at, rather than all
 // the room the carousel has.

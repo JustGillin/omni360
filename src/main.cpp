@@ -1077,13 +1077,55 @@ static void ApplyCarouselLook()
 // Where the parts round Home go: the default layout, with any of them set
 // in settings.txt over it - "home-clock: bottom-left", "home-clock: 30,100"
 // (across and down, as percentages) or "home-clock: hidden".
-static const char *const kHomePartKeys[UI_HOME_PART_COUNT] = { "home-profile: ", "home-pages: ", "home-clock: ",
+static const char *const kHomePartKeys[UI_HOME_KINDS] = { "home-profile: ", "home-pages: ", "home-clock: ",
                                                                "home-hints: ",   "home-name: ",  "home-temp: ",
                                                                "home-disc: ",    "home-downloads: ", "home-storage: ",
                                                                "home-image: ",   "home-page-dots: " };
-static const char *const kHomePartNames[UI_HOME_PART_COUNT] = { "Profile",   "Page buttons", "Clock", "Button hints",
+static const char *const kHomePartNames[UI_HOME_KINDS] = { "Profile",   "Page buttons", "Clock", "Button hints",
                                                                 "Game name", "Temperature",  "Disc",  "Downloads",
                                                                 "Storage",   "Image",        "Page indicator" };
+
+// A copy's key: the first's with its number after the widget's own word -
+// "home-clock-2: " for "home-clock: ", "home-clock-2-size: " for
+// "home-clock-size: ". The first's is as it always was.
+static const char *HomeCopyKey(const char *key, int kind, int copy)
+{
+    static char out[4][64];
+    static int next = 0;
+    if (copy == 0)
+        return key;
+    char *k = out[next];
+    next = (next + 1) % 4;
+    const char *base = kHomePartKeys[kind];
+    size_t n = strlen(base);
+    if (n >= 2)
+        n -= 2; // without ": "
+    if (strncmp(key, base, n) != 0)
+        n = strlen(key) >= 2 ? strlen(key) - 2 : 0; // not the widget's word: the number at the end
+    _snprintf(k, 64, "%.*s-%d%s", (int)n, key, copy + 1, key + n);
+    k[63] = '\0';
+    return k;
+}
+
+static const char *HomePartKey(int part)
+{
+    return HomeCopyKey(kHomePartKeys[UI_HOME_PART_KIND(part)], UI_HOME_PART_KIND(part), UI_HOME_PART_COPY(part));
+}
+
+// What Edit Home calls a part: "Clock", and its copies "Clock 2".
+static const char *HomePartName(int part)
+{
+    static char name[2][40];
+    static int next = 0;
+    const int kind = UI_HOME_PART_KIND(part), copy = UI_HOME_PART_COPY(part);
+    if (copy == 0)
+        return kHomePartNames[kind];
+    char *n = name[next];
+    next = (next + 1) % 2;
+    _snprintf(n, 40, "%s %d", kHomePartNames[kind], copy + 1);
+    n[39] = '\0';
+    return n;
+}
 
 // Each widget's options: what a panel row says, its settings.txt key, and
 // its choices - saved as the choice's words, lower case, dashes for spaces.
@@ -1747,7 +1789,7 @@ static const HomeOptionDef kHomeOptions[] = {
 // Whether a widget's option applies to how its others are set: the rings'
 // only when the picture pulses with rings, the name's size and lines only
 // when the name is shown.
-static bool HomeOptionApplies(int opt, const UiHomeLayout &lay)
+static bool HomeOptionApplies(int opt, const int *o)
 {
     switch (opt)
     {
@@ -1755,18 +1797,18 @@ static bool HomeOptionApplies(int opt, const UiHomeLayout &lay)
     case UI_OPT_RING_COUNT:
     case UI_OPT_RING_SIZE:
     case UI_OPT_RING_SPACING:
-        return lay.opt[UI_OPT_IMAGE_PULSE] == 1;
+        return o[UI_OPT_IMAGE_PULSE] == 1;
     case UI_OPT_NAME_SIZE:
     case UI_OPT_NAME_LINES:
-        return lay.opt[UI_OPT_NAME_NAME] != 0;
+        return o[UI_OPT_NAME_NAME] != 0;
     case UI_OPT_STORAGE_PERCENT:
-        return lay.opt[UI_OPT_STORAGE_STYLE] == 0; // a ring's
+        return o[UI_OPT_STORAGE_STYLE] == 0; // a ring's
     case UI_OPT_CLOCK_BATTERY_STYLE:
-        return lay.opt[UI_OPT_CLOCK_BATTERY] != 0;
+        return o[UI_OPT_CLOCK_BATTERY] != 0;
     case UI_OPT_NAME_BG_COLOR:
     case UI_OPT_NAME_BG_OPACITY:
     case UI_OPT_NAME_BG_PAD:
-        return lay.opt[UI_OPT_NAME_BG] != 0;
+        return o[UI_OPT_NAME_BG] != 0;
     default:
         break;
     }
@@ -1774,11 +1816,11 @@ static bool HomeOptionApplies(int opt, const UiHomeLayout &lay)
     // background.
     if (opt >= UI_OPT_PLATE_COLOUR && opt < UI_OPT_TEXT_COLOUR)
     {
-        static const int kStyle[UI_HOME_PART_COUNT] = {
+        static const int kStyle[UI_HOME_KINDS] = {
             UI_OPT_PROFILE_PLATE, UI_OPT_PAGES_PLATE, UI_OPT_CLOCK_PLATE,    UI_OPT_HINTS_PLATE,   UI_OPT_NAME_BG,
             UI_OPT_TEMP_PLATE,    UI_OPT_DISC_PLATE,  UI_OPT_DOWNLOAD_PLATE, UI_OPT_STORAGE_PLATE, UI_OPT_IMAGE_PLATE,
             UI_OPT_DOTS_PLATE };
-        return lay.opt[kStyle[(opt - UI_OPT_PLATE_COLOUR) % UI_HOME_PART_COUNT]] != 0;
+        return o[kStyle[(opt - UI_OPT_PLATE_COLOUR) % UI_HOME_KINDS]] != 0;
     }
     return true;
 }
@@ -1790,8 +1832,11 @@ static int HomeOptionsFor(int part, int *list)
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
     int n = 0;
+    if (part < 0 || part >= UI_HOME_PART_COUNT)
+        return 0;
+    const int *o = lay.opt[UI_HOME_PART_COPY(part)];
     for (int i = 0; i < HOME_OPTION_COUNT; ++i)
-        if (kHomeOptions[i].part == part && HomeOptionApplies(kHomeOptions[i].opt, lay))
+        if (kHomeOptions[i].part == UI_HOME_PART_KIND(part) && HomeOptionApplies(kHomeOptions[i].opt, o))
             list[n++] = i;
     return n;
 }
@@ -1896,13 +1941,21 @@ static void HomePlaceKey(const UiHomeLayout &lay, int part, char *out, size_t si
 // widget's default, so older files read as before.
 static const char *HomePartPageKey(int part)
 {
-    static char key[40];
-    const char *base = kHomePartKeys[part];
+    static char key[48];
+    const char *base = HomePartKey(part);
     size_t n = strlen(base);
     if (n >= 2) n -= 2; // without ": "
     _snprintf(key, sizeof(key), "%.*s-page: ", (int)n, base);
     key[sizeof(key) - 1] = '\0';
     return key;
+}
+
+// Whether settings.txt has a line for key, with something on it.
+static bool SettingsHasKey(const char *key)
+{
+    char text[8];
+    GetSettingsShort(key, text, sizeof(text));
+    return text[0] != '\0';
 }
 
 static void ApplyHomeLayout()
@@ -1913,7 +1966,7 @@ static void ApplyHomeLayout()
     for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
     {
         char text[32];
-        GetSettingsShort(kHomePartKeys[i], text, sizeof(text));
+        GetSettingsShort(HomePartKey(i), text, sizeof(text));
         if (text[0] == '\0')
             continue;
         float x, y;
@@ -1969,7 +2022,9 @@ static void ApplyHomeLayout()
         GetSettingsShort("home-margin-edge: ", text, sizeof(text));
         lay.marginRows = text[0] != '\0' ? atoi(text) : -1;
     }
-    GetSettingsShort("home-image-file: ", lay.image, sizeof(lay.image));
+    for (int c = 0; c < UI_HOME_COPIES; ++c)
+        if (c == 0 || !lay.hidden[UI_HOME_PART_ID(UI_HOME_PART_IMAGE, c)])
+            GetSettingsShort(HomeCopyKey("home-image-file: ", UI_HOME_PART_IMAGE, c), lay.image[c], sizeof(lay.image[c]));
     {
         static const char *const buttons[] = { "theme", "jewel", "flat", "original-xbox", "design" };
         static const char *const icons[] = { "theme", "outline", "filled", "original-xbox" };
@@ -2063,12 +2118,17 @@ static void ApplyHomeLayout()
         }
         ReadCarouselNumber("home-particles-speed: ", &lay.particleSpeed);
     }
-    for (int i = 0; i < HOME_OPTION_COUNT; ++i)
-    {
-        char text[32];
-        GetSettingsShort(kHomeOptions[i].key, text, sizeof(text));
-        ReadHomeOptionText(kHomeOptions[i], text, &lay.opt[kHomeOptions[i].opt]);
-    }
+    for (int c = 0; c < UI_HOME_COPIES; ++c)
+        for (int i = 0; i < HOME_OPTION_COUNT; ++i)
+        {
+            // A copy's only when it's on Home: the rest are as the first starts.
+            const int part = UI_HOME_PART_ID(kHomeOptions[i].part, c);
+            if (c > 0 && lay.hidden[part])
+                continue;
+            char text[32];
+            GetSettingsShort(HomeCopyKey(kHomeOptions[i].key, kHomeOptions[i].part, c), text, sizeof(text));
+            ReadHomeOptionText(kHomeOptions[i], text, &lay.opt[c][kHomeOptions[i].opt]);
+        }
     for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
     {
         char text[400];
@@ -6937,7 +6997,7 @@ enum TunerLayoutRow
 {
     TUNER_L_SECTION,
     TUNER_L_PART,     // a widget's shown or hidden, one row each from here
-    TUNER_L_PAD_SIDE = TUNER_L_PART + UI_HOME_PART_COUNT,
+    TUNER_L_PAD_SIDE = TUNER_L_PART + UI_HOME_KINDS,
     TUNER_L_PAD_EDGE,
     TUNER_L_SAVE,
     TUNER_L_ROW_COUNT
@@ -7004,7 +7064,7 @@ static void TunerButton(UiTunerRow &row, const char *label, const char *value)
 // What a colour row sets.
 enum ColourTargetKind
 {
-    COLOUR_TARGET_HOME_OPTION,   // a widget's: lay.opt[index]
+    COLOUR_TARGET_HOME_OPTION,   // a widget's: index is its copy * UI_OPT_COUNT + the option
     COLOUR_TARGET_TILE,          // tile index's
     COLOUR_TARGET_FOCUS,         // the carousel's focus mark
     COLOUR_TARGET_CAROUSEL_TEXT, // the carousel's name and count
@@ -7047,7 +7107,7 @@ static void PublishTuner()
         UiHomeLayout lay;
         UiGetHomeLayout(&lay);
         TunerText(rows[TUNER_L_SECTION], "Section", kTunerSections[g_tunerSection]);
-        for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
+        for (int i = 0; i < UI_HOME_KINDS; ++i)
             TunerShown(rows[TUNER_L_PART + i], kHomePartNames[i], lay, i);
         {
             int mc, mr;
@@ -7299,7 +7359,10 @@ static void SaveTuner()
     {
         char place[24];
         HomePlaceKey(lay, i, place, sizeof(place));
-        ok = SetSettingsValue(kHomePartKeys[i], place) && ok;
+        // A copy that was never on Home isn't written at all.
+        if (UI_HOME_PART_COPY(i) > 0 && lay.hidden[i] && !SettingsHasKey(HomePartKey(i)))
+            continue;
+        ok = SetSettingsValue(HomePartKey(i), place) && ok;
         if (i == 0)
         {
             char cols[64] = "";
@@ -7415,12 +7478,15 @@ static void SaveTuner()
         number[sizeof(number) - 1] = '\0';
         ok = SetSettingsValue("home-particles-speed: ", number) && ok;
     }
-    for (int i = 0; i < HOME_OPTION_COUNT; ++i)
-    {
-        char word[32];
-        FormatHomeOption(kHomeOptions[i], lay.opt[kHomeOptions[i].opt], word, sizeof(word));
-        ok = SetSettingsValue(kHomeOptions[i].key, word) && ok;
-    }
+    for (int c = 0; c < UI_HOME_COPIES; ++c)
+        for (int i = 0; i < HOME_OPTION_COUNT; ++i)
+        {
+            if (c > 0 && lay.hidden[UI_HOME_PART_ID(kHomeOptions[i].part, c)])
+                continue; // a copy's, only while it's on Home
+            char word[32];
+            FormatHomeOption(kHomeOptions[i], lay.opt[c][kHomeOptions[i].opt], word, sizeof(word));
+            ok = SetSettingsValue(HomeCopyKey(kHomeOptions[i].key, kHomeOptions[i].part, c), word) && ok;
+        }
     ok = SaveCustomColors() && ok;
     ok = SetSettingsValue(FONT_KEY, g_fontSetting) && ok;
     for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
@@ -7444,7 +7510,9 @@ static void SaveTuner()
         colText[sizeof(colText) - 1] = '\0';
         ok = SetSettingsValue("home-carousel-x: ", colText) && ok;
     }
-    ok = SetSettingsValue("home-image-file: ", lay.image) && ok;
+    for (int c = 0; c < UI_HOME_COPIES; ++c)
+        if (c == 0 || !lay.hidden[UI_HOME_PART_ID(UI_HOME_PART_IMAGE, c)])
+            ok = SetSettingsValue(HomeCopyKey("home-image-file: ", UI_HOME_PART_IMAGE, c), lay.image[c]) && ok;
 
     if (!ok)
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
@@ -7475,7 +7543,7 @@ static void StepLayoutRow(int row, int step)
         break;
     }
     default:
-        if (row >= TUNER_L_PART && row < TUNER_L_PART + UI_HOME_PART_COUNT)
+        if (row >= TUNER_L_PART && row < TUNER_L_PART + UI_HOME_KINDS)
             lay.hidden[row - TUNER_L_PART] = !lay.hidden[row - TUNER_L_PART];
         break;
     }
@@ -7639,7 +7707,7 @@ enum EditPanel
 enum EditScreenRow
 {
     EDIT_S_PART,      // a widget's shown or hidden, one row each from here
-    EDIT_S_CAROUSEL = EDIT_S_PART + UI_HOME_PART_COUNT, // the games' row, shown or hidden
+    EDIT_S_CAROUSEL = EDIT_S_PART + UI_HOME_KINDS, // the games' row, shown or hidden
     EDIT_S_ADD_TILE, // a new tile: A adds it
     EDIT_S_PAGES,    // Home's pages: A opens the page map
     EDIT_S_BACKGROUND, // the game's art, the theme's, or a wallpaper
@@ -8203,6 +8271,9 @@ static void FillTileRows(UiTunerRow *rows, const UiHomeTile &tile)
     rows[TILE_R_REMOVE].help = "Take this tile off Home.";
 }
 
+static int FreeHomeCopy(const UiHomeLayout &lay, int kind); // a widget's copies: below
+static int WidgetCopyRows(int part);
+
 static int EditPanelRows()
 {
     if (EditingTile())
@@ -8221,7 +8292,8 @@ static int EditPanelRows()
         return CarouselRowsShown(rows); // the debug panel's rows that apply, from Shows
     }
     int list[HOME_OPTION_COUNT];
-    return HomeOptionsFor(g_editPanel, list) + 2 + (g_editPanel == UI_HOME_PART_IMAGE ? 1 : 0); // Image, Page, Reset
+    return HomeOptionsFor(g_editPanel, list) + 2 + (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_IMAGE ? 1 : 0) +
+           WidgetCopyRows(g_editPanel); // Image, Page, Reset, then Add another and Remove
 }
 
 
@@ -8572,7 +8644,8 @@ static bool ColourTargetIsHsv(int kind)
 // What a widget's "Theme" colour is.
 static int HomeOptionThemeColour(int opt)
 {
-    if (opt >= UI_OPT_TEXT_COLOUR && opt < UI_OPT_TEXT_COLOUR + UI_HOME_PART_COUNT)
+    opt %= UI_OPT_COUNT; // a copy's: its own option
+    if (opt >= UI_OPT_TEXT_COLOUR && opt < UI_OPT_TEXT_COLOUR + UI_HOME_KINDS)
         return 2; // the theme's text
     return 1;     // a plate: the theme's surface
 }
@@ -8672,7 +8745,7 @@ static int ColourTargetGet(int kind, int index)
     UiGetHomeLayout(&lay);
     switch (kind)
     {
-    case COLOUR_TARGET_HOME_OPTION:   return lay.opt[index];
+    case COLOUR_TARGET_HOME_OPTION:   return lay.opt[index / UI_OPT_COUNT][index % UI_OPT_COUNT];
     case COLOUR_TARGET_TILE:          return lay.tiles[index].color;
     case COLOUR_TARGET_PARTICLES:     return lay.particleColor;
     case COLOUR_TARGET_FLOOR:         return lay.floorColour;
@@ -8749,7 +8822,7 @@ static void ColourTargetSet(int kind, int index, int value)
     UiGetHomeLayout(&lay);
     switch (kind)
     {
-    case COLOUR_TARGET_HOME_OPTION:   lay.opt[index] = value; break;
+    case COLOUR_TARGET_HOME_OPTION:   lay.opt[index / UI_OPT_COUNT][index % UI_OPT_COUNT] = value; break;
     case COLOUR_TARGET_TILE:          lay.tiles[index].color = value; break;
     case COLOUR_TARGET_PARTICLES:     lay.particleColor = value; break;
     case COLOUR_TARGET_FLOOR:         lay.floorColour = value; break;
@@ -8959,7 +9032,7 @@ static void PublishEdit()
     static UiTunerRow rows[UI_TUNER_ROWS_MAX]; // static, off the stack; the most a panel has - EDIT_S_ROW_COUNT and TUNER_ROW_COUNT fit
     if (g_editPanel == EDIT_PANEL_SCREEN)
     {
-        for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
+        for (int i = 0; i < UI_HOME_KINDS; ++i)
             TunerShown(rows[EDIT_S_PART + i], kHomePartNames[i], lay, i);
         rows[EDIT_S_PART].section = "Widgets";
         TunerToggle(rows[EDIT_S_CAROUSEL], "Carousel", !lay.carouselHidden);
@@ -9155,14 +9228,15 @@ static void PublishEdit()
         UiSetCarouselTuner(visible, count, g_editRow, onLeft, "Tile", NULL);
         return;
     }
-    // A widget's own options.
+    // A widget's own options - its copy's.
     int list[HOME_OPTION_COUNT];
     const int n = HomeOptionsFor(g_editPanel, list);
+    const int copy = UI_HOME_PART_COPY(g_editPanel);
     for (int k = 0; k < n; ++k)
     {
         const HomeOptionDef &def = kHomeOptions[list[k]];
-        int value = lay.opt[def.opt];
-        if (def.opt == UI_OPT_PROFILE_ALIGN && lay.opt[UI_OPT_PROFILE_LAYOUT] == 0 && value == 1)
+        int value = lay.opt[copy][def.opt];
+        if (def.opt == UI_OPT_PROFILE_ALIGN && lay.opt[copy][UI_OPT_PROFILE_LAYOUT] == 0 && value == 1)
             value = 0; // a row's Centre is drawn as Left - say so
         if (def.type == HOME_OPT_NUMBER)
         {
@@ -9171,7 +9245,7 @@ static void PublishEdit()
                 _snprintf(rows[k].value, sizeof(rows[k].value), "%s", def.atLo);
         }
         else if (def.type == HOME_OPT_COLOUR)
-            TunerColour(rows[k], def.label, COLOUR_TARGET_HOME_OPTION, def.opt);
+            TunerColour(rows[k], def.label, COLOUR_TARGET_HOME_OPTION, copy * UI_OPT_COUNT + def.opt);
         else if (def.choices == kOptShown)
             TunerToggle(rows[k], def.label, value != 0);
         else
@@ -9180,13 +9254,13 @@ static void PublishEdit()
             rows[k].section = "Buttons shown";
     }
     int extra = 0;
-    if (g_editPanel == UI_HOME_PART_IMAGE)
+    if (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_IMAGE)
     {
         // Which picture: the Images folder's, looked at again as the panel shows.
         g_widgetImageCount = ListArtChoices(ART_IMAGES, g_widgetImages, ART_CHOICES_MAX);
         static char imageName[160];
-        ArtFileName(lay.image, imageName, sizeof(imageName));
-        TunerText(rows[n], "Image", lay.image[0] != '\0' ? imageName : "None");
+        ArtFileName(lay.image[copy], imageName, sizeof(imageName));
+        TunerText(rows[n], "Image", lay.image[copy][0] != '\0' ? imageName : "None");
         rows[n].help = g_widgetImageCount > 0
                            ? "Pick a picture from Omni360's Images folder, or a theme's."
                            : "Put PNG or JPG pictures in Omni360's Images folder - over FTP, /Game/Images - to pick them here.";
@@ -9202,9 +9276,70 @@ static void PublishEdit()
     }
     TunerButton(rows[n + extra + 1], "Reset to default", "");
     rows[n + extra + 1].help = "Put this widget's options back as they were at first.";
-    if (g_editRow > n + extra + 1)
-        g_editRow = n + extra + 1; // rows went with an option changed
-    UiSetCarouselTuner(rows, n + extra + 2, g_editRow, onLeft, kHomePartNames[g_editPanel], NULL);
+    int last = n + extra + 1;
+    if (FreeHomeCopy(lay, UI_HOME_PART_KIND(g_editPanel)) >= 0)
+    {
+        ++last;
+        TunerButton(rows[last], "Add another", "");
+        rows[last].help = "Another of this widget, with these options, on the page you're on. Move it and change "
+                          "it on its own.";
+    }
+    if (copy > 0)
+    {
+        ++last;
+        TunerButton(rows[last], "Remove", "");
+        rows[last].help = "Take this copy off Home.";
+    }
+    if (g_editRow > last)
+        g_editRow = last; // rows went with an option changed
+    UiSetCarouselTuner(rows, last + 1, g_editRow, onLeft, HomePartName(g_editPanel), NULL);
+}
+
+// The widget's copies, under its panel's Reset: Add another while the kind
+// has a copy free (the button hints are only ever one), Remove on a copy past
+// the first - the first goes on and off from Screen's Widgets.
+static int FreeHomeCopy(const UiHomeLayout &lay, int kind)
+{
+    if (kind == UI_HOME_PART_HINTS)
+        return -1;
+    for (int c = 1; c < UI_HOME_COPIES; ++c)
+        if (lay.hidden[UI_HOME_PART_ID(kind, c)])
+            return c;
+    return -1;
+}
+
+static bool WidgetCanAddCopy(int part)
+{
+    UiHomeLayout lay;
+    UiGetHomeLayout(&lay);
+    return FreeHomeCopy(lay, UI_HOME_PART_KIND(part)) >= 0;
+}
+
+static int WidgetCopyRows(int part)
+{
+    return (WidgetCanAddCopy(part) ? 1 : 0) + (UI_HOME_PART_COPY(part) > 0 ? 1 : 0);
+}
+
+// Another of part's widget, as it is - its options, its picture - on the page
+// Home is showing, a little below it (above, low on the screen) so it isn't
+// hidden under it. The new copy's part; -1 with none free.
+static int AddHomeCopy(int part)
+{
+    UiHomeLayout lay;
+    UiGetHomeLayout(&lay);
+    const int kind = UI_HOME_PART_KIND(part), from = UI_HOME_PART_COPY(part);
+    const int c = FreeHomeCopy(lay, kind);
+    if (c < 0)
+        return -1;
+    const int to = UI_HOME_PART_ID(kind, c);
+    memcpy(lay.opt[c], lay.opt[from], sizeof(lay.opt[c]));
+    memcpy(lay.image[c], lay.image[from], sizeof(lay.image[c]));
+    lay.x[to] = lay.x[part];
+    lay.y[to] = lay.y[part] + (lay.y[part] < 50.0f ? 10.0f : -10.0f);
+    lay.partPage[to] = UiHomePageShown();
+    lay.hidden[to] = false;
+    UiSetHomeLayout(lay);
+    return to;
 }
 
 static int g_editBrowse0[5]; // the carousel's browsing, as editing found it
@@ -9486,10 +9621,15 @@ static void CopyArtIntoTheme(const char *themeFolder)
 {
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
-    const char *values[ART_KIND_COUNT] = { lay.buttonsFile, lay.iconsFile, lay.soundsFolder, g_fontSetting, lay.image };
-    for (int kind = 0; kind < ART_KIND_COUNT; ++kind)
+    // Each image widget's file is its own: the images kind once per copy.
+    const char *values[ART_KIND_COUNT + UI_HOME_COPIES - 1] = { lay.buttonsFile, lay.iconsFile, lay.soundsFolder,
+                                                              g_fontSetting, lay.image[0] };
+    for (int c = 1; c < UI_HOME_COPIES; ++c)
+        values[ART_KIND_COUNT + c - 1] = lay.image[c];
+    for (int at = 0; at < ART_KIND_COUNT + UI_HOME_COPIES - 1; ++at)
     {
-        const char *value = values[kind];
+        const int kind = at < ART_KIND_COUNT ? at : ART_IMAGES;
+        const char *value = values[at];
         if (value[0] == '\0' || (kind == ART_FONTS && strchr(value, '.') == NULL))
             continue; // a built-in style or a preset font
         char fromDir[260], toDir[260];
@@ -11213,7 +11353,7 @@ static void EditPanelStep(int step)
             lay.marginCols = mc;
             lay.marginRows = mr + step < 0 ? 0 : (mr + step > UI_HOME_MARGIN_MAX ? UI_HOME_MARGIN_MAX : mr + step);
         }
-        else if (srow < UI_HOME_PART_COUNT)
+        else if (srow < UI_HOME_KINDS)
         {
             lay.hidden[srow] = !lay.hidden[srow];
             if (!lay.hidden[srow])
@@ -11224,10 +11364,12 @@ static void EditPanelStep(int step)
     {
         int list[HOME_OPTION_COUNT];
         const int n = HomeOptionsFor(g_editPanel, list);
+        const int copy = UI_HOME_PART_COPY(g_editPanel);
+        const bool image = UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_IMAGE;
         if (g_editRow < n)
         {
             const HomeOptionDef &def = kHomeOptions[list[g_editRow]];
-            int &value = lay.opt[def.opt];
+            int &value = lay.opt[copy][def.opt];
             if (def.type == HOME_OPT_NUMBER)
             {
                 float v = (float)value + def.step * nstep;
@@ -11248,29 +11390,31 @@ static void EditPanelStep(int step)
             else if (def.type == HOME_OPT_COLOUR)
             {
                 UiSetHomeLayout(lay);
-                StepColourTarget(COLOUR_TARGET_HOME_OPTION, def.opt, step);
+                StepColourTarget(COLOUR_TARGET_HOME_OPTION, UI_HOME_PART_COPY(g_editPanel) * UI_OPT_COUNT + def.opt,
+                                 step);
                 UiGetHomeLayout(&lay);
             }
             else
                 StepChoice(&value, step, def.count);
             // The profile's row has no middle - only a column's Centre: a
             // row's Alignment is Left or Right, stepping past Centre.
-            const bool row = lay.opt[UI_OPT_PROFILE_LAYOUT] == 0;
-            if (def.opt == UI_OPT_PROFILE_ALIGN && row && lay.opt[def.opt] == 1)
-                StepChoice(&lay.opt[def.opt], step, def.count);
-            if (def.opt == UI_OPT_PROFILE_LAYOUT && row && lay.opt[UI_OPT_PROFILE_ALIGN] == 1)
-                lay.opt[UI_OPT_PROFILE_ALIGN] = 0;
+            const bool row = lay.opt[copy][UI_OPT_PROFILE_LAYOUT] == 0;
+            if (def.opt == UI_OPT_PROFILE_ALIGN && row && lay.opt[copy][def.opt] == 1)
+                StepChoice(&lay.opt[copy][def.opt], step, def.count);
+            if (def.opt == UI_OPT_PROFILE_LAYOUT && row && lay.opt[copy][UI_OPT_PROFILE_ALIGN] == 1)
+                lay.opt[copy][UI_OPT_PROFILE_ALIGN] = 0;
         }
-        else if (g_editRow == n + (g_editPanel == UI_HOME_PART_IMAGE ? 1 : 0))
+        else if (g_editRow == n + (image ? 1 : 0))
         {
             lay.partPage[g_editPanel] = StepHomePage(lay, lay.partPage[g_editPanel], step, true);
         }
-        else if (g_editPanel == UI_HOME_PART_IMAGE && g_editRow == n && g_widgetImageCount > 0)
+        else if (image && g_editRow == n && g_widgetImageCount > 0)
         {
             // The next picture in the folder - or none, past either end.
+            char *file = lay.image[copy];
             int at = -1;
             for (int i = 0; i < g_widgetImageCount; ++i)
-                if (strcmp(g_widgetImages[i], lay.image) == 0)
+                if (strcmp(g_widgetImages[i], file) == 0)
                     at = i;
             at += step;
             if (at < -1)
@@ -11278,11 +11422,11 @@ static void EditPanelStep(int step)
             if (at >= g_widgetImageCount)
                 at = -1;
             if (at < 0)
-                lay.image[0] = '\0';
+                file[0] = '\0';
             else
             {
-                strncpy(lay.image, g_widgetImages[at], sizeof(lay.image) - 1);
-                lay.image[sizeof(lay.image) - 1] = '\0';
+                strncpy(file, g_widgetImages[at], sizeof(lay.image[copy]) - 1);
+                file[sizeof(lay.image[copy]) - 1] = '\0';
             }
         }
     }
@@ -11471,7 +11615,7 @@ static bool EditPanelPressRow()
             UiSetCustomColors(cc);
             return true;
         }
-        if (srow < UI_HOME_PART_COUNT || srow == EDIT_S_CAROUSEL || srow == EDIT_S_FX_ROLL || srow == EDIT_S_FX_STAGE ||
+        if (srow < UI_HOME_KINDS || srow == EDIT_S_CAROUSEL || srow == EDIT_S_FX_ROLL || srow == EDIT_S_FX_STAGE ||
             srow == EDIT_S_FLOOR ||
             srow == EDIT_S_FX_GLOW ||
             srow == EDIT_S_FX_PARTICLES)
@@ -11483,7 +11627,7 @@ static bool EditPanelPressRow()
     }
     int list[HOME_OPTION_COUNT];
     const int n = HomeOptionsFor(g_editPanel, list);
-    const int pageRow = n + (g_editPanel == UI_HOME_PART_IMAGE ? 1 : 0), resetRow = pageRow + 1;
+    const int pageRow = n + (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_IMAGE ? 1 : 0), resetRow = pageRow + 1;
     if (g_editRow == pageRow)
     {
         EditPanelStep(1);
@@ -11494,15 +11638,38 @@ static bool EditPanelPressRow()
         // This widget's options as they were at first.
         UiHomeLayout def;
         UiHomeLayoutDefault(&def);
+        const int copy = UI_HOME_PART_COPY(g_editPanel);
         for (int k = 0; k < n; ++k)
-            lay.opt[kHomeOptions[list[k]].opt] = def.opt[kHomeOptions[list[k]].opt];
+            lay.opt[copy][kHomeOptions[list[k]].opt] = def.opt[0][kHomeOptions[list[k]].opt];
         UiSetHomeLayout(lay);
+        return true;
+    }
+    const int addRow = WidgetCanAddCopy(g_editPanel) ? resetRow + 1 : -1;
+    const int removeRow = UI_HOME_PART_COPY(g_editPanel) > 0 ? resetRow + (addRow >= 0 ? 2 : 1) : -1;
+    if (g_editRow == addRow)
+    {
+        // On to the new one: its panel, ready to move or change.
+        const int to = AddHomeCopy(g_editPanel);
+        if (to >= 0)
+        {
+            g_editSel = to;
+            g_editPanel = to;
+            g_editRow = 0;
+        }
+        return true;
+    }
+    if (g_editRow == removeRow)
+    {
+        lay.hidden[g_editPanel] = true;
+        UiSetHomeLayout(lay);
+        g_editPanel = EDIT_PANEL_NONE;
+        g_editSel = UI_WIDGET_CAROUSEL;
         return true;
     }
     if (g_editRow < n && kHomeOptions[list[g_editRow]].type == HOME_OPT_COLOUR)
     {
         const HomeOptionDef &def = kHomeOptions[list[g_editRow]];
-        OpenColourPicker(COLOUR_TARGET_HOME_OPTION, def.opt, def.label);
+        OpenColourPicker(COLOUR_TARGET_HOME_OPTION, UI_HOME_PART_COPY(g_editPanel) * UI_OPT_COUNT + def.opt, def.label);
         return true;
     }
     if (g_editRow < n && kHomeOptions[list[g_editRow]].choices == kOptShown)
@@ -13778,6 +13945,7 @@ struct Shell
     int homeTile; // with HOME_FOCUS_TILE: which
     int homeReturnTile; // the tile a page was opened from, to come back to; -1 none
     int homeNavFocus;
+    int homeFocusCopy; // which copy of the focused widget: page buttons, profile, disc, downloads, storage
     int homeSelected;
 
     // Where Home's focus goes back to. homeReturnToNav: the page was opened
@@ -19445,11 +19613,13 @@ static bool LastPlayedOf(unsigned long titleId, FILETIME *when)
     return false;
 }
 
-static const char *HomeNameDetail(const HomePageView &view, const UiHomeLayout &lay)
+static const char *HomeNameDetail(const HomePageView &view, const UiHomeLayout &lay, int copy)
 {
-    static char detail[256];
+    static char details[UI_HOME_COPIES][256];
+    char *detail = details[copy];
+    const int *o = lay.opt[copy];
     detail[0] = '\0';
-    if (lay.hidden[UI_HOME_PART_NAME] || view.recentFocus < 0 || view.recentFocus >= view.recentCount)
+    if (lay.hidden[UI_HOME_PART_ID(UI_HOME_PART_NAME, copy)] || view.recentFocus < 0 || view.recentFocus >= view.recentCount)
         return detail;
     const HomeRecentView &tile = view.recents[view.recentFocus];
     const unsigned long titleId = tile.titleId;
@@ -19461,28 +19631,28 @@ static const char *HomeNameDetail(const HomePageView &view, const UiHomeLayout &
     const XboxInfo *xbox = XboxInfoOf(titleId);
     char piece[64];
 
-    if (lay.opt[UI_OPT_NAME_GENRE])
+    if (o[UI_OPT_NAME_GENRE])
     {
         if (haveInfo && info.genre > 0)
-            AppendDetail(detail, sizeof(detail), StoreGenreName(info.genre));
+            AppendDetail(detail, sizeof(details[copy]), StoreGenreName(info.genre));
         else if (xbox != NULL)
-            AppendDetail(detail, sizeof(detail), xbox->developer);
+            AppendDetail(detail, sizeof(details[copy]), xbox->developer);
     }
-    if (lay.opt[UI_OPT_NAME_YEAR] && xbox != NULL && xbox->year > 0)
+    if (o[UI_OPT_NAME_YEAR] && xbox != NULL && xbox->year > 0)
     {
         _snprintf(piece, sizeof(piece), "%d", xbox->year);
         piece[sizeof(piece) - 1] = '\0';
-        AppendDetail(detail, sizeof(detail), piece);
+        AppendDetail(detail, sizeof(details[copy]), piece);
     }
-    if (lay.opt[UI_OPT_NAME_RATING] && haveInfo && info.ratings > 0 && info.stars > 0)
+    if (o[UI_OPT_NAME_RATING] && haveInfo && info.ratings > 0 && info.stars > 0)
     {
         char stars[16];
         _snprintf(stars, sizeof(stars), "%d.%d", info.stars / 10, info.stars % 10);
         stars[sizeof(stars) - 1] = '\0';
         TrFormat(piece, sizeof(piece), STR_WIDGET_RATED, stars);
-        AppendDetail(detail, sizeof(detail), piece);
+        AppendDetail(detail, sizeof(details[copy]), piece);
     }
-    if (lay.opt[UI_OPT_NAME_ACHIEVEMENTS])
+    if (o[UI_OPT_NAME_ACHIEVEMENTS])
     {
         // Read for a game once focus has rested on it a moment, not for every
         // game the row passes.
@@ -19506,10 +19676,10 @@ static const char *HomeNameDetail(const HomePageView &view, const UiHomeLayout &
             for (int i = 0; i < count; ++i)
                 earned += AchievementIsEarned(list[i]) ? 1 : 0;
             TrFormat(piece, sizeof(piece), STR_WIDGET_ACHIEVEMENTS, TrNum(earned), TrNum(count));
-            AppendDetail(detail, sizeof(detail), piece);
+            AppendDetail(detail, sizeof(details[copy]), piece);
         }
     }
-    if (lay.opt[UI_OPT_NAME_SIZE_ON_DRIVE])
+    if (o[UI_OPT_NAME_SIZE_ON_DRIVE])
     {
         // From the Storage page's last look round the drives, if there's been one.
         unsigned long long bytes = 0;
@@ -19523,9 +19693,9 @@ static const char *HomeNameDetail(const HomePageView &view, const UiHomeLayout &
             StorageSnapshotRelease(); // only when there was one to hold
         }
         if (bytes > 0 && FormatBytes(bytes, piece, sizeof(piece)))
-            AppendDetail(detail, sizeof(detail), piece);
+            AppendDetail(detail, sizeof(details[copy]), piece);
     }
-    if (lay.opt[UI_OPT_NAME_PLAYED])
+    if (o[UI_OPT_NAME_PLAYED])
     {
         FILETIME when;
         if (LastPlayedOf(titleId, &when))
@@ -19544,17 +19714,17 @@ static const char *HomeNameDetail(const HomePageView &view, const UiHomeLayout &
                 else
                     TrFormat(piece, sizeof(piece), STR_WIDGET_PLAYED_DAYS_AGO, TrNum((int)days));
                 piece[sizeof(piece) - 1] = '\0';
-                AppendDetail(detail, sizeof(detail), piece);
+                AppendDetail(detail, sizeof(details[copy]), piece);
             }
         }
     }
-    if (lay.opt[UI_OPT_NAME_PLATFORM])
+    if (o[UI_OPT_NAME_PLATFORM])
     {
         static const StringId kPlatforms[] = { STR_FILTER_XBOX_360, STR_FILTER_ARCADE, STR_FILTER_ORIGINAL_XBOX,
                                                STR_NAV_HOMEBREW, STR_CONTENT_INDIE_GAME };
         const int kind = tile.disc ? COVER_CASE_360 : CoverCaseKind(titleId);
         if (kind >= 0 && kind < (int)(sizeof(kPlatforms) / sizeof(kPlatforms[0])))
-            AppendDetail(detail, sizeof(detail), Tr(kPlatforms[kind]));
+            AppendDetail(detail, sizeof(details[copy]), Tr(kPlatforms[kind]));
     }
     return detail;
 }
@@ -19564,11 +19734,13 @@ static const char *HomeNameDetail(const HomePageView &view, const UiHomeLayout &
 // Live's catalog, asked for once the focus has rested a moment, so
 // scrolling past doesn't fetch every game. Lines run together - the widget
 // wraps it to two or four.
-static const char *HomeNameDescription(const HomePageView &view, const UiHomeLayout &lay)
+static const char *HomeNameDescription(const HomePageView &view, const UiHomeLayout &lay, int copy)
 {
-    static char text[1200];
+    static char texts[UI_HOME_COPIES][1200];
+    char *text = texts[copy];
     text[0] = '\0';
-    if (lay.hidden[UI_HOME_PART_NAME] || !lay.opt[UI_OPT_NAME_DESCRIPTION] || view.recentFocus < 0 ||
+    const int namePart = UI_HOME_PART_ID(UI_HOME_PART_NAME, copy);
+    if (lay.hidden[namePart] || !lay.opt[copy][UI_OPT_NAME_DESCRIPTION] || view.recentFocus < 0 ||
         view.recentFocus >= view.recentCount)
         return NULL;
     const HomeRecentView &tile = view.recents[view.recentFocus];
@@ -19599,7 +19771,7 @@ static const char *HomeNameDescription(const HomePageView &view, const UiHomeLay
     if (from == NULL)
         return NULL;
     size_t n = 0;
-    for (const char *p = from; *p != '\0' && n + 1 < sizeof(text); ++p)
+    for (const char *p = from; *p != '\0' && n + 1 < sizeof(texts[copy]); ++p)
         text[n++] = (*p == '\n' || *p == '\r') ? ' ' : *p;
     text[n] = '\0';
     return text;
@@ -19691,16 +19863,16 @@ static void FillHomeTileViews(HomePageView &view, const Shell &shell, const Libr
 // The storage widget's drives: the one content installs to, as the sidebar
 // has it, or every drive - the hard drive and the USB ones - each asked how
 // full it is at most every ten seconds, and only while the widget shows.
-static void FillHomeDrives(HomePageView &view, const Shell &shell, const UiHomeLayout &lay)
+static void FillHomeDrives(HomePageView &view, const Shell &shell, const UiHomeLayout &lay, int copy)
 {
-    view.driveCount = 0;
-    if (lay.hidden[UI_HOME_PART_STORAGE])
+    view.driveCount[copy] = 0;
+    if (lay.hidden[UI_HOME_PART_ID(UI_HOME_PART_STORAGE, copy)])
         return;
-    if (!lay.opt[UI_OPT_STORAGE_DRIVES])
+    if (!lay.opt[copy][UI_OPT_STORAGE_DRIVES])
     {
         if (shell.storage.used < 0.0f)
             return;
-        HomeDriveView &d = view.drives[view.driveCount++];
+        HomeDriveView &d = view.drives[copy][view.driveCount[copy]++];
         _snprintf(d.name, sizeof(d.name), "%s", shell.storage.label);
         _snprintf(d.detail, sizeof(d.detail), "%s", shell.storage.detail);
         _snprintf(d.total, sizeof(d.total), "%s", shell.storage.total);
@@ -19723,7 +19895,7 @@ static void FillHomeDrives(HomePageView &view, const Shell &shell, const UiHomeL
     {
         if (statuses[i].used < 0.0f)
             continue; // not there
-        HomeDriveView &d = view.drives[view.driveCount++];
+        HomeDriveView &d = view.drives[copy][view.driveCount[copy]++];
         if (i == 0)
             _snprintf(d.name, sizeof(d.name), "%s", Tr(STR_STORAGE_HARD_DRIVE));
         else
@@ -19966,7 +20138,7 @@ static int HomeFocusPage(const Shell &shell)
         return lay.tiles[shell.homeTile].page;
     if (shell.homeFocus == HOME_FOCUS_RECENTS)
         return g_carouselPage;
-    const int part = UiHomeFocusPart(shell.homeFocus);
+    const int part = UiHomeFocusPart(shell.homeFocus, shell.homeFocusCopy);
     return part >= 0 ? UiHomePartPage(part) : -1;
 }
 
@@ -20003,15 +20175,17 @@ static bool FocusHomePage(Shell &shell, int page)
     }
     static const int kFocusable[] = { HOME_FOCUS_NAV, HOME_FOCUS_PROFILE, HOME_FOCUS_DISC, HOME_FOCUS_DOWNLOAD,
                                       HOME_FOCUS_STORAGE };
-    for (int i = 0; i < (int)(sizeof(kFocusable) / sizeof(kFocusable[0])); ++i)
-    {
-        const int part = UiHomeFocusPart(kFocusable[i]);
-        if (part >= 0 && !lay.hidden[part] && UiHomePartPage(part) == page)
+    for (int c = 0; c < UI_HOME_COPIES; ++c)
+        for (int i = 0; i < (int)(sizeof(kFocusable) / sizeof(kFocusable[0])); ++i)
         {
-            shell.homeFocus = kFocusable[i];
-            return true;
+            const int part = UiHomeFocusPart(kFocusable[i], c);
+            if (part >= 0 && !lay.hidden[part] && UiHomePartPage(part) == page)
+            {
+                shell.homeFocus = kFocusable[i];
+                shell.homeFocusCopy = c;
+                return true;
+            }
         }
-    }
     return false;
 }
 
@@ -20180,6 +20354,7 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
     view.gamesPlayed = played[0] != '\0' ? played : NULL;
     view.signIn = Tr(STR_SIGN_IN);
     view.focus = shell.homeFocus;
+    view.focusCopy = shell.homeFocusCopy;
     view.navFocus = shell.homeNavFocus;
     view.recentFocus = shell.homeSelected;
 
@@ -20210,7 +20385,8 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
     view.discName = shell.discName;
     view.discTitleId = (shell.hasDisc && shell.disc.state == DISC_READY) ? DiscArtTitleId(shell.disc) : 0;
     view.trayOpen = DiscTrayOpen();
-    FillHomeDrives(view, shell, lay);
+    for (int c = 0; c < UI_HOME_COPIES; ++c)
+        FillHomeDrives(view, shell, lay, c);
     // The disc's install, if one is under way: the disc job that's running.
     view.discProgress = -1.0f;
     if (!lay.hidden[UI_HOME_PART_DISC] && PendingDiscJobCount() > 0)
@@ -20251,12 +20427,13 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
         { UI_OPT_PAGES_SHOW_SETTINGS, TILE_GO_SETTINGS, SHELL_PAGE_SETTINGS, STR_NAV_SETTINGS },
     };
     const int queued = PendingDownloadCount() + PendingDiscJobCount() + PendingGameJobCount() + PendingFileJobCount();
-    for (int i = 0; i < (int)(sizeof(kNavButtons) / sizeof(kNavButtons[0])) && view.navCount < HOME_NAV_MAX; ++i)
+    for (int c = 0; c < UI_HOME_COPIES; ++c)
+    for (int i = 0; i < (int)(sizeof(kNavButtons) / sizeof(kNavButtons[0])) && view.navCount[c] < HOME_NAV_MAX; ++i)
     {
         const NavButtonDef &d = kNavButtons[i];
-        if (!lay.opt[d.opt])
+        if (!lay.opt[c][d.opt])
             continue;
-        HomeNavView &item = view.nav[view.navCount++];
+        HomeNavView &item = view.nav[c][view.navCount[c]++];
         item.label = Tr(d.name);
         item.action = d.action;
         // Themes and Wallpapers open pickers, not pages: their own icons, and
@@ -20270,8 +20447,11 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
 
     AddCarouselRow(view, shell, lib);
 
-    view.nameDetail = HomeNameDetail(view, lay); // once the row is built
-    view.nameDescription = HomeNameDescription(view, lay);
+    for (int c = 0; c < UI_HOME_COPIES; ++c)
+    {
+        view.nameDetail[c] = HomeNameDetail(view, lay, c); // once the row is built
+        view.nameDescription[c] = HomeNameDescription(view, lay, c);
+    }
     FillHomeTileViews(view, shell, lib, lay);
     return view;
 }
@@ -22205,18 +22385,19 @@ static bool FindHomeApp(const HomeRecentView &tile, int *shelfOut, int *itemOut)
 
 static bool HomeFocusRect(const Shell &shell, float *x, float *y, float *w, float *h)
 {
+    const int copy = shell.homeFocusCopy;
     if (shell.homeFocus == HOME_FOCUS_NAV)
-        return UiHomeNavRect(shell.homeNavFocus, x, y, w, h);
+        return UiHomeNavRect(shell.homeNavFocus, x, y, w, h, copy);
     if (shell.homeFocus == HOME_FOCUS_TILE)
         return UiHomeTileRect(shell.homeTile, x, y, w, h);
     if (shell.homeFocus == HOME_FOCUS_PROFILE)
-        return UiHomeProfileRect(x, y, w, h);
+        return UiHomeProfileRect(x, y, w, h, copy);
     if (shell.homeFocus == HOME_FOCUS_DISC)
-        return UiHomeDiscRect(x, y, w, h);
+        return UiHomeDiscRect(x, y, w, h, copy);
     if (shell.homeFocus == HOME_FOCUS_DOWNLOAD)
-        return UiHomeDownloadRect(x, y, w, h);
+        return UiHomeDownloadRect(x, y, w, h, copy);
     if (shell.homeFocus == HOME_FOCUS_STORAGE)
-        return UiHomeStorageRect(x, y, w, h);
+        return UiHomeStorageRect(x, y, w, h, copy);
     return UiHomeGamesRect(x, y, w, h);
 }
 
@@ -22240,7 +22421,7 @@ struct HomeFocusSpot
     int focus, index, page;
     float x, y, w, h;
 };
-#define HOME_FOCUS_SPOTS_MAX (HOME_NAV_MAX + 1 + UI_HOME_TILES_MAX + 4 + UI_HOME_PAGES_MAX)
+#define HOME_FOCUS_SPOTS_MAX (UI_HOME_COPIES * (HOME_NAV_MAX + 4) + 1 + UI_HOME_TILES_MAX + UI_HOME_PAGES_MAX)
 
 static int HomeFocusSpots(const HomePageView &home, HomeFocusSpot *out)
 {
@@ -22250,25 +22431,26 @@ static int HomeFocusSpots(const HomePageView &home, HomeFocusSpot *out)
     float x, y, w, h;
 #define ADD_SPOT(f, i, p) do { HomeFocusSpot &s = out[n++]; s.focus = (f); s.index = (i); s.page = (p); \
         s.x = x; s.y = y; s.w = w; s.h = h; } while (0)
-    if (UiHomePagesShown())
-        for (int k = 0; k < home.navCount && k < HOME_NAV_MAX; ++k)
-            if (UiHomeNavRect(k, &x, &y, &w, &h))
-                ADD_SPOT(HOME_FOCUS_NAV, k, UiHomePartPage(UI_HOME_PART_PAGES));
+    for (int c = 0; c < UI_HOME_COPIES; ++c)
+        for (int k = 0; k < home.navCount[c] && k < HOME_NAV_MAX; ++k)
+            if (UiHomeNavRect(k, &x, &y, &w, &h, c))
+                ADD_SPOT(HOME_FOCUS_NAV, c * HOME_NAV_MAX + k, UiHomePartPage(UI_HOME_PART_ID(UI_HOME_PART_PAGES, c)));
     if (home.recentCount > 0 && UiHomeGamesRect(&x, &y, &w, &h))
         ADD_SPOT(HOME_FOCUS_RECENTS, 0, g_carouselPage);
     for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
         if (UiHomeTileRect(t, &x, &y, &w, &h))
             ADD_SPOT(HOME_FOCUS_TILE, t, lay.tiles[t].page);
     static const int kWidgets[] = { HOME_FOCUS_PROFILE, HOME_FOCUS_DISC, HOME_FOCUS_DOWNLOAD, HOME_FOCUS_STORAGE };
-    for (int i = 0; i < 4; ++i)
-    {
-        const bool got = kWidgets[i] == HOME_FOCUS_PROFILE    ? UiHomeProfileRect(&x, &y, &w, &h)
-                         : kWidgets[i] == HOME_FOCUS_DISC     ? UiHomeDiscRect(&x, &y, &w, &h)
-                         : kWidgets[i] == HOME_FOCUS_DOWNLOAD ? UiHomeDownloadRect(&x, &y, &w, &h)
-                                                              : UiHomeStorageRect(&x, &y, &w, &h);
-        if (got)
-            ADD_SPOT(kWidgets[i], 0, UiHomePartPage(UiHomeFocusPart(kWidgets[i])));
-    }
+    for (int c = 0; c < UI_HOME_COPIES; ++c)
+        for (int i = 0; i < 4; ++i)
+        {
+            const bool got = kWidgets[i] == HOME_FOCUS_PROFILE    ? UiHomeProfileRect(&x, &y, &w, &h, c)
+                             : kWidgets[i] == HOME_FOCUS_DISC     ? UiHomeDiscRect(&x, &y, &w, &h, c)
+                             : kWidgets[i] == HOME_FOCUS_DOWNLOAD ? UiHomeDownloadRect(&x, &y, &w, &h, c)
+                                                                  : UiHomeStorageRect(&x, &y, &w, &h, c);
+            if (got)
+                ADD_SPOT(kWidgets[i], c, UiHomePartPage(UiHomeFocusPart(kWidgets[i], c)));
+        }
     float gx, gy, gw, gh, hereX, hereY;
     if (UiHomeGamesRect(&gx, &gy, &gw, &gh))
     {
@@ -22295,10 +22477,12 @@ static bool HomeSpotIsFocus(const Shell &shell, const HomeFocusSpot &s)
     if (s.focus != shell.homeFocus)
         return false;
     if (s.focus == HOME_FOCUS_NAV)
-        return s.index == shell.homeNavFocus;
+        return s.index == shell.homeFocusCopy * HOME_NAV_MAX + shell.homeNavFocus;
     if (s.focus == HOME_FOCUS_TILE)
         return s.index == shell.homeTile;
-    return s.index < 1000;
+    if (s.focus == HOME_FOCUS_RECENTS)
+        return s.index < 1000;
+    return s.index == shell.homeFocusCopy;
 }
 
 static void FocusHomeSpot(Shell &shell, const HomeFocusSpot &s)
@@ -22307,9 +22491,14 @@ static void FocusHomeSpot(Shell &shell, const HomeFocusSpot &s)
         UseCarouselPage(shell, s.index - 1000);
     shell.homeFocus = s.focus;
     if (s.focus == HOME_FOCUS_NAV)
-        shell.homeNavFocus = s.index;
+    {
+        shell.homeFocusCopy = s.index / HOME_NAV_MAX;
+        shell.homeNavFocus = s.index % HOME_NAV_MAX;
+    }
     else if (s.focus == HOME_FOCUS_TILE)
         shell.homeTile = s.index;
+    else if (s.focus != HOME_FOCUS_RECENTS)
+        shell.homeFocusCopy = s.index;
 }
 
 // The D-pad on Home: the nearest thing that way on the page you're on -
@@ -22385,7 +22574,8 @@ static bool MoveHomeFocus(Shell &shell, const HomePageView &home, WORD nav)
     // On to the next page that way. Where things are is measured on their
     // own page, as if it were shown - ours too, unless it's on every page.
     float hereX = 0.0f, hereY = 0.0f;
-    if (UiHomeFocusPart(shell.homeFocus) < 0 || UiHomePartPage(UiHomeFocusPart(shell.homeFocus)) != UI_HOME_PAGE_EVERY)
+    const int focusPart = UiHomeFocusPart(shell.homeFocus, shell.homeFocusCopy);
+    if (focusPart < 0 || UiHomePartPage(focusPart) != UI_HOME_PAGE_EVERY)
         UiHomePageShift(here, &hereX, &hereY);
     const float ourX = acx - hereX, ourY = acy - hereY;
     const int cols = UiHomePageColumns(lay);
@@ -27538,10 +27728,11 @@ int main()
             {
                 // The widget hidden while it had focus: back to the games.
                 float px, py, pw, ph;
-                const bool gone = shell.homeFocus == HOME_FOCUS_PROFILE  ? !UiHomeProfileRect(&px, &py, &pw, &ph)
-                                : shell.homeFocus == HOME_FOCUS_DISC     ? !UiHomeDiscRect(&px, &py, &pw, &ph)
-                                : shell.homeFocus == HOME_FOCUS_DOWNLOAD ? !UiHomeDownloadRect(&px, &py, &pw, &ph)
-                                                                         : !UiHomeStorageRect(&px, &py, &pw, &ph);
+                const int fc = shell.homeFocusCopy;
+                const bool gone = shell.homeFocus == HOME_FOCUS_PROFILE  ? !UiHomeProfileRect(&px, &py, &pw, &ph, fc)
+                                : shell.homeFocus == HOME_FOCUS_DISC     ? !UiHomeDiscRect(&px, &py, &pw, &ph, fc)
+                                : shell.homeFocus == HOME_FOCUS_DOWNLOAD ? !UiHomeDownloadRect(&px, &py, &pw, &ph, fc)
+                                                                         : !UiHomeStorageRect(&px, &py, &pw, &ph, fc);
                 if (gone)
                     shell.homeFocus = home.recentCount > 0 ? HOME_FOCUS_RECENTS : HOME_FOCUS_NAV;
             }
@@ -27591,40 +27782,47 @@ int main()
                         shell.homeFocus = HOME_FOCUS_RECENTS;
                         found = true;
                     }
-                    for (int b = 0; b < home.navCount && !found; ++b)
-                        if (UiHomePagesShown() && UiHomeNavRect(b, &fx, &fy, &fw, &fh))
+                    for (int c = 0; c < UI_HOME_COPIES && !found; ++c)
+                        for (int b = 0; b < home.navCount[c] && !found; ++b)
+                            if (UiHomePagesShown() && UiHomeNavRect(b, &fx, &fy, &fw, &fh, c))
+                            {
+                                shell.homeFocus = HOME_FOCUS_NAV;
+                                shell.homeFocusCopy = c;
+                                shell.homeNavFocus = b;
+                                found = true;
+                            }
+                    for (int c = 0; c < UI_HOME_COPIES && !found; ++c)
+                    {
+                        int f = -1;
+                        if (UiHomeProfileRect(&fx, &fy, &fw, &fh, c))
+                            f = HOME_FOCUS_PROFILE;
+                        else if (UiHomeDiscRect(&fx, &fy, &fw, &fh, c))
+                            f = HOME_FOCUS_DISC;
+                        else if (UiHomeDownloadRect(&fx, &fy, &fw, &fh, c))
+                            f = HOME_FOCUS_DOWNLOAD;
+                        else if (UiHomeStorageRect(&fx, &fy, &fw, &fh, c))
+                            f = HOME_FOCUS_STORAGE;
+                        if (f >= 0)
                         {
-                            shell.homeFocus = HOME_FOCUS_NAV;
-                            shell.homeNavFocus = b;
+                            shell.homeFocus = f;
+                            shell.homeFocusCopy = c;
                             found = true;
                         }
-                    if (!found && UiHomeProfileRect(&fx, &fy, &fw, &fh))
-                    {
-                        shell.homeFocus = HOME_FOCUS_PROFILE;
-                        found = true;
                     }
-                    if (!found && UiHomeDiscRect(&fx, &fy, &fw, &fh))
-                    {
-                        shell.homeFocus = HOME_FOCUS_DISC;
-                        found = true;
-                    }
-                    if (!found && UiHomeDownloadRect(&fx, &fy, &fw, &fh))
-                    {
-                        shell.homeFocus = HOME_FOCUS_DOWNLOAD;
-                        found = true;
-                    }
-                    if (!found && UiHomeStorageRect(&fx, &fy, &fw, &fh))
-                        shell.homeFocus = HOME_FOCUS_STORAGE;
                 }
             }
             // The page buttons are above the games, or below them.
-            const WORD toPages = UiHomePagesAtBottom() ? XINPUT_GAMEPAD_DPAD_DOWN : XINPUT_GAMEPAD_DPAD_UP;
-            const WORD toGames = UiHomePagesAtBottom() ? XINPUT_GAMEPAD_DPAD_UP : XINPUT_GAMEPAD_DPAD_DOWN;
+            if (shell.homeFocusCopy < 0 || shell.homeFocusCopy >= UI_HOME_COPIES)
+                shell.homeFocusCopy = 0;
+            const int navCopy = shell.homeFocus == HOME_FOCUS_NAV ? shell.homeFocusCopy : 0;
+            const int navCount = home.navCount[navCopy];
+            const WORD toPages = UiHomePagesAtBottom(navCopy) ? XINPUT_GAMEPAD_DPAD_DOWN : XINPUT_GAMEPAD_DPAD_UP;
+            const WORD toGames = UiHomePagesAtBottom(navCopy) ? XINPUT_GAMEPAD_DPAD_UP : XINPUT_GAMEPAD_DPAD_DOWN;
 
-            if (shell.homeFocus == HOME_FOCUS_NAV && home.navCount == 0 && home.recentCount > 0)
+            if (shell.homeFocus == HOME_FOCUS_NAV && navCount == 0 && home.recentCount > 0)
                 shell.homeFocus = HOME_FOCUS_RECENTS; // every page button switched off
-            if (shell.homeNavFocus > home.navCount - 1)
-                shell.homeNavFocus = home.navCount - 1;
+            if (shell.homeNavFocus > navCount - 1)
+                shell.homeNavFocus = navCount - 1;
             if (shell.homeNavFocus < 0)
                 shell.homeNavFocus = 0;
             if (shell.homeSelected > home.recentCount - 1)
@@ -27760,7 +27958,7 @@ int main()
                 // Off the row's ends, and down off it, to whatever's nearest.
                 // A column goes by place every way: up and down it, and off
                 // its sides.
-                if (UiHomePagesColumn() && input.nav != 0)
+                if (UiHomePagesColumn(navCopy) && input.nav != 0)
                 {
                     if (!MoveHomeFocus(shell, home, input.nav) && input.nav == toGames && home.recentCount > 0 &&
                         !homeLay.carouselHidden)
@@ -27768,22 +27966,22 @@ int main()
                 }
                 else if ((input.nav == toGames || input.nav == toPages ||
                      (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && shell.homeNavFocus == 0) ||
-                     (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT && shell.homeNavFocus + 1 >= home.navCount)) &&
+                     (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT && shell.homeNavFocus + 1 >= navCount)) &&
                     MoveHomeFocus(shell, home, input.nav))
                     ;
                 else if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && shell.homeNavFocus > 0)
                     shell.homeNavFocus--;
-                else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT && shell.homeNavFocus + 1 < home.navCount)
+                else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT && shell.homeNavFocus + 1 < navCount)
                     shell.homeNavFocus++;
                 else if (input.nav == toGames && home.recentCount > 0 && !homeLay.carouselHidden)
                     shell.homeFocus = HOME_FOCUS_RECENTS;
-                else if ((pressed & XINPUT_GAMEPAD_A) && home.navCount > 0)
+                else if ((pressed & XINPUT_GAMEPAD_A) && navCount > 0)
                 {
                     // Straight into the page's content. Landing in the
                     // sidebar (Games and the Queue have it) rather than on
                     // the page would be a stop on the way to nowhere.
                     // Home's own button: you're here - down to the games.
-                    const HomeNavView &button = home.nav[shell.homeNavFocus];
+                    const HomeNavView &button = home.nav[navCopy][shell.homeNavFocus];
                     if (button.action < 0)
                     {
                         if (home.recentCount > 0)
@@ -28969,7 +29167,7 @@ int main()
             // The hints widget can leave these two out: they're always the same.
             UiHomeLayout hintLay;
             UiGetHomeLayout(&hintLay);
-            const bool system = hintLay.opt[UI_OPT_HINTS_SYSTEM] != 0;
+            const bool system = hintLay.opt[0][UI_OPT_HINTS_SYSTEM] != 0;
             if (system)
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_BACK, TrW(STR_SYSTEM));
             if (system && !(shell.homeFocus == HOME_FOCUS_RECENTS && view.recentCount > 0 &&
@@ -28979,7 +29177,7 @@ int main()
 
             if (shell.homeFocus == HOME_FOCUS_NAV)
             {
-                if (view.navCount > 0)
+                if (view.navCount[shell.homeFocusCopy] > 0)
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_OPEN));
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
             }

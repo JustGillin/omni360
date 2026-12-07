@@ -232,6 +232,14 @@ carousel, and every other widget is on every page. In Edit Home it's
 **Shown on**, under **Pages**, in each tile's and widget's options. **Add
 a tile** puts the new tile on the page you're looking at.
 
+Each widget can be on Home up to four times, say a small clock on page 1 and
+a big one on page 2. All but the button hints can. In Edit Home, **Add
+another** at the bottom of a widget's options puts a copy on the page you're
+looking at, with the same options. Move it and change it on its own.
+**Remove** on a copy takes it off. A copy's lines have its number after
+the widget's word: `home-clock-2: 80,10`, `home-clock-2-size: 150`,
+`home-clock-2-page: 2`.
+
 ## Older themes (format 1)
 
 Themes saved before format 2 have no `format:` line. They kept their font,
