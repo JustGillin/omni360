@@ -26,6 +26,8 @@ static IDirect3DSurface9 *g_target = NULL, *g_depth = NULL;
 static IDirect3DTexture9 *g_texture = NULL;
 static DWORD g_lastAt = 0;
 static bool g_ready = false; // the renderer has drawn the avatar at least once
+static LPXAVATARANIMATION g_wave = NULL; // the console's own wave, loaded once
+static bool g_waveDue = false;           // to wave as soon as it can
 
 bool AvatarStart(IDirect3DDevice9 *device)
 {
@@ -66,6 +68,12 @@ bool AvatarStart(IDirect3DDevice9 *device)
         XAvatarShutdown();
         return false;
     }
+    // Optional: without it, the avatar just doesn't wave.
+    if (FAILED(XAvatarLoadAnimation(&XAVATAR_ANIMATION_GENERIC_WAVE, 0, &g_wave)))
+    {
+        dprintf("[avatar] couldn't load the wave\n");
+        g_wave = NULL;
+    }
     g_avatarOn = true;
     dprintf("[avatar] started\n");
     return true;
@@ -84,6 +92,9 @@ static void ReleaseRenderer()
 void AvatarStop()
 {
     ReleaseRenderer();
+    if (g_wave != NULL)
+        g_wave->Release();
+    g_wave = NULL;
     if (g_texture != NULL)
         g_texture->Release();
     if (g_depth != NULL)
@@ -123,10 +134,16 @@ void AvatarSetUser(int user)
         return;
     }
     g_lastAt = GetTickCount();
+    g_waveDue = true; // hello, once it's here
     dprintf("[avatar] loading profile %d's avatar\n", user);
 }
 
-IDirect3DTexture9 *AvatarRender()
+void AvatarWave()
+{
+    g_waveDue = true;
+}
+
+IDirect3DTexture9 *AvatarRender(bool fullBody)
 {
     if (!g_avatarOn || g_renderer == NULL)
         return NULL;
@@ -141,6 +158,20 @@ IDirect3DTexture9 *AvatarRender()
     const HRESULT status = g_renderer->GetStatus();
     if (status != S_OK)
         return g_ready ? g_texture : NULL; // still loading
+
+    // A wave asked for: the console's wave, then its own idles again (a
+    // NULL in the list is "an idle of its choosing").
+    if (g_waveDue && (g_wave == NULL || g_wave->GetStatus() == S_OK))
+    {
+        g_waveDue = false;
+        if (g_wave != NULL)
+        {
+            LPXAVATARANIMATION list[2] = {g_wave, NULL};
+            const HRESULT played = g_renderer->PlayAnimations(2, list, XAVATAR_PLAYANIMATIONS_FLAGS_DEFAULT);
+            if (FAILED(played))
+                dprintf("[avatar] couldn't wave: %08lX\n", (unsigned long)played);
+        }
+    }
 
     IDirect3DSurface9 *oldTarget = NULL, *oldDepth = NULL;
     g_device->GetRenderTarget(0, &oldTarget);
@@ -163,9 +194,16 @@ IDirect3DTexture9 *AvatarRender()
     // See-through round it, so it stands on whatever's behind.
     g_device->Clear(0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0x00000000, 1.0f, 0);
 
+    // All of it in the whole texture, or head and shoulders in its top
+    // square.
+    if (!fullBody)
+    {
+        vp.Height = AVATAR_TEX_W;
+        g_device->SetViewport(&vp);
+    }
     XMMATRIX model, view, projection;
-    g_renderer->GetMatrices(XAVATAR_RENDER_VIEW_FULL_BODY, (float)AVATAR_TEX_W / (float)AVATAR_TEX_H, &model, &view,
-                            &projection);
+    g_renderer->GetMatrices(fullBody ? XAVATAR_RENDER_VIEW_FULL_BODY : XAVATAR_RENDER_VIEW_HEAD_AND_SHOULDERS,
+                            (float)vp.Width / (float)vp.Height, &model, &view, &projection);
     if (SUCCEEDED(g_renderer->Render(g_device, model, view, projection)))
     {
         g_device->Resolve(D3DRESOLVE_RENDERTARGET0, NULL, g_texture, NULL, 0, 0, NULL, 0.0f, 0, NULL);

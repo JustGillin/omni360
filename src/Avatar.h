@@ -14,8 +14,9 @@
 // frame, with its own depth, and the frame shows that texture like any
 // picture.
 //
-// A TEST for now (2026-12-07): Home shows it in its bottom right corner, to
-// prove it works on the console before it becomes a tile or a widget.
+// Home's Profile widget shows it in place of the gamer picture when its
+// Picture is Avatar (head and shoulders, in the picture's square) or Full
+// avatar (all of it, standing beside the gamertag).
 
 // Starts the avatar system on the UI's device. False if it couldn't start;
 // AvatarTexture is then always NULL.
@@ -29,11 +30,17 @@ void AvatarSetUser(int user);
 // Before a frame, on the UI thread, with the device resumed and nothing
 // drawn yet - it draws into the start of EDRAM, which the frame then
 // clears: the avatar moved on by the time since the last call, and drawn
-// into its texture. Returns that texture, AVATAR_TEX_W x AVATAR_TEX_H, or
-// NULL while there's no avatar (yet).
-IDirect3DTexture9 *AvatarRender();
+// into its texture, AVATAR_TEX_W x AVATAR_TEX_H, on nothing: all of it,
+// or head and shoulders in the texture's top square. Returns that texture,
+// or NULL while there's no avatar (yet). Called only while something shows
+// it, so it costs nothing otherwise.
+IDirect3DTexture9 *AvatarRender(bool fullBody);
 
-#define AVATAR_TEX_W 512
-#define AVATAR_TEX_H 1024
+// Waves, once it's loaded, then goes back to its idles - on coming back to
+// Home. Again before it's waved: still the one wave.
+void AvatarWave();
+
+#define AVATAR_TEX_W 256
+#define AVATAR_TEX_H 512
 
 #endif

@@ -1275,7 +1275,7 @@ static const char *const kOptShown[] = { "Hidden", "Shown" };
 static const char *const kOptProfileLayout[] = { "Row", "Column" };
 static const char *const kOptDotsStyle[] = { "Dots", "Lines", "Numbers", "Names" };
 static const char *const kOptDotsLayout[] = { "Map", "Row", "Column" };
-static const char *const kOptPicture[] = { "Round", "Square" };
+static const char *const kOptPicture[] = { "Round", "Square", "Avatar", "Full avatar" };
 static const char *const kOptPageLabels[] = { "Icons", "Icons and names", "Names" };
 static const char *const kOptClockDate[] = { "None", "Under", "Beside" };
 static const char *const kOptNameDescription[] = { "Hidden", "2 lines", "4 lines" };
@@ -1701,7 +1701,7 @@ static const char *TileKey(int i)
 static const char *const kGradientColorKeys[3] = { "home-gradient-1: ", "home-gradient-2: ", "home-gradient-3: " };
 static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_LAYOUT, "Layout", "home-profile-layout: ", kOptProfileLayout, 2 },
-    { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_PICTURE, "Picture", "home-profile-picture: ", kOptPicture, 2 },
+    { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_PICTURE, "Picture", "home-profile-picture: ", kOptPicture, 4 },
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_NAME, "Gamertag", "home-profile-gamertag: ", kOptShown, 2 },
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_SCORE, "Gamerscore", "home-profile-gamerscore: ", kOptShown, 2 },
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_ALIGN, "Alignment", "home-profile-align: ", kOptAlign, 3 },

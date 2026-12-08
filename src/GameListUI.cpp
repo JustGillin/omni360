@@ -648,6 +648,7 @@ static D3DTexture *CreateTextureFromArgb(const unsigned long *pixels, unsigned l
 // The signed-in profile's picture, beside the gamertag on Home. NULL with
 // nobody signed in, or a profile whose picture wouldn't read.
 static D3DTexture *g_gamerPicture = NULL;
+static D3DTexture *g_avatarTex = NULL; // the avatar this frame, when a Profile widget shows it (Avatar.h)
 
 void SetGamerPicture(const unsigned long *pixels, unsigned long w, unsigned long h)
 {
@@ -12147,7 +12148,8 @@ static void HomeNavWidths(const HomePageView &view, int navCount, float size, fl
 struct HomeProfileGeom
 {
     bool pic;
-    float picX, picY, picSize;
+    float picX, picY, picW, picH; // the picture's box: square, or tall for the full avatar
+    float picSize;                // a square picture's side, at the box's foot, in its middle
     const char *name;
     float nameX, nameMid;
     DWORD nameAlign;
@@ -12163,6 +12165,20 @@ struct HomeProfileGeom
 static float HomeProfileScale()
 {
     return Clampf((float)HomeOpt(UI_OPT_PROFILE_SIZE), 25.0f, 300.0f) / 100.0f; // Size, %: 100 the old Medium
+}
+
+// The picture's box: a square the size of a row of text, or for the full
+// avatar a box half as wide as it's tall, as tall as two of those squares
+// and a half, so the whole avatar stands beside the lines.
+#define HOME_PROFILE_FULL_TALL 2.5f
+static void HomeProfilePicBox(float navH, float k, float *w, float *h)
+{
+    *w = *h = navH * k;
+    if (HomeOpt(UI_OPT_PROFILE_PICTURE) == UI_PROFILE_PICTURE_FULL)
+    {
+        *h = navH * k * HOME_PROFILE_FULL_TALL;
+        *w = *h * 0.5f;
+    }
 }
 
 static float HomeScoreWidth(const char *score, float k)
@@ -12203,7 +12219,9 @@ static void HomeProfileSize(const HomePageView &view, float navH, float *w, floa
     bool pic;
     const char *name, *score, *ach;
     HomeProfilePieces(view, &pic, &name, &score, &ach);
-    const float k = HomeProfileScale(), picSize = navH * k;
+    const float k = HomeProfileScale();
+    float picW, picH;
+    HomeProfilePicBox(navH, k, &picW, &picH);
     const float nameW = name != NULL ? TextWidth(name, 1.0f * k, true) : 0.0f, scoreW = HomeScoreWidth(score, k);
     const float achW = ach != NULL ? TextWidth(ach, HOME_PROFILE_ACH_SCALE * k, true) : 0.0f;
     float text = nameW > scoreW ? nameW : scoreW;
@@ -12213,13 +12231,13 @@ static void HomeProfileSize(const HomePageView &view, float navH, float *w, floa
                         (ach != NULL ? LineHeight(HOME_PROFILE_ACH_SCALE * k) : 0.0f);
     if (HomeOpt(UI_OPT_PROFILE_LAYOUT) == 1)
     {
-        *w = pic && picSize > text ? picSize : text;
-        *h = (pic ? picSize : 0.0f) + (pic && lines > 0.0f ? S(6.0f) * k : 0.0f) + lines;
+        *w = pic && picW > text ? picW : text;
+        *h = (pic ? picH : 0.0f) + (pic && lines > 0.0f ? S(6.0f) * k : 0.0f) + lines;
     }
     else
     {
-        *w = (pic ? picSize : 0.0f) + (pic && text > 0.0f ? S(12.0f) * k : 0.0f) + text;
-        *h = pic && picSize > lines ? picSize : lines;
+        *w = (pic ? picW : 0.0f) + (pic && text > 0.0f ? S(12.0f) * k : 0.0f) + text;
+        *h = pic && picH > lines ? picH : lines;
     }
     if (*h <= 0.0f)
         *w = 0.0f;
@@ -12230,7 +12248,8 @@ static HomeProfileGeom HomeProfileLayout(const HomePageView &view, const HomePar
     HomeProfileGeom g;
     HomeProfilePieces(view, &g.pic, &g.name, &g.score, &g.ach);
     g.k = HomeProfileScale();
-    g.picSize = navH * g.k;
+    HomeProfilePicBox(navH, g.k, &g.picW, &g.picH);
+    g.picSize = g.picW < g.picH ? g.picW : g.picH;
     g.scoreW = HomeScoreWidth(g.score, g.k);
     const float achW = g.ach != NULL ? TextWidth(g.ach, HOME_PROFILE_ACH_SCALE * g.k, true) : 0.0f;
     const float nameH = LineHeight(1.0f * g.k), scoreH = LineHeight(0.8f * g.k);
@@ -12243,10 +12262,10 @@ static HomeProfileGeom HomeProfileLayout(const HomePageView &view, const HomePar
         // that, then the achievements - each at the left, in the middle or
         // at the right.
         float y = box.cy - box.h * 0.5f;
-        g.picX = align == 0 ? box.x : (align == 2 ? right - g.picSize : box.x + (box.w - g.picSize) * 0.5f);
+        g.picX = align == 0 ? box.x : (align == 2 ? right - g.picW : box.x + (box.w - g.picW) * 0.5f);
         g.picY = y;
         if (g.pic)
-            y += g.picSize + S(6.0f) * g.k;
+            y += g.picH + S(6.0f) * g.k;
         g.nameX = align == 0 ? box.x : (align == 2 ? right : box.x + box.w * 0.5f);
         g.nameMid = y + nameH * 0.5f;
         g.nameAlign = align == 0 ? 0 : (align == 2 ? ATGFONT_RIGHT : ATGFONT_CENTER_X);
@@ -12264,11 +12283,11 @@ static HomeProfileGeom HomeProfileLayout(const HomePageView &view, const HomePar
     // achievements under that) - the lines spread over the picture's height
     // rather than crowding its middle. On the right, the picture's at the
     // right and the text lines up against it.
-    g.picY = box.cy - g.picSize * 0.5f;
-    const float gap = g.pic ? g.picSize + S(12.0f) * g.k : 0.0f;
+    g.picY = box.cy - g.picH * 0.5f;
+    const float gap = g.pic ? g.picW + S(12.0f) * g.k : 0.0f;
     if (align == 2)
     {
-        g.picX = right - g.picSize;
+        g.picX = right - g.picW;
         g.nameX = right - gap;
         g.scoreX = g.nameX - g.scoreW;
         g.achX = g.nameX - achW;
@@ -13750,25 +13769,41 @@ static void DrawHomeWidgetQuadsOne(const HomePageView &view, const HomeLayout &L
                           profile.w + pad * 2.0f, profile.h + padV * 2.0f, g_M.radius, plainLight);
         }
         const HomeProfileGeom g = HomeProfileLayout(view, profile, L.navH);
-        const float r = HomeOpt(UI_OPT_PROFILE_PICTURE) == 1 ? R(6.0f) * g.k
-                                                              : (UI_ROUNDED_CORNERS ? g.picSize * 0.5f : 0.0f);
-        if (g.pic && view.gamertag != NULL && g_gamerPicture != NULL)
-            TextureRound(g_gamerPicture, g.picX, g.picY, g.picSize, g.picSize, r, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF,
+        const int picture = HomeOpt(UI_OPT_PROFILE_PICTURE);
+        const bool avatar = picture == UI_PROFILE_PICTURE_AVATAR || picture == UI_PROFILE_PICTURE_FULL;
+        const float r = picture == UI_PROFILE_PICTURE_SQUARE ? R(6.0f) * g.k
+                                                             : (UI_ROUNDED_CORNERS ? g.picSize * 0.5f : 0.0f);
+        // A square picture at the box's foot, in its middle - the box itself
+        // when it's square.
+        const float sqX = g.picX + (g.picW - g.picSize) * 0.5f, sqY = g.picY + g.picH - g.picSize;
+        if (g.pic && view.gamertag != NULL && avatar && g_avatarTex != NULL)
+        {
+            // The avatar, moving, on nothing - drawn before the frame, head
+            // and shoulders in the texture's top square, or all of it.
+            const bool full = picture == UI_PROFILE_PICTURE_FULL;
+            DrawQuadUV(g_avatarTex, g.picX, g.picY, g.picW, g.picH, 0.0f, 0.0f, 1.0f, full ? 1.0f : 0.5f, 0xFFFFFFFF,
+                       0xFFFFFFFF, 0xFFFFFFFF, true);
+        }
+        else if (g.pic && view.gamertag != NULL && g_gamerPicture != NULL)
+            TextureRound(g_gamerPicture, sqX, sqY, g.picSize, g.picSize, r, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF,
                          0xFFFFFFFF);
         else if (g.pic)
         {
             // Nobody signed in: an empty picture, a head and shoulders in it.
-            FillRound(g.picX, g.picY, g.picSize, g.picSize, r, 0x33FFFFFF);
-            const float cx = g.picX + g.picSize * 0.5f, head = g.picSize * 0.26f;
-            FillRound(cx - head * 0.5f, g.picY + g.picSize * 0.2f, head, head, head * 0.5f, 0x99FFFFFF);
+            FillRound(sqX, sqY, g.picSize, g.picSize, r, 0x33FFFFFF);
+            const float cx = sqX + g.picSize * 0.5f, head = g.picSize * 0.26f;
+            FillRound(cx - head * 0.5f, sqY + g.picSize * 0.2f, head, head, head * 0.5f, 0x99FFFFFF);
             const float bw = g.picSize * 0.48f, bh = g.picSize * 0.2f;
-            FillRound(cx - bw * 0.5f, g.picY + g.picSize * 0.52f, bw, bh, bh * 0.5f, 0x99FFFFFF);
+            FillRound(cx - bw * 0.5f, sqY + g.picSize * 0.52f, bw, bh, bh * 0.5f, 0x99FFFFFF);
         }
         if ((view.focus == HOME_FOCUS_PROFILE && view.focusCopy == g_partCopy) && !g_homeEdit)
         {
-            // Focused: the picture ringed, or the whole widget without one.
-            if (g.pic)
-                FocusRing(g.picX, g.picY, g.picSize, g.picSize, r);
+            // Focused: the picture ringed (the whole box round an avatar),
+            // or the whole widget without one.
+            if (g.pic && avatar && g_avatarTex != NULL)
+                FocusRing(g.picX, g.picY, g.picW, g.picH, R(8.0f));
+            else if (g.pic)
+                FocusRing(sqX, sqY, g.picSize, g.picSize, r);
             else
                 FocusRing(profile.x - S(8.0f), profile.cy - profile.h * 0.5f - S(4.0f), profile.w + S(16.0f),
                           profile.h + S(8.0f), R(8.0f));
@@ -17675,10 +17710,29 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     if (g_tileStyle == UI_TILE_BOX)
         BakeSpineLabels(view);
 
-    // TEST (Avatar.h): the profile's avatar, drawn before the frame too.
-    g_pd3dDevice->Resume();
-    D3DTexture *avatar = AvatarRender();
-    g_pd3dDevice->Suspend();
+    // The profile's avatar, drawn before the frame too - only while a
+    // Profile widget shown last frame has an avatar for its picture (the
+    // first such copy's framing, if two differ). Coming back to Home, it
+    // waves: Home's frames began afresh last frame.
+    static double avatarPageAt = -1.0e9;
+    if (g_pageShownAt != avatarPageAt)
+    {
+        avatarPageAt = g_pageShownAt;
+        AvatarWave();
+    }
+    g_avatarTex = NULL;
+    for (int c = 0; c < UI_HOME_COPIES && view.gamertag != NULL; ++c)
+    {
+        const int picture = HomeLayoutNow().opt[c][UI_OPT_PROFILE_PICTURE];
+        if (g_homeParts[UI_HOME_PART_ID(UI_HOME_PART_PROFILE, c)].shown &&
+            (picture == UI_PROFILE_PICTURE_AVATAR || picture == UI_PROFILE_PICTURE_FULL))
+        {
+            g_pd3dDevice->Resume();
+            g_avatarTex = AvatarRender(picture == UI_PROFILE_PICTURE_FULL);
+            g_pd3dDevice->Suspend();
+            break;
+        }
+    }
 
     BeginPageFrame();
     const bool showToast = ToastVisibleThisFrame();
@@ -17911,13 +17965,6 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     {
         TileEntranceScope entering(view.tileFocus);
         DrawHomeTileQuads(view, view.tileFocus, true);
-    }
-    // TEST (Avatar.h): the avatar standing in the bottom right corner.
-    if (avatar != NULL && !exploded)
-    {
-        const float h = g_M.screenH * 0.5f, w = h * (float)AVATAR_TEX_W / (float)AVATAR_TEX_H;
-        ClearClip();
-        DrawQuad(avatar, g_M.screenW - w - S(30.0f), g_M.screenH - h - S(40.0f), w, h, 0xFFFFFFFF);
     }
     if (exploded)
     {

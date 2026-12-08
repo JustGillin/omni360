@@ -222,7 +222,7 @@ enum UiHomePart
 enum UiHomeOpt
 {
     UI_OPT_PROFILE_LAYOUT,  // 0 a row, 1 a column
-    UI_OPT_PROFILE_PICTURE, // 0 round, 1 square
+    UI_OPT_PROFILE_PICTURE, // a UiProfilePicture
     UI_OPT_PROFILE_NAME,    // gamertag: 0 hidden, 1 shown
     UI_OPT_PROFILE_SCORE,   // gamerscore: likewise
     UI_OPT_PROFILE_ALIGN,   // 0 left, 1 centre (a column's), 2 right - the picture on that side
@@ -1244,6 +1244,15 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount);
 // The signed-in profile's picture for Home, as 0xAARRGGBB pixels, row after
 // row - or NULL to clear it. Copied into a texture; the caller keeps pixels.
 void SetGamerPicture(const unsigned long *pixels, unsigned long w, unsigned long h);
+// The Profile widget's Picture: the gamer picture round or square, or the
+// profile's avatar, moving (Avatar.h) - head and shoulders, or all of it.
+enum UiProfilePicture
+{
+    UI_PROFILE_PICTURE_ROUND,
+    UI_PROFILE_PICTURE_SQUARE,
+    UI_PROFILE_PICTURE_AVATAR,
+    UI_PROFILE_PICTURE_FULL
+};
 // The profile whose avatar Home shows (Avatar.h): a user index, -1 nobody.
 void UiSetAvatarUser(int user);
 
