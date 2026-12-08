@@ -10144,23 +10144,26 @@ static void CopyArtIntoTheme(const char *themeFolder)
     }
 }
 
-// A look line as a theme.txt has it: buttons, icons, sounds and font by
-// their own name, as they sit in the theme's folder.
+// A look line as a theme.txt has it: buttons, icons, sounds, font and each
+// image widget's picture by their own name, as they sit in the theme's
+// folder.
 static std::string ThemeArtLine(const char *line)
 {
-    static const char *const kKeys[] = { "home-buttons: ", "home-icons: ", "home-sounds: ", FONT_KEY,
-                                         "home-image-file: " };
-    for (int i = 0; i < (int)(sizeof(kKeys) / sizeof(kKeys[0])); ++i)
+    static const char *const kKeys[] = { "home-buttons: ", "home-icons: ", "home-sounds: ", FONT_KEY };
+    const char *key = NULL;
+    for (int i = 0; i < (int)(sizeof(kKeys) / sizeof(kKeys[0])) && key == NULL; ++i)
+        if (strncmp(line, kKeys[i], strlen(kKeys[i])) == 0)
+            key = kKeys[i];
+    for (int c = 0; c < UI_HOME_COPIES && key == NULL; ++c)
     {
-        const size_t len = strlen(kKeys[i]);
-        if (strncmp(line, kKeys[i], len) == 0)
-        {
-            const char *slash = strchr(line + len, '/');
-            if (slash != NULL)
-                return std::string(kKeys[i]) + (slash + 1);
-        }
+        const char *image = HomeCopyKey("home-image-file: ", UI_HOME_PART_IMAGE, c);
+        if (strncmp(line, image, strlen(image)) == 0)
+            key = image;
     }
-    return line;
+    if (key == NULL)
+        return line;
+    const char *slash = strchr(line + strlen(key), '/');
+    return slash != NULL ? std::string(key) + (slash + 1) : std::string(line);
 }
 
 // Using a theme: its theme.txt names its own buttons, icons, sounds and font
@@ -10170,10 +10173,17 @@ static void PointArtAtTheme(const char *themeFolderName)
 {
     static const char *const kKeys[ART_KIND_COUNT] = { "home-buttons: ", "home-icons: ", "home-sounds: ", FONT_KEY,
                                                        "home-image-file: " };
-    for (int kind = 0; kind < ART_KIND_COUNT; ++kind)
+    // Each kind once, and the images kind again for each image widget copy.
+    for (int at = 0; at < ART_KIND_COUNT + UI_HOME_COPIES - 1; ++at)
     {
+        const int kind = at < ART_KIND_COUNT ? at : ART_IMAGES;
+        char key[64];
+        strncpy(key, at < ART_KIND_COUNT ? kKeys[at]
+                                         : HomeCopyKey("home-image-file: ", UI_HOME_PART_IMAGE, at - ART_KIND_COUNT + 1),
+                sizeof(key));
+        key[sizeof(key) - 1] = '\0';
         char value[128];
-        GetSettingsShort(kKeys[kind], value, sizeof(value));
+        GetSettingsShort(key, value, sizeof(value));
         if (value[0] == '\0' || strchr(value, '/') != NULL)
             continue;
         char dir[260];
@@ -10182,7 +10192,7 @@ static void PointArtAtTheme(const char *themeFolderName)
         char pointed[200];
         _snprintf(pointed, sizeof(pointed), "%s/%s", themeFolderName, value);
         pointed[sizeof(pointed) - 1] = '\0';
-        SetSettingsValue(kKeys[kind], pointed);
+        SetSettingsValue(key, pointed);
     }
 }
 

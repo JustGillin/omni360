@@ -110,7 +110,9 @@ accent: red
   up to about 10 tags. Kept when you save over the theme from Edit Home.
 - `wallpaper`, `font`, `home-sounds`, `home-buttons`, `home-icons`,
   `home-image-file` - what the theme starts with, by file (or sound set
-  folder) name inside its own folders. `font` can also be a built-in font:
+  folder) name inside its own folders. Each copy of the Image widget has
+  its own picture: `home-image-2-file`, `home-image-3-file` and so on.
+  `font` can also be a built-in font:
   `selawik`, `open-sans`, `space-grotesk`, `barlow`, `titillium-web`,
   `chakra-petch`. Buttons and icons can be a built-in style instead: `flat`,
   `jewel`, `original-xbox` (buttons) and `outline`, `filled`,
