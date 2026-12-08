@@ -1507,6 +1507,8 @@ static const char *const kTileKindKeys[UI_TILE_KIND_COUNT] = { "game", "favourit
 static const char *const kTileKindNames[UI_TILE_KIND_COUNT] = { "A game", "Favourites", "Recently played",
                                                                  "Icon and action", "A picture", "An app",
                                                                  "Featured in the Store", "Disc" };
+static const char *const kFavStyleKeys[UI_FAV_STYLE_COUNT] = { "grid", "spotlight", "stack" };
+static const char *const kFavStyleNames[UI_FAV_STYLE_COUNT] = { "Grid", "Spotlight", "Stack" };
 static const char *const kTileNameKeys[UI_TILE_NAME_COUNT] = { "style", "always", "focused", "never", "under" };
 static const char *const kTileNameNames[UI_TILE_NAME_COUNT] = { "On the tile", "On the tile", "Under it, when focused",
                                                                 "None", "Under it" };
@@ -1757,6 +1759,8 @@ static void ParseTile(const char *text, UiHomeTile *tile)
             tile->live = _stricmp(v, "on") == 0;
         else if (strcmp(word, "back") == 0)
             tile->blurArt = _stricmp(v, "blur") == 0;
+        else if (strcmp(word, "favourites") == 0)
+            tile->favStyle = TileWord(v, kFavStyleKeys, UI_FAV_STYLE_COUNT, UI_FAV_STYLE_GRID);
         else if (strcmp(word, "bg") == 0)
             tile->bg = TileWord(v, kTileBgKeys, UI_TILE_BG_COUNT, UI_TILE_BG_COLOUR);
         else if (strcmp(word, "fill") == 0)
@@ -1837,13 +1841,15 @@ static void FormatTile(const UiHomeTile &tile, char *out, size_t size)
     _snprintf(out, size,
               "look=%s shape=%s cols=%d across=%d at=%d,%d shows=%s game=%08lX recent=%d action=%s color=%s icon=%s "
               "name=%s "
-              "live=%s fill=%s corners=%d tall=%d%s%s%s%s%s%s%s%s%s%s%s",
+              "live=%s fill=%s corners=%d tall=%d%s%s%s%s%s%s%s%s%s%s%s%s%s",
               kTileLookKeys[tile.look], kTileShapeKeys[tile.shape], tile.cols, AcrossForCols(tile.cols), tile.col,
               tile.row,
               kTileKindKeys[tile.kind], tile.titleId, tile.recent + 1, hasAction ? kTileActions[tile.action].key : "none",
               color, TileIconWord(tile),
               kTileNameKeys[tile.nameMode < 0 || tile.nameMode >= UI_TILE_NAME_COUNT ? 0 : tile.nameMode],
               tile.live ? "on" : "off", fill, tile.corners, tile.tall, tile.blurArt ? " back=blur" : "",
+              tile.favStyle > 0 && tile.favStyle < UI_FAV_STYLE_COUNT ? " favourites=" : "",
+              tile.favStyle > 0 && tile.favStyle < UI_FAV_STYLE_COUNT ? kFavStyleKeys[tile.favStyle] : "",
               tile.bg > 0 && tile.bg < UI_TILE_BG_COUNT ? " bg=" : "",
               tile.bg > 0 && tile.bg < UI_TILE_BG_COUNT ? kTileBgKeys[tile.bg] : "", pageText,
               tile.app[0] != '\0' ? " app=" : "", tile.app,
@@ -8390,6 +8396,7 @@ enum TileRow
     TILE_R_SHOWS,
     TILE_R_GAME,
     TILE_R_RECENT,
+    TILE_R_FAV_STYLE, // a Favourites tile's Style
     TILE_R_ACTION,
     TILE_R_APP,       // an "app" action's app
     TILE_R_ICON,
@@ -8434,6 +8441,8 @@ static int TileRowsShown(int *rows)
         if (r == TILE_R_GAME && tile.kind != UI_TILE_KIND_GAME)
             continue;
         if (r == TILE_R_RECENT && tile.kind != UI_TILE_KIND_RECENT && tile.kind != UI_TILE_KIND_FEATURED)
+            continue;
+        if (r == TILE_R_FAV_STYLE && tile.kind != UI_TILE_KIND_FAVOURITES)
             continue;
         if (r == TILE_R_ACTION && tile.kind != UI_TILE_KIND_ACTION && tile.kind != UI_TILE_KIND_PICTURE)
             continue;
@@ -8710,6 +8719,10 @@ static void FillTileRows(UiTunerRow *rows, const UiHomeTile &tile)
                                    ? "Which of the Store's featured games: 1 is the big tile on its front page. "
                                      "The tile changes when the featured games do."
                                    : "The game you played last, or one before it. The tile changes as you play.";
+    TunerText(rows[TILE_R_FAV_STYLE], "Style",
+              kFavStyleNames[tile.favStyle >= 0 && tile.favStyle < UI_FAV_STYLE_COUNT ? tile.favStyle : 0]);
+    rows[TILE_R_FAV_STYLE].help = "Grid shows as many covers as fit. Spotlight shows one favourite at a time, filling "
+                                  "the tile, and fades to the next. Stack lays up to five covers over each other.";
     TunerText(rows[TILE_R_ACTION], "Action",
               tile.action >= 0 && tile.action < TILE_GO_COUNT ? kTileActions[tile.action].name : "Nothing");
     rows[TILE_R_ACTION].help = tile.kind == UI_TILE_KIND_PICTURE ? "What A on the picture opens, if anything."
@@ -12372,6 +12385,7 @@ static void EditPanelStep(int step)
             if (tile.kind == UI_TILE_KIND_ACTION && tile.action < 0)
                 tile.action = TILE_GO_EDIT_HOME; // a picture's Nothing isn't an icon tile's
             break;
+        case TILE_R_FAV_STYLE: StepChoice(&tile.favStyle, step, UI_FAV_STYLE_COUNT); break;
         case TILE_R_RECENT:
         {
             const int most = tile.kind == UI_TILE_KIND_FEATURED ? STORE_FEATURED_MAX - 1 : 9;

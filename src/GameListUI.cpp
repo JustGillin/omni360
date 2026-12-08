@@ -11865,7 +11865,7 @@ static void DrawHomeTileArt(const HomeRecentView &tile, float x, float y, float 
         const float pad = s * 0.06f;
         const float cell = (s - pad * 3.0f) * 0.5f, cellH = TileHeightFor(cell);
         const float top = y + (h - (cellH * 2.0f + pad)) * 0.5f;
-        for (int i = 0; i < tile.coverCount && i < HOME_FAVOURITE_COVERS; ++i)
+        for (int i = 0; i < tile.coverCount && i < 4; ++i)
         {
             const float cx = x + pad + (i % 2) * (cell + pad);
             const float cy = top + (i / 2) * (cellH + pad);
@@ -15434,6 +15434,102 @@ static bool TileIconIsGlyph(const UiHomeTile &tile)
            g_UiFont.HasIconFont();
 }
 
+// A Favourites tile's covers, by its Style. Grid: as many as fit with each
+// cover at least a third of the tile's short side, laid out the way that
+// makes them biggest. Spotlight: one at a time filling the tile - a wide
+// one's wallpaper when it has one - fading to the next every few seconds,
+// each tile on a beat of its own. Stack: up to five, overlapping left to
+// right, each further back smaller and darker.
+static void DrawFavouritesTile(const UiHomeTile &tile, const HomeRecentView &game, int i, float x, float y, float w,
+                               float h, float r)
+{
+    const int n = game.coverCount;
+    if (n <= 0)
+        return;
+    const float shortSide = h < w ? h : w;
+    if (tile.favStyle == UI_FAV_STYLE_SPOTLIGHT)
+    {
+        const float period = 5.0f, fadeTime = 0.7f;
+        const float t = (float)(TimerMs() / 1000.0) + i * 1.3f;
+        const int k = (int)(t / period) % n;
+        const float into = fmodf(t, period);
+        const float next = n > 1 && into > period - fadeTime ? (into - (period - fadeTime)) / fadeTime : 0.0f;
+        const bool wide = w > h * 1.2f;
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            const float a = pass == 0 ? 1.0f : next;
+            if (a <= 0.0f)
+                continue;
+            const unsigned long id = game.covers[pass == 0 ? k : (k + 1) % n];
+            if (wide)
+            {
+                AskTileArt(id);
+                const TileArt *wall = TileArtFor(id);
+                if (wall != NULL && wall->height > 0.0f)
+                {
+                    DrawCropped(wall->texture, wall->width / wall->height, x, y, w, h, r,
+                                WithAlpha(0xFFFFFFFF, a * ArtFade(wall->texture)));
+                    continue;
+                }
+            }
+            D3DTexture *cover = BoxArtFor(id);
+            if (cover != NULL)
+                DrawCropped(cover, 1.0f, x, y, w, h, r, WithAlpha(0xFFFFFFFF, a * ArtFade(cover)));
+        }
+        return;
+    }
+    if (tile.favStyle == UI_FAV_STYLE_STACK)
+    {
+        const int count = n < 5 ? n : 5;
+        const float pad = shortSide * 0.08f;
+        float side = h - pad * 2.0f;
+        if (side > w * 0.62f)
+            side = w * 0.62f;
+        const float step = count > 1 ? (w - pad * 2.0f - side) / (count - 1) : 0.0f;
+        const float left = count > 1 ? x + pad : x + (w - side) * 0.5f;
+        for (int k = count - 1; k >= 0; --k)
+        {
+            const float s = side * (1.0f - 0.07f * k);
+            const float cx = left + step * k + (side - s) * (k == 0 ? 0.0f : 1.0f);
+            const float cy = y + (h - s) * 0.5f;
+            ShadowRound(cx, cy + S(4.0f), s, s, g_M.radius, S(14.0f), 0x70000000);
+            DrawTileArt(BoxArtFor(game.covers[k]), NULL, cx, cy, s, s);
+            if (k > 0)
+                FillRound(cx, cy, s, s, g_M.radius, WithAlpha(0xFF000000, 0.12f * k));
+        }
+        return;
+    }
+    // Grid.
+    const float pad = shortSide * 0.06f;
+    int show = n, cols = 1, rows = 1;
+    float cell = 0.0f;
+    for (; show >= 1; --show)
+    {
+        cell = 0.0f;
+        for (int c = 1; c <= show; ++c)
+        {
+            const int rr = (show + c - 1) / c;
+            float s = (w - pad * (c + 1)) / c;
+            const float sh = (h - pad * (rr + 1)) / rr;
+            if (sh < s)
+                s = sh;
+            if (s > cell)
+            {
+                cell = s;
+                cols = c;
+                rows = rr;
+            }
+        }
+        if (cell >= shortSide * 0.3f || show == 1)
+            break;
+    }
+    const float startX = x + (w - (cell * cols + pad * (cols - 1))) * 0.5f;
+    const float startY = y + (h - (cell * rows + pad * (rows - 1))) * 0.5f;
+    for (int k = 0; k < show; ++k)
+        DrawTileArt(BoxArtFor(game.covers[k]), NULL, startX + (k % cols) * (cell + pad),
+                    startY + (k / cols) * (cell + pad), cell, cell);
+}
+
 static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
 {
     const UiHomeTile &tile = HomeLayoutNow().tiles[i];
@@ -15530,28 +15626,11 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
     }
     else if (game.favourites)
     {
-        // The first favourites' covers: four across a wide one, 2x2 a square.
         if (metro)
             DrawRect(x, y, w, h, fill);
         else
             FillRoundGradient(x, y, w, h, r, 0xFF2A2F2A, 0xFF151815, true);
-        const int n = game.coverCount;
-        const bool row = w > h * 1.2f;
-        const float pad = (h < w ? h : w) * 0.07f;
-        const int across = row ? 4 : 2;
-        // As big as fits both ways, so a tile narrower than it's tall keeps them inside.
-        float cell = row ? (h - pad * 2.0f) : (h - pad * 3.0f) * 0.5f;
-        const float fitW = (w - pad * (across + 1)) / across;
-        if (cell > fitW)
-            cell = fitW;
-        const float startX = x + (w - (cell * across + pad * (across - 1))) * 0.5f;
-        const float startY = row ? y + pad : y + (h - (cell * 2.0f + pad)) * 0.5f;
-        for (int k = 0; k < n && k < 4; ++k)
-        {
-            const float cx = startX + (k % across) * (cell + pad);
-            const float cy = startY + (row ? 0.0f : (k / across) * (cell + pad));
-            DrawTileArt(BoxArtFor(game.covers[k]), NULL, cx, cy, cell, cell);
-        }
+        DrawFavouritesTile(tile, game, i, x, y, w, h, r);
     }
     else
     {

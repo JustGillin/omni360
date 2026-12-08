@@ -466,11 +466,21 @@ struct UiHomeTile
     int nameMode;          // UI_TILE_NAME_*
     bool live;             // a game's: turns between its cover and its wallpaper (or logo)
     bool blurArt;          // a game's or app's: its art over a blurred copy of it, not over its colour
+    int favStyle;          // a Favourites tile's: UI_FAV_STYLE_*
     int bg;                // an icon tile's background: UiTileBg
     char bgPicture[128];   // its Picture background's, named as picture is
     int fill;              // its colour's opacity, 0-100%
     int corners;           // how round its corners are, 0-30 as the carousel's
     int page;              // PROOF OF CONCEPT: which screen of Home it's on, 0 the first, 1 the one under it
+};
+
+// How a Favourites tile shows them.
+enum UiFavStyle
+{
+    UI_FAV_STYLE_GRID,      // covers in a grid, as many as fit at a size you can see
+    UI_FAV_STYLE_SPOTLIGHT, // one at a time, filling the tile, fading to the next
+    UI_FAV_STYLE_STACK,     // up to five covers overlapping, the first in front
+    UI_FAV_STYLE_COUNT
 };
 
 // tile.icon: its picture (tile.picture) in place of a built-in icon, in the
@@ -1097,7 +1107,7 @@ enum HomeFocus
 };
 
 // The favourites tile's covers: a 2x2 grid in one tile.
-#define HOME_FAVOURITE_COVERS 4
+#define HOME_FAVOURITE_COVERS 16
 
 // One tile in the recents row. The disc in the drive is one of these too,
 // drawn as the library's disc tile is, so Home needs no separate case.

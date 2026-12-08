@@ -232,6 +232,14 @@ as a carousel shows it, instead of an icon. **App** picks it the same way,
 **A** on the tile starts it, and **Name** can rename it. If it's no longer
 on your Apps, Homebrew or Emulators pages, the tile shows the Apps icon.
 
+A **Favourites** tile (`shows=favourites`) has a **Style**:
+**Grid** (the default) shows as many of your favourites' covers as fit
+while each stays at least a third of the tile's height, up to 16.
+**Spotlight** (`favourites=spotlight`) shows one favourite at a time,
+filling the tile (its wallpaper on a wide tile, when it has one), and fades
+to the next every five seconds. **Stack** (`favourites=stack`) lays up to five
+covers over each other, the first in front.
+
 **Featured in the Store** (`shows=featured`) shows one of the Store's
 featured games, by its Store art whether you have it or not. **Which game**
 picks **Featured 1** to **Featured 5** (`recent=1` to `recent=5`); 1 is the
