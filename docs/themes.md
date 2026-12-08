@@ -179,7 +179,10 @@ themes' `across=` still reads), `tall=` (its height in grid rows, so tiles
 side by side line up; left out, it comes from `shape=`), `corners=0`-`30`
 and `fill=` (its opacity, 0-100). In Edit Home a tile's **Width** and
 **Height** set them; **Shape** sets the height for the width, and shows
-**Custom** once the height is your own.
+**Custom** once the height is your own. An icon tile's **Icon position**
+(`icon-at=`) is `middle` (big, the default), `top-right` or `top-left`
+(small in that corner, its name at the foot, as the 360's own tiles had
+it).
 
 ### Pages
 
@@ -224,7 +227,10 @@ and Edit Home always shows whole pages.
 closer, so their edges show at the sides and bottom, as the 360's
 dashboard shows the next column's tiles. Leave room at a page's edges:
 with a big peek, the next page's widgets can cover your own. The page map
-shows pages apart as always.
+shows pages apart as always. **Peek opacity** (`home-page-peek-opacity:`,
+0 to 100, 100 if left out) is how solid those edges are: less fades the
+next pages' tiles, widgets and carousels into the background, and they
+come up whole as you go to their page. Widgets on every page stay whole.
 
 **Screen > Tile entrance** (`home-tiles-entrance:` `off`, `fade` or
 `rise`) brings the tiles in when Omni360 starts and when you come back to
@@ -252,13 +258,23 @@ shown bright), `-layout:` `map` (laid out as the grid is), `row` or `column`,
 (hidden by default). It has a background and colour like any widget.
 
 The **Avatar** widget (`home-avatar:`) shows the signed-in profile's
-avatar, moving, as the console draws it. It waves when it first appears
-and each time you come back to Home. `home-avatar-show:` is `all-of-it`
-(standing, in a box half as wide as it's tall) or `head-and-shoulders`,
-and `-size:` is a percentage. It has a background like any widget. With
+avatar, moving, as the console draws it. `home-avatar-show:` is `all-of-it`
+(standing, in a box cut close round it) or `head-and-shoulders`, and
+`-size:` is a percentage. Its **Greeting** (`home-avatar-greeting:`) is
+what it does when it first appears, each time you come back to Home, when
+you select it and when you change the setting in Edit Home: `wave` (the
+default), `clap`, `celebrate`, `laugh`, `any-of-them` (a different one
+each time) or `nothing`. Selected, **A** opens the console's Avatar
+Editor, where you change its look, as the Xbox Dashboard's **Change my
+avatar** did; saving or leaving it comes back to Omni360 (through
+Omni360's Guide plugin, so it needs DashLaunch, as the plugin does). A
+tile can open it too: **Icon and action**, then **Avatar
+Editor** (`action=avatar`). It has a background like any widget. With
 nobody signed in it's hidden. The **Profile** widget can show the avatar
-too, in place of the gamer picture: its **Picture** (`home-profile-picture:`)
-is `round`, `square`, `avatar` (head and shoulders) or `full-avatar`.
+too, in place of the gamer picture: its **Picture**
+(`home-profile-picture:`) is `round`, `square`, `avatar` (head and
+shoulders) or `full-avatar`, and with an avatar it has a **Greeting**
+(`home-profile-greeting:`) of its own.
 
 Page 1 has Home's carousel. Another page can have one of its own, with
 its own **Show**, **Order** and **Limit** - Xbox 360 games on one page and

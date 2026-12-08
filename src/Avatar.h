@@ -40,9 +40,22 @@ IDirect3DTexture9 *AvatarRender(bool fullBody);
 // than the texture, as the avatar is, so a widget can hug it.
 void AvatarArea(bool fullBody, float *u0, float *v0, float *u1, float *v1);
 
-// Waves, once it's loaded, then goes back to its idles - on coming back to
-// Home. Again before it's waved: still the one wave.
-void AvatarWave();
+// What it does on coming back to Home, then back to its idles: the
+// console's own moves. Laugh is the male or female one, as its body is.
+enum AvatarGreeting
+{
+    AVATAR_GREET_WAVE,
+    AVATAR_GREET_CLAP,
+    AVATAR_GREET_CELEBRATE,
+    AVATAR_GREET_LAUGH,
+    AVATAR_GREET_ANY,     // one of the four, picked each time
+    AVATAR_GREET_NOTHING,
+    AVATAR_GREET_COUNT
+};
+
+// Greets, once it's loaded. Again before it has: still the one greeting,
+// this one. A profile's avatar loading greets with the last one asked for.
+void AvatarGreet(int greeting);
 
 #define AVATAR_TEX_W 512
 #define AVATAR_TEX_H 1024

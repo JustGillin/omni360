@@ -34,6 +34,17 @@ void LaunchDisc(bool original, bool asDisc);
 // whatever it's set to start.
 void LaunchXboxDashboard();
 
+// The console's Avatar Editor - the dashboard's Change my avatar, with its
+// avatar store - from the system partition. Its Save and exit starts the
+// stock dashboard by name; the Guide plugin turns that into Omni360, so the
+// plugin is loaded first - leaving the Guide alone unless guideHome (its
+// Settings switch). Returns only if it didn't start.
+void LaunchAvatarEditor(bool guideHome);
+
+// The editor's way back, left over from one that never came back (the
+// console turned off in it): cleared as Omni360 starts.
+void ClearAvatarEditorReturn();
+
 // Whether DashLaunch's launch.ini starts Omni360 itself - its Default= an XEX
 // with Omni360's title ID, wherever that copy is - so ending the app would
 // only open it again. False when there's no launch.ini, no Default, or the
@@ -90,7 +101,7 @@ enum GuidePluginResult
     GUIDE_PLUGIN_NO_DASHLAUNCH,
     GUIDE_PLUGIN_FAILED
 };
-GuidePluginResult LoadGuidePlugin();
+GuidePluginResult LoadGuidePlugin(bool guide = true);
 
 // Loads a system module - a plugin or a trainer - through DashLaunch's
 // StartSysModule, given its device path (\Device\Harddisk0\...). False

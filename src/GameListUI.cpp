@@ -2140,7 +2140,8 @@ void UiSetHomeLayout(const UiHomeLayout &layout)
         if (tile.oldRows <= 0)
             tile.cols = tile.cols < 1 ? 10 : (tile.cols > UI_HOME_GRID_COLS ? UI_HOME_GRID_COLS : tile.cols);
         if (tile.kind < 0 || tile.kind >= UI_TILE_KIND_COUNT) tile.kind = UI_TILE_KIND_ACTION;
-        tile.fill = tile.fill < 0 ? 0 : (tile.fill > 100 ? 100 : tile.fill);
+        if (tile.iconAt < 0 || tile.iconAt >= UI_TILE_ICON_AT_COUNT) tile.iconAt = UI_TILE_ICON_MIDDLE;
+        tile.fill =tile.fill < 0 ? 0 : (tile.fill > 100 ? 100 : tile.fill);
         tile.corners = tile.corners < 0 ? 0 : (tile.corners > 30 ? 30 : tile.corners);
         if (tile.col < 0) tile.col = 0;
         if (tile.row < 0) tile.row = 0;
@@ -13046,6 +13047,18 @@ static float HomeStorageItemTop(const HomePageView &view, const HomePartBox &box
     return y;
 }
 
+bool UiHomeAvatarRect(float *x, float *y, float *w, float *h, int copy)
+{
+    const HomePartBox &b = g_homeParts[UI_HOME_PART_ID(UI_HOME_PART_AVATAR, copy)];
+    if (!b.shown || b.w <= 0.0f || b.h <= 0.0f)
+        return false;
+    *x = b.x;
+    *w = b.w;
+    *h = b.h;
+    *y = b.cy - b.h * 0.5f;
+    return true;
+}
+
 bool UiHomeStorageRect(float *x, float *y, float *w, float *h, int copy)
 {
     const HomePartBox &b = g_homeParts[UI_HOME_PART_ID(UI_HOME_PART_STORAGE, copy)];
@@ -13984,6 +13997,8 @@ static void DrawHomeWidgetQuadsOne(const HomePageView &view, const HomeLayout &L
         }
         else if (g_homeEdit)
             StrokeRound(av.x, top, av.w, av.h, R(8.0f), S(2.0f), 0x66FFFFFF);
+        if ((view.focus == HOME_FOCUS_AVATAR && view.focusCopy == g_partCopy) && !g_homeEdit)
+            FocusRing(av.x - S(6.0f), top - S(6.0f), av.w + S(12.0f), av.h + S(12.0f), g_M.radius + S(4.0f));
     }
 
     // The image: its picture - glowing softly in and out if it pulses - or,
@@ -14997,6 +15012,23 @@ static float HomePageShiftY(int page)
     return ((float)UI_HOME_PAGE_ROW(page) - g_homeScrollY) * (g_M.screenH + HomePageGapY());
 }
 
+// How solid what's on a page is drawn: the page you're on whole, the pages
+// peeking in at its edges at the Page peek's opacity - and in between as
+// Home scrolls from one to the next. Pulled back, every page whole.
+static float HomePageFade(int page)
+{
+    const UiHomeLayout &lay = HomeLayoutNow();
+    if (page == UI_HOME_PAGE_EVERY || page < 0 || lay.pagePeek <= 0 || lay.pagePeekOpacity >= 100)
+        return 1.0f;
+    const float dx = fabsf((float)UI_HOME_PAGE_COL(page) - g_homeScrollX);
+    const float dy = fabsf((float)UI_HOME_PAGE_ROW(page) - g_homeScrollY);
+    float d = dx > dy ? dx : dy;
+    d = d > 1.0f ? 1.0f : d;
+    const float edge = (lay.pagePeekOpacity < 0 ? 0 : lay.pagePeekOpacity) / 100.0f;
+    const float fade = 1.0f + (edge - 1.0f) * d;
+    return fade + (1.0f - fade) * g_explodeT;
+}
+
 void UiHomePageSize(float *w, float *h)
 {
     *w = g_M.screenW;
@@ -15045,6 +15077,7 @@ int UiHomeFocusPart(int focus, int copy)
     case HOME_FOCUS_DISC: return UI_HOME_PART_ID(UI_HOME_PART_DISC, copy);
     case HOME_FOCUS_DOWNLOAD: return UI_HOME_PART_ID(UI_HOME_PART_DOWNLOAD, copy);
     case HOME_FOCUS_STORAGE: return UI_HOME_PART_ID(UI_HOME_PART_STORAGE, copy);
+    case HOME_FOCUS_AVATAR: return UI_HOME_PART_ID(UI_HOME_PART_AVATAR, copy);
     }
     return -1;
 }
@@ -15164,12 +15197,13 @@ struct TileEntranceScope
     float y, fade;
     explicit TileEntranceScope(int i) : box(g_homeTileBoxes[i]), y(g_homeTileBoxes[i].y), fade(g_drawFade)
     {
-        const float t = TileEntranceT(i);
-        if (t >= 1.0f)
+        // And as solid as its page is: faded, peeking in from the next.
+        const float t = TileEntranceT(i), page = HomePageFade(HomeTilePage(HomeLayoutNow().tiles[i]));
+        if (t >= 1.0f && page >= 1.0f)
             return;
-        if (HomeLayoutNow().tileEntrance == UI_TILE_ENTRANCE_RISE)
+        if (t < 1.0f && HomeLayoutNow().tileEntrance == UI_TILE_ENTRANCE_RISE)
             box.y += S(TILE_ENTRANCE_RISE) * (1.0f - t);
-        SetDrawFade(fade * t);
+        SetDrawFade(fade * t * page);
     }
     ~TileEntranceScope()
     {
@@ -15239,10 +15273,17 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         else
             FillRoundGradient(x, y, w, h, r, MixColor(fill, 0xFFFFFFFF, 0.12f), fill, true);
         const int icon = view.tileIcons[i];
-        if (icon >= 0)
+        if (icon >= 0 && tile.iconAt != UI_TILE_ICON_TOP_RIGHT && tile.iconAt != UI_TILE_ICON_TOP_LEFT)
         {
             const float size = (h < w ? h : w) * (metro ? 0.36f : 0.4f);
             DrawNavIcon(icon, x + w * 0.5f, y + h * (metro ? 0.44f : 0.46f), size, 0xFFFFFFFF);
+        }
+        else if (icon >= 0)
+        {
+            // Small, in from the corner as far as the name is from the foot.
+            const float size = (h < w ? h : w) * 0.34f, pad = S(10.0f); // about a third, as the 360's
+            const float cx = tile.iconAt == UI_TILE_ICON_TOP_RIGHT ? x + w - pad - size * 0.5f : x + pad + size * 0.5f;
+            DrawNavIcon(icon, cx, y + pad + size * 0.5f, size, 0xFFFFFFFF);
         }
     }
     else if (game.favourites)
@@ -15376,7 +15417,7 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
     {
         if (metro)
         {
-            const float scale = h < g_M.screenH * 0.19f ? 0.56f : 0.66f; // as DrawHomeTileText's
+            const float scale = h < g_M.screenH * 0.19f ? 0.9f : 0.96f; // as DrawHomeTileText's
             const float bandH = LineHeight(scale) + S(20.0f);
             DrawRect(x, y + h - bandH, w, bandH, 0xB0000000);
         }
@@ -15408,7 +15449,7 @@ static void DrawHomeTileText(const HomePageView &view, int i, bool focused)
     const float w = b.w * grow, h = b.h * grow, x = b.x - (w - b.w) * 0.5f, y = b.y - (h - b.h) * 0.5f;
     const bool action = tile.kind == UI_TILE_KIND_ACTION ||
                         (tile.kind != UI_TILE_KIND_PICTURE && view.tiles[i].titleId == 0 && !view.tiles[i].favourites);
-    const float scale = h < g_M.screenH * 0.19f ? 0.56f : 0.66f;
+    const float scale = h < g_M.screenH * 0.19f ? 0.9f : 0.96f; // the 360's own tiles' size
     // Its Name shown: never; under it only while focused; on it always; or
     // as its style has it - Metro on it, an icon's on it, a Series game's
     // under it when focused.
@@ -16425,9 +16466,10 @@ static bool SpineLabelFor(const HomeRecentView &tile, SpineLabel *out)
 // Which framing of the avatar Home wants drawn this frame, from the widgets
 // that show it: 1 all of it, 0 head and shoulders, -1 none. The avatar
 // widget's first, then the Profile widget's picture; one framing a frame,
-// so two widgets that differ both get the first's.
-static int AvatarFramingWanted(const HomePageView &view)
+// so two widgets that differ both get the first's - and its Greeting.
+static int AvatarFramingWanted(const HomePageView &view, int *greeting)
 {
+    *greeting = AVATAR_GREET_WAVE;
     if (view.gamertag == NULL)
         return -1;
     const UiHomeLayout &lay = HomeLayoutNow();
@@ -16435,13 +16477,19 @@ static int AvatarFramingWanted(const HomePageView &view)
     // been drawn, so waiting for it to show would wait for ever.
     for (int c = 0; c < UI_HOME_COPIES; ++c)
         if (!lay.hidden[UI_HOME_PART_ID(UI_HOME_PART_AVATAR, c)])
+        {
+            *greeting = lay.opt[c][UI_OPT_AVATAR_GREET];
             return lay.opt[c][UI_OPT_AVATAR_VIEW] == 1 ? 0 : 1;
+        }
     for (int c = 0; c < UI_HOME_COPIES; ++c)
     {
         const int picture = lay.opt[c][UI_OPT_PROFILE_PICTURE];
         if (g_homeParts[UI_HOME_PART_ID(UI_HOME_PART_PROFILE, c)].shown &&
             (picture == UI_PROFILE_PICTURE_AVATAR || picture == UI_PROFILE_PICTURE_FULL))
+        {
+            *greeting = lay.opt[c][UI_OPT_PROFILE_GREET];
             return picture == UI_PROFILE_PICTURE_FULL ? 1 : 0;
+        }
     }
     return -1;
 }
@@ -17669,10 +17717,12 @@ enum
 {
     HOME_PARTS_ALL,
     HOME_PARTS_PAGED,
-    HOME_PARTS_EVERY_PAGE
+    HOME_PARTS_EVERY_PAGE,
+    HOME_PARTS_PAGE       // only those on page g_partsPage
 };
 static bool g_partsShown[UI_HOME_PART_COUNT];
 static bool g_partsKept = false;
+static int g_partsPage = 0;
 
 static void KeepHomeParts(int which)
 {
@@ -17681,12 +17731,54 @@ static void KeepHomeParts(int which)
             g_partsShown[i] = g_homeParts[i].shown;
     for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
     {
-        const bool every = UiHomePartPage(i) == UI_HOME_PAGE_EVERY;
+        const int page = UiHomePartPage(i);
+        const bool every = page == UI_HOME_PAGE_EVERY;
         g_homeParts[i].shown = g_partsShown[i] && (which == HOME_PARTS_ALL ||
-                                                   (which == HOME_PARTS_EVERY_PAGE) == every);
+                                                   (which == HOME_PARTS_PAGE ? page == g_partsPage
+                                                                             : (which == HOME_PARTS_EVERY_PAGE) == every));
     }
     g_partsKept = which != HOME_PARTS_ALL;
 }
+
+// Whether the widgets are drawn a page at a time, for the pages peeking in
+// to be faded (HomePageFade): only when they'd be, and not pulled back.
+static bool HomeWidgetsByPage()
+{
+    const UiHomeLayout &lay = HomeLayoutNow();
+    return lay.pagePeek > 0 && lay.pagePeekOpacity < 100 && g_explodeT <= 0.0f;
+}
+
+// The widgets, a page at a time, each as solid as its page is - then those
+// on every page, over them, whole. quads: the shapes' pass, else the text's.
+static void DrawHomeWidgetsByPage(bool quads, const HomePageView &view, const HomeLayout &L, const HomeNavRect *nav,
+                                  int navCount, bool navFocused, int navFocus, bool plainLight, bool showToast)
+{
+    const float fade = g_drawFade;
+    for (int page = 0; page < UI_HOME_PAGES_MAX; ++page)
+    {
+        bool any = false;
+        for (int i = 0; i < UI_HOME_PART_COUNT && !any; ++i)
+            any = g_homeParts[i].shown && UiHomePartPage(i) == page;
+        if (!any)
+            continue;
+        g_partsPage = page;
+        KeepHomeParts(HOME_PARTS_PAGE);
+        SetDrawFade(fade * HomePageFade(page));
+        if (quads)
+            DrawHomeWidgetQuads(view, L, nav, navCount, navFocused, navFocus, plainLight, showToast);
+        else
+            DrawHomeWidgetText(view, L, nav, navCount, navFocused, navFocus, plainLight, showToast);
+        KeepHomeParts(HOME_PARTS_ALL);
+    }
+    SetDrawFade(fade);
+    KeepHomeParts(HOME_PARTS_EVERY_PAGE);
+    if (quads)
+        DrawHomeWidgetQuads(view, L, nav, navCount, navFocused, navFocus, plainLight, showToast);
+    else
+        DrawHomeWidgetText(view, L, nav, navCount, navFocused, navFocus, plainLight, showToast);
+    KeepHomeParts(HOME_PARTS_ALL);
+}
+
 
 // Where the camera puts a page: its box on the screen.
 static void ExplodedPageRect(int page, float *x, float *y, float *w, float *h)
@@ -17786,15 +17878,26 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     // The profile's avatar, drawn before the frame too - only while a
     // Profile widget shown last frame has an avatar for its picture (the
     // first such copy's framing, if two differ). Coming back to Home, it
-    // waves: Home's frames began afresh last frame.
+    // greets as that widget's Greeting says: Home's frames began afresh
+    // last frame. A Greeting changed (in Edit Home, say) plays the new one
+    // straight away, to show it; so does the avatar widget being selected,
+    // as the dashboard's avatar answered being picked.
+    int greeting = AVATAR_GREET_WAVE;
+    const int framing = AvatarFramingWanted(view, &greeting);
     static double avatarPageAt = -1.0e9;
-    if (g_pageShownAt != avatarPageAt)
+    static int avatarGreeting = -1;
+    static bool avatarFocused = false;
+    const bool focusedNow = view.focus == HOME_FOCUS_AVATAR && !g_homeEdit;
+    if (g_pageShownAt != avatarPageAt || (framing >= 0 && greeting != avatarGreeting) ||
+        (focusedNow && !avatarFocused))
     {
         avatarPageAt = g_pageShownAt;
-        AvatarWave();
+        AvatarGreet(greeting);
     }
+    avatarFocused = focusedNow;
+    if (framing >= 0)
+        avatarGreeting = greeting;
     g_avatarTex = NULL;
-    const int framing = AvatarFramingWanted(view);
     if (framing >= 0)
     {
         g_avatarTexFull = framing == 1;
@@ -17988,7 +18091,10 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
         if (carouselOnScreen)
         {
             const bool clipped = ClipCarouselToPage();
+            const float fade = g_drawFade;
+            SetDrawFade(fade * HomePageFade(view.carouselPage));
             DrawCarouselQuads(view, recentsFocused, !plainLight);
+            SetDrawFade(fade);
             EndCarouselClip(clipped);
         }
         g_M.radius = themeRadius;
@@ -18010,7 +18116,12 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
         }
     }
     for (int gi = 0; gi < view.ghostCount; ++gi)
+    {
+        const float fade = g_drawFade;
+        SetDrawFade(fade * HomePageFade(view.ghosts[gi].page));
         DrawCarouselGhost(view, view.ghosts[gi], L, false, !plainLight);
+        SetDrawFade(fade);
+    }
 
 
     if (!exploded)
@@ -18019,7 +18130,10 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     // camera; those on every page stay where they are, over it all.
     if (exploded)
         KeepHomeParts(HOME_PARTS_PAGED);
-    DrawHomeWidgetQuads(view, L, nav, navCount, navFocused, navFocus, plainLight, showToast);
+    if (!exploded && HomeWidgetsByPage())
+        DrawHomeWidgetsByPage(true, view, L, nav, navCount, navFocused, navFocus, plainLight, showToast);
+    else
+        DrawHomeWidgetQuads(view, L, nav, navCount, navFocused, navFocus, plainLight, showToast);
     // The tiles, the focused one last so it's over its neighbours - each as
     // far into its entrance as it is.
     StartTileEntrance();
@@ -18057,7 +18171,10 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
         UseHomeCamera(true);
         KeepHomeParts(HOME_PARTS_PAGED);
     }
-    DrawHomeWidgetText(view, L, nav, navCount, navFocused, navFocus, plainLight, showToast);
+    if (!exploded && HomeWidgetsByPage())
+        DrawHomeWidgetsByPage(false, view, L, nav, navCount, navFocused, navFocus, plainLight, showToast);
+    else
+        DrawHomeWidgetText(view, L, nav, navCount, navFocused, navFocus, plainLight, showToast);
     for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
         if (g_homeTileBoxes[t].shown)
         {
@@ -18069,11 +18186,19 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     if (!rowHidden && view.recentCount > 0 && carouselOnScreen)
     {
         const bool clipped = ClipCarouselToPage();
+        const float fade = g_drawFade;
+        SetDrawFade(fade * HomePageFade(view.carouselPage));
         DrawCarouselText(view);
+        SetDrawFade(fade);
         EndCarouselClip(clipped);
     }
     for (int gi = 0; gi < view.ghostCount; ++gi)
+    {
+        const float fade = g_drawFade;
+        SetDrawFade(fade * HomePageFade(view.ghosts[gi].page));
         DrawCarouselGhost(view, view.ghosts[gi], L, true, !plainLight);
+        SetDrawFade(fade);
+    }
     // A page with nothing to focus may still have a widget of its own on it
     // - an image, an avatar - and then it isn't empty.
     bool pageHasWidget = false;

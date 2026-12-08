@@ -230,6 +230,7 @@ enum UiHomeOpt
     UI_OPT_PROFILE_SIZE,    // 0 small, 1 medium, 2 large
     UI_OPT_PROFILE_ACHIEVEMENTS, // achievements earned, on a line under the score: 0 hidden, 1 shown
     UI_OPT_PROFILE_GAMES,   // games played, on that line: likewise
+    UI_OPT_PROFILE_GREET,   // with an avatar picture, coming back to Home: an AvatarGreeting (Avatar.h)
     UI_OPT_PAGES_LABELS,    // 0 icons, 1 icons and names, 2 names
     UI_OPT_PAGES_FOCUS,     // the focused one: 0 a ring, 1 a pill, 2 an underline, 3 bold text (the rest plain and dim)
     UI_OPT_PAGES_LAYOUT,    // 0 a row, 1 a column
@@ -326,6 +327,7 @@ enum UiHomeOpt
     UI_OPT_DOTS_IDLE,       // with only one page: 0 hidden, 1 shown
     UI_OPT_AVATAR_VIEW,     // the avatar widget: 0 all of it, 1 head and shoulders
     UI_OPT_AVATAR_SIZE,     // %, 100 four rows tall
+    UI_OPT_AVATAR_GREET,    // coming back to Home: an AvatarGreeting (Avatar.h)
     // Every widget's background and text, one of each per UiHomePart (+ the
     // part): its background's colour (UI_COLOUR_*: "Theme" the translucent
     // plate it always had), opacity %, corners (-1 its own shape, else 0-30)
@@ -430,6 +432,7 @@ struct UiHomeTile
     int recent;
     int action;            // main.cpp's
     int icon;              // a NavIconId, or -1 for the action's own
+    int iconAt;            // where it is: UI_TILE_ICON_*
     int color;             // a UI_COLOUR_* value: "Theme" is the theme's surface
     char label[40];        // "" for the action's own name
     char picture[128];     // a picture tile's: "Name.png" in game:\\Images, "Theme/Name.png" a theme's
@@ -438,6 +441,16 @@ struct UiHomeTile
     int fill;              // its colour's opacity, 0-100%
     int corners;           // how round its corners are, 0-30 as the carousel's
     int page;              // PROOF OF CONCEPT: which screen of Home it's on, 0 the first, 1 the one under it
+};
+
+// Where an icon tile's icon is: big in the middle, or small in a top corner
+// with the name at the foot, as the 360's own tiles had it.
+enum UiTileIconAt
+{
+    UI_TILE_ICON_MIDDLE,
+    UI_TILE_ICON_TOP_RIGHT,
+    UI_TILE_ICON_TOP_LEFT,
+    UI_TILE_ICON_AT_COUNT
 };
 
 // How Home's tiles come in.
@@ -590,6 +603,10 @@ struct UiHomeLayout
     // How much of the pages beside and under this one shows at its edges, in
     // percent of the screen: 0 none. "home-page-peek: 10".
     int pagePeek;
+    // And how solid they are there, percent: 100 as they are, less fading
+    // them into the background as the 360's dashboard did. "home-page-peek-
+    // opacity: 40".
+    int pagePeekOpacity;
     // How the tiles come in, as Home appears - Omni360 starting, or coming
     // back from another page: UI_TILE_ENTRANCE_*, one after another in
     // reading order, tileDelay milliseconds apart. "home-tiles-entrance:
@@ -1018,7 +1035,8 @@ enum HomeFocus
     HOME_FOCUS_DISC,    // the disc widget: A plays, X its page, START installs
     HOME_FOCUS_DOWNLOAD, // the downloads widget: A the Queue, X pause or resume
     HOME_FOCUS_STORAGE,  // the storage widget: A the Storage page
-    HOME_FOCUS_PAGE      // a page with nothing on it, so it can still be gone to: A adds something
+    HOME_FOCUS_PAGE,     // a page with nothing on it, so it can still be gone to: A adds something
+    HOME_FOCUS_AVATAR    // the avatar widget: A the Avatar Editor
 };
 
 // The favourites tile's covers: a 2x2 grid in one tile.
@@ -1224,6 +1242,7 @@ bool UiHomeProfileRect(float *x, float *y, float *w, float *h, int copy = 0);
 bool UiHomeDiscRect(float *x, float *y, float *w, float *h, int copy = 0);
 bool UiHomeDownloadRect(float *x, float *y, float *w, float *h, int copy = 0);
 bool UiHomeStorageRect(float *x, float *y, float *w, float *h, int copy = 0);
+bool UiHomeAvatarRect(float *x, float *y, float *w, float *h, int copy = 0);
 // The games' row as drawn - its focused game's height, across the screen;
 // a column's focused game itself - for the D-pad to aim at, rather than all
 // the room the carousel has.

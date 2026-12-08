@@ -10,7 +10,7 @@ The solution has three projects:
 
 `XboxTLS2.vcxproj` is the main executable. It holds the app entry point, the archive.org client, the drawn UI, STFS parsing, HTTPS download logic, the XboxTLS wrapper, the DNS helper, logging, and the embedded BearSSL, zlib, LZMA and dmc_unrar sources.
 
-`GuidePlugin/Omni360Guide.vcxproj` builds `Omni360Guide.xex`, a small system module for an "Omni360 Home" button in the Xbox Guide (the `guide-home:` setting). It is built first: the main project embeds it in `Omni360.xex` as a section (`AdditionalSections` in `XboxTLS2.vcxproj`), and `LoadGuidePlugin` in `Launch.cpp` loads it from there.
+`GuidePlugin/Omni360Guide.vcxproj` builds `Omni360Guide.xex`, a small system module for an "Omni360 Home" button in the Xbox Guide (the `guide-home:` setting). It also brings the console's Avatar Editor back to Omni360 when Omni360 opened it, so Omni360 loads it for that even with the Guide setting off. It is built first: the main project embeds it in `Omni360.xex` as a section (`AdditionalSections` in `XboxTLS2.vcxproj`), and `LoadGuidePlugin` in `Launch.cpp` loads it from there.
 
 `Common/AtgFramework2010.vcxproj` builds the ATG framework — Microsoft helper/sample code. The app uses it for the on-screen console, D3D device setup and font rendering. Its internals are out of scope here.
 

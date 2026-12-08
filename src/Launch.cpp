@@ -725,6 +725,10 @@ typedef DWORD (*DLaunchStartSysModuleFn)(char *modulePath);
 #define GUIDE_PLUGIN_NAME   "Omni360Guide.xex"
 #define GUIDE_PLUGIN_COPY   "Hdd1:\\Omni360\\Omni360Guide.xex"
 #define GUIDE_PLUGIN_DEVICE "\\Device\\Harddisk0\\Partition1\\Omni360\\Omni360Guide.xex"
+// Markers beside it, for the plugin (GuidePlugin/main.cpp's names): leave the
+// Guide alone, and the Avatar Editor was opened from here.
+#define GUIDE_PLUGIN_NO_GUIDE "Hdd1:\\Omni360\\Omni360Guide.noguide"
+#define AVATAR_RETURN_FILE    "Hdd1:\\Omni360\\AvatarReturn"
 
 struct GuidePluginLoad
 {
@@ -835,17 +839,21 @@ bool StartSystemModule(const char *devicePath, DWORD *status, const char *tag)
     return true;
 }
 
-GuidePluginResult LoadGuidePlugin()
+GuidePluginResult LoadGuidePlugin(bool guide)
 {
+    // Wanted for the Guide: the plugin takes it on, now or once loaded.
+    if (guide)
+        DeleteFileA(GUIDE_PLUGIN_NO_GUIDE);
     HANDLE loaded = NULL;
     if (XexGetModuleHandle((PSZ)GUIDE_PLUGIN_NAME, &loaded) >= 0 && loaded != NULL)
     {
         dprintf("[guide] the plugin is loaded already (%p)\n", loaded);
         return GUIDE_PLUGIN_ALREADY;
     }
-    // Aurora's own Guide plugin already has the Guide's Home tab: leave it be.
+    // Aurora's own Guide plugin already has the Guide's Home tab: leave it be
+    // (the plugin checks too, so for the Avatar Editor alone it's fine).
     HANDLE nova = NULL;
-    if (XexGetModuleHandle("Nova.xex", &nova) >= 0 && nova != NULL)
+    if (guide && XexGetModuleHandle("Nova.xex", &nova) >= 0 && nova != NULL)
     {
         dprintf("[guide] Aurora's Nova is loaded - not adding ours\n");
         return GUIDE_PLUGIN_NOVA;
@@ -859,6 +867,12 @@ GuidePluginResult LoadGuidePlugin()
     }
     if (!WriteGuidePlugin())
         return GUIDE_PLUGIN_FAILED;
+    if (!guide)
+    {
+        FILE *marker = NULL;
+        if (fopen_s(&marker, GUIDE_PLUGIN_NO_GUIDE, "wb") == 0 && marker != NULL)
+            fclose(marker);
+    }
 
     DWORD status = 0;
     if (!StartSystemModule(GUIDE_PLUGIN_DEVICE, &status, "guide"))
@@ -868,4 +882,36 @@ GuidePluginResult LoadGuidePlugin()
     dprintf("[guide] DashLaunch loading %s: status %08lX, now loaded: %s (%p)\n", GUIDE_PLUGIN_DEVICE,
             (unsigned long)status, loaded != NULL ? "yes" : "no", loaded);
     return loaded != NULL ? GUIDE_PLUGIN_LOADED : GUIDE_PLUGIN_FAILED;
+}
+
+// The Avatar Editor is a system file, as the XNA launcher is, beside its
+// language packs (L.AvatarEditor.xex.*.xzp) - seen on a 17559 console,
+// 2026-12-08. Booted as that is, its folder as the mount, so it finds them.
+#define AVATAR_EDITOR_FOLDER "\\Device\\Harddisk0\\SystemExtPartition\\20449700"
+#define AVATAR_EDITOR_PATH   AVATAR_EDITOR_FOLDER "\\AvatarEditor.xex"
+
+void ClearAvatarEditorReturn()
+{
+    DeleteFileA(AVATAR_RETURN_FILE);
+}
+
+void LaunchAvatarEditor(bool guideHome)
+{
+    // The way back: the marker, then the plugin that reads it.
+    CreateDirectoryA("Hdd1:\\Omni360", NULL);
+    FILE *marker = NULL;
+    if (fopen_s(&marker, AVATAR_RETURN_FILE, "wb") == 0 && marker != NULL)
+        fclose(marker);
+    const GuidePluginResult plugin = LoadGuidePlugin(guideHome);
+    if (plugin != GUIDE_PLUGIN_LOADED && plugin != GUIDE_PLUGIN_ALREADY)
+        dprintf("[launch] no Guide plugin (%d): the Avatar Editor will go back to the Xbox Dashboard\n", (int)plugin);
+
+    dprintf("[launch] the Avatar Editor\n");
+    LogFlush();
+    const XamLoaderLaunchTitleFn launchTitle = FindLoaderLaunchTitle();
+    if (launchTitle != NULL)
+        launchTitle(AVATAR_EDITOR_PATH, AVATAR_EDITOR_FOLDER, NULL, 0);
+    XLaunchNewImage(AVATAR_EDITOR_PATH, 0);
+    DeleteFileA(AVATAR_RETURN_FILE);
+    dprintf("[launch] the loader refused the Avatar Editor\n");
 }

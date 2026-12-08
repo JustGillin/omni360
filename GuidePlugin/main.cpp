@@ -15,6 +15,19 @@ XuiSceneCreate address and jumping to it. Exactly one such stub in hud.xex,
 or nothing is touched - so another Guide plugin (Aurora's Nova) having
 changed it first, or a hud.xex laid out differently, leaves the Guide as it
 was and says why in the log.
+
+It also brings the console's Avatar Editor back to Omni360. Omni360 opens
+the editor (LaunchAvatarEditor), and the editor's Save and exit starts the
+stock dashboard by its path - past DashLaunch's Default=, seen 2026-12-08.
+So while the plugin is loaded, it watches for the editor and points the
+editor's own loader imports here the same way; a dashboard launch from it
+starts Omni360 instead - only when Omni360 opened it, as a marker file it
+leaves beside the plugin says (AVATAR_RETURN_FILE). Opened from the stock
+dashboard, the editor goes back there as it always did.
+
+Omni360 loads the plugin for the editor even with Omni360 Home in the
+Guide switched off; it then leaves a second marker (NO_GUIDE_FILE), and the
+Guide is left alone until that's gone.
 */
 
 #include <xtl.h>
@@ -302,6 +315,12 @@ typedef LONG (*XamLoaderLaunchTitleExFn)(LPCSTR path, LPCSTR mountPath, LPCSTR c
 #define XAM_LOADER_LAUNCH_TITLE_EX 421
 #define XAM_GET_CURRENT_TITLE_ID   463
 #define OMNI360_TITLE_ID           0xFFFF0360
+#define XAM_LOADER_LAUNCH_TITLE    420
+
+// Beside the plugin (LOG_MOUNT), written by Omni360 - Launch.cpp's names.
+#define AVATAR_RETURN_FILE LOG_MOUNT "\\AvatarReturn"
+#define NO_GUIDE_FILE      LOG_MOUNT "\\Omni360Guide.noguide"
+#define AVATAR_EDITOR_NAME "AvatarEditor.xex"
 
 static Pass8Fn g_realRebootToDash = NULL;
 static XamLoaderLaunchTitleExFn g_launchTitle = NULL;
@@ -411,7 +430,7 @@ static DWORD *FindImportSlot(DWORD *start, DWORD words, DWORD target)
 
 // Every stub in hud.xex, by the XAM export it jumps to - for knowing what
 // the Guide can call.
-static void ListHudImports(HANDLE xam, DWORD *start, DWORD words)
+static void ListHudImports(HANDLE xam, DWORD *start, DWORD words, const char *module = "hud.xex")
 {
     static DWORD exports[4200];
     for (DWORD o = 1; o < 4200; ++o)
@@ -451,7 +470,7 @@ static void ListHudImports(HANDLE xam, DWORD *start, DWORD words)
     }
     if (line[0] != '\0')
         GuideLog("imports:%s", line);
-    GuideLog("(%d stubs in hud.xex)", count);
+    GuideLog("(%d stubs in %s)", count, module);
 }
 
 // Points hud.xex's import of target at hook: its stub, and its slot in the
@@ -530,7 +549,6 @@ static void HookGuide()
     g_childById = (XuiElementGetChildByIdFn)XamExport(xam, 810);
     g_launchTitle = (XamLoaderLaunchTitleExFn)XamExport(xam, XAM_LOADER_LAUNCH_TITLE_EX);
     PVOID reboot = XamExport(xam, XAM_LOADER_REBOOT_TO_DASH);
-    NoteOmni360Path(xam);
     if (g_omni360Path[0] == '\0' || g_launchTitle == NULL || reboot == NULL)
     {
         GuideLog("nothing to do: Omni360's path %s, XamLoaderLaunchTitle %p, XamLoaderRebootToDash %p",
@@ -548,12 +566,160 @@ static void HookGuide()
     GuideLog("ready: open the Guide");
 }
 
+// ---------------------------------------------------------------------------
+// The Avatar Editor, back to Omni360
+// ---------------------------------------------------------------------------
+
+static Pass8Fn g_realLaunchTitle = NULL;   // XamLoaderLaunchTitle(path, flags)
+static Pass8Fn g_realLaunchTitleEx = NULL; // XamLoaderLaunchTitleEx(path, mount, commandLine, flags)
+static Pass8Fn g_realRebootToDashEditor = NULL;
+
+static bool FileThere(const char *path)
+{
+    return GetFileAttributesA(path) != (DWORD)-1;
+}
+
+// Whether a launch the editor asked for is the stock dashboard's.
+static bool IsDashPath(DWORD pathArg)
+{
+    const char *path = (const char *)pathArg;
+    if (path == NULL)
+        return false;
+    const size_t n = strlen(path);
+    return n >= 8 && _stricmp(path + n - 8, "dash.xex") == 0;
+}
+
+// Omni360 in place of the dashboard, if Omni360 opened the editor; the
+// marker goes either way, so it's one trip back. True if it launched.
+static bool ReturnToOmni360(const char *what)
+{
+    if (!FileThere(AVATAR_RETURN_FILE))
+    {
+        GuideLog("Avatar Editor: %s - not opened from Omni360, passed on", what);
+        return false;
+    }
+    DeleteFileA(AVATAR_RETURN_FILE);
+    if (g_omni360Path[0] == '\0' || g_launchTitle == NULL)
+    {
+        GuideLog("Avatar Editor: %s - Omni360's path isn't known, passed on", what);
+        return false;
+    }
+    GuideLog("Avatar Editor: %s - launching %s instead", what, g_omni360Path);
+    const LONG status = g_launchTitle(g_omni360Path, g_omni360Folder, NULL, 0);
+    GuideLog("  XamLoaderLaunchTitleEx: %08lX", (unsigned long)status);
+    return true;
+}
+
+static DWORD EditorLaunchTitleHook(DWORD a, DWORD b, DWORD c, DWORD d, DWORD e, DWORD f, DWORD g, DWORD h)
+{
+    if (IsDashPath(a) && ReturnToOmni360("XamLoaderLaunchTitle(dash)"))
+        return 0;
+    return g_realLaunchTitle(a, b, c, d, e, f, g, h);
+}
+
+static DWORD EditorLaunchTitleExHook(DWORD a, DWORD b, DWORD c, DWORD d, DWORD e, DWORD f, DWORD g, DWORD h)
+{
+    if (IsDashPath(a) && ReturnToOmni360("XamLoaderLaunchTitleEx(dash)"))
+        return 0;
+    return g_realLaunchTitleEx(a, b, c, d, e, f, g, h);
+}
+
+static DWORD EditorRebootToDashHook(DWORD a, DWORD b, DWORD c, DWORD d, DWORD e, DWORD f, DWORD g, DWORD h)
+{
+    if (ReturnToOmni360("XamLoaderRebootToDash"))
+        return 0;
+    return g_realRebootToDashEditor(a, b, c, d, e, f, g, h);
+}
+
+// The editor's stubs for target pointed at hook, as the Guide's are -
+// exactly one, or left alone. True once done or found not there to do.
+static bool PatchEditorImport(DWORD *start, DWORD words, DWORD target, DWORD hook, const char *name)
+{
+    DWORD *found = NULL;
+    int matches = 0;
+    for (DWORD i = 0; i + 4 <= words; ++i)
+        if (IsStubTo(start + i, target))
+        {
+            if (found == NULL)
+                found = start + i;
+            matches++;
+        }
+    if (matches != 1)
+    {
+        GuideLog("Avatar Editor: %d stubs jump to %s - left alone", matches, name);
+        return matches == 0;
+    }
+    found[1] = 0x616B0000 | (hook & 0xFFFF);
+    found[0] = 0x3D600000 | (hook >> 16);
+    __dcbst(0, found);
+    __sync();
+    __isync();
+    GuideLog("Avatar Editor: %s's stub at %p now jumps here", name, found);
+    return true;
+}
+
+// Each time the editor is loaded (a new image each time it's opened): its
+// dashboard launches pointed here, once it's had a moment to be set up.
+static void WatchAvatarEditor(HANDLE xam)
+{
+    static PVOID patchedBase = NULL;
+    HANDLE editor = NULL;
+    if (XexGetModuleHandle(AVATAR_EDITOR_NAME, &editor) < 0 || editor == NULL)
+    {
+        patchedBase = NULL;
+        return;
+    }
+    const PLDR_DATA_TABLE_ENTRY entry = (PLDR_DATA_TABLE_ENTRY)editor;
+    if (entry->ImageBase == patchedBase)
+        return;
+    Sleep(2000); // its imports filled in before they're looked for
+    patchedBase = entry->ImageBase;
+    DWORD *start = (DWORD *)entry->ImageBase;
+    const DWORD words = entry->SizeOfFullImage / 4;
+    GuideLog("Avatar Editor loaded at %p, %lu bytes%s", start, (unsigned long)entry->SizeOfFullImage,
+             FileThere(AVATAR_RETURN_FILE) ? ", opened from Omni360" : "");
+    ListHudImports(xam, start, words, AVATAR_EDITOR_NAME);
+    g_realLaunchTitle = (Pass8Fn)XamExport(xam, XAM_LOADER_LAUNCH_TITLE);
+    g_realLaunchTitleEx = (Pass8Fn)XamExport(xam, XAM_LOADER_LAUNCH_TITLE_EX);
+    g_realRebootToDashEditor = (Pass8Fn)XamExport(xam, XAM_LOADER_REBOOT_TO_DASH);
+    if (g_realLaunchTitle != NULL)
+        PatchEditorImport(start, words, (DWORD)g_realLaunchTitle, (DWORD)EditorLaunchTitleHook,
+                          "XamLoaderLaunchTitle");
+    if (g_realLaunchTitleEx != NULL)
+        PatchEditorImport(start, words, (DWORD)g_realLaunchTitleEx, (DWORD)EditorLaunchTitleExHook,
+                          "XamLoaderLaunchTitleEx");
+    if (g_realRebootToDashEditor != NULL)
+        PatchEditorImport(start, words, (DWORD)g_realRebootToDashEditor, (DWORD)EditorRebootToDashHook,
+                          "XamLoaderRebootToDash");
+}
+
 static DWORD WINAPI GuideWorker(LPVOID)
 {
     // Out of DllMain, which runs while the loader holds its lock.
     Sleep(500);
-    HookGuide();
-    return 0;
+    HANDLE xam = NULL;
+    if (XexGetModuleHandle("xam.xex", &xam) < 0 || xam == NULL)
+    {
+        GuideLog("xam.xex isn't loaded");
+        return 0;
+    }
+    NoteOmni360Path(xam);
+    g_launchTitle = (XamLoaderLaunchTitleExFn)XamExport(xam, XAM_LOADER_LAUNCH_TITLE_EX);
+
+    // The Guide, unless Omni360 loaded this only for the Avatar Editor - then
+    // once it's asked for (the marker gone). Then the editor, as it comes
+    // and goes, for as long as the console's on.
+    bool guideDone = false;
+    for (;;)
+    {
+        if (!guideDone && !FileThere(NO_GUIDE_FILE))
+        {
+            HookGuide();
+            guideDone = true;
+        }
+        WatchAvatarEditor(xam);
+        Sleep(500);
+    }
 }
 
 BOOL APIENTRY DllMain(HANDLE module, DWORD reason, LPVOID reserved)

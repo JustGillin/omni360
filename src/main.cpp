@@ -1277,6 +1277,8 @@ static const char *const kOptDotsStyle[] = { "Dots", "Lines", "Numbers", "Names"
 static const char *const kOptDotsLayout[] = { "Map", "Row", "Column" };
 static const char *const kOptAvatarView[] = { "All of it", "Head and shoulders" };
 static const char *const kOptPicture[] = { "Round", "Square", "Avatar", "Full avatar" };
+// What the avatar does coming back to Home: an AvatarGreeting.
+static const char *const kOptGreeting[] = { "Wave", "Clap", "Celebrate", "Laugh", "Any of them", "Nothing" };
 static const char *const kOptPageLabels[] = { "Icons", "Icons and names", "Names" };
 static const char *const kOptClockDate[] = { "None", "Under", "Beside" };
 static const char *const kOptNameDescription[] = { "Hidden", "2 lines", "4 lines" };
@@ -1469,6 +1471,7 @@ enum TileAction
     TILE_GO_RESTART,  // asked first
     TILE_GO_TURN_OFF, // asked first
     TILE_GO_FILES,    // the file manager, a press away rather than under Storage (#34)
+    TILE_GO_AVATAR,   // the console's Avatar Editor, with its avatar store
     TILE_GO_COUNT
 };
 struct TileActionDef
@@ -1487,6 +1490,7 @@ static const TileActionDef kTileActions[TILE_GO_COUNT] = {
     { "tray", "Disc tray", UI_NAVICON_DISC },              { "system", "System", UI_NAVICON_SETTINGS },
     { "sign-in", "Switch profile", UI_NAVICON_CHECK },     { "restart", "Restart", UI_NAVICON_HOME },
     { "turn-off", "Turn off", UI_NAVICON_HOME },          { "files", "Files", UI_NAVICON_FILE },
+    { "avatar", "Avatar Editor", UI_NAVICON_STORE },
 };
 static const char *const kTileLookKeys[UI_TILE_LOOK_COUNT] = { "metro", "series" };
 static const char *const kTileLookNames[UI_TILE_LOOK_COUNT] = { "Square", "Rounded" };
@@ -1500,6 +1504,8 @@ static const char *const kTileNameKeys[UI_TILE_NAME_COUNT] = { "style", "always"
 static const char *const kTileNameNames[UI_TILE_NAME_COUNT] = { "On the tile", "On the tile", "Under it, when focused",
                                                                 "None", "Under it" };
 static const char *const kTileFillKeys[4] = { "25", "50", "75", "100" };
+static const char *const kTileIconAtKeys[UI_TILE_ICON_AT_COUNT] = { "middle", "top-right", "top-left" };
+static const char *const kTileIconAtNames[UI_TILE_ICON_AT_COUNT] = { "Middle", "Top right", "Top left" };
 static const char *const kTileColorKeys[UI_TILE_COLOR_COUNT] = { "accent", "dark",   "green", "blue",  "teal",
                                                                   "purple", "red",    "orange", "grey" };
 static const char *const kTileColorNames[UI_TILE_COLOR_COUNT] = { "Accent", "Dark",   "Green",  "Blue", "Teal",
@@ -1535,6 +1541,7 @@ static void ParseTile(const char *text, UiHomeTile *tile)
     tile->kind = UI_TILE_KIND_ACTION;
     int oldRows = 4;
     tile->icon = -1;
+    tile->iconAt = UI_TILE_ICON_MIDDLE;
     tile->fill = 100;
     tile->corners = -1; // from its look, unless it says
     const char *p = text;
@@ -1617,6 +1624,8 @@ static void ParseTile(const char *text, UiHomeTile *tile)
         }
         else if (strcmp(word, "icon") == 0)
             tile->icon = TileWord(v, kTileIconKeys, UI_NAVICON_COUNT, -1);
+        else if (strcmp(word, "icon-at") == 0)
+            tile->iconAt = TileWord(v, kTileIconAtKeys, UI_TILE_ICON_AT_COUNT, UI_TILE_ICON_MIDDLE);
         else if (strcmp(word, "name") == 0)
             tile->nameMode = TileWord(v, kTileNameKeys, UI_TILE_NAME_COUNT, UI_TILE_NAME_STYLE);
         else if (strcmp(word, "corners") == 0)
@@ -1668,7 +1677,7 @@ static void FormatTile(const UiHomeTile &tile, char *out, size_t size)
     FormatColourValue(tile.color, color, sizeof(color), true);
     _snprintf(fill, sizeof(fill), "%d", tile.fill);
     fill[sizeof(fill) - 1] = '\0';
-    char pageText[16] = ""; // only past the first, so other lines read as before
+    char pageText[48] = ""; // only past the first, so other lines read as before
     if (tile.page > 0)
     {
         char name[8];
@@ -1676,6 +1685,13 @@ static void FormatTile(const UiHomeTile &tile, char *out, size_t size)
         _snprintf(pageText, sizeof(pageText), " page=%s", name);
     }
     pageText[sizeof(pageText) - 1] = '\0';
+    // Only off the middle, so other lines read as before.
+    if (tile.iconAt > UI_TILE_ICON_MIDDLE && tile.iconAt < UI_TILE_ICON_AT_COUNT)
+    {
+        const size_t used = strlen(pageText);
+        _snprintf(pageText + used, sizeof(pageText) - used, " icon-at=%s", kTileIconAtKeys[tile.iconAt]);
+        pageText[sizeof(pageText) - 1] = '\0';
+    }
     _snprintf(out, size,
               "look=%s shape=%s cols=%d across=%d at=%d,%d shows=%s game=%08lX recent=%d action=%s color=%s icon=%s "
               "name=%s "
@@ -1703,6 +1719,7 @@ static const char *const kGradientColorKeys[3] = { "home-gradient-1: ", "home-gr
 static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_LAYOUT, "Layout", "home-profile-layout: ", kOptProfileLayout, 2 },
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_PICTURE, "Picture", "home-profile-picture: ", kOptPicture, 4 },
+    { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_GREET, "Greeting", "home-profile-greeting: ", kOptGreeting, 6 },
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_NAME, "Gamertag", "home-profile-gamertag: ", kOptShown, 2 },
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_SCORE, "Gamerscore", "home-profile-gamerscore: ", kOptShown, 2 },
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_ALIGN, "Alignment", "home-profile-align: ", kOptAlign, 3 },
@@ -1860,6 +1877,7 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_IMAGE, UI_OPT_PLATE_PAD + UI_HOME_PART_IMAGE, "Padding", "home-image-padding: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 60.0f, 2.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_AVATAR, UI_OPT_AVATAR_VIEW, "Show", "home-avatar-show: ", kOptAvatarView, 2 },
+    { UI_HOME_PART_AVATAR, UI_OPT_AVATAR_GREET, "Greeting", "home-avatar-greeting: ", kOptGreeting, 6 },
     { UI_HOME_PART_AVATAR, UI_OPT_AVATAR_SIZE, "Size", "home-avatar-size: ", NULL, 0,
       HOME_OPT_NUMBER, 25.0f, 600.0f, 5.0f, "%" },
     { UI_HOME_PART_AVATAR, UI_OPT_AVATAR_PLATE, "Background", "home-avatar-background: ", kOptNameBg, 3 },
@@ -1935,6 +1953,9 @@ static bool HomeOptionApplies(int opt, const int *o)
         return o[UI_OPT_NAME_NAME] != 0;
     case UI_OPT_STORAGE_PERCENT:
         return o[UI_OPT_STORAGE_STYLE] == 0; // a ring's
+    case UI_OPT_PROFILE_GREET:
+        return o[UI_OPT_PROFILE_PICTURE] == UI_PROFILE_PICTURE_AVATAR ||
+               o[UI_OPT_PROFILE_PICTURE] == UI_PROFILE_PICTURE_FULL;
     case UI_OPT_CLOCK_BATTERY_STYLE:
         return o[UI_OPT_CLOCK_BATTERY] != 0;
     case UI_OPT_NAME_BG_COLOR:
@@ -2279,6 +2300,9 @@ static void ApplyHomeLayout()
         lay.pageScroll = _stricmp(text, "needed") == 0 ? 1 : 0;
         GetSettingsShort("home-page-peek: ", text, sizeof(text)); // percent of the screen
         lay.pagePeek = atoi(text) < 0 ? 0 : (atoi(text) > 30 ? 30 : atoi(text));
+        GetSettingsShort("home-page-peek-opacity: ", text, sizeof(text)); // percent; left out, whole
+        lay.pagePeekOpacity = text[0] == '\0' ? 100 : atoi(text);
+        lay.pagePeekOpacity = lay.pagePeekOpacity < 0 ? 0 : (lay.pagePeekOpacity > 100 ? 100 : lay.pagePeekOpacity);
         lay.tileEntrance = UI_TILE_ENTRANCE_OFF;
         ReadCarouselChoice("home-tiles-entrance: ", kTileEntranceKeys, UI_TILE_ENTRANCE_COUNT, &lay.tileEntrance);
         GetSettingsShort("home-tiles-delay: ", text, sizeof(text)); // ms between tiles
@@ -7683,6 +7707,9 @@ static void SaveTuner()
         _snprintf(peek, sizeof(peek), "%d", lay.pagePeek);
         peek[sizeof(peek) - 1] = '\0';
         ok = SetSettingsValue("home-page-peek: ", peek) && ok;
+        _snprintf(peek, sizeof(peek), "%d", lay.pagePeekOpacity);
+        peek[sizeof(peek) - 1] = '\0';
+        ok = SetSettingsValue("home-page-peek-opacity: ", peek) && ok;
         ok = SetSettingsValue("home-tiles-entrance: ", kTileEntranceKeys[lay.tileEntrance]) && ok;
         _snprintf(peek, sizeof(peek), "%d", lay.tileDelay);
         peek[sizeof(peek) - 1] = '\0';
@@ -7928,6 +7955,7 @@ enum EditScreenRow
     EDIT_S_PAGES,    // Home's pages: A opens the page map
     EDIT_S_PAGE_SCROLL, // up and down: a whole page, or as far as needed
     EDIT_S_PAGE_PEEK,   // how much of the next pages shows at the edges
+    EDIT_S_PEEK_OPACITY, // and how solid it is there
     EDIT_S_TILE_ENTRANCE, // how the tiles come in as Home appears
     EDIT_S_TILE_DELAY,    // and how far apart
     EDIT_S_BACKGROUND, // the game's art, the theme's, or a wallpaper
@@ -8030,6 +8058,8 @@ static bool ScreenRowShown(int row)
         return lay.floor != 0;
     if (row == EDIT_S_TILE_DELAY)
         return lay.tileEntrance != UI_TILE_ENTRANCE_OFF;
+    if (row == EDIT_S_PEEK_OPACITY)
+        return lay.pagePeek > 0;
     if (row >= EDIT_S_PART_STYLE && row <= EDIT_S_PART_SPEED)
         return lay.fxParticles;
     if (row == EDIT_S_SOLID)
@@ -8216,6 +8246,7 @@ enum TileRow
     TILE_R_RECENT,
     TILE_R_ACTION,
     TILE_R_ICON,
+    TILE_R_ICON_AT,
     TILE_R_PICTURE,
     TILE_R_LABEL,
     TILE_R_LIVE,
@@ -8253,7 +8284,7 @@ static int TileRowsShown(int *rows)
             continue;
         if (r == TILE_R_RECENT && tile.kind != UI_TILE_KIND_RECENT)
             continue;
-        if ((r == TILE_R_ACTION || r == TILE_R_ICON) && tile.kind != UI_TILE_KIND_ACTION)
+        if ((r == TILE_R_ACTION || r == TILE_R_ICON || r == TILE_R_ICON_AT) && tile.kind != UI_TILE_KIND_ACTION)
             continue;
         if (r == TILE_R_LABEL && tile.kind != UI_TILE_KIND_ACTION && tile.kind != UI_TILE_KIND_PICTURE)
             continue;
@@ -8447,6 +8478,9 @@ static void FillTileRows(UiTunerRow *rows, const UiHomeTile &tile)
     rows[TILE_R_ACTION].help = "What A on the tile opens.";
     TunerText(rows[TILE_R_ICON], "Icon", tile.icon >= 0 ? kTileIconNames[tile.icon] : "Its own");
     rows[TILE_R_ICON].help = "The picture on the tile.";
+    TunerText(rows[TILE_R_ICON_AT], "Icon position",
+              kTileIconAtNames[tile.iconAt >= 0 && tile.iconAt < UI_TILE_ICON_AT_COUNT ? tile.iconAt : 0]);
+    rows[TILE_R_ICON_AT].help = "Big in the middle, or small in a top corner, as the 360's own tiles had it.";
     {
         static char pictureName[160];
         ArtFileName(tile.picture, pictureName, sizeof(pictureName));
@@ -9383,6 +9417,10 @@ static void PublishEdit()
             TunerText(rows[EDIT_S_PAGE_PEEK], "Page peek", peekText);
             rows[EDIT_S_PAGE_PEEK].help = "Brings the pages beside and under this one closer, so their edges show. "
                                           "Leave room at the page's edges, or the next page's widgets cover yours.";
+            TunerNumber(rows[EDIT_S_PEEK_OPACITY], "Peek opacity", (float)lay.pagePeekOpacity, "%", 0.0f, 100.0f);
+            rows[EDIT_S_PEEK_OPACITY].help = "How solid the pages peeking in are: less fades them into the "
+                                             "background, as the 360's dashboard did. They come up whole as you go "
+                                             "to them.";
             rows[EDIT_S_PAGES].help = "Add, remove and go to Home's pages: side by side, as the 360's dashboard, "
                                       "and down under each other, as the Xbox Series's.";
             TunerText(rows[EDIT_S_TILE_ENTRANCE], "Tile entrance", kTileEntranceNames[lay.tileEntrance]);
@@ -11764,6 +11802,7 @@ static void EditPanelStep(int step)
             tile.icon = icon - 1;
             break;
         }
+        case TILE_R_ICON_AT: StepChoice(&tile.iconAt, step, UI_TILE_ICON_AT_COUNT); break;
         case TILE_R_LOOK:   StepChoice(&tile.look, step, UI_TILE_LOOK_COUNT); break;
         case TILE_R_CORNERS:
         {
@@ -11900,6 +11939,11 @@ static void EditPanelStep(int step)
         {
             const int delay = lay.tileDelay + (step > 0 ? 10 : -10);
             lay.tileDelay = delay < 0 ? 0 : (delay > UI_TILE_DELAY_MAX ? UI_TILE_DELAY_MAX : delay);
+        }
+        else if (srow == EDIT_S_PEEK_OPACITY)
+        {
+            const int o = lay.pagePeekOpacity + (step > 0 ? 5 : -5);
+            lay.pagePeekOpacity = o < 0 ? 0 : (o > 100 ? 100 : o);
         }
         else if (srow == EDIT_S_PAGE_PEEK)
         {
@@ -20842,7 +20886,7 @@ static bool FocusHomePage(Shell &shell, int page)
         return true;
     }
     static const int kFocusable[] = { HOME_FOCUS_NAV, HOME_FOCUS_PROFILE, HOME_FOCUS_DISC, HOME_FOCUS_DOWNLOAD,
-                                      HOME_FOCUS_STORAGE };
+                                      HOME_FOCUS_STORAGE, HOME_FOCUS_AVATAR };
     for (int c = 0; c < UI_HOME_COPIES; ++c)
         for (int i = 0; i < (int)(sizeof(kFocusable) / sizeof(kFocusable[0])); ++i)
         {
@@ -22620,6 +22664,19 @@ static void ShelfItemOptions(Shelf &shelf)
     }
 }
 
+// The Avatar Editor - the avatar widget's A, or a tile's. Leaves Omni360, so
+// asked first with anything downloading, as an app is. Returns only if it
+// didn't start, having said so.
+static void OpenAvatarEditor()
+{
+    if (!ConfirmLeaving())
+        return;
+    RenderLaunchFrame(Tr(STR_STARTING), "Avatar Editor", 0x584D07D1UL);
+    LaunchAvatarEditor(GuideHomeOn());
+    ShowMessageUI(Tr(STR_COULDNT_START_IT), "Avatar Editor", Tr(STR_THE_CONSOLES_LOADER_REFUSED_IT));
+    ResyncUiInput();
+}
+
 // A on an app. Returns only if it didn't start, having said so.
 static void PlayApp(const InstalledGame &app)
 {
@@ -23087,6 +23144,8 @@ static bool HomeFocusRect(const Shell &shell, float *x, float *y, float *w, floa
         return UiHomeDownloadRect(x, y, w, h, copy);
     if (shell.homeFocus == HOME_FOCUS_STORAGE)
         return UiHomeStorageRect(x, y, w, h, copy);
+    if (shell.homeFocus == HOME_FOCUS_AVATAR)
+        return UiHomeAvatarRect(x, y, w, h, copy);
     if (shell.homeFocus == HOME_FOCUS_PAGE)
     {
         // The page itself, where it is now.
@@ -23121,7 +23180,7 @@ struct HomeFocusSpot
     int focus, index, page;
     float x, y, w, h;
 };
-#define HOME_FOCUS_SPOTS_MAX (UI_HOME_COPIES * (HOME_NAV_MAX + 4) + 1 + UI_HOME_TILES_MAX + UI_HOME_CAROUSEL_SLOTS)
+#define HOME_FOCUS_SPOTS_MAX (UI_HOME_COPIES * (HOME_NAV_MAX + 5) + 1 + UI_HOME_TILES_MAX + UI_HOME_CAROUSEL_SLOTS)
 
 static int HomeFocusSpots(const HomePageView &home, HomeFocusSpot *out)
 {
@@ -23140,14 +23199,16 @@ static int HomeFocusSpots(const HomePageView &home, HomeFocusSpot *out)
     for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
         if (UiHomeTileRect(t, &x, &y, &w, &h))
             ADD_SPOT(HOME_FOCUS_TILE, t, lay.tiles[t].page);
-    static const int kWidgets[] = { HOME_FOCUS_PROFILE, HOME_FOCUS_DISC, HOME_FOCUS_DOWNLOAD, HOME_FOCUS_STORAGE };
+    static const int kWidgets[] = { HOME_FOCUS_PROFILE, HOME_FOCUS_DISC, HOME_FOCUS_DOWNLOAD, HOME_FOCUS_STORAGE,
+                                    HOME_FOCUS_AVATAR };
     for (int c = 0; c < UI_HOME_COPIES; ++c)
-        for (int i = 0; i < 4; ++i)
+        for (int i = 0; i < 5; ++i)
         {
             const bool got = kWidgets[i] == HOME_FOCUS_PROFILE    ? UiHomeProfileRect(&x, &y, &w, &h, c)
                              : kWidgets[i] == HOME_FOCUS_DISC     ? UiHomeDiscRect(&x, &y, &w, &h, c)
                              : kWidgets[i] == HOME_FOCUS_DOWNLOAD ? UiHomeDownloadRect(&x, &y, &w, &h, c)
-                                                                  : UiHomeStorageRect(&x, &y, &w, &h, c);
+                             : kWidgets[i] == HOME_FOCUS_STORAGE  ? UiHomeStorageRect(&x, &y, &w, &h, c)
+                                                                  : UiHomeAvatarRect(&x, &y, &w, &h, c);
             if (got)
                 ADD_SPOT(kWidgets[i], c, UiHomePartPage(UiHomeFocusPart(kWidgets[i], c)));
         }
@@ -23410,6 +23471,9 @@ static void RunTileAction(Shell &shell, const Library &lib, const char *gamesPat
         // Measured on the way in, as from Settings; B comes back to Home.
         shell.homeReturnTile = tile;
         EnterStoragePage(shell, lib, gamesPath, SHELL_PAGE_HOME, false);
+        return;
+    case TILE_GO_AVATAR:
+        OpenAvatarEditor();
         return;
     case TILE_GO_FILES:
         // Storage's file manager, opened straight away: B goes back through
@@ -27795,6 +27859,7 @@ int main()
     CleanUpInterruptedInstall();
     StartupStep("paths + interrupted-install cleanup");
 
+    ClearAvatarEditorReturn();
     if (GuideHomeOn())
         LoadGuidePlugin();
 
@@ -28437,7 +28502,8 @@ int main()
                     shell.homeFocus = home.recentCount > 0 ? HOME_FOCUS_RECENTS : HOME_FOCUS_NAV;
             }
             else if (shell.homeFocus == HOME_FOCUS_PROFILE || shell.homeFocus == HOME_FOCUS_DISC ||
-                     shell.homeFocus == HOME_FOCUS_DOWNLOAD || shell.homeFocus == HOME_FOCUS_STORAGE)
+                     shell.homeFocus == HOME_FOCUS_DOWNLOAD || shell.homeFocus == HOME_FOCUS_STORAGE ||
+                     shell.homeFocus == HOME_FOCUS_AVATAR)
             {
                 // The widget hidden while it had focus: back to the games.
                 float px, py, pw, ph;
@@ -28445,7 +28511,8 @@ int main()
                 const bool gone = shell.homeFocus == HOME_FOCUS_PROFILE  ? !UiHomeProfileRect(&px, &py, &pw, &ph, fc)
                                 : shell.homeFocus == HOME_FOCUS_DISC     ? !UiHomeDiscRect(&px, &py, &pw, &ph, fc)
                                 : shell.homeFocus == HOME_FOCUS_DOWNLOAD ? !UiHomeDownloadRect(&px, &py, &pw, &ph, fc)
-                                                                         : !UiHomeStorageRect(&px, &py, &pw, &ph, fc);
+                                : shell.homeFocus == HOME_FOCUS_STORAGE  ? !UiHomeStorageRect(&px, &py, &pw, &ph, fc)
+                                                                         : !UiHomeAvatarRect(&px, &py, &pw, &ph, fc);
                 if (gone)
                     shell.homeFocus = home.recentCount > 0 ? HOME_FOCUS_RECENTS : HOME_FOCUS_NAV;
             }
@@ -28469,7 +28536,7 @@ int main()
             if (shell.homeFocus == HOME_FOCUS_TILE || shell.homeFocus == HOME_FOCUS_PROFILE ||
                 shell.homeFocus == HOME_FOCUS_DISC || shell.homeFocus == HOME_FOCUS_DOWNLOAD ||
                 shell.homeFocus == HOME_FOCUS_STORAGE || shell.homeFocus == HOME_FOCUS_PAGE ||
-                !g_pageCarousels[g_carouselPage].on)
+                shell.homeFocus == HOME_FOCUS_AVATAR || !g_pageCarousels[g_carouselPage].on)
                 ; // where it is
             else if (home.recentCount == 0)
                 shell.homeFocus = HOME_FOCUS_NAV; // nothing below to go to
@@ -28516,6 +28583,8 @@ int main()
                             f = HOME_FOCUS_DOWNLOAD;
                         else if (UiHomeStorageRect(&fx, &fy, &fw, &fh, c))
                             f = HOME_FOCUS_STORAGE;
+                        else if (UiHomeAvatarRect(&fx, &fy, &fw, &fh, c))
+                            f = HOME_FOCUS_AVATAR;
                         if (f >= 0)
                         {
                             shell.homeFocus = f;
@@ -28590,6 +28659,18 @@ int main()
                 }
                 else if (pressed & XINPUT_GAMEPAD_A)
                     RunTileAction(shell, lib, gamesPath, TILE_GO_STORAGE, -1); // measured on the way in; B back here
+            }
+            else if (shell.homeFocus == HOME_FOCUS_AVATAR)
+            {
+                if (input.nav != 0 && MoveHomeFocus(shell, home, input.nav))
+                    ;
+                else if (pressed & XINPUT_GAMEPAD_B)
+                {
+                    exitRequested = ExitMenu();
+                    acted = !exitRequested;
+                }
+                else if (pressed & XINPUT_GAMEPAD_A)
+                    RunTileAction(shell, lib, gamesPath, TILE_GO_AVATAR, -1);
             }
             else if (shell.homeFocus == HOME_FOCUS_DOWNLOAD)
             {
@@ -29916,7 +29997,7 @@ int main()
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_OPEN));
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
             }
-            else if (shell.homeFocus == HOME_FOCUS_STORAGE)
+            else if (shell.homeFocus == HOME_FOCUS_STORAGE || shell.homeFocus == HOME_FOCUS_AVATAR)
             {
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_OPEN));
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));

@@ -38,8 +38,15 @@ static DWORD g_fence = 0;         // the last resolve's, to read it only once it
 static DWORD g_readyAt = 0;       // when it was first drawn
 static unsigned g_frames = 0;
 static bool g_lastFull = true;    // the framing last drawn
-static LPXAVATARANIMATION g_wave = NULL; // the console's own wave, loaded once
-static bool g_waveDue = false;           // to wave as soon as it can
+// The console's own moves for a greeting, loaded once: wave, clap,
+// celebrate, then laugh's male and female.
+#define AVATAR_MOVES 5
+static LPXAVATARANIMATION g_moves[AVATAR_MOVES] = {NULL};
+static bool g_greetDue = false;           // to greet as soon as it can
+static int g_greeting = AVATAR_GREET_WAVE; // with which
+static int g_greetMove = -2;               // the move picked for it, -2 not yet
+static int g_lastPick = -1;                // Any's last, not to pick it twice running
+static XAVATAR_BODY_TYPE g_body = XAVATAR_BODY_TYPE_MALE;
 
 bool AvatarStart(IDirect3DDevice9 *device)
 {
@@ -80,12 +87,17 @@ bool AvatarStart(IDirect3DDevice9 *device)
         XAvatarShutdown();
         return false;
     }
-    // Optional: without it, the avatar just doesn't wave.
-    if (FAILED(XAvatarLoadAnimation(&XAVATAR_ANIMATION_GENERIC_WAVE, 0, &g_wave)))
-    {
-        dprintf("[avatar] couldn't load the wave\n");
-        g_wave = NULL;
-    }
+    // Optional: without one, the avatar just doesn't do that one. They load
+    // in the background; a greeting waits for its own.
+    static const GUID *const kMoves[AVATAR_MOVES] = {
+        &XAVATAR_ANIMATION_GENERIC_WAVE, &XAVATAR_ANIMATION_GENERIC_CLAP, &XAVATAR_ANIMATION_GENERIC_CELEBRATE,
+        &XAVATAR_ANIMATION_MALE_LAUGH, &XAVATAR_ANIMATION_FEMALE_LAUGH };
+    for (int i = 0; i < AVATAR_MOVES; ++i)
+        if (FAILED(XAvatarLoadAnimation(kMoves[i], 0, &g_moves[i])))
+        {
+            dprintf("[avatar] couldn't load move %d\n", i);
+            g_moves[i] = NULL;
+        }
     g_avatarOn = true;
     dprintf("[avatar] started\n");
     return true;
@@ -106,9 +118,12 @@ static void ReleaseRenderer()
 void AvatarStop()
 {
     ReleaseRenderer();
-    if (g_wave != NULL)
-        g_wave->Release();
-    g_wave = NULL;
+    for (int i = 0; i < AVATAR_MOVES; ++i)
+    {
+        if (g_moves[i] != NULL)
+            g_moves[i]->Release();
+        g_moves[i] = NULL;
+    }
     if (g_texture != NULL)
         g_texture->Release();
     if (g_depth != NULL)
@@ -139,6 +154,8 @@ void AvatarSetUser(int user)
         dprintf("[avatar] profile %d's avatar couldn't be read: %08lX\n", user, (unsigned long)got);
         return;
     }
+    g_body = XAvatarMetadataGetBodyType(&metadata) == XAVATAR_BODY_TYPE_FEMALE ? XAVATAR_BODY_TYPE_FEMALE
+                                                                                 : XAVATAR_BODY_TYPE_MALE;
     const HRESULT hr = XAvatarCreateRenderer(&metadata, XAVATAR_COMPONENT_MASK_ALL, XAVATAR_SHADOW_SIZE_NONE,
                                              XAVATAR_MIPMAP_RECOMMENDED_BUFFER_SIZE, 0, &g_renderer);
     if (FAILED(hr))
@@ -148,7 +165,7 @@ void AvatarSetUser(int user)
         return;
     }
     g_lastAt = GetTickCount();
-    g_waveDue = true; // hello, once it's here
+    g_greetDue = true; // hello, once it's here
     dprintf("[avatar] loading profile %d's avatar\n", user);
 }
 
@@ -274,9 +291,33 @@ static void MeasureAvatar()
     g_seen[3] = y1 + 1 > g_seen[3] ? y1 + 1 : g_seen[3];
 }
 
-void AvatarWave()
+void AvatarGreet(int greeting)
 {
-    g_waveDue = true;
+    g_greeting = greeting >= 0 && greeting < AVATAR_GREET_COUNT ? greeting : AVATAR_GREET_WAVE;
+    g_greetDue = true;
+    g_greetMove = -2;
+}
+
+// The move for a greeting, as an index into g_moves, or -1 for none - Any
+// picks one of the four, never the one it picked last.
+static int GreetingMove(int greeting)
+{
+    if (greeting == AVATAR_GREET_ANY)
+    {
+        int pick = (int)(GetTickCount() % 4);
+        if (pick == g_lastPick)
+            pick = (pick + 1 + (int)((GetTickCount() >> 4) % 3)) % 4;
+        g_lastPick = pick;
+        greeting = pick; // AVATAR_GREET_WAVE to _LAUGH
+    }
+    switch (greeting)
+    {
+    case AVATAR_GREET_WAVE:      return 0;
+    case AVATAR_GREET_CLAP:      return 1;
+    case AVATAR_GREET_CELEBRATE: return 2;
+    case AVATAR_GREET_LAUGH:     return g_body == XAVATAR_BODY_TYPE_FEMALE ? 4 : 3;
+    default:                     return -1;
+    }
 }
 
 IDirect3DTexture9 *AvatarRender(bool fullBody)
@@ -306,17 +347,26 @@ IDirect3DTexture9 *AvatarRender(bool fullBody)
     else if (fullBody && g_ready)
         MeasureAvatar();
 
-    // A wave asked for: the console's wave, then its own idles again (a
-    // NULL in the list is "an idle of its choosing").
-    if (g_waveDue && (g_wave == NULL || g_wave->GetStatus() == S_OK))
+    // A greeting asked for: the console's move, then its own idles again (a
+    // NULL in the list is "an idle of its choosing"). Waits for the move to
+    // load; one that never will is skipped.
+    if (g_greetDue)
     {
-        g_waveDue = false;
-        if (g_wave != NULL)
+        if (g_greetMove == -2)
+            g_greetMove = GreetingMove(g_greeting);
+        LPXAVATARANIMATION anim = g_greetMove >= 0 ? g_moves[g_greetMove] : NULL;
+        const HRESULT animStatus = anim != NULL ? anim->GetStatus() : S_OK;
+        if (animStatus == S_OK || (FAILED(animStatus) && animStatus != E_PENDING))
         {
-            LPXAVATARANIMATION list[2] = {g_wave, NULL};
-            const HRESULT played = g_renderer->PlayAnimations(2, list, XAVATAR_PLAYANIMATIONS_FLAGS_DEFAULT);
-            if (FAILED(played))
-                dprintf("[avatar] couldn't wave: %08lX\n", (unsigned long)played);
+            g_greetDue = false;
+            g_greetMove = -2;
+            if (anim != NULL && animStatus == S_OK)
+            {
+                LPXAVATARANIMATION list[2] = {anim, NULL};
+                const HRESULT played = g_renderer->PlayAnimations(2, list, XAVATAR_PLAYANIMATIONS_FLAGS_DEFAULT);
+                if (FAILED(played))
+                    dprintf("[avatar] couldn't greet: %08lX\n", (unsigned long)played);
+            }
         }
     }
 
