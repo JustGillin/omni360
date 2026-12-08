@@ -52,16 +52,17 @@ published as uploaded.
 **Structure**
 - A zip of one theme folder; `theme.txt` at its top, in `format: 2`.
 - Only these files: `theme.txt`, `preview.jpg/png`, and `Wallpapers\`
-  (JPEG/PNG), `Fonts\` (TTF), `Sounds\<set>\` (WAV), `Buttons\`, `Icons\`,
-  `Images\` (PNG/JPEG). Anything else is refused.
+  (JPEG/PNG), `Fonts\` (TTF), `Sounds\<set>\` (WAV), `Buttons\` and
+  `Images\` (PNG/JPEG). Anything else is refused. (`Icons\` is from before
+  the icons were Phosphor's; Omni360 no longer reads it.)
 - No absolute paths, no `..`, nothing nested deeper than the layout allows.
 - Every file `theme.txt` names exists.
 - Size caps: 20 MB per theme, 8 MB per file (to be tuned).
 
 **Cleaning**
 - Every image is decoded and re-encoded (drops anything hidden in it);
-  wallpapers kept at most 1920x1080, `Images\`, `Buttons\` and `Icons\` at
-  most 512 px a side (the console's limit).
+  wallpapers kept at most 1920x1080, `Images\` and `Buttons\` at most
+  512 px a side (the console's limit).
 - WAVs must be 16-bit PCM and short; fonts must open as TrueType.
 
 **Content (flags for the maintainer; nothing is decided automatically)**

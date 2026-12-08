@@ -1442,7 +1442,6 @@ static bool SaveButtonDesign(const UiButtonDesign *d)
     ok = SetSettingsValue("home-button-others: ", d != NULL ? kBtnOthersKeys[d->shoulders] : "") && ok;
     return ok;
 }
-static const char *const kArtIcons[] = { "Theme", "Outline", "Filled", "Original Xbox" };
 static const char *const kArtSounds[] = { "Theme", "Soft", "Click", "Classic" };
 // The Gradient background's, in settings.txt and in Edit Home.
 static const char *const kGradientShapeKeys[UI_GRADIENT_SHAPE_COUNT] = { "linear", "radial" };
@@ -1499,9 +1498,10 @@ static const char *const kTileLookNames[UI_TILE_LOOK_COUNT] = { "Square", "Round
 static const char *const kTileShapeKeys[UI_TILE_SHAPE_COUNT] = { "1x1", "4x3", "16x9", "3x4", "9x16" };
 static const char *const kTileShapeNames[UI_TILE_SHAPE_COUNT] = { "Square (1:1)", "4:3", "Wide (16:9)", "3:4",
                                                                   "Tall (9:16)" };
-static const char *const kTileKindKeys[UI_TILE_KIND_COUNT] = { "game", "favourites", "recent", "action", "picture" };
+static const char *const kTileKindKeys[UI_TILE_KIND_COUNT] = { "game", "favourites", "recent", "action", "picture",
+                                                               "app" };
 static const char *const kTileKindNames[UI_TILE_KIND_COUNT] = { "A game", "Favourites", "Recently played",
-                                                                 "Icon and action", "A picture" };
+                                                                 "Icon and action", "A picture", "An app" };
 static const char *const kTileNameKeys[UI_TILE_NAME_COUNT] = { "style", "always", "focused", "never", "under" };
 static const char *const kTileNameNames[UI_TILE_NAME_COUNT] = { "On the tile", "On the tile", "Under it, when focused",
                                                                 "None", "Under it" };
@@ -1516,10 +1516,6 @@ static const char *const kTileIconKeys[UI_NAVICON_COUNT] = { "games", "apps", "h
                                                            "queue", "settings", "drive", "usb", "folder", "check",
                                                            "keyboard", "file", "disc", "copy", "move", "trash",
                                                            "star", "home" };
-static const char *const kTileIconNames[UI_NAVICON_COUNT] = { "Games", "Apps", "Homebrew", "Emulators", "Store",
-                                                            "Queue", "Settings", "Drive", "USB", "Folder", "Check",
-                                                            "Keyboard", "File", "Disc", "Copy", "Move", "Trash",
-                                                            "Star", "Home" };
 
 // A Phosphor icon by its name ("game-controller"), as kPhosphorIcons index;
 // -1 if there's none by that name. The list is by name.
@@ -1561,14 +1557,11 @@ static const char *PhosphorShownName(int index, char *out, size_t size)
     return out;
 }
 
-// A tile's icon= word: "default", "picture", a built-in one's key, or
-// "ph:<name>" for one of Phosphor's - by name, so it's the same icon in a
-// newer font.
+// A tile's icon= word: "default", "picture", or "ph:<name>" for one of
+// Phosphor's - by name, so it's the same icon in a newer font.
 static const char *TileIconWord(const UiHomeTile &tile)
 {
     static char word[48];
-    if (tile.icon >= 0 && tile.icon < UI_NAVICON_COUNT)
-        return kTileIconKeys[tile.icon];
     if (tile.icon == UI_TILE_ICON_PICTURE)
         return "picture";
     if (tile.icon == UI_TILE_ICON_GLYPH)
@@ -1720,9 +1713,16 @@ static void ParseTile(const char *text, UiHomeTile *tile)
             tile->icon = at >= 0 ? UI_TILE_ICON_GLYPH : -1;
             tile->glyph = at >= 0 ? kPhosphorIcons[at].code : 0;
         }
+        else if (strcmp(word, "icon") == 0 && _stricmp(v, "picture") == 0)
+            tile->icon = UI_TILE_ICON_PICTURE;
         else if (strcmp(word, "icon") == 0)
-            tile->icon = _stricmp(v, "picture") == 0 ? UI_TILE_ICON_PICTURE
-                                                     : TileWord(v, kTileIconKeys, UI_NAVICON_COUNT, -1);
+        {
+            // A built-in one by its word, from before they were Phosphor's:
+            // the Phosphor icon it's drawn as now.
+            const int own = TileWord(v, kTileIconKeys, UI_NAVICON_COUNT, -1);
+            tile->icon = own >= 0 ? UI_TILE_ICON_GLYPH : -1;
+            tile->glyph = own >= 0 ? UiNavIconGlyph(own) : 0;
+        }
         else if (strcmp(word, "icon-at") == 0)
             tile->iconAt = TileWord(v, kTileIconAtKeys, UI_TILE_ICON_AT_COUNT, UI_TILE_ICON_MIDDLE);
         else if (strcmp(word, "name") == 0)
@@ -1733,6 +1733,8 @@ static void ParseTile(const char *text, UiHomeTile *tile)
             tile->page = UiHomePageParse(v) < 0 ? 0 : UiHomePageParse(v); // "page=2a"; the first left out
         else if (strcmp(word, "live") == 0)
             tile->live = _stricmp(v, "on") == 0;
+        else if (strcmp(word, "back") == 0)
+            tile->blurArt = _stricmp(v, "blur") == 0;
         else if (strcmp(word, "fill") == 0)
         {
             const int fill = atoi(v); // "25", "50", "75" and "100" were its words
@@ -1811,13 +1813,13 @@ static void FormatTile(const UiHomeTile &tile, char *out, size_t size)
     _snprintf(out, size,
               "look=%s shape=%s cols=%d across=%d at=%d,%d shows=%s game=%08lX recent=%d action=%s color=%s icon=%s "
               "name=%s "
-              "live=%s fill=%s corners=%d tall=%d%s%s%s%s%s%s%s",
+              "live=%s fill=%s corners=%d tall=%d%s%s%s%s%s%s%s%s",
               kTileLookKeys[tile.look], kTileShapeKeys[tile.shape], tile.cols, AcrossForCols(tile.cols), tile.col,
               tile.row,
               kTileKindKeys[tile.kind], tile.titleId, tile.recent + 1, hasAction ? kTileActions[tile.action].key : "none",
               color, TileIconWord(tile),
               kTileNameKeys[tile.nameMode < 0 || tile.nameMode >= UI_TILE_NAME_COUNT ? 0 : tile.nameMode],
-              tile.live ? "on" : "off", fill, tile.corners, tile.tall, pageText,
+              tile.live ? "on" : "off", fill, tile.corners, tile.tall, tile.blurArt ? " back=blur" : "", pageText,
               tile.app[0] != '\0' ? " app=" : "", tile.app,
               tile.picture[0] != '\0' ? " picture=" : "", tile.picture,
               tile.label[0] != '\0' ? " label=" : "", tile.label);
@@ -2297,16 +2299,14 @@ static void ApplyHomeLayout()
             GetSettingsShort(HomeCopyKey("home-image-file: ", UI_HOME_PART_IMAGE, c), lay.image[c], sizeof(lay.image[c]));
     {
         static const char *const buttons[] = { "theme", "jewel", "flat", "original-xbox", "design" };
-        static const char *const icons[] = { "theme", "outline", "filled", "original-xbox" };
         static const char *const sounds[] = { "theme", "soft", "click", "classic" };
         ReadCarouselChoice("home-buttons: ", buttons, 5, &lay.buttons);
-        ReadCarouselChoice("home-icons: ", icons, 4, &lay.icons);
         ReadCarouselChoice("home-sounds: ", sounds, 4, &lay.sounds);
-        // Or files of your own: a word that isn't one of the three is a PNG
-        // in Buttons or Icons, or a folder in Sounds.
+        // Or files of your own: a word that isn't one of the choices is a
+        // PNG in Buttons, or a folder in Sounds. (home-icons: is from before
+        // the icons were Phosphor's; it's left alone.)
         ReadArtFile("home-buttons: ", buttons, lay.buttonsFile, sizeof(lay.buttonsFile), 5);
         ReadButtonDesign(&lay.buttonDesign);
-        ReadArtFile("home-icons: ", icons, lay.iconsFile, sizeof(lay.iconsFile));
         ReadArtFile("home-sounds: ", sounds, lay.soundsFolder, sizeof(lay.soundsFolder));
         ReadCarouselNumber("home-sounds-volume: ", &lay.soundVolume);
         {
@@ -2491,21 +2491,21 @@ static const char *const kThemeLooks[UI_THEME_COUNT] = {
     // Series: black, with a glow of the accent wandering over it.
     "home-background: solid\nhome-solid: 0,0,0\n"
     "home-fx-roll: off\nhome-fx-stage-light: off\nhome-fx-glow: on\nfont: open-sans\n"
-    "home-buttons: flat\nhome-icons: outline\nhome-sounds: soft\n",
+    "home-buttons: flat\nhome-sounds: soft\n",
     // Xbox 360: silver, lighter at the top, with the light from above.
     "home-background: gradient\nhome-gradient: linear\nhome-gradient-angle: 0\nhome-gradient-colours: 2\n"
     "home-gradient-1: 210,1,96\nhome-gradient-2: 210,7,71\nhome-gradient-motion: still\n"
     "home-fx-roll: off\nhome-fx-stage-light: on\nhome-fx-glow: off\nfont: selawik\n"
-    "home-buttons: jewel\nhome-icons: filled\nhome-sounds: soft\n",
+    "home-buttons: jewel\nhome-sounds: soft\n",
     // Original Xbox: dark green, brighter towards the edges, the grid rolling.
     "home-background: gradient\nhome-gradient: radial\nhome-gradient-colours: 2\n"
     "home-gradient-1: 124,90,12\nhome-gradient-2: 124,88,24\nhome-gradient-motion: still\n"
     "home-fx-roll: on\nhome-fx-stage-light: off\nhome-fx-glow: off\nfont: space-grotesk\n"
-    "home-buttons: original-xbox\nhome-icons: original-xbox\nhome-sounds: soft\n",
+    "home-buttons: original-xbox\nhome-sounds: soft\n",
     // Light: plain light grey.
     "home-background: solid\nhome-solid: 0,0,96\n"
     "home-fx-roll: off\nhome-fx-stage-light: off\nhome-fx-glow: off\nfont: open-sans\n"
-    "home-buttons: flat\nhome-icons: outline\nhome-sounds: soft\n",
+    "home-buttons: flat\nhome-sounds: soft\n",
 };
 
 static int HomeBackgroundSetting()
@@ -2662,10 +2662,9 @@ static int ListFontFiles(const char *dir, char (*out)[64], int max)
     return n;
 }
 
-// Your own buttons, icons and sounds: what's in game:\\Buttons and
-// game:\\Icons (PNG or JPEG), and the folders in game:\\Sounds.
+// Your own buttons and sounds: what's in game:\\Buttons (PNG or JPEG), and
+// the folders in game:\\Sounds.
 #define BUTTONS_DIR "game:\\Buttons"
-#define ICONS_DIR "game:\\Icons"
 #define SOUNDS_DIR "game:\\Sounds"
 
 static int ListArtIn(const char *dir, bool folders, char (*out)[64], int max)
@@ -2701,14 +2700,13 @@ static int ListArtIn(const char *dir, bool folders, char (*out)[64], int max)
     return n;
 }
 
-// Buttons, icons, sounds and fonts of your own: loose in Omni360's own
+// Buttons, sounds and fonts of your own: loose in Omni360's own
 // folders, or in a theme's folder - where they stay; using a theme copies
 // nothing. A value is "Name.png" for a loose one, "Theme/Name.png" for a
 // theme's.
 enum ArtKind
 {
     ART_BUTTONS,
-    ART_ICONS,
     ART_SOUNDS,
     ART_FONTS,
     ART_IMAGES, // the image widget's pictures
@@ -2717,8 +2715,8 @@ enum ArtKind
 #define IMAGES_DIR "game:\\Images"
 // A theme keeps each kind in a folder of its own. Format 1 themes had their
 // fonts and pictures loose at the top of the theme; they're still found there.
-static const char *const kArtSub[ART_KIND_COUNT] = { "Buttons", "Icons", "Sounds", "Fonts", "Images" };
-static const char *const kArtOwn[ART_KIND_COUNT] = { BUTTONS_DIR, ICONS_DIR, SOUNDS_DIR, FONTS_DIR, IMAGES_DIR };
+static const char *const kArtSub[ART_KIND_COUNT] = { "Buttons", "Sounds", "Fonts", "Images" };
+static const char *const kArtOwn[ART_KIND_COUNT] = { BUTTONS_DIR, SOUNDS_DIR, FONTS_DIR, IMAGES_DIR };
 
 #define THEMES_FOLDER "game:\\Themes" // THEMES_DIR, further down
 
@@ -7723,11 +7721,10 @@ static void SaveTuner()
     }
     {
         static const char *const buttons[] = { "theme", "jewel", "flat", "original-xbox", "design" };
-        static const char *const icons[] = { "theme", "outline", "filled", "original-xbox" };
         static const char *const sounds[] = { "theme", "soft", "click", "classic" };
         ok = SetSettingsValue("home-buttons: ", lay.buttonsFile[0] != '\0' ? lay.buttonsFile : buttons[lay.buttons]) && ok;
         ok = SaveButtonDesign(lay.buttons == UI_BUTTONS_DESIGNED && lay.buttonsFile[0] == '\0' ? &lay.buttonDesign : NULL) && ok;
-        ok = SetSettingsValue("home-icons: ", lay.iconsFile[0] != '\0' ? lay.iconsFile : icons[lay.icons]) && ok;
+        ok = SetSettingsValue("home-icons: ", "") && ok; // from before the icons were Phosphor's
         ok = SetSettingsValue("home-sounds: ", lay.soundsFolder[0] != '\0' ? lay.soundsFolder : sounds[lay.sounds]) && ok;
         {
             char volume[16];
@@ -8107,7 +8104,6 @@ enum EditScreenRow
     EDIT_S_BTN_LETTER,
     EDIT_S_BTN_EFFECT,
     EDIT_S_BTN_OTHERS,
-    EDIT_S_ICONS,     // the page icons'
     EDIT_S_SOUNDS,    // the sounds'
     EDIT_S_SOUND_VOLUME, // and how loud
     EDIT_S_FONT,      // the typeface: the theme's, a preset, or one of yours
@@ -8370,6 +8366,7 @@ enum TileRow
     TILE_R_LABEL,
     TILE_R_LIVE,
     TILE_R_LOOK,
+    TILE_R_BLUR,
     TILE_R_CORNERS,
     TILE_R_NAME,
     TILE_R_SHAPE,
@@ -8405,19 +8402,23 @@ static int TileRowsShown(int *rows)
             continue;
         if (r == TILE_R_ACTION && tile.kind != UI_TILE_KIND_ACTION && tile.kind != UI_TILE_KIND_PICTURE)
             continue;
-        if (r == TILE_R_APP && !((tile.kind == UI_TILE_KIND_ACTION || tile.kind == UI_TILE_KIND_PICTURE) &&
-                                 tile.action == TILE_GO_APP))
+        if (r == TILE_R_APP && tile.kind != UI_TILE_KIND_APP &&
+            !((tile.kind == UI_TILE_KIND_ACTION || tile.kind == UI_TILE_KIND_PICTURE) && tile.action == TILE_GO_APP))
             continue;
         if ((r == TILE_R_ICON || r == TILE_R_ICON_AT) && tile.kind != UI_TILE_KIND_ACTION)
             continue;
         if (r == TILE_R_ICON_WHITE && (tile.kind != UI_TILE_KIND_ACTION || tile.icon != UI_TILE_ICON_PICTURE))
             continue;
-        if (r == TILE_R_LABEL && tile.kind != UI_TILE_KIND_ACTION && tile.kind != UI_TILE_KIND_PICTURE)
+        if (r == TILE_R_LABEL && tile.kind != UI_TILE_KIND_ACTION && tile.kind != UI_TILE_KIND_PICTURE &&
+            tile.kind != UI_TILE_KIND_APP)
             continue;
         if (r == TILE_R_PICTURE && tile.kind != UI_TILE_KIND_PICTURE &&
             !(tile.kind == UI_TILE_KIND_ACTION && tile.icon == UI_TILE_ICON_PICTURE))
             continue;
         if (r == TILE_R_LIVE && tile.kind != UI_TILE_KIND_GAME && tile.kind != UI_TILE_KIND_RECENT)
+            continue;
+        if (r == TILE_R_BLUR && tile.kind != UI_TILE_KIND_GAME && tile.kind != UI_TILE_KIND_RECENT &&
+            tile.kind != UI_TILE_KIND_APP)
             continue;
         rows[n++] = r;
     }
@@ -8647,10 +8648,12 @@ static int g_widgetImageCount = 0;
 
 static void FillTileRows(UiTunerRow *rows, const UiHomeTile &tile)
 {
-    TunerText(rows[TILE_R_SHOWS], "Shows", kTileKindNames[tile.kind]);
+    TunerText(rows[TILE_R_SHOWS], "Type", kTileKindNames[tile.kind]);
     rows[TILE_R_SHOWS].section = "Tile";
-    rows[TILE_R_SHOWS].help = "A game, your favourites, a game you played lately, or an icon that opens something.";
+    rows[TILE_R_SHOWS].help = "A game, your favourites, a game you played lately, an icon that opens something, "
+                              "a picture, or an app of yours.";
     TunerButton(rows[TILE_R_GAME], "Game", TileGameName(tile.titleId));
+    rows[TILE_R_GAME].opens = true;
     rows[TILE_R_GAME].help = "Press A to pick from your games, or left and right to step through them.";
     {
         static char which[32];
@@ -8662,26 +8665,26 @@ static void FillTileRows(UiTunerRow *rows, const UiHomeTile &tile)
         TunerText(rows[TILE_R_RECENT], "Which game", which);
     }
     rows[TILE_R_RECENT].help = "The game you played last, or one before it. The tile changes as you play.";
-    TunerText(rows[TILE_R_ACTION], "Opens",
+    TunerText(rows[TILE_R_ACTION], "Action",
               tile.action >= 0 && tile.action < TILE_GO_COUNT ? kTileActions[tile.action].name : "Nothing");
     rows[TILE_R_ACTION].help = tile.kind == UI_TILE_KIND_PICTURE ? "What A on the picture opens, if anything."
                                                                  : "What A on the tile opens.";
     TunerButton(rows[TILE_R_APP], "App", TileAppName(tile.app));
+    rows[TILE_R_APP].opens = true;
     rows[TILE_R_APP].help = "Press A to pick from your apps, homebrew and emulators, or left and right to step "
                             "through them.";
     {
         static char iconName[48];
-        const char *shown = "Its own";
-        if (tile.icon >= 0 && tile.icon < UI_NAVICON_COUNT)
-            shown = kTileIconNames[tile.icon];
-        else if (tile.icon == UI_TILE_ICON_PICTURE)
+        const char *shown = "Match action";
+        if (tile.icon == UI_TILE_ICON_PICTURE)
             shown = "A picture";
         else if (tile.icon == UI_TILE_ICON_GLYPH)
             shown = PhosphorShownName(PhosphorByCode(tile.glyph), iconName, sizeof(iconName));
         TunerText(rows[TILE_R_ICON], "Icon", shown);
+        rows[TILE_R_ICON].opens = true;
     }
-    rows[TILE_R_ICON].help = "Press A to pick from 1,500 icons. Left and right: its own icon, the one you picked, "
-                             "or a picture of yours from the Images folder.";
+    rows[TILE_R_ICON].help = "Press A to pick from 1,500 icons. Left and right: the action's own icon (Match "
+                             "action), the one you picked, or a picture of yours from the Images folder.";
     TunerText(rows[TILE_R_ICON_WHITE], "Icon colours", tile.iconWhite ? "White" : "Its own");
     rows[TILE_R_ICON_WHITE].help = "The picture as it is, or white like the other icons - for a PNG with a "
                                    "see-through background, as its shape is kept.";
@@ -8698,15 +8701,21 @@ static void FillTileRows(UiTunerRow *rows, const UiHomeTile &tile)
                                     : "Put PNG or JPG pictures in Omni360's Images folder - over FTP, /Game/Images - to "
                                       "pick them here.";
     TunerButton(rows[TILE_R_LABEL], "Name",
-                tile.label[0] != '\0' ? tile.label
+                tile.label[0] != '\0'            ? tile.label
+                : tile.kind == UI_TILE_KIND_APP || (tile.kind == UI_TILE_KIND_ACTION && tile.action == TILE_GO_APP)
+                    ? TileAppName(tile.app)
                                        : (tile.kind == UI_TILE_KIND_PICTURE || tile.action < 0 || tile.action >= TILE_GO_COUNT
                                               ? "None" : kTileActions[tile.action].name));
+    rows[TILE_R_LABEL].opens = true; // the keyboard
     rows[TILE_R_LABEL].help = tile.kind == UI_TILE_KIND_PICTURE
                                   ? "Press A to type a name for the picture, or leave it empty for none."
                                   : "Press A to type the tile's name. Leave it empty for what it opens.";
     TunerToggle(rows[TILE_R_LIVE], "Live", tile.live);
     rows[TILE_R_LIVE].help = "Turns now and then between the game's cover and its wallpaper - or, on a wide tile, "
                              "its logo - as the 360's live tiles did.";
+    TunerToggle(rows[TILE_R_BLUR], "Blurred art", tile.blurArt);
+    rows[TILE_R_BLUR].help = "The art over a blurred copy of itself, filling the tile, instead of over the tile's "
+                             "colour. A wide game tile still shows the game's wallpaper when it has one.";
     TunerToggle(rows[TILE_R_LOOK], "Sheen", tile.look != UI_TILE_LOOK_METRO);
     rows[TILE_R_LOOK].section = "Look";
     rows[TILE_R_LOOK].help = "A soft sheen over it and a shadow when focused, as the Series's tiles - or flat, as the "
@@ -8813,9 +8822,9 @@ static PageMapState g_pageMap;
 static bool PageMapOnPage();
 
 // Edit Home's icon picker, over a tile's panel (A on its Icon row): the
-// icons a group at a time - a search's, Suggested, Omni360's own, then
-// Phosphor's groups - the focused one tried on the tile as you go. A keeps
-// it, B puts back what was there.
+// icons a group at a time - a search's, Suggested, then Phosphor's groups -
+// the focused one tried on the tile as you go. A keeps it, B puts back what
+// was there.
 struct IconPicker
 {
     bool open;
@@ -8832,24 +8841,18 @@ static int g_tileIconPicked[UI_HOME_TILES_MAX] = {
     -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
     -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
 
-// A tile's icon as a picker item: Phosphor's flagged, a built-in one's
-// number, -1 for neither.
+// A tile's icon as a picker item; -1 for its own or a picture.
 static int TileIconItem(const UiHomeTile &tile)
 {
-    if (tile.icon == UI_TILE_ICON_GLYPH && tile.glyph != 0)
-        return UI_ICON_PICK_GLYPH | tile.glyph;
-    return tile.icon >= 0 && tile.icon < UI_NAVICON_COUNT ? tile.icon : -1;
+    return tile.icon == UI_TILE_ICON_GLYPH && tile.glyph != 0 ? UI_ICON_PICK_GLYPH | tile.glyph : -1;
 }
 
 static void SetTileIconItem(UiHomeTile &tile, int item)
 {
-    if (item & UI_ICON_PICK_GLYPH)
-    {
-        tile.icon = UI_TILE_ICON_GLYPH;
-        tile.glyph = (unsigned short)(item & 0xFFFF);
-    }
-    else if (item >= 0 && item < UI_NAVICON_COUNT)
-        tile.icon = item;
+    if (!(item & UI_ICON_PICK_GLYPH) || (item & 0xFFFF) == 0)
+        return;
+    tile.icon = UI_TILE_ICON_GLYPH;
+    tile.glyph = (unsigned short)(item & 0xFFFF);
 }
 
 static void PublishEditControls()
@@ -9490,6 +9493,7 @@ static void TunerColour(UiTunerRow &row, const char *label, int kind, int index)
     const int value = ColourTargetGet(kind, index);
     TunerText(row, label, ColourTargetValueName(kind, value));
     row.swatch = ColourValueSwatch(kind, index, value);
+    row.opens = true; // the picker
     row.help = "Left and right step through the colours. A opens the picker, with a colour of your own.";
 }
 
@@ -9600,17 +9604,15 @@ static void ColourPickerInput(const UiInput &input, int dx, int dy)
 }
 
 // The picker's groups, in order: a search's (while there is one),
-// Suggested, Omni360's own icons, then each of Phosphor's.
-#define ICON_GROUP_SEARCH -3
-#define ICON_GROUP_SUGGESTED -2
-#define ICON_GROUP_OWN -1
+// Suggested, then each of Phosphor's.
+#define ICON_GROUP_SEARCH -2
+#define ICON_GROUP_SUGGESTED -1
 static int IconPickGroups(int *out)
 {
     int n = 0;
     if (g_iconPicker.search[0] != '\0')
         out[n++] = ICON_GROUP_SEARCH;
     out[n++] = ICON_GROUP_SUGGESTED;
-    out[n++] = ICON_GROUP_OWN;
     for (int g = 0; g < PHOSPHOR_GROUP_COUNT; ++g)
         out[n++] = g;
     return n;
@@ -9633,7 +9635,7 @@ static bool IconTextHas(const char *text, const char *word)
 }
 
 // A group's icons, as items.
-static int g_iconItems[PHOSPHOR_ICON_COUNT + UI_NAVICON_COUNT];
+static int g_iconItems[PHOSPHOR_ICON_COUNT];
 static int IconPickItems(int group)
 {
     int n = 0;
@@ -9642,19 +9644,11 @@ static int IconPickItems(int group)
         for (int i = 0; i < PHOSPHOR_SUGGESTED_COUNT; ++i)
             g_iconItems[n++] = UI_ICON_PICK_GLYPH | kPhosphorIcons[kPhosphorSuggested[i]].code;
     }
-    else if (group == ICON_GROUP_OWN)
-    {
-        for (int i = 0; i < UI_NAVICON_COUNT; ++i)
-            g_iconItems[n++] = i;
-    }
     else if (group == ICON_GROUP_SEARCH)
     {
         // Names starting with it first, then names with it in, then the
-        // other words they're known by; Omni360's own by their names.
+        // other words they're known by.
         const char *q = g_iconPicker.search;
-        for (int i = 0; i < UI_NAVICON_COUNT; ++i)
-            if (IconTextHas(kTileIconNames[i], q))
-                g_iconItems[n++] = i;
         static bool taken[PHOSPHOR_ICON_COUNT];
         memset(taken, 0, sizeof(taken));
         for (int pass = 0; pass < 3; ++pass)
@@ -9833,16 +9827,13 @@ static void PublishIconPicker(bool onLeft)
         _snprintf(groupName, sizeof(groupName), "Search: %s", g_iconPicker.search);
     else
         _snprintf(groupName, sizeof(groupName), "%s",
-                  group == ICON_GROUP_SUGGESTED ? "Suggested" : (group == ICON_GROUP_OWN ? "Omni360's own" : kPhosphorGroups[group]));
+                  group == ICON_GROUP_SUGGESTED ? "Suggested" : kPhosphorGroups[group]);
     groupName[sizeof(groupName) - 1] = '\0';
     focusName[0] = '\0';
     if (g_iconPicker.focus >= 0 && g_iconPicker.focus < count)
     {
         const int item = g_iconItems[g_iconPicker.focus];
-        if (item & UI_ICON_PICK_GLYPH)
-            PhosphorShownName(PhosphorByCode((unsigned short)(item & 0xFFFF)), focusName, sizeof(focusName));
-        else
-            _snprintf(focusName, sizeof(focusName), "%s", kTileIconNames[item]);
+        PhosphorShownName(PhosphorByCode((unsigned short)(item & 0xFFFF)), focusName, sizeof(focusName));
     }
     UiIconPickView view;
     memset(&view, 0, sizeof(view));
@@ -9914,6 +9905,7 @@ static void PublishEdit()
             TunerShown(rows[EDIT_S_PART + i], kHomePartNames[i], lay, i);
         TunerToggle(rows[EDIT_S_CAROUSEL], "Carousel", !lay.carouselHidden);
         TunerButton(rows[EDIT_S_ADD_WIDGET], "Add a widget", "");
+        rows[EDIT_S_ADD_WIDGET].opens = true;
         rows[EDIT_S_ADD_WIDGET].section = "Widgets";
         rows[EDIT_S_ADD_WIDGET].help = "A carousel, a tile, a clock, your profile, downloads, a picture and more, "
                                        "on the page you're on.";
@@ -9926,6 +9918,7 @@ static void PublishEdit()
             _snprintf(pages, sizeof(pages), count == 1 ? "1 page" : "%d pages", count);
             pages[sizeof(pages) - 1] = '\0';
             TunerButton(rows[EDIT_S_PAGES], "Pages", pages);
+            rows[EDIT_S_PAGES].opens = true;
             TunerText(rows[EDIT_S_PAGE_SCROLL], "Page scrolling",
                       lay.pageScroll == 1 ? "As far as needed" : "Whole page");
             rows[EDIT_S_PAGE_SCROLL].help = "Going down to the page under this one: all the way to it, or only as far "
@@ -9965,6 +9958,7 @@ static void PublishEdit()
         char wallpaper[128];
         HomeWallpaperTitle(wallpaper, sizeof(wallpaper));
         TunerButton(rows[EDIT_S_WALLPAPER], "Wallpaper", wallpaper[0] != '\0' ? wallpaper : Tr(STR_WP_NONE));
+        rows[EDIT_S_WALLPAPER].opens = true;
         rows[EDIT_S_WALLPAPER].help = "Pick a wallpaper from xbox.com, or one of your own images.";
         TunerNumber(rows[EDIT_S_DIM], "Dim background", lay.dim, "%", 0.0f, 100.0f);
         rows[EDIT_S_DIM].help = "Darken the background, so what's over it reads better.";
@@ -10039,10 +10033,6 @@ static void PublishEdit()
             TunerText(rows[EDIT_S_BTN_OTHERS], "Other buttons", kBtnOthersNames[d.shoulders]);
             rows[EDIT_S_BTN_OTHERS].help = "LB, RB, the triggers, Start and Back: grey, or coloured like the rest.";
         }
-        ArtFileName(lay.iconsFile, artName, sizeof(artName));
-        TunerText(rows[EDIT_S_ICONS], "Page icons", lay.iconsFile[0] != '\0' ? artName : kArtIcons[lay.icons]);
-        rows[EDIT_S_ICONS].help = "How the page buttons' icons are drawn. Add your own: white PNGs laid out "
-                                  "as the built-in ones, in /Game/Icons.";
         ArtFileName(lay.soundsFolder, artName, sizeof(artName));
         TunerText(rows[EDIT_S_SOUNDS], "Sounds", lay.soundsFolder[0] != '\0' ? artName : kArtSounds[lay.sounds]);
         rows[EDIT_S_SOUNDS].help = "The sounds as you move and pick things. Add your own: a folder in "
@@ -10698,8 +10688,8 @@ static void CopyArtIntoTheme(const char *themeFolder)
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
     // Each image widget's file is its own: the images kind once per copy.
-    const char *values[ART_KIND_COUNT + UI_HOME_COPIES - 1] = { lay.buttonsFile, lay.iconsFile, lay.soundsFolder,
-                                                              g_fontSetting, lay.image[0] };
+    const char *values[ART_KIND_COUNT + UI_HOME_COPIES - 1] = { lay.buttonsFile, lay.soundsFolder, g_fontSetting,
+                                                              lay.image[0] };
     for (int c = 1; c < UI_HOME_COPIES; ++c)
         values[ART_KIND_COUNT + c - 1] = lay.image[c];
     for (int at = 0; at < ART_KIND_COUNT + UI_HOME_COPIES - 1; ++at)
@@ -10747,7 +10737,7 @@ static void CopyArtIntoTheme(const char *themeFolder)
 // folder.
 static std::string ThemeArtLine(const char *line)
 {
-    static const char *const kKeys[] = { "home-buttons: ", "home-icons: ", "home-sounds: ", FONT_KEY };
+    static const char *const kKeys[] = { "home-buttons: ", "home-sounds: ", FONT_KEY };
     const char *key = NULL;
     for (int i = 0; i < (int)(sizeof(kKeys) / sizeof(kKeys[0])) && key == NULL; ++i)
         if (strncmp(line, kKeys[i], strlen(kKeys[i])) == 0)
@@ -10769,7 +10759,7 @@ static std::string ThemeArtLine(const char *line)
 // from its folder where they are.
 static void PointArtAtTheme(const char *themeFolderName)
 {
-    static const char *const kKeys[ART_KIND_COUNT] = { "home-buttons: ", "home-icons: ", "home-sounds: ", FONT_KEY,
+    static const char *const kKeys[ART_KIND_COUNT] = { "home-buttons: ", "home-sounds: ", FONT_KEY,
                                                        "home-image-file: " };
     // Each kind once, and the images kind again for each image widget copy.
     for (int at = 0; at < ART_KIND_COUNT + UI_HOME_COPIES - 1; ++at)
@@ -12335,7 +12325,7 @@ static void EditPanelStep(int step)
         {
             // Its own, the icon picked (A picks one), a picture.
             const int t = g_editPanel - UI_WIDGET_TILE0;
-            int mode = tile.icon == UI_TILE_ICON_PICTURE ? 2 : (tile.icon == -1 ? 0 : 1);
+            int mode = tile.icon == UI_TILE_ICON_PICTURE ? 2 : (tile.icon == UI_TILE_ICON_GLYPH ? 1 : 0);
             if (mode == 1)
                 g_tileIconPicked[t] = TileIconItem(tile);
             StepChoice(&mode, step, 3);
@@ -12349,7 +12339,8 @@ static void EditPanelStep(int step)
                 // own - press A for any other.
                 int item = g_tileIconPicked[t];
                 if (item < 0)
-                    item = kTileActions[tile.action >= 0 && tile.action < TILE_GO_COUNT ? tile.action : 0].icon;
+                    item = UI_ICON_PICK_GLYPH |
+                           UiNavIconGlyph(kTileActions[tile.action >= 0 && tile.action < TILE_GO_COUNT ? tile.action : 0].icon);
                 SetTileIconItem(tile, item);
             }
             break;
@@ -12425,6 +12416,7 @@ static void EditPanelStep(int step)
             tile.page = StepHomePage(lay, tile.page, step, false);
             break;
         case TILE_R_LIVE:   tile.live = !tile.live; break;
+        case TILE_R_BLUR:   tile.blurArt = !tile.blurArt; break;
         case TILE_R_PICTURE:
             if (g_widgetImageCount > 0)
             {
@@ -12546,8 +12538,6 @@ static void EditPanelStep(int step)
             StepChoice(&lay.gradMotion, step, UI_GRADIENT_MOTION_COUNT);
         else if (srow == EDIT_S_GRAD_SPEED)
             lay.gradSpeed = Clamp100(lay.gradSpeed + 5.0f * nstep);
-        else if (srow == EDIT_S_ICONS)
-            StepArtOrFile(&lay.icons, lay.iconsFile, sizeof(lay.iconsFile), ART_ICONS, step);
         else if (srow == EDIT_S_FONT)
             StepFont(step);
         else if (srow == EDIT_S_SOUND_VOLUME)
@@ -12851,10 +12841,9 @@ static bool EditPanelPressRow()
             lay.marginCols = def.marginCols; // the TV-safe area, worked out again
             lay.marginRows = def.marginRows;
             lay.buttons = def.buttons;
-            lay.icons = def.icons;
             lay.sounds = def.sounds;
             lay.soundVolume = def.soundVolume;
-            lay.buttonsFile[0] = lay.iconsFile[0] = lay.soundsFolder[0] = '\0';
+            lay.buttonsFile[0] = lay.soundsFolder[0] = '\0';
             lay.buttonDesign = def.buttonDesign;
             UiResolveArtChoices(&lay); // the defaults are the theme's: what it draws
             lay.dim = def.dim;
@@ -21146,6 +21135,26 @@ static void FillHomeTileViews(HomePageView &view, const Shell &shell, const Libr
         }
         else if (tile.kind == UI_TILE_KIND_PICTURE)
             _snprintf(labels[t], sizeof(labels[t]), "%s", tile.label); // none unless given one
+        else if (tile.kind == UI_TILE_KIND_APP)
+        {
+            // Its art, as a carousel shows it, and its name; its page's icon
+            // until it's picked, or if it's gone.
+            const InstalledGame *app = TileApp(tile.app);
+            view.tileIcons[t] = UI_NAVICON_APPS;
+            for (int s = 0; s < SHELF_COUNT && app != NULL; ++s)
+                if (app >= g_shelves[s].items && app < g_shelves[s].items + MAX_SHELF_ITEMS)
+                {
+                    v.titleId = g_shelves[s].coverKeys[app - g_shelves[s].items];
+                    v.app = true;
+                    v.name = ShownName(*app);
+                    view.tileIcons[t] = s == SHELF_HOMEBREW    ? UI_NAVICON_HOMEBREW
+                                        : s == SHELF_EMULATORS ? UI_NAVICON_EMULATORS
+                                                               : UI_NAVICON_APPS;
+                }
+            _snprintf(labels[t], sizeof(labels[t]), "%s",
+                      tile.label[0] != '\0' ? tile.label : (app != NULL ? ShownName(*app)
+                                                          : (tile.app[0] != '\0' ? "Not found" : "Pick an app")));
+        }
         else
         {
             const TileActionDef &a = kTileActions[tile.action < 0 || tile.action >= TILE_GO_COUNT ? 0 : tile.action];
@@ -24138,6 +24147,13 @@ static bool HomeTileWidgetAction(Shell &shell, const Library &lib, const char *g
         if (!(pressed & XINPUT_GAMEPAD_A))
             return false;
         RunTileAction(shell, lib, gamesPath, tile.action, t);
+        return true;
+    }
+    if (tile.kind == UI_TILE_KIND_APP)
+    {
+        if (!(pressed & XINPUT_GAMEPAD_A))
+            return false;
+        RunTileAction(shell, lib, gamesPath, TILE_GO_APP, t);
         return true;
     }
     if (tile.kind == UI_TILE_KIND_FAVOURITES)
@@ -30669,6 +30685,7 @@ int main()
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_VIEW_GAME), TrW(STR_VIEW));
                 }
                 else if (tileLay.tiles[t].kind == UI_TILE_KIND_ACTION || view.tiles[t].favourites ||
+                         (tileLay.tiles[t].kind == UI_TILE_KIND_APP && tileLay.tiles[t].app[0] != '\0') ||
                          (tileLay.tiles[t].kind == UI_TILE_KIND_PICTURE && tileLay.tiles[t].action >= 0))
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_OPEN));
                 else if (tileLay.tiles[t].kind == UI_TILE_KIND_GAME && StoreNameForTitle(tileLay.tiles[t].titleId) != NULL)

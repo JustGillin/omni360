@@ -1,8 +1,8 @@
 """
 Packs the Store's publisher logos into one atlas and writes it out as
 PublisherLogos.h (the PNG bytes plus where each logo sits), so the art is
-compiled into the XEX with nothing extra to deploy - the way make_nav_icons.py
-does Home's icons.
+compiled into the XEX with nothing extra to deploy - the way make_button_atlas.py
+does the controller buttons.
 
     python tools/make_publisher_logos.py           pack the logos in tools/data/publisher-logos
     python tools/make_publisher_logos.py --fetch   ...first fetching any missing from Wikipedia

@@ -144,9 +144,8 @@ public:
 
     // One icon of Phosphor (Media/Fonts/Phosphor.ttf, written out beside the
     // XEX as the other fonts are): its character, centred on (cx, cy), as
-    // tall as a full-size icon is at `pixels`. Between Begin and End, as text
-    // is. False if the font couldn't be loaded - the caller draws something
-    // else.
+    // tall as a full-size icon is at `pixels`. Between Begin and End, or on
+    // its own among the quads. False if the font couldn't be loaded.
     bool DrawIcon(WCHAR glyph, float cx, float cy, float pixels, DWORD dwColor);
     bool HasIconFont();
 

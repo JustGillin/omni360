@@ -410,6 +410,7 @@ enum UiTileKind
     UI_TILE_KIND_RECENT,     // the recent'th game played lately, from 0
     UI_TILE_KIND_ACTION,     // action, with its icon and label
     UI_TILE_KIND_PICTURE,    // picture: an image of your own, filling it
+    UI_TILE_KIND_APP,        // app: an app, homebrew or emulator, with its art; A starts it
     UI_TILE_KIND_COUNT
 };
 // The sizes "N across" a tile had before its width was any number of
@@ -431,16 +432,17 @@ struct UiHomeTile
     unsigned long titleId;
     int recent;
     int action;            // main.cpp's
-    int icon;              // a NavIconId, -1 for the action's own, or UI_TILE_ICON_PICTURE
+    int icon;              // -1 the action's own, UI_TILE_ICON_GLYPH or UI_TILE_ICON_PICTURE
     int iconAt;            // where it is: UI_TILE_ICON_*
     int iconWhite;         // a picture for its icon: 1 white, as the built-in icons, 0 its own colours
     unsigned short glyph;  // icon UI_TILE_ICON_GLYPH's: its character in Phosphor, UiText's icon font
     int color;             // a UI_COLOUR_* value: "Theme" is the theme's surface
     char label[40];        // "" for the action's own name
     char picture[128];     // a picture tile's: "Name.png" in game:\\Images, "Theme/Name.png" a theme's
-    char app[256];         // what an "app" action starts: its path, as the Apps page has it
+    char app[256];         // an app tile's, or an "app" action's: its path, as the Apps page has it
     int nameMode;          // UI_TILE_NAME_*
     bool live;             // a game's: turns between its cover and its wallpaper (or logo)
+    bool blurArt;          // a game's or app's: its art over a blurred copy of it, not over its colour
     int fill;              // its colour's opacity, 0-100%
     int corners;           // how round its corners are, 0-30 as the carousel's
     int page;              // PROOF OF CONCEPT: which screen of Home it's on, 0 the first, 1 the one under it
@@ -456,14 +458,14 @@ struct UiHomeTile
 // Edit Home's icon picker, in place of a tile's panel while it's open: a
 // group of icons at a time, in a grid, the focused one tried on the tile.
 #define UI_ICON_PICK_COLS 6
-#define UI_ICON_PICK_GLYPH 0x10000 // an item: this | a Phosphor character; else a NavIconId
+#define UI_ICON_PICK_GLYPH 0x10000 // an item: this | a Phosphor character
 struct UiIconPickView
 {
     bool open;
     bool onLeft;           // the panel's side, as the tile's panel had it
     const char *group;     // "Suggested", "Games", "Search: car"
     int groupAt, groupCount;
-    const int *items;      // UI_ICON_PICK_GLYPH | character, or a NavIconId
+    const int *items;      // UI_ICON_PICK_GLYPH | character
     int count;
     int focus;
     const char *focusName; // "Game controller"
@@ -540,7 +542,10 @@ int UiTileRowsForShape(int cols, int shape);
 
 
 
-// The icons a tile can show - NavIcons.h's, in its order.
+// A UiIconId's character in Phosphor, the icon font they're drawn in.
+unsigned short UiNavIconGlyph(int icon);
+
+// The icons the UI has for itself - GameListUI.cpp's NavIconId, in its order.
 enum UiIconId
 {
     UI_NAVICON_LIBRARY, UI_NAVICON_APPS, UI_NAVICON_HOMEBREW, UI_NAVICON_EMULATORS, UI_NAVICON_STORE, UI_NAVICON_QUEUE,
@@ -575,16 +580,13 @@ struct UiHomeLayout
     int buttons;   // the controller buttons, everywhere: 0 the theme's, else 1 + BUTTON_STYLE_*, or
                    // UI_BUTTONS_DESIGNED - drawn from buttonDesign
     UiButtonDesign buttonDesign;
-    int icons;     // the page icons: 0 the theme's, 1 outline, 2 filled, 3 Original Xbox
     int sounds;    // UiSoundSet, plus one: 0 the theme's (soft)
     float soundVolume; // how loud they are, %: 100 as the files are
-    // Art and sounds of your own, over the three above when set: a PNG laid
-    // out as the built-in button atlas, one laid out as the page icons', a
-    // folder with move.wav, select.wav and back.wav. "Name.png" is one in
-    // game:\\Buttons (Icons, Sounds); "Theme/Name.png" one in that theme's
-    // folder, game:\\Themes\\Theme\\Buttons.
+    // Art and sounds of your own, over the two above when set: a PNG laid
+    // out as the built-in button atlas, a folder with move.wav, select.wav
+    // and back.wav. "Name.png" is one in game:\\Buttons (Sounds);
+    // "Theme/Name.png" one in that theme's folder, game:\\Themes\\Theme\\Buttons.
     char buttonsFile[128];
-    char iconsFile[128];
     char soundsFolder[128];
     int floor;     // NXE's floor over the background: 0 none, 1 shown
     int floorColour; // its colour, UI_COLOUR_*: NXE's grey or dark, the theme's, or any
@@ -725,6 +727,7 @@ struct UiTunerRow
     const char *section; // a heading over this row, or NULL
     const char *group;   // a bigger heading over that, starting a group of sections; NULL for none
     unsigned long swatch; // a colour shown beside the label; 0 none
+    bool opens;           // A opens more - a picker, a list, the keyboard: a small A by its value says so
     // UI_TUNER_SWATCHES: the colours, left to right, and the one picked.
     const unsigned long *swatches;
     int swatchCount;

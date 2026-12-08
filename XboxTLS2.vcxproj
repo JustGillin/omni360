@@ -397,7 +397,6 @@
     <ClInclude Include="src\GameListUI.h" />
     <ClInclude Include="src\HttpResponse.h" />
     <ClInclude Include="src\ButtonAtlas.h" />
-    <ClInclude Include="src\NavIcons.h" />
     <ClInclude Include="src\PublisherLogos.h" />
     <ClInclude Include="src\BoxArtBanner.h" />
     <ClInclude Include="src\Wordmark.h" />

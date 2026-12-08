@@ -161,6 +161,7 @@ struct CachedFont
 static CachedFont g_fonts[UITEXT_MAX_FONTS];
 static int        g_fontCount = 0;
 static DWORD      g_frame = 1; // counts Begins
+static bool       g_inRender = false; // between Begin and End
 
 // Releases one cached font and closes the gap.
 static void DropCachedFont(int i)
@@ -756,6 +757,7 @@ void UiFont::Begin()
     D3DXMATRIX matView;
     D3DXMatrixIdentity(&matView);
     XuiRenderSetViewTransform(g_hDC, &matView);
+    g_inRender = true;
 }
 
 static float g_textCamZoom = 1.0f, g_textCamX = 0.0f, g_textCamY = 0.0f;
@@ -779,6 +781,7 @@ void UiFont::End()
         return;
 
     XuiRenderEnd(g_hDC);
+    g_inRender = false;
 
     // Deliberately not XuiRenderPresent - this app presents its own frame.
 }
@@ -1014,6 +1017,17 @@ bool UiFont::DrawIcon(WCHAR glyph, float cx, float cy, float pixels, DWORD dwCol
     const float originX = cx - (cm.fMinX + cm.fMaxX) * 0.5f;
     const float originY = cy - (top + bottom) * 0.5f;
 
+    // Outside Begin and End - drawn among the quads, so it lands in their
+    // order - it's a run of its own. Not a Begin: that counts a frame, and
+    // the font cache lets go of sizes by frames.
+    const bool own = !g_inRender;
+    if (own)
+    {
+        XuiRenderBegin(g_hDC, D3DCOLOR_ARGB(0, 0, 0, 0));
+        D3DXMATRIX matView;
+        D3DXMatrixIdentity(&matView);
+        XuiRenderSetViewTransform(g_hDC, &matView);
+    }
     WCHAR text[2] = { glyph, 0 };
     XUIRect rect;
     rect.left = 0.0f;
@@ -1032,6 +1046,8 @@ bool UiFont::DrawIcon(WCHAR glyph, float cx, float cy, float pixels, DWORD dwCol
         dwColor = (dwColor & 0x00FFFFFF) | ((DWORD)((dwColor >> 24) * (g_textFade > 0.0f ? g_textFade : 0.0f)) << 24);
     XuiSetColorFactor(g_hDC, dwColor);
     XuiDrawText(g_hDC, text, XUI_FONT_STYLE_SINGLE_LINE | XUI_FONT_STYLE_NO_WORDWRAP, 0, &rect);
+    if (own)
+        XuiRenderEnd(g_hDC);
     return true;
 }
 

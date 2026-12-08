@@ -1,14 +1,16 @@
 # Making a theme
 
 A theme is a whole look for Omni360: colours, Home's carousel and widgets,
-background, wallpapers, fonts, sounds, controller buttons and page icons. It
+background, wallpapers, fonts, sounds and controller buttons. It
 is one folder in `game:\Themes` (over FTP, `/Game/Themes`). Personalize >
 Theme lists every folder there that has a `theme.txt`.
 
 The easiest start is to build the look on the console in Edit Home, then
 choose **Save as a theme** when you leave. That writes the folder for you,
 with a preview picture taken from Home; add more wallpapers, fonts or sounds
-to it afterwards.
+to it afterwards. In Edit Home's panels, a row with a small **A** beside
+its value opens more when you press **A**: a colour picker, the icon picker,
+a list to pick from, or the keyboard.
 
 To share it, open the theme on the Themes page and press **Y Share**: scan
 the QR code with your phone (or open the address on a PC) to get its zip,
@@ -28,9 +30,13 @@ Themes\Gears of War\
   Sounds\      Gears\  move.wav select.wav back.wav page.wav ...
                Quiet\  move.wav ...
   Buttons\     Gunmetal.png ...
-  Icons\       Cogs.png ...
   Images\      Cog.png ...
 ```
+
+Omni360's icons - the page buttons', the sidebar's, the tiles' - are all
+[Phosphor](https://phosphoricons.com)'s now, drawn in the theme's text
+colours. Themes made before then may have an `Icons\` folder and a
+`home-icons:` line; both are ignored.
 
 Every folder can hold as many as you like. `theme.txt` says which one the
 theme **starts with**; the others are alternates people can switch to:
@@ -41,7 +47,6 @@ theme **starts with**; the others are alternates people can switch to:
 | `Fonts\` | TrueType `.ttf`. A bold is found by name beside the regular: `Name-Regular.ttf` + `Name-Bold.ttf` or `Name-SemiBold.ttf`. Without one, the regular is used for bold too. To share the theme, the font must be free to share - Google Fonts' (SIL Open Font License or Apache) are; Windows' own, like Segoe UI, aren't. In Russian, a font without Cyrillic letters is drawn in Open Sans instead. | Edit Home > Style > Font |
 | `Sounds\<set>\` | one folder per sound set, WAV files named below | Edit Home > Style > Sounds |
 | `Buttons\` | a 256x256 PNG laid out like the built-in button atlas (`tools/make_skin_sample.py` makes a template) | Edit Home > Style > Controller buttons |
-| `Icons\` | a 256x512 PNG laid out like the built-in page icons | Edit Home > Style > Page icons |
 | `Images\` | PNG or JPEG for the Image widget, up to 512 px a side | Edit Home > Image widget |
 
 Alternates show as "Name (Theme)" in those lists. Nothing is copied out of
@@ -85,7 +90,6 @@ font: BlackOpsOne-Regular.ttf
 home-sounds: Gears
 home-sounds-volume: 70
 home-buttons: Gunmetal.png
-home-icons: Cogs.png
 home-image-file: Cog.png
 
 theme: series
@@ -108,8 +112,8 @@ accent: red
   `neon`), subject (`anime`, `beach`, `space`) and the game, show or
   character it's about (`naruto`, `halo`). Lowercase, a few words each,
   up to about 10 tags. Kept when you save over the theme from Edit Home.
-- `wallpaper`, `font`, `home-sounds`, `home-buttons`, `home-icons`,
-  `home-image-file` - what the theme starts with, by file (or sound set
+- `wallpaper`, `font`, `home-sounds`, `home-buttons`, `home-image-file` -
+  what the theme starts with, by file (or sound set
   folder) name inside its own folders. Each copy of the Image widget has
   its own picture: `home-image-2-file`, `home-image-3-file` and so on.
   `font` can also be a built-in font:
@@ -179,22 +183,25 @@ themes' `across=` still reads), `tall=` (its height in grid rows, so tiles
 side by side line up; left out, it comes from `shape=`), `corners=0`-`30`
 and `fill=` (its opacity, 0-100). In Edit Home a tile's **Width** and
 **Height** set them; **Shape** sets the height for the width, and shows
-**Custom** once the height is your own. An icon tile's **Icon position**
+**Custom** once the height is your own. A game or app tile's **Blurred
+art** (`back=blur`) puts its cover over a blurred copy of itself, filling
+the tile, instead of over the tile's colour; a wide game tile still shows
+the game's wallpaper when it has one. An icon tile's **Icon position**
 (`icon-at=`) is `middle` (big, the default), `top-right` or `top-left`
 (small in that corner, its name at the foot, as the 360's own tiles had
 it).
 
-Its **Icon** is its action's own (`icon=default`), one you pick, or a
-picture. **A** on **Icon** opens the icon picker: about 1,500 icons from
+Its **Icon** is **Match action** - the action's own icon
+(`icon=default`) - one you pick, or a picture. **A** on **Icon** opens the icon picker: about 1,500 icons from
 [Phosphor](https://phosphoricons.com) in groups - Suggested first, then
-Omni360's own page icons, then Phosphor's groups (Arrows, Games, Media and
-so on). **LB** and **RB** change the group, the D-pad moves, **LT** and
+Phosphor's own (Arrows, Games, Media and so on). **LB** and **RB** change the group, the D-pad moves, **LT** and
 **RT** go a page at a time, and **Y** searches by name or by what the icon
 shows ("controller", "music"). The tile tries on each icon as you move;
 **A** keeps it, **B** puts back what was there. **Left** and **right** on
-**Icon** step between its own icon, the one you picked and a picture. A
-Phosphor icon is saved by its name (`icon=ph:game-controller`); Omni360's
-own by theirs (`icon=games`).
+**Icon** step between **Match action**, the one you picked and a picture. A
+Phosphor icon is saved by its name (`icon=ph:game-controller`). A tile
+saved before then with one of the old built-in icons (`icon=games`) shows
+the Phosphor icon that replaced it.
 
 **A picture** (`icon=picture`) comes from the Images folder (`picture=`),
 in the icon's place with its shape kept: **Icon colours** keeps its own
@@ -202,12 +209,17 @@ in the icon's place with its shape kept: **Icon colours** keeps its own
 (`icon-colours=white`, for a PNG with a see-through background). If the
 picture won't load, the tile shows its action's own icon.
 
-**Opens** can be **An app** (`action=app`): **App** picks one from your
+**Action** can be **An app** (`action=app`): **App** picks one from your
 Apps, Homebrew and Emulators pages, and the tile takes its name and its
 page's icon. The line keeps its path (`app=Hdd1:\Apps\XeXMenu\default.xex`),
 so it still starts if its folder leaves Settings. A picture tile has
-**Opens** too (`opens=`, `none` by default), so a picture can be a
+an **Action** too (`opens=`, `none` by default), so a picture can be a
 shortcut.
+
+A tile's **Type** can also be **An app** (`shows=app`): the app's own art,
+as a carousel shows it, instead of an icon. **App** picks it the same way,
+**A** on the tile starts it, and **Name** can rename it. If it's no longer
+on your Apps, Homebrew or Emulators pages, the tile shows the Apps icon.
 
 ### Pages
 
