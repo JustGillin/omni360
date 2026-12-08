@@ -22,6 +22,10 @@ byte arrays.
                                                        Phosphor-LICENSE.txt); the
                                                        picker's list is
                                                        make_phosphor_icons.py's
+  Phosphor Bold, Light, Fill
+                    Media/Fonts/Phosphor-<Weight>.ttf  the same icons in its other
+                                                       weights: Edit Home's Icons
+                                                       setting. All from 2.1.1.
 
 Selawik Regular is not here: it travels as the XEX's "selawk" section (see
 AdditionalSections in XboxTLS2.vcxproj). The others can't, because a fourth
@@ -53,6 +57,9 @@ FONTS = [
     ('kChakraPetchTtf', 'ChakraPetch-Regular.ttf', 'Chakra Petch Regular'),
     ('kChakraPetchBoldTtf', 'ChakraPetch-SemiBold.ttf', 'Chakra Petch SemiBold'),
     ('kPhosphorTtf', 'Phosphor.ttf', 'Phosphor (icons, MIT: Phosphor-LICENSE.txt)'),
+    ('kPhosphorBoldTtf', 'Phosphor-Bold.ttf', 'Phosphor Bold (icons, MIT: Phosphor-LICENSE.txt)'),
+    ('kPhosphorLightTtf', 'Phosphor-Light.ttf', 'Phosphor Light (icons, MIT: Phosphor-LICENSE.txt)'),
+    ('kPhosphorFillTtf', 'Phosphor-Fill.ttf', 'Phosphor Fill (icons, MIT: Phosphor-LICENSE.txt)'),
 ]
 
 lines = [

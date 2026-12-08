@@ -148,6 +148,10 @@ public:
     // its own among the quads. False if the font couldn't be loaded.
     bool DrawIcon(WCHAR glyph, float cx, float cy, float pixels, DWORD dwColor);
     bool HasIconFont();
+    // Every icon from then on in one of Phosphor's weights - 0 Regular,
+    // 1 Light, 2 Bold, 3 Fill (Phosphor-<Weight>.ttf, the same characters in
+    // each): Edit Home's Icons.
+    void SetIconWeight(int weight);
 
 private:
     void ShortenToWidth(const WCHAR *text, float maxWidth, WCHAR *out, int outChars);

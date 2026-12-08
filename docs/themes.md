@@ -35,7 +35,8 @@ Themes\Gears of War\
 
 Omni360's icons - the page buttons', the sidebar's, the tiles' - are all
 [Phosphor](https://phosphoricons.com)'s now, drawn in the theme's text
-colours. Themes made before then may have an `Icons\` folder and a
+colours, in one of its weights: `home-icon-weight:` `light`, `regular`
+(the default), `bold` or `fill` (**Edit Home → Screen → Style → Icons**). Themes made before then may have an `Icons\` folder and a
 `home-icons:` line; both are ignored.
 
 Every folder can hold as many as you like. `theme.txt` says which one the
@@ -209,6 +210,16 @@ in the icon's place with its shape kept: **Icon colours** keeps its own
 (`icon-colours=white`, for a PNG with a see-through background). If the
 picture won't load, the tile shows its action's own icon.
 
+An icon tile's **Background** is what's behind its icon: **Colour** (the
+tile's colour, the default), **A picture** (`bg=picture`, from the Images
+folder with `bg-picture=`, filling the tile, its middle cropped to fit) or
+**Your games** (`bg=games`: a strip of art from each of the games you played
+lately, side by side and fading into each other, then your library's first
+games if there aren't enough). Over either, the icon gets a soft shadow and
+the tile darkens toward its foot, for the name. Make a background picture the
+tile's shape; over 512 pixels a side, save it as a JPG, as the console won't
+open bigger PNGs.
+
 **Action** can be **An app** (`action=app`): **App** picks one from your
 Apps, Homebrew and Emulators pages, and the tile takes its name and its
 page's icon. The line keeps its path (`app=Hdd1:\Apps\XeXMenu\default.xex`),
@@ -220,6 +231,14 @@ A tile's **Type** can also be **An app** (`shows=app`): the app's own art,
 as a carousel shows it, instead of an icon. **App** picks it the same way,
 **A** on the tile starts it, and **Name** can rename it. If it's no longer
 on your Apps, Homebrew or Emulators pages, the tile shows the Apps icon.
+
+**Featured in the Store** (`shows=featured`) shows one of the Store's
+featured games, by its Store art whether you have it or not. **Which game**
+picks **Featured 1** to **Featured 5** (`recent=1` to `recent=5`); 1 is the
+big tile on the Store's front page. The tile changes when the featured games
+do, and **A** opens the game's page in the Store. Until the featured list has
+loaded, or if it has fewer games than that, the tile shows the Store's icon
+and **A** opens the Store.
 
 ### Pages
 

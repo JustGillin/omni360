@@ -1498,10 +1498,15 @@ static const char *const kTileLookNames[UI_TILE_LOOK_COUNT] = { "Square", "Round
 static const char *const kTileShapeKeys[UI_TILE_SHAPE_COUNT] = { "1x1", "4x3", "16x9", "3x4", "9x16" };
 static const char *const kTileShapeNames[UI_TILE_SHAPE_COUNT] = { "Square (1:1)", "4:3", "Wide (16:9)", "3:4",
                                                                   "Tall (9:16)" };
+static const char *const kIconWeightKeys[UI_ICON_WEIGHT_COUNT] = { "regular", "light", "bold", "fill" };
+static const char *const kIconWeightNames[UI_ICON_WEIGHT_COUNT] = { "Regular", "Light", "Bold", "Fill" };
+static const char *const kTileBgKeys[UI_TILE_BG_COUNT] = { "colour", "picture", "games" };
+static const char *const kTileBgNames[UI_TILE_BG_COUNT] = { "Colour", "A picture", "Your games" };
 static const char *const kTileKindKeys[UI_TILE_KIND_COUNT] = { "game", "favourites", "recent", "action", "picture",
-                                                               "app" };
+                                                               "app", "featured" };
 static const char *const kTileKindNames[UI_TILE_KIND_COUNT] = { "A game", "Favourites", "Recently played",
-                                                                 "Icon and action", "A picture", "An app" };
+                                                                 "Icon and action", "A picture", "An app",
+                                                                 "Featured in the Store" };
 static const char *const kTileNameKeys[UI_TILE_NAME_COUNT] = { "style", "always", "focused", "never", "under" };
 static const char *const kTileNameNames[UI_TILE_NAME_COUNT] = { "On the tile", "On the tile", "Under it, when focused",
                                                                 "None", "Under it" };
@@ -1622,8 +1627,11 @@ static void ParseTile(const char *text, UiHomeTile *tile)
             p += 4;
             const char *end = strstr(p, " picture=");
             const char *label = strstr(p, " label=");
+            const char *bgPic = strstr(p, " bg-picture=");
             if (end == NULL || (label != NULL && label < end))
                 end = label;
+            if (end == NULL || (bgPic != NULL && bgPic < end))
+                end = bgPic;
             const size_t len = end != NULL ? (size_t)(end - p) : strlen(p);
             const size_t keep = len < sizeof(tile->app) - 1 ? len : sizeof(tile->app) - 1;
             memcpy(tile->app, p, keep);
@@ -1633,13 +1641,27 @@ static void ParseTile(const char *text, UiHomeTile *tile)
         }
         if (strncmp(p, "picture=", 8) == 0)
         {
-            // It may have spaces: to the label, or the line's end.
+            // It may have spaces: to the background's, the label, or the line's end.
             p += 8;
             const char *end = strstr(p, " label=");
+            const char *bgPic = strstr(p, " bg-picture=");
+            if (end == NULL || (bgPic != NULL && bgPic < end))
+                end = bgPic;
             const size_t len = end != NULL ? (size_t)(end - p) : strlen(p);
             const size_t keep = len < sizeof(tile->picture) - 1 ? len : sizeof(tile->picture) - 1;
             memcpy(tile->picture, p, keep);
             tile->picture[keep] = '\0';
+            p += len;
+            continue;
+        }
+        if (strncmp(p, "bg-picture=", 11) == 0)
+        {
+            p += 11;
+            const char *end = strstr(p, " label=");
+            const size_t len = end != NULL ? (size_t)(end - p) : strlen(p);
+            const size_t keep = len < sizeof(tile->bgPicture) - 1 ? len : sizeof(tile->bgPicture) - 1;
+            memcpy(tile->bgPicture, p, keep);
+            tile->bgPicture[keep] = '\0';
             p += len;
             continue;
         }
@@ -1735,6 +1757,8 @@ static void ParseTile(const char *text, UiHomeTile *tile)
             tile->live = _stricmp(v, "on") == 0;
         else if (strcmp(word, "back") == 0)
             tile->blurArt = _stricmp(v, "blur") == 0;
+        else if (strcmp(word, "bg") == 0)
+            tile->bg = TileWord(v, kTileBgKeys, UI_TILE_BG_COUNT, UI_TILE_BG_COLOUR);
         else if (strcmp(word, "fill") == 0)
         {
             const int fill = atoi(v); // "25", "50", "75" and "100" were its words
@@ -1813,15 +1837,18 @@ static void FormatTile(const UiHomeTile &tile, char *out, size_t size)
     _snprintf(out, size,
               "look=%s shape=%s cols=%d across=%d at=%d,%d shows=%s game=%08lX recent=%d action=%s color=%s icon=%s "
               "name=%s "
-              "live=%s fill=%s corners=%d tall=%d%s%s%s%s%s%s%s%s",
+              "live=%s fill=%s corners=%d tall=%d%s%s%s%s%s%s%s%s%s%s%s",
               kTileLookKeys[tile.look], kTileShapeKeys[tile.shape], tile.cols, AcrossForCols(tile.cols), tile.col,
               tile.row,
               kTileKindKeys[tile.kind], tile.titleId, tile.recent + 1, hasAction ? kTileActions[tile.action].key : "none",
               color, TileIconWord(tile),
               kTileNameKeys[tile.nameMode < 0 || tile.nameMode >= UI_TILE_NAME_COUNT ? 0 : tile.nameMode],
-              tile.live ? "on" : "off", fill, tile.corners, tile.tall, tile.blurArt ? " back=blur" : "", pageText,
+              tile.live ? "on" : "off", fill, tile.corners, tile.tall, tile.blurArt ? " back=blur" : "",
+              tile.bg > 0 && tile.bg < UI_TILE_BG_COUNT ? " bg=" : "",
+              tile.bg > 0 && tile.bg < UI_TILE_BG_COUNT ? kTileBgKeys[tile.bg] : "", pageText,
               tile.app[0] != '\0' ? " app=" : "", tile.app,
               tile.picture[0] != '\0' ? " picture=" : "", tile.picture,
+              tile.bgPicture[0] != '\0' ? " bg-picture=" : "", tile.bgPicture,
               tile.label[0] != '\0' ? " label=" : "", tile.label);
     out[size - 1] = '\0';
 }
@@ -2374,6 +2401,10 @@ static void ApplyHomeLayout()
         ReadCarouselChoice("home-fx-glow: ", onOff, 2, &fx);
         if (fx >= 0)
             lay.fxGlow = fx == 1;
+        fx = -1;
+        ReadCarouselChoice("home-icon-weight: ", kIconWeightKeys, UI_ICON_WEIGHT_COUNT, &fx);
+        if (fx >= 0)
+            lay.iconWeight = fx;
         fx = -1;
         ReadCarouselChoice("home-fx-particles: ", onOff, 2, &fx);
         if (fx >= 0)
@@ -7785,6 +7816,7 @@ static void SaveTuner()
         ok = SetSettingsValue("home-fx-roll: ", lay.fxRoll ? "on" : "off") && ok;
         ok = SetSettingsValue("home-fx-stage-light: ", lay.fxStageLight ? "on" : "off") && ok;
         ok = SetSettingsValue("home-fx-glow: ", lay.fxGlow ? "on" : "off") && ok;
+        ok = SetSettingsValue("home-icon-weight: ", kIconWeightKeys[lay.iconWeight]) && ok;
         ok = SetSettingsValue("home-fx-particles: ", lay.fxParticles ? "on" : "off") && ok;
         ok = SetSettingsValue("home-particles-style: ", kParticleStyleKeys[lay.particleStyle]) && ok;
         char particles[32];
@@ -8107,6 +8139,7 @@ enum EditScreenRow
     EDIT_S_SOUNDS,    // the sounds'
     EDIT_S_SOUND_VOLUME, // and how loud
     EDIT_S_FONT,      // the typeface: the theme's, a preset, or one of yours
+    EDIT_S_ICON_WEIGHT, // the icons: Phosphor's Regular or Bold
     EDIT_S_BG_COLOUR, // the background's colour
     EDIT_S_CONTRAST,  // how far surfaces stand from it
     EDIT_S_TEXT,      // the text: auto, light or dark
@@ -8363,6 +8396,8 @@ enum TileRow
     TILE_R_ICON_AT,
     TILE_R_ICON_WHITE,
     TILE_R_PICTURE,
+    TILE_R_BG,        // an icon tile's background
+    TILE_R_BG_PICTURE, // and its picture, when it's one
     TILE_R_LABEL,
     TILE_R_LIVE,
     TILE_R_LOOK,
@@ -8398,7 +8433,7 @@ static int TileRowsShown(int *rows)
     {
         if (r == TILE_R_GAME && tile.kind != UI_TILE_KIND_GAME)
             continue;
-        if (r == TILE_R_RECENT && tile.kind != UI_TILE_KIND_RECENT)
+        if (r == TILE_R_RECENT && tile.kind != UI_TILE_KIND_RECENT && tile.kind != UI_TILE_KIND_FEATURED)
             continue;
         if (r == TILE_R_ACTION && tile.kind != UI_TILE_KIND_ACTION && tile.kind != UI_TILE_KIND_PICTURE)
             continue;
@@ -8415,10 +8450,15 @@ static int TileRowsShown(int *rows)
         if (r == TILE_R_PICTURE && tile.kind != UI_TILE_KIND_PICTURE &&
             !(tile.kind == UI_TILE_KIND_ACTION && tile.icon == UI_TILE_ICON_PICTURE))
             continue;
-        if (r == TILE_R_LIVE && tile.kind != UI_TILE_KIND_GAME && tile.kind != UI_TILE_KIND_RECENT)
+        if (r == TILE_R_LIVE && tile.kind != UI_TILE_KIND_GAME && tile.kind != UI_TILE_KIND_RECENT &&
+            tile.kind != UI_TILE_KIND_FEATURED)
+            continue;
+        if (r == TILE_R_BG && tile.kind != UI_TILE_KIND_ACTION)
+            continue;
+        if (r == TILE_R_BG_PICTURE && (tile.kind != UI_TILE_KIND_ACTION || tile.bg != UI_TILE_BG_PICTURE))
             continue;
         if (r == TILE_R_BLUR && tile.kind != UI_TILE_KIND_GAME && tile.kind != UI_TILE_KIND_RECENT &&
-            tile.kind != UI_TILE_KIND_APP)
+            tile.kind != UI_TILE_KIND_APP && tile.kind != UI_TILE_KIND_FEATURED)
             continue;
         rows[n++] = r;
     }
@@ -8651,20 +8691,25 @@ static void FillTileRows(UiTunerRow *rows, const UiHomeTile &tile)
     TunerText(rows[TILE_R_SHOWS], "Type", kTileKindNames[tile.kind]);
     rows[TILE_R_SHOWS].section = "Tile";
     rows[TILE_R_SHOWS].help = "A game, your favourites, a game you played lately, an icon that opens something, "
-                              "a picture, or an app of yours.";
+                              "a picture, an app of yours, or a game featured in the Store.";
     TunerButton(rows[TILE_R_GAME], "Game", TileGameName(tile.titleId));
     rows[TILE_R_GAME].opens = true;
     rows[TILE_R_GAME].help = "Press A to pick from your games, or left and right to step through them.";
     {
         static char which[32];
-        if (tile.recent == 0)
+        if (tile.kind == UI_TILE_KIND_FEATURED)
+            _snprintf(which, sizeof(which), "Featured %d", tile.recent + 1);
+        else if (tile.recent == 0)
             _snprintf(which, sizeof(which), "The last played");
         else
             _snprintf(which, sizeof(which), "%d before that", tile.recent);
         which[sizeof(which) - 1] = '\0';
         TunerText(rows[TILE_R_RECENT], "Which game", which);
     }
-    rows[TILE_R_RECENT].help = "The game you played last, or one before it. The tile changes as you play.";
+    rows[TILE_R_RECENT].help = tile.kind == UI_TILE_KIND_FEATURED
+                                   ? "Which of the Store's featured games: 1 is the big tile on its front page. "
+                                     "The tile changes when the featured games do."
+                                   : "The game you played last, or one before it. The tile changes as you play.";
     TunerText(rows[TILE_R_ACTION], "Action",
               tile.action >= 0 && tile.action < TILE_GO_COUNT ? kTileActions[tile.action].name : "Nothing");
     rows[TILE_R_ACTION].help = tile.kind == UI_TILE_KIND_PICTURE ? "What A on the picture opens, if anything."
@@ -8696,6 +8741,20 @@ static void FillTileRows(UiTunerRow *rows, const UiHomeTile &tile)
         ArtFileName(tile.picture, pictureName, sizeof(pictureName));
         TunerText(rows[TILE_R_PICTURE], "Picture", tile.picture[0] != '\0' ? pictureName : "None");
     }
+    TunerText(rows[TILE_R_BG], "Background",
+              kTileBgNames[tile.bg >= 0 && tile.bg < UI_TILE_BG_COUNT ? tile.bg : 0]);
+    rows[TILE_R_BG].help = "Behind the icon: the tile's colour, a picture of yours, or art from the games you "
+                           "played lately, side by side.";
+    {
+        static char bgName[160];
+        ArtFileName(tile.bgPicture, bgName, sizeof(bgName));
+        TunerText(rows[TILE_R_BG_PICTURE], "Background picture", tile.bgPicture[0] != '\0' ? bgName : "None");
+    }
+    rows[TILE_R_BG_PICTURE].help = g_widgetImageCount > 0
+                                       ? "A picture from Omni360's Images folder, or a theme's, filling the tile. "
+                                         "Make it the tile's shape; over 512 pixels a side, a JPG."
+                                       : "Put PNG or JPG pictures in Omni360's Images folder - over FTP, "
+                                         "/Game/Images - to pick them here.";
     rows[TILE_R_PICTURE].help = g_widgetImageCount > 0
                                     ? "Pick a picture from Omni360's Images folder, or a theme's."
                                     : "Put PNG or JPG pictures in Omni360's Images folder - over FTP, /Game/Images - to "
@@ -10044,6 +10103,9 @@ static void PublishEdit()
             char fontName[96];
             FontDisplayName(g_fontSetting, fontName, sizeof(fontName));
             TunerText(rows[EDIT_S_FONT], "Font", fontName);
+            TunerText(rows[EDIT_S_ICON_WEIGHT], "Icons", kIconWeightNames[lay.iconWeight]);
+            rows[EDIT_S_ICON_WEIGHT].help = "Every icon in the app - the page buttons, the sidebar, the tiles - in "
+                                            "light lines, regular ones, bold ones, or filled in.";
             rows[EDIT_S_FONT].help = "The font everywhere in the app. Add your own: put .ttf files in "
                                      "Omni360's Fonts folder - over FTP, /Game/Fonts.";
         }
@@ -12310,7 +12372,12 @@ static void EditPanelStep(int step)
             if (tile.kind == UI_TILE_KIND_ACTION && tile.action < 0)
                 tile.action = TILE_GO_EDIT_HOME; // a picture's Nothing isn't an icon tile's
             break;
-        case TILE_R_RECENT: tile.recent = tile.recent + step < 0 ? 0 : (tile.recent + step > 9 ? 9 : tile.recent + step); break;
+        case TILE_R_RECENT:
+        {
+            const int most = tile.kind == UI_TILE_KIND_FEATURED ? STORE_FEATURED_MAX - 1 : 9;
+            tile.recent = tile.recent + step < 0 ? 0 : (tile.recent + step > most ? most : tile.recent + step);
+            break;
+        }
         case TILE_R_ACTION:
             if (tile.kind == UI_TILE_KIND_PICTURE)
             {
@@ -12417,6 +12484,30 @@ static void EditPanelStep(int step)
             break;
         case TILE_R_LIVE:   tile.live = !tile.live; break;
         case TILE_R_BLUR:   tile.blurArt = !tile.blurArt; break;
+        case TILE_R_BG:
+            StepChoice(&tile.bg, step, UI_TILE_BG_COUNT);
+            break;
+        case TILE_R_BG_PICTURE:
+            if (g_widgetImageCount > 0)
+            {
+                int at = -1;
+                for (int i = 0; i < g_widgetImageCount; ++i)
+                    if (strcmp(g_widgetImages[i], tile.bgPicture) == 0)
+                        at = i;
+                at += step;
+                if (at < -1)
+                    at = g_widgetImageCount - 1;
+                if (at >= g_widgetImageCount)
+                    at = -1;
+                if (at < 0)
+                    tile.bgPicture[0] = '\0';
+                else
+                {
+                    strncpy(tile.bgPicture, g_widgetImages[at], sizeof(tile.bgPicture) - 1);
+                    tile.bgPicture[sizeof(tile.bgPicture) - 1] = '\0';
+                }
+            }
+            break;
         case TILE_R_PICTURE:
             if (g_widgetImageCount > 0)
             {
@@ -12520,6 +12611,18 @@ static void EditPanelStep(int step)
             lay.fxStageLight = !lay.fxStageLight;
         else if (srow == EDIT_S_FX_GLOW)
             lay.fxGlow = !lay.fxGlow;
+        else if (srow == EDIT_S_ICON_WEIGHT)
+        {
+            // Light, Regular, Bold, Fill: thinnest to fullest.
+            static const int kOrder[UI_ICON_WEIGHT_COUNT] = { UI_ICON_LIGHT, UI_ICON_REGULAR, UI_ICON_BOLD,
+                                                              UI_ICON_FILL };
+            int at = 0;
+            for (int k = 0; k < UI_ICON_WEIGHT_COUNT; ++k)
+                if (kOrder[k] == lay.iconWeight)
+                    at = k;
+            StepChoice(&at, step, UI_ICON_WEIGHT_COUNT);
+            lay.iconWeight = kOrder[at];
+        }
         else if (srow == EDIT_S_FX_PARTICLES)
             lay.fxParticles = !lay.fxParticles;
         else if (srow == EDIT_S_PART_STYLE)
@@ -12861,6 +12964,7 @@ static bool EditPanelPressRow()
             lay.fxStageLight = def.fxStageLight;
             lay.fxGlow = def.fxGlow;
             lay.fxParticles = def.fxParticles;
+            lay.iconWeight = def.iconWeight;
             ApplyFontValue("");
             lay.particleStyle = def.particleStyle;
             lay.particleAmount = def.particleAmount;
@@ -12875,7 +12979,7 @@ static bool EditPanelPressRow()
         }
         if (srow < UI_HOME_KINDS || srow == EDIT_S_CAROUSEL || srow == EDIT_S_FX_ROLL || srow == EDIT_S_FX_STAGE ||
             srow == EDIT_S_FLOOR || srow == EDIT_S_PAGE_SCROLL || srow == EDIT_S_TILE_ENTRANCE ||
-            srow == EDIT_S_FX_GLOW ||
+            srow == EDIT_S_FX_GLOW || srow == EDIT_S_ICON_WEIGHT ||
             srow == EDIT_S_FX_PARTICLES)
         {
             EditPanelStep(1);
@@ -21120,6 +21224,21 @@ static void FillHomeTileViews(HomePageView &view, const Shell &shell, const Libr
                 view.tileIcons[t] = UI_NAVICON_LIBRARY;
             }
         }
+        else if (tile.kind == UI_TILE_KIND_FEATURED)
+        {
+            // The Store's featured game in that place, by its Store art
+            // whether you have it or not; its name, or the Store's icon until
+            // featured.json has come or if there are fewer than that.
+            if (tile.recent < g_featuredCount)
+            {
+                v.titleId = g_featuredTiles[tile.recent].titleId;
+                v.name = g_featuredTiles[tile.recent].name;
+            }
+            _snprintf(labels[t], sizeof(labels[t]), "%s",
+                      v.titleId != 0 && v.name != NULL && v.name[0] != '\0' ? v.name : Tr(STR_NAV_STORE));
+            if (v.titleId == 0)
+                view.tileIcons[t] = UI_NAVICON_STORE;
+        }
         else if (tile.kind == UI_TILE_KIND_FAVOURITES)
         {
             v.favourites = true;
@@ -21173,6 +21292,26 @@ static void FillHomeTileViews(HomePageView &view, const Shell &shell, const Libr
             }
             _snprintf(labels[t], sizeof(labels[t]), "%s", tile.label[0] != '\0' ? tile.label : own);
             view.tileIcons[t] = tile.icon >= 0 ? tile.icon : ownIcon;
+            if (tile.bg == UI_TILE_BG_GAMES)
+            {
+                // Its background's games: the ones played lately that are
+                // in the library, then the library's first.
+                for (int k = 0; k < g_recentCount && v.coverCount < HOME_FAVOURITE_COVERS; ++k)
+                    for (int g = 0; g < lib.count; ++g)
+                        if (g_recents[k].titleId != 0 && lib.games[g].titleId == g_recents[k].titleId)
+                        {
+                            v.covers[v.coverCount++] = g_recents[k].titleId;
+                            break;
+                        }
+                for (int g = 0; g < lib.count && v.coverCount < HOME_FAVOURITE_COVERS; ++g)
+                {
+                    bool have = lib.games[g].titleId == 0;
+                    for (int k = 0; k < v.coverCount && !have; ++k)
+                        have = v.covers[k] == lib.games[g].titleId;
+                    if (!have)
+                        v.covers[v.coverCount++] = lib.games[g].titleId;
+                }
+            }
         }
         labels[t][sizeof(labels[t]) - 1] = '\0';
     }
@@ -24162,6 +24301,23 @@ static bool HomeTileWidgetAction(Shell &shell, const Library &lib, const char *g
             return false;
         shell.homeReturnTile = t;
         EnterPage(shell, SHELL_PAGE_FAVOURITES, false);
+        return true;
+    }
+    if (tile.kind == UI_TILE_KIND_FEATURED)
+    {
+        // Its page in the Store - or the Store's front page, until the
+        // featured games are known.
+        if (!(pressed & XINPUT_GAMEPAD_A))
+            return false;
+        shell.homeReturnTile = t;
+        EnterPage(shell, SHELL_PAGE_STORE, false);
+        const unsigned long id = home.tiles[t].titleId;
+        StoreGame game;
+        const XblaGame *xbla = NULL;
+        if (id != 0 && StoreGameByTitleId(id, &game))
+            OpenStoreGame(shell, game);
+        else if (id != 0 && (xbla = XblaGameByTitleId(id)) != NULL)
+            OpenArcadeGame(shell, *xbla);
         return true;
     }
     if (home.tiles[t].titleId == 0)
@@ -30688,7 +30844,9 @@ int main()
                          (tileLay.tiles[t].kind == UI_TILE_KIND_APP && tileLay.tiles[t].app[0] != '\0') ||
                          (tileLay.tiles[t].kind == UI_TILE_KIND_PICTURE && tileLay.tiles[t].action >= 0))
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_OPEN));
-                else if (tileLay.tiles[t].kind == UI_TILE_KIND_GAME && StoreNameForTitle(tileLay.tiles[t].titleId) != NULL)
+                else if ((tileLay.tiles[t].kind == UI_TILE_KIND_GAME &&
+                          StoreNameForTitle(tileLay.tiles[t].titleId) != NULL) ||
+                         tileLay.tiles[t].kind == UI_TILE_KIND_FEATURED)
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_NAV_STORE));
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
             }

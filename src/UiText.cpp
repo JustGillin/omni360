@@ -935,11 +935,22 @@ void UiFont::DrawText(float sx, float sy, DWORD dwColor, const WCHAR *strText,
 // draws them as it draws text, so they're sharp at any size, tinted as text
 // is.
 
-#define ICON_FACE_NAME L"Phosphor"
 #define ICON_REF_POINTS 40.0f
-static const FaceFile kIconFace = { ICON_FACE_NAME, "phosphor.ttf", kPhosphorTtf, kPhosphorTtfSize };
-static int g_iconFace = 0; // 0 not tried, 1 there, -1 not
-static float g_iconBoxPerPoint = 0.0f; // a full-size icon's height, pixels per point
+// Its weights: the same characters in each, each registered only once it's
+// wanted. In SetIconWeight's order.
+#define ICON_WEIGHTS 4
+static const FaceFile kIconFaces[ICON_WEIGHTS] = {
+    { L"Phosphor", "phosphor.ttf", kPhosphorTtf, kPhosphorTtfSize },
+    { L"Phosphor Light", "phosphor-light.ttf", kPhosphorLightTtf, kPhosphorLightTtfSize },
+    { L"Phosphor Bold", "phosphor-bold.ttf", kPhosphorBoldTtf, kPhosphorBoldTtfSize },
+    { L"Phosphor Fill", "phosphor-fill.ttf", kPhosphorFillTtf, kPhosphorFillTtfSize },
+};
+static int g_iconWeight = 0;                // which of them
+static int g_iconFaces[ICON_WEIGHTS];       // each: 0 not tried, 1 there, -1 not
+static float g_iconBoxes[ICON_WEIGHTS];     // a full-size icon's height, pixels per point
+#define ICON_FACE_NAME (kIconFaces[g_iconWeight].name)
+#define g_iconFace (g_iconFaces[g_iconWeight])
+#define g_iconBoxPerPoint (g_iconBoxes[g_iconWeight])
 // The sizes asked for lately: a tile's, the picker's.
 static HXUIFONT g_iconFonts[4];
 static float g_iconFontPoints[4];
@@ -950,7 +961,7 @@ static bool LoadIconFace()
     if (g_iconFace != 0)
         return g_iconFace > 0;
     g_iconFace = -1;
-    if (!RegisterFontFile(kIconFace))
+    if (!RegisterFontFile(kIconFaces[g_iconWeight]))
         return false;
     // How big an icon comes out per point: the user-circle's, which fills
     // Phosphor's square as every full-size icon does.
@@ -972,6 +983,19 @@ static bool LoadIconFace()
         return false;
     g_iconFace = 1;
     return true;
+}
+
+void UiFont::SetIconWeight(int weight)
+{
+    if (weight < 0 || weight >= ICON_WEIGHTS)
+        weight = 0;
+    if (weight == g_iconWeight)
+        return;
+    // The sizes made in the other weight go: the cache is by size alone.
+    for (int i = 0; i < g_iconFontCount; ++i)
+        XuiReleaseFont(g_iconFonts[i]);
+    g_iconFontCount = 0;
+    g_iconWeight = weight;
 }
 
 bool UiFont::HasIconFont()
@@ -1056,9 +1080,12 @@ void UiFont::Destroy()
     for (int i = 0; i < g_iconFontCount; ++i)
         XuiReleaseFont(g_iconFonts[i]);
     g_iconFontCount = 0;
-    if (g_iconFace > 0)
-        XuiUnregisterTypeface(ICON_FACE_NAME);
-    g_iconFace = 0;
+    for (int w = 0; w < ICON_WEIGHTS; ++w)
+    {
+        if (g_iconFaces[w] > 0)
+            XuiUnregisterTypeface(kIconFaces[w].name);
+        g_iconFaces[w] = 0;
+    }
 
     for (int i = 0; i < g_fontCount; ++i)
     {

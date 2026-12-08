@@ -310,6 +310,7 @@ static const char g_strShapeShader[] =
     "uniform float4 ShapeParams : register(c6);\n" // radius, stroke width (0 fills), blur (0 is crisp), 0 box / 1 ring / 2 line
     "uniform float4 RingParams : register(c7);\n"  // x: the ring's filled share of a turn
     "uniform float4 LineParams : register(c8);\n"  // a line's two ends, in pixels: (ax, ay, bx, by)
+    "uniform float4 GradRect : register(c9);\n"    // what the gradient runs across: the quad drawn
     "sampler QuadTexture : register(s0);\n"
     "float4 ShapePixelShader( VS_OUT In ) : COLOR0\n"
     "{\n"
@@ -333,7 +334,7 @@ static const char g_strShapeShader[] =
     "    float cover = lerp(fill, stroke, step(0.001, ShapeParams.y) * (1.0 - isRing - isLine));\n"
     "    float soft = saturate(1.0 - d / max(ShapeParams.z, 0.001));\n"
     "    cover = lerp(cover, soft * soft, step(0.001, ShapeParams.z));\n"
-    "    float t = dot(saturate(local / ShapeRect.zw), GradAxis.xy);\n"
+    "    float t = dot(saturate((In.Pixel - GradRect.xy) / GradRect.zw), GradAxis.xy);\n"
     "    float4 color = tex2D( QuadTexture, In.TexCoord0 ) * Tint * lerp( GradA, GradB, t );\n"
     "    float turn = frac(atan2(p.x, -p.y) / 6.2831853 + 1.0);\n"
     "    float used = step(turn, RingParams.x);\n"
@@ -2080,6 +2081,7 @@ void UiSetHomeLayout(const UiHomeLayout &layout)
 {
     g_homeLayout = layout;
     g_homeLayoutSet = true;
+    g_UiFont.SetIconWeight(layout.iconWeight);
     for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
     {
         g_homeLayout.x[i] = Clampf(g_homeLayout.x[i], 0.0f, 100.0f);
@@ -2366,6 +2368,11 @@ static ShapeStyle Shape(float radius)
 // The state setup is DrawQuadUV's, line for line - that list is what took
 // hardware debugging to get right, and the two draws must leave the device in
 // the same condition.
+// While set, shapes are rounded as if they were this rectangle, whatever part
+// of it they draw - a strip of a tile keeps the tile's corners and no others.
+static bool g_shapeWithin = false;
+static float g_shapeWithinRect[4];
+
 static void DrawShape(D3DTexture *texture, float x, float y, float w, float h, float pad,
                       float u0, float v0, float u1, float v1,
                       D3DCOLOR tint, D3DCOLOR gradA, D3DCOLOR gradB, bool vertical,
@@ -2402,12 +2409,15 @@ static void DrawShape(D3DTexture *texture, float x, float y, float w, float h, f
     if (style.ring)
         gradBF[3] *= g_drawFade; // a ring's unused part is GradB alone
 
+    float rect[4] = {x, y, w, h};
+    const float gradRect[4] = {x, y, w, h};
+    if (g_shapeWithin)
+        memcpy(rect, g_shapeWithinRect, sizeof(rect));
     float radius = style.radius;
-    float maxRadius = (w < h ? w : h) * 0.5f;
+    float maxRadius = (rect[2] < rect[3] ? rect[2] : rect[3]) * 0.5f;
     if (radius > maxRadius) radius = maxRadius;
 
     float axis[4] = {vertical ? 0.0f : 1.0f, vertical ? 1.0f : 0.0f, 0.0f, 0.0f};
-    float rect[4] = {x, y, w, h};
     float params[4] = {radius, style.stroke, style.blur, style.line ? 2.0f : (style.ring ? 1.0f : 0.0f)};
     float ring[4] = {style.ringFraction, 0.0f, 0.0f, 0.0f};
     float line[4] = {style.lineAX, style.lineAY, style.lineBX, style.lineBY};
@@ -2420,6 +2430,7 @@ static void DrawShape(D3DTexture *texture, float x, float y, float w, float h, f
     g_pd3dDevice->SetPixelShaderConstantF(6, params, 1);
     g_pd3dDevice->SetPixelShaderConstantF(7, ring, 1);
     g_pd3dDevice->SetPixelShaderConstantF(8, line, 1);
+    g_pd3dDevice->SetPixelShaderConstantF(9, gradRect, 1);
 
     g_pd3dDevice->SetTexture(0, texture != NULL ? texture : g_pWhiteTexture);
     g_pd3dDevice->SetVertexDeclaration(g_pQuadVertexDecl);
@@ -13198,10 +13209,10 @@ struct TilePicture
     float w, h;
 };
 static TilePicture g_tilePictures[UI_HOME_TILES_MAX];
+static TilePicture g_tileBgPictures[UI_HOME_TILES_MAX]; // an icon tile's background picture
 
-static const TilePicture *TilePictureFor(int i, const char *want, bool white = false)
+static const TilePicture *TilePictureIn(TilePicture &p, const char *want, bool white)
 {
-    TilePicture &p = g_tilePictures[i];
     if (strcmp(want, p.file) != 0 || white != p.white)
     {
         strncpy(p.file, want, sizeof(p.file) - 1);
@@ -13214,6 +13225,113 @@ static const TilePicture *TilePictureFor(int i, const char *want, bool white = f
             LoadHomePicture(want, &p.tex, &p.w, &p.h, white);
     }
     return p.tex != NULL ? &p : NULL;
+}
+
+static const TilePicture *TilePictureFor(int i, const char *want, bool white = false)
+{
+    return TilePictureIn(g_tilePictures[i], want, white);
+}
+
+// A texture filling x,y,w,h without stretching: its middle, cropped to the
+// box's shape.
+static void DrawCropped(D3DTexture *tex, float aspect, float x, float y, float w, float h, float r, D3DCOLOR tint)
+{
+    float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
+    if (w / h > aspect)
+    {
+        const float keep = aspect / (w / h);
+        v0 = (1.0f - keep) * 0.5f;
+        v1 = v0 + keep;
+    }
+    else
+    {
+        const float keep = (w / h) / aspect;
+        u0 = (1.0f - keep) * 0.5f;
+        u1 = u0 + keep;
+    }
+    TextureRound(tex, x, y, w, h, r, u0, v0, u1, v1, tint, tint);
+}
+
+// An icon tile's Your games background: a strip of each game's wallpaper -
+// or, until it's here, its cover's front - side by side, each fading in over
+// the one before it. Rounded as the tile, its corners only.
+static void DrawGamesCollage(const HomeRecentView &game, float x, float y, float w, float h, float r)
+{
+    int n = game.coverCount;
+    const int most = w > h * 1.4f ? 4 : 3;
+    if (n > most)
+        n = most;
+    const float feather = w * 0.08f;
+    g_shapeWithin = true;
+    g_shapeWithinRect[0] = x;
+    g_shapeWithinRect[1] = y;
+    g_shapeWithinRect[2] = w;
+    g_shapeWithinRect[3] = h;
+    for (int k = 0; k < n; ++k)
+    {
+        const unsigned long id = game.covers[k];
+        D3DTexture *tex = NULL;
+        float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f, aspect = 16.0f / 9.0f, fade = 0.0f;
+        AskTileArt(id);
+        const TileArt *wall = TileArtFor(id);
+        if (wall != NULL && ArtFade(wall->texture) > 0.0f && wall->height > 0.0f)
+        {
+            tex = wall->texture;
+            aspect = wall->width / wall->height;
+            fade = ArtFade(tex);
+        }
+        else if ((tex = BoxArtFor(id)) != NULL)
+        {
+            u0 = (float)COVER_BANNER_W / (float)COVER_SIZE;
+            aspect = (float)COVER_FRONT_W / (float)COVER_SIZE;
+            fade = ArtFade(tex);
+        }
+        if (tex == NULL)
+            continue;
+        const float sx0 = x + w * k / n, sx1 = x + w * (k + 1) / n;
+        const float qx0 = k > 0 ? sx0 - feather : sx0, qw = sx1 - qx0;
+        // The art's middle, cropped to this strip with its fade.
+        if (aspect > qw / h)
+        {
+            const float keep = (u1 - u0) * (qw / h) / aspect;
+            u0 += ((u1 - u0) - keep) * 0.5f;
+            u1 = u0 + keep;
+        }
+        else
+        {
+            const float keep = (v1 - v0) * aspect / (qw / h);
+            v0 += ((v1 - v0) - keep) * 0.5f;
+            v1 = v0 + keep;
+        }
+        const float uSplit = u0 + (u1 - u0) * (sx0 - qx0) / qw;
+        const D3DCOLOR solid = WithAlpha(0xFFFFFFFF, fade);
+        if (k > 0)
+            DrawShape(tex, qx0, y, sx0 - qx0, h, 0.0f, u0, v0, uSplit, v1, 0xFFFFFFFF, WithAlpha(0xFFFFFFFF, 0.0f),
+                      solid, false, Shape(r));
+        DrawShape(tex, sx0, y, sx1 - sx0, h, 0.0f, uSplit, v0, u1, v1, 0xFFFFFFFF, solid, solid, true, Shape(r));
+    }
+    g_shapeWithin = false;
+}
+
+// An icon over art: a soft dark edge round it, so it reads on anything.
+static void DrawIconShadow(WCHAR glyph, float cx, float cy, float size)
+{
+    const float o = size * 0.03f + 1.0f;
+    static const float kAt[4][2] = { { 1.0f, 1.0f }, { -1.0f, 1.0f }, { 1.0f, -1.0f }, { -1.0f, -1.0f } };
+    for (int k = 0; k < 4; ++k)
+        g_UiFont.DrawIcon(glyph, cx + kAt[k][0] * o, cy + kAt[k][1] * o + o, size, 0x40000000);
+}
+
+// Whether an icon tile has art behind its icon: a picture that's there, or
+// games to show.
+static bool TileOnArt(const HomePageView &view, int i)
+{
+    const UiHomeTile &tile = HomeLayoutNow().tiles[i];
+    if (tile.kind != UI_TILE_KIND_ACTION)
+        return false;
+    if (tile.bg == UI_TILE_BG_PICTURE)
+        return tile.bgPicture[0] != '\0' && TilePictureIn(g_tileBgPictures[i], tile.bgPicture, false) != NULL;
+    return tile.bg == UI_TILE_BG_GAMES && view.tiles[i].coverCount > 0;
 }
 
 static int Clampi(int v, int lo, int hi)
@@ -15368,11 +15486,25 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
     }
     else if (tile.kind == UI_TILE_KIND_ACTION || game.titleId == 0 && !game.favourites)
     {
-        // A colour, its icon in the middle.
+        // A colour, its icon in the middle - or a picture, or games' art,
+        // behind it.
         if (metro)
             DrawRect(x, y, w, h, fill);
         else
             FillRoundGradient(x, y, w, h, r, MixColor(fill, 0xFFFFFFFF, 0.12f), fill, true);
+        const bool onArt = TileOnArt(view, i);
+        if (onArt && tile.bg == UI_TILE_BG_PICTURE)
+        {
+            const TilePicture *bgPic = TilePictureIn(g_tileBgPictures[i], tile.bgPicture, false);
+            if (bgPic != NULL && bgPic->h > 0.0f)
+                DrawCropped(bgPic->tex, bgPic->w / bgPic->h, x, y, w, h, metro ? 0.0f : r,
+                            WithAlpha(0xFFFFFFFF, ArtFade(bgPic->tex)));
+        }
+        else if (onArt)
+            DrawGamesCollage(game, x, y, w, h, metro ? 0.0f : r);
+        if (onArt) // darker toward the foot, for the name
+            DrawShape(NULL, x, y, w, h, 0.0f, 0, 0, 1, 1, 0xFFFFFFFF, 0x00000000, 0x8C000000, true,
+                      Shape(metro ? 0.0f : r));
         const int icon = view.tileIcons[i];
         float cx, cy, size;
         TileIconSpot(tile, x, y, w, h, &cx, &cy, &size);
@@ -15390,7 +15522,11 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         else if (TileIconIsGlyph(tile))
             ; // with the text: DrawHomeTileText
         else if (icon >= 0)
+        {
+            if (onArt && icon < NAV_ICON_COUNT)
+                DrawIconShadow(kNavIconGlyph[icon], cx, cy, size);
             DrawNavIcon(icon, cx, cy, size, 0xFFFFFFFF);
+        }
     }
     else if (game.favourites)
     {
@@ -15448,7 +15584,8 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
             }
         }
         if (!drawn && tile.blurArt && cover != NULL && (tile.kind == UI_TILE_KIND_GAME ||
-                                                        tile.kind == UI_TILE_KIND_RECENT || tile.kind == UI_TILE_KIND_APP))
+                                                        tile.kind == UI_TILE_KIND_RECENT || tile.kind == UI_TILE_KIND_APP ||
+                                                        tile.kind == UI_TILE_KIND_FEATURED))
         {
             // Blurred art: the cover over a blurred copy of itself.
             if (ArtFade(cover) < 1.0f)
@@ -15476,7 +15613,9 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
     // Live: now and then its wallpaper over a square one's cover, or its
     // logo over a wide one's wallpaper - eased in and out, each tile on a
     // beat of its own so they don't all turn at once.
-    if (tile.live && (tile.kind == UI_TILE_KIND_GAME || tile.kind == UI_TILE_KIND_RECENT) && game.titleId != 0 &&
+    if (tile.live &&
+        (tile.kind == UI_TILE_KIND_GAME || tile.kind == UI_TILE_KIND_RECENT || tile.kind == UI_TILE_KIND_FEATURED) &&
+        game.titleId != 0 &&
         !game.favourites && !game.app)
     {
         const float period = 12.0f, t = fmodf((float)(TimerMs() / 1000.0) + i * 1.7f, period);
@@ -15565,6 +15704,8 @@ static void DrawHomeTileText(const HomePageView &view, int i, bool focused)
         const float w = b.w * grow, h = b.h * grow, x = b.x - (w - b.w) * 0.5f, y = b.y - (h - b.h) * 0.5f;
         float cx, cy, size;
         TileIconSpot(tile, x, y, w, h, &cx, &cy, &size);
+        if (TileOnArt(view, i))
+            DrawIconShadow(tile.glyph, cx, cy, size);
         g_UiFont.DrawIcon(tile.glyph, cx, cy, size, 0xFFFFFFFF);
     }
     const char *label = view.tileLabels[i];

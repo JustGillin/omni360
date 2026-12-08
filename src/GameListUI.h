@@ -403,6 +403,27 @@ enum UiTileShape
     UI_TILE_SHAPE_9_16, // taller still
     UI_TILE_SHAPE_COUNT
 };
+// Phosphor's weights, for every icon: UiHomeLayout's iconWeight. Regular
+// first, the default; UiText's SetIconWeight takes the same numbers.
+enum UiIconWeight
+{
+    UI_ICON_REGULAR,
+    UI_ICON_LIGHT,
+    UI_ICON_BOLD,
+    UI_ICON_FILL,
+    UI_ICON_WEIGHT_COUNT
+};
+
+// What's behind an icon tile's icon: its colour, a picture of yours, or a
+// strip of art from each of a few of your games.
+enum UiTileBg
+{
+    UI_TILE_BG_COLOUR,
+    UI_TILE_BG_PICTURE,
+    UI_TILE_BG_GAMES,
+    UI_TILE_BG_COUNT
+};
+
 enum UiTileKind
 {
     UI_TILE_KIND_GAME,       // titleId
@@ -411,6 +432,7 @@ enum UiTileKind
     UI_TILE_KIND_ACTION,     // action, with its icon and label
     UI_TILE_KIND_PICTURE,    // picture: an image of your own, filling it
     UI_TILE_KIND_APP,        // app: an app, homebrew or emulator, with its art; A starts it
+    UI_TILE_KIND_FEATURED,   // the recent'th game featured in the Store, from 0; A opens its Store page
     UI_TILE_KIND_COUNT
 };
 // The sizes "N across" a tile had before its width was any number of
@@ -430,7 +452,7 @@ struct UiHomeTile
                            // turned into across/col/row once. 0 for none.
     int kind;              // UI_TILE_KIND_*
     unsigned long titleId;
-    int recent;
+    int recent;            // a Recently played tile's game, or a Featured one's, from 0
     int action;            // main.cpp's
     int icon;              // -1 the action's own, UI_TILE_ICON_GLYPH or UI_TILE_ICON_PICTURE
     int iconAt;            // where it is: UI_TILE_ICON_*
@@ -443,6 +465,8 @@ struct UiHomeTile
     int nameMode;          // UI_TILE_NAME_*
     bool live;             // a game's: turns between its cover and its wallpaper (or logo)
     bool blurArt;          // a game's or app's: its art over a blurred copy of it, not over its colour
+    int bg;                // an icon tile's background: UiTileBg
+    char bgPicture[128];   // its Picture background's, named as picture is
     int fill;              // its colour's opacity, 0-100%
     int corners;           // how round its corners are, 0-30 as the carousel's
     int page;              // PROOF OF CONCEPT: which screen of Home it's on, 0 the first, 1 the one under it
@@ -609,6 +633,7 @@ struct UiHomeLayout
     bool fxRoll;
     bool fxStageLight;
     bool fxGlow;
+    int iconWeight; // every icon in this weight of Phosphor's: UiIconWeight
     // Particles over the background: specks rising and twinkling, or big soft
     // bokeh circles drifting.
     bool fxParticles;
