@@ -288,7 +288,11 @@ square on for that long after you land on it, then it turns. Carousels
 not in use show it turned. A column down has neither.
 
 **Games > Case** (`carousel-spine: on|off`) shows each cover as a 3D game
-case, the game's name down its spine; off, a flat cover. **Shape >
+case. A 360 or Original Xbox game's spine is its real one, from the
+LaunchBox Games Database or cut from xboxunity.net's case scan, downloaded
+the first time a case turned to show it is drawn; until then, and for
+Arcade, indie games and apps, the spine shows the game's name. Off, a flat
+cover. **Shape >
 Corners** rounds a case's front as it does a flat cover.
 
 **Text > Title** (`carousel-title:` `hidden`, `shown` or `with-count`)

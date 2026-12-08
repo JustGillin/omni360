@@ -4924,6 +4924,115 @@ static int BoxArtSlot()
     return oldest;
 }
 
+// Real spines for 3D cases (CoverArt.h's Spines), as SPINE_W x SPINE_H
+// textures, 64 KB each, by title ID. Asked for only as a turned case is
+// drawn; the one drawn longest ago goes when there's no room. A game with
+// none - or one that can't have one - keeps an entry with no texture, so
+// it isn't asked about again; one asked for that hasn't come is asked again
+// after a while, in case the worker's list overflowed.
+#define MAX_SPINE_ART       96
+#define SPINE_ASK_AGAIN_MS  20000
+
+struct SpineArt
+{
+    unsigned long titleId;
+    D3DTexture *texture;
+    unsigned long lastUsed; // g_boxArtFrame
+    DWORD askedAt;
+    bool done;              // arrived, or there's none
+};
+
+static SpineArt g_spineArt[MAX_SPINE_ART];
+static int g_spineArtCount = 0;
+
+static int SpineArtSlot()
+{
+    if (g_spineArtCount < MAX_SPINE_ART)
+        return g_spineArtCount++;
+    int oldest = -1;
+    for (int i = 0; i < g_spineArtCount; ++i)
+    {
+        if (g_spineArt[i].lastUsed + 1 >= g_boxArtFrame)
+            continue; // on screen
+        if (oldest < 0 || g_spineArt[i].lastUsed < g_spineArt[oldest].lastUsed)
+            oldest = i;
+    }
+    if (oldest < 0)
+        return -1;
+    if (g_spineArt[oldest].texture != NULL)
+        g_spineArt[oldest].texture->Release();
+    g_spineArt[oldest].texture = NULL;
+    return oldest;
+}
+
+// The real spine for titleId, noted as used now - or NULL, and asked for.
+static D3DTexture *SpineArtFor(unsigned long titleId)
+{
+    if (titleId == 0)
+        return NULL;
+    for (int i = 0; i < g_spineArtCount; ++i)
+    {
+        SpineArt &s = g_spineArt[i];
+        if (s.titleId != titleId)
+            continue;
+        s.lastUsed = g_boxArtFrame;
+        if (!s.done && GetTickCount() - s.askedAt > SPINE_ASK_AGAIN_MS)
+        {
+            s.askedAt = GetTickCount();
+            RequestSpineArt(titleId);
+        }
+        return s.texture;
+    }
+    const int slot = SpineArtSlot();
+    if (slot < 0)
+        return NULL;
+    SpineArt &s = g_spineArt[slot];
+    s.titleId = titleId;
+    s.texture = NULL;
+    s.lastUsed = g_boxArtFrame;
+    s.askedAt = GetTickCount();
+    s.done = !CouldHaveSpine(titleId);
+    if (!s.done)
+        RequestSpineArt(titleId);
+    return NULL;
+}
+
+static void NoteArtArrived(D3DTexture *texture);
+
+// A spine the worker has finished, into its texture: one a frame.
+static void PumpSpineArt()
+{
+    SpineData data;
+    if (!TakeSpineData(&data))
+        return;
+    D3DTexture *texture = data.pixels != NULL ? CreateTextureFromArgb(data.pixels, SPINE_W, SPINE_H) : NULL;
+    if (data.pixels != NULL)
+        free(data.pixels);
+    for (int i = 0; i < g_spineArtCount; ++i)
+    {
+        SpineArt &s = g_spineArt[i];
+        if (s.titleId != data.titleId)
+            continue;
+        if (s.texture != NULL)
+            s.texture->Release();
+        s.texture = texture;
+        s.done = true;
+        if (texture != NULL)
+            NoteArtArrived(texture);
+        return;
+    }
+    if (texture != NULL)
+        texture->Release(); // let go of while it was coming
+}
+
+static void ReleaseSpineArt()
+{
+    for (int i = 0; i < g_spineArtCount; ++i)
+        if (g_spineArt[i].texture != NULL)
+            g_spineArt[i].texture->Release();
+    g_spineArtCount = 0;
+}
+
 static void ReleaseBoxArt()
 {
     for (int i = 0; i < g_boxArtCount; ++i)
@@ -4932,6 +5041,7 @@ static void ReleaseBoxArt()
             g_boxArt[i].texture->Release();
     }
     g_boxArtCount = 0;
+    ReleaseSpineArt();
 }
 
 // The Store's covers: only those on or near the screen, at half size, so a
@@ -5287,6 +5397,8 @@ void PumpCoverArt()
 
     // A frame of the library's cache - this is called once a frame.
     g_boxArtFrame++;
+
+    PumpSpineArt();
 
     CoverData data;
     if (!TakeCoverData(&data))
@@ -6189,6 +6301,31 @@ static bool TilesNamed()
 #define BOX_GRIP_SHADE  0xFF5C5C5C // the finger grip moulded into it
 #define BOX_RIM_X  0.022f // the plastic showing round the cover: at the open edge
 #define BOX_RIM_Y  0.016f // and at the top and the foot
+// The spine isn't flat: it bows out a little across its depth, as a case's
+// does - BOX_SPINE_BULGE further out at its middle than at its edges - and
+// is drawn in BOX_SPINE_STRIPS strips, each shaded for the way it faces,
+// darker towards the front and the back by up to BOX_SPINE_EDGE_DARK.
+#define BOX_SPINE_BULGE     0.014f
+#define BOX_SPINE_STRIPS    8
+#define BOX_SPINE_EDGE_DARK 0.32f
+
+// How far out the spine is at d across its depth (-halfD..halfD), and how
+// lit: 1 at its middle, less towards its edges.
+static float SpineBulgeAt(float d)
+{
+    const float t = d / (BOX_DEPTH * 0.5f);
+    return BOX_SPINE_BULGE * (1.0f - t * t);
+}
+
+static D3DCOLOR SpineShadeAt(D3DCOLOR tint, float d)
+{
+    const float t = d / (BOX_DEPTH * 0.5f);
+    const float k = 1.0f - BOX_SPINE_EDGE_DARK * t * t;
+    D3DCOLOR out = tint & 0xFF000000;
+    for (int shift = 0; shift < 24; shift += 8)
+        out |= (D3DCOLOR)((float)((tint >> shift) & 0xFF) * k + 0.5f) << shift;
+    return out;
+}
 
 // Where a case is and how it's seen: `size` times as big, standing on its
 // foot; turned about its upright axis; moved to px, pz (case heights; z
@@ -6405,7 +6542,7 @@ static void DrawBoxPatch(const BoxView &b, D3DTexture *texture, BoxFace face, fl
                          float u0, float u1, float v0, float v1, D3DCOLOR tint, D3DCOLOR gradA, D3DCOLOR gradB)
 {
     const float halfW = BoxHalfW(), halfD = BOX_DEPTH * 0.5f;
-    const int strips = face == BOX_FACE_FRONT ? BOX_STRIPS : 2;
+    const int strips = face == BOX_FACE_FRONT ? BOX_STRIPS : (face == BOX_FACE_SPINE ? BOX_SPINE_STRIPS : 2);
     if (face != BOX_FACE_FRONT && g_caseRoundNow > 0.0f)
     {
         // A side stops where the rounded corners start: curves join it to
@@ -6432,17 +6569,25 @@ static void DrawBoxPatch(const BoxView &b, D3DTexture *texture, BoxFace face, fl
             BoxProject(b, aR, y1, halfD, &xy[4], &xy[5]);
             BoxProject(b, aL, y1, halfD, &xy[6], &xy[7]);
         }
+        else if (face == BOX_FACE_SPINE)
+        {
+            const float xL = -halfW - SpineBulgeAt(aL), xR = -halfW - SpineBulgeAt(aR);
+            BoxProject(b, xL, y0, aL, &xy[0], &xy[1]);
+            BoxProject(b, xR, y0, aR, &xy[2], &xy[3]);
+            BoxProject(b, xR, y1, aR, &xy[4], &xy[5]);
+            BoxProject(b, xL, y1, aL, &xy[6], &xy[7]);
+        }
         else
         {
-            const float x = face == BOX_FACE_SPINE ? -halfW : halfW;
-            BoxProject(b, x, y0, aL, &xy[0], &xy[1]);
-            BoxProject(b, x, y0, aR, &xy[2], &xy[3]);
-            BoxProject(b, x, y1, aR, &xy[4], &xy[5]);
-            BoxProject(b, x, y1, aL, &xy[6], &xy[7]);
+            BoxProject(b, halfW, y0, aL, &xy[0], &xy[1]);
+            BoxProject(b, halfW, y0, aR, &xy[2], &xy[3]);
+            BoxProject(b, halfW, y1, aR, &xy[4], &xy[5]);
+            BoxProject(b, halfW, y1, aL, &xy[6], &xy[7]);
         }
         const float uL = u0 + (u1 - u0) * t0, uR = u0 + (u1 - u0) * t1;
         const float uv[8] = { uL, v0, uR, v0, uR, v1, uL, v1 };
-        DrawQuadCorners(texture, xy, uv, tint, gradA, gradB, true);
+        DrawQuadCorners(texture, xy, uv, face == BOX_FACE_SPINE ? SpineShadeAt(tint, (aL + aR) * 0.5f) : tint, gradA,
+                        gradB, true);
     }
 }
 
@@ -6517,17 +6662,26 @@ static void SpineColorsFor(unsigned long titleId, D3DCOLOR *body, D3DCOLOR *ink)
 
 // The name down a spine: the strip turned a quarter, reading from the top,
 // the tops of its letters towards the front - as a case on a shelf has it.
+// In strips across the spine, on its curve.
 static void DrawSpineName(const BoxView &b, const SpineLabel &label, float y0, float y1, D3DCOLOR tint,
                           D3DCOLOR gradA, D3DCOLOR gradB)
 {
     const float halfW = BoxHalfW(), halfD = BOX_DEPTH * 0.5f;
-    float xy[8];
-    BoxProject(b, -halfW, y0, halfD, &xy[0], &xy[1]);
-    BoxProject(b, -halfW, y0, -halfD, &xy[2], &xy[3]);
-    BoxProject(b, -halfW, y1, -halfD, &xy[4], &xy[5]);
-    BoxProject(b, -halfW, y1, halfD, &xy[6], &xy[7]);
-    const float uv[8] = { 0.0f, label.v0, 0.0f, label.v1, label.u1, label.v1, label.u1, label.v0 };
-    DrawQuadCorners(label.texture, xy, uv, tint, gradA, gradB, false);
+    const int strips = 4;
+    for (int i = 0; i < strips; ++i)
+    {
+        // From the front (the letters' tops, v0) towards the back.
+        const float t0 = (float)i / (float)strips, t1 = (float)(i + 1) / (float)strips;
+        const float dF = halfD - 2.0f * halfD * t0, dB = halfD - 2.0f * halfD * t1;
+        const float vF = label.v0 + (label.v1 - label.v0) * t0, vB = label.v0 + (label.v1 - label.v0) * t1;
+        float xy[8];
+        BoxProject(b, -halfW - SpineBulgeAt(dF), y0, dF, &xy[0], &xy[1]);
+        BoxProject(b, -halfW - SpineBulgeAt(dB), y0, dB, &xy[2], &xy[3]);
+        BoxProject(b, -halfW - SpineBulgeAt(dB), y1, dB, &xy[4], &xy[5]);
+        BoxProject(b, -halfW - SpineBulgeAt(dF), y1, dF, &xy[6], &xy[7]);
+        const float uv[8] = { 0.0f, vF, 0.0f, vB, label.u1, vB, label.u1, vF };
+        DrawQuadCorners(label.texture, xy, uv, SpineShadeAt(tint, (dF + dB) * 0.5f), gradA, gradB, false);
+    }
 }
 
 // The case: the cover's banner round the spine, its front in a sleeve of
@@ -6547,8 +6701,17 @@ static void DrawCase(const BoxView &b, D3DTexture *boxArt, const Icon *icon, D3D
     // Its corners in case units, from the pixels asked for at its scale.
     g_caseRoundNow = g_caseCornerPx > 0.0f && b.scale * b.size > 0.0f ? g_caseCornerPx / (b.scale * b.size) : 0.0f;
 
-    if (g_caseFlat)
-        ; // a flat cover: only its front
+    // The game's real spine, where it has one (CoverArt.h's Spines) - asked
+    // for only while the spine is in view. Until it comes, and fading out
+    // under it as it does, the one made from the banner and the name.
+    D3DTexture *spine = NULL;
+    if (!g_caseFlat && titleId != 0 && BoxFaceShows(b, BOX_FACE_SPINE))
+        spine = SpineArtFor(titleId);
+    const float spineFade = spine != NULL ? ArtFade(spine) : 0.0f;
+    const D3DCOLOR spineTint = WithAlpha(MulColor(shade, BOX_SPINE_SHADE), spineFade);
+
+    if (g_caseFlat || spineFade >= 1.0f)
+        ; // a flat cover: only its front; or the real spine, below
     else if (BoxFaceShows(b, BOX_FACE_SPINE) && label != NULL)
     {
         // A spine as a shelf shows it: the banner's top as a cap, the name
@@ -6588,16 +6751,23 @@ static void DrawCase(const BoxView &b, D3DTexture *boxArt, const Icon *icon, D3D
             DrawBoxPatch(b, boxArt, BOX_FACE_SPINE, -halfD, halfD, -0.5f, 0.5f, 0.0f, bannerU, 0.0f, 1.0f,
                          WithAlpha(MulColor(shade, BOX_SPINE_SHADE), fade), gA, gB);
     }
+    if (spineFade > 0.0f)
+        DrawBoxPatch(b, spine, BOX_FACE_SPINE, -halfD, halfD, -0.5f, 0.5f, 0.0f, 1.0f, 0.0f, 1.0f, spineTint, gA, gB);
     if (!g_caseFlat && g_caseRoundNow > 0.0f)
     {
         // Round the corners from the spine and the edge to the front: the
-        // banner's colour at the spine's top and foot, the plastic at the edge.
-        if (fade > 0.0f)
+        // spine's colour at its top and foot - the real one's, or the
+        // banner's - the plastic at the edge.
+        if (spineFade >= 1.0f)
+            ;
+        else if (fade > 0.0f)
             DrawCaseCorners(b, true, boxArt, 0.0f, bannerU, 0.004f, 0.97f,
                             WithAlpha(MulColor(shade, BOX_SPINE_SHADE), fade), gA, gB);
         else
             DrawCaseCorners(b, true, NULL, 0.0f, 1.0f, 0.0f, 1.0f, MulColor(MulColor(plastic, BOX_SPINE_SHADE), shade),
                             gA, gB);
+        if (spineFade > 0.0f)
+            DrawCaseCorners(b, true, spine, 0.0f, 1.0f, 0.004f, 0.996f, spineTint, gA, gB);
         DrawCaseCorners(b, false, NULL, 0.0f, 1.0f, 0.0f, 1.0f, MulColor(MulColor(plastic, BOX_EDGE_SHADE), shade), gA,
                         gB);
     }
@@ -6708,7 +6878,7 @@ static void DrawBoxTile(unsigned long titleId, D3DTexture *boxArt, const Icon *i
         g_clipRect = r;
     }
 
-    DrawCase(b, boxArt, icon, CaseColorFor(titleId), COL_SURFACE_HI, shade);
+    DrawCase(b, boxArt, icon, CaseColorFor(titleId), COL_SURFACE_HI, shade, titleId);
 
     if (cut)
     {

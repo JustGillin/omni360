@@ -214,4 +214,41 @@ struct CoverData
 // The next tile ready to draw, if there is one. The UI thread calls this.
 bool TakeCoverData(CoverData *out);
 
+// ---------------------------------------------------------------------------
+// Spines
+// ---------------------------------------------------------------------------
+//
+// The real spine of a game's case, for the side of a 3D case: a 360 disc's
+// or an Original Xbox game's - Arcade, indie games and homebrew never came in
+// one. Its own worker, asked only for the cases drawn turned, so nobody who
+// never sees a spine downloads one:
+//
+//   LaunchBox's Box - Spine, from LaunchBoxSpines.h, first: the spine alone,
+//       usually 50-100 KB.
+//   Else, for a 360 game, cut from xboxunity's case insert - the same one a
+//       cover falls back to - between the back and the front.
+//
+//   game:\Covers\XXXXXXXX.spine    SPINE_W x SPINE_H ARGB pixels, the cap at
+//                                  the top, the side by the front at the right
+//   game:\Covers\XXXXXXXX.nospine  neither had one; asked again after a week
+#define SPINE_W 32
+#define SPINE_H 512
+
+// Whether a game could have a real spine: a 360 disc's or an Original Xbox
+// game's title ID.
+bool CouldHaveSpine(unsigned long titleId);
+
+// A spine wanted now. The UI thread calls this as it draws; asking again
+// while it's being fetched does nothing.
+void RequestSpineArt(unsigned long titleId);
+
+struct SpineData
+{
+    unsigned long titleId;
+    unsigned long *pixels; // SPINE_W x SPINE_H ARGB, malloc'd - or NULL: it has none
+};
+
+// The next spine finished, if there is one. The UI thread calls this.
+bool TakeSpineData(SpineData *out);
+
 #endif
