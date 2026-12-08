@@ -1472,6 +1472,13 @@ enum TileAction
     TILE_GO_TURN_OFF, // asked first
     TILE_GO_FILES,    // the file manager, a press away rather than under Storage (#34)
     TILE_GO_AVATAR,   // the console's Avatar Editor, with its avatar store
+    TILE_GO_FRIENDS,  // the Guide's own screens, for the signed-in profile
+    TILE_GO_MESSAGES,
+    TILE_GO_ACHIEVEMENTS,
+    TILE_GO_GAMERCARD,
+    TILE_GO_PLAYERS,  // recent players
+    TILE_GO_REDEEM,   // redeem a code
+    TILE_GO_SURPRISE, // a game from the library, picked at random, started
     TILE_GO_APP,      // an app, homebrew or emulator of yours: the tile's app
     TILE_GO_COUNT
 };
@@ -1491,7 +1498,12 @@ static const TileActionDef kTileActions[TILE_GO_COUNT] = {
     { "tray", "Disc tray", UI_NAVICON_DISC },              { "system", "System", UI_NAVICON_SETTINGS },
     { "sign-in", "Switch profile", UI_NAVICON_CHECK },     { "restart", "Restart", UI_NAVICON_HOME },
     { "turn-off", "Turn off", UI_NAVICON_HOME },          { "files", "Files", UI_NAVICON_FILE },
-    { "avatar", "Avatar Editor", UI_NAVICON_STORE },     { "app", "An app", UI_NAVICON_APPS },
+    { "avatar", "Avatar Editor", UI_NAVICON_STORE },
+    { "friends", "Friends", UI_NAVICON_FRIENDS },          { "messages", "Messages", UI_NAVICON_MESSAGES },
+    { "achievements", "Achievements", UI_NAVICON_TROPHY },
+    { "gamercard", "Gamer card", UI_NAVICON_GAMERCARD },   { "players", "Recent players", UI_NAVICON_PLAYERS },
+    { "redeem", "Redeem code", UI_NAVICON_TICKET },        { "surprise", "Surprise me", UI_NAVICON_SHUFFLE },
+    { "app", "An app", UI_NAVICON_APPS },
 };
 static const char *const kTileLookKeys[UI_TILE_LOOK_COUNT] = { "metro", "series" };
 static const char *const kTileLookNames[UI_TILE_LOOK_COUNT] = { "Square", "Rounded" };
@@ -1522,7 +1534,8 @@ static const char *const kTileColorNames[UI_TILE_COLOR_COUNT] = { "Accent", "Dar
 static const char *const kTileIconKeys[UI_NAVICON_COUNT] = { "games", "apps", "homebrew", "emulators", "store",
                                                            "queue", "settings", "drive", "usb", "folder", "check",
                                                            "keyboard", "file", "disc", "copy", "move", "trash",
-                                                           "star", "home" };
+                                                           "star", "home", "friends", "messages", "party",
+                                                           "trophy", "gamercard", "players", "ticket", "shuffle" };
 
 // A Phosphor icon by its name ("game-controller"), as kPhosphorIcons index;
 // -1 if there's none by that name. The list is by name.
@@ -21191,6 +21204,9 @@ static const char *StoreNameForTitle(unsigned long titleId)
     return xbla != NULL && xbla->name != NULL && xbla->name[0] != '\0' ? xbla->name : NULL;
 }
 
+static bool TileActionNeedsLive(int action);
+static bool ProfileOnLive();
+
 // What each tile shows: its game, the Nth played lately, the favourites -
 // or, for an icon tile, its icon and name.
 static void FillHomeTileViews(HomePageView &view, const Shell &shell, const Library &lib, const UiHomeLayout &lay)
@@ -21331,6 +21347,8 @@ static void FillHomeTileViews(HomePageView &view, const Shell &shell, const Libr
             }
             _snprintf(labels[t], sizeof(labels[t]), "%s", tile.label[0] != '\0' ? tile.label : own);
             view.tileIcons[t] = tile.icon >= 0 ? tile.icon : ownIcon;
+            // Xbox Live's screens, for a profile that isn't on it: dimmed.
+            v.disabled = TileActionNeedsLive(tile.action) && g_profileUser >= 0 && !ProfileOnLive();
             if (tile.bg == UI_TILE_BG_GAMES)
             {
                 // Its background's games: the ones played lately that are
@@ -24200,6 +24218,30 @@ static bool HomeTileAction(Shell &shell, const Library &lib, const char *gamesPa
 // Exit menu's would.
 static bool g_tileExitAsked = false;
 
+// The Guide screens with nothing to show for a local profile: Xbox Live's
+// friends, messages, recent players and code redemption.
+static bool TileActionNeedsLive(int action)
+{
+    return action == TILE_GO_FRIENDS || action == TILE_GO_MESSAGES || action == TILE_GO_PLAYERS ||
+           action == TILE_GO_REDEEM;
+}
+
+// Whether the signed-in profile is on Xbox Live - asked at most once a
+// second, as Home asks every frame.
+static bool ProfileOnLive()
+{
+    static DWORD askedAt = 0;
+    static bool asked = false, onLive = false;
+    if (!asked || GetTickCount() - askedAt >= 1000)
+    {
+        onLive = g_profileUser >= 0 &&
+                 XUserGetSigninState((DWORD)g_profileUser) == eXUserSigninState_SignedInToLive;
+        asked = true;
+        askedAt = GetTickCount();
+    }
+    return onLive;
+}
+
 static void RunTileAction(Shell &shell, const Library &lib, const char *gamesPath, int action, int tile)
 {
     static const ShellPage kPages[TILE_GO_COUNT] = { SHELL_PAGE_HOME,      SHELL_PAGE_LIBRARY, SHELL_PAGE_FAVOURITES,
@@ -24222,6 +24264,63 @@ static void RunTileAction(Shell &shell, const Library &lib, const char *gamesPat
     case TILE_GO_TRAY:
         ToggleDiscTray();
         return;
+    case TILE_GO_FRIENDS:
+    case TILE_GO_MESSAGES:
+    case TILE_GO_ACHIEVEMENTS:
+    case TILE_GO_GAMERCARD:
+    case TILE_GO_PLAYERS:
+    case TILE_GO_REDEEM:
+    {
+        // The Guide's screen over Home, for whoever's signed in - or the
+        // sign-in, if nobody is, as these have nothing to show without one.
+        if (g_profileUser < 0)
+        {
+            XShowSigninUI(1, XSSUI_FLAGS_ALLOW_SIGNOUT);
+            return;
+        }
+        if (TileActionNeedsLive(action) && !ProfileOnLive())
+            return; // a local profile: the tile's dimmed, and A does nothing
+        const DWORD user = (DWORD)g_profileUser;
+        DWORD r = ERROR_SUCCESS;
+        switch (action)
+        {
+        case TILE_GO_FRIENDS:      r = XShowFriendsUI(user); break;
+        case TILE_GO_MESSAGES:     r = XShowMessagesUI(user); break;
+        case TILE_GO_ACHIEVEMENTS: r = XShowAchievementsUI(user); break;
+        case TILE_GO_PLAYERS:      r = XShowPlayersUI(user); break;
+        case TILE_GO_REDEEM:       r = XShowTokenRedemptionUI(user); break;
+        case TILE_GO_GAMERCARD:
+        {
+            XUID xuid = INVALID_XUID;
+            r = XUserGetXUID(user, &xuid);
+            if (r == ERROR_SUCCESS)
+                r = XShowGamerCardUI(user, xuid);
+            break;
+        }
+        }
+        if (r != ERROR_SUCCESS)
+            dprintf("[tile] Guide screen %d: %08lX\n", action, (unsigned long)r);
+        return;
+    }
+    case TILE_GO_SURPRISE:
+    {
+        // Any game in the library with a title ID, started as its tile
+        // would be.
+        int ids[MAX_INSTALLED_GAMES];
+        int n = 0;
+        for (int g = 0; g < lib.count && g < MAX_INSTALLED_GAMES; ++g)
+            if (lib.games[g].titleId != 0)
+                ids[n++] = g;
+        if (n == 0)
+            return;
+        const InstalledGame &pick = lib.games[ids[(GetTickCount() ^ (GetTickCount() >> 7)) % n]];
+        HomeRecentView v;
+        memset(&v, 0, sizeof(v));
+        v.titleId = pick.titleId;
+        v.name = ShownName(pick);
+        HomeTileAction(shell, lib, gamesPath, XINPUT_GAMEPAD_A, v);
+        return;
+    }
     case TILE_GO_SYSTEM:
         OpenSystemPopup(shell);
         return;
@@ -30902,7 +31001,8 @@ int main()
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_PLAY));
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_VIEW_GAME), TrW(STR_VIEW));
                 }
-                else if (tileLay.tiles[t].kind == UI_TILE_KIND_ACTION || view.tiles[t].favourites ||
+                else if ((tileLay.tiles[t].kind == UI_TILE_KIND_ACTION && !view.tiles[t].disabled) ||
+                         view.tiles[t].favourites ||
                          (tileLay.tiles[t].kind == UI_TILE_KIND_APP && tileLay.tiles[t].app[0] != '\0') ||
                          (tileLay.tiles[t].kind == UI_TILE_KIND_PICTURE && tileLay.tiles[t].action >= 0))
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_OPEN));

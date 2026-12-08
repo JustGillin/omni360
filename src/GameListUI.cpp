@@ -64,6 +64,14 @@ enum NavIconId
     NAV_ICON_TRASH,
     NAV_ICON_STAR,
     NAV_ICON_HOME,
+    NAV_ICON_FRIENDS,
+    NAV_ICON_MESSAGES,
+    NAV_ICON_PARTY,
+    NAV_ICON_TROPHY,
+    NAV_ICON_GAMERCARD,
+    NAV_ICON_PLAYERS,
+    NAV_ICON_TICKET,
+    NAV_ICON_SHUFFLE,
     NAV_ICON_COUNT
 };
 static const unsigned short kNavIconGlyph[NAV_ICON_COUNT] = {
@@ -86,6 +94,14 @@ static const unsigned short kNavIconGlyph[NAV_ICON_COUNT] = {
     0xE4A6, // trash
     0xE46A, // star
     0xE2C2, // house
+    0xE4D6, // users
+    0xE168, // chat-circle
+    0xE68E, // users-three
+    0xE67E, // trophy
+    0xE2C8, // identification-card
+    0xE1A0, // clock-counter-clockwise
+    0xE490, // ticket
+    0xE422, // shuffle
 };
 
 unsigned short UiNavIconGlyph(int icon)
@@ -15388,6 +15404,9 @@ static float TileEntranceT(int i)
 }
 
 // While a tile's drawn: faded, and lowered, as far into its entrance as it is.
+// Home's tiles that can't be used now, from the view: drawn dimmed.
+static bool g_homeTileDim[UI_HOME_TILES_MAX];
+
 struct TileEntranceScope
 {
     HomeTileBox &box;
@@ -15396,11 +15415,12 @@ struct TileEntranceScope
     {
         // And as solid as its page is: faded, peeking in from the next.
         const float t = TileEntranceT(i), page = HomePageFade(HomeTilePage(HomeLayoutNow().tiles[i]));
-        if (t >= 1.0f && page >= 1.0f)
+        const float dim = g_homeTileDim[i] ? 0.4f : 1.0f;
+        if (t >= 1.0f && page >= 1.0f && dim >= 1.0f)
             return;
         if (t < 1.0f && HomeLayoutNow().tileEntrance == UI_TILE_ENTRANCE_RISE)
             box.y += S(TILE_ENTRANCE_RISE) * (1.0f - t);
-        SetDrawFade(fade * t * page);
+        SetDrawFade(fade * t * page * dim);
     }
     ~TileEntranceScope()
     {
@@ -18610,6 +18630,8 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     // The tiles, the focused one last so it's over its neighbours - each as
     // far into its entrance as it is.
     StartTileEntrance();
+    for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
+        g_homeTileDim[t] = view.tiles[t].disabled && !g_homeEdit;
     for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
         if (g_homeTileBoxes[t].shown && (t != view.tileFocus || g_homeEdit))
         {

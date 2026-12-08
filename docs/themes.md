@@ -220,6 +220,15 @@ the tile darkens toward its foot, for the name. Make a background picture the
 tile's shape; over 512 pixels a side, save it as a JPG, as the console won't
 open bigger PNGs.
 
+**Action** can also open one of the Guide's own screens for the signed-in
+profile: **Friends** (`action=friends`), **Messages** (`messages`),
+**Achievements** (`achievements`), **Gamer card** (`gamercard`), **Recent
+players** (`players`) and **Redeem code** (`redeem`). With nobody signed in,
+they open sign-in instead. Friends, Messages, Recent players and Redeem code
+need a profile that's on Xbox Live: with a local profile signed in, their
+tiles are dimmed and **A** does nothing. **Surprise me** (`action=surprise`) starts a game
+from your library, picked at random.
+
 **Action** can be **An app** (`action=app`): **App** picks one from your
 Apps, Homebrew and Emulators pages, and the tile takes its name and its
 page's icon. The line keeps its path (`app=Hdd1:\Apps\XeXMenu\default.xex`),

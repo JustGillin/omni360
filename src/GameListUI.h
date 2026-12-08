@@ -585,7 +585,9 @@ enum UiIconId
 {
     UI_NAVICON_LIBRARY, UI_NAVICON_APPS, UI_NAVICON_HOMEBREW, UI_NAVICON_EMULATORS, UI_NAVICON_STORE, UI_NAVICON_QUEUE,
     UI_NAVICON_SETTINGS, UI_NAVICON_DRIVE, UI_NAVICON_USB, UI_NAVICON_FOLDER, UI_NAVICON_CHECK, UI_NAVICON_KEYBOARD, UI_NAVICON_FILE,
-    UI_NAVICON_DISC, UI_NAVICON_COPY, UI_NAVICON_MOVE, UI_NAVICON_TRASH, UI_NAVICON_STAR, UI_NAVICON_HOME, UI_NAVICON_COUNT
+    UI_NAVICON_DISC, UI_NAVICON_COPY, UI_NAVICON_MOVE, UI_NAVICON_TRASH, UI_NAVICON_STAR, UI_NAVICON_HOME,
+    UI_NAVICON_FRIENDS, UI_NAVICON_MESSAGES, UI_NAVICON_PARTY, UI_NAVICON_TROPHY, UI_NAVICON_GAMERCARD,
+    UI_NAVICON_PLAYERS, UI_NAVICON_TICKET, UI_NAVICON_SHUFFLE, UI_NAVICON_COUNT
 };
 
 enum UiParticleStyle
@@ -1128,6 +1130,7 @@ struct HomeRecentView
     int coverCount;
 
     bool app; // an app, homebrew or emulator: titleId is its cover's key, and it has no wallpaper
+    bool disabled; // a Home tile that can't be used now (Xbox Live's screens on a local profile): dimmed
 
     // The carousel with nothing in it: one stand-in tile, drawn in the
     // carousel's own look - a panel with `icon` (a NavIconId) on it, named
