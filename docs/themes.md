@@ -39,6 +39,12 @@ colours, in one of its weights: `home-icon-weight:` `light`, `regular`
 (the default), `bold` or `fill` (**Edit Home → Screen → Style → Icons**). Themes made before then may have an `Icons\` folder and a
 `home-icons:` line; both are ignored.
 
+Each page button can have an icon of its own: in the Pages widget's panel,
+the **Icons** section has a row for each button that's shown. **A** opens the
+icon picker, and **left** or **right** puts the button's own icon back. They're
+saved by the button's action, `home-pages-icons: games=ph:trophy
+store=ph:shopping-cart` (`home-pages-icons-2:` for a second Pages widget).
+
 Every folder can hold as many as you like. `theme.txt` says which one the
 theme **starts with**; the others are alternates people can switch to:
 
@@ -219,6 +225,12 @@ games if there aren't enough). Over either, the icon gets a soft shadow and
 the tile darkens toward its foot, for the name. Make a background picture the
 tile's shape; over 512 pixels a side, save it as a JPG, as the console won't
 open bigger PNGs.
+
+A picture tile's picture, or an icon tile's picture icon, has a **Picture
+fit**. **Fit** (`fit=fit`) shows the whole picture with its shape kept and the
+tile's colour around it. **Fill** (`fit=fill`) covers the whole tile and crops
+the picture's edges to the tile's shape, darkening toward the foot so the name
+reads. A picture tile fills by default and an icon's picture fits.
 
 Every picture row (a picture tile's **Picture**, an icon's picture, a
 **Background picture** and the Image widget's **Image**) works the same

@@ -13946,7 +13946,11 @@ static void DrawHomeWidgetQuadsOne(const HomePageView &view, const HomeLayout &L
                 const D3DCOLOR ink = (style == 1 && on) ? 0xFF000000 : ((on || here) ? COL_TEXT : COL_TEXT2);
                 const int icon = view.nav[g_partCopy][i].icon >= 0 ? view.nav[g_partCopy][i].icon : NavIconForPage(view.nav[g_partCopy][i].page);
                 const float grow = (style == 3 && on) ? 1.15f : 1.0f;
-                DrawNavIcon(icon, cx, navY + navH * 0.5f, navH * (labels == 0 ? 0.52f : 0.42f) * grow, ink);
+                const unsigned short glyph = view.nav[g_partCopy][i].glyph;
+                if (glyph != 0 && g_UiFont.HasIconFont())
+                    g_UiFont.DrawIcon(glyph, cx, navY + navH * 0.5f, navH * (labels == 0 ? 0.52f : 0.42f) * grow, ink);
+                else
+                    DrawNavIcon(icon, cx, navY + navH * 0.5f, navH * (labels == 0 ? 0.52f : 0.42f) * grow, ink);
             }
             // The queue's count, on the rim at the top right.
             if (view.nav[g_partCopy][i].count > 0)
@@ -15575,7 +15579,21 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         else
             FillRoundGradient(x, y, w, h, r, MixColor(fill, 0xFFFFFFFF, 0.12f), fill, true);
         const TilePicture *pic = TilePictureFor(i, tile.picture);
-        if (pic != NULL)
+        if (pic != NULL && pic->w > 0.0f && pic->h > 0.0f && tile.picFit == UI_PIC_FIT_FIT) // a picture tile fills unless set to Fit
+        {
+            // Fit: the whole picture, its shape kept, the tile's colour round it.
+            const float pad = (h < w ? h : w) * 0.08f, aw = w - pad * 2.0f, ah = h - pad * 2.0f;
+            float dw = aw, dh = aw * pic->h / pic->w;
+            if (dh > ah)
+            {
+                dh = ah;
+                dw = ah * pic->w / pic->h;
+            }
+            const D3DCOLOR tint = WithAlpha(0xFFFFFFFF, ArtFade(pic->tex));
+            DrawQuadUV(pic->tex, x + (w - dw) * 0.5f, y + (h - dh) * 0.5f, dw, dh, 0.0f, 0.0f, 1.0f, 1.0f, tint,
+                       0xFFFFFFFF, 0xFFFFFFFF, true);
+        }
+        else if (pic != NULL)
         {
             float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
             const float tileAspect = w / h, artAspect = pic->w / pic->h;
@@ -15627,7 +15645,16 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         // A picture of its own: inside the icon's square, its shape kept.
         const TilePicture *pic = tile.icon == UI_TILE_ICON_PICTURE
                                      ? TilePictureFor(i, tile.picture, tile.iconWhite != 0) : NULL;
-        if (pic != NULL && pic->w > 0.0f && pic->h > 0.0f)
+        if (pic != NULL && pic->w > 0.0f && pic->h > 0.0f && tile.picFit == UI_PIC_FIT_FILL)
+        {
+            // Fill: over the whole tile, cropped to its shape - darker toward
+            // its foot, for the name.
+            DrawCropped(pic->tex, pic->w / pic->h, x, y, w, h, metro ? 0.0f : r,
+                        WithAlpha(0xFFFFFFFF, ArtFade(pic->tex)));
+            DrawShape(NULL, x, y, w, h, 0.0f, 0, 0, 1, 1, 0xFFFFFFFF, 0x00000000, 0x8C000000, true,
+                      Shape(metro ? 0.0f : r));
+        }
+        else if (pic != NULL && pic->w > 0.0f && pic->h > 0.0f)
         {
             const float dw = pic->w >= pic->h ? size : size * pic->w / pic->h;
             const float dh = pic->w >= pic->h ? size * pic->h / pic->w : size;

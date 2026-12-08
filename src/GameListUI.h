@@ -372,6 +372,8 @@ enum UiGradientMotion
 // six square tiles across are 13 rows tall, five 4:3 are 12 and four 16:9
 // are 11 - each within 2% of its true shape, which it's drawn at.
 #define UI_HOME_TILES_MAX 48
+// The Pages widget's buttons, each of which can be shown: main.cpp's kNavButtons.
+#define UI_NAV_BUTTONS 12
 #define UI_HOME_GRID_COLS 60
 // Home's pages, a screen each, in a grid: columns side by side, each going
 // down as far as it has pages - "2" the second column's top, "2a" the page
@@ -467,11 +469,22 @@ struct UiHomeTile
     bool live;             // a game's: turns between its cover and its wallpaper (or logo)
     bool blurArt;          // a game's or app's: its art over a blurred copy of it, not over its colour
     int favStyle;          // a Favourites tile's: UI_FAV_STYLE_*
+    int picFit;            // its picture's, a picture tile's or an icon's: UI_PIC_FIT_*
     int bg;                // an icon tile's background: UiTileBg
     char bgPicture[128];   // its Picture background's, named as picture is
     int fill;              // its colour's opacity, 0-100%
     int corners;           // how round its corners are, 0-30 as the carousel's
     int page;              // PROOF OF CONCEPT: which screen of Home it's on, 0 the first, 1 the one under it
+};
+
+// How a tile's own picture sits in it. Left at DEFAULT, a picture tile's
+// fills it and an icon's fits in the icon's place.
+enum UiPicFit
+{
+    UI_PIC_FIT_DEFAULT,
+    UI_PIC_FIT_FIT,  // the whole picture, its shape kept, the tile's colour round it
+    UI_PIC_FIT_FILL, // over the whole tile, cropped to its shape
+    UI_PIC_FIT_COUNT
 };
 
 // How a Favourites tile shows them.
@@ -684,6 +697,7 @@ struct UiHomeLayout
     // Each page's own name, "Games" say - "home-page-name-2a: Games"; "" for
     // none, when it goes by its number.
     char pageNames[UI_HOME_PAGES_MAX][24];
+    unsigned short navGlyph[UI_HOME_COPIES][UI_NAV_BUTTONS]; // each page button's own icon, a Phosphor character; 0 its own
     char image[UI_HOME_COPIES][128]; // each image widget's file: "Name.png" in game:\\Images, "Theme/Name.png" a theme's; "" for none
     float padSide;  // from before the margins: % of the title-safe inset, left and right
     float padEdge;  // and top and bottom - only to work out the margins once
@@ -1147,6 +1161,8 @@ enum HomeEmptyKind
 };
 
 // One button in the nav row. page is what main.cpp does with it when A is
+// pressed - it means nothing here. glyph, if not 0, is a Phosphor icon
+// picked for it in Edit Home, drawn in place of its own.
 // pressed - it means nothing here. count, when above 0, is drawn as a pill
 // on the button, the way the sidebar draws the queue's.
 struct HomeNavView
@@ -1156,6 +1172,7 @@ struct HomeNavView
     int count;
     int icon;   // a NavIconId; -1 for the page's own
     int action; // main.cpp's: what A on it does
+    unsigned short glyph;
 };
 
 // A drive, as Home's storage widget shows it.

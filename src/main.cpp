@@ -1505,6 +1505,34 @@ static const TileActionDef kTileActions[TILE_GO_COUNT] = {
     { "redeem", "Redeem code", UI_NAVICON_TICKET },        { "surprise", "Surprise me", UI_NAVICON_SHUFFLE },
     { "app", "An app", UI_NAVICON_APPS },
 };
+// The Pages widget's buttons, in their order on Home: the option that shows
+// each, what A on it does, the page it's of, and its name. Each can have an
+// icon of its own (lay.navGlyph), saved by its action's key.
+struct NavButtonDef
+{
+    int opt;
+    int action;      // TILE_GO_*, or -1 for Home itself
+    ShellPage page;  // what it's the page of, for its icon and "you're here"; Home for none
+    StringId name;
+};
+static const NavButtonDef kNavButtons[UI_NAV_BUTTONS] = {
+    { UI_OPT_PAGES_SHOW_GAMES, TILE_GO_GAMES, SHELL_PAGE_LIBRARY, STR_GAMES_AND_APPS },
+    { UI_OPT_PAGES_SHOW_FAVOURITES, TILE_GO_FAVOURITES, SHELL_PAGE_FAVOURITES, STR_NAV_FAVOURITES },
+    { UI_OPT_PAGES_SHOW_APPS, TILE_GO_APPS, SHELL_PAGE_APPS, STR_NAV_APPS },
+    { UI_OPT_PAGES_SHOW_HOMEBREW, TILE_GO_HOMEBREW, SHELL_PAGE_HOMEBREW, STR_NAV_HOMEBREW },
+    { UI_OPT_PAGES_SHOW_EMULATORS, TILE_GO_EMULATORS, SHELL_PAGE_EMULATORS, STR_NAV_EMULATORS },
+    { UI_OPT_PAGES_SHOW_STORE, TILE_GO_STORE, SHELL_PAGE_STORE, STR_NAV_STORE },
+    { UI_OPT_PAGES_SHOW_QUEUE, TILE_GO_QUEUE, SHELL_PAGE_QUEUE, STR_NAV_QUEUE },
+    { UI_OPT_PAGES_SHOW_STORAGE, TILE_GO_STORAGE, SHELL_PAGE_STORAGE, STR_STORAGE_TITLE },
+    { UI_OPT_PAGES_SHOW_FILES, TILE_GO_FILES, SHELL_PAGE_HOME, STR_FILES_TITLE },
+    { UI_OPT_PAGES_SHOW_THEMES, TILE_GO_THEMES, SHELL_PAGE_HOME, STR_THEMES },
+    { UI_OPT_PAGES_SHOW_WALLPAPERS, TILE_GO_WALLPAPERS, SHELL_PAGE_HOME, STR_WALLPAPERS },
+    { UI_OPT_PAGES_SHOW_SETTINGS, TILE_GO_SETTINGS, SHELL_PAGE_SETTINGS, STR_NAV_SETTINGS },
+};
+
+static const char *const kPicFitNames[UI_PIC_FIT_COUNT] = { "", "Fit", "Fill" };
+static const char *const kPicFitKeys[UI_PIC_FIT_COUNT] = { "default", "fit", "fill" };
+
 static const char *const kTileLookKeys[UI_TILE_LOOK_COUNT] = { "metro", "series" };
 static const char *const kTileLookNames[UI_TILE_LOOK_COUNT] = { "Square", "Rounded" };
 static const char *const kTileShapeKeys[UI_TILE_SHAPE_COUNT] = { "1x1", "4x3", "16x9", "3x4", "9x16" };
@@ -1772,6 +1800,8 @@ static void ParseTile(const char *text, UiHomeTile *tile)
             tile->live = _stricmp(v, "on") == 0;
         else if (strcmp(word, "back") == 0)
             tile->blurArt = _stricmp(v, "blur") == 0;
+        else if (strcmp(word, "fit") == 0)
+            tile->picFit = TileWord(v, kPicFitKeys, UI_PIC_FIT_COUNT, UI_PIC_FIT_DEFAULT);
         else if (strcmp(word, "favourites") == 0)
             tile->favStyle = TileWord(v, kFavStyleKeys, UI_FAV_STYLE_COUNT, UI_FAV_STYLE_GRID);
         else if (strcmp(word, "bg") == 0)
@@ -1854,7 +1884,7 @@ static void FormatTile(const UiHomeTile &tile, char *out, size_t size)
     _snprintf(out, size,
               "look=%s shape=%s cols=%d across=%d at=%d,%d shows=%s game=%08lX recent=%d action=%s color=%s icon=%s "
               "name=%s "
-              "live=%s fill=%s corners=%d tall=%d%s%s%s%s%s%s%s%s%s%s%s%s%s",
+              "live=%s fill=%s corners=%d tall=%d%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s",
               kTileLookKeys[tile.look], kTileShapeKeys[tile.shape], tile.cols, AcrossForCols(tile.cols), tile.col,
               tile.row,
               kTileKindKeys[tile.kind], tile.titleId, tile.recent + 1, hasAction ? kTileActions[tile.action].key : "none",
@@ -1863,6 +1893,8 @@ static void FormatTile(const UiHomeTile &tile, char *out, size_t size)
               tile.live ? "on" : "off", fill, tile.corners, tile.tall, tile.blurArt ? " back=blur" : "",
               tile.favStyle > 0 && tile.favStyle < UI_FAV_STYLE_COUNT ? " favourites=" : "",
               tile.favStyle > 0 && tile.favStyle < UI_FAV_STYLE_COUNT ? kFavStyleKeys[tile.favStyle] : "",
+              tile.picFit > 0 && tile.picFit < UI_PIC_FIT_COUNT ? " fit=" : "",
+              tile.picFit > 0 && tile.picFit < UI_PIC_FIT_COUNT ? kPicFitKeys[tile.picFit] : "",
               tile.bg > 0 && tile.bg < UI_TILE_BG_COUNT ? " bg=" : "",
               tile.bg > 0 && tile.bg < UI_TILE_BG_COUNT ? kTileBgKeys[tile.bg] : "", pageText,
               tile.app[0] != '\0' ? " app=" : "", tile.app,
@@ -2343,6 +2375,24 @@ static void ApplyHomeLayout()
     for (int c = 0; c < UI_HOME_COPIES; ++c)
         if (c == 0 || !lay.hidden[UI_HOME_PART_ID(UI_HOME_PART_IMAGE, c)])
             GetSettingsShort(HomeCopyKey("home-image-file: ", UI_HOME_PART_IMAGE, c), lay.image[c], sizeof(lay.image[c]));
+    for (int c = 0; c < UI_HOME_COPIES; ++c)
+    {
+        // "games=ph:trophy store=ph:shopping-cart": each button's own icon, by its action's key.
+        memset(lay.navGlyph[c], 0, sizeof(lay.navGlyph[c]));
+        char text[600];
+        GetSettingsShort(HomeCopyKey("home-pages-icons: ", UI_HOME_PART_PAGES, c), text, sizeof(text));
+        for (char *word = strtok(text, " "); word != NULL; word = strtok(NULL, " "))
+        {
+            char *eq = strchr(word, '=');
+            if (eq == NULL || strncmp(eq + 1, "ph:", 3) != 0)
+                continue;
+            *eq = '\0';
+            const int at = PhosphorFind(eq + 4);
+            for (int b = 0; b < UI_NAV_BUTTONS && at >= 0; ++b)
+                if (strcmp(kTileActions[kNavButtons[b].action].key, word) == 0)
+                    lay.navGlyph[c][b] = kPhosphorIcons[at].code;
+        }
+    }
     {
         static const char *const buttons[] = { "theme", "jewel", "flat", "original-xbox", "design" };
         static const char *const sounds[] = { "theme", "soft", "click", "classic" };
@@ -7905,6 +7955,25 @@ static void SaveTuner()
     for (int c = 0; c < UI_HOME_COPIES; ++c)
         if (c == 0 || !lay.hidden[UI_HOME_PART_ID(UI_HOME_PART_IMAGE, c)])
             ok = SetSettingsValue(HomeCopyKey("home-image-file: ", UI_HOME_PART_IMAGE, c), lay.image[c]) && ok;
+    for (int c = 0; c < UI_HOME_COPIES; ++c)
+    {
+        char text[600] = "";
+        size_t len = 0;
+        for (int b = 0; b < UI_NAV_BUTTONS; ++b)
+        {
+            const int at = lay.navGlyph[c][b] != 0 ? PhosphorByCode(lay.navGlyph[c][b]) : -1;
+            if (at < 0)
+                continue;
+            const int wrote = _snprintf(text + len, sizeof(text) - len, "%s%s=ph:%s", len > 0 ? " " : "",
+                                        kTileActions[kNavButtons[b].action].key, kPhosphorIcons[at].name);
+            if (wrote < 0)
+                break;
+            len += (size_t)wrote;
+        }
+        text[sizeof(text) - 1] = '\0';
+        if (c == 0 || text[0] != '\0' || !lay.hidden[UI_HOME_PART_ID(UI_HOME_PART_PAGES, c)])
+            ok = SetSettingsValue(HomeCopyKey("home-pages-icons: ", UI_HOME_PART_PAGES, c), text) && ok;
+    }
 
     if (!ok)
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
@@ -8416,6 +8485,7 @@ enum TileRow
     TILE_R_ICON_AT,
     TILE_R_ICON_WHITE,
     TILE_R_PICTURE,
+    TILE_R_PIC_FIT,   // and how it sits
     TILE_R_BG,        // an icon tile's background
     TILE_R_BG_PICTURE, // and its picture, when it's one
     TILE_R_LABEL,
@@ -8469,7 +8539,7 @@ static int TileRowsShown(int *rows)
         if (r == TILE_R_LABEL && tile.kind != UI_TILE_KIND_ACTION && tile.kind != UI_TILE_KIND_PICTURE &&
             tile.kind != UI_TILE_KIND_APP)
             continue;
-        if (r == TILE_R_PICTURE && tile.kind != UI_TILE_KIND_PICTURE &&
+        if ((r == TILE_R_PICTURE || r == TILE_R_PIC_FIT) && tile.kind != UI_TILE_KIND_PICTURE &&
             !(tile.kind == UI_TILE_KIND_ACTION && tile.icon == UI_TILE_ICON_PICTURE))
             continue;
         if (r == TILE_R_LIVE && tile.kind != UI_TILE_KIND_GAME && tile.kind != UI_TILE_KIND_RECENT &&
@@ -8708,6 +8778,15 @@ static void PickTileApp(UiHomeTile &tile)
 static char g_widgetImages[ART_CHOICES_MAX][128]; // "Name.png", or "Theme/Name.png" for a theme's
 static int g_widgetImageCount = 0;
 
+// A tile's picture fit as it is: its own, or its kind's - a picture tile's
+// fills it, an icon's fits.
+static int TilePicFit(const UiHomeTile &tile)
+{
+    if (tile.picFit == UI_PIC_FIT_FIT || tile.picFit == UI_PIC_FIT_FILL)
+        return tile.picFit;
+    return tile.kind == UI_TILE_KIND_PICTURE ? UI_PIC_FIT_FILL : UI_PIC_FIT_FIT;
+}
+
 static void FillTileRows(UiTunerRow *rows, const UiHomeTile &tile)
 {
     TunerText(rows[TILE_R_SHOWS], "Type", kTileKindNames[tile.kind]);
@@ -8767,6 +8846,9 @@ static void FillTileRows(UiTunerRow *rows, const UiHomeTile &tile)
         ArtFileName(tile.picture, pictureName, sizeof(pictureName));
         TunerText(rows[TILE_R_PICTURE], "Picture", tile.picture[0] != '\0' ? pictureName : "None");
     }
+    TunerText(rows[TILE_R_PIC_FIT], "Picture fit", kPicFitNames[TilePicFit(tile)]);
+    rows[TILE_R_PIC_FIT].help = "Fit shows the whole picture, its shape kept, with the tile's colour round it. Fill "
+                                "covers the whole tile, cropping the picture's edges to the tile's shape.";
     TunerText(rows[TILE_R_BG], "Background",
               kTileBgNames[tile.bg >= 0 && tile.bg < UI_TILE_BG_COUNT ? tile.bg : 0]);
     rows[TILE_R_BG].help = "Behind the icon: the tile's colour, a picture of yours, or art from the games you "
@@ -8859,6 +8941,33 @@ static void FillTileRows(UiTunerRow *rows, const UiHomeTile &tile)
     rows[TILE_R_REMOVE].help = "Take this tile off Home.";
 }
 
+// The Pages widget's buttons that are shown, each with an icon row in its
+// panel: their indexes into kNavButtons, in order. How many.
+static int NavIconRows(const UiHomeLayout &lay, int copy, int *out)
+{
+    int n = 0;
+    for (int b = 0; b < UI_NAV_BUTTONS; ++b)
+        if (lay.opt[copy][kNavButtons[b].opt])
+            out[n++] = b;
+    return n;
+}
+
+// A widget panel's rows after its options and before Shown on: the Image
+// widget's picture, or the Pages widget's buttons' icons.
+static int WidgetExtraRows(int panel)
+{
+    if (UI_HOME_PART_KIND(panel) == UI_HOME_PART_IMAGE)
+        return 1;
+    if (UI_HOME_PART_KIND(panel) == UI_HOME_PART_PAGES)
+    {
+        static UiHomeLayout lay; // 30 KB: not on the stack
+        UiGetHomeLayout(&lay);
+        int rows[UI_NAV_BUTTONS];
+        return NavIconRows(lay, UI_HOME_PART_COPY(panel), rows);
+    }
+    return 0;
+}
+
 static int FreeHomeCopy(const UiHomeLayout &lay, int kind); // a widget's copies: below
 static int WidgetCopyRows(int part);
 
@@ -8880,8 +8989,8 @@ static int EditPanelRows()
         return CarouselRowsShown(rows); // the debug panel's rows that apply, from Shows
     }
     int list[HOME_OPTION_COUNT];
-    return HomeOptionsFor(g_editPanel, list) + 2 + (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_IMAGE ? 1 : 0) +
-           WidgetCopyRows(g_editPanel); // Image, Page, Reset, then Add another and Remove
+    return HomeOptionsFor(g_editPanel, list) + 2 + WidgetExtraRows(g_editPanel) +
+           WidgetCopyRows(g_editPanel); // Image or the buttons' icons, Page, Reset, then Add another and Remove
 }
 
 
@@ -8910,7 +9019,9 @@ static bool PageMapOnPage();
 struct IconPicker
 {
     bool open;
-    int tile;
+    int tile;            // the tile's, or -1 for a page button's:
+    int navCopy, navButton; // which Pages widget, and which of its buttons
+    unsigned short navBefore;
     int group;           // into IconPickGroups' list
     int focus;
     char search[40];     // "" for no search
@@ -8935,6 +9046,23 @@ static void SetTileIconItem(UiHomeTile &tile, int item)
         return;
     tile.icon = UI_TILE_ICON_GLYPH;
     tile.glyph = (unsigned short)(item & 0xFFFF);
+}
+
+// What the picker's on: a tile's icon, or a page button's.
+static int PickerItem(const UiHomeLayout &lay)
+{
+    if (g_iconPicker.tile >= 0)
+        return TileIconItem(lay.tiles[g_iconPicker.tile]);
+    const unsigned short g = lay.navGlyph[g_iconPicker.navCopy][g_iconPicker.navButton];
+    return g != 0 ? (UI_ICON_PICK_GLYPH | g) : -1;
+}
+
+static void SetPickerItem(UiHomeLayout &lay, int item)
+{
+    if (g_iconPicker.tile >= 0)
+        SetTileIconItem(lay.tiles[g_iconPicker.tile], item);
+    else if ((item & UI_ICON_PICK_GLYPH) && (item & 0xFFFF) != 0)
+        lay.navGlyph[g_iconPicker.navCopy][g_iconPicker.navButton] = (unsigned short)(item & 0xFFFF);
 }
 
 static void PublishEditControls()
@@ -9777,21 +9905,27 @@ static void TryIconPick()
         return;
     static UiHomeLayout lay; // 30 KB: not on the stack
     UiGetHomeLayout(&lay);
-    SetTileIconItem(lay.tiles[g_iconPicker.tile], g_iconItems[g_iconPicker.focus]);
+    SetPickerItem(lay, g_iconItems[g_iconPicker.focus]);
     UiSetHomeLayout(lay);
 }
 
-static void OpenIconPicker(int tile)
+// tile: the tile's icon - or, -1, button navButton of Pages widget navCopy's.
+static void OpenIconPicker(int tile, int navCopy = 0, int navButton = 0)
 {
     static UiHomeLayout lay; // 30 KB: not on the stack
     UiGetHomeLayout(&lay);
     g_iconPicker.open = true;
     g_iconPicker.tile = tile;
-    g_iconPicker.before = lay.tiles[tile];
+    g_iconPicker.navCopy = navCopy;
+    g_iconPicker.navButton = navButton;
+    if (tile >= 0)
+        g_iconPicker.before = lay.tiles[tile];
+    else
+        g_iconPicker.navBefore = lay.navGlyph[navCopy][navButton];
     g_iconPicker.search[0] = '\0';
     // Opened where its icon is: Suggested if it's there, else its group -
     // nothing changes until you move.
-    const int item = TileIconItem(lay.tiles[tile]);
+    const int item = PickerItem(lay);
     int groups[PHOSPHOR_GROUP_COUNT + 3];
     const int groupCount = IconPickGroups(groups);
     g_iconPicker.group = 0;
@@ -9817,8 +9951,8 @@ static void IconPickerInput(const UiInput &input, int dx, int dy)
     {
         static UiHomeLayout lay; // 30 KB: not on the stack
         UiGetHomeLayout(&lay);
-        const int item = TileIconItem(lay.tiles[g_iconPicker.tile]);
-        if (item >= 0)
+        const int item = PickerItem(lay);
+        if (item >= 0 && g_iconPicker.tile >= 0)
             g_tileIconPicked[g_iconPicker.tile] = item;
         g_iconPicker.open = false;
         return;
@@ -9827,7 +9961,10 @@ static void IconPickerInput(const UiInput &input, int dx, int dy)
     {
         static UiHomeLayout lay; // 30 KB: not on the stack
         UiGetHomeLayout(&lay);
-        lay.tiles[g_iconPicker.tile] = g_iconPicker.before;
+        if (g_iconPicker.tile >= 0)
+            lay.tiles[g_iconPicker.tile] = g_iconPicker.before;
+        else
+            lay.navGlyph[g_iconPicker.navCopy][g_iconPicker.navButton] = g_iconPicker.navBefore;
         UiSetHomeLayout(lay);
         g_iconPicker.open = false;
         return;
@@ -9863,7 +10000,7 @@ static void IconPickerInput(const UiInput &input, int dx, int dy)
         // On the tile's icon if it's in this group too, else the first.
         static UiHomeLayout lay; // 30 KB: not on the stack
         UiGetHomeLayout(&lay);
-        const int at = IconItemAt(TileIconItem(lay.tiles[g_iconPicker.tile]), IconPickItems(groups[g_iconPicker.group]));
+        const int at = IconItemAt(PickerItem(lay), IconPickItems(groups[g_iconPicker.group]));
         g_iconPicker.focus = at >= 0 ? at : 0;
         TryIconPick();
         return;
@@ -10245,6 +10382,32 @@ static void PublishEdit()
         rows[n].help = "Press A to find a picture on a USB stick or the hard drive, or left and right to step "
                        "through the ones you've used.";
         extra = 1;
+    }
+    if (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_PAGES)
+    {
+        // Each shown button's icon: its own, or one picked from Phosphor's.
+        static char labels[UI_NAV_BUTTONS][48], values[UI_NAV_BUTTONS][48];
+        int buttons[UI_NAV_BUTTONS];
+        const int count = NavIconRows(lay, copy, buttons);
+        for (int k = 0; k < count; ++k)
+        {
+            const int b = buttons[k];
+            _snprintf(labels[k], sizeof(labels[k]), "%s icon", Tr(kNavButtons[b].name));
+            labels[k][sizeof(labels[k]) - 1] = '\0';
+            const unsigned short g = lay.navGlyph[copy][b];
+            if (g != 0)
+                PhosphorShownName(PhosphorByCode(g), values[k], sizeof(values[k]));
+            else
+                _snprintf(values[k], sizeof(values[k]), "Its own");
+            values[k][sizeof(values[k]) - 1] = '\0';
+            TunerButton(rows[n + k], labels[k], values[k]);
+            rows[n + k].opens = true;
+            rows[n + k].help = "Press A to pick an icon for this button from about 1,500. Left or right puts its own "
+                               "back.";
+            if (k == 0)
+                rows[n + k].section = "Icons";
+        }
+        extra = count;
     }
     {
         static char page[16];
@@ -12396,6 +12559,9 @@ static void EditPanelStep(int step)
                 tile.action = TILE_GO_EDIT_HOME; // a picture's Nothing isn't an icon tile's
             break;
         case TILE_R_FAV_STYLE: StepChoice(&tile.favStyle, step, UI_FAV_STYLE_COUNT); break;
+        case TILE_R_PIC_FIT:
+            tile.picFit = TilePicFit(tile) == UI_PIC_FIT_FIT ? UI_PIC_FIT_FILL : UI_PIC_FIT_FIT;
+            break;
         case TILE_R_RECENT:
         {
             const int most = tile.kind == UI_TILE_KIND_FEATURED ? STORE_FEATURED_MAX - 1 : 9;
@@ -12765,9 +12931,16 @@ static void EditPanelStep(int step)
             if (def.opt == UI_OPT_PROFILE_LAYOUT && row && lay.opt[copy][UI_OPT_PROFILE_ALIGN] == 1)
                 lay.opt[copy][UI_OPT_PROFILE_ALIGN] = 0;
         }
-        else if (g_editRow == n + (image ? 1 : 0))
+        else if (g_editRow == n + WidgetExtraRows(g_editPanel))
         {
             lay.partPage[g_editPanel] = StepHomePage(lay, lay.partPage[g_editPanel], step, true);
+        }
+        else if (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_PAGES && g_editRow >= n &&
+                 g_editRow < n + WidgetExtraRows(g_editPanel))
+        {
+            int buttons[UI_NAV_BUTTONS];
+            NavIconRows(lay, copy, buttons);
+            lay.navGlyph[copy][buttons[g_editRow - n]] = 0;
         }
         else if (image && g_editRow == n && g_widgetImageCount > 0)
         {
@@ -13047,7 +13220,14 @@ static bool EditPanelPressRow()
     }
     int list[HOME_OPTION_COUNT];
     const int n = HomeOptionsFor(g_editPanel, list);
-    const int pageRow = n + (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_IMAGE ? 1 : 0), resetRow = pageRow + 1;
+    const int pageRow = n + WidgetExtraRows(g_editPanel), resetRow = pageRow + 1;
+    if (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_PAGES && g_editRow >= n && g_editRow < pageRow)
+    {
+        int buttons[UI_NAV_BUTTONS];
+        NavIconRows(lay, UI_HOME_PART_COPY(g_editPanel), buttons);
+        OpenIconPicker(-1, UI_HOME_PART_COPY(g_editPanel), buttons[g_editRow - n]);
+        return true;
+    }
     if (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_IMAGE && g_editRow == n)
     {
         const int copy = UI_HOME_PART_COPY(g_editPanel);
@@ -21981,27 +22161,6 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
     // Queue and Settings at first; Favourites, Apps, Homebrew, Emulators,
     // Storage, Themes and Wallpapers to add - each what the icon tile of
     // that name opens.
-    struct NavButtonDef
-    {
-        int opt;
-        int action;      // TILE_GO_*, or -1 for Home itself
-        ShellPage page;  // what it's the page of, for its icon and "you're here"; Home for none
-        StringId name;
-    };
-    static const NavButtonDef kNavButtons[] = {
-        { UI_OPT_PAGES_SHOW_GAMES, TILE_GO_GAMES, SHELL_PAGE_LIBRARY, STR_GAMES_AND_APPS },
-        { UI_OPT_PAGES_SHOW_FAVOURITES, TILE_GO_FAVOURITES, SHELL_PAGE_FAVOURITES, STR_NAV_FAVOURITES },
-        { UI_OPT_PAGES_SHOW_APPS, TILE_GO_APPS, SHELL_PAGE_APPS, STR_NAV_APPS },
-        { UI_OPT_PAGES_SHOW_HOMEBREW, TILE_GO_HOMEBREW, SHELL_PAGE_HOMEBREW, STR_NAV_HOMEBREW },
-        { UI_OPT_PAGES_SHOW_EMULATORS, TILE_GO_EMULATORS, SHELL_PAGE_EMULATORS, STR_NAV_EMULATORS },
-        { UI_OPT_PAGES_SHOW_STORE, TILE_GO_STORE, SHELL_PAGE_STORE, STR_NAV_STORE },
-        { UI_OPT_PAGES_SHOW_QUEUE, TILE_GO_QUEUE, SHELL_PAGE_QUEUE, STR_NAV_QUEUE },
-        { UI_OPT_PAGES_SHOW_STORAGE, TILE_GO_STORAGE, SHELL_PAGE_STORAGE, STR_STORAGE_TITLE },
-        { UI_OPT_PAGES_SHOW_FILES, TILE_GO_FILES, SHELL_PAGE_HOME, STR_FILES_TITLE },
-        { UI_OPT_PAGES_SHOW_THEMES, TILE_GO_THEMES, SHELL_PAGE_HOME, STR_THEMES },
-        { UI_OPT_PAGES_SHOW_WALLPAPERS, TILE_GO_WALLPAPERS, SHELL_PAGE_HOME, STR_WALLPAPERS },
-        { UI_OPT_PAGES_SHOW_SETTINGS, TILE_GO_SETTINGS, SHELL_PAGE_SETTINGS, STR_NAV_SETTINGS },
-    };
     const int queued = PendingDownloadCount() + PendingDiscJobCount() + PendingGameJobCount() + PendingFileJobCount();
     for (int c = 0; c < UI_HOME_COPIES; ++c)
     for (int i = 0; i < (int)(sizeof(kNavButtons) / sizeof(kNavButtons[0])) && view.navCount[c] < HOME_NAV_MAX; ++i)
@@ -22019,6 +22178,7 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
         if (d.action == TILE_GO_FAVOURITES || d.action == TILE_GO_THEMES)
             item.icon = UI_NAVICON_STAR;
         item.count = (d.page == SHELL_PAGE_QUEUE) ? queued : 0;
+        item.glyph = lay.navGlyph[c][i];
     }
 
     AddCarouselRow(view, shell, lib);
