@@ -142,6 +142,14 @@ public:
 
     bool IsReady() const;
 
+    // One icon of Phosphor (Media/Fonts/Phosphor.ttf, written out beside the
+    // XEX as the other fonts are): its character, centred on (cx, cy), as
+    // tall as a full-size icon is at `pixels`. Between Begin and End, as text
+    // is. False if the font couldn't be loaded - the caller draws something
+    // else.
+    bool DrawIcon(WCHAR glyph, float cx, float cy, float pixels, DWORD dwColor);
+    bool HasIconFont();
+
 private:
     void ShortenToWidth(const WCHAR *text, float maxWidth, WCHAR *out, int outChars);
     float SizeForScale(float scale) const;

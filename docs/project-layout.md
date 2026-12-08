@@ -70,6 +70,8 @@ Two pieces of chrome live here and are worth knowing apart. The **sidebar** is t
 
 `ButtonAtlas.h` and `NavIcons.h` are art compiled into the XEX as PNG bytes, by `tools/make_button_atlas.py` and `tools/make_nav_icons.py`: the footer's controller buttons, and Home's nav icons. Both are rendered at 8x in PIL and filtered down, because antialiasing strokes on the console would mean render targets and EDRAM resolves. The nav icons are white with an alpha mask, so one copy serves both the focused and unfocused tints. Re-run the script and commit the regenerated header with its `Media/*.png` beside it.
 
+The icons a Home tile can pick from are a font instead: Phosphor (`Media/Fonts/Phosphor.ttf`, MIT; its notice is appended to `Media/Fonts/OFL.txt`, which travels in the XEX). It's compiled in with the other fonts by `tools/make_font_data.py` and drawn by `UiText`. `src/PhosphorIcons.h` lists its icons, groups and search words, made by `tools/make_phosphor_icons.py` from `tools/data/phosphor/icons.tsv`; the script's notes say how to move to a newer Phosphor.
+
 `settings.h` holds the version string and `MAX_TEXT_LENGTH`.
 
 ## Embedded Libraries And Vendor Code

@@ -923,8 +923,127 @@ void UiFont::DrawText(float sx, float sy, DWORD dwColor, const WCHAR *strText,
     XuiDrawText(g_hDC, strText, style, 0, &rect);
 }
 
+// ---------------------------------------------------------------------------
+// Icons: Phosphor, an icon font, drawn a character at a time
+// ---------------------------------------------------------------------------
+//
+// Home's tiles take any of its 1,500 icons (PhosphorIcons.h lists them) in
+// place of a fixed sprite sheet that needed drawing for each new one. XUI
+// draws them as it draws text, so they're sharp at any size, tinted as text
+// is.
+
+#define ICON_FACE_NAME L"Phosphor"
+#define ICON_REF_POINTS 40.0f
+static const FaceFile kIconFace = { ICON_FACE_NAME, "phosphor.ttf", kPhosphorTtf, kPhosphorTtfSize };
+static int g_iconFace = 0; // 0 not tried, 1 there, -1 not
+static float g_iconBoxPerPoint = 0.0f; // a full-size icon's height, pixels per point
+// The sizes asked for lately: a tile's, the picker's.
+static HXUIFONT g_iconFonts[4];
+static float g_iconFontPoints[4];
+static int g_iconFontCount = 0;
+
+static bool LoadIconFace()
+{
+    if (g_iconFace != 0)
+        return g_iconFace > 0;
+    g_iconFace = -1;
+    if (!RegisterFontFile(kIconFace))
+        return false;
+    // How big an icon comes out per point: the user-circle's, which fills
+    // Phosphor's square as every full-size icon does.
+    HXUIFONT font = NULL;
+    if (FAILED(XuiCreateFont(ICON_FACE_NAME, ICON_REF_POINTS, XUI_FONT_STYLE_NORMAL, 0, &font)))
+        return false;
+    XUIFontMetrics fm;
+    XUICharMetrics cm;
+    if (SUCCEEDED(XuiGetFontMetrics(font, &fm)) && SUCCEEDED(XuiGetCharMetrics(font, 0xE4C4, &cm)))
+    {
+        dprintf("[UiText] Phosphor at %.0fpt: line %.2f ascent %.2f descent %.2f; U+E4C4 x %.2f..%.2f y %.2f..%.2f "
+                "advance %.2f\n", ICON_REF_POINTS, fm.fLineHeight, fm.fMaxAscent, fm.fMaxDescent, cm.fMinX, cm.fMaxX,
+                cm.fMinY, cm.fMaxY, cm.fAdvance);
+        const float box = cm.fMaxY - cm.fMinY;
+        g_iconBoxPerPoint = box > 0.0f ? box / ICON_REF_POINTS : 0.0f;
+    }
+    XuiReleaseFont(font);
+    if (g_iconBoxPerPoint <= 0.0f)
+        return false;
+    g_iconFace = 1;
+    return true;
+}
+
+bool UiFont::HasIconFont()
+{
+    return m_ready && LoadIconFace();
+}
+
+bool UiFont::DrawIcon(WCHAR glyph, float cx, float cy, float pixels, DWORD dwColor)
+{
+    if (!m_ready || !LoadIconFace() || pixels < 1.0f)
+        return false;
+    const float points = floorf(pixels / g_iconBoxPerPoint + 0.5f);
+    HXUIFONT font = NULL;
+    for (int i = 0; i < g_iconFontCount && font == NULL; ++i)
+        if (g_iconFontPoints[i] == points)
+            font = g_iconFonts[i];
+    if (font == NULL)
+    {
+        if (FAILED(XuiCreateFont(ICON_FACE_NAME, points, XUI_FONT_STYLE_NORMAL, 0, &font)))
+            return false;
+        if (g_iconFontCount == 4)
+        {
+            XuiReleaseFont(g_iconFonts[0]);
+            memmove(g_iconFonts, g_iconFonts + 1, 3 * sizeof(g_iconFonts[0]));
+            memmove(g_iconFontPoints, g_iconFontPoints + 1, 3 * sizeof(g_iconFontPoints[0]));
+            g_iconFontCount = 3;
+        }
+        g_iconFonts[g_iconFontCount] = font;
+        g_iconFontPoints[g_iconFontCount++] = points;
+    }
+    XUIFontMetrics fm;
+    XUICharMetrics cm;
+    if (FAILED(XuiGetFontMetrics(font, &fm)) || FAILED(XuiGetCharMetrics(font, glyph, &cm)))
+        return false;
+    // The glyph's box, from the line's top: as MeasureCapitals reads an H -
+    // from the baseline if an end sits on it, else from the top already.
+    float top = cm.fMinY, bottom = cm.fMaxY;
+    if (fabsf(cm.fMinY) < 0.5f || fabsf(cm.fMaxY) < 0.5f || cm.fMinY < 0.0f)
+    {
+        top = fm.fMaxAscent - cm.fMaxY;
+        bottom = fm.fMaxAscent - cm.fMinY;
+    }
+    const float originX = cx - (cm.fMinX + cm.fMaxX) * 0.5f;
+    const float originY = cy - (top + bottom) * 0.5f;
+
+    WCHAR text[2] = { glyph, 0 };
+    XUIRect rect;
+    rect.left = 0.0f;
+    rect.top = 0.0f;
+    rect.right = cm.fAdvance + cm.fMaxX + 2.0f;
+    rect.bottom = fm.fLineHeight + 2.0f;
+    D3DXMATRIX matPos;
+    D3DXMatrixIdentity(&matPos);
+    matPos._11 = g_textCamZoom;
+    matPos._22 = g_textCamZoom;
+    matPos._41 = originX * g_textCamZoom + g_textCamX;
+    matPos._42 = originY * g_textCamZoom + g_textCamY;
+    XuiRenderSetTransform(g_hDC, &matPos);
+    XuiSelectFont(g_hDC, font);
+    if (g_textFade < 1.0f)
+        dwColor = (dwColor & 0x00FFFFFF) | ((DWORD)((dwColor >> 24) * (g_textFade > 0.0f ? g_textFade : 0.0f)) << 24);
+    XuiSetColorFactor(g_hDC, dwColor);
+    XuiDrawText(g_hDC, text, XUI_FONT_STYLE_SINGLE_LINE | XUI_FONT_STYLE_NO_WORDWRAP, 0, &rect);
+    return true;
+}
+
 void UiFont::Destroy()
 {
+    for (int i = 0; i < g_iconFontCount; ++i)
+        XuiReleaseFont(g_iconFonts[i]);
+    g_iconFontCount = 0;
+    if (g_iconFace > 0)
+        XuiUnregisterTypeface(ICON_FACE_NAME);
+    g_iconFace = 0;
+
     for (int i = 0; i < g_fontCount; ++i)
     {
         if (g_fonts[i].font != NULL)

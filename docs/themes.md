@@ -184,6 +184,31 @@ and `fill=` (its opacity, 0-100). In Edit Home a tile's **Width** and
 (small in that corner, its name at the foot, as the 360's own tiles had
 it).
 
+Its **Icon** is its action's own (`icon=default`), one you pick, or a
+picture. **A** on **Icon** opens the icon picker: about 1,500 icons from
+[Phosphor](https://phosphoricons.com) in groups - Suggested first, then
+Omni360's own page icons, then Phosphor's groups (Arrows, Games, Media and
+so on). **LB** and **RB** change the group, the D-pad moves, **LT** and
+**RT** go a page at a time, and **Y** searches by name or by what the icon
+shows ("controller", "music"). The tile tries on each icon as you move;
+**A** keeps it, **B** puts back what was there. **Left** and **right** on
+**Icon** step between its own icon, the one you picked and a picture. A
+Phosphor icon is saved by its name (`icon=ph:game-controller`); Omni360's
+own by theirs (`icon=games`).
+
+**A picture** (`icon=picture`) comes from the Images folder (`picture=`),
+in the icon's place with its shape kept: **Icon colours** keeps its own
+(the default) or makes it white like the other icons
+(`icon-colours=white`, for a PNG with a see-through background). If the
+picture won't load, the tile shows its action's own icon.
+
+**Opens** can be **An app** (`action=app`): **App** picks one from your
+Apps, Homebrew and Emulators pages, and the tile takes its name and its
+page's icon. The line keeps its path (`app=Hdd1:\Apps\XeXMenu\default.xex`),
+so it still starts if its folder leaves Settings. A picture tile has
+**Opens** too (`opens=`, `none` by default), so a picture can be a
+shortcut.
+
 ### Pages
 
 Home's pages are a grid: columns side by side, as the 360's dashboard had,

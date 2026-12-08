@@ -13084,7 +13084,7 @@ static char g_imageWidgetFiles[UI_HOME_COPIES][128];
 
 // A picture from game:\\Images (or a theme's), as a texture: transparency
 // kept, a PNG's; no bigger than 512 a side. False if it won't read.
-static bool LoadHomePicture(const char *file, D3DTexture **tex, float *outW, float *outH)
+static bool LoadHomePicture(const char *file, D3DTexture **tex, float *outW, float *outH, bool white = false)
 {
     *tex = NULL;
     char path[260];
@@ -13127,6 +13127,10 @@ static bool LoadHomePicture(const char *file, D3DTexture **tex, float *outW, flo
         else if (scaled != NULL)
             free(scaled);
     }
+    // White, its see-through kept: an icon tinted as the built-in ones are.
+    if (white)
+        for (int k = 0; k < w * h; ++k)
+            pixels[k] = (pixels[k] & 0xFF000000UL) | 0x00FFFFFFUL;
     *tex = CreateTextureFromArgb(pixels, w, h);
     free(pixels);
     *outW = (float)w;
@@ -13152,26 +13156,29 @@ static void EnsureImageWidget()
 
 // Picture tiles' pictures, one per tile, read again when the tile names
 // another.
+// An icon tile's picture icon is one too - white, if it's to be tinted.
 struct TilePicture
 {
     char file[128];
+    bool white;
     D3DTexture *tex;
     float w, h;
 };
 static TilePicture g_tilePictures[UI_HOME_TILES_MAX];
 
-static const TilePicture *TilePictureFor(int i, const char *want)
+static const TilePicture *TilePictureFor(int i, const char *want, bool white = false)
 {
     TilePicture &p = g_tilePictures[i];
-    if (strcmp(want, p.file) != 0)
+    if (strcmp(want, p.file) != 0 || white != p.white)
     {
         strncpy(p.file, want, sizeof(p.file) - 1);
         p.file[sizeof(p.file) - 1] = '\0';
+        p.white = white;
         if (p.tex != NULL)
             p.tex->Release();
         p.tex = NULL;
         if (want[0] != '\0')
-            LoadHomePicture(want, &p.tex, &p.w, &p.h);
+            LoadHomePicture(want, &p.tex, &p.w, &p.h, white);
     }
     return p.tex != NULL ? &p : NULL;
 }
@@ -15215,6 +15222,28 @@ struct TileEntranceScope
 // One tile's art and colour. Metro: square corners, flat colour, its name
 // on it always. Series: rounded, a soft sheen, the name under it when
 // focused. The focused one grows a little and is ringed in white.
+// Where an icon tile's icon goes and how big: big in the middle, or small
+// in from a top corner as far as the name is from the foot - about a third
+// of it, as the 360's.
+static void TileIconSpot(const UiHomeTile &tile, float x, float y, float w, float h, float *cx, float *cy,
+                         float *size)
+{
+    const bool metro = tile.look == UI_TILE_LOOK_METRO;
+    const bool corner = tile.iconAt == UI_TILE_ICON_TOP_RIGHT || tile.iconAt == UI_TILE_ICON_TOP_LEFT;
+    const float pad = S(10.0f);
+    *size = (h < w ? h : w) * (corner ? 0.34f : (metro ? 0.36f : 0.4f));
+    *cx = !corner ? x + w * 0.5f
+                  : (tile.iconAt == UI_TILE_ICON_TOP_RIGHT ? x + w - pad - *size * 0.5f : x + pad + *size * 0.5f);
+    *cy = corner ? y + pad + *size * 0.5f : y + h * (metro ? 0.44f : 0.46f);
+}
+
+// A Phosphor icon is drawn with the text, after the quads.
+static bool TileIconIsGlyph(const UiHomeTile &tile)
+{
+    return tile.kind == UI_TILE_KIND_ACTION && tile.icon == UI_TILE_ICON_GLYPH && tile.glyph != 0 &&
+           g_UiFont.HasIconFont();
+}
+
 static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
 {
     const UiHomeTile &tile = HomeLayoutNow().tiles[i];
@@ -15273,18 +15302,23 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         else
             FillRoundGradient(x, y, w, h, r, MixColor(fill, 0xFFFFFFFF, 0.12f), fill, true);
         const int icon = view.tileIcons[i];
-        if (icon >= 0 && tile.iconAt != UI_TILE_ICON_TOP_RIGHT && tile.iconAt != UI_TILE_ICON_TOP_LEFT)
+        float cx, cy, size;
+        TileIconSpot(tile, x, y, w, h, &cx, &cy, &size);
+        // A picture of its own: inside the icon's square, its shape kept.
+        const TilePicture *pic = tile.icon == UI_TILE_ICON_PICTURE
+                                     ? TilePictureFor(i, tile.picture, tile.iconWhite != 0) : NULL;
+        if (pic != NULL && pic->w > 0.0f && pic->h > 0.0f)
         {
-            const float size = (h < w ? h : w) * (metro ? 0.36f : 0.4f);
-            DrawNavIcon(icon, x + w * 0.5f, y + h * (metro ? 0.44f : 0.46f), size, 0xFFFFFFFF);
+            const float dw = pic->w >= pic->h ? size : size * pic->w / pic->h;
+            const float dh = pic->w >= pic->h ? size * pic->h / pic->w : size;
+            const D3DCOLOR tint = WithAlpha(0xFFFFFFFF, ArtFade(pic->tex));
+            DrawQuadUV(pic->tex, cx - dw * 0.5f, cy - dh * 0.5f, dw, dh, 0.0f, 0.0f, 1.0f, 1.0f, tint, 0xFFFFFFFF,
+                       0xFFFFFFFF, true);
         }
+        else if (TileIconIsGlyph(tile))
+            ; // with the text: DrawHomeTileText
         else if (icon >= 0)
-        {
-            // Small, in from the corner as far as the name is from the foot.
-            const float size = (h < w ? h : w) * 0.34f, pad = S(10.0f); // about a third, as the 360's
-            const float cx = tile.iconAt == UI_TILE_ICON_TOP_RIGHT ? x + w - pad - size * 0.5f : x + pad + size * 0.5f;
-            DrawNavIcon(icon, cx, y + pad + size * 0.5f, size, 0xFFFFFFFF);
-        }
+            DrawNavIcon(icon, cx, cy, size, 0xFFFFFFFF);
     }
     else if (game.favourites)
     {
@@ -15441,6 +15475,15 @@ static void DrawHomeTileText(const HomePageView &view, int i, bool focused)
 {
     const UiHomeTile &tile = HomeLayoutNow().tiles[i];
     const HomeTileBox &b = g_homeTileBoxes[i];
+    // A Phosphor icon, where DrawHomeTileQuads leaves room for it.
+    if (TileIconIsGlyph(tile))
+    {
+        const float grow = focused ? 1.06f : 1.0f;
+        const float w = b.w * grow, h = b.h * grow, x = b.x - (w - b.w) * 0.5f, y = b.y - (h - b.h) * 0.5f;
+        float cx, cy, size;
+        TileIconSpot(tile, x, y, w, h, &cx, &cy, &size);
+        g_UiFont.DrawIcon(tile.glyph, cx, cy, size, 0xFFFFFFFF);
+    }
     const char *label = view.tileLabels[i];
     if (label == NULL || label[0] == '\0')
         return;
@@ -17447,6 +17490,122 @@ static void DrawCarouselTuner()
     g_UiFont.End();
 }
 
+// The icon picker: in the panel's place, the group's name with LB RB beside
+// it, the group's icons in a grid that scrolls to the focused one, its name
+// under them, and how to get about at the foot.
+static UiIconPickView g_iconPick;
+
+void UiSetIconPicker(const UiIconPickView &view)
+{
+    g_iconPick = view;
+}
+
+static void DrawIconPicker()
+{
+    if (!g_iconPick.open)
+        return;
+    const UiIconPickView &v = g_iconPick;
+    const float w = S(400.0f), pad = S(18.0f);
+    const float titleH = LineHeight(0.95f) + S(20.0f);
+    const float barH = LineHeight(0.72f) + S(22.0f);
+    const float nameH = LineHeight(0.72f) + S(22.0f);
+    const char *help = "LB and RB: another group. Y: search for one.";
+    const float helpH = TextWrappedLines(help, w - pad * 2.0f, 0.62f, 3) * LineHeight(0.62f) * 1.15f + S(18.0f);
+    const float r = g_M.radius > 0.0f ? R(12.0f) : 0.0f;
+    const float x = v.onLeft ? g_M.safeX : g_M.screenW - g_M.safeX - w;
+    const float py = g_M.safeY;
+    const float h = g_M.screenH - g_M.safeY * 2.0f;
+    const float cols = (float)UI_ICON_PICK_COLS;
+    const float cell = (w - pad * 2.0f) / cols;
+    const float gridTop = py + titleH + barH;
+    const int rowsFit = (int)((h - titleH - barH - nameH - helpH) / cell);
+    const int rows = (v.count + UI_ICON_PICK_COLS - 1) / UI_ICON_PICK_COLS;
+
+    // Scrolled a row at a time, to keep the focused row in view.
+    static int top = 0;
+    const int focusRow = v.focus / UI_ICON_PICK_COLS;
+    if (focusRow < top)
+        top = focusRow;
+    if (focusRow >= top + rowsFit)
+        top = focusRow - rowsFit + 1;
+    if (top > rows - rowsFit)
+        top = rows - rowsFit;
+    if (top < 0)
+        top = 0;
+    const int first = top * UI_ICON_PICK_COLS;
+    const int last = min(v.count, (top + rowsFit) * UI_ICON_PICK_COLS);
+    const float glyph = cell * 0.5f;
+
+    ClearClip();
+    ShadowRound(x, py + S(8.0f), w, h, r, S(30.0f), COL_SHADOW);
+    FillRound(x, py, w, h, r, WithAlpha(COL_SURFACE, 0.97f));
+
+    // The group bar: a band, LB RB at its left.
+    const float barY = py + titleH;
+    FillRound(x + S(8.0f), barY + S(2.0f), w - S(16.0f), barH - S(8.0f), R(6.0f), COL_SURFACE_HI);
+    const float spriteW = DrawButtonSprite(BUTTON_SPRITE_LBRB, x + pad, barY + (barH - S(6.0f)) * 0.5f, 0.8f);
+
+    // The grid: the focused one on a lit square, ringed in the accent.
+    for (int k = first; k < last; ++k)
+    {
+        const int at = k - first;
+        const float cx = x + pad + cell * ((at % UI_ICON_PICK_COLS) + 0.5f);
+        const float cy = gridTop + cell * ((at / UI_ICON_PICK_COLS) + 0.5f);
+        if (k == v.focus)
+        {
+            const float s = cell - S(4.0f);
+            FillRound(cx - s * 0.5f, cy - s * 0.5f, s, s, R(8.0f), COL_GREEN);
+            FillRound(cx - s * 0.5f + S(3.0f), cy - s * 0.5f + S(3.0f), s - S(6.0f), s - S(6.0f), R(6.0f),
+                      COL_SURFACE_HI);
+        }
+        if (!(v.items[k] & UI_ICON_PICK_GLYPH))
+            DrawNavIcon(v.items[k], cx, cy, glyph, k == v.focus ? COL_TEXT : COL_TEXT2);
+    }
+    // A bar down the right when there's more than fits.
+    if (rows > rowsFit && rowsFit > 0)
+    {
+        const float trackH = cell * rowsFit, trackX = x + w - S(8.0f);
+        FillRound(trackX, gridTop, S(3.0f), trackH, S(1.5f), COL_TRACK);
+        const float thumbH = trackH * rowsFit / rows;
+        const float thumbY = gridTop + (trackH - thumbH) * top / (float)(rows - rowsFit);
+        FillRound(trackX, thumbY, S(3.0f), thumbH, S(1.5f), COL_TEXT2);
+    }
+
+    g_UiFont.Begin();
+    TextMid(x + pad, py + titleH * 0.5f + S(2.0f), 0.95f, COL_TEXT, "Icon", 0, 0.0f, true);
+    TextMid(x + pad + spriteW + S(12.0f), barY + (barH - S(6.0f)) * 0.5f, 0.72f, COL_TEXT, v.group != NULL ? v.group : "",
+            ATGFONT_TRUNCATED, w - pad * 2.0f - spriteW - S(80.0f), true);
+    char count[24];
+    _snprintf(count, sizeof(count), "%d of %d", v.groupAt + 1, v.groupCount);
+    count[sizeof(count) - 1] = '\0';
+    TextMid(x + w - pad, barY + (barH - S(6.0f)) * 0.5f, 0.6f, COL_DIM, count, ATGFONT_RIGHT);
+    for (int k = first; k < last; ++k)
+    {
+        if (!(v.items[k] & UI_ICON_PICK_GLYPH))
+            continue;
+        const int at = k - first;
+        const float cx = x + pad + cell * ((at % UI_ICON_PICK_COLS) + 0.5f);
+        const float cy = gridTop + cell * ((at / UI_ICON_PICK_COLS) + 0.5f);
+        g_UiFont.DrawIcon((WCHAR)(v.items[k] & 0xFFFF), cx, cy, glyph, k == v.focus ? COL_TEXT : COL_TEXT2);
+    }
+    if (v.count == 0 && v.empty != NULL)
+        TextMid(x + pad, gridTop + cell * 0.5f, 0.72f, COL_TEXT2, v.empty, ATGFONT_TRUNCATED, w - pad * 2.0f);
+    const float nameY = gridTop + cell * rowsFit + nameH * 0.5f;
+    if (v.count > 0 && v.focusName != NULL)
+    {
+        TextMid(x + pad, nameY, 0.72f, COL_TEXT, v.focusName, ATGFONT_TRUNCATED, w - pad * 2.0f - S(70.0f), true);
+        char where[24];
+        _snprintf(where, sizeof(where), "%d / %d", v.focus + 1, v.count);
+        where[sizeof(where) - 1] = '\0';
+        TextMid(x + w - pad, nameY, 0.6f, COL_DIM, where, ATGFONT_RIGHT);
+    }
+    TextWrapped(x + pad, gridTop + cell * rowsFit + nameH + S(4.0f), 0.62f, COL_DIM, help, w - pad * 2.0f,
+                LineHeight(0.62f) * 1.15f, 3);
+    g_UiFont.SetBold(false);
+    g_UiFont.SetScaleFactors(1.0f, 1.0f);
+    g_UiFont.End();
+}
+
 // Over Home's background, under everything else: the background darkened,
 // and NXE's floor - a curved horizon a little above the middle, a light
 // grey floor under it with a brighter band of sheen low down, and a soft
@@ -17549,6 +17708,7 @@ static bool FocusOnPage(const HomePageView &view, int part, int page, float *top
 static void DrawHomeOverlays()
 {
     DrawCarouselTuner();
+    DrawIconPicker();
     if (g_homeEdit)
         DrawHomeEditControls();
 }

@@ -17,6 +17,11 @@ byte arrays.
                                                        font presets anyone's
                                                        theme can pick, from
                                                        github.com/google/fonts
+  Phosphor          Media/Fonts/Phosphor.ttf           icons for Home's tiles, from
+                                                       @phosphor-icons/web (MIT:
+                                                       Phosphor-LICENSE.txt); the
+                                                       picker's list is
+                                                       make_phosphor_icons.py's
 
 Selawik Regular is not here: it travels as the XEX's "selawk" section (see
 AdditionalSections in XboxTLS2.vcxproj). The others can't, because a fourth
@@ -47,6 +52,7 @@ FONTS = [
     ('kTitilliumBoldTtf', 'TitilliumWeb-SemiBold.ttf', 'Titillium Web SemiBold'),
     ('kChakraPetchTtf', 'ChakraPetch-Regular.ttf', 'Chakra Petch Regular'),
     ('kChakraPetchBoldTtf', 'ChakraPetch-SemiBold.ttf', 'Chakra Petch SemiBold'),
+    ('kPhosphorTtf', 'Phosphor.ttf', 'Phosphor (icons, MIT: Phosphor-LICENSE.txt)'),
 ]
 
 lines = [

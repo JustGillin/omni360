@@ -431,17 +431,45 @@ struct UiHomeTile
     unsigned long titleId;
     int recent;
     int action;            // main.cpp's
-    int icon;              // a NavIconId, or -1 for the action's own
+    int icon;              // a NavIconId, -1 for the action's own, or UI_TILE_ICON_PICTURE
     int iconAt;            // where it is: UI_TILE_ICON_*
+    int iconWhite;         // a picture for its icon: 1 white, as the built-in icons, 0 its own colours
+    unsigned short glyph;  // icon UI_TILE_ICON_GLYPH's: its character in Phosphor, UiText's icon font
     int color;             // a UI_COLOUR_* value: "Theme" is the theme's surface
     char label[40];        // "" for the action's own name
     char picture[128];     // a picture tile's: "Name.png" in game:\\Images, "Theme/Name.png" a theme's
+    char app[256];         // what an "app" action starts: its path, as the Apps page has it
     int nameMode;          // UI_TILE_NAME_*
     bool live;             // a game's: turns between its cover and its wallpaper (or logo)
     int fill;              // its colour's opacity, 0-100%
     int corners;           // how round its corners are, 0-30 as the carousel's
     int page;              // PROOF OF CONCEPT: which screen of Home it's on, 0 the first, 1 the one under it
 };
+
+// tile.icon: its picture (tile.picture) in place of a built-in icon, in the
+// icon's place - the action's own icon if it won't load.
+#define UI_TILE_ICON_PICTURE -2
+// tile.icon: one of Phosphor's (tile.glyph) - the action's own icon if the
+// font won't load.
+#define UI_TILE_ICON_GLYPH -3
+
+// Edit Home's icon picker, in place of a tile's panel while it's open: a
+// group of icons at a time, in a grid, the focused one tried on the tile.
+#define UI_ICON_PICK_COLS 6
+#define UI_ICON_PICK_GLYPH 0x10000 // an item: this | a Phosphor character; else a NavIconId
+struct UiIconPickView
+{
+    bool open;
+    bool onLeft;           // the panel's side, as the tile's panel had it
+    const char *group;     // "Suggested", "Games", "Search: car"
+    int groupAt, groupCount;
+    const int *items;      // UI_ICON_PICK_GLYPH | character, or a NavIconId
+    int count;
+    int focus;
+    const char *focusName; // "Game controller"
+    const char *empty;     // said in the grid when it has nothing
+};
+void UiSetIconPicker(const UiIconPickView &view);
 
 // Where an icon tile's icon is: big in the middle, or small in a top corner
 // with the name at the foot, as the 360's own tiles had it.
