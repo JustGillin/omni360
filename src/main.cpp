@@ -20436,7 +20436,7 @@ static void FillHomeTileViews(HomePageView &view, const Shell &shell, const Libr
                     v.name = ShownName(lib.games[g]);
                 }
             if (v.titleId != 0 && tile.kind == UI_TILE_KIND_RECENT && tile.recent == 0)
-                _snprintf(labels[t], sizeof(labels[t]), Tr(STR_TILE_PLAY_GAME), v.name); // the 360's "Play Halo 4"
+                TrFormat(labels[t], sizeof(labels[t]), STR_TILE_PLAY_GAME, v.name); // the 360's "Play Halo 4"
             else if (v.titleId != 0)
                 _snprintf(labels[t], sizeof(labels[t]), "%s", v.name);
             else
