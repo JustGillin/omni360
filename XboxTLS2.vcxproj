@@ -120,6 +120,12 @@
       <CompileAs>Default</CompileAs>
     </ClCompile>
     <Link>
+      <!-- The main thread's stack: 512 KB. The main loop's frame alone is
+           ~187 KB, and Edit Home's input and redraw each hold a ~30 KB copy
+           of the Home layout on top of it; at the default 256 KB, pressing
+           Start in Edit Home ran off the end (a crash in __chkstk). -->
+      <StackReserveSize>524288</StackReserveSize>
+      <StackCommitSize>524288</StackCommitSize>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <ProgramDatabaseFile>$(OutDir)$(ProjectName).pdb</ProgramDatabaseFile>
       <AdditionalDependencies>xapilibd.lib;d3d9d.lib;d3dx9d.lib;xgraphicsd.lib;xboxkrnl.lib;xnetd.lib;xaudiod2.lib;xactd3.lib;x3daudiod.lib;xmcored.lib;xbdm.lib;vcompd.lib;xavatar2d.lib</AdditionalDependencies>
@@ -141,6 +147,12 @@
       <CallAttributedProfiling>Callcap</CallAttributedProfiling>
     </ClCompile>
     <Link>
+      <!-- The main thread's stack: 512 KB. The main loop's frame alone is
+           ~187 KB, and Edit Home's input and redraw each hold a ~30 KB copy
+           of the Home layout on top of it; at the default 256 KB, pressing
+           Start in Edit Home ran off the end (a crash in __chkstk). -->
+      <StackReserveSize>524288</StackReserveSize>
+      <StackCommitSize>524288</StackCommitSize>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <ProgramDatabaseFile>$(OutDir)$(ProjectName).pdb</ProgramDatabaseFile>
       <AdditionalDependencies>xapilibd.lib;d3d9d.lib;d3dx9d.lib;xgraphicsd.lib;xboxkrnl.lib;xnetd.lib;xaudiod2.lib;xactd3.lib;x3daudiod.lib;xmcored.lib;xbdm.lib;vcompd.lib;xavatar2d.lib</AdditionalDependencies>
@@ -163,6 +175,12 @@
       <CallAttributedProfiling>Callcap</CallAttributedProfiling>
     </ClCompile>
     <Link>
+      <!-- The main thread's stack: 512 KB. The main loop's frame alone is
+           ~187 KB, and Edit Home's input and redraw each hold a ~30 KB copy
+           of the Home layout on top of it; at the default 256 KB, pressing
+           Start in Edit Home ran off the end (a crash in __chkstk). -->
+      <StackReserveSize>524288</StackReserveSize>
+      <StackCommitSize>524288</StackCommitSize>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <EnableCOMDATFolding>false</EnableCOMDATFolding>
       <IgnoreSpecificDefaultLibraries>xapilib.lib</IgnoreSpecificDefaultLibraries>
@@ -189,6 +207,12 @@
       <PreprocessorDefinitions>NDEBUG;_XBOX;PROFILE;FASTCAP</PreprocessorDefinitions>
     </ClCompile>
     <Link>
+      <!-- The main thread's stack: 512 KB. The main loop's frame alone is
+           ~187 KB, and Edit Home's input and redraw each hold a ~30 KB copy
+           of the Home layout on top of it; at the default 256 KB, pressing
+           Start in Edit Home ran off the end (a crash in __chkstk). -->
+      <StackReserveSize>524288</StackReserveSize>
+      <StackCommitSize>524288</StackCommitSize>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <EnableCOMDATFolding>false</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
@@ -216,6 +240,12 @@
       <WholeProgramOptimization>true</WholeProgramOptimization>
     </ClCompile>
     <Link>
+      <!-- The main thread's stack: 512 KB. The main loop's frame alone is
+           ~187 KB, and Edit Home's input and redraw each hold a ~30 KB copy
+           of the Home layout on top of it; at the default 256 KB, pressing
+           Start in Edit Home ran off the end (a crash in __chkstk). -->
+      <StackReserveSize>524288</StackReserveSize>
+      <StackCommitSize>524288</StackCommitSize>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
@@ -302,6 +332,12 @@
       <PreprocessorDefinitions>NDEBUG;_XBOX;LTCG</PreprocessorDefinitions>
     </ClCompile>
     <Link>
+      <!-- The main thread's stack: 512 KB. The main loop's frame alone is
+           ~187 KB, and Edit Home's input and redraw each hold a ~30 KB copy
+           of the Home layout on top of it; at the default 256 KB, pressing
+           Start in Edit Home ran off the end (a crash in __chkstk). -->
+      <StackReserveSize>524288</StackReserveSize>
+      <StackCommitSize>524288</StackCommitSize>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
