@@ -29600,7 +29600,14 @@ int main()
                     acted = !exitRequested;
                 }
                 else if (pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_START | XINPUT_GAMEPAD_Y))
+                {
+                    // A press a tile acted on sounds as a press anywhere else
+                    // does - the System panel has its own.
+                    const bool popupBefore = shell.systemPopup;
                     acted = HomeTileWidgetAction(shell, lib, gamesPath, pressed, home);
+                    if (acted && !(shell.systemPopup && !popupBefore))
+                        PlayUiSound(UI_SOUND_SELECT);
+                }
             }
             else if (shell.homeFocus == HOME_FOCUS_STORAGE)
             {
