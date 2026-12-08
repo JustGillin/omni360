@@ -220,6 +220,16 @@ the tile darkens toward its foot, for the name. Make a background picture the
 tile's shape; over 512 pixels a side, save it as a JPG, as the console won't
 open bigger PNGs.
 
+Every picture row (a picture tile's **Picture**, an icon's picture, a
+**Background picture** and the Image widget's **Image**) works the same
+way. **A** opens a browser of your drives: go to a USB stick or a folder on
+the hard drive and pick a JPG or PNG. Omni360 copies it into its Images
+folder (`/Game/Images` over FTP) and uses it, so the stick can come out
+afterwards. A picture over 2560 pixels a side is shrunk to fit 1024 and saved
+as a PNG. If a picture with that name is already there, the copy is named
+`Name (2).png` and so on. **Left** and **right** step through the pictures
+already in Images, and a theme's.
+
 **Action** can also open one of the Guide's own screens for the signed-in
 profile: **Friends** (`action=friends`), **Messages** (`messages`),
 **Achievements** (`achievements`), **Gamer card** (`gamercard`), **Recent

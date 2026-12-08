@@ -127,6 +127,13 @@ int LaunchBoxBackgroundChoices(unsigned long key, char (*files)[LAUNCHBOX_FILE_N
 unsigned char *LaunchBoxImageBytes(const char *file, unsigned long *outSize);
 unsigned char *PictureFileBytes(const char *path, unsigned long *outSize);
 
+// A picture from anywhere - a USB stick, say - copied into destDir, for
+// Edit Home's pictures: as it is if Home can open it (a JPG or PNG up to
+// 2560 a side), else shrunk to fit 1024 and saved as a PNG, see-through
+// kept. Named as it was, with " (2)" and so on if that's taken. outName is
+// its name in destDir. False if it won't decode or can't be written.
+bool ImportPicture(const char *srcPath, const char *destDir, char *outName, size_t outSize);
+
 // A game's catalog entry, as the game page shows it. Strings are UTF-8 and
 // may be empty.
 struct StoreDetails

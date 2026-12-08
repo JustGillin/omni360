@@ -1571,6 +1571,89 @@ static unsigned long ResizePng(const unsigned char *src, unsigned long srcSize,
     return (!wb.overflow && wb.len > 0) ? wb.len : 0;
 }
 
+// Edit Home's pictures, copied in from a drive: StoreArt.h.
+bool ImportPicture(const char *srcPath, const char *destDir, char *outName, size_t outSize)
+{
+    unsigned long size = 0;
+    unsigned char *bytes = PictureFileBytes(srcPath, &size);
+    if (bytes == NULL)
+        return false;
+    int w = 0, h = 0;
+    unsigned long *pixels = DecodeImageToArgb(bytes, size, &w, &h);
+    bool asIs = pixels != NULL;
+    if (pixels == NULL)
+        pixels = DecodeLargeImageToArgb(bytes, size, &w, &h);
+    if (pixels == NULL)
+    {
+        dprintf("[images] the picture won't decode\n");
+        free(bytes);
+        return false;
+    }
+
+    // Its name: the file's, its extension kept unless it's saved again as
+    // a PNG - short enough for Edit Home's lists.
+    const char *slash = strrchr(srcPath, '\\');
+    const char *file = slash != NULL ? slash + 1 : srcPath;
+    char base[48];
+    const char *dot = strrchr(file, '.');
+    const size_t baseLen = dot != NULL ? (size_t)(dot - file) : strlen(file);
+    _snprintf(base, sizeof(base), "%.*s", (int)(baseLen < sizeof(base) - 1 ? baseLen : sizeof(base) - 1), file);
+    base[sizeof(base) - 1] = '\0';
+    char ext[8];
+    _snprintf(ext, sizeof(ext), "%s", asIs && dot != NULL ? dot : ".png");
+    ext[sizeof(ext) - 1] = '\0';
+
+    CreateDirectoryA(destDir, NULL);
+    char path[300];
+    for (int n = 1; n < 100; ++n)
+    {
+        if (n == 1)
+            _snprintf(outName, outSize, "%s%s", base, ext);
+        else
+            _snprintf(outName, outSize, "%s (%d)%s", base, n, ext);
+        outName[outSize - 1] = '\0';
+        _snprintf(path, sizeof(path), "%s\\%s", destDir, outName);
+        path[sizeof(path) - 1] = '\0';
+        if (GetFileAttributesA(path) == (DWORD)-1)
+            break;
+    }
+
+    bool ok = false;
+    if (asIs)
+        ok = WriteWholeFile(path, bytes, size);
+    else
+    {
+        // Shrunk to fit 1024: Home shows none bigger than 512 a side.
+        const float scale = (float)(w > h ? w : h) > 1024.0f ? 1024.0f / (float)(w > h ? w : h) : 1.0f;
+        const int outW = (int)(w * scale) > 0 ? (int)(w * scale) : 1, outH = (int)(h * scale) > 0 ? (int)(h * scale) : 1;
+        unsigned long *scaled = (unsigned long *)malloc((size_t)outW * outH * sizeof(unsigned long));
+        unsigned char *rgba = (unsigned char *)malloc((size_t)outW * outH * 4);
+        const unsigned long cap = 8UL * 1024 * 1024;
+        unsigned char *png = (unsigned char *)malloc(cap);
+        if (scaled != NULL && rgba != NULL && png != NULL &&
+            ScaleArgb(pixels, w, h, 0.0f, 0.0f, (float)w, (float)h, outW, outH, scaled, true))
+        {
+            for (int i = 0; i < outW * outH; ++i)
+            {
+                rgba[i * 4 + 0] = (unsigned char)(scaled[i] >> 16);
+                rgba[i * 4 + 1] = (unsigned char)(scaled[i] >> 8);
+                rgba[i * 4 + 2] = (unsigned char)(scaled[i]);
+                rgba[i * 4 + 3] = (unsigned char)(scaled[i] >> 24);
+            }
+            PngWriteBuf wb = { png, 0, cap, false };
+            stbi_write_png_to_func(PngWriteCallback, &wb, outW, outH, 4, rgba, outW * 4);
+            ok = !wb.overflow && wb.len > 0 && WriteWholeFile(path, png, wb.len);
+        }
+        free(scaled);
+        free(rgba);
+        free(png);
+    }
+    free(pixels);
+    free(bytes);
+    dprintf("[images] picture %s, %dx%d\n", ok ? (asIs ? "copied" : "shrunk and saved") : "not saved", w, h);
+    return ok;
+}
+
 // OG Xbox icon from MobCat's repo. If the source PNG is larger than capacity,
 // decode and re-encode at 64x64 so it fits in the GOD header slot.
 static bool FetchMobCatIcon(unsigned long titleId, unsigned char *out, unsigned long capacity, unsigned long *outSize)

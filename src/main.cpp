@@ -8776,15 +8776,12 @@ static void FillTileRows(UiTunerRow *rows, const UiHomeTile &tile)
         ArtFileName(tile.bgPicture, bgName, sizeof(bgName));
         TunerText(rows[TILE_R_BG_PICTURE], "Background picture", tile.bgPicture[0] != '\0' ? bgName : "None");
     }
-    rows[TILE_R_BG_PICTURE].help = g_widgetImageCount > 0
-                                       ? "A picture from Omni360's Images folder, or a theme's, filling the tile. "
-                                         "Make it the tile's shape; over 512 pixels a side, a JPG."
-                                       : "Put PNG or JPG pictures in Omni360's Images folder - over FTP, "
-                                         "/Game/Images - to pick them here.";
-    rows[TILE_R_PICTURE].help = g_widgetImageCount > 0
-                                    ? "Pick a picture from Omni360's Images folder, or a theme's."
-                                    : "Put PNG or JPG pictures in Omni360's Images folder - over FTP, /Game/Images - to "
-                                      "pick them here.";
+    rows[TILE_R_BG_PICTURE].help = "Press A to find a picture on a USB stick or the hard drive, or left and right to "
+                                   "step through the ones you've used. It fills the tile, so make it the tile's shape.";
+    rows[TILE_R_PICTURE].opens = true;
+    rows[TILE_R_BG_PICTURE].opens = true;
+    rows[TILE_R_PICTURE].help = "Press A to find a picture on a USB stick or the hard drive, or left and right to "
+                                "step through the ones you've used.";
     TunerButton(rows[TILE_R_LABEL], "Name",
                 tile.label[0] != '\0'            ? tile.label
                 : tile.kind == UI_TILE_KIND_APP || (tile.kind == UI_TILE_KIND_ACTION && tile.action == TILE_GO_APP)
@@ -10244,9 +10241,9 @@ static void PublishEdit()
         static char imageName[160];
         ArtFileName(lay.image[copy], imageName, sizeof(imageName));
         TunerText(rows[n], "Image", lay.image[copy][0] != '\0' ? imageName : "None");
-        rows[n].help = g_widgetImageCount > 0
-                           ? "Pick a picture from Omni360's Images folder, or a theme's."
-                           : "Put PNG or JPG pictures in Omni360's Images folder - over FTP, /Game/Images - to pick them here.";
+        rows[n].opens = true;
+        rows[n].help = "Press A to find a picture on a USB stick or the hard drive, or left and right to step "
+                       "through the ones you've used.";
         extra = 1;
     }
     {
@@ -12797,6 +12794,32 @@ static void EditPanelStep(int step)
     UiSetHomeLayout(lay);
 }
 
+static bool PickCoverPicture(char *out, size_t outSize);
+
+// A on a picture row: a picture from any drive - a USB stick, the hard
+// drive - copied into the Images folder and picked, so nothing has to be
+// put there first. value is the row's ("Name.png"); left as it was if none
+// is picked.
+static bool PickHomePicture(char *value, size_t size)
+{
+    char path[MAX_TEXT_LENGTH];
+    const bool picked = PickCoverPicture(path, sizeof(path));
+    ResyncUiInput();
+    if (!picked)
+        return false;
+    char name[128];
+    if (!ImportPicture(path, IMAGES_DIR, name, sizeof(name)))
+    {
+        ShowShellToast("Couldn't use that picture", "It may not be a JPG or PNG Omni360 can open, or the hard drive "
+                       "may be full.", UI_TOAST_ERROR);
+        return false;
+    }
+    _snprintf(value, size, "%s", name);
+    value[size - 1] = '\0';
+    g_widgetImageCount = ListArtChoices(ART_IMAGES, g_widgetImages, ART_CHOICES_MAX);
+    return true;
+}
+
 // A on a panel's row: a button does its thing, a switch flips. False for a
 // row A means nothing on - it then closes the panel.
 static bool EditPanelPressRow()
@@ -12867,6 +12890,14 @@ static bool EditPanelPressRow()
             return true;
         case TILE_R_ICON:
             OpenIconPicker(t);
+            return true;
+        case TILE_R_PICTURE:
+            if (PickHomePicture(tile.picture, sizeof(tile.picture)))
+                UiSetHomeLayout(lay);
+            return true;
+        case TILE_R_BG_PICTURE:
+            if (PickHomePicture(tile.bgPicture, sizeof(tile.bgPicture)))
+                UiSetHomeLayout(lay);
             return true;
         case TILE_R_GAME:
             PickTileGame(tile);
@@ -13017,6 +13048,13 @@ static bool EditPanelPressRow()
     int list[HOME_OPTION_COUNT];
     const int n = HomeOptionsFor(g_editPanel, list);
     const int pageRow = n + (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_IMAGE ? 1 : 0), resetRow = pageRow + 1;
+    if (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_IMAGE && g_editRow == n)
+    {
+        const int copy = UI_HOME_PART_COPY(g_editPanel);
+        if (PickHomePicture(lay.image[copy], sizeof(lay.image[copy])))
+            UiSetHomeLayout(lay);
+        return true;
+    }
     if (g_editRow == pageRow)
     {
         EditPanelStep(1);
