@@ -433,6 +433,7 @@ enum UiTileKind
     UI_TILE_KIND_PICTURE,    // picture: an image of your own, filling it
     UI_TILE_KIND_APP,        // app: an app, homebrew or emulator, with its art; A starts it
     UI_TILE_KIND_FEATURED,   // the recent'th game featured in the Store, from 0; A opens its Store page
+    UI_TILE_KIND_DISC,       // the disc in the drive: its game's art and name, or the tray's state; Y the tray
     UI_TILE_KIND_COUNT
 };
 // The sizes "N across" a tile had before its width was any number of

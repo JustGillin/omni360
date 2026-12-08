@@ -240,6 +240,14 @@ do, and **A** opens the game's page in the Store. Until the featured list has
 loaded, or if it has fewer games than that, the tile shows the Store's icon
 and **A** opens the Store.
 
+**Disc** (`shows=disc`) shows the disc in the drive. With a game disc in, it
+shows the game's art and name, and **A**, **X** and **START** do what they do
+on the carousel's disc tile. With no game disc, it shows the disc icon and
+what the drive is doing: **No disc**, **Tray open**, **Reading disc...** or
+**Can't read this disc**. **Y** opens or closes the tray, and so does **A**
+when there's no disc in. This is not the same as the **Disc tray** action on
+an icon tile, which only opens and closes the tray.
+
 ### Pages
 
 Home's pages are a grid: columns side by side, as the 360's dashboard had,

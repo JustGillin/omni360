@@ -1503,10 +1503,10 @@ static const char *const kIconWeightNames[UI_ICON_WEIGHT_COUNT] = { "Regular", "
 static const char *const kTileBgKeys[UI_TILE_BG_COUNT] = { "colour", "picture", "games" };
 static const char *const kTileBgNames[UI_TILE_BG_COUNT] = { "Colour", "A picture", "Your games" };
 static const char *const kTileKindKeys[UI_TILE_KIND_COUNT] = { "game", "favourites", "recent", "action", "picture",
-                                                               "app", "featured" };
+                                                               "app", "featured", "disc" };
 static const char *const kTileKindNames[UI_TILE_KIND_COUNT] = { "A game", "Favourites", "Recently played",
                                                                  "Icon and action", "A picture", "An app",
-                                                                 "Featured in the Store" };
+                                                                 "Featured in the Store", "Disc" };
 static const char *const kTileNameKeys[UI_TILE_NAME_COUNT] = { "style", "always", "focused", "never", "under" };
 static const char *const kTileNameNames[UI_TILE_NAME_COUNT] = { "On the tile", "On the tile", "Under it, when focused",
                                                                 "None", "Under it" };
@@ -8451,14 +8451,14 @@ static int TileRowsShown(int *rows)
             !(tile.kind == UI_TILE_KIND_ACTION && tile.icon == UI_TILE_ICON_PICTURE))
             continue;
         if (r == TILE_R_LIVE && tile.kind != UI_TILE_KIND_GAME && tile.kind != UI_TILE_KIND_RECENT &&
-            tile.kind != UI_TILE_KIND_FEATURED)
+            tile.kind != UI_TILE_KIND_FEATURED && tile.kind != UI_TILE_KIND_DISC)
             continue;
         if (r == TILE_R_BG && tile.kind != UI_TILE_KIND_ACTION)
             continue;
         if (r == TILE_R_BG_PICTURE && (tile.kind != UI_TILE_KIND_ACTION || tile.bg != UI_TILE_BG_PICTURE))
             continue;
         if (r == TILE_R_BLUR && tile.kind != UI_TILE_KIND_GAME && tile.kind != UI_TILE_KIND_RECENT &&
-            tile.kind != UI_TILE_KIND_APP && tile.kind != UI_TILE_KIND_FEATURED)
+            tile.kind != UI_TILE_KIND_APP && tile.kind != UI_TILE_KIND_FEATURED && tile.kind != UI_TILE_KIND_DISC)
             continue;
         rows[n++] = r;
     }
@@ -8691,7 +8691,7 @@ static void FillTileRows(UiTunerRow *rows, const UiHomeTile &tile)
     TunerText(rows[TILE_R_SHOWS], "Type", kTileKindNames[tile.kind]);
     rows[TILE_R_SHOWS].section = "Tile";
     rows[TILE_R_SHOWS].help = "A game, your favourites, a game you played lately, an icon that opens something, "
-                              "a picture, an app of yours, or a game featured in the Store.";
+                              "a picture, an app of yours, a game featured in the Store, or the disc in the drive.";
     TunerButton(rows[TILE_R_GAME], "Game", TileGameName(tile.titleId));
     rows[TILE_R_GAME].opens = true;
     rows[TILE_R_GAME].help = "Press A to pick from your games, or left and right to step through them.";
@@ -21224,6 +21224,31 @@ static void FillHomeTileViews(HomePageView &view, const Shell &shell, const Libr
                 view.tileIcons[t] = UI_NAVICON_LIBRARY;
             }
         }
+        else if (tile.kind == UI_TILE_KIND_DISC)
+        {
+            // The disc in the drive, as the carousel's first tile has it: a
+            // game disc's art and name; else the disc icon and what the
+            // drive's doing.
+            const char *text = NULL;
+            if (shell.hasDisc)
+            {
+                v.disc = true;
+                v.titleId = shell.disc.state == DISC_READY ? DiscArtTitleId(shell.disc) : 0;
+                v.name = shell.discName;
+            }
+            switch (shell.disc.state)
+            {
+            case DISC_READY:
+                text = shell.discName != NULL && shell.discName[0] != '\0' ? shell.discName : Tr(STR_DISC_DRIVE);
+                break;
+            case DISC_READING: text = Tr(STR_WIDGET_READING_DISC); break;
+            case DISC_UNREADABLE: text = Tr(STR_WIDGET_DISC_UNREADABLE); break;
+            default: text = Tr(DiscTrayOpen() ? STR_WIDGET_TRAY_OPEN : STR_WIDGET_NO_DISC); break;
+            }
+            _snprintf(labels[t], sizeof(labels[t]), "%s", tile.label[0] != '\0' && v.titleId == 0 ? tile.label : text);
+            if (v.titleId == 0)
+                view.tileIcons[t] = UI_NAVICON_DISC;
+        }
         else if (tile.kind == UI_TILE_KIND_FEATURED)
         {
             // The Store's featured game in that place, by its Store art
@@ -24303,6 +24328,22 @@ static bool HomeTileWidgetAction(Shell &shell, const Library &lib, const char *g
         EnterPage(shell, SHELL_PAGE_FAVOURITES, false);
         return true;
     }
+    if (tile.kind == UI_TILE_KIND_DISC)
+    {
+        // Y the tray, out or in; A, X and START what the carousel's disc
+        // tile does - or, with no disc in, A the tray too.
+        if ((pressed & XINPUT_GAMEPAD_Y) || (!shell.hasDisc && (pressed & XINPUT_GAMEPAD_A)))
+        {
+            ToggleDiscTray();
+            return true;
+        }
+        if (!shell.hasDisc)
+            return false;
+        shell.homeReturnTile = t;
+        return HomeTileAction(shell, lib, gamesPath, pressed, home.tiles[t]);
+    }
+    if (pressed & XINPUT_GAMEPAD_Y)
+        return false; // only a Disc tile's
     if (tile.kind == UI_TILE_KIND_FEATURED)
     {
         // Its page in the Store - or the Store's front page, until the
@@ -29445,7 +29486,7 @@ int main()
                     exitRequested = ExitMenu();
                     acted = !exitRequested;
                 }
-                else if (pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_START))
+                else if (pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_START | XINPUT_GAMEPAD_Y))
                     acted = HomeTileWidgetAction(shell, lib, gamesPath, pressed, home);
             }
             else if (shell.homeFocus == HOME_FOCUS_STORAGE)
@@ -30835,7 +30876,14 @@ int main()
                 const int t = shell.homeTile >= 0 && shell.homeTile < UI_HOME_TILES_MAX ? shell.homeTile : 0;
                 const bool game = (tileLay.tiles[t].kind == UI_TILE_KIND_GAME || tileLay.tiles[t].kind == UI_TILE_KIND_RECENT) &&
                                   view.tiles[t].titleId != 0;
-                if (game)
+                if (tileLay.tiles[t].kind == UI_TILE_KIND_DISC)
+                {
+                    if (shell.hasDisc)
+                        hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_PLAY));
+                    hintCount = AddHint(hints, hintCount, UI_BUTTON_Y,
+                                        TrW(DiscTrayOpen() ? STR_CLOSE_TRAY : STR_OPEN_TRAY));
+                }
+                else if (game)
                 {
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_PLAY));
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_VIEW_GAME), TrW(STR_VIEW));

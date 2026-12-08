@@ -15585,7 +15585,7 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         }
         if (!drawn && tile.blurArt && cover != NULL && (tile.kind == UI_TILE_KIND_GAME ||
                                                         tile.kind == UI_TILE_KIND_RECENT || tile.kind == UI_TILE_KIND_APP ||
-                                                        tile.kind == UI_TILE_KIND_FEATURED))
+                                                        tile.kind == UI_TILE_KIND_FEATURED || tile.kind == UI_TILE_KIND_DISC))
         {
             // Blurred art: the cover over a blurred copy of itself.
             if (ArtFade(cover) < 1.0f)
@@ -15614,7 +15614,8 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
     // logo over a wide one's wallpaper - eased in and out, each tile on a
     // beat of its own so they don't all turn at once.
     if (tile.live &&
-        (tile.kind == UI_TILE_KIND_GAME || tile.kind == UI_TILE_KIND_RECENT || tile.kind == UI_TILE_KIND_FEATURED) &&
+        (tile.kind == UI_TILE_KIND_GAME || tile.kind == UI_TILE_KIND_RECENT || tile.kind == UI_TILE_KIND_FEATURED ||
+         tile.kind == UI_TILE_KIND_DISC) &&
         game.titleId != 0 &&
         !game.favourites && !game.app)
     {
