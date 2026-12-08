@@ -691,6 +691,10 @@ static void ReadArtFile(const char *key, const char *const *words, char *out, si
     out[size - 1] = '\0';
 }
 
+// Home's tiles' entrance, as settings.txt and Edit Home spell it.
+static const char *const kTileEntranceKeys[UI_TILE_ENTRANCE_COUNT] = { "off", "fade", "rise" };
+static const char *const kTileEntranceNames[UI_TILE_ENTRANCE_COUNT] = { "Off", "Fade in", "Fade in and rise" };
+
 static void ReadCarouselChoice(const char *key, const char *const *names, int count, int *value)
 {
     char text[32];
@@ -2263,6 +2267,11 @@ static void ApplyHomeLayout()
         lay.pageScroll = _stricmp(text, "needed") == 0 ? 1 : 0;
         GetSettingsShort("home-page-peek: ", text, sizeof(text)); // percent of the screen
         lay.pagePeek = atoi(text) < 0 ? 0 : (atoi(text) > 30 ? 30 : atoi(text));
+        lay.tileEntrance = UI_TILE_ENTRANCE_OFF;
+        ReadCarouselChoice("home-tiles-entrance: ", kTileEntranceKeys, UI_TILE_ENTRANCE_COUNT, &lay.tileEntrance);
+        GetSettingsShort("home-tiles-delay: ", text, sizeof(text)); // ms between tiles
+        lay.tileDelay = text[0] == '\0' ? 60 : atoi(text);
+        lay.tileDelay = lay.tileDelay < 0 ? 0 : (lay.tileDelay > UI_TILE_DELAY_MAX ? UI_TILE_DELAY_MAX : lay.tileDelay);
     }
     for (int p = 0; p < UI_HOME_PAGES_MAX; ++p)
     {
@@ -7662,6 +7671,10 @@ static void SaveTuner()
         _snprintf(peek, sizeof(peek), "%d", lay.pagePeek);
         peek[sizeof(peek) - 1] = '\0';
         ok = SetSettingsValue("home-page-peek: ", peek) && ok;
+        ok = SetSettingsValue("home-tiles-entrance: ", kTileEntranceKeys[lay.tileEntrance]) && ok;
+        _snprintf(peek, sizeof(peek), "%d", lay.tileDelay);
+        peek[sizeof(peek) - 1] = '\0';
+        ok = SetSettingsValue("home-tiles-delay: ", peek) && ok;
     }
     for (int p = 0; p < UI_HOME_PAGES_MAX; ++p)
     {
@@ -7903,6 +7916,8 @@ enum EditScreenRow
     EDIT_S_PAGES,    // Home's pages: A opens the page map
     EDIT_S_PAGE_SCROLL, // up and down: a whole page, or as far as needed
     EDIT_S_PAGE_PEEK,   // how much of the next pages shows at the edges
+    EDIT_S_TILE_ENTRANCE, // how the tiles come in as Home appears
+    EDIT_S_TILE_DELAY,    // and how far apart
     EDIT_S_BACKGROUND, // the game's art, the theme's, or a wallpaper
     EDIT_S_WALLPAPER, // the wallpaper picked: A picks another
     EDIT_S_DIM,       // the background darkened
@@ -8001,6 +8016,8 @@ static bool ScreenRowShown(int row)
     }
     if (row == EDIT_S_FLOOR_HEIGHT || row == EDIT_S_FLOOR_COLOUR)
         return lay.floor != 0;
+    if (row == EDIT_S_TILE_DELAY)
+        return lay.tileEntrance != UI_TILE_ENTRANCE_OFF;
     if (row >= EDIT_S_PART_STYLE && row <= EDIT_S_PART_SPEED)
         return lay.fxParticles;
     if (row == EDIT_S_SOLID)
@@ -9356,6 +9373,14 @@ static void PublishEdit()
                                           "Leave room at the page's edges, or the next page's widgets cover yours.";
             rows[EDIT_S_PAGES].help = "Add, remove and go to Home's pages: side by side, as the 360's dashboard, "
                                       "and down under each other, as the Xbox Series's.";
+            TunerText(rows[EDIT_S_TILE_ENTRANCE], "Tile entrance", kTileEntranceNames[lay.tileEntrance]);
+            rows[EDIT_S_TILE_ENTRANCE].section = "Tiles";
+            rows[EDIT_S_TILE_ENTRANCE].help = "How the tiles come in when Omni360 starts and when you come back to "
+                                              "Home: one after another, left to right and top to bottom.";
+            TunerNumber(rows[EDIT_S_TILE_DELAY], "Delay between tiles", (float)lay.tileDelay, " ms", 0.0f,
+                        (float)UI_TILE_DELAY_MAX);
+            rows[EDIT_S_TILE_DELAY].help = "How long each tile waits after the one before it. 0 brings them all "
+                                           "in together.";
         }
         static const StringId kModeNames[UI_HOME_BG_COUNT] = { STR_HOME_BG_GAME, STR_HOME_BG_SOLID,
                                                                STR_HOME_BG_GRADIENT, STR_HOME_BG_CUSTOM };
@@ -11857,6 +11882,13 @@ static void EditPanelStep(int step)
             lay.floor = lay.floor ? 0 : 1;
         else if (srow == EDIT_S_PAGE_SCROLL)
             lay.pageScroll = lay.pageScroll == 1 ? 0 : 1;
+        else if (srow == EDIT_S_TILE_ENTRANCE)
+            StepChoice(&lay.tileEntrance, step, UI_TILE_ENTRANCE_COUNT);
+        else if (srow == EDIT_S_TILE_DELAY)
+        {
+            const int delay = lay.tileDelay + (step > 0 ? 10 : -10);
+            lay.tileDelay = delay < 0 ? 0 : (delay > UI_TILE_DELAY_MAX ? UI_TILE_DELAY_MAX : delay);
+        }
         else if (srow == EDIT_S_PAGE_PEEK)
         {
             const int peek = lay.pagePeek + (step > 0 ? 5 : -5);
@@ -12222,7 +12254,7 @@ static bool EditPanelPressRow()
             return true;
         }
         if (srow < UI_HOME_KINDS || srow == EDIT_S_CAROUSEL || srow == EDIT_S_FX_ROLL || srow == EDIT_S_FX_STAGE ||
-            srow == EDIT_S_FLOOR || srow == EDIT_S_PAGE_SCROLL ||
+            srow == EDIT_S_FLOOR || srow == EDIT_S_PAGE_SCROLL || srow == EDIT_S_TILE_ENTRANCE ||
             srow == EDIT_S_FX_GLOW ||
             srow == EDIT_S_FX_PARTICLES)
         {
@@ -19993,6 +20025,10 @@ static void UpdateGamerPicture(bool signedIn, DWORD user)
     if (xuid == shown)
         return;
     shown = xuid;
+    // Another profile, even at the same index: its avatar afresh.
+    UiSetAvatarUser(-1);
+    if (xuid != INVALID_XUID)
+        UiSetAvatarUser((int)user);
 
     if (xuid == INVALID_XUID)
     {
@@ -28763,16 +28799,11 @@ int main()
                 const WORD next = down ? XINPUT_GAMEPAD_DPAD_DOWN : XINPUT_GAMEPAD_DPAD_RIGHT;
                 const bool off = input.nav != 0 && input.nav != prev && input.nav != next;
 
-                // Off their sides - and off the row's ends, when it has them -
-                // to whatever's nearest.
-                // With the pages side by side, a row's ends lead on to the
-                // page that way, when there is one, rather than round again.
-                const bool endsLeadOn = wrap && !down && HomeColumnsNow() > 1 &&
-                                        ((input.nav == prev && shell.homeSelected == 0) ||
-                                         (input.nav == next && shell.homeSelected + 1 >= home.recentCount));
-                if (endsLeadOn && MoveHomeFocus(shell, home, input.nav))
-                    ;
-                else if ((off || (!wrap && input.nav == prev && shell.homeSelected == 0) ||
+                // Off their sides - and off the row's ends, when it stops at
+                // them - to whatever's nearest: the page beside it, with the
+                // pages side by side. An endless one goes round again; LB and
+                // RB go between the pages from anywhere.
+                if ((off || (!wrap && input.nav == prev && shell.homeSelected == 0) ||
                      (!wrap && input.nav == next && shell.homeSelected + 1 >= home.recentCount)) &&
                     MoveHomeFocus(shell, home, input.nav))
                     ;

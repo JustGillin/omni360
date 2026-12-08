@@ -436,6 +436,16 @@ struct UiHomeTile
     int page;              // PROOF OF CONCEPT: which screen of Home it's on, 0 the first, 1 the one under it
 };
 
+// How Home's tiles come in.
+enum UiTileEntrance
+{
+    UI_TILE_ENTRANCE_OFF,  // there already
+    UI_TILE_ENTRANCE_FADE, // fading in where they are
+    UI_TILE_ENTRANCE_RISE, // fading in as they rise into place
+    UI_TILE_ENTRANCE_COUNT
+};
+#define UI_TILE_DELAY_MAX 300 // ms between one tile and the next
+
 // Where a tile's name goes.
 enum UiTileName
 {
@@ -576,6 +586,12 @@ struct UiHomeLayout
     // How much of the pages beside and under this one shows at its edges, in
     // percent of the screen: 0 none. "home-page-peek: 10".
     int pagePeek;
+    // How the tiles come in, as Home appears - Omni360 starting, or coming
+    // back from another page: UI_TILE_ENTRANCE_*, one after another in
+    // reading order, tileDelay milliseconds apart. "home-tiles-entrance:
+    // rise", "home-tiles-delay: 60".
+    int tileEntrance;
+    int tileDelay;
     // Each page's own name, "Games" say - "home-page-name-2a: Games"; "" for
     // none, when it goes by its number.
     char pageNames[UI_HOME_PAGES_MAX][24];
@@ -1228,6 +1244,8 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount);
 // The signed-in profile's picture for Home, as 0xAARRGGBB pixels, row after
 // row - or NULL to clear it. Copied into a texture; the caller keeps pixels.
 void SetGamerPicture(const unsigned long *pixels, unsigned long w, unsigned long h);
+// The profile whose avatar Home shows (Avatar.h): a user index, -1 nobody.
+void UiSetAvatarUser(int user);
 
 // UTF-8 to UTF-16, as the UI draws text - for the on-screen keyboard's
 // default text, which is wide.

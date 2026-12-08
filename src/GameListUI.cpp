@@ -51,6 +51,7 @@ animation is viable.
 #include "PcHelper.h"     // the "your PC is helping" icon by the clock
 #include "Wallpapers.h"   // Home's wallpaper from xbox.com, and the picker's previews
 #include "zlib/zlib.h"     // crc32 and adler32, for the PNG a theme's preview is saved as
+#include "Avatar.h"        // the profile's avatar, drawn by the system's renderer
 
 #include <stdio.h>
 #include <string.h>
@@ -4430,8 +4431,16 @@ bool InitGameListUI()
         SetShellSidebar(empty);
     }
 
+    // Optional: without it, there's no avatar.
+    AvatarStart(g_pd3dDevice);
+
     g_Initialized = true;
     return true;
+}
+
+void UiSetAvatarUser(int user)
+{
+    AvatarSetUser(user);
 }
 
 static void ReleaseWordPieces(); // the startup screen's, below
@@ -4447,6 +4456,7 @@ void ShutdownGameListUI()
     ReleaseIndieTile();
     ReleaseWordPieces();
     SetGamerPicture(NULL, 0, 0);
+    AvatarStop();
 
     g_UiFont.Destroy(); // tears XUI down with it
 
@@ -15013,6 +15023,78 @@ static D3DCOLOR TileColor(int color)
     return (D3DCOLOR)UiColourResolve(color, COL_SURFACE);
 }
 
+// The tiles' entrance (UiHomeLayout's tileEntrance): each fades in - and
+// rises into place, with Rise - TILE_ENTRANCE_MS long, after the ones
+// before it in reading order, tileDelay apart. It starts as Home comes in as
+// a page (BeginPageFrame: Omni360 starting, or back from another page - not
+// a dialog closing over it), and waits while the startup mark fades out.
+// Edit Home shows them where they are.
+#define TILE_ENTRANCE_MS   420.0
+#define TILE_ENTRANCE_RISE 28.0f // how far below its place a tile starts, at 720p
+static double g_tilesEnterAt = -1.0e9;
+static double g_tilesPageAt = -1.0e9; // the g_pageShownAt it started from
+
+static void StartTileEntrance()
+{
+    if (g_pageShownAt != g_tilesPageAt)
+    {
+        g_tilesPageAt = g_pageShownAt;
+        g_tilesEnterAt = g_pageShownAt;
+    }
+    if (g_startupFading)
+        g_tilesEnterAt = g_frameAt;
+}
+
+// How far into its entrance tile i is: 0 not yet, 1 in place - eased out.
+static float TileEntranceT(int i)
+{
+    const UiHomeLayout &lay = HomeLayoutNow();
+    if (lay.tileEntrance == UI_TILE_ENTRANCE_OFF || g_homeEdit)
+        return 1.0f;
+    // Its place in reading order among its own page's tiles: those higher
+    // up, and those level with it further left. Each page starts from its
+    // first tile, so one's tiles never hold up another's.
+    const HomeTileBox &me = g_homeTileBoxes[i];
+    const int page = HomeTilePage(lay.tiles[i]);
+    int rank = 0;
+    for (int k = 0; k < UI_HOME_TILES_MAX; ++k)
+    {
+        const HomeTileBox &o = g_homeTileBoxes[k];
+        if (k == i || !o.shown || HomeTilePage(lay.tiles[k]) != page)
+            continue;
+        if (o.y < me.y - 0.5f || (fabsf(o.y - me.y) <= 0.5f && (o.x < me.x || (o.x == me.x && k < i))))
+            ++rank;
+    }
+    const double t = (g_frameAt - g_tilesEnterAt - rank * (double)lay.tileDelay) / TILE_ENTRANCE_MS;
+    if (t <= 0.0)
+        return 0.0f;
+    if (t >= 1.0)
+        return 1.0f;
+    const float u = 1.0f - (float)t;
+    return 1.0f - u * u * u;
+}
+
+// While a tile's drawn: faded, and lowered, as far into its entrance as it is.
+struct TileEntranceScope
+{
+    HomeTileBox &box;
+    float y, fade;
+    explicit TileEntranceScope(int i) : box(g_homeTileBoxes[i]), y(g_homeTileBoxes[i].y), fade(g_drawFade)
+    {
+        const float t = TileEntranceT(i);
+        if (t >= 1.0f)
+            return;
+        if (HomeLayoutNow().tileEntrance == UI_TILE_ENTRANCE_RISE)
+            box.y += S(TILE_ENTRANCE_RISE) * (1.0f - t);
+        SetDrawFade(fade * t);
+    }
+    ~TileEntranceScope()
+    {
+        box.y = y;
+        SetDrawFade(fade);
+    }
+};
+
 // One tile's art and colour. Metro: square corners, flat colour, its name
 // on it always. Series: rounded, a soft sheen, the name under it when
 // focused. The focused one grows a little and is ringed in white.
@@ -17593,6 +17675,11 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     if (g_tileStyle == UI_TILE_BOX)
         BakeSpineLabels(view);
 
+    // TEST (Avatar.h): the profile's avatar, drawn before the frame too.
+    g_pd3dDevice->Resume();
+    D3DTexture *avatar = AvatarRender();
+    g_pd3dDevice->Suspend();
+
     BeginPageFrame();
     const bool showToast = ToastVisibleThisFrame();
 
@@ -17810,13 +17897,28 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     if (exploded)
         KeepHomeParts(HOME_PARTS_PAGED);
     DrawHomeWidgetQuads(view, L, nav, navCount, navFocused, navFocus, plainLight, showToast);
-    // The tiles, the focused one last so it's over its neighbours.
+    // The tiles, the focused one last so it's over its neighbours - each as
+    // far into its entrance as it is.
+    StartTileEntrance();
     for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
         if (g_homeTileBoxes[t].shown && (t != view.tileFocus || g_homeEdit))
+        {
+            TileEntranceScope entering(t);
             DrawHomeTileQuads(view, t, false);
+        }
     if (view.tileFocus >= 0 && view.tileFocus < UI_HOME_TILES_MAX && g_homeTileBoxes[view.tileFocus].shown &&
         !g_homeEdit)
+    {
+        TileEntranceScope entering(view.tileFocus);
         DrawHomeTileQuads(view, view.tileFocus, true);
+    }
+    // TEST (Avatar.h): the avatar standing in the bottom right corner.
+    if (avatar != NULL && !exploded)
+    {
+        const float h = g_M.screenH * 0.5f, w = h * (float)AVATAR_TEX_W / (float)AVATAR_TEX_H;
+        ClearClip();
+        DrawQuad(avatar, g_M.screenW - w - S(30.0f), g_M.screenH - h - S(40.0f), w, h, 0xFFFFFFFF);
+    }
     if (exploded)
     {
         UseHomeCamera(false);
@@ -17842,7 +17944,10 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     DrawHomeWidgetText(view, L, nav, navCount, navFocused, navFocus, plainLight, showToast);
     for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
         if (g_homeTileBoxes[t].shown)
+        {
+            TileEntranceScope entering(t);
             DrawHomeTileText(view, t, t == view.tileFocus && !g_homeEdit);
+        }
 
     // The focused tile's name, on its band - and in Wide, every tile's.
     if (!rowHidden && view.recentCount > 0 && carouselOnScreen)

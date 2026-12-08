@@ -204,10 +204,10 @@ left empty, it goes by its number again. A name is
 
 On Home, Right and Left go to the next column (to the page in the same
 row, or its last if it's shorter), and Down and Up go down and up a
-column, once there's nothing more that way on the page you're on. The
-carousel's last and first games lead on to the column beside it instead of
-going round again. LB and RB go to the column before and after from
-anywhere on Home. A page with nothing on it yet is still somewhere to
+column, once there's nothing more that way on the page you're on. A
+carousel set to **Ends: Stop** leads on from its first and last games to
+the column beside it; an **Endless** one goes round again. LB and RB go to
+the column before and after from anywhere on Home. A page with nothing on it yet is still somewhere to
 go: it says so, and **A** there opens Edit Home on it at **Add a widget**.
 
 **Screen > Page scrolling** (`home-page-scroll:`) is how far Home goes
@@ -225,6 +225,15 @@ closer, so their edges show at the sides and bottom, as the 360's
 dashboard shows the next column's tiles. Leave room at a page's edges:
 with a big peek, the next page's widgets can cover your own. The page map
 shows pages apart as always.
+
+**Screen > Tile entrance** (`home-tiles-entrance:` `off`, `fade` or
+`rise`) brings the tiles in when Omni360 starts and when you come back to
+Home from another page: **Fade in**, or **Fade in and rise**, coming up
+into place as they appear. They come one after another, left to right and
+top to bottom; **Delay between tiles** (`home-tiles-delay:`, 0 to 300
+milliseconds, 60 unless set) is how long each waits after the one before
+it, 0 bringing them all in at once. Closing a dialog over Home doesn't
+play it again, and Edit Home shows the tiles where they are.
 
 Home holds up to 48 tiles across all its pages.
 

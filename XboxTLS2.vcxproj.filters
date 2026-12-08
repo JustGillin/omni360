@@ -208,6 +208,9 @@
     <ClCompile Include="src\CoverArt.cpp">
       <Filter>Source Files\Library</Filter>
     </ClCompile>
+    <ClCompile Include="src\Avatar.cpp">
+      <Filter>Source Files\Interface</Filter>
+    </ClCompile>
     <ClCompile Include="src\ImageDecode.cpp">
       <Filter>Source Files\Interface</Filter>
     </ClCompile>
@@ -1286,6 +1289,9 @@
     </ClInclude>
     <ClInclude Include="src\CoverArt.h">
       <Filter>Source Files\Library</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Avatar.h">
+      <Filter>Source Files\Interface</Filter>
     </ClInclude>
     <ClInclude Include="src\ImageDecode.h">
       <Filter>Source Files\Interface</Filter>
