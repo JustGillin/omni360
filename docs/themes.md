@@ -75,6 +75,19 @@ keep them short). Only the files you include are used:
 | `error.wav` | a notice that something went wrong | `toast.wav` |
 | `startup.wav` | Omni360 has started | nothing |
 
+You don't have to copy a set over FTP. In **Edit Home → Screen → Style →
+Sounds**, press **A** and go to the folder on a USB stick or the hard drive.
+Omni360 copies the WAVs it plays from that folder into
+`Sounds\<folder name>` and switches to the set, so the stick can come out
+afterwards. If that name is taken, the copy gets ` (2)` and so on. **Left**
+and **right** step through the sets you have.
+
+Fonts and button art work the same way. **A** on **Font** finds a `.ttf`
+on any drive and copies it into `Fonts\`, with its bold (`Name-Bold.ttf`)
+if it's beside it. **A** on **Controller buttons** finds a PNG and copies it
+into `Buttons\`. If a file by that name is already there, Omni360 uses that
+one as it is.
+
 ## theme.txt
 
 Plain text, one `key: value` per line. Lines starting with `#` are comments.

@@ -10225,8 +10225,9 @@ static void PublishEdit()
         ArtFileName(lay.buttonsFile, artName, sizeof(artName));
         TunerText(rows[EDIT_S_BUTTONS], "Controller buttons", lay.buttonsFile[0] != '\0' ? artName : kArtButtons[lay.buttons]);
         rows[EDIT_S_BUTTONS].section = "Style";
-        rows[EDIT_S_BUTTONS].help = "How the controller's buttons look. Custom is set up below; "
-                                    "PNGs go in /Game/Buttons.";
+        rows[EDIT_S_BUTTONS].opens = true;
+        rows[EDIT_S_BUTTONS].help = "How the controller's buttons look. Custom is set up below. Press A to add your own "
+                                    "button art: a 256x256 PNG laid out like the built-in buttons, from a USB stick.";
         {
             const UiButtonDesign &d = lay.buttonDesign;
             TunerText(rows[EDIT_S_BTN_SHAPE], "Button shape", kBtnShapeNames[d.shape]);
@@ -10254,8 +10255,10 @@ static void PublishEdit()
         }
         ArtFileName(lay.soundsFolder, artName, sizeof(artName));
         TunerText(rows[EDIT_S_SOUNDS], "Sounds", lay.soundsFolder[0] != '\0' ? artName : kArtSounds[lay.sounds]);
-        rows[EDIT_S_SOUNDS].help = "The sounds as you move and pick things. Add your own: a folder in "
-                                   "/Game/Sounds with move.wav, select.wav and back.wav.";
+        rows[EDIT_S_SOUNDS].opens = true;
+        rows[EDIT_S_SOUNDS].help = "The sounds as you move and pick things. Press A to add your own: a folder on a "
+                                   "USB stick with move.wav, select.wav, back.wav and the like. Left and right step "
+                                   "through the sets you have.";
         TunerNumber(rows[EDIT_S_SOUND_VOLUME], "Sound volume", lay.soundVolume, "%", 0.0f, 100.0f);
         rows[EDIT_S_SOUND_VOLUME].help = "How loud the sounds are. Each step plays one, to hear it. Saved with a theme, "
                                          "so a theme's own sounds can come at the right level.";
@@ -10266,8 +10269,9 @@ static void PublishEdit()
             TunerText(rows[EDIT_S_ICON_WEIGHT], "Icons", kIconWeightNames[lay.iconWeight]);
             rows[EDIT_S_ICON_WEIGHT].help = "Every icon in the app - the page buttons, the sidebar, the tiles - in "
                                             "light lines, regular ones, bold ones, or filled in.";
-            rows[EDIT_S_FONT].help = "The font everywhere in the app. Add your own: put .ttf files in "
-                                     "Omni360's Fonts folder - over FTP, /Game/Fonts.";
+            rows[EDIT_S_FONT].opens = true;
+            rows[EDIT_S_FONT].help = "The font everywhere in the app. Press A to add your own: a .ttf from a USB stick. "
+                                     "A bold one beside it (Name-Bold.ttf) comes too.";
         }
         {
             // Colours: yours, or as they'd start from the theme's.
@@ -12968,6 +12972,8 @@ static void EditPanelStep(int step)
 }
 
 static bool PickCoverPicture(char *out, size_t outSize);
+static bool PickFontFile();
+static bool PickButtonsFile(char *value, size_t size);
 
 // A on a picture row: a picture from any drive - a USB stick, the hard
 // drive - copied into the Images folder and picked, so nothing has to be
@@ -12990,6 +12996,94 @@ static bool PickHomePicture(char *value, size_t size)
     _snprintf(value, size, "%s", name);
     value[size - 1] = '\0';
     g_widgetImageCount = ListArtChoices(ART_IMAGES, g_widgetImages, ART_CHOICES_MAX);
+    return true;
+}
+
+// A on Sounds: a folder of sounds from any drive - a USB stick, the hard
+// drive - its WAVs that Omni360 plays (docs/themes.md lists them) copied
+// into game:\Sounds\<its name> and used, so nothing has to be put there
+// first. value is the row's folder name; left as it was if none is picked.
+static bool PickSoundSet(char *value, size_t size)
+{
+    static const char *const kSoundFiles[] = { "move.wav",  "select.wav", "back.wav",  "page.wav",
+                                               "open.wav",  "toast.wav",  "error.wav", "startup.wav" };
+    static char lastFolder[MAX_TEXT_LENGTH] = "";
+    char folder[MAX_TEXT_LENGTH];
+    const FolderPickResult result = PickFolder("Pick a folder of sounds", lastFolder[0] != '\0' ? lastFolder : NULL,
+                                               STR_CHOOSE_A_DRIVE, folder, sizeof(folder));
+    ResyncUiInput();
+    if (result == FOLDER_CANCELLED)
+        return false;
+    size_t len = strlen(folder);
+    while (len > 0 && folder[len - 1] == '\\')
+        folder[--len] = '\0';
+    _snprintf(lastFolder, sizeof(lastFolder), "%s", folder);
+    lastFolder[sizeof(lastFolder) - 1] = '\0';
+
+    // Which of its files are sounds Omni360 plays.
+    const int kinds = (int)(sizeof(kSoundFiles) / sizeof(kSoundFiles[0]));
+    bool have[8];
+    int found = 0;
+    char path[MAX_TEXT_LENGTH + 32];
+    for (int k = 0; k < kinds; ++k)
+    {
+        _snprintf(path, sizeof(path), "%s\\%s", folder, kSoundFiles[k]);
+        path[sizeof(path) - 1] = '\0';
+        const DWORD attrs = GetFileAttributesA(path);
+        have[k] = attrs != (DWORD)-1 && !(attrs & FILE_ATTRIBUTE_DIRECTORY);
+        if (have[k])
+            ++found;
+    }
+    if (found == 0)
+    {
+        ShowShellToast("No sounds in that folder",
+                       "A sound set is a folder with move.wav, select.wav, back.wav and the like in it.",
+                       UI_TOAST_ERROR);
+        return false;
+    }
+
+    // Its own folder in Sounds, by the folder's name - with " (2)" and so on
+    // if that's taken.
+    const char *slash = strrchr(folder, '\\');
+    const char *colon = strrchr(folder, ':');
+    const char *base = slash != NULL ? slash + 1 : (colon != NULL ? colon + 1 : folder);
+    if (base[0] == '\0')
+        base = "Sounds";
+    CreateDirectoryA(SOUNDS_DIR, NULL);
+    char name[64];
+    char dest[MAX_TEXT_LENGTH];
+    for (int n = 1; n < 100; ++n)
+    {
+        if (n == 1)
+            _snprintf(name, sizeof(name), "%.40s", base);
+        else
+            _snprintf(name, sizeof(name), "%.40s (%d)", base, n);
+        name[sizeof(name) - 1] = '\0';
+        _snprintf(dest, sizeof(dest), SOUNDS_DIR "\\%s", name);
+        dest[sizeof(dest) - 1] = '\0';
+        if (GetFileAttributesA(dest) == (DWORD)-1)
+            break;
+    }
+    bool ok = CreateDirectoryA(dest, NULL) != FALSE;
+    for (int k = 0; k < kinds && ok; ++k)
+    {
+        if (!have[k])
+            continue;
+        char to[MAX_TEXT_LENGTH + 32];
+        _snprintf(path, sizeof(path), "%s\\%s", folder, kSoundFiles[k]);
+        path[sizeof(path) - 1] = '\0';
+        _snprintf(to, sizeof(to), "%s\\%s", dest, kSoundFiles[k]);
+        to[sizeof(to) - 1] = '\0';
+        ok = CopyFileA(path, to, FALSE) != FALSE;
+    }
+    dprintf("[sounds] %d sound files %s\n", found, ok ? "copied" : "not copied");
+    if (!ok)
+    {
+        ShowShellToast("Couldn't copy the sounds", "The hard drive may be full.", UI_TOAST_ERROR);
+        return false;
+    }
+    _snprintf(value, size, "%s", name);
+    value[size - 1] = '\0';
     return true;
 }
 
@@ -13157,6 +13251,28 @@ static bool EditPanelPressRow()
         {
             RunWallpaperPicker();
             ResyncUiInput();
+            return true;
+        }
+        if (srow == EDIT_S_FONT)
+        {
+            PickFontFile();
+            return true;
+        }
+        if (srow == EDIT_S_BUTTONS)
+        {
+            if (PickButtonsFile(lay.buttonsFile, sizeof(lay.buttonsFile)))
+            {
+                UiSetHomeLayout(lay);
+            }
+            return true;
+        }
+        if (srow == EDIT_S_SOUNDS)
+        {
+            if (PickSoundSet(lay.soundsFolder, sizeof(lay.soundsFolder)))
+            {
+                UiSetHomeLayout(lay);
+                PlayUiSound(UI_SOUND_SELECT); // to hear it
+            }
             return true;
         }
         int colourKind, colourIndex;
@@ -22649,9 +22765,12 @@ static bool IsCoverPictureName(const char *name)
 // folder's folders and its JPGs and PNGs. A opens a folder or picks a
 // picture, B goes up a level, Y leaves. Opens where the last one was found.
 // False if none was picked.
-static bool PickCoverPicture(char *out, size_t outSize)
+// Any file from a drive, found the same way: heading over each list, empty
+// said of a folder with none, accept says which files are shown, lastFolder
+// (MAX_TEXT_LENGTH) where it opens and where the one picked was.
+static bool PickFileFromDrives(const char *heading, const char *empty, bool (*accept)(const char *name),
+                               char *lastFolder, char *out, size_t outSize)
 {
-    static char lastFolder[MAX_TEXT_LENGTH] = "";
     static FolderEntry entries[FOLDER_PICKER_MAX];
     static const char *labels[FOLDER_PICKER_MAX];
     static int icons[FOLDER_PICKER_MAX];
@@ -22680,8 +22799,7 @@ static bool PickCoverPicture(char *out, size_t outSize)
                 labels[count] = entries[i].name;
                 notes[count++] = DriveKind(entries[i].name);
             }
-            const int chosen = ShowAlertListUI(Tr(STR_COVER_PICK_PICTURE), Tr(STR_CHOOSE_A_DRIVE), labels, notes, count,
-                                               focus, icons);
+            const int chosen = ShowAlertListUI(heading, Tr(STR_CHOOSE_A_DRIVE), labels, notes, count, focus, icons);
             if (chosen < 0)
                 return false;
             _snprintf(path, sizeof(path), "%s", entries[chosen].name);
@@ -22699,7 +22817,7 @@ static bool PickCoverPicture(char *out, size_t outSize)
         }
         for (int i = 0; i < listed; ++i)
         {
-            if (!entries[i].folder && !IsCoverPictureName(entries[i].name))
+            if (!entries[i].folder && !accept(entries[i].name))
                 continue;
             if (_stricmp(entries[i].name, cameFrom) == 0)
                 focus = count;
@@ -22709,12 +22827,12 @@ static bool PickCoverPicture(char *out, size_t outSize)
         }
         if (count == 0)
         {
-            ShowMessageUI(Tr(STR_COVER_NO_PICTURES_HERE), path, NULL);
+            ShowMessageUI(empty, path, NULL);
             GoUpFolder(path, sizeof(path), cameFrom, sizeof(cameFrom));
             continue;
         }
 
-        const int chosen = ShowAlertListCancelUI(Tr(STR_COVER_PICK_PICTURE), path, labels, NULL, count, focus, icons);
+        const int chosen = ShowAlertListCancelUI(heading, path, labels, NULL, count, focus, icons);
         if (chosen == ALERT_LIST_CANCELLED)
             return false;
         if (chosen < 0)
@@ -22733,12 +22851,107 @@ static bool PickCoverPicture(char *out, size_t outSize)
             cameFrom[0] = '\0';
             continue;
         }
-        _snprintf(lastFolder, sizeof(lastFolder), "%s", path);
-        lastFolder[sizeof(lastFolder) - 1] = '\0';
+        _snprintf(lastFolder, MAX_TEXT_LENGTH, "%s", path);
+        lastFolder[MAX_TEXT_LENGTH - 1] = '\0';
         _snprintf(out, outSize, "%s", child);
         out[outSize - 1] = '\0';
         return true;
     }
+}
+
+// Y in Change cover, and Edit Home's pictures: a JPG or PNG.
+static bool PickCoverPicture(char *out, size_t outSize)
+{
+    static char lastFolder[MAX_TEXT_LENGTH] = "";
+    return PickFileFromDrives(Tr(STR_COVER_PICK_PICTURE), Tr(STR_COVER_NO_PICTURES_HERE), IsCoverPictureName,
+                              lastFolder, out, outSize);
+}
+
+static bool IsFontFileName(const char *name)
+{
+    const char *dot = strrchr(name, '.');
+    return dot != NULL && _stricmp(dot, ".ttf") == 0;
+}
+
+static bool IsPngFileName(const char *name)
+{
+    const char *dot = strrchr(name, '.');
+    return dot != NULL && _stricmp(dot, ".png") == 0;
+}
+
+// A file copied into one of Omni360's folders, by its own name - unless
+// one by that name is there already, which is then used as it is: a font
+// or button art by the same name is taken to be the same one.
+static bool CopyInByName(const char *src, const char *dir, char *outName, size_t outSize)
+{
+    const char *slash = strrchr(src, '\\');
+    const char *name = slash != NULL ? slash + 1 : src;
+    _snprintf(outName, outSize, "%s", name);
+    outName[outSize - 1] = '\0';
+    char to[MAX_TEXT_LENGTH + 64];
+    _snprintf(to, sizeof(to), "%s\\%s", dir, name);
+    to[sizeof(to) - 1] = '\0';
+    if (GetFileAttributesA(to) != (DWORD)-1)
+        return true;
+    CreateDirectoryA(dir, NULL);
+    return CopyFileA(src, to, FALSE) != FALSE;
+}
+
+// A on Font: a .ttf from any drive copied into game:\Fonts - its bold
+// beside it too, if it has one - and used.
+static bool PickFontFile()
+{
+    static char lastFolder[MAX_TEXT_LENGTH] = "";
+    char path[MAX_TEXT_LENGTH];
+    const bool picked = PickFileFromDrives("Pick a font", "No .ttf fonts in this folder", IsFontFileName, lastFolder,
+                                           path, sizeof(path));
+    ResyncUiInput();
+    if (!picked)
+        return false;
+    char name[128];
+    if (!CopyInByName(path, FONTS_DIR, name, sizeof(name)))
+    {
+        ShowShellToast("Couldn't copy the font", "The hard drive may be full.", UI_TOAST_ERROR);
+        return false;
+    }
+    char dir[MAX_TEXT_LENGTH], bold[96];
+    _snprintf(dir, sizeof(dir), "%s", path);
+    dir[sizeof(dir) - 1] = '\0';
+    char *cut = strrchr(dir, '\\');
+    if (cut != NULL)
+        *cut = '\0';
+    FontBoldSibling(dir, name, bold, sizeof(bold));
+    if (bold[0] != '\0')
+    {
+        char boldPath[MAX_TEXT_LENGTH + 100], boldName[128];
+        _snprintf(boldPath, sizeof(boldPath), "%s\\%s", dir, bold);
+        boldPath[sizeof(boldPath) - 1] = '\0';
+        CopyInByName(boldPath, FONTS_DIR, boldName, sizeof(boldName));
+    }
+    ApplyFontValue(name);
+    return true;
+}
+
+// A on Controller buttons: a PNG laid out as the button atlas, from any
+// drive, copied into game:\Buttons and used.
+static bool PickButtonsFile(char *value, size_t size)
+{
+    static char lastFolder[MAX_TEXT_LENGTH] = "";
+    char path[MAX_TEXT_LENGTH];
+    const bool picked = PickFileFromDrives("Pick button art", "No PNG pictures in this folder", IsPngFileName,
+                                           lastFolder, path, sizeof(path));
+    ResyncUiInput();
+    if (!picked)
+        return false;
+    char name[128];
+    if (!CopyInByName(path, BUTTONS_DIR, name, sizeof(name)))
+    {
+        ShowShellToast("Couldn't copy the button art", "The hard drive may be full.", UI_TOAST_ERROR);
+        return false;
+    }
+    _snprintf(value, size, "%s", name);
+    value[size - 1] = '\0';
+    return true;
 }
 
 // Change cover, from a game's options: Automatic, your pictures in
