@@ -1197,10 +1197,10 @@ static void ApplyCarouselLook()
 static const char *const kHomePartKeys[UI_HOME_KINDS] = { "home-profile: ", "home-pages: ", "home-clock: ",
                                                                "home-hints: ",   "home-name: ",  "home-temp: ",
                                                                "home-disc: ",    "home-downloads: ", "home-storage: ",
-                                                               "home-image: ",   "home-page-dots: " };
+                                                               "home-image: ",   "home-page-dots: ", "home-avatar: " };
 static const char *const kHomePartNames[UI_HOME_KINDS] = { "Profile",   "Page buttons", "Clock", "Button hints",
                                                                 "Game name", "Temperature",  "Disc",  "Downloads",
-                                                                "Storage",   "Image",        "Page indicator" };
+                                                                "Storage",   "Image",        "Page indicator", "Avatar" };
 
 // A copy's key: the first's with its number after the widget's own word -
 // "home-clock-2: " for "home-clock: ", "home-clock-2-size: " for
@@ -1275,6 +1275,7 @@ static const char *const kOptShown[] = { "Hidden", "Shown" };
 static const char *const kOptProfileLayout[] = { "Row", "Column" };
 static const char *const kOptDotsStyle[] = { "Dots", "Lines", "Numbers", "Names" };
 static const char *const kOptDotsLayout[] = { "Map", "Row", "Column" };
+static const char *const kOptAvatarView[] = { "All of it", "Head and shoulders" };
 static const char *const kOptPicture[] = { "Round", "Square", "Avatar", "Full avatar" };
 static const char *const kOptPageLabels[] = { "Icons", "Icons and names", "Names" };
 static const char *const kOptClockDate[] = { "None", "Under", "Beside" };
@@ -1858,6 +1859,17 @@ static const HomeOptionDef kHomeOptions[] = {
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_IMAGE, UI_OPT_PLATE_PAD + UI_HOME_PART_IMAGE, "Padding", "home-image-padding: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 60.0f, 2.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_AVATAR, UI_OPT_AVATAR_VIEW, "Show", "home-avatar-show: ", kOptAvatarView, 2 },
+    { UI_HOME_PART_AVATAR, UI_OPT_AVATAR_SIZE, "Size", "home-avatar-size: ", NULL, 0,
+      HOME_OPT_NUMBER, 25.0f, 600.0f, 5.0f, "%" },
+    { UI_HOME_PART_AVATAR, UI_OPT_AVATAR_PLATE, "Background", "home-avatar-background: ", kOptNameBg, 3 },
+    { UI_HOME_PART_AVATAR, UI_OPT_PLATE_COLOUR + UI_HOME_PART_AVATAR, "Background colour", "home-avatar-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
+    { UI_HOME_PART_AVATAR, UI_OPT_PLATE_OPACITY + UI_HOME_PART_AVATAR, "Background opacity", "home-avatar-background-opacity: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_AVATAR, UI_OPT_PLATE_CORNERS + UI_HOME_PART_AVATAR, "Corners", "home-avatar-corners: ", NULL, 0,
+      HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_AVATAR, UI_OPT_PLATE_PAD + UI_HOME_PART_AVATAR, "Padding", "home-avatar-padding: ", NULL, 0,
+      HOME_OPT_NUMBER, -1.0f, 60.0f, 2.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_PAGEDOTS, UI_OPT_DOTS_STYLE, "Style", "home-page-dots-style: ", kOptDotsStyle, 4 },
     { UI_HOME_PART_PAGEDOTS, UI_OPT_DOTS_LAYOUT, "Layout", "home-page-dots-layout: ", kOptDotsLayout, 3 },
     { UI_HOME_PART_PAGEDOTS, UI_OPT_DOTS_SIZE, "Size", "home-page-dots-size: ", NULL, 0,
@@ -1939,7 +1951,7 @@ static bool HomeOptionApplies(int opt, const int *o)
         static const int kStyle[UI_HOME_KINDS] = {
             UI_OPT_PROFILE_PLATE, UI_OPT_PAGES_PLATE, UI_OPT_CLOCK_PLATE,    UI_OPT_HINTS_PLATE,   UI_OPT_NAME_BG,
             UI_OPT_TEMP_PLATE,    UI_OPT_DISC_PLATE,  UI_OPT_DOWNLOAD_PLATE, UI_OPT_STORAGE_PLATE, UI_OPT_IMAGE_PLATE,
-            UI_OPT_DOTS_PLATE };
+            UI_OPT_DOTS_PLATE,    UI_OPT_AVATAR_PLATE };
         return o[kStyle[(opt - UI_OPT_PLATE_COLOUR) % UI_HOME_KINDS]] != 0;
     }
     return true;

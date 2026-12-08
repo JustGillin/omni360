@@ -251,6 +251,15 @@ shown bright), `-layout:` `map` (laid out as the grid is), `row` or `column`,
 `-size:` (a percentage), and `-one:` `shown` or `hidden` with only one page
 (hidden by default). It has a background and colour like any widget.
 
+The **Avatar** widget (`home-avatar:`) shows the signed-in profile's
+avatar, moving, as the console draws it. It waves when it first appears
+and each time you come back to Home. `home-avatar-show:` is `all-of-it`
+(standing, in a box half as wide as it's tall) or `head-and-shoulders`,
+and `-size:` is a percentage. It has a background like any widget. With
+nobody signed in it's hidden. The **Profile** widget can show the avatar
+too, in place of the gamer picture: its **Picture** (`home-profile-picture:`)
+is `round`, `square`, `avatar` (head and shoulders) or `full-avatar`.
+
 Page 1 has Home's carousel. Another page can have one of its own, with
 its own **Show**, **Order** and **Limit** - Xbox 360 games on one page and
 your favourites on the next, say - in the same look and place as the

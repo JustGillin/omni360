@@ -36,11 +36,15 @@ void AvatarSetUser(int user);
 // it, so it costs nothing otherwise.
 IDirect3DTexture9 *AvatarRender(bool fullBody);
 
+// The part of AvatarRender's texture the avatar fills, 0 to 1 - narrower
+// than the texture, as the avatar is, so a widget can hug it.
+void AvatarArea(bool fullBody, float *u0, float *v0, float *u1, float *v1);
+
 // Waves, once it's loaded, then goes back to its idles - on coming back to
 // Home. Again before it's waved: still the one wave.
 void AvatarWave();
 
-#define AVATAR_TEX_W 256
-#define AVATAR_TEX_H 512
+#define AVATAR_TEX_W 512
+#define AVATAR_TEX_H 1024
 
 #endif

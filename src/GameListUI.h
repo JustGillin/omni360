@@ -203,6 +203,7 @@ enum UiHomePart
     UI_HOME_PART_STORAGE, // how full the drive content installs to is
     UI_HOME_PART_IMAGE,   // an image of your own, from Omni360's Images folder
     UI_HOME_PART_PAGEDOTS, // which of Home's pages is shown: dots, lines or "2 / 3"
+    UI_HOME_PART_AVATAR,  // the profile's avatar, moving (Avatar.h)
     UI_HOME_KINDS
 };
 
@@ -323,6 +324,8 @@ enum UiHomeOpt
     UI_OPT_DOTS_LAYOUT,     // 0 along the pages (down: a column, across: a row), 1 a row, 2 a column
     UI_OPT_DOTS_SIZE,       // %, 100 as it was
     UI_OPT_DOTS_IDLE,       // with only one page: 0 hidden, 1 shown
+    UI_OPT_AVATAR_VIEW,     // the avatar widget: 0 all of it, 1 head and shoulders
+    UI_OPT_AVATAR_SIZE,     // %, 100 four rows tall
     // Every widget's background and text, one of each per UiHomePart (+ the
     // part): its background's colour (UI_COLOUR_*: "Theme" the translucent
     // plate it always had), opacity %, corners (-1 its own shape, else 0-30)
@@ -336,6 +339,7 @@ enum UiHomeOpt
     UI_OPT_PROFILE_PLATE = UI_OPT_TEXT_COLOUR + UI_HOME_KINDS, // behind it: 0 none, 1 a plate, 2 a bar
     UI_OPT_IMAGE_PLATE,     // likewise
     UI_OPT_DOTS_PLATE,      // likewise
+    UI_OPT_AVATAR_PLATE,    // likewise
     UI_OPT_COUNT
 };
 

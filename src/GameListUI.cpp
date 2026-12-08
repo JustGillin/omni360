@@ -648,7 +648,8 @@ static D3DTexture *CreateTextureFromArgb(const unsigned long *pixels, unsigned l
 // The signed-in profile's picture, beside the gamertag on Home. NULL with
 // nobody signed in, or a profile whose picture wouldn't read.
 static D3DTexture *g_gamerPicture = NULL;
-static D3DTexture *g_avatarTex = NULL; // the avatar this frame, when a Profile widget shows it (Avatar.h)
+static D3DTexture *g_avatarTex = NULL; // the avatar this frame, when a widget shows it (Avatar.h)
+static bool g_avatarTexFull = true;    // and whether it's all of it, else head and shoulders at its top
 
 void SetGamerPicture(const unsigned long *pixels, unsigned long w, unsigned long h)
 {
@@ -2047,6 +2048,10 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     layout->x[UI_HOME_PART_PAGEDOTS] = 100.0f;
     layout->y[UI_HOME_PART_PAGEDOTS] = 50.0f;
     layout->opt[0][UI_OPT_DOTS_SIZE] = 100; // %
+    layout->x[UI_HOME_PART_AVATAR] = 100.0f;
+    layout->y[UI_HOME_PART_AVATAR] = 100.0f;
+    layout->hidden[UI_HOME_PART_AVATAR] = true;
+    layout->opt[0][UI_OPT_AVATAR_SIZE] = 100; // %
     layout->opt[0][UI_OPT_IMAGE_SIZE] = 100; // %
     layout->opt[0][UI_OPT_IMAGE_OPACITY] = 100;
     layout->opt[0][UI_OPT_IMAGE_PULSE] = 1;
@@ -12005,7 +12010,7 @@ static int HomePlateStyleOpt(int part)
     static const int kOpts[UI_HOME_KINDS] = { UI_OPT_PROFILE_PLATE, UI_OPT_PAGES_PLATE,   UI_OPT_CLOCK_PLATE,
                                                    UI_OPT_HINTS_PLATE,   UI_OPT_NAME_BG,       UI_OPT_TEMP_PLATE,
                                                    UI_OPT_DISC_PLATE,    UI_OPT_DOWNLOAD_PLATE, UI_OPT_STORAGE_PLATE,
-                                                   UI_OPT_IMAGE_PLATE,   UI_OPT_DOTS_PLATE };
+                                                   UI_OPT_IMAGE_PLATE,   UI_OPT_DOTS_PLATE,    UI_OPT_AVATAR_PLATE };
     return kOpts[part];
 }
 
@@ -13228,6 +13233,23 @@ static void DrawImageRings(float cx, float cy, float w, float alpha)
     }
 }
 
+// The avatar widget: all of it, four rows tall at 100%, in a box its own
+// shape (AvatarArea - half as wide as it's tall until it's loaded), or head
+// and shoulders in a square half that.
+static void HomeAvatarSize(float navH, float *w, float *h)
+{
+    const float k = Clampf((float)HomeOpt(UI_OPT_AVATAR_SIZE), 25.0f, 600.0f) / 100.0f;
+    if (HomeOpt(UI_OPT_AVATAR_VIEW) == 1)
+    {
+        *w = *h = navH * 2.0f * k;
+        return;
+    }
+    float u0, v0, u1, v1;
+    AvatarArea(true, &u0, &v0, &u1, &v1);
+    *h = navH * 4.0f * k;
+    *w = *h * ((u1 - u0) * AVATAR_TEX_W) / ((v1 - v0) * AVATAR_TEX_H);
+}
+
 // Its size: a height by the Size option, its width by the picture's shape;
 // with none yet, a square - so editing can still find it.
 static void HomeImageSize(float navH, float *w, float *h)
@@ -13628,6 +13650,11 @@ static void HomePartSize(const HomePageView &view, const HomeLayout &L, int navC
         *w += HomeDotsPadH() * 2.0f;
         *h += HomeDotsPadV() * 2.0f;
         break;
+    case UI_HOME_PART_AVATAR:
+        HomeAvatarSize(L.navH, w, h);
+        if ((g_avatarTex == NULL || view.gamertag == NULL) && !g_homeEdit)
+            *w = 0.0f; // nobody signed in, or not loaded yet: nothing to show, outside editing
+        break;
     case UI_HOME_PART_IMAGE:
         EnsureImageWidget();
         HomeImageSize(L.navH, w, h);
@@ -13780,9 +13807,8 @@ static void DrawHomeWidgetQuadsOne(const HomePageView &view, const HomeLayout &L
         {
             // The avatar, moving, on nothing - drawn before the frame, head
             // and shoulders in the texture's top square, or all of it.
-            const bool full = picture == UI_PROFILE_PICTURE_FULL;
-            DrawQuadUV(g_avatarTex, g.picX, g.picY, g.picW, g.picH, 0.0f, 0.0f, 1.0f, full ? 1.0f : 0.5f, 0xFFFFFFFF,
-                       0xFFFFFFFF, 0xFFFFFFFF, true);
+            DrawQuadUV(g_avatarTex, g.picX, g.picY, g.picW, g.picH, 0.0f, 0.0f, 1.0f, g_avatarTexFull ? 1.0f : 0.5f,
+                       0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, true);
         }
         else if (g.pic && view.gamertag != NULL && g_gamerPicture != NULL)
             TextureRound(g_gamerPicture, sqX, sqY, g.picSize, g.picSize, r, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF,
@@ -13936,6 +13962,28 @@ static void DrawHomeWidgetQuadsOne(const HomePageView &view, const HomeLayout &L
                 FillRound(x0 + x, y0 + y, w, h, thin * 0.5f, c);
             }
         }
+    }
+
+    // The avatar: drawn before the frame, on nothing, over its background -
+    // or, not loaded yet, an empty frame to find it by while editing.
+    const HomePartBox &av = g_homeParts[HP(UI_HOME_PART_AVATAR)];
+    if (av.shown)
+    {
+        const float top = av.cy - av.h * 0.5f;
+        {
+            const float pad = HomePlatePadH(UI_HOME_PART_AVATAR, S(12.0f), 1.0f);
+            const float padV = HomePlatePadV(UI_HOME_PART_AVATAR, S(12.0f), 1.0f);
+            DrawHomePlate(UI_HOME_PART_AVATAR, av.x - pad, top - padV, av.w + pad * 2.0f, av.h + padV * 2.0f,
+                          g_M.radius, plainLight);
+        }
+        if (g_avatarTex != NULL && view.gamertag != NULL)
+        {
+            float u0, v0, u1, v1;
+            AvatarArea(g_avatarTexFull, &u0, &v0, &u1, &v1);
+            DrawQuadUV(g_avatarTex, av.x, top, av.w, av.h, u0, v0, u1, v1, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, true);
+        }
+        else if (g_homeEdit)
+            StrokeRound(av.x, top, av.w, av.h, R(8.0f), S(2.0f), 0x66FFFFFF);
     }
 
     // The image: its picture - glowing softly in and out if it pulses - or,
@@ -16374,6 +16422,30 @@ static bool SpineLabelFor(const HomeRecentView &tile, SpineLabel *out)
 }
 
 // Before the frame: strips for the cases last laid out that haven't one.
+// Which framing of the avatar Home wants drawn this frame, from the widgets
+// that show it: 1 all of it, 0 head and shoulders, -1 none. The avatar
+// widget's first, then the Profile widget's picture; one framing a frame,
+// so two widgets that differ both get the first's.
+static int AvatarFramingWanted(const HomePageView &view)
+{
+    if (view.gamertag == NULL)
+        return -1;
+    const UiHomeLayout &lay = HomeLayoutNow();
+    // The avatar widget's turned on, not shown: it hides until the avatar's
+    // been drawn, so waiting for it to show would wait for ever.
+    for (int c = 0; c < UI_HOME_COPIES; ++c)
+        if (!lay.hidden[UI_HOME_PART_ID(UI_HOME_PART_AVATAR, c)])
+            return lay.opt[c][UI_OPT_AVATAR_VIEW] == 1 ? 0 : 1;
+    for (int c = 0; c < UI_HOME_COPIES; ++c)
+    {
+        const int picture = lay.opt[c][UI_OPT_PROFILE_PICTURE];
+        if (g_homeParts[UI_HOME_PART_ID(UI_HOME_PART_PROFILE, c)].shown &&
+            (picture == UI_PROFILE_PICTURE_AVATAR || picture == UI_PROFILE_PICTURE_FULL))
+            return picture == UI_PROFILE_PICTURE_FULL ? 1 : 0;
+    }
+    return -1;
+}
+
 static void BakeSpineLabels(const HomePageView &view)
 {
     g_spineFrame++;
@@ -17023,7 +17095,8 @@ bool UiHomePlaceFree(int part, float x, float y)
 
 static const char *const kHomeWidgetNames[UI_HOME_KINDS + 1] = { "Profile",   "Page buttons", "Clock",     "Button hints",
                                                                 "Game name", "Temperature",  "Disc",      "Downloads",
-                                                                "Storage",   "Image",        "Page indicator", "Carousel" };
+                                                                "Storage",   "Image",        "Page indicator", "Avatar",
+                                                                "Carousel" };
 
 static void DrawHomeEdit()
 {
@@ -17721,17 +17794,13 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
         AvatarWave();
     }
     g_avatarTex = NULL;
-    for (int c = 0; c < UI_HOME_COPIES && view.gamertag != NULL; ++c)
+    const int framing = AvatarFramingWanted(view);
+    if (framing >= 0)
     {
-        const int picture = HomeLayoutNow().opt[c][UI_OPT_PROFILE_PICTURE];
-        if (g_homeParts[UI_HOME_PART_ID(UI_HOME_PART_PROFILE, c)].shown &&
-            (picture == UI_PROFILE_PICTURE_AVATAR || picture == UI_PROFILE_PICTURE_FULL))
-        {
-            g_pd3dDevice->Resume();
-            g_avatarTex = AvatarRender(picture == UI_PROFILE_PICTURE_FULL);
-            g_pd3dDevice->Suspend();
-            break;
-        }
+        g_avatarTexFull = framing == 1;
+        g_pd3dDevice->Resume();
+        g_avatarTex = AvatarRender(g_avatarTexFull);
+        g_pd3dDevice->Suspend();
     }
 
     BeginPageFrame();
@@ -18005,7 +18074,13 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     }
     for (int gi = 0; gi < view.ghostCount; ++gi)
         DrawCarouselGhost(view, view.ghosts[gi], L, true, !plainLight);
-    if (view.focus == HOME_FOCUS_PAGE && !g_homeEdit && g_explodeT <= 0.0f)
+    // A page with nothing to focus may still have a widget of its own on it
+    // - an image, an avatar - and then it isn't empty.
+    bool pageHasWidget = false;
+    for (int part = 0; part < UI_HOME_PART_COUNT && view.focus == HOME_FOCUS_PAGE; ++part)
+        if (!HomeLayoutNow().hidden[part] && HomeLayoutNow().partPage[part] == view.focusPage)
+            pageHasWidget = true;
+    if (view.focus == HOME_FOCUS_PAGE && !pageHasWidget && !g_homeEdit && g_explodeT <= 0.0f)
     {
         // An empty page focused: its name, and what A does, in its middle.
         const float cx = HomePageShiftX(view.focusPage) + g_M.screenW * 0.5f;
