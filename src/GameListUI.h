@@ -125,6 +125,8 @@ struct UiCarouselLook
     float align;       // the rest lined up with it, %: 0 their tops with its top, 50 middles, 100 feet
     float focusGap;    // extra space either side of it, % of a game's width
     float rotation;    // degrees the others turn towards it (-90-90; below 0, away; 90 edge on)
+    float focusTurn;   // degrees the focused game itself turns, -45-45; 0 square on
+    float focusTurnDelay; // ms it stays square on after landing before it turns, 0-3000
     float depth;       // degrees the row runs back into the screen (-75-75; below 0, out towards you)
     float spacing;     // space between the others, % of a game's width; below 0 they overlap
     float perspective; // how strong the 3D looks, 0-100

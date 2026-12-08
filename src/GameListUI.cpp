@@ -1830,6 +1830,9 @@ static int g_tileStyle = UI_TILE_SQUARE;
 enum { CASE_BANNER_HIDDEN, CASE_BANNER_LEFT, CASE_BANNER_TOP };
 static int g_caseBanner = CASE_BANNER_TOP;
 static bool g_caseFlat = false;
+// A case's corners, in pixels on its front: the carousel's Corners. Below 0,
+// square, as cases elsewhere are.
+static float g_caseCornerPx = -1.0f;
 
 void UiSetCaseBanner(bool on)
 {
@@ -6271,13 +6274,152 @@ static bool BoxFaceShows(const BoxView &b, BoxFace face)
     return nx * -cx + nz * (b.eye - cz) > 0.0f;
 }
 
+// A front patch x0..x1, y0..y1 with its corners rounded by r (case units) -
+// those in `round`, bits 1 top left, 2 top right, 4 bottom right, 8 bottom
+// left; the others square. Its texture's u and v are linear in x and y:
+// u = uc + ux * x + uy * y, and v likewise.
+#define BOX_ROUND_ALL 15
+static void DrawBoxFrontRounded(const BoxView &b, D3DTexture *texture, float x0, float x1, float y0, float y1, float r,
+                                int round, const float *um, const float *vm, D3DCOLOR tint, D3DCOLOR gradA,
+                                D3DCOLOR gradB, bool vertical)
+{
+    const float halfD = BOX_DEPTH * 0.5f;
+    const float most = (x1 - x0 < y1 - y0 ? x1 - x0 : y1 - y0) * 0.5f;
+    if (r > most)
+        r = most;
+    struct Quad
+    {
+        static void Put(const BoxView &b, D3DTexture *t, const float *px, const float *py, const float *um,
+                        const float *vm, D3DCOLOR tint, D3DCOLOR gA, D3DCOLOR gB, bool vertical, float z)
+        {
+            float xy[8], uv[8];
+            for (int k = 0; k < 4; ++k)
+            {
+                BoxProject(b, px[k], py[k], z, &xy[k * 2], &xy[k * 2 + 1]);
+                uv[k * 2] = um[0] + um[1] * px[k] + um[2] * py[k];
+                uv[k * 2 + 1] = vm[0] + vm[1] * px[k] + vm[2] * py[k];
+            }
+            DrawQuadCorners(t, xy, uv, tint, gA, gB, vertical);
+        }
+    };
+    // The middle, full height, in strips across for the perspective.
+    for (int i = 0; i < BOX_STRIPS; ++i)
+    {
+        const float aL = x0 + r + (x1 - x0 - 2.0f * r) * i / BOX_STRIPS;
+        const float aR = x0 + r + (x1 - x0 - 2.0f * r) * (i + 1) / BOX_STRIPS;
+        const float px[4] = { aL, aR, aR, aL }, py[4] = { y0, y0, y1, y1 };
+        Quad::Put(b, texture, px, py, um, vm, tint, gradA, gradB, vertical, halfD);
+    }
+    // The sides between the corners.
+    {
+        const float px[4] = { x0, x0 + r, x0 + r, x0 }, py[4] = { y0 + r, y0 + r, y1 - r, y1 - r };
+        Quad::Put(b, texture, px, py, um, vm, tint, gradA, gradB, vertical, halfD);
+        const float qx[4] = { x1 - r, x1, x1, x1 - r };
+        Quad::Put(b, texture, qx, py, um, vm, tint, gradA, gradB, vertical, halfD);
+    }
+    // The corners: a fan round each, or a square.
+    const float cx[4] = { x0 + r, x1 - r, x1 - r, x0 + r }, cy[4] = { y0 + r, y0 + r, y1 - r, y1 - r };
+    const float sx[4] = { -1.0f, 1.0f, 1.0f, -1.0f }, sy[4] = { -1.0f, -1.0f, 1.0f, 1.0f };
+    for (int k = 0; k < 4; ++k)
+    {
+        if (!(round & (1 << k)))
+        {
+            const float ex = cx[k] + sx[k] * r, ey = cy[k] + sy[k] * r;
+            const float px[4] = { cx[k], ex, ex, cx[k] }, py[4] = { cy[k], cy[k], ey, ey };
+            Quad::Put(b, texture, px, py, um, vm, tint, gradA, gradB, vertical, halfD);
+            continue;
+        }
+        const int steps = 6;
+        for (int s = 0; s < steps; ++s)
+        {
+            const float a0 = 1.5707963f * s / steps, a1 = 1.5707963f * (s + 1) / steps;
+            const float px[4] = { cx[k], cx[k] + sx[k] * r * cosf(a0), cx[k] + sx[k] * r * cosf(a1),
+                                  cx[k] + sx[k] * r * cosf(a1) };
+            const float py[4] = { cy[k], cy[k] + sy[k] * r * sinf(a0), cy[k] + sy[k] * r * sinf(a1),
+                                  cy[k] + sy[k] * r * sinf(a1) };
+            Quad::Put(b, texture, px, py, um, vm, tint, gradA, gradB, vertical, halfD);
+        }
+    }
+}
+
+// The front's corner radius in case units, from g_caseCornerPx; 0 square.
+static float g_caseRoundNow = 0.0f;
+
+// The curves round a rounded case's corners on one side - the spine's
+// (left) or the open edge's (right) - from that side to the top and the
+// foot, each the case's depth deep, those facing the eye. The spine's carry
+// on the cover's banner (u0..u1 across the depth, at v), else `plain`.
+static void DrawCaseCorners(const BoxView &b, bool spine, D3DTexture *texture, float u0, float u1, float vTop,
+                            float vFoot, D3DCOLOR tint, D3DCOLOR gradA, D3DCOLOR gradB)
+{
+    const float r = g_caseRoundNow;
+    if (r <= 0.0f)
+        return;
+    const float halfW = BoxHalfW(), halfD = BOX_DEPTH * 0.5f;
+    const float cx = spine ? -halfW + r : halfW - r;
+    const float sx = spine ? -1.0f : 1.0f;
+    for (int end = 0; end < 2; ++end)
+    {
+        const float cy = end == 0 ? -0.5f + r : 0.5f - r, sy = end == 0 ? -1.0f : 1.0f;
+        const float v = end == 0 ? vTop : vFoot;
+        const int steps = 6;
+        for (int s = 0; s < steps; ++s)
+        {
+            const float a0 = 1.5707963f * s / steps, a1 = 1.5707963f * (s + 1) / steps;
+            const float am = (a0 + a1) * 0.5f;
+            // Facing the eye? Its middle and which way it faces, as BoxProject
+            // turns and moves them (a reflection's up is down).
+            const float nx = sx * cosf(am), ny = sy * sinf(am) * (b.mirror ? -1.0f : 1.0f);
+            const float px = cx + sx * r * cosf(am);
+            float py = cy + sy * r * sinf(am);
+            if (b.mirror)
+                py = 1.0f - py;
+            const float wx = px * b.cosT * b.size + b.px, wz = -px * b.sinT * b.size + b.pz;
+            const float wy = 0.5f + (py - 0.5f) * b.size + b.py;
+            if (nx * b.cosT * -wx + ny * (b.eyeY - wy) + -nx * b.sinT * (b.eye - wz) <= 0.0f)
+                continue;
+            const float x0 = cx + sx * r * cosf(a0), y0 = cy + sy * r * sinf(a0);
+            const float x1 = cx + sx * r * cosf(a1), y1 = cy + sy * r * sinf(a1);
+            float xy[8];
+            BoxProject(b, x0, y0, -halfD, &xy[0], &xy[1]);
+            BoxProject(b, x0, y0, halfD, &xy[2], &xy[3]);
+            BoxProject(b, x1, y1, halfD, &xy[4], &xy[5]);
+            BoxProject(b, x1, y1, -halfD, &xy[6], &xy[7]);
+            const float uv[8] = { u0, v, u1, v, u1, v, u0, v };
+            DrawQuadCorners(texture, xy, uv, tint, gradA, gradB, true);
+        }
+    }
+}
+
 // Part of a face, a0..a1 across it and y0..y1 down it, with the texture's
 // u0..u1 and v0..v1 over it.
+static void DrawBoxPatchRound(const BoxView &b, D3DTexture *texture, float a0, float a1, float y0, float y1, float u0,
+                              float u1, float v0, float v1, D3DCOLOR tint, D3DCOLOR gradA, D3DCOLOR gradB, int round)
+{
+    const float um[3] = { u0 - a0 * (u1 - u0) / (a1 - a0), (u1 - u0) / (a1 - a0), 0.0f };
+    const float vm[3] = { v0 - y0 * (v1 - v0) / (y1 - y0), 0.0f, (v1 - v0) / (y1 - y0) };
+    DrawBoxFrontRounded(b, texture, a0, a1, y0, y1, g_caseRoundNow, round, um, vm, tint, gradA, gradB, true);
+}
+
 static void DrawBoxPatch(const BoxView &b, D3DTexture *texture, BoxFace face, float a0, float a1, float y0, float y1,
                          float u0, float u1, float v0, float v1, D3DCOLOR tint, D3DCOLOR gradA, D3DCOLOR gradB)
 {
     const float halfW = BoxHalfW(), halfD = BOX_DEPTH * 0.5f;
     const int strips = face == BOX_FACE_FRONT ? BOX_STRIPS : 2;
+    if (face != BOX_FACE_FRONT && g_caseRoundNow > 0.0f)
+    {
+        // A side stops where the rounded corners start: curves join it to
+        // the front's (DrawCaseCorners).
+        const float top = -0.5f + g_caseRoundNow, foot = 0.5f - g_caseRoundNow;
+        const float n0 = y0 < top ? top : y0, n1 = y1 > foot ? foot : y1;
+        if (n1 <= n0)
+            return;
+        const float dv = (v1 - v0) / (y1 - y0);
+        v0 += (n0 - y0) * dv;
+        v1 -= (y1 - n1) * dv;
+        y0 = n0;
+        y1 = n1;
+    }
     for (int i = 0; i < strips; ++i)
     {
         const float t0 = (float)i / (float)strips, t1 = (float)(i + 1) / (float)strips;
@@ -6312,6 +6454,14 @@ static void DrawCaseHeader(const BoxView &b, D3DTexture *texture, float x0, floa
 {
     const float halfD = BOX_DEPTH * 0.5f;
     const float bannerU = (float)COVER_BANNER_W / (float)COVER_SIZE;
+    if (g_caseRoundNow > 0.0f)
+    {
+        // Turned: u down it, v back across it.
+        const float um[3] = { -y0 * bannerU / (y1 - y0), 0.0f, bannerU / (y1 - y0) };
+        const float vm[3] = { 1.0f + x0 / (x1 - x0), -1.0f / (x1 - x0), 0.0f };
+        DrawBoxFrontRounded(b, texture, x0, x1, y0, y1, g_caseRoundNow, 1 | 2, um, vm, tint, gradA, gradB, false);
+        return;
+    }
     for (int i = 0; i < BOX_STRIPS; ++i)
     {
         const float t0 = (float)i / (float)BOX_STRIPS, t1 = (float)(i + 1) / (float)BOX_STRIPS;
@@ -6394,6 +6544,8 @@ static void DrawCase(const BoxView &b, D3DTexture *boxArt, const Icon *icon, D3D
     // v = 0. Patches of plain colour take v from their height to match.
     const D3DCOLOR gA = b.mirror ? 0x00FFFFFF : 0xFFFFFFFF;
     const D3DCOLOR gB = b.mirror ? WithAlpha(0xFFFFFFFF, b.reflect) : 0xFFFFFFFF;
+    // Its corners in case units, from the pixels asked for at its scale.
+    g_caseRoundNow = g_caseCornerPx > 0.0f && b.scale * b.size > 0.0f ? g_caseCornerPx / (b.scale * b.size) : 0.0f;
 
     if (g_caseFlat)
         ; // a flat cover: only its front
@@ -6436,6 +6588,19 @@ static void DrawCase(const BoxView &b, D3DTexture *boxArt, const Icon *icon, D3D
             DrawBoxPatch(b, boxArt, BOX_FACE_SPINE, -halfD, halfD, -0.5f, 0.5f, 0.0f, bannerU, 0.0f, 1.0f,
                          WithAlpha(MulColor(shade, BOX_SPINE_SHADE), fade), gA, gB);
     }
+    if (!g_caseFlat && g_caseRoundNow > 0.0f)
+    {
+        // Round the corners from the spine and the edge to the front: the
+        // banner's colour at the spine's top and foot, the plastic at the edge.
+        if (fade > 0.0f)
+            DrawCaseCorners(b, true, boxArt, 0.0f, bannerU, 0.004f, 0.97f,
+                            WithAlpha(MulColor(shade, BOX_SPINE_SHADE), fade), gA, gB);
+        else
+            DrawCaseCorners(b, true, NULL, 0.0f, 1.0f, 0.0f, 1.0f, MulColor(MulColor(plastic, BOX_SPINE_SHADE), shade),
+                            gA, gB);
+        DrawCaseCorners(b, false, NULL, 0.0f, 1.0f, 0.0f, 1.0f, MulColor(MulColor(plastic, BOX_EDGE_SHADE), shade), gA,
+                        gB);
+    }
     if (!g_caseFlat && BoxFaceShows(b, BOX_FACE_EDGE))
     {
         DrawBoxPatch(b, NULL, BOX_FACE_EDGE, halfD, -halfD, -0.5f, 0.5f, 0.0f, 1.0f, 0.0f, 1.0f,
@@ -6449,16 +6614,16 @@ static void DrawCase(const BoxView &b, D3DTexture *boxArt, const Icon *icon, D3D
     // The plastic, then the cover in its sleeve - flush with the spine, which
     // it wraps round. Flat, the cover alone, to its edges.
     if (!g_caseFlat)
-        DrawBoxPatch(b, NULL, BOX_FACE_FRONT, -halfW, halfW, -0.5f, 0.5f, 0.0f, 1.0f, 0.0f, 1.0f,
-                     MulColor(plastic, shade), gA, gB);
+        DrawBoxPatchRound(b, NULL, -halfW, halfW, -0.5f, 0.5f, 0.0f, 1.0f, 0.0f, 1.0f, MulColor(plastic, shade), gA,
+                          gB, BOX_ROUND_ALL);
     const float x1 = g_caseFlat ? halfW : halfW - BOX_RIM_X;
     const float y0 = g_caseFlat ? -0.5f : -0.5f + BOX_RIM_Y, y1 = g_caseFlat ? 0.5f : 0.5f - BOX_RIM_Y;
     if (fade < 1.0f)
     {
         D3DTexture *avg = icon != NULL ? icon->average : NULL;
-        DrawBoxPatch(b, avg, BOX_FACE_FRONT, -halfW, x1, y0, y1, 0.0f, 1.0f, 0.0f, 1.0f,
-                     MulColor(avg != NULL ? 0xFFFFFFFF : blank, shade), gA,
-                     b.mirror ? gB : (avg != NULL ? 0xFF808080 : 0xFFFFFFFF));
+        DrawBoxPatchRound(b, avg, -halfW, x1, y0, y1, 0.0f, 1.0f, 0.0f, 1.0f,
+                          MulColor(avg != NULL ? 0xFFFFFFFF : blank, shade), gA,
+                          b.mirror ? gB : (avg != NULL ? 0xFF808080 : 0xFFFFFFFF), BOX_ROUND_ALL);
         if (icon != NULL && icon->texture != NULL)
         {
             float iw = halfW * 2.0f * 0.485f, ih = iw;
@@ -6476,8 +6641,8 @@ static void DrawCase(const BoxView &b, D3DTexture *boxArt, const Icon *icon, D3D
         if (g_caseBanner == CASE_BANNER_LEFT)
         {
             // The whole cover, its banner down the left, as it comes.
-            DrawBoxPatch(b, boxArt, BOX_FACE_FRONT, -halfW, x1, y0, y1, 0.0f, 1.0f, 0.0f, 1.0f,
-                         WithAlpha(shade, fade), gA, gB);
+            DrawBoxPatchRound(b, boxArt, -halfW, x1, y0, y1, 0.0f, 1.0f, 0.0f, 1.0f, WithAlpha(shade, fade), gA, gB,
+                              BOX_ROUND_ALL);
             return;
         }
         if (g_caseBanner == CASE_BANNER_TOP)
@@ -6486,8 +6651,9 @@ static void DrawCase(const BoxView &b, D3DTexture *boxArt, const Icon *icon, D3D
             DrawCaseHeader(b, boxArt, -halfW, x1, y0, artTop, WithAlpha(shade, fade), gA,
                            b.mirror ? 0x0AFFFFFF : 0xFFFFFFFF);
         }
-        DrawBoxPatch(b, boxArt, BOX_FACE_FRONT, -halfW, x1, artTop, y1, bannerU, 1.0f, 0.0f, 1.0f,
-                     WithAlpha(shade, fade), gA, gB);
+        // Its top corners the banner's, when that's on top.
+        DrawBoxPatchRound(b, boxArt, -halfW, x1, artTop, y1, bannerU, 1.0f, 0.0f, 1.0f, WithAlpha(shade, fade), gA, gB,
+                          g_caseBanner == CASE_BANNER_TOP ? 4 | 8 : BOX_ROUND_ALL);
     }
 }
 
@@ -15114,6 +15280,22 @@ static bool g_anchorReset = true;
 // from one to another, never moves another's row. g_layoutSlot is the one
 // being laid out; -1 none of Home's.
 static float g_slotAnchor[UI_HOME_CAROUSEL_SLOTS];
+// When the focus last landed on a game, for Focus rotation's delay; a carousel
+// not in use is drawn as settled, turned all the way.
+static DWORD g_focusTurnAt = 0;
+static bool g_layoutGhost = false;
+
+// How far the focused game is turned now: square on for Focus rotation's
+// delay after it lands, then easing round to it.
+static float FocusTurnNow()
+{
+    const float turn = g_look.focusTurn;
+    if (turn == 0.0f || g_layoutGhost)
+        return turn;
+    const float since = (float)(GetTickCount() - g_focusTurnAt) - g_look.focusTurnDelay;
+    const float x = since <= 0.0f ? 0.0f : (since >= 350.0f ? 1.0f : since / 350.0f);
+    return turn * x * x * (3.0f - 2.0f * x);
+}
 static bool g_slotAnchorSet[UI_HOME_CAROUSEL_SLOTS];
 static int g_layoutSlot = -1;
 
@@ -15152,6 +15334,7 @@ static void StepCarousel(const HomePageView &view)
         g_carouselTick = now;
         g_carouselDt = 0.0f;
         g_anchorReset = true;
+        g_focusTurnAt = now;
         return;
     }
     const bool noLaps = CarouselNoLaps(view);
@@ -15166,6 +15349,7 @@ static void StepCarousel(const HomePageView &view)
             d += n;
         g_carouselTarget += (float)d;
         g_carouselFocus = view.recentFocus;
+        g_focusTurnAt = now; // square on again, then turning after the delay
     }
     if (noLaps)
     {
@@ -15344,7 +15528,7 @@ static void PlaceMovingGame(CarouselGame &g, float slot, float d, float stepAlon
     g.x = down ? 0.0f : (along + roomAlong) * cosf(dep);
     g.z = -along * sinf(dep);
     g.size = 1.0f + (grow - 1.0f) * f;
-    g.turn = down ? 0.0f : (d < 0.0f ? 1.0f : -1.0f) * l.rotation * (1.0f - f);
+    g.turn = down ? 0.0f : (d < 0.0f ? 1.0f : -1.0f) * l.rotation * (1.0f - f) + FocusTurnNow() * f;
     g.dark = l.fade / 100.0f * (1.0f - powf(0.8f, a));
     if (down)
     {
@@ -15631,6 +15815,8 @@ static void LayOutCarouselScene(const HomePageView &view, const HomeLayout &L)
         g.size = p0.size + (p1.size - p0.size) * t;
         g.turn = p0.turn + (p1.turn - p0.turn) * t;
         g.dark = p0.dark + (p1.dark - p0.dark) * t;
+        if (!down && k == 0)
+            g.turn += FocusTurnNow() * (1.0f - t); // the focus's own turn, gone as it leaves the spot
         // A negative depth brings the row towards the camera: a game about
         // to reach it is left out, rather than filling the screen.
         const float reach = g.size * (g_sceneW > 1.0f ? g_sceneW : 1.0f) * 0.5f + 0.5f;
@@ -17086,7 +17272,9 @@ static void DrawCarouselGhost(const HomePageView &view, const HomeCarouselGhost 
     g_carouselPlaceRow = ghost.row;
     g_carouselPlaceCol = ghost.col;
     g_layoutSlot = ghost.slot;
+    g_layoutGhost = true;
     LayOutCarouselScene(other, L);
+    g_layoutGhost = false;
     g_layoutSlot = -1;
     if (ghost.slot >= 0 && ghost.slot < UI_HOME_CAROUSEL_SLOTS)
     {
@@ -17105,8 +17293,10 @@ static void DrawCarouselGhost(const HomePageView &view, const HomeCarouselGhost 
     {
         const float themeRadius = g_M.radius;
         g_M.radius = S(g_look.corners);
+        g_caseCornerPx = g_M.radius;
         DrawCarouselQuads(other, false, overArt);
         g_M.radius = themeRadius;
+        g_caseCornerPx = -1.0f;
     }
     EndCarouselClip(clipped);
     RestoreCarouselState(saved);
@@ -17414,6 +17604,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
         g_layoutSlot = -1;
         const float themeRadius = g_M.radius;
         g_M.radius = S(g_look.corners); // the carousel's own corners, for its tiles
+        g_caseCornerPx = g_M.radius;    // and its cases'
         if (carouselOnScreen)
         {
             const bool clipped = ClipCarouselToPage();
@@ -17421,6 +17612,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
             EndCarouselClip(clipped);
         }
         g_M.radius = themeRadius;
+        g_caseCornerPx = -1.0f;
         g_gamesRowY = g_focusY;
         g_gamesRowH = g_focusH;
         g_activeFocusX = g_focusX;

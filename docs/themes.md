@@ -280,6 +280,17 @@ carousels**: the look every carousel has. In Edit Home, move to a carousel
 with the D-pad to pick it, and **X** moves it. With nothing more that way
 on the page, the D-pad goes on to the page beside or under it, as on Home.
 
+**Shape > Focus rotation** (`carousel-focus-rotation:`, degrees, -45 to
+45) turns the focused game itself a little, left or right, where
+**Rotation** turns the others. **Focus rotation delay**
+(`carousel-focus-rotation-delay:`, milliseconds, up to 3000) keeps it
+square on for that long after you land on it, then it turns. Carousels
+not in use show it turned. A column down has neither.
+
+**Games > Case** (`carousel-spine: on|off`) shows each cover as a 3D game
+case, the game's name down its spine; off, a flat cover. **Shape >
+Corners** rounds a case's front as it does a flat cover.
+
 **Text > Title** (`carousel-title:` `hidden`, `shown` or `with-count`)
 puts what each carousel shows over its row: "Xbox 360", "Arcade",
 "Recently played" for everything in the order you played it. **With how

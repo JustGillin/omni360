@@ -1122,6 +1122,8 @@ static void ApplyCarouselLook()
     ReadCarouselPercent("carousel-align: ", &look.align);
     ReadCarouselNumber("carousel-focus-gap: ", &look.focusGap);
     ReadCarouselNumber("carousel-rotation: ", &look.rotation);
+    ReadCarouselNumber("carousel-focus-rotation: ", &look.focusTurn);
+    ReadCarouselNumber("carousel-focus-rotation-delay: ", &look.focusTurnDelay); // ms
     ReadCarouselNumber("carousel-depth: ", &look.depth);
     ReadCarouselNumber("carousel-spacing: ", &look.spacing);
     ReadCarouselNumber("carousel-perspective: ", &look.perspective);
@@ -7092,6 +7094,8 @@ enum TunerRow
     TUNER_PEEK,
     // Shape
     TUNER_ROTATION,
+    TUNER_FOCUS_TURN,       // the focused game's own turn
+    TUNER_FOCUS_TURN_DELAY, // how long it stays square on first
     TUNER_DEPTH,
     TUNER_SPACING,
     TUNER_PERSPECTIVE,
@@ -7268,8 +7272,9 @@ static void FillCarouselRows(UiTunerRow *rows)
     rows[TUNER_ART].help = "The games' box covers, or their wallpapers with their logos on cards.";
     TunerText(rows[TUNER_BANNER], "Banner", l.art == 1 ? "-" : kTunerBanner[l.banner]);
     rows[TUNER_BANNER].help = "The cover's banner: hidden, down the left as on the cover, or across the top as on the case.";
-    TunerToggle(rows[TUNER_SPINE], "Spine", l.spine);
-    rows[TUNER_SPINE].help = "Show each cover as a 3D case, its spine with the game's name, or flat.";
+    TunerToggle(rows[TUNER_SPINE], "Case", l.spine);
+    rows[TUNER_SPINE].help = "Show each cover as a 3D game case, the game's name down its spine - or off, a flat "
+                             "cover.";
     TunerText(rows[TUNER_PRESET], "Presets", kTunerPresets[g_presetPick >= 0 ? g_presetPick : g_tunerPreset]);
     rows[TUNER_PRESET].help = g_presetPick >= 0 && g_presetPick != g_tunerPreset
                                   ? "Press A to use this preset. It replaces the settings below."
@@ -7300,6 +7305,17 @@ static void FillCarouselRows(UiTunerRow *rows)
     TunerNumber(rows[TUNER_ROTATION], "Rotation", l.rotation, "\xC2\xB0", -180.0f, 180.0f);
     rows[TUNER_ROTATION].section = "Shape";
     rows[TUNER_ROTATION].help = "How far the other games turn towards the focused one - or, below 0, away from it.";
+    TunerNumber(rows[TUNER_FOCUS_TURN], "Focus rotation", l.focusTurn, "\xC2\xB0", -45.0f, 45.0f);
+    rows[TUNER_FOCUS_TURN].help = "Turns the focused game a little itself, left or right. 0 keeps it square on.";
+    {
+        static char delayText[16];
+        _snprintf(delayText, sizeof(delayText), "%.1f s", l.focusTurnDelay / 1000.0f);
+        delayText[sizeof(delayText) - 1] = 0;
+        TunerNumber(rows[TUNER_FOCUS_TURN_DELAY], "Focus rotation delay", l.focusTurnDelay, "", 0.0f, 3000.0f);
+        strcpy(rows[TUNER_FOCUS_TURN_DELAY].value, delayText);
+        rows[TUNER_FOCUS_TURN_DELAY].help = "How long the focused game stays square on after you land on it before it "
+                                            "turns.";
+    }
     TunerNumber(rows[TUNER_DEPTH], "Depth", l.depth, "\xC2\xB0", -90.0f, 90.0f);
     rows[TUNER_DEPTH].help = "How steeply the row runs back into the screen - or, below 0, out towards you.";
     TunerNumber(rows[TUNER_SPACING], "Spacing", l.spacing, "%", -100.0f, 200.0f);
@@ -7415,6 +7431,8 @@ static void SaveTuner()
         { "carousel-focus-size: ", l.focusSize },
         { "carousel-focus-gap: ", l.focusGap },
         { "carousel-rotation: ", l.rotation },
+        { "carousel-focus-rotation: ", l.focusTurn },
+        { "carousel-focus-rotation-delay: ", l.focusTurnDelay },
         { "carousel-depth: ", l.depth },
         { "carousel-spacing: ", l.spacing },
         { "carousel-perspective: ", l.perspective },
@@ -7755,6 +7773,14 @@ static void StepCarouselRow(int row, int step)
     case TUNER_ALIGN:       StepNumber(&l.align, 5.0f * step); break;
     case TUNER_FOCUS_GAP:   StepNumber(&l.focusGap, 5.0f * step); break;
     case TUNER_ROTATION:    StepNumber(&l.rotation, 2.0f * step); break;
+    case TUNER_FOCUS_TURN:
+        l.focusTurn += 1.0f * step;
+        l.focusTurn = l.focusTurn < -45.0f ? -45.0f : (l.focusTurn > 45.0f ? 45.0f : l.focusTurn);
+        break;
+    case TUNER_FOCUS_TURN_DELAY:
+        l.focusTurnDelay += 100.0f * step;
+        l.focusTurnDelay = l.focusTurnDelay < 0.0f ? 0.0f : (l.focusTurnDelay > 3000.0f ? 3000.0f : l.focusTurnDelay);
+        break;
     case TUNER_DEPTH:       StepNumber(&l.depth, 5.0f * step); break;
     case TUNER_SPACING:     StepNumber(&l.spacing, 5.0f * step); break;
     case TUNER_PERSPECTIVE: StepNumber(&l.perspective, 5.0f * step); break;
@@ -8085,6 +8111,10 @@ static bool CarouselRowShown(int row)
         return false; // where it is is its grid row: X moves it
     if (row == TUNER_FOCUS && l.direction == 1)
         return false; // and a column's grid column too
+    if (row == TUNER_FOCUS_TURN_DELAY && l.focusTurn == 0.0f)
+        return false;
+    if (l.direction == 1 && (row == TUNER_FOCUS_TURN || row == TUNER_FOCUS_TURN_DELAY))
+        return false;
     if (l.direction == 1 && (row == TUNER_PEEK || row == TUNER_ROTATION || row == TUNER_REFLECTION))
         return false; // a column doesn't turn, has no floor, and runs off the top and bottom
     if (row == TUNER_PEEK)
