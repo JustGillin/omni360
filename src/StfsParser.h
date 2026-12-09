@@ -95,7 +95,20 @@ struct InstalledGame
     unsigned long titleThumbnailSize;
     unsigned char *contentThumbnail;
     unsigned long contentThumbnailSize;
+
+    // The key its cover is drawn by, when it isn't its title ID: one that
+    // shares its title ID with another entry (Episodes from Liberty City
+    // with GTA IV, a second disc of another release) and was given a cover
+    // of its own (CoverArt.h's EntryCoverKey). 0: by titleId. Set by the
+    // library, not the scan (main.cpp's RequestLibraryCovers).
+    unsigned long coverKey;
 };
+
+// The key a library game's cover is drawn by.
+inline unsigned long GameCoverKey(const InstalledGame &game)
+{
+    return game.coverKey != 0 ? game.coverKey : game.titleId;
+}
 
 // Frees the images and disc lists held by games[0..count). Call before
 // scanning into the same array again.

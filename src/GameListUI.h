@@ -1133,6 +1133,7 @@ enum HomeFocus
 struct HomeRecentView
 {
     unsigned long titleId; // its cover, and the page's wallpaper; 0 for none
+    unsigned long cover;   // its cover's key where that isn't titleId (a library entry's own, #53); 0: titleId
     const char *name;
     bool disc;             // the disc in the drive rather than a library game
 

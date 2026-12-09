@@ -5747,14 +5747,36 @@ static unsigned long g_coverPrefetch[MAX_INSTALLED_GAMES + 1 + SHELF_COUNT * MAX
 static int g_coverPrefetchCount = 0;
 static bool g_coverPrefetchFits = true;
 
+// Which library entries are drawn with a cover of their own: one sharing its
+// title ID with another entry, that has one picked for it alone (#53).
+static void AssignEntryCovers(const Library &lib)
+{
+    for (int i = 0; i < lib.count; ++i)
+    {
+        InstalledGame &game = lib.games[i];
+        game.coverKey = 0;
+        if (game.titleId == 0 || IsIndieGameKey(game.titleId))
+            continue;
+        bool shared = false;
+        for (int j = 0; j < lib.count && !shared; ++j)
+            shared = j != i && lib.games[j].titleId == game.titleId;
+        if (!shared)
+            continue;
+        const unsigned long key = EntryCoverKey(game.packagePath);
+        if (HasCustomCover(key))
+            game.coverKey = key;
+    }
+}
+
 static void RequestLibraryCovers(const Library &lib)
 {
     static unsigned long titleIds[MAX_INSTALLED_GAMES + 1 + SHELF_COUNT * MAX_SHELF_ITEMS];
+    AssignEntryCovers(lib);
     int n = 0;
     if (g_coverDiscTitleId != 0)
         titleIds[n++] = g_coverDiscTitleId;
     for (int i = 0; i < lib.count; ++i)
-        titleIds[n++] = lib.games[i].titleId;
+        titleIds[n++] = GameCoverKey(lib.games[i]);
 
     // Then the apps', once they're read - xboxunity has covers for some.
     if (g_shelvesRead)
@@ -21990,6 +22012,7 @@ static void AddCarouselRow(HomePageView &view, const Shell &shell, const Library
         const int g = order[k];
         HomeRecentView &tile = AddHomeTile(view);
         tile.titleId = lib.games[g].titleId;
+        tile.cover = lib.games[g].coverKey;
         tile.name = ShownName(lib.games[g]);
     }
     for (int s = 0; g_homeView == HOME_VIEW_ALL && g_carouselShow == CAROUSEL_SHOW_ALL && g_shelvesRead &&
@@ -23032,7 +23055,9 @@ static bool PickButtonsFile(char *value, size_t size)
 // CustomCovers, one picked from a drive with Y - then every source's covers for it -
 // Xbox Live's, MobCat's, LaunchBox's, xboxunity's - each one's picture
 // beside the list before it's picked. key is a title ID or a name key.
-static void ChangeGameCoverHeld(unsigned long key, const char *shown)
+// key: whose sources are listed. saveKey: where the pick is kept - key,
+// or a library entry's own (#53).
+static void ChangeGameCoverHeld(unsigned long key, const char *shown, unsigned long saveKey)
 {
     static CoverPickerRows rows;
     static char notes[COVER_MAX_ROWS][96];
@@ -23153,21 +23178,21 @@ static void ChangeGameCoverHeld(unsigned long key, const char *shown)
 
         bool ok = true;
         if (picked == 0)
-            ok = RemoveCustomCover(key);
+            ok = RemoveCustomCover(saveKey);
         else if (picked > 0 && picked < count)
         {
             // Seen in the picker, so normally loaded already; fetched now if
             // A came before it was.
             int w = 0, h = 0;
             const unsigned long *front = LoadCoverPickerRow(picked, &rows, &w, &h);
-            ok = SetCustomCoverFront(key, front);
+            ok = SetCustomCoverFront(saveKey, front);
         }
         for (int i = 0; i < COVER_MAX_ROWS; ++i)
             free(rows.fronts[i]);
         free(xboxLive);
         if (picked < 0 || picked >= count)
             return;
-        ReloadBoxArt(key);
+        ReloadBoxArt(saveKey);
         if (ok)
             ShowShellToast(Tr(STR_COVER_CHANGED), shown, UI_TOAST_SUCCESS);
         else
@@ -23179,10 +23204,10 @@ static void ChangeGameCoverHeld(unsigned long key, const char *shown)
 // The picker, and the how-to it opens, over the page it was opened from:
 // one backdrop held for both, and no screen of its own while the lists
 // are fetched - the page stays as it was until the picker appears.
-static void ChangeGameCover(unsigned long key, const char *shown)
+static void ChangeGameCover(unsigned long key, const char *shown, unsigned long saveKey = 0)
 {
     HoldDialogBackdrop();
-    ChangeGameCoverHeld(key, shown);
+    ChangeGameCoverHeld(key, shown, saveKey != 0 ? saveKey : key);
     ReleaseDialogBackdrop();
 }
 
@@ -23447,6 +23472,10 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     // Copied out: a rename re-sorts the library under the reference.
     const unsigned long titleId = lib.games[index].titleId;
     const unsigned long storageKey = StorageKeyFor(lib.games[index]);
+    unsigned long entryKey = 0; // its own cover's, if it shares its title ID with another entry
+    for (int j = 0; j < lib.count && entryKey == 0 && titleId != 0 && !IsIndieGameKey(titleId); ++j)
+        if (j != index && lib.games[j].titleId == titleId)
+            entryKey = EntryCoverKey(lib.games[index].packagePath);
     char name[256];
     _snprintf(name, sizeof(name), "%s", lib.games[index].displayName);
     name[sizeof(name) - 1] = '\0';
@@ -23552,7 +23581,16 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     else if (picked >= 0 && options[picked] == OPTION_TITLE_UPDATES)
         ManageTitleUpdates(titleId, name, "", InstalledMediaId(lib, titleId), auth);
     else if (picked >= 0 && options[picked] == OPTION_CHANGE_COVER)
-        ChangeGameCover(titleId, shown);
+    {
+        // Sharing its title ID with another entry: a cover for this one alone (#53).
+        if (entryKey != 0)
+        {
+            ChangeGameCover(titleId, shown, entryKey);
+            RequestLibraryCovers(lib); // drawn by its own key now, or by the title ID's again
+        }
+        else
+            ChangeGameCover(titleId, shown);
+    }
     else if (picked >= 0 && options[picked] == OPTION_CHANGE_BACKGROUND)
         ChangeGameArt(titleId, shown, false);
     else if (picked >= 0 && options[picked] == OPTION_CHANGE_LOGO)

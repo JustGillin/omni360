@@ -4897,6 +4897,12 @@ static D3DTexture *CachedBoxArt(unsigned long titleId)
 }
 
 // The cover for titleId, noted as used now - or NULL, and asked for.
+// A Home or carousel tile's cover key: its own, or its title ID's.
+static unsigned long RecentCover(const HomeRecentView &tile)
+{
+    return tile.cover != 0 ? tile.cover : tile.titleId;
+}
+
 static D3DTexture *BoxArtFor(unsigned long titleId)
 {
     D3DTexture *texture = CachedBoxArt(titleId);
@@ -7372,7 +7378,7 @@ static D3DTexture *ItemBoxArt(const LibraryItems &it, int item)
         return it.view->discTitleId != 0 ? BoxArtFor(it.view->discTitleId) : NULL;
     if (it.view->coverKeys != NULL)
         return BoxArtFor(it.view->coverKeys[ItemGameIndex(it, item)]);
-    return BoxArtFor(it.view->games[ItemGameIndex(it, item)].titleId);
+    return BoxArtFor(GameCoverKey(it.view->games[ItemGameIndex(it, item)]));
 }
 
 static const Icon *ItemIcon(const LibraryItems &it, int item)
@@ -11930,7 +11936,7 @@ static void DrawHomeTileArt(const HomeRecentView &tile, float x, float y, float 
         return;
     }
 
-    D3DTexture *cover = BoxArtFor(tile.titleId);
+    D3DTexture *cover = BoxArtFor(RecentCover(tile));
     // An app with no cover: its first letter on a colour of its own, as the
     // Apps page has it - DrawHomeTileLetter puts the letter on.
     if (tile.app && cover == NULL)
@@ -11965,7 +11971,7 @@ static void DrawHomeTileArt(const HomeRecentView &tile, float x, float y, float 
 // page, its name whether focused or not.
 static bool HomeTileLettered(const HomeRecentView &tile)
 {
-    return tile.app && BoxArtFor(tile.titleId) == NULL;
+    return tile.app && BoxArtFor(RecentCover(tile)) == NULL;
 }
 
 // Inside the text pass: a lettered tile's letter, in the middle of what its
@@ -15711,7 +15717,7 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
     {
         // A game: its cover in a square, its wallpaper in a wide one - or,
         // until that's here, its cover in the middle of the colour.
-        D3DTexture *cover = BoxArtFor(game.titleId);
+        D3DTexture *cover = BoxArtFor(RecentCover(game));
         bool drawn = false;
         if (TileIsWide(tile) && !game.app)
         {
@@ -16788,7 +16794,7 @@ static void DrawFlatGame(const HomeRecentView &tile, const BoxView &b, D3DCOLOR 
         fill = COL_SURFACE_HI;
     else
     {
-        D3DTexture *cover = BoxArtFor(tile.titleId);
+        D3DTexture *cover = BoxArtFor(RecentCover(tile));
         if (tile.app && cover == NULL && tile.name != NULL)
             fill = LetterTileColor(tile.name);
         float artAspect = 0.0f;
@@ -17011,7 +17017,7 @@ static void BakeSpineLabels(const HomePageView &view)
 // A game's case, or its reflection.
 static void DrawCarouselCase(const HomeRecentView &tile, const BoxView &b, D3DCOLOR shade)
 {
-    D3DTexture *cover = tile.favourites ? NULL : BoxArtFor(tile.titleId);
+    D3DTexture *cover = tile.favourites ? NULL : BoxArtFor(RecentCover(tile));
     const D3DCOLOR blank = (tile.app && cover == NULL && tile.name != NULL) ? LetterTileColor(tile.name) : COL_SURFACE_HI;
     SpineLabel label;
     const bool named = SpineLabelFor(tile, &label);
@@ -17107,7 +17113,7 @@ static void DrawCarouselQuads(const HomePageView &view, bool recentsFocused, boo
         {
             const CarouselGame &g = g_scene[i];
             const HomeRecentView &tile = view.recents[g.item];
-            if (tile.favourites || tile.empty || (tile.app && BoxArtFor(tile.titleId) == NULL))
+            if (tile.favourites || tile.empty || (tile.app && BoxArtFor(RecentCover(tile)) == NULL))
                 continue; // a letter or a mosaic has nothing worth mirroring
             BoxView b;
             CarouselView(g, b, true);
@@ -17168,7 +17174,7 @@ static void DrawCarouselQuads(const HomePageView &view, bool recentsFocused, boo
             // A case, unless it's a stand-in a case can't show: a disc in
             // the drive with no cover, or the favourites' mosaic - those
             // stay tiles, at the front's place.
-            const bool cover = BoxArtFor(tile.titleId) != NULL;
+            const bool cover = BoxArtFor(RecentCover(tile)) != NULL;
             if (g_tileStyle == UI_TILE_BOX && !tile.favourites && !tile.empty && (cover || !tile.disc))
                 DrawCarouselCase(tile, b, GreyShade(g.dark));
             else if (g_tileStyle == UI_TILE_BOX)

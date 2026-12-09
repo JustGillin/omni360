@@ -46,6 +46,8 @@ DESCRIPTION : Box art from Xbox Live, else xboxunity.net, looked up, cut to a ti
 #define STORE_NAME_KEY_TAG 0xEC000000UL
 // An indie game: 0xED, then 24 bits of its name's hash. Also LaunchBox only.
 #define INDIE_KEY_TAG      0xED000000UL
+// A library entry's own cover (EntryCoverKey): 0xEE, then 24 bits of its path's hash.
+#define ENTRY_KEY_TAG      0xEE000000UL
 #define LAUNCHBOX_URL      "https://images.launchbox-app.com/%s"
 #define MAX_HOMEBREW_NAMES 384 // the Apps, Homebrew and Emulators pages' and the Store's Homebrew page's
 #define HOMEBREW_NAME_MAX  64
@@ -908,6 +910,11 @@ bool IsIndieGameKey(unsigned long key)
     return (key & 0xFF000000UL) == INDIE_KEY_TAG;
 }
 
+unsigned long EntryCoverKey(const char *packagePath)
+{
+    return ENTRY_KEY_TAG | NameHash(packagePath != NULL ? packagePath : "");
+}
+
 // ---------------------------------------------------------------------------
 // Homebrew, found on xboxunity by name
 // ---------------------------------------------------------------------------
@@ -1130,7 +1137,8 @@ static unsigned long *FrontOfDownload(FetchResult result, Download &download, bo
 static bool IsTitleIdKey(unsigned long key)
 {
     const unsigned long tag = key & 0xFF000000UL;
-    return key != 0 && tag != HOMEBREW_KEY_TAG && tag != STORE_NAME_KEY_TAG && tag != INDIE_KEY_TAG;
+    return key != 0 && tag != HOMEBREW_KEY_TAG && tag != STORE_NAME_KEY_TAG && tag != INDIE_KEY_TAG &&
+           tag != ENTRY_KEY_TAG;
 }
 
 bool HasMobCatCover(unsigned long key)
@@ -1526,6 +1534,14 @@ static unsigned long *FetchFront(unsigned long titleId, unsigned long *downloade
     }
 
     double fetchStarted = ImageTimerMs();
+
+    // An entry's own cover is only ever a custom one: nothing to download.
+    if ((titleId & 0xFF000000UL) == ENTRY_KEY_TAG)
+    {
+        *fetchMs = 0.0;
+        *outFailed = false;
+        return NULL;
+    }
 
     // A Store game with no title ID, or an indie game: LaunchBox is all
     // there is.

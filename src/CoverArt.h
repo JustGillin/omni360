@@ -190,6 +190,11 @@ unsigned long IndieCoverKey(const char *name);
 unsigned long IndieGameKey(const char *name);
 bool IsIndieGameKey(unsigned long key);
 
+// A library entry's own cover's key, made from where it is, for an entry
+// that shares its title ID with another and has a cover picked for it alone
+// (issue #53). Only ever a custom cover: nothing is downloaded for one.
+unsigned long EntryCoverKey(const char *packagePath);
+
 // The names behind the homebrew keys in the next RequestCoverArt list.
 // Replaces any earlier names.
 void SetHomebrewCoverNames(const char *const *names, int count);
