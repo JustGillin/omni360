@@ -25607,6 +25607,127 @@ static void HandleFinishedDownloads(Shell &shell, bool &haveAuth)
     }
 }
 
+// ---- Toasts for what happens behind the page (#69) ------------------------------
+
+// USB drives plugged in and taken out. A thread looks at the ports every
+// 2 s - asking a port with nothing in it is quick, one with a drive
+// spinning up isn't, and the page shouldn't wait on that - and the shell
+// says what changed. Nothing at start: the drives already there aren't news.
+static const char *const kWatchedDrives[] = { "Usb0:", "Usb1:", "Usb2:" };
+#define WATCHED_DRIVES (int)(sizeof(kWatchedDrives) / sizeof(kWatchedDrives[0]))
+static volatile LONG g_drivesThere = -1; // a bit a port; -1 until first looked at
+static unsigned long long g_driveFree[WATCHED_DRIVES];
+
+static DWORD WINAPI DriveWatchEntry(LPVOID)
+{
+    for (;;)
+    {
+        LONG mask = 0;
+        for (int i = 0; i < WATCHED_DRIVES; ++i)
+        {
+            char root[8];
+            _snprintf(root, sizeof(root), "%s\\", kWatchedDrives[i]);
+            root[sizeof(root) - 1] = '\0';
+            ULARGE_INTEGER freeBytes, total;
+            if (GetDiskFreeSpaceExA(root, &freeBytes, &total, NULL))
+            {
+                g_driveFree[i] = freeBytes.QuadPart;
+                mask |= 1 << i;
+            }
+        }
+        InterlockedExchange(&g_drivesThere, mask);
+        Sleep(2000);
+    }
+}
+
+static void StartDriveWatch()
+{
+    HANDLE thread = CreateThread(NULL, 64 * 1024, DriveWatchEntry, NULL, CREATE_SUSPENDED, NULL);
+    if (thread == NULL)
+        return;
+    XSetThreadProcessor(thread, 4); // beside the spine worker: mostly asleep
+    ResumeThread(thread);
+    CloseHandle(thread);
+}
+
+static void PollDriveChanges(Shell &shell)
+{
+    static LONG known = -1;
+    const LONG now = InterlockedCompareExchange(&g_drivesThere, 0, 0);
+    if (now < 0 || now == known)
+        return;
+    if (known < 0)
+    {
+        known = now;
+        return;
+    }
+    for (int i = 0; i < WATCHED_DRIVES; ++i)
+    {
+        const bool was = (known & (1 << i)) != 0, is = (now & (1 << i)) != 0;
+        if (was == is)
+            continue;
+        if (is)
+        {
+            char freeText[32], message[96];
+            FormatBytes(g_driveFree[i], freeText, sizeof(freeText));
+            TrFormat(message, sizeof(message), STR_USB_DRIVE_FREE, kWatchedDrives[i], freeText);
+            ShowShellToast(Tr(STR_USB_DRIVE_CONNECTED), message, UI_TOAST_INFO);
+        }
+        else
+            ShowShellToast(Tr(STR_USB_DRIVE_REMOVED), kWatchedDrives[i], UI_TOAST_INFO);
+        dprintf("[drives] %s %s\n", kWatchedDrives[i], is ? "plugged in" : "taken out");
+    }
+    known = now;
+    shell.stale = true;
+    shell.filesStale = true; // the file manager's drive list
+}
+
+// A download starting after waiting its turn. One that starts as it's
+// added isn't news - "Added to the Queue" just said so - so only one
+// that waited 5 s or more. Finishing and failing are HandleFinishedDownloads'.
+static void PollQueueStarts()
+{
+    static DWORD lastLook = 0;
+    const DWORD tick = GetTickCount();
+    if (tick - lastLook < 1000)
+        return;
+    lastLook = tick;
+
+    struct Seen
+    {
+        int id;
+        DWORD since;
+        bool told;
+    };
+    static Seen seen[MAX_QUEUE_JOBS];
+    static int seenCount = 0;
+    static QueueJobSnapshot jobs[MAX_QUEUE_JOBS];
+    const int n = SnapshotDownloadQueue(jobs, MAX_QUEUE_JOBS);
+
+    Seen fresh[MAX_QUEUE_JOBS];
+    int freshCount = 0;
+    for (int i = 0; i < n && freshCount < MAX_QUEUE_JOBS; ++i)
+    {
+        const QueueJobSnapshot &j = jobs[i];
+        if (j.state == QUEUE_FINISHED)
+            continue;
+        Seen s = { j.id, tick, false };
+        for (int k = 0; k < seenCount; ++k)
+            if (seen[k].id == j.id)
+                s = seen[k];
+        if (j.state == QUEUE_ACTIVE && !s.told)
+        {
+            s.told = true;
+            if (tick - s.since >= 5000)
+                ShowShellToast(Tr(STR_DOWNLOAD_STARTED), j.gameName[0] != '\0' ? j.gameName : j.title,
+                               UI_TOAST_INFO);
+        }
+        fresh[freshCount++] = s;
+    }
+    memcpy(seen, fresh, sizeof(Seen) * freshCount);
+    seenCount = freshCount;
+}
+
 // What adding a row from a picker says. Never a blocking message - the point
 // of the queue is that choosing a download doesn't stop you.
 static void ReportEnqueue(EnqueueResult result, const char *filename)
@@ -29809,6 +29930,7 @@ int main()
     // Waits until the Store is first opened to fetch anything.
     if (!StartStoreArt())
         dprintf("ERROR: the Store's art worker didn't start - its tiles stay plain\n");
+    StartDriveWatch();
 
     // xbox.com's wallpapers: nothing fetched until the picker opens, but
     // Home's own, if it has one, is read now.
@@ -30148,6 +30270,8 @@ int main()
 
         // Finished downloads first, since they can make the rest stale.
         HandleFinishedDownloads(shell, haveAuth);
+        PollQueueStarts();
+        PollDriveChanges(shell);
         const double dlUpdate = ImageTimerMs();
         PollUpdateCheck(shell);
         const double dlRescan = ImageTimerMs();
