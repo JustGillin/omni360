@@ -17,6 +17,9 @@ byte arrays.
                                                        font presets anyone's
                                                        theme can pick, from
                                                        github.com/google/fonts
+  Noto Sans SC      Media/Fonts/NotoSansSC-Subset-*.ttf  Simplified Chinese, cut to
+                                                       the characters zh-cn.txt
+                                                       uses by make_cjk_font.py
   Phosphor          Media/Fonts/Phosphor.ttf           icons for Home's tiles, from
                                                        @phosphor-icons/web (MIT:
                                                        Phosphor-LICENSE.txt); the
@@ -56,6 +59,8 @@ FONTS = [
     ('kTitilliumBoldTtf', 'TitilliumWeb-SemiBold.ttf', 'Titillium Web SemiBold'),
     ('kChakraPetchTtf', 'ChakraPetch-Regular.ttf', 'Chakra Petch Regular'),
     ('kChakraPetchBoldTtf', 'ChakraPetch-SemiBold.ttf', 'Chakra Petch SemiBold'),
+    ('kNotoSansScTtf', 'NotoSansSC-Subset-Regular.ttf', 'Noto Sans SC, cut to Chinese UI text (make_cjk_font.py)'),
+    ('kNotoSansScBoldTtf', 'NotoSansSC-Subset-SemiBold.ttf', 'Noto Sans SC SemiBold, cut the same way'),
     ('kPhosphorTtf', 'Phosphor.ttf', 'Phosphor (icons, MIT: Phosphor-LICENSE.txt)'),
     ('kPhosphorBoldTtf', 'Phosphor-Bold.ttf', 'Phosphor Bold (icons, MIT: Phosphor-LICENSE.txt)'),
     ('kPhosphorLightTtf', 'Phosphor-Light.ttf', 'Phosphor Light (icons, MIT: Phosphor-LICENSE.txt)'),

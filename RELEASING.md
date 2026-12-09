@@ -58,7 +58,7 @@ Translate the text after each `=` in those files, keeping every `{1}`-style plac
 python tools/make_languages.py --merge
 ```
 
-This puts the lines into each language file in the template's order. A line left as the English is skipped, so nothing goes in untranslated by accident. A changed line given back unchanged is recorded as checked in `tools/data/translations-reviewed.txt`, so it isn't flagged again. Run `--todo` once more: every language should say "up to date", and the todo files are removed.
+This puts the lines into each language file in the template's order. A line left as the English is skipped, so nothing goes in untranslated by accident. A changed line given back unchanged is recorded as checked in `tools/data/translations-reviewed.txt`, so it isn't flagged again. If `zh-cn.txt` changed, cut its font again so the new characters are in it: `python tools/make_cjk_font.py <NotoSansSC[wght].ttf>`, then `python tools/make_font_data.py` (`Languages/README.md` says where the font comes from). Run `--todo` once more: every language should say "up to date", and the todo files are removed.
 
 Finally, compile:
 

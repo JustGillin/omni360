@@ -69,7 +69,7 @@ Omni360 is a dashboard, a store and a library in one app on the console. Launch 
 - **Homebrew in the Store**: the ConsoleMods repo's apps, games and emulators, and featured apps from their creators - [XenonNow](https://github.com/PrincessGhostface/XenonNow) for GeForce NOW and [Tube360](https://github.com/revive360/tube360) for YouTube - always at their latest version. If you like them, give them a star on GitHub.
 - **A full store** with featured games, collections, genres, series and search, filtered by region, language or rating. Every game gets a proper page with its description, ratings, screenshots and artwork.
 - **Background downloads.** Everything downloads and installs while you keep browsing, with a popup when each job finishes or fails. Nothing downloads without you choosing it.
-- **Eight languages**, Russian included.
+- **Nine languages**, Russian and Simplified Chinese included.
 - **Updates itself** from inside the app, installing only releases signed with the project's key.
 - **Faster downloads with the optional [PC/Mac helper](#faster-downloads-with-the-pc-helper-optional).**
 

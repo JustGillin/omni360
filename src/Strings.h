@@ -55,6 +55,9 @@ const char *TrNum(long n);
 // Whether the language in use is written in Cyrillic (@script = cyrillic):
 // the UI then draws in a typeface that has its letters.
 bool LanguageNeedsCyrillic();
+// Whether it's written in Chinese (@script = chinese): the UI then draws in
+// Noto Sans SC, cut to the characters the language files use.
+bool LanguageNeedsChinese();
 
 // TrFormat with {1} = n, picking idOne when n is 1 and idOther otherwise.
 // A language with more plural forms writes them into one string, "a | b |

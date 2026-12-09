@@ -223,6 +223,7 @@ struct Language
     bool machine;                        // @machine = yes
     int plural;                          // @plural: PLURAL_*, how a count picks among "a | b | c"
     bool cyrillic;                       // @script = cyrillic: needs a font with those letters
+    bool chinese;                        // @script = chinese: drawn in Noto Sans SC
     const char *builtIn; // the compiled-in text, or NULL for a file-only language
 };
 
@@ -239,6 +240,11 @@ static int CurrentPluralRule()
 bool LanguageNeedsCyrillic()
 {
     return g_current > 0 && g_current < g_languageCount && g_languages[g_current].cyrillic;
+}
+
+bool LanguageNeedsChinese()
+{
+    return g_current > 0 && g_current < g_languageCount && g_languages[g_current].chinese;
 }
 
 
@@ -362,6 +368,7 @@ static void AddLanguage(const char *code, const char *text, const char *builtIn)
     char script[16];
     ReadLanguageMeta(text, "@script", script, sizeof(script));
     l.cyrillic = _stricmp(script, "cyrillic") == 0;
+    l.chinese = _stricmp(script, "chinese") == 0;
     if (l.name[0] == '\0')
     {
         _snprintf(l.name, sizeof(l.name), "%s", code);

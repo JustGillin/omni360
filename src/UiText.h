@@ -62,6 +62,7 @@ enum UiFace
     UI_FACE_TITILLIUM,
     UI_FACE_CHAKRA_PETCH,
     UI_FACE_CUSTOM,    // a TrueType file of your own: SetCustomFace says which
+    UI_FACE_NOTO_SC,   // Chinese, whatever the theme picks: never chosen itself
     UI_FACE_COUNT
 };
 

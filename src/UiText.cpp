@@ -102,6 +102,11 @@ static FaceInfo kFaces[UI_FACE_COUNT] =
     // it is rather than written out (data NULL). Selawik Bold's numbers for
     // the badge, since the file's own aren't read on the console.
     { { L"", NULL, NULL, 0 }, { L"", NULL, NULL, 0 }, 1.0f, 2048.0f, 1553.0f, 1434.0f, 1460.0f },
+    // UI_FACE_NOTO_SC: Simplified Chinese, a subset (tools/make_cjk_font.py).
+    // Its Latin is about as wide as Open Sans's.
+    { { L"Noto Sans SC", "notosanssc.ttf", kNotoSansScTtf, kNotoSansScTtfSize },
+      { L"Noto Sans SC SemiBold", "notosanscsb.ttf", kNotoSansScBoldTtf, kNotoSansScBoldTtfSize },
+      0.97f, 1000.0f, 762.0f, 739.0f, 752.0f },
 };
 
 // The custom face's names and files, as kFaces' entry points at them. Each
@@ -547,16 +552,33 @@ static bool TtfHasCodepoint(const char *path, unsigned long cp)
     return has;
 }
 
+// Whether a face has a codepoint: the built-in ones as listed, a file of
+// your own asked once for each one set.
+static bool CustomFaceHas(unsigned long cp);
+
+static bool FaceHasChinese(int face)
+{
+    if (face == UI_FACE_NOTO_SC)
+        return true;
+    return face == UI_FACE_CUSTOM && CustomFaceHas(0x4E2D); // 中
+}
+
 static bool FaceHasCyrillic(int face)
 {
     if (face == UI_FACE_OPEN_SANS)
         return true;
-    if (face != UI_FACE_CUSTOM)
-        return false;
-    // A file of your own: asked once for each one set.
-    static int askedFor = -1;
-    static bool answer = false;
-    if (askedFor != g_customGeneration)
+    return face == UI_FACE_CUSTOM && CustomFaceHas(0x0416); // Ж
+}
+
+// A file of your own: each codepoint asked once for each one set (two are
+// ever asked, so two answers kept).
+static bool CustomFaceHas(unsigned long cp)
+{
+    static int askedFor[2] = { -1, -1 };
+    static unsigned long askedCp[2] = { 0, 0 };
+    static bool answer[2] = { false, false };
+    const int slot = cp >= 0x2E80 ? 1 : 0;
+    if (askedFor[slot] != g_customGeneration || askedCp[slot] != cp)
     {
         char path[160];
         _snprintf(path, sizeof(path), "game:\\%s", g_customFile);
@@ -564,10 +586,11 @@ static bool FaceHasCyrillic(int face)
         for (char *c = path; *c != '\0'; ++c)
             if (*c == '/')
                 *c = '\\';
-        answer = TtfHasCodepoint(path, 0x0416); // Ж
-        askedFor = g_customGeneration;
+        answer[slot] = TtfHasCodepoint(path, cp);
+        askedFor[slot] = g_customGeneration;
+        askedCp[slot] = cp;
     }
-    return answer;
+    return answer[slot];
 }
 
 void UiFont::RefreshFace()
@@ -582,6 +605,8 @@ void UiFont::SetFace(int face)
     g_wantedFace = face;
     if (LanguageNeedsCyrillic() && !FaceHasCyrillic(face))
         face = UI_FACE_OPEN_SANS;
+    if (LanguageNeedsChinese() && !FaceHasChinese(face))
+        face = UI_FACE_NOTO_SC;
     m_face = face;
     if (!m_ready)
         return;

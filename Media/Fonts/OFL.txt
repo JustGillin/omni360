@@ -4,6 +4,7 @@ Copyright 2020 The Space Grotesk Project Authors (https://github.com/floriankars
 Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
 Copyright (c) 2009-2011 by Accademia di Belle Arti di Urbino and students of MA course of Visual design. Some rights reserved.
 Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch.git)
+Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'. Noto Sans SC is from Google Fonts; Omni360 carries a subset of it.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at: http://scripts.sil.org/OFL
