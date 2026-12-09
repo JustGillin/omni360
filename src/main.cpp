@@ -1565,7 +1565,11 @@ static const char *const kTileIconKeys[UI_NAVICON_COUNT] = { "games", "apps", "h
                                                            "queue", "settings", "drive", "usb", "folder", "check",
                                                            "keyboard", "file", "disc", "copy", "move", "trash",
                                                            "star", "home", "friends", "messages", "party",
-                                                           "trophy", "gamercard", "players", "ticket", "shuffle" };
+                                                           "trophy", "gamercard", "players", "ticket", "shuffle",
+                                                           // the action menus' - named so every entry is a word
+                                                           "pencil", "undo", "cover", "background", "logo", "code",
+                                                           "dlc", "update", "trainer", "storage", "exit", "restart",
+                                                           "power", "theme", "close" };
 
 // A Phosphor icon by its name ("game-controller"), as kPhosphorIcons index;
 // -1 if there's none by that name. The list is by name.
@@ -6559,7 +6563,8 @@ static void FolderRowMenu(int index, Library &lib, const char *gamesPath, Settin
 
     // Whatever it opens next is drawn over the page, not over this menu.
     HoldDialogBackdrop();
-    const int picked = ShowAlertListExUI(row.path, NULL, labels, NULL, count, 0, NULL, NULL, false);
+    const int icons[3] = { UI_ICON_FOLDER, UI_ICON_PENCIL, UI_ICON_DELETE };
+    const int picked = ShowAlertListExUI(row.path, NULL, labels, NULL, count, 0, icons, NULL, false);
     const int action = (picked >= 0 && picked < count) ? actions[picked] : -1;
     if (action == MENU_DEPTH)
     {
@@ -9395,7 +9400,8 @@ static void AskRemoveHomePage()
         const char *labels[] = { move, "Delete them", "Cancel" };
         dprintf("[pages] asking to remove %s: %d tiles, %d widgets, carousel %d\n", name, tiles, widgets,
                 carousel ? 1 : 0);
-        const int picked = ShowAlertListUI(heading, message, labels, NULL, 3, 0, NULL);
+        const int icons[] = { UI_ICON_MOVE, UI_ICON_DELETE, UI_ICON_CLOSE };
+        const int picked = ShowAlertListUI(heading, message, labels, NULL, 3, 0, icons);
         dprintf("[pages] remove %s: picked %d\n", name, picked);
         if (picked == 0)
             to = before;
@@ -13663,7 +13669,8 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
     else if (pressed & XINPUT_GAMEPAD_B)
     {
         const char *labels[] = { Tr(STR_EDIT_SAVE_CHANGES), Tr(STR_THEME_SAVE_AS), Tr(STR_EDIT_DONT_SAVE) };
-        const int picked = ShowAlertListExUI(Tr(STR_EDIT_LEAVE), NULL, labels, NULL, 3, 0, NULL, NULL, false);
+        const int icons[] = { UI_ICON_CHECK, UI_ICON_THEME, UI_ICON_CLOSE };
+        const int picked = ShowAlertListExUI(Tr(STR_EDIT_LEAVE), NULL, labels, NULL, 3, 0, icons, NULL, false);
         if (picked == 1)
         {
             // Saved as it is, then as a theme - cancelling the name keeps
@@ -19058,20 +19065,25 @@ static bool ExitMenu()
     // default is Omni360 and leaving would only open it again.
     const char *rows[4];
     ExitAction actions[4];
+    int icons[4];
     int count = 0;
     if (!DefaultDashboardIsOmni360())
     {
         rows[count] = Tr(STR_EXIT);
+        icons[count] = UI_ICON_EXIT;
         actions[count++] = EXIT_TO_DASHBOARD;
     }
     rows[count] = Tr(STR_EXIT_XBOX_DASHBOARD);
+    icons[count] = UI_ICON_HOME;
     actions[count++] = EXIT_TO_XBOX_DASHBOARD;
     rows[count] = Tr(STR_EXIT_RESTART);
+    icons[count] = UI_ICON_RESTART;
     actions[count++] = EXIT_RESTART;
     rows[count] = Tr(STR_EXIT_TURN_OFF);
+    icons[count] = UI_ICON_POWER;
     actions[count++] = EXIT_TURN_OFF;
 
-    const int answer = ShowAlertListExUI(Tr(STR_EXIT_OMNI360), message, rows, NULL, count, 0, NULL, NULL, false,
+    const int answer = ShowAlertListExUI(Tr(STR_EXIT_OMNI360), message, rows, NULL, count, 0, icons, NULL, false,
                                          pending > 0 ? Tr(STR_LEAVING_STOPS_THEM_FILES_THAT) : NULL);
     g_exitAction = (answer >= 0 && answer < count) ? actions[answer] : EXIT_NONE;
     return g_exitAction != EXIT_NONE;
@@ -23655,7 +23667,27 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     for (int i = 0; i < count; ++i)
         if (options[i] == OPTION_TRAINER && TrainerOnFor(lib, titleId))
             notes[i] = Tr(STR_TRAINER_CHEAT_ON);
-    const int picked = ShowAlertListUI(shown, message, labels, notes, count, favourite ? 1 : 0);
+    int icons[12];
+    for (int i = 0; i < count; ++i)
+    {
+        switch (options[i])
+        {
+        case OPTION_FAVOURITE:         icons[i] = UI_ICON_STAR; break;
+        case OPTION_RENAME:            icons[i] = UI_ICON_PENCIL; break;
+        case OPTION_ORIGINAL_NAME:     icons[i] = UI_ICON_UNDO; break;
+        case OPTION_CHANGE_COVER:      icons[i] = UI_ICON_COVER; break;
+        case OPTION_CHANGE_BACKGROUND: icons[i] = UI_ICON_BACKGROUND; break;
+        case OPTION_CHANGE_LOGO:       icons[i] = UI_ICON_LOGO; break;
+        case OPTION_LAUNCH_FILE:       icons[i] = UI_ICON_CODE; break;
+        case OPTION_DLC:               icons[i] = UI_ICON_DLC; break;
+        case OPTION_TITLE_UPDATES:     icons[i] = UI_ICON_UPDATE; break;
+        case OPTION_TRAINER:
+        case OPTION_GET_TRAINER:       icons[i] = UI_ICON_TRAINER; break;
+        case OPTION_MANAGE:            icons[i] = UI_ICON_STORAGE; break;
+        default:                       icons[i] = UI_ICON_NONE; break;
+        }
+    }
+    const int picked = ShowAlertListUI(shown, message, labels, notes, count, favourite ? 1 : 0, icons);
     // The ones that are dialogs of their own open over the same held page.
     if (picked >= 0 && options[picked] == OPTION_TRAINER)
         ChooseTrainerCheats(titleId, shown);
@@ -24032,14 +24064,18 @@ static void ShelfItemOptions(Shelf &shelf)
     // Rename, Use the original name when it's renamed, then Change cover.
     const char *labels[3] = { Tr(STR_RENAME), Tr(STR_USE_THE_ORIGINAL_NAME), Tr(STR_CHANGE_COVER) };
     const int coverRow = renamed ? 2 : 1;
+    int icons[3] = { UI_ICON_PENCIL, UI_ICON_UNDO, UI_ICON_COVER };
     if (!renamed)
+    {
         labels[1] = labels[2];
+        icons[1] = icons[2];
+    }
     char message[320] = "";
     if (renamed)
         TrFormat(message, sizeof(message), STR_ORIGINALLY, name);
     message[sizeof(message) - 1] = '\0';
     HoldDialogBackdrop();
-    const int picked = ShowAlertListUI(shown, message, labels, NULL, coverRow + 1, 0);
+    const int picked = ShowAlertListUI(shown, message, labels, NULL, coverRow + 1, 0, icons);
     if (picked == coverRow)
         ChangeGameCover(shelf.coverKeys[shelf.selected], shown); // its cover is asked for by this key
     ReleaseDialogBackdrop();

@@ -72,6 +72,21 @@ enum NavIconId
     NAV_ICON_PLAYERS,
     NAV_ICON_TICKET,
     NAV_ICON_SHUFFLE,
+    NAV_ICON_PENCIL,
+    NAV_ICON_UNDO,
+    NAV_ICON_COVER,
+    NAV_ICON_BACKGROUND,
+    NAV_ICON_LOGO,
+    NAV_ICON_CODE,
+    NAV_ICON_DLC,
+    NAV_ICON_UPDATE,
+    NAV_ICON_TRAINER,
+    NAV_ICON_STORAGE,
+    NAV_ICON_EXIT,
+    NAV_ICON_RESTART,
+    NAV_ICON_POWER,
+    NAV_ICON_THEME,
+    NAV_ICON_CLOSE,
     NAV_ICON_COUNT
 };
 static const unsigned short kNavIconGlyph[NAV_ICON_COUNT] = {
@@ -102,6 +117,21 @@ static const unsigned short kNavIconGlyph[NAV_ICON_COUNT] = {
     0xE1A0, // clock-counter-clockwise
     0xE490, // ticket
     0xE422, // shuffle
+    0xE3B4, // pencil-simple
+    0xE038, // arrow-counter-clockwise
+    0xE2CC, // image-square
+    0xE2CA, // image
+    0xE6EE, // text-aa
+    0xE914, // file-code
+    0xE596, // puzzle-piece
+    0xE030, // arrow-circle-up
+    0xE5BA, // sword
+    0xE2A0, // hard-drives
+    0xE42A, // sign-out
+    0xE036, // arrow-clockwise
+    0xE3DA, // power
+    0xE6F0, // paint-brush
+    0xE4F6, // x
 };
 
 unsigned short UiNavIconGlyph(int icon)
@@ -8569,7 +8599,9 @@ static D3DCOLOR Faded(D3DCOLOR color, float a)
 
 #define ALERT_MAX_BUTTONS 4
 #define ALERT_LIST_ROW_H  52.0f
-#define ALERT_LIST_ROWS   6     // shown at once; the rest scroll
+#define ALERT_LIST_PAD    18.0f // a list's margin: its rows nearly reach the card's edges
+#define ALERT_LIST_W      480.0f
+#define ALERT_LIST_ROWS   9     // shown at once; the rest scroll
 
 static void DrawNavIcon(int icon, float cx, float cy, float size, D3DCOLOR tint); // with Home's nav row
 
@@ -8588,6 +8620,23 @@ static int NavIconForListIcon(int icon)
     case UI_ICON_COPY:     return NAV_ICON_COPY;
     case UI_ICON_MOVE:     return NAV_ICON_MOVE;
     case UI_ICON_DELETE:   return NAV_ICON_TRASH;
+    case UI_ICON_STAR:     return NAV_ICON_STAR;
+    case UI_ICON_HOME:     return NAV_ICON_HOME;
+    case UI_ICON_PENCIL:     return NAV_ICON_PENCIL;
+    case UI_ICON_UNDO:       return NAV_ICON_UNDO;
+    case UI_ICON_COVER:      return NAV_ICON_COVER;
+    case UI_ICON_BACKGROUND: return NAV_ICON_BACKGROUND;
+    case UI_ICON_LOGO:       return NAV_ICON_LOGO;
+    case UI_ICON_CODE:       return NAV_ICON_CODE;
+    case UI_ICON_DLC:        return NAV_ICON_DLC;
+    case UI_ICON_UPDATE:     return NAV_ICON_UPDATE;
+    case UI_ICON_TRAINER:    return NAV_ICON_TRAINER;
+    case UI_ICON_STORAGE:    return NAV_ICON_STORAGE;
+    case UI_ICON_EXIT:       return NAV_ICON_EXIT;
+    case UI_ICON_RESTART:    return NAV_ICON_RESTART;
+    case UI_ICON_POWER:      return NAV_ICON_POWER;
+    case UI_ICON_THEME:      return NAV_ICON_THEME;
+    case UI_ICON_CLOSE:      return NAV_ICON_CLOSE;
     default:               return -1;
     }
 }
@@ -8758,7 +8807,9 @@ static int RunAlert(const char *heading, const char *message, const char *detail
     // The card's size, from how much its text needs. A long message - a
     // game's known issues - makes it wider before it makes it taller.
     // Wider again when its buttons wouldn't fit side by side.
-    const float pad = S(ALERT_PAD);
+    // A list is narrower, its rows running nearly edge to edge, as the
+    // Series' menus are.
+    const float pad = list ? S(ALERT_LIST_PAD) : S(ALERT_PAD);
     const float gap = S(14.0f);
     float buttonX[ALERT_MAX_BUTTONS], buttonW[ALERT_MAX_BUTTONS];
     float buttonsW = 0.0f;
@@ -8774,13 +8825,13 @@ static int RunAlert(const char *heading, const char *message, const char *detail
                          : (g_alertCover != NULL && !list) ? S(ALERT_COVER)
                                                            : 0.0f;
     const float textX0 = coverS > 0.0f ? coverS + S(24.0f) : 0.0f;
-    float wide = (maxMessageLines > 5) ? S(840.0f) : S(ALERT_W);
+    float wide = (maxMessageLines > 5) ? S(840.0f) : list ? S(ALERT_LIST_W) : S(ALERT_W);
     wide += textX0;
     if (wide < buttonsW + pad * 2.0f)
         wide = buttonsW + pad * 2.0f;
     const float cardW = (wide < g_M.screenW - S(80.0f)) ? wide : g_M.screenW - S(80.0f);
     const float textW = cardW - pad * 2.0f - textX0;
-    const float titleH = LineHeight(1.15f);
+    const float titleH = LineHeight(1.35f);
     const float messageLineH = LineHeight(0.9f) * 1.15f;
     const float detailLineH = LineHeight(0.76f) * 1.15f;
     const int messageLines = hasMessage ? TextWrappedLines(message, textW, 0.9f, maxMessageLines) : 0;
@@ -8843,7 +8894,7 @@ static int RunAlert(const char *heading, const char *message, const char *detail
     LayoutButtonHintsRight(hints, hintCount);
 
     // A row's icon, when the list has them, sits before its label.
-    const float iconSize = S(26.0f);
+    const float iconSize = S(22.0f);
     const float labelX = rowIcons != NULL ? S(22.0f) + iconSize + S(14.0f) : S(22.0f);
 
     // A button dialog opens where its caller says - a confirmation on Cancel,
@@ -8957,8 +9008,11 @@ static int RunAlert(const char *heading, const char *message, const char *detail
         DrawRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, Faded(COL_ALERT_DIM, a));
         DrawDialogFooterBand(a);
 
-        ShadowRound(cardX, cardY + S(6.0f), cardW, cardH, g_M.radius, S(28.0f), Faded(COL_SHADOW, a));
-        FillRound(cardX, cardY, cardW, cardH, g_M.radius, Faded(COL_SURFACE, a));
+        // As the Series' menus: a card a shade lighter than the page, the
+        // page faintly through it, rounder corners.
+        const float cardR = g_M.radius * 1.6f;
+        ShadowRound(cardX, cardY + S(6.0f), cardW, cardH, cardR, S(28.0f), Faded(COL_SHADOW, a));
+        FillRound(cardX, cardY, cardW, cardH, cardR, Faded((COL_SURFACE_HI & 0x00FFFFFF) | 0xF2000000, a));
 
         const float footY = cardY + cardH - pad - footH;
         const float innerX = cardX + pad;
@@ -9001,9 +9055,10 @@ static int RunAlert(const char *heading, const char *message, const char *detail
         }
         if (list)
         {
-            // Square-cornered rows: pills stacked six deep read as buttons
-            // rather than as a list.
+            // As the Series' menus: plain rows, the focused one a lighter
+            // plate glowing in the accent colour.
             const float plateH = rowH - S(6.0f);
+            const float plateR = R(6.0f);
             for (int r = 0; r < rowsShown; ++r)
             {
                 const int i = scroll + r;
@@ -9012,15 +9067,14 @@ static int RunAlert(const char *heading, const char *message, const char *detail
                     continue; // a heading: its words alone
                 if (i == focus)
                 {
-                    // Every focused row gets the outline - one only to read
-                    // (an installed DLC) as well, or focus is hard to see.
-                    FillRound(innerX, y, textW, plateH, 0.0f, Faded(COL_ALERT_BTN_HI, a));
+                    // Every focused row gets the glow and outline - one only
+                    // to read (an installed DLC) as well, or focus is hard to see.
+                    ShadowRound(innerX, y, textW, plateH, plateR, S(16.0f),
+                                Faded((COL_GREEN & 0x00FFFFFF) | 0x90000000, a));
+                    FillRound(innerX, y, textW, plateH, plateR, Faded(COL_ALERT_BTN_HI, a));
                     if (t >= 1.0f)
-                        FocusRing(innerX, y, textW, plateH, 0.0f);
+                        FocusRingColored(innerX, y, textW, plateH, plateR, COL_GREEN_HI);
                 }
-                else
-                    FillRound(innerX, y, textW, plateH, 0.0f,
-                              Faded(AlertRowPicks(rowKinds, i) ? COL_ALERT_BTN : COL_SURFACE_HI, a));
 
                 // Delete's bin is red, whatever has focus: a row that can't
                 // be undone should look it.
@@ -9055,7 +9109,7 @@ static int RunAlert(const char *heading, const char *message, const char *detail
         TextBegin();
         float y = cardY + pad;
         const float textX = innerX + textX0;
-        Text(textX, y, 1.15f, Faded(COL_TEXT, a), heading, ATGFONT_TRUNCATED, textW, true);
+        Text(textX, y, 1.35f, Faded(COL_TEXT, a), heading, ATGFONT_TRUNCATED, textW, true);
         y += titleH + S(12.0f);
         if (hasMessage)
             TextWrapped(textX, y, 0.9f, Faded(COL_TEXT, a), message, textW, messageLineH, maxMessageLines);
@@ -9083,7 +9137,7 @@ static int RunAlert(const char *heading, const char *message, const char *detail
                     // The label across the whole row, the note under it.
                     const float labelH = LineHeight(0.85f) * 1.1f, noteH = LineHeight(0.76f) * 1.1f;
                     const float top = cy - (labelH + (hasNote ? noteH : 0.0f)) * 0.5f;
-                    TextMid(innerX + labelX, top + labelH * 0.5f, 0.85f, Faded(COL_TEXT, a), rowLabels[i],
+                    TextMid(innerX + labelX, top + labelH * 0.5f, 0.95f, Faded(COL_TEXT, a), rowLabels[i],
                             ATGFONT_TRUNCATED, textW - labelX - S(22.0f), true);
                     if (hasNote)
                         TextMid(innerX + labelX, top + labelH + noteH * 0.5f, 0.76f,
@@ -9095,7 +9149,7 @@ static int RunAlert(const char *heading, const char *message, const char *detail
                 float labelW = textW - labelX - S(22.0f);
                 if (hasNote)
                     labelW -= TextWidth(rowNotes[i], 0.76f) + S(20.0f);
-                TextMid(innerX + labelX, cy, 0.85f, Faded(COL_TEXT, a), rowLabels[i], ATGFONT_TRUNCATED, labelW,
+                TextMid(innerX + labelX, cy, 0.95f, Faded(COL_TEXT, a), rowLabels[i], ATGFONT_TRUNCATED, labelW,
                         AlertRowPicks(rowKinds, i));
                 if (hasNote)
                     TextMid(innerX + textW - S(22.0f), cy, 0.76f, Faded(i == focus ? COL_TEXT : COL_TEXT2, a),

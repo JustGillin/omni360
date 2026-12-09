@@ -600,7 +600,11 @@ enum UiIconId
     UI_NAVICON_SETTINGS, UI_NAVICON_DRIVE, UI_NAVICON_USB, UI_NAVICON_FOLDER, UI_NAVICON_CHECK, UI_NAVICON_KEYBOARD, UI_NAVICON_FILE,
     UI_NAVICON_DISC, UI_NAVICON_COPY, UI_NAVICON_MOVE, UI_NAVICON_TRASH, UI_NAVICON_STAR, UI_NAVICON_HOME,
     UI_NAVICON_FRIENDS, UI_NAVICON_MESSAGES, UI_NAVICON_PARTY, UI_NAVICON_TROPHY, UI_NAVICON_GAMERCARD,
-    UI_NAVICON_PLAYERS, UI_NAVICON_TICKET, UI_NAVICON_SHUFFLE, UI_NAVICON_COUNT
+    UI_NAVICON_PLAYERS, UI_NAVICON_TICKET, UI_NAVICON_SHUFFLE,
+    // The action menus' (UiListIcon's) - only drawn in those lists.
+    UI_NAVICON_PENCIL, UI_NAVICON_UNDO, UI_NAVICON_COVER, UI_NAVICON_BACKGROUND, UI_NAVICON_LOGO, UI_NAVICON_CODE,
+    UI_NAVICON_DLC, UI_NAVICON_UPDATE, UI_NAVICON_TRAINER, UI_NAVICON_STORAGE, UI_NAVICON_EXIT, UI_NAVICON_RESTART,
+    UI_NAVICON_POWER, UI_NAVICON_THEME, UI_NAVICON_CLOSE, UI_NAVICON_COUNT
 };
 
 enum UiParticleStyle
@@ -2328,7 +2332,25 @@ enum UiListIcon
     UI_ICON_DISC,     // the disc in the drive
     UI_ICON_COPY,     // two pages: copy
     UI_ICON_MOVE,     // an arrow out of a page: move
-    UI_ICON_DELETE    // a bin, drawn red: delete
+    UI_ICON_DELETE,   // a bin, drawn red: delete
+    // The action menus' (game options, Exit...), as the Series' menus have them.
+    UI_ICON_STAR,     // favourite
+    UI_ICON_PENCIL, // Rename
+    UI_ICON_UNDO, // back to how it was
+    UI_ICON_COVER, // a cover
+    UI_ICON_BACKGROUND, // a background
+    UI_ICON_LOGO, // a logo
+    UI_ICON_CODE, // an executable
+    UI_ICON_DLC, // DLC
+    UI_ICON_UPDATE, // title updates
+    UI_ICON_TRAINER, // a trainer
+    UI_ICON_STORAGE, // its parts on the drives
+    UI_ICON_EXIT, // leave
+    UI_ICON_RESTART, // restart
+    UI_ICON_POWER, // turn off
+    UI_ICON_THEME, // a theme
+    UI_ICON_CLOSE, // no, or cancel
+    UI_ICON_HOME      // the Xbox dashboard
 };
 
 // ---------------------------------------------------------------------------

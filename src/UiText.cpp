@@ -1013,6 +1013,7 @@ void UiFont::DrawTextInFace(float sx, float sy, DWORD dwColor, const WCHAR *strT
 // is.
 
 #define ICON_REF_POINTS 40.0f
+#define ICON_REF_GLYPH  0xE4C4 // user-circle: it fills Phosphor's square
 // Its weights: the same characters in each, each registered only once it's
 // wanted. In SetIconWeight's order.
 #define ICON_WEIGHTS 4
@@ -1047,7 +1048,7 @@ static bool LoadIconFace()
         return false;
     XUIFontMetrics fm;
     XUICharMetrics cm;
-    if (SUCCEEDED(XuiGetFontMetrics(font, &fm)) && SUCCEEDED(XuiGetCharMetrics(font, 0xE4C4, &cm)))
+    if (SUCCEEDED(XuiGetFontMetrics(font, &fm)) && SUCCEEDED(XuiGetCharMetrics(font, ICON_REF_GLYPH, &cm)))
     {
         dprintf("[UiText] Phosphor at %.0fpt: line %.2f ascent %.2f descent %.2f; U+E4C4 x %.2f..%.2f y %.2f..%.2f "
                 "advance %.2f\n", ICON_REF_POINTS, fm.fLineHeight, fm.fMaxAscent, fm.fMaxDescent, cm.fMinX, cm.fMaxX,
@@ -1104,18 +1105,25 @@ bool UiFont::DrawIcon(WCHAR glyph, float cx, float cy, float pixels, DWORD dwCol
         g_iconFontPoints[g_iconFontCount++] = points;
     }
     XUIFontMetrics fm;
-    XUICharMetrics cm;
-    if (FAILED(XuiGetFontMetrics(font, &fm)) || FAILED(XuiGetCharMetrics(font, glyph, &cm)))
+    XUICharMetrics cm, ref;
+    if (FAILED(XuiGetFontMetrics(font, &fm)) || FAILED(XuiGetCharMetrics(font, glyph, &cm)) ||
+        FAILED(XuiGetCharMetrics(font, ICON_REF_GLYPH, &ref)))
         return false;
-    // The glyph's box, from the line's top: as MeasureCapitals reads an H -
-    // from the baseline if an end sits on it, else from the top already.
-    float top = cm.fMinY, bottom = cm.fMaxY;
-    if (fabsf(cm.fMinY) < 0.5f || fabsf(cm.fMaxY) < 0.5f || cm.fMinY < 0.0f)
+    // Every Phosphor icon is drawn in the same square and balanced inside it
+    // by its designers - the download arrow's tray sits low on purpose. So
+    // it's the square that's centred, not each icon's ink: centring the ink
+    // as XUI reports it left some icons a couple of pixels off (Games + Apps
+    // and Queue on Home, b611). user-circle fills the square, so its ink's
+    // middle is the square's: (512, 448) of 1024 in every weight.
+    // Its box from the line's top: as MeasureCapitals reads an H - from the
+    // baseline if an end sits on it, else from the top already.
+    float top = ref.fMinY, bottom = ref.fMaxY;
+    if (fabsf(ref.fMinY) < 0.5f || fabsf(ref.fMaxY) < 0.5f || ref.fMinY < 0.0f)
     {
-        top = fm.fMaxAscent - cm.fMaxY;
-        bottom = fm.fMaxAscent - cm.fMinY;
+        top = fm.fMaxAscent - ref.fMaxY;
+        bottom = fm.fMaxAscent - ref.fMinY;
     }
-    const float originX = cx - (cm.fMinX + cm.fMaxX) * 0.5f;
+    const float originX = cx - (ref.fMinX + ref.fMaxX) * 0.5f;
     const float originY = cy - (top + bottom) * 0.5f;
 
     // Outside Begin and End - drawn among the quads, so it lands in their
