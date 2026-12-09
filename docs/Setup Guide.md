@@ -27,6 +27,8 @@ Nothing to prepare: first setup, the screens the first start opens with, asks yo
 - **On the console** — your email and password, typed with the controller.
 - **With keys** — your IAS3 access key and secret key from [archive.org/account/s3.php](https://archive.org/account/s3.php), the pair Internet Archive's own `ia` tool uses. The phone page takes them too, pasted.
 
+Made your Internet Archive account with **Sign in with Google**? Omni360 can't use Google's sign-in, since it finishes on archive.org's own site. Either sign in to archive.org with Google on your phone and paste your keys from [archive.org/account/s3.php](https://archive.org/account/s3.php) under **Use keys instead**, or add a password to your account at [archive.org/account/settings](https://archive.org/account/settings) and sign in with your email and that password. The sign-in screens on the console and the phone page say this too.
+
 Or choose **Not now**: browsing works without signing in, and Omni360 asks again when you download something. You can sign in, change account or sign out any time from the top of the Store or **Settings → Internet Archive**.
 
 Your password is only sent to Internet Archive, and never saved. What Omni360 keeps is the account's keys, in `ArchiveOrgKeys.txt` beside the XEX. You can also make that file yourself on a PC — access key on line 1, secret key on line 2 — and copy it over with the XEX.

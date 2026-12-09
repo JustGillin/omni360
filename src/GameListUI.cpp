@@ -23464,7 +23464,11 @@ static void SetupSignIn(const SetupPaint &P, const UiSetupView &v)
             SetupSpinner(cx + S(10.0f), by + S(14.0f), S(7.0f), a);
         else
             TextMid(cx + S(28.0f), by + S(14.0f), 0.7f, Faded(COL_TEXT2, a), v.waiting);
+        by += S(28.0f);
     }
+    if (v.signNote != NULL && P.text)
+        TextWrapped(cx, by + S(24.0f), 0.66f, Faded(COL_TEXT2, a), v.signNote, cw * 0.85f,
+                    LineHeight(0.66f) * 1.18f, 3);
 }
 
 // ---- Done ---------------------------------------------------------------------

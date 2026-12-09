@@ -4410,17 +4410,20 @@ static KeyEntryOutcome SignInToArchiveOrg(bool forDownload)
         char url[96] = "";
         const bool phone = StartPhoneSignIn(url, sizeof(url));
         const int qrSize = phone ? MakeSignInQr(url) : 0;
-        char scan[192];
+        char scan[192], small[448];
         if (phone)
             TrFormat(scan, sizeof(scan), STR_SIGN_IN_SCAN, url + 7); // without "http://": it's typed without
         else
             _snprintf(scan, sizeof(scan), "%s", Tr(STR_SIGN_IN_PRIVACY));
         scan[sizeof(scan) - 1] = '\0';
+        // Google's sign-in can't be used here (#63): such an account uses its keys, or adds a password.
+        _snprintf(small, sizeof(small), "%s\n%s", scan, Tr(STR_SIGN_IN_GOOGLE));
+        small[sizeof(small) - 1] = '\0';
 
         // labels[0] is the one that goes ahead, on the right.
         const char *labels[3] = { Tr(STR_SIGN_IN), Tr(STR_USE_KEYS), Tr(STR_NOT_NOW) };
         int choice = ShowAlertQrUI(Tr(STR_SIGN_IN_TO_ARCHIVE_ORG),
-                                   Tr(forDownload ? STR_SIGN_IN_EXPLAIN_DOWNLOAD : STR_SIGN_IN_EXPLAIN), scan,
+                                   Tr(forDownload ? STR_SIGN_IN_EXPLAIN_DOWNLOAD : STR_SIGN_IN_EXPLAIN), small,
                                    labels, 3, 0, g_signInQr, qrSize, phone ? PhoneSignedIn : NULL);
         // A phone that finished as a button was pressed still counts.
         if (choice != ALERT_CLOSED_BY_POLL && phone && PhoneSignedIn())
@@ -28402,7 +28405,7 @@ static void BuildSetupChecks(UiSetupView &v, const SetupState &st)
     static const StringId kHelp[SETUP_CHECK_COUNT] = { STR_SETUP_CHECK_PARTITION_HELP, STR_SETUP_CHECK_EMULATOR_HELP,
                                                        STR_SETUP_CHECK_INDIE_HELP };
     if (st.focus < SETUP_CHECK_COUNT && SetupCheckFixable(st, st.focus))
-        v.help = Tr(kHelp[st.focus]);
+        v.help = Tr(st.focus == SETUP_CHECK_INDIE && !st.haveAuth ? STR_SETUP_CHECK_INDIE_SIGN_IN_HELP : kHelp[st.focus]);
 }
 
 // Once the drives are known: their folders the library doesn't read yet
@@ -29133,6 +29136,7 @@ static void BuildSetupView(UiSetupView &v, const SetupState &st, const Library &
         v.signText = Tr(STR_SETUP_SCAN_PHONE_TEXT);
         v.waiting = st.phoneOn ? Tr(STR_SETUP_WAITING_PHONE) : NULL;
         v.signedInText = st.signedIn ? Tr(STR_SETUP_SIGNED_IN) : NULL;
+        v.signNote = Tr(STR_SIGN_IN_GOOGLE); // #63
         v.buttonCount = 2;
         v.buttons[0] = Tr(STR_SETUP_SIGN_IN_HERE);
         v.buttons[1] = Tr(STR_NOT_NOW);

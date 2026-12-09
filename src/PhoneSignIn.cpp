@@ -12,6 +12,7 @@
 #define XBOX_SO_BYPASS_SECURITY 0x5801
 #define REQUEST_MAX (16 * 1024) // a browser's headers and a small form
 #define KEYS_URL "archive.org/account/s3.php"
+#define SETTINGS_URL "archive.org/account/settings" // where an account made with Google can add a password (#63)
 
 static CRITICAL_SECTION g_lock;
 static bool g_lockReady = false;
@@ -101,6 +102,28 @@ static void PageEnd(std::string &page)
     page += "\"};</script></body></html>";
 }
 
+// A Tr() text with its {1} made a link to url.
+static void AppendWithLink(std::string &page, StringId id, const char *url)
+{
+    char text[320];
+    TrFormat(text, sizeof(text), id, "\x01"); // the link goes where \x01 is
+    text[sizeof(text) - 1] = '\0';
+    const char *mark = strchr(text, '\x01');
+    if (mark == NULL)
+    {
+        AppendEscaped(page, text);
+        return;
+    }
+    std::string before(text, mark - text);
+    AppendEscaped(page, before.c_str());
+    page += "<a href=\"https://";
+    page += url;
+    page += "\">";
+    page += url;
+    page += "</a>";
+    AppendEscaped(page, mark + 1);
+}
+
 static void FormPage(std::string &page, const char *error, const char *email)
 {
     PageStart(page, Tr(STR_SIGN_IN_TO_ARCHIVE_ORG));
@@ -121,20 +144,14 @@ static void FormPage(std::string &page, const char *error, const char *email)
     AppendEscaped(page, Tr(STR_PHONE_PASSWORD));
     page += "<input type=\"password\" name=\"password\" autocomplete=\"current-password\" required></label><button>";
     AppendEscaped(page, Tr(STR_SIGN_IN));
-    page += "</button></form><details><summary>";
+    page += "</button></form><p class=\"small\">";
+    // Google's sign-in ends on archive.org's own site, where this page can't
+    // see it: such an account signs in with its keys, or adds a password.
+    AppendWithLink(page, STR_PHONE_GOOGLE_HELP, SETTINGS_URL);
+    page += "</p><details><summary>";
     AppendEscaped(page, Tr(STR_PHONE_USE_KEYS));
     page += "</summary><p>";
-    char help[256];
-    TrFormat(help, sizeof(help), STR_PHONE_KEYS_HELP, "\x01"); // the link goes where \x01 is
-    help[sizeof(help) - 1] = '\0';
-    const char *mark = strchr(help, '\x01');
-    if (mark != NULL)
-    {
-        std::string before(help, mark - help);
-        AppendEscaped(page, before.c_str());
-        page += "<a href=\"https://" KEYS_URL "\">" KEYS_URL "</a>";
-        AppendEscaped(page, mark + 1);
-    }
+    AppendWithLink(page, STR_PHONE_KEYS_HELP, KEYS_URL);
     page += "</p><form method=\"post\"><input type=\"hidden\" name=\"mode\" value=\"keys\"><label>";
     AppendEscaped(page, Tr(STR_PHONE_ACCESS_KEY));
     page += "<input name=\"access\" autocomplete=\"off\" autocapitalize=\"off\" required></label><label>";

@@ -2604,6 +2604,7 @@ struct UiSetupView
     const char *signText;
     const char *waiting;
     const char *signedInText; // non-NULL once signed in
+    const char *signNote;     // small, under the rest: for an account made with Google, or NULL
 
     // Done.
     int summaryCount;
