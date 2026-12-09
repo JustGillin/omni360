@@ -88,6 +88,10 @@ if it's beside it. **A** on **Controller buttons** finds a PNG and copies it
 into `Buttons\`. If a file by that name is already there, Omni360 uses that
 one as it is.
 
+Wallpapers too: in **Personalize → Wallpaper**, press **X** to browse your
+drives for a JPG or PNG. It's copied into `Backgrounds\` and set as Home's
+wallpaper, and it stays under the **Yours** tab afterwards.
+
 ## theme.txt
 
 Plain text, one `key: value` per line. Lines starting with `#` are comments.

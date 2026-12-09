@@ -15218,6 +15218,31 @@ static void StartIconSync(const InstalledGame *games, int count);
 // It moves as the library does: up off the first row is the category row,
 // where left and right change the category and down or A goes back into the
 // grid; LB and RB jump a screenful.
+static bool CopyInByName(const char *src, const char *dir, char *outName, size_t outSize);
+
+// X in the wallpaper picker: a JPG or PNG from any drive - a USB stick -
+// copied into Backgrounds, so it's under Yours after, and made Home's.
+static bool BrowseWallpaperFile()
+{
+    char path[MAX_TEXT_LENGTH];
+    const bool picked = PickCoverPicture(path, sizeof(path));
+    ResyncUiInput();
+    if (!picked)
+        return false;
+    char name[OWN_BACKGROUND_NAME];
+    if (!CopyInByName(path, "game:\\Backgrounds", name, sizeof(name)) || !UseOwnBackground(name))
+    {
+        ShowShellToast("Couldn't use that picture", "It may not be a JPG or PNG Omni360 can open, or the hard drive "
+                       "may be full.", UI_TOAST_ERROR);
+        return false;
+    }
+    if (!SetSettingsValue(HOME_BACKGROUND_KEY, kHomeBackgroundNames[UI_HOME_BG_CUSTOM]))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+    UiSetHomeBackground(UI_HOME_BG_CUSTOM);
+    ShowShellToast(Tr(STR_WP_SET), name, UI_TOAST_SUCCESS);
+    return true;
+}
+
 static void RunWallpaperPicker()
 {
     static int items[1024];
@@ -15229,9 +15254,11 @@ static void RunWallpaperPicker()
     const UiHint gridHints[] = {
         { UI_BUTTON_A, TrW(STR_WP_SET_AS), NULL },
         { UI_BUTTON_B, TrW(STR_BUTTON_BACK), NULL },
+        { UI_BUTTON_X, L"Browse drives", NULL },
         { UI_BUTTON_LBRB, TrW(STR_PAGE), NULL },
     };
     const UiHint filterHints[] = {
+        { UI_BUTTON_X, L"Browse drives", NULL },
         { UI_BUTTON_B, TrW(STR_BUTTON_BACK), NULL },
     };
 
@@ -15276,6 +15303,13 @@ static void RunWallpaperPicker()
         {
             PlayUiSound(UI_SOUND_BACK);
             break;
+        }
+        if (input.pressed & XINPUT_GAMEPAD_X)
+        {
+            PlayUiSound(UI_SOUND_SELECT);
+            if (BrowseWallpaperFile())
+                break;
+            continue;
         }
         if (onFilters || count == 0)
         {
