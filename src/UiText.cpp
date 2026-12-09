@@ -199,11 +199,14 @@ UiFont::UiFont()
     , m_bold(false)
     , m_ready(false)
     , m_face(UI_FACE_SELAWIK)
+    , m_override(-1)
 {
 }
 
 int UiFont::GetFace() const
 {
+    if (m_override >= 0 && g_faceState[m_override].loaded)
+        return m_override;
     return g_faceState[m_face].loaded ? m_face : UI_FACE_SELAWIK;
 }
 
@@ -565,7 +568,7 @@ static bool FaceHasChinese(int face)
 
 static bool FaceHasCyrillic(int face)
 {
-    if (face == UI_FACE_OPEN_SANS)
+    if (face == UI_FACE_OPEN_SANS || face == UI_FACE_NOTO_SC)
         return true;
     return face == UI_FACE_CUSTOM && CustomFaceHas(0x0416); // Ж
 }
@@ -811,7 +814,56 @@ void UiFont::End()
     // Deliberately not XuiRenderPresent - this app presents its own frame.
 }
 
+int UiFont::FaceForText(const WCHAR *text) const
+{
+    if (text == NULL || m_override >= 0)
+        return -1;
+    bool chinese = false, cyrillic = false;
+    for (const WCHAR *c = text; *c != 0; ++c)
+    {
+        if (*c >= 0x2E80 && *c < 0xA000 || *c >= 0xFF00 && *c < 0xFFF0)
+            chinese = true;
+        else if (*c >= 0x0400 && *c < 0x0530)
+            cyrillic = true;
+    }
+    const int face = GetFace();
+    int want = -1;
+    if (chinese && !FaceHasChinese(face))
+        want = UI_FACE_NOTO_SC;
+    else if (cyrillic && !FaceHasCyrillic(face))
+        want = UI_FACE_OPEN_SANS;
+    if (want < 0)
+        return -1;
+    LoadFace(want); // once; registers its file
+    return g_faceState[want].loaded ? want : -1;
+}
+
+void UiFont::DrawText(float sx, float sy, DWORD dwColor, const WCHAR *strText, DWORD dwFlags, float fMaxPixelWidth)
+{
+    if (!m_ready)
+        return;
+    const int face = FaceForText(strText);
+    if (face >= 0)
+        m_override = face;
+    DrawTextInFace(sx, sy, dwColor, strText, dwFlags, fMaxPixelWidth);
+    if (face >= 0)
+        m_override = -1;
+}
+
 float UiFont::GetTextWidth(const WCHAR *strText)
+{
+    if (!m_ready)
+        return 0.0f;
+    const int face = FaceForText(strText);
+    if (face >= 0)
+        m_override = face;
+    const float width = TextWidthInFace(strText);
+    if (face >= 0)
+        m_override = -1;
+    return width;
+}
+
+float UiFont::TextWidthInFace(const WCHAR *strText)
 {
     if (!m_ready || strText == NULL)
         return 0.0f;
@@ -874,8 +926,8 @@ void UiFont::ShortenToWidth(const WCHAR *text, float maxWidth, WCHAR *out, int o
     wcscat(out, kDots);
 }
 
-void UiFont::DrawText(float sx, float sy, DWORD dwColor, const WCHAR *strText,
-                      DWORD dwFlags, float fMaxPixelWidth)
+void UiFont::DrawTextInFace(float sx, float sy, DWORD dwColor, const WCHAR *strText,
+                            DWORD dwFlags, float fMaxPixelWidth)
 {
     if (!m_ready || strText == NULL || strText[0] == L'\0')
         return;

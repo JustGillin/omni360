@@ -30,7 +30,7 @@ Some languages started as machine translations so Omni360 didn't launch with Eng
 
   Any line with a number in it can have forms this way, not only the pairs. The number is the first placeholder that's filled with a whole number.
 - A language written in Cyrillic adds `@script = cyrillic`. Omni360 then draws in Open Sans, the one built-in typeface with those letters, whatever font the theme picks.
-- Simplified Chinese (`zh-cn.txt`) has `@script = chinese`, and is drawn in Noto Sans SC. To keep the XEX small, Omni360 carries only the characters the file uses, so a character added to it shows as nothing until the font is cut again: run `python tools/make_cjk_font.py <NotoSansSC[wght].ttf from github.com/google/fonts>`, then `python tools/make_font_data.py`.
+- Simplified Chinese (`zh-cn.txt`) has `@script = chinese`, and is drawn in Noto Sans SC. To keep the XEX small, Omni360 carries only the characters the file uses, so a character added to it shows as nothing until the font is cut again: run `python tools/make_cjk_font.py <NotoSansSC[wght].ttf from github.com/google/fonts>`, then `python tools/make_font_data.py`. Text in Chinese or Cyrillic is drawn in a font that has its letters whatever the language, so 简体中文 and Русский both show on the language list.
 - Keep labels about as short as the English. Button and menu labels have little room, and long text gets cut off with "...".
 
 ## Trying it on the console

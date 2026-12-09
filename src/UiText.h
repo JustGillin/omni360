@@ -155,6 +155,12 @@ public:
     void SetIconWeight(int weight);
 
 private:
+    // A face with the string's letters when the one in use hasn't got them:
+    // Chinese in Noto Sans SC, Cyrillic in Open Sans - "简体中文" and
+    // "Русский" on the language list, whatever the language. -1 for none.
+    int FaceForText(const WCHAR *text) const;
+    void DrawTextInFace(float sx, float sy, DWORD dwColor, const WCHAR *strText, DWORD dwFlags, float fMaxPixelWidth);
+    float TextWidthInFace(const WCHAR *strText);
     void ShortenToWidth(const WCHAR *text, float maxWidth, WCHAR *out, int outChars);
     float SizeForScale(float scale) const;
     void *FontForPixelSize(float pixels, bool bold); // HXUIFONT, opaque here to keep XUI headers out of this file
@@ -163,6 +169,7 @@ private:
     bool  m_bold;
     bool  m_ready;
     int   m_face;
+    int   m_override; // FaceForText's, for the one string being drawn or measured; -1 none
 };
 
 #endif // __UiText_h

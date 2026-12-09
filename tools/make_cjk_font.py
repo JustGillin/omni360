@@ -4,7 +4,7 @@ SC, cut down to the characters the Chinese language file uses.
     python tools/make_cjk_font.py path/to/NotoSansSC[wght].ttf
 
 The full font is 17 MB, too big to carry in the XEX, so this keeps only
-Latin (game names, numbers), common punctuation, and every character in
+Latin (game names, numbers), Cyrillic, common punctuation, and every character in
 Languages/zh-cn.txt. Writes, at weight 400 and 600:
 
     Media/Fonts/NotoSansSC-Subset-Regular.ttf
@@ -33,6 +33,7 @@ LANG = os.path.join(ROOT, 'Languages', 'zh-cn.txt')
 def characters():
     chars = set(range(0x20, 0x7F)) | set(range(0xA0, 0x180))
     chars |= set(range(0x2010, 0x2070)) | set(range(0x3000, 0x3040)) | set(range(0xFF00, 0xFFF0))
+    chars |= set(range(0x400, 0x530))  # Cyrillic: Русский on the language list
     chars |= {0x2122, 0x2190, 0x2191, 0x2192, 0x2193, 0x2026, 0x00D7}
     with open(LANG, encoding='utf-8') as f:
         chars |= {ord(c) for c in f.read() if ord(c) >= 0x20}
