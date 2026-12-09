@@ -159,6 +159,49 @@ static bool SamePath(const char *a, const char *b)
     }
 }
 
+// A name whose folders hold letters the RAR's plain name couldn't: RAR4
+// stores each name twice, a plain one - '?' for every letter outside the
+// packer's code page - and a Unicode one. The header walk reads the plain
+// one ("??????!\\584E07D2\\...", from a Japanese pack); dmc_unrar the
+// Unicode one, as UTF-8. Past the first folder with a '?' in it, the two
+// are the same, so those are compared: the title ID folders below.
+static const char *PastGarbledFolders(const char *name)
+{
+    const char *after = NULL;
+    bool garbled = false;
+    for (const char *c = name; *c != '\0'; ++c)
+    {
+        if (*c == '?')
+            garbled = true;
+        else if ((*c == '\\' || *c == '/') && garbled)
+        {
+            after = c + 1;
+            garbled = false;
+        }
+    }
+    return after;
+}
+
+static const char *PastFolders(const char *name, int folders)
+{
+    for (; folders > 0 && name != NULL; --folders)
+    {
+        const char *b = strchr(name, '\\');
+        const char *f = strchr(name, '/');
+        const char *at = b == NULL ? f : (f == NULL || b < f ? b : f);
+        name = at != NULL ? at + 1 : NULL;
+    }
+    return name;
+}
+
+static int FolderDepth(const char *from, const char *to)
+{
+    int n = 0;
+    for (; from < to; ++from)
+        n += (*from == '\\' || *from == '/') ? 1 : 0;
+    return n;
+}
+
 // RarUnpackFrom, with the size of the chunks handed to out - and so how much
 // is decoded before the first one arrives - and whether running out of data
 // is worth a line in the log (not for a peek, which expects to).
@@ -247,6 +290,30 @@ static RarUnpackResult UnpackWith(RarUnpackInput *in, const char *memberName, Ra
             index = i;
             found = true;
         }
+    }
+
+    // A plain name with '?' for letters it couldn't hold: the one file whose
+    // name matches below those folders (see PastGarbledFolders).
+    const char *rest = !found ? PastGarbledFolders(memberName) : NULL;
+    if (rest != NULL)
+    {
+        const int depth = FolderDepth(memberName, rest);
+        int matches = 0;
+        for (dmc_unrar_size_t i = 0; i < count; ++i)
+        {
+            char name[512];
+            if (dmc_unrar_file_is_directory(&archive, i))
+                continue;
+            if (dmc_unrar_get_filename(&archive, i, name, sizeof(name)) == 0)
+                continue;
+            const char *tail = PastFolders(name, depth);
+            if (tail != NULL && SamePath(tail, rest))
+            {
+                index = i;
+                ++matches;
+            }
+        }
+        found = (matches == 1);
     }
 
     if (!found)
