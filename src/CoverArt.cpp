@@ -2414,3 +2414,51 @@ bool TakeSpineData(SpineData *out)
         SetEvent(g_spineWake); // room for the next
     return took;
 }
+
+// ---------------------------------------------------------------------------
+// Covers from elsewhere - see CoverArt.h
+// ---------------------------------------------------------------------------
+
+bool HasCachedCover(unsigned long key)
+{
+    char path[64];
+    CoverPath(key, "bin", path, sizeof(path));
+    return GetFileAttributesA(path) != (DWORD)-1;
+}
+
+bool ImportCoverInsert(unsigned long key, unsigned long *image, int w, int h, bool replace)
+{
+    if (image == NULL)
+        return false;
+    if (key == 0 || w < 16 || h < 16 || (!replace && HasCachedCover(key)))
+    {
+        free(image);
+        return false;
+    }
+    unsigned long *front = CutCoverFront(image, w, h);
+    if (front == NULL)
+    {
+        free(image);
+        return false;
+    }
+    WriteCoverFile(key, front);
+    free(front);
+
+    // The spine in it too, for a 360 disc game's case - xboxunity's inserts
+    // are where spines come from when LaunchBox has none.
+    char spinePath[64];
+    CoverPath(key, "spine", spinePath, sizeof(spinePath));
+    if (BannerFor(key) == BANNER_DISC && (replace || GetFileAttributesA(spinePath) == (DWORD)-1))
+    {
+        unsigned long *spine = SpineFromInsert(image, w, h); // takes image
+        image = NULL;
+        if (spine != NULL)
+        {
+            WriteSpineFile(key, spine);
+            free(spine);
+        }
+    }
+    if (image != NULL)
+        free(image);
+    return HasCachedCover(key);
+}

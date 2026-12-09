@@ -81,6 +81,8 @@ end-to-end on real hardware against a real 27-game library.
 #include "dns.h"         // StartNetwork, LogNetworkStatus
 #include "ImageDecode.h" // ImageTimerMs, for the startup timing lines
 #include "PhosphorIcons.h" // the icons a tile can have, for the icon picker
+#include "AuroraImport.h" // Aurora's library, for first setup and Settings (#68)
+static bool AuroraThere(); // whether there's an Aurora to import from: Settings shows the row then
 
 // Kernel exports with no XDK header.
 extern "C" BOOL XexCheckExecutablePrivilege(DWORD privilege);
@@ -6254,6 +6256,7 @@ enum SettingsRow
     SETTINGS_ROW_LIBRARY_FOLDER, // one of g_folderRows: A opens its menu (depth, remove)
     SETTINGS_ROW_ADD_FOLDER,   // another library folder, typed
     SETTINGS_ROW_SCAN_NOW,     // every folder read again
+    SETTINGS_ROW_AURORA_IMPORT, // Aurora's covers, favourites, recents and folders (#68)
     SETTINGS_ROW_ADDONS_DRIVE, // which drive's Content folder arcade games, DLC and updates go to
     SETTINGS_ROW_GAMES_ASK,    // Ask each time: Store downloads and disc installs ask which games folder (#50)
     SETTINGS_ROW_ADDONS_FOLLOW, // Keep with game: a game's DLC and updates go to its drive (#50)
@@ -14645,6 +14648,13 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         AddSettingsControl(page, SETTINGS_CONTROL_CHECK, Tr(STR_AUTOSCAN), SETTINGS_ROW_AUTOSCAN,
                            Tr(STR_AUTOSCAN_HELP));
         page.rows[page.count - 1].controls[2].on = AutoScanOn();
+        // Aurora's library, brought over - only where there's an Aurora.
+        if (AuroraThere())
+        {
+            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_AURORA_IMPORT_ROW));
+            AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_AURORA_IMPORT), SETTINGS_ROW_AURORA_IMPORT,
+                               Tr(STR_AURORA_IMPORT_HELP));
+        }
 
         ScanProgressSnapshot progress;
         ScanProgressGet(&progress);
@@ -15432,6 +15442,7 @@ static void RunWallpaperPicker()
 }
 
 static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, bool canLeave);
+static bool RunAuroraImport(Library &lib, char *gamesPath, bool replace);
 
 static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, char *gamesPath, size_t gamesPathSize)
 {
@@ -15445,6 +15456,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
         if (arg > FOLDER_GAMES && arg < FOLDER_KIND_COUNT)
             ChangeKindInstallFolder((FolderKind)arg, gamesPath, outcome);
         break;
+    case SETTINGS_ROW_AURORA_IMPORT: RunAuroraImport(lib, gamesPath, false); break;
     case SETTINGS_ROW_SCAN_NOW:
         // Every folder read again, behind the page.
         outcome.rescanShelves = true;
@@ -18748,6 +18760,46 @@ static bool ChooseXboxEmulator(unsigned long titleId)
     return false;
 }
 
+// Makes the partition, then queues the emulator files (or, when the
+// console has to restart first, marks them for the next start and turns
+// the console off). False: nothing to play yet.
+static bool FormatXboxPartitionAndQueue()
+{
+    switch (FormatCompatPartition())
+    {
+    case XBOX_FORMAT_OK:
+        // On to the emulator files, which the new partition doesn't have -
+        // queued without asking again.
+        ReportEnqueue((EnqueueResult)QueueXefuPack(), Tr(STR_ORIGINAL_XBOX_EMULATOR));
+        return false;
+    case XBOX_FORMAT_RESTART:
+    {
+        // The kernel keeps the partition as it found it until the console
+        // restarts - restarting Omni360 isn't enough. Said first, then the
+        // console restarts, the way the power menu does it.
+        // The files can't be queued until the partition mounts, after the
+        // restart; the next startup queues them by itself.
+        MarkXefuPackPending();
+        ShowAlertUI(Tr(STR_SUCCESSFUL), Tr(STR_THE_CONSOLE_WILL_RESTART), NULL, Tr(STR_BUTTON_OK), NULL);
+        RenderStatusFrame(Tr(STR_RESTARTING), Tr(STR_SUCCESSFUL), "");
+        StopDownloadQueue(15000);
+        StopDiscWorker(15000);
+        StopGameInstaller(20000);
+        StopSearchWorker(3000);
+        StopCoverArt(3000);
+        StopStoreArt(3000);
+        StopWallpapers(3000);
+        RestartConsole();
+        return false; // only if the SMC didn't take it
+    }
+    case XBOX_FORMAT_ALREADY_THERE:
+    default:
+        ShowMessageUI(Tr(STR_COULDNT_FIX_IT), Tr(STR_THE_EMULATOR_COULDNT_BE_SET),
+                      Tr(STR_NOTHING_WAS_CHANGED_THE_LOG));
+        return false;
+    }
+}
+
 // Before an Original Xbox game: whether the 360's emulator is set up, and
 // if it isn't, saying so and offering to set it up rather than letting the
 // game fail to start with no reason given. True to go ahead. A game off
@@ -18781,39 +18833,7 @@ static bool XboxEmulatorReady(unsigned long titleId)
                        Tr(STR_OMNI360_CAN_FIX_THIS_FOR), Tr(STR_FIX_IT)))
         return false;
 
-    switch (FormatCompatPartition())
-    {
-    case XBOX_FORMAT_OK:
-        // On to the emulator files, which the new partition doesn't have -
-        // queued without asking again.
-        ReportEnqueue((EnqueueResult)QueueXefuPack(), Tr(STR_ORIGINAL_XBOX_EMULATOR));
-        return false;
-    case XBOX_FORMAT_RESTART:
-    {
-        // The kernel keeps the partition as it found it until the console
-        // restarts - restarting Omni360 isn't enough. Said first, then the
-        // console is turned off the way night mode does it.
-        // The files can't be queued until the partition mounts, after the
-        // restart; the next startup queues them by itself.
-        MarkXefuPackPending();
-        ShowAlertUI(Tr(STR_SUCCESSFUL), Tr(STR_THE_CONSOLE_WILL_SHUT_DOWN), NULL, Tr(STR_BUTTON_OK), NULL);
-        RenderStatusFrame(Tr(STR_SHUTTING_DOWN), Tr(STR_SUCCESSFUL), "");
-        StopDownloadQueue(15000);
-        StopDiscWorker(15000);
-        StopGameInstaller(20000);
-        StopSearchWorker(3000);
-        StopCoverArt(3000);
-        StopStoreArt(3000);
-        StopWallpapers(3000);
-        PowerOffConsole();
-        return false; // only if the SMC didn't take it
-    }
-    case XBOX_FORMAT_ALREADY_THERE:
-    default:
-        ShowMessageUI(Tr(STR_COULDNT_FIX_IT), Tr(STR_THE_EMULATOR_COULDNT_BE_SET),
-                      Tr(STR_NOTHING_WAS_CHANGED_THE_LOG));
-        return false;
-    }
+    return FormatXboxPartitionAndQueue();
 }
 
 // Before a game whose trainer is set to start: every time, what's on and
@@ -19611,12 +19631,18 @@ static void ReportEnqueue(EnqueueResult result, const char *filename);
 #define INDIE_RUNTIME_NAME "Indie Games update"
 
 // Queues the runtime if it isn't on the drive. True if it was queued.
-static bool QueueIndieRuntime(const char *authHeader)
+// Whether the indie games' runtime update is on the console.
+static bool IndieRuntimeThere()
 {
     char path[512];
     _snprintf(path, sizeof(path), "%s\\584E07D2\\000B0000\\" INDIE_RUNTIME_FILE, g_contentBase);
     path[sizeof(path) - 1] = '\0';
-    if (GetFileAttributesA(path) != (DWORD)-1)
+    return GetFileAttributesA(path) != (DWORD)-1;
+}
+
+static bool QueueIndieRuntime(const char *authHeader)
+{
+    if (IndieRuntimeThere())
         return false;
 
     const XblaGame *carrier = ArcadeGameByRar(INDIE_RUNTIME_RAR);
@@ -27713,7 +27739,7 @@ enum SetupPref
 };
 
 static const char *const kSetupStepNames[UI_SETUP_STEP_COUNT] = { "welcome", "use",     "settings", "network",
-                                                                  "storage", "sign-in", "done" };
+                                                                  "storage", "sign-in", "check",    "done" };
 
 #define SETUP_MAX_FOUND 12
 
@@ -27830,6 +27856,16 @@ struct SetupState
     bool haveAuth;
     char auth[IAS3_AUTH_HEADER_MAX];
     const char *gamesPath; // the scratch drive for the speed, measured again once signed in
+
+    // The Check step's, read on arriving at it and after each fix: reading
+    // them touches the drives, so not every frame.
+    XboxCompatState compat;
+    bool emulatorHacked;
+    bool indieThere;
+    bool emulatorQueued, indieQueued;
+    bool indieAfterSignIn;
+    bool auroraImported; // the Storage step's Import run // A on the Indie Games row sent them to sign in: queued on coming back
+    bool firstRun; // the first start's, not run again from Settings: Aurora's covers replace downloaded ones
 };
 
 static unsigned char g_helpQr[(SIGN_IN_QR_VERSION_MAX * 4 + 17) * (SIGN_IN_QR_VERSION_MAX * 4 + 17)];
@@ -27990,6 +28026,383 @@ static bool SetupDriveThere(const char *path)
         if (_stricmp(drive, g_survey.drives[i]) == 0)
             return true;
     return false;
+}
+
+// ---- Importing from Aurora (#68) ----------------------------------------------
+
+static bool g_auroraLooked = false, g_auroraFound = false;
+static char g_auroraRoot[260];
+
+// Whether Aurora is on a drive - looked for once a run.
+static bool AuroraThere()
+{
+    if (!g_auroraLooked)
+    {
+        g_auroraLooked = true;
+        g_auroraFound = FindAurora(g_auroraRoot, sizeof(g_auroraRoot));
+        dprintf("[aurora] %s%s\n", g_auroraFound ? "found at " : "not found", g_auroraFound ? g_auroraRoot : "");
+    }
+    return g_auroraFound;
+}
+
+// Aurora's row for a library game: an indie game by its package's file name
+// (they share a title ID), the rest by title ID - the one in the same folder
+// when a title ID is two games.
+static const AuroraGame *MatchAurora(const AuroraData &d, const InstalledGame &g)
+{
+    const char *file = strrchr(g.packagePath, '\\');
+    file = file != NULL ? file + 1 : g.packagePath;
+    const bool indie = IsIndieGameKey(g.titleId);
+    const AuroraGame *best = NULL;
+    for (int i = 0; i < d.count; ++i)
+    {
+        const AuroraGame &a = d.games[i];
+        if (indie)
+        {
+            if (a.titleId == INDIE_GAMES_TITLE_ID && _stricmp(a.executable, file) == 0)
+                return &a;
+            continue;
+        }
+        if (a.titleId == 0 || a.titleId != g.titleId)
+            continue;
+        const size_t len = strlen(a.path);
+        if (len > 0 && _strnicmp(g.packagePath, a.path, len) == 0)
+            return &a;
+        if (best == NULL)
+            best = &a;
+    }
+    return best;
+}
+
+// Aurora's scan paths as library folders, those Omni360 doesn't read yet:
+// not a Content folder (read already) or Development. Each added is named
+// in added (up to max, 64 a name), as first setup lists them.
+static int AuroraAddFolders(const AuroraData &d, const char *gamesPath, bool *library, bool *shelves,
+                            char (*added)[64], int *addedCount, int max)
+{
+    int folders = 0;
+    for (int i = 0; i < d.pathCount; ++i)
+    {
+        const AuroraScanPath &p = d.paths[i];
+        const char *name = strrchr(p.path, '\\');
+        if (IsContentFolderPath(p.path) || (name != NULL && _stricmp(name, "\\Development") == 0))
+            continue;
+        const FolderKind kind = p.kind == AURORA_PATH_EMULATORS ? FOLDER_EMULATORS
+                                : p.kind == AURORA_PATH_HOMEBREW ? FOLDER_HOMEBREW
+                                                                 : FOLDER_GAMES;
+        if (GetFileAttributesA(p.path) == (DWORD)-1 || FolderScannedFor(p.path, kind))
+            continue;
+        const FolderEdit edit = { NULL, p.path, p.depth > 0 ? p.depth : FOLDER_GAME_DEPTH, NULL, 0, NULL, NULL };
+        if (!WriteFolderKind(kind, gamesPath, edit))
+            continue;
+        dprintf("[aurora] %s folder added: %s\n", kFolderKindNames[kind], p.path);
+        ++folders;
+        if (kind == FOLDER_GAMES)
+            *library = true;
+        else
+            *shelves = true;
+        if (added != NULL && *addedCount < max)
+        {
+            _snprintf(added[*addedCount], 64, "%s", p.path);
+            added[*addedCount][63] = '\0';
+            (*addedCount)++;
+        }
+    }
+    return folders;
+}
+
+// One library game's cover (where Omni360 has none, or always when replace)
+// and favourite. Bit 1: a cover came over; bit 2: a favourite.
+static int AuroraImportGame(const AuroraData &d, const InstalledGame &g, bool replace)
+{
+    const AuroraGame *a = MatchAurora(d, g);
+    if (a == NULL)
+        return 0;
+    int got = 0;
+    if (replace || !HasCachedCover(g.titleId))
+    {
+        int w, h;
+        unsigned long *px = ReadAuroraCover(d, *a, &w, &h);
+        if (px != NULL && ImportCoverInsert(g.titleId, px, w, h, replace)) // takes px
+        {
+            got |= 1;
+            ReloadBoxArt(g.titleId);
+        }
+    }
+    if (a->favourite && !IsFavourite(g.titleId, g.displayName) && SetFavourite(g.titleId, g.displayName, true))
+        got |= 2;
+    return got;
+}
+
+// Aurora's recent games, only into an empty list: oldest first, so the
+// latest ends up in front. How many.
+static int AuroraImportRecents(const AuroraData &d, const Library &lib)
+{
+    RecentGame have[1];
+    if (LoadRecents(have, 1) != 0)
+        return 0;
+    static int order[MAX_RECENTS];
+    static unsigned long long when[MAX_RECENTS];
+    int n = 0;
+    for (int i = 0; i < lib.count; ++i)
+    {
+        const AuroraGame *a = MatchAurora(d, lib.games[i]);
+        if (a == NULL || a->played == 0)
+            continue;
+        // Kept newest first, the newest MAX_RECENTS.
+        int at = n;
+        while (at > 0 && when[at - 1] < a->played)
+            --at;
+        if (at >= MAX_RECENTS)
+            continue;
+        const int last = n < MAX_RECENTS ? n : MAX_RECENTS - 1;
+        for (int j = last; j > at; --j)
+        {
+            order[j] = order[j - 1];
+            when[j] = when[j - 1];
+        }
+        order[at] = i;
+        when[at] = a->played;
+        if (n < MAX_RECENTS)
+            ++n;
+    }
+    for (int j = n - 1; j >= 0; --j)
+        NoteGamePlayed(lib.games[order[j]].titleId, lib.games[order[j]].contentType);
+    return n;
+}
+
+// Settings → Library → Aurora library → Import: all of it at once, then
+// what came over. Covers Omni360 already has are kept.
+// Settings' Import, and first setup's on the Storage step - there with
+// replace, so Aurora's covers take the place of what setup just
+// downloaded: they're the ones picked in Aurora. A status screen while it
+// runs: on the UI thread, reading, decoding and writing took about 1 s a
+// cover (b585), too slow to do a few a frame behind setup's screens.
+// Whether it got as far as importing.
+static bool RunAuroraImport(Library &lib, char *gamesPath, bool replace)
+{
+    if (!AuroraThere())
+    {
+        ShowMessageUI(Tr(STR_AURORA_NOT_FOUND), Tr(STR_AURORA_NOT_FOUND_TEXT), NULL);
+        ResyncUiInput();
+        return false;
+    }
+    // A scan already under way (setup's): finished first, so its games are there to match.
+    while (g_rescan.running)
+    {
+        PollLibraryRescan(g_shell, lib, gamesPath);
+        RenderStatusFrame(Tr(STR_AURORA_IMPORTING), Tr(STR_AURORA_LOOKING), "");
+        PaceFrame();
+    }
+    RenderStatusFrame(Tr(STR_AURORA_IMPORTING), Tr(STR_AURORA_READING), "");
+    static AuroraData d;
+    if (!ReadAurora(g_auroraRoot, &d))
+    {
+        dprintf("[aurora] couldn't read %s\\Data\\Databases\n", g_auroraRoot);
+        ShowMessageUI(Tr(STR_AURORA_COULDNT_READ), Tr(STR_AURORA_COULDNT_READ_TEXT), NULL);
+        ResyncUiInput();
+        return false;
+    }
+    dprintf("[aurora] %d games, %d folders\n", d.count, d.pathCount);
+
+    // Its folders first, so the games in them are in the library to match.
+    bool library = false, shelves = false;
+    const int folders = AuroraAddFolders(d, gamesPath, &library, &shelves, NULL, NULL, 0);
+    if (folders > 0)
+    {
+        StartLibraryRescan(gamesPath, library, shelves);
+        const DWORD start = GetTickCount();
+        while (g_rescan.running && GetTickCount() - start < 180000)
+        {
+            PollLibraryRescan(g_shell, lib, gamesPath);
+            RenderStatusFrame(Tr(STR_AURORA_IMPORTING), Tr(STR_AURORA_LOOKING), "");
+            PaceFrame();
+        }
+    }
+
+    int covers = 0, favourites = 0;
+    for (int i = 0; i < lib.count; ++i)
+    {
+        if ((i & 7) == 0)
+            RenderStatusFrame(Tr(STR_AURORA_IMPORTING), lib.games[i].displayName, "");
+        const int got = AuroraImportGame(d, lib.games[i], replace);
+        covers += got & 1;
+        favourites += (got >> 1) & 1;
+    }
+    const int recents = AuroraImportRecents(d, lib);
+    FreeAurora(&d);
+    dprintf("[aurora] imported %d covers, %d favourites, %d recents, %d folders\n", covers, favourites, recents,
+            folders);
+
+    char text[256];
+    TrFormat(text, sizeof(text), STR_AURORA_IMPORTED_TEXT, TrNum(covers), TrNum(favourites), TrNum(recents),
+             TrNum(folders));
+    ShowAlertUI(Tr(STR_AURORA_IMPORTED), text, replace ? NULL : Tr(STR_AURORA_IMPORTED_NOTE), Tr(STR_BUTTON_OK), NULL);
+    ResyncUiInput();
+    return true;
+}
+
+// ---- First setup's Check step ----------------------------------------------------
+
+enum SetupCheckRow
+{
+    SETUP_CHECK_PARTITION,
+    SETUP_CHECK_EMULATOR,
+    SETUP_CHECK_INDIE,
+    SETUP_CHECK_COUNT
+};
+
+static bool IndieRuntimeThere();
+
+// Whether a job by this name is waiting or going in the Queue.
+static bool QueueHasJobNamed(const char *name)
+{
+    static QueueJobSnapshot jobs[MAX_QUEUE_JOBS];
+    const int n = SnapshotDownloadQueue(jobs, MAX_QUEUE_JOBS);
+    for (int i = 0; i < n; ++i)
+        if (jobs[i].state != QUEUE_FINISHED &&
+            (_stricmp(jobs[i].title, name) == 0 || _stricmp(jobs[i].gameName, name) == 0))
+            return true;
+    return false;
+}
+
+static void SetupReadChecks(SetupState &st)
+{
+    char missing[32];
+    st.compat = CheckXboxCompat(missing, sizeof(missing));
+    st.emulatorHacked = st.compat == XBOX_COMPAT_READY && XboxEmulatorIsHacked();
+    st.indieThere = IndieRuntimeThere();
+    st.haveAuth = QuietAuthHeader(st.auth, sizeof(st.auth));
+    // Queued already - this run, or at start after the partition's restart.
+    st.emulatorQueued = st.emulatorQueued || QueueHasJobNamed(Tr(STR_ORIGINAL_XBOX_EMULATOR));
+    st.indieQueued = st.indieQueued || QueueHasJobNamed(INDIE_RUNTIME_NAME);
+}
+
+// What A does on a check's row; nothing where it's ready.
+static bool SetupCheckFixable(const SetupState &st, int row)
+{
+    switch (row)
+    {
+    case SETUP_CHECK_PARTITION: return st.compat == XBOX_COMPAT_NO_PARTITION;
+    case SETUP_CHECK_EMULATOR:  return !st.emulatorQueued && !st.emulatorHacked;
+    case SETUP_CHECK_INDIE:     return !st.indieQueued && !st.indieThere;
+    default:                    return false;
+    }
+}
+
+static void SetupGo(SetupState &st, int step, int dir); // below
+
+static void SetupFixCheck(SetupState &st, int row)
+{
+    if (!SetupCheckFixable(st, row))
+        return;
+    switch (row)
+    {
+    case SETUP_CHECK_PARTITION:
+    case SETUP_CHECK_EMULATOR:
+        if (st.compat == XBOX_COMPAT_NO_PARTITION)
+        {
+            // The partition first; its files are queued after it (or, when
+            // the console has to restart, at the next start).
+            if (ShowConfirmUI(Tr(STR_SETUP_CHECK_PARTITION), Tr(STR_THE_EMULATOR_THAT_PLAYS_ORIGINAL),
+                              Tr(STR_OMNI360_CAN_FIX_THIS_FOR), Tr(STR_FIX_IT)))
+            {
+                FormatXboxPartitionAndQueue();
+                st.emulatorQueued = true;
+            }
+        }
+        else
+        {
+            ReportEnqueue((EnqueueResult)QueueXefuPack(), Tr(STR_ORIGINAL_XBOX_EMULATOR));
+            st.emulatorQueued = true;
+        }
+        break;
+    case SETUP_CHECK_INDIE:
+        st.haveAuth = QuietAuthHeader(st.auth, sizeof(st.auth));
+        if (!st.haveAuth)
+        {
+            // Signed in there, setup comes back here and queues it.
+            st.indieAfterSignIn = true;
+            SetupGo(st, UI_SETUP_SIGN_IN, -1);
+            ResyncUiInput();
+            return;
+        }
+        if (QueueIndieRuntime(st.auth))
+        {
+            st.indieQueued = true;
+            ShowShellToast(Tr(STR_ADDED_TO_THE_QUEUE), Tr(STR_SETUP_CHECK_INDIE), UI_TOAST_SUCCESS);
+        }
+        break;
+    default:
+        break;
+    }
+    SetupReadChecks(st);
+    ResyncUiInput();
+}
+
+static void BuildSetupChecks(UiSetupView &v, const SetupState &st)
+{
+    v.title = Tr(STR_SETUP_CHECK_TITLE);
+    v.lead = Tr(STR_SETUP_CHECK_LEAD);
+    v.checkCount = SETUP_CHECK_COUNT;
+    static const StringId kNames[SETUP_CHECK_COUNT] = { STR_SETUP_CHECK_PARTITION, STR_SETUP_CHECK_EMULATOR,
+                                                        STR_SETUP_CHECK_INDIE };
+    static const StringId kWhat[SETUP_CHECK_COUNT] = { STR_SETUP_CHECK_PARTITION_WHAT, STR_SETUP_CHECK_EMULATOR_WHAT,
+                                                       STR_SETUP_CHECK_INDIE_WHAT };
+    for (int i = 0; i < SETUP_CHECK_COUNT; ++i)
+    {
+        v.checks[i].name = Tr(kNames[i]);
+        v.checks[i].what = Tr(kWhat[i]);
+    }
+    UiSetupCheck &part = v.checks[SETUP_CHECK_PARTITION];
+    const bool partOk = st.compat != XBOX_COMPAT_NO_PARTITION;
+    part.mark = partOk ? UI_SETUP_MARK_OK : UI_SETUP_MARK_WARN;
+    part.status = Tr(partOk ? STR_SETUP_CHECK_READY : STR_SETUP_CHECK_NOT_SET_UP);
+
+    UiSetupCheck &emu = v.checks[SETUP_CHECK_EMULATOR];
+    if (st.emulatorHacked)
+    {
+        emu.mark = UI_SETUP_MARK_OK;
+        emu.status = Tr(STR_SETUP_CHECK_READY);
+    }
+    else if (st.emulatorQueued)
+    {
+        emu.mark = UI_SETUP_MARK_BUSY;
+        emu.status = Tr(STR_SETUP_CHECK_QUEUED);
+    }
+    else
+    {
+        emu.mark = UI_SETUP_MARK_WARN;
+        emu.status = Tr(st.compat == XBOX_COMPAT_READY ? STR_SETUP_CHECK_RETAIL_ONLY : STR_SETUP_CHECK_MISSING);
+    }
+
+    UiSetupCheck &indie = v.checks[SETUP_CHECK_INDIE];
+    indie.mark = st.indieThere ? UI_SETUP_MARK_OK : st.indieQueued ? UI_SETUP_MARK_BUSY : UI_SETUP_MARK_WARN;
+    indie.status = Tr(st.indieThere    ? STR_SETUP_CHECK_READY
+                      : st.indieQueued ? STR_SETUP_CHECK_QUEUED
+                      : st.haveAuth    ? STR_SETUP_CHECK_MISSING
+                                       : STR_SETUP_CHECK_NEEDS_SIGN_IN);
+
+    bool anyFixable = false;
+    for (int i = 0; i < SETUP_CHECK_COUNT; ++i)
+    {
+        v.checks[i].why = NULL;
+        v.checks[i].action = NULL;
+        if (SetupCheckFixable(st, i))
+        {
+            v.checks[i].action = Tr(i == SETUP_CHECK_PARTITION              ? STR_SETUP_CHECK_SET_UP
+                                    : i == SETUP_CHECK_INDIE && !st.haveAuth ? STR_SETUP_CHECK_SIGN_IN
+                                                                             : STR_SETUP_CHECK_DOWNLOAD);
+            anyFixable = true;
+        }
+    }
+
+    v.buttonCount = 1;
+    v.buttons[0] = Tr(anyFixable ? STR_SETUP_CHECK_SKIP : STR_BUTTON_CONTINUE);
+    static const StringId kHelp[SETUP_CHECK_COUNT] = { STR_SETUP_CHECK_PARTITION_HELP, STR_SETUP_CHECK_EMULATOR_HELP,
+                                                       STR_SETUP_CHECK_INDIE_HELP };
+    if (st.focus < SETUP_CHECK_COUNT && SetupCheckFixable(st, st.focus))
+        v.help = Tr(kHelp[st.focus]);
 }
 
 // Once the drives are known: their folders the library doesn't read yet
@@ -28270,6 +28683,7 @@ static int SetupFocusCount(const SetupState &st, int rowCount, int buttonCount)
     case UI_SETUP_WELCOME: return 2;
     case UI_SETUP_USE:     return 2;
     case UI_SETUP_SIGN_IN: return st.signedIn ? 0 : 2;
+    case UI_SETUP_CHECK:   return SETUP_CHECK_COUNT + buttonCount;
     default:               return rowCount + buttonCount;
     }
 }
@@ -28292,7 +28706,8 @@ static void BuildSetupView(UiSetupView &v, const SetupState &st, const Library &
     v.stepNames[2] = Tr(STR_SETUP_STEP_NETWORK);
     v.stepNames[3] = Tr(STR_SETUP_STEP_STORAGE);
     v.stepNames[4] = Tr(STR_SETUP_STEP_SIGN_IN);
-    v.stepNames[5] = Tr(STR_SETUP_STEP_DONE);
+    v.stepNames[5] = Tr(STR_SETUP_STEP_CHECK);
+    v.stepNames[6] = Tr(STR_SETUP_STEP_DONE);
     v.signInStep = st.signInStep;
 
     // The network, as far as it's got.
@@ -28654,6 +29069,13 @@ static void BuildSetupView(UiSetupView &v, const SetupState &st, const Library &
         appsValue[sizeof(appsValue) - 1] = '\0';
         v.rows[1].label = Tr(STR_NAV_APPS);
         v.rows[1].value = appsValue;
+        if (AuroraThere())
+        {
+            // Aurora's covers, favourites and recents: A brings them over.
+            v.rowCount = 3;
+            v.rows[2].label = Tr(STR_AURORA_IMPORT_ROW);
+            v.rows[2].value = Tr(st.auroraImported ? STR_AURORA_IMPORTED_SHORT : STR_AURORA_IMPORT);
+        }
 
         // Why games go where they go, then what else is read.
         note[0] = '\0';
@@ -28714,6 +29136,10 @@ static void BuildSetupView(UiSetupView &v, const SetupState &st, const Library &
         v.buttonCount = 2;
         v.buttons[0] = Tr(STR_SETUP_SIGN_IN_HERE);
         v.buttons[1] = Tr(STR_NOT_NOW);
+        break;
+
+    case UI_SETUP_CHECK:
+        BuildSetupChecks(v, st);
         break;
 
     case UI_SETUP_DONE:
@@ -28799,6 +29225,21 @@ static void SetupGo(SetupState &st, int step, int dir)
     }
     if (step == UI_SETUP_STORAGE)
         st.focus = 2; // Continue, under the two rows; with fewer it's pulled back
+    if (step == UI_SETUP_CHECK)
+    {
+        SetupReadChecks(st);
+        if (st.indieAfterSignIn && st.haveAuth && !st.indieThere && !st.indieQueued && QueueIndieRuntime(st.auth))
+        {
+            st.indieQueued = true;
+            ShowShellToast(Tr(STR_ADDED_TO_THE_QUEUE), Tr(STR_SETUP_CHECK_INDIE), UI_TOAST_SUCCESS);
+        }
+        st.indieAfterSignIn = false;
+        // The first that wants fixing; Continue if none does.
+        st.focus = SETUP_CHECK_COUNT;
+        for (int i = SETUP_CHECK_COUNT - 1; i >= 0; --i)
+            if (SetupCheckFixable(st, i))
+                st.focus = i;
+    }
     SaveSetupStep(step);
 }
 
@@ -28833,6 +29274,7 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
     memset(&g_survey, 0, sizeof(g_survey));
     st.mode = -1;
     st.gamesPath = gamesPath;
+    st.firstRun = !canLeave;
     st.dashLaunch = DashLaunchLoaded();
     {
         std::string access, secret;
@@ -28872,7 +29314,7 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
             if (_stricmp(was, kSetupStepNames[i]) == 0)
                 resume = i;
         if (resume == UI_SETUP_SIGN_IN && !st.signInStep)
-            resume = UI_SETUP_DONE;
+            resume = UI_SETUP_CHECK;
         if (resume > UI_SETUP_USE && st.mode < 0)
             resume = UI_SETUP_USE; // the choice the later steps follow wasn't made
     }
@@ -28912,9 +29354,36 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
             SetupUseSurvey(st, lib, gamesPath, gamesPathSize);
         }
 
+        // Where a slow frame's time went, in the log (frames over 50 ms).
+        const DWORD frameStart = GetTickCount();
         PollLibraryRescan(g_shell, lib, gamesPath);
+        const DWORD tRescan = GetTickCount();
         PumpCoverArt();
+        const DWORD tCovers = GetTickCount();
         PumpWantedCovers();
+        const DWORD tWanted = GetTickCount();
+        const DWORD tAurora = GetTickCount();
+        if (st.step == UI_SETUP_CHECK && ((st.emulatorQueued && !st.emulatorHacked) || (st.indieQueued && !st.indieThere)))
+        {
+            // Downloading: turns Ready when its download finishes. The Queue
+            // is asked each second - it's in memory; the drives are read
+            // again only once the download has left it (they took up to
+            // 1.2 s a read while it unpacked, b583).
+            static DWORD lastCheck = 0;
+            if (frameStart - lastCheck > 1000)
+            {
+                lastCheck = frameStart;
+                const bool emuLeft = st.emulatorQueued && !st.emulatorHacked &&
+                                     !QueueHasJobNamed(Tr(STR_ORIGINAL_XBOX_EMULATOR));
+                const bool indieLeft = st.indieQueued && !st.indieThere && !QueueHasJobNamed(INDIE_RUNTIME_NAME);
+                if (emuLeft || indieLeft)
+                {
+                    if (emuLeft) st.emulatorQueued = false; // failed or cancelled: A again
+                    if (indieLeft) st.indieQueued = false;
+                    SetupReadChecks(st);
+                }
+            }
+        }
         if (st.step == UI_SETUP_SIGN_IN)
         {
             SetupPollPhone(st);
@@ -28922,7 +29391,9 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
                 SetupGo(st, SetupNextStep(st, st.step), 1);
         }
 
+        const DWORD tPoll = GetTickCount();
         BuildSetupView(view, st, lib, gamesPath);
+        const DWORD tView1 = GetTickCount();
         const int focusCount = SetupFocusCount(st, view.rowCount, view.buttonCount);
 
         const UiInput input = PollUiInput();
@@ -28965,7 +29436,8 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
                 break;
             }
         }
-        else if ((pressed & XINPUT_GAMEPAD_Y) && (st.step == UI_SETUP_SETTINGS || st.step == UI_SETUP_STORAGE))
+        else if ((pressed & XINPUT_GAMEPAD_Y) &&
+                 (st.step == UI_SETUP_SETTINGS || st.step == UI_SETUP_STORAGE || st.step == UI_SETUP_CHECK))
         {
             PlayUiSound(UI_SOUND_SELECT);
             if (st.step == UI_SETUP_SETTINGS)
@@ -29025,6 +29497,11 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
                     SetupPickGamesFolder(st, lib, gamesPath, gamesPathSize);
                 else if (view.rowCount > 0 && f == 1)
                     SetupPickAppsFolder(st, gamesPath);
+                else if (view.rowCount > 2 && f == 2)
+                {
+                    if (RunAuroraImport(lib, gamesPath, st.firstRun))
+                        st.auroraImported = true;
+                }
                 else
                     SetupGo(st, SetupNextStep(st, st.step), 1);
                 break;
@@ -29041,12 +29518,19 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
                 else
                     SetupGo(st, SetupNextStep(st, st.step), 1);
                 break;
+            case UI_SETUP_CHECK:
+                if (f < SETUP_CHECK_COUNT)
+                    SetupFixCheck(st, f);
+                else
+                    SetupGo(st, SetupNextStep(st, st.step), 1);
+                break;
             default:
                 break;
             }
         }
 
         // Storage's focus: the rows may have come or gone with the drives.
+        const DWORD tInput = GetTickCount();
         BuildSetupView(view, st, lib, gamesPath);
         const int count = SetupFocusCount(st, view.rowCount, view.buttonCount);
         if (st.focus >= count)
@@ -29082,12 +29566,28 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
             AddSetupHint(hints, hintCount, UI_BUTTON_B, TrW(STR_BUTTON_BACK));
             AddSetupHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_BUTTON_CONTINUE));
             break;
+        case UI_SETUP_CHECK:
+            if (st.focus >= SETUP_CHECK_COUNT)
+                AddSetupHint(hints, hintCount, UI_BUTTON_A, TrW(STR_BUTTON_CONTINUE));
+            else if (SetupCheckFixable(st, st.focus))
+                AddSetupHint(hints, hintCount, UI_BUTTON_A, TrW(STR_FIX_IT));
+            AddSetupHint(hints, hintCount, UI_BUTTON_B, TrW(STR_BUTTON_BACK));
+            AddSetupHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_BUTTON_CONTINUE));
+            break;
         default:
             AddSetupHint(hints, hintCount, UI_BUTTON_A, TrW(st.step == UI_SETUP_DONE ? STR_SETUP_GO_HOME : STR_SETUP_CHOOSE));
             AddSetupHint(hints, hintCount, UI_BUTTON_B, TrW(STR_BUTTON_BACK));
             break;
         }
+        const DWORD tBuild = GetTickCount();
         RenderSetupFrame(view, hints, hintCount);
+        const DWORD tDraw = GetTickCount();
+        if (tDraw - frameStart > 50)
+            dprintf("[setup] slow frame on %s: %lu ms - rescan %lu, covers %lu, wanted %lu, aurora %lu, phone %lu, "
+                    "view %lu, input %lu, view %lu, draw %lu\n",
+                    kSetupStepNames[st.step], tDraw - frameStart, tRescan - frameStart, tCovers - tRescan,
+                    tWanted - tCovers, tAurora - tWanted, tPoll - tAurora, tView1 - tPoll, tInput - tView1,
+                    tBuild - tInput, tDraw - tBuild);
         PaceFrame();
     }
 

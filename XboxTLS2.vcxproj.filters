@@ -214,6 +214,15 @@
     <ClCompile Include="src\ImageDecode.cpp">
       <Filter>Source Files\Interface</Filter>
     </ClCompile>
+    <ClCompile Include="src\AuroraAsset.cpp">
+      <Filter>Source Files\Library</Filter>
+    </ClCompile>
+    <ClCompile Include="src\AuroraImport.cpp">
+      <Filter>Source Files\Library</Filter>
+    </ClCompile>
+    <ClCompile Include="src\SqliteRead.cpp">
+      <Filter>Source Files\Library</Filter>
+    </ClCompile>
     <ClCompile Include="src\RarHeaders.cpp">
       <Filter>Source Files\Installs</Filter>
     </ClCompile>
@@ -1301,6 +1310,15 @@
     </ClInclude>
     <ClInclude Include="src\TitleNames.h">
       <Filter>Source Files\Store</Filter>
+    </ClInclude>
+    <ClInclude Include="src\AuroraAsset.h">
+      <Filter>Source Files\Library</Filter>
+    </ClInclude>
+    <ClInclude Include="src\AuroraImport.h">
+      <Filter>Source Files\Library</Filter>
+    </ClInclude>
+    <ClInclude Include="src\SqliteRead.h">
+      <Filter>Source Files\Library</Filter>
     </ClInclude>
     <ClInclude Include="src\RarHeaders.h">
       <Filter>Source Files\Installs</Filter>

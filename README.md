@@ -32,7 +32,7 @@ A home screen you can make your own, a store of thousands of Xbox 360 and Origin
 
 1. Download `Omni360.xex` from the [latest release](https://github.com/JustGillin/omni360/releases).
 2. Copy `Omni360.xex` into a folder of its own on the console, and launch it.
-3. Follow first setup. It asks whether Omni360 is your dashboard or an app, checks your network, finds your games on every drive, then asks you to sign in to Internet Archive: scan the QR code with your phone and sign in there, or type your email and password with the controller. You can also skip signing in and do it later, from the Store or Settings.
+3. Follow first setup. It asks whether Omni360 is your dashboard or an app, checks your network, finds your games on every drive - with a button to bring over Aurora's covers, favourites, recent games and folders if Aurora is there - then asks you to sign in to Internet Archive: scan the QR code with your phone and sign in there, or type your email and password with the controller. You can also skip signing in and do it later, from the Store or Settings. Last, if Original Xbox or indie games are missing something they need to start, it offers to fix it.
 
    <img src="docs/screenshots/ia-sign-in.png" width="640" alt="Signing in to Internet Archive: a QR code to scan with your phone, or Sign in with the controller">
 
@@ -59,13 +59,14 @@ Omni360 is a dashboard, a store and a library in one app on the console. Launch 
 
 ### General
 
-- **Sets itself up.** The first start asks one question - dashboard or app - and sets the rest to match. It checks every service it uses and says what a download will take, finds your games, apps and homebrew on every drive, and fetches their covers while you read.
+- **Sets itself up.** The first start asks one question - dashboard or app - and sets the rest to match. It checks every service it uses and says what a download will take, finds your games, apps and homebrew on every drive, and fetches their covers while you read. It checks that Original Xbox and indie games have what they need to start, and fixes it on A.
 - **A home screen of its own.** It opens on your games, each under its own wallpaper, with covers and artwork found for you - as an endless carousel of everything you have, NXE-style if you like, or just the games you played last.
 - **Make it yours.** Edit Home lets you move everything around Home and change how it all looks: the carousel's shape, tiles for your favourite games, the Store's featured games, the disc in the drive or shortcuts to your apps (with any of 1,500 icons, or a picture of your own), widgets like a clock, your downloads or your profile with your avatar moving in it (up to four of each, on any page), more pages beside and below the first (click the right stick to zoom out and see them all), each with its own carousels if you like, any colour you like, and your own wallpapers, fonts, sounds and button art.
 - **Your own covers, backgrounds and logos.** Press Y on a game and choose Change cover: pick from every cover found on Xbox Live, Xbox Unity, LaunchBox and MobCat, or press Y to use a picture of your own from a USB drive or the hard drive. Change background and Change logo work the same way, with Xbox Live's background and LaunchBox's fanart, screenshots and logos to pick from, and change the game's art on Home, its page and the Wide and Card tiles.
 - **Themes, and a Theme Store.** Save your look as a theme, download themes other people made from the Store, or share your own from the console with a QR code.
 - **Achievements** on every game's page: what you've unlocked and your gamerscore for it, and a look at a game's achievements before you've played it.
 - **Your whole library in one place**, read straight off the hard drive and sorted into Games, Apps, Homebrew and Emulators - point it at as many folders as you like.
+- **Bring your Aurora library over**: its covers, favourites, recent games and folders, from first setup's Storage step or later with **Settings → Library → Aurora library → Import**. Aurora itself isn't changed.
 - **Homebrew in the Store**: the ConsoleMods repo's apps, games and emulators, and featured apps from their creators - [XenonNow](https://github.com/PrincessGhostface/XenonNow) for GeForce NOW and [Tube360](https://github.com/revive360/tube360) for YouTube - always at their latest version. If you like them, give them a star on GitHub.
 - **A full store** with featured games, collections, genres, series and search, filtered by region, language or rating. Every game gets a proper page with its description, ratings, screenshots and artwork.
 - **Background downloads.** Everything downloads and installs while you keep browsing, with a popup when each job finishes or fails. Nothing downloads without you choosing it.

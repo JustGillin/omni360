@@ -2472,6 +2472,7 @@ enum UiSetupStep
     UI_SETUP_NETWORK,
     UI_SETUP_STORAGE,
     UI_SETUP_SIGN_IN,
+    UI_SETUP_CHECK, // the Original Xbox emulator, the indie update, Aurora
     UI_SETUP_DONE,
     UI_SETUP_STEP_COUNT
 };
@@ -2509,8 +2510,9 @@ struct UiSetupCheck
     const char *name;
     const char *what;
     const char *status;
-    const char *why; // under the status, or NULL
-    int mark;        // UiSetupMark
+    const char *why;    // under the status, or NULL
+    const char *action; // what A does on it, shown beside an A while it's focused; NULL if nothing
+    int mark;           // UiSetupMark
 };
 
 struct UiSetupDrive
@@ -2537,7 +2539,7 @@ struct UiSetupView
     int dir;   // +1 arrived going forward, -1 back
     int focus; // the step's controls, in the order below
 
-    const char *stepNames[6]; // the bar along the top: Use .. Done
+    const char *stepNames[7]; // the bar along the top: Use .. Done
     bool signInStep;          // the bar has Sign in in it
 
     // The two jobs started on the first screen, top right; NULL hides one.

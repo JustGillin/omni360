@@ -251,4 +251,12 @@ struct SpineData
 // The next spine finished, if there is one. The UI thread calls this.
 bool TakeSpineData(SpineData *out);
 
+// A whole case insert - back, spine and front, about 3:2, as xboxunity's
+// and Aurora's covers are - put in the cache as if it had been downloaded:
+// its front as the game's cover, and for a 360 disc game its spine. Only
+// where there's no cover cached yet, unless replace. Takes image (malloc'd ARGB) and frees
+// it. True if the cover was written.
+bool ImportCoverInsert(unsigned long key, unsigned long *image, int w, int h, bool replace);
+bool HasCachedCover(unsigned long key);
+
 #endif

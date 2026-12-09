@@ -22828,7 +22828,7 @@ static void SetupChrome(const UiSetupView &v, bool text, DWORD now)
     }
 
     // The steps, between the two.
-    int ids[6], n = 0;
+    int ids[7], n = 0;
     for (int s = UI_SETUP_USE; s <= UI_SETUP_DONE; ++s)
         if (s != UI_SETUP_SIGN_IN || v.signInStep)
             ids[n++] = s;
@@ -23217,6 +23217,68 @@ static void SetupNetwork(const SetupPaint &P, const UiSetupView &v)
     SetupButtons(P, v, P.x, P.bottom - S(48.0f), v.focus, 4);
 }
 
+// ---- Check: what some games need, and Aurora ----------------------------------
+
+// A card a check, the focused one ringed (A fixes it), then the buttons.
+static void SetupCheck(const SetupPaint &P, const UiSetupView &v)
+{
+    SetupHeading(P, v);
+    const float y = P.top + S(92.0f);
+    const float rowH = S(72.0f), gap = S(8.0f);
+    for (int i = 0; i < v.checkCount; ++i)
+    {
+        const UiSetupCheck &c = v.checks[i];
+        float dy;
+        const float a = SetupRise(P, 2 + i, &dy);
+        const float ry = y + i * (rowH + gap) + dy, cy = ry + rowH * 0.5f;
+        const bool focused = v.focus == i;
+        const float ra = a * (c.mark == UI_SETUP_MARK_WAITING ? 0.6f : 1.0f);
+        if (!P.text)
+        {
+            FillRound(P.x, ry, P.w, rowH, g_M.radius, Faded(focused ? COL_SURFACE_HI : COL_SURFACE, a));
+            SetupMark(c.mark, P.x + S(36.0f), cy, S(24.0f), ra);
+            if (focused)
+                FocusRing(P.x, ry, P.w, rowH, g_M.radius);
+            if (focused && c.action != NULL)
+            {
+                // What A does, as a button at the row's end.
+                const float aw = TextWidth(c.action, 0.74f, true);
+                const float bh = S(40.0f), bw = S(54.0f) + aw, bx = P.x + P.w - S(16.0f) - bw;
+                FillRound(bx, cy - bh * 0.5f, bw, bh, bh * 0.5f, Faded(COL_SURFACE, a));
+                DrawButtonSprite(BUTTON_SPRITE_A, bx + S(10.0f), cy, 1.0f, a);
+            }
+        }
+        else
+        {
+            float right = P.x + P.w - S(26.0f); // where the status ends
+            if (focused && c.action != NULL)
+            {
+                const float aw = TextWidth(c.action, 0.74f, true);
+                TextMid(P.x + P.w - S(30.0f) - aw, cy, 0.74f, Faded(COL_TEXT, a), c.action, 0, 0.0f, true);
+                right = P.x + P.w - S(16.0f) - (S(54.0f) + aw) - S(18.0f);
+            }
+            TextMid(P.x + S(70.0f), cy - S(11.0f), 0.88f, Faded(COL_TEXT, ra), c.name, 0, 0.0f, true);
+            TextMid(P.x + S(70.0f), cy + S(13.0f), 0.64f, Faded(COL_TEXT2, ra), c.what, 0, P.w * 0.55f);
+            if (c.status != NULL)
+            {
+                const D3DCOLOR col = c.mark == UI_SETUP_MARK_OK     ? COL_GREEN_TEXT
+                                     : c.mark == UI_SETUP_MARK_BAD  ? COL_ERROR
+                                     : c.mark == UI_SETUP_MARK_WARN ? COL_AMBER
+                                                                    : COL_TEXT2;
+                const float sw = TextWidth(c.status, 0.74f, true);
+                TextMid(right - sw, c.why != NULL ? cy - S(9.0f) : cy, 0.74f, Faded(col, ra),
+                        c.status, 0, 0.0f, true);
+                if (c.why != NULL)
+                {
+                    const float ww = TextWidth(c.why, 0.58f);
+                    TextMid(right - ww, cy + S(12.0f), 0.58f, Faded(COL_TEXT2, ra), c.why);
+                }
+            }
+        }
+    }
+    SetupButtons(P, v, P.x, P.bottom - S(48.0f), v.focus - v.checkCount, 2 + v.checkCount);
+}
+
 // ---- Storage ------------------------------------------------------------------
 
 static void SetupStorage(const SetupPaint &P, const UiSetupView &v, DWORD now)
@@ -23561,6 +23623,7 @@ static void SetupStepPass(const SetupPaint &P, const UiSetupView &v, DWORD now)
     case UI_SETUP_NETWORK:  SetupNetwork(P, v); break;
     case UI_SETUP_STORAGE:  SetupStorage(P, v, now); break;
     case UI_SETUP_SIGN_IN:  SetupSignIn(P, v); break;
+    case UI_SETUP_CHECK:    SetupCheck(P, v); break;
     case UI_SETUP_DONE:     SetupDone(P, v, now); break;
     default: break;
     }

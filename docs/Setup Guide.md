@@ -135,6 +135,15 @@ If you use Aurora, add the paths you configured to **Settings → Content → Pa
 
 While you are there, make sure Aurora can see `Omni360.xex` so you can launch it from the home screen.
 
+Going the other way, Omni360 brings Aurora's library over from the **Aurora library** row on first setup's Storage step, and again whenever you choose **Settings → Library → Aurora library → Import** (the row is there when Aurora is found in `Aurora`, `Apps\Aurora` or one folder down on any drive). It copies:
+
+- **Covers** - the one Aurora shows for each game. Brought over in first setup, they replace the ones Omni360 downloaded, since they're the ones you picked; later, only games with no cover get one.
+- **Favourites**, for any profile.
+- **Recent games**, only if Omni360's own list is still empty.
+- **Folders** from Aurora's scan paths, as Games, Homebrew or Emulators folders. Content folders and `Development` are left out.
+
+It only reads Aurora's files; Aurora works as before. FSD's library isn't read.
+
 ## 6. Run it
 
 Launch `Omni360.xex` from a file manager or your dashboard's home screen.
@@ -143,8 +152,9 @@ The first start opens with **first setup**. Its slow parts start on the first sc
 
 - **How will you use Omni360?** **As my dashboard** turns on starting at power on (see [step 7](#7-make-it-your-dashboard-optional)), the Guide button's Home and the FTP server; **As an app** leaves all three off. The next screen shows those settings with clock setting, update checks and navigation sounds, to change before anything is saved.
 - **Network**: cable or Wi-Fi, the console's clock (set from the internet if it's wrong, which secure downloads need), and whether Internet Archive, GitHub, Xbox Live, Xbox Unity and LaunchBox answer. With keys saved it measures a real download from Internet Archive and says how long a 7 GB game would take; without them, the speed is measured after you sign in. With a [PC helper](pc-helper.md) paired and running, it measures through that too and goes by the faster. **PC helper** beside **Test again** finds and pairs one, as in Settings.
-- **Storage**: every drive, and any `Games`, `Apps`, `Homebrew` or `Emulators` folder at a drive's root, which is added to **Settings → Library** and read straight away. Covers download for everything found. **Games** and **Apps** say where new downloads go; **A** changes them.
+- **Storage**: every drive, and any `Games`, `Apps`, `Homebrew` or `Emulators` folder at a drive's root, which is added to **Settings → Library** and read straight away. If Aurora is on a drive, an **Aurora library** row is there too: **A** on it brings over Aurora's folders, covers, favourites and recent games, with a progress screen while it runs (see [step 5](#5-point-aurora-at-the-right-folders)). Covers download for everything found. **Games** and **Apps** say where new downloads go; **A** changes them.
 - **Sign in** to Internet Archive, as in [step 2](#2-signing-in-to-internet-archive) - only when no keys are saved. **Not now** skips it.
+- **Check**: whether the console has the Original Xbox partition, the Original Xbox emulator (ConsoleMods' unlocked one, which plays games beyond Microsoft's list) and the Indie Games update every indie game needs, each marked Ready or not. **A** on one that isn't fixes it: the emulator and the update go in the Queue, and each says Downloading until it's in place. The update comes from archive.org: if you aren't signed in, the row says **Sign in first** and **A** takes you back to sign in, then queues it, and making the partition can mean the console restarts once - the emulator is queued when it starts again.
 
 Leaving part way picks up at the same screen next start. **Settings → General → First setup → Run again** goes through it again; **B** on its first screen leaves.
 

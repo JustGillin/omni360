@@ -445,6 +445,9 @@
     <ClInclude Include="src\ImageDecode.h" />
     <ClInclude Include="src\stb_image.h" />
     <ClInclude Include="src\TitleNames.h" />
+    <ClInclude Include="src\AuroraAsset.h" />
+    <ClInclude Include="src\AuroraImport.h" />
+    <ClInclude Include="src\SqliteRead.h" />
     <ClInclude Include="src\RarHeaders.h" />
     <ClInclude Include="src\RarUnpack.h" />
     <ClInclude Include="dmc_unrar\dmc_unrar.c" />
@@ -558,6 +561,9 @@
     <ClCompile Include="src\CoverArt.cpp" />
     <ClCompile Include="src\Avatar.cpp" />
     <ClCompile Include="src\ImageDecode.cpp" />
+    <ClCompile Include="src\AuroraAsset.cpp" />
+    <ClCompile Include="src\AuroraImport.cpp" />
+    <ClCompile Include="src\SqliteRead.cpp" />
     <ClCompile Include="src\RarHeaders.cpp" />
     <ClCompile Include="src\RarUnpack.cpp">
       <AdditionalIncludeDirectories>$(ProjectDir)dmc_unrar\xbox;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
