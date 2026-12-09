@@ -5963,6 +5963,20 @@ static void FoldDisc(InstalledGame &game, InstalledGame &disc)
     FreeInstalledGames(&disc, 1);
 }
 
+// Whether a folder game's folder is a content-type folder (00007000): an
+// extracted game copied into a title's Content folder (issue #46).
+static bool InContentTypeFolder(const char *path)
+{
+    const char *last = strrchr(path, '\\');
+    last = last != NULL ? last + 1 : path;
+    if (strlen(last) != 8)
+        return false;
+    for (int i = 0; i < 8; ++i)
+        if (!isxdigit((unsigned char)last[i]))
+            return false;
+    return true;
+}
+
 // The games found at lib.games[from..from+found), folded into the list: each
 // is one of three things to what's listed before it.
 //  - Another disc of a multi-disc game listed (same title, both discs of a
@@ -5985,10 +5999,13 @@ static int MergeNewGames(Library &lib, int from, int found)
         // own. Issue #38.
         const bool noIds = game.titleId == 0 || (game.folder && game.mediaId == 0 &&
                                                  game.contentType != GOD_CONTENT_XBOX_ORIGINAL);
-        for (int j = 0; j < kept && !gone && !noIds; ++j)
+        // An extracted game left in a content folder is a mod installed
+        // beside its original (Rock Band 3 Deluxe, issue #46), not a copy.
+        const bool contentFolderGame = game.folder && InContentTypeFolder(game.packagePath);
+        for (int j = 0; j < kept && !gone && !noIds && !contentFolderGame; ++j)
         {
             InstalledGame &listed = lib.games[j];
-            if (listed.titleId != game.titleId)
+            if (listed.titleId != game.titleId || (listed.folder && InContentTypeFolder(listed.packagePath)))
                 continue;
             unsigned long mediaId = 0;
             if (IsSetDisc(listed) && IsSetDisc(game))
@@ -6121,17 +6138,21 @@ static void ReadLibrary(Library &lib, const LibraryFolders &folders)
         bool shared = false;
         for (int j = 0; j < lib.count && !shared; ++j)
             shared = j != i && lib.games[j].titleId == game.titleId;
-        if (shared)
+        // An extracted game in a content folder (a modded Rock Band 3, issue
+        // #46) would be named for that folder, 00007000: always the title's
+        // name instead - marked as the extracted one beside another entry.
+        const bool inContent = InContentTypeFolder(game.packagePath);
+        if (shared && !inContent)
             continue;
         const char *listed = LookupTitleName(game.titleId);
         StoreGame store;
         if (listed == NULL && StoreGameByTitleId(game.titleId, &store) && store.name != NULL && store.name[0] != '\0')
             listed = store.name;
         if (listed != NULL)
-        {
-            _snprintf(game.displayName, sizeof(game.displayName), "%s", listed);
-            game.displayName[sizeof(game.displayName) - 1] = '\0';
-        }
+            _snprintf(game.displayName, sizeof(game.displayName), shared ? "%s (extracted)" : "%s", listed);
+        else if (inContent)
+            _snprintf(game.displayName, sizeof(game.displayName), "Title %08lX", game.titleId);
+        game.displayName[sizeof(game.displayName) - 1] = '\0';
     }
 
     // Sorted here rather than inside EnumerateInstalledGames - that

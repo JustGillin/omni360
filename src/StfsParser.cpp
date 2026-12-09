@@ -15,6 +15,7 @@ against your own installed games once this builds.
 
 #include "StfsParser.h"
 #include "ScanProgress.h" // a library read's progress, issue #21
+#include "FolderGames.h"  // an extracted game left in a content folder, issue #46
 
 #include <xtl.h>
 #include <stdio.h>
@@ -552,6 +553,24 @@ int EnumerateInstalledGames(const char *contentBasePath, InstalledGame *outGames
             char packageSearchPattern[512];
             _snprintf(packageSearchPattern, sizeof(packageSearchPattern), "%s\\*", contentTypeDir);
 
+            // An extracted game copied straight into the content folder -
+            // default.xex beside its files, as modded games such as Rock
+            // Band 3 Deluxe are installed (issue #46): a folder game. Its
+            // loose files aren't packages, so they aren't logged as ones.
+            char looseExe[600];
+            _snprintf(looseExe, sizeof(looseExe), "%s\\default.xex", contentTypeDir);
+            looseExe[sizeof(looseExe) - 1] = '\0';
+            const DWORD looseAttrs = GetFileAttributesA(looseExe);
+            const bool extractedHere =
+                looseAttrs != (DWORD)-1 && !(looseAttrs & FILE_ATTRIBUTE_DIRECTORY);
+            if (extractedHere && count < maxGames)
+            {
+                const int found = EnumerateFolderGames(contentTypeDir, outGames + count, maxGames - count, 0,
+                                                       printFunction);
+                printFunction("  %s -> an extracted game, %d found\n", contentTypeDir, found);
+                count += found;
+            }
+
             WIN32_FIND_DATAA pkgFindData;
             HANDLE hPkgFind = FindFirstFileA(packageSearchPattern, &pkgFindData);
             if (hPkgFind == INVALID_HANDLE_VALUE)
@@ -608,6 +627,10 @@ int EnumerateInstalledGames(const char *contentBasePath, InstalledGame *outGames
                     }
 
                     StfsFreeTitleInfo(&info);
+                }
+                else if (extractedHere)
+                {
+                    // One of the extracted game's own files.
                 }
                 else
                 {
