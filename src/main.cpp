@@ -5747,8 +5747,11 @@ static unsigned long g_coverPrefetch[MAX_INSTALLED_GAMES + 1 + SHELF_COUNT * MAX
 static int g_coverPrefetchCount = 0;
 static bool g_coverPrefetchFits = true;
 
-// Which library entries are drawn with a cover of their own: one sharing its
-// title ID with another entry, that has one picked for it alone (#53).
+// Which library entries are drawn by a key other than their title ID (#53):
+// one sharing its title ID with another entry that has a cover picked for it
+// alone; else, unless one was picked for the title ID, a game that shares
+// its title ID with another game (GTA IV with Episodes from Liberty City)
+// by its own name's cover - the Store's for it.
 static void AssignEntryCovers(const Library &lib)
 {
     for (int i = 0; i < lib.count; ++i)
@@ -5760,11 +5763,11 @@ static void AssignEntryCovers(const Library &lib)
         bool shared = false;
         for (int j = 0; j < lib.count && !shared; ++j)
             shared = j != i && lib.games[j].titleId == game.titleId;
-        if (!shared)
-            continue;
         const unsigned long key = EntryCoverKey(game.packagePath);
-        if (HasCustomCover(key))
+        if (shared && HasCustomCover(key))
             game.coverKey = key;
+        else if (!HasCustomCover(game.titleId))
+            game.coverKey = ListedNameCoverKey(game.displayName);
     }
 }
 
@@ -23583,13 +23586,8 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     else if (picked >= 0 && options[picked] == OPTION_CHANGE_COVER)
     {
         // Sharing its title ID with another entry: a cover for this one alone (#53).
-        if (entryKey != 0)
-        {
-            ChangeGameCover(titleId, shown, entryKey);
-            RequestLibraryCovers(lib); // drawn by its own key now, or by the title ID's again
-        }
-        else
-            ChangeGameCover(titleId, shown);
+        ChangeGameCover(titleId, shown, entryKey);
+        RequestLibraryCovers(lib); // which key each entry is drawn by may have changed
     }
     else if (picked >= 0 && options[picked] == OPTION_CHANGE_BACKGROUND)
         ChangeGameArt(titleId, shown, false);
@@ -25149,14 +25147,17 @@ static bool JobInstalled(const QueueJobSnapshot &job)
            (job.outcome == QUEUE_OUTCOME_INSTALLED || job.outcome == QUEUE_OUTCOME_ALREADY_INSTALLED);
 }
 
-// An indie game's download: the key of its own cover (they're found by
-// name - see IndieCoverKey); 0 for anything else.
+// A download's cover key where it isn't its title ID: an indie game's own
+// (they're found by name - see IndieCoverKey), or a listed name's; else 0.
 static unsigned long IndieJobCoverKey(const QueueJobSnapshot &job)
 {
+    // A game that shares its title ID with another (GTA IV and Episodes
+    // from Liberty City, #53) by its own name's cover, as the Store shows it.
+    const unsigned long byName = ListedNameCoverKey(job.gameName);
     if (job.kind != QUEUE_JOB_DLC_PACK)
-        return 0;
+        return byName;
     const XblaGame *game = ArcadeGameByRar(job.title);
-    return (game != NULL && ArcadeSetOf(game) == ARCADE_XBLIG) ? IndieCoverKey(game->name) : 0;
+    return (game != NULL && ArcadeSetOf(game) == ARCADE_XBLIG) ? IndieCoverKey(game->name) : byName;
 }
 
 // Puts a job at the front of the row, if it isn't already in it. Already

@@ -174,9 +174,14 @@ bool IsHomebrewCoverKey(unsigned long key);
 bool HomebrewArtUrl(unsigned long key, const char *file, char *out, size_t outSize);
 
 // What a Store game's cover is asked for by: its title ID, or for one with
-// none, a key made from its name - in a range no title ID uses - which the
-// worker looks for in LaunchBoxCovers.h alone.
+// none - or one sharing its title ID with another game, such as GTA IV and
+// Episodes from Liberty City (#53) - a key made from its name, in a range no
+// title ID uses, which the worker looks for in LaunchBoxCovers.h alone.
 unsigned long StoreCoverKey(unsigned long titleId, const char *name);
+
+// The name key of a game LaunchBoxCovers.h lists by name, or 0: what a
+// library game that shares its title ID is drawn by, by its own name.
+unsigned long ListedNameCoverKey(const char *name);
 
 // An indie game's: every indie game shares XNA's title ID, so each is asked
 // for by a key made from its name, which LaunchBoxCovers.h is looked up by.

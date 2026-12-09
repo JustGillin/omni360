@@ -43,9 +43,15 @@ static const LaunchBoxCover kLaunchBoxCovers[] =
     { 0x555308AC, "3e59954a-d0fc-49d3-b17e-f7e8b6582342.png" }, // Triple Pack: Outland / From Dust / Beyond Good & Evil HD (Europe)
     { 0x575207EA, "r2_ada2f659-2d2c-422d-87b0-f4a795e2ae33.jpg" }, // Watchmen: The End Is Nigh: Parts 1 and 2 (North America)
     { 0x584109EB, "a3982921-2c79-4514-97fa-da7c2b5784fe.jpg" }, // Tinker (no region, Windows)
+    { 0xEC2F86BE, "4ef28a92-494f-47f8-8445-bc25d959bc48.jpg" }, // name:Grand Theft Auto IV
     { 0xEC4A788E, "4feec8e5-7fd8-44ce-8809-2a8fdcfe1c3c.jpg" }, // name:Moe Moe 2-Ji Daisenryaku Ultra Deluxe
+    { 0xEC4AF630, "bc51286b-ab72-4bf0-b976-c436b1bde9aa.png" }, // name:Ultra Street Fighter IV
     { 0xEC4DE174, "9e887262-51fd-449c-bad0-445b8e07f3ed.jpg" }, // name:Sengoku-hime 2: Senran no Yo, Gunyuu Arashi no Gotoku
     { 0xEC5623C6, "ae22c110-d9be-40b0-84da-14aacaa54aab.jpg" }, // name:Hasbro Family Game Night 4: The Game Show
+    { 0xEC5689DD, "6f184497-a3f4-4741-9ec9-8ec79fc9444a.jpg" }, // name:Grand Theft Auto: Episodes from Liberty City
+    { 0xEC7C5CD5, "r2_7e27d6ac-9295-4461-9bb5-24baec6ed2b7.jpg" }, // name:Super Street Fighter IV
+    { 0xEC927E77, "a2e7d533-ff64-49ca-be5d-f1e8f383e3fa.jpg" }, // name:Plants vs. Zombies
+    { 0xEC94FB97, "24b965c2-8804-4beb-8032-a799649553ce.jpg" }, // name:Bejeweled 3
     { 0xECB1036A, "8af4e752-7f88-4802-9fbc-57cbd3bbeb7f.jpg" }, // name:SuperStar Karaoke
     { 0xECB30FC9, "3e59954a-d0fc-49d3-b17e-f7e8b6582342.png" }, // name:Triple Pack: Outland + From Dust + Beyond Good & Evil HD
     { 0xECD2BDCB, "5ca404f7-cf98-4509-a51d-08215ccbbc8b.jpg" }, // name:Love Football: Aoki Senshi-tachi no Kiseki

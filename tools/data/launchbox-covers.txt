@@ -88,3 +88,19 @@ name:Triple Pack: Outland + From Dust + Beyond Good & Evil HD = 3e59954a-d0fc-49
 4D5388DC = 1078ee2b-75f0-4ed1-a188-7d1a60c97ded.jpg
 # Xbox Live Arcade Unplugged: Volume 1 (North America)
 4D5387FC = a483f20d-b883-40d6-8c7d-aded512f3775.jpg
+
+# Games that share a title ID with another, each by its own Store name, so
+# each shows its own cover rather than the title ID's (issue #53): the Store
+# and the library ask for these first. North America's fronts.
+# Grand Theft Auto IV (North America) - 3 MB, under LaunchBox's 4 MB buffer
+name:Grand Theft Auto IV = 4ef28a92-494f-47f8-8445-bc25d959bc48.jpg
+# Grand Theft Auto: Episodes from Liberty City (North America)
+name:Grand Theft Auto: Episodes from Liberty City = 6f184497-a3f4-4741-9ec9-8ec79fc9444a.jpg
+# Bejeweled 3 (North America)
+name:Bejeweled 3 = 24b965c2-8804-4beb-8032-a799649553ce.jpg
+# Plants vs. Zombies (North America)
+name:Plants vs. Zombies = a2e7d533-ff64-49ca-be5d-f1e8f383e3fa.jpg
+# Super Street Fighter IV (North America)
+name:Super Street Fighter IV = r2_7e27d6ac-9295-4461-9bb5-24baec6ed2b7.jpg
+# Ultra Street Fighter IV (North America)
+name:Ultra Street Fighter IV = bc51286b-ab72-4bf0-b976-c436b1bde9aa.png

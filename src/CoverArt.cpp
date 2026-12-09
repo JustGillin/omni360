@@ -850,9 +850,19 @@ static FetchResult FetchHomebrewArtCover(unsigned long key, Download *out)
     return FETCH_OK;
 }
 
+static const char *LaunchBoxFrontFile(unsigned long titleId);
+static bool IsTitleIdKey(unsigned long key);
+
+// The last automatic cover: the hand-picked one, else - for a game none of
+// the others has one for, such as the Original Xbox GTA III and Vice City -
+// LaunchBox's front for its title ID. Fronts are often 1 MB or more, so a
+// bigger buffer; the few over it are left to the picker's.
 static FetchResult FetchLaunchBoxCover(unsigned long key, Download *out)
 {
-    return FetchLaunchBoxFile(key, LaunchBoxCoverFile(key), IMAGE_BUFFER_BYTES, out);
+    const char *file = LaunchBoxCoverFile(key);
+    if (file == NULL && IsTitleIdKey(key))
+        file = LaunchBoxFrontFile(key);
+    return FetchLaunchBoxFile(key, file, 2 * IMAGE_BUFFER_BYTES, out);
 }
 
 // Every game's Box - Front LaunchBox has, by title ID, from
@@ -887,9 +897,20 @@ static unsigned long NameHash(const char *name)
 
 unsigned long StoreCoverKey(unsigned long titleId, const char *name)
 {
-    if (titleId != 0 || name == NULL)
+    if (name == NULL)
         return titleId;
-    return STORE_NAME_KEY_TAG | NameHash(name);
+    const unsigned long byName = STORE_NAME_KEY_TAG | NameHash(name);
+    if (titleId == 0 || LaunchBoxCoverFile(byName) != NULL)
+        return byName;
+    return titleId;
+}
+
+unsigned long ListedNameCoverKey(const char *name)
+{
+    if (name == NULL || name[0] == '\0')
+        return 0;
+    const unsigned long key = STORE_NAME_KEY_TAG | NameHash(name);
+    return LaunchBoxCoverFile(key) != NULL ? key : 0;
 }
 
 unsigned long IndieCoverKey(const char *name)
@@ -1716,7 +1737,9 @@ static unsigned long *LoadFront(unsigned long titleId, bool forStore, int worker
     // A cover picked by hand into LaunchBoxCovers.h is asked for past the
     // marker: the marker may be from before it was added - Ubisoft's Triple
     // Pack's disc was marked by an install the same day its cover went in.
-    if (RecentlyMissing(titleId) && LaunchBoxCoverFile(titleId) == NULL)
+    // So is LaunchBox's front, the last source, added after many markers.
+    if (RecentlyMissing(titleId) && LaunchBoxCoverFile(titleId) == NULL &&
+        (!IsTitleIdKey(titleId) || LaunchBoxFrontFile(titleId) == NULL))
     {
         // Once a session each, so the log says why a tile has no cover.
         if (!forStore)
