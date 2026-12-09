@@ -184,13 +184,39 @@ char *TrCount(char *out, size_t outSize, StringId idOne, StringId idOther, long 
     return TrFormat(out, outSize, n == 1 ? idOne : idOther, TrNum(n), a2, a3);
 }
 
+// The English lines by a hash of their text, so a lookup is one hash and a
+// compare or two: Edit Home looks up every row's text this way, every frame.
+#define EN_HASH_SLOTS 8192 // a power of two, over twice STR_COUNT
+static short g_enSlot[EN_HASH_SLOTS]; // string index + 1; 0 empty
+static bool g_enHashed = false;
+
+static unsigned long EnHash(const char *s)
+{
+    unsigned long h = 2166136261UL;
+    for (; *s != '\0'; ++s)
+        h = (h ^ (unsigned char)*s) * 16777619UL;
+    return h;
+}
+
 const char *TrEnglish(const char *english)
 {
     if (english == NULL || english[0] == '\0' || g_table == kEnglish)
         return english;
-    for (int i = 0; i < STR_COUNT; ++i)
-        if (strcmp(kEnglish[i], english) == 0)
-            return g_table[i];
+    if (!g_enHashed)
+    {
+        for (int i = 0; i < STR_COUNT; ++i)
+        {
+            unsigned long at = EnHash(kEnglish[i]) & (EN_HASH_SLOTS - 1);
+            while (g_enSlot[at] != 0 && strcmp(kEnglish[g_enSlot[at] - 1], kEnglish[i]) != 0)
+                at = (at + 1) & (EN_HASH_SLOTS - 1);
+            if (g_enSlot[at] == 0)
+                g_enSlot[at] = (short)(i + 1); // the first of any repeated English
+        }
+        g_enHashed = true;
+    }
+    for (unsigned long at = EnHash(english) & (EN_HASH_SLOTS - 1); g_enSlot[at] != 0; at = (at + 1) & (EN_HASH_SLOTS - 1))
+        if (strcmp(kEnglish[g_enSlot[at] - 1], english) == 0)
+            return g_table[g_enSlot[at] - 1];
     return english;
 }
 

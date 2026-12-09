@@ -1012,8 +1012,8 @@ static const char *CarouselTitle(int show, int order)
     static const char *const kTitles[CAROUSEL_SHOW_COUNT] = { "All games", "Xbox 360", "Original Xbox", "Arcade",
                                                               "Indie games", "Homebrew", "Favourites" };
     if (show == 0 && order == 1)
-        return "Recently played";
-    return kTitles[show < 0 || show >= CAROUSEL_SHOW_COUNT ? 0 : show];
+        return TrEnglish("Recently played");
+    return TrEnglish(kTitles[show < 0 || show >= CAROUSEL_SHOW_COUNT ? 0 : show]);
 }
 static const char *const kCarouselOrderNames[3] = { "A to Z", "Played lately", "Added lately" };
 static const char *const kCarouselMovingKeys[2] = { "row", "focus" };
@@ -21739,6 +21739,17 @@ static void FillHomeTileViews(HomePageView &view, const Shell &shell, const Libr
             }
         }
         labels[t][sizeof(labels[t]) - 1] = '\0';
+        // A name of Omni360's own - an action's, "Pick an app" - in the
+        // language in use; one typed for the tile stays as it was.
+        if (tile.label[0] == '\0')
+        {
+            const char *shown = TrEnglish(labels[t]);
+            if (shown != labels[t])
+            {
+                _snprintf(labels[t], sizeof(labels[t]), "%s", shown);
+                labels[t][sizeof(labels[t]) - 1] = '\0';
+            }
+        }
     }
 }
 

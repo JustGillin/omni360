@@ -4084,6 +4084,10 @@ void ShowShellToast(const char *heading, const char *message, UiToastTone tone)
     g_toast.shown = true;
     g_toast.shownAt = GetTickCount();
     g_toast.tone = tone;
+    // English given straight from the code is translated here when
+    // Strings.def has its line (TrEnglish); translated text passes through.
+    heading = TrEnglish(heading);
+    message = TrEnglish(message);
     strncpy(g_toast.heading, heading != NULL ? heading : "", sizeof(g_toast.heading) - 1);
     g_toast.heading[sizeof(g_toast.heading) - 1] = '\0';
     strncpy(g_toast.message, message != NULL ? message : "", sizeof(g_toast.message) - 1);
@@ -8706,6 +8710,30 @@ static int RunAlert(const char *heading, const char *message, const char *detail
 {
     if (!g_Initialized)
         return -1;
+    // English straight from the code, translated when Strings.def has it
+    // (TrEnglish); translated text passes through unchanged.
+    heading = TrEnglish(heading);
+    message = TrEnglish(message);
+    detailLine = TrEnglish(detailLine);
+    const char *shownLabels[8], *shownRows[64], *shownNotes[64];
+    if (labels != NULL && count <= 8)
+    {
+        for (int i = 0; i < count; ++i)
+            shownLabels[i] = TrEnglish(labels[i]);
+        labels = shownLabels;
+    }
+    if (rowLabels != NULL && listCount <= 64)
+    {
+        for (int i = 0; i < listCount; ++i)
+            shownRows[i] = TrEnglish(rowLabels[i]);
+        rowLabels = shownRows;
+    }
+    if (rowNotes != NULL && listCount <= 64)
+    {
+        for (int i = 0; i < listCount; ++i)
+            shownNotes[i] = TrEnglish(rowNotes[i]);
+        rowNotes = shownNotes;
+    }
     const bool list = (listCount > 0);
     if (!list && count < 1)
         return -1;
