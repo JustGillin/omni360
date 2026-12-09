@@ -10,6 +10,7 @@
 //
 //   fav    4D5307E6  Halo 3
 //   name   4D5307E6  Halo 3  Halo 3 (Campaign disc)
+//   exe    55530837  Hdd1:\Games\Watch_Dogs  game.xex
 //
 // Fields are separated by tabs. A game is known by its title ID and the
 // name its package gives it, not the title ID alone: one title ID can be two
@@ -35,5 +36,12 @@ int FavouriteCount();
 const char *RenamedTo(unsigned long titleId, const char *name);
 // newName NULL or empty goes back to the original.
 bool SetRename(unsigned long titleId, const char *name, const char *newName);
+
+// The file a folder game starts from, picked in its options' Start from file
+// (issue #70) - "game.xex", in the game's folder - or NULL for the usual
+// default.xex. Known by its folder, so two copies of one game can differ.
+const char *LaunchFileFor(unsigned long titleId, const char *folder);
+// file NULL or empty goes back to the usual.
+bool SetLaunchFile(unsigned long titleId, const char *folder, const char *file);
 
 #endif

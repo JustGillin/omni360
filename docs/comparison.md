@@ -66,7 +66,7 @@ Omni360 is intended to manage the whole path from a physical disc or downloaded 
 - DLC and title updates can be downloaded for games whether or not the game is already installed.
 - DLC is currently handled as a per-game batch rather than letting users select individual DLC items. Avatar items and unrelated content are filtered out.
 - Title updates can be switched between downloaded versions.
-- Includes game removal and rename options, a full file browser, FTP, storage overview and cleanup for leftover content and partial downloads.
+- Includes game removal and rename options, a per-game launch file for extracted games, a full file browser, FTP, storage overview and cleanup for leftover content and partial downloads.
 
 **Disc ripping and Original Xbox support**
 

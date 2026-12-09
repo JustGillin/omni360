@@ -127,6 +127,8 @@ Some entries share a title ID with another: Episodes from Liberty City with GTA 
 
 **Y → Change background** and **Y → Change logo** work the same way: Automatic (what Omni360 found), Xbox Live's background for a 360 game (Original Xbox games never had one, so it isn't listed for them), LaunchBox's fanart and gameplay screenshots (up to four of each) or its logo where it has them, or **Y** for a JPEG or PNG of your own, up to 4096 pixels a side. A logo looks best as a PNG with a clear background. What you pick is kept in `CustomArt\` beside the app, resized to fit (a background to 1280x720, a logo inside 800x400), and shown on Home, the game's page and the Wide and Card tiles. **Automatic** goes back to the downloaded one.
 
+**Y → Start from file**, on an extracted 360 game (a folder with a `default.xex`), lists the other `.xex` files at the top of its folder and picks the one its cover starts. Some games need it: Watch_Dogs with its install disc merged in starts from `game.xex`, and that's where its title update and DLC attach, so renaming the file isn't a fix. **Automatic** goes back to `default.xex`. The choice is kept in `GameMarks.txt` beside the app, by the game's folder, so two copies of one game can start different files.
+
 Three ways to get them across:
 
 - **USB drive** — easiest. Copy to a FAT32 drive from your PC or phone, then either run from the USB or use a file manager (Aurora, XEX Menu) to move the files to the internal HDD.

@@ -15,6 +15,7 @@ DESCRIPTION : Starting games and other apps. See Launch.h.
 #include "driveMount.h" // mount, for the disc's drive
 #include "Trainers.h"   // StartTrainerFor
 #include "GameInstaller.h" // FolderGameLaunchName
+#include "GameMarks.h"     // LaunchFileFor, issue #70
 
 // NTSTATUSes, which xtl.h doesn't define.
 extern "C" LONG XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
@@ -196,8 +197,10 @@ void LaunchInstalledGame(const InstalledGame &game)
         // Whichever the scan found it by - or, for a game whose install disc
         // was merged into it (Watch_Dogs), the executable that skips the
         // install step.
+        // The file picked in its options' Start from file comes first (#70).
         char exe[600];
-        const char *special = FolderGameLaunchName(game.titleId);
+        const char *picked = LaunchFileFor(game.titleId, game.packagePath);
+        const char *special = picked != NULL ? picked : FolderGameLaunchName(game.titleId);
         exe[0] = '\0';
         if (special != NULL)
         {

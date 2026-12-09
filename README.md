@@ -81,7 +81,7 @@ Omni360 is a dashboard, a store and a library in one app on the console. Launch 
 - **DLC and title updates** for any of them.
 - **About 700 Xbox Live Arcade and 3,400 indie games**, compilations included.
 - **Play games right from the disc**, or copy one to the hard drive - the tray ejects when it's done.
-- **Reads and launches** Games on Demand installs and plain `default.xex` folders alike.
+- **Reads and launches** Games on Demand installs and plain `default.xex` folders alike. For a folder game with more than one executable, **Y → Start from file** picks which one its cover starts, such as Watch_Dogs's `game.xex`.
 
 ### Original Xbox
 

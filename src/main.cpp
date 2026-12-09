@@ -23486,6 +23486,56 @@ static void ChangeGameArt(unsigned long key, const char *shown, bool logo)
     ReleaseDialogBackdrop();
 }
 
+// Start from file, from a folder game's options (issue #70): Automatic, then
+// each .xex at the top of its folder - the one it starts from marked - as a
+// modal list. What's picked is kept in GameMarks.txt by the folder.
+#define LAUNCH_FILE_MAX 24
+static void ChooseLaunchFile(unsigned long titleId, const char *folder, const char *shown)
+{
+    static char files[LAUNCH_FILE_MAX][MAX_PATH];
+    int fileCount = 0;
+    char pattern[600];
+    _snprintf(pattern, sizeof(pattern), "%s\\*.xex", folder);
+    pattern[sizeof(pattern) - 1] = '\0';
+    WIN32_FIND_DATAA found;
+    HANDLE find = FindFirstFileA(pattern, &found);
+    if (find != INVALID_HANDLE_VALUE)
+    {
+        do
+        {
+            if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && fileCount < LAUNCH_FILE_MAX &&
+                _stricmp(found.cFileName, "default.xex") != 0)
+            {
+                _snprintf(files[fileCount], MAX_PATH, "%s", found.cFileName);
+                files[fileCount][MAX_PATH - 1] = '\0';
+                fileCount++;
+            }
+        } while (FindNextFileA(find, &found));
+        FindClose(find);
+    }
+
+    const char *current = LaunchFileFor(titleId, folder);
+    const char *labels[LAUNCH_FILE_MAX + 1];
+    const char *notes[LAUNCH_FILE_MAX + 1];
+    int focus = 0;
+    labels[0] = Tr(STR_COVER_AUTOMATIC);
+    notes[0] = current == NULL ? Tr(STR_THEME_IN_USE_BADGE) : NULL;
+    for (int i = 0; i < fileCount; ++i)
+    {
+        labels[i + 1] = files[i];
+        const bool inUse = current != NULL && _stricmp(current, files[i]) == 0;
+        notes[i + 1] = inUse ? Tr(STR_THEME_IN_USE_BADGE) : NULL;
+        if (inUse)
+            focus = i + 1;
+    }
+    const int picked = ShowAlertListUI(shown, Tr(STR_LAUNCH_FILE_HELP), labels, notes, fileCount + 1, focus);
+    if (picked < 0)
+        return;
+    const char *file = picked == 0 ? NULL : files[picked - 1];
+    dprintf("[launch] %08lX in %s: starts from %s\n", titleId, folder, file != NULL ? file : "default.xex");
+    SetLaunchFile(titleId, folder, file);
+}
+
 // Y on a library game, on Home or the grid: favourite it, rename it, and
 // what its page's buttons do - DLC, title updates, its trainer, Manage - so
 // they're a press away wherever the game is.
@@ -23518,14 +23568,15 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         OPTION_CHANGE_COVER,
         OPTION_CHANGE_BACKGROUND,
         OPTION_CHANGE_LOGO,
+        OPTION_LAUNCH_FILE,
         OPTION_DLC,
         OPTION_TITLE_UPDATES,
         OPTION_TRAINER,
         OPTION_GET_TRAINER,
         OPTION_MANAGE
     };
-    const char *labels[11];
-    int options[11];
+    const char *labels[12];
+    int options[12];
     int count = 0;
     labels[count] = Tr(favourite ? STR_REMOVE_FROM_FAVOURITES : STR_ADD_TO_FAVOURITES);
     options[count++] = OPTION_FAVOURITE;
@@ -23546,6 +23597,16 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         options[count++] = OPTION_CHANGE_BACKGROUND;
         labels[count] = Tr(STR_CHANGE_LOGO);
         options[count++] = OPTION_CHANGE_LOGO;
+    }
+    // Which file it starts from (issue #70): an extracted 360 game's, which
+    // can hold more than one - Watch_Dogs's game.xex.
+    char launchFolder[512];
+    _snprintf(launchFolder, sizeof(launchFolder), "%s", lib.games[index].packagePath);
+    launchFolder[sizeof(launchFolder) - 1] = '\0';
+    if (lib.games[index].folder && lib.games[index].contentType != GOD_CONTENT_XBOX_ORIGINAL)
+    {
+        labels[count] = Tr(STR_LAUNCH_FILE);
+        options[count++] = OPTION_LAUNCH_FILE;
     }
     // DLC and title updates as the game's page has them: a 360 or Arcade
     // game's - Original Xbox and indie games had neither.
@@ -23590,7 +23651,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     // it, and came out darker.
     HoldDialogBackdrop();
     // The trainer's row says when it's set to start, as the game's page does.
-    const char *notes[9] = { NULL };
+    const char *notes[12] = { NULL };
     for (int i = 0; i < count; ++i)
         if (options[i] == OPTION_TRAINER && TrainerOnFor(lib, titleId))
             notes[i] = Tr(STR_TRAINER_CHEAT_ON);
@@ -23614,6 +23675,8 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         ChangeGameArt(titleId, shown, false);
     else if (picked >= 0 && options[picked] == OPTION_CHANGE_LOGO)
         ChangeGameArt(titleId, shown, true);
+    else if (picked >= 0 && options[picked] == OPTION_LAUNCH_FILE)
+        ChooseLaunchFile(titleId, launchFolder, shown);
     ReleaseDialogBackdrop();
     if (picked < 0)
         return;

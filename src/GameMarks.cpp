@@ -13,12 +13,13 @@ DESCRIPTION : Favourites and renamed games - see GameMarks.h.
 
 #define GAME_MARKS_FILE "game:\\GameMarks.txt"
 #define GAME_MARKS_MAX  512
-#define MARK_NAME_SIZE  128
+#define MARK_NAME_SIZE  256 // a launch file's folder path, at the most
 
 enum MarkKind
 {
     MARK_FAVOURITE,
-    MARK_RENAME
+    MARK_RENAME,
+    MARK_LAUNCH_FILE // name: the game's folder; shown: the file it starts from
 };
 
 struct GameMark
@@ -63,7 +64,7 @@ void LoadGameMarks()
     if (f == NULL)
         return;
 
-    char line[512];
+    char line[1024];
     while (fgets(line, sizeof(line), f) != NULL && g_markCount < GAME_MARKS_MAX)
     {
         line[strcspn(line, "\r\n")] = '\0';
@@ -86,11 +87,13 @@ void LoadGameMarks()
             mark.kind = MARK_FAVOURITE;
         else if (strcmp(fields[0], "name") == 0 && n >= 4 && fields[3][0] != '\0')
             mark.kind = MARK_RENAME;
+        else if (strcmp(fields[0], "exe") == 0 && n >= 4 && fields[3][0] != '\0')
+            mark.kind = MARK_LAUNCH_FILE;
         else
             continue;
         mark.titleId = strtoul(fields[1], NULL, 16);
         CopyName(mark.name, fields[2]);
-        CopyName(mark.shown, mark.kind == MARK_RENAME ? fields[3] : "");
+        CopyName(mark.shown, mark.kind != MARK_FAVOURITE ? fields[3] : "");
         g_markCount++;
     }
     fclose(f);
@@ -115,7 +118,8 @@ static bool SaveGameMarks()
         if (mark.kind == MARK_FAVOURITE)
             ok = fprintf(f, "fav\t%08lX\t%s\n", mark.titleId, mark.name) > 0;
         else
-            ok = fprintf(f, "name\t%08lX\t%s\t%s\n", mark.titleId, mark.name, mark.shown) > 0;
+            ok = fprintf(f, "%s\t%08lX\t%s\t%s\n", mark.kind == MARK_RENAME ? "name" : "exe", mark.titleId,
+                         mark.name, mark.shown) > 0;
     }
     if (fclose(f) != 0)
         ok = false;
@@ -183,6 +187,38 @@ const char *RenamedTo(unsigned long titleId, const char *name)
 {
     const int at = FindMark(MARK_RENAME, titleId, name);
     return at >= 0 ? g_marks[at].shown : NULL;
+}
+
+const char *LaunchFileFor(unsigned long titleId, const char *folder)
+{
+    const int at = FindMark(MARK_LAUNCH_FILE, titleId, folder);
+    return at >= 0 ? g_marks[at].shown : NULL;
+}
+
+bool SetLaunchFile(unsigned long titleId, const char *folder, const char *file)
+{
+    const int at = FindMark(MARK_LAUNCH_FILE, titleId, folder);
+    if (file == NULL || file[0] == '\0')
+    {
+        if (at < 0)
+            return true;
+        RemoveMark(at);
+    }
+    else if (at >= 0)
+    {
+        CopyName(g_marks[at].shown, file);
+    }
+    else
+    {
+        if (g_markCount >= GAME_MARKS_MAX)
+            return false;
+        GameMark &mark = g_marks[g_markCount++];
+        mark.kind = MARK_LAUNCH_FILE;
+        mark.titleId = titleId;
+        CopyName(mark.name, folder);
+        CopyName(mark.shown, file);
+    }
+    return SaveGameMarks();
 }
 
 bool SetRename(unsigned long titleId, const char *name, const char *newName)
