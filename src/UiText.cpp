@@ -44,6 +44,12 @@ DESCRIPTION : XUI-backed implementation of the UI's text renderer. See
 #define UITEXT_TYPEFACE_FILE_URI  L"file://game:/selawk.ttf"
 #define UITEXT_TYPEFACE_NAME  L"Selawik"
 
+// Where the rest are written out, relative to game:, beside the fonts
+// people add themselves (game:\Fonts) but a folder down, so the font picker,
+// which lists that folder's own files, doesn't offer them twice. Earlier
+// builds wrote them beside the XEX; DeleteOldFontCopies deletes those.
+#define BUILT_IN_FONTS "Fonts/Built-in/"
+
 // Every other typeface - Selawik's bold, and both of Open Sans's weights - is
 // a separate file, so a separate typeface as far as XUI is concerned,
 // registered under its own name.
@@ -51,7 +57,7 @@ DESCRIPTION : XUI-backed implementation of the UI's text renderer. See
 // Not more XEX sections like the regular face. With a fourth, the XEX never
 // reached main() on hardware - not a line logged - and taking it out fixed
 // it. So they're compiled in as data instead (FontData.h) and written out
-// beside the XEX for XUI to load as files.
+// to game:\Fonts\Built-in for XUI to load as files.
 struct FaceFile
 {
     LPCWSTR name;               // what XUI knows it as
@@ -76,27 +82,27 @@ static FaceInfo kFaces[UI_FACE_COUNT] =
 {
     // UI_FACE_SELAWIK
     { { UITEXT_TYPEFACE_NAME, NULL, NULL, 0 },
-      { L"Selawik Bold", "selawkb.ttf", kSelawikBoldTtf, kSelawikBoldTtfSize },
+      { L"Selawik Bold", BUILT_IN_FONTS "selawkb.ttf", kSelawikBoldTtf, kSelawikBoldTtfSize },
       1.0f, 2048.0f, 1553.0f, 1434.0f, 1460.0f },
     // UI_FACE_OPEN_SANS: SemiBold for bold, the Series dashboard's weight.
-    { { L"Open Sans", "opensans.ttf", kOpenSansTtf, kOpenSansTtfSize },
-      { L"Open Sans SemiBold", "opensanssb.ttf", kOpenSansSemiBoldTtf, kOpenSansSemiBoldTtfSize },
+    { { L"Open Sans", BUILT_IN_FONTS "opensans.ttf", kOpenSansTtf, kOpenSansTtfSize },
+      { L"Open Sans SemiBold", BUILT_IN_FONTS "opensanssb.ttf", kOpenSansSemiBoldTtf, kOpenSansSemiBoldTtfSize },
       0.97f, 2048.0f, 1612.0f, 1462.0f, 1483.0f },
     // UI_FACE_SPACE_GROTESK: as wide again as Open Sans, so tightened as much.
-    { { L"Space Grotesk", "spacegrotesk.ttf", kSpaceGroteskTtf, kSpaceGroteskTtfSize },
-      { L"Space Grotesk Bold", "spacegroteskb.ttf", kSpaceGroteskBoldTtf, kSpaceGroteskBoldTtfSize },
+    { { L"Space Grotesk", BUILT_IN_FONTS "spacegrotesk.ttf", kSpaceGroteskTtf, kSpaceGroteskTtfSize },
+      { L"Space Grotesk Bold", BUILT_IN_FONTS "spacegroteskb.ttf", kSpaceGroteskBoldTtf, kSpaceGroteskBoldTtfSize },
       0.96f, 1000.0f, 676.0f, 700.0f, 700.0f },
     // UI_FACE_BARLOW: narrower than Selawik already, so left its own width.
-    { { L"Barlow", "barlow.ttf", kBarlowTtf, kBarlowTtfSize },
-      { L"Barlow SemiBold", "barlowsb.ttf", kBarlowBoldTtf, kBarlowBoldTtfSize },
+    { { L"Barlow", BUILT_IN_FONTS "barlow.ttf", kBarlowTtf, kBarlowTtfSize },
+      { L"Barlow SemiBold", BUILT_IN_FONTS "barlowsb.ttf", kBarlowBoldTtf, kBarlowBoldTtfSize },
       1.0f, 1000.0f, 621.0f, 700.0f, 700.0f },
     // UI_FACE_TITILLIUM
-    { { L"Titillium Web", "titillium.ttf", kTitilliumTtf, kTitilliumTtfSize },
-      { L"Titillium Web SemiBold", "titilliumsb.ttf", kTitilliumBoldTtf, kTitilliumBoldTtfSize },
+    { { L"Titillium Web", BUILT_IN_FONTS "titillium.ttf", kTitilliumTtf, kTitilliumTtfSize },
+      { L"Titillium Web SemiBold", BUILT_IN_FONTS "titilliumsb.ttf", kTitilliumBoldTtf, kTitilliumBoldTtfSize },
       1.0f, 1000.0f, 656.0f, 685.0f, 671.0f },
     // UI_FACE_CHAKRA_PETCH: 2% wider than Selawik.
-    { { L"Chakra Petch", "chakrapetch.ttf", kChakraPetchTtf, kChakraPetchTtfSize },
-      { L"Chakra Petch SemiBold", "chakrapetchsb.ttf", kChakraPetchBoldTtf, kChakraPetchBoldTtfSize },
+    { { L"Chakra Petch", BUILT_IN_FONTS "chakrapetch.ttf", kChakraPetchTtf, kChakraPetchTtfSize },
+      { L"Chakra Petch SemiBold", BUILT_IN_FONTS "chakrapetchsb.ttf", kChakraPetchBoldTtf, kChakraPetchBoldTtfSize },
       0.98f, 1000.0f, 692.0f, 700.0f, 700.0f },
     // UI_FACE_CUSTOM: filled in by SetCustomFace, its file read from where
     // it is rather than written out (data NULL). Selawik Bold's numbers for
@@ -104,8 +110,8 @@ static FaceInfo kFaces[UI_FACE_COUNT] =
     { { L"", NULL, NULL, 0 }, { L"", NULL, NULL, 0 }, 1.0f, 2048.0f, 1553.0f, 1434.0f, 1460.0f },
     // UI_FACE_NOTO_SC: Simplified Chinese, a subset (tools/make_cjk_font.py).
     // Its Latin is about as wide as Open Sans's.
-    { { L"Noto Sans SC", "notosanssc.ttf", kNotoSansScTtf, kNotoSansScTtfSize },
-      { L"Noto Sans SC SemiBold", "notosanscsb.ttf", kNotoSansScBoldTtf, kNotoSansScBoldTtfSize },
+    { { L"Noto Sans SC", BUILT_IN_FONTS "notosanssc.ttf", kNotoSansScTtf, kNotoSansScTtfSize },
+      { L"Noto Sans SC SemiBold", BUILT_IN_FONTS "notosanscsb.ttf", kNotoSansScBoldTtf, kNotoSansScBoldTtfSize },
       0.97f, 1000.0f, 762.0f, 739.0f, 752.0f },
 };
 
@@ -309,14 +315,24 @@ void *UiFont::FontForPixelSize(float pixels, bool bold)
 // only checks its size. False if it couldn't be written.
 static bool EnsureFontFile(const FaceFile &f)
 {
-    char path[64];
+    // f.file is a locator's path, with forward slashes.
+    char path[160];
     _snprintf(path, sizeof(path), "game:\\%s", f.file);
     path[sizeof(path) - 1] = '\0';
+    for (char *p = path; *p != '\0'; ++p)
+        if (*p == '/')
+            *p = '\\';
 
     WIN32_FILE_ATTRIBUTE_DATA attrs;
     if (GetFileAttributesExA(path, GetFileExInfoStandard, &attrs) &&
         attrs.nFileSizeHigh == 0 && attrs.nFileSizeLow == f.size)
         return true;
+
+    if (strncmp(f.file, BUILT_IN_FONTS, sizeof(BUILT_IN_FONTS) - 1) == 0)
+    {
+        CreateDirectoryA("game:\\Fonts", NULL);
+        CreateDirectoryA("game:\\Fonts\\Built-in", NULL);
+    }
 
     HANDLE file = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (file == INVALID_HANDLE_VALUE)
@@ -340,7 +356,7 @@ static bool EnsureFontFile(const FaceFile &f)
     return true;
 }
 
-// One of the files beside the XEX, written out if need be and registered
+// One of the font files, written out if need be and registered
 // with XUI under its name.
 static bool RegisterFontFile(const FaceFile &f)
 {
@@ -624,6 +640,8 @@ void UiFont::SetFace(int face)
             DropCachedFont(i);
 }
 
+static void DeleteOldFontCopies(); // below, with the icon faces
+
 HRESULT UiFont::Create(const char * /*ignoredLegacyPath*/)
 {
     if (m_ready)
@@ -672,6 +690,7 @@ HRESULT UiFont::Create(const char * /*ignoredLegacyPath*/)
         return hr;
     }
     g_xuiInited = true;
+    DeleteOldFontCopies();
 
     // Prefer the copy inside the XEX. Checked with XGetModuleSection first
     // rather than inferred from XuiRegisterTypeface failing, because whether
@@ -1018,11 +1037,38 @@ void UiFont::DrawTextInFace(float sx, float sy, DWORD dwColor, const WCHAR *strT
 // wanted. In SetIconWeight's order.
 #define ICON_WEIGHTS 4
 static const FaceFile kIconFaces[ICON_WEIGHTS] = {
-    { L"Phosphor", "phosphor.ttf", kPhosphorTtf, kPhosphorTtfSize },
-    { L"Phosphor Light", "phosphor-light.ttf", kPhosphorLightTtf, kPhosphorLightTtfSize },
-    { L"Phosphor Bold", "phosphor-bold.ttf", kPhosphorBoldTtf, kPhosphorBoldTtfSize },
-    { L"Phosphor Fill", "phosphor-fill.ttf", kPhosphorFillTtf, kPhosphorFillTtfSize },
+    { L"Phosphor", BUILT_IN_FONTS "phosphor.ttf", kPhosphorTtf, kPhosphorTtfSize },
+    { L"Phosphor Light", BUILT_IN_FONTS "phosphor-light.ttf", kPhosphorLightTtf, kPhosphorLightTtfSize },
+    { L"Phosphor Bold", BUILT_IN_FONTS "phosphor-bold.ttf", kPhosphorBoldTtf, kPhosphorBoldTtfSize },
+    { L"Phosphor Fill", BUILT_IN_FONTS "phosphor-fill.ttf", kPhosphorFillTtf, kPhosphorFillTtfSize },
 };
+
+// Earlier builds wrote every one of these beside the XEX. Each is only
+// written to Fonts\Built-in once it's drawn, so the old copies are deleted
+// here, all at once, rather than as each is written: a face never picked
+// would otherwise leave its old copy for good.
+static void DeleteOldFontCopy(const FaceFile &f)
+{
+    const size_t len = sizeof(BUILT_IN_FONTS) - 1;
+    if (f.file == NULL || f.data == NULL || strncmp(f.file, BUILT_IN_FONTS, len) != 0)
+        return;
+    char old[160];
+    _snprintf(old, sizeof(old), "game:\\%s", f.file + len);
+    old[sizeof(old) - 1] = '\0';
+    if (DeleteFileA(old))
+        dprintf("[UiText] deleted the old %s\n", old);
+}
+
+static void DeleteOldFontCopies()
+{
+    for (int i = 0; i < UI_FACE_COUNT; ++i)
+    {
+        DeleteOldFontCopy(kFaces[i].regular);
+        DeleteOldFontCopy(kFaces[i].bold);
+    }
+    for (int i = 0; i < ICON_WEIGHTS; ++i)
+        DeleteOldFontCopy(kIconFaces[i]);
+}
 static int g_iconWeight = 0;                // which of them
 static int g_iconFaces[ICON_WEIGHTS];       // each: 0 not tried, 1 there, -1 not
 static float g_iconBoxes[ICON_WEIGHTS];     // a full-size icon's height, pixels per point

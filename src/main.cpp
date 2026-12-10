@@ -28127,7 +28127,6 @@ struct SetupState
     bool foldersAdded; // the survey's folders written and a read started
     int addedCount;
     char added[SETUP_MAX_FOUND][64];
-    bool gamesPicked, appsPicked;
     char appsPath[MAX_TEXT_LENGTH];
     bool signInStep;
     bool signedIn;
@@ -28908,7 +28907,6 @@ static void SetupPickGamesFolder(SetupState &st, Library &lib, char *gamesPath, 
     }
     if (outcome.rescanLibrary)
     {
-        st.gamesPicked = true;
         StartLibraryRescan(gamesPath, true, false);
     }
     ResyncUiInput();
@@ -28945,7 +28943,6 @@ static void SetupPickAppsFolder(SetupState &st, const char *gamesPath)
         {
             _snprintf(st.appsPath, sizeof(st.appsPath), "%s", labels[picked]);
             st.appsPath[sizeof(st.appsPath) - 1] = '\0';
-            st.appsPicked = true;
             StartLibraryRescan(gamesPath, false, true);
         }
         else
@@ -29425,26 +29422,18 @@ static void BuildSetupView(UiSetupView &v, const SetupState &st, const Library &
             v.rows[2].value = Tr(st.auroraImported ? STR_AURORA_IMPORTED_SHORT : STR_AURORA_IMPORT);
         }
 
-        // Why games go where they go, then what else is read.
+        // The folders setup found and added: the one place that says so.
         note[0] = '\0';
-        if (st.gamesPicked)
-            _snprintf(note, sizeof(note), "%s", Tr(STR_SETUP_PICKED_YOURS));
-        else if (IsContentFolderPath(gamesPath))
-            _snprintf(note, sizeof(note), "%s", Tr(STR_SETUP_PICKED_DASHBOARD));
-        note[sizeof(note) - 1] = '\0';
         if (st.addedCount > 0)
         {
-            char list[256] = "", also[300];
+            char list[256] = "";
             for (int i = 0; i < st.addedCount; ++i)
             {
                 const size_t len = strlen(list);
                 _snprintf(list + len, sizeof(list) - len, "%s%s", i > 0 ? ", " : "", st.added[i]);
                 list[sizeof(list) - 1] = '\0';
             }
-            TrFormat(also, sizeof(also), STR_SETUP_ALSO_LOOKING, list);
-            const size_t len = strlen(note);
-            _snprintf(note + len, sizeof(note) - len, "%s%s", len > 0 ? " " : "", also);
-            note[sizeof(note) - 1] = '\0';
+            TrFormat(note, sizeof(note), STR_SETUP_ALSO_LOOKING, list);
         }
         v.rowsNote = note[0] != '\0' ? note : NULL;
 
