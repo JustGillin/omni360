@@ -21701,6 +21701,7 @@ static void FillHomeTileViews(HomePageView &view, const Shell &shell, const Libr
                 if (want != 0 && lib.games[g].titleId == want)
                 {
                     v.titleId = want;
+                    v.entry = g + 1;
                     v.name = ShownName(lib.games[g]);
                 }
             if (v.titleId != 0 && tile.kind == UI_TILE_KIND_RECENT && tile.recent == 0)
@@ -22060,6 +22061,7 @@ static void AddCarouselRow(HomePageView &view, const Shell &shell, const Library
         HomeRecentView &tile = AddHomeTile(view);
         tile.titleId = lib.games[g].titleId;
         tile.cover = lib.games[g].coverKey;
+        tile.entry = g + 1;
         tile.name = ShownName(lib.games[g]);
     }
     for (int s = 0; g_homeView == HOME_VIEW_ALL && g_carouselShow == CAROUSEL_SHOW_ALL && g_shelvesRead &&
@@ -24557,6 +24559,17 @@ static int LibraryIndexForTitle(const Library &lib, unsigned long titleId)
     return -1;
 }
 
+// The library entry a Home tile is: the one it was built from while that's
+// still the same game, else the first with its title ID (a tile widget's
+// game, or the library rescanned since).
+static int HomeTileLibraryIndex(const Library &lib, const HomeRecentView &tile)
+{
+    const int i = tile.entry - 1;
+    if (i >= 0 && i < lib.count && lib.games[i].titleId == tile.titleId)
+        return i;
+    return LibraryIndexForTitle(lib, tile.titleId);
+}
+
 // A or X on a Home tile. The disc's tile is the library's, so it goes
 // through the same place; a game plays, or opens its page in Your Library.
 // True if something took over the screen.
@@ -24969,6 +24982,7 @@ static void RunTileAction(Shell &shell, const Library &lib, const char *gamesPat
         HomeRecentView v;
         memset(&v, 0, sizeof(v));
         v.titleId = pick.titleId;
+        v.entry = (int)(&pick - lib.games) + 1;
         v.name = ShownName(pick);
         HomeTileAction(shell, lib, gamesPath, XINPUT_GAMEPAD_A, v);
         return;
@@ -25183,7 +25197,7 @@ static bool HomeTileAction(Shell &shell, const Library &lib, const char *gamesPa
         return DiscTileAction(shell, lib, gamesPath, pressed);
     }
 
-    const int index = LibraryIndexForTitle(lib, tile.titleId);
+    const int index = HomeTileLibraryIndex(lib, tile);
     if (index < 0)
         return false; // uninstalled since the page was built
 
@@ -31655,7 +31669,7 @@ int main()
                 else if ((pressed & XINPUT_GAMEPAD_Y) && !home.recents[shell.homeSelected].disc)
                 {
                     // The same Options as on the grid: favourite, rename, trainer.
-                    const int index = LibraryIndexForTitle(lib, home.recents[shell.homeSelected].titleId);
+                    const int index = HomeTileLibraryIndex(lib, home.recents[shell.homeSelected]);
                     if (index >= 0)
                     {
                         TitleUpdateAuth auth = { &haveAuth, authHeader, sizeof(authHeader) };
