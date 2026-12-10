@@ -410,3 +410,91 @@ bool TurnOnTitleUpdateAt(unsigned long titleId, const char *path)
     }
     return false;
 }
+
+static bool CopyBytes(const char *from, const char *to, TitleUpdateCopyProgress progress, void *ctx)
+{
+    HANDLE in = CreateFileA(from, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+    if (in == INVALID_HANDLE_VALUE)
+        return false;
+    HANDLE out = CreateFileA(to, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (out == INVALID_HANDLE_VALUE)
+    {
+        CloseHandle(in);
+        return false;
+    }
+    DWORD high = 0;
+    const DWORD low = GetFileSize(in, &high);
+    const unsigned long long total = ((unsigned long long)high << 32) | low;
+    const DWORD chunk = 1024 * 1024;
+    unsigned char *buffer = (unsigned char *)malloc(chunk);
+    unsigned long long done = 0;
+    bool ok = buffer != NULL;
+    while (ok)
+    {
+        DWORD got = 0, wrote = 0;
+        if (!ReadFile(in, buffer, chunk, &got, NULL))
+            ok = false;
+        else if (got == 0)
+            break;
+        else if (!WriteFile(out, buffer, got, &wrote, NULL) || wrote != got)
+            ok = false;
+        else
+        {
+            done += got;
+            if (progress != NULL)
+                progress(ctx, done, total);
+        }
+    }
+    free(buffer);
+    CloseHandle(in);
+    ok = CloseHandle(out) && ok && done == total;
+    return ok;
+}
+
+bool CopyInTitleUpdate(unsigned long titleId, const char *from, const char *path, TitleUpdateCopyProgress progress,
+                       void *ctx)
+{
+    // Something already there by that name - another release's update -
+    // goes aside, as turning one on does.
+    if (GetFileAttributesA(path) != (DWORD)-1)
+    {
+        InstalledTitleUpdate all[MAX_TITLE_UPDATES];
+        const int count = ListTitleUpdates(titleId, all, MAX_TITLE_UPDATES);
+        for (int i = 0; i < count; ++i)
+        {
+            if (_stricmp(all[i].path, path) == 0)
+                TurnOffTitleUpdate(titleId, all[i]);
+        }
+        if (GetFileAttributesA(path) != (DWORD)-1)
+        {
+            LogPath("can't copy in, something's in the way:", path);
+            return false;
+        }
+    }
+
+    char folder[300], part[310];
+    _snprintf(folder, sizeof(folder), "%s", path);
+    folder[sizeof(folder) - 1] = '\0';
+    char *slash = strrchr(folder, '\\');
+    if (slash == NULL)
+        return false;
+    *slash = '\0';
+    MakeFolders(folder);
+    _snprintf(part, sizeof(part), "%s.part", path);
+    part[sizeof(part) - 1] = '\0';
+
+    LogPath("copying in", from);
+    if (!CopyBytes(from, part, progress, ctx))
+    {
+        dprintf("[updates] copy failed: %lu\n", GetLastError());
+        DeleteFileA(part);
+        return false;
+    }
+    if (!MoveFileA(part, path))
+    {
+        dprintf("[updates] couldn't rename the copy: %lu\n", GetLastError());
+        DeleteFileA(part);
+        return false;
+    }
+    return TurnOnTitleUpdateAt(titleId, path);
+}

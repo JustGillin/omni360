@@ -21,11 +21,29 @@
 // cover in GC<TitleID>.asset, read by AuroraAsset.h. An indie game is
 // TitleId 584E07D2 with its package's file name as the Executable.
 //
+// Title updates, once Aurora has scanned for them (Settings → Content →
+// Title Updates → Scan Now; it doesn't on its own by default):
+//
+//   content.db   TitleUpdates - a row per update found: FileName,
+//                LiveDeviceId and LivePath (where the console loads it:
+//                "\Cache\" or "\Content\0000000000000000\<TitleID>\000B0000\"),
+//                TitleId, Hash (the package's content ID at 0x32C, as
+//                TitleUpdates.h reads it) and BackupPath - Aurora's own copy,
+//                "Game:\Data\TitleUpdates\<DeviceId>\<TitleID>\<Hash>\<FileName>",
+//                Game: being Aurora's folder. The scan copies every update.
+//   settings.db  ActiveTitleUpdates - TitleUpdateId, a row per one turned on.
+//
+// Starting a game from Aurora makes its updates match: one that's on is
+// copied back from BackupPath, one that's off is deleted where the console
+// loads it (tested on hardware 2026-12-10). Turning one on or off in Aurora
+// moves nothing until then.
+//
 // Read only: nothing here writes to Aurora's folder. FSD keeps a different
 // database and isn't read.
 
 #define AURORA_MAX_GAMES 2048
 #define AURORA_MAX_PATHS 32
+#define AURORA_MAX_UPDATES 128
 
 struct AuroraGame
 {
@@ -53,11 +71,23 @@ struct AuroraScanPath
     AuroraPathKind kind;
 };
 
+// A title update turned on in Aurora.
+struct AuroraTitleUpdate
+{
+    unsigned long titleId;
+    char contentId[41];   // Hash: the package's content ID, in hex
+    char livePath[300];   // where the console loads it, "Hdd1:\Cache\TU_..."; empty if its drive isn't known
+    char backupPath[300]; // Aurora's copy, "Usb0:\Apps\Aurora\Data\TitleUpdates\..."
+    char name[96];        // DisplayName
+};
+
 struct AuroraData
 {
     char root[260];      // Aurora's folder, "Hdd1:\Aurora"
     AuroraGame *games;   // malloc'd
     int count;
+    AuroraTitleUpdate *updates; // malloc'd: those turned on
+    int updateCount;
     AuroraScanPath paths[AURORA_MAX_PATHS];
     int pathCount;
 };
@@ -67,8 +97,9 @@ struct AuroraData
 // and <drive>\ on each drive. False if none.
 bool FindAurora(char *root, int rootSize);
 
-// Reads its games, favourites, recents and folders. False if content.db
-// can't be read; settings.db missing only leaves those out.
+// Reads its games, favourites, recents, folders and the title updates turned
+// on. False if content.db can't be read; settings.db missing only leaves
+// those out.
 bool ReadAurora(const char *root, AuroraData *out);
 void FreeAurora(AuroraData *data);
 

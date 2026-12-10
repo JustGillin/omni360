@@ -1891,7 +1891,7 @@ STR(SETUP_CHECK_INDIE_SIGN_IN_HELP, "It downloads from the Internet Archive. A t
 STR(AURORA_IMPORT_ROW,          "Aurora library")
 STR(AURORA_IMPORT,              "Import")
 STR(AURORA_IMPORTED_SHORT,      "Imported")
-STR(AURORA_IMPORT_HELP,         "Brings over Aurora's covers, favourites, recent games and folders. Aurora itself isn't changed.")
+STR(AURORA_IMPORT_HELP,         "Brings over Aurora's covers, favourites, recent games, folders and the title updates turned on in it. Aurora itself isn't changed.")
 STR(AURORA_IMPORTING,           "Importing from Aurora")
 STR(AURORA_READING,             "Reading Aurora's library")
 STR(AURORA_LOOKING,             "Looking for games in Aurora's folders")
@@ -1901,6 +1901,7 @@ STR(AURORA_COULDNT_READ,        "Couldn't read Aurora's library")
 STR(AURORA_COULDNT_READ_TEXT,   "Its database couldn't be read. The log says why.")
 STR(AURORA_IMPORTED,            "Imported from Aurora")
 STR(AURORA_IMPORTED_TEXT,       "Covers: {1}. Favourites: {2}. Recent games: {3}. Folders: {4}.")
+STR(AURORA_IMPORTED_UPDATES,    "Title updates: {1}.")
 STR(AURORA_IMPORTED_NOTE,       "Covers you already had were kept.")
 
 // ---- Edit Home ---------------------------------------------------------------

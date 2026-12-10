@@ -72,4 +72,12 @@ void RememberTitleUpdateNumber(const char *contentId, unsigned long number);
 // title's others aside.
 bool TurnOnTitleUpdateAt(unsigned long titleId, const char *path);
 
+// Copies an update kept elsewhere (Aurora's copy of one) to path, where the
+// console loads it, and turns it on. An update already at path is set aside
+// first. It's written to path.part and renamed, so a copy cut short isn't
+// taken for an update. progress, if given, is called a megabyte at a time.
+typedef void (*TitleUpdateCopyProgress)(void *ctx, unsigned long long done, unsigned long long total);
+bool CopyInTitleUpdate(unsigned long titleId, const char *from, const char *path, TitleUpdateCopyProgress progress,
+                       void *ctx);
+
 #endif

@@ -28454,14 +28454,72 @@ static int AuroraImportRecents(const AuroraData &d, const Library &lib)
     return n;
 }
 
+// One frame of the import's progress dialog. No button: nothing stops it.
+static void AuroraImportProgress(const char *line, const char *detail, float fraction)
+{
+    RenderProgressDialog(Tr(STR_AURORA_IMPORTING), line, detail, fraction, UI_BUTTON_A, NULL);
+}
+
+static void AuroraCopyProgress(void *ctx, unsigned long long done, unsigned long long total)
+{
+    char have[32], all[32], detail[80];
+    FormatBytes(done, have, sizeof(have));
+    FormatBytes(total, all, sizeof(all));
+    TrFormat(detail, sizeof(detail), STR_SIZE_OF_SIZE, have, all);
+    AuroraImportProgress((const char *)ctx, detail, total > 0 ? (float)((double)done / (double)total) : -1.0f);
+}
+
+// The title updates turned on in Aurora, made on here too: what starting the
+// game from Aurora would do (AuroraImport.h). One Omni360 has, on or set
+// aside, is found by its content ID and turned on; one it hasn't is copied
+// back from Aurora's copy. The title's others are set aside, where Aurora
+// would delete them. How many weren't on before.
+static int AuroraImportUpdates(const AuroraData &d)
+{
+    static InstalledTitleUpdate have[MAX_TITLE_UPDATES];
+    int changed = 0;
+    for (int i = 0; i < d.updateCount; ++i)
+    {
+        const AuroraTitleUpdate &u = d.updates[i];
+        const int count = ListTitleUpdates(u.titleId, have, MAX_TITLE_UPDATES);
+        int match = -1, othersOn = 0;
+        for (int j = 0; j < count; ++j)
+        {
+            if (match < 0 && _stricmp(have[j].contentId, u.contentId) == 0)
+                match = j;
+            else if (have[j].on)
+                ++othersOn;
+        }
+        if (match >= 0)
+        {
+            if (have[match].on && othersOn == 0)
+                continue;
+            AuroraImportProgress(u.name, NULL, -1.0f);
+            const bool wasOn = have[match].on;
+            if (TurnOnTitleUpdate(u.titleId, have[match]) && !wasOn)
+                ++changed;
+            continue;
+        }
+        if (u.livePath[0] == '\0' || GetFileAttributesA(u.backupPath) == (DWORD)-1)
+        {
+            dprintf("[aurora] update %08lX %s: no copy to bring back\n", u.titleId, u.contentId);
+            continue;
+        }
+        AuroraImportProgress(u.name, NULL, 0.0f);
+        if (CopyInTitleUpdate(u.titleId, u.backupPath, u.livePath, AuroraCopyProgress, (void *)u.name))
+            ++changed;
+    }
+    return changed;
+}
+
 // Settings → Library → Aurora library → Import: all of it at once, then
 // what came over. Covers Omni360 already has are kept.
 // Settings' Import, and first setup's on the Storage step - there with
 // replace, so Aurora's covers take the place of what setup just
-// downloaded: they're the ones picked in Aurora. A status screen while it
-// runs: on the UI thread, reading, decoding and writing took about 1 s a
-// cover (b585), too slow to do a few a frame behind setup's screens.
-// Whether it got as far as importing.
+// downloaded: they're the ones picked in Aurora. A progress dialog over the
+// page while it runs: on the UI thread, reading, decoding and writing took
+// about 1 s a cover (b585), too slow to do a few a frame behind setup's
+// screens. Whether it got as far as importing.
 static bool RunAuroraImport(Library &lib, char *gamesPath, bool replace)
 {
     if (!AuroraThere())
@@ -28470,23 +28528,25 @@ static bool RunAuroraImport(Library &lib, char *gamesPath, bool replace)
         ResyncUiInput();
         return false;
     }
+    BeginProgressDialog();
     // A scan already under way (setup's): finished first, so its games are there to match.
     while (g_rescan.running)
     {
         PollLibraryRescan(g_shell, lib, gamesPath);
-        RenderStatusFrame(Tr(STR_AURORA_IMPORTING), Tr(STR_AURORA_LOOKING), "");
+        AuroraImportProgress(Tr(STR_AURORA_LOOKING), NULL, -1.0f);
         PaceFrame();
     }
-    RenderStatusFrame(Tr(STR_AURORA_IMPORTING), Tr(STR_AURORA_READING), "");
+    AuroraImportProgress(Tr(STR_AURORA_READING), NULL, -1.0f);
     static AuroraData d;
     if (!ReadAurora(g_auroraRoot, &d))
     {
+        EndProgressDialog();
         dprintf("[aurora] couldn't read %s\\Data\\Databases\n", g_auroraRoot);
         ShowMessageUI(Tr(STR_AURORA_COULDNT_READ), Tr(STR_AURORA_COULDNT_READ_TEXT), NULL);
         ResyncUiInput();
         return false;
     }
-    dprintf("[aurora] %d games, %d folders\n", d.count, d.pathCount);
+    dprintf("[aurora] %d games, %d folders, %d updates on\n", d.count, d.pathCount, d.updateCount);
 
     // Its folders first, so the games in them are in the library to match.
     bool library = false, shelves = false;
@@ -28498,7 +28558,7 @@ static bool RunAuroraImport(Library &lib, char *gamesPath, bool replace)
         while (g_rescan.running && GetTickCount() - start < 180000)
         {
             PollLibraryRescan(g_shell, lib, gamesPath);
-            RenderStatusFrame(Tr(STR_AURORA_IMPORTING), Tr(STR_AURORA_LOOKING), "");
+            AuroraImportProgress(Tr(STR_AURORA_LOOKING), NULL, -1.0f);
             PaceFrame();
         }
     }
@@ -28507,19 +28567,24 @@ static bool RunAuroraImport(Library &lib, char *gamesPath, bool replace)
     for (int i = 0; i < lib.count; ++i)
     {
         if ((i & 7) == 0)
-            RenderStatusFrame(Tr(STR_AURORA_IMPORTING), lib.games[i].displayName, "");
+            AuroraImportProgress(lib.games[i].displayName, NULL, (float)i / (float)lib.count);
         const int got = AuroraImportGame(d, lib.games[i], replace);
         covers += got & 1;
         favourites += (got >> 1) & 1;
     }
     const int recents = AuroraImportRecents(d, lib);
+    const int updates = AuroraImportUpdates(d);
     FreeAurora(&d);
-    dprintf("[aurora] imported %d covers, %d favourites, %d recents, %d folders\n", covers, favourites, recents,
-            folders);
+    EndProgressDialog();
+    dprintf("[aurora] imported %d covers, %d favourites, %d recents, %d folders, %d updates\n", covers, favourites,
+            recents, folders, updates);
 
-    char text[256];
+    char text[256], more[96];
     TrFormat(text, sizeof(text), STR_AURORA_IMPORTED_TEXT, TrNum(covers), TrNum(favourites), TrNum(recents),
              TrNum(folders));
+    TrFormat(more, sizeof(more), STR_AURORA_IMPORTED_UPDATES, TrNum(updates));
+    strncat(text, " ", sizeof(text) - strlen(text) - 1);
+    strncat(text, more, sizeof(text) - strlen(text) - 1);
     ShowAlertUI(Tr(STR_AURORA_IMPORTED), text, replace ? NULL : Tr(STR_AURORA_IMPORTED_NOTE), Tr(STR_BUTTON_OK), NULL);
     ResyncUiInput();
     return true;
@@ -29354,7 +29419,7 @@ static void BuildSetupView(UiSetupView &v, const SetupState &st, const Library &
         v.rows[1].value = appsValue;
         if (AuroraThere())
         {
-            // Aurora's covers, favourites and recents: A brings them over.
+            // Aurora's covers, favourites, recents, folders and title updates: A brings them over.
             v.rowCount = 3;
             v.rows[2].label = Tr(STR_AURORA_IMPORT_ROW);
             v.rows[2].value = Tr(st.auroraImported ? STR_AURORA_IMPORTED_SHORT : STR_AURORA_IMPORT);
@@ -29398,7 +29463,10 @@ static void BuildSetupView(UiSetupView &v, const SetupState &st, const Library &
         v.coversFoot = Tr(STR_SETUP_COVERS_FOOT);
         v.buttonCount = 1;
         v.buttons[0] = Tr(STR_BUTTON_CONTINUE);
-        v.help = st.focus == 0 ? Tr(STR_SETUP_GAMES_ROW_HELP) : st.focus == 1 ? Tr(STR_SETUP_APPS_ROW_HELP) : NULL;
+        v.help = st.focus == 0                        ? Tr(STR_SETUP_GAMES_ROW_HELP)
+                 : st.focus == 1                      ? Tr(STR_SETUP_APPS_ROW_HELP)
+                 : st.focus == 2 && v.rowCount == 3   ? Tr(STR_AURORA_IMPORT_HELP)
+                                                      : NULL;
         break;
     }
 

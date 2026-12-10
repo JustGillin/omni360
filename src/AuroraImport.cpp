@@ -1,7 +1,8 @@
 /*
 FILE : AuroraImport.cpp
 PROJECT : Omni360
-DESCRIPTION : Reads Aurora's library, favourites, recents, folders and covers. See AuroraImport.h.
+DESCRIPTION : Reads Aurora's library, favourites, recents, folders, covers and the title updates
+              turned on. See AuroraImport.h.
 */
 
 #ifdef _XBOX
@@ -117,6 +118,8 @@ struct ReadCtx
     int deviceCount;
     ScanPathRow scan[AURORA_MAX_PATHS];
     int scanCount;
+    long long active[AURORA_MAX_UPDATES]; // ActiveTitleUpdates' TitleUpdateIds
+    int activeCount;
 };
 
 static const char *MountOf(const ReadCtx &c, const char *deviceId)
@@ -234,14 +237,72 @@ static bool RecentRow(void *ctx, const SqlValue *v, int n, long long)
     return true;
 }
 
+static bool ActiveUpdateRow(void *ctx, const SqlValue *v, int n, long long)
+{
+    ReadCtx *c = (ReadCtx *)ctx;
+    if (n >= 2 && c->activeCount < AURORA_MAX_UPDATES)
+        c->active[c->activeCount++] = v[1].i;
+    return true;
+}
+
+// TitleUpdates: Id, DisplayName, FileName, LiveDeviceId, LivePath, TitleId,
+// MediaId, BaseVersion, Version, Hash, BackupPath, FileSize. Only the ones
+// ActiveTitleUpdates names are kept.
+static bool UpdateRow(void *ctx, const SqlValue *v, int n, long long rowid)
+{
+    ReadCtx *c = (ReadCtx *)ctx;
+    AuroraData *d = c->data;
+    if (n < 11 || d->updateCount >= AURORA_MAX_UPDATES)
+        return true;
+    bool on = false;
+    for (int i = 0; i < c->activeCount && !on; ++i)
+        on = c->active[i] == rowid;
+    if (!on)
+        return true;
+
+    AuroraTitleUpdate &u = d->updates[d->updateCount];
+    memset(&u, 0, sizeof(u));
+    u.titleId = (unsigned long)(v[5].i & 0xFFFFFFFF);
+    SqlText(v[1], u.name, sizeof(u.name));
+    SqlText(v[9], u.contentId, sizeof(u.contentId));
+    char file[128], device[64], live[260], backup[300];
+    SqlText(v[2], file, sizeof(file));
+    SqlText(v[3], device, sizeof(device));
+    SqlText(v[4], live, sizeof(live));
+    SqlText(v[10], backup, sizeof(backup));
+    if (file[0] == '\0' || strlen(u.contentId) != 40)
+        return true;
+
+    const char *mount = MountOf(*c, device);
+    if (mount != NULL)
+    {
+        char folder[300];
+        Join(folder, sizeof(folder), mount, live);
+        _snprintf(u.livePath, sizeof(u.livePath), "%s\\%s", folder, file);
+        u.livePath[sizeof(u.livePath) - 1] = '\0';
+    }
+    // "Game:" is Aurora's own folder.
+    if (_strnicmp(backup, "Game:", 5) == 0)
+        _snprintf(u.backupPath, sizeof(u.backupPath), "%s%s", d->root, backup + 5);
+    else
+        _snprintf(u.backupPath, sizeof(u.backupPath), "%s", backup);
+    u.backupPath[sizeof(u.backupPath) - 1] = '\0';
+    d->updateCount++;
+    return true;
+}
+
 bool ReadAurora(const char *root, AuroraData *out)
 {
     memset(out, 0, sizeof(*out));
     _snprintf(out->root, sizeof(out->root), "%s", root);
     out->root[sizeof(out->root) - 1] = '\0';
     out->games = (AuroraGame *)malloc(sizeof(AuroraGame) * AURORA_MAX_GAMES);
-    if (out->games == NULL)
+    out->updates = (AuroraTitleUpdate *)malloc(sizeof(AuroraTitleUpdate) * AURORA_MAX_UPDATES);
+    if (out->games == NULL || out->updates == NULL)
+    {
+        FreeAurora(out);
         return false;
+    }
 
     static ReadCtx c;
     memset(&c, 0, sizeof(c));
@@ -267,8 +328,11 @@ bool ReadAurora(const char *root, AuroraData *out)
     {
         SqlForEachRow(&settings, "UserFavorites", FavouriteRow, &c);
         SqlForEachRow(&settings, "UserRecentGames", RecentRow, &c);
+        SqlForEachRow(&settings, "ActiveTitleUpdates", ActiveUpdateRow, &c);
         SqlClose(&settings);
     }
+    if (c.activeCount > 0)
+        SqlForEachRow(&content, "TitleUpdates", UpdateRow, &c);
     SqlClose(&content);
     if (!ok)
     {
@@ -283,6 +347,9 @@ void FreeAurora(AuroraData *data)
     free(data->games);
     data->games = NULL;
     data->count = 0;
+    free(data->updates);
+    data->updates = NULL;
+    data->updateCount = 0;
 }
 
 unsigned long *ReadAuroraCover(const AuroraData &data, const AuroraGame &game, int *w, int *h)
