@@ -480,7 +480,11 @@ bool CopyInTitleUpdate(unsigned long titleId, const char *from, const char *path
         return false;
     *slash = '\0';
     MakeFolders(folder);
-    _snprintf(part, sizeof(part), "%s.part", path);
+    // A short name of its own, not the update's with ".part" on: a name
+    // can be 42 characters at most, and Cache updates' run to 38
+    // (TU_10LC25F_0000008000000.00000000000O2), so that came to 43 and
+    // CreateFile refused it (error 123).
+    _snprintf(part, sizeof(part), "%s\\Omni360-copy.part", folder);
     part[sizeof(part) - 1] = '\0';
 
     LogPath("copying in", from);
