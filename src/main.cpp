@@ -14704,13 +14704,12 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         AddSettingsControl(page, SETTINGS_CONTROL_CHECK, Tr(STR_AUTOSCAN), SETTINGS_ROW_AUTOSCAN,
                            Tr(STR_AUTOSCAN_HELP));
         page.rows[page.count - 1].controls[2].on = AutoScanOn();
-        // Aurora's library, brought over - only where there's an Aurora.
-        if (AuroraThere())
-        {
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_AURORA_IMPORT_ROW));
-            AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_AURORA_IMPORT), SETTINGS_ROW_AURORA_IMPORT,
-                               Tr(STR_AURORA_IMPORT_HELP));
-        }
+        // Keep this action visible even when Aurora was not found during the
+        // first scan. Drives can be mounted later, and Import gives a clear
+        // "not found" message instead of silently hiding the option.
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_AURORA_IMPORT_ROW));
+        AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_AURORA_IMPORT), SETTINGS_ROW_AURORA_IMPORT,
+                           Tr(STR_AURORA_IMPORT_HELP));
 
         ScanProgressSnapshot progress;
         ScanProgressGet(&progress);
@@ -28316,7 +28315,8 @@ static bool SetupDriveThere(const char *path)
 static bool g_auroraLooked = false, g_auroraFound = false;
 static char g_auroraRoot[260];
 
-// Whether Aurora is on a drive - looked for once a run.
+// Whether Aurora is on a drive. The normal UI lookup is cached, but an
+// explicit import retries the scan in case a drive was mounted later.
 static bool AuroraThere()
 {
     if (!g_auroraLooked)
@@ -28464,6 +28464,13 @@ static int AuroraImportRecents(const AuroraData &d, const Library &lib)
 // Whether it got as far as importing.
 static bool RunAuroraImport(Library &lib, char *gamesPath, bool replace)
 {
+    // Retry detection when the user explicitly asks to import. The old
+    // one-shot cache could run before a USB/HDD mount was ready, leaving the
+    // import unavailable until a full restart.
+    g_auroraLooked = true;
+    g_auroraFound = FindAurora(g_auroraRoot, sizeof(g_auroraRoot));
+    dprintf("[aurora] import check: %s%s\n", g_auroraFound ? "found at " : "not found",
+            g_auroraFound ? g_auroraRoot : "");
     if (!AuroraThere())
     {
         ShowMessageUI(Tr(STR_AURORA_NOT_FOUND), Tr(STR_AURORA_NOT_FOUND_TEXT), NULL);
