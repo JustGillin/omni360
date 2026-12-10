@@ -24,6 +24,11 @@
 // other than DXT1/3/5 or 8888.
 unsigned long *DecodeAuroraAsset(const unsigned char *file, unsigned long size, int slot, int *outW, int *outH);
 
+// Whether the slot holds a picture DecodeAuroraAsset can read, from the
+// file's first 0x800 bytes (its header) and the file's size - without
+// reading the rest. Some games' cover files have an empty cover slot.
+bool AuroraAssetHasSlot(const unsigned char *header, unsigned long headerSize, unsigned long fileSize, int slot);
+
 #define AURORA_SLOT_ICON  0
 #define AURORA_SLOT_COVER 2
 

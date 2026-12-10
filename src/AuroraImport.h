@@ -106,4 +106,9 @@ void FreeAurora(AuroraData *data);
 // The game's cover insert as ARGB (malloc'd), or NULL if Aurora has none.
 unsigned long *ReadAuroraCover(const AuroraData &data, const AuroraGame &game, int *w, int *h);
 
+// Whether Aurora has a cover for it - its asset file has a picture in the
+// cover slot - reading only the file's header: for first setup's Import
+// step, before anything's brought over.
+bool AuroraHasCover(const AuroraData &data, const AuroraGame &game);
+
 #endif

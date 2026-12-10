@@ -96,6 +96,25 @@ static void AlphaDxt5(const unsigned char *b, unsigned long alpha[16])
         alpha[i] = pal[(bits >> (3 * i)) & 7];
 }
 
+bool AuroraAssetHasSlot(const unsigned char *header, unsigned long headerSize, unsigned long fileSize, int slot)
+{
+    if (header == NULL || headerSize < ASSET_HEADER_SIZE || memcmp(header, "RXEA", 4) != 0 || slot < 0 ||
+        slot >= ASSET_SLOTS)
+        return false;
+    const unsigned char *s = header + 0x10 + slot * ASSET_SLOT_SIZE;
+    const unsigned long offset = Be32(s), dataSize = Be32(s + 8);
+    if (dataSize == 0 || ASSET_HEADER_SIZE + (unsigned long long)offset + dataSize > fileSize)
+        return false;
+    const unsigned long fetch0 = Be32(s + 0x2C), fetch1 = Be32(s + 0x30), fetch2 = Be32(s + 0x34);
+    (void)fetch0;
+    const unsigned long format = fetch1 & 0x3F;
+    const int w = (int)(fetch2 & 0x1FFF) + 1, h = (int)((fetch2 >> 13) & 0x1FFF) + 1;
+    if (w < 4 || h < 4 || w > 4096 || h > 4096)
+        return false;
+    return format == GPU_FORMAT_DXT1 || format == GPU_FORMAT_DXT3 || format == GPU_FORMAT_DXT5 ||
+           format == GPU_FORMAT_8888;
+}
+
 unsigned long *DecodeAuroraAsset(const unsigned char *file, unsigned long size, int slot, int *outW, int *outH)
 {
     *outW = *outH = 0;

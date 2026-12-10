@@ -352,13 +352,34 @@ void FreeAurora(AuroraData *data)
     data->updateCount = 0;
 }
 
+static void CoverAssetPath(const AuroraData &data, const AuroraGame &game, char *path, size_t size)
+{
+    _snprintf(path, size, "%s\\Data\\GameData\\%08X_%08X\\GC%08X.asset", data.root, game.titleId,
+              (unsigned long)game.id, game.titleId);
+    path[size - 1] = '\0';
+}
+
+bool AuroraHasCover(const AuroraData &data, const AuroraGame &game)
+{
+    char path[400];
+    CoverAssetPath(data, game, path, sizeof(path));
+    HANDLE f = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE)
+        return false;
+    // Only its header: some have the file but an empty cover slot.
+    static unsigned char header[0x800];
+    const DWORD size = GetFileSize(f, NULL);
+    DWORD got = 0;
+    const bool read = ReadFile(f, header, sizeof(header), &got, NULL) && got == sizeof(header);
+    CloseHandle(f);
+    return read && AuroraAssetHasSlot(header, got, size, AURORA_SLOT_COVER);
+}
+
 unsigned long *ReadAuroraCover(const AuroraData &data, const AuroraGame &game, int *w, int *h)
 {
     *w = *h = 0;
     char path[400];
-    _snprintf(path, sizeof(path), "%s\\Data\\GameData\\%08X_%08X\\GC%08X.asset", data.root, game.titleId,
-              (unsigned long)game.id, game.titleId);
-    path[sizeof(path) - 1] = '\0';
+    CoverAssetPath(data, game, path, sizeof(path));
     HANDLE f = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (f == INVALID_HANDLE_VALUE)
         return NULL;

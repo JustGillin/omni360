@@ -43,6 +43,7 @@ end-to-end on real hardware against a real 27-game library.
 #include "UiText.h" // UI_FACE_*, for the font setting
 #include "DevBuild.h" // the debug panel is a development build's
 #include "Strings.h" // Tr() - every string the UI shows
+#include "parsing.h" // LogEscapePercent, for names in the log
 #include "DownloadQueue.h"
 #include "SearchWorker.h"
 #include "CoverArt.h"
@@ -5775,8 +5776,16 @@ static void AssignEntryCovers(const Library &lib)
     }
 }
 
+// First setup holds the library's covers back until its Import step is
+// answered: those Aurora has are brought over rather than downloaded and
+// then replaced, and the import doesn't run beside the downloads. Set at
+// startup (SetupHoldsCovers), let go by ReleaseHeldCovers.
+static bool g_coversHeld = false;
+
 static void RequestLibraryCovers(const Library &lib)
 {
+    if (g_coversHeld)
+        return;
     static unsigned long titleIds[MAX_INSTALLED_GAMES + 1 + SHELF_COUNT * MAX_SHELF_ITEMS];
     AssignEntryCovers(lib);
     int n = 0;
@@ -5813,6 +5822,8 @@ static void RequestLibraryCovers(const Library &lib)
 // covers let go of would be fetched again only to push out others.
 static void PumpWantedCovers()
 {
+    if (g_coversHeld)
+        return; // the tiles' asks wait in the list
     static DWORD last = 0;
     const DWORD now = GetTickCount();
     if (now - last < 250)
@@ -28021,7 +28032,7 @@ enum SetupPref
     SETUP_PREF_COUNT
 };
 
-static const char *const kSetupStepNames[UI_SETUP_STEP_COUNT] = { "welcome", "use",     "settings", "network",
+static const char *const kSetupStepNames[UI_SETUP_STEP_COUNT] = { "welcome", "use",     "settings", "network", "import",
                                                                   "storage", "sign-in", "check",    "done" };
 
 #define SETUP_MAX_FOUND 12
@@ -28145,8 +28156,8 @@ struct SetupState
     bool emulatorHacked;
     bool indieThere;
     bool emulatorQueued, indieQueued;
-    bool indieAfterSignIn;
-    bool auroraImported; // the Storage step's Import run // A on the Indie Games row sent them to sign in: queued on coming back
+    bool indieAfterSignIn; // A on the Indie Games row sent them to sign in: queued on coming back
+    bool importStep;       // there's an Aurora: the Import step is in the bar
     bool firstRun; // the first start's, not run again from Settings: Aurora's covers replace downloaded ones
 };
 
@@ -28356,10 +28367,11 @@ static const AuroraGame *MatchAurora(const AuroraData &d, const InstalledGame &g
     return best;
 }
 
-// Aurora's scan paths as library folders, those Omni360 doesn't read yet:
-// not a Content folder (read already) or Development. Each added is named
-// in added (up to max, 64 a name), as first setup lists them.
-static int AuroraAddFolders(const AuroraData &d, const char *gamesPath, bool *library, bool *shelves,
+// Aurora's folders Omni360 doesn't read yet: added (write), or only counted
+// for first setup's Import step. Content folders are left out - Omni360
+// reads those already - and so is a Development folder. With added, their
+// paths, up to max.
+static int AuroraAddFolders(const AuroraData &d, const char *gamesPath, bool write, bool *library, bool *shelves,
                             char (*added)[64], int *addedCount, int max)
 {
     int folders = 0;
@@ -28374,10 +28386,13 @@ static int AuroraAddFolders(const AuroraData &d, const char *gamesPath, bool *li
                                                                  : FOLDER_GAMES;
         if (GetFileAttributesA(p.path) == (DWORD)-1 || FolderScannedFor(p.path, kind))
             continue;
-        const FolderEdit edit = { NULL, p.path, p.depth > 0 ? p.depth : FOLDER_GAME_DEPTH, NULL, 0, NULL, NULL };
-        if (!WriteFolderKind(kind, gamesPath, edit))
-            continue;
-        dprintf("[aurora] %s folder added: %s\n", kFolderKindNames[kind], p.path);
+        if (write)
+        {
+            const FolderEdit edit = { NULL, p.path, p.depth > 0 ? p.depth : FOLDER_GAME_DEPTH, NULL, 0, NULL, NULL };
+            if (!WriteFolderKind(kind, gamesPath, edit))
+                continue;
+            dprintf("[aurora] %s folder added: %s\n", kFolderKindNames[kind], p.path);
+        }
         ++folders;
         if (kind == FOLDER_GAMES)
             *library = true;
@@ -28403,12 +28418,23 @@ static int AuroraImportGame(const AuroraData &d, const InstalledGame &g, bool re
     int got = 0;
     if (replace || !HasCachedCover(g.titleId))
     {
+        // A line a step, for a freeze in first setup's import (b617).
+        char name[600];
+        if (!LogEscapePercent(g.displayName, name, sizeof(name)))
+            name[0] = '\0';
+        dprintf("[aurora] cover %08lX %s: reading Aurora's\n", g.titleId, name);
+        DWORD at = GetTickCount();
         int w, h;
         unsigned long *px = ReadAuroraCover(d, *a, &w, &h);
+        dprintf("[aurora] cover %08lX: %dx%d in %lu ms, saving\n", g.titleId, w, h, GetTickCount() - at);
+        at = GetTickCount();
         if (px != NULL && ImportCoverInsert(g.titleId, px, w, h, replace)) // takes px
         {
+            dprintf("[aurora] cover %08lX: saved in %lu ms, reloading\n", g.titleId, GetTickCount() - at);
+            at = GetTickCount();
             got |= 1;
             ReloadBoxArt(g.titleId);
+            dprintf("[aurora] cover %08lX: reloaded in %lu ms\n", g.titleId, GetTickCount() - at);
         }
     }
     if (a->favourite && !IsFavourite(g.titleId, g.displayName) && SetFavourite(g.titleId, g.displayName, true))
@@ -28416,14 +28442,10 @@ static int AuroraImportGame(const AuroraData &d, const InstalledGame &g, bool re
     return got;
 }
 
-// Aurora's recent games, only into an empty list: oldest first, so the
-// latest ends up in front. How many.
-static int AuroraImportRecents(const AuroraData &d, const Library &lib)
+// Aurora's recent games, the newest MAX_RECENTS, oldest first in order:
+// the library's indices. How many.
+static int AuroraRecentOrder(const AuroraData &d, const Library &lib, int *order)
 {
-    RecentGame have[1];
-    if (LoadRecents(have, 1) != 0)
-        return 0;
-    static int order[MAX_RECENTS];
     static unsigned long long when[MAX_RECENTS];
     int n = 0;
     for (int i = 0; i < lib.count; ++i)
@@ -28448,15 +28470,51 @@ static int AuroraImportRecents(const AuroraData &d, const Library &lib)
         if (n < MAX_RECENTS)
             ++n;
     }
+    return n;
+}
+
+// Whether Omni360 has recent games already: Aurora's only go into an empty list.
+static bool HaveRecents()
+{
+    RecentGame have[1];
+    return LoadRecents(have, 1) != 0;
+}
+
+// Aurora's recent games, only into an empty list: oldest first, so the
+// latest ends up in front. How many.
+static int AuroraImportRecents(const AuroraData &d, const Library &lib)
+{
+    if (HaveRecents())
+        return 0;
+    static int order[MAX_RECENTS];
+    const int n = AuroraRecentOrder(d, lib, order);
     for (int j = n - 1; j >= 0; --j)
         NoteGamePlayed(lib.games[order[j]].titleId, lib.games[order[j]].contentType);
     return n;
 }
 
-// One frame of the import's progress dialog. No button: nothing stops it.
+// What the import is on, for whoever draws it: Settings' progress dialog,
+// or first setup's Import step (g_auroraDraw), which marks its rows by
+// g_auroraStage.
+enum AuroraStage
+{
+    AURORA_STAGE_FOLDERS,
+    AURORA_STAGE_COVERS, // and favourites, in the same pass
+    AURORA_STAGE_RECENTS,
+    AURORA_STAGE_UPDATES,
+    AURORA_STAGE_DONE
+};
+static int g_auroraStage = AURORA_STAGE_FOLDERS;
+typedef void (*AuroraDrawFn)(const char *line, const char *detail, float fraction);
+static AuroraDrawFn g_auroraDraw = NULL; // NULL: the progress dialog
+
+// One frame of the import's progress. No button: nothing stops it.
 static void AuroraImportProgress(const char *line, const char *detail, float fraction)
 {
-    RenderProgressDialog(Tr(STR_AURORA_IMPORTING), line, detail, fraction, UI_BUTTON_A, NULL);
+    if (g_auroraDraw != NULL)
+        g_auroraDraw(line, detail, fraction);
+    else
+        RenderProgressDialog(Tr(STR_AURORA_IMPORTING), line, detail, fraction, UI_BUTTON_A, NULL);
 }
 
 static void AuroraCopyProgress(void *ctx, unsigned long long done, unsigned long long total)
@@ -28472,11 +28530,14 @@ static void AuroraCopyProgress(void *ctx, unsigned long long done, unsigned long
 // game from Aurora would do (AuroraImport.h). One Omni360 has, on or set
 // aside, is found by its content ID and turned on; one it hasn't is copied
 // back from Aurora's copy. The title's others are set aside, where Aurora
-// would delete them. How many weren't on before.
-static int AuroraImportUpdates(const AuroraData &d)
+// would delete them. How many weren't on before. Without apply, only
+// counted - with names, the games', for first setup's Import step.
+static int AuroraImportUpdates(const AuroraData &d, bool apply, char *names, size_t namesSize)
 {
     static InstalledTitleUpdate have[MAX_TITLE_UPDATES];
     int changed = 0;
+    if (names != NULL && namesSize > 0)
+        names[0] = '\0';
     for (int i = 0; i < d.updateCount; ++i)
     {
         const AuroraTitleUpdate &u = d.updates[i];
@@ -28489,36 +28550,152 @@ static int AuroraImportUpdates(const AuroraData &d)
             else if (have[j].on)
                 ++othersOn;
         }
+        bool counts = false;
         if (match >= 0)
         {
             if (have[match].on && othersOn == 0)
                 continue;
-            AuroraImportProgress(u.name, NULL, -1.0f);
             const bool wasOn = have[match].on;
-            if (TurnOnTitleUpdate(u.titleId, have[match]) && !wasOn)
-                ++changed;
-            continue;
+            if (!apply)
+                counts = !wasOn;
+            else
+            {
+                AuroraImportProgress(u.name, NULL, -1.0f);
+                counts = TurnOnTitleUpdate(u.titleId, have[match]) && !wasOn;
+            }
         }
-        if (u.livePath[0] == '\0' || GetFileAttributesA(u.backupPath) == (DWORD)-1)
+        else if (u.livePath[0] == '\0' || GetFileAttributesA(u.backupPath) == (DWORD)-1)
         {
-            dprintf("[aurora] update %08lX %s: no copy to bring back\n", u.titleId, u.contentId);
+            if (apply)
+                dprintf("[aurora] update %08lX %s: no copy to bring back\n", u.titleId, u.contentId);
             continue;
         }
-        AuroraImportProgress(u.name, NULL, 0.0f);
-        if (CopyInTitleUpdate(u.titleId, u.backupPath, u.livePath, AuroraCopyProgress, (void *)u.name))
-            ++changed;
+        else if (!apply)
+            counts = true;
+        else
+        {
+            AuroraImportProgress(u.name, NULL, 0.0f);
+            counts = CopyInTitleUpdate(u.titleId, u.backupPath, u.livePath, AuroraCopyProgress, (void *)u.name);
+        }
+        if (!counts)
+            continue;
+        ++changed;
+        if (names != NULL && namesSize > 0)
+        {
+            const size_t len = strlen(names);
+            _snprintf(names + len, namesSize - len, "%s%s", len > 0 ? ", " : "", u.name);
+            names[namesSize - 1] = '\0';
+        }
     }
     return changed;
 }
 
-// Settings → Library → Aurora library → Import: all of it at once, then
-// what came over. Covers Omni360 already has are kept.
-// Settings' Import, and first setup's on the Storage step - there with
-// replace, so Aurora's covers take the place of what setup just
-// downloaded: they're the ones picked in Aurora. A progress dialog over the
-// page while it runs: on the UI thread, reading, decoding and writing took
-// about 1 s a cover (b585), too slow to do a few a frame behind setup's
-// screens. Whether it got as far as importing.
+struct AuroraCounts
+{
+    int covers, favourites, recents, folders, updates;
+};
+
+// All of it, from what ReadAurora read: Aurora's folders (and the games in
+// them read, to match), then each library game's cover and favourite, the
+// recent games and the title updates. On the UI thread, drawn through
+// AuroraImportProgress: reading, decoding and writing a cover takes 80-150
+// ms (b618), too slow to do a few a frame. replace: Aurora's covers take
+// the place of ones Omni360 has.
+static void AuroraImportFrom(const AuroraData &d, Library &lib, char *gamesPath, bool replace, AuroraCounts &c)
+{
+    memset(&c, 0, sizeof(c));
+    g_auroraStage = AURORA_STAGE_FOLDERS;
+    bool library = false, shelves = false;
+    c.folders = AuroraAddFolders(d, gamesPath, true, &library, &shelves, NULL, NULL, 0);
+    if (c.folders > 0)
+    {
+        StartLibraryRescan(gamesPath, library, shelves);
+        const DWORD start = GetTickCount();
+        while (g_rescan.running && GetTickCount() - start < 180000)
+        {
+            PollLibraryRescan(g_shell, lib, gamesPath);
+            AuroraImportProgress(Tr(STR_AURORA_LOOKING), NULL, -1.0f);
+            PaceFrame();
+        }
+    }
+
+    g_auroraStage = AURORA_STAGE_COVERS;
+    for (int i = 0; i < lib.count; ++i)
+    {
+        AuroraImportProgress(lib.games[i].displayName, NULL, (float)i / (float)lib.count);
+        const int got = AuroraImportGame(d, lib.games[i], replace);
+        c.covers += got & 1;
+        c.favourites += (got >> 1) & 1;
+    }
+    dprintf("[aurora] covers done: %d; recent games next\n", c.covers);
+    g_auroraStage = AURORA_STAGE_RECENTS;
+    c.recents = AuroraImportRecents(d, lib);
+    dprintf("[aurora] recent games done: %d; title updates next\n", c.recents);
+    g_auroraStage = AURORA_STAGE_UPDATES;
+    c.updates = AuroraImportUpdates(d, true, NULL, 0);
+    g_auroraStage = AURORA_STAGE_DONE;
+    dprintf("[aurora] imported %d covers, %d favourites, %d recents, %d folders, %d updates\n", c.covers,
+            c.favourites, c.recents, c.folders, c.updates);
+}
+
+// What the import would bring over, for first setup's Import step: the
+// counts, the folders' and updates' names, and the games whose covers would
+// come (up to max, for the covers panel).
+struct AuroraPreview
+{
+    AuroraCounts c;
+    bool haveRecents; // Omni360's list isn't empty, so Aurora's stay out
+    int updatesOnAlready;
+    char folders[192];
+    char updates[192];
+    unsigned long coverIds[UI_SETUP_MAX_COVERS];
+    int coverCount;
+};
+
+static void PreviewAurora(const AuroraData &d, const Library &lib, const char *gamesPath, bool replace,
+                          AuroraPreview &p)
+{
+    memset(&p, 0, sizeof(p));
+    for (int i = 0; i < lib.count; ++i)
+    {
+        const InstalledGame &g = lib.games[i];
+        const AuroraGame *a = MatchAurora(d, g);
+        if (a == NULL)
+            continue;
+        if ((replace || !HasCachedCover(g.titleId)) && AuroraHasCover(d, *a))
+        {
+            ++p.c.covers;
+            if (p.coverCount < UI_SETUP_MAX_COVERS)
+                p.coverIds[p.coverCount++] = g.titleId;
+        }
+        if (a->favourite && !IsFavourite(g.titleId, g.displayName))
+            ++p.c.favourites;
+    }
+    p.haveRecents = HaveRecents();
+    if (!p.haveRecents)
+    {
+        static int order[MAX_RECENTS];
+        p.c.recents = AuroraRecentOrder(d, lib, order);
+    }
+    static char added[8][64];
+    int addedCount = 0;
+    bool library = false, shelves = false;
+    p.c.folders = AuroraAddFolders(d, gamesPath, false, &library, &shelves, added, &addedCount, 8);
+    for (int i = 0; i < addedCount; ++i)
+    {
+        const size_t len = strlen(p.folders);
+        _snprintf(p.folders + len, sizeof(p.folders) - len, "%s%s", i > 0 ? ", " : "", added[i]);
+        p.folders[sizeof(p.folders) - 1] = '\0';
+    }
+    p.c.updates = AuroraImportUpdates(d, false, p.updates, sizeof(p.updates));
+    p.updatesOnAlready = d.updateCount - p.c.updates;
+    dprintf("[aurora] would bring over %d covers, %d favourites, %d recents, %d folders, %d updates\n", p.c.covers,
+            p.c.favourites, p.c.recents, p.c.folders, p.c.updates);
+}
+
+// Settings → Library → Aurora library → Import: all of it at once in a
+// progress dialog over the page, then what came over. Covers Omni360
+// already has are kept. Whether it got as far as importing.
 static bool RunAuroraImport(Library &lib, char *gamesPath, bool replace)
 {
     if (!AuroraThere())
@@ -28528,7 +28705,7 @@ static bool RunAuroraImport(Library &lib, char *gamesPath, bool replace)
         return false;
     }
     BeginProgressDialog();
-    // A scan already under way (setup's): finished first, so its games are there to match.
+    // A scan already under way: finished first, so its games are there to match.
     while (g_rescan.running)
     {
         PollLibraryRescan(g_shell, lib, gamesPath);
@@ -28546,47 +28723,241 @@ static bool RunAuroraImport(Library &lib, char *gamesPath, bool replace)
         return false;
     }
     dprintf("[aurora] %d games, %d folders, %d updates on\n", d.count, d.pathCount, d.updateCount);
-
-    // Its folders first, so the games in them are in the library to match.
-    bool library = false, shelves = false;
-    const int folders = AuroraAddFolders(d, gamesPath, &library, &shelves, NULL, NULL, 0);
-    if (folders > 0)
-    {
-        StartLibraryRescan(gamesPath, library, shelves);
-        const DWORD start = GetTickCount();
-        while (g_rescan.running && GetTickCount() - start < 180000)
-        {
-            PollLibraryRescan(g_shell, lib, gamesPath);
-            AuroraImportProgress(Tr(STR_AURORA_LOOKING), NULL, -1.0f);
-            PaceFrame();
-        }
-    }
-
-    int covers = 0, favourites = 0;
-    for (int i = 0; i < lib.count; ++i)
-    {
-        if ((i & 7) == 0)
-            AuroraImportProgress(lib.games[i].displayName, NULL, (float)i / (float)lib.count);
-        const int got = AuroraImportGame(d, lib.games[i], replace);
-        covers += got & 1;
-        favourites += (got >> 1) & 1;
-    }
-    const int recents = AuroraImportRecents(d, lib);
-    const int updates = AuroraImportUpdates(d);
+    AuroraCounts c;
+    AuroraImportFrom(d, lib, gamesPath, replace, c);
     FreeAurora(&d);
     EndProgressDialog();
-    dprintf("[aurora] imported %d covers, %d favourites, %d recents, %d folders, %d updates\n", covers, favourites,
-            recents, folders, updates);
 
     char text[256], more[96];
-    TrFormat(text, sizeof(text), STR_AURORA_IMPORTED_TEXT, TrNum(covers), TrNum(favourites), TrNum(recents),
-             TrNum(folders));
-    TrFormat(more, sizeof(more), STR_AURORA_IMPORTED_UPDATES, TrNum(updates));
+    TrFormat(text, sizeof(text), STR_AURORA_IMPORTED_TEXT, TrNum(c.covers), TrNum(c.favourites), TrNum(c.recents),
+             TrNum(c.folders));
+    TrFormat(more, sizeof(more), STR_AURORA_IMPORTED_UPDATES, TrNum(c.updates));
     strncat(text, " ", sizeof(text) - strlen(text) - 1);
     strncat(text, more, sizeof(text) - strlen(text) - 1);
     ShowAlertUI(Tr(STR_AURORA_IMPORTED), text, replace ? NULL : Tr(STR_AURORA_IMPORTED_NOTE), Tr(STR_BUTTON_OK), NULL);
     ResyncUiInput();
     return true;
+}
+
+// ---- First setup's Import step ----------------------------------------------------
+//
+// Between Network and Storage, when there's an Aurora: what its library
+// would bring over, kind by kind, then Import or Skip. The library's covers
+// are held back until it's answered (g_coversHeld), so those Aurora has
+// aren't downloaded first, and the rest are asked for after.
+
+enum SetupImportPhase
+{
+    SETUP_IMPORT_WAITING, // for the library to be read, then Aurora
+    SETUP_IMPORT_READY,   // counted: Import or Skip
+    SETUP_IMPORT_RUNNING,
+    SETUP_IMPORT_DONE,
+    SETUP_IMPORT_FAILED // Aurora's databases couldn't be read
+};
+
+static struct
+{
+    int phase;
+    AuroraData data; // read on the step, freed once imported or setup ends
+    bool haveData;
+    AuroraPreview preview;
+    AuroraCounts got;
+    char line[160]; // what it's on, while it runs
+    float progress; // 0-1, < 0 can't tell
+} g_setupImport;
+
+// The covers held back for the Import step, asked for now: the library's
+// and the apps'. Those Aurora brought over are on the drive, so only the
+// rest are downloaded.
+static void ReleaseHeldCovers(const Library &lib)
+{
+    if (!g_coversHeld)
+        return;
+    g_coversHeld = false;
+    dprintf("[setup] covers asked for now\n");
+    RequestLibraryCovers(lib);
+}
+
+static void SetupImportForget()
+{
+    if (g_setupImport.haveData)
+        FreeAurora(&g_setupImport.data);
+    g_setupImport.haveData = false;
+}
+
+// On the step, once the library's read - the survey's folders added and
+// read too, so their games are there to match: Aurora read and counted.
+static void SetupImportRead(const SetupState &st, const Library &lib, const char *gamesPath)
+{
+    if (g_setupImport.phase != SETUP_IMPORT_WAITING)
+        return;
+    if (!st.foldersAdded || g_rescan.running || !g_shelvesRead)
+        return;
+    if (!g_setupImport.haveData)
+    {
+        if (!ReadAurora(g_auroraRoot, &g_setupImport.data))
+        {
+            dprintf("[aurora] couldn't read %s\\Data\\Databases\n", g_auroraRoot);
+            g_setupImport.phase = SETUP_IMPORT_FAILED;
+            return;
+        }
+        g_setupImport.haveData = true;
+        dprintf("[aurora] %d games, %d folders, %d updates on\n", g_setupImport.data.count,
+                g_setupImport.data.pathCount, g_setupImport.data.updateCount);
+    }
+    PreviewAurora(g_setupImport.data, lib, gamesPath, st.firstRun, g_setupImport.preview);
+    g_setupImport.phase = SETUP_IMPORT_READY;
+}
+
+// While it runs, the step itself is drawn through AuroraImportProgress.
+static const SetupState *g_importSt = NULL;
+static const Library *g_importLib = NULL;
+static const char *g_importGamesPath = NULL;
+static void BuildSetupView(UiSetupView &v, const SetupState &st, const Library &lib, const char *gamesPath);
+
+static void SetupImportDraw(const char *line, const char *detail, float fraction)
+{
+    if (detail != NULL && detail[0] != '\0')
+        _snprintf(g_setupImport.line, sizeof(g_setupImport.line), "%s - %s", line != NULL ? line : "", detail);
+    else
+        _snprintf(g_setupImport.line, sizeof(g_setupImport.line), "%s", line != NULL ? line : "");
+    g_setupImport.line[sizeof(g_setupImport.line) - 1] = '\0';
+    g_setupImport.progress = fraction;
+    static UiSetupView view;
+    BuildSetupView(view, *g_importSt, *g_importLib, g_importGamesPath);
+    RenderSetupFrame(view, NULL, 0);
+}
+
+static void SetupImportRun(SetupState &st, Library &lib, char *gamesPath)
+{
+    g_setupImport.phase = SETUP_IMPORT_RUNNING;
+    g_setupImport.line[0] = '\0';
+    g_setupImport.progress = -1.0f;
+    g_importSt = &st;
+    g_importLib = &lib;
+    g_importGamesPath = gamesPath;
+    g_auroraDraw = SetupImportDraw;
+    AuroraImportFrom(g_setupImport.data, lib, gamesPath, st.firstRun, g_setupImport.got);
+    g_auroraDraw = NULL;
+    SetupImportForget();
+    g_setupImport.phase = SETUP_IMPORT_DONE;
+    st.focus = 0;
+    ReleaseHeldCovers(lib);
+    ResyncUiInput();
+}
+
+// The step's view: the kinds as checks, the covers panel, the buttons.
+static void BuildSetupImport(UiSetupView &v, const SetupState &st)
+{
+    static char lead[256], status[5][16];
+    const AuroraPreview &p = g_setupImport.preview;
+    const int phase = g_setupImport.phase;
+
+    TrFormat(lead, sizeof(lead), STR_SETUP_IMPORT_LEAD, g_auroraRoot);
+    v.title = Tr(STR_SETUP_IMPORT_TITLE);
+    v.lead = lead;
+    if (phase == SETUP_IMPORT_RUNNING)
+        v.title = Tr(STR_AURORA_IMPORTING);
+    else if (phase == SETUP_IMPORT_DONE)
+    {
+        v.title = Tr(STR_AURORA_IMPORTED);
+        v.lead = Tr(STR_SETUP_IMPORT_DONE_LEAD);
+    }
+    else if (phase == SETUP_IMPORT_FAILED)
+    {
+        v.title = Tr(STR_AURORA_COULDNT_READ);
+        v.lead = Tr(STR_AURORA_COULDNT_READ_TEXT);
+        v.buttonCount = 1;
+        v.buttons[0] = Tr(STR_BUTTON_CONTINUE);
+        return;
+    }
+
+    // The kinds, in the order the import does them but folders last: they
+    // matter least to look at.
+    const char *names[5] = { Tr(STR_SETUP_IMPORT_COVERS), Tr(STR_SETUP_IMPORT_FAVOURITES),
+                             Tr(STR_SETUP_IMPORT_RECENTS), Tr(STR_SETUP_IMPORT_FOLDERS),
+                             Tr(STR_SETUP_IMPORT_UPDATES) };
+    const char *whats[5] = {
+        Tr(STR_SETUP_IMPORT_COVERS_WHAT),
+        Tr(STR_SETUP_IMPORT_FAVOURITES_WHAT),
+        Tr(p.haveRecents ? STR_SETUP_IMPORT_RECENTS_HAVE : STR_SETUP_IMPORT_RECENTS_WHAT),
+        p.c.folders > 0 ? p.folders : Tr(STR_SETUP_IMPORT_FOLDERS_NONE),
+        p.c.updates > 0           ? p.updates
+        : p.updatesOnAlready > 0 ? Tr(STR_SETUP_IMPORT_UPDATES_ON)
+                                 : Tr(STR_SETUP_IMPORT_UPDATES_NONE),
+    };
+    const int want[5] = { p.c.covers, p.c.favourites, p.c.recents, p.c.folders, p.c.updates };
+    const AuroraCounts &g = g_setupImport.got;
+    const int got[5] = { g.covers, g.favourites, g.recents, g.folders, g.updates };
+    const int stageOf[5] = { AURORA_STAGE_COVERS, AURORA_STAGE_COVERS, AURORA_STAGE_RECENTS, AURORA_STAGE_FOLDERS,
+                             AURORA_STAGE_UPDATES };
+    v.checkCount = 5;
+    for (int k = 0; k < 5; ++k)
+    {
+        UiSetupCheck &c = v.checks[k];
+        c.name = names[k];
+        c.what = whats[k];
+        const int n = phase == SETUP_IMPORT_DONE ? got[k] : want[k];
+        _snprintf(status[k], sizeof(status[k]), "%s", TrNum(n));
+        status[k][sizeof(status[k]) - 1] = '\0';
+        c.status = phase == SETUP_IMPORT_WAITING ? NULL : n > 0 ? status[k] : Tr(STR_SETUP_IMPORT_NONE);
+        switch (phase)
+        {
+        case SETUP_IMPORT_WAITING:
+            c.mark = UI_SETUP_MARK_WAITING;
+            break;
+        case SETUP_IMPORT_RUNNING:
+            c.mark = n == 0                         ? UI_SETUP_MARK_WAITING
+                     : stageOf[k] == g_auroraStage ? UI_SETUP_MARK_BUSY
+                     : stageOf[k] < g_auroraStage  ? UI_SETUP_MARK_OK
+                                                   : UI_SETUP_MARK_NONE;
+            break;
+        case SETUP_IMPORT_DONE:
+            c.mark = n > 0 ? UI_SETUP_MARK_OK : UI_SETUP_MARK_WAITING;
+            break;
+        default:
+            c.mark = n > 0 ? UI_SETUP_MARK_NONE : UI_SETUP_MARK_WAITING;
+            break;
+        }
+    }
+
+    // The covers it brings, filled in once they're over.
+    v.coversHeading = Tr(STR_SETUP_IMPORT_COVERS);
+    v.coverCount = p.coverCount;
+    memcpy(v.coverIds, p.coverIds, p.coverCount * sizeof(p.coverIds[0]));
+    v.coversProgress = phase == SETUP_IMPORT_DONE                                                     ? 1.0f
+                       : phase == SETUP_IMPORT_RUNNING && g_auroraStage == AURORA_STAGE_COVERS        ? g_setupImport.progress
+                       : phase == SETUP_IMPORT_RUNNING && g_auroraStage > AURORA_STAGE_COVERS         ? 1.0f
+                                                                                                       : 0.0f;
+    v.coversFoot = phase == SETUP_IMPORT_DONE ? NULL : Tr(STR_SETUP_IMPORT_COVERS_FOOT);
+
+    if (phase == SETUP_IMPORT_WAITING)
+    {
+        v.importLine = Tr(STR_AURORA_READING);
+        v.importProgress = -1.0f;
+        v.importRunning = true;
+        v.buttonCount = 1;
+        v.buttons[0] = Tr(STR_SETUP_IMPORT_SKIP);
+        v.help = Tr(STR_SETUP_IMPORT_SKIP_HELP);
+    }
+    else if (phase == SETUP_IMPORT_RUNNING)
+    {
+        v.importLine = g_setupImport.line;
+        v.importProgress = g_setupImport.progress;
+        v.importRunning = true;
+    }
+    else if (phase == SETUP_IMPORT_READY)
+    {
+        v.buttonCount = 2;
+        v.buttons[0] = Tr(STR_AURORA_IMPORT);
+        v.buttons[1] = Tr(STR_SETUP_IMPORT_SKIP);
+        v.help = Tr(st.focus == 0 ? STR_AURORA_IMPORT_HELP : STR_SETUP_IMPORT_SKIP_HELP);
+    }
+    else
+    {
+        v.buttonCount = 1;
+        v.buttons[0] = Tr(STR_BUTTON_CONTINUE);
+    }
 }
 
 // ---- First setup's Check step ----------------------------------------------------
@@ -29049,11 +29420,14 @@ static void BuildSetupView(UiSetupView &v, const SetupState &st, const Library &
     v.stepNames[0] = Tr(STR_SETUP_STEP_USE);
     v.stepNames[1] = Tr(STR_SETUP_STEP_SETTINGS);
     v.stepNames[2] = Tr(STR_SETUP_STEP_NETWORK);
-    v.stepNames[3] = Tr(STR_SETUP_STEP_STORAGE);
-    v.stepNames[4] = Tr(STR_SETUP_STEP_SIGN_IN);
-    v.stepNames[5] = Tr(STR_SETUP_STEP_CHECK);
-    v.stepNames[6] = Tr(STR_SETUP_STEP_DONE);
+    v.stepNames[3] = Tr(STR_SETUP_STEP_IMPORT);
+    v.stepNames[4] = Tr(STR_SETUP_STEP_STORAGE);
+    v.stepNames[5] = Tr(STR_SETUP_STEP_SIGN_IN);
+    v.stepNames[6] = Tr(STR_SETUP_STEP_EXTRAS);
+    v.stepNames[7] = Tr(STR_SETUP_STEP_DONE);
     v.signInStep = st.signInStep;
+    v.importStep = st.importStep;
+    v.importProgress = -1.0f;
 
     // The network, as far as it's got.
     SetupNetStatus net;
@@ -29327,6 +29701,10 @@ static void BuildSetupView(UiSetupView &v, const SetupState &st, const Library &
         break;
     }
 
+    case UI_SETUP_IMPORT:
+        BuildSetupImport(v, st);
+        break;
+
     case UI_SETUP_STORAGE:
     {
         const int games = lib.count;
@@ -29414,13 +29792,6 @@ static void BuildSetupView(UiSetupView &v, const SetupState &st, const Library &
         appsValue[sizeof(appsValue) - 1] = '\0';
         v.rows[1].label = Tr(STR_NAV_APPS);
         v.rows[1].value = appsValue;
-        if (AuroraThere())
-        {
-            // Aurora's covers, favourites, recents, folders and title updates: A brings them over.
-            v.rowCount = 3;
-            v.rows[2].label = Tr(STR_AURORA_IMPORT_ROW);
-            v.rows[2].value = Tr(st.auroraImported ? STR_AURORA_IMPORTED_SHORT : STR_AURORA_IMPORT);
-        }
 
         // The folders setup found and added: the one place that says so.
         note[0] = '\0';
@@ -29452,10 +29823,9 @@ static void BuildSetupView(UiSetupView &v, const SetupState &st, const Library &
         v.coversFoot = Tr(STR_SETUP_COVERS_FOOT);
         v.buttonCount = 1;
         v.buttons[0] = Tr(STR_BUTTON_CONTINUE);
-        v.help = st.focus == 0                        ? Tr(STR_SETUP_GAMES_ROW_HELP)
-                 : st.focus == 1                      ? Tr(STR_SETUP_APPS_ROW_HELP)
-                 : st.focus == 2 && v.rowCount == 3   ? Tr(STR_AURORA_IMPORT_HELP)
-                                                      : NULL;
+        v.help = st.focus == 0   ? Tr(STR_SETUP_GAMES_ROW_HELP)
+                 : st.focus == 1 ? Tr(STR_SETUP_APPS_ROW_HELP)
+                                 : NULL;
         break;
     }
 
@@ -29537,6 +29907,8 @@ static void BuildSetupView(UiSetupView &v, const SetupState &st, const Library &
 static int SetupNextStep(const SetupState &st, int step)
 {
     ++step;
+    if (step == UI_SETUP_IMPORT && !st.importStep)
+        ++step;
     if (step == UI_SETUP_SIGN_IN && !st.signInStep)
         ++step;
     return step;
@@ -29546,6 +29918,8 @@ static int SetupPrevStep(const SetupState &st, int step)
 {
     --step;
     if (step == UI_SETUP_SIGN_IN && !st.signInStep)
+        --step;
+    if (step == UI_SETUP_IMPORT && !st.importStep)
         --step;
     return step;
 }
@@ -29621,6 +29995,13 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
         std::string access, secret;
         st.signInStep = !LoadSavedKeys(access, secret);
     }
+    // Aurora's Import step, from the start; without one, the covers held
+    // back for it are asked for now.
+    st.importStep = AuroraThere();
+    SetupImportForget();
+    memset(&g_setupImport, 0, sizeof(g_setupImport));
+    if (!st.importStep)
+        ReleaseHeldCovers(lib);
     if (StartsAtPowerOn())
         SetupDefaults(st, 0);
     else
@@ -29656,6 +30037,8 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
                 resume = i;
         if (resume == UI_SETUP_SIGN_IN && !st.signInStep)
             resume = UI_SETUP_CHECK;
+        if (resume == UI_SETUP_IMPORT && !st.importStep)
+            resume = UI_SETUP_STORAGE;
         if (resume > UI_SETUP_USE && st.mode < 0)
             resume = UI_SETUP_USE; // the choice the later steps follow wasn't made
     }
@@ -29703,6 +30086,10 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
         const DWORD tCovers = GetTickCount();
         PumpWantedCovers();
         const DWORD tWanted = GetTickCount();
+        if (st.step == UI_SETUP_IMPORT)
+            SetupImportRead(st, lib, gamesPath);
+        if (g_coversHeld && st.step > UI_SETUP_IMPORT)
+            ReleaseHeldCovers(lib); // past it, answered or not
         const DWORD tAurora = GetTickCount();
         if (st.step == UI_SETUP_CHECK && ((st.emulatorQueued && !st.emulatorHacked) || (st.indieQueued && !st.indieThere)))
         {
@@ -29745,7 +30132,7 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
         else if (input.nav == XINPUT_GAMEPAD_DPAD_DOWN || input.nav == XINPUT_GAMEPAD_DPAD_RIGHT)
             move = 1;
         // Left and right move only where things sit side by side.
-        const bool across = st.step == UI_SETUP_USE || st.step == UI_SETUP_NETWORK;
+        const bool across = st.step == UI_SETUP_USE || st.step == UI_SETUP_NETWORK || st.step == UI_SETUP_IMPORT;
         if ((input.nav == XINPUT_GAMEPAD_DPAD_LEFT || input.nav == XINPUT_GAMEPAD_DPAD_RIGHT) && !across)
             move = 0;
         if ((input.nav == XINPUT_GAMEPAD_DPAD_UP || input.nav == XINPUT_GAMEPAD_DPAD_DOWN) && across)
@@ -29778,7 +30165,8 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
             }
         }
         else if ((pressed & XINPUT_GAMEPAD_Y) &&
-                 (st.step == UI_SETUP_SETTINGS || st.step == UI_SETUP_STORAGE || st.step == UI_SETUP_CHECK))
+                 (st.step == UI_SETUP_SETTINGS || st.step == UI_SETUP_IMPORT || st.step == UI_SETUP_STORAGE ||
+                  st.step == UI_SETUP_CHECK))
         {
             PlayUiSound(UI_SOUND_SELECT);
             if (st.step == UI_SETUP_SETTINGS)
@@ -29833,16 +30221,17 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
                 else
                     SetupGo(st, SetupNextStep(st, st.step), 1);
                 break;
+            case UI_SETUP_IMPORT:
+                if (g_setupImport.phase == SETUP_IMPORT_READY && f == 0)
+                    SetupImportRun(st, lib, gamesPath);
+                else
+                    SetupGo(st, SetupNextStep(st, st.step), 1);
+                break;
             case UI_SETUP_STORAGE:
                 if (view.rowCount > 0 && f == 0)
                     SetupPickGamesFolder(st, lib, gamesPath, gamesPathSize);
                 else if (view.rowCount > 0 && f == 1)
                     SetupPickAppsFolder(st, gamesPath);
-                else if (view.rowCount > 2 && f == 2)
-                {
-                    if (RunAuroraImport(lib, gamesPath, st.firstRun))
-                        st.auroraImported = true;
-                }
                 else
                     SetupGo(st, SetupNextStep(st, st.step), 1);
                 break;
@@ -29902,6 +30291,7 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
             AddSetupHint(hints, hintCount, UI_BUTTON_B, TrW(STR_BUTTON_BACK));
             AddSetupHint(hints, hintCount, UI_BUTTON_X, TrW(STR_SETUP_TEST_AGAIN));
             break;
+        case UI_SETUP_IMPORT:
         case UI_SETUP_STORAGE:
             AddSetupHint(hints, hintCount, UI_BUTTON_A, TrW(STR_SETUP_CHOOSE));
             AddSetupHint(hints, hintCount, UI_BUTTON_B, TrW(STR_BUTTON_BACK));
@@ -29934,6 +30324,8 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
 
     SetupStopPhone(st);
     StopSetupNetCheck();
+    SetupImportForget();
+    ReleaseHeldCovers(lib);
     SaveSetupStep(UI_SETUP_DONE);
     dprintf("[setup] %s: %s\n", finished ? "done" : "left", st.mode == 0 ? "dashboard" : "app");
     ResyncUiInput();
@@ -29949,6 +30341,23 @@ static bool SetupWanted(bool firstStart)
     if (was[0] == '\0')
         return firstStart;
     return _stricmp(was, "done") != 0;
+}
+
+// Whether this start's first setup gets to its Import step before Storage:
+// the library's covers are held back until then (g_coversHeld). Let go at
+// once if there turns out to be no Aurora.
+static bool SetupHoldsCovers(bool firstStart)
+{
+    if (!SetupWanted(firstStart))
+        return false;
+    char was[16];
+    GetSettingsShort(SETUP_KEY, was, sizeof(was));
+    if (was[0] == '\0')
+        return true;
+    for (int i = UI_SETUP_WELCOME; i <= UI_SETUP_IMPORT; ++i)
+        if (_stricmp(was, kSetupStepNames[i]) == 0)
+            return true;
+    return false;
 }
 
 // A first start - no settings.txt yet - begins with the look new users get:
@@ -30038,6 +30447,7 @@ int main()
     StartupStep("mount check + log header");
 
     const bool firstStart = WriteNewUserDefaults();
+    g_coversHeld = SetupHoldsCovers(firstStart);
 
     // The network stack, kept up for the session, and the network as the app
     // sees it - the first thing to read when a download won't connect.

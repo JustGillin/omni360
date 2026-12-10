@@ -2481,8 +2481,9 @@ int ShowChoiceUI(const char *heading, const char *subheading, const char **label
 // ---------------------------------------------------------------------------
 //
 // The screens a first start opens with (main.cpp RunFirstSetup): welcome,
-// how it's used, the settings that picked, the network, storage, the
-// Internet Archive sign-in and a last screen pointing at Home. main.cpp owns
+// how it's used, the settings that picked, the network, Aurora's library,
+// storage, the Internet Archive sign-in, extras and a last screen pointing
+// at Home. main.cpp owns
 // what's focused and every string; this draws one frame of whichever step.
 // A step changing (step differs from the last frame's) slides the new one in
 // from the side dir says.
@@ -2493,9 +2494,10 @@ enum UiSetupStep
     UI_SETUP_USE,
     UI_SETUP_SETTINGS,
     UI_SETUP_NETWORK,
+    UI_SETUP_IMPORT, // Aurora's library, when there's an Aurora
     UI_SETUP_STORAGE,
     UI_SETUP_SIGN_IN,
-    UI_SETUP_CHECK, // the Original Xbox emulator, the indie update, Aurora
+    UI_SETUP_CHECK, // "Extras": the Original Xbox emulator, the indie update
     UI_SETUP_DONE,
     UI_SETUP_STEP_COUNT
 };
@@ -2562,8 +2564,9 @@ struct UiSetupView
     int dir;   // +1 arrived going forward, -1 back
     int focus; // the step's controls, in the order below
 
-    const char *stepNames[7]; // the bar along the top: Use .. Done
+    const char *stepNames[8]; // the bar along the top: Use .. Done
     bool signInStep;          // the bar has Sign in in it
+    bool importStep;          // and Import
 
     // The two jobs started on the first screen, top right; NULL hides one.
     const char *chipNetwork;
@@ -2605,7 +2608,13 @@ struct UiSetupView
     const char *expect;
     const char *tip; // amber, or NULL
     int checkCount;
-    UiSetupCheck checks[UI_SETUP_MAX_CHECKS];
+    UiSetupCheck checks[UI_SETUP_MAX_CHECKS]; // Extras' checks; Import's kinds
+
+    // Import: the kinds as checks, Storage's covers panel beside them, and
+    // while it runs, a bar under them with what it's on.
+    const char *importLine;
+    float importProgress; // 0-1, < 0 without a bar, or a spinner while it can't tell
+    bool importRunning;
 
     // Storage.
     int driveCount;

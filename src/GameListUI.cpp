@@ -22888,9 +22888,9 @@ static void SetupChrome(const UiSetupView &v, bool text, DWORD now)
     }
 
     // The steps, between the two.
-    int ids[7], n = 0;
+    int ids[8], n = 0;
     for (int s = UI_SETUP_USE; s <= UI_SETUP_DONE; ++s)
-        if (s != UI_SETUP_SIGN_IN || v.signInStep)
+        if ((s != UI_SETUP_SIGN_IN || v.signInStep) && (s != UI_SETUP_IMPORT || v.importStep))
             ids[n++] = s;
     const float gap = S(6.0f);
     const float from = wordEnd + S(28.0f), to = x - S(20.0f);
@@ -23280,45 +23280,49 @@ static void SetupNetwork(const SetupPaint &P, const UiSetupView &v)
 // ---- Check: what some games need, and Aurora ----------------------------------
 
 // A card a check, the focused one ringed (A fixes it), then the buttons.
-static void SetupCheck(const SetupPaint &P, const UiSetupView &v)
+// The checks from y, w wide, each rowH tall; the one at focus is focused
+// (-1 none). Returns where they end.
+static float SetupCheckRows(const SetupPaint &P, const UiSetupView &v, float x, float y, float w, float rowH,
+                            int focus, int k)
 {
-    SetupHeading(P, v);
-    const float y = P.top + S(92.0f);
-    const float rowH = S(72.0f), gap = S(8.0f);
+    const float gap = S(rowH < S(70.0f) ? 6.0f : 8.0f);
     for (int i = 0; i < v.checkCount; ++i)
     {
         const UiSetupCheck &c = v.checks[i];
         float dy;
-        const float a = SetupRise(P, 2 + i, &dy);
+        const float a = SetupRise(P, k + i, &dy);
         const float ry = y + i * (rowH + gap) + dy, cy = ry + rowH * 0.5f;
-        const bool focused = v.focus == i;
+        const bool focused = focus == i;
         const float ra = a * (c.mark == UI_SETUP_MARK_WAITING ? 0.6f : 1.0f);
         if (!P.text)
         {
-            FillRound(P.x, ry, P.w, rowH, g_M.radius, Faded(focused ? COL_SURFACE_HI : COL_SURFACE, a));
-            SetupMark(c.mark, P.x + S(36.0f), cy, S(24.0f), ra);
+            FillRound(x, ry, w, rowH, g_M.radius, Faded(focused ? COL_SURFACE_HI : COL_SURFACE, a));
+            SetupMark(c.mark, x + S(36.0f), cy, S(24.0f), ra);
             if (focused)
-                FocusRing(P.x, ry, P.w, rowH, g_M.radius);
+                FocusRing(x, ry, w, rowH, g_M.radius);
             if (focused && c.action != NULL)
             {
                 // What A does, as a button at the row's end.
                 const float aw = TextWidth(c.action, 0.74f, true);
-                const float bh = S(40.0f), bw = S(54.0f) + aw, bx = P.x + P.w - S(16.0f) - bw;
+                const float bh = S(40.0f), bw = S(54.0f) + aw, bx = x + w - S(16.0f) - bw;
                 FillRound(bx, cy - bh * 0.5f, bw, bh, bh * 0.5f, Faded(COL_SURFACE, a));
                 DrawButtonSprite(BUTTON_SPRITE_A, bx + S(10.0f), cy, 1.0f, a);
             }
         }
         else
         {
-            float right = P.x + P.w - S(26.0f); // where the status ends
+            float right = x + w - S(26.0f); // where the status ends
             if (focused && c.action != NULL)
             {
                 const float aw = TextWidth(c.action, 0.74f, true);
-                TextMid(P.x + P.w - S(30.0f) - aw, cy, 0.74f, Faded(COL_TEXT, a), c.action, 0, 0.0f, true);
-                right = P.x + P.w - S(16.0f) - (S(54.0f) + aw) - S(18.0f);
+                TextMid(x + w - S(30.0f) - aw, cy, 0.74f, Faded(COL_TEXT, a), c.action, 0, 0.0f, true);
+                right = x + w - S(16.0f) - (S(54.0f) + aw) - S(18.0f);
             }
-            TextMid(P.x + S(70.0f), cy - S(11.0f), 0.88f, Faded(COL_TEXT, ra), c.name, 0, 0.0f, true);
-            TextMid(P.x + S(70.0f), cy + S(13.0f), 0.64f, Faded(COL_TEXT2, ra), c.what, 0, P.w * 0.55f);
+            TextMid(x + S(70.0f), cy - S(11.0f), 0.88f, Faded(COL_TEXT, ra), c.name, 0, 0.0f, true);
+            // The line under the name stops short of the status.
+            const float statusW = c.status != NULL ? TextWidth(c.status, 0.74f, true) + S(20.0f) : 0.0f;
+            TextMid(x + S(70.0f), cy + S(13.0f), 0.64f, Faded(COL_TEXT2, ra), c.what, ATGFONT_TRUNCATED,
+                    right - statusW - (x + S(70.0f)));
             if (c.status != NULL)
             {
                 const D3DCOLOR col = c.mark == UI_SETUP_MARK_OK     ? COL_GREEN_TEXT
@@ -23336,10 +23340,106 @@ static void SetupCheck(const SetupPaint &P, const UiSetupView &v)
             }
         }
     }
+    return y + v.checkCount * (rowH + gap) - gap;
+}
+
+static void SetupCheck(const SetupPaint &P, const UiSetupView &v)
+{
+    SetupHeading(P, v);
+    SetupCheckRows(P, v, P.x, P.top + S(92.0f), P.w, S(72.0f), v.focus, 2);
     SetupButtons(P, v, P.x, P.bottom - S(48.0f), v.focus - v.checkCount, 2 + v.checkCount);
 }
 
+// ---- Import -------------------------------------------------------------------
+
+static void SetupCoversPanel(const SetupPaint &P, const UiSetupView &v, float px, float y, float w, int k);
+
+// Aurora's kinds down the left, each with how many and then how many came
+// over; the covers panel on the right; while it runs, a bar under the kinds
+// with what it's on. Only the buttons take focus.
+static void SetupImport(const SetupPaint &P, const UiSetupView &v)
+{
+    SetupHeading(P, v);
+    const float y = P.top + S(92.0f);
+    const float coversW = P.w * 0.44f, gap = S(28.0f);
+    const float lw = P.w - coversW - gap;
+    const float end = SetupCheckRows(P, v, P.x, y, lw, S(58.0f), -1, 2);
+    if (v.importLine != NULL)
+    {
+        float dy;
+        const float a = SetupRise(P, 2 + v.checkCount, &dy);
+        const float by = end + S(22.0f) + dy;
+        if (!P.text)
+        {
+            if (v.importProgress >= 0.0f)
+            {
+                FillRound(P.x, by, lw, S(4.0f), S(2.0f), Faded(COL_TRACK, a));
+                if (v.importProgress > 0.0f)
+                    FillRound(P.x, by, lw * Clamp01(v.importProgress), S(4.0f), S(2.0f), Faded(COL_GREEN_HI, a));
+            }
+            else if (v.importRunning)
+                SetupSpinner(P.x + S(8.0f), by + S(2.0f), S(7.0f), a);
+        }
+        else
+        {
+            const float tx = v.importProgress < 0.0f && v.importRunning ? P.x + S(26.0f) : P.x;
+            TextMid(tx, by + (v.importProgress >= 0.0f ? S(22.0f) : S(2.0f)), 0.66f, Faded(COL_TEXT2, a),
+                    v.importLine, ATGFONT_TRUNCATED, P.x + lw - tx);
+        }
+    }
+    SetupCoversPanel(P, v, P.x + lw + gap, y, coversW, 3);
+    SetupButtons(P, v, P.x, P.bottom - S(48.0f), v.focus, 3 + v.checkCount);
+}
+
 // ---- Storage ------------------------------------------------------------------
+
+// The covers panel: Storage's, as they come, and Import's, as they're
+// brought over. x, y its top left, w wide; k its part in the rise.
+static void SetupCoversPanel(const SetupPaint &P, const UiSetupView &v, float px, float y, float w, int k)
+{
+    float dy;
+    const float a = SetupRise(P, k, &dy);
+    {
+        const float py = y + dy, pad = S(18.0f);
+        const int cols = 8, rows = 3;
+        const float tg = S(8.0f);
+        const float tile = (w - pad * 2.0f - tg * (cols - 1)) / cols;
+        const float gridY = py + S(46.0f);
+        const float barY = gridY + rows * (tile + tg) + S(6.0f);
+        const float ph = barY - py + S(48.0f);
+        if (!P.text)
+        {
+            FillRound(px, py, w, ph, g_M.radius, Faded(COL_SURFACE, a));
+            for (int i = 0; i < cols * rows; ++i)
+            {
+                const float tx = px + pad + (i % cols) * (tile + tg), ty = gridY + (i / cols) * (tile + tg);
+                D3DTexture *t = i < v.coverCount ? BoxArtFor(v.coverIds[i]) : NULL;
+                FillRound(tx, ty, tile, tile, R(4.0f), Faded(COL_SURFACE_HI, a));
+                if (t != NULL)
+                {
+                    const D3DCOLOR tint = Faded(0xFFFFFFFF, ArtFade(t) * a);
+                    TextureRound(t, tx, ty, tile, tile, R(4.0f), 0.0f, 0.0f, 1.0f, 1.0f, tint, tint);
+                }
+            }
+            FillRound(px + pad, barY, w - pad * 2.0f, S(4.0f), S(2.0f), Faded(COL_TRACK, a));
+            if (v.coversProgress > 0.0f)
+                FillRound(px + pad, barY, (w - pad * 2.0f) * Clamp01(v.coversProgress), S(4.0f), S(2.0f),
+                          Faded(COL_GREEN_HI, a));
+        }
+        else
+        {
+            TextMid(px + pad, py + S(24.0f), 0.85f, Faded(COL_TEXT, a), v.coversHeading, 0, 0.0f, true);
+            if (v.coversCount != NULL)
+            {
+                const float cw = TextWidth(v.coversCount, 0.7f);
+                TextMid(px + w - pad - cw, py + S(24.0f), 0.7f, Faded(COL_TEXT2, a), v.coversCount);
+            }
+            if (v.coversFoot != NULL)
+                TextWrapped(px + pad, barY + S(14.0f), 0.6f, Faded(COL_TEXT2, a), v.coversFoot, w - pad * 2.0f,
+                            LineHeight(0.6f) * 1.15f, 2);
+        }
+    }
+}
 
 static void SetupStorage(const SetupPaint &P, const UiSetupView &v, DWORD now)
 {
@@ -23428,47 +23528,7 @@ static void SetupStorage(const SetupPaint &P, const UiSetupView &v, DWORD now)
     }
 
     // The covers, as they come.
-    a = SetupRise(P, 3, &dy);
-    {
-        const float px = P.x + lw + gap, py = y + dy, pad = S(18.0f);
-        const int cols = 8, rows = 3;
-        const float tg = S(8.0f);
-        const float tile = (coversW - pad * 2.0f - tg * (cols - 1)) / cols;
-        const float gridY = py + S(46.0f);
-        const float barY = gridY + rows * (tile + tg) + S(6.0f);
-        const float ph = barY - py + S(48.0f);
-        if (!P.text)
-        {
-            FillRound(px, py, coversW, ph, g_M.radius, Faded(COL_SURFACE, a));
-            for (int i = 0; i < cols * rows; ++i)
-            {
-                const float tx = px + pad + (i % cols) * (tile + tg), ty = gridY + (i / cols) * (tile + tg);
-                D3DTexture *t = i < v.coverCount ? BoxArtFor(v.coverIds[i]) : NULL;
-                FillRound(tx, ty, tile, tile, R(4.0f), Faded(COL_SURFACE_HI, a));
-                if (t != NULL)
-                {
-                    const D3DCOLOR tint = Faded(0xFFFFFFFF, ArtFade(t) * a);
-                    TextureRound(t, tx, ty, tile, tile, R(4.0f), 0.0f, 0.0f, 1.0f, 1.0f, tint, tint);
-                }
-            }
-            FillRound(px + pad, barY, coversW - pad * 2.0f, S(4.0f), S(2.0f), Faded(COL_TRACK, a));
-            if (v.coversProgress > 0.0f)
-                FillRound(px + pad, barY, (coversW - pad * 2.0f) * Clamp01(v.coversProgress), S(4.0f), S(2.0f),
-                          Faded(COL_GREEN_HI, a));
-        }
-        else
-        {
-            TextMid(px + pad, py + S(24.0f), 0.85f, Faded(COL_TEXT, a), v.coversHeading, 0, 0.0f, true);
-            if (v.coversCount != NULL)
-            {
-                const float cw = TextWidth(v.coversCount, 0.7f);
-                TextMid(px + coversW - pad - cw, py + S(24.0f), 0.7f, Faded(COL_TEXT2, a), v.coversCount);
-            }
-            if (v.coversFoot != NULL)
-                TextWrapped(px + pad, barY + S(14.0f), 0.6f, Faded(COL_TEXT2, a), v.coversFoot, coversW - pad * 2.0f,
-                            LineHeight(0.6f) * 1.15f, 2);
-        }
-    }
+    SetupCoversPanel(P, v, P.x + lw + gap, y, coversW, 3);
     SetupButtons(P, v, P.x, P.bottom - S(48.0f), v.focus - v.rowCount, 7);
 }
 
@@ -23685,6 +23745,7 @@ static void SetupStepPass(const SetupPaint &P, const UiSetupView &v, DWORD now)
     case UI_SETUP_USE:      SetupUse(P, v); break;
     case UI_SETUP_SETTINGS: SetupSettings(P, v); break;
     case UI_SETUP_NETWORK:  SetupNetwork(P, v); break;
+    case UI_SETUP_IMPORT:   SetupImport(P, v); break;
     case UI_SETUP_STORAGE:  SetupStorage(P, v, now); break;
     case UI_SETUP_SIGN_IN:  SetupSignIn(P, v); break;
     case UI_SETUP_CHECK:    SetupCheck(P, v); break;

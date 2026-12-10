@@ -32,7 +32,7 @@ A home screen you can make your own, a store of thousands of Xbox 360 and Origin
 
 1. Download `Omni360.xex` from the [latest release](https://github.com/JustGillin/omni360/releases).
 2. Copy `Omni360.xex` into a folder of its own on the console, and launch it.
-3. Follow first setup. It asks whether Omni360 is your dashboard or an app, checks your network, finds your games on every drive - with a button to bring over Aurora's covers, favourites, recent games, folders and title updates if Aurora is there - then asks you to sign in to Internet Archive: scan the QR code with your phone and sign in there, or type your email and password with the controller. You can also skip signing in and do it later, from the Store or Settings. Last, if Original Xbox or indie games are missing something they need to start, it offers to fix it.
+3. Follow first setup. It asks whether Omni360 is your dashboard or an app, checks your network, offers to bring over Aurora's covers, favourites, recent games, folders and title updates if Aurora is there, finds your games on every drive, then asks you to sign in to Internet Archive: scan the QR code with your phone and sign in there, or type your email and password with the controller. You can also skip signing in and do it later, from the Store or Settings. Last, if Original Xbox or indie games are missing something they need to start, it offers to fix it.
 
    <img src="docs/screenshots/ia-sign-in.png" width="640" alt="Signing in to Internet Archive: a QR code to scan with your phone, or Sign in with the controller">
 
@@ -66,7 +66,7 @@ Omni360 is a dashboard, a store and a library in one app on the console. Launch 
 - **Themes, and a Theme Store.** Save your look as a theme, download themes other people made from the Store, or share your own from the console with a QR code.
 - **Achievements** on every game's page: what you've unlocked and your gamerscore for it, and a look at a game's achievements before you've played it.
 - **Your whole library in one place**, read straight off the hard drive and sorted into Games, Apps, Homebrew and Emulators - point it at as many folders as you like.
-- **Bring your Aurora library over**: its covers, favourites, recent games, folders and the title updates turned on in it, from first setup's Storage step or later with **Settings → Library → Aurora library → Import**. Aurora itself isn't changed.
+- **Bring your Aurora library over**: its covers, favourites, recent games, folders and the title updates turned on in it, from first setup's Import step or later with **Settings → Library → Aurora library → Import**. Aurora itself isn't changed.
 - **Homebrew in the Store**: the ConsoleMods repo's apps, games and emulators, and featured apps from their creators - [XenonNow](https://github.com/PrincessGhostface/XenonNow) for GeForce NOW and [Tube360](https://github.com/revive360/tube360) for YouTube - always at their latest version. If you like them, give them a star on GitHub.
 - **A full store** with featured games, collections, genres, series and search, filtered by region, language or rating. Every game gets a proper page with its description, ratings, screenshots and artwork.
 - **Background downloads.** Everything downloads and installs while you keep browsing, with a popup when one that waited its turn starts, and when each job finishes or fails. Nothing downloads without you choosing it.
