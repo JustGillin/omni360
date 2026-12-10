@@ -5669,6 +5669,8 @@ enum LibraryFilter
     LIBRARY_FILTER_COUNT
 };
 static int g_filterOrder[MAX_INSTALLED_GAMES]; // the chosen kind's games, as library indexes
+static int g_visibleOrder[MAX_INSTALLED_GAMES]; // all games except those the user hid
+static int g_visibleShown = 0;
 
 // Games' search (BACK on the grid): what was typed, and the games showing
 // whose names hold it - out of the favourites or the chosen kind, when one is.
@@ -5696,7 +5698,7 @@ static LibraryFilter FilterOfGame(const InstalledGame &game)
     default:         return LIBRARY_FILTER_360;
     }
 }
-static int g_marksVersion = 0; // up with every favourite or rename made here
+static int g_marksVersion = 0; // up with every favourite, rename or hide made here
 
 // The media ID of the title's installed copy - which release it is, for
 // XboxUnity to match updates by. 0 when it isn't installed or can't be read.
@@ -5724,11 +5726,15 @@ static void RefreshGameMarks(const Library &lib)
     builtCount = lib.count;
     builtGames = lib.games;
 
+    g_visibleShown = 0;
     g_favouriteShown = 0;
     for (int i = 0; i < lib.count && i < MAX_INSTALLED_GAMES; ++i)
     {
         g_shownNames[i] = RenamedTo(lib.games[i].titleId, lib.games[i].displayName);
-        if (IsFavourite(lib.games[i].titleId, lib.games[i].displayName))
+        if (!IsHidden(lib.games[i].titleId, lib.games[i].displayName))
+            g_visibleOrder[g_visibleShown++] = i;
+        if (!IsHidden(lib.games[i].titleId, lib.games[i].displayName) &&
+            IsFavourite(lib.games[i].titleId, lib.games[i].displayName))
             g_favouriteOrder[g_favouriteShown++] = i;
     }
 }
@@ -6310,6 +6316,7 @@ enum SettingsRow
     SETTINGS_ROW_ADD_FOLDER,   // another library folder, typed
     SETTINGS_ROW_SCAN_NOW,     // every folder read again
     SETTINGS_ROW_AURORA_IMPORT, // Aurora's covers, favourites, recents and folders (#68)
+    SETTINGS_ROW_HIDDEN_GAMES,  // games hidden from the library
     SETTINGS_ROW_ADDONS_DRIVE, // which drive's Content folder arcade games, DLC and updates go to
     SETTINGS_ROW_GAMES_ASK,    // Ask each time: Store downloads and disc installs ask which games folder (#50)
     SETTINGS_ROW_ADDONS_FOLLOW, // Keep with game: a game's DLC and updates go to its drive (#50)
@@ -14710,6 +14717,9 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_AURORA_IMPORT_ROW));
         AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_AURORA_IMPORT), SETTINGS_ROW_AURORA_IMPORT,
                            Tr(STR_AURORA_IMPORT_HELP));
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_HIDDEN_GAMES));
+        AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_HIDDEN_GAMES), SETTINGS_ROW_HIDDEN_GAMES,
+                           Tr(STR_HIDDEN_GAMES_HELP));
 
         ScanProgressSnapshot progress;
         ScanProgressGet(&progress);
@@ -15499,6 +15509,39 @@ static void RunWallpaperPicker()
 static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, bool canLeave);
 static bool RunAuroraImport(Library &lib, char *gamesPath, bool replace);
 
+static void ShowHiddenGames(Library &lib)
+{
+    static int indexes[MAX_INSTALLED_GAMES];
+    static const char *labels[MAX_INSTALLED_GAMES];
+    int count = 0;
+    for (int i = 0; i < lib.count && count < MAX_INSTALLED_GAMES; ++i)
+    {
+        if (!IsHidden(lib.games[i].titleId, lib.games[i].displayName))
+            continue;
+        indexes[count] = i;
+        labels[count++] = ShownName(lib.games[i]);
+    }
+    if (count == 0)
+    {
+        ShowMessageUI(Tr(STR_HIDDEN_GAMES), Tr(STR_NO_HIDDEN_GAMES), NULL);
+        ResyncUiInput();
+        return;
+    }
+    const int picked = ShowAlertListUI(Tr(STR_HIDDEN_GAMES), Tr(STR_HIDDEN_GAMES_HELP),
+                                       labels, NULL, count, 0, NULL);
+    if (picked < 0)
+        return;
+    const InstalledGame &game = lib.games[indexes[picked]];
+    if (SetHidden(game.titleId, game.displayName, false))
+    {
+        ++g_marksVersion;
+        RefreshGameMarks(lib);
+        ShowShellToast(Tr(STR_HIDDEN_GAME_RESTORED), ShownName(game), UI_TOAST_SUCCESS);
+    }
+    else
+        ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
+}
+
 static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, char *gamesPath, size_t gamesPathSize)
 {
     SettingsOutcome outcome = {false, false};
@@ -15512,6 +15555,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
             ChangeKindInstallFolder((FolderKind)arg, gamesPath, outcome);
         break;
     case SETTINGS_ROW_AURORA_IMPORT: RunAuroraImport(lib, gamesPath, false); break;
+    case SETTINGS_ROW_HIDDEN_GAMES:  ShowHiddenGames(lib); break;
     case SETTINGS_ROW_SCAN_NOW:
         // Every folder read again, behind the page.
         outcome.rescanShelves = true;
@@ -23574,6 +23618,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     enum
     {
         OPTION_FAVOURITE,
+        OPTION_HIDE,
         OPTION_RENAME,
         OPTION_ORIGINAL_NAME,
         OPTION_CHANGE_COVER,
@@ -23586,11 +23631,13 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         OPTION_GET_TRAINER,
         OPTION_MANAGE
     };
-    const char *labels[12];
-    int options[12];
+    const char *labels[13];
+    int options[13];
     int count = 0;
     labels[count] = Tr(favourite ? STR_REMOVE_FROM_FAVOURITES : STR_ADD_TO_FAVOURITES);
     options[count++] = OPTION_FAVOURITE;
+    labels[count] = Tr(STR_HIDE_GAME);
+    options[count++] = OPTION_HIDE;
     labels[count] = Tr(STR_RENAME);
     options[count++] = OPTION_RENAME;
     if (renamed)
@@ -23662,16 +23709,17 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     // it, and came out darker.
     HoldDialogBackdrop();
     // The trainer's row says when it's set to start, as the game's page does.
-    const char *notes[12] = { NULL };
+    const char *notes[13] = { NULL };
     for (int i = 0; i < count; ++i)
         if (options[i] == OPTION_TRAINER && TrainerOnFor(lib, titleId))
             notes[i] = Tr(STR_TRAINER_CHEAT_ON);
-    int icons[12];
+    int icons[13];
     for (int i = 0; i < count; ++i)
     {
         switch (options[i])
         {
         case OPTION_FAVOURITE:         icons[i] = UI_ICON_STAR; break;
+        case OPTION_HIDE:              icons[i] = UI_ICON_NONE; break;
         case OPTION_RENAME:            icons[i] = UI_ICON_PENCIL; break;
         case OPTION_ORIGINAL_NAME:     icons[i] = UI_ICON_UNDO; break;
         case OPTION_CHANGE_COVER:      icons[i] = UI_ICON_COVER; break;
@@ -23729,6 +23777,17 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         else
             ShowShellToast(Tr(favourite ? STR_REMOVED_FROM_FAVOURITES : STR_ADDED_TO_FAVOURITES), shown,
                            UI_TOAST_SUCCESS);
+        break;
+    }
+    case OPTION_HIDE:
+    {
+        const bool saved = SetHidden(titleId, name, true);
+        g_marksVersion++;
+        RefreshGameMarks(lib);
+        if (!saved)
+            ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
+        else
+            ShowShellToast(Tr(STR_HIDDEN_GAME_HIDDEN), shown, UI_TOAST_SUCCESS);
         break;
     }
     case OPTION_RENAME:
@@ -23791,8 +23850,8 @@ static const int *LibraryOrder(const Shell &shell, int *count)
         *count = g_filterShown;
         return g_filterOrder;
     }
-    *count = 0;
-    return NULL;
+    *count = g_visibleShown;
+    return g_visibleOrder;
 }
 
 // The disc's tile leads All, and nothing else - Favourites, or a kind.
@@ -23827,6 +23886,8 @@ static void UpdateLibraryFilters(Shell &shell, const Library &lib)
     g_filterShown = 0;
     for (int i = 0; i < lib.count; ++i)
     {
+        if (IsHidden(lib.games[i].titleId, lib.games[i].displayName))
+            continue;
         const int kind = FilterOfGame(lib.games[i]);
         perKind[kind]++;
         if (kind == shell.libraryFilter)
@@ -23840,8 +23901,8 @@ static void UpdateLibraryFilters(Shell &shell, const Library &lib)
     {
         char want[64];
         NameKey(g_libraryQuery, want, sizeof(want));
-        const int *base = NULL;
-        int baseCount = lib.count;
+        int baseCount = g_visibleShown;
+        const int *base = g_visibleOrder;
         if (shell.libraryFavourites)
         {
             base = g_favouriteOrder;

@@ -148,6 +148,8 @@ Going the other way, Omni360 brings Aurora's library over from the **Aurora libr
 - **Recent games**, only if Omni360's own list is still empty.
 - **Folders** from Aurora's scan paths, as Games, Homebrew or Emulators folders. Content folders and `Development` are left out.
 
+From **Settings → Library**, **Hidden games** restores one game at a time. On a game in the library, press **Y → Hide game**; hiding only removes it from Omni360's list and does not delete it from the drive.
+
 It only reads Aurora's files; Aurora works as before. FSD's library isn't read.
 
 ## 6. Run it

@@ -67,6 +67,7 @@ Omni360 is a dashboard, a store and a library in one app on the console. Launch 
 - **Achievements** on every game's page: what you've unlocked and your gamerscore for it, and a look at a game's achievements before you've played it.
 - **Your whole library in one place**, read straight off the hard drive and sorted into Games, Apps, Homebrew and Emulators - point it at as many folders as you like.
 - **Bring your Aurora library over**: its covers, favourites, recent games and folders, from first setup's Storage step or later with **Settings → Library → Aurora library → Import**. Aurora itself isn't changed.
+- **Hide games without deleting them**: use **Y → Hide game** and restore individual games from **Settings → Library → Hidden games**.
 - **Homebrew in the Store**: the ConsoleMods repo's apps, games and emulators, and featured apps from their creators - [XenonNow](https://github.com/PrincessGhostface/XenonNow) for GeForce NOW and [Tube360](https://github.com/revive360/tube360) for YouTube - always at their latest version. If you like them, give them a star on GitHub.
 - **A full store** with featured games, collections, genres, series and search, filtered by region, language or rating. Every game gets a proper page with its description, ratings, screenshots and artwork.
 - **Background downloads.** Everything downloads and installs while you keep browsing, with a popup when one that waited its turn starts, and when each job finishes or fails. Nothing downloads without you choosing it.

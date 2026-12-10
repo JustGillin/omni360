@@ -19,7 +19,8 @@ enum MarkKind
 {
     MARK_FAVOURITE,
     MARK_RENAME,
-    MARK_LAUNCH_FILE // name: the game's folder; shown: the file it starts from
+    MARK_LAUNCH_FILE, // name: the game's folder; shown: the file it starts from
+    MARK_HIDDEN
 };
 
 struct GameMark
@@ -89,6 +90,8 @@ void LoadGameMarks()
             mark.kind = MARK_RENAME;
         else if (strcmp(fields[0], "exe") == 0 && n >= 4 && fields[3][0] != '\0')
             mark.kind = MARK_LAUNCH_FILE;
+        else if (strcmp(fields[0], "hidden") == 0)
+            mark.kind = MARK_HIDDEN;
         else
             continue;
         mark.titleId = strtoul(fields[1], NULL, 16);
@@ -117,6 +120,8 @@ static bool SaveGameMarks()
         const GameMark &mark = g_marks[i];
         if (mark.kind == MARK_FAVOURITE)
             ok = fprintf(f, "fav\t%08lX\t%s\n", mark.titleId, mark.name) > 0;
+        else if (mark.kind == MARK_HIDDEN)
+            ok = fprintf(f, "hidden\t%08lX\t%s\n", mark.titleId, mark.name) > 0;
         else
             ok = fprintf(f, "%s\t%08lX\t%s\t%s\n", mark.kind == MARK_RENAME ? "name" : "exe", mark.titleId,
                          mark.name, mark.shown) > 0;
@@ -159,6 +164,31 @@ int FavouriteCount()
             count++;
     }
     return count;
+}
+
+bool IsHidden(unsigned long titleId, const char *name)
+{
+    return FindMark(MARK_HIDDEN, titleId, name) >= 0;
+}
+
+bool SetHidden(unsigned long titleId, const char *name, bool hidden)
+{
+    const int at = FindMark(MARK_HIDDEN, titleId, name);
+    if (hidden == (at >= 0))
+        return true;
+    if (hidden)
+    {
+        if (g_markCount >= GAME_MARKS_MAX)
+            return false;
+        GameMark &mark = g_marks[g_markCount++];
+        mark.kind = MARK_HIDDEN;
+        mark.titleId = titleId;
+        CopyName(mark.name, name);
+        mark.shown[0] = '\0';
+    }
+    else
+        RemoveMark(at);
+    return SaveGameMarks();
 }
 
 bool SetFavourite(unsigned long titleId, const char *name, bool favourite)

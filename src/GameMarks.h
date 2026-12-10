@@ -2,7 +2,7 @@
 #define GAME_MARKS_H
 
 // ---------------------------------------------------------------------------
-// Favourites and renamed games
+// Favourites, renamed games and hidden games
 // ---------------------------------------------------------------------------
 //
 // What the user has said about their own games, kept in game:\GameMarks.txt
@@ -11,6 +11,7 @@
 //   fav    4D5307E6  Halo 3
 //   name   4D5307E6  Halo 3  Halo 3 (Campaign disc)
 //   exe    55530837  Hdd1:\Games\Watch_Dogs  game.xex
+//   hidden 4D5307E6  Halo 3
 //
 // Fields are separated by tabs. A game is known by its title ID and the
 // name its package gives it, not the title ID alone: one title ID can be two
@@ -31,6 +32,9 @@ bool IsFavourite(unsigned long titleId, const char *name);
 // Omni360 closes.
 bool SetFavourite(unsigned long titleId, const char *name, bool favourite);
 int FavouriteCount();
+
+bool IsHidden(unsigned long titleId, const char *name);
+bool SetHidden(unsigned long titleId, const char *name, bool hidden);
 
 // The name the user gave the game, or NULL for none.
 const char *RenamedTo(unsigned long titleId, const char *name);
