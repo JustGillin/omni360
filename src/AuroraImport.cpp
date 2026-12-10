@@ -174,9 +174,11 @@ static bool ScanPathRowFn(void *ctx, const SqlValue *v, int n, long long rowid)
     AuroraScanPath &p = c->data->paths[c->data->pathCount++];
     Join(p.path, sizeof(p.path), mount, path);
     p.depth = (int)v[3].i;
-    p.kind = _stricmp(script, "Emulators") == 0  ? AURORA_PATH_EMULATORS
-             : _stricmp(script, "Homebrew") == 0 ? AURORA_PATH_HOMEBREW
-                                                 : AURORA_PATH_GAMES;
+    // The scan's script says what the folder holds; "" is games.
+    p.kind = _stricmp(script, "Emulators") == 0      ? AURORA_PATH_EMULATORS
+             : _stricmp(script, "Homebrew") == 0     ? AURORA_PATH_HOMEBREW
+             : _stricmp(script, "Applications") == 0 ? AURORA_PATH_APPS
+                                                     : AURORA_PATH_GAMES;
     return true;
 }
 

@@ -61,7 +61,8 @@ enum AuroraPathKind
 {
     AURORA_PATH_GAMES,
     AURORA_PATH_HOMEBREW,
-    AURORA_PATH_EMULATORS
+    AURORA_PATH_EMULATORS,
+    AURORA_PATH_APPS // Aurora's "Applications"
 };
 
 struct AuroraScanPath

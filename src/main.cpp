@@ -28383,6 +28383,7 @@ static int AuroraAddFolders(const AuroraData &d, const char *gamesPath, bool wri
             continue;
         const FolderKind kind = p.kind == AURORA_PATH_EMULATORS ? FOLDER_EMULATORS
                                 : p.kind == AURORA_PATH_HOMEBREW ? FOLDER_HOMEBREW
+                                : p.kind == AURORA_PATH_APPS     ? FOLDER_APPS
                                                                  : FOLDER_GAMES;
         if (GetFileAttributesA(p.path) == (DWORD)-1 || FolderScannedFor(p.path, kind))
             continue;
@@ -28406,6 +28407,23 @@ static int AuroraAddFolders(const AuroraData &d, const char *gamesPath, bool wri
         }
     }
     return folders;
+}
+
+// Aurora's folders as the import counts them: all that are there, whether
+// Omni360 reads them already or not - "None" beside a library Aurora found
+// reads as nothing coming over. A Development folder stays out: Omni360
+// never reads that.
+static int AuroraFolderTotal(const AuroraData &d)
+{
+    int total = 0;
+    for (int i = 0; i < d.pathCount; ++i)
+    {
+        const char *name = strrchr(d.paths[i].path, '\\');
+        if ((name == NULL || _stricmp(name, "\\Development") != 0) &&
+            GetFileAttributesA(d.paths[i].path) != (DWORD)-1)
+            ++total;
+    }
+    return total;
 }
 
 // One library game's cover (where Omni360 has none, or always when replace)
@@ -28639,8 +28657,8 @@ static void AuroraImportFrom(const AuroraData &d, Library &lib, char *gamesPath,
 }
 
 // What the import would bring over, for first setup's Import step: the
-// counts, the folders' and updates' names, and the games whose covers would
-// come (up to max, for the covers panel).
+// counts, and the games whose covers would come (up to max, for the covers
+// panel).
 struct AuroraPreview
 {
     AuroraCounts c;
@@ -28649,7 +28667,7 @@ struct AuroraPreview
     // already (Aurora puts them there at its start) and need nothing, but
     // the row counts them all: "1" beside six turned on reads as missing.
     int updatesTotal;
-    char folders[192];
+    int foldersTotal; // likewise every folder of Aurora's (AuroraFolderTotal)
     unsigned long coverIds[UI_SETUP_MAX_COVERS];
     int coverCount;
 };
@@ -28679,16 +28697,9 @@ static void PreviewAurora(const AuroraData &d, const Library &lib, const char *g
         static int order[MAX_RECENTS];
         p.c.recents = AuroraRecentOrder(d, lib, order);
     }
-    static char added[8][64];
-    int addedCount = 0;
     bool library = false, shelves = false;
-    p.c.folders = AuroraAddFolders(d, gamesPath, false, &library, &shelves, added, &addedCount, 8);
-    for (int i = 0; i < addedCount; ++i)
-    {
-        const size_t len = strlen(p.folders);
-        _snprintf(p.folders + len, sizeof(p.folders) - len, "%s%s", i > 0 ? ", " : "", added[i]);
-        p.folders[sizeof(p.folders) - 1] = '\0';
-    }
+    p.c.folders = AuroraAddFolders(d, gamesPath, false, &library, &shelves, NULL, NULL, 0);
+    p.foldersTotal = AuroraFolderTotal(d);
     p.c.updates = AuroraImportUpdates(d, false, NULL, 0);
     p.updatesTotal = d.updateCount;
     dprintf("[aurora] would bring over %d covers, %d favourites, %d recents, %d folders, %d updates\n", p.c.covers,
@@ -28725,18 +28736,22 @@ static bool RunAuroraImport(Library &lib, char *gamesPath, bool replace)
         return false;
     }
     dprintf("[aurora] %d games, %d folders, %d updates on\n", d.count, d.pathCount, d.updateCount);
-    // Title updates are all of Aurora's turned on, as first setup counts
+    // Folders and title updates are all of Aurora's, as first setup counts
     // them, less any that should have come over and didn't.
+    bool library = false, shelves = false;
+    const int foldersWanted = AuroraAddFolders(d, gamesPath, false, &library, &shelves, NULL, NULL, 0);
     const int updatesWanted = AuroraImportUpdates(d, false, NULL, 0);
     AuroraCounts c;
     AuroraImportFrom(d, lib, gamesPath, replace, c);
+    const int foldersShown =
+        AuroraFolderTotal(d) - (foldersWanted > c.folders ? foldersWanted - c.folders : 0);
     const int updatesShown = d.updateCount - (updatesWanted > c.updates ? updatesWanted - c.updates : 0);
     FreeAurora(&d);
     EndProgressDialog();
 
     char text[256], more[96];
     TrFormat(text, sizeof(text), STR_AURORA_IMPORTED_TEXT, TrNum(c.covers), TrNum(c.favourites), TrNum(c.recents),
-             TrNum(c.folders));
+             TrNum(foldersShown));
     TrFormat(more, sizeof(more), STR_AURORA_IMPORTED_UPDATES, TrNum(updatesShown));
     strncat(text, " ", sizeof(text) - strlen(text) - 1);
     strncat(text, more, sizeof(text) - strlen(text) - 1);
@@ -28887,14 +28902,15 @@ static void BuildSetupImport(UiSetupView &v, const SetupState &st)
         Tr(STR_SETUP_IMPORT_COVERS_WHAT),
         Tr(STR_SETUP_IMPORT_FAVOURITES_WHAT),
         Tr(p.haveRecents ? STR_SETUP_IMPORT_RECENTS_HAVE : STR_SETUP_IMPORT_RECENTS_WHAT),
-        p.c.folders > 0 ? p.folders : Tr(STR_SETUP_IMPORT_FOLDERS_NONE),
+        Tr(p.foldersTotal > 0 ? STR_SETUP_IMPORT_FOLDERS_WHAT : STR_SETUP_IMPORT_FOLDERS_NONE),
         Tr(p.updatesTotal > 0 ? STR_SETUP_IMPORT_UPDATES_WHAT : STR_SETUP_IMPORT_UPDATES_NONE),
     };
-    const int want[5] = { p.c.covers, p.c.favourites, p.c.recents, p.c.folders, p.updatesTotal };
+    const int want[5] = { p.c.covers, p.c.favourites, p.c.recents, p.foldersTotal, p.updatesTotal };
     const AuroraCounts &g = g_setupImport.got;
-    // Updates: all of them, less any that should have come over and didn't.
+    // Folders and updates: all of them, less any that should have come over and didn't.
+    const int foldersGot = p.foldersTotal - (p.c.folders > g.folders ? p.c.folders - g.folders : 0);
     const int updatesGot = p.updatesTotal - (p.c.updates > g.updates ? p.c.updates - g.updates : 0);
-    const int got[5] = { g.covers, g.favourites, g.recents, g.folders, updatesGot };
+    const int got[5] = { g.covers, g.favourites, g.recents, foldersGot, updatesGot };
     const int stageOf[5] = { AURORA_STAGE_COVERS, AURORA_STAGE_COVERS, AURORA_STAGE_RECENTS, AURORA_STAGE_FOLDERS,
                              AURORA_STAGE_UPDATES };
     v.checkCount = 5;
