@@ -1917,7 +1917,7 @@ STR(SETUP_IMPORT_FOLDERS,      "Folders")
 STR(SETUP_IMPORT_FOLDERS_NONE, "Aurora's folders are being read already")
 STR(SETUP_IMPORT_UPDATES,      "Title updates")
 STR(SETUP_IMPORT_UPDATES_NONE, "None turned on in Aurora")
-STR(SETUP_IMPORT_UPDATES_ON,   "Turned on here already")
+STR(SETUP_IMPORT_UPDATES_WHAT, "The ones turned on in Aurora")
 STR(SETUP_IMPORT_NONE,         "None")
 
 // ---- Edit Home ---------------------------------------------------------------

@@ -28645,9 +28645,11 @@ struct AuroraPreview
 {
     AuroraCounts c;
     bool haveRecents; // Omni360's list isn't empty, so Aurora's stay out
-    int updatesOnAlready;
+    // Every update turned on in Aurora, the row's number. Most are in place
+    // already (Aurora puts them there at its start) and need nothing, but
+    // the row counts them all: "1" beside six turned on reads as missing.
+    int updatesTotal;
     char folders[192];
-    char updates[192];
     unsigned long coverIds[UI_SETUP_MAX_COVERS];
     int coverCount;
 };
@@ -28687,8 +28689,8 @@ static void PreviewAurora(const AuroraData &d, const Library &lib, const char *g
         _snprintf(p.folders + len, sizeof(p.folders) - len, "%s%s", i > 0 ? ", " : "", added[i]);
         p.folders[sizeof(p.folders) - 1] = '\0';
     }
-    p.c.updates = AuroraImportUpdates(d, false, p.updates, sizeof(p.updates));
-    p.updatesOnAlready = d.updateCount - p.c.updates;
+    p.c.updates = AuroraImportUpdates(d, false, NULL, 0);
+    p.updatesTotal = d.updateCount;
     dprintf("[aurora] would bring over %d covers, %d favourites, %d recents, %d folders, %d updates\n", p.c.covers,
             p.c.favourites, p.c.recents, p.c.folders, p.c.updates);
 }
@@ -28723,15 +28725,19 @@ static bool RunAuroraImport(Library &lib, char *gamesPath, bool replace)
         return false;
     }
     dprintf("[aurora] %d games, %d folders, %d updates on\n", d.count, d.pathCount, d.updateCount);
+    // Title updates are all of Aurora's turned on, as first setup counts
+    // them, less any that should have come over and didn't.
+    const int updatesWanted = AuroraImportUpdates(d, false, NULL, 0);
     AuroraCounts c;
     AuroraImportFrom(d, lib, gamesPath, replace, c);
+    const int updatesShown = d.updateCount - (updatesWanted > c.updates ? updatesWanted - c.updates : 0);
     FreeAurora(&d);
     EndProgressDialog();
 
     char text[256], more[96];
     TrFormat(text, sizeof(text), STR_AURORA_IMPORTED_TEXT, TrNum(c.covers), TrNum(c.favourites), TrNum(c.recents),
              TrNum(c.folders));
-    TrFormat(more, sizeof(more), STR_AURORA_IMPORTED_UPDATES, TrNum(c.updates));
+    TrFormat(more, sizeof(more), STR_AURORA_IMPORTED_UPDATES, TrNum(updatesShown));
     strncat(text, " ", sizeof(text) - strlen(text) - 1);
     strncat(text, more, sizeof(text) - strlen(text) - 1);
     ShowAlertUI(Tr(STR_AURORA_IMPORTED), text, replace ? NULL : Tr(STR_AURORA_IMPORTED_NOTE), Tr(STR_BUTTON_OK), NULL);
@@ -28882,13 +28888,13 @@ static void BuildSetupImport(UiSetupView &v, const SetupState &st)
         Tr(STR_SETUP_IMPORT_FAVOURITES_WHAT),
         Tr(p.haveRecents ? STR_SETUP_IMPORT_RECENTS_HAVE : STR_SETUP_IMPORT_RECENTS_WHAT),
         p.c.folders > 0 ? p.folders : Tr(STR_SETUP_IMPORT_FOLDERS_NONE),
-        p.c.updates > 0           ? p.updates
-        : p.updatesOnAlready > 0 ? Tr(STR_SETUP_IMPORT_UPDATES_ON)
-                                 : Tr(STR_SETUP_IMPORT_UPDATES_NONE),
+        Tr(p.updatesTotal > 0 ? STR_SETUP_IMPORT_UPDATES_WHAT : STR_SETUP_IMPORT_UPDATES_NONE),
     };
-    const int want[5] = { p.c.covers, p.c.favourites, p.c.recents, p.c.folders, p.c.updates };
+    const int want[5] = { p.c.covers, p.c.favourites, p.c.recents, p.c.folders, p.updatesTotal };
     const AuroraCounts &g = g_setupImport.got;
-    const int got[5] = { g.covers, g.favourites, g.recents, g.folders, g.updates };
+    // Updates: all of them, less any that should have come over and didn't.
+    const int updatesGot = p.updatesTotal - (p.c.updates > g.updates ? p.c.updates - g.updates : 0);
+    const int got[5] = { g.covers, g.favourites, g.recents, g.folders, updatesGot };
     const int stageOf[5] = { AURORA_STAGE_COVERS, AURORA_STAGE_COVERS, AURORA_STAGE_RECENTS, AURORA_STAGE_FOLDERS,
                              AURORA_STAGE_UPDATES };
     v.checkCount = 5;
