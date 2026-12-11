@@ -4136,6 +4136,14 @@ static GameEnqueueResult EnqueueGame(const GameRequest &request, const char *aut
     }
 
     LeaveCriticalSection(&g_lock);
+
+    // A game queued behind another: ask the PC to fetch its zip ahead, so the
+    // download goes on while the console is switched off and the console
+    // reads the finished copy when it returns (issue #40). Outside the lock:
+    // it starts a thread and may touch the network.
+    if (result == GAME_QUEUED && !paused)
+        PcHelperPrefetch(request.item, request.zipName, authHeader);
+
     if (result == GAME_QUEUED)
         SetEvent(g_wake);
     return result;
@@ -4421,6 +4429,11 @@ void ResumeGameJob(int id)
         return;
 
     bool woken = false;
+    // Copied under the lock, asked for after it (issue #40): resuming is
+    // queueing again, so the PC fetches ahead as it would for a fresh job.
+    char fetchItem[96] = "";
+    char fetchFile[256] = "";
+    char fetchAuth[AUTH_MAX] = "";
 
     EnterCriticalSection(&g_lock);
     for (int i = 0; i < MAX_GAME_JOBS; ++i)
@@ -4435,6 +4448,9 @@ void ResumeGameJob(int id)
             job.snap.state = QUEUE_WAITING;
             SaveInstallStateLocked();
             woken = true;
+            strncpy(fetchItem, job.request.item, sizeof(fetchItem) - 1);
+            strncpy(fetchFile, job.request.zipName, sizeof(fetchFile) - 1);
+            strncpy(fetchAuth, job.auth, sizeof(fetchAuth) - 1);
         }
         else if (job.snap.state == QUEUE_ACTIVE && job.pause)
         {
@@ -4448,6 +4464,8 @@ void ResumeGameJob(int id)
     }
     LeaveCriticalSection(&g_lock);
 
+    if (fetchFile[0] != '\0')
+        PcHelperPrefetch(fetchItem, fetchFile, fetchAuth);
     if (woken)
         SetEvent(g_wake);
 }

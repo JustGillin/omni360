@@ -36,7 +36,7 @@ rather than a scraped browser login session.
 #include <string.h>
 #include <ctype.h>
 
-#define ARCHIVE_ITEM "msx360gcdlc"
+#define ARCHIVE_ITEM AO_DLC_ITEM
 #define ARCHIVE_METADATA_URL "https://archive.org/metadata/" ARCHIVE_ITEM
 #define ARCHIVE_DOWNLOAD_BASE "https://archive.org/download/" ARCHIVE_ITEM "/"
 #define ARCHIVE_DOWNLOAD_ROOT "https://archive.org/download/"
@@ -2234,7 +2234,7 @@ bool DownloadDlcMember(const DlcRarMatch &pack, const DlcMember &member,
 // Title updates - a separate archive.org item, see ArchiveOrgDLC.h
 // ---------------------------------------------------------------------------
 
-#define TITLE_UPDATE_ITEM "microsoft_xbox360_title-updates"
+#define TITLE_UPDATE_ITEM AO_TITLE_UPDATE_ITEM
 #define TITLE_UPDATE_METADATA_URL "https://archive.org/metadata/" TITLE_UPDATE_ITEM
 #define TITLE_UPDATE_DOWNLOAD_BASE "https://archive.org/download/" TITLE_UPDATE_ITEM "/"
 

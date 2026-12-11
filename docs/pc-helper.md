@@ -44,6 +44,10 @@ The console tops out around 10 MB/s through the helper, against usually 2-7 MB/s
 - On the Queue, a download coming through your computer shows its speed in green with **+ PC**.
 - The helper's icon is a green disc that spins while it downloads, and its menu shows the game and the speed. It turns grey when no Xbox is connected, such as when Omni360 is closed.
 
+## Downloads the PC fetches ahead
+
+When you queue a game, a DLC pack or a title update behind one that is downloading, the console tells the helper to fetch it ahead of time. The helper keeps that one going in the background even while the console reads the active download, and it **carries on when you switch the console off**: leave the PC on and the next file is ready by the time you come back. The Queue shows a waiting job as coming from the PC with a percentage, so you can see how far along it is. It works for whole archive.org files (a Store game, a whole DLC pack, a title update); a single file picked out of a pack is read from its own address and isn't fetched ahead.
+
 ## If the computer goes away
 
 If you switch the computer off or close the helper partway through, the download carries on from Internet Archive by itself, and moves back to the computer when the helper returns. Pairing keeps other devices on your network out, since the console passes your Internet Archive keys along with each download.
