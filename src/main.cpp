@@ -124,6 +124,7 @@ extern "C" NTSTATUS XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
 #define CLOCK_SYNC_KEY "set-clock: "        // "yes" sets the clock from pool.ntp.org at start
 #define STARTUP_ANIMATION_KEY "startup-animation: " // "off": a plain screen while starting (issue #55)
 #define FTP_KEY "ftp: "                     // "yes" runs the FTP server while Omni360 is open
+#define GAME_PAGE_SIDEBAR_KEY "game-page-sidebar: " // "off": game pages from Games take the whole screen (#76)
 #define FTP_USER_KEY "ftp-user: "           // its username; xboxftp, as Aurora's, unless set
 #define FTP_PASSWORD_KEY "ftp-password: "   // and password; xboxftp unless set
 #define SIGN_IN_KEY "sign-in-at-start: "    // a profile's offline XUID in hex, signed in at start when nobody is; "ask" for the sign-in screen (#33); "off" or absent for none
@@ -3220,6 +3221,21 @@ static bool StartupAnimationOn()
 }
 
 // Whether the FTP server runs. Off unless turned on: it opens the drives to
+// Whether Games' sidebar stays beside a game's page. On unless turned off.
+// Asked several times a frame (SidebarShown), so read once and kept - only
+// ToggleGamePageSidebar changes it.
+static int g_gamePageSidebar = -1; // -1 not read yet
+static bool GamePageSidebarOn()
+{
+    if (g_gamePageSidebar < 0)
+    {
+        char value[16];
+        GetSettingsPath(GAME_PAGE_SIDEBAR_KEY, "yes", value, sizeof(value));
+        g_gamePageSidebar = _stricmp(value, "off") != 0 ? 1 : 0;
+    }
+    return g_gamePageSidebar != 0;
+}
+
 // the network, which is something to ask for.
 static bool FtpSetting()
 {
@@ -6356,6 +6372,7 @@ enum SettingsRow
     SETTINGS_ROW_HELPER_SCAN,  // look for it on the network, then pair
     SETTINGS_ROW_HELPER_USE,   // whether downloads go through it
     SETTINGS_ROW_INSTALL_TYPE, // Games on Demand or folder games, for Store installs
+    SETTINGS_ROW_GAME_PAGE_SIDEBAR, // Games' sidebar beside a game's page, on or off (issue #76)
     SETTINGS_ROW_THEME,        // the theme: left and right change it
     SETTINGS_ROW_TEXT_SIZE,    // the text size: left and right change it
     SETTINGS_ROW_TILE_STYLE,   // the library's tiles: left and right change it
@@ -14192,6 +14209,14 @@ static void ToggleClockSync()
     else if (on)
         SetClockNow();
 }
+static void ToggleGamePageSidebar()
+{
+    const bool on = !GamePageSidebarOn();
+    g_gamePageSidebar = on ? 1 : 0; // holds until Omni360 closes even if it can't be saved
+    if (!SetSettingsValue(GAME_PAGE_SIDEBAR_KEY, on ? "yes" : "off"))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+}
+
 
 #define MAX_SIGN_IN_PROFILES 32
 
@@ -14932,6 +14957,11 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_ACCOUNT));
         // Signed in or not - however the keys got there. Neither key is shown.
         TrFormat(page.keysStatus, sizeof(page.keysStatus), haveKeys ? STR_SIGNED_IN_STATUS : STR_NOT_SIGNED_IN_STATUS);
+
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_GAME_PAGE_SIDEBAR));
+        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_GAME_PAGE_SIDEBAR,
+                           Tr(STR_GAME_PAGE_SIDEBAR_HELP));
+        page.rows[page.count - 1].controls[0].on = GamePageSidebarOn();
         page.keysStatus[sizeof(page.keysStatus) - 1] = '\0';
         AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_ARCHIVE_ORG_ROW)).status = page.keysStatus;
         AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, haveKeys ? Tr(STR_CHANGE) : Tr(STR_SIGN_IN), SETTINGS_ROW_KEYS,
@@ -15593,6 +15623,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     case SETTINGS_ROW_CLOCK_SYNC:   ToggleClockSync(); break;
     case SETTINGS_ROW_SIGN_IN:      PickSignInProfile(); break;
     case SETTINGS_ROW_FTP:          ToggleFtp(); break;
+    case SETTINGS_ROW_GAME_PAGE_SIDEBAR: ToggleGamePageSidebar(); break;
     case SETTINGS_ROW_MANAGE_STORAGE: outcome.openStorage = true; break;
     case SETTINGS_ROW_EDIT_HOME:    outcome.editHome = true; break;
     case SETTINGS_ROW_THEME:        PickTheme(); break;
@@ -16076,9 +16107,15 @@ static bool SidebarShown(const Shell &shell)
 }
 
 // Left out of a page's first column goes to the sidebar - where the page has
+static bool GamePageSidebarOn();
+
 // one. On the pages that don't, the press does nothing.
 static void FocusSidebar(Shell &shell)
 {
+    // A game's page from Games or Home can go without it (issue #76) and
+    // take the whole screen, as one from the Store does.
+    if (shell.page == SHELL_PAGE_LIBRARY && shell.libraryInGame && !GamePageSidebarOn())
+        return false;
     if (SidebarShown(shell))
         shell.sidebarFocused = true;
 }
