@@ -79,7 +79,7 @@ Omni360 is intended to manage the whole path from a physical disc or downloaded 
 **Other details**
 
 - Optional PC helper for downloads; the PC helper measured over 7 MB/s in the test above.
-- Eight interface languages, selected automatically from console settings or changed manually.
+- Ten interface languages, selected automatically from console settings or changed manually.
 - Self-updater with release notes and user confirmation; migrates data/settings between versions.
 - Controller-friendly interface, multiple storage devices and external USB installation.
 - Shows time and can synchronize it over the internet, useful if the console's CMOS battery is no longer keeping time.
