@@ -615,6 +615,16 @@ enum UiParticleStyle
     UI_PARTICLES_STYLE_COUNT
 };
 
+// The Roll effect's lines: the square grid, the honeycomb, or both as the
+// Original Xbox's wallpaper has always drawn them.
+enum UiRollPattern
+{
+    UI_ROLL_PATTERN_BOTH,
+    UI_ROLL_PATTERN_HONEYCOMB,
+    UI_ROLL_PATTERN_GRID,
+    UI_ROLL_PATTERN_COUNT
+};
+
 #define UI_BUTTONS_DESIGNED 4 // UiHomeLayout.buttons: drawn from its buttonDesign
 
 struct UiHomeLayout
@@ -661,6 +671,7 @@ struct UiHomeLayout
     // wandering. On the theme whose own background has the grid or the
     // light, that one moves instead of a second being drawn.
     bool fxRoll;
+    int rollPattern; // UI_ROLL_PATTERN_*: the lines the Roll effect draws
     bool fxStageLight;
     bool fxGlow;
     int iconWeight; // every icon in this weight of Phosphor's: UiIconWeight

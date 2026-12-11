@@ -509,6 +509,7 @@ static const char g_strOgWallShader[] =
     "uniform float4 AmbFrame : register(c1);\n" // y: 1/width, z: 1/height, w: width/height
     "uniform float4 OgLine : register(c2);\n"   // the lines' colour: the accent
     "uniform float4 OgMove : register(c3);\n"   // x: 1 rolling, 0 still; y: 1 only the lines, over another background
+    "uniform float4 OgShow : register(c4);\n"   // x: 1 draw the square grid, y: 1 draw the honeycomb; neither for none
     "float4 OgPixelShader( VS_OUT In ) : COLOR0\n"
     "{\n"
     "    float2 uv = In.Pixel * AmbFrame.yz;\n"
@@ -517,7 +518,7 @@ static const char g_strOgWallShader[] =
     "    float rr = sqrt( r2 );\n"
     "    float2 w = p / ( 1.0 + 0.3 * r2 ) + OgMove.x * AmbFrame.x * float2( 0.004, 0.0015 );\n"
     "    float2 fg = abs( frac( w * 16.0 ) - 0.5 );\n"
-    "    float grid = saturate( ( max( fg.x, fg.y ) - 0.465 ) * 28.0 );\n"
+    "    float grid = saturate( ( max( fg.x, fg.y ) - 0.465 ) * 28.0 ) * OgShow.x;\n"
     "    float2 q = w * 40.0;\n"
     "    float2 r = float2( 1.0, 1.7320508 );\n"
     "    float2 a = frac( q / r ) * r - r * 0.5;\n"
@@ -525,7 +526,7 @@ static const char g_strOgWallShader[] =
     "    float2 g = ( dot( a, a ) < dot( b, b ) ) ? a : b;\n"
     "    float2 ag = abs( g );\n"
     "    float d = max( dot( ag, float2( 0.5, 0.8660254 ) ), ag.x );\n"
-    "    float mesh = saturate( ( d - 0.45 ) * 20.0 );\n"
+    "    float mesh = saturate( ( d - 0.45 ) * 20.0 ) * OgShow.y;\n"
     "    float edge = saturate( rr * 1.25 );\n"
     "    float wave = 1.0 + OgMove.x * 0.6 * ( 0.5 + 0.5 * sin( rr * 9.0 - AmbFrame.x * 1.1 ) );\n"
     "    float lines = wave * ( grid * ( 0.08 + 0.32 * edge ) + mesh * ( 0.04 + 0.1 * edge ) );\n"
@@ -2140,6 +2141,8 @@ void UiSetHomeLayout(const UiHomeLayout &layout)
     g_homeLayout.padSide = Clampf(g_homeLayout.padSide, 0.0f, 300.0f);
     g_homeLayout.padEdge = Clampf(g_homeLayout.padEdge, 0.0f, 300.0f);
     if (g_homeLayout.buttons < 0 || g_homeLayout.buttons > UI_BUTTONS_DESIGNED) g_homeLayout.buttons = 0;
+    if (g_homeLayout.rollPattern < 0 || g_homeLayout.rollPattern >= UI_ROLL_PATTERN_COUNT)
+        g_homeLayout.rollPattern = UI_ROLL_PATTERN_BOTH;
     if (g_homeLayout.sounds < 0 || g_homeLayout.sounds > UI_SOUND_SET_COUNT) g_homeLayout.sounds = 0;
     for (int c = 0; c < UI_HOME_COPIES; ++c)
         g_homeLayout.image[c][sizeof(g_homeLayout.image[c]) - 1] = '\0';
@@ -11798,8 +11801,9 @@ static float HomeEffectTime()
 
 // The Original Xbox's grid: the whole background, or with over set only its
 // lines in the accent, over whatever is there. rolling, it drifts and a band
-// of light rolls out from the middle.
-static bool DrawOgGrid(float t, bool rolling, bool over)
+// of light rolls out from the middle. pattern (UI_ROLL_PATTERN_*) picks which
+// of the two line sets show, so the effect can be the honeycomb alone.
+static bool DrawOgGrid(float t, bool rolling, bool over, int pattern)
 {
     if (g_pOgWallPixelShader == NULL || !g_ambientReady)
         return false;
@@ -11808,9 +11812,12 @@ static bool DrawOgGrid(float t, bool rolling, bool over)
     float lines[4];
     ColorToFloat4(g_theme.accent, lines);
     float move[4] = {rolling ? 1.0f : 0.0f, over ? 1.0f : 0.0f, 0.0f, 0.0f};
+    float show[4] = {pattern == UI_ROLL_PATTERN_GRID || pattern == UI_ROLL_PATTERN_BOTH ? 1.0f : 0.0f,
+                     pattern == UI_ROLL_PATTERN_HONEYCOMB || pattern == UI_ROLL_PATTERN_BOTH ? 1.0f : 0.0f, 0.0f, 0.0f};
     g_pd3dDevice->SetPixelShaderConstantF(1, frame, 1);
     g_pd3dDevice->SetPixelShaderConstantF(2, lines, 1);
     g_pd3dDevice->SetPixelShaderConstantF(3, move, 1);
+    g_pd3dDevice->SetPixelShaderConstantF(4, show, 1);
     DrawFullScreenShader(g_pOgWallPixelShader, over);
     return true;
 }
@@ -11951,7 +11958,7 @@ static void DrawHomeEffects()
     const UiHomeLayout &lay = HomeLayoutNow();
     const float t = HomeEffectTime();
     if (lay.fxRoll)
-        DrawOgGrid(t, true, true);
+        DrawOgGrid(t, true, true, lay.rollPattern);
     if (lay.fxStageLight)
         DrawStageLight(t, true, g_theme.p.light ? 0.6f : 0.3f);
     if (lay.fxGlow)

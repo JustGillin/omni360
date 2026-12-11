@@ -365,6 +365,14 @@ play it again, and Edit Home shows the tiles where they are.
 
 Home holds up to 48 tiles across all its pages.
 
+**Screen > Roll** (`home-fx-roll: on` or `off`) draws the Original Xbox's
+grid over whatever is behind Home: squares and a honeycomb in the accent
+colour, rolling slowly with a wave of light. **Screen > Roll lines**
+(`home-roll-pattern:` `both`, `honeycomb` or `grid`) picks which of the two
+line sets show, so the effect can be the honeycomb on its own or the squares
+on their own. Left out, it is `both`, as the Original Xbox's wallpaper has
+always drawn them.
+
 Click the right stick on Home to zoom out and see every page at once, laid
 out as the grid is. The D-pad (or LB and RB) picks a page; **A**, or the
 right stick again, zooms back in to it, and **B** goes back to where you
