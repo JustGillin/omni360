@@ -826,7 +826,7 @@ STR(THIS_PROFILE_IS_SIGNED_IN, "This profile is signed in each time Omni360 star
 STR(SIGN_IN_ASK,            "Ask who's playing")
 STR(SIGN_IN_AT_START_HELP,  "When Omni360 starts and nobody is signed in: sign in the profile you pick here, or show the sign-in screen.")
 STR(SIGN_IN_TO_LIVE, "Sign in to Xbox Live")
-STR(SIGN_IN_TO_LIVE_HELP,  "For Insignia or a stealth server: after signing in, show the online sign-in, so friends and messages work here. Needs DashLaunch's liveblock off.")
+STR(SIGN_IN_TO_LIVE_HELP,  "For Insignia or a stealth server: show the online sign-in at start, so friends and messages work here. Needs liveblock off. Never use it for official Xbox Live on a modded console without one of those - it can get the console banned.")
 STR(NO_PROFILES_FOUND, "No profiles found")
 STR(CREATE_A_PROFILE_FROM_THE_GUIDE, "Create a profile from the Guide first, then pick it here.")
 STR(SET_CLOCK_FROM_INTERNET, "Set clock from the internet")

@@ -267,7 +267,8 @@ profile: **Friends** (`action=friends`), **Messages** (`messages`),
 players** (`players`) and **Redeem code** (`redeem`). With nobody signed in,
 they open sign-in instead. Friends, Messages, Recent players and Redeem code
 need a profile that's on Xbox Live: with a local profile signed in, their
-tiles are dimmed, and **A** opens the online sign-in instead - sign in there
+tiles are dimmed, and **A** opens the online sign-in instead (unless
+DashLaunch's `liveblock` is on) - sign in there
 (for Insignia or a stealth server, **Settings → General → Sign in to Xbox
 Live** asks at every start), and the same press then opens the screen.
 **Surprise me** (`action=surprise`) starts a game

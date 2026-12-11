@@ -25181,6 +25181,15 @@ static void RunTileAction(Shell &shell, const Library &lib, const char *gamesPat
             // sign-in instead of nothing - for Insignia and stealth servers
             // (#29), the console's own screen takes it from here. Once on
             // Live the tile undims within a second and A opens the screen.
+            // The same liveblock guard as at start: signing in to Live from
+            // a custom dashboard is a known way to get a modded console
+            // banned, so where liveblock blocks the Live hosts the tile
+            // stays a dead press, the log says why, and nothing is offered.
+            if (DashLaunchSetting("liveblock") == DASHLAUNCH_SETTING_ON)
+            {
+                dprintf("[sign-in] a Live tile pressed while local, but DashLaunch's liveblock is on - no online sign-in shown\n");
+                return;
+            }
             const DWORD shown = XShowSigninUI(1, XSSUI_FLAGS_SHOWONLYONLINEENABLED | XSSUI_FLAGS_ALLOW_SIGNOUT);
             dprintf("[sign-in] a Live tile pressed while local: the online sign-in screen (%lu)\n",
                     (unsigned long)shown);
