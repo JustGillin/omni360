@@ -4136,6 +4136,14 @@ static GameEnqueueResult EnqueueGame(const GameRequest &request, const char *aut
     }
 
     LeaveCriticalSection(&g_lock);
+
+    // A game queued behind another: ask the PC to fetch its zip ahead, so the
+    // download goes on while the console is switched off and the console
+    // reads the finished copy when it returns (issue #40). Outside the lock:
+    // it starts a thread and may touch the network.
+    if (result == GAME_QUEUED && !paused)
+        PcHelperPrefetch(request.item, request.zipName, authHeader);
+
     if (result == GAME_QUEUED)
         SetEvent(g_wake);
     return result;

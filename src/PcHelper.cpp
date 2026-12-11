@@ -4,6 +4,7 @@
 #include "OutputConsole.h"
 #include "parsing.h" // LogEscapePercent, UrlEncodeFormValue
 #include "settings.h" // CURRENT_VERSION
+#include "ArchiveOrgDLC.h" // IAS3_AUTH_HEADER_MAX
 
 #include <xtl.h>
 #include <stdio.h>
@@ -752,6 +753,66 @@ void PcHelperForget(const char *item, const char *file)
     job->name[sizeof(job->name) - 1] = '\0';
 
     HANDLE h = CreateThread(NULL, 0, ForgetEntry, job, 0, NULL);
+    // The housekeeping core, clear of the UI's core 0.
+    if (h != NULL)
+        XSetThreadProcessor(h, 5);
+    if (h == NULL)
+        free(job);
+    else
+        CloseHandle(h);
+}
+
+// A download the console wants the PC to fetch ahead of it, so the PC keeps
+// going after the console is switched off (issue #40). Sent on a thread of
+// its own: /fetch only starts the download and returns, but the request can
+// still wait on the network, and the enqueue that asks for it must not.
+struct PrefetchRequest
+{
+    char url[1400];
+    char auth[IAS3_AUTH_HEADER_MAX];
+    char name[400];
+};
+
+static DWORD WINAPI PrefetchEntry(LPVOID param)
+{
+    PrefetchRequest *job = (PrefetchRequest *)param;
+    char reply[64];
+    unsigned long long len = 0;
+    const int status = HttpGetPlain(job->url, job->auth[0] != '\0' ? job->auth : NULL, reply, sizeof(reply) - 1, &len);
+    char safe[400];
+    LogEscapePercent(job->name, safe, sizeof(safe));
+    dprintf("[helper] asked the PC to fetch %s ahead (HTTP %d)\n", safe, status);
+    free(job);
+    return 0;
+}
+
+void PcHelperPrefetch(const char *item, const char *file, const char *auth)
+{
+    if (item == NULL || file == NULL || item[0] == '\0' || file[0] == '\0')
+        return;
+    char base[64], token[64];
+    if (!PcHelperUrl(base, sizeof(base), token, sizeof(token), NULL, 0))
+        return;
+
+    char encItem[200], encFile[800];
+    if (!UrlEncodeFormValue(item, encItem, sizeof(encItem)) || !UrlEncodeFormValue(file, encFile, sizeof(encFile)))
+        return;
+
+    PrefetchRequest *job = (PrefetchRequest *)malloc(sizeof(PrefetchRequest));
+    if (job == NULL)
+        return;
+    const int n = _snprintf(job->url, sizeof(job->url), "%s/fetch?item=%s&file=%s&t=%s", base, encItem, encFile, token);
+    if (n < 0 || n >= (int)sizeof(job->url))
+    {
+        free(job);
+        return;
+    }
+    _snprintf(job->auth, sizeof(job->auth), "%s", auth != NULL ? auth : "");
+    job->auth[sizeof(job->auth) - 1] = '\0';
+    _snprintf(job->name, sizeof(job->name), "%s/%s", item, file);
+    job->name[sizeof(job->name) - 1] = '\0';
+
+    HANDLE h = CreateThread(NULL, 0, PrefetchEntry, job, 0, NULL);
     // The housekeeping core, clear of the UI's core 0.
     if (h != NULL)
         XSetThreadProcessor(h, 5);

@@ -1322,6 +1322,20 @@ static EnqueueResult Enqueue(QueueJobKind kind, const DlcRarMatch *pack, const T
 
     LeaveCriticalSection(&g_lock);
 
+    // Ask the PC to fetch this one ahead of the console reaching it, so it
+    // goes on after the console is switched off and the console reads the
+    // finished copy when it returns (issue #40). This also covers a job
+    // restored from last time: the PC's copy may have been cleared, and
+    // asking again costs one request. Only a whole archive routes through the
+    // helper - a single member of a pack is read from its own URL, which
+    // isn't the item/file shape the helper serves - and a paused job is left
+    // until the user resumes it. Outside the lock: it starts a thread and may
+    // touch the network.
+    if (!paused && kind == QUEUE_JOB_DLC_PACK && pack->only[0] == '\0')
+        PcHelperPrefetch(pack->item[0] != '\0' ? pack->item : AO_DLC_ITEM, pack->filename, authHeader);
+    else if (!paused && kind == QUEUE_JOB_TITLE_UPDATE)
+        PcHelperPrefetch(AO_TITLE_UPDATE_ITEM, update->filename, authHeader);
+
     SetEvent(g_wake);
     return ENQUEUE_ADDED;
 }
