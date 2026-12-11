@@ -36,6 +36,7 @@ FILTER_XBOX_360 = Xbox 360
 FILTER_ORIGINAL_XBOX = Оригинальная Xbox
 FILTER_ARCADE = Аркадные
 FILTER_INDIE_GAMES = Инди-игры
+FILTER_HIDDEN = Скрытые
 
 # ---- Tile pills
 PILL_IN_DRIVE = В ПРИВОДЕ
@@ -82,6 +83,11 @@ ADD_TO_FAVOURITES = В избранное
 REMOVE_FROM_FAVOURITES = Убрать из избранного
 ADDED_TO_FAVOURITES = Добавлено в избранное
 REMOVED_FROM_FAVOURITES = Убрано из избранного
+HIDE_GAME = Скрыть
+UNHIDE_GAME = Снова показывать в Играх
+GAME_HIDDEN = Скрыто
+GAME_HIDDEN_WHERE = {1} теперь в разделе «Скрытые» в Играх. Игра по-прежнему установлена.
+GAME_UNHIDDEN = Снова в Играх
 RENAME = Переименовать
 USE_THE_ORIGINAL_NAME = Вернуть исходное имя
 ORIGINALLY = Исходное имя: {1}

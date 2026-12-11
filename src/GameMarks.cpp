@@ -1,7 +1,7 @@
 /*
 FILE : GameMarks.cpp
 PROJECT : Omni360
-DESCRIPTION : Favourites and renamed games - see GameMarks.h.
+DESCRIPTION : Favourites, hidden and renamed games - see GameMarks.h.
 */
 
 #include "GameMarks.h"
@@ -18,6 +18,7 @@ DESCRIPTION : Favourites and renamed games - see GameMarks.h.
 enum MarkKind
 {
     MARK_FAVOURITE,
+    MARK_HIDDEN, // kept out of the library's lists (issue #73)
     MARK_RENAME,
     MARK_LAUNCH_FILE // name: the game's folder; shown: the file it starts from
 };
@@ -85,6 +86,8 @@ void LoadGameMarks()
         GameMark &mark = g_marks[g_markCount];
         if (strcmp(fields[0], "fav") == 0)
             mark.kind = MARK_FAVOURITE;
+        else if (strcmp(fields[0], "hide") == 0)
+            mark.kind = MARK_HIDDEN;
         else if (strcmp(fields[0], "name") == 0 && n >= 4 && fields[3][0] != '\0')
             mark.kind = MARK_RENAME;
         else if (strcmp(fields[0], "exe") == 0 && n >= 4 && fields[3][0] != '\0')
@@ -93,11 +96,11 @@ void LoadGameMarks()
             continue;
         mark.titleId = strtoul(fields[1], NULL, 16);
         CopyName(mark.name, fields[2]);
-        CopyName(mark.shown, mark.kind != MARK_FAVOURITE ? fields[3] : "");
+        CopyName(mark.shown, mark.kind != MARK_FAVOURITE && mark.kind != MARK_HIDDEN ? fields[3] : "");
         g_markCount++;
     }
     fclose(f);
-    dprintf("[marks] %d favourites and renames\n", g_markCount);
+    dprintf("[marks] %d favourites, hidden games and renames\n", g_markCount);
 }
 
 // The whole file again, to a temporary first so a failed write can't leave
@@ -115,8 +118,9 @@ static bool SaveGameMarks()
     for (int i = 0; i < g_markCount && ok; ++i)
     {
         const GameMark &mark = g_marks[i];
-        if (mark.kind == MARK_FAVOURITE)
-            ok = fprintf(f, "fav\t%08lX\t%s\n", mark.titleId, mark.name) > 0;
+        if (mark.kind == MARK_FAVOURITE || mark.kind == MARK_HIDDEN)
+            ok = fprintf(f, "%s\t%08lX\t%s\n", mark.kind == MARK_FAVOURITE ? "fav" : "hide", mark.titleId,
+                         mark.name) > 0;
         else
             ok = fprintf(f, "%s\t%08lX\t%s\t%s\n", mark.kind == MARK_RENAME ? "name" : "exe", mark.titleId,
                          mark.name, mark.shown) > 0;
@@ -161,17 +165,18 @@ int FavouriteCount()
     return count;
 }
 
-bool SetFavourite(unsigned long titleId, const char *name, bool favourite)
+// A mark with no value - a favourite, a hidden game - put on or taken off.
+static bool SetFlagMark(MarkKind kind, unsigned long titleId, const char *name, bool on)
 {
-    const int at = FindMark(MARK_FAVOURITE, titleId, name);
-    if (favourite == (at >= 0))
+    const int at = FindMark(kind, titleId, name);
+    if (on == (at >= 0))
         return true;
-    if (favourite)
+    if (on)
     {
         if (g_markCount >= GAME_MARKS_MAX)
             return false;
         GameMark &mark = g_marks[g_markCount++];
-        mark.kind = MARK_FAVOURITE;
+        mark.kind = kind;
         mark.titleId = titleId;
         CopyName(mark.name, name);
         mark.shown[0] = '\0';
@@ -181,6 +186,21 @@ bool SetFavourite(unsigned long titleId, const char *name, bool favourite)
         RemoveMark(at);
     }
     return SaveGameMarks();
+}
+
+bool SetFavourite(unsigned long titleId, const char *name, bool favourite)
+{
+    return SetFlagMark(MARK_FAVOURITE, titleId, name, favourite);
+}
+
+bool IsHidden(unsigned long titleId, const char *name)
+{
+    return FindMark(MARK_HIDDEN, titleId, name) >= 0;
+}
+
+bool SetHidden(unsigned long titleId, const char *name, bool hidden)
+{
+    return SetFlagMark(MARK_HIDDEN, titleId, name, hidden);
 }
 
 const char *RenamedTo(unsigned long titleId, const char *name)

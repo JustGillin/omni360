@@ -129,6 +129,8 @@ Some entries share a title ID with another: Episodes from Liberty City with GTA 
 
 **Y → Start from file**, on an extracted 360 game (a folder with a `default.xex`), lists the other `.xex` files at the top of its folder and picks the one its cover starts. Some games need it: Watch_Dogs with its install disc merged in starts from `game.xex`, and that's where its title update and DLC attach, so renaming the file isn't a fix. **Automatic** goes back to `default.xex`. The choice is kept in `GameMarks.txt` beside the app, by the game's folder, so two copies of one game can start different files.
 
+**Y → Hide** takes a game out of Games, Favorites and Home's carousels without deleting anything: extra copies, demos, games you've finished. Hidden games are listed under **Hidden**, the last filter along the top of Games, which shows while at least one game is hidden. Press **Y** on one there and choose **Show in Games again** to bring it back. A Home tile set to a hidden game still shows it, and so does a Recently played tile once you've played it. Hidden games are kept in `GameMarks.txt` beside the app, by title ID and name, so a reinstall or rescan doesn't bring them back.
+
 Three ways to get them across:
 
 - **USB drive** — easiest. Copy to a FAT32 drive from your PC or phone, then either run from the USB or use a file manager (Aurora, XEX Menu) to move the files to the internal HDD.

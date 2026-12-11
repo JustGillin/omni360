@@ -1570,7 +1570,7 @@ static const char *const kTileIconKeys[UI_NAVICON_COUNT] = { "games", "apps", "h
                                                            // the action menus' - named so every entry is a word
                                                            "pencil", "undo", "cover", "background", "logo", "code",
                                                            "dlc", "update", "trainer", "storage", "exit", "restart",
-                                                           "power", "theme", "close" };
+                                                           "power", "theme", "close", "hide", "show" };
 
 // A Phosphor icon by its name ("game-controller"), as kPhosphorIcons index;
 // -1 if there's none by that name. The list is by name.
@@ -5656,6 +5656,10 @@ static int g_libraryGeneration = 0;
 static const char *g_shownNames[MAX_INSTALLED_GAMES]; // a rename, or NULL
 static int g_favouriteOrder[MAX_INSTALLED_GAMES];     // the favourites, as library indexes, in its order
 static int g_favouriteShown = 0;
+// Hidden games (issue #73): out of every list but the Hidden filter's - a
+// hidden favourite included.
+static bool g_gameHidden[MAX_INSTALLED_GAMES];        // per library game
+static int g_hiddenShown = 0;                         // how many are
 
 // Games' filters, across the top as the dashboard's library has them: every
 // game, or one kind. A kind with no games isn't offered, and with fewer than
@@ -5667,6 +5671,7 @@ enum LibraryFilter
     LIBRARY_FILTER_XBOX,
     LIBRARY_FILTER_ARCADE,
     LIBRARY_FILTER_INDIE,
+    LIBRARY_FILTER_HIDDEN, // the hidden games, whatever their kind: offered last, while there are any
     LIBRARY_FILTER_COUNT
 };
 static int g_filterOrder[MAX_INSTALLED_GAMES]; // the chosen kind's games, as library indexes
@@ -5726,10 +5731,14 @@ static void RefreshGameMarks(const Library &lib)
     builtGames = lib.games;
 
     g_favouriteShown = 0;
+    g_hiddenShown = 0;
     for (int i = 0; i < lib.count && i < MAX_INSTALLED_GAMES; ++i)
     {
         g_shownNames[i] = RenamedTo(lib.games[i].titleId, lib.games[i].displayName);
-        if (IsFavourite(lib.games[i].titleId, lib.games[i].displayName))
+        g_gameHidden[i] = IsHidden(lib.games[i].titleId, lib.games[i].displayName);
+        if (g_gameHidden[i])
+            g_hiddenShown++;
+        else if (IsFavourite(lib.games[i].titleId, lib.games[i].displayName))
             g_favouriteOrder[g_favouriteShown++] = i;
     }
 }
@@ -20666,7 +20675,7 @@ static void PublishSidebar(const Shell &shell, const Library &lib)
     // Home draws no sidebar; never let a focused one be published for it,
     // whatever shell.sidebarFocused was left holding.
     sidebar.focused = SidebarShown(shell) && shell.sidebarFocused;
-    sidebar.libraryCount = lib.count;
+    sidebar.libraryCount = lib.count - g_hiddenShown; // what All shows
     sidebar.appsCount = g_shelvesRead ? g_shelves[SHELF_APPS].count : 0;
     sidebar.homebrewCount = g_shelvesRead ? g_shelves[SHELF_HOMEBREW].count : 0;
     sidebar.emulatorsCount = g_shelvesRead ? g_shelves[SHELF_EMULATORS].count : 0;
@@ -21829,7 +21838,7 @@ static void FillHomeTileViews(HomePageView &view, const Shell &shell, const Libr
                         }
                 for (int g = 0; g < lib.count && v.coverCount < HOME_FAVOURITE_COVERS; ++g)
                 {
-                    bool have = lib.games[g].titleId == 0;
+                    bool have = lib.games[g].titleId == 0 || IsHidden(lib.games[g].titleId, lib.games[g].displayName);
                     for (int k = 0; k < v.coverCount && !have; ++k)
                         have = v.covers[k] == lib.games[g].titleId;
                     if (!have)
@@ -21968,6 +21977,8 @@ static int CarouselOrder(const Library &lib, int *out, int most)
         cachedCount = 0;
         for (int g = 0; g < lib.count && cachedCount < HOME_TILES_MAX; ++g)
         {
+            if (IsHidden(lib.games[g].titleId, lib.games[g].displayName))
+                continue; // out of every carousel, as out of Games (issue #73)
             if (g_carouselShow == CAROUSEL_SHOW_FAVOURITES)
             {
                 if (!IsFavourite(lib.games[g].titleId, lib.games[g].displayName))
@@ -22526,7 +22537,7 @@ static int LibraryItemFor(const Shell &shell, int index)
     for (int i = 0; i < count; ++i)
     {
         if (order[i] == index)
-            return i;
+            return i + LibraryDiscItems(shell); // All, with hidden games left out, still leads with the disc
     }
     return 0;
 }
@@ -23583,6 +23594,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     shown[sizeof(shown) - 1] = '\0';
 
     const bool favourite = IsFavourite(titleId, name);
+    const bool hidden = IsHidden(titleId, name);
     const bool renamed = RenamedTo(titleId, name) != NULL;
 
     enum
@@ -23598,10 +23610,12 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         OPTION_TITLE_UPDATES,
         OPTION_TRAINER,
         OPTION_GET_TRAINER,
-        OPTION_MANAGE
+        OPTION_HIDE,
+        OPTION_MANAGE,
+        OPTION_COUNT
     };
-    const char *labels[12];
-    int options[12];
+    const char *labels[OPTION_COUNT];
+    int options[OPTION_COUNT];
     int count = 0;
     labels[count] = Tr(favourite ? STR_REMOVE_FROM_FAVOURITES : STR_ADD_TO_FAVOURITES);
     options[count++] = OPTION_FAVOURITE;
@@ -23661,6 +23675,10 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         labels[count] = Tr(hasTrainer ? STR_TRAINER_OTHER : STR_TRAINER_GET);
         options[count++] = OPTION_GET_TRAINER;
     }
+    // Out of the library's lists, or back into them (issue #73) - low down,
+    // away from the rows pressed most.
+    labels[count] = Tr(hidden ? STR_UNHIDE_GAME : STR_HIDE_GAME);
+    options[count++] = OPTION_HIDE;
     // Last, as on the page: its parts on every drive.
     labels[count] = Tr(STR_STORAGE_MANAGE_SHORT);
     options[count++] = OPTION_MANAGE;
@@ -23676,11 +23694,11 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     // it, and came out darker.
     HoldDialogBackdrop();
     // The trainer's row says when it's set to start, as the game's page does.
-    const char *notes[12] = { NULL };
+    const char *notes[OPTION_COUNT] = { NULL };
     for (int i = 0; i < count; ++i)
         if (options[i] == OPTION_TRAINER && TrainerOnFor(lib, titleId))
             notes[i] = Tr(STR_TRAINER_CHEAT_ON);
-    int icons[12];
+    int icons[OPTION_COUNT];
     for (int i = 0; i < count; ++i)
     {
         switch (options[i])
@@ -23696,6 +23714,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         case OPTION_TITLE_UPDATES:     icons[i] = UI_ICON_UPDATE; break;
         case OPTION_TRAINER:
         case OPTION_GET_TRAINER:       icons[i] = UI_ICON_TRAINER; break;
+        case OPTION_HIDE:              icons[i] = hidden ? UI_ICON_SHOW : UI_ICON_HIDE; break;
         case OPTION_MANAGE:            icons[i] = UI_ICON_STORAGE; break;
         default:                       icons[i] = UI_ICON_NONE; break;
         }
@@ -23745,6 +23764,23 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
                            UI_TOAST_SUCCESS);
         break;
     }
+    case OPTION_HIDE:
+    {
+        const bool saved = SetHidden(titleId, name, !hidden);
+        g_marksVersion++;
+        RefreshGameMarks(lib);
+        if (!saved)
+            ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
+        else if (hidden)
+            ShowShellToast(Tr(STR_GAME_UNHIDDEN), shown, UI_TOAST_SUCCESS);
+        else
+        {
+            char where[400];
+            TrFormat(where, sizeof(where), STR_GAME_HIDDEN_WHERE, shown);
+            ShowShellToast(Tr(STR_GAME_HIDDEN), where, UI_TOAST_SUCCESS);
+        }
+        break;
+    }
     case OPTION_RENAME:
     {
         WCHAR current[128];
@@ -23786,8 +23822,15 @@ static bool LibraryFiltered(const Shell &shell)
     return !shell.libraryFavourites && g_filterOfferedCount > 0 && shell.libraryFilter != LIBRARY_FILTER_ALL;
 }
 
+// Whether the page's games are g_filterOrder: a filter's, or All's while
+// some games are hidden and it leaves them out.
+static bool LibraryUsesFilterOrder(const Shell &shell)
+{
+    return !shell.libraryFavourites && (LibraryFiltered(shell) || g_hiddenShown > 0);
+}
+
 // The games the page shows, as library indexes: the favourites, or one
-// filter's kind; NULL for every game in the library's own order.
+// filter's; NULL for every game in the library's own order.
 static const int *LibraryOrder(const Shell &shell, int *count)
 {
     if (g_libraryQuery[0] != '\0')
@@ -23800,7 +23843,7 @@ static const int *LibraryOrder(const Shell &shell, int *count)
         *count = g_favouriteShown;
         return g_favouriteOrder;
     }
-    if (LibraryFiltered(shell))
+    if (LibraryUsesFilterOrder(shell))
     {
         *count = g_filterShown;
         return g_filterOrder;
@@ -23837,13 +23880,16 @@ static int LibraryGameAt(const Shell &shell, const Library &lib, int item)
 // last game went goes back to All.
 static void UpdateLibraryFilters(Shell &shell, const Library &lib)
 {
+    RefreshGameMarks(lib); // which are hidden, for this library - nothing to do unless it or the marks changed
     int perKind[LIBRARY_FILTER_COUNT] = { 0 };
     g_filterShown = 0;
     for (int i = 0; i < lib.count; ++i)
     {
-        const int kind = FilterOfGame(lib.games[i]);
+        // A hidden game is under Hidden alone: not All, not its kind.
+        const bool hidden = i < MAX_INSTALLED_GAMES && g_gameHidden[i];
+        const int kind = hidden ? LIBRARY_FILTER_HIDDEN : FilterOfGame(lib.games[i]);
         perKind[kind]++;
-        if (kind == shell.libraryFilter)
+        if (kind == shell.libraryFilter || (shell.libraryFilter == LIBRARY_FILTER_ALL && !hidden))
             g_filterOrder[g_filterShown++] = i;
     }
 
@@ -23861,7 +23907,7 @@ static void UpdateLibraryFilters(Shell &shell, const Library &lib)
             base = g_favouriteOrder;
             baseCount = g_favouriteShown;
         }
-        else if (LibraryFiltered(shell))
+        else if (LibraryUsesFilterOrder(shell))
         {
             base = g_filterOrder;
             baseCount = g_filterShown;
@@ -23876,26 +23922,30 @@ static void UpdateLibraryFilters(Shell &shell, const Library &lib)
         }
     }
 
+    // The kinds when there are two or more to choose between; Hidden whenever
+    // a game is - so a library of one kind gets a row of All and Hidden.
     int kinds = 0;
-    for (int k = LIBRARY_FILTER_ALL + 1; k < LIBRARY_FILTER_COUNT; ++k)
+    for (int k = LIBRARY_FILTER_ALL + 1; k < LIBRARY_FILTER_HIDDEN; ++k)
         kinds += perKind[k] > 0 ? 1 : 0;
     g_filterOfferedCount = 0;
-    if (kinds >= 2)
+    if (kinds >= 2 || perKind[LIBRARY_FILTER_HIDDEN] > 0)
     {
         for (int k = 0; k < LIBRARY_FILTER_COUNT; ++k)
         {
-            if (k == LIBRARY_FILTER_ALL || perKind[k] > 0)
+            if (k == LIBRARY_FILTER_ALL || (perKind[k] > 0 && (kinds >= 2 || k == LIBRARY_FILTER_HIDDEN)))
                 g_filterOffered[g_filterOfferedCount++] = k;
         }
     }
 
     const StringId ids[LIBRARY_FILTER_COUNT] = { STR_FILTER_ALL_GAMES, STR_FILTER_XBOX_360, STR_FILTER_ORIGINAL_XBOX,
-                                                 STR_FILTER_ARCADE, STR_FILTER_INDIE_GAMES };
+                                                 STR_FILTER_ARCADE, STR_FILTER_INDIE_GAMES, STR_FILTER_HIDDEN };
     for (int i = 0; i < g_filterOfferedCount; ++i)
         g_filterLabels[i] = Tr(ids[g_filterOffered[i]]);
 
-    if (shell.libraryFilter != LIBRARY_FILTER_ALL &&
-        (g_filterOfferedCount == 0 || perKind[shell.libraryFilter] == 0))
+    bool chosenOffered = false;
+    for (int i = 0; i < g_filterOfferedCount; ++i)
+        chosenOffered = chosenOffered || g_filterOffered[i] == shell.libraryFilter;
+    if (shell.libraryFilter != LIBRARY_FILTER_ALL && !chosenOffered)
     {
         shell.libraryFilter = LIBRARY_FILTER_ALL;
         shell.libraryOnFilters = false;
@@ -24974,7 +25024,7 @@ static void RunTileAction(Shell &shell, const Library &lib, const char *gamesPat
         int ids[MAX_INSTALLED_GAMES];
         int n = 0;
         for (int g = 0; g < lib.count && g < MAX_INSTALLED_GAMES; ++g)
-            if (lib.games[g].titleId != 0)
+            if (lib.games[g].titleId != 0 && !IsHidden(lib.games[g].titleId, lib.games[g].displayName))
                 ids[n++] = g;
         if (n == 0)
             return;

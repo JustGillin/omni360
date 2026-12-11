@@ -87,6 +87,8 @@ enum NavIconId
     NAV_ICON_POWER,
     NAV_ICON_THEME,
     NAV_ICON_CLOSE,
+    NAV_ICON_HIDE,
+    NAV_ICON_SHOW,
     NAV_ICON_COUNT
 };
 static const unsigned short kNavIconGlyph[NAV_ICON_COUNT] = {
@@ -132,6 +134,8 @@ static const unsigned short kNavIconGlyph[NAV_ICON_COUNT] = {
     0xE3DA, // power
     0xE6F0, // paint-brush
     0xE4F6, // x
+    0xE224, // eye-slash
+    0xE220, // eye
 };
 
 unsigned short UiNavIconGlyph(int icon)
@@ -8637,6 +8641,8 @@ static int NavIconForListIcon(int icon)
     case UI_ICON_POWER:      return NAV_ICON_POWER;
     case UI_ICON_THEME:      return NAV_ICON_THEME;
     case UI_ICON_CLOSE:      return NAV_ICON_CLOSE;
+    case UI_ICON_HIDE:       return NAV_ICON_HIDE;
+    case UI_ICON_SHOW:       return NAV_ICON_SHOW;
     default:               return -1;
     }
 }

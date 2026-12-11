@@ -2,13 +2,14 @@
 #define GAME_MARKS_H
 
 // ---------------------------------------------------------------------------
-// Favourites and renamed games
+// Favourites, hidden and renamed games
 // ---------------------------------------------------------------------------
 //
 // What the user has said about their own games, kept in game:\GameMarks.txt
 // beside the XEX:
 //
 //   fav    4D5307E6  Halo 3
+//   hide   4D5307E6  Halo 3
 //   name   4D5307E6  Halo 3  Halo 3 (Campaign disc)
 //   exe    55530837  Hdd1:\Games\Watch_Dogs  game.xex
 //
@@ -31,6 +32,12 @@ bool IsFavourite(unsigned long titleId, const char *name);
 // Omni360 closes.
 bool SetFavourite(unsigned long titleId, const char *name, bool favourite);
 int FavouriteCount();
+
+// A hidden game stays installed, but the library's lists leave it out - All
+// and each kind on Games, Favourites, Home's carousels - and Games lists it
+// under a Hidden filter of its own instead (issue #73).
+bool IsHidden(unsigned long titleId, const char *name);
+bool SetHidden(unsigned long titleId, const char *name, bool hidden);
 
 // The name the user gave the game, or NULL for none.
 const char *RenamedTo(unsigned long titleId, const char *name);

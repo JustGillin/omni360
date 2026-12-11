@@ -604,7 +604,7 @@ enum UiIconId
     // The action menus' (UiListIcon's) - only drawn in those lists.
     UI_NAVICON_PENCIL, UI_NAVICON_UNDO, UI_NAVICON_COVER, UI_NAVICON_BACKGROUND, UI_NAVICON_LOGO, UI_NAVICON_CODE,
     UI_NAVICON_DLC, UI_NAVICON_UPDATE, UI_NAVICON_TRAINER, UI_NAVICON_STORAGE, UI_NAVICON_EXIT, UI_NAVICON_RESTART,
-    UI_NAVICON_POWER, UI_NAVICON_THEME, UI_NAVICON_CLOSE, UI_NAVICON_COUNT
+    UI_NAVICON_POWER, UI_NAVICON_THEME, UI_NAVICON_CLOSE, UI_NAVICON_HIDE, UI_NAVICON_SHOW, UI_NAVICON_COUNT
 };
 
 enum UiParticleStyle
@@ -2354,7 +2354,9 @@ enum UiListIcon
     UI_ICON_POWER, // turn off
     UI_ICON_THEME, // a theme
     UI_ICON_CLOSE, // no, or cancel
-    UI_ICON_HOME      // the Xbox dashboard
+    UI_ICON_HOME,     // the Xbox dashboard
+    UI_ICON_HIDE,     // an eye struck through: hide a game
+    UI_ICON_SHOW      // an eye: show it again
 };
 
 // ---------------------------------------------------------------------------
