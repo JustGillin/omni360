@@ -49,7 +49,7 @@ Omni360 can be the first thing you see when the console starts: Home, your games
 Default = Hdd:\Apps\Omni360\Omni360.xex
 ```
 
-Keep Aurora or another file manager on the console as well, and give it a button (`BUT_X = Hdd:\Apps\Aurora\Aurora.xex`) so holding that button at startup opens it instead. When Omni360 is the default, its Exit menu offers the Xbox Dashboard instead of Exit. On a soft-modded console, DashLaunch only loads once the exploit has run, so start the exploit as usual first. More in the [Setup Guide](docs/Setup%20Guide.md#7-make-it-your-dashboard-optional).
+Keep Aurora or another file manager on the console as well, and give it a button (`BUT_X = Hdd:\Apps\Aurora\Aurora.xex`) so holding that button at startup opens it instead. When Omni360 is the default, its Exit menu offers the Xbox Dashboard instead of Exit. And if B opening that menu is one press too many, **Settings → Personalize → B on Home opens** can turn B off on Home, or swap B and Back so the Exit menu is the small button's job. On a soft-modded console, DashLaunch only loads once the exploit has run, so start the exploit as usual first. More in the [Setup Guide](docs/Setup%20Guide.md#7-make-it-your-dashboard-optional).
 
 <br>
 
