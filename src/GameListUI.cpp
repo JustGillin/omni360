@@ -4937,6 +4937,12 @@ static unsigned long RecentCover(const HomeRecentView &tile)
     return tile.cover != 0 ? tile.cover : tile.titleId;
 }
 
+// Its wallpaper's and logo's key, the same way.
+static unsigned long RecentArt(const HomeRecentView &tile)
+{
+    return tile.art != 0 ? tile.art : tile.titleId;
+}
+
 static D3DTexture *BoxArtFor(unsigned long titleId)
 {
     D3DTexture *texture = CachedBoxArt(titleId);
@@ -5353,7 +5359,8 @@ static void AskTileArt(unsigned long titleId)
         return;
     if ((IsHomebrewCoverKey(titleId) || IsIndieGameKey(titleId) || IsEntryCoverKey(titleId) ||
          (titleId & 0xFF000000UL) == 0xEC000000UL) && // a Store name's key (StoreCoverKey)
-        !HasCustomArt(titleId, false)) // unless you gave it one (Change background)
+        !HasCustomArt(titleId, false) &&             // unless you gave it one (Change background)
+        ArtFallbackFor(titleId) == titleId)          // or it's an entry whose title has one
         return;
     if (TileArtFor(titleId) != NULL)
         return;
@@ -5399,7 +5406,11 @@ static const TileLogo *TileLogoFor(unsigned long titleId)
 
 static void AskTileLogo(unsigned long titleId)
 {
-    if (titleId == 0 || (!HasLaunchBoxLogo(titleId) && !HasCustomArt(titleId, true)) || TileLogoFor(titleId) != NULL)
+    // An entry's own key (#77) has its title's logo when you gave it none.
+    const unsigned long title = titleId != 0 ? ArtFallbackFor(titleId) : 0;
+    if (titleId == 0 ||
+        (!HasLaunchBoxLogo(title) && !HasCustomArt(titleId, true) && !HasCustomArt(title, true)) ||
+        TileLogoFor(titleId) != NULL)
         return;
     for (int i = 0; i < g_tileLogoAskedCount; ++i)
         if (g_tileLogoAsked[i] == titleId)
@@ -11041,8 +11052,8 @@ static HomeWallpapers HomeWallpaper(const HomePageView &view, int focus, unsigne
     const unsigned long wanted =
         instead != 0 ? instead
                      : ((focus >= 0 && focus < view.recentCount &&
-                         AppHasOwnArt(view.recents[focus].app, view.recents[focus].titleId, false))
-                            ? view.recents[focus].titleId
+                         AppHasOwnArt(view.recents[focus].app, RecentArt(view.recents[focus]), false))
+                            ? RecentArt(view.recents[focus])
                             : 0);
 
     if (wanted != g_homeArtWanted)
@@ -11071,9 +11082,9 @@ static HomeWallpapers HomeWallpaper(const HomePageView &view, int focus, unsigne
             int i = focus + n;
             if (view.recentCount > 0)
                 i = (i + view.recentCount) % view.recentCount; // the list goes round
-            if (i < 0 || i >= view.recentCount || !AppHasOwnArt(view.recents[i].app, view.recents[i].titleId, false))
+            if (i < 0 || i >= view.recentCount || !AppHasOwnArt(view.recents[i].app, RecentArt(view.recents[i]), false))
                 continue;
-            const unsigned long tid = view.recents[i].titleId;
+            const unsigned long tid = RecentArt(view.recents[i]);
             if (tid != 0 && StoreArtFor(tid, STORE_ART_BACKGROUND) == NULL)
                 RequestStoreArt(tid, STORE_ART_BACKGROUND);
         }
@@ -12049,7 +12060,7 @@ static void DrawHomeTileArt(const HomeRecentView &tile, float x, float y, float 
     if (tile.disc && cover == NULL)
         DrawDiscArt(x, y, s, h);
     else
-        DrawTileArtStyled(tile.titleId, cover, NULL, x, y, s, h, turn, shade);
+        DrawTileArtStyled(RecentArt(tile), cover, NULL, x, y, s, h, turn, shade);
 
     // What's in the drive: a small disc in the top right corner, on a dark
     // dot so it reads over any cover.
@@ -12098,7 +12109,7 @@ static void DrawHomeTileLetter(const HomeRecentView &tile, float x, float y, flo
 static void DrawHomeTileBand(const HomeRecentView &tile, float x, float y, float s, float h, bool text,
                              bool live = true)
 {
-    if (!tile.favourites && AppHasOwnArt(tile.app, tile.titleId, true) && CardHasLogo(tile.titleId))
+    if (!tile.favourites && AppHasOwnArt(tile.app, RecentArt(tile), true) && CardHasLogo(RecentArt(tile)))
         return; // its logo says it
     const float bandH = LineHeight(0.8f) * 1.2f + S(18.0f);
     if (!text)
@@ -12612,9 +12623,9 @@ static void HomeNameMeasure(const HomePageView &view, const HomeLayout &L, HomeN
     // would be over two lines, no wider than it may run.
     if (HomeOpt(UI_OPT_NAME_LOGO) && g.name != NULL && view.recentFocus >= 0 && view.recentFocus < view.recentCount &&
         !view.recents[view.recentFocus].favourites &&
-        AppHasOwnArt(view.recents[view.recentFocus].app, view.recents[view.recentFocus].titleId, true))
+        AppHasOwnArt(view.recents[view.recentFocus].app, RecentArt(view.recents[view.recentFocus]), true))
     {
-        const unsigned long titleId = view.recents[view.recentFocus].titleId;
+        const unsigned long titleId = RecentArt(view.recents[view.recentFocus]);
         AskTileLogo(titleId);
         const TileLogo *logo = TileLogoFor(titleId);
         if (logo != NULL && logo->width > 0.0f && logo->height > 0.0f)
@@ -15822,10 +15833,10 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         // until that's here, its cover in the middle of the colour.
         D3DTexture *cover = BoxArtFor(RecentCover(game));
         bool drawn = false;
-        if (TileIsWide(tile) && AppHasOwnArt(game.app, game.titleId, false))
+        if (TileIsWide(tile) && AppHasOwnArt(game.app, RecentArt(game), false))
         {
-            AskTileArt(game.titleId);
-            const TileArt *wall = TileArtFor(game.titleId);
+            AskTileArt(RecentArt(game));
+            const TileArt *wall = TileArtFor(RecentArt(game));
             if (wall != NULL && ArtFade(wall->texture) > 0.0f)
             {
                 float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
@@ -15880,7 +15891,7 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         (tile.kind == UI_TILE_KIND_GAME || tile.kind == UI_TILE_KIND_RECENT || tile.kind == UI_TILE_KIND_FEATURED ||
          tile.kind == UI_TILE_KIND_DISC) &&
         game.titleId != 0 &&
-        !game.favourites && AppHasOwnArt(game.app, game.titleId, false))
+        !game.favourites && AppHasOwnArt(game.app, RecentArt(game), false))
     {
         const float period = 12.0f, t = fmodf((float)(TimerMs() / 1000.0) + i * 1.7f, period);
         float alt = t < 6.0f ? 0.0f : 1.0f;
@@ -15892,8 +15903,8 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         {
             if (!TileIsWide(tile))
             {
-                AskTileArt(game.titleId);
-                const TileArt *wall = TileArtFor(game.titleId);
+                AskTileArt(RecentArt(game));
+                const TileArt *wall = TileArtFor(RecentArt(game));
                 if (wall != NULL)
                 {
                     float u0 = 0.0f, u1 = 1.0f;
@@ -15909,8 +15920,8 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
             }
             else
             {
-                AskTileLogo(game.titleId);
-                const TileLogo *logo = TileLogoFor(game.titleId);
+                AskTileLogo(RecentArt(game));
+                const TileLogo *logo = TileLogoFor(RecentArt(game));
                 if (logo != NULL && logo->width > 0.0f)
                 {
                     FillRound(x, y, w, h, r, WithAlpha(0xFF000000, 0.45f * alt));
@@ -16903,8 +16914,8 @@ static void DrawFlatGame(const HomeRecentView &tile, const BoxView &b, D3DCOLOR 
         float artAspect = 0.0f;
         if (g_tileStyle == UI_TILE_WIDE)
         {
-            AskTileArt(tile.titleId);
-            const TileArt *wall = TileArtFor(tile.titleId);
+            AskTileArt(RecentArt(tile));
+            const TileArt *wall = TileArtFor(RecentArt(tile));
             if (wall != NULL)
             {
                 texture = wall->texture;
@@ -17303,7 +17314,7 @@ static void DrawCarouselQuads(const HomePageView &view, bool recentsFocused, boo
         {
             const bool named = g_look.name == UI_CAROUSEL_NAME_TILE && tile.name != NULL &&
                                (TilesNamed() || HomeTileLettered(tile)) &&
-                               (!AppHasOwnArt(tile.app, tile.titleId, true) || !CardHasLogo(tile.titleId));
+                               (!AppHasOwnArt(tile.app, RecentArt(tile), true) || !CardHasLogo(RecentArt(tile)));
             if (named || HomeTileLettered(tile))
             {
                 // On the part of it that shows (showL..showR, above): the
@@ -18704,9 +18715,9 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     {
         unsigned long tileGame = 0;
         if (view.tileFocus >= 0 && view.tileFocus < UI_HOME_TILES_MAX &&
-            AppHasOwnArt(view.tiles[view.tileFocus].app, view.tiles[view.tileFocus].titleId, false) &&
+            AppHasOwnArt(view.tiles[view.tileFocus].app, RecentArt(view.tiles[view.tileFocus]), false) &&
             !view.tiles[view.tileFocus].favourites)
-            tileGame = view.tiles[view.tileFocus].titleId;
+            tileGame = RecentArt(view.tiles[view.tileFocus]);
         const int focusTile = view.recentCount > 0 ? view.recentFocus : -1;
         DrawHomeWallpaper(HomeWallpaper(view, rowHidden ? -1 : focusTile, tileGame));
     }

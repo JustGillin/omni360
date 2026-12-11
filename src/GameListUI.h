@@ -1138,6 +1138,7 @@ struct HomeRecentView
 {
     unsigned long titleId; // its cover, and the page's wallpaper; 0 for none
     unsigned long cover;   // its cover's key where that isn't titleId (a library entry's own, #53); 0: titleId
+    unsigned long art;     // its wallpaper's and logo's key where that isn't titleId (a library entry's own, #77); 0: titleId
     // Which library entry it is, plus one; 0 when not known. Two entries can
     // share a title ID (Red Dead Redemption and Undead Nightmare's own disc),
     // so A, X and Y go by this rather than finding the first with titleId.

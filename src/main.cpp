@@ -5795,15 +5795,17 @@ static bool g_coverPrefetchFits = true;
 // by its own name's cover - the Store's for it.
 static void AssignEntryCovers(const Library &lib)
 {
+    ClearArtFallbacks();
     for (int i = 0; i < lib.count; ++i)
     {
         InstalledGame &game = lib.games[i];
         game.coverKey = 0;
+        game.artKey = 0;
         // Without a title ID, always its own: key 0 was every such game's,
         // so one's cover was all of theirs (issue #77). GameArtKey too.
         if (game.titleId == 0)
         {
-            game.coverKey = EntryCoverKey(game.packagePath);
+            game.coverKey = game.artKey = EntryCoverKey(game.packagePath);
             continue;
         }
         if (IsIndieGameKey(game.titleId))
@@ -5812,6 +5814,13 @@ static void AssignEntryCovers(const Library &lib)
         for (int j = 0; j < lib.count && !shared; ++j)
             shared = j != i && lib.games[j].titleId == game.titleId;
         const unsigned long key = EntryCoverKey(game.packagePath);
+        // Sharing it: its wallpaper and logo by its own key too, its title's
+        // until you give it its own (#77).
+        if (shared)
+        {
+            game.artKey = key;
+            SetArtFallback(key, game.titleId);
+        }
         if (shared && HasCustomCover(key))
             game.coverKey = key;
         else if (!HasCustomCover(game.titleId))
@@ -18768,11 +18777,10 @@ static void OpenGameByTitleId(Shell &shell, const Library &lib, unsigned long ti
 static void OpenLibraryGame(Shell &shell, const Library &lib, const InstalledGame &chosen)
 {
     OpenGameByTitleId(shell, lib, chosen.titleId, chosen.displayName, &chosen);
-    if (chosen.titleId == 0)
-    {
-        _snprintf(g_pageCopyPath, sizeof(g_pageCopyPath), "%s", chosen.packagePath);
-        g_pageCopyPath[sizeof(g_pageCopyPath) - 1] = '\0';
-    }
+    // Which copy: one without a title ID is found by it (PageLibraryGame),
+    // and one sharing its title ID shows its own art (#77).
+    _snprintf(g_pageCopyPath, sizeof(g_pageCopyPath), "%s", chosen.packagePath);
+    g_pageCopyPath[sizeof(g_pageCopyPath) - 1] = '\0';
 }
 
 // The library's game by its title ID - the one the scan kept, as it keeps
@@ -19416,12 +19424,21 @@ static StoreGameView MakeStoreGameView(Shell &shell, const Library &lib)
     view.titleId = g_storeGame.titleId;
     view.indie = StoreGameIsIndie();
     view.coverKey = view.indie ? IndieCoverKey(g_storeGame.name) : StoreCoverKey(g_storeGame.titleId, g_storeGame.name);
-    if (g_storeGame.titleId == 0 && !view.indie)
+    if (!view.indie && g_pageCopyPath[0] != '\0')
     {
-        // A library game without a title ID: its own cover and wallpaper (#77).
-        const InstalledGame *copy = PageLibraryGame(lib);
-        if (copy != NULL && copy->coverKey != 0)
-            view.titleId = view.coverKey = copy->coverKey;
+        // Opened from the library: that copy's own wallpaper - and, without
+        // a title ID, its own cover (#77).
+        for (int i = 0; i < lib.count; ++i)
+        {
+            const InstalledGame &copy = lib.games[i];
+            if (copy.titleId != g_storeGame.titleId || strcmp(copy.packagePath, g_pageCopyPath) != 0)
+                continue;
+            if (copy.artKey != 0)
+                view.titleId = copy.artKey;
+            if (copy.titleId == 0 && copy.coverKey != 0)
+                view.coverKey = copy.coverKey;
+            break;
+        }
     }
     view.name = g_storeGame.name;
     view.trainer = TrainerOnFor(lib, g_storeGame.titleId) ? Tr(STR_TRAINER_IS_ON) : NULL;
@@ -22145,8 +22162,9 @@ static void AddCarouselRow(HomePageView &view, const Shell &shell, const Library
     {
         const int g = order[k];
         HomeRecentView &tile = AddHomeTile(view);
-        tile.titleId = GameArtKey(lib.games[g]); // its title ID, or its own key without one (#77)
+        tile.titleId = lib.games[g].titleId;
         tile.cover = lib.games[g].coverKey;
+        tile.art = lib.games[g].artKey; // its own wallpaper and logo, beside one sharing its title ID (#77)
         tile.entry = g + 1;
         tile.name = ShownName(lib.games[g]);
     }
@@ -23509,7 +23527,9 @@ static void FreeArtRows(ArtPickerRows &rows)
     memset(&rows, 0, sizeof(rows));
 }
 
-static void ChangeGameArtHeld(unsigned long key, const char *shown, bool logo)
+// key: whose sources are listed. saveKey: where the pick is kept - key, or
+// a library entry's own (#77).
+static void ChangeGameArtHeld(unsigned long key, const char *shown, bool logo, unsigned long saveKey)
 {
     static ArtPickerRows rows;
     memset(&rows, 0, sizeof(rows));
@@ -23637,17 +23657,17 @@ static void ChangeGameArtHeld(unsigned long key, const char *shown, bool logo)
         }
         bool ok = true;
         if (picked == 0)
-            ok = SetCustomArt(key, logo, NULL, 0);
+            ok = SetCustomArt(saveKey, logo, NULL, 0);
         else
         {
             // Seen in the picker, so normally fetched already; fetched now if
             // A came before it was.
             FetchArtRow(rows, picked);
-            ok = rows.bytes[picked] != NULL && SetCustomArt(key, logo, rows.bytes[picked], rows.sizes[picked]);
+            ok = rows.bytes[picked] != NULL && SetCustomArt(saveKey, logo, rows.bytes[picked], rows.sizes[picked]);
         }
         FreeArtRows(rows);
         DeleteFileA(phoneFile); // kept as its art now, if it was picked
-        ReloadStoreArtFor(key);
+        ReloadStoreArtFor(saveKey);
         if (ok)
             ShowShellToast(Tr(logo ? STR_LOGO_CHANGED : STR_BACKGROUND_CHANGED), shown, UI_TOAST_SUCCESS);
         else
@@ -23658,10 +23678,10 @@ static void ChangeGameArtHeld(unsigned long key, const char *shown, bool logo)
 }
 
 // Over the page it was opened from, as Change cover is.
-static void ChangeGameArt(unsigned long key, const char *shown, bool logo)
+static void ChangeGameArt(unsigned long key, const char *shown, bool logo, unsigned long saveKey = 0)
 {
     HoldDialogBackdrop();
-    ChangeGameArtHeld(key, shown, logo);
+    ChangeGameArtHeld(key, shown, logo, saveKey != 0 ? saveKey : key);
     ReleaseDialogBackdrop();
 }
 
@@ -23883,9 +23903,9 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         RequestLibraryCovers(lib); // which key each entry is drawn by may have changed
     }
     else if (picked >= 0 && options[picked] == OPTION_CHANGE_BACKGROUND)
-        ChangeGameArt(artKey, shown, false);
+        ChangeGameArt(titleId != 0 ? titleId : artKey, shown, false, artKey); // its title's sources, kept as its own
     else if (picked >= 0 && options[picked] == OPTION_CHANGE_LOGO)
-        ChangeGameArt(artKey, shown, true);
+        ChangeGameArt(titleId != 0 ? titleId : artKey, shown, true, artKey);
     else if (picked >= 0 && options[picked] == OPTION_LAUNCH_FILE)
         ChooseLaunchFile(titleId, launchFolder, shown);
     ReleaseDialogBackdrop();
@@ -24253,6 +24273,29 @@ static LibraryPageView MakeShelfView(const Shell &shell, ShelfKind kind)
         view.emptyHint = Tr(STR_SHELF_EMPTY_HINT);
     }
     return view;
+}
+
+// Y on the disc's tile: its cover, background and logo, by its title ID -
+// so what's picked is the installed copy's too. Nothing while it's being
+// read, or for a disc that isn't a game.
+static bool DiscArtOptions(const Shell &shell)
+{
+    const unsigned long titleId = g_coverDiscTitleId;
+    if (!shell.hasDisc || titleId == 0)
+        return false;
+    char shown[sizeof(shell.discName)];
+    _snprintf(shown, sizeof(shown), "%s", shell.discName);
+    shown[sizeof(shown) - 1] = '\0';
+    const char *labels[3] = { Tr(STR_CHANGE_COVER), Tr(STR_CHANGE_BACKGROUND), Tr(STR_CHANGE_LOGO) };
+    int icons[3] = { UI_ICON_COVER, UI_ICON_BACKGROUND, UI_ICON_LOGO };
+    HoldDialogBackdrop();
+    const int picked = ShowAlertListUI(shown, NULL, labels, NULL, 3, 0, icons);
+    if (picked == 0)
+        ChangeGameCover(titleId, shown);
+    else if (picked == 1 || picked == 2)
+        ChangeGameArt(titleId, shown, picked == 2);
+    ReleaseDialogBackdrop();
+    return true;
 }
 
 // Y on an app, homebrew or emulator: rename it, as a game can be. There's
@@ -24770,7 +24813,7 @@ static int LibraryIndexForTitle(const Library &lib, unsigned long titleId)
 static int HomeTileLibraryIndex(const Library &lib, const HomeRecentView &tile)
 {
     const int i = tile.entry - 1;
-    if (i >= 0 && i < lib.count && GameArtKey(lib.games[i]) == tile.titleId)
+    if (i >= 0 && i < lib.count && lib.games[i].titleId == tile.titleId)
         return i;
     return LibraryIndexForTitle(lib, tile.titleId);
 }
@@ -31872,6 +31915,10 @@ int main()
                         acted = true;
                     }
                 }
+                else if ((pressed & XINPUT_GAMEPAD_Y) && home.recents[shell.homeSelected].disc)
+                {
+                    acted = DiscArtOptions(shell); // its cover, background and logo
+                }
                 else if ((pressed & XINPUT_GAMEPAD_Y) && !home.recents[shell.homeSelected].disc)
                 {
                     // The same Options as on the grid: favourite, rename, trainer.
@@ -32003,6 +32050,10 @@ int main()
             else if (onDisc && (pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_START)))
             {
                 acted = DiscTileAction(shell, lib, gamesPath, pressed);
+            }
+            else if (onDisc && (pressed & XINPUT_GAMEPAD_Y))
+            {
+                acted = DiscArtOptions(shell); // its cover, background and logo
             }
             else if ((pressed & XINPUT_GAMEPAD_A) && chosenGame >= 0)
             {
@@ -32988,7 +33039,11 @@ int main()
                 // the same as they do on the grid.
                 const bool onDisc = view.recentCount > 0 && view.recents[view.recentFocus].disc;
                 if (onDisc)
+                {
                     hintCount = AddDiscHints(shell, hints, hintCount);
+                    if (g_coverDiscTitleId != 0) // its cover, background and logo
+                        hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_OPTIONS));
+                }
                 else if (view.recentCount > 0 && view.recents[view.recentFocus].app)
                 {
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_START));
@@ -33062,6 +33117,8 @@ int main()
                         default:
                             break;
                         }
+                        if (g_coverDiscTitleId != 0) // its cover, background and logo
+                            hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_OPTIONS));
                     }
                     else if (LibraryGameAt(shell, lib, shell.librarySelected) >= 0)
                     {
