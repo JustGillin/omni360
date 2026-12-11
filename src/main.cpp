@@ -31052,8 +31052,14 @@ int main()
         else if (SignInAsks() && !AnyoneSignedIn())
         {
             // With the online sign-in wanted, the screen shown is the online
-            // one: asking twice would only fight the system UI.
-            const DWORD shown = XShowSigninUI(1, online ? XSSUI_FLAGS_SHOWONLYONLINEENABLED | XSSUI_FLAGS_ALLOW_SIGNOUT : 0);
+            // one: asking twice would only fight the system UI. The same
+            // liveblock guard as below: blocked, the ordinary screen shows
+            // instead, so Ask can still pick a local profile.
+            const bool blocked = DashLaunchSetting("liveblock") == DASHLAUNCH_SETTING_ON;
+            if (online && blocked)
+                dprintf("[sign-in] online sign-in wanted, but DashLaunch's liveblock is on - the ordinary sign-in screen\n");
+            const DWORD shown =
+                XShowSigninUI(1, online && !blocked ? XSSUI_FLAGS_SHOWONLYONLINEENABLED | XSSUI_FLAGS_ALLOW_SIGNOUT : 0);
             dprintf("[sign-in] nobody signed in: the sign-in screen (%lu)\n", shown);
             asked = true;
         }
