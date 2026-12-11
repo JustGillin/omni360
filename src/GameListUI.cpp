@@ -5351,7 +5351,7 @@ static void AskTileArt(unsigned long titleId)
 {
     if (titleId == 0)
         return;
-    if ((IsHomebrewCoverKey(titleId) || IsIndieGameKey(titleId) ||
+    if ((IsHomebrewCoverKey(titleId) || IsIndieGameKey(titleId) || IsEntryCoverKey(titleId) ||
          (titleId & 0xFF000000UL) == 0xEC000000UL) && // a Store name's key (StoreCoverKey)
         !HasCustomArt(titleId, false)) // unless you gave it one (Change background)
         return;
@@ -7470,8 +7470,9 @@ static bool ItemShowsLetter(const LibraryItems &it, int item)
 {
     if (ItemIsDisc(it, item) || ItemBoxArt(it, item) != NULL)
         return false;
-    if (it.view->isApps)
-        return true;
+    if (it.view->isApps) // unless a Wide tile has the wallpaper you gave it to show
+        return g_tileStyle != UI_TILE_WIDE || it.view->coverKeys == NULL ||
+               !HasCustomArt(it.view->coverKeys[ItemGameIndex(it, item)], false);
     const Icon *icon = ItemIcon(it, item);
     return icon != NULL && icon->texture == NULL;
 }
@@ -7522,9 +7523,12 @@ static unsigned long ItemWallpaperId(const LibraryItems &it, int item)
 {
     if (ItemIsDisc(it, item))
         return it.view->discTitleId;
+    // An app's by its cover's key: a wallpaper or logo you gave it.
+    if (it.view->coverKeys != NULL)
+        return it.view->coverKeys[ItemGameIndex(it, item)];
     if (it.view->isApps || it.view->games == NULL)
         return 0;
-    return it.view->games[ItemGameIndex(it, item)].titleId;
+    return GameArtKey(it.view->games[ItemGameIndex(it, item)]);
 }
 
 static void DrawItemArt(const LibraryItems &it, int item, float x, float y, float s, float h, float turn = BOX_TURN)
@@ -9253,10 +9257,12 @@ int ShowAlertListYActionUI(const char *heading, const char *message, const char 
 
 int ShowCoverPickerUI(const char *heading, const char *message, const char **labels, const char **notes, int count,
                       int focus, CoverPickerLoadFn load, void *ctx, const WCHAR *yLabel, bool *yPressed,
-                      float previewAspect)
+                      float previewAspect, const WCHAR *xLabel, bool *xPressed)
 {
     if (yPressed != NULL)
         *yPressed = false;
+    if (xPressed != NULL)
+        *xPressed = false;
     if (!g_Initialized || count <= 0)
         return -1;
     if (count > PICKER_MAX)
@@ -9309,11 +9315,16 @@ int ShowCoverPickerUI(const char *heading, const char *message, const char **lab
     const float cardX = (g_M.screenW - cardW) * 0.5f;
     const float restY = (g_M.screenH - cardH) * 0.5f;
 
-    // A, then Y when there is one, then B - last, as on every page.
-    ButtonHint hints[3];
+    // A, then X and Y when there are, then B - last, as on every page.
+    ButtonHint hints[4];
     int hintCount = 0;
     hints[hintCount].sprite = SpriteForButton(UI_BUTTON_A);
     hints[hintCount++].label = TrW(STR_SELECT);
+    if (xLabel != NULL)
+    {
+        hints[hintCount].sprite = SpriteForButton(UI_BUTTON_X);
+        hints[hintCount++].label = xLabel;
+    }
     if (yLabel != NULL)
     {
         hints[hintCount].sprite = SpriteForButton(UI_BUTTON_Y);
@@ -9353,6 +9364,14 @@ int ShowCoverPickerUI(const char *heading, const char *message, const char **lab
             PlayUiSound(UI_SOUND_SELECT);
             if (yPressed != NULL)
                 *yPressed = true;
+            result = focus;
+            break;
+        }
+        if (xLabel != NULL && (input.pressed & XINPUT_GAMEPAD_X))
+        {
+            PlayUiSound(UI_SOUND_SELECT);
+            if (xPressed != NULL)
+                *xPressed = true;
             result = focus;
             break;
         }
@@ -11008,13 +11027,23 @@ struct HomeWallpapers
 };
 
 // Which wallpapers to draw this frame, and what to ask for.
+// An app's titleId is only its cover's key: it has a wallpaper or a logo
+// once you've given it one (Change background, Change logo), and none to
+// download - so it's only asked for then.
+static bool AppHasOwnArt(bool app, unsigned long key, bool logo)
+{
+    return !app || (key != 0 && HasCustomArt(key, logo));
+}
+
 static HomeWallpapers HomeWallpaper(const HomePageView &view, int focus, unsigned long instead = 0)
 {
-    // An app has no wallpaper: its titleId is only its cover's key. A game
-    // tile with focus has its own game's.
+    // A tile with focus has its own game's - or app's, if you gave it one.
     const unsigned long wanted =
         instead != 0 ? instead
-                     : ((focus >= 0 && focus < view.recentCount && !view.recents[focus].app) ? view.recents[focus].titleId : 0);
+                     : ((focus >= 0 && focus < view.recentCount &&
+                         AppHasOwnArt(view.recents[focus].app, view.recents[focus].titleId, false))
+                            ? view.recents[focus].titleId
+                            : 0);
 
     if (wanted != g_homeArtWanted)
     {
@@ -11042,7 +11071,7 @@ static HomeWallpapers HomeWallpaper(const HomePageView &view, int focus, unsigne
             int i = focus + n;
             if (view.recentCount > 0)
                 i = (i + view.recentCount) % view.recentCount; // the list goes round
-            if (i < 0 || i >= view.recentCount || view.recents[i].app)
+            if (i < 0 || i >= view.recentCount || !AppHasOwnArt(view.recents[i].app, view.recents[i].titleId, false))
                 continue;
             const unsigned long tid = view.recents[i].titleId;
             if (tid != 0 && StoreArtFor(tid, STORE_ART_BACKGROUND) == NULL)
@@ -12069,7 +12098,7 @@ static void DrawHomeTileLetter(const HomeRecentView &tile, float x, float y, flo
 static void DrawHomeTileBand(const HomeRecentView &tile, float x, float y, float s, float h, bool text,
                              bool live = true)
 {
-    if (!tile.favourites && !tile.app && CardHasLogo(tile.titleId))
+    if (!tile.favourites && AppHasOwnArt(tile.app, tile.titleId, true) && CardHasLogo(tile.titleId))
         return; // its logo says it
     const float bandH = LineHeight(0.8f) * 1.2f + S(18.0f);
     if (!text)
@@ -12582,7 +12611,8 @@ static void HomeNameMeasure(const HomePageView &view, const HomeLayout &L, HomeN
     // The game's logo for its name, when there is one: as tall as the name
     // would be over two lines, no wider than it may run.
     if (HomeOpt(UI_OPT_NAME_LOGO) && g.name != NULL && view.recentFocus >= 0 && view.recentFocus < view.recentCount &&
-        !view.recents[view.recentFocus].favourites && !view.recents[view.recentFocus].app)
+        !view.recents[view.recentFocus].favourites &&
+        AppHasOwnArt(view.recents[view.recentFocus].app, view.recents[view.recentFocus].titleId, true))
     {
         const unsigned long titleId = view.recents[view.recentFocus].titleId;
         AskTileLogo(titleId);
@@ -15792,7 +15822,7 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         // until that's here, its cover in the middle of the colour.
         D3DTexture *cover = BoxArtFor(RecentCover(game));
         bool drawn = false;
-        if (TileIsWide(tile) && !game.app)
+        if (TileIsWide(tile) && AppHasOwnArt(game.app, game.titleId, false))
         {
             AskTileArt(game.titleId);
             const TileArt *wall = TileArtFor(game.titleId);
@@ -15850,7 +15880,7 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         (tile.kind == UI_TILE_KIND_GAME || tile.kind == UI_TILE_KIND_RECENT || tile.kind == UI_TILE_KIND_FEATURED ||
          tile.kind == UI_TILE_KIND_DISC) &&
         game.titleId != 0 &&
-        !game.favourites && !game.app)
+        !game.favourites && AppHasOwnArt(game.app, game.titleId, false))
     {
         const float period = 12.0f, t = fmodf((float)(TimerMs() / 1000.0) + i * 1.7f, period);
         float alt = t < 6.0f ? 0.0f : 1.0f;
@@ -17273,7 +17303,7 @@ static void DrawCarouselQuads(const HomePageView &view, bool recentsFocused, boo
         {
             const bool named = g_look.name == UI_CAROUSEL_NAME_TILE && tile.name != NULL &&
                                (TilesNamed() || HomeTileLettered(tile)) &&
-                               (tile.app || !CardHasLogo(tile.titleId));
+                               (!AppHasOwnArt(tile.app, tile.titleId, true) || !CardHasLogo(tile.titleId));
             if (named || HomeTileLettered(tile))
             {
                 // On the part of it that shows (showL..showR, above): the
@@ -18673,7 +18703,8 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     else
     {
         unsigned long tileGame = 0;
-        if (view.tileFocus >= 0 && view.tileFocus < UI_HOME_TILES_MAX && !view.tiles[view.tileFocus].app &&
+        if (view.tileFocus >= 0 && view.tileFocus < UI_HOME_TILES_MAX &&
+            AppHasOwnArt(view.tiles[view.tileFocus].app, view.tiles[view.tileFocus].titleId, false) &&
             !view.tiles[view.tileFocus].favourites)
             tileGame = view.tiles[view.tileFocus].titleId;
         const int focusTile = view.recentCount > 0 ? view.recentFocus : -1;
