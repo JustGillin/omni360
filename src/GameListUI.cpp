@@ -5746,6 +5746,9 @@ static DWORD g_startupShownAt = 0;  // the first startup frame's tick count
 static DWORD g_startupLoadedAt = 0; // the first frame loading was done; 0 before
 static float g_dropFromX, g_dropFromY, g_dropFromR; // where the dot was then
 static bool g_startupFading = false;
+// Startup animation off (issue #55): the background alone while loading,
+// done the moment it's loaded, and only the background fades.
+static bool g_startupPlain = false;
 static DWORD g_startupFadeAt = 0;   // 0 until the fade's first frame
 
 // The word's layout and its pieces' textures, made on the first frame.
@@ -5946,6 +5949,8 @@ static void DrawStartupBackground(float alpha)
 // behind it and the BETA pill rising in. `hold` runs 0 to 1.
 static void DrawStartupMark(float hold, float alpha)
 {
+    if (!g_word.ready)
+        LayOutStartupWord(); // first setup's welcome draws it even when the startup didn't
     const StartupWord &w = g_word;
     const float k = g_M.screenH / 1080.0f;
     const float glow = EaseOut(Clamp01(hold));
@@ -5983,6 +5988,8 @@ static bool DrawStartupScreen(bool loaded)
 
     ClearClip();
     DrawStartupBackground(1.0f);
+    if (g_startupPlain)
+        return loaded;
 
     if (!loaded)
     {
@@ -6067,8 +6074,13 @@ bool RenderStartupFrame(bool loaded)
 
 void FadeOutStartupScreen()
 {
-    g_startupFading = g_word.ready;
+    g_startupFading = g_word.ready || g_startupPlain;
     g_startupFadeAt = 0;
+}
+
+void UiSetStartupAnimation(bool on)
+{
+    g_startupPlain = !on;
 }
 
 // ---------------------------------------------------------------------------
@@ -6314,7 +6326,8 @@ static void EndFrame()
             const float alpha = 1.0f - EaseInOut(f);
             ClearClip();
             DrawStartupBackground(alpha);
-            DrawStartupMark(1.0f, alpha);
+            if (!g_startupPlain)
+                DrawStartupMark(1.0f, alpha);
         }
         else
             g_startupFading = false;

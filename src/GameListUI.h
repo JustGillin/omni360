@@ -1505,6 +1505,10 @@ bool PrepareGameListIcons(const InstalledGame *games, int gameCount, int maxNew)
 // that follows, fading, until the app shows through.
 bool RenderStartupFrame(bool loaded);
 void FadeOutStartupScreen();
+// Off (issue #55): no dot and no mark - the background alone until loading
+// is done, then straight on, fading the background. Set before the first
+// RenderStartupFrame.
+void UiSetStartupAnimation(bool on);
 
 // A list of text rows with an optional second line each: Settings, and the
 // DLC pack and title update pickers.

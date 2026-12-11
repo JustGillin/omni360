@@ -122,6 +122,7 @@ extern "C" NTSTATUS XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
 #define LANGUAGE_KEY "language: "           // a code from Strings.h ("fr"); absent follows the console's language
 #define CLOCK_KEY "clock: "                 // "12" or "24"; absent follows the language (its @clock)
 #define CLOCK_SYNC_KEY "set-clock: "        // "yes" sets the clock from pool.ntp.org at start
+#define STARTUP_ANIMATION_KEY "startup-animation: " // "off": a plain screen while starting (issue #55)
 #define FTP_KEY "ftp: "                     // "yes" runs the FTP server while Omni360 is open
 #define FTP_USER_KEY "ftp-user: "           // its username; xboxftp, as Aurora's, unless set
 #define FTP_PASSWORD_KEY "ftp-password: "   // and password; xboxftp unless set
@@ -3207,6 +3208,15 @@ static bool ClockSyncAtStart()
     char value[16];
     GetSettingsPath(CLOCK_SYNC_KEY, "off", value, sizeof(value));
     return _stricmp(value, "yes") == 0;
+}
+
+// Whether the Omni360 mark plays while it starts, as the console comes back
+// from every game. On unless turned off.
+static bool StartupAnimationOn()
+{
+    char value[16];
+    GetSettingsPath(STARTUP_ANIMATION_KEY, "yes", value, sizeof(value));
+    return _stricmp(value, "off") != 0;
 }
 
 // Whether the FTP server runs. Off unless turned on: it opens the drives to
@@ -6337,6 +6347,7 @@ enum SettingsRow
     SETTINGS_ROW_AUTOSCAN,     // whether the library is read again at start, on or off
     SETTINGS_ROW_GUIDE_HOME,   // Omni360 Home in the Xbox Guide, on or off
     SETTINGS_ROW_SOUNDS,       // the interface's sounds, on or off
+    SETTINGS_ROW_STARTUP_ANIMATION, // the mark while starting, on or off (issue #55)
     SETTINGS_ROW_CASE_BANNER,  // the banner across 3D cases, on or off
     SETTINGS_ROW_SPEED_TEST,   // where a download's speed goes - SpeedTest.h
     SETTINGS_ROW_EJECT,        // opening the tray after a disc install, on or off
@@ -14167,6 +14178,12 @@ static void SetClockNow();
 
 // At start, on or off - and on sets it now too, as there's no Set now beside
 // it any more.
+static void ToggleStartupAnimation()
+{
+    if (!SetSettingsValue(STARTUP_ANIMATION_KEY, StartupAnimationOn() ? "off" : "yes"))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+}
+
 static void ToggleClockSync()
 {
     const bool on = !ClockSyncAtStart();
@@ -14902,6 +14919,11 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_SOUNDS,
                            Tr(STR_A_SOFT_TICK_AS_YOU));
         page.rows[page.count - 1].controls[0].on = UiSoundsSetting();
+
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_STARTUP_ANIMATION));
+        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_STARTUP_ANIMATION,
+                           Tr(STR_STARTUP_ANIMATION_HELP));
+        page.rows[page.count - 1].controls[0].on = StartupAnimationOn();
     }
 
     if (page.section == SETTINGS_SECTION_GENERAL)
@@ -15562,6 +15584,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     case SETTINGS_ROW_LIBRARY_FOLDER: FolderRowMenu(arg, lib, gamesPath, outcome); break;
     case SETTINGS_ROW_ADD_FOLDER:   AddLibraryFolder(lib, gamesPath, outcome); break;
     case SETTINGS_ROW_SOUNDS:       ToggleUiSounds(); break;
+    case SETTINGS_ROW_STARTUP_ANIMATION: ToggleStartupAnimation(); break;
     case SETTINGS_ROW_CASE_BANNER:  ToggleCaseBanner(); break;
     case SETTINGS_ROW_WALLPAPER:    RunWallpaperPicker(); break;
     case SETTINGS_ROW_INSTALL_TYPE: ToggleInstallType(); break;
@@ -30718,6 +30741,7 @@ int main()
         }
     }
 
+    UiSetStartupAnimation(StartupAnimationOn());
     static StartupLoad load;
     load.lib = &lib;
     load.fresh = fresh.games != NULL ? &fresh : NULL;
