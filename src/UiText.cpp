@@ -1075,9 +1075,17 @@ static float g_iconBoxes[ICON_WEIGHTS];     // a full-size icon's height, pixels
 #define ICON_FACE_NAME (kIconFaces[g_iconWeight].name)
 #define g_iconFace (g_iconFaces[g_iconWeight])
 #define g_iconBoxPerPoint (g_iconBoxes[g_iconWeight])
-// The sizes asked for lately: a tile's, the picker's.
-static HXUIFONT g_iconFonts[4];
-static float g_iconFontPoints[4];
+// The sizes asked for lately: a tile's, the picker's, a page button's. Home
+// can show a dozen sizes in one frame (tiles of several heights, the focused
+// one grown, neighbouring pages peeking in), so this holds more than a frame
+// needs and lets the least recently used go. With 4 kept, oldest first, a
+// frame with a fifth size missed on every icon - each a new XUI font and its
+// glyph drawn again - and Home ran at 6 fps (Metro theme, 2026-12-11).
+#define ICON_FONT_SIZES 24
+static HXUIFONT g_iconFonts[ICON_FONT_SIZES];
+static float g_iconFontPoints[ICON_FONT_SIZES];
+static DWORD g_iconFontUsed[ICON_FONT_SIZES]; // g_iconFontTick when last drawn
+static DWORD g_iconFontTick = 0;
 static int g_iconFontCount = 0;
 
 static bool LoadIconFace()
@@ -1133,22 +1141,31 @@ bool UiFont::DrawIcon(WCHAR glyph, float cx, float cy, float pixels, DWORD dwCol
         return false;
     const float points = floorf(pixels / g_iconBoxPerPoint + 0.5f);
     HXUIFONT font = NULL;
+    ++g_iconFontTick;
     for (int i = 0; i < g_iconFontCount && font == NULL; ++i)
         if (g_iconFontPoints[i] == points)
+        {
             font = g_iconFonts[i];
+            g_iconFontUsed[i] = g_iconFontTick;
+        }
     if (font == NULL)
     {
         if (FAILED(XuiCreateFont(ICON_FACE_NAME, points, XUI_FONT_STYLE_NORMAL, 0, &font)))
             return false;
-        if (g_iconFontCount == 4)
+        int slot = g_iconFontCount;
+        if (slot == ICON_FONT_SIZES)
         {
-            XuiReleaseFont(g_iconFonts[0]);
-            memmove(g_iconFonts, g_iconFonts + 1, 3 * sizeof(g_iconFonts[0]));
-            memmove(g_iconFontPoints, g_iconFontPoints + 1, 3 * sizeof(g_iconFontPoints[0]));
-            g_iconFontCount = 3;
+            slot = 0;
+            for (int i = 1; i < ICON_FONT_SIZES; ++i)
+                if (g_iconFontTick - g_iconFontUsed[i] > g_iconFontTick - g_iconFontUsed[slot])
+                    slot = i; // used longest ago (unsigned, so it wraps safely)
+            XuiReleaseFont(g_iconFonts[slot]);
         }
-        g_iconFonts[g_iconFontCount] = font;
-        g_iconFontPoints[g_iconFontCount++] = points;
+        else
+            ++g_iconFontCount;
+        g_iconFonts[slot] = font;
+        g_iconFontPoints[slot] = points;
+        g_iconFontUsed[slot] = g_iconFontTick;
     }
     XUIFontMetrics fm;
     XUICharMetrics cm, ref;
