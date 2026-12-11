@@ -1823,6 +1823,11 @@ void ResumeQueueJob(int id)
         return;
 
     bool woken = false;
+    // Copied under the lock, asked for after it (issue #40): resuming is
+    // queueing again, so the PC fetches ahead as it would for a fresh job.
+    char fetchItem[64] = "";
+    char fetchFile[DLC_RAR_FILENAME_LEN] = "";
+    char fetchAuth[IAS3_AUTH_HEADER_MAX] = "";
 
     EnterCriticalSection(&g_lock);
     for (int i = 0; i < MAX_QUEUE_JOBS; ++i)
@@ -1843,6 +1848,18 @@ void ResumeQueueJob(int id)
             SyncView(job);
             SaveQueueStateLocked();
             woken = true;
+            if (job.kind == QUEUE_JOB_DLC_PACK && job.pack.only[0] == '\0')
+            {
+                CopyText(fetchItem, sizeof(fetchItem), job.pack.item[0] != '\0' ? job.pack.item : AO_DLC_ITEM);
+                CopyText(fetchFile, sizeof(fetchFile), job.pack.filename);
+                CopyText(fetchAuth, sizeof(fetchAuth), job.authHeader);
+            }
+            else if (job.kind == QUEUE_JOB_TITLE_UPDATE)
+            {
+                CopyText(fetchItem, sizeof(fetchItem), AO_TITLE_UPDATE_ITEM);
+                CopyText(fetchFile, sizeof(fetchFile), job.update.filename);
+                CopyText(fetchAuth, sizeof(fetchAuth), job.authHeader);
+            }
         }
         else if (job.state == QUEUE_ACTIVE && job.pauseRequested)
         {
@@ -1856,6 +1873,8 @@ void ResumeQueueJob(int id)
     }
     LeaveCriticalSection(&g_lock);
 
+    if (fetchFile[0] != '\0')
+        PcHelperPrefetch(fetchItem, fetchFile, fetchAuth);
     if (woken)
         SetEvent(g_wake);
 }
