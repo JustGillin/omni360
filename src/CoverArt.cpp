@@ -936,6 +936,11 @@ unsigned long EntryCoverKey(const char *packagePath)
     return ENTRY_KEY_TAG | NameHash(packagePath != NULL ? packagePath : "");
 }
 
+bool IsEntryCoverKey(unsigned long key)
+{
+    return (key & 0xFF000000UL) == ENTRY_KEY_TAG;
+}
+
 // ---------------------------------------------------------------------------
 // Homebrew, found on xboxunity by name
 // ---------------------------------------------------------------------------

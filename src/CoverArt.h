@@ -199,6 +199,9 @@ bool IsIndieGameKey(unsigned long key);
 // that shares its title ID with another and has a cover picked for it alone
 // (issue #53). Only ever a custom cover: nothing is downloaded for one.
 unsigned long EntryCoverKey(const char *packagePath);
+// One of those: never a title ID, so nothing is downloaded by it - its
+// cover, wallpaper and logo are only the ones you give it.
+bool IsEntryCoverKey(unsigned long key);
 
 // The names behind the homebrew keys in the next RequestCoverArt list.
 // Replaces any earlier names.

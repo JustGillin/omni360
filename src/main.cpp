@@ -70,6 +70,7 @@ end-to-end on real hardware against a real 27-game library.
 #include "ArchiveOrgDLC.h"
 #include "ArchiveOrgSignIn.h"
 #include "PhoneSignIn.h"
+#include "PhonePicture.h"
 #include "qrcodegen.h"
 #include "downloadFile.h" // DownloadProgressFn + FormatBytes, for the progress callback
 #include "GodConvert.h"
@@ -122,6 +123,8 @@ extern "C" NTSTATUS XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
 #define LANGUAGE_KEY "language: "           // a code from Strings.h ("fr"); absent follows the console's language
 #define CLOCK_KEY "clock: "                 // "12" or "24"; absent follows the language (its @clock)
 #define CLOCK_SYNC_KEY "set-clock: "        // "yes" sets the clock from pool.ntp.org at start
+#define STARTUP_ANIMATION_KEY "startup-animation: " // "off": a plain screen while starting (issue #55)
+#define GAME_PAGE_SIDEBAR_KEY "game-page-sidebar: " // "off": game pages from Games take the whole screen (#76)
 #define FTP_KEY "ftp: "                     // "yes" runs the FTP server while Omni360 is open
 #define FTP_USER_KEY "ftp-user: "           // its username; xboxftp, as Aurora's, unless set
 #define FTP_PASSWORD_KEY "ftp-password: "   // and password; xboxftp unless set
@@ -3213,6 +3216,30 @@ static bool ClockSyncAtStart()
     return _stricmp(value, "yes") == 0;
 }
 
+// Whether the Omni360 mark plays while it starts, as the console comes back
+// from every game. On unless turned off.
+static bool StartupAnimationOn()
+{
+    char value[16];
+    GetSettingsPath(STARTUP_ANIMATION_KEY, "yes", value, sizeof(value));
+    return _stricmp(value, "off") != 0;
+}
+
+// Whether Games' sidebar stays beside a game's page. On unless turned off.
+// Asked several times a frame (SidebarShown), so read once and kept - only
+// ToggleGamePageSidebar changes it.
+static int g_gamePageSidebar = -1; // -1 not read yet
+static bool GamePageSidebarOn()
+{
+    if (g_gamePageSidebar < 0)
+    {
+        char value[16];
+        GetSettingsPath(GAME_PAGE_SIDEBAR_KEY, "yes", value, sizeof(value));
+        g_gamePageSidebar = _stricmp(value, "off") != 0 ? 1 : 0;
+    }
+    return g_gamePageSidebar != 0;
+}
+
 // Whether the FTP server runs. Off unless turned on: it opens the drives to
 // the network, which is something to ask for.
 static bool FtpSetting()
@@ -5776,7 +5803,14 @@ static void AssignEntryCovers(const Library &lib)
     {
         InstalledGame &game = lib.games[i];
         game.coverKey = 0;
-        if (game.titleId == 0 || IsIndieGameKey(game.titleId))
+        // Without a title ID, always its own: key 0 was every such game's,
+        // so one's cover was all of theirs (issue #77). GameArtKey too.
+        if (game.titleId == 0)
+        {
+            game.coverKey = EntryCoverKey(game.packagePath);
+            continue;
+        }
+        if (IsIndieGameKey(game.titleId))
             continue;
         bool shared = false;
         for (int j = 0; j < lib.count && !shared; ++j)
@@ -6341,6 +6375,8 @@ enum SettingsRow
     SETTINGS_ROW_AUTOSCAN,     // whether the library is read again at start, on or off
     SETTINGS_ROW_GUIDE_HOME,   // Omni360 Home in the Xbox Guide, on or off
     SETTINGS_ROW_SOUNDS,       // the interface's sounds, on or off
+    SETTINGS_ROW_STARTUP_ANIMATION, // the mark while starting, on or off (issue #55)
+    SETTINGS_ROW_GAME_PAGE_SIDEBAR, // Games' sidebar beside a game's page, on or off (issue #76)
     SETTINGS_ROW_CASE_BANNER,  // the banner across 3D cases, on or off
     SETTINGS_ROW_SPEED_TEST,   // where a download's speed goes - SpeedTest.h
     SETTINGS_ROW_EJECT,        // opening the tray after a disc install, on or off
@@ -14182,6 +14218,20 @@ static void SetClockNow();
 
 // At start, on or off - and on sets it now too, as there's no Set now beside
 // it any more.
+static void ToggleStartupAnimation()
+{
+    if (!SetSettingsValue(STARTUP_ANIMATION_KEY, StartupAnimationOn() ? "off" : "yes"))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+}
+
+static void ToggleGamePageSidebar()
+{
+    const bool on = !GamePageSidebarOn();
+    g_gamePageSidebar = on ? 1 : 0; // holds until Omni360 closes even if it can't be saved
+    if (!SetSettingsValue(GAME_PAGE_SIDEBAR_KEY, on ? "yes" : "off"))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+}
+
 static void ToggleClockSync()
 {
     const bool on = !ClockSyncAtStart();
@@ -14917,6 +14967,16 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_SOUNDS,
                            Tr(STR_A_SOFT_TICK_AS_YOU));
         page.rows[page.count - 1].controls[0].on = UiSoundsSetting();
+
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_STARTUP_ANIMATION));
+        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_STARTUP_ANIMATION,
+                           Tr(STR_STARTUP_ANIMATION_HELP));
+        page.rows[page.count - 1].controls[0].on = StartupAnimationOn();
+
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_GAME_PAGE_SIDEBAR));
+        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_GAME_PAGE_SIDEBAR,
+                           Tr(STR_GAME_PAGE_SIDEBAR_HELP));
+        page.rows[page.count - 1].controls[0].on = GamePageSidebarOn();
     }
 
     if (page.section == SETTINGS_SECTION_GENERAL)
@@ -15577,6 +15637,8 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     case SETTINGS_ROW_LIBRARY_FOLDER: FolderRowMenu(arg, lib, gamesPath, outcome); break;
     case SETTINGS_ROW_ADD_FOLDER:   AddLibraryFolder(lib, gamesPath, outcome); break;
     case SETTINGS_ROW_SOUNDS:       ToggleUiSounds(); break;
+    case SETTINGS_ROW_STARTUP_ANIMATION: ToggleStartupAnimation(); break;
+    case SETTINGS_ROW_GAME_PAGE_SIDEBAR: ToggleGamePageSidebar(); break;
     case SETTINGS_ROW_CASE_BANNER:  ToggleCaseBanner(); break;
     case SETTINGS_ROW_WALLPAPER:    RunWallpaperPicker(); break;
     case SETTINGS_ROW_INSTALL_TYPE: ToggleInstallType(); break;
@@ -16060,9 +16122,15 @@ static bool PageTakesFocus(const Shell &shell, ShellPage page)
 // draws the same sidebar listing its own sections instead. Home and the
 // Store draw full width and are reached from Home's nav row, so
 // shell.sidebarFocused means nothing on them and is held false.
+static bool GamePageSidebarOn();
+
 static bool SidebarShown(const Shell &shell)
 {
     ShelfKind shelf;
+    // A game's page from Games or Home can go without it (issue #76) and
+    // take the whole screen, as one from the Store does.
+    if (shell.page == SHELL_PAGE_LIBRARY && shell.libraryInGame && !GamePageSidebarOn())
+        return false;
     return shell.page == SHELL_PAGE_LIBRARY || shell.page == SHELL_PAGE_SETTINGS ||
            shell.page == SHELL_PAGE_QUEUE || ShelfForPage(shell.page, &shelf);
 }
@@ -19363,6 +19431,13 @@ static StoreGameView MakeStoreGameView(Shell &shell, const Library &lib)
     view.titleId = g_storeGame.titleId;
     view.indie = StoreGameIsIndie();
     view.coverKey = view.indie ? IndieCoverKey(g_storeGame.name) : StoreCoverKey(g_storeGame.titleId, g_storeGame.name);
+    if (g_storeGame.titleId == 0 && !view.indie)
+    {
+        // A library game without a title ID: its own cover and wallpaper (#77).
+        const InstalledGame *copy = PageLibraryGame(lib);
+        if (copy != NULL && copy->coverKey != 0)
+            view.titleId = view.coverKey = copy->coverKey;
+    }
     view.name = g_storeGame.name;
     view.trainer = TrainerOnFor(lib, g_storeGame.titleId) ? Tr(STR_TRAINER_IS_ON) : NULL;
 
@@ -22085,7 +22160,7 @@ static void AddCarouselRow(HomePageView &view, const Shell &shell, const Library
     {
         const int g = order[k];
         HomeRecentView &tile = AddHomeTile(view);
-        tile.titleId = lib.games[g].titleId;
+        tile.titleId = GameArtKey(lib.games[g]); // its title ID, or its own key without one (#77)
         tile.cover = lib.games[g].coverKey;
         tile.entry = g + 1;
         tile.name = ShownName(lib.games[g]);
@@ -22881,7 +22956,7 @@ enum CoverRowKind
 {
     COVER_ROW_AUTOMATIC, // what Omni360 downloaded
     COVER_ROW_PICTURE,   // one in CustomCovers
-    COVER_ROW_FILE,      // one picked from a drive with Y
+    COVER_ROW_FILE,      // one picked from a drive with Y, or sent from a phone with X
     COVER_ROW_XBOX_LIVE,
     COVER_ROW_MOBCAT,
     COVER_ROW_LAUNCHBOX,
@@ -23126,6 +23201,36 @@ static bool PickButtonsFile(char *value, size_t size)
     return true;
 }
 
+// From your phone, in Change cover, background and logo (PhonePicture.h):
+// the page's address as a QR code until a picture arrives - which closes
+// it - or B. The address is the same each time, so a phone left on the
+// page just follows along. True with the picture written to path.
+#define PHONE_COVER_FILE "game:\\PhonePicture.jpg"
+#define PHONE_LOGO_FILE "game:\\PhonePicture.png"
+static bool PickPictureFromPhone(PhonePictureKind kind, const char *name, const char *heading, const char *path)
+{
+    DeleteFileA(path);
+    char url[96] = "";
+    if (!StartPhonePicture(kind, name, heading, path, url, sizeof(url)))
+    {
+        ShowMessageUI(heading, Tr(STR_THEME_SHARE_NO_NETWORK), NULL);
+        return false;
+    }
+    const int qrSize = MakeSignInQr(url);
+    char scan[192];
+    TrFormat(scan, sizeof(scan), STR_THEME_SHARE_SCAN, url + 7); // without "http://": it's typed without
+    scan[sizeof(scan) - 1] = '\0';
+    const char *labels[1] = { Tr(STR_BUTTON_CANCEL) };
+    int choice = ShowAlertQrUI(heading, Tr(STR_PHONE_PICTURE_MESSAGE), scan, labels, 1, 0, g_signInQr, qrSize,
+                               PhonePictureArrived);
+    // One that arrived as Cancel was pressed still counts.
+    if (choice != ALERT_CLOSED_BY_POLL && PhonePictureArrived())
+        choice = ALERT_CLOSED_BY_POLL;
+    PhonePictureIdle(); // the page stays up, at the same address, for the next one
+    ResyncUiInput();
+    return choice == ALERT_CLOSED_BY_POLL && GetFileAttributesA(path) != (DWORD)-1;
+}
+
 // Change cover, from a game's options: Automatic, your pictures in
 // CustomCovers, one picked from a drive with Y - then every source's covers for it -
 // Xbox Live's, MobCat's, LaunchBox's, xboxunity's - each one's picture
@@ -23142,7 +23247,7 @@ static void ChangeGameCoverHeld(unsigned long key, const char *shown, unsigned l
     // LaunchBox's at most.
     const unsigned long tag = key & 0xFF000000UL;
     const bool homebrew = IsHomebrewCoverKey(key);
-    const bool hasTitleId = !homebrew && !IsIndieGameKey(key) && tag != 0xEC000000UL;
+    const bool hasTitleId = !homebrew && !IsIndieGameKey(key) && !IsEntryCoverKey(key) && tag != 0xEC000000UL;
 
     unsigned long unityTitleId = hasTitleId ? key : 0;
     if (homebrew)
@@ -23156,7 +23261,7 @@ static void ChangeGameCoverHeld(unsigned long key, const char *shown, unsigned l
     int focus = 0;
     static char pickedFile[MAX_TEXT_LENGTH];
     pickedFile[0] = '\0';
-    bool focusPicked = false;
+    bool focusPicked = false, fromPhone = false;
     for (;;)
     {
         memset(&rows, 0, sizeof(rows));
@@ -23176,7 +23281,7 @@ static void ChangeGameCoverHeld(unsigned long key, const char *shown, unsigned l
             _snprintf(rows.file, sizeof(rows.file), "%s", pickedFile);
             rows.file[sizeof(rows.file) - 1] = '\0';
             const char *name = strrchr(rows.file, '\\');
-            labels[count] = name != NULL ? name + 1 : rows.file;
+            labels[count] = fromPhone ? Tr(STR_PICTURE_FROM_PHONE_ROW) : name != NULL ? name + 1 : rows.file;
             rowNotes[count] = Tr(STR_COVER_YOUR_PICTURE);
             if (focusPicked)
                 focus = count;
@@ -23229,9 +23334,10 @@ static void ChangeGameCoverHeld(unsigned long key, const char *shown, unsigned l
         char heading[300];
         _snprintf(heading, sizeof(heading), "%s" STORE_MIDDOT "%s", Tr(STR_CHANGE_COVER), shown);
         heading[sizeof(heading) - 1] = '\0';
-        bool addOwn = false;
+        bool addOwn = false, phone = false;
         const int picked = ShowCoverPickerUI(heading, message, labels, rowNotes, count, focus, LoadCoverPickerRow,
-                                             &rows, TrW(STR_COVER_ADD_OWN_BUTTON), &addOwn);
+                                             &rows, TrW(STR_COVER_ADD_OWN_BUTTON), &addOwn, 0.0f,
+                                             TrW(STR_PICTURE_FROM_PHONE), &phone);
 
         // Y: a picture from a drive. Then the list again - with it, focused,
         // if one was picked; else on the row it was on.
@@ -23245,6 +23351,22 @@ static void ChangeGameCoverHeld(unsigned long key, const char *shown, unsigned l
                 _snprintf(pickedFile, sizeof(pickedFile), "%s", path);
                 pickedFile[sizeof(pickedFile) - 1] = '\0';
                 focusPicked = true;
+                fromPhone = false;
+            }
+            else
+                focus = picked;
+            continue;
+        }
+        // X, From your phone: its page, then the list again with what it sent.
+        if (phone)
+        {
+            for (int i = 0; i < COVER_MAX_ROWS; ++i)
+                free(rows.fronts[i]);
+            if (PickPictureFromPhone(PHONE_PICTURE_COVER, shown, heading, PHONE_COVER_FILE))
+            {
+                _snprintf(pickedFile, sizeof(pickedFile), "%s", PHONE_COVER_FILE);
+                focusPicked = true;
+                fromPhone = true;
             }
             else
                 focus = picked;
@@ -23265,6 +23387,7 @@ static void ChangeGameCoverHeld(unsigned long key, const char *shown, unsigned l
         for (int i = 0; i < COVER_MAX_ROWS; ++i)
             free(rows.fronts[i]);
         free(xboxLive);
+        DeleteFileA(PHONE_COVER_FILE); // kept as a cover now, if it was picked
         if (picked < 0 || picked >= count)
             return;
         ReloadBoxArt(saveKey);
@@ -23295,7 +23418,7 @@ static void ChangeGameCover(unsigned long key, const char *shown, unsigned long 
 enum ArtRowKind
 {
     ART_ROW_AUTOMATIC, // what Omni360 downloaded
-    ART_ROW_FILE,      // one picked from a drive with Y
+    ART_ROW_FILE,      // one picked from a drive with Y, or sent from a phone with X
     ART_ROW_XBOX_LIVE,
     ART_ROW_LAUNCHBOX  // a logo's, or one of a wallpaper's LaunchBox choices - fanart or a screenshot
 };
@@ -23406,7 +23529,8 @@ static void ChangeGameArtHeld(unsigned long key, const char *shown, bool logo)
     static ArtPickerRows rows;
     memset(&rows, 0, sizeof(rows));
     // A 360 game's title ID: not homebrew, an indie game or a Store name's key.
-    const bool hasTitleId = !IsHomebrewCoverKey(key) && !IsIndieGameKey(key) && (key & 0xFF000000UL) != 0xEC000000UL;
+    const bool hasTitleId = !IsHomebrewCoverKey(key) && !IsIndieGameKey(key) && !IsEntryCoverKey(key) &&
+                            (key & 0xFF000000UL) != 0xEC000000UL;
     // Xbox Live never had wallpapers for Original Xbox games, so its row
     // would always be empty: one the Store knows, or the library has
     // installed as one.
@@ -23418,7 +23542,8 @@ static void ChangeGameArtHeld(unsigned long key, const char *shown, bool logo)
     int focus = 0;
     static char pickedFile[MAX_TEXT_LENGTH];
     pickedFile[0] = '\0';
-    bool focusPicked = false;
+    bool focusPicked = false, fromPhone = false;
+    const char *phoneFile = logo ? PHONE_LOGO_FILE : PHONE_COVER_FILE;
     for (;;)
     {
         FreeArtRows(rows);
@@ -23438,13 +23563,14 @@ static void ChangeGameArtHeld(unsigned long key, const char *shown, bool logo)
             _snprintf(rows.file, sizeof(rows.file), "%s", pickedFile);
             rows.file[sizeof(rows.file) - 1] = '\0';
             const char *name = strrchr(rows.file, '\\');
-            labels[count] = name != NULL ? name + 1 : rows.file;
+            labels[count] = fromPhone ? Tr(STR_PICTURE_FROM_PHONE_ROW) : name != NULL ? name + 1 : rows.file;
             rowNotes[count] = Tr(STR_COVER_YOUR_PICTURE);
             if (focusPicked)
                 focus = count;
             focusPicked = false;
             rows.kinds[count++] = ART_ROW_FILE;
         }
+
         if (!logo && hasTitleId && !original)
         {
             labels[count] = Tr(STR_COVER_XBOX_LIVE);
@@ -23480,12 +23606,13 @@ static void ChangeGameArtHeld(unsigned long key, const char *shown, bool logo)
         _snprintf(heading, sizeof(heading), "%s" STORE_MIDDOT "%s", Tr(logo ? STR_CHANGE_LOGO : STR_CHANGE_BACKGROUND),
                   shown);
         heading[sizeof(heading) - 1] = '\0';
-        bool addOwn = false;
+        bool addOwn = false, phone = false;
         // A wallpaper's box is the screen's shape; a logo's twice as wide as
         // it's high, as the Card tiles lay one out.
         const int picked = ShowCoverPickerUI(heading, Tr(logo ? STR_LOGO_HELP : STR_BACKGROUND_HELP), labels,
                                              rowNotes, count, focus, LoadArtPickerRow, &rows,
-                                             TrW(STR_COVER_ADD_OWN_BUTTON), &addOwn, logo ? 2.0f : 16.0f / 9.0f);
+                                             TrW(STR_COVER_ADD_OWN_BUTTON), &addOwn, logo ? 2.0f : 16.0f / 9.0f,
+                                             TrW(STR_PICTURE_FROM_PHONE), &phone);
 
         // Y: a picture from a drive. Then the list again - with it, focused,
         // if one was picked; else on the row it was on.
@@ -23497,6 +23624,20 @@ static void ChangeGameArtHeld(unsigned long key, const char *shown, bool logo)
                 _snprintf(pickedFile, sizeof(pickedFile), "%s", path);
                 pickedFile[sizeof(pickedFile) - 1] = '\0';
                 focusPicked = true;
+                fromPhone = false;
+            }
+            else
+                focus = picked;
+            continue;
+        }
+        // X, From your phone: its page, then the list again with what it sent.
+        if (phone)
+        {
+            if (PickPictureFromPhone(logo ? PHONE_PICTURE_LOGO : PHONE_PICTURE_BACKGROUND, shown, heading, phoneFile))
+            {
+                _snprintf(pickedFile, sizeof(pickedFile), "%s", phoneFile);
+                focusPicked = true;
+                fromPhone = true;
             }
             else
                 focus = picked;
@@ -23506,6 +23647,7 @@ static void ChangeGameArtHeld(unsigned long key, const char *shown, bool logo)
         if (picked < 0 || picked >= count)
         {
             FreeArtRows(rows);
+            DeleteFileA(phoneFile);
             return;
         }
         bool ok = true;
@@ -23519,6 +23661,7 @@ static void ChangeGameArtHeld(unsigned long key, const char *shown, bool logo)
             ok = rows.bytes[picked] != NULL && SetCustomArt(key, logo, rows.bytes[picked], rows.sizes[picked]);
         }
         FreeArtRows(rows);
+        DeleteFileA(phoneFile); // kept as its art now, if it was picked
         ReloadStoreArtFor(key);
         if (ok)
             ShowShellToast(Tr(logo ? STR_LOGO_CHANGED : STR_BACKGROUND_CHANGED), shown, UI_TOAST_SUCCESS);
@@ -23601,6 +23744,10 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     for (int j = 0; j < lib.count && entryKey == 0 && titleId != 0 && !IsIndieGameKey(titleId); ++j)
         if (j != index && lib.games[j].titleId == titleId)
             entryKey = EntryCoverKey(lib.games[index].packagePath);
+    // Without a title ID, everything by its own key (#77): key 0 was all of theirs.
+    const unsigned long artKey = GameArtKey(lib.games[index]);
+    if (titleId == 0)
+        entryKey = artKey;
     char name[256];
     _snprintf(name, sizeof(name), "%s", lib.games[index].displayName);
     name[sizeof(name) - 1] = '\0';
@@ -23644,8 +23791,8 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     labels[count] = Tr(STR_CHANGE_COVER);
     options[count++] = OPTION_CHANGE_COVER;
     // Its wallpaper and logo too (issue #45) - by the key its art is asked
-    // for by, which a folder game without a title ID hasn't got.
-    if (titleId != 0)
+    // for by: its title ID, or its own key without one (#77).
+    if (artKey != 0)
     {
         labels[count] = Tr(STR_CHANGE_BACKGROUND);
         options[count++] = OPTION_CHANGE_BACKGROUND;
@@ -23751,9 +23898,9 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         RequestLibraryCovers(lib); // which key each entry is drawn by may have changed
     }
     else if (picked >= 0 && options[picked] == OPTION_CHANGE_BACKGROUND)
-        ChangeGameArt(titleId, shown, false);
+        ChangeGameArt(artKey, shown, false);
     else if (picked >= 0 && options[picked] == OPTION_CHANGE_LOGO)
-        ChangeGameArt(titleId, shown, true);
+        ChangeGameArt(artKey, shown, true);
     else if (picked >= 0 && options[picked] == OPTION_LAUNCH_FILE)
         ChooseLaunchFile(titleId, launchFolder, shown);
     ReleaseDialogBackdrop();
@@ -24139,25 +24286,33 @@ static void ShelfItemOptions(Shelf &shelf)
     shown[sizeof(shown) - 1] = '\0';
     const bool renamed = RenamedTo(titleId, name) != NULL;
 
-    // Rename, Use the original name when it's renamed, then Change cover.
-    const char *labels[3] = { Tr(STR_RENAME), Tr(STR_USE_THE_ORIGINAL_NAME), Tr(STR_CHANGE_COVER) };
+    // Rename, Use the original name when it's renamed, then Change cover,
+    // background and logo - a game's, kept by its cover's key (#77).
+    const char *labels[5] = { Tr(STR_RENAME), Tr(STR_USE_THE_ORIGINAL_NAME), Tr(STR_CHANGE_COVER),
+                              Tr(STR_CHANGE_BACKGROUND), Tr(STR_CHANGE_LOGO) };
+    int icons[5] = { UI_ICON_PENCIL, UI_ICON_UNDO, UI_ICON_COVER, UI_ICON_BACKGROUND, UI_ICON_LOGO };
     const int coverRow = renamed ? 2 : 1;
-    int icons[3] = { UI_ICON_PENCIL, UI_ICON_UNDO, UI_ICON_COVER };
     if (!renamed)
     {
-        labels[1] = labels[2];
-        icons[1] = icons[2];
+        for (int i = 1; i < 4; ++i)
+        {
+            labels[i] = labels[i + 1];
+            icons[i] = icons[i + 1];
+        }
     }
+    const unsigned long key = shelf.coverKeys[shelf.selected];
     char message[320] = "";
     if (renamed)
         TrFormat(message, sizeof(message), STR_ORIGINALLY, name);
     message[sizeof(message) - 1] = '\0';
     HoldDialogBackdrop();
-    const int picked = ShowAlertListUI(shown, message, labels, NULL, coverRow + 1, 0, icons);
+    const int picked = ShowAlertListUI(shown, message, labels, NULL, coverRow + 3, 0, icons);
     if (picked == coverRow)
-        ChangeGameCover(shelf.coverKeys[shelf.selected], shown); // its cover is asked for by this key
+        ChangeGameCover(key, shown); // its cover is asked for by this key
+    else if (picked == coverRow + 1 || picked == coverRow + 2)
+        ChangeGameArt(key, shown, picked == coverRow + 2);
     ReleaseDialogBackdrop();
-    if (picked < 0 || picked == coverRow)
+    if (picked < 0 || picked >= coverRow)
         return;
 
     bool saved = true;
@@ -24630,7 +24785,7 @@ static int LibraryIndexForTitle(const Library &lib, unsigned long titleId)
 static int HomeTileLibraryIndex(const Library &lib, const HomeRecentView &tile)
 {
     const int i = tile.entry - 1;
-    if (i >= 0 && i < lib.count && lib.games[i].titleId == tile.titleId)
+    if (i >= 0 && i < lib.count && GameArtKey(lib.games[i]) == tile.titleId)
         return i;
     return LibraryIndexForTitle(lib, tile.titleId);
 }
@@ -25281,7 +25436,7 @@ static bool HomeTileAction(Shell &shell, const Library &lib, const char *gamesPa
         shell.sidebarFocused = false;
         shell.librarySelected = index + (shell.hasDisc ? 1 : 0);
         shell.gameFromHome = true;
-        OpenGameByTitleId(shell, lib, tile.titleId, lib.games[index].displayName, &lib.games[index]);
+        OpenLibraryGame(shell, lib, lib.games[index]);
     }
 
     return false;
@@ -30733,6 +30888,7 @@ int main()
         }
     }
 
+    UiSetStartupAnimation(StartupAnimationOn());
     static StartupLoad load;
     load.lib = &lib;
     load.fresh = fresh.games != NULL ? &fresh : NULL;

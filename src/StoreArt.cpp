@@ -583,7 +583,8 @@ unsigned char *XboxLiveBackgroundBytes(unsigned long key, unsigned long *outSize
 {
     // Only a 360 game's title ID: not homebrew, an indie game or a Store
     // name's key (StoreCoverKey).
-    if (key == 0 || IsHomebrewCoverKey(key) || IsIndieGameKey(key) || (key & 0xFF000000UL) == 0xEC000000UL)
+    if (key == 0 || IsHomebrewCoverKey(key) || IsIndieGameKey(key) || IsEntryCoverKey(key) ||
+        (key & 0xFF000000UL) == 0xEC000000UL)
         return NULL;
     char url[160];
     _snprintf(url, sizeof(url), IMAGE_BASE_URL, key, "background.jpg");
@@ -711,6 +712,9 @@ static unsigned char *LoadArt(unsigned long titleId, StoreArtKind kind, unsigned
         if (own != NULL)
             return own;
     }
+    // A library entry's own key (a game without a title ID): yours or none.
+    if (IsEntryCoverKey(titleId))
+        return NULL;
     char path[64], marker[64], file[32];
     CachePath(titleId, kind, "jpg", path, sizeof(path));
     CachePath(titleId, kind, "none", marker, sizeof(marker));

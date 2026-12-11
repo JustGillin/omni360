@@ -110,6 +110,15 @@ inline unsigned long GameCoverKey(const InstalledGame &game)
     return game.coverKey != 0 ? game.coverKey : game.titleId;
 }
 
+// The key its wallpaper and logo are drawn and saved by: its title ID, or
+// for a game without one (homebrew, ports - issue #77) its own entry key,
+// which the library always gives it as coverKey - so two of them never
+// share one's art.
+inline unsigned long GameArtKey(const InstalledGame &game)
+{
+    return game.titleId != 0 ? game.titleId : game.coverKey;
+}
+
 // Frees the images and disc lists held by games[0..count). Call before
 // scanning into the same array again.
 void FreeInstalledGames(InstalledGame *games, int count);
