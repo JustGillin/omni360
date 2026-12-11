@@ -184,7 +184,7 @@ ConsoleCrate is a dashboard/store project that has been described as growing int
 
 ReLive is different from the other entries: it is a stealth service intended to connect a modded Xbox 360 to Xbox Live, rather than a game-library or download manager. Prior research also found dashboard-switching features. Claims that it can download Arcade games or DLC through the old Marketplace were not confirmed from ReLive's own documentation.
 
-Using Xbox Live on a modified console carries account/console-ban risk. ReLive and similar services should not be treated as a guarantee against that risk. Omni360 does not use this route; it uses public metadata and Internet Archive downloads instead.
+Using Xbox Live on a modified console carries account/console-ban risk. ReLive and similar services should not be treated as a guarantee against that risk. Omni360 offers no service of this kind and needs no Xbox Live sign-in; it uses public metadata and Internet Archive downloads instead. Its only contact with a signed-in Live session is the console's own online sign-in screen, shown at start only when **Settings → General → Sign in to Xbox Live** is on — for a replacement service the user already runs, such as Insignia, and never while DashLaunch's `liveblock` is on.
 
 ## What the comparison says
 

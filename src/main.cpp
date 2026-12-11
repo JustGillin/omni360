@@ -129,6 +129,7 @@ extern "C" NTSTATUS XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
 #define FTP_USER_KEY "ftp-user: "           // its username; xboxftp, as Aurora's, unless set
 #define FTP_PASSWORD_KEY "ftp-password: "   // and password; xboxftp unless set
 #define SIGN_IN_KEY "sign-in-at-start: "    // a profile's offline XUID in hex, signed in at start when nobody is; "ask" for the sign-in screen (#33); "off" or absent for none
+#define LIVE_SIGN_IN_KEY "sign-in-to-live: " // "yes": at start, after the local sign-in, show the online sign-in (Insignia/stealth, #29); "off" or absent for local only
 #define AUTOSCAN_KEY "library-autoscan: "
 #define GAMES_ASK_KEY "games-ask: "              // "yes": Store downloads and disc installs ask which games folder (#50)
 #define ADDONS_FOLLOW_KEY "addons-follow-game: " // "yes": a game's DLC and updates go to its drive (#50)
@@ -3281,6 +3282,17 @@ static bool SignInAsks()
     return _stricmp(value, "ask") == 0;
 }
 
+// Whether the online sign-in is shown at start, after the local one - for
+// Insignia or a stealth server, which stand in for Xbox Live on the console
+// (issue #29). Off unless turned on: a local sign-in is what most consoles
+// want, and liveblock users must never be offered a way onto Live by accident.
+static bool SignInToLiveSetting()
+{
+    char value[32];
+    GetSettingsPath(LIVE_SIGN_IN_KEY, "off", value, sizeof(value));
+    return _stricmp(value, "yes") == 0;
+}
+
 // Writes one key into settings.txt - replacing its existing line, or adding
 // one - and leaves every other line exactly as it was, comments and the
 // content path included. Someone who hand-edited the file keeps their edits.
@@ -6396,6 +6408,7 @@ enum SettingsRow
     SETTINGS_ROW_CLOCK_SYNC_NOW, // set the clock from the internet now
     SETTINGS_ROW_CLOCK_SYNC,   // ...and at start, on or off
     SETTINGS_ROW_SIGN_IN,      // the profile signed in at start: A picks it
+    SETTINGS_ROW_SIGN_IN_LIVE, // show the online sign-in at start, on or off (issue #29)
     SETTINGS_ROW_FTP,          // the FTP server, on or off
     SETTINGS_ROW_MANAGE_STORAGE, // the Storage page
     SETTINGS_ROW_EDIT_HOME,    // goes to Home and edits it
@@ -14076,6 +14089,12 @@ static void TogglePcHelperUse()
     ApplyPcHelperSettings();
 }
 
+static void ToggleSignInToLive()
+{
+    if (!SetSettingsValue(LIVE_SIGN_IN_KEY, SignInToLiveSetting() ? "off" : "yes"))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+}
+
 // On loads the plugin now, and says whether it's there; off can't take it
 // out of the system again, so it says it goes when the console restarts.
 static void ToggleGuideHome()
@@ -14988,6 +15007,13 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
                                Tr(STR_SIGN_IN_AT_START_HELP));
         }
 
+        // The online sign-in after the local one, for Insignia/stealth (#29):
+        // off unless wanted, so a liveblock console is never offered Live.
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_SIGN_IN_TO_LIVE));
+        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_SIGN_IN_LIVE,
+                           Tr(STR_SIGN_IN_TO_LIVE_HELP));
+        page.rows[page.count - 1].controls[0].on = SignInToLiveSetting();
+
 
         AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_DISCS));
         // How fast a disc install reads: left and right change it.
@@ -15631,6 +15657,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     case SETTINGS_ROW_CLOCK_SYNC_NOW: SetClockNow(); break;
     case SETTINGS_ROW_CLOCK_SYNC:   ToggleClockSync(); break;
     case SETTINGS_ROW_SIGN_IN:      PickSignInProfile(); break;
+    case SETTINGS_ROW_SIGN_IN_LIVE: ToggleSignInToLive(); break;
     case SETTINGS_ROW_FTP:          ToggleFtp(); break;
     case SETTINGS_ROW_MANAGE_STORAGE: outcome.openStorage = true; break;
     case SETTINGS_ROW_EDIT_HOME:    outcome.editHome = true; break;
@@ -25149,7 +25176,16 @@ static void RunTileAction(Shell &shell, const Library &lib, const char *gamesPat
             return;
         }
         if (TileActionNeedsLive(action) && !ProfileOnLive())
-            return; // a local profile: the tile's dimmed, and A does nothing
+        {
+            // A local profile: the tile is dimmed, and A offers the online
+            // sign-in instead of nothing - for Insignia and stealth servers
+            // (#29), the console's own screen takes it from here. Once on
+            // Live the tile undims within a second and A opens the screen.
+            const DWORD shown = XShowSigninUI(1, XSSUI_FLAGS_SHOWONLYONLINEENABLED | XSSUI_FLAGS_ALLOW_SIGNOUT);
+            dprintf("[sign-in] a Live tile pressed while local: the online sign-in screen (%lu)\n",
+                    (unsigned long)shown);
+            return;
+        }
         const DWORD user = (DWORD)g_profileUser;
         DWORD r = ERROR_SUCCESS;
         switch (action)
@@ -31000,12 +31036,34 @@ int main()
     // never signs a second profile in beside the one that played it.
     {
         const unsigned long long xuid = SignInProfileSetting();
+        const bool online = SignInToLiveSetting();
+        bool asked = false;
         if (xuid != 0 && !AnyoneSignedIn())
             SignInProfile(xuid);
         else if (SignInAsks() && !AnyoneSignedIn())
         {
-            const DWORD shown = XShowSigninUI(1, 0);
+            // With the online sign-in wanted, the screen shown is the online
+            // one: asking twice would only fight the system UI.
+            const DWORD shown = XShowSigninUI(1, online ? XSSUI_FLAGS_SHOWONLYONLINEENABLED | XSSUI_FLAGS_ALLOW_SIGNOUT : 0);
             dprintf("[sign-in] nobody signed in: the sign-in screen (%lu)\n", shown);
+            asked = true;
+        }
+        // Insignia/stealth (#29): a local sign-in is not a Live one, so where
+        // Omni360 used to stop there, show the console's online sign-in once.
+        // Skipped where DashLaunch's liveblock is on - it blocks the Live
+        // hosts, and the screen would only end at "Cannot connect to Xbox
+        // Live", the error this exists to save Insignia users from.
+        if (online && !asked && !AnyoneOnLive())
+        {
+            if (DashLaunchSetting("liveblock") == DASHLAUNCH_SETTING_ON)
+                dprintf("[sign-in] online sign-in wanted, but DashLaunch's liveblock is on - turn it off to sign in to Live\n");
+            else
+            {
+                const DWORD shown =
+                    XShowSigninUI(1, XSSUI_FLAGS_SHOWONLYONLINEENABLED | XSSUI_FLAGS_ALLOW_SIGNOUT);
+                dprintf("[sign-in] signed in locally, not on Live: the online sign-in screen (%lu)\n",
+                        (unsigned long)shown);
+            }
         }
     }
 

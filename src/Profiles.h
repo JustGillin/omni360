@@ -35,4 +35,9 @@ bool SignInProfile(unsigned long long xuid);
 // True when any profile is signed in.
 bool AnyoneSignedIn();
 
+// True when any profile is signed in to Xbox Live - or to what stands in for
+// it on the console (Insignia, a stealth server), which the system reports
+// the same way.
+bool AnyoneOnLive();
+
 #endif

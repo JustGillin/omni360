@@ -99,6 +99,16 @@ bool AnyoneSignedIn()
     return false;
 }
 
+bool AnyoneOnLive()
+{
+    for (DWORD user = 0; user < XUSER_MAX_COUNT; ++user)
+    {
+        if (XUserGetSigninState(user) == eXUserSigninState_SignedInToLive)
+            return true;
+    }
+    return false;
+}
+
 bool SignInProfile(unsigned long long xuid)
 {
     // Only one that's still on a drive: XAM's answer for a missing one
