@@ -2226,6 +2226,16 @@ static const HomeOptionDef kHomeOptions[] = {
 // when the name is shown.
 static bool HomeOptionApplies(int opt, const int *o)
 {
+    // A widget's Size: while it has no box - with one, the box is its size.
+    {
+        static const int kSizeOpts[UI_HOME_KINDS] = {
+            UI_OPT_PROFILE_SIZE, UI_OPT_PAGES_SIZE, UI_OPT_CLOCK_SIZE,    UI_OPT_HINTS_SIZE,   UI_OPT_NAME_SIZE,
+            UI_OPT_TEMP_SIZE,    UI_OPT_DISC_SIZE,  UI_OPT_DOWNLOAD_SIZE, UI_OPT_STORAGE_SIZE, UI_OPT_IMAGE_SIZE,
+            UI_OPT_DOTS_SIZE,    UI_OPT_AVATAR_SIZE };
+        for (int kind = 0; kind < UI_HOME_KINDS; ++kind)
+            if (opt == kSizeOpts[kind] && o[UI_OPT_BOX_COLS + kind] > 0 && o[UI_OPT_BOX_ROWS + kind] > 0)
+                return false;
+    }
     switch (opt)
     {
     case UI_OPT_RING_DURATION:
@@ -2270,18 +2280,74 @@ static bool HomeOptionApplies(int opt, const int *o)
 
 // The options Edit Home shows for a widget, as indexes into kHomeOptions:
 // those that apply now.
-static int HomeOptionsFor(int part, int *list)
+// Which group of a widget's panel an option is in, every widget's the same:
+// Options (0: what's on it, anything else), Size (1: Size, its box, its
+// padding) or Colours (2: its background and colours) - times 16, plus its
+// place in the group, so Size always leads its group and the background its.
+static int HomeOptionGroup(const HomeOptionDef &def)
+{
+    static const char *const kSize[] = { "Size", "Name size", "Text width", "Shape", "Width", "Height", "Padding" };
+    static const char *const kColours[] = { "Background", "Background colour", "Background opacity", "Sheen",
+                                            "Corners" };
+    static const char *const kColoursToo[] = { "Text colour", "Colour", "Colour by heat", "Colour by fullness",
+                                               "Opacity" };
+    for (int i = 0; i < (int)ARRAYSIZE(kSize); ++i)
+        if (strcmp(def.label, kSize[i]) == 0)
+            return 16 + (i <= 1 ? 0 : i); // Size and Name size both first
+    for (int i = 0; i < (int)ARRAYSIZE(kColours); ++i)
+        if (strcmp(def.label, kColours[i]) == 0)
+            return 32 + i;
+    for (int i = 0; i < (int)ARRAYSIZE(kColoursToo); ++i)
+        if (strcmp(def.label, kColoursToo[i]) == 0)
+            return 32 + (int)ARRAYSIZE(kColours);
+    return 0;
+}
+static const char *const kHomeOptionGroups[] = { "Options", "Size", "Colours" };
+
+// A widget's options shown, as kHomeOptions entries, in its panel's order: by
+// group, then as the table has them. extraAt, if given, is where the rows
+// that aren't options go among them (the Image's picture first, the Pages
+// buttons' icons after the rest of Options).
+static int HomeOptionsFor(int part, int *list, int *extraAt = NULL)
 {
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
     int n = 0;
+    if (extraAt != NULL)
+        *extraAt = 0;
     if (part < 0 || part >= UI_HOME_PART_COUNT)
         return 0;
     const int *o = lay.opt[UI_HOME_PART_COPY(part)];
     for (int i = 0; i < HOME_OPTION_COUNT; ++i)
         if (kHomeOptions[i].part == UI_HOME_PART_KIND(part) && HomeOptionApplies(kHomeOptions[i].opt, o))
-            list[n++] = i;
+        {
+            // Into its place: after everything of its group or before.
+            const int g = HomeOptionGroup(kHomeOptions[i]);
+            int at = n;
+            while (at > 0 && HomeOptionGroup(kHomeOptions[list[at - 1]]) > g)
+                --at;
+            for (int k = n; k > at; --k)
+                list[k] = list[k - 1];
+            list[at] = i;
+            ++n;
+        }
+    if (extraAt != NULL && UI_HOME_PART_KIND(part) != UI_HOME_PART_IMAGE)
+        while (*extraAt < n && HomeOptionGroup(kHomeOptions[list[*extraAt]]) == 0)
+            ++*extraAt;
     return n;
+}
+
+// A widget panel's row as one of its options (a kHomeOptions entry), or -1:
+// its options are rows 0 to n, with extra other rows put in at at.
+static int WidgetRowOption(int row, const int *list, int n, int at, int extra)
+{
+    if (row < 0)
+        return -1;
+    if (row < at)
+        return list[row];
+    if (row < at + extra)
+        return -1;
+    return row - extra < n ? list[row - extra] : -1;
 }
 
 // A choice as settings.txt has it: "Icons and names" is "icons-and-names".
@@ -10612,11 +10678,14 @@ static void PublishEdit()
     }
     // A widget's own options - its copy's.
     int list[HOME_OPTION_COUNT];
-    const int n = HomeOptionsFor(g_editPanel, list);
+    int at = 0;
+    const int n = HomeOptionsFor(g_editPanel, list, &at);
+    const int extraRows = WidgetExtraRows(g_editPanel);
     const int copy = UI_HOME_PART_COPY(g_editPanel);
-    for (int k = 0; k < n; ++k)
+    for (int i = 0; i < n; ++i)
     {
-        const HomeOptionDef &def = kHomeOptions[list[k]];
+        const int k = i < at ? i : i + extraRows; // its row
+        const HomeOptionDef &def = kHomeOptions[list[i]];
         int value = lay.opt[copy][def.opt];
         if (def.opt == UI_OPT_PROFILE_ALIGN && lay.opt[copy][UI_OPT_PROFILE_LAYOUT] == 0 && value == 1)
             value = 0; // a row's Centre is drawn as Left - say so
@@ -10652,9 +10721,9 @@ static void PublishEdit()
         g_widgetImageCount = ListArtChoices(ART_IMAGES, g_widgetImages, ART_CHOICES_MAX);
         static char imageName[160];
         ArtFileName(lay.image[copy], imageName, sizeof(imageName));
-        TunerText(rows[n], "Image", lay.image[copy][0] != '\0' ? imageName : "None");
-        rows[n].opens = true;
-        rows[n].help = "Press A to find a picture on a USB stick or the hard drive, or left and right to step "
+        TunerText(rows[at], "Image", lay.image[copy][0] != '\0' ? imageName : "None");
+        rows[at].opens = true;
+        rows[at].help = "Press A to find a picture on a USB stick or the hard drive, or left and right to step "
                        "through the ones you've used.";
         extra = 1;
     }
@@ -10675,14 +10744,24 @@ static void PublishEdit()
             else
                 _snprintf(values[k], sizeof(values[k]), "Its own");
             values[k][sizeof(values[k]) - 1] = '\0';
-            TunerButton(rows[n + k], labels[k], values[k]);
-            rows[n + k].opens = true;
-            rows[n + k].help = "Press A to pick an icon for this button from about 1,500. Left or right puts its own "
+            TunerButton(rows[at + k], labels[k], values[k]);
+            rows[at + k].opens = true;
+            rows[at + k].help = "Press A to pick an icon for this button from about 1,500. Left or right puts its own "
                                "back.";
             if (k == 0)
-                rows[n + k].section = "Icons";
+                rows[at + k].section = "Icons";
         }
         extra = count;
+    }
+    // Each group's heading on its first row: Options first, whatever's there.
+    if (rows[0].section == NULL)
+        rows[0].section = kHomeOptionGroups[0];
+    for (int i = 0, last = 0; i < n; ++i)
+    {
+        const int g = HomeOptionGroup(kHomeOptions[list[i]]) / 16;
+        if (g != last && g < (int)ARRAYSIZE(kHomeOptionGroups))
+            rows[i < at ? i : i + extra].section = kHomeOptionGroups[g];
+        last = g;
     }
     {
         static char page[16];
@@ -12812,6 +12891,59 @@ static float Clamp100(float v)
     return v < 0.0f ? 0.0f : (v > 100.0f ? 100.0f : v);
 }
 
+
+// Width or Height on a widget's panel (UI_OPT_BOX_COLS/ROWS + its kind), as
+// a tile's: the box is on (both set) or Auto (both 0, the widget its Size).
+// From Auto, the first press starts from the room it takes now, so nothing
+// jumps; past 1 it goes back to Auto. A width that matched the Shape keeps
+// it, its height following.
+static void StepWidgetBox(UiHomeLayout &lay, int copy, int opt, int nstep)
+{
+    const bool across = opt < UI_OPT_BOX_ROWS;
+    const int kind = opt - (across ? UI_OPT_BOX_COLS : UI_OPT_BOX_ROWS);
+    int &cols = lay.opt[copy][UI_OPT_BOX_COLS + kind];
+    int &rows = lay.opt[copy][UI_OPT_BOX_ROWS + kind];
+    int &shape = lay.opt[copy][UI_OPT_BOX_SHAPE + kind];
+    if (shape < 0 || shape >= UI_TILE_SHAPE_COUNT)
+        shape = 0;
+    const UiHomeGrid g = UiHomeGridNow();
+    if (cols <= 0 || rows <= 0)
+    {
+        float x, y, w, h;
+        cols = 10;
+        rows = UiTileRowsForShape(cols, shape);
+        if (UiHomeWidgetRect(g_editPanel, &x, &y, &w, &h) && g.colPitch > 0.0f && g.rowPitch > 0.0f)
+        {
+            cols = (int)floorf((w + g.gap) / g.colPitch + 0.5f);
+            rows = (int)floorf((h + g.gap) / g.rowPitch + 0.5f);
+        }
+        cols = cols < 1 ? 1 : (cols > UI_HOME_GRID_COLS ? UI_HOME_GRID_COLS : cols);
+        rows = rows < 1 ? 1 : (rows > HOME_BOX_ROWS_MAX ? HOME_BOX_ROWS_MAX : rows);
+        return;
+    }
+    const bool kept = rows == UiTileRowsForShape(cols, shape);
+    if (across)
+    {
+        cols += nstep;
+        if (cols > UI_HOME_GRID_COLS)
+            cols = UI_HOME_GRID_COLS;
+        if (cols >= 1 && kept)
+        {
+            rows = UiTileRowsForShape(cols, shape);
+            if (rows > HOME_BOX_ROWS_MAX)
+                rows = HOME_BOX_ROWS_MAX;
+        }
+    }
+    else
+    {
+        rows += nstep;
+        if (rows > HOME_BOX_ROWS_MAX)
+            rows = HOME_BOX_ROWS_MAX;
+    }
+    if (cols < 1 || rows < 1)
+        cols = rows = 0; // Auto again
+}
+
 static void EditPanelStep(int step)
 {
     const int nstep = step * g_editStepMul; // a number's; a choice moves one
@@ -13165,14 +13297,19 @@ static void EditPanelStep(int step)
     else
     {
         int list[HOME_OPTION_COUNT];
-        const int n = HomeOptionsFor(g_editPanel, list);
+        int at = 0;
+        const int n = HomeOptionsFor(g_editPanel, list, &at);
+        const int extra = WidgetExtraRows(g_editPanel);
+        const int option = WidgetRowOption(g_editRow, list, n, at, extra);
         const int copy = UI_HOME_PART_COPY(g_editPanel);
         const bool image = UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_IMAGE;
-        if (g_editRow < n)
+        if (option >= 0)
         {
-            const HomeOptionDef &def = kHomeOptions[list[g_editRow]];
+            const HomeOptionDef &def = kHomeOptions[option];
             int &value = lay.opt[copy][def.opt];
-            if (def.type == HOME_OPT_NUMBER)
+            if (def.opt >= UI_OPT_BOX_COLS && def.opt < UI_OPT_BOX_ROWS + UI_HOME_KINDS)
+                StepWidgetBox(lay, copy, def.opt, nstep);
+            else if (def.type == HOME_OPT_NUMBER)
             {
                 float v = (float)value + def.step * nstep;
                 const float span = def.hi - def.lo;
@@ -13221,18 +13358,17 @@ static void EditPanelStep(int step)
             if (def.opt == UI_OPT_PROFILE_LAYOUT && row && lay.opt[copy][UI_OPT_PROFILE_ALIGN] == 1)
                 lay.opt[copy][UI_OPT_PROFILE_ALIGN] = 0;
         }
-        else if (g_editRow == n + WidgetExtraRows(g_editPanel))
+        else if (g_editRow == n + extra)
         {
             lay.partPage[g_editPanel] = StepHomePage(lay, lay.partPage[g_editPanel], step, true);
         }
-        else if (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_PAGES && g_editRow >= n &&
-                 g_editRow < n + WidgetExtraRows(g_editPanel))
+        else if (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_PAGES && g_editRow >= at && g_editRow < at + extra)
         {
             int buttons[UI_NAV_BUTTONS];
             NavIconRows(lay, copy, buttons);
-            lay.navGlyph[copy][buttons[g_editRow - n]] = 0;
+            lay.navGlyph[copy][buttons[g_editRow - at]] = 0;
         }
-        else if (image && g_editRow == n && g_widgetImageCount > 0)
+        else if (image && g_editRow == at && g_widgetImageCount > 0)
         {
             // The next picture in the folder - or none, past either end.
             char *file = lay.image[copy];
@@ -13621,16 +13757,19 @@ static bool EditPanelPressRow()
         return false;
     }
     int list[HOME_OPTION_COUNT];
-    const int n = HomeOptionsFor(g_editPanel, list);
-    const int pageRow = n + WidgetExtraRows(g_editPanel), resetRow = pageRow + 1;
-    if (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_PAGES && g_editRow >= n && g_editRow < pageRow)
+    int at = 0;
+    const int n = HomeOptionsFor(g_editPanel, list, &at);
+    const int extra = WidgetExtraRows(g_editPanel);
+    const int option = WidgetRowOption(g_editRow, list, n, at, extra);
+    const int pageRow = n + extra, resetRow = pageRow + 1;
+    if (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_PAGES && g_editRow >= at && g_editRow < at + extra)
     {
         int buttons[UI_NAV_BUTTONS];
         NavIconRows(lay, UI_HOME_PART_COPY(g_editPanel), buttons);
-        OpenIconPicker(-1, UI_HOME_PART_COPY(g_editPanel), buttons[g_editRow - n]);
+        OpenIconPicker(-1, UI_HOME_PART_COPY(g_editPanel), buttons[g_editRow - at]);
         return true;
     }
-    if (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_IMAGE && g_editRow == n)
+    if (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_IMAGE && g_editRow == at)
     {
         const int copy = UI_HOME_PART_COPY(g_editPanel);
         if (PickHomePicture(lay.image[copy], sizeof(lay.image[copy])))
@@ -13675,14 +13814,13 @@ static bool EditPanelPressRow()
         g_editSel = UI_WIDGET_CAROUSEL;
         return true;
     }
-    if (g_editRow < n && kHomeOptions[list[g_editRow]].type == HOME_OPT_COLOUR)
+    if (option >= 0 && kHomeOptions[option].type == HOME_OPT_COLOUR)
     {
-        const HomeOptionDef &def = kHomeOptions[list[g_editRow]];
+        const HomeOptionDef &def = kHomeOptions[option];
         OpenColourPicker(COLOUR_TARGET_HOME_OPTION, UI_HOME_PART_COPY(g_editPanel) * UI_OPT_COUNT + def.opt, def.label);
         return true;
     }
-    if (g_editRow < n && (kHomeOptions[list[g_editRow]].choices == kOptShown ||
-                          kHomeOptions[list[g_editRow]].choices == kOptOnOff))
+    if (option >= 0 && (kHomeOptions[option].choices == kOptShown || kHomeOptions[option].choices == kOptOnOff))
     {
         EditPanelStep(1);
         return true;

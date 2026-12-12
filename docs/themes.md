@@ -207,15 +207,25 @@ lighter at the top, as a tile with **Sheen**; `off`, the default, flat),
 `-corners` (`-1` its own shape, else 0-30), `-padding` (`-1` its own, else
 pixels) and `-text-colour`.
 
-A widget also has a box, sized the way a tile is: `-box-width` in grid
-columns (1-60), `-box-height` in grid rows (1-40) and `-box-shape` (`1x1`,
-`4x3`, `16x9`, `3x4` or `9x16`, the shape that last set its height). `0`,
-the default, is **Auto**: as big as what's on the widget, as before. A box
-is never smaller than what's on it, which sits in its middle; the
-background fills the box, and the widget is placed by it. In Edit Home
-these are the widget's **Width**, **Height** and **Shape**, as a tile's
-are; **Shape** shows once it has a width. **Size** still makes what's on
-the widget bigger or smaller. The game name's **Text width**
+A widget can also have a box, sized the way a tile is: `-box-width` in
+grid columns (1-60), `-box-height` in grid rows (1-40) and `-box-shape`
+(`1x1`, `4x3`, `16x9`, `3x4` or `9x16`, the shape that last set its
+height). With both set, the box is the widget's size: what's on it is
+scaled to fit inside, keeping its own proportions, and sits in its middle,
+with the background filling the box. `0` for either, the default, is
+**Auto**: the widget is its **Size**, as before.
+
+Every widget's panel is laid out the same way: **Options** first (what's
+on it), then **Size** (**Size**, **Shape**, **Width**, **Height** and
+**Padding**), then **Colours** (its background, **Sheen**, **Corners** and
+its text colour), then **Pages**. In Edit Home the box rows are the widget's
+**Width**, **Height** and **Shape**, as
+a tile's are. The first press on **Width** or **Height** turns the box on
+at the size the widget already is, so nothing jumps, and **Size** goes away
+while the box is on. **Shape** sets the height for the width and shows
+**Custom** once the height is your own; while it matches, changing
+**Width** keeps the shape. Taking **Width** or **Height** below 1 turns the
+box off and brings **Size** back. The game name's **Text width**
 (`home-name-width`) is how far its text runs, not its box.
 
 A tile has `cols=` (its width in grid columns, 1-60; older

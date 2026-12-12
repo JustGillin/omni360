@@ -2156,6 +2156,7 @@ EH_A_SOFT_SHEEN_OVER_IT = A soft sheen over it and a shadow when focused, as the
 EH_HOW_ROUND_ITS_CORNERS_ARE = How round its corners are: 0 square, as the 360's.
 EH_SETS_ITS_HEIGHT_FOR_ITS = Sets its height for its width: square, wide or tall. Wide game tiles show the game's wallpaper; square and tall, its cover.
 EH_HEIGHT = Height
+EH_TEXT_WIDTH = Text width
 EH_ITS_HEIGHT_IN_HOMES_GRID = Its height, in Home's grid rows, so tiles side by side line up. LT and RT go further.
 EH_BEHIND_ITS_ICON_OR_A = Behind its icon, or a game's cover until its art is here. A opens the picker.
 EH_HOW_SOLID_ITS_COLOUR_IS = How solid its colour is - see-through lets the wallpaper show behind its icon.

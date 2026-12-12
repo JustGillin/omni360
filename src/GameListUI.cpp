@@ -12208,6 +12208,31 @@ static int HomeOpt(int opt)
     return HomeLayoutNow().opt[g_partCopy][opt];
 }
 
+// A widget with a Width or Height of its own is the size of that box: what's
+// on it is scaled to fit inside, its shape kept, in place of its Size. The
+// scale each part is drawn at then, worked out by LayOutHomeParts.
+static float g_homeFit[UI_HOME_PART_COUNT];
+static bool g_homeFitOn[UI_HOME_PART_COUNT];
+
+// The game name's Name size, a percentage - fitted to its box, or set.
+static int HomeNameSizeOpt()
+{
+    const int part = UI_HOME_PART_ID(UI_HOME_PART_NAME, g_partCopy);
+    if (g_homeFitOn[part])
+        return (int)(g_homeFit[part] * 100.0f + 0.5f);
+    return HomeLayoutNow().opt[g_partCopy][UI_OPT_NAME_SIZE];
+}
+
+// A widget's size as a scale, 1 its 100%: fitted to its box, or its Size
+// option (sizeOpt, a percentage) between lo and hi.
+static float HomeSizeScale(int kind, int sizeOpt, float lo, float hi)
+{
+    const int part = UI_HOME_PART_ID(kind, g_partCopy);
+    if (g_homeFitOn[part])
+        return g_homeFit[part];
+    return Clampf((float)HomeOpt(sizeOpt), lo, hi) / 100.0f;
+}
+
 // Lays out or draws a part's copy, as long as this is in scope.
 struct HomeCopyScope
 {
@@ -12220,7 +12245,7 @@ struct HomeCopyScope
 // row height they are, and so their names and gaps with them.
 static float HomeNavScale()
 {
-    return Clampf((float)HomeOpt(UI_OPT_PAGES_SIZE), 25.0f, 300.0f) / 100.0f; // Size, %: 100 the old Medium
+    return HomeSizeScale(UI_HOME_PART_PAGES, UI_OPT_PAGES_SIZE, 25.0f, 300.0f); // Size, %: 100 the old Medium
 }
 
 static bool HomeNavColumn()
@@ -12300,15 +12325,18 @@ static float HomePlatePadV(int part, float own, float k)
     return p < 0 ? own : S((float)p * 0.5f) * k;
 }
 
-// Its box's Width and Height in pixels, as a tile's on Home's grid: 0 for
-// Auto. The copy's in scope.
+// Its box's Width and Height in pixels, as a tile's on Home's grid: both 0
+// for Auto, which it is unless both are set. The copy's in scope.
 static void HomeBoxTarget(int part, float *w, float *h)
 {
     const int kind = UI_HOME_PART_KIND(part);
     const int cols = HomeOpt(UI_OPT_BOX_COLS + kind), rows = HomeOpt(UI_OPT_BOX_ROWS + kind);
+    *w = *h = 0.0f;
+    if (cols <= 0 || rows <= 0)
+        return;
     const UiHomeGrid g = UiHomeGridNow();
-    *w = cols > 0 ? cols * g.colW + (cols - 1) * g.gap : 0.0f;
-    *h = rows > 0 ? rows * g.rowPitch - g.gap : 0.0f;
+    *w = cols * g.colW + (cols - 1) * g.gap;
+    *h = rows * g.rowPitch - g.gap;
 }
 
 // Draws its background, if it has one: a plate over x, top, w, h with its
@@ -12433,7 +12461,7 @@ struct HomeProfileGeom
 
 static float HomeProfileScale()
 {
-    return Clampf((float)HomeOpt(UI_OPT_PROFILE_SIZE), 25.0f, 300.0f) / 100.0f; // Size, %: 100 the old Medium
+    return HomeSizeScale(UI_HOME_PART_PROFILE, UI_OPT_PROFILE_SIZE, 25.0f, 300.0f); // Size, %: 100 the old Medium
 }
 
 // The picture's box: a square the size of a row of text, or for the full
@@ -12667,7 +12695,7 @@ static int HomeNameLines(int size)
 static void HomeNameMeasure(const HomePageView &view, const HomeLayout &L, HomeNameGeom &g)
 {
     g.name = HomeNameText(view, g.count, sizeof(g.count));
-    const int size = HomeOpt(UI_OPT_NAME_SIZE);
+    const int size = HomeNameSizeOpt();
     g.scale = HomeNameScaleFor(size);
     const float most = HomeNameMaxW(size);
     g.lines = 0;
@@ -12917,7 +12945,7 @@ static void HomeTempValue(const HomePageView &view, int sensor, char *out, size_
 // 0 fine, 1 warm (60 C), 2 hot (75 C).
 static float HomeTempScale()
 {
-    return Clampf((float)HomeOpt(UI_OPT_TEMP_SIZE), 25.0f, 300.0f) / 100.0f; // Size, %: 100 the old Medium
+    return HomeSizeScale(UI_HOME_PART_TEMP, UI_OPT_TEMP_SIZE, 25.0f, 300.0f); // Size, %: 100 the old Medium
 }
 
 static float HomeTempPadH()
@@ -13022,7 +13050,7 @@ static void HomeTempSize(const HomePageView &view, float navH, float *w, float *
 // one; gone with no disc in, if it hides then.
 static float HomeDiscScale()
 {
-    return Clampf((float)HomeOpt(UI_OPT_DISC_SIZE), 25.0f, 300.0f) / 100.0f; // Size, %: 100 the old Medium
+    return HomeSizeScale(UI_HOME_PART_DISC, UI_OPT_DISC_SIZE, 25.0f, 300.0f); // Size, %: 100 the old Medium
 }
 
 static float HomeDiscPadH()
@@ -13078,7 +13106,7 @@ static const char *HomeDiscText(const HomePageView &view)
 // it has one.
 static float HomeDownloadScale()
 {
-    return Clampf((float)HomeOpt(UI_OPT_DOWNLOAD_SIZE), 25.0f, 300.0f) / 100.0f; // Size, %: 100 the old Medium
+    return HomeSizeScale(UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_SIZE, 25.0f, 300.0f); // Size, %: 100 the old Medium
 }
 
 static float HomeDownloadPadH()
@@ -13216,7 +13244,7 @@ bool UiHomeDownloadRect(float *x, float *y, float *w, float *h, int copy)
 // one; amber and red as a drive fills, if coloured.
 static float HomeStorageScale()
 {
-    return Clampf((float)HomeOpt(UI_OPT_STORAGE_SIZE), 25.0f, 300.0f) / 100.0f; // Size, %: 100 the old Medium
+    return HomeSizeScale(UI_HOME_PART_STORAGE, UI_OPT_STORAGE_SIZE, 25.0f, 300.0f); // Size, %: 100 the old Medium
 }
 
 static float HomeStoragePadH()
@@ -13629,7 +13657,7 @@ static void DrawImageRings(float cx, float cy, float w, float alpha)
 // and shoulders in a square half that.
 static void HomeAvatarSize(float navH, float *w, float *h)
 {
-    const float k = Clampf((float)HomeOpt(UI_OPT_AVATAR_SIZE), 25.0f, 600.0f) / 100.0f;
+    const float k = HomeSizeScale(UI_HOME_PART_AVATAR, UI_OPT_AVATAR_SIZE, 25.0f, 600.0f);
     if (HomeOpt(UI_OPT_AVATAR_VIEW) == 1)
     {
         *w = *h = navH * 2.0f * k;
@@ -13645,7 +13673,7 @@ static void HomeAvatarSize(float navH, float *w, float *h)
 // with none yet, a square - so editing can still find it.
 static void HomeImageSize(float navH, float *w, float *h)
 {
-    *h = navH * 1.8f * Clampf((float)HomeOpt(UI_OPT_IMAGE_SIZE), 10.0f, 400.0f) / 100.0f; // 100% the old Medium
+    *h = navH * 1.8f * HomeSizeScale(UI_HOME_PART_IMAGE, UI_OPT_IMAGE_SIZE, 10.0f, 400.0f); // 100% the old Medium
     *w = g_imageWidgetTex != NULL && g_imageWidgetH > 0.0f ? *h * g_imageWidgetW / g_imageWidgetH : *h;
 }
 
@@ -13654,7 +13682,7 @@ static void HomeImageSize(float navH, float *w, float *h)
 // its Size, on a plate if it has one.
 static float HomeClockScale()
 {
-    return Clampf((float)HomeOpt(UI_OPT_CLOCK_SIZE), 25.0f, 300.0f) / 100.0f; // Size, %: 100 the old Medium
+    return HomeSizeScale(UI_HOME_PART_CLOCK, UI_OPT_CLOCK_SIZE, 25.0f, 300.0f); // Size, %: 100 the old Medium
 }
 
 #define HOME_CLOCK_DATE_SCALE 0.62f
@@ -13822,7 +13850,7 @@ static int HomePageShown();
 
 static float HomeDotsScale()
 {
-    return Clampf((float)HomeOpt(UI_OPT_DOTS_SIZE), 25.0f, 300.0f) / 100.0f;
+    return HomeSizeScale(UI_HOME_PART_PAGEDOTS, UI_OPT_DOTS_SIZE, 25.0f, 300.0f);
 }
 
 static void HomeDotsNumbers(char *out, size_t size)
@@ -14645,12 +14673,12 @@ static void DrawHomeWidgetTextOne(const HomePageView &view, const HomeLayout &L,
         float y = nameBox.cy + nameBox.h * 0.5f - g.textH;
         if (g.logo != NULL || g.hideName)
             ; // drawn with the quads, or its logo's still coming
-        else if (g.lines == 1 && HomeNameLines(HomeOpt(UI_OPT_NAME_SIZE)) == 1)
+        else if (g.lines == 1 && HomeNameLines(HomeNameSizeOpt()) == 1)
             TextMidOutline(outline, x, y + LineHeight(g.scale) * 0.5f, g.scale, ink, g.name,
                            align | ATGFONT_TRUNCATED, g.textW, true);
         else if (g.lines > 0)
         {
-            const int size = HomeOpt(UI_OPT_NAME_SIZE);
+            const int size = HomeNameSizeOpt();
             const WrapLayout &w = LayOutWrap(g.name, HomeNameMaxW(size), g.scale, true, HomeNameLines(size));
             for (int i = 0; i < w.count; ++i)
             {
@@ -14683,7 +14711,7 @@ static void DrawHomeWidgetTextOne(const HomePageView &view, const HomeLayout &L,
             // The description, wrapped as it was measured.
             y += S(8.0f);
             const int descOpt = HomeOpt(UI_OPT_NAME_DESCRIPTION);
-            const WrapLayout &w = LayOutWrap(g.desc, HomeNameMaxW(HomeOpt(UI_OPT_NAME_SIZE)), HOME_NAME_DESC_SCALE,
+            const WrapLayout &w = LayOutWrap(g.desc, HomeNameMaxW(HomeNameSizeOpt()), HOME_NAME_DESC_SCALE,
                                              false, descOpt > 8 ? 8 : descOpt);
             for (int i = 0; i < w.count; ++i)
             {
@@ -16090,6 +16118,64 @@ static void DrawHomeTileText(const HomePageView &view, int i, bool focused)
         MarqueeTextMid(x, y + h + S(12.0f) + LineHeight(0.72f) * 0.5f, 0.72f, COL_ON_IMAGE, label, w + S(80.0f), true);
 }
 
+// A background some widgets draw outside what's on them (the profile, the
+// avatar, the image), which their box has to leave room for: across and down.
+static void HomeOutsidePad(int part, float *px, float *py)
+{
+    *px = *py = 0.0f;
+    const int kind = UI_HOME_PART_KIND(part);
+    if (kind == UI_HOME_PART_PROFILE)
+    {
+        *px = HomePlatePadH(part, S(12.0f), 1.0f);
+        *py = HomePlatePadV(part, S(8.0f), 1.0f);
+    }
+    else if (kind == UI_HOME_PART_AVATAR || kind == UI_HOME_PART_IMAGE)
+    {
+        *px = HomePlatePadH(part, S(12.0f), 1.0f);
+        *py = HomePlatePadV(part, S(12.0f), 1.0f);
+    }
+}
+
+// The scale a part with a box is drawn at: what's on it as big as fits in
+// the box (w by h, 0 for Auto), its shape kept - measured and scaled a few
+// times over, as text and padding don't grow quite evenly. The copy's in
+// scope.
+static void HomeFitToBox(const HomePageView &view, const HomeLayout &L, int navCount, int part, float w, float h)
+{
+    float px, py;
+    HomeOutsidePad(part, &px, &py);
+    const float roomW = w - px * 2.0f, roomH = h - py * 2.0f;
+    if (UI_HOME_PART_KIND(part) == UI_HOME_PART_HINTS)
+    {
+        // The hints are measured at the scale they were last drawn at, and
+        // take the new one next frame.
+        float hw, hh;
+        HomePartSize(view, L, navCount, part, &hw, &hh);
+        const float at = g_floatScale > 0.0f ? g_floatScale : 1.0f;
+        float k = 8.0f;
+        if (w > 0.0f && hw > 0.0f)
+            k = roomW / (hw / at);
+        if (h > 0.0f && hh > 0.0f && roomH / (hh / at) < k)
+            k = roomH / (hh / at);
+        g_homeFit[part] = Clampf(k, 0.1f, 8.0f);
+        return;
+    }
+    g_homeFit[part] = 1.0f;
+    for (int pass = 0; pass < 3; ++pass)
+    {
+        float cw, ch;
+        HomePartSize(view, L, navCount, part, &cw, &ch);
+        if (cw <= 0.0f || ch <= 0.0f)
+            return;
+        float ratio = 8.0f;
+        if (w > 0.0f)
+            ratio = roomW / cw;
+        if (h > 0.0f && roomH / ch < ratio)
+            ratio = roomH / ch;
+        g_homeFit[part] = Clampf(g_homeFit[part] * ratio, 0.1f, 8.0f);
+    }
+}
+
 static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int navCount)
 {
     const UiHomeLayout &lay = HomeLayoutNow();
@@ -16104,9 +16190,12 @@ static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int n
     float frameW[UI_HOME_PART_COUNT], frameH[UI_HOME_PART_COUNT];
     for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
     {
-        HomePartSize(view, L, navCount, i, &widths[i], &heights[i]);
         const HomeCopyScope scope(i);
         HomeBoxTarget(i, &frameW[i], &frameH[i]);
+        g_homeFitOn[i] = frameW[i] > 0.0f || frameH[i] > 0.0f;
+        if (g_homeFitOn[i])
+            HomeFitToBox(view, L, navCount, i, frameW[i], frameH[i]);
+        HomePartSize(view, L, navCount, i, &widths[i], &heights[i]);
         if (frameW[i] < widths[i])
             frameW[i] = widths[i];
         if (frameH[i] < heights[i])
@@ -18661,7 +18750,9 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     ButtonHint footer[MAX_FOOTER_HINTS];
     g_footerKeepAB = HomeLayoutNow().opt[0][UI_OPT_HINTS_AB] != 0 || g_explodeOut; // exploded, A and B are all there is
     {
-        g_footerScale = Clampf((float)HomeLayoutNow().opt[0][UI_OPT_HINTS_SIZE], 25.0f, 300.0f) / 100.0f;
+        g_footerScale = g_homeFitOn[UI_HOME_PART_HINTS]
+                            ? g_homeFit[UI_HOME_PART_HINTS]
+                            : Clampf((float)HomeLayoutNow().opt[0][UI_OPT_HINTS_SIZE], 25.0f, 300.0f) / 100.0f;
         g_footerNoLabels = HomeLayoutNow().opt[0][UI_OPT_HINTS_LABELS] == 0;
     }
     const int footerCount = LayoutFooter(hints, hintCount, footer);
