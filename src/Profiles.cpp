@@ -62,6 +62,7 @@ int ListProfiles(ProfileEntry *out, int max)
         return 0;
     }
 
+    static bool logged = false;
     int count = 0;
     ProfileEnumResult result;
     while (count < max)
@@ -83,8 +84,15 @@ int ListProfiles(ProfileEntry *out, int max)
             entry.gamertag[i] = (c >= 0x20 && c < 0x7F) ? (char)c : '?';
         }
         entry.gamertag[i] = '\0';
+        // Once a session: whether each is linked to a Live account - an
+        // online XUID that isn't 0 - for telling which can try Live (#29).
+        if (!logged)
+            dprintf("[profile] %s: offline %016llX, online %016llX, live flags %08lX\n", entry.gamertag,
+                    entry.xuid, (unsigned long long)result.account.xuidOnline,
+                    (unsigned long)result.account.liveFlags);
         ++count;
     }
+    logged = true;
     CloseHandle(enumerator);
     return count;
 }
