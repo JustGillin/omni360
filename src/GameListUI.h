@@ -695,6 +695,12 @@ struct UiHomeLayout
     // band rolling slowly down them.
     bool fxScanlines;
     float scanStrength;    // %
+    // More over the background, each on or off with one number, 0-100:
+    // darker edges (how dark), film grain (how strong), an old TV's curved
+    // glass (how curved), lightning flashes (how often), a gleam of light
+    // passing over (how often).
+    bool fxVignette, fxGrain, fxCrt, fxLightning, fxSweep;
+    float vignette, grain, crt, lightning, sweep;
     UiHomeTile tiles[UI_HOME_TILES_MAX];
     bool carouselHidden; // Home without its games' row: tiles and widgets only
     // The games' row's top - its name over the focused game - in grid rows

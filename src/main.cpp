@@ -1566,6 +1566,35 @@ static const char *const kGradientShapeKeys[UI_GRADIENT_SHAPE_COUNT] = { "linear
 static const char *const kGradientShapeNames[UI_GRADIENT_SHAPE_COUNT] = { "Straight", "Round" };
 static const char *const kGradientMotionKeys[UI_GRADIENT_MOTION_COUNT] = { "still", "flow", "turn", "breathe" };
 static const char *const kGradientMotionNames[UI_GRADIENT_MOTION_COUNT] = { "Still", "Flow", "Turn", "Breathe" };
+// Screen's effects that are each on or off with one number, in Edit Home's
+// order: two rows each, from EDIT_S_FX_MORE.
+struct ScreenFxRows
+{
+    const char *key, *label, *help;
+    const char *numberKey, *numberLabel, *numberHelp;
+    bool UiHomeLayout::*on;
+    float UiHomeLayout::*number;
+};
+static const ScreenFxRows kScreenFx[] = {
+    { "home-fx-vignette: ", "Vignette", "Darker towards the edges of the screen.",
+      "home-vignette-strength: ", "Vignette strength", "How dark the edges get.",
+      &UiHomeLayout::fxVignette, &UiHomeLayout::vignette },
+    { "home-fx-grain: ", "Film grain", "Fine moving noise, as on film.",
+      "home-grain-strength: ", "Grain strength", "How strong the grain is.",
+      &UiHomeLayout::fxGrain, &UiHomeLayout::grain },
+    { "home-fx-crt: ", "CRT curve", "Rounded corners and shaded edges, as an old TV's curved glass. With Scanlines, "
+      "the whole old TV.",
+      "home-crt-curve: ", "Curve", "How round the corners are and how far the shading comes in.",
+      &UiHomeLayout::fxCrt, &UiHomeLayout::crt },
+    { "home-fx-lightning: ", "Lightning", "Now and then a flash of lightning lights the screen. With Rain, a storm.",
+      "home-lightning-often: ", "Lightning how often", "From every half a minute or so to every few seconds.",
+      &UiHomeLayout::fxLightning, &UiHomeLayout::lightning },
+    { "home-fx-sweep: ", "Light sweep", "Now and then a gleam of light passes over the background.",
+      "home-sweep-often: ", "Sweep how often", "From every 25 seconds or so to every few seconds.",
+      &UiHomeLayout::fxSweep, &UiHomeLayout::sweep },
+};
+#define SCREEN_FX_COUNT ((int)(sizeof(kScreenFx) / sizeof(kScreenFx[0])))
+
 // The Animated background's styles, as settings.txt and Edit Home say them.
 static const char *const kAnimStyleKeys[UI_ANIM_STYLE_COUNT] = { "waves", "aurora", "grid" };
 static const char *const kAnimStyleNames[UI_ANIM_STYLE_COUNT] = { "Waves", "Aurora", "Horizon grid" };
@@ -2775,6 +2804,14 @@ static void ApplyHomeLayout()
         if (fx >= 0)
             lay.fxScanlines = fx == 1;
         ReadCarouselNumber("home-scanlines-strength: ", &lay.scanStrength);
+        for (int i = 0; i < SCREEN_FX_COUNT; ++i)
+        {
+            fx = -1;
+            ReadCarouselChoice(kScreenFx[i].key, onOff, 2, &fx);
+            if (fx >= 0)
+                lay.*kScreenFx[i].on = fx == 1;
+            ReadCarouselNumber(kScreenFx[i].numberKey, &(lay.*kScreenFx[i].number));
+        }
     }
     for (int c = 0; c < UI_HOME_COPIES; ++c)
         for (int i = 0; i < HOME_OPTION_COUNT; ++i)
@@ -8444,6 +8481,13 @@ static void SaveTuner()
         _snprintf(number, sizeof(number), "%d", (int)floorf(lay.scanStrength + 0.5f));
         number[sizeof(number) - 1] = '\0';
         ok = SetSettingsValue("home-scanlines-strength: ", number) && ok;
+        for (int i = 0; i < SCREEN_FX_COUNT; ++i)
+        {
+            ok = SetSettingsValue(kScreenFx[i].key, lay.*kScreenFx[i].on ? "on" : "off") && ok;
+            _snprintf(number, sizeof(number), "%d", (int)floorf(lay.*kScreenFx[i].number + 0.5f));
+            number[sizeof(number) - 1] = '\0';
+            ok = SetSettingsValue(kScreenFx[i].numberKey, number) && ok;
+        }
     }
     for (int c = 0; c < UI_HOME_COPIES; ++c)
         for (int i = 0; i < HOME_OPTION_COUNT; ++i)
@@ -8764,6 +8808,8 @@ enum EditScreenRow
     EDIT_S_PART_SPEED,
     EDIT_S_FX_SCANLINES,  // scanlines, and how strong while they're on
     EDIT_S_SCAN_STRENGTH,
+    EDIT_S_FX_MORE,       // kScreenFx's: each a toggle, then its number while it's on
+    EDIT_S_FX_MORE_END = EDIT_S_FX_MORE + 2 * 5,
     EDIT_S_SOLID,       // the Solid colour background's colour
     EDIT_S_GRAD_SHAPE,  // the Gradient background: straight or round
     EDIT_S_GRAD_ANGLE,
@@ -8860,6 +8906,8 @@ static bool ScreenRowShown(int row)
         return lay.fxParticles;
     if (row == EDIT_S_SCAN_STRENGTH)
         return lay.fxScanlines;
+    if (row >= EDIT_S_FX_MORE && row < EDIT_S_FX_MORE_END && (row - EDIT_S_FX_MORE) % 2 == 1)
+        return lay.*kScreenFx[(row - EDIT_S_FX_MORE) / 2].on;
     if (row == EDIT_S_SOLID)
         return bg == UI_HOME_BG_SOLID;
     if (row >= EDIT_S_ANIM_STYLE && row <= EDIT_S_ANIM_GLOW)
@@ -10824,6 +10872,14 @@ static void PublishEdit()
                                          "rolling slowly down them.";
         TunerNumber(rows[EDIT_S_SCAN_STRENGTH], "Scanline strength", lay.scanStrength, "%", 0.0f, 100.0f);
         rows[EDIT_S_SCAN_STRENGTH].help = "How dark the lines are.";
+        for (int i = 0; i < SCREEN_FX_COUNT; ++i)
+        {
+            UiTunerRow &on = rows[EDIT_S_FX_MORE + 2 * i], &number = rows[EDIT_S_FX_MORE + 2 * i + 1];
+            TunerToggle(on, kScreenFx[i].label, lay.*kScreenFx[i].on);
+            on.help = kScreenFx[i].help;
+            TunerNumber(number, kScreenFx[i].numberLabel, lay.*kScreenFx[i].number, "%", 0.0f, 100.0f);
+            number.help = kScreenFx[i].numberHelp;
+        }
         TunerColour(rows[EDIT_S_SOLID], "Colour", COLOUR_TARGET_SOLID, 0);
         rows[EDIT_S_SOLID].section = "Solid colour";
         TunerText(rows[EDIT_S_GRAD_SHAPE], "Shape", kGradientShapeNames[lay.gradShape]);
@@ -13553,6 +13609,14 @@ static void EditPanelStep(int step)
             lay.fxScanlines = !lay.fxScanlines;
         else if (srow == EDIT_S_SCAN_STRENGTH)
             lay.scanStrength = Clamp100(lay.scanStrength + 5.0f * nstep);
+        else if (srow >= EDIT_S_FX_MORE && srow < EDIT_S_FX_MORE_END)
+        {
+            const ScreenFxRows &f = kScreenFx[(srow - EDIT_S_FX_MORE) / 2];
+            if ((srow - EDIT_S_FX_MORE) % 2 == 0)
+                lay.*f.on = !(lay.*f.on);
+            else
+                lay.*f.number = Clamp100(lay.*f.number + 5.0f * nstep);
+        }
         else if (srow == EDIT_S_GRAD_SHAPE)
             StepChoice(&lay.gradShape, step, UI_GRADIENT_SHAPE_COUNT);
         else if (srow == EDIT_S_GRAD_ANGLE)
@@ -14080,6 +14144,11 @@ static bool EditPanelPressRow()
             lay.particleSpeed = def.particleSpeed;
             lay.fxScanlines = def.fxScanlines;
             lay.scanStrength = def.scanStrength;
+            for (int i = 0; i < SCREEN_FX_COUNT; ++i)
+            {
+                lay.*kScreenFx[i].on = def.*kScreenFx[i].on;
+                lay.*kScreenFx[i].number = def.*kScreenFx[i].number;
+            }
             UiSetHomeLayout(lay);
             UiCustomColors cc;
             UiGetCustomColors(&cc);
@@ -14090,7 +14159,8 @@ static bool EditPanelPressRow()
         if (srow < UI_HOME_KINDS || srow == EDIT_S_CAROUSEL || srow == EDIT_S_FX_ROLL || srow == EDIT_S_FX_STAGE ||
             srow == EDIT_S_FLOOR || srow == EDIT_S_PAGE_SCROLL || srow == EDIT_S_TILE_ENTRANCE ||
             srow == EDIT_S_FX_GLOW || srow == EDIT_S_ICON_WEIGHT ||
-            srow == EDIT_S_FX_PARTICLES || srow == EDIT_S_FX_SCANLINES)
+            srow == EDIT_S_FX_PARTICLES || srow == EDIT_S_FX_SCANLINES ||
+            (srow >= EDIT_S_FX_MORE && srow < EDIT_S_FX_MORE_END && (srow - EDIT_S_FX_MORE) % 2 == 0))
         {
             EditPanelStep(1);
             return true;

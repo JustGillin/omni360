@@ -414,6 +414,19 @@ the background, as on an old TV, with a soft band rolling slowly down them.
 is how dark the lines are. Like the other effects they're under the tiles
 and text.
 
+Five more effects are each on or off with one number, 0 to 100, under them:
+
+| Effect | On | Its number |
+|---|---|---|
+| **Vignette**: darker towards the edges | `home-fx-vignette:` | **Vignette strength** (`home-vignette-strength:`, 50) |
+| **Film grain**: fine moving noise | `home-fx-grain:` | **Grain strength** (`home-grain-strength:`, 30) |
+| **CRT curve**: rounded corners and shaded edges, as an old TV's glass | `home-fx-crt:` | **Curve** (`home-crt-curve:`, 50) |
+| **Lightning**: now and then a flash lights the screen | `home-fx-lightning:` | **Lightning how often** (`home-lightning-often:`, 40): every half a minute or so at 0, every few seconds at 100 |
+| **Light sweep**: now and then a gleam of light passes over | `home-fx-sweep:` | **Sweep how often** (`home-sweep-often:`, 40): every 25 seconds or so at 0, every few seconds at 100 |
+
+The CRT curve doesn't bend the picture, only shades it as curved glass
+would. Lightning is the flash alone, with no bolt drawn.
+
 **Screen > Dim background** darkens the background behind the page you're
 on, 0 to 100%: `home-dim:` is page 1's, and every page's that hasn't one of
 its own; `home-dim-2a:` is page 2a's own. Set it on a page in Edit Home and

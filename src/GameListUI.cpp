@@ -607,6 +607,49 @@ static const char g_strScanShader[] =
     "    return float4( 0.0, 0.0, 0.0, ScanShape.y * dark * ( 1.0 - 0.6 * band ) );\n"
     "}\n";
 
+// Effects over the background, each its own entry point, all blended and
+// on the ambient vertex shader. Shade: the Vignette's darker edges and the
+// CRT curve's - its glass can't really bend what's under it, as nothing
+// here is drawn to a texture first, so it rounds the corners off in black
+// and shades the edges as curved glass does. Grain: noise in two-pixel
+// cells, white or black, new 24 times a second. Sweep: a slanted band of
+// light, where FxAmount.w says.
+// c1: time (stepped for grain), 1/width, 1/height, width/height.
+// c2: x vignette or sweep strength, y grain, z curve, w the sweep's place.
+static const char g_strScreenFxShader[] =
+    "struct VS_OUT\n"
+    "{\n"
+    "    float4 Position : POSITION;\n"
+    "    float2 Pixel : TEXCOORD0;\n"
+    "};\n"
+    "uniform float4 FxFrame : register(c1);\n"
+    "uniform float4 FxAmount : register(c2);\n"
+    "float4 ShadePixelShader( VS_OUT In ) : COLOR0\n"
+    "{\n"
+    "    float2 uv = In.Pixel * FxFrame.yz;\n"
+    "    float2 c = ( uv - 0.5 ) * float2( FxFrame.w, 1.0 ) / FxFrame.w * 2.0;\n"
+    "    float vig = FxAmount.x * smoothstep( 0.25, 1.15, length( c ) );\n"
+    "    float2 q = abs( uv - 0.5 ) * 2.0;\n"
+    "    float p = 22.0 - 16.0 * FxAmount.z;\n"
+    "    float se = pow( pow( q.x, p ) + pow( q.y, p ), 1.0 / p );\n"
+    "    float corner = smoothstep( 0.985, 1.0, se ) * step( 0.001, FxAmount.z );\n"
+    "    float edge = FxAmount.z * 0.55 * smoothstep( 0.55, 1.0, se );\n"
+    "    float dark = saturate( max( max( vig, edge ), corner ) );\n"
+    "    return float4( 0.0, 0.0, 0.0, dark );\n"
+    "}\n"
+    "float4 GrainPixelShader( VS_OUT In ) : COLOR0\n"
+    "{\n"
+    "    float2 p = floor( In.Pixel * 0.5 ) + FxFrame.x * float2( 17.31, 41.73 );\n"
+    "    float n = frac( sin( dot( p, float2( 12.9898, 78.233 ) ) ) * 43758.5453 ) - 0.5;\n"
+    "    return float4( step( 0.0, n ).xxx, abs( n ) * 2.0 * FxAmount.y * 0.4 );\n"
+    "}\n"
+    "float4 SweepPixelShader( VS_OUT In ) : COLOR0\n"
+    "{\n"
+    "    float2 uv = In.Pixel * FxFrame.yz;\n"
+    "    float d = uv.x * FxFrame.w + uv.y * 0.45 - FxAmount.w;\n"
+    "    return float4( 1.0, 1.0, 1.0, FxAmount.x * ( exp( -d * d * 60.0 ) * 0.8 + exp( -d * d * 6.0 ) * 0.2 ) );\n"
+    "}\n";
+
 static const char g_strGridShader[] =
     "struct VS_OUT\n"
     "{\n"
@@ -682,6 +725,9 @@ static D3DPixelShader *g_pGradientPixelShader = NULL; // NULL: the Gradient back
 static D3DPixelShader *g_pAuroraPixelShader = NULL; // NULL: Aurora is drawn as Waves
 static D3DPixelShader *g_pGridPixelShader = NULL;   // NULL: Horizon grid is drawn as Waves
 static D3DPixelShader *g_pScanPixelShader = NULL;   // NULL: no scanlines
+static D3DPixelShader *g_pShadePixelShader = NULL;  // NULL: no vignette or CRT curve
+static D3DPixelShader *g_pGrainPixelShader = NULL;  // NULL: no film grain
+static D3DPixelShader *g_pSweepPixelShader = NULL;  // NULL: no light sweep
 
 static D3DPixelShader *g_pOgWallPixelShader = NULL; // NULL: the Original Xbox wallpaper is a plain gradient
 
@@ -779,6 +825,17 @@ static void CreateAmbientShader()
         if (FAILED(g_pd3dDevice->CreatePixelShader((DWORD *)code->GetBufferPointer(), &g_pScanPixelShader)))
             g_pScanPixelShader = NULL;
         code->Release();
+    }
+    {
+        static const char *const kEntry[3] = { "ShadePixelShader", "GrainPixelShader", "SweepPixelShader" };
+        D3DPixelShader **const kOut[3] = { &g_pShadePixelShader, &g_pGrainPixelShader, &g_pSweepPixelShader };
+        for (int i = 0; i < 3; ++i)
+            if (CompileShader(g_strScreenFxShader, sizeof(g_strScreenFxShader) - 1, kEntry[i], "ps.3.0", &code))
+            {
+                if (FAILED(g_pd3dDevice->CreatePixelShader((DWORD *)code->GetBufferPointer(), kOut[i])))
+                    *kOut[i] = NULL;
+                code->Release();
+            }
     }
     if (CompileShader(g_strGridShader, sizeof(g_strGridShader) - 1, "GridPixelShader", "ps.3.0", &code))
     {
@@ -2251,6 +2308,12 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     layout->particleSpeed = 30.0f;
     layout->fxScanlines = false;
     layout->scanStrength = 40.0f;
+    layout->fxVignette = layout->fxGrain = layout->fxCrt = layout->fxLightning = layout->fxSweep = false;
+    layout->vignette = 50.0f;
+    layout->grain = 30.0f;
+    layout->crt = 50.0f;
+    layout->lightning = 40.0f;
+    layout->sweep = 40.0f;
     // A deep blue into a dark purple, from the top left.
     layout->gradAngle = 45.0f;
     layout->gradStops = 2;
@@ -12301,6 +12364,72 @@ static void DrawParticles(float t)
     }
 }
 
+// Something that happens now and then - a lightning strike, a sweep of
+// light: how far into one it is now (0-1), or -1 between them. One in each
+// stretch of time, when in it from a hash of which stretch it is, so the
+// gaps vary; often (0-100) shortens the stretches.
+static float FxEvent(float t, float often, float lasts, float most, float least, int salt)
+{
+    const float every = most + (least - most) * Clampf(often, 0.0f, 100.0f) / 100.0f;
+    const int which = (int)floorf(t / every);
+    const float at = (every - lasts) * ParticleHash(which, salt);
+    const float k = (t - which * every - at) / lasts;
+    return k >= 0.0f && k < 1.0f ? k : -1.0f;
+}
+
+// The effects over everything else on the background: Lightning, Light
+// sweep, Film grain, then the Vignette and CRT curve's shading on top.
+static void DrawScreenFx(const UiHomeLayout &lay, float t)
+{
+    if (!g_ambientReady)
+        return;
+    float frame[4] = { t, 1.0f / g_M.screenW, 1.0f / g_M.screenH, g_M.screenW / g_M.screenH };
+    if (lay.fxLightning)
+    {
+        // A strike: a bright flash, a dip, a second, fading - over about
+        // a second, every 30 seconds to every 5.
+        const float k = FxEvent(t, lay.lightning, 1.1f, 30.0f, 5.0f, 21);
+        if (k >= 0.0f)
+        {
+            float a = k < 0.08f ? k / 0.08f : (k < 0.18f ? 1.0f - (k - 0.08f) * 7.0f : 0.0f);
+            if (k >= 0.24f)
+                a = 0.85f * expf(-(k - 0.24f) * 6.0f);
+            DrawRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, WithAlpha(0xFFE4ECFF, 0.45f * Clampf(a, 0.0f, 1.0f)));
+        }
+    }
+    if (lay.fxSweep && g_pSweepPixelShader != NULL)
+    {
+        // Across in about two seconds, every 25 seconds to every 4.
+        const float k = FxEvent(t, lay.sweep, 2.2f, 25.0f, 4.0f, 22);
+        if (k >= 0.0f)
+        {
+            const float s = k * k * (3.0f - 2.0f * k);
+            float amount[4] = { 0.22f, 0.0f, 0.0f, -0.4f + s * (frame[3] + 1.3f) };
+            g_pd3dDevice->SetPixelShaderConstantF(1, frame, 1);
+            g_pd3dDevice->SetPixelShaderConstantF(2, amount, 1);
+            DrawFullScreenShader(g_pSweepPixelShader, true);
+        }
+    }
+    if (lay.fxGrain && g_pGrainPixelShader != NULL)
+    {
+        float stepped[4] = { floorf(t * 24.0f), frame[1], frame[2], frame[3] };
+        float amount[4] = { 0.0f, Clampf(lay.grain, 0.0f, 100.0f) / 100.0f, 0.0f, 0.0f };
+        g_pd3dDevice->SetPixelShaderConstantF(1, stepped, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(2, amount, 1);
+        DrawFullScreenShader(g_pGrainPixelShader, true);
+    }
+    if ((lay.fxVignette || lay.fxCrt) && g_pShadePixelShader != NULL)
+    {
+        float amount[4] = { lay.fxVignette ? Clampf(lay.vignette, 0.0f, 100.0f) / 100.0f : 0.0f, 0.0f,
+                            lay.fxCrt ? Clampf(lay.crt, 0.0f, 100.0f) / 100.0f : 0.0f, 0.0f };
+        if (lay.fxCrt && amount[2] < 0.01f)
+            amount[2] = 0.01f; // on at 0%: the corners still round
+        g_pd3dDevice->SetPixelShaderConstantF(1, frame, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(2, amount, 1);
+        DrawFullScreenShader(g_pShadePixelShader, true);
+    }
+}
+
 static void DrawHomeEffects()
 {
     const UiHomeLayout &lay = HomeLayoutNow();
@@ -12322,6 +12451,7 @@ static void DrawHomeEffects()
         g_pd3dDevice->SetPixelShaderConstantF(1, shape, 1);
         DrawFullScreenShader(g_pScanPixelShader, true);
     }
+    DrawScreenFx(lay, t);
 }
 
 // One tile in the recents row: the disc's own face when there's no box art
