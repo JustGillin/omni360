@@ -756,11 +756,38 @@ struct PageCarousel
 {
     bool on;
     int show, order, limit;
+    int ends;     // 0 round from the last to the first, 1 stops at either end
+    bool attract; // glides by itself when Home's left alone
     int selected; // its focused game when it was left
     int row, col; // its own place on the grid; -1 Home's carousel's (a page's first, unless moved)
+    // How it looks, all of it its own: page 1's first's is the carousel-*
+    // lines, another's "carousel-page-2a-2-size: 30" where it's not as that.
+    UiCarouselLook look;
 };
 static PageCarousel g_pageCarousels[UI_HOME_CAROUSEL_SLOTS];
 static int g_carouselPage = 0; // the slot in use
+
+// The carousel in use's look, and a new one for it - kept in its entry and
+// handed to the UI, as it's put in range.
+static void GetCarouselLook(UiCarouselLook *look)
+{
+    *look = g_pageCarousels[g_carouselPage].look;
+}
+static void SetCarouselLook(const UiCarouselLook &look)
+{
+    UiSetCarouselLookAt(g_carouselPage, look);
+    UiGetCarouselLookAt(g_carouselPage, &g_pageCarousels[g_carouselPage].look);
+}
+// Every carousel's look to the UI, after they've been read, moved or put back.
+static void PushCarouselLooks()
+{
+    for (int s = 0; s < UI_HOME_CAROUSEL_SLOTS; ++s)
+    {
+        UiSetCarouselLookAt(s, g_pageCarousels[s].look);
+        UiGetCarouselLookAt(s, &g_pageCarousels[s].look);
+    }
+    UiUseCarouselLook(g_carouselPage);
+}
 
 // The page's first carousel that's on, -1 for none.
 static int FirstCarouselOn(int page)
@@ -848,6 +875,15 @@ static void HomePageNameKey(int page, char *key, int size)
     key[size - 1] = '\0';
 }
 
+// A page's own Dim background: "home-dim-2a: 40" (page 1's is home-dim).
+static void HomePageDimKey(int page, char *key, int size)
+{
+    char name[8];
+    UiHomePageName(page, name, sizeof(name));
+    _snprintf(key, size, "home-dim-%s: ", name);
+    key[size - 1] = '\0';
+}
+
 // How many pages a column of Home's grid has, 0 past the last.
 static int PageColumnRows(const UiHomeLayout &lay, int col)
 {
@@ -931,7 +967,8 @@ static void HomePageLabel(int page, char *out, int size)
 
 enum
 {
-    CAROUSEL_SHOW_ALL,
+    CAROUSEL_SHOW_ALL,  // every game
+    CAROUSEL_SHOW_APPS, // every game, then your apps
     CAROUSEL_SHOW_360,
     CAROUSEL_SHOW_XBOX,
     CAROUSEL_SHOW_ARCADE,
@@ -1006,20 +1043,21 @@ static const char *ColourValueName(int value)
 
 static const char *const kCarouselEndsKeys[2] = { "endless", "stop" };
 static const char *const kCarouselEndsNames[2] = { "Endless", "Stop at the ends" };
-static const char *const kCarouselShowKeys[CAROUSEL_SHOW_COUNT] = { "all", "360", "xbox", "arcade", "indie",
-                                                                    "homebrew", "favourites" };
-static const char *const kCarouselShowNames[CAROUSEL_SHOW_COUNT] = { "Everything", "Xbox 360", "Original Xbox",
-                                                                     "Arcade", "Indie games", "Homebrew",
-                                                                     "Favourites" };
+static const char *const kCarouselShowKeys[CAROUSEL_SHOW_COUNT] = { "all", "games-and-apps", "360", "xbox",
+                                                                    "arcade", "indie", "homebrew", "favourites" };
+static const char *const kCarouselShowNames[CAROUSEL_SHOW_COUNT] = { "All games", "Games and apps", "Xbox 360",
+                                                                     "Original Xbox", "Arcade", "Indie games",
+                                                                     "Homebrew", "Favourites" };
 static const char *const kCarouselOrderKeys[3] = { "a-z", "played", "added" };
 
 // A carousel's title, for over its row: what it shows - "Recently played"
 // for everything by when it was played, as the Recent row is.
 static const char *CarouselTitle(int show, int order)
 {
-    static const char *const kTitles[CAROUSEL_SHOW_COUNT] = { "All games", "Xbox 360", "Original Xbox", "Arcade",
-                                                              "Indie games", "Homebrew", "Favourites" };
-    if (show == 0 && order == 1)
+    static const char *const kTitles[CAROUSEL_SHOW_COUNT] = { "All games", "Games and apps", "Xbox 360",
+                                                              "Original Xbox", "Arcade", "Indie games", "Homebrew",
+                                                              "Favourites" };
+    if ((show == CAROUSEL_SHOW_ALL || show == CAROUSEL_SHOW_APPS) && order == 1)
         return TrEnglish("Recently played");
     return TrEnglish(kTitles[show < 0 || show >= CAROUSEL_SHOW_COUNT ? 0 : show]);
 }
@@ -1064,12 +1102,23 @@ static void ReadCarouselBrowsing()
         g_pageCarousels[s].row = g_pageCarousels[s].col = -1;
     g_carouselPage = 0;
     g_pageCarousels[0].on = true;
-    g_pageCarousels[0].show = g_carouselShow;
     g_pageCarousels[0].order = g_carouselOrder;
     g_pageCarousels[0].limit = g_carouselLimit;
+    // Home's old Shows (home-view: all) added your apps to every carousel
+    // showing all your games: that's Show's Games and apps now. The line's
+    // put back to games when the carousels are next saved.
+    const bool apps = HomeViewSetting() == HOME_VIEW_ALL;
+    if (apps && g_carouselShow == CAROUSEL_SHOW_ALL)
+        g_carouselShow = CAROUSEL_SHOW_APPS;
+    g_pageCarousels[0].show = g_carouselShow;
+    g_pageCarousels[0].ends = g_carouselEnds;
+    g_pageCarousels[0].attract = g_carouselAttract;
     for (int p = 1; p < UI_HOME_CAROUSEL_SLOTS; ++p)
     {
-        char key[32], text[96];
+        // Ends and Glide when idle as the first's, unless its line says.
+        g_pageCarousels[p].ends = g_carouselEnds;
+        g_pageCarousels[p].attract = g_carouselAttract;
+        char key[32], text[128];
         CarouselSlotKey(p, key, sizeof(key));
         GetSettingsShort(key, text, sizeof(text));
         if (text[0] == '\0')
@@ -1100,11 +1149,21 @@ static void ReadCarouselBrowsing()
                 const int n = atoi(v);
                 c.limit = n < 0 ? 0 : (n > CAROUSEL_LIMIT_MOST ? CAROUSEL_LIMIT_MOST : n);
             }
+            else if (strcmp(word, "ends") == 0)
+            {
+                for (int k = 0; k < 2; ++k)
+                    if (_stricmp(v, kCarouselEndsKeys[k]) == 0)
+                        c.ends = k;
+            }
+            else if (strcmp(word, "attract") == 0)
+                c.attract = _stricmp(v, "on") == 0;
             else if (strcmp(word, "row") == 0)
                 c.row = atoi(v) < 0 ? -1 : atoi(v);
             else if (strcmp(word, "col") == 0)
                 c.col = atoi(v) < 0 ? -1 : atoi(v);
         }
+        if (apps && c.show == CAROUSEL_SHOW_ALL)
+            c.show = CAROUSEL_SHOW_APPS;
     }
 }
 
@@ -1115,89 +1174,138 @@ static void SyncCarouselPage(int selected)
     c.show = g_carouselShow;
     c.order = g_carouselOrder;
     c.limit = g_carouselLimit;
+    c.ends = g_carouselEnds;
+    c.attract = g_carouselAttract;
     if (selected >= 0)
         c.selected = selected;
+}
+
+// A carousel-* line's key for the carousel being read or written: as it is
+// for page 1's first, "carousel-page-2a-2-size: " for another's.
+static const char *g_lookPrefix = NULL;
+static const char *LookKey(const char *key)
+{
+    if (g_lookPrefix == NULL || strncmp(key, "carousel-", 9) != 0)
+        return key;
+    static char out[4][64];
+    static int next = 0;
+    char *k = out[next];
+    next = (next + 1) % 4;
+    _snprintf(k, 64, "%s%s", g_lookPrefix, key + 9);
+    k[63] = '\0';
+    return k;
+}
+// What a slot's look lines start with: "carousel-page-2a-2-".
+static void CarouselLookPrefix(int slot, char *prefix, int size)
+{
+    CarouselSlotKey(slot, prefix, size);
+    const size_t n = strlen(prefix);
+    if (n >= 2)
+        prefix[n - 2] = '-', prefix[n - 1] = '\0'; // ": " to "-"
+}
+
+// One carousel's look, over what look has: page 1's first's over its style's
+// preset, another's over that one's (g_lookPrefix set).
+static void ReadCarouselLook(UiCarouselLook &look, bool first)
+{
+    static const char *const at[] = { "left", "centre", "right" };
+    static const char *const name[] = { "tile", "above", "below", "hidden" };
+    static const char *const onOff[] = { "off", "on" };
+    static const char *const directions[] = { "across", "down" };
+    ReadCarouselChoice(LookKey("carousel-direction: "), directions, 2, &look.direction);
+    ReadCarouselChoice(LookKey("carousel-focus: "), at, 3, &look.focusAt);
+    ReadCarouselPercent(LookKey("carousel-place: "), &look.place);
+    ReadCarouselNumber(LookKey("carousel-size: "), &look.size);
+    ReadCarouselNumber(LookKey("carousel-focus-size: "), &look.focusSize);
+    ReadCarouselPercent(LookKey("carousel-align: "), &look.align);
+    ReadCarouselNumber(LookKey("carousel-focus-gap: "), &look.focusGap);
+    ReadCarouselNumber(LookKey("carousel-rotation: "), &look.rotation);
+    ReadCarouselNumber(LookKey("carousel-focus-rotation: "), &look.focusTurn);
+    ReadCarouselNumber(LookKey("carousel-focus-rotation-delay: "), &look.focusTurnDelay); // ms
+    ReadCarouselNumber(LookKey("carousel-depth: "), &look.depth);
+    ReadCarouselNumber(LookKey("carousel-spacing: "), &look.spacing);
+    ReadCarouselNumber(LookKey("carousel-perspective: "), &look.perspective);
+    ReadCarouselNumber(LookKey("carousel-fade: "), &look.fade);
+    ReadCarouselNumber(LookKey("carousel-reflection: "), &look.reflection);
+    if (first)
+        look.bounce = 0.0f; // none, unless set - a preset doesn't bring one
+    ReadCarouselNumber(LookKey("carousel-bounce: "), &look.bounce);
+    ReadCarouselNumber(LookKey("carousel-corners: "), &look.corners);
+    {
+        // From the tile style and case banner there were before, until set.
+        const int was = TileStyleSetting();
+        if (first)
+        {
+            look.art = was == UI_TILE_WIDE ? 1 : 0;
+            look.spine = was == UI_TILE_BOX;
+            look.banner = was == UI_TILE_SQUARE ? 1 : was == UI_TILE_BOX && CaseBannerSetting() ? 2 : 0;
+        }
+        static const char *const arts[] = { "cover", "wallpaper" };
+        static const char *const banners[] = { "hidden", "left", "top" };
+        static const char *const onOff[] = { "off", "on" };
+        int spine = look.spine ? 1 : 0;
+        ReadCarouselChoice(LookKey("carousel-art: "), arts, 2, &look.art);
+        ReadCarouselChoice(LookKey("carousel-banner: "), banners, 3, &look.banner);
+        ReadCarouselChoice(LookKey("carousel-spine: "), onOff, 2, &spine);
+        look.spine = spine != 0;
+    }
+    {
+        static const char *const styles[] = { "ring", "glow", "ring-and-glow", "none" };
+        static const char *const speeds[] = { "slow", "normal", "fast", "instant" };
+        ReadCarouselChoice(LookKey("carousel-focus-style: "), styles, 4, &look.focusStyle);
+        {
+            // "white" was the theme's focus colour - before it was any.
+            char text[32];
+            GetSettingsShort(LookKey("carousel-focus-colour: "), text, sizeof(text));
+            if (_stricmp(text, "white") == 0)
+                look.focusColor = UI_COLOUR_THEME;
+            else if (text[0] != '\0')
+                ParseColourValue(text, &look.focusColor);
+        }
+        ReadCarouselChoice(LookKey("carousel-scroll: "), speeds, 4, &look.scroll);
+        {
+            char text[32];
+            GetSettingsShort(LookKey("carousel-text-colour: "), text, sizeof(text));
+            if (text[0] != '\0')
+                ParseColourValue(text, &look.textColor);
+        }
+        ReadCarouselChoice(LookKey("carousel-moving: "), kCarouselMovingKeys, 2, &look.moving);
+    }
+    int peek = look.peek ? 1 : 0, count = look.count ? 1 : 0;
+    {
+        static const char *const titles[] = { "hidden", "shown", "with-count" };
+        ReadCarouselChoice(LookKey("carousel-title: "), titles, 3, &look.title);
+        char text[16];
+        GetSettingsShort(LookKey("carousel-title-size: "), text, sizeof(text));
+        if (text[0] != 0)
+            look.titleSize = (float)atoi(text);
+    }
+    ReadCarouselChoice(LookKey("carousel-peek: "), onOff, 2, &peek);
+    ReadCarouselChoice(LookKey("carousel-name: "), name, 4, &look.name);
+    ReadCarouselChoice(LookKey("carousel-count: "), onOff, 2, &count);
+    look.peek = peek != 0;
+    look.count = count != 0;
 }
 
 static void ApplyCarouselLook()
 {
     UiCarouselLook look;
     UiCarouselPreset(CarouselStyleSetting(), &look);
-    static const char *const at[] = { "left", "centre", "right" };
-    static const char *const name[] = { "tile", "above", "below", "hidden" };
-    static const char *const onOff[] = { "off", "on" };
-    static const char *const directions[] = { "across", "down" };
-    ReadCarouselChoice("carousel-direction: ", directions, 2, &look.direction);
-    ReadCarouselChoice("carousel-focus: ", at, 3, &look.focusAt);
-    ReadCarouselPercent("carousel-place: ", &look.place);
-    ReadCarouselNumber("carousel-size: ", &look.size);
-    ReadCarouselNumber("carousel-focus-size: ", &look.focusSize);
-    ReadCarouselPercent("carousel-align: ", &look.align);
-    ReadCarouselNumber("carousel-focus-gap: ", &look.focusGap);
-    ReadCarouselNumber("carousel-rotation: ", &look.rotation);
-    ReadCarouselNumber("carousel-focus-rotation: ", &look.focusTurn);
-    ReadCarouselNumber("carousel-focus-rotation-delay: ", &look.focusTurnDelay); // ms
-    ReadCarouselNumber("carousel-depth: ", &look.depth);
-    ReadCarouselNumber("carousel-spacing: ", &look.spacing);
-    ReadCarouselNumber("carousel-perspective: ", &look.perspective);
-    ReadCarouselNumber("carousel-fade: ", &look.fade);
-    ReadCarouselNumber("carousel-reflection: ", &look.reflection);
-    look.bounce = 0.0f; // none, unless set - a preset doesn't bring one
-    ReadCarouselNumber("carousel-bounce: ", &look.bounce);
-    ReadCarouselNumber("carousel-corners: ", &look.corners);
-    {
-        // From the tile style and case banner there were before, until set.
-        const int was = TileStyleSetting();
-        look.art = was == UI_TILE_WIDE ? 1 : 0;
-        look.spine = was == UI_TILE_BOX;
-        look.banner = was == UI_TILE_SQUARE ? 1 : was == UI_TILE_BOX && CaseBannerSetting() ? 2 : 0;
-        static const char *const arts[] = { "cover", "wallpaper" };
-        static const char *const banners[] = { "hidden", "left", "top" };
-        static const char *const onOff[] = { "off", "on" };
-        int spine = look.spine ? 1 : 0;
-        ReadCarouselChoice("carousel-art: ", arts, 2, &look.art);
-        ReadCarouselChoice("carousel-banner: ", banners, 3, &look.banner);
-        ReadCarouselChoice("carousel-spine: ", onOff, 2, &spine);
-        look.spine = spine != 0;
-    }
-    {
-        static const char *const styles[] = { "ring", "glow", "ring-and-glow", "none" };
-        static const char *const speeds[] = { "slow", "normal", "fast", "instant" };
-        ReadCarouselChoice("carousel-focus-style: ", styles, 4, &look.focusStyle);
-        {
-            // "white" was the theme's focus colour - before it was any.
-            char text[32];
-            GetSettingsShort("carousel-focus-colour: ", text, sizeof(text));
-            if (_stricmp(text, "white") == 0)
-                look.focusColor = UI_COLOUR_THEME;
-            else if (text[0] != '\0')
-                ParseColourValue(text, &look.focusColor);
-        }
-        ReadCarouselChoice("carousel-scroll: ", speeds, 4, &look.scroll);
-        {
-            char text[32];
-            GetSettingsShort("carousel-text-colour: ", text, sizeof(text));
-            if (text[0] != '\0')
-                ParseColourValue(text, &look.textColor);
-        }
-        ReadCarouselChoice("carousel-moving: ", kCarouselMovingKeys, 2, &look.moving);
-    }
-    int peek = look.peek ? 1 : 0, count = look.count ? 1 : 0;
-    {
-        static const char *const titles[] = { "hidden", "shown", "with-count" };
-        ReadCarouselChoice("carousel-title: ", titles, 3, &look.title);
-        char text[16];
-        GetSettingsShort("carousel-title-size: ", text, sizeof(text));
-        if (text[0] != 0)
-            look.titleSize = (float)atoi(text);
-    }
-    ReadCarouselChoice("carousel-peek: ", onOff, 2, &peek);
-    ReadCarouselChoice("carousel-name: ", name, 4, &look.name);
-    ReadCarouselChoice("carousel-count: ", onOff, 2, &count);
-    look.peek = peek != 0;
-    look.count = count != 0;
-    UiSetCarouselLook(look);
+    ReadCarouselLook(look, true);
     ReadCarouselBrowsing();
+    for (int slot = 0; slot < UI_HOME_CAROUSEL_SLOTS; ++slot)
+    {
+        PageCarousel &c = g_pageCarousels[slot];
+        c.look = look;
+        if (slot == 0 || !c.on)
+            continue;
+        char prefix[40];
+        CarouselLookPrefix(slot, prefix, sizeof(prefix));
+        g_lookPrefix = prefix;
+        ReadCarouselLook(c.look, false);
+        g_lookPrefix = NULL;
+    }
+    PushCarouselLooks();
 }
 
 // Where the parts round Home go: the default layout, with any of them set
@@ -2690,6 +2798,15 @@ static void ApplyHomeLayout()
         char key[32];
         HomePageNameKey(p, key, sizeof(key));
         GetSettingsShort(key, lay.pageNames[p], sizeof(lay.pageNames[p]));
+        lay.pageDim[p] = -1.0f;
+        if (p > 0)
+        {
+            char text[16];
+            HomePageDimKey(p, key, sizeof(key));
+            GetSettingsShort(key, text, sizeof(text));
+            if (text[0] != '\0')
+                lay.pageDim[p] = (float)atof(text);
+        }
     }
     FitPageGrid(lay);
     UiResolveArtChoices(&lay);
@@ -7657,27 +7774,31 @@ enum TunerSection
 enum TunerRow
 {
     TUNER_SECTION,
-    // This carousel's own: which games, and where
+    // In the order the panel lists them, as a widget's: which games, how
+    // it's browsed, then how it looks, then adding and taking away.
+    // Games shown
     TUNER_SHOW,
     TUNER_ORDER,
     TUNER_LIMIT,      // all of them, or only the first 1-10
-    TUNER_PAGE_ANOTHER, // Add another: one more on this page, in a place of its own
-    TUNER_PAGE_REMOVE, // Remove: this carousel off its page
-    // Shared between carousels from here. Games
-    TUNER_VIEW,       // what Home's row shows
+    // Browsing
+    TUNER_ENDS,
+    TUNER_ATTRACT,
+    // Style: a preset to start from, and what the games are drawn as
+    TUNER_PRESET,     // Presets: A picks one
+    TUNER_VIEW,       // Home's old Shows: not shown, Show's Games and apps now
     TUNER_ART,        // the box cover, or the game's wallpaper
     TUNER_BANNER,     // the cover's banner: hidden, left or top
     TUNER_SPINE,      // a 3D case or a flat cover
-    TUNER_PRESET,     // Presets: A picks one
     // Position
     TUNER_DIRECTION,  // a row across, or a column down
     TUNER_FOCUS,
     TUNER_PLACE,
-    TUNER_SIZE,
-    TUNER_FOCUS_SIZE,
     TUNER_ALIGN,
     TUNER_FOCUS_GAP,
     TUNER_PEEK,
+    // Size
+    TUNER_SIZE,
+    TUNER_FOCUS_SIZE,
     // Shape
     TUNER_ROTATION,
     TUNER_FOCUS_TURN,       // the focused game's own turn
@@ -7701,9 +7822,9 @@ enum TunerRow
     TUNER_SCROLL,
     TUNER_BOUNCE,
     TUNER_MOVING,     // the row slides, or the focus moves along it
-    // Browsing
-    TUNER_ENDS,
-    TUNER_ATTRACT,
+    // This carousel
+    TUNER_PAGE_ANOTHER, // Add another: one more on this page, in a place of its own
+    TUNER_PAGE_REMOVE, // Remove: this carousel off its page
     TUNER_SAVE,
     TUNER_ROW_COUNT
 };
@@ -7847,13 +7968,12 @@ static void PublishTuner()
 static void FillCarouselRows(UiTunerRow *rows)
 {
     UiCarouselLook l;
-    UiGetCarouselLook(&l);
+    GetCarouselLook(&l);
     TunerText(rows[TUNER_SECTION], "Section", kTunerSections[g_tunerSection]);
     static const StringId kViewNames[HOME_VIEW_COUNT] = { STR_HOME_VIEW_GAMES, STR_HOME_VIEW_ALL };
     TunerText(rows[TUNER_VIEW], "Shows", Tr(kViewNames[g_homeView]));
-    rows[TUNER_VIEW].section = "Games";
-    rows[TUNER_VIEW].group = "Shared between carousels";
-    rows[TUNER_VIEW].help = "Your games, or your games and then your apps. Browsing below picks which and how many.";
+    rows[TUNER_VIEW].help = "Your games, or your games and then your apps, in every carousel. Games shown, above, "
+                            "picks which and how many.";
     TunerText(rows[TUNER_ART], "Art", kTunerArt[l.art]);
     rows[TUNER_ART].help = "The games' box covers, or their wallpapers with their logos on cards.";
     TunerText(rows[TUNER_BANNER], "Banner", l.art == 1 ? "-" : kTunerBanner[l.banner]);
@@ -7862,6 +7982,8 @@ static void FillCarouselRows(UiTunerRow *rows)
     rows[TUNER_SPINE].help = "Show each cover as a 3D game case, the game's name down its spine - or off, a flat "
                              "cover.";
     TunerText(rows[TUNER_PRESET], "Presets", kTunerPresets[g_presetPick >= 0 ? g_presetPick : g_tunerPreset]);
+    rows[TUNER_PRESET].section = "Style";
+    rows[TUNER_PRESET].opens = true; // A puts the preset picked on: a small A says so
     rows[TUNER_PRESET].help = g_presetPick >= 0 && g_presetPick != g_tunerPreset
                                   ? "Press A to use this preset. It replaces the settings below."
                                   : "Start again from a ready-made carousel: pick one, then press A.";
@@ -7877,6 +7999,7 @@ static void FillCarouselRows(UiTunerRow *rows)
     TunerNumber(rows[TUNER_PLACE], "Vertical position", l.place, "%", 0.0f, 100.0f);
     rows[TUNER_PLACE].help = "Where the carousel sits in the room it has: 0% the top, 100% the bottom.";
     TunerNumber(rows[TUNER_SIZE], "Size", l.size, "%", 2.0f, 100.0f);
+    rows[TUNER_SIZE].section = "Size";
     rows[TUNER_SIZE].help = "How tall each game is, as a share of the screen's height.";
     TunerNumber(rows[TUNER_FOCUS_SIZE], "Focus size", l.focusSize, "%", 25.0f, 400.0f);
     rows[TUNER_FOCUS_SIZE].help = "How much bigger the focused game is than the rest.";
@@ -7951,8 +8074,7 @@ static void FillCarouselRows(UiTunerRow *rows)
     rows[TUNER_ENDS].section = "Browsing";
     rows[TUNER_ENDS].help = "Round from the last game to the first, or stop at either end.";
     TunerText(rows[TUNER_SHOW], "Show", kCarouselShowNames[g_carouselShow]);
-    rows[TUNER_SHOW].help = "Every game, only one kind, or your favourites. Apps join only with everything.";
-    rows[TUNER_SHOW].group = "This carousel";
+    rows[TUNER_SHOW].help = "All your games, your games and then your apps, only one kind, or your favourites.";
     rows[TUNER_SHOW].section = "Games shown";
     TunerText(rows[TUNER_ORDER], "Order", kCarouselOrderNames[g_carouselOrder]);
     rows[TUNER_ORDER].help = "A to Z, the games you played last first, or the ones added last first. LT and RT "
@@ -7964,8 +8086,9 @@ static void FillCarouselRows(UiTunerRow *rows)
     rows[TUNER_LIMIT].help = "All of them, or only the first few in this order - with Played lately, your last 6 "
                              "games, say.";
     TunerButton(rows[TUNER_PAGE_ANOTHER], "Add another", "");
-    rows[TUNER_PAGE_ANOTHER].help = "Another carousel on this page, below this one, with its Show, Order and Limit. "
-                                    "Up to three a page.";
+    rows[TUNER_PAGE_ANOTHER].section = "This carousel";
+    rows[TUNER_PAGE_ANOTHER].help = "Another carousel on this page, below this one, looking as this one does to "
+                                    "start with. Up to three a page.";
     TunerButton(rows[TUNER_PAGE_REMOVE], "Remove", "");
     rows[TUNER_PAGE_REMOVE].help = "Take this carousel off Home. Add a widget, on Screen, puts one back.";
     TunerToggle(rows[TUNER_ATTRACT], "Glide when idle", g_carouselAttract);
@@ -7999,76 +8122,102 @@ static void StepNumber(float *value, float step)
 
 // Writes the look and the layout to settings.txt: the style the carousel
 // started from and each number over it, and where each part of Home goes.
-static void SaveTuner()
+// A carousel's look as its settings.txt lines: keys as page 1's first's
+// has them (LookKey makes another's), values as words or whole numbers.
+#define CAROUSEL_LOOK_LINES 32
+static int CarouselLookLines(const UiCarouselLook &l, const char **keys, char (*values)[32])
 {
-    UiCarouselLook l;
-    UiGetCarouselLook(&l);
     static const char *const at[] = { "left", "centre", "right" };
     static const char *const name[] = { "tile", "above", "below", "hidden" };
+    static const char *const titles[] = { "hidden", "shown", "with-count" };
+    static const char *const styles[] = { "ring", "glow", "ring-and-glow", "none" };
+    static const char *const speeds[] = { "slow", "normal", "fast", "instant" };
+    static const char *const arts[] = { "cover", "wallpaper" };
+    static const char *const banners[] = { "hidden", "left", "top" };
+    int n = 0;
+    struct Add
+    {
+        static void Word(const char **keys, char (*values)[32], int &n, const char *key, const char *word)
+        {
+            keys[n] = key;
+            _snprintf(values[n], 32, "%s", word);
+            values[n][31] = '\0';
+            ++n;
+        }
+        static void Number(const char **keys, char (*values)[32], int &n, const char *key, float v)
+        {
+            char text[16];
+            _snprintf(text, sizeof(text), "%d", (int)floorf(v + 0.5f));
+            text[sizeof(text) - 1] = '\0';
+            Word(keys, values, n, key, text);
+        }
+    };
+    Add::Word(keys, values, n, "carousel-direction: ", l.direction == 1 ? "down" : "across");
+    Add::Word(keys, values, n, "carousel-focus: ", at[l.focusAt]);
+    Add::Number(keys, values, n, "carousel-place: ", l.place);
+    Add::Number(keys, values, n, "carousel-align: ", l.align);
+    Add::Number(keys, values, n, "carousel-size: ", l.size);
+    Add::Number(keys, values, n, "carousel-focus-size: ", l.focusSize);
+    Add::Number(keys, values, n, "carousel-focus-gap: ", l.focusGap);
+    Add::Number(keys, values, n, "carousel-rotation: ", l.rotation);
+    Add::Number(keys, values, n, "carousel-focus-rotation: ", l.focusTurn);
+    Add::Number(keys, values, n, "carousel-focus-rotation-delay: ", l.focusTurnDelay);
+    Add::Number(keys, values, n, "carousel-depth: ", l.depth);
+    Add::Number(keys, values, n, "carousel-spacing: ", l.spacing);
+    Add::Number(keys, values, n, "carousel-perspective: ", l.perspective);
+    Add::Number(keys, values, n, "carousel-fade: ", l.fade);
+    Add::Number(keys, values, n, "carousel-reflection: ", l.reflection);
+    Add::Number(keys, values, n, "carousel-bounce: ", l.bounce);
+    Add::Number(keys, values, n, "carousel-corners: ", l.corners);
+    Add::Word(keys, values, n, "carousel-peek: ", l.peek ? "on" : "off");
+    Add::Word(keys, values, n, "carousel-name: ", name[l.name]);
+    Add::Word(keys, values, n, "carousel-count: ", l.count ? "on" : "off");
+    Add::Word(keys, values, n, "carousel-title: ", titles[l.title < 0 || l.title > 2 ? 0 : l.title]);
+    Add::Number(keys, values, n, "carousel-title-size: ", l.titleSize > 0.0f ? l.titleSize : 100.0f);
+    Add::Word(keys, values, n, "carousel-focus-style: ", styles[l.focusStyle]);
+    char colour[32];
+    FormatColourValue(l.focusColor, colour, sizeof(colour));
+    Add::Word(keys, values, n, "carousel-focus-colour: ", colour);
+    Add::Word(keys, values, n, "carousel-scroll: ", speeds[l.scroll]);
+    FormatColourValue(l.textColor, colour, sizeof(colour));
+    Add::Word(keys, values, n, "carousel-text-colour: ", colour);
+    Add::Word(keys, values, n, "carousel-moving: ", kCarouselMovingKeys[l.moving == 1 ? 1 : 0]);
+    Add::Word(keys, values, n, "carousel-art: ", arts[l.art]);
+    Add::Word(keys, values, n, "carousel-banner: ", banners[l.banner]);
+    Add::Word(keys, values, n, "carousel-spine: ", l.spine ? "on" : "off");
+    return n;
+}
+
+static void SaveTuner()
+{
+    // Page 1's first carousel's look is the carousel-* lines; every other
+    // carousel's is only where it's not as that one.
+    SyncCarouselPage(-1);
+    const UiCarouselLook &l = g_pageCarousels[0].look;
+    const char *keys[CAROUSEL_LOOK_LINES];
+    static char values[CAROUSEL_LOOK_LINES][32], theirs[CAROUSEL_LOOK_LINES][32];
+    const int lines = CarouselLookLines(l, keys, values);
     char text[16];
     bool ok = SetSettingsValue(CAROUSEL_STYLE_KEY,
                                g_tunerPreset == UI_CAROUSEL_DEFAULT ? "" : kCarouselStyleNames[g_tunerPreset]);
-    ok = SetSettingsValue("carousel-direction: ", l.direction == 1 ? "down" : "across") && ok;
-    ok = SetSettingsValue("carousel-focus: ", at[l.focusAt]) && ok;
-    struct { const char *key; float value; } numbers[] = {
-        { "carousel-place: ", l.place },
-        { "carousel-align: ", l.align },
-        { "carousel-size: ", l.size },
-        { "carousel-focus-size: ", l.focusSize },
-        { "carousel-focus-gap: ", l.focusGap },
-        { "carousel-rotation: ", l.rotation },
-        { "carousel-focus-rotation: ", l.focusTurn },
-        { "carousel-focus-rotation-delay: ", l.focusTurnDelay },
-        { "carousel-depth: ", l.depth },
-        { "carousel-spacing: ", l.spacing },
-        { "carousel-perspective: ", l.perspective },
-        { "carousel-fade: ", l.fade },
-        { "carousel-reflection: ", l.reflection },
-        { "carousel-bounce: ", l.bounce },
-        { "carousel-corners: ", l.corners },
-    };
-    for (int i = 0; i < (int)(sizeof(numbers) / sizeof(numbers[0])); ++i)
+    for (int i = 0; i < lines; ++i)
+        ok = SetSettingsValue(keys[i], values[i]) && ok;
     {
-        _snprintf(text, sizeof(text), "%d", (int)floorf(numbers[i].value + 0.5f));
-        text[sizeof(text) - 1] = '\0';
-        ok = SetSettingsValue(numbers[i].key, text) && ok;
-    }
-    ok = SetSettingsValue("carousel-peek: ", l.peek ? "on" : "off") && ok;
-    ok = SetSettingsValue("carousel-name: ", name[l.name]) && ok;
-    ok = SetSettingsValue("carousel-count: ", l.count ? "on" : "off") && ok;
-    {
-        static const char *const titles[] = { "hidden", "shown", "with-count" };
-        ok = SetSettingsValue("carousel-title: ", titles[l.title < 0 || l.title > 2 ? 0 : l.title]) && ok;
-        char text[16];
-        _snprintf(text, sizeof(text), "%d", (int)(l.titleSize > 0.0f ? l.titleSize : 100.0f));
-        text[sizeof(text) - 1] = 0;
-        ok = SetSettingsValue("carousel-title-size: ", text) && ok;
-    }
-    {
-        static const char *const styles[] = { "ring", "glow", "ring-and-glow", "none" };
-        static const char *const speeds[] = { "slow", "normal", "fast", "instant" };
-        ok = SetSettingsValue("carousel-focus-style: ", styles[l.focusStyle]) && ok;
-        char focusColour[32];
-        FormatColourValue(l.focusColor, focusColour, sizeof(focusColour));
-        ok = SetSettingsValue("carousel-focus-colour: ", focusColour) && ok;
-        ok = SetSettingsValue("carousel-scroll: ", speeds[l.scroll]) && ok;
-        char textColour[32];
-        FormatColourValue(l.textColor, textColour, sizeof(textColour));
-        ok = SetSettingsValue("carousel-text-colour: ", textColour) && ok;
-        ok = SetSettingsValue("carousel-moving: ", kCarouselMovingKeys[l.moving == 1 ? 1 : 0]) && ok;
-        ok = SetSettingsValue("carousel-ends: ", kCarouselEndsKeys[g_carouselEnds]) && ok;
-        SyncCarouselPage(-1);
         const PageCarousel &first = g_pageCarousels[0];
+        ok = SetSettingsValue("carousel-ends: ", kCarouselEndsKeys[first.ends == 1 ? 1 : 0]) && ok;
         ok = SetSettingsValue("carousel-show: ", kCarouselShowKeys[first.show]) && ok;
         ok = SetSettingsValue("carousel-order: ", kCarouselOrderKeys[first.order]) && ok;
         char limit[8] = "all";
         if (first.limit > 0)
             _snprintf(limit, sizeof(limit), "%d", first.limit);
         ok = SetSettingsValue("carousel-limit: ", limit) && ok;
+        ok = SetSettingsValue("carousel-attract: ", first.attract ? "on" : "off") && ok;
+        ok = SetSettingsValue(HOME_VIEW_KEY, kHomeViewNames[HOME_VIEW_GAMES]) && ok; // apps are Show's now
+        g_homeView = HOME_VIEW_GAMES;
         for (int p = 1; p < UI_HOME_CAROUSEL_SLOTS; ++p)
         {
             const PageCarousel &c = g_pageCarousels[p];
-            char key[32], line[96] = "";
+            char key[32], line[128] = "";
             CarouselSlotKey(p, key, sizeof(key));
             if (c.on)
             {
@@ -8085,18 +8234,42 @@ static void SaveTuner()
                     _snprintf(line + at, sizeof(line) - at, " row=%d col=%d", c.row, c.col);
                     line[sizeof(line) - 1] = '\0';
                 }
+                if (c.ends != first.ends || c.attract != first.attract)
+                {
+                    const size_t at = strlen(line);
+                    _snprintf(line + at, sizeof(line) - at, " ends=%s attract=%s",
+                              kCarouselEndsKeys[c.ends == 1 ? 1 : 0], c.attract ? "on" : "off");
+                    line[sizeof(line) - 1] = '\0';
+                }
             }
-            char was[96];
+            char was[128];
             GetSettingsShort(key, was, sizeof(was));
             if (c.on || was[0] != '\0') // none: only a line there before is cleared
                 ok = SetSettingsValue(key, line) && ok;
+            if (!c.on && was[0] == '\0')
+                continue; // never on: no look lines to clear
+            // Its look, where it's not as the first's; any line from before
+            // that's now as the first's, or for a carousel gone, cleared.
+            char prefix[40];
+            CarouselLookPrefix(p, prefix, sizeof(prefix));
+            const char *theirKeys[CAROUSEL_LOOK_LINES];
+            CarouselLookLines(c.look, theirKeys, theirs);
+            g_lookPrefix = prefix;
+            for (int i = 0; i < lines; ++i)
+            {
+                const char *own = LookKey(keys[i]);
+                if (c.on && strcmp(theirs[i], values[i]) != 0)
+                {
+                    char now[32];
+                    GetSettingsShort(own, now, sizeof(now));
+                    if (strcmp(now, theirs[i]) != 0)
+                        ok = SetSettingsValue(own, theirs[i]) && ok;
+                }
+                else if (SettingsHasKey(own))
+                    ok = SetSettingsValue(own, "") && ok;
+            }
+            g_lookPrefix = NULL;
         }
-        ok = SetSettingsValue("carousel-attract: ", g_carouselAttract ? "on" : "off") && ok;
-        static const char *const arts[] = { "cover", "wallpaper" };
-        static const char *const banners[] = { "hidden", "left", "top" };
-        ok = SetSettingsValue("carousel-art: ", arts[l.art]) && ok;
-        ok = SetSettingsValue("carousel-banner: ", banners[l.banner]) && ok;
-        ok = SetSettingsValue("carousel-spine: ", l.spine ? "on" : "off") && ok;
     }
 
     UiHomeLayout lay;
@@ -8263,6 +8436,16 @@ static void SaveTuner()
         GetSettingsShort(key, was, sizeof(was));
         if (strcmp(was, lay.pageNames[p]) != 0)
             ok = SetSettingsValue(key, lay.pageNames[p]) && ok;
+        if (p == 0)
+            continue;
+        char dim[16] = ""; // none: page 1's
+        if (lay.pageDim[p] >= 0.0f)
+            _snprintf(dim, sizeof(dim), "%d", (int)floorf(lay.pageDim[p] + 0.5f));
+        dim[sizeof(dim) - 1] = '\0';
+        HomePageDimKey(p, key, sizeof(key));
+        GetSettingsShort(key, was, sizeof(was));
+        if (strcmp(was, dim) != 0)
+            ok = SetSettingsValue(key, dim) && ok;
     }
     if (lay.carouselRow >= 0)
     {
@@ -8304,7 +8487,6 @@ static void SaveTuner()
     if (!ok)
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
     UiSetCarouselStyle(g_tunerPreset);
-    UiSetCarouselLook(l);
     g_tunerSaved = ok;
     dprintf("Carousel look and Home layout saved\n");
 }
@@ -8345,13 +8527,13 @@ static void UseCarouselPreset()
     g_tunerPreset = picked;
     g_presetPick = -1;
     UiCarouselLook was, l;
-    UiGetCarouselLook(&was);
+    GetCarouselLook(&was);
     UiCarouselPreset(picked, &l);
     l.art = was.art; // a preset is the carousel's shape, not the games'
     l.banner = was.banner;
     l.spine = was.spine;
     l.direction = was.direction; // and which way it runs
-    UiSetCarouselLook(l);
+    SetCarouselLook(l);
     if (picked == UI_CAROUSEL_RECENT)
     {
         // The old recent row's browsing too: the last eight played of every
@@ -8368,7 +8550,7 @@ static void UseCarouselPreset()
 static void StepCarouselRow(int row, int step)
 {
     UiCarouselLook l;
-    UiGetCarouselLook(&l);
+    GetCarouselLook(&l);
     switch (row)
     {
     case TUNER_VIEW:        StepHomeView(step); break;
@@ -8409,12 +8591,12 @@ static void StepCarouselRow(int row, int step)
         l.titleSize = l.titleSize < 25.0f ? 25.0f : (l.titleSize > 300.0f ? 300.0f : l.titleSize);
         break;
     case TUNER_TEXT_COLOR:
-        UiSetCarouselLook(l);
+        SetCarouselLook(l);
         StepColourTarget(COLOUR_TARGET_CAROUSEL_TEXT, 0, step);
         return;
     case TUNER_FOCUS_STYLE: StepChoice(&l.focusStyle, step, 4); break;
     case TUNER_FOCUS_COLOR:
-        UiSetCarouselLook(l);
+        SetCarouselLook(l);
         StepColourTarget(COLOUR_TARGET_FOCUS, 0, step);
         return;
     case TUNER_CORNERS:     StepNumber(&l.corners, 1.0f * step); break;
@@ -8434,7 +8616,7 @@ static void StepCarouselRow(int row, int step)
     default:
         break;
     }
-    UiSetCarouselLook(l);
+    SetCarouselLook(l);
 }
 
 // The panel's input, while it's open; *selected is Home's focused game,
@@ -8577,7 +8759,6 @@ static bool g_editFree = false; // moving freely, a percent at a time, rather th
 static int g_editPanel = EDIT_PANEL_NONE;
 static int g_editRow = 0;
 // As it all was before editing, for leaving without saving.
-static UiCarouselLook g_editLook0;
 static UiHomeLayout g_editLayout0;
 static int g_editPreset0 = 0, g_editTiles0 = 0, g_editView0 = 0, g_editBackground0 = 0;
 static bool g_editBanner0 = true;
@@ -8714,10 +8895,12 @@ static bool CarouselRowShown(int row)
 {
     if (row == TUNER_PAGE_REMOVE)
         return true;
+    if (row == TUNER_VIEW)
+        return false; // apps are Show's Games and apps now
     if (row == TUNER_PAGE_ANOTHER)
         return FreeCarouselCopy(UI_HOME_CAROUSEL_SLOT_PAGE(g_carouselPage)) >= 0;
     UiCarouselLook l;
-    UiGetCarouselLook(&l);
+    GetCarouselLook(&l);
     if (row == TUNER_BANNER || row == TUNER_SPINE)
         return l.art == 0;
     if (l.moving == 1 && row == TUNER_PEEK)
@@ -9568,6 +9751,14 @@ static void RemoveHomePage(int page, int to)
             if (p != page && lay.pageNames[p][0] != '\0')
                 memcpy(names[Remap::Page(p, col, row, columnGone)], lay.pageNames[p], sizeof(names[0]));
         memcpy(lay.pageNames, names, sizeof(names));
+        float dims[UI_HOME_PAGES_MAX];
+        for (int p = 0; p < UI_HOME_PAGES_MAX; ++p)
+            dims[p] = -1.0f;
+        for (int p = 1; p < UI_HOME_PAGES_MAX; ++p)
+            if (p != page && lay.pageDim[p] >= 0.0f)
+                dims[Remap::Page(p, col, row, columnGone)] = lay.pageDim[p];
+        dims[0] = -1.0f; // page 1's is home-dim
+        memcpy(lay.pageDim, dims, sizeof(dims));
     }
     static PageCarousel moved[UI_HOME_CAROUSEL_SLOTS];
     memset(moved, 0, sizeof(moved));
@@ -9597,6 +9788,8 @@ static void RemoveHomePage(int page, int to)
         g_carouselShow = g_pageCarousels[0].show;
         g_carouselOrder = g_pageCarousels[0].order;
         g_carouselLimit = g_pageCarousels[0].limit;
+        g_carouselEnds = g_pageCarousels[0].ends;
+        g_carouselAttract = g_pageCarousels[0].attract;
     }
     else
         g_carouselPage = usedTo;
@@ -9908,7 +10101,7 @@ static int ColourTargetGet(int kind, int index)
     case COLOUR_TARGET_CAROUSEL_TEXT:
     {
         UiCarouselLook l;
-        UiGetCarouselLook(&l);
+        GetCarouselLook(&l);
         return kind == COLOUR_TARGET_FOCUS ? l.focusColor : l.textColor;
     }
     case COLOUR_TARGET_SOLID:
@@ -9940,9 +10133,9 @@ static void ColourTargetSet(int kind, int index, int value)
     if (kind == COLOUR_TARGET_FOCUS || kind == COLOUR_TARGET_CAROUSEL_TEXT)
     {
         UiCarouselLook l;
-        UiGetCarouselLook(&l);
+        GetCarouselLook(&l);
         (kind == COLOUR_TARGET_FOCUS ? l.focusColor : l.textColor) = value;
-        UiSetCarouselLook(l);
+        SetCarouselLook(l);
         return;
     }
     // Kept as hue, colourfulness and brightness: what it looks like - or,
@@ -10057,7 +10250,7 @@ static void OpenColourPicker(int kind, int index, const char *title)
     g_colourPick.row = 0;
     g_colourPick.custom = ColourCustomFrom(kind, index, ColourTargetGet(kind, index));
     UiGetHomeLayout(&g_colourPick.lay);
-    UiGetCarouselLook(&g_colourPick.look);
+    GetCarouselLook(&g_colourPick.look);
     UiGetCustomColors(&g_colourPick.colors);
 }
 
@@ -10105,7 +10298,7 @@ static void ColourPickerInput(const UiInput &input, int dx, int dy)
     if (input.pressed & XINPUT_GAMEPAD_B)
     {
         UiSetHomeLayout(g_colourPick.lay);
-        UiSetCarouselLook(g_colourPick.look);
+        SetCarouselLook(g_colourPick.look);
         UiSetCustomColors(g_colourPick.colors);
         g_colourPick.open = false;
         return;
@@ -10417,7 +10610,7 @@ static void PublishEdit()
     {
         // The carousel fills the width: away from its focused game.
         UiCarouselLook look;
-        UiGetCarouselLook(&look);
+        GetCarouselLook(&look);
         onLeft = look.focusAt == UI_CAROUSEL_AT_RIGHT;
     }
     if (g_colourPick.open)
@@ -10506,8 +10699,13 @@ static void PublishEdit()
         TunerButton(rows[EDIT_S_WALLPAPER], "Wallpaper", wallpaper[0] != '\0' ? wallpaper : Tr(STR_WP_NONE));
         rows[EDIT_S_WALLPAPER].opens = true;
         rows[EDIT_S_WALLPAPER].help = "Pick a wallpaper from xbox.com, or one of your own images.";
-        TunerNumber(rows[EDIT_S_DIM], "Dim background", lay.dim, "%", 0.0f, 100.0f);
-        rows[EDIT_S_DIM].help = "Darken the background, so what's over it reads better.";
+        {
+            const int page = UiHomePageShown();
+            const bool own = page > 0 && page < UI_HOME_PAGES_MAX && lay.pageDim[page] >= 0.0f;
+            TunerNumber(rows[EDIT_S_DIM], "Dim background", own ? lay.pageDim[page] : lay.dim, "%", 0.0f, 100.0f);
+            rows[EDIT_S_DIM].help = "Darken the background on this page, so what's over it reads better. Pages "
+                                    "you haven't set take page 1's.";
+        }
         TunerToggle(rows[EDIT_S_FLOOR], "NXE floor", lay.floor != 0);
         rows[EDIT_S_FLOOR].help = "A floor over the background, as the NXE dashboard had, for the games to stand on.";
         TunerColour(rows[EDIT_S_FLOOR_COLOUR], "Floor colour", COLOUR_TARGET_FLOOR, 0);
@@ -11021,7 +11219,6 @@ static void OpenHomeEdit()
     g_editHeld = false;
     g_editPanel = EDIT_PANEL_NONE;
     g_editRow = 0;
-    UiGetCarouselLook(&g_editLook0);
     UiGetHomeLayout(&g_editLayout0);
     g_editPreset0 = g_tunerPreset = CarouselStyleSetting();
     g_presetPick = -1;
@@ -11068,7 +11265,6 @@ static void CloseHomeEdit(bool keep)
     else
     {
         UiSetCarouselStyle(g_editPreset0);
-        UiSetCarouselLook(g_editLook0);
         UiSetHomeLayout(g_editLayout0);
         if (TileStyleSetting() != g_editTiles0)
             StepTileStyle(g_editTiles0 - TileStyleSetting());
@@ -11083,6 +11279,7 @@ static void CloseHomeEdit(bool keep)
         // Home's next frame puts its focused game back.
         memcpy(g_pageCarousels, g_editPages0, sizeof(g_pageCarousels));
         g_carouselPage = g_editPage0;
+        PushCarouselLooks();
         g_carouselPageAsked = CAROUSEL_PAGE_RELOAD;
         g_carouselRefocus = true;
         if (HomeBackgroundSetting() != g_editBackground0)
@@ -13176,7 +13373,18 @@ static void EditPanelStep(int step)
                 d.shoulders = d.shoulders ? 0 : 1;
         }
         else if (srow == EDIT_S_DIM)
-            StepNumber(&lay.dim, 5.0f * nstep);
+        {
+            // The page shown's: page 1's for every page without its own.
+            const int page = UiHomePageShown();
+            if (page <= 0 || page >= UI_HOME_PAGES_MAX)
+                StepNumber(&lay.dim, 5.0f * nstep);
+            else
+            {
+                if (lay.pageDim[page] < 0.0f)
+                    lay.pageDim[page] = lay.dim;
+                StepNumber(&lay.pageDim[page], 5.0f * nstep);
+            }
+        }
         else if (srow == EDIT_S_FLOOR)
             lay.floor = lay.floor ? 0 : 1;
         else if (srow == EDIT_S_PAGE_SCROLL)
@@ -13719,6 +13927,7 @@ static bool EditPanelPressRow()
             lay.buttonDesign = def.buttonDesign;
             UiResolveArtChoices(&lay); // the defaults are the theme's: what it draws
             lay.dim = def.dim;
+            memcpy(lay.pageDim, def.pageDim, sizeof(lay.pageDim));
             lay.floor = def.floor;
             lay.floorColour = def.floorColour;
             lay.floorHeight = def.floorHeight;
@@ -22408,7 +22617,7 @@ static int CarouselOrder(const Library &lib, int *out, int most)
         keyRecents = g_recentCount;
         keyFirst = first;
         // Show: by the case each game comes in.
-        static const int kKinds[CAROUSEL_SHOW_COUNT] = { -1, COVER_CASE_360, COVER_CASE_XBOX, COVER_CASE_ARCADE,
+        static const int kKinds[CAROUSEL_SHOW_COUNT] = { -1, -1, COVER_CASE_360, COVER_CASE_XBOX, COVER_CASE_ARCADE,
                                                          COVER_CASE_INDIE, COVER_CASE_HOMEBREW, -1 };
         static unsigned long long when[HOME_TILES_MAX];
         cachedCount = 0;
@@ -22421,7 +22630,7 @@ static int CarouselOrder(const Library &lib, int *out, int most)
                 if (!IsFavourite(lib.games[g].titleId, lib.games[g].displayName))
                     continue;
             }
-            else if (g_carouselShow != CAROUSEL_SHOW_ALL &&
+            else if (g_carouselShow != CAROUSEL_SHOW_ALL && g_carouselShow != CAROUSEL_SHOW_APPS &&
                      CoverCaseKind(lib.games[g].titleId) != kKinds[g_carouselShow])
                 continue;
             unsigned long long t = 0;
@@ -22513,7 +22722,7 @@ static void AddCarouselRow(HomePageView &view, const Shell &shell, const Library
         tile.entry = g + 1;
         tile.name = ShownName(lib.games[g]);
     }
-    for (int s = 0; g_homeView == HOME_VIEW_ALL && g_carouselShow == CAROUSEL_SHOW_ALL && g_shelvesRead &&
+    for (int s = 0; g_carouselShow == CAROUSEL_SHOW_APPS && g_shelvesRead &&
                     s < SHELF_COUNT; ++s)
     {
         const Shelf &shelf = g_shelves[s];
@@ -22558,6 +22767,9 @@ static void UseCarouselPage(Shell &shell, int page)
     g_carouselShow = c.show;
     g_carouselOrder = c.order;
     g_carouselLimit = c.limit;
+    g_carouselEnds = c.ends;
+    g_carouselAttract = c.attract;
+    UiUseCarouselLook(page);
     shell.homeSelected = c.selected;
     UiCarouselJumpTo(c.selected);
 }
@@ -25228,7 +25440,7 @@ static bool HomeFocusRect(const Shell &shell, float *x, float *y, float *w, floa
 static bool HomeGamesDown(const HomePageView &home)
 {
     UiCarouselLook look;
-    UiGetCarouselLook(&look);
+    GetCarouselLook(&look);
     return look.direction == 1;
 }
 

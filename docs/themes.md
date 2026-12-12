@@ -384,6 +384,12 @@ shows pages apart as always. **Peek opacity** (`home-page-peek-opacity:`,
 next pages' tiles, widgets and carousels into the background, and they
 come up whole as you go to their page. Widgets on every page stay whole.
 
+**Screen > Dim background** darkens the background behind the page you're
+on, 0 to 100%: `home-dim:` is page 1's, and every page's that hasn't one of
+its own; `home-dim-2a:` is page 2a's own. Set it on a page in Edit Home and
+it's that page's. As Home moves from page to page, the dim fades from one
+page's to the next.
+
 **Screen > Tile entrance** (`home-tiles-entrance:` `off`, `fade` or
 `rise`) brings the tiles in when Omni360 starts and when you come back to
 Home from another page: **Fade in**, or **Fade in and rise**, coming up
@@ -430,14 +436,23 @@ shoulders) or `full-avatar`, and with an avatar it has a **Greeting**
 
 Page 1 has Home's carousel. Another page can have one of its own, with
 its own **Show**, **Order** and **Limit** - Xbox 360 games on one page and
-your favourites on the next, say - in the same look and place as the
-first until you move it: `carousel-page-2a: show=favourites order=played
+your favourites on the next, say - in the same place as the first until
+you move it: `carousel-page-2a: show=favourites order=played
 limit=all` (the words `carousel-show`, `-order` and `-limit` take). A page
 can have up to three, each in its own place: your Xbox 360 games with your
 favourites under them. A page's second and third are
 `carousel-page-2a-2:` and `-3:` (`carousel-page-1-2:` for page 1's), and
-their lines add their place on the grid: `row=14 col=-1`. Every carousel
-has the same look. Each keeps its own focused game, and on Home the D-pad
+their lines add their place on the grid: `row=14 col=-1`, and `ends=` and
+`attract=` where they're not as the first's.
+
+Each carousel has a look of its own - its size, shape, art, text, motion,
+everything in its options. Page 1's first carousel's look is the `carousel-*` lines
+below; another's lines are the same with its own start in place of
+`carousel-`, written only where it's not as page 1's first:
+`carousel-page-2a-size: 12`, `carousel-page-1-2-art: wallpaper`. A
+carousel added with **Add another** starts looking as the one it was added
+from. A theme from before then has one look, and every carousel takes it.
+Each keeps its own focused game, and on Home the D-pad
 goes between them like anything else. `home-carousel: hidden` takes page
 1's first away.
 
@@ -462,9 +477,15 @@ In Edit Home, adding and taking away is the same for everything:
   goes below it, with its **Show**, **Order** and **Limit**.
 - **Remove**, at the bottom of the options, takes it off Home.
 
-The carousel's options start with **This carousel** (**Show**, **Order**,
-**Limit**, **Add another** and **Remove**), then **Shared between
-carousels**: the look every carousel has. In Edit Home, move to a carousel
+The carousel's options go **Games shown** (**Show**, **Order**, **Limit**),
+**Browsing** (**Ends**, **Glide when idle**), then its look - **Style**,
+**Position**, **Size**, **Shape**, **Look**, **Text** and **Motion** - and
+last **This carousel** (**Add another**, **Remove**). Everything there is
+that carousel's alone. **Show** is **All games**, **Games and apps** (your
+games, then your apps; `games-and-apps`), one kind of game, or your
+**Favourites**; a theme from before with `home-view: all` reads its **All
+games** carousels as **Games and apps**. **Presets** has a small **A**: step
+to one, then press **A** to put it on. In Edit Home, move to a carousel
 with the D-pad to pick it, and **X** moves it. With nothing more that way
 on the page, the D-pad goes on to the page beside or under it, as on Home.
 

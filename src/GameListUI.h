@@ -655,7 +655,10 @@ struct UiHomeLayout
     int floor;     // NXE's floor over the background: 0 none, 1 shown
     int floorColour; // its colour, UI_COLOUR_*: NXE's grey or dark, the theme's, or any
     float floorHeight; // where its horizon is, % down the screen
-    float dim;     // how much the background is darkened, %
+    float dim;     // how much the background is darkened, %: page 1's, and any page's without its own
+    // Each page's own, % - below 0 for page 1's (dim). Home fades from one
+    // page's to the next as it moves.
+    float pageDim[UI_HOME_PAGES_MAX];
     // The Gradient background: two or three colours (hue 0-360, colourfulness
     // and brightness 0-100 each), straight across at an angle or round from
     // the middle, still or moving.
@@ -767,8 +770,12 @@ bool UiHomeWidgetRect(int widget, float *x, float *y, float *w, float *h);
 // Whether a part would fit at x, y (percentages) without touching another
 // shown one - as big as it was on the last frame drawn.
 bool UiHomePlaceFree(int part, float x, float y);
-void UiSetCarouselLook(const UiCarouselLook &look);
-void UiGetCarouselLook(UiCarouselLook *look);
+// Each carousel's look, by its slot (UI_HOME_CAROUSEL_SLOT): put in range as
+// it's set. UiUseCarouselLook says which is in use - the view's
+// carouselSlot, until Home's next frame says so itself.
+void UiSetCarouselLookAt(int slot, const UiCarouselLook &look);
+void UiGetCarouselLookAt(int slot, UiCarouselLook *look);
+void UiUseCarouselLook(int slot);
 
 // Edit Home's panel, down one side of the screen: rows of a name and its
 // value, one of them focused. A count of 0 closes it. Labels and choices are

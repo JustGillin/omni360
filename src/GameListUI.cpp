@@ -1878,12 +1878,15 @@ void UiSetTileStyle(int style)
 
 static int g_carouselStyle = UI_CAROUSEL_DEFAULT;
 
+// The look of the carousel being laid out or drawn: the one in use's, or a
+// ghost's while it's drawn. Every carousel's own is in g_looks, by slot.
 static UiCarouselLook g_look;
+static UiCarouselLook g_looks[UI_HOME_CAROUSEL_SLOTS];
+static int g_lookInUse = 0;
 
 void UiSetCarouselStyle(int style)
 {
     g_carouselStyle = (style >= 0 && style < UI_CAROUSEL_STYLE_COUNT) ? style : UI_CAROUSEL_DEFAULT;
-    UiCarouselPreset(g_carouselStyle, &g_look);
 }
 
 // The styles as starting values.
@@ -2028,6 +2031,8 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     memset(layout, 0, sizeof(*layout));
     UiButtonDesignDefault(&layout->buttonDesign);
     layout->particleColor = UI_COLOUR_PRESET0; // white
+    for (int p = 0; p < UI_HOME_PAGES_MAX; ++p)
+        layout->pageDim[p] = -1.0f; // page 1's
     layout->soundVolume = 100.0f;
     for (int kind = 0; kind < UI_HOME_KINDS; ++kind)
     {
@@ -2148,6 +2153,11 @@ void UiSetHomeLayout(const UiHomeLayout &layout)
     g_homeLayout.floor = g_homeLayout.floor != 0 ? 1 : 0;
     g_homeLayout.floorHeight = Clampf(g_homeLayout.floorHeight, 0.0f, 100.0f);
     g_homeLayout.dim = Clampf(g_homeLayout.dim, 0.0f, 100.0f);
+    for (int p = 0; p < UI_HOME_PAGES_MAX; ++p)
+        if (g_homeLayout.pageDim[p] >= 0.0f)
+            g_homeLayout.pageDim[p] = Clampf(g_homeLayout.pageDim[p], 0.0f, 100.0f);
+        else
+            g_homeLayout.pageDim[p] = -1.0f;
     for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
     {
         UiHomeTile &tile = g_homeLayout.tiles[t];
@@ -2205,15 +2215,23 @@ bool UiHomePagesColumn(int copy)
     return HomeLayoutNow().opt[copy][UI_OPT_PAGES_LAYOUT] == 1;
 }
 
-void UiGetCarouselLook(UiCarouselLook *look)
+void UiGetCarouselLookAt(int slot, UiCarouselLook *look)
 {
-    *look = g_look;
+    *look = g_looks[slot >= 0 && slot < UI_HOME_CAROUSEL_SLOTS ? slot : 0];
 }
 
-void UiSetCarouselLook(const UiCarouselLook &look)
+void UiUseCarouselLook(int slot)
 {
-    g_look = look;
-    UiCarouselLook &l = g_look;
+    g_lookInUse = slot >= 0 && slot < UI_HOME_CAROUSEL_SLOTS ? slot : 0;
+    g_look = g_looks[g_lookInUse];
+}
+
+void UiSetCarouselLookAt(int slot, const UiCarouselLook &look)
+{
+    if (slot < 0 || slot >= UI_HOME_CAROUSEL_SLOTS)
+        return;
+    g_looks[slot] = look;
+    UiCarouselLook &l = g_looks[slot];
     if (l.direction < 0 || l.direction > 1) l.direction = 0;
     if (l.focusAt < 0 || l.focusAt > UI_CAROUSEL_AT_RIGHT) l.focusAt = UI_CAROUSEL_AT_LEFT;
     l.place = Clampf(l.place, 0.0f, 100.0f);
@@ -2237,6 +2255,8 @@ void UiSetCarouselLook(const UiCarouselLook &look)
     if (l.scroll < 0 || l.scroll > 3) l.scroll = 1;
     if (l.art < 0 || l.art > 1) l.art = 0;
     if (l.banner < 0 || l.banner > 2) l.banner = 1;
+    if (slot == g_lookInUse)
+        g_look = l;
 }
 
 void UiSetHomeBackground(int mode)
@@ -18289,11 +18309,32 @@ static void DrawIconPicker()
 // grey floor under it with a brighter band of sheen low down, and a soft
 // shadow along its edge. Drawn in narrow strips so the horizon can bow.
 #define FLOOR_STRIPS 48
+// A page's Dim background, %: its own, or page 1's.
+static float HomePageDim(const UiHomeLayout &lay, int col, int row)
+{
+    col = col < 0 ? 0 : (col >= UI_HOME_PAGE_COLS ? UI_HOME_PAGE_COLS - 1 : col);
+    row = row < 0 ? 0 : (row >= UI_HOME_PAGE_ROWS ? UI_HOME_PAGE_ROWS - 1 : row);
+    const float own = lay.pageDim[UI_HOME_PAGE_ID(col, row)];
+    return own >= 0.0f ? own : lay.dim;
+}
+
+// The dim where Home is now: between the pages it's moving between, each's
+// share as far as it's on the screen.
+static float HomeDimNow(const UiHomeLayout &lay)
+{
+    const int c = (int)floorf(g_homeScrollX), r = (int)floorf(g_homeScrollY);
+    const float fx = g_homeScrollX - (float)c, fy = g_homeScrollY - (float)r;
+    const float top = HomePageDim(lay, c, r) * (1.0f - fx) + HomePageDim(lay, c + 1, r) * fx;
+    const float bottom = HomePageDim(lay, c, r + 1) * (1.0f - fx) + HomePageDim(lay, c + 1, r + 1) * fx;
+    return top * (1.0f - fy) + bottom * fy;
+}
+
 static void DrawHomeFloor()
 {
     const UiHomeLayout &lay = HomeLayoutNow();
-    if (lay.dim > 0.0f)
-        DrawRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, WithAlpha(0xFF000000, lay.dim / 100.0f));
+    const float dim = HomeDimNow(lay);
+    if (dim > 0.0f)
+        DrawRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, WithAlpha(0xFF000000, dim / 100.0f));
     if (lay.floor == 0)
         return;
 
@@ -18500,6 +18541,9 @@ static void DrawCarouselGhost(const HomePageView &view, const HomeCarouselGhost 
         return;
     static CarouselState saved; // static: the scene is a few KB
     SaveCarouselState(saved);
+    const UiCarouselLook inUse = g_look;
+    if (ghost.slot >= 0 && ghost.slot < UI_HOME_CAROUSEL_SLOTS)
+        g_look = g_looks[ghost.slot]; // its own look
     HomePageView other = view;
     other.recents = (HomeRecentView *)ghost.recents;
     other.recentCount = ghost.count;
@@ -18546,6 +18590,7 @@ static void DrawCarouselGhost(const HomePageView &view, const HomeCarouselGhost 
     }
     EndCarouselClip(clipped);
     RestoreCarouselState(saved);
+    g_look = inUse;
 }
 
 // Which widgets are drawn: exploded, those on a page of their own go
@@ -18680,6 +18725,7 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     // on a light theme, the theme's own dark text, and the shades and text
     // shadows that are there for art are left out.
     PumpWallpaperArt();
+    UiUseCarouselLook(view.carouselSlot); // the one in use's look
     const bool picked = g_homeBackground == UI_HOME_BG_CUSTOM && g_homeWallTex != NULL;
     const bool gradient = g_homeBackground == UI_HOME_BG_GRADIENT;
     // A solid colour - also in the wallpaper's place until one is picked.
