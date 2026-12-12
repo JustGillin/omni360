@@ -342,7 +342,17 @@ enum UiHomeOpt
     UI_OPT_IMAGE_PLATE,     // likewise
     UI_OPT_DOTS_PLATE,      // likewise
     UI_OPT_AVATAR_PLATE,    // likewise
-    UI_OPT_COUNT
+    // Every widget's background, one per UiHomePart (+ the part) again: a
+    // soft sheen over it, as a tile's Sheen - 0 flat, 1 the sheen.
+    UI_OPT_PLATE_SHEEN,
+    // And its box, as a tile's size: its width in Home's grid columns and
+    // height in grid rows, 0 for Auto (as big as what's on it), and the
+    // UI_TILE_SHAPE_* that last set its height from its width. Never smaller
+    // than what's on it, which sits in its middle.
+    UI_OPT_BOX_SHAPE = UI_OPT_PLATE_SHEEN + UI_HOME_KINDS,
+    UI_OPT_BOX_COLS = UI_OPT_BOX_SHAPE + UI_HOME_KINDS,
+    UI_OPT_BOX_ROWS = UI_OPT_BOX_COLS + UI_HOME_KINDS,
+    UI_OPT_COUNT = UI_OPT_BOX_ROWS + UI_HOME_KINDS
 };
 
 // A part's place: x across and y down the screen inside the padding, as

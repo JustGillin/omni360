@@ -1281,6 +1281,8 @@ struct HomeOptionDef
     const char *atLo;    // what a number says at lo, if not the number: "Auto", "Hidden"
 };
 static const char *const kOptShown[] = { "Hidden", "Shown" };
+// A switch saved as on or off: a widget background's Sheen.
+static const char *const kOptOnOff[] = { "Off", "On" };
 static const char *const kOptProfileLayout[] = { "Row", "Column" };
 static const char *const kOptDotsStyle[] = { "Dots", "Lines", "Numbers", "Names" };
 static const char *const kOptDotsLayout[] = { "Map", "Row", "Column" };
@@ -1924,6 +1926,8 @@ static const char *TileKey(int i)
     return key;
 }
 
+// The most grid rows a widget's box can be tall, as a tile's Height.
+#define HOME_BOX_ROWS_MAX 40
 static const char *const kGradientColorKeys[3] = { "home-gradient-1: ", "home-gradient-2: ", "home-gradient-3: " };
 static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_LAYOUT, "Layout", "home-profile-layout: ", kOptProfileLayout, 2 },
@@ -1936,10 +1940,16 @@ static const HomeOptionDef kHomeOptions[] = {
       HOME_OPT_NUMBER, 25.0f, 300.0f, 5.0f, "%", kSize75_140 },
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_ACHIEVEMENTS, "Achievements", "home-profile-achievements: ", kOptShown, 2 },
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_GAMES, "Games played", "home-profile-games: ", kOptShown, 2 },
+    { UI_HOME_PART_PROFILE, UI_OPT_BOX_SHAPE + UI_HOME_PART_PROFILE, "Shape", "home-profile-box-shape: ", kTileShapeKeys, UI_TILE_SHAPE_COUNT },
+    { UI_HOME_PART_PROFILE, UI_OPT_BOX_COLS + UI_HOME_PART_PROFILE, "Width", "home-profile-box-width: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)UI_HOME_GRID_COLS, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_PROFILE, UI_OPT_BOX_ROWS + UI_HOME_PART_PROFILE, "Height", "home-profile-box-height: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)HOME_BOX_ROWS_MAX, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_PLATE, "Background", "home-profile-background: ", kOptNameBg, 3 },
     { UI_HOME_PART_PROFILE, UI_OPT_PLATE_COLOUR + UI_HOME_PART_PROFILE, "Background colour", "home-profile-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_PROFILE, UI_OPT_PLATE_OPACITY + UI_HOME_PART_PROFILE, "Background opacity", "home-profile-background-opacity: ", NULL, 0,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_PROFILE, UI_OPT_PLATE_SHEEN + UI_HOME_PART_PROFILE, "Sheen", "home-profile-sheen: ", kOptOnOff, 2 },
     { UI_HOME_PART_PROFILE, UI_OPT_PLATE_CORNERS + UI_HOME_PART_PROFILE, "Corners", "home-profile-corners: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_PROFILE, UI_OPT_PLATE_PAD + UI_HOME_PART_PROFILE, "Padding", "home-profile-padding: ", NULL, 0,
@@ -1950,10 +1960,16 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_LAYOUT, "Layout", "home-pages-layout: ", kOptProfileLayout, 2 },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_SIZE, "Size", "home-pages-size: ", kOptImageSize, 3,
       HOME_OPT_NUMBER, 25.0f, 300.0f, 5.0f, "%", kSize75_130 },
+    { UI_HOME_PART_PAGES, UI_OPT_BOX_SHAPE + UI_HOME_PART_PAGES, "Shape", "home-pages-box-shape: ", kTileShapeKeys, UI_TILE_SHAPE_COUNT },
+    { UI_HOME_PART_PAGES, UI_OPT_BOX_COLS + UI_HOME_PART_PAGES, "Width", "home-pages-box-width: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)UI_HOME_GRID_COLS, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_PAGES, UI_OPT_BOX_ROWS + UI_HOME_PART_PAGES, "Height", "home-pages-box-height: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)HOME_BOX_ROWS_MAX, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_PLATE, "Background", "home-pages-background: ", kOptNameBg, 3 },
     { UI_HOME_PART_PAGES, UI_OPT_PLATE_COLOUR + UI_HOME_PART_PAGES, "Background colour", "home-pages-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_PAGES, UI_OPT_PLATE_OPACITY + UI_HOME_PART_PAGES, "Background opacity", "home-pages-background-opacity: ", NULL, 0,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_PAGES, UI_OPT_PLATE_SHEEN + UI_HOME_PART_PAGES, "Sheen", "home-pages-sheen: ", kOptOnOff, 2 },
     { UI_HOME_PART_PAGES, UI_OPT_PLATE_CORNERS + UI_HOME_PART_PAGES, "Corners", "home-pages-corners: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_PAGES, UI_OPT_PLATE_PAD + UI_HOME_PART_PAGES, "Padding", "home-pages-padding: ", NULL, 0,
@@ -1979,20 +1995,32 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_SIZE, "Size", "home-clock-size: ", kOptImageSize, 3,
       HOME_OPT_NUMBER, 25.0f, 300.0f, 5.0f, "%", kSize80_140 },
     { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_ALIGN, "Alignment", "home-clock-align: ", kOptAlign, 3 },
+    { UI_HOME_PART_CLOCK, UI_OPT_BOX_SHAPE + UI_HOME_PART_CLOCK, "Shape", "home-clock-box-shape: ", kTileShapeKeys, UI_TILE_SHAPE_COUNT },
+    { UI_HOME_PART_CLOCK, UI_OPT_BOX_COLS + UI_HOME_PART_CLOCK, "Width", "home-clock-box-width: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)UI_HOME_GRID_COLS, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_CLOCK, UI_OPT_BOX_ROWS + UI_HOME_PART_CLOCK, "Height", "home-clock-box-height: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)HOME_BOX_ROWS_MAX, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_PLATE, "Background", "home-clock-background: ", kOptNameBg, 3 },
     { UI_HOME_PART_CLOCK, UI_OPT_PLATE_COLOUR + UI_HOME_PART_CLOCK, "Background colour", "home-clock-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_CLOCK, UI_OPT_PLATE_OPACITY + UI_HOME_PART_CLOCK, "Background opacity", "home-clock-background-opacity: ", NULL, 0,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_CLOCK, UI_OPT_PLATE_SHEEN + UI_HOME_PART_CLOCK, "Sheen", "home-clock-sheen: ", kOptOnOff, 2 },
     { UI_HOME_PART_CLOCK, UI_OPT_PLATE_CORNERS + UI_HOME_PART_CLOCK, "Corners", "home-clock-corners: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_CLOCK, UI_OPT_PLATE_PAD + UI_HOME_PART_CLOCK, "Padding", "home-clock-padding: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 60.0f, 2.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_CLOCK, UI_OPT_TEXT_COLOUR + UI_HOME_PART_CLOCK, "Text colour", "home-clock-text-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_HINTS, UI_OPT_HINTS_AB, "A and B", "home-hints-ab: ", kOptShown, 2 },
+    { UI_HOME_PART_HINTS, UI_OPT_BOX_SHAPE + UI_HOME_PART_HINTS, "Shape", "home-hints-box-shape: ", kTileShapeKeys, UI_TILE_SHAPE_COUNT },
+    { UI_HOME_PART_HINTS, UI_OPT_BOX_COLS + UI_HOME_PART_HINTS, "Width", "home-hints-box-width: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)UI_HOME_GRID_COLS, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_HINTS, UI_OPT_BOX_ROWS + UI_HOME_PART_HINTS, "Height", "home-hints-box-height: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)HOME_BOX_ROWS_MAX, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_HINTS, UI_OPT_HINTS_PLATE, "Background", "home-hints-background: ", kOptNameBg, 3 },
     { UI_HOME_PART_HINTS, UI_OPT_PLATE_COLOUR + UI_HOME_PART_HINTS, "Background colour", "home-hints-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_HINTS, UI_OPT_PLATE_OPACITY + UI_HOME_PART_HINTS, "Background opacity", "home-hints-background-opacity: ", NULL, 0,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_HINTS, UI_OPT_PLATE_SHEEN + UI_HOME_PART_HINTS, "Sheen", "home-hints-sheen: ", kOptOnOff, 2 },
     { UI_HOME_PART_HINTS, UI_OPT_PLATE_CORNERS + UI_HOME_PART_HINTS, "Corners", "home-hints-corners: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_HINTS, UI_OPT_TEXT_COLOUR + UI_HOME_PART_HINTS, "Text colour", "home-hints-text-colour: ", NULL, 0, HOME_OPT_COLOUR },
@@ -2007,7 +2035,7 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_NAME, UI_OPT_NAME_SIZE, "Name size", "home-name-size: ", kOptNameSize, 3,
       HOME_OPT_NUMBER, 50.0f, 400.0f, 5.0f, "%", kNameSizeLegacy },
     { UI_HOME_PART_NAME, UI_OPT_NAME_ALIGN, "Alignment", "home-name-align: ", kOptAlign, 3 },
-    { UI_HOME_PART_NAME, UI_OPT_NAME_WIDTH, "Width", "home-name-width: ", kOptNameWidth, 5,
+    { UI_HOME_PART_NAME, UI_OPT_NAME_WIDTH, "Text width", "home-name-width: ", kOptNameWidth, 5,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%", kNameWidthLegacy, false, "Auto" },
     { UI_HOME_PART_NAME, UI_OPT_NAME_LINES, "Lines", "home-name-lines: ", kOptNameLines, 4,
       HOME_OPT_NUMBER, 0.0f, 6.0f, 1.0f, "", kNameLinesLegacy, false, "Auto" },
@@ -2022,12 +2050,18 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_NAME, UI_OPT_NAME_DESCRIPTION, "Description", "home-name-description: ", kOptNameDescription, 3,
       HOME_OPT_NUMBER, 0.0f, 8.0f, 1.0f, " lines", kDescriptionLegacy, false, "None" },
     { UI_HOME_PART_NAME, UI_OPT_NAME_FADE, "Fade on change", "home-name-fade: ", kOptShown, 2 },
+    { UI_HOME_PART_NAME, UI_OPT_BOX_SHAPE + UI_HOME_PART_NAME, "Shape", "home-name-box-shape: ", kTileShapeKeys, UI_TILE_SHAPE_COUNT },
+    { UI_HOME_PART_NAME, UI_OPT_BOX_COLS + UI_HOME_PART_NAME, "Width", "home-name-box-width: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)UI_HOME_GRID_COLS, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_NAME, UI_OPT_BOX_ROWS + UI_HOME_PART_NAME, "Height", "home-name-box-height: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)HOME_BOX_ROWS_MAX, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_NAME, UI_OPT_NAME_BG, "Background", "home-name-background: ", kOptNameBg, 3 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_BG_COLOR, "Background colour", "home-name-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_NAME, UI_OPT_NAME_BG_OPACITY, "Background opacity", "home-name-background-opacity: ", kOptOpacity, 4,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%", kOptOpacityLegacy },
     { UI_HOME_PART_NAME, UI_OPT_NAME_BG_PAD, "Padding", "home-name-padding: ", kOptPad, 3,
       HOME_OPT_NUMBER, 0.0f, 60.0f, 2.0f, "", kPadLegacy },
+    { UI_HOME_PART_NAME, UI_OPT_PLATE_SHEEN + UI_HOME_PART_NAME, "Sheen", "home-name-sheen: ", kOptOnOff, 2 },
     { UI_HOME_PART_NAME, UI_OPT_PLATE_CORNERS + UI_HOME_PART_NAME, "Corners", "home-name-corners: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_NAME, UI_OPT_TEXT_COLOUR + UI_HOME_PART_NAME, "Text colour", "home-name-text-colour: ", NULL, 0, HOME_OPT_COLOUR },
@@ -2038,10 +2072,16 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_MORE, "How many more", "home-downloads-more: ", kOptShown, 2 },
     { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_SIZE, "Size", "home-downloads-size: ", kOptImageSize, 3,
       HOME_OPT_NUMBER, 25.0f, 300.0f, 5.0f, "%", kSize80_130 },
+    { UI_HOME_PART_DOWNLOAD, UI_OPT_BOX_SHAPE + UI_HOME_PART_DOWNLOAD, "Shape", "home-downloads-box-shape: ", kTileShapeKeys, UI_TILE_SHAPE_COUNT },
+    { UI_HOME_PART_DOWNLOAD, UI_OPT_BOX_COLS + UI_HOME_PART_DOWNLOAD, "Width", "home-downloads-box-width: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)UI_HOME_GRID_COLS, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_DOWNLOAD, UI_OPT_BOX_ROWS + UI_HOME_PART_DOWNLOAD, "Height", "home-downloads-box-height: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)HOME_BOX_ROWS_MAX, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_PLATE, "Background", "home-downloads-background: ", kOptNameBg, 3 },
     { UI_HOME_PART_DOWNLOAD, UI_OPT_PLATE_COLOUR + UI_HOME_PART_DOWNLOAD, "Background colour", "home-downloads-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_DOWNLOAD, UI_OPT_PLATE_OPACITY + UI_HOME_PART_DOWNLOAD, "Background opacity", "home-downloads-background-opacity: ", NULL, 0,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_DOWNLOAD, UI_OPT_PLATE_SHEEN + UI_HOME_PART_DOWNLOAD, "Sheen", "home-downloads-sheen: ", kOptOnOff, 2 },
     { UI_HOME_PART_DOWNLOAD, UI_OPT_PLATE_CORNERS + UI_HOME_PART_DOWNLOAD, "Corners", "home-downloads-corners: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_DOWNLOAD, UI_OPT_PLATE_PAD + UI_HOME_PART_DOWNLOAD, "Padding", "home-downloads-padding: ", NULL, 0,
@@ -2055,10 +2095,16 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_HEAT, "Colour by fullness", "home-storage-heat: ", kOptShown, 2 },
     { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_SIZE, "Size", "home-storage-size: ", kOptImageSize, 3,
       HOME_OPT_NUMBER, 25.0f, 300.0f, 5.0f, "%", kSize80_130 },
+    { UI_HOME_PART_STORAGE, UI_OPT_BOX_SHAPE + UI_HOME_PART_STORAGE, "Shape", "home-storage-box-shape: ", kTileShapeKeys, UI_TILE_SHAPE_COUNT },
+    { UI_HOME_PART_STORAGE, UI_OPT_BOX_COLS + UI_HOME_PART_STORAGE, "Width", "home-storage-box-width: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)UI_HOME_GRID_COLS, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_STORAGE, UI_OPT_BOX_ROWS + UI_HOME_PART_STORAGE, "Height", "home-storage-box-height: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)HOME_BOX_ROWS_MAX, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_PLATE, "Background", "home-storage-background: ", kOptNameBg, 3 },
     { UI_HOME_PART_STORAGE, UI_OPT_PLATE_COLOUR + UI_HOME_PART_STORAGE, "Background colour", "home-storage-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_STORAGE, UI_OPT_PLATE_OPACITY + UI_HOME_PART_STORAGE, "Background opacity", "home-storage-background-opacity: ", NULL, 0,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_STORAGE, UI_OPT_PLATE_SHEEN + UI_HOME_PART_STORAGE, "Sheen", "home-storage-sheen: ", kOptOnOff, 2 },
     { UI_HOME_PART_STORAGE, UI_OPT_PLATE_CORNERS + UI_HOME_PART_STORAGE, "Corners", "home-storage-corners: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_STORAGE, UI_OPT_PLATE_PAD + UI_HOME_PART_STORAGE, "Padding", "home-storage-padding: ", NULL, 0,
@@ -2077,10 +2123,16 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_IMAGE, UI_OPT_RING_SIZE, "Ring size", "home-image-ring-size: ", kOptRingSize, 4,
       HOME_OPT_NUMBER, 25.0f, 400.0f, 5.0f, "%", kRingSizeLegacy },
     { UI_HOME_PART_IMAGE, UI_OPT_RING_SPACING, "Ring timing", "home-image-ring-spacing: ", kOptRingSpacing, 2 },
+    { UI_HOME_PART_IMAGE, UI_OPT_BOX_SHAPE + UI_HOME_PART_IMAGE, "Shape", "home-image-box-shape: ", kTileShapeKeys, UI_TILE_SHAPE_COUNT },
+    { UI_HOME_PART_IMAGE, UI_OPT_BOX_COLS + UI_HOME_PART_IMAGE, "Width", "home-image-box-width: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)UI_HOME_GRID_COLS, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_IMAGE, UI_OPT_BOX_ROWS + UI_HOME_PART_IMAGE, "Height", "home-image-box-height: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)HOME_BOX_ROWS_MAX, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_IMAGE, UI_OPT_IMAGE_PLATE, "Background", "home-image-background: ", kOptNameBg, 3 },
     { UI_HOME_PART_IMAGE, UI_OPT_PLATE_COLOUR + UI_HOME_PART_IMAGE, "Background colour", "home-image-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_IMAGE, UI_OPT_PLATE_OPACITY + UI_HOME_PART_IMAGE, "Background opacity", "home-image-background-opacity: ", NULL, 0,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_IMAGE, UI_OPT_PLATE_SHEEN + UI_HOME_PART_IMAGE, "Sheen", "home-image-sheen: ", kOptOnOff, 2 },
     { UI_HOME_PART_IMAGE, UI_OPT_PLATE_CORNERS + UI_HOME_PART_IMAGE, "Corners", "home-image-corners: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_IMAGE, UI_OPT_PLATE_PAD + UI_HOME_PART_IMAGE, "Padding", "home-image-padding: ", NULL, 0,
@@ -2089,10 +2141,16 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_AVATAR, UI_OPT_AVATAR_GREET, "Greeting", "home-avatar-greeting: ", kOptGreeting, 6 },
     { UI_HOME_PART_AVATAR, UI_OPT_AVATAR_SIZE, "Size", "home-avatar-size: ", NULL, 0,
       HOME_OPT_NUMBER, 25.0f, 600.0f, 5.0f, "%" },
+    { UI_HOME_PART_AVATAR, UI_OPT_BOX_SHAPE + UI_HOME_PART_AVATAR, "Shape", "home-avatar-box-shape: ", kTileShapeKeys, UI_TILE_SHAPE_COUNT },
+    { UI_HOME_PART_AVATAR, UI_OPT_BOX_COLS + UI_HOME_PART_AVATAR, "Width", "home-avatar-box-width: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)UI_HOME_GRID_COLS, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_AVATAR, UI_OPT_BOX_ROWS + UI_HOME_PART_AVATAR, "Height", "home-avatar-box-height: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)HOME_BOX_ROWS_MAX, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_AVATAR, UI_OPT_AVATAR_PLATE, "Background", "home-avatar-background: ", kOptNameBg, 3 },
     { UI_HOME_PART_AVATAR, UI_OPT_PLATE_COLOUR + UI_HOME_PART_AVATAR, "Background colour", "home-avatar-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_AVATAR, UI_OPT_PLATE_OPACITY + UI_HOME_PART_AVATAR, "Background opacity", "home-avatar-background-opacity: ", NULL, 0,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_AVATAR, UI_OPT_PLATE_SHEEN + UI_HOME_PART_AVATAR, "Sheen", "home-avatar-sheen: ", kOptOnOff, 2 },
     { UI_HOME_PART_AVATAR, UI_OPT_PLATE_CORNERS + UI_HOME_PART_AVATAR, "Corners", "home-avatar-corners: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_AVATAR, UI_OPT_PLATE_PAD + UI_HOME_PART_AVATAR, "Padding", "home-avatar-padding: ", NULL, 0,
@@ -2102,10 +2160,16 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_PAGEDOTS, UI_OPT_DOTS_SIZE, "Size", "home-page-dots-size: ", NULL, 0,
       HOME_OPT_NUMBER, 25.0f, 300.0f, 5.0f, "%" },
     { UI_HOME_PART_PAGEDOTS, UI_OPT_DOTS_IDLE, "Show with one page", "home-page-dots-one: ", kOptShown, 2 },
+    { UI_HOME_PART_PAGEDOTS, UI_OPT_BOX_SHAPE + UI_HOME_PART_PAGEDOTS, "Shape", "home-page-dots-box-shape: ", kTileShapeKeys, UI_TILE_SHAPE_COUNT },
+    { UI_HOME_PART_PAGEDOTS, UI_OPT_BOX_COLS + UI_HOME_PART_PAGEDOTS, "Width", "home-page-dots-box-width: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)UI_HOME_GRID_COLS, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_PAGEDOTS, UI_OPT_BOX_ROWS + UI_HOME_PART_PAGEDOTS, "Height", "home-page-dots-box-height: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)HOME_BOX_ROWS_MAX, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_PAGEDOTS, UI_OPT_DOTS_PLATE, "Background", "home-page-dots-background: ", kOptNameBg, 3 },
     { UI_HOME_PART_PAGEDOTS, UI_OPT_PLATE_COLOUR + UI_HOME_PART_PAGEDOTS, "Background colour", "home-page-dots-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_PAGEDOTS, UI_OPT_PLATE_OPACITY + UI_HOME_PART_PAGEDOTS, "Background opacity", "home-page-dots-background-opacity: ", NULL, 0,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_PAGEDOTS, UI_OPT_PLATE_SHEEN + UI_HOME_PART_PAGEDOTS, "Sheen", "home-page-dots-sheen: ", kOptOnOff, 2 },
     { UI_HOME_PART_PAGEDOTS, UI_OPT_PLATE_CORNERS + UI_HOME_PART_PAGEDOTS, "Corners", "home-page-dots-corners: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_PAGEDOTS, UI_OPT_PLATE_PAD + UI_HOME_PART_PAGEDOTS, "Padding", "home-page-dots-padding: ", NULL, 0,
@@ -2118,10 +2182,16 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_TEMP, UI_OPT_TEMP_LAYOUT, "Layout", "home-temp-layout: ", kOptProfileLayout, 2 },
     { UI_HOME_PART_TEMP, UI_OPT_TEMP_SIZE, "Size", "home-temp-size: ", kOptImageSize, 3,
       HOME_OPT_NUMBER, 25.0f, 300.0f, 5.0f, "%", kSize80_135 },
+    { UI_HOME_PART_TEMP, UI_OPT_BOX_SHAPE + UI_HOME_PART_TEMP, "Shape", "home-temp-box-shape: ", kTileShapeKeys, UI_TILE_SHAPE_COUNT },
+    { UI_HOME_PART_TEMP, UI_OPT_BOX_COLS + UI_HOME_PART_TEMP, "Width", "home-temp-box-width: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)UI_HOME_GRID_COLS, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_TEMP, UI_OPT_BOX_ROWS + UI_HOME_PART_TEMP, "Height", "home-temp-box-height: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)HOME_BOX_ROWS_MAX, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_TEMP, UI_OPT_TEMP_PLATE, "Background", "home-temp-background: ", kOptNameBg, 3 },
     { UI_HOME_PART_TEMP, UI_OPT_PLATE_COLOUR + UI_HOME_PART_TEMP, "Background colour", "home-temp-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_TEMP, UI_OPT_PLATE_OPACITY + UI_HOME_PART_TEMP, "Background opacity", "home-temp-background-opacity: ", NULL, 0,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_TEMP, UI_OPT_PLATE_SHEEN + UI_HOME_PART_TEMP, "Sheen", "home-temp-sheen: ", kOptOnOff, 2 },
     { UI_HOME_PART_TEMP, UI_OPT_PLATE_CORNERS + UI_HOME_PART_TEMP, "Corners", "home-temp-corners: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_TEMP, UI_OPT_PLATE_PAD + UI_HOME_PART_TEMP, "Padding", "home-temp-padding: ", NULL, 0,
@@ -2133,10 +2203,16 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_DISC, UI_OPT_DISC_PROGRESS, "Install progress", "home-disc-progress: ", kOptShown, 2 },
     { UI_HOME_PART_DISC, UI_OPT_DISC_SIZE, "Size", "home-disc-size: ", kOptImageSize, 3,
       HOME_OPT_NUMBER, 25.0f, 300.0f, 5.0f, "%", kSize80_135 },
+    { UI_HOME_PART_DISC, UI_OPT_BOX_SHAPE + UI_HOME_PART_DISC, "Shape", "home-disc-box-shape: ", kTileShapeKeys, UI_TILE_SHAPE_COUNT },
+    { UI_HOME_PART_DISC, UI_OPT_BOX_COLS + UI_HOME_PART_DISC, "Width", "home-disc-box-width: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)UI_HOME_GRID_COLS, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_DISC, UI_OPT_BOX_ROWS + UI_HOME_PART_DISC, "Height", "home-disc-box-height: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)HOME_BOX_ROWS_MAX, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_DISC, UI_OPT_DISC_PLATE, "Background", "home-disc-background: ", kOptNameBg, 3 },
     { UI_HOME_PART_DISC, UI_OPT_PLATE_COLOUR + UI_HOME_PART_DISC, "Background colour", "home-disc-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_DISC, UI_OPT_PLATE_OPACITY + UI_HOME_PART_DISC, "Background opacity", "home-disc-background-opacity: ", NULL, 0,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_DISC, UI_OPT_PLATE_SHEEN + UI_HOME_PART_DISC, "Sheen", "home-disc-sheen: ", kOptOnOff, 2 },
     { UI_HOME_PART_DISC, UI_OPT_PLATE_CORNERS + UI_HOME_PART_DISC, "Corners", "home-disc-corners: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_DISC, UI_OPT_PLATE_PAD + UI_HOME_PART_DISC, "Padding", "home-disc-padding: ", NULL, 0,
@@ -2174,15 +2250,20 @@ static bool HomeOptionApplies(int opt, const int *o)
     default:
         break;
     }
-    // A widget's background colour, opacity, corners and padding: with a
-    // background.
-    if (opt >= UI_OPT_PLATE_COLOUR && opt < UI_OPT_TEXT_COLOUR)
+    // A widget's box's Shape: once it has a width, for setting its height.
+    if (opt >= UI_OPT_BOX_SHAPE && opt < UI_OPT_BOX_SHAPE + UI_HOME_KINDS)
+        return o[UI_OPT_BOX_COLS + (opt - UI_OPT_BOX_SHAPE)] > 0;
+    // A widget's background colour, opacity, sheen, corners and padding:
+    // with a background.
+    if ((opt >= UI_OPT_PLATE_COLOUR && opt < UI_OPT_TEXT_COLOUR) ||
+        (opt >= UI_OPT_PLATE_SHEEN && opt < UI_OPT_PLATE_SHEEN + UI_HOME_KINDS))
     {
         static const int kStyle[UI_HOME_KINDS] = {
             UI_OPT_PROFILE_PLATE, UI_OPT_PAGES_PLATE, UI_OPT_CLOCK_PLATE,    UI_OPT_HINTS_PLATE,   UI_OPT_NAME_BG,
             UI_OPT_TEMP_PLATE,    UI_OPT_DISC_PLATE,  UI_OPT_DOWNLOAD_PLATE, UI_OPT_STORAGE_PLATE, UI_OPT_IMAGE_PLATE,
             UI_OPT_DOTS_PLATE,    UI_OPT_AVATAR_PLATE };
-        return o[kStyle[(opt - UI_OPT_PLATE_COLOUR) % UI_HOME_KINDS]] != 0;
+        const int kind = (opt >= UI_OPT_PLATE_SHEEN ? opt - UI_OPT_PLATE_SHEEN : opt - UI_OPT_PLATE_COLOUR) % UI_HOME_KINDS;
+        return o[kStyle[kind]] != 0;
     }
     return true;
 }
@@ -10547,8 +10628,18 @@ static void PublishEdit()
         }
         else if (def.type == HOME_OPT_COLOUR)
             TunerColour(rows[k], def.label, COLOUR_TARGET_HOME_OPTION, copy * UI_OPT_COUNT + def.opt);
-        else if (def.choices == kOptShown)
+        else if (def.choices == kOptShown || def.choices == kOptOnOff)
             TunerToggle(rows[k], def.label, value != 0);
+        else if (def.opt >= UI_OPT_BOX_SHAPE && def.opt < UI_OPT_BOX_SHAPE + UI_HOME_KINDS)
+        {
+            // As a tile's: the shape its height is for its width, or Custom.
+            const int kind = def.opt - UI_OPT_BOX_SHAPE;
+            const int shape = value < 0 || value >= UI_TILE_SHAPE_COUNT ? 0 : value;
+            const bool matches = lay.opt[copy][UI_OPT_BOX_ROWS + kind] ==
+                                 UiTileRowsForShape(lay.opt[copy][UI_OPT_BOX_COLS + kind], shape);
+            TunerText(rows[k], def.label, lay.opt[copy][UI_OPT_BOX_ROWS + kind] <= 0 ? "Auto"
+                                          : (matches ? kTileShapeNames[shape] : "Custom"));
+        }
         else
             TunerText(rows[k], def.label, def.choices[value]);
         if (def.opt == UI_OPT_PAGES_SHOW_GAMES)
@@ -13105,6 +13196,21 @@ static void EditPanelStep(int step)
                                  step);
                 UiGetHomeLayout(&lay);
             }
+            else if (def.opt >= UI_OPT_BOX_SHAPE && def.opt < UI_OPT_BOX_SHAPE + UI_HOME_KINDS)
+            {
+                // As a tile's: the next shape, its height with it; from
+                // Custom, the shape it was.
+                const int kind = def.opt - UI_OPT_BOX_SHAPE;
+                const int cols = lay.opt[copy][UI_OPT_BOX_COLS + kind];
+                int &rows = lay.opt[copy][UI_OPT_BOX_ROWS + kind];
+                if (value < 0 || value >= UI_TILE_SHAPE_COUNT)
+                    value = 0;
+                if (rows == UiTileRowsForShape(cols, value))
+                    StepChoice(&value, step, def.count);
+                rows = UiTileRowsForShape(cols, value);
+                if (rows > HOME_BOX_ROWS_MAX)
+                    rows = HOME_BOX_ROWS_MAX;
+            }
             else
                 StepChoice(&value, step, def.count);
             // The profile's row has no middle - only a column's Centre: a
@@ -13575,7 +13681,8 @@ static bool EditPanelPressRow()
         OpenColourPicker(COLOUR_TARGET_HOME_OPTION, UI_HOME_PART_COPY(g_editPanel) * UI_OPT_COUNT + def.opt, def.label);
         return true;
     }
-    if (g_editRow < n && kHomeOptions[list[g_editRow]].choices == kOptShown)
+    if (g_editRow < n && (kHomeOptions[list[g_editRow]].choices == kOptShown ||
+                          kHomeOptions[list[g_editRow]].choices == kOptOnOff))
     {
         EditPanelStep(1);
         return true;

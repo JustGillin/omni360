@@ -3473,6 +3473,8 @@ static bool g_floatPlate = true; // the hints' plate, for one frame
 static bool g_floatBar = false;
 static D3DCOLOR g_floatPlateColour = 0, g_floatInk = 0;
 static float g_floatRadius = -1.0f;
+static bool g_floatSheen = false; // lighter at the top, as Home's other plates with Sheen
+static float g_floatBoxW = 0.0f, g_floatBoxH = 0.0f; // its box's Width and Height, 0 for Auto
 // Home's hints widget: their size, buttons without names, and how far
 // they've faded with nothing pressed. Kept from LayoutFooter to EndFrame,
 // then back to the footer's own.
@@ -3490,6 +3492,8 @@ static void DrawFloatingFooter()
     const D3DCOLOR plateColour = g_floatPlateColour != 0 ? g_floatPlateColour : 0xC72B2B2B;
     const D3DCOLOR ink = g_floatInk != 0 ? g_floatInk : 0xFFFFFFFF;
     const float radius = g_floatRadius;
+    const bool sheen = g_floatSheen;
+    const float boxW = g_floatBoxW, boxH = g_floatBoxH;
     const float scale = g_floatScale, alpha = g_floatAlpha;
     const bool noLabels = g_floatNoLabels;
     g_floatDx = 0.0f;
@@ -3498,6 +3502,8 @@ static void DrawFloatingFooter()
     g_floatBar = false;
     g_floatPlateColour = g_floatInk = 0;
     g_floatRadius = -1.0f;
+    g_floatSheen = false;
+    g_floatBoxW = g_floatBoxH = 0.0f;
     g_floatScale = 1.0f;
     g_floatNoLabels = false;
     g_floatAlpha = 1.0f;
@@ -3514,11 +3520,28 @@ static void DrawFloatingFooter()
     // Grey rather than black, so it shows on the dark pages as well as the
     // light ones; white on it whatever the theme. The theme's corners, as
     // every other card has.
-    if (plate && bar)
-        FillRound(0.0f, y0, g_M.screenW, h, 0.0f, WithAlpha(plateColour, (float)(plateColour >> 24) / 255.0f * alpha));
-    else if (plate)
-        FillRound(x0, y0, x1 - x0, h, radius < 0.0f ? g_M.radius : (radius > h * 0.5f ? h * 0.5f : radius),
-                  WithAlpha(plateColour, (float)(plateColour >> 24) / 255.0f * alpha)); // some of the page showing through
+    if (plate)
+    {
+        // Some of the page showing through.
+        // Grown about its middle to its box, when that's bigger.
+        const D3DCOLOR fill = WithAlpha(plateColour, (float)(plateColour >> 24) / 255.0f * alpha);
+        float px = bar ? 0.0f : x0, pw = bar ? g_M.screenW : x1 - x0, py = y0, ph = h;
+        if (!bar && boxW > pw)
+        {
+            px -= (boxW - pw) * 0.5f;
+            pw = boxW;
+        }
+        if (boxH > ph)
+        {
+            py -= (boxH - ph) * 0.5f;
+            ph = boxH;
+        }
+        const float r = bar ? 0.0f : (radius < 0.0f ? g_M.radius : (radius > ph * 0.5f ? ph * 0.5f : radius));
+        if (sheen)
+            FillRoundGradient(px, py, pw, ph, r, MixColor(fill, 0xFFFFFFFF, 0.12f), fill, true);
+        else
+            FillRound(px, py, pw, ph, r, fill);
+    }
     for (int i = 0; i < count; ++i)
         DrawButtonSprite(hints[i].sprite, hints[i].badgeX + dx, cy, scale, alpha);
     if (noLabels)
@@ -12141,6 +12164,7 @@ struct HomePartBox
     bool shown;
     bool bottom;
     float x, cy, w, h; // left edge, the line it's centred on, its width and height
+    float frameW, frameH; // its box (Width and Height), centred on it: at least w and h
 };
 static HomePartBox g_homeParts[UI_HOME_PART_COUNT];
 static float g_homeRoomTop = 0.0f, g_homeRoomBottom = 0.0f;
@@ -12276,18 +12300,50 @@ static float HomePlatePadV(int part, float own, float k)
     return p < 0 ? own : S((float)p * 0.5f) * k;
 }
 
+// Its box's Width and Height in pixels, as a tile's on Home's grid: 0 for
+// Auto. The copy's in scope.
+static void HomeBoxTarget(int part, float *w, float *h)
+{
+    const int kind = UI_HOME_PART_KIND(part);
+    const int cols = HomeOpt(UI_OPT_BOX_COLS + kind), rows = HomeOpt(UI_OPT_BOX_ROWS + kind);
+    const UiHomeGrid g = UiHomeGridNow();
+    *w = cols > 0 ? cols * g.colW + (cols - 1) * g.gap : 0.0f;
+    *h = rows > 0 ? rows * g.rowPitch - g.gap : 0.0f;
+}
+
 // Draws its background, if it has one: a plate over x, top, w, h with its
-// own corners own - or a bar right across the screen at that height.
+// own corners own - grown about its middle to its box, when that's bigger -
+// or a bar right across the screen at that height. With Sheen, lighter at
+// the top as a tile with Sheen is (DrawHomeTileQuads).
 static void DrawHomePlate(int part, float x, float top, float w, float h, float own, bool plainLight)
 {
     const int style = HomePlateStyle(part);
     if (style == 0)
         return;
+    float boxW, boxH;
+    HomeBoxTarget(part, &boxW, &boxH);
+    if (boxW > w)
+    {
+        x -= (boxW - w) * 0.5f;
+        w = boxW;
+    }
+    if (boxH > h)
+    {
+        top -= (boxH - h) * 0.5f;
+        h = boxH;
+    }
     const D3DCOLOR colour = HomePlateColour(part, plainLight);
+    const bool sheen = HomeOpt(UI_OPT_PLATE_SHEEN + UI_HOME_PART_KIND(part)) != 0;
     if (style == 2)
-        FillRound(0.0f, top, g_M.screenW, h, 0.0f, colour);
+    {
+        x = 0.0f;
+        w = g_M.screenW;
+    }
+    const float r = style == 2 ? 0.0f : HomePlateRadius(part, own, h);
+    if (sheen)
+        FillRoundGradient(x, top, w, h, r, MixColor(colour, 0xFFFFFFFF, 0.12f), colour, true);
     else
-        FillRound(x, top, w, h, HomePlateRadius(part, own, h), colour);
+        FillRound(x, top, w, h, r, colour);
 }
 
 // While a part's text is drawn, its own colour in place of the theme's text
@@ -15723,7 +15779,7 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         // Its colour, the picture over it filling it - cropped to its shape,
         // so a photo fills it and a logo's see-through shows the colour.
         if (metro)
-            DrawRect(x, y, w, h, fill);
+            FillRound(x, y, w, h, r, fill);
         else
             FillRoundGradient(x, y, w, h, r, MixColor(fill, 0xFFFFFFFF, 0.12f), fill, true);
         const TilePicture *pic = TilePictureFor(i, tile.picture);
@@ -15771,7 +15827,7 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         // A colour, its icon in the middle - or a picture, or games' art,
         // behind it.
         if (metro)
-            DrawRect(x, y, w, h, fill);
+            FillRound(x, y, w, h, r, fill);
         else
             FillRoundGradient(x, y, w, h, r, MixColor(fill, 0xFFFFFFFF, 0.12f), fill, true);
         const bool onArt = TileOnArt(view, i);
@@ -15779,14 +15835,14 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         {
             const TilePicture *bgPic = TilePictureIn(g_tileBgPictures[i], tile.bgPicture, false);
             if (bgPic != NULL && bgPic->h > 0.0f)
-                DrawCropped(bgPic->tex, bgPic->w / bgPic->h, x, y, w, h, metro ? 0.0f : r,
+                DrawCropped(bgPic->tex, bgPic->w / bgPic->h, x, y, w, h, r,
                             WithAlpha(0xFFFFFFFF, ArtFade(bgPic->tex)));
         }
         else if (onArt)
-            DrawGamesCollage(game, x, y, w, h, metro ? 0.0f : r);
+            DrawGamesCollage(game, x, y, w, h, r);
         if (onArt) // darker toward the foot, for the name
             DrawShape(NULL, x, y, w, h, 0.0f, 0, 0, 1, 1, 0xFFFFFFFF, 0x00000000, 0x8C000000, true,
-                      Shape(metro ? 0.0f : r));
+                      Shape(r));
         const int icon = view.tileIcons[i];
         float cx, cy, size;
         TileIconSpot(tile, x, y, w, h, &cx, &cy, &size);
@@ -15797,10 +15853,10 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         {
             // Fill: over the whole tile, cropped to its shape - darker toward
             // its foot, for the name.
-            DrawCropped(pic->tex, pic->w / pic->h, x, y, w, h, metro ? 0.0f : r,
+            DrawCropped(pic->tex, pic->w / pic->h, x, y, w, h, r,
                         WithAlpha(0xFFFFFFFF, ArtFade(pic->tex)));
             DrawShape(NULL, x, y, w, h, 0.0f, 0, 0, 1, 1, 0xFFFFFFFF, 0x00000000, 0x8C000000, true,
-                      Shape(metro ? 0.0f : r));
+                      Shape(r));
         }
         else if (pic != NULL && pic->w > 0.0f && pic->h > 0.0f)
         {
@@ -15822,7 +15878,7 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
     else if (game.favourites)
     {
         if (metro)
-            DrawRect(x, y, w, h, fill);
+            FillRound(x, y, w, h, r, fill);
         else
             FillRoundGradient(x, y, w, h, r, 0xFF2A2F2A, 0xFF151815, true);
         DrawFavouritesTile(tile, game, i, x, y, w, h, r);
@@ -15876,7 +15932,7 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
             else
             {
                 if (metro)
-                    DrawRect(x, y, w, h, fill);
+                    FillRound(x, y, w, h, r, fill);
                 else
                     FillRoundGradient(x, y, w, h, r, MixColor(fill, 0xFFFFFFFF, 0.12f), fill, true);
                 DrawTileArt(cover, NULL, x + (w - h * 0.84f) * 0.5f, y + h * 0.08f, h * 0.84f, h * 0.84f);
@@ -15946,17 +16002,24 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
     const char *bandLabel = view.tileLabels[i];
     if (artTile && nameOnIt && bandLabel != NULL && bandLabel[0] != '\0')
     {
+        // Rounded as the tile, so its foot keeps the tile's corners.
+        g_shapeWithin = true;
+        g_shapeWithinRect[0] = x;
+        g_shapeWithinRect[1] = y;
+        g_shapeWithinRect[2] = w;
+        g_shapeWithinRect[3] = h;
         if (metro)
         {
             const float scale = h < g_M.screenH * 0.19f ? 0.9f : 0.96f; // as DrawHomeTileText's
             const float bandH = LineHeight(scale) + S(20.0f);
-            DrawRect(x, y + h - bandH, w, bandH, 0xB0000000);
+            FillRound(x, y + h - bandH, w, bandH, r, 0xB0000000);
         }
         else
         {
             const float bandH = LineHeight(0.62f) + S(12.0f);
-            DrawGradientRect(x, y + h - bandH * 1.6f, w, bandH * 1.6f, 0x00000000, 0xC0000000, true);
+            FillRoundGradient(x, y + h - bandH * 1.6f, w, bandH * 1.6f, r, 0x00000000, 0xC0000000, true);
         }
+        g_shapeWithin = false;
     }
     if (focused)
     {
@@ -16036,19 +16099,32 @@ static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int n
     const float gap = S(24.0f);
 
     float widths[UI_HOME_PART_COUNT], heights[UI_HOME_PART_COUNT];
+    // Each placed by its box - its Width and Height, or what's on it, which
+    // ever is bigger - with what's on it in the box's middle.
+    float frameW[UI_HOME_PART_COUNT], frameH[UI_HOME_PART_COUNT];
     for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
+    {
         HomePartSize(view, L, navCount, i, &widths[i], &heights[i]);
+        const HomeCopyScope scope(i);
+        HomeBoxTarget(i, &frameW[i], &frameH[i]);
+        if (frameW[i] < widths[i])
+            frameW[i] = widths[i];
+        if (frameH[i] < heights[i])
+            frameH[i] = heights[i];
+    }
     for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
     {
         HomePartBox &box = g_homeParts[i];
         box.shown = !lay.hidden[i] && widths[i] > 0.0f;
         box.w = widths[i];
         box.h = heights[i];
-        box.cy = top + box.h * 0.5f + (bottom - top - box.h) * lay.y[i] / 100.0f;
+        box.frameW = frameW[i];
+        box.frameH = frameH[i];
+        box.cy = top + frameH[i] * 0.5f + (bottom - top - frameH[i]) * lay.y[i] / 100.0f;
         if (UiHomePartPage(i) != UI_HOME_PAGE_EVERY) // on its page, scrolling with it
             box.cy += HomePageShiftY(UiHomePartPage(i));
         box.bottom = lay.y[i] > 50.0f;
-        box.x = left + (right - left - box.w) * lay.x[i] / 100.0f;
+        box.x = left + (right - left - frameW[i]) * lay.x[i] / 100.0f + (frameW[i] - box.w) * 0.5f;
     }
 
     bool placed[UI_HOME_PART_COUNT] = { false };
@@ -16063,14 +16139,14 @@ static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int n
             if (g_homeParts[j].shown && !placed[j] && fabsf(lay.x[j] - lay.x[i]) < 0.01f &&
                 fabsf(lay.y[j] - lay.y[i]) < 0.01f && UiHomePartPage(j) == UiHomePartPage(i))
             {
-                total += widths[j] + (n > 0 ? gap : 0.0f);
+                total += frameW[j] + (n > 0 ? gap : 0.0f);
                 group[n++] = j;
             }
         float x = left + (right - left - total) * lay.x[i] / 100.0f;
         for (int k = 0; k < n; ++k)
         {
-            g_homeParts[group[k]].x = x;
-            x += widths[group[k]] + gap;
+            g_homeParts[group[k]].x = x + (frameW[group[k]] - widths[group[k]]) * 0.5f;
+            x += frameW[group[k]] + gap;
             placed[group[k]] = true;
         }
     }
@@ -16115,20 +16191,20 @@ static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int n
         const HomePartBox &box = g_homeParts[i];
         if (!box.shown || lay.partPage[i] != UI_HOME_PAGE_EVERY)
             continue;
-        if (lay.y[i] < 50.0f && box.cy + box.h * 0.5f + S(16.0f) > g_scrollRoomTop)
-            g_scrollRoomTop = box.cy + box.h * 0.5f + S(16.0f);
-        else if (lay.y[i] >= 50.0f && box.cy - box.h * 0.5f - S(16.0f) < g_scrollRoomBottom)
-            g_scrollRoomBottom = box.cy - box.h * 0.5f - S(16.0f);
+        if (lay.y[i] < 50.0f && box.cy + box.frameH * 0.5f + S(16.0f) > g_scrollRoomTop)
+            g_scrollRoomTop = box.cy + box.frameH * 0.5f + S(16.0f);
+        else if (lay.y[i] >= 50.0f && box.cy - box.frameH * 0.5f - S(16.0f) < g_scrollRoomBottom)
+            g_scrollRoomBottom = box.cy - box.frameH * 0.5f - S(16.0f);
     }
     for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
     {
         const HomePartBox &box = g_homeParts[i];
         if (!box.shown)
             continue;
-        if (lay.y[i] < 34.0f && box.cy + box.h * 0.5f + S(24.0f) > g_homeRoomTop)
-            g_homeRoomTop = box.cy + box.h * 0.5f + S(24.0f);
-        else if (lay.y[i] > 66.0f && box.cy - box.h * 0.5f - S(18.0f) < g_homeRoomBottom)
-            g_homeRoomBottom = box.cy - box.h * 0.5f - S(18.0f);
+        if (lay.y[i] < 34.0f && box.cy + box.frameH * 0.5f + S(24.0f) > g_homeRoomTop)
+            g_homeRoomTop = box.cy + box.frameH * 0.5f + S(24.0f);
+        else if (lay.y[i] > 66.0f && box.cy - box.frameH * 0.5f - S(18.0f) < g_homeRoomBottom)
+            g_homeRoomBottom = box.cy - box.frameH * 0.5f - S(18.0f);
     }
 
     LayOutHomeTiles();
@@ -16141,6 +16217,9 @@ static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int n
     {
         const int c = lay.opt[0][UI_OPT_PLATE_CORNERS + UI_HOME_PART_HINTS];
         g_floatRadius = c < 0 ? -1.0f : R((float)c);
+        g_floatSheen = lay.opt[0][UI_OPT_PLATE_SHEEN + UI_HOME_PART_HINTS] != 0;
+        const HomeCopyScope scope(UI_HOME_PART_HINTS);
+        HomeBoxTarget(UI_HOME_PART_HINTS, &g_floatBoxW, &g_floatBoxH);
         const int ink = lay.opt[0][UI_OPT_TEXT_COLOUR + UI_HOME_PART_HINTS];
         g_floatInk = ink == UI_COLOUR_THEME ? 0 : (D3DCOLOR)UiColourResolve(ink, 0xFFFFFFFF);
     }
@@ -17650,9 +17729,10 @@ bool UiHomeWidgetRect(int widget, float *x, float *y, float *w, float *h)
     if (widget < 0 || widget >= UI_HOME_PART_COUNT || !g_homeParts[widget].shown)
         return false;
     const HomePartBox &b = g_homeParts[widget];
-    *x = b.x;
-    *w = b.w;
-    *h = b.h;
+    // Its box, which what's on it is in the middle of.
+    *x = b.x - (b.frameW - b.w) * 0.5f;
+    *w = b.frameW;
+    *h = b.frameH;
     *y = b.cy - *h * 0.5f;
     return true;
 }
@@ -17666,18 +17746,19 @@ bool UiHomePlaceFree(int part, float x, float y)
     HomePad(&padX, &padY);
     const float left = padX, right = g_M.screenW - padX, top = padY, bottom = g_M.screenH - padY;
     const HomePartBox &me = g_homeParts[part];
-    if (me.w <= 0.0f)
+    if (me.frameW <= 0.0f)
         return true;
-    const float bx = left + (right - left - me.w) * x / 100.0f;
-    const float by = top + (bottom - top - me.h) * y / 100.0f;
+    // By their boxes.
+    const float bx = left + (right - left - me.frameW) * x / 100.0f;
+    const float by = top + (bottom - top - me.frameH) * y / 100.0f;
     const float m = S(6.0f); // a little room between them
     for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
     {
         const HomePartBox &o = g_homeParts[i];
         if (i == part || !o.shown)
             continue;
-        const float ox = o.x, oy = o.cy - o.h * 0.5f;
-        if (bx < ox + o.w + m && ox < bx + me.w + m && by < oy + o.h + m && oy < by + me.h + m)
+        const float ox = o.x - (o.frameW - o.w) * 0.5f, oy = o.cy - o.frameH * 0.5f;
+        if (bx < ox + o.frameW + m && ox < bx + me.frameW + m && by < oy + o.frameH + m && oy < by + me.frameH + m)
             return false;
     }
     return true;
@@ -18206,8 +18287,8 @@ static bool FocusOnPage(const HomePageView &view, int part, int page, float *top
         UiHomePartPage(part) != UI_HOME_PAGE_EVERY)
     {
         const HomePartBox &b = g_homeParts[part];
-        *top = b.cy - b.h * 0.5f;
-        *height = b.h;
+        *top = b.cy - b.frameH * 0.5f;
+        *height = b.frameH;
         return true;
     }
     return false;

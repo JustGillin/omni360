@@ -202,14 +202,30 @@ Sizes, opacities, padding, corners and counts are numbers. A widget's
 `-size` is a percentage, 100 its old Medium; older themes' `small`,
 `medium` and `large` still read as the sizes they were. Each widget has a
 background - `home-<widget>-background: none`, `plate` or `bar` - with
-`-background-colour`, `-background-opacity` (0-100), `-corners` (`-1`
-its own shape, else 0-30), `-padding` (`-1` its own, else pixels) and
-`-text-colour`. A tile has `cols=` (its width in grid columns, 1-60; older
+`-background-colour`, `-background-opacity` (0-100), `-sheen` (`on`:
+lighter at the top, as a tile with **Sheen**; `off`, the default, flat),
+`-corners` (`-1` its own shape, else 0-30), `-padding` (`-1` its own, else
+pixels) and `-text-colour`.
+
+A widget also has a box, sized the way a tile is: `-box-width` in grid
+columns (1-60), `-box-height` in grid rows (1-40) and `-box-shape` (`1x1`,
+`4x3`, `16x9`, `3x4` or `9x16`, the shape that last set its height). `0`,
+the default, is **Auto**: as big as what's on the widget, as before. A box
+is never smaller than what's on it, which sits in its middle; the
+background fills the box, and the widget is placed by it. In Edit Home
+these are the widget's **Width**, **Height** and **Shape**, as a tile's
+are; **Shape** shows once it has a width. **Size** still makes what's on
+the widget bigger or smaller. The game name's **Text width**
+(`home-name-width`) is how far its text runs, not its box.
+
+A tile has `cols=` (its width in grid columns, 1-60; older
 themes' `across=` still reads), `tall=` (its height in grid rows, so tiles
 side by side line up; left out, it comes from `shape=`), `corners=0`-`30`
 and `fill=` (its opacity, 0-100). In Edit Home a tile's **Width** and
 **Height** set them; **Shape** sets the height for the width, and shows
-**Custom** once the height is your own. A game or app tile's **Blurred
+**Custom** once the height is your own. Its **Sheen** (`look=series`;
+`look=metro` is flat) adds a soft sheen, and a white ring when it's focused; its
+**Corners** round it with or without the sheen. A game or app tile's **Blurred
 art** (`back=blur`) puts its cover over a blurred copy of itself, filling
 the tile, instead of over the tile's colour; a wide game tile still shows
 the game's wallpaper when it has one. An icon tile's **Icon position**
