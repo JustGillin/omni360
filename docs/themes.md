@@ -202,14 +202,40 @@ Sizes, opacities, padding, corners and counts are numbers. A widget's
 `-size` is a percentage, 100 its old Medium; older themes' `small`,
 `medium` and `large` still read as the sizes they were. Each widget has a
 background - `home-<widget>-background: none`, `plate` or `bar` - with
-`-background-colour`, `-background-opacity` (0-100), `-corners` (`-1`
-its own shape, else 0-30), `-padding` (`-1` its own, else pixels) and
-`-text-colour`. A tile has `cols=` (its width in grid columns, 1-60; older
+`-background-colour`, `-background-opacity` (0-100), `-sheen` (`on`:
+lighter at the top, as a tile with **Sheen**; `off`, the default, flat),
+`-corners` (`-1` its own shape, else 0-30), `-padding` (`-1` its own, else
+pixels) and `-text-colour`.
+
+A widget can also have a box, sized the way a tile is: `-box-width` in
+grid columns (1-60), `-box-height` in grid rows (1-40) and `-box-shape`
+(`1x1`, `4x3`, `16x9`, `3x4` or `9x16`, the shape that last set its
+height). With both set, the box is the widget's size: what's on it is
+scaled to fit inside, keeping its own proportions, and sits in its middle,
+with the background filling the box. `0` for either, the default, is
+**Auto**: the widget is its **Size**, as before.
+
+Every widget's panel is laid out the same way: **Options** first (what's
+on it), then **Size** (**Size**, **Shape**, **Width**, **Height** and
+**Padding**), then **Colours** (its background, **Sheen**, **Corners** and
+its text colour), then **Pages**. In Edit Home the box rows are the widget's
+**Width**, **Height** and **Shape**, as
+a tile's are. The first press on **Width** or **Height** turns the box on
+at the size the widget already is, so nothing jumps, and **Size** goes away
+while the box is on. **Shape** sets the height for the width and shows
+**Custom** once the height is your own; while it matches, changing
+**Width** keeps the shape. Taking **Width** or **Height** below 1 turns the
+box off and brings **Size** back. The game name's **Text width**
+(`home-name-width`) is how far its text runs, not its box.
+
+A tile has `cols=` (its width in grid columns, 1-60; older
 themes' `across=` still reads), `tall=` (its height in grid rows, so tiles
 side by side line up; left out, it comes from `shape=`), `corners=0`-`30`
 and `fill=` (its opacity, 0-100). In Edit Home a tile's **Width** and
 **Height** set them; **Shape** sets the height for the width, and shows
-**Custom** once the height is your own. A game or app tile's **Blurred
+**Custom** once the height is your own. Its **Sheen** (`look=series`;
+`look=metro` is flat) adds a soft sheen, and a white ring when it's focused; its
+**Corners** round it with or without the sheen. A game or app tile's **Blurred
 art** (`back=blur`) puts its cover over a blurred copy of itself, filling
 the tile, instead of over the tile's colour; a wide game tile still shows
 the game's wallpaper when it has one. An icon tile's **Icon position**
@@ -267,7 +293,11 @@ profile: **Friends** (`action=friends`), **Messages** (`messages`),
 players** (`players`) and **Redeem code** (`redeem`). With nobody signed in,
 they open sign-in instead. Friends, Messages, Recent players and Redeem code
 need a profile that's on Xbox Live: with a local profile signed in, their
-tiles are dimmed and **A** does nothing. **Surprise me** (`action=surprise`) starts a game
+tiles are dimmed, and **A** opens the online sign-in instead (unless
+DashLaunch's `liveblock` is on) - sign in there
+(for Insignia or a stealth server, **Settings → General → Sign in to Xbox
+Live** asks at every start), and the same press then opens the screen.
+**Surprise me** (`action=surprise`) starts a game
 from your library, picked at random.
 
 **Action** can be **An app** (`action=app`): **App** picks one from your
@@ -354,6 +384,63 @@ shows pages apart as always. **Peek opacity** (`home-page-peek-opacity:`,
 next pages' tiles, widgets and carousels into the background, and they
 come up whole as you go to their page. Widgets on every page stay whole.
 
+**Screen > Background > Animated** (`home-background: animated`) moves
+behind Home rather than standing still. Its **Style** (`home-animated:`):
+
+- **Waves** (`waves`): soft bands of colour drifting across, as behind a
+  game with no wallpaper.
+- **Aurora** (`aurora`): curtains of light swaying in a night sky.
+- **Horizon grid** (`grid`): a glowing grid running to a horizon, under a
+  banded setting sun.
+
+**Colour** (`home-animated-colour:`) is what moves: the waves, the aurora
+at its foot, the grid's lines. The rest is drawn from it: the quieter waves,
+the aurora higher up and the sun are further round the colour wheel.
+**Background colour** (`home-animated-background:`) is what it moves over.
+Both are hue, colourfulness and brightness (`135,75,55`). **Speed**, **Size**
+(how tall the waves or the aurora are, how big the grid's squares) and
+**Glow** (how bright) (`home-animated-speed:`, `-size:`, `-glow:`) are 0
+to 100.
+
+**Screen > Roll** (`home-fx-roll: on` or `off`) draws the Original Xbox's
+grid over whatever is behind Home: squares and a honeycomb in the accent
+colour, rolling slowly with a wave of light. **Screen > Roll lines**
+(`home-roll-pattern:` `both`, `honeycomb` or `grid`) picks which of the two
+line sets show, so the effect can be the honeycomb on its own or the squares
+on their own. Left out, it is `both`, as the Original Xbox's wallpaper has
+always drawn them.
+
+**Screen > Particles** float over any background. **Particle style**
+(`home-particles-style:`) is **Specks** (`specks`, small dots rising),
+**Bokeh** (`bokeh`, big soft circles drifting), **Rings** (`rings`, growing
+and fading, as on NXE) or **Rain** (`rain`, drops falling and splashing in
+the lower half of the screen).
+
+**Screen > Scanlines** (`home-fx-scanlines: on`) lays fine dark lines over
+the background, as on an old TV, with a soft band rolling slowly down them.
+**Scanline strength** (`home-scanlines-strength:`, 0 to 100, 40 to start)
+is how dark the lines are. Like the other effects they're under the tiles
+and text.
+
+Five more effects are each on or off with one number, 0 to 100, under them:
+
+| Effect | On | Its number |
+|---|---|---|
+| **Vignette**: darker towards the edges | `home-fx-vignette:` | **Vignette strength** (`home-vignette-strength:`, 50) |
+| **Film grain**: fine moving noise | `home-fx-grain:` | **Grain strength** (`home-grain-strength:`, 30) |
+| **CRT curve**: rounded corners and shaded edges, as an old TV's glass | `home-fx-crt:` | **Curve** (`home-crt-curve:`, 50) |
+| **Lightning**: now and then a flash lights the screen | `home-fx-lightning:` | **Lightning how often** (`home-lightning-often:`, 40): every half a minute or so at 0, every few seconds at 100 |
+| **Light sweep**: now and then a gleam of light passes over | `home-fx-sweep:` | **Sweep how often** (`home-sweep-often:`, 40): every 25 seconds or so at 0, every few seconds at 100 |
+
+The CRT curve doesn't bend the picture, only shades it as curved glass
+would. Lightning is the flash alone, with no bolt drawn.
+
+**Screen > Dim background** darkens the background behind the page you're
+on, 0 to 100%: `home-dim:` is page 1's, and every page's that hasn't one of
+its own; `home-dim-2a:` is page 2a's own. Set it on a page in Edit Home and
+it's that page's. As Home moves from page to page, the dim fades from one
+page's to the next.
+
 **Screen > Tile entrance** (`home-tiles-entrance:` `off`, `fade` or
 `rise`) brings the tiles in when Omni360 starts and when you come back to
 Home from another page: **Fade in**, or **Fade in and rise**, coming up
@@ -364,14 +451,6 @@ it, 0 bringing them all in at once. Closing a dialog over Home doesn't
 play it again, and Edit Home shows the tiles where they are.
 
 Home holds up to 48 tiles across all its pages.
-
-**Screen > Roll** (`home-fx-roll: on` or `off`) draws the Original Xbox's
-grid over whatever is behind Home: squares and a honeycomb in the accent
-colour, rolling slowly with a wave of light. **Screen > Roll lines**
-(`home-roll-pattern:` `both`, `honeycomb` or `grid`) picks which of the two
-line sets show, so the effect can be the honeycomb on its own or the squares
-on their own. Left out, it is `both`, as the Original Xbox's wallpaper has
-always drawn them.
 
 Click the right stick on Home to zoom out and see every page at once, laid
 out as the grid is. The D-pad (or LB and RB) picks a page; **A**, or the
@@ -408,14 +487,23 @@ shoulders) or `full-avatar`, and with an avatar it has a **Greeting**
 
 Page 1 has Home's carousel. Another page can have one of its own, with
 its own **Show**, **Order** and **Limit** - Xbox 360 games on one page and
-your favourites on the next, say - in the same look and place as the
-first until you move it: `carousel-page-2a: show=favourites order=played
+your favourites on the next, say - in the same place as the first until
+you move it: `carousel-page-2a: show=favourites order=played
 limit=all` (the words `carousel-show`, `-order` and `-limit` take). A page
 can have up to three, each in its own place: your Xbox 360 games with your
 favourites under them. A page's second and third are
 `carousel-page-2a-2:` and `-3:` (`carousel-page-1-2:` for page 1's), and
-their lines add their place on the grid: `row=14 col=-1`. Every carousel
-has the same look. Each keeps its own focused game, and on Home the D-pad
+their lines add their place on the grid: `row=14 col=-1`, and `ends=` and
+`attract=` where they're not as the first's.
+
+Each carousel has a look of its own - its size, shape, art, text, motion,
+everything in its options. Page 1's first carousel's look is the `carousel-*` lines
+below; another's lines are the same with its own start in place of
+`carousel-`, written only where it's not as page 1's first:
+`carousel-page-2a-size: 12`, `carousel-page-1-2-art: wallpaper`. A
+carousel added with **Add another** starts looking as the one it was added
+from. A theme from before then has one look, and every carousel takes it.
+Each keeps its own focused game, and on Home the D-pad
 goes between them like anything else. `home-carousel: hidden` takes page
 1's first away.
 
@@ -440,9 +528,15 @@ In Edit Home, adding and taking away is the same for everything:
   goes below it, with its **Show**, **Order** and **Limit**.
 - **Remove**, at the bottom of the options, takes it off Home.
 
-The carousel's options start with **This carousel** (**Show**, **Order**,
-**Limit**, **Add another** and **Remove**), then **Shared between
-carousels**: the look every carousel has. In Edit Home, move to a carousel
+The carousel's options go **Games shown** (**Show**, **Order**, **Limit**),
+**Browsing** (**Ends**, **Glide when idle**), then its look - **Style**,
+**Position**, **Size**, **Shape**, **Look**, **Text** and **Motion** - and
+last **This carousel** (**Add another**, **Remove**). Everything there is
+that carousel's alone. **Show** is **All games**, **Games and apps** (your
+games, then your apps; `games-and-apps`), one kind of game, or your
+**Favourites**; a theme from before with `home-view: all` reads its **All
+games** carousels as **Games and apps**. **Presets** has a small **A**: step
+to one, then press **A** to put it on. In Edit Home, move to a carousel
 with the D-pad to pick it, and **X** moves it. With nothing more that way
 on the page, the D-pad goes on to the page beside or under it, as on Home.
 

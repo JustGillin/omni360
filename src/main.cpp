@@ -125,10 +125,12 @@ extern "C" NTSTATUS XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
 #define CLOCK_SYNC_KEY "set-clock: "        // "yes" sets the clock from pool.ntp.org at start
 #define STARTUP_ANIMATION_KEY "startup-animation: " // "off": a plain screen while starting (issue #55)
 #define GAME_PAGE_SIDEBAR_KEY "game-page-sidebar: " // "off": game pages from Games take the whole screen (#76)
+#define HOME_B_KEY "home-b-opens: "        // exit (default), system (B and Back swap) or off: what B does on Home (#59)
 #define FTP_KEY "ftp: "                     // "yes" runs the FTP server while Omni360 is open
 #define FTP_USER_KEY "ftp-user: "           // its username; xboxftp, as Aurora's, unless set
 #define FTP_PASSWORD_KEY "ftp-password: "   // and password; xboxftp unless set
 #define SIGN_IN_KEY "sign-in-at-start: "    // a profile's offline XUID in hex, signed in at start when nobody is; "ask" for the sign-in screen (#33); "off" or absent for none
+#define LIVE_SIGN_IN_KEY "sign-in-to-live: " // "yes": at start, after the local sign-in, show the online sign-in (Insignia/stealth, #29); "off" or absent for local only
 #define AUTOSCAN_KEY "library-autoscan: "
 #define GAMES_ASK_KEY "games-ask: "              // "yes": Store downloads and disc installs ask which games folder (#50)
 #define ADDONS_FOLLOW_KEY "addons-follow-game: " // "yes": a game's DLC and updates go to its drive (#50)
@@ -754,11 +756,38 @@ struct PageCarousel
 {
     bool on;
     int show, order, limit;
+    int ends;     // 0 round from the last to the first, 1 stops at either end
+    bool attract; // glides by itself when Home's left alone
     int selected; // its focused game when it was left
     int row, col; // its own place on the grid; -1 Home's carousel's (a page's first, unless moved)
+    // How it looks, all of it its own: page 1's first's is the carousel-*
+    // lines, another's "carousel-page-2a-2-size: 30" where it's not as that.
+    UiCarouselLook look;
 };
 static PageCarousel g_pageCarousels[UI_HOME_CAROUSEL_SLOTS];
 static int g_carouselPage = 0; // the slot in use
+
+// The carousel in use's look, and a new one for it - kept in its entry and
+// handed to the UI, as it's put in range.
+static void GetCarouselLook(UiCarouselLook *look)
+{
+    *look = g_pageCarousels[g_carouselPage].look;
+}
+static void SetCarouselLook(const UiCarouselLook &look)
+{
+    UiSetCarouselLookAt(g_carouselPage, look);
+    UiGetCarouselLookAt(g_carouselPage, &g_pageCarousels[g_carouselPage].look);
+}
+// Every carousel's look to the UI, after they've been read, moved or put back.
+static void PushCarouselLooks()
+{
+    for (int s = 0; s < UI_HOME_CAROUSEL_SLOTS; ++s)
+    {
+        UiSetCarouselLookAt(s, g_pageCarousels[s].look);
+        UiGetCarouselLookAt(s, &g_pageCarousels[s].look);
+    }
+    UiUseCarouselLook(g_carouselPage);
+}
 
 // The page's first carousel that's on, -1 for none.
 static int FirstCarouselOn(int page)
@@ -846,6 +875,15 @@ static void HomePageNameKey(int page, char *key, int size)
     key[size - 1] = '\0';
 }
 
+// A page's own Dim background: "home-dim-2a: 40" (page 1's is home-dim).
+static void HomePageDimKey(int page, char *key, int size)
+{
+    char name[8];
+    UiHomePageName(page, name, sizeof(name));
+    _snprintf(key, size, "home-dim-%s: ", name);
+    key[size - 1] = '\0';
+}
+
 // How many pages a column of Home's grid has, 0 past the last.
 static int PageColumnRows(const UiHomeLayout &lay, int col)
 {
@@ -929,7 +967,8 @@ static void HomePageLabel(int page, char *out, int size)
 
 enum
 {
-    CAROUSEL_SHOW_ALL,
+    CAROUSEL_SHOW_ALL,  // every game
+    CAROUSEL_SHOW_APPS, // every game, then your apps
     CAROUSEL_SHOW_360,
     CAROUSEL_SHOW_XBOX,
     CAROUSEL_SHOW_ARCADE,
@@ -1004,20 +1043,21 @@ static const char *ColourValueName(int value)
 
 static const char *const kCarouselEndsKeys[2] = { "endless", "stop" };
 static const char *const kCarouselEndsNames[2] = { "Endless", "Stop at the ends" };
-static const char *const kCarouselShowKeys[CAROUSEL_SHOW_COUNT] = { "all", "360", "xbox", "arcade", "indie",
-                                                                    "homebrew", "favourites" };
-static const char *const kCarouselShowNames[CAROUSEL_SHOW_COUNT] = { "Everything", "Xbox 360", "Original Xbox",
-                                                                     "Arcade", "Indie games", "Homebrew",
-                                                                     "Favourites" };
+static const char *const kCarouselShowKeys[CAROUSEL_SHOW_COUNT] = { "all", "games-and-apps", "360", "xbox",
+                                                                    "arcade", "indie", "homebrew", "favourites" };
+static const char *const kCarouselShowNames[CAROUSEL_SHOW_COUNT] = { "All games", "Games and apps", "Xbox 360",
+                                                                     "Original Xbox", "Arcade", "Indie games",
+                                                                     "Homebrew", "Favourites" };
 static const char *const kCarouselOrderKeys[3] = { "a-z", "played", "added" };
 
 // A carousel's title, for over its row: what it shows - "Recently played"
 // for everything by when it was played, as the Recent row is.
 static const char *CarouselTitle(int show, int order)
 {
-    static const char *const kTitles[CAROUSEL_SHOW_COUNT] = { "All games", "Xbox 360", "Original Xbox", "Arcade",
-                                                              "Indie games", "Homebrew", "Favourites" };
-    if (show == 0 && order == 1)
+    static const char *const kTitles[CAROUSEL_SHOW_COUNT] = { "All games", "Games and apps", "Xbox 360",
+                                                              "Original Xbox", "Arcade", "Indie games", "Homebrew",
+                                                              "Favourites" };
+    if ((show == CAROUSEL_SHOW_ALL || show == CAROUSEL_SHOW_APPS) && order == 1)
         return TrEnglish("Recently played");
     return TrEnglish(kTitles[show < 0 || show >= CAROUSEL_SHOW_COUNT ? 0 : show]);
 }
@@ -1062,12 +1102,23 @@ static void ReadCarouselBrowsing()
         g_pageCarousels[s].row = g_pageCarousels[s].col = -1;
     g_carouselPage = 0;
     g_pageCarousels[0].on = true;
-    g_pageCarousels[0].show = g_carouselShow;
     g_pageCarousels[0].order = g_carouselOrder;
     g_pageCarousels[0].limit = g_carouselLimit;
+    // Home's old Shows (home-view: all) added your apps to every carousel
+    // showing all your games: that's Show's Games and apps now. The line's
+    // put back to games when the carousels are next saved.
+    const bool apps = HomeViewSetting() == HOME_VIEW_ALL;
+    if (apps && g_carouselShow == CAROUSEL_SHOW_ALL)
+        g_carouselShow = CAROUSEL_SHOW_APPS;
+    g_pageCarousels[0].show = g_carouselShow;
+    g_pageCarousels[0].ends = g_carouselEnds;
+    g_pageCarousels[0].attract = g_carouselAttract;
     for (int p = 1; p < UI_HOME_CAROUSEL_SLOTS; ++p)
     {
-        char key[32], text[96];
+        // Ends and Glide when idle as the first's, unless its line says.
+        g_pageCarousels[p].ends = g_carouselEnds;
+        g_pageCarousels[p].attract = g_carouselAttract;
+        char key[32], text[128];
         CarouselSlotKey(p, key, sizeof(key));
         GetSettingsShort(key, text, sizeof(text));
         if (text[0] == '\0')
@@ -1098,11 +1149,21 @@ static void ReadCarouselBrowsing()
                 const int n = atoi(v);
                 c.limit = n < 0 ? 0 : (n > CAROUSEL_LIMIT_MOST ? CAROUSEL_LIMIT_MOST : n);
             }
+            else if (strcmp(word, "ends") == 0)
+            {
+                for (int k = 0; k < 2; ++k)
+                    if (_stricmp(v, kCarouselEndsKeys[k]) == 0)
+                        c.ends = k;
+            }
+            else if (strcmp(word, "attract") == 0)
+                c.attract = _stricmp(v, "on") == 0;
             else if (strcmp(word, "row") == 0)
                 c.row = atoi(v) < 0 ? -1 : atoi(v);
             else if (strcmp(word, "col") == 0)
                 c.col = atoi(v) < 0 ? -1 : atoi(v);
         }
+        if (apps && c.show == CAROUSEL_SHOW_ALL)
+            c.show = CAROUSEL_SHOW_APPS;
     }
 }
 
@@ -1113,89 +1174,138 @@ static void SyncCarouselPage(int selected)
     c.show = g_carouselShow;
     c.order = g_carouselOrder;
     c.limit = g_carouselLimit;
+    c.ends = g_carouselEnds;
+    c.attract = g_carouselAttract;
     if (selected >= 0)
         c.selected = selected;
+}
+
+// A carousel-* line's key for the carousel being read or written: as it is
+// for page 1's first, "carousel-page-2a-2-size: " for another's.
+static const char *g_lookPrefix = NULL;
+static const char *LookKey(const char *key)
+{
+    if (g_lookPrefix == NULL || strncmp(key, "carousel-", 9) != 0)
+        return key;
+    static char out[4][64];
+    static int next = 0;
+    char *k = out[next];
+    next = (next + 1) % 4;
+    _snprintf(k, 64, "%s%s", g_lookPrefix, key + 9);
+    k[63] = '\0';
+    return k;
+}
+// What a slot's look lines start with: "carousel-page-2a-2-".
+static void CarouselLookPrefix(int slot, char *prefix, int size)
+{
+    CarouselSlotKey(slot, prefix, size);
+    const size_t n = strlen(prefix);
+    if (n >= 2)
+        prefix[n - 2] = '-', prefix[n - 1] = '\0'; // ": " to "-"
+}
+
+// One carousel's look, over what look has: page 1's first's over its style's
+// preset, another's over that one's (g_lookPrefix set).
+static void ReadCarouselLook(UiCarouselLook &look, bool first)
+{
+    static const char *const at[] = { "left", "centre", "right" };
+    static const char *const name[] = { "tile", "above", "below", "hidden" };
+    static const char *const onOff[] = { "off", "on" };
+    static const char *const directions[] = { "across", "down" };
+    ReadCarouselChoice(LookKey("carousel-direction: "), directions, 2, &look.direction);
+    ReadCarouselChoice(LookKey("carousel-focus: "), at, 3, &look.focusAt);
+    ReadCarouselPercent(LookKey("carousel-place: "), &look.place);
+    ReadCarouselNumber(LookKey("carousel-size: "), &look.size);
+    ReadCarouselNumber(LookKey("carousel-focus-size: "), &look.focusSize);
+    ReadCarouselPercent(LookKey("carousel-align: "), &look.align);
+    ReadCarouselNumber(LookKey("carousel-focus-gap: "), &look.focusGap);
+    ReadCarouselNumber(LookKey("carousel-rotation: "), &look.rotation);
+    ReadCarouselNumber(LookKey("carousel-focus-rotation: "), &look.focusTurn);
+    ReadCarouselNumber(LookKey("carousel-focus-rotation-delay: "), &look.focusTurnDelay); // ms
+    ReadCarouselNumber(LookKey("carousel-depth: "), &look.depth);
+    ReadCarouselNumber(LookKey("carousel-spacing: "), &look.spacing);
+    ReadCarouselNumber(LookKey("carousel-perspective: "), &look.perspective);
+    ReadCarouselNumber(LookKey("carousel-fade: "), &look.fade);
+    ReadCarouselNumber(LookKey("carousel-reflection: "), &look.reflection);
+    if (first)
+        look.bounce = 0.0f; // none, unless set - a preset doesn't bring one
+    ReadCarouselNumber(LookKey("carousel-bounce: "), &look.bounce);
+    ReadCarouselNumber(LookKey("carousel-corners: "), &look.corners);
+    {
+        // From the tile style and case banner there were before, until set.
+        const int was = TileStyleSetting();
+        if (first)
+        {
+            look.art = was == UI_TILE_WIDE ? 1 : 0;
+            look.spine = was == UI_TILE_BOX;
+            look.banner = was == UI_TILE_SQUARE ? 1 : was == UI_TILE_BOX && CaseBannerSetting() ? 2 : 0;
+        }
+        static const char *const arts[] = { "cover", "wallpaper" };
+        static const char *const banners[] = { "hidden", "left", "top" };
+        static const char *const onOff[] = { "off", "on" };
+        int spine = look.spine ? 1 : 0;
+        ReadCarouselChoice(LookKey("carousel-art: "), arts, 2, &look.art);
+        ReadCarouselChoice(LookKey("carousel-banner: "), banners, 3, &look.banner);
+        ReadCarouselChoice(LookKey("carousel-spine: "), onOff, 2, &spine);
+        look.spine = spine != 0;
+    }
+    {
+        static const char *const styles[] = { "ring", "glow", "ring-and-glow", "none" };
+        static const char *const speeds[] = { "slow", "normal", "fast", "instant" };
+        ReadCarouselChoice(LookKey("carousel-focus-style: "), styles, 4, &look.focusStyle);
+        {
+            // "white" was the theme's focus colour - before it was any.
+            char text[32];
+            GetSettingsShort(LookKey("carousel-focus-colour: "), text, sizeof(text));
+            if (_stricmp(text, "white") == 0)
+                look.focusColor = UI_COLOUR_THEME;
+            else if (text[0] != '\0')
+                ParseColourValue(text, &look.focusColor);
+        }
+        ReadCarouselChoice(LookKey("carousel-scroll: "), speeds, 4, &look.scroll);
+        {
+            char text[32];
+            GetSettingsShort(LookKey("carousel-text-colour: "), text, sizeof(text));
+            if (text[0] != '\0')
+                ParseColourValue(text, &look.textColor);
+        }
+        ReadCarouselChoice(LookKey("carousel-moving: "), kCarouselMovingKeys, 2, &look.moving);
+    }
+    int peek = look.peek ? 1 : 0, count = look.count ? 1 : 0;
+    {
+        static const char *const titles[] = { "hidden", "shown", "with-count" };
+        ReadCarouselChoice(LookKey("carousel-title: "), titles, 3, &look.title);
+        char text[16];
+        GetSettingsShort(LookKey("carousel-title-size: "), text, sizeof(text));
+        if (text[0] != 0)
+            look.titleSize = (float)atoi(text);
+    }
+    ReadCarouselChoice(LookKey("carousel-peek: "), onOff, 2, &peek);
+    ReadCarouselChoice(LookKey("carousel-name: "), name, 4, &look.name);
+    ReadCarouselChoice(LookKey("carousel-count: "), onOff, 2, &count);
+    look.peek = peek != 0;
+    look.count = count != 0;
 }
 
 static void ApplyCarouselLook()
 {
     UiCarouselLook look;
     UiCarouselPreset(CarouselStyleSetting(), &look);
-    static const char *const at[] = { "left", "centre", "right" };
-    static const char *const name[] = { "tile", "above", "below", "hidden" };
-    static const char *const onOff[] = { "off", "on" };
-    static const char *const directions[] = { "across", "down" };
-    ReadCarouselChoice("carousel-direction: ", directions, 2, &look.direction);
-    ReadCarouselChoice("carousel-focus: ", at, 3, &look.focusAt);
-    ReadCarouselPercent("carousel-place: ", &look.place);
-    ReadCarouselNumber("carousel-size: ", &look.size);
-    ReadCarouselNumber("carousel-focus-size: ", &look.focusSize);
-    ReadCarouselPercent("carousel-align: ", &look.align);
-    ReadCarouselNumber("carousel-focus-gap: ", &look.focusGap);
-    ReadCarouselNumber("carousel-rotation: ", &look.rotation);
-    ReadCarouselNumber("carousel-focus-rotation: ", &look.focusTurn);
-    ReadCarouselNumber("carousel-focus-rotation-delay: ", &look.focusTurnDelay); // ms
-    ReadCarouselNumber("carousel-depth: ", &look.depth);
-    ReadCarouselNumber("carousel-spacing: ", &look.spacing);
-    ReadCarouselNumber("carousel-perspective: ", &look.perspective);
-    ReadCarouselNumber("carousel-fade: ", &look.fade);
-    ReadCarouselNumber("carousel-reflection: ", &look.reflection);
-    look.bounce = 0.0f; // none, unless set - a preset doesn't bring one
-    ReadCarouselNumber("carousel-bounce: ", &look.bounce);
-    ReadCarouselNumber("carousel-corners: ", &look.corners);
-    {
-        // From the tile style and case banner there were before, until set.
-        const int was = TileStyleSetting();
-        look.art = was == UI_TILE_WIDE ? 1 : 0;
-        look.spine = was == UI_TILE_BOX;
-        look.banner = was == UI_TILE_SQUARE ? 1 : was == UI_TILE_BOX && CaseBannerSetting() ? 2 : 0;
-        static const char *const arts[] = { "cover", "wallpaper" };
-        static const char *const banners[] = { "hidden", "left", "top" };
-        static const char *const onOff[] = { "off", "on" };
-        int spine = look.spine ? 1 : 0;
-        ReadCarouselChoice("carousel-art: ", arts, 2, &look.art);
-        ReadCarouselChoice("carousel-banner: ", banners, 3, &look.banner);
-        ReadCarouselChoice("carousel-spine: ", onOff, 2, &spine);
-        look.spine = spine != 0;
-    }
-    {
-        static const char *const styles[] = { "ring", "glow", "ring-and-glow", "none" };
-        static const char *const speeds[] = { "slow", "normal", "fast", "instant" };
-        ReadCarouselChoice("carousel-focus-style: ", styles, 4, &look.focusStyle);
-        {
-            // "white" was the theme's focus colour - before it was any.
-            char text[32];
-            GetSettingsShort("carousel-focus-colour: ", text, sizeof(text));
-            if (_stricmp(text, "white") == 0)
-                look.focusColor = UI_COLOUR_THEME;
-            else if (text[0] != '\0')
-                ParseColourValue(text, &look.focusColor);
-        }
-        ReadCarouselChoice("carousel-scroll: ", speeds, 4, &look.scroll);
-        {
-            char text[32];
-            GetSettingsShort("carousel-text-colour: ", text, sizeof(text));
-            if (text[0] != '\0')
-                ParseColourValue(text, &look.textColor);
-        }
-        ReadCarouselChoice("carousel-moving: ", kCarouselMovingKeys, 2, &look.moving);
-    }
-    int peek = look.peek ? 1 : 0, count = look.count ? 1 : 0;
-    {
-        static const char *const titles[] = { "hidden", "shown", "with-count" };
-        ReadCarouselChoice("carousel-title: ", titles, 3, &look.title);
-        char text[16];
-        GetSettingsShort("carousel-title-size: ", text, sizeof(text));
-        if (text[0] != 0)
-            look.titleSize = (float)atoi(text);
-    }
-    ReadCarouselChoice("carousel-peek: ", onOff, 2, &peek);
-    ReadCarouselChoice("carousel-name: ", name, 4, &look.name);
-    ReadCarouselChoice("carousel-count: ", onOff, 2, &count);
-    look.peek = peek != 0;
-    look.count = count != 0;
-    UiSetCarouselLook(look);
+    ReadCarouselLook(look, true);
     ReadCarouselBrowsing();
+    for (int slot = 0; slot < UI_HOME_CAROUSEL_SLOTS; ++slot)
+    {
+        PageCarousel &c = g_pageCarousels[slot];
+        c.look = look;
+        if (slot == 0 || !c.on)
+            continue;
+        char prefix[40];
+        CarouselLookPrefix(slot, prefix, sizeof(prefix));
+        g_lookPrefix = prefix;
+        ReadCarouselLook(c.look, false);
+        g_lookPrefix = NULL;
+    }
+    PushCarouselLooks();
 }
 
 // Where the parts round Home go: the default layout, with any of them set
@@ -1279,6 +1389,8 @@ struct HomeOptionDef
     const char *atLo;    // what a number says at lo, if not the number: "Auto", "Hidden"
 };
 static const char *const kOptShown[] = { "Hidden", "Shown" };
+// A switch saved as on or off: a widget background's Sheen.
+static const char *const kOptOnOff[] = { "Off", "On" };
 static const char *const kOptProfileLayout[] = { "Row", "Column" };
 static const char *const kOptDotsStyle[] = { "Dots", "Lines", "Numbers", "Names" };
 static const char *const kOptDotsLayout[] = { "Map", "Row", "Column" };
@@ -1454,8 +1566,41 @@ static const char *const kGradientShapeKeys[UI_GRADIENT_SHAPE_COUNT] = { "linear
 static const char *const kGradientShapeNames[UI_GRADIENT_SHAPE_COUNT] = { "Straight", "Round" };
 static const char *const kGradientMotionKeys[UI_GRADIENT_MOTION_COUNT] = { "still", "flow", "turn", "breathe" };
 static const char *const kGradientMotionNames[UI_GRADIENT_MOTION_COUNT] = { "Still", "Flow", "Turn", "Breathe" };
-static const char *const kParticleStyleKeys[UI_PARTICLES_STYLE_COUNT] = { "specks", "bokeh", "rings" };
-static const char *const kParticleStyleNames[UI_PARTICLES_STYLE_COUNT] = { "Specks", "Bokeh", "Rings" };
+// Screen's effects that are each on or off with one number, in Edit Home's
+// order: two rows each, from EDIT_S_FX_MORE.
+struct ScreenFxRows
+{
+    const char *key, *label, *help;
+    const char *numberKey, *numberLabel, *numberHelp;
+    bool UiHomeLayout::*on;
+    float UiHomeLayout::*number;
+};
+static const ScreenFxRows kScreenFx[] = {
+    { "home-fx-vignette: ", "Vignette", "Darker towards the edges of the screen.",
+      "home-vignette-strength: ", "Vignette strength", "How dark the edges get.",
+      &UiHomeLayout::fxVignette, &UiHomeLayout::vignette },
+    { "home-fx-grain: ", "Film grain", "Fine moving noise, as on film.",
+      "home-grain-strength: ", "Grain strength", "How strong the grain is.",
+      &UiHomeLayout::fxGrain, &UiHomeLayout::grain },
+    { "home-fx-crt: ", "CRT curve", "Rounded corners and shaded edges, as an old TV's curved glass. With Scanlines, "
+      "the whole old TV.",
+      "home-crt-curve: ", "Curve", "How round the corners are and how far the shading comes in.",
+      &UiHomeLayout::fxCrt, &UiHomeLayout::crt },
+    { "home-fx-lightning: ", "Lightning", "Now and then a flash of lightning lights the screen. With Rain, a storm.",
+      "home-lightning-often: ", "Lightning how often", "From every half a minute or so to every few seconds.",
+      &UiHomeLayout::fxLightning, &UiHomeLayout::lightning },
+    { "home-fx-sweep: ", "Light sweep", "Now and then a gleam of light passes over the background.",
+      "home-sweep-often: ", "Sweep how often", "From every 25 seconds or so to every few seconds.",
+      &UiHomeLayout::fxSweep, &UiHomeLayout::sweep },
+};
+#define SCREEN_FX_COUNT ((int)(sizeof(kScreenFx) / sizeof(kScreenFx[0])))
+
+// The Animated background's styles, as settings.txt and Edit Home say them.
+static const char *const kAnimStyleKeys[UI_ANIM_STYLE_COUNT] = { "waves", "aurora", "grid" };
+static const char *const kAnimStyleNames[UI_ANIM_STYLE_COUNT] = { "Waves", "Aurora", "Horizon grid" };
+static const char *const kAnimColourKeys[2] = { "home-animated-colour: ", "home-animated-background: " };
+static const char *const kParticleStyleKeys[UI_PARTICLES_STYLE_COUNT] = { "specks", "bokeh", "rings", "rain" };
+static const char *const kParticleStyleNames[UI_PARTICLES_STYLE_COUNT] = { "Specks", "Bokeh", "Rings", "Rain" };
 // The Roll effect's lines, in settings.txt and in Edit Home.
 static const char *const kRollPatternKeys[UI_ROLL_PATTERN_COUNT] = { "both", "honeycomb", "grid" };
 static const char *const kRollPatternNames[UI_ROLL_PATTERN_COUNT] = { "Grid and honeycomb", "Honeycomb", "Grid" };
@@ -1925,6 +2070,8 @@ static const char *TileKey(int i)
     return key;
 }
 
+// The most grid rows a widget's box can be tall, as a tile's Height.
+#define HOME_BOX_ROWS_MAX 40
 static const char *const kGradientColorKeys[3] = { "home-gradient-1: ", "home-gradient-2: ", "home-gradient-3: " };
 static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_LAYOUT, "Layout", "home-profile-layout: ", kOptProfileLayout, 2 },
@@ -1937,10 +2084,16 @@ static const HomeOptionDef kHomeOptions[] = {
       HOME_OPT_NUMBER, 25.0f, 300.0f, 5.0f, "%", kSize75_140 },
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_ACHIEVEMENTS, "Achievements", "home-profile-achievements: ", kOptShown, 2 },
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_GAMES, "Games played", "home-profile-games: ", kOptShown, 2 },
+    { UI_HOME_PART_PROFILE, UI_OPT_BOX_SHAPE + UI_HOME_PART_PROFILE, "Shape", "home-profile-box-shape: ", kTileShapeKeys, UI_TILE_SHAPE_COUNT },
+    { UI_HOME_PART_PROFILE, UI_OPT_BOX_COLS + UI_HOME_PART_PROFILE, "Width", "home-profile-box-width: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)UI_HOME_GRID_COLS, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_PROFILE, UI_OPT_BOX_ROWS + UI_HOME_PART_PROFILE, "Height", "home-profile-box-height: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)HOME_BOX_ROWS_MAX, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_PROFILE, UI_OPT_PROFILE_PLATE, "Background", "home-profile-background: ", kOptNameBg, 3 },
     { UI_HOME_PART_PROFILE, UI_OPT_PLATE_COLOUR + UI_HOME_PART_PROFILE, "Background colour", "home-profile-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_PROFILE, UI_OPT_PLATE_OPACITY + UI_HOME_PART_PROFILE, "Background opacity", "home-profile-background-opacity: ", NULL, 0,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_PROFILE, UI_OPT_PLATE_SHEEN + UI_HOME_PART_PROFILE, "Sheen", "home-profile-sheen: ", kOptOnOff, 2 },
     { UI_HOME_PART_PROFILE, UI_OPT_PLATE_CORNERS + UI_HOME_PART_PROFILE, "Corners", "home-profile-corners: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_PROFILE, UI_OPT_PLATE_PAD + UI_HOME_PART_PROFILE, "Padding", "home-profile-padding: ", NULL, 0,
@@ -1951,10 +2104,16 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_LAYOUT, "Layout", "home-pages-layout: ", kOptProfileLayout, 2 },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_SIZE, "Size", "home-pages-size: ", kOptImageSize, 3,
       HOME_OPT_NUMBER, 25.0f, 300.0f, 5.0f, "%", kSize75_130 },
+    { UI_HOME_PART_PAGES, UI_OPT_BOX_SHAPE + UI_HOME_PART_PAGES, "Shape", "home-pages-box-shape: ", kTileShapeKeys, UI_TILE_SHAPE_COUNT },
+    { UI_HOME_PART_PAGES, UI_OPT_BOX_COLS + UI_HOME_PART_PAGES, "Width", "home-pages-box-width: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)UI_HOME_GRID_COLS, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_PAGES, UI_OPT_BOX_ROWS + UI_HOME_PART_PAGES, "Height", "home-pages-box-height: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)HOME_BOX_ROWS_MAX, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_PLATE, "Background", "home-pages-background: ", kOptNameBg, 3 },
     { UI_HOME_PART_PAGES, UI_OPT_PLATE_COLOUR + UI_HOME_PART_PAGES, "Background colour", "home-pages-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_PAGES, UI_OPT_PLATE_OPACITY + UI_HOME_PART_PAGES, "Background opacity", "home-pages-background-opacity: ", NULL, 0,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_PAGES, UI_OPT_PLATE_SHEEN + UI_HOME_PART_PAGES, "Sheen", "home-pages-sheen: ", kOptOnOff, 2 },
     { UI_HOME_PART_PAGES, UI_OPT_PLATE_CORNERS + UI_HOME_PART_PAGES, "Corners", "home-pages-corners: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_PAGES, UI_OPT_PLATE_PAD + UI_HOME_PART_PAGES, "Padding", "home-pages-padding: ", NULL, 0,
@@ -1980,20 +2139,32 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_SIZE, "Size", "home-clock-size: ", kOptImageSize, 3,
       HOME_OPT_NUMBER, 25.0f, 300.0f, 5.0f, "%", kSize80_140 },
     { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_ALIGN, "Alignment", "home-clock-align: ", kOptAlign, 3 },
+    { UI_HOME_PART_CLOCK, UI_OPT_BOX_SHAPE + UI_HOME_PART_CLOCK, "Shape", "home-clock-box-shape: ", kTileShapeKeys, UI_TILE_SHAPE_COUNT },
+    { UI_HOME_PART_CLOCK, UI_OPT_BOX_COLS + UI_HOME_PART_CLOCK, "Width", "home-clock-box-width: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)UI_HOME_GRID_COLS, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_CLOCK, UI_OPT_BOX_ROWS + UI_HOME_PART_CLOCK, "Height", "home-clock-box-height: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)HOME_BOX_ROWS_MAX, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_CLOCK, UI_OPT_CLOCK_PLATE, "Background", "home-clock-background: ", kOptNameBg, 3 },
     { UI_HOME_PART_CLOCK, UI_OPT_PLATE_COLOUR + UI_HOME_PART_CLOCK, "Background colour", "home-clock-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_CLOCK, UI_OPT_PLATE_OPACITY + UI_HOME_PART_CLOCK, "Background opacity", "home-clock-background-opacity: ", NULL, 0,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_CLOCK, UI_OPT_PLATE_SHEEN + UI_HOME_PART_CLOCK, "Sheen", "home-clock-sheen: ", kOptOnOff, 2 },
     { UI_HOME_PART_CLOCK, UI_OPT_PLATE_CORNERS + UI_HOME_PART_CLOCK, "Corners", "home-clock-corners: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_CLOCK, UI_OPT_PLATE_PAD + UI_HOME_PART_CLOCK, "Padding", "home-clock-padding: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 60.0f, 2.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_CLOCK, UI_OPT_TEXT_COLOUR + UI_HOME_PART_CLOCK, "Text colour", "home-clock-text-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_HINTS, UI_OPT_HINTS_AB, "A and B", "home-hints-ab: ", kOptShown, 2 },
+    { UI_HOME_PART_HINTS, UI_OPT_BOX_SHAPE + UI_HOME_PART_HINTS, "Shape", "home-hints-box-shape: ", kTileShapeKeys, UI_TILE_SHAPE_COUNT },
+    { UI_HOME_PART_HINTS, UI_OPT_BOX_COLS + UI_HOME_PART_HINTS, "Width", "home-hints-box-width: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)UI_HOME_GRID_COLS, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_HINTS, UI_OPT_BOX_ROWS + UI_HOME_PART_HINTS, "Height", "home-hints-box-height: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)HOME_BOX_ROWS_MAX, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_HINTS, UI_OPT_HINTS_PLATE, "Background", "home-hints-background: ", kOptNameBg, 3 },
     { UI_HOME_PART_HINTS, UI_OPT_PLATE_COLOUR + UI_HOME_PART_HINTS, "Background colour", "home-hints-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_HINTS, UI_OPT_PLATE_OPACITY + UI_HOME_PART_HINTS, "Background opacity", "home-hints-background-opacity: ", NULL, 0,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_HINTS, UI_OPT_PLATE_SHEEN + UI_HOME_PART_HINTS, "Sheen", "home-hints-sheen: ", kOptOnOff, 2 },
     { UI_HOME_PART_HINTS, UI_OPT_PLATE_CORNERS + UI_HOME_PART_HINTS, "Corners", "home-hints-corners: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_HINTS, UI_OPT_TEXT_COLOUR + UI_HOME_PART_HINTS, "Text colour", "home-hints-text-colour: ", NULL, 0, HOME_OPT_COLOUR },
@@ -2008,7 +2179,7 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_NAME, UI_OPT_NAME_SIZE, "Name size", "home-name-size: ", kOptNameSize, 3,
       HOME_OPT_NUMBER, 50.0f, 400.0f, 5.0f, "%", kNameSizeLegacy },
     { UI_HOME_PART_NAME, UI_OPT_NAME_ALIGN, "Alignment", "home-name-align: ", kOptAlign, 3 },
-    { UI_HOME_PART_NAME, UI_OPT_NAME_WIDTH, "Width", "home-name-width: ", kOptNameWidth, 5,
+    { UI_HOME_PART_NAME, UI_OPT_NAME_WIDTH, "Text width", "home-name-width: ", kOptNameWidth, 5,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%", kNameWidthLegacy, false, "Auto" },
     { UI_HOME_PART_NAME, UI_OPT_NAME_LINES, "Lines", "home-name-lines: ", kOptNameLines, 4,
       HOME_OPT_NUMBER, 0.0f, 6.0f, 1.0f, "", kNameLinesLegacy, false, "Auto" },
@@ -2023,12 +2194,18 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_NAME, UI_OPT_NAME_DESCRIPTION, "Description", "home-name-description: ", kOptNameDescription, 3,
       HOME_OPT_NUMBER, 0.0f, 8.0f, 1.0f, " lines", kDescriptionLegacy, false, "None" },
     { UI_HOME_PART_NAME, UI_OPT_NAME_FADE, "Fade on change", "home-name-fade: ", kOptShown, 2 },
+    { UI_HOME_PART_NAME, UI_OPT_BOX_SHAPE + UI_HOME_PART_NAME, "Shape", "home-name-box-shape: ", kTileShapeKeys, UI_TILE_SHAPE_COUNT },
+    { UI_HOME_PART_NAME, UI_OPT_BOX_COLS + UI_HOME_PART_NAME, "Width", "home-name-box-width: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)UI_HOME_GRID_COLS, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_NAME, UI_OPT_BOX_ROWS + UI_HOME_PART_NAME, "Height", "home-name-box-height: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)HOME_BOX_ROWS_MAX, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_NAME, UI_OPT_NAME_BG, "Background", "home-name-background: ", kOptNameBg, 3 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_BG_COLOR, "Background colour", "home-name-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_NAME, UI_OPT_NAME_BG_OPACITY, "Background opacity", "home-name-background-opacity: ", kOptOpacity, 4,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%", kOptOpacityLegacy },
     { UI_HOME_PART_NAME, UI_OPT_NAME_BG_PAD, "Padding", "home-name-padding: ", kOptPad, 3,
       HOME_OPT_NUMBER, 0.0f, 60.0f, 2.0f, "", kPadLegacy },
+    { UI_HOME_PART_NAME, UI_OPT_PLATE_SHEEN + UI_HOME_PART_NAME, "Sheen", "home-name-sheen: ", kOptOnOff, 2 },
     { UI_HOME_PART_NAME, UI_OPT_PLATE_CORNERS + UI_HOME_PART_NAME, "Corners", "home-name-corners: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_NAME, UI_OPT_TEXT_COLOUR + UI_HOME_PART_NAME, "Text colour", "home-name-text-colour: ", NULL, 0, HOME_OPT_COLOUR },
@@ -2039,10 +2216,16 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_MORE, "How many more", "home-downloads-more: ", kOptShown, 2 },
     { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_SIZE, "Size", "home-downloads-size: ", kOptImageSize, 3,
       HOME_OPT_NUMBER, 25.0f, 300.0f, 5.0f, "%", kSize80_130 },
+    { UI_HOME_PART_DOWNLOAD, UI_OPT_BOX_SHAPE + UI_HOME_PART_DOWNLOAD, "Shape", "home-downloads-box-shape: ", kTileShapeKeys, UI_TILE_SHAPE_COUNT },
+    { UI_HOME_PART_DOWNLOAD, UI_OPT_BOX_COLS + UI_HOME_PART_DOWNLOAD, "Width", "home-downloads-box-width: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)UI_HOME_GRID_COLS, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_DOWNLOAD, UI_OPT_BOX_ROWS + UI_HOME_PART_DOWNLOAD, "Height", "home-downloads-box-height: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)HOME_BOX_ROWS_MAX, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_PLATE, "Background", "home-downloads-background: ", kOptNameBg, 3 },
     { UI_HOME_PART_DOWNLOAD, UI_OPT_PLATE_COLOUR + UI_HOME_PART_DOWNLOAD, "Background colour", "home-downloads-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_DOWNLOAD, UI_OPT_PLATE_OPACITY + UI_HOME_PART_DOWNLOAD, "Background opacity", "home-downloads-background-opacity: ", NULL, 0,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_DOWNLOAD, UI_OPT_PLATE_SHEEN + UI_HOME_PART_DOWNLOAD, "Sheen", "home-downloads-sheen: ", kOptOnOff, 2 },
     { UI_HOME_PART_DOWNLOAD, UI_OPT_PLATE_CORNERS + UI_HOME_PART_DOWNLOAD, "Corners", "home-downloads-corners: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_DOWNLOAD, UI_OPT_PLATE_PAD + UI_HOME_PART_DOWNLOAD, "Padding", "home-downloads-padding: ", NULL, 0,
@@ -2056,10 +2239,16 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_HEAT, "Colour by fullness", "home-storage-heat: ", kOptShown, 2 },
     { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_SIZE, "Size", "home-storage-size: ", kOptImageSize, 3,
       HOME_OPT_NUMBER, 25.0f, 300.0f, 5.0f, "%", kSize80_130 },
+    { UI_HOME_PART_STORAGE, UI_OPT_BOX_SHAPE + UI_HOME_PART_STORAGE, "Shape", "home-storage-box-shape: ", kTileShapeKeys, UI_TILE_SHAPE_COUNT },
+    { UI_HOME_PART_STORAGE, UI_OPT_BOX_COLS + UI_HOME_PART_STORAGE, "Width", "home-storage-box-width: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)UI_HOME_GRID_COLS, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_STORAGE, UI_OPT_BOX_ROWS + UI_HOME_PART_STORAGE, "Height", "home-storage-box-height: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)HOME_BOX_ROWS_MAX, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_STORAGE, UI_OPT_STORAGE_PLATE, "Background", "home-storage-background: ", kOptNameBg, 3 },
     { UI_HOME_PART_STORAGE, UI_OPT_PLATE_COLOUR + UI_HOME_PART_STORAGE, "Background colour", "home-storage-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_STORAGE, UI_OPT_PLATE_OPACITY + UI_HOME_PART_STORAGE, "Background opacity", "home-storage-background-opacity: ", NULL, 0,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_STORAGE, UI_OPT_PLATE_SHEEN + UI_HOME_PART_STORAGE, "Sheen", "home-storage-sheen: ", kOptOnOff, 2 },
     { UI_HOME_PART_STORAGE, UI_OPT_PLATE_CORNERS + UI_HOME_PART_STORAGE, "Corners", "home-storage-corners: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_STORAGE, UI_OPT_PLATE_PAD + UI_HOME_PART_STORAGE, "Padding", "home-storage-padding: ", NULL, 0,
@@ -2078,10 +2267,16 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_IMAGE, UI_OPT_RING_SIZE, "Ring size", "home-image-ring-size: ", kOptRingSize, 4,
       HOME_OPT_NUMBER, 25.0f, 400.0f, 5.0f, "%", kRingSizeLegacy },
     { UI_HOME_PART_IMAGE, UI_OPT_RING_SPACING, "Ring timing", "home-image-ring-spacing: ", kOptRingSpacing, 2 },
+    { UI_HOME_PART_IMAGE, UI_OPT_BOX_SHAPE + UI_HOME_PART_IMAGE, "Shape", "home-image-box-shape: ", kTileShapeKeys, UI_TILE_SHAPE_COUNT },
+    { UI_HOME_PART_IMAGE, UI_OPT_BOX_COLS + UI_HOME_PART_IMAGE, "Width", "home-image-box-width: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)UI_HOME_GRID_COLS, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_IMAGE, UI_OPT_BOX_ROWS + UI_HOME_PART_IMAGE, "Height", "home-image-box-height: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)HOME_BOX_ROWS_MAX, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_IMAGE, UI_OPT_IMAGE_PLATE, "Background", "home-image-background: ", kOptNameBg, 3 },
     { UI_HOME_PART_IMAGE, UI_OPT_PLATE_COLOUR + UI_HOME_PART_IMAGE, "Background colour", "home-image-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_IMAGE, UI_OPT_PLATE_OPACITY + UI_HOME_PART_IMAGE, "Background opacity", "home-image-background-opacity: ", NULL, 0,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_IMAGE, UI_OPT_PLATE_SHEEN + UI_HOME_PART_IMAGE, "Sheen", "home-image-sheen: ", kOptOnOff, 2 },
     { UI_HOME_PART_IMAGE, UI_OPT_PLATE_CORNERS + UI_HOME_PART_IMAGE, "Corners", "home-image-corners: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_IMAGE, UI_OPT_PLATE_PAD + UI_HOME_PART_IMAGE, "Padding", "home-image-padding: ", NULL, 0,
@@ -2090,10 +2285,16 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_AVATAR, UI_OPT_AVATAR_GREET, "Greeting", "home-avatar-greeting: ", kOptGreeting, 6 },
     { UI_HOME_PART_AVATAR, UI_OPT_AVATAR_SIZE, "Size", "home-avatar-size: ", NULL, 0,
       HOME_OPT_NUMBER, 25.0f, 600.0f, 5.0f, "%" },
+    { UI_HOME_PART_AVATAR, UI_OPT_BOX_SHAPE + UI_HOME_PART_AVATAR, "Shape", "home-avatar-box-shape: ", kTileShapeKeys, UI_TILE_SHAPE_COUNT },
+    { UI_HOME_PART_AVATAR, UI_OPT_BOX_COLS + UI_HOME_PART_AVATAR, "Width", "home-avatar-box-width: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)UI_HOME_GRID_COLS, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_AVATAR, UI_OPT_BOX_ROWS + UI_HOME_PART_AVATAR, "Height", "home-avatar-box-height: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)HOME_BOX_ROWS_MAX, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_AVATAR, UI_OPT_AVATAR_PLATE, "Background", "home-avatar-background: ", kOptNameBg, 3 },
     { UI_HOME_PART_AVATAR, UI_OPT_PLATE_COLOUR + UI_HOME_PART_AVATAR, "Background colour", "home-avatar-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_AVATAR, UI_OPT_PLATE_OPACITY + UI_HOME_PART_AVATAR, "Background opacity", "home-avatar-background-opacity: ", NULL, 0,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_AVATAR, UI_OPT_PLATE_SHEEN + UI_HOME_PART_AVATAR, "Sheen", "home-avatar-sheen: ", kOptOnOff, 2 },
     { UI_HOME_PART_AVATAR, UI_OPT_PLATE_CORNERS + UI_HOME_PART_AVATAR, "Corners", "home-avatar-corners: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_AVATAR, UI_OPT_PLATE_PAD + UI_HOME_PART_AVATAR, "Padding", "home-avatar-padding: ", NULL, 0,
@@ -2103,10 +2304,16 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_PAGEDOTS, UI_OPT_DOTS_SIZE, "Size", "home-page-dots-size: ", NULL, 0,
       HOME_OPT_NUMBER, 25.0f, 300.0f, 5.0f, "%" },
     { UI_HOME_PART_PAGEDOTS, UI_OPT_DOTS_IDLE, "Show with one page", "home-page-dots-one: ", kOptShown, 2 },
+    { UI_HOME_PART_PAGEDOTS, UI_OPT_BOX_SHAPE + UI_HOME_PART_PAGEDOTS, "Shape", "home-page-dots-box-shape: ", kTileShapeKeys, UI_TILE_SHAPE_COUNT },
+    { UI_HOME_PART_PAGEDOTS, UI_OPT_BOX_COLS + UI_HOME_PART_PAGEDOTS, "Width", "home-page-dots-box-width: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)UI_HOME_GRID_COLS, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_PAGEDOTS, UI_OPT_BOX_ROWS + UI_HOME_PART_PAGEDOTS, "Height", "home-page-dots-box-height: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)HOME_BOX_ROWS_MAX, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_PAGEDOTS, UI_OPT_DOTS_PLATE, "Background", "home-page-dots-background: ", kOptNameBg, 3 },
     { UI_HOME_PART_PAGEDOTS, UI_OPT_PLATE_COLOUR + UI_HOME_PART_PAGEDOTS, "Background colour", "home-page-dots-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_PAGEDOTS, UI_OPT_PLATE_OPACITY + UI_HOME_PART_PAGEDOTS, "Background opacity", "home-page-dots-background-opacity: ", NULL, 0,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_PAGEDOTS, UI_OPT_PLATE_SHEEN + UI_HOME_PART_PAGEDOTS, "Sheen", "home-page-dots-sheen: ", kOptOnOff, 2 },
     { UI_HOME_PART_PAGEDOTS, UI_OPT_PLATE_CORNERS + UI_HOME_PART_PAGEDOTS, "Corners", "home-page-dots-corners: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_PAGEDOTS, UI_OPT_PLATE_PAD + UI_HOME_PART_PAGEDOTS, "Padding", "home-page-dots-padding: ", NULL, 0,
@@ -2119,10 +2326,16 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_TEMP, UI_OPT_TEMP_LAYOUT, "Layout", "home-temp-layout: ", kOptProfileLayout, 2 },
     { UI_HOME_PART_TEMP, UI_OPT_TEMP_SIZE, "Size", "home-temp-size: ", kOptImageSize, 3,
       HOME_OPT_NUMBER, 25.0f, 300.0f, 5.0f, "%", kSize80_135 },
+    { UI_HOME_PART_TEMP, UI_OPT_BOX_SHAPE + UI_HOME_PART_TEMP, "Shape", "home-temp-box-shape: ", kTileShapeKeys, UI_TILE_SHAPE_COUNT },
+    { UI_HOME_PART_TEMP, UI_OPT_BOX_COLS + UI_HOME_PART_TEMP, "Width", "home-temp-box-width: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)UI_HOME_GRID_COLS, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_TEMP, UI_OPT_BOX_ROWS + UI_HOME_PART_TEMP, "Height", "home-temp-box-height: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)HOME_BOX_ROWS_MAX, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_TEMP, UI_OPT_TEMP_PLATE, "Background", "home-temp-background: ", kOptNameBg, 3 },
     { UI_HOME_PART_TEMP, UI_OPT_PLATE_COLOUR + UI_HOME_PART_TEMP, "Background colour", "home-temp-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_TEMP, UI_OPT_PLATE_OPACITY + UI_HOME_PART_TEMP, "Background opacity", "home-temp-background-opacity: ", NULL, 0,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_TEMP, UI_OPT_PLATE_SHEEN + UI_HOME_PART_TEMP, "Sheen", "home-temp-sheen: ", kOptOnOff, 2 },
     { UI_HOME_PART_TEMP, UI_OPT_PLATE_CORNERS + UI_HOME_PART_TEMP, "Corners", "home-temp-corners: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_TEMP, UI_OPT_PLATE_PAD + UI_HOME_PART_TEMP, "Padding", "home-temp-padding: ", NULL, 0,
@@ -2134,10 +2347,16 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_DISC, UI_OPT_DISC_PROGRESS, "Install progress", "home-disc-progress: ", kOptShown, 2 },
     { UI_HOME_PART_DISC, UI_OPT_DISC_SIZE, "Size", "home-disc-size: ", kOptImageSize, 3,
       HOME_OPT_NUMBER, 25.0f, 300.0f, 5.0f, "%", kSize80_135 },
+    { UI_HOME_PART_DISC, UI_OPT_BOX_SHAPE + UI_HOME_PART_DISC, "Shape", "home-disc-box-shape: ", kTileShapeKeys, UI_TILE_SHAPE_COUNT },
+    { UI_HOME_PART_DISC, UI_OPT_BOX_COLS + UI_HOME_PART_DISC, "Width", "home-disc-box-width: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)UI_HOME_GRID_COLS, 1.0f, "", NULL, false, "Auto" },
+    { UI_HOME_PART_DISC, UI_OPT_BOX_ROWS + UI_HOME_PART_DISC, "Height", "home-disc-box-height: ", NULL, 0,
+      HOME_OPT_NUMBER, 0.0f, (float)HOME_BOX_ROWS_MAX, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_DISC, UI_OPT_DISC_PLATE, "Background", "home-disc-background: ", kOptNameBg, 3 },
     { UI_HOME_PART_DISC, UI_OPT_PLATE_COLOUR + UI_HOME_PART_DISC, "Background colour", "home-disc-background-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_DISC, UI_OPT_PLATE_OPACITY + UI_HOME_PART_DISC, "Background opacity", "home-disc-background-opacity: ", NULL, 0,
       HOME_OPT_NUMBER, 0.0f, 100.0f, 5.0f, "%" },
+    { UI_HOME_PART_DISC, UI_OPT_PLATE_SHEEN + UI_HOME_PART_DISC, "Sheen", "home-disc-sheen: ", kOptOnOff, 2 },
     { UI_HOME_PART_DISC, UI_OPT_PLATE_CORNERS + UI_HOME_PART_DISC, "Corners", "home-disc-corners: ", NULL, 0,
       HOME_OPT_NUMBER, -1.0f, 30.0f, 1.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_DISC, UI_OPT_PLATE_PAD + UI_HOME_PART_DISC, "Padding", "home-disc-padding: ", NULL, 0,
@@ -2151,6 +2370,16 @@ static const HomeOptionDef kHomeOptions[] = {
 // when the name is shown.
 static bool HomeOptionApplies(int opt, const int *o)
 {
+    // A widget's Size: while it has no box - with one, the box is its size.
+    {
+        static const int kSizeOpts[UI_HOME_KINDS] = {
+            UI_OPT_PROFILE_SIZE, UI_OPT_PAGES_SIZE, UI_OPT_CLOCK_SIZE,    UI_OPT_HINTS_SIZE,   UI_OPT_NAME_SIZE,
+            UI_OPT_TEMP_SIZE,    UI_OPT_DISC_SIZE,  UI_OPT_DOWNLOAD_SIZE, UI_OPT_STORAGE_SIZE, UI_OPT_IMAGE_SIZE,
+            UI_OPT_DOTS_SIZE,    UI_OPT_AVATAR_SIZE };
+        for (int kind = 0; kind < UI_HOME_KINDS; ++kind)
+            if (opt == kSizeOpts[kind] && o[UI_OPT_BOX_COLS + kind] > 0 && o[UI_OPT_BOX_ROWS + kind] > 0)
+                return false;
+    }
     switch (opt)
     {
     case UI_OPT_RING_DURATION:
@@ -2175,33 +2404,94 @@ static bool HomeOptionApplies(int opt, const int *o)
     default:
         break;
     }
-    // A widget's background colour, opacity, corners and padding: with a
-    // background.
-    if (opt >= UI_OPT_PLATE_COLOUR && opt < UI_OPT_TEXT_COLOUR)
+    // A widget's box's Shape: once it has a width, for setting its height.
+    if (opt >= UI_OPT_BOX_SHAPE && opt < UI_OPT_BOX_SHAPE + UI_HOME_KINDS)
+        return o[UI_OPT_BOX_COLS + (opt - UI_OPT_BOX_SHAPE)] > 0;
+    // A widget's background colour, opacity, sheen, corners and padding:
+    // with a background.
+    if ((opt >= UI_OPT_PLATE_COLOUR && opt < UI_OPT_TEXT_COLOUR) ||
+        (opt >= UI_OPT_PLATE_SHEEN && opt < UI_OPT_PLATE_SHEEN + UI_HOME_KINDS))
     {
         static const int kStyle[UI_HOME_KINDS] = {
             UI_OPT_PROFILE_PLATE, UI_OPT_PAGES_PLATE, UI_OPT_CLOCK_PLATE,    UI_OPT_HINTS_PLATE,   UI_OPT_NAME_BG,
             UI_OPT_TEMP_PLATE,    UI_OPT_DISC_PLATE,  UI_OPT_DOWNLOAD_PLATE, UI_OPT_STORAGE_PLATE, UI_OPT_IMAGE_PLATE,
             UI_OPT_DOTS_PLATE,    UI_OPT_AVATAR_PLATE };
-        return o[kStyle[(opt - UI_OPT_PLATE_COLOUR) % UI_HOME_KINDS]] != 0;
+        const int kind = (opt >= UI_OPT_PLATE_SHEEN ? opt - UI_OPT_PLATE_SHEEN : opt - UI_OPT_PLATE_COLOUR) % UI_HOME_KINDS;
+        return o[kStyle[kind]] != 0;
     }
     return true;
 }
 
 // The options Edit Home shows for a widget, as indexes into kHomeOptions:
 // those that apply now.
-static int HomeOptionsFor(int part, int *list)
+// Which group of a widget's panel an option is in, every widget's the same:
+// Options (0: what's on it, anything else), Size (1: Size, its box, its
+// padding) or Colours (2: its background and colours) - times 16, plus its
+// place in the group, so Size always leads its group and the background its.
+static int HomeOptionGroup(const HomeOptionDef &def)
+{
+    static const char *const kSize[] = { "Size", "Name size", "Text width", "Shape", "Width", "Height", "Padding" };
+    static const char *const kColours[] = { "Background", "Background colour", "Background opacity", "Sheen",
+                                            "Corners" };
+    static const char *const kColoursToo[] = { "Text colour", "Colour", "Colour by heat", "Colour by fullness",
+                                               "Opacity" };
+    for (int i = 0; i < (int)ARRAYSIZE(kSize); ++i)
+        if (strcmp(def.label, kSize[i]) == 0)
+            return 16 + (i <= 1 ? 0 : i); // Size and Name size both first
+    for (int i = 0; i < (int)ARRAYSIZE(kColours); ++i)
+        if (strcmp(def.label, kColours[i]) == 0)
+            return 32 + i;
+    for (int i = 0; i < (int)ARRAYSIZE(kColoursToo); ++i)
+        if (strcmp(def.label, kColoursToo[i]) == 0)
+            return 32 + (int)ARRAYSIZE(kColours);
+    return 0;
+}
+static const char *const kHomeOptionGroups[] = { "Options", "Size", "Colours" };
+
+// A widget's options shown, as kHomeOptions entries, in its panel's order: by
+// group, then as the table has them. extraAt, if given, is where the rows
+// that aren't options go among them (the Image's picture first, the Pages
+// buttons' icons after the rest of Options).
+static int HomeOptionsFor(int part, int *list, int *extraAt = NULL)
 {
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
     int n = 0;
+    if (extraAt != NULL)
+        *extraAt = 0;
     if (part < 0 || part >= UI_HOME_PART_COUNT)
         return 0;
     const int *o = lay.opt[UI_HOME_PART_COPY(part)];
     for (int i = 0; i < HOME_OPTION_COUNT; ++i)
         if (kHomeOptions[i].part == UI_HOME_PART_KIND(part) && HomeOptionApplies(kHomeOptions[i].opt, o))
-            list[n++] = i;
+        {
+            // Into its place: after everything of its group or before.
+            const int g = HomeOptionGroup(kHomeOptions[i]);
+            int at = n;
+            while (at > 0 && HomeOptionGroup(kHomeOptions[list[at - 1]]) > g)
+                --at;
+            for (int k = n; k > at; --k)
+                list[k] = list[k - 1];
+            list[at] = i;
+            ++n;
+        }
+    if (extraAt != NULL && UI_HOME_PART_KIND(part) != UI_HOME_PART_IMAGE)
+        while (*extraAt < n && HomeOptionGroup(kHomeOptions[list[*extraAt]]) == 0)
+            ++*extraAt;
     return n;
+}
+
+// A widget panel's row as one of its options (a kHomeOptions entry), or -1:
+// its options are rows 0 to n, with extra other rows put in at at.
+static int WidgetRowOption(int row, const int *list, int n, int at, int extra)
+{
+    if (row < 0)
+        return -1;
+    if (row < at)
+        return list[row];
+    if (row < at + extra)
+        return -1;
+    return row - extra < n ? list[row - extra] : -1;
 }
 
 // A choice as settings.txt has it: "Icons and names" is "icons-and-names".
@@ -2449,6 +2739,18 @@ static void ApplyHomeLayout()
         }
         ReadCarouselChoice("home-gradient-motion: ", kGradientMotionKeys, UI_GRADIENT_MOTION_COUNT, &lay.gradMotion);
         ReadCarouselNumber("home-gradient-speed: ", &lay.gradSpeed);
+        ReadCarouselChoice("home-animated: ", kAnimStyleKeys, UI_ANIM_STYLE_COUNT, &lay.animStyle);
+        for (int i = 0; i < 2; ++i)
+        {
+            char text[32];
+            float hsv[3];
+            GetSettingsShort(kAnimColourKeys[i], text, sizeof(text));
+            if (sscanf(text, "%f,%f,%f", &hsv[0], &hsv[1], &hsv[2]) == 3)
+                memcpy(lay.animColor[i], hsv, sizeof(hsv));
+        }
+        ReadCarouselNumber("home-animated-speed: ", &lay.animSpeed);
+        ReadCarouselNumber("home-animated-size: ", &lay.animSize);
+        ReadCarouselNumber("home-animated-glow: ", &lay.animGlow);
         {
             char text[32];
             float hsv[3];
@@ -2501,6 +2803,19 @@ static void ApplyHomeLayout()
                 ParseColourValue(text, &lay.particleColor); // "white" and "accent" from before read as they were
         }
         ReadCarouselNumber("home-particles-speed: ", &lay.particleSpeed);
+        fx = -1;
+        ReadCarouselChoice("home-fx-scanlines: ", onOff, 2, &fx);
+        if (fx >= 0)
+            lay.fxScanlines = fx == 1;
+        ReadCarouselNumber("home-scanlines-strength: ", &lay.scanStrength);
+        for (int i = 0; i < SCREEN_FX_COUNT; ++i)
+        {
+            fx = -1;
+            ReadCarouselChoice(kScreenFx[i].key, onOff, 2, &fx);
+            if (fx >= 0)
+                lay.*kScreenFx[i].on = fx == 1;
+            ReadCarouselNumber(kScreenFx[i].numberKey, &(lay.*kScreenFx[i].number));
+        }
     }
     for (int c = 0; c < UI_HOME_COPIES; ++c)
         for (int i = 0; i < HOME_OPTION_COUNT; ++i)
@@ -2545,6 +2860,15 @@ static void ApplyHomeLayout()
         char key[32];
         HomePageNameKey(p, key, sizeof(key));
         GetSettingsShort(key, lay.pageNames[p], sizeof(lay.pageNames[p]));
+        lay.pageDim[p] = -1.0f;
+        if (p > 0)
+        {
+            char text[16];
+            HomePageDimKey(p, key, sizeof(key));
+            GetSettingsShort(key, text, sizeof(text));
+            if (text[0] != '\0')
+                lay.pageDim[p] = (float)atof(text);
+        }
     }
     FitPageGrid(lay);
     UiResolveArtChoices(&lay);
@@ -2596,7 +2920,7 @@ static bool SaveCustomColors()
 }
 
 // What's behind Home, as UI_HOME_BG_*. The game's wallpaper unless set.
-static const char *const kHomeBackgroundNames[UI_HOME_BG_COUNT] = { "game", "solid", "gradient", "custom" };
+static const char *const kHomeBackgroundNames[UI_HOME_BG_COUNT] = { "game", "solid", "gradient", "animated", "custom" };
 
 // The built-in themes' looks behind Home - a background and an effect,
 // all of them settings anyone's theme can have. Written with "theme:" when
@@ -3240,6 +3564,36 @@ static bool GamePageSidebarOn()
     return g_gamePageSidebar != 0;
 }
 
+// What B does on Home (issue #59): the Exit menu, as it always has; the
+// System panel, with Back carrying the Exit menu instead (the two swap);
+// or nothing at all - for a console Omni360 starts as the dashboard, where
+// leaving is the last thing wanted by accident. Asked every frame (the
+// hints), so read once and kept, like the sidebar above.
+enum HomeBAction
+{
+    HOME_B_EXIT,
+    HOME_B_SYSTEM,
+    HOME_B_OFF,
+    HOME_B_COUNT
+};
+
+static const char *const kHomeBKeys[HOME_B_COUNT] = { "exit", "system", "off" };
+static int g_homeBAction = -1; // -1 not read yet
+
+static int HomeBOpens()
+{
+    if (g_homeBAction < 0)
+    {
+        char value[16];
+        GetSettingsPath(HOME_B_KEY, "exit", value, sizeof(value));
+        g_homeBAction = HOME_B_EXIT;
+        for (int i = 0; i < HOME_B_COUNT; ++i)
+            if (_stricmp(value, kHomeBKeys[i]) == 0)
+                g_homeBAction = i;
+    }
+    return g_homeBAction;
+}
+
 // Whether the FTP server runs. Off unless turned on: it opens the drives to
 // the network, which is something to ask for.
 static bool FtpSetting()
@@ -3283,6 +3637,17 @@ static bool SignInAsks()
     char value[32];
     GetSettingsPath(SIGN_IN_KEY, "off", value, sizeof(value));
     return _stricmp(value, "ask") == 0;
+}
+
+// Whether the online sign-in is shown at start, after the local one - for
+// Insignia or a stealth server, which stand in for Xbox Live on the console
+// (issue #29). Off unless turned on: a local sign-in is what most consoles
+// want, and liveblock users must never be offered a way onto Live by accident.
+static bool SignInToLiveSetting()
+{
+    char value[32];
+    GetSettingsPath(LIVE_SIGN_IN_KEY, "off", value, sizeof(value));
+    return _stricmp(value, "yes") == 0;
 }
 
 // Writes one key into settings.txt - replacing its existing line, or adding
@@ -5799,15 +6164,17 @@ static bool g_coverPrefetchFits = true;
 // by its own name's cover - the Store's for it.
 static void AssignEntryCovers(const Library &lib)
 {
+    ClearArtFallbacks();
     for (int i = 0; i < lib.count; ++i)
     {
         InstalledGame &game = lib.games[i];
         game.coverKey = 0;
+        game.artKey = 0;
         // Without a title ID, always its own: key 0 was every such game's,
         // so one's cover was all of theirs (issue #77). GameArtKey too.
         if (game.titleId == 0)
         {
-            game.coverKey = EntryCoverKey(game.packagePath);
+            game.coverKey = game.artKey = EntryCoverKey(game.packagePath);
             continue;
         }
         if (IsIndieGameKey(game.titleId))
@@ -5816,6 +6183,13 @@ static void AssignEntryCovers(const Library &lib)
         for (int j = 0; j < lib.count && !shared; ++j)
             shared = j != i && lib.games[j].titleId == game.titleId;
         const unsigned long key = EntryCoverKey(game.packagePath);
+        // Sharing it: its wallpaper and logo by its own key too, its title's
+        // until you give it its own (#77).
+        if (shared)
+        {
+            game.artKey = key;
+            SetArtFallback(key, game.titleId);
+        }
         if (shared && HasCustomCover(key))
             game.coverKey = key;
         else if (!HasCustomCover(game.titleId))
@@ -6377,6 +6751,7 @@ enum SettingsRow
     SETTINGS_ROW_SOUNDS,       // the interface's sounds, on or off
     SETTINGS_ROW_STARTUP_ANIMATION, // the mark while starting, on or off (issue #55)
     SETTINGS_ROW_GAME_PAGE_SIDEBAR, // Games' sidebar beside a game's page, on or off (issue #76)
+    SETTINGS_ROW_HOME_B,        // what B opens on Home: left and right (issue #59)
     SETTINGS_ROW_CASE_BANNER,  // the banner across 3D cases, on or off
     SETTINGS_ROW_SPEED_TEST,   // where a download's speed goes - SpeedTest.h
     SETTINGS_ROW_EJECT,        // opening the tray after a disc install, on or off
@@ -6400,6 +6775,7 @@ enum SettingsRow
     SETTINGS_ROW_CLOCK_SYNC_NOW, // set the clock from the internet now
     SETTINGS_ROW_CLOCK_SYNC,   // ...and at start, on or off
     SETTINGS_ROW_SIGN_IN,      // the profile signed in at start: A picks it
+    SETTINGS_ROW_SIGN_IN_LIVE, // show the online sign-in at start, on or off (issue #29)
     SETTINGS_ROW_FTP,          // the FTP server, on or off
     SETTINGS_ROW_MANAGE_STORAGE, // the Storage page
     SETTINGS_ROW_EDIT_HOME,    // goes to Home and edits it
@@ -7408,6 +7784,18 @@ static void StepTextSize(int step)
     dprintf("Text size set to %s\n", kTextSizeNames[size]);
 }
 
+// Left and right on B on Home's row: the next choice, saved and held at once.
+static void StepHomeBOpens(int step)
+{
+    const int now = HomeBOpens() + step;
+    if (now < 0 || now >= HOME_B_COUNT)
+        return;
+    g_homeBAction = now; // holds until Omni360 closes even if it can't be saved
+    if (!SetSettingsValue(HOME_B_KEY, kHomeBKeys[now]))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+    dprintf("B on Home set to %s\n", kHomeBKeys[now]);
+}
+
 // Left and right on the tile style's row: the next style, saved and shown at
 // once.
 static void StepTileStyle(int step)
@@ -7448,27 +7836,31 @@ enum TunerSection
 enum TunerRow
 {
     TUNER_SECTION,
-    // This carousel's own: which games, and where
+    // In the order the panel lists them, as a widget's: which games, how
+    // it's browsed, then how it looks, then adding and taking away.
+    // Games shown
     TUNER_SHOW,
     TUNER_ORDER,
     TUNER_LIMIT,      // all of them, or only the first 1-10
-    TUNER_PAGE_ANOTHER, // Add another: one more on this page, in a place of its own
-    TUNER_PAGE_REMOVE, // Remove: this carousel off its page
-    // Shared between carousels from here. Games
-    TUNER_VIEW,       // what Home's row shows
+    // Browsing
+    TUNER_ENDS,
+    TUNER_ATTRACT,
+    // Style: a preset to start from, and what the games are drawn as
+    TUNER_PRESET,     // Presets: A picks one
+    TUNER_VIEW,       // Home's old Shows: not shown, Show's Games and apps now
     TUNER_ART,        // the box cover, or the game's wallpaper
     TUNER_BANNER,     // the cover's banner: hidden, left or top
     TUNER_SPINE,      // a 3D case or a flat cover
-    TUNER_PRESET,     // Presets: A picks one
     // Position
     TUNER_DIRECTION,  // a row across, or a column down
     TUNER_FOCUS,
     TUNER_PLACE,
-    TUNER_SIZE,
-    TUNER_FOCUS_SIZE,
     TUNER_ALIGN,
     TUNER_FOCUS_GAP,
     TUNER_PEEK,
+    // Size
+    TUNER_SIZE,
+    TUNER_FOCUS_SIZE,
     // Shape
     TUNER_ROTATION,
     TUNER_FOCUS_TURN,       // the focused game's own turn
@@ -7492,9 +7884,9 @@ enum TunerRow
     TUNER_SCROLL,
     TUNER_BOUNCE,
     TUNER_MOVING,     // the row slides, or the focus moves along it
-    // Browsing
-    TUNER_ENDS,
-    TUNER_ATTRACT,
+    // This carousel
+    TUNER_PAGE_ANOTHER, // Add another: one more on this page, in a place of its own
+    TUNER_PAGE_REMOVE, // Remove: this carousel off its page
     TUNER_SAVE,
     TUNER_ROW_COUNT
 };
@@ -7579,6 +7971,7 @@ enum ColourTargetKind
     COLOUR_TARGET_FLOOR,
     COLOUR_TARGET_SOLID,         // the Solid colour background
     COLOUR_TARGET_GRADIENT,      // the gradient's colour index
+    COLOUR_TARGET_ANIMATED,      // the Animated background's: 0 what moves, 1 what it's over
     COLOUR_TARGET_BUTTON_ONE,    // the buttons' One colour
     COLOUR_TARGET_BUTTON_OWN,    // button index's, with A colour each
     COLOUR_TARGET_BUTTON_BORDER,
@@ -7638,13 +8031,12 @@ static void PublishTuner()
 static void FillCarouselRows(UiTunerRow *rows)
 {
     UiCarouselLook l;
-    UiGetCarouselLook(&l);
+    GetCarouselLook(&l);
     TunerText(rows[TUNER_SECTION], "Section", kTunerSections[g_tunerSection]);
     static const StringId kViewNames[HOME_VIEW_COUNT] = { STR_HOME_VIEW_GAMES, STR_HOME_VIEW_ALL };
     TunerText(rows[TUNER_VIEW], "Shows", Tr(kViewNames[g_homeView]));
-    rows[TUNER_VIEW].section = "Games";
-    rows[TUNER_VIEW].group = "Shared between carousels";
-    rows[TUNER_VIEW].help = "Your games, or your games and then your apps. Browsing below picks which and how many.";
+    rows[TUNER_VIEW].help = "Your games, or your games and then your apps, in every carousel. Games shown, above, "
+                            "picks which and how many.";
     TunerText(rows[TUNER_ART], "Art", kTunerArt[l.art]);
     rows[TUNER_ART].help = "The games' box covers, or their wallpapers with their logos on cards.";
     TunerText(rows[TUNER_BANNER], "Banner", l.art == 1 ? "-" : kTunerBanner[l.banner]);
@@ -7653,6 +8045,8 @@ static void FillCarouselRows(UiTunerRow *rows)
     rows[TUNER_SPINE].help = "Show each cover as a 3D game case, the game's name down its spine - or off, a flat "
                              "cover.";
     TunerText(rows[TUNER_PRESET], "Presets", kTunerPresets[g_presetPick >= 0 ? g_presetPick : g_tunerPreset]);
+    rows[TUNER_PRESET].section = "Style";
+    rows[TUNER_PRESET].opens = true; // A puts the preset picked on: a small A says so
     rows[TUNER_PRESET].help = g_presetPick >= 0 && g_presetPick != g_tunerPreset
                                   ? "Press A to use this preset. It replaces the settings below."
                                   : "Start again from a ready-made carousel: pick one, then press A.";
@@ -7668,6 +8062,7 @@ static void FillCarouselRows(UiTunerRow *rows)
     TunerNumber(rows[TUNER_PLACE], "Vertical position", l.place, "%", 0.0f, 100.0f);
     rows[TUNER_PLACE].help = "Where the carousel sits in the room it has: 0% the top, 100% the bottom.";
     TunerNumber(rows[TUNER_SIZE], "Size", l.size, "%", 2.0f, 100.0f);
+    rows[TUNER_SIZE].section = "Size";
     rows[TUNER_SIZE].help = "How tall each game is, as a share of the screen's height.";
     TunerNumber(rows[TUNER_FOCUS_SIZE], "Focus size", l.focusSize, "%", 25.0f, 400.0f);
     rows[TUNER_FOCUS_SIZE].help = "How much bigger the focused game is than the rest.";
@@ -7742,8 +8137,7 @@ static void FillCarouselRows(UiTunerRow *rows)
     rows[TUNER_ENDS].section = "Browsing";
     rows[TUNER_ENDS].help = "Round from the last game to the first, or stop at either end.";
     TunerText(rows[TUNER_SHOW], "Show", kCarouselShowNames[g_carouselShow]);
-    rows[TUNER_SHOW].help = "Every game, only one kind, or your favourites. Apps join only with everything.";
-    rows[TUNER_SHOW].group = "This carousel";
+    rows[TUNER_SHOW].help = "All your games, your games and then your apps, only one kind, or your favourites.";
     rows[TUNER_SHOW].section = "Games shown";
     TunerText(rows[TUNER_ORDER], "Order", kCarouselOrderNames[g_carouselOrder]);
     rows[TUNER_ORDER].help = "A to Z, the games you played last first, or the ones added last first. LT and RT "
@@ -7755,8 +8149,9 @@ static void FillCarouselRows(UiTunerRow *rows)
     rows[TUNER_LIMIT].help = "All of them, or only the first few in this order - with Played lately, your last 6 "
                              "games, say.";
     TunerButton(rows[TUNER_PAGE_ANOTHER], "Add another", "");
-    rows[TUNER_PAGE_ANOTHER].help = "Another carousel on this page, below this one, with its Show, Order and Limit. "
-                                    "Up to three a page.";
+    rows[TUNER_PAGE_ANOTHER].section = "This carousel";
+    rows[TUNER_PAGE_ANOTHER].help = "Another carousel on this page, below this one, looking as this one does to "
+                                    "start with. Up to three a page.";
     TunerButton(rows[TUNER_PAGE_REMOVE], "Remove", "");
     rows[TUNER_PAGE_REMOVE].help = "Take this carousel off Home. Add a widget, on Screen, puts one back.";
     TunerToggle(rows[TUNER_ATTRACT], "Glide when idle", g_carouselAttract);
@@ -7790,76 +8185,102 @@ static void StepNumber(float *value, float step)
 
 // Writes the look and the layout to settings.txt: the style the carousel
 // started from and each number over it, and where each part of Home goes.
-static void SaveTuner()
+// A carousel's look as its settings.txt lines: keys as page 1's first's
+// has them (LookKey makes another's), values as words or whole numbers.
+#define CAROUSEL_LOOK_LINES 32
+static int CarouselLookLines(const UiCarouselLook &l, const char **keys, char (*values)[32])
 {
-    UiCarouselLook l;
-    UiGetCarouselLook(&l);
     static const char *const at[] = { "left", "centre", "right" };
     static const char *const name[] = { "tile", "above", "below", "hidden" };
+    static const char *const titles[] = { "hidden", "shown", "with-count" };
+    static const char *const styles[] = { "ring", "glow", "ring-and-glow", "none" };
+    static const char *const speeds[] = { "slow", "normal", "fast", "instant" };
+    static const char *const arts[] = { "cover", "wallpaper" };
+    static const char *const banners[] = { "hidden", "left", "top" };
+    int n = 0;
+    struct Add
+    {
+        static void Word(const char **keys, char (*values)[32], int &n, const char *key, const char *word)
+        {
+            keys[n] = key;
+            _snprintf(values[n], 32, "%s", word);
+            values[n][31] = '\0';
+            ++n;
+        }
+        static void Number(const char **keys, char (*values)[32], int &n, const char *key, float v)
+        {
+            char text[16];
+            _snprintf(text, sizeof(text), "%d", (int)floorf(v + 0.5f));
+            text[sizeof(text) - 1] = '\0';
+            Word(keys, values, n, key, text);
+        }
+    };
+    Add::Word(keys, values, n, "carousel-direction: ", l.direction == 1 ? "down" : "across");
+    Add::Word(keys, values, n, "carousel-focus: ", at[l.focusAt]);
+    Add::Number(keys, values, n, "carousel-place: ", l.place);
+    Add::Number(keys, values, n, "carousel-align: ", l.align);
+    Add::Number(keys, values, n, "carousel-size: ", l.size);
+    Add::Number(keys, values, n, "carousel-focus-size: ", l.focusSize);
+    Add::Number(keys, values, n, "carousel-focus-gap: ", l.focusGap);
+    Add::Number(keys, values, n, "carousel-rotation: ", l.rotation);
+    Add::Number(keys, values, n, "carousel-focus-rotation: ", l.focusTurn);
+    Add::Number(keys, values, n, "carousel-focus-rotation-delay: ", l.focusTurnDelay);
+    Add::Number(keys, values, n, "carousel-depth: ", l.depth);
+    Add::Number(keys, values, n, "carousel-spacing: ", l.spacing);
+    Add::Number(keys, values, n, "carousel-perspective: ", l.perspective);
+    Add::Number(keys, values, n, "carousel-fade: ", l.fade);
+    Add::Number(keys, values, n, "carousel-reflection: ", l.reflection);
+    Add::Number(keys, values, n, "carousel-bounce: ", l.bounce);
+    Add::Number(keys, values, n, "carousel-corners: ", l.corners);
+    Add::Word(keys, values, n, "carousel-peek: ", l.peek ? "on" : "off");
+    Add::Word(keys, values, n, "carousel-name: ", name[l.name]);
+    Add::Word(keys, values, n, "carousel-count: ", l.count ? "on" : "off");
+    Add::Word(keys, values, n, "carousel-title: ", titles[l.title < 0 || l.title > 2 ? 0 : l.title]);
+    Add::Number(keys, values, n, "carousel-title-size: ", l.titleSize > 0.0f ? l.titleSize : 100.0f);
+    Add::Word(keys, values, n, "carousel-focus-style: ", styles[l.focusStyle]);
+    char colour[32];
+    FormatColourValue(l.focusColor, colour, sizeof(colour));
+    Add::Word(keys, values, n, "carousel-focus-colour: ", colour);
+    Add::Word(keys, values, n, "carousel-scroll: ", speeds[l.scroll]);
+    FormatColourValue(l.textColor, colour, sizeof(colour));
+    Add::Word(keys, values, n, "carousel-text-colour: ", colour);
+    Add::Word(keys, values, n, "carousel-moving: ", kCarouselMovingKeys[l.moving == 1 ? 1 : 0]);
+    Add::Word(keys, values, n, "carousel-art: ", arts[l.art]);
+    Add::Word(keys, values, n, "carousel-banner: ", banners[l.banner]);
+    Add::Word(keys, values, n, "carousel-spine: ", l.spine ? "on" : "off");
+    return n;
+}
+
+static void SaveTuner()
+{
+    // Page 1's first carousel's look is the carousel-* lines; every other
+    // carousel's is only where it's not as that one.
+    SyncCarouselPage(-1);
+    const UiCarouselLook &l = g_pageCarousels[0].look;
+    const char *keys[CAROUSEL_LOOK_LINES];
+    static char values[CAROUSEL_LOOK_LINES][32], theirs[CAROUSEL_LOOK_LINES][32];
+    const int lines = CarouselLookLines(l, keys, values);
     char text[16];
     bool ok = SetSettingsValue(CAROUSEL_STYLE_KEY,
                                g_tunerPreset == UI_CAROUSEL_DEFAULT ? "" : kCarouselStyleNames[g_tunerPreset]);
-    ok = SetSettingsValue("carousel-direction: ", l.direction == 1 ? "down" : "across") && ok;
-    ok = SetSettingsValue("carousel-focus: ", at[l.focusAt]) && ok;
-    struct { const char *key; float value; } numbers[] = {
-        { "carousel-place: ", l.place },
-        { "carousel-align: ", l.align },
-        { "carousel-size: ", l.size },
-        { "carousel-focus-size: ", l.focusSize },
-        { "carousel-focus-gap: ", l.focusGap },
-        { "carousel-rotation: ", l.rotation },
-        { "carousel-focus-rotation: ", l.focusTurn },
-        { "carousel-focus-rotation-delay: ", l.focusTurnDelay },
-        { "carousel-depth: ", l.depth },
-        { "carousel-spacing: ", l.spacing },
-        { "carousel-perspective: ", l.perspective },
-        { "carousel-fade: ", l.fade },
-        { "carousel-reflection: ", l.reflection },
-        { "carousel-bounce: ", l.bounce },
-        { "carousel-corners: ", l.corners },
-    };
-    for (int i = 0; i < (int)(sizeof(numbers) / sizeof(numbers[0])); ++i)
+    for (int i = 0; i < lines; ++i)
+        ok = SetSettingsValue(keys[i], values[i]) && ok;
     {
-        _snprintf(text, sizeof(text), "%d", (int)floorf(numbers[i].value + 0.5f));
-        text[sizeof(text) - 1] = '\0';
-        ok = SetSettingsValue(numbers[i].key, text) && ok;
-    }
-    ok = SetSettingsValue("carousel-peek: ", l.peek ? "on" : "off") && ok;
-    ok = SetSettingsValue("carousel-name: ", name[l.name]) && ok;
-    ok = SetSettingsValue("carousel-count: ", l.count ? "on" : "off") && ok;
-    {
-        static const char *const titles[] = { "hidden", "shown", "with-count" };
-        ok = SetSettingsValue("carousel-title: ", titles[l.title < 0 || l.title > 2 ? 0 : l.title]) && ok;
-        char text[16];
-        _snprintf(text, sizeof(text), "%d", (int)(l.titleSize > 0.0f ? l.titleSize : 100.0f));
-        text[sizeof(text) - 1] = 0;
-        ok = SetSettingsValue("carousel-title-size: ", text) && ok;
-    }
-    {
-        static const char *const styles[] = { "ring", "glow", "ring-and-glow", "none" };
-        static const char *const speeds[] = { "slow", "normal", "fast", "instant" };
-        ok = SetSettingsValue("carousel-focus-style: ", styles[l.focusStyle]) && ok;
-        char focusColour[32];
-        FormatColourValue(l.focusColor, focusColour, sizeof(focusColour));
-        ok = SetSettingsValue("carousel-focus-colour: ", focusColour) && ok;
-        ok = SetSettingsValue("carousel-scroll: ", speeds[l.scroll]) && ok;
-        char textColour[32];
-        FormatColourValue(l.textColor, textColour, sizeof(textColour));
-        ok = SetSettingsValue("carousel-text-colour: ", textColour) && ok;
-        ok = SetSettingsValue("carousel-moving: ", kCarouselMovingKeys[l.moving == 1 ? 1 : 0]) && ok;
-        ok = SetSettingsValue("carousel-ends: ", kCarouselEndsKeys[g_carouselEnds]) && ok;
-        SyncCarouselPage(-1);
         const PageCarousel &first = g_pageCarousels[0];
+        ok = SetSettingsValue("carousel-ends: ", kCarouselEndsKeys[first.ends == 1 ? 1 : 0]) && ok;
         ok = SetSettingsValue("carousel-show: ", kCarouselShowKeys[first.show]) && ok;
         ok = SetSettingsValue("carousel-order: ", kCarouselOrderKeys[first.order]) && ok;
         char limit[8] = "all";
         if (first.limit > 0)
             _snprintf(limit, sizeof(limit), "%d", first.limit);
         ok = SetSettingsValue("carousel-limit: ", limit) && ok;
+        ok = SetSettingsValue("carousel-attract: ", first.attract ? "on" : "off") && ok;
+        ok = SetSettingsValue(HOME_VIEW_KEY, kHomeViewNames[HOME_VIEW_GAMES]) && ok; // apps are Show's now
+        g_homeView = HOME_VIEW_GAMES;
         for (int p = 1; p < UI_HOME_CAROUSEL_SLOTS; ++p)
         {
             const PageCarousel &c = g_pageCarousels[p];
-            char key[32], line[96] = "";
+            char key[32], line[128] = "";
             CarouselSlotKey(p, key, sizeof(key));
             if (c.on)
             {
@@ -7876,18 +8297,42 @@ static void SaveTuner()
                     _snprintf(line + at, sizeof(line) - at, " row=%d col=%d", c.row, c.col);
                     line[sizeof(line) - 1] = '\0';
                 }
+                if (c.ends != first.ends || c.attract != first.attract)
+                {
+                    const size_t at = strlen(line);
+                    _snprintf(line + at, sizeof(line) - at, " ends=%s attract=%s",
+                              kCarouselEndsKeys[c.ends == 1 ? 1 : 0], c.attract ? "on" : "off");
+                    line[sizeof(line) - 1] = '\0';
+                }
             }
-            char was[96];
+            char was[128];
             GetSettingsShort(key, was, sizeof(was));
             if (c.on || was[0] != '\0') // none: only a line there before is cleared
                 ok = SetSettingsValue(key, line) && ok;
+            if (!c.on && was[0] == '\0')
+                continue; // never on: no look lines to clear
+            // Its look, where it's not as the first's; any line from before
+            // that's now as the first's, or for a carousel gone, cleared.
+            char prefix[40];
+            CarouselLookPrefix(p, prefix, sizeof(prefix));
+            const char *theirKeys[CAROUSEL_LOOK_LINES];
+            CarouselLookLines(c.look, theirKeys, theirs);
+            g_lookPrefix = prefix;
+            for (int i = 0; i < lines; ++i)
+            {
+                const char *own = LookKey(keys[i]);
+                if (c.on && strcmp(theirs[i], values[i]) != 0)
+                {
+                    char now[32];
+                    GetSettingsShort(own, now, sizeof(now));
+                    if (strcmp(now, theirs[i]) != 0)
+                        ok = SetSettingsValue(own, theirs[i]) && ok;
+                }
+                else if (SettingsHasKey(own))
+                    ok = SetSettingsValue(own, "") && ok;
+            }
+            g_lookPrefix = NULL;
         }
-        ok = SetSettingsValue("carousel-attract: ", g_carouselAttract ? "on" : "off") && ok;
-        static const char *const arts[] = { "cover", "wallpaper" };
-        static const char *const banners[] = { "hidden", "left", "top" };
-        ok = SetSettingsValue("carousel-art: ", arts[l.art]) && ok;
-        ok = SetSettingsValue("carousel-banner: ", banners[l.banner]) && ok;
-        ok = SetSettingsValue("carousel-spine: ", l.spine ? "on" : "off") && ok;
     }
 
     UiHomeLayout lay;
@@ -7991,6 +8436,28 @@ static void SaveTuner()
         _snprintf(number, sizeof(number), "%d", (int)floorf(lay.gradSpeed + 0.5f));
         number[sizeof(number) - 1] = '\0';
         ok = SetSettingsValue("home-gradient-speed: ", number) && ok;
+        ok = SetSettingsValue("home-animated: ", kAnimStyleKeys[lay.animStyle]) && ok;
+        for (int i = 0; i < 2; ++i)
+        {
+            char hsv[32];
+            _snprintf(hsv, sizeof(hsv), "%d,%d,%d", (int)(lay.animColor[i][0] + 0.5f), (int)(lay.animColor[i][1] + 0.5f),
+                      (int)(lay.animColor[i][2] + 0.5f));
+            hsv[sizeof(hsv) - 1] = '\0';
+            ok = SetSettingsValue(kAnimColourKeys[i], hsv) && ok;
+        }
+        {
+            const struct { const char *key; float value; } kNumbers[] = {
+                { "home-animated-speed: ", lay.animSpeed },
+                { "home-animated-size: ", lay.animSize },
+                { "home-animated-glow: ", lay.animGlow },
+            };
+            for (int i = 0; i < 3; ++i)
+            {
+                _snprintf(number, sizeof(number), "%d", (int)floorf(kNumbers[i].value + 0.5f));
+                number[sizeof(number) - 1] = '\0';
+                ok = SetSettingsValue(kNumbers[i].key, number) && ok;
+            }
+        }
         {
             char hsv[32];
             _snprintf(hsv, sizeof(hsv), "%d,%d,%d", (int)(lay.solidColor[0] + 0.5f), (int)(lay.solidColor[1] + 0.5f),
@@ -8015,6 +8482,17 @@ static void SaveTuner()
         _snprintf(number, sizeof(number), "%d", (int)floorf(lay.particleSpeed + 0.5f));
         number[sizeof(number) - 1] = '\0';
         ok = SetSettingsValue("home-particles-speed: ", number) && ok;
+        ok = SetSettingsValue("home-fx-scanlines: ", lay.fxScanlines ? "on" : "off") && ok;
+        _snprintf(number, sizeof(number), "%d", (int)floorf(lay.scanStrength + 0.5f));
+        number[sizeof(number) - 1] = '\0';
+        ok = SetSettingsValue("home-scanlines-strength: ", number) && ok;
+        for (int i = 0; i < SCREEN_FX_COUNT; ++i)
+        {
+            ok = SetSettingsValue(kScreenFx[i].key, lay.*kScreenFx[i].on ? "on" : "off") && ok;
+            _snprintf(number, sizeof(number), "%d", (int)floorf(lay.*kScreenFx[i].number + 0.5f));
+            number[sizeof(number) - 1] = '\0';
+            ok = SetSettingsValue(kScreenFx[i].numberKey, number) && ok;
+        }
     }
     for (int c = 0; c < UI_HOME_COPIES; ++c)
         for (int i = 0; i < HOME_OPTION_COUNT; ++i)
@@ -8055,6 +8533,16 @@ static void SaveTuner()
         GetSettingsShort(key, was, sizeof(was));
         if (strcmp(was, lay.pageNames[p]) != 0)
             ok = SetSettingsValue(key, lay.pageNames[p]) && ok;
+        if (p == 0)
+            continue;
+        char dim[16] = ""; // none: page 1's
+        if (lay.pageDim[p] >= 0.0f)
+            _snprintf(dim, sizeof(dim), "%d", (int)floorf(lay.pageDim[p] + 0.5f));
+        dim[sizeof(dim) - 1] = '\0';
+        HomePageDimKey(p, key, sizeof(key));
+        GetSettingsShort(key, was, sizeof(was));
+        if (strcmp(was, dim) != 0)
+            ok = SetSettingsValue(key, dim) && ok;
     }
     if (lay.carouselRow >= 0)
     {
@@ -8096,7 +8584,6 @@ static void SaveTuner()
     if (!ok)
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
     UiSetCarouselStyle(g_tunerPreset);
-    UiSetCarouselLook(l);
     g_tunerSaved = ok;
     dprintf("Carousel look and Home layout saved\n");
 }
@@ -8137,13 +8624,13 @@ static void UseCarouselPreset()
     g_tunerPreset = picked;
     g_presetPick = -1;
     UiCarouselLook was, l;
-    UiGetCarouselLook(&was);
+    GetCarouselLook(&was);
     UiCarouselPreset(picked, &l);
     l.art = was.art; // a preset is the carousel's shape, not the games'
     l.banner = was.banner;
     l.spine = was.spine;
     l.direction = was.direction; // and which way it runs
-    UiSetCarouselLook(l);
+    SetCarouselLook(l);
     if (picked == UI_CAROUSEL_RECENT)
     {
         // The old recent row's browsing too: the last eight played of every
@@ -8160,7 +8647,7 @@ static void UseCarouselPreset()
 static void StepCarouselRow(int row, int step)
 {
     UiCarouselLook l;
-    UiGetCarouselLook(&l);
+    GetCarouselLook(&l);
     switch (row)
     {
     case TUNER_VIEW:        StepHomeView(step); break;
@@ -8201,12 +8688,12 @@ static void StepCarouselRow(int row, int step)
         l.titleSize = l.titleSize < 25.0f ? 25.0f : (l.titleSize > 300.0f ? 300.0f : l.titleSize);
         break;
     case TUNER_TEXT_COLOR:
-        UiSetCarouselLook(l);
+        SetCarouselLook(l);
         StepColourTarget(COLOUR_TARGET_CAROUSEL_TEXT, 0, step);
         return;
     case TUNER_FOCUS_STYLE: StepChoice(&l.focusStyle, step, 4); break;
     case TUNER_FOCUS_COLOR:
-        UiSetCarouselLook(l);
+        SetCarouselLook(l);
         StepColourTarget(COLOUR_TARGET_FOCUS, 0, step);
         return;
     case TUNER_CORNERS:     StepNumber(&l.corners, 1.0f * step); break;
@@ -8226,7 +8713,7 @@ static void StepCarouselRow(int row, int step)
     default:
         break;
     }
-    UiSetCarouselLook(l);
+    SetCarouselLook(l);
 }
 
 // The panel's input, while it's open; *selected is Home's focused game,
@@ -8325,6 +8812,10 @@ enum EditScreenRow
     EDIT_S_PART_AMOUNT,
     EDIT_S_PART_COLOR,
     EDIT_S_PART_SPEED,
+    EDIT_S_FX_SCANLINES,  // scanlines, and how strong while they're on
+    EDIT_S_SCAN_STRENGTH,
+    EDIT_S_FX_MORE,       // kScreenFx's: each a toggle, then its number while it's on
+    EDIT_S_FX_MORE_END = EDIT_S_FX_MORE + 2 * 5,
     EDIT_S_SOLID,       // the Solid colour background's colour
     EDIT_S_GRAD_SHAPE,  // the Gradient background: straight or round
     EDIT_S_GRAD_ANGLE,
@@ -8332,6 +8823,11 @@ enum EditScreenRow
     EDIT_S_GRAD_COLOR,  // its colours: three rows
     EDIT_S_GRAD_MOTION = EDIT_S_GRAD_COLOR + 3,
     EDIT_S_GRAD_SPEED,
+    EDIT_S_ANIM_STYLE,  // the Animated background: which
+    EDIT_S_ANIM_COLOUR, // its colours: two rows, what moves and what it's over
+    EDIT_S_ANIM_SPEED = EDIT_S_ANIM_COLOUR + 2,
+    EDIT_S_ANIM_SIZE,
+    EDIT_S_ANIM_GLOW,
     EDIT_S_BUTTONS,   // the controller buttons' style
     EDIT_S_BTN_SHAPE, // Your own design's: shown with it picked
     EDIT_S_BTN_COLOURS,
@@ -8370,7 +8866,6 @@ static bool g_editFree = false; // moving freely, a percent at a time, rather th
 static int g_editPanel = EDIT_PANEL_NONE;
 static int g_editRow = 0;
 // As it all was before editing, for leaving without saving.
-static UiCarouselLook g_editLook0;
 static UiHomeLayout g_editLayout0;
 static int g_editPreset0 = 0, g_editTiles0 = 0, g_editView0 = 0, g_editBackground0 = 0;
 static bool g_editBanner0 = true;
@@ -8417,8 +8912,14 @@ static bool ScreenRowShown(int row)
         return lay.fxRoll; // the pattern only matters while Roll is on
     if (row >= EDIT_S_PART_STYLE && row <= EDIT_S_PART_SPEED)
         return lay.fxParticles;
+    if (row == EDIT_S_SCAN_STRENGTH)
+        return lay.fxScanlines;
+    if (row >= EDIT_S_FX_MORE && row < EDIT_S_FX_MORE_END && (row - EDIT_S_FX_MORE) % 2 == 1)
+        return lay.*kScreenFx[(row - EDIT_S_FX_MORE) / 2].on;
     if (row == EDIT_S_SOLID)
         return bg == UI_HOME_BG_SOLID;
+    if (row >= EDIT_S_ANIM_STYLE && row <= EDIT_S_ANIM_GLOW)
+        return bg == UI_HOME_BG_ANIMATED;
     if (row >= EDIT_S_GRAD_SHAPE && row <= EDIT_S_GRAD_SPEED)
     {
         if (bg != UI_HOME_BG_GRADIENT)
@@ -8445,6 +8946,8 @@ static bool ScreenColourTarget(int srow, int *kind, int *index)
         *kind = COLOUR_TARGET_SOLID;
     else if (srow >= EDIT_S_GRAD_COLOR && srow < EDIT_S_GRAD_COLOR + 3)
         *kind = COLOUR_TARGET_GRADIENT, *index = srow - EDIT_S_GRAD_COLOR;
+    else if (srow >= EDIT_S_ANIM_COLOUR && srow < EDIT_S_ANIM_COLOUR + 2)
+        *kind = COLOUR_TARGET_ANIMATED, *index = srow - EDIT_S_ANIM_COLOUR;
     else if (srow == EDIT_S_BTN_ONE)
         *kind = COLOUR_TARGET_BUTTON_ONE;
     else if (srow >= EDIT_S_BTN_OWN && srow < EDIT_S_BTN_OWN + 4)
@@ -8476,6 +8979,8 @@ static const char *ScreenColourTitle(int srow)
     case EDIT_S_FLOOR_COLOUR:      return "Floor colour";
     case EDIT_S_PART_COLOR:        return "Particle colour";
     case EDIT_S_SOLID:             return "Solid colour";
+    case EDIT_S_ANIM_COLOUR:       return "Colour";
+    case EDIT_S_ANIM_COLOUR + 1:   return "Background colour";
     case EDIT_S_BTN_ONE:           return "Button colour";
     case EDIT_S_BTN_BORDER_COLOUR: return "Border colour";
     case EDIT_S_BTN_LETTER:        return "Button letters";
@@ -8509,10 +9014,12 @@ static bool CarouselRowShown(int row)
 {
     if (row == TUNER_PAGE_REMOVE)
         return true;
+    if (row == TUNER_VIEW)
+        return false; // apps are Show's Games and apps now
     if (row == TUNER_PAGE_ANOTHER)
         return FreeCarouselCopy(UI_HOME_CAROUSEL_SLOT_PAGE(g_carouselPage)) >= 0;
     UiCarouselLook l;
-    UiGetCarouselLook(&l);
+    GetCarouselLook(&l);
     if (row == TUNER_BANNER || row == TUNER_SPINE)
         return l.art == 0;
     if (l.moving == 1 && row == TUNER_PEEK)
@@ -9363,6 +9870,14 @@ static void RemoveHomePage(int page, int to)
             if (p != page && lay.pageNames[p][0] != '\0')
                 memcpy(names[Remap::Page(p, col, row, columnGone)], lay.pageNames[p], sizeof(names[0]));
         memcpy(lay.pageNames, names, sizeof(names));
+        float dims[UI_HOME_PAGES_MAX];
+        for (int p = 0; p < UI_HOME_PAGES_MAX; ++p)
+            dims[p] = -1.0f;
+        for (int p = 1; p < UI_HOME_PAGES_MAX; ++p)
+            if (p != page && lay.pageDim[p] >= 0.0f)
+                dims[Remap::Page(p, col, row, columnGone)] = lay.pageDim[p];
+        dims[0] = -1.0f; // page 1's is home-dim
+        memcpy(lay.pageDim, dims, sizeof(dims));
     }
     static PageCarousel moved[UI_HOME_CAROUSEL_SLOTS];
     memset(moved, 0, sizeof(moved));
@@ -9392,6 +9907,8 @@ static void RemoveHomePage(int page, int to)
         g_carouselShow = g_pageCarousels[0].show;
         g_carouselOrder = g_pageCarousels[0].order;
         g_carouselLimit = g_pageCarousels[0].limit;
+        g_carouselEnds = g_pageCarousels[0].ends;
+        g_carouselAttract = g_pageCarousels[0].attract;
     }
     else
         g_carouselPage = usedTo;
@@ -9584,7 +10101,8 @@ static void PageMapInput(const UiInput &input, int dx, int dy)
 // colour picked is kept as what it looks like.
 static bool ColourTargetIsHsv(int kind)
 {
-    return kind == COLOUR_TARGET_SOLID || kind == COLOUR_TARGET_GRADIENT || kind == COLOUR_TARGET_BUTTON_ONE ||
+    return kind == COLOUR_TARGET_SOLID || kind == COLOUR_TARGET_GRADIENT || kind == COLOUR_TARGET_ANIMATED ||
+           kind == COLOUR_TARGET_BUTTON_ONE ||
            kind == COLOUR_TARGET_THEME_BG || kind == COLOUR_TARGET_THEME_ACCENT;
 }
 
@@ -9608,7 +10126,8 @@ static unsigned long ColourTargetTheme(int kind, int index)
     case COLOUR_TARGET_CAROUSEL_TEXT: return UiThemeColour(2);
     case COLOUR_TARGET_PARTICLES:    return UiThemeColour(2);
     case COLOUR_TARGET_SOLID:
-    case COLOUR_TARGET_GRADIENT:     return UiThemeColour(0);
+    case COLOUR_TARGET_GRADIENT:
+    case COLOUR_TARGET_ANIMATED:     return UiThemeColour(index == 0 && kind == COLOUR_TARGET_ANIMATED ? 4 : 0);
     case COLOUR_TARGET_BUTTON_ONE:   return UiThemeColour(3);
     case COLOUR_TARGET_BUTTON_OWN:   return kClassic[index & 3];
     case COLOUR_TARGET_THEME_BG:
@@ -9665,22 +10184,37 @@ static const char *ColourTargetValueName(int kind, int value)
     return ColourValueName(value);
 }
 
-// Hue, colourfulness and brightness as a colour value: the strip's colour
-// it looks like, if one does, else Custom.
+// Whether two colours look the same, to within rounding.
+static bool ColoursLookSame(unsigned long a, unsigned long b)
+{
+    for (int shift = 0; shift < 24; shift += 8)
+        if (abs((int)((a >> shift) & 0xFF) - (int)((b >> shift) & 0xFF)) > 3)
+            return false;
+    return true;
+}
+
+// The colour last picked for an HSV row, from the strip or Custom. Two of a strip's colours can
+// look the same - Theme, Accent and Green are one green with a green
+// accent - and the colour alone can't say which was picked: without this,
+// stepping onto Green read back as Theme, and the next step went from there.
+static struct { int kind, index, value; } g_hsvPicked = { -1, -1, 0 };
+
+// Hue, colourfulness and brightness as a colour value: the one last picked
+// if it still looks like it, else the strip's first colour it looks like,
+// else Custom.
 static int MatchHsvColour(int kind, int index, float h, float sat, float v)
 {
     const unsigned long c = UiHsv(h, sat, v);
+    if (g_hsvPicked.kind == kind && g_hsvPicked.index == index &&
+        ColoursLookSame(c, ColourValueSwatch(kind, index, g_hsvPicked.value)))
+        return g_hsvPicked.value;
     int strip[COLOUR_STRIP_MAX];
     const int n = BuildColourStrip(kind, strip);
     for (int k = 0; k < n; ++k)
     {
         if (strip[k] == COLOUR_STRIP_CUSTOM)
             continue;
-        const unsigned long o = ColourValueSwatch(kind, index, strip[k]);
-        bool same = true;
-        for (int shift = 0; shift < 24 && same; shift += 8)
-            same = abs((int)((c >> shift) & 0xFF) - (int)((o >> shift) & 0xFF)) <= 3;
-        if (same)
+        if (ColoursLookSame(c, ColourValueSwatch(kind, index, strip[k])))
             return strip[k];
     }
     return UiColourCustom(h, sat, v);
@@ -9703,7 +10237,7 @@ static int ColourTargetGet(int kind, int index)
     case COLOUR_TARGET_CAROUSEL_TEXT:
     {
         UiCarouselLook l;
-        UiGetCarouselLook(&l);
+        GetCarouselLook(&l);
         return kind == COLOUR_TARGET_FOCUS ? l.focusColor : l.textColor;
     }
     case COLOUR_TARGET_SOLID:
@@ -9711,6 +10245,11 @@ static int ColourTargetGet(int kind, int index)
     case COLOUR_TARGET_GRADIENT:
     {
         const float *c = lay.gradColor[index % 3];
+        return MatchHsvColour(kind, index, c[0], c[1], c[2]);
+    }
+    case COLOUR_TARGET_ANIMATED:
+    {
+        const float *c = lay.animColor[index & 1];
         return MatchHsvColour(kind, index, c[0], c[1], c[2]);
     }
     case COLOUR_TARGET_BUTTON_ONE:
@@ -9735,9 +10274,9 @@ static void ColourTargetSet(int kind, int index, int value)
     if (kind == COLOUR_TARGET_FOCUS || kind == COLOUR_TARGET_CAROUSEL_TEXT)
     {
         UiCarouselLook l;
-        UiGetCarouselLook(&l);
+        GetCarouselLook(&l);
         (kind == COLOUR_TARGET_FOCUS ? l.focusColor : l.textColor) = value;
-        UiSetCarouselLook(l);
+        SetCarouselLook(l);
         return;
     }
     // Kept as hue, colourfulness and brightness: what it looks like - or,
@@ -9751,6 +10290,9 @@ static void ColourTargetSet(int kind, int index, int value)
     }
     else
         UiToHsv(ColourValueSwatch(kind, index, value), &hsv[0], &hsv[1], &hsv[2]);
+    // Custom too: stepped onto from Pink it starts as Pink, and would read
+    // back as Pink.
+    g_hsvPicked.kind = kind, g_hsvPicked.index = index, g_hsvPicked.value = value;
     if (kind == COLOUR_TARGET_THEME_BG || kind == COLOUR_TARGET_THEME_ACCENT)
     {
         UiCustomColors cc;
@@ -9778,6 +10320,7 @@ static void ColourTargetSet(int kind, int index, int value)
     case COLOUR_TARGET_BUTTON_LETTER: lay.buttonDesign.letter = value; break;
     case COLOUR_TARGET_SOLID:         memcpy(lay.solidColor, hsv, sizeof(hsv)); break;
     case COLOUR_TARGET_GRADIENT:      memcpy(lay.gradColor[index % 3], hsv, sizeof(hsv)); break;
+    case COLOUR_TARGET_ANIMATED:      memcpy(lay.animColor[index & 1], hsv, sizeof(hsv)); break;
     case COLOUR_TARGET_BUTTON_ONE:    memcpy(lay.buttonDesign.one, hsv, sizeof(hsv)); break;
     default: break;
     }
@@ -9852,7 +10395,7 @@ static void OpenColourPicker(int kind, int index, const char *title)
     g_colourPick.row = 0;
     g_colourPick.custom = ColourCustomFrom(kind, index, ColourTargetGet(kind, index));
     UiGetHomeLayout(&g_colourPick.lay);
-    UiGetCarouselLook(&g_colourPick.look);
+    GetCarouselLook(&g_colourPick.look);
     UiGetCustomColors(&g_colourPick.colors);
 }
 
@@ -9900,7 +10443,7 @@ static void ColourPickerInput(const UiInput &input, int dx, int dy)
     if (input.pressed & XINPUT_GAMEPAD_B)
     {
         UiSetHomeLayout(g_colourPick.lay);
-        UiSetCarouselLook(g_colourPick.look);
+        SetCarouselLook(g_colourPick.look);
         UiSetCustomColors(g_colourPick.colors);
         g_colourPick.open = false;
         return;
@@ -10212,7 +10755,7 @@ static void PublishEdit()
     {
         // The carousel fills the width: away from its focused game.
         UiCarouselLook look;
-        UiGetCarouselLook(&look);
+        GetCarouselLook(&look);
         onLeft = look.focusAt == UI_CAROUSEL_AT_RIGHT;
     }
     if (g_colourPick.open)
@@ -10289,20 +10832,27 @@ static void PublishEdit()
                                            "in together.";
         }
         static const StringId kModeNames[UI_HOME_BG_COUNT] = { STR_HOME_BG_GAME, STR_HOME_BG_SOLID,
-                                                               STR_HOME_BG_GRADIENT, STR_HOME_BG_CUSTOM };
+                                                               STR_HOME_BG_GRADIENT, STR_HOME_BG_ANIMATED,
+                                                               STR_HOME_BG_CUSTOM };
         int shown = HomeBackgroundSetting();
         if (shown >= HomeBackgroundSteps())
             shown = UI_HOME_BG_SOLID;
         TunerText(rows[EDIT_S_BACKGROUND], "Background", Tr(kModeNames[shown]));
         rows[EDIT_S_BACKGROUND].section = "Background";
-        rows[EDIT_S_BACKGROUND].help = "Behind Home: the focused game's art, a solid colour, a gradient, or a wallpaper.";
+        rows[EDIT_S_BACKGROUND].help = "Behind Home: the focused game's art, a solid colour, a gradient, something "
+                                       "animated, or a wallpaper.";
         char wallpaper[128];
         HomeWallpaperTitle(wallpaper, sizeof(wallpaper));
         TunerButton(rows[EDIT_S_WALLPAPER], "Wallpaper", wallpaper[0] != '\0' ? wallpaper : Tr(STR_WP_NONE));
         rows[EDIT_S_WALLPAPER].opens = true;
         rows[EDIT_S_WALLPAPER].help = "Pick a wallpaper from xbox.com, or one of your own images.";
-        TunerNumber(rows[EDIT_S_DIM], "Dim background", lay.dim, "%", 0.0f, 100.0f);
-        rows[EDIT_S_DIM].help = "Darken the background, so what's over it reads better.";
+        {
+            const int page = UiHomePageShown();
+            const bool own = page > 0 && page < UI_HOME_PAGES_MAX && lay.pageDim[page] >= 0.0f;
+            TunerNumber(rows[EDIT_S_DIM], "Dim background", own ? lay.pageDim[page] : lay.dim, "%", 0.0f, 100.0f);
+            rows[EDIT_S_DIM].help = "Darken the background on this page, so what's over it reads better. Pages "
+                                    "you haven't set take page 1's.";
+        }
         TunerToggle(rows[EDIT_S_FLOOR], "NXE floor", lay.floor != 0);
         rows[EDIT_S_FLOOR].help = "A floor over the background, as the NXE dashboard had, for the games to stand on.";
         TunerColour(rows[EDIT_S_FLOOR_COLOUR], "Floor colour", COLOUR_TARGET_FLOOR, 0);
@@ -10321,12 +10871,26 @@ static void PublishEdit()
         TunerToggle(rows[EDIT_S_FX_PARTICLES], "Particles", lay.fxParticles);
         rows[EDIT_S_FX_PARTICLES].help = "Little lights floating over the background.";
         TunerText(rows[EDIT_S_PART_STYLE], "Particle style", kParticleStyleNames[lay.particleStyle]);
-        rows[EDIT_S_PART_STYLE].help = "Specks: small dots rising and twinkling. Bokeh: big soft circles drifting. Rings: rings growing and fading, as on NXE.";
+        rows[EDIT_S_PART_STYLE].help = "Specks: small dots rising and twinkling. Bokeh: big soft circles drifting. "
+                                       "Rings: rings growing and fading, as on NXE. Rain: drops falling and splashing.";
         TunerNumber(rows[EDIT_S_PART_AMOUNT], "Particle amount", lay.particleAmount, "%", 0.0f, 100.0f);
         rows[EDIT_S_PART_AMOUNT].help = "How many there are.";
         TunerColour(rows[EDIT_S_PART_COLOR], "Particle colour", COLOUR_TARGET_PARTICLES, 0);
         TunerNumber(rows[EDIT_S_PART_SPEED], "Particle speed", lay.particleSpeed, "%", 0.0f, 100.0f);
         rows[EDIT_S_PART_SPEED].help = "How fast they move.";
+        TunerToggle(rows[EDIT_S_FX_SCANLINES], "Scanlines", lay.fxScanlines);
+        rows[EDIT_S_FX_SCANLINES].help = "Fine dark lines over the background, as on an old TV, with a soft band "
+                                         "rolling slowly down them.";
+        TunerNumber(rows[EDIT_S_SCAN_STRENGTH], "Scanline strength", lay.scanStrength, "%", 0.0f, 100.0f);
+        rows[EDIT_S_SCAN_STRENGTH].help = "How dark the lines are.";
+        for (int i = 0; i < SCREEN_FX_COUNT; ++i)
+        {
+            UiTunerRow &on = rows[EDIT_S_FX_MORE + 2 * i], &number = rows[EDIT_S_FX_MORE + 2 * i + 1];
+            TunerToggle(on, kScreenFx[i].label, lay.*kScreenFx[i].on);
+            on.help = kScreenFx[i].help;
+            TunerNumber(number, kScreenFx[i].numberLabel, lay.*kScreenFx[i].number, "%", 0.0f, 100.0f);
+            number.help = kScreenFx[i].numberHelp;
+        }
         TunerColour(rows[EDIT_S_SOLID], "Colour", COLOUR_TARGET_SOLID, 0);
         rows[EDIT_S_SOLID].section = "Solid colour";
         TunerText(rows[EDIT_S_GRAD_SHAPE], "Shape", kGradientShapeNames[lay.gradShape]);
@@ -10346,6 +10910,22 @@ static void PublishEdit()
         rows[EDIT_S_GRAD_MOTION].help = "Still, or moving slowly: the colours flowing, the angle turning, or breathing in and out.";
         TunerNumber(rows[EDIT_S_GRAD_SPEED], "Speed", lay.gradSpeed, "%", 0.0f, 100.0f);
         rows[EDIT_S_GRAD_SPEED].help = "How fast it moves.";
+        TunerText(rows[EDIT_S_ANIM_STYLE], "Style", kAnimStyleNames[lay.animStyle]);
+        rows[EDIT_S_ANIM_STYLE].section = "Animated";
+        rows[EDIT_S_ANIM_STYLE].help = "What moves behind Home. Waves: soft bands of colour drifting across. Aurora: "
+                                       "curtains of light swaying in a night sky. Horizon grid: a glowing grid running "
+                                       "to a horizon, under a setting sun.";
+        TunerColour(rows[EDIT_S_ANIM_COLOUR], "Colour", COLOUR_TARGET_ANIMATED, 0);
+        rows[EDIT_S_ANIM_COLOUR].help = "The waves' colour; the quieter ones are a little round the colour wheel "
+                                        "from it. A opens the picker.";
+        TunerColour(rows[EDIT_S_ANIM_COLOUR + 1], "Background colour", COLOUR_TARGET_ANIMATED, 1);
+        rows[EDIT_S_ANIM_COLOUR + 1].help = "What they move over, a little darker at the foot. A opens the picker.";
+        TunerNumber(rows[EDIT_S_ANIM_SPEED], "Speed", lay.animSpeed, "%", 0.0f, 100.0f);
+        rows[EDIT_S_ANIM_SPEED].help = "How fast they drift.";
+        TunerNumber(rows[EDIT_S_ANIM_SIZE], "Size", lay.animSize, "%", 0.0f, 100.0f);
+        rows[EDIT_S_ANIM_SIZE].help = "How tall the waves rise and how wide they are.";
+        TunerNumber(rows[EDIT_S_ANIM_GLOW], "Glow", lay.animGlow, "%", 0.0f, 100.0f);
+        rows[EDIT_S_ANIM_GLOW].help = "How bright the waves are over the background.";
         char artName[96];
         ArtFileName(lay.buttonsFile, artName, sizeof(artName));
         TunerText(rows[EDIT_S_BUTTONS], "Controller buttons", lay.buttonsFile[0] != '\0' ? artName : kArtButtons[lay.buttons]);
@@ -10476,11 +11056,14 @@ static void PublishEdit()
     }
     // A widget's own options - its copy's.
     int list[HOME_OPTION_COUNT];
-    const int n = HomeOptionsFor(g_editPanel, list);
+    int at = 0;
+    const int n = HomeOptionsFor(g_editPanel, list, &at);
+    const int extraRows = WidgetExtraRows(g_editPanel);
     const int copy = UI_HOME_PART_COPY(g_editPanel);
-    for (int k = 0; k < n; ++k)
+    for (int i = 0; i < n; ++i)
     {
-        const HomeOptionDef &def = kHomeOptions[list[k]];
+        const int k = i < at ? i : i + extraRows; // its row
+        const HomeOptionDef &def = kHomeOptions[list[i]];
         int value = lay.opt[copy][def.opt];
         if (def.opt == UI_OPT_PROFILE_ALIGN && lay.opt[copy][UI_OPT_PROFILE_LAYOUT] == 0 && value == 1)
             value = 0; // a row's Centre is drawn as Left - say so
@@ -10492,8 +11075,18 @@ static void PublishEdit()
         }
         else if (def.type == HOME_OPT_COLOUR)
             TunerColour(rows[k], def.label, COLOUR_TARGET_HOME_OPTION, copy * UI_OPT_COUNT + def.opt);
-        else if (def.choices == kOptShown)
+        else if (def.choices == kOptShown || def.choices == kOptOnOff)
             TunerToggle(rows[k], def.label, value != 0);
+        else if (def.opt >= UI_OPT_BOX_SHAPE && def.opt < UI_OPT_BOX_SHAPE + UI_HOME_KINDS)
+        {
+            // As a tile's: the shape its height is for its width, or Custom.
+            const int kind = def.opt - UI_OPT_BOX_SHAPE;
+            const int shape = value < 0 || value >= UI_TILE_SHAPE_COUNT ? 0 : value;
+            const bool matches = lay.opt[copy][UI_OPT_BOX_ROWS + kind] ==
+                                 UiTileRowsForShape(lay.opt[copy][UI_OPT_BOX_COLS + kind], shape);
+            TunerText(rows[k], def.label, lay.opt[copy][UI_OPT_BOX_ROWS + kind] <= 0 ? "Auto"
+                                          : (matches ? kTileShapeNames[shape] : "Custom"));
+        }
         else
             TunerText(rows[k], def.label, def.choices[value]);
         if (def.opt == UI_OPT_PAGES_SHOW_GAMES)
@@ -10506,9 +11099,9 @@ static void PublishEdit()
         g_widgetImageCount = ListArtChoices(ART_IMAGES, g_widgetImages, ART_CHOICES_MAX);
         static char imageName[160];
         ArtFileName(lay.image[copy], imageName, sizeof(imageName));
-        TunerText(rows[n], "Image", lay.image[copy][0] != '\0' ? imageName : "None");
-        rows[n].opens = true;
-        rows[n].help = "Press A to find a picture on a USB stick or the hard drive, or left and right to step "
+        TunerText(rows[at], "Image", lay.image[copy][0] != '\0' ? imageName : "None");
+        rows[at].opens = true;
+        rows[at].help = "Press A to find a picture on a USB stick or the hard drive, or left and right to step "
                        "through the ones you've used.";
         extra = 1;
     }
@@ -10529,14 +11122,24 @@ static void PublishEdit()
             else
                 _snprintf(values[k], sizeof(values[k]), "Its own");
             values[k][sizeof(values[k]) - 1] = '\0';
-            TunerButton(rows[n + k], labels[k], values[k]);
-            rows[n + k].opens = true;
-            rows[n + k].help = "Press A to pick an icon for this button from about 1,500. Left or right puts its own "
+            TunerButton(rows[at + k], labels[k], values[k]);
+            rows[at + k].opens = true;
+            rows[at + k].help = "Press A to pick an icon for this button from about 1,500. Left or right puts its own "
                                "back.";
             if (k == 0)
-                rows[n + k].section = "Icons";
+                rows[at + k].section = "Icons";
         }
         extra = count;
+    }
+    // Each group's heading on its first row: Options first, whatever's there.
+    if (rows[0].section == NULL)
+        rows[0].section = kHomeOptionGroups[0];
+    for (int i = 0, last = 0; i < n; ++i)
+    {
+        const int g = HomeOptionGroup(kHomeOptions[list[i]]) / 16;
+        if (g != last && g < (int)ARRAYSIZE(kHomeOptionGroups))
+            rows[i < at ? i : i + extra].section = kHomeOptionGroups[g];
+        last = g;
     }
     {
         static char page[16];
@@ -10796,7 +11399,6 @@ static void OpenHomeEdit()
     g_editHeld = false;
     g_editPanel = EDIT_PANEL_NONE;
     g_editRow = 0;
-    UiGetCarouselLook(&g_editLook0);
     UiGetHomeLayout(&g_editLayout0);
     g_editPreset0 = g_tunerPreset = CarouselStyleSetting();
     g_presetPick = -1;
@@ -10843,7 +11445,6 @@ static void CloseHomeEdit(bool keep)
     else
     {
         UiSetCarouselStyle(g_editPreset0);
-        UiSetCarouselLook(g_editLook0);
         UiSetHomeLayout(g_editLayout0);
         if (TileStyleSetting() != g_editTiles0)
             StepTileStyle(g_editTiles0 - TileStyleSetting());
@@ -10858,6 +11459,7 @@ static void CloseHomeEdit(bool keep)
         // Home's next frame puts its focused game back.
         memcpy(g_pageCarousels, g_editPages0, sizeof(g_pageCarousels));
         g_carouselPage = g_editPage0;
+        PushCarouselLooks();
         g_carouselPageAsked = CAROUSEL_PAGE_RELOAD;
         g_carouselRefocus = true;
         if (HomeBackgroundSetting() != g_editBackground0)
@@ -12666,6 +13268,59 @@ static float Clamp100(float v)
     return v < 0.0f ? 0.0f : (v > 100.0f ? 100.0f : v);
 }
 
+
+// Width or Height on a widget's panel (UI_OPT_BOX_COLS/ROWS + its kind), as
+// a tile's: the box is on (both set) or Auto (both 0, the widget its Size).
+// From Auto, the first press starts from the room it takes now, so nothing
+// jumps; past 1 it goes back to Auto. A width that matched the Shape keeps
+// it, its height following.
+static void StepWidgetBox(UiHomeLayout &lay, int copy, int opt, int nstep)
+{
+    const bool across = opt < UI_OPT_BOX_ROWS;
+    const int kind = opt - (across ? UI_OPT_BOX_COLS : UI_OPT_BOX_ROWS);
+    int &cols = lay.opt[copy][UI_OPT_BOX_COLS + kind];
+    int &rows = lay.opt[copy][UI_OPT_BOX_ROWS + kind];
+    int &shape = lay.opt[copy][UI_OPT_BOX_SHAPE + kind];
+    if (shape < 0 || shape >= UI_TILE_SHAPE_COUNT)
+        shape = 0;
+    const UiHomeGrid g = UiHomeGridNow();
+    if (cols <= 0 || rows <= 0)
+    {
+        float x, y, w, h;
+        cols = 10;
+        rows = UiTileRowsForShape(cols, shape);
+        if (UiHomeWidgetRect(g_editPanel, &x, &y, &w, &h) && g.colPitch > 0.0f && g.rowPitch > 0.0f)
+        {
+            cols = (int)floorf((w + g.gap) / g.colPitch + 0.5f);
+            rows = (int)floorf((h + g.gap) / g.rowPitch + 0.5f);
+        }
+        cols = cols < 1 ? 1 : (cols > UI_HOME_GRID_COLS ? UI_HOME_GRID_COLS : cols);
+        rows = rows < 1 ? 1 : (rows > HOME_BOX_ROWS_MAX ? HOME_BOX_ROWS_MAX : rows);
+        return;
+    }
+    const bool kept = rows == UiTileRowsForShape(cols, shape);
+    if (across)
+    {
+        cols += nstep;
+        if (cols > UI_HOME_GRID_COLS)
+            cols = UI_HOME_GRID_COLS;
+        if (cols >= 1 && kept)
+        {
+            rows = UiTileRowsForShape(cols, shape);
+            if (rows > HOME_BOX_ROWS_MAX)
+                rows = HOME_BOX_ROWS_MAX;
+        }
+    }
+    else
+    {
+        rows += nstep;
+        if (rows > HOME_BOX_ROWS_MAX)
+            rows = HOME_BOX_ROWS_MAX;
+    }
+    if (cols < 1 || rows < 1)
+        cols = rows = 0; // Auto again
+}
+
 static void EditPanelStep(int step)
 {
     const int nstep = step * g_editStepMul; // a number's; a choice moves one
@@ -12898,7 +13553,18 @@ static void EditPanelStep(int step)
                 d.shoulders = d.shoulders ? 0 : 1;
         }
         else if (srow == EDIT_S_DIM)
-            StepNumber(&lay.dim, 5.0f * nstep);
+        {
+            // The page shown's: page 1's for every page without its own.
+            const int page = UiHomePageShown();
+            if (page <= 0 || page >= UI_HOME_PAGES_MAX)
+                StepNumber(&lay.dim, 5.0f * nstep);
+            else
+            {
+                if (lay.pageDim[page] < 0.0f)
+                    lay.pageDim[page] = lay.dim;
+                StepNumber(&lay.pageDim[page], 5.0f * nstep);
+            }
+        }
         else if (srow == EDIT_S_FLOOR)
             lay.floor = lay.floor ? 0 : 1;
         else if (srow == EDIT_S_PAGE_SCROLL)
@@ -12952,6 +13618,18 @@ static void EditPanelStep(int step)
             lay.particleAmount = Clamp100(lay.particleAmount + 5.0f * nstep);
         else if (srow == EDIT_S_PART_SPEED)
             lay.particleSpeed = Clamp100(lay.particleSpeed + 5.0f * nstep);
+        else if (srow == EDIT_S_FX_SCANLINES)
+            lay.fxScanlines = !lay.fxScanlines;
+        else if (srow == EDIT_S_SCAN_STRENGTH)
+            lay.scanStrength = Clamp100(lay.scanStrength + 5.0f * nstep);
+        else if (srow >= EDIT_S_FX_MORE && srow < EDIT_S_FX_MORE_END)
+        {
+            const ScreenFxRows &f = kScreenFx[(srow - EDIT_S_FX_MORE) / 2];
+            if ((srow - EDIT_S_FX_MORE) % 2 == 0)
+                lay.*f.on = !(lay.*f.on);
+            else
+                lay.*f.number = Clamp100(lay.*f.number + 5.0f * nstep);
+        }
         else if (srow == EDIT_S_GRAD_SHAPE)
             StepChoice(&lay.gradShape, step, UI_GRADIENT_SHAPE_COUNT);
         else if (srow == EDIT_S_GRAD_ANGLE)
@@ -12962,6 +13640,14 @@ static void EditPanelStep(int step)
             StepChoice(&lay.gradMotion, step, UI_GRADIENT_MOTION_COUNT);
         else if (srow == EDIT_S_GRAD_SPEED)
             lay.gradSpeed = Clamp100(lay.gradSpeed + 5.0f * nstep);
+        else if (srow == EDIT_S_ANIM_STYLE)
+            StepChoice(&lay.animStyle, step, UI_ANIM_STYLE_COUNT);
+        else if (srow == EDIT_S_ANIM_SPEED)
+            lay.animSpeed = Clamp100(lay.animSpeed + 5.0f * nstep);
+        else if (srow == EDIT_S_ANIM_SIZE)
+            lay.animSize = Clamp100(lay.animSize + 5.0f * nstep);
+        else if (srow == EDIT_S_ANIM_GLOW)
+            lay.animGlow = Clamp100(lay.animGlow + 5.0f * nstep);
         else if (srow == EDIT_S_FONT)
             StepFont(step);
         else if (srow == EDIT_S_SOUND_VOLUME)
@@ -13021,14 +13707,19 @@ static void EditPanelStep(int step)
     else
     {
         int list[HOME_OPTION_COUNT];
-        const int n = HomeOptionsFor(g_editPanel, list);
+        int at = 0;
+        const int n = HomeOptionsFor(g_editPanel, list, &at);
+        const int extra = WidgetExtraRows(g_editPanel);
+        const int option = WidgetRowOption(g_editRow, list, n, at, extra);
         const int copy = UI_HOME_PART_COPY(g_editPanel);
         const bool image = UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_IMAGE;
-        if (g_editRow < n)
+        if (option >= 0)
         {
-            const HomeOptionDef &def = kHomeOptions[list[g_editRow]];
+            const HomeOptionDef &def = kHomeOptions[option];
             int &value = lay.opt[copy][def.opt];
-            if (def.type == HOME_OPT_NUMBER)
+            if (def.opt >= UI_OPT_BOX_COLS && def.opt < UI_OPT_BOX_ROWS + UI_HOME_KINDS)
+                StepWidgetBox(lay, copy, def.opt, nstep);
+            else if (def.type == HOME_OPT_NUMBER)
             {
                 float v = (float)value + def.step * nstep;
                 const float span = def.hi - def.lo;
@@ -13052,6 +13743,21 @@ static void EditPanelStep(int step)
                                  step);
                 UiGetHomeLayout(&lay);
             }
+            else if (def.opt >= UI_OPT_BOX_SHAPE && def.opt < UI_OPT_BOX_SHAPE + UI_HOME_KINDS)
+            {
+                // As a tile's: the next shape, its height with it; from
+                // Custom, the shape it was.
+                const int kind = def.opt - UI_OPT_BOX_SHAPE;
+                const int cols = lay.opt[copy][UI_OPT_BOX_COLS + kind];
+                int &rows = lay.opt[copy][UI_OPT_BOX_ROWS + kind];
+                if (value < 0 || value >= UI_TILE_SHAPE_COUNT)
+                    value = 0;
+                if (rows == UiTileRowsForShape(cols, value))
+                    StepChoice(&value, step, def.count);
+                rows = UiTileRowsForShape(cols, value);
+                if (rows > HOME_BOX_ROWS_MAX)
+                    rows = HOME_BOX_ROWS_MAX;
+            }
             else
                 StepChoice(&value, step, def.count);
             // The profile's row has no middle - only a column's Centre: a
@@ -13062,18 +13768,17 @@ static void EditPanelStep(int step)
             if (def.opt == UI_OPT_PROFILE_LAYOUT && row && lay.opt[copy][UI_OPT_PROFILE_ALIGN] == 1)
                 lay.opt[copy][UI_OPT_PROFILE_ALIGN] = 0;
         }
-        else if (g_editRow == n + WidgetExtraRows(g_editPanel))
+        else if (g_editRow == n + extra)
         {
             lay.partPage[g_editPanel] = StepHomePage(lay, lay.partPage[g_editPanel], step, true);
         }
-        else if (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_PAGES && g_editRow >= n &&
-                 g_editRow < n + WidgetExtraRows(g_editPanel))
+        else if (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_PAGES && g_editRow >= at && g_editRow < at + extra)
         {
             int buttons[UI_NAV_BUTTONS];
             NavIconRows(lay, copy, buttons);
-            lay.navGlyph[copy][buttons[g_editRow - n]] = 0;
+            lay.navGlyph[copy][buttons[g_editRow - at]] = 0;
         }
-        else if (image && g_editRow == n && g_widgetImageCount > 0)
+        else if (image && g_editRow == at && g_widgetImageCount > 0)
         {
             // The next picture in the folder - or none, past either end.
             char *file = lay.image[copy];
@@ -13424,6 +14129,7 @@ static bool EditPanelPressRow()
             lay.buttonDesign = def.buttonDesign;
             UiResolveArtChoices(&lay); // the defaults are the theme's: what it draws
             lay.dim = def.dim;
+            memcpy(lay.pageDim, def.pageDim, sizeof(lay.pageDim));
             lay.floor = def.floor;
             lay.floorColour = def.floorColour;
             lay.floorHeight = def.floorHeight;
@@ -13434,6 +14140,11 @@ static bool EditPanelPressRow()
             memcpy(lay.gradColor, def.gradColor, sizeof(lay.gradColor));
             lay.gradMotion = def.gradMotion;
             lay.gradSpeed = def.gradSpeed;
+            lay.animStyle = def.animStyle;
+            memcpy(lay.animColor, def.animColor, sizeof(lay.animColor));
+            lay.animSpeed = def.animSpeed;
+            lay.animSize = def.animSize;
+            lay.animGlow = def.animGlow;
             lay.fxRoll = def.fxRoll;
             lay.rollPattern = def.rollPattern;
             lay.fxStageLight = def.fxStageLight;
@@ -13445,6 +14156,13 @@ static bool EditPanelPressRow()
             lay.particleAmount = def.particleAmount;
             lay.particleColor = def.particleColor;
             lay.particleSpeed = def.particleSpeed;
+            lay.fxScanlines = def.fxScanlines;
+            lay.scanStrength = def.scanStrength;
+            for (int i = 0; i < SCREEN_FX_COUNT; ++i)
+            {
+                lay.*kScreenFx[i].on = def.*kScreenFx[i].on;
+                lay.*kScreenFx[i].number = def.*kScreenFx[i].number;
+            }
             UiSetHomeLayout(lay);
             UiCustomColors cc;
             UiGetCustomColors(&cc);
@@ -13456,7 +14174,8 @@ static bool EditPanelPressRow()
             srow == EDIT_S_FX_ROLL_PATTERN || srow == EDIT_S_FX_STAGE ||
             srow == EDIT_S_FLOOR || srow == EDIT_S_PAGE_SCROLL || srow == EDIT_S_TILE_ENTRANCE ||
             srow == EDIT_S_FX_GLOW || srow == EDIT_S_ICON_WEIGHT ||
-            srow == EDIT_S_FX_PARTICLES)
+            srow == EDIT_S_FX_PARTICLES || srow == EDIT_S_FX_SCANLINES ||
+            (srow >= EDIT_S_FX_MORE && srow < EDIT_S_FX_MORE_END && (srow - EDIT_S_FX_MORE) % 2 == 0))
         {
             EditPanelStep(1);
             return true;
@@ -13464,16 +14183,19 @@ static bool EditPanelPressRow()
         return false;
     }
     int list[HOME_OPTION_COUNT];
-    const int n = HomeOptionsFor(g_editPanel, list);
-    const int pageRow = n + WidgetExtraRows(g_editPanel), resetRow = pageRow + 1;
-    if (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_PAGES && g_editRow >= n && g_editRow < pageRow)
+    int at = 0;
+    const int n = HomeOptionsFor(g_editPanel, list, &at);
+    const int extra = WidgetExtraRows(g_editPanel);
+    const int option = WidgetRowOption(g_editRow, list, n, at, extra);
+    const int pageRow = n + extra, resetRow = pageRow + 1;
+    if (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_PAGES && g_editRow >= at && g_editRow < at + extra)
     {
         int buttons[UI_NAV_BUTTONS];
         NavIconRows(lay, UI_HOME_PART_COPY(g_editPanel), buttons);
-        OpenIconPicker(-1, UI_HOME_PART_COPY(g_editPanel), buttons[g_editRow - n]);
+        OpenIconPicker(-1, UI_HOME_PART_COPY(g_editPanel), buttons[g_editRow - at]);
         return true;
     }
-    if (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_IMAGE && g_editRow == n)
+    if (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_IMAGE && g_editRow == at)
     {
         const int copy = UI_HOME_PART_COPY(g_editPanel);
         if (PickHomePicture(lay.image[copy], sizeof(lay.image[copy])))
@@ -13518,13 +14240,13 @@ static bool EditPanelPressRow()
         g_editSel = UI_WIDGET_CAROUSEL;
         return true;
     }
-    if (g_editRow < n && kHomeOptions[list[g_editRow]].type == HOME_OPT_COLOUR)
+    if (option >= 0 && kHomeOptions[option].type == HOME_OPT_COLOUR)
     {
-        const HomeOptionDef &def = kHomeOptions[list[g_editRow]];
+        const HomeOptionDef &def = kHomeOptions[option];
         OpenColourPicker(COLOUR_TARGET_HOME_OPTION, UI_HOME_PART_COPY(g_editPanel) * UI_OPT_COUNT + def.opt, def.label);
         return true;
     }
-    if (g_editRow < n && kHomeOptions[list[g_editRow]].choices == kOptShown)
+    if (option >= 0 && (kHomeOptions[option].choices == kOptShown || kHomeOptions[option].choices == kOptOnOff))
     {
         EditPanelStep(1);
         return true;
@@ -14089,6 +14811,12 @@ static void TogglePcHelperUse()
     if (!SetSettingsValue(HELPER_USE_KEY, PcHelperUseSetting() ? "off" : "yes"))
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
     ApplyPcHelperSettings();
+}
+
+static void ToggleSignInToLive()
+{
+    if (!SetSettingsValue(LIVE_SIGN_IN_KEY, SignInToLiveSetting() ? "off" : "yes"))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
 }
 
 // On loads the plugin now, and says whether it's there; off can't take it
@@ -14977,6 +15705,18 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_GAME_PAGE_SIDEBAR,
                            Tr(STR_GAME_PAGE_SIDEBAR_HELP));
         page.rows[page.count - 1].controls[0].on = GamePageSidebarOn();
+
+        // What B does on Home, and Back with it in the swap (issue #59).
+        {
+            const StringId bNames[HOME_B_COUNT] = { STR_EXIT, STR_SYSTEM, STR_EH_NOTHING };
+            const int bOpens = HomeBOpens();
+            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_HOME_B_OPENS));
+            AddSettingsControl(page, SETTINGS_CONTROL_VALUE, Tr(bNames[bOpens]), SETTINGS_ROW_HOME_B,
+                               Tr(STR_HOME_B_OPENS_HELP));
+            SettingsControlView &c = page.rows[page.count - 1].controls[0];
+            c.valueIndex = bOpens;
+            c.valueCount = HOME_B_COUNT;
+        }
     }
 
     if (page.section == SETTINGS_SECTION_GENERAL)
@@ -15002,6 +15742,13 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
             AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_CHANGE), SETTINGS_ROW_SIGN_IN,
                                Tr(STR_SIGN_IN_AT_START_HELP));
         }
+
+        // The online sign-in after the local one, for Insignia/stealth (#29):
+        // off unless wanted, so a liveblock console is never offered Live.
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_SIGN_IN_TO_LIVE));
+        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_SIGN_IN_LIVE,
+                           Tr(STR_SIGN_IN_TO_LIVE_HELP));
+        page.rows[page.count - 1].controls[0].on = SignInToLiveSetting();
 
 
         AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_DISCS));
@@ -15639,6 +16386,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     case SETTINGS_ROW_SOUNDS:       ToggleUiSounds(); break;
     case SETTINGS_ROW_STARTUP_ANIMATION: ToggleStartupAnimation(); break;
     case SETTINGS_ROW_GAME_PAGE_SIDEBAR: ToggleGamePageSidebar(); break;
+    case SETTINGS_ROW_HOME_B:       StepHomeBOpens(1); break;
     case SETTINGS_ROW_CASE_BANNER:  ToggleCaseBanner(); break;
     case SETTINGS_ROW_WALLPAPER:    RunWallpaperPicker(); break;
     case SETTINGS_ROW_INSTALL_TYPE: ToggleInstallType(); break;
@@ -15646,6 +16394,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     case SETTINGS_ROW_CLOCK_SYNC_NOW: SetClockNow(); break;
     case SETTINGS_ROW_CLOCK_SYNC:   ToggleClockSync(); break;
     case SETTINGS_ROW_SIGN_IN:      PickSignInProfile(); break;
+    case SETTINGS_ROW_SIGN_IN_LIVE: ToggleSignInToLive(); break;
     case SETTINGS_ROW_FTP:          ToggleFtp(); break;
     case SETTINGS_ROW_MANAGE_STORAGE: outcome.openStorage = true; break;
     case SETTINGS_ROW_EDIT_HOME:    outcome.editHome = true; break;
@@ -18783,11 +19532,10 @@ static void OpenGameByTitleId(Shell &shell, const Library &lib, unsigned long ti
 static void OpenLibraryGame(Shell &shell, const Library &lib, const InstalledGame &chosen)
 {
     OpenGameByTitleId(shell, lib, chosen.titleId, chosen.displayName, &chosen);
-    if (chosen.titleId == 0)
-    {
-        _snprintf(g_pageCopyPath, sizeof(g_pageCopyPath), "%s", chosen.packagePath);
-        g_pageCopyPath[sizeof(g_pageCopyPath) - 1] = '\0';
-    }
+    // Which copy: one without a title ID is found by it (PageLibraryGame),
+    // and one sharing its title ID shows its own art (#77).
+    _snprintf(g_pageCopyPath, sizeof(g_pageCopyPath), "%s", chosen.packagePath);
+    g_pageCopyPath[sizeof(g_pageCopyPath) - 1] = '\0';
 }
 
 // The library's game by its title ID - the one the scan kept, as it keeps
@@ -19431,12 +20179,21 @@ static StoreGameView MakeStoreGameView(Shell &shell, const Library &lib)
     view.titleId = g_storeGame.titleId;
     view.indie = StoreGameIsIndie();
     view.coverKey = view.indie ? IndieCoverKey(g_storeGame.name) : StoreCoverKey(g_storeGame.titleId, g_storeGame.name);
-    if (g_storeGame.titleId == 0 && !view.indie)
+    if (!view.indie && g_pageCopyPath[0] != '\0')
     {
-        // A library game without a title ID: its own cover and wallpaper (#77).
-        const InstalledGame *copy = PageLibraryGame(lib);
-        if (copy != NULL && copy->coverKey != 0)
-            view.titleId = view.coverKey = copy->coverKey;
+        // Opened from the library: that copy's own wallpaper - and, without
+        // a title ID, its own cover (#77).
+        for (int i = 0; i < lib.count; ++i)
+        {
+            const InstalledGame &copy = lib.games[i];
+            if (copy.titleId != g_storeGame.titleId || strcmp(copy.packagePath, g_pageCopyPath) != 0)
+                continue;
+            if (copy.artKey != 0)
+                view.titleId = copy.artKey;
+            if (copy.titleId == 0 && copy.coverKey != 0)
+                view.coverKey = copy.coverKey;
+            break;
+        }
     }
     view.name = g_storeGame.name;
     view.trainer = TrainerOnFor(lib, g_storeGame.titleId) ? Tr(STR_TRAINER_IS_ON) : NULL;
@@ -21446,6 +22203,22 @@ static void OpenSystemPopup(Shell &shell)
     PlayUiSound(UI_SOUND_SELECT);
 }
 
+// What a B press on Home does (issue #59), at every focus Home can rest on.
+// True when the Exit menu chose a way out, as ExitMenu's callers expect.
+static bool HomeBAction(Shell &shell)
+{
+    switch (HomeBOpens())
+    {
+    case HOME_B_SYSTEM:
+        OpenSystemPopup(shell);
+        return false;
+    case HOME_B_OFF:
+        return false; // the press is spent, nothing opens
+    default:
+        return ExitMenu();
+    }
+}
+
 // All of the popup's input while it's up: nothing reaches the page under it.
 static void SystemPopupInput(Shell &shell, const UiInput &input)
 {
@@ -22061,7 +22834,7 @@ static int CarouselOrder(const Library &lib, int *out, int most)
         keyRecents = g_recentCount;
         keyFirst = first;
         // Show: by the case each game comes in.
-        static const int kKinds[CAROUSEL_SHOW_COUNT] = { -1, COVER_CASE_360, COVER_CASE_XBOX, COVER_CASE_ARCADE,
+        static const int kKinds[CAROUSEL_SHOW_COUNT] = { -1, -1, COVER_CASE_360, COVER_CASE_XBOX, COVER_CASE_ARCADE,
                                                          COVER_CASE_INDIE, COVER_CASE_HOMEBREW, -1 };
         static unsigned long long when[HOME_TILES_MAX];
         cachedCount = 0;
@@ -22074,7 +22847,7 @@ static int CarouselOrder(const Library &lib, int *out, int most)
                 if (!IsFavourite(lib.games[g].titleId, lib.games[g].displayName))
                     continue;
             }
-            else if (g_carouselShow != CAROUSEL_SHOW_ALL &&
+            else if (g_carouselShow != CAROUSEL_SHOW_ALL && g_carouselShow != CAROUSEL_SHOW_APPS &&
                      CoverCaseKind(lib.games[g].titleId) != kKinds[g_carouselShow])
                 continue;
             unsigned long long t = 0;
@@ -22160,12 +22933,13 @@ static void AddCarouselRow(HomePageView &view, const Shell &shell, const Library
     {
         const int g = order[k];
         HomeRecentView &tile = AddHomeTile(view);
-        tile.titleId = GameArtKey(lib.games[g]); // its title ID, or its own key without one (#77)
+        tile.titleId = lib.games[g].titleId;
         tile.cover = lib.games[g].coverKey;
+        tile.art = lib.games[g].artKey; // its own wallpaper and logo, beside one sharing its title ID (#77)
         tile.entry = g + 1;
         tile.name = ShownName(lib.games[g]);
     }
-    for (int s = 0; g_homeView == HOME_VIEW_ALL && g_carouselShow == CAROUSEL_SHOW_ALL && g_shelvesRead &&
+    for (int s = 0; g_carouselShow == CAROUSEL_SHOW_APPS && g_shelvesRead &&
                     s < SHELF_COUNT; ++s)
     {
         const Shelf &shelf = g_shelves[s];
@@ -22210,6 +22984,9 @@ static void UseCarouselPage(Shell &shell, int page)
     g_carouselShow = c.show;
     g_carouselOrder = c.order;
     g_carouselLimit = c.limit;
+    g_carouselEnds = c.ends;
+    g_carouselAttract = c.attract;
+    UiUseCarouselLook(page);
     shell.homeSelected = c.selected;
     UiCarouselJumpTo(c.selected);
 }
@@ -23524,7 +24301,9 @@ static void FreeArtRows(ArtPickerRows &rows)
     memset(&rows, 0, sizeof(rows));
 }
 
-static void ChangeGameArtHeld(unsigned long key, const char *shown, bool logo)
+// key: whose sources are listed. saveKey: where the pick is kept - key, or
+// a library entry's own (#77).
+static void ChangeGameArtHeld(unsigned long key, const char *shown, bool logo, unsigned long saveKey)
 {
     static ArtPickerRows rows;
     memset(&rows, 0, sizeof(rows));
@@ -23652,17 +24431,17 @@ static void ChangeGameArtHeld(unsigned long key, const char *shown, bool logo)
         }
         bool ok = true;
         if (picked == 0)
-            ok = SetCustomArt(key, logo, NULL, 0);
+            ok = SetCustomArt(saveKey, logo, NULL, 0);
         else
         {
             // Seen in the picker, so normally fetched already; fetched now if
             // A came before it was.
             FetchArtRow(rows, picked);
-            ok = rows.bytes[picked] != NULL && SetCustomArt(key, logo, rows.bytes[picked], rows.sizes[picked]);
+            ok = rows.bytes[picked] != NULL && SetCustomArt(saveKey, logo, rows.bytes[picked], rows.sizes[picked]);
         }
         FreeArtRows(rows);
         DeleteFileA(phoneFile); // kept as its art now, if it was picked
-        ReloadStoreArtFor(key);
+        ReloadStoreArtFor(saveKey);
         if (ok)
             ShowShellToast(Tr(logo ? STR_LOGO_CHANGED : STR_BACKGROUND_CHANGED), shown, UI_TOAST_SUCCESS);
         else
@@ -23673,10 +24452,10 @@ static void ChangeGameArtHeld(unsigned long key, const char *shown, bool logo)
 }
 
 // Over the page it was opened from, as Change cover is.
-static void ChangeGameArt(unsigned long key, const char *shown, bool logo)
+static void ChangeGameArt(unsigned long key, const char *shown, bool logo, unsigned long saveKey = 0)
 {
     HoldDialogBackdrop();
-    ChangeGameArtHeld(key, shown, logo);
+    ChangeGameArtHeld(key, shown, logo, saveKey != 0 ? saveKey : key);
     ReleaseDialogBackdrop();
 }
 
@@ -23898,9 +24677,9 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         RequestLibraryCovers(lib); // which key each entry is drawn by may have changed
     }
     else if (picked >= 0 && options[picked] == OPTION_CHANGE_BACKGROUND)
-        ChangeGameArt(artKey, shown, false);
+        ChangeGameArt(titleId != 0 ? titleId : artKey, shown, false, artKey); // its title's sources, kept as its own
     else if (picked >= 0 && options[picked] == OPTION_CHANGE_LOGO)
-        ChangeGameArt(artKey, shown, true);
+        ChangeGameArt(titleId != 0 ? titleId : artKey, shown, true, artKey);
     else if (picked >= 0 && options[picked] == OPTION_LAUNCH_FILE)
         ChooseLaunchFile(titleId, launchFolder, shown);
     ReleaseDialogBackdrop();
@@ -24268,6 +25047,29 @@ static LibraryPageView MakeShelfView(const Shell &shell, ShelfKind kind)
         view.emptyHint = Tr(STR_SHELF_EMPTY_HINT);
     }
     return view;
+}
+
+// Y on the disc's tile: its cover, background and logo, by its title ID -
+// so what's picked is the installed copy's too. Nothing while it's being
+// read, or for a disc that isn't a game.
+static bool DiscArtOptions(const Shell &shell)
+{
+    const unsigned long titleId = g_coverDiscTitleId;
+    if (!shell.hasDisc || titleId == 0)
+        return false;
+    char shown[sizeof(shell.discName)];
+    _snprintf(shown, sizeof(shown), "%s", shell.discName);
+    shown[sizeof(shown) - 1] = '\0';
+    const char *labels[3] = { Tr(STR_CHANGE_COVER), Tr(STR_CHANGE_BACKGROUND), Tr(STR_CHANGE_LOGO) };
+    int icons[3] = { UI_ICON_COVER, UI_ICON_BACKGROUND, UI_ICON_LOGO };
+    HoldDialogBackdrop();
+    const int picked = ShowAlertListUI(shown, NULL, labels, NULL, 3, 0, icons);
+    if (picked == 0)
+        ChangeGameCover(titleId, shown);
+    else if (picked == 1 || picked == 2)
+        ChangeGameArt(titleId, shown, picked == 2);
+    ReleaseDialogBackdrop();
+    return true;
 }
 
 // Y on an app, homebrew or emulator: rename it, as a game can be. There's
@@ -24785,7 +25587,7 @@ static int LibraryIndexForTitle(const Library &lib, unsigned long titleId)
 static int HomeTileLibraryIndex(const Library &lib, const HomeRecentView &tile)
 {
     const int i = tile.entry - 1;
-    if (i >= 0 && i < lib.count && GameArtKey(lib.games[i]) == tile.titleId)
+    if (i >= 0 && i < lib.count && lib.games[i].titleId == tile.titleId)
         return i;
     return LibraryIndexForTitle(lib, tile.titleId);
 }
@@ -24855,7 +25657,7 @@ static bool HomeFocusRect(const Shell &shell, float *x, float *y, float *w, floa
 static bool HomeGamesDown(const HomePageView &home)
 {
     UiCarouselLook look;
-    UiGetCarouselLook(&look);
+    GetCarouselLook(&look);
     return look.direction == 1;
 }
 
@@ -25164,7 +25966,25 @@ static void RunTileAction(Shell &shell, const Library &lib, const char *gamesPat
             return;
         }
         if (TileActionNeedsLive(action) && !ProfileOnLive())
-            return; // a local profile: the tile's dimmed, and A does nothing
+        {
+            // A local profile: the tile is dimmed, and A offers the online
+            // sign-in instead of nothing - for Insignia and stealth servers
+            // (#29), the console's own screen takes it from here. Once on
+            // Live the tile undims within a second and A opens the screen.
+            // The same liveblock guard as at start: signing in to Live from
+            // a custom dashboard is a known way to get a modded console
+            // banned, so where liveblock blocks the Live hosts the tile
+            // stays a dead press, the log says why, and nothing is offered.
+            if (DashLaunchSetting("liveblock") == DASHLAUNCH_SETTING_ON)
+            {
+                dprintf("[sign-in] a Live tile pressed while local, but DashLaunch's liveblock is on - no online sign-in shown\n");
+                return;
+            }
+            const DWORD shown = XShowSigninUI(1, XSSUI_FLAGS_SHOWONLYONLINEENABLED | XSSUI_FLAGS_ALLOW_SIGNOUT);
+            dprintf("[sign-in] a Live tile pressed while local: the online sign-in screen (%lu)\n",
+                    (unsigned long)shown);
+            return;
+        }
         const DWORD user = (DWORD)g_profileUser;
         DWORD r = ERROR_SUCCESS;
         switch (action)
@@ -26173,6 +26993,17 @@ static int AddHint(UiHint *hints, int count, UiButton button, const WCHAR *label
     hints[count].label = label;
     hints[count].shortLabel = shortLabel;
     return count + 1;
+}
+
+// The B hint on Home, saying what B does there (issue #59): nothing, when B
+// opens nothing.
+static int AddHomeBHint(UiHint *hints, int count)
+{
+    if (HomeBOpens() == HOME_B_SYSTEM)
+        return AddHint(hints, count, UI_BUTTON_B, TrW(STR_SYSTEM));
+    if (HomeBOpens() == HOME_B_EXIT)
+        return AddHint(hints, count, UI_BUTTON_B, TrW(STR_EXIT));
+    return count;
 }
 
 // ---------------------------------------------------------------------------
@@ -31015,12 +31846,40 @@ int main()
     // never signs a second profile in beside the one that played it.
     {
         const unsigned long long xuid = SignInProfileSetting();
+        const bool online = SignInToLiveSetting();
+        bool asked = false;
         if (xuid != 0 && !AnyoneSignedIn())
             SignInProfile(xuid);
         else if (SignInAsks() && !AnyoneSignedIn())
         {
-            const DWORD shown = XShowSigninUI(1, 0);
+            // With the online sign-in wanted, the screen shown is the online
+            // one: asking twice would only fight the system UI. The same
+            // liveblock guard as below: blocked, the ordinary screen shows
+            // instead, so Ask can still pick a local profile.
+            const bool blocked = DashLaunchSetting("liveblock") == DASHLAUNCH_SETTING_ON;
+            if (online && blocked)
+                dprintf("[sign-in] online sign-in wanted, but DashLaunch's liveblock is on - the ordinary sign-in screen\n");
+            const DWORD shown =
+                XShowSigninUI(1, online && !blocked ? XSSUI_FLAGS_SHOWONLYONLINEENABLED | XSSUI_FLAGS_ALLOW_SIGNOUT : 0);
             dprintf("[sign-in] nobody signed in: the sign-in screen (%lu)\n", shown);
+            asked = true;
+        }
+        // Insignia/stealth (#29): a local sign-in is not a Live one, so where
+        // Omni360 used to stop there, show the console's online sign-in once.
+        // Skipped where DashLaunch's liveblock is on - it blocks the Live
+        // hosts, and the screen would only end at "Cannot connect to Xbox
+        // Live", the error this exists to save Insignia users from.
+        if (online && !asked && !AnyoneOnLive())
+        {
+            if (DashLaunchSetting("liveblock") == DASHLAUNCH_SETTING_ON)
+                dprintf("[sign-in] online sign-in wanted, but DashLaunch's liveblock is on - turn it off to sign in to Live\n");
+            else
+            {
+                const DWORD shown =
+                    XShowSigninUI(1, XSSUI_FLAGS_SHOWONLYONLINEENABLED | XSSUI_FLAGS_ALLOW_SIGNOUT);
+                dprintf("[sign-in] signed in locally, not on Live: the online sign-in screen (%lu)\n",
+                        (unsigned long)shown);
+            }
         }
     }
 
@@ -31406,7 +32265,15 @@ int main()
         }
         else if (shell.page == SHELL_PAGE_HOME && (pressed & XINPUT_GAMEPAD_BACK))
         {
-            OpenSystemPopup(shell);
+            // Swapped (issue #59): Back carries B's Exit menu, as B above
+            // carries this System panel.
+            if (HomeBOpens() == HOME_B_SYSTEM)
+            {
+                exitRequested = ExitMenu();
+                acted = !exitRequested;
+            }
+            else
+                OpenSystemPopup(shell);
         }
         else if (shell.page == SHELL_PAGE_HOME)
         {
@@ -31563,7 +32430,7 @@ int main()
                     ;
                 else if (pressed & XINPUT_GAMEPAD_B)
                 {
-                    exitRequested = ExitMenu();
+                    exitRequested = HomeBAction(shell);
                     acted = !exitRequested;
                 }
                 else if (pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_START | XINPUT_GAMEPAD_Y))
@@ -31582,7 +32449,7 @@ int main()
                     ;
                 else if (pressed & XINPUT_GAMEPAD_B)
                 {
-                    exitRequested = ExitMenu();
+                    exitRequested = HomeBAction(shell);
                     acted = !exitRequested;
                 }
                 else if (pressed & XINPUT_GAMEPAD_A)
@@ -31594,7 +32461,7 @@ int main()
                     ;
                 else if (pressed & XINPUT_GAMEPAD_B)
                 {
-                    exitRequested = ExitMenu();
+                    exitRequested = HomeBAction(shell);
                     acted = !exitRequested;
                 }
                 else if (pressed & XINPUT_GAMEPAD_A)
@@ -31606,7 +32473,7 @@ int main()
                     ;
                 else if (pressed & XINPUT_GAMEPAD_B)
                 {
-                    exitRequested = ExitMenu();
+                    exitRequested = HomeBAction(shell);
                     acted = !exitRequested;
                 }
                 else if (pressed & XINPUT_GAMEPAD_A)
@@ -31638,7 +32505,7 @@ int main()
                     ;
                 else if (pressed & XINPUT_GAMEPAD_B)
                 {
-                    exitRequested = ExitMenu();
+                    exitRequested = HomeBAction(shell);
                     acted = !exitRequested;
                 }
                 else if (pressed & XINPUT_GAMEPAD_Y)
@@ -31679,7 +32546,7 @@ int main()
                 }
                 else if (pressed & XINPUT_GAMEPAD_B)
                 {
-                    exitRequested = ExitMenu();
+                    exitRequested = HomeBAction(shell);
                     acted = !exitRequested;
                 }
             }
@@ -31689,7 +32556,7 @@ int main()
                     ;
                 else if (pressed & XINPUT_GAMEPAD_B)
                 {
-                    exitRequested = ExitMenu();
+                    exitRequested = HomeBAction(shell);
                     acted = !exitRequested;
                 }
                 else if (pressed & XINPUT_GAMEPAD_A)
@@ -31749,7 +32616,7 @@ int main()
                 {
                     // Home is the root, so B here is what B on the sidebar is
                     // everywhere else.
-                    exitRequested = ExitMenu();
+                    exitRequested = HomeBAction(shell);
                     acted = !exitRequested;
                 }
             }
@@ -31838,7 +32705,7 @@ int main()
                 {
                     // Home is the root, so B here leaves the app wherever
                     // focus is on it - the dialog is what catches a slip.
-                    exitRequested = ExitMenu();
+                    exitRequested = HomeBAction(shell);
                     acted = !exitRequested;
                 }
                 else if (pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER))
@@ -31886,6 +32753,10 @@ int main()
                         ShelfItemOptions(g_shelves[s]);
                         acted = true;
                     }
+                }
+                else if ((pressed & XINPUT_GAMEPAD_Y) && home.recents[shell.homeSelected].disc)
+                {
+                    acted = DiscArtOptions(shell); // its cover, background and logo
                 }
                 else if ((pressed & XINPUT_GAMEPAD_Y) && !home.recents[shell.homeSelected].disc)
                 {
@@ -32018,6 +32889,10 @@ int main()
             else if (onDisc && (pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_START)))
             {
                 acted = DiscTileAction(shell, lib, gamesPath, pressed);
+            }
+            else if (onDisc && (pressed & XINPUT_GAMEPAD_Y))
+            {
+                acted = DiscArtOptions(shell); // its cover, background and logo
             }
             else if ((pressed & XINPUT_GAMEPAD_A) && chosenGame >= 0)
             {
@@ -32743,6 +33618,11 @@ int main()
                     StepHomeBackground(right ? 1 : -1);
                     shell.stale = true;
                 }
+                else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_HOME_B)
+                {
+                    StepHomeBOpens(right ? 1 : -1);
+                    shell.stale = true;
+                }
                 else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_TEXT_SIZE)
                 {
                     StepTextSize(right ? 1 : -1);
@@ -32904,16 +33784,18 @@ int main()
             HomePageView view = MakeHomeView(shell, lib);
             AddCarouselGhosts(view, shell, lib);
 
-            // BACK opens the System panel from anywhere on Home - said, so
-            // it's found. First, with START beside it when there is one: the
-            // two small buttons in the middle of the pad, then the face
-            // buttons, then B.
+            // BACK opens the System panel from anywhere on Home (or the Exit
+            // menu, when B and Back are swapped, issue #59) - said, so it's
+            // found. First, with START beside it when there is one: the two
+            // small buttons in the middle of the pad, then the face buttons,
+            // then B.
             // The hints widget can leave these two out: they're always the same.
             UiHomeLayout hintLay;
             UiGetHomeLayout(&hintLay);
             const bool system = hintLay.opt[0][UI_OPT_HINTS_SYSTEM] != 0;
             if (system)
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_BACK, TrW(STR_SYSTEM));
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_BACK,
+                                    TrW(HomeBOpens() == HOME_B_SYSTEM ? STR_EXIT : STR_SYSTEM));
             if (system && !(shell.homeFocus == HOME_FOCUS_RECENTS && view.recentCount > 0 &&
                             view.recents[view.recentFocus].disc) &&
                 !(shell.homeFocus == HOME_FOCUS_DISC && shell.hasDisc)) // Start installs there
@@ -32923,12 +33805,12 @@ int main()
             {
                 if (view.navCount[shell.homeFocusCopy] > 0)
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_OPEN));
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+                hintCount = AddHomeBHint(hints, hintCount);
             }
             else if (shell.homeFocus == HOME_FOCUS_STORAGE || shell.homeFocus == HOME_FOCUS_AVATAR)
             {
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_OPEN));
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+                hintCount = AddHomeBHint(hints, hintCount);
             }
             else if (shell.homeFocus == HOME_FOCUS_DOWNLOAD)
             {
@@ -32936,25 +33818,25 @@ int main()
                 if (g_homeDownloadJob >= 0 && !IsDiscJobId(g_homeDownloadJob) && !IsFileJobId(g_homeDownloadJob))
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_X,
                                         TrW(g_homeDownloadPaused ? STR_RESUME : STR_PAUSE), NULL);
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+                hintCount = AddHomeBHint(hints, hintCount);
             }
             else if (shell.homeFocus == HOME_FOCUS_DISC)
             {
                 if (shell.hasDisc)
                     hintCount = AddDiscHints(shell, hints, hintCount);
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(DiscTrayOpen() ? STR_CLOSE_TRAY : STR_OPEN_TRAY));
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+                hintCount = AddHomeBHint(hints, hintCount);
             }
             else if (shell.homeFocus == HOME_FOCUS_PAGE)
             {
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_EDIT_HOME));
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+                hintCount = AddHomeBHint(hints, hintCount);
             }
             else if (shell.homeFocus == HOME_FOCUS_PROFILE)
             {
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_A,
                                     TrW(view.gamertag != NULL ? STR_SWITCH_PROFILE : STR_SIGN_IN));
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+                hintCount = AddHomeBHint(hints, hintCount);
             }
             else if (shell.homeFocus == HOME_FOCUS_TILE)
             {
@@ -32984,18 +33866,18 @@ int main()
                           StoreNameForTitle(tileLay.tiles[t].titleId) != NULL) ||
                          tileLay.tiles[t].kind == UI_TILE_KIND_FEATURED)
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_NAV_STORE));
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+                hintCount = AddHomeBHint(hints, hintCount);
             }
             else if (view.recentCount > 0 && view.recents[view.recentFocus].empty == HOME_EMPTY_LIBRARY)
             {
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_NAV_STORE));
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_HOME_FOLDERS));
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+                hintCount = AddHomeBHint(hints, hintCount);
             }
             else if (view.recentCount > 0 && view.recents[view.recentFocus].empty == HOME_EMPTY_FILTER)
             {
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_FILTER));
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+                hintCount = AddHomeBHint(hints, hintCount);
             }
             else
             {
@@ -33003,7 +33885,11 @@ int main()
                 // the same as they do on the grid.
                 const bool onDisc = view.recentCount > 0 && view.recents[view.recentFocus].disc;
                 if (onDisc)
+                {
                     hintCount = AddDiscHints(shell, hints, hintCount);
+                    if (g_coverDiscTitleId != 0) // its cover, background and logo
+                        hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_OPTIONS));
+                }
                 else if (view.recentCount > 0 && view.recents[view.recentFocus].app)
                 {
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_START));
@@ -33016,7 +33902,7 @@ int main()
                     if (!view.recents[view.recentFocus].favourites)
                         hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_OPTIONS));
                 }
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+                hintCount = AddHomeBHint(hints, hintCount);
             }
             if (g_homeExploded)
             {
@@ -33077,6 +33963,8 @@ int main()
                         default:
                             break;
                         }
+                        if (g_coverDiscTitleId != 0) // its cover, background and logo
+                            hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_OPTIONS));
                     }
                     else if (LibraryGameAt(shell, lib, shell.librarySelected) >= 0)
                     {

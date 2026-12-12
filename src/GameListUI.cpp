@@ -452,6 +452,7 @@ static const char g_strAmbientShader[] =
     "uniform float4 AmbBottom : register(c3);\n" // and at the foot
     "uniform float4 AmbGlowA : register(c4);\n"  // the main band: rgb, with its strength in a
     "uniform float4 AmbGlowB : register(c5);\n"  // the two quieter bands
+    "uniform float4 AmbShape : register(c6);\n"  // x: how far the bands swing (1 as made), y: how wide they are (1 as made)
     "float AmbWave( float x )\n"
     "{\n"
     "    float t = abs( frac( x ) * 2.0 - 1.0 );\n"
@@ -474,13 +475,13 @@ static const char g_strAmbientShader[] =
     // the top scrim covers the first 150 pixels and the bottom one the last
     // 460, and the empty state's own plate takes most of what's left below.
     // Bands placed anywhere else are paid for and never seen.
-    "    float y1 = 0.42 + 0.11 * AmbWave( uv.x * 0.55 + t * 0.0345 )\n"
-    "                    + 0.05 * AmbWave( uv.x * 1.10 - t * 0.0219 );\n"
-    "    col += AmbGlowA.rgb * AmbGlowA.a * AmbBand( uv.y - y1, 0.30 );\n"
-    "    float y2 = 0.27 + 0.08 * AmbWave( uv.x * 0.42 - t * 0.0265 );\n"
-    "    col += AmbGlowB.rgb * AmbGlowB.a * AmbBand( uv.y - y2, 0.26 );\n"
-    "    float y3 = 0.60 + 0.07 * AmbWave( uv.x * 0.70 + t * 0.0173 );\n"
-    "    col += AmbGlowA.rgb * ( AmbGlowA.a * 0.5 ) * AmbBand( uv.y - y3, 0.26 );\n"
+    "    float y1 = 0.42 + AmbShape.x * ( 0.11 * AmbWave( uv.x * 0.55 + t * 0.0345 )\n"
+    "                    + 0.05 * AmbWave( uv.x * 1.10 - t * 0.0219 ) );\n"
+    "    col += AmbGlowA.rgb * AmbGlowA.a * AmbBand( uv.y - y1, 0.30 * AmbShape.y );\n"
+    "    float y2 = 0.27 + AmbShape.x * 0.08 * AmbWave( uv.x * 0.42 - t * 0.0265 );\n"
+    "    col += AmbGlowB.rgb * AmbGlowB.a * AmbBand( uv.y - y2, 0.26 * AmbShape.y );\n"
+    "    float y3 = 0.60 + AmbShape.x * 0.07 * AmbWave( uv.x * 0.70 + t * 0.0173 );\n"
+    "    col += AmbGlowA.rgb * ( AmbGlowA.a * 0.5 ) * AmbBand( uv.y - y3, 0.26 * AmbShape.y );\n"
     // A fraction of a level of noise, varying per pixel: without it a wash
     // this dark and this flat shows every 8-bit step as a visible stripe on
     // a TV, and the bands' edges are exactly where those stripes land.
@@ -540,6 +541,163 @@ static const char g_strOgWallShader[] =
 // couple of slow sine waves when it's set to flow. Two colours come as three
 // with the middle one half way, so there's one way to mix. Dithered a
 // little against banding, as the Original Xbox wallpaper is.
+// The Animated background's Aurora: curtains of light, each a bright wavy
+// foot with a glow running up from it, combed into rays, in the Colour at
+// its foot and a second colour higher up. Shares the ambient vertex shader.
+static const char g_strAuroraShader[] =
+    "struct VS_OUT\n"
+    "{\n"
+    "    float4 Position : POSITION;\n"
+    "    float2 Pixel : TEXCOORD0;\n"
+    "};\n"
+    "uniform float4 AmbFrame : register(c1);\n"
+    "uniform float4 AurTop : register(c2);\n"
+    "uniform float4 AurBottom : register(c3);\n"
+    "uniform float4 AurA : register(c4);\n"
+    "uniform float4 AurB : register(c5);\n"
+    "uniform float4 AurShape : register(c6);\n"
+    "float Curtain( float2 uv, float base, float f, float s, float ph, float t, float height )\n"
+    "{\n"
+    "    float edge = base + 0.06 * sin( uv.x * f + t * s + ph ) + 0.03 * sin( uv.x * f * 2.3 - t * s * 1.7 + ph * 2.0 );\n"
+    "    float d = edge - uv.y;\n"
+    "    float above = step( 0.0, d );\n"
+    "    float up = exp( -max( d, 0.0 ) / ( 0.3 * height ) ) * above;\n"
+    "    float down = exp( -max( -d, 0.0 ) * 30.0 ) * ( 1.0 - above );\n"
+    "    float r1 = 0.5 + 0.5 * sin( uv.x * 47.0 + sin( uv.x * 7.0 + t * 0.31 + ph ) * 5.0 );\n"
+    "    float r2 = 0.5 + 0.5 * sin( uv.x * 113.0 - t * 0.23 + ph * 3.0 + sin( uv.x * 13.0 - t * 0.17 ) * 3.0 );\n"
+    "    float rays = 0.3 + 0.7 * r1 * ( 0.4 + 0.6 * r2 );\n"
+    "    return up * rays + down;\n"
+    "}\n"
+    "float4 AuroraPixelShader( VS_OUT In ) : COLOR0\n"
+    "{\n"
+    "    float2 uv = In.Pixel * AmbFrame.yz;\n"
+    "    float t = AmbFrame.x;\n"
+    "    float3 col = lerp( AurTop.rgb, AurBottom.rgb, uv.y );\n"
+    "    float h = AurShape.x;\n"
+    "    float k = Curtain( uv, 0.55, 5.0, 0.21, 0.0, t, h )\n"
+    "            + 0.7 * Curtain( uv, 0.42, 3.7, -0.16, 2.1, t, h * 0.8 )\n"
+    "            + 0.5 * Curtain( uv, 0.66, 6.3, 0.12, 4.2, t, h * 0.6 );\n"
+    "    k *= 0.65 + 0.35 * sin( uv.x * 2.0 - t * 0.13 );\n"
+    "    float3 light = lerp( AurA.rgb, AurB.rgb, saturate( ( 0.55 - uv.y ) / 0.35 ) );\n"
+    "    col += light * k * AurA.a;\n"
+    "    col += ( frac( dot( In.Pixel, float2( 0.0637, 0.1051 ) ) ) - 0.5 ) * 0.005;\n"
+    "    return float4( col, 1.0 );\n"
+    "}\n";
+
+// The Animated background's Horizon grid: a sky darkening upwards to a
+// glow at the horizon, a sun cut by bands across its foot, and a grid on
+// the ground running away into the distance - moved along by how far it's
+// travelled. Its lines are drawn by how far a pixel is from one in cells
+// over how much a pixel spans, so they stay one even width into the haze.
+// Scanlines: every other line of a 240-line screen darkened, by how
+// strong; a band rolling slowly down lightens them, as an old TV's did.
+// c1: x the lines' pitch in pixels, y how dark, z how far the band has
+// rolled, w 1/height. Drawn blended, over the background.
+static const char g_strScanShader[] =
+    "struct VS_OUT\n"
+    "{\n"
+    "    float4 Position : POSITION;\n"
+    "    float2 Pixel : TEXCOORD0;\n"
+    "};\n"
+    "uniform float4 ScanShape : register(c1);\n"
+    "float4 ScanPixelShader( VS_OUT In ) : COLOR0\n"
+    "{\n"
+    "    float dark = step( 0.5, frac( In.Pixel.y / ScanShape.x ) );\n"
+    "    float roll = frac( In.Pixel.y * ScanShape.w - ScanShape.z );\n"
+    "    float band = saturate( 1.0 - abs( roll - 0.5 ) * 7.0 );\n"
+    "    return float4( 0.0, 0.0, 0.0, ScanShape.y * dark * ( 1.0 - 0.6 * band ) );\n"
+    "}\n";
+
+// Effects over the background, each its own entry point, all blended and
+// on the ambient vertex shader. Shade: the Vignette's darker edges and the
+// CRT curve's - its glass can't really bend what's under it, as nothing
+// here is drawn to a texture first, so it rounds the corners off in black
+// and shades the edges as curved glass does. Grain: noise in two-pixel
+// cells, white or black, new 24 times a second. Sweep: a slanted band of
+// light, where FxAmount.w says.
+// c1: time (stepped for grain), 1/width, 1/height, width/height.
+// c2: x vignette or sweep strength, y grain, z curve, w the sweep's place.
+static const char g_strScreenFxShader[] =
+    "struct VS_OUT\n"
+    "{\n"
+    "    float4 Position : POSITION;\n"
+    "    float2 Pixel : TEXCOORD0;\n"
+    "};\n"
+    "uniform float4 FxFrame : register(c1);\n"
+    "uniform float4 FxAmount : register(c2);\n"
+    "float4 ShadePixelShader( VS_OUT In ) : COLOR0\n"
+    "{\n"
+    "    float2 uv = In.Pixel * FxFrame.yz;\n"
+    "    float2 c = ( uv - 0.5 ) * float2( FxFrame.w, 1.0 ) / FxFrame.w * 2.0;\n"
+    "    float vig = FxAmount.x * smoothstep( 0.25, 1.15, length( c ) );\n"
+    "    float2 q = abs( uv - 0.5 ) * 2.0;\n"
+    "    float p = 22.0 - 16.0 * FxAmount.z;\n"
+    "    float se = pow( pow( q.x, p ) + pow( q.y, p ), 1.0 / p );\n"
+    "    float corner = smoothstep( 0.985, 1.0, se ) * step( 0.001, FxAmount.z );\n"
+    "    float edge = FxAmount.z * 0.55 * smoothstep( 0.55, 1.0, se );\n"
+    "    float dark = saturate( max( max( vig, edge ), corner ) );\n"
+    "    return float4( 0.0, 0.0, 0.0, dark );\n"
+    "}\n"
+    "float4 GrainPixelShader( VS_OUT In ) : COLOR0\n"
+    "{\n"
+    "    float2 p = floor( In.Pixel * 0.5 ) + FxFrame.x * float2( 17.31, 41.73 );\n"
+    "    float n = frac( sin( dot( p, float2( 12.9898, 78.233 ) ) ) * 43758.5453 ) - 0.5;\n"
+    "    return float4( step( 0.0, n ).xxx, abs( n ) * 2.0 * FxAmount.y * 0.4 );\n"
+    "}\n"
+    "float4 SweepPixelShader( VS_OUT In ) : COLOR0\n"
+    "{\n"
+    "    float2 uv = In.Pixel * FxFrame.yz;\n"
+    "    float d = uv.x * FxFrame.w + uv.y * 0.45 - FxAmount.w;\n"
+    "    return float4( 1.0, 1.0, 1.0, FxAmount.x * ( exp( -d * d * 60.0 ) * 0.8 + exp( -d * d * 6.0 ) * 0.2 ) );\n"
+    "}\n";
+
+static const char g_strGridShader[] =
+    "struct VS_OUT\n"
+    "{\n"
+    "    float4 Position : POSITION;\n"
+    "    float2 Pixel : TEXCOORD0;\n"
+    "};\n"
+    "uniform float4 AmbFrame : register(c1);\n"
+    "uniform float4 GridSky : register(c2);\n"
+    "uniform float4 GridGround : register(c3);\n"
+    "uniform float4 GridLine : register(c4);\n"
+    "uniform float4 GridSun : register(c5);\n"
+    "uniform float4 GridShape : register(c6);\n"
+    "float4 GridPixelShader( VS_OUT In ) : COLOR0\n"
+    "{\n"
+    "    float2 uv = In.Pixel * AmbFrame.yz;\n"
+    "    float hz = 0.5;\n"
+    "    float3 col;\n"
+    "    if ( uv.y < hz )\n"
+    "    {\n"
+    "        float k = uv.y / hz;\n"
+    "        col = lerp( GridSky.rgb, lerp( GridSky.rgb, GridLine.rgb, 0.45 * GridLine.a ), k * k * k );\n"
+    "        float2 p = float2( ( uv.x - 0.5 ) * AmbFrame.w, uv.y - ( hz - 0.08 ) );\n"
+    "        float r = length( p );\n"
+    "        float rad = 0.14;\n"
+    "        float inside = saturate( ( rad - r ) * 300.0 );\n"
+    "        float sy = saturate( ( p.y + rad ) / ( 2.0 * rad ) );\n"
+    "        float gap = step( 0.5, sy ) * step( frac( sy * 10.0 ), ( sy - 0.5 ) * 0.8 );\n"
+    "        float3 sun = lerp( GridSun.rgb, GridLine.rgb * 0.8, sy );\n"
+    "        col = lerp( col, sun, inside * ( 1.0 - gap ) * ( 0.35 + 0.5 * GridLine.a ) );\n"
+    "        col += GridSun.rgb * 0.25 * GridLine.a * exp( -max( r - rad, 0.0 ) * 8.0 );\n"
+    "    }\n"
+    "    else\n"
+    "    {\n"
+    "        float d = uv.y - hz;\n"
+    "        float z = 0.18 / max( d, 0.002 );\n"
+    "        float2 w = float2( ( uv.x - 0.5 ) * AmbFrame.w * z, z + GridShape.y ) / GridShape.x;\n"
+    "        float2 g = abs( frac( w - 0.5 ) - 0.5 ) / max( fwidth( w ), 0.0001 );\n"
+    "        float ln = 1.0 - saturate( min( g.x, g.y ) );\n"
+    "        float fade = saturate( 1.0 - z * 0.04 );\n"
+    "        col = lerp( GridGround.rgb, GridLine.rgb * 0.15, saturate( 1.0 - d * 6.0 ) );\n"
+    "        col += GridLine.rgb * ln * fade * ( 0.8 + 1.2 * GridLine.a );\n"
+    "        col += GridLine.rgb * 0.5 * GridLine.a * exp( -d * 40.0 );\n"
+    "    }\n"
+    "    col += ( frac( dot( In.Pixel, float2( 0.0637, 0.1051 ) ) ) - 0.5 ) * 0.005;\n"
+    "    return float4( col, 1.0 );\n"
+    "}\n";
+
 static const char g_strGradientShader[] =
     "struct VS_OUT\n"
     "{\n"
@@ -565,6 +723,12 @@ static const char g_strGradientShader[] =
     "}\n";
 
 static D3DPixelShader *g_pGradientPixelShader = NULL; // NULL: the Gradient background is drawn without one
+static D3DPixelShader *g_pAuroraPixelShader = NULL; // NULL: Aurora is drawn as Waves
+static D3DPixelShader *g_pGridPixelShader = NULL;   // NULL: Horizon grid is drawn as Waves
+static D3DPixelShader *g_pScanPixelShader = NULL;   // NULL: no scanlines
+static D3DPixelShader *g_pShadePixelShader = NULL;  // NULL: no vignette or CRT curve
+static D3DPixelShader *g_pGrainPixelShader = NULL;  // NULL: no film grain
+static D3DPixelShader *g_pSweepPixelShader = NULL;  // NULL: no light sweep
 
 static D3DPixelShader *g_pOgWallPixelShader = NULL; // NULL: the Original Xbox wallpaper is a plain gradient
 
@@ -647,6 +811,37 @@ static void CreateAmbientShader()
     {
         if (FAILED(g_pd3dDevice->CreatePixelShader((DWORD *)code->GetBufferPointer(), &g_pGradientPixelShader)))
             g_pGradientPixelShader = NULL;
+        code->Release();
+    }
+
+    // The Animated background's Aurora and Horizon grid: Waves without them.
+    if (CompileShader(g_strAuroraShader, sizeof(g_strAuroraShader) - 1, "AuroraPixelShader", "ps.3.0", &code))
+    {
+        if (FAILED(g_pd3dDevice->CreatePixelShader((DWORD *)code->GetBufferPointer(), &g_pAuroraPixelShader)))
+            g_pAuroraPixelShader = NULL;
+        code->Release();
+    }
+    if (CompileShader(g_strScanShader, sizeof(g_strScanShader) - 1, "ScanPixelShader", "ps.2.0", &code))
+    {
+        if (FAILED(g_pd3dDevice->CreatePixelShader((DWORD *)code->GetBufferPointer(), &g_pScanPixelShader)))
+            g_pScanPixelShader = NULL;
+        code->Release();
+    }
+    {
+        static const char *const kEntry[3] = { "ShadePixelShader", "GrainPixelShader", "SweepPixelShader" };
+        D3DPixelShader **const kOut[3] = { &g_pShadePixelShader, &g_pGrainPixelShader, &g_pSweepPixelShader };
+        for (int i = 0; i < 3; ++i)
+            if (CompileShader(g_strScreenFxShader, sizeof(g_strScreenFxShader) - 1, kEntry[i], "ps.3.0", &code))
+            {
+                if (FAILED(g_pd3dDevice->CreatePixelShader((DWORD *)code->GetBufferPointer(), kOut[i])))
+                    *kOut[i] = NULL;
+                code->Release();
+            }
+    }
+    if (CompileShader(g_strGridShader, sizeof(g_strGridShader) - 1, "GridPixelShader", "ps.3.0", &code))
+    {
+        if (FAILED(g_pd3dDevice->CreatePixelShader((DWORD *)code->GetBufferPointer(), &g_pGridPixelShader)))
+            g_pGridPixelShader = NULL;
         code->Release();
     }
 }
@@ -1879,12 +2074,15 @@ void UiSetTileStyle(int style)
 
 static int g_carouselStyle = UI_CAROUSEL_DEFAULT;
 
+// The look of the carousel being laid out or drawn: the one in use's, or a
+// ghost's while it's drawn. Every carousel's own is in g_looks, by slot.
 static UiCarouselLook g_look;
+static UiCarouselLook g_looks[UI_HOME_CAROUSEL_SLOTS];
+static int g_lookInUse = 0;
 
 void UiSetCarouselStyle(int style)
 {
     g_carouselStyle = (style >= 0 && style < UI_CAROUSEL_STYLE_COUNT) ? style : UI_CAROUSEL_DEFAULT;
-    UiCarouselPreset(g_carouselStyle, &g_look);
 }
 
 // The styles as starting values.
@@ -2029,6 +2227,8 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     memset(layout, 0, sizeof(*layout));
     UiButtonDesignDefault(&layout->buttonDesign);
     layout->particleColor = UI_COLOUR_PRESET0; // white
+    for (int p = 0; p < UI_HOME_PAGES_MAX; ++p)
+        layout->pageDim[p] = -1.0f; // page 1's
     layout->soundVolume = 100.0f;
     for (int kind = 0; kind < UI_HOME_KINDS; ++kind)
     {
@@ -2107,12 +2307,28 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     layout->marginCols = layout->marginRows = -1;
     layout->particleAmount = 40.0f;
     layout->particleSpeed = 30.0f;
+    layout->fxScanlines = false;
+    layout->scanStrength = 40.0f;
+    layout->fxVignette = layout->fxGrain = layout->fxCrt = layout->fxLightning = layout->fxSweep = false;
+    layout->vignette = 50.0f;
+    layout->grain = 30.0f;
+    layout->crt = 50.0f;
+    layout->lightning = 40.0f;
+    layout->sweep = 40.0f;
     // A deep blue into a dark purple, from the top left.
     layout->gradAngle = 45.0f;
     layout->gradStops = 2;
     static const float kColors[3][3] = { { 215.0f, 80.0f, 45.0f }, { 275.0f, 70.0f, 18.0f }, { 185.0f, 75.0f, 35.0f } };
     memcpy(layout->gradColor, kColors, sizeof(kColors));
     layout->gradSpeed = 30.0f;
+    // The Animated background: green waves over charcoal, as the bands
+    // behind a game with no wallpaper are on the default theme.
+    layout->animStyle = UI_ANIM_WAVES;
+    static const float kAnim[2][3] = { { 135.0f, 75.0f, 55.0f }, { 220.0f, 12.0f, 9.0f } };
+    memcpy(layout->animColor, kAnim, sizeof(kAnim));
+    layout->animSpeed = 25.0f;
+    layout->animSize = 50.0f;
+    layout->animGlow = 50.0f;
     // The copies: as the first starts, but not on Home.
     for (int c = 1; c < UI_HOME_COPIES; ++c)
     {
@@ -2151,6 +2367,12 @@ void UiSetHomeLayout(const UiHomeLayout &layout)
     g_homeLayout.floor = g_homeLayout.floor != 0 ? 1 : 0;
     g_homeLayout.floorHeight = Clampf(g_homeLayout.floorHeight, 0.0f, 100.0f);
     g_homeLayout.dim = Clampf(g_homeLayout.dim, 0.0f, 100.0f);
+    if (g_homeLayout.animStyle < 0 || g_homeLayout.animStyle >= UI_ANIM_STYLE_COUNT) g_homeLayout.animStyle = UI_ANIM_WAVES;
+    for (int p = 0; p < UI_HOME_PAGES_MAX; ++p)
+        if (g_homeLayout.pageDim[p] >= 0.0f)
+            g_homeLayout.pageDim[p] = Clampf(g_homeLayout.pageDim[p], 0.0f, 100.0f);
+        else
+            g_homeLayout.pageDim[p] = -1.0f;
     for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
     {
         UiHomeTile &tile = g_homeLayout.tiles[t];
@@ -2208,15 +2430,23 @@ bool UiHomePagesColumn(int copy)
     return HomeLayoutNow().opt[copy][UI_OPT_PAGES_LAYOUT] == 1;
 }
 
-void UiGetCarouselLook(UiCarouselLook *look)
+void UiGetCarouselLookAt(int slot, UiCarouselLook *look)
 {
-    *look = g_look;
+    *look = g_looks[slot >= 0 && slot < UI_HOME_CAROUSEL_SLOTS ? slot : 0];
 }
 
-void UiSetCarouselLook(const UiCarouselLook &look)
+void UiUseCarouselLook(int slot)
 {
-    g_look = look;
-    UiCarouselLook &l = g_look;
+    g_lookInUse = slot >= 0 && slot < UI_HOME_CAROUSEL_SLOTS ? slot : 0;
+    g_look = g_looks[g_lookInUse];
+}
+
+void UiSetCarouselLookAt(int slot, const UiCarouselLook &look)
+{
+    if (slot < 0 || slot >= UI_HOME_CAROUSEL_SLOTS)
+        return;
+    g_looks[slot] = look;
+    UiCarouselLook &l = g_looks[slot];
     if (l.direction < 0 || l.direction > 1) l.direction = 0;
     if (l.focusAt < 0 || l.focusAt > UI_CAROUSEL_AT_RIGHT) l.focusAt = UI_CAROUSEL_AT_LEFT;
     l.place = Clampf(l.place, 0.0f, 100.0f);
@@ -2240,6 +2470,8 @@ void UiSetCarouselLook(const UiCarouselLook &look)
     if (l.scroll < 0 || l.scroll > 3) l.scroll = 1;
     if (l.art < 0 || l.art > 1) l.art = 0;
     if (l.banner < 0 || l.banner > 2) l.banner = 1;
+    if (slot == g_lookInUse)
+        g_look = l;
 }
 
 void UiSetHomeBackground(int mode)
@@ -2550,32 +2782,41 @@ static void FillRoundGradient(float x, float y, float w, float h, float radius,
 // sitting on an empty page.
 static void DrawFullScreenShader(D3DPixelShader *pixelShader, bool blend = false);
 
-static void DrawAmbientBackground()
+// The bands, in these colours, at the time t (seconds, as the bands drift at
+// their own pace), swinging by swing and as wide as width (1 each as made).
+static void DrawWaves(D3DCOLOR topColour, D3DCOLOR bottomColour, D3DCOLOR glowAColour, D3DCOLOR glowBColour,
+                      float t, float swing, float width)
 {
     if (!g_ambientReady)
     {
-        FillRoundGradient(0.0f, 0.0f, g_M.screenW, g_M.screenH, 0.0f, COL_AMBIENT_TOP, COL_AMBIENT_BOTTOM, true);
+        FillRoundGradient(0.0f, 0.0f, g_M.screenW, g_M.screenH, 0.0f, topColour, bottomColour, true);
         return;
     }
-
-    static double startedAt = 0.0;
-    if (startedAt == 0.0)
-        startedAt = TimerMs();
-
-    float frame[4] = {(float)((TimerMs() - startedAt) * 0.001), 1.0f / g_M.screenW, 1.0f / g_M.screenH, 0.0f};
+    float frame[4] = { t, 1.0f / g_M.screenW, 1.0f / g_M.screenH, 0.0f };
     float top[4], bottom[4], glowA[4], glowB[4];
-    ColorToFloat4(COL_AMBIENT_TOP, top);
-    ColorToFloat4(COL_AMBIENT_BOTTOM, bottom);
-    ColorToFloat4(COL_AMBIENT_GLOW_A, glowA);
-    ColorToFloat4(COL_AMBIENT_GLOW_B, glowB);
+    ColorToFloat4(topColour, top);
+    ColorToFloat4(bottomColour, bottom);
+    ColorToFloat4(glowAColour, glowA);
+    ColorToFloat4(glowBColour, glowB);
+    float shape[4] = { swing, width, 0.0f, 0.0f };
 
     g_pd3dDevice->SetPixelShaderConstantF(1, frame, 1);
     g_pd3dDevice->SetPixelShaderConstantF(2, top, 1);
     g_pd3dDevice->SetPixelShaderConstantF(3, bottom, 1);
     g_pd3dDevice->SetPixelShaderConstantF(4, glowA, 1);
     g_pd3dDevice->SetPixelShaderConstantF(5, glowB, 1);
+    g_pd3dDevice->SetPixelShaderConstantF(6, shape, 1);
 
     DrawFullScreenShader(g_pAmbientPixelShader);
+}
+
+static void DrawAmbientBackground()
+{
+    static double startedAt = 0.0;
+    if (startedAt == 0.0)
+        startedAt = TimerMs();
+    DrawWaves(COL_AMBIENT_TOP, COL_AMBIENT_BOTTOM, COL_AMBIENT_GLOW_A, COL_AMBIENT_GLOW_B,
+              (float)((TimerMs() - startedAt) * 0.001), 1.0f, 1.0f);
 }
 
 // The whole screen through one of the full-screen pixel shaders, on the
@@ -3476,6 +3717,8 @@ static bool g_floatPlate = true; // the hints' plate, for one frame
 static bool g_floatBar = false;
 static D3DCOLOR g_floatPlateColour = 0, g_floatInk = 0;
 static float g_floatRadius = -1.0f;
+static bool g_floatSheen = false; // lighter at the top, as Home's other plates with Sheen
+static float g_floatBoxW = 0.0f, g_floatBoxH = 0.0f; // its box's Width and Height, 0 for Auto
 // Home's hints widget: their size, buttons without names, and how far
 // they've faded with nothing pressed. Kept from LayoutFooter to EndFrame,
 // then back to the footer's own.
@@ -3493,6 +3736,8 @@ static void DrawFloatingFooter()
     const D3DCOLOR plateColour = g_floatPlateColour != 0 ? g_floatPlateColour : 0xC72B2B2B;
     const D3DCOLOR ink = g_floatInk != 0 ? g_floatInk : 0xFFFFFFFF;
     const float radius = g_floatRadius;
+    const bool sheen = g_floatSheen;
+    const float boxW = g_floatBoxW, boxH = g_floatBoxH;
     const float scale = g_floatScale, alpha = g_floatAlpha;
     const bool noLabels = g_floatNoLabels;
     g_floatDx = 0.0f;
@@ -3501,6 +3746,8 @@ static void DrawFloatingFooter()
     g_floatBar = false;
     g_floatPlateColour = g_floatInk = 0;
     g_floatRadius = -1.0f;
+    g_floatSheen = false;
+    g_floatBoxW = g_floatBoxH = 0.0f;
     g_floatScale = 1.0f;
     g_floatNoLabels = false;
     g_floatAlpha = 1.0f;
@@ -3517,11 +3764,28 @@ static void DrawFloatingFooter()
     // Grey rather than black, so it shows on the dark pages as well as the
     // light ones; white on it whatever the theme. The theme's corners, as
     // every other card has.
-    if (plate && bar)
-        FillRound(0.0f, y0, g_M.screenW, h, 0.0f, WithAlpha(plateColour, (float)(plateColour >> 24) / 255.0f * alpha));
-    else if (plate)
-        FillRound(x0, y0, x1 - x0, h, radius < 0.0f ? g_M.radius : (radius > h * 0.5f ? h * 0.5f : radius),
-                  WithAlpha(plateColour, (float)(plateColour >> 24) / 255.0f * alpha)); // some of the page showing through
+    if (plate)
+    {
+        // Some of the page showing through.
+        // Grown about its middle to its box, when that's bigger.
+        const D3DCOLOR fill = WithAlpha(plateColour, (float)(plateColour >> 24) / 255.0f * alpha);
+        float px = bar ? 0.0f : x0, pw = bar ? g_M.screenW : x1 - x0, py = y0, ph = h;
+        if (!bar && boxW > pw)
+        {
+            px -= (boxW - pw) * 0.5f;
+            pw = boxW;
+        }
+        if (boxH > ph)
+        {
+            py -= (boxH - ph) * 0.5f;
+            ph = boxH;
+        }
+        const float r = bar ? 0.0f : (radius < 0.0f ? g_M.radius : (radius > ph * 0.5f ? ph * 0.5f : radius));
+        if (sheen)
+            FillRoundGradient(px, py, pw, ph, r, MixColor(fill, 0xFFFFFFFF, 0.12f), fill, true);
+        else
+            FillRound(px, py, pw, ph, r, fill);
+    }
     for (int i = 0; i < count; ++i)
         DrawButtonSprite(hints[i].sprite, hints[i].badgeX + dx, cy, scale, alpha);
     if (noLabels)
@@ -4940,6 +5204,12 @@ static unsigned long RecentCover(const HomeRecentView &tile)
     return tile.cover != 0 ? tile.cover : tile.titleId;
 }
 
+// Its wallpaper's and logo's key, the same way.
+static unsigned long RecentArt(const HomeRecentView &tile)
+{
+    return tile.art != 0 ? tile.art : tile.titleId;
+}
+
 static D3DTexture *BoxArtFor(unsigned long titleId)
 {
     D3DTexture *texture = CachedBoxArt(titleId);
@@ -5356,7 +5626,8 @@ static void AskTileArt(unsigned long titleId)
         return;
     if ((IsHomebrewCoverKey(titleId) || IsIndieGameKey(titleId) || IsEntryCoverKey(titleId) ||
          (titleId & 0xFF000000UL) == 0xEC000000UL) && // a Store name's key (StoreCoverKey)
-        !HasCustomArt(titleId, false)) // unless you gave it one (Change background)
+        !HasCustomArt(titleId, false) &&             // unless you gave it one (Change background)
+        ArtFallbackFor(titleId) == titleId)          // or it's an entry whose title has one
         return;
     if (TileArtFor(titleId) != NULL)
         return;
@@ -5402,7 +5673,11 @@ static const TileLogo *TileLogoFor(unsigned long titleId)
 
 static void AskTileLogo(unsigned long titleId)
 {
-    if (titleId == 0 || (!HasLaunchBoxLogo(titleId) && !HasCustomArt(titleId, true)) || TileLogoFor(titleId) != NULL)
+    // An entry's own key (#77) has its title's logo when you gave it none.
+    const unsigned long title = titleId != 0 ? ArtFallbackFor(titleId) : 0;
+    if (titleId == 0 ||
+        (!HasLaunchBoxLogo(title) && !HasCustomArt(titleId, true) && !HasCustomArt(title, true)) ||
+        TileLogoFor(titleId) != NULL)
         return;
     for (int i = 0; i < g_tileLogoAskedCount; ++i)
         if (g_tileLogoAsked[i] == titleId)
@@ -11044,8 +11319,8 @@ static HomeWallpapers HomeWallpaper(const HomePageView &view, int focus, unsigne
     const unsigned long wanted =
         instead != 0 ? instead
                      : ((focus >= 0 && focus < view.recentCount &&
-                         AppHasOwnArt(view.recents[focus].app, view.recents[focus].titleId, false))
-                            ? view.recents[focus].titleId
+                         AppHasOwnArt(view.recents[focus].app, RecentArt(view.recents[focus]), false))
+                            ? RecentArt(view.recents[focus])
                             : 0);
 
     if (wanted != g_homeArtWanted)
@@ -11074,9 +11349,9 @@ static HomeWallpapers HomeWallpaper(const HomePageView &view, int focus, unsigne
             int i = focus + n;
             if (view.recentCount > 0)
                 i = (i + view.recentCount) % view.recentCount; // the list goes round
-            if (i < 0 || i >= view.recentCount || !AppHasOwnArt(view.recents[i].app, view.recents[i].titleId, false))
+            if (i < 0 || i >= view.recentCount || !AppHasOwnArt(view.recents[i].app, RecentArt(view.recents[i]), false))
                 continue;
-            const unsigned long tid = view.recents[i].titleId;
+            const unsigned long tid = RecentArt(view.recents[i]);
             if (tid != 0 && StoreArtFor(tid, STORE_ART_BACKGROUND) == NULL)
                 RequestStoreArt(tid, STORE_ART_BACKGROUND);
         }
@@ -11886,6 +12161,78 @@ static void DrawThemeGlow(float t, float alpha)
     ShadowRound(cx - gw * 0.5f, cy - gh * 0.5f, gw, gh, gh * 0.5f, S(300.0f), WithAlpha(g_theme.accent, a));
 }
 
+// The Animated background, as its style and settings say. Its clock runs at
+// its Speed - advanced each frame, so a new speed doesn't jump it along.
+static void DrawAnimatedWallpaper()
+{
+    const UiHomeLayout &lay = HomeLayoutNow();
+    static double last = 0.0;
+    static float clock = 0.0f;
+    const double now = TimerMs();
+    float dt = last > 0.0 ? (float)((now - last) * 0.001) : 0.0f;
+    last = now;
+    if (dt > 0.25f)
+        dt = 0.25f; // a hitch, or Home coming back: no leap
+    clock += dt * (0.1f + 3.6f * Clampf(lay.animSpeed, 0.0f, 100.0f) / 100.0f); // 25% about as made
+    const float *c = lay.animColor[0], *b = lay.animColor[1];
+    const D3DCOLOR wave = Hsv(c[0], c[1], c[2]), under = Hsv(b[0], b[1], b[2]);
+    const float glow = Clampf(lay.animGlow, 0.0f, 100.0f) / 100.0f;
+    // The quieter bands a little round the colour wheel from the main one,
+    // so it doesn't read as one flat colour.
+    const D3DCOLOR other = Hsv(fmodf(c[0] + 35.0f, 360.0f), c[1] * 0.8f, c[2] * 0.85f);
+    const float size = Clampf(lay.animSize, 0.0f, 100.0f) / 100.0f;
+    int style = lay.animStyle;
+    if ((style == UI_ANIM_AURORA && g_pAuroraPixelShader == NULL) ||
+        (style == UI_ANIM_GRID && g_pGridPixelShader == NULL) || !g_ambientReady)
+        style = UI_ANIM_WAVES; // its shader didn't compile
+    float frame[4] = { clock, 1.0f / g_M.screenW, 1.0f / g_M.screenH, g_M.screenW / g_M.screenH };
+    float c2[4], c3[4], c4[4], c5[4];
+    switch (style)
+    {
+    case UI_ANIM_AURORA:
+    {
+        // Night sky: the background colour at the top, darker at the foot.
+        ColorToFloat4(MixColor(under, 0xFFFFFFFF, 0.04f) | 0xFF000000, c2);
+        ColorToFloat4(MixColor(under, 0xFF000000, 0.5f) | 0xFF000000, c3);
+        ColorToFloat4(WithAlpha(wave, 0.15f + 0.7f * glow), c4);
+        ColorToFloat4(Hsv(fmodf(c[0] + 60.0f, 360.0f), c[1] * 0.85f, c[2]), c5); // higher up, further round the wheel
+        float shape[4] = { 0.4f + 1.2f * size, 0.0f, 0.0f, 0.0f };
+        g_pd3dDevice->SetPixelShaderConstantF(1, frame, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(2, c2, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(3, c3, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(4, c4, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(5, c5, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(6, shape, 1);
+        DrawFullScreenShader(g_pAuroraPixelShader);
+        break;
+    }
+    case UI_ANIM_GRID:
+    {
+        // The sky the background colour, the ground darker; the lines the
+        // Colour; the sun a quarter of the way back round the wheel (gold
+        // from green, as the old synthwave pink and orange are).
+        ColorToFloat4(MixColor(under, 0xFF000000, 0.3f) | 0xFF000000, c2);
+        ColorToFloat4(MixColor(under, 0xFF000000, 0.6f) | 0xFF000000, c3);
+        ColorToFloat4(WithAlpha(wave, 0.2f + 0.8f * glow), c4);
+        ColorToFloat4(Hsv(fmodf(c[0] + 270.0f, 360.0f), c[1] * 0.8f, 95.0f), c5);
+        float shape[4] = { 0.5f + 1.0f * size, clock * 0.6f, 0.0f, 0.0f };
+        g_pd3dDevice->SetPixelShaderConstantF(1, frame, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(2, c2, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(3, c3, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(4, c4, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(5, c5, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(6, shape, 1);
+        DrawFullScreenShader(g_pGridPixelShader);
+        break;
+    }
+    default: // UI_ANIM_WAVES
+        DrawWaves(MixColor(under, 0xFFFFFFFF, 0.03f) | 0xFF000000, MixColor(under, 0xFF000000, 0.4f) | 0xFF000000,
+                  WithAlpha(wave, glow * 0.6f), WithAlpha(other, glow * 0.45f), clock, 0.2f + 1.6f * size,
+                  0.5f + size);
+        break;
+    }
+}
+
 // The Solid colour background.
 static void DrawSolidWallpaper()
 {
@@ -11935,8 +12282,9 @@ static void DrawParticles(float t)
     const float W = g_M.screenW, H = g_M.screenH;
     const bool bokeh = lay.particleStyle == UI_PARTICLES_BOKEH;
     const bool rings = lay.particleStyle == UI_PARTICLES_RINGS;
+    const bool rain = lay.particleStyle == UI_PARTICLES_RAIN;
     const float amount = Clampf(lay.particleAmount, 0.0f, 100.0f) / 100.0f;
-    const int count = rings ? 2 + (int)(amount * 14.0f)
+    const int count = rain ? 10 + (int)(amount * 110.0f) : rings ? 2 + (int)(amount * 14.0f)
                             : (bokeh ? 4 + (int)(amount * 32.0f) : 12 + (int)(amount * (PARTICLES_MAX - 12)));
     const float speed = 0.2f + 1.8f * Clampf(lay.particleSpeed, 0.0f, 100.0f) / 100.0f;
     const D3DCOLOR ink = (D3DCOLOR)UiColourResolve(lay.particleColor, COL_TEXT);
@@ -11944,7 +12292,35 @@ static void DrawParticles(float t)
     {
         const float r0 = ParticleHash(i, 0), r1 = ParticleHash(i, 1), r2 = ParticleHash(i, 2);
         const float r3 = ParticleHash(i, 3), r4 = ParticleHash(i, 4);
-        if (rings)
+        if (rain)
+        {
+            // Each drop falls straight and quick to a spot in the lower half
+            // of the screen and splashes there: a ring flattened, as if seen
+            // across water, widening and fading. Then it's born again
+            // somewhere else, from the hash of its number and how many times.
+            const float fall = 0.55f + 0.5f * r2, splash = 0.45f; // seconds, at Speed 1
+            const float life = (fall + splash) / speed;
+            const float age = t / life + r0;
+            const int born = (int)floorf(age);
+            const float k = (age - (float)born) * (fall + splash);
+            const float x = W * ParticleHash(i * 37 + born, 5);
+            const float land = H * (0.5f + 0.5f * ParticleHash(i * 37 + born, 6));
+            const float a = 0.25f + 0.35f * r4;
+            if (k < fall)
+            {
+                const float len = S(14.0f + 26.0f * r3);
+                const float y = land * (k / fall); // the drop's head
+                FillRound(x - S(1.0f), y - len, S(2.0f), len, S(1.0f), WithAlpha(ink, a * 0.8f));
+            }
+            else
+            {
+                const float s = (k - fall) / splash; // 0..1 through the splash
+                const float d = S(8.0f + 28.0f * r2) * (0.2f + 0.8f * s);
+                StrokeRound(x - d * 0.5f, land - d * 0.15f, d, d * 0.3f, d * 0.15f, S(1.5f),
+                            WithAlpha(ink, a * (1.0f - s)));
+            }
+        }
+        else if (rings)
         {
             // Each ring lives a few seconds, growing from a point and fading
             // as it goes; then it's born again somewhere else - where, from
@@ -11995,6 +12371,72 @@ static void DrawParticles(float t)
     }
 }
 
+// Something that happens now and then - a lightning strike, a sweep of
+// light: how far into one it is now (0-1), or -1 between them. One in each
+// stretch of time, when in it from a hash of which stretch it is, so the
+// gaps vary; often (0-100) shortens the stretches.
+static float FxEvent(float t, float often, float lasts, float most, float least, int salt)
+{
+    const float every = most + (least - most) * Clampf(often, 0.0f, 100.0f) / 100.0f;
+    const int which = (int)floorf(t / every);
+    const float at = (every - lasts) * ParticleHash(which, salt);
+    const float k = (t - which * every - at) / lasts;
+    return k >= 0.0f && k < 1.0f ? k : -1.0f;
+}
+
+// The effects over everything else on the background: Lightning, Light
+// sweep, Film grain, then the Vignette and CRT curve's shading on top.
+static void DrawScreenFx(const UiHomeLayout &lay, float t)
+{
+    if (!g_ambientReady)
+        return;
+    float frame[4] = { t, 1.0f / g_M.screenW, 1.0f / g_M.screenH, g_M.screenW / g_M.screenH };
+    if (lay.fxLightning)
+    {
+        // A strike: a bright flash, a dip, a second, fading - over about
+        // a second, every 30 seconds to every 5.
+        const float k = FxEvent(t, lay.lightning, 1.1f, 30.0f, 5.0f, 21);
+        if (k >= 0.0f)
+        {
+            float a = k < 0.08f ? k / 0.08f : (k < 0.18f ? 1.0f - (k - 0.08f) * 7.0f : 0.0f);
+            if (k >= 0.24f)
+                a = 0.85f * expf(-(k - 0.24f) * 6.0f);
+            DrawRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, WithAlpha(0xFFE4ECFF, 0.45f * Clampf(a, 0.0f, 1.0f)));
+        }
+    }
+    if (lay.fxSweep && g_pSweepPixelShader != NULL)
+    {
+        // Across in about two seconds, every 25 seconds to every 4.
+        const float k = FxEvent(t, lay.sweep, 2.2f, 25.0f, 4.0f, 22);
+        if (k >= 0.0f)
+        {
+            const float s = k * k * (3.0f - 2.0f * k);
+            float amount[4] = { 0.22f, 0.0f, 0.0f, -0.4f + s * (frame[3] + 1.3f) };
+            g_pd3dDevice->SetPixelShaderConstantF(1, frame, 1);
+            g_pd3dDevice->SetPixelShaderConstantF(2, amount, 1);
+            DrawFullScreenShader(g_pSweepPixelShader, true);
+        }
+    }
+    if (lay.fxGrain && g_pGrainPixelShader != NULL)
+    {
+        float stepped[4] = { floorf(t * 24.0f), frame[1], frame[2], frame[3] };
+        float amount[4] = { 0.0f, Clampf(lay.grain, 0.0f, 100.0f) / 100.0f, 0.0f, 0.0f };
+        g_pd3dDevice->SetPixelShaderConstantF(1, stepped, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(2, amount, 1);
+        DrawFullScreenShader(g_pGrainPixelShader, true);
+    }
+    if ((lay.fxVignette || lay.fxCrt) && g_pShadePixelShader != NULL)
+    {
+        float amount[4] = { lay.fxVignette ? Clampf(lay.vignette, 0.0f, 100.0f) / 100.0f : 0.0f, 0.0f,
+                            lay.fxCrt ? Clampf(lay.crt, 0.0f, 100.0f) / 100.0f : 0.0f, 0.0f };
+        if (lay.fxCrt && amount[2] < 0.01f)
+            amount[2] = 0.01f; // on at 0%: the corners still round
+        g_pd3dDevice->SetPixelShaderConstantF(1, frame, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(2, amount, 1);
+        DrawFullScreenShader(g_pShadePixelShader, true);
+    }
+}
+
 static void DrawHomeEffects()
 {
     const UiHomeLayout &lay = HomeLayoutNow();
@@ -12007,6 +12449,16 @@ static void DrawHomeEffects()
         DrawThemeGlow(t, g_theme.p.light ? 0.35f : 0.55f);
     if (lay.fxParticles)
         DrawParticles(t);
+    if (lay.fxScanlines && g_pScanPixelShader != NULL && g_ambientReady)
+    {
+        // 240 lines down the screen, whatever its height; the band takes
+        // about twelve seconds to roll down it.
+        float shape[4] = { g_M.screenH / 240.0f, 0.6f * Clampf(lay.scanStrength, 0.0f, 100.0f) / 100.0f,
+                           fmodf(t / 12.0f, 1.0f), 1.0f / g_M.screenH };
+        g_pd3dDevice->SetPixelShaderConstantF(1, shape, 1);
+        DrawFullScreenShader(g_pScanPixelShader, true);
+    }
+    DrawScreenFx(lay, t);
 }
 
 // One tile in the recents row: the disc's own face when there's no box art
@@ -12056,7 +12508,7 @@ static void DrawHomeTileArt(const HomeRecentView &tile, float x, float y, float 
     if (tile.disc && cover == NULL)
         DrawDiscArt(x, y, s, h);
     else
-        DrawTileArtStyled(tile.titleId, cover, NULL, x, y, s, h, turn, shade);
+        DrawTileArtStyled(RecentArt(tile), cover, NULL, x, y, s, h, turn, shade);
 
     // What's in the drive: a small disc in the top right corner, on a dark
     // dot so it reads over any cover.
@@ -12105,7 +12557,7 @@ static void DrawHomeTileLetter(const HomeRecentView &tile, float x, float y, flo
 static void DrawHomeTileBand(const HomeRecentView &tile, float x, float y, float s, float h, bool text,
                              bool live = true)
 {
-    if (!tile.favourites && AppHasOwnArt(tile.app, tile.titleId, true) && CardHasLogo(tile.titleId))
+    if (!tile.favourites && AppHasOwnArt(tile.app, RecentArt(tile), true) && CardHasLogo(RecentArt(tile)))
         return; // its logo says it
     const float bandH = LineHeight(0.8f) * 1.2f + S(18.0f);
     if (!text)
@@ -12137,6 +12589,7 @@ struct HomePartBox
     bool shown;
     bool bottom;
     float x, cy, w, h; // left edge, the line it's centred on, its width and height
+    float frameW, frameH; // its box (Width and Height), centred on it: at least w and h
 };
 static HomePartBox g_homeParts[UI_HOME_PART_COUNT];
 static float g_homeRoomTop = 0.0f, g_homeRoomBottom = 0.0f;
@@ -12180,6 +12633,31 @@ static int HomeOpt(int opt)
     return HomeLayoutNow().opt[g_partCopy][opt];
 }
 
+// A widget with a Width or Height of its own is the size of that box: what's
+// on it is scaled to fit inside, its shape kept, in place of its Size. The
+// scale each part is drawn at then, worked out by LayOutHomeParts.
+static float g_homeFit[UI_HOME_PART_COUNT];
+static bool g_homeFitOn[UI_HOME_PART_COUNT];
+
+// The game name's Name size, a percentage - fitted to its box, or set.
+static int HomeNameSizeOpt()
+{
+    const int part = UI_HOME_PART_ID(UI_HOME_PART_NAME, g_partCopy);
+    if (g_homeFitOn[part])
+        return (int)(g_homeFit[part] * 100.0f + 0.5f);
+    return HomeLayoutNow().opt[g_partCopy][UI_OPT_NAME_SIZE];
+}
+
+// A widget's size as a scale, 1 its 100%: fitted to its box, or its Size
+// option (sizeOpt, a percentage) between lo and hi.
+static float HomeSizeScale(int kind, int sizeOpt, float lo, float hi)
+{
+    const int part = UI_HOME_PART_ID(kind, g_partCopy);
+    if (g_homeFitOn[part])
+        return g_homeFit[part];
+    return Clampf((float)HomeOpt(sizeOpt), lo, hi) / 100.0f;
+}
+
 // Lays out or draws a part's copy, as long as this is in scope.
 struct HomeCopyScope
 {
@@ -12192,7 +12670,7 @@ struct HomeCopyScope
 // row height they are, and so their names and gaps with them.
 static float HomeNavScale()
 {
-    return Clampf((float)HomeOpt(UI_OPT_PAGES_SIZE), 25.0f, 300.0f) / 100.0f; // Size, %: 100 the old Medium
+    return HomeSizeScale(UI_HOME_PART_PAGES, UI_OPT_PAGES_SIZE, 25.0f, 300.0f); // Size, %: 100 the old Medium
 }
 
 static bool HomeNavColumn()
@@ -12272,18 +12750,53 @@ static float HomePlatePadV(int part, float own, float k)
     return p < 0 ? own : S((float)p * 0.5f) * k;
 }
 
+// Its box's Width and Height in pixels, as a tile's on Home's grid: both 0
+// for Auto, which it is unless both are set. The copy's in scope.
+static void HomeBoxTarget(int part, float *w, float *h)
+{
+    const int kind = UI_HOME_PART_KIND(part);
+    const int cols = HomeOpt(UI_OPT_BOX_COLS + kind), rows = HomeOpt(UI_OPT_BOX_ROWS + kind);
+    *w = *h = 0.0f;
+    if (cols <= 0 || rows <= 0)
+        return;
+    const UiHomeGrid g = UiHomeGridNow();
+    *w = cols * g.colW + (cols - 1) * g.gap;
+    *h = rows * g.rowPitch - g.gap;
+}
+
 // Draws its background, if it has one: a plate over x, top, w, h with its
-// own corners own - or a bar right across the screen at that height.
+// own corners own - grown about its middle to its box, when that's bigger -
+// or a bar right across the screen at that height. With Sheen, lighter at
+// the top as a tile with Sheen is (DrawHomeTileQuads).
 static void DrawHomePlate(int part, float x, float top, float w, float h, float own, bool plainLight)
 {
     const int style = HomePlateStyle(part);
     if (style == 0)
         return;
+    float boxW, boxH;
+    HomeBoxTarget(part, &boxW, &boxH);
+    if (boxW > w)
+    {
+        x -= (boxW - w) * 0.5f;
+        w = boxW;
+    }
+    if (boxH > h)
+    {
+        top -= (boxH - h) * 0.5f;
+        h = boxH;
+    }
     const D3DCOLOR colour = HomePlateColour(part, plainLight);
+    const bool sheen = HomeOpt(UI_OPT_PLATE_SHEEN + UI_HOME_PART_KIND(part)) != 0;
     if (style == 2)
-        FillRound(0.0f, top, g_M.screenW, h, 0.0f, colour);
+    {
+        x = 0.0f;
+        w = g_M.screenW;
+    }
+    const float r = style == 2 ? 0.0f : HomePlateRadius(part, own, h);
+    if (sheen)
+        FillRoundGradient(x, top, w, h, r, MixColor(colour, 0xFFFFFFFF, 0.12f), colour, true);
     else
-        FillRound(x, top, w, h, HomePlateRadius(part, own, h), colour);
+        FillRound(x, top, w, h, r, colour);
 }
 
 // While a part's text is drawn, its own colour in place of the theme's text
@@ -12373,7 +12886,7 @@ struct HomeProfileGeom
 
 static float HomeProfileScale()
 {
-    return Clampf((float)HomeOpt(UI_OPT_PROFILE_SIZE), 25.0f, 300.0f) / 100.0f; // Size, %: 100 the old Medium
+    return HomeSizeScale(UI_HOME_PART_PROFILE, UI_OPT_PROFILE_SIZE, 25.0f, 300.0f); // Size, %: 100 the old Medium
 }
 
 // The picture's box: a square the size of a row of text, or for the full
@@ -12607,7 +13120,7 @@ static int HomeNameLines(int size)
 static void HomeNameMeasure(const HomePageView &view, const HomeLayout &L, HomeNameGeom &g)
 {
     g.name = HomeNameText(view, g.count, sizeof(g.count));
-    const int size = HomeOpt(UI_OPT_NAME_SIZE);
+    const int size = HomeNameSizeOpt();
     g.scale = HomeNameScaleFor(size);
     const float most = HomeNameMaxW(size);
     g.lines = 0;
@@ -12619,9 +13132,9 @@ static void HomeNameMeasure(const HomePageView &view, const HomeLayout &L, HomeN
     // would be over two lines, no wider than it may run.
     if (HomeOpt(UI_OPT_NAME_LOGO) && g.name != NULL && view.recentFocus >= 0 && view.recentFocus < view.recentCount &&
         !view.recents[view.recentFocus].favourites &&
-        AppHasOwnArt(view.recents[view.recentFocus].app, view.recents[view.recentFocus].titleId, true))
+        AppHasOwnArt(view.recents[view.recentFocus].app, RecentArt(view.recents[view.recentFocus]), true))
     {
-        const unsigned long titleId = view.recents[view.recentFocus].titleId;
+        const unsigned long titleId = RecentArt(view.recents[view.recentFocus]);
         AskTileLogo(titleId);
         const TileLogo *logo = TileLogoFor(titleId);
         if (logo != NULL && logo->width > 0.0f && logo->height > 0.0f)
@@ -12857,7 +13370,7 @@ static void HomeTempValue(const HomePageView &view, int sensor, char *out, size_
 // 0 fine, 1 warm (60 C), 2 hot (75 C).
 static float HomeTempScale()
 {
-    return Clampf((float)HomeOpt(UI_OPT_TEMP_SIZE), 25.0f, 300.0f) / 100.0f; // Size, %: 100 the old Medium
+    return HomeSizeScale(UI_HOME_PART_TEMP, UI_OPT_TEMP_SIZE, 25.0f, 300.0f); // Size, %: 100 the old Medium
 }
 
 static float HomeTempPadH()
@@ -12962,7 +13475,7 @@ static void HomeTempSize(const HomePageView &view, float navH, float *w, float *
 // one; gone with no disc in, if it hides then.
 static float HomeDiscScale()
 {
-    return Clampf((float)HomeOpt(UI_OPT_DISC_SIZE), 25.0f, 300.0f) / 100.0f; // Size, %: 100 the old Medium
+    return HomeSizeScale(UI_HOME_PART_DISC, UI_OPT_DISC_SIZE, 25.0f, 300.0f); // Size, %: 100 the old Medium
 }
 
 static float HomeDiscPadH()
@@ -13018,7 +13531,7 @@ static const char *HomeDiscText(const HomePageView &view)
 // it has one.
 static float HomeDownloadScale()
 {
-    return Clampf((float)HomeOpt(UI_OPT_DOWNLOAD_SIZE), 25.0f, 300.0f) / 100.0f; // Size, %: 100 the old Medium
+    return HomeSizeScale(UI_HOME_PART_DOWNLOAD, UI_OPT_DOWNLOAD_SIZE, 25.0f, 300.0f); // Size, %: 100 the old Medium
 }
 
 static float HomeDownloadPadH()
@@ -13156,7 +13669,7 @@ bool UiHomeDownloadRect(float *x, float *y, float *w, float *h, int copy)
 // one; amber and red as a drive fills, if coloured.
 static float HomeStorageScale()
 {
-    return Clampf((float)HomeOpt(UI_OPT_STORAGE_SIZE), 25.0f, 300.0f) / 100.0f; // Size, %: 100 the old Medium
+    return HomeSizeScale(UI_HOME_PART_STORAGE, UI_OPT_STORAGE_SIZE, 25.0f, 300.0f); // Size, %: 100 the old Medium
 }
 
 static float HomeStoragePadH()
@@ -13569,7 +14082,7 @@ static void DrawImageRings(float cx, float cy, float w, float alpha)
 // and shoulders in a square half that.
 static void HomeAvatarSize(float navH, float *w, float *h)
 {
-    const float k = Clampf((float)HomeOpt(UI_OPT_AVATAR_SIZE), 25.0f, 600.0f) / 100.0f;
+    const float k = HomeSizeScale(UI_HOME_PART_AVATAR, UI_OPT_AVATAR_SIZE, 25.0f, 600.0f);
     if (HomeOpt(UI_OPT_AVATAR_VIEW) == 1)
     {
         *w = *h = navH * 2.0f * k;
@@ -13585,7 +14098,7 @@ static void HomeAvatarSize(float navH, float *w, float *h)
 // with none yet, a square - so editing can still find it.
 static void HomeImageSize(float navH, float *w, float *h)
 {
-    *h = navH * 1.8f * Clampf((float)HomeOpt(UI_OPT_IMAGE_SIZE), 10.0f, 400.0f) / 100.0f; // 100% the old Medium
+    *h = navH * 1.8f * HomeSizeScale(UI_HOME_PART_IMAGE, UI_OPT_IMAGE_SIZE, 10.0f, 400.0f); // 100% the old Medium
     *w = g_imageWidgetTex != NULL && g_imageWidgetH > 0.0f ? *h * g_imageWidgetW / g_imageWidgetH : *h;
 }
 
@@ -13594,7 +14107,7 @@ static void HomeImageSize(float navH, float *w, float *h)
 // its Size, on a plate if it has one.
 static float HomeClockScale()
 {
-    return Clampf((float)HomeOpt(UI_OPT_CLOCK_SIZE), 25.0f, 300.0f) / 100.0f; // Size, %: 100 the old Medium
+    return HomeSizeScale(UI_HOME_PART_CLOCK, UI_OPT_CLOCK_SIZE, 25.0f, 300.0f); // Size, %: 100 the old Medium
 }
 
 #define HOME_CLOCK_DATE_SCALE 0.62f
@@ -13762,7 +14275,7 @@ static int HomePageShown();
 
 static float HomeDotsScale()
 {
-    return Clampf((float)HomeOpt(UI_OPT_DOTS_SIZE), 25.0f, 300.0f) / 100.0f;
+    return HomeSizeScale(UI_HOME_PART_PAGEDOTS, UI_OPT_DOTS_SIZE, 25.0f, 300.0f);
 }
 
 static void HomeDotsNumbers(char *out, size_t size)
@@ -14585,12 +15098,12 @@ static void DrawHomeWidgetTextOne(const HomePageView &view, const HomeLayout &L,
         float y = nameBox.cy + nameBox.h * 0.5f - g.textH;
         if (g.logo != NULL || g.hideName)
             ; // drawn with the quads, or its logo's still coming
-        else if (g.lines == 1 && HomeNameLines(HomeOpt(UI_OPT_NAME_SIZE)) == 1)
+        else if (g.lines == 1 && HomeNameLines(HomeNameSizeOpt()) == 1)
             TextMidOutline(outline, x, y + LineHeight(g.scale) * 0.5f, g.scale, ink, g.name,
                            align | ATGFONT_TRUNCATED, g.textW, true);
         else if (g.lines > 0)
         {
-            const int size = HomeOpt(UI_OPT_NAME_SIZE);
+            const int size = HomeNameSizeOpt();
             const WrapLayout &w = LayOutWrap(g.name, HomeNameMaxW(size), g.scale, true, HomeNameLines(size));
             for (int i = 0; i < w.count; ++i)
             {
@@ -14623,7 +15136,7 @@ static void DrawHomeWidgetTextOne(const HomePageView &view, const HomeLayout &L,
             // The description, wrapped as it was measured.
             y += S(8.0f);
             const int descOpt = HomeOpt(UI_OPT_NAME_DESCRIPTION);
-            const WrapLayout &w = LayOutWrap(g.desc, HomeNameMaxW(HomeOpt(UI_OPT_NAME_SIZE)), HOME_NAME_DESC_SCALE,
+            const WrapLayout &w = LayOutWrap(g.desc, HomeNameMaxW(HomeNameSizeOpt()), HOME_NAME_DESC_SCALE,
                                              false, descOpt > 8 ? 8 : descOpt);
             for (int i = 0; i < w.count; ++i)
             {
@@ -15719,7 +16232,7 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         // Its colour, the picture over it filling it - cropped to its shape,
         // so a photo fills it and a logo's see-through shows the colour.
         if (metro)
-            DrawRect(x, y, w, h, fill);
+            FillRound(x, y, w, h, r, fill);
         else
             FillRoundGradient(x, y, w, h, r, MixColor(fill, 0xFFFFFFFF, 0.12f), fill, true);
         const TilePicture *pic = TilePictureFor(i, tile.picture);
@@ -15767,7 +16280,7 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         // A colour, its icon in the middle - or a picture, or games' art,
         // behind it.
         if (metro)
-            DrawRect(x, y, w, h, fill);
+            FillRound(x, y, w, h, r, fill);
         else
             FillRoundGradient(x, y, w, h, r, MixColor(fill, 0xFFFFFFFF, 0.12f), fill, true);
         const bool onArt = TileOnArt(view, i);
@@ -15775,14 +16288,14 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         {
             const TilePicture *bgPic = TilePictureIn(g_tileBgPictures[i], tile.bgPicture, false);
             if (bgPic != NULL && bgPic->h > 0.0f)
-                DrawCropped(bgPic->tex, bgPic->w / bgPic->h, x, y, w, h, metro ? 0.0f : r,
+                DrawCropped(bgPic->tex, bgPic->w / bgPic->h, x, y, w, h, r,
                             WithAlpha(0xFFFFFFFF, ArtFade(bgPic->tex)));
         }
         else if (onArt)
-            DrawGamesCollage(game, x, y, w, h, metro ? 0.0f : r);
+            DrawGamesCollage(game, x, y, w, h, r);
         if (onArt) // darker toward the foot, for the name
             DrawShape(NULL, x, y, w, h, 0.0f, 0, 0, 1, 1, 0xFFFFFFFF, 0x00000000, 0x8C000000, true,
-                      Shape(metro ? 0.0f : r));
+                      Shape(r));
         const int icon = view.tileIcons[i];
         float cx, cy, size;
         TileIconSpot(tile, x, y, w, h, &cx, &cy, &size);
@@ -15793,10 +16306,10 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         {
             // Fill: over the whole tile, cropped to its shape - darker toward
             // its foot, for the name.
-            DrawCropped(pic->tex, pic->w / pic->h, x, y, w, h, metro ? 0.0f : r,
+            DrawCropped(pic->tex, pic->w / pic->h, x, y, w, h, r,
                         WithAlpha(0xFFFFFFFF, ArtFade(pic->tex)));
             DrawShape(NULL, x, y, w, h, 0.0f, 0, 0, 1, 1, 0xFFFFFFFF, 0x00000000, 0x8C000000, true,
-                      Shape(metro ? 0.0f : r));
+                      Shape(r));
         }
         else if (pic != NULL && pic->w > 0.0f && pic->h > 0.0f)
         {
@@ -15818,7 +16331,7 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
     else if (game.favourites)
     {
         if (metro)
-            DrawRect(x, y, w, h, fill);
+            FillRound(x, y, w, h, r, fill);
         else
             FillRoundGradient(x, y, w, h, r, 0xFF2A2F2A, 0xFF151815, true);
         DrawFavouritesTile(tile, game, i, x, y, w, h, r);
@@ -15829,10 +16342,10 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         // until that's here, its cover in the middle of the colour.
         D3DTexture *cover = BoxArtFor(RecentCover(game));
         bool drawn = false;
-        if (TileIsWide(tile) && AppHasOwnArt(game.app, game.titleId, false))
+        if (TileIsWide(tile) && AppHasOwnArt(game.app, RecentArt(game), false))
         {
-            AskTileArt(game.titleId);
-            const TileArt *wall = TileArtFor(game.titleId);
+            AskTileArt(RecentArt(game));
+            const TileArt *wall = TileArtFor(RecentArt(game));
             if (wall != NULL && ArtFade(wall->texture) > 0.0f)
             {
                 float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
@@ -15872,7 +16385,7 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
             else
             {
                 if (metro)
-                    DrawRect(x, y, w, h, fill);
+                    FillRound(x, y, w, h, r, fill);
                 else
                     FillRoundGradient(x, y, w, h, r, MixColor(fill, 0xFFFFFFFF, 0.12f), fill, true);
                 DrawTileArt(cover, NULL, x + (w - h * 0.84f) * 0.5f, y + h * 0.08f, h * 0.84f, h * 0.84f);
@@ -15887,7 +16400,7 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         (tile.kind == UI_TILE_KIND_GAME || tile.kind == UI_TILE_KIND_RECENT || tile.kind == UI_TILE_KIND_FEATURED ||
          tile.kind == UI_TILE_KIND_DISC) &&
         game.titleId != 0 &&
-        !game.favourites && AppHasOwnArt(game.app, game.titleId, false))
+        !game.favourites && AppHasOwnArt(game.app, RecentArt(game), false))
     {
         const float period = 12.0f, t = fmodf((float)(TimerMs() / 1000.0) + i * 1.7f, period);
         float alt = t < 6.0f ? 0.0f : 1.0f;
@@ -15899,8 +16412,8 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         {
             if (!TileIsWide(tile))
             {
-                AskTileArt(game.titleId);
-                const TileArt *wall = TileArtFor(game.titleId);
+                AskTileArt(RecentArt(game));
+                const TileArt *wall = TileArtFor(RecentArt(game));
                 if (wall != NULL)
                 {
                     float u0 = 0.0f, u1 = 1.0f;
@@ -15916,8 +16429,8 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
             }
             else
             {
-                AskTileLogo(game.titleId);
-                const TileLogo *logo = TileLogoFor(game.titleId);
+                AskTileLogo(RecentArt(game));
+                const TileLogo *logo = TileLogoFor(RecentArt(game));
                 if (logo != NULL && logo->width > 0.0f)
                 {
                     FillRound(x, y, w, h, r, WithAlpha(0xFF000000, 0.45f * alt));
@@ -15942,17 +16455,24 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
     const char *bandLabel = view.tileLabels[i];
     if (artTile && nameOnIt && bandLabel != NULL && bandLabel[0] != '\0')
     {
+        // Rounded as the tile, so its foot keeps the tile's corners.
+        g_shapeWithin = true;
+        g_shapeWithinRect[0] = x;
+        g_shapeWithinRect[1] = y;
+        g_shapeWithinRect[2] = w;
+        g_shapeWithinRect[3] = h;
         if (metro)
         {
             const float scale = h < g_M.screenH * 0.19f ? 0.9f : 0.96f; // as DrawHomeTileText's
             const float bandH = LineHeight(scale) + S(20.0f);
-            DrawRect(x, y + h - bandH, w, bandH, 0xB0000000);
+            FillRound(x, y + h - bandH, w, bandH, r, 0xB0000000);
         }
         else
         {
             const float bandH = LineHeight(0.62f) + S(12.0f);
-            DrawGradientRect(x, y + h - bandH * 1.6f, w, bandH * 1.6f, 0x00000000, 0xC0000000, true);
+            FillRoundGradient(x, y + h - bandH * 1.6f, w, bandH * 1.6f, r, 0x00000000, 0xC0000000, true);
         }
+        g_shapeWithin = false;
     }
     if (focused)
     {
@@ -16023,6 +16543,64 @@ static void DrawHomeTileText(const HomePageView &view, int i, bool focused)
         MarqueeTextMid(x, y + h + S(12.0f) + LineHeight(0.72f) * 0.5f, 0.72f, COL_ON_IMAGE, label, w + S(80.0f), true);
 }
 
+// A background some widgets draw outside what's on them (the profile, the
+// avatar, the image), which their box has to leave room for: across and down.
+static void HomeOutsidePad(int part, float *px, float *py)
+{
+    *px = *py = 0.0f;
+    const int kind = UI_HOME_PART_KIND(part);
+    if (kind == UI_HOME_PART_PROFILE)
+    {
+        *px = HomePlatePadH(part, S(12.0f), 1.0f);
+        *py = HomePlatePadV(part, S(8.0f), 1.0f);
+    }
+    else if (kind == UI_HOME_PART_AVATAR || kind == UI_HOME_PART_IMAGE)
+    {
+        *px = HomePlatePadH(part, S(12.0f), 1.0f);
+        *py = HomePlatePadV(part, S(12.0f), 1.0f);
+    }
+}
+
+// The scale a part with a box is drawn at: what's on it as big as fits in
+// the box (w by h, 0 for Auto), its shape kept - measured and scaled a few
+// times over, as text and padding don't grow quite evenly. The copy's in
+// scope.
+static void HomeFitToBox(const HomePageView &view, const HomeLayout &L, int navCount, int part, float w, float h)
+{
+    float px, py;
+    HomeOutsidePad(part, &px, &py);
+    const float roomW = w - px * 2.0f, roomH = h - py * 2.0f;
+    if (UI_HOME_PART_KIND(part) == UI_HOME_PART_HINTS)
+    {
+        // The hints are measured at the scale they were last drawn at, and
+        // take the new one next frame.
+        float hw, hh;
+        HomePartSize(view, L, navCount, part, &hw, &hh);
+        const float at = g_floatScale > 0.0f ? g_floatScale : 1.0f;
+        float k = 8.0f;
+        if (w > 0.0f && hw > 0.0f)
+            k = roomW / (hw / at);
+        if (h > 0.0f && hh > 0.0f && roomH / (hh / at) < k)
+            k = roomH / (hh / at);
+        g_homeFit[part] = Clampf(k, 0.1f, 8.0f);
+        return;
+    }
+    g_homeFit[part] = 1.0f;
+    for (int pass = 0; pass < 3; ++pass)
+    {
+        float cw, ch;
+        HomePartSize(view, L, navCount, part, &cw, &ch);
+        if (cw <= 0.0f || ch <= 0.0f)
+            return;
+        float ratio = 8.0f;
+        if (w > 0.0f)
+            ratio = roomW / cw;
+        if (h > 0.0f && roomH / ch < ratio)
+            ratio = roomH / ch;
+        g_homeFit[part] = Clampf(g_homeFit[part] * ratio, 0.1f, 8.0f);
+    }
+}
+
 static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int navCount)
 {
     const UiHomeLayout &lay = HomeLayoutNow();
@@ -16032,19 +16610,35 @@ static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int n
     const float gap = S(24.0f);
 
     float widths[UI_HOME_PART_COUNT], heights[UI_HOME_PART_COUNT];
+    // Each placed by its box - its Width and Height, or what's on it, which
+    // ever is bigger - with what's on it in the box's middle.
+    float frameW[UI_HOME_PART_COUNT], frameH[UI_HOME_PART_COUNT];
     for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
+    {
+        const HomeCopyScope scope(i);
+        HomeBoxTarget(i, &frameW[i], &frameH[i]);
+        g_homeFitOn[i] = frameW[i] > 0.0f || frameH[i] > 0.0f;
+        if (g_homeFitOn[i])
+            HomeFitToBox(view, L, navCount, i, frameW[i], frameH[i]);
         HomePartSize(view, L, navCount, i, &widths[i], &heights[i]);
+        if (frameW[i] < widths[i])
+            frameW[i] = widths[i];
+        if (frameH[i] < heights[i])
+            frameH[i] = heights[i];
+    }
     for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
     {
         HomePartBox &box = g_homeParts[i];
         box.shown = !lay.hidden[i] && widths[i] > 0.0f;
         box.w = widths[i];
         box.h = heights[i];
-        box.cy = top + box.h * 0.5f + (bottom - top - box.h) * lay.y[i] / 100.0f;
+        box.frameW = frameW[i];
+        box.frameH = frameH[i];
+        box.cy = top + frameH[i] * 0.5f + (bottom - top - frameH[i]) * lay.y[i] / 100.0f;
         if (UiHomePartPage(i) != UI_HOME_PAGE_EVERY) // on its page, scrolling with it
             box.cy += HomePageShiftY(UiHomePartPage(i));
         box.bottom = lay.y[i] > 50.0f;
-        box.x = left + (right - left - box.w) * lay.x[i] / 100.0f;
+        box.x = left + (right - left - frameW[i]) * lay.x[i] / 100.0f + (frameW[i] - box.w) * 0.5f;
     }
 
     bool placed[UI_HOME_PART_COUNT] = { false };
@@ -16059,14 +16653,14 @@ static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int n
             if (g_homeParts[j].shown && !placed[j] && fabsf(lay.x[j] - lay.x[i]) < 0.01f &&
                 fabsf(lay.y[j] - lay.y[i]) < 0.01f && UiHomePartPage(j) == UiHomePartPage(i))
             {
-                total += widths[j] + (n > 0 ? gap : 0.0f);
+                total += frameW[j] + (n > 0 ? gap : 0.0f);
                 group[n++] = j;
             }
         float x = left + (right - left - total) * lay.x[i] / 100.0f;
         for (int k = 0; k < n; ++k)
         {
-            g_homeParts[group[k]].x = x;
-            x += widths[group[k]] + gap;
+            g_homeParts[group[k]].x = x + (frameW[group[k]] - widths[group[k]]) * 0.5f;
+            x += frameW[group[k]] + gap;
             placed[group[k]] = true;
         }
     }
@@ -16111,20 +16705,20 @@ static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int n
         const HomePartBox &box = g_homeParts[i];
         if (!box.shown || lay.partPage[i] != UI_HOME_PAGE_EVERY)
             continue;
-        if (lay.y[i] < 50.0f && box.cy + box.h * 0.5f + S(16.0f) > g_scrollRoomTop)
-            g_scrollRoomTop = box.cy + box.h * 0.5f + S(16.0f);
-        else if (lay.y[i] >= 50.0f && box.cy - box.h * 0.5f - S(16.0f) < g_scrollRoomBottom)
-            g_scrollRoomBottom = box.cy - box.h * 0.5f - S(16.0f);
+        if (lay.y[i] < 50.0f && box.cy + box.frameH * 0.5f + S(16.0f) > g_scrollRoomTop)
+            g_scrollRoomTop = box.cy + box.frameH * 0.5f + S(16.0f);
+        else if (lay.y[i] >= 50.0f && box.cy - box.frameH * 0.5f - S(16.0f) < g_scrollRoomBottom)
+            g_scrollRoomBottom = box.cy - box.frameH * 0.5f - S(16.0f);
     }
     for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
     {
         const HomePartBox &box = g_homeParts[i];
         if (!box.shown)
             continue;
-        if (lay.y[i] < 34.0f && box.cy + box.h * 0.5f + S(24.0f) > g_homeRoomTop)
-            g_homeRoomTop = box.cy + box.h * 0.5f + S(24.0f);
-        else if (lay.y[i] > 66.0f && box.cy - box.h * 0.5f - S(18.0f) < g_homeRoomBottom)
-            g_homeRoomBottom = box.cy - box.h * 0.5f - S(18.0f);
+        if (lay.y[i] < 34.0f && box.cy + box.frameH * 0.5f + S(24.0f) > g_homeRoomTop)
+            g_homeRoomTop = box.cy + box.frameH * 0.5f + S(24.0f);
+        else if (lay.y[i] > 66.0f && box.cy - box.frameH * 0.5f - S(18.0f) < g_homeRoomBottom)
+            g_homeRoomBottom = box.cy - box.frameH * 0.5f - S(18.0f);
     }
 
     LayOutHomeTiles();
@@ -16137,6 +16731,9 @@ static void LayOutHomeParts(const HomePageView &view, const HomeLayout &L, int n
     {
         const int c = lay.opt[0][UI_OPT_PLATE_CORNERS + UI_HOME_PART_HINTS];
         g_floatRadius = c < 0 ? -1.0f : R((float)c);
+        g_floatSheen = lay.opt[0][UI_OPT_PLATE_SHEEN + UI_HOME_PART_HINTS] != 0;
+        const HomeCopyScope scope(UI_HOME_PART_HINTS);
+        HomeBoxTarget(UI_HOME_PART_HINTS, &g_floatBoxW, &g_floatBoxH);
         const int ink = lay.opt[0][UI_OPT_TEXT_COLOUR + UI_HOME_PART_HINTS];
         g_floatInk = ink == UI_COLOUR_THEME ? 0 : (D3DCOLOR)UiColourResolve(ink, 0xFFFFFFFF);
     }
@@ -16910,8 +17507,8 @@ static void DrawFlatGame(const HomeRecentView &tile, const BoxView &b, D3DCOLOR 
         float artAspect = 0.0f;
         if (g_tileStyle == UI_TILE_WIDE)
         {
-            AskTileArt(tile.titleId);
-            const TileArt *wall = TileArtFor(tile.titleId);
+            AskTileArt(RecentArt(tile));
+            const TileArt *wall = TileArtFor(RecentArt(tile));
             if (wall != NULL)
             {
                 texture = wall->texture;
@@ -17310,7 +17907,7 @@ static void DrawCarouselQuads(const HomePageView &view, bool recentsFocused, boo
         {
             const bool named = g_look.name == UI_CAROUSEL_NAME_TILE && tile.name != NULL &&
                                (TilesNamed() || HomeTileLettered(tile)) &&
-                               (!AppHasOwnArt(tile.app, tile.titleId, true) || !CardHasLogo(tile.titleId));
+                               (!AppHasOwnArt(tile.app, RecentArt(tile), true) || !CardHasLogo(RecentArt(tile)));
             if (named || HomeTileLettered(tile))
             {
                 // On the part of it that shows (showL..showR, above): the
@@ -17646,9 +18243,10 @@ bool UiHomeWidgetRect(int widget, float *x, float *y, float *w, float *h)
     if (widget < 0 || widget >= UI_HOME_PART_COUNT || !g_homeParts[widget].shown)
         return false;
     const HomePartBox &b = g_homeParts[widget];
-    *x = b.x;
-    *w = b.w;
-    *h = b.h;
+    // Its box, which what's on it is in the middle of.
+    *x = b.x - (b.frameW - b.w) * 0.5f;
+    *w = b.frameW;
+    *h = b.frameH;
     *y = b.cy - *h * 0.5f;
     return true;
 }
@@ -17662,18 +18260,19 @@ bool UiHomePlaceFree(int part, float x, float y)
     HomePad(&padX, &padY);
     const float left = padX, right = g_M.screenW - padX, top = padY, bottom = g_M.screenH - padY;
     const HomePartBox &me = g_homeParts[part];
-    if (me.w <= 0.0f)
+    if (me.frameW <= 0.0f)
         return true;
-    const float bx = left + (right - left - me.w) * x / 100.0f;
-    const float by = top + (bottom - top - me.h) * y / 100.0f;
+    // By their boxes.
+    const float bx = left + (right - left - me.frameW) * x / 100.0f;
+    const float by = top + (bottom - top - me.frameH) * y / 100.0f;
     const float m = S(6.0f); // a little room between them
     for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
     {
         const HomePartBox &o = g_homeParts[i];
         if (i == part || !o.shown)
             continue;
-        const float ox = o.x, oy = o.cy - o.h * 0.5f;
-        if (bx < ox + o.w + m && ox < bx + me.w + m && by < oy + o.h + m && oy < by + me.h + m)
+        const float ox = o.x - (o.frameW - o.w) * 0.5f, oy = o.cy - o.frameH * 0.5f;
+        if (bx < ox + o.frameW + m && ox < bx + me.frameW + m && by < oy + o.frameH + m && oy < by + me.frameH + m)
             return false;
     }
     return true;
@@ -18115,11 +18714,32 @@ static void DrawIconPicker()
 // grey floor under it with a brighter band of sheen low down, and a soft
 // shadow along its edge. Drawn in narrow strips so the horizon can bow.
 #define FLOOR_STRIPS 48
+// A page's Dim background, %: its own, or page 1's.
+static float HomePageDim(const UiHomeLayout &lay, int col, int row)
+{
+    col = col < 0 ? 0 : (col >= UI_HOME_PAGE_COLS ? UI_HOME_PAGE_COLS - 1 : col);
+    row = row < 0 ? 0 : (row >= UI_HOME_PAGE_ROWS ? UI_HOME_PAGE_ROWS - 1 : row);
+    const float own = lay.pageDim[UI_HOME_PAGE_ID(col, row)];
+    return own >= 0.0f ? own : lay.dim;
+}
+
+// The dim where Home is now: between the pages it's moving between, each's
+// share as far as it's on the screen.
+static float HomeDimNow(const UiHomeLayout &lay)
+{
+    const int c = (int)floorf(g_homeScrollX), r = (int)floorf(g_homeScrollY);
+    const float fx = g_homeScrollX - (float)c, fy = g_homeScrollY - (float)r;
+    const float top = HomePageDim(lay, c, r) * (1.0f - fx) + HomePageDim(lay, c + 1, r) * fx;
+    const float bottom = HomePageDim(lay, c, r + 1) * (1.0f - fx) + HomePageDim(lay, c + 1, r + 1) * fx;
+    return top * (1.0f - fy) + bottom * fy;
+}
+
 static void DrawHomeFloor()
 {
     const UiHomeLayout &lay = HomeLayoutNow();
-    if (lay.dim > 0.0f)
-        DrawRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, WithAlpha(0xFF000000, lay.dim / 100.0f));
+    const float dim = HomeDimNow(lay);
+    if (dim > 0.0f)
+        DrawRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, WithAlpha(0xFF000000, dim / 100.0f));
     if (lay.floor == 0)
         return;
 
@@ -18202,8 +18822,8 @@ static bool FocusOnPage(const HomePageView &view, int part, int page, float *top
         UiHomePartPage(part) != UI_HOME_PAGE_EVERY)
     {
         const HomePartBox &b = g_homeParts[part];
-        *top = b.cy - b.h * 0.5f;
-        *height = b.h;
+        *top = b.cy - b.frameH * 0.5f;
+        *height = b.frameH;
         return true;
     }
     return false;
@@ -18326,6 +18946,9 @@ static void DrawCarouselGhost(const HomePageView &view, const HomeCarouselGhost 
         return;
     static CarouselState saved; // static: the scene is a few KB
     SaveCarouselState(saved);
+    const UiCarouselLook inUse = g_look;
+    if (ghost.slot >= 0 && ghost.slot < UI_HOME_CAROUSEL_SLOTS)
+        g_look = g_looks[ghost.slot]; // its own look
     HomePageView other = view;
     other.recents = (HomeRecentView *)ghost.recents;
     other.recentCount = ghost.count;
@@ -18372,6 +18995,7 @@ static void DrawCarouselGhost(const HomePageView &view, const HomeCarouselGhost 
     }
     EndCarouselClip(clipped);
     RestoreCarouselState(saved);
+    g_look = inUse;
 }
 
 // Which widgets are drawn: exploded, those on a page of their own go
@@ -18506,10 +19130,12 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     // on a light theme, the theme's own dark text, and the shades and text
     // shadows that are there for art are left out.
     PumpWallpaperArt();
+    UiUseCarouselLook(view.carouselSlot); // the one in use's look
     const bool picked = g_homeBackground == UI_HOME_BG_CUSTOM && g_homeWallTex != NULL;
     const bool gradient = g_homeBackground == UI_HOME_BG_GRADIENT;
+    const bool animated = g_homeBackground == UI_HOME_BG_ANIMATED;
     // A solid colour - also in the wallpaper's place until one is picked.
-    const bool solid = !gradient && !picked && g_homeBackground != UI_HOME_BG_GAME;
+    const bool solid = !gradient && !animated && !picked && g_homeBackground != UI_HOME_BG_GAME;
     const bool plainLight = (solid || gradient) && g_theme.p.light && HomeColorsLight(gradient);
     DarkThemeScope darkScope(!plainLight);
     if (!g_Initialized)
@@ -18576,7 +19202,9 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     ButtonHint footer[MAX_FOOTER_HINTS];
     g_footerKeepAB = HomeLayoutNow().opt[0][UI_OPT_HINTS_AB] != 0 || g_explodeOut; // exploded, A and B are all there is
     {
-        g_footerScale = Clampf((float)HomeLayoutNow().opt[0][UI_OPT_HINTS_SIZE], 25.0f, 300.0f) / 100.0f;
+        g_footerScale = g_homeFitOn[UI_HOME_PART_HINTS]
+                            ? g_homeFit[UI_HOME_PART_HINTS]
+                            : Clampf((float)HomeLayoutNow().opt[0][UI_OPT_HINTS_SIZE], 25.0f, 300.0f) / 100.0f;
         g_footerNoLabels = HomeLayoutNow().opt[0][UI_OPT_HINTS_LABELS] == 0;
     }
     const int footerCount = LayoutFooter(hints, hintCount, footer);
@@ -18705,15 +19333,17 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
         DrawHomeWallpaperPicked();
     else if (gradient)
         DrawGradientWallpaper();
+    else if (animated)
+        DrawAnimatedWallpaper();
     else if (solid)
         DrawSolidWallpaper();
     else
     {
         unsigned long tileGame = 0;
         if (view.tileFocus >= 0 && view.tileFocus < UI_HOME_TILES_MAX &&
-            AppHasOwnArt(view.tiles[view.tileFocus].app, view.tiles[view.tileFocus].titleId, false) &&
+            AppHasOwnArt(view.tiles[view.tileFocus].app, RecentArt(view.tiles[view.tileFocus]), false) &&
             !view.tiles[view.tileFocus].favourites)
-            tileGame = view.tiles[view.tileFocus].titleId;
+            tileGame = RecentArt(view.tiles[view.tileFocus]);
         const int focusTile = view.recentCount > 0 ? view.recentFocus : -1;
         DrawHomeWallpaper(HomeWallpaper(view, rowHidden ? -1 : focusTile, tileGame));
     }

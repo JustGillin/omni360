@@ -102,6 +102,13 @@ struct InstalledGame
     // of its own (CoverArt.h's EntryCoverKey). 0: by titleId. Set by the
     // library, not the scan (main.cpp's RequestLibraryCovers).
     unsigned long coverKey;
+
+    // The key its wallpaper and logo are drawn and kept by, when it isn't
+    // its title ID: its EntryCoverKey for one without a title ID, or one that
+    // shares its title ID with another (#77) - whose own art falls back to
+    // the title's (StoreArt.h's SetArtFallback). 0: by titleId. Set with
+    // coverKey.
+    unsigned long artKey;
 };
 
 // The key a library game's cover is drawn by.
@@ -111,12 +118,12 @@ inline unsigned long GameCoverKey(const InstalledGame &game)
 }
 
 // The key its wallpaper and logo are drawn and saved by: its title ID, or
-// for a game without one (homebrew, ports - issue #77) its own entry key,
-// which the library always gives it as coverKey - so two of them never
-// share one's art.
+// its own entry key (artKey) - for a game without a title ID (homebrew,
+// ports) or one sharing its title ID with another (#77) - so neither shares
+// another's art.
 inline unsigned long GameArtKey(const InstalledGame &game)
 {
-    return game.titleId != 0 ? game.titleId : game.coverKey;
+    return game.artKey != 0 ? game.artKey : game.titleId;
 }
 
 // Frees the images and disc lists held by games[0..count). Call before

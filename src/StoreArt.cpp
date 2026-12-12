@@ -418,6 +418,51 @@ static void ReadCustomArtList()
     FindClose(h);
 }
 
+// See StoreArt.h. Read by the art worker, written by the UI thread.
+#define ART_FALLBACK_MAX 256
+struct ArtFallbacks
+{
+    CRITICAL_SECTION lock;
+    int count;
+    unsigned long from[ART_FALLBACK_MAX], to[ART_FALLBACK_MAX];
+    ArtFallbacks() : count(0) { InitializeCriticalSection(&lock); }
+};
+static ArtFallbacks g_artFallbacks;
+
+void ClearArtFallbacks()
+{
+    EnterCriticalSection(&g_artFallbacks.lock);
+    g_artFallbacks.count = 0;
+    LeaveCriticalSection(&g_artFallbacks.lock);
+}
+
+void SetArtFallback(unsigned long entryKey, unsigned long titleId)
+{
+    EnterCriticalSection(&g_artFallbacks.lock);
+    if (g_artFallbacks.count < ART_FALLBACK_MAX)
+    {
+        g_artFallbacks.from[g_artFallbacks.count] = entryKey;
+        g_artFallbacks.to[g_artFallbacks.count++] = titleId;
+    }
+    LeaveCriticalSection(&g_artFallbacks.lock);
+}
+
+unsigned long ArtFallbackFor(unsigned long key)
+{
+    if (!IsEntryCoverKey(key))
+        return key;
+    unsigned long to = key;
+    EnterCriticalSection(&g_artFallbacks.lock);
+    for (int i = 0; i < g_artFallbacks.count; ++i)
+        if (g_artFallbacks.from[i] == key)
+        {
+            to = g_artFallbacks.to[i];
+            break;
+        }
+    LeaveCriticalSection(&g_artFallbacks.lock);
+    return to;
+}
+
 bool HasCustomArt(unsigned long key, bool logo)
 {
     if (key == 0)
@@ -712,9 +757,13 @@ static unsigned char *LoadArt(unsigned long titleId, StoreArtKind kind, unsigned
         if (own != NULL)
             return own;
     }
-    // A library entry's own key (a game without a title ID): yours or none.
+    // A library entry's own key: yours, else its title's (one sharing its
+    // title ID with another), else none (one without a title ID).
     if (IsEntryCoverKey(titleId))
-        return NULL;
+    {
+        const unsigned long title = ArtFallbackFor(titleId);
+        return title != titleId ? LoadArt(title, kind, outSize) : NULL;
+    }
     char path[64], marker[64], file[32];
     CachePath(titleId, kind, "jpg", path, sizeof(path));
     CachePath(titleId, kind, "none", marker, sizeof(marker));

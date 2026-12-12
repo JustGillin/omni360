@@ -99,6 +99,14 @@ bool HasLaunchBoxBackground(unsigned long titleId);
 // The UI thread's.
 bool HasCustomArt(unsigned long key, bool logo);
 
+// A library entry's own key (CoverArt.h's EntryCoverKey) for one sharing
+// its title ID with another (#77): its wallpaper and logo are yours if you
+// gave it some, else its title's - which this says. Set by the library each
+// time it assigns its keys; ArtFallbackFor gives key itself when it has none.
+void ClearArtFallbacks();
+void SetArtFallback(unsigned long entryKey, unsigned long titleId);
+unsigned long ArtFallbackFor(unsigned long key);
+
 // bytes - a JPG or PNG as it is - as key's own wallpaper or logo; NULL
 // removes it, and the downloaded one is used again. False if it couldn't be
 // written or removed.

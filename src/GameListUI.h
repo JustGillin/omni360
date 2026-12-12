@@ -342,7 +342,17 @@ enum UiHomeOpt
     UI_OPT_IMAGE_PLATE,     // likewise
     UI_OPT_DOTS_PLATE,      // likewise
     UI_OPT_AVATAR_PLATE,    // likewise
-    UI_OPT_COUNT
+    // Every widget's background, one per UiHomePart (+ the part) again: a
+    // soft sheen over it, as a tile's Sheen - 0 flat, 1 the sheen.
+    UI_OPT_PLATE_SHEEN,
+    // And its box, as a tile's size: its width in Home's grid columns and
+    // height in grid rows, 0 for Auto (as big as what's on it), and the
+    // UI_TILE_SHAPE_* that last set its height from its width. Never smaller
+    // than what's on it, which sits in its middle.
+    UI_OPT_BOX_SHAPE = UI_OPT_PLATE_SHEEN + UI_HOME_KINDS,
+    UI_OPT_BOX_COLS = UI_OPT_BOX_SHAPE + UI_HOME_KINDS,
+    UI_OPT_BOX_ROWS = UI_OPT_BOX_COLS + UI_HOME_KINDS,
+    UI_OPT_COUNT = UI_OPT_BOX_ROWS + UI_HOME_KINDS
 };
 
 // A part's place: x across and y down the screen inside the padding, as
@@ -612,6 +622,7 @@ enum UiParticleStyle
     UI_PARTICLES_SPECKS,
     UI_PARTICLES_BOKEH,
     UI_PARTICLES_RINGS, // rings growing out from a point and fading, as NXE's background had
+    UI_PARTICLES_RAIN,  // drops falling, each splashing where it lands
     UI_PARTICLES_STYLE_COUNT
 };
 
@@ -655,7 +666,10 @@ struct UiHomeLayout
     int floor;     // NXE's floor over the background: 0 none, 1 shown
     int floorColour; // its colour, UI_COLOUR_*: NXE's grey or dark, the theme's, or any
     float floorHeight; // where its horizon is, % down the screen
-    float dim;     // how much the background is darkened, %
+    float dim;     // how much the background is darkened, %: page 1's, and any page's without its own
+    // Each page's own, % - below 0 for page 1's (dim). Home fades from one
+    // page's to the next as it moves.
+    float pageDim[UI_HOME_PAGES_MAX];
     // The Gradient background: two or three colours (hue 0-360, colourfulness
     // and brightness 0-100 each), straight across at an angle or round from
     // the middle, still or moving.
@@ -666,6 +680,12 @@ struct UiHomeLayout
     int gradMotion;      // UI_GRADIENT_MOTION_*
     float gradSpeed;     // %
     float solidColor[3]; // the Solid colour background: hue, colourfulness, brightness
+    // The Animated background: which (UI_ANIM_*), its two colours (hue,
+    // colourfulness, brightness: what moves, and what it moves over), and
+    // how fast, how big and how bright it is, 0-100 each.
+    int animStyle;
+    float animColor[2][3];
+    float animSpeed, animSize, animGlow;
     // Effects over whatever is behind Home, on any theme: the Original Xbox's
     // grid rolling, the 360's light from above swaying, a glow in the accent
     // wandering. On the theme whose own background has the grid or the
@@ -682,6 +702,16 @@ struct UiHomeLayout
     float particleAmount;  // %
     int particleColor;     // UI_COLOUR_*: "Theme" is the theme's text colour
     float particleSpeed;   // %
+    // Scanlines over the background, as on an old TV: dark lines, a softer
+    // band rolling slowly down them.
+    bool fxScanlines;
+    float scanStrength;    // %
+    // More over the background, each on or off with one number, 0-100:
+    // darker edges (how dark), film grain (how strong), an old TV's curved
+    // glass (how curved), lightning flashes (how often), a gleam of light
+    // passing over (how often).
+    bool fxVignette, fxGrain, fxCrt, fxLightning, fxSweep;
+    float vignette, grain, crt, lightning, sweep;
     UiHomeTile tiles[UI_HOME_TILES_MAX];
     bool carouselHidden; // Home without its games' row: tiles and widgets only
     // The games' row's top - its name over the focused game - in grid rows
@@ -768,8 +798,12 @@ bool UiHomeWidgetRect(int widget, float *x, float *y, float *w, float *h);
 // Whether a part would fit at x, y (percentages) without touching another
 // shown one - as big as it was on the last frame drawn.
 bool UiHomePlaceFree(int part, float x, float y);
-void UiSetCarouselLook(const UiCarouselLook &look);
-void UiGetCarouselLook(UiCarouselLook *look);
+// Each carousel's look, by its slot (UI_HOME_CAROUSEL_SLOT): put in range as
+// it's set. UiUseCarouselLook says which is in use - the view's
+// carouselSlot, until Home's next frame says so itself.
+void UiSetCarouselLookAt(int slot, const UiCarouselLook &look);
+void UiGetCarouselLookAt(int slot, UiCarouselLook *look);
+void UiUseCarouselLook(int slot);
 
 // Edit Home's panel, down one side of the screen: rows of a name and its
 // value, one of them focused. A count of 0 closes it. Labels and choices are
@@ -816,10 +850,20 @@ enum UiHomeBackground
     UI_HOME_BG_GAME,
     UI_HOME_BG_SOLID,    // one colour, UiHomeLayout's solidColor
     UI_HOME_BG_GRADIENT, // UiHomeLayout's gradient
+    UI_HOME_BG_ANIMATED, // drawn and moving: UiHomeLayout's anim*
     UI_HOME_BG_CUSTOM,   // last: it's only a step once there's a wallpaper
     UI_HOME_BG_COUNT
 };
 void UiSetHomeBackground(int mode);
+
+// The Animated background's styles.
+enum UiAnimStyle
+{
+    UI_ANIM_WAVES,  // soft bands of colour drifting across, as behind a game with no wallpaper
+    UI_ANIM_AURORA, // curtains of light hanging from the sky, swaying
+    UI_ANIM_GRID,   // a glowing grid running to a horizon, a banded sun over it
+    UI_ANIM_STYLE_COUNT
+};
 
 // A colour from hue (0-360), colourfulness and brightness (0-100), as the
 // colour sliders give them.
@@ -1149,6 +1193,7 @@ struct HomeRecentView
 {
     unsigned long titleId; // its cover, and the page's wallpaper; 0 for none
     unsigned long cover;   // its cover's key where that isn't titleId (a library entry's own, #53); 0: titleId
+    unsigned long art;     // its wallpaper's and logo's key where that isn't titleId (a library entry's own, #77); 0: titleId
     // Which library entry it is, plus one; 0 when not known. Two entries can
     // share a title ID (Red Dead Redemption and Undead Nightmare's own disc),
     // so A, X and Y go by this rather than finding the first with titleId.
