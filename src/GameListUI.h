@@ -622,6 +622,7 @@ enum UiParticleStyle
     UI_PARTICLES_SPECKS,
     UI_PARTICLES_BOKEH,
     UI_PARTICLES_RINGS, // rings growing out from a point and fading, as NXE's background had
+    UI_PARTICLES_RAIN,  // drops falling, each splashing where it lands
     UI_PARTICLES_STYLE_COUNT
 };
 
@@ -669,6 +670,12 @@ struct UiHomeLayout
     int gradMotion;      // UI_GRADIENT_MOTION_*
     float gradSpeed;     // %
     float solidColor[3]; // the Solid colour background: hue, colourfulness, brightness
+    // The Animated background: which (UI_ANIM_*), its two colours (hue,
+    // colourfulness, brightness: what moves, and what it moves over), and
+    // how fast, how big and how bright it is, 0-100 each.
+    int animStyle;
+    float animColor[2][3];
+    float animSpeed, animSize, animGlow;
     // Effects over whatever is behind Home, on any theme: the Original Xbox's
     // grid rolling, the 360's light from above swaying, a glow in the accent
     // wandering. On the theme whose own background has the grid or the
@@ -822,10 +829,20 @@ enum UiHomeBackground
     UI_HOME_BG_GAME,
     UI_HOME_BG_SOLID,    // one colour, UiHomeLayout's solidColor
     UI_HOME_BG_GRADIENT, // UiHomeLayout's gradient
+    UI_HOME_BG_ANIMATED, // drawn and moving: UiHomeLayout's anim*
     UI_HOME_BG_CUSTOM,   // last: it's only a step once there's a wallpaper
     UI_HOME_BG_COUNT
 };
 void UiSetHomeBackground(int mode);
+
+// The Animated background's styles.
+enum UiAnimStyle
+{
+    UI_ANIM_WAVES,  // soft bands of colour drifting across, as behind a game with no wallpaper
+    UI_ANIM_AURORA, // curtains of light hanging from the sky, swaying
+    UI_ANIM_GRID,   // a glowing grid running to a horizon, a banded sun over it
+    UI_ANIM_STYLE_COUNT
+};
 
 // A colour from hue (0-360), colourfulness and brightness (0-100), as the
 // colour sliders give them.

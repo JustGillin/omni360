@@ -384,6 +384,30 @@ shows pages apart as always. **Peek opacity** (`home-page-peek-opacity:`,
 next pages' tiles, widgets and carousels into the background, and they
 come up whole as you go to their page. Widgets on every page stay whole.
 
+**Screen > Background > Animated** (`home-background: animated`) moves
+behind Home rather than standing still. Its **Style** (`home-animated:`):
+
+- **Waves** (`waves`): soft bands of colour drifting across, as behind a
+  game with no wallpaper.
+- **Aurora** (`aurora`): curtains of light swaying in a night sky.
+- **Horizon grid** (`grid`): a glowing grid running to a horizon, under a
+  banded setting sun.
+
+**Colour** (`home-animated-colour:`) is what moves: the waves, the aurora
+at its foot, the grid's lines. The rest is drawn from it: the quieter waves,
+the aurora higher up and the sun are further round the colour wheel.
+**Background colour** (`home-animated-background:`) is what it moves over.
+Both are hue, colourfulness and brightness (`135,75,55`). **Speed**, **Size**
+(how tall the waves or the aurora are, how big the grid's squares) and
+**Glow** (how bright) (`home-animated-speed:`, `-size:`, `-glow:`) are 0
+to 100.
+
+**Screen > Particles** float over any background. **Particle style**
+(`home-particles-style:`) is **Specks** (`specks`, small dots rising),
+**Bokeh** (`bokeh`, big soft circles drifting), **Rings** (`rings`, growing
+and fading, as on NXE) or **Rain** (`rain`, drops falling and splashing in
+the lower half of the screen).
+
 **Screen > Dim background** darkens the background behind the page you're
 on, 0 to 100%: `home-dim:` is page 1's, and every page's that hasn't one of
 its own; `home-dim-2a:` is page 2a's own. Set it on a page in Edit Home and

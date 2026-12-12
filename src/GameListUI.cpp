@@ -452,6 +452,7 @@ static const char g_strAmbientShader[] =
     "uniform float4 AmbBottom : register(c3);\n" // and at the foot
     "uniform float4 AmbGlowA : register(c4);\n"  // the main band: rgb, with its strength in a
     "uniform float4 AmbGlowB : register(c5);\n"  // the two quieter bands
+    "uniform float4 AmbShape : register(c6);\n"  // x: how far the bands swing (1 as made), y: how wide they are (1 as made)
     "float AmbWave( float x )\n"
     "{\n"
     "    float t = abs( frac( x ) * 2.0 - 1.0 );\n"
@@ -474,13 +475,13 @@ static const char g_strAmbientShader[] =
     // the top scrim covers the first 150 pixels and the bottom one the last
     // 460, and the empty state's own plate takes most of what's left below.
     // Bands placed anywhere else are paid for and never seen.
-    "    float y1 = 0.42 + 0.11 * AmbWave( uv.x * 0.55 + t * 0.0345 )\n"
-    "                    + 0.05 * AmbWave( uv.x * 1.10 - t * 0.0219 );\n"
-    "    col += AmbGlowA.rgb * AmbGlowA.a * AmbBand( uv.y - y1, 0.30 );\n"
-    "    float y2 = 0.27 + 0.08 * AmbWave( uv.x * 0.42 - t * 0.0265 );\n"
-    "    col += AmbGlowB.rgb * AmbGlowB.a * AmbBand( uv.y - y2, 0.26 );\n"
-    "    float y3 = 0.60 + 0.07 * AmbWave( uv.x * 0.70 + t * 0.0173 );\n"
-    "    col += AmbGlowA.rgb * ( AmbGlowA.a * 0.5 ) * AmbBand( uv.y - y3, 0.26 );\n"
+    "    float y1 = 0.42 + AmbShape.x * ( 0.11 * AmbWave( uv.x * 0.55 + t * 0.0345 )\n"
+    "                    + 0.05 * AmbWave( uv.x * 1.10 - t * 0.0219 ) );\n"
+    "    col += AmbGlowA.rgb * AmbGlowA.a * AmbBand( uv.y - y1, 0.30 * AmbShape.y );\n"
+    "    float y2 = 0.27 + AmbShape.x * 0.08 * AmbWave( uv.x * 0.42 - t * 0.0265 );\n"
+    "    col += AmbGlowB.rgb * AmbGlowB.a * AmbBand( uv.y - y2, 0.26 * AmbShape.y );\n"
+    "    float y3 = 0.60 + AmbShape.x * 0.07 * AmbWave( uv.x * 0.70 + t * 0.0173 );\n"
+    "    col += AmbGlowA.rgb * ( AmbGlowA.a * 0.5 ) * AmbBand( uv.y - y3, 0.26 * AmbShape.y );\n"
     // A fraction of a level of noise, varying per pixel: without it a wash
     // this dark and this flat shows every 8-bit step as a visible stripe on
     // a TV, and the bands' edges are exactly where those stripes land.
@@ -539,6 +540,101 @@ static const char g_strOgWallShader[] =
 // couple of slow sine waves when it's set to flow. Two colours come as three
 // with the middle one half way, so there's one way to mix. Dithered a
 // little against banding, as the Original Xbox wallpaper is.
+// The Animated background's Aurora: curtains of light, each a bright wavy
+// foot with a glow running up from it, combed into rays, in the Colour at
+// its foot and a second colour higher up. Shares the ambient vertex shader.
+static const char g_strAuroraShader[] =
+    "struct VS_OUT\n"
+    "{\n"
+    "    float4 Position : POSITION;\n"
+    "    float2 Pixel : TEXCOORD0;\n"
+    "};\n"
+    "uniform float4 AmbFrame : register(c1);\n"
+    "uniform float4 AurTop : register(c2);\n"
+    "uniform float4 AurBottom : register(c3);\n"
+    "uniform float4 AurA : register(c4);\n"
+    "uniform float4 AurB : register(c5);\n"
+    "uniform float4 AurShape : register(c6);\n"
+    "float Curtain( float2 uv, float base, float f, float s, float ph, float t, float height )\n"
+    "{\n"
+    "    float edge = base + 0.06 * sin( uv.x * f + t * s + ph ) + 0.03 * sin( uv.x * f * 2.3 - t * s * 1.7 + ph * 2.0 );\n"
+    "    float d = edge - uv.y;\n"
+    "    float above = step( 0.0, d );\n"
+    "    float up = exp( -max( d, 0.0 ) / ( 0.3 * height ) ) * above;\n"
+    "    float down = exp( -max( -d, 0.0 ) * 30.0 ) * ( 1.0 - above );\n"
+    "    float r1 = 0.5 + 0.5 * sin( uv.x * 47.0 + sin( uv.x * 7.0 + t * 0.31 + ph ) * 5.0 );\n"
+    "    float r2 = 0.5 + 0.5 * sin( uv.x * 113.0 - t * 0.23 + ph * 3.0 + sin( uv.x * 13.0 - t * 0.17 ) * 3.0 );\n"
+    "    float rays = 0.3 + 0.7 * r1 * ( 0.4 + 0.6 * r2 );\n"
+    "    return up * rays + down;\n"
+    "}\n"
+    "float4 AuroraPixelShader( VS_OUT In ) : COLOR0\n"
+    "{\n"
+    "    float2 uv = In.Pixel * AmbFrame.yz;\n"
+    "    float t = AmbFrame.x;\n"
+    "    float3 col = lerp( AurTop.rgb, AurBottom.rgb, uv.y );\n"
+    "    float h = AurShape.x;\n"
+    "    float k = Curtain( uv, 0.55, 5.0, 0.21, 0.0, t, h )\n"
+    "            + 0.7 * Curtain( uv, 0.42, 3.7, -0.16, 2.1, t, h * 0.8 )\n"
+    "            + 0.5 * Curtain( uv, 0.66, 6.3, 0.12, 4.2, t, h * 0.6 );\n"
+    "    k *= 0.65 + 0.35 * sin( uv.x * 2.0 - t * 0.13 );\n"
+    "    float3 light = lerp( AurA.rgb, AurB.rgb, saturate( ( 0.55 - uv.y ) / 0.35 ) );\n"
+    "    col += light * k * AurA.a;\n"
+    "    col += ( frac( dot( In.Pixel, float2( 0.0637, 0.1051 ) ) ) - 0.5 ) * 0.005;\n"
+    "    return float4( col, 1.0 );\n"
+    "}\n";
+
+// The Animated background's Horizon grid: a sky darkening upwards to a
+// glow at the horizon, a sun cut by bands across its foot, and a grid on
+// the ground running away into the distance - moved along by how far it's
+// travelled. Its lines are drawn by how far a pixel is from one in cells
+// over how much a pixel spans, so they stay one even width into the haze.
+static const char g_strGridShader[] =
+    "struct VS_OUT\n"
+    "{\n"
+    "    float4 Position : POSITION;\n"
+    "    float2 Pixel : TEXCOORD0;\n"
+    "};\n"
+    "uniform float4 AmbFrame : register(c1);\n"
+    "uniform float4 GridSky : register(c2);\n"
+    "uniform float4 GridGround : register(c3);\n"
+    "uniform float4 GridLine : register(c4);\n"
+    "uniform float4 GridSun : register(c5);\n"
+    "uniform float4 GridShape : register(c6);\n"
+    "float4 GridPixelShader( VS_OUT In ) : COLOR0\n"
+    "{\n"
+    "    float2 uv = In.Pixel * AmbFrame.yz;\n"
+    "    float hz = 0.5;\n"
+    "    float3 col;\n"
+    "    if ( uv.y < hz )\n"
+    "    {\n"
+    "        float k = uv.y / hz;\n"
+    "        col = lerp( GridSky.rgb, lerp( GridSky.rgb, GridLine.rgb, 0.45 * GridLine.a ), k * k * k );\n"
+    "        float2 p = float2( ( uv.x - 0.5 ) * AmbFrame.w, uv.y - ( hz - 0.08 ) );\n"
+    "        float r = length( p );\n"
+    "        float rad = 0.14;\n"
+    "        float inside = saturate( ( rad - r ) * 300.0 );\n"
+    "        float sy = saturate( ( p.y + rad ) / ( 2.0 * rad ) );\n"
+    "        float gap = step( 0.5, sy ) * step( frac( sy * 10.0 ), ( sy - 0.5 ) * 0.8 );\n"
+    "        float3 sun = lerp( GridSun.rgb, GridLine.rgb * 0.8, sy );\n"
+    "        col = lerp( col, sun, inside * ( 1.0 - gap ) * ( 0.35 + 0.5 * GridLine.a ) );\n"
+    "        col += GridSun.rgb * 0.25 * GridLine.a * exp( -max( r - rad, 0.0 ) * 8.0 );\n"
+    "    }\n"
+    "    else\n"
+    "    {\n"
+    "        float d = uv.y - hz;\n"
+    "        float z = 0.18 / max( d, 0.002 );\n"
+    "        float2 w = float2( ( uv.x - 0.5 ) * AmbFrame.w * z, z + GridShape.y ) / GridShape.x;\n"
+    "        float2 g = abs( frac( w - 0.5 ) - 0.5 ) / max( fwidth( w ), 0.0001 );\n"
+    "        float ln = 1.0 - saturate( min( g.x, g.y ) );\n"
+    "        float fade = saturate( 1.0 - z * 0.04 );\n"
+    "        col = lerp( GridGround.rgb, GridLine.rgb * 0.15, saturate( 1.0 - d * 6.0 ) );\n"
+    "        col += GridLine.rgb * ln * fade * ( 0.8 + 1.2 * GridLine.a );\n"
+    "        col += GridLine.rgb * 0.5 * GridLine.a * exp( -d * 40.0 );\n"
+    "    }\n"
+    "    col += ( frac( dot( In.Pixel, float2( 0.0637, 0.1051 ) ) ) - 0.5 ) * 0.005;\n"
+    "    return float4( col, 1.0 );\n"
+    "}\n";
+
 static const char g_strGradientShader[] =
     "struct VS_OUT\n"
     "{\n"
@@ -564,6 +660,8 @@ static const char g_strGradientShader[] =
     "}\n";
 
 static D3DPixelShader *g_pGradientPixelShader = NULL; // NULL: the Gradient background is drawn without one
+static D3DPixelShader *g_pAuroraPixelShader = NULL; // NULL: Aurora is drawn as Waves
+static D3DPixelShader *g_pGridPixelShader = NULL;   // NULL: Horizon grid is drawn as Waves
 
 static D3DPixelShader *g_pOgWallPixelShader = NULL; // NULL: the Original Xbox wallpaper is a plain gradient
 
@@ -646,6 +744,20 @@ static void CreateAmbientShader()
     {
         if (FAILED(g_pd3dDevice->CreatePixelShader((DWORD *)code->GetBufferPointer(), &g_pGradientPixelShader)))
             g_pGradientPixelShader = NULL;
+        code->Release();
+    }
+
+    // The Animated background's Aurora and Horizon grid: Waves without them.
+    if (CompileShader(g_strAuroraShader, sizeof(g_strAuroraShader) - 1, "AuroraPixelShader", "ps.3.0", &code))
+    {
+        if (FAILED(g_pd3dDevice->CreatePixelShader((DWORD *)code->GetBufferPointer(), &g_pAuroraPixelShader)))
+            g_pAuroraPixelShader = NULL;
+        code->Release();
+    }
+    if (CompileShader(g_strGridShader, sizeof(g_strGridShader) - 1, "GridPixelShader", "ps.3.0", &code))
+    {
+        if (FAILED(g_pd3dDevice->CreatePixelShader((DWORD *)code->GetBufferPointer(), &g_pGridPixelShader)))
+            g_pGridPixelShader = NULL;
         code->Release();
     }
 }
@@ -2117,6 +2229,14 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     static const float kColors[3][3] = { { 215.0f, 80.0f, 45.0f }, { 275.0f, 70.0f, 18.0f }, { 185.0f, 75.0f, 35.0f } };
     memcpy(layout->gradColor, kColors, sizeof(kColors));
     layout->gradSpeed = 30.0f;
+    // The Animated background: green waves over charcoal, as the bands
+    // behind a game with no wallpaper are on the default theme.
+    layout->animStyle = UI_ANIM_WAVES;
+    static const float kAnim[2][3] = { { 135.0f, 75.0f, 55.0f }, { 220.0f, 12.0f, 9.0f } };
+    memcpy(layout->animColor, kAnim, sizeof(kAnim));
+    layout->animSpeed = 25.0f;
+    layout->animSize = 50.0f;
+    layout->animGlow = 50.0f;
     // The copies: as the first starts, but not on Home.
     for (int c = 1; c < UI_HOME_COPIES; ++c)
     {
@@ -2153,6 +2273,7 @@ void UiSetHomeLayout(const UiHomeLayout &layout)
     g_homeLayout.floor = g_homeLayout.floor != 0 ? 1 : 0;
     g_homeLayout.floorHeight = Clampf(g_homeLayout.floorHeight, 0.0f, 100.0f);
     g_homeLayout.dim = Clampf(g_homeLayout.dim, 0.0f, 100.0f);
+    if (g_homeLayout.animStyle < 0 || g_homeLayout.animStyle >= UI_ANIM_STYLE_COUNT) g_homeLayout.animStyle = UI_ANIM_WAVES;
     for (int p = 0; p < UI_HOME_PAGES_MAX; ++p)
         if (g_homeLayout.pageDim[p] >= 0.0f)
             g_homeLayout.pageDim[p] = Clampf(g_homeLayout.pageDim[p], 0.0f, 100.0f);
@@ -2567,32 +2688,41 @@ static void FillRoundGradient(float x, float y, float w, float h, float radius,
 // sitting on an empty page.
 static void DrawFullScreenShader(D3DPixelShader *pixelShader, bool blend = false);
 
-static void DrawAmbientBackground()
+// The bands, in these colours, at the time t (seconds, as the bands drift at
+// their own pace), swinging by swing and as wide as width (1 each as made).
+static void DrawWaves(D3DCOLOR topColour, D3DCOLOR bottomColour, D3DCOLOR glowAColour, D3DCOLOR glowBColour,
+                      float t, float swing, float width)
 {
     if (!g_ambientReady)
     {
-        FillRoundGradient(0.0f, 0.0f, g_M.screenW, g_M.screenH, 0.0f, COL_AMBIENT_TOP, COL_AMBIENT_BOTTOM, true);
+        FillRoundGradient(0.0f, 0.0f, g_M.screenW, g_M.screenH, 0.0f, topColour, bottomColour, true);
         return;
     }
-
-    static double startedAt = 0.0;
-    if (startedAt == 0.0)
-        startedAt = TimerMs();
-
-    float frame[4] = {(float)((TimerMs() - startedAt) * 0.001), 1.0f / g_M.screenW, 1.0f / g_M.screenH, 0.0f};
+    float frame[4] = { t, 1.0f / g_M.screenW, 1.0f / g_M.screenH, 0.0f };
     float top[4], bottom[4], glowA[4], glowB[4];
-    ColorToFloat4(COL_AMBIENT_TOP, top);
-    ColorToFloat4(COL_AMBIENT_BOTTOM, bottom);
-    ColorToFloat4(COL_AMBIENT_GLOW_A, glowA);
-    ColorToFloat4(COL_AMBIENT_GLOW_B, glowB);
+    ColorToFloat4(topColour, top);
+    ColorToFloat4(bottomColour, bottom);
+    ColorToFloat4(glowAColour, glowA);
+    ColorToFloat4(glowBColour, glowB);
+    float shape[4] = { swing, width, 0.0f, 0.0f };
 
     g_pd3dDevice->SetPixelShaderConstantF(1, frame, 1);
     g_pd3dDevice->SetPixelShaderConstantF(2, top, 1);
     g_pd3dDevice->SetPixelShaderConstantF(3, bottom, 1);
     g_pd3dDevice->SetPixelShaderConstantF(4, glowA, 1);
     g_pd3dDevice->SetPixelShaderConstantF(5, glowB, 1);
+    g_pd3dDevice->SetPixelShaderConstantF(6, shape, 1);
 
     DrawFullScreenShader(g_pAmbientPixelShader);
+}
+
+static void DrawAmbientBackground()
+{
+    static double startedAt = 0.0;
+    if (startedAt == 0.0)
+        startedAt = TimerMs();
+    DrawWaves(COL_AMBIENT_TOP, COL_AMBIENT_BOTTOM, COL_AMBIENT_GLOW_A, COL_AMBIENT_GLOW_B,
+              (float)((TimerMs() - startedAt) * 0.001), 1.0f, 1.0f);
 }
 
 // The whole screen through one of the full-screen pixel shaders, on the
@@ -11933,6 +12063,78 @@ static void DrawThemeGlow(float t, float alpha)
     ShadowRound(cx - gw * 0.5f, cy - gh * 0.5f, gw, gh, gh * 0.5f, S(300.0f), WithAlpha(g_theme.accent, a));
 }
 
+// The Animated background, as its style and settings say. Its clock runs at
+// its Speed - advanced each frame, so a new speed doesn't jump it along.
+static void DrawAnimatedWallpaper()
+{
+    const UiHomeLayout &lay = HomeLayoutNow();
+    static double last = 0.0;
+    static float clock = 0.0f;
+    const double now = TimerMs();
+    float dt = last > 0.0 ? (float)((now - last) * 0.001) : 0.0f;
+    last = now;
+    if (dt > 0.25f)
+        dt = 0.25f; // a hitch, or Home coming back: no leap
+    clock += dt * (0.1f + 3.6f * Clampf(lay.animSpeed, 0.0f, 100.0f) / 100.0f); // 25% about as made
+    const float *c = lay.animColor[0], *b = lay.animColor[1];
+    const D3DCOLOR wave = Hsv(c[0], c[1], c[2]), under = Hsv(b[0], b[1], b[2]);
+    const float glow = Clampf(lay.animGlow, 0.0f, 100.0f) / 100.0f;
+    // The quieter bands a little round the colour wheel from the main one,
+    // so it doesn't read as one flat colour.
+    const D3DCOLOR other = Hsv(fmodf(c[0] + 35.0f, 360.0f), c[1] * 0.8f, c[2] * 0.85f);
+    const float size = Clampf(lay.animSize, 0.0f, 100.0f) / 100.0f;
+    int style = lay.animStyle;
+    if ((style == UI_ANIM_AURORA && g_pAuroraPixelShader == NULL) ||
+        (style == UI_ANIM_GRID && g_pGridPixelShader == NULL) || !g_ambientReady)
+        style = UI_ANIM_WAVES; // its shader didn't compile
+    float frame[4] = { clock, 1.0f / g_M.screenW, 1.0f / g_M.screenH, g_M.screenW / g_M.screenH };
+    float c2[4], c3[4], c4[4], c5[4];
+    switch (style)
+    {
+    case UI_ANIM_AURORA:
+    {
+        // Night sky: the background colour at the top, darker at the foot.
+        ColorToFloat4(MixColor(under, 0xFFFFFFFF, 0.04f) | 0xFF000000, c2);
+        ColorToFloat4(MixColor(under, 0xFF000000, 0.5f) | 0xFF000000, c3);
+        ColorToFloat4(WithAlpha(wave, 0.15f + 0.7f * glow), c4);
+        ColorToFloat4(Hsv(fmodf(c[0] + 60.0f, 360.0f), c[1] * 0.85f, c[2]), c5); // higher up, further round the wheel
+        float shape[4] = { 0.4f + 1.2f * size, 0.0f, 0.0f, 0.0f };
+        g_pd3dDevice->SetPixelShaderConstantF(1, frame, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(2, c2, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(3, c3, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(4, c4, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(5, c5, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(6, shape, 1);
+        DrawFullScreenShader(g_pAuroraPixelShader);
+        break;
+    }
+    case UI_ANIM_GRID:
+    {
+        // The sky the background colour, the ground darker; the lines the
+        // Colour; the sun a quarter of the way back round the wheel (gold
+        // from green, as the old synthwave pink and orange are).
+        ColorToFloat4(MixColor(under, 0xFF000000, 0.3f) | 0xFF000000, c2);
+        ColorToFloat4(MixColor(under, 0xFF000000, 0.6f) | 0xFF000000, c3);
+        ColorToFloat4(WithAlpha(wave, 0.2f + 0.8f * glow), c4);
+        ColorToFloat4(Hsv(fmodf(c[0] + 270.0f, 360.0f), c[1] * 0.8f, 95.0f), c5);
+        float shape[4] = { 0.5f + 1.0f * size, clock * 0.6f, 0.0f, 0.0f };
+        g_pd3dDevice->SetPixelShaderConstantF(1, frame, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(2, c2, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(3, c3, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(4, c4, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(5, c5, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(6, shape, 1);
+        DrawFullScreenShader(g_pGridPixelShader);
+        break;
+    }
+    default: // UI_ANIM_WAVES
+        DrawWaves(MixColor(under, 0xFFFFFFFF, 0.03f) | 0xFF000000, MixColor(under, 0xFF000000, 0.4f) | 0xFF000000,
+                  WithAlpha(wave, glow * 0.6f), WithAlpha(other, glow * 0.45f), clock, 0.2f + 1.6f * size,
+                  0.5f + size);
+        break;
+    }
+}
+
 // The Solid colour background.
 static void DrawSolidWallpaper()
 {
@@ -11982,8 +12184,9 @@ static void DrawParticles(float t)
     const float W = g_M.screenW, H = g_M.screenH;
     const bool bokeh = lay.particleStyle == UI_PARTICLES_BOKEH;
     const bool rings = lay.particleStyle == UI_PARTICLES_RINGS;
+    const bool rain = lay.particleStyle == UI_PARTICLES_RAIN;
     const float amount = Clampf(lay.particleAmount, 0.0f, 100.0f) / 100.0f;
-    const int count = rings ? 2 + (int)(amount * 14.0f)
+    const int count = rain ? 10 + (int)(amount * 110.0f) : rings ? 2 + (int)(amount * 14.0f)
                             : (bokeh ? 4 + (int)(amount * 32.0f) : 12 + (int)(amount * (PARTICLES_MAX - 12)));
     const float speed = 0.2f + 1.8f * Clampf(lay.particleSpeed, 0.0f, 100.0f) / 100.0f;
     const D3DCOLOR ink = (D3DCOLOR)UiColourResolve(lay.particleColor, COL_TEXT);
@@ -11991,7 +12194,35 @@ static void DrawParticles(float t)
     {
         const float r0 = ParticleHash(i, 0), r1 = ParticleHash(i, 1), r2 = ParticleHash(i, 2);
         const float r3 = ParticleHash(i, 3), r4 = ParticleHash(i, 4);
-        if (rings)
+        if (rain)
+        {
+            // Each drop falls straight and quick to a spot in the lower half
+            // of the screen and splashes there: a ring flattened, as if seen
+            // across water, widening and fading. Then it's born again
+            // somewhere else, from the hash of its number and how many times.
+            const float fall = 0.55f + 0.5f * r2, splash = 0.45f; // seconds, at Speed 1
+            const float life = (fall + splash) / speed;
+            const float age = t / life + r0;
+            const int born = (int)floorf(age);
+            const float k = (age - (float)born) * (fall + splash);
+            const float x = W * ParticleHash(i * 37 + born, 5);
+            const float land = H * (0.5f + 0.5f * ParticleHash(i * 37 + born, 6));
+            const float a = 0.25f + 0.35f * r4;
+            if (k < fall)
+            {
+                const float len = S(14.0f + 26.0f * r3);
+                const float y = land * (k / fall); // the drop's head
+                FillRound(x - S(1.0f), y - len, S(2.0f), len, S(1.0f), WithAlpha(ink, a * 0.8f));
+            }
+            else
+            {
+                const float s = (k - fall) / splash; // 0..1 through the splash
+                const float d = S(8.0f + 28.0f * r2) * (0.2f + 0.8f * s);
+                StrokeRound(x - d * 0.5f, land - d * 0.15f, d, d * 0.3f, d * 0.15f, S(1.5f),
+                            WithAlpha(ink, a * (1.0f - s)));
+            }
+        }
+        else if (rings)
         {
             // Each ring lives a few seconds, growing from a point and fading
             // as it goes; then it's born again somewhere else - where, from
@@ -18728,8 +18959,9 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     UiUseCarouselLook(view.carouselSlot); // the one in use's look
     const bool picked = g_homeBackground == UI_HOME_BG_CUSTOM && g_homeWallTex != NULL;
     const bool gradient = g_homeBackground == UI_HOME_BG_GRADIENT;
+    const bool animated = g_homeBackground == UI_HOME_BG_ANIMATED;
     // A solid colour - also in the wallpaper's place until one is picked.
-    const bool solid = !gradient && !picked && g_homeBackground != UI_HOME_BG_GAME;
+    const bool solid = !gradient && !animated && !picked && g_homeBackground != UI_HOME_BG_GAME;
     const bool plainLight = (solid || gradient) && g_theme.p.light && HomeColorsLight(gradient);
     DarkThemeScope darkScope(!plainLight);
     if (!g_Initialized)
@@ -18927,6 +19159,8 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
         DrawHomeWallpaperPicked();
     else if (gradient)
         DrawGradientWallpaper();
+    else if (animated)
+        DrawAnimatedWallpaper();
     else if (solid)
         DrawSolidWallpaper();
     else

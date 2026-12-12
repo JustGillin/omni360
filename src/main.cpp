@@ -1566,8 +1566,12 @@ static const char *const kGradientShapeKeys[UI_GRADIENT_SHAPE_COUNT] = { "linear
 static const char *const kGradientShapeNames[UI_GRADIENT_SHAPE_COUNT] = { "Straight", "Round" };
 static const char *const kGradientMotionKeys[UI_GRADIENT_MOTION_COUNT] = { "still", "flow", "turn", "breathe" };
 static const char *const kGradientMotionNames[UI_GRADIENT_MOTION_COUNT] = { "Still", "Flow", "Turn", "Breathe" };
-static const char *const kParticleStyleKeys[UI_PARTICLES_STYLE_COUNT] = { "specks", "bokeh", "rings" };
-static const char *const kParticleStyleNames[UI_PARTICLES_STYLE_COUNT] = { "Specks", "Bokeh", "Rings" };
+// The Animated background's styles, as settings.txt and Edit Home say them.
+static const char *const kAnimStyleKeys[UI_ANIM_STYLE_COUNT] = { "waves", "aurora", "grid" };
+static const char *const kAnimStyleNames[UI_ANIM_STYLE_COUNT] = { "Waves", "Aurora", "Horizon grid" };
+static const char *const kAnimColourKeys[2] = { "home-animated-colour: ", "home-animated-background: " };
+static const char *const kParticleStyleKeys[UI_PARTICLES_STYLE_COUNT] = { "specks", "bokeh", "rings", "rain" };
+static const char *const kParticleStyleNames[UI_PARTICLES_STYLE_COUNT] = { "Specks", "Bokeh", "Rings", "Rain" };
 // Tiles: what an icon tile opens, and the words settings.txt keeps them by.
 enum TileAction
 {
@@ -2703,6 +2707,18 @@ static void ApplyHomeLayout()
         }
         ReadCarouselChoice("home-gradient-motion: ", kGradientMotionKeys, UI_GRADIENT_MOTION_COUNT, &lay.gradMotion);
         ReadCarouselNumber("home-gradient-speed: ", &lay.gradSpeed);
+        ReadCarouselChoice("home-animated: ", kAnimStyleKeys, UI_ANIM_STYLE_COUNT, &lay.animStyle);
+        for (int i = 0; i < 2; ++i)
+        {
+            char text[32];
+            float hsv[3];
+            GetSettingsShort(kAnimColourKeys[i], text, sizeof(text));
+            if (sscanf(text, "%f,%f,%f", &hsv[0], &hsv[1], &hsv[2]) == 3)
+                memcpy(lay.animColor[i], hsv, sizeof(hsv));
+        }
+        ReadCarouselNumber("home-animated-speed: ", &lay.animSpeed);
+        ReadCarouselNumber("home-animated-size: ", &lay.animSize);
+        ReadCarouselNumber("home-animated-glow: ", &lay.animGlow);
         {
             char text[32];
             float hsv[3];
@@ -2858,7 +2874,7 @@ static bool SaveCustomColors()
 }
 
 // What's behind Home, as UI_HOME_BG_*. The game's wallpaper unless set.
-static const char *const kHomeBackgroundNames[UI_HOME_BG_COUNT] = { "game", "solid", "gradient", "custom" };
+static const char *const kHomeBackgroundNames[UI_HOME_BG_COUNT] = { "game", "solid", "gradient", "animated", "custom" };
 
 // The built-in themes' looks behind Home - a background and an effect,
 // all of them settings anyone's theme can have. Written with "theme:" when
@@ -7909,6 +7925,7 @@ enum ColourTargetKind
     COLOUR_TARGET_FLOOR,
     COLOUR_TARGET_SOLID,         // the Solid colour background
     COLOUR_TARGET_GRADIENT,      // the gradient's colour index
+    COLOUR_TARGET_ANIMATED,      // the Animated background's: 0 what moves, 1 what it's over
     COLOUR_TARGET_BUTTON_ONE,    // the buttons' One colour
     COLOUR_TARGET_BUTTON_OWN,    // button index's, with A colour each
     COLOUR_TARGET_BUTTON_BORDER,
@@ -8373,6 +8390,28 @@ static void SaveTuner()
         _snprintf(number, sizeof(number), "%d", (int)floorf(lay.gradSpeed + 0.5f));
         number[sizeof(number) - 1] = '\0';
         ok = SetSettingsValue("home-gradient-speed: ", number) && ok;
+        ok = SetSettingsValue("home-animated: ", kAnimStyleKeys[lay.animStyle]) && ok;
+        for (int i = 0; i < 2; ++i)
+        {
+            char hsv[32];
+            _snprintf(hsv, sizeof(hsv), "%d,%d,%d", (int)(lay.animColor[i][0] + 0.5f), (int)(lay.animColor[i][1] + 0.5f),
+                      (int)(lay.animColor[i][2] + 0.5f));
+            hsv[sizeof(hsv) - 1] = '\0';
+            ok = SetSettingsValue(kAnimColourKeys[i], hsv) && ok;
+        }
+        {
+            const struct { const char *key; float value; } kNumbers[] = {
+                { "home-animated-speed: ", lay.animSpeed },
+                { "home-animated-size: ", lay.animSize },
+                { "home-animated-glow: ", lay.animGlow },
+            };
+            for (int i = 0; i < 3; ++i)
+            {
+                _snprintf(number, sizeof(number), "%d", (int)floorf(kNumbers[i].value + 0.5f));
+                number[sizeof(number) - 1] = '\0';
+                ok = SetSettingsValue(kNumbers[i].key, number) && ok;
+            }
+        }
         {
             char hsv[32];
             _snprintf(hsv, sizeof(hsv), "%d,%d,%d", (int)(lay.solidColor[0] + 0.5f), (int)(lay.solidColor[1] + 0.5f),
@@ -8721,6 +8760,11 @@ enum EditScreenRow
     EDIT_S_GRAD_COLOR,  // its colours: three rows
     EDIT_S_GRAD_MOTION = EDIT_S_GRAD_COLOR + 3,
     EDIT_S_GRAD_SPEED,
+    EDIT_S_ANIM_STYLE,  // the Animated background: which
+    EDIT_S_ANIM_COLOUR, // its colours: two rows, what moves and what it's over
+    EDIT_S_ANIM_SPEED = EDIT_S_ANIM_COLOUR + 2,
+    EDIT_S_ANIM_SIZE,
+    EDIT_S_ANIM_GLOW,
     EDIT_S_BUTTONS,   // the controller buttons' style
     EDIT_S_BTN_SHAPE, // Your own design's: shown with it picked
     EDIT_S_BTN_COLOURS,
@@ -8805,6 +8849,8 @@ static bool ScreenRowShown(int row)
         return lay.fxParticles;
     if (row == EDIT_S_SOLID)
         return bg == UI_HOME_BG_SOLID;
+    if (row >= EDIT_S_ANIM_STYLE && row <= EDIT_S_ANIM_GLOW)
+        return bg == UI_HOME_BG_ANIMATED;
     if (row >= EDIT_S_GRAD_SHAPE && row <= EDIT_S_GRAD_SPEED)
     {
         if (bg != UI_HOME_BG_GRADIENT)
@@ -8831,6 +8877,8 @@ static bool ScreenColourTarget(int srow, int *kind, int *index)
         *kind = COLOUR_TARGET_SOLID;
     else if (srow >= EDIT_S_GRAD_COLOR && srow < EDIT_S_GRAD_COLOR + 3)
         *kind = COLOUR_TARGET_GRADIENT, *index = srow - EDIT_S_GRAD_COLOR;
+    else if (srow >= EDIT_S_ANIM_COLOUR && srow < EDIT_S_ANIM_COLOUR + 2)
+        *kind = COLOUR_TARGET_ANIMATED, *index = srow - EDIT_S_ANIM_COLOUR;
     else if (srow == EDIT_S_BTN_ONE)
         *kind = COLOUR_TARGET_BUTTON_ONE;
     else if (srow >= EDIT_S_BTN_OWN && srow < EDIT_S_BTN_OWN + 4)
@@ -8862,6 +8910,8 @@ static const char *ScreenColourTitle(int srow)
     case EDIT_S_FLOOR_COLOUR:      return "Floor colour";
     case EDIT_S_PART_COLOR:        return "Particle colour";
     case EDIT_S_SOLID:             return "Solid colour";
+    case EDIT_S_ANIM_COLOUR:       return "Colour";
+    case EDIT_S_ANIM_COLOUR + 1:   return "Background colour";
     case EDIT_S_BTN_ONE:           return "Button colour";
     case EDIT_S_BTN_BORDER_COLOUR: return "Border colour";
     case EDIT_S_BTN_LETTER:        return "Button letters";
@@ -9982,7 +10032,8 @@ static void PageMapInput(const UiInput &input, int dx, int dy)
 // colour picked is kept as what it looks like.
 static bool ColourTargetIsHsv(int kind)
 {
-    return kind == COLOUR_TARGET_SOLID || kind == COLOUR_TARGET_GRADIENT || kind == COLOUR_TARGET_BUTTON_ONE ||
+    return kind == COLOUR_TARGET_SOLID || kind == COLOUR_TARGET_GRADIENT || kind == COLOUR_TARGET_ANIMATED ||
+           kind == COLOUR_TARGET_BUTTON_ONE ||
            kind == COLOUR_TARGET_THEME_BG || kind == COLOUR_TARGET_THEME_ACCENT;
 }
 
@@ -10006,7 +10057,8 @@ static unsigned long ColourTargetTheme(int kind, int index)
     case COLOUR_TARGET_CAROUSEL_TEXT: return UiThemeColour(2);
     case COLOUR_TARGET_PARTICLES:    return UiThemeColour(2);
     case COLOUR_TARGET_SOLID:
-    case COLOUR_TARGET_GRADIENT:     return UiThemeColour(0);
+    case COLOUR_TARGET_GRADIENT:
+    case COLOUR_TARGET_ANIMATED:     return UiThemeColour(index == 0 && kind == COLOUR_TARGET_ANIMATED ? 4 : 0);
     case COLOUR_TARGET_BUTTON_ONE:   return UiThemeColour(3);
     case COLOUR_TARGET_BUTTON_OWN:   return kClassic[index & 3];
     case COLOUR_TARGET_THEME_BG:
@@ -10063,22 +10115,37 @@ static const char *ColourTargetValueName(int kind, int value)
     return ColourValueName(value);
 }
 
-// Hue, colourfulness and brightness as a colour value: the strip's colour
-// it looks like, if one does, else Custom.
+// Whether two colours look the same, to within rounding.
+static bool ColoursLookSame(unsigned long a, unsigned long b)
+{
+    for (int shift = 0; shift < 24; shift += 8)
+        if (abs((int)((a >> shift) & 0xFF) - (int)((b >> shift) & 0xFF)) > 3)
+            return false;
+    return true;
+}
+
+// The colour last picked for an HSV row, from the strip or Custom. Two of a strip's colours can
+// look the same - Theme, Accent and Green are one green with a green
+// accent - and the colour alone can't say which was picked: without this,
+// stepping onto Green read back as Theme, and the next step went from there.
+static struct { int kind, index, value; } g_hsvPicked = { -1, -1, 0 };
+
+// Hue, colourfulness and brightness as a colour value: the one last picked
+// if it still looks like it, else the strip's first colour it looks like,
+// else Custom.
 static int MatchHsvColour(int kind, int index, float h, float sat, float v)
 {
     const unsigned long c = UiHsv(h, sat, v);
+    if (g_hsvPicked.kind == kind && g_hsvPicked.index == index &&
+        ColoursLookSame(c, ColourValueSwatch(kind, index, g_hsvPicked.value)))
+        return g_hsvPicked.value;
     int strip[COLOUR_STRIP_MAX];
     const int n = BuildColourStrip(kind, strip);
     for (int k = 0; k < n; ++k)
     {
         if (strip[k] == COLOUR_STRIP_CUSTOM)
             continue;
-        const unsigned long o = ColourValueSwatch(kind, index, strip[k]);
-        bool same = true;
-        for (int shift = 0; shift < 24 && same; shift += 8)
-            same = abs((int)((c >> shift) & 0xFF) - (int)((o >> shift) & 0xFF)) <= 3;
-        if (same)
+        if (ColoursLookSame(c, ColourValueSwatch(kind, index, strip[k])))
             return strip[k];
     }
     return UiColourCustom(h, sat, v);
@@ -10109,6 +10176,11 @@ static int ColourTargetGet(int kind, int index)
     case COLOUR_TARGET_GRADIENT:
     {
         const float *c = lay.gradColor[index % 3];
+        return MatchHsvColour(kind, index, c[0], c[1], c[2]);
+    }
+    case COLOUR_TARGET_ANIMATED:
+    {
+        const float *c = lay.animColor[index & 1];
         return MatchHsvColour(kind, index, c[0], c[1], c[2]);
     }
     case COLOUR_TARGET_BUTTON_ONE:
@@ -10149,6 +10221,9 @@ static void ColourTargetSet(int kind, int index, int value)
     }
     else
         UiToHsv(ColourValueSwatch(kind, index, value), &hsv[0], &hsv[1], &hsv[2]);
+    // Custom too: stepped onto from Pink it starts as Pink, and would read
+    // back as Pink.
+    g_hsvPicked.kind = kind, g_hsvPicked.index = index, g_hsvPicked.value = value;
     if (kind == COLOUR_TARGET_THEME_BG || kind == COLOUR_TARGET_THEME_ACCENT)
     {
         UiCustomColors cc;
@@ -10176,6 +10251,7 @@ static void ColourTargetSet(int kind, int index, int value)
     case COLOUR_TARGET_BUTTON_LETTER: lay.buttonDesign.letter = value; break;
     case COLOUR_TARGET_SOLID:         memcpy(lay.solidColor, hsv, sizeof(hsv)); break;
     case COLOUR_TARGET_GRADIENT:      memcpy(lay.gradColor[index % 3], hsv, sizeof(hsv)); break;
+    case COLOUR_TARGET_ANIMATED:      memcpy(lay.animColor[index & 1], hsv, sizeof(hsv)); break;
     case COLOUR_TARGET_BUTTON_ONE:    memcpy(lay.buttonDesign.one, hsv, sizeof(hsv)); break;
     default: break;
     }
@@ -10687,13 +10763,15 @@ static void PublishEdit()
                                            "in together.";
         }
         static const StringId kModeNames[UI_HOME_BG_COUNT] = { STR_HOME_BG_GAME, STR_HOME_BG_SOLID,
-                                                               STR_HOME_BG_GRADIENT, STR_HOME_BG_CUSTOM };
+                                                               STR_HOME_BG_GRADIENT, STR_HOME_BG_ANIMATED,
+                                                               STR_HOME_BG_CUSTOM };
         int shown = HomeBackgroundSetting();
         if (shown >= HomeBackgroundSteps())
             shown = UI_HOME_BG_SOLID;
         TunerText(rows[EDIT_S_BACKGROUND], "Background", Tr(kModeNames[shown]));
         rows[EDIT_S_BACKGROUND].section = "Background";
-        rows[EDIT_S_BACKGROUND].help = "Behind Home: the focused game's art, a solid colour, a gradient, or a wallpaper.";
+        rows[EDIT_S_BACKGROUND].help = "Behind Home: the focused game's art, a solid colour, a gradient, something "
+                                       "animated, or a wallpaper.";
         char wallpaper[128];
         HomeWallpaperTitle(wallpaper, sizeof(wallpaper));
         TunerButton(rows[EDIT_S_WALLPAPER], "Wallpaper", wallpaper[0] != '\0' ? wallpaper : Tr(STR_WP_NONE));
@@ -10721,7 +10799,8 @@ static void PublishEdit()
         TunerToggle(rows[EDIT_S_FX_PARTICLES], "Particles", lay.fxParticles);
         rows[EDIT_S_FX_PARTICLES].help = "Little lights floating over the background.";
         TunerText(rows[EDIT_S_PART_STYLE], "Particle style", kParticleStyleNames[lay.particleStyle]);
-        rows[EDIT_S_PART_STYLE].help = "Specks: small dots rising and twinkling. Bokeh: big soft circles drifting. Rings: rings growing and fading, as on NXE.";
+        rows[EDIT_S_PART_STYLE].help = "Specks: small dots rising and twinkling. Bokeh: big soft circles drifting. "
+                                       "Rings: rings growing and fading, as on NXE. Rain: drops falling and splashing.";
         TunerNumber(rows[EDIT_S_PART_AMOUNT], "Particle amount", lay.particleAmount, "%", 0.0f, 100.0f);
         rows[EDIT_S_PART_AMOUNT].help = "How many there are.";
         TunerColour(rows[EDIT_S_PART_COLOR], "Particle colour", COLOUR_TARGET_PARTICLES, 0);
@@ -10746,6 +10825,22 @@ static void PublishEdit()
         rows[EDIT_S_GRAD_MOTION].help = "Still, or moving slowly: the colours flowing, the angle turning, or breathing in and out.";
         TunerNumber(rows[EDIT_S_GRAD_SPEED], "Speed", lay.gradSpeed, "%", 0.0f, 100.0f);
         rows[EDIT_S_GRAD_SPEED].help = "How fast it moves.";
+        TunerText(rows[EDIT_S_ANIM_STYLE], "Style", kAnimStyleNames[lay.animStyle]);
+        rows[EDIT_S_ANIM_STYLE].section = "Animated";
+        rows[EDIT_S_ANIM_STYLE].help = "What moves behind Home. Waves: soft bands of colour drifting across. Aurora: "
+                                       "curtains of light swaying in a night sky. Horizon grid: a glowing grid running "
+                                       "to a horizon, under a setting sun.";
+        TunerColour(rows[EDIT_S_ANIM_COLOUR], "Colour", COLOUR_TARGET_ANIMATED, 0);
+        rows[EDIT_S_ANIM_COLOUR].help = "The waves' colour; the quieter ones are a little round the colour wheel "
+                                        "from it. A opens the picker.";
+        TunerColour(rows[EDIT_S_ANIM_COLOUR + 1], "Background colour", COLOUR_TARGET_ANIMATED, 1);
+        rows[EDIT_S_ANIM_COLOUR + 1].help = "What they move over, a little darker at the foot. A opens the picker.";
+        TunerNumber(rows[EDIT_S_ANIM_SPEED], "Speed", lay.animSpeed, "%", 0.0f, 100.0f);
+        rows[EDIT_S_ANIM_SPEED].help = "How fast they drift.";
+        TunerNumber(rows[EDIT_S_ANIM_SIZE], "Size", lay.animSize, "%", 0.0f, 100.0f);
+        rows[EDIT_S_ANIM_SIZE].help = "How tall the waves rise and how wide they are.";
+        TunerNumber(rows[EDIT_S_ANIM_GLOW], "Glow", lay.animGlow, "%", 0.0f, 100.0f);
+        rows[EDIT_S_ANIM_GLOW].help = "How bright the waves are over the background.";
         char artName[96];
         ArtFileName(lay.buttonsFile, artName, sizeof(artName));
         TunerText(rows[EDIT_S_BUTTONS], "Controller buttons", lay.buttonsFile[0] != '\0' ? artName : kArtButtons[lay.buttons]);
@@ -13446,6 +13541,14 @@ static void EditPanelStep(int step)
             StepChoice(&lay.gradMotion, step, UI_GRADIENT_MOTION_COUNT);
         else if (srow == EDIT_S_GRAD_SPEED)
             lay.gradSpeed = Clamp100(lay.gradSpeed + 5.0f * nstep);
+        else if (srow == EDIT_S_ANIM_STYLE)
+            StepChoice(&lay.animStyle, step, UI_ANIM_STYLE_COUNT);
+        else if (srow == EDIT_S_ANIM_SPEED)
+            lay.animSpeed = Clamp100(lay.animSpeed + 5.0f * nstep);
+        else if (srow == EDIT_S_ANIM_SIZE)
+            lay.animSize = Clamp100(lay.animSize + 5.0f * nstep);
+        else if (srow == EDIT_S_ANIM_GLOW)
+            lay.animGlow = Clamp100(lay.animGlow + 5.0f * nstep);
         else if (srow == EDIT_S_FONT)
             StepFont(step);
         else if (srow == EDIT_S_SOUND_VOLUME)
@@ -13938,6 +14041,11 @@ static bool EditPanelPressRow()
             memcpy(lay.gradColor, def.gradColor, sizeof(lay.gradColor));
             lay.gradMotion = def.gradMotion;
             lay.gradSpeed = def.gradSpeed;
+            lay.animStyle = def.animStyle;
+            memcpy(lay.animColor, def.animColor, sizeof(lay.animColor));
+            lay.animSpeed = def.animSpeed;
+            lay.animSize = def.animSize;
+            lay.animGlow = def.animGlow;
             lay.fxRoll = def.fxRoll;
             lay.fxStageLight = def.fxStageLight;
             lay.fxGlow = def.fxGlow;

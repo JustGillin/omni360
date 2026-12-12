@@ -741,6 +741,7 @@ HOME_BG_GAME_HELP = The selected game's art fills Home.
 HOME_BG_THEME_HELP = The theme's own background, whichever game is selected.
 HOME_BG_SOLID = Solid colour
 HOME_BG_GRADIENT = Gradient
+HOME_BG_ANIMATED = Animated
 HOME_BG_CUSTOM = Wallpaper
 HOME_BG_CUSTOM_HELP = The wallpaper you picked fills Home.
 WALLPAPER = Wallpaper
