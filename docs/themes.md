@@ -408,6 +408,12 @@ to 100.
 and fading, as on NXE) or **Rain** (`rain`, drops falling and splashing in
 the lower half of the screen).
 
+**Screen > Scanlines** (`home-fx-scanlines: on`) lays fine dark lines over
+the background, as on an old TV, with a soft band rolling slowly down them.
+**Scanline strength** (`home-scanlines-strength:`, 0 to 100, 40 to start)
+is how dark the lines are. Like the other effects they're under the tiles
+and text.
+
 **Screen > Dim background** darkens the background behind the page you're
 on, 0 to 100%: `home-dim:` is page 1's, and every page's that hasn't one of
 its own; `home-dim-2a:` is page 2a's own. Set it on a page in Edit Home and

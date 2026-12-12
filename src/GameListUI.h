@@ -691,6 +691,10 @@ struct UiHomeLayout
     float particleAmount;  // %
     int particleColor;     // UI_COLOUR_*: "Theme" is the theme's text colour
     float particleSpeed;   // %
+    // Scanlines over the background, as on an old TV: dark lines, a softer
+    // band rolling slowly down them.
+    bool fxScanlines;
+    float scanStrength;    // %
     UiHomeTile tiles[UI_HOME_TILES_MAX];
     bool carouselHidden; // Home without its games' row: tiles and widgets only
     // The games' row's top - its name over the focused game - in grid rows

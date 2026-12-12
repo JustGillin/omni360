@@ -588,6 +588,25 @@ static const char g_strAuroraShader[] =
 // the ground running away into the distance - moved along by how far it's
 // travelled. Its lines are drawn by how far a pixel is from one in cells
 // over how much a pixel spans, so they stay one even width into the haze.
+// Scanlines: every other line of a 240-line screen darkened, by how
+// strong; a band rolling slowly down lightens them, as an old TV's did.
+// c1: x the lines' pitch in pixels, y how dark, z how far the band has
+// rolled, w 1/height. Drawn blended, over the background.
+static const char g_strScanShader[] =
+    "struct VS_OUT\n"
+    "{\n"
+    "    float4 Position : POSITION;\n"
+    "    float2 Pixel : TEXCOORD0;\n"
+    "};\n"
+    "uniform float4 ScanShape : register(c1);\n"
+    "float4 ScanPixelShader( VS_OUT In ) : COLOR0\n"
+    "{\n"
+    "    float dark = step( 0.5, frac( In.Pixel.y / ScanShape.x ) );\n"
+    "    float roll = frac( In.Pixel.y * ScanShape.w - ScanShape.z );\n"
+    "    float band = saturate( 1.0 - abs( roll - 0.5 ) * 7.0 );\n"
+    "    return float4( 0.0, 0.0, 0.0, ScanShape.y * dark * ( 1.0 - 0.6 * band ) );\n"
+    "}\n";
+
 static const char g_strGridShader[] =
     "struct VS_OUT\n"
     "{\n"
@@ -662,6 +681,7 @@ static const char g_strGradientShader[] =
 static D3DPixelShader *g_pGradientPixelShader = NULL; // NULL: the Gradient background is drawn without one
 static D3DPixelShader *g_pAuroraPixelShader = NULL; // NULL: Aurora is drawn as Waves
 static D3DPixelShader *g_pGridPixelShader = NULL;   // NULL: Horizon grid is drawn as Waves
+static D3DPixelShader *g_pScanPixelShader = NULL;   // NULL: no scanlines
 
 static D3DPixelShader *g_pOgWallPixelShader = NULL; // NULL: the Original Xbox wallpaper is a plain gradient
 
@@ -752,6 +772,12 @@ static void CreateAmbientShader()
     {
         if (FAILED(g_pd3dDevice->CreatePixelShader((DWORD *)code->GetBufferPointer(), &g_pAuroraPixelShader)))
             g_pAuroraPixelShader = NULL;
+        code->Release();
+    }
+    if (CompileShader(g_strScanShader, sizeof(g_strScanShader) - 1, "ScanPixelShader", "ps.2.0", &code))
+    {
+        if (FAILED(g_pd3dDevice->CreatePixelShader((DWORD *)code->GetBufferPointer(), &g_pScanPixelShader)))
+            g_pScanPixelShader = NULL;
         code->Release();
     }
     if (CompileShader(g_strGridShader, sizeof(g_strGridShader) - 1, "GridPixelShader", "ps.3.0", &code))
@@ -2223,6 +2249,8 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     layout->marginCols = layout->marginRows = -1;
     layout->particleAmount = 40.0f;
     layout->particleSpeed = 30.0f;
+    layout->fxScanlines = false;
+    layout->scanStrength = 40.0f;
     // A deep blue into a dark purple, from the top left.
     layout->gradAngle = 45.0f;
     layout->gradStops = 2;
@@ -12285,6 +12313,15 @@ static void DrawHomeEffects()
         DrawThemeGlow(t, g_theme.p.light ? 0.35f : 0.55f);
     if (lay.fxParticles)
         DrawParticles(t);
+    if (lay.fxScanlines && g_pScanPixelShader != NULL && g_ambientReady)
+    {
+        // 240 lines down the screen, whatever its height; the band takes
+        // about twelve seconds to roll down it.
+        float shape[4] = { g_M.screenH / 240.0f, 0.6f * Clampf(lay.scanStrength, 0.0f, 100.0f) / 100.0f,
+                           fmodf(t / 12.0f, 1.0f), 1.0f / g_M.screenH };
+        g_pd3dDevice->SetPixelShaderConstantF(1, shape, 1);
+        DrawFullScreenShader(g_pScanPixelShader, true);
+    }
 }
 
 // One tile in the recents row: the disc's own face when there's no box art

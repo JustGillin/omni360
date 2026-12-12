@@ -2770,6 +2770,11 @@ static void ApplyHomeLayout()
                 ParseColourValue(text, &lay.particleColor); // "white" and "accent" from before read as they were
         }
         ReadCarouselNumber("home-particles-speed: ", &lay.particleSpeed);
+        fx = -1;
+        ReadCarouselChoice("home-fx-scanlines: ", onOff, 2, &fx);
+        if (fx >= 0)
+            lay.fxScanlines = fx == 1;
+        ReadCarouselNumber("home-scanlines-strength: ", &lay.scanStrength);
     }
     for (int c = 0; c < UI_HOME_COPIES; ++c)
         for (int i = 0; i < HOME_OPTION_COUNT; ++i)
@@ -8435,6 +8440,10 @@ static void SaveTuner()
         _snprintf(number, sizeof(number), "%d", (int)floorf(lay.particleSpeed + 0.5f));
         number[sizeof(number) - 1] = '\0';
         ok = SetSettingsValue("home-particles-speed: ", number) && ok;
+        ok = SetSettingsValue("home-fx-scanlines: ", lay.fxScanlines ? "on" : "off") && ok;
+        _snprintf(number, sizeof(number), "%d", (int)floorf(lay.scanStrength + 0.5f));
+        number[sizeof(number) - 1] = '\0';
+        ok = SetSettingsValue("home-scanlines-strength: ", number) && ok;
     }
     for (int c = 0; c < UI_HOME_COPIES; ++c)
         for (int i = 0; i < HOME_OPTION_COUNT; ++i)
@@ -8753,6 +8762,8 @@ enum EditScreenRow
     EDIT_S_PART_AMOUNT,
     EDIT_S_PART_COLOR,
     EDIT_S_PART_SPEED,
+    EDIT_S_FX_SCANLINES,  // scanlines, and how strong while they're on
+    EDIT_S_SCAN_STRENGTH,
     EDIT_S_SOLID,       // the Solid colour background's colour
     EDIT_S_GRAD_SHAPE,  // the Gradient background: straight or round
     EDIT_S_GRAD_ANGLE,
@@ -8847,6 +8858,8 @@ static bool ScreenRowShown(int row)
         return lay.pagePeek > 0;
     if (row >= EDIT_S_PART_STYLE && row <= EDIT_S_PART_SPEED)
         return lay.fxParticles;
+    if (row == EDIT_S_SCAN_STRENGTH)
+        return lay.fxScanlines;
     if (row == EDIT_S_SOLID)
         return bg == UI_HOME_BG_SOLID;
     if (row >= EDIT_S_ANIM_STYLE && row <= EDIT_S_ANIM_GLOW)
@@ -10806,6 +10819,11 @@ static void PublishEdit()
         TunerColour(rows[EDIT_S_PART_COLOR], "Particle colour", COLOUR_TARGET_PARTICLES, 0);
         TunerNumber(rows[EDIT_S_PART_SPEED], "Particle speed", lay.particleSpeed, "%", 0.0f, 100.0f);
         rows[EDIT_S_PART_SPEED].help = "How fast they move.";
+        TunerToggle(rows[EDIT_S_FX_SCANLINES], "Scanlines", lay.fxScanlines);
+        rows[EDIT_S_FX_SCANLINES].help = "Fine dark lines over the background, as on an old TV, with a soft band "
+                                         "rolling slowly down them.";
+        TunerNumber(rows[EDIT_S_SCAN_STRENGTH], "Scanline strength", lay.scanStrength, "%", 0.0f, 100.0f);
+        rows[EDIT_S_SCAN_STRENGTH].help = "How dark the lines are.";
         TunerColour(rows[EDIT_S_SOLID], "Colour", COLOUR_TARGET_SOLID, 0);
         rows[EDIT_S_SOLID].section = "Solid colour";
         TunerText(rows[EDIT_S_GRAD_SHAPE], "Shape", kGradientShapeNames[lay.gradShape]);
@@ -13531,6 +13549,10 @@ static void EditPanelStep(int step)
             lay.particleAmount = Clamp100(lay.particleAmount + 5.0f * nstep);
         else if (srow == EDIT_S_PART_SPEED)
             lay.particleSpeed = Clamp100(lay.particleSpeed + 5.0f * nstep);
+        else if (srow == EDIT_S_FX_SCANLINES)
+            lay.fxScanlines = !lay.fxScanlines;
+        else if (srow == EDIT_S_SCAN_STRENGTH)
+            lay.scanStrength = Clamp100(lay.scanStrength + 5.0f * nstep);
         else if (srow == EDIT_S_GRAD_SHAPE)
             StepChoice(&lay.gradShape, step, UI_GRADIENT_SHAPE_COUNT);
         else if (srow == EDIT_S_GRAD_ANGLE)
@@ -14056,6 +14078,8 @@ static bool EditPanelPressRow()
             lay.particleAmount = def.particleAmount;
             lay.particleColor = def.particleColor;
             lay.particleSpeed = def.particleSpeed;
+            lay.fxScanlines = def.fxScanlines;
+            lay.scanStrength = def.scanStrength;
             UiSetHomeLayout(lay);
             UiCustomColors cc;
             UiGetCustomColors(&cc);
@@ -14066,7 +14090,7 @@ static bool EditPanelPressRow()
         if (srow < UI_HOME_KINDS || srow == EDIT_S_CAROUSEL || srow == EDIT_S_FX_ROLL || srow == EDIT_S_FX_STAGE ||
             srow == EDIT_S_FLOOR || srow == EDIT_S_PAGE_SCROLL || srow == EDIT_S_TILE_ENTRANCE ||
             srow == EDIT_S_FX_GLOW || srow == EDIT_S_ICON_WEIGHT ||
-            srow == EDIT_S_FX_PARTICLES)
+            srow == EDIT_S_FX_PARTICLES || srow == EDIT_S_FX_SCANLINES)
         {
             EditPanelStep(1);
             return true;
