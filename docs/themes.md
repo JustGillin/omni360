@@ -402,6 +402,14 @@ Both are hue, colourfulness and brightness (`135,75,55`). **Speed**, **Size**
 **Glow** (how bright) (`home-animated-speed:`, `-size:`, `-glow:`) are 0
 to 100.
 
+**Screen > Roll** (`home-fx-roll: on` or `off`) draws the Original Xbox's
+grid over whatever is behind Home: squares and a honeycomb in the accent
+colour, rolling slowly with a wave of light. **Screen > Roll lines**
+(`home-roll-pattern:` `both`, `honeycomb` or `grid`) picks which of the two
+line sets show, so the effect can be the honeycomb on its own or the squares
+on their own. Left out, it is `both`, as the Original Xbox's wallpaper has
+always drawn them.
+
 **Screen > Particles** float over any background. **Particle style**
 (`home-particles-style:`) is **Specks** (`specks`, small dots rising),
 **Bokeh** (`bokeh`, big soft circles drifting), **Rings** (`rings`, growing

@@ -1601,6 +1601,9 @@ static const char *const kAnimStyleNames[UI_ANIM_STYLE_COUNT] = { "Waves", "Auro
 static const char *const kAnimColourKeys[2] = { "home-animated-colour: ", "home-animated-background: " };
 static const char *const kParticleStyleKeys[UI_PARTICLES_STYLE_COUNT] = { "specks", "bokeh", "rings", "rain" };
 static const char *const kParticleStyleNames[UI_PARTICLES_STYLE_COUNT] = { "Specks", "Bokeh", "Rings", "Rain" };
+// The Roll effect's lines, in settings.txt and in Edit Home.
+static const char *const kRollPatternKeys[UI_ROLL_PATTERN_COUNT] = { "both", "honeycomb", "grid" };
+static const char *const kRollPatternNames[UI_ROLL_PATTERN_COUNT] = { "Grid and honeycomb", "Honeycomb", "Grid" };
 // Tiles: what an icon tile opens, and the words settings.txt keeps them by.
 enum TileAction
 {
@@ -2774,6 +2777,7 @@ static void ApplyHomeLayout()
         ReadCarouselChoice("home-fx-roll: ", onOff, 2, &fx);
         if (fx >= 0)
             lay.fxRoll = fx == 1;
+        ReadCarouselChoice("home-roll-pattern: ", kRollPatternKeys, UI_ROLL_PATTERN_COUNT, &lay.rollPattern);
         fx = -1;
         ReadCarouselChoice("home-fx-stage-light: ", onOff, 2, &fx);
         if (fx >= 0)
@@ -8463,6 +8467,7 @@ static void SaveTuner()
         }
         ok = SetSettingsValue("home-theme-motion: ", "") && ok; // the effects say it now
         ok = SetSettingsValue("home-fx-roll: ", lay.fxRoll ? "on" : "off") && ok;
+        ok = SetSettingsValue("home-roll-pattern: ", kRollPatternKeys[lay.rollPattern]) && ok;
         ok = SetSettingsValue("home-fx-stage-light: ", lay.fxStageLight ? "on" : "off") && ok;
         ok = SetSettingsValue("home-fx-glow: ", lay.fxGlow ? "on" : "off") && ok;
         ok = SetSettingsValue("home-icon-weight: ", kIconWeightKeys[lay.iconWeight]) && ok;
@@ -8799,6 +8804,7 @@ enum EditScreenRow
     EDIT_S_FLOOR_COLOUR,
     EDIT_S_FLOOR_HEIGHT,
     EDIT_S_FX_ROLL,   // effects over the background, on any theme
+    EDIT_S_FX_ROLL_PATTERN, // the Roll effect's lines: both, the honeycomb, or the grid
     EDIT_S_FX_STAGE,
     EDIT_S_FX_GLOW,
     EDIT_S_FX_PARTICLES,  // particles, and their options while they're on
@@ -8902,6 +8908,8 @@ static bool ScreenRowShown(int row)
         return lay.tileEntrance != UI_TILE_ENTRANCE_OFF;
     if (row == EDIT_S_PEEK_OPACITY)
         return lay.pagePeek > 0;
+    if (row == EDIT_S_FX_ROLL_PATTERN)
+        return lay.fxRoll; // the pattern only matters while Roll is on
     if (row >= EDIT_S_PART_STYLE && row <= EDIT_S_PART_SPEED)
         return lay.fxParticles;
     if (row == EDIT_S_SCAN_STRENGTH)
@@ -10853,6 +10861,9 @@ static void PublishEdit()
         TunerToggle(rows[EDIT_S_FX_ROLL], "Roll", lay.fxRoll);
         rows[EDIT_S_FX_ROLL].section = "Effects";
         rows[EDIT_S_FX_ROLL].help = "The Original Xbox's grid, rolling slowly with a wave of light, in your accent colour.";
+        TunerText(rows[EDIT_S_FX_ROLL_PATTERN], "Roll lines", kRollPatternNames[lay.rollPattern]);
+        rows[EDIT_S_FX_ROLL_PATTERN].help = "Which lines the Roll effect draws: the squares and the honeycomb together, or "
+                                            "just one of them. The Original Xbox's wallpaper is both.";
         TunerToggle(rows[EDIT_S_FX_STAGE], "Stage light", lay.fxStageLight);
         rows[EDIT_S_FX_STAGE].help = "A soft light from above, swaying slowly, as on the Xbox 360.";
         TunerToggle(rows[EDIT_S_FX_GLOW], "Accent glow", lay.fxGlow);
@@ -13581,6 +13592,8 @@ static void EditPanelStep(int step)
             lay.carouselHidden = !lay.carouselHidden;
         else if (srow == EDIT_S_FX_ROLL)
             lay.fxRoll = !lay.fxRoll;
+        else if (srow == EDIT_S_FX_ROLL_PATTERN)
+            StepChoice(&lay.rollPattern, step, UI_ROLL_PATTERN_COUNT);
         else if (srow == EDIT_S_FX_STAGE)
             lay.fxStageLight = !lay.fxStageLight;
         else if (srow == EDIT_S_FX_GLOW)
@@ -14133,6 +14146,7 @@ static bool EditPanelPressRow()
             lay.animSize = def.animSize;
             lay.animGlow = def.animGlow;
             lay.fxRoll = def.fxRoll;
+            lay.rollPattern = def.rollPattern;
             lay.fxStageLight = def.fxStageLight;
             lay.fxGlow = def.fxGlow;
             lay.fxParticles = def.fxParticles;
@@ -14156,7 +14170,8 @@ static bool EditPanelPressRow()
             UiSetCustomColors(cc);
             return true;
         }
-        if (srow < UI_HOME_KINDS || srow == EDIT_S_CAROUSEL || srow == EDIT_S_FX_ROLL || srow == EDIT_S_FX_STAGE ||
+        if (srow < UI_HOME_KINDS || srow == EDIT_S_CAROUSEL || srow == EDIT_S_FX_ROLL ||
+            srow == EDIT_S_FX_ROLL_PATTERN || srow == EDIT_S_FX_STAGE ||
             srow == EDIT_S_FLOOR || srow == EDIT_S_PAGE_SCROLL || srow == EDIT_S_TILE_ENTRANCE ||
             srow == EDIT_S_FX_GLOW || srow == EDIT_S_ICON_WEIGHT ||
             srow == EDIT_S_FX_PARTICLES || srow == EDIT_S_FX_SCANLINES ||
