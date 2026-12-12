@@ -125,6 +125,7 @@ extern "C" NTSTATUS XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
 #define CLOCK_SYNC_KEY "set-clock: "        // "yes" sets the clock from pool.ntp.org at start
 #define STARTUP_ANIMATION_KEY "startup-animation: " // "off": a plain screen while starting (issue #55)
 #define GAME_PAGE_SIDEBAR_KEY "game-page-sidebar: " // "off": game pages from Games take the whole screen (#76)
+#define HOME_B_KEY "home-b-opens: "        // exit (default), system (B and Back swap) or off: what B does on Home (#59)
 #define FTP_KEY "ftp: "                     // "yes" runs the FTP server while Omni360 is open
 #define FTP_USER_KEY "ftp-user: "           // its username; xboxftp, as Aurora's, unless set
 #define FTP_PASSWORD_KEY "ftp-password: "   // and password; xboxftp unless set
@@ -3235,6 +3236,36 @@ static bool GamePageSidebarOn()
         g_gamePageSidebar = _stricmp(value, "off") != 0 ? 1 : 0;
     }
     return g_gamePageSidebar != 0;
+}
+
+// What B does on Home (issue #59): the Exit menu, as it always has; the
+// System panel, with Back carrying the Exit menu instead (the two swap);
+// or nothing at all - for a console Omni360 starts as the dashboard, where
+// leaving is the last thing wanted by accident. Asked every frame (the
+// hints), so read once and kept, like the sidebar above.
+enum HomeBAction
+{
+    HOME_B_EXIT,
+    HOME_B_SYSTEM,
+    HOME_B_OFF,
+    HOME_B_COUNT
+};
+
+static const char *const kHomeBKeys[HOME_B_COUNT] = { "exit", "system", "off" };
+static int g_homeBAction = -1; // -1 not read yet
+
+static int HomeBOpens()
+{
+    if (g_homeBAction < 0)
+    {
+        char value[16];
+        GetSettingsPath(HOME_B_KEY, "exit", value, sizeof(value));
+        g_homeBAction = HOME_B_EXIT;
+        for (int i = 0; i < HOME_B_COUNT; ++i)
+            if (_stricmp(value, kHomeBKeys[i]) == 0)
+                g_homeBAction = i;
+    }
+    return g_homeBAction;
 }
 
 // Whether the FTP server runs. Off unless turned on: it opens the drives to
@@ -6394,6 +6425,7 @@ enum SettingsRow
     SETTINGS_ROW_SOUNDS,       // the interface's sounds, on or off
     SETTINGS_ROW_STARTUP_ANIMATION, // the mark while starting, on or off (issue #55)
     SETTINGS_ROW_GAME_PAGE_SIDEBAR, // Games' sidebar beside a game's page, on or off (issue #76)
+    SETTINGS_ROW_HOME_B,        // what B opens on Home: left and right (issue #59)
     SETTINGS_ROW_CASE_BANNER,  // the banner across 3D cases, on or off
     SETTINGS_ROW_SPEED_TEST,   // where a download's speed goes - SpeedTest.h
     SETTINGS_ROW_EJECT,        // opening the tray after a disc install, on or off
@@ -7424,6 +7456,18 @@ static void StepTextSize(int step)
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
     UiSetTextSize(size);
     dprintf("Text size set to %s\n", kTextSizeNames[size]);
+}
+
+// Left and right on B on Home's row: the next choice, saved and held at once.
+static void StepHomeBOpens(int step)
+{
+    const int now = HomeBOpens() + step;
+    if (now < 0 || now >= HOME_B_COUNT)
+        return;
+    g_homeBAction = now; // holds until Omni360 closes even if it can't be saved
+    if (!SetSettingsValue(HOME_B_KEY, kHomeBKeys[now]))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+    dprintf("B on Home set to %s\n", kHomeBKeys[now]);
 }
 
 // Left and right on the tile style's row: the next style, saved and shown at
@@ -14990,6 +15034,18 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_GAME_PAGE_SIDEBAR,
                            Tr(STR_GAME_PAGE_SIDEBAR_HELP));
         page.rows[page.count - 1].controls[0].on = GamePageSidebarOn();
+
+        // What B does on Home, and Back with it in the swap (issue #59).
+        {
+            const StringId bNames[HOME_B_COUNT] = { STR_EXIT, STR_SYSTEM, STR_EH_NOTHING };
+            const int bOpens = HomeBOpens();
+            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_HOME_B_OPENS));
+            AddSettingsControl(page, SETTINGS_CONTROL_VALUE, Tr(bNames[bOpens]), SETTINGS_ROW_HOME_B,
+                               Tr(STR_HOME_B_OPENS_HELP));
+            SettingsControlView &c = page.rows[page.count - 1].controls[0];
+            c.valueIndex = bOpens;
+            c.valueCount = HOME_B_COUNT;
+        }
     }
 
     if (page.section == SETTINGS_SECTION_GENERAL)
@@ -15659,6 +15715,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     case SETTINGS_ROW_SOUNDS:       ToggleUiSounds(); break;
     case SETTINGS_ROW_STARTUP_ANIMATION: ToggleStartupAnimation(); break;
     case SETTINGS_ROW_GAME_PAGE_SIDEBAR: ToggleGamePageSidebar(); break;
+    case SETTINGS_ROW_HOME_B:       StepHomeBOpens(1); break;
     case SETTINGS_ROW_CASE_BANNER:  ToggleCaseBanner(); break;
     case SETTINGS_ROW_WALLPAPER:    RunWallpaperPicker(); break;
     case SETTINGS_ROW_INSTALL_TYPE: ToggleInstallType(); break;
@@ -21475,6 +21532,22 @@ static void OpenSystemPopup(Shell &shell)
     PlayUiSound(UI_SOUND_SELECT);
 }
 
+// What a B press on Home does (issue #59), at every focus Home can rest on.
+// True when the Exit menu chose a way out, as ExitMenu's callers expect.
+static bool HomeBAction(Shell &shell)
+{
+    switch (HomeBOpens())
+    {
+    case HOME_B_SYSTEM:
+        OpenSystemPopup(shell);
+        return false;
+    case HOME_B_OFF:
+        return false; // the press is spent, nothing opens
+    default:
+        return ExitMenu();
+    }
+}
+
 // All of the popup's input while it's up: nothing reaches the page under it.
 static void SystemPopupInput(Shell &shell, const UiInput &input)
 {
@@ -26246,6 +26319,17 @@ static int AddHint(UiHint *hints, int count, UiButton button, const WCHAR *label
     hints[count].label = label;
     hints[count].shortLabel = shortLabel;
     return count + 1;
+}
+
+// The B hint on Home, saying what B does there (issue #59): nothing, when B
+// opens nothing.
+static int AddHomeBHint(UiHint *hints, int count)
+{
+    if (HomeBOpens() == HOME_B_SYSTEM)
+        return AddHint(hints, count, UI_BUTTON_B, TrW(STR_SYSTEM));
+    if (HomeBOpens() == HOME_B_EXIT)
+        return AddHint(hints, count, UI_BUTTON_B, TrW(STR_EXIT));
+    return count;
 }
 
 // ---------------------------------------------------------------------------
@@ -31507,7 +31591,15 @@ int main()
         }
         else if (shell.page == SHELL_PAGE_HOME && (pressed & XINPUT_GAMEPAD_BACK))
         {
-            OpenSystemPopup(shell);
+            // Swapped (issue #59): Back carries B's Exit menu, as B above
+            // carries this System panel.
+            if (HomeBOpens() == HOME_B_SYSTEM)
+            {
+                exitRequested = ExitMenu();
+                acted = !exitRequested;
+            }
+            else
+                OpenSystemPopup(shell);
         }
         else if (shell.page == SHELL_PAGE_HOME)
         {
@@ -31664,7 +31756,7 @@ int main()
                     ;
                 else if (pressed & XINPUT_GAMEPAD_B)
                 {
-                    exitRequested = ExitMenu();
+                    exitRequested = HomeBAction(shell);
                     acted = !exitRequested;
                 }
                 else if (pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_START | XINPUT_GAMEPAD_Y))
@@ -31683,7 +31775,7 @@ int main()
                     ;
                 else if (pressed & XINPUT_GAMEPAD_B)
                 {
-                    exitRequested = ExitMenu();
+                    exitRequested = HomeBAction(shell);
                     acted = !exitRequested;
                 }
                 else if (pressed & XINPUT_GAMEPAD_A)
@@ -31695,7 +31787,7 @@ int main()
                     ;
                 else if (pressed & XINPUT_GAMEPAD_B)
                 {
-                    exitRequested = ExitMenu();
+                    exitRequested = HomeBAction(shell);
                     acted = !exitRequested;
                 }
                 else if (pressed & XINPUT_GAMEPAD_A)
@@ -31707,7 +31799,7 @@ int main()
                     ;
                 else if (pressed & XINPUT_GAMEPAD_B)
                 {
-                    exitRequested = ExitMenu();
+                    exitRequested = HomeBAction(shell);
                     acted = !exitRequested;
                 }
                 else if (pressed & XINPUT_GAMEPAD_A)
@@ -31739,7 +31831,7 @@ int main()
                     ;
                 else if (pressed & XINPUT_GAMEPAD_B)
                 {
-                    exitRequested = ExitMenu();
+                    exitRequested = HomeBAction(shell);
                     acted = !exitRequested;
                 }
                 else if (pressed & XINPUT_GAMEPAD_Y)
@@ -31780,7 +31872,7 @@ int main()
                 }
                 else if (pressed & XINPUT_GAMEPAD_B)
                 {
-                    exitRequested = ExitMenu();
+                    exitRequested = HomeBAction(shell);
                     acted = !exitRequested;
                 }
             }
@@ -31790,7 +31882,7 @@ int main()
                     ;
                 else if (pressed & XINPUT_GAMEPAD_B)
                 {
-                    exitRequested = ExitMenu();
+                    exitRequested = HomeBAction(shell);
                     acted = !exitRequested;
                 }
                 else if (pressed & XINPUT_GAMEPAD_A)
@@ -31850,7 +31942,7 @@ int main()
                 {
                     // Home is the root, so B here is what B on the sidebar is
                     // everywhere else.
-                    exitRequested = ExitMenu();
+                    exitRequested = HomeBAction(shell);
                     acted = !exitRequested;
                 }
             }
@@ -31939,7 +32031,7 @@ int main()
                 {
                     // Home is the root, so B here leaves the app wherever
                     // focus is on it - the dialog is what catches a slip.
-                    exitRequested = ExitMenu();
+                    exitRequested = HomeBAction(shell);
                     acted = !exitRequested;
                 }
                 else if (pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER))
@@ -32852,6 +32944,11 @@ int main()
                     StepHomeBackground(right ? 1 : -1);
                     shell.stale = true;
                 }
+                else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_HOME_B)
+                {
+                    StepHomeBOpens(right ? 1 : -1);
+                    shell.stale = true;
+                }
                 else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_TEXT_SIZE)
                 {
                     StepTextSize(right ? 1 : -1);
@@ -33013,16 +33110,18 @@ int main()
             HomePageView view = MakeHomeView(shell, lib);
             AddCarouselGhosts(view, shell, lib);
 
-            // BACK opens the System panel from anywhere on Home - said, so
-            // it's found. First, with START beside it when there is one: the
-            // two small buttons in the middle of the pad, then the face
-            // buttons, then B.
+            // BACK opens the System panel from anywhere on Home (or the Exit
+            // menu, when B and Back are swapped, issue #59) - said, so it's
+            // found. First, with START beside it when there is one: the two
+            // small buttons in the middle of the pad, then the face buttons,
+            // then B.
             // The hints widget can leave these two out: they're always the same.
             UiHomeLayout hintLay;
             UiGetHomeLayout(&hintLay);
             const bool system = hintLay.opt[0][UI_OPT_HINTS_SYSTEM] != 0;
             if (system)
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_BACK, TrW(STR_SYSTEM));
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_BACK,
+                                    TrW(HomeBOpens() == HOME_B_SYSTEM ? STR_EXIT : STR_SYSTEM));
             if (system && !(shell.homeFocus == HOME_FOCUS_RECENTS && view.recentCount > 0 &&
                             view.recents[view.recentFocus].disc) &&
                 !(shell.homeFocus == HOME_FOCUS_DISC && shell.hasDisc)) // Start installs there
@@ -33032,12 +33131,12 @@ int main()
             {
                 if (view.navCount[shell.homeFocusCopy] > 0)
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_OPEN));
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+                hintCount = AddHomeBHint(hints, hintCount);
             }
             else if (shell.homeFocus == HOME_FOCUS_STORAGE || shell.homeFocus == HOME_FOCUS_AVATAR)
             {
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_OPEN));
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+                hintCount = AddHomeBHint(hints, hintCount);
             }
             else if (shell.homeFocus == HOME_FOCUS_DOWNLOAD)
             {
@@ -33045,25 +33144,25 @@ int main()
                 if (g_homeDownloadJob >= 0 && !IsDiscJobId(g_homeDownloadJob) && !IsFileJobId(g_homeDownloadJob))
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_X,
                                         TrW(g_homeDownloadPaused ? STR_RESUME : STR_PAUSE), NULL);
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+                hintCount = AddHomeBHint(hints, hintCount);
             }
             else if (shell.homeFocus == HOME_FOCUS_DISC)
             {
                 if (shell.hasDisc)
                     hintCount = AddDiscHints(shell, hints, hintCount);
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(DiscTrayOpen() ? STR_CLOSE_TRAY : STR_OPEN_TRAY));
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+                hintCount = AddHomeBHint(hints, hintCount);
             }
             else if (shell.homeFocus == HOME_FOCUS_PAGE)
             {
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_EDIT_HOME));
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+                hintCount = AddHomeBHint(hints, hintCount);
             }
             else if (shell.homeFocus == HOME_FOCUS_PROFILE)
             {
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_A,
                                     TrW(view.gamertag != NULL ? STR_SWITCH_PROFILE : STR_SIGN_IN));
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+                hintCount = AddHomeBHint(hints, hintCount);
             }
             else if (shell.homeFocus == HOME_FOCUS_TILE)
             {
@@ -33093,18 +33192,18 @@ int main()
                           StoreNameForTitle(tileLay.tiles[t].titleId) != NULL) ||
                          tileLay.tiles[t].kind == UI_TILE_KIND_FEATURED)
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_NAV_STORE));
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+                hintCount = AddHomeBHint(hints, hintCount);
             }
             else if (view.recentCount > 0 && view.recents[view.recentFocus].empty == HOME_EMPTY_LIBRARY)
             {
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_NAV_STORE));
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_HOME_FOLDERS));
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+                hintCount = AddHomeBHint(hints, hintCount);
             }
             else if (view.recentCount > 0 && view.recents[view.recentFocus].empty == HOME_EMPTY_FILTER)
             {
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_FILTER));
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+                hintCount = AddHomeBHint(hints, hintCount);
             }
             else
             {
@@ -33129,7 +33228,7 @@ int main()
                     if (!view.recents[view.recentFocus].favourites)
                         hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_OPTIONS));
                 }
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_EXIT));
+                hintCount = AddHomeBHint(hints, hintCount);
             }
             if (g_homeExploded)
             {

@@ -198,7 +198,7 @@ First setup does this for you: choose **As my dashboard** with **Start Omni360 w
 
 Keep a second way in. The `BUT_X` line above means holding **X** while the console starts opens Aurora instead, so a broken or missing `Omni360.xex` never leaves you stuck. Any file manager works there.
 
-When Omni360 is the default, **B** on Home opens the Exit menu without a plain Exit (it would only open Omni360 again). It offers **Xbox Dashboard**, **Restart** and **Turn off** instead. Games you start return to Omni360 when you quit them. To skip the Omni360 logo each time, untick **Settings → Personalize → Startup animation**: Omni360 then shows a plain screen until it's ready, and goes straight to Home.
+When Omni360 is the default, **B** on Home opens the Exit menu without a plain Exit (it would only open Omni360 again). It offers **Xbox Dashboard**, **Restart** and **Turn off** instead. Games you start return to Omni360 when you quit them. **B** does not have to open that menu: **Settings → Personalize → B on Home opens** can leave it doing nothing on Home (Back still opens System), or swap the two, so Back opens the Exit menu and B the System panel. To skip the Omni360 logo each time, untick **Settings → Personalize → Startup animation**: Omni360 then shows a plain screen until it's ready, and goes straight to Home.
 
 **Soft-modded consoles** (BadUpdate, ABadAvatar, PeerPressure): `Default` needs DashLaunch, which only loads once the exploit has run. Start the exploit as usual each time the console turns on, and DashLaunch takes over from there. Without DashLaunch, launch Omni360 from a file manager as in step 6.
 
