@@ -854,6 +854,9 @@ enum UiAnimStyle
     UI_ANIM_GRID,   // a glowing grid running to a horizon, a banded sun over it
     UI_ANIM_STARFIELD, // stars streaming out towards you
     UI_ANIM_PLASMA,    // swirling colour, as the old demos had
+    UI_ANIM_RIBBONS,   // bands of light weaving and twisting across
+    UI_ANIM_OCEAN,     // swells rolling in under a low sun, its trail on the water
+    UI_ANIM_TUNNEL,    // a tunnel of glowing panels rushing past
     UI_ANIM_STYLE_COUNT
 };
 

@@ -716,6 +716,125 @@ static const char g_strStarPlasmaShader[] =
     "    return float4( col, 1.0 );\n"
     "}\n";
 
+// The Animated background's Ribbons, Ocean and Warp tunnel, on the same
+// constants as Starfield and Plasma. Ribbons: four bands of light weaving
+// across, each twisting - narrow where it turns edge on, its lit side and
+// its dark side showing in turn - with brighter edges and a soft halo.
+// Ocean: a sky brightening to a low sun, and water running to the horizon
+// under it - swells rolling towards you, the sun's trail shimmering on them,
+// all fading out where they'd be finer than a pixel. Warp tunnel: a tunnel
+// of panels rushing past, its lines kept a pixel wide by how much a pixel
+// spans, turning slowly as it goes, with light at its far end.
+// c2/c3 the background top and foot, c4 the Colour with Glow in a, c5 the
+// second colour (Ocean's sun), c6.x the ribbons' width or the waves' or
+// panels' scale.
+static const char g_strMoreAnimShader[] =
+    "struct VS_OUT\n"
+    "{\n"
+    "    float4 Position : POSITION;\n"
+    "    float2 Pixel : TEXCOORD0;\n"
+    "};\n"
+    "uniform float4 AmbFrame : register(c1);\n"
+    "uniform float4 AnTop : register(c2);\n"
+    "uniform float4 AnBottom : register(c3);\n"
+    "uniform float4 AnA : register(c4);\n"
+    "uniform float4 AnB : register(c5);\n"
+    "uniform float4 AnShape : register(c6);\n"
+    "float Ribbon( float2 p, float base, float f, float s, float ph, float t, float wid )\n"
+    "{\n"
+    "    float y = base + 0.13 * sin( p.x * f + t * s + ph ) + 0.05 * sin( p.x * f * 2.1 - t * s * 1.3 + ph * 1.7 );\n"
+    "    float tw = sin( p.x * 1.6 + t * 0.35 * s + ph );\n"
+    "    float hw = wid * ( 0.12 + 0.88 * abs( tw ) );\n"
+    "    float d = abs( p.y - y );\n"
+    "    float body = saturate( 1.0 - d / hw );\n"
+    "    body = sqrt( body ) * ( 0.3 + 0.35 * ( 1.0 + tw ) );\n"
+    "    float e = ( d - hw ) / ( 0.003 + 0.06 * hw );\n"
+    "    float rim = exp( -e * e );\n"
+    "    float halo = exp( -d / ( wid * 1.5 ) );\n"
+    "    return body * 0.55 + rim * 0.45 + halo * 0.12;\n"
+    "}\n"
+    "float4 RibbonPixelShader( VS_OUT In ) : COLOR0\n"
+    "{\n"
+    "    float2 uv = In.Pixel * AmbFrame.yz;\n"
+    "    float2 p = float2( ( uv.x - 0.5 ) * AmbFrame.w, uv.y );\n"
+    "    float t = AmbFrame.x * 0.5;\n"
+    "    float w = AnShape.x;\n"
+    "    float3 col = lerp( AnTop.rgb, AnBottom.rgb, uv.y );\n"
+    "    col += AnA.rgb * AnA.a * Ribbon( p, 0.42, 2.1, 0.9, 0.0, t, w );\n"
+    "    col += AnB.rgb * AnA.a * 0.85 * Ribbon( p, 0.55, 1.7, -0.7, 2.3, t, w * 0.8 );\n"
+    "    col += lerp( AnA.rgb, AnB.rgb, 0.5 ) * AnA.a * 0.7 * Ribbon( p, 0.62, 2.6, 0.6, 4.1, t, w * 0.6 );\n"
+    "    col += AnA.rgb * AnA.a * 0.5 * Ribbon( p, 0.35, 1.3, -0.5, 5.7, t, w * 0.45 );\n"
+    "    col += ( frac( dot( In.Pixel, float2( 0.0637, 0.1051 ) ) ) - 0.5 ) * 0.005;\n"
+    "    return float4( col, 1.0 );\n"
+    "}\n"
+    "float4 OceanPixelShader( VS_OUT In ) : COLOR0\n"
+    "{\n"
+    "    float2 uv = In.Pixel * AmbFrame.yz;\n"
+    "    float px = ( uv.x - 0.5 ) * AmbFrame.w;\n"
+    "    float t = AmbFrame.x;\n"
+    "    float hz = 0.52;\n"
+    "    float g = AnA.a;\n"
+    "    float3 sun = AnB.rgb;\n"
+    "    float3 haze = lerp( AnTop.rgb, sun, 0.3 + 0.3 * g );\n"
+    "    float k = saturate( uv.y / hz );\n"
+    "    float3 sky = lerp( AnTop.rgb, haze, k * k * k );\n"
+    "    float2 sp = float2( px, uv.y - ( hz - 0.11 ) );\n"
+    "    float r = length( sp );\n"
+    "    float rad = 0.065;\n"
+    "    sky = lerp( sky, sun * 1.15 + 0.1, saturate( ( rad - r ) * 300.0 ) * ( 0.55 + 0.45 * g ) );\n"
+    "    sky += sun * ( 0.15 + 0.3 * g ) * exp( -max( r - rad, 0.0 ) * 9.0 );\n"
+    "    float d = max( uv.y - hz, 0.0015 );\n"
+    "    float z = 0.1 / d;\n"
+    "    float2 w = float2( px * z, z ) * AnShape.x;\n"
+    "    float fw = fwidth( w.y ) + fwidth( w.x );\n"
+    "    float big = saturate( 1.0 - fw * 0.6 );\n"
+    "    float fine = saturate( 1.0 - fw * 2.5 );\n"
+    "    float n = 0.5 * sin( w.y * 1.1 + t * 0.9 + sin( w.x * 0.6 + t * 0.3 ) * 1.5 )\n"
+    "            + 0.3 * sin( w.y * 2.3 + w.x * 1.1 + t * 1.4 )\n"
+    "            + 0.2 * sin( w.y * 4.7 - w.x * 2.6 + t * 2.1 );\n"
+    "    n *= big;\n"
+    "    float sh = sin( w.x * 9.0 - t * 1.7 ) * sin( w.y * 7.0 + t * 2.3 ) * fine;\n"
+    "    float3 sea = lerp( AnBottom.rgb, haze * 0.8, exp( -d * 9.0 ) );\n"
+    "    sea += AnA.rgb * ( 0.1 + 0.25 * g ) * max( n, 0.0 ) * max( n, 0.0 );\n"
+    "    sea -= AnBottom.rgb * 0.25 * max( -n, 0.0 );\n"
+    "    float tw = 0.02 + 0.55 * d;\n"
+    "    float trail = exp( -px * px / ( tw * tw ) );\n"
+    "    float glint = smoothstep( 0.15, 0.85, sh * 0.6 + n * 0.5 + 0.2 );\n"
+    "    sea += sun * trail * ( 0.15 + 0.85 * glint ) * ( 0.35 + 0.65 * g ) * ( 0.55 + 0.45 * exp( -d * 6.0 ) );\n"
+    "    sea += sun * 0.35 * g * exp( -d * 70.0 );\n"
+    "    float3 col = lerp( sky, sea, step( hz, uv.y ) );\n"
+    "    col += ( frac( dot( In.Pixel, float2( 0.0637, 0.1051 ) ) ) - 0.5 ) * 0.005;\n"
+    "    return float4( col, 1.0 );\n"
+    "}\n"
+    "float4 TunnelPixelShader( VS_OUT In ) : COLOR0\n"
+    "{\n"
+    "    float2 uv = In.Pixel * AmbFrame.yz;\n"
+    "    float2 c = ( uv - 0.5 ) * float2( AmbFrame.w, 1.0 );\n"
+    "    float r = max( length( c ), 0.002 );\n"
+    "    float t = AmbFrame.x;\n"
+    "    float depth = 0.3 / r + t * 1.1;\n"
+    "    float a = atan2( c.y, c.x ) / 6.2832;\n"
+    "    float2 u = float2( ( a + depth * 0.015 + t * 0.01 ) * 16.0, depth * AnShape.x );\n"
+    "    float2 fw;\n"
+    "    fw.x = 16.0 / 6.2832 * AmbFrame.z * 1.4 / r + fwidth( depth ) * 0.24;\n"
+    "    fw.y = fwidth( u.y );\n"
+    "    float2 q = abs( frac( u - 0.5 ) - 0.5 ) / max( fw, 0.0001 );\n"
+    "    float ln = 1.0 - saturate( min( q.x, q.y ) );\n"
+    "    float detail = saturate( 1.5 - max( fw.x, fw.y ) * 2.0 );\n"
+    "    float ring = floor( u.y );\n"
+    "    float3 lineCol = lerp( AnA.rgb, AnB.rgb, 0.5 + 0.5 * sin( ring * 0.7 ) );\n"
+    "    float nearby = saturate( r * 2.5 );\n"
+    "    float3 col = lerp( AnTop.rgb, AnBottom.rgb, uv.y ) * ( 0.4 + 0.6 * nearby );\n"
+    "    float panel = 0.5 + 0.5 * sin( floor( u.x ) * 2.1 + ring * 1.3 );\n"
+    "    col += lineCol * 0.06 * panel * nearby * detail;\n"
+    "    col += lineCol * ln * detail * nearby * ( 0.5 + 1.1 * AnA.a );\n"
+    "    col += lerp( lineCol, AnB.rgb, 0.5 ) * 0.12 * AnA.a * ( 1.0 - detail ) * nearby;\n"
+    "    col += AnB.rgb * AnA.a * 0.6 * exp( -r * 9.0 );\n"
+    "    col += float3( 1.0, 1.0, 1.0 ) * AnA.a * 0.25 * exp( -r * 30.0 );\n"
+    "    col += ( frac( dot( In.Pixel, float2( 0.0637, 0.1051 ) ) ) - 0.5 ) * 0.005;\n"
+    "    return float4( col, 1.0 );\n"
+    "}\n";
+
 static const char g_strGridShader[] =
     "struct VS_OUT\n"
     "{\n"
@@ -792,6 +911,9 @@ static D3DPixelShader *g_pAuroraPixelShader = NULL; // NULL: Aurora is drawn as 
 static D3DPixelShader *g_pGridPixelShader = NULL;   // NULL: Horizon grid is drawn as Waves
 static D3DPixelShader *g_pStarPixelShader = NULL;   // NULL: Starfield is drawn as Waves
 static D3DPixelShader *g_pPlasmaPixelShader = NULL; // NULL: Plasma is drawn as Waves
+static D3DPixelShader *g_pRibbonPixelShader = NULL; // NULL: Ribbons are drawn as Waves
+static D3DPixelShader *g_pOceanPixelShader = NULL;  // NULL: Ocean is drawn as Waves
+static D3DPixelShader *g_pTunnelPixelShader = NULL; // NULL: Warp tunnel is drawn as Waves
 static D3DPixelShader *g_pScanPixelShader = NULL;   // NULL: no scanlines
 static D3DPixelShader *g_pShadePixelShader = NULL;  // NULL: no vignette or CRT curve
 static D3DPixelShader *g_pGrainPixelShader = NULL;  // NULL: no film grain
@@ -910,6 +1032,17 @@ static void CreateAmbientShader()
         D3DPixelShader **const kOut[2] = { &g_pStarPixelShader, &g_pPlasmaPixelShader };
         for (int i = 0; i < 2; ++i)
             if (CompileShader(g_strStarPlasmaShader, sizeof(g_strStarPlasmaShader) - 1, kEntry[i], "ps.3.0", &code))
+            {
+                if (FAILED(g_pd3dDevice->CreatePixelShader((DWORD *)code->GetBufferPointer(), kOut[i])))
+                    *kOut[i] = NULL;
+                code->Release();
+            }
+    }
+    {
+        static const char *const kEntry[3] = { "RibbonPixelShader", "OceanPixelShader", "TunnelPixelShader" };
+        D3DPixelShader **const kOut[3] = { &g_pRibbonPixelShader, &g_pOceanPixelShader, &g_pTunnelPixelShader };
+        for (int i = 0; i < 3; ++i)
+            if (CompileShader(g_strMoreAnimShader, sizeof(g_strMoreAnimShader) - 1, kEntry[i], "ps.3.0", &code))
             {
                 if (FAILED(g_pd3dDevice->CreatePixelShader((DWORD *)code->GetBufferPointer(), kOut[i])))
                     *kOut[i] = NULL;
@@ -12257,7 +12390,10 @@ static void DrawAnimatedWallpaper()
     if ((style == UI_ANIM_AURORA && g_pAuroraPixelShader == NULL) ||
         (style == UI_ANIM_GRID && g_pGridPixelShader == NULL) ||
         (style == UI_ANIM_STARFIELD && g_pStarPixelShader == NULL) ||
-        (style == UI_ANIM_PLASMA && g_pPlasmaPixelShader == NULL) || !g_ambientReady)
+        (style == UI_ANIM_PLASMA && g_pPlasmaPixelShader == NULL) ||
+        (style == UI_ANIM_RIBBONS && g_pRibbonPixelShader == NULL) ||
+        (style == UI_ANIM_OCEAN && g_pOceanPixelShader == NULL) ||
+        (style == UI_ANIM_TUNNEL && g_pTunnelPixelShader == NULL) || !g_ambientReady)
         style = UI_ANIM_WAVES; // its shader didn't compile
     float frame[4] = { clock, 1.0f / g_M.screenW, 1.0f / g_M.screenH, g_M.screenW / g_M.screenH };
     float c2[4], c3[4], c4[4], c5[4];
@@ -12320,6 +12456,49 @@ static void DrawAnimatedWallpaper()
         g_pd3dDevice->SetPixelShaderConstantF(5, c5, 1);
         g_pd3dDevice->SetPixelShaderConstantF(6, shape, 1);
         DrawFullScreenShader(stars ? g_pStarPixelShader : g_pPlasmaPixelShader);
+        break;
+    }
+    case UI_ANIM_RIBBONS:
+    case UI_ANIM_OCEAN:
+    case UI_ANIM_TUNNEL:
+    {
+        // Ribbons: over the background colour, the second ribbon a sixth of
+        // the way round the wheel. Ocean: the sky the background colour,
+        // the deep water darker, the sun a quarter of the way back round
+        // (gold from green, as the grid's). Warp tunnel: dark, its rings
+        // shading to a third of the way round.
+        D3DPixelShader *ps = style == UI_ANIM_RIBBONS ? g_pRibbonPixelShader
+                             : style == UI_ANIM_OCEAN ? g_pOceanPixelShader : g_pTunnelPixelShader;
+        float shape[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+        if (style == UI_ANIM_RIBBONS)
+        {
+            ColorToFloat4(MixColor(under, 0xFF000000, 0.15f) | 0xFF000000, c2);
+            ColorToFloat4(MixColor(under, 0xFF000000, 0.55f) | 0xFF000000, c3);
+            ColorToFloat4(Hsv(fmodf(c[0] + 60.0f, 360.0f), c[1] * 0.9f, c[2]), c5);
+            shape[0] = 0.025f + 0.09f * size; // half a ribbon's width
+        }
+        else if (style == UI_ANIM_OCEAN)
+        {
+            ColorToFloat4(MixColor(under, 0xFF000000, 0.25f) | 0xFF000000, c2);
+            ColorToFloat4(MixColor(under, 0xFF000000, 0.65f) | 0xFF000000, c3);
+            ColorToFloat4(Hsv(fmodf(c[0] + 270.0f, 360.0f), c[1] * 0.8f, 95.0f), c5);
+            shape[0] = 1.6f - 1.1f * size; // bigger swells with a bigger Size
+        }
+        else
+        {
+            ColorToFloat4(MixColor(under, 0xFF000000, 0.45f) | 0xFF000000, c2);
+            ColorToFloat4(MixColor(under, 0xFF000000, 0.6f) | 0xFF000000, c3);
+            ColorToFloat4(Hsv(fmodf(c[0] + 120.0f, 360.0f), c[1], c[2]), c5);
+            shape[0] = 1.6f - 1.1f * size; // longer panels with a bigger Size
+        }
+        ColorToFloat4(WithAlpha(wave, 0.15f + 0.85f * glow), c4);
+        g_pd3dDevice->SetPixelShaderConstantF(1, frame, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(2, c2, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(3, c3, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(4, c4, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(5, c5, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(6, shape, 1);
+        DrawFullScreenShader(ps);
         break;
     }
     default: // UI_ANIM_WAVES

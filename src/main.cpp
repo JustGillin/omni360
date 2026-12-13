@@ -1596,9 +1596,10 @@ static const ScreenFxRows kScreenFx[] = {
 #define SCREEN_FX_COUNT ((int)(sizeof(kScreenFx) / sizeof(kScreenFx[0])))
 
 // The Animated background's styles, as settings.txt and Edit Home say them.
-static const char *const kAnimStyleKeys[UI_ANIM_STYLE_COUNT] = { "waves", "aurora", "grid", "starfield", "plasma" };
+static const char *const kAnimStyleKeys[UI_ANIM_STYLE_COUNT] = { "waves", "aurora", "grid", "starfield", "plasma",
+                                                                 "ribbons", "ocean", "tunnel" };
 static const char *const kAnimStyleNames[UI_ANIM_STYLE_COUNT] = { "Waves", "Aurora", "Horizon grid", "Starfield",
-                                                                  "Plasma" };
+                                                                  "Plasma", "Ribbons", "Ocean", "Warp tunnel" };
 static const char *const kAnimColourKeys[2] = { "home-animated-colour: ", "home-animated-background: " };
 static const char *const kParticleStyleKeys[UI_PARTICLES_STYLE_COUNT] = { "specks", "bokeh", "rings", "rain", "snow" };
 static const char *const kParticleStyleNames[UI_PARTICLES_STYLE_COUNT] = { "Specks", "Bokeh", "Rings", "Rain", "Snow" };
@@ -10908,7 +10909,7 @@ static void PublishEdit()
         TunerText(rows[EDIT_S_ANIM_STYLE], "Style", kAnimStyleNames[lay.animStyle]);
         rows[EDIT_S_ANIM_STYLE].section = "Animated";
         rows[EDIT_S_ANIM_STYLE].help = "What moves behind Home: soft waves, an aurora, a neon grid to the horizon, "
-                                       "stars streaming past, or swirling plasma.";
+                                       "stars, plasma, ribbons of light, an ocean at sunset or a warp tunnel.";
         TunerColour(rows[EDIT_S_ANIM_COLOUR], "Colour", COLOUR_TARGET_ANIMATED, 0);
         rows[EDIT_S_ANIM_COLOUR].help = "The waves' colour; the quieter ones are a little round the colour wheel "
                                         "from it. A opens the picker.";

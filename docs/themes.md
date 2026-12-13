@@ -395,16 +395,23 @@ behind Home rather than standing still. Its **Style** (`home-animated:`):
 - **Starfield** (`starfield`): stars streaming out towards you from the
   middle of the screen.
 - **Plasma** (`plasma`): swirling colour, as in the old demos.
+- **Ribbons** (`ribbons`): bands of light weaving across, twisting as they
+  go.
+- **Ocean** (`ocean`): swells rolling in under a low sun, its trail
+  shimmering on the water.
+- **Warp tunnel** (`tunnel`): a tunnel of glowing panels rushing past, with
+  light at its far end.
 
 **Colour** (`home-animated-colour:`) is what moves: the waves, the aurora
-at its foot, the grid's lines, the stars' tint, the plasma. The rest is
-drawn from it: the quieter waves, the aurora higher up, the sun, the glow in
-the starfield's middle and the plasma's second colour are further round the
-colour wheel.
+at its foot, the grid's lines, the stars' tint, the plasma, the ribbons,
+the ocean's swells, the tunnel's lines. The rest is drawn from it: the
+quieter waves, the aurora higher up, the grid's and the ocean's sun, the glow
+in the starfield's middle, the plasma's and the tunnel's second colour and
+the second ribbon are further round the colour wheel.
 **Background colour** (`home-animated-background:`) is what it moves over.
 Both are hue, colourfulness and brightness (`135,75,55`). **Speed**, **Size**
 (how tall the waves or the aurora are, how big the grid's squares, the
-stars or the plasma's swirls) and
+stars, the plasma's swirls, the ribbons, the swells or the tunnel's panels) and
 **Glow** (how bright) (`home-animated-speed:`, `-size:`, `-glow:`) are 0
 to 100.
 
