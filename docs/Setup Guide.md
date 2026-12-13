@@ -49,6 +49,8 @@ The app works with no settings file. Everything here is set on the console in **
 
 **Arcade, DLC & updates** asks for a drive, not a folder: the console only finds them in a drive's `Content\0000000000000000` folder, so that's where they go. A row's folder doesn't have to exist yet. "(made on first install)" means Omni360 creates it the first time something installs there.
 
+**Original Xbox games** install to the **Games** folder unless `settings.txt` has an `og-path:` line, which sends them, from the Store and from a disc, to the folder it names instead. There's no row for it on the console yet, so it's set by hand (see the settings.txt lines below). Leave it out, or leave it empty, and they go with the other games. The folder is looked in whether or not **Where Omni360 looks** lists it. With **Ask each time** on, you still pick the folder, and the `og-path:` folder is the one in focus.
+
 If your games are on more than one drive:
 
 - **Ask each time**, beside **Games**, makes each Store download and disc install ask where it goes. The choices are your games folders, as listed under **Where Omni360 looks**, each with its drive's free space; **B** cancels the install. With installs set to plain folders, a game goes in the chosen drive's `Games` folder, so that's what's listed, once a drive. An add-on disc isn't asked: its packages go to the add-ons drive.
@@ -56,7 +58,7 @@ If your games are on more than one drive:
 
 **Where Omni360 looks** lists every folder that's read for your games and apps:
 
-- Every drive's **Content** folder, and every folder from **Where new things go**, is always looked in. These say **Always looked in**, and the help line underneath says why. They can't be removed here; change the row above instead.
+- Every drive's **Content** folder, every folder from **Where new things go**, and the folder `og-path:` names, is always looked in. These say **Always looked in**, and the help line underneath says why. They can't be removed here; change the row above instead.
 - **Add folder** adds any other folder on the hard drive or a USB drive, and asks what's in it: games, homebrew, apps or emulators. **A** on a folder you added opens its options (**Scan depth**, **Change folder**, **Remove**), **X** removes it, and left and right change what it holds. Removing a folder only takes it off the list; nothing on the drive is deleted.
 - One folder can be looked in for more than one kind. Its row counts each, like "48 games · 2 apps".
 
@@ -76,6 +78,7 @@ A drive the dashboard formatted as Xbox storage keeps its files in a container O
 games-path: Hdd1:\Games                      # the first is where games install
 games-path: Usb0:\Games|5                    # more folders of games; |5 is a scan depth
 xbla-path: Hdd1:\Content\0000000000000000    # where arcade games, DLC and updates go
+og-path: Hdd1:\Xbox                          # where Original Xbox games install; without it, the first games-path
 games-ask: yes                               # Ask each time: pick a games folder for each install
 addons-follow-game: yes                      # Keep with game: DLC and updates go with their game
 apps-install: Hdd1:\Apps                     # where each kind installs
@@ -87,7 +90,7 @@ emulators-path: Hdd1:\Emulators
 library-autoscan: off
 ```
 
-Without `xbla-path:`, arcade games, DLC and updates go to the Content folder of the drive `games-path:` names. Without an `-install:` line, a kind installs to the first of its `-path:` folders, or the default.
+Without `xbla-path:`, arcade games, DLC and updates go to the Content folder of the drive `games-path:` names. Without `og-path:`, Original Xbox games install to the first `games-path:` like any other game. Without an `-install:` line, a kind installs to the first of its `-path:` folders, or the default.
 
 </details>
 
@@ -130,6 +133,8 @@ Some entries share a title ID with another: Episodes from Liberty City with GTA 
 **Y → Change background** and **Y → Change logo** work the same way: Automatic (what Omni360 found), Xbox Live's background for a 360 game (Original Xbox games never had one, so it isn't listed for them), LaunchBox's fanart and gameplay screenshots (up to four of each) or its logo where it has them, up to eight wallpapers found on [Wallhaven](https://wallhaven.cc) by the game's name for a background (ones tagged as video games, or for the series - "Fable" for Fable II - when the name finds none; safe-for-work ones only, screen-shaped and at least 1280x720; no account needed), **X** to send one from your phone (a logo keeps its clear background), or **Y** for a JPEG or PNG of your own from the console's drives, up to 4096 pixels a side. A logo looks best as a PNG with a clear background. What you pick is kept in `CustomArt\` beside the app, resized to fit (a background to 1280x720, a logo inside 800x400), and shown on Home, the game's page and the Wide and Card tiles. **Automatic** goes back to the downloaded one. Apps, homebrew and emulators have **Change cover**, **Change background** and **Change logo** on **Y** too, and so does a game without a title ID (homebrew and ports often have none): each keeps its own. So does the disc in the tray: **Y** on its tile, in Games or on Home. What you pick for a disc is kept by its title ID, so an installed copy of the same game shows it too.
 
 **Y → Start from file**, on an extracted 360 game (a folder with a `default.xex`), lists the other `.xex` files at the top of its folder and picks the one its cover starts. Some games need it: Watch_Dogs with its install disc merged in starts from `game.xex`, and that's where its title update and DLC attach, so renaming the file isn't a fix. **Automatic** goes back to `default.xex`. The choice is kept in `GameMarks.txt` beside the app, by the game's folder, so two copies of one game can start different files.
+
+**Platform colours.** A strip across the top of each game's tile says which console it's for: green for an Original Xbox game, silver for an Xbox 360 game, orange for an arcade game. It follows the game's content type, the same one the filters along the top use, and indie games are marked as 360 games. The disc in the drive, and the tiles on the Apps, Homebrew and Emulators pages, have no strip.
 
 **Y → Hide** takes a game out of Games, Favorites and Home's carousels without deleting anything: extra copies, demos, games you've finished. Hidden games are listed under **Hidden**, the last filter along the top of Games, which shows while at least one game is hidden. Press **Y** on one there and choose **Show in Games again** to bring it back. A Home tile set to a hidden game still shows it, and so does a Recently played tile once you've played it. Hidden games are kept in `GameMarks.txt` beside the app, by title ID and name, so a reinstall or rescan doesn't bring them back.
 

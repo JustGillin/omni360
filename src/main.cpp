@@ -147,6 +147,7 @@ static bool StartsAtPowerOn();
 #define CONTENT_BASE_SUFFIX "\\Content\\0000000000000000" // the layout the dashboard and Aurora read content from
 #define CONTENT_BASE_PATH_DEFAULT "Hdd1:" CONTENT_BASE_SUFFIX
 #define GAMES_PATH_DEFAULT CONTENT_BASE_PATH_DEFAULT // where the dashboard itself keeps installed games
+#define OG_PATH_KEY "og-path: "  // where Original Xbox games install; unset follows the first "games-path:"
 #define MAX_INSTALLED_GAMES 1024 // issue #20 has 355; covers are kept to LibraryCoverRoom()
 
 // (There is deliberately no auto-select threshold here any more - see the
@@ -440,6 +441,24 @@ static void GetContentBasePath(const char *gamesPath, char *outPath, size_t outP
 
     _snprintf(outPath, outPathSize, "%s" CONTENT_BASE_SUFFIX, drive);
     outPath[outPathSize - 1] = '\0';
+}
+
+// Where Original Xbox games install: the "og-path:" line's folder when
+// settings.txt has one, else gamesPath. Returns whether the line was there.
+// Its own key, as a game's drive isn't always the one it was bought for: an
+// Original Xbox game is a few GB and plays from any drive. Looked in whether
+// or not "games-path:" lists it (BuildLibraryFolders).
+static bool GetOgInstallPath(const char *gamesPath, char *outPath, size_t outPathSize)
+{
+    const bool isSet = GetSettingsPath(OG_PATH_KEY, gamesPath, outPath, outPathSize);
+    if (isSet)
+    {
+        // The install adds its own separator, as it does for the other keys.
+        size_t len = strlen(outPath);
+        while (len > 0 && (outPath[len - 1] == '\\' || outPath[len - 1] == ' '))
+            outPath[--len] = '\0';
+    }
+    return isSet;
 }
 
 // The content folder, where DLC, title updates and arcade and indie games
@@ -4054,7 +4073,8 @@ enum LibraryFolderSource
 {
     LIBRARY_FOLDER_INSTALL, // where games install
     LIBRARY_FOLDER_CONTENT, // a drive's Content folder
-    LIBRARY_FOLDER_ADDED    // added in Settings
+    LIBRARY_FOLDER_ADDED,   // added in Settings
+    LIBRARY_FOLDER_OG       // where Original Xbox games install ("og-path:")
 };
 
 struct LibraryFolders
@@ -6380,6 +6400,7 @@ static void FoldDisc(InstalledGame &game, InstalledGame &disc)
         game.mediaId = disc.mediaId;
         game.folder = disc.folder;
         game.contentType = disc.contentType;
+        game.platform = disc.platform;
         memcpy(game.packagePath, disc.packagePath, sizeof(game.packagePath));
         memcpy(game.displayName, disc.displayName, sizeof(game.displayName));
     }
@@ -6646,6 +6667,13 @@ static void BuildLibraryFolders(const char *gamesPath)
         if (FolderExistsRecently(content))
             AddLibraryFolderPath(list, content, FOLDER_GAME_DEPTH, LIBRARY_FOLDER_CONTENT);
     }
+
+    // Where Original Xbox games install, once "og-path:" names one, whether or
+    // not "games-path:" lists it. Without it they install to gamesPath, which
+    // is listed already.
+    char ogPath[MAX_TEXT_LENGTH];
+    if (GetOgInstallPath(gamesPath, ogPath, sizeof(ogPath)))
+        AddLibraryFolderPath(list, ogPath, FOLDER_GAME_DEPTH, LIBRARY_FOLDER_OG);
 
     for (int p = 0; p < g_moreGamesPathCount; ++p)
         AddLibraryFolderPath(list, g_moreGamesPaths[p], g_libraryDepths[1 + p], LIBRARY_FOLDER_ADDED);
@@ -20764,13 +20792,22 @@ static bool ConfirmCompilationInstall()
 // goes to its drive's Games folder (FolderGamesRoot), so with asFolder it's
 // that that's shown, once a drive. The folder into out, as a games path;
 // false if B. Without the setting, or with only one place to go, it's
-// gamesPath (or that one place) without asking.
-static bool PickGamesFolder(const char *name, const char *gamesPath, bool asFolder, char *out, size_t outSize)
+// gamesPath (or that one place) without asking. An Original Xbox game's
+// (original) starting place, and the one in focus, is "og-path:" when it's set.
+static bool PickGamesFolder(const char *name, const char *gamesPath, bool asFolder, bool original, char *out,
+                            size_t outSize)
 {
-    _snprintf(out, outSize, "%s", gamesPath);
+    if (original)
+        GetOgInstallPath(gamesPath, out, outSize);
+    else
+        _snprintf(out, outSize, "%s", gamesPath);
     out[outSize - 1] = '\0';
     if (!GamesAskOn())
         return true;
+
+    char defaultPath[MAX_TEXT_LENGTH];
+    _snprintf(defaultPath, sizeof(defaultPath), "%s", out);
+    defaultPath[sizeof(defaultPath) - 1] = '\0';
 
     static char paths[MAX_LIBRARY_FOLDERS][MAX_TEXT_LENGTH];
     static char shown[MAX_LIBRARY_FOLDERS][MAX_TEXT_LENGTH];
@@ -20796,7 +20833,7 @@ static bool PickGamesFolder(const char *name, const char *gamesPath, bool asFold
                 seen = j;
         if (seen >= 0)
         {
-            if (SameFolder(path, gamesPath))
+            if (SameFolder(path, defaultPath))
                 focus = seen; // the games path's drive, listed by another folder on it
             continue;
         }
@@ -20817,7 +20854,7 @@ static bool PickGamesFolder(const char *name, const char *gamesPath, bool asFold
         }
         labelPtrs[count] = labels[count];
         notePtrs[count] = notes[count];
-        if (SameFolder(path, gamesPath))
+        if (SameFolder(path, defaultPath))
             focus = count;
         count++;
     }
@@ -20957,10 +20994,17 @@ static bool InstallStoreVersion(const Shell &shell, const Library &lib, const ch
     char installTo[sizeof(((GameRequest *)0)->installTo)] = "";
     if (lastDisc >= 0 && GamesAskOn())
     {
-        if (!PickGamesFolder(g_storeGame.name, gamesPath, !StoreGameIsXbox() && InstallAsFolderSetting(), installTo,
-                             sizeof(installTo)))
+        if (!PickGamesFolder(g_storeGame.name, gamesPath, !StoreGameIsXbox() && InstallAsFolderSetting(),
+                             StoreGameIsXbox(), installTo, sizeof(installTo)))
             return true;
         ResyncUiInput();
+    }
+    else if (lastDisc >= 0 && StoreGameIsXbox())
+    {
+        // An Original Xbox game goes where "og-path:" says. Without it, or when
+        // it names the games path, it goes to the games path as ever.
+        if (!GetOgInstallPath(gamesPath, installTo, sizeof(installTo)) || SameFolder(installTo, gamesPath))
+            installTo[0] = '\0';
     }
 
     int added = 0;
@@ -25612,13 +25656,17 @@ static bool StartDiscInstall(Shell &shell, const char *gamesPath)
 
     // Where it goes, when that's asked (issue #50). An add-on disc's packages
     // go to the add-ons drive whatever's picked, so it isn't asked.
+    // An Original Xbox disc goes to "og-path:" when that's set.
     char picked[MAX_TEXT_LENGTH];
-    _snprintf(picked, sizeof(picked), "%s", gamesPath);
+    if (disc.original && !disc.contentDisc)
+        GetOgInstallPath(gamesPath, picked, sizeof(picked));
+    else
+        _snprintf(picked, sizeof(picked), "%s", gamesPath);
     picked[sizeof(picked) - 1] = '\0';
     if (!disc.contentDisc && GamesAskOn())
     {
-        if (!PickGamesFolder(shell.discName, gamesPath, !disc.original && InstallAsFolderSetting(), picked,
-                             sizeof(picked)))
+        if (!PickGamesFolder(shell.discName, gamesPath, !disc.original && InstallAsFolderSetting(), disc.original,
+                             picked, sizeof(picked)))
             return true;
         ResyncUiInput();
     }
