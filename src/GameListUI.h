@@ -623,6 +623,7 @@ enum UiParticleStyle
     UI_PARTICLES_BOKEH,
     UI_PARTICLES_RINGS, // rings growing out from a point and fading, as NXE's background had
     UI_PARTICLES_RAIN,  // drops falling, each splashing where it lands
+    UI_PARTICLES_SNOW,  // flakes drifting down, swaying
     UI_PARTICLES_STYLE_COUNT
 };
 
@@ -851,6 +852,8 @@ enum UiAnimStyle
     UI_ANIM_WAVES,  // soft bands of colour drifting across, as behind a game with no wallpaper
     UI_ANIM_AURORA, // curtains of light hanging from the sky, swaying
     UI_ANIM_GRID,   // a glowing grid running to a horizon, a banded sun over it
+    UI_ANIM_STARFIELD, // stars streaming out towards you
+    UI_ANIM_PLASMA,    // swirling colour, as the old demos had
     UI_ANIM_STYLE_COUNT
 };
 

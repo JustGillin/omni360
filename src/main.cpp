@@ -1596,11 +1596,12 @@ static const ScreenFxRows kScreenFx[] = {
 #define SCREEN_FX_COUNT ((int)(sizeof(kScreenFx) / sizeof(kScreenFx[0])))
 
 // The Animated background's styles, as settings.txt and Edit Home say them.
-static const char *const kAnimStyleKeys[UI_ANIM_STYLE_COUNT] = { "waves", "aurora", "grid" };
-static const char *const kAnimStyleNames[UI_ANIM_STYLE_COUNT] = { "Waves", "Aurora", "Horizon grid" };
+static const char *const kAnimStyleKeys[UI_ANIM_STYLE_COUNT] = { "waves", "aurora", "grid", "starfield", "plasma" };
+static const char *const kAnimStyleNames[UI_ANIM_STYLE_COUNT] = { "Waves", "Aurora", "Horizon grid", "Starfield",
+                                                                  "Plasma" };
 static const char *const kAnimColourKeys[2] = { "home-animated-colour: ", "home-animated-background: " };
-static const char *const kParticleStyleKeys[UI_PARTICLES_STYLE_COUNT] = { "specks", "bokeh", "rings", "rain" };
-static const char *const kParticleStyleNames[UI_PARTICLES_STYLE_COUNT] = { "Specks", "Bokeh", "Rings", "Rain" };
+static const char *const kParticleStyleKeys[UI_PARTICLES_STYLE_COUNT] = { "specks", "bokeh", "rings", "rain", "snow" };
+static const char *const kParticleStyleNames[UI_PARTICLES_STYLE_COUNT] = { "Specks", "Bokeh", "Rings", "Rain", "Snow" };
 // Tiles: what an icon tile opens, and the words settings.txt keeps them by.
 enum TileAction
 {
@@ -8794,23 +8795,13 @@ enum EditScreenRow
     EDIT_S_TILE_DELAY,    // and how far apart
     EDIT_S_BACKGROUND, // the game's art, the theme's, or a wallpaper
     EDIT_S_WALLPAPER, // the wallpaper picked: A picks another
+    EDIT_S_SOLID,     // the Solid colour background's colour
     EDIT_S_DIM,       // the background darkened
     EDIT_S_FLOOR,     // NXE's floor over it, shown or not
     EDIT_S_FLOOR_COLOUR,
     EDIT_S_FLOOR_HEIGHT,
-    EDIT_S_FX_ROLL,   // effects over the background, on any theme
-    EDIT_S_FX_STAGE,
-    EDIT_S_FX_GLOW,
-    EDIT_S_FX_PARTICLES,  // particles, and their options while they're on
-    EDIT_S_PART_STYLE,
-    EDIT_S_PART_AMOUNT,
-    EDIT_S_PART_COLOR,
-    EDIT_S_PART_SPEED,
-    EDIT_S_FX_SCANLINES,  // scanlines, and how strong while they're on
-    EDIT_S_SCAN_STRENGTH,
-    EDIT_S_FX_MORE,       // kScreenFx's: each a toggle, then its number while it's on
-    EDIT_S_FX_MORE_END = EDIT_S_FX_MORE + 2 * 5,
-    EDIT_S_SOLID,       // the Solid colour background's colour
+    // The Gradient's and Animated background's own rows, under their own
+    // headings - after Dim and the floor, which would read as theirs below.
     EDIT_S_GRAD_SHAPE,  // the Gradient background: straight or round
     EDIT_S_GRAD_ANGLE,
     EDIT_S_GRAD_STOPS,  // two colours or three
@@ -8822,7 +8813,18 @@ enum EditScreenRow
     EDIT_S_ANIM_SPEED = EDIT_S_ANIM_COLOUR + 2,
     EDIT_S_ANIM_SIZE,
     EDIT_S_ANIM_GLOW,
-    EDIT_S_BUTTONS,   // the controller buttons' style
+    EDIT_S_FX_ROLL,   // effects over the background, on any theme
+    EDIT_S_FX_STAGE,
+    EDIT_S_FX_GLOW,
+    EDIT_S_FX_PARTICLES,  // particles, and their options while they're on
+    EDIT_S_PART_STYLE,
+    EDIT_S_PART_AMOUNT,
+    EDIT_S_PART_COLOR,
+    EDIT_S_PART_SPEED,
+    EDIT_S_FX_SCANLINES,  // scanlines, and how strong while they're on
+    EDIT_S_SCAN_STRENGTH,
+    EDIT_S_FX_MORE,       // kScreenFx's: each a toggle, then its number while it's on
+    EDIT_S_BUTTONS = EDIT_S_FX_MORE + 2 * 5, // the controller buttons' style
     EDIT_S_BTN_SHAPE, // Your own design's: shown with it picked
     EDIT_S_BTN_COLOURS,
     EDIT_S_BTN_ONE,   // One colour's colour
@@ -8849,6 +8851,8 @@ enum EditScreenRow
 
 // Every panel's rows fit the list they're built in - one more row too many
 // wrote past its end and crashed.
+#define EDIT_S_FX_MORE_END EDIT_S_BUTTONS // one past kScreenFx's rows: a value of its own made a blank row
+typedef char ScreenFxRowsFit[EDIT_S_FX_MORE_END - EDIT_S_FX_MORE == 2 * SCREEN_FX_COUNT ? 1 : -1];
 typedef char EditScreenRowsFit[EDIT_S_ROW_COUNT <= UI_TUNER_ROWS_MAX ? 1 : -1];
 typedef char CarouselRowsFit[TUNER_ROW_COUNT <= UI_TUNER_ROWS_MAX ? 1 : -1];
 
@@ -10861,7 +10865,8 @@ static void PublishEdit()
         rows[EDIT_S_FX_PARTICLES].help = "Little lights floating over the background.";
         TunerText(rows[EDIT_S_PART_STYLE], "Particle style", kParticleStyleNames[lay.particleStyle]);
         rows[EDIT_S_PART_STYLE].help = "Specks: small dots rising and twinkling. Bokeh: big soft circles drifting. "
-                                       "Rings: rings growing and fading, as on NXE. Rain: drops falling and splashing.";
+                                       "Rings: rings growing and fading, as on NXE. Rain: drops falling and splashing. "
+                                       "Snow: flakes drifting down.";
         TunerNumber(rows[EDIT_S_PART_AMOUNT], "Particle amount", lay.particleAmount, "%", 0.0f, 100.0f);
         rows[EDIT_S_PART_AMOUNT].help = "How many there are.";
         TunerColour(rows[EDIT_S_PART_COLOR], "Particle colour", COLOUR_TARGET_PARTICLES, 0);
@@ -10880,8 +10885,9 @@ static void PublishEdit()
             TunerNumber(number, kScreenFx[i].numberLabel, lay.*kScreenFx[i].number, "%", 0.0f, 100.0f);
             number.help = kScreenFx[i].numberHelp;
         }
-        TunerColour(rows[EDIT_S_SOLID], "Colour", COLOUR_TARGET_SOLID, 0);
-        rows[EDIT_S_SOLID].section = "Solid colour";
+        // Under Background, as Wallpaper is: a heading of its own would pass
+        // to Dim below it while it's hidden.
+        TunerColour(rows[EDIT_S_SOLID], "Solid colour", COLOUR_TARGET_SOLID, 0);
         TunerText(rows[EDIT_S_GRAD_SHAPE], "Shape", kGradientShapeNames[lay.gradShape]);
         rows[EDIT_S_GRAD_SHAPE].section = "Gradient";
         rows[EDIT_S_GRAD_SHAPE].help = "Straight across the screen, or round from the middle. Shows with the Gradient background.";
@@ -10901,9 +10907,8 @@ static void PublishEdit()
         rows[EDIT_S_GRAD_SPEED].help = "How fast it moves.";
         TunerText(rows[EDIT_S_ANIM_STYLE], "Style", kAnimStyleNames[lay.animStyle]);
         rows[EDIT_S_ANIM_STYLE].section = "Animated";
-        rows[EDIT_S_ANIM_STYLE].help = "What moves behind Home. Waves: soft bands of colour drifting across. Aurora: "
-                                       "curtains of light swaying in a night sky. Horizon grid: a glowing grid running "
-                                       "to a horizon, under a setting sun.";
+        rows[EDIT_S_ANIM_STYLE].help = "What moves behind Home: soft waves, an aurora, a neon grid to the horizon, "
+                                       "stars streaming past, or swirling plasma.";
         TunerColour(rows[EDIT_S_ANIM_COLOUR], "Colour", COLOUR_TARGET_ANIMATED, 0);
         rows[EDIT_S_ANIM_COLOUR].help = "The waves' colour; the quieter ones are a little round the colour wheel "
                                         "from it. A opens the picker.";

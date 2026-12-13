@@ -650,6 +650,72 @@ static const char g_strScreenFxShader[] =
     "    return float4( 1.0, 1.0, 1.0, FxAmount.x * ( exp( -d * d * 60.0 ) * 0.8 + exp( -d * d * 6.0 ) * 0.2 ) );\n"
     "}\n";
 
+// The Animated background's Starfield and Plasma. Starfield: four layers
+// of stars, each a grid of cells with a star in most at a place from a hash
+// of the cell, scaled up from the middle as the layer comes nearer, faded
+// in far off and out as it passes - so they stream out towards you. A faint
+// glow in the middle. Plasma: four sines over the screen and time - across,
+// turning, round a drifting point, down - summed and taken through a sine
+// again to light the Colour and the second colour over the background.
+// c2/c3 the background top and foot, c4 the Colour with Glow in a, c5 the
+// second colour, c6.x Starfield's star size or Plasma's scale.
+static const char g_strStarPlasmaShader[] =
+    "struct VS_OUT\n"
+    "{\n"
+    "    float4 Position : POSITION;\n"
+    "    float2 Pixel : TEXCOORD0;\n"
+    "};\n"
+    "uniform float4 AmbFrame : register(c1);\n"
+    "uniform float4 AnTop : register(c2);\n"
+    "uniform float4 AnBottom : register(c3);\n"
+    "uniform float4 AnA : register(c4);\n"
+    "uniform float4 AnB : register(c5);\n"
+    "uniform float4 AnShape : register(c6);\n"
+    "float AnHash( float2 p )\n"
+    "{\n"
+    "    return frac( sin( dot( p, float2( 127.1, 311.7 ) ) ) * 43758.5453 );\n"
+    "}\n"
+    "float4 StarPixelShader( VS_OUT In ) : COLOR0\n"
+    "{\n"
+    "    float2 uv = In.Pixel * AmbFrame.yz;\n"
+    "    float2 c = ( uv - 0.5 ) * float2( AmbFrame.w, 1.0 );\n"
+    "    float3 col = lerp( AnTop.rgb, AnBottom.rgb, uv.y );\n"
+    "    col += AnB.rgb * AnA.a * 0.18 * exp( -length( c ) * 2.5 );\n"
+    "    float r = AnShape.x;\n"
+    "    for ( int i = 0; i < 4; i++ )\n"
+    "    {\n"
+    "        float depth = frac( AmbFrame.x * 0.12 + i * 0.25 );\n"
+    "        float scale = lerp( 16.0, 0.8, depth );\n"
+    "        float fade = smoothstep( 0.0, 0.3, depth ) * smoothstep( 1.0, 0.8, depth );\n"
+    "        float2 g = c * scale + float2( i * 31.7, i * 17.3 );\n"
+    "        float2 id = floor( g );\n"
+    "        float2 f = frac( g ) - 0.5;\n"
+    "        float2 o = float2( AnHash( id + 1.7 ), AnHash( id + 3.1 ) ) - 0.5;\n"
+    "        float d = length( f - o * 0.7 );\n"
+    "        float star = ( exp( -d * d / ( r * r ) ) * 0.5 + exp( -d * d / ( r * r * 0.12 ) ) ) * step( 0.35, AnHash( id ) );\n"
+    "        col += lerp( float3( 1.0, 1.0, 1.0 ), AnA.rgb, 0.25 ) * star * fade * ( 0.4 + 0.8 * AnA.a );\n"
+    "    }\n"
+    "    col += ( frac( dot( In.Pixel, float2( 0.0637, 0.1051 ) ) ) - 0.5 ) * 0.005;\n"
+    "    return float4( col, 1.0 );\n"
+    "}\n"
+    "float4 PlasmaPixelShader( VS_OUT In ) : COLOR0\n"
+    "{\n"
+    "    float2 uv = In.Pixel * AmbFrame.yz;\n"
+    "    float2 p = ( uv - 0.5 ) * float2( AmbFrame.w, 1.0 ) * AnShape.x;\n"
+    "    float t = AmbFrame.x * 0.25;\n"
+    "    float v = sin( p.x * 3.0 + t );\n"
+    "    v += sin( 3.0 * ( p.x * sin( t * 0.5 ) + p.y * cos( t * 0.33 ) ) + t );\n"
+    "    float2 q = p + float2( 0.6 * sin( t * 0.2 ), 0.6 * cos( t * 0.33 ) );\n"
+    "    v += sin( sqrt( 9.0 * dot( q, q ) + 1.0 ) + t );\n"
+    "    v += sin( p.y * 2.3 - t * 0.7 );\n"
+    "    float k = 0.5 + 0.5 * sin( v * 1.5708 );\n"
+    "    float m = 0.5 + 0.5 * sin( v * 3.1416 + t * 0.5 );\n"
+    "    float3 glowCol = lerp( AnA.rgb, AnB.rgb, m );\n"
+    "    float3 col = lerp( lerp( AnTop.rgb, AnBottom.rgb, uv.y ), glowCol, k * AnA.a );\n"
+    "    col += ( frac( dot( In.Pixel, float2( 0.0637, 0.1051 ) ) ) - 0.5 ) * 0.005;\n"
+    "    return float4( col, 1.0 );\n"
+    "}\n";
+
 static const char g_strGridShader[] =
     "struct VS_OUT\n"
     "{\n"
@@ -724,6 +790,8 @@ static const char g_strGradientShader[] =
 static D3DPixelShader *g_pGradientPixelShader = NULL; // NULL: the Gradient background is drawn without one
 static D3DPixelShader *g_pAuroraPixelShader = NULL; // NULL: Aurora is drawn as Waves
 static D3DPixelShader *g_pGridPixelShader = NULL;   // NULL: Horizon grid is drawn as Waves
+static D3DPixelShader *g_pStarPixelShader = NULL;   // NULL: Starfield is drawn as Waves
+static D3DPixelShader *g_pPlasmaPixelShader = NULL; // NULL: Plasma is drawn as Waves
 static D3DPixelShader *g_pScanPixelShader = NULL;   // NULL: no scanlines
 static D3DPixelShader *g_pShadePixelShader = NULL;  // NULL: no vignette or CRT curve
 static D3DPixelShader *g_pGrainPixelShader = NULL;  // NULL: no film grain
@@ -831,6 +899,17 @@ static void CreateAmbientShader()
         D3DPixelShader **const kOut[3] = { &g_pShadePixelShader, &g_pGrainPixelShader, &g_pSweepPixelShader };
         for (int i = 0; i < 3; ++i)
             if (CompileShader(g_strScreenFxShader, sizeof(g_strScreenFxShader) - 1, kEntry[i], "ps.3.0", &code))
+            {
+                if (FAILED(g_pd3dDevice->CreatePixelShader((DWORD *)code->GetBufferPointer(), kOut[i])))
+                    *kOut[i] = NULL;
+                code->Release();
+            }
+    }
+    {
+        static const char *const kEntry[2] = { "StarPixelShader", "PlasmaPixelShader" };
+        D3DPixelShader **const kOut[2] = { &g_pStarPixelShader, &g_pPlasmaPixelShader };
+        for (int i = 0; i < 2; ++i)
+            if (CompileShader(g_strStarPlasmaShader, sizeof(g_strStarPlasmaShader) - 1, kEntry[i], "ps.3.0", &code))
             {
                 if (FAILED(g_pd3dDevice->CreatePixelShader((DWORD *)code->GetBufferPointer(), kOut[i])))
                     *kOut[i] = NULL;
@@ -12176,7 +12255,9 @@ static void DrawAnimatedWallpaper()
     const float size = Clampf(lay.animSize, 0.0f, 100.0f) / 100.0f;
     int style = lay.animStyle;
     if ((style == UI_ANIM_AURORA && g_pAuroraPixelShader == NULL) ||
-        (style == UI_ANIM_GRID && g_pGridPixelShader == NULL) || !g_ambientReady)
+        (style == UI_ANIM_GRID && g_pGridPixelShader == NULL) ||
+        (style == UI_ANIM_STARFIELD && g_pStarPixelShader == NULL) ||
+        (style == UI_ANIM_PLASMA && g_pPlasmaPixelShader == NULL) || !g_ambientReady)
         style = UI_ANIM_WAVES; // its shader didn't compile
     float frame[4] = { clock, 1.0f / g_M.screenW, 1.0f / g_M.screenH, g_M.screenW / g_M.screenH };
     float c2[4], c3[4], c4[4], c5[4];
@@ -12216,6 +12297,29 @@ static void DrawAnimatedWallpaper()
         g_pd3dDevice->SetPixelShaderConstantF(5, c5, 1);
         g_pd3dDevice->SetPixelShaderConstantF(6, shape, 1);
         DrawFullScreenShader(g_pGridPixelShader);
+        break;
+    }
+    case UI_ANIM_STARFIELD:
+    case UI_ANIM_PLASMA:
+    {
+        // Deep space, or what the plasma glows over: the background colour,
+        // darker at the foot. The second colour a third of the way round the
+        // wheel from the Colour.
+        const bool stars = style == UI_ANIM_STARFIELD;
+        ColorToFloat4(MixColor(under, 0xFF000000, stars ? 0.4f : 0.1f) | 0xFF000000, c2);
+        ColorToFloat4(MixColor(under, 0xFF000000, stars ? 0.7f : 0.45f) | 0xFF000000, c3);
+        ColorToFloat4(WithAlpha(wave, stars ? glow : 0.15f + 0.85f * glow), c4);
+        ColorToFloat4(Hsv(fmodf(c[0] + 120.0f, 360.0f), c[1], c[2]), c5);
+        // Starfield: each star's size in its cell. Plasma: bigger swirls
+        // with a bigger Size.
+        float shape[4] = { stars ? 0.012f + 0.03f * size : 2.2f - 1.6f * size, 0.0f, 0.0f, 0.0f };
+        g_pd3dDevice->SetPixelShaderConstantF(1, frame, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(2, c2, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(3, c3, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(4, c4, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(5, c5, 1);
+        g_pd3dDevice->SetPixelShaderConstantF(6, shape, 1);
+        DrawFullScreenShader(stars ? g_pStarPixelShader : g_pPlasmaPixelShader);
         break;
     }
     default: // UI_ANIM_WAVES
@@ -12276,8 +12380,9 @@ static void DrawParticles(float t)
     const bool bokeh = lay.particleStyle == UI_PARTICLES_BOKEH;
     const bool rings = lay.particleStyle == UI_PARTICLES_RINGS;
     const bool rain = lay.particleStyle == UI_PARTICLES_RAIN;
+    const bool snow = lay.particleStyle == UI_PARTICLES_SNOW;
     const float amount = Clampf(lay.particleAmount, 0.0f, 100.0f) / 100.0f;
-    const int count = rain ? 10 + (int)(amount * 110.0f) : rings ? 2 + (int)(amount * 14.0f)
+    const int count = snow ? 10 + (int)(amount * 110.0f) : rain ? 10 + (int)(amount * 110.0f) : rings ? 2 + (int)(amount * 14.0f)
                             : (bokeh ? 4 + (int)(amount * 32.0f) : 12 + (int)(amount * (PARTICLES_MAX - 12)));
     const float speed = 0.2f + 1.8f * Clampf(lay.particleSpeed, 0.0f, 100.0f) / 100.0f;
     const D3DCOLOR ink = (D3DCOLOR)UiColourResolve(lay.particleColor, COL_TEXT);
@@ -12285,7 +12390,21 @@ static void DrawParticles(float t)
     {
         const float r0 = ParticleHash(i, 0), r1 = ParticleHash(i, 1), r2 = ParticleHash(i, 2);
         const float r3 = ParticleHash(i, 3), r4 = ParticleHash(i, 4);
-        if (rain)
+        if (snow)
+        {
+            // Falling slowly, swaying side to side; the bigger flakes nearer,
+            // so faster and brighter.
+            const float closeness = r2 * r2;
+            const float d = S(2.5f + 6.0f * closeness);
+            const float v = S(18.0f + 45.0f * closeness) * speed;
+            float y = fmodf(r1 * (H + 40.0f) + v * t, H + 40.0f) - 20.0f;
+            const float x = fmodf(r0 * W + S(10.0f) * t * (r4 - 0.3f), W) +
+                            S(14.0f + 20.0f * r3) * sinf(t * (0.5f + 0.6f * r4) + r1 * 6.28f);
+            const float a = 0.35f + 0.5f * closeness;
+            ShadowRound(x - d * 0.5f, y - d * 0.5f, d, d, d * 0.5f, d * 0.8f, WithAlpha(ink, a * 0.35f));
+            FillRound(x - d * 0.5f, y - d * 0.5f, d, d, d * 0.5f, WithAlpha(ink, a));
+        }
+        else if (rain)
         {
             // Each drop falls straight and quick to a spot in the lower half
             // of the screen and splashes there: a ring flattened, as if seen

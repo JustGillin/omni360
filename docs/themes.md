@@ -392,21 +392,28 @@ behind Home rather than standing still. Its **Style** (`home-animated:`):
 - **Aurora** (`aurora`): curtains of light swaying in a night sky.
 - **Horizon grid** (`grid`): a glowing grid running to a horizon, under a
   banded setting sun.
+- **Starfield** (`starfield`): stars streaming out towards you from the
+  middle of the screen.
+- **Plasma** (`plasma`): swirling colour, as in the old demos.
 
 **Colour** (`home-animated-colour:`) is what moves: the waves, the aurora
-at its foot, the grid's lines. The rest is drawn from it: the quieter waves,
-the aurora higher up and the sun are further round the colour wheel.
+at its foot, the grid's lines, the stars' tint, the plasma. The rest is
+drawn from it: the quieter waves, the aurora higher up, the sun, the glow in
+the starfield's middle and the plasma's second colour are further round the
+colour wheel.
 **Background colour** (`home-animated-background:`) is what it moves over.
 Both are hue, colourfulness and brightness (`135,75,55`). **Speed**, **Size**
-(how tall the waves or the aurora are, how big the grid's squares) and
+(how tall the waves or the aurora are, how big the grid's squares, the
+stars or the plasma's swirls) and
 **Glow** (how bright) (`home-animated-speed:`, `-size:`, `-glow:`) are 0
 to 100.
 
 **Screen > Particles** float over any background. **Particle style**
 (`home-particles-style:`) is **Specks** (`specks`, small dots rising),
 **Bokeh** (`bokeh`, big soft circles drifting), **Rings** (`rings`, growing
-and fading, as on NXE) or **Rain** (`rain`, drops falling and splashing in
-the lower half of the screen).
+and fading, as on NXE), **Rain** (`rain`, drops falling and splashing in
+the lower half of the screen) or **Snow** (`snow`, flakes drifting down and
+swaying, the bigger ones nearer and faster).
 
 **Screen > Scanlines** (`home-fx-scanlines: on`) lays fine dark lines over
 the background, as on an old TV, with a soft band rolling slowly down them.
