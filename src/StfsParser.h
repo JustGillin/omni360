@@ -67,16 +67,14 @@ struct InstalledDisc
     char path[512];
 };
 
-// Which console an entry in the library is for, set from its content type by
-// PlatformOfContentType wherever an entry is made. The 360 is 0, so an entry
-// cleared with memset is a 360 game: the default for anything the content
-// type doesn't mark as another. Drives the platform colour on its library
-// tile (GameListUI.cpp).
+// Which console a library entry is for, by its content type
+// (PlatformOfContentType), for the colour of its library tile
+// (GameListUI.cpp). The 360 is 0, so an entry cleared with memset is one.
 enum GamePlatform
 {
-    GAME_PLATFORM_XBOX360 = 0, // Games on Demand, installed games, demos, indie games and the rest
+    GAME_PLATFORM_XBOX360 = 0,   // Games on Demand, installed games, demos, indie games and the rest
     GAME_PLATFORM_ORIGINAL_XBOX, // content type 00005000
-    GAME_PLATFORM_XBLA           // Xbox Live Arcade: content type 000D0000
+    GAME_PLATFORM_XBLA           // Arcade Title, content type 000D0000
 };
 
 inline unsigned char PlatformOfContentType(unsigned long contentType)

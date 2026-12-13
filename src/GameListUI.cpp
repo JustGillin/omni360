@@ -8049,8 +8049,7 @@ static void DrawItemLetter(const LibraryItems &it, int item, float x, float y, f
 }
 
 // The colour a platform's tiles are marked with: the Original Xbox's green,
-// Arcade's orange and the 360's silver - the Xbox 360 default as well, so a
-// game the content type doesn't place is marked as that.
+// Arcade's orange, and the 360's silver for the rest.
 static D3DCOLOR PlatformColorFor(unsigned char platform)
 {
     switch (platform)
@@ -8061,10 +8060,9 @@ static D3DCOLOR PlatformColorFor(unsigned char platform)
     }
 }
 
-// A strip across the top of a game's tile in its platform's colour (the
-// InstalledGame's platform), so a library of all three can be told apart at
-// a glance. Not on the disc tile or an Apps, Homebrew or Emulators tile: none
-// of those is a game with a platform. Quad pass, after the tile's art.
+// A strip across the top of a game's tile in its platform's colour, so the
+// three can be told apart at a glance. Not on the disc in the drive, or on
+// the Apps, Homebrew and Emulators pages. In the quad pass, after the art.
 static void DrawPlatformStrip(const LibraryItems &it, int item, float x, float y, float w)
 {
     if (ItemIsDisc(it, item) || it.view->isApps || it.view->games == NULL)
