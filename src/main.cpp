@@ -61,6 +61,7 @@ end-to-end on real hardware against a real 27-game library.
 #include "ClockSync.h"   // SyncClock, StartClockSync
 #include "Profiles.h"    // ListProfiles, SignInProfile - auto sign-in
 #include "GameMarks.h"   // favourites and renamed games
+#include "Wishlist.h"    // the Store's wishlist (issue #84)
 #include "FolderBrowse.h" // drives and folders, for the folder picker
 #include "FtpServer.h"   // the drives over FTP, while the setting is on
 #include "FileJobs.h"    // the file manager's copies, moves and deletes
@@ -16904,8 +16905,10 @@ struct Shell
     int storeCollection;
 
     // Or a search's results, in g_searchHits - any list's games - with what
-    // was typed.
+    // was typed. Or, with storeWishlist too, the wishlist's games, the same
+    // way (issue #84).
     bool storeSearch;
+    bool storeWishlist;
     char storeQuery[64];
     int storeSelected;
     int storeLetterScroll;
@@ -17175,6 +17178,7 @@ static const StoreButtonView kStoreButtons[STORE_BUTTON_COUNT] = {
     { "XBLA", false },
     { "XBLIG", false },
     { "Original Xbox", false },
+    { "Wishlist", false },
 };
 
 // What each will be, for the toast when one's pressed before then.
@@ -17182,15 +17186,17 @@ static const StoreButtonView kStoreButtons[STORE_BUTTON_COUNT] = {
 #define STORE_BUTTON_XBLA  1
 #define STORE_BUTTON_XBLIG 2
 #define STORE_BUTTON_XBOX  3
+#define STORE_BUTTON_WISHLIST 4
 static const StringId kStoreButtonsSoon[STORE_BUTTON_COUNT] = {
     STR_STORE_SOON_HOMEBREW,
     STR_STORE_SOON_XBLA,
     STR_STORE_SOON_XBLIG,
     STR_STORE_SOON_XBOX,
+    STR_STORE_BUTTON_WISHLIST, // never shown: it's open
 };
 // The buttons' labels, looked up as they're shown.
 static const StringId kStoreButtonNames[STORE_BUTTON_COUNT] = {
-    STR_STORE_BUTTON_HOMEBREW, STR_STORE_BUTTON_XBLA, STR_STORE_BUTTON_XBLIG, STR_SECTION_XBOX,
+    STR_STORE_BUTTON_HOMEBREW, STR_STORE_BUTTON_XBLA, STR_STORE_BUTTON_XBLIG, STR_SECTION_XBOX, STR_STORE_BUTTON_WISHLIST,
 };
 
 static const char kStoreLetters[] = "*#ABCDEFGHIJKLMNOPQRSTUVWXYZ"; // STORE_LETTER_ALL first
@@ -18219,6 +18225,7 @@ static void OpenStoreLetter(Shell &shell, char letter, int section)
     shell.storeLetterArcade = arcade;
     shell.storeLetterSection = section;
     shell.storeSearch = false;
+    shell.storeWishlist = false;
     shell.storeInCollection = false;
     shell.storeLetter = letter;
     shell.storeSelected = 0;
@@ -18245,6 +18252,7 @@ static void OpenStoreCollection(Shell &shell, int collection)
     shell.storeLetterArcade = false;
     shell.storeLetterSection = -1;
     shell.storeSearch = false;
+    shell.storeWishlist = false;
     shell.storeInCollection = true;
     shell.storeCollection = collection;
     shell.storeLetter = '\0';
@@ -18511,11 +18519,99 @@ static bool OpenStoreSearch(Shell &shell)
     shell.storeLetterArcade = false;
     shell.storeLetterSection = -1;
     shell.storeSearch = true;
+    shell.storeWishlist = false;
     shell.storeInCollection = false;
     shell.storeSelected = 0;
     shell.storeLetterScroll = 0;
     shell.storeInLetter = true;
     return true;
+}
+
+// The wishlist's games in a search's grid (issue #84), on the game at
+// `selected` - kept to the list. An empty list shows no grid, and returns
+// False: opened from the Store's button, it says how to add to it; quiet,
+// after the last game was taken off, it doesn't.
+static bool OpenStoreWishlist(Shell &shell, int selected, bool quiet)
+{
+    const int shown = WishlistGames(g_searchHits, MAX_SEARCH_HITS);
+    if (shown == 0)
+    {
+        if (!quiet)
+            ShowShellToast(Tr(STR_WISHLIST_EMPTY), Tr(STR_WISHLIST_EMPTY_HINT), UI_TOAST_INFO);
+        return false;
+    }
+    for (int i = 0; i < shown; ++i)
+    {
+        const StoreHit &hit = g_searchHits[i];
+        StoreTileView &tile = g_storeTiles[i];
+        tile.unavailable = false;
+        tile.installed = false;
+        if (hit.game != NULL)
+        {
+            tile.gameTitleId = hit.game->titleId;
+            tile.titleId = StoreCoverKey(hit.game->titleId, hit.game->name);
+            tile.name = hit.game->name;
+            tile.letter = hit.game->letter;
+            tile.indie = false;
+        }
+        else
+        {
+            tile.indie = (hit.kind == STORE_HIT_XBLIG);
+            tile.gameTitleId = tile.indie ? 0 : hit.arcade->titleId;
+            tile.titleId = tile.indie ? IndieCoverKey(hit.arcade->name) : hit.arcade->titleId;
+            tile.name = hit.arcade->name;
+            tile.letter = hit.arcade->letter;
+        }
+    }
+    g_searchTotal = shown;
+    shell.storeGameCount = shown;
+    shell.storeLetterArcade = false;
+    shell.storeLetterSection = -1;
+    shell.storeSearch = true;
+    shell.storeWishlist = true;
+    shell.storeInCollection = false;
+    shell.storeSelected = selected < shown ? (selected > 0 ? selected : 0) : shown - 1;
+    shell.storeLetterScroll = shell.storeSelected / StoreGridColumns();
+    shell.storeInLetter = true;
+    return true;
+}
+
+// The Store game whose page is open, as the wishlist keeps it: a search
+// hit. False on a page the Store can't install - a game it lists without
+// any version - or one from the library.
+static bool OpenPageWish(const Shell &shell, StoreHit *out)
+{
+    memset(out, 0, sizeof(*out));
+    if (shell.page != SHELL_PAGE_STORE || !shell.storeInGame)
+        return false;
+    if (g_storeArcade != NULL)
+    {
+        out->kind = (ArcadeSetOf(g_storeArcade) == ARCADE_XBLIG) ? STORE_HIT_XBLIG : STORE_HIT_XBLA;
+        out->arcade = g_storeArcade;
+        return true;
+    }
+    if (g_storeGame.versionCount == 0)
+        return false;
+    out->kind = (g_storeGame.system == STORE_SYSTEM_XBOX) ? STORE_HIT_XBOX : STORE_HIT_XBOX360;
+    out->game = StoreGameNamed(g_storeGame.name, g_storeGame.system, g_storeGame.titleId);
+    return out->game != NULL;
+}
+
+// Y on a game's page: onto the wishlist, or off it, with a toast to say so.
+static void ToggleWish(const StoreHit &hit, const char *name)
+{
+    const bool on = IsOnWishlist(hit);
+    if (!on && WishlistFull())
+    {
+        char text[160];
+        TrFormat(text, sizeof(text), STR_WISHLIST_FULL_TEXT, TrNum((long)WISHLIST_MAX));
+        ShowShellToast(Tr(STR_WISHLIST_FULL), text, UI_TOAST_ERROR);
+        return;
+    }
+    if (!SetOnWishlist(hit, !on))
+        ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_WISHLIST_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
+    else
+        ShowShellToast(Tr(on ? STR_REMOVED_FROM_WISHLIST : STR_ADDED_TO_WISHLIST), name, UI_TOAST_SUCCESS);
 }
 
 // Whether LT and RT jump a letter: on All games, in A to Z order.
@@ -18531,7 +18627,12 @@ static StoreLetterView MakeStoreLetterView(const Shell &shell)
     view.letter = shell.storeLetter;
     view.title = NULL;
     view.section = shell.storeLetterSection >= 0 ? SectionName(shell.storeLetterSection) : NULL;
-    if (shell.storeSearch)
+    if (shell.storeWishlist)
+    {
+        view.title = Tr(STR_STORE_BUTTON_WISHLIST);
+        view.section = Tr(STR_WISHLIST_SECTION);
+    }
+    else if (shell.storeSearch)
     {
         static char title[96], section[48];
         _snprintf(title, sizeof(title), "\xE2\x80\x9C%s\xE2\x80\x9D", shell.storeQuery); // in curly quotes
@@ -21515,6 +21616,8 @@ static bool ActOnStoreFocus(Shell &shell)
             OpenSection(shell, SECTION_XBOX);
         else if (i - STORE_FOCUS_BUTTONS == STORE_BUTTON_HOMEBREW)
             OpenHomebrew(shell);
+        else if (i - STORE_FOCUS_BUTTONS == STORE_BUTTON_WISHLIST)
+            OpenStoreWishlist(shell, 0, false);
         else
             ShowShellToast(Tr(STR_COMING_SOON), Tr(kStoreButtonsSoon[i - STORE_FOCUS_BUTTONS]), UI_TOAST_INFO);
     }
@@ -28658,6 +28761,11 @@ static void RenderGamePageFrame(Shell &shell, const Library &lib, UiHint *hints,
         else if (f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_MANAGE)
             hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_STORAGE_MANAGE_GAME), TrW(STR_STORAGE_MANAGE_SHORT));
         hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_BUTTON_BACK));
+        StoreHit wish;
+        if (OpenPageWish(shell, &wish))
+            hintCount = AddHint(hints, hintCount, UI_BUTTON_Y,
+                                TrW(IsOnWishlist(wish) ? STR_REMOVE_FROM_WISHLIST : STR_ADD_TO_WISHLIST),
+                                TrW(STR_STORE_BUTTON_WISHLIST));
     }
 
     StoreGameView view = MakeStoreGameView(shell, lib);
@@ -31733,6 +31841,7 @@ int main()
     StartupStep("network");
     // Before the library is read: renamed games are sorted by the new name.
     LoadGameMarks();
+    LoadWishlist();
     SetDiscReadSpeed(DiscSpeedSetting());
     SetEjectAfterInstall(EjectAfterInstallSetting());
     if (StartUiSounds())
@@ -33169,8 +33278,17 @@ int main()
             {
                 // Back to the letter it was opened from, or the front page.
                 shell.storeInGame = false;
+                // The wishlist again, in case Y took this game off it.
+                if (shell.storeInLetter && shell.storeWishlist && !OpenStoreWishlist(shell, shell.storeSelected, true))
+                    shell.storeInLetter = false;
                 if (!shell.storeInLetter && !shell.storeInSection)
                     RequestFeaturedArt();
+            }
+            else if (pressed & XINPUT_GAMEPAD_Y)
+            {
+                StoreHit wish;
+                if (OpenPageWish(shell, &wish))
+                    ToggleWish(wish, g_storeGame.name);
             }
             else if (pressed & XINPUT_GAMEPAD_A)
             {
@@ -33439,7 +33557,15 @@ int main()
                 if (!shell.storeInSection)
                     RequestFeaturedArt();
             }
-            else if ((pressed & XINPUT_GAMEPAD_Y) && shell.storeSearch)
+            else if ((pressed & XINPUT_GAMEPAD_Y) && shell.storeWishlist && shell.storeGameCount > 0)
+            {
+                // Off the list, there and then; the grid closes on the last.
+                const StoreHit hit = g_searchHits[shell.storeSelected];
+                ToggleWish(hit, g_storeTiles[shell.storeSelected].name);
+                if (!OpenStoreWishlist(shell, shell.storeSelected, true))
+                    shell.storeInLetter = false;
+            }
+            else if ((pressed & XINPUT_GAMEPAD_Y) && shell.storeSearch && !shell.storeWishlist)
             {
                 acted = OpenStoreSearch(shell);
             }
@@ -34239,7 +34365,9 @@ int main()
                     if (shell.storeGameCount > 0)
                         hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_VIEW_GAME), TrW(STR_VIEW));
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_BUTTON_BACK));
-                    if (shell.storeSearch)
+                    if (shell.storeWishlist)
+                        hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_REMOVE_FROM_WISHLIST), TrW(STR_REMOVE));
+                    else if (shell.storeSearch)
                         hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_SEARCH_AGAIN), TrW(STR_SEARCH));
                     else if (LetterFilterable(shell))
                         hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_STORE_FILTER_SORT), TrW(STR_FILTER));

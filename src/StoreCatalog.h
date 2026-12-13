@@ -53,6 +53,11 @@ bool StoreGameByTitleId(unsigned long titleId, StoreGame *out);
 // tools/data/store-splits.txt.
 int StoreGamesByTitleId(unsigned long titleId, StoreGame *out, int max);
 
+// The game in the Store's own table with this name and system
+// (STORE_SYSTEM_*) - and title ID, where two share a name, as regional
+// copies can - or NULL. For the wishlist, which keeps games by name.
+const StoreGame *StoreGameNamed(const char *name, unsigned char system, unsigned long titleId);
+
 // The Store front page's rows under its A to Z - Popular, Top rated, a genre
 // each - from StoreRows.h (tools/make_store_rows.py).
 int StoreRowCount();

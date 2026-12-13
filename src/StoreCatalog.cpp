@@ -167,6 +167,25 @@ int StoreGamesByTitleId(unsigned long titleId, StoreGame *out, int max)
     return found + AllByTitleId(kXboxGames, XBOX_GAME_COUNT, titleId, out + found, max - found);
 }
 
+const StoreGame *StoreGameNamed(const char *name, unsigned char system, unsigned long titleId)
+{
+    if (name == NULL || name[0] == '\0')
+        return NULL;
+    const StoreGame *games = (system == STORE_SYSTEM_XBOX) ? kXboxGames : kStoreGames;
+    const int count = (system == STORE_SYSTEM_XBOX) ? XBOX_GAME_COUNT : STORE_GAME_COUNT;
+    const StoreGame *named = NULL;
+    for (int i = 0; i < count; ++i)
+    {
+        if (strcmp(games[i].name, name) != 0)
+            continue;
+        if (games[i].titleId == titleId)
+            return &games[i];
+        if (named == NULL)
+            named = &games[i];
+    }
+    return named;
+}
+
 bool StoreGameByTitleId(unsigned long titleId, StoreGame *out)
 {
     if (out == NULL || titleId == 0)
