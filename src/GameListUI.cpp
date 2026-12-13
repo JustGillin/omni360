@@ -12560,16 +12560,76 @@ static void DrawParticles(float t)
     const bool rings = lay.particleStyle == UI_PARTICLES_RINGS;
     const bool rain = lay.particleStyle == UI_PARTICLES_RAIN;
     const bool snow = lay.particleStyle == UI_PARTICLES_SNOW;
+    const bool fireflies = lay.particleStyle == UI_PARTICLES_FIREFLIES;
+    const bool embers = lay.particleStyle == UI_PARTICLES_EMBERS;
     const float amount = Clampf(lay.particleAmount, 0.0f, 100.0f) / 100.0f;
-    const int count = snow ? 10 + (int)(amount * 110.0f) : rain ? 10 + (int)(amount * 110.0f) : rings ? 2 + (int)(amount * 14.0f)
+    const int count = fireflies ? 6 + (int)(amount * 44.0f) : embers ? 10 + (int)(amount * 80.0f) : snow ? 10 + (int)(amount * 110.0f) : rain ? 10 + (int)(amount * 110.0f) : rings ? 2 + (int)(amount * 14.0f)
                             : (bokeh ? 4 + (int)(amount * 32.0f) : 12 + (int)(amount * (PARTICLES_MAX - 12)));
     const float speed = 0.2f + 1.8f * Clampf(lay.particleSpeed, 0.0f, 100.0f) / 100.0f;
     const D3DCOLOR ink = (D3DCOLOR)UiColourResolve(lay.particleColor, COL_TEXT);
+    // Fireflies and embers left White glow their own colours: a firefly's
+    // yellow-green, an ember's orange cooling to red.
+    const bool ownColour = lay.particleColor == UI_COLOUR_PRESET0;
     for (int i = 0; i < count; ++i)
     {
         const float r0 = ParticleHash(i, 0), r1 = ParticleHash(i, 1), r2 = ParticleHash(i, 2);
         const float r3 = ParticleHash(i, 3), r4 = ParticleHash(i, 4);
-        if (snow)
+        if (fireflies)
+        {
+            // Wandering slowly on loops of sines that never line up, each
+            // lighting up for a moment now and then, a faint glow between.
+            const float tw = t * speed;
+            const float x = W * (0.05f + 0.9f * r0) + S(70.0f) * sinf(tw * (0.11f + 0.08f * r3) + r1 * 6.28f) +
+                            S(30.0f) * sinf(tw * (0.37f + 0.2f * r4) + r2 * 6.28f);
+            const float y = H * (0.2f + 0.75f * r1) + S(45.0f) * sinf(tw * (0.09f + 0.07f * r4) + r0 * 6.28f) +
+                            S(20.0f) * sinf(tw * (0.29f + 0.15f * r2) + r3 * 6.28f);
+            const float every = 3.0f + 4.0f * r2; // seconds between flashes
+            const float phase = fmodf(tw / every + r4, 1.0f);
+            float on = 0.0f;
+            if (phase < 0.3f)
+            {
+                const float s = sinf(phase / 0.3f * 3.14159f);
+                on = s * s;
+            }
+            const float b = 0.08f + 0.92f * on;
+            const D3DCOLOR glow = ownColour ? 0xFFC8F25Au : ink;
+            const D3DCOLOR core = ownColour ? 0xFFF4FFC8u : ink;
+            const float halo = S(24.0f + 22.0f * r3), d = S(3.0f + 2.5f * r3);
+            if (on > 0.01f)
+                ShadowRound(x - halo * 0.5f, y - halo * 0.5f, halo, halo, halo * 0.5f, halo * 0.6f,
+                            WithAlpha(glow, 0.4f * on));
+            FillRound(x - d * 0.5f, y - d * 0.5f, d, d, d * 0.5f, WithAlpha(MixColor(glow, core, on), b));
+        }
+        else if (embers)
+        {
+            // Each ember rises from below the screen, drifting a little with
+            // the air and wobbling, flickering as it goes; it cools from
+            // yellow to deep red, shrinking and fading, then it's born again
+            // somewhere else, as the rain's drops are.
+            const float life = (2.5f + 3.0f * r2) / speed;
+            const float age = t / life + r0;
+            const int born = (int)floorf(age);
+            const float k = age - (float)born; // 0..1 through this life
+            const float h5 = ParticleHash(i * 41 + born, 5), h6 = ParticleHash(i * 41 + born, 6);
+            const float h7 = ParticleHash(i * 41 + born, 7);
+            const float rise = H * (0.35f + 0.6f * h6);
+            const float y = H + S(10.0f) - rise * k;
+            const float x = W * h5 + S(90.0f) * k * (h7 - 0.35f) + S(12.0f) * k * sinf(t * (2.0f + 2.0f * r3) + r1 * 6.28f);
+            const float flicker = 0.65f + 0.35f * sinf(t * (9.0f + 9.0f * r4) + r0 * 20.0f);
+            float a = (k < 0.08f ? k / 0.08f : 1.0f) * (1.0f - k);
+            a *= (0.45f + 0.55f * r4) * flicker;
+            const float d = S(2.0f + 3.0f * r3) * (1.0f - 0.5f * k);
+            D3DCOLOR col = ink;
+            if (ownColour)
+                col = k < 0.4f ? MixColor(0xFFFFD27Au, 0xFFFF7A22u, k / 0.4f)
+                               : MixColor(0xFFFF7A22u, 0xFFC0301Au, (k - 0.4f) / 0.6f);
+            if (a > 0.005f)
+            {
+                ShadowRound(x - d * 1.5f, y - d * 1.5f, d * 3.0f, d * 3.0f, d * 1.5f, d * 2.0f, WithAlpha(col, a * 0.45f));
+                FillRound(x - d * 0.5f, y - d * 0.5f, d, d, d * 0.5f, WithAlpha(col, a));
+            }
+        }
+        else if (snow)
         {
             // Falling slowly, swaying side to side; the bigger flakes nearer,
             // so faster and brighter.

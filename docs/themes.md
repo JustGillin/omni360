@@ -419,8 +419,12 @@ to 100.
 (`home-particles-style:`) is **Specks** (`specks`, small dots rising),
 **Bokeh** (`bokeh`, big soft circles drifting), **Rings** (`rings`, growing
 and fading, as on NXE), **Rain** (`rain`, drops falling and splashing in
-the lower half of the screen) or **Snow** (`snow`, flakes drifting down and
-swaying, the bigger ones nearer and faster).
+the lower half of the screen), **Snow** (`snow`, flakes drifting down and
+swaying, the bigger ones nearer and faster), **Fireflies** (`fireflies`,
+wandering slowly, each lighting up now and then) or **Embers** (`embers`,
+sparks rising from the bottom, flickering and cooling as they go).
+Fireflies and embers left at **White** (`home-particles-colour:`) glow their
+own colours, yellow-green and orange to red; any other colour tints them.
 
 **Screen > Scanlines** (`home-fx-scanlines: on`) lays fine dark lines over
 the background, as on an old TV, with a soft band rolling slowly down them.

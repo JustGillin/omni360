@@ -1601,8 +1601,10 @@ static const char *const kAnimStyleKeys[UI_ANIM_STYLE_COUNT] = { "waves", "auror
 static const char *const kAnimStyleNames[UI_ANIM_STYLE_COUNT] = { "Waves", "Aurora", "Horizon grid", "Starfield",
                                                                   "Plasma", "Ribbons", "Ocean", "Warp tunnel" };
 static const char *const kAnimColourKeys[2] = { "home-animated-colour: ", "home-animated-background: " };
-static const char *const kParticleStyleKeys[UI_PARTICLES_STYLE_COUNT] = { "specks", "bokeh", "rings", "rain", "snow" };
-static const char *const kParticleStyleNames[UI_PARTICLES_STYLE_COUNT] = { "Specks", "Bokeh", "Rings", "Rain", "Snow" };
+static const char *const kParticleStyleKeys[UI_PARTICLES_STYLE_COUNT] = { "specks", "bokeh", "rings", "rain", "snow",
+                                                                         "fireflies", "embers" };
+static const char *const kParticleStyleNames[UI_PARTICLES_STYLE_COUNT] = { "Specks", "Bokeh", "Rings", "Rain", "Snow",
+                                                                          "Fireflies", "Embers" };
 // Tiles: what an icon tile opens, and the words settings.txt keeps them by.
 enum TileAction
 {
@@ -10867,7 +10869,8 @@ static void PublishEdit()
         TunerText(rows[EDIT_S_PART_STYLE], "Particle style", kParticleStyleNames[lay.particleStyle]);
         rows[EDIT_S_PART_STYLE].help = "Specks: small dots rising and twinkling. Bokeh: big soft circles drifting. "
                                        "Rings: rings growing and fading, as on NXE. Rain: drops falling and splashing. "
-                                       "Snow: flakes drifting down.";
+                                       "Snow: flakes drifting down. Fireflies: glowing and fading as they wander. "
+                                       "Embers: sparks rising and cooling.";
         TunerNumber(rows[EDIT_S_PART_AMOUNT], "Particle amount", lay.particleAmount, "%", 0.0f, 100.0f);
         rows[EDIT_S_PART_AMOUNT].help = "How many there are.";
         TunerColour(rows[EDIT_S_PART_COLOR], "Particle colour", COLOUR_TARGET_PARTICLES, 0);

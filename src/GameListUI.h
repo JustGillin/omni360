@@ -624,6 +624,8 @@ enum UiParticleStyle
     UI_PARTICLES_RINGS, // rings growing out from a point and fading, as NXE's background had
     UI_PARTICLES_RAIN,  // drops falling, each splashing where it lands
     UI_PARTICLES_SNOW,  // flakes drifting down, swaying
+    UI_PARTICLES_FIREFLIES, // glowing dots wandering, lighting up and going dark
+    UI_PARTICLES_EMBERS,    // sparks rising from the bottom, flickering and cooling
     UI_PARTICLES_STYLE_COUNT
 };
 
