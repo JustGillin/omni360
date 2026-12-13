@@ -19,6 +19,8 @@ DESCRIPTION : The Store's artwork and details from Xbox Live, fetched and
 #include "StoreCatalog.h" // XboxInfoOf, IndieInfoOf
 #include "XboxInfo.h"
 #include "IndieInfo.h"
+#include "parsing.h" // UrlEncodeFormValue
+#include "cJSON.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #define STBI_WRITE_NO_STDIO
@@ -734,6 +736,159 @@ unsigned char *LaunchBoxImageBytes(const char *file, unsigned long *outSize)
     if (status != 200 || len < 64)
     {
         dprintf("[store] LaunchBox %s -> HTTP %d, %I64u bytes\n", file, status, len);
+        free(image);
+        return NULL;
+    }
+    *outSize = (unsigned long)len;
+    return (unsigned char *)image;
+}
+
+// Wallhaven's API: no key for safe-for-work pictures, 24 a page, each with
+// its full picture's address, size in bytes and in pixels.
+#define WALLHAVEN_SEARCH_URL \
+    "https://wallhaven.cc/api/v1/search?q=%s&categories=111&purity=100&sorting=relevance&ratios=16x9&atleast=1280x720"
+#define WALLHAVEN_REPLY_MAX (128 * 1024) // a page is about 16 KB
+
+// One search: term, with pictures tagged "video games" only - else a game
+// called Prototype brings Le Mans race cars.
+static int WallhavenQuery(const char *term, char (*urls)[WALLHAVEN_URL_LEN], int max)
+{
+    char query[300];
+    _snprintf(query, sizeof(query), "%s +video games", term);
+    query[sizeof(query) - 1] = '\0';
+    char q[512];
+    if (!UrlEncodeFormValue(query, q, sizeof(q)))
+        return 0;
+    char url[512];
+    _snprintf(url, sizeof(url), WALLHAVEN_SEARCH_URL, q);
+    url[sizeof(url) - 1] = '\0';
+    char *reply = (char *)malloc(WALLHAVEN_REPLY_MAX + 1);
+    if (reply == NULL)
+        return 0;
+    unsigned long long len = WALLHAVEN_REPLY_MAX;
+    const int status = httpRequestHTTPS(url, HTTP_GET, NULL, NULL, "", reply, &len, false, NULL, 0, QuietPrint);
+    if (status != 200 || len == 0 || len > WALLHAVEN_REPLY_MAX)
+    {
+        dprintf("[store] Wallhaven search -> HTTP %d, %I64u bytes\n", status, len);
+        free(reply);
+        return 0;
+    }
+    reply[len] = '\0';
+    cJSON *json = cJSON_Parse(reply);
+    free(reply);
+    const cJSON *data = json != NULL ? cJSON_GetObjectItem(json, "data") : NULL;
+    const int found = data != NULL ? cJSON_GetArraySize(data) : 0;
+    int count = 0;
+    for (int i = 0; i < found && count < max; ++i)
+    {
+        const cJSON *item = cJSON_GetArrayItem(data, i);
+        const cJSON *path = cJSON_GetObjectItem(item, "path");
+        const cJSON *bytes = cJSON_GetObjectItem(item, "file_size");
+        const cJSON *w = cJSON_GetObjectItem(item, "dimension_x");
+        const cJSON *h = cJSON_GetObjectItem(item, "dimension_y");
+        if (!cJSON_IsString(path) || path->valuestring == NULL || strlen(path->valuestring) >= WALLHAVEN_URL_LEN ||
+            strncmp(path->valuestring, "https://", 8) != 0)
+            continue;
+        // Too big to fetch whole, or to decode: passed over.
+        if (bytes == NULL || bytes->valuedouble <= 0.0 || bytes->valuedouble > (double)CUSTOM_ART_MAX_BYTES ||
+            w == NULL || h == NULL || w->valuedouble > 3840.0 || h->valuedouble > 2400.0)
+            continue;
+        _snprintf(urls[count], WALLHAVEN_URL_LEN, "%s", path->valuestring);
+        urls[count][WALLHAVEN_URL_LEN - 1] = '\0';
+        ++count;
+    }
+    dprintf("[store] Wallhaven: %d of %d pictures for \"%s\"\n", count, found, term);
+    if (json != NULL)
+        cJSON_Delete(json);
+    return count;
+}
+
+// A sequel's number on its own: 2 to 9, or II to X.
+static bool IsSequelNumber(const char *word, size_t len)
+{
+    if (len == 1 && word[0] >= '2' && word[0] <= '9')
+        return true;
+    static const char *const kRoman[] = { "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X" };
+    for (int i = 0; i < (int)(sizeof(kRoman) / sizeof(kRoman[0])); ++i)
+        if (strlen(kRoman[i]) == len && _strnicmp(word, kRoman[i], len) == 0)
+            return true;
+    return false;
+}
+
+int WallhavenSearch(const char *query, char (*urls)[WALLHAVEN_URL_LEN], int max)
+{
+    if (query == NULL || query[0] == '\0' || max < 1)
+        return 0;
+    // The name without brackets or trademark signs - "[PROTOTYPE]" - and
+    // its spaces single.
+    char name[256];
+    size_t n = 0;
+    for (const unsigned char *c = (const unsigned char *)query; *c != '\0' && n + 1 < sizeof(name); ++c)
+    {
+        // (TM), (R) and (C), in UTF-8, are marks too; other letters stay.
+        bool gap = strchr("[](){}\"", *c) != NULL;
+        if (c[0] == 0xE2 && c[1] == 0x84 && c[2] == 0xA2)
+        {
+            c += 2;
+            gap = true;
+        }
+        else if (c[0] == 0xC2 && (c[1] == 0xAE || c[1] == 0xA9))
+        {
+            c += 1;
+            gap = true;
+        }
+        if (gap || *c == ' ')
+        {
+            if (n > 0 && name[n - 1] != ' ')
+                name[n++] = ' ';
+        }
+        else
+            name[n++] = (char)*c;
+    }
+    while (n > 0 && name[n - 1] == ' ')
+        --n;
+    name[n] = '\0';
+    if (n == 0)
+        return 0;
+    int count = WallhavenQuery(name, urls, max);
+    if (count > 0)
+        return count;
+    // Nothing: the series instead - before a subtitle, without a sequel's
+    // number. "Fable II" has none, "Fable" five.
+    char series[256];
+    memcpy(series, name, n + 1);
+    char *cut = strchr(series, ':');
+    char *dash = strstr(series, " - ");
+    if (dash != NULL && (cut == NULL || dash < cut))
+        cut = dash;
+    if (cut != NULL)
+        *cut = '\0';
+    size_t len = strlen(series);
+    while (len > 0 && series[len - 1] == ' ')
+        series[--len] = '\0';
+    char *last = strrchr(series, ' ');
+    if (last != NULL && IsSequelNumber(last + 1, strlen(last + 1)))
+    {
+        *last = '\0';
+        len = strlen(series);
+    }
+    if (len > 0 && strcmp(series, name) != 0)
+        count = WallhavenQuery(series, urls, max);
+    return count;
+}
+
+unsigned char *WallhavenImageBytes(const char *url, unsigned long *outSize)
+{
+    if (url == NULL || url[0] == '\0')
+        return NULL;
+    char *image = (char *)malloc(CUSTOM_ART_MAX_BYTES + 1);
+    if (image == NULL)
+        return NULL;
+    unsigned long long len = CUSTOM_ART_MAX_BYTES;
+    const int status = httpRequestHTTPS(url, HTTP_GET, NULL, NULL, "", image, &len, false, NULL, 0, QuietPrint);
+    if (status != 200 || len < 64)
+    {
+        dprintf("[store] Wallhaven picture -> HTTP %d, %I64u bytes\n", status, len);
         free(image);
         return NULL;
     }

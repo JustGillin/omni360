@@ -133,6 +133,17 @@ int LaunchBoxBackgroundChoices(unsigned long key, char (*files)[LAUNCHBOX_FILE_N
 // One of those, as the file's bytes (blocks on the network); NULL if it
 // can't be had.
 unsigned char *LaunchBoxImageBytes(const char *file, unsigned long *outSize);
+
+// Change background's Wallhaven choices: wallhaven.cc searched for query (a
+// game's name), among pictures tagged "video games" - else, with none, for
+// its series (before a subtitle, without a sequel's number) - safe for work
+// only, screen-shaped and at least 1280x720, most relevant first, none too
+// big to keep - as each picture's address,
+// written to urls (blocks on the network; no key needed). How many.
+// WallhavenImageBytes fetches one of them, as LaunchBoxImageBytes does.
+#define WALLHAVEN_URL_LEN 96
+int WallhavenSearch(const char *query, char (*urls)[WALLHAVEN_URL_LEN], int max);
+unsigned char *WallhavenImageBytes(const char *url, unsigned long *outSize);
 unsigned char *PictureFileBytes(const char *path, unsigned long *outSize);
 
 // A picture from anywhere - a USB stick, say - copied into destDir, for

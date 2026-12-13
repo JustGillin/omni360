@@ -24191,10 +24191,12 @@ enum ArtRowKind
     ART_ROW_AUTOMATIC, // what Omni360 downloaded
     ART_ROW_FILE,      // one picked from a drive with Y, or sent from a phone with X
     ART_ROW_XBOX_LIVE,
-    ART_ROW_LAUNCHBOX  // a logo's, or one of a wallpaper's LaunchBox choices - fanart or a screenshot
+    ART_ROW_LAUNCHBOX, // a logo's, or one of a wallpaper's LaunchBox choices - fanart or a screenshot
+    ART_ROW_WALLHAVEN  // one of a wallpaper's from wallhaven.cc, found by the game's name
 };
 #define ART_MAX_LAUNCHBOX 8
-#define ART_MAX_ROWS (3 + ART_MAX_LAUNCHBOX)
+#define ART_MAX_WALLHAVEN 8
+#define ART_MAX_ROWS (3 + ART_MAX_LAUNCHBOX + ART_MAX_WALLHAVEN)
 #define ART_PREVIEW_W 640
 #define ART_PREVIEW_H 360
 struct ArtPickerRows
@@ -24208,6 +24210,8 @@ struct ArtPickerRows
     // of them (-1 for a logo's).
     char launchBox[ART_MAX_LAUNCHBOX][LAUNCHBOX_FILE_NAME];
     bool launchBoxShot[ART_MAX_LAUNCHBOX];
+    // A wallpaper's Wallhaven choices, each ART_ROW_WALLHAVEN row's one in index.
+    char wallhaven[ART_MAX_WALLHAVEN][WALLHAVEN_URL_LEN];
     int index[ART_MAX_ROWS];
     // Each row's file as it came, fetched once, and its preview from it.
     bool fetched[ART_MAX_ROWS];
@@ -24233,6 +24237,7 @@ static void FetchArtRow(ArtPickerRows &rows, int row)
         bytes = rows.index[row] >= 0 ? LaunchBoxImageBytes(rows.launchBox[rows.index[row]], &size)
                                      : LaunchBoxArtBytes(rows.key, rows.logo, &size);
         break;
+    case ART_ROW_WALLHAVEN: bytes = WallhavenImageBytes(rows.wallhaven[rows.index[row]], &size); break;
     default: break;
     }
     rows.bytes[row] = bytes;
@@ -24317,6 +24322,10 @@ static void ChangeGameArtHeld(unsigned long key, const char *shown, bool logo, u
     pickedFile[0] = '\0';
     bool focusPicked = false, fromPhone = false;
     const char *phoneFile = logo ? PHONE_LOGO_FILE : PHONE_COVER_FILE;
+    // A wallpaper's Wallhaven pictures, searched for once by the name shown,
+    // not again each time the list comes back after Y or X.
+    static char wallhaven[ART_MAX_WALLHAVEN][WALLHAVEN_URL_LEN];
+    const int wallhavenCount = logo ? 0 : WallhavenSearch(shown, wallhaven, ART_MAX_WALLHAVEN);
     for (;;)
     {
         FreeArtRows(rows);
@@ -24373,6 +24382,17 @@ static void ChangeGameArtHeld(unsigned long key, const char *shown, bool logo, u
             rowNotes[count] = Tr(STR_COVER_LAUNCHBOX_NOTE);
             rows.index[count] = c;
             rows.kinds[count++] = ART_ROW_LAUNCHBOX;
+        }
+        static char wallhavenLabels[ART_MAX_WALLHAVEN][64];
+        for (int c = 0; c < wallhavenCount && count < ART_MAX_ROWS; ++c)
+        {
+            memcpy(rows.wallhaven[c], wallhaven[c], WALLHAVEN_URL_LEN);
+            TrFormat(wallhavenLabels[c], sizeof(wallhavenLabels[c]), STR_WALLHAVEN_N, TrNum(c + 1));
+            wallhavenLabels[c][sizeof(wallhavenLabels[c]) - 1] = '\0';
+            labels[count] = wallhavenLabels[c];
+            rowNotes[count] = Tr(STR_WALLHAVEN_NOTE);
+            rows.index[count] = c;
+            rows.kinds[count++] = ART_ROW_WALLHAVEN;
         }
 
         char heading[300];
