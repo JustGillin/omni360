@@ -328,8 +328,28 @@ static char g_omni360Path[MAX_PATH] = "";
 static char g_omni360Folder[MAX_PATH] = "";
 static volatile LONG g_relabelled = 0;
 
+// The call's argument is the dashboard's launch data (XDASHLAUNCHDATA). Only
+// a plain trip Home - no data, or XDASHLAUNCHDATA_COMMAND_DEFAULT - is Omni360
+// Home's. The Guide asks the dashboard for its own pages the same way: System
+// Settings (issue #85), Memory, Family Settings, the network troubleshooter.
+// Those go on to XAM, so they open where they always did.
+static DWORD DashCommand(DWORD launchData)
+{
+    if (launchData == 0 || !MmIsAddressValid((PVOID)launchData) ||
+        !MmIsAddressValid((PVOID)(launchData + sizeof(XDASHLAUNCHDATA) - 1)))
+        return XDASHLAUNCHDATA_COMMAND_DEFAULT;
+    return ((const XDASHLAUNCHDATA *)launchData)->dwCommand;
+}
+
 static DWORD RebootToDashHook(DWORD a, DWORD b, DWORD c, DWORD d, DWORD e, DWORD f, DWORD g, DWORD h)
 {
+    const DWORD command = DashCommand(a);
+    if (command != XDASHLAUNCHDATA_COMMAND_DEFAULT)
+    {
+        GuideLog("XamLoaderRebootToDash(%08lX) passed on: the dashboard's page %lu, not Home", a,
+                 (unsigned long)command);
+        return g_realRebootToDash(a, b, c, d, e, f, g, h);
+    }
     if (g_omni360Path[0] != '\0' && g_launchTitle != NULL && g_relabelled != 0)
     {
         GuideLog("Omni360 Home: launching %s from %s (rather than XamLoaderRebootToDash(%08lX))", g_omni360Path,
