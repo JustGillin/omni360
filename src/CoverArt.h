@@ -129,6 +129,7 @@ int ListXboxUnityCovers(unsigned long titleId, CoverChoice *out, int max);
 unsigned long *XboxUnityCoverFront(unsigned long titleId, const char *coverId);
 unsigned long *CustomPictureFront(const char *fileName);
 unsigned long *PictureFileFront(const char *path); // a JPG or PNG anywhere - one picked on a USB drive
+unsigned long *PictureBytesFront(const unsigned char *bytes, unsigned long size); // one downloaded, as it came
 unsigned long *DownloadedCoverFront(unsigned long key);
 
 // Change cover's other sources, as fronts like those above - NULL where the

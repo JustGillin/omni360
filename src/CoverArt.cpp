@@ -406,6 +406,20 @@ unsigned long *CustomPictureFront(const char *fileName)
     return FrontFromPicture(path);
 }
 
+unsigned long *PictureBytesFront(const unsigned char *bytes, unsigned long size)
+{
+    int w = 0, h = 0;
+    unsigned long *image = bytes != NULL ? DecodeLargeImageToArgb(bytes, size, &w, &h) : NULL;
+    if (image == NULL || w < 16 || h < 16)
+    {
+        free(image);
+        return NULL;
+    }
+    unsigned long *front = CutCoverFront(image, w, h);
+    free(image);
+    return front;
+}
+
 unsigned long *PictureFileFront(const char *path)
 {
     return FrontFromPicture(path);

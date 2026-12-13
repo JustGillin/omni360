@@ -25,13 +25,32 @@ def deploy(host, user, password, local, remote):
         uploaded = ftp.size(temp)
         if uploaded != size:
             raise RuntimeError("uploaded %s bytes, expected %d" % (uploaded, size))
+        # The old one aside first, not deleted: if the new one can't be put
+        # in its place (the console once refused, with the old one in use),
+        # the old one goes back, so the console is never left without one.
+        old = remote + ".old"
         try:
-            ftp.delete(remote)
+            ftp.delete(old)
         except ftplib.error_perm:
-            pass  # nothing there yet
-        ftp.rename(temp, remote)
+            pass
+        had_old = True
+        try:
+            ftp.rename(remote, old)
+        except ftplib.error_perm:
+            had_old = False  # nothing there yet, or it couldn't be moved
+        try:
+            ftp.rename(temp, remote)
+        except ftplib.error_perm:
+            if had_old:
+                ftp.rename(old, remote)
+            raise
         if ftp.size(remote) != size:
             raise RuntimeError("size changed after rename")
+        if had_old:
+            try:
+                ftp.delete(old)
+            except ftplib.error_perm:
+                pass  # in use: left for next time
     finally:
         try:
             ftp.quit()
