@@ -72,9 +72,11 @@ struct InstalledDisc
 // (GameListUI.cpp). The 360 is 0, so an entry cleared with memset is one.
 enum GamePlatform
 {
-    GAME_PLATFORM_XBOX360 = 0,   // Games on Demand, installed games, demos, indie games and the rest
+    GAME_PLATFORM_XBOX360 = 0,   // Games on Demand, installed games, extracted folders and the rest
     GAME_PLATFORM_ORIGINAL_XBOX, // content type 00005000
-    GAME_PLATFORM_XBLA           // Arcade Title, content type 000D0000
+    GAME_PLATFORM_XBLA,          // Arcade Title, content type 000D0000
+    GAME_PLATFORM_INDIE,         // XNA and Indie Games marketplace content, as FilterOfGame tells them
+    GAME_PLATFORM_DEMO           // Game Demo, content type 00080000
 };
 
 inline unsigned char PlatformOfContentType(unsigned long contentType)
@@ -83,6 +85,9 @@ inline unsigned char PlatformOfContentType(unsigned long contentType)
     {
     case 0x00005000UL: return GAME_PLATFORM_ORIGINAL_XBOX; // Xbox Original / Xbox Title
     case 0x000D0000UL: return GAME_PLATFORM_XBLA;          // Arcade Title
+    case 0x000E0000UL:             // XNA (Indie Games)
+    case 0x00000002UL: return GAME_PLATFORM_INDIE;   // INDIE_GAMES_CONTENT_TYPE
+    case 0x00080000UL: return GAME_PLATFORM_DEMO;          // Game Demo
     default:           return GAME_PLATFORM_XBOX360;
     }
 }

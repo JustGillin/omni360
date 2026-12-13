@@ -8049,19 +8049,22 @@ static void DrawItemLetter(const LibraryItems &it, int item, float x, float y, f
 }
 
 // The colour a platform's tiles are marked with: the Original Xbox's green,
-// Arcade's orange, and the 360's silver for the rest.
+// Arcade's orange, indie's purple, demos' blue, and the 360's silver for the
+// rest.
 static D3DCOLOR PlatformColorFor(unsigned char platform)
 {
     switch (platform)
     {
     case GAME_PLATFORM_ORIGINAL_XBOX: return 0xFF1E7A1E;
     case GAME_PLATFORM_XBLA:          return 0xFFFF8C00;
+    case GAME_PLATFORM_INDIE:         return 0xFF8A4FD8;
+    case GAME_PLATFORM_DEMO:          return 0xFF2F80ED;
     default:                          return 0xFFE0E0E0;
     }
 }
 
-// A strip across the top of a game's tile in its platform's colour, so the
-// three can be told apart at a glance. Not on the disc in the drive, or on
+// A strip across the top of a game's tile in its platform's colour, so they
+// can be told apart at a glance. Not on the disc in the drive, or on
 // the Apps, Homebrew and Emulators pages. In the quad pass, after the art.
 static void DrawPlatformStrip(const LibraryItems &it, int item, float x, float y, float w)
 {

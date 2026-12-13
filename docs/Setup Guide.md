@@ -104,7 +104,7 @@ Above those rows, **Featured** shows homebrew whose creators agreed to be in the
 
 **Homebrew covers.** A homebrew's tile uses Omni360's own art where there is some (the `art/homebrew` folder in this repository, which `tools/homebrew_art.py` makes from an app's icon or screenshots), and xboxunity.net's cover otherwise. Installed apps on the Apps, Homebrew and Emulators pages get the same covers. A cover, once downloaded, is kept, so art added later doesn't replace a cover a console already has.
 
-**Platform colours.** A strip across the top of each game's tile says which console it's for: green for an Original Xbox game, silver for an Xbox 360 game, orange for an arcade game. It follows the game's content type, the same one the filters along the top use, and indie games are marked as 360 games. The disc in the drive, and the tiles on the Apps, Homebrew and Emulators pages, have no strip.
+**Platform colours.** A strip across the top of each game's tile says which console it's for: green for an Original Xbox game, silver for an Xbox 360 game, orange for an arcade game, purple for an indie game and blue for a demo. It follows the game's content type, the same one the filters along the top use. The disc in the drive, and the tiles on the Apps, Homebrew and Emulators pages, have no strip.
 
 ConsoleMods' bot protection used to refuse Omni360 outright. They now let it through by the user agent it sends, agreed with them in November 2026, so downloads work as they are — please don't change that agent. A "Refused by ConsoleMods" message means something has changed at their end; it's worth reporting.
 
