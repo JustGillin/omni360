@@ -604,6 +604,7 @@ int EnumerateInstalledGames(const char *contentBasePath, InstalledGame *outGames
                         memset(g, 0, sizeof(*g));
                         g->titleId = info.titleId;
                         g->contentType = info.contentType;
+                        g->platform = PlatformOfContentType(info.contentType);
                         g->mediaId = info.contentType == 0x00005000 ? 0 : info.mediaId;
                         g->discNumber = info.discNumber;
                         g->discCount = info.discCount;

@@ -191,6 +191,7 @@ static void AddGame(FolderScan &scan, const char *dir, const char *exe)
     memset(&game, 0, sizeof(game));
     game.titleId = info.titleId;
     game.contentType = info.contentType;
+    game.platform = PlatformOfContentType(info.contentType);
     game.folder = true;
     game.mediaId = info.contentType == GOD_CONTENT_XBOX_ORIGINAL ? 0 : info.mediaId;
     game.discNumber = info.discNumber;

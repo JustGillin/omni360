@@ -67,10 +67,33 @@ struct InstalledDisc
     char path[512];
 };
 
+// Which console an entry in the library is for, set from its content type by
+// PlatformOfContentType wherever an entry is made. The 360 is 0, so an entry
+// cleared with memset is a 360 game: the default for anything the content
+// type doesn't mark as another. Drives the platform colour on its library
+// tile (GameListUI.cpp).
+enum GamePlatform
+{
+    GAME_PLATFORM_XBOX360 = 0, // Games on Demand, installed games, demos, indie games and the rest
+    GAME_PLATFORM_ORIGINAL_XBOX, // content type 00005000
+    GAME_PLATFORM_XBLA           // Xbox Live Arcade: content type 000D0000
+};
+
+inline unsigned char PlatformOfContentType(unsigned long contentType)
+{
+    switch (contentType)
+    {
+    case 0x00005000UL: return GAME_PLATFORM_ORIGINAL_XBOX; // Xbox Original / Xbox Title
+    case 0x000D0000UL: return GAME_PLATFORM_XBLA;          // Arcade Title
+    default:           return GAME_PLATFORM_XBOX360;
+    }
+}
+
 struct InstalledGame
 {
     unsigned long titleId;
     unsigned long contentType;
+    unsigned char platform; // GamePlatform, from contentType
     char displayName[256];
     char packagePath[512]; // the package this info was read from - or a folder game's folder (its disc's, for a disc folder)
     bool folder;           // an extracted game's folder (FolderGames.h), not a package

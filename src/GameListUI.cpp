@@ -8048,6 +8048,32 @@ static void DrawItemLetter(const LibraryItems &it, int item, float x, float y, f
     TextMid(x + s * 0.5f, centerY, mul, 0xD9FFFFFF, letter, ATGFONT_CENTER_X, 0.0f, true);
 }
 
+// The colour a platform's tiles are marked with: the Original Xbox's green,
+// Arcade's orange and the 360's silver - the Xbox 360 default as well, so a
+// game the content type doesn't place is marked as that.
+static D3DCOLOR PlatformColorFor(unsigned char platform)
+{
+    switch (platform)
+    {
+    case GAME_PLATFORM_ORIGINAL_XBOX: return 0xFF1E7A1E;
+    case GAME_PLATFORM_XBLA:          return 0xFFFF8C00;
+    default:                          return 0xFFE0E0E0;
+    }
+}
+
+// A strip across the top of a game's tile in its platform's colour (the
+// InstalledGame's platform), so a library of all three can be told apart at
+// a glance. Not on the disc tile or an Apps, Homebrew or Emulators tile: none
+// of those is a game with a platform. Quad pass, after the tile's art.
+static void DrawPlatformStrip(const LibraryItems &it, int item, float x, float y, float w)
+{
+    if (ItemIsDisc(it, item) || it.view->isApps || it.view->games == NULL)
+        return;
+    const InstalledGame &game = it.view->games[ItemGameIndex(it, item)];
+    const float inset = w * 0.12f;
+    FillRound(x + inset, y + S(8.0f), w - inset * 2.0f, S(4.0f), R(2.0f), PlatformColorFor(game.platform));
+}
+
 // The disc tile's top-right corner: the disc mark that says it's in the
 // drive, and left of it a label for what's happening with it.
 #define MAX_TILE_PILLS 1
@@ -8254,6 +8280,7 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
                     StrokeRound(x - S(4.0f), y - S(4.0f), L.tile + S(8.0f), L.tileH + S(8.0f),
                                 r > 0.0f ? r + S(4.0f) : 0.0f, S(2.0f), COL_REMEMBERED);
 
+                DrawPlatformStrip(items, item, x, y, L.tile);
                 DrawPillQuads(PillsFor(items, item, x, y, L.tile));
                 DrawDiscProgress(items, item, x, y, L.tile, L.tileH, ItemNamedUnfocused(items, item) ? bandH : 0.0f);
                 if (ItemNamedUnfocused(items, item))
@@ -8293,6 +8320,7 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
         if (!CardHasLogo(ItemWallpaperId(items, focusItem)))
             FillRoundGradient(focusOX, focusOY + focusH - bandH, focusS, bandH, r, 0x00000000, 0xD9000000, true);
 
+        DrawPlatformStrip(items, focusItem, focusOX, focusOY, focusS);
         DrawPillQuads(PillsFor(items, focusItem, focusOX, focusOY, focusS));
         DrawDiscProgress(items, focusItem, focusOX, focusOY, focusS, focusH, bandH);
     }

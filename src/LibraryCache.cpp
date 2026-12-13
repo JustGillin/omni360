@@ -195,6 +195,7 @@ int LoadLibraryCache(const char *folders, InstalledGame *games, int maxGames, in
                 g.otherDiscCount = (int)d + 1;
             }
         }
+        g.platform = PlatformOfContentType(g.contentType); // not kept in the cache: it follows contentType
         if (!ok)
         {
             FreeInstalledGames(&g, 1);
