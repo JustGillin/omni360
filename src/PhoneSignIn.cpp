@@ -1,6 +1,7 @@
 #include "PhoneSignIn.h"
 #include "ArchiveOrgSignIn.h"
 #include "ArchiveOrgDLC.h" // BuildIas3AuthHeader, CheckArchiveOrgKeys
+#include "StoreArt.h"     // SteamGridCheckKey
 #include "Strings.h"
 #include "OutputConsole.h"
 
@@ -13,6 +14,7 @@
 #define REQUEST_MAX (16 * 1024) // a browser's headers and a small form
 #define KEYS_URL "archive.org/account/s3.php"
 #define SETTINGS_URL "archive.org/account/settings" // where an account made with Google can add a password (#63)
+#define STEAMGRID_KEY_URL "www.steamgriddb.com/profile/preferences/api"
 
 static CRITICAL_SECTION g_lock;
 static bool g_lockReady = false;
@@ -20,6 +22,7 @@ static SOCKET g_listen = INVALID_SOCKET;
 static HANDLE g_thread = NULL;
 static volatile LONG g_stop = 0;
 static char g_code[16];
+static PhoneForm g_form = PHONE_FORM_ARCHIVE_ORG;
 
 // What the phone signed in with, until the question takes it.
 static bool g_done = false;
@@ -90,7 +93,8 @@ static void PageEnd(std::string &page)
     // The button's words while it waits, as a JS string: quotes and
     // backslashes escaped, and no "<" that could end the script.
     page += "\"";
-    for (const char *p = Tr(STR_PHONE_SIGNING_IN); *p != '\0'; ++p)
+    for (const char *p = Tr(g_form == PHONE_FORM_STEAMGRID ? STR_STEAMGRIDDB_CHECKING : STR_PHONE_SIGNING_IN); *p != '\0';
+         ++p)
     {
         if (*p == '"' || *p == '\\')
             page += '\\';
@@ -124,8 +128,34 @@ static void AppendWithLink(std::string &page, StringId id, const char *url)
     AppendEscaped(page, mark + 1);
 }
 
+// The SteamGridDB form: one field, the key.
+static void SteamGridFormPage(std::string &page, const char *error)
+{
+    PageStart(page, Tr(STR_STEAMGRIDDB_KEY_TITLE));
+    page += "<p>";
+    AppendWithLink(page, STR_PHONE_STEAMGRIDDB_INTRO, STEAMGRID_KEY_URL);
+    page += "</p>";
+    if (error != NULL && error[0] != '\0')
+    {
+        page += "<p class=\"error\">";
+        AppendEscaped(page, error);
+        page += "</p>";
+    }
+    page += "<form method=\"post\"><input type=\"hidden\" name=\"mode\" value=\"steamgrid\"><label>";
+    AppendEscaped(page, Tr(STR_PHONE_API_KEY));
+    page += "<input name=\"key\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" required></label><button>";
+    AppendEscaped(page, Tr(STR_PHONE_SAVE_KEY));
+    page += "</button></form>";
+    PageEnd(page);
+}
+
 static void FormPage(std::string &page, const char *error, const char *email)
 {
+    if (g_form == PHONE_FORM_STEAMGRID)
+    {
+        SteamGridFormPage(page, error);
+        return;
+    }
     PageStart(page, Tr(STR_SIGN_IN_TO_ARCHIVE_ORG));
     page += "<p>";
     AppendEscaped(page, Tr(STR_PHONE_PAGE_INTRO));
@@ -253,7 +283,25 @@ static void Reply(SOCKET s, const char *status, const std::string &page)
 static bool SignInFromPhone(const char *body, std::string &error, std::string &email)
 {
     std::string access, secret, screenName;
-    if (FormField(body, "mode") == "keys")
+    if (g_form == PHONE_FORM_STEAMGRID)
+    {
+        // A SteamGridDB key: letters and digits, and only one it says is good.
+        access = FormField(body, "key");
+        Trim(access);
+        bool plain = !access.empty() && access.size() < STEAMGRID_KEY_LEN;
+        for (size_t i = 0; plain && i < access.size(); ++i)
+            plain = (access[i] >= '0' && access[i] <= '9') || (access[i] >= 'a' && access[i] <= 'z') ||
+                    (access[i] >= 'A' && access[i] <= 'Z');
+        const int check = plain ? SteamGridCheckKey(access.c_str()) : 0;
+        if (check != 1)
+        {
+            error = Tr(check == 0 ? STR_STEAMGRIDDB_REJECTED : STR_STEAMGRIDDB_UNREACHABLE);
+            Wipe(access);
+            return false;
+        }
+        dprintf("[phone] SteamGridDB key accepted from the phone\n");
+    }
+    else if (FormField(body, "mode") == "keys")
     {
         access = FormField(body, "access");
         secret = FormField(body, "secret");
@@ -370,16 +418,18 @@ static void Serve(SOCKET client)
     sscanf(request, "%7s %63s", method, path);
     std::string page;
     const bool ours = path[0] == '/' && strcmp(path + 1, g_code) == 0;
+    const bool steamGrid = g_form == PHONE_FORM_STEAMGRID;
     if (!ours)
     {
-        MessagePage(page, Tr(STR_SIGN_IN_TO_ARCHIVE_ORG), Tr(STR_PHONE_PAGE_CLOSED));
+        MessagePage(page, Tr(steamGrid ? STR_STEAMGRIDDB_KEY_TITLE : STR_SIGN_IN_TO_ARCHIVE_ORG), Tr(STR_PHONE_PAGE_CLOSED));
         Reply(client, "404 Not Found", page);
     }
     else if (strcmp(method, "POST") == 0 && bodyStart != NULL)
     {
         std::string error, email;
         if (SignInFromPhone(bodyStart, error, email))
-            MessagePage(page, Tr(STR_PHONE_DONE_TITLE), Tr(STR_PHONE_DONE_TEXT));
+            MessagePage(page, Tr(steamGrid ? STR_STEAMGRIDDB_KEY_SAVED : STR_PHONE_DONE_TITLE),
+                        Tr(steamGrid ? STR_PHONE_STEAMGRIDDB_DONE : STR_PHONE_DONE_TEXT));
         else
             FormPage(page, error.c_str(), email.c_str());
         Reply(client, "200 OK", page);
@@ -421,10 +471,11 @@ static DWORD WINAPI ListenThread(LPVOID)
     return 0;
 }
 
-bool StartPhoneSignIn(char *url, unsigned int urlSize)
+bool StartPhoneSignIn(char *url, unsigned int urlSize, PhoneForm form)
 {
     EnsureLock();
     StopPhoneSignIn();
+    g_form = form;
 
     XNADDR xna;
     memset(&xna, 0, sizeof(xna));

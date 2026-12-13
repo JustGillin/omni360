@@ -815,15 +815,12 @@ static bool IsSequelNumber(const char *word, size_t len)
     return false;
 }
 
-int WallhavenSearch(const char *query, char (*urls)[WALLHAVEN_URL_LEN], int max)
+// A game's name for a search: without brackets or trademark signs -
+// "[PROTOTYPE]" - and its spaces single. Its length.
+static size_t CleanSearchName(const char *query, char *name, size_t size)
 {
-    if (query == NULL || query[0] == '\0' || max < 1)
-        return 0;
-    // The name without brackets or trademark signs - "[PROTOTYPE]" - and
-    // its spaces single.
-    char name[256];
     size_t n = 0;
-    for (const unsigned char *c = (const unsigned char *)query; *c != '\0' && n + 1 < sizeof(name); ++c)
+    for (const unsigned char *c = (const unsigned char *)query; *c != '\0' && n + 1 < size; ++c)
     {
         // (TM), (R) and (C), in UTF-8, are marks too; other letters stay.
         bool gap = strchr("[](){}\"", *c) != NULL;
@@ -848,6 +845,15 @@ int WallhavenSearch(const char *query, char (*urls)[WALLHAVEN_URL_LEN], int max)
     while (n > 0 && name[n - 1] == ' ')
         --n;
     name[n] = '\0';
+    return n;
+}
+
+int WallhavenSearch(const char *query, char (*urls)[WALLHAVEN_URL_LEN], int max)
+{
+    if (query == NULL || query[0] == '\0' || max < 1)
+        return 0;
+    char name[256];
+    const size_t n = CleanSearchName(query, name, sizeof(name));
     if (n == 0)
         return 0;
     int count = WallhavenQuery(name, urls, max);
@@ -877,9 +883,10 @@ int WallhavenSearch(const char *query, char (*urls)[WALLHAVEN_URL_LEN], int max)
     return count;
 }
 
-unsigned char *WallhavenImageBytes(const char *url, unsigned long *outSize)
+// A picture at an https address, whole, up to what a picker keeps.
+static unsigned char *PictureAt(const char *url, const char *source, unsigned long *outSize)
 {
-    if (url == NULL || url[0] == '\0')
+    if (url == NULL || strncmp(url, "https://", 8) != 0)
         return NULL;
     char *image = (char *)malloc(CUSTOM_ART_MAX_BYTES + 1);
     if (image == NULL)
@@ -888,12 +895,162 @@ unsigned char *WallhavenImageBytes(const char *url, unsigned long *outSize)
     const int status = httpRequestHTTPS(url, HTTP_GET, NULL, NULL, "", image, &len, false, NULL, 0, QuietPrint);
     if (status != 200 || len < 64)
     {
-        dprintf("[store] Wallhaven picture -> HTTP %d, %I64u bytes\n", status, len);
+        dprintf("[store] %s picture -> HTTP %d, %I64u bytes\n", source, status, len);
         free(image);
         return NULL;
     }
     *outSize = (unsigned long)len;
     return (unsigned char *)image;
+}
+
+unsigned char *WallhavenImageBytes(const char *url, unsigned long *outSize)
+{
+    return PictureAt(url, "Wallhaven", outSize);
+}
+
+// SteamGridDB's API. The key goes in a header, never in the log.
+#define STEAMGRID_API "https://www.steamgriddb.com/api/v2/"
+#define STEAMGRID_REPLY_MAX (256 * 1024) // fifty covers' details are about 28 KB
+
+// GET path from SteamGridDB's API with apiKey: the reply, malloc'd and
+// ended, or NULL; *status says what it answered (0: no answer).
+static char *SteamGridGet(const char *apiKey, const char *path, int *status)
+{
+    *status = 0;
+    if (apiKey == NULL || apiKey[0] == '\0' || strlen(apiKey) >= STEAMGRID_KEY_LEN)
+        return NULL;
+    char url[512];
+    _snprintf(url, sizeof(url), STEAMGRID_API "%s", path);
+    url[sizeof(url) - 1] = '\0';
+    char header[STEAMGRID_KEY_LEN + 32];
+    _snprintf(header, sizeof(header), "Authorization: Bearer %s\r\n", apiKey);
+    header[sizeof(header) - 1] = '\0';
+    char *reply = (char *)malloc(STEAMGRID_REPLY_MAX + 1);
+    if (reply == NULL)
+        return NULL;
+    unsigned long long len = STEAMGRID_REPLY_MAX;
+    *status = httpRequestHTTPS(url, HTTP_GET, NULL, header, "", reply, &len, false, NULL, 0, QuietPrint);
+    SecureZeroMemory(header, sizeof(header));
+    if (*status != 200 || len == 0 || len > STEAMGRID_REPLY_MAX)
+    {
+        free(reply);
+        return NULL;
+    }
+    reply[len] = '\0';
+    return reply;
+}
+
+// A name for a URL's path: letters, digits and -_.~ as they are, the rest
+// as %XX - a space as %20, not the + a form would use.
+static void PathEncode(const char *text, char *out, size_t size)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    size_t n = 0;
+    for (const unsigned char *c = (const unsigned char *)text; *c != '\0' && n + 4 < size; ++c)
+    {
+        if ((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') ||
+            strchr("-_.~", *c) != NULL)
+            out[n++] = (char)*c;
+        else
+        {
+            out[n++] = '%';
+            out[n++] = hex[*c >> 4];
+            out[n++] = hex[*c & 15];
+        }
+    }
+    out[n] = '\0';
+}
+
+int SteamGridCheckKey(const char *apiKey)
+{
+    int status = 0;
+    char *reply = SteamGridGet(apiKey, "search/autocomplete/halo", &status);
+    free(reply);
+    dprintf("[store] SteamGridDB key check -> HTTP %d\n", status);
+    if (status == 200)
+        return 1;
+    return status == 401 || status == 403 ? 0 : -1;
+}
+
+int SteamGridSearch(const char *apiKey, const char *name, SteamGridArt art, char (*urls)[STEAMGRID_URL_LEN], int max)
+{
+    if (name == NULL || max < 1)
+        return 0;
+    char clean[256];
+    if (CleanSearchName(name, clean, sizeof(clean)) == 0)
+        return 0;
+    char encoded[768];
+    PathEncode(clean, encoded, sizeof(encoded));
+    char path[900];
+    _snprintf(path, sizeof(path), "search/autocomplete/%s", encoded);
+    path[sizeof(path) - 1] = '\0';
+    int status = 0;
+    char *reply = SteamGridGet(apiKey, path, &status);
+    if (reply == NULL)
+    {
+        dprintf("[store] SteamGridDB search -> HTTP %d\n", status);
+        return 0;
+    }
+    // The first game it suggests: its best match for the name.
+    cJSON *json = cJSON_Parse(reply);
+    free(reply);
+    const cJSON *games = json != NULL ? cJSON_GetObjectItem(json, "data") : NULL;
+    const cJSON *first = games != NULL && cJSON_GetArraySize(games) > 0 ? cJSON_GetArrayItem(games, 0) : NULL;
+    const cJSON *id = first != NULL ? cJSON_GetObjectItem(first, "id") : NULL;
+    const long game = id != NULL ? (long)id->valuedouble : 0;
+    if (json != NULL)
+        cJSON_Delete(json);
+    if (game <= 0)
+    {
+        dprintf("[store] SteamGridDB has no game for \"%s\"\n", clean);
+        return 0;
+    }
+
+    // Static pictures only - no animated ones - and none adult or a joke.
+    static const char *const kAsk[3] = {
+        "grids/game/%ld?dimensions=600x900&types=static&nsfw=false&humor=false&mimes=image/png,image/jpeg",
+        "heroes/game/%ld?types=static&nsfw=false&humor=false&mimes=image/png,image/jpeg",
+        "logos/game/%ld?types=static&nsfw=false&humor=false&mimes=image/png",
+    };
+    _snprintf(path, sizeof(path), kAsk[art], game);
+    path[sizeof(path) - 1] = '\0';
+    reply = SteamGridGet(apiKey, path, &status);
+    if (reply == NULL)
+    {
+        dprintf("[store] SteamGridDB pictures -> HTTP %d\n", status);
+        return 0;
+    }
+    json = cJSON_Parse(reply);
+    free(reply);
+    const cJSON *data = json != NULL ? cJSON_GetObjectItem(json, "data") : NULL;
+    const int found = data != NULL ? cJSON_GetArraySize(data) : 0;
+    int count = 0;
+    for (int i = 0; i < found && count < max; ++i)
+    {
+        const cJSON *item = cJSON_GetArrayItem(data, i);
+        const cJSON *url = cJSON_GetObjectItem(item, "url");
+        const cJSON *w = cJSON_GetObjectItem(item, "width");
+        const cJSON *h = cJSON_GetObjectItem(item, "height");
+        if (!cJSON_IsString(url) || url->valuestring == NULL || strlen(url->valuestring) >= STEAMGRID_URL_LEN ||
+            strncmp(url->valuestring, "https://", 8) != 0)
+            continue;
+        // Past what the console decodes (some logos are 4477 wide): passed over.
+        if (w == NULL || h == NULL || w->valuedouble > 4096.0 || h->valuedouble > 4096.0)
+            continue;
+        _snprintf(urls[count], STEAMGRID_URL_LEN, "%s", url->valuestring);
+        urls[count][STEAMGRID_URL_LEN - 1] = '\0';
+        ++count;
+    }
+    if (json != NULL)
+        cJSON_Delete(json);
+    static const char *const kKind[3] = { "covers", "backgrounds", "logos" };
+    dprintf("[store] SteamGridDB: %d of %d %s for \"%s\" (game %ld)\n", count, found, kKind[art], clean, game);
+    return count;
+}
+
+unsigned char *SteamGridImageBytes(const char *url, unsigned long *outSize)
+{
+    return PictureAt(url, "SteamGridDB", outSize);
 }
 
 unsigned char *PictureFileBytes(const char *path, unsigned long *outSize)

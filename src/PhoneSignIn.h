@@ -28,7 +28,15 @@
 // Starts listening, with a new code. False, with nothing listening, when the
 // console has no address yet or the port can't be had. url gets the address
 // to show ("http://192.168.1.20:36065/k3f9tq").
-bool StartPhoneSignIn(char *url, unsigned int urlSize);
+// form: what the page asks for - an Internet Archive sign-in, or a
+// SteamGridDB key (checked with SteamGridDB before it's taken; handed over
+// as accessKey, the other two empty).
+enum PhoneForm
+{
+    PHONE_FORM_ARCHIVE_ORG,
+    PHONE_FORM_STEAMGRID
+};
+bool StartPhoneSignIn(char *url, unsigned int urlSize, PhoneForm form = PHONE_FORM_ARCHIVE_ORG);
 
 // Whether the phone has signed in. When it has, the keys and the account's
 // screen name are handed over - once - for the caller to save.

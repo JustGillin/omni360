@@ -144,6 +144,28 @@ unsigned char *LaunchBoxImageBytes(const char *file, unsigned long *outSize);
 #define WALLHAVEN_URL_LEN 96
 int WallhavenSearch(const char *query, char (*urls)[WALLHAVEN_URL_LEN], int max);
 unsigned char *WallhavenImageBytes(const char *url, unsigned long *outSize);
+
+// SteamGridDB (steamgriddb.com): community covers ("grids", 600x900 only:
+// 660x930 would be cut as Xbox Live's box art is, its top taken off), wide
+// banners ("heroes", for a background) and logos, for anyone who has
+// given Omni360 a key of their own - its API takes nothing without one. A
+// game is found by name, its pictures by the game's number there: static
+// ones only, none marked adult or as a joke, none too big to keep.
+// SteamGridSearch writes each picture's address to urls, most liked first,
+// and says how many (blocks on the network). SteamGridCheckKey asks it
+// whether apiKey is good: 1 it is, 0 it was refused, -1 it couldn't be
+// asked. SteamGridImageBytes fetches a picture, as LaunchBoxImageBytes does.
+#define STEAMGRID_URL_LEN 112
+#define STEAMGRID_KEY_LEN 64
+enum SteamGridArt
+{
+    STEAMGRID_COVER,
+    STEAMGRID_BACKGROUND,
+    STEAMGRID_LOGO
+};
+int SteamGridSearch(const char *apiKey, const char *name, SteamGridArt art, char (*urls)[STEAMGRID_URL_LEN], int max);
+int SteamGridCheckKey(const char *apiKey);
+unsigned char *SteamGridImageBytes(const char *url, unsigned long *outSize);
 unsigned char *PictureFileBytes(const char *path, unsigned long *outSize);
 
 // A picture from anywhere - a USB stick, say - copied into destDir, for

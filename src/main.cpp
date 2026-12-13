@@ -6776,6 +6776,8 @@ enum SettingsRow
     SETTINGS_ROW_CLOCK_SYNC,   // ...and at start, on or off
     SETTINGS_ROW_SIGN_IN,      // the profile signed in at start: A picks it
     SETTINGS_ROW_SIGN_IN_LIVE, // show the online sign-in at start, on or off (issue #29)
+    SETTINGS_ROW_STEAMGRID,    // a SteamGridDB key: from a phone, or typed
+    SETTINGS_ROW_STEAMGRID_REMOVE,
     SETTINGS_ROW_FTP,          // the FTP server, on or off
     SETTINGS_ROW_MANAGE_STORAGE, // the Storage page
     SETTINGS_ROW_EDIT_HOME,    // goes to Home and edits it
@@ -15104,6 +15106,111 @@ static void RemoveKeys(SettingsOutcome &outcome)
     ShowShellToast(Tr(STR_SIGNED_OUT), Tr(STR_SIGN_IN_BANNER), UI_TOAST_INFO);
 }
 
+// The SteamGridDB key (StoreArt.h), kept in settings.txt - so it can be put
+// there by hand, too. Never logged.
+#define STEAMGRID_KEY_SETTING "steamgriddb-key: "
+static void SteamGridKey(char *out, size_t size)
+{
+    GetSettingsShort(STEAMGRID_KEY_SETTING, out, size);
+}
+
+// What the phone sent, taken by the question's check each frame.
+static std::string g_phoneSteamGridKey;
+static bool PhoneSentSteamGridKey()
+{
+    std::string secret, name;
+    return PhoneSignInDone(g_phoneSteamGridKey, secret, name);
+}
+
+// Settings' SteamGridDB row: the key from a phone - its page's address as a
+// QR code, as signing in to Internet Archive has - or typed. A key's checked
+// with SteamGridDB before it's kept; the phone's page has checked its own.
+static void SetUpSteamGrid()
+{
+    for (;;)
+    {
+        char url[96] = "";
+        const bool phone = StartPhoneSignIn(url, sizeof(url), PHONE_FORM_STEAMGRID);
+        const int qrSize = phone ? MakeSignInQr(url) : 0;
+        char scan[192] = "";
+        if (phone)
+            TrFormat(scan, sizeof(scan), STR_STEAMGRIDDB_SCAN, url + 7); // without "http://", as it's typed
+        scan[sizeof(scan) - 1] = '\0';
+        const char *labels[2] = { Tr(STR_STEAMGRIDDB_TYPE_IT), Tr(STR_NOT_NOW) };
+        g_phoneSteamGridKey.clear();
+        int choice = ShowAlertQrUI(Tr(STR_STEAMGRIDDB_KEY_TITLE), Tr(STR_STEAMGRIDDB_KEY_EXPLAIN),
+                                   phone ? scan : NULL, labels, 2, 0, g_signInQr, qrSize,
+                                   phone ? PhoneSentSteamGridKey : NULL);
+        if (choice != ALERT_CLOSED_BY_POLL && phone && PhoneSentSteamGridKey())
+            choice = ALERT_CLOSED_BY_POLL;
+        StopPhoneSignIn();
+
+        std::string key;
+        if (choice == ALERT_CLOSED_BY_POLL)
+            key = g_phoneSteamGridKey;
+        else if (choice == 0)
+        {
+            std::string typed;
+            if (OpenKeyboardToString(XUSER_INDEX_ANY, &typed, TrW(STR_STEAMGRIDDB_KEY_TITLE),
+                                     TrW(STR_STEAMGRIDDB_TYPE_PROMPT), L"") != ERROR_SUCCESS)
+                continue;
+            size_t a = 0, b = typed.size();
+            while (a < b && typed[a] == ' ')
+                ++a;
+            while (b > a && typed[b - 1] == ' ')
+                --b;
+            typed = typed.substr(a, b - a);
+            if (typed.empty())
+                continue;
+            ShowWorkingDialog(Tr(STR_STEAMGRIDDB_CHECKING), "");
+            const int check = typed.size() < STEAMGRID_KEY_LEN ? SteamGridCheckKey(typed.c_str()) : 0;
+            if (check != 1)
+            {
+                ShowMessageUI(Tr(check == 0 ? STR_STEAMGRIDDB_REJECTED : STR_STEAMGRIDDB_UNREACHABLE),
+                              Tr(check == 0 ? STR_STEAMGRIDDB_REJECTED_DETAIL : STR_CHECK_THE_CONSOLE_IS_ONLINE), NULL);
+                continue;
+            }
+            key = typed;
+        }
+        g_phoneSteamGridKey.clear();
+        if (key.empty())
+            return;
+        const bool saved = SetSettingsValue(STEAMGRID_KEY_SETTING, key.c_str());
+        SecureZeroMemory(&key[0], key.size());
+        if (!saved)
+        {
+            ShowMessageUI(Tr(STR_STEAMGRIDDB_NOT_SAVED), Tr(STR_STEAMGRIDDB_NOT_SAVED_DETAIL), NULL);
+            return;
+        }
+        dprintf("[settings] SteamGridDB key saved\n");
+        ShowShellToast(Tr(STR_STEAMGRIDDB_KEY_SAVED), Tr(STR_STEAMGRIDDB_KEY_SAVED_DETAIL), UI_TOAST_SUCCESS);
+        return;
+    }
+}
+
+static void RemoveSteamGridKey()
+{
+    if (!ShowConfirmUI(Tr(STR_STEAMGRIDDB_REMOVE_QUESTION), Tr(STR_STEAMGRIDDB_REMOVE_HELP), NULL, Tr(STR_REMOVE)))
+        return;
+    if (SetSettingsValue(STEAMGRID_KEY_SETTING, ""))
+    {
+        dprintf("[settings] SteamGridDB key removed\n");
+        ShowShellToast(Tr(STR_STEAMGRIDDB_KEY_REMOVED), Tr(STR_STEAMGRIDDB_ROW), UI_TOAST_INFO);
+    }
+    else
+        ShowMessageUI(Tr(STR_STEAMGRIDDB_NOT_SAVED), Tr(STR_STEAMGRIDDB_NOT_SAVED_DETAIL), NULL);
+}
+
+// SteamGridDB's pictures of kind for the name shown, if there's a key; how many.
+static int SteamGridChoices(const char *shown, SteamGridArt kind, char (*urls)[STEAMGRID_URL_LEN], int max)
+{
+    char key[STEAMGRID_KEY_LEN];
+    SteamGridKey(key, sizeof(key));
+    const int count = key[0] != '\0' ? SteamGridSearch(key, shown, kind, urls, max) : 0;
+    SecureZeroMemory(key, sizeof(key));
+    return count;
+}
+
 // The settings page, as GameListUI's SettingsRowView rows: the library
 // folders under a heading with Add folder and Change install folder, then
 // one line a setting. Rebuilt whenever something may have changed it, rather
@@ -15743,6 +15850,21 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_SIGN_IN_LIVE,
                            Tr(STR_SIGN_IN_TO_LIVE_HELP));
         page.rows[page.count - 1].controls[0].on = SignInToLiveSetting();
+
+        // SteamGridDB's art in the pickers, with a key of your own. Not shown.
+        {
+            char steamGrid[STEAMGRID_KEY_LEN];
+            SteamGridKey(steamGrid, sizeof(steamGrid));
+            const bool haveKey = steamGrid[0] != '\0';
+            SecureZeroMemory(steamGrid, sizeof(steamGrid));
+            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_STEAMGRIDDB_ROW)).status =
+                Tr(haveKey ? STR_STEAMGRIDDB_KEY_SET : STR_STEAMGRIDDB_NO_KEY);
+            AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(haveKey ? STR_CHANGE : STR_STEAMGRIDDB_ADD_KEY),
+                               SETTINGS_ROW_STEAMGRID, Tr(STR_STEAMGRIDDB_ROW_HELP));
+            if (haveKey)
+                AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_REMOVE), SETTINGS_ROW_STEAMGRID_REMOVE,
+                                   Tr(STR_STEAMGRIDDB_REMOVE_HELP));
+        }
 
 
         AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_DISCS));
@@ -16389,6 +16511,8 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     case SETTINGS_ROW_CLOCK_SYNC:   ToggleClockSync(); break;
     case SETTINGS_ROW_SIGN_IN:      PickSignInProfile(); break;
     case SETTINGS_ROW_SIGN_IN_LIVE: ToggleSignInToLive(); break;
+    case SETTINGS_ROW_STEAMGRID:    SetUpSteamGrid(); break;
+    case SETTINGS_ROW_STEAMGRID_REMOVE: RemoveSteamGridKey(); break;
     case SETTINGS_ROW_FTP:          ToggleFtp(); break;
     case SETTINGS_ROW_MANAGE_STORAGE: outcome.openStorage = true; break;
     case SETTINGS_ROW_EDIT_HOME:    outcome.editHome = true; break;
@@ -23722,7 +23846,13 @@ static void ManageGameStorage(Shell &shell, const Library &lib, const char *game
 
 // What Change cover's picker shows of each row, loaded as the focus reaches
 // it and kept, so the one picked is written without fetching it again.
-enum { COVER_MAX_UNITY = 12, COVER_MAX_PICTURES = 20, COVER_MAX_ROWS = 6 + COVER_MAX_PICTURES + COVER_MAX_UNITY };
+enum
+{
+    COVER_MAX_UNITY = 12,
+    COVER_MAX_PICTURES = 20,
+    COVER_MAX_STEAMGRID = 8,
+    COVER_MAX_ROWS = 6 + COVER_MAX_PICTURES + COVER_MAX_UNITY + COVER_MAX_STEAMGRID
+};
 enum CoverRowKind
 {
     COVER_ROW_AUTOMATIC, // what Omni360 downloaded
@@ -23731,7 +23861,8 @@ enum CoverRowKind
     COVER_ROW_XBOX_LIVE,
     COVER_ROW_MOBCAT,
     COVER_ROW_LAUNCHBOX,
-    COVER_ROW_UNITY      // one of xboxunity's
+    COVER_ROW_UNITY,     // one of xboxunity's
+    COVER_ROW_STEAMGRID  // one of SteamGridDB's, with a key
 };
 struct CoverPickerRows
 {
@@ -23743,6 +23874,7 @@ struct CoverPickerRows
     CoverChoice unity[COVER_MAX_UNITY];
     char pictures[COVER_MAX_PICTURES][CUSTOM_PICTURE_NAME];
     char file[MAX_TEXT_LENGTH]; // COVER_ROW_FILE's path
+    char steamGrid[COVER_MAX_STEAMGRID][STEAMGRID_URL_LEN];
     unsigned long *fronts[COVER_MAX_ROWS]; // malloc'd, NULL until loaded or for none
 };
 
@@ -23764,6 +23896,14 @@ static const unsigned long *LoadCoverPickerRow(int row, void *ctx, int *w, int *
         case COVER_ROW_UNITY:
             rows.fronts[row] = XboxUnityCoverFront(rows.unityTitleId, rows.unity[rows.index[row]].id);
             break;
+        case COVER_ROW_STEAMGRID:
+        {
+            unsigned long size = 0;
+            unsigned char *bytes = SteamGridImageBytes(rows.steamGrid[rows.index[row]], &size);
+            rows.fronts[row] = PictureBytesFront(bytes, size);
+            free(bytes);
+            break;
+        }
         default: break;
         }
     }
@@ -24028,6 +24168,9 @@ static void ChangeGameCoverHeld(unsigned long key, const char *shown, unsigned l
     if (unityTitleId != 0)
         unityCount = ListXboxUnityCovers(unityTitleId, unity, COVER_MAX_UNITY);
     unsigned long *xboxLive = hasTitleId ? XboxLiveCoverFront(key) : NULL; // listed only if it has one
+    static char steamGrid[COVER_MAX_STEAMGRID][STEAMGRID_URL_LEN];
+    const int steamGridCount = SteamGridChoices(shown, STEAMGRID_COVER, steamGrid, COVER_MAX_STEAMGRID);
+    static char steamGridLabels[COVER_MAX_STEAMGRID][64];
 
     int focus = 0;
     static char pickedFile[MAX_TEXT_LENGTH];
@@ -24099,6 +24242,16 @@ static void ChangeGameCoverHeld(unsigned long key, const char *shown, unsigned l
             rowNotes[count] = notes[count];
             rows.index[count] = u;
             rows.kinds[count++] = COVER_ROW_UNITY;
+        }
+        for (int g = 0; g < steamGridCount && count < COVER_MAX_ROWS; ++g)
+        {
+            memcpy(rows.steamGrid[g], steamGrid[g], STEAMGRID_URL_LEN);
+            TrFormat(steamGridLabels[g], sizeof(steamGridLabels[g]), STR_STEAMGRIDDB_N, TrNum(g + 1));
+            steamGridLabels[g][sizeof(steamGridLabels[g]) - 1] = '\0';
+            labels[count] = steamGridLabels[g];
+            rowNotes[count] = Tr(STR_STEAMGRIDDB_NOTE);
+            rows.index[count] = g;
+            rows.kinds[count++] = COVER_ROW_STEAMGRID;
         }
 
         const char *message = Tr(unityTitleId != 0 && unityCount < 0 ? STR_COVER_HELP_NO_XBOXUNITY : STR_COVER_HELP);
@@ -24192,11 +24345,13 @@ enum ArtRowKind
     ART_ROW_FILE,      // one picked from a drive with Y, or sent from a phone with X
     ART_ROW_XBOX_LIVE,
     ART_ROW_LAUNCHBOX, // a logo's, or one of a wallpaper's LaunchBox choices - fanart or a screenshot
-    ART_ROW_WALLHAVEN  // one of a wallpaper's from wallhaven.cc, found by the game's name
+    ART_ROW_WALLHAVEN, // one of a wallpaper's from wallhaven.cc, found by the game's name
+    ART_ROW_STEAMGRID  // one of SteamGridDB's backgrounds or logos, with a key
 };
 #define ART_MAX_LAUNCHBOX 8
 #define ART_MAX_WALLHAVEN 8
-#define ART_MAX_ROWS (3 + ART_MAX_LAUNCHBOX + ART_MAX_WALLHAVEN)
+#define ART_MAX_STEAMGRID 8
+#define ART_MAX_ROWS (3 + ART_MAX_LAUNCHBOX + ART_MAX_WALLHAVEN + ART_MAX_STEAMGRID)
 #define ART_PREVIEW_W 640
 #define ART_PREVIEW_H 360
 struct ArtPickerRows
@@ -24212,6 +24367,7 @@ struct ArtPickerRows
     bool launchBoxShot[ART_MAX_LAUNCHBOX];
     // A wallpaper's Wallhaven choices, each ART_ROW_WALLHAVEN row's one in index.
     char wallhaven[ART_MAX_WALLHAVEN][WALLHAVEN_URL_LEN];
+    char steamGrid[ART_MAX_STEAMGRID][STEAMGRID_URL_LEN]; // ...and SteamGridDB's
     int index[ART_MAX_ROWS];
     // Each row's file as it came, fetched once, and its preview from it.
     bool fetched[ART_MAX_ROWS];
@@ -24238,6 +24394,7 @@ static void FetchArtRow(ArtPickerRows &rows, int row)
                                      : LaunchBoxArtBytes(rows.key, rows.logo, &size);
         break;
     case ART_ROW_WALLHAVEN: bytes = WallhavenImageBytes(rows.wallhaven[rows.index[row]], &size); break;
+    case ART_ROW_STEAMGRID: bytes = SteamGridImageBytes(rows.steamGrid[rows.index[row]], &size); break;
     default: break;
     }
     rows.bytes[row] = bytes;
@@ -24326,6 +24483,10 @@ static void ChangeGameArtHeld(unsigned long key, const char *shown, bool logo, u
     // not again each time the list comes back after Y or X.
     static char wallhaven[ART_MAX_WALLHAVEN][WALLHAVEN_URL_LEN];
     const int wallhavenCount = logo ? 0 : WallhavenSearch(shown, wallhaven, ART_MAX_WALLHAVEN);
+    // SteamGridDB's banners or logos, with a key - also searched for once.
+    static char steamGrid[ART_MAX_STEAMGRID][STEAMGRID_URL_LEN];
+    const int steamGridCount =
+        SteamGridChoices(shown, logo ? STEAMGRID_LOGO : STEAMGRID_BACKGROUND, steamGrid, ART_MAX_STEAMGRID);
     for (;;)
     {
         FreeArtRows(rows);
@@ -24382,6 +24543,17 @@ static void ChangeGameArtHeld(unsigned long key, const char *shown, bool logo, u
             rowNotes[count] = Tr(STR_COVER_LAUNCHBOX_NOTE);
             rows.index[count] = c;
             rows.kinds[count++] = ART_ROW_LAUNCHBOX;
+        }
+        static char steamGridLabels[ART_MAX_STEAMGRID][64];
+        for (int c = 0; c < steamGridCount && count < ART_MAX_ROWS; ++c)
+        {
+            memcpy(rows.steamGrid[c], steamGrid[c], STEAMGRID_URL_LEN);
+            TrFormat(steamGridLabels[c], sizeof(steamGridLabels[c]), STR_STEAMGRIDDB_N, TrNum(c + 1));
+            steamGridLabels[c][sizeof(steamGridLabels[c]) - 1] = '\0';
+            labels[count] = steamGridLabels[c];
+            rowNotes[count] = Tr(STR_STEAMGRIDDB_NOTE);
+            rows.index[count] = c;
+            rows.kinds[count++] = ART_ROW_STEAMGRID;
         }
         static char wallhavenLabels[ART_MAX_WALLHAVEN][64];
         for (int c = 0; c < wallhavenCount && count < ART_MAX_ROWS; ++c)
