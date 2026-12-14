@@ -185,10 +185,23 @@ static unsigned char *ReadFrontFile(const char *path)
     return pixels;
 }
 
-// The cached front, or NULL.
+static unsigned long *FrontFromImageFile(const char *path); // below, with the decoder
+
+// The cached front, or NULL: the downloaded image (.img), decoded and cut
+// again, else a front kept whole (.bin) - from before, or from Aurora.
 static unsigned char *ReadCachedCover(unsigned long titleId)
 {
     char path[64];
+    CoverPath(titleId, "img", path, sizeof(path));
+    if (GetFileAttributesA(path) != (DWORD)-1)
+    {
+        unsigned long *front = FrontFromImageFile(path);
+        if (front != NULL)
+            return (unsigned char *)front;
+        dprintf("[covers] %s is unreadable, fetching the cover again\n", path);
+        DeleteFileA(path);
+        return NULL;
+    }
     CoverPath(titleId, "bin", path, sizeof(path));
     if (GetFileAttributesA(path) == (DWORD)-1)
         return NULL;
@@ -263,6 +276,39 @@ static void WriteCoverFile(unsigned long titleId, const unsigned long *pixels)
     else if (pixels != NULL)
     {
         DeleteFileA(noneMarker); // it has a cover now
+        CoverPath(titleId, "img", oldMarker, sizeof(oldMarker));
+        DeleteFileA(oldMarker); // this one is it now
+    }
+}
+
+// A downloaded cover kept as it came - a JPEG or PNG of some 30 KB - rather
+// than its cut front's 760 KB of pixels (issue #96): writing those while
+// scrolling a list of new covers held up the console's audio, a crackle,
+// and reading one back took longer than decoding the download again.
+static void WriteCoverImage(unsigned long titleId, const unsigned char *bytes, unsigned long size)
+{
+    CreateDirectoryA(COVER_DIR, NULL);
+    char path[64], other[64];
+    CoverPath(titleId, "img", path, sizeof(path));
+    FILE *f = fopen(path, "wb");
+    if (f == NULL)
+    {
+        dprintf("[covers] couldn't write %s\n", path);
+        return;
+    }
+    const bool ok = fwrite(bytes, 1, size, f) == size;
+    fclose(f);
+    if (!ok)
+    {
+        dprintf("[covers] writing %s failed - removed\n", path);
+        DeleteFileA(path);
+        return;
+    }
+    static const char *const kOld[] = { "bin", NONE_EXTENSION, "none", "none2", "none5" };
+    for (int i = 0; i < (int)(sizeof(kOld) / sizeof(kOld[0])); ++i)
+    {
+        CoverPath(titleId, kOld[i], other, sizeof(other));
+        DeleteFileA(other);
     }
 }
 
@@ -1494,32 +1540,66 @@ static bool IsPlaceholderArt(const unsigned long *argb, int w, int h)
     return white * 100 > 85 * (gw / 2) * gh && green * 100 > 40 * (gw / 4) * gh;
 }
 
+// keep, when not NULL, is given the download - to cache as it came - if a
+// front comes of it; otherwise the download is freed here.
 static unsigned long *DecodeFront(unsigned long titleId, const char *source, Download &download, int *imageW,
-                                  int *imageH, double *decodeMs, double *cutMs)
+                                  int *imageH, double *decodeMs, double *cutMs, Download *keep)
 {
     const double decodeStarted = ImageTimerMs();
     unsigned long *image = DecodeImageToArgb(download.bytes, download.size, imageW, imageH);
-    free(download.bytes);
-    download.bytes = NULL;
     const double cutStarted = ImageTimerMs();
     *decodeMs = cutStarted - decodeStarted;
+
+    unsigned long *front = NULL;
     if (image == NULL || *imageW < 16 || *imageH < 16)
-    {
         dprintf("[covers] %08lX: %s's download wouldn't decode (%s, %lu bytes)\n", titleId, source,
                 ImageDecodeError(), download.size);
+    else if (strcmp(source, "Xbox Live") == 0 && IsPlaceholderArt(image, *imageW, *imageH))
+        dprintf("[covers] %08lX: Xbox Live's box art is its placeholder\n", titleId); // xboxunity is asked next
+    else
+        front = CutCoverFront(image, *imageW, *imageH);
+    if (image != NULL)
+        free(image);
+    *cutMs = ImageTimerMs() - cutStarted;
+
+    if (front != NULL && keep != NULL)
+    {
+        free(keep->bytes);
+        *keep = download;
+    }
+    else
+        free(download.bytes);
+    download.bytes = NULL;
+    return front;
+}
+
+static unsigned long *FrontFromImageFile(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (f == NULL)
+        return NULL;
+    fseek(f, 0, SEEK_END);
+    const long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    unsigned char *bytes = (size > 0 && size < 8 * 1024 * 1024) ? (unsigned char *)malloc(size) : NULL;
+    const bool read = bytes != NULL && fread(bytes, 1, size, f) == (size_t)size;
+    fclose(f);
+    if (!read)
+    {
+        free(bytes);
+        return NULL;
+    }
+    int w = 0, h = 0;
+    unsigned long *image = DecodeImageToArgb(bytes, (unsigned long)size, &w, &h);
+    free(bytes);
+    if (image == NULL || w < 16 || h < 16)
+    {
         if (image != NULL)
             free(image);
         return NULL;
     }
-    if (strcmp(source, "Xbox Live") == 0 && IsPlaceholderArt(image, *imageW, *imageH))
-    {
-        dprintf("[covers] %08lX: Xbox Live's box art is its placeholder\n", titleId);
-        free(image);
-        return NULL; // xboxunity is asked next
-    }
-    unsigned long *front = CutCoverFront(image, *imageW, *imageH);
+    unsigned long *front = CutCoverFront(image, w, h);
     free(image);
-    *cutMs = ImageTimerMs() - cutStarted;
     return front;
 }
 
@@ -1528,7 +1608,7 @@ static unsigned long *DecodeFront(unsigned long titleId, const char *source, Dow
 // asked, so it's worth trying again another time; otherwise a NULL means
 // neither has a cover for it. *fetchMs: the time spent on the network.
 static unsigned long *FetchFront(unsigned long titleId, unsigned long *downloaded, int *imageW, int *imageH,
-                                 double *fetchMs, double *decodeMs, double *cutMs, bool *outFailed)
+                                 double *fetchMs, double *decodeMs, double *cutMs, bool *outFailed, Download *keep)
 {
     *outFailed = false;
     Download download = {NULL, 0};
@@ -1553,7 +1633,7 @@ static unsigned long *FetchFront(unsigned long titleId, unsigned long *downloade
             *fetchMs = ImageTimerMs() - started;
             *downloaded = download.size;
             dprintf("[covers] \"%s\": Omni360's homebrew art\n", name);
-            return DecodeFront(titleId, "Omni360", download, imageW, imageH, decodeMs, cutMs);
+            return DecodeFront(titleId, "Omni360", download, imageW, imageH, decodeMs, cutMs, keep);
         }
 
         unsigned long unityId = 0;
@@ -1565,7 +1645,7 @@ static unsigned long *FetchFront(unsigned long titleId, unsigned long *downloade
         {
             *downloaded = download.size;
             dprintf("[covers] \"%s\": xboxunity's homebrew %08lX\n", name, unityId);
-            return DecodeFront(titleId, "xboxunity", download, imageW, imageH, decodeMs, cutMs);
+            return DecodeFront(titleId, "xboxunity", download, imageW, imageH, decodeMs, cutMs, keep);
         }
         *outFailed = (found == FETCH_FAILED);
         if (!*outFailed)
@@ -1593,7 +1673,7 @@ static unsigned long *FetchFront(unsigned long titleId, unsigned long *downloade
         if (found != FETCH_OK)
             return NULL;
         *downloaded = download.size;
-        return DecodeFront(titleId, "LaunchBox", download, imageW, imageH, decodeMs, cutMs);
+        return DecodeFront(titleId, "LaunchBox", download, imageW, imageH, decodeMs, cutMs, keep);
     }
 
     // OG Xbox titles are never on Xbox Live box art - skip straight to MobCat,
@@ -1608,7 +1688,7 @@ static unsigned long *FetchFront(unsigned long titleId, unsigned long *downloade
         if (xboxLive == FETCH_OK)
         {
             *downloaded = download.size;
-            unsigned long *front = DecodeFront(titleId, "Xbox Live", download, imageW, imageH, decodeMs, cutMs);
+            unsigned long *front = DecodeFront(titleId, "Xbox Live", download, imageW, imageH, decodeMs, cutMs, keep);
             if (front != NULL)
                 return front;
         }
@@ -1623,7 +1703,7 @@ static unsigned long *FetchFront(unsigned long titleId, unsigned long *downloade
         if (mobCat == FETCH_OK)
         {
             *downloaded = download.size;
-            unsigned long *front = DecodeFront(titleId, "MobCat", download, imageW, imageH, decodeMs, cutMs);
+            unsigned long *front = DecodeFront(titleId, "MobCat", download, imageW, imageH, decodeMs, cutMs, keep);
             if (front != NULL)
                 return front;
         }
@@ -1635,7 +1715,7 @@ static unsigned long *FetchFront(unsigned long titleId, unsigned long *downloade
     if (xboxUnity == FETCH_OK)
     {
         *downloaded = download.size;
-        unsigned long *front = DecodeFront(titleId, "xboxunity", download, imageW, imageH, decodeMs, cutMs);
+        unsigned long *front = DecodeFront(titleId, "xboxunity", download, imageW, imageH, decodeMs, cutMs, keep);
         if (front != NULL)
             return front;
     }
@@ -1646,7 +1726,7 @@ static unsigned long *FetchFront(unsigned long titleId, unsigned long *downloade
     if (launchBox == FETCH_OK)
     {
         *downloaded = download.size;
-        unsigned long *front = DecodeFront(titleId, "LaunchBox", download, imageW, imageH, decodeMs, cutMs);
+        unsigned long *front = DecodeFront(titleId, "LaunchBox", download, imageW, imageH, decodeMs, cutMs, keep);
         if (front != NULL)
             return front;
     }
@@ -1740,7 +1820,7 @@ static void HandOver(unsigned long titleId, unsigned long *tile, bool forStore)
 // The front of a cover: from the cache, else downloaded, decoded and cut.
 // NULL when there's none to be had. *outFresh: it was downloaded, so it's
 // still to be cached.
-static unsigned long *LoadFront(unsigned long titleId, bool forStore, int worker, bool *outFresh)
+static unsigned long *LoadFront(unsigned long titleId, bool forStore, int worker, bool *outFresh, Download *keep)
 {
     // Yours, ahead of everything - and never written to the cache.
     unsigned long *front = ReadCustomCover(titleId);
@@ -1770,7 +1850,7 @@ static unsigned long *LoadFront(unsigned long titleId, bool forStore, int worker
     int imageW = 0, imageH = 0;
     unsigned long downloaded = 0;
     bool failed = false;
-    front = FetchFront(titleId, &downloaded, &imageW, &imageH, &fetchMs, &decodeMs, &cutMs, &failed);
+    front = FetchFront(titleId, &downloaded, &imageW, &imageH, &fetchMs, &decodeMs, &cutMs, &failed, keep);
     if (front == NULL)
     {
         // Neither has one - or neither's would decode - so it isn't asked
@@ -1794,7 +1874,8 @@ static unsigned long *LoadFront(unsigned long titleId, bool forStore, int worker
 static void RunJob(unsigned long titleId, bool forStore, int worker)
 {
     bool fresh = false;
-    unsigned long *front = LoadFront(titleId, forStore, worker, &fresh);
+    Download image = {NULL, 0}; // the download, to cache as it came
+    unsigned long *front = LoadFront(titleId, forStore, worker, &fresh, &image);
 
     bool storeDone = false, libraryDone = false, reserved = true, cached = (front == NULL || !fresh);
     for (;;)
@@ -1841,13 +1922,17 @@ static void RunJob(unsigned long titleId, bool forStore, int worker)
         // the disk.
         if (!cached)
         {
-            WriteCoverFile(titleId, front);
+            if (image.bytes != NULL)
+                WriteCoverImage(titleId, image.bytes, image.size);
+            else
+                WriteCoverFile(titleId, front); // a front with no download behind it
             cached = true;
         }
     }
 
     if (front != NULL)
         free(front);
+    free(image.bytes);
 }
 
 static DWORD WINAPI CoverEntry(LPVOID param)
@@ -2480,6 +2565,9 @@ bool TakeSpineData(SpineData *out)
 bool HasCachedCover(unsigned long key)
 {
     char path[64];
+    CoverPath(key, "img", path, sizeof(path));
+    if (GetFileAttributesA(path) != (DWORD)-1)
+        return true;
     CoverPath(key, "bin", path, sizeof(path));
     return GetFileAttributesA(path) != (DWORD)-1;
 }
