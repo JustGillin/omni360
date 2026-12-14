@@ -563,6 +563,51 @@ bool TurnOnDashLaunchSetting(const char *key)
     return SetLaunchIniValue("Settings", key, "true", false);
 }
 
+// The privilege bits from an XEX's header: its system flags, optional header
+// 0x00030000, held in the entry itself. False if it isn't an XEX2.
+static bool ReadXexSystemFlags(const char *path, DWORD *flags)
+{
+    *flags = 0;
+    FILE *f = NULL;
+    if (fopen_s(&f, path, "rb") != 0 || f == NULL)
+        return false;
+    unsigned char head[0x18];
+    bool ok = fread(head, 1, sizeof(head), f) == sizeof(head) && memcmp(head, "XEX2", 4) == 0;
+    if (ok)
+    {
+        const unsigned long count = ReadBigEndian32(head + 0x14);
+        for (unsigned long i = 0; i < count && i < 64; ++i)
+        {
+            unsigned char entry[8];
+            if (fread(entry, 1, sizeof(entry), f) != sizeof(entry))
+                break;
+            if (ReadBigEndian32(entry) == 0x00030000UL)
+            {
+                *flags = ReadBigEndian32(entry + 4);
+                break;
+            }
+        }
+    }
+    fclose(f);
+    return ok;
+}
+
+#define XEX_PRIVILEGE_INSECURE_SOCKETS_BIT 0x40 // privilege 6
+
+bool AppMayBeRefusedSockets(const char *path)
+{
+    if (!EndsWith(path, ".xex") || !DashLaunchLoaded() || DashLaunchSetting("sockpatch") == DASHLAUNCH_SETTING_ON)
+        return false;
+    HANDLE nova = NULL;
+    if (XexGetModuleHandle("Nova.xex", &nova) >= 0 && nova != NULL)
+        return false;
+    DWORD flags = 0;
+    if (!ReadXexSystemFlags(path, &flags) || (flags & XEX_PRIVILEGE_INSECURE_SOCKETS_BIT) != 0)
+        return false;
+    dprintf("[launch] %s lacks the insecure sockets privilege (flags %08lX), sockpatch is off\n", path, flags);
+    return true;
+}
+
 bool DashLaunchLoaded()
 {
     HANDLE dashLaunch = NULL;

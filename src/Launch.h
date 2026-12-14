@@ -73,6 +73,16 @@ bool TurnOnDashLaunchSetting(const char *key);
 // Whether DashLaunch is running - the only thing that reads launch.ini.
 bool DashLaunchLoaded();
 
+// True when an app would be refused internet access as things stand: path
+// is an XEX without the insecure-sockets privilege (6), DashLaunch is loaded
+// with sockpatch off, and Aurora's Nova.xex isn't loaded. Without that
+// privilege a title's sockets are refused (WSA 10013, issue #2's cause), so
+// a homebrew app missing it - Tube360 0.4.1, 2026-12-14 - only gets online
+// where something grants it to every title: sockpatch, or Nova, which stays
+// loaded from Aurora's start until the console restarts. That's why such
+// an app worked from Aurora and failed from a fresh boot into Omni360.
+bool AppMayBeRefusedSockets(const char *path);
+
 // launch.ini's [Paths] Default= as the file has it. False, with out empty,
 // when there's none.
 bool DashLaunchDefault(char *out, size_t outSize);

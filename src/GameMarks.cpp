@@ -20,7 +20,8 @@ enum MarkKind
     MARK_FAVOURITE,
     MARK_HIDDEN, // kept out of the library's lists (issue #73)
     MARK_RENAME,
-    MARK_LAUNCH_FILE // name: the game's folder; shown: the file it starts from
+    MARK_LAUNCH_FILE, // name: the game's folder; shown: the file it starts from
+    MARK_SOCKETS_ASKED // name: the app's path; see SocketsAsked
 };
 
 struct GameMark
@@ -88,6 +89,8 @@ void LoadGameMarks()
             mark.kind = MARK_FAVOURITE;
         else if (strcmp(fields[0], "hide") == 0)
             mark.kind = MARK_HIDDEN;
+        else if (strcmp(fields[0], "net") == 0)
+            mark.kind = MARK_SOCKETS_ASKED;
         else if (strcmp(fields[0], "name") == 0 && n >= 4 && fields[3][0] != '\0')
             mark.kind = MARK_RENAME;
         else if (strcmp(fields[0], "exe") == 0 && n >= 4 && fields[3][0] != '\0')
@@ -96,7 +99,7 @@ void LoadGameMarks()
             continue;
         mark.titleId = strtoul(fields[1], NULL, 16);
         CopyName(mark.name, fields[2]);
-        CopyName(mark.shown, mark.kind != MARK_FAVOURITE && mark.kind != MARK_HIDDEN ? fields[3] : "");
+        CopyName(mark.shown, mark.kind == MARK_RENAME || mark.kind == MARK_LAUNCH_FILE ? fields[3] : "");
         g_markCount++;
     }
     fclose(f);
@@ -118,8 +121,9 @@ static bool SaveGameMarks()
     for (int i = 0; i < g_markCount && ok; ++i)
     {
         const GameMark &mark = g_marks[i];
-        if (mark.kind == MARK_FAVOURITE || mark.kind == MARK_HIDDEN)
-            ok = fprintf(f, "%s\t%08lX\t%s\n", mark.kind == MARK_FAVOURITE ? "fav" : "hide", mark.titleId,
+        if (mark.kind == MARK_FAVOURITE || mark.kind == MARK_HIDDEN || mark.kind == MARK_SOCKETS_ASKED)
+            ok = fprintf(f, "%s\t%08lX\t%s\n",
+                         mark.kind == MARK_FAVOURITE ? "fav" : mark.kind == MARK_HIDDEN ? "hide" : "net", mark.titleId,
                          mark.name) > 0;
         else
             ok = fprintf(f, "%s\t%08lX\t%s\t%s\n", mark.kind == MARK_RENAME ? "name" : "exe", mark.titleId,
@@ -191,6 +195,16 @@ static bool SetFlagMark(MarkKind kind, unsigned long titleId, const char *name, 
 bool SetFavourite(unsigned long titleId, const char *name, bool favourite)
 {
     return SetFlagMark(MARK_FAVOURITE, titleId, name, favourite);
+}
+
+bool SocketsAsked(unsigned long titleId, const char *path)
+{
+    return FindMark(MARK_SOCKETS_ASKED, titleId, path) >= 0;
+}
+
+bool SetSocketsAsked(unsigned long titleId, const char *path)
+{
+    return SetFlagMark(MARK_SOCKETS_ASKED, titleId, path, true);
 }
 
 bool IsHidden(unsigned long titleId, const char *name)

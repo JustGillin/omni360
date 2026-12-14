@@ -20264,6 +20264,10 @@ enum ExitAction
 };
 static ExitAction g_exitAction = EXIT_NONE;
 
+// A tile's Turn off or Restart, once confirmed, or an app's "Turn on
+// sockpatch and restart": the main loop leaves as the Exit menu's would.
+static bool g_tileExitAsked = false;
+
 static bool ExitMenu()
 {
     const int pending = PendingDownloadCount() + PendingDiscJobCount() + PendingGameJobCount() + PendingFileJobCount();
@@ -25596,9 +25600,43 @@ static void OpenAvatarEditor()
     ResyncUiInput();
 }
 
+// An app that would be refused internet access (see AppMayBeRefusedSockets)
+// is asked about once: start it anyway, or turn on DashLaunch's sockpatch
+// and restart. False if it isn't to start now.
+static bool AppSocketsAnswered(const InstalledGame &app)
+{
+    if (SocketsAsked(app.titleId, app.packagePath) || !AppMayBeRefusedSockets(app.packagePath))
+        return true;
+    const char *rows[2] = { Tr(STR_APP_SOCKETS_START), Tr(STR_APP_SOCKETS_TURN_ON) };
+    const char *notes[2] = { Tr(STR_APP_SOCKETS_START_NOTE), Tr(STR_APP_SOCKETS_TURN_ON_NOTE) };
+    const int answer = ShowAlertListExUI(Tr(STR_APP_SOCKETS_HEADING), Tr(STR_APP_SOCKETS_MESSAGE), rows, notes, 2, 0,
+                                         NULL, NULL, true, app.displayName);
+    ResyncUiInput();
+    if (answer == 0)
+    {
+        SetSocketsAsked(app.titleId, app.packagePath);
+        return true;
+    }
+    if (answer == 1 && ConfirmLeaving())
+    {
+        if (TurnOnDashLaunchSetting("sockpatch"))
+        {
+            g_exitAction = EXIT_RESTART;
+            g_tileExitAsked = true;
+        }
+        else
+        {
+            ShowMessageUI(Tr(STR_DISCS_SWAP_NOT_SAVED), Tr(STR_APP_SOCKETS_MESSAGE), NULL);
+        }
+    }
+    return false;
+}
+
 // A on an app. Returns only if it didn't start, having said so.
 static void PlayApp(const InstalledGame &app)
 {
+    if (!AppSocketsAnswered(app))
+        return;
     if (!ConfirmLeaving())
         return;
     dprintf("Starting app: %s (%s)\n", app.displayName, app.packagePath);
@@ -26339,9 +26377,6 @@ static bool HomeTileAction(Shell &shell, const Library &lib, const char *gamesPa
                            const HomeRecentView &tile);
 
 // An icon tile's action: a page, Edit Home, the themes or the wallpapers.
-// A tile's Turn off or Restart, once confirmed: the main loop leaves as the
-// Exit menu's would.
-static bool g_tileExitAsked = false;
 
 // The Guide screens with nothing to show for a local profile: Xbox Live's
 // friends, messages, recent players and code redemption.

@@ -51,4 +51,9 @@ const char *LaunchFileFor(unsigned long titleId, const char *folder);
 // file NULL or empty goes back to the usual.
 bool SetLaunchFile(unsigned long titleId, const char *folder, const char *file);
 
+// An app whose "It may not get online" question was answered with Start it
+// - asked once, as plenty of homebrew never goes online. Known by its path.
+bool SocketsAsked(unsigned long titleId, const char *path);
+bool SetSocketsAsked(unsigned long titleId, const char *path);
+
 #endif
