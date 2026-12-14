@@ -5412,6 +5412,96 @@ static void ShowOnlineTitleUpdates(unsigned long titleId, const char *gameName, 
     }
 }
 
+// ---------------------------------------------------------------------------
+// An installed add-on's details (issue #99)
+// ---------------------------------------------------------------------------
+//
+// A DLC item or title update picked from its list: where it is, its size,
+// its header's title and media IDs, and what can be done with it - Open in
+// file manager among them, which closes the dialogs and opens Storage's file
+// manager on its folder with it highlighted (TakeOpenInFiles).
+
+static char g_openFilesAt[512] = ""; // the file to open the file manager on, once the dialogs close
+
+// A package's title ID (0x360) and media ID (0x354), from its header. False
+// for a folder or anything that isn't a package.
+static bool ReadPackageIds(const char *path, unsigned long *titleId, unsigned long *mediaId)
+{
+    *titleId = *mediaId = 0;
+    HANDLE h = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE)
+        return false;
+    unsigned char header[0x364];
+    DWORD got = 0;
+    const bool read = ReadFile(h, header, sizeof(header), &got, NULL) && got == sizeof(header);
+    CloseHandle(h);
+    if (!read || (memcmp(header, "LIVE", 4) != 0 && memcmp(header, "CON ", 4) != 0 && memcmp(header, "PIRS", 4) != 0))
+        return false;
+    *mediaId = *(const unsigned long *)(header + 0x354);
+    *titleId = *(const unsigned long *)(header + 0x360);
+    return true;
+}
+
+// The details, with actions under them: which action was picked, or -1 for
+// B. Picking action openAction - Open in file manager - sets the file
+// manager to open on it.
+static int ShowAddOnDetails(const char *heading, const char *message, const char *path, unsigned long long bytes,
+                            const char *const *actions, int actionCount, int openAction)
+{
+    enum { MAX_ACTIONS = 4, INFO_ROWS = 4 };
+    const char *labels[INFO_ROWS + MAX_ACTIONS];
+    const char *notes[INFO_ROWS + MAX_ACTIONS];
+    int kinds[INFO_ROWS + MAX_ACTIONS];
+    char size[24] = "", titleText[16] = "", mediaText[16] = "";
+    FormatBytes(bytes, size, sizeof(size));
+    unsigned long titleId = 0, mediaId = 0;
+    const bool package = ReadPackageIds(path, &titleId, &mediaId);
+    _snprintf(titleText, sizeof(titleText), "%08lX", titleId);
+    _snprintf(mediaText, sizeof(mediaText), "%08lX", mediaId);
+
+    int rows = 0;
+    labels[rows] = Tr(STR_ADDON_LOCATION);
+    notes[rows] = path;
+    kinds[rows++] = ALERT_ROW_INFO;
+    labels[rows] = Tr(STR_ADDON_SIZE);
+    notes[rows] = size;
+    kinds[rows++] = ALERT_ROW_INFO;
+    if (package)
+    {
+        labels[rows] = Tr(STR_ADDON_TITLE_ID);
+        notes[rows] = titleText;
+        kinds[rows++] = ALERT_ROW_INFO;
+        if (mediaId != 0) // DLC is often made for every release: none
+        {
+            labels[rows] = Tr(STR_ADDON_MEDIA_ID);
+            notes[rows] = mediaText;
+            kinds[rows++] = ALERT_ROW_INFO;
+        }
+    }
+    const int first = rows;
+    for (int a = 0; a < actionCount && a < MAX_ACTIONS; ++a)
+    {
+        labels[rows] = actions[a];
+        notes[rows] = NULL;
+        kinds[rows++] = ALERT_ROW_PICK;
+    }
+    const int picked = ShowAlertListExUI(heading, message, labels, notes, rows, first, NULL, kinds, true);
+    if (picked < first)
+        return -1;
+    const int action = picked - first;
+    if (action == openAction)
+    {
+        _snprintf(g_openFilesAt, sizeof(g_openFilesAt), "%s", path);
+        g_openFilesAt[sizeof(g_openFilesAt) - 1] = '\0';
+    }
+    return action;
+}
+
+static bool OpenInFilesPending()
+{
+    return g_openFilesAt[0] != '\0';
+}
+
 static void ManageTitleUpdatesHeld(unsigned long titleId, const char *gameName, const char *edition,
                                    unsigned long mediaId, TitleUpdateAuth &auth);
 
@@ -5489,21 +5579,24 @@ static void ManageTitleUpdatesHeld(unsigned long titleId, const char *gameName, 
         }
         focus = picked;
 
-        // What to do with that one.
+        // What to do with that one, under where it is (#99).
         const InstalledTitleUpdate u = updates[picked];
         char size[24] = "", detail[128];
         FormatBytes(u.size, size, sizeof(size));
         TrFormat(detail, sizeof(detail), STR_TU_DETAIL, TrNum((long)u.version), size, u.drive);
         detail[sizeof(detail) - 1] = '\0';
-        const char *actions[2] = { Tr(u.on ? STR_TU_TURN_OFF : STR_TU_TURN_ON), Tr(STR_FILES_DELETE) };
-        const int action = ShowAlertListUI(labels[picked], detail, actions, NULL, 2, 0, NULL);
+        const char *actions[3] = { Tr(u.on ? STR_TU_TURN_OFF : STR_TU_TURN_ON), Tr(STR_ADDON_OPEN_IN_FILES),
+                                   Tr(STR_FILES_DELETE) };
+        const int action = ShowAddOnDetails(labels[picked], detail, u.path, u.size, actions, 3, 1);
+        if (OpenInFilesPending())
+            return;
         if (action == 0)
         {
             const bool ok = u.on ? TurnOffTitleUpdate(titleId, u) : TurnOnTitleUpdate(titleId, u);
             if (!ok)
                 ShowAlertUI(Tr(STR_TU_COULDNT_SWITCH), Tr(STR_TU_COULDNT_SWITCH_DETAIL), u.name, NULL, NULL);
         }
-        else if (action == 1 && ShowConfirmUI(Tr(STR_FILES_DELETE_QUESTION), u.name, Tr(STR_TU_DELETE_DETAIL),
+        else if (action == 2 && ShowConfirmUI(Tr(STR_FILES_DELETE_QUESTION), u.name, Tr(STR_TU_DELETE_DETAIL),
                                               Tr(STR_FILES_DELETE)))
         {
             if (!DeleteTitleUpdate(u))
@@ -5950,6 +6043,7 @@ static void ManageDlcHeld(unsigned long titleId, const char *gameName, const cha
     const char *rowNotes[STORAGE_MAX_PARTS + 2];
     int icons[STORAGE_MAX_PARTS + 2];
     int kinds[STORAGE_MAX_PARTS + 2];
+    int focus = 0;
 
     for (;;)
     {
@@ -5974,8 +6068,8 @@ static void ManageDlcHeld(unsigned long titleId, const char *gameName, const cha
             FreeTitleParts(all, n);
         }
 
-        // Find more online - the one thing to pick - then what's installed,
-        // under its heading, to read. Removing it is Manage's.
+        // Find more online, then what's installed, under its heading: each
+        // one's details a press away (#99). Removing it is Manage's.
         int rows = 0;
         labels[rows] = Tr(STR_TU_FIND_MORE_ONLINE);
         rowNotes[rows] = NULL;
@@ -5997,7 +6091,7 @@ static void ManageDlcHeld(unsigned long titleId, const char *gameName, const cha
             labels[rows] = parts[i].name;
             rowNotes[rows] = notes[i];
             icons[rows] = UI_ICON_FILE;
-            kinds[rows] = ALERT_ROW_INFO;
+            kinds[rows] = ALERT_ROW_PICK;
         }
 
         char message[160], size[24] = "";
@@ -6009,9 +6103,21 @@ static void ManageDlcHeld(unsigned long titleId, const char *gameName, const cha
 
         char heading[192];
         TrFormat(heading, sizeof(heading), STR_DIALOG_DLC_FOR, gameName);
-        const int picked = ShowAlertListExUI(heading, message, labels, rowNotes, rows, 0, icons, kinds, false);
-        if (picked != 0)
-            break; // B - the installed rows can't be picked
+        const int picked = ShowAlertListExUI(heading, message, labels, rowNotes, rows, focus, icons, kinds, false);
+        if (picked < 0)
+            break;
+        if (picked >= 2)
+        {
+            // An installed one: its details. Back to this list after.
+            const StoragePart &part = parts[picked - 2];
+            focus = picked;
+            const char *actions[1] = { Tr(STR_ADDON_OPEN_IN_FILES) };
+            ShowAddOnDetails(part.name, notes[picked - 2], part.path, part.bytes, actions, 1, 0);
+            if (OpenInFilesPending())
+                break;
+            continue;
+        }
+        focus = 0;
         if (ShowOnlineDlc(titleId, gameName, edition, auth))
             g_storageRemovals++; // the game page looks again
         if (g_dlcViewQueue)
@@ -24801,6 +24907,8 @@ static void ChooseLaunchFile(unsigned long titleId, const char *folder, const ch
 // Y on a library game, on Home or the grid: favourite it, rename it, and
 // what its page's buttons do - DLC, title updates, its trainer, Manage - so
 // they're a press away wherever the game is.
+static bool TakeOpenInFiles(Shell &shell, const Library &lib, const char *gamesPath);
+
 static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char *gamesPath, TitleUpdateAuth &auth)
 {
     if (index < 0 || index >= lib.count)
@@ -24979,6 +25087,8 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         OpenQueueCards(shell);
         return;
     }
+    if (TakeOpenInFiles(shell, lib, gamesPath))
+        return;
 
     switch (options[picked])
     {
@@ -28178,6 +28288,12 @@ static bool FilesInput(Shell &shell, const UiInput &input)
         if (path[0] == '\0')
         {
             shell.filesOpen = false; // out of the drives, back to Storage
+            if (shell.storageFromGame && !shell.storageParts)
+            {
+                // Opened from a game's DLC or title update (#99): back to its page.
+                shell.storageFromGame = false;
+                shell.page = shell.storageReturn;
+            }
             return false;
         }
         // Up, with the highlight on the folder just left.
@@ -28531,6 +28647,40 @@ static void ManageGameStorage(Shell &shell, const Library &lib, const char *game
     _snprintf(g_storagePartsName, sizeof(g_storagePartsName), "%s", name != NULL ? name : "");
     g_storagePartsName[sizeof(g_storagePartsName) - 1] = '\0';
     ReadStorageParts(shell);
+}
+
+// Open in file manager from an add-on's details (#99): Storage's file
+// manager, over the game page it was asked from, on the file's folder with
+// the file highlighted. B at the drives goes back to the game page. False
+// if nothing was asked for.
+static bool TakeOpenInFiles(Shell &shell, const Library &lib, const char *gamesPath)
+{
+    if (!OpenInFilesPending())
+        return false;
+    char folder[MAX_TEXT_LENGTH], name[MAX_TEXT_LENGTH];
+    const char *slash = strrchr(g_openFilesAt, '\\');
+    _snprintf(name, sizeof(name), "%s", slash != NULL ? slash + 1 : g_openFilesAt);
+    name[sizeof(name) - 1] = '\0';
+    FolderParent(g_openFilesAt, folder, sizeof(folder));
+    g_openFilesAt[0] = '\0';
+
+    BeginStorageScan(lib, gamesPath); // the overview's numbers, for when Storage is next opened
+    shell.storageReturn = shell.page;
+    shell.storageFromGame = true;
+    shell.storageFromRing = false;
+    shell.page = SHELL_PAGE_STORAGE;
+    shell.sidebarFocused = false;
+    shell.storageList = false;
+    shell.storageParts = false;
+    shell.filesOpen = true;
+    shell.filesStale = true;
+    shell.filesPane = 0;
+    _snprintf(shell.filesPath[0], sizeof(shell.filesPath[0]), "%s", folder);
+    shell.filesPath[0][sizeof(shell.filesPath[0]) - 1] = '\0';
+    shell.filesScroll[0] = 0;
+    shell.filesSelected[0] = 0;
+    SelectFilesName(shell, 0, name);
+    return true;
 }
 
 static void LeaveStorageParts(Shell &shell)
@@ -33405,6 +33555,7 @@ int main()
                         TitleUpdateAuth auth = { &haveAuth, authHeader, sizeof(authHeader) };
                         ManageTitleUpdates(g_storeGame.titleId, g_storeGame.name, edition,
                                            InstalledMediaId(lib, g_storeGame.titleId), auth);
+                        TakeOpenInFiles(shell, lib, gamesPath);
                     }
                     else
                     {
@@ -33415,6 +33566,8 @@ int main()
                         ManageDlc(g_storeGame.titleId, g_storeGame.name, edition, auth);
                         if (TakeDlcViewQueue())
                             OpenQueueCards(shell);
+                        else
+                            TakeOpenInFiles(shell, lib, gamesPath);
                     }
                 }
                 else if (f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_MANAGE && GamePageManages(lib))
