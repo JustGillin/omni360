@@ -112,7 +112,11 @@ static void StartLogWriter()
 	HANDLE thread = CreateThread(NULL, 32 * 1024, LogWriterEntry, NULL, CREATE_SUSPENDED, NULL);
 	if (thread == NULL)
 		return; // each line written as it comes, as before
-	XSetThreadProcessor(thread, 5);
+	// Not hardware thread 4 or 5, where XAudio2 mixes: sending lines to the
+	// debug channel holds this thread up to ~17 ms a line with XBDM loaded,
+	// and on 5 that cost the interface sounds whole 5 ms passes - a crackle
+	// whenever covers loaded, as their downloads log the most (#96).
+	XSetThreadProcessor(thread, 3);
 	ResumeThread(thread);
 	CloseHandle(thread);
 	g_logBuffered = true;

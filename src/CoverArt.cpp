@@ -2015,12 +2015,13 @@ bool StartCoverArt()
     }
 
 #ifdef _XBOX
-    // Hardware threads 5 and 4, core 2's - the download worker's core - and
-    // 2, core 1's first. A cover is a moment of TLS and a few tens of
-    // milliseconds of decoding between long waits on the network, so they
-    // hardly meet what else runs there. Core 0, the UI's, is left alone, and
-    // the search worker keeps hardware thread 3 for matching.
-    static const DWORD kProcessors[COVER_WORKERS] = { 5, 4, 2 };
+    // Hardware threads 2, 3 and 1: cores 1 and 2's first threads. Not 4 or
+    // 5, where XAudio2 mixes - three cover downloads there cost it whole
+    // passes, a crackle in the interface sounds while covers loaded (#96).
+    // A cover is a moment of TLS and a few tens of milliseconds of decoding
+    // between long waits on the network, so they hardly meet what else runs
+    // there. Core 0, the UI's, is left alone.
+    static const DWORD kProcessors[COVER_WORKERS] = { 2, 3, 1 };
 #endif
 
     g_threadCount = 0;
