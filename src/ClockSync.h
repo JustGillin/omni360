@@ -31,6 +31,16 @@ ClockSyncResult SyncClock(long long *offsetSeconds);
 // it's behind.
 bool QueryClockOffset(long long *offsetSeconds);
 
+// Whether the console has been turned on since Omni360 last started, rather
+// than Omni360 starting again after a game, an app or the dashboard in the
+// same session. There's no flag for it, so it's worked out: the time the
+// console was turned on (the clock less GetTickCount, which counts from
+// power-on and carries on across titles) is saved in game:\PowerOn.txt
+// each start, and the same time again means the same session. SyncClock
+// saves it again after moving the clock. Call it before StartClockSync;
+// asked again, it gives the first answer. True without a saved time.
+bool ConsoleJustTurnedOn();
+
 // SyncClock on a thread of its own, for the check at start, so starting
 // isn't held up by a server that doesn't answer. The result goes to the log.
 void StartClockSync();

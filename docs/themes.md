@@ -31,6 +31,7 @@ Themes\Gears of War\
                Quiet\  move.wav ...
   Buttons\     Gunmetal.png ...
   Images\      Cog.png ...
+  Videos\      Lancer.wmv ...
 ```
 
 Omni360's icons - the page buttons', the sidebar's, the tiles' - are all
@@ -55,6 +56,7 @@ theme **starts with**; the others are alternates people can switch to:
 | `Sounds\<set>\` | one folder per sound set, WAV files named below | Edit Home > Style > Sounds |
 | `Buttons\` | a 256x256 PNG laid out like the built-in button atlas (`tools/make_skin_sample.py` makes a template) | Edit Home > Style > Controller buttons |
 | `Images\` | PNG or JPEG for the Image widget, up to 512 px a side | Edit Home > Image widget |
+| `Videos\` | startup videos: WMV9 with a sound track, made by `tools/make_startup_video.ps1` (the [Setup Guide](Setup%20Guide.md) says how). They count toward the Theme Store's 20 MB: 12 seconds at the script's 4 Mb/s came to 6 MB. Picking one doesn't come with the theme: people choose it under Video | Settings > Personalize > Startup animation > Video |
 
 Alternates show as "Name (Theme)" in those lists. Nothing is copied out of
 the folder when a theme is used, so deleting the folder removes everything.

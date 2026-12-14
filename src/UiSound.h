@@ -25,6 +25,11 @@ enum UiSound
 // False, logged, if XAudio2 won't start; PlayUiSound then does nothing.
 bool StartUiSounds();
 
+// The XAudio2 engine the sounds play on, or NULL before StartUiSounds or if
+// it failed - for the startup video's sound.
+struct IXAudio2;
+IXAudio2 *UiSoundEngine();
+
 // Each sound cuts off the one before it of the same kind, so holding the
 // D-pad down a list ticks with it rather than piling up.
 void PlayUiSound(UiSound sound);

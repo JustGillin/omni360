@@ -58,6 +58,11 @@ struct Clip
 };
 
 static IXAudio2 *g_audio = NULL;
+
+IXAudio2 *UiSoundEngine()
+{
+    return g_audio;
+}
 static IXAudio2MasteringVoice *g_master = NULL;
 static float g_volume = 1.0f;
 static Clip g_clips[UI_SOUND_COUNT];

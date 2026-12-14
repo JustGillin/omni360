@@ -155,6 +155,8 @@ unsigned short UiNavIconGlyph(int icon)
 #include "Wallpapers.h"   // Home's wallpaper from xbox.com, and the picker's previews
 #include "zlib/zlib.h"     // crc32 and adler32, for the PNG a theme's preview is saved as
 #include "Avatar.h"        // the profile's avatar, drawn by the system's renderer
+#include "UiSound.h"       // UiSoundEngine, for the startup video's sound
+#include <xmedia2.h>       // the startup video
 
 #include <stdio.h>
 #include <string.h>
@@ -6471,6 +6473,146 @@ static void DrawStartupMark(float hold, float alpha)
 
 static bool DrawTerminal(bool loaded, float alpha); // the terminal startup screen, below
 
+// ---------------------------------------------------------------------------
+// Startup video
+// ---------------------------------------------------------------------------
+//
+// Startup animation: Video plays a WMV file while Omni360 starts, through
+// the XDK's XMV player, which decodes on its own threads and draws each frame
+// into the back buffer when asked. The player takes WMV9 Main (WMV3) with a
+// sound track - it refused VC-1 Advanced, WMV8 and a file with no sound on a
+// console (December 2026). The last frame stays up until loading is done,
+// then it dips to black and Home fades in. A or B skips to that last frame.
+// A file that's missing or won't play falls back to the logo.
+
+static char g_videoPath[300] = "";
+static IXMedia2XmvPlayer *g_video = NULL;
+static bool g_videoTried = false;
+static bool g_videoHeld = false;  // ended, or skipped: its last frame is up
+static bool g_videoEnded = false; // gone, after the dip to black
+static DWORD g_videoStartedAt = 0, g_videoFrames = 0, g_videoDipAt = 0;
+static WORD g_videoButtons = 0;   // the pads' A and B last frame
+
+void UiSetStartupVideo(const char *value)
+{
+    g_videoPath[0] = '\0';
+    if (value != NULL && value[0] != '\0')
+        ArtFilePath("Videos", value, g_videoPath, sizeof(g_videoPath));
+}
+
+// A or B pressed on any pad since last frame.
+static bool StartupVideoSkipPressed()
+{
+    WORD down = 0;
+    for (DWORD i = 0; i < XUSER_MAX_COUNT; ++i)
+    {
+        XINPUT_STATE state;
+        if (XInputGetState(i, &state) == ERROR_SUCCESS)
+            down |= state.Gamepad.wButtons & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B);
+    }
+    const bool pressed = (down & ~g_videoButtons) != 0;
+    g_videoButtons = down;
+    return pressed;
+}
+
+static void ResetAfterVideo()
+{
+    // The player sets its own shaders and states.
+    g_pd3dDevice->SetVertexShader(NULL);
+    g_pd3dDevice->SetPixelShader(NULL);
+    g_pd3dDevice->SetVertexDeclaration(NULL);
+    g_pd3dDevice->SetRenderState(D3DRS_VIEWPORTENABLE, TRUE);
+}
+
+// The video's frame, or false to show the animation instead. *done once
+// the dip to black after loading has finished.
+static bool DrawStartupVideo(bool loaded, bool *done)
+{
+    if (g_startupStyle != UI_STARTUP_VIDEO)
+        return false;
+    if (!g_videoTried)
+    {
+        g_videoTried = true;
+        HRESULT hr = E_FAIL;
+        if (g_videoPath[0] != '\0' && GetFileAttributesA(g_videoPath) != (DWORD)-1)
+        {
+            XMEDIA_XMV_CREATE_PARAMETERS params;
+            ZeroMemory(&params, sizeof(params));
+            params.createType = XMEDIA_CREATE_FROM_FILE;
+            params.createFromFile.szFileName = g_videoPath;
+            params.dwAudioStreamId = XMEDIA_STREAM_ID_USE_DEFAULT;
+            params.dwVideoStreamId = XMEDIA_STREAM_ID_USE_DEFAULT;
+            hr = XMedia2CreateXmvPlayer(g_pd3dDevice, UiSoundEngine(), &params, &g_video);
+        }
+        if (FAILED(hr) || g_video == NULL)
+        {
+            dprintf("[video] %s: %s (%08lX) - the logo instead\n", g_videoPath[0] ? g_videoPath : "no video set",
+                    g_videoPath[0] && GetFileAttributesA(g_videoPath) == (DWORD)-1 ? "not found" : "the player refused it",
+                    (unsigned long)hr);
+            g_video = NULL;
+            g_startupStyle = UI_STARTUP_LOGO;
+            return false;
+        }
+        XMEDIA_VIDEO_DESCRIPTOR video;
+        ZeroMemory(&video, sizeof(video));
+        g_video->GetVideoDescriptor(&video);
+        dprintf("[video] %s: %lux%lu, %lu ms\n", g_videoPath, (unsigned long)video.dwWidth,
+                (unsigned long)video.dwHeight, (unsigned long)video.dwClipDuration);
+        g_videoStartedAt = GetTickCount();
+        StartupVideoSkipPressed(); // a button already held isn't a skip
+    }
+    if (g_video == NULL)
+    {
+        DrawRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, 0xFF000000);
+        *done = true;
+        return true;
+    }
+
+    if (!g_videoHeld && StartupVideoSkipPressed())
+    {
+        g_video->Pause();
+        g_videoHeld = true;
+        dprintf("[video] skipped after %lu ms\n", GetTickCount() - g_videoStartedAt);
+    }
+
+    if (!g_videoHeld)
+    {
+        // The next frame when it's due; otherwise the one before, drawn
+        // again, since the back buffer starts empty every frame.
+        const HRESULT hr = g_video->RenderNextFrame(0, NULL);
+        if (hr == S_OK)
+            g_videoFrames++;
+        else if (hr == (HRESULT)XMEDIA_W_EOF || FAILED(hr))
+        {
+            dprintf("[video] ended (%08lX) after %lu ms, %lu frames; loading %s\n", (unsigned long)hr,
+                    GetTickCount() - g_videoStartedAt, g_videoFrames, loaded ? "done" : "still going");
+            g_videoHeld = true;
+        }
+        if (hr != S_OK)
+            g_video->RenderNextFrame(XMEDIA_PLAY_REPEAT_FRAME, NULL);
+    }
+    else
+        g_video->RenderNextFrame(XMEDIA_PLAY_REPEAT_FRAME, NULL);
+    ResetAfterVideo();
+
+    if (g_videoHeld && loaded)
+    {
+        if (g_videoDipAt == 0)
+            g_videoDipAt = GetTickCount();
+        const float f = (float)(GetTickCount() - g_videoDipAt) / STARTUP_FADE_MS;
+        DrawRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, WithAlpha(0xFF000000, f < 1.0f ? EaseInOut(f) : 1.0f));
+        if (f >= 1.0f)
+        {
+            g_video->Stop(XMEDIA_STOP_IMMEDIATE);
+            g_video->Release();
+            g_video = NULL;
+            g_videoEnded = true;
+            *done = true;
+        }
+    }
+    return true;
+}
+
 // One startup frame; true once the mark has finished resting.
 static bool DrawStartupScreen(bool loaded)
 {
@@ -6485,6 +6627,9 @@ static bool DrawStartupScreen(bool loaded)
     const float cx = g_M.screenW * 0.5f, cy = g_M.screenH * 0.5f;
 
     ClearClip();
+    bool videoDone = false;
+    if (DrawStartupVideo(loaded, &videoDone))
+        return videoDone;
     if (g_startupStyle == UI_STARTUP_TERMINAL)
         return DrawTerminal(loaded, 1.0f);
     DrawStartupBackground(1.0f);
@@ -7234,7 +7379,9 @@ static void EndFrame()
         {
             const float alpha = 1.0f - EaseInOut(f);
             ClearClip();
-            if (g_startupStyle == UI_STARTUP_TERMINAL)
+            if (g_videoEnded)
+                DrawRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, WithAlpha(0xFF000000, alpha));
+            else if (g_startupStyle == UI_STARTUP_TERMINAL)
                 DrawTerminal(true, alpha);
             else
             {

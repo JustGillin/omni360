@@ -124,7 +124,10 @@ extern "C" NTSTATUS XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
 #define LANGUAGE_KEY "language: "           // a code from Strings.h ("fr"); absent follows the console's language
 #define CLOCK_KEY "clock: "                 // "12" or "24"; absent follows the language (its @clock)
 #define CLOCK_SYNC_KEY "set-clock: "        // "yes" sets the clock from pool.ntp.org at start
-#define STARTUP_ANIMATION_KEY "startup-animation: " // "yes" the logo, "terminal", "off" a plain screen (issue #55)
+#define STARTUP_ANIMATION_KEY "startup-animation: " // "yes" the logo, "terminal", "video", "off" a plain screen (issue #55)
+#define STARTUP_PLAYS_KEY "startup-animation-plays: " // "always", or "power-on": only when the console was just turned on
+#define STARTUP_VIDEO_KEY "startup-video: " // Video's file: a name in game:\Videos, or "Theme/name"
+#define VIDEOS_DIR "game:\\Videos"
 #define GAME_PAGE_SIDEBAR_KEY "game-page-sidebar: " // "off": game pages from Games take the whole screen (#76)
 #define HOME_B_KEY "home-b-opens: "        // exit (default), system (B and Back swap) or off: what B does on Home (#59)
 #define FTP_KEY "ftp: "                     // "yes" runs the FTP server while Omni360 is open
@@ -3542,9 +3545,9 @@ static bool ClockSyncAtStart()
 }
 
 // What plays while it starts, as the console comes back from every game
-// (UiStartupStyle): the logo unless set to the terminal or off. "yes" is the
-// logo, as it was when this was on or off.
-static const char *const kStartupStyleKeys[UI_STARTUP_STYLE_COUNT] = { "yes", "terminal", "off" };
+// (UiStartupStyle): the logo unless set to the terminal, a video or off.
+// "yes" is the logo, as it was when this was on or off.
+static const char *const kStartupStyleKeys[UI_STARTUP_STYLE_COUNT] = { "yes", "terminal", "video", "off" };
 
 static int StartupStyleSetting()
 {
@@ -3557,7 +3560,23 @@ static int StartupStyleSetting()
 }
 
 static const StringId kStartupStyleNames[UI_STARTUP_STYLE_COUNT] = { STR_STARTUP_STYLE_LOGO, STR_STARTUP_STYLE_TERMINAL,
-                                                                     STR_STARTUP_STYLE_OFF };
+                                                                     STR_STARTUP_STYLE_VIDEO, STR_STARTUP_STYLE_OFF };
+
+// When the startup animation plays: every time Omni360 starts, or only when
+// the console was just turned on (ConsoleJustTurnedOn) - Off's plain screen
+// otherwise. Every time unless set.
+static bool StartupPlaysAlways()
+{
+    char value[16];
+    GetSettingsPath(STARTUP_PLAYS_KEY, "always", value, sizeof(value));
+    return _stricmp(value, "power-on") != 0;
+}
+
+// Video's file (UiSetStartupVideo), or empty if none was picked.
+static void StartupVideoSetting(char *out, size_t size)
+{
+    GetSettingsPath(STARTUP_VIDEO_KEY, "", out, size);
+}
 
 // Whether Games' sidebar stays beside a game's page. On unless turned off.
 // Asked several times a frame (SidebarShown), so read once and kept - only
@@ -6866,6 +6885,7 @@ enum SettingsRow
     SETTINGS_ROW_GUIDE_HOME,   // Omni360 Home in the Xbox Guide, on or off
     SETTINGS_ROW_SOUNDS,       // the interface's sounds, on or off
     SETTINGS_ROW_STARTUP_ANIMATION, // the logo, the terminal or nothing while starting: A picks, left and right step (issue #55)
+    SETTINGS_ROW_STARTUP_PLAYS,     // the animation every time, or only at power-on: A picks, left and right step
     SETTINGS_ROW_GAME_PAGE_SIDEBAR, // Games' sidebar beside a game's page, on or off (issue #76)
     SETTINGS_ROW_HOME_B,        // what B opens on Home: left and right (issue #59)
     SETTINGS_ROW_CASE_BANNER,  // the banner across 3D cases, on or off
@@ -15063,7 +15083,134 @@ static void SetStartupStyle(int style)
     dprintf("Startup animation set to %s\n", kStartupStyleKeys[style]);
 }
 
-// A on the startup animation's row: the three, with a tick on the one set.
+static bool PickFileFromDrives(const char *heading, const char *empty, bool (*accept)(const char *name),
+                               char *lastFolder, char *out, size_t outSize);
+static bool CopyInByName(const char *src, const char *dir, char *outName, size_t outSize);
+
+static bool IsVideoFileName(const char *name)
+{
+    const char *dot = strrchr(name, '.');
+    return dot != NULL && _stricmp(dot, ".wmv") == 0;
+}
+
+#define STARTUP_VIDEOS_MAX 48
+
+// Videos Video can play: game:\Videos's, then each theme's Videos folder's
+// as "Theme/name". values are what's saved; labels what the list shows.
+static int ListStartupVideos(char (*values)[128], char (*labels)[160], int max)
+{
+    int count = 0;
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(VIDEOS_DIR "\\*.wmv", &fd);
+    if (h != INVALID_HANDLE_VALUE)
+    {
+        do
+        {
+            if (count < max && !(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+            {
+                _snprintf(values[count], 128, "%s", fd.cFileName);
+                values[count][127] = '\0';
+                _snprintf(labels[count], 160, "%s", fd.cFileName);
+                labels[count][159] = '\0';
+                ++count;
+            }
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+    HANDLE themes = FindFirstFileA("game:\\Themes\\*", &fd);
+    if (themes != INVALID_HANDLE_VALUE)
+    {
+        do
+        {
+            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || fd.cFileName[0] == '.')
+                continue;
+            char theme[MAX_PATH], pattern[MAX_PATH + 40];
+            _snprintf(theme, sizeof(theme), "%s", fd.cFileName);
+            theme[sizeof(theme) - 1] = '\0';
+            _snprintf(pattern, sizeof(pattern), "game:\\Themes\\%s\\Videos\\*.wmv", theme);
+            pattern[sizeof(pattern) - 1] = '\0';
+            WIN32_FIND_DATAA vd;
+            HANDLE v = FindFirstFileA(pattern, &vd);
+            if (v == INVALID_HANDLE_VALUE)
+                continue;
+            do
+            {
+                if (count < max && !(vd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+                {
+                    _snprintf(values[count], 128, "%s/%s", theme, vd.cFileName);
+                    values[count][127] = '\0';
+                    _snprintf(labels[count], 160, "%s (%s)", vd.cFileName, theme);
+                    labels[count][159] = '\0';
+                    ++count;
+                }
+            } while (FindNextFileA(v, &vd));
+            FindClose(v);
+        } while (FindNextFileA(themes, &fd));
+        FindClose(themes);
+    }
+    return count;
+}
+
+// Video in the startup animation's list: which video - one already here,
+// or one found on a drive and copied into game:\Videos. True with it saved.
+static bool PickStartupVideo()
+{
+    static char values[STARTUP_VIDEOS_MAX][128];
+    static char names[STARTUP_VIDEOS_MAX][160];
+    const char *labels[STARTUP_VIDEOS_MAX + 1], *notes[STARTUP_VIDEOS_MAX + 1];
+    int icons[STARTUP_VIDEOS_MAX + 1];
+    const int count = ListStartupVideos(values, names, STARTUP_VIDEOS_MAX);
+    char now[128];
+    StartupVideoSetting(now, sizeof(now));
+    int focus = count;
+    for (int i = 0; i < count; ++i)
+    {
+        labels[i] = names[i];
+        notes[i] = NULL;
+        icons[i] = _stricmp(values[i], now) == 0 ? UI_ICON_CHECK : UI_ICON_FILE;
+        if (icons[i] == UI_ICON_CHECK)
+            focus = i;
+    }
+    labels[count] = Tr(STR_STARTUP_VIDEO_FIND);
+    notes[count] = Tr(STR_STARTUP_VIDEO_FIND_NOTE);
+    icons[count] = UI_ICON_FOLDER;
+    const int picked = ShowAlertListUI(Tr(STR_STARTUP_VIDEO_HEADING), Tr(STR_STARTUP_VIDEO_HELP), labels, notes,
+                                       count + 1, focus, icons);
+    if (picked < 0)
+        return false;
+
+    char value[128];
+    if (picked < count)
+    {
+        _snprintf(value, sizeof(value), "%s", values[picked]);
+        value[sizeof(value) - 1] = '\0';
+    }
+    else
+    {
+        static char lastFolder[MAX_TEXT_LENGTH] = "";
+        char path[MAX_TEXT_LENGTH];
+        const bool found = PickFileFromDrives(Tr(STR_STARTUP_VIDEO_PICK), Tr(STR_STARTUP_VIDEO_NONE_HERE),
+                                              IsVideoFileName, lastFolder, path, sizeof(path));
+        ResyncUiInput();
+        if (!found)
+            return false;
+        if (!CopyInByName(path, VIDEOS_DIR, value, sizeof(value)))
+        {
+            ShowShellToast(Tr(STR_STARTUP_VIDEO_NOT_COPIED), Tr(STR_STARTUP_VIDEO_NOT_COPIED_HELP), UI_TOAST_ERROR);
+            return false;
+        }
+    }
+    if (!SetSettingsValue(STARTUP_VIDEO_KEY, value))
+    {
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+        return false;
+    }
+    dprintf("Startup video set to %s\n", value);
+    return true;
+}
+
+// A on the startup animation's row: the styles, with a tick on the one set.
+// Video asks which video, each time it's picked.
 static void PickStartupStyle()
 {
     const int now = StartupStyleSetting();
@@ -15076,14 +15223,45 @@ static void PickStartupStyle()
     }
     const int picked = ShowAlertListUI(Tr(STR_STARTUP_ANIMATION), Tr(STR_STARTUP_ANIMATION_HELP), labels, NULL,
                                        UI_STARTUP_STYLE_COUNT, now, icons);
-    if (picked >= 0 && picked != now)
+    if (picked == UI_STARTUP_VIDEO)
+    {
+        if (PickStartupVideo() && now != UI_STARTUP_VIDEO)
+            SetStartupStyle(picked);
+    }
+    else if (picked >= 0 && picked != now)
         SetStartupStyle(picked);
 }
 
-// Left and right on its row: the next one.
+static void SetStartupPlaysAlways(bool always)
+{
+    if (!SetSettingsValue(STARTUP_PLAYS_KEY, always ? "always" : "power-on"))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+}
+
+// A on Plays: every time, or only at power-on.
+static void PickStartupPlays()
+{
+    const bool always = StartupPlaysAlways();
+    const char *labels[2] = { Tr(STR_STARTUP_PLAYS_ALWAYS), Tr(STR_STARTUP_PLAYS_POWER_ON) };
+    int icons[2] = { always ? UI_ICON_CHECK : UI_ICON_NONE, always ? UI_ICON_NONE : UI_ICON_CHECK };
+    const int picked = ShowAlertListUI(Tr(STR_STARTUP_PLAYS), Tr(STR_STARTUP_PLAYS_HELP), labels, NULL, 2,
+                                       always ? 0 : 1, icons);
+    if (picked >= 0 && (picked == 0) != always)
+        SetStartupPlaysAlways(picked == 0);
+}
+
+// Left and right on its row: the next one - past Video until a video's
+// been picked, which needs A.
 static void StepStartupStyle(int step)
 {
-    const int style = StartupStyleSetting() + step;
+    int style = StartupStyleSetting() + step;
+    if (style == UI_STARTUP_VIDEO)
+    {
+        char video[128];
+        StartupVideoSetting(video, sizeof(video));
+        if (video[0] == '\0')
+            style += step;
+    }
     if (style >= 0 && style < UI_STARTUP_STYLE_COUNT)
         SetStartupStyle(style);
 }
@@ -15945,6 +16123,17 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
             SettingsControlView &c = page.rows[page.count - 1].controls[0];
             c.valueIndex = style;
             c.valueCount = UI_STARTUP_STYLE_COUNT;
+            if (style != UI_STARTUP_OFF)
+            {
+                const bool always = StartupPlaysAlways();
+                AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_STARTUP_PLAYS));
+                AddSettingsControl(page, SETTINGS_CONTROL_VALUE,
+                                   Tr(always ? STR_STARTUP_PLAYS_ALWAYS : STR_STARTUP_PLAYS_POWER_ON),
+                                   SETTINGS_ROW_STARTUP_PLAYS, Tr(STR_STARTUP_PLAYS_HELP));
+                SettingsControlView &p = page.rows[page.count - 1].controls[0];
+                p.valueIndex = always ? 0 : 1;
+                p.valueCount = 2;
+            }
         }
 
         AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_GAME_PAGE_SIDEBAR));
@@ -16646,6 +16835,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     case SETTINGS_ROW_ADD_FOLDER:   AddLibraryFolder(lib, gamesPath, outcome); break;
     case SETTINGS_ROW_SOUNDS:       ToggleUiSounds(); break;
     case SETTINGS_ROW_STARTUP_ANIMATION: PickStartupStyle(); break;
+    case SETTINGS_ROW_STARTUP_PLAYS: PickStartupPlays(); break;
     case SETTINGS_ROW_GAME_PAGE_SIDEBAR: ToggleGamePageSidebar(); break;
     case SETTINGS_ROW_HOME_B:       StepHomeBOpens(1); break;
     case SETTINGS_ROW_CASE_BANNER:  ToggleCaseBanner(); break;
@@ -32087,6 +32277,8 @@ int main()
                 XexCheckExecutablePrivilege(0) ? "yes" : "NO", haveDashLaunch ? "loaded" : "not loaded");
     }
     StartupStep("mount check + log header");
+    // Before the clock sync, which can move the clock this works from.
+    const bool justTurnedOn = ConsoleJustTurnedOn();
 
     const bool firstStart = WriteNewUserDefaults();
     g_coversHeld = SetupHoldsCovers(firstStart);
@@ -32290,7 +32482,12 @@ int main()
         }
     }
 
-    UiSetStartupAnimation(StartupStyleSetting());
+    UiSetStartupAnimation(justTurnedOn || StartupPlaysAlways() ? StartupStyleSetting() : UI_STARTUP_OFF);
+    {
+        char video[128];
+        StartupVideoSetting(video, sizeof(video));
+        UiSetStartupVideo(video);
+    }
     static StartupLoad load;
     load.lib = &lib;
     load.fresh = fresh.games != NULL ? &fresh : NULL;
@@ -34223,6 +34420,14 @@ int main()
                          settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_STARTUP_ANIMATION)
                 {
                     StepStartupStyle(right ? 1 : -1);
+                    shell.stale = true;
+                }
+                else if (onValue &&
+                         settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_STARTUP_PLAYS)
+                {
+                    const bool always = StartupPlaysAlways();
+                    if (always == right) // right moves to Only at power-on, left back to Every time
+                        SetStartupPlaysAlways(!always);
                     shell.stale = true;
                 }
                 else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_TEXT_SIZE)

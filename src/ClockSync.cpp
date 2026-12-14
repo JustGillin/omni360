@@ -8,6 +8,7 @@ DESCRIPTION : Sets the console's clock from pool.ntp.org - see ClockSync.h.
 #include "dns.h"
 #include "OutputConsole.h"
 #include <xtl.h>
+#include <stdio.h>
 #include <string.h>
 
 // Not in any XDK header, but xboxkrnl.lib exports it, as it does
@@ -30,6 +31,54 @@ extern "C" LONG NtSetSystemTime(PLARGE_INTEGER newTime, PLARGE_INTEGER oldTime);
 // Closer than this and the clock is left alone - the answer has spent a
 // network round trip getting here, so it isn't more right than that.
 #define CLOCK_SYNC_SLACK_SECONDS 2
+
+#define POWER_ON_FILE "game:\\PowerOn.txt"
+// The same session if the power-on times are this close: the clock and the
+// tick count drift apart a little over a long session.
+#define POWER_ON_SLACK_SECONDS 30
+
+static bool g_powerOnChecked = false, g_justTurnedOn = true;
+
+// When the console was turned on, in seconds since 1601, by the clock now.
+static long long PowerOnSeconds()
+{
+    FILETIME now;
+    GetSystemTimeAsFileTime(&now);
+    const unsigned long long ticks = ((unsigned long long)now.dwHighDateTime << 32) | now.dwLowDateTime;
+    return (long long)(ticks / 10000000ULL) - (long long)(GetTickCount() / 1000);
+}
+
+static void SavePowerOn()
+{
+    FILE *f = fopen(POWER_ON_FILE, "w");
+    if (f == NULL)
+        return;
+    fprintf(f, "%lld\n", PowerOnSeconds());
+    fclose(f);
+}
+
+bool ConsoleJustTurnedOn()
+{
+    if (g_powerOnChecked)
+        return g_justTurnedOn;
+    g_powerOnChecked = true;
+    long long saved = 0;
+    FILE *f = fopen(POWER_ON_FILE, "r");
+    if (f != NULL)
+    {
+        if (fscanf(f, "%lld", &saved) != 1)
+            saved = 0;
+        fclose(f);
+    }
+    const long long now = PowerOnSeconds();
+    const long long apart = now > saved ? now - saved : saved - now;
+    g_justTurnedOn = saved == 0 || apart > POWER_ON_SLACK_SECONDS;
+    dprintf("[startup] %s (on for %lu s; power-on times %lld s apart)\n",
+            g_justTurnedOn ? "the console was just turned on" : "back in the same session", GetTickCount() / 1000,
+            saved == 0 ? -1LL : apart);
+    SavePowerOn();
+    return g_justTurnedOn;
+}
 
 static unsigned long ReadBigEndian32(const unsigned char *p)
 {
@@ -169,6 +218,8 @@ ClockSyncResult SyncClock(long long *offsetSeconds)
     }
 
     dprintf("[clock] set from %s - it was off by %lld s\n", NTP_SERVER, offset);
+    if (g_powerOnChecked)
+        SavePowerOn(); // by the right clock, for the next start to match
     return CLOCK_SYNC_SET;
 }
 
