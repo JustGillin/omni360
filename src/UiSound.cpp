@@ -41,12 +41,20 @@ struct SoundDef
     int tapCount;
 };
 
+// Each sound plays on a few voices in turn (issue #96). XAudio2 stops a
+// voice on its next pass, not at once, so stopping, flushing and starting
+// one voice again could leave the tick still playing and queue the new one
+// behind it: two or three ticks at once while scrolling. The voice a sound
+// goes to next was stopped a few plays ago, so it's quiet and empty.
+#define VOICES_PER_SOUND 3
+
 struct Clip
 {
     short *pcm;
     UINT32 bytes;
-    IXAudio2SourceVoice *voice;
-    WAVEFORMATEX format; // the voice's: the synthesised 48 kHz mono, or a file's
+    IXAudio2SourceVoice *voices[VOICES_PER_SOUND];
+    int last;            // the voice it last played on
+    WAVEFORMATEX format; // the voices': the synthesised 48 kHz mono, or a file's
 };
 
 static IXAudio2 *g_audio = NULL;
@@ -254,22 +262,42 @@ static short *ReadWav(const char *path, WAVEFORMATEX *format, UINT32 *outBytes)
     return pcm;
 }
 
-// A clip's voice for its format: made again when the format changes.
-static void VoiceFor(Clip &clip, const WAVEFORMATEX &format)
+// A clip's voices for its format: made again when the format changes.
+static void VoicesFor(Clip &clip, const WAVEFORMATEX &format)
 {
-    if (clip.voice != NULL && memcmp(&clip.format, &format, sizeof(format)) == 0)
+    if (clip.voices[0] != NULL && memcmp(&clip.format, &format, sizeof(format)) == 0)
         return;
-    if (clip.voice != NULL)
+    for (int v = 0; v < VOICES_PER_SOUND; ++v)
     {
-        clip.voice->DestroyVoice();
-        clip.voice = NULL;
+        if (clip.voices[v] != NULL)
+        {
+            clip.voices[v]->DestroyVoice();
+            clip.voices[v] = NULL;
+        }
     }
     clip.format = format;
-    if (FAILED(g_audio->CreateSourceVoice(&clip.voice, &clip.format)))
+    clip.last = 0;
+    for (int v = 0; v < VOICES_PER_SOUND; ++v)
     {
-        dprintf("[sound] couldn't set up a voice for %lu Hz, %d channels\n", (unsigned long)format.nSamplesPerSec,
-                (int)format.nChannels);
-        clip.voice = NULL;
+        if (FAILED(g_audio->CreateSourceVoice(&clip.voices[v], &clip.format)))
+        {
+            dprintf("[sound] couldn't set up a voice for %lu Hz, %d channels\n",
+                    (unsigned long)format.nSamplesPerSec, (int)format.nChannels);
+            clip.voices[v] = NULL;
+        }
+    }
+}
+
+// Stops a clip's voices and drops what they had queued.
+static void StopClip(Clip &clip)
+{
+    for (int v = 0; v < VOICES_PER_SOUND; ++v)
+    {
+        if (clip.voices[v] != NULL)
+        {
+            clip.voices[v]->Stop(0);
+            clip.voices[v]->FlushSourceBuffers();
+        }
     }
 }
 
@@ -281,11 +309,7 @@ static void MakeSoundSet()
                                                         "open.wav",  "toast.wav",  "error.wav", "startup.wav" };
     for (int s = 0; s < UI_SOUND_COUNT; ++s)
     {
-        if (g_clips[s].voice != NULL)
-        {
-            g_clips[s].voice->Stop(0);
-            g_clips[s].voice->FlushSourceBuffers();
-        }
+        StopClip(g_clips[s]);
         free(g_clips[s].pcm);
         g_clips[s].pcm = NULL;
         WAVEFORMATEX format;
@@ -302,7 +326,7 @@ static void MakeSoundSet()
         if (g_clips[s].pcm == NULL && s < UI_SOUND_BUILT_IN_COUNT)
             g_clips[s].pcm = Synthesise(kSets[g_set][s], &g_clips[s].bytes);
         if (g_clips[s].pcm != NULL)
-            VoiceFor(g_clips[s], format);
+            VoicesFor(g_clips[s], format);
     }
 }
 
@@ -347,7 +371,7 @@ bool StartUiSounds()
     }
 
     g_master->SetVolume(g_volume);
-    memset(g_clips, 0, sizeof(g_clips)); // MakeSoundSet makes each one's voice
+    memset(g_clips, 0, sizeof(g_clips)); // MakeSoundSet makes each one's voices
     g_started = true;
     MakeSoundSet();
     dprintf("[sound] interface sounds ready\n");
@@ -365,19 +389,28 @@ void PlayUiSound(UiSound sound)
     if (g_clips[sound].pcm == NULL && sound == UI_SOUND_ERROR)
         sound = UI_SOUND_TOAST;
     Clip &clip = g_clips[sound];
-    if (clip.voice == NULL || clip.pcm == NULL)
+    if (clip.pcm == NULL)
         return;
 
-    clip.voice->Stop(0);
-    clip.voice->FlushSourceBuffers();
+    // The one before it cut off, as ever - and the next voice, stopped two
+    // plays ago, cleared of anything still queued and started afresh.
+    IXAudio2SourceVoice *before = clip.voices[clip.last];
+    clip.last = (clip.last + 1) % VOICES_PER_SOUND;
+    IXAudio2SourceVoice *voice = clip.voices[clip.last];
+    if (before != NULL && before != voice)
+        before->Stop(0);
+    if (voice == NULL)
+        return;
+    voice->Stop(0);
+    voice->FlushSourceBuffers();
 
     XAUDIO2_BUFFER buffer;
     memset(&buffer, 0, sizeof(buffer));
     buffer.AudioBytes = clip.bytes;
     buffer.pAudioData = (const BYTE *)clip.pcm;
     buffer.Flags = XAUDIO2_END_OF_STREAM;
-    if (SUCCEEDED(clip.voice->SubmitSourceBuffer(&buffer)))
-        clip.voice->Start(0);
+    if (SUCCEEDED(voice->SubmitSourceBuffer(&buffer)))
+        voice->Start(0);
 }
 
 void SetUiSoundsOn(bool on)
