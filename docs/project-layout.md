@@ -72,6 +72,8 @@ Two pieces of chrome live here and are worth knowing apart. The **sidebar** is t
 
 Every icon in the UI - the nav row's, the sidebar's, list rows', Home's tiles - is a font: Phosphor (`Media/Fonts/Phosphor.ttf`, and `Phosphor-Light`, `-Bold` and `-Fill.ttf` for the Icons setting; MIT; its notice is appended to `Media/Fonts/OFL.txt`, which travels in the XEX). It's compiled in with the other fonts by `tools/make_font_data.py` and drawn by `UiText`. `GameListUI.cpp`'s `kNavIconGlyph` says which icon each of the UI's own stands for; `src/PhosphorIcons.h` lists all of them, with their groups and search words, for the tile icon picker. It is made by `tools/make_phosphor_icons.py` from `tools/data/phosphor/icons.tsv`; the script's notes say how to move to a newer Phosphor.
 
+The logo comes from `Media/Omni360-logo.svg`. `tools/make_wordmark.py` reads it into `Wordmark.h`: the mark's geometry (the ring, the arc in its gap and the dot, which the startup screen draws itself so it can build them up), "MNI" and "360" baked to images, and the logo in quadrant blocks for the terminal startup screen. `TerminalFont.h` is that screen's font, Space Mono (`Media/Fonts/SpaceMono-*.ttf`, OFL) baked to one image by `tools/make_terminal_font.py`. Re-run the scripts and commit the regenerated headers after changing the SVG or the font.
+
 `settings.h` holds the version string and `MAX_TEXT_LENGTH`.
 
 ## Embedded Libraries And Vendor Code

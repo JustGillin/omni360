@@ -124,7 +124,7 @@ extern "C" NTSTATUS XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
 #define LANGUAGE_KEY "language: "           // a code from Strings.h ("fr"); absent follows the console's language
 #define CLOCK_KEY "clock: "                 // "12" or "24"; absent follows the language (its @clock)
 #define CLOCK_SYNC_KEY "set-clock: "        // "yes" sets the clock from pool.ntp.org at start
-#define STARTUP_ANIMATION_KEY "startup-animation: " // "off": a plain screen while starting (issue #55)
+#define STARTUP_ANIMATION_KEY "startup-animation: " // "yes" the logo, "terminal", "off" a plain screen (issue #55)
 #define GAME_PAGE_SIDEBAR_KEY "game-page-sidebar: " // "off": game pages from Games take the whole screen (#76)
 #define HOME_B_KEY "home-b-opens: "        // exit (default), system (B and Back swap) or off: what B does on Home (#59)
 #define FTP_KEY "ftp: "                     // "yes" runs the FTP server while Omni360 is open
@@ -3541,14 +3541,23 @@ static bool ClockSyncAtStart()
     return _stricmp(value, "yes") == 0;
 }
 
-// Whether the Omni360 mark plays while it starts, as the console comes back
-// from every game. On unless turned off.
-static bool StartupAnimationOn()
+// What plays while it starts, as the console comes back from every game
+// (UiStartupStyle): the logo unless set to the terminal or off. "yes" is the
+// logo, as it was when this was on or off.
+static const char *const kStartupStyleKeys[UI_STARTUP_STYLE_COUNT] = { "yes", "terminal", "off" };
+
+static int StartupStyleSetting()
 {
     char value[16];
     GetSettingsPath(STARTUP_ANIMATION_KEY, "yes", value, sizeof(value));
-    return _stricmp(value, "off") != 0;
+    for (int i = 0; i < UI_STARTUP_STYLE_COUNT; ++i)
+        if (_stricmp(value, kStartupStyleKeys[i]) == 0)
+            return i;
+    return UI_STARTUP_LOGO;
 }
+
+static const StringId kStartupStyleNames[UI_STARTUP_STYLE_COUNT] = { STR_STARTUP_STYLE_LOGO, STR_STARTUP_STYLE_TERMINAL,
+                                                                     STR_STARTUP_STYLE_OFF };
 
 // Whether Games' sidebar stays beside a game's page. On unless turned off.
 // Asked several times a frame (SidebarShown), so read once and kept - only
@@ -6856,7 +6865,7 @@ enum SettingsRow
     SETTINGS_ROW_AUTOSCAN,     // whether the library is read again at start, on or off
     SETTINGS_ROW_GUIDE_HOME,   // Omni360 Home in the Xbox Guide, on or off
     SETTINGS_ROW_SOUNDS,       // the interface's sounds, on or off
-    SETTINGS_ROW_STARTUP_ANIMATION, // the mark while starting, on or off (issue #55)
+    SETTINGS_ROW_STARTUP_ANIMATION, // the logo, the terminal or nothing while starting: A picks, left and right step (issue #55)
     SETTINGS_ROW_GAME_PAGE_SIDEBAR, // Games' sidebar beside a game's page, on or off (issue #76)
     SETTINGS_ROW_HOME_B,        // what B opens on Home: left and right (issue #59)
     SETTINGS_ROW_CASE_BANNER,  // the banner across 3D cases, on or off
@@ -15047,12 +15056,36 @@ static void ToggleFtp()
 
 static void SetClockNow();
 
-// At start, on or off - and on sets it now too, as there's no Set now beside
-// it any more.
-static void ToggleStartupAnimation()
+static void SetStartupStyle(int style)
 {
-    if (!SetSettingsValue(STARTUP_ANIMATION_KEY, StartupAnimationOn() ? "off" : "yes"))
+    if (!SetSettingsValue(STARTUP_ANIMATION_KEY, kStartupStyleKeys[style]))
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+    dprintf("Startup animation set to %s\n", kStartupStyleKeys[style]);
+}
+
+// A on the startup animation's row: the three, with a tick on the one set.
+static void PickStartupStyle()
+{
+    const int now = StartupStyleSetting();
+    const char *labels[UI_STARTUP_STYLE_COUNT];
+    int icons[UI_STARTUP_STYLE_COUNT];
+    for (int i = 0; i < UI_STARTUP_STYLE_COUNT; ++i)
+    {
+        labels[i] = Tr(kStartupStyleNames[i]);
+        icons[i] = i == now ? UI_ICON_CHECK : UI_ICON_NONE;
+    }
+    const int picked = ShowAlertListUI(Tr(STR_STARTUP_ANIMATION), Tr(STR_STARTUP_ANIMATION_HELP), labels, NULL,
+                                       UI_STARTUP_STYLE_COUNT, now, icons);
+    if (picked >= 0 && picked != now)
+        SetStartupStyle(picked);
+}
+
+// Left and right on its row: the next one.
+static void StepStartupStyle(int step)
+{
+    const int style = StartupStyleSetting() + step;
+    if (style >= 0 && style < UI_STARTUP_STYLE_COUNT)
+        SetStartupStyle(style);
 }
 
 static void ToggleGamePageSidebar()
@@ -15904,10 +15937,15 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
                            Tr(STR_A_SOFT_TICK_AS_YOU));
         page.rows[page.count - 1].controls[0].on = UiSoundsSetting();
 
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_STARTUP_ANIMATION));
-        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_STARTUP_ANIMATION,
-                           Tr(STR_STARTUP_ANIMATION_HELP));
-        page.rows[page.count - 1].controls[0].on = StartupAnimationOn();
+        {
+            const int style = StartupStyleSetting();
+            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_STARTUP_ANIMATION));
+            AddSettingsControl(page, SETTINGS_CONTROL_VALUE, Tr(kStartupStyleNames[style]),
+                               SETTINGS_ROW_STARTUP_ANIMATION, Tr(STR_STARTUP_ANIMATION_HELP));
+            SettingsControlView &c = page.rows[page.count - 1].controls[0];
+            c.valueIndex = style;
+            c.valueCount = UI_STARTUP_STYLE_COUNT;
+        }
 
         AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_GAME_PAGE_SIDEBAR));
         AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_GAME_PAGE_SIDEBAR,
@@ -16607,7 +16645,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     case SETTINGS_ROW_LIBRARY_FOLDER: FolderRowMenu(arg, lib, gamesPath, outcome); break;
     case SETTINGS_ROW_ADD_FOLDER:   AddLibraryFolder(lib, gamesPath, outcome); break;
     case SETTINGS_ROW_SOUNDS:       ToggleUiSounds(); break;
-    case SETTINGS_ROW_STARTUP_ANIMATION: ToggleStartupAnimation(); break;
+    case SETTINGS_ROW_STARTUP_ANIMATION: PickStartupStyle(); break;
     case SETTINGS_ROW_GAME_PAGE_SIDEBAR: ToggleGamePageSidebar(); break;
     case SETTINGS_ROW_HOME_B:       StepHomeBOpens(1); break;
     case SETTINGS_ROW_CASE_BANNER:  ToggleCaseBanner(); break;
@@ -16769,6 +16807,7 @@ static void CleanUpInterruptedInstall()
     RenderStatusFrame(Tr(STR_CLEANING_UP), Tr(STR_REMOVING_A_GAME_INSTALL_THAT), name);
     GodRemovePackage(root, titleId, mediaId);
     ClearInstallMarker();
+    StartupLog(STARTUP_LOG_OK, "Removed an unfinished install of %s", name);
 }
 
 // The name the dashboard will show for a disc about to be installed. The
@@ -29003,15 +29042,21 @@ static DWORD WINAPI StartupLoadEntry(LPVOID param)
     if (cached)
     {
         BuildStoreRows();
+        StartupLog(STARTUP_LOG_OK, "Store: %d rows", StoreRowCount());
         InterlockedExchange(&load.ready, 1);
     }
     const double rows = ImageTimerMs();
     if (!load.keepCache)
+    {
         ReadLibrary(lib, load.folders);
+        StartupLog(STARTUP_LOG_OK, "Scanned %d folder%s: %d games", load.folders.count,
+                   load.folders.count == 1 ? "" : "s", lib.count);
+    }
     const double read = ImageTimerMs();
     if (!cached)
     {
         BuildStoreRows();
+        StartupLog(STARTUP_LOG_OK, "Store: %d rows", StoreRowCount());
         InterlockedExchange(&load.ready, 1);
     }
     else if (load.fresh != NULL)
@@ -31943,9 +31988,35 @@ static void MigrateRecentHomeView()
     dprintf("Home's recent row moved to the Recent carousel preset%s\n", ok ? "" : " - NOT all saved");
 }
 
+// The terminal startup screen's network line: the console's address, or
+// why there isn't one yet.
+static void StartupLogNetwork()
+{
+    XNADDR xna;
+    memset(&xna, 0, sizeof(xna));
+    const DWORD flags = XNetGetTitleXnAddr(&xna);
+    char address[32] = "";
+    if (flags != XNET_GET_XNADDR_PENDING && !(flags & XNET_GET_XNADDR_NONE) && xna.ina.s_addr != 0)
+        XNetInAddrToString(xna.ina, address, sizeof(address));
+    if (address[0] != '\0')
+        StartupLog(STARTUP_LOG_OK, "Network: %s", address);
+    else if (flags == XNET_GET_XNADDR_PENDING)
+        StartupLog(STARTUP_LOG_OK, "Network: up, waiting for an address");
+    else
+        StartupLog(STARTUP_LOG_FAIL, "Network: not connected");
+}
+
+// A worker's line on the terminal startup screen, as it started or didn't.
+static bool StartupLogWorker(bool started, const char *name)
+{
+    StartupLog(started ? STARTUP_LOG_OK : STARTUP_LOG_FAIL, started ? "Started %s" : "%s didn't start", name);
+    return started;
+}
+
 int main()
 {
     g_startupStart = g_startupLast = ImageTimerMs();
+    StartupLog(STARTUP_LOG_TEXT, "Omni360 " CURRENT_VERSION);
 
     // The last run's log kept, one back: after a crash the app starts again,
     // and its log is what says what happened.
@@ -31960,7 +32031,12 @@ int main()
     StartupStep("console");
 
     if (!CheckGameMounted())
+    {
         dprintf("Warning: Some paths may not be mounted\n");
+        StartupLog(STARTUP_LOG_FAIL, "Some drives aren't mounted");
+    }
+    else
+        StartupLog(STARTUP_LOG_OK, "Mounted drives");
 
     // X-Store, which this began as a fork of, is credited in the README's
     // Credits section - the modified-version notice AGPL-3.0 asks for.
@@ -31984,17 +32060,26 @@ int main()
     // sees it - the first thing to read when a download won't connect.
     StartNetwork();
     LogNetworkStatus();
+    StartupLogNetwork();
     if (ClockSyncAtStart())
+    {
         StartClockSync();
+        StartupLog(STARTUP_LOG_OK, "Setting the clock from the internet");
+    }
     if (FtpSetting())
+    {
         StartFtpFromSettings();
+        StartupLog(FtpServerRunning() ? STARTUP_LOG_OK : STARTUP_LOG_FAIL,
+                   FtpServerRunning() ? "Started the FTP server" : "The FTP server didn't start");
+    }
     StartupStep("network");
     // Before the library is read: renamed games are sorted by the new name.
     LoadGameMarks();
     LoadWishlist();
+    StartupLog(STARTUP_LOG_OK, "Read favourites, renames and the wishlist");
     SetDiscReadSpeed(DiscSpeedSetting());
     SetEjectAfterInstall(EjectAfterInstallSetting());
-    if (StartUiSounds())
+    if (StartupLogWorker(StartUiSounds(), "interface sounds"))
         SetUiSoundsOn(UiSoundsSetting());
         UiSetCaseBanner(CaseBannerSetting());
     StartupStep("disc speed + sounds");
@@ -32008,6 +32093,7 @@ int main()
         UiRefreshFaceForLanguage();
         SetStoreLocale(XboxLocaleForLanguage());
         SetClockStyle(ClockSetting());
+        StartupLog(STARTUP_LOG_OK, "Language: %s", LanguageCode(CurrentLanguage())); // the terminal's font is ASCII
     }
     StartupStep("language");
 
@@ -32034,6 +32120,7 @@ int main()
         return EXIT_FAILURE;
     }
     PlayUiSound(UI_SOUND_STARTUP); // a theme's startup.wav; quiet without one
+    StartupLog(STARTUP_LOG_OK, "Started the interface");
 
     StartupStep("UI init");
 
@@ -32050,6 +32137,8 @@ int main()
     // back before anything else checks for room. (It was never listed: the
     // header is written last, and without one the library doesn't see it.)
     CleanUpInterruptedInstall();
+    StartupLog(STARTUP_LOG_OK, "Games folder: %s", gamesPath);
+    StartupLog(STARTUP_LOG_OK, "Add-ons folder: %s", g_contentBase);
     StartupStep("paths + interrupted-install cleanup");
 
     ClearAvatarEditorReturn();
@@ -32082,17 +32171,17 @@ int main()
     // wrong no way to fix it from the console - the game list now says it is
     // empty, names the folder it searched, and offers Settings.
     // Before the first scan, which asks it for the library's box art.
-    if (!StartCoverArt())
+    if (!StartupLogWorker(StartCoverArt(), "box art"))
         dprintf("ERROR: the cover worker didn't start - tiles keep their icons\n");
 
     // Waits until the Store is first opened to fetch anything.
-    if (!StartStoreArt())
+    if (!StartupLogWorker(StartStoreArt(), "Store art"))
         dprintf("ERROR: the Store's art worker didn't start - its tiles stay plain\n");
     StartDriveWatch();
 
     // xbox.com's wallpapers: nothing fetched until the picker opens, but
     // Home's own, if it has one, is read now.
-    if (!StartWallpapers())
+    if (!StartupLogWorker(StartWallpapers(), "wallpapers"))
         dprintf("ERROR: the wallpaper worker didn't start - Home shows the theme's instead\n");
     else if (HomeBackgroundSetting() == UI_HOME_BG_CUSTOM)
         RequestHomeWallpaper();
@@ -32102,17 +32191,17 @@ int main()
     StartPcHelperListener();
 
     // The file manager's copies, moves and deletes, one at a time.
-    if (!StartFileJobs())
+    if (!StartupLogWorker(StartFileJobs(), "file manager"))
         dprintf("ERROR: the file jobs worker didn't start - the file manager can't copy\n");
 
     // Reads what's in the drive straight away, for the library's first tile.
-    if (!StartDiscWorker(gamesPath))
+    if (!StartupLogWorker(StartDiscWorker(gamesPath), "disc drive"))
         dprintf("ERROR: the disc worker didn't start - discs can't be installed\n");
 
     // An install interrupted last time keeps its pieces: choosing that game
     // again carries on from them.
     SetGameInstallAsFolder(InstallAsFolderSetting());
-    if (!StartGameInstaller(gamesPath))
+    if (!StartupLogWorker(StartGameInstaller(gamesPath), "game installer"))
         dprintf("ERROR: the game installer didn't start - games can't be installed\n");
     StartupStep("art, disc and installer workers");
 
@@ -32145,6 +32234,7 @@ int main()
             // Started from as it is; Settings' Scan now reads the drive.
             lib.count = cached;
             keepCache = true;
+            StartupLog(STARTUP_LOG_OK, "Library: %d games, kept from last time", cached);
             dprintf("[library cache] %d games, read in %.1f ms - AutoScan is off, not reading the drive\n", cached,
                     ImageTimerMs() - start);
         }
@@ -32160,11 +32250,12 @@ int main()
             {
                 lib.count = cached;
                 dprintf("[library cache] %d games, read in %.1f ms\n", cached, ImageTimerMs() - start);
+                StartupLog(STARTUP_LOG_OK, "Library: %d games, kept from last time", cached);
             }
         }
     }
 
-    UiSetStartupAnimation(StartupAnimationOn());
+    UiSetStartupAnimation(StartupStyleSetting());
     static StartupLoad load;
     load.lib = &lib;
     load.fresh = fresh.games != NULL ? &fresh : NULL;
@@ -32206,7 +32297,10 @@ int main()
             // One request to GitHub, on its own thread; the Settings page
             // says how it went, and a newer version gets a popup.
             if (UpdateChecksOn())
+            {
                 StartUpdateCheck();
+                StartupLog(STARTUP_LOG_OK, "Checking for a newer Omni360");
+            }
             // The trainer pack's list, if the one kept is a day old.
             StartTrainerPackRefresh();
         }
@@ -32217,6 +32311,7 @@ int main()
             // that file's notice line, so it comes up alongside it.
             StartServiceCheck();
             StartFeatured();
+            StartupLog(STARTUP_LOG_OK, "Checking archive.org and the featured games");
         }
         else if (step == 2)
             RefreshFeatured();
@@ -32224,7 +32319,7 @@ int main()
         {
             // Not fatal if it fails: everything but downloading still works,
             // and choosing a download then says why it can't.
-            downloadsStarted = StartDownloadQueue(g_contentBase);
+            downloadsStarted = StartupLogWorker(StartDownloadQueue(g_contentBase), "downloads");
 
             // Whatever was still downloading when the app last closed goes
             // back in the queue and carries on by itself - that is the point
@@ -32252,7 +32347,7 @@ int main()
         {
             // Likewise: without it, a search says archive.org can't be
             // reached.
-            searchStarted = StartSearchWorker();
+            searchStarted = StartupLogWorker(StartSearchWorker(), "search");
         }
         else if (load.ready)
         {
@@ -32260,6 +32355,7 @@ int main()
             // has nothing left to build.
             if (PrepareGameListIcons(lib.games, lib.count, 4))
             {
+                StartupLog(STARTUP_LOG_OK, "Icons: %d games", lib.count);
                 loaded = true;
                 StartupStep("loading (the dot bouncing)");
 
@@ -34086,6 +34182,12 @@ int main()
                 else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_HOME_B)
                 {
                     StepHomeBOpens(right ? 1 : -1);
+                    shell.stale = true;
+                }
+                else if (onValue &&
+                         settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_STARTUP_ANIMATION)
+                {
+                    StepStartupStyle(right ? 1 : -1);
                     shell.stale = true;
                 }
                 else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_TEXT_SIZE)

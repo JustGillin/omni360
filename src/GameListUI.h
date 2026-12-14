@@ -1558,10 +1558,30 @@ bool PrepareGameListIcons(const InstalledGame *games, int gameCount, int maxNew)
 // that follows, fading, until the app shows through.
 bool RenderStartupFrame(bool loaded);
 void FadeOutStartupScreen();
-// Off (issue #55): no dot and no mark - the background alone until loading
-// is done, then straight on, fading the background. Set before the first
-// RenderStartupFrame.
-void UiSetStartupAnimation(bool on);
+// What the startup screen shows, set before the first RenderStartupFrame:
+// the Omni360 logo (the dot bouncing, then the mark forming); a terminal
+// printing each startup step as it happens; or, Off (issue #55), the
+// background alone until loading is done, then straight on.
+enum UiStartupStyle
+{
+    UI_STARTUP_LOGO,
+    UI_STARTUP_TERMINAL,
+    UI_STARTUP_OFF,
+    UI_STARTUP_STYLE_COUNT
+};
+void UiSetStartupAnimation(int style);
+
+// A line for the terminal startup screen: one of startup's steps, done or
+// failed, or a plain line of text. From any thread, from main()'s first
+// line on - kept until the screen is drawn - and ignored once it has gone.
+// English, as a terminal's are; printf-style.
+enum StartupLogStatus
+{
+    STARTUP_LOG_TEXT,
+    STARTUP_LOG_OK,
+    STARTUP_LOG_FAIL
+};
+void StartupLog(int status, const char *format, ...);
 
 // A list of text rows with an optional second line each: Settings, and the
 // DLC pack and title update pickers.
