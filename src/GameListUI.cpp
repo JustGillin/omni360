@@ -6573,44 +6573,47 @@ void UiSetStartupAnimation(int style)
 // Terminal startup screen
 // ---------------------------------------------------------------------------
 //
-// The startup screen's other look (Settings, Startup animation: Terminal).
-// Omni360's real startup steps, printed as they happen - main() and the
-// loading thread call StartupLog at each - typed out on black in Space Mono
-// (TerminalFont.h), with how long after launch each came. It lasts as long
-// as loading does: once that's done and the last line is out, the logo is
-// printed in blocks (Wordmark.h's kLogoAscii), a prompt types "home", and the
-// screen fades into the app as the logo's does.
+// The startup screen's other look (Settings, Startup animation: Terminal),
+// in Space Mono (TerminalFont.h) on black. It plays out in beats, as a boot
+// sequence would: "$ boot" typed, a pause, the mark wiped in as shaded
+// ASCII (Wordmark.h's kLogoArt), a heading, a few commands typed, then
+// Omni360's real startup steps - main() and the loading thread call
+// StartupLog at each - shown a line at a time as "[ OK ]". Steps that come
+// in while the intro plays wait for it; the screen waits for steps that
+// haven't happened yet. Once loading is done and the last line is out,
+// "$ exec omni360 --home" is typed and the screen fades into the app as the
+// logo's does.
 //
 // The glyphs are one texture, drawn in one batch per colour.
 
 #define TERM_MAX_LINES   64
 #define TERM_LINE_CHARS  100
-#define TERM_TYPE_CPS    900.0f  // characters a second, typing; faster when lines are waiting
-#define TERM_LOGO_ROW_MS 45.0f   // between the logo's rows
-#define TERM_KEY_MS      75.0f   // between the prompt's keys
-#define TERM_HOLD_MS     450.0f  // after the last key, before the fade
+#define TERM_LINE_MS     110.0f  // between the steps' lines
+#define TERM_LINE_FAST_MS 55.0f  // when many are waiting
+#define TERM_EXEC_KEY_MS 38.0f
+#define TERM_HOLD_MS     700.0f  // after the last command, before the fade
 #define TERM_MAX_QUADS   4096
 
 #define TERM_COL_TEXT 0xFFCDCDCD
+#define TERM_COL_GREY 0xFFB8B8B8
 #define TERM_COL_DIM  0xFF6B6B6B
 #define TERM_COL_RED  0xFFE5534B
 #define TERM_COL_BACK 0xFF0A0A0A
 
-static const char kTermPrompt[] = "omni360:~$ ";
-static const char kTermCommand[] = "home";
+static const char kTermExec[] = "exec omni360 --home";
 
 struct TermLine
 {
     char text[TERM_LINE_CHARS];
     int status;
-    DWORD ms; // after the first line
 };
 
 // Written from any thread: a line is filled in, then counted, both under
-// the lock, so the screen only ever reads whole ones.
+// the lock, so the screen only ever reads whole ones. The version line goes
+// to the heading instead.
 static TermLine g_termLines[TERM_MAX_LINES];
 static int g_termCount = 0;
-static DWORD g_termBase = 0;
+static char g_termVersion[32] = "";
 struct TermLock
 {
     CRITICAL_SECTION cs;
@@ -6628,27 +6631,36 @@ void StartupLog(int status, const char *format, ...)
     text[sizeof(text) - 1] = '\0';
 
     EnterCriticalSection(&g_termLock.cs);
-    const DWORD now = GetTickCount();
-    if (g_termCount == 0)
-        g_termBase = now;
-    if (g_termCount < TERM_MAX_LINES)
+    if (status == STARTUP_LOG_TEXT && strncmp(text, "Omni360 ", 8) == 0)
+    {
+        strncpy(g_termVersion, text + 8, sizeof(g_termVersion) - 1);
+    }
+    else if (g_termCount < TERM_MAX_LINES)
     {
         TermLine &line = g_termLines[g_termCount];
         memcpy(line.text, text, sizeof(text));
         line.status = status;
-        line.ms = now - g_termBase;
         g_termCount++;
     }
     LeaveCriticalSection(&g_termLock.cs);
 }
 
 static D3DTexture *g_termFont = NULL;
-static float g_termTyped = 0.0f;  // characters typed so far, through every line
-static DWORD g_termTick = 0;      // the last frame's tick count
-static DWORD g_termDoneAt = 0;    // when loading was done and the last line out; 0 before
+static float g_termClock = 0.0f;   // ms the screen has played, paused while it fades
+static DWORD g_termTick = 0;       // the last frame's tick count
+static int g_termShown = 0;        // steps' lines out so far
+static float g_termLineAt = 0.0f;  // the clock when the last one came out
+static float g_termDoneAt = -1.0f; // the clock when loading was done and the last line out
 
 // One screen's glyphs, each with its colour's bucket, drawn a bucket at a time.
-enum { TERM_INK_TEXT, TERM_INK_DIM, TERM_INK_ACCENT, TERM_INK_RED, TERM_INK_WHITE, TERM_INK_COUNT };
+enum
+{
+    TERM_INK_TEXT, TERM_INK_DIM, TERM_INK_ACCENT, TERM_INK_RED,
+    TERM_INK_WHITE, TERM_INK_GREY, TERM_INK_ACCENT_DIM, TERM_INK_COUNT
+};
+// kLogoArtInk's values, by ink.
+static const int kTermArtInk[6] = { -1, TERM_INK_WHITE, TERM_INK_GREY, TERM_INK_DIM, TERM_INK_ACCENT, TERM_INK_ACCENT_DIM };
+
 struct TermQuad
 {
     float x, y, u0, v0;
@@ -6661,6 +6673,7 @@ struct TermLayout
 {
     float left, top, cw, ch;
     int rows; // that fit
+    int first; // the first row shown, as a terminal scrolls
 };
 
 static TermLayout TermLayOut()
@@ -6672,13 +6685,15 @@ static TermLayout TermLayOut()
     L.left = floorf(g_M.safeX);
     L.top = floorf(g_M.safeY);
     L.rows = (int)((g_M.screenH - L.top * 2.0f) / L.ch);
+    L.first = 0;
     return L;
 }
 
 // A glyph: `cell` is its place in the image (TerminalFont.h's order).
 static void TermPut(const TermLayout &L, int col, int row, int cell, int ink)
 {
-    if (g_termQuadCount >= TERM_MAX_QUADS || row < 0 || col * L.cw > g_M.screenW - L.left)
+    row -= L.first;
+    if (g_termQuadCount >= TERM_MAX_QUADS || row < 0 || row >= L.rows || col * L.cw > g_M.screenW - L.left)
         return;
     TermQuad &q = g_termQuads[g_termQuadCount++];
     q.x = L.left + col * L.cw;
@@ -6688,7 +6703,7 @@ static void TermPut(const TermLayout &L, int col, int row, int cell, int ink)
     q.ink = (unsigned char)ink;
 }
 
-// Text from `col` on; the column after it.
+// Text from `col` on, `chars` of it at most; the column after it.
 static int TermText(const TermLayout &L, int col, int row, const char *text, int chars, int ink, bool bold)
 {
     for (int i = 0; i < chars && text[i] != '\0'; ++i, ++col)
@@ -6700,65 +6715,108 @@ static int TermText(const TermLayout &L, int col, int row, const char *text, int
     return col;
 }
 
-// A startup line as it's shown: "[   1.204] [  OK  ] Network: 192.168.68.70",
-// in pieces of one colour each. `chars` is how much of it is typed; the
-// column it ended at comes back.
-struct TermPiece
+// A step's line: "[ OK ]   Network: 192.168.68.70".
+static void TermStatusLine(const TermLayout &L, int row, const TermLine &line)
 {
-    char text[TERM_LINE_CHARS + 24];
-    int ink;
-    bool bold;
-};
-
-static int TermPieces(const TermLine &line, TermPiece *out)
-{
-    int n = 0;
+    int col = 0;
     if (line.status != STARTUP_LOG_TEXT)
     {
-        _snprintf(out[n].text, sizeof(out[n].text), "[%4lu.%03lu] [", line.ms / 1000, line.ms % 1000);
-        out[n].ink = TERM_INK_DIM;
-        out[n++].bold = false;
-        strcpy(out[n].text, line.status == STARTUP_LOG_OK ? "  OK  " : "FAILED");
-        out[n].ink = line.status == STARTUP_LOG_OK ? TERM_INK_ACCENT : TERM_INK_RED;
-        out[n++].bold = true;
-        strcpy(out[n].text, "] ");
-        out[n].ink = TERM_INK_DIM;
-        out[n++].bold = false;
+        const bool ok = line.status == STARTUP_LOG_OK;
+        col = TermText(L, col, row, "[", 1, TERM_INK_DIM, false);
+        col = TermText(L, col, row, ok ? " OK " : "FAIL", 4, ok ? TERM_INK_ACCENT : TERM_INK_RED, true);
+        col = TermText(L, col, row, "]", 1, TERM_INK_DIM, false);
+        col += 3;
     }
-    _snprintf(out[n].text, sizeof(out[n].text), "%s", line.text);
-    out[n].text[sizeof(out[n].text) - 1] = '\0';
-    out[n].ink = TERM_INK_TEXT;
-    out[n++].bold = false;
-    return n;
+    TermText(L, col, row, line.text, TERM_LINE_CHARS, TERM_INK_TEXT, false);
 }
 
-static int TermLineLength(const TermLine &line)
+// The intro, beat by beat. Each takes `ms`, one after another; TYPE types
+// `text` after `prefix`, a key every `ms` / its length; SHOW puts a line up
+// at once; ART wipes the mark in; WAIT is the cursor blinking where it is.
+enum { TERM_WAIT, TERM_TYPE, TERM_SHOW, TERM_ART };
+struct TermBeat
 {
-    TermPiece pieces[4];
-    const int n = TermPieces(line, pieces);
-    int length = 0;
-    for (int i = 0; i < n; ++i)
-        length += (int)strlen(pieces[i].text);
-    return length;
-}
+    int kind;
+    int row;
+    const char *prefix; // accent, bold
+    const char *text;
+    const char *after;  // dim, after the text: the heading's version
+    float ms;
+};
 
-static int TermPrintLine(const TermLayout &L, int row, const TermLine &line, int chars)
+#define TERM_ART_ROW 2 // the mark, under "$ boot" and a gap
+#define TERM_HEAD_ROW (TERM_ART_ROW + LOGO_ART_ROWS + 1)
+
+static const TermBeat kTermIntro[] = {
+    { TERM_WAIT, 0, "$ ", "", NULL, 450.0f },
+    { TERM_TYPE, 0, "$ ", "boot", NULL, 340.0f },
+    { TERM_WAIT, 0, "$ ", "boot", NULL, 600.0f },
+    { TERM_ART, TERM_ART_ROW, NULL, NULL, NULL, 650.0f },
+    { TERM_WAIT, TERM_HEAD_ROW, NULL, NULL, NULL, 250.0f },
+    { TERM_SHOW, TERM_HEAD_ROW, "OMNI360", "  SYSTEM INITIALIZATION", "", 350.0f },
+    { TERM_SHOW, TERM_HEAD_ROW + 2, NULL, "STARTUP SEQUENCE", NULL, 200.0f },
+    { TERM_TYPE, TERM_HEAD_ROW + 3, "  $ ", "initialize --system", NULL, 600.0f },
+    { TERM_TYPE, TERM_HEAD_ROW + 4, "  $ ", "load --services", NULL, 480.0f },
+    { TERM_WAIT, TERM_HEAD_ROW + 4, "  $ ", "load --services", NULL, 450.0f },
+    { TERM_TYPE, TERM_HEAD_ROW + 6, "$ ", "init --runtime", NULL, 450.0f },
+    { TERM_WAIT, TERM_HEAD_ROW + 6, "$ ", "init --runtime", NULL, 300.0f },
+};
+#define TERM_STEPS_ROW (TERM_HEAD_ROW + 8)
+
+// A beat's line, `keys` of its text typed; the column it ends at.
+static int TermBeatLine(const TermLayout &L, const TermBeat &beat, int keys)
 {
-    TermPiece pieces[4];
-    const int n = TermPieces(line, pieces);
     int col = 0;
-    for (int i = 0; i < n && chars > 0; ++i)
+    if (beat.prefix != NULL)
     {
-        const int len = (int)strlen(pieces[i].text);
-        col = TermText(L, col, row, pieces[i].text, chars, pieces[i].ink, pieces[i].bold);
-        chars -= len;
+        // "  $ " is indented: the spaces are only spaces.
+        const char *p = beat.prefix;
+        while (*p == ' ')
+            ++p, ++col;
+        col = TermText(L, col, beat.row, p, (int)strlen(p), TERM_INK_ACCENT, true);
     }
+    if (beat.text != NULL)
+        col = TermText(L, col, beat.row, beat.text, keys, beat.kind == TERM_SHOW && beat.prefix == NULL ? TERM_INK_DIM : TERM_INK_TEXT,
+                       false);
+    if (beat.after != NULL && g_termVersion[0] != '\0')
+        col = TermText(L, col + 2, beat.row, g_termVersion, (int)strlen(g_termVersion), TERM_INK_DIM, false);
     return col;
+}
+
+// The mark, wiped in from the left: `p` from 0 to 1. The columns just
+// behind the edge are drawn dim, for a soft one.
+static void TermArt(const TermLayout &L, int row, float p)
+{
+    const float edge = p * (LOGO_ART_COLS + 6);
+    for (int r = 0; r < LOGO_ART_ROWS; ++r)
+        for (int c = 0; c < LOGO_ART_COLS; ++c)
+        {
+            const int art = kLogoArtInk[r][c];
+            const unsigned char ch = (unsigned char)kLogoArt[r][c];
+            if (art == 0 || c >= edge || ch <= TERMINAL_FIRST || ch > TERMINAL_LAST)
+                continue;
+            int ink = kTermArtInk[art];
+            if (c > edge - 6)
+                ink = art >= 4 ? TERM_INK_ACCENT_DIM : TERM_INK_DIM;
+            TermPut(L, c, row + r, ch - TERMINAL_FIRST, ink);
+        }
+}
+
+static D3DCOLOR TermMix(D3DCOLOR a, D3DCOLOR b, float t)
+{
+    D3DCOLOR out = 0xFF000000;
+    for (int shift = 0; shift < 24; shift += 8)
+    {
+        const float ca = (float)((a >> shift) & 0xFF), cb = (float)((b >> shift) & 0xFF);
+        out |= (D3DCOLOR)(ca + (cb - ca) * t + 0.5f) << shift;
+    }
+    return out;
 }
 
 static void TermDrawQuads(const TermLayout &L, float alpha)
 {
-    const D3DCOLOR inks[TERM_INK_COUNT] = { TERM_COL_TEXT, TERM_COL_DIM, COL_GREEN_HI, TERM_COL_RED, LOGO_RING_COLOUR };
+    const D3DCOLOR inks[TERM_INK_COUNT] = { TERM_COL_TEXT, TERM_COL_DIM, COL_GREEN_HI, TERM_COL_RED, LOGO_RING_COLOUR,
+                                            TERM_COL_GREY, TermMix(COL_GREEN_HI, TERM_COL_BACK, 0.45f) };
     const float du = TERMINAL_ADVANCE / TERMINAL_IMAGE_W, dv = TERMINAL_CELL_H / TERMINAL_IMAGE_H;
     for (int ink = 0; ink < TERM_INK_COUNT; ++ink)
     {
@@ -6796,8 +6854,8 @@ static void TermDrawQuads(const TermLayout &L, float alpha)
     }
 }
 
-// One terminal frame; true once it has finished. With `loaded` false it's
-// only ever the lines so far, typing.
+// One terminal frame; true once it has finished. With `loaded` false it
+// never gets past the steps so far.
 static bool DrawTerminal(bool loaded, float alpha)
 {
     if (g_termFont == NULL)
@@ -6818,92 +6876,112 @@ static bool DrawTerminal(bool loaded, float alpha)
     if (g_termFont == NULL)
         return loaded;
 
-    // The lines so far, and how far through them the typing has got - a
-    // frozen frame while fading.
     static TermLine lines[TERM_MAX_LINES];
     EnterCriticalSection(&g_termLock.cs);
     const int count = g_termCount;
     memcpy(lines, g_termLines, sizeof(TermLine) * count);
     LeaveCriticalSection(&g_termLock.cs);
 
-    int total = 0;
-    for (int i = 0; i < count; ++i)
-        total += TermLineLength(lines[i]) + 1; // the newline, a key's worth of pause
-
+    // The clock runs while the screen is up, and stops for the fade, so
+    // that's a frozen frame.
     const DWORD now = GetTickCount();
     if (alpha >= 1.0f)
     {
-        const float dt = g_termTick != 0 ? (float)(now - g_termTick) : 0.0f;
-        const float waiting = total - g_termTyped;
-        const float cps = waiting > 200.0f ? waiting * 4.0f : TERM_TYPE_CPS;
-        g_termTyped += cps * dt / 1000.0f;
-        if (g_termTyped > (float)total)
-            g_termTyped = (float)total;
+        float dt = g_termTick != 0 ? (float)(now - g_termTick) : 0.0f;
+        if (dt > 100.0f)
+            dt = 100.0f; // a stall shouldn't skip beats
+        g_termClock += dt;
         g_termTick = now;
-        if (loaded && g_termTyped >= (float)total && g_termDoneAt == 0)
-            g_termDoneAt = now;
     }
+    const float t = g_termClock;
 
-    // What's on screen, top to bottom: the lines, then once done, a gap, the
-    // logo, a gap and the prompt. Only the last screenful, as a terminal
-    // scrolls.
-    const float since = g_termDoneAt != 0 ? (float)(now - g_termDoneAt) : -1.0f;
-    const int logoRows = since < 0.0f ? 0 : (int)(since / TERM_LOGO_ROW_MS) < LOGO_ASCII_ROWS ? (int)(since / TERM_LOGO_ROW_MS) : LOGO_ASCII_ROWS;
-    const float promptAt = LOGO_ASCII_ROWS * TERM_LOGO_ROW_MS + 250.0f;
-    const bool prompt = since >= promptAt;
-    const int keys = prompt ? (int)((since - promptAt) / TERM_KEY_MS) : 0;
-    const int typedKeys = keys < (int)strlen(kTermCommand) ? keys : (int)strlen(kTermCommand);
-    const float finishedAt = promptAt + TERM_KEY_MS * (strlen(kTermCommand) + 1) + TERM_HOLD_MS;
+    float introMs = 0.0f;
+    for (int b = 0; b < sizeof(kTermIntro) / sizeof(kTermIntro[0]); ++b)
+        introMs += kTermIntro[b].ms;
 
-    const TermLayout L = TermLayOut();
-    int shownLines = 0;
+    // The steps, a line at a time once the intro's done; faster when many
+    // are waiting.
+    if (t >= introMs && alpha >= 1.0f && g_termShown < count)
     {
-        int chars = (int)g_termTyped;
-        for (int i = 0; i < count && chars > 0; ++i, ++shownLines)
-            chars -= TermLineLength(lines[i]) + 1;
+        const float gap = count - g_termShown > 6 ? TERM_LINE_FAST_MS : TERM_LINE_MS;
+        if (g_termShown == 0 || t - g_termLineAt >= gap)
+        {
+            g_termShown++;
+            g_termLineAt = t;
+        }
     }
-    const int rowsUsed = shownLines + (since >= 0.0f ? 1 + logoRows + (prompt ? 2 : 0) : 0);
-    const int first = rowsUsed > L.rows ? rowsUsed - L.rows : 0;
+    if (loaded && t >= introMs && g_termShown >= count && g_termDoneAt < 0.0f && t - g_termLineAt >= TERM_LINE_MS)
+        g_termDoneAt = t;
+
+    const int execRow = TERM_STEPS_ROW + g_termShown + 1;
+    const float execMs = TERM_EXEC_KEY_MS * (float)strlen(kTermExec);
+    const float since = g_termDoneAt >= 0.0f ? t - g_termDoneAt : -1.0f;
+
+    TermLayout L = TermLayOut();
+    const int lastRow = since >= 0.0f ? execRow : t >= introMs ? TERM_STEPS_ROW + g_termShown : TERM_HEAD_ROW + 6;
+    L.first = lastRow + 1 > L.rows ? lastRow + 1 - L.rows : 0;
 
     g_termQuadCount = 0;
-    int row = -first, cursorRow = 0, cursorCol = 0;
-    int chars = (int)g_termTyped;
-    for (int i = 0; i < count && chars > 0; ++i, ++row)
+    int cursorRow = -1, cursorCol = 0;
+    bool typing = false;
+
+    // The intro's beats: those done in full, the current one as far as it's got.
+    float at = 0.0f;
+    for (int b = 0; b < sizeof(kTermIntro) / sizeof(kTermIntro[0]) && at <= t; ++b)
     {
-        const int col = TermPrintLine(L, row, lines[i], chars);
-        chars -= TermLineLength(lines[i]) + 1;
-        cursorRow = chars >= 0 ? row + 1 : row;
-        cursorCol = chars >= 0 ? 0 : col;
+        const TermBeat &beat = kTermIntro[b];
+        const float p = beat.ms > 0.0f ? (t - at) / beat.ms : 1.0f;
+        const float done = p < 1.0f ? p : 1.0f;
+        if (beat.kind == TERM_ART)
+        {
+            TermArt(L, beat.row, done);
+        }
+        else if (beat.kind == TERM_TYPE)
+        {
+            const int length = (int)strlen(beat.text);
+            const int keys = (int)(done * length + 0.999f);
+            cursorCol = TermBeatLine(L, beat, keys);
+            cursorRow = beat.row;
+            typing = p < 1.0f;
+        }
+        else if (beat.kind == TERM_SHOW || beat.text != NULL)
+        {
+            cursorCol = TermBeatLine(L, beat, TERM_LINE_CHARS);
+            cursorRow = beat.row;
+            if (beat.kind == TERM_SHOW)
+                cursorRow = -1;
+        }
+        else if (beat.kind == TERM_WAIT)
+        {
+            cursorRow = beat.row; // a gap before a line: the cursor waits at its start
+            cursorCol = 0;
+        }
+        at += beat.ms;
+    }
+
+    // The steps so far, then the last command.
+    for (int i = 0; i < g_termShown; ++i)
+        TermStatusLine(L, TERM_STEPS_ROW + i, lines[i]);
+    if (t >= introMs)
+    {
+        cursorRow = since >= 0.0f ? -1 : (g_termShown < count ? -1 : TERM_STEPS_ROW + g_termShown);
+        cursorCol = 0;
     }
     if (since >= 0.0f)
     {
-        row++; // a gap
-        for (int r = 0; r < logoRows; ++r, ++row)
-            for (int c = 0; c < LOGO_ASCII_COLS; ++c)
-            {
-                const unsigned char cell = kLogoAscii[r][c];
-                if ((cell & 15) != 0)
-                    TermPut(L, c, row, TERMINAL_QUAD_AT + (cell & 15), (cell & 16) ? TERM_INK_ACCENT : TERM_INK_WHITE);
-            }
-        cursorRow = row;
-        cursorCol = 0;
-        if (prompt)
-        {
-            row++; // a gap
-            int col = TermText(L, 0, row, kTermPrompt, (int)strlen(kTermPrompt), TERM_INK_ACCENT, true);
-            col = TermText(L, col, row, kTermCommand, typedKeys, TERM_INK_TEXT, false);
-            cursorRow = keys > (int)strlen(kTermCommand) ? row + 1 : row;
-            cursorCol = keys > (int)strlen(kTermCommand) ? 0 : col;
-        }
+        const int keys = since >= execMs ? (int)strlen(kTermExec) : (int)(since / TERM_EXEC_KEY_MS) + 1;
+        int col = TermText(L, 0, execRow, "$ ", 2, TERM_INK_ACCENT, true);
+        cursorCol = TermText(L, col, execRow, kTermExec, keys, TERM_INK_TEXT, false);
+        cursorRow = execRow;
+        typing = since < execMs;
     }
 
     // The cursor: solid while typing, blinking while it waits.
-    const bool typing = g_termTyped < (float)total || (prompt && keys <= (int)strlen(kTermCommand));
-    if (cursorRow >= 0 && cursorRow < L.rows && (typing || (now / 530) % 2 == 0))
+    if (cursorRow >= 0 && (typing || ((DWORD)t / 530) % 2 == 0))
         TermPut(L, cursorCol, cursorRow, TERMINAL_QUAD_AT + 15, TERM_INK_TEXT);
 
     TermDrawQuads(L, alpha);
-    return since >= finishedAt;
+    return since >= execMs + TERM_HOLD_MS;
 }
 
 static void ReleaseTerminalFont()

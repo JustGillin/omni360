@@ -12,10 +12,9 @@ white with coverage as alpha, at the size the startup screen draws them at
 
 Everything is placed from the ring's middle, in 1080p pixels.
 
-It also draws the logo in quadrant blocks for the terminal startup screen
-(TerminalFont.h's cells, each cut in four): ASCII_COLS cells across, a
-quarter lit where the logo covers most of it, green where more of that is
-the arc or the dot than the ring or the letters.
+It also draws the mark - ring, arc and dot - as shaded ASCII for the
+terminal startup screen (see ascii_mark): ART_ROWS rows of TerminalFont.h's
+cells, a character and an ink for each.
 
 The SVG is read as Affinity exports it: groups with matrix() transforms,
 and paths of absolute M, L, C and Z, filled nonzero; rects and circles.
@@ -40,7 +39,6 @@ CAP_PX = 110       # the capitals' height at 1080p
 PAD = 2            # clear pixels round the ink, so filtering never reaches the edge
 SUPER = 4          # samples a side per pixel
 MAX_SIDE = 512     # PngDecode.cpp's cap
-ASCII_COLS = 80    # the terminal logo's width, in cells
 CELL_ASPECT = 30.0 / 13.0  # a terminal cell's height over its width (TerminalFont.h)
 
 SVG = '{http://www.w3.org/2000/svg}'
@@ -243,53 +241,67 @@ def arc_of(stroke, cx, cy):
     return a, sweep, r
 
 
-def ascii_logo(letters, ring, arc, dot, left, top, right, bottom):
-    """The logo in quadrant blocks: rows of cells, each its mask (1 top-left,
-    2 top-right, 4 bottom-left, 8 bottom-right) plus 16 when it's green."""
-    sub = 8  # image pixels across a quarter cell
-    scale = ASCII_COLS * 2 * sub / (right - left)
+ART_ROWS = 18               # the terminal's shaded mark, in rows
+ART_RAMP = ' .:-=+*#%@'     # lightest to heaviest
+# Inks, as the terminal draws them (GameListUI.cpp's TERM_INK_ART_*).
+ART_NONE, ART_WHITE, ART_GREY, ART_DIM, ART_GREEN, ART_GREEN_DIM = range(6)
+
+
+def ascii_mark(ring, arc, dot, cx, cy, ring_r):
+    """The mark alone - ring, arc and dot - as shaded ASCII: a character from
+    ART_RAMP for each cell and an ink for it. Lit from the top left, so the
+    ring rounds off like the shaded logos in other boot screens, and a
+    little uneven, so it reads as text rather than a stencil."""
+    outer = ring_r + ring['width'] / 2
+    sub = 6                                     # image pixels across a cell
     sub_h = sub * CELL_ASPECT
-    rows = math.ceil((bottom - top) * scale / (sub_h * 2))
-    w, h = ASCII_COLS * 2 * sub, round(rows * 2 * sub_h)
-    oy = (h - (bottom - top) * scale) / 2  # centred in its rows
+    scale = ART_ROWS * sub_h / (outer * 2)
+    cols = math.ceil(outer * 2 * scale / sub) + 2
+    w, h = cols * sub, round(ART_ROWS * sub_h)
+    ox, oy = w / 2 - cx * scale, h / 2 - cy * scale
 
-    def to_image(x, y):
-        return ((x - left) * scale, (y - top) * scale + oy)
-
-    white = rasterise([[to_image(x, y) for x, y in poly] for s in letters for poly in s['points']], w, h)
-    white = Image.fromarray(white, 'L')
-    green = Image.new('L', (w, h), 0)
+    white, green = Image.new('L', (w, h), 0), Image.new('L', (w, h), 0)
     for stroke, layer in ((ring, white), (arc, green)):
         d = ImageDraw.Draw(layer)
         r = stroke['width'] * scale / 2
         for poly in stroke['points']:
             for a, b in zip(poly, poly[1:]):
                 for t in (0.0, 0.25, 0.5, 0.75):
-                    x, y = to_image(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+                    x, y = (a[0] + (b[0] - a[0]) * t) * scale + ox, (a[1] + (b[1] - a[1]) * t) * scale + oy
                     d.ellipse([x - r, y - r, x + r, y + r], fill=255)
-            x, y = to_image(*poly[-1])
+            x, y = poly[-1][0] * scale + ox, poly[-1][1] * scale + oy
             d.ellipse([x - r, y - r, x + r, y + r], fill=255)
-    x, y = to_image(dot['x'], dot['y'])
-    r = dot['r'] * scale
+    x, y, r = dot['x'] * scale + ox, dot['y'] * scale + oy, dot['r'] * scale
     ImageDraw.Draw(green).ellipse([x - r, y - r, x + r, y + r], fill=255)
-
     wa, ga = np.asarray(white, dtype=float) / 255.0, np.asarray(green, dtype=float) / 255.0
-    out = []
-    for row in range(rows):
-        cells = []
-        for col in range(ASCII_COLS):
-            mask, wsum, gsum = 0, 0.0, 0.0
-            for b, (qx, qy) in enumerate(((0, 0), (1, 0), (0, 1), (1, 1))):
-                x0, x1 = (col * 2 + qx) * sub, (col * 2 + qx + 1) * sub
-                y0, y1 = round((row * 2 + qy) * sub_h), round((row * 2 + qy + 1) * sub_h)
-                wv, gv = wa[y0:y1, x0:x1].mean(), ga[y0:y1, x0:x1].mean()
-                if max(wv, gv) >= 0.45:
-                    mask |= 1 << b
-                    wsum += wv
-                    gsum += gv
-            cells.append(mask | (16 if mask and gsum > wsum else 0))
-        out.append(cells)
-    return out
+
+    chars, inks = [], []
+    for row in range(ART_ROWS):
+        crow, irow = [], []
+        for col in range(cols):
+            y0, y1, x0, x1 = round(row * sub_h), round((row + 1) * sub_h), col * sub, (col + 1) * sub
+            wv, gv = wa[y0:y1, x0:x1].mean(), ga[y0:y1, x0:x1].mean()
+            cover = max(wv, gv)
+            if cover < 0.08:
+                crow.append(' ')
+                irow.append(ART_NONE)
+                continue
+            # Light from the top left, on the ring's rounded face.
+            px, py = (x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - h / 2
+            dist = math.hypot(px, py) or 1.0
+            light = 0.74 + 0.26 * (-(px / dist) * 0.6 - (py / dist) * 0.8)
+            if dist < ring_r * scale * 0.5:  # the dot, flat
+                light = 1.0
+            grain = ((row * 7919 + col * 104729) % 97) / 97.0 - 0.5  # steady, not random each run
+            v = min(1.0, max(0.0, cover * light + grain * 0.12))
+            crow.append(ART_RAMP[max(1, min(len(ART_RAMP) - 1, round(v * (len(ART_RAMP) - 1))))])
+            if gv > wv:
+                irow.append(ART_GREEN if v > 0.45 else ART_GREEN_DIM)
+            else:
+                irow.append(ART_WHITE if v > 0.72 else ART_GREY if v > 0.42 else ART_DIM)
+        chars.append(''.join(crow))
+        inks.append(irow)
+    return chars, inks
 
 
 def main():
@@ -312,9 +324,9 @@ def main():
     arc_start, arc_sweep, arc_r = arc_of(arc, cx, cy)
     right = max(x for s in letters for poly in s['points'] for x, _ in poly)
 
-    ascii_rows = ascii_logo(letters, ring, arc, dot, cx - ring_r - ring['width'] / 2, cy - ring_r - ring['width'] / 2,
-                            right, cy + ring_r + ring['width'] / 2)
-    ascii_text = '\n'.join('    {' + ', '.join(str(v) for v in row) + '},' for row in ascii_rows)
+    art_chars, art_inks = ascii_mark(ring, arc, dot, cx, cy, ring_r)
+    art_text = '\n'.join('    "' + row + '",' for row in art_chars)
+    ink_text = '\n'.join('    {' + ', '.join(str(v) for v in row) + '},' for row in art_inks)
 
     mni_png, mni_w, mni_h, mni_x, mni_y = bake(letters[:3], scale, cx, cy)
     num_png, num_w, num_h, num_x, num_y = bake(letters[3:], scale, cx, cy)
@@ -362,13 +374,16 @@ def main():
 
 {c_array('kLogo360Png', num_png)}
 
-// The logo in quadrant blocks, for the terminal startup screen: each cell's
-// mask (1 top-left, 2 top-right, 4 bottom-left, 8 bottom-right), plus 16
-// for the accent colour.
-#define LOGO_ASCII_COLS {ASCII_COLS}
-#define LOGO_ASCII_ROWS {len(ascii_rows)}
-static const unsigned char kLogoAscii[LOGO_ASCII_ROWS][LOGO_ASCII_COLS] = {{
-{ascii_text}
+// The mark as shaded ASCII, for the terminal startup screen: a character
+// for each cell, and its ink - 0 none, 1 white, 2 grey, 3 dim, 4 the
+// accent, 5 the accent dimmed.
+#define LOGO_ART_COLS {len(art_chars[0])}
+#define LOGO_ART_ROWS {len(art_chars)}
+static const char kLogoArt[LOGO_ART_ROWS][LOGO_ART_COLS + 1] = {{
+{art_text}
+}};
+static const unsigned char kLogoArtInk[LOGO_ART_ROWS][LOGO_ART_COLS] = {{
+{ink_text}
 }};
 
 #endif
