@@ -6554,6 +6554,8 @@ static bool DrawTerminal(bool loaded, float alpha); // the terminal startup scre
 // then it dips to black and Home fades in. A or B skips to that last frame.
 // A file that's missing or won't play falls back to the logo.
 
+static void ResetAfterVideo();
+
 static char g_videoPath[300] = "";
 static IXMedia2XmvPlayer *g_video = NULL;
 static bool g_videoTried = false;
@@ -6567,6 +6569,42 @@ void UiSetStartupVideo(const char *value)
     g_videoPath[0] = '\0';
     if (value != NULL && value[0] != '\0')
         ArtFilePath("Videos", value, g_videoPath, sizeof(g_videoPath));
+}
+
+// The player for path, or NULL (with why in *hr) if the file's missing or
+// the player won't take it.
+static IXMedia2XmvPlayer *OpenStartupVideo(const char *path, HRESULT *hr)
+{
+    *hr = E_FAIL;
+    if (path[0] == '\0' || GetFileAttributesA(path) == (DWORD)-1)
+        return NULL;
+    XMEDIA_XMV_CREATE_PARAMETERS params;
+    ZeroMemory(&params, sizeof(params));
+    params.createType = XMEDIA_CREATE_FROM_FILE;
+    params.createFromFile.szFileName = path;
+    params.dwAudioStreamId = XMEDIA_STREAM_ID_USE_DEFAULT;
+    params.dwVideoStreamId = XMEDIA_STREAM_ID_USE_DEFAULT;
+    IXMedia2XmvPlayer *player = NULL;
+    *hr = XMedia2CreateXmvPlayer(g_pd3dDevice, UiSoundEngine(), &params, &player);
+    return SUCCEEDED(*hr) ? player : NULL;
+}
+
+bool UiStartupVideoPlays(const char *value)
+{
+    char path[300] = "";
+    if (value != NULL && value[0] != '\0')
+        ArtFilePath("Videos", value, path, sizeof(path));
+    HRESULT hr;
+    IXMedia2XmvPlayer *player = OpenStartupVideo(path, &hr);
+    if (player == NULL)
+    {
+        dprintf("[video] %s won't play (%08lX)\n", path, (unsigned long)hr);
+        return false;
+    }
+    player->Stop(XMEDIA_STOP_IMMEDIATE);
+    player->Release();
+    ResetAfterVideo();
+    return true;
 }
 
 // A or B pressed on any pad since last frame.
@@ -6602,18 +6640,9 @@ static bool DrawStartupVideo(bool loaded, bool *done)
     if (!g_videoTried)
     {
         g_videoTried = true;
-        HRESULT hr = E_FAIL;
-        if (g_videoPath[0] != '\0' && GetFileAttributesA(g_videoPath) != (DWORD)-1)
-        {
-            XMEDIA_XMV_CREATE_PARAMETERS params;
-            ZeroMemory(&params, sizeof(params));
-            params.createType = XMEDIA_CREATE_FROM_FILE;
-            params.createFromFile.szFileName = g_videoPath;
-            params.dwAudioStreamId = XMEDIA_STREAM_ID_USE_DEFAULT;
-            params.dwVideoStreamId = XMEDIA_STREAM_ID_USE_DEFAULT;
-            hr = XMedia2CreateXmvPlayer(g_pd3dDevice, UiSoundEngine(), &params, &g_video);
-        }
-        if (FAILED(hr) || g_video == NULL)
+        HRESULT hr;
+        g_video = OpenStartupVideo(g_videoPath, &hr);
+        if (g_video == NULL)
         {
             dprintf("[video] %s: %s (%08lX) - the logo instead\n", g_videoPath[0] ? g_videoPath : "no video set",
                     g_videoPath[0] && GetFileAttributesA(g_videoPath) == (DWORD)-1 ? "not found" : "the player refused it",
@@ -6627,6 +6656,28 @@ static bool DrawStartupVideo(bool loaded, bool *done)
         g_video->GetVideoDescriptor(&video);
         dprintf("[video] %s: %lux%lu, %lu ms\n", g_videoPath, (unsigned long)video.dwWidth,
                 (unsigned long)video.dwHeight, (unsigned long)video.dwClipDuration);
+        // Not the screen's shape: as large as fits, in the middle, with black
+        // round it, rather than stretched.
+        if (video.dwWidth > 0 && video.dwHeight > 0)
+        {
+            const float sw = g_M.screenW, sh = g_M.screenH;
+            const float aspect = (float)video.dwWidth / (float)video.dwHeight;
+            if (fabsf(aspect - sw / sh) > 0.01f)
+            {
+                float w = sw, h = sw / aspect;
+                if (h > sh)
+                {
+                    h = sh;
+                    w = sh * aspect;
+                }
+                RECT rect;
+                rect.left = (LONG)((sw - w) * 0.5f);
+                rect.top = (LONG)((sh - h) * 0.5f);
+                rect.right = rect.left + (LONG)w;
+                rect.bottom = rect.top + (LONG)h;
+                g_video->SetRectangle(&rect);
+            }
+        }
         g_videoStartedAt = GetTickCount();
         StartupVideoSkipPressed(); // a button already held isn't a skip
     }
@@ -6644,6 +6695,7 @@ static bool DrawStartupVideo(bool loaded, bool *done)
         dprintf("[video] skipped after %lu ms\n", GetTickCount() - g_videoStartedAt);
     }
 
+    g_pd3dDevice->Clear(0, NULL, D3DCLEAR_TARGET, 0xFF000000, 1.0f, 0); // the bars round one not the screen's shape
     if (!g_videoHeld)
     {
         // The next frame when it's due; otherwise the one before, drawn

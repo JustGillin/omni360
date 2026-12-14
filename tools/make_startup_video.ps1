@@ -47,6 +47,16 @@ $target = Wait-Result ($folder.CreateFileAsync([IO.Path]::GetFileName($Out), [Wi
 
 $profile = [Windows.Media.MediaProperties.MediaEncodingProfile]::CreateWmv([Windows.Media.MediaProperties.VideoEncodingQuality]::HD720p)
 $profile.Video.Subtype = "WMV3"
+# The source's shape kept, as large as fits in 1280x720 (even sizes); Omni360
+# puts black round a video that isn't 16:9 rather than stretching it.
+$sw = [double]$sourceProfile.Video.Width; $sh = [double]$sourceProfile.Video.Height
+if ($sw -gt 0 -and $sh -gt 0) {
+    $scale = [Math]::Min(1280 / $sw, 720 / $sh)
+    $profile.Video.Width = [uint32]([Math]::Floor($sw * $scale / 2) * 2)
+    $profile.Video.Height = [uint32]([Math]::Floor($sh * $scale / 2) * 2)
+    $profile.Video.PixelAspectRatio.Numerator = 1
+    $profile.Video.PixelAspectRatio.Denominator = 1
+}
 $profile.Video.Bitrate = [uint32]($Mbps * 1000000)
 $profile.Audio.Subtype = "WMA8"
 

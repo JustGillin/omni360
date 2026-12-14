@@ -15201,6 +15201,11 @@ static bool PickStartupVideo()
             return false;
         }
     }
+    if (!UiStartupVideoPlays(value))
+    {
+        ShowMessageUI(Tr(STR_STARTUP_VIDEO_WONT_PLAY), Tr(STR_STARTUP_VIDEO_WONT_PLAY_HELP), NULL);
+        return false;
+    }
     if (!SetSettingsValue(STARTUP_VIDEO_KEY, value))
     {
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);

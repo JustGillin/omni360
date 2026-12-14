@@ -1581,6 +1581,9 @@ void UiSetStartupVideo(const char *path);
 // after a couple of seconds; B stops it. video is Video's file, as above.
 // Fades back into the page after.
 void UiPreviewStartupAnimation(int style, const char *video);
+// Whether the player takes Video's file (as UiSetStartupVideo names it) -
+// asked when one's picked, so one that won't play is said there.
+bool UiStartupVideoPlays(const char *video);
 
 // A line for the terminal startup screen: one of startup's steps, done or
 // failed, or a plain line of text. From any thread, from main()'s first
