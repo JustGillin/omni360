@@ -1639,6 +1639,7 @@ struct SettingsControlView
     bool compact;        // a value's: narrower, beside a folder's path
     bool radio;          // a checkbox's: drawn round, as one choice of several
     bool fixedValue;     // a value's that can't change: its label alone, no arrows or marks
+    bool pressA;         // a value's: an A beside it, for a value with a choice of its own that A makes
     const char *help;    // for the help line, while it has focus
 };
 

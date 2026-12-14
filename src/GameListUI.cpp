@@ -11132,12 +11132,40 @@ static void DrawRadioQuads(float x, float cy, bool on)
         StrokeRound(x, y, s, s, s * 0.5f, S(2.0f), COL_CHECK_EDGE);
 }
 
-// The value control's marks: where the value sits among them.
+// A value's A (pressA): left and right alone don't say there's more to
+// pick, so a small A sits after the value, and the two are centred together.
+#define VALUE_A_SCALE 0.7f
+static float ValueAGap()
+{
+    return S(8.0f);
+}
+
+static float ValueAWidth()
+{
+    return (float)kButtonSprites[g_buttonStyle][BUTTON_SPRITE_A].boxW * HintSpriteScale() * VALUE_A_SCALE;
+}
+
+// How far a value's label sits left of the control's middle, to make room
+// for its A.
+static float ValueLabelShift(const SettingsControlView &c)
+{
+    return c.pressA && c.label != NULL ? (ValueAGap() + ValueAWidth()) * 0.5f : 0.0f;
+}
+
+// The value control's marks: where the value sits among them - and its A.
 static void DrawValueQuads(const SettingsControlView &c, float x, float cy)
 {
+    const float mid = x + SettingsControlWidth(c) * 0.5f;
+    if (c.pressA && c.label != NULL)
+    {
+        const float labelW = c.fixedValue ? TextWidth(c.label, 0.8f) : TextWidth(c.label, 0.88f, true);
+        const float labelY = c.fixedValue ? cy : cy - S(5.0f);
+        DrawButtonSprite(BUTTON_SPRITE_A, mid - ValueLabelShift(c) + labelW * 0.5f + ValueAGap(), labelY,
+                         VALUE_A_SCALE);
+    }
     if (c.fixedValue)
         return;
-    const float mid = x + SettingsControlWidth(c) * 0.5f, w = S(14.0f), step = S(18.0f);
+    const float w = S(14.0f), step = S(18.0f);
     const float left = mid - (c.valueCount * step - (step - w)) * 0.5f;
     for (int d = 0; d < c.valueCount; ++d)
         FillRound(left + d * step, cy + S(11.0f), w, S(4.0f), S(2.0f), d == c.valueIndex ? COL_GREEN : COL_TRACK);
@@ -11190,7 +11218,7 @@ static void DrawSettingsControlsText(const SettingsRowView &row, float cy, float
         }
         else if (ctl.fixedValue)
         {
-            TextMid(x + w * 0.5f, cy, 0.8f, COL_TEXT2, ctl.label, ATGFONT_CENTER_X);
+            TextMid(x + w * 0.5f - ValueLabelShift(ctl), cy, 0.8f, COL_TEXT2, ctl.label, ATGFONT_CENTER_X);
         }
         else
         {
@@ -11198,8 +11226,8 @@ static void DrawSettingsControlsText(const SettingsRowView &row, float cy, float
             const D3DCOLOR arrow = focused ? COL_TEXT : COL_DIM;
             TextMid(x + S(8.0f), cy, 1.0f, canDown ? arrow : COL_VALUE_END, "\xE2\x80\xB9", 0, 0.0f, true);
             TextMid(x + w - S(8.0f), cy, 1.0f, canUp ? arrow : COL_VALUE_END, "\xE2\x80\xBA", ATGFONT_RIGHT, 0.0f, true);
-            TextMid(x + w * 0.5f, cy - S(5.0f), 0.88f, focused ? COL_TEXT : COL_TEXT2, ctl.label, ATGFONT_CENTER_X, 0.0f,
-                    true);
+            TextMid(x + w * 0.5f - ValueLabelShift(ctl), cy - S(5.0f), 0.88f, focused ? COL_TEXT : COL_TEXT2, ctl.label,
+                    ATGFONT_CENTER_X, 0.0f, true);
         }
         x += w + S(10.0f);
     }

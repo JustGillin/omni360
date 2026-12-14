@@ -6884,8 +6884,8 @@ enum SettingsRow
     SETTINGS_ROW_AUTOSCAN,     // whether the library is read again at start, on or off
     SETTINGS_ROW_GUIDE_HOME,   // Omni360 Home in the Xbox Guide, on or off
     SETTINGS_ROW_SOUNDS,       // the interface's sounds, on or off
-    SETTINGS_ROW_STARTUP_ANIMATION, // the logo, the terminal or nothing while starting: A picks, left and right step (issue #55)
-    SETTINGS_ROW_STARTUP_PLAYS,     // the animation every time, or only at power-on: A picks, left and right step
+    SETTINGS_ROW_STARTUP_ANIMATION, // the logo, the terminal, a video or nothing while starting: left and right step (issue #55); A on Video picks the video
+    SETTINGS_ROW_STARTUP_PLAYS,     // the animation every time, or only at power-on: left and right
     SETTINGS_ROW_GAME_PAGE_SIDEBAR, // Games' sidebar beside a game's page, on or off (issue #76)
     SETTINGS_ROW_HOME_B,        // what B opens on Home: left and right (issue #59)
     SETTINGS_ROW_CASE_BANNER,  // the banner across 3D cases, on or off
@@ -15209,27 +15209,12 @@ static bool PickStartupVideo()
     return true;
 }
 
-// A on the startup animation's row: the styles, with a tick on the one set.
-// Video asks which video, each time it's picked.
+// A on the startup animation's row, which only reaches it on Video (the
+// row's A - value rows otherwise take left and right alone): which video.
 static void PickStartupStyle()
 {
-    const int now = StartupStyleSetting();
-    const char *labels[UI_STARTUP_STYLE_COUNT];
-    int icons[UI_STARTUP_STYLE_COUNT];
-    for (int i = 0; i < UI_STARTUP_STYLE_COUNT; ++i)
-    {
-        labels[i] = Tr(kStartupStyleNames[i]);
-        icons[i] = i == now ? UI_ICON_CHECK : UI_ICON_NONE;
-    }
-    const int picked = ShowAlertListUI(Tr(STR_STARTUP_ANIMATION), Tr(STR_STARTUP_ANIMATION_HELP), labels, NULL,
-                                       UI_STARTUP_STYLE_COUNT, now, icons);
-    if (picked == UI_STARTUP_VIDEO)
-    {
-        if (PickStartupVideo() && now != UI_STARTUP_VIDEO)
-            SetStartupStyle(picked);
-    }
-    else if (picked >= 0 && picked != now)
-        SetStartupStyle(picked);
+    if (StartupStyleSetting() == UI_STARTUP_VIDEO)
+        PickStartupVideo();
 }
 
 static void SetStartupPlaysAlways(bool always)
@@ -15238,30 +15223,12 @@ static void SetStartupPlaysAlways(bool always)
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
 }
 
-// A on Plays: every time, or only at power-on.
-static void PickStartupPlays()
-{
-    const bool always = StartupPlaysAlways();
-    const char *labels[2] = { Tr(STR_STARTUP_PLAYS_ALWAYS), Tr(STR_STARTUP_PLAYS_POWER_ON) };
-    int icons[2] = { always ? UI_ICON_CHECK : UI_ICON_NONE, always ? UI_ICON_NONE : UI_ICON_CHECK };
-    const int picked = ShowAlertListUI(Tr(STR_STARTUP_PLAYS), Tr(STR_STARTUP_PLAYS_HELP), labels, NULL, 2,
-                                       always ? 0 : 1, icons);
-    if (picked >= 0 && (picked == 0) != always)
-        SetStartupPlaysAlways(picked == 0);
-}
-
-// Left and right on its row: the next one - past Video until a video's
-// been picked, which needs A.
+// Left and right on its row: the next one. Video stops there too, with an
+// A beside it - A picks the video; until one's picked, startup shows the
+// logo.
 static void StepStartupStyle(int step)
 {
-    int style = StartupStyleSetting() + step;
-    if (style == UI_STARTUP_VIDEO)
-    {
-        char video[128];
-        StartupVideoSetting(video, sizeof(video));
-        if (video[0] == '\0')
-            style += step;
-    }
+    const int style = StartupStyleSetting() + step;
     if (style >= 0 && style < UI_STARTUP_STYLE_COUNT)
         SetStartupStyle(style);
 }
@@ -16055,6 +16022,7 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
                 fixed.label = kinds;
                 fixed.fixedValue = true;
                 fixed.compact = true;
+                fixed.pressA = folder.installs != 0; // A: Scan depth
                 row.controlCount = 1;
                 continue;
             }
@@ -16065,6 +16033,7 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
             c.valueIndex = shownKind;
             c.valueCount = FOLDER_KIND_COUNT;
             c.compact = true;
+            c.pressA = true; // A: the folder's options
             row.controlCount = 1;
         }
     }
@@ -16118,9 +16087,15 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         {
             const int style = StartupStyleSetting();
             AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_STARTUP_ANIMATION));
+            char video[128] = "";
+            if (style == UI_STARTUP_VIDEO)
+                StartupVideoSetting(video, sizeof(video));
             AddSettingsControl(page, SETTINGS_CONTROL_VALUE, Tr(kStartupStyleNames[style]),
-                               SETTINGS_ROW_STARTUP_ANIMATION, Tr(STR_STARTUP_ANIMATION_HELP));
+                               SETTINGS_ROW_STARTUP_ANIMATION,
+                               Tr(style != UI_STARTUP_VIDEO ? STR_STARTUP_ANIMATION_HELP
+                                  : video[0] != '\0' ? STR_STARTUP_VIDEO_CHANGE_HELP : STR_STARTUP_VIDEO_PICK_HELP));
             SettingsControlView &c = page.rows[page.count - 1].controls[0];
+            c.pressA = style == UI_STARTUP_VIDEO;
             c.valueIndex = style;
             c.valueCount = UI_STARTUP_STYLE_COUNT;
             if (style != UI_STARTUP_OFF)
@@ -16835,7 +16810,6 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     case SETTINGS_ROW_ADD_FOLDER:   AddLibraryFolder(lib, gamesPath, outcome); break;
     case SETTINGS_ROW_SOUNDS:       ToggleUiSounds(); break;
     case SETTINGS_ROW_STARTUP_ANIMATION: PickStartupStyle(); break;
-    case SETTINGS_ROW_STARTUP_PLAYS: PickStartupPlays(); break;
     case SETTINGS_ROW_GAME_PAGE_SIDEBAR: ToggleGamePageSidebar(); break;
     case SETTINGS_ROW_HOME_B:       StepHomeBOpens(1); break;
     case SETTINGS_ROW_CASE_BANNER:  ToggleCaseBanner(); break;
@@ -34470,7 +34444,7 @@ int main()
                 else if (!right)
                     FocusSidebar(shell);
             }
-            else if ((pressed & XINPUT_GAMEPAD_A) && !(onValue && row->kind != SETTINGS_VIEW_FOLDER) &&
+            else if ((pressed & XINPUT_GAMEPAD_A) && !(onValue && row->kind != SETTINGS_VIEW_FOLDER && !control->pressA) &&
                      settings.actions[settings.focusRow][row->kind == SETTINGS_VIEW_FOLDER ? 0 : settings.focusCol] !=
                          SETTINGS_ROW_NONE)
             {
@@ -35168,7 +35142,11 @@ int main()
                         hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_SCAN_DEPTH));
                 }
                 else if (control != NULL && control->kind == SETTINGS_CONTROL_VALUE)
+                {
+                    if (control->pressA && action == SETTINGS_ROW_STARTUP_ANIMATION)
+                        hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_STARTUP_VIDEO_PICK));
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_DPAD_LR, TrW(STR_CHANGE));
+                }
                 else if (action == SETTINGS_ROW_LANGUAGE)
                 {
                     // One language is in use at a time; picking it again does nothing.
