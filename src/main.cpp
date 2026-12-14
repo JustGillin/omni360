@@ -124,7 +124,7 @@ extern "C" NTSTATUS XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
 #define LANGUAGE_KEY "language: "           // a code from Strings.h ("fr"); absent follows the console's language
 #define CLOCK_KEY "clock: "                 // "12" or "24"; absent follows the language (its @clock)
 #define CLOCK_SYNC_KEY "set-clock: "        // "yes" sets the clock from pool.ntp.org at start
-#define STARTUP_ANIMATION_KEY "startup-animation: " // "yes" the logo, "terminal", "video", "off" a plain screen (issue #55)
+#define STARTUP_ANIMATION_KEY "startup-animation: " // "yes" the logo, "terminal", "orbit", "video", "off" a plain screen (issue #55)
 #define STARTUP_PLAYS_KEY "startup-animation-plays: " // "always", or "power-on": only when the console was just turned on
 #define STARTUP_VIDEO_KEY "startup-video: " // Video's file: a name in game:\Videos, or "Theme/name"
 #define VIDEOS_DIR "game:\\Videos"
@@ -3547,7 +3547,7 @@ static bool ClockSyncAtStart()
 // What plays while it starts, as the console comes back from every game
 // (UiStartupStyle): the logo unless set to the terminal, a video or off.
 // "yes" is the logo, as it was when this was on or off.
-static const char *const kStartupStyleKeys[UI_STARTUP_STYLE_COUNT] = { "yes", "terminal", "video", "off" };
+static const char *const kStartupStyleKeys[UI_STARTUP_STYLE_COUNT] = { "yes", "terminal", "orbit", "video", "off" };
 
 static int StartupStyleSetting()
 {
@@ -3560,7 +3560,8 @@ static int StartupStyleSetting()
 }
 
 static const StringId kStartupStyleNames[UI_STARTUP_STYLE_COUNT] = { STR_STARTUP_STYLE_LOGO, STR_STARTUP_STYLE_TERMINAL,
-                                                                     STR_STARTUP_STYLE_VIDEO, STR_STARTUP_STYLE_OFF };
+                                                                     STR_STARTUP_STYLE_ORBIT, STR_STARTUP_STYLE_VIDEO,
+                                                                     STR_STARTUP_STYLE_OFF };
 
 // When the startup animation plays: every time Omni360 starts, or only when
 // the console was just turned on (ConsoleJustTurnedOn) - Off's plain screen
@@ -34335,6 +34336,18 @@ int main()
             {
                 FocusSidebar(shell);
             }
+            else if ((pressed & XINPUT_GAMEPAD_Y) && control != NULL &&
+                     settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_STARTUP_ANIMATION &&
+                     StartupStyleSetting() != UI_STARTUP_OFF)
+            {
+                // Y: the animation set, full screen, as at startup.
+                char video[128];
+                StartupVideoSetting(video, sizeof(video));
+                PlayUiSound(UI_SOUND_SELECT);
+                UiPreviewStartupAnimation(StartupStyleSetting(), video);
+                ResyncUiInput();
+                acted = true;
+            }
             else if ((pressed & XINPUT_GAMEPAD_X) && row->kind == SETTINGS_VIEW_FOLDER &&
                      settings.args[settings.focusRow] >= 0)
             {
@@ -35143,9 +35156,9 @@ int main()
                 }
                 else if (control != NULL && control->kind == SETTINGS_CONTROL_VALUE)
                 {
-                    if (control->pressA && action == SETTINGS_ROW_STARTUP_ANIMATION)
-                        hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_STARTUP_VIDEO_PICK));
-                    hintCount = AddHint(hints, hintCount, UI_BUTTON_DPAD_LR, TrW(STR_CHANGE));
+                    hintCount = AddHint(hints, hintCount, UI_BUTTON_DPAD_LR, TrW(STR_CHANGE)); // a pressA's A is on the row
+                    if (action == SETTINGS_ROW_STARTUP_ANIMATION && StartupStyleSetting() != UI_STARTUP_OFF)
+                        hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_STARTUP_PREVIEW));
                 }
                 else if (action == SETTINGS_ROW_LANGUAGE)
                 {

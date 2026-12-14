@@ -1560,13 +1560,15 @@ bool RenderStartupFrame(bool loaded);
 void FadeOutStartupScreen();
 // What the startup screen shows, set before the first RenderStartupFrame:
 // the Omni360 logo (the dot bouncing, then the mark forming); a terminal
-// printing each startup step as it happens; a video (UiSetStartupVideo);
+// printing each startup step as it happens; Orbit, the mark with an arc
+// circling it; a video (UiSetStartupVideo);
 // or, Off (issue #55), the background alone until loading is done, then
 // straight on.
 enum UiStartupStyle
 {
     UI_STARTUP_LOGO,
     UI_STARTUP_TERMINAL,
+    UI_STARTUP_ORBIT,
     UI_STARTUP_VIDEO,
     UI_STARTUP_OFF,
     UI_STARTUP_STYLE_COUNT
@@ -1575,6 +1577,10 @@ void UiSetStartupAnimation(int style);
 // The video Video plays: a file in game:\Videos, or "Theme/file" for one in
 // a theme's Videos folder. Without one, or if it won't play, the logo.
 void UiSetStartupVideo(const char *path);
+// Plays a startup animation full screen, as at startup, with loading done
+// after a couple of seconds; B stops it. video is Video's file, as above.
+// Fades back into the page after.
+void UiPreviewStartupAnimation(int style, const char *video);
 
 // A line for the terminal startup screen: one of startup's steps, done or
 // failed, or a plain line of text. From any thread, from main()'s first

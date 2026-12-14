@@ -6471,6 +6471,75 @@ static void DrawStartupMark(float hold, float alpha)
     }
 }
 
+// ---------------------------------------------------------------------------
+// Orbit startup screen
+// ---------------------------------------------------------------------------
+//
+// The mark alone, large, in the middle of a black screen, with a thin arc
+// in the accent circling it while Omni360 loads: its head runs on as it
+// grows, then its tail catches up, the tail fading to dark behind it. When
+// loading's done - and it has had ORBIT_MIN_MS to be seen - the arc fades,
+// and the screen fades into Home as the others do.
+
+#define ORBIT_MARK_SCALE 2.6f   // of Wordmark.h's 1080p mark: a little over a quarter of the screen's height
+#define ORBIT_MIN_MS     1600.0f
+#define ORBIT_END_MS     450.0f
+#define ORBIT_CYCLE_S    1.5f   // one grow-and-catch-up
+#define ORBIT_STEP       0.55f  // of a turn the arc moves on each cycle
+#define ORBIT_SPIN       0.3f   // turns a second, under that
+#define ORBIT_SEGMENTS   20     // the tail's fade, drawn as this many arcs
+
+static DWORD g_orbitEndAt = 0; // when loading was done and the arc began to fade
+
+// The mark's ring, arc and dot, centred on cx,cy at scale k.
+static void DrawOrbitMark(float cx, float cy, float k, float alpha)
+{
+    DrawArc(cx, cy, LOGO_RING_R * k, LOGO_RING_STROKE * k, LOGO_RING_START, LOGO_RING_SWEEP,
+            WithAlpha(LOGO_RING_COLOUR, alpha));
+    DrawArc(cx, cy, LOGO_ARC_R * k, LOGO_ARC_STROKE * k, LOGO_ARC_START, LOGO_ARC_SWEEP, WithAlpha(COL_GREEN_HI, alpha));
+    FillDot(cx, cy, LOGO_DOT_R * 2.0f * k, LOGO_DOT_R * 2.0f * k, WithAlpha(COL_GREEN_HI, alpha));
+}
+
+// One frame; true once the arc has faded after loading.
+static bool DrawOrbit(bool loaded, float alpha)
+{
+    const DWORD now = GetTickCount();
+    const float ms = (float)(now - g_startupShownAt), t = ms / 1000.0f;
+    DrawRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, WithAlpha(0xFF000000, alpha));
+
+    const float cx = g_M.screenW * 0.5f, cy = g_M.screenH * 0.5f;
+    const float intro = EaseOut(Seg(ms, 0.0f, 450.0f));
+    const float k = g_M.screenH / 1080.0f * ORBIT_MARK_SCALE * (0.92f + 0.08f * intro);
+    DrawOrbitMark(cx, cy, k, intro * alpha);
+
+    if (loaded && g_orbitEndAt == 0 && ms >= ORBIT_MIN_MS)
+        g_orbitEndAt = now;
+    const float end = g_orbitEndAt != 0 ? Clamp01((float)(now - g_orbitEndAt) / ORBIT_END_MS) : 0.0f;
+    const float shown = EaseOut(Seg(ms, 250.0f, 700.0f)) * (1.0f - EaseInOut(end)) * alpha;
+    if (shown > 0.0f)
+    {
+        // Head and tail, in turns: each cycle the head runs ORBIT_STEP on
+        // in its first half, the tail in its second, both eased.
+        const float cycles = t / ORBIT_CYCLE_S, whole = floorf(cycles), p = cycles - whole;
+        const float base = whole * ORBIT_STEP + t * ORBIT_SPIN;
+        const float head = base + EaseInOut(Seg(p, 0.0f, 0.55f)) * ORBIT_STEP + 0.04f;
+        const float tail = base + EaseInOut(Seg(p, 0.45f, 1.0f)) * ORBIT_STEP;
+        const float length = head - tail;
+
+        const float outer = (LOGO_RING_R + LOGO_RING_STROKE * 0.5f) * k;
+        const float r = outer * (1.14f + 0.04f * EaseOut(end)), stroke = outer * 0.045f;
+        const D3DCOLOR dim = MixColor(0xFF000000, COL_GREEN_HI, 0.18f);
+        const float seg = length / ORBIT_SEGMENTS;
+        for (int i = 0; i < ORBIT_SEGMENTS; ++i)
+        {
+            const float f = (i + 1.0f) / ORBIT_SEGMENTS; // 0 at the tail, 1 at the head
+            const D3DCOLOR c = MixColor(dim, COL_GREEN_HI, f * f);
+            DrawArc(cx, cy, r, stroke, fmodf(tail + seg * i, 1.0f), seg * 1.15f, WithAlpha(c, shown));
+        }
+    }
+    return end >= 1.0f;
+}
+
 static bool DrawTerminal(bool loaded, float alpha); // the terminal startup screen, below
 
 // ---------------------------------------------------------------------------
@@ -6632,6 +6701,8 @@ static bool DrawStartupScreen(bool loaded)
         return videoDone;
     if (g_startupStyle == UI_STARTUP_TERMINAL)
         return DrawTerminal(loaded, 1.0f);
+    if (g_startupStyle == UI_STARTUP_ORBIT)
+        return DrawOrbit(loaded, 1.0f);
     DrawStartupBackground(1.0f);
     if (g_startupStyle == UI_STARTUP_OFF)
         return loaded;
@@ -7129,6 +7200,64 @@ static bool DrawTerminal(bool loaded, float alpha)
     return since >= execMs + TERM_HOLD_MS;
 }
 
+// ---------------------------------------------------------------------------
+// Previewing a startup animation
+// ---------------------------------------------------------------------------
+
+#define PREVIEW_LOADED_MS 2500 // when the preview pretends loading is done
+
+void UiPreviewStartupAnimation(int style, const char *video)
+{
+    if (!g_Initialized || style < 0 || style >= UI_STARTUP_STYLE_COUNT)
+        return;
+    // From the start, as if Omni360 had just been started.
+    g_startupStyle = style;
+    g_startupShownAt = 0;
+    g_startupLoadedAt = 0;
+    g_startupFading = false;
+    g_startupFadeAt = 0;
+    g_orbitEndAt = 0;
+    g_termClock = 0.0f;
+    g_termTick = 0;
+    g_termShown = 0;
+    g_termLineAt = 0.0f;
+    g_termDoneAt = -1.0f;
+    if (g_video != NULL)
+        g_video->Release();
+    g_video = NULL;
+    g_videoTried = g_videoHeld = g_videoEnded = false;
+    g_videoFrames = 0;
+    g_videoDipAt = 0;
+    UiSetStartupVideo(video);
+
+    const DWORD start = GetTickCount();
+    WORD last = 0xFFFF; // a B already down isn't a press
+    for (;;)
+    {
+        WORD down = 0;
+        for (DWORD i = 0; i < XUSER_MAX_COUNT; ++i)
+        {
+            XINPUT_STATE state;
+            if (XInputGetState(i, &state) == ERROR_SUCCESS)
+                down |= state.Gamepad.wButtons;
+        }
+        if (last != 0xFFFF && (down & ~last & XINPUT_GAMEPAD_B))
+            break;
+        last = down;
+        if (RenderStartupFrame(GetTickCount() - start >= PREVIEW_LOADED_MS))
+            break;
+        Sleep(16);
+    }
+    if (g_video != NULL)
+    {
+        g_video->Stop(XMEDIA_STOP_IMMEDIATE);
+        g_video->Release();
+        g_video = NULL;
+        g_videoEnded = true;
+    }
+    FadeOutStartupScreen(); // into the page it came from, as into Home at startup
+}
+
 static void ReleaseTerminalFont()
 {
     if (g_termFont != NULL)
@@ -7383,6 +7512,8 @@ static void EndFrame()
                 DrawRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, WithAlpha(0xFF000000, alpha));
             else if (g_startupStyle == UI_STARTUP_TERMINAL)
                 DrawTerminal(true, alpha);
+            else if (g_startupStyle == UI_STARTUP_ORBIT)
+                DrawOrbit(true, alpha);
             else
             {
                 DrawStartupBackground(alpha);
