@@ -24505,11 +24505,54 @@ static bool ApplyTrainerUpdateFix(unsigned long titleId, const TrainerUpdateFix 
     return true;
 }
 
+// Which of a game's trainer files to use, when its folder holds more than
+// one - a custom one dropped in beside the pack's, say (Trainers.h). One
+// file needs no asking. False when cancelled.
+static bool ChooseTrainerFile(unsigned long titleId)
+{
+    static char names[MAX_TRAINER_FILES][96];
+    const int count = TrainerFilesFor(titleId, names, MAX_TRAINER_FILES);
+    if (count <= 1)
+        return true;
+    char currentPath[300] = "";
+    FindTrainer(titleId, currentPath, sizeof(currentPath));
+    const char *slash = strrchr(currentPath, '\\');
+    const char *current = slash != NULL ? slash + 1 : currentPath;
+    static char labelsText[MAX_TRAINER_FILES][96];
+    const char *labels[MAX_TRAINER_FILES];
+    int focus = 0;
+    for (int i = 0; i < count; ++i)
+    {
+        _snprintf(labelsText[i], sizeof(labelsText[i]), "%s", names[i]);
+        labelsText[i][sizeof(labelsText[i]) - 1] = '\0';
+        labelsText[i][strlen(labelsText[i]) - 4] = '\0'; // less ".xex"
+        labels[i] = labelsText[i];
+        if (_stricmp(names[i], current) == 0)
+            focus = i;
+    }
+    HoldDialogBackdrop();
+    const int picked = ShowAlertListUI(Tr(STR_TRAINER), NULL, labels, NULL, count, focus);
+    ReleaseDialogBackdrop();
+    if (picked < 0)
+        return false;
+    const bool changed = _stricmp(names[picked], current) != 0;
+    if (!SaveTrainerChoice(titleId, names[picked]))
+    {
+        ShowShellToast(Tr(STR_NOT_SAVED), names[picked], UI_TOAST_ERROR);
+        return false;
+    }
+    if (changed)
+        g_trainerChoices++; // what starts with the game may have changed
+    return true;
+}
+
 // The trainer's cheats, each On or Off: A turns the focused one over, B saves
 // and closes. Nothing is on but what's chosen here - or, before anything is,
 // what the trainer has on by default (Trainers.h).
 static void ChooseTrainerCheats(unsigned long titleId, const char *shownName)
 {
+    if (!ChooseTrainerFile(titleId))
+        return;
     char path[300];
     if (!FindTrainer(titleId, path, sizeof(path)))
         return;
