@@ -50,7 +50,7 @@ The console tops out around 10 MB/s through the helper, against usually 2-7 MB/s
 
 ## Downloads the PC fetches ahead
 
-When you queue a game, a DLC pack or a title update behind one that is downloading, the console tells the helper to fetch it ahead of time. The helper keeps that one going in the background even while the console reads the active download, and it **carries on when you switch the console off**: leave the PC on and the next file is ready by the time you come back. The Queue shows a waiting job as coming from the PC with a percentage, so you can see how far along it is. It works for whole archive.org files (a Store game, a whole DLC pack, a title update); a single file picked out of a pack is read from its own address and isn't fetched ahead.
+When you queue a game, a DLC pack or a title update, the console tells the helper about it. While the console is downloading, the helper leaves the rest of the queue alone, so the two don't split Internet Archive's speed. Once the console stops downloading, while it installs or **when you switch it off**, the helper fetches what's queued, one file at a time in the order you queued them. Leave the PC on and they're ready when you come back. The Queue shows a waiting job as coming from the PC with a percentage, so you can see how far along it is. It works for whole archive.org files (a Store game, a whole DLC pack, a title update); a single file picked out of a pack is read from its own address and isn't fetched ahead.
 
 ## If the computer goes away
 

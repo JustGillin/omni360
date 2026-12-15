@@ -51,6 +51,13 @@ type download struct {
 	// comes first; one only asked for ahead (/fetch, a game queued behind
 	// it) waits while one is.
 	lastServed time.Time
+
+	// When /fetch first asked for the whole file: the console queued it.
+	// Queued files are fetched one at a time, in this order, so with the
+	// console off the first finishes instead of all of them sharing
+	// archive.org's limit (issue #40; d9c98dc is what that sharing did).
+	// Zero for one only read by the console, which counts as first.
+	asked time.Time
 }
 
 // foreground is whether the console has read from it in the last 30 seconds.
@@ -89,7 +96,8 @@ func (s *store) cachePath(item, file string) string {
 	return filepath.Join(s.dir, hex.EncodeToString(h[:8]))
 }
 
-func archiveURL(item, file string) string {
+// archiveURL is a variable so the tests can point it at a server of their own.
+var archiveURL = func(item, file string) string {
 	return "https://archive.org/download/" + url.PathEscape(item) + "/" + url.PathEscape(file)
 }
 
@@ -224,22 +232,56 @@ func (s *store) foregroundBusy(except *download) bool {
 	return false
 }
 
+// earlierBusy is whether a download queued before d, that the console
+// isn't reading either, still has anything to fetch.
+func (s *store) earlierBusy(d *download) bool {
+	d.mu.Lock()
+	asked := d.asked
+	d.mu.Unlock()
+	s.mu.Lock()
+	all := make([]*download, 0, len(s.all))
+	for _, o := range s.all {
+		if o != d {
+			all = append(all, o)
+		}
+	}
+	s.mu.Unlock()
+	for _, o := range all {
+		o.mu.Lock()
+		before := o.asked.Before(asked) && o.failed == nil // a failed one holds nothing up
+		o.mu.Unlock()
+		if before && !o.foreground() && o.busy() {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *store) worker(d *download, f *os.File) {
 	for {
 		// A game queued behind the one the console is downloading waits its
-		// turn, so it doesn't share archive.org's limit with it.
-		if !d.foreground() && s.foregroundBusy(d) {
+		// turn, so it doesn't share archive.org's limit with it; and behind
+		// one queued before it, so they finish in the order they were queued.
+		if !d.foreground() && (s.foregroundBusy(d) || s.earlierBusy(d)) {
 			time.Sleep(time.Second)
 			continue
 		}
 
 		d.mu.Lock()
+		waited := false
 		for len(d.pending) == 0 && d.failed == nil {
 			d.cond.Wait() // nothing asked for yet
+			waited = true
 		}
 		if d.failed != nil {
 			d.mu.Unlock()
 			return
+		}
+		if waited {
+			// Asked for while it slept: whether it's its turn is asked again,
+			// or every connection's first piece would skip the queue.
+			d.mu.Unlock()
+			continue
 		}
 		c := d.pending[0]
 		d.pending = d.pending[1:]
@@ -366,6 +408,9 @@ func (d *download) want(from, to int64) {
 // that it hasn't reached yet.
 func (d *download) wantAll() {
 	d.mu.Lock()
+	if d.asked.IsZero() {
+		d.asked = time.Now()
+	}
 	d.want(0, d.size)
 	d.mu.Unlock()
 }
