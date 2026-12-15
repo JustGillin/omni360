@@ -35,6 +35,16 @@ FILTER_ORIGINAL_XBOX = Original Xbox
 FILTER_ARCADE = Arcade
 FILTER_INDIE_GAMES = Indie games
 FILTER_HIDDEN = Hidden
+LIB_VIEW = View
+LIB_VIEW_SMALL = Small tiles
+LIB_VIEW_SMALL_NOTE = More at once
+LIB_VIEW_MEDIUM = Medium tiles
+LIB_VIEW_MEDIUM_NOTE = The usual size
+LIB_VIEW_LARGE = Large tiles
+LIB_VIEW_LARGE_NOTE = Bigger covers
+LIB_VIEW_LIST = List
+LIB_VIEW_LIST_NOTE = One a row, with its name
+LIB_VIEW_NOW = {1} (now)
 
 # ---- Tile pills
 PILL_IN_DRIVE = IN DRIVE

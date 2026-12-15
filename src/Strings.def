@@ -48,6 +48,17 @@ STR(FILTER_ORIGINAL_XBOX,   "Original Xbox")
 STR(FILTER_ARCADE,          "Arcade")
 STR(FILTER_INDIE_GAMES,     "Indie games")
 STR(FILTER_HIDDEN,          "Hidden")
+// The View button at the right of that row, and its menu (issue #105).
+STR(LIB_VIEW,               "View")
+STR(LIB_VIEW_SMALL,         "Small tiles")
+STR(LIB_VIEW_SMALL_NOTE,    "More at once")
+STR(LIB_VIEW_MEDIUM,        "Medium tiles")
+STR(LIB_VIEW_MEDIUM_NOTE,   "The usual size")
+STR(LIB_VIEW_LARGE,         "Large tiles")
+STR(LIB_VIEW_LARGE_NOTE,    "Bigger covers")
+STR(LIB_VIEW_LIST,          "List")
+STR(LIB_VIEW_LIST_NOTE,     "One a row, with its name")
+STR(LIB_VIEW_NOW,           "{1} (now)")
 
 // ---- Tile pills -------------------------------------------------------------
 STR(PILL_IN_DRIVE,          "IN DRIVE")

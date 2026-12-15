@@ -81,6 +81,21 @@ enum UiTileStyle
 
 void UiSetTileStyle(int style);
 
+// How the Games, Apps, Homebrew and Emulators grids show what's on them,
+// from the View button at the right of their filter row (issue #105): tiles
+// smaller (more across), the usual size, larger (fewer across), or a list of
+// one game a row with its cover small beside its name. Takes effect at once.
+enum UiLibraryView
+{
+    UI_LIBRARY_VIEW_SMALL,
+    UI_LIBRARY_VIEW_MEDIUM,
+    UI_LIBRARY_VIEW_LARGE,
+    UI_LIBRARY_VIEW_LIST,
+    UI_LIBRARY_VIEW_COUNT
+};
+
+void UiSetLibraryView(int view);
+
 // Whether a 3D case's front has the cover's banner across its top, as the
 // real cover does - the header the tiles cut off and stand down the side.
 void UiSetCaseBanner(bool on);
@@ -1502,6 +1517,16 @@ struct LibraryPageView
     int filter;
     bool filterFocused;
 
+    // The View button, at the right of the filter row - the row is drawn for
+    // it alone when there are no filters. viewLabel is its name; viewFocused:
+    // it has focus, not the grid or a filter.
+    const char *viewLabel;
+    bool viewFocused;
+
+    // Per game in games, or NULL: a word or two the List view shows on the
+    // right of its row - the library's kind of game (Xbox 360, Arcade...).
+    const char *const *details;
+
     // Per game in games, or NULL: the name to show in place of displayName
     // (a rename; NULL entries keep the package's). Favourites carry no mark
     // of their own - as on the Xbox dashboard, being on the Favorites page is
@@ -1513,7 +1538,7 @@ struct LibraryPageView
 // by this many rows - and how many tiles there are across. scroll counts
 // rows, not games.
 int LibraryPageVisibleRows(const LibraryPageView &view);
-int LibraryGridColumns();
+int LibraryGridColumns(); // 1 in the List view
 
 // The Store's grid of covers - a letter's page, and a search's hits - is its
 // own width: it runs the full page where the library sits beside a sidebar,

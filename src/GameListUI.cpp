@@ -2298,6 +2298,18 @@ void UiSetTileStyle(int style)
     g_tileStyle = (style >= 0 && style < UI_TILE_STYLE_COUNT) ? style : UI_TILE_SQUARE;
 }
 
+static int g_libraryView = UI_LIBRARY_VIEW_MEDIUM;
+
+void UiSetLibraryView(int view)
+{
+    g_libraryView = (view >= 0 && view < UI_LIBRARY_VIEW_COUNT) ? view : UI_LIBRARY_VIEW_MEDIUM;
+}
+
+static bool LibraryIsList()
+{
+    return g_libraryView == UI_LIBRARY_VIEW_LIST;
+}
+
 static int g_carouselStyle = UI_CAROUSEL_DEFAULT;
 
 // The look of the carousel being laid out or drawn: the one in use's, or a
@@ -8834,10 +8846,16 @@ static LibraryLayout ComputeLibraryLayout(const LibraryPageView &view)
     // moment a page grew past one screen.
     L.tile = (g_M.contentW - ScrollGutter() - (L.cols - 1) * L.gap) / (float)L.cols;
     L.tileH = TileHeightFor(L.tile);
+    if (LibraryIsList())
+    {
+        // A row: the full width, a small cover's height.
+        L.gap = S(8.0f);
+        L.tileH = S(74.0f);
+    }
     L.pitch = L.tileH + L.gap;
 
     // The filters first, under the heading, then the keys notice, then the grid.
-    L.showFilters = view.filters != NULL && view.filterCount > 0;
+    L.showFilters = (view.filters != NULL && view.filterCount > 0) || view.viewLabel != NULL;
     L.filtersH = S(42.0f);
     L.bannerY = g_M.listYTitleOnly + (L.showFilters ? L.filtersH + S(18.0f) : 0.0f);
     L.top = L.bannerY + (L.showBanner ? L.bannerH + S(18.0f) : 0.0f);
@@ -8859,8 +8877,30 @@ static LibraryLayout ComputeLibraryLayout(const LibraryPageView &view)
 static void DrawLibraryFilters(const LibraryPageView &view, const LibraryLayout &L, bool text)
 {
     float x = g_M.contentX;
-    const float right = g_M.contentX + g_M.contentW;
-    for (int i = 0; i < view.filterCount; ++i)
+    float right = g_M.contentX + g_M.contentW;
+    const float y0 = g_M.listYTitleOnly;
+
+    // The View button, at the right end over the scrollbar's edge: a plate
+    // always, as it's a button rather than a choice.
+    if (view.viewLabel != NULL)
+    {
+        const float w = TextWidth(view.viewLabel, FILTER_LABEL_SIZE, true) + S(40.0f);
+        const float vx = right - w;
+        if (!text)
+        {
+            FillRound(vx, y0, w, L.filtersH, L.filtersH * 0.5f, COL_SURFACE);
+            if (view.viewFocused)
+                FocusRing(vx, y0, w, L.filtersH, L.filtersH * 0.5f);
+        }
+        else
+        {
+            TextMid(vx + w * 0.5f, y0 + L.filtersH * 0.5f, FILTER_LABEL_SIZE, COL_TEXT, view.viewLabel,
+                    ATGFONT_CENTER_X, 0.0f, true);
+        }
+        right = vx - S(12.0f);
+    }
+
+    for (int i = 0; i < view.filterCount && view.filters != NULL; ++i)
     {
         const char *label = view.filters[i];
         const float w = TextWidth(label, FILTER_LABEL_SIZE, true) + S(40.0f);
@@ -8893,11 +8933,22 @@ int LibraryPageVisibleRows(const LibraryPageView &view)
 
 int LibraryGridColumns()
 {
+    if (LibraryIsList())
+        return 1;
     // Portrait's tiles are taller: one more across keeps them a size that
     // leaves a couple of rows on screen.
+    int cols;
     if (g_tileStyle == UI_TILE_WIDE)
-        return g_M.gridCols > 2 ? g_M.gridCols - 1 : 2; // wider tiles: a column fewer
-    return g_M.gridCols + (g_tileStyle == UI_TILE_PORTRAIT || g_tileStyle == UI_TILE_BOX ? 1 : 0);
+        cols = g_M.gridCols > 2 ? g_M.gridCols - 1 : 2; // wider tiles: a column fewer
+    else
+        cols = g_M.gridCols + (g_tileStyle == UI_TILE_PORTRAIT || g_tileStyle == UI_TILE_BOX ? 1 : 0);
+    // The View button's sizes: Small two more across (one on a 4:3 screen),
+    // Large one fewer.
+    if (g_libraryView == UI_LIBRARY_VIEW_SMALL)
+        cols += g_M.gridCols >= 5 ? 2 : 1;
+    else if (g_libraryView == UI_LIBRARY_VIEW_LARGE && cols > 2)
+        cols--;
+    return cols;
 }
 
 // The focused tile grows to 105% over a few frames. Kept here between frames:
@@ -9181,6 +9232,70 @@ static bool ItemNamedUnfocused(const LibraryItems &it, int item)
     return TilesNamed() || ((ItemIsDisc(it, item) || it.view->isApps) && ItemBoxArt(it, item) == NULL);
 }
 
+// The List view's rows: the plate, the cover small at its left - a square
+// a little inside the row - then the name, and on the right the game's kind.
+#define LIST_ROW_INSET   S(7.0f)
+#define LIST_NAME_SIZE   0.85f
+#define LIST_DETAIL_SIZE 0.72f
+
+static const char *ItemDetail(const LibraryItems &it, int item)
+{
+    if (ItemIsDisc(it, item) || it.view->details == NULL)
+        return NULL;
+    return it.view->details[ItemGameIndex(it, item)];
+}
+
+// The disc's mark and label sit at the right of its row, level with its
+// middle: PillsFor puts them at a tile's top-right corner.
+static TilePills ListRowPills(const LibraryItems &it, int item, float x, float y, float w, float rowH)
+{
+    return PillsFor(it, item, x - S(10.0f), y + rowH * 0.5f - S(25.0f), w);
+}
+
+static void DrawListRowQuads(const LibraryItems &it, int item, float x, float y, float w, float h, float rowH,
+                             bool focused, bool remembered)
+{
+    const float r = g_M.radius;
+    FillRound(x, y, w, h, r, focused ? COL_SURFACE_HI : COL_SURFACE);
+    if (h < rowH)
+        return; // the peeking row: its plate is enough
+    const float thumb = rowH - LIST_ROW_INSET * 2.0f;
+    DrawItemArt(it, item, x + LIST_ROW_INSET, y + LIST_ROW_INSET, thumb, thumb);
+    DrawDiscProgress(it, item, x + LIST_ROW_INSET, y + LIST_ROW_INSET, thumb, thumb, 0.0f);
+    DrawPillQuads(ListRowPills(it, item, x, y, w, rowH));
+    if (focused)
+        FocusRing(x, y, w, h, r);
+    else if (remembered)
+        StrokeRound(x - S(3.0f), y - S(3.0f), w + S(6.0f), h + S(6.0f), r > 0.0f ? r + S(3.0f) : 0.0f, S(2.0f),
+                    COL_REMEMBERED);
+}
+
+static void DrawListRowText(const LibraryItems &it, int item, float x, float y, float w, float rowH, bool focused)
+{
+    const float thumb = rowH - LIST_ROW_INSET * 2.0f;
+    DrawItemLetter(it, item, x + LIST_ROW_INSET, y + LIST_ROW_INSET, thumb, thumb, 0.0f, false);
+    const TilePills pills = ListRowPills(it, item, x, y, w, rowH);
+    DrawPillText(pills);
+
+    const float cy = y + rowH * 0.5f;
+    float right = x + w - S(20.0f);
+    if (pills.disc)
+        right = (pills.count > 0 ? pills.rect[0].x : pills.discX - pills.discD * 0.5f) - S(14.0f);
+    const char *detail = ItemDetail(it, item);
+    if (detail != NULL && detail[0] != '\0')
+    {
+        TextMid(right, cy, LIST_DETAIL_SIZE, COL_TEXT2, detail, ATGFONT_RIGHT);
+        right -= TextWidth(detail, LIST_DETAIL_SIZE) + S(24.0f);
+    }
+    const float nameX = x + LIST_ROW_INSET + thumb + S(18.0f);
+    if (right - nameX < S(40.0f))
+        return;
+    if (focused)
+        MarqueeTextMid(nameX, cy, LIST_NAME_SIZE, COL_TEXT, ItemName(it, item), right - nameX, true);
+    else
+        TextMid(nameX, cy, LIST_NAME_SIZE, COL_TEXT, ItemName(it, item), ATGFONT_TRUNCATED, right - nameX, true);
+}
+
 void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCount)
 {
     if (!g_Initialized)
@@ -9203,6 +9318,7 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
     items.count = (view.order != NULL ? view.orderCount : gameCount) + items.discItems;
 
     const LibraryLayout L = ComputeLibraryLayout(view);
+    const bool list = LibraryIsList();
     g_storeFrame++; // Wide's wallpapers are marked as in use by it
 
     // Scrolled by whole rows: KeepSelectionVisible works in rows here.
@@ -9272,6 +9388,23 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
                 break;
 
             const float x = g_M.contentX + col * (L.tile + L.gap);
+
+            if (list)
+            {
+                // A row of the List view: the focus is its ring, no growing.
+                DrawListRowQuads(items, item, x, y, L.tile, h, L.tileH, !peek && item == selected && view.focused,
+                                 !peek && item == selected);
+                if (!peek && tileTextCount < MAX_VISIBLE_TILES)
+                {
+                    tileText[tileTextCount].x = x;
+                    tileText[tileTextCount].y = y;
+                    tileText[tileTextCount].s = L.tile;
+                    tileText[tileTextCount].h = L.tileH;
+                    tileText[tileTextCount].item = item;
+                    tileTextCount++;
+                }
+                continue;
+            }
 
             if (!peek && item == selected && view.focused)
             {
@@ -9366,6 +9499,11 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
     for (int i = 0; i < tileTextCount; ++i)
     {
         const TileText &t = tileText[i];
+        if (list)
+        {
+            DrawListRowText(items, t.item, t.x, t.y, t.s, t.h, t.item == selected && view.focused);
+            continue;
+        }
         DrawPillText(PillsFor(items, t.item, t.x, t.y, t.s));
         DrawItemLetter(items, t.item, t.x, t.y, t.s, t.h, bandH, ItemNamedUnfocused(items, t.item));
 

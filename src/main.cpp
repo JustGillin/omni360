@@ -111,6 +111,7 @@ extern "C" NTSTATUS XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
 #define ACCENT_KEY "accent: "              // an accent name, or unset for the theme's own
 #define TEXT_SIZE_KEY "text-size: "        // small (unset), medium or large
 #define TILE_STYLE_KEY "tile-style: "      // square (unset), portrait, wide or box
+#define LIBRARY_VIEW_KEY "library-view: "  // small, medium (unset), large or list - the View button's
 #define HOME_VIEW_KEY "home-view: "        // recent (unset), games or all - Home's row
 #define CAROUSEL_STYLE_KEY "carousel-style: " // default (unset) or nxe - how Home's carousel looks
 #define INSTALL_TYPE_KEY "install-type: "   // "folder" copies a game's files out rather than making a GOD package - Store and disc installs
@@ -614,6 +615,19 @@ static int TileStyleSetting()
         if (_stricmp(value, kTileStyleNames[i]) == 0)
             return i;
     return UI_TILE_SQUARE;
+}
+
+// The View button's choice on the Games and app pages, as UI_LIBRARY_VIEW_*.
+static const char *const kLibraryViewNames[UI_LIBRARY_VIEW_COUNT] = { "small", "medium", "large", "list" };
+
+static int LibraryViewSetting()
+{
+    char value[16];
+    GetSettingsPath(LIBRARY_VIEW_KEY, "medium", value, sizeof(value));
+    for (int i = 0; i < UI_LIBRARY_VIEW_COUNT; ++i)
+        if (_stricmp(value, kLibraryViewNames[i]) == 0)
+            return i;
+    return UI_LIBRARY_VIEW_MEDIUM;
 }
 
 // What Home's row shows: the games played last, or - as a carousel -
@@ -3935,6 +3949,7 @@ struct Shelf
     char pathList[MAX_TEXT_LENGTH]; // the folders, for an empty page: "Hdd1:\Apps, Usb0:\Apps"
     int selected;
     int scroll; // -1 until placed - see LibraryPageView
+    bool onView; // the View button, over the grid, has focus
 };
 
 static Shelf g_shelves[SHELF_COUNT];
@@ -7946,6 +7961,37 @@ static void StepTileStyle(int step)
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
     UiSetTileStyle(style);
     dprintf("Tile style set to %s\n", kTileStyleNames[style]);
+}
+
+// A on the View button: the tile sizes and the list, as a menu with the one
+// in use focused, saved and shown at once. True when it changed.
+static bool PickLibraryView()
+{
+    static const StringId labelIds[UI_LIBRARY_VIEW_COUNT] = { STR_LIB_VIEW_SMALL, STR_LIB_VIEW_MEDIUM,
+                                                              STR_LIB_VIEW_LARGE, STR_LIB_VIEW_LIST };
+    static const StringId noteIds[UI_LIBRARY_VIEW_COUNT] = { STR_LIB_VIEW_SMALL_NOTE, STR_LIB_VIEW_MEDIUM_NOTE,
+                                                             STR_LIB_VIEW_LARGE_NOTE, STR_LIB_VIEW_LIST_NOTE };
+    const int now = LibraryViewSetting();
+    const char *labels[UI_LIBRARY_VIEW_COUNT], *notes[UI_LIBRARY_VIEW_COUNT];
+    for (int i = 0; i < UI_LIBRARY_VIEW_COUNT; ++i)
+    {
+        labels[i] = Tr(labelIds[i]);
+        notes[i] = Tr(noteIds[i]);
+    }
+    char nowLabel[96];
+    TrFormat(nowLabel, sizeof(nowLabel), STR_LIB_VIEW_NOW, Tr(labelIds[now]));
+    nowLabel[sizeof(nowLabel) - 1] = '\0';
+    labels[now] = nowLabel;
+
+    const int picked = ShowAlertListUI(Tr(STR_LIB_VIEW), NULL, labels, notes, UI_LIBRARY_VIEW_COUNT, now);
+    ResyncUiInput();
+    if (picked < 0 || picked >= UI_LIBRARY_VIEW_COUNT || picked == now)
+        return false;
+    if (!SetSettingsValue(LIBRARY_VIEW_KEY, picked == UI_LIBRARY_VIEW_MEDIUM ? "" : kLibraryViewNames[picked]))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+    UiSetLibraryView(picked);
+    dprintf("Library view set to %s\n", kLibraryViewNames[picked]);
+    return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -17249,6 +17295,7 @@ struct Shell
     // whether the row has focus rather than the grid.
     int libraryFilter;
     bool libraryOnFilters;
+    bool libraryOnView; // the View button, at the row's right end, has focus
     int storeGameFocus;     // STORE_GAME_FOCUS_*
     int storeVersionChosen; // the one Install installs - the Versions button picks another (ChooseStoreVersion)
     bool storeShotsAsked;   // its screenshots, once its details came
@@ -25600,11 +25647,21 @@ static LibraryPageView MakeLibraryView(const Shell &shell, const Library &lib, c
         }
         view.filterFocused = shell.libraryOnFilters && !shell.sidebarFocused;
     }
+    view.viewLabel = Tr(STR_LIB_VIEW);
+    view.viewFocused = shell.libraryOnView && !shell.sidebarFocused;
+    // Each game's kind, for the List view's rows.
+    static const char *kinds[MAX_INSTALLED_GAMES];
+    const StringId kindIds[LIBRARY_FILTER_COUNT] = { STR_FILTER_ALL_GAMES, STR_FILTER_XBOX_360,
+                                                     STR_FILTER_ORIGINAL_XBOX, STR_FILTER_ARCADE,
+                                                     STR_FILTER_INDIE_GAMES, STR_FILTER_HIDDEN };
+    for (int i = 0; i < lib.count && i < MAX_INSTALLED_GAMES; ++i)
+        kinds[i] = Tr(kindIds[FilterOfGame(lib.games[i])]);
+    view.details = kinds;
     view.selected = shell.librarySelected;
     view.scroll = shell.libraryScroll;
     view.gamesPath = gamesPath;
     view.bannerText = NULL; // signing in is asked on the Store, where downloading starts
-    view.focused = !shell.sidebarFocused && !view.filterFocused; // the filter row may have it instead
+    view.focused = !shell.sidebarFocused && !view.filterFocused && !view.viewFocused; // the row may have it instead
     view.heading = NULL;
     view.emptyTitle = NULL;
     view.emptyHint = NULL;
@@ -25665,6 +25722,7 @@ static bool SearchLibrary(Shell &shell)
     shell.librarySelected = 0;
     shell.libraryScroll = -1;
     shell.libraryOnFilters = false;
+    shell.libraryOnView = false;
     dprintf("[library] search \"%s\"\n", g_libraryQuery);
     return true;
 }
@@ -25684,7 +25742,9 @@ static LibraryPageView MakeShelfView(const Shell &shell, ShelfKind kind)
     view.count = g_shelvesRead ? shelf.count : 0;
     view.selected = shelf.selected;
     view.scroll = shelf.scroll;
-    view.focused = !shell.sidebarFocused;
+    view.viewLabel = Tr(STR_LIB_VIEW);
+    view.viewFocused = shelf.onView && !shell.sidebarFocused;
+    view.focused = !shell.sidebarFocused && !view.viewFocused;
     view.heading = headings[kind];
     view.isApps = true;
     view.coverKeys = shelf.coverKeys;
@@ -32362,6 +32422,7 @@ int main()
     ApplyFontSetting();
     UiSetTextSize(TextSizeSetting());
     UiSetTileStyle(UI_TILE_SQUARE); // Games + Apps: covers, as the Store has them - Home has its own
+    UiSetLibraryView(LibraryViewSetting());
     UiSetHomeBackground(HomeBackgroundSetting());
     MigrateRecentHomeView();
     g_homeView = HomeViewSetting();
@@ -33638,24 +33699,58 @@ int main()
             // even when it took focus down into the games.
             const bool onFilters = hasFilters && shell.libraryOnFilters;
 
-            if (onFilters)
+            // The View button at the row's right end: it's there with or
+            // without filters, so it's always somewhere to go up to.
+            const bool onView = shell.libraryOnView;
+
+            if (onView)
+            {
+                // Left is the filters, or with none the sidebar; down goes
+                // into the games, and A opens its menu.
+                if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT)
+                {
+                    shell.libraryOnView = false;
+                    if (hasFilters)
+                        shell.libraryOnFilters = true;
+                    else
+                        FocusSidebar(shell);
+                }
+                else if (input.nav == XINPUT_GAMEPAD_DPAD_DOWN && itemCount > 0)
+                    shell.libraryOnView = false;
+                else if (pressed & XINPUT_GAMEPAD_A)
+                {
+                    if (PickLibraryView())
+                        shell.libraryScroll = -1; // placed again round the same game
+                    acted = true;
+                }
+                else if (toHome)
+                    FocusSidebar(shell); // B: to the sidebar, then from there Home
+            }
+            else if (onFilters)
             {
                 // The filter row: left and right choose - the grid follows
                 // at once, as on the dashboard - left off the first is the
-                // sidebar, and down or A goes into the games.
+                // sidebar, right off the last the View button, and down or
+                // A goes into the games.
                 if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && !StepLibraryFilter(shell, -1))
                     FocusSidebar(shell);
-                else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT)
-                    StepLibraryFilter(shell, 1);
+                else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT && !StepLibraryFilter(shell, 1))
+                {
+                    shell.libraryOnFilters = false;
+                    shell.libraryOnView = true;
+                }
                 else if ((input.nav == XINPUT_GAMEPAD_DPAD_DOWN || (pressed & XINPUT_GAMEPAD_A)) && itemCount > 0)
                     shell.libraryOnFilters = false;
                 else if (toHome)
                     FocusSidebar(shell); // B: to the sidebar, then from there Home
             }
-            else if (hasFilters && input.nav == XINPUT_GAMEPAD_DPAD_UP &&
-                     shell.librarySelected < LibraryGridColumns())
+            else if (input.nav == XINPUT_GAMEPAD_DPAD_UP && shell.librarySelected < LibraryGridColumns())
             {
-                shell.libraryOnFilters = true; // up off the first row
+                // Up off the first row: the filters, or the View button alone.
+                if (hasFilters)
+                    shell.libraryOnFilters = true;
+                else
+                    shell.libraryOnView = true;
             }
             else if ((input.triggers == UI_TRIGGER_LEFT || input.triggers == UI_TRIGGER_RIGHT) && !shell.sidebarFocused)
             {
@@ -33679,7 +33774,7 @@ int main()
                 SearchLibrary(shell);
                 acted = true;
             }
-            else if (onFilters || shell.libraryOnFilters)
+            else if (onFilters || shell.libraryOnFilters || onView || shell.libraryOnView)
             {
                 // Spent on the row, or on reaching it.
             }
@@ -33748,6 +33843,28 @@ int main()
             if (pressed & XINPUT_GAMEPAD_B)
             {
                 FocusSidebar(shell); // B there goes Home
+            }
+            else if (shelf.onView)
+            {
+                // The View button over the grid: left is the sidebar, down
+                // the grid, A its menu.
+                if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT)
+                {
+                    shelf.onView = false;
+                    FocusSidebar(shell);
+                }
+                else if (input.nav == XINPUT_GAMEPAD_DPAD_DOWN && count > 0)
+                    shelf.onView = false;
+                else if (pressed & XINPUT_GAMEPAD_A)
+                {
+                    if (PickLibraryView())
+                        shelf.scroll = -1;
+                    acted = true;
+                }
+            }
+            else if (input.nav == XINPUT_GAMEPAD_DPAD_UP && shelf.selected < LibraryGridColumns())
+            {
+                shelf.onView = true; // up off the first row
             }
             else if (StepGrid(input, count, LibraryPageVisibleRows(MakeShelfView(shell, kind)), shelf.selected))
             {
@@ -34787,7 +34904,11 @@ int main()
                     const int itemCount = LibraryShownGames(shell, lib) + LibraryDiscItems(shell);
                     const bool onDisc = LibraryDiscItems(shell) > 0 && shell.librarySelected == 0;
 
-                    if (view.filterFocused)
+                    if (view.viewFocused)
+                    {
+                        hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_LIB_VIEW));
+                    }
+                    else if (view.filterFocused)
                     {
                         // On the filter row: left and right choose, and the
                         // grid follows as they do.
@@ -34864,7 +34985,12 @@ int main()
             Shelf &shelf = g_shelves[kind];
             LibraryPageView view = MakeShelfView(shell, kind);
 
-            if (!shell.sidebarFocused)
+            if (!shell.sidebarFocused && view.viewFocused)
+            {
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_LIB_VIEW));
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_BUTTON_BACK));
+            }
+            else if (!shell.sidebarFocused)
             {
                 if (view.count > 0)
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_START));
