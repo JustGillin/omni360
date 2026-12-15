@@ -418,8 +418,10 @@ static void LoadOwnPreview(int index, const WallpaperEntry &e)
     unsigned char *bytes = ReadWholeFile(path, FULL_MAX_BYTES, &size);
     if (bytes == NULL)
         return;
+    // Your own can be a 4K photo: up to 4096 a side, one at a time on this
+    // worker (issue #106).
     int w = 0, h = 0;
-    unsigned long *pixels = DecodeImageToArgb(bytes, size, &w, &h);
+    unsigned long *pixels = DecodeLargeImageToArgb(bytes, size, &w, &h);
     free(bytes);
     if (pixels == NULL || w < 16 || h < 16)
     {
@@ -496,8 +498,9 @@ static void LoadHome()
     if (bytes == NULL)
         return;
 
+    // Large: your own image is saved as it is, and can be a 4K photo.
     int w = 0, h = 0;
-    unsigned long *pixels = DecodeImageToArgb(bytes, size, &w, &h);
+    unsigned long *pixels = DecodeLargeImageToArgb(bytes, size, &w, &h);
     free(bytes);
     if (pixels == NULL || w < 16 || h < 16)
     {
@@ -920,6 +923,14 @@ bool UseWallpaperFile(const char *path, const char *title)
     if (bytes == NULL)
     {
         dprintf("[wallpapers] couldn't read %s\n", path);
+        return false;
+    }
+    // Checked before it replaces anything, from its header: Home's loader
+    // takes up to 4096 a side.
+    if (!LargeImageFits(bytes, size))
+    {
+        dprintf("[wallpapers] %s won't do for Home (%s)\n", path, ImageDecodeError());
+        free(bytes);
         return false;
     }
     const char *dot = strrchr(name, '.');

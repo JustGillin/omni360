@@ -13956,8 +13956,8 @@ static bool PickHomePicture(char *value, size_t size)
     char name[128];
     if (!ImportPicture(path, IMAGES_DIR, name, sizeof(name)))
     {
-        ShowShellToast("Couldn't use that picture", "It may not be a JPG or PNG Omni360 can open, or the hard drive "
-                       "may be full.", UI_TOAST_ERROR);
+        ShowShellToast("Couldn't use that picture", "It may be over 4096 pixels a side or not a JPG or PNG Omni360 can open, or "
+                       "the hard drive may be full.", UI_TOAST_ERROR);
         return false;
     }
     _snprintf(value, size, "%s", name);
@@ -16571,13 +16571,16 @@ static bool BrowseWallpaperFile()
     char name[OWN_BACKGROUND_NAME];
     if (!CopyInByName(path, "game:\\Backgrounds", name, sizeof(name)) || !UseOwnBackground(name))
     {
-        ShowShellToast("Couldn't use that picture", "It may not be a JPG or PNG Omni360 can open, or the hard drive "
-                       "may be full.", UI_TOAST_ERROR);
+        ShowShellToast("Couldn't use that picture", "It may be over 4096 pixels a side or not a JPG or PNG Omni360 can open, or "
+                       "the hard drive may be full.", UI_TOAST_ERROR);
         return false;
     }
     if (!SetSettingsValue(HOME_BACKGROUND_KEY, kHomeBackgroundNames[UI_HOME_BG_CUSTOM]))
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
     UiSetHomeBackground(UI_HOME_BG_CUSTOM);
+    // Picking from the list reloads it on the worker; this one was saved here,
+    // so Home kept showing the old one until a restart (issue #106).
+    RequestHomeWallpaper();
     ShowShellToast(Tr(STR_WP_SET), name, UI_TOAST_SUCCESS);
     return true;
 }

@@ -93,8 +93,9 @@ the XEX when they're missing. The Font list leaves that folder out, since
 those fonts are on it by name already.
 
 Wallpapers too: in **Personalize → Wallpaper**, press **X** to browse your
-drives for a JPG or PNG. It's copied into `Backgrounds\` and set as Home's
-wallpaper, and it stays under the **Yours** tab afterwards.
+drives for a JPG or PNG, up to 4096 pixels a side and 8 MB. It's copied
+into `Backgrounds\` and set as Home's wallpaper, and it stays under the
+**Yours** tab afterwards.
 
 ## theme.txt
 

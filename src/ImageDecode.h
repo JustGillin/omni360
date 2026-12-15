@@ -21,6 +21,10 @@ unsigned long *DecodeImageToArgb(const unsigned char *data, unsigned long size, 
 // picture at a time, as Change cover's previews, never the cover workers.
 unsigned long *DecodeLargeImageToArgb(const unsigned char *data, unsigned long size, int *outW, int *outH);
 
+// From the header alone: whether DecodeLargeImageToArgb could take it - a
+// JPEG or PNG up to 4096 a side. Its memory isn't checked.
+bool LargeImageFits(const unsigned char *data, unsigned long size);
+
 // Why the last decode failed, for the log. Shared between threads, so only
 // a hint.
 const char *ImageDecodeError();

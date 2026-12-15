@@ -61,14 +61,23 @@ static unsigned long *DecodeArgb(const unsigned char *data, unsigned long size, 
     return pixels; // stb_image allocates with malloc, so free() frees it
 }
 
+// A refusal stb_image didn't make, for ImageDecodeError: stbi's own reason
+// is left from an earlier image then (issue #106's log said "bad png sig" of
+// a JPEG that was only too large).
+static const char *volatile g_refusal = NULL;
+
 // Its size from the header alone; false if it isn't one stb_image reads or
 // a side is over maxSide.
 static bool ImageFits(const unsigned char *data, unsigned long size, int maxSide, int *w, int *h)
 {
+    g_refusal = NULL;
     int channels = 0;
     if (!stbi_info_from_memory(data, (int)size, w, h, &channels))
         return false;
-    return *w >= 1 && *h >= 1 && *w <= maxSide && *h <= maxSide;
+    if (*w >= 1 && *h >= 1 && *w <= maxSide && *h <= maxSide)
+        return true;
+    g_refusal = maxSide == DECODE_MAX_SIDE ? "over 2560 pixels a side" : "over 4096 pixels a side";
+    return false;
 }
 
 unsigned long *DecodeImageToArgb(const unsigned char *data, unsigned long size, int *outW, int *outH)
@@ -93,13 +102,25 @@ unsigned long *DecodeLargeImageToArgb(const unsigned char *data, unsigned long s
         GlobalMemoryStatus(&status);
         const unsigned long long needed = (unsigned long long)w * h * 8 + 64ULL * 1024 * 1024;
         if (status.dwAvailPhys < needed)
+        {
+            g_refusal = "not enough memory free for its size";
             return NULL;
+        }
     }
     return DecodeArgb(data, size, outW, outH);
 }
 
+bool LargeImageFits(const unsigned char *data, unsigned long size)
+{
+    int w = 0, h = 0;
+    return ImageFits(data, size, DECODE_LARGE_MAX_SIDE, &w, &h);
+}
+
 const char *ImageDecodeError()
 {
+    const char *refusal = g_refusal;
+    if (refusal != NULL)
+        return refusal;
     const char *reason = stbi_failure_reason();
     return reason != NULL ? reason : "?";
 }
