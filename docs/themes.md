@@ -546,8 +546,10 @@ The carousel's options go **Games shown** (**Show**, **Order**, **Limit**),
 **Position**, **Size**, **Shape**, **Look**, **Text** and **Motion** - and
 last **This carousel** (**Add another**, **Remove**). Everything there is
 that carousel's alone. **Show** is **All games**, **Games and apps** (your
-games, then your apps; `games-and-apps`), one kind of game, or your
-**Favourites**; a theme from before with `home-view: all` reads its **All
+games, then your apps; `games-and-apps`), one kind of game, your
+**Favourites**, or one of your collections (**Y → Add to collection** on a
+game; `collection-3` in `settings.txt`, by the collection's number, and
+**All games** again if it's deleted); a theme from before with `home-view: all` reads its **All
 games** carousels as **Games and apps**. **Presets** has a small **A**: step
 to one, then press **A** to put it on. In Edit Home, move to a carousel
 with the D-pad to pick it, and **X** moves it. With nothing more that way

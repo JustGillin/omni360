@@ -2,7 +2,7 @@
 #define GAME_MARKS_H
 
 // ---------------------------------------------------------------------------
-// Favourites, hidden and renamed games
+// Favourites, hidden and renamed games, collections
 // ---------------------------------------------------------------------------
 //
 // What the user has said about their own games, kept in game:\GameMarks.txt
@@ -12,6 +12,9 @@
 //   hide   4D5307E6  Halo 3
 //   name   4D5307E6  Halo 3  Halo 3 (Campaign disc)
 //   exe    55530837  Hdd1:\Games\Watch_Dogs  game.xex
+//   lists  00000002  -              (the next collection's ID)
+//   list   00000001  Co-op night
+//   in     4D5307E6  Halo 3  00000001
 //
 // Fields are separated by tabs. A game is known by its title ID and the
 // name its package gives it, not the title ID alone: one title ID can be two
@@ -55,5 +58,25 @@ bool SetLaunchFile(unsigned long titleId, const char *folder, const char *file);
 // - asked once, as plenty of homebrew never goes online. Known by its path.
 bool SocketsAsked(unsigned long titleId, const char *path);
 bool SetSocketsAsked(unsigned long titleId, const char *path);
+
+// Collections: lists of games you name yourself, as many as you like (up to
+// COLLECTIONS_MAX), each a choice in a carousel's Show (issue #107). Known
+// by an ID that never changes, so renaming one keeps every carousel showing
+// it; in the order they were made. A game is in one by its title ID and
+// package name, as a favourite is.
+#define COLLECTIONS_MAX     32
+#define COLLECTION_NAME_MAX 40 // bytes of UTF-8
+
+int CollectionCount();
+unsigned long CollectionIdAt(int index); // 0 past the end
+const char *CollectionName(unsigned long id); // NULL if there's none by that ID
+int CollectionSize(unsigned long id);
+// Its ID, or 0 if the name is empty, there are COLLECTIONS_MAX already, or
+// the file couldn't be written.
+unsigned long AddCollection(const char *name);
+bool RenameCollection(unsigned long id, const char *name);
+bool DeleteCollection(unsigned long id); // and every game's place in it
+bool InCollection(unsigned long id, unsigned long titleId, const char *name);
+bool SetInCollection(unsigned long id, unsigned long titleId, const char *name, bool in);
 
 #endif

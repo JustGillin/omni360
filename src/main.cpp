@@ -1068,13 +1068,95 @@ static const char *const kCarouselShowNames[CAROUSEL_SHOW_COUNT] = { "All games"
                                                                      "Homebrew", "Favourites" };
 static const char *const kCarouselOrderKeys[3] = { "a-z", "played", "added" };
 
+// Show's values past the fixed ones: a collection of yours (issue #107),
+// CAROUSEL_SHOW_COLLECTION + its ID - "collection-3" in settings.txt. By ID,
+// so renaming one keeps it shown; deleting one puts its carousels back to
+// All games.
+#define CAROUSEL_SHOW_COLLECTION 1000
+static bool ShowIsCollection(int show)
+{
+    return show >= CAROUSEL_SHOW_COLLECTION;
+}
+
+// What it shows: a deleted collection's carousel, all your games.
+static int LiveShow(int show)
+{
+    if (ShowIsCollection(show) && CollectionName((unsigned long)(show - CAROUSEL_SHOW_COLLECTION)) == NULL)
+        return CAROUSEL_SHOW_ALL;
+    return show;
+}
+
+static void CarouselShowKey(int show, char *out, int size)
+{
+    show = LiveShow(show);
+    if (ShowIsCollection(show))
+        _snprintf(out, size, "collection-%d", show - CAROUSEL_SHOW_COLLECTION);
+    else
+        _snprintf(out, size, "%s", kCarouselShowKeys[show >= 0 && show < CAROUSEL_SHOW_COUNT ? show : 0]);
+    out[size - 1] = '\0';
+}
+
+// False, and show left alone, for a word that's none of them.
+static bool CarouselShowFromKey(const char *word, int *show)
+{
+    if (_strnicmp(word, "collection-", 11) == 0)
+    {
+        const int id = atoi(word + 11);
+        if (id <= 0)
+            return false;
+        *show = CAROUSEL_SHOW_COLLECTION + id;
+        return true;
+    }
+    for (int k = 0; k < CAROUSEL_SHOW_COUNT; ++k)
+        if (_stricmp(word, kCarouselShowKeys[k]) == 0)
+        {
+            *show = k;
+            return true;
+        }
+    return false;
+}
+
+// Edit Home's name for it: a collection's own, as you named it.
+static const char *CarouselShowName(int show)
+{
+    show = LiveShow(show);
+    if (ShowIsCollection(show))
+    {
+        const char *name = CollectionName((unsigned long)(show - CAROUSEL_SHOW_COLLECTION));
+        return name;
+    }
+    return kCarouselShowNames[show >= 0 && show < CAROUSEL_SHOW_COUNT ? show : 0];
+}
+
+// Show stepped through the fixed ones, then your collections in the order
+// they were made, round again.
+static void StepCarouselShow(int *show, int step)
+{
+    *show = LiveShow(*show);
+    const int count = CAROUSEL_SHOW_COUNT + CollectionCount();
+    int at = 0;
+    if (ShowIsCollection(*show))
+    {
+        for (int i = 0; i < CollectionCount(); ++i)
+            if (CAROUSEL_SHOW_COLLECTION + (int)CollectionIdAt(i) == *show)
+                at = CAROUSEL_SHOW_COUNT + i;
+    }
+    else
+        at = *show;
+    at = ((at + step) % count + count) % count;
+    *show = at < CAROUSEL_SHOW_COUNT ? at : CAROUSEL_SHOW_COLLECTION + (int)CollectionIdAt(at - CAROUSEL_SHOW_COUNT);
+}
+
 // A carousel's title, for over its row: what it shows - "Recently played"
 // for everything by when it was played, as the Recent row is.
 static const char *CarouselTitle(int show, int order)
 {
+    show = LiveShow(show);
     static const char *const kTitles[CAROUSEL_SHOW_COUNT] = { "All games", "Games and apps", "Xbox 360",
                                                               "Original Xbox", "Arcade", "Indie games", "Homebrew",
                                                               "Favourites" };
+    if (ShowIsCollection(show))
+        return CarouselShowName(show);
     if ((show == CAROUSEL_SHOW_ALL || show == CAROUSEL_SHOW_APPS) && order == 1)
         return TrEnglish("Recently played");
     return TrEnglish(kTitles[show < 0 || show >= CAROUSEL_SHOW_COUNT ? 0 : show]);
@@ -1106,7 +1188,11 @@ static void ReadCarouselBrowsing()
     g_carouselEnds = g_carouselShow = g_carouselOrder = g_carouselLimit = 0;
     int attract = 0;
     ReadCarouselChoice("carousel-ends: ", kCarouselEndsKeys, 2, &g_carouselEnds);
-    ReadCarouselChoice("carousel-show: ", kCarouselShowKeys, CAROUSEL_SHOW_COUNT, &g_carouselShow);
+    {
+        char show[32];
+        GetSettingsShort("carousel-show: ", show, sizeof(show));
+        CarouselShowFromKey(show, &g_carouselShow);
+    }
     ReadCarouselChoice("carousel-order: ", kCarouselOrderKeys, 3, &g_carouselOrder);
     ReadCarouselChoice("carousel-attract: ", onOff, 2, &attract);
     g_carouselAttract = attract != 0;
@@ -1151,11 +1237,7 @@ static void ReadCarouselBrowsing()
             *eq = '\0';
             const char *v = eq + 1;
             if (strcmp(word, "show") == 0)
-            {
-                for (int k = 0; k < CAROUSEL_SHOW_COUNT; ++k)
-                    if (_stricmp(v, kCarouselShowKeys[k]) == 0)
-                        c.show = k;
-            }
+                CarouselShowFromKey(v, &c.show);
             else if (strcmp(word, "order") == 0)
             {
                 for (int k = 0; k < 3; ++k)
@@ -1690,7 +1772,7 @@ struct NavButtonDef
 };
 static const NavButtonDef kNavButtons[UI_NAV_BUTTONS] = {
     { UI_OPT_PAGES_SHOW_GAMES, TILE_GO_GAMES, SHELL_PAGE_LIBRARY, STR_GAMES_AND_APPS },
-    { UI_OPT_PAGES_SHOW_FAVOURITES, TILE_GO_FAVOURITES, SHELL_PAGE_FAVOURITES, STR_NAV_FAVOURITES },
+    { UI_OPT_PAGES_SHOW_FAVOURITES, TILE_GO_FAVOURITES, SHELL_PAGE_FAVOURITES, STR_NAV_COLLECTIONS },
     { UI_OPT_PAGES_SHOW_APPS, TILE_GO_APPS, SHELL_PAGE_APPS, STR_NAV_APPS },
     { UI_OPT_PAGES_SHOW_HOMEBREW, TILE_GO_HOMEBREW, SHELL_PAGE_HOMEBREW, STR_NAV_HOMEBREW },
     { UI_OPT_PAGES_SHOW_EMULATORS, TILE_GO_EMULATORS, SHELL_PAGE_EMULATORS, STR_NAV_EMULATORS },
@@ -2139,7 +2221,7 @@ static const HomeOptionDef kHomeOptions[] = {
       HOME_OPT_NUMBER, -1.0f, 60.0f, 2.0f, "", NULL, false, "Auto" },
     { UI_HOME_PART_PAGES, UI_OPT_TEXT_COLOUR + UI_HOME_PART_PAGES, "Text colour", "home-pages-text-colour: ", NULL, 0, HOME_OPT_COLOUR },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_GAMES, "Games + Apps", "home-pages-games: ", kOptShown, 2 },
-    { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_FAVOURITES, "Favourites", "home-pages-favourites: ", kOptShown, 2 },
+    { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_FAVOURITES, "Collections", "home-pages-favourites: ", kOptShown, 2 },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_APPS, "Apps", "home-pages-apps: ", kOptShown, 2 },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_HOMEBREW, "Homebrew", "home-pages-homebrew: ", kOptShown, 2 },
     { UI_HOME_PART_PAGES, UI_OPT_PAGES_SHOW_EMULATORS, "Emulators", "home-pages-emulators: ", kOptShown, 2 },
@@ -6203,6 +6285,10 @@ static int g_libraryGeneration = 0;
 static const char *g_shownNames[MAX_INSTALLED_GAMES]; // a rename, or NULL
 static int g_favouriteOrder[MAX_INSTALLED_GAMES];     // the favourites, as library indexes, in its order
 static int g_favouriteShown = 0;
+// The collection Collections shows, as library indexes: hidden games left out,
+// as on Favourites.
+static int g_collectionOrder[MAX_INSTALLED_GAMES];
+static int g_collectionShown = 0;
 // Hidden games (issue #73): out of every list but the Hidden filter's - a
 // hidden favourite included.
 static bool g_gameHidden[MAX_INSTALLED_GAMES];        // per library game
@@ -6230,9 +6316,12 @@ static char g_libraryQuery[64] = "";
 static int g_searchOrder[MAX_INSTALLED_GAMES];
 static int g_searchShown = 0;
 static int g_filterShown = 0;
-static int g_filterOffered[LIBRARY_FILTER_COUNT]; // the filters the row shows, as LibraryFilter
-static int g_filterOfferedCount = 0;              // 0: no row
-static const char *g_filterLabels[LIBRARY_FILTER_COUNT];
+// The filters the row shows: on Games a LibraryFilter each; on Collections
+// a list each, 0 for Favourites and then collection IDs.
+#define LIBRARY_ROW_MAX (COLLECTIONS_MAX + 1)
+static int g_filterOffered[LIBRARY_ROW_MAX];
+static int g_filterOfferedCount = 0; // 0: no row
+static const char *g_filterLabels[LIBRARY_ROW_MAX];
 
 // Which filter a game falls under, by its content type: Arcade and indie
 // games have their own; an Original Xbox game is one whether it's a package
@@ -8321,8 +8410,9 @@ static void FillCarouselRows(UiTunerRow *rows)
     TunerText(rows[TUNER_ENDS], "Ends", kCarouselEndsNames[g_carouselEnds]);
     rows[TUNER_ENDS].section = "Browsing";
     rows[TUNER_ENDS].help = "Round from the last game to the first, or stop at either end.";
-    TunerText(rows[TUNER_SHOW], "Show", kCarouselShowNames[g_carouselShow]);
-    rows[TUNER_SHOW].help = "All your games, your games and then your apps, only one kind, or your favourites.";
+    TunerText(rows[TUNER_SHOW], "Show", CarouselShowName(g_carouselShow));
+    rows[TUNER_SHOW].help = "All your games, your games and then your apps, only one kind, your favourites, or "
+                            "a collection of yours: Y on a game, then Add to collection.";
     rows[TUNER_SHOW].section = "Games shown";
     TunerText(rows[TUNER_ORDER], "Order", kCarouselOrderNames[g_carouselOrder]);
     rows[TUNER_ORDER].help = "A to Z, the games you played last first, or the ones added last first. LT and RT "
@@ -8453,7 +8543,9 @@ static void SaveTuner()
     {
         const PageCarousel &first = g_pageCarousels[0];
         ok = SetSettingsValue("carousel-ends: ", kCarouselEndsKeys[first.ends == 1 ? 1 : 0]) && ok;
-        ok = SetSettingsValue("carousel-show: ", kCarouselShowKeys[first.show]) && ok;
+        char firstShow[32];
+        CarouselShowKey(first.show, firstShow, sizeof(firstShow));
+        ok = SetSettingsValue("carousel-show: ", firstShow) && ok;
         ok = SetSettingsValue("carousel-order: ", kCarouselOrderKeys[first.order]) && ok;
         char limit[8] = "all";
         if (first.limit > 0)
@@ -8473,8 +8565,9 @@ static void SaveTuner()
                 if (c.limit > 0)
                     _snprintf(lim, sizeof(lim), "%d", c.limit);
                 lim[sizeof(lim) - 1] = '\0';
-                _snprintf(line, sizeof(line), "show=%s order=%s limit=%s", kCarouselShowKeys[c.show],
-                          kCarouselOrderKeys[c.order], lim);
+                char show[32];
+                CarouselShowKey(c.show, show, sizeof(show));
+                _snprintf(line, sizeof(line), "show=%s order=%s limit=%s", show, kCarouselOrderKeys[c.order], lim);
                 line[sizeof(line) - 1] = '\0';
                 if (c.row >= 0)
                 {
@@ -8886,7 +8979,7 @@ static void StepCarouselRow(int row, int step)
         StepNumber(&l.bounce, 5.0f * step); // kept 0-100 by the look
         break;
     case TUNER_ENDS:        StepChoice(&g_carouselEnds, step, 2); break;
-    case TUNER_SHOW:        StepChoice(&g_carouselShow, step, CAROUSEL_SHOW_COUNT); g_carouselRefocus = true; break;
+    case TUNER_SHOW:        StepCarouselShow(&g_carouselShow, step); g_carouselRefocus = true; break;
     case TUNER_ORDER:       StepChoice(&g_carouselOrder, step, 3); g_carouselRefocus = true; break;
     case TUNER_LIMIT:       StepChoice(&g_carouselLimit, step, CAROUSEL_LIMIT_MOST + 1); g_carouselRefocus = true; break;
     case TUNER_MOVING:      StepChoice(&l.moving, step, 2); break;
@@ -17318,6 +17411,9 @@ struct Shell
     // The library's page showing only the favourites - Favourites in the
     // sidebar. librarySelected counts its tiles then, not the library's.
     bool libraryFavourites;
+    // Which list Collections shows (issue #107): 0 the favourites, else a
+    // collection's ID - its filter row's choice.
+    unsigned long libraryCollection;
     // Games' filters across the top (LibraryFilter): which is chosen, and
     // whether the row has focus rather than the grid.
     int libraryFilter;
@@ -23454,18 +23550,25 @@ static int CarouselOrder(const Library &lib, int *out, int most)
         static const int kKinds[CAROUSEL_SHOW_COUNT] = { -1, -1, COVER_CASE_360, COVER_CASE_XBOX, COVER_CASE_ARCADE,
                                                          COVER_CASE_INDIE, COVER_CASE_HOMEBREW, -1 };
         static unsigned long long when[HOME_TILES_MAX];
+        const int show = LiveShow(g_carouselShow);
         cachedCount = 0;
         for (int g = 0; g < lib.count && cachedCount < HOME_TILES_MAX; ++g)
         {
             if (IsHidden(lib.games[g].titleId, lib.games[g].displayName))
                 continue; // out of every carousel, as out of Games (issue #73)
-            if (g_carouselShow == CAROUSEL_SHOW_FAVOURITES)
+            if (show == CAROUSEL_SHOW_FAVOURITES)
             {
                 if (!IsFavourite(lib.games[g].titleId, lib.games[g].displayName))
                     continue;
             }
-            else if (g_carouselShow != CAROUSEL_SHOW_ALL && g_carouselShow != CAROUSEL_SHOW_APPS &&
-                     CoverCaseKind(lib.games[g].titleId) != kKinds[g_carouselShow])
+            else if (ShowIsCollection(show))
+            {
+                if (!InCollection((unsigned long)(show - CAROUSEL_SHOW_COLLECTION), lib.games[g].titleId,
+                                  lib.games[g].displayName))
+                    continue;
+            }
+            else if (show != CAROUSEL_SHOW_ALL && show != CAROUSEL_SHOW_APPS &&
+                     CoverCaseKind(lib.games[g].titleId) != kKinds[show])
                 continue;
             unsigned long long t = 0;
             if (g_carouselOrder == 1)
@@ -24645,6 +24748,140 @@ static bool PickPictureFromPhone(PhonePictureKind kind, const char *name, const 
 // and Wallhaven, for a background - for, typed over the one asked last
 // (issue #108: a port whose name the sites don't know). False if cancelled,
 // left empty or unchanged.
+// A collection's name typed: the keyboard, with was in it to start. False
+// if it was cancelled or left empty.
+static bool TypeCollectionName(const WCHAR *title, const char *was, char *out, size_t size)
+{
+    WCHAR before[COLLECTION_NAME_MAX + 1];
+    Utf8ToWideText(was, before, COLLECTION_NAME_MAX + 1);
+    std::string typed;
+    if (OpenKeyboardToString(XUSER_INDEX_ANY, &typed, title, TrW(STR_COLLECTION_NAME_PROMPT), before) !=
+        ERROR_SUCCESS)
+        return false;
+    TrimInPlace(typed);
+    if (typed.empty())
+        return false;
+    _snprintf(out, size, "%s", typed.c_str());
+    out[size - 1] = '\0';
+    return true;
+}
+
+// Add to collection (issue #107): your collections, each saying whether
+// this game's in it, and New collection last. A puts the game in or takes it
+// out and the list stays, for a few at once; Y on one renames or deletes it.
+// A carousel shows one by Edit Home's Show.
+static void ChooseCollections(unsigned long titleId, const char *name, const char *shown)
+{
+    int focus = 0;
+    for (;;)
+    {
+        const int collections = CollectionCount();
+        static char labelText[COLLECTIONS_MAX][COLLECTION_NAME_MAX + 1];
+        static char noteText[COLLECTIONS_MAX][48];
+        const char *labels[COLLECTIONS_MAX + 1];
+        const char *notes[COLLECTIONS_MAX + 1];
+        for (int i = 0; i < collections; ++i)
+        {
+            const unsigned long id = CollectionIdAt(i);
+            _snprintf(labelText[i], sizeof(labelText[i]), "%s", CollectionName(id));
+            labelText[i][sizeof(labelText[i]) - 1] = '\0';
+            const int size = CollectionSize(id);
+            if (InCollection(id, titleId, name))
+                _snprintf(noteText[i], sizeof(noteText[i]), "%s", Tr(STR_COLLECTION_IN_IT));
+            else if (size == 1)
+                _snprintf(noteText[i], sizeof(noteText[i]), "%s", Tr(STR_COLLECTION_ONE_GAME));
+            else
+            {
+                char number[16];
+                _snprintf(number, sizeof(number), "%d", size);
+                number[sizeof(number) - 1] = '\0';
+                TrFormat(noteText[i], sizeof(noteText[i]), STR_COLLECTION_GAMES, number);
+            }
+            noteText[i][sizeof(noteText[i]) - 1] = '\0';
+            labels[i] = labelText[i];
+            notes[i] = noteText[i];
+        }
+        const bool roomForMore = collections < COLLECTIONS_MAX;
+        int rows = collections;
+        if (roomForMore)
+        {
+            labels[rows] = Tr(STR_NEW_COLLECTION);
+            notes[rows++] = NULL;
+        }
+        if (focus >= rows)
+            focus = rows - 1;
+
+        bool y = false;
+        const int picked = ShowAlertListYActionUI(shown, Tr(collections > 0 ? STR_COLLECTIONS_HELP : STR_COLLECTIONS_FIRST),
+                                                  labels, notes, rows, focus, false,
+                                                  collections > 0 ? TrW(STR_COLLECTION_EDIT) : NULL, &y);
+        if (picked < 0)
+            return;
+        focus = picked;
+
+        if (picked >= collections)
+        {
+            if (y)
+                continue; // nothing to rename on New collection
+            char typed[COLLECTION_NAME_MAX + 1];
+            if (!TypeCollectionName(TrW(STR_NEW_COLLECTION), "", typed, sizeof(typed)))
+                continue;
+            const unsigned long id = AddCollection(typed);
+            // Made from a game: that game in it already.
+            if (id == 0 || !SetInCollection(id, titleId, name, true))
+                ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
+            else
+                dprintf("[marks] collection %lu \"%s\" made\n", id, typed);
+            g_marksVersion++;
+            focus = CollectionCount() - 1;
+            continue;
+        }
+
+        const unsigned long id = CollectionIdAt(picked);
+        if (!y)
+        {
+            if (!SetInCollection(id, titleId, name, !InCollection(id, titleId, name)))
+                ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
+            g_marksVersion++;
+            continue;
+        }
+
+        // Y: rename it, or delete it.
+        char was[COLLECTION_NAME_MAX + 1];
+        _snprintf(was, sizeof(was), "%s", CollectionName(id));
+        was[sizeof(was) - 1] = '\0';
+        const char *actions[2] = { Tr(STR_RENAME), Tr(STR_DELETE_COLLECTION) };
+        const int icons[2] = { UI_ICON_PENCIL, UI_ICON_DELETE };
+        const int action = ShowAlertListUI(was, NULL, actions, NULL, 2, 0, icons);
+        if (action == 0)
+        {
+            char typed[COLLECTION_NAME_MAX + 1];
+            if (TypeCollectionName(TrW(STR_RENAME_COLLECTION), was, typed, sizeof(typed)) &&
+                strcmp(typed, was) != 0)
+            {
+                if (!RenameCollection(id, typed))
+                    ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
+                g_marksVersion++;
+            }
+        }
+        else if (action == 1)
+        {
+            char message[320];
+            TrFormat(message, sizeof(message), STR_DELETE_COLLECTION_ASK, was);
+            message[sizeof(message) - 1] = '\0';
+            if (ShowConfirmUI(Tr(STR_DELETE_COLLECTION), message, NULL, Tr(STR_STORAGE_DELETE)))
+            {
+                // Its carousels show all your games now (LiveShow), until Show's changed.
+                if (!DeleteCollection(id))
+                    ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
+                else
+                    dprintf("[marks] collection %lu \"%s\" deleted\n", id, was);
+                g_marksVersion++;
+            }
+        }
+    }
+}
+
 static bool TypeArtSearchName(char *name, size_t size)
 {
     WCHAR before[128];
@@ -25350,6 +25587,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     enum
     {
         OPTION_FAVOURITE,
+        OPTION_COLLECTIONS,
         OPTION_RENAME,
         OPTION_ORIGINAL_NAME,
         OPTION_CHANGE_COVER,
@@ -25369,6 +25607,8 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     int count = 0;
     labels[count] = Tr(favourite ? STR_REMOVE_FROM_FAVOURITES : STR_ADD_TO_FAVOURITES);
     options[count++] = OPTION_FAVOURITE;
+    labels[count] = Tr(STR_ADD_TO_COLLECTION);
+    options[count++] = OPTION_COLLECTIONS;
     labels[count] = Tr(STR_RENAME);
     options[count++] = OPTION_RENAME;
     if (renamed)
@@ -25454,6 +25694,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         switch (options[i])
         {
         case OPTION_FAVOURITE:         icons[i] = UI_ICON_STAR; break;
+        case OPTION_COLLECTIONS:       icons[i] = UI_ICON_FOLDER; break;
         case OPTION_RENAME:            icons[i] = UI_ICON_PENCIL; break;
         case OPTION_ORIGINAL_NAME:     icons[i] = UI_ICON_UNDO; break;
         case OPTION_CHANGE_COVER:      icons[i] = UI_ICON_COVER; break;
@@ -25469,7 +25710,11 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         default:                       icons[i] = UI_ICON_NONE; break;
         }
     }
-    const int picked = ShowAlertListUI(shown, message, labels, notes, count, favourite ? 1 : 0, icons);
+    int focus = 0;
+    for (int i = 0; i < count && favourite; ++i)
+        if (options[i] == OPTION_RENAME)
+            focus = i;
+    const int picked = ShowAlertListUI(shown, message, labels, notes, count, focus, icons);
     // The ones that are dialogs of their own open over the same held page.
     if (picked >= 0 && options[picked] == OPTION_TRAINER)
         ChooseTrainerCheats(titleId, shown);
@@ -25491,6 +25736,11 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         ChangeGameArt(titleId != 0 ? titleId : artKey, shown, true, artKey);
     else if (picked >= 0 && options[picked] == OPTION_LAUNCH_FILE)
         ChooseLaunchFile(titleId, launchFolder, shown);
+    else if (picked >= 0 && options[picked] == OPTION_COLLECTIONS)
+    {
+        ChooseCollections(titleId, name, shown);
+        RefreshGameMarks(lib);
+    }
     ReleaseDialogBackdrop();
     if (picked < 0)
         return;
@@ -25590,6 +25840,11 @@ static const int *LibraryOrder(const Shell &shell, int *count)
         *count = g_searchShown;
         return g_searchOrder;
     }
+    if (shell.libraryFavourites && shell.libraryCollection != 0)
+    {
+        *count = g_collectionShown;
+        return g_collectionOrder;
+    }
     if (shell.libraryFavourites)
     {
         *count = g_favouriteShown;
@@ -25680,6 +25935,27 @@ static void JumpLibraryLetter(Shell &shell, const Library &lib, int itemCount, i
 static void UpdateLibraryFilters(Shell &shell, const Library &lib)
 {
     RefreshGameMarks(lib); // which are hidden, for this library - nothing to do unless it or the marks changed
+    // Collections: a collection gone shows Favourites, and its games are
+    // looked up only when it or the marks change.
+    if (shell.libraryCollection != 0 && CollectionName(shell.libraryCollection) == NULL)
+        shell.libraryCollection = 0;
+    {
+        static int builtVersion = -1, builtGeneration = -1, builtCount = -1;
+        static unsigned long builtId = 0;
+        if (shell.libraryCollection != 0 &&
+            (builtVersion != g_marksVersion || builtGeneration != g_libraryGeneration || builtCount != lib.count ||
+             builtId != shell.libraryCollection))
+        {
+            builtVersion = g_marksVersion;
+            builtGeneration = g_libraryGeneration;
+            builtCount = lib.count;
+            builtId = shell.libraryCollection;
+            g_collectionShown = 0;
+            for (int i = 0; i < lib.count && i < MAX_INSTALLED_GAMES; ++i)
+                if (!g_gameHidden[i] && InCollection(builtId, lib.games[i].titleId, lib.games[i].displayName))
+                    g_collectionOrder[g_collectionShown++] = i;
+        }
+    }
     int perKind[LIBRARY_FILTER_COUNT] = { 0 };
     g_filterShown = 0;
     for (int i = 0; i < lib.count; ++i)
@@ -25701,7 +25977,12 @@ static void UpdateLibraryFilters(Shell &shell, const Library &lib)
         NameKey(g_libraryQuery, want, sizeof(want));
         const int *base = NULL;
         int baseCount = lib.count;
-        if (shell.libraryFavourites)
+        if (shell.libraryFavourites && shell.libraryCollection != 0)
+        {
+            base = g_collectionOrder;
+            baseCount = g_collectionShown;
+        }
+        else if (shell.libraryFavourites)
         {
             base = g_favouriteOrder;
             baseCount = g_favouriteShown;
@@ -25741,6 +26022,32 @@ static void UpdateLibraryFilters(Shell &shell, const Library &lib)
     for (int i = 0; i < g_filterOfferedCount; ++i)
         g_filterLabels[i] = Tr(ids[g_filterOffered[i]]);
 
+    if (shell.libraryFavourites)
+    {
+        // Collections: Favourites, then each collection - no row until
+        // there's one besides Favourites.
+        static char names[COLLECTIONS_MAX][COLLECTION_NAME_MAX + 1];
+        const int collections = CollectionCount();
+        g_filterOfferedCount = 0;
+        if (collections > 0)
+        {
+            g_filterOffered[0] = 0;
+            g_filterLabels[0] = Tr(STR_NAV_FAVOURITES);
+            g_filterOfferedCount = 1;
+            for (int i = 0; i < collections && i < COLLECTIONS_MAX; ++i)
+            {
+                const unsigned long id = CollectionIdAt(i);
+                _snprintf(names[i], sizeof(names[i]), "%s", CollectionName(id));
+                names[i][sizeof(names[i]) - 1] = '\0';
+                g_filterOffered[g_filterOfferedCount] = (int)id;
+                g_filterLabels[g_filterOfferedCount++] = names[i];
+            }
+        }
+        if (g_filterOfferedCount == 0)
+            shell.libraryOnFilters = false;
+        return;
+    }
+
     bool chosenOffered = false;
     for (int i = 0; i < g_filterOfferedCount; ++i)
         chosenOffered = chosenOffered || g_filterOffered[i] == shell.libraryFilter;
@@ -25757,18 +26064,26 @@ static void UpdateLibraryFilters(Shell &shell, const Library &lib)
 
 // Left or right along the row: the next filter offered, the grid starting
 // over at the top as its tiles are different ones. False at either end.
+static int LibraryRowChoice(const Shell &shell)
+{
+    return shell.libraryFavourites ? (int)shell.libraryCollection : shell.libraryFilter;
+}
+
 static bool StepLibraryFilter(Shell &shell, int step)
 {
     int at = 0;
     for (int i = 0; i < g_filterOfferedCount; ++i)
     {
-        if (g_filterOffered[i] == shell.libraryFilter)
+        if (g_filterOffered[i] == LibraryRowChoice(shell))
             at = i;
     }
     const int next = at + step;
     if (next < 0 || next >= g_filterOfferedCount)
         return false;
-    shell.libraryFilter = g_filterOffered[next];
+    if (shell.libraryFavourites)
+        shell.libraryCollection = (unsigned long)g_filterOffered[next];
+    else
+        shell.libraryFilter = g_filterOffered[next];
     shell.librarySelected = 0;
     shell.libraryScroll = 0;
     return true;
@@ -25785,13 +26100,13 @@ static LibraryPageView MakeLibraryView(const Shell &shell, const Library &lib, c
     view.filterCount = 0;
     view.filter = 0;
     view.filterFocused = false;
-    if (!shell.libraryFavourites && g_filterOfferedCount > 0)
+    if (g_filterOfferedCount > 0)
     {
         view.filters = g_filterLabels;
         view.filterCount = g_filterOfferedCount;
         for (int i = 0; i < g_filterOfferedCount; ++i)
         {
-            if (g_filterOffered[i] == shell.libraryFilter)
+            if (g_filterOffered[i] == LibraryRowChoice(shell))
                 view.filter = i;
         }
         view.filterFocused = shell.libraryOnFilters && !shell.sidebarFocused;
@@ -25837,9 +26152,9 @@ static LibraryPageView MakeLibraryView(const Shell &shell, const Library &lib, c
     {
         view.hasDisc = false;
         view.bannerText = NULL;
-        view.heading = Tr(STR_NAV_FAVOURITES);
-        view.emptyTitle = Tr(STR_NO_FAVOURITES_YET);
-        view.emptyHint = Tr(STR_PRESS_Y_ON_A_GAME_TO);
+        view.heading = Tr(STR_NAV_COLLECTIONS);
+        view.emptyTitle = Tr(shell.libraryCollection != 0 ? STR_COLLECTION_EMPTY : STR_NO_FAVOURITES_YET);
+        view.emptyHint = Tr(shell.libraryCollection != 0 ? STR_COLLECTION_EMPTY_HINT : STR_PRESS_Y_ON_A_GAME_TO);
     }
     // A search says what it's for, and what to do when nothing matches.
     if (g_libraryQuery[0] != '\0')
@@ -27046,6 +27361,7 @@ static bool HomeTileWidgetAction(Shell &shell, const Library &lib, const char *g
         if (!(pressed & XINPUT_GAMEPAD_A))
             return false;
         shell.homeReturnTile = t;
+        shell.libraryCollection = 0; // a Favourites tile: the favourites
         EnterPage(shell, SHELL_PAGE_FAVOURITES, false);
         return true;
     }
@@ -33843,7 +34159,7 @@ int main()
             const int itemCount = LibraryShownGames(shell, lib) + discItems;
             const bool onDisc = discItems > 0 && shell.librarySelected == 0;
             const int chosenGame = LibraryGameAt(shell, lib, shell.librarySelected);
-            const bool hasFilters = !shell.libraryFavourites && g_filterOfferedCount > 0;
+            const bool hasFilters = g_filterOfferedCount > 0;
             // On the row at the start of the frame: its press is spent there,
             // even when it took focus down into the games.
             const bool onFilters = hasFilters && shell.libraryOnFilters;

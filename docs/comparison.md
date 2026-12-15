@@ -51,7 +51,7 @@ Omni360 is intended to manage the whole path from a physical disc or downloaded 
 **Library and discovery**
 
 - Scans multiple configurable locations, which can be assigned as Games, Apps, Homebrew or Emulators.
-- Shows recently played games and a separate favourites page.
+- Shows recently played games, and a Collections page with your favourites and collections you name yourself; any Home carousel can show one.
 - Xbox 360 and XBLA entries can show artwork, descriptions, genres, ratings and popularity sourced from Xbox Live's public metadata.
 - Original Xbox entries show artwork and community compatibility feedback rather than the same description data.
 - The library can be filtered by kind (Xbox 360, Original Xbox, Arcade, Indie) and by favourites, and searched by name. Games can be hidden from it without deleting them, and are then listed under their own Hidden filter. It is sorted alphabetically; other sort orders are not currently available.

@@ -12,7 +12,7 @@ DESCRIPTION : Favourites, hidden and renamed games - see GameMarks.h.
 #include <string.h>
 
 #define GAME_MARKS_FILE "game:\\GameMarks.txt"
-#define GAME_MARKS_MAX  512
+#define GAME_MARKS_MAX  2048 // a collection holds a line a game
 #define MARK_NAME_SIZE  256 // a launch file's folder path, at the most
 
 enum MarkKind
@@ -21,7 +21,9 @@ enum MarkKind
     MARK_HIDDEN, // kept out of the library's lists (issue #73)
     MARK_RENAME,
     MARK_LAUNCH_FILE, // name: the game's folder; shown: the file it starts from
-    MARK_SOCKETS_ASKED // name: the app's path; see SocketsAsked
+    MARK_SOCKETS_ASKED, // name: the app's path; see SocketsAsked
+    MARK_COLLECTION,    // a collection: titleId its ID, name its name
+    MARK_IN_COLLECTION  // a game in one: list the collection's ID
 };
 
 struct GameMark
@@ -30,10 +32,14 @@ struct GameMark
     unsigned long titleId;
     char name[MARK_NAME_SIZE];   // the package's own
     char shown[MARK_NAME_SIZE];  // a rename's; empty otherwise
+    unsigned long list;          // MARK_IN_COLLECTION: the collection's ID
 };
 
 static GameMark g_marks[GAME_MARKS_MAX];
 static int g_markCount = 0;
+// The next collection's ID, kept in the file ("lists" line) so one deleted
+// isn't used again.
+static unsigned long g_nextCollection = 1;
 
 static void CopyName(char *out, const char *from)
 {
@@ -62,6 +68,7 @@ static int FindMark(MarkKind kind, unsigned long titleId, const char *name)
 void LoadGameMarks()
 {
     g_markCount = 0;
+    g_nextCollection = 1;
     FILE *f = fopen(GAME_MARKS_FILE, "r");
     if (f == NULL)
         return;
@@ -85,6 +92,13 @@ void LoadGameMarks()
             continue;
 
         GameMark &mark = g_marks[g_markCount];
+        if (strcmp(fields[0], "lists") == 0)
+        {
+            g_nextCollection = strtoul(fields[1], NULL, 16);
+            if (g_nextCollection == 0)
+                g_nextCollection = 1;
+            continue;
+        }
         if (strcmp(fields[0], "fav") == 0)
             mark.kind = MARK_FAVOURITE;
         else if (strcmp(fields[0], "hide") == 0)
@@ -95,11 +109,16 @@ void LoadGameMarks()
             mark.kind = MARK_RENAME;
         else if (strcmp(fields[0], "exe") == 0 && n >= 4 && fields[3][0] != '\0')
             mark.kind = MARK_LAUNCH_FILE;
+        else if (strcmp(fields[0], "list") == 0)
+            mark.kind = MARK_COLLECTION;
+        else if (strcmp(fields[0], "in") == 0 && n >= 4 && fields[3][0] != '\0')
+            mark.kind = MARK_IN_COLLECTION;
         else
             continue;
         mark.titleId = strtoul(fields[1], NULL, 16);
         CopyName(mark.name, fields[2]);
         CopyName(mark.shown, mark.kind == MARK_RENAME || mark.kind == MARK_LAUNCH_FILE ? fields[3] : "");
+        mark.list = mark.kind == MARK_IN_COLLECTION ? strtoul(fields[3], NULL, 16) : 0;
         g_markCount++;
     }
     fclose(f);
@@ -118,6 +137,8 @@ static bool SaveGameMarks()
         return false;
     }
     bool ok = true;
+    if (g_nextCollection > 1)
+        ok = fprintf(f, "lists\t%08lX\t-\n", g_nextCollection) > 0;
     for (int i = 0; i < g_markCount && ok; ++i)
     {
         const GameMark &mark = g_marks[i];
@@ -125,6 +146,10 @@ static bool SaveGameMarks()
             ok = fprintf(f, "%s\t%08lX\t%s\n",
                          mark.kind == MARK_FAVOURITE ? "fav" : mark.kind == MARK_HIDDEN ? "hide" : "net", mark.titleId,
                          mark.name) > 0;
+        else if (mark.kind == MARK_COLLECTION)
+            ok = fprintf(f, "list\t%08lX\t%s\n", mark.titleId, mark.name) > 0;
+        else if (mark.kind == MARK_IN_COLLECTION)
+            ok = fprintf(f, "in\t%08lX\t%s\t%08lX\n", mark.titleId, mark.name, mark.list) > 0;
         else
             ok = fprintf(f, "%s\t%08lX\t%s\t%s\n", mark.kind == MARK_RENAME ? "name" : "exe", mark.titleId,
                          mark.name, mark.shown) > 0;
@@ -283,5 +308,131 @@ bool SetRename(unsigned long titleId, const char *name, const char *newName)
         CopyName(mark.name, name);
         strcpy(mark.shown, shown);
     }
+    return SaveGameMarks();
+}
+
+// ---------------------------------------------------------------------------
+// Collections (issue #107)
+// ---------------------------------------------------------------------------
+
+static int FindCollection(unsigned long id)
+{
+    for (int i = 0; i < g_markCount; ++i)
+        if (g_marks[i].kind == MARK_COLLECTION && g_marks[i].titleId == id)
+            return i;
+    return -1;
+}
+
+int CollectionCount()
+{
+    int count = 0;
+    for (int i = 0; i < g_markCount; ++i)
+        if (g_marks[i].kind == MARK_COLLECTION)
+            count++;
+    return count;
+}
+
+unsigned long CollectionIdAt(int index)
+{
+    for (int i = 0; i < g_markCount; ++i)
+        if (g_marks[i].kind == MARK_COLLECTION && index-- == 0)
+            return g_marks[i].titleId;
+    return 0;
+}
+
+const char *CollectionName(unsigned long id)
+{
+    const int at = FindCollection(id);
+    return at >= 0 ? g_marks[at].name : NULL;
+}
+
+int CollectionSize(unsigned long id)
+{
+    int count = 0;
+    for (int i = 0; i < g_markCount; ++i)
+        if (g_marks[i].kind == MARK_IN_COLLECTION && g_marks[i].list == id)
+            count++;
+    return count;
+}
+
+unsigned long AddCollection(const char *name)
+{
+    if (name == NULL || name[strspn(name, " ")] == '\0' || g_markCount >= GAME_MARKS_MAX ||
+        CollectionCount() >= COLLECTIONS_MAX)
+        return 0;
+    // Past any yet: an ID never comes back once used, so a carousel left
+    // showing a deleted collection doesn't show a new one.
+    unsigned long id = g_nextCollection;
+    for (int i = 0; i < g_markCount; ++i)
+    {
+        if (g_marks[i].kind == MARK_COLLECTION && g_marks[i].titleId >= id)
+            id = g_marks[i].titleId + 1;
+        if (g_marks[i].kind == MARK_IN_COLLECTION && g_marks[i].list >= id)
+            id = g_marks[i].list + 1;
+    }
+    g_nextCollection = id + 1;
+    GameMark &mark = g_marks[g_markCount++];
+    mark.kind = MARK_COLLECTION;
+    mark.titleId = id;
+    CopyName(mark.name, name);
+    mark.name[COLLECTION_NAME_MAX] = '\0';
+    mark.shown[0] = '\0';
+    mark.list = 0;
+    return SaveGameMarks() ? id : 0;
+}
+
+bool RenameCollection(unsigned long id, const char *name)
+{
+    const int at = FindCollection(id);
+    if (at < 0 || name == NULL || name[strspn(name, " ")] == '\0')
+        return false;
+    CopyName(g_marks[at].name, name);
+    g_marks[at].name[COLLECTION_NAME_MAX] = '\0';
+    return SaveGameMarks();
+}
+
+bool DeleteCollection(unsigned long id)
+{
+    for (int i = g_markCount - 1; i >= 0; --i)
+        if ((g_marks[i].kind == MARK_COLLECTION && g_marks[i].titleId == id) ||
+            (g_marks[i].kind == MARK_IN_COLLECTION && g_marks[i].list == id))
+            RemoveMark(i);
+    return SaveGameMarks();
+}
+
+static int FindInCollection(unsigned long id, unsigned long titleId, const char *name)
+{
+    char key[MARK_NAME_SIZE];
+    CopyName(key, name);
+    for (int i = 0; i < g_markCount; ++i)
+        if (g_marks[i].kind == MARK_IN_COLLECTION && g_marks[i].list == id && g_marks[i].titleId == titleId &&
+            strcmp(g_marks[i].name, key) == 0)
+            return i;
+    return -1;
+}
+
+bool InCollection(unsigned long id, unsigned long titleId, const char *name)
+{
+    return FindInCollection(id, titleId, name) >= 0;
+}
+
+bool SetInCollection(unsigned long id, unsigned long titleId, const char *name, bool in)
+{
+    const int at = FindInCollection(id, titleId, name);
+    if (in == (at >= 0))
+        return true;
+    if (in)
+    {
+        if (FindCollection(id) < 0 || g_markCount >= GAME_MARKS_MAX)
+            return false;
+        GameMark &mark = g_marks[g_markCount++];
+        mark.kind = MARK_IN_COLLECTION;
+        mark.titleId = titleId;
+        CopyName(mark.name, name);
+        mark.shown[0] = '\0';
+        mark.list = id;
+    }
+    else
+        RemoveMark(at);
     return SaveGameMarks();
 }
