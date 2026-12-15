@@ -124,7 +124,7 @@ extern "C" NTSTATUS XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
 #define LANGUAGE_KEY "language: "           // a code from Strings.h ("fr"); absent follows the console's language
 #define CLOCK_KEY "clock: "                 // "12" or "24"; absent follows the language (its @clock)
 #define CLOCK_SYNC_KEY "set-clock: "        // "yes" sets the clock from pool.ntp.org at start
-#define STARTUP_ANIMATION_KEY "startup-animation: " // "yes" the logo, "terminal", "orbit", "video", "off" a plain screen (issue #55)
+#define STARTUP_ANIMATION_KEY "startup-animation: " // "yes" the logo, "terminal", "orbit", "phosphor", "video", "off" a plain screen (issue #55)
 #define STARTUP_PLAYS_KEY "startup-animation-plays: " // "always", or "power-on": only when the console was just turned on
 #define STARTUP_VIDEO_KEY "startup-video: " // Video's file: a name in game:\Videos, or "Theme/name"
 #define VIDEOS_DIR "game:\\Videos"
@@ -3547,7 +3547,7 @@ static bool ClockSyncAtStart()
 // What plays while it starts, as the console comes back from every game
 // (UiStartupStyle): the logo unless set to the terminal, a video or off.
 // "yes" is the logo, as it was when this was on or off.
-static const char *const kStartupStyleKeys[UI_STARTUP_STYLE_COUNT] = { "yes", "terminal", "orbit", "video", "off" };
+static const char *const kStartupStyleKeys[UI_STARTUP_STYLE_COUNT] = { "yes", "terminal", "orbit", "phosphor", "video", "off" };
 
 static int StartupStyleSetting()
 {
@@ -3560,8 +3560,8 @@ static int StartupStyleSetting()
 }
 
 static const StringId kStartupStyleNames[UI_STARTUP_STYLE_COUNT] = { STR_STARTUP_STYLE_LOGO, STR_STARTUP_STYLE_TERMINAL,
-                                                                     STR_STARTUP_STYLE_ORBIT, STR_STARTUP_STYLE_VIDEO,
-                                                                     STR_STARTUP_STYLE_OFF };
+                                                                     STR_STARTUP_STYLE_ORBIT, STR_STARTUP_STYLE_PHOSPHOR,
+                                                                     STR_STARTUP_STYLE_VIDEO, STR_STARTUP_STYLE_OFF };
 
 // When the startup animation plays: every time Omni360 starts, or only when
 // the console was just turned on (ConsoleJustTurnedOn) - Off's plain screen
@@ -35193,6 +35193,26 @@ int main()
             view.focusCol = settings.focusCol;
             view.scroll = settings.scroll;
             view.focused = !shell.sidebarFocused;
+            // On Startup animation, a still of the style beside it - the one
+            // the row shows, so settings.txt isn't read every frame.
+            static char snapshotVideo[128];
+            static DWORD snapshotVideoAt = 0;
+            view.startupSnapshot = -1;
+            view.snapshotVideo = NULL;
+            if (settings.count > 0 && settings.focusRow < settings.count &&
+                settings.actions[settings.focusRow][0] == SETTINGS_ROW_STARTUP_ANIMATION &&
+                settings.rows[settings.focusRow].controlCount > 0)
+            {
+                view.startupSnapshot = settings.rows[settings.focusRow].controls[0].valueIndex;
+                if (view.startupSnapshot == UI_STARTUP_OFF)
+                    view.startupSnapshot = -1; // nothing to show
+                if (view.startupSnapshot == UI_STARTUP_VIDEO && GetTickCount() - snapshotVideoAt > 1000)
+                {
+                    StartupVideoSetting(snapshotVideo, sizeof(snapshotVideo));
+                    snapshotVideoAt = GetTickCount();
+                }
+                view.snapshotVideo = snapshotVideo;
+            }
 
             RenderSettingsFrame(view, hints, hintCount);
             settings.scroll = view.scroll;

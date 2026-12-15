@@ -1561,7 +1561,7 @@ void FadeOutStartupScreen();
 // What the startup screen shows, set before the first RenderStartupFrame:
 // the Omni360 logo (the dot bouncing, then the mark forming); a terminal
 // printing each startup step as it happens; Orbit, the mark with an arc
-// circling it; a video (UiSetStartupVideo);
+// circling it; Phosphor, an old green screen with a loading line; a video (UiSetStartupVideo);
 // or, Off (issue #55), the background alone until loading is done, then
 // straight on.
 enum UiStartupStyle
@@ -1569,6 +1569,7 @@ enum UiStartupStyle
     UI_STARTUP_LOGO,
     UI_STARTUP_TERMINAL,
     UI_STARTUP_ORBIT,
+    UI_STARTUP_PHOSPHOR,
     UI_STARTUP_VIDEO,
     UI_STARTUP_OFF,
     UI_STARTUP_STYLE_COUNT
@@ -1688,6 +1689,8 @@ struct SettingsPageView
     int focusCol;
     float scroll;
     bool focused;
+    int startupSnapshot;       // a UiStartupStyle to show a still of under the rows, or -1
+    const char *snapshotVideo; // Video's file, for its still
 };
 
 void RenderSettingsFrame(SettingsPageView &view, const UiHint *hints, int hintCount);

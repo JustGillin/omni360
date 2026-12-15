@@ -6488,6 +6488,7 @@ static void DrawStartupMark(float hold, float alpha)
 #define ORBIT_STEP       0.55f  // of a turn the arc moves on each cycle
 #define ORBIT_SPIN       0.3f   // turns a second, under that
 #define ORBIT_SEGMENTS   20     // the tail's fade, drawn as this many arcs
+#define ORBIT_PULSE      0.03f  // how much the mark swells at the top of a breath
 
 static DWORD g_orbitEndAt = 0; // when loading was done and the arc began to fade
 
@@ -6509,12 +6510,19 @@ static bool DrawOrbit(bool loaded, float alpha)
 
     const float cx = g_M.screenW * 0.5f, cy = g_M.screenH * 0.5f;
     const float intro = EaseOut(Seg(ms, 0.0f, 450.0f));
-    const float k = g_M.screenH / 1080.0f * ORBIT_MARK_SCALE * (0.92f + 0.08f * intro);
-    DrawOrbitMark(cx, cy, k, intro * alpha);
-
     if (loaded && g_orbitEndAt == 0 && ms >= ORBIT_MIN_MS)
         g_orbitEndAt = now;
     const float end = g_orbitEndAt != 0 ? Clamp01((float)(now - g_orbitEndAt) / ORBIT_END_MS) : 0.0f;
+
+    // The mark breathes in time with the arc's cycle - swelling a little,
+    // with a glow behind it - from once it's in until the arc fades.
+    const float breathe = EaseOut(Seg(ms, 300.0f, 900.0f)) * (1.0f - EaseInOut(end));
+    const float pulse = (0.5f - 0.5f * cosf(t / ORBIT_CYCLE_S * 6.2831853f)) * breathe;
+    const float k = g_M.screenH / 1080.0f * ORBIT_MARK_SCALE * (0.92f + 0.08f * intro) * (1.0f + ORBIT_PULSE * pulse);
+    const float markOuter = (LOGO_RING_R + LOGO_RING_STROKE * 0.5f) * k;
+    ShadowRound(cx - 1.0f, cy - 1.0f, 2.0f, 2.0f, 1.0f, markOuter * 2.2f,
+                WithAlpha(COL_GREEN_HI, (0.05f + 0.13f * pulse) * intro * alpha));
+    DrawOrbitMark(cx, cy, k, intro * alpha);
     const float shown = EaseOut(Seg(ms, 250.0f, 700.0f)) * (1.0f - EaseInOut(end)) * alpha;
     if (shown > 0.0f)
     {
@@ -6526,7 +6534,7 @@ static bool DrawOrbit(bool loaded, float alpha)
         const float tail = base + EaseInOut(Seg(p, 0.45f, 1.0f)) * ORBIT_STEP;
         const float length = head - tail;
 
-        const float outer = (LOGO_RING_R + LOGO_RING_STROKE * 0.5f) * k;
+        const float outer = (LOGO_RING_R + LOGO_RING_STROKE * 0.5f) * k / (1.0f + ORBIT_PULSE * pulse); // the arc doesn't breathe
         const float r = outer * (1.14f + 0.04f * EaseOut(end)), stroke = outer * 0.045f;
         const D3DCOLOR dim = MixColor(0xFF000000, COL_GREEN_HI, 0.18f);
         const float seg = length / ORBIT_SEGMENTS;
@@ -6541,6 +6549,7 @@ static bool DrawOrbit(bool loaded, float alpha)
 }
 
 static bool DrawTerminal(bool loaded, float alpha); // the terminal startup screen, below
+static bool DrawPhosphor(bool loaded, float alpha); // the green screen, after it
 
 // ---------------------------------------------------------------------------
 // Startup video
@@ -6755,6 +6764,8 @@ static bool DrawStartupScreen(bool loaded)
         return DrawTerminal(loaded, 1.0f);
     if (g_startupStyle == UI_STARTUP_ORBIT)
         return DrawOrbit(loaded, 1.0f);
+    if (g_startupStyle == UI_STARTUP_PHOSPHOR)
+        return DrawPhosphor(loaded, 1.0f);
     DrawStartupBackground(1.0f);
     if (g_startupStyle == UI_STARTUP_OFF)
         return loaded;
@@ -6924,7 +6935,7 @@ static float g_termDoneAt = -1.0f; // the clock when loading was done and the la
 enum
 {
     TERM_INK_TEXT, TERM_INK_DIM, TERM_INK_ACCENT, TERM_INK_RED,
-    TERM_INK_WHITE, TERM_INK_GREY, TERM_INK_ACCENT_DIM, TERM_INK_COUNT
+    TERM_INK_WHITE, TERM_INK_GREY, TERM_INK_ACCENT_DIM, TERM_INK_BLACK, TERM_INK_COUNT
 };
 // kLogoArtInk's values, by ink.
 static const int kTermArtInk[6] = { -1, TERM_INK_WHITE, TERM_INK_GREY, TERM_INK_DIM, TERM_INK_ACCENT, TERM_INK_ACCENT_DIM };
@@ -7084,7 +7095,7 @@ static D3DCOLOR TermMix(D3DCOLOR a, D3DCOLOR b, float t)
 static void TermDrawQuads(const TermLayout &L, float alpha)
 {
     const D3DCOLOR inks[TERM_INK_COUNT] = { TERM_COL_TEXT, TERM_COL_DIM, COL_GREEN_HI, TERM_COL_RED, LOGO_RING_COLOUR,
-                                            TERM_COL_GREY, TermMix(COL_GREEN_HI, TERM_COL_BACK, 0.45f) };
+                                            TERM_COL_GREY, TermMix(COL_GREEN_HI, TERM_COL_BACK, 0.45f), 0xFF000000 };
     const float du = TERMINAL_ADVANCE / TERMINAL_IMAGE_W, dv = TERMINAL_CELL_H / TERMINAL_IMAGE_H;
     for (int ink = 0; ink < TERM_INK_COUNT; ++ink)
     {
@@ -7124,7 +7135,9 @@ static void TermDrawQuads(const TermLayout &L, float alpha)
 
 // One terminal frame; true once it has finished. With `loaded` false it
 // never gets past the steps so far.
-static bool DrawTerminal(bool loaded, float alpha)
+// The terminal's font, made the first time it's wanted; false if it won't
+// decode.
+static bool EnsureTerminalFont()
 {
     if (g_termFont == NULL)
     {
@@ -7139,9 +7152,14 @@ static bool DrawTerminal(bool loaded, float alpha)
         else
             dprintf("[startup] the terminal font would not decode: %s\n", error != NULL ? error : "?");
     }
+    return g_termFont != NULL;
+}
 
+static bool DrawTerminal(bool loaded, float alpha)
+{
+    const bool font = EnsureTerminalFont();
     DrawRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, WithAlpha(TERM_COL_BACK, alpha));
-    if (g_termFont == NULL)
+    if (!font)
         return loaded;
 
     static TermLine lines[TERM_MAX_LINES];
@@ -7253,6 +7271,264 @@ static bool DrawTerminal(bool loaded, float alpha)
 }
 
 // ---------------------------------------------------------------------------
+// Phosphor startup screen
+// ---------------------------------------------------------------------------
+//
+// An old green screen: the mark, in the accent, built top to bottom out of
+// horizontal scan lines that slide in, with a glow behind it and faint
+// streaks across the screen. Under it, NOW LOADING and a dotted leader that
+// fills as the startup steps are logged (StartupLog - the terminal's lines),
+// then an OK box that lights when loading is done and blinks before the
+// fade into Home.
+
+#define PHOS_MARK_SCALE  2.3f   // of Wordmark.h's 1080p mark
+#define PHOS_PITCH       18.0f  // a scan line and its gap, at 1080p
+#define PHOS_BAR         12.0f  // a scan line
+#define PHOS_LINE_FIRST  200.0f // ms before the first line
+#define PHOS_LINE_EVERY  110.0f // ms between lines
+#define PHOS_LINE_MS     280.0f // a line sliding in
+#define PHOS_STEPS       24     // steps a start usually logs: the leader's full
+#define PHOS_COLS        34     // the loading line's width, in terminal cells
+#define PHOS_OK_MS       900.0f // the OK blinking before it's done
+
+static float g_phosLeader = 0.0f; // the leader, 0 to 1, eased toward the steps logged
+static DWORD g_phosTick = 0;
+static DWORD g_phosOkAt = 0;      // when the OK lit; 0 before
+
+static bool EnsureTerminalFont(); // the terminal's, above DrawTerminal
+static void RestoreStartupClip(); // below, with the Settings still
+
+// The mark's ring, arc and dot, all in one colour.
+static void DrawPhosphorMark(float cx, float cy, float k, D3DCOLOR c)
+{
+    DrawArc(cx, cy, LOGO_RING_R * k, LOGO_RING_STROKE * k, LOGO_RING_START, LOGO_RING_SWEEP, c);
+    DrawArc(cx, cy, LOGO_ARC_R * k, LOGO_ARC_STROKE * k, LOGO_ARC_START, LOGO_ARC_SWEEP, c);
+    FillDot(cx, cy, LOGO_DOT_R * 2.0f * k, LOGO_DOT_R * 2.0f * k, c);
+}
+
+// A faint streak across the screen at y, brightest in the middle.
+static void PhosphorStreak(float y, float h, float halfW, D3DCOLOR c)
+{
+    const float cx = g_M.screenW * 0.5f;
+    DrawGradientRect(cx - halfW, y, halfW, h, c & 0x00FFFFFF, c, false);
+    DrawGradientRect(cx, y, halfW, h, c, c & 0x00FFFFFF, false);
+}
+
+// One frame; true once the OK has blinked after loading.
+static bool DrawPhosphor(bool loaded, float alpha)
+{
+    const DWORD now = GetTickCount();
+    const float ms = (float)(now - g_startupShownAt);
+    const float dt = g_phosTick != 0 ? (float)(now - g_phosTick) / 1000.0f : 0.0f;
+    g_phosTick = now;
+    const float k = g_M.screenH / 1080.0f;
+    const D3DCOLOR green = COL_GREEN_HI;
+    DrawRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, WithAlpha(0xFF000000, alpha));
+
+    // The mark, a little above the middle to leave room for the loading line.
+    const float mk = k * PHOS_MARK_SCALE;
+    const float outer = (LOGO_RING_R + LOGO_RING_STROKE * 0.5f) * mk;
+    const float cx = g_M.screenW * 0.5f, cy = g_M.screenH * 0.5f - 40.0f * k;
+    const float top = cy - outer, pitch = PHOS_PITCH * k, bar = PHOS_BAR * k;
+    const int lines = (int)ceilf(outer * 2.0f / pitch);
+    const float built = Clamp01((ms - PHOS_LINE_FIRST) / (PHOS_LINE_EVERY * lines + PHOS_LINE_MS));
+    // A faint flicker, as an old tube has.
+    const float flicker = 0.94f + 0.06f * sinf(ms * 0.031f) * sinf(ms * 0.0047f);
+
+    // The glow and the streaks behind it come up as the mark does.
+    ShadowRound(cx - 1.0f, cy - 1.0f, 2.0f, 2.0f, 1.0f, outer * 2.4f, WithAlpha(green, 0.16f * built * alpha));
+    for (int i = 0; i < lines; ++i)
+    {
+        const float y = top + i * pitch + (pitch - bar) * 0.5f;
+        PhosphorStreak(y + bar * 0.35f, bar * 0.3f, outer * 3.2f, WithAlpha(green, 0.07f * built * alpha * flicker));
+    }
+
+    // The mark, a scan line at a time from the top, each sliding in from
+    // the right with its streak bright as it lands.
+    for (int i = 0; i < lines; ++i)
+    {
+        const float p = Clamp01((ms - PHOS_LINE_FIRST - i * PHOS_LINE_EVERY) / PHOS_LINE_MS);
+        if (p <= 0.0f)
+            break;
+        const float e = EaseOut(p);
+        const float y = top + i * pitch + (pitch - bar) * 0.5f;
+        if (p < 1.0f)
+            PhosphorStreak(y, bar, outer * 2.6f * (1.0f - e) + outer, WithAlpha(green, 0.35f * (1.0f - e) * alpha));
+        SetClip(0.0f, y, g_M.screenW, bar);
+        DrawPhosphorMark(cx + (1.0f - e) * 90.0f * k, cy, mk, WithAlpha(green, e * alpha * flicker));
+        RestoreStartupClip();
+    }
+
+    // The loading line: a rule drawn across, NOW LOADING under it, the
+    // leader filling with the steps, then OK.
+    if (!EnsureTerminalFont())
+        return loaded;
+    TermLayout L = TermLayOut();
+    const float ruleW = PHOS_COLS * L.cw;
+    L.left = floorf(cx - ruleW * 0.5f);
+    L.top = floorf(cy + outer + 56.0f * k);
+    L.rows = 1;
+    const float barAt = PHOS_LINE_FIRST + PHOS_LINE_EVERY * lines + PHOS_LINE_MS * 0.5f;
+    const float rule = EaseOut(Clamp01((ms - barAt) / 450.0f));
+    if (rule > 0.0f)
+        FillRound(L.left, L.top - 10.0f * k, ruleW * rule, 3.0f * k, 1.5f * k, WithAlpha(green, alpha * flicker));
+
+    int steps;
+    EnterCriticalSection(&g_termLock.cs);
+    steps = g_termCount;
+    LeaveCriticalSection(&g_termLock.cs);
+    float target = (float)steps / PHOS_STEPS;
+    if (target > 0.92f)
+        target = 0.92f;
+    if (loaded)
+        target = 1.0f;
+    if (ms >= barAt)
+        g_phosLeader += (target - g_phosLeader) * Clamp01(dt * 5.0f);
+    if (target >= 1.0f && g_phosLeader > 0.995f)
+        g_phosLeader = 1.0f;
+
+    g_termQuadCount = 0;
+    const char *label = "NOW LOADING";
+    const int labelCols = 11, okCols = 4, leaderCols = PHOS_COLS - labelCols - okCols - 1;
+    if (ms >= barAt + 150.0f)
+    {
+        TermText(L, 0, 0, label, labelCols, TERM_INK_ACCENT, true);
+        const int dots = (int)(g_phosLeader * leaderCols + 0.0001f);
+        for (int d = 0; d < dots; ++d)
+            TermPut(L, labelCols + 1 + d, 0, '.' - TERMINAL_FIRST, TERM_INK_ACCENT);
+    }
+    bool done = false;
+    if (g_phosLeader >= 1.0f && built >= 1.0f && ms >= barAt + 450.0f)
+    {
+        if (g_phosOkAt == 0)
+            g_phosOkAt = now;
+        const float okMs = (float)(now - g_phosOkAt);
+        const bool lit = okMs >= PHOS_OK_MS || fmodf(okMs, 300.0f) < 180.0f;
+        const float bx = L.left + (PHOS_COLS - okCols + 0.5f) * L.cw;
+        if (lit)
+        {
+            FillRound(bx - L.cw * 0.25f, L.top + L.ch * 0.12f, L.cw * (okCols - 0.5f), L.ch * 0.76f, 3.0f * k,
+                      WithAlpha(green, alpha));
+            TermText(L, PHOS_COLS - okCols + 1, 0, "OK", 2, TERM_INK_BLACK, true);
+        }
+        done = okMs >= PHOS_OK_MS + 250.0f;
+    }
+    TermDrawQuads(L, alpha * flicker);
+    return done;
+}
+
+// ---------------------------------------------------------------------------
+// A still of a startup animation, for Settings
+// ---------------------------------------------------------------------------
+//
+// Settings shows one frame of the style on Startup animation's row, so
+// each one's look is there as left and right step through them. It's the
+// screen itself, drawn by the same code at a moment picked to show it off,
+// through Home's camera - which scales shapes, glyphs, text and clipping
+// alike - into a card.
+
+static bool g_startupSnapshot = false; // drawing into the card: clips go back to it, not off
+
+// After a clip of its own, the clip the screen should be under: none, or
+// the card's.
+static void RestoreStartupClip()
+{
+    if (g_startupSnapshot)
+        SetClip(0.0f, 0.0f, g_M.screenW, g_M.screenH);
+    else
+        ClearClip();
+}
+
+static void DrawStartupSnapshot(int style, const char *video, float x, float y, float w, float h)
+{
+    const float sw = g_M.screenW, sh = g_M.screenH;
+    const DWORD now = GetTickCount();
+    FillRound(x - S(3.0f), y - S(3.0f), w + S(6.0f), h + S(6.0f), S(6.0f), COL_SURFACE_HI);
+
+    const float oldZoom = g_camZoom, oldX = g_camX, oldY = g_camY;
+    const bool oldCam = g_camOn;
+    g_camZoom = w / sw;
+    g_camX = x;
+    g_camY = y;
+    UseHomeCamera(true);
+    g_startupSnapshot = true;
+    SetClip(0.0f, 0.0f, sw, sh);
+
+    const DWORD shownAt = g_startupShownAt;
+    switch (style)
+    {
+    case UI_STARTUP_LOGO:
+        DrawStartupBackground(1.0f);
+        DrawStartupMark(1.0f, 1.0f);
+        break;
+    case UI_STARTUP_TERMINAL:
+    {
+        // Past the intro, with the first steps out; alpha under 1 keeps
+        // its clock still.
+        const float clock = g_termClock, lineAt = g_termLineAt, doneAt = g_termDoneAt;
+        const int shown = g_termShown;
+        const DWORD tick = g_termTick;
+        float introMs = 0.0f;
+        for (int b = 0; b < sizeof(kTermIntro) / sizeof(kTermIntro[0]); ++b)
+            introMs += kTermIntro[b].ms;
+        g_termClock = introMs + 200.0f;
+        g_termLineAt = g_termClock;
+        g_termDoneAt = -1.0f;
+        g_termShown = g_termCount < 2 ? g_termCount : 2;
+        g_termTick = now;
+        DrawTerminal(false, 0.999f);
+        g_termClock = clock;
+        g_termLineAt = lineAt;
+        g_termDoneAt = doneAt;
+        g_termShown = shown;
+        g_termTick = tick;
+        break;
+    }
+    case UI_STARTUP_ORBIT:
+    {
+        const DWORD endAt = g_orbitEndAt;
+        g_orbitEndAt = 0;
+        g_startupShownAt = now - 2100; // the arc long, the mark mid-breath
+        DrawOrbit(false, 1.0f);
+        g_orbitEndAt = endAt;
+        break;
+    }
+    case UI_STARTUP_PHOSPHOR:
+    {
+        const float leader = g_phosLeader;
+        const DWORD tick = g_phosTick, okAt = g_phosOkAt;
+        g_startupShownAt = now - 6000; // built, loaded, OK lit
+        g_phosLeader = 1.0f;
+        g_phosTick = now;
+        g_phosOkAt = now - 5000;
+        DrawPhosphor(true, 1.0f);
+        g_phosLeader = leader;
+        g_phosTick = tick;
+        g_phosOkAt = okAt;
+        break;
+    }
+    case UI_STARTUP_VIDEO:
+        DrawRect(0.0f, 0.0f, sw, sh, 0xFF000000);
+        TextBegin();
+        TextMid(sw * 0.5f, sh * 0.5f, 6.0f, COL_TEXT,
+                video != NULL && video[0] != '\0' ? video : "-", ATGFONT_CENTER_X, sw * 0.9f, true);
+        TextEnd();
+        break;
+    default:
+        DrawStartupBackground(1.0f);
+        break;
+    }
+    g_startupShownAt = shownAt;
+
+    g_startupSnapshot = false;
+    ClearClip();
+    g_camZoom = oldZoom;
+    g_camX = oldX;
+    g_camY = oldY;
+    UseHomeCamera(oldCam);
+}
+
+// ---------------------------------------------------------------------------
 // Previewing a startup animation
 // ---------------------------------------------------------------------------
 
@@ -7269,6 +7545,9 @@ void UiPreviewStartupAnimation(int style, const char *video)
     g_startupFading = false;
     g_startupFadeAt = 0;
     g_orbitEndAt = 0;
+    g_phosLeader = 0.0f;
+    g_phosTick = 0;
+    g_phosOkAt = 0;
     g_termClock = 0.0f;
     g_termTick = 0;
     g_termShown = 0;
@@ -7566,6 +7845,8 @@ static void EndFrame()
                 DrawTerminal(true, alpha);
             else if (g_startupStyle == UI_STARTUP_ORBIT)
                 DrawOrbit(true, alpha);
+            else if (g_startupStyle == UI_STARTUP_PHOSPHOR)
+                DrawPhosphor(true, alpha);
             else
             {
                 DrawStartupBackground(alpha);
@@ -11556,6 +11837,25 @@ void RenderSettingsFrame(SettingsPageView &view, const UiHint *hints, int hintCo
     g_UiFont.SetBold(false);
     g_UiFont.SetScaleFactors(1.0f, 1.0f);
     g_UiFont.End();
+
+    // A still of the startup animation, under the rows on the right, when
+    // there's room between them and the help line.
+    if (view.startupSnapshot >= 0 && view.focused)
+    {
+        float rowsBottom = L.top;
+        for (int i = 0; i < count; ++i)
+            if (L.shown[i] && L.y[i] + L.h[i] > rowsBottom)
+                rowsBottom = L.y[i] + L.h[i];
+        const float top = rowsBottom + S(12.0f), bottom = g_M.footerY - S(28.0f);
+        float ch = bottom - top;
+        if (ch > S(200.0f))
+            ch = S(200.0f);
+        if (ch >= S(80.0f))
+        {
+            const float cw = ch * g_M.screenW / g_M.screenH;
+            DrawStartupSnapshot(view.startupSnapshot, view.snapshotVideo, x0 + w - cw - S(3.0f), top, cw, ch);
+        }
+    }
 
     EndFrame();
 }
