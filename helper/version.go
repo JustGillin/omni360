@@ -8,7 +8,7 @@ package main
 // a newer one. The Mac app's Info.plist gets it in the macOS workflow; the
 // Windows file properties need winres/winres.json bumped to match and the
 // .syso remade (see tools/build_helper.sh).
-const helperVersion = "1.1.0"
+const helperVersion = "1.2.0"
 
 // protocol is the version of what the helper and the console say to each
 // other. Bump it only for a change an older console or helper can't work
