@@ -862,6 +862,9 @@ enum UiHomeBackground
     UI_HOME_BG_COUNT
 };
 void UiSetHomeBackground(int mode);
+// With UI_HOME_BG_GAME: your own wallpaper behind a game with no art, in
+// place of the theme's background (issue #91).
+void UiSetHomeWallFallback(bool on);
 
 // The Animated background's styles.
 enum UiAnimStyle

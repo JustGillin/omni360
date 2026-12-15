@@ -12840,6 +12840,13 @@ static HomeWallpapers HomeWallpaper(const HomePageView &view, int focus, unsigne
 // full strength while something is coming in over it (fading both at once
 // would dip to the background in the middle) and fades out only when there's
 // nothing to replace it.
+static bool g_homeWallFallback = false; // UiSetHomeWallFallback
+void UiSetHomeWallFallback(bool on)
+{
+    g_homeWallFallback = on;
+}
+static bool DrawHomeWallpaperPicked();
+
 static void DrawHomeWallpaper(const HomeWallpapers &art)
 {
     // A wallpaper that covers the screen on its own makes the background
@@ -12847,7 +12854,9 @@ static void DrawHomeWallpaper(const HomeWallpapers &art)
     // worth not paying: the background is drawn only when some of it will
     // actually be seen.
     const bool covered = (art.to != NULL && art.t >= 1.0f) || (art.from != NULL && art.to != NULL);
-    if (!covered)
+    // Under a game with no art: your own wallpaper when it's set to be there
+    // and loaded, else the theme's background.
+    if (!covered && !(g_homeWallFallback && DrawHomeWallpaperPicked()))
         DrawAmbientBackground();
     DrawWallpaperLayer(art.from, art.to != NULL ? 1.0f : 1.0f - art.t);
     DrawWallpaperLayer(art.to, art.t);

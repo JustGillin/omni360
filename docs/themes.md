@@ -94,7 +94,8 @@ those fonts are on it by name already.
 
 Wallpapers too: in **Personalize → Wallpaper**, press **X** to browse your
 drives for a JPG or PNG, up to 4096 pixels a side and 8 MB. It's copied
-into `Backgrounds\` and set as Home's wallpaper, and it stays under the
+into `Backgrounds\` and set as Home's wallpaper (or, with **Without game
+art** on, the one behind games with no art), and it stays under the
 **Yours** tab afterwards.
 
 ## theme.txt
@@ -387,6 +388,12 @@ shows pages apart as always. **Peek opacity** (`home-page-peek-opacity:`,
 next pages' tiles, widgets and carousels into the background, and they
 come up whole as you go to their page. Widgets on every page stay whole.
 
+**Screen > Background > Game art** (`home-background: game`, the default)
+shows the focused game's art behind Home. **Without game art**
+(`home-wallpaper-fallback: wallpaper`) puts your wallpaper (the
+**Wallpaper** row under it) behind a game that has no art of its own, in
+place of the theme's background; games with art still show theirs.
+
 **Screen > Background > Animated** (`home-background: animated`) moves
 behind Home rather than standing still. Its **Style** (`home-animated:`):
 
@@ -547,7 +554,8 @@ The carousel's options go **Games shown** (**Show**, **Order**, **Limit**),
 last **This carousel** (**Add another**, **Remove**). Everything there is
 that carousel's alone. **Show** is **All games**, **Games and apps** (your
 games and your apps, sorted together by **Order**; `games-and-apps`), one
-kind of game (**Homebrew** takes in the Homebrew page's apps too), your
+kind of game (**Homebrew** takes in the Homebrew page's apps too), the
+**Apps** or **Emulators** page's apps alone (`apps`, `emulators`), your
 **Favourites**, or one of your collections (**Y → Add to collection** on a
 game; `collection-3` in `settings.txt`, by the collection's number, and
 **All games** again if it's deleted); a theme from before with `home-view: all` reads its **All

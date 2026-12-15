@@ -106,6 +106,9 @@ extern "C" NTSTATUS XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
 #define SOUNDS_KEY "nav-sounds: "         // "off" silences the interface
 #define CASE_BANNER_KEY "case-banner: "   // "off" leaves the banner off 3D cases
 #define HOME_BACKGROUND_KEY "home-background: " // game (unset), solid, gradient or custom
+// With the game's art behind Home: what's there for a game with none - the
+// theme's background (unset), or "wallpaper", your own (issue #91).
+#define HOME_WALL_FALLBACK_KEY "home-wallpaper-fallback: "
 #define HOME_WALLPAPER_KEY "home-wallpaper: "   // before home-background: "off" meant the theme's
 #define THEME_KEY "theme: "                // series (unset), xbox360, original or light
 #define ACCENT_KEY "accent: "              // an accent name, or unset for the theme's own
@@ -992,6 +995,8 @@ enum
     CAROUSEL_SHOW_ARCADE,
     CAROUSEL_SHOW_INDIE,
     CAROUSEL_SHOW_HOMEBREW,
+    CAROUSEL_SHOW_APP_PAGE,  // the Apps page's apps alone (issue #91)
+    CAROUSEL_SHOW_EMULATORS, // the Emulators page's
     CAROUSEL_SHOW_FAVOURITES,
     CAROUSEL_SHOW_COUNT
 };
@@ -1062,10 +1067,11 @@ static const char *ColourValueName(int value)
 static const char *const kCarouselEndsKeys[2] = { "endless", "stop" };
 static const char *const kCarouselEndsNames[2] = { "Endless", "Stop at the ends" };
 static const char *const kCarouselShowKeys[CAROUSEL_SHOW_COUNT] = { "all", "games-and-apps", "360", "xbox",
-                                                                    "arcade", "indie", "homebrew", "favourites" };
+                                                                    "arcade", "indie", "homebrew", "apps", "emulators",
+                                                                    "favourites" };
 static const char *const kCarouselShowNames[CAROUSEL_SHOW_COUNT] = { "All games", "Games and apps", "Xbox 360",
                                                                      "Original Xbox", "Arcade", "Indie games",
-                                                                     "Homebrew", "Favourites" };
+                                                                     "Homebrew", "Apps", "Emulators", "Favourites" };
 static const char *const kCarouselOrderKeys[3] = { "a-z", "played", "added" };
 
 // Show's values past the fixed ones: a collection of yours (issue #107),
@@ -1154,7 +1160,7 @@ static const char *CarouselTitle(int show, int order)
     show = LiveShow(show);
     static const char *const kTitles[CAROUSEL_SHOW_COUNT] = { "All games", "Games and apps", "Xbox 360",
                                                               "Original Xbox", "Arcade", "Indie games", "Homebrew",
-                                                              "Favourites" };
+                                                              "Apps", "Emulators", "Favourites" };
     if (ShowIsCollection(show))
         return CarouselShowName(show);
     if ((show == CAROUSEL_SHOW_ALL || show == CAROUSEL_SHOW_APPS) && order == 1)
@@ -3045,6 +3051,13 @@ static const char *const kThemeLooks[UI_THEME_COUNT] = {
     "home-fx-roll: off\nhome-fx-stage-light: off\nhome-fx-glow: off\nfont: open-sans\n"
     "home-buttons: flat\nhome-sounds: soft\n",
 };
+
+static bool WallFallbackSetting()
+{
+    char value[16];
+    GetSettingsShort(HOME_WALL_FALLBACK_KEY, value, sizeof(value));
+    return _stricmp(value, "wallpaper") == 0;
+}
 
 static int HomeBackgroundSetting()
 {
@@ -8411,8 +8424,9 @@ static void FillCarouselRows(UiTunerRow *rows)
     rows[TUNER_ENDS].section = "Browsing";
     rows[TUNER_ENDS].help = "Round from the last game to the first, or stop at either end.";
     TunerText(rows[TUNER_SHOW], "Show", CarouselShowName(g_carouselShow));
-    rows[TUNER_SHOW].help = "All your games, your games and apps together, only one kind, your favourites, or "
-                            "a collection of yours: Y on a game, then Add to collection.";
+    rows[TUNER_SHOW].help = "All your games, your games and apps together, only one kind, the Apps or Emulators "
+                            "page's apps, your favourites, or a collection of yours: Y on a game, then Add to "
+                            "collection.";
     rows[TUNER_SHOW].section = "Games shown";
     TunerText(rows[TUNER_ORDER], "Order", kCarouselOrderNames[g_carouselOrder]);
     rows[TUNER_ORDER].help = "A to Z, the games you played last first, or the ones added last first. LT and RT "
@@ -9075,6 +9089,7 @@ enum EditScreenRow
     EDIT_S_TILE_ENTRANCE, // how the tiles come in as Home appears
     EDIT_S_TILE_DELAY,    // and how far apart
     EDIT_S_BACKGROUND, // the game's art, the theme's, or a wallpaper
+    EDIT_S_WALL_FALLBACK, // with the game's art: the theme's or your wallpaper behind a game with none
     EDIT_S_WALLPAPER, // the wallpaper picked: A picks another
     EDIT_S_SOLID,     // the Solid colour background's colour
     EDIT_S_DIM,       // the background darkened
@@ -9168,7 +9183,9 @@ static bool ScreenRowShown(int row)
         row == EDIT_S_ADD_TILE)
         return false; // widgets and carousels come from Add a widget and go with their own Remove
     if (row == EDIT_S_WALLPAPER)
-        return bg == UI_HOME_BG_CUSTOM;
+        return bg == UI_HOME_BG_CUSTOM || (bg == UI_HOME_BG_GAME && WallFallbackSetting());
+    if (row == EDIT_S_WALL_FALLBACK)
+        return bg == UI_HOME_BG_GAME;
     if (row >= EDIT_S_BTN_SHAPE && row <= EDIT_S_BTN_OTHERS)
     {
         const UiButtonDesign &d = lay.buttonDesign;
@@ -11118,6 +11135,9 @@ static void PublishEdit()
         rows[EDIT_S_BACKGROUND].section = "Background";
         rows[EDIT_S_BACKGROUND].help = "Behind Home: the focused game's art, a solid colour, a gradient, something "
                                        "animated, or a wallpaper.";
+        TunerText(rows[EDIT_S_WALL_FALLBACK], "Without game art", WallFallbackSetting() ? "Your wallpaper" : "Theme");
+        rows[EDIT_S_WALL_FALLBACK].help = "What's behind a game that has no art of its own: the theme's background, "
+                                          "or a wallpaper you pick below. Games with art still show theirs.";
         char wallpaper[128];
         HomeWallpaperTitle(wallpaper, sizeof(wallpaper));
         TunerButton(rows[EDIT_S_WALLPAPER], "Wallpaper", wallpaper[0] != '\0' ? wallpaper : Tr(STR_WP_NONE));
@@ -12226,6 +12246,7 @@ static void ReloadLook()
     UiSetTheme(ThemeSetting(), AccentSetting());
     ApplyFontSetting();
     UiSetHomeBackground(HomeBackgroundSetting());
+    UiSetHomeWallFallback(WallFallbackSetting());
     UiSetCarouselStyle(CarouselStyleSetting());
     ApplyCarouselLook();
     ApplyHomeLayout();
@@ -13803,6 +13824,15 @@ static void EditPanelStep(int step)
         int colourKind = 0, colourIndex = 0;
         if (srow == EDIT_S_BACKGROUND)
             StepHomeBackground(step);
+        else if (srow == EDIT_S_WALL_FALLBACK)
+        {
+            const bool on = !WallFallbackSetting();
+            if (!SetSettingsValue(HOME_WALL_FALLBACK_KEY, on ? "wallpaper" : ""))
+                ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+            UiSetHomeWallFallback(on);
+            if (on)
+                RequestHomeWallpaper();
+        }
 
         else if (srow == EDIT_S_BUTTONS)
             StepArtOrFile(&lay.buttons, lay.buttonsFile, sizeof(lay.buttonsFile), ART_BUTTONS, step, 4);
@@ -15157,6 +15187,17 @@ static int HomeBackgroundSteps()
     return UI_HOME_BG_COUNT; // Wallpaper too before one's picked: its row picks one
 }
 
+// A wallpaper just picked goes behind Home - unless Home shows the game's
+// art with it behind the games without (issue #91), where it stays that.
+static void UseWallpaperAsBackground()
+{
+    if (HomeBackgroundSetting() == UI_HOME_BG_GAME && WallFallbackSetting())
+        return;
+    if (!SetSettingsValue(HOME_BACKGROUND_KEY, kHomeBackgroundNames[UI_HOME_BG_CUSTOM]))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+    UiSetHomeBackground(UI_HOME_BG_CUSTOM);
+}
+
 static void StepHomeBackground(int step)
 {
     int mode = HomeBackgroundSetting();
@@ -15168,7 +15209,7 @@ static void StepHomeBackground(int step)
     if (!SetSettingsValue(HOME_BACKGROUND_KEY, kHomeBackgroundNames[mode]))
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
     UiSetHomeBackground(mode);
-    if (mode == UI_HOME_BG_CUSTOM)
+    if (mode == UI_HOME_BG_CUSTOM || (mode == UI_HOME_BG_GAME && WallFallbackSetting()))
         RequestHomeWallpaper();
 }
 
@@ -16741,9 +16782,7 @@ static bool BrowseWallpaperFile()
                        "the hard drive may be full.", UI_TOAST_ERROR);
         return false;
     }
-    if (!SetSettingsValue(HOME_BACKGROUND_KEY, kHomeBackgroundNames[UI_HOME_BG_CUSTOM]))
-        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
-    UiSetHomeBackground(UI_HOME_BG_CUSTOM);
+    UseWallpaperAsBackground();
     // Picking from the list reloads it on the worker; this one was saved here,
     // so Home kept showing the old one until a restart (issue #106).
     RequestHomeWallpaper();
@@ -16889,9 +16928,7 @@ static void RunWallpaperPicker()
             ResetWallpaperPick();
             if (ok)
             {
-                if (!SetSettingsValue(HOME_BACKGROUND_KEY, kHomeBackgroundNames[UI_HOME_BG_CUSTOM]))
-                    ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
-                UiSetHomeBackground(UI_HOME_BG_CUSTOM);
+                UseWallpaperAsBackground();
                 ShowShellToast(Tr(STR_WP_SET), names[selected], UI_TOAST_SUCCESS);
                 break;
             }
@@ -23525,7 +23562,9 @@ static const InstalledGame &CarouselEntryGame(const Library &lib, int entry)
 // Games, sorted in with them.
 static bool ShowTakesShelf(int show, int shelf)
 {
-    return g_shelvesRead && (show == CAROUSEL_SHOW_APPS || (show == CAROUSEL_SHOW_HOMEBREW && shelf == SHELF_HOMEBREW));
+    return g_shelvesRead && (show == CAROUSEL_SHOW_APPS || (show == CAROUSEL_SHOW_HOMEBREW && shelf == SHELF_HOMEBREW) ||
+                             (show == CAROUSEL_SHOW_APP_PAGE && shelf == SHELF_APPS) ||
+                             (show == CAROUSEL_SHOW_EMULATORS && shelf == SHELF_EMULATORS));
 }
 
 // Which apps the shelves hold, to see when they've changed.
@@ -23588,11 +23627,13 @@ static int CarouselOrder(const Library &lib, int *out, int most)
         keyFirst = first;
         // Show: by the case each game comes in.
         static const int kKinds[CAROUSEL_SHOW_COUNT] = { -1, -1, COVER_CASE_360, COVER_CASE_XBOX, COVER_CASE_ARCADE,
-                                                         COVER_CASE_INDIE, COVER_CASE_HOMEBREW, -1 };
+                                                         COVER_CASE_INDIE, COVER_CASE_HOMEBREW, -1, -1, -1 };
         static unsigned long long when[HOME_TILES_MAX];
         const int show = LiveShow(g_carouselShow);
         cachedCount = 0;
-        for (int g = 0; g < lib.count && cachedCount < HOME_TILES_MAX; ++g)
+        // Apps and Emulators: no games, only their page's apps.
+        const bool appsOnly = show == CAROUSEL_SHOW_APP_PAGE || show == CAROUSEL_SHOW_EMULATORS;
+        for (int g = 0; g < lib.count && cachedCount < HOME_TILES_MAX && !appsOnly; ++g)
         {
             if (IsHidden(lib.games[g].titleId, lib.games[g].displayName))
                 continue; // out of every carousel, as out of Games (issue #73)
@@ -32958,6 +32999,7 @@ int main()
     UiSetTileStyle(UI_TILE_SQUARE); // Games + Apps: covers, as the Store has them - Home has its own
     UiSetLibraryView(LibraryViewSetting());
     UiSetHomeBackground(HomeBackgroundSetting());
+    UiSetHomeWallFallback(WallFallbackSetting());
     MigrateRecentHomeView();
     g_homeView = HomeViewSetting();
     UiSetCarouselStyle(CarouselStyleSetting());
@@ -33035,7 +33077,8 @@ int main()
     // Home's own, if it has one, is read now.
     if (!StartupLogWorker(StartWallpapers(), "wallpapers"))
         dprintf("ERROR: the wallpaper worker didn't start - Home shows the theme's instead\n");
-    else if (HomeBackgroundSetting() == UI_HOME_BG_CUSTOM)
+    else if (HomeBackgroundSetting() == UI_HOME_BG_CUSTOM ||
+             (HomeBackgroundSetting() == UI_HOME_BG_GAME && WallFallbackSetting()))
         RequestHomeWallpaper();
 
     // Listens for the PC helper on the LAN, which Store downloads use once paired.
