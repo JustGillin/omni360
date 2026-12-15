@@ -110,6 +110,16 @@ bool PcHelperWouldRoute(const char *archiveUrl);
 // what it had. Returns at once.
 void PcHelperForget(const char *item, const char *file);
 
+// Asks the PC to fetch item/file into its cache now, ahead of the console
+// reaching it - a download queued behind another, or started later, so even
+// after the console is switched off the PC keeps going and the console reads
+// the finished copy when it returns (issue #40). The helper parks these while
+// the console is reading another download, so the active one keeps the link.
+// Returns at once, on a thread of its own; does nothing when no helper is
+// paired and running. auth is the archive.org "Authorization: ..." line, or
+// NULL for a public item.
+void PcHelperPrefetch(const char *item, const char *file, const char *auth);
+
 // How much of item/file the PC has fetched ahead, from the last time it was
 // asked (every few seconds, on a thread of its own, while something keeps
 // asking). False if it isn't known, or the PC isn't fetching it.

@@ -1322,6 +1322,20 @@ static EnqueueResult Enqueue(QueueJobKind kind, const DlcRarMatch *pack, const T
 
     LeaveCriticalSection(&g_lock);
 
+    // Ask the PC to fetch this one ahead of the console reaching it, so it
+    // goes on after the console is switched off and the console reads the
+    // finished copy when it returns (issue #40). This also covers a job
+    // restored from last time: the PC's copy may have been cleared, and
+    // asking again costs one request. Only a whole archive routes through the
+    // helper - a single member of a pack is read from its own URL, which
+    // isn't the item/file shape the helper serves - and a paused job is left
+    // until the user resumes it. Outside the lock: it starts a thread and may
+    // touch the network.
+    if (!paused && kind == QUEUE_JOB_DLC_PACK && pack->only[0] == '\0')
+        PcHelperPrefetch(pack->item[0] != '\0' ? pack->item : AO_DLC_ITEM, pack->filename, authHeader);
+    else if (!paused && kind == QUEUE_JOB_TITLE_UPDATE)
+        PcHelperPrefetch(AO_TITLE_UPDATE_ITEM, update->filename, authHeader);
+
     SetEvent(g_wake);
     return ENQUEUE_ADDED;
 }
@@ -1809,6 +1823,11 @@ void ResumeQueueJob(int id)
         return;
 
     bool woken = false;
+    // Copied under the lock, asked for after it (issue #40): resuming is
+    // queueing again, so the PC fetches ahead as it would for a fresh job.
+    char fetchItem[64] = "";
+    char fetchFile[DLC_RAR_FILENAME_LEN] = "";
+    char fetchAuth[IAS3_AUTH_HEADER_MAX] = "";
 
     EnterCriticalSection(&g_lock);
     for (int i = 0; i < MAX_QUEUE_JOBS; ++i)
@@ -1829,6 +1848,18 @@ void ResumeQueueJob(int id)
             SyncView(job);
             SaveQueueStateLocked();
             woken = true;
+            if (job.kind == QUEUE_JOB_DLC_PACK && job.pack.only[0] == '\0')
+            {
+                CopyText(fetchItem, sizeof(fetchItem), job.pack.item[0] != '\0' ? job.pack.item : AO_DLC_ITEM);
+                CopyText(fetchFile, sizeof(fetchFile), job.pack.filename);
+                CopyText(fetchAuth, sizeof(fetchAuth), job.authHeader);
+            }
+            else if (job.kind == QUEUE_JOB_TITLE_UPDATE)
+            {
+                CopyText(fetchItem, sizeof(fetchItem), AO_TITLE_UPDATE_ITEM);
+                CopyText(fetchFile, sizeof(fetchFile), job.update.filename);
+                CopyText(fetchAuth, sizeof(fetchAuth), job.authHeader);
+            }
         }
         else if (job.state == QUEUE_ACTIVE && job.pauseRequested)
         {
@@ -1842,6 +1873,8 @@ void ResumeQueueJob(int id)
     }
     LeaveCriticalSection(&g_lock);
 
+    if (fetchFile[0] != '\0')
+        PcHelperPrefetch(fetchItem, fetchFile, fetchAuth);
     if (woken)
         SetEvent(g_wake);
 }

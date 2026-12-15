@@ -33,6 +33,12 @@
 // does.
 #define IAS3_AUTH_HEADER_MAX 160
 
+// The two archive.org items DLC packs and title updates live in. Named here so
+// the PC helper's /fetch (PcHelper.h, issue #40) asks for the same files the
+// downloader reads.
+#define AO_DLC_ITEM "msx360gcdlc"
+#define AO_TITLE_UPDATE_ITEM "microsoft_xbox360_title-updates"
+
 // Formats "Authorization: LOW <access>:<secret>\r\n" into outHeader (at
 // least IAS3_AUTH_HEADER_MAX bytes). Returns false if the keys don't fit.
 bool BuildIas3AuthHeader(const std::string &accessKey, const std::string &secretKey,

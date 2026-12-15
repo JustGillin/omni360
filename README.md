@@ -134,7 +134,7 @@ Omni360 works on its own, but if you have a computer on the same network, **Omni
 
 <img src="docs/screenshots/helper-queue.png" width="640" alt="The Queue: 007 - Nightfire downloading through the PC at 10.1 MB/s, its numbers in green with + PC">
 
-A download coming through your computer shows its speed in green with **+ PC**. If the helper goes away partway through, the download carries on from Internet Archive by itself. The [PC helper guide](docs/pc-helper.md) covers the Mac and Linux details, updates, and [why it isn't always faster](docs/download-speed.md#why-isnt-the-helper-faster).
+A download coming through your computer shows its speed in green with **+ PC**. Queue another game, a whole DLC pack or a title update behind one that's downloading and the computer fetches it ahead of time, **carrying on even after you switch the console off** - leave the PC on and it's ready when you come back. If the helper goes away partway through, the download carries on from Internet Archive by itself. The [PC helper guide](docs/pc-helper.md) covers the Mac and Linux details, updates, and [why it isn't always faster](docs/download-speed.md#why-isnt-the-helper-faster).
 
 <br>
 
