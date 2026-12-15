@@ -405,8 +405,10 @@ static void VisitApps(FolderScan &scan, const char *dir, int depth)
     pattern[sizeof(pattern) - 1] = '\0';
 
     // First its files: one .xex, and it's an app. Several - a folder of
-    // emulator cores, say - and it's left to its folders. Not the folder
-    // named in settings.txt, which a stray .xex would otherwise hide.
+    // emulator cores, say - and it's left to its folders. Not a lone one in
+    // the folder named in settings.txt, which a stray .xex would otherwise
+    // hide; but one named after that folder is its own app - Usb0:\Aurora
+    // added as a folder, with Aurora.xex in it (issue #95).
     WIN32_FIND_DATAA found;
     HANDLE h = FindFirstFileA(pattern, &found);
     if (h == INVALID_HANDLE_VALUE)
@@ -440,7 +442,7 @@ static void VisitApps(FolderScan &scan, const char *dir, int depth)
     } while (FindNextFileA(h, &found));
     FindClose(h);
 
-    if (depth > 0 && (xexCount == 1 || named[0] != '\0'))
+    if ((depth > 0 && xexCount == 1) || named[0] != '\0')
     {
         _snprintf(exe, sizeof(exe), "%s\\%s", dir, xexCount == 1 ? lone : named);
         exe[sizeof(exe) - 1] = '\0';
