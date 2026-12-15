@@ -24641,6 +24641,55 @@ static bool PickPictureFromPhone(PhonePictureKind kind, const char *name, const 
     return choice == ALERT_CLOSED_BY_POLL && GetFileAttributesA(path) != (DWORD)-1;
 }
 
+// Back in Change cover, background or logo: another name to ask SteamGridDB -
+// and Wallhaven, for a background - for, typed over the one asked last
+// (issue #108: a port whose name the sites don't know). False if cancelled,
+// left empty or unchanged.
+static bool TypeArtSearchName(char *name, size_t size)
+{
+    WCHAR before[128];
+    Utf8ToWideText(name, before, 128);
+    std::string typed;
+    if (OpenKeyboardToString(XUSER_INDEX_ANY, &typed, TrW(STR_ART_SEARCH_TITLE), TrW(STR_ART_SEARCH_PROMPT),
+                             before) != ERROR_SUCCESS)
+        return false;
+    TrimInPlace(typed);
+    if (typed.empty() || strcmp(typed.c_str(), name) == 0)
+        return false;
+    _snprintf(name, size, "%s", typed.c_str());
+    name[size - 1] = '\0';
+    dprintf("[art] searching by \"%s\"\n", name);
+    return true;
+}
+
+// The search blocks until the sites answer: a card saying so meanwhile, and
+// after, if nothing came of it, a message saying that.
+static void BeginArtSearch(const char *heading, const char *name)
+{
+    BeginProgressDialog();
+    RenderProgressDialog(heading, Tr(STR_ART_SEARCHING), name, -1.0f, UI_BUTTON_B, NULL);
+}
+
+static void EndArtSearch(const char *name, int found)
+{
+    EndProgressDialog();
+    if (found > 0)
+        return;
+    char help[400];
+    TrFormat(help, sizeof(help), STR_ART_SEARCH_NONE_HELP, name);
+    help[sizeof(help) - 1] = '\0';
+    ShowMessageUI(Tr(STR_ART_SEARCH_NONE), help, NULL);
+}
+
+static bool HaveSteamGridKey()
+{
+    char key[STEAMGRID_KEY_LEN];
+    SteamGridKey(key, sizeof(key));
+    const bool have = key[0] != '\0';
+    SecureZeroMemory(key, sizeof(key));
+    return have;
+}
+
 // Change cover, from a game's options: Automatic, your pictures in
 // CustomCovers, one picked from a drive with Y - then every source's covers for it -
 // Xbox Live's, MobCat's, LaunchBox's, xboxunity's - each one's picture
@@ -24668,8 +24717,15 @@ static void ChangeGameCoverHeld(unsigned long key, const char *shown, unsigned l
         unityCount = ListXboxUnityCovers(unityTitleId, unity, COVER_MAX_UNITY);
     unsigned long *xboxLive = hasTitleId ? XboxLiveCoverFront(key) : NULL; // listed only if it has one
     static char steamGrid[COVER_MAX_STEAMGRID][STEAMGRID_URL_LEN];
-    const int steamGridCount = SteamGridChoices(shown, STEAMGRID_COVER, steamGrid, COVER_MAX_STEAMGRID);
+    int steamGridCount = SteamGridChoices(shown, STEAMGRID_COVER, steamGrid, COVER_MAX_STEAMGRID);
     static char steamGridLabels[COVER_MAX_STEAMGRID][64];
+    // Back searches SteamGridDB by another name - with a key, as it's the
+    // only source here that goes by the name.
+    const bool canSearch = HaveSteamGridKey();
+    static char searchName[256];
+    _snprintf(searchName, sizeof(searchName), "%s", shown);
+    searchName[sizeof(searchName) - 1] = '\0';
+    bool focusFound = false; // on the first of a search's pictures
 
     int focus = 0;
     static char pickedFile[MAX_TEXT_LENGTH];
@@ -24750,6 +24806,8 @@ static void ChangeGameCoverHeld(unsigned long key, const char *shown, unsigned l
             labels[count] = steamGridLabels[g];
             rowNotes[count] = Tr(STR_STEAMGRIDDB_NOTE);
             rows.index[count] = g;
+            if (focusFound && g == 0)
+                focus = count;
             rows.kinds[count++] = COVER_ROW_STEAMGRID;
         }
 
@@ -24757,10 +24815,33 @@ static void ChangeGameCoverHeld(unsigned long key, const char *shown, unsigned l
         char heading[300];
         _snprintf(heading, sizeof(heading), "%s" STORE_MIDDOT "%s", Tr(STR_CHANGE_COVER), shown);
         heading[sizeof(heading) - 1] = '\0';
-        bool addOwn = false, phone = false;
+        focusFound = false;
+        bool addOwn = false, phone = false, search = false;
         const int picked = ShowCoverPickerUI(heading, message, labels, rowNotes, count, focus, LoadCoverPickerRow,
                                              &rows, TrW(STR_COVER_ADD_OWN_BUTTON), &addOwn, 0.0f,
-                                             TrW(STR_PICTURE_FROM_PHONE), &phone);
+                                             TrW(STR_PICTURE_FROM_PHONE), &phone,
+                                             canSearch ? TrW(STR_SEARCH) : NULL, &search);
+
+        // Back: SteamGridDB by another name, then the list again - on the
+        // first of its pictures if it found any.
+        if (search)
+        {
+            for (int i = 0; i < COVER_MAX_ROWS; ++i)
+                free(rows.fronts[i]);
+            focus = picked;
+            if (TypeArtSearchName(searchName, sizeof(searchName)))
+            {
+                BeginArtSearch(heading, searchName);
+                const int found = SteamGridChoices(searchName, STEAMGRID_COVER, steamGrid, COVER_MAX_STEAMGRID);
+                EndArtSearch(searchName, found);
+                if (found > 0)
+                {
+                    steamGridCount = found;
+                    focusFound = true;
+                }
+            }
+            continue;
+        }
 
         // Y: a picture from a drive. Then the list again - with it, focused,
         // if one was picked; else on the row it was on.
@@ -24981,11 +25062,19 @@ static void ChangeGameArtHeld(unsigned long key, const char *shown, bool logo, u
     // A wallpaper's Wallhaven pictures, searched for once by the name shown,
     // not again each time the list comes back after Y or X.
     static char wallhaven[ART_MAX_WALLHAVEN][WALLHAVEN_URL_LEN];
-    const int wallhavenCount = logo ? 0 : WallhavenSearch(shown, wallhaven, ART_MAX_WALLHAVEN);
+    int wallhavenCount = logo ? 0 : WallhavenSearch(shown, wallhaven, ART_MAX_WALLHAVEN);
     // SteamGridDB's banners or logos, with a key - also searched for once.
     static char steamGrid[ART_MAX_STEAMGRID][STEAMGRID_URL_LEN];
-    const int steamGridCount =
+    int steamGridCount =
         SteamGridChoices(shown, logo ? STEAMGRID_LOGO : STEAMGRID_BACKGROUND, steamGrid, ART_MAX_STEAMGRID);
+    // Back searches both again by another name: a background always has
+    // Wallhaven to ask, a logo only SteamGridDB, with a key.
+    const bool haveKey = HaveSteamGridKey();
+    const bool canSearch = !logo || haveKey;
+    static char searchName[256];
+    _snprintf(searchName, sizeof(searchName), "%s", shown);
+    searchName[sizeof(searchName) - 1] = '\0';
+    bool focusFound = false; // on the first of a search's pictures
     for (;;)
     {
         FreeArtRows(rows);
@@ -25052,6 +25141,11 @@ static void ChangeGameArtHeld(unsigned long key, const char *shown, bool logo, u
             labels[count] = steamGridLabels[c];
             rowNotes[count] = Tr(STR_STEAMGRIDDB_NOTE);
             rows.index[count] = c;
+            if (focusFound && c == 0)
+            {
+                focus = count;
+                focusFound = false;
+            }
             rows.kinds[count++] = ART_ROW_STEAMGRID;
         }
         static char wallhavenLabels[ART_MAX_WALLHAVEN][64];
@@ -25063,6 +25157,8 @@ static void ChangeGameArtHeld(unsigned long key, const char *shown, bool logo, u
             labels[count] = wallhavenLabels[c];
             rowNotes[count] = Tr(STR_WALLHAVEN_NOTE);
             rows.index[count] = c;
+            if (focusFound && c == 0)
+                focus = count;
             rows.kinds[count++] = ART_ROW_WALLHAVEN;
         }
 
@@ -25070,13 +25166,39 @@ static void ChangeGameArtHeld(unsigned long key, const char *shown, bool logo, u
         _snprintf(heading, sizeof(heading), "%s" STORE_MIDDOT "%s", Tr(logo ? STR_CHANGE_LOGO : STR_CHANGE_BACKGROUND),
                   shown);
         heading[sizeof(heading) - 1] = '\0';
-        bool addOwn = false, phone = false;
+        focusFound = false;
+        bool addOwn = false, phone = false, search = false;
         // A wallpaper's box is the screen's shape; a logo's twice as wide as
         // it's high, as the Card tiles lay one out.
         const int picked = ShowCoverPickerUI(heading, Tr(logo ? STR_LOGO_HELP : STR_BACKGROUND_HELP), labels,
                                              rowNotes, count, focus, LoadArtPickerRow, &rows,
                                              TrW(STR_COVER_ADD_OWN_BUTTON), &addOwn, logo ? 2.0f : 16.0f / 9.0f,
-                                             TrW(STR_PICTURE_FROM_PHONE), &phone);
+                                             TrW(STR_PICTURE_FROM_PHONE), &phone,
+                                             canSearch ? TrW(STR_SEARCH) : NULL, &search);
+
+        // Back: the sites again by another name, then the list - on the
+        // first of what they found, if anything.
+        if (search)
+        {
+            focus = picked;
+            if (TypeArtSearchName(searchName, sizeof(searchName)))
+            {
+                BeginArtSearch(heading, searchName);
+                const int foundWall = logo ? 0 : WallhavenSearch(searchName, wallhaven, ART_MAX_WALLHAVEN);
+                const int foundGrid =
+                    haveKey ? SteamGridChoices(searchName, logo ? STEAMGRID_LOGO : STEAMGRID_BACKGROUND, steamGrid,
+                                               ART_MAX_STEAMGRID)
+                            : 0;
+                EndArtSearch(searchName, foundWall + foundGrid);
+                if (foundWall + foundGrid > 0)
+                {
+                    wallhavenCount = foundWall;
+                    steamGridCount = foundGrid;
+                    focusFound = true;
+                }
+            }
+            continue;
+        }
 
         // Y: a picture from a drive. Then the list again - with it, focused,
         // if one was picked; else on the row it was on.

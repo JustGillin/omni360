@@ -2558,12 +2558,13 @@ int ShowAlertListYActionUI(const char *heading, const char *message, const char 
 // the focused row with *yPressed set. previewAspect, the preview's width over
 // its height, is a cover's when 0; with one given - Change background's and
 // Change logo's - each picture is fitted inside the box at its own shape.
-// With an xLabel, X is in the footer as Y is, setting *xPressed.
+// With an xLabel, X is in the footer as Y is, setting *xPressed; with a
+// backLabel, Back - searching by another name (issue #108) - sets *backPressed.
 typedef const unsigned long *(*CoverPickerLoadFn)(int row, void *ctx, int *w, int *h);
 int ShowCoverPickerUI(const char *heading, const char *message, const char **labels, const char **notes, int count,
                       int focus, CoverPickerLoadFn load, void *ctx, const WCHAR *yLabel = NULL,
                       bool *yPressed = NULL, float previewAspect = 0.0f, const WCHAR *xLabel = NULL,
-                      bool *xPressed = NULL);
+                      bool *xPressed = NULL, const WCHAR *backLabel = NULL, bool *backPressed = NULL);
 
 // After Change background or Change logo: key's wallpaper, tile art and
 // logo let go, so each is read again - the new one - where it's next shown.

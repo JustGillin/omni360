@@ -186,6 +186,13 @@ STR(WALLHAVEN_N,            "Wallhaven {1}")
 STR(WALLHAVEN_NOTE,         "Found on wallhaven.cc by the game's name")
 STR(STEAMGRIDDB_N,          "SteamGridDB {1}")
 STR(STEAMGRIDDB_NOTE,       "Community art from steamgriddb.com")
+// Back in Change cover, background and logo: SteamGridDB (and Wallhaven, for
+// a background) asked again by a name you type (issue #108).
+STR(ART_SEARCH_TITLE,       "Search by name")
+STR(ART_SEARCH_PROMPT,      "The game's name, as art sites know it")
+STR(ART_SEARCHING,          "Searching")
+STR(ART_SEARCH_NONE,        "No pictures found")
+STR(ART_SEARCH_NONE_HELP,   "Nothing came up for \"{1}\". Try the game's full title, or press Back to search again.")
 STR(STEAMGRIDDB_ROW,        "SteamGridDB")
 STR(STEAMGRIDDB_KEY_SET,    "Key saved")
 STR(STEAMGRIDDB_NO_KEY,     "No key")

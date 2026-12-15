@@ -10920,12 +10920,15 @@ int ShowAlertListYActionUI(const char *heading, const char *message, const char 
 
 int ShowCoverPickerUI(const char *heading, const char *message, const char **labels, const char **notes, int count,
                       int focus, CoverPickerLoadFn load, void *ctx, const WCHAR *yLabel, bool *yPressed,
-                      float previewAspect, const WCHAR *xLabel, bool *xPressed)
+                      float previewAspect, const WCHAR *xLabel, bool *xPressed, const WCHAR *backLabel,
+                      bool *backPressed)
 {
     if (yPressed != NULL)
         *yPressed = false;
     if (xPressed != NULL)
         *xPressed = false;
+    if (backPressed != NULL)
+        *backPressed = false;
     if (!g_Initialized || count <= 0)
         return -1;
     if (count > PICKER_MAX)
@@ -10978,8 +10981,8 @@ int ShowCoverPickerUI(const char *heading, const char *message, const char **lab
     const float cardX = (g_M.screenW - cardW) * 0.5f;
     const float restY = (g_M.screenH - cardH) * 0.5f;
 
-    // A, then X and Y when there are, then B - last, as on every page.
-    ButtonHint hints[4];
+    // A, then X, Y and Back when there are, then B - last, as on every page.
+    ButtonHint hints[5];
     int hintCount = 0;
     hints[hintCount].sprite = SpriteForButton(UI_BUTTON_A);
     hints[hintCount++].label = TrW(STR_SELECT);
@@ -10992,6 +10995,11 @@ int ShowCoverPickerUI(const char *heading, const char *message, const char **lab
     {
         hints[hintCount].sprite = SpriteForButton(UI_BUTTON_Y);
         hints[hintCount++].label = yLabel;
+    }
+    if (backLabel != NULL)
+    {
+        hints[hintCount].sprite = SpriteForButton(UI_BUTTON_BACK);
+        hints[hintCount++].label = backLabel;
     }
     hints[hintCount].sprite = SpriteForButton(UI_BUTTON_B);
     hints[hintCount++].label = TrW(STR_BUTTON_BACK);
@@ -11035,6 +11043,14 @@ int ShowCoverPickerUI(const char *heading, const char *message, const char **lab
             PlayUiSound(UI_SOUND_SELECT);
             if (xPressed != NULL)
                 *xPressed = true;
+            result = focus;
+            break;
+        }
+        if (backLabel != NULL && (input.pressed & XINPUT_GAMEPAD_BACK))
+        {
+            PlayUiSound(UI_SOUND_SELECT);
+            if (backPressed != NULL)
+                *backPressed = true;
             result = focus;
             break;
         }
