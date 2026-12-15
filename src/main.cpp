@@ -25428,6 +25428,53 @@ static int LibraryGameAt(const Shell &shell, const Library &lib, int item)
     return order != NULL ? order[i] : i;
 }
 
+// An item's letter for LT and RT: its shown name's first, as the library is
+// sorted by that, so each letter's games sit together; '#' for anything but
+// A to Z, and 0 for the disc's tile.
+static char LibraryItemLetter(const Shell &shell, const Library &lib, int item)
+{
+    const int game = LibraryGameAt(shell, lib, item);
+    if (game < 0)
+        return 0;
+    const char c = (char)toupper((unsigned char)ShownName(lib.games[game])[0]);
+    return (c >= 'A' && c <= 'Z') ? c : '#';
+}
+
+// LT and RT on the games: to the next letter's first game, or back to the
+// start of this one's (the one before's, from its start), with that row at
+// the top - as the Store's All games does. No wrapping round.
+static void JumpLibraryLetter(Shell &shell, const Library &lib, int itemCount, int step)
+{
+    int &sel = shell.librarySelected;
+    if (itemCount < 2 || sel < 0 || sel >= itemCount)
+        return;
+    const char at = LibraryItemLetter(shell, lib, sel);
+    int i = sel;
+    if (step > 0)
+    {
+        while (i < itemCount && LibraryItemLetter(shell, lib, i) == at)
+            i++;
+        if (i >= itemCount)
+            return;
+    }
+    else
+    {
+        while (i > 0 && LibraryItemLetter(shell, lib, i - 1) == at)
+            i--;
+        if (i == sel && i > 0)
+        {
+            const char before = LibraryItemLetter(shell, lib, i - 1);
+            while (i > 0 && LibraryItemLetter(shell, lib, i - 1) == before)
+                i--;
+        }
+    }
+    if (i == sel)
+        return;
+    sel = i;
+    shell.libraryScroll = sel / LibraryGridColumns();
+    PlayUiSound(UI_SOUND_MOVE);
+}
+
 // Sorts the library into the filters, every frame: which kinds it has - the
 // row offers only those - and the chosen kind's games. A chosen kind whose
 // last game went goes back to All.
@@ -33607,6 +33654,10 @@ int main()
             {
                 shell.libraryOnFilters = true; // up off the first row
             }
+            else if ((input.triggers == UI_TRIGGER_LEFT || input.triggers == UI_TRIGGER_RIGHT) && !shell.sidebarFocused)
+            {
+                JumpLibraryLetter(shell, lib, itemCount, input.triggers == UI_TRIGGER_RIGHT ? 1 : -1);
+            }
             else if (StepGrid(input, itemCount, LibraryPageVisibleRows(MakeLibraryView(shell, lib, gamesPath)),
                               shell.librarySelected))
                 toSidebar = true;
@@ -34780,6 +34831,18 @@ int main()
                     if (itemCount > pageItems)
                         hintCount = AddHint(hints, hintCount, PageHintButton(shell.librarySelected, pageItems, itemCount),
                                             TrW(STR_PAGE));
+                    if (itemCount > pageItems && !shell.sidebarFocused)
+                    {
+                        // Faint on the side that can't go further: LT on the
+                        // very first game, RT anywhere in the last letter.
+                        const int sel = shell.librarySelected;
+                        const bool back = sel > 0;
+                        const bool on = LibraryItemLetter(shell, lib, sel) != LibraryItemLetter(shell, lib, itemCount - 1);
+                        const UiButton button = back == on ? UI_BUTTON_LTRT
+                                                : on       ? UI_BUTTON_LTRT_NEXT
+                                                           : UI_BUTTON_LTRT_PREV;
+                        hintCount = AddHint(hints, hintCount, button, TrW(STR_LETTER));
+                    }
                 }
 
                 RenderLibraryFrame(view, hints, hintCount);
