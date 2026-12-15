@@ -8411,7 +8411,7 @@ static void FillCarouselRows(UiTunerRow *rows)
     rows[TUNER_ENDS].section = "Browsing";
     rows[TUNER_ENDS].help = "Round from the last game to the first, or stop at either end.";
     TunerText(rows[TUNER_SHOW], "Show", CarouselShowName(g_carouselShow));
-    rows[TUNER_SHOW].help = "All your games, your games and then your apps, only one kind, your favourites, or "
+    rows[TUNER_SHOW].help = "All your games, your games and apps together, only one kind, your favourites, or "
                             "a collection of yours: Y on a game, then Add to collection.";
     rows[TUNER_SHOW].section = "Games shown";
     TunerText(rows[TUNER_ORDER], "Order", kCarouselOrderNames[g_carouselOrder]);
@@ -23500,11 +23500,49 @@ struct CarouselOrderSlot
     int cached[HOME_TILES_MAX];
     int cachedCount;
     int keyGeneration, keyShow, keyOrder, keyCount, keyRecents, keyMarks;
-    unsigned long keyFirst;
+    unsigned long keyFirst, keyShelves;
     DWORD used;
 };
 static CarouselOrderSlot g_orderSlots[CAROUSEL_ORDER_SLOTS];
 
+// A carousel entry that's an app off a shelf, not a library game: negative,
+// so a game's index stays itself.
+static int ShelfEntry(int shelf, int item)
+{
+    return -(1 + shelf * MAX_SHELF_ITEMS + item);
+}
+
+static const InstalledGame &CarouselEntryGame(const Library &lib, int entry)
+{
+    if (entry >= 0)
+        return lib.games[entry];
+    const int at = -entry - 1;
+    return g_shelves[at / MAX_SHELF_ITEMS].items[at % MAX_SHELF_ITEMS];
+}
+
+// Whether Show takes in a shelf's apps: Games and apps every shelf's, and
+// Homebrew the Homebrew page's (issue #90) - after the homebrew games in
+// Games, sorted in with them.
+static bool ShowTakesShelf(int show, int shelf)
+{
+    return g_shelvesRead && (show == CAROUSEL_SHOW_APPS || (show == CAROUSEL_SHOW_HOMEBREW && shelf == SHELF_HOMEBREW));
+}
+
+// Which apps the shelves hold, to see when they've changed.
+static unsigned long ShelvesKey()
+{
+    unsigned long key = g_shelvesRead ? 1 : 0;
+    for (int s = 0; s < SHELF_COUNT; ++s)
+    {
+        key = key * 31 + (unsigned long)g_shelves[s].count;
+        for (int i = 0; i < g_shelves[s].count; ++i)
+            key = key * 31 + g_shelves[s].coverKeys[i];
+    }
+    return key;
+}
+
+// The carousel's entries, in Order's order: library games as their index,
+// shelf apps as ShelfEntry.
 static int CarouselOrder(const Library &lib, int *out, int most)
 {
     static bool ready = false;
@@ -23535,10 +23573,12 @@ static int CarouselOrder(const Library &lib, int *out, int most)
         &keyRecents = cs.keyRecents, &keyMarks = cs.keyMarks;
     unsigned long &keyFirst = cs.keyFirst;
     const unsigned long first = g_recentCount > 0 ? g_recents[0].titleId : 0;
+    const unsigned long shelves = ShelvesKey();
     if (cachedCount < 0 || keyGeneration != g_libraryGeneration || keyShow != g_carouselShow ||
         keyOrder != g_carouselOrder || keyCount != lib.count || keyRecents != g_recentCount || keyFirst != first ||
-        keyMarks != g_marksVersion)
+        keyMarks != g_marksVersion || cs.keyShelves != shelves)
     {
+        cs.keyShelves = shelves;
         keyMarks = g_marksVersion;
         keyGeneration = g_libraryGeneration;
         keyShow = g_carouselShow;
@@ -23591,22 +23631,53 @@ static int CarouselOrder(const Library &lib, int *out, int most)
             when[cachedCount] = t;
             cached[cachedCount++] = g;
         }
-        // Newest first, the library's A to Z among equals (never played: last).
-        if (g_carouselOrder != 0)
-            for (int a = 1; a < cachedCount; ++a)
+        const int games = cachedCount;
+        for (int sh = 0; sh < SHELF_COUNT; ++sh)
+        {
+            if (!ShowTakesShelf(show, sh))
+                continue;
+            for (int i = 0; i < g_shelves[sh].count && cachedCount < HOME_TILES_MAX; ++i)
             {
-                const int g = cached[a];
-                const unsigned long long t = when[a];
-                int b = a - 1;
-                while (b >= 0 && when[b] < t)
+                const InstalledGame &app = g_shelves[sh].items[i];
+                unsigned long long t = 0;
+                if (g_carouselOrder == 1)
                 {
-                    cached[b + 1] = cached[b];
-                    when[b + 1] = when[b];
-                    --b;
+                    FILETIME played;
+                    if (app.titleId != 0 && LastPlayedOf(app.titleId, &played))
+                        t = ((unsigned long long)played.dwHighDateTime << 32) | played.dwLowDateTime;
                 }
-                cached[b + 1] = g;
-                when[b + 1] = t;
+                else if (g_carouselOrder == 2)
+                {
+                    WIN32_FILE_ATTRIBUTE_DATA info;
+                    if (GetFileAttributesExA(app.packagePath, GetFileExInfoStandard, &info))
+                    {
+                        const FILETIME &ft = info.ftCreationTime.dwHighDateTime != 0 ? info.ftCreationTime
+                                                                                     : info.ftLastWriteTime;
+                        t = ((unsigned long long)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
+                    }
+                }
+                when[cachedCount] = t;
+                cached[cachedCount++] = ShelfEntry(sh, i);
             }
+        }
+        // Newest first, A to Z among equals (never played: last); A to Z by
+        // name alone - the games already are, so only apps move in among them.
+        for (int a = (g_carouselOrder != 0 ? 1 : games); a < cachedCount; ++a)
+        {
+            const int g = cached[a];
+            const unsigned long long t = when[a];
+            const char *name = ShownName(CarouselEntryGame(lib, g));
+            int b = a - 1;
+            while (b >= 0 && (g_carouselOrder != 0 ? when[b] < t
+                                                   : _stricmp(ShownName(CarouselEntryGame(lib, cached[b])), name) > 0))
+            {
+                cached[b + 1] = cached[b];
+                when[b + 1] = when[b];
+                --b;
+            }
+            cached[b + 1] = g;
+            when[b + 1] = t;
+        }
     }
     const int n = cachedCount < most ? cachedCount : most;
     memcpy(out, cached, n * sizeof(int));
@@ -23652,25 +23723,23 @@ static void AddCarouselRow(HomePageView &view, const Shell &shell, const Library
     for (int k = 0; k < ordered && view.recentCount < room; ++k)
     {
         const int g = order[k];
+        if (g < 0)
+        {
+            // An app off a shelf, as Apps draws it.
+            const int at = -g - 1;
+            const int sh = at / MAX_SHELF_ITEMS, i = at % MAX_SHELF_ITEMS;
+            HomeRecentView &tile = AddHomeTile(view);
+            tile.titleId = g_shelves[sh].coverKeys[i];
+            tile.name = ShownName(g_shelves[sh].items[i]);
+            tile.app = true;
+            continue;
+        }
         HomeRecentView &tile = AddHomeTile(view);
         tile.titleId = lib.games[g].titleId;
         tile.cover = lib.games[g].coverKey;
         tile.art = lib.games[g].artKey; // its own wallpaper and logo, beside one sharing its title ID (#77)
         tile.entry = g + 1;
         tile.name = ShownName(lib.games[g]);
-    }
-    for (int s = 0; g_carouselShow == CAROUSEL_SHOW_APPS && g_shelvesRead &&
-                    s < SHELF_COUNT; ++s)
-    {
-        const Shelf &shelf = g_shelves[s];
-        for (int i = 0; i < shelf.count && view.recentCount < room; ++i)
-        {
-            HomeRecentView &tile = AddHomeTile(view);
-            tile.titleId = shelf.coverKeys[i];
-            const char *renamed = RenamedTo(shelf.items[i].titleId, shelf.items[i].displayName);
-            tile.name = renamed != NULL ? renamed : shelf.items[i].displayName;
-            tile.app = true;
-        }
     }
     // Nothing: one stand-in tile, in the carousel's own look, so it's never
     // empty. With no games at all, A is the Store and X the library folders;

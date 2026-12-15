@@ -546,7 +546,8 @@ The carousel's options go **Games shown** (**Show**, **Order**, **Limit**),
 **Position**, **Size**, **Shape**, **Look**, **Text** and **Motion** - and
 last **This carousel** (**Add another**, **Remove**). Everything there is
 that carousel's alone. **Show** is **All games**, **Games and apps** (your
-games, then your apps; `games-and-apps`), one kind of game, your
+games and your apps, sorted together by **Order**; `games-and-apps`), one
+kind of game (**Homebrew** takes in the Homebrew page's apps too), your
 **Favourites**, or one of your collections (**Y → Add to collection** on a
 game; `collection-3` in `settings.txt`, by the collection's number, and
 **All games** again if it's deleted); a theme from before with `home-view: all` reads its **All
