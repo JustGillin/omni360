@@ -71,7 +71,7 @@ Omni360 is a dashboard, a store and a library in one app on the console. Launch 
 - **A full store** with featured games, collections, genres, series and search, filtered by region, language or rating. Every game gets a proper page with its description, ratings, screenshots and artwork. No room for a game yet? Press **Y** on its page to add it to your **Wishlist**, a button on the Store's front page.
 - **Background downloads.** Everything downloads and installs while you keep browsing, with a popup when one that waited its turn starts, and when each job finishes or fails. Nothing downloads without you choosing it.
 - **USB drives.** A popup when one is plugged in, with its free space, or taken out.
-- **Ten languages**, Russian, Turkish and Simplified Chinese included.
+- **Eleven languages**, Russian, Turkish, Hungarian and Simplified Chinese included.
 - **Updates itself** from inside the app, installing only releases signed with the project's key.
 - **Faster downloads with the optional [PC/Mac helper](#faster-downloads-with-the-pc-helper-optional).**
 

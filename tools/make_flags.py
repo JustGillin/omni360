@@ -108,6 +108,10 @@ def flag_de(d):
     hstripes(d, ["#000000", "#DD0000", "#FFCE00"])
 
 
+def flag_hu(d):
+    hstripes(d, ["#CE2939", "#FFFFFF", "#477050"])
+
+
 def flag_es(d):
     hstripes(d, ["#AA151B", "#F1BF00", "#AA151B"], [1, 2, 1])
 
@@ -205,7 +209,7 @@ FLAGS = [
     ("us", flag_us), ("ca", flag_ca), ("gb", flag_gb), ("de", flag_de), ("es", flag_es),
     ("fr", flag_fr), ("it", flag_it), ("pl", flag_pl), ("br", flag_br), ("pt", flag_pt),
     ("mx", flag_mx), ("nl", flag_nl), ("ru", flag_ru), ("se", flag_se), ("jp", flag_jp),
-    ("tr", flag_tr), ("cn", flag_cn), ("kr", flag_kr), ("tw", flag_tw),
+    ("tr", flag_tr), ("cn", flag_cn), ("kr", flag_kr), ("tw", flag_tw), ("hu", flag_hu),
 ]
 
 
