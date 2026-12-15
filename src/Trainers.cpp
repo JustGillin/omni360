@@ -492,6 +492,17 @@ int TrainerFilesFor(unsigned long titleId, char names[][96], int max)
     return count;
 }
 
+static bool WriteTrainerChoice(unsigned long titleId, const char *name)
+{
+    char path[128];
+    TrainerChoicePath(titleId, path, sizeof(path));
+    FILE *file = NULL;
+    if (fopen_s(&file, path, "w") != 0 || file == NULL)
+        return false;
+    const bool ok = fprintf(file, "%s\n", name) > 0;
+    return fclose(file) == 0 && ok;
+}
+
 bool SaveTrainerChoice(unsigned long titleId, const char *name)
 {
     char currentPath[300] = "";
@@ -502,17 +513,8 @@ bool SaveTrainerChoice(unsigned long titleId, const char *name)
 
     char saved[96];
     const bool alreadySaved = ReadTrainerChoice(titleId, saved, sizeof(saved)) && _stricmp(saved, name) == 0;
-    if (!alreadySaved)
-    {
-        char path[128];
-        TrainerChoicePath(titleId, path, sizeof(path));
-        FILE *file = NULL;
-        if (fopen_s(&file, path, "w") != 0 || file == NULL)
-            return false;
-        const bool ok = fprintf(file, "%s\n", name) > 0;
-        if (fclose(file) != 0 || !ok)
-            return false;
-    }
+    if (!alreadySaved && !WriteTrainerChoice(titleId, name))
+        return false;
     if (changed)
     {
         // The other trainer's cheats meant nothing to this one.
@@ -520,6 +522,68 @@ bool SaveTrainerChoice(unsigned long titleId, const char *name)
         CheatsPath(titleId, cheats, sizeof(cheats));
         DeleteFileA(cheats);
     }
+    return true;
+}
+
+bool AddTrainerFromDrive(unsigned long titleId, const char *from, char *name, size_t nameSize)
+{
+    char fileName[96];
+    CopyText(fileName, sizeof(fileName), FileNameOf(from));
+    const size_t len = strlen(fileName);
+    if (len < 5 || len >= sizeof(fileName) || _stricmp(fileName + len - 4, ".xex") != 0 ||
+        strchr(fileName, ':') != NULL)
+        return false;
+
+    // Only a trainer goes in, not any renamed file: a trainer is an XEX, as
+    // the pack's are.
+    FILE *in = NULL;
+    unsigned char header[4] = { 0 };
+    if (fopen_s(&in, from, "rb") != 0 || in == NULL)
+        return false;
+    const size_t got = fread(header, 1, sizeof(header), in);
+    fclose(in);
+    if (got != sizeof(header) || memcmp(header, "XEX2", 4) != 0)
+        return false;
+
+    char currentPath[300] = "";
+    const bool had = FindTrainer(titleId, currentPath, sizeof(currentPath));
+    const char *current = had ? FileNameOf(currentPath) : "";
+
+    char folder[96];
+    _snprintf(folder, sizeof(folder), "%s\\%08lX", TRAINER_FOLDER, titleId);
+    folder[sizeof(folder) - 1] = '\0';
+    CreateDirectoryA("Hdd1:\\Omni360", NULL);
+    CreateDirectoryA(TRAINER_FOLDER, NULL);
+    CreateDirectoryA(folder, NULL);
+    char to[300];
+    _snprintf(to, sizeof(to), "%s\\%s", folder, fileName);
+    to[sizeof(to) - 1] = '\0';
+    // Picked straight from the game's own folder: already where it belongs.
+    if (_stricmp(from, to) != 0 && !CopyFileA(from, to, FALSE))
+    {
+        dprintf("[trainer] couldn't copy %s to %s\n", from, to);
+        return false;
+    }
+
+    // What was read of an older file says nothing of this one: kept info is
+    // matched by file name and size, so a replaced trainer of the same size
+    // would otherwise keep the old cheats list.
+    char info[320];
+    _snprintf(info, sizeof(info), "%s\\info.json", folder);
+    info[sizeof(info) - 1] = '\0';
+    DeleteFileA(info);
+
+    if (!WriteTrainerChoice(titleId, fileName))
+        return false;
+    if (_stricmp(current, fileName) != 0)
+    {
+        // The other trainer's cheats meant nothing to this one.
+        char cheats[128];
+        CheatsPath(titleId, cheats, sizeof(cheats));
+        DeleteFileA(cheats);
+    }
+    CopyText(name, nameSize, fileName);
+    dprintf("[trainer] copied %s for %08lX\n", fileName, titleId);
     return true;
 }
 
