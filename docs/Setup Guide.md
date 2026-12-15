@@ -44,6 +44,7 @@ The app works with no settings file. Everything here is set on the console in **
 | Row | Default | What goes there |
 |---|---|---|
 | **Games** | `Hdd1:\Content\0000000000000000` | Store downloads and disc installs |
+| **Original Xbox** | with your games | Original Xbox games from the Store and from discs. Pick your Games folder to keep them with the rest |
 | **Arcade, DLC & updates** | the Content folder of the Games drive | Arcade and indie games, DLC, title updates |
 | **Apps**, **Homebrew**, **Emulators** | `Hdd1:\Apps`, `Hdd1:\Homebrew`, `Hdd1:\Emulators` | Installs from the Store's Homebrew section |
 
@@ -75,6 +76,7 @@ A drive the dashboard formatted as Xbox storage keeps its files in a container O
 ```
 games-path: Hdd1:\Games                      # the first is where games install
 games-path: Usb0:\Games|5                    # more folders of games; |5 is a scan depth
+og-install: Hdd1:\Xbox                        # where Original Xbox games go, if not with the rest
 xbla-path: Hdd1:\Content\0000000000000000    # where arcade games, DLC and updates go
 games-ask: yes                               # Ask each time: pick a games folder for each install
 addons-follow-game: yes                      # Keep with game: DLC and updates go with their game
@@ -87,7 +89,7 @@ emulators-path: Hdd1:\Emulators
 library-autoscan: off
 ```
 
-Without `xbla-path:`, arcade games, DLC and updates go to the Content folder of the drive `games-path:` names. Without an `-install:` line, a kind installs to the first of its `-path:` folders, or the default.
+Without `og-install:`, Original Xbox games go where the other games do. Without `xbla-path:`, arcade games, DLC and updates go to the Content folder of the drive `games-path:` names. Without an `-install:` line, a kind installs to the first of its `-path:` folders, or the default.
 
 </details>
 

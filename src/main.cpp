@@ -151,6 +151,7 @@ static bool StartsAtPowerOn();
 #define GUIDE_HOME_KEY "guide-home: "     // "yes": the Guide's Xbox Home becomes Omni360 Home (GuidePlugin/) // "off": start with the library kept from last time, read again only on Scan now
 #define HOMEBREW_MIRROR_KEY "homebrew-mirror: " // for testing: homebrew from "http://PC:8000", a folder of the repo's .7z files
 #define CREDENTIALS_FILE "game:\\ArchiveOrgKeys.txt"
+#define OG_INSTALL_KEY "og-install: " // where Original Xbox games install; unset: with the other games
 #define CONTENT_PATH_KEY "xbla-path: "   // X-Store's name for it, kept so an old settings.txt still works
 #define CONTENT_BASE_SUFFIX "\\Content\\0000000000000000" // the layout the dashboard and Aurora read content from
 #define CONTENT_BASE_PATH_DEFAULT "Hdd1:" CONTENT_BASE_SUFFIX
@@ -448,6 +449,25 @@ static void GetContentBasePath(const char *gamesPath, char *outPath, size_t outP
 
     _snprintf(outPath, outPathSize, "%s" CONTENT_BASE_SUFFIX, drive);
     outPath[outPathSize - 1] = '\0';
+}
+
+// Where Original Xbox games install, from the Store and from a disc
+// (js1inSD's idea, pull request #86): "og-install:" when it names a folder
+// other than the games path, else the games path. True when it's one of its
+// own. It's looked in whether or not the library lists it (BuildLibraryFolders).
+static bool OgInstallFolder(const char *gamesPath, char *out, size_t outSize)
+{
+    if (GetSettingsPath(OG_INSTALL_KEY, gamesPath, out, outSize))
+    {
+        size_t len = strlen(out);
+        while (len > 0 && (out[len - 1] == '\\' || out[len - 1] == ' '))
+            out[--len] = '\0';
+        if (len > 0 && _stricmp(out, gamesPath) != 0)
+            return true;
+    }
+    _snprintf(out, outSize, "%s", gamesPath);
+    out[outSize - 1] = '\0';
+    return false;
 }
 
 // The content folder, where DLC, title updates and arcade and indie games
@@ -4192,13 +4212,14 @@ static Shelf &ShelfFor(FolderKind kind)
 // in Settings. Each once, with its scan depth. Built on the UI thread
 // (BuildLibraryFolders) and copied to whichever thread reads them.
 #define MAX_CONTENT_DRIVES 5
-#define MAX_LIBRARY_FOLDERS (1 + MAX_CONTENT_DRIVES + MAX_MORE_GAMES_PATHS)
+#define MAX_LIBRARY_FOLDERS (2 + MAX_CONTENT_DRIVES + MAX_MORE_GAMES_PATHS)
 
 enum LibraryFolderSource
 {
     LIBRARY_FOLDER_INSTALL, // where games install
     LIBRARY_FOLDER_CONTENT, // a drive's Content folder
-    LIBRARY_FOLDER_ADDED    // added in Settings
+    LIBRARY_FOLDER_ADDED,   // added in Settings
+    LIBRARY_FOLDER_OG       // where Original Xbox games install, set apart ("og-install:")
 };
 
 struct LibraryFolders
@@ -4256,6 +4277,7 @@ struct LibraryFolderRow
     FolderRole role;
     bool content;        // a Content folder
     unsigned installs;   // bit per FolderKind: the kinds that install here
+    bool og;             // where Original Xbox games install, set apart ("og-install:")
     bool exists;
     int counts[FOLDER_KIND_COUNT]; // found there at the last scan, per kind; -1 still going; FOLDER_COUNT_NONE
     int depths[FOLDER_KIND_COUNT]; // its scan depth for each kind it's looked in for; -1 for the rest
@@ -4362,6 +4384,9 @@ static void FindLibraryFolders(const Library &lib)
         AddFolderRow(g_libraryFolders.paths[i], FOLDER_GAMES, source != LIBRARY_FOLDER_ADDED,
                      source == LIBRARY_FOLDER_INSTALL, LibraryFolderFound(lib, g_libraryFolders.paths[i]),
                      g_libraryFolders.depths[i]);
+        for (int r = 0; r < g_folderRowCount && source == LIBRARY_FOLDER_OG; ++r)
+            if (SameFolder(g_folderRows[r].path, g_libraryFolders.paths[i]))
+                g_folderRows[r].og = true;
     }
     for (int s = 0; s < SHELF_COUNT; ++s)
     {
@@ -6887,6 +6912,9 @@ static void BuildLibraryFolders(const char *gamesPath)
     LibraryFolders &list = g_libraryFolders;
     list.count = 0;
     AddLibraryFolderPath(list, gamesPath, g_libraryDepths[0], LIBRARY_FOLDER_INSTALL);
+    char og[MAX_TEXT_LENGTH];
+    if (OgInstallFolder(gamesPath, og, sizeof(og)))
+        AddLibraryFolderPath(list, og, FOLDER_GAME_DEPTH, LIBRARY_FOLDER_OG);
 
     // The Content folder add-ons install to, whether or not anything's in it
     // yet, then every other drive's that's there.
@@ -7003,6 +7031,7 @@ enum SettingsRow
     SETTINGS_ROW_GAMES_ASK,    // Ask each time: Store downloads and disc installs ask which games folder (#50)
     SETTINGS_ROW_ADDONS_FOLLOW, // Keep with game: a game's DLC and updates go to its drive (#50)
     SETTINGS_ROW_KIND_INSTALL, // where the Homebrew store installs a kind (arg is the FolderKind)
+    SETTINGS_ROW_OG_INSTALL,   // where Original Xbox games install
     SETTINGS_ROW_AUTOSCAN,     // whether the library is read again at start, on or off
     SETTINGS_ROW_GUIDE_HOME,   // Omni360 Home in the Xbox Guide, on or off
     SETTINGS_ROW_SOUNDS,       // the interface's sounds, on or off
@@ -7181,6 +7210,8 @@ static void ExplainLockedFolder(const LibraryFolderRow &row)
     char message[256];
     if (row.installs != 0)
         TrFormat(message, sizeof(message), STR_FOLDER_INSTALL_LOCKED, Tr(kFolderKindPages[RowDepthKind(row)]));
+    else if (row.og)
+        TrFormat(message, sizeof(message), STR_FOLDER_OG_LOCKED);
     else
         TrFormat(message, sizeof(message), STR_FOLDER_CONTENT_LOCKED);
     message[sizeof(message) - 1] = '\0';
@@ -7655,6 +7686,40 @@ static void ChangeKindInstallFolder(FolderKind kind, const char *gamesPath, Sett
     }
     dprintf("%s install to %s now\n", kFolderKindNames[kind], newPath);
     outcome.rescanShelves = true;
+}
+
+// Original Xbox, under "Where new things go": a folder of their own, or the
+// games path's - picking that one goes back to installing with the rest.
+static void ChangeOgInstallFolder(Library &lib, const char *gamesPath, SettingsOutcome &outcome)
+{
+    char now[MAX_TEXT_LENGTH];
+    const bool apart = OgInstallFolder(gamesPath, now, sizeof(now));
+    char picked[MAX_TEXT_LENGTH];
+    if (PickFolder(Tr(STR_FILTER_ORIGINAL_XBOX), now, STR_A_FOLDER_OF_GAMES_HOMEBREW, picked, sizeof(picked)) ==
+        FOLDER_CANCELLED)
+        return;
+    const std::string typed = picked;
+    char newPath[MAX_TEXT_LENGTH];
+    if (!NormaliseGamesPath(typed, newPath, sizeof(newPath)))
+    {
+        ShowMessageUI(Tr(STR_NOT_A_FOLDER_PATH), Tr(STR_INCLUDE_THE_DRIVE_LIKE_HDD1), typed.c_str());
+        return;
+    }
+    const bool withGames = SameFolder(newPath, gamesPath);
+    if (withGames ? !apart : (apart && SameFolder(newPath, now)))
+        return; // where they go already
+    if (!withGames && !FolderExists(newPath))
+    {
+        ShowMessageUI(Tr(STR_FOLDER_NOT_FOUND), Tr(STR_THERE_IS_NO_FOLDER_AT), newPath);
+        return;
+    }
+    if (!SetSettingsValue(OG_INSTALL_KEY, withGames ? "" : newPath))
+    {
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), newPath);
+        return;
+    }
+    dprintf("Original Xbox games install to %s now\n", withGames ? gamesPath : newPath);
+    RescanFolders(lib, gamesPath, outcome); // the folder's looked in from now on
 }
 
 // Arcade, DLC & updates, under "Where new things go": which drive's Content
@@ -15711,7 +15776,7 @@ struct SettingsPage
     SettingsRow actions[MAX_SETTINGS_ROWS][SETTINGS_MAX_CONTROLS]; // what A on each control does
     int args[MAX_SETTINGS_ROWS]; // a library folder row's index into g_folderRows
 
-    char placeStatus[5][MAX_TEXT_LENGTH + 64]; // "Where new things go": each kind's folder
+    char placeStatus[6][MAX_TEXT_LENGTH + 64]; // "Where new things go": each kind's folder
     char folderLabel[MAX_FOLDER_ROWS][64];     // a Content folder's row: "Hdd1 · Content folder"
     char folderKinds[MAX_FOLDER_ROWS][48];     // an automatic folder's kinds, in the column a picker has
     char subtitle[128];                        // under the section's name, or empty
@@ -16087,6 +16152,19 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
                                Tr(STR_GAMES_ASK_HELP));
             page.rows[page.count - 1].controls[1].on = GamesAskOn();
 
+            // Original Xbox games: with the rest, or a folder of their own.
+            {
+                char og[MAX_TEXT_LENGTH];
+                if (OgInstallFolder(gamesPath, og, sizeof(og)))
+                    FolderDisplayName(og, page.placeStatus[5], sizeof(page.placeStatus[5]));
+                else
+                    _snprintf(page.placeStatus[5], sizeof(page.placeStatus[5]), "%s", Tr(STR_PLACE_OG_WITH_GAMES));
+                page.placeStatus[5][sizeof(page.placeStatus[5]) - 1] = '\0';
+                AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_FILTER_ORIGINAL_XBOX)).status = page.placeStatus[5];
+                AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_CHANGE), SETTINGS_ROW_OG_INSTALL,
+                                   Tr(STR_PLACE_OG_HELP));
+            }
+
             // A drive's what's picked, so a drive's what it shows.
             DriveOfPath(g_contentBase, page.placeStatus[1], sizeof(page.placeStatus[1]));
             page.placeStatus[1][strcspn(page.placeStatus[1], ":")] = '\0';
@@ -16116,7 +16194,7 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
                 page.args[page.count - 1] = kinds[k];
             }
         }
-        for (int i = 0; i < 5; ++i)
+        for (int i = 0; i < 6; ++i)
             page.placeStatus[i][sizeof(page.placeStatus[i]) - 1] = '\0';
 
         // --- Where Omni360 looks ---
@@ -16209,6 +16287,8 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
                           counts);
                 if (folder.installs & 1u)
                     TrFormat(help, helpSize, STR_GAMES_FOLDER_LOCKED_HELP);
+                else if (folder.og && folder.installs == 0)
+                    TrFormat(help, helpSize, STR_OG_FOLDER_LOCKED_HELP);
                 else if (folder.installs != 0)
                     TrFormat(help, helpSize, STR_KIND_FOLDER_LOCKED_HELP, Tr(kFolderKindPages[RowDepthKind(folder)]));
                 else
@@ -17002,6 +17082,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     {
     case SETTINGS_ROW_GAMES_FOLDER: ChangeGamesFolder(lib, gamesPath, gamesPathSize, outcome); break;
     case SETTINGS_ROW_ADDONS_DRIVE: ChangeAddOnsDrive(lib, gamesPath, outcome); break;
+    case SETTINGS_ROW_OG_INSTALL:   ChangeOgInstallFolder(lib, gamesPath, outcome); break;
     case SETTINGS_ROW_KIND_INSTALL:
         if (arg > FOLDER_GAMES && arg < FOLDER_KIND_COUNT)
             ChangeKindInstallFolder((FolderKind)arg, gamesPath, outcome);
@@ -21599,13 +21680,21 @@ static bool InstallStoreVersion(const Shell &shell, const Library &lib, const ch
     }
 
     // Where it goes, when that's asked: once for every disc.
+    // An Original Xbox game starts from its own folder, when it has one.
     char installTo[sizeof(((GameRequest *)0)->installTo)] = "";
+    char og[MAX_TEXT_LENGTH];
+    const bool ogApart = StoreGameIsXbox() && OgInstallFolder(gamesPath, og, sizeof(og));
     if (lastDisc >= 0 && GamesAskOn())
     {
-        if (!PickGamesFolder(g_storeGame.name, gamesPath, !StoreGameIsXbox() && InstallAsFolderSetting(), installTo,
-                             sizeof(installTo)))
+        if (!PickGamesFolder(g_storeGame.name, ogApart ? og : gamesPath,
+                             !StoreGameIsXbox() && InstallAsFolderSetting(), installTo, sizeof(installTo)))
             return true;
         ResyncUiInput();
+    }
+    else if (lastDisc >= 0 && ogApart)
+    {
+        _snprintf(installTo, sizeof(installTo), "%s", og);
+        installTo[sizeof(installTo) - 1] = '\0';
     }
 
     int added = 0;
@@ -26771,12 +26860,19 @@ static bool StartDiscInstall(Shell &shell, const char *gamesPath)
 
     // Where it goes, when that's asked (issue #50). An add-on disc's packages
     // go to the add-ons drive whatever's picked, so it isn't asked.
+    // An Original Xbox disc to its own folder, when it has one.
     char picked[MAX_TEXT_LENGTH];
-    _snprintf(picked, sizeof(picked), "%s", gamesPath);
-    picked[sizeof(picked) - 1] = '\0';
+    if (!(disc.original && !disc.contentDisc && OgInstallFolder(gamesPath, picked, sizeof(picked))))
+    {
+        _snprintf(picked, sizeof(picked), "%s", gamesPath);
+        picked[sizeof(picked) - 1] = '\0';
+    }
     if (!disc.contentDisc && GamesAskOn())
     {
-        if (!PickGamesFolder(shell.discName, gamesPath, !disc.original && InstallAsFolderSetting(), picked,
+        char start[MAX_TEXT_LENGTH];
+        _snprintf(start, sizeof(start), "%s", picked);
+        start[sizeof(start) - 1] = '\0';
+        if (!PickGamesFolder(shell.discName, start, !disc.original && InstallAsFolderSetting(), picked,
                              sizeof(picked)))
             return true;
         ResyncUiInput();
