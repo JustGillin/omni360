@@ -20,7 +20,8 @@
 // and no installed game, which the caller has to rule out.
 
 #define STORAGE_MAX_DRIVES     4    // Hdd1, Usb0-2
-#define STORAGE_MAX_ROOTS      12   // content-layout folders walked
+#define STORAGE_MAX_ROOTS      (12 + 512) // content-layout folders walked: the library's folders, then each
+                                           // folder a nested package's title ID folder is in (issue #94)
 #define STORAGE_MAX_FOLDERS    256  // folder games handed in
 #define STORAGE_MAX_TITLES     1024 // (title, drive) records
 
@@ -88,7 +89,9 @@ struct StorageScanRequest
 {
     // Content-layout roots besides each drive's own Content\0000000000000000,
     // which is always walked: the games folder and the more games folders
-    // from settings.txt. Duplicates are fine.
+    // from settings.txt, then the folder each library package's title ID
+    // folder is in, when it's deeper - Games on Demand under named folders,
+    // as Hdd1:\Games\Shooters\Halo 3\4D5307E6\00007000. Duplicates are fine.
     int rootCount;
     char roots[STORAGE_MAX_ROOTS][512];
 

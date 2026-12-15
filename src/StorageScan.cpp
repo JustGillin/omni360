@@ -267,6 +267,14 @@ static void SameRootKey(const char *in, char *out, size_t outSize)
 
 #define STORAGE_ALL_ROOTS (STORAGE_MAX_DRIVES + STORAGE_MAX_ROOTS)
 
+// Room for every root, malloc'd and freed with the scope it's in.
+struct RootList
+{
+    char (*at)[512];
+    RootList() : at((char (*)[512])malloc(sizeof(char[512]) * STORAGE_ALL_ROOTS)) {}
+    ~RootList() { free(at); }
+};
+
 // Every readable drive's own content folder, then the request's extra roots,
 // each once. present[d] says which drives answered.
 static int ContentRoots(const StorageScanRequest &req, char (*roots)[512], bool *present)
@@ -302,7 +310,10 @@ static void Scan(StorageSnapshot &snap, const StorageScanRequest &req)
     snap.driveCount = STORAGE_MAX_DRIVES;
 
     // Every drive's capacity, then the content folders on them.
-    char roots[STORAGE_ALL_ROOTS][512];
+    RootList rootList; // on the heap: a root for every nested package folder is too many for the stack
+    char (*roots)[512] = rootList.at;
+    if (roots == NULL)
+        return;
     bool present[STORAGE_MAX_DRIVES];
     for (int d = 0; d < STORAGE_MAX_DRIVES; ++d)
     {
@@ -321,6 +332,10 @@ static void Scan(StorageSnapshot &snap, const StorageScanRequest &req)
     }
     const int rootCount = ContentRoots(req, roots, present);
 
+    // One line for the lot: with a library of nested packages there's a
+    // root for each game. A slow one gets its own.
+    const DWORD walkStart = GetTickCount();
+    int walked = 0;
     for (int r = 0; r < rootCount; ++r)
     {
         const int d = DriveOf(roots[r]);
@@ -328,8 +343,11 @@ static void Scan(StorageSnapshot &snap, const StorageScanRequest &req)
             continue;
         const DWORD t0 = GetTickCount();
         WalkContentRoot(snap, roots[r], d);
-        dprintf("[storage] walked %s in %lu ms\n", roots[r], GetTickCount() - t0);
+        walked++;
+        if (GetTickCount() - t0 > 500)
+            dprintf("[storage] walked %s in %lu ms\n", roots[r], GetTickCount() - t0);
     }
+    dprintf("[storage] walked %d content folder(s) in %lu ms\n", walked, GetTickCount() - walkStart);
 
     for (int d = 0; d < STORAGE_MAX_DRIVES; ++d)
     {
@@ -555,7 +573,10 @@ bool RemoveTitleContent(unsigned long titleId, int drive, unsigned kindMask, uns
     req = g_request;
     LeaveCriticalSection(&g_lock);
 
-    char roots[STORAGE_ALL_ROOTS][512];
+    RootList rootList; // on the heap: a root for every nested package folder is too many for the stack
+    char (*roots)[512] = rootList.at;
+    if (roots == NULL)
+        return false;
     bool present[STORAGE_MAX_DRIVES];
     for (int d = 0; d < STORAGE_MAX_DRIVES; ++d)
         present[d] = (d == drive);
@@ -713,7 +734,10 @@ bool StorageTitleHasContent(unsigned long titleId)
     if ((titleId >> 16) == 0xFFFE || titleId == XNA_RUNTIME_TITLE || titleId == 0)
         return false;
     static StorageScanRequest req;
-    char roots[STORAGE_ALL_ROOTS][512];
+    RootList rootList; // on the heap: a root for every nested package folder is too many for the stack
+    char (*roots)[512] = rootList.at;
+    if (roots == NULL)
+        return false;
     EnsureLock();
     EnterCriticalSection(&g_lock);
     req = g_request;
@@ -778,7 +802,10 @@ int ListTitleParts(unsigned long titleId, int drive, StoragePart *out, int max)
     if (drive < 0 || drive >= STORAGE_MAX_DRIVES || out == NULL || max <= 0)
         return 0;
     static StorageScanRequest req;
-    char roots[STORAGE_ALL_ROOTS][512];
+    RootList rootList; // on the heap: a root for every nested package folder is too many for the stack
+    char (*roots)[512] = rootList.at;
+    if (roots == NULL)
+        return 0;
     const int rootCount = RootsOnDrive(drive, req, roots);
 
     int count = 0;
@@ -895,7 +922,10 @@ int ListIndieGameParts(const char *const *files, int fileCount, int drive, Stora
     if (drive < 0 || drive >= STORAGE_MAX_DRIVES || out == NULL || max <= 0 || files == NULL)
         return 0;
     static StorageScanRequest req;
-    char roots[STORAGE_ALL_ROOTS][512];
+    RootList rootList; // on the heap: a root for every nested package folder is too many for the stack
+    char (*roots)[512] = rootList.at;
+    if (roots == NULL)
+        return 0;
     const int rootCount = RootsOnDrive(drive, req, roots);
 
     int count = 0;
@@ -945,7 +975,10 @@ bool RemoveStoragePart(const StoragePart &part, unsigned long long *freed)
         return false;
 
     static StorageScanRequest req;
-    char roots[STORAGE_ALL_ROOTS][512];
+    RootList rootList; // on the heap: a root for every nested package folder is too many for the stack
+    char (*roots)[512] = rootList.at;
+    if (roots == NULL)
+        return false;
     const int rootCount = RootsOnDrive(part.drive, req, roots);
 
     // Only where ListTitleParts would have found it: inside the title's

@@ -15681,6 +15681,33 @@ static void FillStorageRequest(const Library &lib, const char *gamesPath, Storag
     _snprintf(request.roots[request.rootCount++], sizeof(request.roots[0]), "%s", gamesPath);
     for (int p = 0; p < g_moreGamesPathCount && request.rootCount < STORAGE_MAX_ROOTS; ++p)
         _snprintf(request.roots[request.rootCount++], sizeof(request.roots[0]), "%s", g_moreGamesPaths[p]);
+    // Packages the library found deeper than a folder's top - Games on Demand
+    // under named folders (issue #20) - are walked from the folder holding
+    // their title ID folder, or Storage counts them as Other (issue #94).
+    for (int i = 0; i < lib.count && request.rootCount < STORAGE_MAX_ROOTS; ++i)
+    {
+        if (lib.games[i].folder)
+            continue;
+        char root[512];
+        _snprintf(root, sizeof(root), "%s", lib.games[i].packagePath);
+        root[sizeof(root) - 1] = '\0';
+        // <root>\<title ID>\<content type>\<package>: three folders up.
+        bool ok = true;
+        for (int up = 0; up < 3 && ok; ++up)
+        {
+            char *slash = strrchr(root, '\\');
+            ok = slash != NULL && slash > root;
+            if (ok)
+                *slash = '\0';
+        }
+        if (!ok || strchr(root, '\\') == NULL)
+            continue; // not in a folder of its own (a drive's top: nothing to walk)
+        bool seen = false;
+        for (int r = 0; r < request.rootCount && !seen; ++r)
+            seen = _stricmp(request.roots[r], root) == 0;
+        if (!seen)
+            _snprintf(request.roots[request.rootCount++], sizeof(request.roots[0]), "%s", root);
+    }
     for (int i = 0; i < lib.count && request.folderCount < STORAGE_MAX_FOLDERS; ++i)
     {
         if (!lib.games[i].folder)
