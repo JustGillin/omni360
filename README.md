@@ -128,7 +128,7 @@ Omni360 is a dashboard, a store and a library in one app on the console. Launch 
 
 Omni360 works on its own, but if you have a computer on the same network, **Omni360 Helper** can often make Store downloads faster: the computer downloads from Internet Archive and hands the game to the console over your network, up to about 10 MB/s against the usual 2-7 MB/s. The console still checks, installs and manages everything.
 
-1. Download the helper for your computer (`Omni360Helper.exe` for Windows, `Omni360Helper-macos.zip` for Mac, `Omni360Helper-linux`) from the [latest release](https://github.com/JustGillin/omni360/releases) and run it. Allow it through the firewall when asked.
+1. Download the helper for your computer (`Omni360Helper.exe` for Windows, `Omni360Helper-macos.zip` for Mac, `Omni360Helper-linux`) from the [latest release](https://github.com/JustGillin/omni360/releases) and run it. Allow it through the firewall when asked (Linux doesn't ask: open TCP port 36061 yourself, as [the helper page](docs/pc-helper.md#setting-it-up) shows).
 2. On the console: **PC helper** on first setup's network screen, or **Settings → General → PC helper → Pair** later.
 3. Your computer asks whether to allow the Xbox. Check it shows the same code as your TV, and allow it.
 

@@ -131,6 +131,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	listenHint(httpPort)
 	go func() {
 		if err := a.srv.Serve(ln); err != http.ErrServerClosed {
 			log.Fatal(err)

@@ -9,7 +9,11 @@ The console tops out around 10 MB/s through the helper, against usually 2-7 MB/s
 1. Download the helper for your computer from the [latest release](https://github.com/JustGillin/omni360/releases) and run it:
    - **Windows:** `Omni360Helper.exe`. Allow it through Windows Firewall when asked (private networks are enough). It sits in the system tray.
    - **Mac:** `Omni360Helper-macos.zip`, which unzips to *Omni360 Helper*. The first time, right-click it and choose **Open**, since it isn't from the App Store. Allow incoming network connections when macOS asks. It sits in the menu bar.
-   - **Linux:** `Omni360Helper-linux`, untested so far. Its icon needs a desktop that shows tray icons.
+   - **Linux:** `Omni360Helper-linux`. One user had it working on CachyOS with KDE Plasma (issue #83). Linux doesn't ask about its firewall the way Windows and macOS do, so if yours is on, open TCP port 36061 to your local network yourself, or the console finds the computer but can't pair ("check your firewall settings"):
+     - ufw (CachyOS, Ubuntu, Mint): `sudo ufw allow from 192.168.0.0/16 to any port 36061 proto tcp` (use `10.0.0.0/8` if your network's addresses start with 10.)
+     - firewalld (Fedora, openSUSE): `sudo firewall-cmd --permanent --zone=home --add-port=36061/tcp`, then `sudo firewall-cmd --reload`
+
+     Its icon needs a desktop that shows tray icons. GNOME doesn't without an extension such as AppIndicator, but the pairing question still appears as a dialog if `zenity` or `kdialog` is installed (most GNOME and KDE desktops have one).
 2. On the console: **Settings → General → PC helper → Pair**.
 3. Your computer asks whether to allow the Xbox. Check it shows the same code as your TV, and allow it.
 

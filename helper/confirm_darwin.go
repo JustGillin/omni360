@@ -68,3 +68,7 @@ func chooseFolder(prompt, start string) (folder string, ok bool, err error) {
 	}
 	return strings.TrimRight(strings.TrimSpace(string(out)), "/"), true, nil
 }
+
+// listenHint: nothing to add here - the system asks about its firewall
+// itself the first time the port's opened.
+func listenHint(port int) {}
