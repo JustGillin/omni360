@@ -4,6 +4,7 @@
 @clock = 24
 @machine = yes
 
+
 # ---- Shared
 APP_NAME = Omni360
 BADGE_BETA = BETA
@@ -34,6 +35,16 @@ FILTER_ORIGINAL_XBOX = Original Xbox
 FILTER_ARCADE = Arcade
 FILTER_INDIE_GAMES = Független játékok
 FILTER_HIDDEN = Rejtett
+LIB_VIEW = Nézet
+LIB_VIEW_SMALL = Kis csempék
+LIB_VIEW_SMALL_NOTE = Több játék egyszerre
+LIB_VIEW_MEDIUM = Közepes csempék
+LIB_VIEW_MEDIUM_NOTE = Szokásos méret
+LIB_VIEW_LARGE = Nagy csempék
+LIB_VIEW_LARGE_NOTE = Nagyobb borítók
+LIB_VIEW_LIST = Lista
+LIB_VIEW_LIST_NOTE = Játékonként egy sor, névvel
+LIB_VIEW_NOW = {1} (most)
 
 # ---- Tile pills
 PILL_IN_DRIVE = A MEGHAJTÓBAN
@@ -390,9 +401,9 @@ USB_DRIVE_FREE = {1}  ·  {2} szabad
 DOWNLOAD_STARTED = Letöltés folyamatban
 DISC_DRIVE = Lemez
 COMPAT_DRIVE = Original Xbox-emulátor
-A_FOLDER_OF_GAMES_HOMEBREW = Játékokat, homebrew-t vagy alkalmazásokat tartalmazó mappa, például Usb0:\Games
+A_FOLDER_OF_GAMES_HOMEBREW = Játékokat, homebrew-t vagy alkalmazásokat tartalmazó mappa, például Usb0:\\Games
 NOT_A_FOLDER_PATH = Ez nem mappa elérési útja
-INCLUDE_THE_DRIVE_LIKE_HDD1 = A meghajtót is add meg, például Hdd1:\Games vagy Usb0:\Games.
+INCLUDE_THE_DRIVE_LIKE_HDD1 = A meghajtót is add meg, például Hdd1:\\Games vagy Usb0:\\Games.
 FOLDER_NOT_FOUND = A mappa nem található
 THERE_IS_NO_FOLDER_AT = Ezen az elérési úton nincs mappa.
 ALREADY_ADDED = Már hozzáadva
@@ -400,7 +411,7 @@ THAT_FOLDER_IS_LOOKED_IN = A rendszer már keresi ezt a mappát. A Beállításo
 WHATS_IN_THIS_FOLDER = Mi van ebben a mappában?
 CHOOSE = Kiválasztás
 GAMES_FOLDER = Játékok mappája
-WHERE_YOUR_INSTALLED_GAMES_ARE = Itt vannak a telepített játékaid; általában: Hdd1:\Content\0000000000000000
+WHERE_YOUR_INSTALLED_GAMES_ARE = Itt vannak a telepített játékaid; általában: Hdd1:\\Content\\0000000000000000
 USING_THIS_FOLDER_FOR_NOW = Egyelőre ezt a mappát használja, de nem sikerült írni a settings.txt fájlt.
 IT_WILL_GO_BACK_TO = Az Omni360 következő indításakor visszaáll a korábbi mappa.
 UPDATING = Frissítés
