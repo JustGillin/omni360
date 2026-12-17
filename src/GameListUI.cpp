@@ -25656,7 +25656,12 @@ static void SetupImport(const SetupPaint &P, const UiSetupView &v)
     const float y = P.top + S(92.0f);
     const float coversW = P.w * 0.44f, gap = S(28.0f);
     const float lw = P.w - coversW - gap;
-    const float end = SetupCheckRows(P, v, P.x, y, lw, S(58.0f), -1, 2);
+    // As tall as they can be with the bar and its line still clear of the buttons.
+    const float room = P.bottom - S(48.0f) - S(56.0f) - y;
+    float rowH = v.checkCount > 0 ? (room + S(6.0f)) / v.checkCount - S(6.0f) : S(58.0f);
+    if (rowH > S(58.0f))
+        rowH = S(58.0f);
+    const float end = SetupCheckRows(P, v, P.x, y, lw, rowH, -1, 2);
     if (v.importLine != NULL)
     {
         float dy;

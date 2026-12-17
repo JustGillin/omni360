@@ -102,7 +102,7 @@ bool AuroraAssetHasSlot(const unsigned char *header, unsigned long headerSize, u
         slot >= ASSET_SLOTS)
         return false;
     const unsigned char *s = header + 0x10 + slot * ASSET_SLOT_SIZE;
-    const unsigned long offset = Be32(s), dataSize = Be32(s + 8);
+    const unsigned long offset = Be32(s + 4), dataSize = Be32(s + 8);
     if (dataSize == 0 || ASSET_HEADER_SIZE + (unsigned long long)offset + dataSize > fileSize)
         return false;
     const unsigned long fetch0 = Be32(s + 0x2C), fetch1 = Be32(s + 0x30), fetch2 = Be32(s + 0x34);
@@ -122,7 +122,7 @@ unsigned long *DecodeAuroraAsset(const unsigned char *file, unsigned long size, 
         slot >= ASSET_SLOTS)
         return NULL;
     const unsigned char *s = file + 0x10 + slot * ASSET_SLOT_SIZE;
-    const unsigned long offset = Be32(s), dataSize = Be32(s + 8);
+    const unsigned long offset = Be32(s + 4), dataSize = Be32(s + 8);
     if (dataSize == 0 || ASSET_HEADER_SIZE + (unsigned long long)offset + dataSize > size)
         return NULL;
     unsigned long fetch[6];

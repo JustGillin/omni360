@@ -18,7 +18,9 @@
 //                ContentId, ProfileId).
 //
 // Each game's art is in Data\GameData\<TitleID>_<Id>\ (both %08X) - the
-// cover in GC<TitleID>.asset, read by AuroraAsset.h. An indie game is
+// cover in GC<TitleID>.asset and the background in BK<TitleID>.asset, read by
+// AuroraAsset.h. The pictures someone gave Aurora itself for a wallpaper are
+// in User\Backgrounds, as they are. An indie game is
 // TitleId 584E07D2 with its package's file name as the Executable.
 //
 // Title updates, once Aurora has scanned for them (Settings → Content →
@@ -111,5 +113,9 @@ unsigned long *ReadAuroraCover(const AuroraData &data, const AuroraGame &game, i
 // cover slot - reading only the file's header: for first setup's Import
 // step, before anything's brought over.
 bool AuroraHasCover(const AuroraData &data, const AuroraGame &game);
+
+// The same for the background Aurora shows behind the game.
+unsigned long *ReadAuroraBackground(const AuroraData &data, const AuroraGame &game, int *w, int *h);
+bool AuroraHasBackground(const AuroraData &data, const AuroraGame &game);
 
 #endif

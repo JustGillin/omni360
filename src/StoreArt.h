@@ -112,6 +112,9 @@ unsigned long ArtFallbackFor(unsigned long key);
 // written or removed.
 bool SetCustomArt(unsigned long key, bool logo, const unsigned char *bytes, unsigned long size);
 
+// A picture already decoded, as ARGB, as key's own wallpaper. Takes pixels.
+bool SetCustomWallpaper(unsigned long key, unsigned long *pixels, int w, int h);
+
 // The pickers' choices, as the file's bytes, malloc'd (free them), or NULL
 // where there's none:
 //  - what was downloaded for it, from the cache - what Automatic goes back to;

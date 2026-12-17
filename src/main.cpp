@@ -144,6 +144,7 @@ extern "C" NTSTATUS XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
 #define GAMES_ASK_KEY "games-ask: "              // "yes": Store downloads and disc installs ask which games folder (#50)
 #define ADDONS_FOLLOW_KEY "addons-follow-game: " // "yes": a game's DLC and updates go to its drive (#50)
 #define SETUP_KEY "setup: "             // first setup: the step it got to, or "done" (RunFirstSetup)
+#define SETUP_AGAIN_KEY "setup-again: " // "on" while first setup is being run again from Settings
 #define SETUP_OLD_DEFAULT_KEY "setup-old-default: " // launch.ini's Default= before setup set it to Omni360; "none" for none
 // First setup's, used by Settings too (further down).
 static void ToggleStartAtPowerOn();
@@ -17108,6 +17109,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     {
         // Done, as it was, if it's left from the welcome.
         SetSettingsValue(SETUP_KEY, "");
+        SetSettingsValue(SETUP_AGAIN_KEY, "on");
         outcome.goHome = RunFirstSetup(lib, gamesPath, gamesPathSize, true);
         break;
     }
@@ -31249,8 +31251,22 @@ static int AuroraFolderTotal(const AuroraData &d)
     return total;
 }
 
-// One library game's cover (where Omni360 has none, or always when replace)
-// and favourite. Bit 1: a cover came over; bit 2: a favourite.
+// The pictures given to Aurora for its own wallpaper: the ones Omni360's
+// Backgrounds folder hasn't got, copied there, or only counted. How many.
+static int AuroraOwnWallpapers(const AuroraData &d, bool copy)
+{
+    char folder[320];
+    _snprintf(folder, sizeof(folder), "%s\\User\\Backgrounds", d.root);
+    folder[sizeof(folder) - 1] = '\0';
+    return CopyInBackgrounds(folder, copy);
+}
+
+// One library game's cover (where Omni360 has none, or always when replace),
+// wallpaper and favourite. The wallpaper is kept as Change background keeps
+// one, so it's used ahead of a downloaded one - someone may have filled it in
+// by hand, and nothing in Aurora's files says which were - but never in place
+// of one already chosen here; Automatic there goes back to the download.
+// Bit 1: a cover came over; bit 2: a favourite; bit 3: a wallpaper.
 static int AuroraImportGame(const AuroraData &d, const InstalledGame &g, bool replace)
 {
     const AuroraGame *a = MatchAurora(d, g);
@@ -31276,6 +31292,20 @@ static int AuroraImportGame(const AuroraData &d, const InstalledGame &g, bool re
             got |= 1;
             ReloadBoxArt(g.titleId);
             dprintf("[aurora] cover %08lX: reloaded in %lu ms\n", g.titleId, GetTickCount() - at);
+        }
+    }
+    if (!HasCustomArt(g.titleId, false) && AuroraHasBackground(d, *a))
+    {
+        const DWORD at = GetTickCount();
+        int w, h;
+        unsigned long *px = ReadAuroraBackground(d, *a, &w, &h);
+        const bool ok = px != NULL && SetCustomWallpaper(g.titleId, px, w, h); // takes px
+        dprintf("[aurora] wallpaper %08lX: %dx%d, %s in %lu ms\n", g.titleId, w, h, ok ? "saved" : "not saved",
+                GetTickCount() - at);
+        if (ok)
+        {
+            got |= 4;
+            ReloadStoreArtFor(g.titleId);
         }
     }
     if (a->favourite && !IsFavourite(g.titleId, g.displayName) && SetFavourite(g.titleId, g.displayName, true))
@@ -31340,7 +31370,7 @@ static int AuroraImportRecents(const AuroraData &d, const Library &lib)
 enum AuroraStage
 {
     AURORA_STAGE_FOLDERS,
-    AURORA_STAGE_COVERS, // and favourites, in the same pass
+    AURORA_STAGE_COVERS, // and wallpapers and favourites, in the same pass
     AURORA_STAGE_RECENTS,
     AURORA_STAGE_UPDATES,
     AURORA_STAGE_DONE
@@ -31433,11 +31463,11 @@ static int AuroraImportUpdates(const AuroraData &d, bool apply, char *names, siz
 
 struct AuroraCounts
 {
-    int covers, favourites, recents, folders, updates;
+    int covers, wallpapers, favourites, recents, folders, updates;
 };
 
 // All of it, from what ReadAurora read: Aurora's folders (and the games in
-// them read, to match), then each library game's cover and favourite, the
+// them read, to match), then each library game's cover, wallpaper and favourite, the
 // recent games and the title updates. On the UI thread, drawn through
 // AuroraImportProgress: reading, decoding and writing a cover takes 80-150
 // ms (b618), too slow to do a few a frame. replace: Aurora's covers take
@@ -31467,7 +31497,9 @@ static void AuroraImportFrom(const AuroraData &d, Library &lib, char *gamesPath,
         const int got = AuroraImportGame(d, lib.games[i], replace);
         c.covers += got & 1;
         c.favourites += (got >> 1) & 1;
+        c.wallpapers += (got >> 2) & 1;
     }
+    c.wallpapers += AuroraOwnWallpapers(d, true);
     dprintf("[aurora] covers done: %d; recent games next\n", c.covers);
     g_auroraStage = AURORA_STAGE_RECENTS;
     c.recents = AuroraImportRecents(d, lib);
@@ -31475,8 +31507,8 @@ static void AuroraImportFrom(const AuroraData &d, Library &lib, char *gamesPath,
     g_auroraStage = AURORA_STAGE_UPDATES;
     c.updates = AuroraImportUpdates(d, true, NULL, 0);
     g_auroraStage = AURORA_STAGE_DONE;
-    dprintf("[aurora] imported %d covers, %d favourites, %d recents, %d folders, %d updates\n", c.covers,
-            c.favourites, c.recents, c.folders, c.updates);
+    dprintf("[aurora] imported %d covers, %d wallpapers, %d favourites, %d recents, %d folders, %d updates\n",
+            c.covers, c.wallpapers, c.favourites, c.recents, c.folders, c.updates);
 }
 
 // What the import would bring over, for first setup's Import step: the
@@ -31513,7 +31545,14 @@ static void PreviewAurora(const AuroraData &d, const Library &lib, const char *g
         }
         if (a->favourite && !IsFavourite(g.titleId, g.displayName))
             ++p.c.favourites;
+        // One a title ID: a game's other entries share it.
+        bool seen = HasCustomArt(g.titleId, false);
+        for (int j = 0; j < i && !seen; ++j)
+            seen = lib.games[j].titleId == g.titleId;
+        if (!seen && AuroraHasBackground(d, *a))
+            ++p.c.wallpapers;
     }
+    p.c.wallpapers += AuroraOwnWallpapers(d, false);
     p.haveRecents = HaveRecents();
     if (!p.haveRecents)
     {
@@ -31525,8 +31564,8 @@ static void PreviewAurora(const AuroraData &d, const Library &lib, const char *g
     p.foldersTotal = AuroraFolderTotal(d);
     p.c.updates = AuroraImportUpdates(d, false, NULL, 0);
     p.updatesTotal = d.updateCount;
-    dprintf("[aurora] would bring over %d covers, %d favourites, %d recents, %d folders, %d updates\n", p.c.covers,
-            p.c.favourites, p.c.recents, p.c.folders, p.c.updates);
+    dprintf("[aurora] would bring over %d covers, %d wallpapers, %d favourites, %d recents, %d folders, %d updates\n",
+            p.c.covers, p.c.wallpapers, p.c.favourites, p.c.recents, p.c.folders, p.c.updates);
 }
 
 // Settings → Library → Aurora library → Import: all of it at once in a
@@ -31572,10 +31611,13 @@ static bool RunAuroraImport(Library &lib, char *gamesPath, bool replace)
     FreeAurora(&d);
     EndProgressDialog();
 
-    char text[256], more[96];
+    char text[384], more[96];
     TrFormat(text, sizeof(text), STR_AURORA_IMPORTED_TEXT, TrNum(c.covers), TrNum(c.favourites), TrNum(c.recents),
              TrNum(foldersShown));
     TrFormat(more, sizeof(more), STR_AURORA_IMPORTED_UPDATES, TrNum(updatesShown));
+    strncat(text, " ", sizeof(text) - strlen(text) - 1);
+    strncat(text, more, sizeof(text) - strlen(text) - 1);
+    TrFormat(more, sizeof(more), STR_AURORA_IMPORTED_WALLPAPERS, TrNum(c.wallpapers));
     strncat(text, " ", sizeof(text) - strlen(text) - 1);
     strncat(text, more, sizeof(text) - strlen(text) - 1);
     ShowAlertUI(Tr(STR_AURORA_IMPORTED), text, replace ? NULL : Tr(STR_AURORA_IMPORTED_NOTE), Tr(STR_BUTTON_OK), NULL);
@@ -31693,7 +31735,7 @@ static void SetupImportRun(SetupState &st, Library &lib, char *gamesPath)
 // The step's view: the kinds as checks, the covers panel, the buttons.
 static void BuildSetupImport(UiSetupView &v, const SetupState &st)
 {
-    static char lead[256], status[5][16];
+    static char lead[256], status[6][16];
     const AuroraPreview &p = g_setupImport.preview;
     const int phase = g_setupImport.phase;
 
@@ -31718,26 +31760,27 @@ static void BuildSetupImport(UiSetupView &v, const SetupState &st)
 
     // The kinds, in the order the import does them but folders last: they
     // matter least to look at.
-    const char *names[5] = { Tr(STR_SETUP_IMPORT_COVERS), Tr(STR_SETUP_IMPORT_FAVOURITES),
+    const char *names[6] = { Tr(STR_SETUP_IMPORT_COVERS), Tr(STR_SETUP_IMPORT_WALLPAPERS), Tr(STR_SETUP_IMPORT_FAVOURITES),
                              Tr(STR_SETUP_IMPORT_RECENTS), Tr(STR_SETUP_IMPORT_FOLDERS),
                              Tr(STR_SETUP_IMPORT_UPDATES) };
-    const char *whats[5] = {
+    const char *whats[6] = {
         Tr(STR_SETUP_IMPORT_COVERS_WHAT),
+        Tr(STR_SETUP_IMPORT_WALLPAPERS_WHAT),
         Tr(STR_SETUP_IMPORT_FAVOURITES_WHAT),
         Tr(p.haveRecents ? STR_SETUP_IMPORT_RECENTS_HAVE : STR_SETUP_IMPORT_RECENTS_WHAT),
         Tr(p.foldersTotal > 0 ? STR_SETUP_IMPORT_FOLDERS_WHAT : STR_SETUP_IMPORT_FOLDERS_NONE),
         Tr(p.updatesTotal > 0 ? STR_SETUP_IMPORT_UPDATES_WHAT : STR_SETUP_IMPORT_UPDATES_NONE),
     };
-    const int want[5] = { p.c.covers, p.c.favourites, p.c.recents, p.foldersTotal, p.updatesTotal };
+    const int want[6] = { p.c.covers, p.c.wallpapers, p.c.favourites, p.c.recents, p.foldersTotal, p.updatesTotal };
     const AuroraCounts &g = g_setupImport.got;
     // Folders and updates: all of them, less any that should have come over and didn't.
     const int foldersGot = p.foldersTotal - (p.c.folders > g.folders ? p.c.folders - g.folders : 0);
     const int updatesGot = p.updatesTotal - (p.c.updates > g.updates ? p.c.updates - g.updates : 0);
-    const int got[5] = { g.covers, g.favourites, g.recents, foldersGot, updatesGot };
-    const int stageOf[5] = { AURORA_STAGE_COVERS, AURORA_STAGE_COVERS, AURORA_STAGE_RECENTS, AURORA_STAGE_FOLDERS,
-                             AURORA_STAGE_UPDATES };
-    v.checkCount = 5;
-    for (int k = 0; k < 5; ++k)
+    const int got[6] = { g.covers, g.wallpapers, g.favourites, g.recents, foldersGot, updatesGot };
+    const int stageOf[6] = { AURORA_STAGE_COVERS,  AURORA_STAGE_COVERS,  AURORA_STAGE_COVERS,
+                             AURORA_STAGE_RECENTS, AURORA_STAGE_FOLDERS, AURORA_STAGE_UPDATES };
+    v.checkCount = 6;
+    for (int k = 0; k < 6; ++k)
     {
         UiSetupCheck &c = v.checks[k];
         c.name = names[k];
@@ -32834,7 +32877,13 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
     memset(&g_survey, 0, sizeof(g_survey));
     st.mode = -1;
     st.gamesPath = gamesPath;
-    st.firstRun = !canLeave;
+    // Run again from Settings, then picked up by a later start: still not the
+    // first run, so Aurora's covers don't replace the ones already here.
+    {
+        char again[8];
+        GetSettingsShort(SETUP_AGAIN_KEY, again, sizeof(again));
+        st.firstRun = !canLeave && _stricmp(again, "on") != 0;
+    }
     st.dashLaunch = DashLaunchLoaded();
     {
         std::string access, secret;
@@ -33172,6 +33221,7 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
     SetupImportForget();
     ReleaseHeldCovers(lib);
     SaveSetupStep(UI_SETUP_DONE);
+    SetSettingsValue(SETUP_AGAIN_KEY, "");
     dprintf("[setup] %s: %s\n", finished ? "done" : "left", st.mode == 0 ? "dashboard" : "app");
     ResyncUiInput();
     return finished;

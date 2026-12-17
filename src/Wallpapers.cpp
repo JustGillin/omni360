@@ -877,6 +877,41 @@ static int ListImagesIn(const char *dir, char (*names)[OWN_BACKGROUND_NAME], int
     return count;
 }
 
+int CopyInBackgrounds(const char *folder, bool copy)
+{
+    char from[400], to[160];
+    _snprintf(from, sizeof(from), "%s\\*", folder);
+    from[sizeof(from) - 1] = '\0';
+    WIN32_FIND_DATAA found;
+    HANDLE find = FindFirstFileA(from, &found);
+    if (find == INVALID_HANDLE_VALUE)
+        return 0;
+    if (copy)
+        CreateDirectoryA(OWN_DIR, NULL);
+    int count = 0;
+    do
+    {
+        if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 || !IsImageName(found.cFileName) ||
+            strlen(found.cFileName) >= OWN_BACKGROUND_NAME)
+            continue;
+        _snprintf(to, sizeof(to), OWN_DIR "\\%s", found.cFileName);
+        to[sizeof(to) - 1] = '\0';
+        if (GetFileAttributesA(to) != (DWORD)-1)
+            continue; // brought over before, or one of yours with its name
+        _snprintf(from, sizeof(from), "%s\\%s", folder, found.cFileName);
+        from[sizeof(from) - 1] = '\0';
+        if (copy && !CopyFileA(from, to, TRUE))
+        {
+            dprintf("[wallpapers] a picture couldn't be copied in, error %lu\n", GetLastError());
+            DeleteFileA(to);
+            continue;
+        }
+        ++count;
+    } while (FindNextFileA(find, &found));
+    FindClose(find);
+    return count;
+}
+
 bool UseOwnBackground(const char *name)
 {
     if (name == NULL || !IsImageName(name))

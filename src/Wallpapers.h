@@ -95,6 +95,10 @@ void HomeWallpaperTitle(char *out, size_t outSize);
 // max; the folder's made if it isn't there.
 #define OWN_BACKGROUND_NAME 96
 int ListOwnBackgrounds(char (*names)[OWN_BACKGROUND_NAME], int max);
+// Copies the JPEGs and PNGs in another folder into it, leaving out any whose
+// name is there already: Aurora's User\Backgrounds. Without copy, only
+// counts them. How many.
+int CopyInBackgrounds(const char *folder, bool copy);
 // Makes one Home's wallpaper, as picking one from xbox.com does: copied in,
 // titled with its name. False if it couldn't be read or written.
 bool UseOwnBackground(const char *name);

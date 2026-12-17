@@ -377,7 +377,7 @@ static unsigned char *ReadCustomArt(unsigned long key, bool logo, unsigned long 
 
 // The keys with art of their own, and which: bit 1 a wallpaper, bit 2 a
 // logo. The UI thread's; -1 until the folder's been read.
-#define MAX_CUSTOM_ART 512
+#define MAX_CUSTOM_ART 2048 // over the library's 1024 games: Aurora's import can give each one
 static unsigned long g_customArtKeys[MAX_CUSTOM_ART];
 static unsigned char g_customArtKinds[MAX_CUSTOM_ART];
 static int g_customArtCount = -1;
@@ -504,17 +504,8 @@ static void ArtWriteCallback(void *ctx, void *data, int size)
     b->len += (unsigned long)size;
 }
 
-static unsigned char *EncodeCustomArt(const unsigned char *bytes, unsigned long size, bool logo,
-                                      unsigned long *outLen)
+static unsigned char *EncodeArtPixels(unsigned long *pixels, int w, int h, bool logo, unsigned long *outLen) // takes pixels
 {
-    int w = 0, h = 0;
-    unsigned long *pixels = DecodeLargeImageToArgb(bytes, size, &w, &h);
-    if (pixels == NULL || w < 16 || h < 16)
-    {
-        dprintf("[store] own %s wouldn't decode (%s, %dx%d)\n", logo ? "logo" : "wallpaper", ImageDecodeError(), w, h);
-        free(pixels);
-        return NULL;
-    }
     const float maxW = logo ? 800.0f : (float)WALLPAPER_MAX_W, maxH = logo ? 400.0f : (float)WALLPAPER_MAX_H;
     const float scale = logo ? min(maxW / (float)w, maxH / (float)h) : max(maxW / (float)w, maxH / (float)h);
     if (scale < 1.0f)
@@ -569,10 +560,23 @@ static unsigned char *EncodeCustomArt(const unsigned char *bytes, unsigned long 
     return out.data;
 }
 
-bool SetCustomArt(unsigned long key, bool logo, const unsigned char *bytes, unsigned long size)
+static unsigned char *EncodeCustomArt(const unsigned char *bytes, unsigned long size, bool logo,
+                                      unsigned long *outLen)
 {
-    if (key == 0)
-        return false;
+    int w = 0, h = 0;
+    unsigned long *pixels = DecodeLargeImageToArgb(bytes, size, &w, &h);
+    if (pixels == NULL || w < 16 || h < 16)
+    {
+        dprintf("[store] own %s wouldn't decode (%s, %dx%d)\n", logo ? "logo" : "wallpaper", ImageDecodeError(), w, h);
+        free(pixels);
+        return NULL;
+    }
+    return EncodeArtPixels(pixels, w, h, logo, outLen);
+}
+
+// Writes encoded, or with NULL only removes what's there.
+static bool WriteCustomArt(unsigned long key, bool logo, const unsigned char *encoded, unsigned long len)
+{
     if (g_customArtCount < 0)
         ReadCustomArtList();
     // Whichever kind of file it was, gone first: a PNG left beside a new
@@ -586,24 +590,17 @@ bool SetCustomArt(unsigned long key, bool logo, const unsigned char *bytes, unsi
             ok = false;
     }
     bool has = false;
-    if (bytes != NULL && size > 0 && ok)
+    if (encoded != NULL && ok)
     {
-        unsigned long len = 0;
-        unsigned char *encoded = EncodeCustomArt(bytes, size, logo, &len);
-        ok = encoded != NULL;
-        if (ok)
-        {
-            char path[64];
-            CustomArtPath(key, logo, logo, path, sizeof(path)); // a logo's a PNG, a wallpaper a JPG
-            CreateDirectoryA(CUSTOM_ART_DIR, NULL); // fails harmlessly once it exists
-            FILE *f = fopen(path, "wb");
-            ok = f != NULL && fwrite(encoded, 1, len, f) == len;
-            if (f != NULL && fclose(f) != 0)
-                ok = false;
-            if (!ok)
-                DeleteFileA(path);
-            free(encoded);
-        }
+        char path[64];
+        CustomArtPath(key, logo, logo, path, sizeof(path)); // a logo's a PNG, a wallpaper a JPG
+        CreateDirectoryA(CUSTOM_ART_DIR, NULL); // fails harmlessly once it exists
+        FILE *f = fopen(path, "wb");
+        ok = f != NULL && fwrite(encoded, 1, len, f) == len;
+        if (f != NULL && fclose(f) != 0)
+            ok = false;
+        if (!ok)
+            DeleteFileA(path);
         has = ok;
     }
     const int slot = CustomArtSlot(key, has);
@@ -614,8 +611,34 @@ bool SetCustomArt(unsigned long key, bool logo, const unsigned char *bytes, unsi
         else
             g_customArtKinds[slot] &= (unsigned char)~(logo ? 2 : 1);
     }
+    return ok;
+}
+
+bool SetCustomArt(unsigned long key, bool logo, const unsigned char *bytes, unsigned long size)
+{
+    if (key == 0)
+        return false;
+    const bool removing = bytes == NULL || size == 0;
+    unsigned long len = 0;
+    unsigned char *encoded = removing ? NULL : EncodeCustomArt(bytes, size, logo, &len);
+    const bool ok = (removing || encoded != NULL) && WriteCustomArt(key, logo, encoded, len);
+    free(encoded);
     dprintf("[store] %08lX: own %s %s\n", key, logo ? "logo" : "wallpaper",
-            bytes == NULL ? (ok ? "removed" : "couldn't be removed") : (ok ? "saved" : "couldn't be saved"));
+            removing ? (ok ? "removed" : "couldn't be removed") : (ok ? "saved" : "couldn't be saved"));
+    return ok;
+}
+
+bool SetCustomWallpaper(unsigned long key, unsigned long *pixels, int w, int h)
+{
+    if (key == 0 || pixels == NULL || w < 16 || h < 16)
+    {
+        free(pixels);
+        return false;
+    }
+    unsigned long len = 0;
+    unsigned char *encoded = EncodeArtPixels(pixels, w, h, false, &len);
+    const bool ok = encoded != NULL && WriteCustomArt(key, false, encoded, len);
+    free(encoded);
     return ok;
 }
 

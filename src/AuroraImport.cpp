@@ -1,8 +1,8 @@
 /*
 FILE : AuroraImport.cpp
 PROJECT : Omni360
-DESCRIPTION : Reads Aurora's library, favourites, recents, folders, covers and the title updates
-              turned on. See AuroraImport.h.
+DESCRIPTION : Reads Aurora's library, favourites, recents, folders, covers, wallpapers and the
+              title updates turned on. See AuroraImport.h.
 */
 
 #ifdef _XBOX
@@ -354,34 +354,36 @@ void FreeAurora(AuroraData *data)
     data->updateCount = 0;
 }
 
-static void CoverAssetPath(const AuroraData &data, const AuroraGame &game, char *path, size_t size)
+// kind: "GC" the cover, "BK" the background.
+static void AssetPath(const AuroraData &data, const AuroraGame &game, const char *kind, char *path, size_t size)
 {
-    _snprintf(path, size, "%s\\Data\\GameData\\%08X_%08X\\GC%08X.asset", data.root, game.titleId,
-              (unsigned long)game.id, game.titleId);
+    _snprintf(path, size, "%s\\Data\\GameData\\%08X_%08X\\%s%08X.asset", data.root, game.titleId,
+              (unsigned long)game.id, kind, game.titleId);
     path[size - 1] = '\0';
 }
 
-bool AuroraHasCover(const AuroraData &data, const AuroraGame &game)
+static bool HasAsset(const AuroraData &data, const AuroraGame &game, const char *kind, int slot)
 {
     char path[400];
-    CoverAssetPath(data, game, path, sizeof(path));
+    AssetPath(data, game, kind, path, sizeof(path));
     HANDLE f = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (f == INVALID_HANDLE_VALUE)
         return false;
-    // Only its header: some have the file but an empty cover slot.
+    // Only its header: some have the file but an empty slot.
     static unsigned char header[0x800];
     const DWORD size = GetFileSize(f, NULL);
     DWORD got = 0;
     const bool read = ReadFile(f, header, sizeof(header), &got, NULL) && got == sizeof(header);
     CloseHandle(f);
-    return read && AuroraAssetHasSlot(header, got, size, AURORA_SLOT_COVER);
+    return read && AuroraAssetHasSlot(header, got, size, slot);
 }
 
-unsigned long *ReadAuroraCover(const AuroraData &data, const AuroraGame &game, int *w, int *h)
+static unsigned long *ReadAsset(const AuroraData &data, const AuroraGame &game, const char *kind, int slot, int *w,
+                                int *h)
 {
     *w = *h = 0;
     char path[400];
-    CoverAssetPath(data, game, path, sizeof(path));
+    AssetPath(data, game, kind, path, sizeof(path));
     HANDLE f = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (f == INVALID_HANDLE_VALUE)
         return NULL;
@@ -390,7 +392,27 @@ unsigned long *ReadAuroraCover(const AuroraData &data, const AuroraGame &game, i
     DWORD got = 0;
     const bool read = buf != NULL && ReadFile(f, buf, size, &got, NULL) && got == size;
     CloseHandle(f);
-    unsigned long *px = read ? DecodeAuroraAsset(buf, size, AURORA_SLOT_COVER, w, h) : NULL;
+    unsigned long *px = read ? DecodeAuroraAsset(buf, size, slot, w, h) : NULL;
     free(buf);
     return px;
+}
+
+bool AuroraHasCover(const AuroraData &data, const AuroraGame &game)
+{
+    return HasAsset(data, game, "GC", AURORA_SLOT_COVER);
+}
+
+unsigned long *ReadAuroraCover(const AuroraData &data, const AuroraGame &game, int *w, int *h)
+{
+    return ReadAsset(data, game, "GC", AURORA_SLOT_COVER, w, h);
+}
+
+bool AuroraHasBackground(const AuroraData &data, const AuroraGame &game)
+{
+    return HasAsset(data, game, "BK", AURORA_SLOT_BACKGROUND);
+}
+
+unsigned long *ReadAuroraBackground(const AuroraData &data, const AuroraGame &game, int *w, int *h)
+{
+    return ReadAsset(data, game, "BK", AURORA_SLOT_BACKGROUND, w, h);
 }
