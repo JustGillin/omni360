@@ -47,8 +47,8 @@ bool SaveTrainerChoice(unsigned long titleId, const char *name);
 
 // Copies a trainer .xex from a drive into this game's trainer folder, beside
 // any already there, and makes it the one the game starts with - what Trainer
-// from a drive in a game's Options does. False when it isn't an XEX or
-// couldn't be copied; name gets its file name.
+// from a drive in a game's Options does. False when it isn't a trainer (a DLL
+// XEX) or couldn't be copied; name gets the name it was given.
 bool AddTrainerFromDrive(unsigned long titleId, const char *from, char *name, size_t nameSize);
 
 // What the trainer at path says about itself. It has to be loaded to say, so
@@ -80,7 +80,7 @@ void StartTrainerPackRefresh();
 // The pack's trainers for this game, from the list as last fetched.
 int PackTrainersFor(unsigned long titleId, PackTrainer *out, int max);
 
-// Downloads one into this game's trainer folder, replacing what's there.
+// Downloads one into this game's trainer folder, beside any already there.
 // Blocks for the download - a second or two. path gets where it went.
 bool DownloadPackTrainer(unsigned long titleId, const PackTrainer &trainer, char *path, size_t pathSize);
 

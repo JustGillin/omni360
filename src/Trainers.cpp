@@ -361,7 +361,7 @@ static bool ReadTrainerChoice(unsigned long titleId, char *name, size_t nameSize
     char full[300];
     _snprintf(full, sizeof(full), "%s\\%08lX\\%s", TRAINER_FOLDER, titleId, name);
     full[sizeof(full) - 1] = '\0';
-    return GetFileAttributesA(full) != INVALID_FILE_ATTRIBUTES;
+    return GetFileAttributesA(full) != (DWORD)-1; // INVALID_FILE_ATTRIBUTES, which the XDK lacks
 }
 
 bool FindTrainer(unsigned long titleId, char *path, size_t pathSize)
@@ -525,65 +525,143 @@ bool SaveTrainerChoice(unsigned long titleId, const char *name)
     return true;
 }
 
-bool AddTrainerFromDrive(unsigned long titleId, const char *from, char *name, size_t nameSize)
+// A game's trainer folder, made if it isn't there.
+static void MakeTrainerFolder(unsigned long titleId, char *folder, size_t size)
 {
-    char fileName[96];
-    CopyText(fileName, sizeof(fileName), FileNameOf(from));
-    const size_t len = strlen(fileName);
-    if (len < 5 || len >= sizeof(fileName) || _stricmp(fileName + len - 4, ".xex") != 0 ||
-        strchr(fileName, ':') != NULL)
-        return false;
-
-    // Only a trainer goes in, not any renamed file: a trainer is an XEX, as
-    // the pack's are.
-    FILE *in = NULL;
-    unsigned char header[4] = { 0 };
-    if (fopen_s(&in, from, "rb") != 0 || in == NULL)
-        return false;
-    const size_t got = fread(header, 1, sizeof(header), in);
-    fclose(in);
-    if (got != sizeof(header) || memcmp(header, "XEX2", 4) != 0)
-        return false;
-
-    char currentPath[300] = "";
-    const bool had = FindTrainer(titleId, currentPath, sizeof(currentPath));
-    const char *current = had ? FileNameOf(currentPath) : "";
-
-    char folder[96];
-    _snprintf(folder, sizeof(folder), "%s\\%08lX", TRAINER_FOLDER, titleId);
-    folder[sizeof(folder) - 1] = '\0';
+    _snprintf(folder, size, "%s\\%08lX", TRAINER_FOLDER, titleId);
+    folder[size - 1] = '\0';
     CreateDirectoryA("Hdd1:\\Omni360", NULL);
     CreateDirectoryA(TRAINER_FOLDER, NULL);
     CreateDirectoryA(folder, NULL);
-    char to[300];
-    _snprintf(to, sizeof(to), "%s\\%s", folder, fileName);
-    to[sizeof(to) - 1] = '\0';
-    // Picked straight from the game's own folder: already where it belongs.
-    if (_stricmp(from, to) != 0 && !CopyFileA(from, to, FALSE))
+}
+
+static bool SameContents(const char *a, const char *b)
+{
+    FILE *fa = NULL, *fb = NULL;
+    if (fopen_s(&fa, a, "rb") != 0 || fa == NULL)
+        return false;
+    if (fopen_s(&fb, b, "rb") != 0 || fb == NULL)
     {
-        dprintf("[trainer] couldn't copy %s to %s\n", from, to);
+        fclose(fa);
+        return false;
+    }
+    char bufferA[8 * 1024], bufferB[8 * 1024];
+    bool same = true;
+    for (;;)
+    {
+        const size_t gotA = fread(bufferA, 1, sizeof(bufferA), fa);
+        const size_t gotB = fread(bufferB, 1, sizeof(bufferB), fb);
+        same = gotA == gotB && memcmp(bufferA, bufferB, gotA) == 0;
+        if (!same || gotA == 0)
+            break;
+    }
+    fclose(fa);
+    fclose(fb);
+    return same;
+}
+
+#define TRAINER_STAGED   "new.tmp" // a trainer on its way in, in the game's folder
+#define TRAINER_NAME_MAX 42        // as long as a name on the hard drive can be
+
+// The trainer staged in folder given its name and made the one the game
+// starts with. The others stay: most trainers are called the same thing
+// ("Trainer(RETROBYTE).xex"), so one that differs from a file already there
+// becomes "Trainer(RETROBYTE) 2.xex" rather than replacing it. The same
+// trainer again is just chosen. name gets what it ended up as.
+static bool PlaceTrainer(unsigned long titleId, const char *folder, const char *wanted, char *name, size_t nameSize)
+{
+    char current[300] = ""; // before the new one is among them
+    FindTrainer(titleId, current, sizeof(current));
+
+    // The name without .xex, less what the hard drive refuses.
+    char stem[96];
+    CopyText(stem, sizeof(stem), wanted);
+    char *dot = strrchr(stem, '.');
+    if (dot != NULL)
+        *dot = '\0';
+    for (char *c = stem; *c != '\0'; ++c)
+        if ((unsigned char)*c >= 0x80 || strchr("\"*+,/:;<=>?|", *c) != NULL)
+            *c = '_';
+
+    char staged[160];
+    _snprintf(staged, sizeof(staged), "%s\\" TRAINER_STAGED, folder);
+    staged[sizeof(staged) - 1] = '\0';
+    bool placed = false;
+    for (int n = 1; n < 100 && !placed; ++n)
+    {
+        char tag[8] = "";
+        if (n > 1)
+            _snprintf(tag, sizeof(tag), " %d", n);
+        _snprintf(name, nameSize, "%.*s%s.xex", (int)(TRAINER_NAME_MAX - 4 - strlen(tag)), stem, tag);
+        name[nameSize - 1] = '\0';
+        char to[300];
+        _snprintf(to, sizeof(to), "%s\\%s", folder, name);
+        to[sizeof(to) - 1] = '\0';
+        if (GetFileAttributesA(to) == (DWORD)-1)
+            placed = MoveFileA(staged, to) != FALSE;
+        else if (SameContents(staged, to))
+            placed = true;
+        else
+            continue;
+        if (!placed)
+            break;
+    }
+    DeleteFileA(staged); // gone already if it was moved
+    if (!placed || !WriteTrainerChoice(titleId, name))
+    {
+        dprintf("[trainer] couldn't put %s in %s\n", wanted, folder);
         return false;
     }
 
-    // What was read of an older file says nothing of this one: kept info is
-    // matched by file name and size, so a replaced trainer of the same size
-    // would otherwise keep the old cheats list.
-    char info[320];
-    _snprintf(info, sizeof(info), "%s\\info.json", folder);
-    info[sizeof(info) - 1] = '\0';
-    DeleteFileA(info);
-
-    if (!WriteTrainerChoice(titleId, fileName))
-        return false;
-    if (_stricmp(current, fileName) != 0)
+    if (_stricmp(FileNameOf(current), name) != 0)
     {
         // The other trainer's cheats meant nothing to this one.
         char cheats[128];
         CheatsPath(titleId, cheats, sizeof(cheats));
         DeleteFileA(cheats);
     }
-    CopyText(name, nameSize, fileName);
-    dprintf("[trainer] copied %s for %08lX\n", fileName, titleId);
+    return true;
+}
+
+bool AddTrainerFromDrive(unsigned long titleId, const char *from, char *name, size_t nameSize)
+{
+    // Only a trainer goes in: a DLL XEX, as every one in the pack is. A
+    // game's or an app's own .xex isn't one, and would be loaded as if it were.
+    FILE *in = NULL;
+    unsigned char header[8] = { 0 };
+    if (fopen_s(&in, from, "rb") != 0 || in == NULL)
+        return false;
+    const size_t got = fread(header, 1, sizeof(header), in);
+    fclose(in);
+    if (got != sizeof(header) || memcmp(header, "XEX2", 4) != 0 || (header[7] & 0x08) == 0)
+    {
+        dprintf("[trainer] the file picked isn't a trainer\n");
+        return false;
+    }
+
+    char folder[96];
+    MakeTrainerFolder(titleId, folder, sizeof(folder));
+    const char *file = FileNameOf(from);
+    const size_t folderLen = strlen(folder);
+    if (_strnicmp(from, folder, folderLen) == 0 && from + folderLen + 1 == file)
+    {
+        // Picked from the game's own folder: already where it belongs.
+        CopyText(name, nameSize, file);
+        return SaveTrainerChoice(titleId, name);
+    }
+
+    char staged[160];
+    _snprintf(staged, sizeof(staged), "%s\\" TRAINER_STAGED, folder);
+    staged[sizeof(staged) - 1] = '\0';
+    if (!CopyFileBytes(from, staged))
+    {
+        DeleteFileA(staged);
+        dprintf("[trainer] couldn't copy the file picked\n");
+        return false;
+    }
+    if (!PlaceTrainer(titleId, folder, file, name, nameSize))
+        return false;
+    dprintf("[trainer] added %s for %08lX\n", name, titleId);
     return true;
 }
 
@@ -876,30 +954,6 @@ static void EncodePath(const char *in, char *out, size_t outSize)
     out[o] = '\0';
 }
 
-// Clears out a game's trainer folder - the trainer, what it said about
-// itself, the cheats chosen for it - before another goes in: one trainer's
-// cheat bits mean nothing to another's.
-static void ClearTrainerFolder(const char *folder)
-{
-    char pattern[160];
-    _snprintf(pattern, sizeof(pattern), "%s\\*", folder);
-    pattern[sizeof(pattern) - 1] = '\0';
-    WIN32_FIND_DATAA found;
-    HANDLE find = FindFirstFileA(pattern, &found);
-    if (find == INVALID_HANDLE_VALUE)
-        return;
-    do
-    {
-        if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-            continue;
-        char path[320];
-        _snprintf(path, sizeof(path), "%s\\%s", folder, found.cFileName);
-        path[sizeof(path) - 1] = '\0';
-        DeleteFileA(path);
-    } while (FindNextFileA(find, &found));
-    FindClose(find);
-}
-
 bool DownloadPackTrainer(unsigned long titleId, const PackTrainer &trainer, char *path, size_t pathSize)
 {
     char encoded[400];
@@ -926,23 +980,28 @@ bool DownloadPackTrainer(unsigned long titleId, const PackTrainer &trainer, char
         return false;
     }
 
-    char folder[96];
-    _snprintf(folder, sizeof(folder), "%s\\%08lX", TRAINER_FOLDER, titleId);
-    folder[sizeof(folder) - 1] = '\0';
-    CreateDirectoryA("Hdd1:\\Omni360", NULL);
-    CreateDirectoryA(TRAINER_FOLDER, NULL);
-    CreateDirectoryA(folder, NULL);
-    ClearTrainerFolder(folder);
-    _snprintf(path, pathSize, "%s\\%s", folder, trainer.file);
-    path[pathSize - 1] = '\0';
+    char folder[96], staged[160];
+    MakeTrainerFolder(titleId, folder, sizeof(folder));
+    _snprintf(staged, sizeof(staged), "%s\\" TRAINER_STAGED, folder);
+    staged[sizeof(staged) - 1] = '\0';
     FILE *file = NULL;
     bool written = false;
-    if (fopen_s(&file, path, "wb") == 0 && file != NULL)
+    if (fopen_s(&file, staged, "wb") == 0 && file != NULL)
     {
         written = fwrite(data, 1, (size_t)len, file) == (size_t)len;
         written = fclose(file) == 0 && written;
     }
     free(data);
+    char name[96];
+    if (written)
+        written = PlaceTrainer(titleId, folder, trainer.file, name, sizeof(name));
+    else
+        DeleteFileA(staged);
+    if (written)
+    {
+        _snprintf(path, pathSize, "%s\\%s", folder, name);
+        path[pathSize - 1] = '\0';
+    }
     dprintf("[trainer] downloaded %s for %08lX (%lu bytes): %s\n", trainer.file, titleId, (unsigned long)len,
             written ? "saved" : "NOT SAVED");
     return written;

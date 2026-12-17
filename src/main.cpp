@@ -24730,13 +24730,13 @@ static void GetPackTrainer(unsigned long titleId, const char *shownName)
     ShowWorkingDialog(Tr(STR_TRAINER_DOWNLOADING), trainers[picked].label);
     char path[300];
     const bool downloaded = DownloadPackTrainer(titleId, trainers[picked], path, sizeof(path));
-    g_trainerChoices++; // the folder was cleared for it, whatever came of it
+    g_trainerChoices++;
     if (!downloaded)
     {
         ShowMessageUI(Tr(STR_TRAINER_DOWNLOAD_FAILED), Tr(STR_TRAINER_DOWNLOAD_FAILED_DETAIL), NULL);
         return;
     }
-    ChooseTrainerCheats(titleId, shownName);
+    ChooseTrainerCheats(titleId, shownName, false); // the one just fetched
 }
 
 static void ManageGameStorage(Shell &shell, const Library &lib, const char *gamesPath, unsigned long titleId,
