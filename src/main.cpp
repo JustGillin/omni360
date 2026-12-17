@@ -24542,11 +24542,56 @@ static bool ApplyTrainerUpdateFix(unsigned long titleId, const TrainerUpdateFix 
     return true;
 }
 
+// Which of a game's trainer files to use, when its folder holds more than
+// one - a custom one dropped in beside the pack's, say (Trainers.h). One
+// file needs no asking. False when cancelled.
+static bool ChooseTrainerFile(unsigned long titleId)
+{
+    static char names[MAX_TRAINER_FILES][96];
+    const int count = TrainerFilesFor(titleId, names, MAX_TRAINER_FILES);
+    if (count <= 1)
+        return true;
+    char currentPath[300] = "";
+    FindTrainer(titleId, currentPath, sizeof(currentPath));
+    const char *slash = strrchr(currentPath, '\\');
+    const char *current = slash != NULL ? slash + 1 : currentPath;
+    static char labelsText[MAX_TRAINER_FILES][96];
+    const char *labels[MAX_TRAINER_FILES];
+    int focus = 0;
+    for (int i = 0; i < count; ++i)
+    {
+        _snprintf(labelsText[i], sizeof(labelsText[i]), "%s", names[i]);
+        labelsText[i][sizeof(labelsText[i]) - 1] = '\0';
+        labelsText[i][strlen(labelsText[i]) - 4] = '\0'; // less ".xex"
+        labels[i] = labelsText[i];
+        if (_stricmp(names[i], current) == 0)
+            focus = i;
+    }
+    HoldDialogBackdrop();
+    const int picked = ShowAlertListUI(Tr(STR_TRAINER), NULL, labels, NULL, count, focus);
+    ReleaseDialogBackdrop();
+    if (picked < 0)
+        return false;
+    const bool changed = _stricmp(names[picked], current) != 0;
+    if (!SaveTrainerChoice(titleId, names[picked]))
+    {
+        ShowShellToast(Tr(STR_NOT_SAVED), names[picked], UI_TOAST_ERROR);
+        return false;
+    }
+    if (changed)
+        g_trainerChoices++; // what starts with the game may have changed
+    return true;
+}
+
 // The trainer's cheats, each On or Off: A turns the focused one over, B saves
 // and closes. Nothing is on but what's chosen here - or, before anything is,
-// what the trainer has on by default (Trainers.h).
-static void ChooseTrainerCheats(unsigned long titleId, const char *shownName)
+// what the trainer has on by default (Trainers.h). chooseFile asks which
+// trainer when the folder holds more than one; a file just copied in is
+// already picked.
+static void ChooseTrainerCheats(unsigned long titleId, const char *shownName, bool chooseFile = true)
 {
+    if (chooseFile && !ChooseTrainerFile(titleId))
+        return;
     char path[300];
     if (!FindTrainer(titleId, path, sizeof(path)))
         return;
@@ -24906,6 +24951,36 @@ static bool CopyInByName(const char *src, const char *dir, char *outName, size_t
         return true;
     CreateDirectoryA(dir, NULL);
     return CopyFileA(src, to, FALSE) != FALSE;
+}
+
+static bool IsTrainerFileName(const char *name)
+{
+    const char *dot = strrchr(name, '.');
+    return dot != NULL && _stricmp(dot, ".xex") == 0;
+}
+
+// Trainer from a drive, in a game's Options (Y on Home or the grid): a .xex
+// from a USB stick or the hard drive, copied into the game's trainer folder and
+// made the one it starts with, then its cheats - the same picker as for one
+// the pack downloaded. Nothing already in the folder is removed, so the
+// picker can choose between them afterwards.
+static void PickTrainerFromDrive(unsigned long titleId, const char *shownName)
+{
+    static char lastFolder[MAX_TEXT_LENGTH] = "";
+    char path[MAX_TEXT_LENGTH];
+    const bool picked = PickFileFromDrives(Tr(STR_TRAINER_PICK_FILE), Tr(STR_TRAINER_NO_FILES_HERE),
+                                           IsTrainerFileName, lastFolder, path, sizeof(path));
+    ResyncUiInput();
+    if (!picked)
+        return;
+    char name[96];
+    if (!AddTrainerFromDrive(titleId, path, name, sizeof(name)))
+    {
+        ShowMessageUI(Tr(STR_TRAINER_NOT_COPIED), Tr(STR_TRAINER_NOT_COPIED_HELP), NULL);
+        return;
+    }
+    g_trainerChoices++;
+    ChooseTrainerCheats(titleId, shownName, false);
 }
 
 // A on Font: a .ttf from any drive copied into game:\Fonts - its bold
@@ -25849,6 +25924,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         OPTION_TITLE_UPDATES,
         OPTION_TRAINER,
         OPTION_GET_TRAINER,
+        OPTION_TRAINER_FROM_DRIVE,
         OPTION_HIDE,
         OPTION_MANAGE,
         OPTION_COUNT
@@ -25916,6 +25992,13 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         labels[count] = Tr(hasTrainer ? STR_TRAINER_OTHER : STR_TRAINER_GET);
         options[count++] = OPTION_GET_TRAINER;
     }
+    // A trainer of your own from a USB stick or the hard drive, for a game
+    // the pack has none for too.
+    if (addOns && titleId != 0 && fits)
+    {
+        labels[count] = Tr(STR_TRAINER_FROM_DRIVE);
+        options[count++] = OPTION_TRAINER_FROM_DRIVE;
+    }
     // Out of the library's lists, or back into them (issue #73) - low down,
     // away from the rows pressed most.
     labels[count] = Tr(hidden ? STR_UNHIDE_GAME : STR_HIDE_GAME);
@@ -25955,7 +26038,8 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         case OPTION_DLC:               icons[i] = UI_ICON_DLC; break;
         case OPTION_TITLE_UPDATES:     icons[i] = UI_ICON_UPDATE; break;
         case OPTION_TRAINER:
-        case OPTION_GET_TRAINER:       icons[i] = UI_ICON_TRAINER; break;
+        case OPTION_GET_TRAINER:
+        case OPTION_TRAINER_FROM_DRIVE: icons[i] = UI_ICON_TRAINER; break;
         case OPTION_HIDE:              icons[i] = hidden ? UI_ICON_SHOW : UI_ICON_HIDE; break;
         case OPTION_MANAGE:            icons[i] = UI_ICON_STORAGE; break;
         default:                       icons[i] = UI_ICON_NONE; break;
@@ -25971,6 +26055,8 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         ChooseTrainerCheats(titleId, shown);
     else if (picked >= 0 && options[picked] == OPTION_GET_TRAINER)
         GetPackTrainer(titleId, shown);
+    else if (picked >= 0 && options[picked] == OPTION_TRAINER_FROM_DRIVE)
+        PickTrainerFromDrive(titleId, shown);
     else if (picked >= 0 && options[picked] == OPTION_DLC)
         ManageDlc(titleId, name, "", auth);
     else if (picked >= 0 && options[picked] == OPTION_TITLE_UPDATES)
@@ -26061,6 +26147,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     case OPTION_CHANGE_BACKGROUND:
     case OPTION_CHANGE_LOGO:
     case OPTION_GET_TRAINER:
+    case OPTION_TRAINER_FROM_DRIVE:
     case OPTION_DLC:
     case OPTION_TITLE_UPDATES:
         break; // done above, over the held page

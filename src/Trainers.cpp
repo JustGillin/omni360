@@ -333,8 +333,46 @@ static void LogInfo(const TrainerInfo &info, const char *how)
         dprintf("[trainer]   %d) %s%s\n", i, info.cheats[i], info.defaults[i] ? " (on)" : "");
 }
 
+// Which of a game's trainer files it starts with: trainer.txt in its
+// folder, holding the chosen file's name. Only a plain .xex name counts -
+// no path, nothing reaching out of the folder - and the file must be there.
+static void TrainerChoicePath(unsigned long titleId, char *out, size_t outSize)
+{
+    _snprintf(out, outSize, "%s\\%08lX\\trainer.txt", TRAINER_FOLDER, titleId);
+    out[outSize - 1] = '\0';
+}
+
+static bool ReadTrainerChoice(unsigned long titleId, char *name, size_t nameSize)
+{
+    char path[128];
+    TrainerChoicePath(titleId, path, sizeof(path));
+    FILE *file = NULL;
+    if (fopen_s(&file, path, "r") != 0 || file == NULL)
+        return false;
+    const bool read = fgets(name, (int)nameSize, file) != NULL;
+    fclose(file);
+    if (!read)
+        return false;
+    name[strcspn(name, "\r\n")] = '\0';
+    const size_t len = strlen(name);
+    if (len < 5 || _stricmp(name + len - 4, ".xex") != 0 || strchr(name, '\\') != NULL || strchr(name, '/') != NULL ||
+        strchr(name, ':') != NULL)
+        return false;
+    char full[300];
+    _snprintf(full, sizeof(full), "%s\\%08lX\\%s", TRAINER_FOLDER, titleId, name);
+    full[sizeof(full) - 1] = '\0';
+    return GetFileAttributesA(full) != INVALID_FILE_ATTRIBUTES;
+}
+
 bool FindTrainer(unsigned long titleId, char *path, size_t pathSize)
 {
+    char chosen[96];
+    if (ReadTrainerChoice(titleId, chosen, sizeof(chosen)))
+    {
+        _snprintf(path, pathSize, "%s\\%08lX\\%s", TRAINER_FOLDER, titleId, chosen);
+        path[pathSize - 1] = '\0';
+        return true;
+    }
     char pattern[128];
     _snprintf(pattern, sizeof(pattern), "%s\\%08lX\\*.xex", TRAINER_FOLDER, titleId);
     pattern[sizeof(pattern) - 1] = '\0';
@@ -342,10 +380,18 @@ bool FindTrainer(unsigned long titleId, char *path, size_t pathSize)
     HANDLE find = FindFirstFileA(pattern, &found);
     if (find == INVALID_HANDLE_VALUE)
         return false;
+    bool ok = false;
+    do
+    {
+        if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || strlen(found.cFileName) < 5)
+            continue;
+        _snprintf(path, pathSize, "%s\\%08lX\\%s", TRAINER_FOLDER, titleId, found.cFileName);
+        path[pathSize - 1] = '\0';
+        ok = true;
+        break;
+    } while (FindNextFileA(find, &found));
     FindClose(find);
-    _snprintf(path, pathSize, "%s\\%08lX\\%s", TRAINER_FOLDER, titleId, found.cFileName);
-    path[pathSize - 1] = '\0';
-    return true;
+    return ok;
 }
 
 bool ReadTrainerInfo(const char *path, TrainerInfo *out)
@@ -412,6 +458,133 @@ bool SaveTrainerCheats(unsigned long titleId, unsigned long bits)
         return false;
     const bool ok = fprintf(file, "%lx\n", bits) > 0;
     return fclose(file) == 0 && ok;
+}
+
+int TrainerFilesFor(unsigned long titleId, char names[][96], int max)
+{
+    char pattern[128];
+    _snprintf(pattern, sizeof(pattern), "%s\\%08lX\\*.xex", TRAINER_FOLDER, titleId);
+    pattern[sizeof(pattern) - 1] = '\0';
+    int count = 0;
+    WIN32_FIND_DATAA found;
+    HANDLE find = FindFirstFileA(pattern, &found);
+    if (find == INVALID_HANDLE_VALUE)
+        return 0;
+    do
+    {
+        if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+            continue;
+        const size_t len = strlen(found.cFileName);
+        if (count < max && len >= 5 && len < 96)
+            CopyText(names[count++], 96, found.cFileName);
+    } while (FindNextFileA(find, &found));
+    FindClose(find);
+    // Sorted, unlike the folder's own order: a list to pick from reads the
+    // same every time.
+    for (int i = 1; i < count; ++i)
+        for (int j = i; j > 0 && strcmp(names[j - 1], names[j]) > 0; --j)
+        {
+            char swap[96];
+            CopyText(swap, sizeof(swap), names[j]);
+            CopyText(names[j], 96, names[j - 1]);
+            CopyText(names[j - 1], 96, swap);
+        }
+    return count;
+}
+
+static bool WriteTrainerChoice(unsigned long titleId, const char *name)
+{
+    char path[128];
+    TrainerChoicePath(titleId, path, sizeof(path));
+    FILE *file = NULL;
+    if (fopen_s(&file, path, "w") != 0 || file == NULL)
+        return false;
+    const bool ok = fprintf(file, "%s\n", name) > 0;
+    return fclose(file) == 0 && ok;
+}
+
+bool SaveTrainerChoice(unsigned long titleId, const char *name)
+{
+    char currentPath[300] = "";
+    FindTrainer(titleId, currentPath, sizeof(currentPath));
+    const char *slash = strrchr(currentPath, '\\');
+    const char *current = slash != NULL ? slash + 1 : currentPath;
+    const bool changed = _stricmp(current, name) != 0;
+
+    char saved[96];
+    const bool alreadySaved = ReadTrainerChoice(titleId, saved, sizeof(saved)) && _stricmp(saved, name) == 0;
+    if (!alreadySaved && !WriteTrainerChoice(titleId, name))
+        return false;
+    if (changed)
+    {
+        // The other trainer's cheats meant nothing to this one.
+        char cheats[128];
+        CheatsPath(titleId, cheats, sizeof(cheats));
+        DeleteFileA(cheats);
+    }
+    return true;
+}
+
+bool AddTrainerFromDrive(unsigned long titleId, const char *from, char *name, size_t nameSize)
+{
+    char fileName[96];
+    CopyText(fileName, sizeof(fileName), FileNameOf(from));
+    const size_t len = strlen(fileName);
+    if (len < 5 || len >= sizeof(fileName) || _stricmp(fileName + len - 4, ".xex") != 0 ||
+        strchr(fileName, ':') != NULL)
+        return false;
+
+    // Only a trainer goes in, not any renamed file: a trainer is an XEX, as
+    // the pack's are.
+    FILE *in = NULL;
+    unsigned char header[4] = { 0 };
+    if (fopen_s(&in, from, "rb") != 0 || in == NULL)
+        return false;
+    const size_t got = fread(header, 1, sizeof(header), in);
+    fclose(in);
+    if (got != sizeof(header) || memcmp(header, "XEX2", 4) != 0)
+        return false;
+
+    char currentPath[300] = "";
+    const bool had = FindTrainer(titleId, currentPath, sizeof(currentPath));
+    const char *current = had ? FileNameOf(currentPath) : "";
+
+    char folder[96];
+    _snprintf(folder, sizeof(folder), "%s\\%08lX", TRAINER_FOLDER, titleId);
+    folder[sizeof(folder) - 1] = '\0';
+    CreateDirectoryA("Hdd1:\\Omni360", NULL);
+    CreateDirectoryA(TRAINER_FOLDER, NULL);
+    CreateDirectoryA(folder, NULL);
+    char to[300];
+    _snprintf(to, sizeof(to), "%s\\%s", folder, fileName);
+    to[sizeof(to) - 1] = '\0';
+    // Picked straight from the game's own folder: already where it belongs.
+    if (_stricmp(from, to) != 0 && !CopyFileA(from, to, FALSE))
+    {
+        dprintf("[trainer] couldn't copy %s to %s\n", from, to);
+        return false;
+    }
+
+    // What was read of an older file says nothing of this one: kept info is
+    // matched by file name and size, so a replaced trainer of the same size
+    // would otherwise keep the old cheats list.
+    char info[320];
+    _snprintf(info, sizeof(info), "%s\\info.json", folder);
+    info[sizeof(info) - 1] = '\0';
+    DeleteFileA(info);
+
+    if (!WriteTrainerChoice(titleId, fileName))
+        return false;
+    if (_stricmp(current, fileName) != 0)
+    {
+        // The other trainer's cheats meant nothing to this one.
+        char cheats[128];
+        CheatsPath(titleId, cheats, sizeof(cheats));
+        DeleteFileA(cheats);
+    }
+    CopyText(name, nameSize, fileName);
+    dprintf("[trainer] copied %s for %08lX\n", fileName, titleId);
+    return true;
 }
 
 // Title IDs shared by two games, and a piece of the name of the one the

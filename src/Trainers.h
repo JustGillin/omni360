@@ -34,6 +34,23 @@ struct TrainerInfo
 // The trainer for this game, if there's one: its .xex. False without.
 bool FindTrainer(unsigned long titleId, char *path, size_t pathSize);
 
+// This game's trainer files by name, sorted - a custom one dropped into
+// its folder beside the pack's, or several the user keeps side by side.
+// At most max of them. The count back.
+#define MAX_TRAINER_FILES 16
+int TrainerFilesFor(unsigned long titleId, char names[][96], int max);
+
+// Remember which of those this game starts with (trainer.txt beside
+// them). The cheats chosen for another trainer meant nothing to this
+// one, so they go when the choice changes. False when it couldn't save.
+bool SaveTrainerChoice(unsigned long titleId, const char *name);
+
+// Copies a trainer .xex from a drive into this game's trainer folder, beside
+// any already there, and makes it the one the game starts with - what Trainer
+// from a drive in a game's Options does. False when it isn't an XEX or
+// couldn't be copied; name gets its file name.
+bool AddTrainerFromDrive(unsigned long titleId, const char *from, char *name, size_t nameSize);
+
 // What the trainer at path says about itself. It has to be loaded to say, so
 // this loads it, reads it and unloads it again - a second or so. False if it
 // couldn't be read; the log says why.
