@@ -8,6 +8,7 @@ DESCRIPTION : Watches the disc drive and installs discs as Games on Demand, on
 #include "DiscWorker.h"
 #include "Strings.h" // Tr() - every string the UI shows
 #include "DiscSource.h"
+#include "ImageSource.h"
 #include "GodConvert.h"
 #include "ReadAhead.h"
 #include "ArchiveOrgDLC.h" // DriveFreeSpace
@@ -89,7 +90,9 @@ void SpinDiscForCopy()
 
 void QuietDiscAfterCopy()
 {
-    if (PendingDiscJobCount() > 0)
+    DiscInfo info;
+    GetDiscInfo(&info);
+    if (info.installing)
         return;
     ResetSpindleSpeed("after a file copy", false);
 }
@@ -121,6 +124,9 @@ struct DiscJob
     // The games folder picked for it (Ask each time, issue #50); empty for
     // the games path.
     char gamesPath[256];
+    // An ISO's own path, when that's what's being installed; empty for the
+    // disc in the drive.
+    char imagePath[512];
 };
 
 static CRITICAL_SECTION g_lock;
@@ -136,7 +142,6 @@ static DiscInfo g_disc;
 // worker holds a pointer to the one it's running.
 static DiscJob g_jobs[MAX_DISC_JOBS];
 static int g_nextJobId = DISC_JOB_ID_BASE;
-static int g_pendingInstall = -1; // index of a job waiting to start, or -1
 
 // ---------------------------------------------------------------------------
 // The install marker
@@ -281,6 +286,56 @@ static void SetDiscState(DiscState state)
     g_disc.state = state;
 }
 
+// What GodInspect found, in DiscInfo's terms - all but its state.
+static void FillDiscInfo(GodResult result, const GodImageInfo &info, DiscInfo &disc)
+{
+    if (result == GOD_OK)
+    {
+        disc.titleId = info.title.titleId;
+        disc.mediaId = info.title.mediaId;
+        disc.discNumber = info.title.discNumber;
+        disc.discCount = info.title.discCount;
+        disc.regions = info.title.regions;
+        disc.outputSize = info.outputSize;
+        disc.contentDisc = !IsCompilationDisc(info.title.titleId) && GodIsContentDisc(info);
+        disc.contentBytes = info.contentBytes;
+        disc.contentTitleId = info.contentTitleId;
+        memcpy(disc.name, info.title.name, sizeof(disc.name));
+        disc.name[sizeof(disc.name) - 1] = '\0';
+        disc.original = (info.title.contentType == GOD_CONTENT_XBOX_ORIGINAL);
+        disc.reason[0] = '\0';
+        return;
+    }
+    disc.titleId = 0;
+    disc.contentDisc = false;
+    disc.mediaId = 0;
+    disc.name[0] = '\0';
+    _snprintf(disc.reason, sizeof(disc.reason), "%s",
+              result == GOD_NOT_A_DISC_IMAGE ? Tr(STR_NOT_A_360_GAME_DISC) : GodResultText(result));
+    disc.reason[sizeof(disc.reason) - 1] = '\0';
+}
+
+void InspectImage(const char *path, DiscInfo *out)
+{
+    memset(out, 0, sizeof(*out));
+    ImageSource image;
+    GodImageInfo info;
+    memset(&info, 0, sizeof(info));
+    GodResult result = GOD_READ_FAILED;
+    const DWORD started = GetTickCount();
+    if (image.Open(path))
+        result = GodInspect(&image, &info);
+    FillDiscInfo(result, info, *out);
+    out->state = result == GOD_OK ? DISC_READY : DISC_UNREADABLE;
+    if (result == GOD_NOT_A_DISC_IMAGE)
+    {
+        _snprintf(out->reason, sizeof(out->reason), "%s", Tr(STR_ISO_NOT_A_GAME));
+        out->reason[sizeof(out->reason) - 1] = '\0';
+    }
+    dprintf("[iso] read in %lu ms: %s, title %08lX, media %08lX, disc %u of %u\n", GetTickCount() - started,
+            GodResultText(result), out->titleId, out->mediaId, out->discNumber, out->discCount);
+}
+
 // Reads the disc now in the drive. True once there's an answer: a game disc,
 // or - on the last chance - one that can't be installed. False to try again:
 // nothing would open (no disc, or still spinning up), or the game partition
@@ -326,35 +381,14 @@ static bool ProbeDisc(bool lastChance)
     }
 
     EnterCriticalSection(&g_lock);
+    FillDiscInfo(result, info, g_disc);
     if (result == GOD_OK)
     {
-        g_disc.titleId = info.title.titleId;
-        g_disc.mediaId = info.title.mediaId;
-        g_disc.discNumber = info.title.discNumber;
-        g_disc.discCount = info.title.discCount;
-        g_disc.regions = info.title.regions;
-        g_disc.outputSize = info.outputSize;
-        g_disc.contentDisc = !IsCompilationDisc(info.title.titleId) && GodIsContentDisc(info);
-        g_disc.contentBytes = info.contentBytes;
-        g_disc.contentTitleId = info.contentTitleId;
-        memcpy(g_disc.name, info.title.name, sizeof(g_disc.name));
-        g_disc.name[sizeof(g_disc.name) - 1] = '\0';
-        g_disc.original = (info.title.contentType == GOD_CONTENT_XBOX_ORIGINAL);
-        g_disc.reason[0] = '\0';
         SetDiscState(DISC_READY);
         g_disc.changeCount++; // a different game is a change even from READY to READY
     }
     else
-    {
-        g_disc.titleId = 0;
-        g_disc.contentDisc = false;
-        g_disc.mediaId = 0;
-        g_disc.name[0] = '\0';
-        _snprintf(g_disc.reason, sizeof(g_disc.reason), "%s",
-                  result == GOD_NOT_A_DISC_IMAGE ? Tr(STR_NOT_A_360_GAME_DISC) : GodResultText(result));
-        g_disc.reason[sizeof(g_disc.reason) - 1] = '\0';
         SetDiscState(DISC_UNREADABLE);
-    }
     LeaveCriticalSection(&g_lock);
 
     if (result == GOD_OK)
@@ -371,6 +405,42 @@ static bool ProbeDisc(bool lastChance)
 // Installing
 // ---------------------------------------------------------------------------
 
+// The tray, as the worker last acted on it. An ISO's install doesn't need
+// the drive, so a disc can come and go during one: the tray is still watched,
+// from the progress callback, and what went in is read once the install ends.
+static int g_lastTray = 0;
+static bool g_trayMoved = false;
+
+// Whatever was in the drive may not be any more.
+static void ForgetDisc()
+{
+    EnterCriticalSection(&g_lock);
+    SetDiscState(DISC_NONE);
+    g_disc.titleId = 0;
+    g_disc.contentDisc = false;
+    g_disc.mediaId = 0;
+    LeaveCriticalSection(&g_lock);
+}
+
+static void WatchTrayDuringImage()
+{
+    static DWORD lastLook = 0;
+    const DWORD now = GetTickCount();
+    if (now - lastLook < TRAY_POLL_MS)
+        return;
+    lastLook = now;
+    const LONG ask = InterlockedExchange(&g_trayRequest, 0);
+    if (ask != 0)
+        SendTrayRequest(ask == 1);
+    const int tray = ReadTrayState();
+    if (tray == g_lastTray)
+        return;
+    dprintf("[disc] tray state 0x%02X -> 0x%02X, during an ISO's install\n", g_lastTray, tray);
+    g_lastTray = tray;
+    g_trayMoved = true;
+    ForgetDisc();
+}
+
 struct InstallProgress
 {
     DiscJob *job;
@@ -382,6 +452,8 @@ struct InstallProgress
 static bool InstallProgressCallback(unsigned long long done, unsigned long long total, void *context)
 {
     InstallProgress *p = (InstallProgress *)context;
+    if (p->job->imagePath[0] != '\0')
+        WatchTrayDuringImage();
 
     DWORD elapsedMs = GetTickCount() - p->startTick;
     unsigned long long bytesPerSec = (elapsedMs > 0) ? done * 1000ULL / elapsedMs : 0;
@@ -492,7 +564,8 @@ static void FinishJob(DiscJob *job, QueueOutcome outcome, const char *text, cons
     s.resultText[sizeof(s.resultText) - 1] = '\0';
     _snprintf(s.resultDetail, sizeof(s.resultDetail), "%s", detail != NULL ? detail : "");
     s.resultDetail[sizeof(s.resultDetail) - 1] = '\0';
-    g_disc.installing = false;
+    if (job->imagePath[0] == '\0')
+        g_disc.installing = false;
 
     SaveDiscStateLocked();
 }
@@ -500,12 +573,15 @@ static void FinishJob(DiscJob *job, QueueOutcome outcome, const char *text, cons
 static void RunInstall(DiscJob *job, const char *gamesPath)
 {
     DiscSource disc;
+    ImageSource image;
+    const bool isImage = job->imagePath[0] != '\0';
+    GodSource *from = isImage ? (GodSource *)&image : (GodSource *)&disc;
     GodImageInfo info;
     GodResult result = GOD_READ_FAILED;
 
-    bool opened = disc.Open(dprintf);
+    bool opened = isImage ? image.Open(job->imagePath) : disc.Open(dprintf);
     if (opened)
-        result = GodInspect(&disc, &info);
+        result = GodInspect(from, &info);
 
     if (!opened || result != GOD_OK || info.title.titleId != job->discTitleId || info.title.mediaId != job->mediaId)
     {
@@ -513,7 +589,7 @@ static void RunInstall(DiscJob *job, const char *gamesPath)
             disc.Close();
         EnterCriticalSection(&g_lock);
         FinishJob(job, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_INSTALL),
-                  Tr(STR_THE_DISC_IN_THE_DRIVE_2), true);
+                  Tr(isImage ? STR_ISO_GONE : STR_THE_DISC_IN_THE_DRIVE_2), true);
         LeaveCriticalSection(&g_lock);
         return;
     }
@@ -555,15 +631,18 @@ static void RunInstall(DiscJob *job, const char *gamesPath)
     // alone - unless Settings lowered it for a disc that won't read at that,
     // and back to normal afterwards, so a film or a game played next isn't
     // any louder for it.
-    const DWORD speed = (DWORD)g_spindleSpeed;
-    DWORD spindleResult = XamSetDvdSpindleSpeed(speed);
-    dprintf("[disc] spindle to speed %lu of %d -> 0x%08lX\n", (unsigned long)speed, DISC_SPEED_FULL,
-            (unsigned long)spindleResult);
-    Sleep(SPINDLE_SETTLE_MS);
+    if (!isImage)
+    {
+        const DWORD speed = (DWORD)g_spindleSpeed;
+        DWORD spindleResult = XamSetDvdSpindleSpeed(speed);
+        dprintf("[disc] spindle to speed %lu of %d -> 0x%08lX\n", (unsigned long)speed, DISC_SPEED_FULL,
+                (unsigned long)spindleResult);
+        Sleep(SPINDLE_SETTLE_MS);
+    }
 
     EnterCriticalSection(&g_lock);
     job->snap.bytesTotal = contentDisc ? info.contentBytes : info.usedSize;
-    _snprintf(job->snap.phase, sizeof(job->snap.phase), "%s", Tr(STR_COPYING_FROM_THE_DISC));
+    _snprintf(job->snap.phase, sizeof(job->snap.phase), "%s", Tr(isImage ? STR_COPYING_FROM_THE_ISO : STR_COPYING_FROM_THE_DISC));
     LeaveCriticalSection(&g_lock);
 
     InstallProgress progress;
@@ -596,7 +675,7 @@ static void RunInstall(DiscJob *job, const char *gamesPath)
             result = GOD_WRITE_FAILED;
         else
         {
-            ReadAheadSource ahead(&disc, 1024 * 1024, 8);
+            ReadAheadSource ahead(from, 1024 * 1024, 8);
             result = GodExtract(&ahead, info, extractDir, InstallProgressCallback, &progress, &timings, "content");
         }
         if (result == GOD_OK)
@@ -620,7 +699,7 @@ static void RunInstall(DiscJob *job, const char *gamesPath)
             result = GOD_WRITE_FAILED;
         else
         {
-            ReadAheadSource ahead(&disc, 1024 * 1024, 8);
+            ReadAheadSource ahead(from, 1024 * 1024, 8);
             result = GodExtract(&ahead, info, extractDir, InstallProgressCallback, &progress, &timings);
         }
         // A compilation disc: each Arcade game on it as a package of its own
@@ -651,8 +730,8 @@ static void RunInstall(DiscJob *job, const char *gamesPath)
         // An Original Xbox disc is read through its filesystem - only the
         // sectors its files are in - as the drive refuses its security
         // ranges; see UsedSectorsSource.
-        UsedSectorsSource used(&disc, info.rootOffset);
-        GodSource *source = &disc;
+        UsedSectorsSource used(from, info.rootOffset);
+        GodSource *source = from;
         if (info.title.contentType == GOD_CONTENT_XBOX_ORIGINAL)
         {
             const GodResult built = used.Build();
@@ -680,8 +759,10 @@ static void RunInstall(DiscJob *job, const char *gamesPath)
     // close is dropped, which left the drive howling at full speed until
     // something else opened it. It needs the same moment to settle as
     // raising it did, or the close can overtake it.
-    ResetSpindleSpeed("after the install", true);
+    if (!isImage)
+        ResetSpindleSpeed("after the install", true);
     disc.Close();
+    image.Close();
 
     DWORD seconds = (GetTickCount() - progress.startTick) / 1000;
     dprintf("[disc] install %s after %lu:%02lu: %s\n", GodResultText(result),
@@ -693,7 +774,7 @@ static void RunInstall(DiscJob *job, const char *gamesPath)
     LeaveCriticalSection(&g_lock);
 
     if (seconds > 0)
-        dprintf("[disc] %I64u of %I64u MB at %.2f MB/s - waiting for the disc %.0fs, hashing %.0fs, writing %.0fs\n",
+        dprintf("[disc] %I64u of %I64u MB at %.2f MB/s - waiting for the source %.0fs, hashing %.0fs, writing %.0fs\n",
                 copied / (1024 * 1024), info.usedSize / (1024 * 1024),
                 (double)copied / (1024.0 * 1024.0) / (double)seconds,
                 timings.readMs / 1000.0, timings.hashMs / 1000.0, timings.writeMs / 1000.0);
@@ -727,7 +808,9 @@ static void RunInstall(DiscJob *job, const char *gamesPath)
             TrFormat(detail, sizeof(detail),
                      compilationPackages == 1 ? STR_ARCADE_GAMES_SEPARATE_ONE : STR_ARCADE_GAMES_SEPARATE, n1);
         else if (info.title.discCount > 1 && info.title.discNumber < info.title.discCount)
-            TrFormat(detail, sizeof(detail), STR_PUT_IN_NEXT_DISC, n1, n2, n3);
+            TrFormat(detail, sizeof(detail), isImage ? STR_INSTALL_NEXT_ISO : STR_PUT_IN_NEXT_DISC, n1, n2, n3);
+        else if (isImage)
+            _snprintf(detail, sizeof(detail), "%s", Tr(STR_ISO_NOT_NEEDED));
         else
             TrFormat(detail, sizeof(detail), asFolder ? STR_DISC_NOT_NEEDED_FOLDER : STR_DISC_NOT_NEEDED);
     }
@@ -741,8 +824,8 @@ static void RunInstall(DiscJob *job, const char *gamesPath)
         break;
 
     case GOD_READ_FAILED:
-        FinishJob(job, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_READ_THE_DISC),
-                  Tr(STR_IT_MAY_BE_DIRTY_OR), true);
+        FinishJob(job, QUEUE_OUTCOME_FAILED, Tr(isImage ? STR_COULDNT_READ_THE_ISO : STR_COULDNT_READ_THE_DISC),
+                  Tr(isImage ? STR_ISO_GONE : STR_IT_MAY_BE_DIRTY_OR), true);
         break;
 
     case GOD_WRITE_FAILED:
@@ -760,7 +843,7 @@ static void RunInstall(DiscJob *job, const char *gamesPath)
     // failed stays in to try again. Last, once the job is settled: opened
     // before it, the tray came out but the job sat at 100% and never
     // finished (2026-11-14).
-    if (result == GOD_OK && g_ejectAfterInstall != 0)
+    if (result == GOD_OK && !isImage && g_ejectAfterInstall != 0)
         OpenTray();
 }
 
@@ -770,8 +853,8 @@ static void RunInstall(DiscJob *job, const char *gamesPath)
 
 static DWORD WINAPI DiscEntry(LPVOID)
 {
-    int lastTray = ReadTrayState();
-    dprintf("[disc] tray state 0x%02X at start\n", lastTray);
+    g_lastTray = ReadTrayState();
+    dprintf("[disc] tray state 0x%02X at start\n", g_lastTray);
 
     // Read whatever is in the drive at launch, as if it had just gone in.
     DWORD changedAt = GetTickCount() - SETTLE_MS;
@@ -792,12 +875,13 @@ static DWORD WINAPI DiscEntry(LPVOID)
             LeaveCriticalSection(&g_lock);
             break;
         }
-        if (g_pendingInstall >= 0)
-        {
-            install = &g_jobs[g_pendingInstall];
-            g_pendingInstall = -1;
+        // The one that's waited longest: ids go up.
+        for (int i = 0; i < MAX_DISC_JOBS; ++i)
+            if (g_jobs[i].used && g_jobs[i].snap.state == QUEUE_WAITING &&
+                (install == NULL || g_jobs[i].snap.id < install->snap.id))
+                install = &g_jobs[i];
+        if (install != NULL)
             install->snap.state = QUEUE_ACTIVE;
-        }
         memcpy(gamesPath, g_gamesPath, sizeof(gamesPath));
         if (install != NULL && install->gamesPath[0] != '\0')
         {
@@ -813,6 +897,7 @@ static DWORD WINAPI DiscEntry(LPVOID)
 
         if (install != NULL)
         {
+            const bool fromImage = install->imagePath[0] != '\0';
             if (install->cancel)
             {
                 EnterCriticalSection(&g_lock);
@@ -825,23 +910,25 @@ static DWORD WINAPI DiscEntry(LPVOID)
             }
 
             // The tray may have moved during a long install; look again.
-            lastTray = ReadTrayState();
+            if (!fromImage)
+                g_lastTray = ReadTrayState();
+            else if (g_trayMoved)
+            {
+                changedAt = GetTickCount();
+                probing = true;
+                attempted = false;
+            }
+            g_trayMoved = false;
+            SetEvent(g_wake); // another may be waiting
             continue;
         }
 
         int tray = ReadTrayState();
-        if (tray != lastTray)
+        if (tray != g_lastTray)
         {
-            dprintf("[disc] tray state 0x%02X -> 0x%02X\n", lastTray, tray);
-            lastTray = tray;
-
-            // Whatever was in the drive may not be any more.
-            EnterCriticalSection(&g_lock);
-            SetDiscState(DISC_NONE);
-            g_disc.titleId = 0;
-            g_disc.contentDisc = false;
-            g_disc.mediaId = 0;
-            LeaveCriticalSection(&g_lock);
+            dprintf("[disc] tray state 0x%02X -> 0x%02X\n", g_lastTray, tray);
+            g_lastTray = tray;
+            ForgetDisc();
 
             changedAt = GetTickCount();
             probing = true;
@@ -1098,6 +1185,63 @@ void RestoreDiscRecords()
     free(text);
 }
 
+// Under the lock. A new job in its slot, for the disc or ISO info describes;
+// imagePath is the ISO's, NULL for the disc.
+static void FillJob(DiscJob &job, const DiscInfo &info, const char *name, const char *gamesPath,
+                    const char *imagePath)
+{
+    memset(&job, 0, sizeof(job));
+    job.used = true;
+    job.snap.id = g_nextJobId++;
+    job.snap.kind = QUEUE_JOB_DISC_INSTALL;
+    job.snap.state = QUEUE_WAITING;
+    job.snap.outcome = QUEUE_OUTCOME_NONE;
+    job.discTitleId = info.titleId;
+    job.mediaId = info.mediaId;
+    job.snap.titleId = info.contentDisc && info.contentTitleId != 0 ? info.contentTitleId : info.titleId;
+    job.snap.fraction = -1.0f;
+    // One short of each size: the memset above ended them.
+    _snprintf(job.snap.gameName, sizeof(job.snap.gameName) - 1, "%s", name != NULL ? name : "");
+    if (info.discCount > 1)
+    {
+        char n1[16], n2[16];
+        _snprintf(n1, sizeof(n1), "%u", info.discNumber);
+        n1[sizeof(n1) - 1] = '\0';
+        _snprintf(n2, sizeof(n2), "%u", info.discCount);
+        n2[sizeof(n2) - 1] = '\0';
+        TrFormat(job.snap.title, sizeof(job.snap.title), STR_INSTALLING_DISC_OF, n1, n2);
+    }
+    else
+        TrFormat(job.snap.title, sizeof(job.snap.title),
+                 imagePath != NULL ? STR_INSTALLING_FROM_AN_ISO : STR_INSTALLING_FROM_THE_DISC);
+    job.snap.title[sizeof(job.snap.title) - 1] = '\0';
+    _snprintf(job.gamesPath, sizeof(job.gamesPath) - 1, "%s", gamesPath != NULL ? gamesPath : "");
+    _snprintf(job.imagePath, sizeof(job.imagePath) - 1, "%s", imagePath != NULL ? imagePath : "");
+}
+
+ImageInstallResult QueueImageInstall(const char *path, const DiscInfo &info, const char *name, const char *gamesPath)
+{
+    if (!g_running)
+        return IMAGE_INSTALL_UNAVAILABLE;
+    ImageInstallResult result = IMAGE_INSTALL_QUEUED;
+    EnterCriticalSection(&g_lock);
+    for (int i = 0; i < MAX_DISC_JOBS; ++i)
+        if (g_jobs[i].used && g_jobs[i].snap.state != QUEUE_FINISHED && _stricmp(g_jobs[i].imagePath, path) == 0)
+            result = IMAGE_INSTALL_ALREADY;
+    if (result == IMAGE_INSTALL_QUEUED)
+    {
+        const int slot = FreeJobSlot();
+        if (slot < 0)
+            result = IMAGE_INSTALL_FULL;
+        else
+            FillJob(g_jobs[slot], info, name, gamesPath, path);
+    }
+    LeaveCriticalSection(&g_lock);
+    if (result == IMAGE_INSTALL_QUEUED)
+        SetEvent(g_wake);
+    return result;
+}
+
 DiscInstallResult QueueDiscInstall(unsigned long titleId, unsigned long mediaId, const char *name,
                                    const char *gamesPath)
 {
@@ -1118,36 +1262,7 @@ DiscInstallResult QueueDiscInstall(unsigned long titleId, unsigned long mediaId,
 
     if (result == DISC_INSTALL_QUEUED)
     {
-        DiscJob &job = g_jobs[slot];
-        memset(&job, 0, sizeof(job));
-        job.used = true;
-        job.snap.id = g_nextJobId++;
-        job.snap.kind = QUEUE_JOB_DISC_INSTALL;
-        job.snap.state = QUEUE_WAITING;
-        job.snap.outcome = QUEUE_OUTCOME_NONE;
-        job.discTitleId = titleId;
-        job.snap.titleId = g_disc.contentDisc && g_disc.contentTitleId != 0 ? g_disc.contentTitleId : titleId;
-        job.snap.fraction = -1.0f;
-        _snprintf(job.snap.gameName, sizeof(job.snap.gameName), "%s", name != NULL ? name : "");
-        job.snap.gameName[sizeof(job.snap.gameName) - 1] = '\0';
-
-        if (g_disc.discCount > 1)
-        {
-            char n1[16], n2[16];
-            _snprintf(n1, sizeof(n1), "%u", (unsigned)g_disc.discNumber);
-            n1[sizeof(n1) - 1] = '\0';
-            _snprintf(n2, sizeof(n2), "%u", (unsigned)g_disc.discCount);
-            n2[sizeof(n2) - 1] = '\0';
-            TrFormat(job.snap.title, sizeof(job.snap.title), STR_INSTALLING_DISC_OF, n1, n2);
-        }
-        else
-            TrFormat(job.snap.title, sizeof(job.snap.title), STR_INSTALLING_FROM_THE_DISC);
-        job.snap.title[sizeof(job.snap.title) - 1] = '\0';
-
-        job.mediaId = mediaId;
-        _snprintf(job.gamesPath, sizeof(job.gamesPath), "%s", gamesPath != NULL ? gamesPath : "");
-        job.gamesPath[sizeof(job.gamesPath) - 1] = '\0';
-        g_pendingInstall = slot;
+        FillJob(g_jobs[slot], g_disc, name, gamesPath, NULL);
         g_disc.installing = true;
     }
 
@@ -1166,7 +1281,7 @@ int SnapshotDiscJobs(QueueJobSnapshot *out, int maxJobs)
     int n = 0;
     EnterCriticalSection(&g_lock);
 
-    // Not finished first (there is at most one), then finished, newest
+    // Not finished first, then finished, newest
     // first - by id, since slots aren't in any order.
     for (int i = 0; i < MAX_DISC_JOBS && n < maxJobs; ++i)
     {

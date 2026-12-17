@@ -7,6 +7,7 @@ DESCRIPTION : The file manager's copies, moves and deletes - see FileJobs.h.
 #include "FileJobs.h"
 #include "DiscWorker.h"   // SpinDiscForCopy, for copies off the disc
 #include "FolderBrowse.h" // IsDiscPath
+#include "UsbVolumes.h"   // an exFAT USB drive, read by Omni360 itself
 #include "HttpPlain.h"    // HttpGetToFilePlain, for title updates from XboxUnity
 #include "TitleUpdates.h" // TurnOnTitleUpdateAt
 #include "inc\bearssl_hash.h"
@@ -103,6 +104,8 @@ static void LogPath(const char *what, const char *path)
 
 static DWORD Attributes(const char *path)
 {
+    if (IsUsbVolumePath(path))
+        return UsbVolumeAttributes(path);
     char probe[FILE_PATH_SIZE + 2];
     const size_t length = strlen(path);
     _snprintf(probe, sizeof(probe), (length > 0 && path[length - 1] == ':') ? "%s\\" : "%s", path);
@@ -125,45 +128,171 @@ static bool Join(const char *folder, const char *name, char *out)
     return n > 0 && n < FILE_PATH_SIZE;
 }
 
-// What a tree holds: its bytes and how many files and folders.
-static void Measure(const char *path, unsigned long long *bytes, unsigned long long *items)
+// A folder's entries, one at a time, from the kernel or - on a drive the
+// console won't mount - from UsbVolumes. "." and ".." are left out.
+struct Walk
 {
-    if (!IsFolder(path))
+    UsbDir *usb;
+    HANDLE find;
+    WIN32_FIND_DATAA found;
+    bool pending; // found holds an entry not handed out yet
+    char name[FILE_PATH_SIZE];
+    bool folder;
+    unsigned long long size;
+};
+
+static bool WalkOpen(Walk &w, const char *folder)
+{
+    memset(&w, 0, sizeof(w));
+    w.find = INVALID_HANDLE_VALUE;
+    if (IsUsbVolumePath(folder))
     {
-        WIN32_FIND_DATAA found;
-        HANDLE h = FindFirstFileA(path, &found);
-        if (h != INVALID_HANDLE_VALUE)
-        {
-            *bytes += ((unsigned long long)found.nFileSizeHigh << 32) | found.nFileSizeLow;
-            FindClose(h);
-        }
-        (*items)++;
+        w.usb = UsbOpenDir(folder);
+        return w.usb != NULL;
+    }
+    char pattern[FILE_PATH_SIZE];
+    if (!Join(folder, "*", pattern))
+        return false;
+    w.find = FindFirstFileA(pattern, &w.found);
+    w.pending = w.find != INVALID_HANDLE_VALUE;
+    return w.pending;
+}
+
+static bool WalkNext(Walk &w)
+{
+    if (w.usb != NULL)
+        return UsbNextEntry(w.usb, w.name, sizeof(w.name), &w.folder, &w.size);
+    while (w.find != INVALID_HANDLE_VALUE)
+    {
+        if (!w.pending && !FindNextFileA(w.find, &w.found))
+            return false;
+        w.pending = false;
+        if (strcmp(w.found.cFileName, ".") == 0 || strcmp(w.found.cFileName, "..") == 0)
+            continue;
+        _snprintf(w.name, sizeof(w.name), "%s", w.found.cFileName);
+        w.name[sizeof(w.name) - 1] = '\0';
+        w.folder = (w.found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        w.size = w.folder ? 0 : (((unsigned long long)w.found.nFileSizeHigh << 32) | w.found.nFileSizeLow);
+        return true;
+    }
+    return false;
+}
+
+static void WalkClose(Walk &w)
+{
+    if (w.usb != NULL)
+        UsbCloseDir(w.usb);
+    if (w.find != INVALID_HANDLE_VALUE)
+        FindClose(w.find);
+    w.usb = NULL;
+    w.find = INVALID_HANDLE_VALUE;
+}
+
+// A file's size, wherever it is.
+static unsigned long long SizeOfFile(const char *path)
+{
+    unsigned long long size = 0;
+    if (IsUsbVolumePath(path))
+    {
+        UsbFile *f = UsbOpenFile(path, &size);
+        UsbCloseFile(f);
+        return f != NULL ? size : 0;
+    }
+    WIN32_FIND_DATAA found;
+    HANDLE h = FindFirstFileA(path, &found);
+    if (h == INVALID_HANDLE_VALUE)
+        return 0;
+    FindClose(h);
+    return ((unsigned long long)found.nFileSizeHigh << 32) | found.nFileSizeLow;
+}
+
+// A name as the drive in folder can hold it. FATX refuses some characters a
+// PC allows - the comma in "Game (En,Ja).iso" is one - so on the hard drive
+// they become '_', as a disc's do (GodConvert.cpp). Names stop at 42
+// characters, where an exFAT drive's can run longer: a long one is cut there,
+// keeping its extension. One that had to change is given ~2, ~3... if that's
+// taken in folder already. utf8: the name came from UsbVolumes, whose accented
+// letters are UTF-8, and each becomes one '_'.
+#define FATX_NAME_MAX 42
+static void FatxName(const char *folder, const char *original, bool utf8, char *out)
+{
+    const bool fatx = _strnicmp(folder, "Usb", 3) != 0; // a USB drive is FAT32
+    char name[FILE_PATH_SIZE];
+    size_t len = 0;
+    for (const unsigned char *p = (const unsigned char *)original; *p != '\0' && len < sizeof(name) - 1; ++p)
+    {
+        if (utf8 && (*p & 0xC0) == 0x80)
+            continue; // the rest of a letter already replaced
+        const bool refused = (utf8 && *p >= 0x80) || (fatx && strchr("\"*+,/:;<=>?|", *p) != NULL);
+        name[len++] = refused ? '_' : (char)*p;
+    }
+    name[len] = '\0';
+    if (len <= FATX_NAME_MAX && strcmp(name, original) == 0)
+    {
+        strcpy(out, name);
         return;
     }
-    (*items)++;
-    char pattern[FILE_PATH_SIZE];
-    if (!Join(path, "*", pattern))
-        return;
-    WIN32_FIND_DATAA found;
-    HANDLE h = FindFirstFileA(pattern, &found);
-    if (h == INVALID_HANDLE_VALUE)
-        return;
-    do
+    const char *dot = strrchr(name, '.');
+    size_t ext = (dot != NULL && dot != name) ? strlen(dot) : 0;
+    if (ext > 10)
+        ext = 0; // not an extension worth keeping whole
+    for (int n = 1; n < 100; ++n)
     {
-        if (strcmp(found.cFileName, ".") == 0 || strcmp(found.cFileName, "..") == 0)
-            continue;
+        char tag[8] = "";
+        if (n > 1)
+            _snprintf(tag, sizeof(tag), "~%d", n);
+        const size_t room = FATX_NAME_MAX - ext - strlen(tag);
+        const size_t keep = len - ext < room ? len - ext : room;
+        _snprintf(out, FATX_NAME_MAX + 1, "%.*s%s%s", (int)keep, name, tag, ext > 0 ? dot : "");
+        out[FATX_NAME_MAX] = '\0';
+        char probe[FILE_PATH_SIZE];
+        if (!Join(folder, out, probe) || !Exists(probe))
+            return;
+    }
+}
+
+// The last part of a path, for a message.
+static const char *LastPart(const char *path)
+{
+    const char *slash = strrchr(path, '\\');
+    return slash != NULL ? slash + 1 : path;
+}
+
+// FATX and FAT32 both stop a file just short of 4 GB. exFAT doesn't.
+#define LARGEST_FILE 0xFFFFFFFFULL
+
+// What a tree holds: its bytes and how many files and folders. tooBig, if
+// wanted (FILE_PATH_SIZE), gets the name of a file no drive here can hold.
+static void Measure(const char *path, unsigned long long *bytes, unsigned long long *items, char *tooBig = NULL)
+{
+    (*items)++;
+    if (!IsFolder(path))
+    {
+        const unsigned long long size = SizeOfFile(path);
+        *bytes += size;
+        if (tooBig != NULL && size > LARGEST_FILE)
+            _snprintf(tooBig, FILE_PATH_SIZE - 1, "%s", LastPart(path));
+        return;
+    }
+    Walk w;
+    if (!WalkOpen(w, path))
+        return;
+    while (WalkNext(w))
+    {
         char child[FILE_PATH_SIZE];
-        if (!Join(path, found.cFileName, child))
+        if (!Join(path, w.name, child))
             continue;
-        if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-            Measure(child, bytes, items);
+        if (w.folder)
+            Measure(child, bytes, items, tooBig);
         else
         {
-            *bytes += ((unsigned long long)found.nFileSizeHigh << 32) | found.nFileSizeLow;
+            *bytes += w.size;
             (*items)++;
+            if (tooBig != NULL && w.size > LARGEST_FILE)
+                _snprintf(tooBig, FILE_PATH_SIZE - 1, "%s", w.name);
         }
-    } while (FindNextFileA(h, &found));
-    FindClose(h);
+    }
+    WalkClose(w);
 }
 
 // Progress, under the lock, at most a few times a second.
@@ -258,33 +387,35 @@ static StepResult CopyTree(FileJob &job, const char *source, const char *dest, u
             _snprintf(failedName, FILE_PATH_SIZE, "%s", dest);
             return STEP_WRITE_FAILED;
         }
-        char pattern[FILE_PATH_SIZE];
-        if (!Join(source, "*", pattern))
-            return STEP_READ_FAILED;
-        WIN32_FIND_DATAA found;
-        HANDLE h = FindFirstFileA(pattern, &found);
-        if (h == INVALID_HANDLE_VALUE)
+        Walk w;
+        if (!WalkOpen(w, source))
             return STEP_OK; // an empty folder
         StepResult result = STEP_OK;
-        do
+        while (result == STEP_OK && WalkNext(w))
         {
-            if (strcmp(found.cFileName, ".") == 0 || strcmp(found.cFileName, "..") == 0)
-                continue;
-            char from[FILE_PATH_SIZE], to[FILE_PATH_SIZE];
-            if (!Join(source, found.cFileName, from) || !Join(dest, found.cFileName, to))
+            char from[FILE_PATH_SIZE], to[FILE_PATH_SIZE], name[FATX_NAME_MAX + 1];
+            FatxName(dest, w.name, IsUsbVolumePath(source), name);
+            if (!Join(source, w.name, from) || !Join(dest, name, to))
             {
-                _snprintf(failedName, FILE_PATH_SIZE, "%s", found.cFileName);
+                _snprintf(failedName, FILE_PATH_SIZE, "%s", w.name);
                 result = STEP_WRITE_FAILED;
                 break;
             }
             result = CopyTree(job, from, to, done, failedName);
-        } while (result == STEP_OK && FindNextFileA(h, &found));
-        FindClose(h);
+        }
+        WalkClose(w);
         return result;
     }
 
-    HANDLE in = CreateFileA(source, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
-    if (in == INVALID_HANDLE_VALUE)
+    // From a drive the console won't mount, through UsbVolumes; from
+    // anywhere else, the kernel.
+    UsbFile *usbIn = NULL;
+    HANDLE in = INVALID_HANDLE_VALUE;
+    if (IsUsbVolumePath(source))
+        usbIn = UsbOpenFile(source, NULL);
+    else
+        in = CreateFileA(source, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+    if (in == INVALID_HANDLE_VALUE && usbIn == NULL)
     {
         _snprintf(failedName, FILE_PATH_SIZE, "%s", source);
         return STEP_READ_FAILED;
@@ -292,7 +423,10 @@ static StepResult CopyTree(FileJob &job, const char *source, const char *dest, u
     HANDLE out = CreateFileA(dest, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
     if (out == INVALID_HANDLE_VALUE)
     {
-        CloseHandle(in);
+        if (usbIn != NULL)
+            UsbCloseFile(usbIn);
+        else
+            CloseHandle(in);
         _snprintf(failedName, FILE_PATH_SIZE, "%s", dest);
         return STEP_WRITE_FAILED;
     }
@@ -306,7 +440,9 @@ static StepResult CopyTree(FileJob &job, const char *source, const char *dest, u
             break;
         }
         DWORD got = 0;
-        if (!ReadFile(in, g_buffer, FILE_COPY_CHUNK, &got, NULL))
+        const bool read = usbIn != NULL ? UsbReadFile(usbIn, g_buffer, FILE_COPY_CHUNK, &got)
+                                        : ReadFile(in, g_buffer, FILE_COPY_CHUNK, &got, NULL) != FALSE;
+        if (!read)
         {
             _snprintf(failedName, FILE_PATH_SIZE, "%s", source);
             result = STEP_READ_FAILED;
@@ -324,7 +460,10 @@ static StepResult CopyTree(FileJob &job, const char *source, const char *dest, u
         *done += got;
         Report(job, *done);
     }
-    CloseHandle(in);
+    if (usbIn != NULL)
+        UsbCloseFile(usbIn);
+    else
+        CloseHandle(in);
     CloseHandle(out);
     return result;
 }
@@ -360,13 +499,6 @@ static void SetPhase(FileJob &job, StringId phase, unsigned long long total)
     Unlock();
 }
 
-// The last part of a path, for a message.
-static const char *LastPart(const char *path)
-{
-    const char *slash = strrchr(path, '\\');
-    return slash != NULL ? slash + 1 : path;
-}
-
 static void RunDelete(FileJob &job)
 {
     LogPath("deleting", job.source);
@@ -388,8 +520,9 @@ static void RunCopyOrMove(FileJob &job)
 {
     const bool move = (job.kind == FILE_JOB_MOVE);
     const StringId failed = move ? STR_FILES_COULDNT_MOVE : STR_FILES_COULDNT_COPY;
-    char dest[FILE_PATH_SIZE];
-    if (!Join(job.destFolder, job.name, dest))
+    char dest[FILE_PATH_SIZE], name[FATX_NAME_MAX + 1];
+    FatxName(job.destFolder, job.name, IsUsbVolumePath(job.source), name);
+    if (!Join(job.destFolder, name, dest))
     {
         Finish(job, QUEUE_OUTCOME_FAILED, failed, Tr(STR_FILES_PATH_TOO_LONG));
         return;
@@ -423,7 +556,15 @@ static void RunCopyOrMove(FileJob &job)
 
     unsigned long long bytes = 0, items = 0;
     SetPhase(job, STR_FILES_COUNTING, 0);
-    Measure(job.source, &bytes, &items);
+    char tooBig[FILE_PATH_SIZE] = "";
+    Measure(job.source, &bytes, &items, tooBig);
+    if (tooBig[0] != '\0')
+    {
+        char detail[FILE_PATH_SIZE + 128];
+        TrFormat(detail, sizeof(detail), STR_FILES_OVER_4GB, tooBig);
+        Finish(job, QUEUE_OUTCOME_FAILED, failed, detail);
+        return;
+    }
 
     char root[8];
     const char *colon = strchr(job.destFolder, ':');

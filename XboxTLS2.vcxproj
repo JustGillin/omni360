@@ -406,6 +406,7 @@
     <ClInclude Include="src\PngDecode.h" />
     <ClInclude Include="src\GodConvert.h" />
     <ClInclude Include="src\DiscSource.h" />
+    <ClInclude Include="src\ImageSource.h" />
     <ClInclude Include="src\ReadAhead.h" />
     <ClInclude Include="src\DiscWorker.h" />
     <ClInclude Include="zlib\crc32.h" />
@@ -482,6 +483,10 @@
     <ClInclude Include="src\ThemeShare.h" />
     <ClInclude Include="src\ServiceCheck.h" />
     <ClInclude Include="src\XboxCompat.h" />
+    <ClInclude Include="src\UsbVolumes.h" />
+    <ClInclude Include="fatfs\ff.h" />
+    <ClInclude Include="fatfs\ffconf.h" />
+    <ClInclude Include="fatfs\diskio.h" />
     <ClInclude Include="src\XefuChoices.h" />
     <ClInclude Include="src\ZipExtract.h" />
     <ClInclude Include="src\TrustAnchors.h" />
@@ -543,6 +548,7 @@
     <ClCompile Include="src\PngDecode.cpp" />
     <ClCompile Include="src\GodConvert.cpp" />
     <ClCompile Include="src\DiscSource.cpp" />
+    <ClCompile Include="src\ImageSource.cpp" />
     <ClCompile Include="src\ReadAhead.cpp" />
     <ClCompile Include="src\DiscWorker.cpp" />
     <ClCompile Include="src\GameInstaller.cpp" />
@@ -600,6 +606,9 @@
     <ClCompile Include="src\ThemeShare.cpp" />
     <ClCompile Include="src\ServiceCheck.cpp" />
     <ClCompile Include="src\XboxCompat.cpp" />
+    <ClCompile Include="src\UsbVolumes.cpp" />
+    <ClCompile Include="fatfs\ff.c" />
+    <ClCompile Include="fatfs\ffunicode.c" />
     <ClCompile Include="src\ZipExtract.cpp" />
     <ClCompile Include="src\Strings.cpp" />
     <ClCompile Include="src\UiText.cpp" />

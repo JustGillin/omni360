@@ -13,7 +13,7 @@
 // trailing separator - "Hdd1:", "Hdd1:\Games\Halo 3". "" is the top level:
 // the list of drives.
 
-#define FOLDER_ENTRY_NAME_SIZE 64 // FATX names stop at 42 characters
+#define FOLDER_ENTRY_NAME_SIZE 128 // FATX names stop at 42 characters; an exFAT drive's can be longer
 
 struct FolderEntry
 {
@@ -23,14 +23,19 @@ struct FolderEntry
 };
 
 // The drives worth browsing that are there right now: the hard drive and
-// each USB port with a FAT32 drive in it - and, with all, the Original Xbox
+// each USB port with a drive in it - FAT32, or exFAT read by Omni360
+// (UsbVolumes.h) - and, with all, the Original Xbox
 // emulator's partition (HddX:) and the disc in the drive (Dvd:), which can
 // be read but not written. The folder picker leaves those two out: neither
 // is somewhere to keep a library. Returns how many.
 int ListDrives(FolderEntry *out, int max, bool all = false);
 
-// Dvd: - the one drive nothing can be written to.
+// Dvd: - the disc, which nothing can be written to.
 bool IsDiscPath(const char *path);
+
+// The disc, or a USB drive Omni360 reads itself (UsbVolumes.h): somewhere
+// to copy from, never to.
+bool IsReadOnlyPath(const char *path);
 
 // What's in path, folders first and then (with files) files, each A to Z
 // ignoring case. Returns how many, or -1 if the folder couldn't be read.

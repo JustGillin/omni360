@@ -112,6 +112,26 @@ enum DiscInstallResult
 DiscInstallResult QueueDiscInstall(unsigned long titleId, unsigned long mediaId, const char *name,
                                    const char *gamesPath = NULL);
 
+// An ISO on a drive installs the same way, by the same worker: as if it were
+// a disc, one after another with the disc's own install. Unlike a disc's,
+// several can wait.
+//
+// What an ISO is, in a disc's terms: DISC_READY, or DISC_UNREADABLE with the
+// reason. Reads the file there and then, on the caller's thread.
+void InspectImage(const char *path, DiscInfo *out);
+
+enum ImageInstallResult
+{
+    IMAGE_INSTALL_QUEUED,
+    IMAGE_INSTALL_ALREADY,     // that file is waiting or installing already
+    IMAGE_INSTALL_FULL,        // MAX_DISC_JOBS of them are
+    IMAGE_INSTALL_UNAVAILABLE  // the worker never started
+};
+
+// info is InspectImage's; name and gamesPath as QueueDiscInstall's.
+ImageInstallResult QueueImageInstall(const char *path, const DiscInfo &info, const char *name,
+                                     const char *gamesPath = NULL);
+
 // Disc install jobs, in the download queue's terms, so the Queue page can
 // list them with the downloads. Their ids start at DISC_JOB_ID_BASE, which no
 // download id reaches.

@@ -74,6 +74,9 @@
     <Filter Include="dmc_unrar">
       <UniqueIdentifier>{6f1c2b8e-3d4a-4e5f-9a7b-1c2d3e4f5a6b}</UniqueIdentifier>
     </Filter>
+    <Filter Include="fatfs">
+      <UniqueIdentifier>{3b8e5d21-7c4f-4a9e-b2d6-8f1a0c3e5b7d}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="src\ArchiveOrgDLC.cpp">
@@ -149,6 +152,9 @@
       <Filter>Source Files\Installs</Filter>
     </ClCompile>
     <ClCompile Include="src\DiscSource.cpp">
+      <Filter>Source Files\Installs</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ImageSource.cpp">
       <Filter>Source Files\Installs</Filter>
     </ClCompile>
     <ClCompile Include="src\ReadAhead.cpp">
@@ -267,6 +273,15 @@
     </ClCompile>
     <ClCompile Include="src\XboxCompat.cpp">
       <Filter>Source Files\Network</Filter>
+    </ClCompile>
+    <ClCompile Include="src\UsbVolumes.cpp">
+      <Filter>Source Files\Support</Filter>
+    </ClCompile>
+    <ClCompile Include="fatfs\ff.c">
+      <Filter>fatfs</Filter>
+    </ClCompile>
+    <ClCompile Include="fatfs\ffunicode.c">
+      <Filter>fatfs</Filter>
     </ClCompile>
     <ClCompile Include="src\ZipExtract.cpp">
       <Filter>Source Files\Network</Filter>
@@ -1209,6 +1224,9 @@
     <ClInclude Include="src\DiscSource.h">
       <Filter>Source Files\Installs</Filter>
     </ClInclude>
+    <ClInclude Include="src\ImageSource.h">
+      <Filter>Source Files\Installs</Filter>
+    </ClInclude>
     <ClInclude Include="src\ReadAhead.h">
       <Filter>Source Files\Installs</Filter>
     </ClInclude>
@@ -1376,6 +1394,18 @@
     </ClInclude>
     <ClInclude Include="src\XboxCompat.h">
       <Filter>Source Files\Network</Filter>
+    </ClInclude>
+    <ClInclude Include="src\UsbVolumes.h">
+      <Filter>Source Files\Support</Filter>
+    </ClInclude>
+    <ClInclude Include="fatfs\ff.h">
+      <Filter>fatfs</Filter>
+    </ClInclude>
+    <ClInclude Include="fatfs\ffconf.h">
+      <Filter>fatfs</Filter>
+    </ClInclude>
+    <ClInclude Include="fatfs\diskio.h">
+      <Filter>fatfs</Filter>
     </ClInclude>
     <ClInclude Include="src\XefuChoices.h">
       <Filter>Source Files\Network</Filter>

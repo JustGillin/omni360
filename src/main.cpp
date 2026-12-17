@@ -63,6 +63,7 @@ end-to-end on real hardware against a real 27-game library.
 #include "GameMarks.h"   // favourites and renamed games
 #include "Wishlist.h"    // the Store's wishlist (issue #84)
 #include "FolderBrowse.h" // drives and folders, for the folder picker
+#include "UsbVolumes.h"   // an exFAT USB drive, read by Omni360 itself
 #include "FtpServer.h"   // the drives over FTP, while the setting is on
 #include "FileJobs.h"    // the file manager's copies, moves and deletes
 #include "TitleUpdates.h" // a game's installed title updates, on or set aside
@@ -24219,7 +24220,7 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
         FillHomeDrives(view, shell, lay, c);
     // The disc's install, if one is under way: the disc job that's running.
     view.discProgress = -1.0f;
-    if (!lay.hidden[UI_HOME_PART_DISC] && PendingDiscJobCount() > 0)
+    if (!lay.hidden[UI_HOME_PART_DISC] && shell.disc.installing)
     {
         static QueueJobSnapshot jobs[MAX_DISC_JOBS];
         const int n = SnapshotDiscJobs(jobs, MAX_DISC_JOBS);
@@ -26775,7 +26776,7 @@ static unsigned int CatalogDiscCount(unsigned long titleId)
 // The install, laid out before it starts: which disc of how many, its size
 // and format, where it goes and what's left after. A installs, B backs out.
 static bool ConfirmDiscPreview(const DiscInfo &disc, const char *name, const char *sizeText, const char *gamesPath,
-                               unsigned long long freeSpace)
+                               unsigned long long freeSpace, bool fromIso)
 {
     unsigned int count = disc.discCount;
     const unsigned int listed = disc.original ? 0 : CatalogDiscCount(disc.titleId);
@@ -26827,7 +26828,9 @@ static bool ConfirmDiscPreview(const DiscInfo &disc, const char *name, const cha
     char left[32] = "";
     FormatBytes(room > installBytes ? room - installBytes : 0, left, sizeof(left));
     char where[200];
-    TrFormat(where, sizeof(where), disc.contentDisc ? STR_DISC_PREVIEW_WHERE_ADDONS : STR_DISC_PREVIEW_WHERE, drive,
+    TrFormat(where, sizeof(where), disc.contentDisc ? STR_DISC_PREVIEW_WHERE_ADDONS
+                                   : fromIso        ? STR_ISO_PREVIEW_WHERE
+                                                    : STR_DISC_PREVIEW_WHERE, drive,
              left);
 
     char message[200];
@@ -26842,14 +26845,17 @@ static bool ConfirmDiscPreview(const DiscInfo &disc, const char *name, const cha
 
 // START on the disc's tile starts this, and so does Install from disc on the
 // game's own page - the two are the same install.
-static bool StartDiscInstall(Shell &shell, const char *gamesPath)
+//
+// An ISO picked in Files comes through here too: imagePath is its path, and
+// disc what InspectImage made of it. NULL for the disc in the drive.
+static bool StartInstall(const DiscInfo &disc, const char *discName, bool installed, const char *gamesPath,
+                         const char *imagePath)
 {
-    const DiscInfo &disc = shell.disc;
     if (disc.state != DISC_READY || disc.installing)
         return false;
 
-    if (shell.discInstalled &&
-        !ShowConfirmUI(Tr(STR_INSTALL_AGAIN_2), shell.discName,
+    if (installed &&
+        !ShowConfirmUI(Tr(STR_INSTALL_AGAIN_2), discName,
                        Tr(STR_INSTALLING_IT_AGAIN_REPLACES_THE), Tr(STR_REINSTALL)))
         return true;
 
@@ -26872,7 +26878,7 @@ static bool StartDiscInstall(Shell &shell, const char *gamesPath)
         char start[MAX_TEXT_LENGTH];
         _snprintf(start, sizeof(start), "%s", picked);
         start[sizeof(start) - 1] = '\0';
-        if (!PickGamesFolder(shell.discName, start, !disc.original && InstallAsFolderSetting(), picked,
+        if (!PickGamesFolder(discName, start, !disc.original && InstallAsFolderSetting(), picked,
                              sizeof(picked)))
             return true;
         ResyncUiInput();
@@ -26891,13 +26897,13 @@ static bool StartDiscInstall(Shell &shell, const char *gamesPath)
 
     // A name from a list or the disc is used as it is; without one, the
     // keyboard asks rather than installing it as "Title XXXXXXXX".
-    std::string name = shell.discName;
-    bool tookScreen = shell.discInstalled || compilation; // the confirms above
+    std::string name = discName;
+    bool tookScreen = installed || compilation; // the confirms above
     // An add-on disc installs no game, so it has no name to give.
     if (KnownDiscName(disc) == NULL && !disc.contentDisc)
     {
         tookScreen = true;
-        if (!AskDiscName(shell.discName, disc.discNumber, disc.discCount, name))
+        if (!AskDiscName(discName, disc.discNumber, disc.discCount, name))
             return true;
     }
 
@@ -26906,14 +26912,35 @@ static bool StartDiscInstall(Shell &shell, const char *gamesPath)
 
     // What's about to happen, before it starts - unless a reinstall or a
     // compilation's own question has just asked already.
-    if (!shell.discInstalled && !compilation)
+    if (!installed && !compilation)
     {
         tookScreen = true;
-        if (!ConfirmDiscPreview(disc, name.c_str(), sizeText, gamesPath, freeSpace))
+        if (!ConfirmDiscPreview(disc, name.c_str(), sizeText, gamesPath, freeSpace, imagePath != NULL))
             return true;
     }
 
     char detail[160];
+    if (imagePath != NULL)
+    {
+        switch (QueueImageInstall(imagePath, disc, name.c_str(), pickedOther ? picked : NULL))
+        {
+        case IMAGE_INSTALL_QUEUED:
+            _snprintf(detail, sizeof(detail), "%s" STORE_MIDDOT "%s", name.c_str(), sizeText);
+            detail[sizeof(detail) - 1] = '\0';
+            ShowShellToast(Tr(STR_ADDED_TO_THE_QUEUE), detail, UI_TOAST_SUCCESS);
+            break;
+        case IMAGE_INSTALL_ALREADY:
+            ShowShellToast(Tr(STR_ALREADY_INSTALLING), name.c_str(), UI_TOAST_INFO);
+            break;
+        case IMAGE_INSTALL_FULL:
+            ShowShellToast(Tr(STR_FILES_QUEUE_FULL), Tr(STR_FILES_TRY_AGAIN_WHEN), UI_TOAST_ERROR);
+            break;
+        default:
+            ShowShellToast(Tr(STR_COULDNT_INSTALL), Tr(STR_THE_DISC_WORKER_DIDNT_START), UI_TOAST_ERROR);
+            break;
+        }
+        return true;
+    }
     switch (QueueDiscInstall(disc.titleId, disc.mediaId, name.c_str(), pickedOther ? picked : NULL))
     {
     case DISC_INSTALL_QUEUED:
@@ -26932,6 +26959,11 @@ static bool StartDiscInstall(Shell &shell, const char *gamesPath)
         break;
     }
     return tookScreen;
+}
+
+static bool StartDiscInstall(Shell &shell, const char *gamesPath)
+{
+    return StartInstall(shell.disc, shell.discName, shell.discInstalled, gamesPath, NULL);
 }
 
 // What A, X and START do on the disc's tile. Returns true if it took over
@@ -28189,7 +28221,9 @@ static void HandleFinishedDownloads(Shell &shell, bool &haveAuth)
         if (!job.notify)
             continue;
         char message[192];
-        if (job.resultDetail[0] != '\0')
+        if (job.gameName[0] != '\0' && strstr(job.resultDetail, job.gameName) != NULL)
+            _snprintf(message, sizeof(message), "%s", job.resultDetail); // it names the file already
+        else if (job.resultDetail[0] != '\0')
             _snprintf(message, sizeof(message), "%s   -   %s", job.gameName, job.resultDetail);
         else
             _snprintf(message, sizeof(message), "%s", job.gameName);
@@ -28202,6 +28236,7 @@ static void HandleFinishedDownloads(Shell &shell, bool &haveAuth)
     while (TakeFinishedDiscJob(&job) || TakeFinishedGameJob(&job))
     {
         shell.stale = true;
+        shell.filesStale = true; // the drives have less free
         if (job.outcome == QUEUE_OUTCOME_INSTALLED)
         {
             shell.rescanLibrary = true;
@@ -28280,6 +28315,7 @@ static const char *const kWatchedDrives[] = { "Usb0:", "Usb1:", "Usb2:" };
 #define WATCHED_DRIVES (int)(sizeof(kWatchedDrives) / sizeof(kWatchedDrives[0]))
 static volatile LONG g_drivesThere = -1; // a bit a port; -1 until first looked at
 static unsigned long long g_driveFree[WATCHED_DRIVES];
+static volatile bool g_driveOurs[WATCHED_DRIVES]; // read by Omni360 itself (UsbVolumes.h), not the kernel
 
 static DWORD WINAPI DriveWatchEntry(LPVOID)
 {
@@ -28292,9 +28328,15 @@ static DWORD WINAPI DriveWatchEntry(LPVOID)
             _snprintf(root, sizeof(root), "%s\\", kWatchedDrives[i]);
             root[sizeof(root) - 1] = '\0';
             ULARGE_INTEGER freeBytes, total;
+            g_driveOurs[i] = false;
             if (GetDiskFreeSpaceExA(root, &freeBytes, &total, NULL))
             {
                 g_driveFree[i] = freeBytes.QuadPart;
+                mask |= 1 << i;
+            }
+            else if (UsbVolumeHere(i)) // exFAT: there, though the kernel won't say so
+            {
+                g_driveOurs[i] = true;
                 mask |= 1 << i;
             }
         }
@@ -28329,7 +28371,14 @@ static void PollDriveChanges(Shell &shell)
         const bool was = (known & (1 << i)) != 0, is = (now & (1 << i)) != 0;
         if (was == is)
             continue;
-        if (is)
+        if (is && g_driveOurs[i])
+        {
+            const char *format = UsbVolumeFormat(i);
+            char message[96];
+            TrFormat(message, sizeof(message), STR_USB_DRIVE_READ_ONLY, kWatchedDrives[i], format != NULL ? format : "");
+            ShowShellToast(Tr(STR_USB_DRIVE_CONNECTED), message, UI_TOAST_INFO);
+        }
+        else if (is)
         {
             char freeText[32], message[96];
             FormatBytes(g_driveFree[i], freeText, sizeof(freeText));
@@ -28825,6 +28874,13 @@ static bool FilesEntryStarts(const FolderEntry &e)
     return !e.folder && len > 4 && (_stricmp(e.name + len - 4, ".xex") == 0 || _stricmp(e.name + len - 4, ".xbe") == 0);
 }
 
+// A disc image, which A installs.
+static bool FilesEntryIsIso(const FolderEntry &e)
+{
+    const size_t len = strlen(e.name);
+    return !e.folder && len > 4 && _stricmp(e.name + len - 4, ".iso") == 0;
+}
+
 // The library, for naming title folders - set where the page is drawn and
 // driven, which is where main's library is to hand.
 static const Library *g_filesLibrary = NULL;
@@ -28978,6 +29034,14 @@ static void ListFilesPane(Shell &shell, int pane)
             {
                 _snprintf(L.sizeText[i], sizeof(L.sizeText[i]), "%s", Tr(STR_FILES_READ_ONLY));
                 continue; // a disc has no free space to speak of
+            }
+            // A drive Omni360 reads itself: what it is, and that it's read only.
+            if (IsUsbVolumePath(L.entries[i].name))
+            {
+                _snprintf(L.sizeText[i], sizeof(L.sizeText[i]), "%s" SETTINGS_MIDDOT "%s",
+                          UsbVolumeFormat(L.entries[i].name[3] - '0'), Tr(STR_FILES_READ_ONLY));
+                L.sizeText[i][sizeof(L.sizeText[i]) - 1] = '\0';
+                continue;
             }
             // A drive's free space where a file's size would be.
             char root[16], amount[16];
@@ -29170,6 +29234,11 @@ static void QueueFilesCopy(Shell &shell, FileJobKind kind)
         ShowShellToast(Tr(STR_FILES_DISC_IS_READ_ONLY), Tr(STR_FILES_DISC_COPY_FROM_IT), UI_TOAST_INFO);
         return;
     }
+    if (IsUsbVolumePath(shell.filesPath[other]) || (kind == FILE_JOB_MOVE && IsUsbVolumePath(shell.filesPath[pane])))
+    {
+        ShowShellToast(Tr(STR_FILES_DRIVE_IS_READ_ONLY), Tr(STR_FILES_DRIVE_COPY_FROM_IT), UI_TOAST_INFO);
+        return;
+    }
     if (_stricmp(shell.filesPath[pane], shell.filesPath[other]) == 0)
     {
         ShowShellToast(Tr(STR_FILES_PICK_A_FOLDER), Tr(STR_FILES_BOTH_SIDES_ARE_THE_SAME), UI_TOAST_INFO);
@@ -29245,8 +29314,33 @@ static void NewFilesFolder(Shell &shell)
     SelectFilesName(shell, pane, name);
 }
 
+// An ISO, installed from where it is as the disc it's of would be.
+static void InstallIsoFile(Shell &shell, const FolderEntry &entry, const char *gamesPath)
+{
+    char path[MAX_TEXT_LENGTH];
+    if (!FolderChild(shell.filesPath[shell.filesPane], entry.name, path, sizeof(path)))
+        return;
+    static DiscInfo info;
+    InspectImage(path, &info);
+    if (info.state != DISC_READY)
+    {
+        ShowMessageUI(Tr(STR_CANT_INSTALL_THIS_ISO), info.reason, entry.name);
+        return;
+    }
+    // Its own name when a list knows it; else the file's, for the keyboard
+    // to start from.
+    char name[128];
+    const char *known = KnownDiscName(info);
+    _snprintf(name, sizeof(name), "%s", known != NULL ? known : entry.name);
+    name[sizeof(name) - 1] = '\0';
+    const size_t length = strlen(name);
+    if (known == NULL && length > 4 && _stricmp(name + length - 4, ".iso") == 0)
+        name[length - 4] = '\0';
+    StartInstall(info, name, DiscInstalledAnywhere(gamesPath, info.titleId, info.mediaId), gamesPath, path);
+}
+
 // Y: what can be done to what's ticked - or the highlighted entry - as a list.
-static void FilesActions(Shell &shell)
+static void FilesActions(Shell &shell, const char *gamesPath)
 {
     const int pane = shell.filesPane;
     if (shell.filesPath[pane][0] == '\0')
@@ -29255,11 +29349,15 @@ static void FilesActions(Shell &shell)
     int targets[FILES_MAX_ROWS];
     const int count = FilesTargets(shell, pane, targets);
 
-    enum { ACT_COPY, ACT_MOVE, ACT_RENAME, ACT_DELETE, ACT_NEW_FOLDER, ACT_SELECT_ALL, ACT_CLEAR };
-    const char *labels[8];
-    int icons[8], actions[8], n = 0;
-    // The disc can only be copied from.
-    const bool disc = IsDiscPath(shell.filesPath[pane]);
+    enum { ACT_INSTALL, ACT_COPY, ACT_MOVE, ACT_RENAME, ACT_DELETE, ACT_NEW_FOLDER, ACT_SELECT_ALL, ACT_CLEAR };
+    const char *labels[9];
+    int icons[9], actions[9], n = 0;
+    // The disc, and a drive Omni360 reads itself, can only be copied from.
+    const bool disc = IsReadOnlyPath(shell.filesPath[pane]);
+    if (count == 1 && FilesEntryIsIso(L.entries[targets[0]]))
+    {
+        labels[n] = Tr(STR_INSTALL); icons[n] = UI_ICON_DISC; actions[n++] = ACT_INSTALL;
+    }
     if (count > 0)
     {
         labels[n] = Tr(STR_FILES_COPY_TO_OTHER_SIDE); icons[n] = UI_ICON_COPY; actions[n++] = ACT_COPY;
@@ -29300,6 +29398,7 @@ static void FilesActions(Shell &shell)
         return;
     switch (actions[picked])
     {
+    case ACT_INSTALL:    InstallIsoFile(shell, L.entries[targets[0]], gamesPath); break;
     case ACT_COPY:       QueueFilesCopy(shell, FILE_JOB_COPY); break;
     case ACT_MOVE:       QueueFilesCopy(shell, FILE_JOB_MOVE); break;
     case ACT_RENAME:     RenameSelectedFile(shell); break;
@@ -29315,7 +29414,7 @@ static void FilesActions(Shell &shell)
 }
 
 // The page's input. True if something took over the screen.
-static bool FilesInput(Shell &shell, const UiInput &input)
+static bool FilesInput(Shell &shell, const UiInput &input, const char *gamesPath)
 {
     RefreshFiles(shell);
     const WORD pressed = input.pressed;
@@ -29372,6 +29471,11 @@ static bool FilesInput(Shell &shell, const UiInput &input)
         }
         return false;
     }
+    if ((pressed & XINPUT_GAMEPAD_A) && L.count > 0 && FilesEntryIsIso(L.entries[shell.filesSelected[pane]]))
+    {
+        InstallIsoFile(shell, L.entries[shell.filesSelected[pane]], gamesPath);
+        return true;
+    }
     if ((pressed & XINPUT_GAMEPAD_A) && L.count > 0 && FilesEntryStarts(L.entries[shell.filesSelected[pane]]))
     {
         // A program: start it, as Aurora's file manager can - handy for
@@ -29401,7 +29505,7 @@ static bool FilesInput(Shell &shell, const UiInput &input)
     }
     if ((pressed & XINPUT_GAMEPAD_Y) && path[0] != '\0')
     {
-        FilesActions(shell);
+        FilesActions(shell, gamesPath);
         return true;
     }
     return false;
@@ -29451,6 +29555,8 @@ static int FilesHints(const Shell &shell, UiHint *hints, int hintCount)
         hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_OPEN));
     else if (any && FilesEntryStarts(L.entries[i]))
         hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_START));
+    else if (any && FilesEntryIsIso(L.entries[i]))
+        hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_INSTALL));
     if (any && !atDrives)
         hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(L.marked[i] ? STR_FILES_UNSELECT : STR_SELECT));
     if (!atDrives)
@@ -35000,7 +35106,7 @@ int main()
         else if (shell.page == SHELL_PAGE_STORAGE)
         {
             g_filesLibrary = &lib;
-            acted = shell.filesOpen     ? FilesInput(shell, input)
+            acted = shell.filesOpen     ? FilesInput(shell, input, gamesPath)
                     : shell.storageParts ? StoragePartsInput(shell, input, lib, gamesPath)
                     : shell.storageList ? StorageListInput(shell, input, lib, gamesPath)
                                         : StoragePageInput(shell, input, lib, gamesPath);

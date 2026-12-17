@@ -70,7 +70,7 @@ Omni360 is a dashboard, a store and a library in one app on the console. Launch 
 - **Homebrew in the Store**: the ConsoleMods repo's apps, games and emulators, and featured apps from their creators - [XenonNow](https://github.com/PrincessGhostface/XenonNow) for GeForce NOW and [Tube360](https://github.com/revive360/tube360) for YouTube - always at their latest version. If you like them, give them a star on GitHub.
 - **A full store** with featured games, collections, genres, series and search, filtered by region, language or rating. Every game gets a proper page with its description, ratings, screenshots and artwork. No room for a game yet? Press **Y** on its page to add it to your **Wishlist**, a button on the Store's front page.
 - **Background downloads.** Everything downloads and installs while you keep browsing, with a popup when one that waited its turn starts, and when each job finishes or fails. Nothing downloads without you choosing it.
-- **USB drives.** A popup when one is plugged in, with its free space, or taken out.
+- **USB drives.** A popup when one is plugged in, with its free space, or taken out. exFAT drives, which the console can't use on its own, can be read too: copy files off one in **Files**, or install a game straight from an ISO on it. They're read only, and games can't be played from them.
 - **Eleven languages**, Russian, Turkish, Hungarian and Simplified Chinese included.
 - **Updates itself** from inside the app, installing only releases signed with the project's key.
 - **Faster downloads with the optional [PC/Mac helper](#faster-downloads-with-the-pc-helper-optional).**
@@ -183,7 +183,7 @@ If you'd like to chip in anyway, you can sponsor it on GitHub. It's entirely opt
 
 ## License
 
-AGPL-3.0, inherited from the original X-Store project (see `LICENSE`). Vendored components keep their own licenses: BearSSL (`SSL/`, MIT), zlib (`zlib/`, zlib license), cJSON (`cJSON.c/.h`, MIT), dmc_unrar (`dmc_unrar/`, GPL-2.0-or-later), the Selawik, Open Sans, Space Grotesk and Space Mono fonts (OFL), and the Phosphor icon font (MIT). A modified version you distribute must stay under AGPL-3.0 with copyright notices preserved and source available to anyone you give the binary to.
+AGPL-3.0, inherited from the original X-Store project (see `LICENSE`). Vendored components keep their own licenses: BearSSL (`SSL/`, MIT), zlib (`zlib/`, zlib license), cJSON (`cJSON.c/.h`, MIT), dmc_unrar (`dmc_unrar/`, GPL-2.0-or-later), FatFs (`fatfs/`, its own BSD-style licence), the Selawik, Open Sans, Space Grotesk and Space Mono fonts (OFL), and the Phosphor icon font (MIT). A modified version you distribute must stay under AGPL-3.0 with copyright notices preserved and source available to anyone you give the binary to.
 
 ### Credits
 
@@ -196,4 +196,4 @@ Everything else (the Internet Archive library, installer, DLC and title updates,
 
 Game data comes from [Redump](http://redump.org) (title IDs, by disc serial), [xboxunity.net](https://xboxunity.net) (covers), [LaunchBox Games Database](https://gamesdb.launchbox-app.com) (covers and wallpapers for the games Xbox Live, xboxunity and MobCat have none for, its box fronts as a last resort, and the case spines on Home's carousels), Xbox Live's own servers (art, details and icons), [MobCat's original Xbox game list](https://github.com/MobCat/MobCats-original-xbox-game-list) (Original Xbox cover art and icons) and [ConsoleMods](https://consolemods.org/wiki/Xbox_360:Original_Xbox_Games_Compatibility_List) (the Hacked Xefu Pack, and the community compatibility list that picks each unsupported game's emulator and its known issues); the games themselves from the Internet Archive collections named above.
 
-Built with [BearSSL](https://bearssl.org) (TLS), [zlib](https://zlib.net) (inflate), [dmc_unrar](https://github.com/DrMcCoy/dmc_unrar) (RAR unpacking), [cJSON](https://github.com/DaveGamble/cJSON) (JSON) and [stb_image](https://github.com/nothings/stb) (JPEG and PNG decoding, public domain).
+Built with [BearSSL](https://bearssl.org) (TLS), [zlib](https://zlib.net) (inflate), [dmc_unrar](https://github.com/DrMcCoy/dmc_unrar) (RAR unpacking), [FatFs](https://elm-chan.org/fsw/ff/) (exFAT drives), [cJSON](https://github.com/DaveGamble/cJSON) (JSON) and [stb_image](https://github.com/nothings/stb) (JPEG and PNG decoding, public domain).

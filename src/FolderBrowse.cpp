@@ -6,6 +6,7 @@ DESCRIPTION : Lists drives and folders for browsing - see FolderBrowse.h.
 
 #include "FolderBrowse.h"
 #include "Strings.h"
+#include "UsbVolumes.h" // an exFAT drive, read by Omni360 itself
 #include <xtl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,6 +26,11 @@ static bool IsCompatPath(const char *path)
 bool IsDiscPath(const char *path)
 {
     return path != NULL && _strnicmp(path, "Dvd:", 4) == 0;
+}
+
+bool IsReadOnlyPath(const char *path)
+{
+    return IsDiscPath(path) || IsUsbVolumePath(path);
 }
 
 const char *DriveKind(const char *drive)
@@ -53,7 +59,9 @@ int ListDrives(FolderEntry *out, int max, bool all)
         _snprintf(root, sizeof(root), "%s\\", kDrives[i]);
         root[sizeof(root) - 1] = '\0';
         const DWORD attributes = GetFileAttributesA(root);
-        if (attributes == (DWORD)-1 || !(attributes & FILE_ATTRIBUTE_DIRECTORY))
+        const bool usb = _strnicmp(kDrives[i], "Usb", 3) == 0;
+        if ((attributes == (DWORD)-1 || !(attributes & FILE_ATTRIBUTE_DIRECTORY)) &&
+            !(usb && UsbVolumeHere(kDrives[i][3] - '0')))
             continue;
 
         FolderEntry &entry = out[count++];
@@ -73,8 +81,33 @@ static int CompareEntries(const void *a, const void *b)
     return _stricmp(ea->name, eb->name);
 }
 
+static int ListUsbVolumeFolder(const char *path, bool files, FolderEntry *out, int max)
+{
+    UsbDir *dir = UsbOpenDir(path);
+    if (dir == NULL)
+        return -1;
+    int count = 0;
+    char name[FOLDER_ENTRY_NAME_SIZE * 2];
+    bool folder;
+    unsigned long long size;
+    while (count < max && UsbNextEntry(dir, name, sizeof(name), &folder, &size))
+    {
+        if ((!folder && !files) || strlen(name) >= FOLDER_ENTRY_NAME_SIZE)
+            continue;
+        FolderEntry &entry = out[count++];
+        strcpy(entry.name, name);
+        entry.folder = folder;
+        entry.size = size;
+    }
+    UsbCloseDir(dir);
+    qsort(out, count, sizeof(FolderEntry), CompareEntries);
+    return count;
+}
+
 int ListFolder(const char *path, bool files, FolderEntry *out, int max)
 {
+    if (IsUsbVolumePath(path))
+        return ListUsbVolumeFolder(path, files, out, max);
     char pattern[MAX_PATH + 8];
     _snprintf(pattern, sizeof(pattern), "%s\\*", path);
     pattern[sizeof(pattern) - 1] = '\0';
