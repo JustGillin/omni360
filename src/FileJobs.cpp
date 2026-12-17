@@ -258,6 +258,47 @@ static const char *LastPart(const char *path)
     return slash != NULL ? slash + 1 : path;
 }
 
+bool CopyFromUsbVolume(const char *source, const char *destFolder, char *out, size_t outSize)
+{
+    const DWORD chunk = 256 * 1024;
+    char name[FATX_NAME_MAX + 1], dest[FILE_PATH_SIZE];
+    FatxName(destFolder, LastPart(source), true, name);
+    if (!Join(destFolder, name, dest) || strlen(dest) >= outSize)
+        return false;
+    LogPath("copying", source);
+    LogPath("  to", dest);
+    char *buffer = (char *)malloc(chunk);
+    UsbFile *in = UsbOpenFile(source, NULL);
+    HANDLE to = INVALID_HANDLE_VALUE;
+    if (buffer != NULL && in != NULL)
+        to = CreateFileA(dest, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    bool ok = to != INVALID_HANDLE_VALUE;
+    while (ok)
+    {
+        DWORD got = 0, written = 0;
+        ok = UsbReadFile(in, buffer, chunk, &got);
+        if (!ok || got == 0)
+            break;
+        ok = WriteFile(to, buffer, got, &written, NULL) && written == got;
+    }
+    if (to != INVALID_HANDLE_VALUE)
+    {
+        CloseHandle(to);
+        if (!ok)
+            DeleteFileA(dest);
+    }
+    if (in != NULL)
+        UsbCloseFile(in);
+    free(buffer);
+    if (!ok)
+    {
+        dprintf("[files]   failed\n");
+        return false;
+    }
+    strcpy(out, dest);
+    return true;
+}
+
 // FATX and FAT32 both stop a file just short of 4 GB. exFAT doesn't.
 #define LARGEST_FILE 0xFFFFFFFFULL
 

@@ -6,9 +6,10 @@
 // ---------------------------------------------------------------------------
 //
 // The kernel mounts FAT32 USB drives as Usb0: to Usb2: and nothing else. An
-// exFAT drive in a port is still there underneath, as \Device\MassN, and its
-// sectors can be read raw (tested on a console, b592) - so this reads them,
-// through FatFs (fatfs/), and shows the drive as its usual UsbN: anyway.
+// exFAT or NTFS drive in a port is still there underneath, as \Device\MassN,
+// and its sectors can be read raw (tested on a console, b592) - so this reads
+// them, through FatFs (fatfs/) or NtfsReader, and shows the drive as its
+// usual UsbN: anyway.
 //
 // Read only: enough for the file manager to list it and for a copy job to
 // copy off it onto the hard drive. Nothing is ever written to the drive.
@@ -29,7 +30,7 @@ bool UsbVolumeHere(int port);
 // Whether path is on one of those drives.
 bool IsUsbVolumePath(const char *path);
 
-// "exFAT", "FAT16"... for the drive in port; NULL if it isn't one read here.
+// "exFAT", "NTFS"... for the drive in port; NULL if it isn't one read here.
 const char *UsbVolumeFormat(int port);
 
 // As GetFileAttributes: FILE_ATTRIBUTE_DIRECTORY for a folder (and the

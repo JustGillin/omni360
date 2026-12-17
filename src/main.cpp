@@ -63,7 +63,7 @@ end-to-end on real hardware against a real 27-game library.
 #include "GameMarks.h"   // favourites and renamed games
 #include "Wishlist.h"    // the Store's wishlist (issue #84)
 #include "FolderBrowse.h" // drives and folders, for the folder picker
-#include "UsbVolumes.h"   // an exFAT USB drive, read by Omni360 itself
+#include "UsbVolumes.h"   // an exFAT or NTFS USB drive, read by Omni360 itself
 #include "FtpServer.h"   // the drives over FTP, while the setting is on
 #include "FileJobs.h"    // the file manager's copies, moves and deletes
 #include "TitleUpdates.h" // a game's installed title updates, on or set aside
@@ -3164,6 +3164,8 @@ static char g_fontSetting[160] = "";
 
 static bool FileExists(const char *path)
 {
+    if (IsUsbVolumePath(path))
+        return UsbVolumeAttributes(path) != (DWORD)-1;
     return GetFileAttributesA(path) != (DWORD)-1; // INVALID_FILE_ATTRIBUTES, which the XDK lacks
 }
 
@@ -24816,6 +24818,30 @@ static bool IsCoverPictureName(const char *name)
     return dot != NULL && (_stricmp(dot, ".jpg") == 0 || _stricmp(dot, ".jpeg") == 0 || _stricmp(dot, ".png") == 0);
 }
 
+// A file picked on an exFAT or NTFS drive, which nothing but UsbVolumes can
+// open: copied into a folder of its own on the hard drive and used from
+// there. The one before goes first, so only the last is ever kept.
+#define PICKED_DIR "game:\\Picked"
+static bool FetchPickedFile(const char *source, char *out, size_t outSize)
+{
+    CreateDirectoryA(PICKED_DIR, NULL);
+    WIN32_FIND_DATAA found;
+    HANDLE find = FindFirstFileA(PICKED_DIR "\\*", &found);
+    if (find != INVALID_HANDLE_VALUE)
+    {
+        do
+        {
+            char old[MAX_TEXT_LENGTH];
+            _snprintf(old, sizeof(old), PICKED_DIR "\\%s", found.cFileName);
+            old[sizeof(old) - 1] = '\0';
+            if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+                DeleteFileA(old);
+        } while (FindNextFileA(find, &found));
+        FindClose(find);
+    }
+    return CopyFromUsbVolume(source, PICKED_DIR, out, outSize);
+}
+
 // Y in Change cover: a picture from any drive - a USB stick, the hard drive -
 // found by going to it, as the folder picker does: the drives, then each
 // folder's folders and its JPGs and PNGs. A opens a folder or picks a
@@ -24832,7 +24858,8 @@ static bool PickFileFromDrives(const char *heading, const char *empty, bool (*ac
     static int icons[FOLDER_PICKER_MAX];
     static int which[FOLDER_PICKER_MAX]; // each row's entry
     char path[MAX_TEXT_LENGTH] = "";
-    if (lastFolder[0] != '\0' && FolderExists(lastFolder))
+    if (lastFolder[0] != '\0' &&
+        (IsUsbVolumePath(lastFolder) ? FileExists(lastFolder) : FolderExists(lastFolder)))
     {
         _snprintf(path, sizeof(path), "%s", lastFolder);
         path[sizeof(path) - 1] = '\0';
@@ -24846,7 +24873,7 @@ static bool PickFileFromDrives(const char *heading, const char *empty, bool (*ac
         if (path[0] == '\0')
         {
             static const char *notes[FOLDER_PICKER_MAX];
-            const int drives = ListDrives(entries, FOLDER_PICKER_MAX);
+            const int drives = ListDrives(entries, FOLDER_PICKER_MAX, false, true);
             for (int i = 0; i < drives; ++i)
             {
                 if (_stricmp(entries[i].name, cameFrom) == 0)
@@ -24909,6 +24936,16 @@ static bool PickFileFromDrives(const char *heading, const char *empty, bool (*ac
         }
         _snprintf(lastFolder, MAX_TEXT_LENGTH, "%s", path);
         lastFolder[MAX_TEXT_LENGTH - 1] = '\0';
+        if (IsUsbVolumePath(child))
+        {
+            ShowWorkingDialog(Tr(STR_FILES_COPYING), entry.name);
+            if (!FetchPickedFile(child, out, outSize))
+            {
+                ShowMessageUI(Tr(STR_FILES_COULDNT_COPY), entry.name, NULL);
+                continue;
+            }
+            return true;
+        }
         _snprintf(out, outSize, "%s", child);
         out[outSize - 1] = '\0';
         return true;
@@ -24950,6 +24987,8 @@ static bool CopyInByName(const char *src, const char *dir, char *outName, size_t
     if (GetFileAttributesA(to) != (DWORD)-1)
         return true;
     CreateDirectoryA(dir, NULL);
+    if (IsUsbVolumePath(src)) // the bold beside a font, which the picker didn't fetch
+        return CopyFromUsbVolume(src, dir, to, sizeof(to));
     return CopyFileA(src, to, FALSE) != FALSE;
 }
 
@@ -25000,12 +25039,10 @@ static bool PickFontFile()
         ShowShellToast("Couldn't copy the font", "The hard drive may be full.", UI_TOAST_ERROR);
         return false;
     }
-    char dir[MAX_TEXT_LENGTH], bold[96];
-    _snprintf(dir, sizeof(dir), "%s", path);
-    dir[sizeof(dir) - 1] = '\0';
-    char *cut = strrchr(dir, '\\');
-    if (cut != NULL)
-        *cut = '\0';
+    // Its bold is in the folder it was picked from, which path isn't in if it
+    // came off an exFAT or NTFS drive.
+    const char *dir = lastFolder;
+    char bold[96];
     FontBoldSibling(dir, name, bold, sizeof(bold));
     if (bold[0] != '\0')
     {
@@ -28457,7 +28494,7 @@ static DWORD WINAPI DriveWatchEntry(LPVOID)
                 g_driveFree[i] = freeBytes.QuadPart;
                 mask |= 1 << i;
             }
-            else if (UsbVolumeHere(i)) // exFAT: there, though the kernel won't say so
+            else if (UsbVolumeHere(i)) // exFAT or NTFS: there, though the kernel won't say so
             {
                 g_driveOurs[i] = true;
                 mask |= 1 << i;

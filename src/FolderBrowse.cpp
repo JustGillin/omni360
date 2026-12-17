@@ -46,7 +46,7 @@ const char *DriveKind(const char *drive)
     return NULL;
 }
 
-int ListDrives(FolderEntry *out, int max, bool all)
+int ListDrives(FolderEntry *out, int max, bool all, bool usbRead)
 {
     int count = 0;
     for (int i = 0; i < (int)(sizeof(kDrives) / sizeof(kDrives[0])) && count < max; ++i)
@@ -61,7 +61,7 @@ int ListDrives(FolderEntry *out, int max, bool all)
         const DWORD attributes = GetFileAttributesA(root);
         const bool usb = _strnicmp(kDrives[i], "Usb", 3) == 0;
         if ((attributes == (DWORD)-1 || !(attributes & FILE_ATTRIBUTE_DIRECTORY)) &&
-            !(usb && UsbVolumeHere(kDrives[i][3] - '0')))
+            !((all || usbRead) && usb && UsbVolumeHere(kDrives[i][3] - '0')))
             continue;
 
         FolderEntry &entry = out[count++];

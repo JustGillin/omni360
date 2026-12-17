@@ -41,6 +41,12 @@ void StopFileJobs(unsigned long timeoutMs);
 // full or the worker isn't running.
 bool EnqueueFileJob(FileJobKind kind, const char *source, const char *destFolder);
 
+// Copies a file off a USB drive Omni360 reads itself (UsbVolumes.h) into
+// destFolder on the hard drive, right away on this thread - for a picture, a
+// font or a trainer that's been picked. Its name is made one the drive can
+// hold; out gets the whole path. Nothing is left behind if it fails.
+bool CopyFromUsbVolume(const char *source, const char *destFolder, char *out, size_t outSize);
+
 // A title update from XboxUnity (XboxUnity.h): downloaded from url to a
 // staging file on destFolder's drive (resuming with a Range if it's cut off),
 // checked against md5 (hex; empty to skip) and size, which must be exact,

@@ -86,7 +86,7 @@ The logo comes from `Media/Omni360-logo.svg`. `tools/make_wordmark.py` reads it 
 
 `zlib/` inflates zip members, `lzma/` is 7-Zip's own decoder for `.7z` archives (`SevenZip.cpp`), and `dmc_unrar/` unpacks RAR (`RarUnpack.cpp`).
 
-`fatfs/` is ChaN's FatFs, which reads the exFAT USB drives the console won't mount (`UsbVolumes.cpp` / `.h`). Its `README.md` lists the edits made to it.
+`fatfs/` is ChaN's FatFs, which reads the exFAT USB drives the console won't mount (`UsbVolumes.cpp` / `.h`). Its `README.md` lists the edits made to it. NTFS drives are read by the project's own `NtfsReader.cpp` / `.h`, which has no Xbox dependencies and is tested on Linux or in WSL by `tools/test_ntfs/run_test.sh`.
 
 `src/cJSON.c` / `.h` is MIT-licensed third-party JSON parsing, used for archive.org's item metadata and GitHub's release list, among others.
 

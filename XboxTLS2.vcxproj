@@ -484,6 +484,7 @@
     <ClInclude Include="src\ServiceCheck.h" />
     <ClInclude Include="src\XboxCompat.h" />
     <ClInclude Include="src\UsbVolumes.h" />
+    <ClInclude Include="src\NtfsReader.h" />
     <ClInclude Include="fatfs\ff.h" />
     <ClInclude Include="fatfs\ffconf.h" />
     <ClInclude Include="fatfs\diskio.h" />
@@ -607,6 +608,7 @@
     <ClCompile Include="src\ServiceCheck.cpp" />
     <ClCompile Include="src\XboxCompat.cpp" />
     <ClCompile Include="src\UsbVolumes.cpp" />
+    <ClCompile Include="src\NtfsReader.cpp" />
     <ClCompile Include="fatfs\ff.c" />
     <ClCompile Include="fatfs\ffunicode.c" />
     <ClCompile Include="src\ZipExtract.cpp" />

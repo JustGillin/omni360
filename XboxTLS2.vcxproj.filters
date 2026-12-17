@@ -277,6 +277,9 @@
     <ClCompile Include="src\UsbVolumes.cpp">
       <Filter>Source Files\Support</Filter>
     </ClCompile>
+    <ClCompile Include="src\NtfsReader.cpp">
+      <Filter>Source Files\Support</Filter>
+    </ClCompile>
     <ClCompile Include="fatfs\ff.c">
       <Filter>fatfs</Filter>
     </ClCompile>
@@ -1396,6 +1399,9 @@
       <Filter>Source Files\Network</Filter>
     </ClInclude>
     <ClInclude Include="src\UsbVolumes.h">
+      <Filter>Source Files\Support</Filter>
+    </ClInclude>
+    <ClInclude Include="src\NtfsReader.h">
       <Filter>Source Files\Support</Filter>
     </ClInclude>
     <ClInclude Include="fatfs\ff.h">

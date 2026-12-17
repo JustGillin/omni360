@@ -69,12 +69,17 @@ Folders are scanned for Games on Demand, arcade games and installed packages (th
 
 A drive the dashboard formatted as Xbox storage keeps its files in a container Omni360 can't reach. A USB drive formatted FAT32 is `Usb0:` or `Usb1:`, as in Aurora.
 
-An **exFAT** USB drive shows up in **Settings → Storage → Browse files** as "exFAT · Read only". The console can't use one by itself, so Omni360 reads it: you can copy files and folders off it, but nothing can be written to it, and games on it can't be played or added to the library from there. When copying:
+If a third USB drive doesn't show up, unplug one of the others: the console seems to handle only two USB storage drives at a time.
+
+An **exFAT** or **NTFS** USB drive shows up in **Settings → Storage → Browse files**, marked "Read only". The console can't use one by itself, so Omni360 reads it: you can copy files and folders off it, but nothing can be written to it, and games on it can't be played or added to the library from there. When copying:
 
 - The console's own drives can't hold a file of 4 GB or more, so a bigger one isn't copied.
 - Names longer than 42 characters are shortened, and characters the hard drive doesn't allow, such as commas, become `_`.
+- On NTFS, encrypted files, and ones Windows keeps compressed with `compact /exe` or OneDrive, can't be read. Folders with ordinary NTFS compression are fine.
 
-**Installing from an ISO.** In **Browse files**, press **A** on an `.iso` (or **Y → Install**). It installs as that game's disc would, to the folder new games go to, and the ISO stays where it is. This is the way to install an ISO of 4 GB or more from an exFAT drive. Several can wait in the Queue; keep the drive plugged in until they're done.
+Covers, wallpapers, fonts, startup videos and trainers can be picked straight from one too. A folder of sounds can't: copy it to the hard drive first.
+
+**Installing from an ISO.** In **Browse files**, press **A** on an `.iso` (or **Y → Install**). It installs as that game's disc would, to the folder new games go to, and the ISO stays where it is. This is the way to install an ISO of 4 GB or more from an exFAT or NTFS drive. Several can wait in the Queue; keep the drive plugged in until they're done.
 
 <details>
 <summary><b>The settings.txt lines, for editing by hand</b></summary>

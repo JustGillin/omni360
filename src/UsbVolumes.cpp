@@ -1,12 +1,14 @@
 /*
 FILE : UsbVolumes.cpp
 PROJECT : Omni360
-DESCRIPTION : USB drives the console won't mount, read raw through FatFs.
+DESCRIPTION : USB drives the console won't mount, read raw through FatFs
+              or NtfsReader.
               See UsbVolumes.h.
 */
 
 #include "UsbVolumes.h"
 #include "driveMount.h"    // NtOpenFile, NtClose, RtlInitAnsiString
+#include "NtfsReader.h"
 #include "OutputConsole.h" // dprintf
 
 #include "../fatfs/ff.h"
@@ -24,13 +26,16 @@ extern "C" NTSTATUS NtReadFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE 
 #define READ_PIECE  (256 * 1024)       // the most asked of the device in one read
 #define RECHECK_MS  2000               // how long "there" or "not there" is believed
 
-// One USB port: the raw device under it, and FatFs's volume when there's
-// one it can read. FatFs's volume N is port N.
+// One USB port: the raw device under it, and the volume when there's one to
+// read - ntfs's or FatFs's. FatFs's volume N is port N.
 struct Port
 {
     HANDLE device;     // \Device\MassN, open while a drive's mounted here
     bool mounted;
+    bool isNtfs;
     FATFS fs;
+    NtfsVolume ntfs;
+    DWORD mounts;      // goes up each time, so a file opened on the last drive isn't read off this one
     DWORD checkedAt;   // GetTickCount of the last look
     bool checked;
     unsigned char first[SECTOR_SIZE]; // its first sector when mounted: another drive in its place differs
@@ -130,15 +135,26 @@ extern "C" DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void *buff)
     return cmd == CTRL_SYNC ? RES_OK : RES_PARERR;
 }
 
+// And NtfsReader's. context is the port.
+static bool ReadForNtfs(void *context, NtfsU64 offset, void *buffer, NtfsU32 length)
+{
+    const Port &p = *(const Port *)context;
+    return p.device != NULL && ReadSectors(p.device, buffer, offset / SECTOR_SIZE, length / SECTOR_SIZE);
+}
+
 // --- Finding the drives -----------------------------------------------------
 
 static void Release(Port &p, int port)
 {
     if (p.mounted)
     {
-        char drive[4] = { (char)('0' + port), ':', '\0', '\0' };
-        f_mount(NULL, drive, 0);
+        if (!p.isNtfs)
+        {
+            char drive[4] = { (char)('0' + port), ':', '\0', '\0' };
+            f_mount(NULL, drive, 0);
+        }
         p.mounted = false;
+        p.isNtfs = false;
         dprintf("[usb] Usb%d: let go\n", port);
     }
     if (p.device != NULL)
@@ -187,10 +203,11 @@ static void Check(int port)
         return;
     }
     char drive[4] = { (char)('0' + port), ':', '\0', '\0' };
-    const FRESULT result = f_mount(&p.fs, drive, 1);
+    p.isNtfs = NtfsMount(&p.ntfs, ReadForNtfs, &p);
+    const FRESULT result = p.isNtfs ? FR_OK : f_mount(&p.fs, drive, 1);
     if (result != FR_OK)
     {
-        // NTFS, or nothing FatFs knows: logged once a drive, while it stays in.
+        // Nothing either knows: logged once a drive, while it stays in.
         static unsigned char loggedType[USB_VOLUME_PORTS];
         const unsigned char type = sector[0x1C2];
         if (loggedType[port] != type + 1)
@@ -204,6 +221,7 @@ static void Check(int port)
         return;
     }
     p.mounted = true;
+    p.mounts++;
     memcpy(p.first, sector, SECTOR_SIZE);
     dprintf("[usb] Usb%d: %s drive, read by Omni360\n", port, UsbVolumeFormat(port));
 }
@@ -223,6 +241,8 @@ const char *UsbVolumeFormat(int port)
 {
     if (port < 0 || port >= USB_VOLUME_PORTS || !g_ports[port].mounted)
         return NULL;
+    if (g_ports[port].isNtfs)
+        return "NTFS";
     switch (g_ports[port].fs.fs_type)
     {
     case FS_FAT12: return "FAT12";
@@ -233,7 +253,8 @@ const char *UsbVolumeFormat(int port)
     return NULL;
 }
 
-// "Usb1:\Games\Halo 3" -> port 1, "1:/Games/Halo 3". False if it isn't a
+// "Usb1:\Games\Halo 3" -> port 1, "1:/Games/Halo 3"; NTFS wants it from the
+// third character. False if it isn't a
 // UsbN: path, or the drive isn't one read here.
 static bool ToFatFs(const char *path, int *port, char *out, size_t outSize)
 {
@@ -274,52 +295,91 @@ bool IsUsbVolumePath(const char *path)
 DWORD UsbVolumeAttributes(const char *path)
 {
     char fat[MAX_PATH * 2];
-    if (!ToFatFs(path, NULL, fat, sizeof(fat)))
+    int port = 0;
+    if (!ToFatFs(path, &port, fat, sizeof(fat)))
         return (DWORD)-1;
     if (strlen(fat) <= 3)
         return FILE_ATTRIBUTE_DIRECTORY; // the drive itself
+    Port &p = g_ports[port];
+    bool found, folder;
     Lock();
-    FILINFO info;
-    const FRESULT result = f_stat(fat, &info);
+    if (p.isNtfs)
+    {
+        NtfsEntry entry;
+        found = NtfsFind(&p.ntfs, fat + 3, &entry);
+        folder = entry.folder;
+    }
+    else
+    {
+        FILINFO info;
+        found = f_stat(fat, &info) == FR_OK;
+        folder = found && (info.fattrib & AM_DIR) != 0;
+    }
     Unlock();
-    if (result != FR_OK)
+    if (!found)
         return (DWORD)-1;
-    return (info.fattrib & AM_DIR) ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
+    return folder ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
 }
 
 // --- Folders and files --------------------------------------------------------
 
 struct UsbDir
 {
+    Port *port;
+    DWORD mounts; // the port's, when this was opened
+    bool isNtfs;
     DIR dir;
+    NtfsDir ntfs;
 };
 
-// Where a file's pieces are on the drive, worked out once, so that a seek in
-// a 7 GB image needn't follow the chain of them from its start. Room for about
-// 2000 pieces; a file in more than that seeks slowly.
+// Where a file's pieces are on an exFAT drive, worked out once, so that a
+// seek in a 7 GB image needn't follow the chain of them from its start. Room
+// for about 2000 pieces; a file in more than that seeks slowly. (NTFS keeps
+// such a map itself, and NtfsReader reads it on opening.)
 #define SEEK_MAP_SIZE 4096
 
 struct UsbFile
 {
+    Port *port;
+    DWORD mounts;
+    bool isNtfs;
     FIL file;
     DWORD seekMap[SEEK_MAP_SIZE];
     bool seekMapTried;
+    NtfsStream ntfs;
+    unsigned long long at; // NTFS: where UsbReadFile is
 };
+
+// Under the lock. Whether what this was opened on is still the drive there.
+template <class T> static bool SameDrive(const T *opened)
+{
+    return opened->port->mounted && opened->port->mounts == opened->mounts;
+}
 
 UsbDir *UsbOpenDir(const char *path)
 {
     char fat[MAX_PATH * 2];
-    if (!ToFatFs(path, NULL, fat, sizeof(fat)))
+    int port = 0;
+    if (!ToFatFs(path, &port, fat, sizeof(fat)))
         return NULL;
-    UsbDir *d = (UsbDir *)malloc(sizeof(UsbDir));
-    if (d == NULL)
-        return NULL;
+    UsbDir *d = new UsbDir;
+    Port &p = g_ports[port];
     Lock();
-    const FRESULT result = f_opendir(&d->dir, fat);
-    Unlock();
-    if (result != FR_OK)
+    d->port = &p;
+    d->mounts = p.mounts;
+    d->isNtfs = p.isNtfs;
+    bool opened;
+    if (p.isNtfs)
     {
-        free(d);
+        NtfsEntry entry;
+        opened = NtfsFind(&p.ntfs, fat + 3, &entry) && NtfsOpenDir(&p.ntfs, entry.ref, &d->ntfs);
+    }
+    else
+        opened = f_opendir(&d->dir, fat) == FR_OK;
+    Unlock();
+    if (!opened)
+    {
+        delete d;
         return NULL;
     }
     return d;
@@ -331,20 +391,38 @@ bool UsbNextEntry(UsbDir *dir, char *name, size_t nameSize, bool *folder, unsign
         return false;
     for (;;)
     {
-        FILINFO info;
-        Lock();
-        const FRESULT result = f_readdir(&dir->dir, &info);
-        Unlock();
-        if (result != FR_OK || info.fname[0] == '\0')
-            return false;
         // System and hidden entries stay out of sight, as Windows keeps
-        // them: "System Volume Information" and the like.
-        if (info.fattrib & (AM_SYS | AM_HID))
-            continue;
-        _snprintf(name, nameSize, "%s", info.fname);
+        // them: "System Volume Information" and the like. So do NTFS's links
+        // to folders, which can lead back to where they're from.
+        if (dir->isNtfs)
+        {
+            NtfsEntry entry;
+            Lock();
+            const bool more = SameDrive(dir) && NtfsNextEntry(&dir->ntfs, &entry);
+            Unlock();
+            if (!more)
+                return false;
+            if (entry.hidden || (entry.folder && entry.reparse))
+                continue;
+            _snprintf(name, nameSize, "%s", entry.name);
+            *folder = entry.folder;
+            *size = entry.folder ? 0 : entry.size;
+        }
+        else
+        {
+            FILINFO info;
+            Lock();
+            const FRESULT result = f_readdir(&dir->dir, &info);
+            Unlock();
+            if (result != FR_OK || info.fname[0] == '\0')
+                return false;
+            if (info.fattrib & (AM_SYS | AM_HID))
+                continue;
+            _snprintf(name, nameSize, "%s", info.fname);
+            *folder = (info.fattrib & AM_DIR) != 0;
+            *size = *folder ? 0 : (unsigned long long)info.fsize;
+        }
         name[nameSize - 1] = '\0';
-        *folder = (info.fattrib & AM_DIR) != 0;
-        *size = *folder ? 0 : (unsigned long long)info.fsize;
         return true;
     }
 }
@@ -353,31 +431,45 @@ void UsbCloseDir(UsbDir *dir)
 {
     if (dir == NULL)
         return;
-    Lock();
-    f_closedir(&dir->dir);
-    Unlock();
-    free(dir);
+    if (!dir->isNtfs)
+    {
+        Lock();
+        f_closedir(&dir->dir);
+        Unlock();
+    }
+    delete dir;
 }
 
 UsbFile *UsbOpenFile(const char *path, unsigned long long *size)
 {
     char fat[MAX_PATH * 2];
-    if (!ToFatFs(path, NULL, fat, sizeof(fat)))
+    int port = 0;
+    if (!ToFatFs(path, &port, fat, sizeof(fat)))
         return NULL;
-    UsbFile *f = (UsbFile *)malloc(sizeof(UsbFile));
-    if (f == NULL)
-        return NULL;
-    Lock();
-    const FRESULT result = f_open(&f->file, fat, FA_READ);
+    UsbFile *f = new UsbFile;
     f->seekMapTried = false;
-    Unlock();
-    if (result != FR_OK)
+    f->at = 0;
+    Port &p = g_ports[port];
+    Lock();
+    f->port = &p;
+    f->mounts = p.mounts;
+    f->isNtfs = p.isNtfs;
+    bool opened;
+    if (p.isNtfs)
     {
-        free(f);
+        NtfsEntry entry;
+        opened = NtfsFind(&p.ntfs, fat + 3, &entry) && !entry.folder && NtfsOpenRef(&p.ntfs, entry.ref, &f->ntfs);
+    }
+    else
+        opened = f_open(&f->file, fat, FA_READ) == FR_OK;
+    if (opened && size != NULL)
+        *size = p.isNtfs ? f->ntfs.size : (unsigned long long)f_size(&f->file);
+    Unlock();
+    if (!opened)
+    {
+        delete f;
         return NULL;
     }
-    if (size != NULL)
-        *size = (unsigned long long)f_size(&f->file);
     return f;
 }
 
@@ -386,6 +478,16 @@ bool UsbReadFile(UsbFile *file, void *buffer, DWORD length, DWORD *got)
     *got = 0;
     if (file == NULL)
         return false;
+    if (file->isNtfs)
+    {
+        const unsigned long long left = file->ntfs.size - file->at;
+        const DWORD piece = left < length ? (DWORD)left : length;
+        if (piece > 0 && !UsbReadFileAt(file, file->at, buffer, piece))
+            return false;
+        file->at += piece;
+        *got = piece;
+        return true;
+    }
     UINT read = 0;
     Lock();
     const FRESULT result = f_read(&file->file, buffer, length, &read);
@@ -394,11 +496,22 @@ bool UsbReadFile(UsbFile *file, void *buffer, DWORD length, DWORD *got)
     return result == FR_OK;
 }
 
+// Under the lock.
+static bool ReadPiece(UsbFile *file, unsigned long long offset, unsigned char *to, DWORD length)
+{
+    if (file->isNtfs)
+        return SameDrive(file) && NtfsRead(&file->port->ntfs, &file->ntfs, offset, to, length);
+    if (f_tell(&file->file) != offset && f_lseek(&file->file, offset) != FR_OK)
+        return false;
+    UINT read = 0;
+    return f_read(&file->file, to, length, &read) == FR_OK && read == length;
+}
+
 bool UsbReadFileAt(UsbFile *file, unsigned long long offset, void *buffer, DWORD length)
 {
     if (file == NULL)
         return false;
-    if (!file->seekMapTried)
+    if (!file->isNtfs && !file->seekMapTried)
     {
         file->seekMapTried = true;
         Lock();
@@ -417,13 +530,10 @@ bool UsbReadFileAt(UsbFile *file, unsigned long long offset, void *buffer, DWORD
     while (length > 0)
     {
         const DWORD piece = length > READ_PIECE ? READ_PIECE : length;
-        UINT read = 0;
         Lock();
-        FRESULT result = f_tell(&file->file) == offset ? FR_OK : f_lseek(&file->file, offset);
-        if (result == FR_OK)
-            result = f_read(&file->file, to, piece, &read);
+        const bool read = ReadPiece(file, offset, to, piece);
         Unlock();
-        if (result != FR_OK || read != piece)
+        if (!read)
             return false;
         to += piece;
         offset += piece;
@@ -436,8 +546,11 @@ void UsbCloseFile(UsbFile *file)
 {
     if (file == NULL)
         return;
-    Lock();
-    f_close(&file->file);
-    Unlock();
-    free(file);
+    if (!file->isNtfs)
+    {
+        Lock();
+        f_close(&file->file);
+        Unlock();
+    }
+    delete file;
 }

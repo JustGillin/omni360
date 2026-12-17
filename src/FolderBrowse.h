@@ -23,12 +23,12 @@ struct FolderEntry
 };
 
 // The drives worth browsing that are there right now: the hard drive and
-// each USB port with a drive in it - FAT32, or exFAT read by Omni360
-// (UsbVolumes.h) - and, with all, the Original Xbox
-// emulator's partition (HddX:) and the disc in the drive (Dvd:), which can
-// be read but not written. The folder picker leaves those two out: neither
-// is somewhere to keep a library. Returns how many.
-int ListDrives(FolderEntry *out, int max, bool all = false);
+// each USB port with a FAT32 drive in it. usbRead adds the exFAT and NTFS
+// ones Omni360 reads itself (UsbVolumes.h), for picking a file to copy off:
+// the console can't see them, so they're nowhere to keep a library. all adds
+// those, the Original Xbox emulator's partition (HddX:) and the disc in the
+// drive (Dvd:), which can be read but not written. Returns how many.
+int ListDrives(FolderEntry *out, int max, bool all = false, bool usbRead = false);
 
 // Dvd: - the disc, which nothing can be written to.
 bool IsDiscPath(const char *path);
