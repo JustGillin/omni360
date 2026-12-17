@@ -20818,6 +20818,39 @@ static bool TrainerOnFor(const Library &lib, unsigned long titleId)
     return on;
 }
 
+// The game page's Trainer button, by its label (issue #100): "Trainer" for
+// the one the game has, "Get a trainer" for the pack's, NULL where neither
+// applies. Cached with TrainerOnFor's checks - PackTrainersFor reads the
+// pack's list off the disk, which a page redrawn every frame mustn't do.
+static const char *TrainerButtonLabel(const Library &lib, unsigned long titleId)
+{
+    static unsigned long title = 0;
+    static int choices = -1, generation = -1;
+    static const char *label = NULL;
+    if (title != titleId || choices != g_trainerChoices || generation != g_libraryGeneration)
+    {
+        title = titleId;
+        choices = g_trainerChoices;
+        generation = g_libraryGeneration;
+        label = NULL;
+        const InstalledGame *copy = PageLibraryGame(lib);
+        const char *name = copy != NULL ? copy->displayName : g_storeGame.name;
+        if (titleId != 0 && !StoreGameIsIndie() && !StoreGameIsXbox() && TrainersFitGame(titleId, name))
+        {
+            char trainerPath[300];
+            if (FindTrainer(titleId, trainerPath, sizeof(trainerPath)))
+                label = Tr(STR_TRAINER);
+            else
+            {
+                PackTrainer packTrainers[MAX_PACK_TRAINERS];
+                if (PackTrainersFor(titleId, packTrainers, MAX_PACK_TRAINERS) > 0)
+                    label = Tr(STR_TRAINER_GET);
+            }
+        }
+    }
+    return label;
+}
+
 // An Original Xbox or indie game's screenshots on its page: LaunchBox's,
 // up to four, space-separated file names in list (XboxInfo.h, IndieInfo.h)
 // - numbered 1 up, as the catalog numbers the 360's, and asked for once.
@@ -21246,6 +21279,9 @@ static StoreGameView MakeStoreGameView(Shell &shell, const Library &lib)
         // Homebrew without a title ID (issue #38): no DLC or updates to find.
         view.buttonDisabled[STORE_GAME_BUTTON_DLC] = view.buttonDisabled[STORE_GAME_BUTTON_UPDATES] = true;
     }
+    // Its Trainer's button (issue #100), where the game has one or the pack
+    // offers one: the picker for the one it has, the download for the pack's.
+    view.buttons[STORE_GAME_BUTTON_TRAINER] = TrainerButtonLabel(lib, g_storeGame.titleId);
     if (GamePageManages(lib))
         view.buttons[STORE_GAME_BUTTON_MANAGE] = Tr(STR_STORAGE_MANAGE_SHORT); // else not shown
 
@@ -30054,6 +30090,8 @@ static void RenderGamePageFrame(Shell &shell, const Library &lib, UiHint *hints,
             hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_DLC));
         else if (f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_UPDATES && !StoreGameIsIndie() && !StoreGameIsXbox())
             hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_TITLE_UPDATES), TrW(STR_UPDATES));
+        else if (f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_TRAINER && TrainerButtonLabel(lib, g_storeGame.titleId) != NULL)
+            hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_TRAINER));
         else if (f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_MANAGE)
             hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_STORAGE_MANAGE_GAME), TrW(STR_STORAGE_MANAGE_SHORT));
         hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_BUTTON_BACK));
@@ -34850,6 +34888,18 @@ int main()
                     ManageGameStorage(shell, lib, gamesPath,
                                       StoreGameIsIndie() ? IndieGameKey(g_storeArcade->name) : g_storeGame.titleId,
                                       g_storeGame.name);
+                    acted = true;
+                }
+                else if (f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_TRAINER &&
+                         TrainerButtonLabel(lib, g_storeGame.titleId) != NULL)
+                {
+                    // Its trainer, or the pack's (issue #100): the library
+                    // Options pickers, over this page.
+                    char trainerPath[300];
+                    if (FindTrainer(g_storeGame.titleId, trainerPath, sizeof(trainerPath)))
+                        ChooseTrainerCheats(g_storeGame.titleId, g_storeGame.name);
+                    else
+                        GetPackTrainer(g_storeGame.titleId, g_storeGame.name);
                     acted = true;
                 }
             }

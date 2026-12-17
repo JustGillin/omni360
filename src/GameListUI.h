@@ -2007,13 +2007,15 @@ void RenderStoreLetterFrame(StoreLetterView &view, const UiHint *hints, int hint
 // the row's first game shown, and scroll how far the page has moved up to
 // show what has focus.
 // The Render call keeps what's focused on screen. A NULL button isn't shown:
-// Versions while there's only one, Manage while nothing is installed.
+// Versions while there's only one, Manage while nothing is installed, Trainer
+// while the game has none and the pack offers none.
 #define STORE_GAME_BUTTON_INSTALL  0
 #define STORE_GAME_BUTTON_VERSIONS 1
 #define STORE_GAME_BUTTON_DLC      2
 #define STORE_GAME_BUTTON_UPDATES  3
-#define STORE_GAME_BUTTON_MANAGE   4
-#define STORE_GAME_BUTTONS        5
+#define STORE_GAME_BUTTON_TRAINER  4
+#define STORE_GAME_BUTTON_MANAGE   5
+#define STORE_GAME_BUTTONS        6
 #define STORE_GAME_SHOTS          4 // StoreArt.h's STORE_MAX_SCREENSHOTS
 #define STORE_GAME_FOCUS_BUTTONS  0
 #define STORE_GAME_FOCUS_SHOTS    STORE_GAME_BUTTONS
