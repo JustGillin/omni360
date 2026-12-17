@@ -277,6 +277,31 @@ public:
 		}
 	}
 
+	// Code just written is only in the data cache: push it to memory and drop
+	// what the instruction cache holds for it, or a core may run the old code.
+	// icbi 0, r3. The compiler can't see that the instruction uses Address, so
+	// called directly it's never put in r3 and the flush crashes on whatever is
+	// there (2026-12-17). FlushCode calls it through a volatile pointer, which
+	// makes it pass the argument as usual.
+	static __declspec(noinline) void InvalidateLine(const void* Address)
+	{
+		__emit(0x7C001FAC);
+	}
+
+	static void FlushCode(const void* Address, SIZE_T Size)
+	{
+		void (* volatile Invalidate)(const void*) = &Detour::InvalidateLine;
+		for (SIZE_T i = 0; i < Size; i += 4)
+			__dcbst((int)i, Address);
+		__sync();
+		for (SIZE_T i = 0; i < Size; i += 4)
+		{
+			Invalidate((const BYTE*)Address + i);
+		}
+		__sync();
+		__emit(0x4C00012C); // isync
+	}
+
 	bool Install()
 	{
 		//
@@ -313,10 +338,13 @@ public:
 
 		Detour::TrampolineSize += Detour::WriteFarBranch(&Detour::TrampolineBuffer[Detour::TrampolineSize], AfterBranchAddress, false, true);
 
+		FlushCode(this->TrampolineAddress, &Detour::TrampolineBuffer[Detour::TrampolineSize] - this->TrampolineAddress);
+
 		//
 		// Finally write the branch to the function that we are hooking.
 		//
 		Detour::WriteFarBranch(this->HookSource, this->HookTarget, false, false);
+		FlushCode(this->HookSource, this->OriginalLength);
 
 		return true;
 	}
@@ -328,6 +356,7 @@ public:
 		if (!this->HookSource || !this->OriginalLength || this->Suspended)
 			return false;
 		memcpy(this->HookSource, this->OriginalInstructions, this->OriginalLength);
+		FlushCode(this->HookSource, this->OriginalLength);
 		this->Suspended = true;
 		return true;
 	}
@@ -337,6 +366,7 @@ public:
 		if (!this->HookSource || !this->OriginalLength || !this->Suspended)
 			return false;
 		Detour::WriteFarBranch(this->HookSource, this->HookTarget, false, false);
+		FlushCode(this->HookSource, this->OriginalLength);
 		this->Suspended = false;
 		return true;
 	}

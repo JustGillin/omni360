@@ -127,7 +127,13 @@ void BridgeLog(const char* format, ...)
 	if (length < 0) length = sizeof(line) - 1;
 	line[sizeof(line) - 1] = '\0';
 
-	HANDLE file = CreateFileA(pluginLogPath, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+	// Another thread may have it open for a line of its own.
+	HANDLE file = INVALID_HANDLE_VALUE;
+	for (int tries = 0; tries < 20; ++tries) {
+		file = CreateFileA(pluginLogPath, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+		if (file != INVALID_HANDLE_VALUE || GetLastError() != ERROR_SHARING_VIOLATION) break;
+		Sleep(10);
+	}
 	if (file == INVALID_HANDLE_VALUE) return;
 	SetFilePointer(file, 0, NULL, FILE_END);
 	DWORD written = 0;
@@ -314,6 +320,11 @@ volatile int g_ClientThreadRunning = 1;
 
 Controller connectedControllers[4];
 
+// Set from when the Original Xbox emulator starts until another title runs: no
+// virtual pad is bound then.
+// See HookWatcher.
+static volatile bool emulatorRunning = false;
+
 void RemoveDevice(int controllerIndex) {
 	if (controllerIndex < 0 || controllerIndex >= 4)
 		return;
@@ -325,7 +336,7 @@ void RemoveDevice(int controllerIndex) {
 }
 
 void AddDevice(int controllerIndex) {
-	if (controllerIndex < 0 || controllerIndex >= 4 || !XamUserBindDeviceCallback)
+	if (controllerIndex < 0 || controllerIndex >= 4 || !XamUserBindDeviceCallback || emulatorRunning)
 		return;
 	Controller c = Controller();
 	c.ControllerStatus = ACTIVE;
@@ -1051,11 +1062,49 @@ bool InstallHook(Detour& detour, const char* name, void* source, void* target)
 // then loads one of the xefu emulators. With the XAM input hooks in, every
 // Original Xbox game hung or crashed ("Fatal Crash Intercepted") on that logo -
 // from Omni360 and Aurora alike, with the network off too (stage=7); without
-// the plugin they ran (2026-12-02). So while the emulator is loaded, XAM gets
-// its own code back and no virtual pad is bound; the hooks return after it.
-static bool OriginalXboxEmulatorRunning()
+// the plugin they ran (2026-12-02, and again 2026-12-17, when asking
+// GetModuleHandle for "xbox.xex" hadn't noticed the emulator at all).
+//
+// So the hooks are only in while the PC has a virtual pad bound, which it
+// drops after 30 seconds without a tap: a game started from a real controller
+// never meets them. And while the emulator is loaded they come out, and the
+// pads are unbound, whatever the PC is doing.
+static bool NameIsEmulator(const UNICODE_STRING& name)
 {
-	return GetModuleHandleA("xbox.xex") != NULL || GetModuleHandleA("xefu.xex") != NULL;
+	// The last part of a path, as lower case ASCII.
+	char base[16];
+	int length = name.Length / 2, start = 0;
+	if (!name.Buffer)
+		return false;
+	for (int i = 0; i < length; ++i)
+		if (name.Buffer[i] == L'\\')
+			start = i + 1;
+	int n = 0;
+	for (int i = start; i < length && n < (int)sizeof(base) - 1; ++i)
+		base[n++] = (char)tolower(name.Buffer[i] & 0x7F);
+	base[n] = '\0';
+	return strcmp(base, "xbox.xex") == 0 || strncmp(base, "xefu", 4) == 0;
+}
+
+// Asks the kernel which module is the running title. Looking the emulator up by
+// name doesn't work from here: with XexGetModuleHandle, xefu.xex wasn't found
+// while it was running 007: NightFire (2026-12-17).
+//
+// Between two titles there is none, and that happens inside an Original Xbox
+// game's start too, as xbox.xex hands over to the xefu. So that is its own
+// answer: taken for "the emulator has gone", it let the pad and the hooks back
+// in halfway, and the game stopped on the logo (2026-12-17).
+enum RunningTitle { TITLE_NONE, TITLE_EMULATOR, TITLE_OTHER };
+
+static RunningTitle GetRunningTitle()
+{
+	if (!XexExecutableModuleHandle)
+		return TITLE_NONE;
+	const LDR_DATA_TABLE_ENTRY* entry = *XexExecutableModuleHandle;
+	if (!entry || !MmIsAddressValid((PVOID)entry) || entry->BaseDllName.Length == 0 ||
+	    !MmIsAddressValid((PVOID)entry->BaseDllName.Buffer))
+		return TITLE_NONE;
+	return NameIsEmulator(entry->BaseDllName) ? TITLE_EMULATOR : TITLE_OTHER;
 }
 
 static void SuspendHooks(bool suspend)
@@ -1070,22 +1119,41 @@ static void SuspendHooks(bool suspend)
 	}
 }
 
-DWORD WINAPI EmulatorWatcher(LPVOID)
+static bool AnyPadBound()
 {
-	bool suspended = false;
+	for (int i = 0; i < 4; ++i)
+		if (connectedControllers[i].ControllerStatus == ACTIVE)
+			return true;
+	return false;
+}
+
+DWORD WINAPI HookWatcher(LPVOID)
+{
+	bool hooked = true; // BridgeWorker has just put them in
+	DWORD lastTitle = 0xFFFFFFFF;
 	for (;;) {
-		const bool emulator = OriginalXboxEmulatorRunning();
-		if (emulator && !suspended) {
+		const RunningTitle running = GetRunningTitle();
+		if (running == TITLE_EMULATOR && !emulatorRunning) {
+			emulatorRunning = true; // first, so no pad is bound from here on
 			for (int i = 0; i < 4; ++i)
 				RemoveDevice(i);
-			SuspendHooks(true);
-			suspended = true;
-			BridgeLog("Original Xbox emulator started (title %08X): input hooks off", XamGetCurrentTitleId());
 		}
-		else if (!emulator && suspended) {
-			SuspendHooks(false);
-			suspended = false;
-			BridgeLog("Original Xbox emulator gone (title %08X): input hooks back", XamGetCurrentTitleId());
+
+		// With no title running, what comes next isn't known yet: hooks out.
+		if (running == TITLE_OTHER && emulatorRunning) {
+			emulatorRunning = false;
+			BridgeLog("Original Xbox emulator gone");
+		}
+		const bool want = running == TITLE_OTHER && AnyPadBound();
+		if (want != hooked) {
+			SuspendHooks(!want);
+			hooked = want;
+		}
+
+		const DWORD title = XamGetCurrentTitleId();
+		if (title != lastTitle) {
+			lastTitle = title;
+			BridgeLog("Title %08X%s: hooks %s", title, emulatorRunning ? " (Original Xbox emulator)" : "", hooked ? "in" : "out");
 		}
 		// xbox.xex plays its logo for a few seconds before the emulator
 		// proper loads, so this is well inside that.
@@ -1150,8 +1218,8 @@ DWORD WINAPI BridgeWorker(LPVOID)
 	else
 		BridgeLog("Skipping the inactivity hook: address is wrong for this XAM");
 	HANDLE watcher = nullptr;
-	DWORD watcherResult = ExCreateThread(&watcher, 0x10000, nullptr, nullptr, EmulatorWatcher, nullptr, 2);
-	BridgeLog("Emulator watcher: %ld", watcherResult);
+	DWORD watcherResult = ExCreateThread(&watcher, 0x10000, nullptr, nullptr, HookWatcher, nullptr, 2);
+	BridgeLog("Hook watcher: %ld", watcherResult);
 
 	if (bootStage < STAGE_NETWORK) { BridgeLog("Stage %d: stopping before network", bootStage); return 0; }
 

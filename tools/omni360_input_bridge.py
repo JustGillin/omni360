@@ -347,6 +347,13 @@ def control_loop(state: BridgeState, stop: threading.Event, ready: threading.Eve
 def handle_console(connection: socket.socket, peer: tuple[str, int],
                    state: BridgeState, stop: threading.Event) -> None:
     connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    # A console that's switched off never closes its connection, and only one is
+    # served at a time: without this, it couldn't get back in after a restart
+    # until something was sent to the old one.
+    if hasattr(socket, "SIO_KEEPALIVE_VALS"):
+        connection.ioctl(socket.SIO_KEEPALIVE_VALS, (1, 10000, 1000))
+    else:
+        connection.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
     connection.settimeout(5.0)
     try:
         perform_handshake(connection)

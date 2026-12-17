@@ -37,6 +37,8 @@ It writes `Omni360InputBridge.log` beside the XEX, and the same lines go to XBDM
 
 Before hooking, the plugin checks the hardcoded XAM addresses against the expected instructions. If an address doesn't match, it skips that hook and logs why.
 
+The hooks are only in place while the PC has a virtual controller connected, and the bridge script disconnects one after 30 seconds without input. They also come out, and virtual controllers are refused, while an Original Xbox game runs: with them in, the console's emulator crashes on the Xbox logo.
+
 ## Send input
 
 The bridge script requires Python 3.10 or newer and has no third-party dependencies. Run these from another terminal while `serve` is running:
