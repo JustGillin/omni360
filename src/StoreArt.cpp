@@ -61,6 +61,7 @@ static void QuietPrint(const char *format, ...)
 #define IMAGE_MAX_BYTES   (1024 * 1024)  // screenshots are about 250KB, backgrounds under 100KB
 #define WALLPAPER_MAX_W   1280.0f        // the screen; a bigger wallpaper is scaled to cover this
 #define WALLPAPER_MAX_H   720.0f
+#define ART_MAX_SIDE      2048           // the longest side your own wallpaper or logo is kept at: ScaleArgb's most
 #define CATALOG_MAX_BYTES (256 * 1024)   // a game's entry is about 13KB
 #define MAX_REQUESTS      64
 #define MAX_READY         2  // a wallpaper decoded is 3.5MB
@@ -476,7 +477,8 @@ bool HasCustomArt(unsigned long key, bool logo)
 }
 
 // What's written for a picture picked: decoded (up to 4096 a side), a
-// wallpaper scaled to just cover 1280x720 and kept as a JPG, a logo to fit
+// wallpaper scaled to just cover 1280x720 (a very wide one's ends cut off) and
+// kept as a JPG, a logo to fit
 // inside 800x400 and kept as a PNG with its alpha - so whatever was picked,
 // a 4K PNG say, decodes quickly wherever it's shown. malloc'd; NULL if the
 // picture wouldn't decode.
@@ -507,13 +509,21 @@ static void ArtWriteCallback(void *ctx, void *data, int size)
 static unsigned char *EncodeArtPixels(unsigned long *pixels, int w, int h, bool logo, unsigned long *outLen) // takes pixels
 {
     const float maxW = logo ? 800.0f : (float)WALLPAPER_MAX_W, maxH = logo ? 400.0f : (float)WALLPAPER_MAX_H;
-    const float scale = logo ? min(maxW / (float)w, maxH / (float)h) : max(maxW / (float)w, maxH / (float)h);
-    if (scale < 1.0f)
+    const float scale = min(1.0f, logo ? min(maxW / (float)w, maxH / (float)h) : max(maxW / (float)w, maxH / (float)h));
+    int sw = max(1, (int)(w * scale + 0.5f)), sh = max(1, (int)(h * scale + 0.5f));
+    // Just covering the screen, a banner is still wider than ScaleArgb goes -
+    // SteamGridDB's are often 3840x1240, so 2230x720 - and its far ends are
+    // never seen: the middle of it is kept.
+    sw = min(sw, ART_MAX_SIDE);
+    sh = min(sh, ART_MAX_SIDE);
+    if (sw != w || sh != h)
     {
-        const int sw = max(1, (int)(w * scale + 0.5f)), sh = max(1, (int)(h * scale + 0.5f));
+        const float fromW = min((float)w, sw / scale), fromH = min((float)h, sh / scale);
         unsigned long *scaled = (unsigned long *)malloc((size_t)sw * sh * sizeof(unsigned long));
-        if (scaled == NULL || !ScaleArgb(pixels, w, h, 0.0f, 0.0f, (float)w, (float)h, sw, sh, scaled, logo))
+        if (scaled == NULL || !ScaleArgb(pixels, w, h, (w - fromW) * 0.5f, (h - fromH) * 0.5f, fromW, fromH, sw, sh,
+                                         scaled, logo))
         {
+            dprintf("[store] own %s: %dx%d couldn't be scaled to %dx%d\n", logo ? "logo" : "wallpaper", w, h, sw, sh);
             free(scaled);
             free(pixels);
             return NULL;
