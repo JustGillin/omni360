@@ -386,6 +386,7 @@ static const char g_strShapeShader[] =
     "    float stroke = fill * saturate(0.5 + d + ShapeParams.y);\n"
     "    float cover = lerp(fill, stroke, step(0.001, ShapeParams.y) * (1.0 - isRing - isLine));\n"
     "    float soft = saturate(1.0 - d / max(ShapeParams.z, 0.001));\n"
+    "    soft *= lerp(1.0, saturate(0.5 + d), step(0.001, ShapeParams.y) * step(0.001, ShapeParams.z));\n"
     "    cover = lerp(cover, soft * soft, step(0.001, ShapeParams.z));\n"
     "    float t = dot(saturate((In.Pixel - GradRect.xy) / GradRect.zw), GradAxis.xy);\n"
     "    float4 color = tex2D( QuadTexture, In.TexCoord0 ) * Tint * lerp( GradA, GradB, t );\n"
@@ -2069,6 +2070,56 @@ static void CustomAccent(D3DCOLOR *fill, D3DCOLOR *hi, D3DCOLOR *textDark, D3DCO
 
 static bool g_customDarkScope = false; // DarkThemeScope's frame: Series, and only the accent of yours
 
+static const UiHomeLayout &HomeLayoutNow();
+
+// The palette and focus as the theme and your colours make them, before
+// Edit Home's colours go over them - what "Theme" shows beside those rows.
+static UiPalette g_paletteBase;
+static D3DCOLOR g_focusBase = 0xFFFFFFFF;
+
+// Edit Home's colours over the palette (issue #111): each that isn't
+// "Theme", with the shades that go with it worked out from it.
+static void ApplyPaletteColours(UiPalette &p)
+{
+    const UiHomeLayout &lay = HomeLayoutNow();
+    const int *c = lay.paletteColour;
+    if (c[UI_PALETTE_SIDEBAR] != UI_COLOUR_THEME)
+        p.rail = (D3DCOLOR)UiColourResolve(c[UI_PALETTE_SIDEBAR], p.rail) | 0xFF000000;
+    if (c[UI_PALETTE_PANELS] != UI_COLOUR_THEME)
+        p.surface = (D3DCOLOR)UiColourResolve(c[UI_PALETTE_PANELS], p.surface) | 0xFF000000;
+    if (c[UI_PALETTE_SELECTED] != UI_COLOUR_THEME)
+        p.surfaceHi = (D3DCOLOR)UiColourResolve(c[UI_PALETTE_SELECTED], p.surfaceHi) | 0xFF000000;
+    if (c[UI_PALETTE_BUTTONS] != UI_COLOUR_THEME)
+    {
+        p.button = (D3DCOLOR)UiColourResolve(c[UI_PALETTE_BUTTONS], p.button) | 0xFF000000;
+        p.buttonHi = MixColor(p.button, p.text, 0.12f) | 0xFF000000;
+    }
+    if (c[UI_PALETTE_TEXT2] != UI_COLOUR_THEME)
+    {
+        p.text2 = (D3DCOLOR)UiColourResolve(c[UI_PALETTE_TEXT2], p.text2) | 0xFF000000;
+        p.dim = MixColor(p.text2, p.bgBottom, 0.25f) | 0xFF000000;
+    }
+    if (c[UI_PALETTE_LINES] != UI_COLOUR_THEME)
+    {
+        p.divider = (D3DCOLOR)UiColourResolve(c[UI_PALETTE_LINES], p.divider) | 0xFF000000;
+        p.track = p.divider;
+    }
+}
+
+unsigned long UiPaletteThemeColour(int slot)
+{
+    switch (slot)
+    {
+    case UI_PALETTE_SIDEBAR:  return g_paletteBase.rail;
+    case UI_PALETTE_PANELS:   return g_paletteBase.surface;
+    case UI_PALETTE_SELECTED: return g_paletteBase.surfaceHi;
+    case UI_PALETTE_BUTTONS:  return g_paletteBase.button;
+    case UI_PALETTE_TEXT2:    return g_paletteBase.text2;
+    case UI_PALETTE_LINES:    return g_paletteBase.divider;
+    default:                  return g_focusBase;
+    }
+}
+
 static void ResolveTheme(int theme, int accent)
 {
     if (theme < 0 || theme >= UI_THEME_COUNT)
@@ -2090,6 +2141,13 @@ static void ResolveTheme(int theme, int accent)
     g_theme.accentId = accent;
     g_theme.accent = a.fill;
     g_theme.accentHi = a.hi;
+    // Over a game's wallpaper the frame keeps Series' colours, to read on
+    // any picture: yours go on every other page.
+    if (!g_customDarkScope)
+    {
+        g_paletteBase = g_theme.p;
+        ApplyPaletteColours(g_theme.p);
+    }
     const UiPalette &q = g_theme.p;
     g_theme.accentText = q.light ? a.textLight : a.textDark;
     g_theme.accentDim = (a.fill & 0x00FFFFFF) | 0x8C000000;
@@ -2098,6 +2156,10 @@ static void ResolveTheme(int theme, int accent)
     g_theme.scrim = q.light ? ((q.bgBottom & 0x00FFFFFF) | 0xB8000000) : 0xB0000000;
     g_theme.band = q.light ? ((q.bgBottom & 0x00FFFFFF) | 0xF0000000) : 0xE8000000;
     g_theme.focus = q.focus != 0 ? q.focus : g_theme.accentText;
+    if (!g_customDarkScope)
+        g_focusBase = g_theme.focus;
+    if (HomeLayoutNow().focusColour != UI_COLOUR_THEME)
+        g_theme.focus = (D3DCOLOR)UiColourResolve(HomeLayoutNow().focusColour, g_theme.focus) | 0xFF000000;
     g_theme.storeGlow = MixColor(q.bgTop, a.fill, 0.22f) | 0xFF000000;
     g_theme.ambientGlowA = (a.fill & 0x00FFFFFF) | 0x4D000000;
     if (theme == UI_THEME_SERIES && accent == UI_ACCENT_GREEN && !g_custom.on)
@@ -2226,6 +2288,22 @@ static void ApplyFace()
 }
 
 static void ForgetWrappedText(); // with the wrapping, below
+
+void UiSetHeadingFont(int face, const char *file, const char *boldFile)
+{
+    if (face == UI_FACE_CUSTOM)
+    {
+        if (file == NULL || file[0] == '\0')
+            face = -1;
+        else
+        {
+            g_UiFont.SetCustomHeadingFace(file, boldFile);
+            face = UI_FACE_CUSTOM_HEADING;
+        }
+    }
+    g_UiFont.SetHeadingFace(face >= 0 && face < UI_FACE_COUNT ? face : -1);
+    ForgetWrappedText(); // titles were measured in the old face
+}
 
 void UiSetFont(int face, const char *file, const char *boldFile)
 {
@@ -2546,6 +2624,7 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
     layout->marginCols = layout->marginRows = -1;
     layout->particleAmount = 40.0f;
     layout->particleSpeed = 30.0f;
+    layout->focusGlow = 50.0f;
     layout->fxScanlines = false;
     layout->scanStrength = 40.0f;
     layout->fxVignette = layout->fxGrain = layout->fxCrt = layout->fxLightning = layout->fxSweep = false;
@@ -2585,8 +2664,15 @@ void UiHomeLayoutDefault(UiHomeLayout *layout)
 
 void UiSetHomeLayout(const UiHomeLayout &layout)
 {
+    const bool lookChanged = !g_homeLayoutSet || g_homeLayout.focusColour != layout.focusColour ||
+                             memcmp(g_homeLayout.paletteColour, layout.paletteColour, sizeof(layout.paletteColour)) != 0;
     g_homeLayout = layout;
     g_homeLayoutSet = true;
+    if (g_homeLayout.focusStyle < 0 || g_homeLayout.focusStyle >= UI_FOCUS_STYLE_COUNT)
+        g_homeLayout.focusStyle = UI_FOCUS_RING;
+    g_homeLayout.focusGlow = Clampf(g_homeLayout.focusGlow, 0.0f, 100.0f);
+    if (lookChanged && g_themeResolved)
+        ResolveTheme(g_theme.id, g_theme.accentId); // the palette with the colours over it
     g_UiFont.SetIconWeight(layout.iconWeight);
     for (int i = 0; i < UI_HOME_PART_COUNT; ++i)
     {
@@ -3310,9 +3396,24 @@ static void GlideRing(float *x, float *y, float *w, float *h, float *radius)
 
 // The focus ring: white, a little outside the thing focused, its corners
 // following the thing's own. It glides there - see Focus motion above.
+//
+// Edit Home's Focus (issue #120) makes it a soft glow round the thing
+// instead, or both: a blurred band outside its edge, nothing over the
+// thing itself, so it can be drawn after it as the ring is.
 static void FocusRingColored(float x, float y, float w, float h, float radius, D3DCOLOR color)
 {
     GlideRing(&x, &y, &w, &h, &radius);
+    const UiHomeLayout &lay = HomeLayoutNow();
+    if (lay.focusStyle == UI_FOCUS_GLOW || lay.focusStyle == UI_FOCUS_BOTH)
+    {
+        const float blur = S(6.0f + Clampf(lay.focusGlow, 0.0f, 100.0f) * 0.34f);
+        ShapeStyle s = Shape(radius);
+        s.stroke = 1.0f; // with a blur: outside the edge only (the shape shader)
+        s.blur = blur;
+        DrawShape(NULL, x, y, w, h, blur, 0, 0, 1, 1, WithAlpha(color, 0.9f), 0xFFFFFFFF, 0xFFFFFFFF, true, s);
+    }
+    if (lay.focusStyle == UI_FOCUS_GLOW)
+        return;
     const float t = S(3.0f), gap = S(3.0f), out = t + gap;
     StrokeRound(x - out, y - out, w + out * 2.0f, h + out * 2.0f, radius > 0.0f ? radius + out : 0.0f, t, color);
 }
@@ -20039,6 +20140,8 @@ static void DrawCarouselTuner()
             y += groupH;
         if (g_tunerRows[i].section != NULL)
             y += headH;
+        if (g_tunerRows[i].fold != UI_TUNER_FOLD_NONE && i > 0)
+            y += S(6.0f); // a little room above each folding heading
         tops[i] = y;
         y += rowH;
     }
@@ -20090,6 +20193,26 @@ static void DrawCarouselTuner()
         {
             FillRound(x + S(8.0f), ry + S(2.0f), w - S(16.0f), rowH - S(4.0f), R(6.0f), COL_SURFACE_HI);
             FillRound(x + S(8.0f), ry + S(8.0f), S(4.0f), rowH - S(16.0f), S(2.0f), COL_GREEN);
+        }
+        if (row.fold != UI_TUNER_FOLD_NONE)
+        {
+            // A folding heading: a line over it, and a chevron at the right -
+            // down while its rows show, right while they're folded away.
+            if (i > 0)
+                FillRound(x + pad, ry - S(3.0f), w - pad * 2.0f, S(1.0f), 0.0f, COL_DIVIDER);
+            const float cx = valueRight - S(8.0f), t = S(2.5f);
+            const D3DCOLOR c = on ? COL_TEXT : COL_TEXT2;
+            if (row.fold == UI_TUNER_FOLD_OPEN)
+            {
+                DrawLine(cx - S(6.0f), mid - S(3.0f), cx, mid + S(3.0f), t, c);
+                DrawLine(cx, mid + S(3.0f), cx + S(6.0f), mid - S(3.0f), t, c);
+            }
+            else
+            {
+                DrawLine(cx - S(3.0f), mid - S(6.0f), cx + S(3.0f), mid, t, c);
+                DrawLine(cx + S(3.0f), mid, cx - S(3.0f), mid + S(6.0f), t, c);
+            }
+            continue;
         }
         if (row.kind == UI_TUNER_SWATCHES && row.swatchCount > 0)
         {
@@ -20170,6 +20293,12 @@ static void DrawCarouselTuner()
             continue; // the strip is the whole row
         const bool on = i == g_tunerFocus;
         const float mid = ry + rowH * 0.5f;
+        if (row.fold != UI_TUNER_FOLD_NONE)
+        {
+            TextMid(x + pad + S(6.0f), mid, 0.78f, on ? COL_TEXT : COL_TEXT2, TrEnglish(row.label), ATGFONT_TRUNCATED,
+                    w * 0.7f, true);
+            continue;
+        }
         const float labelX = x + pad + S(6.0f) + (row.swatch != 0 ? S(26.0f) : 0.0f);
         TextMid(labelX, mid, scale, on ? COL_TEXT : COL_TEXT2, TrEnglish(row.label), ATGFONT_TRUNCATED,
                 w * 0.55f, on);

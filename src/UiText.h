@@ -63,6 +63,7 @@ enum UiFace
     UI_FACE_CHAKRA_PETCH,
     UI_FACE_CUSTOM,    // a TrueType file of your own: SetCustomFace says which
     UI_FACE_NOTO_SC,   // Chinese, whatever the theme picks: never chosen itself
+    UI_FACE_CUSTOM_HEADING, // a TrueType file of your own for headings: SetCustomHeadingFace
     UI_FACE_COUNT
 };
 
@@ -114,6 +115,13 @@ public:
     // ("Fonts/Mine.ttf"); bold NULL draws bold in the regular. Takes effect
     // at the next SetFace(UI_FACE_CUSTOM).
     void SetCustomFace(const char *regular, const char *bold);
+
+    // The face bold text - titles and headings - is drawn in, over SetFace's
+    // (UI_FACE_*); -1 draws it in SetFace's, as before. Its bold is used for
+    // it, or its regular if it has none.
+    void SetHeadingFace(int face);
+    // UI_FACE_CUSTOM_HEADING's files, as SetCustomFace's.
+    void SetCustomHeadingFace(const char *regular, const char *bold);
 
     // GetFace, but different for each custom file too - for caches of
     // anything measured in the face.
@@ -170,6 +178,7 @@ private:
     bool  m_ready;
     int   m_face;
     int   m_override; // FaceForText's, for the one string being drawn or measured; -1 none
+    int   m_heading;  // SetHeadingFace's, for bold text; -1 none
 };
 
 #endif // __UiText_h

@@ -1832,6 +1832,12 @@ static const char *const kTileShapeKeys[UI_TILE_SHAPE_COUNT] = { "1x1", "4x3", "
 static const char *const kTileShapeNames[UI_TILE_SHAPE_COUNT] = { "Square (1:1)", "4:3", "Wide (16:9)", "3:4",
                                                                   "Tall (9:16)" };
 static const char *const kIconWeightKeys[UI_ICON_WEIGHT_COUNT] = { "regular", "light", "bold", "fill" };
+// How focus is shown, and the app's own colours over the theme's, as
+// settings.txt and theme.txt have them (issues #120, #111).
+static const char *const kFocusStyleKeys[UI_FOCUS_STYLE_COUNT] = { "ring", "glow", "both" };
+static const char *const kPaletteKeys[UI_PALETTE_COUNT] = { "colors-sidebar: ", "colors-panels: ",
+                                                             "colors-selected: ", "colors-buttons: ",
+                                                             "colors-secondary-text: ", "colors-lines: " };
 static const char *const kIconWeightNames[UI_ICON_WEIGHT_COUNT] = { "Regular", "Light", "Bold", "Fill" };
 static const char *const kTileBgKeys[UI_TILE_BG_COUNT] = { "colour", "picture", "games" };
 static const char *const kTileBgNames[UI_TILE_BG_COUNT] = { "Colour", "A picture", "Your games" };
@@ -2930,6 +2936,20 @@ static void ApplyHomeLayout()
         ReadCarouselChoice("home-icon-weight: ", kIconWeightKeys, UI_ICON_WEIGHT_COUNT, &fx);
         if (fx >= 0)
             lay.iconWeight = fx;
+        ReadCarouselChoice("home-focus: ", kFocusStyleKeys, UI_FOCUS_STYLE_COUNT, &lay.focusStyle);
+        ReadCarouselNumber("home-focus-glow: ", &lay.focusGlow);
+        {
+            char text[32];
+            GetSettingsShort("home-focus-colour: ", text, sizeof(text));
+            if (text[0] != '\0')
+                ParseColourValue(text, &lay.focusColour);
+            for (int k = 0; k < UI_PALETTE_COUNT; ++k)
+            {
+                GetSettingsShort(kPaletteKeys[k], text, sizeof(text));
+                if (text[0] != '\0')
+                    ParseColourValue(text, &lay.paletteColour[k]);
+            }
+        }
         fx = -1;
         ReadCarouselChoice("home-fx-particles: ", onOff, 2, &fx);
         if (fx >= 0)
@@ -3150,6 +3170,7 @@ static void MigrateThemeBackground()
 // file's bold is found beside it by name - Mine-Regular.ttf's Mine-Bold.ttf
 // or Mine-SemiBold.ttf - or the regular draws bold too.
 #define FONT_KEY "font: "
+#define FONT_HEADINGS_KEY "font-headings: " // titles and headings: unset for the font's own (issue #121)
 #define FONTS_DIR "game:\\Fonts"
 
 struct FontPreset
@@ -3170,6 +3191,8 @@ static const FontPreset kFontPresets[] = {
 
 // The font as it is now - Edit Home changes it before it's saved.
 static char g_fontSetting[160] = "";
+// And the headings', "" for the font's own.
+static char g_headingFontSetting[160] = "";
 
 static bool FileExists(const char *path)
 {
@@ -3480,6 +3503,42 @@ static void ArtFileName(const char *value, char *out, size_t size)
     out[size - 1] = '\0';
 }
 
+// A font file's setting - "Mine.ttf", or a theme's "Theme/Mine.ttf" - as
+// XUI's locators for it and its bold: paths under game:, forward slashes.
+// boldFile "" when it has no bold. False if the file isn't there.
+static bool FontFilesFor(const char *value, char *file, char *boldFile)
+{
+    char path[300], dir[260];
+    const char *name = ArtSplit(ART_FONTS, value, dir, sizeof(dir));
+    _snprintf(path, sizeof(path), "%s\\%s", dir, name);
+    path[sizeof(path) - 1] = '\0';
+    if (!FileExists(path))
+    {
+        dprintf("[fonts] %s isn't there - the theme's font instead\n", path);
+        return false;
+    }
+    char bold[96];
+    FontBoldSibling(dir, name, bold, sizeof(bold));
+    const char *under = dir + 6; // past "game:\\"
+    _snprintf(file, 128, "%s/%s", under, name);
+    file[127] = '\0';
+    if (bold[0] != '\0')
+        _snprintf(boldFile, 128, "%s/%s", under, bold);
+    else
+        boldFile[0] = '\0';
+    boldFile[127] = '\0';
+    for (char *p = file; *p != '\0'; ++p)
+        if (*p == '\\')
+            *p = '/';
+    for (char *p = boldFile; *p != '\0'; ++p)
+        if (*p == '\\')
+            *p = '/';
+    dprintf("[fonts] %s, bold %s\n", value, bold[0] != '\0' ? bold : "(the same)");
+    return true;
+}
+
+static void ApplyHeadingFontValue(const char *value);
+
 // The font a setting's value says, put on.
 static void ApplyFontValue(const char *value)
 {
@@ -3503,32 +3562,38 @@ static void ApplyFontValue(const char *value)
             UiSetFont(kFontPresets[i].face, NULL, NULL);
             return;
         }
-    char path[300], dir[260];
-    const char *name = ArtSplit(ART_FONTS, value, dir, sizeof(dir));
-    _snprintf(path, sizeof(path), "%s\\%s", dir, name);
-    path[sizeof(path) - 1] = '\0';
-    if (!FileExists(path))
+    char file[128], boldFile[128];
+    if (!FontFilesFor(value, file, boldFile))
     {
-        dprintf("[fonts] %s isn't there - the theme's font instead\n", path);
         UiSetFont(-1, NULL, NULL);
         return;
     }
-    // XUI's locator: the path under game:, forward slashes.
-    char bold[96], file[128], boldFile[128];
-    FontBoldSibling(dir, name, bold, sizeof(bold));
-    const char *under = dir + 6; // past "game:\\"
-    _snprintf(file, sizeof(file), "%s/%s", under, name);
-    file[sizeof(file) - 1] = '\0';
-    _snprintf(boldFile, sizeof(boldFile), "%s/%s", under, bold);
-    boldFile[sizeof(boldFile) - 1] = '\0';
-    for (char *p = file; *p != '\0'; ++p)
-        if (*p == '\\')
-            *p = '/';
-    for (char *p = boldFile; *p != '\0'; ++p)
-        if (*p == '\\')
-            *p = '/';
-    UiSetFont(UI_FACE_CUSTOM, file, bold[0] != '\0' ? boldFile : NULL);
-    dprintf("[fonts] %s, bold %s\n", value, bold[0] != '\0' ? bold : "(the same)");
+    UiSetFont(UI_FACE_CUSTOM, file, boldFile[0] != '\0' ? boldFile : NULL);
+}
+
+// The headings' font a setting's value says, put on: "" for the font's own.
+static void ApplyHeadingFontValue(const char *value)
+{
+    _snprintf(g_headingFontSetting, sizeof(g_headingFontSetting), "%s", value);
+    g_headingFontSetting[sizeof(g_headingFontSetting) - 1] = '\0';
+    if (value[0] == '\0')
+    {
+        UiSetHeadingFont(-1, NULL, NULL);
+        return;
+    }
+    for (int i = 0; i < FONT_PRESET_COUNT; ++i)
+        if (_stricmp(value, kFontPresets[i].key) == 0)
+        {
+            UiSetHeadingFont(kFontPresets[i].face, NULL, NULL);
+            return;
+        }
+    char file[128], boldFile[128];
+    if (!FontFilesFor(value, file, boldFile))
+    {
+        UiSetHeadingFont(-1, NULL, NULL);
+        return;
+    }
+    UiSetHeadingFont(UI_FACE_CUSTOM, file, boldFile[0] != '\0' ? boldFile : NULL);
 }
 
 static void ApplyFontSetting()
@@ -3536,6 +3601,8 @@ static void ApplyFontSetting()
     char value[160];
     GetSettingsShort(FONT_KEY, value, sizeof(value));
     ApplyFontValue(value);
+    GetSettingsShort(FONT_HEADINGS_KEY, value, sizeof(value));
+    ApplyHeadingFontValue(value);
 }
 
 // The font's name as Edit Home shows it.
@@ -3569,6 +3636,25 @@ static void StepFont(int step)
             at = FONT_PRESET_COUNT + i;
     at = ((at + step) % total + total) % total;
     ApplyFontValue(at < FONT_PRESET_COUNT ? kFontPresets[at].key : files[at - FONT_PRESET_COUNT]);
+}
+
+// Left and right on the headings' font: the font's own, each preset, then
+// each file.
+static void StepHeadingFont(int step)
+{
+    static char files[ART_CHOICES_MAX][128];
+    const int fileCount = ListArtChoices(ART_FONTS, files, ART_CHOICES_MAX);
+    const int total = 1 + FONT_PRESET_COUNT + fileCount;
+    int at = 0;
+    for (int i = 0; i < FONT_PRESET_COUNT; ++i)
+        if (_stricmp(g_headingFontSetting, kFontPresets[i].key) == 0)
+            at = 1 + i;
+    for (int i = 0; i < fileCount; ++i)
+        if (_stricmp(g_headingFontSetting, files[i]) == 0)
+            at = 1 + FONT_PRESET_COUNT + i;
+    at = ((at + step) % total + total) % total;
+    ApplyHeadingFontValue(at == 0 ? "" : at <= FONT_PRESET_COUNT ? kFontPresets[at - 1].key
+                                                                 : files[at - 1 - FONT_PRESET_COUNT]);
 }
 
 // The PC helper's pairing, from settings.txt into PcHelper.
@@ -8600,7 +8686,9 @@ enum ColourTargetKind
     COLOUR_TARGET_BUTTON_BORDER,
     COLOUR_TARGET_BUTTON_LETTER,
     COLOUR_TARGET_THEME_BG,      // the app's colours: the background
-    COLOUR_TARGET_THEME_ACCENT   // and the accent
+    COLOUR_TARGET_THEME_ACCENT,  // and the accent
+    COLOUR_TARGET_PALETTE,       // a colour over the theme's: index UI_PALETTE_*
+    COLOUR_TARGET_APP_FOCUS      // focus everywhere
 };
 static void TunerColour(UiTunerRow &row, const char *label, int kind, int index);
 static void StepColourTarget(int kind, int index, int step);
@@ -9099,6 +9187,20 @@ static void SaveTuner()
         ok = SetSettingsValue("home-fx-stage-light: ", lay.fxStageLight ? "on" : "off") && ok;
         ok = SetSettingsValue("home-fx-glow: ", lay.fxGlow ? "on" : "off") && ok;
         ok = SetSettingsValue("home-icon-weight: ", kIconWeightKeys[lay.iconWeight]) && ok;
+        {
+            ok = SetSettingsValue("home-focus: ", kFocusStyleKeys[lay.focusStyle]) && ok;
+            char text[32];
+            _snprintf(text, sizeof(text), "%d", (int)floorf(lay.focusGlow + 0.5f));
+            text[sizeof(text) - 1] = '\0';
+            ok = SetSettingsValue("home-focus-glow: ", text) && ok;
+            FormatColourValue(lay.focusColour, text, sizeof(text));
+            ok = SetSettingsValue("home-focus-colour: ", text) && ok;
+            for (int k = 0; k < UI_PALETTE_COUNT; ++k)
+            {
+                FormatColourValue(lay.paletteColour[k], text, sizeof(text));
+                ok = SetSettingsValue(kPaletteKeys[k], text) && ok;
+            }
+        }
         ok = SetSettingsValue("home-fx-particles: ", lay.fxParticles ? "on" : "off") && ok;
         ok = SetSettingsValue("home-particles-style: ", kParticleStyleKeys[lay.particleStyle]) && ok;
         char particles[32];
@@ -9133,6 +9235,7 @@ static void SaveTuner()
         }
     ok = SaveCustomColors() && ok;
     ok = SetSettingsValue(FONT_KEY, g_fontSetting) && ok;
+    ok = SetSettingsValue(FONT_HEADINGS_KEY, g_headingFontSetting) && ok;
     for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
     {
         char tileText[768];
@@ -9472,11 +9575,16 @@ enum EditScreenRow
     EDIT_S_SOUNDS,    // the sounds'
     EDIT_S_SOUND_VOLUME, // and how loud
     EDIT_S_FONT,      // the typeface: the theme's, a preset, or one of yours
+    EDIT_S_HEADING_FONT, // titles' and headings': the font's, a preset, or one of yours
     EDIT_S_ICON_WEIGHT, // the icons: Phosphor's Regular or Bold
     EDIT_S_BG_COLOUR, // the background's colour
     EDIT_S_CONTRAST,  // how far surfaces stand from it
     EDIT_S_TEXT,      // the text: auto, light or dark
     EDIT_S_AC_COLOUR, // the accent's
+    EDIT_S_PALETTE,   // the app's own colours over the theme's: a row each UI_PALETTE_*
+    EDIT_S_FOCUS_STYLE = EDIT_S_PALETTE + UI_PALETTE_COUNT, // focus everywhere: a ring, a glow, or both
+    EDIT_S_FOCUS_COLOUR,
+    EDIT_S_FOCUS_GLOW, // how far the glow spreads, with one
     EDIT_S_PAD_SIDE,
     EDIT_S_PAD_EDGE,
     EDIT_S_RESET,     // padding, styles, floor and dimming back to the default
@@ -9487,7 +9595,30 @@ enum EditScreenRow
 // wrote past its end and crashed.
 #define EDIT_S_FX_MORE_END EDIT_S_BUTTONS // one past kScreenFx's rows: a value of its own made a blank row
 typedef char ScreenFxRowsFit[EDIT_S_FX_MORE_END - EDIT_S_FX_MORE == 2 * SCREEN_FX_COUNT ? 1 : -1];
-typedef char EditScreenRowsFit[EDIT_S_ROW_COUNT <= UI_TUNER_ROWS_MAX ? 1 : -1];
+// The Screen panel's rows fold away under headings: each a range of the
+// rows above, A on its heading shows or hides them. Reset stays below all.
+struct ScreenSection
+{
+    int first, last; // EDIT_S_* rows, last not included
+    const char *name;
+};
+static const ScreenSection kScreenSections[] = {
+    { 0, EDIT_S_TILE_ENTRANCE, "Widgets" },
+    { EDIT_S_TILE_ENTRANCE, EDIT_S_BACKGROUND, "Tiles" },
+    { EDIT_S_BACKGROUND, EDIT_S_FX_ROLL, "Background" },
+    { EDIT_S_FX_ROLL, EDIT_S_BUTTONS, "Effects" },
+    { EDIT_S_BUTTONS, EDIT_S_BG_COLOUR, "Style" },
+    { EDIT_S_BG_COLOUR, EDIT_S_FOCUS_STYLE, "Colours" },
+    { EDIT_S_FOCUS_STYLE, EDIT_S_PAD_SIDE, "Focus" },
+    { EDIT_S_PAD_SIDE, EDIT_S_RESET, "Edges" },
+};
+#define SCREEN_SECTION_COUNT ((int)(sizeof(kScreenSections) / sizeof(kScreenSections[0])))
+// A heading's row id: past the rows', one each.
+#define EDIT_S_HEADING(s) (EDIT_S_ROW_COUNT + (s))
+#define EDIT_S_ID_COUNT (EDIT_S_ROW_COUNT + SCREEN_SECTION_COUNT)
+// Which show their rows - Widgets at first, the rest folded - until Omni360 closes.
+static bool g_screenSectionOpen[SCREEN_SECTION_COUNT] = { true };
+typedef char EditScreenRowsFit[EDIT_S_ROW_COUNT + 8 <= UI_TUNER_ROWS_MAX ? 1 : -1];
 typedef char CarouselRowsFit[TUNER_ROW_COUNT <= UI_TUNER_ROWS_MAX ? 1 : -1];
 
 static bool g_editOpen = false;
@@ -9505,6 +9636,7 @@ static UiCustomColors g_editColors0;
 static int g_editTheme0 = 0;
 static char g_editAccent0[24] = ""; // as settings.txt had it: "" for the theme's own
 static char g_editFont0[96] = "";
+static char g_editHeadingFont0[96] = "";
 
 
 // Whether a Screen row applies to what's picked now: the wallpaper's only
@@ -9524,6 +9656,8 @@ static bool ScreenRowShown(int row)
         return bg == UI_HOME_BG_CUSTOM || (bg == UI_HOME_BG_GAME && WallFallbackSetting());
     if (row == EDIT_S_WALL_FALLBACK)
         return bg == UI_HOME_BG_GAME;
+    if (row == EDIT_S_FOCUS_GLOW)
+        return lay.focusStyle != UI_FOCUS_RING;
     if (row >= EDIT_S_BTN_SHAPE && row <= EDIT_S_BTN_OTHERS)
     {
         const UiButtonDesign &d = lay.buttonDesign;
@@ -9594,16 +9728,26 @@ static bool ScreenColourTarget(int srow, int *kind, int *index)
         *kind = COLOUR_TARGET_THEME_BG;
     else if (srow == EDIT_S_AC_COLOUR)
         *kind = COLOUR_TARGET_THEME_ACCENT;
+    else if (srow >= EDIT_S_PALETTE && srow < EDIT_S_PALETTE + UI_PALETTE_COUNT)
+        *kind = COLOUR_TARGET_PALETTE, *index = srow - EDIT_S_PALETTE;
+    else if (srow == EDIT_S_FOCUS_COLOUR)
+        *kind = COLOUR_TARGET_APP_FOCUS;
     else
         return false;
     return true;
 }
+
+// The app's own colours' rows, as UI_PALETTE_*.
+static const char *const kPaletteLabels[UI_PALETTE_COUNT] = { "Sidebar", "Panels", "Selected row", "Buttons",
+                                                              "Secondary text", "Lines and bars" };
 
 // The picker's heading for a Screen colour row.
 static const char *ScreenColourTitle(int srow)
 {
     static const char *const kOwn[4] = { "A colour", "B colour", "X colour", "Y colour" };
     static const char *const kGrad[3] = { "First colour", "Second colour", "Third colour" };
+    if (srow >= EDIT_S_PALETTE && srow < EDIT_S_PALETTE + UI_PALETTE_COUNT)
+        return kPaletteLabels[srow - EDIT_S_PALETTE];
     if (srow >= EDIT_S_GRAD_COLOR && srow < EDIT_S_GRAD_COLOR + 3)
         return kGrad[srow - EDIT_S_GRAD_COLOR];
     if (srow >= EDIT_S_BTN_OWN && srow < EDIT_S_BTN_OWN + 4)
@@ -9618,6 +9762,7 @@ static const char *ScreenColourTitle(int srow)
     case EDIT_S_BTN_ONE:           return "Button colour";
     case EDIT_S_BTN_BORDER_COLOUR: return "Border colour";
     case EDIT_S_BTN_LETTER:        return "Button letters";
+    case EDIT_S_FOCUS_COLOUR:      return "Focus colour";
     case EDIT_S_BG_COLOUR:         return "Background colour";
     default:                       return "Accent colour";
     }
@@ -9626,17 +9771,54 @@ static const char *ScreenColourTitle(int srow)
 // The Screen rows shown, in order, as EDIT_S_*; their count.
 static int ScreenRowsShown(int *rows)
 {
+    // Each heading with something under it, then its rows while it's open.
     int n = 0;
-    for (int r = 0; r < EDIT_S_ROW_COUNT; ++r)
-        if (ScreenRowShown(r))
-            rows[n++] = r;
+    for (int s = 0; s < SCREEN_SECTION_COUNT; ++s)
+    {
+        const int at = n;
+        rows[n++] = EDIT_S_HEADING(s);
+        int under = 0;
+        for (int r = kScreenSections[s].first; r < kScreenSections[s].last; ++r)
+            if (ScreenRowShown(r))
+            {
+                ++under;
+                if (g_screenSectionOpen[s])
+                    rows[n++] = r;
+            }
+        if (under == 0)
+            n = at; // nothing to show under it: no heading either
+    }
+    if (ScreenRowShown(EDIT_S_RESET))
+        rows[n++] = EDIT_S_RESET;
     return n;
+}
+
+static int ScreenSectionOf(int row)
+{
+    for (int s = 0; s < SCREEN_SECTION_COUNT; ++s)
+        if (row >= kScreenSections[s].first && row < kScreenSections[s].last)
+            return s;
+    return -1;
+}
+
+// Onto a row of the Screen panel, its heading opened first.
+static void FocusScreenRow(int id)
+{
+    const int s = ScreenSectionOf(id);
+    if (s >= 0)
+        g_screenSectionOpen[s] = true;
+    int rows[EDIT_S_ID_COUNT];
+    const int n = ScreenRowsShown(rows);
+    g_editRow = 0;
+    for (int r = 0; r < n; ++r)
+        if (rows[r] == id)
+            g_editRow = r;
 }
 
 // The Screen row focused, as EDIT_S_*.
 static int ScreenRowNow()
 {
-    int rows[EDIT_S_ROW_COUNT];
+    int rows[EDIT_S_ID_COUNT];
     const int n = ScreenRowsShown(rows);
     return rows[g_editRow < 0 ? 0 : (g_editRow < n ? g_editRow : n - 1)];
 }
@@ -10242,7 +10424,7 @@ static int EditPanelRows()
     }
     if (g_editPanel == EDIT_PANEL_SCREEN)
     {
-        int rows[EDIT_S_ROW_COUNT];
+        int rows[EDIT_S_ID_COUNT];
         return ScreenRowsShown(rows);
     }
     if (g_editPanel == UI_WIDGET_CAROUSEL)
@@ -10764,6 +10946,8 @@ static unsigned long ColourTargetTheme(int kind, int index)
     case COLOUR_TARGET_ANIMATED:     return UiThemeColour(index == 0 && kind == COLOUR_TARGET_ANIMATED ? 4 : 0);
     case COLOUR_TARGET_BUTTON_ONE:   return UiThemeColour(3);
     case COLOUR_TARGET_BUTTON_OWN:   return kClassic[index & 3];
+    case COLOUR_TARGET_PALETTE:      return UiPaletteThemeColour(index);
+    case COLOUR_TARGET_APP_FOCUS:    return UiPaletteThemeColour(-1);
     case COLOUR_TARGET_THEME_BG:
     case COLOUR_TARGET_THEME_ACCENT:
     {
@@ -10867,6 +11051,8 @@ static int ColourTargetGet(int kind, int index)
     case COLOUR_TARGET_BUTTON_OWN:    return lay.buttonDesign.own[index & 3];
     case COLOUR_TARGET_BUTTON_BORDER: return lay.buttonDesign.borderColour;
     case COLOUR_TARGET_BUTTON_LETTER: return lay.buttonDesign.letter;
+    case COLOUR_TARGET_PALETTE:       return lay.paletteColour[index % UI_PALETTE_COUNT];
+    case COLOUR_TARGET_APP_FOCUS:     return lay.focusColour;
     case COLOUR_TARGET_FOCUS:
     case COLOUR_TARGET_CAROUSEL_TEXT:
     {
@@ -10952,6 +11138,8 @@ static void ColourTargetSet(int kind, int index, int value)
     case COLOUR_TARGET_BUTTON_OWN:    lay.buttonDesign.own[index & 3] = value; break;
     case COLOUR_TARGET_BUTTON_BORDER: lay.buttonDesign.borderColour = value; break;
     case COLOUR_TARGET_BUTTON_LETTER: lay.buttonDesign.letter = value; break;
+    case COLOUR_TARGET_PALETTE:       lay.paletteColour[index % UI_PALETTE_COUNT] = value; break;
+    case COLOUR_TARGET_APP_FOCUS:     lay.focusColour = value; break;
     case COLOUR_TARGET_SOLID:         memcpy(lay.solidColor, hsv, sizeof(hsv)); break;
     case COLOUR_TARGET_GRADIENT:      memcpy(lay.gradColor[index % 3], hsv, sizeof(hsv)); break;
     case COLOUR_TARGET_ANIMATED:      memcpy(lay.animColor[index & 1], hsv, sizeof(hsv)); break;
@@ -11616,6 +11804,14 @@ static void PublishEdit()
             rows[EDIT_S_FONT].opens = true;
             rows[EDIT_S_FONT].help = "The font everywhere in the app. Press A to add your own: a .ttf from a USB stick. "
                                      "A bold one beside it (Name-Bold.ttf) comes too.";
+            if (g_headingFontSetting[0] == '\0')
+                strcpy(fontName, "Same as Font");
+            else
+                FontDisplayName(g_headingFontSetting, fontName, sizeof(fontName));
+            TunerText(rows[EDIT_S_HEADING_FONT], "Headings font", fontName);
+            rows[EDIT_S_HEADING_FONT].opens = true;
+            rows[EDIT_S_HEADING_FONT].help = "Titles and headings - everything in bold - in a font of their own. "
+                                             "Press A to add your own .ttf from a USB stick.";
         }
         {
             // Colours: yours, or as they'd start from the theme's.
@@ -11648,6 +11844,30 @@ static void PublishEdit()
             rows[EDIT_S_AC_COLOUR].swatch = accent;
         }
         {
+            // The app's own colours over those, and focus.
+            static const char *const kPaletteHelp[UI_PALETTE_COUNT] = {
+                "The sidebar on Games and Apps. Theme leaves the theme's.",
+                "Rows, cards and panels on every page. Theme leaves the theme's.",
+                "The row you're on, and the page you're on in the sidebar. Theme leaves the theme's.",
+                "Buttons on rows, like Install and Play. Theme leaves the theme's.",
+                "The smaller text under names and titles. Theme leaves the theme's.",
+                "Lines between rows, and the empty part of progress and storage bars. Theme leaves the theme's." };
+            for (int k = 0; k < UI_PALETTE_COUNT; ++k)
+            {
+                TunerColour(rows[EDIT_S_PALETTE + k], kPaletteLabels[k], COLOUR_TARGET_PALETTE, k);
+                rows[EDIT_S_PALETTE + k].help = kPaletteHelp[k];
+            }
+            static const char *const kFocusNames[UI_FOCUS_STYLE_COUNT] = { "Ring", "Glow", "Ring and glow" };
+            TunerText(rows[EDIT_S_FOCUS_STYLE], "Focus", kFocusNames[lay.focusStyle]);
+            rows[EDIT_S_FOCUS_STYLE].section = "Focus";
+            rows[EDIT_S_FOCUS_STYLE].help = "How what you're on is shown on every page: a ring round it, a soft glow, "
+                                            "or both. Home's carousel has its own, in its options.";
+            TunerColour(rows[EDIT_S_FOCUS_COLOUR], "Focus colour", COLOUR_TARGET_APP_FOCUS, 0);
+            rows[EDIT_S_FOCUS_COLOUR].help = "The ring's and the glow's colour. Theme leaves the theme's.";
+            TunerNumber(rows[EDIT_S_FOCUS_GLOW], "Glow size", lay.focusGlow, "%", 0.0f, 100.0f);
+            rows[EDIT_S_FOCUS_GLOW].help = "How far the glow spreads.";
+        }
+        {
             int mc, mr;
             UiHomeMargins(&mc, &mr);
             char side[24], edge[24];
@@ -11665,10 +11885,53 @@ static void PublishEdit()
         }
         TunerButton(rows[EDIT_S_RESET], "Reset to default", "");
         rows[EDIT_S_RESET].help = "Put the background, style and edges back as they were at first.";
-        int shownRows[EDIT_S_ROW_COUNT];
+        int shownRows[EDIT_S_ID_COUNT];
         const int count = ScreenRowsShown(shownRows);
         static UiTunerRow visible[UI_TUNER_ROWS_MAX]; // static: a few KB, off the stack
-        CompactTunerRows(rows, shownRows, count, 0, EDIT_S_ROW_COUNT, visible);
+        {
+            // The headings fold: their names are the heading rows', not over
+            // the first row under them. The headings inside - Gradient,
+            // Animated - stay over theirs.
+            for (int s = 0; s < SCREEN_SECTION_COUNT; ++s)
+                for (int r = kScreenSections[s].first; r < kScreenSections[s].last; ++r)
+                    if (rows[r].section != NULL && strcmp(rows[r].section, kScreenSections[s].name) == 0)
+                        rows[r].section = NULL;
+            const char *heading = NULL;
+            int k = 0;
+            for (int i = 0; i < count; ++i)
+            {
+                const int id = shownRows[i];
+                if (id >= EDIT_S_ROW_COUNT)
+                {
+                    const int s = id - EDIT_S_ROW_COUNT;
+                    UiTunerRow &h = visible[k++];
+                    memset(&h, 0, sizeof(h));
+                    h.label = kScreenSections[s].name;
+                    h.kind = UI_TUNER_BUTTON;
+                    h.fold = g_screenSectionOpen[s] ? UI_TUNER_FOLD_OPEN : UI_TUNER_FOLD_CLOSED;
+                    h.help = g_screenSectionOpen[s] ? "A hides these." : "A shows these.";
+                    // A heading inside starts again from the next row on.
+                    heading = NULL;
+                    continue;
+                }
+                // A heading inside a section, over a row that isn't shown:
+                // over the next one that is, as CompactTunerRows does.
+                const int prev = (i > 0 && shownRows[i - 1] < EDIT_S_ROW_COUNT) ? shownRows[i - 1] + 1
+                                                                                : (ScreenSectionOf(id) >= 0
+                                                                                       ? kScreenSections[ScreenSectionOf(id)].first
+                                                                                       : id);
+                for (int r = prev; r < id; ++r)
+                    if (rows[r].section != NULL)
+                        heading = rows[r].section;
+                visible[k] = rows[id];
+                if (visible[k].section == NULL)
+                    visible[k].section = heading;
+                heading = NULL;
+                ++k;
+            }
+            if (g_editRow >= count)
+                g_editRow = count - 1;
+        }
         UiSetCarouselTuner(visible, count, g_editRow, onLeft, "Screen", NULL);
         return;
     }
@@ -12057,6 +12320,7 @@ static void OpenHomeEdit()
     g_editTheme0 = ThemeSetting();
     GetSettingsShort(ACCENT_KEY, g_editAccent0, sizeof(g_editAccent0));
     _snprintf(g_editFont0, sizeof(g_editFont0), "%s", g_fontSetting);
+    _snprintf(g_editHeadingFont0, sizeof(g_editHeadingFont0), "%s", g_headingFontSetting);
     PublishEdit();
     UiHomeEditShowPage(UiHomePageShown()); // stays on the page you're on, not the carousel's
 }
@@ -12111,6 +12375,7 @@ static void CloseHomeEdit(bool keep)
         UiSetCustomColors(g_editColors0);
         UiSetTheme(ThemeSetting(), AccentSetting());
         ApplyFontValue(g_editFont0);
+        ApplyHeadingFontValue(g_editHeadingFont0);
     }
     g_editOpen = false;
     g_editPanel = EDIT_PANEL_NONE;
@@ -12150,7 +12415,8 @@ static bool IsLookSetting(const char *line)
     if (strncmp(line, "home-view: ", 11) == 0)
         return false; // what Home's row shows is yours, not the theme's
     static const char *const kPrefixes[] = { "theme: ", "accent: ", "carousel-", "home-", "colors", "tile-style: ",
-                                             "case-banner: ", "font: ", THEME_NAME_KEY, THEME_FOLDER_KEY };
+                                             "case-banner: ", "font: ", FONT_HEADINGS_KEY, THEME_NAME_KEY,
+                                             THEME_FOLDER_KEY };
     for (int i = 0; i < (int)(sizeof(kPrefixes) / sizeof(kPrefixes[0])); ++i)
         if (strncmp(line, kPrefixes[i], strlen(kPrefixes[i])) == 0)
             return true;
@@ -12306,13 +12572,16 @@ static void CopyArtIntoTheme(const char *themeFolder)
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
     // Each image widget's file is its own: the images kind once per copy.
-    const char *values[ART_KIND_COUNT + UI_HOME_COPIES - 1] = { lay.buttonsFile, lay.soundsFolder, g_fontSetting,
-                                                              lay.image[0] };
+    // And the headings' font last.
+    const int headings = ART_KIND_COUNT + UI_HOME_COPIES - 1;
+    const char *values[ART_KIND_COUNT + UI_HOME_COPIES] = { lay.buttonsFile, lay.soundsFolder, g_fontSetting,
+                                                          lay.image[0] };
     for (int c = 1; c < UI_HOME_COPIES; ++c)
         values[ART_KIND_COUNT + c - 1] = lay.image[c];
-    for (int at = 0; at < ART_KIND_COUNT + UI_HOME_COPIES - 1; ++at)
+    values[headings] = g_headingFontSetting;
+    for (int at = 0; at <= headings; ++at)
     {
-        const int kind = at < ART_KIND_COUNT ? at : ART_IMAGES;
+        const int kind = at == headings ? ART_FONTS : at < ART_KIND_COUNT ? at : ART_IMAGES;
         const char *value = values[at];
         if (value[0] == '\0' || (kind == ART_FONTS && strchr(value, '.') == NULL))
             continue; // a built-in style or a preset font
@@ -12355,7 +12624,7 @@ static void CopyArtIntoTheme(const char *themeFolder)
 // folder.
 static std::string ThemeArtLine(const char *line)
 {
-    static const char *const kKeys[] = { "home-buttons: ", "home-sounds: ", FONT_KEY };
+    static const char *const kKeys[] = { "home-buttons: ", "home-sounds: ", FONT_KEY, FONT_HEADINGS_KEY };
     const char *key = NULL;
     for (int i = 0; i < (int)(sizeof(kKeys) / sizeof(kKeys[0])) && key == NULL; ++i)
         if (strncmp(line, kKeys[i], strlen(kKeys[i])) == 0)
@@ -12379,13 +12648,16 @@ static void PointArtAtTheme(const char *themeFolderName)
 {
     static const char *const kKeys[ART_KIND_COUNT] = { "home-buttons: ", "home-sounds: ", FONT_KEY,
                                                        "home-image-file: " };
-    // Each kind once, and the images kind again for each image widget copy.
-    for (int at = 0; at < ART_KIND_COUNT + UI_HOME_COPIES - 1; ++at)
+    // Each kind once, the images kind again for each image widget copy, and
+    // the fonts again for the headings'.
+    const int headings = ART_KIND_COUNT + UI_HOME_COPIES - 1;
+    for (int at = 0; at <= headings; ++at)
     {
-        const int kind = at < ART_KIND_COUNT ? at : ART_IMAGES;
+        const int kind = at == headings ? ART_FONTS : at < ART_KIND_COUNT ? at : ART_IMAGES;
         char key[64];
-        strncpy(key, at < ART_KIND_COUNT ? kKeys[at]
-                                         : HomeCopyKey("home-image-file: ", UI_HOME_PART_IMAGE, at - ART_KIND_COUNT + 1),
+        strncpy(key, at == headings        ? FONT_HEADINGS_KEY
+                     : at < ART_KIND_COUNT ? kKeys[at]
+                                           : HomeCopyKey("home-image-file: ", UI_HOME_PART_IMAGE, at - ART_KIND_COUNT + 1),
                 sizeof(key));
         key[sizeof(key) - 1] = '\0';
         char value[128];
@@ -13964,6 +14236,11 @@ static void StepWidgetBox(UiHomeLayout &lay, int copy, int opt, int nstep)
 static void EditPanelStep(int step)
 {
     const int nstep = step * g_editStepMul; // a number's; a choice moves one
+    if (g_editPanel == EDIT_PANEL_SCREEN && ScreenRowNow() >= EDIT_S_ROW_COUNT)
+    {
+        g_screenSectionOpen[ScreenRowNow() - EDIT_S_ROW_COUNT] = step > 0; // right opens, left folds
+        return;
+    }
 
     if (g_editPanel == UI_WIDGET_CAROUSEL)
     {
@@ -14299,6 +14576,12 @@ static void EditPanelStep(int step)
             lay.animGlow = Clamp100(lay.animGlow + 5.0f * nstep);
         else if (srow == EDIT_S_FONT)
             StepFont(step);
+        else if (srow == EDIT_S_HEADING_FONT)
+            StepHeadingFont(step);
+        else if (srow == EDIT_S_FOCUS_STYLE)
+            StepChoice(&lay.focusStyle, step, UI_FOCUS_STYLE_COUNT);
+        else if (srow == EDIT_S_FOCUS_GLOW)
+            lay.focusGlow = Clamp100(lay.focusGlow + 5.0f * nstep);
         else if (srow == EDIT_S_SOUND_VOLUME)
         {
             lay.soundVolume = Clamp100(lay.soundVolume + 5.0f * nstep);
@@ -14453,7 +14736,7 @@ static void EditPanelStep(int step)
 }
 
 static bool PickCoverPicture(char *out, size_t outSize);
-static bool PickFontFile();
+static bool PickFontFile(bool headings);
 static bool PickButtonsFile(char *value, size_t size);
 
 // A on a picture row: a picture from any drive - a USB stick, the hard
@@ -14734,9 +15017,9 @@ static bool EditPanelPressRow()
             ResyncUiInput();
             return true;
         }
-        if (srow == EDIT_S_FONT)
+        if (srow == EDIT_S_FONT || srow == EDIT_S_HEADING_FONT)
         {
-            PickFontFile();
+            PickFontFile(srow == EDIT_S_HEADING_FONT);
             return true;
         }
         if (srow == EDIT_S_BUTTONS)
@@ -14800,7 +15083,12 @@ static bool EditPanelPressRow()
             lay.fxGlow = def.fxGlow;
             lay.fxParticles = def.fxParticles;
             lay.iconWeight = def.iconWeight;
+            lay.focusStyle = def.focusStyle;
+            lay.focusColour = def.focusColour;
+            lay.focusGlow = def.focusGlow;
+            memcpy(lay.paletteColour, def.paletteColour, sizeof(lay.paletteColour));
             ApplyFontValue("");
+            ApplyHeadingFontValue("");
             lay.particleStyle = def.particleStyle;
             lay.particleAmount = def.particleAmount;
             lay.particleColor = def.particleColor;
@@ -14822,7 +15110,7 @@ static bool EditPanelPressRow()
         if (srow < UI_HOME_KINDS || srow == EDIT_S_CAROUSEL || srow == EDIT_S_FX_ROLL ||
             srow == EDIT_S_FX_ROLL_PATTERN || srow == EDIT_S_FX_STAGE ||
             srow == EDIT_S_FLOOR || srow == EDIT_S_PAGE_SCROLL || srow == EDIT_S_TILE_ENTRANCE ||
-            srow == EDIT_S_FX_GLOW || srow == EDIT_S_ICON_WEIGHT ||
+            srow == EDIT_S_FX_GLOW || srow == EDIT_S_ICON_WEIGHT || srow == EDIT_S_FOCUS_STYLE ||
             srow == EDIT_S_FX_PARTICLES || srow == EDIT_S_FX_SCANLINES ||
             (srow >= EDIT_S_FX_MORE && srow < EDIT_S_FX_MORE_END && (srow - EDIT_S_FX_MORE) % 2 == 0))
         {
@@ -14908,6 +15196,12 @@ static bool EditPanelPressRow()
 // None of them close the panel: B does that.
 static bool EditPanelPress()
 {
+    if (g_editPanel == EDIT_PANEL_SCREEN && ScreenRowNow() >= EDIT_S_ROW_COUNT)
+    {
+        const int s = ScreenRowNow() - EDIT_S_ROW_COUNT;
+        g_screenSectionOpen[s] = !g_screenSectionOpen[s];
+        return true; // KeepEditRow keeps the focus on the heading
+    }
     if (EditPanelPressRow())
         return true;
     const int kind = UiTunerRowKind(g_editRow);
@@ -14939,7 +15233,7 @@ static void KeepEditRow(int panel, int id)
 {
     if (id < 0 || g_editPanel != panel)
         return;
-    int rows[TUNER_ROW_COUNT + EDIT_S_ROW_COUNT + TILE_R_COUNT];
+    int rows[TUNER_ROW_COUNT + EDIT_S_ID_COUNT + TILE_R_COUNT];
     int n = 0;
     if (panel == UI_WIDGET_CAROUSEL)
         n = CarouselRowsShown(rows);
@@ -25382,7 +25676,9 @@ static void PickTrainerFromDrive(unsigned long titleId, const char *shownName)
 
 // A on Font: a .ttf from any drive copied into game:\Fonts - its bold
 // beside it too, if it has one - and used.
-static bool PickFontFile()
+// A on Font or Headings font: a .ttf from any drive, copied into game:\Fonts
+// with its bold, and used for the one picked from.
+static bool PickFontFile(bool headings)
 {
     static char lastFolder[MAX_TEXT_LENGTH] = "";
     char path[MAX_TEXT_LENGTH];
@@ -25409,7 +25705,10 @@ static bool PickFontFile()
         boldPath[sizeof(boldPath) - 1] = '\0';
         CopyInByName(boldPath, FONTS_DIR, boldName, sizeof(boldName));
     }
-    ApplyFontValue(name);
+    if (headings)
+        ApplyHeadingFontValue(name);
+    else
+        ApplyFontValue(name);
     return true;
 }
 
@@ -35028,12 +35327,7 @@ int main()
                     OpenHomeEdit();
                     UiHomeEditShowPage(page);
                     g_editPanel = EDIT_PANEL_SCREEN;
-                    int rows[EDIT_S_ROW_COUNT];
-                    const int n = ScreenRowsShown(rows);
-                    g_editRow = 0;
-                    for (int r = 0; r < n; ++r)
-                        if (rows[r] == EDIT_S_ADD_WIDGET)
-                            g_editRow = r;
+                    FocusScreenRow(EDIT_S_ADD_WIDGET);
                     acted = true;
                 }
                 else if (pressed & XINPUT_GAMEPAD_B)

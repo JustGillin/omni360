@@ -10,7 +10,10 @@ choose **Save as a theme** when you leave. That writes the folder for you,
 with a preview picture taken from Home; add more wallpapers, fonts or sounds
 to it afterwards. In Edit Home's panels, a row with a small **A** beside
 its value opens more when you press **A**: a colour picker, the icon picker,
-a list to pick from, or the keyboard.
+a list to pick from, or the keyboard. The **Screen** panel (**Y**) is in
+sections - Widgets, Tiles, Background, Effects, Style, Colours, Focus and
+Edges - that fold away: **A** on a section's name shows or hides its rows
+(**Right** shows, **Left** hides). Widgets starts open, the rest folded.
 
 To share it, open the theme on the Themes page and press **Y Share**: scan
 the QR code with your phone (or open the address on a PC) to get its zip,
@@ -52,7 +55,7 @@ theme **starts with**; the others are alternates people can switch to:
 | Folder | Holds | Switch in |
 | --- | --- | --- |
 | `Wallpapers\` | PNG or JPEG, ideally 1280x720 or 1920x1080 | Personalize > Wallpaper, **Theme** tab |
-| `Fonts\` | TrueType `.ttf`. A bold is found by name beside the regular: `Name-Regular.ttf` + `Name-Bold.ttf` or `Name-SemiBold.ttf`. Without one, the regular is used for bold too. To share the theme, the font must be free to share - Google Fonts' (SIL Open Font License or Apache) are; Windows' own, like Segoe UI, aren't. In Russian, a font without Cyrillic letters is drawn in Open Sans instead. | Edit Home > Style > Font |
+| `Fonts\` | TrueType `.ttf`, for the font and, if you like, a second one for headings. A bold is found by name beside the regular: `Name-Regular.ttf` + `Name-Bold.ttf` or `Name-SemiBold.ttf`. Without one, the regular is used for bold too. To share the theme, the font must be free to share - Google Fonts' (SIL Open Font License or Apache) are; Windows' own, like Segoe UI, aren't. In Russian, a font without Cyrillic letters is drawn in Open Sans instead. | Edit Home > Style > Font, Headings font |
 | `Sounds\<set>\` | one folder per sound set, WAV files named below | Edit Home > Style > Sounds |
 | `Buttons\` | a 256x256 PNG laid out like the built-in button atlas (`tools/make_skin_sample.py` makes a template) | Edit Home > Style > Controller buttons |
 | `Images\` | PNG or JPEG for the Image widget, up to 512 px a side | Edit Home > Image widget |
@@ -142,7 +145,7 @@ accent: red
   `neon`), subject (`anime`, `beach`, `space`) and the game, show or
   character it's about (`naruto`, `halo`). Lowercase, a few words each,
   up to about 10 tags. Kept when you save over the theme from Edit Home.
-- `wallpaper`, `font`, `home-sounds`, `home-buttons`, `home-image-file` -
+- `wallpaper`, `font`, `font-headings`, `home-sounds`, `home-buttons`, `home-image-file` -
   what the theme starts with, by file (or sound set
   folder) name inside its own folders. Each copy of the Image widget has
   its own picture: `home-image-2-file`, `home-image-3-file` and so on.
@@ -340,6 +343,30 @@ what the drive is doing: **No disc**, **Tray open**, **Reading disc...** or
 **Can't read this disc**. **Y** opens or closes the tray, and so does **A**
 when there's no disc in. This is not the same as the **Disc tray** action on
 an icon tile, which only opens and closes the tray.
+
+### The whole app: colours, focus and headings
+
+These go everywhere, not only on Home: Settings, the Store, Games, the
+Queue. They're in **Edit Home → Screen → Style**, under **Colours** and
+**Focus**, and save with a theme like the rest.
+
+- **Colours** over the theme's, each a colour word as above, `theme` (the
+  default) leaving the theme's: `colors-sidebar:` (the sidebar on Games and
+  Apps), `colors-panels:` (rows, cards and panels), `colors-selected:` (the
+  row you're on, and the current page in the sidebar), `colors-buttons:`
+  (buttons on rows; a lighter shade is worked out for focus),
+  `colors-secondary-text:` (the smaller text under names; captions are a
+  shade nearer the background) and `colors-lines:` (dividers, and the empty
+  part of progress and storage bars). Pages drawn over a game's wallpaper -
+  Home, a game's page - keep their own colours so they read on any picture.
+- **Focus**: `home-focus:` `ring` (the default), `glow` or `both`, in
+  `home-focus-colour:` (`theme` is the theme's), with `home-focus-glow:`
+  0-100 for how far the glow spreads. Home's carousel has its own focus
+  options, in its panel.
+- **Headings font**: `font-headings:`, like `font:` - a preset or a `.ttf`
+  in `Fonts\` - for titles and headings, which is everything drawn in bold.
+  Unset, they're in the font. A headings font without Cyrillic or Chinese
+  letters falls back the way `font:` does.
 
 ### Pages
 

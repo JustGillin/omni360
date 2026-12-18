@@ -113,6 +113,9 @@ static FaceInfo kFaces[UI_FACE_COUNT] =
     { { L"Noto Sans SC", BUILT_IN_FONTS "notosanssc.ttf", kNotoSansScTtf, kNotoSansScTtfSize },
       { L"Noto Sans SC SemiBold", BUILT_IN_FONTS "notosanscsb.ttf", kNotoSansScBoldTtf, kNotoSansScBoldTtfSize },
       0.97f, 1000.0f, 762.0f, 739.0f, 752.0f },
+    // UI_FACE_CUSTOM_HEADING: as UI_FACE_CUSTOM, filled in by
+    // SetCustomHeadingFace.
+    { { L"", NULL, NULL, 0 }, { L"", NULL, NULL, 0 }, 1.0f, 2048.0f, 1553.0f, 1434.0f, 1460.0f },
 };
 
 // The custom face's names and files, as kFaces' entry points at them. Each
@@ -121,6 +124,10 @@ static FaceInfo kFaces[UI_FACE_COUNT] =
 static WCHAR g_customName[32], g_customBoldName[32];
 static char g_customFile[128], g_customBoldFile[128];
 static int g_customGeneration = 0;
+// The headings' file of your own, the same way: "Heading 1", "Heading 2".
+static WCHAR g_headName[32], g_headBoldName[32];
+static char g_headFile[128], g_headBoldFile[128];
+static int g_headGeneration = 0;
 
 // What became of each face: whether it's registered, and how it's sized and
 // placed to stand in for Selawik.
@@ -206,6 +213,7 @@ UiFont::UiFont()
     , m_ready(false)
     , m_face(UI_FACE_SELAWIK)
     , m_override(-1)
+    , m_heading(-1)
 {
 }
 
@@ -213,6 +221,8 @@ int UiFont::GetFace() const
 {
     if (m_override >= 0 && g_faceState[m_override].loaded)
         return m_override;
+    if (m_bold && m_heading >= 0 && g_faceState[m_heading].loaded)
+        return m_heading;
     return g_faceState[m_face].loaded ? m_face : UI_FACE_SELAWIK;
 }
 
@@ -476,10 +486,63 @@ void UiFont::SetCustomFace(const char *regular, const char *bold)
         LoadFace(UI_FACE_CUSTOM);
 }
 
+// Points one of the two custom faces at its files: a new name for each
+// file, as XUI can't point a name it knows at another.
+static void PointCustomFace(int face, WCHAR *name, WCHAR *boldName, char *file, char *boldFile, int *generation,
+                            const WCHAR *label, const char *regular, const char *bold)
+{
+    for (int i = g_fontCount - 1; i >= 0; --i)
+        if (g_fonts[i].face == face)
+            DropCachedFont(i);
+    ++*generation;
+    _snprintf(file, 128, "%s", regular != NULL ? regular : "");
+    file[127] = '\0';
+    _snprintf(boldFile, 128, "%s", bold != NULL ? bold : "");
+    boldFile[127] = '\0';
+    swprintf_s(name, 32, L"%s %d", label, *generation);
+    swprintf_s(boldName, 32, L"%s %d Bold", label, *generation);
+    FaceInfo &info = kFaces[face];
+    info.regular.name = name;
+    info.regular.file = file;
+    info.bold.name = boldName;
+    info.bold.file = boldFile;
+    memset(&g_faceState[face], 0, sizeof(g_faceState[face]));
+}
+
+void UiFont::SetCustomHeadingFace(const char *regular, const char *bold)
+{
+    const bool same = regular != NULL && strcmp(regular, g_headFile) == 0 &&
+                      strcmp(bold != NULL ? bold : "", g_headBoldFile) == 0;
+    if (same)
+        return;
+    PointCustomFace(UI_FACE_CUSTOM_HEADING, g_headName, g_headBoldName, g_headFile, g_headBoldFile,
+                    &g_headGeneration, L"Heading", regular, bold);
+    if (m_ready && m_heading == UI_FACE_CUSTOM_HEADING)
+        LoadFace(UI_FACE_CUSTOM_HEADING);
+}
+
+void UiFont::SetHeadingFace(int face)
+{
+    if (face < 0 || face >= UI_FACE_COUNT || face == UI_FACE_NOTO_SC)
+        face = -1;
+    if (face == m_heading)
+        return;
+    // The old one's fonts go, unless it's the font's own too.
+    const int old = m_heading;
+    m_heading = face;
+    for (int i = g_fontCount - 1; i >= 0 && old >= 0; --i)
+        if (g_fonts[i].face == old && old != m_face && old != UI_FACE_SELAWIK)
+            DropCachedFont(i);
+    if (m_ready && face >= 0)
+        LoadFace(face);
+}
+
 int UiFont::GetFaceKey() const
 {
     const int face = GetFace();
-    return face == UI_FACE_CUSTOM ? face + 16 * g_customGeneration : face;
+    const int key = face == UI_FACE_CUSTOM ? face + 16 * g_customGeneration : face;
+    // Bold text's face changes with the headings': measured again with it.
+    return key + 4096 * (m_heading + 1 + (m_heading == UI_FACE_CUSTOM_HEADING ? 32 * g_headGeneration : 0));
 }
 
 void UiFont::GetBoldGlyphs(float *em, float *oAdvance, float *cap, float *digitTop) const
@@ -633,10 +696,12 @@ void UiFont::SetFace(int face)
 
     // The fonts of the faces left behind: the theme won't draw them again
     // until it changes back. Selawik's stay - it stands in for any face that
-    // fails. Never mid-frame: the theme changes between frames.
+    // fails - and the headings'. Never mid-frame: the theme changes between
+    // frames.
     const int drawn = GetFace();
     for (int i = g_fontCount - 1; i >= 0; --i)
-        if (g_fonts[i].face != drawn && g_fonts[i].face != UI_FACE_SELAWIK)
+        if (g_fonts[i].face != drawn && g_fonts[i].face != UI_FACE_SELAWIK && g_fonts[i].face != m_heading &&
+            g_fonts[i].face != m_face)
             DropCachedFont(i);
 }
 
@@ -787,6 +852,8 @@ HRESULT UiFont::Create(const char * /*ignoredLegacyPath*/)
 
     m_ready = true;
     LoadFace(m_face);
+    if (m_heading >= 0)
+        LoadFace(m_heading);
     return S_OK;
 }
 

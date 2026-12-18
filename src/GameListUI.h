@@ -714,6 +714,17 @@ struct UiHomeLayout
     bool fxStageLight;
     bool fxGlow;
     int iconWeight; // every icon in this weight of Phosphor's: UiIconWeight
+    // How focus is shown everywhere - Settings, the Store, lists, grids:
+    // UI_FOCUS_* - in focusColour (UI_COLOUR_*: "Theme" is the theme's), with
+    // a glow focusGlow big, 0-100 (issues #120). "home-focus: glow",
+    // "home-focus-colour: accent", "home-focus-glow: 50".
+    int focusStyle;
+    int focusColour;
+    float focusGlow;
+    // The app's own colours over the theme's, one each UI_PALETTE_*:
+    // UI_COLOUR_*, "Theme" leaving the theme's (issue #111). "colors-sidebar:
+    // hsv 210 30 15".
+    int paletteColour[6];
     // Particles over the background: specks rising and twinkling, or big soft
     // bokeh circles drifting.
     bool fxParticles;
@@ -770,6 +781,36 @@ struct UiHomeLayout
     // padding above (100% is the area every TV shows).
     int marginCols, marginRows;
 };
+
+// How focus is shown: UiHomeLayout's focusStyle.
+enum UiFocusStyle
+{
+    UI_FOCUS_RING,  // a ring round it, as always
+    UI_FOCUS_GLOW,  // a soft glow instead
+    UI_FOCUS_BOTH,  // the ring and the glow round it
+    UI_FOCUS_STYLE_COUNT
+};
+
+// The colours a theme or Edit Home can set over the palette: UiHomeLayout's
+// paletteColour.
+enum UiPaletteColour
+{
+    UI_PALETTE_SIDEBAR,   // the sidebar
+    UI_PALETTE_PANELS,    // rows, cards, a tile's backing
+    UI_PALETTE_SELECTED,  // the selected row, the current page in the sidebar
+    UI_PALETTE_BUTTONS,   // a button on a row (a lighter shade with focus)
+    UI_PALETTE_TEXT2,     // secondary text, and captions a shade further
+    UI_PALETTE_LINES,     // dividers, and the troughs of progress and storage bars
+    UI_PALETTE_COUNT
+};
+
+// What a palette colour, or focus, is on the theme and colours in use
+// without one set over it - for Edit Home's swatches. slot -1 is focus.
+unsigned long UiPaletteThemeColour(int slot);
+
+// The font bold text - titles, headings - is drawn in, over the font's:
+// UiSetFont's arguments. -1 for the font's own (issue #121).
+void UiSetHeadingFont(int face, const char *file, const char *boldFile);
 
 // The places the D-pad snaps a part to: the corners, the middles of the
 // edges, and the middle - 0 to 8, the top row first. UiHomeSnapAt is the
@@ -852,8 +893,17 @@ struct UiTunerRow
     const unsigned long *swatches;
     int swatchCount;
     int swatchPick;
+    // A heading that folds the rows under it: UI_TUNER_FOLD_*. Drawn as a
+    // heading with a chevron, focused like a row.
+    int fold;
 };
-#define UI_TUNER_ROWS_MAX 96
+enum
+{
+    UI_TUNER_FOLD_NONE,
+    UI_TUNER_FOLD_OPEN,
+    UI_TUNER_FOLD_CLOSED
+};
+#define UI_TUNER_ROWS_MAX 128
 void UiSetCarouselTuner(const UiTunerRow *rows, int count, int focus, bool onLeft, const char *title,
                         const char *help);
 // The kind of the panel's row as last set (UI_TUNER_*), or -1 for none.
