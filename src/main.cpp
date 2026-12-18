@@ -5870,7 +5870,8 @@ static int ShowAddOnDetails(const char *heading, const char *message, const char
         notes[rows] = NULL;
         kinds[rows++] = ALERT_ROW_PICK;
     }
-    const int picked = ShowAlertListExUI(heading, message, labels, notes, rows, first, NULL, kinds, true);
+    const int picked = ShowAlertListExUI(heading, message, labels, notes, rows, first, NULL, kinds, true, NULL,
+                                         6); // wide, for the path
     if (picked < first)
         return -1;
     const int action = picked - first;
@@ -5880,6 +5881,97 @@ static int ShowAddOnDetails(const char *heading, const char *message, const char
         g_openFilesAt[sizeof(g_openFilesAt) - 1] = '\0';
     }
     return action;
+}
+
+static unsigned long long GameSortBytes(const InstalledGame &game, const StorageSnapshot *snap, int *budget,
+                                        bool *unread);
+
+// A game's or app's Details (issue #116), as DLC and title updates have
+// theirs: where it is - each disc's, for a set - its size where Storage has
+// counted it, its title and media IDs, and Open in file manager. Behind Y,
+// so the page itself stays clean.
+#define MAX_DISCS_SHOWN 6
+static void ShowGameDetails(const InstalledGame &game, const char *shown)
+{
+    enum { MAX_ROWS = 3 + MAX_DISCS_SHOWN + 4 };
+    const char *labels[MAX_ROWS];
+    const char *notes[MAX_ROWS];
+    int kinds[MAX_ROWS];
+    static char discLabels[MAX_DISCS_SHOWN][32];
+    char size[24] = "", titleText[16] = "", mediaText[16] = "";
+    static char folder[512];
+    int rows = 0;
+
+    // Each disc's place: a set's first is Disc 1. A package's is its folder,
+    // with the file - a long hex name - on a row of its own, so both fit.
+    const bool set = game.otherDiscCount > 0;
+    if (set)
+    {
+        TrFormat(discLabels[0], sizeof(discLabels[0]), STR_GAME_DETAILS_DISC, TrNum(game.discNumber > 0 ? game.discNumber : 1));
+        labels[rows] = discLabels[0];
+    }
+    else
+        labels[rows] = Tr(STR_ADDON_LOCATION);
+    const char *slash = strrchr(game.packagePath, '\\');
+    if (!game.folder && !set && slash != NULL)
+    {
+        FolderParent(game.packagePath, folder, sizeof(folder));
+        notes[rows] = folder;
+        kinds[rows++] = ALERT_ROW_INFO;
+        labels[rows] = Tr(STR_GAME_DETAILS_FILE);
+        notes[rows] = slash + 1;
+    }
+    else
+        notes[rows] = game.packagePath;
+    kinds[rows++] = ALERT_ROW_INFO;
+    for (int d = 0; d < game.otherDiscCount && d + 1 < MAX_DISCS_SHOWN; ++d)
+    {
+        TrFormat(discLabels[d + 1], sizeof(discLabels[d + 1]), STR_GAME_DETAILS_DISC, TrNum(game.otherDiscs[d].number));
+        labels[rows] = discLabels[d + 1];
+        notes[rows] = game.otherDiscs[d].path;
+        kinds[rows++] = ALERT_ROW_INFO;
+    }
+    // Its size, where Storage has counted it - or an indie game's, read now.
+    {
+        const StorageSnapshot *snap = StorageSnapshotAcquire();
+        int budget = 64;
+        bool unread = false;
+        const unsigned long long bytes = GameSortBytes(game, snap, &budget, &unread);
+        if (snap != NULL)
+            StorageSnapshotRelease();
+        if (bytes > 0)
+        {
+            FormatBytes(bytes, size, sizeof(size));
+            labels[rows] = Tr(STR_ADDON_SIZE);
+            notes[rows] = size;
+            kinds[rows++] = ALERT_ROW_INFO;
+        }
+    }
+    if (game.titleId != 0)
+    {
+        _snprintf(titleText, sizeof(titleText), "%08lX", game.titleId);
+        labels[rows] = Tr(STR_ADDON_TITLE_ID);
+        notes[rows] = titleText;
+        kinds[rows++] = ALERT_ROW_INFO;
+    }
+    if (game.mediaId != 0) // an Original Xbox game's is always 0
+    {
+        _snprintf(mediaText, sizeof(mediaText), "%08lX", game.mediaId);
+        labels[rows] = Tr(STR_ADDON_MEDIA_ID);
+        notes[rows] = mediaText;
+        kinds[rows++] = ALERT_ROW_INFO;
+    }
+    const int first = rows;
+    labels[rows] = Tr(STR_ADDON_OPEN_IN_FILES);
+    notes[rows] = NULL;
+    kinds[rows++] = ALERT_ROW_PICK;
+    // Wide, for the paths: as wide as a long message's card.
+    const int picked = ShowAlertListExUI(shown, "", labels, notes, rows, first, NULL, kinds, true, NULL, 6);
+    if (picked == first)
+    {
+        _snprintf(g_openFilesAt, sizeof(g_openFilesAt), "%s", game.packagePath);
+        g_openFilesAt[sizeof(g_openFilesAt) - 1] = '\0';
+    }
 }
 
 static bool OpenInFilesPending()
@@ -26620,6 +26712,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         OPTION_GET_TRAINER,
         OPTION_TRAINER_FROM_DRIVE,
         OPTION_HIDE,
+        OPTION_DETAILS,
         OPTION_MANAGE,
         OPTION_COUNT
     };
@@ -26697,6 +26790,9 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     // away from the rows pressed most.
     labels[count] = Tr(hidden ? STR_UNHIDE_GAME : STR_HIDE_GAME);
     options[count++] = OPTION_HIDE;
+    // Where it is and its IDs (#116), for FTP and telling releases apart.
+    labels[count] = Tr(STR_GAME_DETAILS);
+    options[count++] = OPTION_DETAILS;
     // Last, as on the page: its parts on every drive.
     labels[count] = Tr(STR_STORAGE_MANAGE_SHORT);
     options[count++] = OPTION_MANAGE;
@@ -26735,6 +26831,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         case OPTION_GET_TRAINER:
         case OPTION_TRAINER_FROM_DRIVE: icons[i] = UI_ICON_TRAINER; break;
         case OPTION_HIDE:              icons[i] = hidden ? UI_ICON_SHOW : UI_ICON_HIDE; break;
+        case OPTION_DETAILS:           icons[i] = UI_ICON_FILE; break;
         case OPTION_MANAGE:            icons[i] = UI_ICON_STORAGE; break;
         default:                       icons[i] = UI_ICON_NONE; break;
         }
@@ -26767,6 +26864,8 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         ChangeGameArt(titleId != 0 ? titleId : artKey, shown, true, artKey);
     else if (picked >= 0 && options[picked] == OPTION_LAUNCH_FILE)
         ChooseLaunchFile(titleId, launchFolder, shown);
+    else if (picked >= 0 && options[picked] == OPTION_DETAILS)
+        ShowGameDetails(lib.games[index], shown);
     else if (picked >= 0 && options[picked] == OPTION_COLLECTIONS)
     {
         ChooseCollections(titleId, name, shown);
@@ -27539,13 +27638,13 @@ static void ShelfItemOptions(Shelf &shelf)
 
     // Rename, Use the original name when it's renamed, then Change cover,
     // background and logo - a game's, kept by its cover's key (#77).
-    const char *labels[5] = { Tr(STR_RENAME), Tr(STR_USE_THE_ORIGINAL_NAME), Tr(STR_CHANGE_COVER),
-                              Tr(STR_CHANGE_BACKGROUND), Tr(STR_CHANGE_LOGO) };
-    int icons[5] = { UI_ICON_PENCIL, UI_ICON_UNDO, UI_ICON_COVER, UI_ICON_BACKGROUND, UI_ICON_LOGO };
+    const char *labels[6] = { Tr(STR_RENAME), Tr(STR_USE_THE_ORIGINAL_NAME), Tr(STR_CHANGE_COVER),
+                              Tr(STR_CHANGE_BACKGROUND), Tr(STR_CHANGE_LOGO), Tr(STR_GAME_DETAILS) };
+    int icons[6] = { UI_ICON_PENCIL, UI_ICON_UNDO, UI_ICON_COVER, UI_ICON_BACKGROUND, UI_ICON_LOGO, UI_ICON_FILE };
     const int coverRow = renamed ? 2 : 1;
     if (!renamed)
     {
-        for (int i = 1; i < 4; ++i)
+        for (int i = 1; i < 5; ++i)
         {
             labels[i] = labels[i + 1];
             icons[i] = icons[i + 1];
@@ -27557,11 +27656,13 @@ static void ShelfItemOptions(Shelf &shelf)
         TrFormat(message, sizeof(message), STR_ORIGINALLY, name);
     message[sizeof(message) - 1] = '\0';
     HoldDialogBackdrop();
-    const int picked = ShowAlertListUI(shown, message, labels, NULL, coverRow + 3, 0, icons);
+    const int picked = ShowAlertListUI(shown, message, labels, NULL, coverRow + 4, 0, icons);
     if (picked == coverRow)
         ChangeGameCover(key, shown); // its cover is asked for by this key
     else if (picked == coverRow + 1 || picked == coverRow + 2)
         ChangeGameArt(key, shown, picked == coverRow + 2);
+    else if (picked == coverRow + 3)
+        ShowGameDetails(item, shown); // Open in file manager: the caller opens it
     ReleaseDialogBackdrop();
     if (picked < 0 || picked >= coverRow)
         return;
@@ -35537,6 +35638,7 @@ int main()
                     {
                         g_shelves[s].selected = i;
                         ShelfItemOptions(g_shelves[s]);
+                        TakeOpenInFiles(shell, lib, gamesPath); // Details' Open in file manager
                         acted = true;
                     }
                 }
@@ -35810,6 +35912,7 @@ int main()
             else if ((pressed & XINPUT_GAMEPAD_Y) && count > 0)
             {
                 ShelfItemOptions(shelf);
+                TakeOpenInFiles(shell, lib, gamesPath); // Details' Open in file manager
                 acted = true;
             }
         }

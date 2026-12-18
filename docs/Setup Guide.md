@@ -153,6 +153,8 @@ Some entries share a title ID with another: Episodes from Liberty City with GTA 
 
 **Y → Hide** takes a game out of Games, Collections and Home's carousels without deleting anything: extra copies, demos, games you've finished. Hidden games are listed under **Hidden**, the last filter along the top of Games, which shows while at least one game is hidden. Press **Y** on one there and choose **Show in Games again** to bring it back. A Home tile set to a hidden game still shows it, and so does a Recently played tile once you've played it. Hidden games are kept in `GameMarks.txt` beside the app, by title ID and name, so a reinstall or rescan doesn't bring them back.
 
+**Y → Details**, on a game or an app, shows where it is on your drives (each disc's folder, for a game on more than one), its size once Storage has counted it, and its title ID and media ID: the same details DLC and title updates show. **Open in file manager** goes to its folder, which helps when copying title updates, DLC or mods over FTP.
+
 Three ways to get them across:
 
 - **USB drive** — easiest. Copy to a FAT32 drive from your PC or phone, then either run from the USB or use a file manager (Aurora, XEX Menu) to move the files to the internal HDD.
