@@ -1432,6 +1432,8 @@ static void WatchAvatarEditor(HANDLE xam)
 #define PLAYTIME_SAVE_MS 60000
 #define XAM_LOADER_GET_DVD_TRAY_STATE 426
 #define XBOX1_EMULATOR_TITLE 0xFFFE07D2
+#define XNA_LAUNCHER_TITLE   0x584E07D2 // every indie game runs as this
+#define PLAYTIME_INDIE       LOG_MOUNT "\\PlayTimeIndie.txt" // Launch.cpp's: the indie game Omni360 started
 
 struct PlayRecord
 {
@@ -1444,6 +1446,8 @@ struct PlayRecord
 static PlayRecord g_play[PLAYTIME_MAX];
 static int g_playCount = 0;
 static DWORD g_playTitle = 0;  // the game being counted, or 0
+static DWORD g_playRunning = 0; // the title running as it was last looked at
+static DWORD g_playIndie = 0;  // the indie game the XNA launcher is running, by Omni360's key
 static DWORD g_playMark = 0;   // tick count its time is counted to
 static DWORD g_playSaved = 0;  // tick count it was last saved
 static DWORD g_playChecked = 0; // tick count the setting was last read
@@ -1593,7 +1597,30 @@ static void PlayTick()
         g_playOn = PlayTimeWanted();
         g_playChecked = now;
     }
-    const DWORD title = g_playOn ? PlayingTitle() : 0;
+    DWORD title = g_playOn ? PlayingTitle() : 0;
+    // An indie game, as the XNA launcher: the one Omni360 said it started,
+    // read once as it starts - else the launcher itself.
+    if (title == XNA_LAUNCHER_TITLE)
+    {
+        if (g_playRunning != XNA_LAUNCHER_TITLE)
+        {
+            g_playIndie = 0;
+            FILE *f = fopen(PLAYTIME_INDIE, "rb");
+            if (f != NULL)
+            {
+                unsigned long key = 0;
+                if (fscanf(f, "%lx", &key) == 1)
+                    g_playIndie = key;
+                fclose(f);
+                DeleteFileA(PLAYTIME_INDIE);
+            }
+        }
+        g_playRunning = title;
+        if (g_playIndie != 0)
+            title = g_playIndie;
+    }
+    else
+        g_playRunning = title;
     if (title != g_playTitle)
     {
         CreditPlayTime(now);

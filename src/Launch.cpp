@@ -156,6 +156,11 @@ struct XnaLaunchData
 typedef VOID (*XamLoaderLaunchTitleFn)(LPCSTR launchPath, LPCSTR mountPath, LPCSTR commandLine, DWORD flags);
 static XamLoaderLaunchTitleFn FindLoaderLaunchTitle();
 
+// Which indie game is starting, for the Guide plugin counting time played:
+// every one runs as the XNA launcher, so it can't tell them apart itself.
+// Its library key, in hex; the plugin reads it and deletes it.
+#define PLAY_TIME_INDIE_FILE "Hdd1:\\Omni360\\PlayTimeIndie.txt"
+
 static void LaunchIndieGame(const InstalledGame &game)
 {
     const char *slash = strrchr(game.packagePath, '\\');
@@ -178,9 +183,17 @@ static void LaunchIndieGame(const InstalledGame &game)
                 launchTitle != NULL ? "found" : "missing");
         return;
     }
+    CreateDirectoryA("Hdd1:\\Omni360", NULL);
+    FILE *which = NULL;
+    if (fopen_s(&which, PLAY_TIME_INDIE_FILE, "wb") == 0 && which != NULL)
+    {
+        fprintf(which, "%08lX\n", game.titleId);
+        fclose(which);
+    }
     dprintf("[launch] indie game %s, through the XNA launcher\n", data.fileName);
     LogFlush();
     launchTitle(XNA_LAUNCHER_PATH, XNA_LAUNCHER_FOLDER, NULL, 0);
+    DeleteFileA(PLAY_TIME_INDIE_FILE);
     dprintf("[launch] the loader refused the XNA launcher\n");
 }
 
