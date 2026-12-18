@@ -151,6 +151,8 @@ static void ToggleStartAtPowerOn();
 static bool StartsAtPowerOn();
 
 #define GUIDE_HOME_KEY "guide-home: "     // "yes": the Guide's Xbox Home becomes Omni360 Home (GuidePlugin/) // "off": start with the library kept from last time, read again only on Scan now
+#define PLAY_TIME_KEY "play-time: "       // "off": don't count time played (the Guide plugin does); on unless turned off
+#define PLAY_TIME_FILE "Hdd1:\\Omni360\\PlayTime.txt" // the Guide plugin's count: GuidePlugin/main.cpp
 #define GUIDE_TEMPS_KEY "guide-temps: "   // "off": hide console temperatures on the Guide's Home tab; on unless turned off
 #define HOMEBREW_MIRROR_KEY "homebrew-mirror: " // for testing: homebrew from "http://PC:8000", a folder of the repo's .7z files
 #define CREDENTIALS_FILE "game:\\ArchiveOrgKeys.txt"
@@ -2322,6 +2324,7 @@ static const HomeOptionDef kHomeOptions[] = {
     { UI_HOME_PART_NAME, UI_OPT_NAME_ACHIEVEMENTS, "Achievements", "home-name-achievements: ", kOptShown, 2 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_SIZE_ON_DRIVE, "Size on drive", "home-name-size-on-drive: ", kOptShown, 2 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_PLAYED, "Last played", "home-name-played: ", kOptShown, 2 },
+    { UI_HOME_PART_NAME, UI_OPT_NAME_TIME_PLAYED, "Time played", "home-name-time-played: ", kOptShown, 2 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_PLATFORM, "Platform", "home-name-platform: ", kOptShown, 2 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_LOGO, "Logo for the name", "home-name-logo: ", kOptShown, 2 },
     { UI_HOME_PART_NAME, UI_OPT_NAME_DESCRIPTION, "Description", "home-name-description: ", kOptNameDescription, 3,
@@ -3617,6 +3620,88 @@ static bool GuideTempsOn()
     char value[16];
     GetSettingsPath(GUIDE_TEMPS_KEY, "yes", value, sizeof(value));
     return _stricmp(value, "off") != 0;
+}
+
+// Whether the Guide plugin counts the time played in each game. On unless
+// turned off; the plugin reads the same setting.
+static bool PlayTimeOn()
+{
+    char value[16];
+    GetSettingsPath(PLAY_TIME_KEY, "yes", value, sizeof(value));
+    return _stricmp(value, "off") != 0;
+}
+
+// The seconds played of a game, from the Guide plugin's PlayTime.txt: 0 for
+// none. Read again when the file changes, looked at every few seconds.
+static unsigned long PlayTimeSeconds(unsigned long titleId)
+{
+    struct Entry { unsigned long titleId, seconds; };
+    static Entry entries[1024];
+    static int count = 0;
+    static FILETIME written = { 0, 0 };
+    static DWORD checked = 0;
+    static bool ever = false;
+    const DWORD now = GetTickCount();
+    if (!ever || now - checked >= 3000)
+    {
+        ever = true;
+        checked = now;
+        WIN32_FILE_ATTRIBUTE_DATA info;
+        if (!GetFileAttributesExA(PLAY_TIME_FILE, GetFileExInfoStandard, &info))
+            count = 0;
+        else if (CompareFileTime(&info.ftLastWriteTime, &written) != 0)
+        {
+            written = info.ftLastWriteTime;
+            count = 0;
+            FILE *f = NULL;
+            if (fopen_s(&f, PLAY_TIME_FILE, "rb") == 0 && f != NULL)
+            {
+                char line[128];
+                while (fgets(line, sizeof(line), f) != NULL && count < 1024)
+                {
+                    unsigned long id = 0, seconds = 0;
+                    if (line[0] != '#' && sscanf_s(line, "%lx %lu", &id, &seconds) == 2 && id != 0)
+                    {
+                        entries[count].titleId = id;
+                        entries[count].seconds = seconds;
+                        ++count;
+                    }
+                }
+                fclose(f);
+            }
+        }
+    }
+    for (int i = 0; i < count; ++i)
+        if (entries[i].titleId == titleId)
+            return entries[i].seconds;
+    return 0;
+}
+
+// "12 h played", "3 h 20 min played", "45 min played"; NULL under a minute.
+static const char *PlayTimeLine(unsigned long titleId, char *out, size_t outSize)
+{
+    const unsigned long minutes = PlayTimeSeconds(titleId) / 60;
+    if (minutes == 0)
+        return NULL;
+    char a[16], b[16];
+    if (minutes < 60)
+    {
+        _snprintf(a, sizeof(a), "%lu", minutes);
+        TrFormat(out, outSize, STR_PLAYED_MINUTES, a);
+    }
+    else if (minutes < 600 && minutes % 60 != 0)
+    {
+        _snprintf(a, sizeof(a), "%lu", minutes / 60);
+        _snprintf(b, sizeof(b), "%lu", minutes % 60);
+        TrFormat(out, outSize, STR_PLAYED_HOURS_MINUTES, a, b);
+    }
+    else
+    {
+        _snprintf(a, sizeof(a), "%lu", minutes / 60);
+        TrFormat(out, outSize, STR_PLAYED_HOURS, a);
+    }
+    out[outSize - 1] = '\0';
+    return out;
 }
 
 // Whether the library's folders are read again at start, behind the list kept
@@ -7049,6 +7134,7 @@ enum SettingsRow
     SETTINGS_ROW_AUTOSCAN,     // whether the library is read again at start, on or off
     SETTINGS_ROW_GUIDE_HOME,   // Omni360 Home in the Xbox Guide, on or off
     SETTINGS_ROW_GUIDE_TEMPS,  // console temperatures on the Guide's Home tab, on or off
+    SETTINGS_ROW_PLAY_TIME,    // the Guide plugin counting time played, on or off
     SETTINGS_ROW_SOUNDS,       // the interface's sounds, on or off
     SETTINGS_ROW_STARTUP_ANIMATION, // the logo, the terminal, a video or nothing while starting: left and right step (issue #55); A on Video picks the video
     SETTINGS_ROW_STARTUP_PLAYS,     // the animation every time, or only at power-on: left and right
@@ -15255,6 +15341,19 @@ static void ToggleAutoScan()
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
 }
 
+static void TogglePlayTime()
+{
+    const bool on = !PlayTimeOn();
+    if (!SetSettingsValue(PLAY_TIME_KEY, on ? "yes" : "off"))
+    {
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+        return;
+    }
+    // On: the plugin that counts, now - with the Guide only if that's on.
+    if (on && LoadGuidePlugin(GuideHomeOn()) == GUIDE_PLUGIN_NO_DASHLAUNCH)
+        ShowAlertUI(Tr(STR_PLAY_TIME), Tr(STR_GUIDE_HOME_NO_DASHLAUNCH), NULL, NULL, NULL);
+}
+
 static void ToggleGuideTemps()
 {
     if (!SetSettingsValue(GUIDE_TEMPS_KEY, GuideTempsOn() ? "off" : "yes"))
@@ -16673,6 +16772,9 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_GUIDE_TEMPS));
         AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_GUIDE_TEMPS, Tr(STR_GUIDE_TEMPS_HELP));
         page.rows[page.count - 1].controls[0].on = GuideTempsOn();
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_PLAY_TIME));
+        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_PLAY_TIME, Tr(STR_PLAY_TIME_HELP));
+        page.rows[page.count - 1].controls[0].on = PlayTimeOn();
 
         AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_SETUP));
         {
@@ -17150,6 +17252,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     case SETTINGS_ROW_ADDONS_FOLLOW: ToggleAddOnsFollowGame(); break;
     case SETTINGS_ROW_GUIDE_HOME:   ToggleGuideHome(); break;
     case SETTINGS_ROW_GUIDE_TEMPS:  ToggleGuideTemps(); break;
+    case SETTINGS_ROW_PLAY_TIME:    TogglePlayTime(); break;
     case SETTINGS_ROW_KEYS:         ChangeKeys(outcome); break;
     case SETTINGS_ROW_REMOVE_KEYS:  RemoveKeys(outcome); break;
     case SETTINGS_ROW_UPDATES:      ShowUpdate(); break;
@@ -21128,6 +21231,8 @@ static StoreGameView MakeStoreGameView(Shell &shell, const Library &lib)
     }
     view.name = g_storeGame.name;
     view.trainer = TrainerOnFor(lib, g_storeGame.titleId) ? Tr(STR_TRAINER_IS_ON) : NULL;
+    static char played[48];
+    view.played = PlayTimeLine(g_storeGame.titleId, played, sizeof(played));
 
     const StoreDetailsState state = GetStoreDetails(g_storeGame.titleId, &g_storeDetails);
     view.loading = (state == STORE_DETAILS_LOADING);
@@ -23443,6 +23548,12 @@ static const char *HomeNameDetail(const HomePageView &view, const UiHomeLayout &
                 AppendDetail(detail, sizeof(details[copy]), piece);
             }
         }
+    }
+    if (o[UI_OPT_NAME_TIME_PLAYED])
+    {
+        char played[48];
+        if (PlayTimeLine(titleId, played, sizeof(played)) != NULL)
+            AppendDetail(detail, sizeof(details[copy]), played);
     }
     if (o[UI_OPT_NAME_PLATFORM])
     {
@@ -33544,8 +33655,12 @@ int main()
     StartupStep("paths + interrupted-install cleanup");
 
     ClearAvatarEditorReturn();
+    // The Guide plugin, for Omni360 Home in the Guide, or only to count the
+    // time played.
     if (GuideHomeOn())
         LoadGuidePlugin();
+    else if (PlayTimeOn())
+        LoadGuidePlugin(false);
 
 
     // From here on the screen belongs to the UI rather than the debug console.

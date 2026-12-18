@@ -23593,6 +23593,11 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
             size_t used = strlen(line);
             _snprintf(line + used, sizeof(line) - used, "%s%s", used > 0 ? MIDDOT : "", view.players);
         }
+        if (view.played != NULL && view.played[0] != '\0')
+        {
+            size_t used = strlen(line);
+            _snprintf(line + used, sizeof(line) - used, "%s%s", used > 0 ? MIDDOT : "", view.played);
+        }
         line[sizeof(line) - 1] = '\0';
         const float x = L.textX + (view.rating > 0.0f ? 5 * S(24.0f) + S(8.0f) : 0.0f);
         TextMid(x, L.starsY + S(9.0f), 0.78f, COL_TEXT2, line, ATGFONT_TRUNCATED, L.textX + textW - x);

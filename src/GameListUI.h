@@ -292,6 +292,7 @@ enum UiHomeOpt
     UI_OPT_NAME_ACHIEVEMENTS, // how many of its achievements are earned
     UI_OPT_NAME_SIZE_ON_DRIVE, // how much room it takes
     UI_OPT_NAME_PLAYED,     // when it was last played
+    UI_OPT_NAME_TIME_PLAYED, // how long it's been played, as the Guide plugin counts it
     UI_OPT_NAME_PLATFORM,   // Xbox 360, Original Xbox, Arcade, Indie game or Homebrew
     UI_OPT_NAME_LOGO,       // the game's logo in place of its name, when it has one: 0 no, 1 yes
     UI_OPT_NAME_DESCRIPTION, // its description under the rest: 0 hidden, 1 two lines, 2 four
@@ -2061,6 +2062,7 @@ struct StoreGameView
     const char *meta;       // "Bungie Studios  ·  Microsoft  ·  Shooter"; NULL while loading or for none
     const char *players;    // may be NULL
     const char *trainer;    // "Trainer on", in the accent after the players, while it's set to start; else NULL
+    const char *played;     // "12 h played", after the players; NULL for none
     float rating;           // 0..5; 0 hides the stars
     unsigned long ratings;
     const char *description; // NULL: the page explains there's no catalog entry

@@ -28,6 +28,9 @@ dashboard, the editor goes back there as it always did.
 Omni360 loads the plugin for the editor even with Omni360 Home in the
 Guide switched off; it then leaves a second marker (NO_GUIDE_FILE), and the
 Guide is left alone until that's gone.
+
+And it counts the time played in each game (issue #119): Omni360 loads it at
+start for that too, unless "play-time: off". See PlayTick.
 */
 
 #include <xtl.h>
@@ -275,6 +278,8 @@ static GetLanguageFn g_getLanguage;
 static ExGetXConfigSettingFn g_exGetXConfig;
 static bool g_xuiTextReady = false;
 
+typedef DWORD (*GetTitleIdFn)(VOID);
+
 static PVOID XamExport(HANDLE xam, DWORD ordinal)
 {
     PVOID address = NULL;
@@ -478,13 +483,28 @@ static bool NormalizeCode(const char *in, char *out, size_t outSize)
     return n > 0;
 }
 
+// Read from both the Guide's thread and the worker's, so each read has its
+// own copy of the file.
+static bool ReadSettingsValueIn(char *file, const char *key, char *out, size_t outSize);
+
 static bool ReadSettingsValue(const char *key, char *out, size_t outSize)
+{
+    if (out != NULL && outSize > 0)
+        out[0] = '\0';
+    char *file = (char *)malloc(65536);
+    if (file == NULL)
+        return false;
+    const bool found = ReadSettingsValueIn(file, key, out, outSize);
+    free(file);
+    return found;
+}
+
+static bool ReadSettingsValueIn(char *file, const char *key, char *out, size_t outSize)
 {
     if (out == NULL || outSize == 0)
         return false;
     out[0] = '\0';
-    static char file[65536];
-    if (!ReadWholeFile(OMNI_GAME_MOUNT "\\settings.txt", file, sizeof(file), NULL))
+    if (!ReadWholeFile(OMNI_GAME_MOUNT "\\settings.txt", file, 65536, NULL))
         return false;
     char *p = file;
     if ((unsigned char)p[0] == 0xEF && (unsigned char)p[1] == 0xBB && (unsigned char)p[2] == 0xBF)
@@ -1092,7 +1112,6 @@ static DWORD RebootToDashHook(DWORD a, DWORD b, DWORD c, DWORD d, DWORD e, DWORD
 // is Omni360, as only it loads this. Checked by title ID all the same.
 static void NoteOmni360Path(HANDLE xam)
 {
-    typedef DWORD (*GetTitleIdFn)(VOID);
     GetTitleIdFn titleId = (GetTitleIdFn)XamExport(xam, XAM_GET_CURRENT_TITLE_ID);
     const DWORD id = titleId != NULL ? titleId() : 0;
     const PLDR_DATA_TABLE_ENTRY title = (XexExecutableModuleHandle != NULL) ? *XexExecutableModuleHandle : NULL;
@@ -1395,6 +1414,212 @@ static void WatchAvatarEditor(HANDLE xam)
                           "XamLoaderRebootToDash");
 }
 
+// ---------------------------------------------------------------------------
+// Time played in each game (issue #119)
+// ---------------------------------------------------------------------------
+//
+// Every half second, which title is running; while it's a game, its time is
+// added up by the tick count - so a clock set mid-game doesn't count - and
+// saved once a minute and as it ends. Turning the console off loses at most
+// that last minute. PlayTime.txt beside the plugin, one line a title:
+// title ID, seconds, times started, and when it was last played (a FILETIME,
+// UTC) - Omni360 only reads it. An Original Xbox game is counted as itself,
+// not as the emulator.
+
+#define PLAYTIME_FILE  LOG_MOUNT "\\PlayTime.txt"
+#define PLAYTIME_NEW   LOG_MOUNT "\\PlayTime.new"
+#define PLAYTIME_MAX   1024
+#define PLAYTIME_SAVE_MS 60000
+#define XAM_LOADER_GET_DVD_TRAY_STATE 426
+#define XBOX1_EMULATOR_TITLE 0xFFFE07D2
+
+struct PlayRecord
+{
+    DWORD titleId;
+    DWORD seconds;
+    DWORD starts;
+    DWORD lastHigh, lastLow; // FILETIME
+};
+
+static PlayRecord g_play[PLAYTIME_MAX];
+static int g_playCount = 0;
+static DWORD g_playTitle = 0;  // the game being counted, or 0
+static DWORD g_playMark = 0;   // tick count its time is counted to
+static DWORD g_playSaved = 0;  // tick count it was last saved
+static DWORD g_playChecked = 0; // tick count the setting was last read
+static bool g_playOn = true;
+static bool g_playLoaded = false;
+
+typedef DWORD (*Xbox1TitleIdFn)(DWORD, DWORD);
+static GetTitleIdFn g_currentTitleId = NULL;
+static Xbox1TitleIdFn g_xbox1TitleId = NULL;
+
+// The Original Xbox game the emulator is running. XAM doesn't export the
+// function that says, but it sits 24 bytes before XamLoaderGetDvdTrayState,
+// which it does - and it's only called if its first instructions are the
+// ones expected (lis r11; mr r5, r4; mr r4, r3). Found by Byrom, used in
+// Derf's GameplayTimeTracker (CC0).
+static void FindXbox1TitleId(HANDLE xam)
+{
+    const DWORD tray = (DWORD)XamExport(xam, XAM_LOADER_GET_DVD_TRAY_STATE);
+    if (tray == 0)
+        return;
+    const DWORD *code = (const DWORD *)(tray - 24);
+    if ((code[0] >> 16) == 0x3D60 && code[1] == 0x7C852378 && code[2] == 0x7C641B78)
+        g_xbox1TitleId = (Xbox1TitleIdFn)(tray - 24);
+    else
+        GuideLog("time played: the Original Xbox title ID isn't where it was expected - its games count as the emulator");
+}
+
+// The title to count time for: 0 for the dashboards, Omni360 and the
+// console's own apps.
+static DWORD PlayingTitle()
+{
+    DWORD id = g_currentTitleId != NULL ? g_currentTitleId() : 0;
+    if (id == XBOX1_EMULATOR_TITLE && g_xbox1TitleId != NULL)
+    {
+        const DWORD game = g_xbox1TitleId(0, 0);
+        if (game != 0)
+            return game;
+    }
+    if (id == XBOX1_EMULATOR_TITLE)
+        return id;
+    if (id == 0 || id == OMNI360_TITLE_ID || (id & 0xFFFF0000) == 0xFFFE0000 || // the console's own
+        id == 0xF5D10000 || // Aurora and FSD
+        id == 0xFFFF0055 || // XeXMenu
+        id == 0xFFFF011D)   // DashLaunch
+        return 0;
+    return id;
+}
+
+static PlayRecord *PlayRecordFor(DWORD titleId)
+{
+    for (int i = 0; i < g_playCount; ++i)
+        if (g_play[i].titleId == titleId)
+            return &g_play[i];
+    if (g_playCount >= PLAYTIME_MAX)
+        return NULL;
+    PlayRecord &r = g_play[g_playCount++];
+    memset(&r, 0, sizeof(r));
+    r.titleId = titleId;
+    return &r;
+}
+
+static void LoadPlayTime()
+{
+    g_playLoaded = true;
+    FILE *f = fopen(PLAYTIME_FILE, "rb");
+    if (f == NULL)
+        f = fopen(PLAYTIME_NEW, "rb"); // saved, but not yet in place
+    if (f == NULL)
+        return;
+    char line[128];
+    while (fgets(line, sizeof(line), f) != NULL && g_playCount < PLAYTIME_MAX)
+    {
+        PlayRecord r;
+        memset(&r, 0, sizeof(r));
+        if (line[0] == '#' ||
+            sscanf(line, "%lx %lu %lu %8lx%8lx", &r.titleId, &r.seconds, &r.starts, &r.lastHigh, &r.lastLow) < 3 ||
+            r.titleId == 0)
+            continue;
+        g_play[g_playCount++] = r;
+    }
+    fclose(f);
+    GuideLog("time played: %d games so far", g_playCount);
+}
+
+// Written whole to PlayTime.new, then put in place: a reader never sees half.
+static void SavePlayTime()
+{
+    FILE *f = fopen(PLAYTIME_NEW, "wb");
+    if (f == NULL)
+    {
+        GuideLog("time played: couldn't write %s", PLAYTIME_NEW);
+        return;
+    }
+    fputs("# Omni360 - time played in each game, kept by Omni360Guide.xex\n"
+          "# title ID, seconds, times started, last played (FILETIME, UTC)\n", f);
+    for (int i = 0; i < g_playCount; ++i)
+        fprintf(f, "%08lX %lu %lu %08lX%08lX\n", g_play[i].titleId, g_play[i].seconds, g_play[i].starts,
+                g_play[i].lastHigh, g_play[i].lastLow);
+    const bool ok = fflush(f) == 0;
+    fclose(f);
+    if (!ok)
+        return;
+    DeleteFileA(PLAYTIME_FILE);
+    if (!MoveFileA(PLAYTIME_NEW, PLAYTIME_FILE))
+        GuideLog("time played: couldn't rename %s", PLAYTIME_NEW);
+}
+
+// The time since the mark to the game being counted, in whole seconds - the
+// rest stays for next time.
+static void CreditPlayTime(DWORD now)
+{
+    if (g_playTitle == 0)
+        return;
+    const DWORD seconds = (now - g_playMark) / 1000;
+    g_playMark += seconds * 1000;
+    PlayRecord *r = PlayRecordFor(g_playTitle);
+    if (r == NULL)
+        return;
+    r->seconds += seconds;
+    FILETIME ft;
+    GetSystemTimeAsFileTime(&ft);
+    r->lastHigh = ft.dwHighDateTime;
+    r->lastLow = ft.dwLowDateTime;
+}
+
+static bool PlayTimeWanted()
+{
+    char value[16];
+    if (!ReadSettingsValue("play-time: ", value, sizeof(value)))
+        return true;
+    return _stricmp(value, "off") != 0;
+}
+
+static void PlayTick()
+{
+    const DWORD now = GetTickCount();
+    if (!g_playLoaded)
+    {
+        LoadPlayTime();
+        g_playOn = PlayTimeWanted();
+        g_playChecked = now;
+    }
+    // The setting, now and then - and only outside a game, as that's where
+    // it's changed.
+    if (g_playTitle == 0 && now - g_playChecked >= 10000)
+    {
+        g_playOn = PlayTimeWanted();
+        g_playChecked = now;
+    }
+    const DWORD title = g_playOn ? PlayingTitle() : 0;
+    if (title != g_playTitle)
+    {
+        CreditPlayTime(now);
+        if (g_playTitle != 0)
+            GuideLog("time played: %08lX ended", g_playTitle);
+        g_playTitle = title;
+        g_playMark = now;
+        if (title != 0)
+        {
+            PlayRecord *r = PlayRecordFor(title);
+            if (r != NULL)
+                r->starts++;
+            CreditPlayTime(now); // its last played: now
+            GuideLog("time played: %08lX started", title);
+        }
+        SavePlayTime();
+        g_playSaved = now;
+    }
+    else if (title != 0 && now - g_playSaved >= PLAYTIME_SAVE_MS)
+    {
+        CreditPlayTime(now);
+        SavePlayTime();
+        g_playSaved = now;
+    }
+}
+
 static DWORD WINAPI GuideWorker(LPVOID)
 {
     // Out of DllMain, which runs while the loader holds its lock.
@@ -1407,10 +1632,13 @@ static DWORD WINAPI GuideWorker(LPVOID)
     }
     NoteOmni360Path(xam);
     g_launchTitle = (XamLoaderLaunchTitleExFn)XamExport(xam, XAM_LOADER_LAUNCH_TITLE_EX);
+    g_currentTitleId = (GetTitleIdFn)XamExport(xam, XAM_GET_CURRENT_TITLE_ID);
+    FindXbox1TitleId(xam);
 
-    // The Guide, unless Omni360 loaded this only for the Avatar Editor - then
-    // once it's asked for (the marker gone). Then the editor, as it comes
-    // and goes, for as long as the console's on.
+    // The Guide, unless Omni360 loaded this without it (for the Avatar Editor
+    // or time played) - then once it's asked for (the marker gone). Then the
+    // editor, as it comes and goes, and the time played, for as long as the
+    // console's on.
     bool guideDone = false;
     for (;;)
     {
@@ -1420,6 +1648,7 @@ static DWORD WINAPI GuideWorker(LPVOID)
             guideDone = true;
         }
         WatchAvatarEditor(xam);
+        PlayTick();
         Sleep(500);
     }
 }
