@@ -20674,7 +20674,7 @@ bool UiHomeGhostRect(int slot, float *x, float *y, float *w, float *h)
     return true;
 }
 
-static void DrawCarouselGhost(const HomePageView &view, const HomeCarouselGhost &ghost, const HomeLayout &L,
+static void DrawCarouselGhost(const HomePageView &view, const HomeCarouselGhost &ghost, const HomeLayout &,
                               bool text, bool overArt)
 {
     if (ghost.count <= 0 || ghost.recents == NULL || !HomePageOnScreen(ghost.page))
@@ -20684,6 +20684,10 @@ static void DrawCarouselGhost(const HomePageView &view, const HomeCarouselGhost 
     const UiCarouselLook inUse = g_look;
     if (ghost.slot >= 0 && ghost.slot < UI_HOME_CAROUSEL_SLOTS)
         g_look = g_looks[ghost.slot]; // its own look
+    // Its own art, banner and spine too: the frame's scope set them from the
+    // focused carousel's look, and every other carousel took that one's.
+    HomeTilesScope tiles;
+    const HomeLayout L = LayOutHome(); // and its tiles' size, which follows from them
     HomePageView other = view;
     other.recents = (HomeRecentView *)ghost.recents;
     other.recentCount = ghost.count;
