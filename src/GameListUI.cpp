@@ -24369,17 +24369,27 @@ void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount)
 // Storage
 // ---------------------------------------------------------------------------
 
-#define COL_STORAGE_EXTRAS 0xFF3A8FD6 // DLC and updates, beside the games' green
+#define COL_STORAGE_EXTRAS 0xFF3A8FD6 // DLC and updates: blue
 #define COL_STORAGE_OTHER  (g_theme.p.storageOther) // the rest of what's in use
 
-#define kStorageShareColors (StorageShareColors()) // the accent, so it follows the theme
+// Calm, informational colours, the same on every drive and with every
+// accent, so each content type reads apart at a glance on light and dark
+// themes alike.
+#define COL_STORAGE_INDIE    0xFF8C7BD6 // Arcade (XBLA) and indie games: soft violet
+#define COL_STORAGE_HOMEBREW 0xFF3FA6A0 // apps, homebrew and emulators: teal
+#define COL_STORAGE_OG_XBOX  0xFFC58A5A // Original Xbox games: muted tan
+
+#define kStorageShareColors (StorageShareColors())
 static const D3DCOLOR *StorageShareColors()
 {
     static D3DCOLOR colors[STORAGE_SHARE_COUNT];
-    colors[0] = COL_GREEN;
-    colors[1] = (g_theme.accentId == UI_ACCENT_BLUE || g_theme.accentId == UI_ACCENT_TEAL)
-        ? 0xFFE08A2E : COL_STORAGE_EXTRAS; // orange beside a blue accent
-    colors[2] = COL_STORAGE_OTHER;
+    // Xbox 360 games: a neutral slate between the text and the card, apart from Other.
+    colors[STORAGE_SHARE_360] = MixColor(g_theme.p.surface, g_theme.p.text, 0.68f) | 0xFF000000;
+    colors[STORAGE_SHARE_INDIE_XBLA] = COL_STORAGE_INDIE;
+    colors[STORAGE_SHARE_HOMEBREW] = COL_STORAGE_HOMEBREW;
+    colors[STORAGE_SHARE_ORIGINAL_XBOX] = COL_STORAGE_OG_XBOX;
+    colors[STORAGE_SHARE_EXTRAS] = COL_STORAGE_EXTRAS;
+    colors[STORAGE_SHARE_OTHER] = COL_STORAGE_OTHER;
     return colors;
 }
 
@@ -24444,26 +24454,51 @@ static float StorageBarY(const StorageLayout &l, float cardY)
 
 #define STORAGE_BAR_H 10.0f
 
-// How much a card's legend is shrunk to fit beside its ring - 1 when it
-// fits, less in a narrower card (Storage inside Settings, beside its
-// sections). Its text and its spacing shrink together.
-static float StorageLegendFit(const StorageDriveView &drive, float width)
+// One entry's width in a card's legend, at scale k: its swatch and its text.
+static float StorageLegendEntryWidth(const char *line, float k)
 {
-    float total = 0.0f;
+    return (S(20.0f) + TextWidth(line, 0.68f)) * k;
+}
+
+// How much a card's legend is shrunk to fit in width on lines rows - 1 when
+// it fits, less in a narrower card (Storage inside Settings, beside its
+// sections). Its text and its spacing shrink together. With two rows, the
+// entries fill the first before the second; an entry wider than a row on its
+// own counts as the row.
+static float StorageLegendFit(const StorageDriveView &drive, float width, int rows)
+{
+    float total = 0.0f, widest = 0.0f;
     int shown = 0;
     for (int s = 0; s < STORAGE_SHARE_COUNT; ++s)
     {
         if (drive.shareLines[s] == NULL)
             continue;
-        total += S(20.0f) + TextWidth(drive.shareLines[s], 0.68f);
+        const float w = StorageLegendEntryWidth(drive.shareLines[s], 1.0f);
+        total += w;
+        if (w > widest)
+            widest = w;
         shown++;
     }
     if (shown > 1)
         total += S(22.0f) * (shown - 1);
-    if (total <= width || total <= 0.0f)
+    // Two rows share the entries, and each row break saves a gap.
+    float need = rows > 1 ? (total + S(22.0f)) * 0.5f : total;
+    if (need < widest)
+        need = widest;
+    if (need <= width || need <= 0.0f)
         return 1.0f;
-    const float fit = width / total;
+    const float fit = width / need;
     return fit < 0.6f ? 0.6f : fit;
+}
+
+// A card's legend rows: two when one row would have to shrink below 0.85,
+// and the card has room under the bar for a second.
+static int StorageLegendRows(const StorageLayout &l, const StorageDriveView &drive, float width)
+{
+    if (StorageLegendFit(drive, width, 1) >= 0.85f)
+        return 1;
+    const float lineH = LineHeight(0.68f) * 1.2f;
+    return l.cardH >= S(150.0f) + lineH ? 2 : 1;
 }
 
 void RenderStorageFrame(StoragePageView &view, const UiHint *hints, int hintCount)
@@ -24539,14 +24574,24 @@ void RenderStorageFrame(StoragePageView &view, const UiHint *hints, int hintCoun
         {
             float lx = textX;
             const float ly = barY + barH + S(14.0f);
-            const float k = StorageLegendFit(drive, right - textX);
+            const int rows = StorageLegendRows(l, drive, right - textX);
+            const float k = StorageLegendFit(drive, right - textX, rows);
+            const float lineH = LineHeight(0.68f * k) * 1.2f;
+            int row = 0;
             for (int s = 0; s < STORAGE_SHARE_COUNT; ++s)
             {
                 if (drive.shareLines[s] == NULL)
                     continue;
+                const float w = StorageLegendEntryWidth(drive.shareLines[s], k);
+                if (rows > 1 && row == 0 && lx > textX && lx + w > right)
+                {
+                    row = 1;
+                    lx = textX;
+                }
+                const float y = ly + row * (lineH + S(4.0f));
                 const float dot = S(12.0f) * k;
-                FillRound(lx, ly + (LineHeight(0.68f * k) * 1.2f - dot) * 0.5f, dot, dot, R(3.0f), kStorageShareColors[s]);
-                lx += (S(20.0f) + TextWidth(drive.shareLines[s], 0.68f) + S(22.0f)) * k;
+                FillRound(lx, y + (lineH - dot) * 0.5f, dot, dot, R(3.0f), kStorageShareColors[s]);
+                lx += w + S(22.0f) * k;
             }
         }
     }
@@ -24618,14 +24663,23 @@ void RenderStorageFrame(StoragePageView &view, const UiHint *hints, int hintCoun
         {
             float lx = textX;
             const float ly = barY + barH + S(14.0f);
-            const float k = StorageLegendFit(drive, right - textX);
+            const int rows = StorageLegendRows(l, drive, right - textX);
+            const float k = StorageLegendFit(drive, right - textX, rows);
+            const float lineH = LineHeight(0.68f * k) * 1.2f;
+            int row = 0;
             for (int s = 0; s < STORAGE_SHARE_COUNT; ++s)
             {
                 if (drive.shareLines[s] == NULL)
                     continue;
+                const float w = StorageLegendEntryWidth(drive.shareLines[s], k);
+                if (rows > 1 && row == 0 && lx > textX && lx + w > right)
+                {
+                    row = 1;
+                    lx = textX;
+                }
                 lx += S(20.0f) * k;
-                Text(lx, ly, 0.68f * k, COL_TEXT2, drive.shareLines[s]);
-                lx += (TextWidth(drive.shareLines[s], 0.68f) + S(22.0f)) * k;
+                Text(lx, ly + row * (lineH + S(4.0f)), 0.68f * k, COL_TEXT2, drive.shareLines[s]);
+                lx += w - S(20.0f) * k + S(22.0f) * k;
             }
         }
     }

@@ -15934,6 +15934,34 @@ static void FillStorageRequest(const Library &lib, const char *gamesPath, Storag
         StorageFolderGame &f = request.folders[request.folderCount++];
         f.titleId = StorageKeyFor(lib.games[i]);
         FolderGameTopFolder(lib.games[i].packagePath, f.path, sizeof(f.path));
+        // Its class for the Storage page's bar, as the library's filters
+        // split games - and a folder game with no title ID is a homebrew
+        // port (issue #38), unless it's an Original Xbox one.
+        const InstalledGame &game = lib.games[i];
+        if (game.contentType == GOD_CONTENT_XBOX_ORIGINAL)
+            f.gameClass = STORAGE_GAME_ORIGINAL_XBOX;
+        else if (game.titleId == 0)
+            f.gameClass = STORAGE_GAME_HOMEBREW;
+        else if (game.contentType == 0x000D0000 || game.contentType == 0x000E0000 ||
+                 game.contentType == INDIE_GAMES_CONTENT_TYPE)
+            f.gameClass = STORAGE_GAME_INDIE_XBLA;
+        else
+            f.gameClass = STORAGE_GAME_360;
+    }
+    // The Apps, Homebrew and Emulators pages' items, each by its folder, so
+    // the Storage page can show homebrew as a share of its own.
+    for (int sh = 0; sh < SHELF_COUNT; ++sh)
+    {
+        const Shelf &shelf = ShelfFor(kShelfFolderKinds[sh]);
+        for (int i = 0; i < shelf.count && request.homebrewCount < STORAGE_MAX_HOMEBREW; ++i)
+        {
+            StorageHomebrew &h = request.homebrew[request.homebrewCount++];
+            _snprintf(h.path, sizeof(h.path), "%s", shelf.items[i].packagePath);
+            h.path[sizeof(h.path) - 1] = '\0';
+            char *slash = strrchr(h.path, '\\');
+            if (slash != NULL && slash > h.path && slash[-1] != ':')
+                *slash = '\0'; // the executable's folder
+        }
     }
 }
 
@@ -22642,13 +22670,43 @@ static StoragePageView MakeStorageView(const Shell &shell)
             const unsigned long long used = drive.capacity - drive.freeBytes;
             const unsigned long long games = drive.bytes[STORAGE_GAME] + drive.bytes[STORAGE_DISC_INSTALL];
             const unsigned long long extras = drive.bytes[STORAGE_DLC] + drive.bytes[STORAGE_UPDATE];
-            const unsigned long long other = used > games + extras ? used - games - extras : 0;
-            const unsigned long long shares[STORAGE_SHARE_COUNT] = { games, extras, other };
-            static const StringId kShareIds[STORAGE_SHARE_COUNT] = { STR_STORAGE_SHARE_GAMES, STR_STORAGE_SHARE_EXTRAS,
-                                                                     STR_STORAGE_SHARE_OTHER };
+            // The games, by class. Homebrew on the Apps, Homebrew and
+            // Emulators pages wasn't in the games before, so it's taken out
+            // of Other; whatever the classes don't account for stays with
+            // Xbox 360.
+            unsigned long long byClass[STORAGE_GAME_CLASS_COUNT];
+            unsigned long long classed = 0;
+            for (int c = 0; c < STORAGE_GAME_CLASS_COUNT; ++c)
+            {
+                byClass[c] = drive.gameBytes[c];
+                classed += byClass[c];
+            }
+            if (classed < games)
+            {
+                byClass[STORAGE_GAME_360] += games - classed;
+                classed = games;
+            }
+            unsigned long long shelfHomebrew = classed - games; // outside the games: part of Other before
+            const unsigned long long spare = used > games + extras ? used - games - extras : 0;
+            if (shelfHomebrew > spare)
+            {
+                const unsigned long long over = shelfHomebrew - spare;
+                byClass[STORAGE_GAME_HOMEBREW] -= over < byClass[STORAGE_GAME_HOMEBREW] ? over : byClass[STORAGE_GAME_HOMEBREW];
+                shelfHomebrew = spare; // never more than what's in use beyond the games
+            }
+            const unsigned long long other = spare - shelfHomebrew;
+            const unsigned long long shares[STORAGE_SHARE_COUNT] = {
+                byClass[STORAGE_GAME_360], byClass[STORAGE_GAME_INDIE_XBLA], byClass[STORAGE_GAME_HOMEBREW],
+                byClass[STORAGE_GAME_ORIGINAL_XBOX], extras, other };
+            static const StringId kShareIds[STORAGE_SHARE_COUNT] = {
+                STR_STORAGE_SHARE_360, STR_STORAGE_SHARE_INDIE_XBLA, STR_STORAGE_SHARE_HOMEBREW,
+                STR_STORAGE_SHARE_ORIGINAL_XBOX, STR_STORAGE_SHARE_EXTRAS, STR_STORAGE_SHARE_OTHER };
             for (int s = 0; s < STORAGE_SHARE_COUNT; ++s)
             {
                 view.shares[s] = (float)(shares[s] / cap);
+                view.shareLines[s] = NULL; // a share with nothing in it isn't in the legend
+                if (shares[s] == 0)
+                    continue;
                 char size[32];
                 StorageBytes(shares[s], size, sizeof(size));
                 TrFormat(v.shareLine[i][s], sizeof(v.shareLine[i][s]), kShareIds[s], size);

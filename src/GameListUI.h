@@ -2222,9 +2222,12 @@ void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount);
 
 enum StorageShare
 {
-    STORAGE_SHARE_GAMES,
-    STORAGE_SHARE_EXTRAS, // DLC and title updates
-    STORAGE_SHARE_OTHER,  // everything else in use: the system, saves, Aurora...
+    STORAGE_SHARE_360,           // Xbox 360 games
+    STORAGE_SHARE_INDIE_XBLA,    // Arcade (XBLA) and indie games
+    STORAGE_SHARE_HOMEBREW,      // apps, homebrew and emulators
+    STORAGE_SHARE_ORIGINAL_XBOX, // Original Xbox games
+    STORAGE_SHARE_EXTRAS,        // DLC and title updates
+    STORAGE_SHARE_OTHER,         // everything else in use: the system, saves, Aurora...
     STORAGE_SHARE_COUNT
 };
 
@@ -2236,7 +2239,7 @@ struct StorageDriveView
     const char *note;     // "Downloads go here", or NULL
     float used;           // 0..1, the ring
     float shares[STORAGE_SHARE_COUNT];        // of the capacity, 0..1; the rest of the bar is free
-    const char *shareLines[STORAGE_SHARE_COUNT]; // the legend: "Games 158.6 GB"
+    const char *shareLines[STORAGE_SHARE_COUNT]; // the legend: "Xbox 360 158.6 GB"; NULL for a share with nothing in it
 };
 
 struct StorageActionView

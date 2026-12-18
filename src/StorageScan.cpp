@@ -131,6 +131,50 @@ static StorageKind KindOf(unsigned long titleId, unsigned long contentType)
     }
 }
 
+// Which class a game's package counts as, by its content type - the same
+// split the library's filters make (FilterOfGame, main.cpp).
+static StorageGameClass ClassOf(unsigned long titleId, unsigned long contentType)
+{
+    switch (contentType)
+    {
+    case 0x00005000: // Original Xbox
+        return STORAGE_GAME_ORIGINAL_XBOX;
+    case 0x000D0000: // Arcade
+    case 0x000E0000: // XNA indie
+        return STORAGE_GAME_INDIE_XBLA;
+    case 0x00000002:
+        return titleId == XNA_RUNTIME_TITLE ? STORAGE_GAME_INDIE_XBLA : STORAGE_GAME_360;
+    default:
+        return STORAGE_GAME_360;
+    }
+}
+
+// The class a title's content on one drive counts as: homebrew if its folder
+// game says so, else Original Xbox if any of it is, else Arcade or indie if
+// any of it is, else Xbox 360. A title installed both as a disc install and
+// as Games on Demand stays one class.
+static StorageGameClass TitleClass(const StorageTitle &t, const unsigned long long byClass[STORAGE_GAME_CLASS_COUNT])
+{
+    if (byClass[STORAGE_GAME_HOMEBREW] > 0)
+        return STORAGE_GAME_HOMEBREW;
+    if (byClass[STORAGE_GAME_ORIGINAL_XBOX] > 0)
+        return STORAGE_GAME_ORIGINAL_XBOX;
+    if (byClass[STORAGE_GAME_INDIE_XBLA] > 0)
+        return STORAGE_GAME_INDIE_XBLA;
+    (void)t;
+    return STORAGE_GAME_360;
+}
+
+// Each (title, drive) record's game bytes by class, while the walk runs.
+// On the heap: the scan thread's stack is small.
+struct ClassTally
+{
+    unsigned long long (*at)[STORAGE_GAME_CLASS_COUNT];
+    ClassTally() : at((unsigned long long (*)[STORAGE_GAME_CLASS_COUNT])calloc(STORAGE_MAX_TITLES, sizeof(*at))) {}
+    ~ClassTally() { free(at); }
+};
+static unsigned long long (*g_tally)[STORAGE_GAME_CLASS_COUNT] = NULL;
+
 static StorageTitle *TitleRecord(StorageSnapshot &snap, unsigned long titleId, int drive)
 {
     for (int i = 0; i < snap.titleCount; ++i)
@@ -211,6 +255,8 @@ static void WalkContentRoot(StorageSnapshot &snap, const char *root, int drive)
             const StorageKind kind = KindOf(titleId, contentType);
             t->bytes[kind] += bytes;
             t->items[kind] += items;
+            if ((kind == STORAGE_GAME || kind == STORAGE_DISC_INSTALL) && g_tally != NULL)
+                g_tally[t - snap.titles][ClassOf(titleId, contentType)] += bytes;
         } while (FindNextFileA(yh, &typeFound));
         FindClose(yh);
     } while (FindNextFileA(th, &titleFound));
@@ -307,13 +353,18 @@ static void Scan(StorageSnapshot &snap, const StorageScanRequest &req)
 {
     const DWORD start = GetTickCount();
     memset(&snap, 0, sizeof(snap));
+    ClassTally tally;
+    g_tally = tally.at;
     snap.driveCount = STORAGE_MAX_DRIVES;
 
     // Every drive's capacity, then the content folders on them.
     RootList rootList; // on the heap: a root for every nested package folder is too many for the stack
     char (*roots)[512] = rootList.at;
     if (roots == NULL)
+    {
+        g_tally = NULL;
         return;
+    }
     bool present[STORAGE_MAX_DRIVES];
     for (int d = 0; d < STORAGE_MAX_DRIVES; ++d)
     {
@@ -371,14 +422,55 @@ static void Scan(StorageSnapshot &snap, const StorageScanRequest &req)
         StorageTitle *t = TitleRecord(snap, req.folders[f].titleId, d);
         if (t == NULL)
             continue;
-        t->bytes[STORAGE_GAME] += FolderSize(req.folders[f].path, NULL);
+        const unsigned long long bytes = FolderSize(req.folders[f].path, NULL);
+        t->bytes[STORAGE_GAME] += bytes;
         t->items[STORAGE_GAME]++;
+        const int c = req.folders[f].gameClass < STORAGE_GAME_CLASS_COUNT ? req.folders[f].gameClass : STORAGE_GAME_360;
+        if (g_tally != NULL)
+            g_tally[t - snap.titles][c] += bytes;
+    }
+
+    // Apps, homebrew and emulators: each one's folder, once, unless a folder
+    // game already counted it. Not title records - they're never leftovers
+    // or removed from here - only bytes for the drive's homebrew share.
+    for (int h = 0; h < req.homebrewCount && h < STORAGE_MAX_HOMEBREW; ++h)
+    {
+        const char *path = req.homebrew[h].path;
+        const int d = DriveOf(path);
+        if (d < 0 || !snap.drives[d].present)
+            continue;
+        char key[512];
+        SameRootKey(path, key, sizeof(key));
+        bool counted = strchr(key, '\\') == NULL || strchr(key, '\\') == key + strlen(key) - 1; // a drive's top: never sized whole
+        for (int g = 0; g < h && !counted; ++g)
+        {
+            char other[512];
+            SameRootKey(req.homebrew[g].path, other, sizeof(other));
+            counted = _stricmp(other, key) == 0;
+        }
+        for (int f = 0; f < req.folderCount && f < STORAGE_MAX_FOLDERS && !counted; ++f)
+        {
+            char other[512];
+            SameRootKey(req.folders[f].path, other, sizeof(other));
+            counted = _stricmp(other, key) == 0;
+        }
+        if (counted)
+            continue;
+        snap.drives[d].gameBytes[STORAGE_GAME_HOMEBREW] += FolderSize(key, NULL);
     }
 
     // Whether each title has a game on any drive, and each drive's totals.
     for (int i = 0; i < snap.titleCount; ++i)
     {
         StorageTitle &t = snap.titles[i];
+        if (g_tally != NULL)
+        {
+            const unsigned long long games = t.bytes[STORAGE_GAME] + t.bytes[STORAGE_DISC_INSTALL];
+            if (games > 0)
+            {
+                snap.drives[t.drive].gameBytes[TitleClass(t, g_tally[i])] += games;
+            }
+        }
         for (int j = 0; j < snap.titleCount && !t.hasGameAnywhere; ++j)
         {
             const StorageTitle &o = snap.titles[j];
@@ -388,6 +480,7 @@ static void Scan(StorageSnapshot &snap, const StorageScanRequest &req)
             snap.drives[t.drive].bytes[k] += t.bytes[k];
     }
 
+    g_tally = NULL;
     snap.scanMs = (double)(GetTickCount() - start);
 }
 
