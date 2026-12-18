@@ -91,6 +91,8 @@ static bool AuroraThere(); // whether there's an Aurora to import from: Settings
 // Kernel exports with no XDK header.
 extern "C" BOOL XexCheckExecutablePrivilege(DWORD privilege);
 extern "C" NTSTATUS XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
+extern "C" LONG XexGetProcedureAddress(HANDLE module, DWORD ordinal, PVOID *outAddress);
+#define XAM_SHOW_GAMES_UI 720 // XamShowGamesUI: the Guide's games and their achievements
 
 #include <xtl.h>
 #include <stdio.h>
@@ -6798,12 +6800,31 @@ static bool InContentTypeFolder(const char *path)
 // is one of three things to what's listed before it.
 //  - Another disc of a multi-disc game listed (same title, both discs of a
 //    set, a disc number it hasn't got): one game, its discs picked at Play.
-//  - A second copy of one listed (same title, release and disc - copied to a
-//    USB drive, say): the first found stands.
+//  - A second copy of one listed (same title, release and disc, kept the same
+//    way - copied to a USB drive, say): the first found stands. Kept the same
+//    way: both packages, or both folder games in folders of the same name.
 //  - Anything else is a game of its own, title ID shared or not: GTA IV and
 //    Episodes from Liberty City are one title, and a modded copy of a game
-//    can carry the original's ID. Issue #35.
+//    can carry the original's ID. Issue #35. So can a patched one kept as a
+//    folder game beside the package (Just Dance 2019's 2024 patch, #123).
 // How many were kept, at the end of the list.
+static int MergeNewGames(Library &lib, int from, int found);
+
+// Two copies of a release kept the same way: both packages, or both folder
+// games in folders of the same name.
+static bool KeptTheSameWay(const InstalledGame &a, const InstalledGame &b)
+{
+    if (a.folder != b.folder)
+        return false;
+    if (!a.folder)
+        return true;
+    char x[512], y[512];
+    FolderGameTopFolder(a.packagePath, x, sizeof(x));
+    FolderGameTopFolder(b.packagePath, y, sizeof(y));
+    const char *xs = strrchr(x, '\\'), *ys = strrchr(y, '\\');
+    return _stricmp(xs != NULL ? xs + 1 : x, ys != NULL ? ys + 1 : y) == 0;
+}
+
 static int MergeNewGames(Library &lib, int from, int found)
 {
     int kept = from;
@@ -6840,7 +6861,8 @@ static int MergeNewGames(Library &lib, int from, int found)
                     gone = true;
                 }
             }
-            else if (listed.mediaId == game.mediaId && listed.discNumber == game.discNumber)
+            else if (listed.mediaId == game.mediaId && listed.discNumber == game.discNumber &&
+                     KeptTheSameWay(listed, game))
             {
                 FreeInstalledGames(&game, 1);
                 gone = true;
@@ -27813,7 +27835,23 @@ static void RunTileAction(Shell &shell, const Library &lib, const char *gamesPat
         {
         case TILE_GO_FRIENDS:      r = XShowFriendsUI(user); break;
         case TILE_GO_MESSAGES:     r = XShowMessagesUI(user); break;
-        case TILE_GO_ACHIEVEMENTS: r = XShowAchievementsUI(user); break;
+        case TILE_GO_ACHIEVEMENTS:
+        {
+            // XShowAchievementsUI is the running title's - Omni360's, which
+            // has none (#123). The Guide's list of every game played is
+            // XAM's XamShowGamesUI, not in the XDK: the player, and whose
+            // games to compare theirs with - none, for their own list.
+            typedef DWORD (*ShowGamesFn)(DWORD userIndex, XUID xuid);
+            static ShowGamesFn showGames = NULL;
+            HANDLE xam = NULL;
+            PVOID address = NULL;
+            if (showGames == NULL && XexGetModuleHandle("xam.xex", &xam) >= 0 && xam != NULL &&
+                XexGetProcedureAddress(xam, XAM_SHOW_GAMES_UI, &address) >= 0)
+                showGames = (ShowGamesFn)address;
+            r = showGames != NULL ? showGames(user, 0) : XShowAchievementsUI(user);
+            dprintf("[tile] games and achievements: %08lX\n", (unsigned long)r);
+            break;
+        }
         case TILE_GO_PLAYERS:      r = XShowPlayersUI(user); break;
         case TILE_GO_REDEEM:       r = XShowTokenRedemptionUI(user); break;
         case TILE_GO_GAMERCARD:

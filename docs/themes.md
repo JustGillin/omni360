@@ -293,7 +293,8 @@ already in Images, and a theme's.
 
 **Action** can also open one of the Guide's own screens for the signed-in
 profile: **Friends** (`action=friends`), **Messages** (`messages`),
-**Achievements** (`achievements`), **Gamer card** (`gamercard`), **Recent
+**Achievements** (`achievements`: every game played, with your
+progress in each), **Gamer card** (`gamercard`), **Recent
 players** (`players`) and **Redeem code** (`redeem`). With nobody signed in,
 they open sign-in instead. Friends, Messages, Recent players and Redeem code
 need a profile that's on Xbox Live: with a local profile signed in, their
