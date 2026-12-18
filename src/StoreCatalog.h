@@ -86,6 +86,11 @@ const struct XboxInfo *XboxInfoOf(unsigned long titleId);
 // (IndieInfo.h): NULL if it has none.
 const struct IndieInfo *IndieInfoOf(unsigned long key);
 
+// When a game came out, as 20070925 - a year alone as 20070000 - by title ID,
+// or an indie game's IndieGameKey; 0 if ReleaseDates.h doesn't know. For the
+// Games page's Release date sort.
+unsigned long ReleaseDateOf(unsigned long key);
+
 // The front page's Collections - a series each, from StoreCollections.h
 // (tools/make_collections.py): its name, the game whose wallpaper is its
 // card, and its games oldest first, as StoreGameByTitleId finds them.

@@ -46,6 +46,23 @@ LIB_VIEW_LARGE_NOTE = Bigger covers
 LIB_VIEW_LIST = List
 LIB_VIEW_LIST_NOTE = One a row, with its name
 LIB_VIEW_NOW = {1} (now)
+LIB_SORT = Sort
+LIB_SORT_ROW = Sort: {1}
+LIB_SORT_NAME = Name
+LIB_SORT_PLAYED = Last played
+LIB_SORT_ADDED = Date added
+LIB_SORT_RELEASED = Release date
+LIB_SORT_SIZE = Size
+LIB_SORT_A_TO_Z = A to Z
+LIB_SORT_Z_TO_A = Z to A
+LIB_SORT_RECENT_FIRST = Most recent first
+LIB_SORT_RECENT_LAST = Least recent first
+LIB_SORT_NEWEST_FIRST = Newest first
+LIB_SORT_OLDEST_FIRST = Oldest first
+LIB_SORT_BIGGEST_FIRST = Biggest first
+LIB_SORT_SMALLEST_FIRST = Smallest first
+LIB_SORT_AGAIN = {1}. Pick it again to reverse.
+YEAR = Year
 
 # ---- Tile pills
 PILL_IN_DRIVE = IN DRIVE

@@ -118,6 +118,8 @@ extern "C" LONG XexGetProcedureAddress(HANDLE module, DWORD ordinal, PVOID *outA
 #define TEXT_SIZE_KEY "text-size: "        // small (unset), medium or large
 #define TILE_STYLE_KEY "tile-style: "      // square (unset), portrait, wide or box
 #define LIBRARY_VIEW_KEY "library-view: "  // small, medium (unset), large or list - the View button's
+#define LIBRARY_SORT_KEY "library-sort: "  // name (unset), played, added, released or size - Games' Sort
+#define LIBRARY_SORT_REVERSED_KEY "library-sort-reversed: " // yes, or unset: that sort the other way round
 #define HOME_VIEW_KEY "home-view: "        // recent (unset), games or all - Home's row
 #define CAROUSEL_STYLE_KEY "carousel-style: " // default (unset) or nxe - how Home's carousel looks
 #define INSTALL_TYPE_KEY "install-type: "   // "folder" copies a game's files out rather than making a GOD package - Store and disc installs
@@ -3633,12 +3635,18 @@ static bool PlayTimeOn()
     return _stricmp(value, "off") != 0;
 }
 
-// The seconds played of a game, from the Guide plugin's PlayTime.txt: 0 for
-// none. Read again when the file changes, looked at every few seconds.
-static unsigned long PlayTimeSeconds(unsigned long titleId)
+struct PlayTimeEntry
 {
-    struct Entry { unsigned long titleId, seconds; };
-    static Entry entries[1024];
+    unsigned long titleId, seconds;
+    unsigned long lastHigh, lastLow; // its last start, a FILETIME; both 0 when it doesn't say
+};
+
+// A game's line in the Guide plugin's PlayTime.txt - its seconds played and
+// when it was last started - or NULL. Read again when the file changes,
+// looked at every few seconds.
+static const struct PlayTimeEntry *PlayTimeEntryOf(unsigned long titleId)
+{
+    static PlayTimeEntry entries[1024];
     static int count = 0;
     static FILETIME written = { 0, 0 };
     static DWORD checked = 0;
@@ -3661,11 +3669,16 @@ static unsigned long PlayTimeSeconds(unsigned long titleId)
                 char line[128];
                 while (fgets(line, sizeof(line), f) != NULL && count < 1024)
                 {
-                    unsigned long id = 0, seconds = 0;
-                    if (line[0] != '#' && sscanf_s(line, "%lx %lu", &id, &seconds) == 2 && id != 0)
+                    unsigned long id = 0, seconds = 0, starts = 0, high = 0, low = 0;
+                    const int got = line[0] == '#' ? 0
+                                                   : sscanf_s(line, "%lx %lu %lu %8lx%8lx", &id, &seconds, &starts,
+                                                              &high, &low);
+                    if (got >= 2 && id != 0)
                     {
                         entries[count].titleId = id;
                         entries[count].seconds = seconds;
+                        entries[count].lastHigh = got >= 5 ? high : 0;
+                        entries[count].lastLow = got >= 5 ? low : 0;
                         ++count;
                     }
                 }
@@ -3675,8 +3688,25 @@ static unsigned long PlayTimeSeconds(unsigned long titleId)
     }
     for (int i = 0; i < count; ++i)
         if (entries[i].titleId == titleId)
-            return entries[i].seconds;
-    return 0;
+            return &entries[i];
+    return NULL;
+}
+
+static unsigned long PlayTimeSeconds(unsigned long titleId)
+{
+    const PlayTimeEntry *e = PlayTimeEntryOf(titleId);
+    return e != NULL ? e->seconds : 0;
+}
+
+// When the Guide plugin last saw a game started, by the console's clock.
+static bool PlayTimeLastPlayed(unsigned long titleId, FILETIME *when)
+{
+    const PlayTimeEntry *e = PlayTimeEntryOf(titleId);
+    if (e == NULL || (e->lastHigh == 0 && e->lastLow == 0))
+        return false;
+    when->dwHighDateTime = e->lastHigh;
+    when->dwLowDateTime = e->lastLow;
+    return true;
 }
 
 // "12 h played", "3 h 20 min played", "45 min played"; NULL under a minute.
@@ -6425,6 +6455,52 @@ static int g_libraryGeneration = 0;
 // GameMarks.h's answers for each game in the library, worked out again only
 // when the library or the marks change - the grid wants them every frame.
 
+// The Games page's sort (issue #97), from the View button's Sort: by name,
+// by when each game was last played, added to the drive or came out, or by
+// size - each turned round when picked again. lib.games stays A to Z, as the
+// rest of Omni360 expects; every list the page shows - All, a kind,
+// Favourites, a collection - is taken from g_sortOrder, in its order.
+enum LibrarySort
+{
+    LIBRARY_SORT_NAME,
+    LIBRARY_SORT_PLAYED,
+    LIBRARY_SORT_ADDED,
+    LIBRARY_SORT_RELEASED,
+    LIBRARY_SORT_SIZE,
+    LIBRARY_SORT_COUNT
+};
+static const char *const kLibrarySortNames[LIBRARY_SORT_COUNT] = { "name", "played", "added", "released", "size" };
+static int g_librarySort = LIBRARY_SORT_NAME;
+static bool g_librarySortReversed = false;
+static int g_sortOrder[MAX_INSTALLED_GAMES]; // library indexes, in the sort's order
+static int g_sortCount = 0;                  // games in it; not lib.count while it's being worked out
+static int g_sortVersion = 0;                // up with every new order
+
+// The n-th game in the sort's order, as a library index: A to Z until the
+// order for this library is ready.
+static int SortedGame(int n, int count)
+{
+    return g_sortCount == count ? g_sortOrder[n] : n;
+}
+
+// Whether the page shows anything but A to Z.
+static bool LibrarySorted()
+{
+    return g_librarySort != LIBRARY_SORT_NAME || g_librarySortReversed;
+}
+
+static void ReadLibrarySort()
+{
+    char value[16];
+    GetSettingsPath(LIBRARY_SORT_KEY, "name", value, sizeof(value));
+    g_librarySort = LIBRARY_SORT_NAME;
+    for (int i = 0; i < LIBRARY_SORT_COUNT; ++i)
+        if (_stricmp(value, kLibrarySortNames[i]) == 0)
+            g_librarySort = i;
+    GetSettingsPath(LIBRARY_SORT_REVERSED_KEY, "", value, sizeof(value));
+    g_librarySortReversed = _stricmp(value, "yes") == 0;
+}
+
 static const char *g_shownNames[MAX_INSTALLED_GAMES]; // a rename, or NULL
 static int g_favouriteOrder[MAX_INSTALLED_GAMES];     // the favourites, as library indexes, in its order
 static int g_favouriteShown = 0;
@@ -6499,20 +6575,22 @@ static unsigned long InstalledMediaId(const Library &lib, unsigned long titleId)
 
 static void RefreshGameMarks(const Library &lib)
 {
-    static int builtVersion = -1, builtGeneration = -1, builtCount = -1;
+    static int builtVersion = -1, builtGeneration = -1, builtCount = -1, builtSort = -1;
     static const InstalledGame *builtGames = NULL;
     if (builtVersion == g_marksVersion && builtGeneration == g_libraryGeneration && builtCount == lib.count &&
-        builtGames == lib.games)
+        builtGames == lib.games && builtSort == g_sortVersion)
         return;
     builtVersion = g_marksVersion;
     builtGeneration = g_libraryGeneration;
     builtCount = lib.count;
     builtGames = lib.games;
+    builtSort = g_sortVersion;
 
     g_favouriteShown = 0;
     g_hiddenShown = 0;
-    for (int i = 0; i < lib.count && i < MAX_INSTALLED_GAMES; ++i)
+    for (int n = 0; n < lib.count && n < MAX_INSTALLED_GAMES; ++n)
     {
+        const int i = SortedGame(n, lib.count); // the favourites in the sort's order
         g_shownNames[i] = RenamedTo(lib.games[i].titleId, lib.games[i].displayName);
         g_gameHidden[i] = IsHidden(lib.games[i].titleId, lib.games[i].displayName);
         if (g_gameHidden[i])
@@ -8257,16 +8335,74 @@ static void StepTileStyle(int step)
     dprintf("Tile style set to %s\n", kTileStyleNames[style]);
 }
 
+// Which way round a sort is, as its note says it: "Newest first".
+static const char *LibrarySortDirection(int sort, bool reversed)
+{
+    static const StringId ways[LIBRARY_SORT_COUNT][2] = {
+        { STR_LIB_SORT_A_TO_Z, STR_LIB_SORT_Z_TO_A },
+        { STR_LIB_SORT_RECENT_FIRST, STR_LIB_SORT_RECENT_LAST },
+        { STR_LIB_SORT_NEWEST_FIRST, STR_LIB_SORT_OLDEST_FIRST },
+        { STR_LIB_SORT_NEWEST_FIRST, STR_LIB_SORT_OLDEST_FIRST },
+        { STR_LIB_SORT_BIGGEST_FIRST, STR_LIB_SORT_SMALLEST_FIRST } };
+    return Tr(ways[sort][reversed ? 1 : 0]);
+}
+
+static const StringId kLibrarySortLabels[LIBRARY_SORT_COUNT] = {
+    STR_LIB_SORT_NAME, STR_LIB_SORT_PLAYED, STR_LIB_SORT_ADDED, STR_LIB_SORT_RELEASED, STR_LIB_SORT_SIZE };
+
+// The Sort menu, from the View menu's Sort row: the sorts with the one in
+// use focused; picking that one again turns it round. Saved and kept for
+// the next start. True when it changed.
+static bool PickLibrarySort()
+{
+    const char *labels[LIBRARY_SORT_COUNT], *notes[LIBRARY_SORT_COUNT];
+    for (int i = 0; i < LIBRARY_SORT_COUNT; ++i)
+    {
+        labels[i] = Tr(kLibrarySortLabels[i]);
+        notes[i] = LibrarySortDirection(i, false);
+    }
+    const int now = g_librarySort;
+    char nowLabel[96], nowNote[160];
+    TrFormat(nowLabel, sizeof(nowLabel), STR_LIB_VIEW_NOW, labels[now]);
+    nowLabel[sizeof(nowLabel) - 1] = '\0';
+    labels[now] = nowLabel;
+    TrFormat(nowNote, sizeof(nowNote), STR_LIB_SORT_AGAIN, LibrarySortDirection(now, g_librarySortReversed));
+    nowNote[sizeof(nowNote) - 1] = '\0';
+    notes[now] = nowNote;
+
+    const int picked = ShowAlertListUI(Tr(STR_LIB_SORT), NULL, labels, notes, LIBRARY_SORT_COUNT, now);
+    ResyncUiInput();
+    if (picked < 0 || picked >= LIBRARY_SORT_COUNT)
+        return false;
+    const bool reversed = picked == now ? !g_librarySortReversed : false;
+    g_librarySort = picked;
+    g_librarySortReversed = reversed;
+    if (!SetSettingsValue(LIBRARY_SORT_KEY, picked == LIBRARY_SORT_NAME ? "" : kLibrarySortNames[picked]) ||
+        !SetSettingsValue(LIBRARY_SORT_REVERSED_KEY, reversed ? "yes" : ""))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+    dprintf("Library sort set to %s%s\n", kLibrarySortNames[picked], reversed ? ", reversed" : "");
+    return true;
+}
+
+// What PickLibraryView changed.
+enum LibraryViewPicked
+{
+    LIBRARY_PICKED_NOTHING,
+    LIBRARY_PICKED_VIEW,
+    LIBRARY_PICKED_SORT
+};
+
 // A on the View button: the tile sizes and the list, as a menu with the one
-// in use focused, saved and shown at once. True when it changed.
-static bool PickLibraryView()
+// in use focused, saved and shown at once - and on Games, a Sort row last,
+// which opens the Sort menu.
+static int PickLibraryView(bool withSort)
 {
     static const StringId labelIds[UI_LIBRARY_VIEW_COUNT] = { STR_LIB_VIEW_SMALL, STR_LIB_VIEW_MEDIUM,
                                                               STR_LIB_VIEW_LARGE, STR_LIB_VIEW_LIST };
     static const StringId noteIds[UI_LIBRARY_VIEW_COUNT] = { STR_LIB_VIEW_SMALL_NOTE, STR_LIB_VIEW_MEDIUM_NOTE,
                                                              STR_LIB_VIEW_LARGE_NOTE, STR_LIB_VIEW_LIST_NOTE };
     const int now = LibraryViewSetting();
-    const char *labels[UI_LIBRARY_VIEW_COUNT], *notes[UI_LIBRARY_VIEW_COUNT];
+    const char *labels[UI_LIBRARY_VIEW_COUNT + 1], *notes[UI_LIBRARY_VIEW_COUNT + 1];
     for (int i = 0; i < UI_LIBRARY_VIEW_COUNT; ++i)
     {
         labels[i] = Tr(labelIds[i]);
@@ -8276,16 +8412,24 @@ static bool PickLibraryView()
     TrFormat(nowLabel, sizeof(nowLabel), STR_LIB_VIEW_NOW, Tr(labelIds[now]));
     nowLabel[sizeof(nowLabel) - 1] = '\0';
     labels[now] = nowLabel;
+    char sortLabel[96];
+    TrFormat(sortLabel, sizeof(sortLabel), STR_LIB_SORT_ROW, Tr(kLibrarySortLabels[g_librarySort]));
+    sortLabel[sizeof(sortLabel) - 1] = '\0';
+    labels[UI_LIBRARY_VIEW_COUNT] = sortLabel;
+    notes[UI_LIBRARY_VIEW_COUNT] = LibrarySortDirection(g_librarySort, g_librarySortReversed);
+    const int rows = UI_LIBRARY_VIEW_COUNT + (withSort ? 1 : 0);
 
-    const int picked = ShowAlertListUI(Tr(STR_LIB_VIEW), NULL, labels, notes, UI_LIBRARY_VIEW_COUNT, now);
+    const int picked = ShowAlertListUI(Tr(STR_LIB_VIEW), NULL, labels, notes, rows, now);
     ResyncUiInput();
+    if (withSort && picked == UI_LIBRARY_VIEW_COUNT)
+        return PickLibrarySort() ? LIBRARY_PICKED_SORT : LIBRARY_PICKED_NOTHING;
     if (picked < 0 || picked >= UI_LIBRARY_VIEW_COUNT || picked == now)
-        return false;
+        return LIBRARY_PICKED_NOTHING;
     if (!SetSettingsValue(LIBRARY_VIEW_KEY, picked == UI_LIBRARY_VIEW_MEDIUM ? "" : kLibraryViewNames[picked]))
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
     UiSetLibraryView(picked);
     dprintf("Library view set to %s\n", kLibraryViewNames[picked]);
-    return true;
+    return LIBRARY_PICKED_VIEW;
 }
 
 // ---------------------------------------------------------------------------
@@ -26417,7 +26561,7 @@ static bool LibraryFiltered(const Shell &shell)
 // some games are hidden and it leaves them out.
 static bool LibraryUsesFilterOrder(const Shell &shell)
 {
-    return !shell.libraryFavourites && (LibraryFiltered(shell) || g_hiddenShown > 0);
+    return !shell.libraryFavourites && (LibraryFiltered(shell) || g_hiddenShown > 0 || LibrarySorted());
 }
 
 // The games the page shows, as library indexes: the favourites, or one
@@ -26479,8 +26623,23 @@ static char LibraryItemLetter(const Shell &shell, const Library &lib, int item)
     const int game = LibraryGameAt(shell, lib, item);
     if (game < 0)
         return 0;
+    if (g_librarySort == LIBRARY_SORT_RELEASED)
+    {
+        // By release date, a year is a "letter": 2007's games together.
+        const unsigned long date = ReleaseDateOf(lib.games[game].titleId);
+        return date >= 19010000 ? (char)(date / 10000 - 1900) : '#';
+    }
+    if (g_librarySort != LIBRARY_SORT_NAME)
+        return 1; // nothing to jump between
     const char c = (char)toupper((unsigned char)ShownName(lib.games[game])[0]);
     return (c >= 'A' && c <= 'Z') ? c : '#';
+}
+
+// Whether LT and RT jump anywhere: by letter, or by year when sorted by
+// release date. Sorted by anything else there are no groups to jump between.
+static bool LibraryJumps()
+{
+    return g_librarySort == LIBRARY_SORT_NAME || g_librarySort == LIBRARY_SORT_RELEASED;
 }
 
 // LT and RT on the games: to the next letter's first game, or back to the
@@ -26489,7 +26648,7 @@ static char LibraryItemLetter(const Shell &shell, const Library &lib, int item)
 static void JumpLibraryLetter(Shell &shell, const Library &lib, int itemCount, int step)
 {
     int &sel = shell.librarySelected;
-    if (itemCount < 2 || sel < 0 || sel >= itemCount)
+    if (itemCount < 2 || sel < 0 || sel >= itemCount || !LibraryJumps())
         return;
     const char at = LibraryItemLetter(shell, lib, sel);
     int i = sel;
@@ -26518,37 +26677,253 @@ static void JumpLibraryLetter(Shell &shell, const Library &lib, int itemCount, i
     PlayUiSound(UI_SOUND_MOVE);
 }
 
+// A game's file, for Date added and an indie game's Size: when it was
+// created on the drive, and its bytes (0 for a folder). Kept by the path's
+// hash, so a rescan or a rename re-sorting lib.games reads only new ones.
+struct GameFileFacts
+{
+    unsigned long hash; // 0: an empty slot
+    unsigned long long added, bytes;
+};
+#define GAME_FILE_SLOTS 2048
+static GameFileFacts g_gameFiles[GAME_FILE_SLOTS];
+static int g_gameFilesUsed = 0;
+
+// The game's file facts; NULL when they haven't been read and the frame's
+// budget of reads is spent - GetFileAttributesEx on a thousand games at once
+// would hold the page up, so a few are read each frame.
+static const GameFileFacts *GameFilesOf(const InstalledGame &game, int *budget)
+{
+    unsigned long hash = 2166136261UL;
+    for (const char *p = game.packagePath; *p != '\0'; ++p)
+        hash = (hash ^ (unsigned char)tolower((unsigned char)*p)) * 16777619UL;
+    if (hash == 0)
+        hash = 1;
+    int slot = (int)(hash % GAME_FILE_SLOTS);
+    while (g_gameFiles[slot].hash != 0)
+    {
+        if (g_gameFiles[slot].hash == hash)
+            return &g_gameFiles[slot];
+        slot = (slot + 1) % GAME_FILE_SLOTS;
+    }
+    if (*budget <= 0)
+        return NULL;
+    --*budget;
+    if (g_gameFilesUsed >= GAME_FILE_SLOTS * 7 / 8)
+    {
+        // Full of games long gone: start again.
+        memset(g_gameFiles, 0, sizeof(g_gameFiles));
+        g_gameFilesUsed = 0;
+        slot = (int)(hash % GAME_FILE_SLOTS);
+    }
+    GameFileFacts &f = g_gameFiles[slot];
+    f.hash = hash;
+    f.added = f.bytes = 0;
+    g_gameFilesUsed++;
+    WIN32_FILE_ATTRIBUTE_DATA info;
+    if (GetFileAttributesExA(game.packagePath, GetFileExInfoStandard, &info))
+    {
+        const FILETIME &t = (info.ftCreationTime.dwHighDateTime | info.ftCreationTime.dwLowDateTime) != 0
+                                ? info.ftCreationTime
+                                : info.ftLastWriteTime;
+        f.added = ((unsigned long long)t.dwHighDateTime << 32) | t.dwLowDateTime;
+        if (!(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+            f.bytes = ((unsigned long long)info.nFileSizeHigh << 32) | info.nFileSizeLow;
+    }
+    return &f;
+}
+
+// For CompareSorted: each library game's key - bigger first, 0 for one the
+// sort knows nothing about - and which way round. qsort takes no context.
+static unsigned long long g_sortKeys[MAX_INSTALLED_GAMES];
+static bool g_sortTurned = false;
+
+// Games the sort knows nothing about - never played, no release date - go
+// last whichever way round, then A to Z as lib.games has them.
+static int CompareSorted(const void *a, const void *b)
+{
+    const int x = *(const int *)a, y = *(const int *)b;
+    const unsigned long long kx = g_sortKeys[x], ky = g_sortKeys[y];
+    if (kx != ky)
+    {
+        if (kx == 0 || ky == 0)
+            return kx == 0 ? 1 : -1;
+        return (kx > ky) != g_sortTurned ? -1 : 1;
+    }
+    return x < y ? -1 : (x > y ? 1 : 0);
+}
+
+// A game's bytes on the drives, for Size: the Storage page's last scan of
+// it - the game, or the disc installed - on every drive it's on. An indie
+// game, which the scan counts under the Indie Games title with every other,
+// is its own package's size.
+static unsigned long long GameSortBytes(const InstalledGame &game, const StorageSnapshot *snap, int *budget,
+                                        bool *unread)
+{
+    if (FilterOfGame(game) == LIBRARY_FILTER_INDIE)
+    {
+        const GameFileFacts *f = GameFilesOf(game, budget);
+        if (f == NULL)
+            *unread = true;
+        return f != NULL ? f->bytes : 0;
+    }
+    unsigned long long total = 0;
+    const unsigned long key = StorageKeyFor(game);
+    for (int t = 0; snap != NULL && key != 0 && t < snap->titleCount; ++t)
+        if (snap->titles[t].titleId == key)
+            total += StorageRemovableBytes(snap->titles[t], (1u << STORAGE_GAME) | (1u << STORAGE_DISC_INSTALL));
+    return total;
+}
+
+// g_sortOrder for the library and the sort chosen, worked out again only when
+// either changes - or, sorted by Last played, every few seconds, as games
+// are played - and only made the page's when it's all known.
+static void RefreshLibrarySort(const Library &lib)
+{
+    static int builtGeneration = -1, builtCount = -1, builtMarks = -1, builtSort = -1, builtStorage = -1;
+    static bool builtTurned = false, pending = false;
+    static const InstalledGame *builtGames = NULL;
+    static DWORD checkedAt = 0;
+
+    const int sort = g_librarySort;
+    int storage = 0;
+    const StorageSnapshot *snap = NULL;
+    if (sort == LIBRARY_SORT_SIZE)
+    {
+        snap = StorageSnapshotAcquire();
+        storage = snap != NULL ? snap->generation : 0;
+    }
+    const bool libraryChanged = builtGeneration != g_libraryGeneration || builtCount != lib.count ||
+                                builtGames != lib.games || builtMarks != g_marksVersion;
+    const bool changed = libraryChanged || builtSort != sort || builtTurned != g_librarySortReversed ||
+                         builtStorage != storage;
+    const bool recheck = sort == LIBRARY_SORT_PLAYED && GetTickCount() - checkedAt > 5000;
+    if (!changed && !recheck && !pending)
+    {
+        if (snap != NULL)
+            StorageSnapshotRelease();
+        return;
+    }
+    builtGeneration = g_libraryGeneration;
+    builtCount = lib.count;
+    builtGames = lib.games;
+    builtMarks = g_marksVersion;
+    builtSort = sort;
+    builtTurned = g_librarySortReversed;
+    builtStorage = storage;
+    checkedAt = GetTickCount();
+
+    const int count = lib.count < MAX_INSTALLED_GAMES ? lib.count : MAX_INSTALLED_GAMES;
+    int budget = 24;
+    bool unread = false;
+    for (int i = 0; i < count; ++i)
+    {
+        const InstalledGame &game = lib.games[i];
+        unsigned long long key = 0;
+        switch (sort)
+        {
+        case LIBRARY_SORT_NAME:
+            key = (unsigned long long)(count - i); // A first
+            break;
+        case LIBRARY_SORT_PLAYED:
+        {
+            // The later of the Guide plugin's last start and Recents.txt's -
+            // a game started from another dashboard is only in the first.
+            FILETIME when;
+            if (PlayTimeLastPlayed(game.titleId, &when))
+                key = ((unsigned long long)when.dwHighDateTime << 32) | when.dwLowDateTime;
+            if (LastPlayedOf(game.titleId, &when))
+            {
+                const unsigned long long recent = ((unsigned long long)when.dwHighDateTime << 32) | when.dwLowDateTime;
+                if (recent > key)
+                    key = recent;
+            }
+            break;
+        }
+        case LIBRARY_SORT_ADDED:
+        {
+            const GameFileFacts *f = GameFilesOf(game, &budget);
+            if (f == NULL)
+                unread = true;
+            else
+                key = f->added;
+            break;
+        }
+        case LIBRARY_SORT_RELEASED:
+            key = ReleaseDateOf(game.titleId);
+            break;
+        case LIBRARY_SORT_SIZE:
+            key = GameSortBytes(game, snap, &budget, &unread);
+            break;
+        }
+        g_sortKeys[i] = key;
+    }
+    if (snap != NULL)
+        StorageSnapshotRelease();
+    pending = unread;
+    if (unread)
+    {
+        // Still reading files: the order last made, unless the games it was
+        // made for have changed - then A to Z until this one is ready.
+        if (libraryChanged && g_sortCount != 0)
+        {
+            g_sortCount = 0;
+            g_sortVersion++;
+        }
+        return;
+    }
+
+    static int order[MAX_INSTALLED_GAMES];
+    for (int i = 0; i < count; ++i)
+        order[i] = i;
+    g_sortTurned = g_librarySortReversed;
+    if (count > 1)
+        qsort(order, count, sizeof(order[0]), CompareSorted);
+    if (g_sortCount != count || memcmp(order, g_sortOrder, count * sizeof(order[0])) != 0)
+    {
+        memcpy(g_sortOrder, order, count * sizeof(order[0]));
+        g_sortCount = count;
+        g_sortVersion++;
+    }
+}
+
 // Sorts the library into the filters, every frame: which kinds it has - the
 // row offers only those - and the chosen kind's games. A chosen kind whose
 // last game went goes back to All.
 static void UpdateLibraryFilters(Shell &shell, const Library &lib)
 {
+    RefreshLibrarySort(lib); // the order the page's lists are taken in
     RefreshGameMarks(lib); // which are hidden, for this library - nothing to do unless it or the marks changed
     // Collections: a collection gone shows Favourites, and its games are
     // looked up only when it or the marks change.
     if (shell.libraryCollection != 0 && CollectionName(shell.libraryCollection) == NULL)
         shell.libraryCollection = 0;
     {
-        static int builtVersion = -1, builtGeneration = -1, builtCount = -1;
+        static int builtVersion = -1, builtGeneration = -1, builtCount = -1, builtSort = -1;
         static unsigned long builtId = 0;
         if (shell.libraryCollection != 0 &&
             (builtVersion != g_marksVersion || builtGeneration != g_libraryGeneration || builtCount != lib.count ||
-             builtId != shell.libraryCollection))
+             builtId != shell.libraryCollection || builtSort != g_sortVersion))
         {
             builtVersion = g_marksVersion;
             builtGeneration = g_libraryGeneration;
             builtCount = lib.count;
             builtId = shell.libraryCollection;
+            builtSort = g_sortVersion;
             g_collectionShown = 0;
-            for (int i = 0; i < lib.count && i < MAX_INSTALLED_GAMES; ++i)
+            for (int n = 0; n < lib.count && n < MAX_INSTALLED_GAMES; ++n)
+            {
+                const int i = SortedGame(n, lib.count); // in the sort's order
                 if (!g_gameHidden[i] && InCollection(builtId, lib.games[i].titleId, lib.games[i].displayName))
                     g_collectionOrder[g_collectionShown++] = i;
+            }
         }
     }
     int perKind[LIBRARY_FILTER_COUNT] = { 0 };
     g_filterShown = 0;
-    for (int i = 0; i < lib.count; ++i)
+    for (int n = 0; n < lib.count; ++n)
     {
+        const int i = SortedGame(n, lib.count); // in the sort's order
         // A hidden game is under Hidden alone: not All, not its kind.
         const bool hidden = i < MAX_INSTALLED_GAMES && g_gameHidden[i];
         const int kind = hidden ? LIBRARY_FILTER_HIDDEN : FilterOfGame(lib.games[i]);
@@ -33655,6 +34030,7 @@ int main()
     UiSetTextSize(TextSizeSetting());
     UiSetTileStyle(UI_TILE_SQUARE); // Games + Apps: covers, as the Store has them - Home has its own
     UiSetLibraryView(LibraryViewSetting());
+    ReadLibrarySort();
     UiSetHomeBackground(HomeBackgroundSetting());
     UiSetHomeWallFallback(WallFallbackSetting());
     MigrateRecentHomeView();
@@ -34186,6 +34562,20 @@ int main()
         PollStorageScan(lib);
         const double dlFolders = ImageTimerMs();
         NoteStorageFolders(lib, gamesPath);
+        {
+            // Sorted by size from the start, the drives are measured once
+            // the library is there - the Storage page's numbers are the sizes.
+            static bool measured = false;
+            if (!measured && g_librarySort == LIBRARY_SORT_SIZE && lib.count > 0 && !g_rescan.running)
+            {
+                measured = true;
+                const StorageSnapshot *snap = StorageSnapshotAcquire();
+                if (snap != NULL)
+                    StorageSnapshotRelease();
+                else
+                    BeginStorageScan(lib, gamesPath);
+            }
+        }
         const double dlRest = ImageTimerMs();
         if (!shell.sidebarFocused)
             shell.sidebarOnStorage = false;
@@ -34957,7 +35347,17 @@ int main()
                     shell.libraryOnView = false;
                 else if (pressed & XINPUT_GAMEPAD_A)
                 {
-                    if (PickLibraryView())
+                    const int picked = PickLibraryView(true);
+                    if (picked == LIBRARY_PICKED_SORT)
+                    {
+                        // A new order: from its start. Size needs the
+                        // Storage page's numbers, measured if they never were.
+                        shell.librarySelected = 0;
+                        shell.libraryScroll = -1;
+                        if (g_librarySort == LIBRARY_SORT_SIZE)
+                            BeginStorageScan(lib, gamesPath);
+                    }
+                    else if (picked == LIBRARY_PICKED_VIEW)
                         shell.libraryScroll = -1; // placed again round the same game
                     acted = true;
                 }
@@ -35095,7 +35495,7 @@ int main()
                     shelf.onView = false;
                 else if (pressed & XINPUT_GAMEPAD_A)
                 {
-                    if (PickLibraryView())
+                    if (PickLibraryView(false))
                         shelf.scroll = -1;
                     acted = true;
                 }
@@ -36215,7 +36615,9 @@ int main()
                         const UiButton button = back == on ? UI_BUTTON_LTRT
                                                 : on       ? UI_BUTTON_LTRT_NEXT
                                                            : UI_BUTTON_LTRT_PREV;
-                        hintCount = AddHint(hints, hintCount, button, TrW(STR_LETTER));
+                        if (LibraryJumps())
+                            hintCount = AddHint(hints, hintCount, button,
+                                                TrW(g_librarySort == LIBRARY_SORT_RELEASED ? STR_YEAR : STR_LETTER));
                     }
                 }
 

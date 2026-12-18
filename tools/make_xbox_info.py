@@ -13,6 +13,7 @@ names (regional titles), the way make_launchbox_covers.py matches covers.
 
 Run make_store_rows.py after this: it puts these genres and ratings beside
 the 360's and Arcade's, and makes the Original Xbox page's rows.
+Run make_release_dates.py too: it reads the same Metadata.zip.
 """
 import json
 import os

@@ -60,6 +60,26 @@ STR(LIB_VIEW_LARGE_NOTE,    "Bigger covers")
 STR(LIB_VIEW_LIST,          "List")
 STR(LIB_VIEW_LIST_NOTE,     "One a row, with its name")
 STR(LIB_VIEW_NOW,           "{1} (now)")
+// Its Sort row, on Games, and the Sort menu (issue #97). Picking the sort in
+// use again turns it round; the note says which way round it is.
+STR(LIB_SORT,               "Sort")
+STR(LIB_SORT_ROW,           "Sort: {1}")
+STR(LIB_SORT_NAME,          "Name")
+STR(LIB_SORT_PLAYED,        "Last played")
+STR(LIB_SORT_ADDED,         "Date added")
+STR(LIB_SORT_RELEASED,      "Release date")
+STR(LIB_SORT_SIZE,          "Size")
+STR(LIB_SORT_A_TO_Z,        "A to Z")
+STR(LIB_SORT_Z_TO_A,        "Z to A")
+STR(LIB_SORT_RECENT_FIRST,  "Most recent first")
+STR(LIB_SORT_RECENT_LAST,   "Least recent first")
+STR(LIB_SORT_NEWEST_FIRST,  "Newest first")
+STR(LIB_SORT_OLDEST_FIRST,  "Oldest first")
+STR(LIB_SORT_BIGGEST_FIRST, "Biggest first")
+STR(LIB_SORT_SMALLEST_FIRST, "Smallest first")
+STR(LIB_SORT_AGAIN,         "{1}. Pick it again to reverse.")
+// LT and RT's hint on Games sorted by release date: they jump a year.
+STR(YEAR,                   "Year")
 
 // ---- Tile pills -------------------------------------------------------------
 STR(PILL_IN_DRIVE,          "IN DRIVE")

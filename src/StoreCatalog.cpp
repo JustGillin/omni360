@@ -7,12 +7,14 @@
 #define CATALOG_TITLES_DATA
 #define XBOX_INFO_DATA
 #define INDIE_INFO_DATA
+#define RELEASE_DATES_DATA
 #include "StoreCatalog.h"
 #include "Strings.h" // Tr() - every string the UI shows
 #include "StoreRows.h"
 #include "StoreCollections.h"
 #include "XboxInfo.h"       // the Original Xbox games' details, from LaunchBox
 #include "IndieInfo.h"      // the indie games', the same way
+#include "ReleaseDates.h"   // when each came out, the same way
 
 #include <stdlib.h>
 #include <string.h>
@@ -839,6 +841,22 @@ const IndieInfo *IndieInfoOf(unsigned long key)
             hi = mid - 1;
     }
     return NULL;
+}
+
+unsigned long ReleaseDateOf(unsigned long key)
+{
+    int lo = 0, hi = RELEASE_DATE_COUNT - 1;
+    while (key != 0 && lo <= hi)
+    {
+        const int mid = (lo + hi) / 2;
+        if (kReleaseDates[mid].key == key)
+            return kReleaseDates[mid].date;
+        if (kReleaseDates[mid].key < key)
+            lo = mid + 1;
+        else
+            hi = mid - 1;
+    }
+    return 0;
 }
 
 int StoreRowGames(int row, StoreGame *out, int maxGames)
