@@ -151,6 +151,7 @@ static void ToggleStartAtPowerOn();
 static bool StartsAtPowerOn();
 
 #define GUIDE_HOME_KEY "guide-home: "     // "yes": the Guide's Xbox Home becomes Omni360 Home (GuidePlugin/) // "off": start with the library kept from last time, read again only on Scan now
+#define GUIDE_TEMPS_KEY "guide-temps: "   // "off": hide console temperatures on the Guide's Home tab; on unless turned off
 #define HOMEBREW_MIRROR_KEY "homebrew-mirror: " // for testing: homebrew from "http://PC:8000", a folder of the repo's .7z files
 #define CREDENTIALS_FILE "game:\\ArchiveOrgKeys.txt"
 #define OG_INSTALL_KEY "og-install: " // where Original Xbox games install; unset: with the other games
@@ -3609,6 +3610,15 @@ static bool GuideHomeOn()
     return _stricmp(value, "yes") == 0;
 }
 
+// Whether the Guide's Home tab shows the console's temperatures. On unless
+// turned off; the plugin reads the same setting when it builds the tab.
+static bool GuideTempsOn()
+{
+    char value[16];
+    GetSettingsPath(GUIDE_TEMPS_KEY, "yes", value, sizeof(value));
+    return _stricmp(value, "off") != 0;
+}
+
 // Whether the library's folders are read again at start, behind the list kept
 // from last time. On unless turned off. Off, a big library starts without
 // touching the drive, and changes on it show after Scan now.
@@ -7038,6 +7048,7 @@ enum SettingsRow
     SETTINGS_ROW_OG_INSTALL,   // where Original Xbox games install
     SETTINGS_ROW_AUTOSCAN,     // whether the library is read again at start, on or off
     SETTINGS_ROW_GUIDE_HOME,   // Omni360 Home in the Xbox Guide, on or off
+    SETTINGS_ROW_GUIDE_TEMPS,  // console temperatures on the Guide's Home tab, on or off
     SETTINGS_ROW_SOUNDS,       // the interface's sounds, on or off
     SETTINGS_ROW_STARTUP_ANIMATION, // the logo, the terminal, a video or nothing while starting: left and right step (issue #55); A on Video picks the video
     SETTINGS_ROW_STARTUP_PLAYS,     // the animation every time, or only at power-on: left and right
@@ -15244,6 +15255,12 @@ static void ToggleAutoScan()
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
 }
 
+static void ToggleGuideTemps()
+{
+    if (!SetSettingsValue(GUIDE_TEMPS_KEY, GuideTempsOn() ? "off" : "yes"))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+}
+
 static void ToggleGamesAsk()
 {
     if (!SetSettingsValue(GAMES_ASK_KEY, GamesAskOn() ? "off" : "yes"))
@@ -16625,6 +16642,9 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_GUIDE_HOME));
         AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_GUIDE_HOME, Tr(STR_GUIDE_HOME_HELP));
         page.rows[page.count - 1].controls[0].on = GuideHomeOn();
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_GUIDE_TEMPS));
+        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_GUIDE_TEMPS, Tr(STR_GUIDE_TEMPS_HELP));
+        page.rows[page.count - 1].controls[0].on = GuideTempsOn();
 
         AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_SETUP));
         {
@@ -17101,6 +17121,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     case SETTINGS_ROW_GAMES_ASK:    ToggleGamesAsk(); break;
     case SETTINGS_ROW_ADDONS_FOLLOW: ToggleAddOnsFollowGame(); break;
     case SETTINGS_ROW_GUIDE_HOME:   ToggleGuideHome(); break;
+    case SETTINGS_ROW_GUIDE_TEMPS:  ToggleGuideTemps(); break;
     case SETTINGS_ROW_KEYS:         ChangeKeys(outcome); break;
     case SETTINGS_ROW_REMOVE_KEYS:  RemoveKeys(outcome); break;
     case SETTINGS_ROW_UPDATES:      ShowUpdate(); break;
