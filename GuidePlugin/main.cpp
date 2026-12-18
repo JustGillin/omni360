@@ -38,6 +38,7 @@ Guide is left alone until that's gone.
 #define XAM_XUI_SCENE_CREATE 855 // 0x357, as xkelib's export tables have it
 
 #define LOG_MOUNT "Omni360Guide:"
+#define OMNI_GAME_MOUNT "Omni360Game:" // Omni360's own folder, for settings.txt and Languages
 
 typedef HRESULT (*XuiSceneCreateFn)(LPCWSTR basePath, LPCWSTR scenePath, void *initData, PVOID *outScene);
 
@@ -140,40 +141,139 @@ struct XuiSourceText
     void *pTextFormatInfo;
 };
 
-struct XuiClassInfo
+
+typedef PVOID (*XuiGetOuterFn)(PVOID obj);
+typedef HRESULT (*XuiSendMessageFn)(PVOID obj, XuiMessageBlock *message);
+
+typedef struct
+{
+    float x, y, z;
+} XuiVec3;
+
+typedef struct
+{
+    float x, y;
+} XuiPoint2;
+
+typedef struct
+{
+    XuiPoint2 point;
+    XuiPoint2 ptCtl1;
+    XuiPoint2 ptCtl2;
+    BOOL bSmooth;
+} XUIFigurePoint;
+
+
+// XuiObjectGetProperty's value, as laid out in the XDK's xuibase.h. Bigger
+// than the real one on purpose: the extra bytes cost nothing and keep the
+// union safe if the runtime writes a quaternion or a custom value.
+typedef struct
+{
+    int type;
+    union
+    {
+        BOOL bVal;
+        int nVal;
+        unsigned int uVal;
+        float fVal;
+        WCHAR *szVal;
+        XuiVec3 vecVal;
+        struct
+        {
+            void *pvCustomData;
+            void *pHandler;
+        } customVal;
+        unsigned char raw[32];
+    };
+} XuiPropVal;
+
+typedef HRESULT (*XuiCreateObjectFn)(LPCWSTR className, PVOID *outObj);
+typedef HRESULT (*XuiDestroyObjectFn)(PVOID obj);
+typedef HRESULT (*XuiElementAddChildFn)(PVOID parent, PVOID child);
+typedef HRESULT (*XuiElementGetChildByIdFn)(PVOID obj, LPCWSTR id, PVOID *child);
+typedef HRESULT (*XuiElementSetPositionFn)(PVOID obj, const XuiVec3 *pos);
+typedef HRESULT (*XuiElementSetBoundsFn)(PVOID obj, float width, float height);
+typedef HRESULT (*XuiObjectGetPropertyIdFn)(PVOID obj, LPCWSTR name, DWORD *id);
+typedef HRESULT (*XuiObjectGetPropertyFn)(PVOID obj, DWORD id, DWORD index, XuiPropVal *val);
+typedef HRESULT (*XuiObjectSetPropertyFn)(PVOID obj, DWORD id, DWORD index, const XuiPropVal *val);
+typedef void (*XuiPropValConstructFn)(XuiPropVal *val);
+typedef void (*XuiPropValDestructFn)(XuiPropVal *val);
+typedef HRESULT (*XuiPropValSetStringFn)(XuiPropVal *val, LPCWSTR str);
+typedef void (*XuiPropValSetFloatFn)(XuiPropVal *val, float f);
+typedef void (*XuiPropValSetUintFn)(XuiPropVal *val, unsigned int u);
+typedef void (*XuiPropValSetColorFn)(XuiPropVal *val, unsigned int color);
+typedef HRESULT (*XuiTextElementSetTextFn)(PVOID obj, LPCWSTR text);
+typedef HRESULT (*XuiFigureSetFillFn)(PVOID obj, int fillType, DWORD fillColor, void *stops, int numStops,
+                                      float gradientAngle, const void *scale, const void *trans);
+typedef struct
+{
+    DWORD color;
+    float pos;
+} XuiGradientStop;
+typedef HRESULT (*XuiFigureCloseFn)(PVOID obj, BOOL close);
+typedef HRESULT (*XuiFigureSetShapeFn)(PVOID obj, const void *points, int numPoints);
+
+// Registering a tiny XUI class lets the Guide's own UI loop tick our
+// temperature panel (XuiSetTimer -> XM_TIMER), with no hooks in xam or hud.
+#define XM_DESTROY 10
+#define XM_INIT 19
+#define XM_TIMER 39
+#define XM_OMNI360_TEMPS 0x4F4D4E49
+typedef HRESULT (APIENTRY *XuiObjectProcFn)(PVOID obj, XuiMessageBlock *message, PVOID instance);
+typedef HRESULT (APIENTRY *XuiCreateInstanceFn)(PVOID obj, PVOID *instance);
+typedef HRESULT (APIENTRY *XuiDestroyInstanceFn)(PVOID instance);
+typedef struct
+{
+    XuiObjectProcFn ObjectProc;
+    XuiCreateInstanceFn CreateInstance;
+    XuiDestroyInstanceFn DestroyInstance;
+} XuiObjectMethods;
+typedef struct
 {
     DWORD cbSize;
     LPCWSTR szClassName;
     LPCWSTR szBaseClassName;
     LPCWSTR szClassDetails;
-    BYTE methods[64]; // XUIObjectMethods, not read - room to spare
+    XuiObjectMethods Methods;
     const void *pPropDefs;
     DWORD dwPropDefCount;
     BOOL bExtensionClass;
-};
+} XuiClass;
+typedef HRESULT (APIENTRY *XuiRegisterClassFn)(const XuiClass *cls, PVOID *outClass);
+typedef HRESULT (APIENTRY *XuiSetTimerFn)(PVOID obj, DWORD id, DWORD ms);
+typedef HRESULT (APIENTRY *XuiKillTimerFn)(PVOID obj, DWORD id);
+typedef DWORD (*GetLanguageFn)(void);
+typedef DWORD (NTAPI *ExGetXConfigSettingFn)(WORD category, WORD setting, PVOID buffer, WORD size, WORD *actualSize);
 
-#define XM_GET_SOURCE_TEXT 2015
-
-typedef HRESULT (*XuiElementGetFirstChildFn)(PVOID obj, PVOID *child);
-typedef HRESULT (*XuiElementGetNextFn)(PVOID obj, PVOID *next);
-typedef HRESULT (*XuiElementGetIdFn)(PVOID obj, LPCWSTR *id);
-typedef PVOID (*XuiGetObjectClassFn)(PVOID obj);
-typedef HRESULT (*XuiGetClassFn)(PVOID xuiClass, XuiClassInfo *info);
-typedef LPCWSTR (*XuiTextElementGetTextFn)(PVOID obj);
-typedef LPCWSTR (*XuiNavButtonGetPressPathFn)(PVOID obj);
-typedef PVOID (*XuiGetOuterFn)(PVOID obj);
-typedef HRESULT (*XuiSendMessageFn)(PVOID obj, XuiMessageBlock *message);
-
-static XuiElementGetFirstChildFn g_firstChild;
-static XuiElementGetNextFn g_next;
-static XuiElementGetIdFn g_getId;
-static XuiGetObjectClassFn g_objectClass;
-static XuiGetClassFn g_getClass;
-static XuiTextElementGetTextFn g_textGetText;
-static XuiNavButtonGetPressPathFn g_pressPath;
 static XuiGetOuterFn g_getOuter;
 static XuiSendMessageFn g_sendMessage;
 static bool g_xuiReady = false;
+
+static XuiCreateObjectFn g_createObject;
+static XuiDestroyObjectFn g_destroyObject;
+static XuiElementAddChildFn g_addChild;
+static XuiElementGetChildByIdFn g_childById;
+static XuiElementSetPositionFn g_setPosition;
+static XuiElementSetBoundsFn g_setBounds;
+static XuiObjectGetPropertyIdFn g_propId;
+static XuiObjectGetPropertyFn g_getProp;
+static XuiObjectSetPropertyFn g_setProp;
+static XuiPropValConstructFn g_valConstruct;
+static XuiPropValDestructFn g_valDestruct;
+static XuiPropValSetStringFn g_valSetString;
+static XuiPropValSetFloatFn g_valSetFloat;
+static XuiPropValSetUintFn g_valSetUint;
+static XuiPropValSetColorFn g_valSetColor;
+static XuiTextElementSetTextFn g_textSetText;
+static XuiFigureSetFillFn g_figureSetFill;
+static XuiFigureCloseFn g_figureClose;
+static XuiFigureSetShapeFn g_figureSetShape;
+static XuiRegisterClassFn g_registerClass;
+static XuiSetTimerFn g_setTimer;
+static XuiKillTimerFn g_killTimer;
+static GetLanguageFn g_getLanguage;
+static ExGetXConfigSettingFn g_exGetXConfig;
+static bool g_xuiTextReady = false;
 
 static PVOID XamExport(HANDLE xam, DWORD ordinal)
 {
@@ -184,93 +284,721 @@ static PVOID XamExport(HANDLE xam, DWORD ordinal)
 
 static bool LoadXuiFunctions(HANDLE xam)
 {
-    g_firstChild = (XuiElementGetFirstChildFn)XamExport(xam, 811);
-    g_next = (XuiElementGetNextFn)XamExport(xam, 816);
-    g_getId = (XuiElementGetIdFn)XamExport(xam, 814);
-    g_objectClass = (XuiGetObjectClassFn)XamExport(xam, 830);
-    g_getClass = (XuiGetClassFn)XamExport(xam, 829);
-    g_textGetText = (XuiTextElementGetTextFn)XamExport(xam, 870);
-    g_pressPath = (XuiNavButtonGetPressPathFn)XamExport(xam, 837);
     g_getOuter = (XuiGetOuterFn)XamExport(xam, 831);
     g_sendMessage = (XuiSendMessageFn)XamExport(xam, 863);
-    g_xuiReady = g_firstChild && g_next && g_getId && g_objectClass && g_getClass && g_textGetText && g_pressPath &&
-                 g_getOuter && g_sendMessage;
+    g_xuiReady = g_getOuter && g_sendMessage;
+
+    g_childById = (XuiElementGetChildByIdFn)XamExport(xam, 810);
+    g_createObject = (XuiCreateObjectFn)XamExport(xam, 805);
+    g_destroyObject = (XuiDestroyObjectFn)XamExport(xam, 806);
+    g_addChild = (XuiElementAddChildFn)XamExport(xam, 808);
+    g_setPosition = (XuiElementSetPositionFn)XamExport(xam, 945);
+    g_setBounds = (XuiElementSetBoundsFn)XamExport(xam, 822);
+    g_propId = (XuiObjectGetPropertyIdFn)XamExport(xam, 840);
+    g_getProp = (XuiObjectGetPropertyFn)XamExport(xam, 839);
+    g_setProp = (XuiObjectSetPropertyFn)XamExport(xam, 892);
+    g_valConstruct = (XuiPropValConstructFn)XamExport(xam, 889);
+    g_valDestruct = (XuiPropValDestructFn)XamExport(xam, 890);
+    g_valSetString = (XuiPropValSetStringFn)XamExport(xam, 891);
+    g_valSetFloat = (XuiPropValSetFloatFn)XamExport(xam, 2093);
+    g_valSetUint = (XuiPropValSetUintFn)XamExport(xam, 922);
+    g_valSetColor = (XuiPropValSetColorFn)XamExport(xam, 909);
+    g_textSetText = (XuiTextElementSetTextFn)XamExport(xam, 867);
+    g_figureSetFill = (XuiFigureSetFillFn)XamExport(xam, 910);
+    g_figureClose = (XuiFigureCloseFn)XamExport(xam, 995);
+    g_figureSetShape = (XuiFigureSetShapeFn)XamExport(xam, 1017);
+    g_registerClass = (XuiRegisterClassFn)XamExport(xam, 842);
+    g_setTimer = (XuiSetTimerFn)XamExport(xam, 868);
+    g_killTimer = (XuiKillTimerFn)XamExport(xam, 881);
+    g_getLanguage = (GetLanguageFn)XamExport(xam, 973);
+    HANDLE kernel = NULL;
+    PVOID configSetting = NULL;
+    if (XexGetModuleHandle("xboxkrnl.exe", &kernel) >= 0 && kernel != NULL &&
+        XexGetProcedureAddress(kernel, 16, &configSetting) >= 0 && configSetting != NULL)
+        g_exGetXConfig = (ExGetXConfigSettingFn)configSetting;
+    g_xuiTextReady = g_createObject && g_destroyObject && g_addChild && g_childById && g_setPosition &&
+                     g_setBounds && g_propId && g_getProp && g_setProp && g_valConstruct && g_valDestruct &&
+                     g_valSetString && g_valSetFloat && g_valSetUint && g_valSetColor && g_textSetText &&
+                     g_registerClass && g_setTimer && g_killTimer;
     return g_xuiReady;
 }
 
-static void ClassName(PVOID obj, char *out, size_t outSize)
+// ---------------------------------------------------------------------------
+// Issue #36: console temperatures on the Guide's Home tab
+// ---------------------------------------------------------------------------
+
+extern "C" VOID HalSendSMCMessage(LPVOID input, LPVOID output);
+
+static bool GetPropValue(PVOID obj, LPCWSTR name, XuiPropVal *val, DWORD *outId)
+{
+    *outId = 0;
+    if (!g_propId || !g_getProp || !g_valConstruct || !g_valDestruct || obj == NULL)
+        return false;
+    if (FAILED(g_propId(obj, name, outId)))
+        return false;
+    memset(val, 0, sizeof(*val));
+    g_valConstruct(val);
+    if (FAILED(g_getProp(obj, *outId, 0, val)))
+    {
+        g_valDestruct(val);
+        return false;
+    }
+    return true;
+}
+
+static bool GetFloatProp(PVOID obj, LPCWSTR name, float *out)
+{
+    DWORD id = 0;
+    XuiPropVal val;
+    if (!GetPropValue(obj, name, &val, &id))
+        return false;
+    bool ok = false;
+    if (val.type == 4)
+    {
+        *out = val.fVal;
+        ok = true;
+    }
+    else if (val.type == 2)
+    {
+        *out = (float)val.nVal;
+        ok = true;
+    }
+    else if (val.type == 3)
+    {
+        *out = (float)val.uVal;
+        ok = true;
+    }
+    g_valDestruct(&val);
+    return ok;
+}
+
+static HRESULT SetStringProp(PVOID obj, LPCWSTR name, LPCWSTR value)
+{
+    DWORD id = 0;
+    if (!g_propId || !g_setProp || FAILED(g_propId(obj, name, &id)))
+        return E_FAIL;
+    XuiPropVal val;
+    memset(&val, 0, sizeof(val));
+    g_valConstruct(&val);
+    g_valSetString(&val, value);
+    const HRESULT hr = g_setProp(obj, id, 0, &val);
+    g_valDestruct(&val);
+    return hr;
+}
+
+static HRESULT SetFloatProp(PVOID obj, LPCWSTR name, float value)
+{
+    DWORD id = 0;
+    if (!g_propId || !g_setProp || FAILED(g_propId(obj, name, &id)))
+        return E_FAIL;
+    XuiPropVal val;
+    memset(&val, 0, sizeof(val));
+    g_valConstruct(&val);
+    g_valSetFloat(&val, value);
+    const HRESULT hr = g_setProp(obj, id, 0, &val);
+    g_valDestruct(&val);
+    return hr;
+}
+
+static HRESULT SetUintProp(PVOID obj, LPCWSTR name, unsigned int value)
+{
+    DWORD id = 0;
+    if (!g_propId || !g_setProp || FAILED(g_propId(obj, name, &id)))
+        return E_FAIL;
+    XuiPropVal val;
+    memset(&val, 0, sizeof(val));
+    g_valConstruct(&val);
+    g_valSetUint(&val, value);
+    const HRESULT hr = g_setProp(obj, id, 0, &val);
+    g_valDestruct(&val);
+    return hr;
+}
+
+static HRESULT SetColorProp(PVOID obj, LPCWSTR name, unsigned int value)
+{
+    DWORD id = 0;
+    if (!g_propId || !g_setProp || FAILED(g_propId(obj, name, &id)))
+        return E_FAIL;
+    XuiPropVal val;
+    memset(&val, 0, sizeof(val));
+    g_valConstruct(&val);
+    g_valSetColor(&val, value);
+    const HRESULT hr = g_setProp(obj, id, 0, &val);
+    g_valDestruct(&val);
+    return hr;
+}
+
+static bool ReadWholeFile(const char *path, char *out, size_t outSize, DWORD *gotOut)
+{
+    if (outSize < 2)
+        return false;
+    HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE)
+        return false;
+    DWORD got = 0;
+    const BOOL ok = ReadFile(file, out, (DWORD)(outSize - 1), &got, NULL);
+    CloseHandle(file);
+    if (!ok)
+        return false;
+    out[got] = '\0';
+    if (gotOut != NULL)
+        *gotOut = got;
+    return true;
+}
+
+static char *TrimInPlace(char *s)
+{
+    while (*s == ' ' || *s == '\t')
+        s++;
+    char *end = s + strlen(s);
+    while (end > s && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r'))
+        *--end = '\0';
+    return s;
+}
+
+static bool NormalizeCode(const char *in, char *out, size_t outSize)
+{
+    if (outSize < 2)
+        return false;
+    size_t n = 0;
+    for (; in != NULL && *in != '\0' && n + 1 < outSize; ++in)
+    {
+        char c = *in;
+        if (c >= 'A' && c <= 'Z')
+            c = (char)(c - 'A' + 'a');
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_')
+            out[n++] = c;
+        else if (c == ' ' || c == '\t' || c == '\r' || c == '\n')
+            break;
+        else
+            return false;
+    }
+    out[n] = '\0';
+    return n > 0;
+}
+
+static bool ReadSettingsValue(const char *key, char *out, size_t outSize)
+{
+    if (out == NULL || outSize == 0)
+        return false;
+    out[0] = '\0';
+    static char file[65536];
+    if (!ReadWholeFile(OMNI_GAME_MOUNT "\\settings.txt", file, sizeof(file), NULL))
+        return false;
+    char *p = file;
+    if ((unsigned char)p[0] == 0xEF && (unsigned char)p[1] == 0xBB && (unsigned char)p[2] == 0xBF)
+        p += 3;
+    const size_t keyLen = strlen(key);
+    while (*p != '\0')
+    {
+        char *line = p;
+        char *nl = strchr(p, '\n');
+        if (nl != NULL)
+        {
+            *nl = '\0';
+            p = nl + 1;
+        }
+        else
+            p += strlen(p);
+        if (line[0] == '#' || strncmp(line, key, keyLen) != 0)
+            continue;
+        char *v = line + keyLen;
+        while (*v == ' ' || *v == '\t')
+            v++;
+        size_t n = 0;
+        while (*v != '\0' && *v != ' ' && *v != '\t' && *v != '\r' && *v != '\n' && n + 1 < outSize)
+            out[n++] = *v++;
+        out[n] = '\0';
+        return n > 0;
+    }
+    return false;
+}
+
+static bool ReadSettingsLanguage(char *out, size_t outSize)
+{
+    char token[32];
+    if (!ReadSettingsValue("language: ", token, sizeof(token)))
+        return false;
+    return NormalizeCode(token, out, outSize);
+}
+
+// Whether the Guide's Home tab shows temperatures. On unless Omni360's
+// settings say otherwise; the same "guide-temps: " key its Settings writes.
+static bool GuideTempsOn(void)
+{
+    char value[16];
+    if (!ReadSettingsValue("guide-temps: ", value, sizeof(value)))
+        return true;
+    return _stricmp(value, "off") != 0;
+}
+
+static const char *ConsoleLanguageCode()
+{
+    DWORD language = 0;
+    if (g_exGetXConfig != NULL)
+    {
+        DWORD value = 0;
+        WORD actual = 0;
+        if (g_exGetXConfig(3, 9, &value, sizeof(value), &actual) == 0 && actual >= sizeof(DWORD) && value != 0)
+            language = value;
+    }
+    if (language == 0 && g_getLanguage != NULL)
+        language = g_getLanguage();
+    switch (language)
+    {
+    case 0x02: return "ja";
+    case 0x03: return "de";
+    case 0x04: return "fr";
+    case 0x05: return "es";
+    case 0x06: return "it";
+    case 0x07: return "ko";
+    case 0x08: return "zh-tw";
+    case 0x09: return "pt";
+    case 0x0B: return "pl";
+    case 0x0C: return "ru";
+    case 0x0D: return "sv";
+    case 0x0E: return "tr";
+    case 0x0F: return "nb";
+    case 0x10: return "nl";
+    case 0x11: return "zh";
+    default:   return "en";
+    }
+}
+
+static void SelectedLanguageCode(char *out, size_t outSize)
 {
     out[0] = '\0';
-    PVOID xuiClass = g_objectClass(obj);
-    if (xuiClass == NULL)
-        return;
-    XuiClassInfo info;
-    memset(&info, 0, sizeof(info));
-    info.cbSize = sizeof(info);
-    if (SUCCEEDED(g_getClass(xuiClass, &info)))
-        Narrow(info.szClassName, out, outSize);
-}
-
-// What a control shows, as the XDK's XuiControlGetText asks for it.
-static LPCWSTR ControlText(PVOID obj)
-{
-    XuiMessageBlock message;
-    XuiSourceText text;
-    memset(&message, 0, sizeof(message));
-    memset(&text, 0, sizeof(text));
-    message.cbSize = sizeof(message);
-    message.dwMessage = XM_GET_SOURCE_TEXT;
-    message.cbData = sizeof(text);
-    message.pvData = &text;
-    text.fPointSizeOverride = -1.0f;
-    g_sendMessage(g_getOuter(obj), &message);
-    return text.szText;
-}
-
-static int g_dumped = 0;
-
-static void DumpElement(PVOID obj, int depth)
-{
-    if (obj == NULL || depth > 8 || g_dumped > 300)
-        return;
-    g_dumped++;
-
-    LPCWSTR id = NULL;
-    g_getId(obj, &id);
-    char idText[96], className[96], text[160] = "", extra[200] = "";
-    Narrow(id, idText, sizeof(idText));
-    ClassName(obj, className, sizeof(className));
-
-    if (strcmp(className, "XuiText") == 0 || strcmp(className, "XuiLabel") == 0)
-        Narrow(g_textGetText(obj), text, sizeof(text));
-    else if (strstr(className, "Button") != NULL || strstr(className, "Control") != NULL)
-        Narrow(ControlText(obj), text, sizeof(text));
-    if (strstr(className, "NavButton") != NULL)
+    if (!ReadSettingsLanguage(out, outSize))
+        NormalizeCode(ConsoleLanguageCode(), out, outSize);
+    if (out[0] == '\0')
     {
-        char path[160];
-        Narrow(g_pressPath(obj), path, sizeof(path));
-        _snprintf(extra, sizeof(extra) - 1, " press path \"%s\"", path);
-        extra[sizeof(extra) - 1] = '\0';
+        _snprintf(out, outSize, "en");
+        out[outSize - 1] = '\0';
     }
+}
 
-    char indent[20];
-    int n = depth * 2 < (int)sizeof(indent) - 1 ? depth * 2 : (int)sizeof(indent) - 1;
-    memset(indent, ' ', n);
-    indent[n] = '\0';
-    GuideLog("  %s%s [%s] \"%s\"%s", indent, idText, className, text, extra);
-
-    PVOID child = NULL;
-    if (SUCCEEDED(g_firstChild(obj, &child)))
+static void CopyWideLabel(const char *utf8, WCHAR *out, size_t chars)
+{
+    if (out == NULL || chars == 0)
+        return;
+    out[0] = '\0';
+    if (utf8 == NULL)
+        return;
+    const unsigned char *s = (const unsigned char *)utf8;
+    size_t n = 0;
+    while (*s != 0 && n + 1 < chars)
     {
-        while (child != NULL)
+        const DWORD c = *s++;
+        DWORD cp = '?';
+        if (c < 0x80)
+            cp = c;
+        else if ((c & 0xE0) == 0xC0 && s[0] != 0)
         {
-            DumpElement(child, depth + 1);
-            PVOID next = NULL;
-            if (FAILED(g_next(child, &next)))
-                break;
-            child = next;
+            cp = ((c & 0x1F) << 6) | (s[0] & 0x3F);
+            s += 1;
+        }
+        else if ((c & 0xF0) == 0xE0 && s[0] != 0 && s[1] != 0)
+        {
+            cp = ((c & 0x0F) << 12) | ((s[0] & 0x3F) << 6) | (s[1] & 0x3F);
+            s += 2;
+        }
+        else if ((c & 0xF8) == 0xF0 && s[0] != 0 && s[1] != 0 && s[2] != 0)
+        {
+            cp = ((c & 0x07) << 18) | ((s[0] & 0x3F) << 12) | ((s[1] & 0x3F) << 6) | (s[2] & 0x3F);
+            s += 3;
+            if (cp >= 0x10000)
+            {
+                if (n + 2 >= chars)
+                    break;
+                cp -= 0x10000;
+                out[n++] = (WCHAR)(0xD800 + (cp >> 10));
+                out[n++] = (WCHAR)(0xDC00 + (cp & 0x3FF));
+                continue;
+            }
+        }
+        out[n++] = (WCHAR)cp;
+    }
+    out[n] = '\0';
+}
+
+static const char *const kEnglishTempLabels[4] = { "CPU", "GPU", "Memory", "Case" };
+
+struct GuideLanguage
+{
+    const char *code;
+    const char *labels[4]; // CPU, GPU, Memory, Case
+};
+
+static const GuideLanguage kGuideLanguages[] =
+{
+    { "en",    { "CPU", "GPU", "Memory", "Case" } },
+    { "de",    { "CPU", "GPU", "Speicher", "Geh\xC3\xA4use" } },
+    { "en-ca", { "CPU", "GPU", "Memory", "Case" } },
+    { "es",    { "CPU", "GPU", "Memoria", "Carcasa" } },
+    { "fr",    { "CPU", "GPU", "M\xC3\xA9moire", "Bo\xC3\xAEtier" } },
+    { "hu",    { "CPU", "GPU", "Mem\xC3\xB3ria", "H\xC3\xA1z" } },
+    { "it",    { "CPU", "GPU", "Memoria", "Scocca" } },
+    { "pl",    { "CPU", "GPU", "Pami\xC4\x99\xC4\x87", "Obudowa" } },
+    { "pt-br", { "CPU", "GPU", "Mem\xC3\xB3ria", "Gabinete" } },
+    { "ru",    { "CPU", "GPU", "\xD0\x9F\xD0\xB0\xD0\xBC\xD1\x8F\xD1\x82\xD1\x8C", "\xD0\x9A\xD0\xBE\xD1\x80\xD0\xBF\xD1\x83\xD1\x81" } },
+    { "tr",    { "CPU", "GPU", "Bellek", "Kasa" } },
+    { "zh-cn", { "CPU", "GPU", "\xE5\x86\x85\xE5\xAD\x98", "\xE6\x9C\xBA\xE7\xAE\xB1" } },
+};
+
+static bool CodeEquals(const char *a, const char *b)
+{
+    while (*a != '\0' && *b != '\0')
+    {
+        char x = *a++, y = *b++;
+        if (x >= 'A' && x <= 'Z')
+            x = (char)(x - 'A' + 'a');
+        if (y >= 'A' && y <= 'Z')
+            y = (char)(y - 'A' + 'a');
+        if (x != y)
+            return false;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
+static int FindGuideLanguage(const char *code)
+{
+    const int count = (int)(sizeof(kGuideLanguages) / sizeof(kGuideLanguages[0]));
+    for (int i = 0; i < count; ++i)
+        if (CodeEquals(kGuideLanguages[i].code, code))
+            return i;
+    const size_t len = strlen(code);
+    if (len > 0)
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            const char *candidate = kGuideLanguages[i].code;
+            if (strlen(candidate) > len && candidate[len] == '-' && _strnicmp(candidate, code, len) == 0)
+                return i;
         }
     }
+    return -1;
+}
+
+static bool ApplyLanguageFile(const char *code, WCHAR labels[4][64])
+{
+    char path[MAX_PATH];
+    _snprintf(path, sizeof(path) - 1, OMNI_GAME_MOUNT "\\Languages\\%s.txt", code);
+    path[sizeof(path) - 1] = '\0';
+    static char file[131072];
+    if (!ReadWholeFile(path, file, sizeof(file), NULL))
+        return false;
+    char *p = file;
+    if ((unsigned char)p[0] == 0xEF && (unsigned char)p[1] == 0xBB && (unsigned char)p[2] == 0xBF)
+        p += 3;
+    while (*p != '\0')
+    {
+        char *line = p;
+        char *nl = strchr(p, '\n');
+        if (nl != NULL)
+        {
+            *nl = '\0';
+            p = nl + 1;
+        }
+        else
+            p += strlen(p);
+        char *t = TrimInPlace(line);
+        if (t[0] == '#')
+            continue;
+        char *eq = strchr(t, '=');
+        if (eq == NULL)
+            continue;
+        *eq = '\0';
+        char *key = TrimInPlace(t);
+        char *value = TrimInPlace(eq + 1);
+        if (value[0] == '\0')
+            continue;
+        int which = -1;
+        if (strcmp(key, "SYSTEM_TEMP_CPU") == 0)
+            which = 0;
+        else if (strcmp(key, "SYSTEM_TEMP_GPU") == 0)
+            which = 1;
+        else if (strcmp(key, "SYSTEM_TEMP_MEMORY") == 0)
+            which = 2;
+        else if (strcmp(key, "SYSTEM_TEMP_CASE") == 0)
+            which = 3;
+        if (which >= 0)
+            CopyWideLabel(value, labels[which], 64);
+    }
+    return true;
+}
+
+static WCHAR g_tempLabels[4][64];
+
+static void LoadGuideLabels()
+{
+    for (int i = 0; i < 4; ++i)
+        CopyWideLabel(kEnglishTempLabels[i], g_tempLabels[i], 64);
+    char code[32];
+    SelectedLanguageCode(code, sizeof(code));
+    if (ApplyLanguageFile(code, g_tempLabels))
+        return;
+    const int index = FindGuideLanguage(code);
+    if (index >= 0)
+    {
+        for (int i = 0; i < 4; ++i)
+            CopyWideLabel(kGuideLanguages[index].labels[i], g_tempLabels[i], 64);
+    }
+}
+
+static void ReadGuideTemps(int out[4])
+{
+    unsigned char request[16];
+    unsigned char reply[16];
+    memset(request, 0, sizeof(request));
+    memset(reply, 0, sizeof(reply));
+    request[0] = 0x07;
+    HalSendSMCMessage(request, reply);
+    for (int i = 0; i < 4; ++i)
+    {
+        const float c = (float)(reply[1 + i * 2] | (reply[2 + i * 2] << 8)) / 256.0f;
+        out[i] = (int)(c * 10.0f + 0.5f);
+    }
+}
+
+static void FormatTempValue(WCHAR *text, size_t chars, int tenths)
+{
+    if (text == NULL || chars == 0)
+        return;
+    const bool negative = tenths < 0;
+    const int value = negative ? -tenths : tenths;
+    _snwprintf(text, chars - 1, L"%s%d.%d\x00B0" L"C", negative ? L"-" : L"", value / 10, value % 10);
+    text[chars - 1] = '\0';
+}
+
+static PVOID g_tempPanel = NULL;
+static PVOID g_tempClass = NULL;
+static PVOID g_tempValues[4];
+static int g_tempShown[4];
+
+static void RefreshHomeTemperatures(void)
+{
+    int temps[4];
+    ReadGuideTemps(temps);
+    for (int i = 0; i < 4; ++i)
+    {
+        if (g_tempValues[i] == NULL || temps[i] == g_tempShown[i])
+            continue;
+        WCHAR value[32];
+        FormatTempValue(value, sizeof(value) / sizeof(value[0]), temps[i]);
+        g_textSetText(g_tempValues[i], value);
+        g_tempShown[i] = temps[i];
+    }
+}
+
+static HRESULT APIENTRY HomeTempPanelProc(PVOID obj, XuiMessageBlock *message, PVOID instance)
+{
+    (void)instance;
+    if (message == NULL)
+        return S_OK;
+    if (message->dwMessage == XM_TIMER && message->pvData != NULL && message->cbData >= sizeof(DWORD))
+    {
+        if (*(const DWORD *)message->pvData == XM_OMNI360_TEMPS)
+        {
+            RefreshHomeTemperatures();
+            message->bHandled = TRUE;
+        }
+    }
+    else if (message->dwMessage == XM_DESTROY && obj == g_tempPanel)
+    {
+        if (g_killTimer != NULL)
+            g_killTimer(obj, XM_OMNI360_TEMPS);
+        g_tempPanel = NULL;
+        for (int i = 0; i < 4; ++i)
+            g_tempValues[i] = NULL;
+    }
+    return S_OK;
+}
+
+static HRESULT APIENTRY HomeTempPanelCreate(PVOID obj, PVOID *instance)
+{
+    if (instance != NULL)
+        *instance = obj;
+    return S_OK;
+}
+
+static HRESULT APIENTRY HomeTempPanelDestroy(PVOID instance)
+{
+    (void)instance;
+    return S_OK;
+}
+
+static bool EnsureHomeTempClass(void)
+{
+    if (g_tempClass != NULL)
+        return true;
+    if (g_registerClass == NULL)
+        return false;
+    XuiClass cls;
+    memset(&cls, 0, sizeof(cls));
+    cls.cbSize = sizeof(cls);
+    cls.szClassName = L"Omni360TempPanel";
+    cls.szBaseClassName = L"XuiScene";
+    cls.Methods.ObjectProc = HomeTempPanelProc;
+    cls.Methods.CreateInstance = HomeTempPanelCreate;
+    cls.Methods.DestroyInstance = HomeTempPanelDestroy;
+    PVOID handle = NULL;
+    const HRESULT hr = g_registerClass(&cls, &handle);
+    if (FAILED(hr) || handle == NULL)
+    {
+        GuideLog("temperatures: XuiRegisterClass -> %08lX", (unsigned long)hr);
+        return false;
+    }
+    g_tempClass = handle;
+    return true;
+}
+
+static void AddTempBar(PVOID scene, LPCWSTR id, float x, float y, float width, float height, unsigned int color)
+{
+    if (g_createObject == NULL || g_addChild == NULL || g_figureSetFill == NULL || g_figureClose == NULL ||
+        g_figureSetShape == NULL)
+        return;
+    PVOID bar = NULL;
+    const HRESULT created = g_createObject(L"XuiFigure", &bar);
+    if (FAILED(created) || bar == NULL)
+        return;
+    SetStringProp(bar, L"Id", id);
+    SetFloatProp(bar, L"Width", width);
+    SetFloatProp(bar, L"Height", height);
+    XuiVec3 pos;
+    pos.x = x;
+    pos.y = y;
+    pos.z = 0.0f;
+    g_setPosition(bar, &pos);
+    g_setBounds(bar, width, height);
+    static XuiGradientStop stops[1];
+    stops[0].color = color;
+    stops[0].pos = 0.0f;
+    static XuiPoint2 scale = { 1.0f, 1.0f };
+    static XuiPoint2 trans = { 0.0f, 0.0f };
+    g_figureSetFill(bar, 1 /* solid */, color, stops, 1, 0.0f, &scale, &trans);
+    g_figureClose(bar, TRUE);
+    static XUIFigurePoint points[4];
+    memset(points, 0, sizeof(points));
+    points[0].point.x = 0.0f; points[0].point.y = 0.0f;
+    points[1].point.x = width; points[1].point.y = 0.0f;
+    points[2].point.x = width; points[2].point.y = height;
+    points[3].point.x = 0.0f; points[3].point.y = height;
+    for (int i = 0; i < 4; ++i)
+    {
+        points[i].ptCtl1 = points[i].point;
+        points[i].ptCtl2 = points[(i + 1) % 4].point;
+    }
+    g_figureSetShape(bar, points, 4);
+    const HRESULT addHr = g_addChild(scene, bar);
+    if (FAILED(addHr) && g_destroyObject != NULL)
+        g_destroyObject(bar);
+}
+
+static HRESULT AddTempCell(PVOID scene, LPCWSTR id, const WCHAR *text, float x, float y, float width, float height,
+                           float pointSize, unsigned int color)
+{
+    PVOID obj = NULL;
+    const HRESULT created = g_createObject(L"XuiText", &obj);
+    if (FAILED(created) || obj == NULL)
+        return FAILED(created) ? created : E_FAIL;
+    SetStringProp(obj, L"Id", id);
+    SetFloatProp(obj, L"Width", width);
+    SetFloatProp(obj, L"Height", height);
+    SetFloatProp(obj, L"PointSize", pointSize);
+    SetUintProp(obj, L"TextStyle", 1040); // centered, no wordwrap
+    SetColorProp(obj, L"TextColor", color);
+    SetColorProp(obj, L"DropShadowColor", 0x00000000);
+    XuiVec3 pos;
+    pos.x = x;
+    pos.y = y;
+    pos.z = 0.0f;
+    g_textSetText(obj, text);
+    g_setPosition(obj, &pos);
+    g_setBounds(obj, width, height);
+    const HRESULT addHr = g_addChild(scene, obj);
+    if (FAILED(addHr) && g_destroyObject != NULL)
+        g_destroyObject(obj);
+    return addHr;
+}
+
+static void AddHomeTemperatures(PVOID scene, const char *sceneName)
+{
+    if (!g_xuiTextReady || strncmp(sceneName, "HomeTab", 7) != 0 || !GuideTempsOn())
+        return;
+    PVOID existing = NULL;
+    if (SUCCEEDED(g_childById(scene, L"omni360TempPanel", &existing)) && existing != NULL)
+        return;
+    if (!EnsureHomeTempClass())
+        return;
+
+    LoadGuideLabels();
+    int temps[4];
+    ReadGuideTemps(temps);
+
+    float rootWidth = 323.0f, rootHeight = 200.0f;
+    GetFloatProp(scene, L"Width", &rootWidth);
+    GetFloatProp(scene, L"Height", &rootHeight);
+
+    PVOID panel = NULL;
+    const HRESULT created = g_createObject(L"Omni360TempPanel", &panel);
+    if (FAILED(created) || panel == NULL)
+    {
+        GuideLog("temperatures: creating panel -> %08lX", (unsigned long)created);
+        return;
+    }
+    SetStringProp(panel, L"Id", L"omni360TempPanel");
+    SetFloatProp(panel, L"Width", rootWidth);
+    SetFloatProp(panel, L"Height", rootHeight);
+    XuiVec3 panelPos = { 0.0f, 0.0f, 0.0f };
+    g_setPosition(panel, &panelPos);
+    g_setBounds(panel, rootWidth, rootHeight);
+
+    const float margin = 4.0f;
+    const float gap = 4.0f;
+    const float cellWidth = (rootWidth - margin * 2.0f - gap * 3.0f) / 4.0f;
+    const float headerHeight = 15.0f;
+    const float valueHeight = 18.0f;
+    const float y = rootHeight > headerHeight + valueHeight ? rootHeight - (headerHeight + valueHeight) : 0.0f;
+    AddTempBar(panel, L"omni360TempBar", 0.0f, y, rootWidth, headerHeight, 0xff4a5f6b);
+
+    static const LPCWSTR kHeaderIds[4] = { L"omni360TempH0", L"omni360TempH1", L"omni360TempH2", L"omni360TempH3" };
+    static const LPCWSTR kColumnIds[4] = { L"omni360TempV0", L"omni360TempV1", L"omni360TempV2", L"omni360TempV3" };
+    for (int i = 0; i < 4; ++i)
+    {
+        g_tempValues[i] = NULL;
+        const float x = margin + (float)i * (cellWidth + gap);
+        AddTempCell(panel, kHeaderIds[i], g_tempLabels[i], x, y - 2.0f, cellWidth, headerHeight, 9.0f, 0xffffffff);
+        WCHAR value[32];
+        FormatTempValue(value, sizeof(value) / sizeof(value[0]), temps[i]);
+        AddTempCell(panel, kColumnIds[i], value, x, y + headerHeight, cellWidth, valueHeight, 11.0f, 0xff2a2a2a);
+    }
+
+    const HRESULT addHr = g_addChild(scene, panel);
+    if (FAILED(addHr))
+    {
+        GuideLog("temperatures: adding panel -> %08lX", (unsigned long)addHr);
+        g_destroyObject(panel);
+        return;
+    }
+
+    XuiMessageBlock init;
+    memset(&init, 0, sizeof(init));
+    init.cbSize = sizeof(init);
+    init.dwMessage = XM_INIT;
+    g_sendMessage(panel, &init);
+
+    g_tempPanel = panel;
+    for (int i = 0; i < 4; ++i)
+    {
+        g_tempShown[i] = temps[i];
+        PVOID valueObj = NULL;
+        if (SUCCEEDED(g_childById(panel, kColumnIds[i], &valueObj)) && valueObj != NULL)
+            g_tempValues[i] = valueObj;
+    }
+    const HRESULT timerHr = g_setTimer(panel, XM_OMNI360_TEMPS, 1000);
+    if (FAILED(timerHr))
+        GuideLog("temperatures: XuiSetTimer -> %08lX", (unsigned long)timerHr);
 }
 
 // ---------------------------------------------------------------------------
@@ -278,9 +1006,6 @@ static void DumpElement(PVOID obj, int depth)
 // ---------------------------------------------------------------------------
 
 #define XM_SET_SOURCE_TEXT 2016
-
-typedef HRESULT (*XuiElementGetChildByIdFn)(PVOID obj, LPCWSTR id, PVOID *child);
-static XuiElementGetChildByIdFn g_childById;
 
 static void SetControlText(PVOID obj, LPCWSTR text)
 {
@@ -386,6 +1111,8 @@ static void NoteOmni360Path(HANDLE xam)
     char *slash = strrchr(g_omni360Folder, 92);
     if (slash != NULL)
         *slash = 0;
+    if (g_omni360Folder[0] != '\0')
+        LinkDrive(OMNI_GAME_MOUNT, g_omni360Folder);
     GuideLog("Omni360 is %s, in %s", g_omni360Path, g_omni360Folder);
 }
 
@@ -414,6 +1141,8 @@ static HRESULT SceneCreateHook(LPCWSTR basePath, LPCWSTR scenePath, void *initDa
         else
             GuideLog("  no btnDashboard on %s", scene);
     }
+    if (SUCCEEDED(result) && outScene != NULL && *outScene != NULL)
+        AddHomeTemperatures(*outScene, scene);
     return result;
 }
 
@@ -446,51 +1175,6 @@ static DWORD *FindImportSlot(DWORD *start, DWORD words, DWORD target)
         found = start + i;
     }
     return found;
-}
-
-// Every stub in hud.xex, by the XAM export it jumps to - for knowing what
-// the Guide can call.
-static void ListHudImports(HANDLE xam, DWORD *start, DWORD words, const char *module = "hud.xex")
-{
-    static DWORD exports[4200];
-    for (DWORD o = 1; o < 4200; ++o)
-    {
-        PVOID address = NULL;
-        exports[o] = (XexGetProcedureAddress(xam, o, &address) >= 0) ? (DWORD)address : 0;
-    }
-    char line[400] = "";
-    int count = 0, inLine = 0;
-    for (DWORD i = 0; i + 4 <= words; ++i)
-    {
-        const DWORD *c = start + i;
-        if (c[2] != 0x7D6903A6 || c[3] != 0x4E800420 || (c[0] >> 16) != 0x3D60)
-            continue;
-        DWORD target;
-        if ((c[1] >> 16) == 0x396B)
-            target = ((c[0] & 0xFFFF) << 16) + (DWORD)(int)(short)(c[1] & 0xFFFF);
-        else if ((c[1] >> 16) == 0x616B)
-            target = ((c[0] & 0xFFFF) << 16) | (c[1] & 0xFFFF);
-        else
-            continue;
-        DWORD ordinal = 0;
-        for (DWORD o = 1; o < 4200 && ordinal == 0; ++o)
-            if (exports[o] == target)
-                ordinal = o;
-        char item[16];
-        _snprintf(item, sizeof(item) - 1, ordinal ? " %lu" : " ?%08lX", ordinal ? ordinal : target);
-        item[sizeof(item) - 1] = '\0';
-        strcat(line, item);
-        count++;
-        if (++inLine == 20)
-        {
-            GuideLog("imports:%s", line);
-            line[0] = '\0';
-            inLine = 0;
-        }
-    }
-    if (line[0] != '\0')
-        GuideLog("imports:%s", line);
-    GuideLog("(%d stubs in %s)", count, module);
 }
 
 // Points hud.xex's import of target at hook: its stub, and its slot in the
@@ -566,7 +1250,6 @@ static void HookGuide()
     GuideLog("XuiSceneCreate is at %08lX; hud.xex at %p, %lu bytes", (DWORD)real, start,
              (unsigned long)entry->SizeOfFullImage);
 
-    g_childById = (XuiElementGetChildByIdFn)XamExport(xam, 810);
     g_launchTitle = (XamLoaderLaunchTitleExFn)XamExport(xam, XAM_LOADER_LAUNCH_TITLE_EX);
     PVOID reboot = XamExport(xam, XAM_LOADER_REBOOT_TO_DASH);
     if (g_omni360Path[0] == '\0' || g_launchTitle == NULL || reboot == NULL)
@@ -698,7 +1381,6 @@ static void WatchAvatarEditor(HANDLE xam)
     const DWORD words = entry->SizeOfFullImage / 4;
     GuideLog("Avatar Editor loaded at %p, %lu bytes%s", start, (unsigned long)entry->SizeOfFullImage,
              FileThere(AVATAR_RETURN_FILE) ? ", opened from Omni360" : "");
-    ListHudImports(xam, start, words, AVATAR_EDITOR_NAME);
     g_realLaunchTitle = (Pass8Fn)XamExport(xam, XAM_LOADER_LAUNCH_TITLE);
     g_realLaunchTitleEx = (Pass8Fn)XamExport(xam, XAM_LOADER_LAUNCH_TITLE_EX);
     g_realRebootToDashEditor = (Pass8Fn)XamExport(xam, XAM_LOADER_REBOOT_TO_DASH);
