@@ -23,6 +23,7 @@
 #define STORAGE_MAX_ROOTS      (12 + 512) // content-layout folders walked: the library's folders, then each
                                            // folder a nested package's title ID folder is in (issue #94)
 #define STORAGE_MAX_FOLDERS    256  // folder games handed in
+#define STORAGE_MAX_HOMEBREW   192  // apps, homebrew and emulators handed in: three shelves of 64
 #define STORAGE_MAX_TITLES     1024 // (title, drive) records
 
 enum StorageKind
@@ -57,6 +58,17 @@ inline bool StorageTitleIsLeftover(const StorageTitle &t)
     return !t.hasGameAnywhere && !t.system && (t.items[STORAGE_DLC] > 0 || t.items[STORAGE_UPDATE] > 0);
 }
 
+// What a game is, for the Storage page's bar: the games share split by the
+// kind of content, so each drive shows what fills it.
+enum StorageGameClass
+{
+    STORAGE_GAME_360,           // Xbox 360 games: installed discs, Games on Demand, demos, extracted games
+    STORAGE_GAME_INDIE_XBLA,    // Arcade (XBLA) and indie games
+    STORAGE_GAME_HOMEBREW,      // the Apps, Homebrew and Emulators pages' items, and games with no title ID
+    STORAGE_GAME_ORIGINAL_XBOX, // Original Xbox games, packages or folders
+    STORAGE_GAME_CLASS_COUNT
+};
+
 struct StorageDrive
 {
     char name[8];                 // "Hdd1"
@@ -64,6 +76,9 @@ struct StorageDrive
     unsigned long long capacity;
     unsigned long long freeBytes;
     unsigned long long bytes[STORAGE_KIND_COUNT]; // the titles' kinds, added up
+    // The games on it - STORAGE_GAME and STORAGE_DISC_INSTALL, plus its
+    // homebrew - split by class.
+    unsigned long long gameBytes[STORAGE_GAME_CLASS_COUNT];
     unsigned long long partialBytes;              // Omni360Staging + Omni360-partial
     int partialItems;
 };
@@ -83,6 +98,14 @@ struct StorageFolderGame
 {
     unsigned long titleId;
     char path[512]; // "Hdd1:\Games\Halo 3"
+    unsigned char gameClass; // StorageGameClass
+};
+
+// An app, homebrew or emulator on one of the shelf pages: its folder, which
+// Storage counted as Other before, now part of the homebrew share.
+struct StorageHomebrew
+{
+    char path[512]; // "Usb0:\Homebrew\FCEUltraX"
 };
 
 struct StorageScanRequest
@@ -97,6 +120,9 @@ struct StorageScanRequest
 
     int folderCount;
     StorageFolderGame folders[STORAGE_MAX_FOLDERS];
+
+    int homebrewCount;
+    StorageHomebrew homebrew[STORAGE_MAX_HOMEBREW];
 };
 
 // Starts a scan on a thread of its own, copying the request. Asked for while
