@@ -212,6 +212,36 @@ typedef struct
 } XuiGradientStop;
 typedef HRESULT (*XuiFigureCloseFn)(PVOID obj, BOOL close);
 typedef HRESULT (*XuiFigureSetShapeFn)(PVOID obj, const void *points, int numPoints);
+
+// Registering a tiny XUI class lets the Guide's own UI loop tick our
+// temperature panel (XuiSetTimer -> XM_TIMER), with no hooks in xam or hud.
+#define XM_DESTROY 10
+#define XM_INIT 19
+#define XM_TIMER 39
+#define XM_OMNI360_TEMPS 0x4F4D4E49
+typedef HRESULT (APIENTRY *XuiObjectProcFn)(PVOID obj, XuiMessageBlock *message, PVOID instance);
+typedef HRESULT (APIENTRY *XuiCreateInstanceFn)(PVOID obj, PVOID *instance);
+typedef HRESULT (APIENTRY *XuiDestroyInstanceFn)(PVOID instance);
+typedef struct
+{
+    XuiObjectProcFn ObjectProc;
+    XuiCreateInstanceFn CreateInstance;
+    XuiDestroyInstanceFn DestroyInstance;
+} XuiObjectMethods;
+typedef struct
+{
+    DWORD cbSize;
+    LPCWSTR szClassName;
+    LPCWSTR szBaseClassName;
+    LPCWSTR szClassDetails;
+    XuiObjectMethods Methods;
+    const void *pPropDefs;
+    DWORD dwPropDefCount;
+    BOOL bExtensionClass;
+} XuiClass;
+typedef HRESULT (APIENTRY *XuiRegisterClassFn)(const XuiClass *cls, PVOID *outClass);
+typedef HRESULT (APIENTRY *XuiSetTimerFn)(PVOID obj, DWORD id, DWORD ms);
+typedef HRESULT (APIENTRY *XuiKillTimerFn)(PVOID obj, DWORD id);
 typedef DWORD (*GetLanguageFn)(void);
 typedef DWORD (NTAPI *ExGetXConfigSettingFn)(WORD category, WORD setting, PVOID buffer, WORD size, WORD *actualSize);
 
@@ -238,6 +268,9 @@ static XuiTextElementSetTextFn g_textSetText;
 static XuiFigureSetFillFn g_figureSetFill;
 static XuiFigureCloseFn g_figureClose;
 static XuiFigureSetShapeFn g_figureSetShape;
+static XuiRegisterClassFn g_registerClass;
+static XuiSetTimerFn g_setTimer;
+static XuiKillTimerFn g_killTimer;
 static GetLanguageFn g_getLanguage;
 static ExGetXConfigSettingFn g_exGetXConfig;
 static bool g_xuiTextReady = false;
@@ -274,6 +307,9 @@ static bool LoadXuiFunctions(HANDLE xam)
     g_figureSetFill = (XuiFigureSetFillFn)XamExport(xam, 910);
     g_figureClose = (XuiFigureCloseFn)XamExport(xam, 995);
     g_figureSetShape = (XuiFigureSetShapeFn)XamExport(xam, 1017);
+    g_registerClass = (XuiRegisterClassFn)XamExport(xam, 842);
+    g_setTimer = (XuiSetTimerFn)XamExport(xam, 868);
+    g_killTimer = (XuiKillTimerFn)XamExport(xam, 881);
     g_getLanguage = (GetLanguageFn)XamExport(xam, 973);
     HANDLE kernel = NULL;
     PVOID configSetting = NULL;
@@ -282,7 +318,8 @@ static bool LoadXuiFunctions(HANDLE xam)
         g_exGetXConfig = (ExGetXConfigSettingFn)configSetting;
     g_xuiTextReady = g_createObject && g_destroyObject && g_addChild && g_childById && g_setPosition &&
                      g_setBounds && g_propId && g_getProp && g_setProp && g_valConstruct && g_valDestruct &&
-                     g_valSetString && g_valSetFloat && g_valSetUint && g_valSetColor && g_textSetText;
+                     g_valSetString && g_valSetFloat && g_valSetUint && g_valSetColor && g_textSetText &&
+                     g_registerClass && g_setTimer && g_killTimer;
     return g_xuiReady;
 }
 
@@ -734,6 +771,88 @@ static void FormatTempValue(WCHAR *text, size_t chars, int tenths)
     text[chars - 1] = '\0';
 }
 
+static PVOID g_tempPanel = NULL;
+static PVOID g_tempClass = NULL;
+static PVOID g_tempValues[4];
+static int g_tempShown[4];
+
+static void RefreshHomeTemperatures(void)
+{
+    int temps[4];
+    ReadGuideTemps(temps);
+    for (int i = 0; i < 4; ++i)
+    {
+        if (g_tempValues[i] == NULL || temps[i] == g_tempShown[i])
+            continue;
+        WCHAR value[32];
+        FormatTempValue(value, sizeof(value) / sizeof(value[0]), temps[i]);
+        g_textSetText(g_tempValues[i], value);
+        g_tempShown[i] = temps[i];
+    }
+}
+
+static HRESULT APIENTRY HomeTempPanelProc(PVOID obj, XuiMessageBlock *message, PVOID instance)
+{
+    (void)instance;
+    if (message == NULL)
+        return S_OK;
+    if (message->dwMessage == XM_TIMER && message->pvData != NULL && message->cbData >= sizeof(DWORD))
+    {
+        if (*(const DWORD *)message->pvData == XM_OMNI360_TEMPS)
+        {
+            RefreshHomeTemperatures();
+            message->bHandled = TRUE;
+        }
+    }
+    else if (message->dwMessage == XM_DESTROY && obj == g_tempPanel)
+    {
+        if (g_killTimer != NULL)
+            g_killTimer(obj, XM_OMNI360_TEMPS);
+        g_tempPanel = NULL;
+        for (int i = 0; i < 4; ++i)
+            g_tempValues[i] = NULL;
+    }
+    return S_OK;
+}
+
+static HRESULT APIENTRY HomeTempPanelCreate(PVOID obj, PVOID *instance)
+{
+    if (instance != NULL)
+        *instance = obj;
+    return S_OK;
+}
+
+static HRESULT APIENTRY HomeTempPanelDestroy(PVOID instance)
+{
+    (void)instance;
+    return S_OK;
+}
+
+static bool EnsureHomeTempClass(void)
+{
+    if (g_tempClass != NULL)
+        return true;
+    if (g_registerClass == NULL)
+        return false;
+    XuiClass cls;
+    memset(&cls, 0, sizeof(cls));
+    cls.cbSize = sizeof(cls);
+    cls.szClassName = L"Omni360TempPanel";
+    cls.szBaseClassName = L"XuiScene";
+    cls.Methods.ObjectProc = HomeTempPanelProc;
+    cls.Methods.CreateInstance = HomeTempPanelCreate;
+    cls.Methods.DestroyInstance = HomeTempPanelDestroy;
+    PVOID handle = NULL;
+    const HRESULT hr = g_registerClass(&cls, &handle);
+    if (FAILED(hr) || handle == NULL)
+    {
+        GuideLog("temperatures: XuiRegisterClass -> %08lX", (unsigned long)hr);
+        return false;
+    }
+    g_tempClass = handle;
+    return true;
+}
+
 static void AddTempBar(PVOID scene, LPCWSTR id, float x, float y, float width, float height, unsigned int color)
 {
     if (g_createObject == NULL || g_addChild == NULL || g_figureSetFill == NULL || g_figureClose == NULL ||
@@ -808,7 +927,9 @@ static void AddHomeTemperatures(PVOID scene, const char *sceneName)
     if (!g_xuiTextReady || strncmp(sceneName, "HomeTab", 7) != 0 || !GuideTempsOn())
         return;
     PVOID existing = NULL;
-    if (SUCCEEDED(g_childById(scene, L"omni360TempH0", &existing)) && existing != NULL)
+    if (SUCCEEDED(g_childById(scene, L"omni360TempPanel", &existing)) && existing != NULL)
+        return;
+    if (!EnsureHomeTempClass())
         return;
 
     LoadGuideLabels();
@@ -819,24 +940,65 @@ static void AddHomeTemperatures(PVOID scene, const char *sceneName)
     GetFloatProp(scene, L"Width", &rootWidth);
     GetFloatProp(scene, L"Height", &rootHeight);
 
+    PVOID panel = NULL;
+    const HRESULT created = g_createObject(L"Omni360TempPanel", &panel);
+    if (FAILED(created) || panel == NULL)
+    {
+        GuideLog("temperatures: creating panel -> %08lX", (unsigned long)created);
+        return;
+    }
+    SetStringProp(panel, L"Id", L"omni360TempPanel");
+    SetFloatProp(panel, L"Width", rootWidth);
+    SetFloatProp(panel, L"Height", rootHeight);
+    XuiVec3 panelPos = { 0.0f, 0.0f, 0.0f };
+    g_setPosition(panel, &panelPos);
+    g_setBounds(panel, rootWidth, rootHeight);
+
     const float margin = 4.0f;
     const float gap = 4.0f;
     const float cellWidth = (rootWidth - margin * 2.0f - gap * 3.0f) / 4.0f;
     const float headerHeight = 15.0f;
     const float valueHeight = 18.0f;
     const float y = rootHeight > headerHeight + valueHeight ? rootHeight - (headerHeight + valueHeight) : 0.0f;
-    AddTempBar(scene, L"omni360TempBar", 0.0f, y, rootWidth, headerHeight, 0xff4a5f6b);
+    AddTempBar(panel, L"omni360TempBar", 0.0f, y, rootWidth, headerHeight, 0xff4a5f6b);
 
     static const LPCWSTR kHeaderIds[4] = { L"omni360TempH0", L"omni360TempH1", L"omni360TempH2", L"omni360TempH3" };
     static const LPCWSTR kColumnIds[4] = { L"omni360TempV0", L"omni360TempV1", L"omni360TempV2", L"omni360TempV3" };
     for (int i = 0; i < 4; ++i)
     {
+        g_tempValues[i] = NULL;
         const float x = margin + (float)i * (cellWidth + gap);
-        AddTempCell(scene, kHeaderIds[i], g_tempLabels[i], x, y - 2.0f, cellWidth, headerHeight, 9.0f, 0xffffffff);
+        AddTempCell(panel, kHeaderIds[i], g_tempLabels[i], x, y - 2.0f, cellWidth, headerHeight, 9.0f, 0xffffffff);
         WCHAR value[32];
         FormatTempValue(value, sizeof(value) / sizeof(value[0]), temps[i]);
-        AddTempCell(scene, kColumnIds[i], value, x, y + headerHeight, cellWidth, valueHeight, 11.0f, 0xff2a2a2a);
+        AddTempCell(panel, kColumnIds[i], value, x, y + headerHeight, cellWidth, valueHeight, 11.0f, 0xff2a2a2a);
     }
+
+    const HRESULT addHr = g_addChild(scene, panel);
+    if (FAILED(addHr))
+    {
+        GuideLog("temperatures: adding panel -> %08lX", (unsigned long)addHr);
+        g_destroyObject(panel);
+        return;
+    }
+
+    XuiMessageBlock init;
+    memset(&init, 0, sizeof(init));
+    init.cbSize = sizeof(init);
+    init.dwMessage = XM_INIT;
+    g_sendMessage(panel, &init);
+
+    g_tempPanel = panel;
+    for (int i = 0; i < 4; ++i)
+    {
+        g_tempShown[i] = temps[i];
+        PVOID valueObj = NULL;
+        if (SUCCEEDED(g_childById(panel, kColumnIds[i], &valueObj)) && valueObj != NULL)
+            g_tempValues[i] = valueObj;
+    }
+    const HRESULT timerHr = g_setTimer(panel, XM_OMNI360_TEMPS, 1000);
+    if (FAILED(timerHr))
+        GuideLog("temperatures: XuiSetTimer -> %08lX", (unsigned long)timerHr);
 }
 
 // ---------------------------------------------------------------------------
