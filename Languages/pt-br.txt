@@ -283,6 +283,16 @@ TRAINER_TURN_IT_OFF = Desligar
 TRAINER_TURN_ON_N = Ligar a nº {1}
 TRAINER_NEEDS_OTHER_UPDATE = A atualização de título ligada não é compatível com ele, então ele não inicia. Pegue uma compatível em Versões.
 TRAINER_UPDATE_NOT_CHANGED = Não foi possível trocar a atualização de título. Tente por Versões.
+TRAINER_TOGGLE = Alternar
+TRAINER_NEXT = Próximo
+TRAINER_CLOSE = Fechar
+TRAINER_MENU = Atalho do menu do trainer
+TRAINER_MENU_HELP = Pressione estes dois botões juntos durante um jogo para abrir o menu do trainer e ligar ou desligar os cheats. Desligado desliga o menu. Requer o plugin do Omni360.
+TRAINER_MENU_BACK_START = Back + Start
+TRAINER_MENU_LB_RB = LB + RB
+TRAINER_MENU_BACK_LB = Back + LB
+TRAINER_MENU_BACK_RB = Back + RB
+TRAINER_MENU_OFF = Desligado
 
 # ---- Store
 STORE_FEATURED = Destaques

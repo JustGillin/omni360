@@ -283,6 +283,16 @@ TRAINER_TURN_IT_OFF = Kapat
 TRAINER_TURN_ON_N = #{1} aç
 TRAINER_NEEDS_OTHER_UPDATE = Açık olan oyun güncellemesi bu trainer ile çalışmıyor; bu yüzden başlamıyor. Sürümler'den uyumlu olanı edin.
 TRAINER_UPDATE_NOT_CHANGED = Oyun güncellemesi değiştirilemedi. Sürümler'den tekrar dene.
+TRAINER_TOGGLE = Değiştir
+TRAINER_NEXT = Sonraki
+TRAINER_CLOSE = Kapat
+TRAINER_MENU = Trainer menüsü kısayolu
+TRAINER_MENU_HELP = Bir oyunda bu iki düğmeye birlikte basarak trainer menüsünü aç ve hileleri aç veya kapat. Kapalı menüyü kapatır. Omni360 eklentisi gerekir.
+TRAINER_MENU_BACK_START = Back + Start
+TRAINER_MENU_LB_RB = LB + RB
+TRAINER_MENU_BACK_LB = Back + LB
+TRAINER_MENU_BACK_RB = Back + RB
+TRAINER_MENU_OFF = Kapalı
 
 # ---- Store
 STORE_FEATURED = Öne çıkanlar

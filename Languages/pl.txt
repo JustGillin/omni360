@@ -283,6 +283,16 @@ TRAINER_TURN_IT_OFF = Wyłącz go
 TRAINER_TURN_ON_N = Włącz nr {1}
 TRAINER_NEEDS_OTHER_UPDATE = Włączona aktualizacja tytułu nie jest z nim zgodna, więc się nie uruchomi. Pobierz zgodną w Wersjach.
 TRAINER_UPDATE_NOT_CHANGED = Nie udało się zmienić aktualizacji tytułu. Spróbuj w Wersjach.
+TRAINER_TOGGLE = Przełącz
+TRAINER_NEXT = Dalej
+TRAINER_CLOSE = Zamknij
+TRAINER_MENU = Skrót menu trainera
+TRAINER_MENU_HELP = Naciśnij oba przyciski razem w grze, aby otworzyć menu trainera i włączać lub wyłączać cheaty. Wył. wyłącza menu. Wymaga wtyczki Omni360.
+TRAINER_MENU_BACK_START = Back + Start
+TRAINER_MENU_LB_RB = LB + RB
+TRAINER_MENU_BACK_LB = Back + LB
+TRAINER_MENU_BACK_RB = Back + RB
+TRAINER_MENU_OFF = Wył.
 
 # ---- Store
 STORE_FEATURED = Polecane

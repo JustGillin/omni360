@@ -62,6 +62,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="TrainerMenu.cpp" />
   </ItemGroup>
   <ItemGroup>
     <None Include="xex.xml" />

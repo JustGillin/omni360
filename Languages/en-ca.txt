@@ -283,6 +283,16 @@ TRAINER_TURN_IT_OFF = Turn it off
 TRAINER_TURN_ON_N = Turn on #{1}
 TRAINER_NEEDS_OTHER_UPDATE = The title update that's on isn't one it works with, so it won't start. Get one it does from Versions, eh.
 TRAINER_UPDATE_NOT_CHANGED = The title update couldn't be changed. Try it from Versions, eh.
+TRAINER_TOGGLE = Toggle
+TRAINER_NEXT = Next
+TRAINER_CLOSE = Close
+TRAINER_MENU = Trainer menu shortcut
+TRAINER_MENU_HELP = Press these two buttons together during a game to open its trainer menu and turn cheats on or off. Off turns it off. Needs Omni360's plugin loaded.
+TRAINER_MENU_BACK_START = Back + Start
+TRAINER_MENU_LB_RB = LB + RB
+TRAINER_MENU_BACK_LB = Back + LB
+TRAINER_MENU_BACK_RB = Back + RB
+TRAINER_MENU_OFF = Off
 
 # ---- Store
 STORE_FEATURED = Featured
