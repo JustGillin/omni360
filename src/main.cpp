@@ -158,6 +158,7 @@ static bool StartsAtPowerOn();
 #define PLAY_TIME_KEY "play-time: "       // "off": don't count time played (the Guide plugin does); on unless turned off
 #define PLAY_TIME_FILE "Hdd1:\\Omni360\\PlayTime.txt" // the Guide plugin's count: GuidePlugin/main.cpp
 #define GUIDE_TEMPS_KEY "guide-temps: "   // "off": hide console temperatures on the Guide's Home tab; on unless turned off
+#define TRAINER_MENU_KEY "trainer-menu: " // "back+start", "lb+rb", "back+lb", "back+rb" or "off": (GuidePlugin/) // the in-game trainer menu shortcut
 #define HOMEBREW_MIRROR_KEY "homebrew-mirror: " // for testing: homebrew from "http://PC:8000", a folder of the repo's .7z files
 #define CREDENTIALS_FILE "game:\\ArchiveOrgKeys.txt"
 #define OG_INSTALL_KEY "og-install: " // where Original Xbox games install; unset: with the other games
@@ -7413,6 +7414,7 @@ enum SettingsRow
     SETTINGS_ROW_GUIDE_HOME,   // Omni360 Home in the Xbox Guide, on or off
     SETTINGS_ROW_GUIDE_TEMPS,  // console temperatures on the Guide's Home tab, on or off
     SETTINGS_ROW_PLAY_TIME,    // the Guide plugin counting time played, on or off
+    SETTINGS_ROW_TRAINER_MENU, // the in-game trainer menu's button pair: left and right change it
     SETTINGS_ROW_SOUNDS,       // the interface's sounds, on or off
     SETTINGS_ROW_STARTUP_ANIMATION, // the logo, the terminal, a video or nothing while starting: left and right step (issue #55); A on Video picks the video
     SETTINGS_ROW_STARTUP_PLAYS,     // the animation every time, or only at power-on: left and right
@@ -8462,6 +8464,32 @@ static void StepClock(int step)
     if (!SetSettingsValue(CLOCK_KEY, value))
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
     dprintf("Clock set to %s\n", value);
+}
+
+static const char *const kTrainerMenuValues[] = { "back+start", "lb+rb", "back+lb", "back+rb", "off" };
+enum TrainerMenuShortcutCount { TRAINER_MENU_SHORTCUTS = 5 };
+
+// The in-game trainer menu's button pair; Back + Start unless chosen otherwise.
+// The Guide plugin reads the same "trainer-menu: " key.
+static int TrainerMenuShortcutSetting()
+{
+    char value[24];
+    GetSettingsPath(TRAINER_MENU_KEY, "back+start", value, sizeof(value));
+    for (int i = 0; i < TRAINER_MENU_SHORTCUTS; ++i)
+        if (_stricmp(value, kTrainerMenuValues[i]) == 0)
+            return i;
+    return 0;
+}
+
+static void StepTrainerMenuShortcut(int step)
+{
+    const int next = TrainerMenuShortcutSetting() + step;
+    if (next < 0 || next >= TRAINER_MENU_SHORTCUTS)
+        return;
+    const char *value = kTrainerMenuValues[next];
+    if (!SetSettingsValue(TRAINER_MENU_KEY, strcmp(value, "back+start") == 0 ? "" : value))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+    dprintf("Trainer menu shortcut set to %s\n", value);
 }
 
 static void PickLanguage(int index)
@@ -17327,6 +17355,19 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_PLAY_TIME));
         AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_PLAY_TIME, Tr(STR_PLAY_TIME_HELP));
         page.rows[page.count - 1].controls[0].on = PlayTimeOn();
+        {
+            static const StringId shortcutNames[TRAINER_MENU_SHORTCUTS] = {
+                STR_TRAINER_MENU_BACK_START, STR_TRAINER_MENU_LB_RB, STR_TRAINER_MENU_BACK_LB,
+                STR_TRAINER_MENU_BACK_RB, STR_TRAINER_MENU_OFF
+            };
+            const int shortcut = TrainerMenuShortcutSetting();
+            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_TRAINER_MENU));
+            AddSettingsControl(page, SETTINGS_CONTROL_VALUE, Tr(shortcutNames[shortcut]), SETTINGS_ROW_TRAINER_MENU,
+                               Tr(STR_TRAINER_MENU_HELP));
+            SettingsControlView &c = page.rows[page.count - 1].controls[0];
+            c.valueIndex = shortcut;
+            c.valueCount = TRAINER_MENU_SHORTCUTS;
+        }
 
         AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_SETUP));
         {
@@ -17805,6 +17846,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     case SETTINGS_ROW_GUIDE_HOME:   ToggleGuideHome(); break;
     case SETTINGS_ROW_GUIDE_TEMPS:  ToggleGuideTemps(); break;
     case SETTINGS_ROW_PLAY_TIME:    TogglePlayTime(); break;
+    case SETTINGS_ROW_TRAINER_MENU: StepTrainerMenuShortcut(1); break;
     case SETTINGS_ROW_KEYS:         ChangeKeys(outcome); break;
     case SETTINGS_ROW_REMOVE_KEYS:  RemoveKeys(outcome); break;
     case SETTINGS_ROW_UPDATES:      ShowUpdate(); break;
@@ -36666,6 +36708,12 @@ int main()
                     // Right is Folder, left GOD; past either end does nothing.
                     if (InstallAsFolderSetting() != right)
                         ToggleInstallType();
+                    shell.stale = true;
+                }
+                else if (onValue &&
+                         settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_TRAINER_MENU)
+                {
+                    StepTrainerMenuShortcut(right ? 1 : -1);
                     shell.stale = true;
                 }
                 else if (onValue)

@@ -283,6 +283,16 @@ TRAINER_TURN_IT_OFF = Disattivalo
 TRAINER_TURN_ON_N = Attiva il n. {1}
 TRAINER_NEEDS_OTHER_UPDATE = L'aggiornamento titolo attivo non è tra quelli compatibili, quindi non parte. Prendine uno compatibile da Versioni.
 TRAINER_UPDATE_NOT_CHANGED = Impossibile cambiare l'aggiornamento titolo. Prova da Versioni.
+TRAINER_TOGGLE = Cambia
+TRAINER_NEXT = Avanti
+TRAINER_CLOSE = Chiudi
+TRAINER_MENU = Combinazione del menu trainer
+TRAINER_MENU_HELP = Premi questi due pulsanti insieme durante una partita per aprire il menu trainer e attivare o disattivare i trucchi. Spento lo disattiva. Richiede il plugin di Omni360.
+TRAINER_MENU_BACK_START = Back + Start
+TRAINER_MENU_LB_RB = LB + RB
+TRAINER_MENU_BACK_LB = Back + LB
+TRAINER_MENU_BACK_RB = Back + RB
+TRAINER_MENU_OFF = Spento
 
 # ---- Store
 STORE_FEATURED = In evidenza
