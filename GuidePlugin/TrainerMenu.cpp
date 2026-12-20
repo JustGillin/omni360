@@ -51,6 +51,7 @@ struct MenuCheat
     WCHAR name[80];
     DWORD on;
     void *toggle;
+    const volatile DWORD *state; // its on flag in the trainer's live table
     int manifest; // the same cheat in info.json, for cheats.txt; -1 when it doesn't match
 };
 static MenuCheat g_cheats[TRAINER_MAX_CHEATS];
@@ -422,7 +423,8 @@ static bool LoadLiveCheats(HANDLE trainer)
         const char *entry = (const char *)table + TRAINER_OFFSET_ENTRIES + i * TRAINER_ENTRY_SIZE;
         MenuCheat &c = g_cheats[i];
         memset(&c, 0, sizeof(c));
-        c.on = *(volatile DWORD *)(entry + 4);
+        c.state = (const volatile DWORD *)(entry + 4);
+        c.on = *c.state;
         const WCHAR *name = *(const WCHAR *const *)(entry + 8);
         c.toggle = *(void *const *)(entry + 12);
         c.manifest = i < TRAINER_MAX_CHEATS && g_manifest[i][0] != '\0' ? i : -1;
@@ -550,8 +552,10 @@ static void RunTrainerMenu(DWORD titleId, HANDLE trainer)
         {
             if (c.toggle != NULL)
             {
-                const DWORD now = ((TrainerToggleFn)c.toggle)();
-                g_cheats[selected].on = now != 0 ? 1 : 0;
+                ((TrainerToggleFn)c.toggle)();
+                // As the trainer now has it, not what the call returned: what
+                // a toggle function returns isn't known for every trainer.
+                g_cheats[selected].on = *c.state != 0 ? 1 : 0;
                 SaveCheatBits(titleId);
                 char shown[64];
                 NormalizeNameFromWide(c.name, shown, sizeof(shown));
