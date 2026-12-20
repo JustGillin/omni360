@@ -251,6 +251,7 @@ TRAINER_NOTE = Ce qui est activé ici démarre avec le jeu, à chaque partie.
 TRAINER_IS_ON = Trainer activé
 TRAINER_LAUNCH_MESSAGE = {1} démarre avec son trainer : {2}. Les trainers sont faits par des fans, pas par les créateurs du jeu. Ils peuvent faire planter, figer ou dérégler un jeu, et sont faits pour jouer hors ligne. En cas de problème, jouez sans.
 TRAINER_LAUNCH_DETAIL = Désactivez-le pour de bon dans les Options du jeu.
+TRAINER_LAUNCH_DETAIL_MENU = En jeu, {1} ouvre son menu. Désactivez-le pour de bon dans les Options du jeu.
 TRAINER_PLAY_WITHOUT = Jouer sans
 TRAINER_CHEAT_ON = Oui
 TRAINER_CHEAT_OFF = Non
@@ -283,6 +284,16 @@ TRAINER_TURN_IT_OFF = Le désactiver
 TRAINER_TURN_ON_N = Activer la n° {1}
 TRAINER_NEEDS_OTHER_UPDATE = La mise à jour du titre activée n'est pas compatible, il ne démarre donc pas. Obtenez-en une compatible dans Versions.
 TRAINER_UPDATE_NOT_CHANGED = Impossible de changer la mise à jour du titre. Essayez depuis Versions.
+TRAINER_TOGGLE = Basculer
+TRAINER_NEXT = Suivant
+TRAINER_CLOSE = Fermer
+TRAINER_MENU = Raccourci du menu du trainer
+TRAINER_MENU_HELP = Appuyez sur ces deux boutons en même temps dans un jeu pour ouvrir le menu de son trainer et activer ou désactiver chaque option. Nécessite DashLaunch.
+TRAINER_MENU_BACK_START = Back + Start
+TRAINER_MENU_LB_RB = LB + RB
+TRAINER_MENU_BACK_LB = Back + LB
+TRAINER_MENU_BACK_RB = Back + RB
+TRAINER_MENU_OFF = Désactivé
 
 # ---- Store
 STORE_FEATURED = À la une

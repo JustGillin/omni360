@@ -251,6 +251,7 @@ TRAINER_NOTE = O que estiver ligado aqui começa com o jogo, toda vez que você 
 TRAINER_IS_ON = Trainer ligado
 TRAINER_LAUNCH_MESSAGE = {1} começa com o trainer: {2}. Trainers são feitos por fãs, não pelos criadores do jogo. Eles podem fazer o jogo travar, congelar ou agir de forma estranha, e são para jogar offline. Se algo der errado, jogue sem ele.
 TRAINER_LAUNCH_DETAIL = Desligue de vez nas Opções do jogo.
+TRAINER_LAUNCH_DETAIL_MENU = No jogo, {1} abre o menu dele. Desligue de vez nas Opções do jogo.
 TRAINER_PLAY_WITHOUT = Jogar sem ele
 TRAINER_CHEAT_ON = Ligado
 TRAINER_CHEAT_OFF = Desligado
@@ -283,6 +284,16 @@ TRAINER_TURN_IT_OFF = Desligar
 TRAINER_TURN_ON_N = Ligar a nº {1}
 TRAINER_NEEDS_OTHER_UPDATE = A atualização de título ligada não é compatível com ele, então ele não inicia. Pegue uma compatível em Versões.
 TRAINER_UPDATE_NOT_CHANGED = Não foi possível trocar a atualização de título. Tente por Versões.
+TRAINER_TOGGLE = Alternar
+TRAINER_NEXT = Próximo
+TRAINER_CLOSE = Fechar
+TRAINER_MENU = Atalho do menu do trainer
+TRAINER_MENU_HELP = Pressione estes dois botões juntos em um jogo para abrir o menu do trainer dele e ligar ou desligar cada opção. Requer DashLaunch.
+TRAINER_MENU_BACK_START = Back + Start
+TRAINER_MENU_LB_RB = LB + RB
+TRAINER_MENU_BACK_LB = Back + LB
+TRAINER_MENU_BACK_RB = Back + RB
+TRAINER_MENU_OFF = Desligado
 
 # ---- Store
 STORE_FEATURED = Destaques

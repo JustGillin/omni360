@@ -252,6 +252,7 @@ TRAINER_NOTE = 此处开启的选项会在每次启动游戏时生效。
 TRAINER_IS_ON = 修改器已开启
 TRAINER_LAUNCH_MESSAGE = {1} 将使用修改器 {2} 启动。修改器由玩家制作，可能导致游戏崩溃、卡死或异常，仅供离线游玩。若出现问题，请关闭修改器再玩。
 TRAINER_LAUNCH_DETAIL = 可在游戏的“选项”中永久关闭。
+TRAINER_LAUNCH_DETAIL_MENU = 在游戏中按 {1} 打开其菜单。可在游戏的“选项”中永久关闭。
 TRAINER_PLAY_WITHOUT = 不使用修改器
 TRAINER_CHEAT_ON = 开
 TRAINER_CHEAT_OFF = 关
@@ -284,6 +285,16 @@ TRAINER_TURN_IT_OFF = 关闭修改器
 TRAINER_TURN_ON_N = 开启第 {1} 个
 TRAINER_NEEDS_OTHER_UPDATE = 当前标题更新与此修改器不兼容，因此无法启动。请在“版本”中获取兼容的更新。
 TRAINER_UPDATE_NOT_CHANGED = 无法更改标题更新。请在“版本”中重试。
+TRAINER_TOGGLE = 切换
+TRAINER_NEXT = 下一个
+TRAINER_CLOSE = 关闭
+TRAINER_MENU = 修改器菜单快捷键
+TRAINER_MENU_HELP = 在游戏中同时按下这两个按钮，可打开其修改器菜单并开关每一项。需要 DashLaunch。
+TRAINER_MENU_BACK_START = Back + Start
+TRAINER_MENU_LB_RB = LB + RB
+TRAINER_MENU_BACK_LB = Back + LB
+TRAINER_MENU_BACK_RB = Back + RB
+TRAINER_MENU_OFF = 关
 
 # ---- Store
 STORE_FEATURED = 精选

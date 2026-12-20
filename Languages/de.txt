@@ -251,6 +251,7 @@ TRAINER_NOTE = Was hier eingeschaltet ist, startet bei jedem Spielen mit dem Spi
 TRAINER_IS_ON = Trainer an
 TRAINER_LAUNCH_MESSAGE = {1} startet mit seinem Trainer: {2}. Trainer stammen von Fans, nicht von den Machern des Spiels. Sie können ein Spiel abstürzen, einfrieren oder seltsam verhalten lassen und sind für das Offline-Spielen gedacht. Wenn etwas schiefgeht, spiel ohne.
 TRAINER_LAUNCH_DETAIL = Dauerhaft ausschalten kannst du ihn in den Optionen des Spiels.
+TRAINER_LAUNCH_DETAIL_MENU = Im Spiel öffnet {1} sein Menü. Dauerhaft ausschalten kannst du ihn in den Optionen des Spiels.
 TRAINER_PLAY_WITHOUT = Ohne spielen
 TRAINER_CHEAT_ON = An
 TRAINER_CHEAT_OFF = Aus
@@ -283,6 +284,16 @@ TRAINER_TURN_IT_OFF = Ausschalten
 TRAINER_TURN_ON_N = #{1} einschalten
 TRAINER_NEEDS_OTHER_UPDATE = Das eingeschaltete Titel-Update passt nicht zu ihm, daher startet er nicht. Hol dir ein passendes unter Versionen.
 TRAINER_UPDATE_NOT_CHANGED = Das Titel-Update konnte nicht gewechselt werden. Versuche es unter Versionen.
+TRAINER_TOGGLE = Umschalten
+TRAINER_NEXT = Weiter
+TRAINER_CLOSE = Schließen
+TRAINER_MENU = Trainer-Menü-Taste
+TRAINER_MENU_HELP = Drücke diese beiden Tasten in einem Spiel zusammen, um das Menü seines Trainers zu öffnen und jeden Eintrag ein- oder auszuschalten. Benötigt DashLaunch.
+TRAINER_MENU_BACK_START = Back + Start
+TRAINER_MENU_LB_RB = LB + RB
+TRAINER_MENU_BACK_LB = Back + LB
+TRAINER_MENU_BACK_RB = Back + RB
+TRAINER_MENU_OFF = Aus
 
 # ---- Store
 STORE_FEATURED = Empfohlen

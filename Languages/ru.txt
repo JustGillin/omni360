@@ -253,6 +253,7 @@ TRAINER_NOTE = Всё, что включено здесь, будет запус
 TRAINER_IS_ON = Трейнер включён
 TRAINER_LAUNCH_MESSAGE = {1} запустится с трейнером: {2}. Трейнеры делают фанаты, а не разработчики игры. Из-за них игра может вылетать, зависать или работать странно. Используй их только офлайн. Если что-то пойдёт не так, запусти игру без трейнера.
 TRAINER_LAUNCH_DETAIL = Чтобы отключить его навсегда, открой параметры игры.
+TRAINER_LAUNCH_DETAIL_MENU = В игре {1} открывает его меню. Чтобы отключить его навсегда, открой параметры игры.
 TRAINER_PLAY_WITHOUT = Играть без него
 TRAINER_CHEAT_ON = Вкл.
 TRAINER_CHEAT_OFF = Выкл.
@@ -285,6 +286,16 @@ TRAINER_TURN_IT_OFF = Выключить
 TRAINER_TURN_ON_N = Включить №{1}
 TRAINER_NEEDS_OTHER_UPDATE = Включённое обновление игры не подходит этому трейнеру, поэтому он не запустится. Найди подходящее в разделе «Версии».
 TRAINER_UPDATE_NOT_CHANGED = Не удалось сменить обновление игры. Попробуй сделать это в разделе «Версии».
+TRAINER_TOGGLE = Переключить
+TRAINER_NEXT = Далее
+TRAINER_CLOSE = Закрыть
+TRAINER_MENU = Сочетание кнопок меню трейнера
+TRAINER_MENU_HELP = Нажмите эти две кнопки одновременно в игре, чтобы открыть меню её трейнера и включать или выключать каждый пункт. Нужен DashLaunch.
+TRAINER_MENU_BACK_START = Back + Start
+TRAINER_MENU_LB_RB = LB + RB
+TRAINER_MENU_BACK_LB = Back + LB
+TRAINER_MENU_BACK_RB = Back + RB
+TRAINER_MENU_OFF = Выкл.
 
 # ---- Store
 STORE_FEATURED = Рекомендуемое

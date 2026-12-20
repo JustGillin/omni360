@@ -37,6 +37,7 @@ start for that too, unless "play-time: off". See PlayTick.
 #include <stdio.h>
 #include <stdarg.h>
 #include <xkelib.h>
+#include "TrainerMenu.h"
 
 #define XAM_XUI_SCENE_CREATE 855 // 0x357, as xkelib's export tables have it
 
@@ -71,7 +72,7 @@ static void LinkDrive(const char *name, const char *target)
 
 // A line to the debug channel and the log, flushed and closed each time so
 // the last line survives a freeze.
-static void GuideLog(const char *format, ...)
+void GuideLog(const char *format, ...)
 {
     char message[512];
     va_list args;
@@ -488,7 +489,7 @@ static bool NormalizeCode(const char *in, char *out, size_t outSize)
 // own copy of the file.
 static bool ReadSettingsValueIn(char *file, const char *key, char *out, size_t outSize);
 
-static bool ReadSettingsValue(const char *key, char *out, size_t outSize)
+bool ReadSettingsValue(const char *key, char *out, size_t outSize)
 {
     if (out != NULL && outSize > 0)
         out[0] = '\0';
@@ -587,7 +588,7 @@ static const char *ConsoleLanguageCode()
     }
 }
 
-static void SelectedLanguageCode(char *out, size_t outSize)
+void SelectedLanguageCode(char *out, size_t outSize)
 {
     out[0] = '\0';
     if (!ReadSettingsLanguage(out, outSize))
@@ -1858,5 +1859,6 @@ BOOL APIENTRY DllMain(HANDLE module, DWORD reason, LPVOID reserved)
         GuideLog("couldn't start the worker: %08lX", created);
     else
         CloseHandle(worker);
+    TrainerMenuStart();
     return TRUE;
 }
