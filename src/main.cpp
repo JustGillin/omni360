@@ -27114,7 +27114,7 @@ static void MoveGameToDefault(const InstalledGame &game, const char *shown, cons
         DriveOfPath(destFolder, drive, sizeof(drive));
         _snprintf(driveRoot, sizeof(driveRoot), "%s\\", drive);
         driveRoot[sizeof(driveRoot) - 1] = '\0';
-        if (drive[0] == '\0' || GetFileAttributesA(driveRoot) == INVALID_FILE_ATTRIBUTES)
+        if (drive[0] == '\0' || GetFileAttributesA(driveRoot) == (DWORD)-1)
         {
             char detail[192];
             TrFormat(detail, sizeof(detail), STR_MOVE_TO_DEFAULT_DRIVE_MISSING_DETAIL,
@@ -27130,7 +27130,7 @@ static void MoveGameToDefault(const InstalledGame &game, const char *shown, cons
         char targetPath[MAX_TEXT_LENGTH];
         _snprintf(targetPath, sizeof(targetPath), "%s\\%s", destFolder, leaf);
         targetPath[sizeof(targetPath) - 1] = '\0';
-        if (GetFileAttributesA(targetPath) != INVALID_FILE_ATTRIBUTES)
+        if (GetFileAttributesA(targetPath) != (DWORD)-1)
         {
             ShowShellToast(Tr(STR_FILES_COULDNT_MOVE), Tr(STR_FILES_ALREADY_THERE), UI_TOAST_ERROR);
             return;
