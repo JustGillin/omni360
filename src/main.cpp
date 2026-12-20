@@ -156,7 +156,7 @@ static bool StartsAtPowerOn();
 
 #define GUIDE_HOME_KEY "guide-home: "     // "yes": the Guide's Xbox Home becomes Omni360 Home (GuidePlugin/) // "off": start with the library kept from last time, read again only on Scan now
 #define PLAY_TIME_KEY "play-time: "       // "off": don't count time played (the Guide plugin does); on unless turned off
-#define PLAY_TIME_FILE "Hdd1:\\Omni360\\PlayTime.txt" // the Guide plugin's count: GuidePlugin/main.cpp
+#define PLAY_TIME_FILE_NAME "PlayTime.txt" // the Guide plugin's count: GuidePlugin/main.cpp, beside its files
 #define GUIDE_TEMPS_KEY "guide-temps: "   // "off": hide console temperatures on the Guide's Home tab; on unless turned off
 #define HOMEBREW_MIRROR_KEY "homebrew-mirror: " // for testing: homebrew from "http://PC:8000", a folder of the repo's .7z files
 #define CREDENTIALS_FILE "game:\\ArchiveOrgKeys.txt"
@@ -3727,6 +3727,16 @@ struct PlayTimeEntry
     unsigned long lastHigh, lastLow; // its last start, a FILETIME; both 0 when it doesn't say
 };
 
+// The Guide plugin's PlayTime.txt, in Omni360's own folder on the drive it
+// runs from.
+static const char *PlayTimeFile()
+{
+    static char path[600] = "";
+    if (path[0] == '\0')
+        OwnDataPath(PLAY_TIME_FILE_NAME, path, sizeof(path), false);
+    return path;
+}
+
 // A game's line in the Guide plugin's PlayTime.txt - its seconds played and
 // when it was last started - or NULL. Read again when the file changes,
 // looked at every few seconds.
@@ -3743,14 +3753,15 @@ static const struct PlayTimeEntry *PlayTimeEntryOf(unsigned long titleId)
         ever = true;
         checked = now;
         WIN32_FILE_ATTRIBUTE_DATA info;
-        if (!GetFileAttributesExA(PLAY_TIME_FILE, GetFileExInfoStandard, &info))
+        const char *path = PlayTimeFile();
+        if (!GetFileAttributesExA(path, GetFileExInfoStandard, &info))
             count = 0;
         else if (CompareFileTime(&info.ftLastWriteTime, &written) != 0)
         {
             written = info.ftLastWriteTime;
             count = 0;
             FILE *f = NULL;
-            if (fopen_s(&f, PLAY_TIME_FILE, "rb") == 0 && f != NULL)
+            if (fopen_s(&f, path, "rb") == 0 && f != NULL)
             {
                 char line[128];
                 while (fgets(line, sizeof(line), f) != NULL && count < 1024)

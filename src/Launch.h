@@ -98,9 +98,19 @@ bool SetDashLaunchDefault(const char *path);
 // runs from somewhere DashLaunch can't start it from.
 bool OwnXexPath(char *out, size_t outSize);
 
-// The Guide plugin (GuidePlugin/), carried inside Omni360's XEX, written to
-// Hdd1:\Omni360 and loaded into the system through DashLaunch - as Aurora
-// loads its own - so it outlives Omni360 until the console is turned off.
+// The folder Omni360 keeps its own files in, on the drive it runs from:
+// "Usb0:\Omni360" when installed on a USB drive, else "Hdd1:\Omni360". With
+// device true it's the kernel's device path instead ("\Device\Mass0\Omni360"),
+// as DashLaunch's StartSysModule wants. Falls back to the hard drive if its
+// own path can't be read.
+void OwnDataFolder(char *out, size_t outSize, bool device);
+// A file in that folder, by name ("Omni360Guide.xex").
+void OwnDataPath(const char *name, char *out, size_t outSize, bool device);
+
+// The Guide plugin (GuidePlugin/), carried inside Omni360's XEX, written
+// beside Omni360's own files and loaded into the system through DashLaunch -
+// as Aurora loads its own - so it outlives Omni360 until the console is
+// turned off.
 // It turns the Guide's Xbox Home into Omni360 Home. Settings' switch decides
 // whether it's loaded at start. Says how it went in the log, and returns it.
 enum GuidePluginResult
