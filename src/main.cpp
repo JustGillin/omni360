@@ -26206,6 +26206,64 @@ static bool TypeCollectionName(const WCHAR *title, const char *was, char *out, s
     return true;
 }
 
+// Rename collection: the keyboard, with its name to change.
+static void RenameCollectionUI(unsigned long id)
+{
+    if (CollectionName(id) == NULL)
+        return;
+    char was[COLLECTION_NAME_MAX + 1];
+    _snprintf(was, sizeof(was), "%s", CollectionName(id));
+    was[sizeof(was) - 1] = '\0';
+    char typed[COLLECTION_NAME_MAX + 1];
+    if (TypeCollectionName(TrW(STR_RENAME_COLLECTION), was, typed, sizeof(typed)) && strcmp(typed, was) != 0)
+    {
+        if (!RenameCollection(id, typed))
+            ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
+        g_marksVersion++;
+    }
+}
+
+// Delete collection, once confirmed: the list goes, its games stay. True
+// when it went.
+static bool DeleteCollectionUI(unsigned long id)
+{
+    if (CollectionName(id) == NULL)
+        return false;
+    char was[COLLECTION_NAME_MAX + 1];
+    _snprintf(was, sizeof(was), "%s", CollectionName(id));
+    was[sizeof(was) - 1] = '\0';
+    char message[320];
+    TrFormat(message, sizeof(message), STR_DELETE_COLLECTION_ASK, was);
+    message[sizeof(message) - 1] = '\0';
+    if (!ShowConfirmUI(Tr(STR_DELETE_COLLECTION), message, NULL, Tr(STR_STORAGE_DELETE)))
+        return false;
+    // Its carousels show all your games now (LiveShow), until Show's changed.
+    const bool deleted = DeleteCollection(id);
+    if (!deleted)
+        ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
+    else
+        dprintf("[marks] collection %lu \"%s\" deleted\n", id, was);
+    g_marksVersion++;
+    return deleted;
+}
+
+// Rename or delete, as a small menu titled with its name: Y on a collection
+// here, and Y on its name along the top of Collections. True when deleted.
+static bool EditCollectionUI(unsigned long id)
+{
+    if (CollectionName(id) == NULL)
+        return false;
+    const char *actions[2] = { Tr(STR_RENAME), Tr(STR_DELETE_COLLECTION) };
+    const int icons[2] = { UI_ICON_PENCIL, UI_ICON_DELETE };
+    const int action = ShowAlertListUI(CollectionName(id), NULL, actions, NULL, 2, 0, icons);
+    ResyncUiInput();
+    if (action == 0)
+        RenameCollectionUI(id);
+    else if (action == 1)
+        return DeleteCollectionUI(id);
+    return false;
+}
+
 // Add to collection (issue #107): your collections, each saying whether
 // this game's in it, and New collection last. A puts the game in or takes it
 // out and the list stays, for a few at once; Y on one renames or deletes it.
@@ -26286,39 +26344,7 @@ static void ChooseCollections(unsigned long titleId, const char *name, const cha
             continue;
         }
 
-        // Y: rename it, or delete it.
-        char was[COLLECTION_NAME_MAX + 1];
-        _snprintf(was, sizeof(was), "%s", CollectionName(id));
-        was[sizeof(was) - 1] = '\0';
-        const char *actions[2] = { Tr(STR_RENAME), Tr(STR_DELETE_COLLECTION) };
-        const int icons[2] = { UI_ICON_PENCIL, UI_ICON_DELETE };
-        const int action = ShowAlertListUI(was, NULL, actions, NULL, 2, 0, icons);
-        if (action == 0)
-        {
-            char typed[COLLECTION_NAME_MAX + 1];
-            if (TypeCollectionName(TrW(STR_RENAME_COLLECTION), was, typed, sizeof(typed)) &&
-                strcmp(typed, was) != 0)
-            {
-                if (!RenameCollection(id, typed))
-                    ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
-                g_marksVersion++;
-            }
-        }
-        else if (action == 1)
-        {
-            char message[320];
-            TrFormat(message, sizeof(message), STR_DELETE_COLLECTION_ASK, was);
-            message[sizeof(message) - 1] = '\0';
-            if (ShowConfirmUI(Tr(STR_DELETE_COLLECTION), message, NULL, Tr(STR_STORAGE_DELETE)))
-            {
-                // Its carousels show all your games now (LiveShow), until Show's changed.
-                if (!DeleteCollection(id))
-                    ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
-                else
-                    dprintf("[marks] collection %lu \"%s\" deleted\n", id, was);
-                g_marksVersion++;
-            }
-        }
+        EditCollectionUI(id); // Y: rename it, or delete it
     }
 }
 
@@ -36412,6 +36438,18 @@ int main()
                 }
                 else if ((input.nav == XINPUT_GAMEPAD_DPAD_DOWN || (pressed & XINPUT_GAMEPAD_A)) && itemCount > 0)
                     shell.libraryOnFilters = false;
+                else if ((pressed & XINPUT_GAMEPAD_Y) && shell.libraryFavourites && shell.libraryCollection != 0)
+                {
+                    // Y on one of your collections' names: rename or delete
+                    // it. Deleted, back to Favorites, the first filter.
+                    if (EditCollectionUI(shell.libraryCollection))
+                    {
+                        shell.libraryCollection = 0;
+                        shell.librarySelected = 0;
+                        shell.libraryScroll = -1;
+                    }
+                    acted = true;
+                }
                 else if (toHome)
                     FocusSidebar(shell); // B: to the sidebar, then from there Home
             }
@@ -37603,6 +37641,8 @@ int main()
                         // On the filter row: left and right choose, and the
                         // grid follows as they do.
                         hintCount = AddHint(hints, hintCount, UI_BUTTON_DPAD_LR, TrW(STR_FILTER));
+                        if (shell.libraryFavourites && shell.libraryCollection != 0)
+                            hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_COLLECTION_EDIT));
                     }
                     else if (onDisc)
                     {
