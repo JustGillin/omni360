@@ -329,7 +329,8 @@ static bool LoadXuiFunctions(HANDLE xam)
 }
 
 // ---------------------------------------------------------------------------
-// Issue #36: console temperatures on the Guide's Home tab
+// Issues #36 and #117: console temperatures, the game's Title ID and title
+// update version on the Guide's Home tab
 // ---------------------------------------------------------------------------
 
 extern "C" VOID HalSendSMCMessage(LPVOID input, LPVOID output);
@@ -642,28 +643,28 @@ static void CopyWideLabel(const char *utf8, WCHAR *out, size_t chars)
     out[n] = '\0';
 }
 
-static const char *const kEnglishTempLabels[4] = { "CPU", "GPU", "Memory", "Case" };
+static const char *const kEnglishGuideLabels[6] = { "CPU", "GPU", "Memory", "Case", "ID", "TU" };
 
 struct GuideLanguage
 {
     const char *code;
-    const char *labels[4]; // CPU, GPU, Memory, Case
+    const char *labels[6]; // CPU, GPU, Memory, Case, ID, TU
 };
 
 static const GuideLanguage kGuideLanguages[] =
 {
-    { "en",    { "CPU", "GPU", "Memory", "Case" } },
-    { "de",    { "CPU", "GPU", "Speicher", "Geh\xC3\xA4use" } },
-    { "en-ca", { "CPU", "GPU", "Memory", "Case" } },
-    { "es",    { "CPU", "GPU", "Memoria", "Carcasa" } },
-    { "fr",    { "CPU", "GPU", "M\xC3\xA9moire", "Bo\xC3\xAEtier" } },
-    { "hu",    { "CPU", "GPU", "Mem\xC3\xB3ria", "H\xC3\xA1z" } },
-    { "it",    { "CPU", "GPU", "Memoria", "Scocca" } },
-    { "pl",    { "CPU", "GPU", "Pami\xC4\x99\xC4\x87", "Obudowa" } },
-    { "pt-br", { "CPU", "GPU", "Mem\xC3\xB3ria", "Gabinete" } },
-    { "ru",    { "CPU", "GPU", "\xD0\x9F\xD0\xB0\xD0\xBC\xD1\x8F\xD1\x82\xD1\x8C", "\xD0\x9A\xD0\xBE\xD1\x80\xD0\xBF\xD1\x83\xD1\x81" } },
-    { "tr",    { "CPU", "GPU", "Bellek", "Kasa" } },
-    { "zh-cn", { "CPU", "GPU", "\xE5\x86\x85\xE5\xAD\x98", "\xE6\x9C\xBA\xE7\xAE\xB1" } },
+    { "en",    { "CPU", "GPU", "Memory", "Case", "ID", "TU" } },
+    { "de",    { "CPU", "GPU", "Speicher", "Geh\xC3\xA4use", "ID", "TU" } },
+    { "en-ca", { "CPU", "GPU", "Memory", "Case", "ID", "TU" } },
+    { "es",    { "CPU", "GPU", "Memoria", "Carcasa", "ID", "TU" } },
+    { "fr",    { "CPU", "GPU", "M\xC3\xA9moire", "Bo\xC3\xAEtier", "ID", "TU" } },
+    { "hu",    { "CPU", "GPU", "Mem\xC3\xB3ria", "H\xC3\xA1z", "ID", "TU" } },
+    { "it",    { "CPU", "GPU", "Memoria", "Scocca", "ID", "TU" } },
+    { "pl",    { "CPU", "GPU", "Pami\xC4\x99\xC4\x87", "Obudowa", "ID", "TU" } },
+    { "pt-br", { "CPU", "GPU", "Mem\xC3\xB3ria", "Gabinete", "ID", "TU" } },
+    { "ru",    { "CPU", "GPU", "\xD0\x9F\xD0\xB0\xD0\xBC\xD1\x8F\xD1\x82\xD1\x8C", "\xD0\x9A\xD0\xBE\xD1\x80\xD0\xBF\xD1\x83\xD1\x81", "ID", "TU" } },
+    { "tr",    { "CPU", "GPU", "Bellek", "Kasa", "ID", "TU" } },
+    { "zh-cn", { "CPU", "GPU", "\xE5\x86\x85\xE5\xAD\x98", "\xE6\x9C\xBA\xE7\xAE\xB1", "ID", "TU" } },
 };
 
 static bool CodeEquals(const char *a, const char *b)
@@ -700,7 +701,7 @@ static int FindGuideLanguage(const char *code)
     return -1;
 }
 
-static bool ApplyLanguageFile(const char *code, WCHAR labels[4][64])
+static bool ApplyLanguageFile(const char *code, WCHAR labels[6][64])
 {
     char path[MAX_PATH];
     _snprintf(path, sizeof(path) - 1, OMNI_GAME_MOUNT "\\Languages\\%s.txt", code);
@@ -748,21 +749,21 @@ static bool ApplyLanguageFile(const char *code, WCHAR labels[4][64])
     return true;
 }
 
-static WCHAR g_tempLabels[4][64];
+static WCHAR g_guideLabels[6][64];
 
 static void LoadGuideLabels()
 {
-    for (int i = 0; i < 4; ++i)
-        CopyWideLabel(kEnglishTempLabels[i], g_tempLabels[i], 64);
+    for (int i = 0; i < 6; ++i)
+        CopyWideLabel(kEnglishGuideLabels[i], g_guideLabels[i], 64);
     char code[32];
     SelectedLanguageCode(code, sizeof(code));
-    if (ApplyLanguageFile(code, g_tempLabels))
+    if (ApplyLanguageFile(code, g_guideLabels))
         return;
     const int index = FindGuideLanguage(code);
     if (index >= 0)
     {
-        for (int i = 0; i < 4; ++i)
-            CopyWideLabel(kGuideLanguages[index].labels[i], g_tempLabels[i], 64);
+        for (int i = 0; i < 6; ++i)
+            CopyWideLabel(kGuideLanguages[index].labels[i], g_guideLabels[i], 64);
     }
 }
 
@@ -942,6 +943,125 @@ static HRESULT AddTempCell(PVOID scene, LPCWSTR id, const WCHAR *text, float x, 
     return addHr;
 }
 
+// The title update a running game will have applied: its header's version at
+// 0x358 (TitleUpdates.cpp reads the same field), from a file where the console
+// looks rather than one Omni360 has set aside. Zero if none.
+static DWORD ReadBigEndian32(const unsigned char *p)
+{
+    return ((DWORD)p[0] << 24) | ((DWORD)p[1] << 16) | ((DWORD)p[2] << 8) | (DWORD)p[3];
+}
+
+static bool ReadUpdateVersion(const char *path, DWORD titleId, DWORD *outVersion)
+{
+    HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE)
+        return false;
+    unsigned char header[0x500];
+    DWORD got = 0;
+    const BOOL ok = ReadFile(file, header, sizeof(header), &got, NULL);
+    CloseHandle(file);
+    if (!ok || got < 0x364)
+        return false;
+    if (memcmp(header, "LIVE", 4) != 0 && memcmp(header, "CON ", 4) != 0 && memcmp(header, "PIRS", 4) != 0)
+        return false;
+    if (ReadBigEndian32(header + 0x344) != 0x000B0000 || ReadBigEndian32(header + 0x360) != titleId)
+        return false;
+    *outVersion = ReadBigEndian32(header + 0x358);
+    return true;
+}
+
+static void ScanUpdateFolder(const char *folder, const char *pattern, DWORD titleId, DWORD *bestVersion)
+{
+    char search[300];
+    _snprintf(search, sizeof(search) - 1, "%s\\%s", folder, pattern);
+    search[sizeof(search) - 1] = '\0';
+    WIN32_FIND_DATAA found;
+    HANDLE h = FindFirstFileA(search, &found);
+    if (h == INVALID_HANDLE_VALUE)
+        return;
+    do
+    {
+        if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+            continue;
+        char path[320];
+        _snprintf(path, sizeof(path) - 1, "%s\\%s", folder, found.cFileName);
+        path[sizeof(path) - 1] = '\0';
+        DWORD version = 0;
+        if (!ReadUpdateVersion(path, titleId, &version))
+            continue;
+        if (version > *bestVersion)
+            *bestVersion = version;
+    } while (FindNextFileA(h, &found));
+    FindClose(h);
+}
+
+// The drives, by names of the plugin's own: "Hdd1:" and the like are
+// Omni360's, and gone once a game is running. Linked in DllMain.
+static const char *const kUpdateDrives[][2] = {
+    { "Omni360Hdd1:", "\\Device\\Harddisk0\\Partition1" },
+    { "Omni360Usb0:", "\\Device\\Mass0" },
+    { "Omni360Usb1:", "\\Device\\Mass1" },
+    { "Omni360Usb2:", "\\Device\\Mass2" },
+};
+
+static void LinkUpdateDrives()
+{
+    for (int d = 0; d < (int)(sizeof(kUpdateDrives) / sizeof(kUpdateDrives[0])); ++d)
+        LinkDrive(kUpdateDrives[d][0], kUpdateDrives[d][1]);
+}
+
+// Opens every update in the drives' Cache folders: about 0.4 s with 23 of
+// them (December 2026), so the worker does it once as a game starts
+// (TitleUpdateTick) rather than the Guide each time it opens.
+static DWORD ActiveTitleUpdateVersion(DWORD titleId)
+{
+    if (titleId == 0)
+        return 0;
+    DWORD best = 0;
+    for (int d = 0; d < (int)(sizeof(kUpdateDrives) / sizeof(kUpdateDrives[0])); ++d)
+    {
+        char content[300];
+        _snprintf(content, sizeof(content) - 1, "%s\\Content\\0000000000000000\\%08lX\\000B0000", kUpdateDrives[d][0],
+                  (unsigned long)titleId);
+        content[sizeof(content) - 1] = '\0';
+        ScanUpdateFolder(content, "*", titleId, &best);
+        char cache[300];
+        _snprintf(cache, sizeof(cache) - 1, "%s\\Cache", kUpdateDrives[d][0]);
+        cache[sizeof(cache) - 1] = '\0';
+        ScanUpdateFolder(cache, "TU_*", titleId, &best);
+    }
+    return best;
+}
+
+static DWORD PlayingTitle(void);
+
+// The running game's title ID in the high half, its update version in the low,
+// written by the worker in one 64-bit store so the Guide never reads one
+// game's ID with another's version.
+static volatile unsigned __int64 g_titleUpdate = 0;
+
+static void TitleUpdateTick()
+{
+    static DWORD looked = 0;
+    const DWORD title = PlayingTitle();
+    if (title == looked)
+        return;
+    looked = title;
+    const DWORD version = ActiveTitleUpdateVersion(title);
+    g_titleUpdate = ((unsigned __int64)title << 32) | version;
+}
+
+// The version found for titleId - looked for now if the worker hasn't yet,
+// in the half second after a game starts.
+static DWORD TitleUpdateFor(DWORD titleId)
+{
+    const unsigned __int64 known = g_titleUpdate;
+    if ((DWORD)(known >> 32) == titleId)
+        return (DWORD)known;
+    return ActiveTitleUpdateVersion(titleId);
+}
+
 static void AddHomeTemperatures(PVOID scene, const char *sceneName)
 {
     if (!g_xuiTextReady || strncmp(sceneName, "HomeTab", 7) != 0 || !GuideTempsOn())
@@ -955,6 +1075,8 @@ static void AddHomeTemperatures(PVOID scene, const char *sceneName)
     LoadGuideLabels();
     int temps[4];
     ReadGuideTemps(temps);
+    const DWORD titleId = PlayingTitle();
+    const DWORD tuVersion = TitleUpdateFor(titleId);
 
     float rootWidth = 323.0f, rootHeight = 200.0f;
     GetFloatProp(scene, L"Width", &rootWidth);
@@ -979,18 +1101,37 @@ static void AddHomeTemperatures(PVOID scene, const char *sceneName)
     const float cellWidth = (rootWidth - margin * 2.0f - gap * 3.0f) / 4.0f;
     const float headerHeight = 15.0f;
     const float valueHeight = 18.0f;
-    const float y = rootHeight > headerHeight + valueHeight ? rootHeight - (headerHeight + valueHeight) : 0.0f;
+    const float baseY = rootHeight > headerHeight + valueHeight ? rootHeight - (headerHeight + valueHeight) : 0.0f;
+    const float y = baseY + 4.0f;
     AddTempBar(panel, L"omni360TempBar", 0.0f, y, rootWidth, headerHeight, 0xff4a5f6b);
 
     static const LPCWSTR kHeaderIds[4] = { L"omni360TempH0", L"omni360TempH1", L"omni360TempH2", L"omni360TempH3" };
     static const LPCWSTR kColumnIds[4] = { L"omni360TempV0", L"omni360TempV1", L"omni360TempV2", L"omni360TempV3" };
+    WCHAR titleText[16], tuText[16];
+    if (titleId != 0)
+        _snwprintf(titleText, 15, L"%08lX", (unsigned long)titleId);
+    else
+        _snwprintf(titleText, 15, L"-");
+    titleText[15] = '\0';
+    if (titleId != 0)
+        _snwprintf(tuText, 15, L"%lu", (unsigned long)tuVersion);
+    else
+        _snwprintf(tuText, 15, L"-");
+    tuText[15] = '\0';
+    WCHAR infoText[224];
+    _snwprintf(infoText, 223, L"%s: %s   |   %s: %s", g_guideLabels[4], titleText, g_guideLabels[5], tuText);
+    infoText[223] = '\0';
+    const float infoHeight = 15.0f;
+    if (baseY >= infoHeight + 2.0f)
+        AddTempCell(panel, L"omni360GuideInfo", infoText, margin, baseY - infoHeight - 2.0f, rootWidth - margin * 2.0f,
+                    infoHeight, 9.5f, 0xff2a2a2a);
     for (int i = 0; i < 4; ++i)
     {
         g_tempValues[i] = NULL;
-        const float x = margin + (float)i * (cellWidth + gap);
-        AddTempCell(panel, kHeaderIds[i], g_tempLabels[i], x, y - 2.0f, cellWidth, headerHeight, 9.0f, 0xffffffff);
         WCHAR value[32];
         FormatTempValue(value, sizeof(value) / sizeof(value[0]), temps[i]);
+        const float x = margin + (float)i * (cellWidth + gap);
+        AddTempCell(panel, kHeaderIds[i], g_guideLabels[i], x, y - 2.0f, cellWidth, headerHeight, 9.0f, 0xffffffff);
         AddTempCell(panel, kColumnIds[i], value, x, y + headerHeight, cellWidth, valueHeight, 11.0f, 0xff2a2a2a);
     }
 
@@ -1676,6 +1817,7 @@ static DWORD WINAPI GuideWorker(LPVOID)
         }
         WatchAvatarEditor(xam);
         PlayTick();
+        TitleUpdateTick();
         Sleep(500);
     }
 }
@@ -1704,6 +1846,7 @@ BOOL APIENTRY DllMain(HANDLE module, DWORD reason, LPVOID reserved)
     if (folder[0] != '\0')
     {
         LinkDrive(LOG_MOUNT, folder);
+        LinkUpdateDrives();
         _snprintf(g_logPath, sizeof(g_logPath) - 1, "%s\\Omni360Guide.log", LOG_MOUNT);
         g_logPath[sizeof(g_logPath) - 1] = '\0';
     }

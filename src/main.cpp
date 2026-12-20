@@ -159,7 +159,7 @@ static bool StartsAtPowerOn();
 #define GUIDE_HOME_KEY "guide-home: "     // "yes": the Guide's Xbox Home becomes Omni360 Home (GuidePlugin/) // "off": start with the library kept from last time, read again only on Scan now
 #define PLAY_TIME_KEY "play-time: "       // "off": don't count time played (the Guide plugin does); on unless turned off
 #define PLAY_TIME_FILE_NAME "PlayTime.txt" // the Guide plugin's count: GuidePlugin/main.cpp, beside its files
-#define GUIDE_TEMPS_KEY "guide-temps: "   // "off": hide console temperatures on the Guide's Home tab; on unless turned off
+#define GUIDE_TEMPS_KEY "guide-temps: "   // "off": hide temperatures, Title ID and TU version on the Guide's Home tab; on unless turned off
 #define HOMEBREW_MIRROR_KEY "homebrew-mirror: " // for testing: homebrew from "http://PC:8000", a folder of the repo's .7z files
 #define CREDENTIALS_FILE "game:\\ArchiveOrgKeys.txt"
 #define OG_INSTALL_KEY "og-install: " // where Original Xbox games install; unset: with the other games
@@ -3705,8 +3705,8 @@ static bool GuideHomeOn()
     return _stricmp(value, "yes") == 0;
 }
 
-// Whether the Guide's Home tab shows the console's temperatures. On unless
-// turned off; the plugin reads the same setting when it builds the tab.
+// Whether the Guide's Home tab shows the temperatures, Title ID and title
+// update version. On unless turned off; the plugin reads the same setting.
 static bool GuideTempsOn()
 {
     char value[16];
@@ -7439,7 +7439,7 @@ enum SettingsRow
     SETTINGS_ROW_OG_INSTALL,   // where Original Xbox games install
     SETTINGS_ROW_AUTOSCAN,     // whether the library is read again at start, on or off
     SETTINGS_ROW_GUIDE_HOME,   // Omni360 Home in the Xbox Guide, on or off
-    SETTINGS_ROW_GUIDE_TEMPS,  // console temperatures on the Guide's Home tab, on or off
+    SETTINGS_ROW_GUIDE_TEMPS,  // temperatures, Title ID and TU version on the Guide's Home tab, on or off
     SETTINGS_ROW_PLAY_TIME,    // the Guide plugin counting time played, on or off
     SETTINGS_ROW_SOUNDS,       // the interface's sounds, on or off
     SETTINGS_ROW_STARTUP_ANIMATION, // the logo, the terminal, a video or nothing while starting: left and right step (issue #55); A on Video picks the video
