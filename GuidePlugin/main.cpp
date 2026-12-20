@@ -996,21 +996,38 @@ static void ScanUpdateFolder(const char *folder, const char *pattern, DWORD titl
     FindClose(h);
 }
 
+// The drives, by names of the plugin's own: "Hdd1:" and the like are
+// Omni360's, and gone once a game is running. Linked in DllMain.
+static const char *const kUpdateDrives[][2] = {
+    { "Omni360Hdd1:", "\\Device\\Harddisk0\\Partition1" },
+    { "Omni360Usb0:", "\\Device\\Mass0" },
+    { "Omni360Usb1:", "\\Device\\Mass1" },
+    { "Omni360Usb2:", "\\Device\\Mass2" },
+};
+
+static void LinkUpdateDrives()
+{
+    for (int d = 0; d < (int)(sizeof(kUpdateDrives) / sizeof(kUpdateDrives[0])); ++d)
+        LinkDrive(kUpdateDrives[d][0], kUpdateDrives[d][1]);
+}
+
+// Opens every update in the drives' Cache folders: about 0.4 s with 23 of
+// them (December 2026), so the worker does it once as a game starts
+// (TitleUpdateTick) rather than the Guide each time it opens.
 static DWORD ActiveTitleUpdateVersion(DWORD titleId)
 {
     if (titleId == 0)
         return 0;
-    static const char *const kDrives[] = { "Hdd1", "Usb0", "Usb1", "Usb2" };
     DWORD best = 0;
-    for (int d = 0; d < (int)(sizeof(kDrives) / sizeof(kDrives[0])); ++d)
+    for (int d = 0; d < (int)(sizeof(kUpdateDrives) / sizeof(kUpdateDrives[0])); ++d)
     {
         char content[300];
-        _snprintf(content, sizeof(content) - 1, "%s:\\Content\\0000000000000000\\%08lX\\000B0000", kDrives[d],
+        _snprintf(content, sizeof(content) - 1, "%s\\Content\\0000000000000000\\%08lX\\000B0000", kUpdateDrives[d][0],
                   (unsigned long)titleId);
         content[sizeof(content) - 1] = '\0';
         ScanUpdateFolder(content, "*", titleId, &best);
         char cache[300];
-        _snprintf(cache, sizeof(cache) - 1, "%s:\\Cache", kDrives[d]);
+        _snprintf(cache, sizeof(cache) - 1, "%s\\Cache", kUpdateDrives[d][0]);
         cache[sizeof(cache) - 1] = '\0';
         ScanUpdateFolder(cache, "TU_*", titleId, &best);
     }
@@ -1018,6 +1035,32 @@ static DWORD ActiveTitleUpdateVersion(DWORD titleId)
 }
 
 static DWORD PlayingTitle(void);
+
+// The running game's title ID in the high half, its update version in the low,
+// written by the worker in one 64-bit store so the Guide never reads one
+// game's ID with another's version.
+static volatile unsigned __int64 g_titleUpdate = 0;
+
+static void TitleUpdateTick()
+{
+    static DWORD looked = 0;
+    const DWORD title = PlayingTitle();
+    if (title == looked)
+        return;
+    looked = title;
+    const DWORD version = ActiveTitleUpdateVersion(title);
+    g_titleUpdate = ((unsigned __int64)title << 32) | version;
+}
+
+// The version found for titleId - looked for now if the worker hasn't yet,
+// in the half second after a game starts.
+static DWORD TitleUpdateFor(DWORD titleId)
+{
+    const unsigned __int64 known = g_titleUpdate;
+    if ((DWORD)(known >> 32) == titleId)
+        return (DWORD)known;
+    return ActiveTitleUpdateVersion(titleId);
+}
 
 static void AddHomeTemperatures(PVOID scene, const char *sceneName)
 {
@@ -1033,7 +1076,7 @@ static void AddHomeTemperatures(PVOID scene, const char *sceneName)
     int temps[4];
     ReadGuideTemps(temps);
     const DWORD titleId = PlayingTitle();
-    const DWORD tuVersion = ActiveTitleUpdateVersion(titleId);
+    const DWORD tuVersion = TitleUpdateFor(titleId);
 
     float rootWidth = 323.0f, rootHeight = 200.0f;
     GetFloatProp(scene, L"Width", &rootWidth);
@@ -1774,6 +1817,7 @@ static DWORD WINAPI GuideWorker(LPVOID)
         }
         WatchAvatarEditor(xam);
         PlayTick();
+        TitleUpdateTick();
         Sleep(500);
     }
 }
@@ -1802,6 +1846,7 @@ BOOL APIENTRY DllMain(HANDLE module, DWORD reason, LPVOID reserved)
     if (folder[0] != '\0')
     {
         LinkDrive(LOG_MOUNT, folder);
+        LinkUpdateDrives();
         _snprintf(g_logPath, sizeof(g_logPath) - 1, "%s\\Omni360Guide.log", LOG_MOUNT);
         g_logPath[sizeof(g_logPath) - 1] = '\0';
     }
