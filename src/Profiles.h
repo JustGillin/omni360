@@ -32,6 +32,13 @@ int ListProfiles(ProfileEntry *out, int max);
 // which.
 bool SignInProfile(unsigned long long xuid);
 
+// The profile's gamer picture without signing it in: the PNG in its profile
+// file's header (an STFS package's thumbnail, 64x64), from whichever drive
+// holds it. ARGB pixels for PngFree, or false - not found, or the file is
+// open because the profile is signed in.
+bool ReadProfilePicture(unsigned long long xuid, unsigned long **pixels, unsigned long *width,
+                        unsigned long *height);
+
 // True when any profile is signed in.
 bool AnyoneSignedIn();
 

@@ -246,6 +246,8 @@ The Xbox 360 only plays one kind of video file: WMV9 (Main profile) with a sound
 
 **Soft-modded consoles** (BadUpdate, ABadAvatar, PeerPressure): `Default` needs DashLaunch, which only loads once the exploit has run. Start the exploit as usual each time the console turns on, and DashLaunch takes over from there. Without DashLaunch, launch Omni360 from a file manager as in step 6.
 
+**Signing in at start.** **Settings → General → Sign in at start** picks what happens when Omni360 starts and nobody is signed in: **Off**, one of your profiles (signed in with nothing to press, as Aurora does), or **Ask who's playing**. Ask shows **Who's playing today?** over your Home wallpaper: a circle for each profile on your drives, with its gamer picture, then **Add new** and **Skip sign in**. Left and right choose, and **A** signs that profile in and goes to Home. **Add new** opens the console's own sign-in screen, where you can create a profile; **Skip sign in** (or **B**) carries on signed out. Coming back from a game never asks again, because someone is still signed in. With **Sign in to Xbox Live** on, the online sign-in follows the profile you pick.
+
 ## Troubleshooting
 
 `game:\DebugInfo.txt` is the log, and it keeps recording even once the drawn UI takes over the screen. Check it first.

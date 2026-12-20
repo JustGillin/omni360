@@ -6,7 +6,9 @@ DESCRIPTION : Lists the console's profiles and signs one in - see Profiles.h.
 
 #include "Profiles.h"
 #include "OutputConsole.h"
+#include "PngDecode.h"
 #include <xtl.h>
+#include <stdio.h>
 #include <string.h>
 
 // xkelib's layout, packed: 0x17C and 0x188 bytes.
@@ -95,6 +97,47 @@ int ListProfiles(ProfileEntry *out, int max)
     logged = true;
     CloseHandle(enumerator);
     return count;
+}
+
+// An STFS package's header: the thumbnail's size at 0x1712, the PNG itself
+// at 0x171A, room for 0x3D00 bytes.
+#define STFS_THUMB_SIZE_AT 0x1712
+#define STFS_THUMB_AT      0x171A
+#define STFS_THUMB_MAX     0x3D00
+
+bool ReadProfilePicture(unsigned long long xuid, unsigned long **pixels, unsigned long *width,
+                        unsigned long *height)
+{
+    *pixels = NULL;
+    // Profiles live in Content\<XUID>\FFFE07D1\00010000\<XUID> on the hard
+    // drive, a FAT32 USB drive, or an Xbox-formatted one (UsbMu).
+    static const char *const kDrives[] = { "Hdd1:", "Usb0:", "Usb1:", "Usb2:", "UsbMu0:", "UsbMu1:", "UsbMu2:" };
+    static unsigned char header[STFS_THUMB_AT + STFS_THUMB_MAX];
+    for (int d = 0; d < (int)(sizeof(kDrives) / sizeof(kDrives[0])); ++d)
+    {
+        char path[96];
+        _snprintf(path, sizeof(path), "%s\\Content\\%016llX\\FFFE07D1\\00010000\\%016llX", kDrives[d], xuid, xuid);
+        path[sizeof(path) - 1] = '\0';
+        HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+        if (file == INVALID_HANDLE_VALUE)
+            continue;
+        DWORD read = 0;
+        const BOOL ok = ReadFile(file, header, sizeof(header), &read, NULL);
+        CloseHandle(file);
+        if (!ok || read < STFS_THUMB_AT)
+            continue;
+        const unsigned long size = ((unsigned long)header[STFS_THUMB_SIZE_AT] << 24) |
+                                   ((unsigned long)header[STFS_THUMB_SIZE_AT + 1] << 16) |
+                                   ((unsigned long)header[STFS_THUMB_SIZE_AT + 2] << 8) |
+                                   (unsigned long)header[STFS_THUMB_SIZE_AT + 3];
+        if (size == 0 || size > STFS_THUMB_MAX || STFS_THUMB_AT + size > read)
+            continue;
+        const char *error = NULL;
+        if (PngDecodeToArgb(header + STFS_THUMB_AT, size, pixels, width, height, &error))
+            return true;
+        dprintf("[profile] %016llX's picture on %s didn't decode: %s\n", xuid, kDrives[d], error);
+    }
+    return false;
 }
 
 bool AnyoneSignedIn()

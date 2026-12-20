@@ -16482,6 +16482,143 @@ static void ToggleClockSync()
 
 // A in Settings: Off, Ask who's playing, or one of the profiles on the
 // console's drives. Ask needs no profile yet - the sign-in screen can make one.
+// Who's playing today? (Sign in at start: Ask who's playing): the profiles as
+// a row of circles with their pictures, then Add new and Skip sign in, as an
+// Xbox Series asks. A profile is signed in with nothing more to press. Add
+// new opens the console's own sign-in screen, which can make one; whoever
+// signs in there is the answer, and if nobody does, the row is back, read
+// again. B or Skip sign in carries on signed out. True when someone is
+// signed in at the end.
+static void LoadWhoProfiles(ProfileEntry *profiles, int &count, const char **gamertags)
+{
+    UiSetWhoPicture(-1, NULL, 0, 0);
+    count = ListProfiles(profiles, WHO_PICTURES_MAX);
+    for (int i = 0; i < count; ++i)
+    {
+        gamertags[i] = profiles[i].gamertag;
+        unsigned long *pixels = NULL, w = 0, h = 0;
+        if (ReadProfilePicture(profiles[i].xuid, &pixels, &w, &h))
+        {
+            UiSetWhoPicture(i, pixels, w, h);
+            PngFree(pixels);
+        }
+        else
+            dprintf("[sign-in] no picture for %s\n", profiles[i].gamertag);
+    }
+}
+
+static bool AskWhosPlaying()
+{
+    static ProfileEntry profiles[WHO_PICTURES_MAX];
+    const char *gamertags[WHO_PICTURES_MAX];
+    int count = 0;
+    LoadWhoProfiles(profiles, count, gamertags);
+    dprintf("[sign-in] who's playing: %d profiles\n", count);
+
+    // The console's screens open and close as XN_SYS_UI says.
+    HANDLE listener = XNotifyCreateListener(XNOTIFY_SYSTEM);
+    bool systemUi = false, waitingOnConsole = false;
+    int focus = 0;
+    const UiHint hints[2] = { { UI_BUTTON_A, TrW(STR_SELECT), NULL }, { UI_BUTTON_B, TrW(STR_WHO_SKIP), NULL } };
+    RequestHomeWallpaper(); // behind the circles, if there's one saved
+    ResyncUiInput();
+    for (;;)
+    {
+        DWORD id = 0;
+        ULONG_PTR param = 0;
+        const bool wasSystemUi = systemUi;
+        while (listener != NULL && XNotifyGetNext(listener, 0, &id, &param))
+        {
+            if (id == XN_SYS_UI)
+                systemUi = param != 0;
+        }
+        // The Guide's buttons are the Guide's: the B that closes it mustn't
+        // also skip sign-in here.
+        if (wasSystemUi && !systemUi)
+            ResyncUiInput();
+
+        if (systemUi && !waitingOnConsole)
+        {
+            // The Guide, open over the row: nothing to do but draw.
+        }
+        else if (waitingOnConsole)
+        {
+            if (!systemUi)
+            {
+                // Closed: someone signed in there, or nobody did and the row
+                // is back - with a profile made there in it.
+                waitingOnConsole = false;
+                if (AnyoneSignedIn())
+                    break;
+                LoadWhoProfiles(profiles, count, gamertags);
+                if (focus > count + 1)
+                    focus = count + 1;
+                ResyncUiInput();
+            }
+        }
+        else
+        {
+            const UiInput input = PollUiInput();
+            const int items = count + 2;
+            int picked = -1;
+            if (input.pressed & XINPUT_GAMEPAD_A)
+                picked = focus;
+            else if (input.pressed & XINPUT_GAMEPAD_B)
+                picked = count + 1;
+            else if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && focus > 0)
+            {
+                --focus;
+                PlayUiSound(UI_SOUND_MOVE);
+            }
+            else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT && focus + 1 < items)
+            {
+                ++focus;
+                PlayUiSound(UI_SOUND_MOVE);
+            }
+
+            if (picked >= 0 && picked < count)
+            {
+                PlayUiSound(UI_SOUND_SELECT);
+                dprintf("[sign-in] who's playing: %s\n", profiles[picked].gamertag);
+                if (SignInProfile(profiles[picked].xuid))
+                    break;
+                // Refused (the log says why): the console's own screen instead.
+                picked = count;
+            }
+            if (picked == count)
+            {
+                PlayUiSound(UI_SOUND_SELECT);
+                const DWORD shown = XShowSigninUI(1, 0);
+                dprintf("[sign-in] who's playing: Add new - the console's sign-in screen (%lu)\n", (unsigned long)shown);
+                if (shown == ERROR_SUCCESS)
+                {
+                    systemUi = true; // until it says it closed
+                    waitingOnConsole = true;
+                }
+            }
+            else if (picked == count + 1)
+            {
+                PlayUiSound(UI_SOUND_BACK);
+                dprintf("[sign-in] who's playing: skipped\n");
+                break;
+            }
+        }
+
+        WhosPlayingView view;
+        view.gamertags = gamertags;
+        view.count = count;
+        view.focus = focus;
+        view.waiting = waitingOnConsole;
+        RenderWhosPlayingFrame(view, hints, 2);
+        PaceFrame();
+    }
+    if (listener != NULL)
+        CloseHandle(listener);
+    UiSetWhoPicture(-1, NULL, 0, 0);
+    ResyncUiInput();
+    return AnyoneSignedIn();
+}
+
 static void PickSignInProfile()
 {
     static ProfileEntry profiles[MAX_SIGN_IN_PROFILES];
@@ -35393,17 +35530,10 @@ int main()
             SignInProfile(xuid);
         else if (SignInAsks() && !AnyoneSignedIn())
         {
-            // With the online sign-in wanted, the screen shown is the online
-            // one: asking twice would only fight the system UI. The same
-            // liveblock guard as below: blocked, the ordinary screen shows
-            // instead, so Ask can still pick a local profile.
-            const bool blocked = DashLaunchSetting("liveblock") == DASHLAUNCH_SETTING_ON;
-            if (online && blocked)
-                dprintf("[sign-in] online sign-in wanted, but DashLaunch's liveblock is on - the ordinary sign-in screen\n");
-            const DWORD shown =
-                XShowSigninUI(1, online && !blocked ? XSSUI_FLAGS_SHOWONLYONLINEENABLED | XSSUI_FLAGS_ALLOW_SIGNOUT : 0);
-            dprintf("[sign-in] nobody signed in: the sign-in screen (%lu)\n", shown);
-            asked = true;
+            // Who's playing today? A profile picked there is signed in
+            // locally, and the online sign-in below follows it, as it does
+            // a profile signed in from Settings. Skipped, nothing follows.
+            asked = !AskWhosPlaying();
         }
         // Insignia/stealth (#29): a local sign-in is not a Live one, so where
         // Omni360 used to stop there, show the console's online sign-in once.

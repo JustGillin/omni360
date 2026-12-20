@@ -2461,6 +2461,31 @@ void RenderStatusFrame(const char *heading, const char *message, const char *det
 // pixels. See NightMode.h.
 void RenderNightFrame(const char *clock, const char *message);
 
+// ---------------------------------------------------------------------------
+// Who's playing today? - Settings, Sign in at start, Ask who's playing
+// ---------------------------------------------------------------------------
+//
+// The Xbox Series sign-in screen: a row of circles, one a profile with its
+// gamer picture and gamertag under it, then Add new and Skip sign in, over
+// the Home wallpaper. main.cpp runs the loop (it waits on the console's own
+// sign-in screen for Add new); this draws a frame of it.
+
+#define WHO_PICTURES_MAX 32
+
+struct WhosPlayingView
+{
+    const char *const *gamertags; // one a profile
+    int count;                    // profiles; Add new and Skip sign in follow them
+    int focus;                    // 0..count+1
+    bool waiting;                 // the console's sign-in screen is over it: nothing focused
+};
+
+// A profile's picture, by its place in the row; NULL pixels clears it, and
+// index -1 clears them all (when the screen is done).
+void UiSetWhoPicture(int index, const unsigned long *pixels, unsigned long width, unsigned long height);
+
+void RenderWhosPlayingFrame(const WhosPlayingView &view, const UiHint *hints, int hintCount);
+
 // The frame left on screen as a game starts: its Xbox Live wallpaper - the
 // one the Store's game page shows - filling the screen, waiting a moment
 // for it if it isn't loaded. The name, as RenderStatusFrame draws it, for a

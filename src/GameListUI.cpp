@@ -13106,6 +13106,135 @@ static bool DrawHomeWallpaperPicked()
     return true;
 }
 
+// ---------------------------------------------------------------------------
+// Who's playing today? - see GameListUI.h
+// ---------------------------------------------------------------------------
+//
+// Circles in a row across the middle, centred while they fit and slid along
+// to keep the focused one in view when they don't. The focused one grows and
+// takes the theme's accent ring; the sizes ease from frame to frame, so
+// moving along reads as one circle handing over to the next.
+
+#define WHO_CIRCLE      150.0f // a circle's width at rest, before S()
+#define WHO_GROW        1.3f   // the focused one's
+#define WHO_SLOT        236.0f // from one circle's centre to the next
+#define WHO_GLYPH_PLUS  0xE3D4 // Phosphor: plus
+#define WHO_GLYPH_SKIP  0xE4CE // user-minus
+#define WHO_GLYPH_USER  0xE4C2 // user: a profile with no picture
+
+static D3DTexture *g_whoPictures[WHO_PICTURES_MAX];
+
+void UiSetWhoPicture(int index, const unsigned long *pixels, unsigned long width, unsigned long height)
+{
+    if (index < 0)
+    {
+        for (int i = 0; i < WHO_PICTURES_MAX; ++i)
+            UiSetWhoPicture(i, NULL, 0, 0);
+        return;
+    }
+    if (index >= WHO_PICTURES_MAX)
+        return;
+    if (g_whoPictures[index] != NULL)
+    {
+        g_whoPictures[index]->Release();
+        g_whoPictures[index] = NULL;
+    }
+    if (g_Initialized && pixels != NULL && width > 0 && height > 0)
+        g_whoPictures[index] = CreateTextureFromArgb(pixels, width, height);
+}
+
+void RenderWhosPlayingFrame(const WhosPlayingView &view, const UiHint *hints, int hintCount)
+{
+    if (!g_Initialized)
+        return;
+    DarkThemeScope darkScope; // over the wallpaper: white text on any theme
+
+    const int items = view.count + 2;
+    static float grow[WHO_PICTURES_MAX + 2];
+    static float rowX = -1.0f;
+    static bool started = false;
+    const float slot = S(WHO_SLOT);
+    const float rowW = slot * items;
+    const float edge = S(60.0f);
+    float wantX = (g_M.screenW - rowW) * 0.5f;
+    if (rowW > g_M.screenW - edge * 2.0f)
+    {
+        // Too many to fit: the focused one in the middle, the row's ends
+        // kept at the screen's edges.
+        wantX = g_M.screenW * 0.5f - (view.focus + 0.5f) * slot;
+        if (wantX > edge)
+            wantX = edge;
+        if (wantX < g_M.screenW - edge - rowW)
+            wantX = g_M.screenW - edge - rowW;
+    }
+    const float ease = EaseStep(0.22f);
+    if (!started)
+    {
+        rowX = wantX;
+        for (int i = 0; i < WHO_PICTURES_MAX + 2; ++i)
+            grow[i] = 0.0f;
+        started = true;
+    }
+    rowX += (wantX - rowX) * ease;
+
+    ButtonHint footer[MAX_FOOTER_HINTS];
+    LayoutFooter(hints, hintCount, footer); // floated over the page by EndFrame
+
+    PumpWallpaperArt(); // the saved Home wallpaper, asked for by main.cpp
+    BeginFrame();
+
+    // Your Home wallpaper, else the theme's background, a little darker so
+    // the circles and names read over any picture.
+    if (!DrawHomeWallpaperPicked())
+        DrawAmbientBackground();
+    DrawGradientRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, 0x40000000, 0x8C000000, true);
+
+    const float centreY = g_M.screenH * 0.5f;
+    float cx[WHO_PICTURES_MAX + 2], d[WHO_PICTURES_MAX + 2];
+    for (int i = 0; i < items && i < WHO_PICTURES_MAX + 2; ++i)
+    {
+        const bool focused = !view.waiting && i == view.focus;
+        grow[i] += ((focused ? 1.0f : 0.0f) - grow[i]) * ease;
+        cx[i] = rowX + (i + 0.5f) * slot;
+        d[i] = S(WHO_CIRCLE) * (1.0f + (WHO_GROW - 1.0f) * grow[i]);
+        if (cx[i] + d[i] < 0.0f || cx[i] - d[i] > g_M.screenW)
+            continue;
+        const float x = cx[i] - d[i] * 0.5f, y = centreY - d[i] * 0.5f;
+        D3DTexture *picture = i < view.count && i < WHO_PICTURES_MAX ? g_whoPictures[i] : NULL;
+        if (picture != NULL)
+            TextureRound(picture, x, y, d[i], d[i], d[i] * 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF, 0xFFFFFFFF);
+        else
+            FillRound(x, y, d[i], d[i], d[i] * 0.5f, WithAlpha(0xFFFFFFFF, 0.16f + 0.10f * grow[i]));
+        if (grow[i] > 0.01f)
+            DrawRing(cx[i], centreY, d[i] * 0.5f + S(9.0f), S(5.0f), 1.0f, WithAlpha(g_theme.accent, grow[i]), 0);
+    }
+
+    g_UiFont.Begin();
+
+    TextMid(g_M.screenW * 0.5f, g_M.screenH * 0.2f, 2.0f, 0xFFFFFFFF, Tr(STR_WHOS_PLAYING), ATGFONT_CENTER_X);
+    for (int i = 0; i < items && i < WHO_PICTURES_MAX + 2; ++i)
+    {
+        if (cx[i] + d[i] < 0.0f || cx[i] - d[i] > g_M.screenW)
+            continue;
+        const bool isProfile = i < view.count;
+        if (!isProfile)
+            g_UiFont.DrawIcon(i == view.count ? WHO_GLYPH_PLUS : WHO_GLYPH_SKIP, cx[i], centreY, d[i] * 0.34f,
+                              0xFFFFFFFF);
+        else if (i >= WHO_PICTURES_MAX || g_whoPictures[i] == NULL)
+            g_UiFont.DrawIcon(WHO_GLYPH_USER, cx[i], centreY, d[i] * 0.42f, 0xE6FFFFFF);
+        const char *label = isProfile ? view.gamertags[i] : Tr(i == view.count ? STR_WHO_ADD_NEW : STR_WHO_SKIP);
+        const D3DCOLOR ink = WithAlpha(0xFFFFFFFF, 0.72f + 0.28f * grow[i]);
+        TextMid(cx[i], centreY + d[i] * 0.5f + S(34.0f), 0.95f + 0.15f * grow[i], ink, label, ATGFONT_CENTER_X,
+                slot - S(12.0f), grow[i] > 0.5f);
+    }
+
+    g_UiFont.SetBold(false);
+    g_UiFont.SetScaleFactors(1.0f, 1.0f);
+    g_UiFont.End();
+
+    EndFrame();
+}
+
 struct WallpaperGridLayout
 {
     float filtersY, filtersH, top, bottom, tileW, tileH, gap;
