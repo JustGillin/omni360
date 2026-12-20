@@ -16482,6 +16482,61 @@ static void ToggleClockSync()
 
 // A in Settings: Off, Ask who's playing, or one of the profiles on the
 // console's drives. Ask needs no profile yet - the sign-in screen can make one.
+#define GAMER_PICTURE_SIZE 64
+
+// Each profile's gamer picture as Home last showed it, for Who's playing
+// today?: the picture in a profile file's header is only refreshed now and
+// then, so it can be one the profile had before. Raw 64x64 ARGB, by the
+// profile's offline XUID, in Omni360's own folder.
+static void GamerPictureCachePath(unsigned long long xuid, char *out, size_t outSize)
+{
+    char folder[MAX_PATH];
+    OwnDataPath("Gamerpics", folder, sizeof(folder), false);
+    _snprintf(out, outSize, "%s\\%016llX.argb", folder, xuid);
+    out[outSize - 1] = '\0';
+}
+
+static bool LoadGamerPictureCache(unsigned long long xuid, unsigned long *pixels)
+{
+    char path[MAX_PATH];
+    GamerPictureCachePath(xuid, path, sizeof(path));
+    HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (file == INVALID_HANDLE_VALUE)
+        return false;
+    const DWORD want = GAMER_PICTURE_SIZE * GAMER_PICTURE_SIZE * sizeof(unsigned long);
+    DWORD read = 0;
+    const BOOL ok = ReadFile(file, pixels, want, &read, NULL);
+    CloseHandle(file);
+    return ok && read == want;
+}
+
+// The signed-in profile's picture, kept for next time. Its offline XUID by
+// its gamertag, which is how the profile list knows it.
+static void SaveGamerPictureCache(DWORD user, const unsigned long *pixels)
+{
+    char name[XUSER_NAME_SIZE];
+    if (XUserGetName(user, name, sizeof(name)) != ERROR_SUCCESS)
+        return;
+    static ProfileEntry profiles[WHO_PICTURES_MAX];
+    const int count = ListProfiles(profiles, WHO_PICTURES_MAX);
+    for (int i = 0; i < count; ++i)
+    {
+        if (strcmp(profiles[i].gamertag, name) != 0)
+            continue;
+        char folder[MAX_PATH], path[MAX_PATH];
+        OwnDataPath("Gamerpics", folder, sizeof(folder), false);
+        CreateDirectoryA(folder, NULL);
+        GamerPictureCachePath(profiles[i].xuid, path, sizeof(path));
+        HANDLE file = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+        if (file == INVALID_HANDLE_VALUE)
+            return;
+        DWORD written = 0;
+        WriteFile(file, pixels, GAMER_PICTURE_SIZE * GAMER_PICTURE_SIZE * sizeof(unsigned long), &written, NULL);
+        CloseHandle(file);
+        return;
+    }
+}
+
 // Who's playing today? (Sign in at start: Ask who's playing): the profiles as
 // a row of circles with their pictures, then Add new and Skip sign in, as an
 // Xbox Series asks. A profile is signed in with nothing more to press. Add
@@ -16496,6 +16551,14 @@ static void LoadWhoProfiles(ProfileEntry *profiles, int &count, const char **gam
     for (int i = 0; i < count; ++i)
     {
         gamertags[i] = profiles[i].gamertag;
+        // As Home last showed it, else the one in the profile file's header,
+        // which can be older.
+        static unsigned long kept[GAMER_PICTURE_SIZE * GAMER_PICTURE_SIZE];
+        if (LoadGamerPictureCache(profiles[i].xuid, kept))
+        {
+            UiSetWhoPicture(i, kept, GAMER_PICTURE_SIZE, GAMER_PICTURE_SIZE);
+            continue;
+        }
         unsigned long *pixels = NULL, w = 0, h = 0;
         if (ReadProfilePicture(profiles[i].xuid, &pixels, &w, &h))
         {
@@ -24141,8 +24204,8 @@ static void FormatKernelVersion(char *out, size_t outSize)
 // Home's picture beside the gamertag, read again only when a different
 // profile is signed in - it's a read from the profile, not something to do
 // every second. The large picture: 64x64, in the linear ARGB layout the
-// XDK writes it in, which is the pixel order SetGamerPicture takes.
-#define GAMER_PICTURE_SIZE 64
+// XDK writes it in, which is the pixel order SetGamerPicture takes
+// (GAMER_PICTURE_SIZE, defined with Who's playing today?, which keeps a copy).
 
 // The gamerscore under the gamertag, read with the picture: it only changes
 // inside a game, and Omni360 starts again after every one.
@@ -24219,7 +24282,10 @@ static void UpdateGamerPicture(bool signedIn, DWORD user)
     const DWORD result = XUserReadGamerPicture(user, FALSE, (PBYTE)pixels, GAMER_PICTURE_SIZE * sizeof(unsigned long),
                                                GAMER_PICTURE_SIZE, NULL);
     if (result == ERROR_SUCCESS)
+    {
         SetGamerPicture(pixels, GAMER_PICTURE_SIZE, GAMER_PICTURE_SIZE);
+        SaveGamerPictureCache(user, pixels);
+    }
     else
     {
         dprintf("[profile] couldn't read the gamer picture: %08lX\n", (unsigned long)result);
