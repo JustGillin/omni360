@@ -10,10 +10,14 @@ choose **Save as a theme** when you leave. That writes the folder for you,
 with a preview picture taken from Home; add more wallpapers, fonts or sounds
 to it afterwards. In Edit Home's panels, a row with a small **A** beside
 its value opens more when you press **A**: a colour picker, the icon picker,
-a list to pick from, or the keyboard. The **Screen** panel (**Y**) is in
-sections - Widgets, Tiles, Background, Effects, Style, Colours, Focus and
-Edges - that fold away: **A** on a section's name shows or hides its rows
-(**Right** shows, **Left** hides). Widgets starts open, the rest folded.
+a list to pick from, or the keyboard. Every panel is in sections that fold
+away: **A** on a section's name shows or hides its rows (**Right** shows,
+**Left** hides), and only the first starts open. The **Screen** panel (**Y**)
+has Widgets, Tiles, Background, Effects, Style, Colours, Focus and Edges; a
+carousel's starts with Games shown; a tile's has Tile, Look and Pages; a
+widget's has Options, Size, Colours and Pages (the Pages widget adds Buttons
+shown and Icons). Reset and the buttons that add or remove a widget stay
+below the sections.
 
 To share it, open the theme on the Themes page and press **Y Share**: scan
 the QR code with your phone (or open the address on a PC) to get its zip,

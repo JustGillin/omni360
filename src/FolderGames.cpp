@@ -71,6 +71,90 @@ static const char *LastPart(const char *path)
     return strchr(part, ':') != NULL ? "" : part;
 }
 
+// A game's executable when it isn't default.xex (issue #124): ports are often
+// SM64.xex or the like. Fed each file in dir, it keeps the first .xex and
+// the one named after the folder; a lone .xex, or one named after its folder
+// among several, is the game's.
+struct OtherXex
+{
+    const char *folderName;
+    int count;
+    char lone[MAX_PATH];
+    char named[MAX_PATH];
+};
+
+static void OtherXexStart(OtherXex &x, const char *dir)
+{
+    const char *slash = strrchr(dir, '\\');
+    x.folderName = slash != NULL ? slash + 1 : dir;
+    x.count = 0;
+    x.lone[0] = x.named[0] = '\0';
+}
+
+static void OtherXexNote(OtherXex &x, const char *file)
+{
+    const size_t len = strlen(file);
+    if (len <= 4 || _stricmp(file + len - 4, ".xex") != 0)
+        return;
+    if (x.count++ == 0)
+    {
+        _snprintf(x.lone, sizeof(x.lone), "%s", file);
+        x.lone[sizeof(x.lone) - 1] = '\0';
+    }
+    const size_t folderLen = strlen(x.folderName);
+    if (folderLen == len - 4 && _strnicmp(file, x.folderName, folderLen) == 0)
+    {
+        _snprintf(x.named, sizeof(x.named), "%s", file);
+        x.named[sizeof(x.named) - 1] = '\0';
+    }
+}
+
+// Its file name, or NULL. A lone one only when lone is allowed - not in a
+// library folder's own top, where a stray .xex would stand for the lot.
+static const char *OtherXexPick(const OtherXex &x, bool lone)
+{
+    if (x.named[0] != '\0')
+        return x.named;
+    return lone && x.count == 1 ? x.lone : NULL;
+}
+
+bool FolderGameExecutable(const char *dir, char *out, size_t outSize)
+{
+    static const char *const defaults[] = { "default.xex", "default.xbe" };
+    for (int i = 0; i < 2; ++i)
+    {
+        _snprintf(out, outSize, "%s\\%s", dir, defaults[i]);
+        out[outSize - 1] = '\0';
+        if (IsFile(out))
+            return true;
+    }
+    OtherXex x;
+    OtherXexStart(x, dir);
+    char pattern[600];
+    _snprintf(pattern, sizeof(pattern), "%s\\*.xex", dir);
+    pattern[sizeof(pattern) - 1] = '\0';
+    WIN32_FIND_DATAA found;
+    HANDLE h = FindFirstFileA(pattern, &found);
+    if (h != INVALID_HANDLE_VALUE)
+    {
+        do
+        {
+            if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+                OtherXexNote(x, found.cFileName);
+        } while (FindNextFileA(h, &found));
+        FindClose(h);
+    }
+    const char *file = OtherXexPick(x, true);
+    if (file == NULL)
+    {
+        out[0] = '\0';
+        return false;
+    }
+    _snprintf(out, outSize, "%s\\%s", dir, file);
+    out[outSize - 1] = '\0';
+    return true;
+}
+
 // Not looked in: a Content folder's title folders, a Games on Demand
 // package's .data folder, and the system's $SystemUpdate and the like.
 static bool SkippedFolder(const char *name)
@@ -258,10 +342,13 @@ static void Visit(FolderScan &scan, const char *dir, int depth)
     int files = 0, folders = 0;
     char firstFile[64] = "";
     bool titleFolders = false;
+    OtherXex here; // about 500 bytes a level, six levels at most
+    OtherXexStart(here, dir);
     do
     {
         if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
         {
+            OtherXexNote(here, found.cFileName);
             if (files++ == 0)
             {
                 _snprintf(firstFile, sizeof(firstFile), "%s", found.cFileName);
@@ -320,6 +407,22 @@ static void Visit(FolderScan &scan, const char *dir, int depth)
         scan.count += packages;
         scan.packageFolders++;
         scan.packageGames += packages;
+    }
+
+    // No default.xex, but a .xex of its own name - or the only one there -
+    // and nothing found under it: a port, SM64.xex beside its files (#124).
+    if (scan.count == countBefore && scan.count < scan.max)
+    {
+        const char *file = OtherXexPick(here, depth > 0);
+        if (file != NULL)
+        {
+            char exe[600];
+            _snprintf(exe, sizeof(exe), "%s\\%s", dir, file);
+            exe[sizeof(exe) - 1] = '\0';
+            AddGame(scan, dir, exe);
+            if (scan.count > countBefore)
+                return;
+        }
     }
 
     // Nothing here, and nothing said about anything below it: worth a line.

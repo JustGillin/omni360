@@ -74,6 +74,7 @@ Omni360 is a dashboard, a store and a library in one app on the console. Launch 
 - **Background downloads.** Everything downloads and installs while you keep browsing, with a popup when one that waited its turn starts, and when each job finishes or fails. Nothing downloads without you choosing it.
 - **Trainers**: cheats for playing offline. Get one from the community pack on a game's page, or use your own Aurora trainer from a USB drive.
 - **USB drives.** A popup when one is plugged in, with its free space, or taken out. exFAT and NTFS drives, which the console can't use on its own, can be read too: copy files off one in **Files**, install a game straight from an ISO on it, or pick a cover, wallpaper or font from it. They're read only, and games can't be played from them.
+- **Game names beside title IDs.** Folders named with a title ID show the game's name beside the ID in Files and the folder pickers, using the library, the Store and the built-in list. Add or fix names in `TitleNames.csv` beside Omni360, or turn them off in **Settings → Personalize → Game names in file lists**.
 - **Eleven languages**, Russian, Turkish, Hungarian and Simplified Chinese included.
 - **Updates itself** from inside the app, installing only releases signed with the project's key.
 - **Faster downloads with the optional [PC/Mac helper](#faster-downloads-with-the-pc-helper-optional).**
@@ -84,7 +85,7 @@ Omni360 is a dashboard, a store and a library in one app on the console. Launch 
 - **DLC and title updates** for any of them.
 - **About 700 Xbox Live Arcade and 3,400 indie games**, compilations included.
 - **Play games right from the disc**, or copy one to the hard drive - the tray ejects when it's done.
-- **Reads and launches** Games on Demand installs and plain `default.xex` folders alike. For a folder game with more than one executable, **Y → Start from file** picks which one its cover starts, such as Watch_Dogs's `game.xex`.
+- **Reads and launches** Games on Demand installs and plain `default.xex` folders alike, and ports whose one `.xex` has its own name. For a folder game with more than one executable, **Y → Start from file** picks which one its cover starts, such as Watch_Dogs's `game.xex`.
 
 ### Original Xbox
 

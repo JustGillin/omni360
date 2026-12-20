@@ -61,7 +61,7 @@ If your games are on more than one drive:
 - **Add folder** adds any other folder on the hard drive or a USB drive, and asks what's in it: games, homebrew, apps or emulators. **A** on a folder you added opens its options (**Scan depth**, **Change folder**, **Remove**), **X** removes it, and left and right change what it holds. Removing a folder only takes it off the list; nothing on the drive is deleted.
 - One folder can be looked in for more than one kind. Its row counts each, like "48 games · 2 apps".
 
-Folders are scanned for Games on Demand, arcade games and installed packages (the `{TitleID}\{ContentType}\...` layout, even when it's kept under folders of its own like `Games\Xbox 360\Halo 3\...`), and for extracted games (a folder with a `default.xex`). An extracted game copied straight into a game's content folder, the way mods like Rock Band 3 Deluxe are installed (`Content\0000000000000000\45410914\00007000\default.xex`), is found too, and is listed beside the original with "(extracted)" after its name. Apps are folders holding `default.xex` or `default.xbe`, just one other `.xex`, or one named after the folder, such as Aurora's `Aurora.xex` in `Aurora`. Add the folder that holds your apps, like `Usb0:\Apps`; an app's own folder works too when its `.xex` is a `default.xex` or named after the folder, so adding `Usb0:\Aurora` lists Aurora.
+Folders are scanned for Games on Demand, arcade games and installed packages (the `{TitleID}\{ContentType}\...` layout, even when it's kept under folders of its own like `Games\Xbox 360\Halo 3\...`), and for extracted games: a folder with a `default.xex`, or without one, a `.xex` named after the folder or the only `.xex` in it, as some ports have (`Usb0:\Ports\Sonic\SonicPort.xex`). An extracted game copied straight into a game's content folder, the way mods like Rock Band 3 Deluxe are installed (`Content\0000000000000000\45410914\00007000\default.xex`), is found too, and is listed beside the original with "(extracted)" after its name. Apps are folders holding `default.xex` or `default.xbe`, just one other `.xex`, or one named after the folder, such as Aurora's `Aurora.xex` in `Aurora`. Add the folder that holds your apps, like `Usb0:\Apps`; an app's own folder works too when its `.xex` is a `default.xex` or named after the folder, so adding `Usb0:\Aurora` lists Aurora.
 
 **Scan depth** is how many folders down from a path things are looked for: 0 means the folder is a game itself, 1 means games are in folders right inside it, and so on up to 6. It's 3 unless you change it, and a row only shows it when it isn't. An **Always looked in** folder that something installs to takes **A** for its scan depth too. When it's looked in for more than one kind, that's the depth for the kind that installs there (homebrew, say), and games in a Content folder they don't install to are still looked for 3 deep.
 
@@ -80,6 +80,15 @@ An **exFAT** or **NTFS** USB drive shows up in **Settings → Storage → Browse
 Covers, wallpapers, fonts, startup videos and trainers can be picked straight from one too. A folder of sounds can't: copy it to the hard drive first.
 
 **Installing from an ISO.** In **Browse files**, press **A** on an `.iso` (or **Y → Install**). It installs as that game's disc would, to the folder new games go to, and the ISO stays where it is. This is the way to install an ISO of 4 GB or more from an exFAT or NTFS drive. Several can wait in the Queue; keep the drive plugged in until they're done.
+
+**Game names in file lists.** In **Browse files** and the folder pickers, a folder named with a title ID shows the game's name beside it, like `41560845 (Blur)`. Names come from your library, the Store's list and the built-in list, and **Settings → Personalize → Game names in file lists** turns them off. To add a game the lists don't have or fix a name, put a `TitleNames.csv` in Omni360's folder (beside `Omni360.xex`), one `TITLEID,Name` a line:
+
+```
+41560845,Blur
+4D5307E6,"Halo 3"
+```
+
+The ID is up to eight hex digits, names are UTF-8 and lines starting with `#` or `;` are skipped. IDs not in any list keep just the code.
 
 <details>
 <summary><b>The settings.txt lines, for editing by hand</b></summary>

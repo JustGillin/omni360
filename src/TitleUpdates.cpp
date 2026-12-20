@@ -8,6 +8,7 @@ DESCRIPTION : A game's installed title updates, and switching between them -
 #include "TitleUpdates.h"
 #include "OutputConsole.h"
 #include "parsing.h" // LogEscapePercent
+#include "FolderGames.h" // FolderGameExecutable
 #include <xtl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -331,9 +332,9 @@ bool DeleteTitleUpdate(const InstalledTitleUpdate &update)
 // title ID. Read straight, big-endian as the console is.
 static bool ReadXexMediaId(const char *folder, unsigned long *mediaId)
 {
-    char path[300];
-    _snprintf(path, sizeof(path), "%s\\default.xex", folder);
-    path[sizeof(path) - 1] = '\0';
+    char path[600];
+    if (!FolderGameExecutable(folder, path, sizeof(path))) // default.xex, or a port's own .xex
+        return false;
     HANDLE h = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (h == INVALID_HANDLE_VALUE)
         return false;
