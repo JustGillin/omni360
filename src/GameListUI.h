@@ -2064,9 +2064,10 @@ void RenderStoreLetterFrame(StoreLetterView &view, const UiHint *hints, int hint
 #define STORE_GAME_BUTTON_VERSIONS 1
 #define STORE_GAME_BUTTON_DLC      2
 #define STORE_GAME_BUTTON_UPDATES  3
-#define STORE_GAME_BUTTON_TRAINER  4
-#define STORE_GAME_BUTTON_MANAGE   5
-#define STORE_GAME_BUTTONS        6
+#define STORE_GAME_BUTTON_TRAINER      4
+#define STORE_GAME_BUTTON_MOVE_DEFAULT 5
+#define STORE_GAME_BUTTON_MANAGE       6
+#define STORE_GAME_BUTTONS             7
 #define STORE_GAME_SHOTS          4 // StoreArt.h's STORE_MAX_SCREENSHOTS
 #define STORE_GAME_FOCUS_BUTTONS  0
 #define STORE_GAME_FOCUS_SHOTS    STORE_GAME_BUTTONS

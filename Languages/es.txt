@@ -1882,6 +1882,13 @@ STORAGE_REMOVE_PARTS_MANY = Esto quita {1} elementos y libera {3}.
 STORAGE_REMOVED_PARTS_MANY = Se quitaron {1} elementos
 STORAGE_MANAGE_GAME = Administrar juego
 STORAGE_MANAGE_SHORT = Administrar
+MOVE_TO_DEFAULT = Mover a predeterminada
+MOVE_TO_DEFAULT_ALREADY_NOTE = Ya está ahí
+MOVE_TO_DEFAULT_ALREADY_HEADING = Ya está en su carpeta predeterminada
+MOVE_TO_DEFAULT_DRIVE_MISSING = La unidad predeterminada no está conectada
+MOVE_TO_DEFAULT_DRIVE_MISSING_DETAIL = Conecta {1} o elige otra carpeta en Dónde van las cosas nuevas.
+MOVE_TO_DEFAULT_IN_QUEUE = {1} ya se está moviendo
+MOVE_TO_DEFAULT_COULDNT_CREATE = No se pudo crear la carpeta de destino
 
 # ---- First setup (main.cpp RunFirstSetup, GameListUI.cpp RenderSetupFrame)
 SETUP_STEP_USE = Uso

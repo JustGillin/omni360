@@ -49,6 +49,7 @@ struct FileJob
     char md5[48];
     unsigned long titleId;
     char label[128];
+    bool cleanParents; // remove empty Content\<TitleID>\<Type> folders after moving a package
 };
 
 static CRITICAL_SECTION g_lock;
@@ -557,9 +558,58 @@ static void RunDelete(FileJob &job)
         Finish(job, QUEUE_OUTCOME_INSTALLED, STR_FILES_DELETED, NULL);
 }
 
+// Creates dir and every missing folder above it on the same drive.
+static bool EnsureDirectoryTree(const char *dir)
+{
+    if (IsFolder(dir))
+        return true;
+    char build[FILE_PATH_SIZE];
+    if (strlen(dir) >= sizeof(build))
+        return false;
+    strcpy(build, dir);
+    size_t len = strlen(build);
+    while (len > 0 && build[len - 1] == '\\')
+        build[--len] = '\0';
+    char *colon = strchr(build, ':');
+    if (colon == NULL || colon[1] != '\\')
+        return false;
+    for (char *p = colon + 2; *p != '\0'; ++p)
+    {
+        if (*p == '\\')
+        {
+            *p = '\0';
+            if (!IsFolder(build))
+                CreateDirectoryA(build, NULL);
+            *p = '\\';
+        }
+    }
+    if (!IsFolder(build))
+        CreateDirectoryA(build, NULL);
+    return IsFolder(build);
+}
+
+// Removes the <ContentType> and <TitleID> folders left behind on the source
+// drive after moving a Content package, only if each is now empty (leaving
+// saves, DLC, updates or other discs untouched).
+static void RemoveEmptyContentParents(const char *sourceFile)
+{
+    char dir[FILE_PATH_SIZE];
+    _snprintf(dir, sizeof(dir), "%s", sourceFile);
+    dir[sizeof(dir) - 1] = '\0';
+    for (int up = 0; up < 2; ++up)
+    {
+        char *slash = strrchr(dir, '\\');
+        if (slash == NULL)
+            break;
+        *slash = '\0';
+        RemoveDirectoryA(dir); // only succeeds when empty
+    }
+}
+
 static void RunCopyOrMove(FileJob &job)
 {
-    const bool move = (job.kind == FILE_JOB_MOVE);
+    const bool gameMove = (job.kind == FILE_JOB_MOVE_GAME);
+    const bool move = (job.kind == FILE_JOB_MOVE || gameMove);
     const StringId failed = move ? STR_FILES_COULDNT_MOVE : STR_FILES_COULDNT_COPY;
     char dest[FILE_PATH_SIZE], name[FATX_NAME_MAX + 1];
     FatxName(job.destFolder, job.name, IsUsbVolumePath(job.source), name);
@@ -571,7 +621,39 @@ static void RunCopyOrMove(FileJob &job)
     LogPath(move ? "moving" : "copying", job.source);
     LogPath("  to", dest);
 
-    if (Exists(dest))
+    if (gameMove)
+    {
+        if (!Exists(job.source))
+        {
+            Finish(job, QUEUE_OUTCOME_FAILED, failed, NULL);
+            return;
+        }
+        if (!EnsureDirectoryTree(job.destFolder))
+        {
+            Finish(job, QUEUE_OUTCOME_FAILED, failed, Tr(STR_MOVE_TO_DEFAULT_COULDNT_CREATE));
+            return;
+        }
+    }
+
+    // A Games on Demand / SVOD package keeps its chunks in a "<file>.data"
+    // folder beside the header file; move both together as one unit.
+    char dataSource[FILE_PATH_SIZE] = "";
+    char dataDest[FILE_PATH_SIZE] = "";
+    bool hasData = false;
+    if (gameMove && !IsFolder(job.source))
+    {
+        if (strlen(job.source) + 5 >= sizeof(dataSource) || strlen(dest) + 5 >= sizeof(dataDest))
+        {
+            Finish(job, QUEUE_OUTCOME_FAILED, failed, Tr(STR_FILES_PATH_TOO_LONG));
+            return;
+        }
+        _snprintf(dataSource, sizeof(dataSource), "%s.data", job.source);
+        _snprintf(dataDest, sizeof(dataDest), "%s.data", dest);
+        dataSource[sizeof(dataSource) - 1] = dataDest[sizeof(dataDest) - 1] = '\0';
+        hasData = IsFolder(dataSource);
+    }
+
+    if (Exists(dest) || (hasData && Exists(dataDest)))
     {
         Finish(job, QUEUE_OUTCOME_FAILED, failed, Tr(STR_FILES_ALREADY_THERE));
         return;
@@ -588,10 +670,21 @@ static void RunCopyOrMove(FileJob &job)
     if (move && SameDrive(job.source, dest))
     {
         SetPhase(job, STR_FILES_MOVING, 0);
-        if (MoveFileA(job.source, dest))
-            Finish(job, QUEUE_OUTCOME_INSTALLED, STR_FILES_MOVED, NULL);
-        else
+        if (!MoveFileA(job.source, dest))
+        {
             Finish(job, QUEUE_OUTCOME_FAILED, failed, NULL);
+            return;
+        }
+        if (hasData && !MoveFileA(dataSource, dataDest))
+        {
+            // Keep source intact if moving the .data folder failed.
+            MoveFileA(dest, job.source);
+            Finish(job, QUEUE_OUTCOME_FAILED, failed, NULL);
+            return;
+        }
+        if (job.cleanParents)
+            RemoveEmptyContentParents(job.source);
+        Finish(job, QUEUE_OUTCOME_INSTALLED, STR_FILES_MOVED, NULL);
         return;
     }
 
@@ -599,6 +692,8 @@ static void RunCopyOrMove(FileJob &job)
     SetPhase(job, STR_FILES_COUNTING, 0);
     char tooBig[FILE_PATH_SIZE] = "";
     Measure(job.source, &bytes, &items, tooBig);
+    if (hasData && tooBig[0] == '\0')
+        Measure(dataSource, &bytes, &items, tooBig);
     if (tooBig[0] != '\0')
     {
         char detail[FILE_PATH_SIZE + 128];
@@ -630,13 +725,17 @@ static void RunCopyOrMove(FileJob &job)
         SpinDiscForCopy();
     unsigned long long done = 0;
     char failedName[FILE_PATH_SIZE] = "";
-    const StepResult result = CopyTree(job, job.source, dest, &done, failedName);
+    StepResult result = CopyTree(job, job.source, dest, &done, failedName);
+    if (result == STEP_OK && hasData)
+        result = CopyTree(job, dataSource, dataDest, &done, failedName);
     if (fromDisc)
         QuietDiscAfterCopy();
     if (result != STEP_OK)
     {
         // Whatever got there is removed: half a game is worse than none.
         RemoveTree(&job, dest, NULL);
+        if (hasData)
+            RemoveTree(&job, dataDest, NULL);
         char detail[160];
         if (result == STEP_CANCELLED)
         {
@@ -654,7 +753,12 @@ static void RunCopyOrMove(FileJob &job)
     {
         SetPhase(job, STR_FILES_REMOVING_ORIGINAL, items);
         unsigned long long removed = 0;
-        if (!RemoveTree(&job, job.source, &removed))
+        bool removedAll = RemoveTree(&job, job.source, &removed);
+        if (hasData)
+            removedAll = RemoveTree(&job, dataSource, &removed) && removedAll;
+        if (removedAll && job.cleanParents)
+            RemoveEmptyContentParents(job.source);
+        if (!removedAll)
         {
             Finish(job, QUEUE_OUTCOME_PARTIAL, STR_FILES_MOVED, Tr(STR_FILES_ORIGINAL_NOT_ALL_REMOVED));
             return;
@@ -935,6 +1039,56 @@ bool EnqueueFileJob(FileJobKind kind, const char *source, const char *destFolder
     return true;
 }
 
+int EnqueueGameMoveJob(const char *source, const char *destFolder, bool cleanContentParents,
+                       unsigned long titleId, const char *label)
+{
+    if (g_thread == NULL || source == NULL || destFolder == NULL || strlen(source) >= FILE_PATH_SIZE ||
+        strlen(destFolder) >= FILE_PATH_SIZE)
+        return 0;
+    Lock();
+    const int slot = FreeSlot();
+    if (slot < 0)
+    {
+        Unlock();
+        return 0;
+    }
+    FileJob &job = g_jobs[slot];
+    memset(&job, 0, sizeof(job));
+    job.used = true;
+    job.id = g_nextId++;
+    if (g_nextId >= 1000000)
+        g_nextId = FILE_JOB_ID_BASE;
+    job.kind = FILE_JOB_MOVE_GAME;
+    job.state = QUEUE_WAITING;
+    strcpy(job.source, source);
+    strcpy(job.destFolder, destFolder);
+    _snprintf(job.name, sizeof(job.name), "%s", LastPart(source));
+    _snprintf(job.label, sizeof(job.label), "%s", (label != NULL && label[0] != '\0') ? label : job.name);
+    job.name[sizeof(job.name) - 1] = job.label[sizeof(job.label) - 1] = '\0';
+    job.titleId = titleId;
+    job.cleanParents = cleanContentParents;
+    const int id = job.id;
+    Unlock();
+    SetEvent(g_wake);
+    return id;
+}
+
+bool HasPendingFileJobFor(const char *source)
+{
+    if (!g_lockReady || source == NULL || source[0] == '\0')
+        return false;
+    bool found = false;
+    Lock();
+    for (int i = 0; i < MAX_FILE_JOBS && !found; ++i)
+    {
+        if (g_jobs[i].used && (g_jobs[i].state == QUEUE_WAITING || g_jobs[i].state == QUEUE_ACTIVE) &&
+            _stricmp(g_jobs[i].source, source) == 0)
+            found = true;
+    }
+    Unlock();
+    return found;
+}
+
 int EnqueueTitleUpdateDownload(const char *url, const char *destFolder, const char *fileName, const char *md5,
                                unsigned long long size, unsigned long titleId, const char *label)
 {
@@ -986,14 +1140,16 @@ static void Snapshot(const FileJob &job, QueueJobSnapshot &out)
     out.kind = QUEUE_JOB_FILE;
     out.state = job.state;
     out.outcome = job.outcome;
-    _snprintf(out.gameName, sizeof(out.gameName), "%s", job.kind == FILE_JOB_TITLE_UPDATE ? job.label : job.name);
-    out.titleId = job.titleId; // a title update's game, for its cover on the Queue
+    const bool useLabel = (job.kind == FILE_JOB_TITLE_UPDATE || job.kind == FILE_JOB_MOVE_GAME);
+    _snprintf(out.gameName, sizeof(out.gameName), "%s", useLabel ? job.label : job.name);
+    out.titleId = job.titleId; // a title update's or game move's game, for its cover on the Queue
     if (job.kind == FILE_JOB_TITLE_UPDATE)
         TrFormat(out.title, sizeof(out.title), STR_FILES_DOWNLOAD_INTO, job.destFolder);
     else if (job.kind == FILE_JOB_DELETE)
         TrFormat(out.title, sizeof(out.title), STR_FILES_DELETE_FROM, job.source);
     else
-        TrFormat(out.title, sizeof(out.title), job.kind == FILE_JOB_MOVE ? STR_FILES_MOVE_TO : STR_FILES_COPY_TO,
+        TrFormat(out.title, sizeof(out.title),
+                 (job.kind == FILE_JOB_MOVE || job.kind == FILE_JOB_MOVE_GAME) ? STR_FILES_MOVE_TO : STR_FILES_COPY_TO,
                  job.destFolder);
     out.gameName[sizeof(out.gameName) - 1] = out.title[sizeof(out.title) - 1] = '\0';
     _snprintf(out.phase, sizeof(out.phase), "%s", job.phase);
@@ -1069,8 +1225,10 @@ void RemoveFileJob(int id)
     Unlock();
 }
 
-bool TakeFinishedFileJob(QueueJobSnapshot *out)
+bool TakeFinishedFileJob(QueueJobSnapshot *out, bool *movedGame)
 {
+    if (movedGame != NULL)
+        *movedGame = false;
     if (!g_lockReady)
         return false;
     bool found = false;
@@ -1080,6 +1238,8 @@ bool TakeFinishedFileJob(QueueJobSnapshot *out)
         if (g_jobs[i].used && g_jobs[i].state == QUEUE_FINISHED && !g_jobs[i].handedOver)
         {
             g_jobs[i].handedOver = true;
+            if (movedGame != NULL)
+                *movedGame = (g_jobs[i].kind == FILE_JOB_MOVE_GAME);
             Snapshot(g_jobs[i], *out);
             found = true;
         }

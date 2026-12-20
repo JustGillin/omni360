@@ -1882,6 +1882,13 @@ STORAGE_REMOVE_PARTS_MANY = Eltávolít {1} elemet, és {3} helyet szabadít fel
 STORAGE_REMOVED_PARTS_MANY = {1} elem eltávolítva
 STORAGE_MANAGE_GAME = Játék kezelése
 STORAGE_MANAGE_SHORT = Kezelés
+MOVE_TO_DEFAULT = Áthelyezés az alapértelmezettbe
+MOVE_TO_DEFAULT_ALREADY_NOTE = Már ott van
+MOVE_TO_DEFAULT_ALREADY_HEADING = Már az alapértelmezett mappában van
+MOVE_TO_DEFAULT_DRIVE_MISSING = Az alapértelmezett meghajtó nincs csatlakoztatva
+MOVE_TO_DEFAULT_DRIVE_MISSING_DETAIL = Csatlakoztasd a(z) {1} meghajtót, vagy válassz másik mappát az Új dolgok helye alatt.
+MOVE_TO_DEFAULT_IN_QUEUE = {1} már áthelyezés alatt áll
+MOVE_TO_DEFAULT_COULDNT_CREATE = Nem sikerült létrehozni a célmappát
 
 # ---- First setup (main.cpp RunFirstSetup, GameListUI.cpp RenderSetupFrame)
 SETUP_STEP_USE = Használat
