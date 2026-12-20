@@ -79,6 +79,7 @@ end-to-end on real hardware against a real 27-game library.
 #include "DiscSource.h"
 #include "ReadAhead.h"
 #include "TitleNames.h"
+#include "TitleOverrides.h"
 #include "XboxCompat.h"  // the Original Xbox emulator, checked before one starts
 #define HOMEBREW_CATALOG_DATA
 #include "HomebrewCatalog.h"
@@ -138,6 +139,7 @@ extern "C" LONG XexGetProcedureAddress(HANDLE module, DWORD ordinal, PVOID *outA
 #define STARTUP_VIDEO_KEY "startup-video: " // Video's file: a name in game:\Videos, or "Theme/name"
 #define VIDEOS_DIR "game:\\Videos"
 #define GAME_PAGE_SIDEBAR_KEY "game-page-sidebar: " // "off": game pages from Games take the whole screen (#76)
+#define FILE_TITLE_NAMES_KEY "file-title-names: " // "off": no game names beside Title ID folders in Files
 #define HOME_B_KEY "home-b-opens: "        // exit (default), system (B and Back swap) or off: what B does on Home (#59)
 #define FTP_KEY "ftp: "                     // "yes" runs the FTP server while Omni360 is open
 #define FTP_USER_KEY "ftp-user: "           // its username; xboxftp, as Aurora's, unless set
@@ -156,7 +158,7 @@ static bool StartsAtPowerOn();
 
 #define GUIDE_HOME_KEY "guide-home: "     // "yes": the Guide's Xbox Home becomes Omni360 Home (GuidePlugin/) // "off": start with the library kept from last time, read again only on Scan now
 #define PLAY_TIME_KEY "play-time: "       // "off": don't count time played (the Guide plugin does); on unless turned off
-#define PLAY_TIME_FILE "Hdd1:\\Omni360\\PlayTime.txt" // the Guide plugin's count: GuidePlugin/main.cpp
+#define PLAY_TIME_FILE_NAME "PlayTime.txt" // the Guide plugin's count: GuidePlugin/main.cpp, beside its files
 #define GUIDE_TEMPS_KEY "guide-temps: "   // "off": hide console temperatures on the Guide's Home tab; on unless turned off
 #define TRAINER_MENU_KEY "trainer-menu: " // "back+start", "lb+rb", "back+lb", "back+rb" or "off": (GuidePlugin/) // the in-game trainer menu shortcut
 #define HOMEBREW_MIRROR_KEY "homebrew-mirror: " // for testing: homebrew from "http://PC:8000", a folder of the repo's .7z files
@@ -3728,6 +3730,16 @@ struct PlayTimeEntry
     unsigned long lastHigh, lastLow; // its last start, a FILETIME; both 0 when it doesn't say
 };
 
+// The Guide plugin's PlayTime.txt, in Omni360's own folder on the drive it
+// runs from.
+static const char *PlayTimeFile()
+{
+    static char path[600] = "";
+    if (path[0] == '\0')
+        OwnDataPath(PLAY_TIME_FILE_NAME, path, sizeof(path), false);
+    return path;
+}
+
 // A game's line in the Guide plugin's PlayTime.txt - its seconds played and
 // when it was last started - or NULL. Read again when the file changes,
 // looked at every few seconds.
@@ -3744,14 +3756,15 @@ static const struct PlayTimeEntry *PlayTimeEntryOf(unsigned long titleId)
         ever = true;
         checked = now;
         WIN32_FILE_ATTRIBUTE_DATA info;
-        if (!GetFileAttributesExA(PLAY_TIME_FILE, GetFileExInfoStandard, &info))
+        const char *path = PlayTimeFile();
+        if (!GetFileAttributesExA(path, GetFileExInfoStandard, &info))
             count = 0;
         else if (CompareFileTime(&info.ftLastWriteTime, &written) != 0)
         {
             written = info.ftLastWriteTime;
             count = 0;
             FILE *f = NULL;
-            if (fopen_s(&f, PLAY_TIME_FILE, "rb") == 0 && f != NULL)
+            if (fopen_s(&f, path, "rb") == 0 && f != NULL)
             {
                 char line[128];
                 while (fgets(line, sizeof(line), f) != NULL && count < 1024)
@@ -3943,6 +3956,21 @@ static bool GamePageSidebarOn()
         g_gamePageSidebar = _stricmp(value, "off") != 0 ? 1 : 0;
     }
     return g_gamePageSidebar != 0;
+}
+
+// Whether Title ID folders in Files and the folder lists show the game's
+// name beside the ID. On unless turned off. Read once and kept, like the
+// sidebar above.
+static int g_fileTitleNames = -1; // -1 not read yet
+static bool FileTitleNamesOn()
+{
+    if (g_fileTitleNames < 0)
+    {
+        char value[16];
+        GetSettingsPath(FILE_TITLE_NAMES_KEY, "yes", value, sizeof(value));
+        g_fileTitleNames = _stricmp(value, "off") != 0 ? 1 : 0;
+    }
+    return g_fileTitleNames != 0;
 }
 
 // What B does on Home (issue #59): the Exit menu, as it always has; the
@@ -7419,6 +7447,7 @@ enum SettingsRow
     SETTINGS_ROW_STARTUP_ANIMATION, // the logo, the terminal, a video or nothing while starting: left and right step (issue #55); A on Video picks the video
     SETTINGS_ROW_STARTUP_PLAYS,     // the animation every time, or only at power-on: left and right
     SETTINGS_ROW_GAME_PAGE_SIDEBAR, // Games' sidebar beside a game's page, on or off (issue #76)
+    SETTINGS_ROW_FILE_TITLE_NAMES, // game names beside Title ID folders in Files, on or off
     SETTINGS_ROW_HOME_B,        // what B opens on Home: left and right (issue #59)
     SETTINGS_ROW_CASE_BANNER,  // the banner across 3D cases, on or off
     SETTINGS_ROW_SPEED_TEST,   // where a download's speed goes - SpeedTest.h
@@ -7796,6 +7825,10 @@ enum FolderPickResult
     FOLDER_CANCELLED
 };
 
+// Defined with Files below: "41560845 (Blur)" for a folder named for a
+// title ID, when the setting is on and a list knows the game.
+static bool FileFolderLabel(const char *name, char *out, size_t outSize);
+
 // Up a level, remembering the name of the folder - or the drive - left, to
 // put the highlight back on.
 static void GoUpFolder(char *path, size_t pathSize, char *cameFrom, size_t cameFromSize)
@@ -7816,6 +7849,7 @@ static FolderPickResult PickFolderSteps(const char *heading, const char *start, 
     static const char *labels[FOLDER_PICKER_MAX + 1];
     static const char *notes[FOLDER_PICKER_MAX + 1];
     static int icons[FOLDER_PICKER_MAX + 1];
+    static char folderLabels[FOLDER_PICKER_MAX][FOLDER_ENTRY_NAME_SIZE + 96];
     char path[MAX_TEXT_LENGTH] = "";
     // Opened at the folder it's set to now - Change - so keeping it is one
     // press: "Use this folder" has focus there, and only there.
@@ -7888,12 +7922,15 @@ static FolderPickResult PickFolderSteps(const char *heading, const char *start, 
         icons[count] = UI_ICON_CHECK;
         labels[count] = Tr(STR_USE_THIS_FOLDER);
         notes[count++] = NULL;
+        ReloadTitleOverrides();
         for (int i = 0; i < folders; ++i)
         {
             if (_stricmp(entries[i].name, cameFrom) == 0)
                 focus = count;
             icons[count] = UI_ICON_FOLDER;
             labels[count] = entries[i].name;
+            if (FileFolderLabel(entries[i].name, folderLabels[i], sizeof(folderLabels[i])))
+                labels[count] = folderLabels[i];
             notes[count++] = NULL;
         }
 
@@ -9717,12 +9754,115 @@ enum EditScreenRow
 typedef char ScreenFxRowsFit[EDIT_S_FX_MORE_END - EDIT_S_FX_MORE == 2 * SCREEN_FX_COUNT ? 1 : -1];
 // The Screen panel's rows fold away under headings: each a range of the
 // rows above, A on its heading shows or hides them. Reset stays below all.
-struct ScreenSection
+// Edit Home's panels fold: each section's name is a heading row that shows or
+// hides the rows under it (#128). A section is a range of the panel's row
+// ids; a heading's own id is past them, the panel's row count plus its
+// section's number. The rows still come and go with what's set, as before;
+// this only goes over the list of those shown.
+struct PanelSection
 {
-    int first, last; // EDIT_S_* rows, last not included
+    int first, last; // the panel's rows, last not included
     const char *name;
 };
-static const ScreenSection kScreenSections[] = {
+
+// The rows shown, folded: each section's heading with something under it,
+// then its rows while it's open; rows in no section after them all.
+static int FoldShown(const int *shown, int n, const PanelSection *secs, int secCount, const bool *open, int headBase,
+                     int *out)
+{
+    int k = 0;
+    for (int s = 0; s < secCount; ++s)
+    {
+        const int at = k;
+        out[k++] = headBase + s;
+        int under = 0;
+        for (int i = 0; i < n; ++i)
+            if (shown[i] >= secs[s].first && shown[i] < secs[s].last)
+            {
+                ++under;
+                if (open[s])
+                    out[k++] = shown[i];
+            }
+        if (under == 0)
+            k = at; // nothing to show under it: no heading either
+    }
+    for (int i = 0; i < n; ++i)
+    {
+        bool inOne = false;
+        for (int s = 0; s < secCount && !inOne; ++s)
+            inOne = shown[i] >= secs[s].first && shown[i] < secs[s].last;
+        if (!inOne)
+            out[k++] = shown[i];
+    }
+    return k;
+}
+
+static int FoldSectionOf(const PanelSection *secs, int secCount, int row)
+{
+    for (int s = 0; s < secCount; ++s)
+        if (row >= secs[s].first && row < secs[s].last)
+            return s;
+    return -1;
+}
+
+// Into visible, the rows' and headings' as FoldShown listed them. A
+// section's name is its heading row's, not over its first row; headings
+// inside one - Gradient, Animated - stay over theirs, and pass to the next
+// row shown when theirs isn't, as CompactTunerRows does.
+static void FoldCompact(UiTunerRow *rows, const int *ids, int count, const PanelSection *secs, int secCount,
+                        const bool *open, int headBase, UiTunerRow *visible)
+{
+    for (int s = 0; s < secCount; ++s)
+        for (int r = secs[s].first; r < secs[s].last; ++r)
+            if (rows[r].section != NULL && strcmp(rows[r].section, secs[s].name) == 0)
+                rows[r].section = NULL;
+    const char *heading = NULL;
+    for (int i = 0; i < count; ++i)
+    {
+        const int id = ids[i];
+        if (id >= headBase)
+        {
+            const int s = id - headBase;
+            UiTunerRow &h = visible[i];
+            memset(&h, 0, sizeof(h));
+            h.label = secs[s].name;
+            h.kind = UI_TUNER_BUTTON;
+            h.fold = open[s] ? UI_TUNER_FOLD_OPEN : UI_TUNER_FOLD_CLOSED;
+            h.help = open[s] ? "A hides these." : "A shows these.";
+            heading = NULL;
+            continue;
+        }
+        const int sec = FoldSectionOf(secs, secCount, id);
+        const int from = (i > 0 && ids[i - 1] < headBase) ? ids[i - 1] + 1 : (sec >= 0 ? secs[sec].first : id);
+        for (int r = from; r < id; ++r)
+            if (rows[r].section != NULL)
+                heading = rows[r].section;
+        visible[i] = rows[id];
+        if (visible[i].section == NULL)
+            visible[i].section = heading;
+        heading = NULL;
+    }
+}
+
+// The Carousel panel's sections.
+static const PanelSection kCarouselSections[] = {
+    { TUNER_SHOW, TUNER_ENDS, "Games shown" },
+    { TUNER_ENDS, TUNER_PRESET, "Browsing" },
+    { TUNER_PRESET, TUNER_DIRECTION, "Style" },
+    { TUNER_DIRECTION, TUNER_SIZE, "Position" },
+    { TUNER_SIZE, TUNER_ROTATION, "Size" },
+    { TUNER_ROTATION, TUNER_FADE, "Shape" },
+    { TUNER_FADE, TUNER_TITLE, "Look" },
+    { TUNER_TITLE, TUNER_SCROLL, "Text" },
+    { TUNER_SCROLL, TUNER_PAGE_ANOTHER, "Motion" },
+    { TUNER_PAGE_ANOTHER, TUNER_SAVE, "This carousel" },
+};
+#define CAROUSEL_SECTION_COUNT ((int)(sizeof(kCarouselSections) / sizeof(kCarouselSections[0])))
+#define TUNER_ID_COUNT (TUNER_ROW_COUNT + CAROUSEL_SECTION_COUNT)
+// Which are open - the first at first - until Omni360 closes.
+static bool g_carouselSectionOpen[CAROUSEL_SECTION_COUNT] = { true };
+
+static const PanelSection kScreenSections[] = {
     { 0, EDIT_S_TILE_ENTRANCE, "Widgets" },
     { EDIT_S_TILE_ENTRANCE, EDIT_S_BACKGROUND, "Tiles" },
     { EDIT_S_BACKGROUND, EDIT_S_FX_ROLL, "Background" },
@@ -9891,40 +10031,17 @@ static const char *ScreenColourTitle(int srow)
 // The Screen rows shown, in order, as EDIT_S_*; their count.
 static int ScreenRowsShown(int *rows)
 {
-    // Each heading with something under it, then its rows while it's open.
-    int n = 0;
-    for (int s = 0; s < SCREEN_SECTION_COUNT; ++s)
-    {
-        const int at = n;
-        rows[n++] = EDIT_S_HEADING(s);
-        int under = 0;
-        for (int r = kScreenSections[s].first; r < kScreenSections[s].last; ++r)
-            if (ScreenRowShown(r))
-            {
-                ++under;
-                if (g_screenSectionOpen[s])
-                    rows[n++] = r;
-            }
-        if (under == 0)
-            n = at; // nothing to show under it: no heading either
-    }
-    if (ScreenRowShown(EDIT_S_RESET))
-        rows[n++] = EDIT_S_RESET;
-    return n;
-}
-
-static int ScreenSectionOf(int row)
-{
-    for (int s = 0; s < SCREEN_SECTION_COUNT; ++s)
-        if (row >= kScreenSections[s].first && row < kScreenSections[s].last)
-            return s;
-    return -1;
+    int shown[EDIT_S_ROW_COUNT], n = 0;
+    for (int r = 0; r < EDIT_S_ROW_COUNT; ++r)
+        if (ScreenRowShown(r))
+            shown[n++] = r;
+    return FoldShown(shown, n, kScreenSections, SCREEN_SECTION_COUNT, g_screenSectionOpen, EDIT_S_ROW_COUNT, rows);
 }
 
 // Onto a row of the Screen panel, its heading opened first.
 static void FocusScreenRow(int id)
 {
-    const int s = ScreenSectionOf(id);
+    const int s = FoldSectionOf(kScreenSections, SCREEN_SECTION_COUNT, id);
     if (s >= 0)
         g_screenSectionOpen[s] = true;
     int rows[EDIT_S_ID_COUNT];
@@ -9988,17 +10105,18 @@ static bool CarouselRowShown(int row)
 // The Carousel rows Edit Home shows, in order, as TUNER_*; their count.
 static int CarouselRowsShown(int *rows)
 {
-    int n = 0;
+    int shown[TUNER_ROW_COUNT], n = 0;
     for (int r = TUNER_SECTION + 1; r < TUNER_SAVE; ++r)
         if (CarouselRowShown(r))
-            rows[n++] = r;
-    return n;
+            shown[n++] = r;
+    return FoldShown(shown, n, kCarouselSections, CAROUSEL_SECTION_COUNT, g_carouselSectionOpen, TUNER_ROW_COUNT,
+                     rows);
 }
 
 // The Carousel row focused, as TUNER_*.
 static int CarouselRowNow()
 {
-    int rows[TUNER_ROW_COUNT];
+    int rows[TUNER_ID_COUNT];
     const int n = CarouselRowsShown(rows);
     return rows[g_editRow < 0 ? 0 : (g_editRow < n ? g_editRow : n - 1)];
 }
@@ -10069,6 +10187,15 @@ enum TileRow
     TILE_R_COUNT
 };
 
+static const PanelSection kTileSections[] = {
+    { 0, TILE_R_LOOK, "Tile" },
+    { TILE_R_LOOK, TILE_R_PAGE, "Look" },
+    { TILE_R_PAGE, TILE_R_COUNT, "Pages" },
+};
+#define TILE_SECTION_COUNT ((int)(sizeof(kTileSections) / sizeof(kTileSections[0])))
+#define TILE_R_ID_COUNT (TILE_R_COUNT + TILE_SECTION_COUNT)
+static bool g_tileSectionOpen[TILE_SECTION_COUNT] = { true };
+
 // The library Home was last drawn from - for Edit Home's game picker.
 static const Library *g_tileLibrary = NULL;
 
@@ -10077,7 +10204,9 @@ static bool EditingTile()
     return g_editPanel >= UI_WIDGET_TILE0 && g_editPanel < UI_WIDGET_ALL;
 }
 
-static int TileRowsShown(int *rows)
+static int TileRowsShown(int *rows);
+
+static int TileRowsUnfolded(int *rows)
 {
     UiHomeLayout lay;
     UiGetHomeLayout(&lay);
@@ -10121,9 +10250,16 @@ static int TileRowsShown(int *rows)
     return n;
 }
 
+static int TileRowsShown(int *rows)
+{
+    int shown[TILE_R_COUNT];
+    const int n = TileRowsUnfolded(shown);
+    return FoldShown(shown, n, kTileSections, TILE_SECTION_COUNT, g_tileSectionOpen, TILE_R_COUNT, rows);
+}
+
 static int TileRowNow()
 {
-    int rows[TILE_R_COUNT];
+    int rows[TILE_R_ID_COUNT];
     const int n = TileRowsShown(rows);
     return rows[g_editRow < 0 ? 0 : (g_editRow < n ? g_editRow : n - 1)];
 }
@@ -10535,11 +10671,130 @@ static int WidgetExtraRows(int panel)
 static int FreeHomeCopy(const UiHomeLayout &lay, int kind); // a widget's copies: below
 static int WidgetCopyRows(int part);
 
+// A widget's panel folds too (#128). Its sections: the options' groups
+// (Options, Size, Colours), the Pages widget's Buttons shown and Icons, then
+// Pages; Reset, Add another and Remove are in none, so they stay below them
+// all. Its rows are numbered as PublishEditControls lays them out: the
+// options with the extra rows (a picture, the buttons' icons) among them,
+// then Shown on, Reset and the copies' buttons.
+#define WIDGET_SECTIONS_MAX 8
+#define WIDGET_ROWS_MAX (HOME_OPTION_COUNT + UI_NAV_BUTTONS + 8)
+
+static bool EditingWidget()
+{
+    return g_editPanel >= 0 && g_editPanel < UI_HOME_PART_COUNT;
+}
+
+static int WidgetSections(int panel, PanelSection *secs, int *rowCount)
+{
+    int list[HOME_OPTION_COUNT];
+    int at = 0;
+    const int n = HomeOptionsFor(panel, list, &at);
+    const int extra = WidgetExtraRows(panel);
+    const int pageRow = n + extra;
+    const char *sec[WIDGET_ROWS_MAX];
+    for (int r = 0; r <= pageRow; ++r)
+        sec[r] = NULL;
+    for (int i = 0; i < n; ++i)
+        if (kHomeOptions[list[i]].opt == UI_OPT_PAGES_SHOW_GAMES)
+            sec[i < at ? i : i + extra] = "Buttons shown";
+    if (UI_HOME_PART_KIND(panel) == UI_HOME_PART_PAGES && extra > 0)
+        sec[at] = "Icons";
+    if (sec[0] == NULL)
+        sec[0] = kHomeOptionGroups[0];
+    for (int i = 0, last = 0; i < n; ++i)
+    {
+        const int g = HomeOptionGroup(kHomeOptions[list[i]]) / 16;
+        if (g != last && g < (int)ARRAYSIZE(kHomeOptionGroups))
+            sec[i < at ? i : i + extra] = kHomeOptionGroups[g];
+        last = g;
+    }
+    sec[pageRow] = "Pages";
+    *rowCount = pageRow + 2 + WidgetCopyRows(panel); // Shown on, Reset, then Add another and Remove
+    int count = 0;
+    for (int r = 0; r <= pageRow; ++r)
+        if (sec[r] != NULL && count < WIDGET_SECTIONS_MAX)
+        {
+            if (count > 0)
+                secs[count - 1].last = r;
+            secs[count].first = r;
+            secs[count].name = sec[r];
+            ++count;
+        }
+    if (count > 0)
+        secs[count - 1].last = pageRow + 1;
+    return count;
+}
+
+// Which sections are open, by name, so Colours stays open going from one
+// widget to the next. A section first seen is open if it's its panel's first.
+struct WidgetFold
+{
+    const char *name;
+    bool open;
+};
+static WidgetFold g_widgetFolds[16];
+static int g_widgetFoldCount = 0;
+
+static bool *WidgetFoldOpen(const char *name, bool first)
+{
+    for (int i = 0; i < g_widgetFoldCount; ++i)
+        if (strcmp(g_widgetFolds[i].name, name) == 0)
+            return &g_widgetFolds[i].open;
+    if (g_widgetFoldCount < (int)ARRAYSIZE(g_widgetFolds))
+    {
+        WidgetFold &f = g_widgetFolds[g_widgetFoldCount++];
+        f.name = name;
+        f.open = first;
+        return &f.open;
+    }
+    static bool spare;
+    spare = true;
+    return &spare;
+}
+
+// The panel's rows shown, folded; *headBase is the first heading's id (each
+// heading's is it plus its section's number), *secsOut and *openOut what
+// they're folded by, for PublishEditControls.
+static int WidgetRowsShown(int panel, int *out, int *headBase = NULL, PanelSection *secsOut = NULL,
+                           int *secCountOut = NULL, bool *openOut = NULL)
+{
+    PanelSection secs[WIDGET_SECTIONS_MAX];
+    int rows = 0;
+    const int secCount = WidgetSections(panel, secs, &rows);
+    bool open[WIDGET_SECTIONS_MAX];
+    for (int s = 0; s < secCount; ++s)
+        open[s] = *WidgetFoldOpen(secs[s].name, s == 0);
+    int all[WIDGET_ROWS_MAX];
+    for (int r = 0; r < rows && r < WIDGET_ROWS_MAX; ++r)
+        all[r] = r;
+    if (headBase != NULL)
+        *headBase = rows;
+    if (secsOut != NULL)
+        memcpy(secsOut, secs, sizeof(secs[0]) * secCount);
+    if (secCountOut != NULL)
+        *secCountOut = secCount;
+    if (openOut != NULL)
+        memcpy(openOut, open, sizeof(open[0]) * secCount);
+    return FoldShown(all, rows < WIDGET_ROWS_MAX ? rows : WIDGET_ROWS_MAX, secs, secCount, open, rows, out);
+}
+
+// The focused row of a widget's panel, as its unfolded list numbers it; a
+// heading's past them (see WidgetRowsShown).
+static int WidgetRowNow()
+{
+    int ids[WIDGET_ROWS_MAX + WIDGET_SECTIONS_MAX];
+    const int n = WidgetRowsShown(g_editPanel, ids);
+    if (n <= 0)
+        return 0;
+    return ids[g_editRow < 0 ? 0 : (g_editRow < n ? g_editRow : n - 1)];
+}
+
 static int EditPanelRows()
 {
     if (EditingTile())
     {
-        int rows[TILE_R_COUNT];
+        int rows[TILE_R_ID_COUNT];
         return TileRowsShown(rows);
     }
     if (g_editPanel == EDIT_PANEL_SCREEN)
@@ -10549,12 +10804,11 @@ static int EditPanelRows()
     }
     if (g_editPanel == UI_WIDGET_CAROUSEL)
     {
-        int rows[TUNER_ROW_COUNT];
+        int rows[TUNER_ID_COUNT];
         return CarouselRowsShown(rows); // the debug panel's rows that apply, from Shows
     }
-    int list[HOME_OPTION_COUNT];
-    return HomeOptionsFor(g_editPanel, list) + 2 + WidgetExtraRows(g_editPanel) +
-           WidgetCopyRows(g_editPanel); // Image or the buttons' icons, Page, Reset, then Add another and Remove
+    int ids[WIDGET_ROWS_MAX + WIDGET_SECTIONS_MAX];
+    return WidgetRowsShown(g_editPanel, ids); // folded: the headings and the open sections' rows
 }
 
 
@@ -12008,60 +12262,23 @@ static void PublishEdit()
         int shownRows[EDIT_S_ID_COUNT];
         const int count = ScreenRowsShown(shownRows);
         static UiTunerRow visible[UI_TUNER_ROWS_MAX]; // static: a few KB, off the stack
-        {
-            // The headings fold: their names are the heading rows', not over
-            // the first row under them. The headings inside - Gradient,
-            // Animated - stay over theirs.
-            for (int s = 0; s < SCREEN_SECTION_COUNT; ++s)
-                for (int r = kScreenSections[s].first; r < kScreenSections[s].last; ++r)
-                    if (rows[r].section != NULL && strcmp(rows[r].section, kScreenSections[s].name) == 0)
-                        rows[r].section = NULL;
-            const char *heading = NULL;
-            int k = 0;
-            for (int i = 0; i < count; ++i)
-            {
-                const int id = shownRows[i];
-                if (id >= EDIT_S_ROW_COUNT)
-                {
-                    const int s = id - EDIT_S_ROW_COUNT;
-                    UiTunerRow &h = visible[k++];
-                    memset(&h, 0, sizeof(h));
-                    h.label = kScreenSections[s].name;
-                    h.kind = UI_TUNER_BUTTON;
-                    h.fold = g_screenSectionOpen[s] ? UI_TUNER_FOLD_OPEN : UI_TUNER_FOLD_CLOSED;
-                    h.help = g_screenSectionOpen[s] ? "A hides these." : "A shows these.";
-                    // A heading inside starts again from the next row on.
-                    heading = NULL;
-                    continue;
-                }
-                // A heading inside a section, over a row that isn't shown:
-                // over the next one that is, as CompactTunerRows does.
-                const int prev = (i > 0 && shownRows[i - 1] < EDIT_S_ROW_COUNT) ? shownRows[i - 1] + 1
-                                                                                : (ScreenSectionOf(id) >= 0
-                                                                                       ? kScreenSections[ScreenSectionOf(id)].first
-                                                                                       : id);
-                for (int r = prev; r < id; ++r)
-                    if (rows[r].section != NULL)
-                        heading = rows[r].section;
-                visible[k] = rows[id];
-                if (visible[k].section == NULL)
-                    visible[k].section = heading;
-                heading = NULL;
-                ++k;
-            }
-            if (g_editRow >= count)
-                g_editRow = count - 1;
-        }
+        FoldCompact(rows, shownRows, count, kScreenSections, SCREEN_SECTION_COUNT, g_screenSectionOpen,
+                    EDIT_S_ROW_COUNT, visible);
+        if (g_editRow >= count)
+            g_editRow = count - 1;
         UiSetCarouselTuner(visible, count, g_editRow, onLeft, "Screen", NULL);
         return;
     }
     if (g_editPanel == UI_WIDGET_CAROUSEL)
     {
         FillCarouselRows(rows);
-        int shownRows[TUNER_ROW_COUNT];
+        int shownRows[TUNER_ID_COUNT];
         const int count = CarouselRowsShown(shownRows);
         static UiTunerRow visible[UI_TUNER_ROWS_MAX]; // static: a few KB, off the stack
-        CompactTunerRows(rows, shownRows, count, TUNER_SECTION + 1, TUNER_SAVE, visible);
+        FoldCompact(rows, shownRows, count, kCarouselSections, CAROUSEL_SECTION_COUNT, g_carouselSectionOpen,
+                    TUNER_ROW_COUNT, visible);
+        if (g_editRow >= count)
+            g_editRow = count - 1;
         UiSetCarouselTuner(visible, count, g_editRow, onLeft, "Carousel", NULL);
         return;
     }
@@ -12069,10 +12286,13 @@ static void PublishEdit()
     {
         g_widgetImageCount = ListArtChoices(ART_IMAGES, g_widgetImages, ART_CHOICES_MAX); // for a picture tile
         FillTileRows(rows, lay.tiles[g_editPanel - UI_WIDGET_TILE0]);
-        int shownRows[TILE_R_COUNT];
+        int shownRows[TILE_R_ID_COUNT];
         const int count = TileRowsShown(shownRows);
         static UiTunerRow visible[UI_TUNER_ROWS_MAX]; // static: a few KB, off the stack
-        CompactTunerRows(rows, shownRows, count, 0, TILE_R_COUNT, visible);
+        FoldCompact(rows, shownRows, count, kTileSections, TILE_SECTION_COUNT, g_tileSectionOpen, TILE_R_COUNT,
+                    visible);
+        if (g_editRow >= count)
+            g_editRow = count - 1;
         UiSetCarouselTuner(visible, count, g_editRow, onLeft, "Tile", NULL);
         return;
     }
@@ -12111,8 +12331,6 @@ static void PublishEdit()
         }
         else
             TunerText(rows[k], def.label, def.choices[value]);
-        if (def.opt == UI_OPT_PAGES_SHOW_GAMES)
-            rows[k].section = "Buttons shown";
     }
     int extra = 0;
     if (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_IMAGE)
@@ -12148,26 +12366,14 @@ static void PublishEdit()
             rows[at + k].opens = true;
             rows[at + k].help = "Press A to pick an icon for this button from about 1,500. Left or right puts its own "
                                "back.";
-            if (k == 0)
-                rows[at + k].section = "Icons";
         }
         extra = count;
     }
-    // Each group's heading on its first row: Options first, whatever's there.
-    if (rows[0].section == NULL)
-        rows[0].section = kHomeOptionGroups[0];
-    for (int i = 0, last = 0; i < n; ++i)
-    {
-        const int g = HomeOptionGroup(kHomeOptions[list[i]]) / 16;
-        if (g != last && g < (int)ARRAYSIZE(kHomeOptionGroups))
-            rows[i < at ? i : i + extra].section = kHomeOptionGroups[g];
-        last = g;
-    }
+    // The groups' headings are WidgetSections', folded below.
     {
         static char page[16];
         HomePageLabel(lay.partPage[g_editPanel], page, sizeof(page));
         TunerText(rows[n + extra], "Shown on", page);
-        rows[n + extra].section = "Pages";
         rows[n + extra].help = "Which of Home's pages it's on: 1 with the games, 2 beside it, 2a under 2. On every "
                                "page, it stays where it is as Home moves.";
     }
@@ -12184,9 +12390,24 @@ static void PublishEdit()
     ++last;
     TunerButton(rows[last], "Remove", "");
     rows[last].help = "Take this widget off Home. Add a widget, on Screen, puts it back.";
-    if (g_editRow > last)
-        g_editRow = last; // rows went with an option changed
-    UiSetCarouselTuner(rows, last + 1, g_editRow, onLeft, HomePartName(g_editPanel), NULL);
+    int shownRows[WIDGET_ROWS_MAX + WIDGET_SECTIONS_MAX];
+    PanelSection secs[WIDGET_SECTIONS_MAX];
+    bool open[WIDGET_SECTIONS_MAX];
+    int headBase = 0, secCount = 0;
+    const int count = WidgetRowsShown(g_editPanel, shownRows, &headBase, secs, &secCount, open);
+    if (headBase != last + 1)
+    {
+        // Not the rows WidgetSections counted: shown as they are, unfolded.
+        if (g_editRow > last)
+            g_editRow = last;
+        UiSetCarouselTuner(rows, last + 1, g_editRow, onLeft, HomePartName(g_editPanel), NULL);
+        return;
+    }
+    static UiTunerRow visible[UI_TUNER_ROWS_MAX]; // static: a few KB, off the stack
+    FoldCompact(rows, shownRows, count, secs, secCount, open, headBase, visible);
+    if (g_editRow >= count)
+        g_editRow = count - 1; // rows went with an option changed
+    UiSetCarouselTuner(visible, count, g_editRow, onLeft, HomePartName(g_editPanel), NULL);
 }
 
 // The widget's copies, under its panel's Reset: Add another while the kind
@@ -12453,7 +12674,8 @@ static void OpenCarouselShowOptions()
     g_editSel = UI_WIDGET_CAROUSEL;
     g_editPanel = UI_WIDGET_CAROUSEL;
     g_editRow = 0;
-    int rows[TUNER_ROW_COUNT];
+    g_carouselSectionOpen[FoldSectionOf(kCarouselSections, CAROUSEL_SECTION_COUNT, TUNER_SHOW)] = true;
+    int rows[TUNER_ID_COUNT];
     const int n = CarouselRowsShown(rows);
     for (int i = 0; i < n; ++i)
         if (rows[i] == TUNER_SHOW)
@@ -14353,12 +14575,14 @@ static void StepWidgetBox(UiHomeLayout &lay, int copy, int opt, int nstep)
         cols = rows = 0; // Auto again
 }
 
+static bool *EditFoldHeading();
+
 static void EditPanelStep(int step)
 {
     const int nstep = step * g_editStepMul; // a number's; a choice moves one
-    if (g_editPanel == EDIT_PANEL_SCREEN && ScreenRowNow() >= EDIT_S_ROW_COUNT)
+    if (bool *open = EditFoldHeading())
     {
-        g_screenSectionOpen[ScreenRowNow() - EDIT_S_ROW_COUNT] = step > 0; // right opens, left folds
+        *open = step > 0; // right opens, left folds
         return;
     }
 
@@ -14762,7 +14986,8 @@ static void EditPanelStep(int step)
         int at = 0;
         const int n = HomeOptionsFor(g_editPanel, list, &at);
         const int extra = WidgetExtraRows(g_editPanel);
-        const int option = WidgetRowOption(g_editRow, list, n, at, extra);
+        const int wrow = WidgetRowNow(); // the focused row, unfolded
+        const int option = WidgetRowOption(wrow, list, n, at, extra);
         const int copy = UI_HOME_PART_COPY(g_editPanel);
         const bool image = UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_IMAGE;
         if (option >= 0)
@@ -14820,17 +15045,17 @@ static void EditPanelStep(int step)
             if (def.opt == UI_OPT_PROFILE_LAYOUT && row && lay.opt[copy][UI_OPT_PROFILE_ALIGN] == 1)
                 lay.opt[copy][UI_OPT_PROFILE_ALIGN] = 0;
         }
-        else if (g_editRow == n + extra)
+        else if (wrow == n + extra)
         {
             lay.partPage[g_editPanel] = StepHomePage(lay, lay.partPage[g_editPanel], step, true);
         }
-        else if (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_PAGES && g_editRow >= at && g_editRow < at + extra)
+        else if (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_PAGES && wrow >= at && wrow < at + extra)
         {
             int buttons[UI_NAV_BUTTONS];
             NavIconRows(lay, copy, buttons);
-            lay.navGlyph[copy][buttons[g_editRow - at]] = 0;
+            lay.navGlyph[copy][buttons[wrow - at]] = 0;
         }
-        else if (image && g_editRow == at && g_widgetImageCount > 0)
+        else if (image && wrow == at && g_widgetImageCount > 0)
         {
             // The next picture in the folder - or none, past either end.
             char *file = lay.image[copy];
@@ -15243,28 +15468,29 @@ static bool EditPanelPressRow()
     int at = 0;
     const int n = HomeOptionsFor(g_editPanel, list, &at);
     const int extra = WidgetExtraRows(g_editPanel);
-    const int option = WidgetRowOption(g_editRow, list, n, at, extra);
+    const int wrow = WidgetRowNow(); // the focused row, unfolded
+    const int option = WidgetRowOption(wrow, list, n, at, extra);
     const int pageRow = n + extra, resetRow = pageRow + 1;
-    if (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_PAGES && g_editRow >= at && g_editRow < at + extra)
+    if (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_PAGES && wrow >= at && wrow < at + extra)
     {
         int buttons[UI_NAV_BUTTONS];
         NavIconRows(lay, UI_HOME_PART_COPY(g_editPanel), buttons);
-        OpenIconPicker(-1, UI_HOME_PART_COPY(g_editPanel), buttons[g_editRow - at]);
+        OpenIconPicker(-1, UI_HOME_PART_COPY(g_editPanel), buttons[wrow - at]);
         return true;
     }
-    if (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_IMAGE && g_editRow == at)
+    if (UI_HOME_PART_KIND(g_editPanel) == UI_HOME_PART_IMAGE && wrow == at)
     {
         const int copy = UI_HOME_PART_COPY(g_editPanel);
         if (PickHomePicture(lay.image[copy], sizeof(lay.image[copy])))
             UiSetHomeLayout(lay);
         return true;
     }
-    if (g_editRow == pageRow)
+    if (wrow == pageRow)
     {
         EditPanelStep(1);
         return true;
     }
-    if (g_editRow == resetRow)
+    if (wrow == resetRow)
     {
         // This widget's options as they were at first.
         UiHomeLayout def;
@@ -15277,7 +15503,7 @@ static bool EditPanelPressRow()
     }
     const int addRow = WidgetCanAddCopy(g_editPanel) ? resetRow + 1 : -1;
     const int removeRow = resetRow + (addRow >= 0 ? 2 : 1);
-    if (g_editRow == addRow)
+    if (wrow == addRow)
     {
         // On to the new one: its panel, ready to move or change.
         const int to = AddHomeCopy(g_editPanel);
@@ -15289,7 +15515,7 @@ static bool EditPanelPressRow()
         }
         return true;
     }
-    if (g_editRow == removeRow)
+    if (wrow == removeRow)
     {
         lay.hidden[g_editPanel] = true;
         UiSetHomeLayout(lay);
@@ -15314,12 +15540,39 @@ static bool EditPanelPressRow()
 // A on any row: a button does its thing; a switch flips and a choice steps
 // on, as right would - A is what a thumb reaches for; a slider stays put.
 // None of them close the panel: B does that.
+static int EditRowId();
+
+// The focused row's section's open flag when the row is a heading, else NULL.
+static bool *EditFoldHeading()
+{
+    if (EditingWidget())
+    {
+        int ids[WIDGET_ROWS_MAX + WIDGET_SECTIONS_MAX];
+        PanelSection secs[WIDGET_SECTIONS_MAX];
+        int headBase = 0, secCount = 0;
+        const int n = WidgetRowsShown(g_editPanel, ids, &headBase, secs, &secCount);
+        if (n <= 0)
+            return NULL;
+        const int id = ids[g_editRow < 0 ? 0 : (g_editRow < n ? g_editRow : n - 1)];
+        if (id < headBase || id - headBase >= secCount)
+            return NULL;
+        return WidgetFoldOpen(secs[id - headBase].name, id == headBase);
+    }
+    const int id = EditRowId();
+    if (g_editPanel == EDIT_PANEL_SCREEN && id >= EDIT_S_ROW_COUNT)
+        return &g_screenSectionOpen[id - EDIT_S_ROW_COUNT];
+    if (g_editPanel == UI_WIDGET_CAROUSEL && id >= TUNER_ROW_COUNT)
+        return &g_carouselSectionOpen[id - TUNER_ROW_COUNT];
+    if (EditingTile() && id >= TILE_R_COUNT)
+        return &g_tileSectionOpen[id - TILE_R_COUNT];
+    return NULL;
+}
+
 static bool EditPanelPress()
 {
-    if (g_editPanel == EDIT_PANEL_SCREEN && ScreenRowNow() >= EDIT_S_ROW_COUNT)
+    if (bool *open = EditFoldHeading())
     {
-        const int s = ScreenRowNow() - EDIT_S_ROW_COUNT;
-        g_screenSectionOpen[s] = !g_screenSectionOpen[s];
+        *open = !*open;
         return true; // KeepEditRow keeps the focus on the heading
     }
     if (EditPanelPressRow())
@@ -15353,7 +15606,7 @@ static void KeepEditRow(int panel, int id)
 {
     if (id < 0 || g_editPanel != panel)
         return;
-    int rows[TUNER_ROW_COUNT + EDIT_S_ID_COUNT + TILE_R_COUNT];
+    int rows[TUNER_ID_COUNT + EDIT_S_ID_COUNT + TILE_R_ID_COUNT];
     int n = 0;
     if (panel == UI_WIDGET_CAROUSEL)
         n = CarouselRowsShown(rows);
@@ -16204,6 +16457,14 @@ static void ToggleGamePageSidebar()
     const bool on = !GamePageSidebarOn();
     g_gamePageSidebar = on ? 1 : 0; // holds until Omni360 closes even if it can't be saved
     if (!SetSettingsValue(GAME_PAGE_SIDEBAR_KEY, on ? "yes" : "off"))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+}
+
+static void ToggleFileTitleNames()
+{
+    const bool on = !FileTitleNamesOn();
+    g_fileTitleNames = on ? 1 : 0; // holds until Omni360 closes even if it can't be saved
+    if (!SetSettingsValue(FILE_TITLE_NAMES_KEY, on ? "yes" : "off"))
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
 }
 
@@ -17152,6 +17413,11 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
                            Tr(STR_GAME_PAGE_SIDEBAR_HELP));
         page.rows[page.count - 1].controls[0].on = GamePageSidebarOn();
 
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_FILE_TITLE_NAMES));
+        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_FILE_TITLE_NAMES,
+                           Tr(STR_FILE_TITLE_NAMES_HELP));
+        page.rows[page.count - 1].controls[0].on = FileTitleNamesOn();
+
         // What B does on Home, and Back with it in the swap (issue #59).
         {
             const StringId bNames[HOME_B_COUNT] = { STR_EXIT, STR_SYSTEM, STR_EH_NOTHING };
@@ -17870,6 +18136,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     case SETTINGS_ROW_SOUNDS:       ToggleUiSounds(); break;
     case SETTINGS_ROW_STARTUP_ANIMATION: PickStartupStyle(); break;
     case SETTINGS_ROW_GAME_PAGE_SIDEBAR: ToggleGamePageSidebar(); break;
+    case SETTINGS_ROW_FILE_TITLE_NAMES: ToggleFileTitleNames(); break;
     case SETTINGS_ROW_HOME_B:       StepHomeBOpens(1); break;
     case SETTINGS_ROW_CASE_BANNER:  ToggleCaseBanner(); break;
     case SETTINGS_ROW_WALLPAPER:    RunWallpaperPicker(); break;
@@ -25641,6 +25908,7 @@ static bool PickFileFromDrives(const char *heading, const char *empty, bool (*ac
 {
     static FolderEntry entries[FOLDER_PICKER_MAX];
     static const char *labels[FOLDER_PICKER_MAX];
+    static char folderLabels[FOLDER_PICKER_MAX][FOLDER_ENTRY_NAME_SIZE + 96];
     static int icons[FOLDER_PICKER_MAX];
     static int which[FOLDER_PICKER_MAX]; // each row's entry
     char path[MAX_TEXT_LENGTH] = "";
@@ -25684,6 +25952,7 @@ static bool PickFileFromDrives(const char *heading, const char *empty, bool (*ac
             GoUpFolder(path, sizeof(path), cameFrom, sizeof(cameFrom));
             continue;
         }
+        ReloadTitleOverrides();
         for (int i = 0; i < listed; ++i)
         {
             if (!entries[i].folder && !accept(entries[i].name))
@@ -25692,6 +25961,8 @@ static bool PickFileFromDrives(const char *heading, const char *empty, bool (*ac
                 focus = count;
             icons[count] = entries[i].folder ? UI_ICON_FOLDER : UI_ICON_FILE;
             labels[count] = entries[i].name;
+            if (entries[i].folder && FileFolderLabel(entries[i].name, folderLabels[count], sizeof(folderLabels[count])))
+                labels[count] = folderLabels[count];
             which[count++] = i;
         }
         if (count == 0)
@@ -30143,9 +30414,14 @@ static void LastTwoParts(const char *path, char *last, char *before, size_t size
 }
 
 // A game's name for its title ID - the library's (with its rename), the
-// Store's, the bundled list's - or NULL.
+// optional TitleNames.csv, the Store's, the bundled list's - or NULL.
 static const char *FilesTitleName(unsigned long titleId)
 {
+    // A content type's folder - 00007000 inside a Games on Demand game,
+    // 000B0000 - is never a game, wherever it is.
+    for (int t = 0; t < (int)(sizeof(kContentTypeNames) / sizeof(kContentTypeNames[0])); ++t)
+        if (kContentTypeNames[t].type == titleId)
+            return NULL;
     if (g_filesLibrary != NULL)
     {
         for (int i = 0; i < g_filesLibrary->count; ++i)
@@ -30154,27 +30430,47 @@ static const char *FilesTitleName(unsigned long titleId)
                 return ShownName(g_filesLibrary->games[i]);
         }
     }
+    const char *custom = TitleOverrideName(titleId);
+    if (custom != NULL && custom[0] != '\0')
+        return custom;
     static StoreGame store;
     if (StoreGameByTitleId(titleId, &store) && store.name != NULL && store.name[0] != '\0')
         return store.name;
     return LookupTitleName(titleId);
 }
 
-// Labels for what's in path, where path is one of Content's levels; entries
-// elsewhere keep their own names.
+// "41560845 (Blur)" for a folder named for a title ID, when the setting is
+// on and a list knows the game. False leaves the folder's own name.
+static bool FileFolderLabel(const char *name, char *out, size_t outSize)
+{
+    if (!FileTitleNamesOn())
+        return false;
+    unsigned long long value = 0;
+    if (!HexFolderName(name, 8, &value) || value == 0)
+        return false;
+    const char *known = FilesTitleName((unsigned long)value);
+    if (known == NULL || known[0] == '\0')
+        return false;
+    _snprintf(out, outSize, "%s (%s)", name, known);
+    out[outSize - 1] = '\0';
+    return true;
+}
+
+// Labels for what's in path: Content's profiles, title folders and content
+// types, and any other folder named for a title ID. Entries without a known
+// label keep their own names.
 static void LabelContentFolders(FilesListing &L, const char *path)
 {
     char last[64], before[64];
     LastTwoParts(path, last, before, sizeof(last));
     unsigned long long value = 0;
     const bool inContent = _stricmp(last, "Content") == 0;
-    const bool inProfile = HexFolderName(last, 16, &value);
     const bool inTitle = HexFolderName(last, 8, &value) && HexFolderName(before, 16, &value);
-    if (!inContent && !inProfile && !inTitle)
-        return;
 
     ProfileEntry profiles[32];
     const int profileCount = inContent ? ListProfiles(profiles, 32) : 0;
+    const bool titlesOn = FileTitleNamesOn();
+    ReloadTitleOverrides();
 
     for (int i = 0; i < L.count; ++i)
     {
@@ -30192,8 +30488,6 @@ static void LabelContentFolders(FilesListing &L, const char *path)
                     what = profiles[p].gamertag;
             }
         }
-        else if (inProfile && HexFolderName(e.name, 8, &value))
-            what = FilesTitleName((unsigned long)value);
         else if (inTitle && HexFolderName(e.name, 8, &value))
         {
             for (int t = 0; t < (int)(sizeof(kContentTypeNames) / sizeof(kContentTypeNames[0])) && what == NULL; ++t)
@@ -30202,7 +30496,9 @@ static void LabelContentFolders(FilesListing &L, const char *path)
                     what = Tr(kContentTypeNames[t].name);
             }
         }
-        if (what == NULL)
+        else if (titlesOn && HexFolderName(e.name, 8, &value))
+            what = FilesTitleName((unsigned long)value);
+        if (what == NULL || what[0] == '\0')
             continue;
         _snprintf(L.labels[i], sizeof(L.labels[i]), "%s (%s)", e.name, what);
         L.labels[i][sizeof(L.labels[i]) - 1] = '\0';

@@ -16,6 +16,7 @@ DESCRIPTION : Starting games and other apps. See Launch.h.
 #include "Trainers.h"   // StartTrainerFor
 #include "GameInstaller.h" // FolderGameLaunchName
 #include "GameMarks.h"     // LaunchFileFor, issue #70
+#include "FolderGames.h"   // FolderGameExecutable: a port's own .xex, issue #124
 
 // NTSTATUSes, which xtl.h doesn't define.
 extern "C" LONG XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
@@ -159,7 +160,7 @@ static XamLoaderLaunchTitleFn FindLoaderLaunchTitle();
 // Which indie game is starting, for the Guide plugin counting time played:
 // every one runs as the XNA launcher, so it can't tell them apart itself.
 // Its library key, in hex; the plugin reads it and deletes it.
-#define PLAY_TIME_INDIE_FILE "Hdd1:\\Omni360\\PlayTimeIndie.txt"
+#define PLAY_TIME_INDIE_FILE "PlayTimeIndie.txt"
 
 static void LaunchIndieGame(const InstalledGame &game)
 {
@@ -183,9 +184,12 @@ static void LaunchIndieGame(const InstalledGame &game)
                 launchTitle != NULL ? "found" : "missing");
         return;
     }
-    CreateDirectoryA("Hdd1:\\Omni360", NULL);
+    char folder[512], indieFile[600];
+    OwnDataFolder(folder, sizeof(folder), false);
+    OwnDataPath(PLAY_TIME_INDIE_FILE, indieFile, sizeof(indieFile), false);
+    CreateDirectoryA(folder, NULL);
     FILE *which = NULL;
-    if (fopen_s(&which, PLAY_TIME_INDIE_FILE, "wb") == 0 && which != NULL)
+    if (fopen_s(&which, indieFile, "wb") == 0 && which != NULL)
     {
         fprintf(which, "%08lX\n", game.titleId);
         fclose(which);
@@ -193,7 +197,7 @@ static void LaunchIndieGame(const InstalledGame &game)
     dprintf("[launch] indie game %s, through the XNA launcher\n", data.fileName);
     LogFlush();
     launchTitle(XNA_LAUNCHER_PATH, XNA_LAUNCHER_FOLDER, NULL, 0);
-    DeleteFileA(PLAY_TIME_INDIE_FILE);
+    DeleteFileA(indieFile);
     dprintf("[launch] the loader refused the XNA launcher\n");
 }
 
@@ -224,14 +228,10 @@ void LaunchInstalledGame(const InstalledGame &game)
             else
                 dprintf("[launch] %08lX starts through %s\n", game.titleId, special);
         }
-        if (exe[0] == '\0')
+        // default.xex, default.xbe, or a port's own .xex (issue #124).
+        if (exe[0] == '\0' && !FolderGameExecutable(game.packagePath, exe, sizeof(exe)))
         {
             _snprintf(exe, sizeof(exe), "%s\\default.xex", game.packagePath);
-            exe[sizeof(exe) - 1] = '\0';
-        }
-        if (!IsFile(exe))
-        {
-            _snprintf(exe, sizeof(exe), "%s\\default.xbe", game.packagePath);
             exe[sizeof(exe) - 1] = '\0';
         }
         // By its drive's name first, then its device's path - the order an
@@ -641,7 +641,9 @@ struct LoadedModuleRecord
     PWSTR fullName;           // 0x28
 };
 
-bool OwnXexPath(char *out, size_t outSize)
+// This module's own path, as the kernel names it (a device path, on a drive
+// that can be named in an ASCII path).
+static bool OwnModulePath(char *out, size_t outSize)
 {
     out[0] = '\0';
     // A NULL name is the title's own executable; default.xex, as it's
@@ -667,6 +669,59 @@ bool OwnXexPath(char *out, size_t outSize)
         out[i] = (char)c;
     }
     out[chars] = '\0';
+    return true;
+}
+
+// The drives Omni360 can run from, by the kernel's device path or the drive
+// alias: where files go ("Hdd1:"), and the device DashLaunch starts from.
+static const char *const kOwnDrives[][3] = {
+    { "\\Device\\Harddisk0\\Partition1", "Hdd1:", "\\Device\\Harddisk0\\Partition1" },
+    { "\\Device\\Mass0", "Usb0:", "\\Device\\Mass0" },
+    { "\\Device\\Mass1", "Usb1:", "\\Device\\Mass1" },
+    { "\\Device\\Mass2", "Usb2:", "\\Device\\Mass2" },
+    { "Hdd:", "Hdd1:", "\\Device\\Harddisk0\\Partition1" },
+    { "Hdd1:", "Hdd1:", "\\Device\\Harddisk0\\Partition1" },
+    { "Usb:", "Usb0:", "\\Device\\Mass0" },
+    { "Usb0:", "Usb0:", "\\Device\\Mass0" },
+    { "Usb1:", "Usb1:", "\\Device\\Mass1" },
+    { "Usb2:", "Usb2:", "\\Device\\Mass2" },
+};
+
+void OwnDataFolder(char *out, size_t outSize, bool device)
+{
+    char own[512] = "";
+    OwnModulePath(own, sizeof(own));
+    const char *alias = "Hdd1:";
+    const char *deviceRoot = "\\Device\\Harddisk0\\Partition1";
+    for (int i = 0; i < sizeof(kOwnDrives) / sizeof(kOwnDrives[0]); ++i)
+    {
+        const size_t len = strlen(kOwnDrives[i][0]);
+        if (_strnicmp(own, kOwnDrives[i][0], len) == 0 && (own[len] == '\\' || own[len] == '\0'))
+        {
+            alias = kOwnDrives[i][1];
+            deviceRoot = kOwnDrives[i][2];
+            break;
+        }
+    }
+    _snprintf(out, outSize, "%s\\Omni360", device ? deviceRoot : alias);
+    out[outSize - 1] = '\0';
+}
+
+void OwnDataPath(const char *name, char *out, size_t outSize, bool device)
+{
+    char folder[512];
+    OwnDataFolder(folder, sizeof(folder), device);
+    _snprintf(out, outSize, "%s\\%s", folder, name);
+    out[outSize - 1] = '\0';
+}
+
+bool OwnXexPath(char *out, size_t outSize)
+{
+    if (!OwnModulePath(out, outSize))
+    {
+        out[0] = '\0';
+        return false;
+    }
     // Only a path on a drive DashLaunch can start from - not a disc, or
     // "game:" with no device behind it.
     for (int i = 0; i < sizeof(kDashLaunchDrives) / sizeof(kDashLaunchDrives[0]); ++i)
@@ -784,12 +839,10 @@ typedef DWORD (*DLaunchStartSysModuleFn)(char *modulePath);
 
 #define GUIDE_PLUGIN_SECTION "guide" // the plugin, inside Omni360's own XEX (XboxTLS2.vcxproj)
 #define GUIDE_PLUGIN_NAME   "Omni360Guide.xex"
-#define GUIDE_PLUGIN_COPY   "Hdd1:\\Omni360\\Omni360Guide.xex"
-#define GUIDE_PLUGIN_DEVICE "\\Device\\Harddisk0\\Partition1\\Omni360\\Omni360Guide.xex"
 // Markers beside it, for the plugin (GuidePlugin/main.cpp's names): leave the
 // Guide alone, and the Avatar Editor was opened from here.
-#define GUIDE_PLUGIN_NO_GUIDE "Hdd1:\\Omni360\\Omni360Guide.noguide"
-#define AVATAR_RETURN_FILE    "Hdd1:\\Omni360\\AvatarReturn"
+#define GUIDE_PLUGIN_NO_GUIDE "Omni360Guide.noguide"
+#define AVATAR_RETURN_FILE    "AvatarReturn"
 
 struct GuidePluginLoad
 {
@@ -810,8 +863,9 @@ static DWORD WINAPI GuidePluginLoadEntry(LPVOID parameter)
     return 0;
 }
 
-// The plugin, from inside Omni360's XEX, to GUIDE_PLUGIN_COPY - unless the
-// one there is the same already, so it isn't rewritten every start.
+// The plugin, from inside Omni360's XEX, to the folder beside Omni360's own
+// files - unless the one there is the same already, so it isn't rewritten
+// every start.
 static bool WriteGuidePlugin()
 {
     PVOID data = NULL;
@@ -822,8 +876,11 @@ static bool WriteGuidePlugin()
         return false;
     }
 
+    char folder[512], copy[600];
+    OwnDataFolder(folder, sizeof(folder), false);
+    OwnDataPath(GUIDE_PLUGIN_NAME, copy, sizeof(copy), false);
     FILE *in = NULL;
-    if (fopen_s(&in, GUIDE_PLUGIN_COPY, "rb") == 0 && in != NULL)
+    if (fopen_s(&in, copy, "rb") == 0 && in != NULL)
     {
         // The same bytes? Then it's this version, written before.
         bool same = true;
@@ -840,18 +897,18 @@ static bool WriteGuidePlugin()
             return true;
     }
 
-    CreateDirectoryA("Hdd1:\\Omni360", NULL);
+    CreateDirectoryA(folder, NULL);
     FILE *out = NULL;
-    if (fopen_s(&out, GUIDE_PLUGIN_COPY, "wb") != 0 || out == NULL)
+    if (fopen_s(&out, copy, "wb") != 0 || out == NULL)
     {
-        dprintf("[guide] couldn't write %s\n", GUIDE_PLUGIN_COPY);
+        dprintf("[guide] couldn't write %s\n", copy);
         return false;
     }
     const bool ok = fwrite(data, 1, size, out) == size && fclose(out) == 0;
     if (!ok)
-        dprintf("[guide] couldn't write the plugin to %s\n", GUIDE_PLUGIN_COPY);
+        dprintf("[guide] couldn't write the plugin to %s\n", copy);
     else
-        dprintf("[guide] wrote the plugin to %s (%lu bytes)\n", GUIDE_PLUGIN_COPY, (unsigned long)size);
+        dprintf("[guide] wrote the plugin to %s (%lu bytes)\n", copy, (unsigned long)size);
     return ok;
 }
 
@@ -902,9 +959,12 @@ bool StartSystemModule(const char *devicePath, DWORD *status, const char *tag)
 
 GuidePluginResult LoadGuidePlugin(bool guide)
 {
+    char noGuide[600], pluginDevice[600];
+    OwnDataPath(GUIDE_PLUGIN_NO_GUIDE, noGuide, sizeof(noGuide), false);
+    OwnDataPath(GUIDE_PLUGIN_NAME, pluginDevice, sizeof(pluginDevice), true);
     // Wanted for the Guide: the plugin takes it on, now or once loaded.
     if (guide)
-        DeleteFileA(GUIDE_PLUGIN_NO_GUIDE);
+        DeleteFileA(noGuide);
     HANDLE loaded = NULL;
     if (XexGetModuleHandle((PSZ)GUIDE_PLUGIN_NAME, &loaded) >= 0 && loaded != NULL)
     {
@@ -931,16 +991,16 @@ GuidePluginResult LoadGuidePlugin(bool guide)
     if (!guide)
     {
         FILE *marker = NULL;
-        if (fopen_s(&marker, GUIDE_PLUGIN_NO_GUIDE, "wb") == 0 && marker != NULL)
+        if (fopen_s(&marker, noGuide, "wb") == 0 && marker != NULL)
             fclose(marker);
     }
 
     DWORD status = 0;
-    if (!StartSystemModule(GUIDE_PLUGIN_DEVICE, &status, "guide"))
+    if (!StartSystemModule(pluginDevice, &status, "guide"))
         return GUIDE_PLUGIN_FAILED;
     loaded = NULL;
     XexGetModuleHandle((PSZ)GUIDE_PLUGIN_NAME, &loaded);
-    dprintf("[guide] DashLaunch loading %s: status %08lX, now loaded: %s (%p)\n", GUIDE_PLUGIN_DEVICE,
+    dprintf("[guide] DashLaunch loading %s: status %08lX, now loaded: %s (%p)\n", pluginDevice,
             (unsigned long)status, loaded != NULL ? "yes" : "no", loaded);
     return loaded != NULL ? GUIDE_PLUGIN_LOADED : GUIDE_PLUGIN_FAILED;
 }
@@ -953,15 +1013,20 @@ GuidePluginResult LoadGuidePlugin(bool guide)
 
 void ClearAvatarEditorReturn()
 {
-    DeleteFileA(AVATAR_RETURN_FILE);
+    char marker[600];
+    OwnDataPath(AVATAR_RETURN_FILE, marker, sizeof(marker), false);
+    DeleteFileA(marker);
 }
 
 void LaunchAvatarEditor(bool guideHome)
 {
     // The way back: the marker, then the plugin that reads it.
-    CreateDirectoryA("Hdd1:\\Omni360", NULL);
+    char folder[512], markerPath[600];
+    OwnDataFolder(folder, sizeof(folder), false);
+    OwnDataPath(AVATAR_RETURN_FILE, markerPath, sizeof(markerPath), false);
+    CreateDirectoryA(folder, NULL);
     FILE *marker = NULL;
-    if (fopen_s(&marker, AVATAR_RETURN_FILE, "wb") == 0 && marker != NULL)
+    if (fopen_s(&marker, markerPath, "wb") == 0 && marker != NULL)
         fclose(marker);
     const GuidePluginResult plugin = LoadGuidePlugin(guideHome);
     if (plugin != GUIDE_PLUGIN_LOADED && plugin != GUIDE_PLUGIN_ALREADY)
@@ -973,6 +1038,6 @@ void LaunchAvatarEditor(bool guideHome)
     if (launchTitle != NULL)
         launchTitle(AVATAR_EDITOR_PATH, AVATAR_EDITOR_FOLDER, NULL, 0);
     XLaunchNewImage(AVATAR_EDITOR_PATH, 0);
-    DeleteFileA(AVATAR_RETURN_FILE);
+    DeleteFileA(markerPath);
     dprintf("[launch] the loader refused the Avatar Editor\n");
 }

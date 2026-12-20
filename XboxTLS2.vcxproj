@@ -447,6 +447,7 @@
     <ClInclude Include="src\ImageDecode.h" />
     <ClInclude Include="src\stb_image.h" />
     <ClInclude Include="src\TitleNames.h" />
+    <ClInclude Include="src\TitleOverrides.h" />
     <ClInclude Include="src\AuroraAsset.h" />
     <ClInclude Include="src\AuroraImport.h" />
     <ClInclude Include="src\SqliteRead.h" />
@@ -595,6 +596,7 @@
     <ClCompile Include="src\ClockSync.cpp" />
     <ClCompile Include="src\Profiles.cpp" />
     <ClCompile Include="src\GameMarks.cpp" />
+    <ClCompile Include="src\TitleOverrides.cpp" />
     <ClCompile Include="src\Wishlist.cpp" />
     <ClCompile Include="src\FolderBrowse.cpp" />
     <ClCompile Include="src\FtpServer.cpp" />
