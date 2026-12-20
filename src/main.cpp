@@ -30148,6 +30148,11 @@ static void LastTwoParts(const char *path, char *last, char *before, size_t size
 // optional TitleNames.csv, the Store's, the bundled list's - or NULL.
 static const char *FilesTitleName(unsigned long titleId)
 {
+    // A content type's folder - 00007000 inside a Games on Demand game,
+    // 000B0000 - is never a game, wherever it is.
+    for (int t = 0; t < (int)(sizeof(kContentTypeNames) / sizeof(kContentTypeNames[0])); ++t)
+        if (kContentTypeNames[t].type == titleId)
+            return NULL;
     if (g_filesLibrary != NULL)
     {
         for (int i = 0; i < g_filesLibrary->count; ++i)

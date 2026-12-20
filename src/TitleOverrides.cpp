@@ -20,7 +20,9 @@ struct TitleOverride
     char name[TITLE_OVERRIDE_NAME_SIZE];
 };
 
-static TitleOverride g_overrides[TITLE_OVERRIDES_MAX];
+// Room is made the first time there's a list to read, so a console without
+// one keeps the 670 KB.
+static TitleOverride *g_overrides = NULL;
 static int g_overrideCount = 0;
 
 static bool ParseTitleId(const char *text, unsigned long *out)
@@ -127,6 +129,13 @@ void ReloadTitleOverrides()
     FILE *f = fopen(TITLE_NAMES_FILE, "rb");
     if (f == NULL)
         return;
+    if (g_overrides == NULL)
+        g_overrides = (TitleOverride *)malloc(sizeof(TitleOverride) * TITLE_OVERRIDES_MAX);
+    if (g_overrides == NULL)
+    {
+        fclose(f);
+        return;
+    }
 
     char line[768];
     bool first = true;
