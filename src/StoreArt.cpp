@@ -2052,6 +2052,158 @@ bool ImportPicture(const char *srcPath, const char *destDir, char *outName, size
     return ok;
 }
 
+// ---------------------------------------------------------------------------
+// Profile avatars - the account picker's own pictures
+// ---------------------------------------------------------------------------
+//
+// Xbox gamer pictures are only 64x64, which looks soft at the picker's big
+// circle and on Home. Each account can have its own square PNG instead,
+// cropped from the middle of whatever picture was picked and scaled to
+// 256x256, so it is crisp at the size it is shown.
+
+static void AvatarPathFor(unsigned long long xuid, char *out, size_t size)
+{
+    _snprintf(out, size, "%s\\%016llX.png", AVATARS_DIR, xuid);
+    out[size - 1] = '\0';
+}
+
+bool HasCustomAvatar(unsigned long long xuid)
+{
+    char path[300];
+    AvatarPathFor(xuid, path, sizeof(path));
+    return GetFileAttributesA(path) != (DWORD)-1;
+}
+
+bool LoadCustomAvatar(unsigned long long xuid, unsigned long **pixels, int *w, int *h)
+{
+    if (pixels != NULL)
+        *pixels = NULL;
+    if (w != NULL)
+        *w = 0;
+    if (h != NULL)
+        *h = 0;
+    char path[300];
+    AvatarPathFor(xuid, path, sizeof(path));
+    if (GetFileAttributesA(path) == (DWORD)-1)
+        return false;
+    unsigned long size = 0;
+    unsigned char *bytes = PictureFileBytes(path, &size);
+    if (bytes == NULL)
+        return false;
+    int imageW = 0, imageH = 0;
+    unsigned long *decoded = DecodeImageToArgb(bytes, size, &imageW, &imageH);
+    if (decoded == NULL)
+        decoded = DecodeLargeImageToArgb(bytes, size, &imageW, &imageH);
+    free(bytes);
+    if (decoded == NULL || imageW <= 0 || imageH <= 0)
+    {
+        free(decoded);
+        return false;
+    }
+    if (pixels != NULL)
+        *pixels = decoded;
+    else
+        free(decoded);
+    if (w != NULL)
+        *w = imageW;
+    if (h != NULL)
+        *h = imageH;
+    return true;
+}
+
+bool SaveAvatarPicture(unsigned long long xuid, const char *srcPath)
+{
+    if (srcPath == NULL)
+        return false;
+    unsigned long size = 0;
+    unsigned char *bytes = PictureFileBytes(srcPath, &size);
+    if (bytes == NULL)
+        return false;
+    int w = 0, h = 0;
+    unsigned long *pixels = DecodeImageToArgb(bytes, size, &w, &h);
+    if (pixels == NULL)
+        pixels = DecodeLargeImageToArgb(bytes, size, &w, &h);
+    free(bytes);
+    if (pixels == NULL || w <= 0 || h <= 0)
+    {
+        free(pixels);
+        return false;
+    }
+
+    // Crop the biggest centred square, so a landscape or portrait picture is
+    // not stretched around the circle.
+    const int side = w < h ? w : h;
+    unsigned long *scaled = (unsigned long *)malloc((size_t)AVATAR_PICTURE_SIZE * AVATAR_PICTURE_SIZE * sizeof(unsigned long));
+    bool ok = scaled != NULL &&
+              ScaleArgb(pixels, w, h, (float)(w - side) * 0.5f, (float)(h - side) * 0.5f, (float)side, (float)side,
+                        AVATAR_PICTURE_SIZE, AVATAR_PICTURE_SIZE, scaled, true);
+    free(pixels);
+    if (!ok)
+    {
+        free(scaled);
+        return false;
+    }
+
+    unsigned char *rgba = (unsigned char *)malloc((size_t)AVATAR_PICTURE_SIZE * AVATAR_PICTURE_SIZE * 4);
+    if (rgba == NULL)
+    {
+        free(scaled);
+        return false;
+    }
+    for (int i = 0; i < AVATAR_PICTURE_SIZE * AVATAR_PICTURE_SIZE; ++i)
+    {
+        rgba[i * 4 + 0] = (unsigned char)(scaled[i] >> 16);
+        rgba[i * 4 + 1] = (unsigned char)(scaled[i] >> 8);
+        rgba[i * 4 + 2] = (unsigned char)(scaled[i]);
+        rgba[i * 4 + 3] = (unsigned char)(scaled[i] >> 24);
+    }
+    free(scaled);
+
+    const unsigned long cap = (unsigned long)AVATAR_PICTURE_SIZE * AVATAR_PICTURE_SIZE * 4 + 1024UL * 1024UL;
+    unsigned char *png = (unsigned char *)malloc(cap);
+    if (png == NULL)
+    {
+        free(rgba);
+        return false;
+    }
+    PngWriteBuf wb = { png, 0, cap, false };
+    stbi_write_png_to_func(PngWriteCallback, &wb, AVATAR_PICTURE_SIZE, AVATAR_PICTURE_SIZE, 4, rgba,
+                           AVATAR_PICTURE_SIZE * 4);
+    free(rgba);
+
+    char path[300];
+    AvatarPathFor(xuid, path, sizeof(path));
+    CreateDirectoryA(AVATARS_DIR, NULL);
+    const bool written = !wb.overflow && wb.len > 0 && WriteWholeFile(path, png, wb.len);
+    free(png);
+    dprintf("[avatar] custom picture for %016llX: %s\n", xuid, written ? "saved" : "not saved");
+    return written;
+}
+
+bool SaveAvatarPng(unsigned long long xuid, const unsigned char *png, unsigned long size)
+{
+    static const unsigned char kPng[8] = { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
+    if (png == NULL || size < 8 || size > 2UL * 1024UL * 1024UL || memcmp(png, kPng, 8) != 0)
+        return false;
+    char path[300];
+    AvatarPathFor(xuid, path, sizeof(path));
+    CreateDirectoryA(AVATARS_DIR, NULL);
+    const bool written = WriteWholeFile(path, png, size);
+    dprintf("[avatar] stock picture for %016llX: %s\n", xuid, written ? "saved" : "not saved");
+    return written;
+}
+
+bool RemoveAvatarPicture(unsigned long long xuid)
+{
+    char path[300];
+    AvatarPathFor(xuid, path, sizeof(path));
+    if (GetFileAttributesA(path) == (DWORD)-1)
+        return true;
+    const bool removed = DeleteFileA(path) != 0;
+    dprintf("[avatar] custom picture for %016llX: %s\n", xuid, removed ? "removed" : "not removed");
+    return removed;
+}
+
 // OG Xbox icon from MobCat's repo. If the source PNG is larger than capacity,
 // decode and re-encode at 64x64 so it fits in the GOD header slot.
 static bool FetchMobCatIcon(unsigned long titleId, unsigned char *out, unsigned long capacity, unsigned long *outSize)

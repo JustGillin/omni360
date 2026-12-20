@@ -178,6 +178,21 @@ unsigned char *PictureFileBytes(const char *path, unsigned long *outSize);
 // its name in destDir. False if it won't decode or can't be written.
 bool ImportPicture(const char *srcPath, const char *destDir, char *outName, size_t outSize);
 
+// A profile's own avatar for the account picker and Home, kept in
+// game:\Avatars\<offline XUID>.png, cropped square and scaled to 256x256 so
+// it stays sharp at picker size. Save crops and writes one; Remove goes back
+// to the Xbox gamer picture; HasCustomAvatar is cheap enough per frame's
+// builder; Load hands back malloc'd 0xAARRGGBB pixels (free them).
+#define AVATARS_DIR "game:\\Avatars"
+#define AVATAR_PICTURE_SIZE 256
+bool HasCustomAvatar(unsigned long long xuid);
+bool LoadCustomAvatar(unsigned long long xuid, unsigned long **pixels, int *w, int *h);
+bool SaveAvatarPicture(unsigned long long xuid, const char *srcPath);
+// Writes a ready 256x256 PNG (a stock avatar from BuiltInAvatars.h) as the
+// profile's custom avatar without re-encoding it.
+bool SaveAvatarPng(unsigned long long xuid, const unsigned char *png, unsigned long size);
+bool RemoveAvatarPicture(unsigned long long xuid);
+
 // A game's catalog entry, as the game page shows it. Strings are UTF-8 and
 // may be empty.
 struct StoreDetails

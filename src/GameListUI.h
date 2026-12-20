@@ -1556,6 +1556,51 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount);
 // The signed-in profile's picture for Home, as 0xAARRGGBB pixels, row after
 // row - or NULL to clear it. Copied into a texture; the caller keeps pixels.
 void SetGamerPicture(const unsigned long *pixels, unsigned long w, unsigned long h);
+
+// The account picker at start and from Home's profile widget: a full-screen
+// row of profile circles, like a modern Xbox's. Each entry's picture is its
+// custom avatar when one is saved for it, else its 64x64 0xAARRGGBB gamer
+// picture, or NULL for a coloured disc. Up to UI_ACCOUNT_MAX profiles.
+#define UI_ACCOUNT_MAX 32
+#define UI_ACCOUNT_NAME_SIZE 16
+struct UiAccountEntry
+{
+    char gamertag[UI_ACCOUNT_NAME_SIZE];
+    unsigned long long id;        // offline XUID, for a stable fallback colour
+    const unsigned long *picture; // pictureWidth x pictureHeight 0xAARRGGBB, or NULL
+    int pictureWidth, pictureHeight;
+    bool customPicture;           // picture is a custom avatar, not the gamer picture
+};
+enum UiAccountPick
+{
+    UI_ACCOUNT_PICK_PROFILE,
+    UI_ACCOUNT_PICK_ADD,
+    UI_ACCOUNT_PICK_SKIP,
+    UI_ACCOUNT_PICK_AVATAR,         // Y on a profile: pick a custom avatar
+    UI_ACCOUNT_PICK_AVATAR_DEFAULT  // X on a profile with one: go back to the gamer picture
+};
+// Adds an "Add new" circle after the profiles, then Skip sign in. pickedIndex
+// gets the chosen profile's index when the result is a profile action (pick,
+// change avatar, or default avatar).
+int ShowAccountPickerUI(const UiAccountEntry *accounts, int count, int *pickedIndex);
+
+// The add-account screen behind Add new: the console's profiles that aren't
+// in the picker yet, plus Add new for the console's own sign-in UI. Returns
+// UI_ACCOUNT_PICK_PROFILE with *pickedIndex, UI_ACCOUNT_PICK_ADD for the
+// console's UI, or UI_ACCOUNT_PICK_SKIP on B.
+int ShowAccountChooserUI(const UiAccountEntry *accounts, int count, int *pickedIndex);
+
+// The avatar gallery behind Y on a profile: Omni360's stock pictures in a
+// grid, plus a "Your own picture" circle that opens the file picker. Returns
+// UI_AVATAR_PICK_BUILTIN with *builtInIndex (an index into BuiltInAvatars.h),
+// UI_AVATAR_PICK_OWN for the file picker, or UI_AVATAR_PICK_CANCEL on B.
+enum UiAvatarPick
+{
+    UI_AVATAR_PICK_CANCEL,
+    UI_AVATAR_PICK_BUILTIN,
+    UI_AVATAR_PICK_OWN
+};
+int ShowAvatarGalleryUI(int *builtInIndex);
 // The Profile widget's Picture: the gamer picture round or square, or the
 // profile's avatar, moving (Avatar.h) - head and shoulders, or all of it.
 enum UiProfilePicture
@@ -2524,31 +2569,6 @@ void RenderStatusFrame(const char *heading, const char *message, const char *det
 // NULL for none. Both drift slowly, so six hours don't sit on the same
 // pixels. See NightMode.h.
 void RenderNightFrame(const char *clock, const char *message);
-
-// ---------------------------------------------------------------------------
-// Who's playing today? - Settings, Sign in at start, Ask who's playing
-// ---------------------------------------------------------------------------
-//
-// The Xbox Series sign-in screen: a row of circles, one a profile with its
-// gamer picture and gamertag under it, then Add new and Skip sign in, over
-// the Home wallpaper. main.cpp runs the loop (it waits on the console's own
-// sign-in screen for Add new); this draws a frame of it.
-
-#define WHO_PICTURES_MAX 32
-
-struct WhosPlayingView
-{
-    const char *const *gamertags; // one a profile
-    int count;                    // profiles; Add new and Skip sign in follow them
-    int focus;                    // 0..count+1
-    bool waiting;                 // the console's sign-in screen is over it: nothing focused
-};
-
-// A profile's picture, by its place in the row; NULL pixels clears it, and
-// index -1 clears them all (when the screen is done).
-void UiSetWhoPicture(int index, const unsigned long *pixels, unsigned long width, unsigned long height);
-
-void RenderWhosPlayingFrame(const WhosPlayingView &view, const UiHint *hints, int hintCount);
 
 // The frame left on screen as a game starts: its Xbox Live wallpaper - the
 // one the Store's game page shows - filling the screen, waiting a moment
