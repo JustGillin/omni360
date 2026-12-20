@@ -552,10 +552,20 @@ static void RunTrainerMenu(DWORD titleId, HANDLE trainer)
         {
             if (c.toggle != NULL)
             {
+                const DWORD before = *c.state;
                 ((TrainerToggleFn)c.toggle)();
-                // As the trainer now has it, not what the call returned: what
-                // a toggle function returns isn't known for every trainer.
-                g_cheats[selected].on = *c.state != 0 ? 1 : 0;
+                // As the trainer then has it, not what the call returned: what
+                // a toggle function returns isn't known for every trainer. An
+                // XYZEngine trainer changes its flag a moment later, not in
+                // the call (Halo 3 read "on" straight after turning God off),
+                // so wait for it; one that never changes is taken as flipped.
+                DWORD now = before;
+                for (int waited = 0; waited < 1000 && now == before; waited += 50)
+                {
+                    Sleep(50);
+                    now = *c.state;
+                }
+                g_cheats[selected].on = (now != before ? now != 0 : before == 0) ? 1 : 0;
                 SaveCheatBits(titleId);
                 char shown[64];
                 NormalizeNameFromWide(c.name, shown, sizeof(shown));
