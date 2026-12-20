@@ -553,6 +553,8 @@ STR(STARTUP_VIDEO_WONT_PLAY_HELP, "The Xbox 360 plays only WMV9 videos with soun
 STR(STARTUP_VIDEO_NOT_COPIED_HELP, "The hard drive may be full.")
 STR(GAME_PAGE_SIDEBAR, "Sidebar on game pages")
 STR(GAME_PAGE_SIDEBAR_HELP, "Keeps the sidebar beside a game's page when you open it from Games or Home. Off, the page fills the screen.")
+STR(FILE_TITLE_NAMES, "Game names in file lists")
+STR(FILE_TITLE_NAMES_HELP, "Shows the game's name beside folders named with a title ID in Files and folder lists. Unknown IDs keep just the code. Names can also be added or corrected in TitleNames.csv beside Omni360.")
 STR(HOME_B_OPENS, "B on Home opens")
 STR(HOME_B_OPENS_HELP, "What the B button does on Home. Exit is the menu it has always opened. System swaps the two: Back opens Exit, B opens System. Nothing leaves B doing nothing on Home - for a console Omni360 starts as the dashboard, where getting out by accident is the last thing wanted.")
 STR(THEME, "Theme")

@@ -79,6 +79,7 @@ end-to-end on real hardware against a real 27-game library.
 #include "DiscSource.h"
 #include "ReadAhead.h"
 #include "TitleNames.h"
+#include "TitleOverrides.h"
 #include "XboxCompat.h"  // the Original Xbox emulator, checked before one starts
 #define HOMEBREW_CATALOG_DATA
 #include "HomebrewCatalog.h"
@@ -138,6 +139,7 @@ extern "C" LONG XexGetProcedureAddress(HANDLE module, DWORD ordinal, PVOID *outA
 #define STARTUP_VIDEO_KEY "startup-video: " // Video's file: a name in game:\Videos, or "Theme/name"
 #define VIDEOS_DIR "game:\\Videos"
 #define GAME_PAGE_SIDEBAR_KEY "game-page-sidebar: " // "off": game pages from Games take the whole screen (#76)
+#define FILE_TITLE_NAMES_KEY "file-title-names: " // "off": no game names beside Title ID folders in Files
 #define HOME_B_KEY "home-b-opens: "        // exit (default), system (B and Back swap) or off: what B does on Home (#59)
 #define FTP_KEY "ftp: "                     // "yes" runs the FTP server while Omni360 is open
 #define FTP_USER_KEY "ftp-user: "           // its username; xboxftp, as Aurora's, unless set
@@ -3955,6 +3957,21 @@ static bool GamePageSidebarOn()
     return g_gamePageSidebar != 0;
 }
 
+// Whether Title ID folders in Files and the folder lists show the game's
+// name beside the ID. On unless turned off. Read once and kept, like the
+// sidebar above.
+static int g_fileTitleNames = -1; // -1 not read yet
+static bool FileTitleNamesOn()
+{
+    if (g_fileTitleNames < 0)
+    {
+        char value[16];
+        GetSettingsPath(FILE_TITLE_NAMES_KEY, "yes", value, sizeof(value));
+        g_fileTitleNames = _stricmp(value, "off") != 0 ? 1 : 0;
+    }
+    return g_fileTitleNames != 0;
+}
+
 // What B does on Home (issue #59): the Exit menu, as it always has; the
 // System panel, with Back carrying the Exit menu instead (the two swap);
 // or nothing at all - for a console Omni360 starts as the dashboard, where
@@ -7428,6 +7445,7 @@ enum SettingsRow
     SETTINGS_ROW_STARTUP_ANIMATION, // the logo, the terminal, a video or nothing while starting: left and right step (issue #55); A on Video picks the video
     SETTINGS_ROW_STARTUP_PLAYS,     // the animation every time, or only at power-on: left and right
     SETTINGS_ROW_GAME_PAGE_SIDEBAR, // Games' sidebar beside a game's page, on or off (issue #76)
+    SETTINGS_ROW_FILE_TITLE_NAMES, // game names beside Title ID folders in Files, on or off
     SETTINGS_ROW_HOME_B,        // what B opens on Home: left and right (issue #59)
     SETTINGS_ROW_CASE_BANNER,  // the banner across 3D cases, on or off
     SETTINGS_ROW_SPEED_TEST,   // where a download's speed goes - SpeedTest.h
@@ -7805,6 +7823,10 @@ enum FolderPickResult
     FOLDER_CANCELLED
 };
 
+// Defined with Files below: "41560845 (Blur)" for a folder named for a
+// title ID, when the setting is on and a list knows the game.
+static bool FileFolderLabel(const char *name, char *out, size_t outSize);
+
 // Up a level, remembering the name of the folder - or the drive - left, to
 // put the highlight back on.
 static void GoUpFolder(char *path, size_t pathSize, char *cameFrom, size_t cameFromSize)
@@ -7825,6 +7847,7 @@ static FolderPickResult PickFolderSteps(const char *heading, const char *start, 
     static const char *labels[FOLDER_PICKER_MAX + 1];
     static const char *notes[FOLDER_PICKER_MAX + 1];
     static int icons[FOLDER_PICKER_MAX + 1];
+    static char folderLabels[FOLDER_PICKER_MAX][FOLDER_ENTRY_NAME_SIZE + 96];
     char path[MAX_TEXT_LENGTH] = "";
     // Opened at the folder it's set to now - Change - so keeping it is one
     // press: "Use this folder" has focus there, and only there.
@@ -7897,12 +7920,15 @@ static FolderPickResult PickFolderSteps(const char *heading, const char *start, 
         icons[count] = UI_ICON_CHECK;
         labels[count] = Tr(STR_USE_THIS_FOLDER);
         notes[count++] = NULL;
+        ReloadTitleOverrides();
         for (int i = 0; i < folders; ++i)
         {
             if (_stricmp(entries[i].name, cameFrom) == 0)
                 focus = count;
             icons[count] = UI_ICON_FOLDER;
             labels[count] = entries[i].name;
+            if (FileFolderLabel(entries[i].name, folderLabels[i], sizeof(folderLabels[i])))
+                labels[count] = folderLabels[i];
             notes[count++] = NULL;
         }
 
@@ -16406,6 +16432,14 @@ static void ToggleGamePageSidebar()
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
 }
 
+static void ToggleFileTitleNames()
+{
+    const bool on = !FileTitleNamesOn();
+    g_fileTitleNames = on ? 1 : 0; // holds until Omni360 closes even if it can't be saved
+    if (!SetSettingsValue(FILE_TITLE_NAMES_KEY, on ? "yes" : "off"))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+}
+
 static void ToggleClockSync()
 {
     const bool on = !ClockSyncAtStart();
@@ -17351,6 +17385,11 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
                            Tr(STR_GAME_PAGE_SIDEBAR_HELP));
         page.rows[page.count - 1].controls[0].on = GamePageSidebarOn();
 
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_FILE_TITLE_NAMES));
+        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_FILE_TITLE_NAMES,
+                           Tr(STR_FILE_TITLE_NAMES_HELP));
+        page.rows[page.count - 1].controls[0].on = FileTitleNamesOn();
+
         // What B does on Home, and Back with it in the swap (issue #59).
         {
             const StringId bNames[HOME_B_COUNT] = { STR_EXIT, STR_SYSTEM, STR_EH_NOTHING };
@@ -18055,6 +18094,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     case SETTINGS_ROW_SOUNDS:       ToggleUiSounds(); break;
     case SETTINGS_ROW_STARTUP_ANIMATION: PickStartupStyle(); break;
     case SETTINGS_ROW_GAME_PAGE_SIDEBAR: ToggleGamePageSidebar(); break;
+    case SETTINGS_ROW_FILE_TITLE_NAMES: ToggleFileTitleNames(); break;
     case SETTINGS_ROW_HOME_B:       StepHomeBOpens(1); break;
     case SETTINGS_ROW_CASE_BANNER:  ToggleCaseBanner(); break;
     case SETTINGS_ROW_WALLPAPER:    RunWallpaperPicker(); break;
@@ -25826,6 +25866,7 @@ static bool PickFileFromDrives(const char *heading, const char *empty, bool (*ac
 {
     static FolderEntry entries[FOLDER_PICKER_MAX];
     static const char *labels[FOLDER_PICKER_MAX];
+    static char folderLabels[FOLDER_PICKER_MAX][FOLDER_ENTRY_NAME_SIZE + 96];
     static int icons[FOLDER_PICKER_MAX];
     static int which[FOLDER_PICKER_MAX]; // each row's entry
     char path[MAX_TEXT_LENGTH] = "";
@@ -25869,6 +25910,7 @@ static bool PickFileFromDrives(const char *heading, const char *empty, bool (*ac
             GoUpFolder(path, sizeof(path), cameFrom, sizeof(cameFrom));
             continue;
         }
+        ReloadTitleOverrides();
         for (int i = 0; i < listed; ++i)
         {
             if (!entries[i].folder && !accept(entries[i].name))
@@ -25877,6 +25919,8 @@ static bool PickFileFromDrives(const char *heading, const char *empty, bool (*ac
                 focus = count;
             icons[count] = entries[i].folder ? UI_ICON_FOLDER : UI_ICON_FILE;
             labels[count] = entries[i].name;
+            if (entries[i].folder && FileFolderLabel(entries[i].name, folderLabels[count], sizeof(folderLabels[count])))
+                labels[count] = folderLabels[count];
             which[count++] = i;
         }
         if (count == 0)
@@ -30328,9 +30372,14 @@ static void LastTwoParts(const char *path, char *last, char *before, size_t size
 }
 
 // A game's name for its title ID - the library's (with its rename), the
-// Store's, the bundled list's - or NULL.
+// optional TitleNames.csv, the Store's, the bundled list's - or NULL.
 static const char *FilesTitleName(unsigned long titleId)
 {
+    // A content type's folder - 00007000 inside a Games on Demand game,
+    // 000B0000 - is never a game, wherever it is.
+    for (int t = 0; t < (int)(sizeof(kContentTypeNames) / sizeof(kContentTypeNames[0])); ++t)
+        if (kContentTypeNames[t].type == titleId)
+            return NULL;
     if (g_filesLibrary != NULL)
     {
         for (int i = 0; i < g_filesLibrary->count; ++i)
@@ -30339,27 +30388,47 @@ static const char *FilesTitleName(unsigned long titleId)
                 return ShownName(g_filesLibrary->games[i]);
         }
     }
+    const char *custom = TitleOverrideName(titleId);
+    if (custom != NULL && custom[0] != '\0')
+        return custom;
     static StoreGame store;
     if (StoreGameByTitleId(titleId, &store) && store.name != NULL && store.name[0] != '\0')
         return store.name;
     return LookupTitleName(titleId);
 }
 
-// Labels for what's in path, where path is one of Content's levels; entries
-// elsewhere keep their own names.
+// "41560845 (Blur)" for a folder named for a title ID, when the setting is
+// on and a list knows the game. False leaves the folder's own name.
+static bool FileFolderLabel(const char *name, char *out, size_t outSize)
+{
+    if (!FileTitleNamesOn())
+        return false;
+    unsigned long long value = 0;
+    if (!HexFolderName(name, 8, &value) || value == 0)
+        return false;
+    const char *known = FilesTitleName((unsigned long)value);
+    if (known == NULL || known[0] == '\0')
+        return false;
+    _snprintf(out, outSize, "%s (%s)", name, known);
+    out[outSize - 1] = '\0';
+    return true;
+}
+
+// Labels for what's in path: Content's profiles, title folders and content
+// types, and any other folder named for a title ID. Entries without a known
+// label keep their own names.
 static void LabelContentFolders(FilesListing &L, const char *path)
 {
     char last[64], before[64];
     LastTwoParts(path, last, before, sizeof(last));
     unsigned long long value = 0;
     const bool inContent = _stricmp(last, "Content") == 0;
-    const bool inProfile = HexFolderName(last, 16, &value);
     const bool inTitle = HexFolderName(last, 8, &value) && HexFolderName(before, 16, &value);
-    if (!inContent && !inProfile && !inTitle)
-        return;
 
     ProfileEntry profiles[32];
     const int profileCount = inContent ? ListProfiles(profiles, 32) : 0;
+    const bool titlesOn = FileTitleNamesOn();
+    ReloadTitleOverrides();
 
     for (int i = 0; i < L.count; ++i)
     {
@@ -30377,8 +30446,6 @@ static void LabelContentFolders(FilesListing &L, const char *path)
                     what = profiles[p].gamertag;
             }
         }
-        else if (inProfile && HexFolderName(e.name, 8, &value))
-            what = FilesTitleName((unsigned long)value);
         else if (inTitle && HexFolderName(e.name, 8, &value))
         {
             for (int t = 0; t < (int)(sizeof(kContentTypeNames) / sizeof(kContentTypeNames[0])) && what == NULL; ++t)
@@ -30387,7 +30454,9 @@ static void LabelContentFolders(FilesListing &L, const char *path)
                     what = Tr(kContentTypeNames[t].name);
             }
         }
-        if (what == NULL)
+        else if (titlesOn && HexFolderName(e.name, 8, &value))
+            what = FilesTitleName((unsigned long)value);
+        if (what == NULL || what[0] == '\0')
             continue;
         _snprintf(L.labels[i], sizeof(L.labels[i]), "%s (%s)", e.name, what);
         L.labels[i][sizeof(L.labels[i]) - 1] = '\0';

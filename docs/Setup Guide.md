@@ -81,6 +81,15 @@ Covers, wallpapers, fonts, startup videos and trainers can be picked straight fr
 
 **Installing from an ISO.** In **Browse files**, press **A** on an `.iso` (or **Y → Install**). It installs as that game's disc would, to the folder new games go to, and the ISO stays where it is. This is the way to install an ISO of 4 GB or more from an exFAT or NTFS drive. Several can wait in the Queue; keep the drive plugged in until they're done.
 
+**Game names in file lists.** In **Browse files** and the folder pickers, a folder named with a title ID shows the game's name beside it, like `41560845 (Blur)`. Names come from your library, the Store's list and the built-in list, and **Settings → Personalize → Game names in file lists** turns them off. To add a game the lists don't have or fix a name, put a `TitleNames.csv` in Omni360's folder (beside `Omni360.xex`), one `TITLEID,Name` a line:
+
+```
+41560845,Blur
+4D5307E6,"Halo 3"
+```
+
+The ID is up to eight hex digits, names are UTF-8 and lines starting with `#` or `;` are skipped. IDs not in any list keep just the code.
+
 <details>
 <summary><b>The settings.txt lines, for editing by hand</b></summary>
 <br>
