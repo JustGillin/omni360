@@ -1893,6 +1893,15 @@ STORAGE_REMOVE_PARTS_MANY = Das entfernt {1} Elemente und gibt {3} frei.
 STORAGE_REMOVED_PARTS_MANY = {1} Elemente entfernt
 STORAGE_MANAGE_GAME = Spiel verwalten
 STORAGE_MANAGE_SHORT = Verwalten
+MOVE_TO_DEFAULT = In Standardordner verschieben
+MOVE_TO_DEFAULT_ALREADY_NOTE = Bereits dort
+MOVE_TO_DEFAULT_ALREADY_HEADING = Bereits im Standardordner
+MOVE_TO_DEFAULT_DRIVE_MISSING = Standardlaufwerk nicht verbunden
+MOVE_TO_DEFAULT_DRIVE_MISSING_DETAIL = Schließe {1} an oder wähle unter Wohin neue Inhalte kommen einen anderen Ordner.
+MOVE_TO_DEFAULT_IN_QUEUE = {1} wird bereits verschoben
+MOVE_TO_DEFAULT_COULDNT_CREATE = Zielordner konnte nicht erstellt werden
+MOVE_TO_DEFAULT_CONFIRM = Nach {1} verschieben?
+MOVE_TO_DEFAULT_CONFIRM_DETAIL = Spielstände, DLC und Titel-Updates bleiben, wo sie sind.
 
 # ---- First setup (main.cpp RunFirstSetup, GameListUI.cpp RenderSetupFrame)
 SETUP_STEP_USE = Nutzung

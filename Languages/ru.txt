@@ -1895,6 +1895,15 @@ STORAGE_REMOVE_PARTS_MANY = Будет удалён {1} объект. Освоб
 STORAGE_REMOVED_PARTS_MANY = Удалён {1} объект | Удалено {1} объекта | Удалено {1} объектов
 STORAGE_MANAGE_GAME = Управление игрой
 STORAGE_MANAGE_SHORT = Управлять
+MOVE_TO_DEFAULT = Переместить по умолчанию
+MOVE_TO_DEFAULT_ALREADY_NOTE = Уже там
+MOVE_TO_DEFAULT_ALREADY_HEADING = Уже в папке по умолчанию
+MOVE_TO_DEFAULT_DRIVE_MISSING = Диск по умолчанию не подключён
+MOVE_TO_DEFAULT_DRIVE_MISSING_DETAIL = Подключите {1} или выберите другую папку в разделе «Куда сохранять новое».
+MOVE_TO_DEFAULT_IN_QUEUE = {1} уже перемещается
+MOVE_TO_DEFAULT_COULDNT_CREATE = Не удалось создать папку назначения
+MOVE_TO_DEFAULT_CONFIRM = Переместить в {1}?
+MOVE_TO_DEFAULT_CONFIRM_DETAIL = Сохранения, DLC и обновления игры останутся на месте.
 
 # ---- First setup (main.cpp RunFirstSetup, GameListUI.cpp RenderSetupFrame)
 SETUP_STEP_USE = Использование

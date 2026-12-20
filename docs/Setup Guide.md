@@ -166,6 +166,8 @@ Some entries share a title ID with another: Episodes from Liberty City with GTA 
 
 **Y → Details**, on a game or an app, shows where it is on your drives (each disc's folder, for a game on more than one), its size once Storage has counted it, and its title ID and media ID: the same details DLC and title updates show. **Open in file manager** goes to its folder, which helps when copying title updates, DLC or mods over FTP.
 
+**Y → Move to default** moves a game into its folder from **Where new things go**: Games for Xbox 360 games, Original Xbox for those, and **Arcade, DLC & updates** for Arcade and indie games. Its note says where that is, or **Already there**. After you confirm, it moves in the Queue like a move in the file manager: to another drive, it copies first and removes the original only once the copy is complete. Its saves, DLC and title updates stay where they are; the console finds those on any drive. A game extracted into a content folder, like a modded Rock Band 3, isn't offered it, because the original game can share that folder.
+
 Three ways to get them across:
 
 - **USB drive** — easiest. Copy to a FAT32 drive from your PC or phone, then either run from the USB or use a file manager (Aurora, XEX Menu) to move the files to the internal HDD.

@@ -27,6 +27,7 @@ enum FileJobKind
 {
     FILE_JOB_COPY,
     FILE_JOB_MOVE,
+    FILE_JOB_MOVE_GAME,   // a library game (and any sibling .data folder) to its default folder
     FILE_JOB_DELETE,
     FILE_JOB_TITLE_UPDATE // a title update from XboxUnity - see EnqueueTitleUpdateDownload
 };
@@ -40,6 +41,18 @@ void StopFileJobs(unsigned long timeoutMs);
 // it goes into ("Usb0:\Games") - unused for a delete. False if the queue is
 // full or the worker isn't running.
 bool EnqueueFileJob(FileJobKind kind, const char *source, const char *destFolder);
+
+// Moves a library game (an extracted folder, or an STFS/GOD package with
+// any sibling "<package>.data" folder) into destFolder, creating parent
+// folders along destFolder as needed and cleaning up empty Content
+// title/type folders left behind on the source drive when cleanContentParents
+// is true. label names it on the Queue, and titleId gives it its cover art.
+// Returns the job's id, or 0 if the queue is full or the worker isn't running.
+int EnqueueGameMoveJob(const char *source, const char *destFolder, bool cleanContentParents,
+                       unsigned long titleId, const char *label);
+
+// Whether source already has a waiting or active file job.
+bool HasPendingFileJobFor(const char *source);
 
 // Copies a file off a USB drive Omni360 reads itself (UsbVolumes.h) into
 // destFolder on the hard drive, right away on this thread - for a picture, a
@@ -66,6 +79,6 @@ int SnapshotFileJobs(QueueJobSnapshot *out, int maxJobs);
 int PendingFileJobCount();
 void CancelFileJob(int id);
 void RemoveFileJob(int id);
-bool TakeFinishedFileJob(QueueJobSnapshot *out);
+bool TakeFinishedFileJob(QueueJobSnapshot *out, bool *movedGame = NULL);
 
 #endif

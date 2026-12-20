@@ -1893,6 +1893,15 @@ STORAGE_REMOVE_PARTS_MANY = {1} öğe kaldırılır ve {3} alan açılır.
 STORAGE_REMOVED_PARTS_MANY = {1} öğe kaldırıldı
 STORAGE_MANAGE_GAME = Oyunu yönet
 STORAGE_MANAGE_SHORT = Yönet
+MOVE_TO_DEFAULT = Varsayılana taşı
+MOVE_TO_DEFAULT_ALREADY_NOTE = Zaten orada
+MOVE_TO_DEFAULT_ALREADY_HEADING = Zaten varsayılan klasöründe
+MOVE_TO_DEFAULT_DRIVE_MISSING = Varsayılan sürücü bağlı değil
+MOVE_TO_DEFAULT_DRIVE_MISSING_DETAIL = {1} sürücüsünü bağlayın veya Yeni öğelerin gideceği yer altından başka bir klasör seçin.
+MOVE_TO_DEFAULT_IN_QUEUE = {1} zaten taşınıyor
+MOVE_TO_DEFAULT_COULDNT_CREATE = Hedef klasör oluşturulamadı
+MOVE_TO_DEFAULT_CONFIRM = {1} konumuna taşınsın mı?
+MOVE_TO_DEFAULT_CONFIRM_DETAIL = Kayıtları, DLC'leri ve oyun güncellemeleri olduğu yerde kalır.
 
 # ---- First setup (main.cpp RunFirstSetup, GameListUI.cpp RenderSetupFrame)
 SETUP_STEP_USE = Kullanım

@@ -26996,6 +26996,258 @@ static void ChooseLaunchFile(unsigned long titleId, const char *folder, const ch
 // Y on a library game, on Home or the grid: favourite it, rename it, and
 // what its page's buttons do - DLC, title updates, its trainer, Manage - so
 // they're a press away wherever the game is.
+static bool StorageTitleInQueue(unsigned long titleId);
+
+// The on-disk file or folder to move for one disc/copy of a library game:
+// a folder game's top folder (its parent if it's in Disc1 / DVD1), or a
+// package's own file path.
+static void GameMoveSourcePath(const char *packagePath, bool isFolder, char *out, size_t outSize)
+{
+    if (isFolder)
+        FolderGameTopFolder(packagePath, out, outSize);
+    else
+    {
+        _snprintf(out, outSize, "%s", packagePath);
+        out[outSize - 1] = '\0';
+    }
+}
+
+// Where a library game belongs by default, following Settings > Where new
+// things go and the game's platform type:
+//   - Xbox 360: gamesPath (<gamesPath>\<TitleID>\<ContentType> for GOD/STFS
+//     packages, or FolderGamesRoot(gamesPath) / gamesPath for folder games)
+//   - Original Xbox: OgInstallFolder (og-install:, or gamesPath when set to
+//     "With Games")
+//   - Arcade (XBLA) & Indie (XBLIG): g_contentBase (Arcade, DLC & updates)
+// destFolder receives the exact directory the file or game folder moves into;
+// baseDisplay (optional) receives the human-readable configured base folder.
+// Returns false if a package lacks a valid title ID or content type.
+static bool GameDefaultMoveTarget(const InstalledGame &game, const char *gamesPath, bool isFolder,
+                                  char *destFolder, size_t destFolderSize,
+                                  char *baseDisplay, size_t baseDisplaySize)
+{
+    const LibraryFilter kind = FilterOfGame(game);
+    char base[MAX_TEXT_LENGTH];
+    if (kind == LIBRARY_FILTER_XBOX)
+        OgInstallFolder(gamesPath, base, sizeof(base));
+    else if (kind == LIBRARY_FILTER_ARCADE || kind == LIBRARY_FILTER_INDIE)
+    {
+        _snprintf(base, sizeof(base), "%s", g_contentBase);
+        base[sizeof(base) - 1] = '\0';
+    }
+    else
+    {
+        _snprintf(base, sizeof(base), "%s", gamesPath);
+        base[sizeof(base) - 1] = '\0';
+    }
+
+    if (isFolder)
+    {
+        if (IsContentFolderPath(base))
+            FolderGamesRoot(base, destFolder, destFolderSize);
+        else
+        {
+            _snprintf(destFolder, destFolderSize, "%s", base);
+            destFolder[destFolderSize - 1] = '\0';
+        }
+        if (baseDisplay != NULL && baseDisplaySize > 0)
+            FolderDisplayName(destFolder, baseDisplay, baseDisplaySize);
+        return destFolder[0] != '\0';
+    }
+
+    // STFS / GOD package: <base>\<TitleID>\<ContentType>
+    unsigned long diskTitleId = game.titleId;
+    unsigned long diskContentType = game.contentType;
+    if (kind == LIBRARY_FILTER_INDIE && (IsIndieGameKey(game.titleId) || game.contentType == INDIE_GAMES_CONTENT_TYPE))
+    {
+        diskTitleId = INDIE_GAMES_TITLE_ID;
+        diskContentType = INDIE_GAMES_CONTENT_TYPE;
+    }
+    if (diskTitleId == 0 || diskContentType == 0)
+        return false;
+
+    _snprintf(destFolder, destFolderSize, "%s\\%08lX\\%08lX", base, diskTitleId, diskContentType);
+    destFolder[destFolderSize - 1] = '\0';
+    if (baseDisplay != NULL && baseDisplaySize > 0)
+        FolderDisplayName(base, baseDisplay, baseDisplaySize);
+    return true;
+}
+
+// Whether every disc/copy of game is already inside its platform's default folder.
+static bool GameAlreadyInDefault(const InstalledGame &game, const char *gamesPath)
+{
+    const int discCount = 1 + game.otherDiscCount;
+    for (int d = 0; d < discCount; ++d)
+    {
+        const char *pkgPath = (d == 0) ? game.packagePath : game.otherDiscs[d - 1].path;
+        const bool isFolder = (d == 0) ? game.folder : game.otherDiscs[d - 1].folder;
+        char src[MAX_TEXT_LENGTH], parent[MAX_TEXT_LENGTH], destFolder[MAX_TEXT_LENGTH];
+        GameMoveSourcePath(pkgPath, isFolder, src, sizeof(src));
+        if (!GameDefaultMoveTarget(game, gamesPath, isFolder, destFolder, sizeof(destFolder), NULL, 0))
+            return false;
+        FolderParent(src, parent, sizeof(parent));
+        if (!SameFolder(parent, destFolder))
+            return false;
+    }
+    return true;
+}
+
+// "Move to default": moves every disc/copy of game not already in its
+// platform's default folder into that folder on the background FileJobs
+// queue, once confirmed. Saves, DLC and title updates stay untouched.
+static void MoveGameToDefault(const InstalledGame &game, const char *shown, const char *gamesPath)
+{
+    const unsigned long storageKey = StorageKeyFor(game);
+    if (StorageTitleInQueue(storageKey))
+    {
+        char heading[192];
+        TrFormat(heading, sizeof(heading), STR_STORAGE_IN_QUEUE, shown);
+        heading[sizeof(heading) - 1] = '\0';
+        ShowShellToast(heading, Tr(STR_STORAGE_IN_QUEUE_DETAIL), UI_TOAST_ERROR);
+        return;
+    }
+
+    // Collect every unique source path across the game's discs that isn't
+    // already in its default folder.
+    enum { MAX_MOVE_DISCS = 16 };
+    static char sources[MAX_MOVE_DISCS][MAX_TEXT_LENGTH];
+    static char dests[MAX_MOVE_DISCS][MAX_TEXT_LENGTH];
+    bool cleanParents[MAX_MOVE_DISCS];
+    int moveCount = 0;
+    char displayDest[MAX_TEXT_LENGTH] = "";
+
+    const int discCount = 1 + game.otherDiscCount;
+    for (int d = 0; d < discCount && moveCount < MAX_MOVE_DISCS; ++d)
+    {
+        const char *pkgPath = (d == 0) ? game.packagePath : game.otherDiscs[d - 1].path;
+        const bool isFolder = (d == 0) ? game.folder : game.otherDiscs[d - 1].folder;
+        if (isFolder && InContentTypeFolder(pkgPath))
+        {
+            // An extracted game in a content type folder (a modded Rock Band
+            // 3, issue #46): the folder may hold the original game's package
+            // too, and would go with it.
+            ShowShellToast(Tr(STR_FILES_COULDNT_MOVE), shown, UI_TOAST_ERROR);
+            return;
+        }
+        char src[MAX_TEXT_LENGTH], parent[MAX_TEXT_LENGTH], destFolder[MAX_TEXT_LENGTH], baseName[MAX_TEXT_LENGTH];
+        GameMoveSourcePath(pkgPath, isFolder, src, sizeof(src));
+        if (!GameDefaultMoveTarget(game, gamesPath, isFolder, destFolder, sizeof(destFolder), baseName, sizeof(baseName)))
+        {
+            ShowShellToast(Tr(STR_FILES_COULDNT_MOVE), shown, UI_TOAST_ERROR);
+            return;
+        }
+        if (displayDest[0] == '\0')
+        {
+            _snprintf(displayDest, sizeof(displayDest), "%s", baseName);
+            displayDest[sizeof(displayDest) - 1] = '\0';
+        }
+        FolderParent(src, parent, sizeof(parent));
+        if (SameFolder(parent, destFolder))
+            continue;
+
+        // Deduplicate multi-disc folder games that share one top folder.
+        bool seen = false;
+        for (int k = 0; k < moveCount; ++k)
+            if (SameFolder(sources[k], src))
+                seen = true;
+        if (seen)
+            continue;
+
+        if (HasPendingFileJobFor(src))
+        {
+            char heading[192];
+            TrFormat(heading, sizeof(heading), STR_MOVE_TO_DEFAULT_IN_QUEUE, shown);
+            heading[sizeof(heading) - 1] = '\0';
+            ShowShellToast(heading, displayDest, UI_TOAST_INFO);
+            return;
+        }
+        if (IsDiscPath(src) || IsDiscPath(destFolder))
+        {
+            ShowShellToast(Tr(STR_FILES_DISC_IS_READ_ONLY), Tr(STR_FILES_DISC_COPY_FROM_IT), UI_TOAST_ERROR);
+            return;
+        }
+        if (IsUsbVolumePath(src) || IsUsbVolumePath(destFolder))
+        {
+            ShowShellToast(Tr(STR_FILES_DRIVE_IS_READ_ONLY), Tr(STR_FILES_DRIVE_COPY_FROM_IT), UI_TOAST_ERROR);
+            return;
+        }
+
+        // Check destination drive is mounted and reachable before queueing.
+        char drive[16], driveRoot[24];
+        DriveOfPath(destFolder, drive, sizeof(drive));
+        _snprintf(driveRoot, sizeof(driveRoot), "%s\\", drive);
+        driveRoot[sizeof(driveRoot) - 1] = '\0';
+        if (drive[0] == '\0' || GetFileAttributesA(driveRoot) == (DWORD)-1)
+        {
+            char detail[192];
+            TrFormat(detail, sizeof(detail), STR_MOVE_TO_DEFAULT_DRIVE_MISSING_DETAIL,
+                     drive[0] != '\0' ? drive : destFolder);
+            detail[sizeof(detail) - 1] = '\0';
+            ShowShellToast(Tr(STR_MOVE_TO_DEFAULT_DRIVE_MISSING), detail, UI_TOAST_ERROR);
+            return;
+        }
+
+        // Pre-flight collision check: never overwrite an existing file/folder.
+        const char *slash = strrchr(src, '\\');
+        const char *leaf = slash != NULL ? slash + 1 : src;
+        char targetPath[MAX_TEXT_LENGTH];
+        _snprintf(targetPath, sizeof(targetPath), "%s\\%s", destFolder, leaf);
+        targetPath[sizeof(targetPath) - 1] = '\0';
+        if (GetFileAttributesA(targetPath) != (DWORD)-1)
+        {
+            ShowShellToast(Tr(STR_FILES_COULDNT_MOVE), Tr(STR_FILES_ALREADY_THERE), UI_TOAST_ERROR);
+            return;
+        }
+
+        _snprintf(sources[moveCount], MAX_TEXT_LENGTH, "%s", src);
+        sources[moveCount][MAX_TEXT_LENGTH - 1] = '\0';
+        _snprintf(dests[moveCount], MAX_TEXT_LENGTH, "%s", destFolder);
+        dests[moveCount][MAX_TEXT_LENGTH - 1] = '\0';
+        cleanParents[moveCount] = !isFolder;
+        moveCount++;
+    }
+
+    if (moveCount == 0)
+    {
+        ShowShellToast(Tr(STR_MOVE_TO_DEFAULT_ALREADY_HEADING), displayDest, UI_TOAST_INFO);
+        return;
+    }
+
+    // Gigabytes, maybe to another drive: said first, with where to.
+    {
+        char message[MAX_TEXT_LENGTH + 64];
+        TrFormat(message, sizeof(message), STR_MOVE_TO_DEFAULT_CONFIRM, displayDest);
+        message[sizeof(message) - 1] = '\0';
+        if (!ShowConfirmUI(shown, message, Tr(STR_MOVE_TO_DEFAULT_CONFIRM_DETAIL), Tr(STR_FILES_MOVE)))
+            return;
+    }
+
+    const unsigned long coverId = GameCoverKey(game);
+    int added = 0;
+    for (int i = 0; i < moveCount; ++i)
+    {
+        if (EnqueueGameMoveJob(sources[i], dests[i], cleanParents[i], coverId, shown) != 0)
+            added++;
+    }
+
+    if (added == moveCount)
+    {
+        char detail[256];
+        _snprintf(detail, sizeof(detail), "%s   -   %s", shown, displayDest);
+        detail[sizeof(detail) - 1] = '\0';
+        ShowShellToast(Tr(STR_ADDED_TO_THE_QUEUE), detail, UI_TOAST_SUCCESS);
+    }
+    else if (added > 0)
+    {
+        char message[96];
+        TrFormat(message, sizeof(message), STR_FILES_SOME_QUEUED, TrNum(added), TrNum(moveCount));
+        message[sizeof(message) - 1] = '\0';
+        ShowShellToast(Tr(STR_FILES_QUEUE_FULL), message, UI_TOAST_ERROR);
+    }
+    else
+        ShowShellToast(Tr(STR_FILES_QUEUE_FULL), Tr(STR_FILES_TRY_AGAIN_WHEN), UI_TOAST_ERROR);
+}
+
 static bool TakeOpenInFiles(Shell &shell, const Library &lib, const char *gamesPath);
 
 static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char *gamesPath, TitleUpdateAuth &auth)
@@ -27041,6 +27293,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         OPTION_TRAINER_FROM_DRIVE,
         OPTION_HIDE,
         OPTION_DETAILS,
+        OPTION_MOVE_DEFAULT,
         OPTION_MANAGE,
         OPTION_COUNT
     };
@@ -27121,6 +27374,13 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     // Where it is and its IDs (#116), for FTP and telling releases apart.
     labels[count] = Tr(STR_GAME_DETAILS);
     options[count++] = OPTION_DETAILS;
+    // To this kind of game's folder in Where new things go. Not an extracted
+    // game in a content type folder, which may share it with the original.
+    if (!(lib.games[index].folder && InContentTypeFolder(lib.games[index].packagePath)))
+    {
+        labels[count] = Tr(STR_MOVE_TO_DEFAULT);
+        options[count++] = OPTION_MOVE_DEFAULT;
+    }
     // Last, as on the page: its parts on every drive.
     labels[count] = Tr(STR_STORAGE_MANAGE_SHORT);
     options[count++] = OPTION_MANAGE;
@@ -27135,11 +27395,25 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     // too: snapshotted after this one closed, it had this one's dimming in
     // it, and came out darker.
     HoldDialogBackdrop();
-    // The trainer's row says when it's set to start, as the game's page does.
+    // The trainer's row says when it's set to start, as the game's page does;
+    // Move to default shows where it will go (or that it's already there).
+    char moveDefaultNote[MAX_TEXT_LENGTH] = "";
+    const bool alreadyDefault = GameAlreadyInDefault(lib.games[index], gamesPath);
+    if (!alreadyDefault)
+    {
+        char unusedDest[MAX_TEXT_LENGTH];
+        GameDefaultMoveTarget(lib.games[index], gamesPath, lib.games[index].folder,
+                              unusedDest, sizeof(unusedDest), moveDefaultNote, sizeof(moveDefaultNote));
+    }
     const char *notes[OPTION_COUNT] = { NULL };
     for (int i = 0; i < count; ++i)
+    {
         if (options[i] == OPTION_TRAINER && TrainerOnFor(lib, titleId))
             notes[i] = Tr(STR_TRAINER_CHEAT_ON);
+        else if (options[i] == OPTION_MOVE_DEFAULT)
+            notes[i] = alreadyDefault ? Tr(STR_MOVE_TO_DEFAULT_ALREADY_NOTE)
+                                      : (moveDefaultNote[0] != '\0' ? moveDefaultNote : NULL);
+    }
     int icons[OPTION_COUNT];
     for (int i = 0; i < count; ++i)
     {
@@ -27160,6 +27434,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         case OPTION_TRAINER_FROM_DRIVE: icons[i] = UI_ICON_TRAINER; break;
         case OPTION_HIDE:              icons[i] = hidden ? UI_ICON_SHOW : UI_ICON_HIDE; break;
         case OPTION_DETAILS:           icons[i] = UI_ICON_FILE; break;
+        case OPTION_MOVE_DEFAULT:      icons[i] = UI_ICON_MOVE; break;
         case OPTION_MANAGE:            icons[i] = UI_ICON_STORAGE; break;
         default:                       icons[i] = UI_ICON_NONE; break;
         }
@@ -27258,6 +27533,9 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         if (!SetRename(titleId, name, NULL))
             ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
         ResortLibrary(shell, lib, titleId, name);
+        break;
+    case OPTION_MOVE_DEFAULT:
+        MoveGameToDefault(lib.games[index], shown, gamesPath);
         break;
     case OPTION_MANAGE:
         // A page over this one; B comes back to it.
@@ -29707,10 +29985,16 @@ static void HandleFinishedDownloads(Shell &shell, bool &haveAuth)
 
     // A copy, move or delete: the file manager's folders are listed again,
     // and the Storage page measures again when it's next shown.
-    while (TakeFinishedFileJob(&job))
+    bool movedGame = false;
+    while (TakeFinishedFileJob(&job, &movedGame))
     {
         shell.stale = true;
         shell.filesStale = true;
+        if (movedGame && (job.outcome == QUEUE_OUTCOME_INSTALLED || job.outcome == QUEUE_OUTCOME_PARTIAL))
+        {
+            shell.rescanLibrary = true;
+            EnsureFolderGamesScanned();
+        }
         if (!job.notify)
             continue;
         char message[192];
