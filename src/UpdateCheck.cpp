@@ -36,6 +36,9 @@ static HANDLE g_thread = NULL;
 static UpdateState g_state = UPDATE_NOT_CHECKED;
 static UpdateInfo g_info;
 static unsigned long g_changes = 0;
+// The fetched releases, newest first, kept for the About page's release notes.
+static UpdateRelease g_releases[UPDATE_RELEASE_HISTORY_MAX];
+static int g_releaseCount = 0;
 
 // Under the lock.
 static void SetState(UpdateState state)
@@ -313,6 +316,9 @@ static DWORD WINAPI CheckEntry(LPVOID)
     UpdateState result = UPDATE_FAILED;
     UpdateInfo found;
     memset(&found, 0, sizeof(found));
+    UpdateRelease history[UPDATE_RELEASE_HISTORY_MAX];
+    int historyCount = 0;
+    bool gotHistory = false;
 
     cJSON *root = (status == 200) ? cJSON_ParseWithLength(reply, (size_t)len) : NULL;
     if (root != NULL && cJSON_IsArray(root))
@@ -333,7 +339,24 @@ static DWORD WINAPI CheckEntry(LPVOID)
                 best = release;
                 bestVersion = tag->valuestring;
             }
+            // The API answers newest first, so the first ten applicable
+            // releases in order are the ones the About page lists.
+            if (historyCount < UPDATE_RELEASE_HISTORY_MAX)
+            {
+                UpdateRelease &entry = history[historyCount++];
+                memset(&entry, 0, sizeof(entry));
+                const char *version = tag->valuestring;
+                if (version[0] == 'v' || version[0] == 'V')
+                    version++;
+                CopyString(entry.version, sizeof(entry.version), version);
+                const cJSON *name = cJSON_GetObjectItemCaseSensitive(release, "name");
+                CopyString(entry.title, sizeof(entry.title),
+                           cJSON_IsString(name) && name->valuestring[0] != '\0' ? name->valuestring : version);
+                const cJSON *body = cJSON_GetObjectItemCaseSensitive(release, "body");
+                PlainNotes(cJSON_IsString(body) ? body->valuestring : "", entry.notes, sizeof(entry.notes));
+            }
         }
+        gotHistory = true;
 
         if (best != NULL && CompareVersions(bestVersion, CURRENT_VERSION) > 0)
         {
@@ -367,6 +390,12 @@ static DWORD WINAPI CheckEntry(LPVOID)
     EnterCriticalSection(&g_lock);
     if (result == UPDATE_AVAILABLE)
         g_info = found;
+    if (gotHistory)
+    {
+        g_releaseCount = historyCount;
+        if (historyCount > 0)
+            memcpy(g_releases, history, sizeof(UpdateRelease) * (size_t)historyCount);
+    }
     SetState(result);
     LeaveCriticalSection(&g_lock);
     return 0;
@@ -627,4 +656,17 @@ const char *UpdateInstallResultText(UpdateInstallResult result)
     case UPDATE_INSTALL_SWAP_FAILED:     return Tr(STR_UPDATE_RESULT_SWAP);
     }
     return Tr(STR_SOMETHING_WENT_WRONG);
+}
+
+int GetReleaseHistory(UpdateRelease *out, int max)
+{
+    if (!g_lockReady || out == NULL || max <= 0)
+        return 0;
+
+    EnterCriticalSection(&g_lock);
+    const int count = g_releaseCount < max ? g_releaseCount : max;
+    if (count > 0)
+        memcpy(out, g_releases, sizeof(UpdateRelease) * (size_t)count);
+    LeaveCriticalSection(&g_lock);
+    return count;
 }

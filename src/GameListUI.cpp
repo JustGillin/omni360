@@ -54,6 +54,7 @@ enum NavIconId
     NAV_ICON_SETTINGS,
     NAV_ICON_DRIVE,
     NAV_ICON_USB,
+    NAV_ICON_MEMORY,
     NAV_ICON_FOLDER,
     NAV_ICON_CHECK,
     NAV_ICON_KEYBOARD,
@@ -101,6 +102,7 @@ static const unsigned short kNavIconGlyph[NAV_ICON_COUNT] = {
     0xE272, // gear-six
     0xE29E, // hard-drive
     0xE956, // usb
+    0xE9C4, // memory
     0xE24A, // folder
     0xE182, // check
     0xE2D8, // keyboard
@@ -10400,6 +10402,7 @@ static int NavIconForListIcon(int icon)
     {
     case UI_ICON_DRIVE:    return NAV_ICON_DRIVE;
     case UI_ICON_USB:      return NAV_ICON_USB;
+    case UI_ICON_MEMORY:   return NAV_ICON_MEMORY;
     case UI_ICON_FOLDER:   return NAV_ICON_FOLDER;
     case UI_ICON_CHECK:    return NAV_ICON_CHECK;
     case UI_ICON_KEYBOARD: return NAV_ICON_KEYBOARD;

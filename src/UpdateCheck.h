@@ -40,6 +40,18 @@ struct UpdateInfo
     unsigned long long xexSize;
 };
 
+// One release in the About page's release notes log, newest first. The same
+// fetched list that finds a newer version fills these, so a console that's
+// up to date still has the notes of its own and earlier releases. Ten at
+// most (the API request's page size).
+#define UPDATE_RELEASE_HISTORY_MAX 10
+struct UpdateRelease
+{
+    char version[32];  // "0.40.0-beta", without the tag's "v"
+    char title[128];   // the release's name, or the version
+    char notes[2048];  // its description, Markdown taken out, '\n' between lines
+};
+
 // Whether InstallUpdate can install this one: it has an XEX and a signature.
 inline bool UpdateInstallable(const UpdateInfo &info)
 {
@@ -80,6 +92,11 @@ void StartUpdateCheck();
 // Where the last check got to; info is filled in when an update is available.
 // changeCount goes up each time the state changes, for noticing one.
 UpdateState GetUpdateState(UpdateInfo *info, unsigned long *changeCount);
+
+// The releases from the last successful check, newest first, for the About
+// page's release notes log. Copies up to max into out and returns how many
+// were copied; zero before a check has succeeded or after a failed first one.
+int GetReleaseHistory(UpdateRelease *out, int max);
 
 // Compares two versions like "0.2.0-beta" and "v0.10.1": the numbers first,
 // then a version without a suffix above the same one with ("0.3.0" is newer
