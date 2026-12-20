@@ -1914,6 +1914,8 @@ STR(MOVE_TO_DEFAULT_DRIVE_MISSING, "Default drive isn't connected")
 STR(MOVE_TO_DEFAULT_DRIVE_MISSING_DETAIL, "Connect {1} or pick another folder under Where new things go.")
 STR(MOVE_TO_DEFAULT_IN_QUEUE, "{1} is already moving")
 STR(MOVE_TO_DEFAULT_COULDNT_CREATE, "Couldn't create the destination folder")
+STR(MOVE_TO_DEFAULT_CONFIRM, "Move it to {1}?")
+STR(MOVE_TO_DEFAULT_CONFIRM_DETAIL, "Its saves, DLC and title updates stay where they are.")
 
 // ---- First setup (main.cpp RunFirstSetup, GameListUI.cpp RenderSetupFrame) --
 STR(SETUP_STEP_USE,             "Use")

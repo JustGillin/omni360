@@ -1889,6 +1889,8 @@ MOVE_TO_DEFAULT_DRIVE_MISSING = Az alapértelmezett meghajtó nincs csatlakoztat
 MOVE_TO_DEFAULT_DRIVE_MISSING_DETAIL = Csatlakoztasd a(z) {1} meghajtót, vagy válassz másik mappát az Új dolgok helye alatt.
 MOVE_TO_DEFAULT_IN_QUEUE = {1} már áthelyezés alatt áll
 MOVE_TO_DEFAULT_COULDNT_CREATE = Nem sikerült létrehozni a célmappát
+MOVE_TO_DEFAULT_CONFIRM = Áthelyezed ide: {1}?
+MOVE_TO_DEFAULT_CONFIRM_DETAIL = A mentései, DLC-i és címfrissítései ott maradnak, ahol vannak.
 
 # ---- First setup (main.cpp RunFirstSetup, GameListUI.cpp RenderSetupFrame)
 SETUP_STEP_USE = Használat

@@ -1890,6 +1890,8 @@ MOVE_TO_DEFAULT_DRIVE_MISSING = 默认驱动器未连接
 MOVE_TO_DEFAULT_DRIVE_MISSING_DETAIL = 请连接 {1}，或在“新内容存放位置”下选择其他文件夹。
 MOVE_TO_DEFAULT_IN_QUEUE = {1} 正在移动
 MOVE_TO_DEFAULT_COULDNT_CREATE = 无法创建目标文件夹
+MOVE_TO_DEFAULT_CONFIRM = 移动到 {1}？
+MOVE_TO_DEFAULT_CONFIRM_DETAIL = 存档、DLC 和标题更新会留在原处。
 
 # ---- First setup (main.cpp RunFirstSetup, GameListUI.cpp RenderSetupFrame)
 SETUP_STEP_USE = 用途

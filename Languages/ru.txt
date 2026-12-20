@@ -1891,6 +1891,8 @@ MOVE_TO_DEFAULT_DRIVE_MISSING = Диск по умолчанию не подкл
 MOVE_TO_DEFAULT_DRIVE_MISSING_DETAIL = Подключите {1} или выберите другую папку в разделе «Куда сохранять новое».
 MOVE_TO_DEFAULT_IN_QUEUE = {1} уже перемещается
 MOVE_TO_DEFAULT_COULDNT_CREATE = Не удалось создать папку назначения
+MOVE_TO_DEFAULT_CONFIRM = Переместить в {1}?
+MOVE_TO_DEFAULT_CONFIRM_DETAIL = Сохранения, DLC и обновления игры останутся на месте.
 
 # ---- First setup (main.cpp RunFirstSetup, GameListUI.cpp RenderSetupFrame)
 SETUP_STEP_USE = Использование

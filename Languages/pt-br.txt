@@ -1889,6 +1889,8 @@ MOVE_TO_DEFAULT_DRIVE_MISSING = A unidade padrão não está conectada
 MOVE_TO_DEFAULT_DRIVE_MISSING_DETAIL = Conecte {1} ou escolha outra pasta em Para onde vão as novidades.
 MOVE_TO_DEFAULT_IN_QUEUE = {1} já está sendo movido
 MOVE_TO_DEFAULT_COULDNT_CREATE = Não foi possível criar a pasta de destino
+MOVE_TO_DEFAULT_CONFIRM = Mover para {1}?
+MOVE_TO_DEFAULT_CONFIRM_DETAIL = Os jogos salvos, DLC e atualizações de título ficam onde estão.
 
 # ---- First setup (main.cpp RunFirstSetup, GameListUI.cpp RenderSetupFrame)
 SETUP_STEP_USE = Uso

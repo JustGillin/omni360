@@ -1889,6 +1889,8 @@ MOVE_TO_DEFAULT_DRIVE_MISSING = La unidad predeterminada no está conectada
 MOVE_TO_DEFAULT_DRIVE_MISSING_DETAIL = Conecta {1} o elige otra carpeta en Dónde van las cosas nuevas.
 MOVE_TO_DEFAULT_IN_QUEUE = {1} ya se está moviendo
 MOVE_TO_DEFAULT_COULDNT_CREATE = No se pudo crear la carpeta de destino
+MOVE_TO_DEFAULT_CONFIRM = ¿Moverlo a {1}?
+MOVE_TO_DEFAULT_CONFIRM_DETAIL = Sus partidas guardadas, DLC y actualizaciones de título se quedan donde están.
 
 # ---- First setup (main.cpp RunFirstSetup, GameListUI.cpp RenderSetupFrame)
 SETUP_STEP_USE = Uso

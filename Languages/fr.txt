@@ -1889,6 +1889,8 @@ MOVE_TO_DEFAULT_DRIVE_MISSING = Le lecteur par défaut n'est pas connecté
 MOVE_TO_DEFAULT_DRIVE_MISSING_DETAIL = Branchez {1} ou choisissez un autre dossier dans Où vont les nouveautés.
 MOVE_TO_DEFAULT_IN_QUEUE = {1} est déjà en cours de déplacement
 MOVE_TO_DEFAULT_COULDNT_CREATE = Impossible de créer le dossier de destination
+MOVE_TO_DEFAULT_CONFIRM = Le déplacer vers {1} ?
+MOVE_TO_DEFAULT_CONFIRM_DETAIL = Ses sauvegardes, DLC et mises à jour du titre restent où elles sont.
 
 # ---- First setup (main.cpp RunFirstSetup, GameListUI.cpp RenderSetupFrame)
 SETUP_STEP_USE = Utiliser

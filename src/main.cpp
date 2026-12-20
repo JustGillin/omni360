@@ -22259,8 +22259,6 @@ static StoreGameView MakeStoreGameView(Shell &shell, const Library &lib)
     // Its Trainer's button (issue #100), where the game has one or the pack
     // offers one: the picker for the one it has, the download for the pack's.
     view.buttons[STORE_GAME_BUTTON_TRAINER] = TrainerButtonLabel(lib, g_storeGame.titleId);
-    if (PageLibraryGame(lib) != NULL)
-        view.buttons[STORE_GAME_BUTTON_MOVE_DEFAULT] = Tr(STR_MOVE_TO_DEFAULT);
     if (GamePageManages(lib))
         view.buttons[STORE_GAME_BUTTON_MANAGE] = Tr(STR_STORAGE_MANAGE_SHORT); // else not shown
 
@@ -27037,9 +27035,9 @@ static bool GameAlreadyInDefault(const InstalledGame &game, const char *gamesPat
     return true;
 }
 
-// One-tap "Move to default": moves every disc/copy of game not already in its
-// platform's default folder directly into that folder on the background FileJobs
-// queue, with no destination picker. Saves, DLC and title updates stay untouched.
+// "Move to default": moves every disc/copy of game not already in its
+// platform's default folder into that folder on the background FileJobs
+// queue, once confirmed. Saves, DLC and title updates stay untouched.
 static void MoveGameToDefault(const InstalledGame &game, const char *shown, const char *gamesPath)
 {
     const unsigned long storageKey = StorageKeyFor(game);
@@ -27066,6 +27064,14 @@ static void MoveGameToDefault(const InstalledGame &game, const char *shown, cons
     {
         const char *pkgPath = (d == 0) ? game.packagePath : game.otherDiscs[d - 1].path;
         const bool isFolder = (d == 0) ? game.folder : game.otherDiscs[d - 1].folder;
+        if (isFolder && InContentTypeFolder(pkgPath))
+        {
+            // An extracted game in a content type folder (a modded Rock Band
+            // 3, issue #46): the folder may hold the original game's package
+            // too, and would go with it.
+            ShowShellToast(Tr(STR_FILES_COULDNT_MOVE), shown, UI_TOAST_ERROR);
+            return;
+        }
         char src[MAX_TEXT_LENGTH], parent[MAX_TEXT_LENGTH], destFolder[MAX_TEXT_LENGTH], baseName[MAX_TEXT_LENGTH];
         GameMoveSourcePath(pkgPath, isFolder, src, sizeof(src));
         if (!GameDefaultMoveTarget(game, gamesPath, isFolder, destFolder, sizeof(destFolder), baseName, sizeof(baseName)))
@@ -27148,6 +27154,15 @@ static void MoveGameToDefault(const InstalledGame &game, const char *shown, cons
     {
         ShowShellToast(Tr(STR_MOVE_TO_DEFAULT_ALREADY_HEADING), displayDest, UI_TOAST_INFO);
         return;
+    }
+
+    // Gigabytes, maybe to another drive: said first, with where to.
+    {
+        char message[MAX_TEXT_LENGTH + 64];
+        TrFormat(message, sizeof(message), STR_MOVE_TO_DEFAULT_CONFIRM, displayDest);
+        message[sizeof(message) - 1] = '\0';
+        if (!ShowConfirmUI(shown, message, Tr(STR_MOVE_TO_DEFAULT_CONFIRM_DETAIL), Tr(STR_FILES_MOVE)))
+            return;
     }
 
     const unsigned long coverId = GameCoverKey(game);
@@ -27302,9 +27317,13 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     // Where it is and its IDs (#116), for FTP and telling releases apart.
     labels[count] = Tr(STR_GAME_DETAILS);
     options[count++] = OPTION_DETAILS;
-    // One-tap move to this platform's configured default folder.
-    labels[count] = Tr(STR_MOVE_TO_DEFAULT);
-    options[count++] = OPTION_MOVE_DEFAULT;
+    // To this kind of game's folder in Where new things go. Not an extracted
+    // game in a content type folder, which may share it with the original.
+    if (!(lib.games[index].folder && InContentTypeFolder(lib.games[index].packagePath)))
+    {
+        labels[count] = Tr(STR_MOVE_TO_DEFAULT);
+        options[count++] = OPTION_MOVE_DEFAULT;
+    }
     // Last, as on the page: its parts on every drive.
     labels[count] = Tr(STR_STORAGE_MANAGE_SHORT);
     options[count++] = OPTION_MANAGE;
@@ -31782,8 +31801,6 @@ static void RenderGamePageFrame(Shell &shell, const Library &lib, UiHint *hints,
             hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_TITLE_UPDATES), TrW(STR_UPDATES));
         else if (f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_TRAINER && TrainerButtonLabel(lib, g_storeGame.titleId) != NULL)
             hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_TRAINER));
-        else if (f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_MOVE_DEFAULT)
-            hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_MOVE_TO_DEFAULT));
         else if (f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_MANAGE)
             hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_STORAGE_MANAGE_GAME), TrW(STR_STORAGE_MANAGE_SHORT));
         hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_BUTTON_BACK));
@@ -36646,12 +36663,6 @@ int main()
                         else
                             TakeOpenInFiles(shell, lib, gamesPath);
                     }
-                }
-                else if (f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_MOVE_DEFAULT && PageLibraryGame(lib) != NULL)
-                {
-                    const InstalledGame *g = PageLibraryGame(lib);
-                    MoveGameToDefault(*g, ShownName(*g), gamesPath);
-                    acted = true;
                 }
                 else if (f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_MANAGE && GamePageManages(lib))
                 {

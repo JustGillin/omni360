@@ -1889,6 +1889,8 @@ MOVE_TO_DEFAULT_DRIVE_MISSING = Domyślny dysk nie jest podłączony
 MOVE_TO_DEFAULT_DRIVE_MISSING_DETAIL = Podłącz {1} lub wybierz inny folder w sekcji Gdzie trafiają nowe rzeczy.
 MOVE_TO_DEFAULT_IN_QUEUE = {1} jest już przenoszona
 MOVE_TO_DEFAULT_COULDNT_CREATE = Nie udało się utworzyć folderu docelowego
+MOVE_TO_DEFAULT_CONFIRM = Przenieść do {1}?
+MOVE_TO_DEFAULT_CONFIRM_DETAIL = Zapisy, DLC i aktualizacje zostają tam, gdzie są.
 
 # ---- First setup (main.cpp RunFirstSetup, GameListUI.cpp RenderSetupFrame)
 SETUP_STEP_USE = Użycie
