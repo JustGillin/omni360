@@ -251,6 +251,7 @@ TRAINER_NOTE = What's turned on here starts with the game, every time you play i
 TRAINER_IS_ON = Trainer on
 TRAINER_LAUNCH_MESSAGE = {1} starts with its trainer: {2}. Trainers are made by fans, not the game's makers. They can make a game crash, freeze or act strangely, and they're for playing offline. If something goes wrong, play without it.
 TRAINER_LAUNCH_DETAIL = Turn it off for good in the game's Options, bud.
+TRAINER_LAUNCH_DETAIL_MENU = In the game, {1} opens its menu. Turn it off for good in the game's Options, bud.
 TRAINER_PLAY_WITHOUT = Play without it
 TRAINER_CHEAT_ON = On
 TRAINER_CHEAT_OFF = Off

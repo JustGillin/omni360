@@ -6,7 +6,7 @@
 // console's own message box on it, so the game's input is held by the dialog
 // and every cheat can be turned on or off through the trainer's live table.
 // Settings -> General -> Xbox Guide -> Trainer menu shortcut picks the pair
-// ("trainer-menu: " in settings.txt), Back + Start unless changed. Turned off,
+// ("trainer-menu: " in settings.txt), Back + RB unless changed. Turned off,
 // nothing is watched.
 
 void TrainerMenuStart(void);

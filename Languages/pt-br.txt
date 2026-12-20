@@ -251,6 +251,7 @@ TRAINER_NOTE = O que estiver ligado aqui começa com o jogo, toda vez que você 
 TRAINER_IS_ON = Trainer ligado
 TRAINER_LAUNCH_MESSAGE = {1} começa com o trainer: {2}. Trainers são feitos por fãs, não pelos criadores do jogo. Eles podem fazer o jogo travar, congelar ou agir de forma estranha, e são para jogar offline. Se algo der errado, jogue sem ele.
 TRAINER_LAUNCH_DETAIL = Desligue de vez nas Opções do jogo.
+TRAINER_LAUNCH_DETAIL_MENU = No jogo, {1} abre o menu dele. Desligue de vez nas Opções do jogo.
 TRAINER_PLAY_WITHOUT = Jogar sem ele
 TRAINER_CHEAT_ON = Ligado
 TRAINER_CHEAT_OFF = Desligado

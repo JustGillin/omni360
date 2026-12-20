@@ -252,6 +252,7 @@ TRAINER_NOTE = 此处开启的选项会在每次启动游戏时生效。
 TRAINER_IS_ON = 修改器已开启
 TRAINER_LAUNCH_MESSAGE = {1} 将使用修改器 {2} 启动。修改器由玩家制作，可能导致游戏崩溃、卡死或异常，仅供离线游玩。若出现问题，请关闭修改器再玩。
 TRAINER_LAUNCH_DETAIL = 可在游戏的“选项”中永久关闭。
+TRAINER_LAUNCH_DETAIL_MENU = 在游戏中按 {1} 打开其菜单。可在游戏的“选项”中永久关闭。
 TRAINER_PLAY_WITHOUT = 不使用修改器
 TRAINER_CHEAT_ON = 开
 TRAINER_CHEAT_OFF = 关

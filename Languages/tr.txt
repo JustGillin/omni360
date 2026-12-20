@@ -251,6 +251,7 @@ TRAINER_NOTE = Burada açtığın özellikler oyunu her başlattığında devrey
 TRAINER_IS_ON = Trainer açık
 TRAINER_LAUNCH_MESSAGE = {1}, trainer'ı {2} ile başlatılıyor. Trainer'ları oyun yapımcıları değil hayranlar hazırlar. Oyun çökebilir, donabilir veya garip davranabilir; çevrimdışı oynamak içindir. Sorun çıkarsa trainer olmadan oyna.
 TRAINER_LAUNCH_DETAIL = Oyunun Seçenekler bölümünden kalıcı olarak kapat.
+TRAINER_LAUNCH_DETAIL_MENU = Oyunda {1} menüsünü açar. Oyunun Seçenekler bölümünden kalıcı olarak kapat.
 TRAINER_PLAY_WITHOUT = Trainersız oyna
 TRAINER_CHEAT_ON = Açık
 TRAINER_CHEAT_OFF = Kapalı

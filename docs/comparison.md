@@ -84,7 +84,7 @@ Omni360 is intended to manage the whole path from a physical disc or downloaded 
 - Controller-friendly interface, multiple storage devices and external USB installation.
 - Shows time and can synchronize it over the internet, useful if the console's CMOS battery is no longer keeping time.
 - Temperature and IP information are available through a hidden menu.
-- While a game runs with its trainer loaded, pressing **Back + Start** (or the pair chosen in Settings) opens a menu over the game to turn the trainer's cheats on or off.
+- While a game runs with its trainer loaded, pressing **Back + RB** (or the pair chosen in Settings) opens a menu over the game to turn the trainer's cheats on or off.
 - A customizable home screen (Edit Home: carousel, tiles, widgets, a grid of pages across and down, colours, wallpapers, fonts, sounds and button art), saved as themes. A Theme Store downloads themes other people made, and a theme can be shared from the console with a QR code. Startup can be the logo, a terminal, or a video you pick (converted to WMV9 on a PC first); Omni360 doesn't ship Xbox's own start-up videos.
 - Change any game's cover, from Xbox Live, Xbox Unity, LaunchBox and MobCat or your own picture.
 - Public source code under AGPL-3.0.

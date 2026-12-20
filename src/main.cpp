@@ -160,7 +160,7 @@ static bool StartsAtPowerOn();
 #define PLAY_TIME_KEY "play-time: "       // "off": don't count time played (the Guide plugin does); on unless turned off
 #define PLAY_TIME_FILE_NAME "PlayTime.txt" // the Guide plugin's count: GuidePlugin/main.cpp, beside its files
 #define GUIDE_TEMPS_KEY "guide-temps: "   // "off": hide console temperatures on the Guide's Home tab; on unless turned off
-#define TRAINER_MENU_KEY "trainer-menu: " // "back+start", "lb+rb", "back+lb", "back+rb" or "off": (GuidePlugin/) // the in-game trainer menu shortcut
+#define TRAINER_MENU_KEY "trainer-menu: " // "back+rb", "back+lb", "lb+rb", "back+start" or "off": (GuidePlugin/) // the in-game trainer menu shortcut
 #define HOMEBREW_MIRROR_KEY "homebrew-mirror: " // for testing: homebrew from "http://PC:8000", a folder of the repo's .7z files
 #define CREDENTIALS_FILE "game:\\ArchiveOrgKeys.txt"
 #define OG_INSTALL_KEY "og-install: " // where Original Xbox games install; unset: with the other games
@@ -8503,15 +8503,16 @@ static void StepClock(int step)
     dprintf("Clock set to %s\n", value);
 }
 
-static const char *const kTrainerMenuValues[] = { "back+start", "lb+rb", "back+lb", "back+rb", "off" };
+static const char *const kTrainerMenuValues[] = { "back+rb", "back+lb", "lb+rb", "back+start", "off" };
 enum TrainerMenuShortcutCount { TRAINER_MENU_SHORTCUTS = 5 };
 
-// The in-game trainer menu's button pair; Back + Start unless chosen otherwise.
+// The in-game trainer menu's button pair; Back + RB unless chosen otherwise
+// (XYZEngine trainers have their own menu on Back + Start).
 // The Guide plugin reads the same "trainer-menu: " key.
 static int TrainerMenuShortcutSetting()
 {
     char value[24];
-    GetSettingsPath(TRAINER_MENU_KEY, "back+start", value, sizeof(value));
+    GetSettingsPath(TRAINER_MENU_KEY, "back+rb", value, sizeof(value));
     for (int i = 0; i < TRAINER_MENU_SHORTCUTS; ++i)
         if (_stricmp(value, kTrainerMenuValues[i]) == 0)
             return i;
@@ -8524,7 +8525,7 @@ static void StepTrainerMenuShortcut(int step)
     if (next < 0 || next >= TRAINER_MENU_SHORTCUTS)
         return;
     const char *value = kTrainerMenuValues[next];
-    if (!SetSettingsValue(TRAINER_MENU_KEY, strcmp(value, "back+start") == 0 ? "" : value))
+    if (!SetSettingsValue(TRAINER_MENU_KEY, strcmp(value, "back+rb") == 0 ? "" : value))
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
     dprintf("Trainer menu shortcut set to %s\n", value);
 }
@@ -17623,8 +17624,8 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         page.rows[page.count - 1].controls[0].on = PlayTimeOn();
         {
             static const StringId shortcutNames[TRAINER_MENU_SHORTCUTS] = {
-                STR_TRAINER_MENU_BACK_START, STR_TRAINER_MENU_LB_RB, STR_TRAINER_MENU_BACK_LB,
-                STR_TRAINER_MENU_BACK_RB, STR_TRAINER_MENU_OFF
+                STR_TRAINER_MENU_BACK_RB, STR_TRAINER_MENU_BACK_LB, STR_TRAINER_MENU_LB_RB,
+                STR_TRAINER_MENU_BACK_START, STR_TRAINER_MENU_OFF
             };
             const int shortcut = TrainerMenuShortcutSetting();
             AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_TRAINER_MENU));
@@ -21634,8 +21635,22 @@ static bool ConfirmTrainerLaunch(const InstalledGame &game)
     char message[700];
     TrFormat(message, sizeof(message), STR_TRAINER_LAUNCH_MESSAGE, ShownName(game), on);
     message[sizeof(message) - 1] = '\0';
+    // The menu's shortcut, so it's seen before it's needed (it needs the
+    // Guide plugin, so DashLaunch).
+    const char *detail = Tr(STR_TRAINER_LAUNCH_DETAIL);
+    char withShortcut[300];
+    static const StringId shortcutNames[TRAINER_MENU_SHORTCUTS - 1] = {
+        STR_TRAINER_MENU_BACK_RB, STR_TRAINER_MENU_BACK_LB, STR_TRAINER_MENU_LB_RB, STR_TRAINER_MENU_BACK_START
+    };
+    const int shortcut = TrainerMenuShortcutSetting();
+    if (shortcut < TRAINER_MENU_SHORTCUTS - 1 && DashLaunchLoaded())
+    {
+        TrFormat(withShortcut, sizeof(withShortcut), STR_TRAINER_LAUNCH_DETAIL_MENU, Tr(shortcutNames[shortcut]));
+        withShortcut[sizeof(withShortcut) - 1] = '\0';
+        detail = withShortcut;
+    }
     const char *buttons[3] = { Tr(STR_PLAY), Tr(STR_TRAINER_PLAY_WITHOUT), Tr(STR_BUTTON_BACK) };
-    switch (ShowAlertButtonsUI(Tr(STR_TRAINER_IS_ON), message, Tr(STR_TRAINER_LAUNCH_DETAIL), buttons, 3, 10, 0))
+    switch (ShowAlertButtonsUI(Tr(STR_TRAINER_IS_ON), message, detail, buttons, 3, 10, 0))
     {
     case 0:
         return true;

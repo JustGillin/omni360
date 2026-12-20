@@ -251,6 +251,7 @@ TRAINER_NOTE = Was hier eingeschaltet ist, startet bei jedem Spielen mit dem Spi
 TRAINER_IS_ON = Trainer an
 TRAINER_LAUNCH_MESSAGE = {1} startet mit seinem Trainer: {2}. Trainer stammen von Fans, nicht von den Machern des Spiels. Sie können ein Spiel abstürzen, einfrieren oder seltsam verhalten lassen und sind für das Offline-Spielen gedacht. Wenn etwas schiefgeht, spiel ohne.
 TRAINER_LAUNCH_DETAIL = Dauerhaft ausschalten kannst du ihn in den Optionen des Spiels.
+TRAINER_LAUNCH_DETAIL_MENU = Im Spiel öffnet {1} sein Menü. Dauerhaft ausschalten kannst du ihn in den Optionen des Spiels.
 TRAINER_PLAY_WITHOUT = Ohne spielen
 TRAINER_CHEAT_ON = An
 TRAINER_CHEAT_OFF = Aus

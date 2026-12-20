@@ -251,6 +251,7 @@ TRAINER_NOTE = Az itt bekapcsolt dolgok minden játékindításkor elindulnak a 
 TRAINER_IS_ON = Tréner bekapcsolva
 TRAINER_LAUNCH_MESSAGE = A(z) {1} ezzel a trénerrel indul: {2}. A trénereket rajongók készítik, nem a játék fejlesztői. A játék összeomolhat, lefagyhat vagy furcsán működhet tőlük. Csak offline játékhoz valók. Ha gond adódik, játssz nélkülük.
 TRAINER_LAUNCH_DETAIL = Végleg kikapcsolhatod a játék Beállításaiban.
+TRAINER_LAUNCH_DETAIL_MENU = Játék közben a {1} megnyitja a menüjét. Végleg kikapcsolhatod a játék Beállításaiban.
 TRAINER_PLAY_WITHOUT = Játék nélküle
 TRAINER_CHEAT_ON = Be
 TRAINER_CHEAT_OFF = Ki

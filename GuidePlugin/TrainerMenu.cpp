@@ -392,9 +392,11 @@ static DWORD ComboMaskFor(const char *value)
         return XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER;
     if (value != NULL && _stricmp(value, "back+lb") == 0)
         return XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_LEFT_SHOULDER;
-    if (value != NULL && _stricmp(value, "back+rb") == 0)
-        return XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_RIGHT_SHOULDER;
-    return XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_START;
+    if (value != NULL && _stricmp(value, "back+start") == 0)
+        return XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_START;
+    // Back + RB unless chosen otherwise: XYZEngine trainers open their own
+    // menu on Back + Start, and LB + RB is dual-wielding in Halo.
+    return XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_RIGHT_SHOULDER;
 }
 
 static bool LoadLiveCheats(HANDLE trainer)
@@ -647,7 +649,7 @@ static DWORD WINAPI TrainerMenuWorker(LPVOID)
             latch = false;
             char value[32];
             if (!ReadSettingsValue("trainer-menu: ", value, sizeof(value)))
-                strcpy(value, "back+start");
+                strcpy(value, "back+rb");
             comboMask = ComboMaskFor(value);
             LoadMenuText();
             GuideLog("trainer menu: trainer for %08lX is loaded, shortcut %s (mask %04X)", (unsigned long)rawTitle,
