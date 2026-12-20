@@ -40,6 +40,11 @@ int EnumerateFolderGames(const char *root, InstalledGame *outGames, int maxGames
 // multi-disc game's discs all are; else the path itself.
 void FolderGameTopFolder(const char *packagePath, char *out, size_t outSize);
 
+// A folder game's executable, into out: default.xex, default.xbe, else a
+// .xex named after the folder or the only .xex there - a port's SM64.xex
+// (issue #124). False, and out empty, when there's none.
+bool FolderGameExecutable(const char *dir, char *out, size_t outSize);
+
 // Apps and homebrew, for the Apps and Homebrew pages: the same walk, but a
 // folder is one when it holds default.xex or default.xbe at its top - or,
 // without those, exactly one other .xex, as Aurora's Aurora.xex. Each is

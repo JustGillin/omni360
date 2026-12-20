@@ -16,6 +16,7 @@ DESCRIPTION : Starting games and other apps. See Launch.h.
 #include "Trainers.h"   // StartTrainerFor
 #include "GameInstaller.h" // FolderGameLaunchName
 #include "GameMarks.h"     // LaunchFileFor, issue #70
+#include "FolderGames.h"   // FolderGameExecutable: a port's own .xex, issue #124
 
 // NTSTATUSes, which xtl.h doesn't define.
 extern "C" LONG XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
@@ -227,14 +228,10 @@ void LaunchInstalledGame(const InstalledGame &game)
             else
                 dprintf("[launch] %08lX starts through %s\n", game.titleId, special);
         }
-        if (exe[0] == '\0')
+        // default.xex, default.xbe, or a port's own .xex (issue #124).
+        if (exe[0] == '\0' && !FolderGameExecutable(game.packagePath, exe, sizeof(exe)))
         {
             _snprintf(exe, sizeof(exe), "%s\\default.xex", game.packagePath);
-            exe[sizeof(exe) - 1] = '\0';
-        }
-        if (!IsFile(exe))
-        {
-            _snprintf(exe, sizeof(exe), "%s\\default.xbe", game.packagePath);
             exe[sizeof(exe) - 1] = '\0';
         }
         // By its drive's name first, then its device's path - the order an
