@@ -140,6 +140,7 @@ def main():
         "    HOMEBREW_KIND_APP,",
         "    HOMEBREW_KIND_HOMEBREW,",
         "    HOMEBREW_KIND_EMULATOR,",
+        "    HOMEBREW_KIND_PORT, // featured.json's ports - the catalog has none",
         "    HOMEBREW_KIND_COUNT",
         "};",
         "",

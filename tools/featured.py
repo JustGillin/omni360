@@ -22,9 +22,21 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 FEATURED = os.path.join(ROOT, 'featured.json')
 MAX_GAMES = 5
 LABEL_BYTES = 63  # FeaturedSet::label, less its terminator
-HOMEBREW_MAX = 8      # FEATURED_HOMEBREW_MAX
+HOMEBREW_MAX = 24     # FEATURED_HOMEBREW_MAX: the homebrew and the ports together
 HOMEBREW_FIELDS = {'name': 63, 'author': 63, 'description': 599, 'repo': 95, 'asset': 47, 'folder': 41}
 HOMEBREW_KINDS = ('app', 'homebrew', 'emulator')
+PORT_FIELDS = {'unpack': 47}
+GAME_FIELDS = {'name': 95, 'url': 299, 'take': 23, 'save_as': 47}
+GAME_URL = 'https://archive.org/download/'
+
+
+def asset_matches(name, asset):
+    """As Featured.cpp's AssetMatches: how it ends, or with one '*', how it starts and ends."""
+    name, asset = name.lower(), asset.lower()
+    if '*' not in asset:
+        return name.endswith(asset)
+    head, tail = asset.split('*', 1)
+    return len(name) >= len(head) + len(tail) and name.startswith(head) and name.endswith(tail)
 REPO = re.compile(r'^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$')
 ART_URL = 'http://download.xbox.com/content/images/66acd000-77fe-1000-9115-d802%s/1033/background.jpg'
 
@@ -104,13 +116,49 @@ def check_games(games, where, shown, errors, warnings, ids):
             ids.add(tid)
 
 
+def plain(name):
+    return not name.startswith('.') and not any(c in name for c in '\\/:*?"<>|')
+
+
+def check_port(item, where, errors):
+    """A port's own fields and its game, as Featured.cpp's ReadPortGame takes them."""
+    for field, most in PORT_FIELDS.items():
+        if len(item.get(field, '').encode('utf-8')) > most:
+            errors.append('%s: %s is longer than %d bytes' % (where, field, most))
+    if item.get('unpack') and not plain(item['unpack']):
+        errors.append('%s: unpack should be a plain folder name' % where)
+    game = item.get('game')
+    if not isinstance(game, dict):
+        errors.append('%s: needs a "game"' % where)
+        return
+    for field, most in GAME_FIELDS.items():
+        value = game.get(field, '')
+        if field in ('name', 'url', 'take') and not value:
+            errors.append('%s: its game needs a %s' % (where, field))
+        if len(value.encode('utf-8')) > most:
+            errors.append('%s: its game\'s %s is longer than %d bytes' % (where, field, most))
+    url = game.get('url', '')
+    if not url.startswith(GAME_URL) or not url.lower().endswith('.zip'):
+        errors.append('%s: its game is a .zip under %s' % (where, GAME_URL))
+    if not game.get('take', '').startswith('.'):
+        errors.append('%s: its game\'s take is file types, ".z64" or ".bin;.cue"' % where)
+    if game.get('save_as') and not plain(game['save_as']):
+        errors.append('%s: its game\'s save_as should be a plain file name' % where)
+    crc = game.get('crc', '')
+    if crc and not re.match(r'^[0-9A-Fa-f]{8}$', str(crc)):
+        errors.append('%s: its game\'s crc is 8 hex digits' % where)
+
+
 def check_homebrew(items, releases, errors, warnings):
-    """The featured homebrew: what Featured.cpp's ReadHomebrew takes, and with
-    releases, that GitHub's latest release has a file it would install."""
+    """The featured homebrew and ports: what Featured.cpp's ReadHomebrew takes,
+    and with releases, that GitHub's latest release has a file it would install."""
     if len(items) > HOMEBREW_MAX:
-        errors.append('homebrew: only the first %d are shown' % HOMEBREW_MAX)
+        errors.append('homebrew and ports: only the first %d are shown' % HOMEBREW_MAX)
     for n, item in enumerate(items, 1):
-        where = 'homebrew %d (%s)' % (n, item.get('name', 'no name'))
+        port = item.get('_port', False)
+        where = '%s %d (%s)' % ('port' if port else 'homebrew', n, item.get('name', 'no name'))
+        if port:
+            check_port(item, where, errors)
         for field, most in HOMEBREW_FIELDS.items():
             value = item.get(field, '')
             if field != 'author' and not value:
@@ -122,7 +170,7 @@ def check_homebrew(items, releases, errors, warnings):
         folder = item.get('folder', '')
         if folder.startswith('.') or any(c in folder for c in '\\/:*?"<>|'):
             errors.append('%s: folder should be a plain folder name' % where)
-        if item.get('kind', 'app') not in HOMEBREW_KINDS:
+        if not port and item.get('kind', 'app') not in HOMEBREW_KINDS:
             errors.append('%s: kind is one of %s' % (where, ', '.join(HOMEBREW_KINDS)))
         if releases and REPO.match(item.get('repo', '')):
             url = 'https://api.github.com/repos/%s/releases/latest' % item['repo']
@@ -135,7 +183,7 @@ def check_homebrew(items, releases, errors, warnings):
                 continue
             prefix = 'https://github.com/%s/releases/download/' % item['repo']
             files = [a for a in release.get('assets', [])
-                     if a['name'].lower().endswith(item.get('asset', '').lower())
+                     if asset_matches(a['name'], item.get('asset', ''))
                      and a['browser_download_url'].startswith(prefix)]
             if not files:
                 errors.append('%s: %s has no file ending "%s"' % (where, release.get('tag_name'), item.get('asset')))
@@ -201,7 +249,8 @@ def check(art, releases=False):
             if not ok:
                 errors.append('%s (%s) has no wallpaper on Xbox Live - pick another game' % (tid, shown[tid][0]))
 
-    check_homebrew(data.get('homebrew', []), releases, errors, warnings)
+    ports = [dict(p, _port=True) for p in data.get('ports', [])]
+    check_homebrew(data.get('homebrew', []) + ports, releases, errors, warnings)
 
     for w in warnings:
         print('warning: ' + w)

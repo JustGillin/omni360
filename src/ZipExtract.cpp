@@ -28,6 +28,7 @@ const char *ZipResultText(ZipResult result)
     case ZIP_CORRUPT:      return "The zip is damaged";
     case ZIP_WRITE_FAILED: return "A file couldn't be written - is the drive full?";
     case ZIP_CANCELLED:    return "Cancelled";
+    case ZIP_WRONG_FILE:   return "It isn't the version of the game needed";
     case ZIP_EMPTY:        return "Nothing in the zip was for here";
     }
     return "Unknown error";
@@ -124,9 +125,27 @@ struct ZipMember
     unsigned long method, crc, packed, size, localOffset;
 };
 
-// One member, from its local header's data to destPath.
+// Which of pick's types the name ends in, 0 for the first; -1 for none.
+static int PickedType(const char *name, const char *types)
+{
+    const size_t nameLen = strlen(name);
+    int index = 0;
+    for (const char *t = types; t != NULL && *t != '\0'; ++index)
+    {
+        const char *end = strchr(t, ';');
+        const size_t len = end != NULL ? (size_t)(end - t) : strlen(t);
+        if (len > 0 && nameLen > len && _strnicmp(name + nameLen - len, t, len) == 0)
+            return index;
+        t = end != NULL ? end + 1 : t + len;
+    }
+    return -1;
+}
+
+// One member, from its local header's data to destPath. progress, if any,
+// hears of it every megabyte, counted on from done.
 static ZipResult UnpackMember(FILE *zip, const ZipMember &m, const char *destPath, unsigned char *in,
-                              unsigned char *out)
+                              unsigned char *out, ZipProgressFn progress = NULL, unsigned long long done = 0,
+                              unsigned long long total = 0)
 {
     unsigned char local[30];
     if (!ReadAt(zip, m.localOffset, local, sizeof(local)) || Le32(local) != 0x04034b50)
@@ -157,6 +176,8 @@ static ZipResult UnpackMember(FILE *zip, const ZipMember &m, const char *destPat
                 crc = crc32(crc, in, (uInt)n);
                 remaining -= (unsigned long)n;
                 written += (unsigned long)n;
+                if (progress != NULL && (written & 0xFFFFF) < n && !progress(done + written, total))
+                    result = ZIP_CANCELLED;
             }
         }
     }
@@ -204,6 +225,8 @@ static ZipResult UnpackMember(FILE *zip, const ZipMember &m, const char *destPat
                     result = ZIP_WRITE_FAILED;
                 crc = crc32(crc, out, (uInt)produced);
                 written += (unsigned long)produced;
+                if (progress != NULL && (written & 0xFFFFF) < produced && !progress(done + written, total))
+                    result = ZIP_CANCELLED;
             }
         }
         inflateEnd(&zs);
@@ -218,8 +241,8 @@ static ZipResult UnpackMember(FILE *zip, const ZipMember &m, const char *destPat
     return result;
 }
 
-ZipResult ExtractZip(const char *archivePath, const char *destDir, const char *stripFolder, ZipProgressFn progress,
-                     int *skippedNames)
+static ZipResult Extract(const char *archivePath, const char *destDir, const char *stripFolder, const ZipPick *pick,
+                         ZipProgressFn progress, int *skippedNames)
 {
     if (skippedNames != NULL)
         *skippedNames = 0;
@@ -319,7 +342,31 @@ ZipResult ExtractZip(const char *archivePath, const char *destDir, const char *s
 
             char landing[600];
             bool tooLong = false;
-            if (!LandingName(name, stripFolder, landing, sizeof(landing), &tooLong))
+            if (pick != NULL)
+            {
+                // By its type, under its own name or the one asked for.
+                const int type = PickedType(name, pick->types);
+                if (type < 0)
+                    continue;
+                const char *own = strrchr(name, '/');
+                own = own != NULL ? own + 1 : name;
+                const char *as = (type == 0 && pick->saveAs != NULL && pick->saveAs[0] != '\0') ? pick->saveAs : own;
+                if (strlen(as) > FATX_NAME_MAX || strchr(as, ':') != NULL || strchr(as, '\\') != NULL)
+                {
+                    dprintf("[zip] left out %s - a name too long for the drive\n", name);
+                    continue;
+                }
+                _snprintf(landing, sizeof(landing), "%s", as);
+                landing[sizeof(landing) - 1] = '\0';
+                if (type == 0 && ((pick->size != 0 && m.size != pick->size) || (pick->crc != 0 && m.crc != pick->crc)))
+                {
+                    dprintf("[zip] %s is %lu bytes, CRC %08lX - wanted %lu bytes, CRC %08lX\n", name, m.size, m.crc,
+                            pick->size, pick->crc);
+                    result = ZIP_WRONG_FILE;
+                    break;
+                }
+            }
+            else if (!LandingName(name, stripFolder, landing, sizeof(landing), &tooLong))
             {
                 if (tooLong && pass == 1)
                 {
@@ -352,7 +399,7 @@ ZipResult ExtractZip(const char *archivePath, const char *destDir, const char *s
             MakeFolders(destPath);
             *slash = '\\';
 
-            result = UnpackMember(zip, m, destPath, in, out);
+            result = UnpackMember(zip, m, destPath, in, out, progress, done, total);
             if (result != ZIP_OK)
             {
                 dprintf("[zip] %s: %s\n", name, ZipResultText(result));
@@ -366,7 +413,8 @@ ZipResult ExtractZip(const char *archivePath, const char *destDir, const char *s
 
         // No stripFolder in it at all: everything, as it is, as ExtractSevenZip
         // does - a homebrew zipped without a folder of its own.
-        if (pass == 0 && landing0 == 0 && result == ZIP_OK && stripFolder != NULL && stripFolder[0] != '\0')
+        if (pass == 0 && landing0 == 0 && result == ZIP_OK && pick == NULL && stripFolder != NULL &&
+            stripFolder[0] != '\0')
         {
             dprintf("[zip] no %s folder in it - unpacking it as it is\n", stripFolder);
             stripFolder = NULL;
@@ -386,4 +434,15 @@ ZipResult ExtractZip(const char *archivePath, const char *destDir, const char *s
     free(tail);
     fclose(zip);
     return result;
+}
+
+ZipResult ExtractZip(const char *archivePath, const char *destDir, const char *stripFolder, ZipProgressFn progress,
+                     int *skippedNames)
+{
+    return Extract(archivePath, destDir, stripFolder, NULL, progress, skippedNames);
+}
+
+ZipResult ExtractZipPicked(const char *archivePath, const char *destDir, const ZipPick &pick, ZipProgressFn progress)
+{
+    return Extract(archivePath, destDir, NULL, &pick, progress, NULL);
 }

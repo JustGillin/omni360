@@ -87,7 +87,7 @@ void GetServiceNotice(char *out, size_t outSize);
 //
 // The releases are asked for when the Homebrew page first opens, not at
 // start, so a console that never opens it never asks.
-#define FEATURED_HOMEBREW_MAX 8
+#define FEATURED_HOMEBREW_MAX 24 // the homebrew and the ports together
 
 enum FeaturedRelease
 {
@@ -107,6 +107,18 @@ struct FeaturedHomebrew
     char asset[48];  // how the file's name ends
     char folder[64];
     int kind;        // HomebrewKind
+
+    // A port's (kind HOMEBREW_KIND_PORT, the file's "ports" list), empty for
+    // the rest. A port plays a game it doesn't come with: the game is
+    // fetched from Internet Archive with it and unzipped beside it.
+    char unpack[48];      // the release zip's folder that is the port; folder's own name if empty
+    char gameName[96];    // "Ocarina of Time (USA) (Rev 2)", as the details name it
+    char gameUrl[300];    // the zip of it, under https://archive.org/download/
+    char gameTypes[24];   // which of its files: ".z64", ".iso", ".bin;.cue"
+    char gameSaveAs[48];  // the first type's file under this name; its own if empty
+    unsigned long gameSize; // the first type's file's size, or 0 for any
+    unsigned long gameCrc;  // its CRC-32, or 0 for any: the version the port needs
+    unsigned long long gameZipSize; // the zip's, for the details and the space it needs; 0 if not known
 
     // From the latest release, once asked.
     int release;     // FeaturedRelease

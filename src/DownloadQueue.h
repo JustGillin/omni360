@@ -174,9 +174,21 @@ struct HomebrewJobSpec
     char kindFolder[512];
     char folder[64];
     char mirror[256]; // empty for none
+
+    // A port's (Featured.h): the release zip's folder to unpack, if not
+    // folder's name, and the game it plays - fetched from Internet Archive
+    // after the port, with the keys, and unzipped beside it. gameUrl empty
+    // for none. A release that is a bare .xex is saved as it is.
+    char unpack[48];
+    char gameUrl[300];
+    char gameTypes[24];
+    char gameSaveAs[48];
+    unsigned long gameSize, gameCrc;
+    unsigned long long gameZipSize;
 };
 
-EnqueueResult EnqueueHomebrew(const HomebrewJobSpec &spec);
+// authHeader: archive.org's, for a port's game; NULL or "" for none.
+EnqueueResult EnqueueHomebrew(const HomebrewJobSpec &spec, const char *authHeader = NULL);
 
 // Queues again whatever was still waiting when the app last closed, in the
 // order it was waiting in - see QueueState.h. Call it once, after

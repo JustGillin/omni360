@@ -140,7 +140,8 @@ have said yes to it**. Never add, remove or reorder one while planning games.
   **latest release**, so a new version needs no change here.
 - **asset**: how the name of the release's file ends. It must match exactly
   one `.zip` or `.7z` file with the whole app in it, in one folder or none.
-  Pick an ending that stays the same from release to release.
+  Pick an ending that stays the same from release to release. Where two files
+  end the same, one `*` gives how it starts too: `Dusklight-Xbox360-*.zip`.
 - **folder**: the folder it installs as, under **Apps**, **Homebrew** or
   **Emulators**, chosen by **kind** (`app`, `homebrew` or `emulator`). Use the
   folder name the creator's own install steps use, so a copy someone already
@@ -148,12 +149,60 @@ have said yes to it**. Never add, remove or reorder one while planning games.
 - **description**: plain words about what it does and what it needs. Include
   anything a user should know before installing: an account it needs, data
   it sends.
-- Up to 8, in the file's order: the first five as large tiles with wallpapers,
-  the rest in a row under them.
+- Up to 24 with the ports below, in the file's order: the first five as large
+  tiles with wallpapers, the rest in a row under them.
 - **Art:** each needs a wallpaper and a cover in `art/homebrew/`, or its
   tile is plain. Make them with `python tools/homebrew_art.py make <folder>
   --icon icon.png` (add `--wallpaper` for a 16:9 picture of its own), then
   `python tools/homebrew_art.py check`.
 
+### Ports
+
+`ports` is the Store's **Ports** page: games rebuilt to run on the Xbox 360,
+each installed with the game it plays. Its entries are the homebrew's, with
+no **kind**, plus:
+
+```json
+"ports": [
+  { "name": "GoldenEye 007", "author": "SrPereira117",
+    "repo": "SrPereira117/ProjectMidas-360", "asset": ".zip",
+    "unpack": "ProjectMidas360", "folder": "GoldenEye 007",
+    "description": "...",
+    "game": { "name": "GoldenEye 007 (USA)",
+              "url": "https://archive.org/download/No-Intro_N64_Collection/mnt/user/ROMS/Nintendo/N64/GoldenEye%20007%20%28USA%29.zip",
+              "take": ".z64", "save_as": "goldeneye.z64",
+              "size": 12582912, "crc": "B6330846", "zip_size": 10773748 } }
+]
+```
+
+- **folder**: the game's name, which the **Ports** page shows it as. It can
+  differ from the port's own folder.
+- **unpack**: the folder inside the release's zip that is the port. Left out,
+  it's **folder**. A release that is a bare `.xex` (Majora's Mask 360) is
+  saved into the folder as it is.
+- **game.url**: Internet Archive's zip of the game, URL-encoded, under
+  `https://archive.org/download/`. Nothing else is accepted: the user's
+  Internet Archive keys go with it.
+- **game.take**: which files to take out of the zip, by type: `.z64`, `.iso`,
+  or `.bin;.cue`. They land in the port's folder.
+- **game.save_as**: the name the first type's file is given. Needed when the
+  port looks for one name (`dusklight.iso`), and when the zip's name is
+  longer than the 42 characters the drive allows. Left out, files keep their
+  own names (a `.cue` names its `.bin`).
+- **game.size** and **game.crc**: the first type's file's size in bytes and
+  its CRC-32, as the zip records them: the version the port needs. A
+  different one fails with "It isn't the version of the game needed". Give
+  the CRC where the port wants one release (the US v1.0, say); the size alone
+  where only the size is known. `python -c "import zipfile;
+  [print(i.filename, i.file_size, '%08X' % i.CRC) for i in zipfile.ZipFile('x.zip').infolist()]"`
+  prints both.
+- **game.zip_size**: the zip's size, shown in the details and used for the
+  space check.
+- **Art:** `python tools/homebrew_art.py make <folder> --box box.png` makes
+  both from the game's box front, any shape.
+
 Check with `python tools/featured.py check --releases`, which asks GitHub for
-each one's latest release and prints the file it would install.
+each one's latest release and prints the file it would install. To try a
+change on a console before it's on GitHub, copy the file to
+`game:\Store\featured-test.json`: while it's there, Omni360 reads it instead
+of GitHub's.

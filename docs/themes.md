@@ -313,8 +313,8 @@ Live** asks at every start), and the same press then opens the screen.
 from your library, picked at random.
 
 **Action** can be **An app** (`action=app`): **App** picks one from your
-Apps, Homebrew and Emulators pages, and the tile takes its name and its
-page's icon. The line keeps its path (`app=Hdd1:\Apps\XeXMenu\default.xex`),
+Apps, Homebrew, Emulators and Ports pages, and the tile takes its name and
+its page's icon (`icon=ports` for the Ports page's). The line keeps its path (`app=Hdd1:\Apps\XeXMenu\default.xex`),
 so it still starts if its folder leaves Settings. A picture tile has
 an **Action** too (`opens=`, `none` by default), so a picture can be a
 shortcut.
@@ -322,7 +322,7 @@ shortcut.
 A tile's **Type** can also be **An app** (`shows=app`): the app's own art,
 as a carousel shows it, instead of an icon. **App** picks it the same way,
 **A** on the tile starts it, and **Name** can rename it. If it's no longer
-on your Apps, Homebrew or Emulators pages, the tile shows the Apps icon.
+on your Apps, Homebrew, Emulators or Ports pages, the tile shows the Apps icon.
 
 A **Favourites** tile (`shows=favourites`) has a **Style**:
 **Grid** (the default) shows as many of your favourites' covers as fit

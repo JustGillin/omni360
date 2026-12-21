@@ -200,6 +200,14 @@ static void SaveQueueStateLocked()
                                  job.homebrew.mirror);
             for (int u = 0; u < job.homebrew.urlCount && u < HOMEBREW_MAX_URLS; ++u)
                 AppendQueueStateText(text, QUEUE_STATE_MAX, &at, "url=%s\n", job.homebrew.urls[u]);
+            if (job.homebrew.unpack[0] != '\0')
+                AppendQueueStateText(text, QUEUE_STATE_MAX, &at, "port-unpack=%s\n", job.homebrew.unpack);
+            if (job.homebrew.gameUrl[0] != '\0')
+                AppendQueueStateText(text, QUEUE_STATE_MAX, &at,
+                                     "port-url=%s\nport-take=%s\nport-as=%s\nport-size=%lu\nport-crc=%08lX\n"
+                                     "port-zip=%I64u\n",
+                                     job.homebrew.gameUrl, job.homebrew.gameTypes, job.homebrew.gameSaveAs,
+                                     job.homebrew.gameSize, job.homebrew.gameCrc, job.homebrew.gameZipSize);
         }
         else
         {
@@ -756,6 +764,12 @@ static bool UrlIsZip(const char *url)
     return n >= 4 && _stricmp(url + n - 4, ".zip") == 0;
 }
 
+static bool UrlIsXex(const char *url)
+{
+    const size_t n = strlen(url);
+    return n >= 4 && _stricmp(url + n - 4, ".xex") == 0;
+}
+
 static unsigned long long FileSizeOf(const char *path)
 {
     WIN32_FILE_ATTRIBUTE_DATA attrs;
@@ -820,6 +834,197 @@ static int FollowRedirects(const char *url, char *out, size_t outSize)
     }
     free(buffer);
     return result;
+}
+
+// ---------------------------------------------------------------------------
+// A port's game
+// ---------------------------------------------------------------------------
+//
+// A port plays a game it doesn't come with (Featured.h's ports): Internet
+// Archive's zip of it is fetched once the port is in, into the port's own
+// folder, and just the files the port reads are taken out of it - its ROM,
+// or its disc image - under the name it looks for. The zip records each
+// file's CRC-32, so the version the port needs is checked as it unpacks,
+// without reading the file again. A zip stopped part way is kept and carried
+// on from, as a homebrew's archive is; a game already there, by its name and
+// size, isn't fetched again.
+
+static bool PortUnpackProgress(unsigned long long done, unsigned long long total)
+{
+    SetActivePhase(Tr(STR_UNPACKING_THE_GAME), 0, 1, 0, 0, total > 0 ? (float)((double)done / (double)total) : 0.0f);
+    return !ActiveJobCancelled();
+}
+
+// archive.org's download address sends on to the server holding the file, by
+// a redirect the client hands back rather than follows; the keys go to each.
+// The status the last one answered, with out where the file is.
+static int FindArchiveOrgServer(const char *url, const char *auth, char *out, size_t outSize)
+{
+    _snprintf(out, outSize, "%s", url);
+    out[outSize - 1] = '\0';
+    char headers[IAS3_AUTH_HEADER_MAX + 64];
+    _snprintf(headers, sizeof(headers), "%sRange: bytes=0-0\r\n", auth != NULL ? auth : "");
+    headers[sizeof(headers) - 1] = '\0';
+
+    const unsigned long long capacity = 4 * 1024;
+    char *buffer = (char *)malloc((size_t)capacity + 1);
+    if (buffer == NULL)
+        return -1;
+    buffer[capacity] = '\0';
+    int status = -1;
+    for (int hop = 0; hop < 5; ++hop)
+    {
+        unsigned long long len = capacity;
+        status = httpRequestHTTPS(out, HTTP_GET, NULL, headers, "", buffer, &len, false, NULL, 0, dprintf);
+        if (status != 301 && status != 302 && status != 303 && status != 307 && status != 308)
+            break;
+        if (_strnicmp(buffer, "https://", 8) != 0 || strlen(buffer) >= outSize)
+        {
+            status = -1;
+            break;
+        }
+        _snprintf(out, outSize, "%s", buffer);
+        out[outSize - 1] = '\0';
+    }
+    free(buffer);
+    return status;
+}
+
+// The game into dest, the port's folder. False with result set if it
+// couldn't be; true with it untouched once the game is there.
+static bool FetchPortGame(const QueueJob &job, const char *dest, JobResult &result)
+{
+    const HomebrewJobSpec &hb = job.homebrew;
+
+    // Where the zip is kept while it comes down, and after a pause.
+    char zipPath[700];
+    _snprintf(zipPath, sizeof(zipPath), "%s\\Omni360-game.zip", dest);
+    zipPath[sizeof(zipPath) - 1] = '\0';
+    const unsigned long long staged = FileSizeOf(zipPath);
+
+    // There already - a port installed again keeps the game it had: the
+    // first type's file, by the name it's given or, without one, any of
+    // that type. Not while a zip is waiting: its unpacking was stopped part
+    // way, so what's there may be half a file.
+    if (staged == 0)
+    {
+        char there[700];
+        if (hb.gameSaveAs[0] != '\0')
+            _snprintf(there, sizeof(there), "%s\\%s", dest, hb.gameSaveAs);
+        else
+        {
+            const size_t typeLen = strcspn(hb.gameTypes, ";");
+            _snprintf(there, sizeof(there), "%s\\*%.*s", dest, (int)typeLen, hb.gameTypes);
+        }
+        there[sizeof(there) - 1] = '\0';
+        WIN32_FIND_DATAA found;
+        HANDLE h = FindFirstFileA(there, &found);
+        if (h != INVALID_HANDLE_VALUE)
+        {
+            FindClose(h);
+            const unsigned long long size = ((unsigned long long)found.nFileSizeHigh << 32) | found.nFileSizeLow;
+            if (size > 0 && (hb.gameSize == 0 || size == hb.gameSize))
+            {
+                dprintf("[port] %s is already in %s\n", found.cFileName, dest);
+                return true;
+            }
+        }
+    }
+
+    // Room for the zip and what comes out of it, side by side until it's
+    // unpacked. Without the game's size, twice the zip's - a ROM squeezes
+    // to about two thirds.
+    if (hb.gameZipSize > 0)
+    {
+        const unsigned long long unpacked = hb.gameSize > 0 ? hb.gameSize : hb.gameZipSize * 2;
+        const unsigned long long needed = (hb.gameZipSize > staged ? hb.gameZipSize - staged : 0) + unpacked;
+        unsigned long long freeSpace = 0;
+        if (DriveFreeSpace(dest, &freeSpace) && freeSpace < needed + PACK_SPACE_MARGIN)
+        {
+            char detail[160];
+            NoSpaceDetail(detail, sizeof(detail), needed, freeSpace);
+            SetResult(result, QUEUE_OUTCOME_NO_SPACE, Tr(STR_NOT_ENOUGH_SPACE), detail);
+            return false;
+        }
+    }
+
+    SetActivePhase(Tr(STR_DOWNLOADING_THE_GAME), 0, 1, 0, 0, 0.0f);
+    dprintf("[port] %s: %s\n", hb.title, hb.gameUrl);
+    static char server[2048];
+    int status = FindArchiveOrgServer(hb.gameUrl, job.authHeader, server, sizeof(server));
+    if (status == 200 || status == 206)
+    {
+        char headers[IAS3_AUTH_HEADER_MAX + 64];
+        if (staged > 0)
+        {
+            dprintf("[port] %I64u bytes of the game are already here - asking for the rest\n", staged);
+            _snprintf(headers, sizeof(headers), "%sRange: bytes=%I64u-\r\n", job.authHeader, staged);
+        }
+        else
+            _snprintf(headers, sizeof(headers), "%s", job.authHeader);
+        headers[sizeof(headers) - 1] = '\0';
+        g_progressBase = staged;
+        status = httpRequestHTTPS(server, HTTP_GET, NULL, headers, zipPath, NULL, NULL, true, NULL, 0, dprintf, 0,
+                                  WorkerDownloadProgress, staged > 0);
+        g_progressBase = 0;
+        if (staged > 0 && status == 416)
+            status = 200; // it was whole already
+        else if (staged > 0 && status != 200 && status != 206 && status != HTTP_STATUS_CANCELLED &&
+                 !ActiveJobCancelled())
+        {
+            dprintf("[port] couldn't carry on (status %d) - fetching the game from the start\n", status);
+            remove(zipPath);
+            status = httpRequestHTTPS(server, HTTP_GET, NULL, job.authHeader, zipPath, NULL, NULL, true, NULL, 0,
+                                      dprintf, 0, WorkerDownloadProgress);
+        }
+    }
+
+    if (status != 200 && status != 206)
+    {
+        const bool cancelled = (status == HTTP_STATUS_CANCELLED || ActiveJobCancelled());
+        if (status == 403 || status == 404 || (cancelled && !ActiveJobStoppingForNow()))
+            remove(zipPath);
+        if (cancelled)
+            SetResult(result, QUEUE_OUTCOME_CANCELLED, Tr(STR_CANCELLED), Tr(STR_THE_PORT_IS_IN_ITS_GAME));
+        else if (status == 401 || status == 403)
+            SetKeysRejected(result);
+        else
+        {
+            char detail[96], code[16];
+            _snprintf(code, sizeof(code), "%d", status);
+            code[sizeof(code) - 1] = '\0';
+            TrFormat(detail, sizeof(detail), STR_ARCHIVE_ORG_ANSWERED_HTTP, code);
+            detail[sizeof(detail) - 1] = '\0';
+            SetResult(result, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_REACH_ARCHIVE_ORG), detail);
+        }
+        return false;
+    }
+
+    SetActivePhase(Tr(STR_UNPACKING_THE_GAME), 0, 1, 0, 0, 0.0f);
+    ZipPick pick;
+    pick.types = hb.gameTypes;
+    pick.saveAs = hb.gameSaveAs;
+    pick.size = hb.gameSize;
+    pick.crc = hb.gameCrc;
+    const ZipResult unpacked = ExtractZipPicked(zipPath, dest, pick, PortUnpackProgress);
+    if (unpacked == ZIP_CANCELLED && ActiveJobStoppingForNow())
+    {
+        SetResult(result, QUEUE_OUTCOME_CANCELLED, Tr(STR_CANCELLED), Tr(STR_THE_PORT_IS_IN_ITS_GAME));
+        return false; // the zip is kept, to unpack next time
+    }
+    remove(zipPath);
+    if (unpacked == ZIP_CANCELLED)
+    {
+        SetResult(result, QUEUE_OUTCOME_CANCELLED, Tr(STR_CANCELLED), Tr(STR_THE_PORT_IS_IN_ITS_GAME));
+        return false;
+    }
+    if (unpacked != ZIP_OK)
+    {
+        dprintf("[port] %s: %s\n", UrlFileName(hb.gameUrl), ZipResultText(unpacked));
+        SetResult(result, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_UNPACK_THE_GAME), ZipResultText(unpacked));
+        return false;
+    }
+    return true;
 }
 
 // Each archive downloaded beside where it's going, unpacked, and deleted.
@@ -961,16 +1166,36 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
             return;
         }
 
+        // A port released as the .xex itself: saved as it is, under its own
+        // name.
+        if (UrlIsXex(hb.urls[i]))
+        {
+            char saved[700];
+            _snprintf(saved, sizeof(saved), "%s\\%s", dest, UrlFileName(hb.urls[i]));
+            saved[sizeof(saved) - 1] = '\0';
+            CreateDirectoryA(dest, NULL);
+            remove(saved);
+            if (!MoveFileA(archive, saved))
+            {
+                dprintf("[homebrew] couldn't move %s to %s (error %lu)\n", archive, saved, GetLastError());
+                remove(archive);
+                SetResult(result, QUEUE_OUTCOME_FAILED, Tr(STR_DOWNLOAD_FAILED), ZipResultText(ZIP_WRITE_FAILED));
+                return;
+            }
+            continue;
+        }
+
         SetActivePhase(Tr(STR_UNPACKING), 0, 1, i + 1, hb.urlCount, (float)(i + 1) / (float)hb.urlCount);
         int leftOut = 0;
+        const char *unpackFolder = hb.unpack[0] != '\0' ? hb.unpack : hb.folder;
         // The ConsoleMods wiki's own uploads, the xefu packs among them, are
         // zips rather than the repo's .7z archives.
         const bool isZip = UrlIsZip(hb.urls[i]);
         const ZipResult zipped =
-            isZip ? ExtractZip(archive, dest, hb.folder, WorkerUnpackProgress, &leftOut) : ZIP_OK;
+            isZip ? ExtractZip(archive, dest, unpackFolder, WorkerUnpackProgress, &leftOut) : ZIP_OK;
         const SevenZipResult unpacked =
             isZip ? (zipped == ZIP_OK ? SEVEN_ZIP_OK : zipped == ZIP_CANCELLED ? SEVEN_ZIP_CANCELLED : SEVEN_ZIP_CORRUPT)
-                  : ExtractSevenZip(archive, dest, hb.folder, WorkerUnpackProgress, &leftOut);
+                  : ExtractSevenZip(archive, dest, unpackFolder, WorkerUnpackProgress, &leftOut);
         skippedNames += leftOut;
 
         if (unpacked == SEVEN_ZIP_CANCELLED)
@@ -996,6 +1221,9 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
             return;
         }
     }
+
+    if (hb.gameUrl[0] != '\0' && !FetchPortGame(job, dest, result))
+        return;
 
     if (skippedNames > 0)
     {
@@ -1352,18 +1580,20 @@ EnqueueResult EnqueueTitleUpdate(const TitleUpdateMatch &update, const char *gam
     return Enqueue(QUEUE_JOB_TITLE_UPDATE, NULL, &update, gameName, titleId, authHeader, NULL, false, contentBase);
 }
 
-static EnqueueResult EnqueueHomebrewSpec(const HomebrewJobSpec &spec, bool paused)
+static EnqueueResult EnqueueHomebrewSpec(const HomebrewJobSpec &spec, bool paused, const char *authHeader)
 {
     // The row's second line: where it's going.
     char where[600];
     _snprintf(where, sizeof(where), "%s\\%s", spec.kindFolder, spec.folder);
     where[sizeof(where) - 1] = '\0';
-    return Enqueue(QUEUE_JOB_HOMEBREW, NULL, NULL, where, 0, "", &spec, paused);
+    // The keys only go with a port's game, to archive.org.
+    const char *auth = spec.gameUrl[0] != '\0' && authHeader != NULL ? authHeader : "";
+    return Enqueue(QUEUE_JOB_HOMEBREW, NULL, NULL, where, 0, auth, &spec, paused);
 }
 
-EnqueueResult EnqueueHomebrew(const HomebrewJobSpec &spec)
+EnqueueResult EnqueueHomebrew(const HomebrewJobSpec &spec, const char *authHeader)
 {
-    return EnqueueHomebrewSpec(spec, false);
+    return EnqueueHomebrewSpec(spec, false, authHeader);
 }
 
 // ---------------------------------------------------------------------------
@@ -1492,7 +1722,7 @@ static void QueueRestored(const RestoredJob &job, const char *authHeader, int *q
         result = Enqueue(QUEUE_JOB_TITLE_UPDATE, NULL, &job.update, job.gameName, job.titleId, authHeader, NULL,
                          job.paused, job.contentBase);
     else if (job.kind == QUEUE_JOB_HOMEBREW && job.homebrew.urlCount > 0)
-        result = EnqueueHomebrewSpec(job.homebrew, job.paused);
+        result = EnqueueHomebrewSpec(job.homebrew, job.paused, authHeader);
     else
         return;
 
@@ -1624,6 +1854,20 @@ void RestoreDownloadQueue(const char *authHeader)
                 CopyText(job.homebrew.mirror, sizeof(job.homebrew.mirror), value);
             else if (strcmp(key, "url") == 0 && job.homebrew.urlCount < HOMEBREW_MAX_URLS)
                 CopyText(job.homebrew.urls[job.homebrew.urlCount++], sizeof(job.homebrew.urls[0]), value);
+            else if (strcmp(key, "port-unpack") == 0)
+                CopyText(job.homebrew.unpack, sizeof(job.homebrew.unpack), value);
+            else if (strcmp(key, "port-url") == 0)
+                CopyText(job.homebrew.gameUrl, sizeof(job.homebrew.gameUrl), value);
+            else if (strcmp(key, "port-take") == 0)
+                CopyText(job.homebrew.gameTypes, sizeof(job.homebrew.gameTypes), value);
+            else if (strcmp(key, "port-as") == 0)
+                CopyText(job.homebrew.gameSaveAs, sizeof(job.homebrew.gameSaveAs), value);
+            else if (strcmp(key, "port-size") == 0)
+                job.homebrew.gameSize = strtoul(value, NULL, 10);
+            else if (strcmp(key, "port-crc") == 0)
+                job.homebrew.gameCrc = strtoul(value, NULL, 16);
+            else if (strcmp(key, "port-zip") == 0)
+                job.homebrew.gameZipSize = _strtoui64(value, NULL, 10);
         }
     }
 

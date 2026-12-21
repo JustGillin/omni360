@@ -19,7 +19,8 @@ enum ZipResult
     ZIP_CORRUPT,        // a header out of place, bad deflate data, or a CRC that didn't match
     ZIP_WRITE_FAILED,   // a file or folder couldn't be made - a full drive
     ZIP_CANCELLED,
-    ZIP_EMPTY           // nothing in it was unpacked - every file outside stripFolder, or none at all
+    ZIP_EMPTY,          // nothing in it was unpacked - every file outside stripFolder, or none at all
+    ZIP_WRONG_FILE      // ExtractZipPicked: the file is there, but not the size or CRC-32 asked for
 };
 
 const char *ZipResultText(ZipResult result);
@@ -43,5 +44,23 @@ typedef bool (*ZipProgressFn)(unsigned long long bytesDone, unsigned long long b
 // out rather than failing the lot; *skippedNames (may be NULL) is how many.
 ZipResult ExtractZip(const char *archivePath, const char *destDir, const char *stripFolder, ZipProgressFn progress,
                      int *skippedNames = 0);
+
+// Files picked out by their type, wherever they are in the zip, rather than
+// by their folder: a game's disc image or ROM, out of Internet Archive's zip
+// of it, for a port to play from (see Featured.h's ports). Each lands
+// straight in destDir. The first type's file can be held to a size and a
+// CRC-32 - the zip's own record of it, so the version a port needs is told
+// apart without reading the file twice - and given another name. Progress
+// is reported within a file too, a megabyte at a time: a disc image is one
+// file of 1.4 GB.
+struct ZipPick
+{
+    const char *types;  // ".iso", or ".bin;.cue": a file whose name ends in one of them
+    const char *saveAs; // the first type's file under this name; NULL or "" keeps its own
+    unsigned long size; // the first type's file's size, or 0 for any
+    unsigned long crc;  // its CRC-32, or 0 for any
+};
+
+ZipResult ExtractZipPicked(const char *archivePath, const char *destDir, const ZipPick &pick, ZipProgressFn progress);
 
 #endif

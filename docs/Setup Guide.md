@@ -47,6 +47,7 @@ The app works with no settings file. Everything here is set on the console in **
 | **Original Xbox** | with your games | Original Xbox games from the Store and from discs. Pick your Games folder to keep them with the rest |
 | **Arcade, DLC & updates** | the Content folder of the Games drive | Arcade and indie games, DLC, title updates |
 | **Apps**, **Homebrew**, **Emulators** | `Hdd1:\Apps`, `Hdd1:\Homebrew`, `Hdd1:\Emulators` | Installs from the Store's Homebrew section |
+| **Ports** | `Hdd1:\Ports` | Installs from the Store's Ports section, each with its game |
 
 **Arcade, DLC & updates** asks for a drive, not a folder: the console only finds them in a drive's `Content\0000000000000000` folder, so that's where they go. A row's folder doesn't have to exist yet. "(made on first install)" means Omni360 creates it the first time something installs there.
 
@@ -104,9 +105,11 @@ addons-follow-game: yes                      # Keep with game: DLC and updates g
 apps-install: Hdd1:\Apps                     # where each kind installs
 homebrew-install: Hdd1:\Homebrew
 emulators-install: Hdd1:\Emulators
+ports-install: Hdd1:\Ports
 apps-path: Usb0:\Apps                        # more folders of each kind, more than once each
 homebrew-path: Hdd1:\Homebrew
 emulators-path: Hdd1:\Emulators
+ports-path: Usb0:\Ports
 library-autoscan: off
 ```
 
@@ -122,13 +125,15 @@ Once a game has a trainer, **Trainer** chooses which cheats start with it. With 
 
 While a game is running with its trainer loaded, press **Back + RB** together to open a menu over the game (the **Trainer on** box that comes up as the game starts says so) and turn its cheats on or off. The menu has **Toggle**, **Next** and **Close**: **Next** moves to the following cheat, **Toggle** changes it and saves the choice for next time, and **Close** (or **B**) returns to the game. If a game or its trainer already uses that pair, pick another in **Settings → General → Xbox Guide → Trainer menu shortcut**: **Back + RB**, **Back + LB**, **LB + RB**, **Back + Start**, or **Off**. Back + Start isn't the default because XYZEngine trainers, Halo 3's for one, open their own menu on it. It needs Omni360's Guide plugin, which Omni360 loads at start.
 
-**Apps, Homebrew and Emulators.** These three pages show what's in those folders as tiles, like the library does, and **A** starts one. Each page appears in the **Games + Apps** sidebar once it has something to show. An app that doesn't ask the console for internet access can't get online while DashLaunch's `sockpatch` is off, so starting one then asks first, once per app: **Start it**, or **Turn on sockpatch and restart** (see [Troubleshooting](#troubleshooting)). Apps that work offline don't need it.
+**Apps, Homebrew, Emulators and Ports.** These four pages show what's in those folders as tiles, like the library does, and **A** starts one. A port is named after its folder, so `Zelda - Ocarina of Time` shows as that rather than as `3Shipsty`. Each page appears in the **Games + Apps** sidebar once it has something to show. An app that doesn't ask the console for internet access can't get online while DashLaunch's `sockpatch` is off, so starting one then asks first, once per app: **Start it**, or **Turn on sockpatch and restart** (see [Troubleshooting](#troubleshooting)). Apps that work offline don't need it.
 
 **Homebrew in the Store.** The Store's **Homebrew** button lists the ConsoleMods repo's apps, homebrew games and emulators, the same list Aurora's Xbox 360 Homebrew Store shows. **A** shows an item's details, and **Install** adds it to the Queue. Each install goes to its kind's folder under **Where new things go**. The list is built into Omni360 for now; `tools/make_homebrew.py` explains how to update it.
 
 Above those rows, **Featured** shows homebrew whose creators agreed to be in the Store, as large tiles with wallpapers like the Store's featured games, installed from their own GitHub pages rather than ConsoleMods: XenonNow (GeForce NOW) and Tube360 (YouTube) to start with. More than five go in a **More featured** row under them. Each one is always its creator's latest release. Opening the Homebrew page asks GitHub for those releases, so the first look at a featured item can say it's still asking; try again a moment later. The list comes from `featured.json` in this repository, so it can change without an Omni360 update.
 
-**Homebrew covers.** A homebrew's tile uses Omni360's own art where there is some (the `art/homebrew` folder in this repository, which `tools/homebrew_art.py` makes from an app's icon or screenshots), and xboxunity.net's cover otherwise. Installed apps on the Apps, Homebrew and Emulators pages get the same covers. A cover, once downloaded, is kept, so art added later doesn't replace a cover a console already has.
+**Ports in the Store.** The Store's **Ports** button lists games rebuilt to run on the Xbox 360 itself, laid out like the Homebrew page. A port plays the original game, which it doesn't come with, so **Install** brings both: the port's latest release from its maker's GitHub page, then the game's ROM or disc image from Internet Archive, unzipped beside it under the name the port looks for. Omni360 checks the game against the version the port needs (by the CRC-32 or size its zip records) and says so if Internet Archive's copy is a different one. Installing asks you to sign in to Internet Archive first if you haven't. Each port goes in its own folder, named after the game, under **Ports** in **Where new things go** (`Hdd1:\Ports` unless you change it), and shows on the **Ports** page in the sidebar. Installing a port again keeps the game it already has. Ports you copied over yourself show on that page too, once their folder is there. The list comes from `featured.json`'s `ports`.
+
+**Homebrew covers.** A homebrew's tile uses Omni360's own art where there is some (the `art/homebrew` folder in this repository, which `tools/homebrew_art.py` makes from an app's icon or screenshots), and xboxunity.net's cover otherwise. Installed apps on the Apps, Homebrew, Emulators and Ports pages get the same covers. A cover, once downloaded, is kept, so art added later doesn't replace a cover a console already has.
 
 ConsoleMods' bot protection used to refuse Omni360 outright. They now let it through by the user agent it sends, agreed with them in November 2026, so downloads work as they are — please don't change that agent. A "Refused by ConsoleMods" message means something has changed at their end; it's worth reporting.
 
@@ -200,7 +205,7 @@ The first start opens with **first setup**. Its slow parts start on the first sc
 - **How will you use Omni360?** **As my dashboard** turns on starting at power on (see [step 7](#7-make-it-your-dashboard-optional)), the Guide button's Home and the FTP server; **As an app** leaves all three off. The next screen shows those settings with clock setting, update checks and navigation sounds, to change before anything is saved.
 - **Network**: cable or Wi-Fi, the console's clock (set from the internet if it's wrong, which secure downloads need), and whether Internet Archive, GitHub, Xbox Live, Xbox Unity and LaunchBox answer. With keys saved it measures a real download from Internet Archive and says how long a 7 GB game would take; without them, the speed is measured after you sign in. With a [PC helper](pc-helper.md) paired and running, it measures through that too and goes by the faster. **PC helper** beside **Test again** finds and pairs one, as in Settings.
 - **Import** - only when Aurora is on a drive: how many covers, wallpapers, favourites, recent games, folders and title updates Aurora's library would bring over. **Import** brings them over, showing each as it goes; **Skip** leaves them (see [step 5](#5-point-aurora-at-the-right-folders)). Covers don't download until this is answered, so the games Aurora has art for use Aurora's.
-- **Storage**: every drive, and any `Games`, `Apps`, `Homebrew` or `Emulators` folder at a drive's root, which is added to **Settings → Library** and read straight away. Covers download for every game that doesn't have one yet. **Games** and **Apps** say where new downloads go; **A** changes them.
+- **Storage**: every drive, and any `Games`, `Apps`, `Homebrew`, `Emulators` or `Ports` folder at a drive's root, which is added to **Settings → Library** and read straight away. Covers download for every game that doesn't have one yet. **Games** and **Apps** say where new downloads go; **A** changes them.
 - **Sign in** to Internet Archive, as in [step 2](#2-signing-in-to-internet-archive) - only when no keys are saved. **Not now** skips it.
 - **Extras**: whether the console has the Original Xbox partition, the Original Xbox emulator (ConsoleMods' unlocked one, which plays games beyond Microsoft's list) and the Indie Games update every indie game needs, each marked Ready or not. **A** on one that isn't fixes it: the emulator and the update go in the Queue, and each says Downloading until it's in place. The update comes from archive.org: if you aren't signed in, the row says **Sign in first** and **A** takes you back to sign in, then queues it, and making the partition can mean the console restarts once - the emulator is queued when it starts again.
 

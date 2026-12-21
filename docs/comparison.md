@@ -20,6 +20,7 @@ If something here is wrong or out of date, [open an issue](https://github.com/Ju
 | **Original Xbox games** | Yes; emulator setup and compatibility guidance included | Yes | Not found in store or library during testing | Its own library section; no downloads | Not confirmed | No |
 | **DLC / title updates** | Download, manage and switch title-update versions | Downloads DLC and title updates | Game details show installed DLC/TUs and allow deletion; a separate manager or version-switching workflow was not found | Lists a game's DLC; choose which title update runs; can fetch the newest from XboxUnity | DLC compatibility checking mentioned in prior research; details not retested | Not confirmed |
 | **Disc ripping** | Yes; Xbox 360 and Original Xbox | No built-in disc-ripping workflow identified | No disc workflow surfaced in testing | Yes; disc to Games on Demand ("Apotheosis") | Disc tools were described in prior research | Not applicable |
+| **Ports** | Yes; each installed with the game file it needs, from Internet Archive | Not confirmed | An Explore page for ports in the Store | No downloads | Not confirmed | Not applicable |
 | **Download queue** | Yes | Yes | Yes | No downloads; Valhalla has a transfer queue on the PC | Uses a separate installer, according to prior research | Not applicable |
 | **Downloads survive closing the app?** | Yes; pause and resume on next launch | No; app must remain open | No; downloads did not survive closing the app in testing | Not applicable | Not confirmed | Not applicable |
 | **Pause / resume** | Yes | Very basic pause (up to 30 seconds, according to release notes); no automatic recovery after closing | Cancel available; no pause option found | Not applicable | Not confirmed | Not applicable |
@@ -50,7 +51,7 @@ Omni360 is intended to manage the whole path from a physical disc or downloaded 
 
 **Library and discovery**
 
-- Scans multiple configurable locations, which can be assigned as Games, Apps, Homebrew or Emulators.
+- Scans multiple configurable locations, which can be assigned as Games, Apps, Homebrew, Emulators or Ports.
 - Shows recently played games, and a Collections page with your favourites and collections you name yourself; any Home carousel can show one.
 - Xbox 360 and XBLA entries can show artwork, descriptions, genres, ratings and popularity sourced from Xbox Live's public metadata.
 - Original Xbox entries show artwork and community compatibility feedback rather than the same description data.
@@ -60,6 +61,7 @@ Omni360 is intended to manage the whole path from a physical disc or downloaded 
 
 - Downloads Xbox 360 games, XBLA, indie games, DLC and title updates from Internet Archive collections.
 - Installs homebrew from the ConsoleMods repo, and a featured row of homebrew from its creators' own GitHub releases, always the latest version.
+- Installs ports (Ocarina of Time, Majora's Mask, Twilight Princess, Super Smash Bros., GoldenEye 007 and Crash Team Racing to start) together with the ROM or disc image each one plays, from Internet Archive, checked to be the version the port needs.
 - Supports GOD and extracted-folder installation options.
 - Queues downloads and processes them one at a time.
 - Individual downloads can be paused, resumed or cancelled. Downloads pause when Omni360 closes and resume when it is opened again, including after a console restart.

@@ -1869,7 +1869,7 @@ static const char *const kTileIconKeys[UI_NAVICON_COUNT] = { "games", "apps", "h
                                                            // the action menus' - named so every entry is a word
                                                            "pencil", "undo", "cover", "background", "logo", "code",
                                                            "dlc", "update", "trainer", "storage", "exit", "restart",
-                                                           "power", "theme", "close", "hide", "show" };
+                                                           "power", "theme", "close", "hide", "show", "ports" };
 
 // A Phosphor icon by its name ("game-controller"), as kPhosphorIcons index;
 // -1 if there's none by that name. The list is by name.
@@ -4283,6 +4283,7 @@ static bool WriteSettingsLines(const char *key, const char *const *values, int c
 #define APPS_PATH_KEY "apps-path: "
 #define HOMEBREW_PATH_KEY "homebrew-path: "
 #define EMULATORS_PATH_KEY "emulators-path: "
+#define PORTS_PATH_KEY "ports-path: "
 // Where the Homebrew store installs each kind - Settings' "Where new things
 // go". Its own key, apart from the folders looked in: it's looked in for its
 // kind whether or not they list it. Without one, the kind's first folder
@@ -4290,6 +4291,7 @@ static bool WriteSettingsLines(const char *key, const char *const *values, int c
 #define APPS_INSTALL_KEY "apps-install: "
 #define HOMEBREW_INSTALL_KEY "homebrew-install: "
 #define EMULATORS_INSTALL_KEY "emulators-install: "
+#define PORTS_INSTALL_KEY "ports-install: "
 #define MAX_SHELF_PATHS 8
 #define MAX_SHELF_ITEMS 64
 
@@ -4298,6 +4300,7 @@ enum ShelfKind
     SHELF_APPS,
     SHELF_HOMEBREW,
     SHELF_EMULATORS,
+    SHELF_PORTS, // games rebuilt for the 360 that play from a game file of their own beside them
     SHELF_COUNT
 };
 
@@ -4318,10 +4321,12 @@ struct Shelf
 };
 
 static Shelf g_shelves[SHELF_COUNT];
-static const char *const kShelfKeys[SHELF_COUNT] = { APPS_PATH_KEY, HOMEBREW_PATH_KEY, EMULATORS_PATH_KEY };
+static const char *const kShelfKeys[SHELF_COUNT] = { APPS_PATH_KEY, HOMEBREW_PATH_KEY, EMULATORS_PATH_KEY,
+                                                      PORTS_PATH_KEY };
 
 // Each shelf's sidebar page, and the other way round.
-static const ShellPage kShelfPages[SHELF_COUNT] = { SHELL_PAGE_APPS, SHELL_PAGE_HOMEBREW, SHELL_PAGE_EMULATORS };
+static const ShellPage kShelfPages[SHELF_COUNT] = { SHELL_PAGE_APPS, SHELL_PAGE_HOMEBREW, SHELL_PAGE_EMULATORS,
+                                                    SHELL_PAGE_PORTS };
 
 static bool ShelfForPage(int page, ShelfKind *out)
 {
@@ -4384,7 +4389,10 @@ static void ReadShelfPaths(Shelf &shelf, const char *key)
 
 static int CompareGamesByName(const void *a, const void *b);
 
-static void ScanShelf(Shelf &shelf)
+// byFolder: each item named after its folder, whatever its .xex calls
+// itself - the Ports page's, installed as "Zelda - Ocarina of Time" with
+// 3Shipsty.xex inside.
+static void ScanShelf(Shelf &shelf, bool byFolder = false)
 {
     shelf.count = 0;
     for (int p = 0; p < shelf.pathCount; ++p)
@@ -4395,6 +4403,23 @@ static void ScanShelf(Shelf &shelf)
             shelf.found[p] = EnumerateFolderApps(shelf.paths[p], shelf.items + shelf.count,
                                                  MAX_SHELF_ITEMS - shelf.count, shelf.depths[p], dprintf);
         shelf.count += shelf.found[p];
+    }
+    for (int i = 0; i < shelf.count && byFolder; ++i)
+    {
+        InstalledGame &item = shelf.items[i];
+        char folder[sizeof(item.packagePath)];
+        _snprintf(folder, sizeof(folder), "%s", item.packagePath);
+        folder[sizeof(folder) - 1] = '\0';
+        char *slash = strrchr(folder, '\\');
+        if (slash == NULL)
+            continue;
+        *slash = '\0';
+        slash = strrchr(folder, '\\');
+        if (slash != NULL && slash[1] != '\0')
+        {
+            _snprintf(item.displayName, sizeof(item.displayName), "%s", slash + 1);
+            item.displayName[sizeof(item.displayName) - 1] = '\0';
+        }
     }
     if (shelf.count > 1)
         qsort(shelf.items, shelf.count, sizeof(InstalledGame), CompareGamesByName);
@@ -4418,19 +4443,21 @@ enum FolderKind
     FOLDER_HOMEBREW,
     FOLDER_APPS,
     FOLDER_EMULATORS,
+    FOLDER_PORTS,
     FOLDER_KIND_COUNT
 };
 
-static const char *const kFolderKindNames[FOLDER_KIND_COUNT] = { "Games", "Homebrew", "Apps", "Emulators" };
+static const char *const kFolderKindNames[FOLDER_KIND_COUNT] = { "Games", "Homebrew", "Apps", "Emulators", "Ports" };
 static const char *const kFolderKindKeys[FOLDER_KIND_COUNT] = { GAMES_PATH_KEY, HOMEBREW_PATH_KEY, APPS_PATH_KEY,
-                                                                EMULATORS_PATH_KEY };
-static const StringId kFolderKindPages[FOLDER_KIND_COUNT] = { STR_NAV_GAMES, STR_NAV_HOMEBREW, STR_NAV_APPS, STR_NAV_EMULATORS };
+                                                                EMULATORS_PATH_KEY, PORTS_PATH_KEY };
+static const StringId kFolderKindPages[FOLDER_KIND_COUNT] = { STR_NAV_GAMES, STR_NAV_HOMEBREW, STR_NAV_APPS, STR_NAV_EMULATORS,
+                                                              STR_NAV_PORTS };
 static const char *const kKindInstallKeys[FOLDER_KIND_COUNT] = { NULL, HOMEBREW_INSTALL_KEY, APPS_INSTALL_KEY,
-                                                                 EMULATORS_INSTALL_KEY };
+                                                                 EMULATORS_INSTALL_KEY, PORTS_INSTALL_KEY };
 static const char *const kKindDefaultFolders[FOLDER_KIND_COUNT] = { NULL, "Hdd1:\\Homebrew", "Hdd1:\\Apps",
-                                                                     "Hdd1:\\Emulators" };
+                                                                     "Hdd1:\\Emulators", "Hdd1:\\Ports" };
 // Each shelf's kind, in ShelfKind's order.
-static const FolderKind kShelfFolderKinds[SHELF_COUNT] = { FOLDER_APPS, FOLDER_HOMEBREW, FOLDER_EMULATORS };
+static const FolderKind kShelfFolderKinds[SHELF_COUNT] = { FOLDER_APPS, FOLDER_HOMEBREW, FOLDER_EMULATORS, FOLDER_PORTS };
 
 // The pages' folders, read into these on the library read's worker and
 // copied over g_shelves on the UI thread once it's done. From when that read
@@ -4448,6 +4475,7 @@ static Shelf &ShelfFor(FolderKind kind)
     {
     case FOLDER_HOMEBREW:  return shelves[SHELF_HOMEBREW];
     case FOLDER_EMULATORS: return shelves[SHELF_EMULATORS];
+    case FOLDER_PORTS:     return shelves[SHELF_PORTS];
     default:               return shelves[SHELF_APPS];
     }
 }
@@ -7503,7 +7531,7 @@ static void RescanShelves(const Library &lib)
     for (int s = 0; s < SHELF_COUNT; ++s)
     {
         ReadShelfFolders(g_shelves[s], s);
-        ScanShelf(g_shelves[s]);
+        ScanShelf(g_shelves[s], s == SHELF_PORTS);
     }
     g_shelfPathsNewer = false; // a read that couldn't start may have set it
     RequestLibraryCovers(lib); // theirs are asked for after the library's
@@ -7525,6 +7553,7 @@ static void TooManyFolders(FolderKind kind)
              kind == FOLDER_GAMES       ? STR_TOO_MANY_GAMES_FOLDERS
              : kind == FOLDER_HOMEBREW  ? STR_TOO_MANY_HOMEBREW_FOLDERS
              : kind == FOLDER_EMULATORS ? STR_TOO_MANY_EMULATORS_FOLDERS
+             : kind == FOLDER_PORTS     ? STR_TOO_MANY_PORTS_FOLDERS
                                         : STR_TOO_MANY_APPS_FOLDERS,
              TrNum(kind == FOLDER_GAMES ? MAX_MORE_GAMES_PATHS : MAX_SHELF_PATHS));
     detail[sizeof(detail) - 1] = '\0';
@@ -7990,12 +8019,13 @@ static void AddLibraryFolder(Library &lib, const char *gamesPath, SettingsOutcom
     }
 
     const char *labels[FOLDER_KIND_COUNT] = { Tr(STR_NAV_GAMES), Tr(STR_NAV_HOMEBREW), Tr(STR_NAV_APPS),
-                                              Tr(STR_NAV_EMULATORS) };
+                                              Tr(STR_NAV_EMULATORS), Tr(STR_NAV_PORTS) };
     const char *sublabels[FOLDER_KIND_COUNT] = {
         Tr(STR_FOLDER_GAMES_HELP),
         Tr(STR_FOLDER_HOMEBREW_HELP),
         Tr(STR_FOLDER_APPS_HELP),
         Tr(STR_FOLDER_EMULATORS_HELP),
+        Tr(STR_FOLDER_PORTS_HELP),
     };
     // A modal, over the folder picker's page, rather than a page of its own.
     const int answer = ShowAlertListExUI(Tr(STR_WHATS_IN_THIS_FOLDER), newPath, labels, sublabels, FOLDER_KIND_COUNT, 0,
@@ -10522,7 +10552,7 @@ static void FillTileRows(UiTunerRow *rows, const UiHomeTile &tile)
                                                                  : "What A on the tile opens.";
     TunerButton(rows[TILE_R_APP], "App", TileAppName(tile.app));
     rows[TILE_R_APP].opens = true;
-    rows[TILE_R_APP].help = "Press A to pick from your apps, homebrew and emulators, or left and right to step "
+    rows[TILE_R_APP].help = "Press A to pick from your apps, homebrew, emulators and ports, or left and right to step "
                             "through them.";
     {
         static char iconName[48];
@@ -16938,7 +16968,7 @@ struct SettingsPage
     SettingsRow actions[MAX_SETTINGS_ROWS][SETTINGS_MAX_CONTROLS]; // what A on each control does
     int args[MAX_SETTINGS_ROWS]; // a library folder row's index into g_folderRows
 
-    char placeStatus[6][MAX_TEXT_LENGTH + 64]; // "Where new things go": each kind's folder
+    char placeStatus[7][MAX_TEXT_LENGTH + 64]; // "Where new things go": each kind's folder
     char folderLabel[MAX_FOLDER_ROWS][64];     // a Content folder's row: "Hdd1 · Content folder"
     char folderKinds[MAX_FOLDER_ROWS][48];     // an automatic folder's kinds, in the column a picker has
     char subtitle[128];                        // under the section's name, or empty
@@ -17365,10 +17395,10 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
                                Tr(STR_ADDONS_FOLLOW_HELP));
             page.rows[page.count - 1].controls[1].on = AddOnsFollowGameOn();
 
-            static const FolderKind kinds[3] = { FOLDER_APPS, FOLDER_HOMEBREW, FOLDER_EMULATORS };
-            for (int k = 0; k < 3; ++k)
+            static const FolderKind kinds[4] = { FOLDER_APPS, FOLDER_HOMEBREW, FOLDER_EMULATORS, FOLDER_PORTS };
+            for (int k = 0; k < 4; ++k)
             {
-                char *status = page.placeStatus[2 + k];
+                char *status = page.placeStatus[k < 3 ? 2 + k : 6]; // 5 is Original Xbox's
                 char install[MAX_TEXT_LENGTH];
                 int depth;
                 bool isSet;
@@ -17384,7 +17414,7 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
                 page.args[page.count - 1] = kinds[k];
             }
         }
-        for (int i = 0; i < 6; ++i)
+        for (int i = 0; i < 7; ++i)
             page.placeStatus[i][sizeof(page.placeStatus[i]) - 1] = '\0';
 
         // --- Where Omni360 looks ---
@@ -17448,6 +17478,8 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
                     TrCount(part, sizeof(part), STR_COUNT_GAME, STR_COUNT_GAMES, found);
                 else if (k == FOLDER_EMULATORS)
                     TrCount(part, sizeof(part), STR_COUNT_EMULATOR, STR_COUNT_EMULATORS, found);
+                else if (k == FOLDER_PORTS)
+                    TrCount(part, sizeof(part), STR_COUNT_PORT, STR_COUNT_PORTS, found);
                 else // apps and homebrew: apps, as their pages show them
                     TrCount(part, sizeof(part), STR_COUNT_APP, STR_COUNT_APPS, found);
                 part[sizeof(part) - 1] = '\0';
@@ -19015,6 +19047,7 @@ static bool RefreshFeatured()
 // Search is Y, anywhere on the front page.
 static const StoreButtonView kStoreButtons[STORE_BUTTON_COUNT] = {
     { "Homebrew", !HOMEBREW_STORE_OPEN },
+    { "Ports", false },
     { "XBLA", false },
     { "XBLIG", false },
     { "Original Xbox", false },
@@ -19023,12 +19056,14 @@ static const StoreButtonView kStoreButtons[STORE_BUTTON_COUNT] = {
 
 // What each will be, for the toast when one's pressed before then.
 #define STORE_BUTTON_HOMEBREW 0
-#define STORE_BUTTON_XBLA  1
-#define STORE_BUTTON_XBLIG 2
-#define STORE_BUTTON_XBOX  3
-#define STORE_BUTTON_WISHLIST 4
+#define STORE_BUTTON_PORTS 1
+#define STORE_BUTTON_XBLA  2
+#define STORE_BUTTON_XBLIG 3
+#define STORE_BUTTON_XBOX  4
+#define STORE_BUTTON_WISHLIST 5
 static const StringId kStoreButtonsSoon[STORE_BUTTON_COUNT] = {
     STR_STORE_SOON_HOMEBREW,
+    STR_STORE_BUTTON_PORTS, // never shown: it's open
     STR_STORE_SOON_XBLA,
     STR_STORE_SOON_XBLIG,
     STR_STORE_SOON_XBOX,
@@ -19036,7 +19071,8 @@ static const StringId kStoreButtonsSoon[STORE_BUTTON_COUNT] = {
 };
 // The buttons' labels, looked up as they're shown.
 static const StringId kStoreButtonNames[STORE_BUTTON_COUNT] = {
-    STR_STORE_BUTTON_HOMEBREW, STR_STORE_BUTTON_XBLA, STR_STORE_BUTTON_XBLIG, STR_SECTION_XBOX, STR_STORE_BUTTON_WISHLIST,
+    STR_STORE_BUTTON_HOMEBREW, STR_STORE_BUTTON_PORTS, STR_STORE_BUTTON_XBLA, STR_STORE_BUTTON_XBLIG, STR_SECTION_XBOX,
+    STR_STORE_BUTTON_WISHLIST,
 };
 
 static const char kStoreLetters[] = "*#ABCDEFGHIJKLMNOPQRSTUVWXYZ"; // STORE_LETTER_ALL first
@@ -23042,10 +23078,12 @@ static bool InstallStoreVersion(const Shell &shell, const Library &lib, const ch
 // asked for when the page opens (Featured.h). The same tiles and details;
 // Install fetches the release's file.
 
-static const FolderKind kHomebrewFolderKinds[HOMEBREW_KIND_COUNT] = { FOLDER_APPS, FOLDER_HOMEBREW, FOLDER_EMULATORS };
-static const StringId kHomebrewHeadings[HOMEBREW_KIND_COUNT] = { STR_NAV_APPS, STR_NAV_HOMEBREW, STR_NAV_EMULATORS };
+static const FolderKind kHomebrewFolderKinds[HOMEBREW_KIND_COUNT] = { FOLDER_APPS, FOLDER_HOMEBREW, FOLDER_EMULATORS,
+                                                                      FOLDER_PORTS };
+static const StringId kHomebrewHeadings[HOMEBREW_KIND_COUNT] = { STR_NAV_APPS, STR_NAV_HOMEBREW, STR_NAV_EMULATORS,
+                                                                 STR_NAV_PORTS };
 static const char *const kHomebrewDefaultFolders[HOMEBREW_KIND_COUNT] = { "Hdd1:\\Apps", "Hdd1:\\Homebrew",
-                                                                          "Hdd1:\\Emulators" };
+                                                                          "Hdd1:\\Emulators", "Hdd1:\\Ports" };
 
 // The page's rows: the featured tiles across the top - the first
 // STORE_FEATURED_MAX of them, by their wallpapers, as the front page's - a
@@ -23068,6 +23106,10 @@ static StoreTileView g_featuredHomebrewTiles[FEATURED_HOMEBREW_MAX];
 static bool g_featuredHomebrewInstalled[FEATURED_HOMEBREW_MAX];
 static int g_featuredHomebrewCount = 0;
 static unsigned long g_featuredHomebrewChanges = (unsigned long)-1;
+
+// The page as the Store's Ports: featured.json's ports alone, and none of
+// the catalog. Otherwise every featured one but them.
+static bool g_homebrewPorts = false;
 
 // The page's rows that have something in them, in order, as last drawn.
 static int g_homebrewShownRows[HOMEBREW_ROW_COUNT];
@@ -23130,7 +23172,7 @@ static int HomebrewRowCount(int row)
         return g_featuredHomebrewCount < STORE_FEATURED_MAX ? g_featuredHomebrewCount : STORE_FEATURED_MAX;
     if (row == HOMEBREW_ROW_FEATURED)
         return g_featuredHomebrewCount > STORE_FEATURED_MAX ? g_featuredHomebrewCount - STORE_FEATURED_MAX : 0;
-    if (row < HOMEBREW_ROW_KINDS || row >= HOMEBREW_ROW_COUNT)
+    if (row < HOMEBREW_ROW_KINDS || row >= HOMEBREW_ROW_COUNT || g_homebrewPorts)
         return 0;
     const int kind = row - HOMEBREW_ROW_KINDS;
     return g_homebrewRowStart[kind + 1] - g_homebrewRowStart[kind];
@@ -23163,13 +23205,18 @@ static void RefreshHomebrewPage();
 // until then.
 static void TakeFeaturedHomebrew()
 {
-    FeaturedHomebrew latest[FEATURED_HOMEBREW_MAX];
+    static FeaturedHomebrew latest[FEATURED_HOMEBREW_MAX]; // too big for the stack
     unsigned long changes = 0;
-    const int count = GetFeaturedHomebrew(latest, FEATURED_HOMEBREW_MAX, &changes);
+    const int all = GetFeaturedHomebrew(latest, FEATURED_HOMEBREW_MAX, &changes);
     if (changes == g_featuredHomebrewChanges)
         return;
     g_featuredHomebrewChanges = changes;
-    memcpy(g_featuredHomebrew, latest, count * sizeof(latest[0]));
+    int count = 0;
+    for (int i = 0; i < all; ++i)
+    {
+        if ((latest[i].kind == HOMEBREW_KIND_PORT) == g_homebrewPorts)
+            g_featuredHomebrew[count++] = latest[i];
+    }
     g_featuredHomebrewCount = count;
     for (int i = 0; i < count; ++i)
     {
@@ -23183,8 +23230,32 @@ static void TakeFeaturedHomebrew()
     RefreshHomebrewPage(); // which of them are installed
 }
 
-// Which items are installed - their folder is in their kind's. One listing
-// of each kind's folder, not a look-up an item.
+// A port's game, in its folder: the first type's file, by the name it's
+// given or any of that type - and no zip still waiting to be unpacked. Until
+// then the port is only half in.
+static bool PortGameThere(const FeaturedHomebrew &port, const char *kindFolder)
+{
+    char path[MAX_TEXT_LENGTH + 160];
+    _snprintf(path, sizeof(path), "%s\\%s\\Omni360-game.zip", kindFolder, port.folder);
+    path[sizeof(path) - 1] = '\0';
+    if (GetFileAttributesA(path) != (DWORD)-1) // INVALID_FILE_ATTRIBUTES, which the XDK lacks
+        return false;
+    if (port.gameSaveAs[0] != '\0')
+        _snprintf(path, sizeof(path), "%s\\%s\\%s", kindFolder, port.folder, port.gameSaveAs);
+    else
+        _snprintf(path, sizeof(path), "%s\\%s\\*%.*s", kindFolder, port.folder,
+                  (int)strcspn(port.gameTypes, ";"), port.gameTypes);
+    path[sizeof(path) - 1] = '\0';
+    WIN32_FIND_DATAA found;
+    HANDLE h = FindFirstFileA(path, &found);
+    if (h == INVALID_HANDLE_VALUE)
+        return false;
+    FindClose(h);
+    return true;
+}
+
+// Which items are installed - their folder is in their kind's, and a port's
+// game is in it. One listing of each kind's folder, not a look-up an item.
 static void RefreshHomebrewPage()
 {
     std::string present[HOMEBREW_KIND_COUNT];
@@ -23224,13 +23295,28 @@ static void RefreshHomebrewPage()
             key[c] = (char)tolower((unsigned char)key[c]);
         g_featuredHomebrewInstalled[i] = item.kind >= 0 && item.kind < HOMEBREW_KIND_COUNT &&
                                          present[item.kind].find(key) != std::string::npos;
+        if (g_featuredHomebrewInstalled[i] && item.kind == HOMEBREW_KIND_PORT)
+        {
+            bool set;
+            g_featuredHomebrewInstalled[i] = PortGameThere(item, HomebrewKindFolder(item.kind, &set));
+        }
     }
 }
 
-static void OpenHomebrew(Shell &shell)
+static void OpenHomebrew(Shell &shell, bool ports)
 {
     MakeHomebrewTiles();
     LookUpFeaturedHomebrew(); // their latest releases, the first time
+    if (ports != g_homebrewPorts)
+    {
+        // The other page's: taken again, from the top.
+        g_homebrewPorts = ports;
+        g_featuredHomebrewChanges = (unsigned long)-1;
+        shell.homebrewRow = HOMEBREW_ROW_HERO;
+        shell.homebrewPlace = 0;
+        shell.homebrewScroll = 0;
+        memset(shell.homebrewRowScroll, 0, sizeof(shell.homebrewRowScroll));
+    }
     TakeFeaturedHomebrew();
     NameHomebrewCovers();
     RefreshHomebrewPage();
@@ -23241,7 +23327,7 @@ static StoreRowsView MakeHomebrewView(const Shell &shell)
 {
     StoreRowsView view;
     memset(&view, 0, sizeof(view));
-    view.title = Tr(STR_NAV_HOMEBREW);
+    view.title = Tr(g_homebrewPorts ? STR_NAV_PORTS : STR_NAV_HOMEBREW);
 
     char mirror[MAX_TEXT_LENGTH];
     HomebrewMirror(mirror, sizeof(mirror));
@@ -23290,7 +23376,7 @@ static StoreRowsView MakeHomebrewView(const Shell &shell)
         StoreRowView &row = view.rows[v];
         if (r == HOMEBREW_ROW_FEATURED)
         {
-            row.name = Tr(STR_HOMEBREW_MORE_FEATURED);
+            row.name = Tr(g_homebrewPorts ? STR_MORE_PORTS : STR_HOMEBREW_MORE_FEATURED);
             row.tiles = &g_featuredHomebrewTiles[STORE_FEATURED_MAX];
             view.installed[v] = &g_featuredHomebrewInstalled[STORE_FEATURED_MAX];
         }
@@ -23348,6 +23434,7 @@ struct HomebrewShown
     const char *const *urls; // NULL: nothing to install yet...
     int urlCount;
     const char *why;         // ...and this says why, under it all
+    const FeaturedHomebrew *port; // a port's game, fetched with it; NULL for the rest
 };
 
 // A on an item: its details, and Install. Takes over the screen.
@@ -23375,6 +23462,19 @@ static void ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
         AppendText(facts, sizeof(facts), STORE_MIDDOT, item.size);
     if (facts[0] != '\0')
         body = std::string(facts) + "\n\n" + body;
+    if (item.port != NULL)
+    {
+        // The game it plays, which no other way of getting a port brings.
+        char game[200], zipSize[32] = "";
+        if (item.port->gameZipSize > 0)
+            FormatBytes(item.port->gameZipSize, zipSize, sizeof(zipSize));
+        if (zipSize[0] != '\0')
+            TrFormat(game, sizeof(game), STR_PORT_PLAYS_SIZE, item.port->gameName, zipSize);
+        else
+            TrFormat(game, sizeof(game), STR_PORT_PLAYS, item.port->gameName);
+        game[sizeof(game) - 1] = '\0';
+        body += std::string("\n\n") + game;
+    }
 
     // Where it goes in the words the rest of the app uses - its page and
     // its drive - rather than the folder's path.
@@ -23409,6 +23509,12 @@ static void ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
     // The first of its kind: its install folder is looked in once it's
     // there, so the pages are read again and its page turns up in the
     // sidebar. Nothing is written - the folder is its kind's either way.
+    // A port's game comes from Internet Archive, which wants the keys - asked
+    // for here if there are none, as any download from it does.
+    char auth[IAS3_AUTH_HEADER_MAX] = "";
+    if (item.port != NULL && !GetArchiveOrgAuthHeader(auth, sizeof(auth)))
+        return;
+
     if (!set)
         shell.rescanShelves = true;
 
@@ -23426,7 +23532,18 @@ static void ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
     _snprintf(spec.mirror, sizeof(spec.mirror), "%s", mirror);
     spec.title[sizeof(spec.title) - 1] = spec.kindFolder[sizeof(spec.kindFolder) - 1] = '\0';
     spec.folder[sizeof(spec.folder) - 1] = spec.mirror[sizeof(spec.mirror) - 1] = '\0';
-    ReportEnqueue(EnqueueHomebrew(spec), item.title);
+    if (item.port != NULL)
+    {
+        const FeaturedHomebrew &port = *item.port;
+        memcpy(spec.unpack, port.unpack, sizeof(spec.unpack));
+        memcpy(spec.gameUrl, port.gameUrl, sizeof(spec.gameUrl));
+        memcpy(spec.gameTypes, port.gameTypes, sizeof(spec.gameTypes));
+        memcpy(spec.gameSaveAs, port.gameSaveAs, sizeof(spec.gameSaveAs));
+        spec.gameSize = port.gameSize;
+        spec.gameCrc = port.gameCrc;
+        spec.gameZipSize = port.gameZipSize;
+    }
+    ReportEnqueue(EnqueueHomebrew(spec, auth), item.title);
 }
 
 // A on one of the ConsoleMods repo's.
@@ -23481,6 +23598,7 @@ static void ShowFeaturedHomebrew(Shell &shell, int index)
     shown.folder = item.folder;
     shown.kind = item.kind;
     shown.installed = g_featuredHomebrewInstalled[index];
+    shown.port = item.kind == HOMEBREW_KIND_PORT ? &item : NULL;
     const char *url = item.url;
     if (item.release == FEATURED_RELEASE_FOUND)
     {
@@ -23519,7 +23637,9 @@ static bool ActOnStoreFocus(Shell &shell)
         else if (i - STORE_FOCUS_BUTTONS == STORE_BUTTON_XBOX)
             OpenSection(shell, SECTION_XBOX);
         else if (i - STORE_FOCUS_BUTTONS == STORE_BUTTON_HOMEBREW)
-            OpenHomebrew(shell);
+            OpenHomebrew(shell, false);
+        else if (i - STORE_FOCUS_BUTTONS == STORE_BUTTON_PORTS)
+            OpenHomebrew(shell, true);
         else if (i - STORE_FOCUS_BUTTONS == STORE_BUTTON_WISHLIST)
             OpenStoreWishlist(shell, 0, false);
         else
@@ -23569,6 +23689,7 @@ static unsigned long FocusSignature(const Shell &shell)
         shell.storageColumn, shell.storageRow, shell.sidebarOnStorage, shell.storageList, shell.storageListSelected,
         shell.storageParts, shell.storagePartsSelected,
         g_shelves[SHELF_APPS].selected, g_shelves[SHELF_HOMEBREW].selected, g_shelves[SHELF_EMULATORS].selected,
+        g_shelves[SHELF_PORTS].selected,
     };
     unsigned long hash = 2166136261UL; // FNV-1a
     for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); ++i)
@@ -23651,6 +23772,7 @@ static void PublishSidebar(const Shell &shell, const Library &lib)
     sidebar.appsCount = g_shelvesRead ? g_shelves[SHELF_APPS].count : 0;
     sidebar.homebrewCount = g_shelvesRead ? g_shelves[SHELF_HOMEBREW].count : 0;
     sidebar.emulatorsCount = g_shelvesRead ? g_shelves[SHELF_EMULATORS].count : 0;
+    sidebar.portsCount = g_shelvesRead ? g_shelves[SHELF_PORTS].count : 0;
     for (int p = 0; p < SHELL_PAGE_COUNT; ++p)
         sidebar.hidden[p] = PageHidden((ShellPage)p);
     sidebar.queueCount = PendingDownloadCount() + PendingDiscJobCount() + PendingGameJobCount() + PendingFileJobCount();
@@ -24826,6 +24948,7 @@ static void FillHomeTileViews(HomePageView &view, const Shell &shell, const Libr
                     v.name = ShownName(*app);
                     view.tileIcons[t] = s == SHELF_HOMEBREW    ? UI_NAVICON_HOMEBREW
                                         : s == SHELF_EMULATORS ? UI_NAVICON_EMULATORS
+                                        : s == SHELF_PORTS     ? UI_NAVICON_PORTS
                                                                : UI_NAVICON_APPS;
                 }
             _snprintf(labels[t], sizeof(labels[t]), "%s",
@@ -24845,8 +24968,10 @@ static void FillHomeTileViews(HomePageView &view, const Shell &shell, const Libr
                     own = ShownName(*app);
                 for (int s = 0; s < SHELF_COUNT && app != NULL; ++s)
                     if (app >= g_shelves[s].items && app < g_shelves[s].items + MAX_SHELF_ITEMS)
-                        ownIcon = s == SHELF_HOMEBREW ? UI_NAVICON_HOMEBREW
-                                                      : (s == SHELF_EMULATORS ? UI_NAVICON_EMULATORS : UI_NAVICON_APPS);
+                        ownIcon = s == SHELF_HOMEBREW    ? UI_NAVICON_HOMEBREW
+                                  : s == SHELF_EMULATORS ? UI_NAVICON_EMULATORS
+                                  : s == SHELF_PORTS     ? UI_NAVICON_PORTS
+                                                         : UI_NAVICON_APPS;
             }
             _snprintf(labels[t], sizeof(labels[t]), "%s", tile.label[0] != '\0' ? tile.label : own);
             view.tileIcons[t] = tile.icon >= 0 ? tile.icon : ownIcon;
@@ -28391,10 +28516,12 @@ static bool SearchLibrary(Shell &shell)
 // The Apps or Homebrew page, drawn as the library's grid is.
 static LibraryPageView MakeShelfView(const Shell &shell, ShelfKind kind)
 {
-    const char *const headings[SHELF_COUNT] = { Tr(STR_NAV_APPS), Tr(STR_NAV_HOMEBREW), Tr(STR_NAV_EMULATORS) };
+    const char *const headings[SHELF_COUNT] = { Tr(STR_NAV_APPS), Tr(STR_NAV_HOMEBREW), Tr(STR_NAV_EMULATORS),
+                                                Tr(STR_NAV_PORTS) };
     const char *const looking[SHELF_COUNT] = { Tr(STR_LOOKING_FOR_APPS), Tr(STR_LOOKING_FOR_HOMEBREW),
-                                               Tr(STR_LOOKING_FOR_EMULATORS) };
-    const char *const none[SHELF_COUNT] = { Tr(STR_NO_APPS_FOUND), Tr(STR_NO_HOMEBREW_FOUND), Tr(STR_NO_EMULATORS_FOUND) };
+                                               Tr(STR_LOOKING_FOR_EMULATORS), Tr(STR_LOOKING_FOR_PORTS) };
+    const char *const none[SHELF_COUNT] = { Tr(STR_NO_APPS_FOUND), Tr(STR_NO_HOMEBREW_FOUND), Tr(STR_NO_EMULATORS_FOUND),
+                                            Tr(STR_NO_PORTS_FOUND) };
     const Shelf &shelf = g_shelves[kind];
 
     LibraryPageView view;
@@ -32211,7 +32338,7 @@ static DWORD WINAPI StartupLoadEntry(LPVOID param)
     // The Apps and Homebrew pages last, with the app already up.
     const double shelvesStart = ImageTimerMs();
     for (int s = 0; s < SHELF_COUNT; ++s)
-        ScanShelf(g_shelves[s]);
+        ScanShelf(g_shelves[s], s == SHELF_PORTS);
     InterlockedExchange(&g_shelvesRead, 1);
     dprintf("[timing] startup thread: apps, homebrew and emulators %.1f ms (%d + %d + %d)\n",
             ImageTimerMs() - shelvesStart, g_shelves[SHELF_APPS].count, g_shelves[SHELF_HOMEBREW].count,
@@ -32456,7 +32583,7 @@ static DWORD WINAPI LibraryRescanEntry(LPVOID param)
             folders += g_shelfFresh[s].pathCount;
         ScanProgressBegin(folders, true);
         for (int s = 0; s < SHELF_COUNT; ++s)
-            ScanShelf(g_shelfFresh[s]);
+            ScanShelf(g_shelfFresh[s], s == SHELF_PORTS);
         ScanProgressEnd();
     }
     InterlockedExchange(&r.done, 1);
@@ -32778,7 +32905,7 @@ static DWORD WINAPI SetupSurveyEntry(LPVOID)
         const char *name;
         FolderKind kind;
     } kFolders[] = { { "Games", FOLDER_GAMES }, { "Apps", FOLDER_APPS }, { "Homebrew", FOLDER_HOMEBREW },
-                     { "Emulators", FOLDER_EMULATORS } };
+                     { "Emulators", FOLDER_EMULATORS }, { "Ports", FOLDER_PORTS } };
 
     FolderEntry drives[8];
     const int found = ListDrives(drives, 8);
@@ -36738,7 +36865,7 @@ int main()
             }
         }
         else if (shell.page == SHELL_PAGE_APPS || shell.page == SHELL_PAGE_HOMEBREW ||
-                 shell.page == SHELL_PAGE_EMULATORS)
+                 shell.page == SHELL_PAGE_EMULATORS || shell.page == SHELL_PAGE_PORTS)
         {
             ShelfKind kind = SHELF_APPS;
             ShelfForPage(shell.page, &kind);
@@ -37907,6 +38034,7 @@ int main()
         case SHELL_PAGE_APPS:
         case SHELL_PAGE_HOMEBREW:
         case SHELL_PAGE_EMULATORS:
+        case SHELL_PAGE_PORTS:
         {
             ShelfKind kind = SHELF_APPS;
             ShelfForPage(shell.page, &kind);

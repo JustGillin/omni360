@@ -27,6 +27,9 @@ DESCRIPTION : The Store's featured games, from featured.json in the
 #define FEATURED_URL    "https://api.github.com/repos/JustGillin/omni360/contents/featured.json"
 #define FEATURED_ACCEPT "Accept: application/vnd.github.raw+json\r\n"
 #define FEATURED_CACHE  "game:\\Store\\featured.json"
+// A copy to try a change with before it's on GitHub: read instead of the
+// fetch while it's there, and never kept as the cache.
+#define FEATURED_TEST   "game:\\Store\\featured-test.json"
 #define FEATURED_MAX    (64 * 1024)
 
 // Until a file says otherwise.
@@ -208,37 +211,83 @@ static void CopyString(const cJSON *item, const char *key, char *out, size_t out
     out[outSize - 1] = '\0';
 }
 
-// The file's "homebrew" list - none if it has none, so taking one out of the
-// file takes it off the page. A release already found for the same repo and
-// file is kept.
+// A number the file gives as a JSON number or a hex string ("B428D8A7", for
+// a CRC-32): 0 if neither.
+static unsigned long long ReadNumber(const cJSON *item, const char *key, bool hex)
+{
+    const cJSON *value = cJSON_GetObjectItemCaseSensitive(item, key);
+    if (cJSON_IsNumber(value) && value->valuedouble > 0)
+        return (unsigned long long)value->valuedouble;
+    if (cJSON_IsString(value))
+        return _strtoui64(value->valuestring, NULL, hex ? 16 : 10);
+    return 0;
+}
+
+// A port's game, from its "game" object. False if it can't be fetched as
+// given: only a zip, only from Internet Archive - the keys go nowhere else.
+static bool ReadPortGame(const cJSON *item, FeaturedHomebrew &hb)
+{
+    const cJSON *game = cJSON_GetObjectItemCaseSensitive(item, "game");
+    if (!cJSON_IsObject(game))
+        return false;
+    CopyString(item, "unpack", hb.unpack, sizeof(hb.unpack));
+    CopyString(game, "name", hb.gameName, sizeof(hb.gameName));
+    CopyString(game, "url", hb.gameUrl, sizeof(hb.gameUrl));
+    CopyString(game, "take", hb.gameTypes, sizeof(hb.gameTypes));
+    CopyString(game, "save_as", hb.gameSaveAs, sizeof(hb.gameSaveAs));
+    hb.gameSize = (unsigned long)ReadNumber(game, "size", false);
+    hb.gameCrc = (unsigned long)ReadNumber(game, "crc", true);
+    hb.gameZipSize = ReadNumber(game, "zip_size", false);
+    const size_t urlLen = strlen(hb.gameUrl);
+    return strncmp(hb.gameUrl, "https://archive.org/download/", 29) == 0 && urlLen > 33 &&
+           _stricmp(hb.gameUrl + urlLen - 4, ".zip") == 0 && hb.gameTypes[0] == '.' &&
+           (hb.gameSaveAs[0] == '\0' || FolderIsPlain(hb.gameSaveAs)) &&
+           (hb.unpack[0] == '\0' || FolderIsPlain(hb.unpack));
+}
+
+// The file's "homebrew" and "ports" lists - none if it has none, so taking
+// one out of the file takes it off the page. A release already found for the
+// same repo and file is kept.
 static void ReadHomebrew(const cJSON *root)
 {
     FeaturedHomebrew list[FEATURED_HOMEBREW_MAX];
     int count = 0;
-    const cJSON *item = NULL;
-    cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(root, "homebrew"))
+    static const char *const kLists[2] = { "homebrew", "ports" };
+    for (int l = 0; l < 2; ++l)
     {
-        if (count == FEATURED_HOMEBREW_MAX)
-            break;
-        FeaturedHomebrew &hb = list[count];
-        memset(&hb, 0, sizeof(hb));
-        CopyString(item, "name", hb.name, sizeof(hb.name));
-        CopyString(item, "author", hb.author, sizeof(hb.author));
-        CopyString(item, "description", hb.description, sizeof(hb.description));
-        CopyString(item, "repo", hb.repo, sizeof(hb.repo));
-        CopyString(item, "asset", hb.asset, sizeof(hb.asset));
-        CopyString(item, "folder", hb.folder, sizeof(hb.folder));
-        char kind[16];
-        CopyString(item, "kind", kind, sizeof(kind));
-        hb.kind = _stricmp(kind, "emulator") == 0   ? HOMEBREW_KIND_EMULATOR
-                  : _stricmp(kind, "homebrew") == 0 ? HOMEBREW_KIND_HOMEBREW
-                                                    : HOMEBREW_KIND_APP;
-        if (hb.name[0] == '\0' || hb.asset[0] == '\0' || !RepoIsPlain(hb.repo) || !FolderIsPlain(hb.folder))
+        const bool ports = (l == 1);
+        const cJSON *item = NULL;
+        cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(root, kLists[l]))
         {
-            dprintf("[featured] homebrew \"%s\" left out: it needs a name, repo, asset and plain folder\n", hb.name);
-            continue;
+            if (count == FEATURED_HOMEBREW_MAX)
+                break;
+            FeaturedHomebrew &hb = list[count];
+            memset(&hb, 0, sizeof(hb));
+            CopyString(item, "name", hb.name, sizeof(hb.name));
+            CopyString(item, "author", hb.author, sizeof(hb.author));
+            CopyString(item, "description", hb.description, sizeof(hb.description));
+            CopyString(item, "repo", hb.repo, sizeof(hb.repo));
+            CopyString(item, "asset", hb.asset, sizeof(hb.asset));
+            CopyString(item, "folder", hb.folder, sizeof(hb.folder));
+            char kind[16];
+            CopyString(item, "kind", kind, sizeof(kind));
+            hb.kind = ports                             ? HOMEBREW_KIND_PORT
+                      : _stricmp(kind, "emulator") == 0 ? HOMEBREW_KIND_EMULATOR
+                      : _stricmp(kind, "homebrew") == 0 ? HOMEBREW_KIND_HOMEBREW
+                                                        : HOMEBREW_KIND_APP;
+            if (hb.name[0] == '\0' || hb.asset[0] == '\0' || !RepoIsPlain(hb.repo) || !FolderIsPlain(hb.folder))
+            {
+                dprintf("[featured] homebrew \"%s\" left out: it needs a name, repo, asset and plain folder\n", hb.name);
+                continue;
+            }
+            if (ports && !ReadPortGame(item, hb))
+            {
+                dprintf("[featured] port \"%s\" left out: its game needs an archive.org zip, a type and plain names\n",
+                        hb.name);
+                continue;
+            }
+            count++;
         }
-        count++;
     }
 
     EnterCriticalSection(&g_lock);
@@ -391,9 +440,21 @@ static DWORD WINAPI FetchOnce(LPVOID)
     }
 
     unsigned long long len = FEATURED_MAX;
-    const int status = HttpsSessionGet(session, FEATURED_URL, FEATURED_ACCEPT, reply, &len);
+    int status = 0;
     char date[64] = "";
-    HttpsSessionServerDate(session, date, sizeof(date));
+    FILE *test = fopen(FEATURED_TEST, "rb");
+    if (test != NULL)
+    {
+        len = fread(reply, 1, FEATURED_MAX, test);
+        fclose(test);
+        status = 200;
+        dprintf("[featured] reading %s, not GitHub's\n", FEATURED_TEST);
+    }
+    else
+    {
+        status = HttpsSessionGet(session, FEATURED_URL, FEATURED_ACCEPT, reply, &len);
+        HttpsSessionServerDate(session, date, sizeof(date));
+    }
     HttpsSessionClose(session);
 
     Today today;
@@ -412,8 +473,8 @@ static DWORD WINAPI FetchOnce(LPVOID)
         if (chosen)
         {
             Publish(set);
-            // Kept for next time, and for offline.
-            FILE *out = fopen(FEATURED_CACHE, "wb");
+            // Kept for next time, and for offline - not a test copy.
+            FILE *out = test == NULL ? fopen(FEATURED_CACHE, "wb") : NULL;
             if (out != NULL)
             {
                 fwrite(reply, 1, (size_t)len, out);
@@ -530,6 +591,18 @@ static bool EndsWith(const char *text, const char *end)
     return m <= n && _stricmp(text + n - m, end) == 0;
 }
 
+// A release file's name against "asset": how it ends, or with one '*', how
+// it starts and ends - "Dusklight-Xbox360-*.zip", where a release has a zip
+// for another system beside the Xbox 360's.
+static bool AssetMatches(const char *name, const char *asset)
+{
+    const char *star = strchr(asset, '*');
+    if (star == NULL)
+        return EndsWith(name, asset);
+    const size_t head = (size_t)(star - asset), tail = strlen(star + 1);
+    return strlen(name) >= head + tail && _strnicmp(name, asset, head) == 0 && EndsWith(name, star + 1);
+}
+
 // The latest release's file for hb from GitHub's reply: version, date,
 // address and size into *hb. FEATURED_RELEASE_FOUND or _NO_FILE.
 static int ReadRelease(const char *reply, size_t len, FeaturedHomebrew *hb)
@@ -550,7 +623,7 @@ static int ReadRelease(const char *reply, size_t len, FeaturedHomebrew *hb)
         const cJSON *name = cJSON_GetObjectItemCaseSensitive(asset, "name");
         const cJSON *url = cJSON_GetObjectItemCaseSensitive(asset, "browser_download_url");
         const cJSON *size = cJSON_GetObjectItemCaseSensitive(asset, "size");
-        if (!cJSON_IsString(name) || !cJSON_IsString(url) || !EndsWith(name->valuestring, hb->asset))
+        if (!cJSON_IsString(name) || !cJSON_IsString(url) || !AssetMatches(name->valuestring, hb->asset))
             continue;
         if (_strnicmp(url->valuestring, prefix, strlen(prefix)) != 0 ||
             strlen(url->valuestring) >= sizeof(hb->url))

@@ -89,6 +89,7 @@ enum NavIconId
     NAV_ICON_CLOSE,
     NAV_ICON_HIDE,
     NAV_ICON_SHOW,
+    NAV_ICON_PORTS,
     NAV_ICON_COUNT
 };
 static const unsigned short kNavIconGlyph[NAV_ICON_COUNT] = {
@@ -136,6 +137,7 @@ static const unsigned short kNavIconGlyph[NAV_ICON_COUNT] = {
     0xE4F6, // x
     0xE224, // eye-slash
     0xE220, // eye
+    0xE26E, // game-controller
 };
 
 unsigned short UiNavIconGlyph(int icon)
@@ -4356,6 +4358,7 @@ static const StringId kShellPageNames[SHELL_PAGE_COUNT] =
     STR_NAV_APPS,
     STR_NAV_HOMEBREW,
     STR_NAV_EMULATORS,
+    STR_NAV_PORTS,
     STR_NAV_STORE,
     STR_NAV_QUEUE,
     STR_NAV_SETTINGS,
@@ -4428,6 +4431,7 @@ static bool NavCountFor(int page, NavCount *out)
     if (page == SHELL_PAGE_APPS) count = g_sidebar.appsCount;
     if (page == SHELL_PAGE_HOMEBREW) count = g_sidebar.homebrewCount;
     if (page == SHELL_PAGE_EMULATORS) count = g_sidebar.emulatorsCount;
+    if (page == SHELL_PAGE_PORTS) count = g_sidebar.portsCount;
     if (page == SHELL_PAGE_QUEUE) count = g_sidebar.queueCount;
     if (count <= 0)
         return false;
@@ -12937,6 +12941,7 @@ static int NavIconForPage(int page)
     case SHELL_PAGE_APPS:      return NAV_ICON_APPS;
     case SHELL_PAGE_HOMEBREW:  return NAV_ICON_HOMEBREW;
     case SHELL_PAGE_EMULATORS: return NAV_ICON_EMULATORS;
+    case SHELL_PAGE_PORTS: return NAV_ICON_PORTS;
     case SHELL_PAGE_STORE:     return NAV_ICON_STORE;
     case SHELL_PAGE_QUEUE:     return NAV_ICON_QUEUE;
     case SHELL_PAGE_SETTINGS:  return NAV_ICON_SETTINGS;

@@ -104,5 +104,110 @@
       "kind": "app",
       "description": "Bluetooth controllers, A2DP wireless audio, and background MP3 playback for RGH, JTAG, and ABadAvatar Xbox 360 consoles. Pair up to 4 modern controllers (Xbox One/Series BLE, DualShock 3/4, DualSense, Switch Pro) and wireless headphones controlled right from the Xbox Guide.\n\nRequires DashLaunch and a USB Bluetooth dongle (CSR8510 A10 recommended). Installs its DashLaunch plugin from the app.\n\nIn beta: it can freeze the console, so turn controllers off before unplugging the dongle."
     }
+  ],
+  "ports": [
+    {
+      "name": "Zelda: Ocarina of Time",
+      "author": "becaring",
+      "repo": "becaring/3Shipsty",
+      "asset": ".zip",
+      "unpack": "3Shipsty",
+      "folder": "Zelda - Ocarina of Time",
+      "description": "3Shipsty: Ship of Harkinian, the PC port of Ocarina of Time, running natively on the Xbox 360.\n\nThe first start builds the game's data from the ROM, and later starts reuse it. Back opens or closes the menu; the right stick moves its cursor.",
+      "game": {
+        "name": "Ocarina of Time (USA) (Rev 2)",
+        "url": "https://archive.org/download/No-Intro_N64_Collection/mnt/user/ROMS/Nintendo/N64/Legend%20of%20Zelda%2C%20The%20-%20Ocarina%20of%20Time%20%28USA%29%20%28Rev%202%29.zip",
+        "take": ".z64",
+        "save_as": "oot.z64",
+        "size": 33554432,
+        "crc": "32120C23",
+        "zip_size": 26505967
+      }
+    },
+    {
+      "name": "Zelda: Majora's Mask",
+      "author": "wasdconnor",
+      "repo": "wasdconnor/MajorasMask360",
+      "asset": "mm360.xex",
+      "folder": "Zelda - Majora's Mask",
+      "description": "Majora's Mask 360: the Zelda64Recomp recompilation of Majora's Mask, running natively on the Xbox 360 with a renderer written for its GPU. Not an emulator.\n\n1280x720 at 60 FPS, in 16:9, with FXAA.",
+      "game": {
+        "name": "Majora's Mask (USA)",
+        "url": "https://archive.org/download/No-Intro_N64_Collection/mnt/user/ROMS/Nintendo/N64/Legend%20of%20Zelda%2C%20The%20-%20Majora%27s%20Mask%20%28USA%29.zip",
+        "take": ".z64",
+        "save_as": "mm.z64",
+        "size": 33554432,
+        "crc": "B428D8A7",
+        "zip_size": 27522119
+      }
+    },
+    {
+      "name": "Super Smash Bros.",
+      "author": "becaring",
+      "repo": "becaring/Warwing",
+      "asset": ".zip",
+      "unpack": "Warwing",
+      "folder": "Super Smash Bros.",
+      "description": "Warwing: Super Smash Bros. for the Nintendo 64, running natively on the Xbox 360.\n\nThe first start builds the game's data from the ROM, and later starts reuse it. Back opens or closes the menu; the right stick moves its cursor.",
+      "game": {
+        "name": "Super Smash Bros. (USA)",
+        "url": "https://archive.org/download/No-Intro_N64_Collection/mnt/user/ROMS/Nintendo/N64/Super%20Smash%20Bros.%20%28USA%29.zip",
+        "take": ".z64",
+        "save_as": "ssb.z64",
+        "size": 16777216,
+        "crc": "EB97929E",
+        "zip_size": 12528904
+      }
+    },
+    {
+      "name": "GoldenEye 007",
+      "author": "SrPereira117",
+      "repo": "SrPereira117/ProjectMidas-360",
+      "asset": ".zip",
+      "unpack": "ProjectMidas360",
+      "folder": "GoldenEye 007",
+      "description": "ProjectMidas 360: GoldenEye 007 for the Nintendo 64, running natively on the Xbox 360.\n\nHold Back for two seconds to quit. Rename midas.ini.example in its folder to midas.ini to change its settings.",
+      "game": {
+        "name": "GoldenEye 007 (USA)",
+        "url": "https://archive.org/download/No-Intro_N64_Collection/mnt/user/ROMS/Nintendo/N64/GoldenEye%20007%20%28USA%29.zip",
+        "take": ".z64",
+        "save_as": "goldeneye.z64",
+        "size": 12582912,
+        "crc": "B6330846",
+        "zip_size": 10773748
+      }
+    },
+    {
+      "name": "Zelda: Twilight Princess",
+      "author": "xenosworks",
+      "repo": "xenosworks/dusklight-xenon",
+      "asset": "Dusklight-Xbox360-*.zip",
+      "unpack": "dusklight",
+      "folder": "Zelda - Twilight Princess",
+      "description": "Dusklight: Twilight Princess for the GameCube, running on the Xbox 360 at 1280x720. In beta.\n\nOn an area's first visit, things pop in while its shaders compile. Leave Unlock Framerate off (Settings, Video, Rendering). To quit, press the Guide button and choose Xbox Home.",
+      "game": {
+        "name": "Twilight Princess (USA)",
+        "url": "https://archive.org/download/GameCube-Redump-2024-Individual-Games-Part1/Legend%20of%20Zelda%2C%20The%20-%20Twilight%20Princess%20%28USA%29.zip",
+        "take": ".iso",
+        "save_as": "dusklight.iso",
+        "size": 1459978240,
+        "zip_size": 930064487
+      }
+    },
+    {
+      "name": "Crash Team Racing",
+      "author": "dougieprishpreed",
+      "repo": "dougieprishpreed/ctr360",
+      "asset": "CTR360-Xbox360-*.zip",
+      "unpack": "ctr360",
+      "folder": "Crash Team Racing",
+      "description": "CTR360: Crash Team Racing, from its decompilation, running natively on the Xbox 360 at 1280x720 in 16:9, aiming for 60 FPS.\n\nThe first start converts the disc image on the console, which needs about 610 MB more space on the drive.",
+      "game": {
+        "name": "CTR - Crash Team Racing (USA)",
+        "url": "https://archive.org/download/sony_playstation_part1/CTR%20-%20Crash%20Team%20Racing%20%28USA%29.zip",
+        "take": ".bin;.cue",
+        "zip_size": 355166732
+      }
+    }
   ]
 }

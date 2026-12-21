@@ -630,7 +630,8 @@ enum UiIconId
     // The action menus' (UiListIcon's) - only drawn in those lists.
     UI_NAVICON_PENCIL, UI_NAVICON_UNDO, UI_NAVICON_COVER, UI_NAVICON_BACKGROUND, UI_NAVICON_LOGO, UI_NAVICON_CODE,
     UI_NAVICON_DLC, UI_NAVICON_UPDATE, UI_NAVICON_TRAINER, UI_NAVICON_STORAGE, UI_NAVICON_EXIT, UI_NAVICON_RESTART,
-    UI_NAVICON_POWER, UI_NAVICON_THEME, UI_NAVICON_CLOSE, UI_NAVICON_HIDE, UI_NAVICON_SHOW, UI_NAVICON_COUNT
+    UI_NAVICON_POWER, UI_NAVICON_THEME, UI_NAVICON_CLOSE, UI_NAVICON_HIDE, UI_NAVICON_SHOW,
+    UI_NAVICON_PORTS, UI_NAVICON_COUNT
 };
 
 enum UiParticleStyle
@@ -1076,6 +1077,7 @@ enum ShellPage
     SHELL_PAGE_APPS,
     SHELL_PAGE_HOMEBREW,
     SHELL_PAGE_EMULATORS,
+    SHELL_PAGE_PORTS,
     SHELL_PAGE_STORE,
     SHELL_PAGE_QUEUE,
     SHELL_PAGE_SETTINGS,
@@ -1104,6 +1106,7 @@ struct ShellSidebar
     int appsCount;        // beside Apps
     int homebrewCount;    // beside Homebrew
     int emulatorsCount;   // beside Emulators
+    int portsCount;       // beside Ports
     int queueCount;       // shown beside Queue; 0 shows nothing
 
     // The download under way, previewed above the storage ring as the
@@ -1795,7 +1798,7 @@ void RenderSettingsFrame(SettingsPageView &view, const UiHint *hints, int hintCo
 // view when one of them has focus; scroll is the caller's to keep between
 // frames, and the Render call eases it.
 #define STORE_FEATURED_MAX   5
-#define STORE_BUTTON_COUNT   5 // Homebrew, Arcade, Indie, Original Xbox, Wishlist
+#define STORE_BUTTON_COUNT   6 // Homebrew, Ports, Arcade, Indie, Original Xbox, Wishlist
 #define STORE_LETTER_COUNT   28 // All (STORE_LETTER_ALL), '#', then A to Z
 
 #define STORE_FOCUS_FEATURED 0
