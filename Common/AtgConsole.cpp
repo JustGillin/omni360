@@ -116,10 +116,25 @@ HRESULT Console::Create( LPCSTR strFontFileName, D3DCOLOR colBackColor,
                         VideoMode.dwDisplayWidth >= SCREEN_SIZE_X_1080p &&
                         VideoMode.dwDisplayHeight >= SCREEN_SIZE_Y_1080p;
 
+    // Omni360: a 4:3 or 5:4 output above 480 lines - VGA's 1024x768 or
+    // 1280x1024 - is drawn at its own size too. It was drawn at 640x480 (or
+    // 1280x720, squashed) and stretched by the scaler, which left the text
+    // soft beside the Guide's, drawn at the output's size. Without a depth
+    // buffer, as at 1080p: 1280x1024 is 5.2MB of colour. Capped at 1080p's
+    // pixel count, so it always fits the EDRAM.
+    BOOL bNative4x3 = !bEnable1080p && !VideoMode.fIsWideScreen && VideoMode.dwDisplayHeight > SCREEN_SIZE_Y_DEFAULT &&
+                      VideoMode.dwDisplayWidth * VideoMode.dwDisplayHeight <= SCREEN_SIZE_X_1080p * SCREEN_SIZE_Y_1080p;
+
     if( bEnable1080p )
     {
         m_d3dpp.BackBufferWidth = SCREEN_SIZE_X_1080p;
         m_d3dpp.BackBufferHeight = SCREEN_SIZE_Y_1080p;
+        m_d3dpp.EnableAutoDepthStencil = FALSE;
+    }
+    else if( bNative4x3 )
+    {
+        m_d3dpp.BackBufferWidth = VideoMode.dwDisplayWidth;
+        m_d3dpp.BackBufferHeight = VideoMode.dwDisplayHeight;
         m_d3dpp.EnableAutoDepthStencil = FALSE;
     }
     else
