@@ -1,0 +1,4 @@
+LaunchBox Games Database, CTR: Crash Team Racing (Sony Playstation):
+cover (Box - Front, North America): https://images.launchbox-app.com/539c5c11-afc9-48ab-b5b3-f0516f49728a.png
+wallpaper (Fanart - Background): https://images.launchbox-app.com/cc13c92c-08c8-4910-be1a-a413b926ac75.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

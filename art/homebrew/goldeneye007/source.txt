@@ -1,0 +1,4 @@
+LaunchBox Games Database, GoldenEye 007 (Nintendo 64):
+cover (Box - Front, North America): https://images.launchbox-app.com/2ea26142-61e5-44fa-883b-e55c22043544.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/ab3425a0-1216-44d8-a58f-6470c3b96862.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

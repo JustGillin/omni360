@@ -1,0 +1,4 @@
+LaunchBox Games Database, The Legend of Zelda: Majora's Mask (Nintendo 64):
+cover (Box - Front, North America): https://images.launchbox-app.com/bbfeed46-f743-4f69-b47d-a9551ce29a49.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/r2_8eaa6190-d993-42bd-8877-8b28f4a0d9fd.png
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

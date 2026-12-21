@@ -198,8 +198,12 @@ no **kind**, plus:
   prints both.
 - **game.zip_size**: the zip's size, shown in the details and used for the
   space check.
-- **Art:** `python tools/homebrew_art.py make <folder> --box box.png` makes
-  both from the game's box front, any shape.
+- **Art:** from the LaunchBox Games Database (`tools/cache/launchbox-metadata.zip`,
+  the game on its own platform): North America's **Box - Front** for the
+  cover and a **Fanart - Background** for the wallpaper.
+  `python tools/homebrew_art.py make <folder> --box box.jpg --wallpaper fanart.jpg`
+  keeps the whole box on the cover, wide or tall. Put the two images'
+  addresses in the folder's `source.txt` rather than the files themselves.
 
 Check with `python tools/featured.py check --releases`, which asks GitHub for
 each one's latest release and prints the file it would install. To try a

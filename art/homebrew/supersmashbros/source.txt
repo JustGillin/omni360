@@ -1,0 +1,4 @@
+LaunchBox Games Database, Super Smash Bros. (Nintendo 64):
+cover (Box - Front, North America): https://images.launchbox-app.com/8ce6bc0a-553c-4af5-8d3d-126c5ae1dc22.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/r2_6bdaa18b-89d0-44cf-af29-6787e7489d51.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

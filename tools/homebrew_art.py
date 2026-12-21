@@ -5,6 +5,7 @@
   python tools/homebrew_art.py make <name> --icon icon.png --wallpaper shot.jpg
   python tools/homebrew_art.py make <name> --cover box.jpg --wallpaper shot.jpg
   python tools/homebrew_art.py make <name> --box box.png
+  python tools/homebrew_art.py make <name> --box box.png --wallpaper fanart.jpg
   python tools/homebrew_art.py check                     every file the console will fetch, checked
 
 <name> is the folder it installs as - the catalog's (src/HomebrewCatalog.h) or
@@ -22,7 +23,9 @@ a logo, an app icon - and stands in for whichever of the two isn't given: the
 icon, large, over a blurred and darkened copy of itself. --box is a game's
 box front, any shape - a port's, the Nintendo 64's wide boxes among them:
 the whole of it on both, as large as it fits, over a blurred copy of
-itself, with nothing cut off. Keep the original
+itself, with nothing cut off; with --wallpaper, the box makes only the
+cover. For a port, LaunchBox's "Box - Front" (North America's) and a
+"Fanart - Background" are the ones to use. Keep the original
 files beside the made ones as source.* so they can be made again.
 
 The console keeps what it fetched, so art changed later reaches a console
@@ -115,8 +118,8 @@ def save_jpeg(image, path):
 
 def make(args):
     if args.box:
-        if args.icon or args.cover or args.wallpaper:
-            raise SystemExit('--box makes both: give it alone.')
+        if args.icon or args.cover:
+            raise SystemExit('--box makes the cover: give it alone, or with --wallpaper.')
     elif not (args.icon or args.cover) or not (args.icon or args.wallpaper):
         raise SystemExit('Give --icon or --box, or both --cover and --wallpaper.')
     folder = os.path.join(ART, slug(args.name))
@@ -138,7 +141,7 @@ def make(args):
 
     # The large featured tile's name sits on its lower left, so an icon goes
     # a little above the middle.
-    if box is not None:
+    if box is not None and not args.wallpaper:
         wall = from_box(box, WALL_W, WALL_H, 60)
     else:
         wall = fill(flat(Image.open(args.wallpaper)), WALL_W, WALL_H) if args.wallpaper \

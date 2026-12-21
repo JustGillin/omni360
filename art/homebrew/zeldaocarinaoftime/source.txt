@@ -1,0 +1,4 @@
+LaunchBox Games Database, The Legend of Zelda: Ocarina of Time (Nintendo 64):
+cover (Box - Front, North America): https://images.launchbox-app.com/06da83f4-2c7b-4551-9792-8e2292ff6afb.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/r2_1258381d-b47e-4067-b05e-9ce3b879d0bd.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

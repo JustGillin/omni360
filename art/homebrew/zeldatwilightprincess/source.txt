@@ -1,0 +1,4 @@
+LaunchBox Games Database, The Legend of Zelda: Twilight Princess (Nintendo GameCube):
+cover (Box - Front, North America): https://images.launchbox-app.com/74c9cf0e-f788-49e0-90a3-b67f9ad28b6d.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/r2_aeaa0c0f-fb03-4f3c-a783-50d97040531c.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>
