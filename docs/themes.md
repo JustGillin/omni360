@@ -374,6 +374,12 @@ Queue. They're in **Edit Home → Screen → Style**, under **Colours** and
 
 ### Pages
 
+Home is laid out for a 16:9 screen. On a 4:3 one it's drawn the same, a
+little smaller, in a 16:9 band across the middle, with the wallpaper, any
+dimming and the floor reaching the top and bottom of the screen. A theme
+made at 16:9 keeps its layout there, and one arranged in Edit Home on a 4:3
+screen looks the same on a widescreen one.
+
 Home's pages are a grid: columns side by side, as the 360's dashboard had,
 and each column can go down as far as you like, as the Xbox Series's does.
 Page 1 is the first column's top; `2` is the next column's, `2a` the page

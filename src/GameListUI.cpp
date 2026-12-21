@@ -1409,6 +1409,9 @@ static RECT g_clipRect;
 static float g_camZoom = 1.0f, g_camX = 0.0f, g_camY = 0.0f;
 static bool g_camOn = false;
 static float g_camConst[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
+// How far down Home's 16:9 band starts on a 4:3 screen while Home is drawn
+// (HomeBandScope, by ComputeUiMetrics), else 0.
+static float g_homeBandY = 0.0f;
 // Everything drawn faded: its alpha times this. The exploded view fades the
 // widgets on every page out with it. 1 is as asked.
 static float g_drawFade = 1.0f;
@@ -1441,10 +1444,10 @@ static void ApplyClip()
         if (g_camOn)
         {
             // Where the camera puts it, kept on the screen.
-            r.left = (LONG)(g_clipRect.left * g_camZoom + g_camX);
-            r.top = (LONG)(g_clipRect.top * g_camZoom + g_camY);
-            r.right = (LONG)(g_clipRect.right * g_camZoom + g_camX);
-            r.bottom = (LONG)(g_clipRect.bottom * g_camZoom + g_camY);
+            r.left = (LONG)(g_clipRect.left * g_camConst[0] + g_camConst[2]);
+            r.top = (LONG)(g_clipRect.top * g_camConst[0] + g_camConst[3]);
+            r.right = (LONG)(g_clipRect.right * g_camConst[0] + g_camConst[2]);
+            r.bottom = (LONG)(g_clipRect.bottom * g_camConst[0] + g_camConst[3]);
             if (r.left < 0) r.left = 0;
             if (r.top < 0) r.top = 0;
             if (r.right < r.left) r.right = r.left;
@@ -1459,12 +1462,15 @@ static void ApplyClip()
     }
 }
 
+// On a 4:3 screen it carries Home down into its band too (g_homeBandY),
+// whether or not the exploded view's camera is on.
 static void UseHomeCamera(bool on)
 {
-    g_camOn = on && (g_camZoom != 1.0f || g_camX != 0.0f || g_camY != 0.0f);
-    g_camConst[0] = g_camOn ? g_camZoom : 1.0f;
-    g_camConst[2] = g_camOn ? g_camX : 0.0f;
-    g_camConst[3] = g_camOn ? g_camY : 0.0f;
+    const bool exploded = on && (g_camZoom != 1.0f || g_camX != 0.0f || g_camY != 0.0f);
+    g_camOn = exploded || g_homeBandY != 0.0f;
+    g_camConst[0] = exploded ? g_camZoom : 1.0f;
+    g_camConst[2] = exploded ? g_camX : 0.0f;
+    g_camConst[3] = (exploded ? g_camY : 0.0f) + g_homeBandY;
     UiTextSetCamera(g_camConst[0], g_camConst[2], g_camConst[3]);
     ApplyClip();
 }
@@ -2849,6 +2855,21 @@ struct UiMetrics
 
 static UiMetrics g_M;
 
+// Home on a 4:3 screen: laid out as a 16:9 screen the same width, in a band
+// across the middle - every Home layout and Store theme is made at 16:9,
+// and its grid (60 columns across, rows a fixed fraction of a column) would
+// otherwise have a third more rows on 4:3, bunching the layout up the
+// screen under edges that stay at the real top and bottom. g_M is the
+// band's while a HomeBandScope is open; the wallpaper still fills the
+// screen (HomeFullScreenScope), and Home's camera moves what's drawn down
+// by g_homeBandY (UseHomeCamera).
+static UiMetrics g_fullM, g_bandM;
+static bool g_homeBandOn = false;
+static float g_homeBandYWanted = 0.0f; // g_homeBandY, by the camera
+static int g_homeBandDepth = 0;
+
+static void ComputeUiMetricsFor(float screenW, float screenH, bool isHD);
+
 static bool ComputeUiMetrics()
 {
     // Read from the parameters the device was actually created with, so this
@@ -2857,13 +2878,84 @@ static bool ComputeUiMetrics()
     if (pParams == NULL || pParams->BackBufferHeight == 0)
         return false;
 
-    const float k = (float)pParams->BackBufferHeight / 720.0f;
+    const float w = (float)pParams->BackBufferWidth, h = (float)pParams->BackBufferHeight;
+    // Narrower than 16:10: a 4:3 or 5:4 screen.
+    g_homeBandOn = w < h * 1.55f;
+    if (g_homeBandOn)
+    {
+        const float bandH = floorf(w * 9.0f / 16.0f + 0.5f);
+        g_homeBandYWanted = floorf((h - bandH) * 0.5f);
+        ComputeUiMetricsFor(w, bandH, true);
+        g_bandM = g_M;
+    }
+    ComputeUiMetricsFor(w, h, pParams->BackBufferWidth >= 1280);
+    g_fullM = g_M;
+    if (g_homeBandOn && g_homeBandDepth > 0)
+        g_M = g_bandM;
+    return true;
+}
 
-    g_M.screenW = (float)pParams->BackBufferWidth;
-    g_M.screenH = (float)pParams->BackBufferHeight;
+// Home's measurements while it's open: the band's on a 4:3 screen, else the
+// screen's. Opened by everything Home draws and every Home question main.cpp
+// asks, so they agree; nested ones do nothing.
+struct HomeBandScope
+{
+    HomeBandScope()
+    {
+        if (g_homeBandDepth++ == 0 && g_homeBandOn)
+        {
+            g_M = g_bandM;
+            g_homeBandY = g_homeBandYWanted;
+        }
+    }
+    ~HomeBandScope()
+    {
+        if (--g_homeBandDepth == 0 && g_homeBandOn)
+        {
+            g_M = g_fullM;
+            g_homeBandY = 0.0f;
+        }
+    }
+};
+
+// Within Home, the whole screen for a while: its wallpaper and effects.
+struct HomeFullScreenScope
+{
+    UiMetrics saved;
+    float savedY;
+    HomeFullScreenScope() : saved(g_M), savedY(g_homeBandY)
+    {
+        g_M = g_fullM;
+        g_homeBandY = 0.0f;
+        UseHomeCamera(false);
+    }
+    ~HomeFullScreenScope()
+    {
+        g_M = saved;
+        g_homeBandY = savedY;
+        UseHomeCamera(false);
+    }
+};
+
+// When Home's drawn: the camera back as it is everywhere else, band and all.
+struct HomeCameraReset
+{
+    ~HomeCameraReset()
+    {
+        const float y = g_homeBandY;
+        g_homeBandY = 0.0f;
+        UseHomeCamera(false);
+        g_homeBandY = y;
+    }
+};
+
+static void ComputeUiMetricsFor(float screenW, float screenH, bool isHD)
+{
+    const float k = screenH / 720.0f;
+
+    g_M.screenW = screenW;
+    g_M.screenH = screenH;
     g_M.scale = k;
-
-    const bool isHD = (pParams->BackBufferWidth >= 1280);
 
     // Every type size here is a multiple of textScale, chosen against a 22px
     // design height. UiFont reports exactly that height, so this is scale;
@@ -2913,8 +3005,6 @@ static bool ComputeUiMetrics()
     // wider than the library's grid: at the same five across its tiles came
     // out far bigger than the library's, which is what six fixes.
     g_M.storeCols = isHD ? 6 : 4;
-
-    return true;
 }
 
 // A 720p measurement at this screen's size.
@@ -15488,6 +15578,7 @@ static HomeDownloadGeom HomeDownloadLayout(const HomeLayout &L, const HomePartBo
 
 bool UiHomeDownloadRect(float *x, float *y, float *w, float *h, int copy)
 {
+    HomeBandScope band; // see HomeBandScope
     const HomePartBox &b = g_homeParts[UI_HOME_PART_ID(UI_HOME_PART_DOWNLOAD, copy)];
     if (!b.shown || b.w <= 0.0f || b.h <= 0.0f)
         return false;
@@ -15602,6 +15693,7 @@ static float HomeStorageItemTop(const HomePageView &view, const HomePartBox &box
 
 bool UiHomeAvatarRect(float *x, float *y, float *w, float *h, int copy)
 {
+    HomeBandScope band; // see HomeBandScope
     const HomePartBox &b = g_homeParts[UI_HOME_PART_ID(UI_HOME_PART_AVATAR, copy)];
     if (!b.shown || b.w <= 0.0f || b.h <= 0.0f)
         return false;
@@ -15614,6 +15706,7 @@ bool UiHomeAvatarRect(float *x, float *y, float *w, float *h, int copy)
 
 bool UiHomeStorageRect(float *x, float *y, float *w, float *h, int copy)
 {
+    HomeBandScope band; // see HomeBandScope
     const HomePartBox &b = g_homeParts[UI_HOME_PART_ID(UI_HOME_PART_STORAGE, copy)];
     if (!b.shown || b.w <= 0.0f || b.h <= 0.0f)
         return false;
@@ -17228,6 +17321,7 @@ static float HomeColPitch(int m)
 
 void UiHomeMargins(int *cols, int *rows)
 {
+    HomeBandScope band; // see HomeBandScope
     const UiHomeLayout &lay = HomeLayoutNow();
     int m = lay.marginCols;
     if (m < 0)
@@ -17265,6 +17359,7 @@ static void HomePad(float *padX, float *padY)
 
 UiHomeGrid UiHomeGridNow()
 {
+    HomeBandScope band; // see HomeBandScope
     UiHomeGrid g;
     int m, r;
     UiHomeMargins(&m, &r);
@@ -17304,6 +17399,7 @@ static int TileRowsFor(const UiHomeGrid &g, int cols, int shape)
 
 int UiTileRowsForShape(int cols, int shape)
 {
+    HomeBandScope band; // see HomeBandScope
     return TileRowsFor(UiHomeGridNow(), cols, shape);
 }
 
@@ -17387,6 +17483,7 @@ static void TileSize(const UiHomeGrid &g, const UiHomeTile &tile, float *w, floa
 
 void UiHomeTileSpan(const UiHomeTile &tile, int *cols, int *rows)
 {
+    HomeBandScope band; // see HomeBandScope
     const UiHomeGrid g = UiHomeGridNow();
     float w, h;
     TileSize(g, tile, &w, &h);
@@ -17448,6 +17545,7 @@ static float g_explodeT = 0.0f;    // 0 all the way in, 1 all the way out
 
 void UiHomeExplode(bool out, int pick)
 {
+    HomeBandScope band; // see HomeBandScope
     g_explodeOut = out;
     g_explodePick = pick;
 }
@@ -17573,6 +17671,7 @@ int UiHomePageShown()
 
 void UiHomeScroll(float *col, float *row)
 {
+    HomeBandScope band; // see HomeBandScope
     *col = g_homeScrollX;
     *row = g_homeScrollY;
 }
@@ -17747,6 +17846,7 @@ void UiHomePageSize(float *w, float *h)
 
 void UiHomePageShift(int page, float *x, float *y)
 {
+    HomeBandScope band; // see HomeBandScope
     *x = HomePageShiftX(page);
     *y = HomePageShiftY(page);
 }
@@ -17778,6 +17878,7 @@ int UiHomePartPage(int part)
 // The widget a Home focus is on, or -1: the tiles and the carousel aren't.
 int UiHomeFocusPart(int focus, int copy)
 {
+    HomeBandScope band; // see HomeBandScope
     if (copy < 0 || copy >= UI_HOME_COPIES)
         copy = 0;
     switch (focus)
@@ -17834,6 +17935,7 @@ static void LayOutHomeTiles()
 
 bool UiHomeTileRect(int tile, float *x, float *y, float *w, float *h)
 {
+    HomeBandScope band; // see HomeBandScope
     if (tile < 0 || tile >= UI_HOME_TILES_MAX || !g_homeTileBoxes[tile].shown)
         return false;
     const HomeTileBox &b = g_homeTileBoxes[tile];
@@ -18664,6 +18766,7 @@ static int WrapIndex(int i, int n)
 // The position, eased towards the focus - the short way round the list.
 void UiCarouselJumpTo(int focus)
 {
+    HomeBandScope band; // see HomeBandScope
     (void)focus;
     g_carouselFocus = -1; // StepCarousel starts again where the view's focus is
 }
@@ -18771,16 +18874,19 @@ static int g_carouselRowMax = 1000, g_carouselColMin = 0, g_carouselColMax = 100
 
 int UiHomeCarouselRowMax()
 {
+    HomeBandScope band; // see HomeBandScope
     return g_carouselRowMax;
 }
 
 int UiHomeCarouselColMax()
 {
+    HomeBandScope band; // see HomeBandScope
     return g_carouselColMax;
 }
 
 int UiHomeCarouselColMin()
 {
+    HomeBandScope band; // see HomeBandScope
     return g_carouselColMin;
 }
 static float g_sceneNameScale = 1.0f;
@@ -18798,6 +18904,7 @@ static bool CarouselDown()
 
 bool UiCarouselDown()
 {
+    HomeBandScope band; // see HomeBandScope
     return CarouselDown();
 }
 
@@ -19865,6 +19972,7 @@ static int g_homeEditSel = 0;
 
 void UiHomeEditShowPage(int page)
 {
+    HomeBandScope band; // see HomeBandScope
     g_homeEditPage = page;
     g_homeEditPageSel = g_homeEditSel;
 }
@@ -19987,6 +20095,7 @@ static float g_activeFocusX = 0.0f, g_activeFocusW = 0.0f; // the carousel in us
 
 bool UiHomeCarouselFocusSpan(float *x, float *w)
 {
+    HomeBandScope band; // see HomeBandScope
     if (g_activeFocusW <= 0.0f)
         return false;
     *x = g_activeFocusX;
@@ -19996,6 +20105,7 @@ bool UiHomeCarouselFocusSpan(float *x, float *w)
 
 bool UiHomeGamesRect(float *x, float *y, float *w, float *h)
 {
+    HomeBandScope band; // see HomeBandScope
     if (g_gamesRowH <= 0.0f)
         return false;
     *x = g_gamesRowW > 0.0f ? g_gamesRowX : HomeSideX();
@@ -20007,6 +20117,7 @@ bool UiHomeGamesRect(float *x, float *y, float *w, float *h)
 
 bool UiHomeNavRect(int button, float *x, float *y, float *w, float *h, int copy)
 {
+    HomeBandScope band; // see HomeBandScope
     if (copy < 0 || copy >= UI_HOME_COPIES)
         return false;
     const HomePartBox &b = g_homeParts[UI_HOME_PART_ID(UI_HOME_PART_PAGES, copy)];
@@ -20021,6 +20132,7 @@ bool UiHomeNavRect(int button, float *x, float *y, float *w, float *h, int copy)
 
 bool UiHomeDiscRect(float *x, float *y, float *w, float *h, int copy)
 {
+    HomeBandScope band; // see HomeBandScope
     const HomePartBox &b = g_homeParts[UI_HOME_PART_ID(UI_HOME_PART_DISC, copy)];
     if (!b.shown || b.w <= 0.0f || b.h <= 0.0f)
         return false;
@@ -20033,6 +20145,7 @@ bool UiHomeDiscRect(float *x, float *y, float *w, float *h, int copy)
 
 bool UiHomeProfileRect(float *x, float *y, float *w, float *h, int copy)
 {
+    HomeBandScope band; // see HomeBandScope
     const HomePartBox &b = g_homeParts[UI_HOME_PART_ID(UI_HOME_PART_PROFILE, copy)];
     if (!b.shown || b.w <= 0.0f || b.h <= 0.0f)
         return false;
@@ -20047,6 +20160,7 @@ static bool g_activeCarouselOff = false; // the last view's carouselOff
 
 bool UiHomeWidgetRect(int widget, float *x, float *y, float *w, float *h)
 {
+    HomeBandScope band; // see HomeBandScope
     if (widget >= UI_WIDGET_TILE0)
         return UiHomeTileRect(widget - UI_WIDGET_TILE0, x, y, w, h);
     if (widget == UI_WIDGET_CAROUSEL)
@@ -20089,6 +20203,7 @@ bool UiHomeWidgetRect(int widget, float *x, float *y, float *w, float *h)
 
 bool UiHomePlaceFree(int part, float x, float y)
 {
+    HomeBandScope band; // see HomeBandScope
     if (part < 0 || part >= UI_HOME_PART_COUNT)
         return true;
     const UiHomeLayout &lay = HomeLayoutNow();
@@ -20598,12 +20713,26 @@ static float HomeDimNow(const UiHomeLayout &lay)
     return top * (1.0f - fy) + bottom * fy;
 }
 
+// The screen's real top and bottom in Home's measurements: past its band's
+// edges on a 4:3 screen (HomeBandScope), for what reaches them - the dimming,
+// the floor and the shades. The screen's own elsewhere.
+static float HomeScreenTop()
+{
+    return -g_homeBandY;
+}
+
+static float HomeScreenBottom()
+{
+    return g_M.screenH + g_homeBandY;
+}
+
 static void DrawHomeFloor()
 {
     const UiHomeLayout &lay = HomeLayoutNow();
     const float dim = HomeDimNow(lay);
     if (dim > 0.0f)
-        DrawRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, WithAlpha(0xFF000000, dim / 100.0f));
+        DrawRect(0.0f, HomeScreenTop(), g_M.screenW, HomeScreenBottom() - HomeScreenTop(),
+                 WithAlpha(0xFF000000, dim / 100.0f));
     if (lay.floor == 0)
         return;
 
@@ -20650,7 +20779,8 @@ static void DrawHomeFloor()
         DrawGradientRect(x0, y - shade, x1 - x0, shade, 0x00000000, 0x30000000, true);
         if (sheenY > y)
             DrawGradientRect(x0, y, x1 - x0, sheenY - y, top, sheen, true);
-        DrawGradientRect(x0, sheenY > y ? sheenY : y, x1 - x0, H - (sheenY > y ? sheenY : y), sheen, foot, true);
+        DrawGradientRect(x0, sheenY > y ? sheenY : y, x1 - x0, HomeScreenBottom() - (sheenY > y ? sheenY : y), sheen,
+                         foot, true);
     }
 }
 
@@ -20793,6 +20923,7 @@ static GhostBox g_ghostBoxes[UI_HOME_CAROUSEL_SLOTS];
 
 bool UiHomeGhostRect(int slot, float *x, float *y, float *w, float *h)
 {
+    HomeBandScope band; // see HomeBandScope
     if (slot < 0 || slot >= UI_HOME_CAROUSEL_SLOTS || !g_ghostBoxes[slot].shown)
         return false;
     const GhostBox &b = g_ghostBoxes[slot];
@@ -20994,6 +21125,8 @@ static void DrawExplodedNames()
 
 void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
 {
+    HomeBandScope band; // see HomeBandScope
+    HomeCameraReset cameraReset; // the band's offset goes on with the wallpaper, below
     // Over art or a dark colour, white text on any theme. Over a light colour
     // on a light theme, the theme's own dark text, and the shades and text
     // shadows that are there for art are left out.
@@ -21197,25 +21330,31 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
 
     // --- Pass 1: quads ---
 
-    if (picked)
-        DrawHomeWallpaperPicked();
-    else if (gradient)
-        DrawGradientWallpaper();
-    else if (animated)
-        DrawAnimatedWallpaper();
-    else if (solid)
-        DrawSolidWallpaper();
-    else
+    // The wallpaper and its effects fill the screen; on 4:3, Home's band
+    // then goes over them, the camera carrying it down (HomeFullScreenScope
+    // puts that on as it ends).
     {
-        unsigned long tileGame = 0;
-        if (view.tileFocus >= 0 && view.tileFocus < UI_HOME_TILES_MAX &&
-            AppHasOwnArt(view.tiles[view.tileFocus].app, RecentArt(view.tiles[view.tileFocus]), false) &&
-            !view.tiles[view.tileFocus].favourites)
-            tileGame = RecentArt(view.tiles[view.tileFocus]);
-        const int focusTile = view.recentCount > 0 ? view.recentFocus : -1;
-        DrawHomeWallpaper(HomeWallpaper(view, rowHidden ? -1 : focusTile, tileGame));
+        HomeFullScreenScope fullScreen;
+        if (picked)
+            DrawHomeWallpaperPicked();
+        else if (gradient)
+            DrawGradientWallpaper();
+        else if (animated)
+            DrawAnimatedWallpaper();
+        else if (solid)
+            DrawSolidWallpaper();
+        else
+        {
+            unsigned long tileGame = 0;
+            if (view.tileFocus >= 0 && view.tileFocus < UI_HOME_TILES_MAX &&
+                AppHasOwnArt(view.tiles[view.tileFocus].app, RecentArt(view.tiles[view.tileFocus]), false) &&
+                !view.tiles[view.tileFocus].favourites)
+                tileGame = RecentArt(view.tiles[view.tileFocus]);
+            const int focusTile = view.recentCount > 0 ? view.recentFocus : -1;
+            DrawHomeWallpaper(HomeWallpaper(view, rowHidden ? -1 : focusTile, tileGame));
+        }
+        DrawHomeEffects();
     }
-    DrawHomeEffects();
 
     // Light shade, only where there's text on the wallpaper: the gamertag,
     // nav row and clock at the top, the footer's hints at the bottom. The
@@ -21223,9 +21362,11 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     // a floor, it's the floor at the bottom instead.
     if (!plainLight)
     {
-        FillRoundGradient(0.0f, 0.0f, g_M.screenW, S(140.0f), 0.0f, 0x66000000, 0x00000000, true);
+        FillRoundGradient(0.0f, HomeScreenTop(), g_M.screenW, S(140.0f) - HomeScreenTop(), 0.0f, 0x66000000,
+                          0x00000000, true);
         if (HomeLayoutNow().floor == 0)
-            FillRoundGradient(0.0f, L.rowY, g_M.screenW, g_M.screenH - L.rowY, 0.0f, 0x00000000, 0x80000000, true);
+            FillRoundGradient(0.0f, L.rowY, g_M.screenW, HomeScreenBottom() - L.rowY, 0.0f, 0x00000000, 0x80000000,
+                              true);
     }
     DrawHomeFloor();
 
