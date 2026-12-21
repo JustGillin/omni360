@@ -948,7 +948,7 @@ static bool FetchPortGame(const QueueJob &job, const char *dest, JobResult &resu
         }
     }
 
-    SetActivePhase(Tr(STR_DOWNLOADING_THE_GAME), 0, 1, 0, 0, 0.0f);
+    SetActivePhase(Tr(STR_DOWNLOADING_THE_GAME), 0, 1, 0, 1, 0.0f); // one file, so the bar follows it
     dprintf("[port] %s: %s\n", hb.title, hb.gameUrl);
     static char server[2048];
     int status = FindArchiveOrgServer(hb.gameUrl, job.authHeader, server, sizeof(server));
