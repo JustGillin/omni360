@@ -4061,6 +4061,106 @@ static bool SignInToLiveSetting()
     return _stricmp(value, "yes") == 0;
 }
 
+// settings.txt's new text onto the drive: written in full to a temporary
+// file and swapped in, so a write that fails partway can't leave it cut
+// short. The swap is a delete then a rename (rename won't replace a file);
+// the rename is tried again if it fails, and should it still fail with the
+// old file gone, the text is written straight to settings.txt - never none.
+static bool WriteSettingsFile(const std::string &contents)
+{
+    FILE *out = fopen(SETTINGS_TEMP_FILE, "w");
+    if (out == NULL)
+    {
+        Sleep(50); // once more: the drive may have been busy
+        out = fopen(SETTINGS_TEMP_FILE, "w");
+    }
+    if (out == NULL)
+    {
+        dprintf("[settings] couldn't open settings.tmp (error %lu)\n", GetLastError());
+        return false;
+    }
+    bool ok = fwrite(contents.data(), 1, contents.size(), out) == contents.size();
+    ok = (fclose(out) == 0) && ok;
+    if (!ok)
+    {
+        dprintf("[settings] couldn't write settings.tmp\n");
+        remove(SETTINGS_TEMP_FILE);
+        return false;
+    }
+    remove(SETTINGS_FILE);
+    for (int attempt = 0; attempt < 3; ++attempt)
+    {
+        if (rename(SETTINGS_TEMP_FILE, SETTINGS_FILE) == 0)
+            return true;
+        Sleep(50);
+        remove(SETTINGS_FILE);
+    }
+    dprintf("[settings] couldn't rename settings.tmp (error %lu) - writing settings.txt in place\n", GetLastError());
+    FILE *direct = fopen(SETTINGS_FILE, "w");
+    if (direct == NULL)
+        return false;
+    ok = fwrite(contents.data(), 1, contents.size(), direct) == contents.size();
+    ok = (fclose(direct) == 0) && ok;
+    if (ok)
+        remove(SETTINGS_TEMP_FILE);
+    return ok;
+}
+
+// A save of many keys at once - Edit Home's Save writes a few hundred, each
+// a whole new settings.txt until this - is one write: between
+// BeginSettingsBatch and EndSettingsBatch each change goes into the kept
+// copy (so reads see it at once), and the file is written when the last
+// batch ends. Nested batches end with the outer one.
+static int g_settingsBatch = 0;
+static bool g_settingsBatchChanged = false;
+
+static void BeginSettingsBatch()
+{
+    EnterCriticalSection(&g_settingsCache.lock);
+    ++g_settingsBatch;
+    LeaveCriticalSection(&g_settingsCache.lock);
+}
+
+// settings.txt's new text, from SetSettingsValue and the like: written now,
+// or kept until the batch ends.
+static bool CommitSettings(const std::string &contents)
+{
+    EnterCriticalSection(&g_settingsCache.lock);
+    if (g_settingsBatch > 0)
+    {
+        g_settingsCache.read = true;
+        g_settingsCache.exists = true;
+        g_settingsCache.text = contents;
+        g_settingsBatchChanged = true;
+        LeaveCriticalSection(&g_settingsCache.lock);
+        ForgetFoldersSeen(); // a folder may have been added
+        return true;
+    }
+    LeaveCriticalSection(&g_settingsCache.lock);
+    const bool ok = WriteSettingsFile(contents);
+    ForgetSettingsCache(); // read again, whatever it now holds
+    return ok;
+}
+
+static bool EndSettingsBatch()
+{
+    std::string contents;
+    bool write = false;
+    EnterCriticalSection(&g_settingsCache.lock);
+    if (g_settingsBatch > 0 && --g_settingsBatch == 0 && g_settingsBatchChanged)
+    {
+        contents = g_settingsCache.text;
+        g_settingsBatchChanged = false;
+        write = true;
+    }
+    LeaveCriticalSection(&g_settingsCache.lock);
+    if (!write)
+        return true;
+    const bool ok = WriteSettingsFile(contents);
+    ForgetSettingsCache();
+    return ok;
+}
+
 // Writes one key into settings.txt - replacing its existing line, or adding
 // one - and leaves every other line exactly as it was, comments and the
 // content path included. Someone who hand-edited the file keeps their edits.
@@ -4104,23 +4204,7 @@ static bool SetSettingsValue(const char *key, const char *value)
         contents += "\n";
     }
 
-    FILE *out = fopen(SETTINGS_TEMP_FILE, "w");
-    if (out == NULL)
-        return false;
-
-    bool ok = fwrite(contents.data(), 1, contents.size(), out) == contents.size();
-    ok = (fclose(out) == 0) && ok;
-
-    if (!ok)
-    {
-        remove(SETTINGS_TEMP_FILE);
-        return false;
-    }
-
-    remove(SETTINGS_FILE); // rename won't replace an existing file
-    const bool renamed = rename(SETTINGS_TEMP_FILE, SETTINGS_FILE) == 0;
-    ForgetSettingsCache(); // read again, whatever it now holds
-    return renamed;
+    return CommitSettings(contents);
 }
 
 // Tidies a typed folder path into the form the library scan expects: no
@@ -4254,20 +4338,7 @@ static bool WriteSettingsLines(const char *key, const char *const *values, int c
     if (!placed)
         contents += paths;
 
-    FILE *out = fopen(SETTINGS_TEMP_FILE, "w");
-    if (out == NULL)
-        return false;
-    bool ok = fwrite(contents.data(), 1, contents.size(), out) == contents.size();
-    ok = (fclose(out) == 0) && ok;
-    if (!ok)
-    {
-        remove(SETTINGS_TEMP_FILE);
-        return false;
-    }
-    remove(SETTINGS_FILE); // rename won't replace an existing file
-    const bool renamed = rename(SETTINGS_TEMP_FILE, SETTINGS_FILE) == 0;
-    ForgetSettingsCache(); // read again, whatever it now holds
-    return renamed;
+    return CommitSettings(contents);
 }
 
 // ---------------------------------------------------------------------------
@@ -9156,6 +9227,8 @@ static int CarouselLookLines(const UiCarouselLook &l, const char **keys, char (*
 
 static void SaveTuner()
 {
+    const DWORD saveStarted = GetTickCount();
+    BeginSettingsBatch(); // a few hundred keys, one write
     // Page 1's first carousel's look is the carousel-* lines; every other
     // carousel's is only where it's not as that one.
     SyncCarouselPage(-1);
@@ -9502,11 +9575,12 @@ static void SaveTuner()
             ok = SetSettingsValue(HomeCopyKey("home-pages-icons: ", UI_HOME_PART_PAGES, c), text) && ok;
     }
 
+    ok = EndSettingsBatch() && ok;
     if (!ok)
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
     UiSetCarouselStyle(g_tunerPreset);
     g_tunerSaved = ok;
-    dprintf("Carousel look and Home layout saved\n");
+    dprintf("Carousel look and Home layout saved (%lu ms)\n", GetTickCount() - saveStarted);
 }
 
 // A layout row's change.
@@ -13294,19 +13368,7 @@ static bool UseTheme(const ThemeEntry &theme)
         contents += std::string(THEME_FOLDER_KEY) + theme.folder + "\n";
     SetThemeWallpaperFolder(folder);
 
-    FILE *out = fopen(SETTINGS_TEMP_FILE, "w");
-    if (out == NULL)
-        return false;
-    bool ok = fwrite(contents.data(), 1, contents.size(), out) == contents.size();
-    ok = (fclose(out) == 0) && ok;
-    if (!ok)
-    {
-        remove(SETTINGS_TEMP_FILE);
-        return false;
-    }
-    remove(SETTINGS_FILE);
-    ok = rename(SETTINGS_TEMP_FILE, SETTINGS_FILE) == 0;
-    ForgetSettingsCache();
+    bool ok = CommitSettings(contents);
 
     // Its wallpaper as Home's - from its Wallpapers, or (format 1) its top -
     // and its buttons, icons, sounds, font and picture where they are.
