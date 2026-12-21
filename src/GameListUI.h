@@ -1798,7 +1798,7 @@ void RenderSettingsFrame(SettingsPageView &view, const UiHint *hints, int hintCo
 // view when one of them has focus; scroll is the caller's to keep between
 // frames, and the Render call eases it.
 #define STORE_FEATURED_MAX   5
-#define STORE_BUTTON_COUNT   6 // Homebrew, Ports, Arcade, Indie, Original Xbox, Wishlist
+#define STORE_BUTTON_COUNT   5 // Homebrew, Ports, Arcade, Indie, Original Xbox (Wishlist is X)
 #define STORE_LETTER_COUNT   28 // All (STORE_LETTER_ALL), '#', then A to Z
 
 #define STORE_FOCUS_FEATURED 0

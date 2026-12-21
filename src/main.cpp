@@ -19046,14 +19046,13 @@ static bool RefreshFeatured()
 // SOON, as it was until then.
 #define HOMEBREW_STORE_OPEN true
 
-// Search is Y, anywhere on the front page.
+// Search is Y, anywhere on the front page, and the Wishlist X.
 static const StoreButtonView kStoreButtons[STORE_BUTTON_COUNT] = {
     { "Homebrew", !HOMEBREW_STORE_OPEN },
     { "Ports", false },
     { "XBLA", false },
     { "XBLIG", false },
     { "Original Xbox", false },
-    { "Wishlist", false },
 };
 
 // What each will be, for the toast when one's pressed before then.
@@ -19062,19 +19061,16 @@ static const StoreButtonView kStoreButtons[STORE_BUTTON_COUNT] = {
 #define STORE_BUTTON_XBLA  2
 #define STORE_BUTTON_XBLIG 3
 #define STORE_BUTTON_XBOX  4
-#define STORE_BUTTON_WISHLIST 5
 static const StringId kStoreButtonsSoon[STORE_BUTTON_COUNT] = {
     STR_STORE_SOON_HOMEBREW,
     STR_STORE_BUTTON_PORTS, // never shown: it's open
     STR_STORE_SOON_XBLA,
     STR_STORE_SOON_XBLIG,
     STR_STORE_SOON_XBOX,
-    STR_STORE_BUTTON_WISHLIST, // never shown: it's open
 };
 // The buttons' labels, looked up as they're shown.
 static const StringId kStoreButtonNames[STORE_BUTTON_COUNT] = {
     STR_STORE_BUTTON_HOMEBREW, STR_STORE_BUTTON_PORTS, STR_STORE_BUTTON_XBLA, STR_STORE_BUTTON_XBLIG, STR_SECTION_XBOX,
-    STR_STORE_BUTTON_WISHLIST,
 };
 
 static const char kStoreLetters[] = "*#ABCDEFGHIJKLMNOPQRSTUVWXYZ"; // STORE_LETTER_ALL first
@@ -23646,8 +23642,6 @@ static bool ActOnStoreFocus(Shell &shell)
             OpenHomebrew(shell, false);
         else if (i - STORE_FOCUS_BUTTONS == STORE_BUTTON_PORTS)
             OpenHomebrew(shell, true);
-        else if (i - STORE_FOCUS_BUTTONS == STORE_BUTTON_WISHLIST)
-            OpenStoreWishlist(shell, 0, false);
         else
             ShowShellToast(Tr(STR_COMING_SOON), Tr(kStoreButtonsSoon[i - STORE_FOCUS_BUTTONS]), UI_TOAST_INFO);
     }
@@ -37336,6 +37330,8 @@ int main()
                 EnterPage(shell, SHELL_PAGE_HOME, false);
             else if (pressed & XINPUT_GAMEPAD_Y)
                 acted = OpenStoreSearch(shell); // from anywhere on the page
+            else if (pressed & XINPUT_GAMEPAD_X)
+                acted = OpenStoreWishlist(shell, 0, false); // so is the Wishlist
             else if (shell.storeOnSignIn)
             {
                 // The sign-in banner: A asks, down goes back to the games.
@@ -38226,6 +38222,7 @@ int main()
                         hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_VIEW_GAME), TrW(STR_VIEW));
                     }
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_NAV_HOME));
+                    hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_STORE_BUTTON_WISHLIST));
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_SEARCH));
                 }
 
