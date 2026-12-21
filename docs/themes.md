@@ -601,7 +601,8 @@ last **This carousel** (**Add another**, **Remove**). Everything there is
 that carousel's alone. **Show** is **All games**, **Games and apps** (your
 games and your apps, sorted together by **Order**; `games-and-apps`), one
 kind of game (**Homebrew** takes in the Homebrew page's apps too), the
-**Apps** or **Emulators** page's apps alone (`apps`, `emulators`), your
+**Apps**, **Emulators** or **Ports** page's apps alone (`apps`, `emulators`,
+`ports`), your
 **Favourites**, or one of your collections (**Y → Add to collection** on a
 game; `collection-3` in `settings.txt`, by the collection's number, and
 **All games** again if it's deleted); a theme from before with `home-view: all` reads its **All

@@ -208,6 +208,40 @@
         "take": ".bin;.cue",
         "zip_size": 355166732
       }
+    },
+    {
+      "name": "Super Mario All-Stars",
+      "author": "oktanon",
+      "repo": "oktanon/SMAS-Xbox-360",
+      "asset": "SuperMarioAllStars.xex",
+      "folder": "Super Mario All-Stars",
+      "description": "Super Mario All-Stars for the Super Nintendo, running natively on the Xbox 360: Super Mario Bros., The Lost Levels, Super Mario Bros. 2 and 3, with battery saves, save states, true widescreen and two-player co-op.\n\nIts saves, settings and logs go in its folder.",
+      "game": {
+        "name": "Super Mario All-Stars (USA)",
+        "url": "https://archive.org/download/snes-collection-no-intro/SNES/Super%20Mario%20All-Stars%20%28USA%29.zip",
+        "take": ".sfc",
+        "save_as": "smas.sfc",
+        "size": 2097152,
+        "crc": "925637C7",
+        "zip_size": 971288
+      }
+    },
+    {
+      "name": "Tetris Attack",
+      "author": "sirdankz",
+      "repo": "sirdankz/Dino-Block-Stacker",
+      "asset": "DinoBlockStacker-*-Xbox360.zip",
+      "folder": "Tetris Attack",
+      "description": "Dino Block Stacker: Tetris Attack for the Super Nintendo, running on the Xbox 360, with local and LAN multiplayer.\n\nRB cycles junk targets; the right stick picks one. Hold Back and Start in offline play to go back to the menus.",
+      "game": {
+        "name": "Tetris Attack (USA)",
+        "url": "https://archive.org/download/snes-collection-no-intro/SNES/Tetris%20Attack%20%28USA%29%20%28En%2CJa%29.zip",
+        "take": ".sfc",
+        "save_as": "game.sfc",
+        "size": 1048576,
+        "crc": "6C128210",
+        "zip_size": 731882
+      }
     }
   ]
 }

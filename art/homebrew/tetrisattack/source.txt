@@ -1,0 +1,4 @@
+LaunchBox Games Database, Tetris Attack (Super Nintendo Entertainment System):
+cover (Box - Front, North America): https://images.launchbox-app.com/733c7e38-c064-47f7-b7bc-2757e084c9b0.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/56eb8c40-8570-4d44-9d32-039fa034b803.png
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

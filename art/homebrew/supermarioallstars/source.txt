@@ -1,0 +1,4 @@
+LaunchBox Games Database, Super Mario All-Stars (Super Nintendo Entertainment System):
+cover (Box - Front, North America): https://images.launchbox-app.com/a7ebaf64-93a3-4a25-b9b1-499aad86cd74.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/r2_27b899f3-7e98-4bdf-b3b7-3cc06bc707a8.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

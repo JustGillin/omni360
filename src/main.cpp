@@ -1029,6 +1029,7 @@ enum
     CAROUSEL_SHOW_HOMEBREW,
     CAROUSEL_SHOW_APP_PAGE,  // the Apps page's apps alone (issue #91)
     CAROUSEL_SHOW_EMULATORS, // the Emulators page's
+    CAROUSEL_SHOW_PORTS,     // the Ports page's
     CAROUSEL_SHOW_FAVOURITES,
     CAROUSEL_SHOW_COUNT
 };
@@ -1100,10 +1101,11 @@ static const char *const kCarouselEndsKeys[2] = { "endless", "stop" };
 static const char *const kCarouselEndsNames[2] = { "Endless", "Stop at the ends" };
 static const char *const kCarouselShowKeys[CAROUSEL_SHOW_COUNT] = { "all", "games-and-apps", "360", "xbox",
                                                                     "arcade", "indie", "homebrew", "apps", "emulators",
-                                                                    "favourites" };
+                                                                    "ports", "favourites" };
 static const char *const kCarouselShowNames[CAROUSEL_SHOW_COUNT] = { "All games", "Games and apps", "Xbox 360",
                                                                      "Original Xbox", "Arcade", "Indie games",
-                                                                     "Homebrew", "Apps", "Emulators", "Favourites" };
+                                                                     "Homebrew", "Apps", "Emulators", "Ports",
+                                                                     "Favourites" };
 static const char *const kCarouselOrderKeys[3] = { "a-z", "played", "added" };
 
 // Show's values past the fixed ones: a collection of yours (issue #107),
@@ -1192,7 +1194,7 @@ static const char *CarouselTitle(int show, int order)
     show = LiveShow(show);
     static const char *const kTitles[CAROUSEL_SHOW_COUNT] = { "All games", "Games and apps", "Xbox 360",
                                                               "Original Xbox", "Arcade", "Indie games", "Homebrew",
-                                                              "Apps", "Emulators", "Favourites" };
+                                                              "Apps", "Emulators", "Ports", "Favourites" };
     if (ShowIsCollection(show))
         return CarouselShowName(show);
     if ((show == CAROUSEL_SHOW_ALL || show == CAROUSEL_SHOW_APPS) && order == 1)
@@ -25103,7 +25105,8 @@ static bool ShowTakesShelf(int show, int shelf)
 {
     return g_shelvesRead && (show == CAROUSEL_SHOW_APPS || (show == CAROUSEL_SHOW_HOMEBREW && shelf == SHELF_HOMEBREW) ||
                              (show == CAROUSEL_SHOW_APP_PAGE && shelf == SHELF_APPS) ||
-                             (show == CAROUSEL_SHOW_EMULATORS && shelf == SHELF_EMULATORS));
+                             (show == CAROUSEL_SHOW_EMULATORS && shelf == SHELF_EMULATORS) ||
+                             (show == CAROUSEL_SHOW_PORTS && shelf == SHELF_PORTS));
 }
 
 // Which apps the shelves hold, to see when they've changed.
@@ -25166,12 +25169,13 @@ static int CarouselOrder(const Library &lib, int *out, int most)
         keyFirst = first;
         // Show: by the case each game comes in.
         static const int kKinds[CAROUSEL_SHOW_COUNT] = { -1, -1, COVER_CASE_360, COVER_CASE_XBOX, COVER_CASE_ARCADE,
-                                                         COVER_CASE_INDIE, COVER_CASE_HOMEBREW, -1, -1, -1 };
+                                                         COVER_CASE_INDIE, COVER_CASE_HOMEBREW, -1, -1, -1, -1 };
         static unsigned long long when[HOME_TILES_MAX];
         const int show = LiveShow(g_carouselShow);
         cachedCount = 0;
-        // Apps and Emulators: no games, only their page's apps.
-        const bool appsOnly = show == CAROUSEL_SHOW_APP_PAGE || show == CAROUSEL_SHOW_EMULATORS;
+        // Apps, Emulators and Ports: no games, only their page's apps.
+        const bool appsOnly =
+            show == CAROUSEL_SHOW_APP_PAGE || show == CAROUSEL_SHOW_EMULATORS || show == CAROUSEL_SHOW_PORTS;
         for (int g = 0; g < lib.count && cachedCount < HOME_TILES_MAX && !appsOnly; ++g)
         {
             if (IsHidden(lib.games[g].titleId, lib.games[g].displayName))

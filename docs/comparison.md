@@ -61,7 +61,7 @@ Omni360 is intended to manage the whole path from a physical disc or downloaded 
 
 - Downloads Xbox 360 games, XBLA, indie games, DLC and title updates from Internet Archive collections.
 - Installs homebrew from the ConsoleMods repo, and a featured row of homebrew from its creators' own GitHub releases, always the latest version.
-- Installs ports (Ocarina of Time, Majora's Mask, Twilight Princess, Super Smash Bros., GoldenEye 007 and Crash Team Racing to start) together with the ROM or disc image each one plays, from Internet Archive, checked to be the version the port needs.
+- Installs ports (Ocarina of Time, Majora's Mask, Twilight Princess, Super Smash Bros., GoldenEye 007, Crash Team Racing, Super Mario All-Stars and Tetris Attack to start) together with the ROM or disc image each one plays, from Internet Archive, checked to be the version the port needs.
 - Supports GOD and extracted-folder installation options.
 - Queues downloads and processes them one at a time.
 - Individual downloads can be paused, resumed or cancelled. Downloads pause when Omni360 closes and resume when it is opened again, including after a console restart.
