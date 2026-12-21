@@ -238,9 +238,15 @@ static bool ReadPortGame(const cJSON *item, FeaturedHomebrew &hb)
     hb.gameSize = (unsigned long)ReadNumber(game, "size", false);
     hb.gameCrc = (unsigned long)ReadNumber(game, "crc", true);
     hb.gameZipSize = ReadNumber(game, "zip_size", false);
+    // A .zip to take the game from, or the game's file itself - ending in
+    // the first type, and saved by save_as's name.
     const size_t urlLen = strlen(hb.gameUrl);
-    return strncmp(hb.gameUrl, "https://archive.org/download/", 29) == 0 && urlLen > 33 &&
-           _stricmp(hb.gameUrl + urlLen - 4, ".zip") == 0 && hb.gameTypes[0] == '.' &&
+    const size_t typeLen = strcspn(hb.gameTypes, ";");
+    const bool zip = urlLen > 4 && _stricmp(hb.gameUrl + urlLen - 4, ".zip") == 0;
+    const bool bare = !zip && hb.gameSaveAs[0] != '\0' && typeLen > 1 && urlLen > typeLen &&
+                      _strnicmp(hb.gameUrl + urlLen - typeLen, hb.gameTypes, typeLen) == 0;
+    return strncmp(hb.gameUrl, "https://archive.org/download/", 29) == 0 && urlLen > 33 && (zip || bare) &&
+           hb.gameTypes[0] == '.' &&
            (hb.gameSaveAs[0] == '\0' || FolderIsPlain(hb.gameSaveAs)) &&
            (hb.unpack[0] == '\0' || FolderIsPlain(hb.unpack));
 }

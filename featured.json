@@ -187,11 +187,11 @@
       "description": "Dusklight: Twilight Princess for the GameCube, running on the Xbox 360 at 1280x720. In beta.\n\nOn an area's first visit, things pop in while its shaders compile. Leave Unlock Framerate off (Settings, Video, Rendering). To quit, press the Guide button and choose Xbox Home.",
       "game": {
         "name": "Twilight Princess (USA)",
-        "url": "https://archive.org/download/GameCube-Redump-2024-Individual-Games-Part1/Legend%20of%20Zelda%2C%20The%20-%20Twilight%20Princess%20%28USA%29.zip",
+        "url": "https://archive.org/download/legend-of-zelda-the-twilight-princess-usa_202608/Legend%20of%20Zelda%2C%20The%20-%20Twilight%20Princess%20%28USA%29.iso",
         "take": ".iso",
         "save_as": "dusklight.iso",
         "size": 1459978240,
-        "zip_size": 930064487
+        "zip_size": 1459978240
       }
     },
     {

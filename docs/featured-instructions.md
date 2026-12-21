@@ -180,9 +180,12 @@ no **kind**, plus:
 - **unpack**: the folder inside the release's zip that is the port. Left out,
   it's **folder**. A release that is a bare `.xex` (Majora's Mask 360) is
   saved into the folder as it is.
-- **game.url**: Internet Archive's zip of the game, URL-encoded, under
-  `https://archive.org/download/`. Nothing else is accepted: the user's
-  Internet Archive keys go with it.
+- **game.url**: Internet Archive's zip of the game, or the game's own file
+  (ending in the first type in **take**, and with a **save_as**),
+  URL-encoded, under `https://archive.org/download/`. Nothing else is
+  accepted: the user's Internet Archive keys go with it. Check what the zip
+  holds before adding it: Redump sets often keep GameCube discs as `.rvz`,
+  which a port wanting an `.iso` can't read.
 - **game.take**: which files to take out of the zip, by type: `.z64`, `.iso`,
   or `.bin;.cue`. They land in the port's folder.
 - **game.save_as**: the name the first type's file is given. Needed when the
@@ -196,8 +199,9 @@ no **kind**, plus:
   where only the size is known. `python -c "import zipfile;
   [print(i.filename, i.file_size, '%08X' % i.CRC) for i in zipfile.ZipFile('x.zip').infolist()]"`
   prints both.
-- **game.zip_size**: the zip's size, shown in the details and used for the
-  space check.
+- **game.zip_size**: the zip's size (or the file's, when it isn't a zip),
+  shown in the details and used for the space check. A file that isn't a zip
+  is checked by **size** alone, as it comes down.
 - **Art:** from the LaunchBox Games Database (`tools/cache/launchbox-metadata.zip`,
   the game on its own platform): North America's **Box - Front** for the
   cover and a **Fanart - Background** for the wallpaper.

@@ -896,9 +896,14 @@ static bool FetchPortGame(const QueueJob &job, const char *dest, JobResult &resu
 {
     const HomebrewJobSpec &hb = job.homebrew;
 
+    // The game's own file rather than a zip of it: downloaded under a name
+    // of its own, then renamed once it's whole. Nothing to unpack.
+    const size_t urlLen = strlen(hb.gameUrl);
+    const bool bare = !(urlLen > 4 && _stricmp(hb.gameUrl + urlLen - 4, ".zip") == 0);
+
     // Where the zip is kept while it comes down, and after a pause.
     char zipPath[700];
-    _snprintf(zipPath, sizeof(zipPath), "%s\\Omni360-game.zip", dest);
+    _snprintf(zipPath, sizeof(zipPath), bare ? "%s\\Omni360-game.part" : "%s\\Omni360-game.zip", dest);
     zipPath[sizeof(zipPath) - 1] = '\0';
     const unsigned long long staged = FileSizeOf(zipPath);
 
@@ -936,7 +941,7 @@ static bool FetchPortGame(const QueueJob &job, const char *dest, JobResult &resu
     // to about two thirds.
     if (hb.gameZipSize > 0)
     {
-        const unsigned long long unpacked = hb.gameSize > 0 ? hb.gameSize : hb.gameZipSize * 2;
+        const unsigned long long unpacked = bare ? 0 : hb.gameSize > 0 ? hb.gameSize : hb.gameZipSize * 2;
         const unsigned long long needed = (hb.gameZipSize > staged ? hb.gameZipSize - staged : 0) + unpacked;
         unsigned long long freeSpace = 0;
         if (DriveFreeSpace(dest, &freeSpace) && freeSpace < needed + PACK_SPACE_MARGIN)
@@ -998,6 +1003,32 @@ static bool FetchPortGame(const QueueJob &job, const char *dest, JobResult &resu
             SetResult(result, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_REACH_ARCHIVE_ORG), detail);
         }
         return false;
+    }
+
+    if (bare)
+    {
+        // Its size says whether it's the version wanted; then it takes its
+        // name. A file of that name already there - one that wasn't the
+        // version wanted, say - makes way for it.
+        char target[700];
+        _snprintf(target, sizeof(target), "%s\\%s", dest, hb.gameSaveAs);
+        target[sizeof(target) - 1] = '\0';
+        const unsigned long long got = FileSizeOf(zipPath);
+        if (hb.gameSize != 0 && got != hb.gameSize)
+        {
+            dprintf("[port] %s is %I64u bytes - wanted %lu\n", UrlFileName(hb.gameUrl), got, hb.gameSize);
+            remove(zipPath);
+            SetResult(result, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_UNPACK_THE_GAME), ZipResultText(ZIP_WRONG_FILE));
+            return false;
+        }
+        remove(target);
+        if (!MoveFileA(zipPath, target))
+        {
+            dprintf("[port] couldn't rename the game to %s (error %lu)\n", hb.gameSaveAs, GetLastError());
+            SetResult(result, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_UNPACK_THE_GAME), ZipResultText(ZIP_WRITE_FAILED));
+            return false;
+        }
+        return true;
     }
 
     SetActivePhase(Tr(STR_UNPACKING_THE_GAME), 0, 1, 0, 0, 0.0f);

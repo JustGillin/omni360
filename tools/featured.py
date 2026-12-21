@@ -138,8 +138,12 @@ def check_port(item, where, errors):
         if len(value.encode('utf-8')) > most:
             errors.append('%s: its game\'s %s is longer than %d bytes' % (where, field, most))
     url = game.get('url', '')
-    if not url.startswith(GAME_URL) or not url.lower().endswith('.zip'):
-        errors.append('%s: its game is a .zip under %s' % (where, GAME_URL))
+    first = game.get('take', '').split(';')[0].lower()
+    bare = not url.lower().endswith('.zip')
+    if not url.startswith(GAME_URL) or (bare and not (first and url.lower().endswith(first))):
+        errors.append('%s: its game is a .zip, or a file of its first type, under %s' % (where, GAME_URL))
+    if bare and not game.get('save_as'):
+        errors.append('%s: its game is a file of its own, so it needs a save_as' % where)
     if not game.get('take', '').startswith('.'):
         errors.append('%s: its game\'s take is file types, ".z64" or ".bin;.cue"' % where)
     if game.get('save_as') and not plain(game['save_as']):
