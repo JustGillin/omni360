@@ -1753,6 +1753,14 @@ bool PrepareGameListIcons(const InstalledGame *games, int gameCount, int maxNew)
 // that follows, fading, until the app shows through.
 bool RenderStartupFrame(bool loaded);
 void FadeOutStartupScreen();
+// Home's hand-off after the account picker: the picker's last frame, its
+// background with the foreground faded away, is kept as a snapshot and laid
+// over Home while it fades out (with a gentle zoom), instead of the startup
+// mark flashing back in between. UiBeginHomeHandoff starts it for the next
+// Home frame and returns false when there is no snapshot; UiCancelHomeHandoff
+// drops one that won't be used, as when first setup takes over.
+bool UiBeginHomeHandoff();
+void UiCancelHomeHandoff();
 // What the startup screen shows, set before the first RenderStartupFrame:
 // the Omni360 logo (the dot bouncing, then the mark forming); a terminal
 // printing each startup step as it happens; Orbit, the mark with an arc

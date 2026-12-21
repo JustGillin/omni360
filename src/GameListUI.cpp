@@ -6473,6 +6473,16 @@ static bool g_pageHadSidebar = false;
 static bool g_pageFadeSidebar = true;   // the fade covers the sidebar too
 static double g_pageShownAt = -1.0e9;
 
+// Account picker -> Home hand-off. The picker ends on its Omni waves, which
+// are copied into this texture when it leaves for Home; Home then fades in
+// underneath them instead of flashing the startup mark and a dark page fade.
+#define HOME_HANDOFF_MS 430.0f
+static D3DTexture *g_homeHandoff = NULL;
+static bool g_homeHandoffPending = false;
+static bool g_homeHandoffRunning = false;
+static DWORD g_homeHandoffAt = 0;
+static D3DTexture *SnapshotFrontBuffer();
+
 // Called by BeginFrame.
 static void StartFrameMotion(int caller, bool page)
 {
@@ -6501,6 +6511,8 @@ static void StartFrameMotion(int caller, bool page)
 // Called by EndFrame: the page coming in from the background.
 static void DrawPageFade()
 {
+    if (g_homeHandoffRunning)
+        return; // the picker's background is already fading over Home
     const float t = (float)((g_frameAt - g_pageShownAt) / PAGE_FADE_MS);
     if (t >= 1.0f || t < 0.0f)
         return;
@@ -7141,6 +7153,30 @@ void FadeOutStartupScreen()
 {
     g_startupFading = g_word.ready || g_startupStyle != UI_STARTUP_LOGO;
     g_startupFadeAt = 0;
+}
+
+bool UiBeginHomeHandoff()
+{
+    if (!g_homeHandoffPending || g_homeHandoff == NULL)
+        return false;
+    g_homeHandoffPending = false;
+    g_homeHandoffRunning = true;
+    g_homeHandoffAt = 0; // timed from Home's first frame, not from now
+    g_startupFading = false;
+    g_startupFadeAt = 0;
+    return true;
+}
+
+void UiCancelHomeHandoff()
+{
+    g_homeHandoffPending = false;
+    g_homeHandoffRunning = false;
+    g_homeHandoffAt = 0;
+    if (g_homeHandoff != NULL)
+    {
+        g_homeHandoff->Release();
+        g_homeHandoff = NULL;
+    }
 }
 
 void UiSetStartupAnimation(int style)
@@ -8156,6 +8192,37 @@ static void EndFrame()
         }
         else
             g_startupFading = false;
+    }
+
+    // After the account picker: its final frame (the drifting Omni waves)
+    // covers Home for the first frames and fades away with a slight zoom, so
+    // the waves open onto Home rather than a startup mark flashing between.
+    if (g_homeHandoffRunning)
+    {
+        if (g_homeHandoffAt == 0)
+            g_homeHandoffAt = GetTickCount();
+        const float f = (float)(GetTickCount() - g_homeHandoffAt) / HOME_HANDOFF_MS;
+        if (f < 1.0f && g_homeHandoff != NULL)
+        {
+            const float u = f < 0.0f ? 0.0f : f;
+            const float eased = u * u * (3.0f - 2.0f * u);
+            const float alpha = 1.0f - eased;
+            const float zoom = 1.0f + 0.045f * eased; // the waves drift in as they clear
+            const float W = g_M.screenW, H = g_M.screenH;
+            ClearClip();
+            DrawQuad(g_homeHandoff, -W * (zoom - 1.0f) * 0.5f, -H * (zoom - 1.0f) * 0.5f, W * zoom, H * zoom,
+                     WithAlpha(0xFFFFFFFF, alpha));
+        }
+        else
+        {
+            g_homeHandoffRunning = false;
+            g_homeHandoffAt = 0;
+            if (g_homeHandoff != NULL)
+            {
+                g_homeHandoff->Release();
+                g_homeHandoff = NULL;
+            }
+        }
     }
 
     g_pd3dDevice->Present(NULL, NULL, NULL, NULL);
@@ -10484,6 +10551,7 @@ int ShowAvatarGalleryUI(int *builtInIndex)
     const DWORD openedAt = GetTickCount();
     DWORD closingAt = 0;
     bool closing = false;
+    bool closingComplete = false;
 
     PlayUiSound(UI_SOUND_OPEN);
     ResyncUiInput();
@@ -10492,8 +10560,10 @@ int ShowAvatarGalleryUI(int *builtInIndex)
         const DWORD now = GetTickCount();
         if (closing)
         {
+            // One last frame once everything has faded out: just the waves.
+            // Home's hand-off copies that frame as its starting backdrop.
             if ((DWORD)(now - closingAt) >= 160)
-                break;
+                closingComplete = true;
         }
         else
         {
@@ -10686,6 +10756,8 @@ int ShowAvatarGalleryUI(int *builtInIndex)
         SetDrawFade(1.0f);
         EndFrame();
         PaceFrame();
+        if (closingComplete)
+            break;
     }
 
     ResyncUiInput();
@@ -11083,7 +11155,21 @@ static int ShowAccountRowUI(const char *heading, const UiAccountEntry *accounts,
 
 int ShowAccountPickerUI(const UiAccountEntry *accounts, int count, int *pickedIndex)
 {
-    return ShowAccountRowUI(Tr(STR_ACCOUNT_PICKER_TITLE), accounts, count, true, true, pickedIndex);
+    const int action = ShowAccountRowUI(Tr(STR_ACCOUNT_PICKER_TITLE), accounts, count, true, true, pickedIndex);
+    // Leaving the picker for Home (a profile picked or B to skip): keep the
+    // last presented frame, its waves with everything else faded out, so
+    // Home can appear through them. Add/avatar actions stay on this screen.
+    UiCancelHomeHandoff();
+    if (action == UI_ACCOUNT_PICK_PROFILE || action == UI_ACCOUNT_PICK_SKIP)
+    {
+        D3DTexture *shot = SnapshotFrontBuffer();
+        if (shot != NULL)
+        {
+            g_homeHandoff = shot;
+            g_homeHandoffPending = true;
+        }
+    }
+    return action;
 }
 
 int ShowAccountChooserUI(const UiAccountEntry *accounts, int count, int *pickedIndex)

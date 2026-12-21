@@ -31049,6 +31049,7 @@ static void RunTileAction(Shell &shell, const Library &lib, const char *gamesPat
         RunAccountPickerFlow(online, blocked, NULL);
         ResyncUiInput();
         RefreshGamerPicture();
+        UiBeginHomeHandoff(); // back to Home through the picker's waves
         return;
     }
     case TILE_GO_RESTART:
@@ -37273,11 +37274,12 @@ int main()
     // fades into Home.
     if (SetupWanted(firstStart))
     {
+        UiCancelHomeHandoff(); // first setup opens its own screen instead of Home
         RunFirstSetup(lib, gamesPath, sizeof(gamesPath), false);
         shell.stale = true;
     }
-    else
-        FadeOutStartupScreen();
+    else if (!UiBeginHomeHandoff())
+        FadeOutStartupScreen(); // no picker: the startup mark fades into Home as before
     ApplyMusic(); // only now: never over the startup video's sound
 
     ResyncUiInput();
@@ -37890,6 +37892,7 @@ int main()
                     RunAccountPickerFlow(online, blocked, NULL);
                     ResyncUiInput();
                     RefreshGamerPicture();
+                    UiBeginHomeHandoff(); // Home returns through the picker's waves
                     acted = true;
                 }
             }
