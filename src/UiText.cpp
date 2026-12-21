@@ -889,6 +889,22 @@ void UiTextSetCamera(float zoom, float x, float y)
     g_textCamY = y;
 }
 
+// Home's band on a 4:3 screen, in screen pixels: text and icons that start
+// above or below it aren't drawn. Off when bottom isn't past top.
+static float g_textBandTop = 0.0f, g_textBandBottom = 0.0f;
+
+void UiTextSetBand(float top, float bottom)
+{
+    g_textBandTop = top;
+    g_textBandBottom = bottom;
+}
+
+static bool OutsideTextBand(float y)
+{
+    const float screenY = y * g_textCamZoom + g_textCamY;
+    return g_textBandBottom > g_textBandTop && (screenY < g_textBandTop - 1.0f || screenY >= g_textBandBottom);
+}
+
 void UiFont::End()
 {
     if (!m_ready)
@@ -1073,6 +1089,9 @@ void UiFont::DrawTextInFace(float sx, float sy, DWORD dwColor, const WCHAR *strT
     if (g_faceState[face].dyPerPoint != 0.0f)
         sy += g_faceState[face].dyPerPoint * (SizeForScale(m_scale) / g_pixelsPerPoint) * UITEXT_SIZE_TRIM;
 
+    if (OutsideTextBand(sy))
+        return;
+
     D3DXMATRIX matPos;
     D3DXMatrixIdentity(&matPos);
     matPos._11 = g_textCamZoom;
@@ -1255,6 +1274,8 @@ bool UiFont::DrawIcon(WCHAR glyph, float cx, float cy, float pixels, DWORD dwCol
     }
     const float originX = cx - (ref.fMinX + ref.fMaxX) * 0.5f;
     const float originY = cy - (top + bottom) * 0.5f;
+    if (OutsideTextBand(cy))
+        return true;
 
     // Outside Begin and End - drawn among the quads, so it lands in their
     // order - it's a run of its own. Not a Begin: that counts a frame, and

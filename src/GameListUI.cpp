@@ -1436,23 +1436,52 @@ static void ClearClip()
     g_clipOn = false;
 }
 
+// Home's band on a 4:3 screen, on the screen: what's on Home's pages is
+// cut to it, so the page above or below doesn't show past its edges. Not
+// while the dimming, the floor and the shades are drawn (HomeBandUncut).
+static bool g_homeBandUncut = false;
+static float g_homeBandH = 0.0f; // its height, while g_homeBandY is set
+static float g_screenW = 0.0f, g_screenH = 0.0f; // the back buffer's, for the scissor
+
 static void ApplyClip()
 {
-    if (g_clipOn)
+    bool on = g_clipOn;
+    RECT r = g_clipRect;
+    if (g_clipOn && g_camOn)
     {
-        RECT r = g_clipRect;
-        if (g_camOn)
+        // Where the camera puts it.
+        r.left = (LONG)(g_clipRect.left * g_camConst[0] + g_camConst[2]);
+        r.top = (LONG)(g_clipRect.top * g_camConst[0] + g_camConst[3]);
+        r.right = (LONG)(g_clipRect.right * g_camConst[0] + g_camConst[2]);
+        r.bottom = (LONG)(g_clipRect.bottom * g_camConst[0] + g_camConst[3]);
+    }
+    if (g_homeBandY != 0.0f && !g_homeBandUncut)
+    {
+        const LONG top = (LONG)g_homeBandY, bottom = (LONG)(g_homeBandY + g_homeBandH);
+        if (!on)
         {
-            // Where the camera puts it, kept on the screen.
-            r.left = (LONG)(g_clipRect.left * g_camConst[0] + g_camConst[2]);
-            r.top = (LONG)(g_clipRect.top * g_camConst[0] + g_camConst[3]);
-            r.right = (LONG)(g_clipRect.right * g_camConst[0] + g_camConst[2]);
-            r.bottom = (LONG)(g_clipRect.bottom * g_camConst[0] + g_camConst[3]);
-            if (r.left < 0) r.left = 0;
-            if (r.top < 0) r.top = 0;
-            if (r.right < r.left) r.right = r.left;
-            if (r.bottom < r.top) r.bottom = r.top;
+            r.left = 0;
+            r.right = (LONG)g_screenW;
+            r.top = top;
+            r.bottom = bottom;
+            on = true;
         }
+        else
+        {
+            if (r.top < top) r.top = top;
+            if (r.bottom > bottom) r.bottom = bottom;
+        }
+    }
+    if (on)
+    {
+        // Kept on the screen on every side: past its bottom on a 4:3 screen,
+        // the GPU hung on every frame (b830, Home's page 2a).
+        if (r.left < 0) r.left = 0;
+        if (r.top < 0) r.top = 0;
+        if (g_screenW > 0.0f && r.right > (LONG)g_screenW) r.right = (LONG)g_screenW;
+        if (g_screenH > 0.0f && r.bottom > (LONG)g_screenH) r.bottom = (LONG)g_screenH;
+        if (r.right < r.left) r.right = r.left;
+        if (r.bottom < r.top) r.bottom = r.top;
         g_pd3dDevice->SetScissorRect(&r);
         g_pd3dDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, TRUE);
     }
@@ -1461,6 +1490,14 @@ static void ApplyClip()
         g_pd3dDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
     }
 }
+
+// While it's open, Home's band doesn't cut what's drawn: for the dimming,
+// the floor and the shades, which reach the screen's top and bottom.
+struct HomeBandUncut
+{
+    HomeBandUncut() { g_homeBandUncut = true; }
+    ~HomeBandUncut() { g_homeBandUncut = false; }
+};
 
 // On a 4:3 screen it carries Home down into its band too (g_homeBandY),
 // whether or not the exploded view's camera is on.
@@ -1471,6 +1508,10 @@ static void UseHomeCamera(bool on)
     g_camConst[0] = exploded ? g_camZoom : 1.0f;
     g_camConst[2] = exploded ? g_camX : 0.0f;
     g_camConst[3] = (exploded ? g_camY : 0.0f) + g_homeBandY;
+    if (g_homeBandY != 0.0f)
+        UiTextSetBand(g_homeBandY, g_homeBandY + g_homeBandH);
+    else
+        UiTextSetBand(0.0f, 0.0f);
     UiTextSetCamera(g_camConst[0], g_camConst[2], g_camConst[3]);
     ApplyClip();
 }
@@ -2879,12 +2920,15 @@ static bool ComputeUiMetrics()
         return false;
 
     const float w = (float)pParams->BackBufferWidth, h = (float)pParams->BackBufferHeight;
+    g_screenW = w;
+    g_screenH = h;
     // Narrower than 16:10: a 4:3 or 5:4 screen.
     g_homeBandOn = w < h * 1.55f;
     if (g_homeBandOn)
     {
         const float bandH = floorf(w * 9.0f / 16.0f + 0.5f);
         g_homeBandYWanted = floorf((h - bandH) * 0.5f);
+        g_homeBandH = bandH;
         ComputeUiMetricsFor(w, bandH, true);
         g_bandM = g_M;
     }
@@ -21360,15 +21404,18 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     // nav row and clock at the top, the footer's hints at the bottom. The
     // middle is the wallpaper's, and the tiles carry their own names. With
     // a floor, it's the floor at the bottom instead.
-    if (!plainLight)
     {
-        FillRoundGradient(0.0f, HomeScreenTop(), g_M.screenW, S(140.0f) - HomeScreenTop(), 0.0f, 0x66000000,
-                          0x00000000, true);
-        if (HomeLayoutNow().floor == 0)
-            FillRoundGradient(0.0f, L.rowY, g_M.screenW, HomeScreenBottom() - L.rowY, 0.0f, 0x00000000, 0x80000000,
-                              true);
+        HomeBandUncut uncut; // these reach the screen's top and bottom
+        if (!plainLight)
+        {
+            FillRoundGradient(0.0f, HomeScreenTop(), g_M.screenW, S(140.0f) - HomeScreenTop(), 0.0f, 0x66000000,
+                              0x00000000, true);
+            if (HomeLayoutNow().floor == 0)
+                FillRoundGradient(0.0f, L.rowY, g_M.screenW, HomeScreenBottom() - L.rowY, 0.0f, 0x00000000,
+                                  0x80000000, true);
+        }
+        DrawHomeFloor();
     }
-    DrawHomeFloor();
 
     g_gamesRowY = g_gamesRowH = g_gamesRowX = g_gamesRowW = 0.0f;
     g_activeFocusW = 0.0f;

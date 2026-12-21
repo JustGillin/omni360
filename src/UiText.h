@@ -39,6 +39,10 @@ pre-UI log output, which has to work before any of this is initialised.
 // Text seen through Home's camera: drawn at zoom times its size, then moved
 // by (x, y) pixels. 1, 0, 0 is as written.
 void UiTextSetCamera(float zoom, float x, float y);
+// Home's 16:9 band on a 4:3 screen, in screen pixels: text and icons that
+// start outside it aren't drawn (GameListUI's ApplyClip cuts quads to it).
+// Off when bottom isn't past top.
+void UiTextSetBand(float top, float bottom);
 // Text faded out: its colour's alpha times `fade`. 1 is as written.
 void UiTextSetFade(float fade);
 
