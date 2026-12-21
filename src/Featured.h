@@ -137,4 +137,12 @@ int GetFeaturedHomebrew(FeaturedHomebrew *out, int max, unsigned long *changeCou
 // reached. Returns at once.
 void LookUpFeaturedHomebrew();
 
+// A port's game, noted in its folder (Omni360-game.txt) once it's in: the
+// URL it came from. Some ports turn the game into files of their own on
+// their first start and delete it - Crash Team Racing's .bin and .cue become
+// an assets folder - so the note, not the file, says it's there. A port
+// that later wants another version (another URL) takes the game again.
+void NotePortGame(const char *folder, const char *gameUrl);
+bool PortGameNoted(const char *folder, const char *gameUrl);
+
 #endif

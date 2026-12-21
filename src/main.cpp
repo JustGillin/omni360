@@ -23242,6 +23242,10 @@ static bool PortGameThere(const FeaturedHomebrew &port, const char *kindFolder)
     path[sizeof(path) - 1] = '\0';
     if (GetFileAttributesA(path) != (DWORD)-1) // INVALID_FILE_ATTRIBUTES, which the XDK lacks
         return false;
+    _snprintf(path, sizeof(path), "%s\\%s", kindFolder, port.folder);
+    path[sizeof(path) - 1] = '\0';
+    if (PortGameNoted(path, port.gameUrl))
+        return true; // even once the port has made its own files of it
     if (port.gameSaveAs[0] != '\0')
         _snprintf(path, sizeof(path), "%s\\%s\\%s", kindFolder, port.folder, port.gameSaveAs);
     else

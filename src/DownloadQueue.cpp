@@ -21,6 +21,7 @@ DESCRIPTION : the download queue - DLC packs and title updates, installed one
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "Featured.h" // NotePortGame, PortGameNoted
 
 // Enough for the largest pack seen so far with room to spare; ListDlcMembers
 // stops at this many.
@@ -911,6 +912,11 @@ static bool FetchPortGame(const QueueJob &job, const char *dest, JobResult &resu
     // first type's file, by the name it's given or, without one, any of
     // that type. Not while a zip is waiting: its unpacking was stopped part
     // way, so what's there may be half a file.
+    if (staged == 0 && PortGameNoted(dest, hb.gameUrl))
+    {
+        dprintf("[port] the game is already in %s\n", dest);
+        return true;
+    }
     if (staged == 0)
     {
         char there[700];
@@ -931,6 +937,7 @@ static bool FetchPortGame(const QueueJob &job, const char *dest, JobResult &resu
             if (size > 0 && (hb.gameSize == 0 || size == hb.gameSize))
             {
                 dprintf("[port] %s is already in %s\n", found.cFileName, dest);
+                NotePortGame(dest, hb.gameUrl);
                 return true;
             }
         }
@@ -1028,6 +1035,7 @@ static bool FetchPortGame(const QueueJob &job, const char *dest, JobResult &resu
             SetResult(result, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_UNPACK_THE_GAME), ZipResultText(ZIP_WRITE_FAILED));
             return false;
         }
+        NotePortGame(dest, hb.gameUrl);
         return true;
     }
 
@@ -1055,6 +1063,7 @@ static bool FetchPortGame(const QueueJob &job, const char *dest, JobResult &resu
         SetResult(result, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_UNPACK_THE_GAME), ZipResultText(unpacked));
         return false;
     }
+    NotePortGame(dest, hb.gameUrl);
     return true;
 }
 

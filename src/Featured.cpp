@@ -775,3 +775,32 @@ int GetFeaturedHomebrew(FeaturedHomebrew *out, int max, unsigned long *changeCou
     LeaveCriticalSection(&g_lock);
     return count;
 }
+
+#define PORT_GAME_NOTE "Omni360-game.txt"
+
+void NotePortGame(const char *folder, const char *gameUrl)
+{
+    char path[700];
+    _snprintf(path, sizeof(path), "%s\\" PORT_GAME_NOTE, folder);
+    path[sizeof(path) - 1] = '\0';
+    FILE *f = fopen(path, "wb");
+    if (f == NULL)
+        return;
+    fputs(gameUrl, f);
+    fclose(f);
+}
+
+bool PortGameNoted(const char *folder, const char *gameUrl)
+{
+    char path[700];
+    _snprintf(path, sizeof(path), "%s\\" PORT_GAME_NOTE, folder);
+    path[sizeof(path) - 1] = '\0';
+    FILE *f = fopen(path, "rb");
+    if (f == NULL)
+        return false;
+    char noted[320];
+    const size_t n = fread(noted, 1, sizeof(noted) - 1, f);
+    fclose(f);
+    noted[n] = '\0';
+    return gameUrl[0] != '\0' && strcmp(noted, gameUrl) == 0;
+}
