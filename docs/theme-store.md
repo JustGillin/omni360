@@ -196,8 +196,8 @@ title is **Community themes**, "Made and shared by Omni360 players" under
 it, "by <author>" on every tile, and a theme's page says who made and
 shared it.
 
-- **Store > Themes** (beside Ports), or **Personalize > Theme > RB
-  Community**: Featured across the top, then rows: Popular, Newest,
+- **Store > Themes** (beside Ports), or **Browse community themes** at
+  the top of Personalize > Theme: Featured across the top, then rows: Popular, Newest,
   Recently updated (only themes updated since they were added), and one
   for each category with themes in it. Each tile is the preview, the name
   and "by <author>", with **Installed** or **Update** on it as fits.
@@ -211,7 +211,7 @@ shared it.
   size, downloads and category, the description, what it comes with, and
   its tags. **A** downloads it, updates it, or uses it. **Y More by
   <author>** lists everything they made, when they made more than one.
-  Deleting is on Personalize > Theme's Installed tab.
+  Deleting is on Personalize > Theme.
 - The previews download as the store is browsed; the console keeps the 40
   most recently shown in memory.
 - **Testing:** a `game:\Store\themes-test.json` on the console is read in

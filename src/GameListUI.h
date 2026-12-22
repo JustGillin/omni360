@@ -1030,6 +1030,11 @@ struct ThemePageView
     const char *badge;        // the pill on the preview in place of "In use" ("Installed", "Update"), or NULL
     const char *tagsLine;     // under the description - the Store's tags - or NULL
     const char *emptyText;    // what an empty list says; NULL for the Themes page's help
+
+    // A button over the list, in the tabs' place - Browse community themes -
+    // or NULL; storeFocused when the focus is on it, not a row.
+    const char *storeButton;
+    bool storeFocused;
 };
 // The focused theme's preview picture: its path, decoded and kept (the last
 // few are), or "" for none - a plain card with the name then.

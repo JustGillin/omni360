@@ -14022,8 +14022,19 @@ void RenderThemePageFrame(ThemePageView &view, const UiHint *hints, int hintCoun
     if (!g_Initialized)
         return;
 
-    const ThemePageLayout L = LayOutThemePage(view.tabCount > 0);
+    const bool button = view.storeButton != NULL && view.storeButton[0] != '\0';
+    ThemePageLayout L = LayOutThemePage(view.tabCount > 0 || button);
+    if (button)
+    {
+        // The button is a row's size, so the list under it moves down by one.
+        L.tabsH = L.rowH;
+        L.top = L.tabsY + L.tabsH + S(18.0f);
+        L.rows = (int)((L.bottom - L.top + L.gap) / (L.rowH + L.gap));
+        if (L.rows < 1)
+            L.rows = 1;
+    }
     const int count = view.names != NULL && view.count > 0 ? view.count : 0;
+    const int rowFocus = view.storeFocused ? -1 : view.selected; // the row with the ring
     if (view.selected < view.scroll)
         view.scroll = view.selected;
     if (view.selected >= view.scroll + L.rows)
@@ -14055,6 +14066,13 @@ void RenderThemePageFrame(ThemePageView &view, const UiHint *hints, int hintCoun
         }
     }
 
+    if (button)
+    {
+        FillRound(L.listX, L.tabsY, L.listW, L.tabsH, g_M.radius, view.storeFocused ? COL_SURFACE_HI : COL_SURFACE);
+        if (view.storeFocused)
+            FocusRing(L.listX, L.tabsY, L.listW, L.tabsH, g_M.radius);
+    }
+
     const float tickD = S(24.0f);
     for (int r = 0; r < L.rows; ++r)
     {
@@ -14062,14 +14080,14 @@ void RenderThemePageFrame(ThemePageView &view, const UiHint *hints, int hintCoun
         if (i >= count)
             break;
         const float y = L.top + r * (L.rowH + L.gap);
-        FillRound(L.listX, y, L.listW, L.rowH, g_M.radius, i == view.selected ? COL_SURFACE_HI : COL_SURFACE);
+        FillRound(L.listX, y, L.listW, L.rowH, g_M.radius, i == rowFocus ? COL_SURFACE_HI : COL_SURFACE);
         if (i == view.inUse)
         {
             FillRound(L.listX + L.listW - tickD - S(16.0f), y + (L.rowH - tickD) * 0.5f, tickD, tickD,
                       tickD * 0.5f, COL_GREEN);
             DrawTick(L.listX + L.listW - tickD * 0.5f - S(16.0f), y + L.rowH * 0.5f, tickD, COL_ON_ACCENT);
         }
-        if (i == view.selected)
+        if (i == rowFocus)
             FocusRing(L.listX, y, L.listW, L.rowH, g_M.radius);
     }
     if (count > L.rows) // beside the list, not at the page's edge
@@ -14118,6 +14136,13 @@ void RenderThemePageFrame(ThemePageView &view, const UiHint *hints, int hintCoun
     for (int i = 0; i < tabs; ++i)
         TextMid(tabX[i] + tabW[i] * 0.5f, L.tabsY + L.tabsH * 0.5f, FILTER_LABEL_SIZE,
                 i == view.tab ? COL_ON_ACCENT : COL_TEXT2, view.tabs[i], ATGFONT_CENTER_X, 0.0f, true);
+    if (button)
+    {
+        TextMid(L.listX + S(20.0f), L.tabsY + L.tabsH * 0.5f, 0.9f, COL_GREEN_TEXT, view.storeButton,
+                ATGFONT_TRUNCATED, L.listW - S(64.0f), true);
+        TextMid(L.listX + L.listW - S(20.0f), L.tabsY + L.tabsH * 0.5f, 0.9f, COL_TEXT2, "\xE2\x80\xBA",
+                ATGFONT_RIGHT, 0.0f, true);
+    }
 
     for (int r = 0; r < L.rows; ++r)
     {
