@@ -426,14 +426,16 @@
       "unpack": "VirtuaFighter",
       "folder": "Virtua Fighter",
       "description": "Virtua Fighter, the 1993 Model 1 arcade game, on the Xbox 360 at 60 FPS in widescreen HD, for one or two players.\n\nOn its first start, pick the hard drive for its save: its settings, free play among them, are kept there.",
-      "game": {
-        "name": "Virtua Fighter (arcade)",
-        "url": "https://archive.org/download/mame-roms-merged_/MAME%20ROMs%20%28merged%29/vf.zip",
-        "take": ".zip",
-        "save_as": "roms\\vf.zip",
-        "size": 14256713,
-        "zip_size": 14256713
-      }
+      "game": [
+        {
+          "name": "Virtua Fighter (arcade)",
+          "url": "https://archive.org/download/mame-roms-merged_/MAME%20ROMs%20%28merged%29/vf.zip",
+          "take": ".zip",
+          "save_as": "roms\\vf.zip",
+          "size": 14256713,
+          "zip_size": 14256713
+        }
+      ]
     }
   ]
 }

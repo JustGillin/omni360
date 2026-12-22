@@ -190,7 +190,9 @@ no **kind**, plus:
   (Tomb Raider on OpenLara). For a game of several files, **game** is a list
   of up to four objects like the one above, fetched in order, the first
   giving the **name** (Killer Instinct's two MAME zips and two `.chd`
-  discs). Omni360 0.42.0 and older leave a port with a list out.
+  discs). Omni360 0.42.0 and older leave a port with a list out, so a port
+  those versions can't install (one with a `save_as` in a folder) gives a
+  list of one.
 - **unpack**: the folder inside the release's zip or `.7z` that is the port:
   its contents go straight into **folder**, and files beside it (a
   `README.txt` at the top) are left out. Left out, it's **folder**. A release that is a bare `.xex` (Majora's Mask 360) is
