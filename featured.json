@@ -343,6 +343,23 @@
       "unpack": "reVC",
       "folder": "Grand Theft Auto - Vice City",
       "description": "Grand Theft Auto: Vice City on reVC, its source reconstruction, running natively on the Xbox 360 at 1280x720 from the first mission to the last, with GTA IV's controls.\n\nIt comes with the game's files and needs about 1.5 GB. Saves and a pause menu are under the Guide button."
+    },
+    {
+      "name": "Sega Rally Championship",
+      "author": "wanszai",
+      "repo": "wanszai/Sega-Rally-Championship-1995",
+      "asset": "SegaRally-x360-*.zip",
+      "unpack": "SegaRally",
+      "folder": "Sega Rally Championship",
+      "description": "Sega Rally Championship, the 1995 arcade game, from its decompilation, running natively on the Xbox 360, with split-screen, System Link and online races against PC and Xbox Series X players.\n\nIt updates itself. Put your own MP3s in a soundtrack folder in its folder to change the music.",
+      "game": {
+        "name": "Sega Rally Championship (Revision C)",
+        "url": "https://archive.org/download/srallyc/srallyc.zip",
+        "take": ".zip",
+        "save_as": "srallyc.zip",
+        "size": 17281197,
+        "zip_size": 17281197
+      }
     }
   ]
 }

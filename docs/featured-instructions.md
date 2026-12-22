@@ -194,7 +194,9 @@ no **kind**, plus:
   holds before adding it: Redump sets often keep GameCube discs as `.rvz`,
   which a port wanting an `.iso` can't read.
 - **game.take**: which files to take out of the zip, by type: `.z64`, `.iso`,
-  or `.bin;.cue`. They land in the port's folder.
+  or `.bin;.cue`. They land in the port's folder. `.zip` keeps the zip
+  itself, unopened, for a port that reads a MAME set (Sega Rally's
+  `srallyc.zip`); give it a **save_as**.
 - **game.save_as**: the name the first type's file is given. Needed when the
   port looks for one name (`dusklight.iso`), and when the zip's name is
   longer than the 42 characters the drive allows. Left out, files keep their

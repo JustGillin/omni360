@@ -1,0 +1,4 @@
+LaunchBox Games Database, Sega Rally Championship:
+cover (Box - Front, Japan - the "1995" logo, as the port is): https://images.launchbox-app.com/dcec0645-db5c-405b-8911-aa9ab26f53f6.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/fd23ab2b-10e4-4e4e-bd02-136d4826bf90.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

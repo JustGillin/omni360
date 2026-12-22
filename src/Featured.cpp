@@ -245,7 +245,10 @@ static bool ReadPortGame(const cJSON *item, FeaturedHomebrew &hb)
     // the first type, and saved by save_as's name.
     const size_t urlLen = strlen(hb.gameUrl);
     const size_t typeLen = strcspn(hb.gameTypes, ";");
-    const bool zip = urlLen > 4 && _stricmp(hb.gameUrl + urlLen - 4, ".zip") == 0;
+    // A port that reads its game as a zip (a MAME set) takes ".zip": that's
+    // the game's own file, kept as it is, not one to take files out of.
+    const bool zip = urlLen > 4 && _stricmp(hb.gameUrl + urlLen - 4, ".zip") == 0 &&
+                     !(typeLen == 4 && _strnicmp(hb.gameTypes, ".zip", 4) == 0);
     const bool bare = !zip && hb.gameSaveAs[0] != '\0' && typeLen > 1 && urlLen > typeLen &&
                       _strnicmp(hb.gameUrl + urlLen - typeLen, hb.gameTypes, typeLen) == 0;
     return strncmp(hb.gameUrl, "https://archive.org/download/", 29) == 0 && urlLen > 33 && (zip || bare) &&
