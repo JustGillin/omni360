@@ -30031,6 +30031,17 @@ static void NoteQueueRecent(Shell &shell, const QueueJobSnapshot &job)
     // read as the game itself having installed (and survives the tile
     // shortening the name).
     const char *who = job.gameName[0] != '\0' ? job.gameName : job.title;
+    if (job.kind == QUEUE_JOB_HOMEBREW)
+    {
+        // A homebrew's or port's gameName is where it went, for its card's
+        // second line ("Hdd1:\Ports\Crash Team Racing"): the tile is its
+        // title, with the art the Store shows for its folder.
+        who = job.title;
+        const char *folder = strrchr(job.gameName, '\\');
+        folder = folder != NULL ? folder + 1 : job.gameName;
+        if (folder[0] != '\0')
+            r.coverKey = HomebrewCoverKey(folder);
+    }
     if (job.kind == QUEUE_JOB_DLC_PACK && ArcadeGameByRar(job.title) == NULL) // an arcade or indie game is a game
         TrFormat(r.name, sizeof(r.name), STR_QUEUE_RECENT_DLC, who);
     else if (job.kind == QUEUE_JOB_TITLE_UPDATE)
@@ -30155,7 +30166,10 @@ static void SnapshotQueue(Shell &shell, const Library &lib)
         shell.queueRecentRows[i].name = shell.queueRecents[i].name;
         shell.queueRecentRows[i].titleId = shell.queueRecents[i].titleId;
         shell.queueRecentRows[i].coverKey = shell.queueRecents[i].coverKey;
-        shell.queueRecentRows[i].libraryIndex = LibraryIndexForTitle(lib, shell.queueRecents[i].titleId);
+        // No title ID (homebrew, ports) is no game's: 0 would find the first
+        // library game without one.
+        shell.queueRecentRows[i].libraryIndex =
+            shell.queueRecents[i].titleId != 0 ? LibraryIndexForTitle(lib, shell.queueRecents[i].titleId) : -1;
     }
 
     // Focus can't stay where there's nothing: on an empty row it goes back
