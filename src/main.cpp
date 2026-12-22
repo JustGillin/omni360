@@ -13942,6 +13942,626 @@ static bool AskAndUseTheme(const ThemeEntry &theme, const char *message)
     return true;
 }
 
+// A on a store theme, from the Theme Store's page for it: says when it needs
+// a newer Omni360, uses it when it's here and current, and otherwise
+// downloads it (or its update) and offers to use it. themes and count are the
+// installed ones, listed again after a download.
+static void GetStoreTheme(const StoreTheme &chosen, ThemeEntry *themes, int *count)
+{
+    char app[32];
+    ThemeAppVersion(app, sizeof(app));
+    if (chosen.minApp[0] != '\0' && CompareVersions(chosen.minApp, app) > 0)
+    {
+        char message[200];
+        TrFormat(message, sizeof(message), STR_THEME_NEEDS_APP, chosen.minApp);
+        ShowMessageUI(chosen.name, message, NULL);
+        return;
+    }
+    const int installedAt = InstalledStoreTheme(themes, *count, chosen);
+    const bool updating = installedAt >= 0 && strcmp(themes[installedAt].storeVersion, chosen.version) != 0;
+    if (installedAt >= 0 && !updating)
+    {
+        AskAndUseTheme(themes[installedAt], Tr(STR_THEME_USE_HELP));
+        return;
+    }
+    const ThemeEntry was = updating ? themes[installedAt] : ThemeEntry();
+    char folder[64];
+    if (InstallStoreTheme(chosen, updating ? &was : NULL, folder, sizeof(folder)))
+    {
+        *count = ListThemes(themes, MAX_THEMES);
+        ThemeEntry now;
+        if (FindThemeByFolder(themes, *count, folder, &now))
+        {
+            ShowShellToast(Tr(updating ? STR_THEME_UPDATED : STR_THEME_DOWNLOADED), now.name, UI_TOAST_SUCCESS);
+            AskAndUseTheme(now, Tr(STR_THEME_USE_NOW));
+        }
+    }
+}
+
+// "Installed" or "Update" on a store theme's tile, or NULL.
+static const char *StoreThemeBadge(const StoreTheme &t, const ThemeEntry *themes, int count)
+{
+    const int at = InstalledStoreTheme(themes, count, t);
+    if (at < 0)
+        return NULL;
+    return Tr(strcmp(themes[at].storeVersion, t.version) != 0 ? STR_UPDATE : STR_INSTALLED);
+}
+
+// A category's name: ours, translated, for the ones Omni360 knows, else the index's.
+static const char *ThemeCategoryLabel(const char *id, const ThemeCategory *cats, int catCount)
+{
+    static const struct
+    {
+        const char *id;
+        StringId name;
+    } kNames[] = { { "dashboards", STR_THEME_CAT_DASHBOARDS }, { "games", STR_THEME_CAT_GAMES },
+                   { "films-tv", STR_THEME_CAT_FILMS_TV },     { "music", STR_THEME_CAT_MUSIC },
+                   { "anime", STR_THEME_CAT_ANIME },           { "art", STR_THEME_CAT_ART },
+                   { "other", STR_THEME_CAT_OTHER } };
+    for (int i = 0; i < (int)(sizeof(kNames) / sizeof(kNames[0])); ++i)
+        if (strcmp(kNames[i].id, id) == 0)
+            return Tr(kNames[i].name);
+    for (int i = 0; i < catCount; ++i)
+        if (strcmp(cats[i].id, id) == 0)
+            return cats[i].name;
+    return "";
+}
+
+// The filters' names, as ThemePart's bits.
+static const StringId kThemePartNames[THEME_PART_COUNT] = { STR_THEME_HAS_SOUNDS, STR_THEME_HAS_FONT,
+                                                            STR_THEME_HAS_ICONS,  STR_THEME_HAS_BUTTONS,
+                                                            STR_THEME_HAS_WALLPAPER, STR_THEME_HAS_PICTURES };
+static const StringId kThemePartWords[THEME_PART_COUNT] = { STR_THEME_PART_SOUNDS, STR_THEME_PART_FONT,
+                                                            STR_THEME_PART_ICONS,  STR_THEME_PART_BUTTONS,
+                                                            STR_THEME_PART_WALLPAPER, STR_THEME_PART_PICTURES };
+
+// Whether text has what in it, case aside (ASCII).
+static bool HasTextNoCase(const char *text, const char *what)
+{
+    const size_t n = strlen(what);
+    if (n == 0)
+        return true;
+    for (const char *p = text; *p != '\0'; ++p)
+        if (_strnicmp(p, what, n) == 0)
+            return true;
+    return false;
+}
+
+static bool ThemeWorksHere(const StoreTheme &t)
+{
+    char app[32];
+    ThemeAppVersion(app, sizeof(app));
+    return t.minApp[0] == '\0' || CompareVersions(t.minApp, app) <= 0;
+}
+
+// A store theme's own page: its picture, who made it, what it is. A gets it
+// (or its update) or uses it; Y lists more by its author. True if Y was
+// pressed.
+static bool ShowStoreThemePage(const StoreTheme &theme, ThemeEntry *themes, int *count, const ThemeCategory *cats,
+                               int catCount, bool moreByAuthor)
+{
+    char previewNow[220] = "\x01";
+    bool moreBy = false;
+    ResyncUiInput();
+    for (;;)
+    {
+        // Its picture, once it's here.
+        char path[220];
+        if (!ThemeStorePreview(theme, path, sizeof(path)))
+            path[0] = '\0';
+        if (strcmp(path, previewNow) != 0)
+        {
+            UiSetThemePreview(path);
+            strcpy(previewNow, path);
+        }
+
+        const bool works = ThemeWorksHere(theme);
+        const int installedAt = InstalledStoreTheme(themes, *count, theme);
+        const bool update = installedAt >= 0 && strcmp(themes[installedAt].storeVersion, theme.version) != 0;
+
+        const UiInput input = PollUiInput();
+        if (input.pressed & XINPUT_GAMEPAD_B)
+        {
+            PlayUiSound(UI_SOUND_BACK);
+            break;
+        }
+        if ((input.pressed & XINPUT_GAMEPAD_A))
+        {
+            GetStoreTheme(theme, themes, count);
+            ResyncUiInput();
+            continue;
+        }
+        if ((input.pressed & XINPUT_GAMEPAD_Y) && moreByAuthor)
+        {
+            moreBy = true;
+            break;
+        }
+
+        char byLine[96], version[48], size[32] = "", downloads[48], facts[240], includes[200] = "", note[200];
+        char tagsLine[300] = "";
+        TrFormat(byLine, sizeof(byLine), STR_HOMEBREW_BY, theme.author);
+        TrFormat(version, sizeof(version), STR_HOMEBREW_VERSION, theme.version);
+        FormatBytes(theme.size, size, sizeof(size));
+        if (theme.downloads == 1)
+            _snprintf(downloads, sizeof(downloads), "%s", Tr(STR_THEME_DOWNLOAD_ONE));
+        else
+        {
+            char n[16];
+            _snprintf(n, sizeof(n), "%ld", theme.downloads);
+            n[sizeof(n) - 1] = '\0';
+            TrFormat(downloads, sizeof(downloads), STR_THEME_DOWNLOADS, n);
+        }
+        const char *category = ThemeCategoryLabel(theme.category, cats, catCount);
+        _snprintf(facts, sizeof(facts), "%s  \xC2\xB7  %s  \xC2\xB7  %s%s%s", version, size, downloads,
+                  category[0] != '\0' ? "  \xC2\xB7  " : "", category);
+        facts[sizeof(facts) - 1] = '\0';
+        char parts[160] = "";
+        for (int p = 0; p < THEME_PART_COUNT; ++p)
+        {
+            if (!(theme.has & (1u << p)))
+                continue;
+            if (parts[0] != '\0')
+                strncat(parts, ", ", sizeof(parts) - strlen(parts) - 1);
+            strncat(parts, Tr(kThemePartWords[p]), sizeof(parts) - strlen(parts) - 1);
+        }
+        if (parts[0] != '\0')
+            TrFormat(includes, sizeof(includes), STR_THEME_COMES_WITH, parts);
+        for (int i = 0; i < theme.tagCount; ++i)
+        {
+            if (i > 0)
+                strncat(tagsLine, "  \xC2\xB7  ", sizeof(tagsLine) - strlen(tagsLine) - 1);
+            strncat(tagsLine, theme.tags[i], sizeof(tagsLine) - strlen(tagsLine) - 1);
+        }
+        if (!works)
+            TrFormat(note, sizeof(note), STR_THEME_NEEDS_APP, theme.minApp);
+        else
+            TrFormat(note, sizeof(note), STR_THEME_COMMUNITY_NOTE, theme.author);
+
+        UiHint hints[4];
+        int hintCount = 0;
+        if (works)
+            hintCount = AddHint(hints, hintCount, UI_BUTTON_A,
+                                TrW(update ? STR_UPDATE : installedAt >= 0 ? STR_THEME_USE : STR_TRAINER_DOWNLOAD), NULL);
+        static WCHAR moreLabel[96];
+        if (moreByAuthor)
+        {
+            char more[96];
+            TrFormat(more, sizeof(more), STR_THEME_MORE_BY, theme.author);
+            Utf8ToWideText(more, moreLabel, 96);
+            hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, moreLabel, NULL);
+        }
+        hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_BUTTON_BACK), NULL);
+
+        ThemeDetailView view;
+        memset(&view, 0, sizeof(view));
+        view.title = Tr(STR_THEME_STORE_TITLE);
+        view.name = theme.name;
+        view.byLine = byLine;
+        view.facts = facts;
+        view.description = theme.description;
+        view.includes = includes;
+        view.tagsLine = tagsLine;
+        view.badge = StoreThemeBadge(theme, themes, *count);
+        view.note = note;
+        RenderThemeDetailFrame(view, hints, hintCount);
+        PaceFrame();
+    }
+    ResyncUiInput();
+    return moreBy;
+}
+
+static int NextFeaturedTile(int count, int f, WORD nav);
+
+// The Theme Store, from the Store's Themes button: community themes - the
+// maintainer's Featured, then Popular, Newest, Recently updated and a row a
+// category - and, with a search (Y), filters (X) or "More by" from a theme's
+// page, one grid of the themes that match. B clears those, then leaves.
+static void RunThemeStore()
+{
+    static ThemeEntry themes[MAX_THEMES];
+    static StoreTheme store[THEME_STORE_MAX];
+    static ThemeCategory cats[THEME_CATEGORY_MAX];
+    static int order[THEME_STORE_MAX];
+    static ThemeStoreTile rowTiles[THEME_STORE_ROWS_MAX][THEME_STORE_MAX];
+    static short rowTheme[THEME_STORE_ROWS_MAX][THEME_STORE_MAX]; // each tile's place in store
+    static ThemeStoreTile featured[STORE_FEATURED_MAX];
+    static short featuredTheme[STORE_FEATURED_MAX];
+    static char byLines[THEME_STORE_MAX][80];
+    static char previews[THEME_STORE_MAX][220];
+    static const char *rowNames[THEME_STORE_ROWS_MAX];
+    static char query[64] = "";        // the search, kept between visits
+    static unsigned int filterHas = 0; // ThemePart bits every result must have
+    static bool filterWorks = false;   // only themes this Omni360 can use
+    char author[48] = "";              // More by, from a theme's page
+    const int popularMax = 12;
+
+    int count = ListThemes(themes, MAX_THEMES);
+    StartThemeStore();
+    ThemeStoreView view;
+    memset(&view, 0, sizeof(view));
+    view.focusRow = -1;
+    int storeCount = 0, catCount = 0, featuredCount = 0, rowCount = 0;
+    int rowCounts[THEME_STORE_ROWS_MAX];
+    unsigned long seen = (unsigned long)-1;
+    ThemeStoreState state = THEME_STORE_LOADING;
+    bool rebuild = true;
+    ResyncUiInput();
+
+    for (;;)
+    {
+        unsigned long changes = 0;
+        int n = 0;
+        state = GetThemeStore(NULL, 0, &n, &changes);
+        const bool grid = query[0] != '\0' || filterHas != 0 || filterWorks || author[0] != '\0';
+        if (changes != seen || rebuild)
+        {
+            // Focus stays on the same theme where it can.
+            char focusId[48] = "";
+            if (view.focusRow < 0 && view.focusPlace < featuredCount)
+                strcpy(focusId, store[featuredTheme[view.focusPlace]].id);
+            else if (view.focusRow >= 0 && view.focusRow < rowCount && view.focusPlace < rowCounts[view.focusRow])
+                strcpy(focusId, store[rowTheme[view.focusRow][view.focusPlace]].id);
+            const int focusRowWas = view.focusRow;
+
+            state = GetThemeStore(store, THEME_STORE_MAX, &storeCount, &seen);
+            catCount = GetThemeCategories(cats, THEME_CATEGORY_MAX);
+            for (int i = 0; i < storeCount; ++i)
+            {
+                TrFormat(byLines[i], sizeof(byLines[i]), STR_HOMEBREW_BY, store[i].author);
+                previews[i][0] = '\0';
+            }
+            featuredCount = 0;
+            rowCount = 0;
+            if (grid)
+            {
+                // Every match, the most downloaded first, a grid of them.
+                const int all = OrderStoreThemes(store, storeCount, THEME_SORT_POPULAR, "", order);
+                int found = 0;
+                const int across = ThemeStoreAcross();
+                for (int k = 0; k < all; ++k)
+                {
+                    const StoreTheme &t = store[order[k]];
+                    bool tagHit = false;
+                    for (int g = 0; g < t.tagCount && !tagHit; ++g)
+                        tagHit = HasTextNoCase(t.tags[g], query);
+                    if (query[0] != '\0' && !HasTextNoCase(t.name, query) && !HasTextNoCase(t.author, query) &&
+                        !HasTextNoCase(t.description, query) && !tagHit)
+                        continue;
+                    if ((t.has & filterHas) != filterHas || (filterWorks && !ThemeWorksHere(t)))
+                        continue;
+                    if (author[0] != '\0' && strcmp(t.author, author) != 0)
+                        continue;
+                    const int r = found / across, c = found % across;
+                    if (r >= THEME_STORE_ROWS_MAX)
+                        break;
+                    rowTheme[r][c] = (short)order[k];
+                    rowCounts[r] = c + 1;
+                    rowNames[r] = r == 0 ? Tr(STR_THEME_RESULTS) : NULL;
+                    rowCount = r + 1;
+                    found++;
+                }
+            }
+            else
+            {
+                // Featured, in the maintainer's order.
+                for (int rank = 0; featuredCount < STORE_FEATURED_MAX && rank < THEME_STORE_MAX; ++rank)
+                {
+                    bool any = false;
+                    for (int i = 0; i < storeCount; ++i)
+                        if (store[i].featuredRank == rank)
+                        {
+                            featuredTheme[featuredCount++] = (short)i;
+                            any = true;
+                        }
+                    if (!any && rank > storeCount)
+                        break;
+                }
+                // Popular, Newest, Recently updated: the top few of each.
+                static const int kSorts[3] = { THEME_SORT_POPULAR, THEME_SORT_NEW, THEME_SORT_UPDATED };
+                for (int s = 0; s < 3; ++s)
+                {
+                    const int all = OrderStoreThemes(store, storeCount, kSorts[s], "", order);
+                    int k = 0;
+                    for (int i = 0; i < all && k < popularMax; ++i)
+                    {
+                        // Recently updated: only those updated since they were added.
+                        if (kSorts[s] == THEME_SORT_UPDATED && strcmp(store[order[i]].updated, store[order[i]].added) == 0)
+                            continue;
+                        rowTheme[rowCount][k++] = (short)order[i];
+                    }
+                    if (k == 0)
+                        continue;
+                    rowCounts[rowCount] = k;
+                    rowNames[rowCount] = ThemeSortName(kSorts[s]);
+                    rowCount++;
+                }
+                // A row a category, in the index's order, the most downloaded first.
+                const int all = OrderStoreThemes(store, storeCount, THEME_SORT_POPULAR, "", order);
+                for (int c = 0; c < catCount && rowCount < THEME_STORE_ROWS_MAX; ++c)
+                {
+                    int k = 0;
+                    for (int i = 0; i < all; ++i)
+                        if (strcmp(store[order[i]].category, cats[c].id) == 0)
+                            rowTheme[rowCount][k++] = (short)order[i];
+                    if (k == 0)
+                        continue;
+                    rowCounts[rowCount] = k;
+                    rowNames[rowCount] = ThemeCategoryLabel(cats[c].id, cats, catCount);
+                    rowCount++;
+                }
+            }
+
+            // Focus: back on the theme it was on, in the same row if it's there.
+            if (focusId[0] != '\0')
+            {
+                bool placed = false;
+                for (int pass = 0; pass < 2 && !placed; ++pass)
+                    for (int r = 0; r < rowCount && !placed; ++r)
+                    {
+                        if (pass == 0 && r != focusRowWas)
+                            continue;
+                        for (int k = 0; k < rowCounts[r]; ++k)
+                            if (strcmp(store[rowTheme[r][k]].id, focusId) == 0)
+                            {
+                                view.focusRow = r;
+                                view.focusPlace = k;
+                                placed = true;
+                                break;
+                            }
+                    }
+            }
+            if (grid && view.focusRow < 0)
+                view.focusRow = 0;
+            rebuild = false;
+        }
+
+        // The tiles' lines, and pictures for those near the focus.
+        for (int i = 0; i < featuredCount; ++i)
+        {
+            const StoreTheme &t = store[featuredTheme[i]];
+            if (previews[featuredTheme[i]][0] == '\0' &&
+                !ThemeStorePreview(t, previews[featuredTheme[i]], sizeof(previews[0])))
+                previews[featuredTheme[i]][0] = '\0';
+            featured[i].name = t.name;
+            featured[i].author = byLines[featuredTheme[i]];
+            featured[i].preview = previews[featuredTheme[i]];
+            featured[i].badge = StoreThemeBadge(t, themes, count);
+        }
+        for (int r = 0; r < rowCount; ++r)
+        {
+            const bool close = r >= view.focusRow - 1 && r <= view.focusRow + 3;
+            for (int k = 0; k < rowCounts[r]; ++k)
+            {
+                const int i = rowTheme[r][k];
+                if (close && previews[i][0] == '\0' && !ThemeStorePreview(store[i], previews[i], sizeof(previews[0])))
+                    previews[i][0] = '\0';
+                rowTiles[r][k].name = store[i].name;
+                rowTiles[r][k].author = byLines[i];
+                rowTiles[r][k].preview = previews[i];
+                rowTiles[r][k].badge = StoreThemeBadge(store[i], themes, count);
+            }
+        }
+
+        const UiInput input = PollUiInput();
+        const int across = ThemeStoreAcross();
+        int &row = view.focusRow;
+        int &place = view.focusPlace;
+        if (input.pressed & XINPUT_GAMEPAD_B)
+        {
+            PlayUiSound(UI_SOUND_BACK);
+            if (!grid)
+                break;
+            // A search or filters first: back to the whole store.
+            query[0] = '\0';
+            filterHas = 0;
+            filterWorks = false;
+            author[0] = '\0';
+            row = -1;
+            place = 0;
+            rebuild = true;
+            continue;
+        }
+        if ((input.pressed & XINPUT_GAMEPAD_A) && state == THEME_STORE_FAILED && storeCount == 0)
+        {
+            StartThemeStore();
+            continue;
+        }
+        if (input.pressed & XINPUT_GAMEPAD_A)
+        {
+            int at = -1;
+            if (row < 0 && place < featuredCount)
+                at = featuredTheme[place];
+            else if (row >= 0 && row < rowCount && place < rowCounts[row])
+                at = rowTheme[row][place];
+            if (at >= 0)
+            {
+                const StoreTheme chosen = store[at];
+                int byAuthor = 0;
+                for (int i = 0; i < storeCount; ++i)
+                    byAuthor += strcmp(store[i].author, chosen.author) == 0 ? 1 : 0;
+                if (ShowStoreThemePage(chosen, themes, &count, cats, catCount, byAuthor > 1 && author[0] == '\0'))
+                {
+                    _snprintf(author, sizeof(author), "%s", chosen.author);
+                    author[sizeof(author) - 1] = '\0';
+                    query[0] = '\0'; // everything they made, whatever was searched
+                    filterHas = 0;
+                    filterWorks = false;
+                    row = 0;
+                    place = 0;
+                    rebuild = true;
+                }
+                continue;
+            }
+        }
+        if ((input.pressed & XINPUT_GAMEPAD_Y) && storeCount > 0)
+        {
+            // Search: name, author, description and tags.
+            WCHAR now[64];
+            Utf8ToWideText(query, now, 64);
+            std::string typed;
+            const DWORD r = OpenKeyboardToString(XUSER_INDEX_ANY, &typed, TrW(STR_THEME_SEARCH),
+                                                 TrW(STR_THEME_SEARCH_HELP), now);
+            ResyncUiInput();
+            if (r == ERROR_SUCCESS)
+            {
+                TrimInPlace(typed);
+                _snprintf(query, sizeof(query), "%s", Latin1ToUtf8(typed).c_str());
+                query[sizeof(query) - 1] = '\0';
+                row = 0;
+                place = 0;
+                rebuild = true;
+            }
+            continue;
+        }
+        if ((input.pressed & XINPUT_GAMEPAD_X) && storeCount > 0)
+        {
+            // Filters: each a switch, A on one flips it; B when done.
+            int focus = 0;
+            for (;;)
+            {
+                const char *labels[THEME_PART_COUNT + 2];
+                const char *notes[THEME_PART_COUNT + 2];
+                for (int p = 0; p < THEME_PART_COUNT; ++p)
+                {
+                    labels[p] = Tr(kThemePartNames[p]);
+                    notes[p] = (filterHas & (1u << p)) ? Tr(STR_THEME_FILTER_ON) : NULL;
+                }
+                labels[THEME_PART_COUNT] = Tr(STR_THEME_WORKS_HERE);
+                notes[THEME_PART_COUNT] = filterWorks ? Tr(STR_THEME_FILTER_ON) : NULL;
+                labels[THEME_PART_COUNT + 1] = Tr(STR_THEME_CLEAR_FILTERS);
+                notes[THEME_PART_COUNT + 1] = NULL;
+                const int picked = ShowAlertListUI(Tr(STR_FILTER), Tr(STR_THEME_FILTER_HELP), labels, notes,
+                                                   THEME_PART_COUNT + 2, focus);
+                if (picked < 0)
+                    break;
+                focus = picked;
+                if (picked < THEME_PART_COUNT)
+                    filterHas ^= 1u << picked;
+                else if (picked == THEME_PART_COUNT)
+                    filterWorks = !filterWorks;
+                else
+                {
+                    filterHas = 0;
+                    filterWorks = false;
+                }
+            }
+            row = 0;
+            place = 0;
+            rebuild = true;
+            ResyncUiInput();
+            continue;
+        }
+        if (input.nav != 0)
+        {
+            const int wasRow = row, wasPlace = place;
+            if (row < 0)
+            {
+                // The featured tiles; under them, the first row.
+                const int next = NextFeaturedTile(featuredCount, place, input.nav);
+                if (next >= 0)
+                    place = next;
+                else if (input.nav == XINPUT_GAMEPAD_DPAD_DOWN && rowCount > 0)
+                {
+                    static const int kColumnUnder[STORE_FEATURED_MAX] = { 0, 2, 3, 2, 3 };
+                    row = 0;
+                    place = min(kColumnUnder[place], rowCounts[0] - 1);
+                }
+            }
+            else if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && place > 0 && (!grid || place % across != 0))
+                place--;
+            else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT && place + 1 < rowCounts[row])
+                place++;
+            else if (input.nav == XINPUT_GAMEPAD_DPAD_UP || input.nav == XINPUT_GAMEPAD_DPAD_DOWN)
+            {
+                const int step = input.nav == XINPUT_GAMEPAD_DPAD_UP ? -1 : 1;
+                const int column = place - view.rows[row].scroll;
+                if (row + step < 0)
+                {
+                    if (featuredCount > 0)
+                    {
+                        // To the featured tile over that column.
+                        static const int kTileOver[4] = { 0, 0, 1, 2 };
+                        row = -1;
+                        place = min(kTileOver[column < 4 ? column : 3], featuredCount - 1);
+                    }
+                }
+                else if (row + step < rowCount)
+                {
+                    row += step;
+                    place = min(view.rows[row].scroll + column, rowCounts[row] - 1);
+                }
+            }
+            if (row != wasRow || place != wasPlace)
+                PlayUiSound(UI_SOUND_MOVE);
+        }
+        else if (input.pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER))
+        {
+            if (row >= 0 && row < rowCount)
+            {
+                place += (input.pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER) ? across : -across;
+                if (place > rowCounts[row] - 1) place = rowCounts[row] - 1;
+                if (place < 0) place = 0;
+            }
+        }
+
+        // The subtitle: who makes these, or what's searched and filtered.
+        char subtitle[200] = "";
+        if (!grid)
+            _snprintf(subtitle, sizeof(subtitle), "%s", Tr(STR_THEME_STORE_SUBTITLE));
+        else
+        {
+            if (author[0] != '\0')
+                TrFormat(subtitle, sizeof(subtitle), STR_HOMEBREW_BY, author);
+            if (query[0] != '\0')
+                _snprintf(subtitle + strlen(subtitle), sizeof(subtitle) - strlen(subtitle), "%s\xE2\x80\x9C%s\xE2\x80\x9D",
+                          subtitle[0] != '\0' ? "  \xC2\xB7  " : "", query);
+            for (int p = 0; p < THEME_PART_COUNT; ++p)
+                if (filterHas & (1u << p))
+                    _snprintf(subtitle + strlen(subtitle), sizeof(subtitle) - strlen(subtitle), "%s%s",
+                              subtitle[0] != '\0' ? "  \xC2\xB7  " : "", Tr(kThemePartNames[p]));
+            if (filterWorks)
+                _snprintf(subtitle + strlen(subtitle), sizeof(subtitle) - strlen(subtitle), "%s%s",
+                          subtitle[0] != '\0' ? "  \xC2\xB7  " : "", Tr(STR_THEME_WORKS_HERE));
+        }
+        subtitle[sizeof(subtitle) - 1] = '\0';
+
+        UiHint hints[5];
+        int hintCount = 0;
+        if (state == THEME_STORE_FAILED && storeCount == 0)
+            hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_TRY_AGAIN), NULL);
+        else if (featuredCount > 0 || rowCount > 0)
+            hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_VIEW), NULL);
+        if (storeCount > 0)
+        {
+            hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_SEARCH), NULL);
+            hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_FILTER), NULL);
+        }
+        hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(grid ? STR_CLEAR : STR_BUTTON_BACK), NULL);
+
+        view.title = Tr(STR_THEME_STORE_TITLE);
+        view.subtitle = subtitle;
+        view.featuredLabel = Tr(STR_STORE_FEATURED);
+        view.featured = featured;
+        view.featuredCount = grid ? 0 : featuredCount;
+        for (int r = 0; r < rowCount; ++r)
+        {
+            view.rows[r].name = rowNames[r];
+            view.rows[r].tiles = rowTiles[r];
+            view.rows[r].count = rowCounts[r];
+        }
+        view.rowCount = rowCount;
+        view.grid = grid;
+        view.focused = true;
+        view.message = storeCount == 0 ? (state == THEME_STORE_LOADING  ? Tr(STR_THEME_STORE_LOADING)
+                                          : state == THEME_STORE_FAILED ? Tr(STR_THEME_STORE_FAILED)
+                                                                        : Tr(STR_THEME_STORE_EMPTY))
+                     : (grid && rowCount == 0 ? Tr(STR_THEME_NO_RESULTS) : NULL);
+        RenderThemeStoreFrame(view, hints, hintCount);
+        PaceFrame();
+    }
+    ResyncUiInput();
+}
+
 // The Themes page: Installed - every theme in Themes, to use or delete - and
 // Store - the Theme Store's, to download, update or use. LB and RB switch.
 static void PickTheme()
@@ -13950,7 +14570,7 @@ static void PickTheme()
     static ThemeEntry themes[MAX_THEMES];
     static StoreTheme store[THEME_STORE_MAX];
     static int storeOrder[THEME_STORE_MAX];
-    static int tab = TAB_INSTALLED;         // kept between visits
+    static int tab = TAB_INSTALLED;         // Community opens the Theme Store, so this stays Installed
     static int sort = THEME_SORT_POPULAR;
     static char tag[28] = "";               // the filter: "" for every theme
     const char *names[THEME_STORE_MAX > MAX_THEMES ? THEME_STORE_MAX : MAX_THEMES];
@@ -14056,6 +14676,15 @@ static void PickTheme()
         if (input.pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER))
         {
             const int next = (input.pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER) ? TAB_STORE : TAB_INSTALLED;
+            if (next == TAB_STORE)
+            {
+                // Community: the Theme Store itself, then back here.
+                PlayUiSound(UI_SOUND_PAGE);
+                RunThemeStore();
+                tab = TAB_INSTALLED;
+                relist = true;
+                continue;
+            }
             if (next != tab)
             {
                 PlayUiSound(UI_SOUND_PAGE);
@@ -14095,31 +14724,7 @@ static void PickTheme()
         else if ((input.pressed & XINPUT_GAMEPAD_A) && st != NULL)
         {
             const StoreTheme chosen = *st; // the list may change under the dialogs
-            if (needsApp)
-            {
-                char message[200];
-                TrFormat(message, sizeof(message), STR_THEME_NEEDS_APP, chosen.minApp);
-                ShowMessageUI(chosen.name, message, NULL);
-            }
-            else if (installedAt >= 0 && !storeUpdate)
-                AskAndUseTheme(themes[installedAt], Tr(STR_THEME_USE_HELP));
-            else
-            {
-                const bool updating = installedAt >= 0;
-                const ThemeEntry was = updating ? themes[installedAt] : ThemeEntry();
-                char folder[64];
-                if (InstallStoreTheme(chosen, updating ? &was : NULL, folder, sizeof(folder)))
-                {
-                    count = ListThemes(themes, MAX_THEMES);
-                    ThemeEntry now;
-                    if (FindThemeByFolder(themes, count, folder, &now))
-                    {
-                        ShowShellToast(Tr(updating ? STR_THEME_UPDATED : STR_THEME_DOWNLOADED), now.name,
-                                       UI_TOAST_SUCCESS);
-                        AskAndUseTheme(now, Tr(STR_THEME_USE_NOW));
-                    }
-                }
-            }
+            GetStoreTheme(chosen, themes, &count);
             relist = true;
             ResyncUiInput();
             continue;
@@ -14331,12 +14936,12 @@ static void PickTheme()
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_FILTER), NULL);
             }
         }
-        hintCount = AddHint(hints, hintCount, UI_BUTTON_LBRB, TrW(onStore ? STR_INSTALLED : STR_NAV_STORE), NULL);
+        hintCount = AddHint(hints, hintCount, UI_BUTTON_LBRB, TrW(onStore ? STR_INSTALLED : STR_THEME_COMMUNITY), NULL);
         hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_BUTTON_BACK), NULL);
 
         static const char *tabNames[TAB_COUNT];
         tabNames[TAB_INSTALLED] = Tr(STR_INSTALLED);
-        tabNames[TAB_STORE] = Tr(STR_NAV_STORE);
+        tabNames[TAB_STORE] = Tr(STR_THEME_COMMUNITY);
 
         ThemePageView view;
         memset(&view, 0, sizeof(view));
@@ -19112,6 +19717,7 @@ static bool RefreshFeatured()
 static const StoreButtonView kStoreButtons[STORE_BUTTON_COUNT] = {
     { "Homebrew", !HOMEBREW_STORE_OPEN },
     { "Ports", false },
+    { "Themes", false },
     { "XBLA", false },
     { "XBLIG", false },
     { "Original Xbox", false },
@@ -19120,19 +19726,22 @@ static const StoreButtonView kStoreButtons[STORE_BUTTON_COUNT] = {
 // What each will be, for the toast when one's pressed before then.
 #define STORE_BUTTON_HOMEBREW 0
 #define STORE_BUTTON_PORTS 1
-#define STORE_BUTTON_XBLA  2
-#define STORE_BUTTON_XBLIG 3
-#define STORE_BUTTON_XBOX  4
+#define STORE_BUTTON_THEMES 2
+#define STORE_BUTTON_XBLA  3
+#define STORE_BUTTON_XBLIG 4
+#define STORE_BUTTON_XBOX  5
 static const StringId kStoreButtonsSoon[STORE_BUTTON_COUNT] = {
     STR_STORE_SOON_HOMEBREW,
     STR_STORE_BUTTON_PORTS, // never shown: it's open
+    STR_STORE_BUTTON_THEMES, // nor this
     STR_STORE_SOON_XBLA,
     STR_STORE_SOON_XBLIG,
     STR_STORE_SOON_XBOX,
 };
 // The buttons' labels, looked up as they're shown.
 static const StringId kStoreButtonNames[STORE_BUTTON_COUNT] = {
-    STR_STORE_BUTTON_HOMEBREW, STR_STORE_BUTTON_PORTS, STR_STORE_BUTTON_XBLA, STR_STORE_BUTTON_XBLIG, STR_SECTION_XBOX,
+    STR_STORE_BUTTON_HOMEBREW, STR_STORE_BUTTON_PORTS, STR_STORE_BUTTON_THEMES, STR_STORE_BUTTON_XBLA,
+    STR_STORE_BUTTON_XBLIG, STR_SECTION_XBOX,
 };
 
 static const char kStoreLetters[] = "*#ABCDEFGHIJKLMNOPQRSTUVWXYZ"; // STORE_LETTER_ALL first
@@ -23785,6 +24394,11 @@ static bool ActOnStoreFocus(Shell &shell)
             OpenHomebrew(shell, false);
         else if (i - STORE_FOCUS_BUTTONS == STORE_BUTTON_PORTS)
             OpenHomebrew(shell, true);
+        else if (i - STORE_FOCUS_BUTTONS == STORE_BUTTON_THEMES)
+        {
+            RunThemeStore();
+            ResyncUiInput();
+        }
         else
             ShowShellToast(Tr(STR_COMING_SOON), Tr(kStoreButtonsSoon[i - STORE_FOCUS_BUTTONS]), UI_TOAST_INFO);
     }

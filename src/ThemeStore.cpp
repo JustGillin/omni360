@@ -26,6 +26,7 @@ DESCRIPTION : The Theme Store's list, previews and downloads, from the
 #define THEMES_INDEX    THEMES_RAW "themes.json"
 #define STORE_DIR       "game:\\Store"
 #define INDEX_CACHE     STORE_DIR "\\themes.json"
+#define INDEX_TEST      STORE_DIR "\\themes-test.json" // read in place of GitHub's, to try a change first
 #define PREVIEW_DIR     STORE_DIR "\\ThemePreviews"
 #define DOWNLOAD_TEMP   STORE_DIR "\\theme-download.zip"
 #define INDEX_MAX       (1024 * 1024)
@@ -38,6 +39,8 @@ static StoreTheme g_list[THEME_STORE_MAX];
 static int g_count = 0;
 static ThemeStoreState g_state = THEME_STORE_LOADING;
 static unsigned long g_changes = 0;
+static ThemeCategory g_categories[THEME_CATEGORY_MAX];
+static int g_categoryCount = 0;
 static bool g_fetching = false, g_fetched = false;
 
 static void QuietPrint(const char *format, ...)
@@ -88,6 +91,28 @@ static bool ParseIndex(const char *text, StoreTheme *list, int *count)
         return false;
     }
     const cJSON *featured = cJSON_GetObjectItemCaseSensitive(root, "featured");
+
+    // The categories: kept apart from the list, under the lock.
+    ThemeCategory categories[THEME_CATEGORY_MAX];
+    int categoryCount = 0;
+    const cJSON *c = NULL;
+    cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(root, "categories"))
+    {
+        if (categoryCount >= THEME_CATEGORY_MAX)
+            break;
+        ThemeCategory &k = categories[categoryCount];
+        memset(&k, 0, sizeof(k));
+        CopyField(k.id, sizeof(k.id), c, "id");
+        CopyField(k.name, sizeof(k.name), c, "name");
+        if (k.id[0] != '\0' && k.name[0] != '\0')
+            categoryCount++;
+    }
+    EnsureLock();
+    EnterCriticalSection(&g_lock);
+    memcpy(g_categories, categories, sizeof(categories[0]) * categoryCount);
+    g_categoryCount = categoryCount;
+    LeaveCriticalSection(&g_lock);
+
     const cJSON *t = NULL;
     cJSON_ArrayForEach(t, themes)
     {
@@ -106,6 +131,16 @@ static bool ParseIndex(const char *text, StoreTheme *list, int *count)
         CopyField(s.sha256, sizeof(s.sha256), t, "sha256");
         CopyField(s.added, sizeof(s.added), t, "added");
         CopyField(s.updated, sizeof(s.updated), t, "updated");
+        CopyField(s.category, sizeof(s.category), t, "category");
+        static const char *const kParts[THEME_PART_COUNT] = { "sounds", "font", "icons", "buttons", "wallpaper",
+                                                              "pictures" };
+        const cJSON *part = NULL;
+        cJSON_ArrayForEach(part, cJSON_GetObjectItemCaseSensitive(t, "has"))
+        {
+            for (int p = 0; p < THEME_PART_COUNT; ++p)
+                if (cJSON_IsString(part) && part->valuestring != NULL && strcmp(part->valuestring, kParts[p]) == 0)
+                    s.has |= 1u << p;
+        }
         const cJSON *size = cJSON_GetObjectItemCaseSensitive(t, "size");
         const cJSON *downloads = cJSON_GetObjectItemCaseSensitive(t, "downloads");
         s.size = cJSON_IsNumber(size) && size->valuedouble > 0 ? (unsigned long)size->valuedouble : 0;
@@ -121,10 +156,16 @@ static bool ParseIndex(const char *text, StoreTheme *list, int *count)
             }
         }
         const cJSON *f = NULL;
+        int rank = 0;
+        s.featuredRank = -1;
         cJSON_ArrayForEach(f, featured)
         {
             if (cJSON_IsString(f) && f->valuestring != NULL && strcmp(f->valuestring, s.id) == 0)
+            {
                 s.featured = true;
+                s.featuredRank = rank;
+            }
+            rank++;
         }
         // Only what can be downloaded and checked, from GitHub, over HTTPS.
         if (s.id[0] == '\0' || s.name[0] == '\0' || strlen(s.sha256) != 64 || s.size == 0 ||
@@ -155,6 +196,18 @@ static DWORD WINAPI FetchEntry(LPVOID)
     static StoreTheme fresh[THEME_STORE_MAX];
     int count = 0;
     bool ok = false;
+    // A test copy on the drive, when there is one: read as it is, and not kept.
+    FILE *test = reply != NULL ? fopen(INDEX_TEST, "rb") : NULL;
+    if (test != NULL)
+    {
+        const size_t len = fread(reply, 1, INDEX_MAX, test);
+        fclose(test);
+        reply[len] = '\0';
+        ok = len > 0 && ParseIndex(reply, fresh, &count);
+        dprintf("[theme store] %s: %d theme(s)%s\n", INDEX_TEST, count, ok ? "" : " - not read");
+        free(reply);
+        reply = NULL;
+    }
     HttpsSession *session = reply != NULL ? HttpsSessionOpen(QuietPrint) : NULL;
     if (session != NULL)
     {
@@ -240,6 +293,17 @@ void StartThemeStore()
 #endif
     ResumeThread(thread);
     CloseHandle(thread);
+}
+
+int GetThemeCategories(ThemeCategory *out, int max)
+{
+    EnsureLock();
+    EnterCriticalSection(&g_lock);
+    const int n = g_categoryCount < max ? g_categoryCount : max;
+    if (out != NULL && n > 0)
+        memcpy(out, g_categories, sizeof(ThemeCategory) * n);
+    LeaveCriticalSection(&g_lock);
+    return n;
 }
 
 ThemeStoreState GetThemeStore(StoreTheme *out, int max, int *count, unsigned long *changeCount)
