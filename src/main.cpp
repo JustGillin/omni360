@@ -26124,13 +26124,22 @@ static int CarouselOrder(const Library &lib, int *out, int most)
             cached[cachedCount++] = g;
         }
         const int games = cachedCount;
+        // Favourites and a collection take apps from every page, by their marks.
+        const bool byMarks = g_shelvesRead && (show == CAROUSEL_SHOW_FAVOURITES || ShowIsCollection(show));
         for (int sh = 0; sh < SHELF_COUNT; ++sh)
         {
-            if (!ShowTakesShelf(show, sh))
+            if (!byMarks && !ShowTakesShelf(show, sh))
                 continue;
             for (int i = 0; i < g_shelves[sh].count && cachedCount < HOME_TILES_MAX; ++i)
             {
                 const InstalledGame &app = g_shelves[sh].items[i];
+                if (IsHidden(app.titleId, app.displayName))
+                    continue; // off Home; its page keeps it
+                if (show == CAROUSEL_SHOW_FAVOURITES && !IsFavourite(app.titleId, app.displayName))
+                    continue;
+                if (ShowIsCollection(show) &&
+                    !InCollection((unsigned long)(show - CAROUSEL_SHOW_COLLECTION), app.titleId, app.displayName))
+                    continue;
                 unsigned long long t = 0;
                 if (g_carouselOrder == 1)
                 {
@@ -29509,40 +29518,92 @@ static void ShelfItemOptions(Shelf &shelf)
     _snprintf(shown, sizeof(shown), "%s", ShownName(item));
     shown[sizeof(shown) - 1] = '\0';
     const bool renamed = RenamedTo(titleId, name) != NULL;
+    const bool favourite = IsFavourite(titleId, name);
+    const bool hidden = IsHidden(titleId, name);
 
-    // Rename, Use the original name when it's renamed, then Change cover,
-    // background and logo - a game's, kept by its cover's key (#77).
-    const char *labels[6] = { Tr(STR_RENAME), Tr(STR_USE_THE_ORIGINAL_NAME), Tr(STR_CHANGE_COVER),
-                              Tr(STR_CHANGE_BACKGROUND), Tr(STR_CHANGE_LOGO), Tr(STR_GAME_DETAILS) };
-    int icons[6] = { UI_ICON_PENCIL, UI_ICON_UNDO, UI_ICON_COVER, UI_ICON_BACKGROUND, UI_ICON_LOGO, UI_ICON_FILE };
-    const int coverRow = renamed ? 2 : 1;
-    if (!renamed)
+    // As a game's Options have them, less what only a game has: favourite,
+    // a collection, its name, its art (by its cover's key, #77), its details,
+    // and hiding it - from Home's carousels; its own page keeps it, to start
+    // or show again.
+    enum
     {
-        for (int i = 1; i < 5; ++i)
-        {
-            labels[i] = labels[i + 1];
-            icons[i] = icons[i + 1];
-        }
-    }
+        APP_FAVOURITE,
+        APP_COLLECTIONS,
+        APP_RENAME,
+        APP_ORIGINAL_NAME,
+        APP_CHANGE_COVER,
+        APP_CHANGE_BACKGROUND,
+        APP_CHANGE_LOGO,
+        APP_HIDE,
+        APP_DETAILS,
+        APP_OPTION_COUNT
+    };
+    const char *labels[APP_OPTION_COUNT];
+    int icons[APP_OPTION_COUNT], options[APP_OPTION_COUNT];
+    int count = 0;
+#define ADD_APP_OPTION(option, label, icon)                                                                            \
+    do                                                                                                                 \
+    {                                                                                                                  \
+        labels[count] = (label);                                                                                       \
+        icons[count] = (icon);                                                                                         \
+        options[count++] = (option);                                                                                   \
+    } while (0)
+    ADD_APP_OPTION(APP_FAVOURITE, Tr(favourite ? STR_REMOVE_FROM_FAVOURITES : STR_ADD_TO_FAVOURITES), UI_ICON_STAR);
+    ADD_APP_OPTION(APP_COLLECTIONS, Tr(STR_ADD_TO_COLLECTION), UI_ICON_FOLDER);
+    ADD_APP_OPTION(APP_RENAME, Tr(STR_RENAME), UI_ICON_PENCIL);
+    if (renamed)
+        ADD_APP_OPTION(APP_ORIGINAL_NAME, Tr(STR_USE_THE_ORIGINAL_NAME), UI_ICON_UNDO);
+    ADD_APP_OPTION(APP_CHANGE_COVER, Tr(STR_CHANGE_COVER), UI_ICON_COVER);
+    ADD_APP_OPTION(APP_CHANGE_BACKGROUND, Tr(STR_CHANGE_BACKGROUND), UI_ICON_BACKGROUND);
+    ADD_APP_OPTION(APP_CHANGE_LOGO, Tr(STR_CHANGE_LOGO), UI_ICON_LOGO);
+    ADD_APP_OPTION(APP_HIDE, Tr(hidden ? STR_APP_UNHIDE : STR_APP_HIDE), hidden ? UI_ICON_SHOW : UI_ICON_HIDE);
+    ADD_APP_OPTION(APP_DETAILS, Tr(STR_GAME_DETAILS), UI_ICON_FILE);
+#undef ADD_APP_OPTION
     const unsigned long key = shelf.coverKeys[shelf.selected];
     char message[320] = "";
     if (renamed)
         TrFormat(message, sizeof(message), STR_ORIGINALLY, name);
     message[sizeof(message) - 1] = '\0';
     HoldDialogBackdrop();
-    const int picked = ShowAlertListUI(shown, message, labels, NULL, coverRow + 4, 0, icons);
-    if (picked == coverRow)
+    const int picked = ShowAlertListUI(shown, message, labels, NULL, count, 0, icons);
+    const int option = picked >= 0 && picked < count ? options[picked] : -1;
+    if (option == APP_CHANGE_COVER)
         ChangeGameCover(key, shown); // its cover is asked for by this key
-    else if (picked == coverRow + 1 || picked == coverRow + 2)
-        ChangeGameArt(key, shown, picked == coverRow + 2);
-    else if (picked == coverRow + 3)
+    else if (option == APP_CHANGE_BACKGROUND || option == APP_CHANGE_LOGO)
+        ChangeGameArt(key, shown, option == APP_CHANGE_LOGO);
+    else if (option == APP_DETAILS)
         ShowGameDetails(item, shown); // Open in file manager: the caller opens it
+    else if (option == APP_COLLECTIONS)
+    {
+        ChooseCollections(titleId, name, shown);
+        g_marksVersion++;
+    }
     ReleaseDialogBackdrop();
-    if (picked < 0 || picked >= coverRow)
+    if (option == APP_FAVOURITE || option == APP_HIDE)
+    {
+        const bool saved = option == APP_FAVOURITE ? SetFavourite(titleId, name, !favourite)
+                                                   : SetHidden(titleId, name, !hidden);
+        g_marksVersion++;
+        if (!saved)
+            ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
+        else if (option == APP_FAVOURITE)
+            ShowShellToast(Tr(favourite ? STR_REMOVED_FROM_FAVOURITES : STR_ADDED_TO_FAVOURITES), shown,
+                           UI_TOAST_SUCCESS);
+        else if (hidden)
+            ShowShellToast(Tr(STR_APP_UNHIDDEN), shown, UI_TOAST_SUCCESS);
+        else
+        {
+            char where[400];
+            TrFormat(where, sizeof(where), STR_APP_HIDDEN_WHERE, shown);
+            ShowShellToast(Tr(STR_GAME_HIDDEN), where, UI_TOAST_SUCCESS);
+        }
+        return;
+    }
+    if (option != APP_RENAME && option != APP_ORIGINAL_NAME)
         return;
 
     bool saved = true;
-    if (picked == 0)
+    if (option == APP_RENAME)
     {
         WCHAR current[128];
         Utf8ToWideText(shown, current, 128);
