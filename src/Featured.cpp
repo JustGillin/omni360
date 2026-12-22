@@ -225,12 +225,15 @@ static unsigned long long ReadNumber(const cJSON *item, const char *key, bool he
 
 // A port's game, from its "game" object. False if it can't be fetched as
 // given: only a zip, only from Internet Archive - the keys go nowhere else.
+// No "game" is a port that brings its own (Tomb Raider on OpenLara).
 static bool ReadPortGame(const cJSON *item, FeaturedHomebrew &hb)
 {
+    CopyString(item, "unpack", hb.unpack, sizeof(hb.unpack));
     const cJSON *game = cJSON_GetObjectItemCaseSensitive(item, "game");
+    if (game == NULL)
+        return hb.unpack[0] == '\0' || FolderIsPlain(hb.unpack);
     if (!cJSON_IsObject(game))
         return false;
-    CopyString(item, "unpack", hb.unpack, sizeof(hb.unpack));
     CopyString(game, "name", hb.gameName, sizeof(hb.gameName));
     CopyString(game, "url", hb.gameUrl, sizeof(hb.gameUrl));
     CopyString(game, "take", hb.gameTypes, sizeof(hb.gameTypes));
@@ -281,7 +284,26 @@ static void ReadHomebrew(const cJSON *root)
                       : _stricmp(kind, "emulator") == 0 ? HOMEBREW_KIND_EMULATOR
                       : _stricmp(kind, "homebrew") == 0 ? HOMEBREW_KIND_HOMEBREW
                                                         : HOMEBREW_KIND_APP;
-            if (hb.name[0] == '\0' || hb.asset[0] == '\0' || !RepoIsPlain(hb.repo) || !FolderIsPlain(hb.folder))
+            // A port kept on Internet Archive rather than GitHub: its own
+            // file there, a .zip or .7z, with the version and date the file
+            // gives - so there's no release to ask about.
+            CopyString(item, "url", hb.url, sizeof(hb.url));
+            const size_t urlLen = strlen(hb.url);
+            const bool hosted = ports && urlLen > 33 && strncmp(hb.url, "https://archive.org/download/", 29) == 0 &&
+                                (_stricmp(hb.url + urlLen - 4, ".zip") == 0 || _stricmp(hb.url + urlLen - 3, ".7z") == 0);
+            if (hosted)
+            {
+                CopyString(item, "version", hb.version, sizeof(hb.version));
+                CopyString(item, "date", hb.published, sizeof(hb.published));
+                hb.size = ReadNumber(item, "size", false);
+                hb.release = FEATURED_RELEASE_FOUND;
+            }
+            else
+            {
+                hb.url[0] = '\0';
+            }
+            if (hb.name[0] == '\0' || !FolderIsPlain(hb.folder) ||
+                (!hosted && (hb.asset[0] == '\0' || !RepoIsPlain(hb.repo))))
             {
                 dprintf("[featured] homebrew \"%s\" left out: it needs a name, repo, asset and plain folder\n", hb.name);
                 continue;
@@ -299,7 +321,8 @@ static void ReadHomebrew(const cJSON *root)
     EnterCriticalSection(&g_lock);
     for (int i = 0; i < count; ++i)
     {
-        for (int j = 0; j < g_homebrewCount; ++j)
+        // One on Internet Archive has its release from the file itself.
+        for (int j = 0; j < g_homebrewCount && list[i].repo[0] != '\0'; ++j)
         {
             const FeaturedHomebrew &was = g_homebrew[j];
             if (_stricmp(was.repo, list[i].repo) == 0 && _stricmp(was.asset, list[i].asset) == 0)

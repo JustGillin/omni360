@@ -126,6 +126,8 @@ struct FeaturedHomebrew
     char published[12]; // "2026-12-05"
     char url[256];
     unsigned long long size;
+    // A port on Internet Archive (its "url", with no repo) has these from
+    // the file itself, and is FEATURED_RELEASE_FOUND from the start.
 };
 
 // The featured homebrew, in the file's order. How many. changeCount goes up

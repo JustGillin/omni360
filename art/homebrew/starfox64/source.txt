@@ -1,0 +1,4 @@
+LaunchBox Games Database, Star Fox 64 (Nintendo 64):
+cover (Box - Front, North America): https://images.launchbox-app.com/0af04b75-a82b-479b-b48a-47edd0a674e6.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/a4bf577e-a3b8-4e5d-82a3-67d4d4060c17.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

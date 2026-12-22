@@ -177,6 +177,13 @@ no **kind**, plus:
 
 - **folder**: the game's name, which the **Ports** page shows it as. It can
   differ from the port's own folder.
+- A port kept on Internet Archive rather than GitHub gives **url** instead of
+  **repo** and **asset**: its `.zip` or `.7z`, URL-encoded, under
+  `https://archive.org/download/`, with **version**, **date**
+  (`YYYY-MM-DD`) and **size** in bytes, as the file itself has nothing to
+  ask. Omni360 0.41.0 and older leave such an entry out.
+- **game** can be left out for a port that comes with its game's files
+  (Tomb Raider on OpenLara).
 - **unpack**: the folder inside the release's zip that is the port. Left out,
   it's **folder**. A release that is a bare `.xex` (Majora's Mask 360) is
   saved into the folder as it is.

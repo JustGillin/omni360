@@ -23295,6 +23295,8 @@ static void TakeFeaturedHomebrew()
 // then the port is only half in.
 static bool PortGameThere(const FeaturedHomebrew &port, const char *kindFolder)
 {
+    if (port.gameUrl[0] == '\0')
+        return true; // a port that brings its own
     char path[MAX_TEXT_LENGTH + 160];
     _snprintf(path, sizeof(path), "%s\\%s\\Omni360-game.zip", kindFolder, port.folder);
     path[sizeof(path) - 1] = '\0';
@@ -23526,7 +23528,7 @@ static void ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
         AppendText(facts, sizeof(facts), STORE_MIDDOT, item.size);
     if (facts[0] != '\0')
         body = std::string(facts) + "\n\n" + body;
-    if (item.port != NULL)
+    if (item.port != NULL && item.port->gameUrl[0] != '\0')
     {
         // The game it plays, which no other way of getting a port brings.
         char game[200], zipSize[32] = "";
@@ -23576,7 +23578,7 @@ static void ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
     // A port's game comes from Internet Archive, which wants the keys - asked
     // for here if there are none, as any download from it does.
     char auth[IAS3_AUTH_HEADER_MAX] = "";
-    if (item.port != NULL && !GetArchiveOrgAuthHeader(auth, sizeof(auth)))
+    if (item.port != NULL && item.port->gameUrl[0] != '\0' && !GetArchiveOrgAuthHeader(auth, sizeof(auth)))
         return;
 
     if (!set)
@@ -23645,7 +23647,20 @@ static void ShowFeaturedHomebrew(Shell &shell, int index)
     if (item.size > 0)
         FormatBytes(item.size, size, sizeof(size));
     char from[200];
-    if (item.release == FEATURED_RELEASE_FOUND && item.published[0] != '\0')
+    if (item.repo[0] == '\0')
+    {
+        // A port on Internet Archive: its item, the part of the address
+        // after download/.
+        char archived[96];
+        const char *id = item.url + 29; // "https://archive.org/download/"
+        _snprintf(archived, sizeof(archived), "%.*s", (int)strcspn(id, "/"), id);
+        archived[sizeof(archived) - 1] = '\0';
+        if (item.published[0] != '\0')
+            TrFormat(from, sizeof(from), STR_HOMEBREW_FROM_ARCHIVE_ON, archived, item.published);
+        else
+            TrFormat(from, sizeof(from), STR_HOMEBREW_FROM_ARCHIVE, archived);
+    }
+    else if (item.release == FEATURED_RELEASE_FOUND && item.published[0] != '\0')
         TrFormat(from, sizeof(from), STR_HOMEBREW_FROM_GITHUB_ON, item.repo, item.published);
     else
         TrFormat(from, sizeof(from), STR_HOMEBREW_FROM_GITHUB, item.repo);
@@ -30007,6 +30022,18 @@ static unsigned long IndieJobCoverKey(const QueueJobSnapshot &job)
     return (game != NULL && ArcadeSetOf(game) == ARCADE_XBLIG) ? IndieCoverKey(game->name) : byName;
 }
 
+// A job's cover key: a homebrew's or port's by its folder - its gameName is
+// where it went ("Hdd1:\Ports\Crash Team Racing"), for its card's second
+// line - as the Store shows it; anything else's as IndieJobCoverKey has it.
+static unsigned long QueueJobCoverKey(const QueueJobSnapshot &job)
+{
+    if (job.kind != QUEUE_JOB_HOMEBREW)
+        return IndieJobCoverKey(job);
+    const char *folder = strrchr(job.gameName, '\\');
+    folder = folder != NULL ? folder + 1 : job.gameName;
+    return folder[0] != '\0' ? HomebrewCoverKey(folder) : 0;
+}
+
 // Puts a job at the front of the row, if it isn't already in it. Already
 // there means it was noted on an earlier frame, and where it sits then is
 // where it belongs - the row is in the order jobs finished.
@@ -30026,22 +30053,13 @@ static void NoteQueueRecent(Shell &shell, const QueueJobSnapshot &job)
     QueueRecent &r = shell.queueRecents[0];
     r.id = job.id;
     r.titleId = job.titleId;
-    r.coverKey = IndieJobCoverKey(job);
+    r.coverKey = QueueJobCoverKey(job);
     // DLC and updates say so first, so a game's box art over one doesn't
     // read as the game itself having installed (and survives the tile
     // shortening the name).
     const char *who = job.gameName[0] != '\0' ? job.gameName : job.title;
     if (job.kind == QUEUE_JOB_HOMEBREW)
-    {
-        // A homebrew's or port's gameName is where it went, for its card's
-        // second line ("Hdd1:\Ports\Crash Team Racing"): the tile is its
-        // title, with the art the Store shows for its folder.
-        who = job.title;
-        const char *folder = strrchr(job.gameName, '\\');
-        folder = folder != NULL ? folder + 1 : job.gameName;
-        if (folder[0] != '\0')
-            r.coverKey = HomebrewCoverKey(folder);
-    }
+        who = job.title; // its gameName is where it went
     if (job.kind == QUEUE_JOB_DLC_PACK && ArcadeGameByRar(job.title) == NULL) // an arcade or indie game is a game
         TrFormat(r.name, sizeof(r.name), STR_QUEUE_RECENT_DLC, who);
     else if (job.kind == QUEUE_JOB_TITLE_UPDATE)
@@ -30203,7 +30221,7 @@ static void SnapshotQueue(Shell &shell, const Library &lib)
         // An arcade or indie game is a pack too - its RAR - but reads as the
         // game; a DLC pack's file name is tidied as Find more online does.
         static char tidy[MAX_QUEUE_ROWS][MAX_PATH];
-        row.coverKey = IndieJobCoverKey(job);
+        row.coverKey = QueueJobCoverKey(job);
         if (job.kind == QUEUE_JOB_DLC_PACK && ArcadeGameByRar(job.title) != NULL)
         {
             row.title = job.gameName;
