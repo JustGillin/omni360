@@ -255,6 +255,10 @@ static void LoadInstalledZips(const char *gamesPath)
                 z.folder[0] = '\0';
             }
         }
+        // Do not keep a truncated name: it would make the note point at a
+        // different archive on the next startup.
+        if (zip[0] == '\0' || strlen(zip) >= sizeof(z.zip))
+            continue;
         if (NoteStillThere(z, gamesPath))
             NoteInstalledZip(zip, titleId, mediaId, z.folder, z.content, z.root);
         else
@@ -291,9 +295,12 @@ static void RecordInstalledZip(const char *zip, unsigned long titleId, unsigned 
     z.titleId = titleId;
     z.mediaId = mediaId;
     z.content = content;
-    strncpy(z.zip, zip, sizeof(z.zip) - 1);
+    strncpy(z.zip, zip != NULL ? zip : "", sizeof(z.zip) - 1);
+    z.zip[sizeof(z.zip) - 1] = '\0';
     strncpy(z.folder, folder != NULL ? folder : "", sizeof(z.folder) - 1);
+    z.folder[sizeof(z.folder) - 1] = '\0';
     strncpy(z.root, root != NULL ? root : "", sizeof(z.root) - 1);
+    z.root[sizeof(z.root) - 1] = '\0';
 
     EnterCriticalSection(&g_lock);
     NoteInstalledZip(z.zip, titleId, mediaId, z.folder, content, z.root);

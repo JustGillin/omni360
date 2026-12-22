@@ -4541,6 +4541,8 @@ static void ScanShelf(Shelf &shelf, bool byFolder = false)
                                                  MAX_SHELF_ITEMS - shelf.count, shelf.depths[p], dprintf);
         shelf.count += shelf.found[p];
     }
+    if (shelf.count >= MAX_SHELF_ITEMS)
+        dprintf("[shelf] reached the %d-item limit; additional items were not added\n", MAX_SHELF_ITEMS);
     for (int i = 0; i < shelf.count && byFolder; ++i)
     {
         InstalledGame &item = shelf.items[i];
@@ -7411,6 +7413,8 @@ static void ReadLibrary(Library &lib, const LibraryFolders &folders)
         lib.folderFound[p] = ScanLibraryFolder(lib, folders.paths[p], folders.depths[p]);
         dprintf("Found %d installed games under %s\n", lib.folderFound[p], folders.paths[p]);
     }
+    if (lib.count >= MAX_INSTALLED_GAMES)
+        dprintf("[library] reached the %d-game limit; additional games were not added\n", MAX_INSTALLED_GAMES);
 
     // A folder game is named for its folder, which may be anything - the
     // bundled list's name, or the Store's, where they have it. Not when
