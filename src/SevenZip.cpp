@@ -170,9 +170,11 @@ static bool WriteWholeFile(const char *path, const Byte *data, size_t size)
     return ok;
 }
 
-// Whether every entry is inside one folder named folder - "RetroArch\..." for
-// "RetroArch" - so it can be left out.
-static bool AllInFolder(const CSzArEx &db, const char *folder)
+// Whether any entry is inside a top folder named folder - "RetroArch\..." for
+// "RetroArch" - so it can be left out. Anything beside it (a port's
+// LICENSES.txt and README.txt beside hexen2-xenon) is then left out, as
+// ExtractZip leaves out what's outside its stripFolder.
+static bool InFolder(const CSzArEx &db, const char *folder)
 {
     if (folder == NULL || folder[0] == '\0')
         return false;
@@ -185,13 +187,9 @@ static bool AllInFolder(const CSzArEx &db, const char *folder)
         if (SzArEx_GetFileNameUtf16(&db, i, NULL) > MAX_PATH)
             return false;
         SzArEx_GetFileNameUtf16(&db, i, name);
-        if (!EntryPath(name, path, sizeof(path)) || _strnicmp(path, folder, folderLen) != 0)
-            return false;
-        if (path[folderLen] == '\0' && SzArEx_IsDir(&db, i))
-            continue; // the folder itself
-        if (path[folderLen] != '\\')
-            return false;
-        any = true;
+        if (EntryPath(name, path, sizeof(path)) && _strnicmp(path, folder, folderLen) == 0 &&
+            path[folderLen] == '\\' && path[folderLen + 1] != '\0')
+            any = true;
     }
     return any;
 }
@@ -220,11 +218,11 @@ static bool FatxPath(const char *path)
     }
 }
 
-// Where entry i goes: destDir, then its name less the first stripLen
-// characters. False for a name that would leave destDir, or one too long;
+// Where entry i goes: destDir, then its name less strip's folder (strip is
+// NULL to keep names as they are; an entry outside it is *skip). False for a name that would leave destDir, or one too long;
 // *skip for the stripped folder itself, which has nowhere of its own to go,
 // and for a name FATX can't hold, which is left out (*unwritable).
-static bool TargetPath(const CSzArEx &db, UInt32 i, const char *destDir, size_t stripLen, char *out, size_t outSize,
+static bool TargetPath(const CSzArEx &db, UInt32 i, const char *destDir, const char *strip, char *out, size_t outSize,
                        bool *skip, bool *unwritable = NULL)
 {
     UInt16 name[MAX_PATH + 1];
@@ -240,8 +238,14 @@ static bool TargetPath(const CSzArEx &db, UInt32 i, const char *destDir, size_t 
         dprintf("[7z] refusing an entry whose name leaves the folder\n");
         return false;
     }
-    const size_t len = strlen(entry);
-    const char *relative = entry + (len >= stripLen ? stripLen : len);
+    const size_t stripLen = strip != NULL ? strlen(strip) : 0;
+    const bool inStrip = stripLen > 0 && _strnicmp(entry, strip, stripLen) == 0 && entry[stripLen] == '\\';
+    if (stripLen > 0 && !inStrip)
+    {
+        *skip = true; // the folder itself, or beside it
+        return true;
+    }
+    const char *relative = inStrip ? entry + stripLen + 1 : entry;
     if (relative[0] == '\0')
     {
         *skip = true;
@@ -339,7 +343,7 @@ static SevenZipResult CloseTarget(StreamTarget &t)
 
 // Hands decoded bytes to the folder's files in order, opening each as it's
 // reached and closing it once it's whole.
-static SevenZipResult RouteBytes(StreamTarget &t, const Byte *data, size_t size, const char *destDir, size_t stripLen,
+static SevenZipResult RouteBytes(StreamTarget &t, const Byte *data, size_t size, const char *destDir, const char *strip,
                                  SevenZipProgressFn progress, UInt64 total)
 {
     const CSzArEx &db = *t.db;
@@ -356,11 +360,12 @@ static SevenZipResult RouteBytes(StreamTarget &t, const Byte *data, size_t size,
                 return SEVEN_ZIP_CORRUPT; // more data than files
             t.index = t.next++;
             bool skip, unwritable;
-            if (!TargetPath(db, t.index, destDir, stripLen, t.path, sizeof(t.path), &skip, &unwritable) ||
-                (skip && !unwritable))
+            if (!TargetPath(db, t.index, destDir, strip, t.path, sizeof(t.path), &skip, &unwritable))
                 return SEVEN_ZIP_WRITE_FAILED;
-            t.discard = unwritable;
-            if (t.discard)
+            // Read past, unwritten: a name the drive can't hold (counted, to
+            // be told), or a file beside the folder being unpacked.
+            t.discard = skip;
+            if (unwritable)
             {
                 t.skipped++;
             }
@@ -413,7 +418,7 @@ static SevenZipResult RouteBytes(StreamTarget &t, const Byte *data, size_t size,
 }
 
 static SevenZipResult StreamFolder(const CSzArEx &db, UInt32 f, ILookInStreamPtr in, const char *destDir,
-                                   size_t stripLen, SevenZipProgressFn progress, UInt64 total, int *skipped)
+                                   const char *strip, SevenZipProgressFn progress, UInt64 total, int *skipped)
 {
     CSzFolder folder;
     const Byte *coderData;
@@ -494,7 +499,7 @@ static SevenZipResult StreamFolder(const CSzArEx &db, UInt32 f, ILookInStreamPtr
         ILookInStream_Skip(in, inDone);
         packLeft -= inDone;
         outLeft -= outDone;
-        result = RouteBytes(target, out, outDone, destDir, stripLen, progress, total);
+        result = RouteBytes(target, out, outDone, destDir, strip, progress, total);
     }
 
     if (target.open)
@@ -570,8 +575,7 @@ SevenZipResult ExtractSevenZip(const char *archivePath, const char *destDir, con
         }
     }
 
-    const bool strip = (result == SEVEN_ZIP_OK) && AllInFolder(db, stripFolder);
-    const size_t stripLen = strip ? strlen(stripFolder) + 1 : 0;
+    const char *strip = (result == SEVEN_ZIP_OK) && InFolder(db, stripFolder) ? stripFolder : NULL;
     const UInt64 total = (result == SEVEN_ZIP_OK) ? db.UnpackPositions[db.NumFiles] : 0;
 
     if (result == SEVEN_ZIP_OK && !MakeFolders(destDir))
@@ -592,13 +596,13 @@ SevenZipResult ExtractSevenZip(const char *archivePath, const char *destDir, con
             if (streamed[folder] == 1)
             {
                 streamed[folder] = 2;
-                result = StreamFolder(db, folder, &look.vt, destDir, stripLen, progress, total, &skipped);
+                result = StreamFolder(db, folder, &look.vt, destDir, strip, progress, total, &skipped);
             }
             continue;
         }
 
         bool skip, unwritable;
-        if (!TargetPath(db, i, destDir, stripLen, path, sizeof(path), &skip, &unwritable))
+        if (!TargetPath(db, i, destDir, strip, path, sizeof(path), &skip, &unwritable))
         {
             result = SEVEN_ZIP_WRITE_FAILED;
             break;

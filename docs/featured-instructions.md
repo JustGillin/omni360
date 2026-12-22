@@ -184,8 +184,9 @@ no **kind**, plus:
   ask. Omni360 0.41.0 and older leave such an entry out.
 - **game** can be left out for a port that comes with its game's files
   (Tomb Raider on OpenLara).
-- **unpack**: the folder inside the release's zip that is the port. Left out,
-  it's **folder**. A release that is a bare `.xex` (Majora's Mask 360) is
+- **unpack**: the folder inside the release's zip or `.7z` that is the port:
+  its contents go straight into **folder**, and files beside it (a
+  `README.txt` at the top) are left out. Left out, it's **folder**. A release that is a bare `.xex` (Majora's Mask 360) is
   saved into the folder as it is.
 - **game.url**: Internet Archive's zip of the game, or the game's own file
   (ending in the first type in **take**, and with a **save_as**),
