@@ -234,16 +234,22 @@ bool CheckGameMounted()
     // empty. (A drive the dashboard formatted as Xbox storage keeps its
     // files inside a container these don't reach.)
     //
+    // The two memory unit slots, for the file manager to browse a memory
+    // unit and copy saves on and off it; a slot with no unit in it reads as
+    // missing, as an empty USB port does.
+    //
     // And the disc drive, for the file manager and FTP to read a disc's
     // files - empty while there's no disc. Launching a disc mounts the same.
-    static const char *const usbDrives[][2] = {
+    static const char *const drives[][2] = {
         { "Usb0:", "\\Device\\Mass0" },
         { "Usb1:", "\\Device\\Mass1" },
         { "Usb2:", "\\Device\\Mass2" },
+        { "Mu0:", "\\Device\\Mu0" },
+        { "Mu1:", "\\Device\\Mu1" },
         { "Dvd:", "\\Device\\Cdrom0" },
     };
-    for (int i = 0; i < (int)(sizeof(usbDrives) / sizeof(usbDrives[0])); ++i)
-        mount(usbDrives[i][0], (char *)usbDrives[i][1]);
+    for (int i = 0; i < (int)(sizeof(drives) / sizeof(drives[0])); ++i)
+        mount(drives[i][0], (char *)drives[i][1]);
 
     return true;
 }
@@ -1922,7 +1928,7 @@ static const char *const kTileColorKeys[UI_TILE_COLOR_COUNT] = { "accent", "dark
 static const char *const kTileColorNames[UI_TILE_COLOR_COUNT] = { "Accent", "Dark",   "Green",  "Blue", "Teal",
                                                                    "Purple", "Red",    "Orange", "Grey" };
 static const char *const kTileIconKeys[UI_NAVICON_COUNT] = { "games", "apps", "homebrew", "emulators", "store",
-                                                           "queue", "settings", "drive", "usb", "folder", "check",
+                                                           "queue", "settings", "drive", "usb", "memory", "folder", "check",
                                                            "keyboard", "file", "disc", "copy", "move", "trash",
                                                            "star", "home", "friends", "messages", "party",
                                                            "trophy", "gamercard", "players", "ticket", "shuffle",
@@ -7587,6 +7593,7 @@ enum SettingsRow
     SETTINGS_ROW_KEYS,
     SETTINGS_ROW_REMOVE_KEYS,
     SETTINGS_ROW_UPDATES,      // the version, and what's newer
+    SETTINGS_ROW_RELEASE_NOTES, // the fetched releases and their notes
     SETTINGS_ROW_UPDATES_AT_START, // don't check, check, or install: left and right
     SETTINGS_ROW_LIBRARY_FOLDER, // one of g_folderRows: A opens its menu (depth, remove)
     SETTINGS_ROW_ADD_FOLDER,   // another library folder, typed
@@ -7992,6 +7999,16 @@ enum FolderPickResult
 // title ID, when the setting is on and a list knows the game.
 static bool FileFolderLabel(const char *name, char *out, size_t outSize);
 
+// The row icon for a drive alias in a list of drives.
+static int DriveListIcon(const char *drive)
+{
+    if (IsDiscPath(drive))
+        return UI_ICON_DISC;
+    if (IsMemoryUnitPath(drive))
+        return UI_ICON_MEMORY;
+    return _strnicmp(drive, "Usb", 3) == 0 ? UI_ICON_USB : UI_ICON_DRIVE;
+}
+
 // Up a level, remembering the name of the folder - or the drive - left, to
 // put the highlight back on.
 static void GoUpFolder(char *path, size_t pathSize, char *cameFrom, size_t cameFromSize)
@@ -8038,7 +8055,7 @@ static FolderPickResult PickFolderSteps(const char *heading, const char *start, 
             {
                 if (_stricmp(entries[i].name, cameFrom) == 0)
                     focus = count;
-                icons[count] = _strnicmp(entries[i].name, "Usb", 3) == 0 ? UI_ICON_USB : UI_ICON_DRIVE;
+                icons[count] = DriveListIcon(entries[i].name);
                 labels[count] = entries[i].name;
                 notes[count++] = DriveKind(entries[i].name);
             }
@@ -8500,6 +8517,55 @@ static void ShowUpdate()
         return;
 
     InstallUpdateAndRestart(info, false);
+}
+
+// The About page's release notes log: one row per fetched release, newest
+// first, and B returns here after reading one. The same GitHub check that
+// offers a newer version fills the list, so it also holds releases past the
+// one running.
+static void ShowReleaseLog()
+{
+    static UpdateRelease releases[UPDATE_RELEASE_HISTORY_MAX];
+    const int count = GetReleaseHistory(releases, UPDATE_RELEASE_HISTORY_MAX);
+    if (count == 0)
+    {
+        UpdateInfo info;
+        const UpdateState state = GetUpdateState(&info, NULL);
+        if (state == UPDATE_CHECKING)
+        {
+            ShowShellToast(Tr(STR_CHECKING_FOR_UPDATES), Tr(STR_RELEASE_NOTES_CHECKING), UI_TOAST_INFO);
+            return;
+        }
+        if (state == UPDATE_CURRENT || state == UPDATE_AVAILABLE)
+        {
+            ShowMessageUI(Tr(STR_RELEASE_NOTES), Tr(STR_RELEASE_NOTES_EMPTY), NULL);
+            return;
+        }
+        StartUpdateCheck();
+        ShowShellToast(Tr(STR_CHECKING_FOR_UPDATES), Tr(STR_RELEASE_NOTES_CHECKING), UI_TOAST_INFO);
+        return;
+    }
+
+    static char labelsText[UPDATE_RELEASE_HISTORY_MAX][160];
+    static const char *labels[UPDATE_RELEASE_HISTORY_MAX];
+    for (int i = 0; i < count; ++i)
+    {
+        _snprintf(labelsText[i], sizeof(labelsText[i]), "%s",
+                  releases[i].title[0] != '\0' ? releases[i].title : releases[i].version);
+        labelsText[i][sizeof(labelsText[i]) - 1] = '\0';
+        labels[i] = labelsText[i];
+    }
+
+    int focus = 0;
+    for (;;)
+    {
+        const int chosen = ShowAlertListUI(Tr(STR_RELEASE_NOTES), Tr(STR_RELEASE_NOTES_PICK), labels, NULL, count,
+                                           focus, NULL);
+        if (chosen < 0)
+            return;
+        focus = chosen;
+        ShowNotesUI(Tr(STR_RELEASE_NOTES), releases[chosen].title, releases[chosen].notes, UPDATE_RELEASES_PAGE);
+    }
 }
 
 // Downloads and installs info, then restarts into it. automatic: found at
@@ -18738,6 +18804,11 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
             AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_CHECK_NOW), SETTINGS_ROW_UPDATES,
                                Tr(STR_ASKS_GITHUB_FOR_THE_LATEST));
 
+        // The release notes log, from the same GitHub releases check.
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_RELEASE_NOTES));
+        AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_VIEW), SETTINGS_ROW_RELEASE_NOTES,
+                           Tr(STR_RELEASE_NOTES_HELP));
+
         // What happens at start, on a row of its own - three checkboxes on
         // the Updates row were too many.
         {
@@ -19097,6 +19168,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     case SETTINGS_ROW_KEYS:         ChangeKeys(outcome); break;
     case SETTINGS_ROW_REMOVE_KEYS:  RemoveKeys(outcome); break;
     case SETTINGS_ROW_UPDATES:      ShowUpdate(); break;
+    case SETTINGS_ROW_RELEASE_NOTES: ShowReleaseLog(); break;
     case SETTINGS_ROW_POWER_ON:     ToggleStartAtPowerOn(); break;
     case SETTINGS_ROW_RUN_SETUP:
     {
@@ -27115,7 +27187,7 @@ static bool PickFileFromDrives(const char *heading, const char *empty, bool (*ac
             {
                 if (_stricmp(entries[i].name, cameFrom) == 0)
                     focus = count;
-                icons[count] = _strnicmp(entries[i].name, "Usb", 3) == 0 ? UI_ICON_USB : UI_ICON_DRIVE;
+                icons[count] = DriveListIcon(entries[i].name);
                 labels[count] = entries[i].name;
                 notes[count++] = DriveKind(entries[i].name);
             }
@@ -32043,7 +32115,7 @@ static void ListFilesPane(Shell &shell, int pane)
         for (int i = 0; i < L.count; ++i)
         {
             const bool disc = IsDiscPath(L.entries[i].name);
-            L.icons[i] = disc ? UI_ICON_DISC : _strnicmp(L.entries[i].name, "Usb", 3) == 0 ? UI_ICON_USB : UI_ICON_DRIVE;
+            L.icons[i] = DriveListIcon(L.entries[i].name);
             L.sizeText[i][0] = '\0';
             if (disc)
             {

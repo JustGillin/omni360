@@ -22,16 +22,20 @@ struct FolderEntry
     unsigned long long size;           // a file's bytes; 0 for folders and drives
 };
 
-// The drives worth browsing that are there right now: the hard drive and
-// each USB port with a FAT32 drive in it. usbRead adds the exFAT and NTFS
-// ones Omni360 reads itself (UsbVolumes.h), for picking a file to copy off:
-// the console can't see them, so they're nowhere to keep a library. all adds
-// those, the Original Xbox emulator's partition (HddX:) and the disc in the
-// drive (Dvd:), which can be read but not written. Returns how many.
+// The drives worth browsing that are there right now: the hard drive, each
+// USB port with a FAT32 drive in it, and a memory unit in either slot
+// (Mu0:, Mu1:). usbRead adds the exFAT and NTFS ones Omni360 reads itself
+// (UsbVolumes.h), for picking a file to copy off: the console can't see them,
+// so they're nowhere to keep a library. all adds those, the Original Xbox
+// emulator's partition (HddX:) and the disc in the drive (Dvd:), which can be
+// read but not written. Returns how many.
 int ListDrives(FolderEntry *out, int max, bool all = false, bool usbRead = false);
 
 // Dvd: - the disc, which nothing can be written to.
 bool IsDiscPath(const char *path);
+
+// Mu0: or Mu1: - a memory unit in one of the console's two memory unit slots.
+bool IsMemoryUnitPath(const char *path);
 
 // The disc, or a USB drive Omni360 reads itself (UsbVolumes.h): somewhere
 // to copy from, never to.
@@ -47,8 +51,9 @@ int ListFolder(const char *path, bool files, FolderEntry *out, int max);
 bool FolderChild(const char *path, const char *name, char *out, size_t outSize);
 void FolderParent(const char *path, char *out, size_t outSize);
 
-// "Hard drive", "USB drive" or "Disc", for a drive's alias - the words a list puts
-// under it. NULL for one it doesn't know.
+// "Hard drive", "USB drive", "Memory unit", "Disc" or "Original Xbox
+// emulator", for a drive's alias - the words a list puts under it. NULL for
+// one it doesn't know.
 const char *DriveKind(const char *drive);
 
 #endif

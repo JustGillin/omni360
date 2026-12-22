@@ -12,9 +12,10 @@ DESCRIPTION : Lists drives and folders for browsing - see FolderBrowse.h.
 #include <stdlib.h>
 #include <string.h>
 
-// The ones main.cpp mounts at start (MountDrives): the hard drive, the
-// three USB ports by Aurora's names, and the disc drive last.
-static const char *const kDrives[] = { "Hdd1:", "HddX:", "Usb0:", "Usb1:", "Usb2:", "Dvd:" };
+// The ones main.cpp mounts at start (CheckGameMounted): the hard drive, the
+// three USB ports by Aurora's names, the two memory unit slots, and the disc
+// drive last.
+static const char *const kDrives[] = { "Hdd1:", "HddX:", "Usb0:", "Usb1:", "Usb2:", "Mu0:", "Mu1:", "Dvd:" };
 
 // HddX: the Original Xbox emulator's partition (XboxCompat.h mounts it) -
 // worth reaching to swap emulator files, nowhere to keep a library.
@@ -28,6 +29,11 @@ bool IsDiscPath(const char *path)
     return path != NULL && _strnicmp(path, "Dvd:", 4) == 0;
 }
 
+bool IsMemoryUnitPath(const char *path)
+{
+    return path != NULL && _strnicmp(path, "Mu", 2) == 0 && (path[2] == '0' || path[2] == '1') && path[3] == ':';
+}
+
 bool IsReadOnlyPath(const char *path)
 {
     return IsDiscPath(path) || IsUsbVolumePath(path);
@@ -39,6 +45,8 @@ const char *DriveKind(const char *drive)
         return Tr(STR_HARD_DRIVE);
     if (_strnicmp(drive, "Usb", 3) == 0)
         return Tr(STR_USB_DRIVE);
+    if (IsMemoryUnitPath(drive))
+        return Tr(STR_MEMORY_UNIT);
     if (IsDiscPath(drive))
         return Tr(STR_DISC_DRIVE);
     if (IsCompatPath(drive))
