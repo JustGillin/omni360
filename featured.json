@@ -103,6 +103,15 @@
       "folder": "Blue360",
       "kind": "app",
       "description": "Bluetooth controllers, A2DP wireless audio, and background MP3 playback for RGH, JTAG, and ABadAvatar Xbox 360 consoles. Pair up to 4 modern controllers (Xbox One/Series BLE, DualShock 3/4, DualSense, Switch Pro) and wireless headphones controlled right from the Xbox Guide.\n\nRequires DashLaunch and a USB Bluetooth dongle (CSR8510 A10 recommended). Installs its DashLaunch plugin from the app.\n\nIn beta: it can freeze the console, so turn controllers off before unplugging the dongle."
+    },
+    {
+      "name": "Stremio360",
+      "author": "Mxchievous",
+      "repo": "Mxchievous/Stremio360",
+      "asset": "default.xex",
+      "folder": "Stremio360",
+      "kind": "app",
+      "description": "Stremio on the Xbox 360: browse movies and shows from your Stremio add-ons and play them on the console, with audio track switching and volume control. It updates itself from its own Settings.\n\nNeeds its companion app running on your PC or Android phone on the same network, which gets the streams ready for the 360. Some streams may not play yet."
     }
   ],
   "ports": [
