@@ -612,10 +612,14 @@ static void MusicTrackSetting(char *out, size_t size)
     if (out[0] == '\0')
         return;
     int bundledCount = 0;
-    const BundledTrack *bundled = BundledMusic(&bundledCount);
+    const OmniTrack *bundled = OmniMusic(&bundledCount);
     for (int i = 0; i < bundledCount; ++i)
         if (strcmp(bundled[i].id, out) == 0)
+        {
+            if (!OmniTrackHere(bundled[i]))
+                out[0] = '\0'; // a download that's been deleted
             return;
+        }
     char path[MAX_PATH];
     _snprintf(path, sizeof(path), MUSIC_DIR "\\%s", out);
     path[sizeof(path) - 1] = '\0';
@@ -17000,6 +17004,7 @@ static bool IsMusicFileName(const char *name)
 }
 
 #define MUSIC_LISTED_MAX 64
+#define OMNI_TRACKS_LISTED 24
 
 // The MP3s in Music: their file names, and the names shown (no .mp3).
 static int ListMusic(char (*names)[128], char (*shown)[128], int max)
@@ -17025,26 +17030,81 @@ static int ListMusic(char (*names)[128], char (*shown)[128], int max)
     return count;
 }
 
-// A on Music: all of them, shuffled; one on a loop - Omni360's own, then
-// Music's; or one found on a drive and copied into Music. True with it saved.
+// One of Omni360's tracks downloading: its progress dialog, drawn from its
+// read loop. B cancels.
+static const char *g_musicDownloadName = "";
+static bool g_musicDownloadCancelled = false;
+static bool MusicDownloadProgress(unsigned long long done, unsigned long long total, unsigned long long,
+                                  unsigned long long)
+{
+    char doneText[32], totalText[32], detail[96] = "";
+    if (total > 0 && FormatBytes(done, doneText, sizeof(doneText)) && FormatBytes(total, totalText, sizeof(totalText)))
+        _snprintf(detail, sizeof(detail), "%s / %s", doneText, totalText);
+    detail[sizeof(detail) - 1] = '\0';
+    RenderProgressDialog(Tr(STR_MUSIC_DOWNLOADING), g_musicDownloadName, detail,
+                         total > 0 ? (float)((double)done / (double)total) : -1.0f, UI_BUTTON_B, TrW(STR_BUTTON_CANCEL));
+    const UiInput input = PollUiInput();
+    if (input.pressed & XINPUT_GAMEPAD_B)
+    {
+        PlayUiSound(UI_SOUND_BACK);
+        g_musicDownloadCancelled = true;
+    }
+    return !g_musicDownloadCancelled;
+}
+
+// Downloads one of Omni360's tracks from GitHub. False after saying what
+// went wrong, or if it was cancelled.
+static bool GetOmniTrack(const OmniTrack &track)
+{
+    g_musicDownloadName = track.name;
+    g_musicDownloadCancelled = false;
+    BeginProgressDialog();
+    MusicDownloadProgress(0, track.size, 0, 0);
+    const MusicDownloadResult result = DownloadOmniTrack(track, MusicDownloadProgress);
+    EndProgressDialog();
+    ResyncUiInput();
+    if (result == MUSIC_DOWNLOAD_OK || result == MUSIC_DOWNLOAD_CANCELLED)
+        return result == MUSIC_DOWNLOAD_OK;
+    ShowMessageUI(Tr(STR_MUSIC_DOWNLOAD_FAILED),
+                  Tr(result == MUSIC_DOWNLOAD_BAD_FILE    ? STR_MUSIC_BAD_FILE_HELP
+                     : result == MUSIC_DOWNLOAD_NOT_SAVED ? STR_STARTUP_VIDEO_NOT_COPIED_HELP
+                                                          : STR_THEME_DOWNLOAD_FAILED_HELP),
+                  NULL);
+    return false;
+}
+
+// A on Music: all of them, shuffled; one on a loop - Omni360's own (those
+// not here yet downloaded first), then Music's; or one found on a drive and
+// copied into Music. True with it saved.
 static bool PickMusic()
 {
     static char names[MUSIC_LISTED_MAX][128];
     static char shown[MUSIC_LISTED_MAX][128];
     int bundledCount = 0;
-    const BundledTrack *bundled = BundledMusic(&bundledCount);
-    const char *values[MUSIC_LISTED_MAX + 8];
-    const char *labels[MUSIC_LISTED_MAX + 10], *notes[MUSIC_LISTED_MAX + 10];
-    int icons[MUSIC_LISTED_MAX + 10];
+    const OmniTrack *bundled = OmniMusic(&bundledCount);
+    const char *values[OMNI_TRACKS_LISTED + MUSIC_LISTED_MAX];
+    const char *labels[OMNI_TRACKS_LISTED + MUSIC_LISTED_MAX + 2], *notes[OMNI_TRACKS_LISTED + MUSIC_LISTED_MAX + 2];
+    int icons[OMNI_TRACKS_LISTED + MUSIC_LISTED_MAX + 2];
     const int own = ListMusic(names, shown, MUSIC_LISTED_MAX);
     char now[128];
     MusicTrackSetting(now, sizeof(now));
+    static char downloadNotes[OMNI_TRACKS_LISTED][48];
+    const OmniTrack *omni[OMNI_TRACKS_LISTED + MUSIC_LISTED_MAX]; // each row's, or NULL for one of yours
     int count = 0; // tracks, after All
-    for (int i = 0; i < bundledCount && i < 8; ++i)
+    for (int i = 0; i < bundledCount && i < OMNI_TRACKS_LISTED; ++i)
     {
         values[count] = bundled[i].id;
         labels[count + 1] = bundled[i].name;
-        notes[count + 1] = "Omni360";
+        omni[count] = &bundled[i];
+        if (OmniTrackHere(bundled[i]))
+            notes[count + 1] = "Omni360";
+        else
+        {
+            char size[32] = "";
+            FormatBytes(bundled[i].size, size, sizeof(size));
+            TrFormat(downloadNotes[i], sizeof(downloadNotes[i]), STR_MUSIC_DOWNLOAD_NOTE, size);
+            notes[count + 1] = downloadNotes[i];
+        }
         ++count;
     }
     for (int i = 0; i < own; ++i)
@@ -17052,6 +17112,7 @@ static bool PickMusic()
         values[count] = names[i];
         labels[count + 1] = shown[i];
         notes[count + 1] = NULL;
+        omni[count] = NULL;
         ++count;
     }
     int focus = 0;
@@ -17074,6 +17135,9 @@ static bool PickMusic()
     char value[128] = "";
     if (picked >= 1 && picked <= count)
     {
+        const OmniTrack *track = omni[picked - 1];
+        if (track != NULL && !OmniTrackHere(*track) && !GetOmniTrack(*track))
+            return false;
         _snprintf(value, sizeof(value), "%s", values[picked - 1]);
         value[sizeof(value) - 1] = '\0';
     }
@@ -18267,7 +18331,7 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
             static char trackLabel[128];
             MusicTrackSetting(trackLabel, sizeof(trackLabel));
             int bundledCount = 0;
-            const BundledTrack *bundled = BundledMusic(&bundledCount);
+            const OmniTrack *bundled = OmniMusic(&bundledCount);
             for (int i = 0; i < bundledCount; ++i)
                 if (strcmp(bundled[i].id, trackLabel) == 0)
                     _snprintf(trackLabel, sizeof(trackLabel), "%s", bundled[i].name);

@@ -76,7 +76,7 @@ Every icon in the UI - the nav row's, the sidebar's, list rows', Home's tiles - 
 
 The logo comes from `Media/Omni360-logo.svg`. `tools/make_wordmark.py` reads it into `Wordmark.h`: the mark's geometry (the ring, the arc in its gap and the dot, which the startup screen draws itself so it can build them up), "MNI" and "360" baked to images, and the mark as shaded ASCII for the terminal startup screen. `TerminalFont.h` is that screen's font, Space Mono (`Media/Fonts/SpaceMono-*.ttf`, OFL) baked to one image by `tools/make_terminal_font.py`. Re-run the scripts and commit the regenerated headers after changing the SVG or the font.
 
-`Media/Music/` holds Omni360's own background music, built into the XEX; `tools/make_music_loop.py` makes a track for it from a WAV (see `Media/Music/README.md`).
+`Media/Music/` holds Omni360's own background music, built into the XEX, and `Media/Music/Downloads/` the tracks the app downloads from GitHub when they're picked (don't move them: their address is in every Omni360 since); `tools/make_music_loop.py` makes a track for it from a WAV (see `Media/Music/README.md`).
 
 `tools/make_startup_video.ps1` is for people, not the build: it converts a video into the WMV9 file the startup video plays, with Windows' own encoders.
 

@@ -26,6 +26,10 @@ second.
 #include <stdlib.h>
 #include <string.h>
 
+#include "inc\\bearssl.h" // SHA-256, to check a download against the list
+
+#include <string>
+
 #define MINIMP3_IMPLEMENTATION
 #define MINIMP3_NO_SIMD // the console's CPU has neither SSE nor NEON
 #include "../minimp3/minimp3.h"
@@ -48,27 +52,131 @@ static volatile LONG g_changes = 0; // SetMusic's calls, so the thread sees a ne
 static volatile LONG g_hold = 0;
 static volatile LONG g_audible = 0; // the fade's above nothing: HoldMusic waits on it
 
-// The tracks inside the XEX: each its own section (XboxTLS2.vcxproj's
-// AdditionalSections), made by tools/make_music_loop.py.
-static const BundledTrack kBundled[] = {
-    { "omni360:bounce", "Bounce", "bounce" },
-    { "omni360:bubbles", "Bubbles", "bubbles" },
-    { "omni360:float", "Float", "float" },
+// Omni360's tracks, made by tools/make_music_loop.py: first those inside
+// the XEX, each its own section (XboxTLS2.vcxproj's AdditionalSections),
+// then those in Media/Music/Downloads, fetched when they're picked.
+static const OmniTrack kBundled[] = {
+    { "omni360:bounce", "Bounce", "bounce", NULL, 0, NULL },
+    { "omni360:drift", "Drift", "drift", NULL, 0, NULL },
+    { "omni360:float", "Float", "float", NULL, 0, NULL },
+    { "omni360:aero", "Aero", NULL, "aero.mp3", 1072065,
+      "f112f524de88131356760950ddea8ec46faa83f58d3a8e0ae2bf4cb1b0c53ba8" },
+    { "omni360:bubbles", "Bubbles", NULL, "bubbles.mp3", 1101844,
+      "2197ab578fa34ffe81e383a9f303ef6c9970edc5c507b30c605a350ae0a3dae6" },
+    { "omni360:garden", "Garden", NULL, "garden.mp3", 1132147,
+      "63d2494773221565e6651c8397d1ba9a5cdd5fdd1a048d5becd171b7cdc7a06d" },
+    { "omni360:glow", "Glow", NULL, "glow.mp3", 1121698,
+      "cbe065e592672fc01d8656f247d844c0415c74362c8c139c913603d02809fa16" },
+    { "omni360:lounge", "Lounge", NULL, "lounge.mp3", 1142073,
+      "df47fcb4535094c750880925d73c9ea34d5ab2f4d854c89fb4b4ac5855ca18f0" },
+    { "omni360:rain", "Rain", NULL, "rain.mp3", 1101844,
+      "3944147e6b02fd37493fb8bcbdb6378cd211287b2e2b28f2eace187bb1072909" },
+    { "omni360:snow", "Snow", NULL, "snow.mp3", 1081991,
+      "044001674fa860018dee2581f99b920eea31cc0cc36fe6650aa656c4426848c5" },
 };
 #define BUNDLED_COUNT ((int)(sizeof(kBundled) / sizeof(kBundled[0])))
 
-const BundledTrack *BundledMusic(int *count)
+const OmniTrack *OmniMusic(int *count)
 {
     *count = BUNDLED_COUNT;
     return kBundled;
 }
 
-static const BundledTrack *FindBundled(const char *id)
+static const OmniTrack *FindOmniTrack(const char *id)
 {
     for (int i = 0; i < BUNDLED_COUNT; ++i)
         if (strcmp(kBundled[i].id, id) == 0)
             return &kBundled[i];
     return NULL;
+}
+
+static void DownloadedPath(const OmniTrack &track, char *out, size_t size)
+{
+    _snprintf(out, size, MUSIC_DOWNLOADS_DIR "\\%s", track.file);
+    out[size - 1] = '\0';
+}
+
+bool OmniTrackHere(const OmniTrack &track)
+{
+    if (track.section != NULL)
+        return true;
+    char path[MAX_PATH];
+    DownloadedPath(track, path, sizeof(path));
+    return GetFileAttributesA(path) != (DWORD)-1;
+}
+
+static bool Sha256Matches(const char *data, unsigned long size, const char *expectHex)
+{
+    br_sha256_context sha;
+    br_sha256_init(&sha);
+    br_sha256_update(&sha, data, size);
+    unsigned char hash[32];
+    br_sha256_out(&sha, hash);
+    char hex[65];
+    for (int i = 0; i < 32; ++i)
+        _snprintf(hex + i * 2, 3, "%02x", hash[i]);
+    hex[64] = '\0';
+    return _stricmp(hex, expectHex) == 0;
+}
+
+static void QuietPrint(const char *, ...)
+{
+}
+
+MusicDownloadResult DownloadOmniTrack(const OmniTrack &track, DownloadProgressFn progress)
+{
+    if (track.section != NULL || track.file == NULL)
+        return MUSIC_DOWNLOAD_OK;
+    const unsigned long long capacity = (unsigned long long)track.size + 64 * 1024;
+    char *buffer = (char *)malloc((size_t)capacity + 1);
+    if (buffer == NULL)
+        return MUSIC_DOWNLOAD_FAILED;
+    std::string url = MUSIC_DOWNLOAD_URL;
+    url += track.file;
+    unsigned long long len = capacity;
+    const int status = httpRequestHTTPS(url, HTTP_GET, NULL, "", "", buffer, &len, false, NULL, 0, QuietPrint,
+                                        track.size, progress);
+    if (status == HTTP_STATUS_CANCELLED)
+    {
+        free(buffer);
+        return MUSIC_DOWNLOAD_CANCELLED;
+    }
+    if (status != 200)
+    {
+        dprintf("[music] %s: HTTP %d\n", track.file, status);
+        free(buffer);
+        return MUSIC_DOWNLOAD_FAILED;
+    }
+    if (len != track.size || !Sha256Matches(buffer, track.size, track.sha256))
+    {
+        dprintf("[music] %s: %llu bytes, not what the list says (%lu) - or its SHA-256 differs\n", track.file, len,
+                track.size);
+        free(buffer);
+        return MUSIC_DOWNLOAD_BAD_FILE;
+    }
+    // Written beside, then renamed: a half-written file is never taken for the track.
+    CreateDirectoryA(MUSIC_DIR, NULL);
+    CreateDirectoryA(MUSIC_DOWNLOADS_DIR, NULL);
+    char path[MAX_PATH], temp[MAX_PATH + 8];
+    DownloadedPath(track, path, sizeof(path));
+    _snprintf(temp, sizeof(temp), "%s.part", path);
+    temp[sizeof(temp) - 1] = '\0';
+    FILE *out = fopen(temp, "wb");
+    bool written = false;
+    if (out != NULL)
+    {
+        written = fwrite(buffer, 1, (size_t)len, out) == (size_t)len;
+        written = (fclose(out) == 0) && written;
+    }
+    free(buffer);
+    DeleteFileA(path);
+    if (!written || !MoveFileA(temp, path))
+    {
+        DeleteFileA(temp);
+        return MUSIC_DOWNLOAD_NOT_SAVED;
+    }
+    dprintf("[music] downloaded %s\n", track.file);
+    return MUSIC_DOWNLOAD_OK;
 }
 
 // An MP3, a file read in pieces or a section in memory, decoded a frame at
@@ -145,21 +253,28 @@ static bool OpenStream(Mp3Stream &s, const char *name)
 {
     s.file = NULL;
     s.mem = NULL;
-    const BundledTrack *bundled = FindBundled(name);
+    char path[MAX_PATH];
+    const OmniTrack *bundled = FindOmniTrack(name);
     if (bundled != NULL)
     {
         PVOID data = NULL;
         ULONG size = 0;
-        if (!XGetModuleSection(GetModuleHandle(NULL), bundled->section, &data, &size) || data == NULL || size == 0)
-            return false;
-        s.mem = (const unsigned char *)data;
-        s.size = (long)size;
+        if (bundled->section == NULL)
+            DownloadedPath(*bundled, path, sizeof(path));
+        else
+        {
+            if (!XGetModuleSection(GetModuleHandle(NULL), bundled->section, &data, &size) || data == NULL ||
+                size == 0)
+                return false;
+            s.mem = (const unsigned char *)data;
+            s.size = (long)size;
+        }
     }
     else
-    {
-        char path[MAX_PATH];
         _snprintf(path, sizeof(path), MUSIC_DIR "\\%s", name);
-        path[sizeof(path) - 1] = '\0';
+    path[sizeof(path) - 1] = '\0';
+    if (s.mem == NULL)
+    {
         s.file = fopen(path, "rb");
         if (s.file == NULL)
             return false;
@@ -304,7 +419,8 @@ static int ListTracks(char (*names)[MUSIC_NAME], int max)
 {
     int count = 0;
     for (int i = 0; i < BUNDLED_COUNT && count < max; ++i)
-        strcpy(names[count++], kBundled[i].id);
+        if (OmniTrackHere(kBundled[i])) // a download not yet fetched isn't in the shuffle
+            strcpy(names[count++], kBundled[i].id);
     WIN32_FIND_DATAA fd;
     HANDLE h = FindFirstFileA(MUSIC_DIR "\\*.mp3", &fd);
     if (h == INVALID_HANDLE_VALUE)

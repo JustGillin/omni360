@@ -7,18 +7,44 @@
 // mutes it by itself while someone plays their own soundtrack from the
 // Guide. It fades in and out, and stops with Omni360 when a game starts.
 
-#define MUSIC_DIR "game:\\Music"
+#include "downloadFile.h" // DownloadProgressFn
 
-// The tracks inside Omni360's XEX (Media/Music): id is what a track's
-// setting holds - "omni360:" can't begin a file name, so it's never one of
-// Music's - name what the list shows, section the XEX section it's in.
-struct BundledTrack
+#define MUSIC_DIR "game:\\Music"
+#define MUSIC_DOWNLOADS_DIR MUSIC_DIR "\\Omni360" // Omni360's tracks downloaded: not listed as yours
+// Where those come from: Media/Music/Downloads in the repository. Moving
+// them breaks every Omni360 that has this address.
+#define MUSIC_DOWNLOAD_URL "https://raw.githubusercontent.com/JustGillin/omni360/master/Media/Music/Downloads/"
+
+// Omni360's own tracks: some inside its XEX (Media/Music), the rest on
+// GitHub until they're downloaded. id is what a track's setting holds -
+// "omni360:" can't begin a file name, so it's never one of Music's; name is
+// what the list shows; section the XEX section it's in, or NULL for one to
+// download, as file, size bytes and SHA-256 (hex).
+struct OmniTrack
 {
     const char *id;
     const char *name;
     const char *section;
+    const char *file;
+    unsigned long size;
+    const char *sha256;
 };
-const BundledTrack *BundledMusic(int *count);
+const OmniTrack *OmniMusic(int *count);
+
+// Whether it can play: built in, or downloaded.
+bool OmniTrackHere(const OmniTrack &track);
+
+enum MusicDownloadResult
+{
+    MUSIC_DOWNLOAD_OK,
+    MUSIC_DOWNLOAD_CANCELLED,
+    MUSIC_DOWNLOAD_FAILED,   // no connection, or GitHub said no
+    MUSIC_DOWNLOAD_BAD_FILE, // not the size or SHA-256 the list says
+    MUSIC_DOWNLOAD_NOT_SAVED // the drive wouldn't take it
+};
+// One to download, into MUSIC_DOWNLOADS_DIR. Blocks; progress is called
+// from its read loop, and returning false from it cancels.
+MusicDownloadResult DownloadOmniTrack(const OmniTrack &track, DownloadProgressFn progress);
 
 // The thread. After StartUiSounds, whose engine it plays on; false, logged,
 // if it won't start - SetMusic then does nothing.
