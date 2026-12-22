@@ -78,7 +78,7 @@ An **exFAT** or **NTFS** USB drive shows up in **Settings → Storage → Browse
 - Names longer than 42 characters are shortened, and characters the hard drive doesn't allow, such as commas, become `_`.
 - On NTFS, encrypted files, and ones Windows keeps compressed with `compact /exe` or OneDrive, can't be read. Folders with ordinary NTFS compression are fine.
 
-Covers, wallpapers, fonts, startup videos and trainers can be picked straight from one too. A folder of sounds can't: copy it to the hard drive first.
+Covers, wallpapers, fonts, startup videos, music and trainers can be picked straight from one too. A folder of sounds can't: copy it to the hard drive first.
 
 **Installing from an ISO.** In **Browse files**, press **A** on an `.iso` (or **Y → Install**). It installs as that game's disc would, to the folder new games go to, and the ISO stays where it is. This is the way to install an ISO of 4 GB or more from an exFAT or NTFS drive. Several can wait in the Queue; keep the drive plugged in until they're done.
 
@@ -248,6 +248,13 @@ When Omni360 is the default, **B** on Home opens the Exit menu without a plain E
 With the row on **Video** (it shows a small **A**), press **A** to pick the video: one already in Omni360's `Videos` folder or a theme's, or **Find a video on a drive**, which copies the one you pick (from a USB stick, say) into `Videos`. **A** again changes it. Until a video is picked, startup shows the logo. The video plays with its sound, then stays on its last picture until Omni360 is ready, so a short one is fine and a long one plays to the end. **A** or **B** skips to that last picture. It also plays each time you come back from a game, unless **Animation plays** is set to **Only at power-on**. If the file is missing or won't play, you get the logo instead.
 
 The Xbox 360 only plays one kind of video file: WMV9 (Main profile) with a sound track. On a console in December 2026 it refused VC-1, older WMV files and a video with no sound track, even a silent one. Most videos aren't in that format, so convert yours on a Windows 10 or 11 PC first, with Windows' own encoders: download `tools/make_startup_video.ps1` from the repository and run `powershell -ExecutionPolicy Bypass -File make_startup_video.ps1 -In yourvideo.mp4`. It writes `yourvideo.wmv` beside it, as large as fits in 1280x720 and the same shape as yours; a video that isn't 16:9 plays with black round it rather than stretched. A video with no sound track needs one added first; a silent track is fine. Online converters' "Xbox 360" presets make older WMV files (WMV7, WMV8 or MS-MPEG4), which won't play: if you pick one, Omni360 says it won't play rather than taking it.
+
+**Background music.** **Settings → Personalize → Background music** plays MP3s while you browse. It's off until you turn it on. With it on, two more rows appear:
+
+- **Music**: press **A** to pick **All, shuffled**, one track to play on a loop, or **Find music on a drive**, which copies an MP3 you pick (from a USB stick, say) into Omni360's `Music` folder. You can also copy MP3s into `Music` over FTP; a new one joins All, shuffled the next time the list comes round.
+- **Music volume**: left and right, 10% to 100%. Navigation sounds stay as they are.
+
+Turning it on with no MP3s in `Music` yet opens the list on **Find music on a drive**. The music starts once the startup animation is over, so it never plays over a startup video. It fades out while **Y** previews the startup animation, and stops when a game or app starts. Playing your own music from the Guide mutes it until yours stops; the console does that itself. If a track you picked is deleted from `Music`, it goes back to All, shuffled. MP3s at any bit rate work, mono or stereo; a tag with a cover picture, as Suno's MP3s have, is skipped.
 
 **Soft-modded consoles** (BadUpdate, ABadAvatar, PeerPressure): `Default` needs DashLaunch, which only loads once the exploit has run. Start the exploit as usual each time the console turns on, and DashLaunch takes over from there. Without DashLaunch, launch Omni360 from a file manager as in step 6.
 

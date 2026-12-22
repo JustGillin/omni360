@@ -33,7 +33,7 @@ The repository's top level has the solution, the project files and `xex.xml`, an
 | `Media/` | fonts and art compiled into the XEX |
 | `art/homebrew/` | homebrew covers and wallpapers the console fetches from GitHub, not compiled in: a folder an app, made and checked by `tools/homebrew_art.py` |
 | `Common/` | Microsoft's ATG framework |
-| `SSL/`, `zlib/`, `lzma/`, `dmc_unrar/`, `fatfs/` | vendored BearSSL, zlib, 7-Zip's LZMA decoder, dmc_unrar and FatFs |
+| `SSL/`, `zlib/`, `lzma/`, `dmc_unrar/`, `fatfs/`, `minimp3/` | vendored BearSSL, zlib, 7-Zip's LZMA decoder, dmc_unrar, FatFs and minimp3 |
 | `docs/` | these documents |
 
 `main.cpp` drives the whole user-facing flow: mounting drive aliases, console setup, the game-list session loop, settings parsing, and the DLC / title-update download paths.
@@ -47,6 +47,8 @@ Two pieces of chrome live here and are worth knowing apart. The **sidebar** is t
 `Recents.cpp` / `.h` keeps the games played most recently in `game:\Recents.txt`, most recent first, for Home. It is written just before a game is handed to the loader, because starting one ends Omni360 and nothing reports back when the game finishes.
 
 `StfsParser.cpp` / `.h` reads STFS package headers — title ID, display name and the embedded thumbnail used as cover art. Field offsets come from the Free60 wiki's STFS page (Metadata Version 1).
+
+`MusicPlayer.cpp` / `.h` plays background music: MP3s from `game:\Music`, decoded on a thread of its own and played on `UiSound`'s XAudio2.
 
 `Keyboard.cpp` / `.h` wraps the XDK on-screen keyboard, used for typed text such as signing in to Internet Archive with the controller.
 
@@ -85,6 +87,8 @@ The logo comes from `Media/Omni360-logo.svg`. `tools/make_wordmark.py` reads it 
 `Common/` is ATG/XDK sample framework code, treated as a black box.
 
 `zlib/` inflates zip members, `lzma/` is 7-Zip's own decoder for `.7z` archives (`SevenZip.cpp`), and `dmc_unrar/` unpacks RAR (`RarUnpack.cpp`).
+
+`minimp3/` is lieff's minimp3 (CC0), unmodified, which decodes background music's MP3s; it's compiled only through `src/MusicPlayer.cpp`. Its `README.md` says which commit.
 
 `fatfs/` is ChaN's FatFs, which reads the exFAT USB drives the console won't mount (`UsbVolumes.cpp` / `.h`). Its `README.md` lists the edits made to it. NTFS drives are read by the project's own `NtfsReader.cpp` / `.h`, which has no Xbox dependencies and is tested on Linux or in WSL by `tools/test_ntfs/run_test.sh`.
 

@@ -259,6 +259,9 @@
     <ClCompile Include="src\UiSound.cpp">
       <Filter>Source Files\Interface</Filter>
     </ClCompile>
+    <ClCompile Include="src\MusicPlayer.cpp">
+      <Filter>Source Files\Interface</Filter>
+    </ClCompile>
     <ClCompile Include="src\Featured.cpp">
       <Filter>Source Files\Store</Filter>
     </ClCompile>
@@ -1381,6 +1384,12 @@
       <Filter>Source Files\Library</Filter>
     </ClInclude>
     <ClInclude Include="src\UiSound.h">
+      <Filter>Source Files\Interface</Filter>
+    </ClInclude>
+    <ClInclude Include="src\MusicPlayer.h">
+      <Filter>Source Files\Interface</Filter>
+    </ClInclude>
+    <ClInclude Include="minimp3\minimp3.h">
       <Filter>Source Files\Interface</Filter>
     </ClInclude>
     <ClInclude Include="src\Featured.h">

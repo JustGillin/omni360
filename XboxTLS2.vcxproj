@@ -479,6 +479,8 @@
     <ClInclude Include="src\TitleUpdates.h" />
     <ClInclude Include="src\XboxUnity.h" />
     <ClInclude Include="src\UiSound.h" />
+    <ClInclude Include="src\MusicPlayer.h" />
+    <ClInclude Include="minimp3\minimp3.h" />
     <ClInclude Include="src\Featured.h" />
     <ClInclude Include="src\ThemeStore.h" />
     <ClInclude Include="src\ThemeShare.h" />
@@ -604,6 +606,7 @@
     <ClCompile Include="src\TitleUpdates.cpp" />
     <ClCompile Include="src\XboxUnity.cpp" />
     <ClCompile Include="src\UiSound.cpp" />
+    <ClCompile Include="src\MusicPlayer.cpp" />
     <ClCompile Include="src\Featured.cpp" />
     <ClCompile Include="src\ThemeStore.cpp" />
     <ClCompile Include="src\ThemeShare.cpp" />
