@@ -366,10 +366,8 @@ static SevenZipResult RouteBytes(StreamTarget &t, const Byte *data, size_t size,
             // be told), or a file beside the folder being unpacked.
             t.discard = skip;
             if (unwritable)
-            {
                 t.skipped++;
-            }
-            else
+            if (!t.discard)
             {
                 t.file = CreateWithFolders(t.path);
                 if (t.file == INVALID_HANDLE_VALUE)
