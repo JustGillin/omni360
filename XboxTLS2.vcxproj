@@ -275,7 +275,7 @@
            solution makes this project depend on it). Omni360 writes it out
            to Hdd1:\Omni360 and has DashLaunch load it, when Settings says
            to; see LoadGuidePlugin in Launch.cpp. -->
-      <AdditionalSections>font=$(OutDir)Media\Fonts\font.xpr;selawk=$(ProjectDir)Media\Fonts\selawk.ttf;ofl=$(ProjectDir)Media\Fonts\OFL.txt;guide=$(ProjectDir)GuidePlugin\Build\Omni360Guide.xex</AdditionalSections>
+      <AdditionalSections>font=$(OutDir)Media\Fonts\font.xpr;selawk=$(ProjectDir)Media\Fonts\selawk.ttf;ofl=$(ProjectDir)Media\Fonts\OFL.txt;guide=$(ProjectDir)GuidePlugin\Build\Omni360Guide.xex;bounce=$(ProjectDir)Media\Music\bounce.mp3;bubbles=$(ProjectDir)Media\Music\bubbles.mp3;float=$(ProjectDir)Media\Music\float.mp3</AdditionalSections>
       <!-- Omni360's own TitleID, moved off X-Store's so the two can coexist on
            one console. A shared TitleID means a shared save and content
            namespace, which is a real conflict now this is a separate app

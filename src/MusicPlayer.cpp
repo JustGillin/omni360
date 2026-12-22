@@ -6,11 +6,13 @@ DESCRIPTION : Background music. See MusicPlayer.h.
 One thread, waking every 20 ms: it reads what's wanted, steps the fade,
 and keeps three buffers of decoded sound queued on an XAudio2 source voice
 (a fourth is filled while they play). A buffer is 16 MP3 frames, about
-0.4 s, so about a second is queued. A track on a loop rewinds in place,
-with no gap; with all of them, the next file opens once the last one's
-sound has played, since it may have another rate - a gap of a few
-milliseconds between songs. Off, another track, or a hold fades out
-first (0.4 s); on fades in over a second.
+0.4 s, so about a second is queued. A track is a file in Music or one of
+Omni360's own, an XEX section read in place. A track on a loop rewinds in
+place, with no gap when its Info frame says what silence to cut; with all
+of them, each fades in and out, and the next file opens once the last
+one's sound has played, since it may have another rate. Off, another
+track, or a hold fades the voice out first (0.4 s); on fades it in over a
+second.
 */
 
 #include "MusicPlayer.h"
@@ -46,26 +48,58 @@ static volatile LONG g_changes = 0; // SetMusic's calls, so the thread sees a ne
 static volatile LONG g_hold = 0;
 static volatile LONG g_audible = 0; // the fade's above nothing: HoldMusic waits on it
 
-// An MP3 file, read in pieces and decoded a frame at a time.
+// The tracks inside the XEX: each its own section (XboxTLS2.vcxproj's
+// AdditionalSections), made by tools/make_music_loop.py.
+static const BundledTrack kBundled[] = {
+    { "omni360:bounce", "Bounce", "bounce" },
+    { "omni360:bubbles", "Bubbles", "bubbles" },
+    { "omni360:float", "Float", "float" },
+};
+#define BUNDLED_COUNT ((int)(sizeof(kBundled) / sizeof(kBundled[0])))
+
+const BundledTrack *BundledMusic(int *count)
+{
+    *count = BUNDLED_COUNT;
+    return kBundled;
+}
+
+static const BundledTrack *FindBundled(const char *id)
+{
+    for (int i = 0; i < BUNDLED_COUNT; ++i)
+        if (strcmp(kBundled[i].id, id) == 0)
+            return &kBundled[i];
+    return NULL;
+}
+
+// An MP3, a file read in pieces or a section in memory, decoded a frame at
+// a time.
 struct Mp3Stream
 {
     FILE *file;
-    long start; // past an ID3v2 tag - Suno's carry the cover picture
+    const unsigned char *mem; // a bundled track's section, in place of file
+    long size;                // the whole file's or section's
+    long start;               // past an ID3v2 tag - Suno's carry the cover picture
+    long readTo;              // how far it's been read into in[]
+    bool open;
     mp3dec_t dec;
     unsigned char in[MUSIC_IN_BYTES];
     int len, pos;
     bool eof;
     int hz, channels; // the first frame's; frames that differ are dropped
+    bool first;       // the next frame is the first: it may be an Info frame
+    long skip;        // samples a channel still to drop: the encoder's delay
+    long left;        // samples a channel to the end, from the Info frame's padding; -1 not known
+    long played;      // samples a channel given out since the start
+    long decodedBytes; // what those took, for guessing the end without an Info frame
 };
 static Mp3Stream g_stream;
 
 // Where the sound starts: past an ID3v2 tag at the front, if there's one.
 // minimp3 would skip it too, but a tag holding a picture can have bytes
 // that look like a frame.
-static long SkipId3(FILE *f)
+static long Id3Size(const unsigned char *h, size_t got)
 {
-    unsigned char h[10];
-    if (fread(h, 1, sizeof(h), f) == sizeof(h) && h[0] == 'I' && h[1] == 'D' && h[2] == '3')
+    if (got >= 10 && h[0] == 'I' && h[1] == 'D' && h[2] == '3')
     {
         const long size = ((long)(h[6] & 0x7F) << 21) | ((long)(h[7] & 0x7F) << 14) | ((long)(h[8] & 0x7F) << 7) |
                           (long)(h[9] & 0x7F);
@@ -74,21 +108,70 @@ static long SkipId3(FILE *f)
     return 0;
 }
 
+// Up to size bytes from where the stream has read to.
+static size_t ReadStream(Mp3Stream &s, unsigned char *to, size_t size)
+{
+    size_t got;
+    if (s.mem != NULL)
+    {
+        got = s.readTo < s.size ? (size_t)(s.size - s.readTo) : 0;
+        if (got > size)
+            got = size;
+        memcpy(to, s.mem + s.readTo, got);
+    }
+    else
+        got = fread(to, 1, size, s.file);
+    s.readTo += (long)got;
+    return got;
+}
+
 static void RewindStream(Mp3Stream &s)
 {
-    fseek(s.file, s.start, SEEK_SET);
+    if (s.file != NULL)
+        fseek(s.file, s.start, SEEK_SET);
+    s.readTo = s.start;
     mp3dec_init(&s.dec);
     s.len = s.pos = 0;
     s.eof = false;
+    s.first = true;
+    s.skip = 0;
+    s.left = -1;
+    s.played = 0;
+    s.decodedBytes = 0;
 }
 
-static bool OpenStream(Mp3Stream &s, const char *path)
+// A track by its name: a file in Music, or a bundled one's id.
+static bool OpenStream(Mp3Stream &s, const char *name)
 {
-    s.file = fopen(path, "rb");
-    if (s.file == NULL)
-        return false;
-    s.start = SkipId3(s.file);
+    s.file = NULL;
+    s.mem = NULL;
+    const BundledTrack *bundled = FindBundled(name);
+    if (bundled != NULL)
+    {
+        PVOID data = NULL;
+        ULONG size = 0;
+        if (!XGetModuleSection(GetModuleHandle(NULL), bundled->section, &data, &size) || data == NULL || size == 0)
+            return false;
+        s.mem = (const unsigned char *)data;
+        s.size = (long)size;
+    }
+    else
+    {
+        char path[MAX_PATH];
+        _snprintf(path, sizeof(path), MUSIC_DIR "\\%s", name);
+        path[sizeof(path) - 1] = '\0';
+        s.file = fopen(path, "rb");
+        if (s.file == NULL)
+            return false;
+        fseek(s.file, 0, SEEK_END);
+        s.size = ftell(s.file);
+        fseek(s.file, 0, SEEK_SET);
+    }
+    unsigned char h[10];
+    s.readTo = 0;
+    s.start = Id3Size(h, ReadStream(s, h, sizeof(h)));
     s.hz = s.channels = 0;
+    s.open = true;
     RewindStream(s);
     return true;
 }
@@ -98,6 +181,43 @@ static void CloseStream(Mp3Stream &s)
     if (s.file != NULL)
         fclose(s.file);
     s.file = NULL;
+    s.mem = NULL;
+    s.open = false;
+}
+
+// An Info or Xing frame - the first, written by the encoder in place of
+// sound - holds how many frames follow and, from LAME and ffmpeg, the
+// silence the encoder put before and after the sound. True, with them, if
+// frame is one; samples is a frame's count a channel. As minimp3_ex.h's
+// mp3dec_check_vbrtag, which this follows.
+static bool ReadInfoFrame(const unsigned char *frame, int bytes, int samples, long *delay, long *left)
+{
+    if (bytes < 4 + 32 + 8)
+        return false;
+    const bool mpeg1 = (frame[1] & 0x08) != 0, mono = (frame[3] & 0xC0) == 0xC0;
+    int at = 4 + (!(frame[1] & 1) ? 2 : 0) + (mpeg1 ? (mono ? 17 : 32) : (mono ? 9 : 17)); // past the side info
+    if (at + 8 > bytes || (memcmp(frame + at, "Xing", 4) != 0 && memcmp(frame + at, "Info", 4) != 0))
+        return false;
+    const unsigned char flags = frame[at + 7];
+    at += 8;
+    if (!(flags & 1) || at + 4 > bytes)
+        return true; // no frame count: nothing to cut by, but not sound either
+    const long frames = ((long)frame[at] << 24) | ((long)frame[at + 1] << 16) | ((long)frame[at + 2] << 8) | frame[at + 3];
+    at += 4;
+    if (flags & 2) at += 4;   // the byte count
+    if (flags & 4) at += 100; // the seek table
+    if (flags & 8) at += 4;   // the quality
+    long before = 0, after = 0;
+    if (at + 24 <= bytes && frame[at] != 0) // LAME's tag, or ffmpeg's alike
+    {
+        const unsigned char *d = frame + at + 21;
+        before = (((long)d[0] << 4) | (d[1] >> 4)) + 529; // and the decoder's own delay
+        after = ((((long)d[1] & 0xF) << 8) | d[2]) - 529;
+    }
+    *delay = before;
+    const long total = frames * samples - before - after;
+    *left = total > 0 ? total : -1;
+    return true;
 }
 
 // The next frame's sound into pcm, both channels' samples side by side:
@@ -111,15 +231,16 @@ static int NextFrame(Mp3Stream &s, short *pcm)
             memmove(s.in, s.in + s.pos, s.len - s.pos);
             s.len -= s.pos;
             s.pos = 0;
-            const size_t got = fread(s.in + s.len, 1, sizeof(s.in) - s.len, s.file);
+            const size_t got = ReadStream(s, s.in + s.len, sizeof(s.in) - s.len);
             s.len += (int)got;
             if (got == 0)
                 s.eof = true;
         }
-        if (s.pos >= s.len)
+        if (s.pos >= s.len || s.left == 0)
             return 0;
         mp3dec_frame_info_t info;
-        const int samples = mp3dec_decode_frame(&s.dec, s.in + s.pos, s.len - s.pos, pcm, &info);
+        const unsigned char *at = s.in + s.pos;
+        int samples = mp3dec_decode_frame(&s.dec, at, s.len - s.pos, pcm, &info);
         if (info.frame_bytes == 0)
         {
             // No frame in all that's here: the end, or something that isn't MP3.
@@ -131,6 +252,12 @@ static int NextFrame(Mp3Stream &s, short *pcm)
         s.pos += info.frame_bytes;
         if (samples <= 0)
             continue; // a tag or junk, stepped over
+        if (s.first)
+        {
+            s.first = false;
+            if (ReadInfoFrame(at + info.frame_offset, info.frame_bytes - info.frame_offset, samples, &s.skip, &s.left))
+                continue; // the encoder's notes, not sound
+        }
         if (s.hz == 0)
         {
             s.hz = info.hz;
@@ -138,19 +265,50 @@ static int NextFrame(Mp3Stream &s, short *pcm)
         }
         if (info.hz != s.hz || info.channels != s.channels)
             continue;
+        s.decodedBytes += info.frame_bytes;
+        if (s.skip > 0)
+        {
+            const int drop = s.skip < samples ? (int)s.skip : samples;
+            memmove(pcm, pcm + drop * s.channels, (samples - drop) * s.channels * sizeof(short));
+            samples -= drop;
+            s.skip -= drop;
+            if (samples == 0)
+                continue;
+        }
+        if (s.left >= 0)
+        {
+            if (samples > s.left)
+                samples = (int)s.left; // the encoder's padding past the end
+            s.left -= samples;
+        }
+        s.played += samples;
         return samples;
     }
     return 0;
 }
 
-// The MP3s in Music.
+// About how many samples a channel are left: exact from an Info frame,
+// otherwise guessed from the bytes left at the rate they've decoded so far.
+static long SamplesLeft(const Mp3Stream &s)
+{
+    if (s.left >= 0)
+        return s.left;
+    if (s.decodedBytes <= 0)
+        return 0x7FFFFFFF;
+    const long bytesLeft = s.size - (s.readTo - (s.len - s.pos));
+    return (long)((double)bytesLeft * s.played / s.decodedBytes);
+}
+
+// The bundled tracks, then the MP3s in Music.
 static int ListTracks(char (*names)[MUSIC_NAME], int max)
 {
     int count = 0;
+    for (int i = 0; i < BUNDLED_COUNT && count < max; ++i)
+        strcpy(names[count++], kBundled[i].id);
     WIN32_FIND_DATAA fd;
     HANDLE h = FindFirstFileA(MUSIC_DIR "\\*.mp3", &fd);
     if (h == INVALID_HANDLE_VALUE)
-        return 0;
+        return count;
     do
     {
         if (count < max && !(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && strlen(fd.cFileName) < MUSIC_NAME)
@@ -201,7 +359,7 @@ static DWORD WINAPI MusicThread(LPVOID)
             volume = g_volume;
             LeaveCriticalSection(&g_lock);
             // Off, or something else to play: fade out, then start again.
-            if (g_stream.file != NULL && (!on || (track[0] != '\0' ? strcmp(track, playing) != 0 : !playingAll)))
+            if (g_stream.open && (!on || (track[0] != '\0' ? strcmp(track, playing) != 0 : !playingAll)))
                 switching = true;
             if (track[0] == '\0')
                 orderPos = trackCount; // all of them: list Music again, for any added
@@ -230,7 +388,7 @@ static DWORD WINAPI MusicThread(LPVOID)
             {
                 if (voice != NULL)
                     voice->FlushSourceBuffers();
-                if (g_stream.file != NULL)
+                if (g_stream.open)
                     LogTrack("stopped", playing);
                 CloseStream(g_stream);
                 playing[0] = '\0';
@@ -247,7 +405,7 @@ static DWORD WINAPI MusicThread(LPVOID)
 
         // The next file, once the last one's sound has played: it may have
         // another rate, which takes another voice.
-        if (g_stream.file == NULL && queued == 0)
+        if (!g_stream.open && queued == 0)
         {
             char name[MUSIC_NAME] = "";
             playingAll = track[0] == '\0';
@@ -284,10 +442,7 @@ static DWORD WINAPI MusicThread(LPVOID)
                 Sleep(480); // Music is empty, or the track won't play: look again soon
                 continue;
             }
-            char path[MAX_PATH];
-            _snprintf(path, sizeof(path), MUSIC_DIR "\\%s", name);
-            path[sizeof(path) - 1] = '\0';
-            if (!OpenStream(g_stream, path))
+            if (!OpenStream(g_stream, name))
             {
                 LogTrack("couldn't open", name);
                 strcpy(failed, name);
@@ -297,7 +452,7 @@ static DWORD WINAPI MusicThread(LPVOID)
             LogTrack("playing", name);
         }
 
-        while (g_stream.file != NULL && queued < MUSIC_QUEUED)
+        while (g_stream.open && queued < MUSIC_QUEUED)
         {
             short *out = buffers[nextBuffer];
             int count = 0; // samples, both channels'
@@ -318,6 +473,31 @@ static DWORD WINAPI MusicThread(LPVOID)
                     }
                     CloseStream(g_stream);
                     break;
+                }
+                // With all of them, each fades in and out, so songs don't cut
+                // into each other; a track on a loop runs straight round.
+                if (playingAll)
+                {
+                    const long rate = g_stream.hz, fadeIn = rate * 3 / 2, fadeOut = rate * 3;
+                    const long from = g_stream.played - samples, left = SamplesLeft(g_stream) + samples;
+                    if (from < fadeIn || left < fadeOut)
+                    {
+                        for (int i = 0; i < samples; ++i)
+                        {
+                            float gain = 1.0f;
+                            if (from + i < fadeIn)
+                                gain = (float)(from + i) / fadeIn;
+                            if (left - i < fadeOut)
+                            {
+                                const float fade = (float)(left - i) / fadeOut;
+                                gain = fade < gain ? fade : gain;
+                            }
+                            if (gain < 0.0f)
+                                gain = 0.0f;
+                            for (int c = 0; c < g_stream.channels; ++c)
+                                frame[i * g_stream.channels + c] = (short)(frame[i * g_stream.channels + c] * gain);
+                        }
+                    }
                 }
                 memcpy(out + count, frame, samples * g_stream.channels * sizeof(short));
                 count += samples * g_stream.channels;

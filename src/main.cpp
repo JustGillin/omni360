@@ -604,13 +604,18 @@ static bool MusicSetting()
     return _stricmp(value, "on") == 0;
 }
 
-// Its track: a file name in Music, or "" for all of them, shuffled - as
-// it is when the track picked has gone from Music since.
+// Its track: a bundled one's id, a file name in Music, or "" for all of
+// them, shuffled - as it is when the track picked has gone from Music since.
 static void MusicTrackSetting(char *out, size_t size)
 {
     GetSettingsShort(MUSIC_TRACK_KEY, out, size);
     if (out[0] == '\0')
         return;
+    int bundledCount = 0;
+    const BundledTrack *bundled = BundledMusic(&bundledCount);
+    for (int i = 0; i < bundledCount; ++i)
+        if (strcmp(bundled[i].id, out) == 0)
+            return;
     char path[MAX_PATH];
     _snprintf(path, sizeof(path), MUSIC_DIR "\\%s", out);
     path[sizeof(path) - 1] = '\0';
@@ -17020,41 +17025,58 @@ static int ListMusic(char (*names)[128], char (*shown)[128], int max)
     return count;
 }
 
-// A on Music: all of them, shuffled, one on a loop, or one found on a drive
-// and copied into Music. True with it saved.
+// A on Music: all of them, shuffled; one on a loop - Omni360's own, then
+// Music's; or one found on a drive and copied into Music. True with it saved.
 static bool PickMusic()
 {
     static char names[MUSIC_LISTED_MAX][128];
     static char shown[MUSIC_LISTED_MAX][128];
-    const char *labels[MUSIC_LISTED_MAX + 2], *notes[MUSIC_LISTED_MAX + 2];
-    int icons[MUSIC_LISTED_MAX + 2];
-    const int count = ListMusic(names, shown, MUSIC_LISTED_MAX);
+    int bundledCount = 0;
+    const BundledTrack *bundled = BundledMusic(&bundledCount);
+    const char *values[MUSIC_LISTED_MAX + 8];
+    const char *labels[MUSIC_LISTED_MAX + 10], *notes[MUSIC_LISTED_MAX + 10];
+    int icons[MUSIC_LISTED_MAX + 10];
+    const int own = ListMusic(names, shown, MUSIC_LISTED_MAX);
     char now[128];
     MusicTrackSetting(now, sizeof(now));
+    int count = 0; // tracks, after All
+    for (int i = 0; i < bundledCount && i < 8; ++i)
+    {
+        values[count] = bundled[i].id;
+        labels[count + 1] = bundled[i].name;
+        notes[count + 1] = "Omni360";
+        ++count;
+    }
+    for (int i = 0; i < own; ++i)
+    {
+        values[count] = names[i];
+        labels[count + 1] = shown[i];
+        notes[count + 1] = NULL;
+        ++count;
+    }
     int focus = 0;
     labels[0] = Tr(STR_MUSIC_ALL);
-    notes[0] = count == 0 ? Tr(STR_MUSIC_NONE_YET) : NULL;
+    notes[0] = NULL;
     icons[0] = now[0] == '\0' ? UI_ICON_CHECK : UI_ICON_FOLDER;
     for (int i = 0; i < count; ++i)
     {
-        labels[i + 1] = shown[i];
-        notes[i + 1] = NULL;
-        icons[i + 1] = _stricmp(names[i], now) == 0 ? UI_ICON_CHECK : UI_ICON_FILE;
+        icons[i + 1] = _stricmp(values[i], now) == 0 ? UI_ICON_CHECK : UI_ICON_FILE;
         if (icons[i + 1] == UI_ICON_CHECK)
             focus = i + 1;
     }
     labels[count + 1] = Tr(STR_MUSIC_FIND);
     notes[count + 1] = NULL; // the help line says where it goes: a note here cuts the name off
     icons[count + 1] = UI_ICON_USB;
-    if (count == 0)
-        focus = count + 1; // nothing here yet: on finding some
     const int picked = ShowAlertListUI(Tr(STR_MUSIC), Tr(STR_MUSIC_PICK_HELP), labels, notes, count + 2, focus, icons);
     if (picked < 0)
         return false;
 
     char value[128] = "";
     if (picked >= 1 && picked <= count)
-        strcpy(value, names[picked - 1]);
+    {
+        _snprintf(value, sizeof(value), "%s", values[picked - 1]);
+        value[sizeof(value) - 1] = '\0';
+    }
     else if (picked == count + 1)
     {
         static char lastFolder[MAX_TEXT_LENGTH] = "";
@@ -17087,14 +17109,7 @@ static void ToggleMusic()
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
         return;
     }
-    ApplyMusic();
-    if (on)
-    {
-        // No music here yet: straight to the list, which can find some on a drive.
-        static char names[1][128], shown[1][128];
-        if (ListMusic(names, shown, 1) == 0)
-            PickMusic();
-    }
+    ApplyMusic(); // Omni360's own tracks play until some of yours are added
 }
 
 // Left and right on Music volume: ten steps, stopping at either end.
@@ -18251,6 +18266,11 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
             // Static: the rows keep these pointers and draw from them later.
             static char trackLabel[128];
             MusicTrackSetting(trackLabel, sizeof(trackLabel));
+            int bundledCount = 0;
+            const BundledTrack *bundled = BundledMusic(&bundledCount);
+            for (int i = 0; i < bundledCount; ++i)
+                if (strcmp(bundled[i].id, trackLabel) == 0)
+                    _snprintf(trackLabel, sizeof(trackLabel), "%s", bundled[i].name);
             char *dot = strrchr(trackLabel, '.');
             if (dot != NULL && _stricmp(dot, ".mp3") == 0)
                 *dot = '\0';
