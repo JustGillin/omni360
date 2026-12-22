@@ -13576,6 +13576,8 @@ static ThemePreview g_themePreviews[THEME_PREVIEW_MAX];
 static int g_themePreviewNow = -1; // the slot shown, or -1 for none
 static unsigned long g_themePreviewClock = 0;
 
+static void LoadPreviewInto(ThemePreview &p, int maxW);
+
 void UiForgetThemePreviews()
 {
     for (int i = 0; i < THEME_PREVIEW_MAX; ++i)
@@ -13612,7 +13614,13 @@ void UiSetThemePreview(const char *path)
     strncpy(p.path, path, sizeof(p.path) - 1);
     p.lastUsed = g_themePreviewClock;
     g_themePreviewNow = slot;
+    LoadPreviewInto(p, 640);
+}
 
+// p's picture from its path, no wider than maxW: its texture, or NULL.
+static void LoadPreviewInto(ThemePreview &p, int maxW)
+{
+    const char *path = p.path;
     FILE *f = fopen(path, "rb");
     if (f == NULL)
         return;
@@ -13636,9 +13644,9 @@ void UiSetThemePreview(const char *path)
         return;
     }
     // No wider than the panel needs.
-    if (w > 640)
+    if (w > maxW)
     {
-        const int sw = 640, sh = max(1, (int)(h * 640.0f / w + 0.5f));
+        const int sw = maxW, sh = max(1, (int)(h * (float)maxW / w + 0.5f));
         unsigned long *scaled = (unsigned long *)malloc((size_t)sw * sh * sizeof(unsigned long));
         if (scaled != NULL && ScaleArgb(pixels, w, h, 0.0f, 0.0f, (float)w, (float)h, sw, sh, scaled))
         {
@@ -13656,6 +13664,330 @@ void UiSetThemePreview(const char *path)
     p.h = (float)h;
     if (p.texture != NULL)
         NoteArtArrived(p.texture);
+}
+
+// ---------------------------------------------------------------------------
+// The Theme Store: Store > Themes
+// ---------------------------------------------------------------------------
+
+// Its tiles' pictures, by path, smaller than a theme page's: many at once,
+// the least lately drawn let go, and no more than one decoded a frame.
+#define THEME_TILE_MAX 40
+#define THEME_TILE_W   400
+static ThemePreview g_themeTiles[THEME_TILE_MAX];
+static unsigned long g_themeTileClock = 0;
+static bool g_themeTileDecoded = false; // one already, this frame
+
+static const ThemePreview *ThemeTilePicture(const char *path)
+{
+    if (path == NULL || path[0] == '\0')
+        return NULL;
+    int slot = 0;
+    for (int i = 0; i < THEME_TILE_MAX; ++i)
+    {
+        if (g_themeTiles[i].path[0] != '\0' && _stricmp(g_themeTiles[i].path, path) == 0)
+        {
+            g_themeTiles[i].lastUsed = ++g_themeTileClock;
+            return g_themeTiles[i].texture != NULL ? &g_themeTiles[i] : NULL;
+        }
+        if (g_themeTiles[i].lastUsed < g_themeTiles[slot].lastUsed)
+            slot = i;
+    }
+    if (g_themeTileDecoded)
+        return NULL;
+    g_themeTileDecoded = true;
+    ThemePreview &p = g_themeTiles[slot];
+    if (p.texture != NULL)
+        p.texture->Release();
+    memset(&p, 0, sizeof(p));
+    strncpy(p.path, path, sizeof(p.path) - 1);
+    p.lastUsed = ++g_themeTileClock;
+    LoadPreviewInto(p, THEME_TILE_W);
+    return p.texture != NULL ? &p : NULL;
+}
+
+int ThemeStoreAcross()
+{
+    return 4;
+}
+
+// A theme's picture in a box - or, until it's here, a plain card.
+static void DrawThemePicture(const char *path, float x, float y, float w, float h)
+{
+    const ThemePreview *p = ThemeTilePicture(path);
+    if (p != NULL)
+        DrawCoverTexture(p->texture, p->w, p->h, x, y, w, h, g_M.radius,
+                         WithAlpha(0xFFFFFFFF, ArtFade(p->texture)));
+    else
+        FillRoundGradient(x, y, w, h, g_M.radius, COL_STORE_GLOW, COL_SURFACE, false);
+}
+
+struct ThemeStoreLayout
+{
+    StoreLayout S;       // the front page's featured tiles, from labelY down
+    float labelY;        // "Featured"
+    float rowsY;         // the first row's label
+    float tileW, tileH, gap;
+    float labelH;        // a row's name
+    float nameH;         // a tile's name and author, under it
+    float pitch;         // a row to the next
+};
+
+static ThemeStoreLayout LayOutThemeStore(const ThemeStoreView &view, bool featured)
+{
+    ThemeStoreLayout L;
+    L.S = LayOutStore();
+    L.labelY = g_M.listY;
+    L.S.top = L.labelY + LineHeight(1.05f) * 1.3f + S(10.0f);
+    L.gap = S(18.0f);
+    const int across = ThemeStoreAcross();
+    L.tileW = (g_M.contentW - (across - 1) * L.gap) / across;
+    L.tileH = L.tileW * 9.0f / 16.0f;
+    L.labelH = LineHeight(0.95f) * 1.3f + S(8.0f);
+    L.nameH = S(8.0f) + LineHeight(0.82f) * 1.25f + LineHeight(0.7f) * 1.25f;
+    L.rowsY = featured ? L.S.top + L.S.heroH + S(30.0f) : g_M.listY;
+    L.pitch = view.grid ? L.tileH + L.nameH + S(12.0f) : L.labelH + L.tileH + L.nameH + S(20.0f);
+    return L;
+}
+
+// Where row r's tiles start, down the page.
+static float ThemeRowTileY(const ThemeStoreLayout &L, int r)
+{
+    return L.rowsY + L.labelH + r * L.pitch;
+}
+
+static void ThemeBadge(const char *badge, float x, float y, float w, bool quads)
+{
+    if (badge == NULL || badge[0] == '\0')
+        return;
+    const TilePill p = PillFor(badge, x, y, w);
+    if (quads)
+        FillRound(p.x, p.y, p.w, p.h, p.h * 0.5f, COL_PILL);
+    else if (TextInClip(p.y, p.h))
+        TextMid(p.x + p.w * 0.5f, p.y + p.h * 0.5f, 0.56f, COL_ON_IMAGE, badge, ATGFONT_CENTER_X, 0.0f, true);
+}
+
+void RenderThemeStoreFrame(ThemeStoreView &view, const UiHint *hints, int hintCount)
+{
+    if (!g_Initialized)
+        return;
+    g_themeTileDecoded = false;
+
+    const int heroCount = view.grid ? 0 : (view.featuredCount < STORE_FEATURED_MAX ? view.featuredCount
+                                                                                    : STORE_FEATURED_MAX);
+    const ThemeStoreLayout L = LayOutThemeStore(view, heroCount > 0);
+    const int across = ThemeStoreAcross();
+    const int rowCount = view.rowCount < THEME_STORE_ROWS_MAX ? view.rowCount : THEME_STORE_ROWS_MAX;
+
+    // Focus: on a featured tile (row -1) or a row's tile.
+    if (view.focusRow < (heroCount > 0 ? -1 : 0))
+        view.focusRow = heroCount > 0 ? -1 : 0;
+    if (view.focusRow > rowCount - 1)
+        view.focusRow = heroCount > 0 && rowCount == 0 ? -1 : rowCount - 1;
+    const int focusCount = view.focusRow < 0 ? heroCount : (rowCount > 0 ? view.rows[view.focusRow].count : 0);
+    if (view.focusPlace > focusCount - 1) view.focusPlace = focusCount - 1;
+    if (view.focusPlace < 0) view.focusPlace = 0;
+    for (int r = 0; r < rowCount; ++r)
+    {
+        ThemeStoreRowView &row = view.rows[r];
+        if (r == view.focusRow)
+        {
+            if (view.focusPlace < row.scroll) row.scroll = view.focusPlace;
+            if (view.focusPlace >= row.scroll + across) row.scroll = view.focusPlace - across + 1;
+        }
+        if (row.scroll > row.count - across) row.scroll = row.count - across;
+        if (row.scroll < 0) row.scroll = 0;
+    }
+
+    // Down the page: the focused row in the middle, the featured tiles at the top.
+    const float clipTop = g_M.listY - S(6.0f);
+    const float clipBottom = PageBottom();
+    float target = 0.0f;
+    if (view.focusRow >= 0 && rowCount > 0)
+    {
+        const float top = ThemeRowTileY(L, view.focusRow) - (view.grid && view.focusRow > 0 ? 0.0f : L.labelH);
+        const float bottom = ThemeRowTileY(L, view.focusRow) + L.tileH + L.nameH;
+        const float last = ThemeRowTileY(L, rowCount - 1) + L.tileH + L.nameH;
+        float most = last - (clipBottom - S(16.0f));
+        if (most < 0.0f) most = 0.0f;
+        target = (top + bottom) * 0.5f - clipTop - (clipBottom - clipTop) * 0.5f;
+        if (target > most) target = most;
+        if (target < 0.0f) target = 0.0f;
+    }
+    view.scroll += (target - view.scroll) * EaseStep(0.3f);
+    if (fabsf(target - view.scroll) < 0.5f)
+        view.scroll = target;
+    const float sy = -view.scroll;
+
+    BeginPageFrame();
+    const bool showToast = ToastVisibleThisFrame();
+    ButtonHint footer[MAX_FOOTER_HINTS];
+    LayoutFooter(hints, hintCount, footer);
+
+    // --- Pass 1: quads ---
+    DrawFrameBase(false);
+    SetClip(g_M.contentX - S(12.0f), clipTop, g_M.contentW + S(24.0f), clipBottom - clipTop);
+
+    for (int i = 0; i < heroCount; ++i)
+    {
+        float x, y, w, h;
+        StoreFeaturedRect(L.S, heroCount, i, &x, &y, &w, &h);
+        y += sy;
+        if (y + h < clipTop || y > clipBottom)
+            continue;
+        DrawThemePicture(view.featured[i].preview, x, y, w, h);
+        FillRoundGradient(x, y + h * 0.5f, w, h * 0.5f, g_M.radius, 0x00000000, 0xD9000000, true);
+        ThemeBadge(view.featured[i].badge, x, y, w, true);
+        if (view.focused && view.focusRow < 0 && view.focusPlace == i)
+            FocusRing(x, y, w, h, g_M.radius);
+    }
+    for (int r = 0; r < rowCount; ++r)
+    {
+        const ThemeStoreRowView &row = view.rows[r];
+        const float y = ThemeRowTileY(L, r) + sy;
+        if (y + L.tileH + L.nameH < clipTop || y - L.labelH > clipBottom)
+            continue;
+        for (int i = row.scroll; i < row.count && i < row.scroll + across; ++i)
+        {
+            const float x = g_M.contentX + (i - row.scroll) * (L.tileW + L.gap);
+            DrawThemePicture(row.tiles[i].preview, x, y, L.tileW, L.tileH);
+            ThemeBadge(row.tiles[i].badge, x, y, L.tileW, true);
+            if (view.focused && view.focusRow == r && view.focusPlace == i)
+                FocusRing(x, y, L.tileW, L.tileH, g_M.radius);
+        }
+    }
+    ClearClip();
+
+    DrawBusyShapes();
+    DrawHeaderQuads(showToast);
+
+    // --- Pass 2: text ---
+    g_UiFont.Begin();
+    DrawSidebarText(false);
+    DrawHeaderText(view.title, view.subtitle, showToast);
+    DrawBusyText();
+
+    SetClip(0.0f, clipTop, g_M.screenW, clipBottom - clipTop);
+    if (heroCount > 0 && TextInClip(L.labelY + sy, LineHeight(1.05f) * 1.2f))
+        TextFit(g_M.contentX, L.labelY + sy, 1.05f, COL_TEXT, view.featuredLabel, g_M.contentW, true);
+    for (int i = 0; i < heroCount; ++i)
+    {
+        float x, y, w, h;
+        StoreFeaturedRect(L.S, heroCount, i, &x, &y, &w, &h);
+        y += sy;
+        ThemeBadge(view.featured[i].badge, x, y, w, false);
+        const float pad = i == 0 ? S(28.0f) : S(18.0f);
+        const float nameMul = i == 0 ? 1.4f : 0.9f, byMul = i == 0 ? 0.8f : 0.7f;
+        const float byY = y + h - pad - LineHeight(byMul) * 1.2f;
+        const float nameY = byY - S(4.0f) - LineHeight(nameMul) * 1.2f;
+        if (TextInClip(nameY, LineHeight(nameMul) * 1.2f))
+            TextFit(x + pad, nameY, nameMul, COL_ON_IMAGE, view.featured[i].name, w - pad * 2.0f, true);
+        if (view.featured[i].author != NULL && TextInClip(byY, LineHeight(byMul) * 1.2f))
+            TextFit(x + pad, byY, byMul, COL_ON_IMAGE2, view.featured[i].author, w - pad * 2.0f);
+    }
+    for (int r = 0; r < rowCount; ++r)
+    {
+        const ThemeStoreRowView &row = view.rows[r];
+        const float y = ThemeRowTileY(L, r) + sy;
+        if (row.name != NULL && row.name[0] != '\0' && TextInClip(y - L.labelH, LineHeight(0.95f) * 1.2f))
+            Text(g_M.contentX, y - L.labelH, 0.95f, COL_TEXT, row.name, 0, 0.0f, true);
+        for (int i = row.scroll; i < row.count && i < row.scroll + across; ++i)
+        {
+            const float x = g_M.contentX + (i - row.scroll) * (L.tileW + L.gap);
+            ThemeBadge(row.tiles[i].badge, x, y, L.tileW, false);
+            const bool focused = view.focused && view.focusRow == r && view.focusPlace == i;
+            const float nameY = y + L.tileH + S(8.0f);
+            if (TextInClip(nameY, LineHeight(0.82f) * 1.2f))
+                TextFit(x, nameY, 0.82f, focused ? COL_TEXT : COL_TEXT2, row.tiles[i].name, L.tileW, true);
+            const float byY = nameY + LineHeight(0.82f) * 1.25f;
+            if (row.tiles[i].author != NULL && TextInClip(byY, LineHeight(0.7f) * 1.2f))
+                TextFit(x, byY, 0.7f, COL_DIM, row.tiles[i].author, L.tileW);
+        }
+    }
+    if (view.message != NULL && view.message[0] != '\0')
+        TextMid(g_M.contentX + g_M.contentW * 0.5f, (heroCount > 0 ? L.rowsY : g_M.listY) + S(80.0f) + sy, 0.95f,
+                COL_TEXT2, view.message, ATGFONT_CENTER_X, g_M.contentW);
+    ClearClip();
+
+    g_UiFont.SetBold(false);
+    g_UiFont.SetScaleFactors(1.0f, 1.0f);
+    g_UiFont.End();
+    EndFrame();
+}
+
+// A theme's own page: its picture large on the left, what it is on the right.
+void RenderThemeDetailFrame(const ThemeDetailView &view, const UiHint *hints, int hintCount)
+{
+    if (!g_Initialized)
+        return;
+    const float top = g_M.listYTitleOnly;
+    const float picW = floorf(g_M.contentW * 0.58f), picH = floorf(picW * 9.0f / 16.0f);
+    const float colX = g_M.contentX + picW + S(36.0f);
+    const float colW = g_M.contentX + g_M.contentW - colX;
+    const ThemePreview *preview =
+        g_themePreviewNow >= 0 && g_themePreviews[g_themePreviewNow].texture != NULL ? &g_themePreviews[g_themePreviewNow]
+                                                                                     : NULL;
+
+    BeginPageFrame();
+    const bool showToast = ToastVisibleThisFrame();
+    ButtonHint footer[MAX_FOOTER_HINTS];
+    LayoutFooter(hints, hintCount, footer);
+
+    DrawFrameBase(false);
+    ShadowRound(g_M.contentX, top + S(10.0f), picW, picH, g_M.radius, S(26.0f), COL_SHADOW);
+    if (preview != NULL)
+        DrawCoverTexture(preview->texture, preview->w, preview->h, g_M.contentX, top, picW, picH, g_M.radius,
+                         WithAlpha(0xFFFFFFFF, ArtFade(preview->texture)));
+    else
+        FillRoundGradient(g_M.contentX, top, picW, picH, g_M.radius, COL_STORE_GLOW, COL_SURFACE, false);
+    ThemeBadge(view.badge, g_M.contentX, top, picW, true);
+    DrawBusyShapes();
+    DrawHeaderQuads(showToast);
+
+    g_UiFont.Begin();
+    DrawSidebarText(false);
+    DrawHeaderText(view.title, NULL, showToast);
+    DrawBusyText();
+    ThemeBadge(view.badge, g_M.contentX, top, picW, false);
+
+    float y = top;
+    const int nameLines = TextWrapped(colX, y, 1.5f, COL_TEXT, view.name, colW, LineHeight(1.5f) * 1.15f, 2, true);
+    y += nameLines * LineHeight(1.5f) * 1.15f + S(6.0f);
+    if (view.byLine != NULL && view.byLine[0] != '\0')
+    {
+        TextFit(colX, y, 0.95f, COL_TEXT, view.byLine, colW);
+        y += LineHeight(0.95f) * 1.3f;
+    }
+    if (view.facts != NULL && view.facts[0] != '\0')
+    {
+        y += TextWrapped(colX, y, 0.75f, COL_TEXT2, view.facts, colW, LineHeight(0.75f) * 1.25f, 2) *
+             LineHeight(0.75f) * 1.25f;
+    }
+    y += S(18.0f);
+    if (view.description != NULL && view.description[0] != '\0')
+    {
+        y += TextWrapped(colX, y, 0.85f, COL_TEXT, view.description, colW, LineHeight(0.85f) * 1.3f, 8) *
+             LineHeight(0.85f) * 1.3f;
+        y += S(14.0f);
+    }
+    if (view.includes != NULL && view.includes[0] != '\0')
+    {
+        y += TextWrapped(colX, y, 0.75f, COL_TEXT2, view.includes, colW, LineHeight(0.75f) * 1.25f, 3) *
+             LineHeight(0.75f) * 1.25f;
+        y += S(8.0f);
+    }
+    if (view.tagsLine != NULL && view.tagsLine[0] != '\0')
+        y += TextWrapped(colX, y, 0.72f, COL_DIM, view.tagsLine, colW, LineHeight(0.72f) * 1.25f, 2) *
+             LineHeight(0.72f) * 1.25f;
+    // Under the picture: who it's from, so no one takes it for Omni360's own.
+    if (view.note != NULL && view.note[0] != '\0')
+        TextWrapped(g_M.contentX, top + picH + S(24.0f), 0.75f, COL_TEXT2, view.note, picW,
+                    LineHeight(0.75f) * 1.3f, 3);
+
+    g_UiFont.SetBold(false);
+    g_UiFont.SetScaleFactors(1.0f, 1.0f);
+    g_UiFont.End();
+    EndFrame();
 }
 
 struct ThemePageLayout
@@ -13690,8 +14022,19 @@ void RenderThemePageFrame(ThemePageView &view, const UiHint *hints, int hintCoun
     if (!g_Initialized)
         return;
 
-    const ThemePageLayout L = LayOutThemePage(view.tabCount > 0);
+    const bool button = view.storeButton != NULL && view.storeButton[0] != '\0';
+    ThemePageLayout L = LayOutThemePage(view.tabCount > 0 || button);
+    if (button)
+    {
+        // The button is a row's size, so the list under it moves down by one.
+        L.tabsH = L.rowH;
+        L.top = L.tabsY + L.tabsH + S(18.0f);
+        L.rows = (int)((L.bottom - L.top + L.gap) / (L.rowH + L.gap));
+        if (L.rows < 1)
+            L.rows = 1;
+    }
     const int count = view.names != NULL && view.count > 0 ? view.count : 0;
+    const int rowFocus = view.storeFocused ? -1 : view.selected; // the row with the ring
     if (view.selected < view.scroll)
         view.scroll = view.selected;
     if (view.selected >= view.scroll + L.rows)
@@ -13723,6 +14066,13 @@ void RenderThemePageFrame(ThemePageView &view, const UiHint *hints, int hintCoun
         }
     }
 
+    if (button)
+    {
+        FillRound(L.listX, L.tabsY, L.listW, L.tabsH, g_M.radius, view.storeFocused ? COL_SURFACE_HI : COL_SURFACE);
+        if (view.storeFocused)
+            FocusRing(L.listX, L.tabsY, L.listW, L.tabsH, g_M.radius);
+    }
+
     const float tickD = S(24.0f);
     for (int r = 0; r < L.rows; ++r)
     {
@@ -13730,14 +14080,14 @@ void RenderThemePageFrame(ThemePageView &view, const UiHint *hints, int hintCoun
         if (i >= count)
             break;
         const float y = L.top + r * (L.rowH + L.gap);
-        FillRound(L.listX, y, L.listW, L.rowH, g_M.radius, i == view.selected ? COL_SURFACE_HI : COL_SURFACE);
+        FillRound(L.listX, y, L.listW, L.rowH, g_M.radius, i == rowFocus ? COL_SURFACE_HI : COL_SURFACE);
         if (i == view.inUse)
         {
             FillRound(L.listX + L.listW - tickD - S(16.0f), y + (L.rowH - tickD) * 0.5f, tickD, tickD,
                       tickD * 0.5f, COL_GREEN);
             DrawTick(L.listX + L.listW - tickD * 0.5f - S(16.0f), y + L.rowH * 0.5f, tickD, COL_ON_ACCENT);
         }
-        if (i == view.selected)
+        if (i == rowFocus)
             FocusRing(L.listX, y, L.listW, L.rowH, g_M.radius);
     }
     if (count > L.rows) // beside the list, not at the page's edge
@@ -13786,6 +14136,13 @@ void RenderThemePageFrame(ThemePageView &view, const UiHint *hints, int hintCoun
     for (int i = 0; i < tabs; ++i)
         TextMid(tabX[i] + tabW[i] * 0.5f, L.tabsY + L.tabsH * 0.5f, FILTER_LABEL_SIZE,
                 i == view.tab ? COL_ON_ACCENT : COL_TEXT2, view.tabs[i], ATGFONT_CENTER_X, 0.0f, true);
+    if (button)
+    {
+        TextMid(L.listX + S(20.0f), L.tabsY + L.tabsH * 0.5f, 0.9f, COL_GREEN_TEXT, view.storeButton,
+                ATGFONT_TRUNCATED, L.listW - S(64.0f), true);
+        TextMid(L.listX + L.listW - S(20.0f), L.tabsY + L.tabsH * 0.5f, 0.9f, COL_TEXT2, "\xE2\x80\xBA",
+                ATGFONT_RIGHT, 0.0f, true);
+    }
 
     for (int r = 0; r < L.rows; ++r)
     {

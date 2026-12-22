@@ -1,4 +1,4 @@
-# Theme Store (design)
+# Theme Store
 
 How people share themes, how they're checked, and how Omni360 finds,
 downloads and applies them. All three phases below are built: the repo is
@@ -26,7 +26,7 @@ git, only a GitHub account and a zip.
    zip onto a phone or PC with **Y Share** on the Themes page (see
    [Sharing from the console](#sharing-from-the-console-phase-3-as-built)).
 2. **Submit:** the repo's "Submit a theme" issue form. Fields: the zip
-   attached, and checkboxes - the art is mine or fan art I'm allowed to
+   attached, a category (see [Categories](#categories)), and checkboxes - the art is mine or fan art I'm allowed to
    share as fan art, fonts are free to share, nothing adult or hateful.
    Updating a theme is the same form with "Update to: <id>".
 3. **Checks run by themselves** (a GitHub Action on the issue). The Action
@@ -34,6 +34,8 @@ git, only a GitHub account and a zip.
    `checks-passed` or `needs-changes`. See [Checks](#checks).
 4. **Review:** the maintainer looks at the preview, the pictures and the
    text, and comments `/approve` (or asks for changes, or closes it).
+   `/approve <category>` publishes it in a different category from the one
+   picked on the form.
 5. **Publish** (the Action, on `/approve`):
    - builds the final zip from the cleaned files (not the uploaded zip),
    - makes a Release `<id>-v<version>` with that zip as its asset,
@@ -43,6 +45,27 @@ git, only a GitHub account and a zip.
 6. **Updates:** only the owner's GitHub account (or the maintainer) can
    update a theme. Each update is a new Release; the index points at the
    newest.
+
+## Categories
+
+A fixed list, picked on the submit form; each is a row of its own in the
+store, in this order: **Dashboards**, **Games**, **Films and TV**,
+**Music**, **Anime**, **Art and colour**, **Other**. A theme with none is
+Other. The list is `CATEGORIES` in the repo's `tools/themestore.py`; the
+console has its own translated name for each, and shows a category it
+doesn't know by the index's name.
+
+## Maintainer commands
+
+On a published theme's issue (labelled `published`), the maintainer can
+comment:
+
+- `/feature` - adds it to Featured, last; `/unfeature` takes it off. The
+  first five are shown, in the order they were featured.
+- `/category <name>` - moves it to another category.
+
+Each is the `maintain` workflow: it changes `themes.json`, commits it, and
+answers on the issue. Only the repo's owner can run them.
 
 ## Checks
 
@@ -98,6 +121,10 @@ calls the GitHub API (60 requests an hour without a login).
     { "tag": "naruto", "count": 3 }
   ],
   "featured": ["gears-of-war"],
+  "categories": [
+    { "id": "dashboards", "name": "Dashboards", "count": 7 },
+    { "id": "games", "name": "Games", "count": 1 }
+  ],
   "themes": [
     {
       "id": "gears-of-war",
@@ -107,6 +134,8 @@ calls the GitHub API (60 requests an hour without a login).
       "version": "1.2",
       "description": "Gunmetal and embers.",
       "tags": ["dark", "red", "gears of war", "games"],
+      "category": "games",
+      "has": ["sounds", "wallpaper"],
       "format": 2,
       "minApp": "0.29.0",
       "preview": "previews/gears-of-war.jpg",
@@ -125,7 +154,13 @@ calls the GitHub API (60 requests an hour without a login).
   older apps can't read; adding fields doesn't need a bump.
 - `tags` (top) lists every tag with how many themes use it, most used first,
   so the console can show the filter list without counting tags itself.
-- `featured` is the maintainer's picks, shown first.
+- `featured` is the maintainer's picks, in order, shown first (see
+  [Maintainer commands](#maintainer-commands)).
+- `categories` (top) lists every category with how many themes are in it,
+  in the store's order.
+- `category` is one of their ids; `has` says what the theme brings of its
+  own: any of `sounds`, `font`, `icons`, `buttons`, `wallpaper`,
+  `pictures`, worked out from its files when it's published.
 - `id` is the folder name made lowercase with dashes, set at first publish
   and never changed, so "installed" and "update available" match across
   renames.
@@ -156,11 +191,31 @@ calls the GitHub API (60 requests an hour without a login).
 
 ## Console side
 
-- **Store > Themes:** Featured first, then a grid of previews. Sort (a
-  modal): Popular, New, Updated, A–Z. Filter (a modal): by tag group. Search
-  with the keyboard.
-- **A theme's page:** the preview large, name, author, description, tags,
-  size, and Download / Use / Update / Delete as fits.
+Every theme in the store is a community theme, so the store says so: its
+title is **Community themes**, "Made and shared by Omni360 players" under
+it, "by <author>" on every tile, and a theme's page says who made and
+shared it.
+
+- **Store > Themes** (beside Ports), or **Browse community themes** at
+  the top of Personalize > Theme: Featured across the top, then rows: Popular, Newest,
+  Recently updated (only themes updated since they were added), and one
+  for each category with themes in it. Each tile is the preview, the name
+  and "by <author>", with **Installed** or **Update** on it as fits.
+- **Y Search:** the keyboard; matches name, author, description and tags.
+- **X Filter:** a modal of switches - Own sounds, font, icons, buttons,
+  wallpaper or pictures, and Works on this Omni360 - plus Clear filters.
+- A search or a filter shows one grid of the themes that match, the most
+  downloaded first. **B** goes back to the whole store, and **B** again
+  leaves.
+- **A theme's page:** the preview large, the name, "by <author>", version,
+  size, downloads and category, the description, what it comes with, and
+  its tags. **A** downloads it, updates it, or uses it. **Y More by
+  <author>** lists everything they made, when they made more than one.
+  Deleting is on Personalize > Theme.
+- The previews download as the store is browsed; the console keeps the 40
+  most recently shown in memory.
+- **Testing:** a `game:\Store\themes-test.json` on the console is read in
+  place of the published index, and not cached.
 - **Installing:** download the zip, check its sha256, unzip with
   ZipExtract (refusing any path outside the folder) into
   `game:\Themes\<id>`, add `store-id:` and `store-version:` lines to its

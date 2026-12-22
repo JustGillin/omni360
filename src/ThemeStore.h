@@ -21,6 +21,26 @@
 #define THEME_STORE_MAX 256
 #define THEME_STORE_TAGS 10
 
+// What a theme brings of its own, as the index's "has" says: the filters.
+enum ThemePart
+{
+    THEME_HAS_SOUNDS    = 1 << 0,
+    THEME_HAS_FONT      = 1 << 1,
+    THEME_HAS_ICONS     = 1 << 2,
+    THEME_HAS_BUTTONS   = 1 << 3,
+    THEME_HAS_WALLPAPER = 1 << 4,
+    THEME_HAS_PICTURES  = 1 << 5
+};
+#define THEME_PART_COUNT 6
+
+// The store's categories, as the index names them; a theme is in one.
+#define THEME_CATEGORY_MAX 16
+struct ThemeCategory
+{
+    char id[24];   // "dashboards"
+    char name[40]; // "Dashboards" - English, as the index has it
+};
+
 struct StoreTheme
 {
     char id[48];           // stable: what installed copies remember
@@ -39,6 +59,9 @@ struct StoreTheme
     unsigned long size;    // the zip's bytes
     long downloads;
     bool featured;
+    int featuredRank;      // its place in the maintainer's Featured, from 0; -1 if it isn't
+    char category[24];     // a ThemeCategory's id, "" for none
+    unsigned int has;      // ThemePart bits
 };
 
 enum ThemeStoreState
@@ -55,6 +78,9 @@ void StartThemeStore();
 // The list as it is now, into out (up to max). changeCount goes up each time
 // it changes, so the page knows to sort it again.
 ThemeStoreState GetThemeStore(StoreTheme *out, int max, int *count, unsigned long *changeCount);
+
+// The index's categories, in its order (out may be NULL): how many.
+int GetThemeCategories(ThemeCategory *out, int max);
 
 // The theme's preview, once it's on the drive: its path into out, true. If
 // it isn't yet, it's asked for (the newest ask first) and this is false -
