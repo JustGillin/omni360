@@ -898,9 +898,12 @@ static bool FetchPortGame(const QueueJob &job, const char *dest, JobResult &resu
     const HomebrewJobSpec &hb = job.homebrew;
 
     // The game's own file rather than a zip of it: downloaded under a name
-    // of its own, then renamed once it's whole. Nothing to unpack.
+    // of its own, then renamed once it's whole. Nothing to unpack. A port
+    // whose game is a zip it reads as one (Sega Rally's srallyc.zip, a MAME
+    // set) takes ".zip" and gets the zip itself.
     const size_t urlLen = strlen(hb.gameUrl);
-    const bool bare = !(urlLen > 4 && _stricmp(hb.gameUrl + urlLen - 4, ".zip") == 0);
+    const bool bare = !(urlLen > 4 && _stricmp(hb.gameUrl + urlLen - 4, ".zip") == 0) ||
+                      (strcspn(hb.gameTypes, ";") == 4 && _strnicmp(hb.gameTypes, ".zip", 4) == 0);
 
     // Where the zip is kept while it comes down, and after a pause.
     char zipPath[700];

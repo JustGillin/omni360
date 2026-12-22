@@ -23171,9 +23171,24 @@ static unsigned long g_featuredHomebrewChanges = (unsigned long)-1;
 // the catalog. Otherwise every featured one but them.
 static bool g_homebrewPorts = false;
 
-// The page's rows that have something in them, in order, as last drawn.
-static int g_homebrewShownRows[HOMEBREW_ROW_COUNT];
+// The Ports page's grid under the featured tiles: every port, A to Z by
+// name - g_portOrder their places in g_featuredHomebrew - as one row,
+// HOMEBREW_ROW_FEATURED, whose place is which of them; drawn a screen's
+// width (StoreRowTilesAcross) a row.
+static int g_portOrder[FEATURED_HOMEBREW_MAX];
+static StoreTileView g_portGridTiles[FEATURED_HOMEBREW_MAX];
+static bool g_portGridInstalled[FEATURED_HOMEBREW_MAX];
+
+static bool HomebrewGrid()
+{
+    return g_homebrewPorts;
+}
+
+// The page's rows that have something in them, in order, as last drawn -
+// the grid's once a row of it - and the first of the grid's, or -1.
+static int g_homebrewShownRows[STORE_ROWS_MAX];
 static int g_homebrewShownCount = 0;
+static int g_homebrewGridFirst = -1;
 
 // Where an item of kind installs. *isSet: it's a folder from Settings, not
 // the usual one.
@@ -23230,6 +23245,8 @@ static int HomebrewRowCount(int row)
 {
     if (row == HOMEBREW_ROW_HERO)
         return g_featuredHomebrewCount < STORE_FEATURED_MAX ? g_featuredHomebrewCount : STORE_FEATURED_MAX;
+    if (row == HOMEBREW_ROW_FEATURED && HomebrewGrid())
+        return g_featuredHomebrewCount; // all of them, A to Z
     if (row == HOMEBREW_ROW_FEATURED)
         return g_featuredHomebrewCount > STORE_FEATURED_MAX ? g_featuredHomebrewCount - STORE_FEATURED_MAX : 0;
     if (row < HOMEBREW_ROW_KINDS || row >= HOMEBREW_ROW_COUNT || g_homebrewPorts)
@@ -23286,6 +23303,19 @@ static void TakeFeaturedHomebrew()
         tile.letter = 0;
         tile.indie = false;
     }
+    // A to Z, for the Ports page's grid.
+    for (int i = 0; i < count; ++i)
+    {
+        int at = i;
+        while (at > 0 && _stricmp(g_featuredHomebrew[g_portOrder[at - 1]].name, g_featuredHomebrew[i].name) > 0)
+        {
+            g_portOrder[at] = g_portOrder[at - 1];
+            at--;
+        }
+        g_portOrder[at] = i;
+    }
+    for (int i = 0; i < count; ++i)
+        g_portGridTiles[i] = g_featuredHomebrewTiles[g_portOrder[i]];
     NameHomebrewCovers();
     RefreshHomebrewPage(); // which of them are installed
 }
@@ -23295,6 +23325,8 @@ static void TakeFeaturedHomebrew()
 // then the port is only half in.
 static bool PortGameThere(const FeaturedHomebrew &port, const char *kindFolder)
 {
+    if (port.gameUrl[0] == '\0')
+        return true; // a port that brings its own
     char path[MAX_TEXT_LENGTH + 160];
     _snprintf(path, sizeof(path), "%s\\%s\\Omni360-game.zip", kindFolder, port.folder);
     path[sizeof(path) - 1] = '\0';
@@ -23430,11 +23462,38 @@ static StoreRowsView MakeHomebrewView(const Shell &shell)
     // which have nothing until featured.json has been read - and focus on
     // the same row's place among them, or the first.
     g_homebrewShownCount = 0;
+    g_homebrewGridFirst = -1;
     view.focusRow = 0;
+    const int across = StoreRowTilesAcross();
     for (int r = HOMEBREW_ROW_FEATURED; r < HOMEBREW_ROW_COUNT; ++r)
     {
         if (HomebrewRowCount(r) == 0)
             continue;
+        if (r == HOMEBREW_ROW_FEATURED && HomebrewGrid())
+        {
+            // Every port, A to Z, a screen's width a row; only the first
+            // one named.
+            const int count = HomebrewRowCount(r);
+            for (int i = 0; i < count; ++i)
+                g_portGridInstalled[i] = g_featuredHomebrewInstalled[g_portOrder[i]];
+            g_homebrewGridFirst = g_homebrewShownCount;
+            for (int start = 0; start < count && g_homebrewShownCount < STORE_ROWS_MAX; start += across)
+            {
+                const int v = g_homebrewShownCount++;
+                g_homebrewShownRows[v] = r;
+                StoreRowView &row = view.rows[v];
+                row.name = start == 0 ? Tr(STR_PORTS_A_TO_Z) : NULL;
+                row.tiles = &g_portGridTiles[start];
+                row.count = count - start < across ? count - start : across;
+                row.scroll = 0;
+                view.installed[v] = &g_portGridInstalled[start];
+                if (r == shell.homebrewRow && shell.homebrewPlace >= start && shell.homebrewPlace < start + across)
+                    view.focusRow = v;
+            }
+            continue;
+        }
+        if (g_homebrewShownCount >= STORE_ROWS_MAX)
+            break;
         const int v = g_homebrewShownCount++;
         g_homebrewShownRows[v] = r;
         StoreRowView &row = view.rows[v];
@@ -23457,8 +23516,11 @@ static StoreRowsView MakeHomebrewView(const Shell &shell)
             view.focusRow = v;
     }
     view.rowCount = g_homebrewShownCount;
+    view.grid = g_homebrewGridFirst >= 0;
     // On the tiles, the rows keep where they are.
     view.focusPlace = onHero ? view.rows[view.focusRow].scroll : shell.homebrewPlace;
+    if (!onHero && g_homebrewGridFirst >= 0 && shell.homebrewRow == HOMEBREW_ROW_FEATURED)
+        view.focusPlace = shell.homebrewPlace % across; // its column in the grid's row
     view.scroll = shell.homebrewScroll;
     view.focused = !shell.sidebarFocused;
     return view;
@@ -23470,7 +23532,11 @@ static void KeepHomebrewView(Shell &shell, const StoreRowsView &view)
 {
     shell.homebrewScroll = view.scroll;
     for (int v = 0; v < g_homebrewShownCount; ++v)
+    {
+        if (g_homebrewShownRows[v] == HOMEBREW_ROW_FEATURED && g_homebrewGridFirst >= 0)
+            continue; // the grid's rows don't scroll
         shell.homebrewRowScroll[g_homebrewShownRows[v]] = view.rows[v].scroll;
+    }
     if (view.featuredFocus >= 0)
     {
         shell.homebrewRow = HOMEBREW_ROW_HERO;
@@ -23480,6 +23546,8 @@ static void KeepHomebrewView(Shell &shell, const StoreRowsView &view)
     {
         shell.homebrewRow = g_homebrewShownRows[view.focusRow];
         shell.homebrewPlace = view.focusPlace;
+        if (shell.homebrewRow == HOMEBREW_ROW_FEATURED && g_homebrewGridFirst >= 0)
+            shell.homebrewPlace = (view.focusRow - g_homebrewGridFirst) * StoreRowTilesAcross() + view.focusPlace;
     }
 }
 
@@ -23526,7 +23594,7 @@ static void ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
         AppendText(facts, sizeof(facts), STORE_MIDDOT, item.size);
     if (facts[0] != '\0')
         body = std::string(facts) + "\n\n" + body;
-    if (item.port != NULL)
+    if (item.port != NULL && item.port->gameUrl[0] != '\0')
     {
         // The game it plays, which no other way of getting a port brings.
         char game[200], zipSize[32] = "";
@@ -23576,7 +23644,7 @@ static void ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
     // A port's game comes from Internet Archive, which wants the keys - asked
     // for here if there are none, as any download from it does.
     char auth[IAS3_AUTH_HEADER_MAX] = "";
-    if (item.port != NULL && !GetArchiveOrgAuthHeader(auth, sizeof(auth)))
+    if (item.port != NULL && item.port->gameUrl[0] != '\0' && !GetArchiveOrgAuthHeader(auth, sizeof(auth)))
         return;
 
     if (!set)
@@ -23645,7 +23713,20 @@ static void ShowFeaturedHomebrew(Shell &shell, int index)
     if (item.size > 0)
         FormatBytes(item.size, size, sizeof(size));
     char from[200];
-    if (item.release == FEATURED_RELEASE_FOUND && item.published[0] != '\0')
+    if (item.repo[0] == '\0')
+    {
+        // A port on Internet Archive: its item, the part of the address
+        // after download/.
+        char archived[96];
+        const char *id = item.url + 29; // "https://archive.org/download/"
+        _snprintf(archived, sizeof(archived), "%.*s", (int)strcspn(id, "/"), id);
+        archived[sizeof(archived) - 1] = '\0';
+        if (item.published[0] != '\0')
+            TrFormat(from, sizeof(from), STR_HOMEBREW_FROM_ARCHIVE_ON, archived, item.published);
+        else
+            TrFormat(from, sizeof(from), STR_HOMEBREW_FROM_ARCHIVE, archived);
+    }
+    else if (item.release == FEATURED_RELEASE_FOUND && item.published[0] != '\0')
         TrFormat(from, sizeof(from), STR_HOMEBREW_FROM_GITHUB_ON, item.repo, item.published);
     else
         TrFormat(from, sizeof(from), STR_HOMEBREW_FROM_GITHUB, item.repo);
@@ -30007,6 +30088,18 @@ static unsigned long IndieJobCoverKey(const QueueJobSnapshot &job)
     return (game != NULL && ArcadeSetOf(game) == ARCADE_XBLIG) ? IndieCoverKey(game->name) : byName;
 }
 
+// A job's cover key: a homebrew's or port's by its folder - its gameName is
+// where it went ("Hdd1:\Ports\Crash Team Racing"), for its card's second
+// line - as the Store shows it; anything else's as IndieJobCoverKey has it.
+static unsigned long QueueJobCoverKey(const QueueJobSnapshot &job)
+{
+    if (job.kind != QUEUE_JOB_HOMEBREW)
+        return IndieJobCoverKey(job);
+    const char *folder = strrchr(job.gameName, '\\');
+    folder = folder != NULL ? folder + 1 : job.gameName;
+    return folder[0] != '\0' ? HomebrewCoverKey(folder) : 0;
+}
+
 // Puts a job at the front of the row, if it isn't already in it. Already
 // there means it was noted on an earlier frame, and where it sits then is
 // where it belongs - the row is in the order jobs finished.
@@ -30026,11 +30119,13 @@ static void NoteQueueRecent(Shell &shell, const QueueJobSnapshot &job)
     QueueRecent &r = shell.queueRecents[0];
     r.id = job.id;
     r.titleId = job.titleId;
-    r.coverKey = IndieJobCoverKey(job);
+    r.coverKey = QueueJobCoverKey(job);
     // DLC and updates say so first, so a game's box art over one doesn't
     // read as the game itself having installed (and survives the tile
     // shortening the name).
     const char *who = job.gameName[0] != '\0' ? job.gameName : job.title;
+    if (job.kind == QUEUE_JOB_HOMEBREW)
+        who = job.title; // its gameName is where it went
     if (job.kind == QUEUE_JOB_DLC_PACK && ArcadeGameByRar(job.title) == NULL) // an arcade or indie game is a game
         TrFormat(r.name, sizeof(r.name), STR_QUEUE_RECENT_DLC, who);
     else if (job.kind == QUEUE_JOB_TITLE_UPDATE)
@@ -30155,7 +30250,10 @@ static void SnapshotQueue(Shell &shell, const Library &lib)
         shell.queueRecentRows[i].name = shell.queueRecents[i].name;
         shell.queueRecentRows[i].titleId = shell.queueRecents[i].titleId;
         shell.queueRecentRows[i].coverKey = shell.queueRecents[i].coverKey;
-        shell.queueRecentRows[i].libraryIndex = LibraryIndexForTitle(lib, shell.queueRecents[i].titleId);
+        // No title ID (homebrew, ports) is no game's: 0 would find the first
+        // library game without one.
+        shell.queueRecentRows[i].libraryIndex =
+            shell.queueRecents[i].titleId != 0 ? LibraryIndexForTitle(lib, shell.queueRecents[i].titleId) : -1;
     }
 
     // Focus can't stay where there's nothing: on an empty row it goes back
@@ -30189,7 +30287,7 @@ static void SnapshotQueue(Shell &shell, const Library &lib)
         // An arcade or indie game is a pack too - its RAR - but reads as the
         // game; a DLC pack's file name is tidied as Find more online does.
         static char tidy[MAX_QUEUE_ROWS][MAX_PATH];
-        row.coverKey = IndieJobCoverKey(job);
+        row.coverKey = QueueJobCoverKey(job);
         if (job.kind == QUEUE_JOB_DLC_PACK && ArcadeGameByRar(job.title) != NULL)
         {
             row.title = job.gameName;
@@ -37210,7 +37308,8 @@ int main()
                             if (HomebrewRowCount(below) == 0)
                                 continue;
                             const int column = StoreRowsColumnUnder(heroCount, place);
-                            place = shell.homebrewRowScroll[below] + column;
+                            const bool grid = below == HOMEBREW_ROW_FEATURED && HomebrewGrid();
+                            place = (grid ? 0 : shell.homebrewRowScroll[below]) + column;
                             if (place > HomebrewRowCount(below) - 1)
                                 place = HomebrewRowCount(below) - 1;
                             row = below;
@@ -37219,13 +37318,51 @@ int main()
                     }
                 }
             }
+            else if (row == HOMEBREW_ROW_FEATURED && HomebrewGrid() && input.nav != 0)
+            {
+                // The Ports page's grid: across within its row - off the left
+                // edge to the sidebar - and up and down a row, off the top to
+                // the featured tile over it.
+                const int count = HomebrewRowCount(row);
+                const int column = place % across;
+                if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT)
+                {
+                    if (column == 0)
+                        FocusSidebar(shell);
+                    else
+                        place--;
+                }
+                else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT)
+                {
+                    if (column + 1 < across && place + 1 < count)
+                        place++;
+                }
+                else if (input.nav == XINPUT_GAMEPAD_DPAD_UP)
+                {
+                    if (place >= across)
+                        place -= across;
+                    else if (HomebrewRowCount(HOMEBREW_ROW_HERO) > 0)
+                    {
+                        place = StoreRowsFeaturedAbove(HomebrewRowCount(HOMEBREW_ROW_HERO), column);
+                        row = HOMEBREW_ROW_HERO;
+                    }
+                }
+                else if (input.nav == XINPUT_GAMEPAD_DPAD_DOWN)
+                {
+                    // To the row below - its last tile, if it's shorter.
+                    if (place / across < (count - 1) / across)
+                        place = place + across < count ? place + across : count - 1;
+                }
+            }
             else if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && place == 0)
             {
                 FocusSidebar(shell);
             }
             else if ((pressed & XINPUT_GAMEPAD_A) && place >= 0 && place < HomebrewRowCount(row))
             {
-                if (row == HOMEBREW_ROW_FEATURED)
+                if (row == HOMEBREW_ROW_FEATURED && HomebrewGrid())
+                    ShowFeaturedHomebrew(shell, g_portOrder[place]);
+                else if (row == HOMEBREW_ROW_FEATURED)
                     ShowFeaturedHomebrew(shell, STORE_FEATURED_MAX + place);
                 else
                     ShowHomebrewItem(shell, HomebrewItemAt(row, place));

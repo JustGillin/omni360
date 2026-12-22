@@ -1,0 +1,4 @@
+LaunchBox Games Database, Hexen II (Windows):
+cover (Box - Front, North America): https://images.launchbox-app.com/r2_08bc8e75-60b8-482e-8b33-ceb41249f05c.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/594ed6f8-9824-40d8-8676-c3dab790e3c8.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

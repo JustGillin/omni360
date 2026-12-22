@@ -1,0 +1,4 @@
+LaunchBox Games Database, Super Mario Sunshine (Nintendo GameCube):
+cover (Box - Front, North America): https://images.launchbox-app.com/c953705e-44d3-40f7-ba2b-7dee1b84a768.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/aec342f7-daf3-4c8d-8d31-ffde28353c9a.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

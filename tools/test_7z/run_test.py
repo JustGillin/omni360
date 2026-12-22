@@ -117,6 +117,22 @@ def main():
                 print(f"{'ok  ' if ok else 'FAIL'} {name} ({mode})")
             failures += 0 if ok else 1
 
+    # The folder with files beside it (Hexen II's LICENSES.txt and README.txt
+    # beside hexen2-xenon), the first of them in the solid block: the
+    # folder's files straight in dest, what's beside it left out.
+    top = os.path.dirname(src)
+    for extra in ("LICENSES.txt", "README.txt"):
+        with open(os.path.join(top, extra), "w") as f:
+            f.write("beside the folder\n" * 200)
+    beside = os.path.join(WORK, "in-folder-beside.7z")
+    subprocess.check_call([SEVEN, "a", "-bd", "-y", beside, "-m0=LZMA2", "-ms=on", "LICENSES.txt", "MyApp", "README.txt"],
+                          cwd=top, stdout=subprocess.DEVNULL)
+    for mode, exe in exes:
+        dest = os.path.join(WORK, "out", mode, "in-folder-beside")
+        ok = subprocess.call([exe, beside, dest, "MyApp"]) == 0 and same_tree(expected, dest)
+        print(f"{'ok  ' if ok else 'FAIL'} in-folder-beside ({mode})")
+        failures += 0 if ok else 1
+
     # Not a 7z at all: refused, nothing written.
     junk = os.path.join(WORK, "junk.7z")
     with open(junk, "wb") as f:

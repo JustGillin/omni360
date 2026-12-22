@@ -1,0 +1,4 @@
+LaunchBox Games Database, Grand Theft Auto: Vice City (Windows):
+cover (Box - Front, North America): https://images.launchbox-app.com/3a063393-0409-4fd4-9495-cd56f2df14a6.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/39a547b9-a9cc-424f-afb8-8b244db2ce0f.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

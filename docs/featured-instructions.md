@@ -149,8 +149,12 @@ have said yes to it**. Never add, remove or reorder one while planning games.
 - **description**: plain words about what it does and what it needs. Include
   anything a user should know before installing: an account it needs, data
   it sends.
-- Up to 24 with the ports below, in the file's order: the first five as large
-  tiles with wallpapers, the rest in a row under them.
+- Up to 64 with the ports below (apps before 0.42 read the first 24), in
+  the file's order: the first five as large tiles with wallpapers, the rest
+  in a row under them. On the Ports page the first five ports are featured
+  the same way, and under them every port, those five too, is in a grid
+  A to Z by name, so a port's place in the file only decides whether it's
+  featured.
 - **Art:** each needs a wallpaper and a cover in `art/homebrew/`, or its
   tile is plain. Make them with `python tools/homebrew_art.py make <folder>
   --icon icon.png` (add `--wallpaper` for a 16:9 picture of its own), then
@@ -177,8 +181,16 @@ no **kind**, plus:
 
 - **folder**: the game's name, which the **Ports** page shows it as. It can
   differ from the port's own folder.
-- **unpack**: the folder inside the release's zip that is the port. Left out,
-  it's **folder**. A release that is a bare `.xex` (Majora's Mask 360) is
+- A port kept on Internet Archive rather than GitHub gives **url** instead of
+  **repo** and **asset**: its `.zip` or `.7z`, URL-encoded, under
+  `https://archive.org/download/`, with **version**, **date**
+  (`YYYY-MM-DD`) and **size** in bytes, as the file itself has nothing to
+  ask. Omni360 0.41.0 and older leave such an entry out.
+- **game** can be left out for a port that comes with its game's files
+  (Tomb Raider on OpenLara).
+- **unpack**: the folder inside the release's zip or `.7z` that is the port:
+  its contents go straight into **folder**, and files beside it (a
+  `README.txt` at the top) are left out. Left out, it's **folder**. A release that is a bare `.xex` (Majora's Mask 360) is
   saved into the folder as it is.
 - **game.url**: Internet Archive's zip of the game, or the game's own file
   (ending in the first type in **take**, and with a **save_as**),
@@ -187,7 +199,9 @@ no **kind**, plus:
   holds before adding it: Redump sets often keep GameCube discs as `.rvz`,
   which a port wanting an `.iso` can't read.
 - **game.take**: which files to take out of the zip, by type: `.z64`, `.iso`,
-  or `.bin;.cue`. They land in the port's folder.
+  or `.bin;.cue`. They land in the port's folder. `.zip` keeps the zip
+  itself, unopened, for a port that reads a MAME set (Sega Rally's
+  `srallyc.zip`); give it a **save_as**.
 - **game.save_as**: the name the first type's file is given. Needed when the
   port looks for one name (`dusklight.iso`), and when the zip's name is
   longer than the 42 characters the drive allows. Left out, files keep their

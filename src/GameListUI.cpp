@@ -22419,6 +22419,8 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
     }
     const float clipTop = g_M.listY - S(6.0f);
     const float clipBottom = PageBottom();
+    if (view.grid)
+        L.rowPitch = L.rowTile + L.rowGap; // the rows' tiles as close as a row's
 
     const int rowCount = view.rowCount < STORE_ROWS_MAX ? view.rowCount : STORE_ROWS_MAX;
     if (view.focusRow > rowCount - 1) view.focusRow = rowCount - 1;
@@ -22558,7 +22560,7 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
     {
         const StoreRowView &rv = view.rows[row];
         const float top = L.rowsY + row * L.rowPitch + sy;
-        if (top + L.rowPitch < clipTop || top > clipBottom)
+        if (top + L.rowLabelH + L.rowTile < clipTop || top > clipBottom)
             continue;
         const int first = (int)floorf(rowShown[row]);
         for (int i = first; i < rv.count && i <= first + L.across + 1; ++i)
@@ -22707,7 +22709,7 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
     {
         const StoreRowView &rv = view.rows[row];
         const float top = L.rowsY + row * L.rowPitch + sy;
-        if (pass == 0 && TextInClip(top, LineHeight(0.95f) * 1.2f))
+        if (pass == 0 && rv.name != NULL && rv.name[0] != '\0' && TextInClip(top, LineHeight(0.95f) * 1.2f))
             Text(g_M.contentX, top, 0.95f, COL_TEXT, rv.name, 0, 0.0f, true);
         const int first = (int)floorf(rowShown[row]);
         for (int i = first; i < rv.count && i <= first + L.across + 1; ++i)

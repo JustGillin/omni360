@@ -251,6 +251,115 @@
         "crc": "6C128210",
         "zip_size": 731882
       }
+    },
+    {
+      "name": "Star Fox 64",
+      "author": "xenosworks",
+      "repo": "xenosworks/starship-xenon",
+      "asset": "Starship-Xbox360-*.zip",
+      "unpack": "starship",
+      "folder": "Star Fox 64",
+      "description": "Starship: Star Fox 64, from its decompilation, running natively on the Xbox 360 at 1280x720.\n\nThe first start builds the game's data from the ROM, which takes about a minute. Back opens the enhancements menu.",
+      "game": {
+        "name": "Star Fox 64 (USA) (Rev 1)",
+        "url": "https://archive.org/download/No-Intro_N64_Collection/mnt/user/ROMS/Nintendo/N64/Star%20Fox%2064%20%28USA%29%20%28Rev%201%29.zip",
+        "take": ".z64",
+        "save_as": "starfox64.z64",
+        "size": 12582912,
+        "crc": "B1B5FC46",
+        "zip_size": 10618507
+      }
+    },
+    {
+      "name": "Super Mario Sunshine",
+      "author": "18woldemar",
+      "url": "https://archive.org/download/super-mario-sunshine-xbox360/sms-xenon-e874649.7z",
+      "version": "e874649",
+      "date": "2026-11-01",
+      "size": 7975831,
+      "unpack": "sms-xenon",
+      "folder": "Super Mario Sunshine",
+      "description": "Super Mario Sunshine, from its decompilation, running natively on the Xbox 360 at 1280x720 in 16:9 and a steady 30 FPS.\n\nThe GameCube's buttons on the controller: RB is Z, and Back opens the map. Its options are in sms_env.txt in its folder.",
+      "game": {
+        "name": "Super Mario Sunshine (USA)",
+        "url": "https://archive.org/download/super-mario-sunshine-usa_202611/Super%20Mario%20Sunshine%20%28USA%29.iso",
+        "take": ".iso",
+        "save_as": "GMSE01.iso",
+        "size": 1459978240,
+        "zip_size": 1459978240
+      }
+    },
+    {
+      "name": "Tomb Raider",
+      "author": "18woldemar",
+      "url": "https://archive.org/download/tomb-raider-openlara-xbox360/openlara-xenon-master-2026-10-22.7z",
+      "version": "2026-10-22",
+      "date": "2026-10-31",
+      "size": 152049447,
+      "unpack": "openlara-xenon",
+      "folder": "Tomb Raider",
+      "description": "Tomb Raider (1996) on OpenLara, the open source remake of its engine, running natively on the Xbox 360 at 1280x720 and 60 FPS, with shadows and water reflections.\n\nIt comes with all of the game's levels, movies and music, so there's nothing else to download. Save anywhere from the passport, as on the PC."
+    },
+    {
+      "name": "Half-Life",
+      "author": "18woldemar",
+      "url": "https://archive.org/download/xash3d-xenon-half-life-xbox360/xash3d-xenon-master-1025.7z",
+      "version": "2026-10-25",
+      "date": "2026-10-25",
+      "size": 329540749,
+      "unpack": "xash3d-xenon",
+      "folder": "Half-Life",
+      "description": "Half-Life on the Xash3D engine, running natively on the Xbox 360 at 1280x720 and 60 FPS, with the 25th Anniversary update's content and controller layout.\n\nIt comes with the game's files. Three render styles, HD models and spoken-dialogue captions are in its options; saves stay in its folder."
+    },
+    {
+      "name": "Hexen II",
+      "author": "18woldemar",
+      "url": "https://archive.org/download/hexen2-xbox360/hexen2-xenon-master-1022-1610.7z",
+      "version": "2026-10-22",
+      "date": "2026-10-31",
+      "size": 161518774,
+      "unpack": "hexen2-xenon",
+      "folder": "Hexen II",
+      "description": "Hexen II on the uHexen2 engine, running natively on the Xbox 360 at 1280x720 and 60 FPS, with its CD music.\n\nIt comes with the game's files. Pick Hardware, Software or Enhanced rendering in Options, Video; every control can be changed in Options, Customize controls."
+    },
+    {
+      "name": "Grand Theft Auto III",
+      "author": "18woldemar",
+      "url": "https://archive.org/download/re3-revc-xenon-gta3-vc-xbox360/re3-xenon.7z",
+      "version": "2026-10-13",
+      "date": "2026-10-14",
+      "size": 585046416,
+      "unpack": "re3",
+      "folder": "Grand Theft Auto III",
+      "description": "Grand Theft Auto III on re3, its source reconstruction, running natively on the Xbox 360 at 1280x720 from the first mission to the last, with GTA IV's controls.\n\nIt comes with the game's files and needs about 930 MB. Saves and a pause menu are under the Guide button."
+    },
+    {
+      "name": "Grand Theft Auto: Vice City",
+      "author": "18woldemar",
+      "url": "https://archive.org/download/re3-revc-xenon-gta3-vc-xbox360/reVC-xenon.7z",
+      "version": "2026-10-13",
+      "date": "2026-10-14",
+      "size": 1173074468,
+      "unpack": "reVC",
+      "folder": "Grand Theft Auto - Vice City",
+      "description": "Grand Theft Auto: Vice City on reVC, its source reconstruction, running natively on the Xbox 360 at 1280x720 from the first mission to the last, with GTA IV's controls.\n\nIt comes with the game's files and needs about 1.5 GB. Saves and a pause menu are under the Guide button."
+    },
+    {
+      "name": "Sega Rally Championship",
+      "author": "wanszai",
+      "repo": "wanszai/Sega-Rally-Championship-1995",
+      "asset": "SegaRally-x360-*.zip",
+      "unpack": "SegaRally",
+      "folder": "Sega Rally Championship",
+      "description": "Sega Rally Championship, the 1995 arcade game, from its decompilation, running natively on the Xbox 360, with split-screen, System Link and online races against PC and Xbox Series X players.\n\nIt updates itself. Put your own MP3s in a soundtrack folder in its folder to change the music.",
+      "game": {
+        "name": "Sega Rally Championship (Revision C)",
+        "url": "https://archive.org/download/srallyc/srallyc.zip",
+        "take": ".zip",
+        "save_as": "srallyc.zip",
+        "size": 17281197,
+        "zip_size": 17281197
+      }
     }
   ]
 }
