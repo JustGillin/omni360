@@ -18279,6 +18279,24 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
     // right change the first two, and the page changes with them.
     if (page.section == SETTINGS_SECTION_PERSONALIZE)
     {
+        // Under four headings, so the page reads as groups and not one long list.
+        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_LOOK));
+        // The theme: a whole look, picked from a list - Edit Home changes it
+        // from there.
+        {
+            // Static: the row keeps this pointer and draws from it later.
+            static char inUse[64];
+            ThemeInUse(inUse, sizeof(inUse));
+            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_THEME));
+            AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, inUse, SETTINGS_ROW_THEME, Tr(STR_THEMES_HELP));
+        }
+
+        // Everything about Home itself - its games, its background, what's
+        // round its edges - is in Edit Home, on Home.
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_EDIT_HOME));
+        AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_EDIT_HOME_BUTTON), SETTINGS_ROW_EDIT_HOME,
+                           Tr(STR_EDIT_HOME_HELP));
+
         {
             // The theme and its accent are in Edit Home, with the colours
             // that start from them.
@@ -18299,23 +18317,7 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
             // has covers, as the Store does.
         }
 
-        // The theme: a whole look, picked from a list - Edit Home changes it
-        // from there.
-        {
-            // Static: the row keeps this pointer and draws from it later.
-            static char inUse[64];
-            ThemeInUse(inUse, sizeof(inUse));
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_THEME));
-            AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, inUse, SETTINGS_ROW_THEME, Tr(STR_THEMES_HELP));
-        }
-
-        // Everything about Home itself - its games, its background, what's
-        // round its edges - is in Edit Home, on Home.
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_EDIT_HOME));
-        AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_EDIT_HOME_BUTTON), SETTINGS_ROW_EDIT_HOME,
-                           Tr(STR_EDIT_HOME_HELP));
-
-
+        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_SOUND));
         AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_NAVIGATION_SOUNDS));
         AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_SOUNDS,
                            Tr(STR_A_SOFT_TICK_AS_YOU));
@@ -18358,6 +18360,7 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
             v.valueCount = 10;
         }
 
+        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_STARTUP));
         {
             const int style = StartupStyleSetting();
             AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_STARTUP_ANIMATION));
@@ -18385,16 +18388,7 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
             }
         }
 
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_GAME_PAGE_SIDEBAR));
-        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_GAME_PAGE_SIDEBAR,
-                           Tr(STR_GAME_PAGE_SIDEBAR_HELP));
-        page.rows[page.count - 1].controls[0].on = GamePageSidebarOn();
-
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_FILE_TITLE_NAMES));
-        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_FILE_TITLE_NAMES,
-                           Tr(STR_FILE_TITLE_NAMES_HELP));
-        page.rows[page.count - 1].controls[0].on = FileTitleNamesOn();
-
+        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_NAVIGATION));
         // What B does on Home, and Back with it in the swap (issue #59).
         {
             const StringId bNames[HOME_B_COUNT] = { STR_EXIT, STR_SYSTEM, STR_EH_NOTHING };
@@ -18406,6 +18400,16 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
             c.valueIndex = bOpens;
             c.valueCount = HOME_B_COUNT;
         }
+
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_GAME_PAGE_SIDEBAR));
+        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_GAME_PAGE_SIDEBAR,
+                           Tr(STR_GAME_PAGE_SIDEBAR_HELP));
+        page.rows[page.count - 1].controls[0].on = GamePageSidebarOn();
+
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_FILE_TITLE_NAMES));
+        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_FILE_TITLE_NAMES,
+                           Tr(STR_FILE_TITLE_NAMES_HELP));
+        page.rows[page.count - 1].controls[0].on = FileTitleNamesOn();
     }
 
     if (page.section == SETTINGS_SECTION_GENERAL)
