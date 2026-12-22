@@ -27,6 +27,7 @@ HOMEBREW_MAX_OLD = 24 # what apps before 0.42 read
 HOMEBREW_FIELDS = {'name': 63, 'author': 63, 'description': 599, 'repo': 95, 'asset': 47, 'folder': 41}
 HOMEBREW_KINDS = ('app', 'homebrew', 'emulator')
 PORT_FIELDS = {'unpack': 47, 'url': 255, 'version': 47, 'date': 11}
+PORT_GAME_FILES_MAX = 4  # Featured.h
 GAME_FIELDS = {'name': 95, 'url': 299, 'take': 23, 'save_as': 47}
 GAME_URL = 'https://archive.org/download/'
 
@@ -140,12 +141,21 @@ def check_port(item, where, errors):
     game = item.get('game')
     if game is None:
         return  # a port that brings its own game
-    if not isinstance(game, dict):
-        errors.append('%s: its "game" is an object' % where)
+    # One object, or a list of them for a game of several files (Omni360
+    # 0.43 and newer; older apps leave a port with a list out).
+    files = game if isinstance(game, list) else [game]
+    if not files or len(files) > PORT_GAME_FILES_MAX or not all(isinstance(f, dict) for f in files):
+        errors.append('%s: its "game" is an object, or a list of 1 to %d' % (where, PORT_GAME_FILES_MAX))
         return
+    for n, game in enumerate(files):
+        check_port_game(game, where if len(files) == 1 else '%s, game file %d' % (where, n + 1), n == 0, errors)
+
+
+def check_port_game(game, where, first_file, errors):
+    """One file of a port's game, as Featured.cpp's ReadPortGameFile takes it."""
     for field, most in GAME_FIELDS.items():
         value = game.get(field, '')
-        if field in ('name', 'url', 'take') and not value:
+        if field in ('url', 'take') and not value or field == 'name' and first_file and not value:
             errors.append('%s: its game needs a %s' % (where, field))
         if len(value.encode('utf-8')) > most:
             errors.append('%s: its game\'s %s is longer than %d bytes' % (where, field, most))
@@ -158,8 +168,11 @@ def check_port(item, where, errors):
         errors.append('%s: its game is a file of its own, so it needs a save_as' % where)
     if not game.get('take', '').startswith('.'):
         errors.append('%s: its game\'s take is file types, ".z64" or ".bin;.cue"' % where)
-    if game.get('save_as') and not plain(game['save_as']):
-        errors.append('%s: its game\'s save_as should be a plain file name' % where)
+    save_as = game.get('save_as', '')
+    parts = save_as.split('\\')
+    if save_as and not (plain(save_as) or (bare and len(parts) == 2 and all(plain(p) for p in parts))):
+        errors.append('%s: its game\'s save_as should be a plain file name, or for a file of its own, '
+                      'one folder and a name ("roms\\\\vf.zip")' % where)
     crc = game.get('crc', '')
     if crc and not re.match(r'^[0-9A-Fa-f]{8}$', str(crc)):
         errors.append('%s: its game\'s crc is 8 hex digits' % where)

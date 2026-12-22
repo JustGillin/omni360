@@ -187,7 +187,10 @@ no **kind**, plus:
   (`YYYY-MM-DD`) and **size** in bytes, as the file itself has nothing to
   ask. Omni360 0.41.0 and older leave such an entry out.
 - **game** can be left out for a port that comes with its game's files
-  (Tomb Raider on OpenLara).
+  (Tomb Raider on OpenLara). For a game of several files, **game** is a list
+  of up to four objects like the one above, fetched in order, the first
+  giving the **name** (Killer Instinct's two MAME zips and two `.chd`
+  discs). Omni360 0.42.0 and older leave a port with a list out.
 - **unpack**: the folder inside the release's zip or `.7z` that is the port:
   its contents go straight into **folder**, and files beside it (a
   `README.txt` at the top) are left out. Left out, it's **folder**. A release that is a bare `.xex` (Majora's Mask 360) is
@@ -205,7 +208,9 @@ no **kind**, plus:
 - **game.save_as**: the name the first type's file is given. Needed when the
   port looks for one name (`dusklight.iso`), and when the zip's name is
   longer than the 42 characters the drive allows. Left out, files keep their
-  own names (a `.cue` names its `.bin`).
+  own names (a `.cue` names its `.bin`). A file that isn't a zip to open (a
+  bare `.iso` or `.chd`, or a `take` of `.zip`) can go in one folder of the
+  port's: `"roms\\vf.zip"`, which is made if it isn't there.
 - **game.size** and **game.crc**: the first type's file's size in bytes and
   its CRC-32, as the zip records them: the version the port needs. A
   different one fails with "It isn't the version of the game needed". Give

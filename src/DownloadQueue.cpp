@@ -141,7 +141,7 @@ static void SyncView(QueueJob &job)
 // ---------------------------------------------------------------------------
 
 #define QUEUE_STATE_FILE "game:\\QueuedDownloads.txt"
-#define QUEUE_STATE_MAX  (96 * 1024) // 32 jobs, a homebrew spec being the longest
+#define QUEUE_STATE_MAX  (160 * 1024) // 32 jobs, a port with four game files being the longest
 
 // How many finished rows are kept, the oldest dropped. The jobs still to do
 // are written first and are never dropped for a record's sake.
@@ -203,12 +203,15 @@ static void SaveQueueStateLocked()
                 AppendQueueStateText(text, QUEUE_STATE_MAX, &at, "url=%s\n", job.homebrew.urls[u]);
             if (job.homebrew.unpack[0] != '\0')
                 AppendQueueStateText(text, QUEUE_STATE_MAX, &at, "port-unpack=%s\n", job.homebrew.unpack);
-            if (job.homebrew.gameUrl[0] != '\0')
+            // Each of the game's files from its port-url on.
+            for (int g = 0; g < job.homebrew.gameCount && g < PORT_GAME_FILES_MAX; ++g)
+            {
+                const PortGameFile &game = job.homebrew.games[g];
                 AppendQueueStateText(text, QUEUE_STATE_MAX, &at,
                                      "port-url=%s\nport-take=%s\nport-as=%s\nport-size=%lu\nport-crc=%08lX\n"
                                      "port-zip=%I64u\n",
-                                     job.homebrew.gameUrl, job.homebrew.gameTypes, job.homebrew.gameSaveAs,
-                                     job.homebrew.gameSize, job.homebrew.gameCrc, job.homebrew.gameZipSize);
+                                     game.url, game.types, game.saveAs, game.size, game.crc, game.zipSize);
+            }
         }
         else
         {
@@ -891,9 +894,11 @@ static int FindArchiveOrgServer(const char *url, const char *auth, char *out, si
     return status;
 }
 
-// The game into dest, the port's folder. False with result set if it
-// couldn't be; true with it untouched once the game is there.
-static bool FetchPortGame(const QueueJob &job, const char *dest, JobResult &result)
+// One file of the game into dest, the port's folder: file `index` of
+// `count`. False with result set if it couldn't be; true with it untouched
+// once the file is there.
+static bool FetchPortGameFile(const QueueJob &job, const char *dest, const PortGameFile &game, int index, int count,
+                              JobResult &result)
 {
     const HomebrewJobSpec &hb = job.homebrew;
 
@@ -901,13 +906,16 @@ static bool FetchPortGame(const QueueJob &job, const char *dest, JobResult &resu
     // of its own, then renamed once it's whole. Nothing to unpack. A port
     // whose game is a zip it reads as one (Sega Rally's srallyc.zip, a MAME
     // set) takes ".zip" and gets the zip itself.
-    const size_t urlLen = strlen(hb.gameUrl);
-    const bool bare = !(urlLen > 4 && _stricmp(hb.gameUrl + urlLen - 4, ".zip") == 0) ||
-                      (strcspn(hb.gameTypes, ";") == 4 && _strnicmp(hb.gameTypes, ".zip", 4) == 0);
+    const size_t urlLen = strlen(game.url);
+    const bool bare = !(urlLen > 4 && _stricmp(game.url + urlLen - 4, ".zip") == 0) ||
+                      (strcspn(game.types, ";") == 4 && _strnicmp(game.types, ".zip", 4) == 0);
 
-    // Where the zip is kept while it comes down, and after a pause.
-    char zipPath[700];
-    _snprintf(zipPath, sizeof(zipPath), bare ? "%s\\Omni360-game.part" : "%s\\Omni360-game.zip", dest);
+    // Where the zip is kept while it comes down, and after a pause - each
+    // file its own, so a part kept from the third isn't taken for the first.
+    char zipPath[700], nth[8] = "";
+    if (index > 0)
+        _snprintf(nth, sizeof(nth), "%d", index + 1);
+    _snprintf(zipPath, sizeof(zipPath), bare ? "%s\\Omni360-game%s.part" : "%s\\Omni360-game%s.zip", dest, nth);
     zipPath[sizeof(zipPath) - 1] = '\0';
     const unsigned long long staged = FileSizeOf(zipPath);
 
@@ -915,20 +923,15 @@ static bool FetchPortGame(const QueueJob &job, const char *dest, JobResult &resu
     // first type's file, by the name it's given or, without one, any of
     // that type. Not while a zip is waiting: its unpacking was stopped part
     // way, so what's there may be half a file.
-    if (staged == 0 && PortGameNoted(dest, hb.gameUrl))
-    {
-        dprintf("[port] the game is already in %s\n", dest);
-        return true;
-    }
     if (staged == 0)
     {
         char there[700];
-        if (hb.gameSaveAs[0] != '\0')
-            _snprintf(there, sizeof(there), "%s\\%s", dest, hb.gameSaveAs);
+        if (game.saveAs[0] != '\0')
+            _snprintf(there, sizeof(there), "%s\\%s", dest, game.saveAs);
         else
         {
-            const size_t typeLen = strcspn(hb.gameTypes, ";");
-            _snprintf(there, sizeof(there), "%s\\*%.*s", dest, (int)typeLen, hb.gameTypes);
+            const size_t typeLen = strcspn(game.types, ";");
+            _snprintf(there, sizeof(there), "%s\\*%.*s", dest, (int)typeLen, game.types);
         }
         there[sizeof(there) - 1] = '\0';
         WIN32_FIND_DATAA found;
@@ -937,10 +940,9 @@ static bool FetchPortGame(const QueueJob &job, const char *dest, JobResult &resu
         {
             FindClose(h);
             const unsigned long long size = ((unsigned long long)found.nFileSizeHigh << 32) | found.nFileSizeLow;
-            if (size > 0 && (hb.gameSize == 0 || size == hb.gameSize))
+            if (size > 0 && (game.size == 0 || size == game.size))
             {
                 dprintf("[port] %s is already in %s\n", found.cFileName, dest);
-                NotePortGame(dest, hb.gameUrl);
                 return true;
             }
         }
@@ -949,10 +951,10 @@ static bool FetchPortGame(const QueueJob &job, const char *dest, JobResult &resu
     // Room for the zip and what comes out of it, side by side until it's
     // unpacked. Without the game's size, twice the zip's - a ROM squeezes
     // to about two thirds.
-    if (hb.gameZipSize > 0)
+    if (game.zipSize > 0)
     {
-        const unsigned long long unpacked = bare ? 0 : hb.gameSize > 0 ? hb.gameSize : hb.gameZipSize * 2;
-        const unsigned long long needed = (hb.gameZipSize > staged ? hb.gameZipSize - staged : 0) + unpacked;
+        const unsigned long long unpacked = bare ? 0 : game.size > 0 ? game.size : game.zipSize * 2;
+        const unsigned long long needed = (game.zipSize > staged ? game.zipSize - staged : 0) + unpacked;
         unsigned long long freeSpace = 0;
         if (DriveFreeSpace(dest, &freeSpace) && freeSpace < needed + PACK_SPACE_MARGIN)
         {
@@ -963,10 +965,10 @@ static bool FetchPortGame(const QueueJob &job, const char *dest, JobResult &resu
         }
     }
 
-    SetActivePhase(Tr(STR_DOWNLOADING_THE_GAME), 0, 1, 0, 1, 0.0f); // one file, so the bar follows it
-    dprintf("[port] %s: %s\n", hb.title, hb.gameUrl);
+    SetActivePhase(Tr(STR_DOWNLOADING_THE_GAME), 0, 1, index, count, 0.0f); // the bar follows the files
+    dprintf("[port] %s: %s\n", hb.title, game.url);
     static char server[2048];
-    int status = FindArchiveOrgServer(hb.gameUrl, job.authHeader, server, sizeof(server));
+    int status = FindArchiveOrgServer(game.url, job.authHeader, server, sizeof(server));
     if (status == 200 || status == 206)
     {
         char headers[IAS3_AUTH_HEADER_MAX + 64];
@@ -1019,35 +1021,43 @@ static bool FetchPortGame(const QueueJob &job, const char *dest, JobResult &resu
     {
         // Its size says whether it's the version wanted; then it takes its
         // name. A file of that name already there - one that wasn't the
-        // version wanted, say - makes way for it.
+        // version wanted, say - makes way for it. One in a folder of the
+        // port's ("roms\\vf.zip") has the folder made first.
         char target[700];
-        _snprintf(target, sizeof(target), "%s\\%s", dest, hb.gameSaveAs);
+        _snprintf(target, sizeof(target), "%s\\%s", dest, game.saveAs);
         target[sizeof(target) - 1] = '\0';
         const unsigned long long got = FileSizeOf(zipPath);
-        if (hb.gameSize != 0 && got != hb.gameSize)
+        if (game.size != 0 && got != game.size)
         {
-            dprintf("[port] %s is %I64u bytes - wanted %lu\n", UrlFileName(hb.gameUrl), got, hb.gameSize);
+            dprintf("[port] %s is %I64u bytes - wanted %lu\n", UrlFileName(game.url), got, game.size);
             remove(zipPath);
             SetResult(result, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_UNPACK_THE_GAME), ZipResultText(ZIP_WRONG_FILE));
             return false;
         }
+        const char *slash = strrchr(target + strlen(dest) + 1, '\\');
+        if (slash != NULL)
+        {
+            char folder[700];
+            _snprintf(folder, sizeof(folder), "%.*s", (int)(slash - target), target);
+            folder[sizeof(folder) - 1] = '\0';
+            CreateDirectoryA(folder, NULL); // there already is fine
+        }
         remove(target);
         if (!MoveFileA(zipPath, target))
         {
-            dprintf("[port] couldn't rename the game to %s (error %lu)\n", hb.gameSaveAs, GetLastError());
+            dprintf("[port] couldn't rename the game to %s (error %lu)\n", game.saveAs, GetLastError());
             SetResult(result, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_UNPACK_THE_GAME), ZipResultText(ZIP_WRITE_FAILED));
             return false;
         }
-        NotePortGame(dest, hb.gameUrl);
         return true;
     }
 
     SetActivePhase(Tr(STR_UNPACKING_THE_GAME), 0, 1, 0, 0, 0.0f);
     ZipPick pick;
-    pick.types = hb.gameTypes;
-    pick.saveAs = hb.gameSaveAs;
-    pick.size = hb.gameSize;
-    pick.crc = hb.gameCrc;
+    pick.types = game.types;
+    pick.saveAs = game.saveAs;
+    pick.size = game.size;
+    pick.crc = game.crc;
     const ZipResult unpacked = ExtractZipPicked(zipPath, dest, pick, PortUnpackProgress);
     if (unpacked == ZIP_CANCELLED && ActiveJobStoppingForNow())
     {
@@ -1062,11 +1072,44 @@ static bool FetchPortGame(const QueueJob &job, const char *dest, JobResult &resu
     }
     if (unpacked != ZIP_OK)
     {
-        dprintf("[port] %s: %s\n", UrlFileName(hb.gameUrl), ZipResultText(unpacked));
+        dprintf("[port] %s: %s\n", UrlFileName(game.url), ZipResultText(unpacked));
         SetResult(result, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_UNPACK_THE_GAME), ZipResultText(unpacked));
         return false;
     }
-    NotePortGame(dest, hb.gameUrl);
+    return true;
+}
+
+// The game into dest, the port's folder: each of its files in turn, then
+// noted. False with result set if one couldn't be; true with it untouched
+// once the game is there. Noted already is there, even if the port has
+// since made its own files of it - unless a part of one is still waiting.
+static bool FetchPortGame(const QueueJob &job, const char *dest, JobResult &result)
+{
+    const HomebrewJobSpec &hb = job.homebrew;
+    bool waiting = false;
+    for (int i = 0; i < hb.gameCount && !waiting; ++i)
+    {
+        char nth[8] = "", path[700];
+        if (i > 0)
+            _snprintf(nth, sizeof(nth), "%d", i + 1);
+        _snprintf(path, sizeof(path), "%s\\Omni360-game%s.part", dest, nth);
+        path[sizeof(path) - 1] = '\0';
+        waiting = FileSizeOf(path) > 0;
+        _snprintf(path, sizeof(path), "%s\\Omni360-game%s.zip", dest, nth);
+        path[sizeof(path) - 1] = '\0';
+        waiting = waiting || FileSizeOf(path) > 0;
+    }
+    if (!waiting && PortGameNoted(dest, hb.games[0].url))
+    {
+        dprintf("[port] the game is already in %s\n", dest);
+        return true;
+    }
+    for (int i = 0; i < hb.gameCount; ++i)
+    {
+        if (!FetchPortGameFile(job, dest, hb.games[i], i, hb.gameCount, result))
+            return false;
+    }
+    NotePortGame(dest, hb.games[0].url);
     return true;
 }
 
@@ -1265,7 +1308,7 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
         }
     }
 
-    if (hb.gameUrl[0] != '\0' && !FetchPortGame(job, dest, result))
+    if (hb.gameCount > 0 && !FetchPortGame(job, dest, result))
         return;
 
     if (skippedNames > 0)
@@ -1630,7 +1673,7 @@ static EnqueueResult EnqueueHomebrewSpec(const HomebrewJobSpec &spec, bool pause
     _snprintf(where, sizeof(where), "%s\\%s", spec.kindFolder, spec.folder);
     where[sizeof(where) - 1] = '\0';
     // The keys only go with a port's game, to archive.org.
-    const char *auth = spec.gameUrl[0] != '\0' && authHeader != NULL ? authHeader : "";
+    const char *auth = spec.gameCount > 0 && authHeader != NULL ? authHeader : "";
     return Enqueue(QUEUE_JOB_HOMEBREW, NULL, NULL, where, 0, auth, &spec, paused);
 }
 
@@ -1899,18 +1942,23 @@ void RestoreDownloadQueue(const char *authHeader)
                 CopyText(job.homebrew.urls[job.homebrew.urlCount++], sizeof(job.homebrew.urls[0]), value);
             else if (strcmp(key, "port-unpack") == 0)
                 CopyText(job.homebrew.unpack, sizeof(job.homebrew.unpack), value);
-            else if (strcmp(key, "port-url") == 0)
-                CopyText(job.homebrew.gameUrl, sizeof(job.homebrew.gameUrl), value);
-            else if (strcmp(key, "port-take") == 0)
-                CopyText(job.homebrew.gameTypes, sizeof(job.homebrew.gameTypes), value);
-            else if (strcmp(key, "port-as") == 0)
-                CopyText(job.homebrew.gameSaveAs, sizeof(job.homebrew.gameSaveAs), value);
-            else if (strcmp(key, "port-size") == 0)
-                job.homebrew.gameSize = strtoul(value, NULL, 10);
-            else if (strcmp(key, "port-crc") == 0)
-                job.homebrew.gameCrc = strtoul(value, NULL, 16);
-            else if (strcmp(key, "port-zip") == 0)
-                job.homebrew.gameZipSize = _strtoui64(value, NULL, 10);
+            else if (strcmp(key, "port-url") == 0 && job.homebrew.gameCount < PORT_GAME_FILES_MAX)
+                CopyText(job.homebrew.games[job.homebrew.gameCount++].url, sizeof(job.homebrew.games[0].url), value);
+            else if (job.homebrew.gameCount > 0 && strncmp(key, "port-", 5) == 0)
+            {
+                // The rest of the file whose port-url came last.
+                PortGameFile &game = job.homebrew.games[job.homebrew.gameCount - 1];
+                if (strcmp(key, "port-take") == 0)
+                    CopyText(game.types, sizeof(game.types), value);
+                else if (strcmp(key, "port-as") == 0)
+                    CopyText(game.saveAs, sizeof(game.saveAs), value);
+                else if (strcmp(key, "port-size") == 0)
+                    game.size = strtoul(value, NULL, 10);
+                else if (strcmp(key, "port-crc") == 0)
+                    game.crc = strtoul(value, NULL, 16);
+                else if (strcmp(key, "port-zip") == 0)
+                    game.zipSize = _strtoui64(value, NULL, 10);
+            }
         }
     }
 
