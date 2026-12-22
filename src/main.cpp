@@ -111,7 +111,7 @@ extern "C" LONG XexGetProcedureAddress(HANDLE module, DWORD ordinal, PVOID *outA
 #define SOUNDS_KEY "nav-sounds: "         // "off" silences the interface
 #define MUSIC_KEY "music: "               // "on" plays background music; off unless set
 #define MUSIC_TRACK_KEY "music-track: "   // a file name in game:\Music, or "" for all of them, shuffled
-#define MUSIC_VOLUME_KEY "music-volume: " // 10 to 100, in tens; 40 unless set
+#define MUSIC_VOLUME_KEY "music-volume: " // 10 to 100, in tens; 50 unless set
 #define CASE_BANNER_KEY "case-banner: "   // "off" leaves the banner off 3D cases
 #define HOME_BACKGROUND_KEY "home-background: " // game (unset), solid, gradient or custom
 // With the game's art behind Home: what's there for a game with none - the
@@ -633,7 +633,7 @@ static int MusicVolumeSetting()
     char value[16];
     GetSettingsShort(MUSIC_VOLUME_KEY, value, sizeof(value));
     if (value[0] == '\0')
-        return 40;
+        return 50;
     int percent = (atoi(value) + 5) / 10 * 10;
     if (percent < 10) percent = 10;
     if (percent > 100) percent = 100;

@@ -252,7 +252,7 @@ The Xbox 360 only plays one kind of video file: WMV9 (Main profile) with a sound
 **Background music.** **Settings → Personalize → Background music** plays calm music while you browse. It's off until you turn it on. Omni360 comes with three tracks of its own, **Bounce**, **Drift** and **Float**, has seven more to download (**Aero**, **Bubbles**, **Garden**, **Glow**, **Lounge**, **Rain** and **Snow**, about 1 MB each), and plays any MP3s you add too. With it on, two more rows appear:
 
 - **Music**: press **A** to pick **All, shuffled**, one track to play on a loop, or **Find music on a drive**, which copies an MP3 you pick (from a USB stick, say) into Omni360's `Music` folder. You can also copy MP3s into `Music` over FTP; a new one joins All, shuffled the next time the list comes round.
-- **Music volume**: left and right, 10% to 100%. Navigation sounds stay as they are.
+- **Music volume**: left and right, 10% to 100%, and 50% to start. Each step is the same change to the ear, and 100% is still well under a song's own level, which over a TV turned up for games would drown everything else. Navigation sounds stay as they are.
 
 Omni360's tracks come first in the list. The ones it comes with say "Omni360"; the rest say "Download" and their size, and picking one downloads it from GitHub (**B** cancels), then plays it. Downloaded ones are kept in `Music\Omni360` and join All, shuffled; ones not downloaded yet don't. Deleting one there puts it back to "Download".
 

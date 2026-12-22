@@ -52,7 +52,8 @@ bool StartMusicPlayer();
 
 // What to play: on or off; track, a bundled track's id or a file name in
 // MUSIC_DIR, or "" for all of them - the bundled ones and Music's - in a
-// shuffled order, each fading in and out; volume 0 to 1. A track plays on
+// shuffled order, each fading in and out; volume 0 to 1, the setting - it
+// plays at -45 dB at a tenth to -18 dB at the top. A track plays on
 // a loop, with no gap if its MP3 has an Info frame (as LAME and ffmpeg
 // write) and runs straight round, as tools/make_music_loop.py makes them.
 void SetMusic(bool on, const char *track, float volume);

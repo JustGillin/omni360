@@ -22,6 +22,7 @@ second.
 
 #include <xtl.h>
 #include <xaudio2.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -47,7 +48,19 @@ static CRITICAL_SECTION g_lock;
 static bool g_started = false;
 static bool g_on = false;
 static char g_track[MUSIC_NAME] = "";
-static float g_volume = 0.4f;
+static float g_volume = 0.5f;
+
+// The setting, 0 to 1, as a gain: 3 dB a tenth, from -45 dB at a tenth to
+// -18 dB at the top. Music is mastered with its peaks at full scale, far
+// louder than a menu's sounds; over the TV's volume for games, -18 dB is
+// already plenty (measured by ear on a console, December 2026: anything
+// past about -21 dB was loud).
+static float MusicGain(float volume)
+{
+    if (volume <= 0.0f)
+        return 0.0f;
+    return powf(10.0f, (-18.0f - (1.0f - volume) * 30.0f) / 20.0f);
+}
 static volatile LONG g_changes = 0; // SetMusic's calls, so the thread sees a new one
 static volatile LONG g_hold = 0;
 static volatile LONG g_audible = 0; // the fade's above nothing: HoldMusic waits on it
@@ -489,7 +502,7 @@ static DWORD WINAPI MusicThread(LPVOID)
             level = level - 0.05f < 0.0f ? 0.0f : level - 0.05f;
         g_audible = level > 0.0f ? 1 : 0;
         if (voice != NULL)
-            voice->SetVolume(level * level * volume * volume); // both on a curve the ear hears as even
+            voice->SetVolume(level * level * MusicGain(volume)); // the fade on a curve the ear hears as even
 
         if (!want)
         {
@@ -651,7 +664,7 @@ static DWORD WINAPI MusicThread(LPVOID)
                 }
                 voiceHz = g_stream.hz;
                 voiceChannels = g_stream.channels;
-                voice->SetVolume(level * level * volume * volume);
+                voice->SetVolume(level * level * MusicGain(volume));
             }
             if (voice == NULL)
                 break;
