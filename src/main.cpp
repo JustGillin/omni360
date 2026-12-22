@@ -34,6 +34,7 @@ end-to-end on real hardware against a real 27-game library.
 #include "PngDecode.h" // PngFree, for the achievement pictures
 #include "StorageScan.h" // StartStorageScan, for the Storage page
 #include "UiSound.h"
+#include "MusicPlayer.h"
 #include "Featured.h"
 #include "ThemeStore.h"
 #include "ThemeShare.h"
@@ -108,6 +109,9 @@ extern "C" LONG XexGetProcedureAddress(HANDLE module, DWORD ordinal, PVOID *outA
 #define UPDATE_CHECK_KEY "check-updates: " // "off" stops the check at start
 #define AUTO_UPDATE_KEY "auto-update: "    // "yes" installs one found at start
 #define SOUNDS_KEY "nav-sounds: "         // "off" silences the interface
+#define MUSIC_KEY "music: "               // "on" plays background music; off unless set
+#define MUSIC_TRACK_KEY "music-track: "   // a file name in game:\Music, or "" for all of them, shuffled
+#define MUSIC_VOLUME_KEY "music-volume: " // 10 to 100, in tens; 50 unless set
 #define CASE_BANNER_KEY "case-banner: "   // "off" leaves the banner off 3D cases
 #define HOME_BACKGROUND_KEY "home-background: " // game (unset), solid, gradient or custom
 // With the game's art behind Home: what's there for a game with none - the
@@ -588,6 +592,60 @@ static bool UiSoundsSetting()
     char value[16];
     GetSettingsPath(SOUNDS_KEY, "yes", value, sizeof(value));
     return _stricmp(value, "off") != 0;
+}
+
+static void GetSettingsShort(const char *key, char *out, size_t outSize);
+
+// Background music: off unless turned on.
+static bool MusicSetting()
+{
+    char value[16];
+    GetSettingsShort(MUSIC_KEY, value, sizeof(value));
+    return _stricmp(value, "on") == 0;
+}
+
+// Its track: a bundled one's id, a file name in Music, or "" for all of
+// them, shuffled - as it is when the track picked has gone from Music since.
+static void MusicTrackSetting(char *out, size_t size)
+{
+    GetSettingsShort(MUSIC_TRACK_KEY, out, size);
+    if (out[0] == '\0')
+        return;
+    int bundledCount = 0;
+    const OmniTrack *bundled = OmniMusic(&bundledCount);
+    for (int i = 0; i < bundledCount; ++i)
+        if (strcmp(bundled[i].id, out) == 0)
+        {
+            if (!OmniTrackHere(bundled[i]))
+                out[0] = '\0'; // a download that's been deleted
+            return;
+        }
+    char path[MAX_PATH];
+    _snprintf(path, sizeof(path), MUSIC_DIR "\\%s", out);
+    path[sizeof(path) - 1] = '\0';
+    if (GetFileAttributesA(path) == (DWORD)-1)
+        out[0] = '\0';
+}
+
+// How loud, 10 to 100 percent in tens.
+static int MusicVolumeSetting()
+{
+    char value[16];
+    GetSettingsShort(MUSIC_VOLUME_KEY, value, sizeof(value));
+    if (value[0] == '\0')
+        return 50;
+    int percent = (atoi(value) + 5) / 10 * 10;
+    if (percent < 10) percent = 10;
+    if (percent > 100) percent = 100;
+    return percent;
+}
+
+// The settings, to the player.
+static void ApplyMusic()
+{
+    char track[128];
+    MusicTrackSetting(track, sizeof(track));
+    SetMusic(MusicSetting(), track, MusicVolumeSetting() / 100.0f);
 }
 
 // Whether Store games install as folder games (default.xex) rather than as
@@ -7545,6 +7603,9 @@ enum SettingsRow
     SETTINGS_ROW_PLAY_TIME,    // the Guide plugin counting time played, on or off
     SETTINGS_ROW_TRAINER_MENU, // the in-game trainer menu's button pair: left and right change it
     SETTINGS_ROW_SOUNDS,       // the interface's sounds, on or off
+    SETTINGS_ROW_MUSIC,        // background music, on or off
+    SETTINGS_ROW_MUSIC_TRACK,  // which: A picks a track, all of them, or one from a drive
+    SETTINGS_ROW_MUSIC_VOLUME, // how loud: left and right
     SETTINGS_ROW_STARTUP_ANIMATION, // the logo, the terminal, a video or nothing while starting: left and right step (issue #55); A on Video picks the video
     SETTINGS_ROW_STARTUP_PLAYS,     // the animation every time, or only at power-on: left and right
     SETTINGS_ROW_GAME_PAGE_SIDEBAR, // Games' sidebar beside a game's page, on or off (issue #76)
@@ -16936,6 +16997,199 @@ static void StepStartupStyle(int step)
         SetStartupStyle(style);
 }
 
+static bool IsMusicFileName(const char *name)
+{
+    const char *dot = strrchr(name, '.');
+    return dot != NULL && _stricmp(dot, ".mp3") == 0;
+}
+
+#define MUSIC_LISTED_MAX 64
+#define OMNI_TRACKS_LISTED 24
+
+// The MP3s in Music: their file names, and the names shown (no .mp3).
+static int ListMusic(char (*names)[128], char (*shown)[128], int max)
+{
+    int count = 0;
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(MUSIC_DIR "\\*.mp3", &fd);
+    if (h == INVALID_HANDLE_VALUE)
+        return 0;
+    do
+    {
+        if (count < max && !(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && strlen(fd.cFileName) < 128)
+        {
+            strcpy(names[count], fd.cFileName);
+            strcpy(shown[count], fd.cFileName);
+            char *dot = strrchr(shown[count], '.');
+            if (dot != NULL)
+                *dot = '\0';
+            ++count;
+        }
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    return count;
+}
+
+// One of Omni360's tracks downloading: its progress dialog, drawn from its
+// read loop. B cancels.
+static const char *g_musicDownloadName = "";
+static bool g_musicDownloadCancelled = false;
+static bool MusicDownloadProgress(unsigned long long done, unsigned long long total, unsigned long long,
+                                  unsigned long long)
+{
+    char doneText[32], totalText[32], detail[96] = "";
+    if (total > 0 && FormatBytes(done, doneText, sizeof(doneText)) && FormatBytes(total, totalText, sizeof(totalText)))
+        _snprintf(detail, sizeof(detail), "%s / %s", doneText, totalText);
+    detail[sizeof(detail) - 1] = '\0';
+    RenderProgressDialog(Tr(STR_MUSIC_DOWNLOADING), g_musicDownloadName, detail,
+                         total > 0 ? (float)((double)done / (double)total) : -1.0f, UI_BUTTON_B, TrW(STR_BUTTON_CANCEL));
+    const UiInput input = PollUiInput();
+    if (input.pressed & XINPUT_GAMEPAD_B)
+    {
+        PlayUiSound(UI_SOUND_BACK);
+        g_musicDownloadCancelled = true;
+    }
+    return !g_musicDownloadCancelled;
+}
+
+// Downloads one of Omni360's tracks from GitHub. False after saying what
+// went wrong, or if it was cancelled.
+static bool GetOmniTrack(const OmniTrack &track)
+{
+    g_musicDownloadName = track.name;
+    g_musicDownloadCancelled = false;
+    BeginProgressDialog();
+    MusicDownloadProgress(0, track.size, 0, 0);
+    const MusicDownloadResult result = DownloadOmniTrack(track, MusicDownloadProgress);
+    EndProgressDialog();
+    ResyncUiInput();
+    if (result == MUSIC_DOWNLOAD_OK || result == MUSIC_DOWNLOAD_CANCELLED)
+        return result == MUSIC_DOWNLOAD_OK;
+    ShowMessageUI(Tr(STR_MUSIC_DOWNLOAD_FAILED),
+                  Tr(result == MUSIC_DOWNLOAD_BAD_FILE    ? STR_MUSIC_BAD_FILE_HELP
+                     : result == MUSIC_DOWNLOAD_NOT_SAVED ? STR_STARTUP_VIDEO_NOT_COPIED_HELP
+                                                          : STR_THEME_DOWNLOAD_FAILED_HELP),
+                  NULL);
+    return false;
+}
+
+// A on Music: all of them, shuffled; one on a loop - Omni360's own (those
+// not here yet downloaded first), then Music's; or one found on a drive and
+// copied into Music. True with it saved.
+static bool PickMusic()
+{
+    static char names[MUSIC_LISTED_MAX][128];
+    static char shown[MUSIC_LISTED_MAX][128];
+    int bundledCount = 0;
+    const OmniTrack *bundled = OmniMusic(&bundledCount);
+    const char *values[OMNI_TRACKS_LISTED + MUSIC_LISTED_MAX];
+    const char *labels[OMNI_TRACKS_LISTED + MUSIC_LISTED_MAX + 2], *notes[OMNI_TRACKS_LISTED + MUSIC_LISTED_MAX + 2];
+    int icons[OMNI_TRACKS_LISTED + MUSIC_LISTED_MAX + 2];
+    const int own = ListMusic(names, shown, MUSIC_LISTED_MAX);
+    char now[128];
+    MusicTrackSetting(now, sizeof(now));
+    static char downloadNotes[OMNI_TRACKS_LISTED][48];
+    const OmniTrack *omni[OMNI_TRACKS_LISTED + MUSIC_LISTED_MAX]; // each row's, or NULL for one of yours
+    int count = 0; // tracks, after All
+    for (int i = 0; i < bundledCount && i < OMNI_TRACKS_LISTED; ++i)
+    {
+        values[count] = bundled[i].id;
+        labels[count + 1] = bundled[i].name;
+        omni[count] = &bundled[i];
+        if (OmniTrackHere(bundled[i]))
+            notes[count + 1] = "Omni360";
+        else
+        {
+            char size[32] = "";
+            FormatBytes(bundled[i].size, size, sizeof(size));
+            TrFormat(downloadNotes[i], sizeof(downloadNotes[i]), STR_MUSIC_DOWNLOAD_NOTE, size);
+            notes[count + 1] = downloadNotes[i];
+        }
+        ++count;
+    }
+    for (int i = 0; i < own; ++i)
+    {
+        values[count] = names[i];
+        labels[count + 1] = shown[i];
+        notes[count + 1] = NULL;
+        omni[count] = NULL;
+        ++count;
+    }
+    int focus = 0;
+    labels[0] = Tr(STR_MUSIC_ALL);
+    notes[0] = NULL;
+    icons[0] = now[0] == '\0' ? UI_ICON_CHECK : UI_ICON_FOLDER;
+    for (int i = 0; i < count; ++i)
+    {
+        icons[i + 1] = _stricmp(values[i], now) == 0 ? UI_ICON_CHECK : UI_ICON_FILE;
+        if (icons[i + 1] == UI_ICON_CHECK)
+            focus = i + 1;
+    }
+    labels[count + 1] = Tr(STR_MUSIC_FIND);
+    notes[count + 1] = NULL; // the help line says where it goes: a note here cuts the name off
+    icons[count + 1] = UI_ICON_USB;
+    const int picked = ShowAlertListUI(Tr(STR_MUSIC), Tr(STR_MUSIC_PICK_HELP), labels, notes, count + 2, focus, icons);
+    if (picked < 0)
+        return false;
+
+    char value[128] = "";
+    if (picked >= 1 && picked <= count)
+    {
+        const OmniTrack *track = omni[picked - 1];
+        if (track != NULL && !OmniTrackHere(*track) && !GetOmniTrack(*track))
+            return false;
+        _snprintf(value, sizeof(value), "%s", values[picked - 1]);
+        value[sizeof(value) - 1] = '\0';
+    }
+    else if (picked == count + 1)
+    {
+        static char lastFolder[MAX_TEXT_LENGTH] = "";
+        char path[MAX_TEXT_LENGTH];
+        const bool found = PickFileFromDrives(Tr(STR_MUSIC_PICK), Tr(STR_MUSIC_NONE_HERE), IsMusicFileName, lastFolder,
+                                              path, sizeof(path));
+        ResyncUiInput();
+        if (!found)
+            return false;
+        if (!CopyInByName(path, MUSIC_DIR, value, sizeof(value)))
+        {
+            ShowShellToast(Tr(STR_MUSIC_NOT_COPIED), Tr(STR_STARTUP_VIDEO_NOT_COPIED_HELP), UI_TOAST_ERROR);
+            return false;
+        }
+    }
+    if (!SetSettingsValue(MUSIC_TRACK_KEY, value))
+    {
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+        return false;
+    }
+    ApplyMusic();
+    return true;
+}
+
+static void ToggleMusic()
+{
+    const bool on = !MusicSetting();
+    if (!SetSettingsValue(MUSIC_KEY, on ? "on" : "off"))
+    {
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+        return;
+    }
+    ApplyMusic(); // Omni360's own tracks play until some of yours are added
+}
+
+// Left and right on Music volume: ten steps, stopping at either end.
+static void StepMusicVolume(int step)
+{
+    const int volume = MusicVolumeSetting() + step * 10;
+    if (volume < 10 || volume > 100)
+        return;
+    char value[8];
+    _snprintf(value, sizeof(value), "%d", volume);
+    value[sizeof(value) - 1] = '\0';
+    if (!SetSettingsValue(MUSIC_VOLUME_KEY, value))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+    ApplyMusic();
+}
+
 static void ToggleGamePageSidebar()
 {
     const bool on = !GamePageSidebarOn();
@@ -18025,6 +18279,24 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
     // right change the first two, and the page changes with them.
     if (page.section == SETTINGS_SECTION_PERSONALIZE)
     {
+        // Under four headings, so the page reads as groups and not one long list.
+        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_LOOK));
+        // The theme: a whole look, picked from a list - Edit Home changes it
+        // from there.
+        {
+            // Static: the row keeps this pointer and draws from it later.
+            static char inUse[64];
+            ThemeInUse(inUse, sizeof(inUse));
+            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_THEME));
+            AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, inUse, SETTINGS_ROW_THEME, Tr(STR_THEMES_HELP));
+        }
+
+        // Everything about Home itself - its games, its background, what's
+        // round its edges - is in Edit Home, on Home.
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_EDIT_HOME));
+        AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_EDIT_HOME_BUTTON), SETTINGS_ROW_EDIT_HOME,
+                           Tr(STR_EDIT_HOME_HELP));
+
         {
             // The theme and its accent are in Edit Home, with the colours
             // that start from them.
@@ -18045,28 +18317,50 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
             // has covers, as the Store does.
         }
 
-        // The theme: a whole look, picked from a list - Edit Home changes it
-        // from there.
-        {
-            // Static: the row keeps this pointer and draws from it later.
-            static char inUse[64];
-            ThemeInUse(inUse, sizeof(inUse));
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_THEME));
-            AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, inUse, SETTINGS_ROW_THEME, Tr(STR_THEMES_HELP));
-        }
-
-        // Everything about Home itself - its games, its background, what's
-        // round its edges - is in Edit Home, on Home.
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_EDIT_HOME));
-        AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_EDIT_HOME_BUTTON), SETTINGS_ROW_EDIT_HOME,
-                           Tr(STR_EDIT_HOME_HELP));
-
-
+        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_SOUND));
         AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_NAVIGATION_SOUNDS));
         AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_SOUNDS,
                            Tr(STR_A_SOFT_TICK_AS_YOU));
         page.rows[page.count - 1].controls[0].on = UiSoundsSetting();
 
+        // Background music: off unless turned on; then which, and how loud.
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_BACKGROUND_MUSIC));
+        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_MUSIC, Tr(STR_BACKGROUND_MUSIC_HELP));
+        page.rows[page.count - 1].controls[0].on = MusicSetting();
+        if (MusicSetting())
+        {
+            // Static: the rows keep these pointers and draw from them later.
+            static char trackLabel[128];
+            MusicTrackSetting(trackLabel, sizeof(trackLabel));
+            int bundledCount = 0;
+            const OmniTrack *bundled = OmniMusic(&bundledCount);
+            for (int i = 0; i < bundledCount; ++i)
+                if (strcmp(bundled[i].id, trackLabel) == 0)
+                    _snprintf(trackLabel, sizeof(trackLabel), "%s", bundled[i].name);
+            char *dot = strrchr(trackLabel, '.');
+            if (dot != NULL && _stricmp(dot, ".mp3") == 0)
+                *dot = '\0';
+            if (trackLabel[0] == '\0')
+            {
+                _snprintf(trackLabel, sizeof(trackLabel), "%s", Tr(STR_MUSIC_ALL));
+                trackLabel[sizeof(trackLabel) - 1] = '\0';
+            }
+            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_MUSIC));
+            AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, trackLabel, SETTINGS_ROW_MUSIC_TRACK, Tr(STR_MUSIC_HELP));
+
+            static char volumeLabel[16];
+            const int volume = MusicVolumeSetting();
+            _snprintf(volumeLabel, sizeof(volumeLabel), "%d%%", volume);
+            volumeLabel[sizeof(volumeLabel) - 1] = '\0';
+            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_MUSIC_VOLUME));
+            AddSettingsControl(page, SETTINGS_CONTROL_VALUE, volumeLabel, SETTINGS_ROW_MUSIC_VOLUME,
+                               Tr(STR_MUSIC_VOLUME_HELP));
+            SettingsControlView &v = page.rows[page.count - 1].controls[0];
+            v.valueIndex = volume / 10 - 1;
+            v.valueCount = 10;
+        }
+
+        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_STARTUP));
         {
             const int style = StartupStyleSetting();
             AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_STARTUP_ANIMATION));
@@ -18094,16 +18388,7 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
             }
         }
 
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_GAME_PAGE_SIDEBAR));
-        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_GAME_PAGE_SIDEBAR,
-                           Tr(STR_GAME_PAGE_SIDEBAR_HELP));
-        page.rows[page.count - 1].controls[0].on = GamePageSidebarOn();
-
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_FILE_TITLE_NAMES));
-        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_FILE_TITLE_NAMES,
-                           Tr(STR_FILE_TITLE_NAMES_HELP));
-        page.rows[page.count - 1].controls[0].on = FileTitleNamesOn();
-
+        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_NAVIGATION));
         // What B does on Home, and Back with it in the swap (issue #59).
         {
             const StringId bNames[HOME_B_COUNT] = { STR_EXIT, STR_SYSTEM, STR_EH_NOTHING };
@@ -18115,6 +18400,16 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
             c.valueIndex = bOpens;
             c.valueCount = HOME_B_COUNT;
         }
+
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_GAME_PAGE_SIDEBAR));
+        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_GAME_PAGE_SIDEBAR,
+                           Tr(STR_GAME_PAGE_SIDEBAR_HELP));
+        page.rows[page.count - 1].controls[0].on = GamePageSidebarOn();
+
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_FILE_TITLE_NAMES));
+        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_FILE_TITLE_NAMES,
+                           Tr(STR_FILE_TITLE_NAMES_HELP));
+        page.rows[page.count - 1].controls[0].on = FileTitleNamesOn();
     }
 
     if (page.section == SETTINGS_SECTION_GENERAL)
@@ -18820,6 +19115,8 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     case SETTINGS_ROW_LIBRARY_FOLDER: FolderRowMenu(arg, lib, gamesPath, outcome); break;
     case SETTINGS_ROW_ADD_FOLDER:   AddLibraryFolder(lib, gamesPath, outcome); break;
     case SETTINGS_ROW_SOUNDS:       ToggleUiSounds(); break;
+    case SETTINGS_ROW_MUSIC:        ToggleMusic(); break;
+    case SETTINGS_ROW_MUSIC_TRACK:  PickMusic(); break;
     case SETTINGS_ROW_STARTUP_ANIMATION: PickStartupStyle(); break;
     case SETTINGS_ROW_GAME_PAGE_SIDEBAR: ToggleGamePageSidebar(); break;
     case SETTINGS_ROW_FILE_TITLE_NAMES: ToggleFileTitleNames(); break;
@@ -35958,6 +36255,7 @@ int main()
     SetEjectAfterInstall(EjectAfterInstallSetting());
     if (StartupLogWorker(StartUiSounds(), "interface sounds"))
         SetUiSoundsOn(UiSoundsSetting());
+    StartupLogWorker(StartMusicPlayer(), "background music"); // quiet until ApplyMusic, after the startup screen
         UiSetCaseBanner(CaseBannerSetting());
     StartupStep("disc speed + sounds");
 
@@ -36391,6 +36689,7 @@ int main()
     }
     else
         FadeOutStartupScreen();
+    ApplyMusic(); // only now: never over the startup video's sound
 
     ResyncUiInput();
 
@@ -38166,7 +38465,9 @@ int main()
                 char video[128];
                 StartupVideoSetting(video, sizeof(video));
                 PlayUiSound(UI_SOUND_SELECT);
+                HoldMusic(true); // the video has its own sound
                 UiPreviewStartupAnimation(StartupStyleSetting(), video);
+                HoldMusic(false);
                 ResyncUiInput();
                 acted = true;
             }
@@ -38237,6 +38538,12 @@ int main()
                     const bool always = StartupPlaysAlways();
                     if (always == right) // right moves to Only at power-on, left back to Every time
                         SetStartupPlaysAlways(!always);
+                    shell.stale = true;
+                }
+                else if (onValue &&
+                         settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_MUSIC_VOLUME)
+                {
+                    StepMusicVolume(right ? 1 : -1);
                     shell.stale = true;
                 }
                 else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_TEXT_SIZE)

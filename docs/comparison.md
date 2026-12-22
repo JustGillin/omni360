@@ -25,7 +25,7 @@ If something here is wrong or out of date, [open an issue](https://github.com/Ju
 | **Downloads survive closing the app?** | Yes; pause and resume on next launch | No; app must remain open | No; downloads did not survive closing the app in testing | Not applicable | Not confirmed | Not applicable |
 | **Pause / resume** | Yes | Very basic pause (up to 30 seconds, according to release notes); no automatic recovery after closing | Cancel available; no pause option found | Not applicable | Not confirmed | Not applicable |
 | **Download limits** | No app-imposed daily limit | No app-imposed daily limit | Guest screen showed 8 downloads per day; starting and cancelling a download still consumes one | Not applicable | Not stated | Not applicable |
-| **Themes / customization** | Yes; Edit Home, saved themes, a Theme Store and sharing from the console, and a startup video of your own | Not confirmed | Yes; a `godstix-theme.ini` with colours and background/logo images | Yes; eight built-in dashboard themes | Not confirmed | Not applicable |
+| **Themes / customization** | Yes; Edit Home, saved themes, a Theme Store and sharing from the console, a startup video of your own, and background music from your own MP3s | Not confirmed | Yes; a `godstix-theme.ini` with colours and background/logo images | Yes; eight built-in dashboard themes | Not confirmed | Not applicable |
 | **File manager / FTP** | Yes / Yes | Not a main feature | Yes / Yes | Yes / Yes, plus a web page on the console and console-to-console copy | File manager listed in prior research | Not applicable |
 | **Open source** | Yes, AGPL-3.0 | Yes, AGPL-3.0 | No public source found | No public source found; free | No public source found in prior research | No public source found in prior research |
 
@@ -88,7 +88,7 @@ Omni360 is intended to manage the whole path from a physical disc or downloaded 
 - Temperature and IP information are available through a hidden menu.
 - With Omni360 Home in the Xbox Guide, the Guide's Home tab shows console temperatures, the running game's Title ID and its title update version.
 - While a game runs with its trainer loaded, pressing **Back + RB** (or the pair chosen in Settings) opens a menu over the game to turn the trainer's cheats on or off.
-- A customizable home screen (Edit Home: carousel, tiles, widgets, a grid of pages across and down, colours, wallpapers, fonts, sounds and button art), saved as themes. A Theme Store downloads themes other people made, and a theme can be shared from the console with a QR code. Startup can be the logo, a terminal, or a video you pick (converted to WMV9 on a PC first); Omni360 doesn't ship Xbox's own start-up videos.
+- A customizable home screen (Edit Home: carousel, tiles, widgets, a grid of pages across and down, colours, wallpapers, fonts, sounds and button art), saved as themes. A Theme Store downloads themes other people made, and a theme can be shared from the console with a QR code. Startup can be the logo, a terminal, or a video you pick (converted to WMV9 on a PC first); Omni360 doesn't ship Xbox's own start-up videos. Background music plays your own MP3s while you browse (off unless turned on).
 - Change any game's cover, from Xbox Live, Xbox Unity, LaunchBox and MobCat or your own picture.
 - Public source code under AGPL-3.0.
 

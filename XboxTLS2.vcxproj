@@ -275,7 +275,7 @@
            solution makes this project depend on it). Omni360 writes it out
            to Hdd1:\Omni360 and has DashLaunch load it, when Settings says
            to; see LoadGuidePlugin in Launch.cpp. -->
-      <AdditionalSections>font=$(OutDir)Media\Fonts\font.xpr;selawk=$(ProjectDir)Media\Fonts\selawk.ttf;ofl=$(ProjectDir)Media\Fonts\OFL.txt;guide=$(ProjectDir)GuidePlugin\Build\Omni360Guide.xex</AdditionalSections>
+      <AdditionalSections>font=$(OutDir)Media\Fonts\font.xpr;selawk=$(ProjectDir)Media\Fonts\selawk.ttf;ofl=$(ProjectDir)Media\Fonts\OFL.txt;guide=$(ProjectDir)GuidePlugin\Build\Omni360Guide.xex;bounce=$(ProjectDir)Media\Music\bounce.mp3;drift=$(ProjectDir)Media\Music\drift.mp3;float=$(ProjectDir)Media\Music\float.mp3</AdditionalSections>
       <!-- Omni360's own TitleID, moved off X-Store's so the two can coexist on
            one console. A shared TitleID means a shared save and content
            namespace, which is a real conflict now this is a separate app
@@ -479,6 +479,8 @@
     <ClInclude Include="src\TitleUpdates.h" />
     <ClInclude Include="src\XboxUnity.h" />
     <ClInclude Include="src\UiSound.h" />
+    <ClInclude Include="src\MusicPlayer.h" />
+    <ClInclude Include="minimp3\minimp3.h" />
     <ClInclude Include="src\Featured.h" />
     <ClInclude Include="src\ThemeStore.h" />
     <ClInclude Include="src\ThemeShare.h" />
@@ -604,6 +606,7 @@
     <ClCompile Include="src\TitleUpdates.cpp" />
     <ClCompile Include="src\XboxUnity.cpp" />
     <ClCompile Include="src\UiSound.cpp" />
+    <ClCompile Include="src\MusicPlayer.cpp" />
     <ClCompile Include="src\Featured.cpp" />
     <ClCompile Include="src\ThemeStore.cpp" />
     <ClCompile Include="src\ThemeShare.cpp" />
