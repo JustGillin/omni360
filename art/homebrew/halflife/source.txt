@@ -1,0 +1,4 @@
+LaunchBox Games Database, Half-Life (Windows):
+cover (Box - Front, North America): https://images.launchbox-app.com/37a79859-0f8f-4ec1-99d3-b545ac42b7bc.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/15bc475c-ca10-4b0b-9366-43b1051495ad.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

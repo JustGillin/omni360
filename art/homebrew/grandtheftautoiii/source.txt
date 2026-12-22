@@ -1,0 +1,4 @@
+LaunchBox Games Database, Grand Theft Auto III (Windows):
+cover (Box - Front, North America): https://images.launchbox-app.com/ec6ecb65-cc72-4b69-b008-a317beb80dca.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/d955567a-9f6a-4d85-8b9c-013fe31d7023.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

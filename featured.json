@@ -299,6 +299,50 @@
       "unpack": "openlara-xenon",
       "folder": "Tomb Raider",
       "description": "Tomb Raider (1996) on OpenLara, the open source remake of its engine, running natively on the Xbox 360 at 1280x720 and 60 FPS, with shadows and water reflections.\n\nIt comes with all of the game's levels, movies and music, so there's nothing else to download. Save anywhere from the passport, as on the PC."
+    },
+    {
+      "name": "Half-Life",
+      "author": "18woldemar",
+      "url": "https://archive.org/download/xash3d-xenon-half-life-xbox360/xash3d-xenon-master-1025.7z",
+      "version": "2026-10-25",
+      "date": "2026-10-25",
+      "size": 329540749,
+      "unpack": "xash3d-xenon",
+      "folder": "Half-Life",
+      "description": "Half-Life on the Xash3D engine, running natively on the Xbox 360 at 1280x720 and 60 FPS, with the 25th Anniversary update's content and controller layout.\n\nIt comes with the game's files. Three render styles, HD models and spoken-dialogue captions are in its options; saves stay in its folder."
+    },
+    {
+      "name": "Hexen II",
+      "author": "18woldemar",
+      "url": "https://archive.org/download/hexen2-xbox360/hexen2-xenon-master-1022-1610.7z",
+      "version": "2026-10-22",
+      "date": "2026-10-31",
+      "size": 161518774,
+      "unpack": "hexen2-xenon",
+      "folder": "Hexen II",
+      "description": "Hexen II on the uHexen2 engine, running natively on the Xbox 360 at 1280x720 and 60 FPS, with its CD music.\n\nIt comes with the game's files. Pick Hardware, Software or Enhanced rendering in Options, Video; every control can be changed in Options, Customize controls."
+    },
+    {
+      "name": "Grand Theft Auto III",
+      "author": "18woldemar",
+      "url": "https://archive.org/download/re3-revc-xenon-gta3-vc-xbox360/re3-xenon.7z",
+      "version": "2026-10-13",
+      "date": "2026-10-14",
+      "size": 585046416,
+      "unpack": "re3",
+      "folder": "Grand Theft Auto III",
+      "description": "Grand Theft Auto III on re3, its source reconstruction, running natively on the Xbox 360 at 1280x720 from the first mission to the last, with GTA IV's controls.\n\nIt comes with the game's files and needs about 930 MB. Saves and a pause menu are under the Guide button."
+    },
+    {
+      "name": "Grand Theft Auto: Vice City",
+      "author": "18woldemar",
+      "url": "https://archive.org/download/re3-revc-xenon-gta3-vc-xbox360/reVC-xenon.7z",
+      "version": "2026-10-13",
+      "date": "2026-10-14",
+      "size": 1173074468,
+      "unpack": "reVC",
+      "folder": "Grand Theft Auto - Vice City",
+      "description": "Grand Theft Auto: Vice City on reVC, its source reconstruction, running natively on the Xbox 360 at 1280x720 from the first mission to the last, with GTA IV's controls.\n\nIt comes with the game's files and needs about 1.5 GB. Saves and a pause menu are under the Guide button."
     }
   ]
 }
