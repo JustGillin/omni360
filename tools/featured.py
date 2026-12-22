@@ -22,7 +22,8 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 FEATURED = os.path.join(ROOT, 'featured.json')
 MAX_GAMES = 5
 LABEL_BYTES = 63  # FeaturedSet::label, less its terminator
-HOMEBREW_MAX = 24     # FEATURED_HOMEBREW_MAX: the homebrew and the ports together
+HOMEBREW_MAX = 64     # FEATURED_HOMEBREW_MAX: the homebrew and the ports together
+HOMEBREW_MAX_OLD = 24 # what apps before 0.42 read
 HOMEBREW_FIELDS = {'name': 63, 'author': 63, 'description': 599, 'repo': 95, 'asset': 47, 'folder': 41}
 HOMEBREW_KINDS = ('app', 'homebrew', 'emulator')
 PORT_FIELDS = {'unpack': 47, 'url': 255, 'version': 47, 'date': 11}
@@ -169,6 +170,8 @@ def check_homebrew(items, releases, errors, warnings):
     and with releases, that GitHub's latest release has a file it would install."""
     if len(items) > HOMEBREW_MAX:
         errors.append('homebrew and ports: only the first %d are shown' % HOMEBREW_MAX)
+    elif len(items) > HOMEBREW_MAX_OLD:
+        warnings.append('homebrew and ports: apps before 0.42 show only the first %d' % HOMEBREW_MAX_OLD)
     for n, item in enumerate(items, 1):
         port = item.get('_port', False)
         where = '%s %d (%s)' % ('port' if port else 'homebrew', n, item.get('name', 'no name'))

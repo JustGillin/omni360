@@ -23171,9 +23171,24 @@ static unsigned long g_featuredHomebrewChanges = (unsigned long)-1;
 // the catalog. Otherwise every featured one but them.
 static bool g_homebrewPorts = false;
 
-// The page's rows that have something in them, in order, as last drawn.
-static int g_homebrewShownRows[HOMEBREW_ROW_COUNT];
+// The Ports page's grid under the featured tiles: every port, A to Z by
+// name - g_portOrder their places in g_featuredHomebrew - as one row,
+// HOMEBREW_ROW_FEATURED, whose place is which of them; drawn a screen's
+// width (StoreRowTilesAcross) a row.
+static int g_portOrder[FEATURED_HOMEBREW_MAX];
+static StoreTileView g_portGridTiles[FEATURED_HOMEBREW_MAX];
+static bool g_portGridInstalled[FEATURED_HOMEBREW_MAX];
+
+static bool HomebrewGrid()
+{
+    return g_homebrewPorts;
+}
+
+// The page's rows that have something in them, in order, as last drawn -
+// the grid's once a row of it - and the first of the grid's, or -1.
+static int g_homebrewShownRows[STORE_ROWS_MAX];
 static int g_homebrewShownCount = 0;
+static int g_homebrewGridFirst = -1;
 
 // Where an item of kind installs. *isSet: it's a folder from Settings, not
 // the usual one.
@@ -23230,6 +23245,8 @@ static int HomebrewRowCount(int row)
 {
     if (row == HOMEBREW_ROW_HERO)
         return g_featuredHomebrewCount < STORE_FEATURED_MAX ? g_featuredHomebrewCount : STORE_FEATURED_MAX;
+    if (row == HOMEBREW_ROW_FEATURED && HomebrewGrid())
+        return g_featuredHomebrewCount; // all of them, A to Z
     if (row == HOMEBREW_ROW_FEATURED)
         return g_featuredHomebrewCount > STORE_FEATURED_MAX ? g_featuredHomebrewCount - STORE_FEATURED_MAX : 0;
     if (row < HOMEBREW_ROW_KINDS || row >= HOMEBREW_ROW_COUNT || g_homebrewPorts)
@@ -23286,6 +23303,19 @@ static void TakeFeaturedHomebrew()
         tile.letter = 0;
         tile.indie = false;
     }
+    // A to Z, for the Ports page's grid.
+    for (int i = 0; i < count; ++i)
+    {
+        int at = i;
+        while (at > 0 && _stricmp(g_featuredHomebrew[g_portOrder[at - 1]].name, g_featuredHomebrew[i].name) > 0)
+        {
+            g_portOrder[at] = g_portOrder[at - 1];
+            at--;
+        }
+        g_portOrder[at] = i;
+    }
+    for (int i = 0; i < count; ++i)
+        g_portGridTiles[i] = g_featuredHomebrewTiles[g_portOrder[i]];
     NameHomebrewCovers();
     RefreshHomebrewPage(); // which of them are installed
 }
@@ -23432,11 +23462,38 @@ static StoreRowsView MakeHomebrewView(const Shell &shell)
     // which have nothing until featured.json has been read - and focus on
     // the same row's place among them, or the first.
     g_homebrewShownCount = 0;
+    g_homebrewGridFirst = -1;
     view.focusRow = 0;
+    const int across = StoreRowTilesAcross();
     for (int r = HOMEBREW_ROW_FEATURED; r < HOMEBREW_ROW_COUNT; ++r)
     {
         if (HomebrewRowCount(r) == 0)
             continue;
+        if (r == HOMEBREW_ROW_FEATURED && HomebrewGrid())
+        {
+            // Every port, A to Z, a screen's width a row; only the first
+            // one named.
+            const int count = HomebrewRowCount(r);
+            for (int i = 0; i < count; ++i)
+                g_portGridInstalled[i] = g_featuredHomebrewInstalled[g_portOrder[i]];
+            g_homebrewGridFirst = g_homebrewShownCount;
+            for (int start = 0; start < count && g_homebrewShownCount < STORE_ROWS_MAX; start += across)
+            {
+                const int v = g_homebrewShownCount++;
+                g_homebrewShownRows[v] = r;
+                StoreRowView &row = view.rows[v];
+                row.name = start == 0 ? Tr(STR_PORTS_A_TO_Z) : NULL;
+                row.tiles = &g_portGridTiles[start];
+                row.count = count - start < across ? count - start : across;
+                row.scroll = 0;
+                view.installed[v] = &g_portGridInstalled[start];
+                if (r == shell.homebrewRow && shell.homebrewPlace >= start && shell.homebrewPlace < start + across)
+                    view.focusRow = v;
+            }
+            continue;
+        }
+        if (g_homebrewShownCount >= STORE_ROWS_MAX)
+            break;
         const int v = g_homebrewShownCount++;
         g_homebrewShownRows[v] = r;
         StoreRowView &row = view.rows[v];
@@ -23459,8 +23516,11 @@ static StoreRowsView MakeHomebrewView(const Shell &shell)
             view.focusRow = v;
     }
     view.rowCount = g_homebrewShownCount;
+    view.grid = g_homebrewGridFirst >= 0;
     // On the tiles, the rows keep where they are.
     view.focusPlace = onHero ? view.rows[view.focusRow].scroll : shell.homebrewPlace;
+    if (!onHero && g_homebrewGridFirst >= 0 && shell.homebrewRow == HOMEBREW_ROW_FEATURED)
+        view.focusPlace = shell.homebrewPlace % across; // its column in the grid's row
     view.scroll = shell.homebrewScroll;
     view.focused = !shell.sidebarFocused;
     return view;
@@ -23472,7 +23532,11 @@ static void KeepHomebrewView(Shell &shell, const StoreRowsView &view)
 {
     shell.homebrewScroll = view.scroll;
     for (int v = 0; v < g_homebrewShownCount; ++v)
+    {
+        if (g_homebrewShownRows[v] == HOMEBREW_ROW_FEATURED && g_homebrewGridFirst >= 0)
+            continue; // the grid's rows don't scroll
         shell.homebrewRowScroll[g_homebrewShownRows[v]] = view.rows[v].scroll;
+    }
     if (view.featuredFocus >= 0)
     {
         shell.homebrewRow = HOMEBREW_ROW_HERO;
@@ -23482,6 +23546,8 @@ static void KeepHomebrewView(Shell &shell, const StoreRowsView &view)
     {
         shell.homebrewRow = g_homebrewShownRows[view.focusRow];
         shell.homebrewPlace = view.focusPlace;
+        if (shell.homebrewRow == HOMEBREW_ROW_FEATURED && g_homebrewGridFirst >= 0)
+            shell.homebrewPlace = (view.focusRow - g_homebrewGridFirst) * StoreRowTilesAcross() + view.focusPlace;
     }
 }
 
@@ -37242,7 +37308,8 @@ int main()
                             if (HomebrewRowCount(below) == 0)
                                 continue;
                             const int column = StoreRowsColumnUnder(heroCount, place);
-                            place = shell.homebrewRowScroll[below] + column;
+                            const bool grid = below == HOMEBREW_ROW_FEATURED && HomebrewGrid();
+                            place = (grid ? 0 : shell.homebrewRowScroll[below]) + column;
                             if (place > HomebrewRowCount(below) - 1)
                                 place = HomebrewRowCount(below) - 1;
                             row = below;
@@ -37251,13 +37318,51 @@ int main()
                     }
                 }
             }
+            else if (row == HOMEBREW_ROW_FEATURED && HomebrewGrid() && input.nav != 0)
+            {
+                // The Ports page's grid: across within its row - off the left
+                // edge to the sidebar - and up and down a row, off the top to
+                // the featured tile over it.
+                const int count = HomebrewRowCount(row);
+                const int column = place % across;
+                if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT)
+                {
+                    if (column == 0)
+                        FocusSidebar(shell);
+                    else
+                        place--;
+                }
+                else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT)
+                {
+                    if (column + 1 < across && place + 1 < count)
+                        place++;
+                }
+                else if (input.nav == XINPUT_GAMEPAD_DPAD_UP)
+                {
+                    if (place >= across)
+                        place -= across;
+                    else if (HomebrewRowCount(HOMEBREW_ROW_HERO) > 0)
+                    {
+                        place = StoreRowsFeaturedAbove(HomebrewRowCount(HOMEBREW_ROW_HERO), column);
+                        row = HOMEBREW_ROW_HERO;
+                    }
+                }
+                else if (input.nav == XINPUT_GAMEPAD_DPAD_DOWN)
+                {
+                    // To the row below - its last tile, if it's shorter.
+                    if (place / across < (count - 1) / across)
+                        place = place + across < count ? place + across : count - 1;
+                }
+            }
             else if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && place == 0)
             {
                 FocusSidebar(shell);
             }
             else if ((pressed & XINPUT_GAMEPAD_A) && place >= 0 && place < HomebrewRowCount(row))
             {
-                if (row == HOMEBREW_ROW_FEATURED)
+                if (row == HOMEBREW_ROW_FEATURED && HomebrewGrid())
+                    ShowFeaturedHomebrew(shell, g_portOrder[place]);
+                else if (row == HOMEBREW_ROW_FEATURED)
                     ShowFeaturedHomebrew(shell, STORE_FEATURED_MAX + place);
                 else
                     ShowHomebrewItem(shell, HomebrewItemAt(row, place));

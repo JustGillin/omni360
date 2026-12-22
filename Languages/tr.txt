@@ -1368,6 +1368,7 @@ HOMEBREW_INSTALLS_TO = {2} üzerinde {1} konumuna yüklenir
 HOMEBREW_INSTALLED_IN = {2} üzerinde {1} konumuna yüklendi
 HOMEBREW_MORE_FEATURED = Öne çıkan diğerleri
 MORE_PORTS = Diğer portlar
+PORTS_A_TO_Z = Portlar, A'dan Z'ye
 PORT_PLAYS = {1} oynatır; oyun onunla birlikte Internet Archive'dan indirilir.
 PORT_PLAYS_SIZE = {1} ({2}) oynatır; oyun onunla birlikte Internet Archive'dan indirilir.
 HOMEBREW_FROM_GITHUB = github.com/{1} adresinden

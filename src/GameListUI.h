@@ -1953,6 +1953,10 @@ struct StoreRowsView
     int featuredCount;
     int featuredFocus;
     const bool *featuredInstalled;
+
+    // The rows as one grid - the Ports page's A to Z: a tile's gap between
+    // them rather than a label's room, and only a row with a name labelled.
+    bool grid;
 };
 
 // A rows page's featured tiles sit among themselves as the front page's do,

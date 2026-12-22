@@ -149,8 +149,12 @@ have said yes to it**. Never add, remove or reorder one while planning games.
 - **description**: plain words about what it does and what it needs. Include
   anything a user should know before installing: an account it needs, data
   it sends.
-- Up to 24 with the ports below, in the file's order: the first five as large
-  tiles with wallpapers, the rest in a row under them.
+- Up to 64 with the ports below (apps before 0.42 read the first 24), in
+  the file's order: the first five as large tiles with wallpapers, the rest
+  in a row under them. On the Ports page the first five ports are featured
+  the same way, and under them every port, those five too, is in a grid
+  A to Z by name, so a port's place in the file only decides whether it's
+  featured.
 - **Art:** each needs a wallpaper and a cover in `art/homebrew/`, or its
   tile is plain. Make them with `python tools/homebrew_art.py make <folder>
   --icon icon.png` (add `--wallpaper` for a 16:9 picture of its own), then

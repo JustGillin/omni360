@@ -1368,6 +1368,7 @@ HOMEBREW_INSTALLS_TO = Se instala en {1} en {2}
 HOMEBREW_INSTALLED_IN = Instalado en {1} en {2}
 HOMEBREW_MORE_FEATURED = Más destacados
 MORE_PORTS = Más ports
+PORTS_A_TO_Z = Ports, de la A a la Z
 PORT_PLAYS = Usa {1}, que se descarga con él desde Internet Archive.
 PORT_PLAYS_SIZE = Usa {1} ({2}), que se descarga con él desde Internet Archive.
 HOMEBREW_FROM_GITHUB = De github.com/{1}

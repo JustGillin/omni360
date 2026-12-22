@@ -1370,6 +1370,7 @@ HOMEBREW_INSTALLS_TO = Устанавливается в {1} на {2}
 HOMEBREW_INSTALLED_IN = Установлено в {1} на {2}
 HOMEBREW_MORE_FEATURED = Ещё рекомендуемое
 MORE_PORTS = Ещё порты
+PORTS_A_TO_Z = Порты от А до Я
 PORT_PLAYS = Запускает {1} — игра скачивается вместе с ним из Internet Archive.
 PORT_PLAYS_SIZE = Запускает {1} ({2}) — игра скачивается вместе с ним из Internet Archive.
 HOMEBREW_FROM_GITHUB = С github.com/{1}

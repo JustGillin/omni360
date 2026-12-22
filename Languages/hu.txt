@@ -1368,6 +1368,7 @@ HOMEBREW_INSTALLS_TO = Telepítés ide: {2}/{1}
 HOMEBREW_INSTALLED_IN = Telepítve ide: {2}/{1}
 HOMEBREW_MORE_FEATURED = További kiemeltek
 MORE_PORTS = További portok
+PORTS_A_TO_Z = Portok, A–Z
 PORT_PLAYS = A(z) {1} játékot futtatja, amely vele együtt töltődik le az Internet Archive-ból.
 PORT_PLAYS_SIZE = A(z) {1} ({2}) játékot futtatja, amely vele együtt töltődik le az Internet Archive-ból.
 HOMEBREW_FROM_GITHUB = Innen: github.com/{1}

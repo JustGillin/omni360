@@ -1369,6 +1369,7 @@ HOMEBREW_INSTALLS_TO = 安装到 {2} 上的 {1}
 HOMEBREW_INSTALLED_IN = 已安装到 {2} 上的 {1}
 HOMEBREW_MORE_FEATURED = 更多精选内容
 MORE_PORTS = 更多移植版
+PORTS_A_TO_Z = 移植版，A-Z
 PORT_PLAYS = 运行 {1}，随附从 Internet Archive 下载。
 PORT_PLAYS_SIZE = 运行 {1}（{2}），随附从 Internet Archive 下载。
 HOMEBREW_FROM_GITHUB = 来自 github.com/{1}

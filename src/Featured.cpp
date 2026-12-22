@@ -262,7 +262,10 @@ static bool ReadPortGame(const cJSON *item, FeaturedHomebrew &hb)
 // same repo and file is kept.
 static void ReadHomebrew(const cJSON *root)
 {
-    FeaturedHomebrew list[FEATURED_HOMEBREW_MAX];
+    // On the heap: the whole list is 128 KB, too much for a thread's stack.
+    FeaturedHomebrew *list = (FeaturedHomebrew *)malloc(FEATURED_HOMEBREW_MAX * sizeof(FeaturedHomebrew));
+    if (list == NULL)
+        return;
     int count = 0;
     static const char *const kLists[2] = { "homebrew", "ports" };
     for (int l = 0; l < 2; ++l)
@@ -346,6 +349,7 @@ static void ReadHomebrew(const cJSON *root)
         g_homebrewChanges++;
     }
     LeaveCriticalSection(&g_lock);
+    free(list);
 }
 
 // Today's set from the file's text: an event running today, else this week's
@@ -700,10 +704,11 @@ static DWORD WINAPI LookUpEntry(LPVOID)
     if (g_fetchDone != NULL)
         WaitForSingleObject(g_fetchDone, 30 * 1000);
 
-    FeaturedHomebrew list[FEATURED_HOMEBREW_MAX];
+    // On the heap, as ReadHomebrew's.
+    FeaturedHomebrew *list = (FeaturedHomebrew *)malloc(FEATURED_HOMEBREW_MAX * sizeof(FeaturedHomebrew));
     int count = 0;
     EnterCriticalSection(&g_lock);
-    for (int i = 0; i < g_homebrewCount; ++i)
+    for (int i = 0; list != NULL && i < g_homebrewCount; ++i)
     {
         if (g_homebrew[i].release == FEATURED_RELEASE_FOUND || g_homebrew[i].release == FEATURED_RELEASE_NO_FILE)
             continue;
@@ -743,6 +748,7 @@ static DWORD WINAPI LookUpEntry(LPVOID)
     }
     HttpsSessionClose(session);
     free(reply);
+    free(list);
 
     EnterCriticalSection(&g_lock);
     g_lookingUp = false;

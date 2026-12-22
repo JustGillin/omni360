@@ -87,7 +87,7 @@ void GetServiceNotice(char *out, size_t outSize);
 //
 // The releases are asked for when the Homebrew page first opens, not at
 // start, so a console that never opens it never asks.
-#define FEATURED_HOMEBREW_MAX 24 // the homebrew and the ports together
+#define FEATURED_HOMEBREW_MAX 64 // the homebrew and the ports together; about 2 KB each
 
 enum FeaturedRelease
 {
