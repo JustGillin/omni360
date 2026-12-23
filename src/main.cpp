@@ -18505,8 +18505,9 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         // The online sign-in after the local one, for Insignia/stealth (#29):
         // off unless wanted, so a liveblock console is never offered Live.
         AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_SIGN_IN_TO_LIVE));
+        // liveblock is DashLaunch's: not named where it isn't running (#129).
         AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_SIGN_IN_LIVE,
-                           Tr(STR_SIGN_IN_TO_LIVE_HELP));
+                           Tr(DashLaunchLoaded() ? STR_SIGN_IN_TO_LIVE_HELP : STR_SIGN_IN_TO_LIVE_HELP_NO_DASHLAUNCH));
         page.rows[page.count - 1].controls[0].on = SignInToLiveSetting();
 
         // SteamGridDB's art in the pickers, with a key of your own. Not shown.
@@ -18660,13 +18661,17 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         // The Xbox Guide's Xbox Home, as Omni360 Home.
         AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_XBOX_GUIDE));
         AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_GUIDE_HOME));
-        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_GUIDE_HOME, Tr(STR_GUIDE_HOME_HELP));
+        // These need DashLaunch's plugins: said plainly where it isn't running (#129).
+        const bool dashLaunchHere = DashLaunchLoaded();
+        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_GUIDE_HOME,
+                           Tr(dashLaunchHere ? STR_GUIDE_HOME_HELP : STR_GUIDE_HOME_HELP_NO_DASHLAUNCH));
         page.rows[page.count - 1].controls[0].on = GuideHomeOn();
         AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_GUIDE_TEMPS));
         AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_GUIDE_TEMPS, Tr(STR_GUIDE_TEMPS_HELP));
         page.rows[page.count - 1].controls[0].on = GuideTempsOn();
         AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_PLAY_TIME));
-        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_PLAY_TIME, Tr(STR_PLAY_TIME_HELP));
+        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_PLAY_TIME,
+                           Tr(dashLaunchHere ? STR_PLAY_TIME_HELP : STR_PLAY_TIME_HELP_NO_DASHLAUNCH));
         page.rows[page.count - 1].controls[0].on = PlayTimeOn();
         {
             static const StringId shortcutNames[TRAINER_MENU_SHORTCUTS] = {
@@ -18676,7 +18681,7 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
             const int shortcut = TrainerMenuShortcutSetting();
             AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_TRAINER_MENU));
             AddSettingsControl(page, SETTINGS_CONTROL_VALUE, Tr(shortcutNames[shortcut]), SETTINGS_ROW_TRAINER_MENU,
-                               Tr(STR_TRAINER_MENU_HELP));
+                               Tr(dashLaunchHere ? STR_TRAINER_MENU_HELP : STR_TRAINER_MENU_HELP_NO_DASHLAUNCH));
             SettingsControlView &c = page.rows[page.count - 1].controls[0];
             c.valueIndex = shortcut;
             c.valueCount = TRAINER_MENU_SHORTCUTS;
@@ -21750,9 +21755,10 @@ static bool ReleaseUnpacks(const StoreRelease *release)
 }
 
 // Opens a game's page over the current page - the Store's, or the library's.
-// Redump's language codes ("En, Ja, Fr") as words. Up to three are named;
-// past that, the first two and how many more - six two-letter codes in dim
-// small text said very little.
+// Redump's language codes ("En, Ja, Fr") as words. On a Versions row up to
+// five are named; past that, the first four and how many more - six
+// two-letter codes in dim small text said very little. Y → Details names
+// them all (issue #147).
 static const char *LanguageWord(const char *code)
 {
     static const char *const kCodes[][2] = {
@@ -21770,8 +21776,10 @@ static const char *LanguageWord(const char *code)
 }
 
 // One part of a version's detail: languages turned into words, anything else
-// as it was.
-static void AppendVersionDetailPart(char *out, size_t outSize, const char *part, size_t len)
+// as it was. all: every language named, for the details; otherwise as many
+// as a Versions row has room for.
+static void AppendVersionDetailPart(char *out, size_t outSize, const char *part, size_t len, bool all,
+                                    const char *separator)
 {
     // "En" or "En, Fr, De": two letters, a capital then a small one, by ", ".
     bool languages = len >= 2;
@@ -21782,7 +21790,7 @@ static void AppendVersionDetailPart(char *out, size_t outSize, const char *part,
                     (i + 2 == len || (i + 4 <= len && part[i + 2] == ',' && part[i + 3] == ' '));
         codes++;
     }
-    char piece[160];
+    char piece[320];
     if (!languages)
     {
         _snprintf(piece, sizeof(piece), "%.*s", (int)len, part);
@@ -21791,7 +21799,7 @@ static void AppendVersionDetailPart(char *out, size_t outSize, const char *part,
     {
         char code[3] = "";
         piece[0] = '\0';
-        const int named = codes <= 3 ? codes : 2;
+        const int named = all || codes <= 5 ? codes : 4;
         for (int c = 0; c < named; ++c)
         {
             code[0] = part[c * 4];
@@ -21801,17 +21809,18 @@ static void AppendVersionDetailPart(char *out, size_t outSize, const char *part,
             _snprintf(piece + at, sizeof(piece) - at, "%s%s",
                       c == 0 ? "" : (c == codes - 1 ? " and " : ", "), LanguageWord(code));
         }
-        if (codes > 3)
+        if (named < codes)
         {
             const size_t at = strlen(piece);
-            _snprintf(piece + at, sizeof(piece) - at, " and %d more", codes - 2);
+            _snprintf(piece + at, sizeof(piece) - at, " and %d more", codes - named);
         }
     }
     piece[sizeof(piece) - 1] = '\0';
-    AppendText(out, outSize, STORE_MIDDOT, piece);
+    AppendText(out, outSize, separator, piece);
 }
 
-static void FriendlyVersionDetail(const char *detail, char *out, size_t outSize)
+static void FriendlyVersionDetail(const char *detail, char *out, size_t outSize, bool all = false,
+                                  const char *separator = STORE_MIDDOT)
 {
     out[0] = '\0';
     const char *at = detail;
@@ -21820,7 +21829,7 @@ static void FriendlyVersionDetail(const char *detail, char *out, size_t outSize)
     {
         const char *sep = strstr(at, STORE_MIDDOT);
         const size_t len = sep != NULL ? (size_t)(sep - at) : strlen(at);
-        AppendVersionDetailPart(out, outSize, at, len);
+        AppendVersionDetailPart(out, outSize, at, len, all, separator);
         at = sep != NULL ? sep + sepLen : NULL;
     }
 }
@@ -21993,10 +22002,45 @@ static void VersionPlace(const char *label, char *out, size_t outSize)
         *dot = '\0';
 }
 
+// Y → Details on a Versions row: all of what the row shortens - every
+// language, its edition and notes, its discs and size - and the game's
+// title ID (issue #147). A version's Media ID isn't known until its disc is
+// read, so it isn't here; Y → Details in Games shows it once it's installed.
+static void ShowStoreVersionDetails(int v)
+{
+    const StoreRelease *release = StoreReleaseOf(&g_storeGame, v);
+    if (release == NULL)
+        return;
+    std::string body;
+    char line[400];
+    FriendlyVersionDetail(release->detail, line, sizeof(line), true, "\n");
+    if (line[0] != '\0')
+        body = line;
+    char size[32] = "";
+    FormatBytes(release->size, size, sizeof(size));
+    if (size[0] != '\0')
+    {
+        _snprintf(line, sizeof(line), "%s: %s", Tr(STR_ADDON_SIZE), size);
+        line[sizeof(line) - 1] = '\0';
+        body += (body.empty() ? "" : "\n") + std::string(line);
+    }
+    if (g_storeGame.titleId != 0)
+    {
+        _snprintf(line, sizeof(line), "%s: %08lX", Tr(STR_ADDON_TITLE_ID), g_storeGame.titleId);
+        line[sizeof(line) - 1] = '\0';
+        body += (body.empty() ? "" : "\n") + std::string(line);
+    }
+    char heading[256];
+    _snprintf(heading, sizeof(heading), "%s" STORE_MIDDOT "%s", g_storeGame.name, release->label);
+    heading[sizeof(heading) - 1] = '\0';
+    ShowAlertUI(heading, body.c_str(), Tr(STR_STORE_VERSION_DETAILS_FOOT), NULL, NULL);
+}
+
 // The Versions button on a game page: its versions, in the same dialog as
 // its DLC and title updates - the game's name, a tick on the one Install
 // installs, and under each whether it's the one installed, its languages and
-// notes with its size. A picks the one to install.
+// notes with its size. A picks the one to install; Y shows all of a
+// version's details.
 static void ChooseStoreVersion(Shell &shell)
 {
     const int count = StoreVersionCount();
@@ -22020,8 +22064,17 @@ static void ChooseStoreVersion(Shell &shell)
     }
     char heading[192];
     TrFormat(heading, sizeof(heading), STR_DIALOG_VERSIONS_FOR, g_storeGame.name);
-    const int picked = ShowAlertListExUI(heading, Tr(STR_STORE_VERSIONS_TICKED), labels, rowNotes, count,
-                                         shell.storeVersionChosen, icons, NULL, true);
+    int picked = -1, focus = shell.storeVersionChosen;
+    for (;;)
+    {
+        bool details = false;
+        picked = ShowAlertListYActionUI(heading, Tr(STR_STORE_VERSIONS_TICKED), labels, rowNotes, count, focus, true,
+                                        TrW(STR_GAME_DETAILS), &details, icons);
+        if (picked < 0 || !details)
+            break;
+        ShowStoreVersionDetails(picked);
+        focus = picked; // back on the row it was opened from
+    }
     if (picked >= 0)
     {
         // Back on Install, which now speaks for it: the next A installs it.
@@ -23392,8 +23445,10 @@ static StoreGameView MakeStoreGameView(Shell &shell, const Library &lib)
     g_gameHasAbout = !view.loading;
     {
         const char *text = (view.description != NULL && view.description[0] != '\0') ? view.description
-                           : StoreCatalogBlocked()
+                           : StoreCatalogBlocked() && LivestrongOn()
                                ? Tr(view.unavailable ? STR_STORE_LIVE_BLOCKED_NO_FILE : STR_STORE_LIVE_BLOCKED)
+                           : StoreCatalogBlocked()
+                               ? Tr(view.unavailable ? STR_STORE_CATALOG_UNREACHABLE_NO_FILE : STR_STORE_CATALOG_UNREACHABLE)
                                : Tr(view.unavailable ? STR_STORE_NO_ENTRY_NO_FILE : STR_STORE_NO_ENTRY);
         strncpy(g_gameAbout, text, sizeof(g_gameAbout) - 1);
         g_gameAbout[sizeof(g_gameAbout) - 1] = '\0';
@@ -23702,10 +23757,27 @@ static bool PickGamesFolder(const char *name, const char *gamesPath, bool asFold
 // installed or on its way, in disc order, queued for GameInstaller. One that's
 // unpacked on the console asks first, as it takes a lot longer. True if that
 // question took over the screen.
+// Whether X on Install offers the game with its title update and DLC: a
+// 360 disc game's version that isn't in yet, to download - not from a disc
+// in the drive, which Install takes instead.
+static bool StoreOffersEverything(const Shell &shell, const Library &lib)
+{
+    if (g_storeArcade != NULL || StoreGameIsXbox() || shell.page != SHELL_PAGE_STORE || g_storeGame.titleId == 0 ||
+        StoreVersionCount() == 0 || DiscInDriveFor(shell, g_storeGame.titleId))
+        return false;
+    float fraction = 0.0f;
+    bool partial = false;
+    return StoreVersionState(lib, shell.storeVersionChosen, &fraction, &partial) == STORE_INSTALL_AVAILABLE;
+}
+
+// ask false: no "Added to the queue" question once it's in - *added says
+// how many discs went in, for Install everything to ask once for all of it.
 static bool InstallStoreVersion(const Shell &shell, const Library &lib, const char *gamesPath, const char *authHeader,
-                                bool *viewQueue)
+                                bool *viewQueue, bool ask = true, int *addedOut = NULL)
 {
     *viewQueue = false;
+    if (addedOut != NULL)
+        *addedOut = 0;
     if (g_storeArcade != NULL)
     {
         *viewQueue = InstallArcadeGame(authHeader);
@@ -23868,6 +23940,10 @@ static bool InstallStoreVersion(const Shell &shell, const Library &lib, const ch
         ShowShellToast(Tr(STR_COULDNT_ADD_IT), Tr(STR_THE_GAME_INSTALLER_ISNT_RUNNING), UI_TOAST_ERROR);
     else if (added > 0)
     {
+        if (addedOut != NULL)
+            *addedOut = added;
+        if (!ask)
+            return true;
         char message[192];
         if (added > 1)
             TrFormat(message, sizeof(message), STR_DISCS_OF, TrNum(added), g_storeGame.name);
@@ -23880,6 +23956,160 @@ static bool InstallStoreVersion(const Shell &shell, const Library &lib, const ch
     else
         ShowShellToast(Tr(STR_ALREADY_IN_THE_QUEUE), g_storeGame.name, UI_TOAST_INFO);
     return unpacks || compilation;
+}
+
+// Whether a title update's region ("World", "USA, Europe", none) is one the
+// version's label ("USA, Europe  ·  2 discs") has.
+static bool UpdateFitsVersion(const char *updateRegion, const char *versionLabel)
+{
+    if (updateRegion[0] == '\0' || strstr(updateRegion, "World") != NULL)
+        return true;
+    char region[64];
+    _snprintf(region, sizeof(region), "%s", updateRegion);
+    region[sizeof(region) - 1] = '\0';
+    for (char *part = strtok(region, ","); part != NULL; part = strtok(NULL, ","))
+    {
+        while (*part == ' ')
+            ++part;
+        if (*part != '\0' && strstr(versionLabel, part) != NULL)
+            return true;
+    }
+    return false;
+}
+
+// A title update's language, where its name has one - "Halo 3 (World) (De)
+// (v3).zip" is the German copy's: "De". Empty for one for every language.
+static void UpdateLanguage(const char *fileName, char out[3])
+{
+    out[0] = '\0';
+    for (const char *at = strchr(fileName, '('); at != NULL; at = strchr(at + 1, '('))
+    {
+        if (isupper((unsigned char)at[1]) && islower((unsigned char)at[2]) && at[3] == ')')
+        {
+            out[0] = at[1];
+            out[1] = at[2];
+            out[2] = '\0';
+            return;
+        }
+    }
+}
+
+// A version's first language, from its detail's codes ("En, Fr, De"): "En".
+// Empty if the detail names none.
+static void VersionFirstLanguage(const char *detail, char out[3])
+{
+    out[0] = '\0';
+    const size_t sepLen = strlen(STORE_MIDDOT);
+    for (const char *at = detail; at != NULL && *at != '\0';)
+    {
+        if (isupper((unsigned char)at[0]) && islower((unsigned char)at[1]) &&
+            (at[2] == '\0' || at[2] == ',' || strncmp(at + 2, STORE_MIDDOT, sepLen) == 0))
+        {
+            out[0] = at[0];
+            out[1] = at[1];
+            out[2] = '\0';
+            return;
+        }
+        const char *sep = strstr(at, STORE_MIDDOT);
+        at = sep != NULL ? sep + sepLen : NULL;
+    }
+}
+
+// X on Install (issue #145): the version, then its newest title update and
+// its DLC from Internet Archive, all in the Queue at once, and one question
+// about going there. Only what matches the game's whole name is taken - a
+// lower score is another game's as often as not - and the title update only
+// for this version's region; anything not found is said, so Title updates
+// and DLC on the page are where to look further. A title update's Media ID
+// isn't known until the game is in, so the region is the best there is here.
+static bool InstallStoreEverything(Shell &shell, const Library &lib, const char *gamesPath, bool &haveAuth,
+                                   char *authHeader, unsigned long long authHeaderSize, bool *viewQueue)
+{
+    int added = 0;
+    if (!InstallStoreVersion(shell, lib, gamesPath, authHeader, viewQueue, false, &added) || added == 0)
+        return true; // a question, or a toast, said why not
+    const StoreRelease *release = StoreReleaseOf(&g_storeGame, shell.storeVersionChosen);
+    char edition[128] = "";
+    ReleaseEdition(release, edition, sizeof(edition));
+    const unsigned long titleId = g_storeGame.titleId;
+    char addOns[MAX_TEXT_LENGTH];
+    AddOnsPathFor(titleId, addOns, sizeof(addOns));
+    std::string message = g_storeGame.name;
+    char line[256];
+
+    // The title update: the newest for this version's region - one for
+    // every language first, else one in the version's own first language.
+    // Some games have one a language (Halo 3's German, French...).
+    static TitleUpdateMatch updates[MAX_TITLE_UPDATE_MATCHES];
+    const int updateCount = SearchArchiveTitleUpdates(g_storeGame.name, edition, updates, MAX_TITLE_UPDATE_MATCHES);
+    char ownLanguage[3];
+    VersionFirstLanguage(release != NULL && release->detail != NULL ? release->detail : "", ownLanguage);
+    int update = -1;
+    for (int pass = 0; pass < 2 && update < 0; ++pass)
+    {
+        for (int i = 0; i < updateCount && update < 0; ++i)
+        {
+            char language[3];
+            UpdateLanguage(updates[i].filename, language);
+            const bool languageFits = pass == 0 ? language[0] == '\0'
+                                                : language[0] != '\0' && strcmp(language, ownLanguage) == 0;
+            if (updates[i].score == 100 && languageFits &&
+                UpdateFitsVersion(updates[i].region, release != NULL ? release->label : ""))
+                update = i; // sorted by score, then newest first
+        }
+    }
+    if (update >= 0 && EnsureAuthHeader(haveAuth, authHeader, authHeaderSize))
+    {
+        const TitleUpdateMatch &u = updates[update];
+        const EnqueueResult queued = EnqueueTitleUpdate(u, g_storeGame.name, titleId, authHeader, addOns);
+        char name[96];
+        if (u.version > 0)
+            TrFormat(name, sizeof(name), STR_TU_NUMBERED, TrNum(u.version));
+        else
+            _snprintf(name, sizeof(name), "%s", u.filename);
+        name[sizeof(name) - 1] = '\0';
+        if (u.region[0] != '\0')
+            AppendText(name, sizeof(name), STORE_MIDDOT, u.region);
+        TrFormat(line, sizeof(line),
+                 queued == ENQUEUE_ADDED || queued == ENQUEUE_ALREADY_QUEUED ? STR_EVERYTHING_TU : STR_EVERYTHING_TU_FULL,
+                 name);
+    }
+    else
+        TrFormat(line, sizeof(line), updateCount < 0 && updateCount != -2 ? STR_EVERYTHING_TU_NO_ANSWER
+                                                                          : STR_EVERYTHING_NO_TU);
+    line[sizeof(line) - 1] = '\0';
+    message += std::string("\n") + line;
+
+    // The DLC: the pack whose name has all of the game's, the shortest of
+    // them - "Halo 3" is in "Halo 3 ODST" too.
+    static DlcRarMatch packs[MAX_DLC_RAR_MATCHES];
+    const int packCount = SearchArchiveDlc(g_storeGame.name, edition, packs, MAX_DLC_RAR_MATCHES);
+    int pack = -1;
+    for (int i = 0; i < packCount; ++i)
+    {
+        if (packs[i].score == 100 && (pack < 0 || strlen(packs[i].filename) < strlen(packs[pack].filename)))
+            pack = i;
+    }
+    if (pack >= 0 && EnsureAuthHeader(haveAuth, authHeader, authHeaderSize))
+    {
+        DlcRarMatch whole = packs[pack];
+        whole.pickOf = 0; // all of it
+        memset(whole.picks, 0, sizeof(whole.picks));
+        const EnqueueResult queued = EnqueueDlcPack(whole, g_storeGame.name, titleId, authHeader, addOns);
+        char name[MAX_PATH];
+        DlcPackDisplayName(whole.filename, name, sizeof(name));
+        TrFormat(line, sizeof(line),
+                 queued == ENQUEUE_ADDED || queued == ENQUEUE_ALREADY_QUEUED ? STR_EVERYTHING_DLC : STR_EVERYTHING_DLC_FULL,
+                 name);
+    }
+    else
+        TrFormat(line, sizeof(line), packCount < 0 && packCount != -2 ? STR_EVERYTHING_DLC_NO_ANSWER
+                                                                      : STR_EVERYTHING_NO_DLC);
+    line[sizeof(line) - 1] = '\0';
+    message += std::string("\n") + line;
+
+    *viewQueue = AskViewQueue(message.c_str(), titleId);
+    return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -33195,6 +33425,9 @@ static void RenderGamePageFrame(Shell &shell, const Library &lib, UiHint *hints,
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_VIEW_IN_QUEUE), TrW(STR_NAV_QUEUE));
             else if (state == STORE_INSTALL_AVAILABLE)
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_INSTALL));
+            if (StoreOffersEverything(shell, lib))
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_INSTALL_EVERYTHING),
+                                    TrW(STR_INSTALL_EVERYTHING_SHORT));
         }
         else if (f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_VERSIONS)
             hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_STORE_VERSIONS));
@@ -35457,7 +35690,7 @@ static void BuildSetupView(UiSetupView &v, const SetupState &st, const Library &
             case SETUP_SVC_BLOCKED:
                 c.mark = i == SETUP_SVC_ARCHIVE ? UI_SETUP_MARK_BAD : UI_SETUP_MARK_WARN;
                 c.status = Tr(STR_SETUP_SVC_BLOCKED);
-                c.why = Tr(STR_SETUP_SVC_BLOCKED_WHY);
+                c.why = Tr(LivestrongOn() ? STR_SETUP_SVC_BLOCKED_WHY : STR_SETUP_SVC_BLOCKED_WHY_NO_DASHLAUNCH);
                 if (i == SETUP_SVC_XBOX_LIVE)
                     liveBlocked = true;
                 else
@@ -37943,6 +38176,16 @@ int main()
                 StoreHit wish;
                 if (OpenPageWish(shell, &wish))
                     ToggleWish(wish, g_storeGame.name);
+            }
+            else if ((pressed & XINPUT_GAMEPAD_X) && f == STORE_GAME_FOCUS_BUTTONS && StoreOffersEverything(shell, lib))
+            {
+                // Install with its title update and DLC (#145).
+                bool viewQueue = false;
+                if (EnsureAuthHeader(haveAuth, authHeader, sizeof(authHeader)) &&
+                    InstallStoreEverything(shell, lib, gamesPath, haveAuth, authHeader, sizeof(authHeader), &viewQueue))
+                    acted = true;
+                if (viewQueue)
+                    OpenQueueCards(shell);
             }
             else if (pressed & XINPUT_GAMEPAD_A)
             {

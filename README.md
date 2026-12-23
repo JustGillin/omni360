@@ -86,7 +86,7 @@ Omni360 is a dashboard, a store and a library in one app on the console. Launch 
 ### Xbox 360
 
 - **About 1,500 disc games** from Internet Archive, installed as Games on Demand.
-- **DLC and title updates** for any of them.
+- **DLC and title updates** for any of them - or **X** on **Install** for the game with its newest title update and its DLC in one go.
 - **About 700 Xbox Live Arcade and 3,400 indie games**, compilations included.
 - **Play games right from the disc**, or copy one to the hard drive - the tray ejects when it's done.
 - **Reads and launches** Games on Demand installs and plain `default.xex` folders alike, and ports whose one `.xex` has its own name. For a folder game with more than one executable, **Y → Start from file** picks which one its cover starts, such as Watch_Dogs's `game.xex`.
@@ -158,7 +158,7 @@ A download coming through your computer shows its speed in green with **+ PC**. 
 - **Key entry** on the on-screen keyboard isn't masked.
 - **Time played starts counting once Omni360 has opened** since the console was turned on, since that's when it loads the part that counts. As your dashboard, that's from the start. Turning the console off mid-game loses up to a minute.
 - **DLC matching is deliberately loose**, since packs are named every which way, so it can offer the wrong pack. You always confirm the pack yourself.
-- **Some features won't work if Xbox Live is blocked.** Omni360 fetches game descriptions, Store artwork, wallpapers, and Xbox 360 game icons from Xbox Live. If DashLaunch's `livestrong` is on, or another DNS-level block covers Xbox Live's servers, those won't load. `liveblock` on its own doesn't block them. Original Xbox game icons come from MobCat's game list instead and aren't affected.
+- **Some features won't work if Xbox Live is blocked.** Omni360 fetches game descriptions, Store artwork, wallpapers, and Xbox 360 game icons from Xbox Live. If DashLaunch's `livestrong` is on, or another DNS-level block covers Xbox Live's servers, those won't load. Omni360 names `livestrong` as the cause only where DashLaunch is running and it's on. `liveblock` on its own doesn't block them. Original Xbox game icons come from MobCat's game list instead and aren't affected.
 
 <br>
 

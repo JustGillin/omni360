@@ -73,6 +73,13 @@ bool TurnOnDashLaunchSetting(const char *key);
 // Whether DashLaunch is running - the only thing that reads launch.ini.
 bool DashLaunchLoaded();
 
+// Whether DashLaunch's livestrong is on - what blocks Xbox Live's names
+// when DashLaunch is what blocks them. Read once a session: DashLaunch only
+// reads launch.ini at boot. False without DashLaunch (PeerPressure and other
+// exploits that don't run it, issue #129), so its setting isn't named as
+// the cause there.
+bool LivestrongOn();
+
 // True when an app would be refused internet access as things stand: path
 // is an XEX without the insecure-sockets privilege (6), DashLaunch is loaded
 // with sockpatch off, and Aurora's Nova.xex isn't loaded. Without that

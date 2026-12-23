@@ -787,6 +787,14 @@ DashLaunchSettingState DashLaunchSetting(const char *key)
                : DASHLAUNCH_SETTING_OFF;
 }
 
+bool LivestrongOn()
+{
+    static int on = -1;
+    if (on < 0)
+        on = DashLaunchSetting("livestrong") == DASHLAUNCH_SETTING_ON ? 1 : 0;
+    return on == 1;
+}
+
 bool DefaultDashboardIsOmni360()
 {
     // Only DashLaunch reads launch.ini. Without it - a console on another
