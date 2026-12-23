@@ -11,6 +11,7 @@ DESCRIPTION : Waiting for the queues to drain overnight and then switching the
 #include "DiscWorker.h"
 #include "FileJobs.h"
 #include "OutputConsole.h"
+#include "LibraryCache.h" // FinishLibraryCacheWrite, before the power goes
 
 #include <xtl.h>
 #include <string.h>
@@ -150,6 +151,7 @@ static void SmcPower(unsigned char command, unsigned char arg, const char *what)
 void PowerOffConsole()
 {
     dprintf("[power] asking the kernel to turn the console off\n");
+    FinishLibraryCacheWrite(5000);
     LogFlush();
     HalReturnToFirmware(FIRMWARE_POWER_DOWN);
 
@@ -163,6 +165,7 @@ void PowerOffConsole()
 void RestartConsole()
 {
     dprintf("[power] asking the kernel to restart the console\n");
+    FinishLibraryCacheWrite(5000);
     LogFlush();
     HalReturnToFirmware(FIRMWARE_REBOOT);
 

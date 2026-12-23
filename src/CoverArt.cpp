@@ -385,8 +385,68 @@ static unsigned long *ReadCustomCover(unsigned long key)
     return NULL;
 }
 
+static unsigned long *g_customKeys = NULL;
+static int g_customKeyCount = 0;
+static bool g_customListed = false;
+
+void ListCustomCovers()
+{
+    ForgetCustomCovers();
+    g_customListed = true;
+    WIN32_FIND_DATAA found;
+    HANDLE h = FindFirstFileA(CUSTOM_COVER_DIR "\\*", &found);
+    if (h == INVALID_HANDLE_VALUE)
+        return; // no folder: no custom covers
+    int capacity = 0;
+    do
+    {
+        if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+            continue;
+        const char *name = found.cFileName;
+        if (strlen(name) < 10 || name[8] != '.')
+            continue;
+        bool hex = true;
+        for (int i = 0; i < 8 && hex; ++i)
+            hex = isxdigit((unsigned char)name[i]) != 0;
+        bool known = false;
+        for (int e = 0; e < CUSTOM_EXTENSION_COUNT && !known; ++e)
+            known = _stricmp(name + 9, kCustomExtensions[e]) == 0;
+        if (!hex || !known)
+            continue;
+        if (g_customKeyCount == capacity)
+        {
+            const int grown = capacity != 0 ? capacity * 2 : 64;
+            unsigned long *keys = (unsigned long *)realloc(g_customKeys, grown * sizeof(unsigned long));
+            if (keys == NULL)
+                break;
+            g_customKeys = keys;
+            capacity = grown;
+        }
+        char digits[9];
+        memcpy(digits, name, 8);
+        digits[8] = '\0';
+        g_customKeys[g_customKeyCount++] = strtoul(digits, NULL, 16);
+    } while (FindNextFileA(h, &found));
+    FindClose(h);
+}
+
+void ForgetCustomCovers()
+{
+    free(g_customKeys);
+    g_customKeys = NULL;
+    g_customKeyCount = 0;
+    g_customListed = false;
+}
+
 bool HasCustomCover(unsigned long key)
 {
+    if (g_customListed)
+    {
+        for (int i = 0; i < g_customKeyCount; ++i)
+            if (g_customKeys[i] == key)
+                return true;
+        return false;
+    }
     for (int e = 0; e < CUSTOM_EXTENSION_COUNT; ++e)
     {
         char path[96];
@@ -2420,10 +2480,51 @@ static unsigned long *FetchSpine(unsigned long titleId, bool *outFailed)
     return SpineOfDownload(titleId, "xboxunity", download, SpineFromInsert);
 }
 
+// Spines that couldn't be fetched this session - LaunchBox down, or
+// xboxunity's file missing behind a broken redirect - and when. Not written
+// down as having none, since they might next time, but not asked for again
+// for a while either: the shelves ask again whenever a case scrolls back into
+// view, and one session asked 234 times for one spine (2026-12-22, while
+// LaunchBox answered 503), three HTTPS requests each. Only this thread uses it.
+#define SPINE_FAILED_MAX 64
+#define SPINE_RETRY_MS (10 * 60 * 1000)
+static struct { unsigned long titleId; DWORD at; } g_spineFailed[SPINE_FAILED_MAX];
+static int g_spineFailedCount = 0;
+
+static bool SpineFailedLately(unsigned long titleId)
+{
+    for (int i = 0; i < g_spineFailedCount; ++i)
+        if (g_spineFailed[i].titleId == titleId)
+            return GetTickCount() - g_spineFailed[i].at < SPINE_RETRY_MS;
+    return false;
+}
+
+static void NoteSpineFailed(unsigned long titleId)
+{
+    int slot = -1;
+    for (int i = 0; i < g_spineFailedCount && slot < 0; ++i)
+        if (g_spineFailed[i].titleId == titleId)
+            slot = i;
+    if (slot < 0)
+    {
+        if (g_spineFailedCount < SPINE_FAILED_MAX)
+            slot = g_spineFailedCount++;
+        else
+        {
+            slot = 0; // full: the oldest goes
+            for (int i = 1; i < g_spineFailedCount; ++i)
+                if (g_spineFailed[i].at - g_spineFailed[slot].at > 0x80000000UL)
+                    slot = i;
+        }
+    }
+    g_spineFailed[slot].titleId = titleId;
+    g_spineFailed[slot].at = GetTickCount();
+}
+
 static unsigned long *LoadSpine(unsigned long titleId)
 {
     unsigned long *spine = ReadCachedSpine(titleId);
-    if (spine != NULL || RecentlyMissing(titleId, SPINE_NONE_EXTENSION))
+    if (spine != NULL || RecentlyMissing(titleId, SPINE_NONE_EXTENSION) || SpineFailedLately(titleId))
         return spine;
 
     const double started = ImageTimerMs();
@@ -2439,6 +2540,12 @@ static unsigned long *LoadSpine(unsigned long titleId)
     {
         WriteSpineFile(titleId, NULL);
         dprintf("[spines] %08lX: none on LaunchBox or xboxunity\n", titleId);
+    }
+    else
+    {
+        NoteSpineFailed(titleId);
+        dprintf("[spines] %08lX: couldn't be fetched; not asked again for %d minutes\n", titleId,
+                SPINE_RETRY_MS / 60000);
     }
     return spine;
 }

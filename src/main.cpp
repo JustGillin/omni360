@@ -6998,6 +6998,7 @@ static bool g_coverPrefetchFits = true;
 static void AssignEntryCovers(const Library &lib)
 {
     ClearArtFallbacks();
+    ListCustomCovers(); // one read of the folder for the lot, not ~4 lookups a game
     for (int i = 0; i < lib.count; ++i)
     {
         InstalledGame &game = lib.games[i];
@@ -7028,6 +7029,7 @@ static void AssignEntryCovers(const Library &lib)
         else if (!HasCustomCover(game.titleId))
             game.coverKey = ListedNameCoverKey(game.displayName);
     }
+    ForgetCustomCovers();
 }
 
 // First setup holds the library's covers back until its Import step is
@@ -7041,7 +7043,9 @@ static void RequestLibraryCovers(const Library &lib)
     if (g_coversHeld)
         return;
     static unsigned long titleIds[MAX_INSTALLED_GAMES + 1 + SHELF_COUNT * MAX_SHELF_ITEMS];
+    const double started = ImageTimerMs();
     AssignEntryCovers(lib);
+    const double assigned = ImageTimerMs();
     int n = 0;
     if (g_coverDiscTitleId != 0)
         titleIds[n++] = g_coverDiscTitleId;
@@ -7055,7 +7059,9 @@ static void RequestLibraryCovers(const Library &lib)
             for (int i = 0; i < g_shelves[s].count; ++i)
                 titleIds[n++] = g_shelves[s].coverKeys[i];
     }
+    const double listed = ImageTimerMs();
     NameHomebrewCovers(); // by name, which the cover worker searches xboxunity for
+    const double named = ImageTimerMs();
 
     // All of them when they fit the UI's cover cache, as it always was; for a
     // bigger library, the first that many - the rest are asked for as their
@@ -7067,6 +7073,9 @@ static void RequestLibraryCovers(const Library &lib)
     memcpy(g_coverPrefetch, titleIds, n * sizeof(titleIds[0]));
     g_coverPrefetchCount = n;
     RequestCoverArt(titleIds, n);
+    if (ImageTimerMs() - started > 50.0)
+        dprintf("[timing] library covers: keys %.1f, list %.1f, homebrew names %.1f, handed over %.1f ms\n",
+                assigned - started, listed - assigned, named - listed, ImageTimerMs() - named);
 }
 
 // Covers a tile was drawn without - let go of to make room, or not asked for
@@ -8626,6 +8635,7 @@ static void InstallUpdateAndRestart(const UpdateInfo &info, bool automatic)
     }
 
     dprintf("Restarting into %s\n", xexPath);
+    FinishLibraryCacheWrite(5000);
     LogFlush();
     XLaunchNewImage(xexPath, 0);
 }
@@ -33641,6 +33651,7 @@ static void AdoptLibrary(Shell &shell, Library &lib, Library &fresh, const char 
     }
 
     dprintf("[library cache] the drive has changed: %d games, were %d\n", fresh.count, lib.count);
+    const double adoptStart = ImageTimerMs();
     const int discItems = shell.hasDisc ? 1 : 0;
     const int was = shell.librarySelected - discItems;
     const unsigned long selectedTitle = (was >= 0 && was < lib.count) ? lib.games[was].titleId : 0;
@@ -33666,9 +33677,14 @@ static void AdoptLibrary(Shell &shell, Library &lib, Library &fresh, const char 
     if (shell.librarySelected < 0)
         shell.librarySelected = 0;
 
+    const double swapped = ImageTimerMs();
     RequestLibraryCovers(lib);
+    const double coversAsked = ImageTimerMs();
     SaveLibrary(lib, gamesPath);
+    const double saved = ImageTimerMs();
     StartIconSync(lib.games, lib.count);
+    dprintf("[timing] new library: swap %.1f, covers asked %.1f, cache put together %.1f, icon sync %.1f ms\n",
+            swapped - adoptStart, coversAsked - swapped, saved - coversAsked, ImageTimerMs() - saved);
     shell.stale = true;
 }
 
@@ -39846,6 +39862,9 @@ int main()
     // Likewise a cover download: it's fetched again next time.
     StopCoverArt(3000);
     StopStoreArt(3000);
+
+    // The library as it is now, for the next start.
+    FinishLibraryCacheWrite(5000);
 
     free(lib.games);
 

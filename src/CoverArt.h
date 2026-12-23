@@ -101,6 +101,14 @@ void CoverArtProgress(int *done, int *total);
 
 bool HasCustomCover(unsigned long key);
 
+// For a pass over the whole library: the folder read once, and
+// HasCustomCover answered from that until ForgetCustomCovers. Asked file by
+// file, the library's ~280 lookups took 339 ms on the UI thread with the
+// drive busy (b878, 2026-12-22, a 10 MB/s FTP upload), and likely most of a
+// 16.5 s stall during a download. UI thread only.
+void ListCustomCovers();
+void ForgetCustomCovers();
+
 // Deletes key's files from the folder - the downloaded cover is used again.
 // False if one couldn't be deleted.
 bool RemoveCustomCover(unsigned long key);
