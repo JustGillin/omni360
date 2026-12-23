@@ -2708,7 +2708,8 @@ int ShowAlertListExUI(const char *heading, const char *message, const char **lab
 // the footer: it returns the row too, with *yPressed set. Issue #27: a DLC
 // pack installed whole, without opening it first.
 int ShowAlertListYActionUI(const char *heading, const char *message, const char **labels, const char **notes,
-                           int count, int focus, bool notesBelow, const WCHAR *yLabel, bool *yPressed);
+                           int count, int focus, bool notesBelow, const WCHAR *yLabel, bool *yPressed,
+                           const int *icons = NULL);
 
 // Change cover's picker: the covers to choose from in a list on the right,
 // the focused one's picture large on the left, so it's seen before it's

@@ -159,6 +159,7 @@ unsigned short UiNavIconGlyph(int icon)
 #include "Wallpapers.h"   // Home's wallpaper from xbox.com, and the picker's previews
 #include "zlib/zlib.h"     // crc32 and adler32, for the PNG a theme's preview is saved as
 #include "Avatar.h"        // the profile's avatar, drawn by the system's renderer
+#include "Launch.h"        // LivestrongOn, for why the Xbox Live catalog is blocked
 #include "UiSound.h"       // UiSoundEngine, for the startup video's sound
 #include <xmedia2.h>       // the startup video
 
@@ -11146,12 +11147,13 @@ int ShowAlertListExUI(const char *heading, const char *message, const char **lab
 }
 
 int ShowAlertListYActionUI(const char *heading, const char *message, const char **labels, const char **notes,
-                           int count, int focus, bool notesBelow, const WCHAR *yLabel, bool *yPressed)
+                           int count, int focus, bool notesBelow, const WCHAR *yLabel, bool *yPressed,
+                           const int *icons)
 {
     g_alertYLabel = yLabel;
     g_alertYPressed = false;
     const int result =
-        RunAlert(heading, message, NULL, 5, NULL, 0, labels, notes, count, focus, NULL, NULL, notesBelow);
+        RunAlert(heading, message, NULL, 5, NULL, 0, labels, notes, count, focus, icons, NULL, notesBelow);
     *yPressed = g_alertYPressed && result >= 0;
     g_alertYLabel = NULL;
     g_alertYPressed = false;
@@ -24040,11 +24042,14 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
                      : view.achLoading ? STORE_GAME_ACH_ICONS
                      : (view.achRow < STORE_GAME_ACH_ICONS ? view.achRow : STORE_GAME_ACH_ICONS);
     const bool hasText = view.description != NULL && view.description[0] != '\0';
-    // The catalog blocked (livestrong) isn't the catalog having nothing.
+    // The catalog blocked isn't the catalog having nothing - and only
+    // livestrong is named as the cause, where it's on (#129).
     const bool liveBlocked = !hasText && StoreCatalogBlocked();
     const char *aboutText = hasText ? view.description
-                            : liveBlocked
+                            : liveBlocked && LivestrongOn()
                                 ? Tr(view.unavailable ? STR_STORE_LIVE_BLOCKED_NO_FILE : STR_STORE_LIVE_BLOCKED)
+                            : liveBlocked
+                                ? Tr(view.unavailable ? STR_STORE_CATALOG_UNREACHABLE_NO_FILE : STR_STORE_CATALOG_UNREACHABLE)
                                 : Tr(view.unavailable ? STR_STORE_NO_ENTRY_NO_FILE : STR_STORE_NO_ENTRY);
 
     // Focus on something that's gone - a section not there (yet), a game
