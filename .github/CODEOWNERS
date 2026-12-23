@@ -1,0 +1,4 @@
+# Whose approval a pull request needs before it can be merged into master.
+# Only enforced while the repository's ruleset for master has "Require review
+# from Code Owners" on (Settings > Rules > Rulesets).
+* @JustGillin
