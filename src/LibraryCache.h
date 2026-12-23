@@ -15,8 +15,22 @@
 // folders names the folders it was read from, one string; a cache read with
 // different folders is ignored, as the list would be another library's.
 
+// Saving is in two halves. The file is put together in memory here, on the
+// caller's thread, which takes milliseconds; a thread of its own writes it to
+// the drive. Written on the UI thread it took 16.5 s once (b876, 2026-12-22)
+// while a download was writing 32 MB pieces to the same drive, and the
+// screen stood still that long after every install the queue finished - a
+// "freeze" that clears up by itself. A save made while one is still being
+// written replaces the one waiting; only the newest is written. False if the
+// file couldn't be put together.
 bool SaveLibraryCache(const char *folders, const InstalledGame *games, int count, const int *folderFound,
                       int folderCount);
+
+// Waits up to ms for a save still being written, before Omni360 leaves (a
+// game, a restart, Exit): the next start would show the list from before it.
+// A write cut off midway leaves the last whole file, as the new one is
+// written beside it and renamed into place.
+void FinishLibraryCacheWrite(unsigned long ms);
 
 // The games kept, into games (up to maxGames; their images malloc'd, as a
 // scan's are), or -1 if there's no cache, it's for other folders, or it

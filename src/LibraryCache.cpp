@@ -27,20 +27,142 @@ DESCRIPTION : The library as last read, kept for the next start. See LibraryCach
 // An image bigger than this isn't one a package holds - the file is damaged.
 #define MAX_CACHED_IMAGE (64 * 1024)
 
-static bool WriteBytes(FILE *f, const void *data, unsigned long size)
+// The file as it's put together, in memory: grown as needed.
+struct CacheBuffer
 {
-    return size == 0 || fwrite(data, 1, size, f) == size;
+    unsigned char *data;
+    unsigned long size;
+    unsigned long capacity;
+};
+
+static bool WriteBytes(CacheBuffer *b, const void *data, unsigned long size)
+{
+    if (size == 0)
+        return true;
+    if (b->size + size > b->capacity)
+    {
+        unsigned long capacity = b->capacity != 0 ? b->capacity : 256 * 1024;
+        while (capacity < b->size + size)
+            capacity *= 2;
+        unsigned char *grown = (unsigned char *)realloc(b->data, capacity);
+        if (grown == NULL)
+            return false;
+        b->data = grown;
+        b->capacity = capacity;
+    }
+    memcpy(b->data + b->size, data, size);
+    b->size += size;
+    return true;
 }
 
-static bool WriteLong(FILE *f, unsigned long value)
+static bool WriteLong(CacheBuffer *f, unsigned long value)
 {
     return WriteBytes(f, &value, sizeof(value));
 }
 
-static bool WriteString(FILE *f, const char *s)
+static bool WriteString(CacheBuffer *f, const char *s)
 {
     const unsigned long len = (unsigned long)strlen(s);
     return WriteLong(f, len) && WriteBytes(f, s, len);
+}
+
+// ---------------------------------------------------------------------------
+// The writer: one thread, one file waiting at most
+// ---------------------------------------------------------------------------
+
+static CRITICAL_SECTION g_cacheLock;
+static HANDLE g_cacheWake = NULL;  // set when a file is waiting
+static HANDLE g_cacheIdle = NULL;  // set while nothing is waiting or being written
+static HANDLE g_cacheThread = NULL;
+static CacheBuffer g_cacheWaiting = {NULL, 0, 0};
+static int g_cacheWaitingCount = 0;
+static bool g_cacheWriting = false;
+
+static bool WriteCacheFile(const CacheBuffer &b, int count)
+{
+    const DWORD started = GetTickCount();
+    FILE *f = fopen(LIBRARY_CACHE_TEMP_FILE, "wb");
+    if (f == NULL)
+    {
+        dprintf("[library cache] couldn't write %s\n", LIBRARY_CACHE_TEMP_FILE);
+        return false;
+    }
+    bool ok = fwrite(b.data, 1, b.size, f) == b.size;
+    ok = (fclose(f) == 0) && ok;
+    if (!ok)
+    {
+        dprintf("[library cache] writing it failed\n");
+        remove(LIBRARY_CACHE_TEMP_FILE);
+        return false;
+    }
+
+    remove(LIBRARY_CACHE_FILE); // rename won't replace an existing file
+    if (rename(LIBRARY_CACHE_TEMP_FILE, LIBRARY_CACHE_FILE) != 0)
+    {
+        dprintf("[library cache] couldn't rename it into place\n");
+        return false;
+    }
+    dprintf("[library cache] kept %d games (%lu KB, written in %lu ms)\n", count, b.size / 1024,
+            GetTickCount() - started);
+    return true;
+}
+
+static DWORD WINAPI CacheWriterEntry(LPVOID)
+{
+    for (;;)
+    {
+        WaitForSingleObject(g_cacheWake, INFINITE);
+        EnterCriticalSection(&g_cacheLock);
+        CacheBuffer b = g_cacheWaiting;
+        const int count = g_cacheWaitingCount;
+        g_cacheWaiting.data = NULL;
+        g_cacheWaiting.size = g_cacheWaiting.capacity = 0;
+        g_cacheWriting = b.data != NULL;
+        LeaveCriticalSection(&g_cacheLock);
+
+        if (b.data != NULL)
+            WriteCacheFile(b, count);
+        free(b.data);
+
+        EnterCriticalSection(&g_cacheLock);
+        g_cacheWriting = false;
+        if (g_cacheWaiting.data == NULL)
+            SetEvent(g_cacheIdle);
+        LeaveCriticalSection(&g_cacheLock);
+    }
+}
+
+static bool StartCacheWriter()
+{
+    if (g_cacheThread != NULL)
+        return true;
+    if (g_cacheWake == NULL)
+    {
+        InitializeCriticalSection(&g_cacheLock);
+        g_cacheWake = CreateEvent(NULL, FALSE, FALSE, NULL);
+        g_cacheIdle = CreateEvent(NULL, TRUE, TRUE, NULL);
+        if (g_cacheWake == NULL || g_cacheIdle == NULL)
+            return false;
+    }
+    g_cacheThread = CreateThread(NULL, 64 * 1024, CacheWriterEntry, NULL, CREATE_SUSPENDED, NULL);
+    if (g_cacheThread == NULL)
+        return false;
+    // Beside the library's own rescan: off the UI's core, and clear of
+    // XAudio2's 4 and 5 (the sound crackle, #96).
+    XSetThreadProcessor(g_cacheThread, 2);
+    ResumeThread(g_cacheThread);
+    return true;
+}
+
+void FinishLibraryCacheWrite(unsigned long ms)
+{
+    if (g_cacheThread == NULL)
+        return;
+    const DWORD started = GetTickCount();
+    if (WaitForSingleObject(g_cacheIdle, ms) != WAIT_OBJECT_0)
+        dprintf("[library cache] still being written after %lu ms; leaving anyway\n", ms);
+    else if (GetTickCount() - started > 50)
+        dprintf("[library cache] waited %lu ms for it to be written\n", GetTickCount() - started);
 }
 
 static bool ReadBytes(FILE *f, void *data, unsigned long size)
@@ -87,13 +209,8 @@ static bool ReadImage(FILE *f, unsigned char **image, unsigned long *size)
 bool SaveLibraryCache(const char *folders, const InstalledGame *games, int count, const int *folderFound,
                       int folderCount)
 {
-    FILE *f = fopen(LIBRARY_CACHE_TEMP_FILE, "wb");
-    if (f == NULL)
-    {
-        dprintf("[library cache] couldn't write %s\n", LIBRARY_CACHE_TEMP_FILE);
-        return false;
-    }
-
+    CacheBuffer buffer = {NULL, 0, 0};
+    CacheBuffer *f = &buffer;
     bool ok = WriteLong(f, LIBRARY_CACHE_MAGIC) && WriteString(f, folders) &&
               WriteLong(f, (unsigned long)folderCount);
     for (int i = 0; ok && i < folderCount; ++i)
@@ -121,21 +238,28 @@ bool SaveLibraryCache(const char *folders, const InstalledGame *games, int count
         }
     }
 
-    ok = (fclose(f) == 0) && ok;
     if (!ok)
     {
-        dprintf("[library cache] writing it failed\n");
-        remove(LIBRARY_CACHE_TEMP_FILE);
+        dprintf("[library cache] out of memory putting it together\n");
+        free(buffer.data);
         return false;
     }
 
-    remove(LIBRARY_CACHE_FILE); // rename won't replace an existing file
-    if (rename(LIBRARY_CACHE_TEMP_FILE, LIBRARY_CACHE_FILE) != 0)
+    // No thread for it: written here, the old way.
+    if (!StartCacheWriter())
     {
-        dprintf("[library cache] couldn't rename it into place\n");
-        return false;
+        ok = WriteCacheFile(buffer, count);
+        free(buffer.data);
+        return ok;
     }
-    dprintf("[library cache] kept %d games\n", count);
+
+    EnterCriticalSection(&g_cacheLock);
+    free(g_cacheWaiting.data); // older than this one: never written
+    g_cacheWaiting = buffer;
+    g_cacheWaitingCount = count;
+    ResetEvent(g_cacheIdle);
+    LeaveCriticalSection(&g_cacheLock);
+    SetEvent(g_cacheWake);
     return true;
 }
 
