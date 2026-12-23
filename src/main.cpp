@@ -7260,8 +7260,25 @@ static bool InContentTypeFolder(const char *path)
 // How many were kept, at the end of the list.
 static int MergeNewGames(Library &lib, int from, int found);
 
+// A folder game's executable's size, or 0 if it can't be found.
+static unsigned long long FolderExecutableSize(const InstalledGame &game)
+{
+    char exe[600];
+    if (!FolderGameExecutable(game.packagePath, exe, sizeof(exe)))
+        return 0;
+    WIN32_FIND_DATAA found;
+    HANDLE h = FindFirstFileA(exe, &found);
+    if (h == INVALID_HANDLE_VALUE)
+        return 0;
+    FindClose(h);
+    return ((unsigned long long)found.nFileSizeHigh << 32) | found.nFileSizeLow;
+}
+
 // Two copies of a release kept the same way: both packages, or both folder
-// games in folders of the same name.
+// games in folders of the same name whose executables are the same size. A
+// beta in Dev Builds\The Simpsons Game beside the retail game in
+// Games\The Simpsons Game can share its title and media IDs, but not its
+// executable (issue #146): that's two builds, not a copy on another drive.
 static bool KeptTheSameWay(const InstalledGame &a, const InstalledGame &b)
 {
     if (a.folder != b.folder)
@@ -7272,7 +7289,9 @@ static bool KeptTheSameWay(const InstalledGame &a, const InstalledGame &b)
     FolderGameTopFolder(a.packagePath, x, sizeof(x));
     FolderGameTopFolder(b.packagePath, y, sizeof(y));
     const char *xs = strrchr(x, '\\'), *ys = strrchr(y, '\\');
-    return _stricmp(xs != NULL ? xs + 1 : x, ys != NULL ? ys + 1 : y) == 0;
+    if (_stricmp(xs != NULL ? xs + 1 : x, ys != NULL ? ys + 1 : y) != 0)
+        return false;
+    return FolderExecutableSize(a) == FolderExecutableSize(b);
 }
 
 static int MergeNewGames(Library &lib, int from, int found)

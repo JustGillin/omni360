@@ -72,14 +72,17 @@ static const char *LastPart(const char *path)
 }
 
 // A game's executable when it isn't default.xex (issue #124): ports are often
-// SM64.xex or the like. Fed each file in dir, it keeps the first .xex and
-// the one named after the folder; a lone .xex, or one named after its folder
-// among several, is the game's.
+// SM64.xex or the like. Fed each file in dir, it keeps the largest .xex and
+// the one named after the folder; the one named after its folder, else the
+// only one, else the largest of several, is the game's. Dev and beta builds
+// (issue #146) often come as evolve_release.xex beside evolve_profile.xex:
+// the largest is the game, and Y → Start from file picks another.
 struct OtherXex
 {
     const char *folderName;
     int count;
-    char lone[MAX_PATH];
+    unsigned long long loneSize;
+    char lone[MAX_PATH]; // the largest so far - the only one, if count is 1
     char named[MAX_PATH];
 };
 
@@ -88,18 +91,22 @@ static void OtherXexStart(OtherXex &x, const char *dir)
     const char *slash = strrchr(dir, '\\');
     x.folderName = slash != NULL ? slash + 1 : dir;
     x.count = 0;
+    x.loneSize = 0;
     x.lone[0] = x.named[0] = '\0';
 }
 
-static void OtherXexNote(OtherXex &x, const char *file)
+static void OtherXexNote(OtherXex &x, const WIN32_FIND_DATAA &found)
 {
+    const char *file = found.cFileName;
     const size_t len = strlen(file);
     if (len <= 4 || _stricmp(file + len - 4, ".xex") != 0)
         return;
-    if (x.count++ == 0)
+    const unsigned long long size = ((unsigned long long)found.nFileSizeHigh << 32) | found.nFileSizeLow;
+    if (x.count++ == 0 || size > x.loneSize)
     {
         _snprintf(x.lone, sizeof(x.lone), "%s", file);
         x.lone[sizeof(x.lone) - 1] = '\0';
+        x.loneSize = size;
     }
     const size_t folderLen = strlen(x.folderName);
     if (folderLen == len - 4 && _strnicmp(file, x.folderName, folderLen) == 0)
@@ -115,7 +122,7 @@ static const char *OtherXexPick(const OtherXex &x, bool lone)
 {
     if (x.named[0] != '\0')
         return x.named;
-    return lone && x.count == 1 ? x.lone : NULL;
+    return lone && x.count >= 1 ? x.lone : NULL; // the only one, or the largest
 }
 
 bool FolderGameExecutable(const char *dir, char *out, size_t outSize)
@@ -140,7 +147,7 @@ bool FolderGameExecutable(const char *dir, char *out, size_t outSize)
         do
         {
             if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
-                OtherXexNote(x, found.cFileName);
+                OtherXexNote(x, found);
         } while (FindNextFileA(h, &found));
         FindClose(h);
     }
@@ -348,7 +355,7 @@ static void Visit(FolderScan &scan, const char *dir, int depth)
     {
         if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
         {
-            OtherXexNote(here, found.cFileName);
+            OtherXexNote(here, found);
             if (files++ == 0)
             {
                 _snprintf(firstFile, sizeof(firstFile), "%s", found.cFileName);
@@ -409,8 +416,9 @@ static void Visit(FolderScan &scan, const char *dir, int depth)
         scan.packageGames += packages;
     }
 
-    // No default.xex, but a .xex of its own name - or the only one there -
-    // and nothing found under it: a port, SM64.xex beside its files (#124).
+    // No default.xex, but a .xex of its own name - or the only one there,
+    // or the largest of several - and nothing found under it: a port,
+    // SM64.xex beside its files (#124), or a dev build (#146).
     if (scan.count == countBefore && scan.count < scan.max)
     {
         const char *file = OtherXexPick(here, depth > 0);

@@ -41,8 +41,9 @@ int EnumerateFolderGames(const char *root, InstalledGame *outGames, int maxGames
 void FolderGameTopFolder(const char *packagePath, char *out, size_t outSize);
 
 // A folder game's executable, into out: default.xex, default.xbe, else a
-// .xex named after the folder or the only .xex there - a port's SM64.xex
-// (issue #124). False, and out empty, when there's none.
+// .xex named after the folder, the only .xex there - a port's SM64.xex
+// (issue #124) - or the largest of several, a dev build's (#146). False, and
+// out empty, when there's none.
 bool FolderGameExecutable(const char *dir, char *out, size_t outSize);
 
 // Apps and homebrew, for the Apps and Homebrew pages: the same walk, but a
