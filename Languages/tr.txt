@@ -2558,3 +2558,5 @@ EH_BROWSE_DRIVES = Sürücülere göz at
 EH_PICK_A_FONT = Yazı tipi seç
 EH_NO_TTF_FONTS_IN_THIS = Bu klasörde .ttf yazı tipi yok
 EH_COULDNT_COPY_THE_FONT = Yazı tipi kopyalanamadı
+FILES_ALREADY_THERE_KEPT = Zaten orada olan dosyalar korundu
+FILES_ALREADY_THERE_LEFT = Zaten orada olan dosyalar korundu ve özgün kopyaları yerinde kaldı

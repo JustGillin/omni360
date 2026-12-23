@@ -13,10 +13,14 @@
 // One job runs at a time, in the order they were asked for - two copies at
 // once to the same drive would only each go at half the speed.
 //
-// A copy or move never overwrites: if the destination already has something
-// of that name, the job fails and says so. A copy that's cancelled or fails
-// partway removes what it had copied; a move only removes the original once
-// the copy is all there (or straight away, as a rename, on the same drive).
+// A copy or move never overwrites. A folder copied or moved into a folder
+// that already has one of the same name is merged with it: new entries go in
+// and anything already at its path stays, with the result saying some files
+// were kept. A file whose name is taken fails instead, and a move leaves the
+// originals that lost to an existing file in the source folder. A copy that's
+// cancelled or fails partway removes what it had added; a move only removes
+// the original once the copy is all there (or straight away, as a rename, on
+// the same drive, when there's no folder to merge with).
 
 #include "DownloadQueue.h" // QueueJobSnapshot
 

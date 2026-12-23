@@ -18,6 +18,9 @@ DESCRIPTION : The file manager's copies, moves and deletes - see FileJobs.h.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <algorithm>
+#include <string>
+#include <vector>
 
 #define MAX_FILE_JOBS     64           // waiting, running and finished together - a ticked folder's worth
 #define FILE_COPY_CHUNK   (1024 * 1024)
@@ -337,6 +340,33 @@ static void Measure(const char *path, unsigned long long *bytes, unsigned long l
     WalkClose(w);
 }
 
+// What a merge would actually add to dest: only the files and folders whose
+// path isn't already there. Bytes already in the destination don't need
+// space or copying, and a big one over the drive's limit is no obstacle if
+// it's being kept rather than copied.
+static void MeasureMergeNeeded(const char *source, const char *dest, unsigned long long *bytes, char *tooBig)
+{
+    if (!Exists(dest))
+    {
+        unsigned long long items = 0;
+        Measure(source, bytes, &items, tooBig);
+        return;
+    }
+    if (!IsFolder(source) || !IsFolder(dest))
+        return; // this entry is skipped; what is there stays
+    Walk w;
+    if (!WalkOpen(w, source))
+        return;
+    while (WalkNext(w))
+    {
+        char from[FILE_PATH_SIZE], to[FILE_PATH_SIZE], name[FATX_NAME_MAX + 1];
+        FatxName(dest, w.name, IsUsbVolumePath(source), name);
+        if (Join(source, w.name, from) && Join(dest, name, to))
+            MeasureMergeNeeded(from, to, bytes, tooBig);
+    }
+    WalkClose(w);
+}
+
 // Progress, under the lock, at most a few times a second.
 static void Report(FileJob &job, unsigned long long done)
 {
@@ -368,6 +398,22 @@ enum StepResult
     STEP_WRITE_FAILED,
     STEP_CANCELLED
 };
+
+// A copy or move into a folder that already has a folder of the same name.
+// New entries go in beside what's there and anything already at its path is
+// kept, never overwritten. created lists the destinations this job made, so
+// a stop or failure takes back only its own work; skipped lists the source
+// entries left at the source because the destination already had them.
+struct MergeState
+{
+    std::vector<std::string> created;
+    std::vector<std::string> skipped;
+};
+
+static bool PathLessNoCase(const std::string &a, const std::string &b)
+{
+    return _stricmp(a.c_str(), b.c_str()) < 0;
+}
 
 // Removes a file or a whole folder. done counts the items as they go, for a
 // delete's bar; NULL when it's tidying up after a failed copy.
@@ -510,6 +556,131 @@ static StepResult CopyTree(FileJob &job, const char *source, const char *dest, u
     return result;
 }
 
+// Merges source into dest, which already exists. Subfolders in both are
+// merged too; a file - or a folder where a file is in the way - whose name
+// is already in dest is skipped and noted in state.skipped. New paths are
+// noted in state.created so a rollback removes only what this job added.
+static StepResult MergeTree(FileJob &job, const char *source, const char *dest, unsigned long long *done,
+                            char *failedName, MergeState &state)
+{
+    if (Cancelled(job))
+        return STEP_CANCELLED;
+    if (IsFolder(source))
+    {
+        if (!Exists(dest))
+        {
+            // Nothing there yet: the whole folder is new, so one rollback
+            // entry for its top removes everything this job put there.
+            state.created.push_back(std::string(dest));
+            return CopyTree(job, source, dest, done, failedName);
+        }
+        if (!IsFolder(dest))
+        {
+            state.skipped.push_back(std::string(source));
+            return STEP_OK;
+        }
+        Walk w;
+        if (!WalkOpen(w, source))
+            return STEP_OK; // an empty folder
+        StepResult result = STEP_OK;
+        while (result == STEP_OK && WalkNext(w))
+        {
+            char from[FILE_PATH_SIZE], to[FILE_PATH_SIZE], name[FATX_NAME_MAX + 1];
+            FatxName(dest, w.name, IsUsbVolumePath(source), name);
+            if (!Join(source, w.name, from) || !Join(dest, name, to))
+            {
+                _snprintf(failedName, FILE_PATH_SIZE, "%s", w.name);
+                failedName[FILE_PATH_SIZE - 1] = '\0';
+                result = STEP_WRITE_FAILED;
+                break;
+            }
+            result = MergeTree(job, from, to, done, failedName, state);
+        }
+        WalkClose(w);
+        return result;
+    }
+    if (Exists(dest))
+    {
+        state.skipped.push_back(std::string(source));
+        return STEP_OK;
+    }
+    state.created.push_back(std::string(dest));
+    return CopyTree(job, source, dest, done, failedName);
+}
+
+// Takes back only what a merge put in the destination, newest first. Folders
+// this job created are removed whole; anything that was there before stays.
+static void RollbackMerge(FileJob &job, MergeState &state)
+{
+    for (size_t i = state.created.size(); i > 0; --i)
+        RemoveTree(&job, state.created[i - 1].c_str(), NULL);
+    state.created.clear();
+}
+
+// Takes away the source of a merge that moved files, leaving any entry that
+// was skipped because the destination already had it. kept says whether
+// anything was left in the source on purpose.
+static bool RemoveMovedTree(FileJob &job, const char *path, const MergeState &state, unsigned long long *done,
+                            bool &kept)
+{
+    kept = false;
+    const std::string key(path);
+    if (std::binary_search(state.skipped.begin(), state.skipped.end(), key, PathLessNoCase))
+    {
+        kept = true;
+        return true;
+    }
+    if (!IsFolder(path))
+    {
+        SetFileAttributesA(path, FILE_ATTRIBUTE_NORMAL);
+        const bool ok = DeleteFileA(path) != 0;
+        if (done != NULL)
+        {
+            (*done)++;
+            Report(job, *done);
+        }
+        return ok;
+    }
+    bool ok = true, subtreeKept = false;
+    Walk w;
+    if (WalkOpen(w, path))
+    {
+        while (WalkNext(w))
+        {
+            char child[FILE_PATH_SIZE];
+            if (!Join(path, w.name, child))
+            {
+                ok = false;
+                continue;
+            }
+            bool childKept = false;
+            if (!RemoveMovedTree(job, child, state, done, childKept))
+                ok = false;
+            if (childKept)
+                subtreeKept = true;
+            if (Cancelled(job))
+            {
+                WalkClose(w);
+                kept = subtreeKept;
+                return false;
+            }
+        }
+        WalkClose(w);
+    }
+    if (!subtreeKept)
+    {
+        if (!RemoveDirectoryA(path))
+            ok = false;
+        if (done != NULL)
+        {
+            (*done)++;
+            Report(job, *done);
+        }
+    }
+    kept = subtreeKept;
+    return ok;
+}
+
 // "Hdd1" of "Hdd1:\Games": the same drive, a move is a rename.
 static bool SameDrive(const char *a, const char *b)
 {
@@ -611,6 +782,7 @@ static void RunCopyOrMove(FileJob &job)
     const bool gameMove = (job.kind == FILE_JOB_MOVE_GAME);
     const bool move = (job.kind == FILE_JOB_MOVE || gameMove);
     const StringId failed = move ? STR_FILES_COULDNT_MOVE : STR_FILES_COULDNT_COPY;
+    MergeState merge;
     char dest[FILE_PATH_SIZE], name[FATX_NAME_MAX + 1];
     FatxName(job.destFolder, job.name, IsUsbVolumePath(job.source), name);
     if (!Join(job.destFolder, name, dest))
@@ -653,7 +825,13 @@ static void RunCopyOrMove(FileJob &job)
         hasData = IsFolder(dataSource);
     }
 
-    if (Exists(dest) || (hasData && Exists(dataDest)))
+    const bool destExists = Exists(dest);
+    const bool dataExists = hasData && Exists(dataDest);
+    // A folder into an existing folder of the same name is merged: new
+    // entries go in, anything already there stays. Moving a library game
+    // keeps its all-or-nothing check, and a file can't merge into anything.
+    const bool canMerge = !gameMove && destExists && IsFolder(job.source) && IsFolder(dest);
+    if (dataExists || (destExists && !canMerge))
     {
         Finish(job, QUEUE_OUTCOME_FAILED, failed, Tr(STR_FILES_ALREADY_THERE));
         return;
@@ -667,7 +845,8 @@ static void RunCopyOrMove(FileJob &job)
     }
 
     // On the same drive a move is a rename: instant, whatever the size.
-    if (move && SameDrive(job.source, dest))
+    // A merge has a destination to keep, so it copies and cleans up instead.
+    if (move && SameDrive(job.source, dest) && !canMerge)
     {
         SetPhase(job, STR_FILES_MOVING, 0);
         if (!MoveFileA(job.source, dest))
@@ -692,6 +871,14 @@ static void RunCopyOrMove(FileJob &job)
     SetPhase(job, STR_FILES_COUNTING, 0);
     char tooBig[FILE_PATH_SIZE] = "";
     Measure(job.source, &bytes, &items, tooBig);
+    if (canMerge)
+    {
+        // Progress and free space count only what the merge adds; bytes
+        // already in the destination stay put and need neither.
+        bytes = 0;
+        tooBig[0] = '\0';
+        MeasureMergeNeeded(job.source, dest, &bytes, tooBig);
+    }
     if (hasData && tooBig[0] == '\0')
         Measure(dataSource, &bytes, &items, tooBig);
     if (tooBig[0] != '\0')
@@ -725,7 +912,10 @@ static void RunCopyOrMove(FileJob &job)
         SpinDiscForCopy();
     unsigned long long done = 0;
     char failedName[FILE_PATH_SIZE] = "";
-    StepResult result = CopyTree(job, job.source, dest, &done, failedName);
+    if (canMerge)
+        LogPath("merging into existing", dest);
+    StepResult result = canMerge ? MergeTree(job, job.source, dest, &done, failedName, merge)
+                                : CopyTree(job, job.source, dest, &done, failedName);
     if (result == STEP_OK && hasData)
         result = CopyTree(job, dataSource, dataDest, &done, failedName);
     if (fromDisc)
@@ -733,7 +923,12 @@ static void RunCopyOrMove(FileJob &job)
     if (result != STEP_OK)
     {
         // Whatever got there is removed: half a game is worse than none.
-        RemoveTree(&job, dest, NULL);
+        // In a merge, only what this job made is taken back; what was in
+        // the destination before stays.
+        if (canMerge)
+            RollbackMerge(job, merge);
+        else
+            RemoveTree(&job, dest, NULL);
         if (hasData)
             RemoveTree(&job, dataDest, NULL);
         char detail[160];
@@ -749,13 +944,25 @@ static void RunCopyOrMove(FileJob &job)
         return;
     }
 
+    if (canMerge && !merge.skipped.empty())
+        dprintf("[files] merge kept %lu existing item(s) in the destination\n", (unsigned long)merge.skipped.size());
     if (move)
     {
         SetPhase(job, STR_FILES_REMOVING_ORIGINAL, items);
         unsigned long long removed = 0;
-        bool removedAll = RemoveTree(&job, job.source, &removed);
-        if (hasData)
-            removedAll = RemoveTree(&job, dataSource, &removed) && removedAll;
+        bool removedAll = true;
+        bool keptOriginals = false;
+        if (canMerge && !merge.skipped.empty())
+        {
+            std::sort(merge.skipped.begin(), merge.skipped.end(), PathLessNoCase);
+            removedAll = RemoveMovedTree(job, job.source, merge, &removed, keptOriginals);
+        }
+        else
+        {
+            removedAll = RemoveTree(&job, job.source, &removed);
+            if (hasData)
+                removedAll = RemoveTree(&job, dataSource, &removed) && removedAll;
+        }
         if (removedAll && job.cleanParents)
             RemoveEmptyContentParents(job.source);
         if (!removedAll)
@@ -763,8 +970,18 @@ static void RunCopyOrMove(FileJob &job)
             Finish(job, QUEUE_OUTCOME_PARTIAL, STR_FILES_MOVED, Tr(STR_FILES_ORIGINAL_NOT_ALL_REMOVED));
             return;
         }
+        if (keptOriginals)
+        {
+            Finish(job, QUEUE_OUTCOME_PARTIAL, STR_FILES_MOVED, Tr(STR_FILES_ALREADY_THERE_LEFT));
+            return;
+        }
+        Finish(job, QUEUE_OUTCOME_INSTALLED, STR_FILES_MOVED, NULL);
+        return;
     }
-    Finish(job, QUEUE_OUTCOME_INSTALLED, move ? STR_FILES_MOVED : STR_FILES_COPIED, NULL);
+    if (canMerge && !merge.skipped.empty())
+        Finish(job, QUEUE_OUTCOME_INSTALLED, STR_FILES_COPIED, Tr(STR_FILES_ALREADY_THERE_KEPT));
+    else
+        Finish(job, QUEUE_OUTCOME_INSTALLED, STR_FILES_COPIED, NULL);
 }
 
 // ---------------------------------------------------------------------------

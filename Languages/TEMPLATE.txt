@@ -2558,3 +2558,5 @@ EH_BROWSE_DRIVES = Browse drives
 EH_PICK_A_FONT = Pick a font
 EH_NO_TTF_FONTS_IN_THIS = No .ttf fonts in this folder
 EH_COULDNT_COPY_THE_FONT = Couldn't copy the font
+FILES_ALREADY_THERE_KEPT = Files already there were kept
+FILES_ALREADY_THERE_LEFT = Files already there were kept, and their originals stayed where they were

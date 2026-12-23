@@ -2559,3 +2559,5 @@ EH_BROWSE_DRIVES = 浏览磁盘
 EH_PICK_A_FONT = 选择字体
 EH_NO_TTF_FONTS_IN_THIS = 此文件夹没有 .ttf 字体
 EH_COULDNT_COPY_THE_FONT = 无法复制字体
+FILES_ALREADY_THERE_KEPT = 已存在的文件已保留
+FILES_ALREADY_THERE_LEFT = 已存在的文件已保留，原文件仍留在原处

@@ -2558,3 +2558,5 @@ EH_BROWSE_DRIVES = Explorar unidades
 EH_PICK_A_FONT = Escolher fonte
 EH_NO_TTF_FONTS_IN_THIS = Não há fontes .ttf nesta pasta
 EH_COULDNT_COPY_THE_FONT = Não foi possível copiar a fonte
+FILES_ALREADY_THERE_KEPT = Os arquivos que já estavam lá foram mantidos
+FILES_ALREADY_THERE_LEFT = Os arquivos que já estavam lá foram mantidos, e os originais ficaram onde estavam
