@@ -87,7 +87,7 @@ void GetServiceNotice(char *out, size_t outSize);
 //
 // The releases are asked for when the Homebrew page first opens, not at
 // start, so a console that never opens it never asks.
-#define FEATURED_HOMEBREW_MAX 64 // the homebrew and the ports together; about 2 KB each
+#define FEATURED_HOMEBREW_MAX 64 // the homebrew and the ports together; about 3.5 KB each
 
 enum FeaturedRelease
 {
@@ -96,6 +96,21 @@ enum FeaturedRelease
     FEATURED_RELEASE_FOUND,
     FEATURED_RELEASE_FAILED,  // GitHub couldn't be asked - worth asking again
     FEATURED_RELEASE_NO_FILE  // the latest release has no file that matches "asset"
+};
+
+// One file of a port's game. Most games are one; Killer Instinct's two
+// arcade boards are four (a zip and a disc each).
+#define PORT_GAME_FILES_MAX 4
+
+struct PortGameFile
+{
+    char url[300];    // the zip of it, or the file itself, under https://archive.org/download/
+    char types[24];   // which of its files: ".z64", ".iso", ".bin;.cue"
+    char saveAs[48];  // the first type's file under this name; its own if empty. A bare
+                      // file's may be in one folder of the port's: "roms\vf.zip"
+    unsigned long size; // the first type's file's size, or 0 for any
+    unsigned long crc;  // its CRC-32, or 0 for any: the version the port needs
+    unsigned long long zipSize; // the download's, for the details and the space it needs; 0 if not known
 };
 
 struct FeaturedHomebrew
@@ -113,12 +128,8 @@ struct FeaturedHomebrew
     // fetched from Internet Archive with it and unzipped beside it.
     char unpack[48];      // the release zip's folder that is the port; folder's own name if empty
     char gameName[96];    // "Ocarina of Time (USA) (Rev 2)", as the details name it
-    char gameUrl[300];    // the zip of it, under https://archive.org/download/
-    char gameTypes[24];   // which of its files: ".z64", ".iso", ".bin;.cue"
-    char gameSaveAs[48];  // the first type's file under this name; its own if empty
-    unsigned long gameSize; // the first type's file's size, or 0 for any
-    unsigned long gameCrc;  // its CRC-32, or 0 for any: the version the port needs
-    unsigned long long gameZipSize; // the zip's, for the details and the space it needs; 0 if not known
+    PortGameFile games[PORT_GAME_FILES_MAX]; // the game's files, in the order they're fetched
+    int gameCount;        // 0 for a port that brings its own
 
     // From the latest release, once asked.
     int release;     // FeaturedRelease
@@ -144,6 +155,8 @@ void LookUpFeaturedHomebrew();
 // their first start and delete it - Crash Team Racing's .bin and .cue become
 // an assets folder - so the note, not the file, says it's there. A port
 // that later wants another version (another URL) takes the game again.
+// A game of several files is noted by its first file's URL, once they're
+// all in.
 void NotePortGame(const char *folder, const char *gameUrl);
 bool PortGameNoted(const char *folder, const char *gameUrl);
 

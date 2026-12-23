@@ -24331,33 +24331,43 @@ static void TakeFeaturedHomebrew()
     RefreshHomebrewPage(); // which of them are installed
 }
 
-// A port's game, in its folder: the first type's file, by the name it's
+// A port's game, in its folder: each file's first type, by the name it's
 // given or any of that type - and no zip still waiting to be unpacked. Until
 // then the port is only half in.
 static bool PortGameThere(const FeaturedHomebrew &port, const char *kindFolder)
 {
-    if (port.gameUrl[0] == '\0')
+    if (port.gameCount == 0)
         return true; // a port that brings its own
     char path[MAX_TEXT_LENGTH + 160];
-    _snprintf(path, sizeof(path), "%s\\%s\\Omni360-game.zip", kindFolder, port.folder);
-    path[sizeof(path) - 1] = '\0';
-    if (GetFileAttributesA(path) != (DWORD)-1) // INVALID_FILE_ATTRIBUTES, which the XDK lacks
-        return false;
+    for (int i = 0; i < port.gameCount; ++i)
+    {
+        char nth[8] = "";
+        if (i > 0)
+            _snprintf(nth, sizeof(nth), "%d", i + 1);
+        _snprintf(path, sizeof(path), "%s\\%s\\Omni360-game%s.zip", kindFolder, port.folder, nth);
+        path[sizeof(path) - 1] = '\0';
+        if (GetFileAttributesA(path) != (DWORD)-1) // INVALID_FILE_ATTRIBUTES, which the XDK lacks
+            return false;
+    }
     _snprintf(path, sizeof(path), "%s\\%s", kindFolder, port.folder);
     path[sizeof(path) - 1] = '\0';
-    if (PortGameNoted(path, port.gameUrl))
+    if (PortGameNoted(path, port.games[0].url))
         return true; // even once the port has made its own files of it
-    if (port.gameSaveAs[0] != '\0')
-        _snprintf(path, sizeof(path), "%s\\%s\\%s", kindFolder, port.folder, port.gameSaveAs);
-    else
-        _snprintf(path, sizeof(path), "%s\\%s\\*%.*s", kindFolder, port.folder,
-                  (int)strcspn(port.gameTypes, ";"), port.gameTypes);
-    path[sizeof(path) - 1] = '\0';
-    WIN32_FIND_DATAA found;
-    HANDLE h = FindFirstFileA(path, &found);
-    if (h == INVALID_HANDLE_VALUE)
-        return false;
-    FindClose(h);
+    for (int i = 0; i < port.gameCount; ++i)
+    {
+        const PortGameFile &game = port.games[i];
+        if (game.saveAs[0] != '\0')
+            _snprintf(path, sizeof(path), "%s\\%s\\%s", kindFolder, port.folder, game.saveAs);
+        else
+            _snprintf(path, sizeof(path), "%s\\%s\\*%.*s", kindFolder, port.folder, (int)strcspn(game.types, ";"),
+                      game.types);
+        path[sizeof(path) - 1] = '\0';
+        WIN32_FIND_DATAA found;
+        HANDLE h = FindFirstFileA(path, &found);
+        if (h == INVALID_HANDLE_VALUE)
+            return false;
+        FindClose(h);
+    }
     return true;
 }
 
@@ -24605,12 +24615,20 @@ static void ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
         AppendText(facts, sizeof(facts), STORE_MIDDOT, item.size);
     if (facts[0] != '\0')
         body = std::string(facts) + "\n\n" + body;
-    if (item.port != NULL && item.port->gameUrl[0] != '\0')
+    if (item.port != NULL && item.port->gameCount > 0)
     {
-        // The game it plays, which no other way of getting a port brings.
+        // The game it plays, which no other way of getting a port brings:
+        // its size all its files together, if each one's is known.
         char game[200], zipSize[32] = "";
-        if (item.port->gameZipSize > 0)
-            FormatBytes(item.port->gameZipSize, zipSize, sizeof(zipSize));
+        unsigned long long total = 0;
+        bool known = true;
+        for (int i = 0; i < item.port->gameCount; ++i)
+        {
+            total += item.port->games[i].zipSize;
+            known = known && item.port->games[i].zipSize > 0;
+        }
+        if (known)
+            FormatBytes(total, zipSize, sizeof(zipSize));
         if (zipSize[0] != '\0')
             TrFormat(game, sizeof(game), STR_PORT_PLAYS_SIZE, item.port->gameName, zipSize);
         else
@@ -24655,7 +24673,7 @@ static void ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
     // A port's game comes from Internet Archive, which wants the keys - asked
     // for here if there are none, as any download from it does.
     char auth[IAS3_AUTH_HEADER_MAX] = "";
-    if (item.port != NULL && item.port->gameUrl[0] != '\0' && !GetArchiveOrgAuthHeader(auth, sizeof(auth)))
+    if (item.port != NULL && item.port->gameCount > 0 && !GetArchiveOrgAuthHeader(auth, sizeof(auth)))
         return;
 
     if (!set)
@@ -24679,12 +24697,8 @@ static void ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
     {
         const FeaturedHomebrew &port = *item.port;
         memcpy(spec.unpack, port.unpack, sizeof(spec.unpack));
-        memcpy(spec.gameUrl, port.gameUrl, sizeof(spec.gameUrl));
-        memcpy(spec.gameTypes, port.gameTypes, sizeof(spec.gameTypes));
-        memcpy(spec.gameSaveAs, port.gameSaveAs, sizeof(spec.gameSaveAs));
-        spec.gameSize = port.gameSize;
-        spec.gameCrc = port.gameCrc;
-        spec.gameZipSize = port.gameZipSize;
+        memcpy(spec.games, port.games, sizeof(spec.games));
+        spec.gameCount = port.gameCount;
     }
     ReportEnqueue(EnqueueHomebrew(spec, auth), item.title);
 }

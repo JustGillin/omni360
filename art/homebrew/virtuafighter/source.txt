@@ -1,0 +1,4 @@
+libretro-thumbnails, Virtua Fighter:
+cover (Named_Boxarts, MAME, the arcade flyer): https://raw.githubusercontent.com/libretro-thumbnails/MAME/master/Named_Boxarts/Virtua%20Fighter.png
+wallpaper: made from the cover for now; LaunchBox fanart to replace it when LaunchBox is back
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover>

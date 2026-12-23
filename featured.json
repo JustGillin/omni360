@@ -360,6 +360,82 @@
         "size": 17281197,
         "zip_size": 17281197
       }
+    },
+    {
+      "name": "Resident Evil 4",
+      "author": "dougieprishpreed",
+      "repo": "dougieprishpreed/leon360",
+      "asset": "leon360.zip",
+      "unpack": "leon360",
+      "folder": "Resident Evil 4",
+      "description": "leon360: the GameCube version of Resident Evil 4, built from its decompilation, running natively on the Xbox 360. Not an emulator.\n\n720p in 16:9, aiming for 30 FPS, with the GameCube's fog and lighting. It plays from disc 1; disc 2 hasn't been tested yet.",
+      "game": {
+        "name": "Resident Evil 4 (USA) (Disc 1)",
+        "url": "https://archive.org/download/residentevil4gamecubeedition/Resident%20Evil%204%20%28USA%29%20%28Disc%201%29.iso",
+        "take": ".iso",
+        "save_as": "re4-disc1.iso",
+        "size": 1459978240,
+        "crc": "F5C51B40",
+        "zip_size": 1459978240
+      }
+    },
+    {
+      "name": "Killer Instinct",
+      "author": "Matherzinho",
+      "repo": "Matherzinho/Killer-Box-360",
+      "asset": "KillerInstinct.xex",
+      "folder": "Killer Instinct",
+      "description": "Killer Instinct and Killer Instinct 2, the arcade games, running on the Xbox 360: the port translates the arcade board's code for the Xbox 360's processor as it plays.\n\nHold Start for half a second for the menu: another game, the options and quitting. Y on the game list opens the options, from the filter to the finishing moves.",
+      "game": [
+        {
+          "name": "Killer Instinct and Killer Instinct 2 (arcade)",
+          "url": "https://archive.org/download/mame-roms-merged_/MAME%20ROMs%20%28merged%29/kinst.zip",
+          "take": ".zip",
+          "save_as": "kinst.zip",
+          "size": 5843251,
+          "zip_size": 5843251
+        },
+        {
+          "url": "https://archive.org/download/mame-ca-roms-e-chd/CHDs/kinst/kinst.chd",
+          "take": ".chd",
+          "save_as": "kinst\\kinst.chd",
+          "size": 93887853,
+          "zip_size": 93887853
+        },
+        {
+          "url": "https://archive.org/download/mame-roms-merged_/MAME%20ROMs%20%28merged%29/kinst2.zip",
+          "take": ".zip",
+          "save_as": "kinst2.zip",
+          "size": 7479079,
+          "zip_size": 7479079
+        },
+        {
+          "url": "https://archive.org/download/mame-ca-roms-e-chd/CHDs/kinst2/kinst2.chd",
+          "take": ".chd",
+          "save_as": "kinst2\\kinst2.chd",
+          "size": 131618436,
+          "zip_size": 131618436
+        }
+      ]
+    },
+    {
+      "name": "Virtua Fighter",
+      "author": "wanszai",
+      "repo": "wanszai/Virtua-Fighter---Xbox360",
+      "asset": "VirtuaFighter.zip",
+      "unpack": "VirtuaFighter",
+      "folder": "Virtua Fighter",
+      "description": "Virtua Fighter, the 1993 Model 1 arcade game, on the Xbox 360 at 60 FPS in widescreen HD, for one or two players.\n\nOn its first start, pick the hard drive for its save: its settings, free play among them, are kept there.",
+      "game": [
+        {
+          "name": "Virtua Fighter (arcade)",
+          "url": "https://archive.org/download/mame-roms-merged_/MAME%20ROMs%20%28merged%29/vf.zip",
+          "take": ".zip",
+          "save_as": "roms\\vf.zip",
+          "size": 14256713,
+          "zip_size": 14256713
+        }
+      ]
     }
   ]
 }

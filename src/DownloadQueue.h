@@ -3,6 +3,7 @@
 
 #include <xtl.h> // DWORD
 #include "ArchiveOrgDLC.h"
+#include "Featured.h" // PortGameFile
 
 // ---------------------------------------------------------------------------
 // The download queue: DLC packs and title updates, installed one at a time on
@@ -176,15 +177,13 @@ struct HomebrewJobSpec
     char mirror[256]; // empty for none
 
     // A port's (Featured.h): the release zip's folder to unpack, if not
-    // folder's name, and the game it plays - fetched from Internet Archive
-    // after the port, with the keys, and unzipped beside it. gameUrl empty
-    // for none. A release that is a bare .xex is saved as it is.
+    // folder's name, and the game it plays - its files fetched from
+    // Internet Archive after the port, with the keys, and unzipped beside
+    // it. gameCount 0 for none. A release that is a bare .xex is saved as
+    // it is.
     char unpack[48];
-    char gameUrl[300];
-    char gameTypes[24];
-    char gameSaveAs[48];
-    unsigned long gameSize, gameCrc;
-    unsigned long long gameZipSize;
+    PortGameFile games[PORT_GAME_FILES_MAX];
+    int gameCount;
 };
 
 // authHeader: archive.org's, for a port's game; NULL or "" for none.

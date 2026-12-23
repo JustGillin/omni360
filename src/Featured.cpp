@@ -201,7 +201,7 @@ static bool RepoIsPlain(const char *repo)
 // A folder name: it's joined onto a path, so no separators, drive or '..'.
 static bool FolderIsPlain(const char *folder)
 {
-    return folder[0] != '\0' && folder[0] != '.' && strpbrk(folder, "\/:*?\"<>|") == NULL;
+    return folder[0] != '\0' && folder[0] != '.' && strpbrk(folder, "\\/:*?\"<>|") == NULL;
 }
 
 static void CopyString(const cJSON *item, const char *key, char *out, size_t outSize)
@@ -223,38 +223,70 @@ static unsigned long long ReadNumber(const cJSON *item, const char *key, bool he
     return 0;
 }
 
-// A port's game, from its "game" object. False if it can't be fetched as
-// given: only a zip, only from Internet Archive - the keys go nowhere else.
-// No "game" is a port that brings its own (Tomb Raider on OpenLara).
+// One file of a port's game, from one "game" object. False if it can't be
+// fetched as given: only from Internet Archive - the keys go nowhere else.
+static bool ReadPortGameFile(const cJSON *game, PortGameFile &file)
+{
+    if (!cJSON_IsObject(game))
+        return false;
+    CopyString(game, "url", file.url, sizeof(file.url));
+    CopyString(game, "take", file.types, sizeof(file.types));
+    CopyString(game, "save_as", file.saveAs, sizeof(file.saveAs));
+    file.size = (unsigned long)ReadNumber(game, "size", false);
+    file.crc = (unsigned long)ReadNumber(game, "crc", true);
+    file.zipSize = ReadNumber(game, "zip_size", false);
+    // A .zip to take the game from, or the game's file itself - ending in
+    // the first type, and saved by save_as's name.
+    const size_t urlLen = strlen(file.url);
+    const size_t typeLen = strcspn(file.types, ";");
+    // A port that reads its game as a zip (a MAME set) takes ".zip": that's
+    // the game's own file, kept as it is, not one to take files out of.
+    const bool zip = urlLen > 4 && _stricmp(file.url + urlLen - 4, ".zip") == 0 &&
+                     !(typeLen == 4 && _strnicmp(file.types, ".zip", 4) == 0);
+    const bool bare = !zip && file.saveAs[0] != '\0' && typeLen > 1 && urlLen > typeLen &&
+                      _strnicmp(file.url + urlLen - typeLen, file.types, typeLen) == 0;
+    // A bare file may go in one folder of the port's ("roms\vf.zip"); what
+    // comes out of a zip lands beside the port.
+    bool savePlain = file.saveAs[0] == '\0' || FolderIsPlain(file.saveAs);
+    const char *slash = strchr(file.saveAs, '\\');
+    if (!savePlain && bare && slash != NULL && slash - file.saveAs < 48)
+    {
+        char folder[48];
+        memcpy(folder, file.saveAs, slash - file.saveAs);
+        folder[slash - file.saveAs] = '\0';
+        savePlain = FolderIsPlain(folder) && FolderIsPlain(slash + 1);
+    }
+    return strncmp(file.url, "https://archive.org/download/", 29) == 0 && urlLen > 33 && (zip || bare) &&
+           file.types[0] == '.' && savePlain;
+}
+
+// A port's game, from its "game": one object, or a list of them for a game
+// of several files (Killer Instinct's zips and discs) - the name is the
+// first's. False if any can't be fetched as given. No "game" is a port that
+// brings its own (Tomb Raider on OpenLara). An app from before lists left a
+// port with one out, rather than fetch only its first file.
 static bool ReadPortGame(const cJSON *item, FeaturedHomebrew &hb)
 {
     CopyString(item, "unpack", hb.unpack, sizeof(hb.unpack));
-    const cJSON *game = cJSON_GetObjectItemCaseSensitive(item, "game");
-    if (game == NULL)
-        return hb.unpack[0] == '\0' || FolderIsPlain(hb.unpack);
-    if (!cJSON_IsObject(game))
+    if (hb.unpack[0] != '\0' && !FolderIsPlain(hb.unpack))
         return false;
-    CopyString(game, "name", hb.gameName, sizeof(hb.gameName));
-    CopyString(game, "url", hb.gameUrl, sizeof(hb.gameUrl));
-    CopyString(game, "take", hb.gameTypes, sizeof(hb.gameTypes));
-    CopyString(game, "save_as", hb.gameSaveAs, sizeof(hb.gameSaveAs));
-    hb.gameSize = (unsigned long)ReadNumber(game, "size", false);
-    hb.gameCrc = (unsigned long)ReadNumber(game, "crc", true);
-    hb.gameZipSize = ReadNumber(game, "zip_size", false);
-    // A .zip to take the game from, or the game's file itself - ending in
-    // the first type, and saved by save_as's name.
-    const size_t urlLen = strlen(hb.gameUrl);
-    const size_t typeLen = strcspn(hb.gameTypes, ";");
-    // A port that reads its game as a zip (a MAME set) takes ".zip": that's
-    // the game's own file, kept as it is, not one to take files out of.
-    const bool zip = urlLen > 4 && _stricmp(hb.gameUrl + urlLen - 4, ".zip") == 0 &&
-                     !(typeLen == 4 && _strnicmp(hb.gameTypes, ".zip", 4) == 0);
-    const bool bare = !zip && hb.gameSaveAs[0] != '\0' && typeLen > 1 && urlLen > typeLen &&
-                      _strnicmp(hb.gameUrl + urlLen - typeLen, hb.gameTypes, typeLen) == 0;
-    return strncmp(hb.gameUrl, "https://archive.org/download/", 29) == 0 && urlLen > 33 && (zip || bare) &&
-           hb.gameTypes[0] == '.' &&
-           (hb.gameSaveAs[0] == '\0' || FolderIsPlain(hb.gameSaveAs)) &&
-           (hb.unpack[0] == '\0' || FolderIsPlain(hb.unpack));
+    const cJSON *game = cJSON_GetObjectItemCaseSensitive(item, "game");
+    hb.gameCount = 0;
+    if (game == NULL)
+        return true;
+    const cJSON *first = cJSON_IsArray(game) ? cJSON_GetArrayItem(game, 0) : game;
+    if (!cJSON_IsObject(first))
+        return false;
+    CopyString(first, "name", hb.gameName, sizeof(hb.gameName));
+    if (!cJSON_IsArray(game))
+        return ReadPortGameFile(game, hb.games[hb.gameCount++]);
+    const cJSON *file = NULL;
+    cJSON_ArrayForEach(file, game)
+    {
+        if (hb.gameCount == PORT_GAME_FILES_MAX || !ReadPortGameFile(file, hb.games[hb.gameCount++]))
+            return false;
+    }
+    return true;
 }
 
 // The file's "homebrew" and "ports" lists - none if it has none, so taking

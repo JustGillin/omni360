@@ -1,0 +1,4 @@
+libretro-thumbnails, Killer Instinct:
+cover (Named_Boxarts, MAME, the arcade flyer): https://raw.githubusercontent.com/libretro-thumbnails/MAME/master/Named_Boxarts/Killer%20Instinct%20(v1.5d).png
+wallpaper: made from the cover for now; LaunchBox fanart to replace it when LaunchBox is back
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover>
