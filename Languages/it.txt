@@ -2558,3 +2558,5 @@ EH_BROWSE_DRIVES = Sfoglia unità
 EH_PICK_A_FONT = Scegli carattere
 EH_NO_TTF_FONTS_IN_THIS = Nessun carattere .ttf in questa cartella
 EH_COULDNT_COPY_THE_FONT = Impossibile copiare il carattere
+FILES_ALREADY_THERE_KEPT = I file già presenti sono stati mantenuti
+FILES_ALREADY_THERE_LEFT = I file già presenti sono stati mantenuti e gli originali sono rimasti al loro posto

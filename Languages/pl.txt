@@ -2558,3 +2558,5 @@ EH_BROWSE_DRIVES = Przeglądaj dyski
 EH_PICK_A_FONT = Wybierz czcionkę
 EH_NO_TTF_FONTS_IN_THIS = Brak czcionek .ttf w tym folderze
 EH_COULDNT_COPY_THE_FONT = Nie można skopiować czcionki
+FILES_ALREADY_THERE_KEPT = Pliki, które już tam były, zostały zachowane
+FILES_ALREADY_THERE_LEFT = Pliki, które już tam były, zostały zachowane, a ich oryginały pozostały na miejscu

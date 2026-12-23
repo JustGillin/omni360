@@ -2560,3 +2560,5 @@ EH_BROWSE_DRIVES = Обзор дисков
 EH_PICK_A_FONT = Выбрать шрифт
 EH_NO_TTF_FONTS_IN_THIS = В этой папке нет шрифтов .ttf
 EH_COULDNT_COPY_THE_FONT = Не удалось скопировать шрифт
+FILES_ALREADY_THERE_KEPT = Файлы, которые уже были на месте, сохранены
+FILES_ALREADY_THERE_LEFT = Файлы, которые уже были на месте, сохранены, а их исходные копии остались на месте

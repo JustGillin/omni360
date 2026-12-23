@@ -2558,3 +2558,5 @@ EH_BROWSE_DRIVES = Laufwerke durchsuchen
 EH_PICK_A_FONT = Schrift auswählen
 EH_NO_TTF_FONTS_IN_THIS = Keine .ttf-Schriften in diesem Ordner
 EH_COULDNT_COPY_THE_FONT = Schrift konnte nicht kopiert werden
+FILES_ALREADY_THERE_KEPT = Dateien, die dort schon vorhanden waren, wurden behalten
+FILES_ALREADY_THERE_LEFT = Dateien, die dort schon vorhanden waren, wurden behalten; ihre Originale blieben, wo sie waren
