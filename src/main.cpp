@@ -27585,7 +27585,24 @@ struct CoverPickerRows
     char file[MAX_TEXT_LENGTH]; // COVER_ROW_FILE's path
     char steamGrid[COVER_MAX_STEAMGRID][STEAMGRID_URL_LEN];
     unsigned long *fronts[COVER_MAX_ROWS]; // malloc'd, NULL until loaded or for none
+    // A row's picture when it isn't a cover's shape, kept to cut again with
+    // the right stick and R3 (AdjustCoverPickerRow): where it's cut, and
+    // whether it's all of it.
+    CoverSource sources[COVER_MAX_ROWS];
+    float position[COVER_MAX_ROWS];
+    bool whole[COVER_MAX_ROWS];
 };
+
+static void FreeCoverPickerRows(CoverPickerRows &rows)
+{
+    for (int i = 0; i < COVER_MAX_ROWS; ++i)
+    {
+        free(rows.fronts[i]);
+        rows.fronts[i] = NULL;
+        free(rows.sources[i].pixels);
+        rows.sources[i].pixels = NULL;
+    }
+}
 
 static const unsigned long *LoadCoverPickerRow(int row, void *ctx, int *w, int *h)
 {
@@ -27594,6 +27611,7 @@ static const unsigned long *LoadCoverPickerRow(int row, void *ctx, int *w, int *
         return NULL;
     if (rows.fronts[row] == NULL)
     {
+        KeepCoverSources(true); // a picture cut from its middle, to adjust
         switch (rows.kinds[row])
         {
         case COVER_ROW_AUTOMATIC: rows.fronts[row] = DownloadedCoverFront(rows.key); break;
@@ -27615,9 +27633,47 @@ static const unsigned long *LoadCoverPickerRow(int row, void *ctx, int *w, int *
         }
         default: break;
         }
+        CoverSource source;
+        if (rows.fronts[row] != NULL && TakeCoverSource(&source))
+        {
+            free(rows.sources[row].pixels);
+            rows.sources[row] = source;
+            rows.position[row] = 0.5f;
+            rows.whole[row] = false;
+        }
+        KeepCoverSources(false);
     }
     *w = COVER_FRONT_W;
     *h = COVER_SIZE;
+    return rows.fronts[row];
+}
+
+// Change cover's right stick and R3 (CoverPickerAdjustFn): the row's
+// picture cut again, further up or down, or all of it shown.
+static const unsigned long *AdjustCoverPickerRow(int row, void *ctx, float move, bool switchMode, bool *whole)
+{
+    CoverPickerRows &rows = *(CoverPickerRows *)ctx;
+    if (row < 0 || row >= rows.count || rows.sources[row].pixels == NULL || rows.fronts[row] == NULL)
+        return NULL;
+    if (move != 0.0f || switchMode)
+    {
+        float position = rows.position[row] + move;
+        position = position < 0.0f ? 0.0f : position > 1.0f ? 1.0f : position;
+        const bool wasWhole = rows.whole[row];
+        const bool nowWhole = switchMode ? !wasWhole : wasWhole;
+        if (position != rows.position[row] || nowWhole != wasWhole)
+        {
+            unsigned long *front = AdjustedCoverFront(rows.sources[row], nowWhole, position);
+            if (front != NULL)
+            {
+                free(rows.fronts[row]);
+                rows.fronts[row] = front;
+                rows.position[row] = position;
+                rows.whole[row] = nowWhole;
+            }
+        }
+    }
+    *whole = rows.whole[row];
     return rows.fronts[row];
 }
 
@@ -28264,14 +28320,13 @@ static void ChangeGameCoverHeld(unsigned long key, const char *shown, unsigned l
         const int picked = ShowCoverPickerUI(heading, message, labels, rowNotes, count, focus, LoadCoverPickerRow,
                                              &rows, TrW(STR_COVER_ADD_OWN_BUTTON), &addOwn, 0.0f,
                                              TrW(STR_PICTURE_FROM_PHONE), &phone,
-                                             canSearch ? TrW(STR_SEARCH) : NULL, &search);
+                                             canSearch ? TrW(STR_SEARCH) : NULL, &search, AdjustCoverPickerRow);
 
         // Back: SteamGridDB by another name, then the list again - on the
         // first of its pictures if it found any.
         if (search)
         {
-            for (int i = 0; i < COVER_MAX_ROWS; ++i)
-                free(rows.fronts[i]);
+            FreeCoverPickerRows(rows);
             focus = picked;
             if (TypeArtSearchName(searchName, sizeof(searchName)))
             {
@@ -28291,8 +28346,7 @@ static void ChangeGameCoverHeld(unsigned long key, const char *shown, unsigned l
         // if one was picked; else on the row it was on.
         if (addOwn)
         {
-            for (int i = 0; i < COVER_MAX_ROWS; ++i)
-                free(rows.fronts[i]);
+            FreeCoverPickerRows(rows);
             char path[MAX_TEXT_LENGTH];
             if (PickCoverPicture(path, sizeof(path)))
             {
@@ -28308,8 +28362,7 @@ static void ChangeGameCoverHeld(unsigned long key, const char *shown, unsigned l
         // X, From your phone: its page, then the list again with what it sent.
         if (phone)
         {
-            for (int i = 0; i < COVER_MAX_ROWS; ++i)
-                free(rows.fronts[i]);
+            FreeCoverPickerRows(rows);
             if (PickPictureFromPhone(PHONE_PICTURE_COVER, shown, heading, PHONE_COVER_FILE))
             {
                 _snprintf(pickedFile, sizeof(pickedFile), "%s", PHONE_COVER_FILE);
@@ -28332,8 +28385,7 @@ static void ChangeGameCoverHeld(unsigned long key, const char *shown, unsigned l
             const unsigned long *front = LoadCoverPickerRow(picked, &rows, &w, &h);
             ok = SetCustomCoverFront(saveKey, front);
         }
-        for (int i = 0; i < COVER_MAX_ROWS; ++i)
-            free(rows.fronts[i]);
+        FreeCoverPickerRows(rows);
         free(xboxLive);
         DeleteFileA(PHONE_COVER_FILE); // kept as a cover now, if it was picked
         if (picked < 0 || picked >= count)

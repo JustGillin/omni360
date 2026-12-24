@@ -11243,7 +11243,7 @@ int ShowAlertListYActionUI(const char *heading, const char *message, const char 
 int ShowCoverPickerUI(const char *heading, const char *message, const char **labels, const char **notes, int count,
                       int focus, CoverPickerLoadFn load, void *ctx, const WCHAR *yLabel, bool *yPressed,
                       float previewAspect, const WCHAR *xLabel, bool *xPressed, const WCHAR *backLabel,
-                      bool *backPressed)
+                      bool *backPressed, CoverPickerAdjustFn adjust)
 {
     if (yPressed != NULL)
         *yPressed = false;
@@ -11298,7 +11298,10 @@ int ShowCoverPickerUI(const char *heading, const char *message, const char **lab
         rowsShown = 1;
     if (rowsShown > count)
         rowsShown = count;
-    const float bodyH = previewH > rowsShown * rowH ? previewH : rowsShown * rowH;
+    // Under the preview, when pictures can be adjusted: how.
+    const float adjustLineH = adjust != NULL ? LineHeight(0.76f) * 1.6f : 0.0f;
+    const float previewBlockH = previewH + adjustLineH;
+    const float bodyH = previewBlockH > rowsShown * rowH ? previewBlockH : rowsShown * rowH;
     const float cardH = pad + titleH + S(12.0f) + messageLines * messageLineH + S(20.0f) + bodyH + pad;
     const float cardX = (g_M.screenW - cardW) * 0.5f;
     const float restY = (g_M.screenH - cardH) * 0.5f;
@@ -11337,10 +11340,51 @@ int ShowCoverPickerUI(const char *heading, const char *message, const char **lab
     if (g_heldBackdrop != NULL)
         g_heldBackdropShown = true;
 
+    // Adjusting the focused picture: the stick's travel gathered between
+    // cuts, a cut at most every ADJUST_CUT_MS while it's held.
+    float adjustMove = 0.0f;
+    DWORD lastFrame = GetTickCount(), lastCut = 0;
     ResyncUiInput();
     for (;;)
     {
         const UiInput input = PollUiInput();
+        const DWORD now = GetTickCount();
+        float frameS = (float)(now - lastFrame) / 1000.0f;
+        if (frameS > 0.05f)
+            frameS = 0.05f;
+        lastFrame = now;
+        bool adjustable = false, whole = false;
+        if (adjust != NULL && pictures[focus] != NULL)
+            adjustable = adjust(focus, ctx, 0.0f, false, &whole) != NULL;
+        if (adjustable)
+        {
+            float rx = 0.0f, ry = 0.0f;
+            UiGetRightStick(&rx, &ry);
+            adjustMove += ry * frameS * 0.8f; // all the way across in a second and a quarter
+            const bool switchMode = (input.pressed & XINPUT_GAMEPAD_RIGHT_THUMB) != 0;
+            if (switchMode || (adjustMove != 0.0f && (ry == 0.0f || now - lastCut >= 60)))
+            {
+                int w = 0, h = 0;
+                load(focus, ctx, &w, &h); // its size, as it's shown
+                const unsigned long *pixels = adjust(focus, ctx, adjustMove, switchMode, &whole);
+                adjustMove = 0.0f;
+                lastCut = now;
+                if (pixels != NULL && w > 0 && h > 0)
+                {
+                    D3DTexture *cut = CreateTextureFromArgb(pixels, (unsigned long)w, (unsigned long)h);
+                    if (cut != NULL)
+                    {
+                        g_pd3dDevice->BlockUntilIdle(); // the last frame drew the old one
+                        pictures[focus]->Release();
+                        pictures[focus] = cut;
+                    }
+                }
+                if (switchMode)
+                    PlayUiSound(UI_SOUND_SELECT);
+            }
+        }
+        else
+            adjustMove = 0.0f;
         if (input.pressed & XINPUT_GAMEPAD_A)
         {
             PlayUiSound(UI_SOUND_SELECT);
@@ -11396,7 +11440,7 @@ int ShowCoverPickerUI(const char *heading, const char *message, const char **lab
         const float cardY = restY + S(DIALOG_RISE) * (1.0f - a);
         const float bodyY = cardY + pad + titleH + S(12.0f) + messageLines * messageLineH + S(20.0f);
         const float previewX = cardX + pad;
-        const float previewY = bodyY + (bodyH - previewH) * 0.5f;
+        const float previewY = bodyY + (bodyH - previewBlockH) * 0.5f;
         const float listX = previewX + previewW + listGap;
 
         BeginFrame();
@@ -11460,6 +11504,10 @@ int ShowCoverPickerUI(const char *heading, const char *message, const char **lab
         if (pictures[focus] == NULL)
             TextMid(previewX + previewW * 0.5f, previewY + previewH * 0.5f, 0.85f, Faded(COL_TEXT2, a),
                     Tr(asked[focus] ? STR_COVER_NO_PICTURE : STR_COVER_LOADING), ATGFONT_CENTER_X);
+        else if (adjustable)
+            TextMid(previewX + previewW * 0.5f, previewY + previewH + adjustLineH * 0.5f, 0.76f,
+                    Faded(COL_TEXT2, a), Tr(whole ? STR_COVER_ADJUST_WHOLE : STR_COVER_ADJUST_FILL),
+                    ATGFONT_CENTER_X | ATGFONT_TRUNCATED, previewW + listGap * 0.5f);
         for (int r = 0; r < rowsShown; ++r)
         {
             const int i = scroll + r;
