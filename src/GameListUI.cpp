@@ -11342,7 +11342,7 @@ int ShowCoverPickerUI(const char *heading, const char *message, const char **lab
 
     // Adjusting the focused picture: the stick's travel gathered between
     // cuts, a cut at most every ADJUST_CUT_MS while it's held.
-    float adjustMove = 0.0f;
+    float adjustMoveX = 0.0f, adjustMoveY = 0.0f;
     DWORD lastFrame = GetTickCount(), lastCut = 0;
     ResyncUiInput();
     for (;;)
@@ -11355,19 +11355,21 @@ int ShowCoverPickerUI(const char *heading, const char *message, const char **lab
         lastFrame = now;
         bool adjustable = false, whole = false;
         if (adjust != NULL && pictures[focus] != NULL)
-            adjustable = adjust(focus, ctx, 0.0f, false, &whole) != NULL;
+            adjustable = adjust(focus, ctx, 0.0f, 0.0f, false, &whole) != NULL;
         if (adjustable)
         {
             float rx = 0.0f, ry = 0.0f;
             UiGetRightStick(&rx, &ry);
-            adjustMove += ry * frameS * 0.8f; // all the way across in a second and a quarter
+            adjustMoveX += rx * frameS * 0.8f; // all the way across in a second and a quarter
+            adjustMoveY += ry * frameS * 0.8f;
             const bool switchMode = (input.pressed & XINPUT_GAMEPAD_RIGHT_THUMB) != 0;
-            if (switchMode || (adjustMove != 0.0f && (ry == 0.0f || now - lastCut >= 60)))
+            const bool moved = adjustMoveX != 0.0f || adjustMoveY != 0.0f;
+            if (switchMode || (moved && ((rx == 0.0f && ry == 0.0f) || now - lastCut >= 60)))
             {
                 int w = 0, h = 0;
                 load(focus, ctx, &w, &h); // its size, as it's shown
-                const unsigned long *pixels = adjust(focus, ctx, adjustMove, switchMode, &whole);
-                adjustMove = 0.0f;
+                const unsigned long *pixels = adjust(focus, ctx, adjustMoveX, adjustMoveY, switchMode, &whole);
+                adjustMoveX = adjustMoveY = 0.0f;
                 lastCut = now;
                 if (pixels != NULL && w > 0 && h > 0)
                 {
@@ -11384,7 +11386,7 @@ int ShowCoverPickerUI(const char *heading, const char *message, const char **lab
             }
         }
         else
-            adjustMove = 0.0f;
+            adjustMoveX = adjustMoveY = 0.0f;
         if (input.pressed & XINPUT_GAMEPAD_A)
         {
             PlayUiSound(UI_SOUND_SELECT);

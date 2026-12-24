@@ -27650,18 +27650,23 @@ static const unsigned long *LoadCoverPickerRow(int row, void *ctx, int *w, int *
 
 // Change cover's right stick and R3 (CoverPickerAdjustFn): the row's
 // picture cut again, further up or down, or all of it shown.
-static const unsigned long *AdjustCoverPickerRow(int row, void *ctx, float move, bool switchMode, bool *whole)
+static const unsigned long *AdjustCoverPickerRow(int row, void *ctx, float moveX, float moveY, bool switchMode,
+                                                bool *whole)
 {
     CoverPickerRows &rows = *(CoverPickerRows *)ctx;
     if (row < 0 || row >= rows.count || rows.sources[row].pixels == NULL || rows.fronts[row] == NULL)
         return NULL;
-    if (move != 0.0f || switchMode)
+    if (moveX != 0.0f || moveY != 0.0f || switchMode)
     {
-        // The picture follows the stick: down moves it down. Filled, that's
-        // the cut moving up it; whole, the picture moving down the cover.
-        // Switching between them starts it in the middle again.
+        // The picture follows the stick, the one way it has room to go:
+        // filled, a tall one up and down (the cut moving the other way),
+        // a wide one sideways; whole, a tall one sideways and a wide one up
+        // and down. Switching between them starts it in the middle again.
         const bool wasWhole = rows.whole[row];
         const bool nowWhole = switchMode ? !wasWhole : wasWhole;
+        const bool tall = (float)rows.sources[row].w * COVER_SIZE < (float)rows.sources[row].h * COVER_FRONT_W;
+        const bool sideways = nowWhole ? tall : !tall;
+        const float move = sideways ? moveX : moveY;
         float position = switchMode ? 0.5f : rows.position[row] + (nowWhole ? move : -move);
         position = position < 0.0f ? 0.0f : position > 1.0f ? 1.0f : position;
         if (position != rows.position[row] || nowWhole != wasWhole)

@@ -2730,12 +2730,15 @@ int ShowAlertListYActionUI(const char *heading, const char *message, const char 
                            const int *icons = NULL);
 
 // Change cover's adjusting: for the focused row, its picture cut again,
-// move (in its position's 0-1 range) further along, and switched between
-// filling the cover and showing all of it when switchMode - the row's new
-// pixels, the size load gave. *whole says which it's showing. NULL when the
-// row's picture can't be adjusted (it's a cover's shape already); asked
-// with move 0 and switchMode false only to find that out.
-typedef const unsigned long *(*CoverPickerAdjustFn)(int row, void *ctx, float move, bool switchMode, bool *whole);
+// moved by the right stick's travel (moveX right, moveY down, in its
+// position's 0-1 range - only the way it has room to go counts), and
+// switched between filling the cover and showing all of it when
+// switchMode - the row's new pixels, the size load gave. *whole says which
+// it's showing. NULL when the row's picture can't be adjusted (it's a
+// cover's shape already); asked with no move and switchMode false only to
+// find that out.
+typedef const unsigned long *(*CoverPickerAdjustFn)(int row, void *ctx, float moveX, float moveY, bool switchMode,
+                                                    bool *whole);
 
 // Change cover's picker: the covers to choose from in a list on the right,
 // the focused one's picture large on the left, so it's seen before it's
