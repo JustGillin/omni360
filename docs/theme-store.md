@@ -79,7 +79,8 @@ published as uploaded.
   `Images\` (PNG/JPEG). Anything else is refused. (`Icons\` is from before
   the icons were Phosphor's; Omni360 no longer reads it.)
 - No absolute paths, no `..`, nothing nested deeper than the layout allows.
-- Every file `theme.txt` names exists.
+- Every file `theme.txt` names exists, the tiles' pictures (`picture=`,
+  `bg-picture=`, in `Images\`) included.
 - Size caps: 20 MB per theme, 8 MB per file (to be tuned).
 
 **Cleaning**

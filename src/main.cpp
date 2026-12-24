@@ -13229,6 +13229,59 @@ static void CopyArtIntoTheme(const char *themeFolder)
             CopyWholeFile(from, to);
         }
     }
+
+    // Each tile's picture, and its Picture background's, into the theme's
+    // Images - named there as they are here (ThemeArtLine, PointArtAtTheme).
+    char imagesDir[260];
+    _snprintf(imagesDir, sizeof(imagesDir), "%s\\%s", themeFolder, kArtSub[ART_IMAGES]);
+    imagesDir[sizeof(imagesDir) - 1] = '\0';
+    for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
+    {
+        const char *pictures[2] = { lay.tiles[t].picture, lay.tiles[t].bgPicture };
+        for (int i = 0; i < 2; ++i)
+        {
+            if (pictures[i][0] == '\0')
+                continue;
+            char fromDir[260];
+            const char *name = ArtSplit(ART_IMAGES, pictures[i], fromDir, sizeof(fromDir));
+            if (_stricmp(fromDir, imagesDir) == 0)
+                continue; // already this theme's
+            CreateDirectoryA(imagesDir, NULL);
+            char from[300], to[300];
+            _snprintf(from, sizeof(from), "%s\\%s", fromDir, name);
+            from[sizeof(from) - 1] = '\0';
+            _snprintf(to, sizeof(to), "%s\\%s", imagesDir, name);
+            to[sizeof(to) - 1] = '\0';
+            CopyWholeFile(from, to);
+        }
+    }
+}
+
+// A tile's line as a theme.txt has it: its picture and its background's by
+// their own names, as they sit in the theme's Images, without the
+// "Theme/" a theme's picture has in settings.txt.
+static std::string TileArtLine(const char *line)
+{
+    std::string text = line;
+    static const char *const kKeys[] = { " picture=", " bg-picture=" };
+    for (int k = 0; k < 2; ++k)
+    {
+        const size_t at = text.find(kKeys[k]);
+        if (at == std::string::npos)
+            continue;
+        const size_t value = at + strlen(kKeys[k]);
+        // To the background's, the label, or the line's end, as ParseTile reads it.
+        size_t end = k == 0 ? text.find(" bg-picture=", value) : std::string::npos;
+        const size_t label = text.find(" label=", value);
+        if (end == std::string::npos || (label != std::string::npos && label < end))
+            end = label;
+        if (end == std::string::npos)
+            end = text.size();
+        const size_t slash = text.find('/', value);
+        if (slash != std::string::npos && slash < end)
+            text.erase(value, slash + 1 - value);
+    }
+    return text;
 }
 
 // A look line as a theme.txt has it: buttons, icons, sounds, font and each
@@ -13236,6 +13289,8 @@ static void CopyArtIntoTheme(const char *themeFolder)
 // folder.
 static std::string ThemeArtLine(const char *line)
 {
+    if (strncmp(line, "home-tile-", 10) == 0)
+        return TileArtLine(line);
     static const char *const kKeys[] = { "home-buttons: ", "home-sounds: ", FONT_KEY, FONT_HEADINGS_KEY };
     const char *key = NULL;
     for (int i = 0; i < (int)(sizeof(kKeys) / sizeof(kKeys[0])) && key == NULL; ++i)
@@ -13283,6 +13338,40 @@ static void PointArtAtTheme(const char *themeFolderName)
         _snprintf(pointed, sizeof(pointed), "%s/%s", themeFolderName, value);
         pointed[sizeof(pointed) - 1] = '\0';
         SetSettingsValue(key, pointed);
+    }
+
+    // Each tile's picture and its background's, the same way: named plainly
+    // in theme.txt, the theme's own where it has one by that name.
+    for (int t = 0; t < UI_HOME_TILES_MAX; ++t)
+    {
+        char text[768];
+        GetSettingsShort(TileKey(t), text, sizeof(text));
+        if (text[0] == '\0')
+            continue;
+        UiHomeTile tile;
+        ParseTile(text, &tile);
+        char *pictures[2] = { tile.picture, tile.bgPicture };
+        const size_t sizes[2] = { sizeof(tile.picture), sizeof(tile.bgPicture) };
+        bool changed = false;
+        for (int i = 0; i < 2; ++i)
+        {
+            if (pictures[i][0] == '\0' || strchr(pictures[i], '/') != NULL)
+                continue;
+            char dir[260];
+            if (!ThemeArtDir(ART_IMAGES, themeFolderName, strlen(themeFolderName), pictures[i], dir, sizeof(dir)))
+                continue; // one of yours in game:\Images, then
+            char pointed[200];
+            _snprintf(pointed, sizeof(pointed), "%s/%s", themeFolderName, pictures[i]);
+            pointed[sizeof(pointed) - 1] = '\0';
+            if (strlen(pointed) >= sizes[i])
+                continue; // too long to keep: left as it was
+            strcpy(pictures[i], pointed);
+            changed = true;
+        }
+        if (!changed)
+            continue;
+        FormatTile(tile, text, sizeof(text));
+        SetSettingsValue(TileKey(t), text);
     }
 }
 
