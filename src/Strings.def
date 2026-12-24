@@ -633,7 +633,7 @@ STR(BANNERS_KIND_HELP,      "The banner down the left of their box art. Y > Chan
 STR(BANNER_PICK_HELP,       "The banner down the left of the box art. The ones made for these come first.")
 STR(CHANGE_BANNER,          "Change banner")
 STR(BANNER_AUTOMATIC,       "Automatic")
-STR(BANNER_AUTOMATIC_NOTE,  "What Settings > Library gives its kind: {1}")
+STR(BANNER_AUTOMATIC_NOTE,  "What Settings > Personalize gives its kind: {1}")
 STR(BANNER_IN_USE,          "In use")
 STR(BANNER_MADE_FOR,        "Made for {1}")
 STR(BANNER_CHANGED,         "Banner changed")

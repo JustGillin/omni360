@@ -18728,6 +18728,32 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
             // has covers, as the Store does.
         }
 
+        // Each kind's banner down the left of its box art: A picks it.
+        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_BANNERS_HEADING));
+        static const int kKindOrder[COVER_BANNER_KIND_COUNT] = {
+            COVER_BANNER_KIND_360, COVER_BANNER_KIND_ARCADE,   COVER_BANNER_KIND_INDIE,    COVER_BANNER_KIND_XBOX,
+            COVER_BANNER_KIND_APP, COVER_BANNER_KIND_HOMEBREW, COVER_BANNER_KIND_EMULATOR, COVER_BANNER_KIND_PORT
+        };
+        for (int i = 0; i < COVER_BANNER_KIND_COUNT; ++i)
+        {
+            const int kind = kKindOrder[i];
+            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(kBannerKindNames[kind]));
+            AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, BannerName(CoverBannerDefault(kind)),
+                               SETTINGS_ROW_BANNER, Tr(STR_BANNERS_KIND_HELP));
+            page.args[page.count - 1] = kind;
+        }
+        const StringId alignNames[BOLD_ALIGN_COUNT] = { STR_BANNERS_ALIGN_LEFT, STR_BANNERS_ALIGN_CENTRE,
+                                                        STR_BANNERS_ALIGN_RIGHT };
+        const int align = BannerAlignSetting();
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_BANNERS_ALIGN));
+        AddSettingsControl(page, SETTINGS_CONTROL_VALUE, Tr(alignNames[align]), SETTINGS_ROW_BANNER_ALIGN,
+                           Tr(STR_BANNERS_ALIGN_HELP));
+        {
+            SettingsControlView &c = page.rows[page.count - 1].controls[0];
+            c.valueIndex = align;
+            c.valueCount = BOLD_ALIGN_COUNT;
+        }
+
         AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_SOUND));
         AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_NAVIGATION_SOUNDS));
         AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_SOUNDS,
@@ -19064,32 +19090,6 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_CACHE)).status = page.cacheStatus;
         AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_CLEAR_CACHE), SETTINGS_ROW_CLEAR_CACHE,
                            Tr(STR_CLEAR_CACHE_HELP));
-
-        // Each kind's banner down the left of its box art: A picks it.
-        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_BANNERS_HEADING));
-        static const int kKindOrder[COVER_BANNER_KIND_COUNT] = {
-            COVER_BANNER_KIND_360, COVER_BANNER_KIND_ARCADE,   COVER_BANNER_KIND_INDIE,    COVER_BANNER_KIND_XBOX,
-            COVER_BANNER_KIND_APP, COVER_BANNER_KIND_HOMEBREW, COVER_BANNER_KIND_EMULATOR, COVER_BANNER_KIND_PORT
-        };
-        for (int i = 0; i < COVER_BANNER_KIND_COUNT; ++i)
-        {
-            const int kind = kKindOrder[i];
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(kBannerKindNames[kind]));
-            AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, BannerName(CoverBannerDefault(kind)),
-                               SETTINGS_ROW_BANNER, Tr(STR_BANNERS_KIND_HELP));
-            page.args[page.count - 1] = kind;
-        }
-        const StringId alignNames[BOLD_ALIGN_COUNT] = { STR_BANNERS_ALIGN_LEFT, STR_BANNERS_ALIGN_CENTRE,
-                                                        STR_BANNERS_ALIGN_RIGHT };
-        const int align = BannerAlignSetting();
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_BANNERS_ALIGN));
-        AddSettingsControl(page, SETTINGS_CONTROL_VALUE, Tr(alignNames[align]), SETTINGS_ROW_BANNER_ALIGN,
-                           Tr(STR_BANNERS_ALIGN_HELP));
-        {
-            SettingsControlView &c = page.rows[page.count - 1].controls[0];
-            c.valueIndex = align;
-            c.valueCount = BOLD_ALIGN_COUNT;
-        }
     }
 
     if (page.section == SETTINGS_SECTION_LANGUAGE)
@@ -19589,7 +19589,7 @@ static int PickBanner(const char *heading, int kind, int current, bool automatic
     return rows.banners[picked];
 }
 
-// Settings -> Library: a kind's banner, kept in settings.txt and shown on
+// Settings -> Personalize: a kind's banner, kept in settings.txt and shown on
 // every tile of that kind without one of its own.
 static void ChooseKindBanner(int kind, const Library &lib)
 {

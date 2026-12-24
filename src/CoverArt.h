@@ -157,7 +157,7 @@ unsigned long HomebrewXboxUnityId(const char *name);
 
 // Box art banners (Media/Banners, compiled in by tools/make_box_banner.py):
 // the strip down the left of each tile. Each kind of game - COVER_BANNER_KIND_*
-// - has a default, the kind's own unless Settings -> Library -> Box art banners
+// - has a default, the kind's own unless Settings -> Personalize -> Box art banners
 // says another; a game can have its own (Y -> Change banner), kept in
 // CustomCovers\Banners.txt as "<key> <word>" lines. A banner is a number,
 // 0 .. CoverBannerCount() - 1; CoverBannerBuiltIn says each kind's to begin
