@@ -1506,7 +1506,7 @@ struct HomeBandUncut
 
 // On a 4:3 screen it carries Home down into its band too (g_homeBandY),
 // whether or not the exploded view's camera is on.
-static void UseHomeCamera(bool on)
+static void UseHomeCamera(bool on, bool applyClip = true)
 {
     const bool exploded = on && (g_camZoom != 1.0f || g_camX != 0.0f || g_camY != 0.0f);
     g_camOn = exploded || g_homeBandY != 0.0f;
@@ -1518,7 +1518,8 @@ static void UseHomeCamera(bool on)
     else
         UiTextSetBand(0.0f, 0.0f);
     UiTextSetCamera(g_camConst[0], g_camConst[2], g_camConst[3]);
-    ApplyClip();
+    if (applyClip)
+        ApplyClip();
 }
 
 // Whether a line of text from y to y + h is wholly inside the clip.
@@ -2993,7 +2994,7 @@ struct HomeCameraReset
     {
         const float y = g_homeBandY;
         g_homeBandY = 0.0f;
-        UseHomeCamera(false);
+        UseHomeCamera(false, false); // after EndFrame's Suspend(): no D3D call here
         g_homeBandY = y;
     }
 };
