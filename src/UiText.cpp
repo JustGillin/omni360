@@ -78,6 +78,17 @@ struct FaceInfo
     float boldEm, boldOAdvance, boldCap, boldDigitTop;
 };
 
+const unsigned char *UiBuiltInBannerFont(int which, unsigned long *size)
+{
+    switch (which)
+    {
+    case 0: *size = kSelawikSemiboldTtfSize; return kSelawikSemiboldTtf;
+    case 1: *size = kOpenSansSemiBoldTtfSize; return kOpenSansSemiBoldTtf;
+    case 2: *size = kNotoSansScBoldTtfSize; return kNotoSansScBoldTtf;
+    default: *size = 0; return NULL;
+    }
+}
+
 static FaceInfo kFaces[UI_FACE_COUNT] =
 {
     // UI_FACE_SELAWIK

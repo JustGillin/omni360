@@ -6,6 +6,7 @@ DESCRIPTION : Box art from Xbox Live, else xboxunity.net, looked up, cut to a ti
 */
 
 #include "CoverArt.h"
+#include "BoldBanner.h" // the bold banners, drawn from their words
 #include "downloadFile.h"
 #include "HttpPlain.h"
 #include "dns.h"       // UrlHostBlocked: livestrong
@@ -1441,54 +1442,76 @@ static bool IsArcadeTitle(unsigned long titleId)
 }
 
 // The banners, each decoded from BoxArtBanner.h the first time a tile needs
-// it: a disc game's [BANNER_DISC], an arcade game's, an Original Xbox
-// game's, homebrew's and an indie game's. NULL if one wouldn't decode - or while there isn't one - and a
-// tile then gets the disc banner, or failing that a plain green strip. Only
-// the workers use them, the first to want one decoding it under
-// g_bannerLock, and StopCoverArt lets them go once the workers have stopped.
-#define BANNER_DISC     0
-#define BANNER_ARCADE   1
-#define BANNER_XBOX     2
-#define BANNER_HOMEBREW 3
-#define BANNER_INDIE    4
-#define BANNER_COUNT    5
-static unsigned long *g_bannerPixels[BANNER_COUNT] = { NULL, NULL, NULL, NULL, NULL };
-static bool g_bannerTried[BANNER_COUNT] = { false, false, false, false, false };
+// it. A game's kind - a disc game's [BANNER_DISC], an arcade game's, an
+// Original Xbox game's, homebrew's and an indie game's - picks which, unless
+// Settings or the game itself says another (CoverArt.h). NULL if one
+// wouldn't decode - or while there isn't one - and a tile then gets the disc
+// banner, or failing that a plain green strip. Only the workers decode them,
+// the first to want one doing it under g_bannerLock, and StopCoverArt lets
+// them go once the workers have stopped.
+#define BANNER_DISC     COVER_BANNER_KIND_360
+#define BANNER_ARCADE   COVER_BANNER_KIND_ARCADE
+#define BANNER_XBOX     COVER_BANNER_KIND_XBOX
+#define BANNER_HOMEBREW COVER_BANNER_KIND_HOMEBREW
+#define BANNER_INDIE    COVER_BANNER_KIND_INDIE
+//
+// After the pictures come the bold banners, drawn from their words
+// (BoldBanner.cpp): banner BOX_ART_BANNER_COUNT + COVER_BOLD_*. Their words
+// and alignment can change while the workers run, so their pixels are let go
+// of and drawn again - which is why a banner's pixels are only ever read
+// under g_bannerLock.
+struct BoldBannerSpec
+{
+    const char *word; // in settings.txt and Banners.txt; make_box_banner.py keeps these free
+    int kind;         // made for
+    unsigned long colour;
+};
+static const BoldBannerSpec kBoldBanners[COVER_BOLD_COUNT] = {
+    { "360-bold", COVER_BANNER_KIND_360, 0xFF5DC21E },          { "xbox-bold", COVER_BANNER_KIND_XBOX, 0xFF101010 },
+    { "kinect-bold", COVER_BANNER_KIND_360, 0xFF4D2B8D },       { "arcade-bold", COVER_BANNER_KIND_ARCADE, 0xFFF5791F },
+    { "indie-bold", COVER_BANNER_KIND_INDIE, 0xFF01A1E3 },      { "homebrew-bold", COVER_BANNER_KIND_HOMEBREW, 0xFF01A1E3 },
+    { "app-bold", COVER_BANNER_KIND_APP, 0xFF01A1E3 },          { "port-bold", COVER_BANNER_KIND_PORT, 0xFFE3008C },
+    { "emulator-bold", COVER_BANNER_KIND_EMULATOR, 0xFF009E8E },
+};
+#define ALL_BANNERS (BOX_ART_BANNER_COUNT + COVER_BOLD_COUNT)
+static char g_boldWords[COVER_BOLD_COUNT][64];
+static int g_boldAlign = BOLD_ALIGN_LEFT;
+
+static unsigned long *g_bannerPixels[ALL_BANNERS];
+static bool g_bannerTried[ALL_BANNERS];
 static CRITICAL_SECTION g_bannerLock;
 
 // Under g_bannerLock.
 static const unsigned long *DecodeBanner(int which)
 {
+    if (which < 0 || which >= ALL_BANNERS)
+        return NULL;
     if (g_bannerTried[which])
         return g_bannerPixels[which];
     g_bannerTried[which] = true;
 
-    const unsigned char *png = (which == BANNER_INDIE) ? kBoxArtBannerXbligPng
-                             : (which == BANNER_HOMEBREW) ? kBoxArtBannerHomebrewPng
-                             : (which == BANNER_XBOX) ? kBoxArtBannerXboPng
-                             : (which == BANNER_ARCADE) ? kBoxArtBannerXblaPng : kBoxArtBannerPng;
-    const unsigned long size = (which == BANNER_INDIE) ? kBoxArtBannerXbligPngSize
-                             : (which == BANNER_HOMEBREW) ? kBoxArtBannerHomebrewPngSize
-                             : (which == BANNER_XBOX) ? kBoxArtBannerXboPngSize
-                             : (which == BANNER_ARCADE) ? kBoxArtBannerXblaPngSize : kBoxArtBannerPngSize;
-    const char *name = (which == BANNER_INDIE) ? "indie banner"
-                     : (which == BANNER_HOMEBREW) ? "homebrew banner"
-                     : (which == BANNER_XBOX) ? "Original Xbox banner"
-                     : (which == BANNER_ARCADE) ? "arcade banner" : "banner";
-    if (size == 0)
+    if (which >= BOX_ART_BANNER_COUNT)
+    {
+        const int b = which - BOX_ART_BANNER_COUNT;
+        g_bannerPixels[which] = DrawBoldBanner(g_boldWords[b], kBoldBanners[b].colour, g_boldAlign);
+        return g_bannerPixels[which];
+    }
+
+    const BoxArtBannerPng &banner = kBoxArtBanners[which];
+    if (banner.size == 0)
         return NULL;
 
     unsigned long w = 0, h = 0;
     const char *error = NULL;
     unsigned long *pixels = NULL;
-    if (!PngDecodeToArgb(png, size, &pixels, &w, &h, &error))
+    if (!PngDecodeToArgb(banner.png, banner.size, &pixels, &w, &h, &error))
     {
-        dprintf("[covers] the %s would not decode: %s\n", name, error != NULL ? error : "?");
+        dprintf("[covers] the %s banner would not decode: %s\n", banner.word, error != NULL ? error : "?");
         return NULL;
     }
     if (w != COVER_BANNER_W || h != COVER_SIZE)
     {
-        dprintf("[covers] the %s is %lux%lu, not %dx%d\n", name, w, h, COVER_BANNER_W, COVER_SIZE);
+        dprintf("[covers] the %s banner is %lux%lu, not %dx%d\n", banner.word, w, h, COVER_BANNER_W, COVER_SIZE);
         PngFree(pixels);
         return NULL;
     }
@@ -1497,23 +1520,69 @@ static const unsigned long *DecodeBanner(int which)
     return pixels;
 }
 
-// Once decoded, a banner isn't written again until StopCoverArt, so the
-// pixels are read outside the lock.
-static const unsigned long *Banner(int which)
+// Under g_bannerLock, which the pixels are only good under: a bold one may
+// be drawn again.
+static const unsigned long *BannerLocked(int which)
 {
-    EnterCriticalSection(&g_bannerLock);
     const unsigned long *banner = (which != BANNER_DISC) ? DecodeBanner(which) : NULL;
     if (banner == NULL)
         banner = DecodeBanner(BANNER_DISC);
-    LeaveCriticalSection(&g_bannerLock);
     return banner;
 }
 
-// Which banner a game's tile gets.
+// The homebrew keys that are an app's, an emulator's or a port's.
+#define MAX_KEY_KINDS 1024
+static unsigned long g_kindKeys[MAX_KEY_KINDS];
+static unsigned char g_keyKinds[MAX_KEY_KINDS];
+static int g_keyKindCount = 0;
+// Library games drawn by another key than their own (SetCoverBannerAliases).
+#define MAX_BANNER_ALIASES 2304
+struct BannerAlias
+{
+    unsigned long drawn, own, kindOf;
+};
+static BannerAlias g_bannerAliases[MAX_BANNER_ALIASES];
+static int g_bannerAliasCount = 0;
+
+static void MakeBannerLock();
+
+// Under g_bannerLock: the alias for a drawn key, or NULL.
+static const BannerAlias *AliasLocked(unsigned long key)
+{
+    for (int i = 0; i < g_bannerAliasCount; ++i)
+        if (g_bannerAliases[i].drawn == key)
+            return &g_bannerAliases[i];
+    return NULL;
+}
+
+// Which kind a game's tile is.
 static int BannerFor(unsigned long titleId)
 {
+    {
+        // Drawn by a name's key or an entry's: its title's kind.
+        MakeBannerLock();
+        EnterCriticalSection(&g_bannerLock);
+        const BannerAlias *alias = AliasLocked(titleId);
+        if (alias != NULL && alias->kindOf != 0)
+            titleId = alias->kindOf;
+        LeaveCriticalSection(&g_bannerLock);
+    }
     if (IsHomebrewCoverKey(titleId))
-        return BANNER_HOMEBREW;
+    {
+        int kind = BANNER_HOMEBREW;
+        MakeBannerLock();
+        EnterCriticalSection(&g_bannerLock);
+        for (int i = 0; i < g_keyKindCount; ++i)
+        {
+            if (g_kindKeys[i] == titleId)
+            {
+                kind = g_keyKinds[i];
+                break;
+            }
+        }
+        LeaveCriticalSection(&g_bannerLock);
+        return kind;
+    }
     if ((titleId & 0xFF000000UL) == INDIE_KEY_TAG)
         return BANNER_INDIE;
     if (IsArcadeTitle(titleId))
@@ -1523,13 +1592,322 @@ static int BannerFor(unsigned long titleId)
     return BANNER_DISC;
 }
 
+// ---- Which banner each tile gets: the kinds' defaults and the games' own
+// (CoverArt.h). Read by the workers under g_bannerLock; written by the UI
+// thread. The lock is made the first time it's needed, which may be before
+// StartCoverArt.
+#define MAX_GAME_BANNERS 1024
+#define GAME_BANNERS_FILE CUSTOM_COVER_DIR "\\Banners.txt"
+static int g_kindBanner[COVER_BANNER_KIND_COUNT] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+struct GameBanner
+{
+    unsigned long key;
+    int banner;
+};
+static GameBanner g_gameBanners[MAX_GAME_BANNERS];
+static int g_gameBannerCount = 0;
+static bool g_gameBannersRead = false;
+static bool g_bannerLockMade = false;
+
+static void MakeBannerLock()
+{
+    if (!g_bannerLockMade)
+    {
+        InitializeCriticalSection(&g_bannerLock);
+        g_bannerLockMade = true;
+    }
+}
+
+void SetCoverBannerAliases(const unsigned long *drawn, const unsigned long *own, const unsigned long *kindOf,
+                           int count)
+{
+    MakeBannerLock();
+    EnterCriticalSection(&g_bannerLock);
+    g_bannerAliasCount = 0;
+    for (int i = 0; i < count && g_bannerAliasCount < MAX_BANNER_ALIASES; ++i)
+    {
+        if (drawn[i] == 0 || drawn[i] == own[i])
+            continue;
+        g_bannerAliases[g_bannerAliasCount].drawn = drawn[i];
+        g_bannerAliases[g_bannerAliasCount].own = own[i];
+        g_bannerAliases[g_bannerAliasCount].kindOf = kindOf[i];
+        ++g_bannerAliasCount;
+    }
+    LeaveCriticalSection(&g_bannerLock);
+}
+
+int CoverBannerBuiltIn(int kind)
+{
+    // Apps, emulators and ports had homebrew's before they were kinds.
+    if (kind == COVER_BANNER_KIND_APP || kind == COVER_BANNER_KIND_EMULATOR || kind == COVER_BANNER_KIND_PORT)
+        return BANNER_HOMEBREW;
+    return kind >= 0 && kind < COVER_BANNER_KIND_COUNT ? kind : BANNER_DISC;
+}
+
+void SetCoverBannerKinds(const unsigned long *keys, const int *kinds, int count)
+{
+    MakeBannerLock();
+    EnterCriticalSection(&g_bannerLock);
+    g_keyKindCount = 0;
+    for (int i = 0; i < count && g_keyKindCount < MAX_KEY_KINDS; ++i)
+    {
+        if (!IsHomebrewCoverKey(keys[i]) || kinds[i] == BANNER_HOMEBREW)
+            continue;
+        bool seen = false; // the same name on two shelves: the first's
+        for (int j = 0; j < g_keyKindCount && !seen; ++j)
+            seen = g_kindKeys[j] == keys[i];
+        if (seen)
+            continue;
+        g_kindKeys[g_keyKindCount] = keys[i];
+        g_keyKinds[g_keyKindCount] = (unsigned char)kinds[i];
+        ++g_keyKindCount;
+    }
+    LeaveCriticalSection(&g_bannerLock);
+}
+
+int CoverBannerCount()
+{
+    return ALL_BANNERS;
+}
+
+const char *CoverBannerWord(int banner)
+{
+    if (banner >= BOX_ART_BANNER_COUNT && banner < ALL_BANNERS)
+        return kBoldBanners[banner - BOX_ART_BANNER_COUNT].word;
+    return banner >= 0 && banner < BOX_ART_BANNER_COUNT ? kBoxArtBanners[banner].word : "";
+}
+
+int CoverBannerByWord(const char *word)
+{
+    if (word == NULL)
+        return -1;
+    for (int i = 0; i < BOX_ART_BANNER_COUNT; ++i)
+        if (kBoxArtBanners[i].size != 0 && _stricmp(word, kBoxArtBanners[i].word) == 0)
+            return i;
+    for (int i = 0; i < COVER_BOLD_COUNT; ++i)
+        if (_stricmp(word, kBoldBanners[i].word) == 0)
+            return BOX_ART_BANNER_COUNT + i;
+    return -1;
+}
+
+unsigned long *CoverBannerPixels(int banner)
+{
+    unsigned long *copy = (unsigned long *)malloc((size_t)COVER_BANNER_W * COVER_SIZE * 4);
+    if (copy == NULL)
+        return NULL;
+    MakeBannerLock();
+    EnterCriticalSection(&g_bannerLock);
+    const unsigned long *pixels = BannerLocked(banner);
+    if (pixels != NULL)
+        memcpy(copy, pixels, (size_t)COVER_BANNER_W * COVER_SIZE * 4);
+    LeaveCriticalSection(&g_bannerLock);
+    if (pixels == NULL)
+    {
+        free(copy);
+        return NULL;
+    }
+    return copy;
+}
+
+void SetCoverBoldBanners(const char *const *words, int align)
+{
+    MakeBannerLock();
+    EnterCriticalSection(&g_bannerLock);
+    for (int i = 0; i < COVER_BOLD_COUNT; ++i)
+    {
+        _snprintf(g_boldWords[i], sizeof(g_boldWords[i]), "%s", words[i] != NULL ? words[i] : "");
+        g_boldWords[i][sizeof(g_boldWords[i]) - 1] = '\0';
+        // Drawn again the next time one's wanted.
+        free(g_bannerPixels[BOX_ART_BANNER_COUNT + i]);
+        g_bannerPixels[BOX_ART_BANNER_COUNT + i] = NULL;
+        g_bannerTried[BOX_ART_BANNER_COUNT + i] = false;
+    }
+    g_boldAlign = align >= 0 && align < BOLD_ALIGN_COUNT ? align : BOLD_ALIGN_LEFT;
+    LeaveCriticalSection(&g_bannerLock);
+}
+
+int CoverBannerMadeFor(int banner)
+{
+    if (banner >= BOX_ART_BANNER_COUNT && banner < ALL_BANNERS)
+        return kBoldBanners[banner - BOX_ART_BANNER_COUNT].kind;
+    return banner >= 0 && banner < BOX_ART_BANNER_COUNT ? kBoxArtBanners[banner].kind : BANNER_DISC;
+}
+
+// Banners.txt read, once: "<8 hex digits> <word>" lines; anything else is
+// skipped. Under g_bannerLock.
+static void ReadGameBanners()
+{
+    if (g_gameBannersRead)
+        return;
+    g_gameBannersRead = true;
+    g_gameBannerCount = 0;
+    FILE *f = fopen(GAME_BANNERS_FILE, "r");
+    if (f == NULL)
+        return;
+    char line[128];
+    while (fgets(line, sizeof(line), f) != NULL && g_gameBannerCount < MAX_GAME_BANNERS)
+    {
+        char word[64];
+        unsigned long key = 0;
+        if (sscanf(line, "%8lx %63s", &key, word) != 2 || key == 0)
+            continue;
+        const int banner = CoverBannerByWord(word);
+        if (banner < 0)
+            continue;
+        g_gameBanners[g_gameBannerCount].key = key;
+        g_gameBanners[g_gameBannerCount].banner = banner;
+        ++g_gameBannerCount;
+    }
+    fclose(f);
+}
+
+// Under g_bannerLock.
+static int GameBannerLocked(unsigned long key)
+{
+    ReadGameBanners();
+    for (int i = 0; i < g_gameBannerCount; ++i)
+        if (g_gameBanners[i].key == key)
+            return g_gameBanners[i].banner;
+    return -1;
+}
+
+void SetCoverBannerDefault(int kind, int banner)
+{
+    if (kind < 0 || kind >= COVER_BANNER_KIND_COUNT)
+        return;
+    MakeBannerLock();
+    EnterCriticalSection(&g_bannerLock);
+    g_kindBanner[kind] = banner >= 0 && banner < ALL_BANNERS ? banner : -1;
+    LeaveCriticalSection(&g_bannerLock);
+}
+
+int CoverBannerDefault(int kind)
+{
+    if (kind < 0 || kind >= COVER_BANNER_KIND_COUNT)
+        return BANNER_DISC;
+    MakeBannerLock();
+    EnterCriticalSection(&g_bannerLock);
+    const int banner = g_kindBanner[kind];
+    LeaveCriticalSection(&g_bannerLock);
+    return banner >= 0 ? banner : CoverBannerBuiltIn(kind);
+}
+
+int GameCoverBanner(unsigned long key)
+{
+    MakeBannerLock();
+    EnterCriticalSection(&g_bannerLock);
+    const int banner = GameBannerLocked(key);
+    LeaveCriticalSection(&g_bannerLock);
+    return banner;
+}
+
+bool SetGameCoverBanner(unsigned long key, int banner)
+{
+    if (key == 0)
+        return false;
+    MakeBannerLock();
+    EnterCriticalSection(&g_bannerLock);
+    ReadGameBanners();
+    int at = -1;
+    for (int i = 0; i < g_gameBannerCount && at < 0; ++i)
+        if (g_gameBanners[i].key == key)
+            at = i;
+    bool fits = true;
+    if (banner < 0 || banner >= ALL_BANNERS)
+    {
+        if (at >= 0)
+            g_gameBanners[at] = g_gameBanners[--g_gameBannerCount];
+    }
+    else if (at >= 0)
+        g_gameBanners[at].banner = banner;
+    else if (g_gameBannerCount < MAX_GAME_BANNERS)
+    {
+        g_gameBanners[g_gameBannerCount].key = key;
+        g_gameBanners[g_gameBannerCount].banner = banner;
+        ++g_gameBannerCount;
+    }
+    else
+        fits = false;
+
+    // All of them written again, through a .tmp, so a power cut never
+    // leaves half a file.
+    CreateDirectoryA(CUSTOM_COVER_DIR, NULL);
+    bool written = false;
+    FILE *f = fopen(GAME_BANNERS_FILE ".tmp", "w");
+    if (f != NULL)
+    {
+        fputs("# Each game's own box art banner, by its cover key: Y > Change banner in Omni360.\n", f);
+        for (int i = 0; i < g_gameBannerCount; ++i)
+            fprintf(f, "%08lX %s\n", g_gameBanners[i].key, CoverBannerWord(g_gameBanners[i].banner));
+        written = fclose(f) == 0;
+    }
+    if (written)
+    {
+        DeleteFileA(GAME_BANNERS_FILE);
+        written = MoveFileA(GAME_BANNERS_FILE ".tmp", GAME_BANNERS_FILE) != 0;
+    }
+    LeaveCriticalSection(&g_bannerLock);
+    if (!written)
+        dprintf("[covers] couldn't write " GAME_BANNERS_FILE "\n");
+    return fits && written;
+}
+
+int CoverBannerKind(unsigned long key)
+{
+    return BannerFor(key);
+}
+
+// The banner a game's tile gets: its own, else its kind's default.
+static int TileBanner(unsigned long key)
+{
+    const int kind = BannerFor(key);
+    MakeBannerLock();
+    EnterCriticalSection(&g_bannerLock);
+    // Its own is kept by the game's key, which may not be the one it's drawn by.
+    const BannerAlias *alias = AliasLocked(key);
+    int banner = GameBannerLocked(alias != NULL ? alias->own : key);
+    // One sharing its title ID: the title's until it has its own, as its art does (#77).
+    if (banner < 0 && alias != NULL && alias->kindOf != 0 && alias->kindOf != alias->own)
+        banner = GameBannerLocked(alias->kindOf);
+    if (banner < 0)
+        banner = g_kindBanner[kind];
+    LeaveCriticalSection(&g_bannerLock);
+    return banner >= 0 ? banner : kind;
+}
+
+static unsigned long *ComposeTile(const unsigned long *front, int banner); // below
+
+unsigned long *CoverBannerPreview(int banner, const unsigned long *front)
+{
+    MakeBannerLock();
+    if (front != NULL)
+        return ComposeTile(front, banner);
+    unsigned long *plain = (unsigned long *)malloc((size_t)COVER_FRONT_W * COVER_SIZE * 4);
+    if (plain == NULL)
+        return NULL;
+    for (int i = 0; i < COVER_FRONT_W * COVER_SIZE; ++i)
+        plain[i] = 0xFF3A3A3A;
+    unsigned long *tile = ComposeTile(plain, banner);
+    free(plain);
+    return tile;
+}
+
+unsigned long *ShownCoverFront(unsigned long key)
+{
+    unsigned long *front = ReadCustomCover(key);
+    return front != NULL ? front : (unsigned long *)ReadCachedCover(key);
+}
+
 int CoverCaseKind(unsigned long titleId)
 {
     switch (BannerFor(titleId))
     {
     case BANNER_ARCADE:   return COVER_CASE_ARCADE;
     case BANNER_XBOX:     return COVER_CASE_XBOX;
-    case BANNER_HOMEBREW: return COVER_CASE_HOMEBREW;
+    case BANNER_HOMEBREW:
+    case COVER_BANNER_KIND_APP:
+    case COVER_BANNER_KIND_EMULATOR:
+    case COVER_BANNER_KIND_PORT: return COVER_CASE_HOMEBREW;
     case BANNER_INDIE:    return COVER_CASE_INDIE;
     default:              return COVER_CASE_360;
     }
@@ -1537,10 +1915,10 @@ int CoverCaseKind(unsigned long titleId)
 
 static void ReleaseBanners()
 {
-    for (int i = 0; i < BANNER_COUNT; ++i)
+    for (int i = 0; i < ALL_BANNERS; ++i)
     {
         if (g_bannerPixels[i] != NULL)
-            PngFree(g_bannerPixels[i]);
+            free(g_bannerPixels[i]); // PngFree's is free, and the bold ones' too
         g_bannerPixels[i] = NULL;
         g_bannerTried[i] = false;
     }
@@ -1555,8 +1933,8 @@ static unsigned long *ComposeTile(const unsigned long *front, int banner)
     if (square == NULL)
         return NULL;
 
-    const unsigned long *bannerPixels = Banner(banner);
-
+    EnterCriticalSection(&g_bannerLock); // the banner's pixels are only good under it
+    const unsigned long *bannerPixels = BannerLocked(banner);
     for (int y = 0; y < N; ++y)
     {
         unsigned long *row = square + y * N;
@@ -1567,6 +1945,7 @@ static unsigned long *ComposeTile(const unsigned long *front, int banner)
                 row[x] = BANNER_GREEN;
         memcpy(row + COVER_BANNER_W, front + y * COVER_FRONT_W, COVER_FRONT_W * 4);
     }
+    LeaveCriticalSection(&g_bannerLock);
     return square;
 }
 
@@ -1853,7 +2232,7 @@ static bool WorkWaiting()
 // The banner beside the front, and the Store's halved. malloc'd, or NULL.
 static unsigned long *MakeTile(const unsigned long *front, unsigned long titleId, bool forStore)
 {
-    unsigned long *tile = ComposeTile(front, BannerFor(titleId));
+    unsigned long *tile = ComposeTile(front, TileBanner(titleId));
     if (tile != NULL && forStore)
     {
         unsigned long *half = HalveArgb(tile, COVER_SIZE, COVER_SIZE);
@@ -2065,7 +2444,7 @@ bool StartCoverArt()
         return true;
 
     InitializeCriticalSection(&g_lock);
-    InitializeCriticalSection(&g_bannerLock);
+    MakeBannerLock();
 
     g_wake = CreateEvent(NULL, FALSE, FALSE, NULL); // auto-reset
     if (g_wake == NULL)

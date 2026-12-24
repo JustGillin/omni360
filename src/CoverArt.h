@@ -9,9 +9,9 @@
 // ---------------------------------------------------------------------------
 //
 // Each game's tile is the front of its case art beside one fixed banner - the
-// green XBOX 360 strip down the left edge, from Media/BoxArtBanner.png - which
+// green XBOX 360 strip down the left edge, from Media/Banners/BoxArtBanner.png - which
 // makes a square. An Xbox Live Arcade game has its own, from
-// Media/BoxArtBannerXbla.png. The banner is the same on every tile of a kind;
+// Media/Banners/BoxArtBannerXbla.png. The banner is the same on every tile of a kind;
 // each cover's own header strip changed design over the console's life, so it
 // isn't used.
 //
@@ -154,6 +154,74 @@ unsigned long *LaunchBoxCoverFront(unsigned long key);
 // xboxunity's number for a homebrew's name, as its search finds it - which
 // ListXboxUnityCovers takes as a title ID. 0 if it hasn't the name. Blocks.
 unsigned long HomebrewXboxUnityId(const char *name);
+
+// Box art banners (Media/Banners, compiled in by tools/make_box_banner.py):
+// the strip down the left of each tile. Each kind of game - COVER_BANNER_KIND_*
+// - has a default, the kind's own unless Settings -> Personalize -> Box art banners
+// says another; a game can have its own (Y -> Change banner), kept in
+// CustomCovers\Banners.txt as "<key> <word>" lines. A banner is a number,
+// 0 .. CoverBannerCount() - 1; CoverBannerBuiltIn says each kind's to begin
+// with. -1 is "none chosen": the built-in default, or for a game, its kind's.
+// UI thread only, but the cover workers read the choices under a lock.
+//
+// Apps, homebrew, emulators and ports all have homebrew cover keys, made from
+// their names; which of the four one is comes from SetCoverBannerKinds, told
+// by the shelves it was found on. A key it wasn't told of is homebrew.
+#define COVER_BANNER_KIND_360      0
+#define COVER_BANNER_KIND_ARCADE   1
+#define COVER_BANNER_KIND_XBOX     2
+#define COVER_BANNER_KIND_HOMEBREW 3 // the Homebrew page's, and the Store's
+#define COVER_BANNER_KIND_INDIE    4
+#define COVER_BANNER_KIND_APP      5
+#define COVER_BANNER_KIND_EMULATOR 6
+#define COVER_BANNER_KIND_PORT     7
+#define COVER_BANNER_KIND_COUNT    8
+int CoverBannerBuiltIn(int kind); // the banner a kind has until Settings says another
+// Which of the homebrew kinds each homebrew key is: the shelves' items. Replaces
+// the last list; any thread.
+void SetCoverBannerKinds(const unsigned long *keys, const int *kinds, int count);
+// Library games drawn by another key than their own - a name's LaunchBox
+// cover, or a shared title ID's entry: drawn[i]'s tile takes the banner
+// kept by own[i] (its title ID, or its own entry key) and the kind of
+// kindOf[i] (its title ID). Replaces the last list; any thread.
+void SetCoverBannerAliases(const unsigned long *drawn, const unsigned long *own, const unsigned long *kindOf,
+                           int count);
+int CoverBannerCount();
+const char *CoverBannerWord(int banner); // its word in settings.txt
+int CoverBannerByWord(const char *word); // -1 if no banner has it
+int CoverBannerMadeFor(int banner);      // the COVER_BANNER_KIND_* it was made for
+int CoverBannerKind(unsigned long key);  // which kind a game's tile is
+// A banner's upright pixels, COVER_BANNER_W x COVER_SIZE - the disc banner's
+// for one that isn't there. malloc'd; NULL if none would decode.
+unsigned long *CoverBannerPixels(int banner);
+
+// The bold banners (BoldBanner.h), after the pictures: their words, in the
+// language shown, and where they sit (BOLD_ALIGN_*). At start and whenever
+// either changes; the tiles need ReloadAllBoxArt after.
+#define COVER_BOLD_360      0
+#define COVER_BOLD_XBOX     1
+#define COVER_BOLD_KINECT   2
+#define COVER_BOLD_ARCADE   3
+#define COVER_BOLD_INDIE    4
+#define COVER_BOLD_HOMEBREW 5
+#define COVER_BOLD_APP      6
+#define COVER_BOLD_PORT     7
+#define COVER_BOLD_EMULATOR 8
+#define COVER_BOLD_COUNT    9
+void SetCoverBoldBanners(const char *const *words, int align);
+// A kind's default, from settings.txt at start and whenever it changes.
+void SetCoverBannerDefault(int kind, int banner);
+int CoverBannerDefault(int kind); // the banner it shows: never -1
+// A game's own, by its cover key; -1 back to its kind's. Saved straight away;
+// false if Banners.txt couldn't be written.
+bool SetGameCoverBanner(unsigned long key, int banner);
+int GameCoverBanner(unsigned long key); // -1 for none of its own
+// A tile as it would look - banner beside front (a cover front, or NULL for
+// a plain one) - for the pickers' preview. malloc'd COVER_SIZE square.
+unsigned long *CoverBannerPreview(int banner, const unsigned long *front);
+// The front a game's tile shows: its custom cover, else the one downloaded.
+// malloc'd, or NULL.
+unsigned long *ShownCoverFront(unsigned long key);
 
 // front as key's custom cover: written to CUSTOM_COVER_DIR as <key>.bin.
 // False if it couldn't be written.
