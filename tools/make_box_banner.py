@@ -38,7 +38,8 @@ DRAWN = (512, 94)    # as they're kept in Media/Banners
 EXPECTED = (94, 512) # as the console gets them
 
 # The kinds of game, as CoverArt.cpp's BANNER_* numbers them.
-KINDS = {'disc': 0, 'arcade': 1, 'xbox': 2, 'homebrew': 3, 'indie': 4}
+KINDS = {'disc': 0, 'arcade': 1, 'xbox': 2, 'homebrew': 3, 'indie': 4, 'app': 5, 'emulator': 6, 'port': 7}
+OWN_BANNER_KINDS = 5 # the kinds with a banner of their own; apps, emulators and ports start on homebrew's
 
 # (file in Media/Banners, its word in settings.txt, the kind it's made for,
 # required). The first five are each kind's own, in KINDS' order: banner k
@@ -62,13 +63,13 @@ BANNERS = [
     ('BoxArtBannerXboAltOnly.png', 'xbox-only', 'xbox', False),
     ('BoxArtBannerXboPlat.png', 'xbox-platinum', 'xbox', False),
     ('BoxArtBannerHomebrewAlt.png', 'homebrew-bold', 'homebrew', False),
-    ('BoxArtBannerAppAlt.png', 'app-bold', 'homebrew', False),
+    ('BoxArtBannerAppAlt.png', 'app-bold', 'app', False),
     ('BoxArtBannerXbligAlt.png', 'indie-bold', 'indie', False),
     ('BoxArtBannerClassics.png', '360-classics', 'disc', False),
     ('BoxArtBanner360Alt.png', '360-bold', 'disc', False),
     ('BoxArtBannerXboAltB.png', 'xbox-bold', 'xbox', False),
-    ('BoxArtBannerPortAlt.png', 'port-bold', 'homebrew', False),
-    ('BoxArtBannerEmulatorAlt.png', 'emulator-bold', 'homebrew', False),
+    ('BoxArtBannerPortAlt.png', 'port-bold', 'port', False),
+    ('BoxArtBannerEmulatorAlt.png', 'emulator-bold', 'emulator', False),
 ]
 
 
@@ -139,7 +140,7 @@ for name, word, kind, required in BANNERS:
     lines += array_lines(symbol, png)
     print('%s: %s' % (name, '%d bytes of PNG' % len(png) if png is not None else 'not there - left empty'))
 assert len(set(w for _, w, _, _ in BANNERS)) == len(BANNERS), 'two banners share a word'
-assert [k for _, _, k, _ in BANNERS[:len(KINDS)]] == sorted(KINDS, key=KINDS.get), 'the first are the kinds, in order'
+assert [k for _, _, k, _ in BANNERS[:OWN_BANNER_KINDS]] == sorted(KINDS, key=KINDS.get)[:OWN_BANNER_KINDS], 'the first are the kinds, in order'
 lines += ['struct BoxArtBannerPng',
           '{',
           '    const unsigned char *png;',

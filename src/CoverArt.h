@@ -160,15 +160,26 @@ unsigned long HomebrewXboxUnityId(const char *name);
 // - has a default, the kind's own unless Settings -> Library -> Box art banners
 // says another; a game can have its own (Y -> Change banner), kept in
 // CustomCovers\Banners.txt as "<key> <word>" lines. A banner is a number,
-// 0 .. CoverBannerCount() - 1; banner k for k < COVER_BANNER_KIND_COUNT is
-// kind k's own. -1 is "none chosen": the built-in default, or for a game, its
-// kind's. UI thread only, but the cover workers read the choices under a lock.
+// 0 .. CoverBannerCount() - 1; CoverBannerBuiltIn says each kind's to begin
+// with. -1 is "none chosen": the built-in default, or for a game, its kind's.
+// UI thread only, but the cover workers read the choices under a lock.
+//
+// Apps, homebrew, emulators and ports all have homebrew cover keys, made from
+// their names; which of the four one is comes from SetCoverBannerKinds, told
+// by the shelves it was found on. A key it wasn't told of is homebrew.
 #define COVER_BANNER_KIND_360      0
 #define COVER_BANNER_KIND_ARCADE   1
 #define COVER_BANNER_KIND_XBOX     2
-#define COVER_BANNER_KIND_HOMEBREW 3 // apps, homebrew and emulators
+#define COVER_BANNER_KIND_HOMEBREW 3 // the Homebrew page's, and the Store's
 #define COVER_BANNER_KIND_INDIE    4
-#define COVER_BANNER_KIND_COUNT    5
+#define COVER_BANNER_KIND_APP      5
+#define COVER_BANNER_KIND_EMULATOR 6
+#define COVER_BANNER_KIND_PORT     7
+#define COVER_BANNER_KIND_COUNT    8
+int CoverBannerBuiltIn(int kind); // the banner a kind has until Settings says another
+// Which of the homebrew kinds each homebrew key is: the shelves' items. Replaces
+// the last list; any thread.
+void SetCoverBannerKinds(const unsigned long *keys, const int *kinds, int count);
 int CoverBannerCount();
 const char *CoverBannerWord(int banner); // its word in settings.txt
 int CoverBannerByWord(const char *word); // -1 if no banner has it

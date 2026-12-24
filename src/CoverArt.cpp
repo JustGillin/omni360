@@ -1501,11 +1501,32 @@ static const unsigned long *Banner(int which)
     return banner;
 }
 
-// Which banner a game's tile gets.
+// The homebrew keys that are an app's, an emulator's or a port's.
+#define MAX_KEY_KINDS 1024
+static unsigned long g_kindKeys[MAX_KEY_KINDS];
+static unsigned char g_keyKinds[MAX_KEY_KINDS];
+static int g_keyKindCount = 0;
+static void MakeBannerLock();
+
+// Which kind a game's tile is.
 static int BannerFor(unsigned long titleId)
 {
     if (IsHomebrewCoverKey(titleId))
-        return BANNER_HOMEBREW;
+    {
+        int kind = BANNER_HOMEBREW;
+        MakeBannerLock();
+        EnterCriticalSection(&g_bannerLock);
+        for (int i = 0; i < g_keyKindCount; ++i)
+        {
+            if (g_kindKeys[i] == titleId)
+            {
+                kind = g_keyKinds[i];
+                break;
+            }
+        }
+        LeaveCriticalSection(&g_bannerLock);
+        return kind;
+    }
     if ((titleId & 0xFF000000UL) == INDIE_KEY_TAG)
         return BANNER_INDIE;
     if (IsArcadeTitle(titleId))
@@ -1521,7 +1542,7 @@ static int BannerFor(unsigned long titleId)
 // StartCoverArt.
 #define MAX_GAME_BANNERS 1024
 #define GAME_BANNERS_FILE CUSTOM_COVER_DIR "\\Banners.txt"
-static int g_kindBanner[COVER_BANNER_KIND_COUNT] = { -1, -1, -1, -1, -1 };
+static int g_kindBanner[COVER_BANNER_KIND_COUNT] = { -1, -1, -1, -1, -1, -1, -1, -1 };
 struct GameBanner
 {
     unsigned long key;
@@ -1539,6 +1560,35 @@ static void MakeBannerLock()
         InitializeCriticalSection(&g_bannerLock);
         g_bannerLockMade = true;
     }
+}
+
+int CoverBannerBuiltIn(int kind)
+{
+    // Apps, emulators and ports had homebrew's before they were kinds.
+    if (kind == COVER_BANNER_KIND_APP || kind == COVER_BANNER_KIND_EMULATOR || kind == COVER_BANNER_KIND_PORT)
+        return BANNER_HOMEBREW;
+    return kind >= 0 && kind < COVER_BANNER_KIND_COUNT ? kind : BANNER_DISC;
+}
+
+void SetCoverBannerKinds(const unsigned long *keys, const int *kinds, int count)
+{
+    MakeBannerLock();
+    EnterCriticalSection(&g_bannerLock);
+    g_keyKindCount = 0;
+    for (int i = 0; i < count && g_keyKindCount < MAX_KEY_KINDS; ++i)
+    {
+        if (!IsHomebrewCoverKey(keys[i]) || kinds[i] == BANNER_HOMEBREW)
+            continue;
+        bool seen = false; // the same name on two shelves: the first's
+        for (int j = 0; j < g_keyKindCount && !seen; ++j)
+            seen = g_kindKeys[j] == keys[i];
+        if (seen)
+            continue;
+        g_kindKeys[g_keyKindCount] = keys[i];
+        g_keyKinds[g_keyKindCount] = (unsigned char)kinds[i];
+        ++g_keyKindCount;
+    }
+    LeaveCriticalSection(&g_bannerLock);
 }
 
 int CoverBannerCount()
@@ -1630,7 +1680,7 @@ int CoverBannerDefault(int kind)
     EnterCriticalSection(&g_bannerLock);
     const int banner = g_kindBanner[kind];
     LeaveCriticalSection(&g_bannerLock);
-    return banner >= 0 ? banner : kind;
+    return banner >= 0 ? banner : CoverBannerBuiltIn(kind);
 }
 
 int GameCoverBanner(unsigned long key)
@@ -1740,7 +1790,10 @@ int CoverCaseKind(unsigned long titleId)
     {
     case BANNER_ARCADE:   return COVER_CASE_ARCADE;
     case BANNER_XBOX:     return COVER_CASE_XBOX;
-    case BANNER_HOMEBREW: return COVER_CASE_HOMEBREW;
+    case BANNER_HOMEBREW:
+    case COVER_BANNER_KIND_APP:
+    case COVER_BANNER_KIND_EMULATOR:
+    case COVER_BANNER_KIND_PORT: return COVER_CASE_HOMEBREW;
     case BANNER_INDIE:    return COVER_CASE_INDIE;
     default:              return COVER_CASE_360;
     }

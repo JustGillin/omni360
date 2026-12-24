@@ -27954,13 +27954,13 @@ static const BoxArtBannerPng kBoxArtBanners[BOX_ART_BANNER_COUNT] = {
     { kBoxArtBannerXboAltOnlyPng, kBoxArtBannerXboAltOnlyPngSize, "xbox-only", 2 }, // BoxArtBannerXboAltOnly.png
     { kBoxArtBannerXboPlatPng, kBoxArtBannerXboPlatPngSize, "xbox-platinum", 2 }, // BoxArtBannerXboPlat.png
     { kBoxArtBannerHomebrewAltPng, kBoxArtBannerHomebrewAltPngSize, "homebrew-bold", 3 }, // BoxArtBannerHomebrewAlt.png
-    { kBoxArtBannerAppAltPng, kBoxArtBannerAppAltPngSize, "app-bold", 3 }, // BoxArtBannerAppAlt.png
+    { kBoxArtBannerAppAltPng, kBoxArtBannerAppAltPngSize, "app-bold", 5 }, // BoxArtBannerAppAlt.png
     { kBoxArtBannerXbligAltPng, kBoxArtBannerXbligAltPngSize, "indie-bold", 4 }, // BoxArtBannerXbligAlt.png
     { kBoxArtBannerClassicsPng, kBoxArtBannerClassicsPngSize, "360-classics", 0 }, // BoxArtBannerClassics.png
     { kBoxArtBanner360AltPng, kBoxArtBanner360AltPngSize, "360-bold", 0 }, // BoxArtBanner360Alt.png
     { kBoxArtBannerXboAltBPng, kBoxArtBannerXboAltBPngSize, "xbox-bold", 2 }, // BoxArtBannerXboAltB.png
-    { kBoxArtBannerPortAltPng, kBoxArtBannerPortAltPngSize, "port-bold", 3 }, // BoxArtBannerPortAlt.png
-    { kBoxArtBannerEmulatorAltPng, kBoxArtBannerEmulatorAltPngSize, "emulator-bold", 3 }, // BoxArtBannerEmulatorAlt.png
+    { kBoxArtBannerPortAltPng, kBoxArtBannerPortAltPngSize, "port-bold", 7 }, // BoxArtBannerPortAlt.png
+    { kBoxArtBannerEmulatorAltPng, kBoxArtBannerEmulatorAltPngSize, "emulator-bold", 6 }, // BoxArtBannerEmulatorAlt.png
 };
 
 #endif

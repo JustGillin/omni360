@@ -7612,12 +7612,14 @@ static void ScanLibrary(Library &lib, const char *gamesPath)
 // ---------------------------------------------------------------------------
 
 // A kind's default in settings.txt, by its word ("banner-arcade: arcade-bold").
-static const char *const kBannerKindKeys[COVER_BANNER_KIND_COUNT] = { "banner-360: ", "banner-arcade: ",
-                                                                      "banner-xbox: ", "banner-homebrew: ",
-                                                                      "banner-indie: " };
-static const StringId kBannerKindNames[COVER_BANNER_KIND_COUNT] = { STR_BANNERS_KIND_360, STR_BANNERS_KIND_ARCADE,
-                                                                    STR_BANNERS_KIND_XBOX, STR_BANNERS_KIND_HOMEBREW,
-                                                                    STR_BANNERS_KIND_INDIE };
+static const char *const kBannerKindKeys[COVER_BANNER_KIND_COUNT] = {
+    "banner-360: ",   "banner-arcade: ", "banner-xbox: ",     "banner-homebrew: ",
+    "banner-indie: ", "banner-app: ",    "banner-emulator: ", "banner-port: "
+};
+static const StringId kBannerKindNames[COVER_BANNER_KIND_COUNT] = {
+    STR_BANNERS_KIND_360,   STR_BANNERS_KIND_ARCADE, STR_BANNERS_KIND_XBOX,     STR_BANNERS_KIND_HOMEBREW,
+    STR_BANNERS_KIND_INDIE, STR_BANNERS_KIND_APP,    STR_BANNERS_KIND_EMULATOR, STR_BANNERS_KIND_PORT
+};
 // In make_box_banner.py's order.
 static const StringId kBannerNames[] = {
     STR_BANNER_NAME_360,         STR_BANNER_NAME_ARCADE,        STR_BANNER_NAME_XBOX,
@@ -18994,9 +18996,10 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
 
         // Each kind's banner down the left of its box art: A picks it.
         AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_BANNERS_HEADING));
-        static const int kKindOrder[COVER_BANNER_KIND_COUNT] = { COVER_BANNER_KIND_360, COVER_BANNER_KIND_ARCADE,
-                                                                 COVER_BANNER_KIND_INDIE, COVER_BANNER_KIND_XBOX,
-                                                                 COVER_BANNER_KIND_HOMEBREW };
+        static const int kKindOrder[COVER_BANNER_KIND_COUNT] = {
+            COVER_BANNER_KIND_360, COVER_BANNER_KIND_ARCADE,   COVER_BANNER_KIND_INDIE,    COVER_BANNER_KIND_XBOX,
+            COVER_BANNER_KIND_APP, COVER_BANNER_KIND_HOMEBREW, COVER_BANNER_KIND_EMULATOR, COVER_BANNER_KIND_PORT
+        };
         for (int i = 0; i < COVER_BANNER_KIND_COUNT; ++i)
         {
             const int kind = kKindOrder[i];
@@ -19515,9 +19518,15 @@ static void ChooseKindBanner(int kind, const Library &lib)
     for (int i = 0; i < lib.count && front == NULL; ++i)
         if (lib.games[i].titleId != 0 && CoverBannerKind(lib.games[i].titleId) == kind)
             front = ShownCoverFront(lib.games[i].titleId);
+    // Or of the apps, homebrew, emulators and ports.
+    for (int s = 0; s < SHELF_COUNT && front == NULL && g_shelvesRead; ++s)
+        for (int i = 0; i < g_shelves[s].count && front == NULL; ++i)
+            if (CoverBannerKind(g_shelves[s].coverKeys[i]) == kind)
+                front = ShownCoverFront(g_shelves[s].coverKeys[i]);
+    const int builtIn = CoverBannerBuiltIn(kind);
     char current[64];
     GetSettingsShort(kBannerKindKeys[kind], current, sizeof(current));
-    const int now = current[0] != '\0' && CoverBannerByWord(current) >= 0 ? CoverBannerByWord(current) : kind;
+    const int now = current[0] != '\0' && CoverBannerByWord(current) >= 0 ? CoverBannerByWord(current) : builtIn;
     HoldDialogBackdrop();
     const int picked = PickBanner(Tr(kBannerKindNames[kind]), kind, now, false, front);
     ReleaseDialogBackdrop();
@@ -19525,7 +19534,7 @@ static void ChooseKindBanner(int kind, const Library &lib)
     if (picked < 0 || picked == now)
         return;
     // Its own needs no line: settings.txt says only what's been changed.
-    SetSettingsValue(kBannerKindKeys[kind], picked == kind ? "" : CoverBannerWord(picked));
+    SetSettingsValue(kBannerKindKeys[kind], picked == builtIn ? "" : CoverBannerWord(picked));
     SetCoverBannerDefault(kind, picked);
     ReloadAllBoxArt();
 }
@@ -24676,6 +24685,22 @@ static void NameHomebrewCovers()
     for (int i = 0; i < g_featuredHomebrewCount; ++i)
         names[named++] = g_featuredHomebrew[i].folder;
     SetHomebrewCoverNames(names, named);
+
+    // And which kind each shelf's are, for their banners.
+    static const int kShelfBannerKinds[SHELF_COUNT] = { COVER_BANNER_KIND_APP, COVER_BANNER_KIND_HOMEBREW,
+                                                        COVER_BANNER_KIND_EMULATOR, COVER_BANNER_KIND_PORT };
+    static unsigned long keys[SHELF_COUNT * MAX_SHELF_ITEMS];
+    static int kinds[SHELF_COUNT * MAX_SHELF_ITEMS];
+    int kept = 0;
+    for (int s = 0; s < SHELF_COUNT && g_shelvesRead; ++s)
+    {
+        for (int i = 0; i < g_shelves[s].count; ++i)
+        {
+            keys[kept] = g_shelves[s].coverKeys[i];
+            kinds[kept++] = kShelfBannerKinds[s];
+        }
+    }
+    SetCoverBannerKinds(keys, kinds, kept);
 }
 
 static void RefreshHomebrewPage();
