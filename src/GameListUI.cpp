@@ -6016,9 +6016,9 @@ static D3DTexture *StoreCoverFor(unsigned long titleId)
     return NULL;
 }
 
-// A cover let go of and asked for again, now: only inside a frame (the GPU
-// may still be drawing its texture, and the device mustn't be touched after
-// EndFrame's Suspend - see BeginFrameAt).
+// A cover let go of and asked for again, now: only at a frame's end, before
+// its Suspend (the GPU may still be drawing its texture, the device mustn't be
+// touched after Suspend, and a page may hold the texture from before Begin).
 static void ReloadBoxArtNow(unsigned long titleId)
 {
     for (int i = 0; i < g_boxArtCount; ++i)
@@ -6053,7 +6053,7 @@ static void ReloadBoxArtNow(unsigned long titleId)
     WantCover(titleId);
 }
 
-// The covers to reload at the next frame's start. ReloadBoxArt is called
+// The covers to reload at the end of the next frame. ReloadBoxArt is called
 // between frames - after a picker, with the device suspended - where a
 // BlockUntilIdle hung the GPU (b14:27: one per cover, from Settings' banners).
 #define MAX_PENDING_RELOADS 256
@@ -6079,7 +6079,7 @@ void ReloadAllBoxArt()
     g_pendingReloadAll = true;
 }
 
-// From BeginFrameAt, after Resume: one wait for the GPU, then every cover asked for.
+// From EndFrame, after Present: one wait for the GPU, then every cover asked for.
 static void ForgetIndieTile();
 
 static void RunPendingReloads()
@@ -6579,7 +6579,6 @@ static void BeginFrameAt(int caller, bool page)
 {
     StartFrameMotion(caller, page);
     g_pd3dDevice->Resume();
-    RunPendingReloads(); // covers asked for again between frames
     ClearClip();
     g_pd3dDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
     g_pd3dDevice->Clear(0, NULL, D3DCLEAR_TARGET, COL_BG_BOTTOM, 1.0f, 0);
@@ -8213,6 +8212,11 @@ static void EndFrame()
     }
 
     g_pd3dDevice->Present(NULL, NULL, NULL, NULL);
+    // Covers asked for again since the last frame: here, with the device still
+    // awake and before any page has taken the next frame's textures. (At the
+    // frame's start, Home's view had already taken them - b15:13 crashed
+    // drawing a released one after Y > Change banner.)
+    RunPendingReloads();
     g_pd3dDevice->Suspend();
 }
 
