@@ -6016,12 +6016,11 @@ static D3DTexture *StoreCoverFor(unsigned long titleId)
     return NULL;
 }
 
-void ReloadBoxArt(unsigned long titleId)
+// A cover let go of and asked for again, now: only inside a frame (the GPU
+// may still be drawing its texture, and the device mustn't be touched after
+// EndFrame's Suspend - see BeginFrameAt).
+static void ReloadBoxArtNow(unsigned long titleId)
 {
-    if (titleId == 0)
-        return;
-    // The old texture may still be in the GPU's last frame.
-    g_pd3dDevice->BlockUntilIdle();
     for (int i = 0; i < g_boxArtCount; ++i)
     {
         if (g_boxArt[i].titleId != titleId)
@@ -6054,17 +6053,51 @@ void ReloadBoxArt(unsigned long titleId)
     WantCover(titleId);
 }
 
+// The covers to reload at the next frame's start. ReloadBoxArt is called
+// between frames - after a picker, with the device suspended - where a
+// BlockUntilIdle hung the GPU (b14:27: one per cover, from Settings' banners).
+#define MAX_PENDING_RELOADS 256
+static unsigned long g_pendingReloads[MAX_PENDING_RELOADS];
+static int g_pendingReloadCount = 0;
+static bool g_pendingReloadAll = false;
+
+void ReloadBoxArt(unsigned long titleId)
+{
+    if (titleId == 0 || g_pendingReloadAll)
+        return;
+    for (int i = 0; i < g_pendingReloadCount; ++i)
+        if (g_pendingReloads[i] == titleId)
+            return;
+    if (g_pendingReloadCount < MAX_PENDING_RELOADS)
+        g_pendingReloads[g_pendingReloadCount++] = titleId;
+    else
+        g_pendingReloadAll = true;
+}
+
 void ReloadAllBoxArt()
 {
-    // ReloadBoxArt takes each out of the lists, so their keys first.
-    static unsigned long keys[256];
-    int count = 0;
-    for (int i = 0; i < g_boxArtCount && count < 256; ++i)
-        keys[count++] = g_boxArt[i].titleId;
-    for (int i = 0; i < g_storeCoverCount && count < 256; ++i)
-        keys[count++] = g_storeCovers[i].titleId;
-    for (int i = 0; i < count; ++i)
-        ReloadBoxArt(keys[i]);
+    g_pendingReloadAll = true;
+}
+
+// From BeginFrameAt, after Resume: one wait for the GPU, then every cover asked for.
+static void RunPendingReloads()
+{
+    if (g_pendingReloadCount == 0 && !g_pendingReloadAll)
+        return;
+    g_pd3dDevice->BlockUntilIdle(); // the old textures may still be in the last frame
+    if (g_pendingReloadAll)
+    {
+        // ReloadBoxArtNow takes each out of the lists, so their keys first.
+        g_pendingReloadCount = 0;
+        for (int i = 0; i < g_boxArtCount && g_pendingReloadCount < MAX_PENDING_RELOADS; ++i)
+            g_pendingReloads[g_pendingReloadCount++] = g_boxArt[i].titleId;
+        for (int i = 0; i < g_storeCoverCount && g_pendingReloadCount < MAX_PENDING_RELOADS; ++i)
+            g_pendingReloads[g_pendingReloadCount++] = g_storeCovers[i].titleId;
+    }
+    for (int i = 0; i < g_pendingReloadCount; ++i)
+        ReloadBoxArtNow(g_pendingReloads[i]);
+    g_pendingReloadCount = 0;
+    g_pendingReloadAll = false;
 }
 
 static void ReleaseStoreCovers()
@@ -6542,6 +6575,7 @@ static void BeginFrameAt(int caller, bool page)
 {
     StartFrameMotion(caller, page);
     g_pd3dDevice->Resume();
+    RunPendingReloads(); // covers asked for again between frames
     ClearClip();
     g_pd3dDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
     g_pd3dDevice->Clear(0, NULL, D3DCLEAR_TARGET, COL_BG_BOTTOM, 1.0f, 0);
