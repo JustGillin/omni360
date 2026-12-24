@@ -17376,6 +17376,74 @@ static void SaveGamerPictureCache(DWORD user, const unsigned long *pixels)
     }
 }
 
+// A signed-in profile's offline XUID - what its own picture is kept by -
+// by its gamertag, as the profile list knows it: one signed in to Xbox Live
+// reports its online XUID instead.
+static bool SignedInProfileXuid(DWORD user, unsigned long long *xuid)
+{
+    char name[XUSER_NAME_SIZE];
+    if (XUserGetName(user, name, sizeof(name)) != ERROR_SUCCESS)
+        return false;
+    static ProfileEntry profiles[WHO_PICTURES_MAX];
+    const int count = ListProfiles(profiles, WHO_PICTURES_MAX);
+    for (int i = 0; i < count; ++i)
+    {
+        if (strcmp(profiles[i].gamertag, name) == 0)
+        {
+            *xuid = profiles[i].xuid;
+            return true;
+        }
+    }
+    return false;
+}
+
+// Set when a profile's own picture changes, so Home's shows it again.
+static bool g_profilePictureChanged = false;
+// Whether Home's profile widget shows the profile's own picture (its X hint).
+static bool g_profileHasOwnPicture = false;
+
+// Choose a picture (Y on a profile): a stock one, or one from a drive,
+// cropped square. Only Omni360 shows it - Who's playing today? and Home's
+// profile widget - and the console's gamer picture is left as it was. True
+// when it changed. From aRczi137's pull request #142.
+static bool ChangeProfilePicture(unsigned long long xuid)
+{
+    int builtIn = -1;
+    const int pick = ShowPictureGalleryUI(&builtIn);
+    ResyncUiInput();
+    bool saved = false;
+    if (pick == UI_PICTURE_PICK_BUILTIN)
+    {
+        unsigned long size = 0;
+        const unsigned char *png = UiBuiltInPicture(builtIn, &size);
+        saved = png != NULL && SaveAvatarPng(xuid, png, size);
+        if (!saved)
+            ShowShellToast(Tr(STR_PICTURE_COULDNT_USE), Tr(STR_PICTURE_COULDNT_USE_HELP), UI_TOAST_ERROR);
+    }
+    else if (pick == UI_PICTURE_PICK_OWN)
+    {
+        char path[MAX_TEXT_LENGTH];
+        const bool picked = PickCoverPicture(path, sizeof(path));
+        ResyncUiInput();
+        if (picked)
+        {
+            saved = SaveAvatarPicture(xuid, path);
+            if (!saved)
+                ShowShellToast(Tr(STR_PICTURE_COULDNT_USE), Tr(STR_PICTURE_COULDNT_USE_HELP), UI_TOAST_ERROR);
+        }
+    }
+    if (saved)
+        g_profilePictureChanged = true;
+    return saved;
+}
+
+// Back to the console's gamer picture.
+static void UseGamerPicture(unsigned long long xuid)
+{
+    if (RemoveAvatarPicture(xuid))
+        g_profilePictureChanged = true;
+}
+
 // Who's playing today? (Sign in at start: Ask who's playing): the profiles as
 // a row of circles with their pictures, then Add new and Skip sign in, as an
 // Xbox Series asks. A profile is signed in with nothing more to press. Add
@@ -17383,6 +17451,8 @@ static void SaveGamerPictureCache(DWORD user, const unsigned long *pixels)
 // signs in there is the answer, and if nobody does, the row is back, read
 // again. B or Skip sign in carries on signed out. True when someone is
 // signed in at the end.
+static bool g_whoHasOwnPicture[WHO_PICTURES_MAX]; // by place in the row
+
 static void LoadWhoProfiles(ProfileEntry *profiles, int &count, const char **gamertags)
 {
     UiSetWhoPicture(-1, NULL, 0, 0);
@@ -17390,6 +17460,16 @@ static void LoadWhoProfiles(ProfileEntry *profiles, int &count, const char **gam
     for (int i = 0; i < count; ++i)
     {
         gamertags[i] = profiles[i].gamertag;
+        // The profile's own picture (Y), sharper than any gamer picture.
+        unsigned long *own = NULL;
+        int ownW = 0, ownH = 0;
+        g_whoHasOwnPicture[i] = LoadCustomAvatar(profiles[i].xuid, &own, &ownW, &ownH);
+        if (g_whoHasOwnPicture[i])
+        {
+            UiSetWhoPicture(i, own, (unsigned long)ownW, (unsigned long)ownH);
+            free(own);
+            continue;
+        }
         // As Home last showed it, else the one in the profile file's header,
         // which can be older.
         static unsigned long kept[GAMER_PICTURE_SIZE * GAMER_PICTURE_SIZE];
@@ -17421,7 +17501,6 @@ static bool AskWhosPlaying()
     HANDLE listener = XNotifyCreateListener(XNOTIFY_SYSTEM);
     bool systemUi = false, waitingOnConsole = false;
     int focus = 0;
-    const UiHint hints[2] = { { UI_BUTTON_A, TrW(STR_SELECT), NULL }, { UI_BUTTON_B, TrW(STR_WHO_SKIP), NULL } };
     RequestHomeWallpaper(); // behind the circles, if there's one saved
     ResyncUiInput();
     for (;;)
@@ -17467,6 +17546,21 @@ static bool AskWhosPlaying()
                 picked = focus;
             else if (input.pressed & XINPUT_GAMEPAD_B)
                 picked = count + 1;
+            else if ((input.pressed & XINPUT_GAMEPAD_Y) && focus < count)
+            {
+                // The gallery is a screen of its own; the row comes back
+                // with the new picture.
+                PlayUiSound(UI_SOUND_SELECT);
+                if (ChangeProfilePicture(profiles[focus].xuid))
+                    LoadWhoProfiles(profiles, count, gamertags);
+                ResyncUiInput();
+            }
+            else if ((input.pressed & XINPUT_GAMEPAD_X) && focus < count && g_whoHasOwnPicture[focus])
+            {
+                PlayUiSound(UI_SOUND_SELECT);
+                UseGamerPicture(profiles[focus].xuid);
+                LoadWhoProfiles(profiles, count, gamertags);
+            }
             else if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && focus > 0)
             {
                 --focus;
@@ -17506,12 +17600,22 @@ static bool AskWhosPlaying()
             }
         }
 
+        UiHint hints[4];
+        int hintCount = 0;
+        hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_SELECT), NULL);
+        if (focus < count)
+        {
+            hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_PICTURE_CHANGE), NULL);
+            if (g_whoHasOwnPicture[focus])
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_PICTURE_GAMER), NULL);
+        }
+        hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_WHO_SKIP), NULL);
         WhosPlayingView view;
         view.gamertags = gamertags;
         view.count = count;
         view.focus = focus;
         view.waiting = waitingOnConsole;
-        RenderWhosPlayingFrame(view, hints, 2);
+        RenderWhosPlayingFrame(view, hints, hintCount);
         PaceFrame();
     }
     if (listener != NULL)
@@ -25574,18 +25678,24 @@ static void UpdateGamerPicture(bool signedIn, DWORD user)
     XUID xuid = INVALID_XUID;
     if (signedIn && XUserGetXUID(user, &xuid) != ERROR_SUCCESS)
         xuid = INVALID_XUID;
-    if (xuid == shown)
+    if (xuid == shown && !g_profilePictureChanged)
         return;
+    const bool samePerson = xuid == shown;
     shown = xuid;
+    g_profilePictureChanged = false;
     // Another profile, even at the same index: its avatar afresh.
-    UiSetAvatarUser(-1);
-    if (xuid != INVALID_XUID)
-        UiSetAvatarUser((int)user);
+    if (!samePerson)
+    {
+        UiSetAvatarUser(-1);
+        if (xuid != INVALID_XUID)
+            UiSetAvatarUser((int)user);
+    }
 
     if (xuid == INVALID_XUID)
     {
         g_gamerscore[0] = '\0';
         g_profileAchievements = g_profileTitles = -1;
+        g_profileHasOwnPicture = false;
         SetGamerPicture(NULL, 0, 0);
         return;
     }
@@ -25593,7 +25703,20 @@ static void UpdateGamerPicture(bool signedIn, DWORD user)
     static unsigned long pixels[GAMER_PICTURE_SIZE * GAMER_PICTURE_SIZE];
     const DWORD result = XUserReadGamerPicture(user, FALSE, (PBYTE)pixels, GAMER_PICTURE_SIZE * sizeof(unsigned long),
                                                GAMER_PICTURE_SIZE, NULL);
-    if (result == ERROR_SUCCESS)
+    // The profile's own picture (Y on the widget), where it has one; the
+    // gamer picture is still kept for Who's playing's cache.
+    unsigned long long offline = 0;
+    unsigned long *own = NULL;
+    int ownW = 0, ownH = 0;
+    g_profileHasOwnPicture = SignedInProfileXuid(user, &offline) && LoadCustomAvatar(offline, &own, &ownW, &ownH);
+    if (g_profileHasOwnPicture)
+    {
+        SetGamerPicture(own, (unsigned long)ownW, (unsigned long)ownH);
+        free(own);
+        if (result == ERROR_SUCCESS)
+            SaveGamerPictureCache(user, pixels);
+    }
+    else if (result == ERROR_SUCCESS)
     {
         SetGamerPicture(pixels, GAMER_PICTURE_SIZE, GAMER_PICTURE_SIZE);
         SaveGamerPictureCache(user, pixels);
@@ -37722,6 +37845,21 @@ int main()
                         dprintf("[profile] sign-in UI: %08lX\n", (unsigned long)r);
                     acted = true;
                 }
+                else if ((pressed & (XINPUT_GAMEPAD_Y | XINPUT_GAMEPAD_X)) && g_profileUser >= 0)
+                {
+                    // The signed-in profile's own picture (ChangeProfilePicture).
+                    unsigned long long offline = 0;
+                    if (SignedInProfileXuid((DWORD)g_profileUser, &offline))
+                    {
+                        PlayUiSound(UI_SOUND_SELECT);
+                        if (pressed & XINPUT_GAMEPAD_Y)
+                            ChangeProfilePicture(offline);
+                        else if (HasCustomAvatar(offline))
+                            UseGamerPicture(offline);
+                        UpdateGamerPicture(true, (DWORD)g_profileUser);
+                    }
+                    acted = true;
+                }
             }
             else if (shell.homeFocus == HOME_FOCUS_NAV)
             {
@@ -39197,6 +39335,12 @@ int main()
             {
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_A,
                                     TrW(view.gamertag != NULL ? STR_SWITCH_PROFILE : STR_SIGN_IN));
+                if (view.gamertag != NULL)
+                {
+                    hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_PICTURE_CHANGE));
+                    if (g_profileHasOwnPicture)
+                        hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_PICTURE_GAMER));
+                }
                 hintCount = AddHomeBHint(hints, hintCount);
             }
             else if (shell.homeFocus == HOME_FOCUS_TILE)
