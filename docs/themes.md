@@ -62,7 +62,7 @@ theme **starts with**; the others are alternates people can switch to:
 | `Fonts\` | TrueType `.ttf`, for the font and, if you like, a second one for headings. A bold is found by name beside the regular: `Name-Regular.ttf` + `Name-Bold.ttf` or `Name-SemiBold.ttf`. Without one, the regular is used for bold too. To share the theme, the font must be free to share - Google Fonts' (SIL Open Font License or Apache) are; Windows' own, like Segoe UI, aren't. In Russian, a font without Cyrillic letters is drawn in Open Sans instead. | Edit Home > Style > Font, Headings font |
 | `Sounds\<set>\` | one folder per sound set, WAV files named below | Edit Home > Style > Sounds |
 | `Buttons\` | a 256x256 PNG laid out like the built-in button atlas (`tools/make_skin_sample.py` makes a template) | Edit Home > Style > Controller buttons |
-| `Images\` | PNG or JPEG for the Image widget, up to 512 px a side | Edit Home > Image widget |
+| `Images\` | PNG or JPEG for the Image widget and the tiles' pictures, up to 512 px a side | Edit Home > Image widget, a tile's **Picture** and **Background picture** |
 | `Videos\` | startup videos: WMV9 with a sound track, made by `tools/make_startup_video.ps1` (the [Setup Guide](Setup%20Guide.md) says how). They count toward the Theme Store's 20 MB: 12 seconds at the script's 4 Mb/s came to 6 MB. Picking one doesn't come with the theme: people choose it under Video | Settings > Personalize > Startup animation > Video |
 
 Alternates show as "Name (Theme)" in those lists. Nothing is copied out of
@@ -296,7 +296,10 @@ folder (`/Game/Images` over FTP) and uses it, so the stick can come out
 afterwards. A picture over 2560 pixels a side is shrunk to fit 1024 and saved
 as a PNG. If a picture with that name is already there, the copy is named
 `Name (2).png` and so on. **Left** and **right** step through the pictures
-already in Images, and a theme's.
+already in Images, and a theme's. **Save as a theme** copies the tiles'
+pictures into the theme's `Images\`, and `theme.txt` names them there
+plainly (`picture=Cog.png`); before 0.44 they were left out, so a theme
+saved then shows its tiles without them.
 
 **Action** can also open one of the Guide's own screens for the signed-in
 profile: **Friends** (`action=friends`), **Messages** (`messages`),
