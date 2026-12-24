@@ -1768,7 +1768,7 @@ bool SetGameCoverBanner(unsigned long key, int banner)
         if (g_gameBanners[i].key == key)
             at = i;
     bool fits = true;
-    if (banner < 0 || banner >= BOX_ART_BANNER_COUNT)
+    if (banner < 0 || banner >= ALL_BANNERS)
     {
         if (at >= 0)
             g_gameBanners[at] = g_gameBanners[--g_gameBannerCount];
@@ -1793,7 +1793,7 @@ bool SetGameCoverBanner(unsigned long key, int banner)
     {
         fputs("# Each game's own box art banner, by its cover key: Y > Change banner in Omni360.\n", f);
         for (int i = 0; i < g_gameBannerCount; ++i)
-            fprintf(f, "%08lX %s\n", g_gameBanners[i].key, kBoxArtBanners[g_gameBanners[i].banner].word);
+            fprintf(f, "%08lX %s\n", g_gameBanners[i].key, CoverBannerWord(g_gameBanners[i].banner));
         written = fclose(f) == 0;
     }
     if (written)
