@@ -68,6 +68,8 @@ Folders are scanned for Games on Demand, arcade games and installed packages (th
 
 **AutoScan**, beside **Scan now**, reads your folders again each time Omni360 starts. Turn it off and Omni360 starts with the list from last time, which is quicker for big libraries; **Scan now** finds anything new. While a scan runs, the line under the clock shows how far it's got, and a message says what it found when it's done.
 
+The library lists up to 2048 games. Past that, the folders are read in the order above until it's full, and the rest of their games aren't listed.
+
 A drive the dashboard formatted as Xbox storage keeps its files in a container Omni360 can't reach. A USB drive formatted FAT32 is `Usb0:` or `Usb1:`, as in Aurora.
 
 If a third USB drive doesn't show up, unplug one of the others: the console seems to handle only two USB storage drives at a time.
@@ -271,6 +273,7 @@ With **All, shuffled**, each track fades in and out, so one song never cuts into
 `game:\DebugInfo.txt` is the log, and it keeps recording even once the drawn UI takes over the screen. Check it first.
 
 - **Empty game list** — the games folder is pointing somewhere without games. The empty list shows which folder it searched; change it under **Settings → Library → Where new things go**, or add the folder your games are in under **Where Omni360 looks** (step 3).
+- **Some games are missing from a very big library** — the library lists up to 2048 games, and once it's full, the folders further down **Where Omni360 looks** aren't all read. `DebugInfo.txt` says `[library] full` when that happens. Versions before 0.44 stopped at 1024.
 - **"Keys not accepted"** — Internet Archive refused your keys. This usually means keys put in `ArchiveOrgKeys.txt` by hand are wrong or in the wrong order (access key line 1, secret key line 2), or were reset at archive.org. Sign in again in **Settings → Internet Archive**.
 - **"Not enough space"** — the drive needs room for the download and the installed game at once, as in Prerequisites. Free some space, or point the games folder at a bigger drive.
 - **A download slows down, or seems to pause** — Internet Archive's servers stall every minute or so; Omni360 drops a stalled connection after 10 seconds and carries on where it stopped, and moves to another server if one keeps failing. The speed on screen is the average, pauses included.
