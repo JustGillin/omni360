@@ -56,20 +56,11 @@ BANNERS = [
     ('BoxArtBannerLiveOnly.png', '360-only', 'disc', False),
     ('BoxArtBannerPlat.png', '360-platinum', 'disc', False),
     ('BoxArtBannerPlatAlt.png', '360-platinum-2', 'disc', False),
-    ('BoxArtBannerKinectAlt.png', 'kinect-bold', 'disc', False),
     ('BoxArtBannerXblaAlt.png', 'arcade-white', 'arcade', False),
-    ('BoxArtBannerXblaAltB.png', 'arcade-bold', 'arcade', False),
     ('BoxArtBannerXboAlt.png', 'xbox-2', 'xbox', False),
     ('BoxArtBannerXboAltOnly.png', 'xbox-only', 'xbox', False),
     ('BoxArtBannerXboPlat.png', 'xbox-platinum', 'xbox', False),
-    ('BoxArtBannerHomebrewAlt.png', 'homebrew-bold', 'homebrew', False),
-    ('BoxArtBannerAppAlt.png', 'app-bold', 'app', False),
-    ('BoxArtBannerXbligAlt.png', 'indie-bold', 'indie', False),
     ('BoxArtBannerClassics.png', '360-classics', 'disc', False),
-    ('BoxArtBanner360Alt.png', '360-bold', 'disc', False),
-    ('BoxArtBannerXboAltB.png', 'xbox-bold', 'xbox', False),
-    ('BoxArtBannerPortAlt.png', 'port-bold', 'port', False),
-    ('BoxArtBannerEmulatorAlt.png', 'emulator-bold', 'emulator', False),
 ]
 
 
@@ -140,6 +131,12 @@ for name, word, kind, required in BANNERS:
     lines += array_lines(symbol, png)
     print('%s: %s' % (name, '%d bytes of PNG' % len(png) if png is not None else 'not there - left empty'))
 assert len(set(w for _, w, _, _ in BANNERS)) == len(BANNERS), 'two banners share a word'
+# The bold banners - a word in white on a colour - aren't pictures: the
+# console draws them in its language (src/BoldBanner.cpp, kBoldBanners in
+# src/CoverArt.cpp). Their words are taken.
+BOLD_WORDS = {'360-bold', 'xbox-bold', 'kinect-bold', 'arcade-bold', 'indie-bold', 'homebrew-bold', 'app-bold',
+              'port-bold', 'emulator-bold'}
+assert not BOLD_WORDS & set(w for _, w, _, _ in BANNERS), 'a bold banner\'s word is taken'
 assert [k for _, _, k, _ in BANNERS[:OWN_BANNER_KINDS]] == sorted(KINDS, key=KINDS.get)[:OWN_BANNER_KINDS], 'the first are the kinds, in order'
 lines += ['struct BoxArtBannerPng',
           '{',

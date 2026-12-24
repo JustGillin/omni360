@@ -48,6 +48,7 @@ end-to-end on real hardware against a real 27-game library.
 #include "DownloadQueue.h"
 #include "SearchWorker.h"
 #include "CoverArt.h"
+#include "BoldBanner.h" // BOLD_ALIGN_*, for Text on bold banners
 #include "StoreArt.h"
 #include "StoreCatalog.h"
 #include "XboxInfo.h"     // XboxInfo: an Original Xbox game's details, from LaunchBox
@@ -7620,23 +7621,89 @@ static const StringId kBannerKindNames[COVER_BANNER_KIND_COUNT] = {
     STR_BANNERS_KIND_360,   STR_BANNERS_KIND_ARCADE, STR_BANNERS_KIND_XBOX,     STR_BANNERS_KIND_HOMEBREW,
     STR_BANNERS_KIND_INDIE, STR_BANNERS_KIND_APP,    STR_BANNERS_KIND_EMULATOR, STR_BANNERS_KIND_PORT
 };
-// In make_box_banner.py's order.
-static const StringId kBannerNames[] = {
-    STR_BANNER_NAME_360,         STR_BANNER_NAME_ARCADE,        STR_BANNER_NAME_XBOX,
-    STR_BANNER_NAME_HOMEBREW,    STR_BANNER_NAME_INDIE,         STR_BANNER_NAME_360_KINECT,
-    STR_BANNER_NAME_360_LIVE,    STR_BANNER_NAME_360_ONLY,      STR_BANNER_NAME_360_PLATINUM,
-    STR_BANNER_NAME_360_PLATINUM_2, STR_BANNER_NAME_KINECT_BOLD, STR_BANNER_NAME_ARCADE_WHITE,
-    STR_BANNER_NAME_ARCADE_BOLD, STR_BANNER_NAME_XBOX_2,        STR_BANNER_NAME_XBOX_ONLY,
-    STR_BANNER_NAME_XBOX_PLATINUM, STR_BANNER_NAME_HOMEBREW_BOLD, STR_BANNER_NAME_APP_BOLD,
-    STR_BANNER_NAME_INDIE_BOLD,  STR_BANNER_NAME_360_CLASSICS,  STR_BANNER_NAME_360_BOLD,
-    STR_BANNER_NAME_XBOX_BOLD,   STR_BANNER_NAME_PORT_BOLD,     STR_BANNER_NAME_EMULATOR_BOLD
+// Each banner's name, by its word.
+struct BannerNameEntry
+{
+    const char *word;
+    StringId name;
+};
+static const BannerNameEntry kBannerNames[] = {
+    { "360", STR_BANNER_NAME_360 },
+    { "arcade", STR_BANNER_NAME_ARCADE },
+    { "xbox", STR_BANNER_NAME_XBOX },
+    { "homebrew", STR_BANNER_NAME_HOMEBREW },
+    { "indie", STR_BANNER_NAME_INDIE },
+    { "360-kinect", STR_BANNER_NAME_360_KINECT },
+    { "360-live", STR_BANNER_NAME_360_LIVE },
+    { "360-only", STR_BANNER_NAME_360_ONLY },
+    { "360-platinum", STR_BANNER_NAME_360_PLATINUM },
+    { "360-platinum-2", STR_BANNER_NAME_360_PLATINUM_2 },
+    { "arcade-white", STR_BANNER_NAME_ARCADE_WHITE },
+    { "xbox-2", STR_BANNER_NAME_XBOX_2 },
+    { "xbox-only", STR_BANNER_NAME_XBOX_ONLY },
+    { "xbox-platinum", STR_BANNER_NAME_XBOX_PLATINUM },
+    { "360-classics", STR_BANNER_NAME_360_CLASSICS },
+    { "360-bold", STR_BANNER_NAME_360_BOLD },
+    { "xbox-bold", STR_BANNER_NAME_XBOX_BOLD },
+    { "kinect-bold", STR_BANNER_NAME_KINECT_BOLD },
+    { "arcade-bold", STR_BANNER_NAME_ARCADE_BOLD },
+    { "indie-bold", STR_BANNER_NAME_INDIE_BOLD },
+    { "homebrew-bold", STR_BANNER_NAME_HOMEBREW_BOLD },
+    { "app-bold", STR_BANNER_NAME_APP_BOLD },
+    { "port-bold", STR_BANNER_NAME_PORT_BOLD },
+    { "emulator-bold", STR_BANNER_NAME_EMULATOR_BOLD },
 };
 
 static const char *BannerName(int banner)
 {
-    if (banner >= 0 && banner < (int)(sizeof(kBannerNames) / sizeof(kBannerNames[0])))
-        return Tr(kBannerNames[banner]);
-    return CoverBannerWord(banner); // one added to the script but not named here yet
+    const char *word = CoverBannerWord(banner);
+    for (int i = 0; i < (int)(sizeof(kBannerNames) / sizeof(kBannerNames[0])); ++i)
+        if (strcmp(kBannerNames[i].word, word) == 0)
+            return Tr(kBannerNames[i].name);
+    return word; // one added to the script but not named here yet
+}
+
+// Where the bold banners' words sit, in settings.txt.
+#define BANNER_ALIGN_KEY "banner-align: "
+static const char *const kBannerAlignWords[BOLD_ALIGN_COUNT] = { "left", "centre", "right" };
+
+static int BannerAlignSetting()
+{
+    char word[16];
+    GetSettingsShort(BANNER_ALIGN_KEY, word, sizeof(word));
+    for (int i = 0; i < BOLD_ALIGN_COUNT; ++i)
+        if (_stricmp(word, kBannerAlignWords[i]) == 0)
+            return i;
+    return BOLD_ALIGN_LEFT;
+}
+
+// The bold banners' words, in the language shown, and where they sit. The
+// tiles need ReloadAllBoxArt after, once they're up.
+static void ApplyBoldBanners()
+{
+    const char *words[COVER_BOLD_COUNT];
+    words[COVER_BOLD_360] = "XBOX 360"; // names, not translated
+    words[COVER_BOLD_XBOX] = "XBOX";
+    words[COVER_BOLD_KINECT] = "KINECT";
+    words[COVER_BOLD_ARCADE] = Tr(STR_BANNER_TEXT_ARCADE);
+    words[COVER_BOLD_INDIE] = Tr(STR_BANNER_TEXT_INDIE);
+    words[COVER_BOLD_HOMEBREW] = Tr(STR_BANNER_TEXT_HOMEBREW);
+    words[COVER_BOLD_APP] = Tr(STR_BANNER_TEXT_APP);
+    words[COVER_BOLD_PORT] = Tr(STR_BANNER_TEXT_PORT);
+    words[COVER_BOLD_EMULATOR] = Tr(STR_BANNER_TEXT_EMULATOR);
+    SetCoverBoldBanners(words, BannerAlignSetting());
+}
+
+// Left and right on Text on bold banners: the next place, saved and drawn.
+static void StepBannerAlign(int step)
+{
+    const int align = BannerAlignSetting() + step;
+    if (align < 0 || align >= BOLD_ALIGN_COUNT)
+        return;
+    if (!SetSettingsValue(BANNER_ALIGN_KEY, align == BOLD_ALIGN_LEFT ? "" : kBannerAlignWords[align]))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+    ApplyBoldBanners();
+    ReloadAllBoxArt();
 }
 
 // settings.txt's choices, to the cover workers. At start, before any cover.
@@ -7648,6 +7715,7 @@ static void ApplyBannerSettings()
         GetSettingsShort(kBannerKindKeys[k], word, sizeof(word));
         SetCoverBannerDefault(k, word[0] != '\0' ? CoverBannerByWord(word) : -1);
     }
+    ApplyBoldBanners();
 }
 
 // ---------------------------------------------------------------------------
@@ -7699,6 +7767,7 @@ enum SettingsRow
     SETTINGS_ROW_HOME_B,        // what B opens on Home: left and right (issue #59)
     SETTINGS_ROW_CASE_BANNER,  // the banner across 3D cases, on or off
     SETTINGS_ROW_BANNER,       // a kind's box art banner: A picks it (arg is its COVER_BANNER_KIND_*)
+    SETTINGS_ROW_BANNER_ALIGN, // where the bold banners' words sit: left and right change it
     SETTINGS_ROW_SPEED_TEST,   // where a download's speed goes - SpeedTest.h
     SETTINGS_ROW_EJECT,        // opening the tray after a disc install, on or off
     SETTINGS_ROW_HELPER_PAIR,  // the PC helper: pair with the one running
@@ -8847,6 +8916,8 @@ static void PickLanguage(int index)
         return;
     const int now = SetLanguage(LanguageCode(index));
     UiRefreshFaceForLanguage(); // Cyrillic needs a face with its letters
+    ApplyBoldBanners();         // their words, in it
+    ReloadAllBoxArt();
     SetStoreLocale(XboxLocaleForLanguage()); // game pages' synopsis and genres
     if (!SetSettingsValue(LANGUAGE_KEY, LanguageCode(now)))
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
@@ -19008,6 +19079,17 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
                                SETTINGS_ROW_BANNER, Tr(STR_BANNERS_KIND_HELP));
             page.args[page.count - 1] = kind;
         }
+        const StringId alignNames[BOLD_ALIGN_COUNT] = { STR_BANNERS_ALIGN_LEFT, STR_BANNERS_ALIGN_CENTRE,
+                                                        STR_BANNERS_ALIGN_RIGHT };
+        const int align = BannerAlignSetting();
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_BANNERS_ALIGN));
+        AddSettingsControl(page, SETTINGS_CONTROL_VALUE, Tr(alignNames[align]), SETTINGS_ROW_BANNER_ALIGN,
+                           Tr(STR_BANNERS_ALIGN_HELP));
+        {
+            SettingsControlView &c = page.rows[page.count - 1].controls[0];
+            c.valueIndex = align;
+            c.valueCount = BOLD_ALIGN_COUNT;
+        }
     }
 
     if (page.section == SETTINGS_SECTION_LANGUAGE)
@@ -19645,6 +19727,8 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
         SetLanguage(LanguageCode(CurrentLanguage()));
         UiRefreshFaceForLanguage();
         SetStoreLocale(XboxLocaleForLanguage());
+        ApplyBoldBanners();
+        ReloadAllBoxArt();
         break;
     case SETTINGS_ROW_RESYNC_LIBRARY:
         StartIconSync(lib.games, lib.count);
@@ -39430,6 +39514,12 @@ int main()
                          settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_MUSIC_VOLUME)
                 {
                     StepMusicVolume(right ? 1 : -1);
+                    shell.stale = true;
+                }
+                else if (onValue &&
+                         settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_BANNER_ALIGN)
+                {
+                    StepBannerAlign(right ? 1 : -1);
                     shell.stale = true;
                 }
                 else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_TEXT_SIZE)

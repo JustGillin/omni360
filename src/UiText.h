@@ -38,6 +38,11 @@ pre-UI log output, which has to work before any of this is initialised.
 
 // Text seen through Home's camera: drawn at zoom times its size, then moved
 // by (x, y) pixels. 1, 0, 0 is as written.
+// A built-in font's TrueType bytes, for the bold box art banners
+// (BoldBanner.cpp): 0 Selawik Bold, 1 Open Sans SemiBold, 2 Noto Sans SC
+// SemiBold. NULL past those.
+const unsigned char *UiBuiltInBannerFont(int which, unsigned long *size);
+
 void UiTextSetCamera(float zoom, float x, float y);
 // Home's 16:9 band on a 4:3 screen, in screen pixels: text and icons that
 // start outside it aren't drawn (GameListUI's ApplyClip cuts quads to it).

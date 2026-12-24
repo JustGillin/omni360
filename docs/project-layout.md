@@ -33,7 +33,7 @@ The repository's top level has the solution, the project files and `xex.xml`, an
 | `Media/` | fonts and art compiled into the XEX |
 | `art/homebrew/` | homebrew covers and wallpapers the console fetches from GitHub, not compiled in: a folder an app, made and checked by `tools/homebrew_art.py` |
 | `Common/` | Microsoft's ATG framework |
-| `SSL/`, `zlib/`, `lzma/`, `dmc_unrar/`, `fatfs/`, `minimp3/` | vendored BearSSL, zlib, 7-Zip's LZMA decoder, dmc_unrar, FatFs and minimp3 |
+| `SSL/`, `zlib/`, `lzma/`, `dmc_unrar/`, `fatfs/`, `minimp3/`, `stb/` | vendored BearSSL, zlib, 7-Zip's LZMA decoder, dmc_unrar, FatFs, minimp3 and stb_truetype |
 | `docs/` | these documents |
 
 `main.cpp` drives the whole user-facing flow: mounting drive aliases, console setup, the game-list session loop, settings parsing, and the DLC / title-update download paths.
@@ -72,7 +72,7 @@ Two pieces of chrome live here and are worth knowing apart. The **sidebar** is t
 
 `ButtonAtlas.h` is art compiled into the XEX as PNG bytes, by `tools/make_button_atlas.py`: the footer's controller buttons. It's rendered at 8x in PIL and filtered down, because antialiasing strokes on the console would mean render targets and EDRAM resolves. Re-run the script and commit the regenerated header with its `Media/*.png` beside it.
 
-`BoxArtBanner.h` is too, by `tools/make_box_banner.py`: the strip down the left of each box art tile, one for each kind of game. They're kept in `Media/Banners/` drawn sideways (512×94), as the strip across the top of a real case, and the script turns them upright (94×512) as it compiles them; the ones no kind uses yet aren't compiled in.
+`BoxArtBanner.h` is too, by `tools/make_box_banner.py`: the strip down the left of each box art tile, one for each kind of game. They're kept in `Media/Banners/` drawn sideways (512×94), as the strip across the top of a real case, and the script turns them upright (94×512) as it compiles them; only the ones listed in the script are compiled in. The bold banners (a word in white on a colour) aren't pictures: `src/BoldBanner.cpp` draws them on the console in the language Omni360 is in, with stb_truetype and the built-in fonts.
 
 `BuiltInAvatars.h` is the same kind of header, by `tools/make_avatars.py`: the eleven stock profile pictures behind **Y → Choose a picture** (256×256 PNGs, also kept as `Media/Avatars/*.png`). By aRczi137.
 
@@ -95,6 +95,8 @@ The logo comes from `Media/Omni360-logo.svg`. `tools/make_wordmark.py` reads it 
 `zlib/` inflates zip members, `lzma/` is 7-Zip's own decoder for `.7z` archives (`SevenZip.cpp`), and `dmc_unrar/` unpacks RAR (`RarUnpack.cpp`).
 
 `minimp3/` is lieff's minimp3 (CC0), unmodified, which decodes background music's MP3s; it's compiled only through `src/MusicPlayer.cpp`. Its `README.md` says which commit.
+
+`stb/` is Sean Barrett's stb_truetype (public domain or MIT), unmodified, which draws the bold box art banners' words; it's compiled only through `src/BoldBanner.cpp`. Its `README.md` says which commit.
 
 `fatfs/` is ChaN's FatFs, which reads the exFAT USB drives the console won't mount (`UsbVolumes.cpp` / `.h`). Its `README.md` lists the edits made to it. NTFS drives are read by the project's own `NtfsReader.cpp` / `.h`, which has no Xbox dependencies and is tested on Linux or in WSL by `tools/test_ntfs/run_test.sh`.
 

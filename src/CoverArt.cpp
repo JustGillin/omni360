@@ -6,6 +6,7 @@ DESCRIPTION : Box art from Xbox Live, else xboxunity.net, looked up, cut to a ti
 */
 
 #include "CoverArt.h"
+#include "BoldBanner.h" // the bold banners, drawn from their words
 #include "downloadFile.h"
 #include "HttpPlain.h"
 #include "dns.h"       // UrlHostBlocked: livestrong
@@ -1453,18 +1454,48 @@ static bool IsArcadeTitle(unsigned long titleId)
 #define BANNER_XBOX     COVER_BANNER_KIND_XBOX
 #define BANNER_HOMEBREW COVER_BANNER_KIND_HOMEBREW
 #define BANNER_INDIE    COVER_BANNER_KIND_INDIE
-static unsigned long *g_bannerPixels[BOX_ART_BANNER_COUNT];
-static bool g_bannerTried[BOX_ART_BANNER_COUNT];
+//
+// After the pictures come the bold banners, drawn from their words
+// (BoldBanner.cpp): banner BOX_ART_BANNER_COUNT + COVER_BOLD_*. Their words
+// and alignment can change while the workers run, so their pixels are let go
+// of and drawn again - which is why a banner's pixels are only ever read
+// under g_bannerLock.
+struct BoldBannerSpec
+{
+    const char *word; // in settings.txt and Banners.txt; make_box_banner.py keeps these free
+    int kind;         // made for
+    unsigned long colour;
+};
+static const BoldBannerSpec kBoldBanners[COVER_BOLD_COUNT] = {
+    { "360-bold", COVER_BANNER_KIND_360, 0xFF5DC21E },          { "xbox-bold", COVER_BANNER_KIND_XBOX, 0xFF101010 },
+    { "kinect-bold", COVER_BANNER_KIND_360, 0xFF4D2B8D },       { "arcade-bold", COVER_BANNER_KIND_ARCADE, 0xFFF5791F },
+    { "indie-bold", COVER_BANNER_KIND_INDIE, 0xFF01A1E3 },      { "homebrew-bold", COVER_BANNER_KIND_HOMEBREW, 0xFF01A1E3 },
+    { "app-bold", COVER_BANNER_KIND_APP, 0xFF01A1E3 },          { "port-bold", COVER_BANNER_KIND_PORT, 0xFFE3008C },
+    { "emulator-bold", COVER_BANNER_KIND_EMULATOR, 0xFF009E8E },
+};
+#define ALL_BANNERS (BOX_ART_BANNER_COUNT + COVER_BOLD_COUNT)
+static char g_boldWords[COVER_BOLD_COUNT][64];
+static int g_boldAlign = BOLD_ALIGN_LEFT;
+
+static unsigned long *g_bannerPixels[ALL_BANNERS];
+static bool g_bannerTried[ALL_BANNERS];
 static CRITICAL_SECTION g_bannerLock;
 
 // Under g_bannerLock.
 static const unsigned long *DecodeBanner(int which)
 {
-    if (which < 0 || which >= BOX_ART_BANNER_COUNT)
+    if (which < 0 || which >= ALL_BANNERS)
         return NULL;
     if (g_bannerTried[which])
         return g_bannerPixels[which];
     g_bannerTried[which] = true;
+
+    if (which >= BOX_ART_BANNER_COUNT)
+    {
+        const int b = which - BOX_ART_BANNER_COUNT;
+        g_bannerPixels[which] = DrawBoldBanner(g_boldWords[b], kBoldBanners[b].colour, g_boldAlign);
+        return g_bannerPixels[which];
+    }
 
     const BoxArtBannerPng &banner = kBoxArtBanners[which];
     if (banner.size == 0)
@@ -1489,15 +1520,13 @@ static const unsigned long *DecodeBanner(int which)
     return pixels;
 }
 
-// Once decoded, a banner isn't written again until StopCoverArt, so the
-// pixels are read outside the lock.
-static const unsigned long *Banner(int which)
+// Under g_bannerLock, which the pixels are only good under: a bold one may
+// be drawn again.
+static const unsigned long *BannerLocked(int which)
 {
-    EnterCriticalSection(&g_bannerLock);
     const unsigned long *banner = (which != BANNER_DISC) ? DecodeBanner(which) : NULL;
     if (banner == NULL)
         banner = DecodeBanner(BANNER_DISC);
-    LeaveCriticalSection(&g_bannerLock);
     return banner;
 }
 
@@ -1593,11 +1622,13 @@ void SetCoverBannerKinds(const unsigned long *keys, const int *kinds, int count)
 
 int CoverBannerCount()
 {
-    return BOX_ART_BANNER_COUNT;
+    return ALL_BANNERS;
 }
 
 const char *CoverBannerWord(int banner)
 {
+    if (banner >= BOX_ART_BANNER_COUNT && banner < ALL_BANNERS)
+        return kBoldBanners[banner - BOX_ART_BANNER_COUNT].word;
     return banner >= 0 && banner < BOX_ART_BANNER_COUNT ? kBoxArtBanners[banner].word : "";
 }
 
@@ -1608,19 +1639,52 @@ int CoverBannerByWord(const char *word)
     for (int i = 0; i < BOX_ART_BANNER_COUNT; ++i)
         if (kBoxArtBanners[i].size != 0 && _stricmp(word, kBoxArtBanners[i].word) == 0)
             return i;
+    for (int i = 0; i < COVER_BOLD_COUNT; ++i)
+        if (_stricmp(word, kBoldBanners[i].word) == 0)
+            return BOX_ART_BANNER_COUNT + i;
     return -1;
 }
 
-const unsigned char *CoverBannerPng(int banner, unsigned long *size)
+unsigned long *CoverBannerPixels(int banner)
 {
-    if (banner < 0 || banner >= BOX_ART_BANNER_COUNT || kBoxArtBanners[banner].size == 0)
-        banner = BANNER_DISC;
-    *size = kBoxArtBanners[banner].size;
-    return kBoxArtBanners[banner].png;
+    unsigned long *copy = (unsigned long *)malloc((size_t)COVER_BANNER_W * COVER_SIZE * 4);
+    if (copy == NULL)
+        return NULL;
+    MakeBannerLock();
+    EnterCriticalSection(&g_bannerLock);
+    const unsigned long *pixels = BannerLocked(banner);
+    if (pixels != NULL)
+        memcpy(copy, pixels, (size_t)COVER_BANNER_W * COVER_SIZE * 4);
+    LeaveCriticalSection(&g_bannerLock);
+    if (pixels == NULL)
+    {
+        free(copy);
+        return NULL;
+    }
+    return copy;
+}
+
+void SetCoverBoldBanners(const char *const *words, int align)
+{
+    MakeBannerLock();
+    EnterCriticalSection(&g_bannerLock);
+    for (int i = 0; i < COVER_BOLD_COUNT; ++i)
+    {
+        _snprintf(g_boldWords[i], sizeof(g_boldWords[i]), "%s", words[i] != NULL ? words[i] : "");
+        g_boldWords[i][sizeof(g_boldWords[i]) - 1] = '\0';
+        // Drawn again the next time one's wanted.
+        free(g_bannerPixels[BOX_ART_BANNER_COUNT + i]);
+        g_bannerPixels[BOX_ART_BANNER_COUNT + i] = NULL;
+        g_bannerTried[BOX_ART_BANNER_COUNT + i] = false;
+    }
+    g_boldAlign = align >= 0 && align < BOLD_ALIGN_COUNT ? align : BOLD_ALIGN_LEFT;
+    LeaveCriticalSection(&g_bannerLock);
 }
 
 int CoverBannerMadeFor(int banner)
 {
+    if (banner >= BOX_ART_BANNER_COUNT && banner < ALL_BANNERS)
+        return kBoldBanners[banner - BOX_ART_BANNER_COUNT].kind;
     return banner >= 0 && banner < BOX_ART_BANNER_COUNT ? kBoxArtBanners[banner].kind : BANNER_DISC;
 }
 
@@ -1668,7 +1732,7 @@ void SetCoverBannerDefault(int kind, int banner)
         return;
     MakeBannerLock();
     EnterCriticalSection(&g_bannerLock);
-    g_kindBanner[kind] = banner >= 0 && banner < BOX_ART_BANNER_COUNT ? banner : -1;
+    g_kindBanner[kind] = banner >= 0 && banner < ALL_BANNERS ? banner : -1;
     LeaveCriticalSection(&g_bannerLock);
 }
 
@@ -1801,10 +1865,10 @@ int CoverCaseKind(unsigned long titleId)
 
 static void ReleaseBanners()
 {
-    for (int i = 0; i < BOX_ART_BANNER_COUNT; ++i)
+    for (int i = 0; i < ALL_BANNERS; ++i)
     {
         if (g_bannerPixels[i] != NULL)
-            PngFree(g_bannerPixels[i]);
+            free(g_bannerPixels[i]); // PngFree's is free, and the bold ones' too
         g_bannerPixels[i] = NULL;
         g_bannerTried[i] = false;
     }
@@ -1819,8 +1883,8 @@ static unsigned long *ComposeTile(const unsigned long *front, int banner)
     if (square == NULL)
         return NULL;
 
-    const unsigned long *bannerPixels = Banner(banner);
-
+    EnterCriticalSection(&g_bannerLock); // the banner's pixels are only good under it
+    const unsigned long *bannerPixels = BannerLocked(banner);
     for (int y = 0; y < N; ++y)
     {
         unsigned long *row = square + y * N;
@@ -1831,6 +1895,7 @@ static unsigned long *ComposeTile(const unsigned long *front, int banner)
                 row[x] = BANNER_GREEN;
         memcpy(row + COVER_BANNER_W, front + y * COVER_FRONT_W, COVER_FRONT_W * 4);
     }
+    LeaveCriticalSection(&g_bannerLock);
     return square;
 }
 

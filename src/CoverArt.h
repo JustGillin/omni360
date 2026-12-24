@@ -185,8 +185,24 @@ const char *CoverBannerWord(int banner); // its word in settings.txt
 int CoverBannerByWord(const char *word); // -1 if no banner has it
 int CoverBannerMadeFor(int banner);      // the COVER_BANNER_KIND_* it was made for
 int CoverBannerKind(unsigned long key);  // which kind a game's tile is
-// A banner's upright PNG bytes - the disc banner's for one that isn't there.
-const unsigned char *CoverBannerPng(int banner, unsigned long *size);
+// A banner's upright pixels, COVER_BANNER_W x COVER_SIZE - the disc banner's
+// for one that isn't there. malloc'd; NULL if none would decode.
+unsigned long *CoverBannerPixels(int banner);
+
+// The bold banners (BoldBanner.h), after the pictures: their words, in the
+// language shown, and where they sit (BOLD_ALIGN_*). At start and whenever
+// either changes; the tiles need ReloadAllBoxArt after.
+#define COVER_BOLD_360      0
+#define COVER_BOLD_XBOX     1
+#define COVER_BOLD_KINECT   2
+#define COVER_BOLD_ARCADE   3
+#define COVER_BOLD_INDIE    4
+#define COVER_BOLD_HOMEBREW 5
+#define COVER_BOLD_APP      6
+#define COVER_BOLD_PORT     7
+#define COVER_BOLD_EMULATOR 8
+#define COVER_BOLD_COUNT    9
+void SetCoverBoldBanners(const char *const *words, int align);
 // A kind's default, from settings.txt at start and whenever it changes.
 void SetCoverBannerDefault(int kind, int banner);
 int CoverBannerDefault(int kind); // the banner it shows: never -1

@@ -6080,6 +6080,8 @@ void ReloadAllBoxArt()
 }
 
 // From BeginFrameAt, after Resume: one wait for the GPU, then every cover asked for.
+static void ForgetIndieTile();
+
 static void RunPendingReloads()
 {
     if (g_pendingReloadCount == 0 && !g_pendingReloadAll)
@@ -6094,6 +6096,8 @@ static void RunPendingReloads()
         for (int i = 0; i < g_storeCoverCount && g_pendingReloadCount < MAX_PENDING_RELOADS; ++i)
             g_pendingReloads[g_pendingReloadCount++] = g_storeCovers[i].titleId;
     }
+    if (g_pendingReloadAll)
+        ForgetIndieTile(); // the indie games' banner may have changed too
     for (int i = 0; i < g_pendingReloadCount; ++i)
         ReloadBoxArtNow(g_pendingReloads[i]);
     g_pendingReloadCount = 0;
@@ -23607,6 +23611,15 @@ void RenderStoreSectionFrame(StoreSectionView &view, const UiHint *hints, int hi
 static D3DTexture *g_indieTile = NULL;
 static bool g_indieTileTried = false;
 
+// Made again the next time it's drawn. Inside a frame (RunPendingReloads).
+static void ForgetIndieTile()
+{
+    if (g_indieTile != NULL)
+        g_indieTile->Release();
+    g_indieTile = NULL;
+    g_indieTileTried = false;
+}
+
 // The title every indie game is content of - a queued indie game's title ID.
 // Its Xbox Live box art is the marketplace's generic art, not any game's.
 #define INDIE_TITLE_ID 0x584E07D2
@@ -23622,18 +23635,10 @@ static D3DTexture *IndieTile()
 
     // The indie games' banner, as Settings -> Library has it - the disc
     // banner, if that one isn't there.
-    // (CoverArt.cpp holds the banners' bytes: BoxArtBanner.h included here
-    // too would put a second copy of every one in the XEX.)
-    unsigned long pngSize = 0;
-    const unsigned char *png = CoverBannerPng(CoverBannerDefault(COVER_BANNER_KIND_INDIE), &pngSize);
-    unsigned long *banner = NULL;
-    unsigned long w = 0, h = 0;
-    const char *error = NULL;
-    if (!PngDecodeToArgb(png, pngSize, &banner, &w, &h, &error) || w != COVER_BANNER_W || h != COVER_SIZE)
+    unsigned long *banner = CoverBannerPixels(CoverBannerDefault(COVER_BANNER_KIND_INDIE));
+    if (banner == NULL)
     {
-        dprintf("[store] the indie banner would not decode: %s\n", error != NULL ? error : "wrong size");
-        if (banner != NULL)
-            PngFree(banner);
+        dprintf("[store] no indie banner\n");
         return NULL;
     }
 
