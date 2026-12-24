@@ -5,6 +5,9 @@ byte arrays.
 
   Selawik Bold      Media/Fonts/selawkb.ttf            bold, for the Xbox 360
                                                        theme (and as the fallback)
+  Selawik Semibold  Media/Fonts/selawksb.ttf           the bold box art banners'
+                                                       words (BoldBanner.cpp):
+                                                       Segoe UI Semibold's match
   Open Sans         Media/Fonts/OpenSans-Regular.ttf   the Series and Light themes
   Open Sans SemiBold Media/Fonts/OpenSans-SemiBold.ttf their bold: the Series
                                                        dashboard's weight
@@ -49,6 +52,7 @@ OUTPUT = os.path.join(ROOT, 'src', 'FontData.h')
 
 FONTS = [
     ('kSelawikBoldTtf', 'selawkb.ttf', 'Selawik Bold'),
+    ('kSelawikSemiboldTtf', 'selawksb.ttf', 'Selawik Semibold'),
     ('kOpenSansTtf', 'OpenSans-Regular.ttf', 'Open Sans Regular'),
     ('kOpenSansSemiBoldTtf', 'OpenSans-SemiBold.ttf', 'Open Sans SemiBold'),
     ('kSpaceGroteskTtf', 'SpaceGrotesk-Regular.ttf', 'Space Grotesk Regular'),

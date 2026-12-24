@@ -6,8 +6,9 @@ DESCRIPTION : The bold box art banners' pictures, drawn from their words - see
 
 Laid out flat, 512 x 94, as the original pictures were made, then turned a
 quarter left to stand upright. The measures are the originals' (Media/Banners'
-App, Kinect and Arcade ones, Segoe UI Semibold at 45 px): capitals 34 px
-tall, their tops 26 px down, 15 px in from the end they're aligned to.
+App, Kinect and Arcade ones, Segoe UI Semibold at 45 px): capitals 31.5 px
+tall (1434 of its 2048 units, as Selawik's are), on a line 59 px down, 15 px
+in from the end they're aligned to.
 */
 #include "BoldBanner.h"
 #include "CoverArt.h" // COVER_SIZE, COVER_BANNER_W
@@ -27,8 +28,8 @@ tall, their tops 26 px down, 15 px in from the end they're aligned to.
 
 #define FLAT_W   COVER_SIZE     // along the banner
 #define FLAT_H   COVER_BANNER_W // across it
-#define CAP_H    34.0f
-#define CAP_TOP  26.0f
+#define CAP_H    31.5f
+#define CAP_TOP  27.5f // so the line is 59 px down
 #define MARGIN   15.0f
 #define MAX_CHARS 64
 #define FACES    3

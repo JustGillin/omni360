@@ -7,8 +7,8 @@ DESCRIPTION : The bold box art banners - a word in white on a solid colour -
 The other banners are pictures (Media/Banners, compiled in by
 tools/make_box_banner.py); these are drawn from their words instead, so a
 translation changes them and Settings can say where the words sit. Drawn by
-stb_truetype (stb/) with the fonts already built in: Selawik Bold - made to
-match Segoe UI, which the original bold banners use - then Open Sans
+stb_truetype (stb/) with built-in fonts: Selawik Semibold - made to match
+Segoe UI, whose Semibold the original bold banners use - then Open Sans
 SemiBold for letters Selawik hasn't (Cyrillic), then Noto Sans SC SemiBold
 (Chinese).
 */

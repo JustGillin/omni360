@@ -39,7 +39,7 @@ pre-UI log output, which has to work before any of this is initialised.
 // Text seen through Home's camera: drawn at zoom times its size, then moved
 // by (x, y) pixels. 1, 0, 0 is as written.
 // A built-in font's TrueType bytes, for the bold box art banners
-// (BoldBanner.cpp): 0 Selawik Bold, 1 Open Sans SemiBold, 2 Noto Sans SC
+// (BoldBanner.cpp): 0 Selawik Semibold, 1 Open Sans SemiBold, 2 Noto Sans SC
 // SemiBold. NULL past those.
 const unsigned char *UiBuiltInBannerFont(int which, unsigned long *size);
 
