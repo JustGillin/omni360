@@ -27657,10 +27657,13 @@ static const unsigned long *AdjustCoverPickerRow(int row, void *ctx, float move,
         return NULL;
     if (move != 0.0f || switchMode)
     {
-        float position = rows.position[row] + move;
-        position = position < 0.0f ? 0.0f : position > 1.0f ? 1.0f : position;
+        // The picture follows the stick: down moves it down. Filled, that's
+        // the cut moving up it; whole, the picture moving down the cover.
+        // Switching between them starts it in the middle again.
         const bool wasWhole = rows.whole[row];
         const bool nowWhole = switchMode ? !wasWhole : wasWhole;
+        float position = switchMode ? 0.5f : rows.position[row] + (nowWhole ? move : -move);
+        position = position < 0.0f ? 0.0f : position > 1.0f ? 1.0f : position;
         if (position != rows.position[row] || nowWhole != wasWhole)
         {
             unsigned long *front = AdjustedCoverFront(rows.sources[row], nowWhole, position);
