@@ -116,8 +116,8 @@ static StorageKind KindOf(unsigned long titleId, unsigned long contentType)
     case 0x00080000: // Game Demo
     case 0x000A0000: // Game Title
     case 0x000D0000: // Arcade
-    case 0x000E0000: // XNA indie
-        return STORAGE_GAME;
+    case 0x000E0000: // XNA indie - but under the indie games' title, their saves (StfsParser's IsIndieSave)
+        return titleId == XNA_RUNTIME_TITLE ? STORAGE_SAVES : STORAGE_GAME;
     case 0x00004000:
         return STORAGE_DISC_INSTALL;
     case 0x00000002:

@@ -440,6 +440,15 @@ bool IsIndieGame(unsigned long titleId, unsigned long contentType)
     return titleId == INDIE_GAMES_TITLE_ID && contentType == INDIE_GAMES_CONTENT_TYPE;
 }
 
+// An indie game's save: XNA games keep theirs as CON packages of content type
+// 0x000E0000 under the indie games' title ID, named whatever the game likes
+// ("AlliedAssaultSquadronSave", "dbz") - a game's content type, so they were
+// listed as games. The games themselves are 0x00000002 there (IsIndieGame).
+static bool IsIndieSave(unsigned long titleId, unsigned long contentType)
+{
+    return titleId == INDIE_GAMES_TITLE_ID && contentType == 0x000E0000;
+}
+
 void FreeInstalledGames(InstalledGame *games, int count)
 {
     for (int i = 0; i < count; ++i)
@@ -541,7 +550,8 @@ int EnumerateInstalledGames(const char *contentBasePath, InstalledGame *outGames
             // be the game, so don't open them to find that out.
             unsigned long folderType = 0;
             if (!ContentTypeFromFolderName(ctFindData.cFileName, &folderType) ||
-                !(IsGameContentType(folderType) || (indieTitle && folderType == INDIE_GAMES_CONTENT_TYPE)))
+                !(IsGameContentType(folderType) || (indieTitle && folderType == INDIE_GAMES_CONTENT_TYPE)) ||
+                (indieTitle && folderType == 0x000E0000)) // indie games' saves (IsIndieSave)
             {
                 contentTypeFoldersSkipped++;
                 continue;
@@ -593,7 +603,8 @@ int EnumerateInstalledGames(const char *contentBasePath, InstalledGame *outGames
                     // log file, and a library is dozens of them. A package in
                     // a game folder that isn't a game is worth a line.
                     const bool indie = IsIndieGame(info.titleId, info.contentType);
-                    const bool game = IsGameContentType(info.contentType) || indie;
+                    const bool game =
+                        (IsGameContentType(info.contentType) && !IsIndieSave(info.titleId, info.contentType)) || indie;
                     if (!game)
                         printFunction("  %s -> contentType=%08lX in a game folder, skipped\n",
                                       packagePath, info.contentType);
