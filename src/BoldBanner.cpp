@@ -5,8 +5,9 @@ DESCRIPTION : The bold box art banners' pictures, drawn from their words - see
               BoldBanner.h.
 
 Laid out flat, 512 x 94, as the original pictures were made, then turned a
-quarter left to stand upright. The measures are the originals' (Media/Banners'
-App, Kinect and Arcade ones, Segoe UI Semibold at 45 px): capitals 31.5 px
+quarter left to stand upright. The measures are those of the
+pictures these replaced (App, Kinect and Arcade, in Segoe UI Semibold at
+45 px): capitals 31.5 px
 tall (1434 of its 2048 units, as Selawik's are), on a line 59 px down, 15 px
 in from the end they're aligned to.
 */
