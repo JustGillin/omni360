@@ -82,6 +82,8 @@ The logo comes from `Media/Omni360-logo.svg`. `tools/make_wordmark.py` reads it 
 
 `settings.h` holds the version string and `MAX_TEXT_LENGTH`.
 
+`plugins/` holds source-level plugin support: `plugins/sdk/PluginHost.h` and `plugins/sdk/LaunchProvider.h` define the compile-time SDK v2 contract; `plugins/PluginRegistry.h` registers the built-in descriptors; `plugins/diagnostics/` and `plugins/example/` are the built-in diagnostics check and sample; `plugins/netiso/NetIsoLaunchProvider.h` is the NetISO tile adapter; `plugins/tests/` holds standalone host-side tests; and `plugins/netiso/pc/` is the optional Python/Tkinter PC tile bridge with its own tests. `src/Launch.cpp` and `src/main.cpp` call the registry. See [plugins.md](plugins.md).
+
 ## Embedded Libraries And Vendor Code
 
 `SSL/` is BearSSL source, compiled directly into the main binary. These docs cover how `XboxTLS.cpp` uses BearSSL, not BearSSL internals.

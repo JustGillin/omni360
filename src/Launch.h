@@ -16,6 +16,25 @@
 // default.xex or default.xbe.
 void LaunchInstalledGame(const InstalledGame &game);
 
+// Source-level plugin settings and preflight for the library launch UI.
+namespace OmniPlugins { struct PluginState; }
+void ConfigureLaunchPlugins(const OmniPlugins::PluginState &state);
+bool IsPluginManagedGame(const InstalledGame &game);
+const char *PluginLaunchBlockReason(const InstalledGame &game);
+// Same preflight for a file path, so the Files browser and app launch cannot
+// bypass the provider guard for an executable inside a managed folder.
+const char *PluginLaunchBlockReasonForPath(const char *file);
+
+// Network-provider (NetISO) helpers. The PC server's private IPv4 address
+// comes from settings.txt's "netiso-pc: " line; empty means unknown, which is
+// treated as online. Offline is computed from the provider's explicit network
+// identity and a short loopback connection test to port 4323.
+void ConfigureNetIsoProbe(const char *host);
+bool IsPluginNetworkGame(const InstalledGame &game);
+bool IsPluginNetworkFolder(const char *folder);
+const char *PluginNetworkName(const InstalledGame &game);
+bool PluginGameOffline(const InstalledGame &game);
+
 // An app from settings.txt's "app:" lines: an .xex or .xbe file, or a
 // package (XeXMenu is one), started as a library game's would be.
 void LaunchApp(const char *path);

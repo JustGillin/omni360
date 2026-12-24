@@ -18,6 +18,7 @@ DESCRIPTION : Starting games and other apps. See Launch.h.
 #include "LibraryCache.h"  // FinishLibraryCacheWrite, before leaving
 #include "GameMarks.h"     // LaunchFileFor, issue #70
 #include "FolderGames.h"   // FolderGameExecutable: a port's own .xex, issue #124
+#include "../plugins/PluginRegistry.h" // source-level launch extensions
 
 // NTSTATUSes, which xtl.h doesn't define.
 extern "C" LONG XexGetModuleHandle(PSZ moduleName, PHANDLE outHandle);
@@ -206,12 +207,293 @@ static void LaunchIndieGame(const InstalledGame &game)
     dprintf("[launch] the loader refused the XNA launcher\n");
 }
 
+// Settings is the sole owner of persisted plugin switches. Only the
+// synchronous dashboard launch path reads this in-memory snapshot.
+static OmniPlugins::PluginState g_pluginState;
+
+void ConfigureLaunchPlugins(const OmniPlugins::PluginState &state)
+{
+    g_pluginState = state;
+}
+
+// The NetISO PC server's private address, from settings.txt's "netiso-pc: ".
+// Empty means unknown: the tile is treated as online and the launcher's own
+// "PC not reachable" message handles it after launch.
+//
+// The check runs on its own low-priority worker thread. The UI and the launch
+// path only read the last cached answer, so a slow, bad or non-responding
+// address can never hold a frame or delay a launch.
+#define NETISO_PROBE_PORT 4323
+#define NETISO_PROBE_WAIT_MS 250
+#define NETISO_PROBE_INTERVAL_MS 3000
+#ifndef XBOX_SO_BYPASS_SECURITY
+#define XBOX_SO_BYPASS_SECURITY 0x5801
+#endif
+static char g_netIsoHost[64];
+static CRITICAL_SECTION g_netIsoProbeLock;
+static bool g_netIsoProbeLockReady = false;
+static HANDLE g_netIsoProbeEvent = NULL;
+static HANDLE g_netIsoProbeThread = NULL;
+static volatile LONG g_netIsoProbeOpen = 1; // 1 = online/unknown, 0 = offline
+
+static int ProbeTcpPort(const char *host, int port);
+
+static DWORD WINAPI NetIsoProbeWorker(LPVOID)
+{
+    for (;;)
+    {
+        char host[sizeof(g_netIsoHost)];
+        EnterCriticalSection(&g_netIsoProbeLock);
+        memcpy(host, g_netIsoHost, sizeof(host));
+        host[sizeof(host) - 1] = '\0';
+        LeaveCriticalSection(&g_netIsoProbeLock);
+        if (host[0] != '\0')
+        {
+            const int state = ProbeTcpPort(host, NETISO_PROBE_PORT);
+            // -1 means the socket layer is not ready yet: keep the last
+            // answer instead of reporting a false offline state.
+            if (state >= 0)
+                InterlockedExchange(&g_netIsoProbeOpen, state);
+        }
+        else
+            InterlockedExchange(&g_netIsoProbeOpen, 1);
+        WaitForSingleObject(g_netIsoProbeEvent, NETISO_PROBE_INTERVAL_MS);
+    }
+    return 0;
+}
+
+static void EnsureNetIsoProbe()
+{
+    if (!g_netIsoProbeLockReady)
+    {
+        InitializeCriticalSection(&g_netIsoProbeLock);
+        g_netIsoProbeLockReady = true;
+    }
+    if (g_netIsoProbeEvent == NULL)
+        g_netIsoProbeEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
+}
+
+void ConfigureNetIsoProbe(const char *host)
+{
+    char clean[sizeof(g_netIsoHost)];
+    clean[0] = '\0';
+    if (host)
+    {
+        while (*host == ' ')
+            ++host;
+        size_t n = 0;
+        while (host[n] != '\0' && host[n] != ' ' && host[n] != '\r' && host[n] != '\n' &&
+               n < sizeof(clean) - 1)
+        {
+            clean[n] = host[n];
+            ++n;
+        }
+        clean[n] = '\0';
+    }
+    EnsureNetIsoProbe();
+    EnterCriticalSection(&g_netIsoProbeLock);
+    memcpy(g_netIsoHost, clean, sizeof(g_netIsoHost));
+    // Unknown again until the worker answers for the new address.
+    InterlockedExchange(&g_netIsoProbeOpen, 1);
+    LeaveCriticalSection(&g_netIsoProbeLock);
+    if (g_netIsoProbeThread == NULL && g_netIsoProbeEvent != NULL)
+        g_netIsoProbeThread = CreateThread(NULL, 64 * 1024, NetIsoProbeWorker, NULL, 0, NULL);
+    if (g_netIsoProbeThread == NULL)
+        dprintf("[plugins] NetISO probe worker could not start; probe stays non-blocking\n");
+    if (g_netIsoProbeEvent != NULL)
+        SetEvent(g_netIsoProbeEvent);
+}
+
+// 1 = open, 0 = bad address/closed/timeout, -1 = socket not available yet.
+static int ProbeTcpPort(const char *host, int port)
+{
+    const unsigned long address = inet_addr(host);
+    if (address == 0 || address == 0xFFFFFFFFUL)
+        return 0;
+    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s == INVALID_SOCKET)
+        return -1;
+    BOOL yes = TRUE;
+    setsockopt(s, SOL_SOCKET, XBOX_SO_BYPASS_SECURITY, (PCSTR)&yes, sizeof(yes));
+    u_long nonBlocking = 1;
+    ioctlsocket(s, FIONBIO, &nonBlocking);
+    sockaddr_in to;
+    memset(&to, 0, sizeof(to));
+    to.sin_family = AF_INET;
+    to.sin_port = htons((unsigned short)port);
+    to.sin_addr.s_addr = address;
+    bool open = false;
+    if (connect(s, (sockaddr *)&to, sizeof(to)) == 0)
+        open = true;
+    else if (WSAGetLastError() == WSAEWOULDBLOCK)
+    {
+        fd_set writable, failed;
+        FD_ZERO(&writable);
+        FD_SET(s, &writable);
+        FD_ZERO(&failed);
+        FD_SET(s, &failed);
+        timeval wait;
+        wait.tv_sec = 0;
+        wait.tv_usec = NETISO_PROBE_WAIT_MS * 1000;
+        const int ready = select(0, NULL, &writable, &failed, &wait);
+        open = ready > 0 && FD_ISSET(s, &writable) && !FD_ISSET(s, &failed);
+    }
+    closesocket(s);
+    return open ? 1 : 0;
+}
+
+// The host's reachability callback for network providers. It only reads the
+// cached answer from the worker thread, so it never waits on the network.
+// Unknown host or other identities report online.
+static bool NetworkReachableProbe(unsigned networkIdentity)
+{
+    if (networkIdentity != OmniPlugins::NetworkNetIso)
+        return true;
+    return InterlockedCompareExchange(&g_netIsoProbeOpen, 0, 0) != 0;
+}
+
+static OmniPlugins::Services PluginServices()
+{
+    OmniPlugins::Services services;
+    memset(&services, 0, sizeof(services));
+    services.isFile = IsFile;
+    services.networkReachable = NetworkReachableProbe;
+    return services;
+}
+
+static const OmniPlugins::PluginDescriptor *PluginForFolder(const char *folder)
+{
+    if (!folder)
+        return NULL;
+    const OmniPlugins::Request request = { folder };
+    const OmniPlugins::PluginDescriptor *plugins = OmniPlugins::BuiltInPlugins();
+    for (int i = 0; i < OmniPlugins::BuiltinPluginCount; ++i)
+        if (OmniPlugins::ValidDescriptor(plugins[i]) && plugins[i].claims && plugins[i].claims(request))
+            return &plugins[i];
+    return NULL;
+}
+
+bool IsPluginManagedGame(const InstalledGame &game)
+{
+    const OmniPlugins::Request request = { game.packagePath };
+    return game.folder && OmniPlugins::ManagedFolder(
+        request, OmniPlugins::BuiltInPlugins(), OmniPlugins::BuiltinPluginCount);
+}
+
+const char *PluginNetworkName(const InstalledGame &game)
+{
+    if (!game.folder)
+        return NULL;
+    const OmniPlugins::PluginDescriptor *d = PluginForFolder(game.packagePath);
+    if (!d || d->networkIdentity == OmniPlugins::NetworkNone)
+        return NULL;
+    return d->networkName;
+}
+
+bool IsPluginNetworkGame(const InstalledGame &game)
+{
+    return PluginNetworkName(game) != NULL;
+}
+
+bool IsPluginNetworkFolder(const char *folder)
+{
+    if (!folder)
+        return false;
+    const OmniPlugins::Request request = { folder };
+    return OmniPlugins::NetworkManagedFolder(
+        request, OmniPlugins::BuiltInPlugins(), OmniPlugins::BuiltinPluginCount);
+}
+
+bool PluginGameOffline(const InstalledGame &game)
+{
+    if (!game.folder)
+        return false;
+    const OmniPlugins::PluginDescriptor *d = PluginForFolder(game.packagePath);
+    if (!d || d->networkIdentity == OmniPlugins::NetworkNone)
+        return false;
+    return !NetworkReachableProbe(d->networkIdentity);
+}
+
+static OmniPlugins::LaunchPlan PreparePluginLaunch(const InstalledGame &game)
+{
+    if (!game.folder) return OmniPlugins::EmptyPlan();
+    const OmniPlugins::Request request = { game.packagePath };
+    const OmniPlugins::Services services = PluginServices();
+    return OmniPlugins::ResolveBuiltInLaunch(request, services, g_pluginState);
+}
+
+const char *PluginLaunchBlockReason(const InstalledGame &game)
+{
+    const OmniPlugins::LaunchPlan plan = PreparePluginLaunch(game);
+    return plan.action == OmniPlugins::BlockLaunch ? plan.reason : NULL;
+}
+
+// The folder that holds a file path, for the provider preflight below.
+static bool ParentFolderOfFile(const char *file, char *out, size_t outSize)
+{
+    if (!file || !out || outSize < 8)
+        return false;
+    out[0] = '\0';
+    const char *slash = strrchr(file, '\\');
+    if (!slash || slash == file)
+        return false;
+    const size_t len = (size_t)(slash - file);
+    // Need "D:\X" at least: a root folder is not a game folder.
+    if (len < 4 || len >= outSize || file[len - 1] == ':')
+        return false;
+    memcpy(out, file, len);
+    out[len] = '\0';
+    return true;
+}
+
+static OmniPlugins::LaunchPlan PreparePathPluginLaunch(const char *file)
+{
+    char folder[OmniPlugins::PathCapacity];
+    if (!ParentFolderOfFile(file, folder, sizeof(folder)))
+        return OmniPlugins::EmptyPlan();
+    const OmniPlugins::Request request = { folder };
+    const OmniPlugins::Services services = PluginServices();
+    return OmniPlugins::ResolveBuiltInLaunch(request, services, g_pluginState);
+}
+
+const char *PluginLaunchBlockReasonForPath(const char *file)
+{
+    const OmniPlugins::LaunchPlan plan = PreparePathPluginLaunch(file);
+    if (plan.action == OmniPlugins::BlockLaunch)
+        return plan.reason;
+    if (plan.action == OmniPlugins::LaunchDefaultXex && strcmp(file, plan.executable) != 0)
+        return "NetISO tile can only start through its default.xex launcher.";
+    return NULL;
+}
+
 void LaunchInstalledGame(const InstalledGame &game)
 {
     if (IsIndieGame(INDIE_GAMES_TITLE_ID, game.contentType) && !game.folder)
     {
         LaunchIndieGame(game);
         return;
+    }
+    // External launcher folders have their own start contract. In particular,
+    // do not attach a trainer to a stamped NetISO launcher or replace its
+    // default.xex with a game-specific executable override.
+    if (game.folder)
+    {
+        const OmniPlugins::LaunchPlan plan = PreparePluginLaunch(game);
+        if (plan.action == OmniPlugins::BlockLaunch)
+        {
+            dprintf("[launch] plugin %s blocked launch: %s\n",
+                    plan.provider ? plan.provider : "unknown",
+                    plan.reason ? plan.reason : "unknown reason");
+            LogFlush();
+            return;
+        }
+        if (plan.action == OmniPlugins::LaunchDefaultXex)
+        {
+            dprintf("[launch] provider %s: %s\n", plan.provider, plan.executable);
+            LaunchByDriveName(plan.executable);
+            LaunchExecutable(plan.executable);
+            return;
+        }
     }
     StartTrainerFor(game.titleId, game.displayName);
     if (game.folder)
@@ -256,6 +538,32 @@ void LaunchApp(const char *path)
 {
     if (EndsWith(path, ".xex") || EndsWith(path, ".xbe"))
     {
+        // A program inside a provider-managed folder (Hdd1:\NetISO tiles)
+        // follows the same guard as a library launch, so Files and the app
+        // launcher cannot start a tile while its plugin is disabled.
+        const OmniPlugins::LaunchPlan plan = PreparePathPluginLaunch(path);
+        if (plan.action == OmniPlugins::BlockLaunch)
+        {
+            dprintf("[launch] plugin %s blocked launch: %s\n",
+                    plan.provider ? plan.provider : "unknown",
+                    plan.reason ? plan.reason : "unknown reason");
+            LogFlush();
+            return;
+        }
+        if (plan.action == OmniPlugins::LaunchDefaultXex)
+        {
+            if (strcmp(path, plan.executable) != 0)
+            {
+                dprintf("[launch] plugin %s blocked launch: %s is not the tile launcher\n",
+                        plan.provider ? plan.provider : "unknown", path);
+                LogFlush();
+                return;
+            }
+            dprintf("[launch] provider %s: %s\n", plan.provider, plan.executable);
+            LaunchByDriveName(plan.executable);
+            LaunchExecutable(plan.executable);
+            return;
+        }
         // An app like RetroArch is a launcher that starts its cores through
         // game:\ - which went back to the stock dashboard when it was started
         // by its device's path. By its drive's name first, then that.

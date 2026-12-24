@@ -27,6 +27,7 @@ end-to-end on real hardware against a real 27-game library.
 #include "FolderGames.h"
 #include "ScanProgress.h" // a library read's progress, issue #21
 #include "Launch.h"
+#include "../plugins/PluginRegistry.h"
 #include "Trainers.h" // the cheat picker
 #include "LibraryCache.h"
 #include "Recents.h"
@@ -394,6 +395,22 @@ static bool SettingsGets(char *line, int size, SettingsIn *in)
             break;
     }
     line[n] = '\0';
+    return true;
+}
+
+// One whole logical line of the settings copy, exactly as stored (including
+// CR, NUL bytes and very long lines). SettingsGets keeps fgets's fixed-size
+// split for the reading helpers; rewrites use this so unknown or malformed
+// lines are never split, shortened or lost.
+static bool SettingsGetsWholeLine(std::string &line, SettingsIn *in)
+{
+    line.clear();
+    if (in == NULL || in->at >= in->text.size())
+        return false;
+    const size_t start = in->at;
+    const size_t nl = in->text.find('\n', start);
+    in->at = (nl == std::string::npos) ? in->text.size() : nl + 1;
+    line.assign(in->text, start, in->at - start);
     return true;
 }
 
@@ -4241,12 +4258,15 @@ static bool SetSettingsValue(const char *key, const char *value)
     SettingsIn *in = OpenSettings(inCopy) ? &inCopy : NULL;
     if (in != NULL)
     {
-        char line[512];
-        while (SettingsGets(line, sizeof(line), in) != NULL)
+        std::string line;
+        while (SettingsGetsWholeLine(line, in))
         {
-            // Same matching rule as GetSettingsPath, so the line replaced here
-            // is the line that would have been read.
-            if (!replaced && line[0] != '#' && strncmp(line, key, keyLen) == 0)
+            // Same key prefix rule as GetSettingsPath, on the whole line so a
+            // long line is replaced or kept intact. Every other line (comments,
+            // unknown keys, malformed text) is kept byte for byte.
+            const bool isKey = !line.empty() && line[0] != '#' &&
+                               line.size() >= keyLen && line.compare(0, keyLen, key) == 0;
+            if (!replaced && isKey)
             {
                 contents += key;
                 contents += value;
@@ -4269,6 +4289,57 @@ static bool SetSettingsValue(const char *key, const char *value)
     }
 
     return CommitSettings(contents);
+}
+
+static OmniPlugins::PluginState g_pluginSettings;
+
+static bool ReadPluginSettingFromFile(const char *key, char *out, size_t outSize)
+{
+    GetSettingsShort(key, out, outSize);
+    return out[0] != '\0';
+}
+
+static bool WritePluginSettingToFile(const char *key, const char *value)
+{
+    return SetSettingsValue(key, value);
+}
+
+// Reloaded at startup and after every toggle, so the switches in settings.txt
+// are the only source of truth and survive a relaunch.
+static void ApplyPluginSettings()
+{
+    OmniPlugins::LoadPluginSettings(g_pluginSettings, ReadPluginSettingFromFile);
+    char host[64];
+    GetSettingsShort("netiso-pc: ", host, sizeof(host));
+    ConfigureNetIsoProbe(host);
+    ConfigureLaunchPlugins(g_pluginSettings);
+}
+
+static void ToggleBuiltInPlugin(int index)
+{
+    if (index < 0 || index >= OmniPlugins::BuiltinPluginCount) return;
+    OmniPlugins::PluginState next = g_pluginSettings;
+    next.enabled[index] = !next.enabled[index];
+    if (OmniPlugins::SavePluginEnabled(index, next, WritePluginSettingToFile))
+    {
+        ApplyPluginSettings();
+        if (g_pluginSettings.enabled[index] != next.enabled[index])
+            ShowMessageUI("Plugin setting not saved", "settings.txt did not keep the new value.", NULL);
+    }
+    else
+        ShowMessageUI("Plugin setting not saved", "Could not write settings.txt.", NULL);
+}
+
+static void RunBuiltInPluginTest(int index)
+{
+    if (index < 0 || index >= OmniPlugins::BuiltinPluginCount) return;
+    const OmniPlugins::PluginDescriptor &d = OmniPlugins::BuiltInPlugins()[index];
+    const OmniPlugins::DiagnosticResult result =
+        OmniPlugins::RunDiagnostic(d, g_pluginSettings.enabled[index]);
+    dprintf("[plugins] %s diagnostic: %s - %s\n", d.id, result.passed ? "PASS" : "FAIL",
+            result.message ? result.message : "(no message)");
+    LogFlush();
+    ShowMessageUI(d.name, result.message, NULL);
 }
 
 // Tidies a typed folder path into the form the library scan expects: no
@@ -4384,10 +4455,12 @@ static bool WriteSettingsLines(const char *key, const char *const *values, int c
     SettingsIn *in = OpenSettings(inCopy) ? &inCopy : NULL;
     if (in != NULL)
     {
-        char line[512];
-        while (SettingsGets(line, sizeof(line), in) != NULL)
+        std::string line;
+        while (SettingsGetsWholeLine(line, in))
         {
-            if (line[0] != '#' && strncmp(line, key, keyLen) == 0)
+            const bool isKey = !line.empty() && line[0] != '#' &&
+                               line.size() >= keyLen && line.compare(0, keyLen, key) == 0;
+            if (isKey)
             {
                 if (!placed)
                     contents += paths;
@@ -7312,19 +7385,49 @@ static int MergeNewGames(Library &lib, int from, int found)
         bool gone = false;
         // Without a title ID, or a 360 executable without a media ID - homebrew,
         // mostly - there's nothing to tell one from another by: each is its
-        // own. Issue #38.
-        const bool noIds = game.titleId == 0 || (game.folder && game.mediaId == 0 &&
-                                                 game.contentType != GOD_CONTENT_XBOX_ORIGINAL);
+        // own. Issue #38. A no-title-ID entry never merges. A no-media-ID
+        // folder game still takes part in the local-vs-network rule below,
+        // where the shared title ID is enough to prefer the local copy.
+        const bool noTitle = game.titleId == 0;
+        const bool noIds = noTitle || (game.folder && game.mediaId == 0 &&
+                                       game.contentType != GOD_CONTENT_XBOX_ORIGINAL);
         // An extracted game left in a content folder is a mod installed
         // beside its original (Rock Band 3 Deluxe, issue #46), not a copy.
         const bool contentFolderGame = game.folder && InContentTypeFolder(game.packagePath);
-        for (int j = 0; j < kept && !gone && !noIds && !contentFolderGame; ++j)
+        const bool gameNetwork = IsPluginNetworkGame(game);
+        for (int j = 0; j < kept && !gone && !noTitle && !contentFolderGame; ++j)
         {
             InstalledGame &listed = lib.games[j];
             if (listed.titleId != game.titleId || (listed.folder && InContentTypeFolder(listed.packagePath)))
                 continue;
+            const bool listedNetwork = IsPluginNetworkGame(listed);
             unsigned long mediaId = 0;
-            if (IsSetDisc(listed) && IsSetDisc(game))
+            if (!gone && listedNetwork != gameNetwork)
+            {
+                // Same release (or same title ID with an unknown media/disc
+                // ID) kept both as a network tile and locally: the local copy
+                // wins, whichever folder the scan found first.
+                OmniPlugins::CopySlot a = { listed.titleId, listed.mediaId, listed.discNumber, listedNetwork };
+                OmniPlugins::CopySlot b = { game.titleId, game.mediaId, game.discNumber, gameNetwork };
+                const OmniPlugins::CopyPreference preference = OmniPlugins::PreferLocalNetworkCopy(a, b);
+                if (preference == OmniPlugins::CopyReplaceListedWithCandidate)
+                {
+                    dprintf("  %s -> local copy replaces network tile %s\n", game.packagePath, listed.packagePath);
+                    InstalledGame local = game;
+                    memset(&game, 0, sizeof(game));
+                    FreeInstalledGames(&listed, 1);
+                    listed = local;
+                    gone = true;
+                }
+                else if (preference == OmniPlugins::CopyKeepListed)
+                {
+                    FreeInstalledGames(&game, 1);
+                    gone = true;
+                }
+            }
+            if (noIds)
+                continue; // no further duplicate rules without a media/disc ID
+            if (!gone && IsSetDisc(listed) && IsSetDisc(game))
             {
                 if (!GameHasDisc(listed, game.discNumber, &mediaId))
                 {
@@ -7339,7 +7442,7 @@ static int MergeNewGames(Library &lib, int from, int found)
                     gone = true;
                 }
             }
-            else if (listed.mediaId == game.mediaId && listed.discNumber == game.discNumber &&
+            else if (!gone && listed.mediaId == game.mediaId && listed.discNumber == game.discNumber &&
                      KeptTheSameWay(listed, game))
             {
                 FreeInstalledGames(&game, 1);
@@ -7469,6 +7572,21 @@ static void ReadLibrary(Library &lib, const LibraryFolders &folders)
             _snprintf(game.displayName, sizeof(game.displayName), shared ? "%s (extracted)" : "%s", listed);
         else if (inContent)
             _snprintf(game.displayName, sizeof(game.displayName), "Title %08lX", game.titleId);
+        game.displayName[sizeof(game.displayName) - 1] = '\0';
+    }
+
+    // A network tile whose PC server does not answer shows it on its name, so
+    // it is clear before pressing A. Launch is also blocked with the same
+    // plain message; local games are left exactly as they are.
+    for (int i = 0; i < lib.count; ++i)
+    {
+        InstalledGame &game = lib.games[i];
+        const char *network = PluginNetworkName(game);
+        if (network == NULL || !PluginGameOffline(game))
+            continue;
+        const size_t len = strlen(game.displayName);
+        if (len + 1 < sizeof(game.displayName))
+            _snprintf(game.displayName + len, sizeof(game.displayName) - len, " (%s offline)", network);
         game.displayName[sizeof(game.displayName) - 1] = '\0';
     }
 
@@ -7677,7 +7795,9 @@ enum SettingsRow
     SETTINGS_ROW_EDIT_HOME,    // goes to Home and edits it
     SETTINGS_ROW_CREDITS,        // where the Store's details and art come from
     SETTINGS_ROW_RUN_SETUP,      // first setup, from the start
-    SETTINGS_ROW_POWER_ON        // launch.ini's Default= set to Omni360, or back
+    SETTINGS_ROW_POWER_ON,       // launch.ini's Default= set to Omni360, or back
+    SETTINGS_ROW_PLUGIN_TOGGLE,
+    SETTINGS_ROW_PLUGIN_DIAGNOSTIC
 };
 
 // Rescans with the library folders now in settings.txt.
@@ -17839,10 +17959,11 @@ enum SettingsSection
     SETTINGS_SECTION_STORAGE,
     SETTINGS_SECTION_LANGUAGE,
     SETTINGS_SECTION_ABOUT,
+    SETTINGS_SECTION_PLUGINS,
     SETTINGS_SECTION_COUNT
 };
 
-static const StringId kSettingsSectionIds[SETTINGS_SECTION_COUNT] =
+static const StringId kSettingsSectionIds[SETTINGS_SECTION_COUNT - 1] =
 {
     STR_SETTINGS_GENERAL,
     STR_SETTINGS_PERSONALIZE,
@@ -17886,9 +18007,16 @@ static unsigned long StorageKeyFor(const InstalledGame &game)
 static void FillStorageRequest(const Library &lib, const char *gamesPath, StorageScanRequest &request)
 {
     memset(&request, 0, sizeof(request));
-    _snprintf(request.roots[request.rootCount++], sizeof(request.roots[0]), "%s", gamesPath);
+    // A network folder is never a local storage root: do not walk or delete
+    // under it, even when it is also set as a games folder.
+    if (!IsPluginNetworkFolder(gamesPath))
+        _snprintf(request.roots[request.rootCount++], sizeof(request.roots[0]), "%s", gamesPath);
     for (int p = 0; p < g_moreGamesPathCount && request.rootCount < STORAGE_MAX_ROOTS; ++p)
+    {
+        if (IsPluginNetworkFolder(g_moreGamesPaths[p]))
+            continue;
         _snprintf(request.roots[request.rootCount++], sizeof(request.roots[0]), "%s", g_moreGamesPaths[p]);
+    }
     // Packages the library found deeper than a folder's top - Games on Demand
     // under named folders (issue #20) - are walked from the folder holding
     // their title ID folder, or Storage counts them as Other (issue #94).
@@ -17918,7 +18046,10 @@ static void FillStorageRequest(const Library &lib, const char *gamesPath, Storag
     }
     for (int i = 0; i < lib.count && request.folderCount < STORAGE_MAX_FOLDERS; ++i)
     {
-        if (!lib.games[i].folder)
+        // Network tiles live in Hdd1:\NetISO only as launcher pointers; they
+        // hold none of the game on this console, so they are kept out of
+        // local storage totals and out of the Storage page's removal list.
+        if (!lib.games[i].folder || IsPluginNetworkGame(lib.games[i]))
             continue;
         // The whole game's folder, every disc of it.
         StorageFolderGame &f = request.folders[request.folderCount++];
@@ -18804,6 +18935,24 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         }
     }
 
+    if (page.section == SETTINGS_SECTION_PLUGINS)
+    {
+        AddSettingsRow(page, SETTINGS_VIEW_HEADING, "Source-level Plugin SDK v2");
+        const OmniPlugins::PluginDescriptor *plugins = OmniPlugins::BuiltInPlugins();
+        for (int i = 0; i < OmniPlugins::BuiltinPluginCount; ++i)
+        {
+            const OmniPlugins::PluginDescriptor &p = plugins[i];
+            if (!OmniPlugins::ValidDescriptor(p)) continue;
+            SettingsRowView &row = AddSettingsRow(page, SETTINGS_VIEW_LINE, p.name);
+            page.args[page.count - 1] = i;
+            row.help = p.description;
+            AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_PLUGIN_TOGGLE, p.description);
+            page.rows[page.count - 1].controls[0].on = g_pluginSettings.enabled[i];
+            if (g_pluginSettings.enabled[i] && p.diagnostic)
+                AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, "Run test", SETTINGS_ROW_PLUGIN_DIAGNOSTIC, p.description);
+        }
+    }
+
     if (page.section == SETTINGS_SECTION_ABOUT)
     {
         // The version, and whether there's a newer one.
@@ -19179,6 +19328,8 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
 
     switch (row)
     {
+    case SETTINGS_ROW_PLUGIN_TOGGLE: ToggleBuiltInPlugin(arg); break;
+    case SETTINGS_ROW_PLUGIN_DIAGNOSTIC: RunBuiltInPluginTest(arg); break;
     case SETTINGS_ROW_GAMES_FOLDER: ChangeGamesFolder(lib, gamesPath, gamesPathSize, outcome); break;
     case SETTINGS_ROW_ADDONS_DRIVE: ChangeAddOnsDrive(lib, gamesPath, outcome); break;
     case SETTINGS_ROW_OG_INSTALL:   ChangeOgInstallFolder(lib, gamesPath, outcome); break;
@@ -22881,7 +23032,13 @@ static void PlayLibraryGame(const InstalledGame &listed)
         return;
     if (game.contentType == GOD_CONTENT_XBOX_ORIGINAL && !XboxEmulatorReady(game.titleId))
         return;
-    if (!ConfirmTrainerLaunch(game))
+    const char *pluginBlocked = PluginLaunchBlockReason(game);
+    if (pluginBlocked)
+    {
+        ShowMessageUI("Plugin launch blocked", pluginBlocked, NULL);
+        return;
+    }
+    if (!IsPluginManagedGame(game) && !ConfirmTrainerLaunch(game))
         return;
     if (!ConfirmLeaving())
         return;
@@ -25041,7 +25198,7 @@ static void PublishSidebar(const Shell &shell, const Library &lib)
 
     // Settings lists its sections in the pages' place.
     for (int s = 0; s < SETTINGS_SECTION_COUNT; ++s)
-        kSettingsSectionNames[s] = Tr(kSettingsSectionIds[s]);
+        kSettingsSectionNames[s] = s == SETTINGS_SECTION_PLUGINS ? "Plugins" : Tr(kSettingsSectionIds[s]);
     sidebar.sections = kSettingsSectionNames;
     sidebar.sectionCount = shell.page == SHELL_PAGE_SETTINGS ? SETTINGS_SECTION_COUNT : 0;
     sidebar.section = shell.settings.section;
@@ -29951,6 +30108,12 @@ static bool AppSocketsAnswered(const InstalledGame &app)
 // A on an app. Returns only if it didn't start, having said so.
 static void PlayApp(const InstalledGame &app)
 {
+    const char *pluginBlocked = PluginLaunchBlockReasonForPath(app.packagePath);
+    if (pluginBlocked)
+    {
+        ShowMessageUI("Plugin launch blocked", pluginBlocked, NULL);
+        return;
+    }
     if (!AppSocketsAnswered(app))
         return;
     if (!ConfirmLeaving())
@@ -32903,8 +33066,16 @@ static bool FilesInput(Shell &shell, const UiInput &input, const char *gamesPath
         // trying a build without adding its folder anywhere.
         const char *name = L.entries[shell.filesSelected[pane]].name;
         char file[MAX_TEXT_LENGTH];
-        if (FolderChild(path, name, file, sizeof(file)) && ConfirmLeaving())
+        if (FolderChild(path, name, file, sizeof(file)))
         {
+            const char *pluginBlocked = PluginLaunchBlockReasonForPath(file);
+            if (pluginBlocked)
+            {
+                ShowMessageUI("Plugin launch blocked", pluginBlocked, NULL);
+                return true;
+            }
+            if (!ConfirmLeaving())
+                return true;
             dprintf("Starting from Files: %s\n", file);
             RenderLaunchFrame(Tr(STR_STARTING), name, 0);
             LaunchApp(file);
@@ -36643,6 +36814,7 @@ int main()
     const bool justTurnedOn = ConsoleJustTurnedOn();
 
     const bool firstStart = WriteNewUserDefaults();
+    ApplyPluginSettings();
     g_coversHeld = SetupHoldsCovers(firstStart);
 
     // The network stack, kept up for the session, and the network as the app

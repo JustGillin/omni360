@@ -147,6 +147,10 @@ A download coming through your computer shows its speed in green with **+ PC**. 
 
 <br>
 
+## Plugins (preview)
+
+**Settings → Plugins** holds three built-in entries, all off by default: **Network games (NetISO)**, **SDK diagnostics** (with a read-only **Run test** when enabled) and **Example plugin (SDK sample)**. Plugins are compiled-in C++ source registered at build time (`plugins/sdk/`); there is no runtime plugin loader or third-party binary ABI. The optional NetISO adapter launches existing [NetISO Manager](https://github.com/HB-Agadir/NetISO-Manager) tiles under `Hdd1:\NetISO` and never installs or changes the driver or `launch.ini`; network tiles stay out of Storage totals, and a local copy wins over a network tile. See [docs/plugins.md](docs/plugins.md) for behavior, tests and hardware status, and [plugins/netiso/pc/README.md](plugins/netiso/pc/README.md) for the optional PC tile bridge.
+
 ## Known limitations
 
 - **Downloads are slower than on a PC** — usually 2-4 MB/s from Internet Archive, so a game takes half an hour or more, where a PC on the same internet gets 5-8 MB/s. It's the 360's own networking, not your internet or Omni360. First setup tells you what your console gets, and **Settings → General → Speed test** checks it in more detail in about a minute, and the optional [PC helper](#faster-downloads-with-the-pc-helper-optional) can get around it, up to about 10 MB/s. [Why the 360 is slower](docs/download-speed.md) has the details and measurements.
