@@ -180,6 +180,12 @@ int CoverBannerBuiltIn(int kind); // the banner a kind has until Settings says a
 // Which of the homebrew kinds each homebrew key is: the shelves' items. Replaces
 // the last list; any thread.
 void SetCoverBannerKinds(const unsigned long *keys, const int *kinds, int count);
+// Library games drawn by another key than their own - a name's LaunchBox
+// cover, or a shared title ID's entry: drawn[i]'s tile takes the banner
+// kept by own[i] (its title ID, or its own entry key) and the kind of
+// kindOf[i] (its title ID). Replaces the last list; any thread.
+void SetCoverBannerAliases(const unsigned long *drawn, const unsigned long *own, const unsigned long *kindOf,
+                           int count);
 int CoverBannerCount();
 const char *CoverBannerWord(int banner); // its word in settings.txt
 int CoverBannerByWord(const char *word); // -1 if no banner has it

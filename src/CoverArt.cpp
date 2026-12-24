@@ -1535,11 +1535,38 @@ static const unsigned long *BannerLocked(int which)
 static unsigned long g_kindKeys[MAX_KEY_KINDS];
 static unsigned char g_keyKinds[MAX_KEY_KINDS];
 static int g_keyKindCount = 0;
+// Library games drawn by another key than their own (SetCoverBannerAliases).
+#define MAX_BANNER_ALIASES 2304
+struct BannerAlias
+{
+    unsigned long drawn, own, kindOf;
+};
+static BannerAlias g_bannerAliases[MAX_BANNER_ALIASES];
+static int g_bannerAliasCount = 0;
+
 static void MakeBannerLock();
+
+// Under g_bannerLock: the alias for a drawn key, or NULL.
+static const BannerAlias *AliasLocked(unsigned long key)
+{
+    for (int i = 0; i < g_bannerAliasCount; ++i)
+        if (g_bannerAliases[i].drawn == key)
+            return &g_bannerAliases[i];
+    return NULL;
+}
 
 // Which kind a game's tile is.
 static int BannerFor(unsigned long titleId)
 {
+    {
+        // Drawn by a name's key or an entry's: its title's kind.
+        MakeBannerLock();
+        EnterCriticalSection(&g_bannerLock);
+        const BannerAlias *alias = AliasLocked(titleId);
+        if (alias != NULL && alias->kindOf != 0)
+            titleId = alias->kindOf;
+        LeaveCriticalSection(&g_bannerLock);
+    }
     if (IsHomebrewCoverKey(titleId))
     {
         int kind = BANNER_HOMEBREW;
@@ -1589,6 +1616,24 @@ static void MakeBannerLock()
         InitializeCriticalSection(&g_bannerLock);
         g_bannerLockMade = true;
     }
+}
+
+void SetCoverBannerAliases(const unsigned long *drawn, const unsigned long *own, const unsigned long *kindOf,
+                           int count)
+{
+    MakeBannerLock();
+    EnterCriticalSection(&g_bannerLock);
+    g_bannerAliasCount = 0;
+    for (int i = 0; i < count && g_bannerAliasCount < MAX_BANNER_ALIASES; ++i)
+    {
+        if (drawn[i] == 0 || drawn[i] == own[i])
+            continue;
+        g_bannerAliases[g_bannerAliasCount].drawn = drawn[i];
+        g_bannerAliases[g_bannerAliasCount].own = own[i];
+        g_bannerAliases[g_bannerAliasCount].kindOf = kindOf[i];
+        ++g_bannerAliasCount;
+    }
+    LeaveCriticalSection(&g_bannerLock);
 }
 
 int CoverBannerBuiltIn(int kind)
@@ -1818,7 +1863,12 @@ static int TileBanner(unsigned long key)
     const int kind = BannerFor(key);
     MakeBannerLock();
     EnterCriticalSection(&g_bannerLock);
-    int banner = GameBannerLocked(key);
+    // Its own is kept by the game's key, which may not be the one it's drawn by.
+    const BannerAlias *alias = AliasLocked(key);
+    int banner = GameBannerLocked(alias != NULL ? alias->own : key);
+    // One sharing its title ID: the title's until it has its own, as its art does (#77).
+    if (banner < 0 && alias != NULL && alias->kindOf != 0 && alias->kindOf != alias->own)
+        banner = GameBannerLocked(alias->kindOf);
     if (banner < 0)
         banner = g_kindBanner[kind];
     LeaveCriticalSection(&g_bannerLock);

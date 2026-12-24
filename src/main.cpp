@@ -7035,6 +7035,21 @@ static void AssignEntryCovers(const Library &lib)
             game.coverKey = ListedNameCoverKey(game.displayName);
     }
     ForgetCustomCovers();
+
+    // Each game drawn by another key than its own - a name's or an entry's -
+    // keeps its banner by its own and takes its title's kind (CoverArt.h).
+    static unsigned long drawn[MAX_INSTALLED_GAMES], own[MAX_INSTALLED_GAMES], kindOf[MAX_INSTALLED_GAMES];
+    int aliases = 0;
+    for (int i = 0; i < lib.count && aliases < MAX_INSTALLED_GAMES; ++i)
+    {
+        const InstalledGame &game = lib.games[i];
+        if (GameCoverKey(game) == GameArtKey(game))
+            continue;
+        drawn[aliases] = GameCoverKey(game);
+        own[aliases] = GameArtKey(game);
+        kindOf[aliases++] = game.titleId != 0 ? game.titleId : GameArtKey(game);
+    }
+    SetCoverBannerAliases(drawn, own, kindOf, aliases);
 }
 
 // First setup holds the library's covers back until its Import step is
@@ -19622,13 +19637,17 @@ static void ChooseKindBanner(int kind, const Library &lib)
 }
 
 // Y -> Change banner: a game's own, by the key its cover is drawn by.
-static void ChangeGameBanner(unsigned long key, const char *shown)
+// key keeps it; drawn is the key its tile is drawn by - a library game's
+// may be a name's (GameCoverKey), and is told to CoverArt by AssignEntryCovers.
+static void ChangeGameBanner(unsigned long key, unsigned long drawn, const char *shown)
 {
     if (key == 0)
         return;
-    const int kind = CoverBannerKind(key);
+    if (drawn == 0)
+        drawn = key;
+    const int kind = CoverBannerKind(drawn);
     const int own = GameCoverBanner(key);
-    unsigned long *front = ShownCoverFront(key);
+    unsigned long *front = ShownCoverFront(drawn);
     char heading[300];
     _snprintf(heading, sizeof(heading), "%s" STORE_MIDDOT "%s", Tr(STR_CHANGE_BANNER), shown);
     heading[sizeof(heading) - 1] = '\0';
@@ -19638,7 +19657,7 @@ static void ChangeGameBanner(unsigned long key, const char *shown)
         return;
     if (SetGameCoverBanner(key, picked))
     {
-        ReloadBoxArt(key);
+        ReloadBoxArt(drawn);
         ShowShellToast(Tr(STR_BANNER_CHANGED), shown, UI_TOAST_SUCCESS);
     }
     else
@@ -29372,8 +29391,9 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     }
     labels[count] = Tr(STR_CHANGE_COVER);
     options[count++] = OPTION_CHANGE_COVER;
-    // The banner beside it: by the key its tile is drawn by.
-    const unsigned long bannerKey = titleId != 0 ? titleId : artKey;
+    // The banner beside it: kept by the game's own key, drawn by its cover's.
+    const unsigned long bannerKey = artKey;
+    const unsigned long bannerDrawn = GameCoverKey(lib.games[index]);
     if (bannerKey != 0)
     {
         labels[count] = Tr(STR_CHANGE_BANNER);
@@ -29529,7 +29549,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         RequestLibraryCovers(lib); // which key each entry is drawn by may have changed
     }
     else if (picked >= 0 && options[picked] == OPTION_CHANGE_BANNER)
-        ChangeGameBanner(bannerKey, shown);
+        ChangeGameBanner(bannerKey, bannerDrawn, shown);
     else if (picked >= 0 && options[picked] == OPTION_CHANGE_BACKGROUND)
         ChangeGameArt(titleId != 0 ? titleId : artKey, shown, false, artKey); // its title's sources, kept as its own
     else if (picked >= 0 && options[picked] == OPTION_CHANGE_LOGO)
@@ -30294,7 +30314,7 @@ static bool DiscArtOptions(const Shell &shell)
     if (picked == 0)
         ChangeGameCover(titleId, shown);
     else if (picked == 1)
-        ChangeGameBanner(titleId, shown);
+        ChangeGameBanner(titleId, 0, shown);
     else if (picked == 2 || picked == 3)
         ChangeGameArt(titleId, shown, picked == 3);
     ReleaseDialogBackdrop();
@@ -30370,7 +30390,7 @@ static void ShelfItemOptions(Shelf &shelf)
     if (option == APP_CHANGE_COVER)
         ChangeGameCover(key, shown); // its cover is asked for by this key
     else if (option == APP_CHANGE_BANNER)
-        ChangeGameBanner(key, shown);
+        ChangeGameBanner(key, 0, shown);
     else if (option == APP_CHANGE_BACKGROUND || option == APP_CHANGE_LOGO)
         ChangeGameArt(key, shown, option == APP_CHANGE_LOGO);
     else if (option == APP_DETAILS)
