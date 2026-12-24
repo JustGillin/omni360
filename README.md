@@ -156,6 +156,7 @@ A download coming through your computer shows its speed in green with **+ PC**. 
 - **On a 4:3 screen, Home is drawn in a 16:9 band** across the middle, the wallpaper filling above and below, so every theme keeps its layout. The rest of the app uses the whole screen.
 - **A scratched disc can fail partway through a disc install.** Lower the disc read speed in Settings and try again.
 - **A game disc that was in the tray when the console started can say "Unrecognized Disc"** on consoles modded with BadAvatar/XeUnshackle. The console checks the disc while the exploit is starting up and rejects it until it's taken out. Eject it and put it back in, and it plays — from Omni360, Aurora or the stock dashboard alike. Omni360 can still read and install the disc either way.
+- **The library lists up to 2048 games.** Past that, the folders listed last in **Settings → Library** aren't all read.
 - **Key entry** on the on-screen keyboard isn't masked.
 - **Time played starts counting once Omni360 has opened** since the console was turned on, since that's when it loads the part that counts. As your dashboard, that's from the start. Turning the console off mid-game loses up to a minute.
 - **DLC matching is deliberately loose**, since packs are named every which way, so it can offer the wrong pack. You always confirm the pack yourself.

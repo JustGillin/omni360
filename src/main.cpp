@@ -172,7 +172,11 @@ static bool StartsAtPowerOn();
 #define CONTENT_BASE_SUFFIX "\\Content\\0000000000000000" // the layout the dashboard and Aurora read content from
 #define CONTENT_BASE_PATH_DEFAULT "Hdd1:" CONTENT_BASE_SUFFIX
 #define GAMES_PATH_DEFAULT CONTENT_BASE_PATH_DEFAULT // where the dashboard itself keeps installed games
-#define MAX_INSTALLED_GAMES 1024 // issue #20 has 355; covers are kept to LibraryCoverRoom()
+// The most games the library lists. Issue #153 had over 1,080, so 1024 cut
+// off its last folder. An entry is about 830 bytes, and the list is held
+// twice while a rescan builds the fresh one: 3.4 MB at 2048. Covers are
+// kept to LibraryCoverRoom(), not this.
+#define MAX_INSTALLED_GAMES 2048
 
 // (There is deliberately no auto-select threshold here any more - see the
 // comment above the pickers.)
@@ -7481,6 +7485,9 @@ static void ReadLibrary(Library &lib, const LibraryFolders &folders)
         qsort(lib.games, lib.count, sizeof(InstalledGame), CompareGamesByName);
 
     dprintf("Found %d installed games in %d folder(s)\n", lib.count, folders.count);
+    if (lib.count >= MAX_INSTALLED_GAMES)
+        dprintf("[library] full: %d games is the most it lists, so the rest of the folders above weren't all read\n",
+                MAX_INSTALLED_GAMES);
     dprintf("[timing] scan: names + sort %.1f ms\n", ImageTimerMs() - namingStart);
     ScanProgressEnd();
 }
