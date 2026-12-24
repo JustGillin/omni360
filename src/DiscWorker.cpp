@@ -445,6 +445,10 @@ struct InstallProgress
 {
     DiscJob *job;
     DWORD startTick;
+    // A play disc's add-ons carry on from where its package left off, out
+    // of both together, so the bar doesn't jump back. 0 total: the step's own.
+    unsigned long long base, total;
+    InstallProgress() : job(NULL), startTick(0), base(0), total(0) {}
 };
 
 // Called by GodConvert after every 816KB: the numbers for the Queue page, and
@@ -457,6 +461,9 @@ static bool InstallProgressCallback(unsigned long long done, unsigned long long 
 
     DWORD elapsedMs = GetTickCount() - p->startTick;
     unsigned long long bytesPerSec = (elapsedMs > 0) ? done * 1000ULL / elapsedMs : 0;
+    done += p->base;
+    if (p->total != 0)
+        total = p->total;
 
     EnterCriticalSection(&g_lock);
     QueueJobSnapshot &s = p->job->snap;
@@ -600,9 +607,11 @@ static void RunInstall(DiscJob *job, const char *gamesPath)
     // Content folder rather than installing itself (see GodIsContentDisc).
     const bool contentDisc = !IsCompilationDisc(info.title.titleId) && GodIsContentDisc(info);
     const bool asFolder = !contentDisc && InstallDiscAsFolderGame(info.title);
+    // A play disc's package has the add-ons it carries for its own game
+    // beside it (see below): room for both.
     const unsigned long long installSize = contentDisc ? info.contentBytes
                                            : asFolder  ? info.usedSize
-                                                       : info.outputSize;
+                                                       : info.outputSize + info.contentBytes;
     dprintf("[disc] files %I64u bytes, %I64u of them under content\n", info.fileBytes, info.contentBytes);
     if (contentDisc)
         dprintf("[disc] a content disc - installing its packages\n");
@@ -747,10 +756,51 @@ static void RunInstall(DiscJob *job, const char *gamesPath)
                         GodResultText(built));
             }
         }
+        // Its add-ons, below, on the same bar - known before it starts.
+        if (info.contentBytes > 0 && info.title.contentType != GOD_CONTENT_XBOX_ORIGINAL)
+            progress.total = info.usedSize + info.contentBytes;
         ReadAheadSource ahead(source, 1024 * 1024, 8);
         result = GodConvert(&ahead, info, gamesPath, job->snap.gameName, iconSize > 0 ? icon : NULL, iconSize,
                             InstallProgressCallback, &progress, packagePath, sizeof(packagePath), &timings);
         ClearInstallMarker();
+    }
+
+    // Some games install add-ons from their own disc: Need for Speed: Rivals'
+    // 1.6 GB of HD content (#158). Played as Games on Demand there's no disc
+    // to install them from, and the game hangs asking, so they go in now -
+    // the ones for this game only. After the block above, so its read-ahead
+    // has let go of the drive. The game is installed either way: a failure
+    // here is only logged.
+    if (result == GOD_OK && !contentDisc && !asFolder && info.contentBytes > 0 &&
+        info.title.contentType != GOD_CONTENT_XBOX_ORIGINAL)
+    {
+        EnterCriticalSection(&g_lock);
+        _snprintf(job->snap.phase, sizeof(job->snap.phase), "%s", Tr(STR_INSTALLING_ADD_ONS));
+        LeaveCriticalSection(&g_lock);
+        InstallProgress addOnProgress;
+        addOnProgress.job = job;
+        addOnProgress.startTick = GetTickCount();
+        addOnProgress.base = info.usedSize; // after the package, on the same bar
+        addOnProgress.total = info.usedSize + info.contentBytes;
+        char extractDir[340];
+        DiscExtractDir(gamesPath, extractDir, sizeof(extractDir));
+        RemoveFolderTree(extractDir); // what a stopped one left
+        if (CreateDirectoryA(extractDir, NULL))
+        {
+            GodResult extracted;
+            {
+                ReadAheadSource ahead(from, 1024 * 1024, 8);
+                extracted = GodExtract(&ahead, info, extractDir, InstallProgressCallback, &addOnProgress, NULL,
+                                       "content");
+            }
+            dprintf("[disc] the disc's own add-ons: %I64u MB copied out, %s\n", info.contentBytes / (1024 * 1024),
+                    GodResultText(extracted));
+            if (extracted == GOD_OK)
+                InstallPlayDiscPackages(extractDir, gamesPath, info.title.titleId);
+            RemoveFolderTree(extractDir);
+        }
+        else
+            dprintf("[disc] the disc's own add-ons: couldn't make %s\n", extractDir);
     }
 
     // Back to the quiet speed BEFORE the drive is closed. The drive only
