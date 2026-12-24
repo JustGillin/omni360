@@ -1950,13 +1950,20 @@ struct ConvertProgress
 {
     GameJob *job;
     DWORD started;
+    // Where this step sits on the install's bar: a play disc's add-ons
+    // (InstallOwnAddOns) carry on from where its package left off, out of
+    // both together, so the bar doesn't jump back. 0 total: the step's own.
+    unsigned long long base, total;
+    const char *phase; // NULL: "Installing"
+    ConvertProgress() : job(NULL), started(0), base(0), total(0), phase(NULL) {}
 };
 
 static bool ConvertProgressFn(unsigned long long done, unsigned long long total, void *context)
 {
     ConvertProgress *p = (ConvertProgress *)context;
     DWORD ms = GetTickCount() - p->started;
-    SetPhase(p->job, GAME_STEP_INSTALLING, Tr(STR_INSTALLING), done, total, ms > 3000 ? done * 1000 / ms : 0);
+    SetPhase(p->job, GAME_STEP_INSTALLING, p->phase != NULL ? p->phase : Tr(STR_INSTALLING), p->base + done,
+             p->total != 0 ? p->total : total, ms > 3000 ? done * 1000 / ms : 0);
 
     EnterCriticalSection(&g_lock);
     bool keepGoing = !p->job->cancel && !p->job->pause && !g_shutdown;
@@ -2556,6 +2563,7 @@ struct PackageMove
 {
     bool arcadeOnly;              // a compilation disc: its Arcade games, not its demos and videos
     unsigned long fallbackTitleId; // for a package whose header names no game
+    unsigned long onlyTitleId;     // nonzero: that game's packages only (a play disc's own, #158)
     char firstPath[160];          // the first package now in place, for the install note
 };
 
@@ -2622,6 +2630,8 @@ static int MovePackagesIn(const char *dir, const char *gamesPath, int depth, Pac
             if (contentType == 0 || contentType == 0xFFFFFFFFUL)
                 contentType = 0x00000002UL;
             if (titleId == 0)
+                continue;
+            if (move.onlyTitleId != 0 && titleId != move.onlyTitleId)
                 continue;
         }
 
@@ -2917,6 +2927,65 @@ int InstallContentDiscPackages(const char *extractedDir, const char *gamesPath, 
         firstPath[firstPathSize - 1] = '\0';
     }
     return packages;
+}
+
+int InstallPlayDiscPackages(const char *extractedDir, const char *gamesPath, unsigned long titleId)
+{
+    const char *root = g_contentPath[0] != '\0' ? g_contentPath : gamesPath;
+    CreateDirectoryA(root, NULL);
+    PackageMove move;
+    memset(&move, 0, sizeof(move));
+    move.fallbackTitleId = titleId;
+    move.onlyTitleId = titleId;
+    const int packages = MovePackagesIn(extractedDir, root, 0, move);
+    dprintf("[game] the disc's own add-ons: %d package%s into %s\n", packages, packages == 1 ? "" : "s", root);
+    return packages;
+}
+
+// After a play disc's package is written: the add-ons it carries for its
+// own game, copied out of the image and installed (InstallPlayDiscPackages).
+// The game is installed either way, so a failure here is only logged - it's
+// no worse off than before this step existed.
+static bool MayHaveOwnAddOns(const GodImageInfo &info)
+{
+    return info.contentBytes > 0 && info.title.contentType != GOD_CONTENT_XBOX_ORIGINAL;
+}
+
+static void InstallOwnAddOns(GameJob *job, GodSource *image, const GodImageInfo &info, const char *gamesPath,
+                             const char *dir)
+{
+    if (!MayHaveOwnAddOns(info))
+        return;
+    char filesDir[340];
+    _snprintf(filesDir, sizeof(filesDir), "%s\\files", dir);
+    filesDir[sizeof(filesDir) - 1] = '\0';
+    RemoveFolder(filesDir); // what a stopped one left
+    if (!CreateDirectoryA(filesDir, NULL))
+    {
+        dprintf("[game] the disc's own add-ons: couldn't make %s\n", filesDir);
+        return;
+    }
+    ConvertProgress progress;
+    progress.job = job;
+    progress.started = GetTickCount();
+    progress.base = info.usedSize; // after the package, on the same bar
+    progress.total = info.usedSize + info.contentBytes;
+    progress.phase = Tr(STR_INSTALLING_ADD_ONS);
+    SetPhase(job, GAME_STEP_INSTALLING, progress.phase, progress.base, progress.total, 0);
+    GodTimings timings;
+    memset(&timings, 0, sizeof(timings));
+    GodResult result;
+    {
+        ReadAheadSource ahead(image, 1024 * 1024, 8);
+        result = GodExtract(&ahead, info, filesDir, ConvertProgressFn, &progress, &timings, "content");
+    }
+    DWORD seconds = (GetTickCount() - progress.started) / 1000;
+    dprintf("[game] the disc's own add-ons: %I64u MB copied out, %s after %lu:%02lu\n",
+            info.contentBytes / (1024 * 1024), GodResultText(result), (unsigned long)(seconds / 60),
+            (unsigned long)(seconds % 60));
+    if (result == GOD_OK)
+        InstallPlayDiscPackages(filesDir, gamesPath, info.title.titleId);
+    RemoveFolder(filesDir);
 }
 
 // A content disc (GodIsContentDisc): only its content folder copied out, and
@@ -3841,9 +3910,12 @@ static void RunJob(GameJob *job, const char *gamesPath)
     const MergedDiscGame *merged = MergedDiscGameFor(info.title.titleId);
     const bool contentDisc = !compilation && merged == NULL && GodIsContentDisc(info);
     const bool asFolder = !contentDisc && (merged != NULL || InstallDiscAsFolderGame(info.title));
+    // A play disc's package, and the add-ons it carries for its own game
+    // beside it (InstallOwnAddOns): room for both, counted as all of its
+    // content folder.
     const unsigned long long installSize = contentDisc ? info.contentBytes
                                            : asFolder  ? info.usedSize
-                                                       : info.outputSize;
+                                                       : info.outputSize + info.contentBytes;
     dprintf("[game] files %I64u bytes, %I64u of them under content\n", info.fileBytes, info.contentBytes);
     if (contentDisc)
         dprintf("[game] a content disc - installing its packages\n");
@@ -3889,7 +3961,10 @@ static void RunJob(GameJob *job, const char *gamesPath)
     ConvertProgress progress;
     progress.job = job;
     progress.started = GetTickCount();
-    SetPhase(job, GAME_STEP_INSTALLING, Tr(STR_INSTALLING), 0, info.usedSize, 0);
+    // Known before a byte is written: the add-ons that follow it (see
+    // InstallOwnAddOns) are on the same bar, so it runs to 100% once.
+    progress.total = info.usedSize + (MayHaveOwnAddOns(info) ? info.contentBytes : 0);
+    SetPhase(job, GAME_STEP_INSTALLING, Tr(STR_INSTALLING), 0, progress.total, 0);
 
     // The game's icon for the package, so the dashboard and Aurora show it.
     // Without one the install goes ahead, with the dashboard's placeholder.
@@ -3919,6 +3994,12 @@ static void RunJob(GameJob *job, const char *gamesPath)
         dprintf("[game] %I64u MB at %.2f MB/s - waiting for data %.0fs, hashing %.0fs, writing %.0fs\n",
                 info.usedSize / (1024 * 1024), (double)info.usedSize / (1024.0 * 1024.0) / (double)seconds,
                 timings.readMs / 1000.0, timings.hashMs / 1000.0, timings.writeMs / 1000.0);
+
+    // Some games install add-ons from their own disc: Need for Speed: Rivals'
+    // 1.6 GB of HD content (#158). Played as Games on Demand there's no disc
+    // to install them from, and the game hangs asking, so they go in now.
+    if (result == GOD_OK)
+        InstallOwnAddOns(job, image, info, gamesPath, dir);
 
     // Installed, so there's nothing left to carry on to. A convert stopped by
     // the app closing, or by a drive that wouldn't take the writes, keeps the

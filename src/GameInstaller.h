@@ -158,6 +158,13 @@ int InstallCompilationPackages(const char *extractedDir, const char *gamesPath);
 int InstallContentDiscPackages(const char *extractedDir, const char *gamesPath, unsigned long fallbackTitleId,
                                char *firstPath, size_t firstPathSize);
 
+// For a play disc's copied-out content folder: only the packages for its own
+// game (titleId), moved as InstallContentDiscPackages moves them. Some games
+// install these from the disc themselves - Need for Speed: Rivals' HD
+// content (#158) - which a Games on Demand install has no disc for. Returns
+// how many are in place, or -1 if one couldn't be moved.
+int InstallPlayDiscPackages(const char *extractedDir, const char *gamesPath, unsigned long titleId);
+
 // Removes a folder and everything in it.
 void RemoveFolderTree(const char *dir);
 
