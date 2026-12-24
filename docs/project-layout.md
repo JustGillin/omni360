@@ -72,6 +72,8 @@ Two pieces of chrome live here and are worth knowing apart. The **sidebar** is t
 
 `ButtonAtlas.h` is art compiled into the XEX as PNG bytes, by `tools/make_button_atlas.py`: the footer's controller buttons. It's rendered at 8x in PIL and filtered down, because antialiasing strokes on the console would mean render targets and EDRAM resolves. Re-run the script and commit the regenerated header with its `Media/*.png` beside it.
 
+`BoxArtBanner.h` is too, by `tools/make_box_banner.py`: the strip down the left of each box art tile, one for each kind of game. They're kept in `Media/Banners/` drawn sideways (512×94), as the strip across the top of a real case, and the script turns them upright (94×512) as it compiles them; the ones no kind uses yet aren't compiled in.
+
 `BuiltInAvatars.h` is the same kind of header, by `tools/make_avatars.py`: the eleven stock profile pictures behind **Y → Choose a picture** (256×256 PNGs, also kept as `Media/Avatars/*.png`). By aRczi137.
 
 Every icon in the UI - the nav row's, the sidebar's, list rows', Home's tiles - is a font: Phosphor (`Media/Fonts/Phosphor.ttf`, and `Phosphor-Light`, `-Bold` and `-Fill.ttf` for the Icons setting; MIT; its notice is appended to `Media/Fonts/OFL.txt`, which travels in the XEX). It's compiled in with the other fonts by `tools/make_font_data.py` and drawn by `UiText`. `GameListUI.cpp`'s `kNavIconGlyph` says which icon each of the UI's own stands for; `src/PhosphorIcons.h` lists all of them, with their groups and search words, for the tile icon picker. It is made by `tools/make_phosphor_icons.py` from `tools/data/phosphor/icons.tsv`; the script's notes say how to move to a newer Phosphor.
