@@ -2550,6 +2550,24 @@ void UiSetWhoPicture(int index, const unsigned long *pixels, unsigned long width
 
 void RenderWhosPlayingFrame(const WhosPlayingView &view, const UiHint *hints, int hintCount);
 
+// Choose a picture: the stock pictures in a grid, plus a "Your own picture"
+// circle for the file picker - Y on a profile in Who's playing today?, or on
+// Home's profile widget. Returns UI_PICTURE_PICK_BUILTIN with *builtInIndex,
+// UI_PICTURE_PICK_OWN for the file picker, or UI_PICTURE_PICK_CANCEL on B.
+// From aRczi137's pull request #142.
+enum UiPicturePick
+{
+    UI_PICTURE_PICK_CANCEL,
+    UI_PICTURE_PICK_BUILTIN,
+    UI_PICTURE_PICK_OWN
+};
+int ShowPictureGalleryUI(int *builtInIndex);
+
+// A stock picture's PNG bytes (BuiltInAvatars.h, made by
+// tools/make_avatars.py), for saving one as a profile's picture. NULL past
+// the last.
+const unsigned char *UiBuiltInPicture(int index, unsigned long *size);
+
 // The frame left on screen as a game starts: its Xbox Live wallpaper - the
 // one the Store's game page shows - filling the screen, waiting a moment
 // for it if it isn't loaded. The name, as RenderStatusFrame draws it, for a
