@@ -13374,6 +13374,16 @@ static void PumpWallpaperArt()
     }
 }
 
+// The previous profile's Home wallpaper must not flash while the new one
+// loads (or stay on screen if the new profile has no wallpaper).
+void UiForgetHomeWallpaper()
+{
+    if (g_homeWallTex != NULL)
+        g_homeWallTex->Release();
+    g_homeWallTex = NULL;
+    g_homeWallW = g_homeWallH = 0.0f;
+}
+
 void UiForgetWallpaperPreviews(int from)
 {
     for (int i = 0; i < WALLPAPER_TEX_MAX; ++i)

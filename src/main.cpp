@@ -62,6 +62,7 @@ end-to-end on real hardware against a real 27-game library.
 #include "ConsoleModel.h" // OnBuiltInWifiNow: the Queue's Wi-Fi tip
 #include "ClockSync.h"   // SyncClock, StartClockSync
 #include "Profiles.h"    // ListProfiles, SignInProfile - auto sign-in
+#include "ProfileLook.h"
 #include "GameMarks.h"   // favourites and renamed games
 #include "Wishlist.h"    // the Store's wishlist (issue #84)
 #include "FolderBrowse.h" // drives and folders, for the folder picker
@@ -328,12 +329,18 @@ static void CanonicalDriveCase(char *path)
 // a frame on Home while wallpapers and the library were being read. Read
 // again after SetSettingsValue or WriteSettingsLines rewrites it. A lock, as
 // a worker could ask too.
+static bool IsLookSetting(const char *line);
+// Empty for signed-out use. Protected by the settings cache lock.
+static std::string g_lookOwner;
+static unsigned long long g_lookXuid = 0; // UI thread only
+
 struct SettingsCache
 {
     CRITICAL_SECTION lock;
     bool read;
     bool exists;
-    std::string text;
+    std::string text; // raw settings.txt (all profiles)
+    std::string view; // effective settings for the active profile
     SettingsCache() : read(false), exists(false) { InitializeCriticalSection(&lock); }
 };
 static SettingsCache g_settingsCache;
@@ -347,6 +354,7 @@ static void ForgetSettingsCache()
     g_settingsCache.read = false;
     g_settingsCache.exists = false;
     g_settingsCache.text.clear();
+    g_settingsCache.view.clear();
     LeaveCriticalSection(&g_settingsCache.lock);
 }
 
@@ -376,9 +384,10 @@ static bool OpenSettings(SettingsIn &in)
                 g_settingsCache.text.append(chunk, got);
             fclose(fd);
         }
+        g_settingsCache.view = ProfileLook::View(g_settingsCache.text, g_lookOwner, IsLookSetting);
     }
     const bool exists = g_settingsCache.exists;
-    in.text = g_settingsCache.text;
+    in.text = g_settingsCache.view;
     in.at = 0;
     LeaveCriticalSection(&g_settingsCache.lock);
     return exists;
@@ -399,6 +408,22 @@ static bool SettingsGets(char *line, int size, SettingsIn *in)
             break;
     }
     line[n] = '\0';
+    return true;
+}
+
+// One whole logical line of the settings copy, exactly as stored (including
+// CR, NUL bytes and very long lines). SettingsGets keeps fgets's fixed-size
+// split for the reading helpers; rewrites use this so unknown or malformed
+// lines are never split, shortened or lost.
+static bool SettingsGetsWholeLine(std::string &line, SettingsIn *in)
+{
+    line.clear();
+    if (in == NULL || in->at >= in->text.size())
+        return false;
+    const size_t start = in->at;
+    const size_t nl = in->text.find('\n', start);
+    in->at = (nl == std::string::npos) ? in->text.size() : nl + 1;
+    line.assign(in->text, start, in->at - start);
     return true;
 }
 
@@ -4195,19 +4220,25 @@ static void BeginSettingsBatch()
 static bool CommitSettings(const std::string &contents)
 {
     EnterCriticalSection(&g_settingsCache.lock);
+    // Transform the effective view back into the raw, all-profile document.
+    // Batch writes keep both copies so nested setting reads see their edits.
+    SettingsIn current;
+    OpenSettings(current);
+    const std::string raw = ProfileLook::Merge(g_settingsCache.text, contents, g_lookOwner, IsLookSetting);
     if (g_settingsBatch > 0)
     {
         g_settingsCache.read = true;
         g_settingsCache.exists = true;
-        g_settingsCache.text = contents;
+        g_settingsCache.text = raw;
+        g_settingsCache.view = contents;
         g_settingsBatchChanged = true;
         LeaveCriticalSection(&g_settingsCache.lock);
         ForgetFoldersSeen(); // a folder may have been added
         return true;
     }
-    LeaveCriticalSection(&g_settingsCache.lock);
-    const bool ok = WriteSettingsFile(contents);
+    const bool ok = WriteSettingsFile(raw);
     ForgetSettingsCache(); // read again, whatever it now holds
+    LeaveCriticalSection(&g_settingsCache.lock);
     return ok;
 }
 
@@ -4222,11 +4253,14 @@ static bool EndSettingsBatch()
         g_settingsBatchChanged = false;
         write = true;
     }
-    LeaveCriticalSection(&g_settingsCache.lock);
     if (!write)
+    {
+        LeaveCriticalSection(&g_settingsCache.lock);
         return true;
+    }
     const bool ok = WriteSettingsFile(contents);
     ForgetSettingsCache();
+    LeaveCriticalSection(&g_settingsCache.lock);
     return ok;
 }
 
@@ -13155,15 +13189,7 @@ static bool SignedInGamertag(char *out, size_t outSize);
 // Whether a settings line is part of the look: what a theme sets.
 static bool IsLookSetting(const char *line)
 {
-    if (strncmp(line, "home-view: ", 11) == 0)
-        return false; // what Home's row shows is yours, not the theme's
-    static const char *const kPrefixes[] = { "theme: ", "accent: ", "carousel-", "home-", "colors", "tile-style: ",
-                                             "case-banner: ", "font: ", FONT_HEADINGS_KEY, THEME_NAME_KEY,
-                                             THEME_FOLDER_KEY };
-    for (int i = 0; i < (int)(sizeof(kPrefixes) / sizeof(kPrefixes[0])); ++i)
-        if (strncmp(line, kPrefixes[i], strlen(kPrefixes[i])) == 0)
-            return true;
-    return false;
+    return ProfileLook::IsThemeLine(line);
 }
 
 // The theme's own name and folder: settings.txt's, never in a theme.txt.
@@ -13697,6 +13723,10 @@ static void ReloadLook()
     UiSetCarouselStyle(CarouselStyleSetting());
     ApplyCarouselLook();
     ApplyHomeLayout();
+    UiSetCaseBanner(CaseBannerSetting());
+    PublishThemeFolder();
+    g_carouselPageAsked = CAROUSEL_PAGE_RELOAD;
+    g_carouselRefocus = true;
     RequestHomeWallpaper();
 }
 
@@ -13726,9 +13756,9 @@ static bool UseTheme(const ThemeEntry &theme)
     SettingsIn in;
     if (OpenSettings(in))
     {
-        char line[512];
-        while (SettingsGets(line, sizeof(line), &in))
-            if (line[0] == '#' || !IsLookSetting(line))
+        std::string line;
+        while (SettingsGetsWholeLine(line, &in))
+            if (!IsLookSetting(line.c_str()))
                 contents += line;
         if (!contents.empty() && contents[contents.size() - 1] != '\n')
             contents += "\n";
@@ -13749,9 +13779,9 @@ static bool UseTheme(const ThemeEntry &theme)
     contents += std::string(THEME_NAME_KEY) + theme.name + "\n";
     if (theme.builtIn < 0)
         contents += std::string(THEME_FOLDER_KEY) + theme.folder + "\n";
+    if (!CommitSettings(contents))
+        return false;
     SetThemeWallpaperFolder(folder);
-
-    bool ok = CommitSettings(contents);
 
     // Its wallpaper as Home's - from its Wallpapers, or (format 1) its top -
     // and its buttons, icons, sounds, font and picture where they are.
@@ -13784,7 +13814,7 @@ static bool UseTheme(const ThemeEntry &theme)
     }
     ReloadLook();
     dprintf("[themes] using \"%s\"\n", theme.name);
-    return ok;
+    return true;
 }
 
 // The theme in use, by name: the one last used or saved, or the built-in
@@ -13803,6 +13833,81 @@ static void ThemeInUse(char *out, size_t size)
 static char g_previewPath[200] = "";
 static char g_previewTheme[64] = "";
 static int g_previewFrames = 0;
+// Like Home's profile card: the first signed-in controller slot owns the
+// single dashboard. Prefer the offline XUID, which doesn't change on Live.
+static unsigned long long PrimaryLookXuid()
+{
+    for (DWORD user = 0; user < XUSER_MAX_COUNT; ++user)
+    {
+        if (XUserGetSigninState(user) == eXUserSigninState_NotSignedIn)
+            continue;
+        char name[XUSER_NAME_SIZE];
+        if (XUserGetName(user, name, sizeof(name)) != ERROR_SUCCESS || name[0] == '\0')
+            continue;
+        XUID xuid = INVALID_XUID;
+#ifdef XUSER_GET_SIGNIN_INFO_OFFLINE_XUID
+        XUSER_SIGNIN_INFO info;
+        if (XUserGetSigninInfo(user, XUSER_GET_SIGNIN_INFO_OFFLINE_XUID, &info) == ERROR_SUCCESS &&
+            info.xuid != INVALID_XUID && info.xuid != 0)
+            return info.xuid;
+#endif
+        if (XUserGetXUID(user, &xuid) == ERROR_SUCCESS && xuid != INVALID_XUID && xuid != 0)
+            return xuid;
+    }
+    return 0;
+}
+
+// Only the UI thread changes owners, outside a settings batch. New owners
+// take a one-time snapshot of the signed-out look; no profile's saved look
+// is ever written back into another profile or the console defaults.
+static bool SwitchProfileLook(bool reload)
+{
+    const unsigned long long xuid = PrimaryLookXuid();
+    if (xuid == g_lookXuid)
+        return false;
+
+    EnterCriticalSection(&g_settingsCache.lock);
+    if (g_settingsBatch != 0)
+    {
+        LeaveCriticalSection(&g_settingsCache.lock);
+        return false;
+    }
+    SettingsIn current;
+    OpenSettings(current);
+    char prefix[40] = "";
+    if (xuid != 0)
+        _snprintf(prefix, sizeof(prefix), "profile-look-%016llX: ", xuid);
+    g_lookOwner = prefix;
+    g_lookXuid = xuid;
+    const bool newOwner = !g_lookOwner.empty() && !ProfileLook::Has(g_settingsCache.text, g_lookOwner);
+    g_settingsCache.view = ProfileLook::View(g_settingsCache.text, g_lookOwner, IsLookSetting);
+    if (newOwner)
+    {
+        const std::string initial = g_settingsCache.view;
+        if (!CommitSettings(initial))
+            dprintf("[themes] couldn't save the new profile's initial look\n");
+    }
+    LeaveCriticalSection(&g_settingsCache.lock);
+
+    SetWallpaperProfile(xuid);
+    if (reload)
+    {
+        // Do not carry a previous user's unsaved editor or pending screenshot
+        // into the new profile. Already committed edits belong to the old one.
+        g_editOpen = false;
+        g_editPanel = EDIT_PANEL_NONE;
+        g_tunerOpen = false;
+        g_previewPath[0] = '\0';
+        UiForgetHomeWallpaper();
+        UiForgetWallpaperPreviews(0);
+        ReloadLook();
+        PublishEdit();
+        PublishTuner();
+    }
+    dprintf("[themes] profile look changed\n");
+    return true;
+}
+
 #define PREVIEW_SETTLE_FRAMES 45 // the carousel's glide and the panels' fades, done
 
 static void TakePendingPreview()
@@ -37252,6 +37357,7 @@ int main()
     const bool justTurnedOn = ConsoleJustTurnedOn();
 
     const bool firstStart = WriteNewUserDefaults();
+    SwitchProfileLook(false); // profiles already signed in when returning from a game
     g_coversHeld = SetupHoldsCovers(firstStart);
 
     // The network stack, kept up for the session, and the network as the app
@@ -37630,6 +37736,8 @@ int main()
         }
     }
 
+    SwitchProfileLook(true); // normal auto sign-in or Who's playing
+
     // What finished in an earlier run, in one line - after the startup
     // screen rather than during it, and one line rather than one a job,
     // which would stack over each other. The thing worth waking up to is
@@ -37734,10 +37842,25 @@ int main()
     double lastParts[PART_COUNT];
     double lastStart = 0.0, lastEnd = 0.0;
     int lastPage = 0;
+    DWORD profileLookChecked = GetTickCount() - 250;
 
     for (;;)
     {
         const double partStart = ImageTimerMs();
+        // Also catches Guide sign-in/out and an account replaced in the same
+        // controller slot. Poll even on pages that don't draw the profile card.
+        const DWORD now = GetTickCount();
+        if (now - profileLookChecked >= 250)
+        {
+            profileLookChecked = now;
+            if (SwitchProfileLook(true))
+            {
+                shell.stale = true;
+                shell.homeFocus = HOME_FOCUS_RECENTS;
+                shell.homeSelected = 0;
+                ResyncUiInput();
+            }
+        }
 
         // Night mode paces itself at Sleep(100) deliberately, so every pass
         // of it is a slow frame by this threshold. A night of downloads

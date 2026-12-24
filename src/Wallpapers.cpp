@@ -24,6 +24,12 @@ DESCRIPTION : Home wallpapers from xbox.com - the list, the previews and the
 #define HOME_JPG           WALLPAPER_DIR "\\home.jpg"
 #define HOME_PNG           WALLPAPER_DIR "\\home.png"
 #define HOME_TITLE_FILE    WALLPAPER_DIR "\\home.txt"
+// The legacy paths are the signed-out/default wallpaper. Each signed-in
+// profile uses a separate directory and never writes these files.
+static char g_homeJpg[128] = HOME_JPG;
+static char g_homePng[128] = HOME_PNG;
+static char g_homeTitle[128] = HOME_TITLE_FILE;
+static unsigned long g_homeGeneration = 0;
 #define OWN_DIR            "game:\\Backgrounds" // your own images
 
 #define LIST_MAX_BYTES     (2 * 1024 * 1024) // about 500KB today
@@ -41,6 +47,7 @@ static HANDLE g_wake = NULL;
 static HANDLE g_thread = NULL;
 
 static bool IsImageName(const char *name);
+static bool FileExists(const char *path);
 
 // Your images as entries, from start on in entries: their file names, marked
 // so the worker reads them from the folder. How many there are.
@@ -115,6 +122,58 @@ static bool g_homeWanted = false;
 
 static WallpaperArt g_ready[MAX_READY];
 static int g_readyCount = 0;
+
+// UI thread only, at startup or between shell frames. A wallpaper picker
+// waits for its worker before returning to the shell. Loading pixels may
+// still be in flight, so invalidate the generation and queued Home art.
+void SetWallpaperProfile(unsigned long long xuid)
+{
+    char folder[96] = WALLPAPER_DIR;
+    if (xuid != 0)
+    {
+        CreateDirectoryA(WALLPAPER_DIR, NULL);
+        CreateDirectoryA(WALLPAPER_DIR "\\Profiles", NULL);
+        _snprintf(folder, sizeof(folder), WALLPAPER_DIR "\\Profiles\\%016llX", xuid);
+        if (CreateDirectoryA(folder, NULL))
+        {
+            // First visit: preserve the existing console wallpaper, if any.
+            // Thereafter even an empty profile directory is independent.
+            const char *const from[] = { HOME_JPG, HOME_PNG, HOME_TITLE_FILE };
+            const char *const names[] = { "home.jpg", "home.png", "home.txt" };
+            for (int i = 0; i < 3; ++i)
+            {
+                char to[128];
+                _snprintf(to, sizeof(to), "%s\\%s", folder, names[i]);
+                if (FileExists(from[i]) && !CopyFileA(from[i], to, TRUE))
+                    dprintf("[wallpapers] couldn't copy the default wallpaper for a new profile\n");
+            }
+        }
+    }
+
+    if (g_running)
+        EnterCriticalSection(&g_lock);
+    _snprintf(g_homeJpg, sizeof(g_homeJpg), "%s\\home.jpg", folder);
+    _snprintf(g_homePng, sizeof(g_homePng), "%s\\home.png", folder);
+    _snprintf(g_homeTitle, sizeof(g_homeTitle), "%s\\home.txt", folder);
+    ++g_homeGeneration;
+    g_homeWanted = g_running;
+    // Old previews are harmless; old Home pixels must never be displayed.
+    for (int i = 0; i < g_readyCount;)
+    {
+        if (g_ready[i].index != WALLPAPER_HOME)
+        {
+            ++i;
+            continue;
+        }
+        free(g_ready[i].pixels);
+        g_ready[i] = g_ready[--g_readyCount];
+    }
+    if (g_running)
+    {
+        LeaveCriticalSection(&g_lock);
+        SetEvent(g_wake);
+    }
+}
 
 // httpRequestHTTPS's chatter, down to its errors - as StoreArt.cpp does.
 static void QuietPrint(const char *format, ...)
@@ -491,10 +550,18 @@ static void LoadPreview(int index)
 // The saved one, scaled to just cover Home's 1280x720.
 static void LoadHome()
 {
+    // Capture paths and generation together; a previous user's decode may
+    // finish after switching accounts.
+    char jpg[128], png[128];
+    EnterCriticalSection(&g_lock);
+    strcpy(jpg, g_homeJpg);
+    strcpy(png, g_homePng);
+    const unsigned long generation = g_homeGeneration;
+    LeaveCriticalSection(&g_lock);
     unsigned long size = 0;
-    unsigned char *bytes = ReadWholeFile(HOME_JPG, FULL_MAX_BYTES, &size);
+    unsigned char *bytes = ReadWholeFile(jpg, FULL_MAX_BYTES, &size);
     if (bytes == NULL)
-        bytes = ReadWholeFile(HOME_PNG, FULL_MAX_BYTES, &size);
+        bytes = ReadWholeFile(png, FULL_MAX_BYTES, &size);
     if (bytes == NULL)
         return;
 
@@ -525,7 +592,18 @@ static void LoadHome()
         else if (scaled != NULL)
             free(scaled);
     }
-    Ready(WALLPAPER_HOME, pixels, w, h);
+    EnterCriticalSection(&g_lock);
+    if (generation == g_homeGeneration && g_readyCount < MAX_READY)
+    {
+        WallpaperArt &art = g_ready[g_readyCount++];
+        art.index = WALLPAPER_HOME;
+        art.pixels = pixels;
+        art.width = w;
+        art.height = h;
+    }
+    else
+        free(pixels);
+    LeaveCriticalSection(&g_lock);
 }
 
 // Downloads one at full size and makes it Home's. False if it couldn't be
@@ -553,7 +631,7 @@ static bool Pick(int index)
 
     const size_t len = strlen(e.full);
     const bool png = len > 4 && _stricmp(e.full + len - 4, ".png") == 0;
-    const char *path = png ? HOME_PNG : HOME_JPG;
+    const char *path = png ? g_homePng : g_homeJpg;
     const bool ok = WriteWholeFile(path, bytes, size);
     free(bytes);
     if (!ok)
@@ -561,8 +639,8 @@ static bool Pick(int index)
         dprintf("[wallpapers] couldn't write %s\n", path);
         return false;
     }
-    DeleteFileA(png ? HOME_JPG : HOME_PNG);
-    WriteWholeFile(HOME_TITLE_FILE, (const unsigned char *)e.title, (unsigned long)strlen(e.title));
+    DeleteFileA(png ? g_homeJpg : g_homePng);
+    WriteWholeFile(g_homeTitle, (const unsigned char *)e.title, (unsigned long)strlen(e.title));
     dprintf("[wallpapers] Home's wallpaper is now \"%s\" (%lu KB)\n", e.title, size / 1024);
     return true;
 }
@@ -931,7 +1009,7 @@ bool CopyHomeWallpaper(const char *folder, const char *name, char *fileName, siz
 {
     for (int i = 0; i < 2; ++i)
     {
-        const char *from = i == 0 ? HOME_JPG : HOME_PNG;
+        const char *from = i == 0 ? g_homeJpg : g_homePng;
         unsigned long length = 0;
         unsigned char *bytes = ReadWholeFile(from, FULL_MAX_BYTES, &length);
         if (bytes == NULL)
@@ -970,12 +1048,12 @@ bool UseWallpaperFile(const char *path, const char *title)
     }
     const char *dot = strrchr(name, '.');
     const bool png = _stricmp(dot, ".png") == 0;
-    const bool ok = WriteWholeFile(png ? HOME_PNG : HOME_JPG, bytes, size);
+    const bool ok = WriteWholeFile(png ? g_homePng : g_homeJpg, bytes, size);
     free(bytes);
     if (!ok)
         return false;
-    DeleteFileA(png ? HOME_JPG : HOME_PNG);
-    WriteWholeFile(HOME_TITLE_FILE, (const unsigned char *)title, (unsigned long)strlen(title));
+    DeleteFileA(png ? g_homeJpg : g_homePng);
+    WriteWholeFile(g_homeTitle, (const unsigned char *)title, (unsigned long)strlen(title));
     dprintf("[wallpapers] Home's wallpaper is now your %s (%lu KB)\n", name, size / 1024);
     return true;
 }
@@ -992,14 +1070,14 @@ void RequestHomeWallpaper()
 
 bool HasHomeWallpaper()
 {
-    return FileExists(HOME_JPG) || FileExists(HOME_PNG);
+    return FileExists(g_homeJpg) || FileExists(g_homePng);
 }
 
 void HomeWallpaperTitle(char *out, size_t outSize)
 {
     out[0] = '\0';
     unsigned long size = 0;
-    unsigned char *bytes = ReadWholeFile(HOME_TITLE_FILE, 1024, &size);
+    unsigned char *bytes = ReadWholeFile(g_homeTitle, 1024, &size);
     if (bytes == NULL)
         return;
     _snprintf(out, outSize, "%s", (const char *)bytes);
