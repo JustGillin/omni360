@@ -65,6 +65,10 @@ BANNERS = [
     ('BoxArtBannerAppAlt.png', 'app-bold', 'homebrew', False),
     ('BoxArtBannerXbligAlt.png', 'indie-bold', 'indie', False),
     ('BoxArtBannerClassics.png', '360-classics', 'disc', False),
+    ('BoxArtBanner360Alt.png', '360-bold', 'disc', False),
+    ('BoxArtBannerXboAltB.png', 'xbox-bold', 'xbox', False),
+    ('BoxArtBannerPortAlt.png', 'port-bold', 'homebrew', False),
+    ('BoxArtBannerEmulatorAlt.png', 'emulator-bold', 'homebrew', False),
 ]
 
 
