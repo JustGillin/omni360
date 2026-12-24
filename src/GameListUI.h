@@ -2733,6 +2733,17 @@ int ShowAlertListYActionUI(const char *heading, const char *message, const char 
                            int count, int focus, bool notesBelow, const WCHAR *yLabel, bool *yPressed,
                            const int *icons = NULL);
 
+// Change cover's adjusting: for the focused row, its picture cut again,
+// moved by the right stick's travel (moveX right, moveY down, in its
+// position's 0-1 range - only the way it has room to go counts), and
+// switched between filling the cover and showing all of it when
+// switchMode - the row's new pixels, the size load gave. *whole says which
+// it's showing. NULL when the row's picture can't be adjusted (it's a
+// cover's shape already); asked with no move and switchMode false only to
+// find that out.
+typedef const unsigned long *(*CoverPickerAdjustFn)(int row, void *ctx, float moveX, float moveY, bool switchMode,
+                                                    bool *whole);
+
 // Change cover's picker: the covers to choose from in a list on the right,
 // the focused one's picture large on the left, so it's seen before it's
 // picked. load(row, ctx, &w, &h) gives a row's picture - ARGB pixels the
@@ -2748,7 +2759,8 @@ typedef const unsigned long *(*CoverPickerLoadFn)(int row, void *ctx, int *w, in
 int ShowCoverPickerUI(const char *heading, const char *message, const char **labels, const char **notes, int count,
                       int focus, CoverPickerLoadFn load, void *ctx, const WCHAR *yLabel = NULL,
                       bool *yPressed = NULL, float previewAspect = 0.0f, const WCHAR *xLabel = NULL,
-                      bool *xPressed = NULL, const WCHAR *backLabel = NULL, bool *backPressed = NULL);
+                      bool *xPressed = NULL, const WCHAR *backLabel = NULL, bool *backPressed = NULL,
+                      CoverPickerAdjustFn adjust = NULL);
 
 // After Change background or Change logo: key's wallpaper, tile art and
 // logo let go, so each is read again - the new one - where it's next shown.

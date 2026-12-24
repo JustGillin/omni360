@@ -223,6 +223,26 @@ unsigned long *CoverBannerPreview(int banner, const unsigned long *front);
 // malloc'd, or NULL.
 unsigned long *ShownCoverFront(unsigned long key);
 
+// Change cover's adjusting. A picture that isn't a cover front's shape - a
+// SteamGridDB cover at 600x900, a photo - is cut from its middle, which can
+// lose a title at its top or foot. While KeepCoverSources is on, the fronts
+// cut on this thread (the UI thread, as Change cover loads its rows) keep
+// such a picture, shrunk to no more than the front needs, for
+// TakeCoverSource to hand over (malloc'd pixels, free them; false when the
+// last front cut was a cover's shape already, or a known layout - an insert
+// or Xbox Live's box art). AdjustedCoverFront cuts it again: filled, the
+// part at position (0 the top or left, 1 the foot or right), or whole, the
+// entire picture over a blurred, darker copy of itself, at position along
+// the room it leaves. Covers being fetched on other threads are untouched.
+struct CoverSource
+{
+    unsigned long *pixels;
+    int w, h;
+};
+void KeepCoverSources(bool keep);
+bool TakeCoverSource(CoverSource *out);
+unsigned long *AdjustedCoverFront(const CoverSource &source, bool whole, float position);
+
 // front as key's custom cover: written to CUSTOM_COVER_DIR as <key>.bin.
 // False if it couldn't be written.
 bool SetCustomCoverFront(unsigned long key, const unsigned long *front);

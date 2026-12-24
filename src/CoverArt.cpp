@@ -1372,6 +1372,135 @@ unsigned long HomebrewXboxUnityId(const char *name)
 // An image that is neither a whole insert (about 3:2) nor Xbox Live's box art
 // (about 0.73:1) can't be cut that way; it gets the middle of itself at the
 // front's proportions instead.
+// Change cover's adjusting (CoverArt.h): the thread keeping its pictures,
+// and the last one kept.
+static DWORD g_keepSourceThread = 0;
+static CoverSource g_keptSource = { NULL, 0, 0 };
+
+void KeepCoverSources(bool keep)
+{
+    free(g_keptSource.pixels);
+    g_keptSource.pixels = NULL;
+    g_keepSourceThread = keep ? GetCurrentThreadId() : 0;
+}
+
+bool TakeCoverSource(CoverSource *out)
+{
+    if (g_keptSource.pixels == NULL || g_keepSourceThread != GetCurrentThreadId())
+        return false;
+    *out = g_keptSource;
+    g_keptSource.pixels = NULL;
+    return true;
+}
+
+// A picture cut from its middle, kept for adjusting: no bigger than it
+// needs to be to fill the front (a 600x900 cover comes to 418x627).
+static void KeepCoverSource(const unsigned long *image, int w, int h)
+{
+    free(g_keptSource.pixels);
+    g_keptSource.pixels = NULL;
+    const float sx = (float)COVER_FRONT_W / (float)w, sy = (float)COVER_SIZE / (float)h;
+    float scale = sx > sy ? sx : sy;
+    if (scale > 1.0f)
+        scale = 1.0f;
+    const int kw = (int)((float)w * scale + 0.99f), kh = (int)((float)h * scale + 0.99f);
+    if (kw < 16 || kh < 16 || kw > 2048 || kh > 2048)
+        return; // a sliver or a panorama: left as it was cut
+    unsigned long *kept = (unsigned long *)malloc((size_t)kw * kh * 4);
+    if (kept == NULL)
+        return;
+    if (kw == w && kh == h)
+        memcpy(kept, image, (size_t)kw * kh * 4);
+    else if (!ScaleArgb(image, w, h, 0.0f, 0.0f, (float)w, (float)h, kw, kh, kept))
+    {
+        free(kept);
+        return;
+    }
+    g_keptSource.pixels = kept;
+    g_keptSource.w = kw;
+    g_keptSource.h = kh;
+}
+
+unsigned long *AdjustedCoverFront(const CoverSource &source, bool whole, float position)
+{
+    const int FW = COVER_FRONT_W, FH = COVER_SIZE;
+    const int w = source.w, h = source.h;
+    if (source.pixels == NULL || w < 16 || h < 16)
+        return NULL;
+    position = position < 0.0f ? 0.0f : position > 1.0f ? 1.0f : position;
+    unsigned long *pixels = (unsigned long *)malloc((size_t)FW * FH * 4);
+    if (pixels == NULL)
+        return NULL;
+    const float want = (float)FW / (float)FH, aspect = (float)w / (float)h;
+
+    // Filled: the front's shape cut from the picture, where position says.
+    float srcW = (float)w, srcH = (float)h;
+    if (aspect > want)
+        srcW = (float)h * want;
+    else
+        srcH = (float)w / want;
+    const float middle = whole ? 0.5f : position;
+    if (!ScaleArgb(source.pixels, w, h, ((float)w - srcW) * middle, ((float)h - srcH) * middle, srcW, srcH, FW, FH,
+                   pixels))
+    {
+        free(pixels);
+        return NULL;
+    }
+    if (!whole)
+        return pixels;
+
+    // Whole: that, halved down to a few dozen pixels (each halving averages,
+    // so it blurs) and scaled back up a little darker, with the entire
+    // picture over it.
+    unsigned long *small = pixels;
+    int sw = FW, sh = FH;
+    for (int i = 0; i < 4; ++i)
+    {
+        unsigned long *half = HalveArgb(small, sw, sh);
+        if (small != pixels)
+            free(small);
+        if (half == NULL)
+        {
+            free(pixels);
+            return NULL;
+        }
+        small = half;
+        sw /= 2;
+        sh /= 2;
+    }
+    const bool scaled = ScaleArgb(small, sw, sh, 0.5f, 0.5f, (float)sw - 1.0f, (float)sh - 1.0f, FW, FH, pixels);
+    free(small);
+    if (!scaled)
+    {
+        free(pixels);
+        return NULL;
+    }
+    for (int i = 0; i < FW * FH; ++i)
+    {
+        const unsigned long p = pixels[i];
+        pixels[i] = 0xFF000000UL | ((((p >> 16) & 0xFF) * 3 / 5) << 16) | ((((p >> 8) & 0xFF) * 3 / 5) << 8) |
+                    ((p & 0xFF) * 3 / 5);
+    }
+    int fw = FW, fh = FH;
+    if (aspect > want)
+        fh = (int)((float)FW / aspect + 0.5f);
+    else
+        fw = (int)((float)FH * aspect + 0.5f);
+    if (fw < 1 || fh < 1)
+        return pixels;
+    unsigned long *fitted = (unsigned long *)malloc((size_t)fw * fh * 4);
+    if (fitted == NULL || !ScaleArgb(source.pixels, w, h, 0.0f, 0.0f, (float)w, (float)h, fw, fh, fitted))
+    {
+        free(fitted);
+        return pixels; // the backdrop alone beats nothing
+    }
+    const int ox = (int)((float)(FW - fw) * position + 0.5f), oy = (int)((float)(FH - fh) * position + 0.5f);
+    for (int y = 0; y < fh; ++y)
+        memcpy(pixels + (size_t)(oy + y) * FW + ox, fitted + (size_t)y * fw, (size_t)fw * 4);
+    free(fitted);
+    return pixels;
+}
+
 static unsigned long *CutCoverFront(const unsigned long *image, int w, int h)
 {
     const int FW = COVER_FRONT_W, FH = COVER_SIZE;
@@ -1422,6 +1551,10 @@ static unsigned long *CutCoverFront(const unsigned long *image, int w, int h)
         else srcH = (float)w / want;
         srcX = ((float)w - srcW) * 0.5f;
         srcY = ((float)h - srcH) * 0.5f;
+        // More than a sliver cut off: Change cover can move or undo the cut.
+        if (g_keepSourceThread != 0 && g_keepSourceThread == GetCurrentThreadId() &&
+            (srcW < (float)w * 0.98f || srcH < (float)h * 0.98f))
+            KeepCoverSource(image, w, h);
     }
 
     if (!ScaleArgb(image, w, h, srcX, srcY, srcW, srcH, FW, FH, pixels))
