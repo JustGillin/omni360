@@ -7607,6 +7607,47 @@ static void ScanLibrary(Library &lib, const char *gamesPath)
 }
 
 // ---------------------------------------------------------------------------
+// Box art banners (CoverArt.h): each kind's in Settings -> Library, each
+// game's own with Y -> Change banner.
+// ---------------------------------------------------------------------------
+
+// A kind's default in settings.txt, by its word ("banner-arcade: arcade-bold").
+static const char *const kBannerKindKeys[COVER_BANNER_KIND_COUNT] = { "banner-360: ", "banner-arcade: ",
+                                                                      "banner-xbox: ", "banner-homebrew: ",
+                                                                      "banner-indie: " };
+static const StringId kBannerKindNames[COVER_BANNER_KIND_COUNT] = { STR_BANNERS_KIND_360, STR_BANNERS_KIND_ARCADE,
+                                                                    STR_BANNERS_KIND_XBOX, STR_BANNERS_KIND_HOMEBREW,
+                                                                    STR_BANNERS_KIND_INDIE };
+// In make_box_banner.py's order.
+static const StringId kBannerNames[] = {
+    STR_BANNER_NAME_360,         STR_BANNER_NAME_ARCADE,        STR_BANNER_NAME_XBOX,
+    STR_BANNER_NAME_HOMEBREW,    STR_BANNER_NAME_INDIE,         STR_BANNER_NAME_360_KINECT,
+    STR_BANNER_NAME_360_LIVE,    STR_BANNER_NAME_360_ONLY,      STR_BANNER_NAME_360_PLATINUM,
+    STR_BANNER_NAME_360_PLATINUM_2, STR_BANNER_NAME_KINECT_BOLD, STR_BANNER_NAME_ARCADE_WHITE,
+    STR_BANNER_NAME_ARCADE_BOLD, STR_BANNER_NAME_XBOX_2,        STR_BANNER_NAME_XBOX_ONLY,
+    STR_BANNER_NAME_XBOX_PLATINUM, STR_BANNER_NAME_HOMEBREW_BOLD, STR_BANNER_NAME_APP_BOLD,
+    STR_BANNER_NAME_INDIE_BOLD,  STR_BANNER_NAME_360_CLASSICS
+};
+
+static const char *BannerName(int banner)
+{
+    if (banner >= 0 && banner < (int)(sizeof(kBannerNames) / sizeof(kBannerNames[0])))
+        return Tr(kBannerNames[banner]);
+    return CoverBannerWord(banner); // one added to the script but not named here yet
+}
+
+// settings.txt's choices, to the cover workers. At start, before any cover.
+static void ApplyBannerSettings()
+{
+    for (int k = 0; k < COVER_BANNER_KIND_COUNT; ++k)
+    {
+        char word[64];
+        GetSettingsShort(kBannerKindKeys[k], word, sizeof(word));
+        SetCoverBannerDefault(k, word[0] != '\0' ? CoverBannerByWord(word) : -1);
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Settings
 // ---------------------------------------------------------------------------
 
@@ -7654,6 +7695,7 @@ enum SettingsRow
     SETTINGS_ROW_FILE_TITLE_NAMES, // game names beside Title ID folders in Files, on or off
     SETTINGS_ROW_HOME_B,        // what B opens on Home: left and right (issue #59)
     SETTINGS_ROW_CASE_BANNER,  // the banner across 3D cases, on or off
+    SETTINGS_ROW_BANNER,       // a kind's box art banner: A picks it (arg is its COVER_BANNER_KIND_*)
     SETTINGS_ROW_SPEED_TEST,   // where a download's speed goes - SpeedTest.h
     SETTINGS_ROW_EJECT,        // opening the tray after a disc install, on or off
     SETTINGS_ROW_HELPER_PAIR,  // the PC helper: pair with the one running
@@ -18948,6 +18990,20 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_CACHE)).status = page.cacheStatus;
         AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_CLEAR_CACHE), SETTINGS_ROW_CLEAR_CACHE,
                            Tr(STR_CLEAR_CACHE_HELP));
+
+        // Each kind's banner down the left of its box art: A picks it.
+        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_BANNERS_HEADING));
+        static const int kKindOrder[COVER_BANNER_KIND_COUNT] = { COVER_BANNER_KIND_360, COVER_BANNER_KIND_ARCADE,
+                                                                 COVER_BANNER_KIND_INDIE, COVER_BANNER_KIND_XBOX,
+                                                                 COVER_BANNER_KIND_HOMEBREW };
+        for (int i = 0; i < COVER_BANNER_KIND_COUNT; ++i)
+        {
+            const int kind = kKindOrder[i];
+            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(kBannerKindNames[kind]));
+            AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, BannerName(CoverBannerDefault(kind)),
+                               SETTINGS_ROW_BANNER, Tr(STR_BANNERS_KIND_HELP));
+            page.args[page.count - 1] = kind;
+        }
     }
 
     if (page.section == SETTINGS_SECTION_LANGUAGE)
@@ -19373,6 +19429,130 @@ static void RunWallpaperPicker()
 static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, bool canLeave);
 static bool RunAuroraImport(Library &lib, char *gamesPath, bool replace);
 
+// The picker's rows and their previews: the banner beside front.
+#define BANNER_PICKER_ROWS 32
+struct BannerPickerRows
+{
+    int banners[BANNER_PICKER_ROWS]; // -1 for Automatic
+    int automaticShows;          // the banner Automatic is
+    const unsigned long *front;  // a cover's front, or NULL for a plain one
+    unsigned long *tiles[BANNER_PICKER_ROWS];
+};
+
+static const unsigned long *LoadBannerPickerRow(int row, void *ctx, int *w, int *h)
+{
+    BannerPickerRows &rows = *(BannerPickerRows *)ctx;
+    if (row < 0 || row >= BANNER_PICKER_ROWS)
+        return NULL;
+    if (rows.tiles[row] == NULL)
+    {
+        const int banner = rows.banners[row] >= 0 ? rows.banners[row] : rows.automaticShows;
+        rows.tiles[row] = CoverBannerPreview(banner, rows.front);
+    }
+    *w = COVER_SIZE;
+    *h = COVER_SIZE;
+    return rows.tiles[row];
+}
+
+// Pick a banner for a kind - with Automatic first, for a game - each shown
+// beside front. The ones made for the kind first, then the rest. The banner
+// picked; -1 for Automatic; -2 for B.
+static int PickBanner(const char *heading, int kind, int current, bool automatic, const unsigned long *front)
+{
+    static BannerPickerRows rows;
+    memset(&rows, 0, sizeof(rows));
+    rows.front = front;
+    rows.automaticShows = CoverBannerDefault(kind);
+    const char *labels[BANNER_PICKER_ROWS];
+    const char *notes[BANNER_PICKER_ROWS];
+    static char automaticNote[160], madeFor[COVER_BANNER_KIND_COUNT][96];
+    for (int k = 0; k < COVER_BANNER_KIND_COUNT; ++k)
+    {
+        TrFormat(madeFor[k], sizeof(madeFor[k]), STR_BANNER_MADE_FOR, Tr(kBannerKindNames[k]));
+        madeFor[k][sizeof(madeFor[k]) - 1] = '\0';
+    }
+    int count = 0, focus = 0;
+    if (automatic)
+    {
+        TrFormat(automaticNote, sizeof(automaticNote), STR_BANNER_AUTOMATIC_NOTE, BannerName(rows.automaticShows));
+        automaticNote[sizeof(automaticNote) - 1] = '\0';
+        labels[count] = Tr(STR_BANNER_AUTOMATIC);
+        notes[count] = automaticNote;
+        rows.banners[count++] = -1;
+    }
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        for (int b = 0; b < CoverBannerCount() && count < BANNER_PICKER_ROWS; ++b)
+        {
+            const bool own = CoverBannerMadeFor(b) == kind;
+            if (own != (pass == 0) || CoverBannerByWord(CoverBannerWord(b)) != b)
+                continue; // not this pass's, or not there (an empty one)
+            if (b == current)
+                focus = count;
+            labels[count] = BannerName(b);
+            notes[count] = b == current ? Tr(STR_BANNER_IN_USE) : own ? "" : madeFor[CoverBannerMadeFor(b)];
+            rows.banners[count++] = b;
+        }
+    }
+    const int picked = ShowCoverPickerUI(heading, Tr(STR_BANNER_PICK_HELP), labels, notes, count, focus,
+                                         LoadBannerPickerRow, &rows, NULL, NULL, 1.0f);
+    for (int i = 0; i < BANNER_PICKER_ROWS; ++i)
+        free(rows.tiles[i]);
+    if (picked < 0 || picked >= count)
+        return -2;
+    return rows.banners[picked];
+}
+
+// Settings -> Library: a kind's banner, kept in settings.txt and shown on
+// every tile of that kind without one of its own.
+static void ChooseKindBanner(int kind, const Library &lib)
+{
+    if (kind < 0 || kind >= COVER_BANNER_KIND_COUNT)
+        return;
+    // Beside the first cover of that kind in the library, if there is one.
+    unsigned long *front = NULL;
+    for (int i = 0; i < lib.count && front == NULL; ++i)
+        if (lib.games[i].titleId != 0 && CoverBannerKind(lib.games[i].titleId) == kind)
+            front = ShownCoverFront(lib.games[i].titleId);
+    char current[64];
+    GetSettingsShort(kBannerKindKeys[kind], current, sizeof(current));
+    const int now = current[0] != '\0' && CoverBannerByWord(current) >= 0 ? CoverBannerByWord(current) : kind;
+    HoldDialogBackdrop();
+    const int picked = PickBanner(Tr(kBannerKindNames[kind]), kind, now, false, front);
+    ReleaseDialogBackdrop();
+    free(front);
+    if (picked < 0 || picked == now)
+        return;
+    // Its own needs no line: settings.txt says only what's been changed.
+    SetSettingsValue(kBannerKindKeys[kind], picked == kind ? "" : CoverBannerWord(picked));
+    SetCoverBannerDefault(kind, picked);
+    ReloadAllBoxArt();
+}
+
+// Y -> Change banner: a game's own, by the key its cover is drawn by.
+static void ChangeGameBanner(unsigned long key, const char *shown)
+{
+    if (key == 0)
+        return;
+    const int kind = CoverBannerKind(key);
+    const int own = GameCoverBanner(key);
+    unsigned long *front = ShownCoverFront(key);
+    char heading[300];
+    _snprintf(heading, sizeof(heading), "%s" STORE_MIDDOT "%s", Tr(STR_CHANGE_BANNER), shown);
+    heading[sizeof(heading) - 1] = '\0';
+    const int picked = PickBanner(heading, kind, own, true, front);
+    free(front);
+    if (picked == -2 || picked == own)
+        return;
+    if (SetGameCoverBanner(key, picked))
+    {
+        ReloadBoxArt(key);
+        ShowShellToast(Tr(STR_BANNER_CHANGED), shown, UI_TOAST_SUCCESS);
+    }
+    else
+        ShowShellToast(Tr(STR_BANNER_NOT_CHANGED), Tr(STR_BANNER_NOT_CHANGED_DETAIL), UI_TOAST_ERROR);
+}
+
 static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, char *gamesPath, size_t gamesPathSize)
 {
     SettingsOutcome outcome = {false, false};
@@ -19382,6 +19562,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     case SETTINGS_ROW_GAMES_FOLDER: ChangeGamesFolder(lib, gamesPath, gamesPathSize, outcome); break;
     case SETTINGS_ROW_ADDONS_DRIVE: ChangeAddOnsDrive(lib, gamesPath, outcome); break;
     case SETTINGS_ROW_OG_INSTALL:   ChangeOgInstallFolder(lib, gamesPath, outcome); break;
+    case SETTINGS_ROW_BANNER: ChooseKindBanner(arg, lib); break;
     case SETTINGS_ROW_KIND_INSTALL:
         if (arg > FOLDER_GAMES && arg < FOLDER_KIND_COUNT)
             ChangeKindInstallFolder((FolderKind)arg, gamesPath, outcome);
@@ -29058,6 +29239,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         OPTION_TRAINER,
         OPTION_GET_TRAINER,
         OPTION_TRAINER_FROM_DRIVE,
+        OPTION_CHANGE_BANNER,
         OPTION_HIDE,
         OPTION_DETAILS,
         OPTION_MOVE_DEFAULT,
@@ -29080,6 +29262,13 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     }
     labels[count] = Tr(STR_CHANGE_COVER);
     options[count++] = OPTION_CHANGE_COVER;
+    // The banner beside it: by the key its tile is drawn by.
+    const unsigned long bannerKey = titleId != 0 ? titleId : artKey;
+    if (bannerKey != 0)
+    {
+        labels[count] = Tr(STR_CHANGE_BANNER);
+        options[count++] = OPTION_CHANGE_BANNER;
+    }
     // Its wallpaper and logo too (issue #45) - by the key its art is asked
     // for by: its title ID, or its own key without one (#77).
     if (artKey != 0)
@@ -29191,6 +29380,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         case OPTION_RENAME:            icons[i] = UI_ICON_PENCIL; break;
         case OPTION_ORIGINAL_NAME:     icons[i] = UI_ICON_UNDO; break;
         case OPTION_CHANGE_COVER:      icons[i] = UI_ICON_COVER; break;
+        case OPTION_CHANGE_BANNER:     icons[i] = UI_ICON_COVER; break;
         case OPTION_CHANGE_BACKGROUND: icons[i] = UI_ICON_BACKGROUND; break;
         case OPTION_CHANGE_LOGO:       icons[i] = UI_ICON_LOGO; break;
         case OPTION_LAUNCH_FILE:       icons[i] = UI_ICON_CODE; break;
@@ -29228,6 +29418,8 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         ChangeGameCover(titleId, shown, entryKey);
         RequestLibraryCovers(lib); // which key each entry is drawn by may have changed
     }
+    else if (picked >= 0 && options[picked] == OPTION_CHANGE_BANNER)
+        ChangeGameBanner(bannerKey, shown);
     else if (picked >= 0 && options[picked] == OPTION_CHANGE_BACKGROUND)
         ChangeGameArt(titleId != 0 ? titleId : artKey, shown, false, artKey); // its title's sources, kept as its own
     else if (picked >= 0 && options[picked] == OPTION_CHANGE_LOGO)
@@ -29310,6 +29502,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         break;
     case OPTION_TRAINER:
     case OPTION_CHANGE_COVER:
+    case OPTION_CHANGE_BANNER:
     case OPTION_CHANGE_BACKGROUND:
     case OPTION_CHANGE_LOGO:
     case OPTION_GET_TRAINER:
@@ -29983,14 +30176,17 @@ static bool DiscArtOptions(const Shell &shell)
     char shown[sizeof(shell.discName)];
     _snprintf(shown, sizeof(shown), "%s", shell.discName);
     shown[sizeof(shown) - 1] = '\0';
-    const char *labels[3] = { Tr(STR_CHANGE_COVER), Tr(STR_CHANGE_BACKGROUND), Tr(STR_CHANGE_LOGO) };
-    int icons[3] = { UI_ICON_COVER, UI_ICON_BACKGROUND, UI_ICON_LOGO };
+    const char *labels[4] = { Tr(STR_CHANGE_COVER), Tr(STR_CHANGE_BANNER), Tr(STR_CHANGE_BACKGROUND),
+                              Tr(STR_CHANGE_LOGO) };
+    int icons[4] = { UI_ICON_COVER, UI_ICON_COVER, UI_ICON_BACKGROUND, UI_ICON_LOGO };
     HoldDialogBackdrop();
-    const int picked = ShowAlertListUI(shown, NULL, labels, NULL, 3, 0, icons);
+    const int picked = ShowAlertListUI(shown, NULL, labels, NULL, 4, 0, icons);
     if (picked == 0)
         ChangeGameCover(titleId, shown);
-    else if (picked == 1 || picked == 2)
-        ChangeGameArt(titleId, shown, picked == 2);
+    else if (picked == 1)
+        ChangeGameBanner(titleId, shown);
+    else if (picked == 2 || picked == 3)
+        ChangeGameArt(titleId, shown, picked == 3);
     ReleaseDialogBackdrop();
     return true;
 }
@@ -30024,6 +30220,7 @@ static void ShelfItemOptions(Shelf &shelf)
         APP_RENAME,
         APP_ORIGINAL_NAME,
         APP_CHANGE_COVER,
+        APP_CHANGE_BANNER,
         APP_CHANGE_BACKGROUND,
         APP_CHANGE_LOGO,
         APP_HIDE,
@@ -30046,6 +30243,7 @@ static void ShelfItemOptions(Shelf &shelf)
     if (renamed)
         ADD_APP_OPTION(APP_ORIGINAL_NAME, Tr(STR_USE_THE_ORIGINAL_NAME), UI_ICON_UNDO);
     ADD_APP_OPTION(APP_CHANGE_COVER, Tr(STR_CHANGE_COVER), UI_ICON_COVER);
+    ADD_APP_OPTION(APP_CHANGE_BANNER, Tr(STR_CHANGE_BANNER), UI_ICON_COVER);
     ADD_APP_OPTION(APP_CHANGE_BACKGROUND, Tr(STR_CHANGE_BACKGROUND), UI_ICON_BACKGROUND);
     ADD_APP_OPTION(APP_CHANGE_LOGO, Tr(STR_CHANGE_LOGO), UI_ICON_LOGO);
     ADD_APP_OPTION(APP_HIDE, Tr(hidden ? STR_APP_UNHIDE : STR_APP_HIDE), hidden ? UI_ICON_SHOW : UI_ICON_HIDE);
@@ -30061,6 +30259,8 @@ static void ShelfItemOptions(Shelf &shelf)
     const int option = picked >= 0 && picked < count ? options[picked] : -1;
     if (option == APP_CHANGE_COVER)
         ChangeGameCover(key, shown); // its cover is asked for by this key
+    else if (option == APP_CHANGE_BANNER)
+        ChangeGameBanner(key, shown);
     else if (option == APP_CHANGE_BACKGROUND || option == APP_CHANGE_LOGO)
         ChangeGameArt(key, shown, option == APP_CHANGE_LOGO);
     else if (option == APP_DETAILS)
@@ -36987,6 +37187,7 @@ int main()
     // wrong no way to fix it from the console - the game list now says it is
     // empty, names the folder it searched, and offers Settings.
     // Before the first scan, which asks it for the library's box art.
+    ApplyBannerSettings(); // which banner each kind's tiles get
     if (!StartupLogWorker(StartCoverArt(), "box art"))
         dprintf("ERROR: the cover worker didn't start - tiles keep their icons\n");
 

@@ -155,6 +155,41 @@ unsigned long *LaunchBoxCoverFront(unsigned long key);
 // ListXboxUnityCovers takes as a title ID. 0 if it hasn't the name. Blocks.
 unsigned long HomebrewXboxUnityId(const char *name);
 
+// Box art banners (Media/Banners, compiled in by tools/make_box_banner.py):
+// the strip down the left of each tile. Each kind of game - COVER_BANNER_KIND_*
+// - has a default, the kind's own unless Settings -> Library -> Box art banners
+// says another; a game can have its own (Y -> Change banner), kept in
+// CustomCovers\Banners.txt as "<key> <word>" lines. A banner is a number,
+// 0 .. CoverBannerCount() - 1; banner k for k < COVER_BANNER_KIND_COUNT is
+// kind k's own. -1 is "none chosen": the built-in default, or for a game, its
+// kind's. UI thread only, but the cover workers read the choices under a lock.
+#define COVER_BANNER_KIND_360      0
+#define COVER_BANNER_KIND_ARCADE   1
+#define COVER_BANNER_KIND_XBOX     2
+#define COVER_BANNER_KIND_HOMEBREW 3 // apps, homebrew and emulators
+#define COVER_BANNER_KIND_INDIE    4
+#define COVER_BANNER_KIND_COUNT    5
+int CoverBannerCount();
+const char *CoverBannerWord(int banner); // its word in settings.txt
+int CoverBannerByWord(const char *word); // -1 if no banner has it
+int CoverBannerMadeFor(int banner);      // the COVER_BANNER_KIND_* it was made for
+int CoverBannerKind(unsigned long key);  // which kind a game's tile is
+// A banner's upright PNG bytes - the disc banner's for one that isn't there.
+const unsigned char *CoverBannerPng(int banner, unsigned long *size);
+// A kind's default, from settings.txt at start and whenever it changes.
+void SetCoverBannerDefault(int kind, int banner);
+int CoverBannerDefault(int kind); // the banner it shows: never -1
+// A game's own, by its cover key; -1 back to its kind's. Saved straight away;
+// false if Banners.txt couldn't be written.
+bool SetGameCoverBanner(unsigned long key, int banner);
+int GameCoverBanner(unsigned long key); // -1 for none of its own
+// A tile as it would look - banner beside front (a cover front, or NULL for
+// a plain one) - for the pickers' preview. malloc'd COVER_SIZE square.
+unsigned long *CoverBannerPreview(int banner, const unsigned long *front);
+// The front a game's tile shows: its custom cover, else the one downloaded.
+// malloc'd, or NULL.
+unsigned long *ShownCoverFront(unsigned long key);
+
 // front as key's custom cover: written to CUSTOM_COVER_DIR as <key>.bin.
 // False if it couldn't be written.
 bool SetCustomCoverFront(unsigned long key, const unsigned long *front);
