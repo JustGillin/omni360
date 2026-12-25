@@ -4950,8 +4950,23 @@ static void KindInstallFolder(FolderKind kind, char *out, size_t outSize, int *d
         _snprintf(out, outSize, "%s", raw.paths[0]);
         *depth = raw.depths[0];
     }
-    else
+    else if (FolderExistsRecently("Hdd1:"))
         _snprintf(out, outSize, "%s", kKindDefaultFolders[kind]);
+    else
+    {
+        // A console with no internal drive: the usual folder's name on the
+        // drive games install to, as first setup picks it (the roomiest).
+        // Hdd1: there, every port and featured homebrew failed with "the
+        // server said 1" - its download couldn't be opened to write to.
+        char games[MAX_TEXT_LENGTH], drive[16];
+        GetGamesPath(games, sizeof(games));
+        DriveOfPath(games, drive, sizeof(drive));
+        const char *name = strchr(kKindDefaultFolders[kind], '\\');
+        if (drive[0] != '\0' && FolderExistsRecently(drive) && name != NULL)
+            _snprintf(out, outSize, "%s%s", drive, name);
+        else
+            _snprintf(out, outSize, "%s", kKindDefaultFolders[kind]);
+    }
     out[outSize - 1] = '\0';
 }
 
