@@ -798,14 +798,23 @@ static void HomebrewStagingPath(const char *kindFolder, const char *url, char *o
 // Where a URL leads. A featured homebrew's file is a GitHub Release's, which
 // github.com sends on by a redirect to where it's kept - a signed address
 // good for a few minutes, so it's asked for on every run, a resume included,
-// and never kept. Anything else is fetched as it is. The client hands a
-// redirect's Location back rather than following it (downloadFile.h).
+// and never kept. A port kept on Internet Archive (Featured.h's "url") is the
+// same: archive.org/download/ sends on to the datanode holding the file.
+// Without this its 302 was the download's answer, so 18woldemar's ports all
+// failed with "302" (issue #163) - they had only been tried from the LAN
+// mirror. Anything else is fetched as it is. The client hands a redirect's
+// Location back rather than following it (downloadFile.h).
 // Returns 200 with out set, or the status to report.
+static bool RedirectingHost(const char *url)
+{
+    return _strnicmp(url, "https://github.com/", 19) == 0 || _strnicmp(url, "https://archive.org/", 20) == 0;
+}
+
 static int FollowRedirects(const char *url, char *out, size_t outSize)
 {
     _snprintf(out, outSize, "%s", url);
     out[outSize - 1] = '\0';
-    if (_strnicmp(url, "https://github.com/", 19) != 0)
+    if (!RedirectingHost(url))
         return 200;
 
     const unsigned long long capacity = 8 * 1024; // GitHub's are about 950 characters
@@ -820,9 +829,9 @@ static int FollowRedirects(const char *url, char *out, size_t outSize)
         const int status = httpRequestHTTPS(out, HTTP_GET, NULL, "", "", buffer, &len, false, NULL, 0, dprintf);
         if (status != 301 && status != 302 && status != 303 && status != 307 && status != 308)
         {
-            // github.com answering for itself: a 404 for a release since
-            // taken down, say. (A file small enough to fit is fetched again,
-            // to the drive.)
+            // github.com or archive.org answering for itself: a 404 for a
+            // release since taken down, say. A 200 is a file small enough to
+            // fit, fetched again to the drive.
             result = status;
             break;
         }
@@ -830,7 +839,7 @@ static int FollowRedirects(const char *url, char *out, size_t outSize)
             break; // only ever on to another HTTPS address
         _snprintf(out, outSize, "%s", buffer);
         out[outSize - 1] = '\0';
-        if (_strnicmp(out, "https://github.com/", 19) != 0)
+        if (!RedirectingHost(out))
         {
             result = 200; // where it's kept
             break;
