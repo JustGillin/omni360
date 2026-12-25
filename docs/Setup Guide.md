@@ -49,7 +49,7 @@ The app works with no settings file. Everything here is set on the console in **
 | **Apps**, **Homebrew**, **Emulators** | `Hdd1:\Apps`, `Hdd1:\Homebrew`, `Hdd1:\Emulators` | Installs from the Store's Homebrew section |
 | **Ports** | `Hdd1:\Ports` | Installs from the Store's Ports section, each with its game |
 
-**Arcade, DLC & updates** asks for a drive, not a folder: the console only finds them in a drive's `Content\0000000000000000` folder, so that's where they go. A row's folder doesn't have to exist yet. "(made on first install)" means Omni360 creates it the first time something installs there.
+**Arcade, DLC & updates** asks for a drive, not a folder: the console only finds them in a drive's `Content\0000000000000000` folder, so that's where they go. On a console with no internal hard drive, first setup puts Games on the roomiest drive it has, and Apps, Homebrew, Emulators and Ports default to the same folders on that drive instead of `Hdd1:`. A row's folder doesn't have to exist yet. "(made on first install)" means Omni360 creates it the first time something installs there.
 
 If your games are on more than one drive:
 

@@ -1139,6 +1139,19 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
     _snprintf(dest, sizeof(dest), "%s\\%s", hb.kindFolder, hb.folder);
     dest[sizeof(dest) - 1] = '\0';
     CreateDirectoryA(hb.kindFolder, NULL); // the first install of its kind; already there is fine
+    const DWORD kindAttributes = GetFileAttributesA(hb.kindFolder);
+    if (kindAttributes == (DWORD)-1 || (kindAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
+    {
+        // A drive that isn't there - Hdd1: on a console without one. The
+        // download couldn't be opened, which the client answers with 1, and
+        // that read as "the server said 1".
+        dprintf("[homebrew] %s isn't there and couldn't be made (error %lu)\n", hb.kindFolder, GetLastError());
+        char detail[160];
+        TrFormat(detail, sizeof(detail), STR_FILES_COULDNT_WRITE, hb.kindFolder);
+        detail[sizeof(detail) - 1] = '\0';
+        SetResult(result, QUEUE_OUTCOME_FAILED, Tr(STR_DOWNLOAD_FAILED), detail);
+        return;
+    }
     int skippedNames = 0;
 
     // Before these had a name each, every homebrew download went through one
