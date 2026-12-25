@@ -58,6 +58,10 @@ bool LanguageNeedsCyrillic();
 // Whether it's written in Chinese (@script = chinese): the UI then draws in
 // Noto Sans SC, cut to the characters the language files use.
 bool LanguageNeedsChinese();
+// Whether it's written in Arabic (@script = arabic): the UI then draws in
+// Noto Sans Arabic, which has Latin too, and UiText joins and turns round
+// each line of Arabic (ArabicText.h).
+bool LanguageNeedsArabic();
 
 // TrFormat with {1} = n, picking idOne when n is 1 and idOther otherwise.
 // A language with more plural forms writes them into one string, "a | b |

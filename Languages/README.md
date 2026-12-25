@@ -26,11 +26,13 @@ Some languages started as machine translations so Omni360 didn't launch with Eng
 - Some strings come in pairs, for one and for more than one, such as `COUNT_GAME` and `COUNT_GAMES`. If your language has more plural forms than that, write them all in the "more than one" line, separated by ` | `, and add an `@plural` line saying which rule picks among them:
   - `@plural = ru` (Russian, Ukrainian): three forms - for 1, 21, 31...; for 2-4, 22-24...; for 5-20, 25-30... - as in `COUNT_GAMES = {1} игра | {1} игры | {1} игр`.
   - `@plural = pl` (Polish): the same, but the first form is for 1 alone.
+  - `@plural = ar` (Arabic): six forms - for 0; 1; 2; 3-10, 103-110...; 11-99, 111-199...; and the rest (100-102, 200-202...) - as in `COUNT_GAMES = لا توجد ألعاب | لعبة واحدة | لعبتان | {1} ألعاب | {1} لعبة | {1} لعبة`.
   - With no `@plural`, a line with two forms uses the first for 1 and the second for everything else.
 
   Any line with a number in it can have forms this way, not only the pairs. The number is the first placeholder that's filled with a whole number.
 - A language written in Cyrillic adds `@script = cyrillic`. Omni360 then draws in Open Sans, the one built-in typeface with those letters, whatever font the theme picks.
 - Simplified Chinese (`zh-cn.txt`) has `@script = chinese`, and is drawn in Noto Sans SC. To keep the XEX small, Omni360 carries only the characters the file uses, so a character added to it shows as nothing until the font is cut again: run `python tools/make_cjk_font.py <NotoSansSC[wght].ttf from github.com/google/fonts>`, then `python tools/make_font_data.py`. Text in Chinese or Cyrillic is drawn in a font that has its letters whatever the language, so 简体中文 and Русский both show on the language list.
+- Arabic (`ar.txt`) has `@script = arabic`, and is drawn in Noto Sans Arabic, which has Latin letters too. The console's text drawing doesn't join Arabic letters or write right to left, so Omni360 does both itself as it draws each line (`src/ArabicText.cpp`): write the text in its ordinary order, as you'd type it. Leave out harakat (vowel marks), which the console can't place over the letters. The font is made by `python tools/make_arabic_font.py <folder>` from Noto's files (the script says which), then `python tools/make_font_data.py`. While Omni360 is in Arabic, each line reads right to left, but the screens are still laid out left to right.
 - Keep labels about as short as the English. Button and menu labels have little room, and long text gets cut off with "...".
 
 ## Trying it on the console

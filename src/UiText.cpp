@@ -16,6 +16,7 @@ DESCRIPTION : XUI-backed implementation of the UI's text renderer. See
 #include <stdio.h> // swprintf_s, for the section:// locator
 #include <math.h>  // fabsf
 #include "Strings.h" // LanguageNeedsCyrillic
+#include "ArabicText.h"
 
 #include "UiText.h"
 #include "AtgConsole.h"
@@ -85,6 +86,7 @@ const unsigned char *UiBuiltInBannerFont(int which, unsigned long *size)
     case 0: *size = kSelawikSemiboldTtfSize; return kSelawikSemiboldTtf;
     case 1: *size = kOpenSansSemiBoldTtfSize; return kOpenSansSemiBoldTtf;
     case 2: *size = kNotoSansScBoldTtfSize; return kNotoSansScBoldTtf;
+    case 3: *size = kNotoSansArabicBoldTtfSize; return kNotoSansArabicBoldTtf;
     default: *size = 0; return NULL;
     }
 }
@@ -127,6 +129,12 @@ static FaceInfo kFaces[UI_FACE_COUNT] =
     // UI_FACE_CUSTOM_HEADING: as UI_FACE_CUSTOM, filled in by
     // SetCustomHeadingFace.
     { { L"", NULL, NULL, 0 }, { L"", NULL, NULL, 0 }, 1.0f, 2048.0f, 1553.0f, 1434.0f, 1460.0f },
+    // UI_FACE_NOTO_ARABIC: Noto Sans Arabic with Noto Sans's Latin, made
+    // for XUI by tools/make_arabic_font.py. Its Latin is Open Sans's width.
+    { { L"Noto Sans Arabic", BUILT_IN_FONTS "notosansar.ttf", kNotoSansArabicTtf, kNotoSansArabicTtfSize },
+      { L"Noto Sans Arabic SemiBold", BUILT_IN_FONTS "notosansarsb.ttf", kNotoSansArabicBoldTtf,
+        kNotoSansArabicBoldTtfSize },
+      0.97f, 1000.0f, 787.0f, 714.0f, 725.0f },
 };
 
 // The custom face's names and files, as kFaces' entry points at them. Each
@@ -534,7 +542,7 @@ void UiFont::SetCustomHeadingFace(const char *regular, const char *bold)
 
 void UiFont::SetHeadingFace(int face)
 {
-    if (face < 0 || face >= UI_FACE_COUNT || face == UI_FACE_NOTO_SC)
+    if (face < 0 || face >= UI_FACE_COUNT || face == UI_FACE_NOTO_SC || face == UI_FACE_NOTO_ARABIC)
         face = -1;
     if (face == m_heading)
         return;
@@ -663,14 +671,23 @@ static bool FaceHasCyrillic(int face)
     return face == UI_FACE_CUSTOM && CustomFaceHas(0x0416); // Ж
 }
 
-// A file of your own: each codepoint asked once for each one set (two are
-// ever asked, so two answers kept).
+// Arabic is drawn as its joined forms (ArabicText.h), so a file of your own
+// needs those, not only the letters.
+static bool FaceHasArabic(int face)
+{
+    if (face == UI_FACE_NOTO_ARABIC)
+        return true;
+    return face == UI_FACE_CUSTOM && CustomFaceHas(0xFEDF); // lam, at the start of a word
+}
+
+// A file of your own: each codepoint asked once for each one set (three are
+// ever asked, so three answers kept).
 static bool CustomFaceHas(unsigned long cp)
 {
-    static int askedFor[2] = { -1, -1 };
-    static unsigned long askedCp[2] = { 0, 0 };
-    static bool answer[2] = { false, false };
-    const int slot = cp >= 0x2E80 ? 1 : 0;
+    static int askedFor[3] = { -1, -1, -1 };
+    static unsigned long askedCp[3] = { 0, 0, 0 };
+    static bool answer[3] = { false, false, false };
+    const int slot = cp >= 0xFE70 ? 2 : (cp >= 0x2E80 ? 1 : 0);
     if (askedFor[slot] != g_customGeneration || askedCp[slot] != cp)
     {
         char path[160];
@@ -700,6 +717,8 @@ void UiFont::SetFace(int face)
         face = UI_FACE_OPEN_SANS;
     if (LanguageNeedsChinese() && !FaceHasChinese(face))
         face = UI_FACE_NOTO_SC;
+    if (LanguageNeedsArabic() && !FaceHasArabic(face))
+        face = UI_FACE_NOTO_ARABIC;
     m_face = face;
     if (!m_ready)
         return;
@@ -931,17 +950,21 @@ int UiFont::FaceForText(const WCHAR *text) const
 {
     if (text == NULL || m_override >= 0)
         return -1;
-    bool chinese = false, cyrillic = false;
+    bool chinese = false, cyrillic = false, arabic = false;
     for (const WCHAR *c = text; *c != 0; ++c)
     {
         if (*c >= 0x2E80 && *c < 0xA000 || *c >= 0xFF00 && *c < 0xFFF0)
             chinese = true;
         else if (*c >= 0x0400 && *c < 0x0530)
             cyrillic = true;
+        else if (*c >= 0x0600 && *c < 0x0780 || *c >= 0xFB50 && *c < 0xFE00 || *c >= 0xFE70 && *c < 0xFEFF)
+            arabic = true;
     }
     const int face = GetFace();
     int want = -1;
-    if (chinese && !FaceHasChinese(face))
+    if (arabic && !FaceHasArabic(face))
+        want = UI_FACE_NOTO_ARABIC;
+    else if (chinese && !FaceHasChinese(face))
         want = UI_FACE_NOTO_SC;
     else if (cyrillic && !FaceHasCyrillic(face))
         want = UI_FACE_OPEN_SANS;
@@ -955,6 +978,20 @@ void UiFont::DrawText(float sx, float sy, DWORD dwColor, const WCHAR *strText, D
 {
     if (!m_ready)
         return;
+    // Arabic: shortened while it's in reading order - so "..." ends it, on
+    // its left once turned round - then joined and turned round to draw.
+    WCHAR shortened[256], visual[512]; // ArabicText's longest line
+    if (ArabicTextHas(strText))
+    {
+        if ((dwFlags & UITEXT_TRUNCATED) && fMaxPixelWidth > 0.0f && GetTextWidth(strText) > fMaxPixelWidth)
+        {
+            ShortenToWidth(strText, fMaxPixelWidth, shortened, sizeof(shortened) / sizeof(shortened[0]));
+            strText = shortened;
+        }
+        ArabicTextVisual(strText, visual, sizeof(visual) / sizeof(visual[0]), LanguageNeedsArabic());
+        strText = visual;
+        dwFlags &= ~UITEXT_TRUNCATED;
+    }
     const int face = FaceForText(strText);
     if (face >= 0)
         m_override = face;
@@ -967,6 +1004,14 @@ float UiFont::GetTextWidth(const WCHAR *strText)
 {
     if (!m_ready)
         return 0.0f;
+    // Joined letters aren't as wide as they are apart. (The order makes no
+    // difference to the width, so text already turned round can come here.)
+    WCHAR visual[512];
+    if (ArabicTextHas(strText))
+    {
+        ArabicTextVisual(strText, visual, sizeof(visual) / sizeof(visual[0]), false);
+        strText = visual;
+    }
     const int face = FaceForText(strText);
     if (face >= 0)
         m_override = face;
@@ -1031,7 +1076,7 @@ void UiFont::ShortenToWidth(const WCHAR *text, float maxWidth, WCHAR *out, int o
         if (space > 0 && space >= keep * 2 / 3)
             keep = space;
     }
-    while (keep > 0 && wcschr(L" ,;:-.\x00B7\x2013\x2014", text[keep - 1]) != NULL)
+    while (keep > 0 && wcschr(L" ,;:-.\x00B7\x2013\x2014\x060C\x061B", text[keep - 1]) != NULL)
         keep--;
 
     wcsncpy(out, text, keep);

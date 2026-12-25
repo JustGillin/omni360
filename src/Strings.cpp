@@ -32,12 +32,14 @@ static const char *const kNames[STR_COUNT] =
 // How a count picks its form, when a string has several separated by
 // " | " (Languages/README.md). Plain: 1, and everything else. Russian: one
 // (1, 21, 31...), few (2-4, 22-24...), many (5-20, 25-30...). Polish: 1,
-// few (2-4, 22-24...), many (the rest).
+// few (2-4, 22-24...), many (the rest). Arabic, by CLDR's rule: zero, one,
+// two, few (3-10, 103-110...), many (11-99, 111-199...), other (100-102...).
 enum
 {
     PLURAL_PLAIN,
     PLURAL_RU,
-    PLURAL_PL
+    PLURAL_PL,
+    PLURAL_AR
 };
 
 static int CurrentPluralRule(); // the language in use's, below
@@ -112,6 +114,11 @@ char *TrFormat(char *out, size_t outSize, StringId id, const char *a1, const cha
             which = (n10 == 1 && n100 != 11) ? 0 : (few ? 1 : 2);
         else if (rule == PLURAL_PL)
             which = count == 1 ? 0 : (few ? 1 : 2);
+        else if (rule == PLURAL_AR)
+        {
+            const long n = count < 0 ? -count : count;
+            which = n == 0 ? 0 : n == 1 ? 1 : n == 2 ? 2 : (n100 >= 3 && n100 <= 10) ? 3 : (n100 >= 11) ? 4 : 5;
+        }
         else
             which = count == 1 ? 0 : 1;
         // The which'th form, or the last there is.
@@ -250,6 +257,7 @@ struct Language
     int plural;                          // @plural: PLURAL_*, how a count picks among "a | b | c"
     bool cyrillic;                       // @script = cyrillic: needs a font with those letters
     bool chinese;                        // @script = chinese: drawn in Noto Sans SC
+    bool arabic;                         // @script = arabic: drawn in Noto Sans Arabic
     const char *builtIn; // the compiled-in text, or NULL for a file-only language
 };
 
@@ -271,6 +279,11 @@ bool LanguageNeedsCyrillic()
 bool LanguageNeedsChinese()
 {
     return g_current > 0 && g_current < g_languageCount && g_languages[g_current].chinese;
+}
+
+bool LanguageNeedsArabic()
+{
+    return g_current > 0 && g_current < g_languageCount && g_languages[g_current].arabic;
 }
 
 
@@ -390,11 +403,15 @@ static void AddLanguage(const char *code, const char *text, const char *builtIn)
     l.machine = (_stricmp(machine, "yes") == 0);
     char plural[16];
     ReadLanguageMeta(text, "@plural", plural, sizeof(plural));
-    l.plural = _stricmp(plural, "ru") == 0 ? PLURAL_RU : (_stricmp(plural, "pl") == 0 ? PLURAL_PL : PLURAL_PLAIN);
+    l.plural = _stricmp(plural, "ru") == 0   ? PLURAL_RU
+               : _stricmp(plural, "pl") == 0 ? PLURAL_PL
+               : _stricmp(plural, "ar") == 0 ? PLURAL_AR
+                                             : PLURAL_PLAIN;
     char script[16];
     ReadLanguageMeta(text, "@script", script, sizeof(script));
     l.cyrillic = _stricmp(script, "cyrillic") == 0;
     l.chinese = _stricmp(script, "chinese") == 0;
+    l.arabic = _stricmp(script, "arabic") == 0;
     if (l.name[0] == '\0')
     {
         _snprintf(l.name, sizeof(l.name), "%s", code);

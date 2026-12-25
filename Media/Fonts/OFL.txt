@@ -6,6 +6,7 @@ Copyright (c) 2009-2011 by Accademia di Belle Arti di Urbino and students of MA 
 Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch.git)
 Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'. Noto Sans SC is from Google Fonts; Omni360 carries a subset of it.
 Copyright 2016 The Space Mono Project Authors (https://github.com/googlefonts/spacemono)
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic) and (https://github.com/notofonts/latin-greek-cyrillic). Omni360 carries Noto Sans Arabic with Noto Sans's Latin added, changed to suit the console (tools/make_arabic_font.py).
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at: http://scripts.sil.org/OFL

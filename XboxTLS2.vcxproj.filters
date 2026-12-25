@@ -217,6 +217,9 @@
     <ClCompile Include="src\CoverArt.cpp">
       <Filter>Source Files\Library</Filter>
     </ClCompile>
+    <ClCompile Include="src\ArabicText.cpp">
+      <Filter>Source Files\Interface</Filter>
+    </ClCompile>
     <ClCompile Include="src\BoldBanner.cpp">
       <Filter>Source Files\Library</Filter>
     </ClCompile>
@@ -1331,6 +1334,9 @@
     </ClInclude>
     <ClInclude Include="src\CoverArt.h">
       <Filter>Source Files\Library</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ArabicText.h">
+      <Filter>Source Files\Interface</Filter>
     </ClInclude>
     <ClInclude Include="src\BoldBanner.h">
       <Filter>Source Files\Library</Filter>

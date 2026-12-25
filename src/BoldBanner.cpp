@@ -14,6 +14,8 @@ in from the end they're aligned to.
 #include "BoldBanner.h"
 #include "CoverArt.h" // COVER_SIZE, COVER_BANNER_W
 #include "UiText.h"   // UiBuiltInBannerFont
+#include "ArabicText.h"
+#include "Strings.h"    // LanguageNeedsArabic
 
 #include <xtl.h>
 #include <math.h>
@@ -33,7 +35,7 @@ in from the end they're aligned to.
 #define CAP_TOP  27.5f // so the line is 59 px down
 #define MARGIN   15.0f
 #define MAX_CHARS 64
-#define FACES    3
+#define FACES    4 // Selawik, Open Sans, Noto Sans SC, Noto Sans Arabic: UiBuiltInBannerFont
 
 struct BannerFace
 {
@@ -105,7 +107,20 @@ unsigned long *DrawBoldBanner(const char *utf8, unsigned long colour, int align)
     OpenFaces(local);
 
     unsigned long chars[MAX_CHARS];
-    const int count = Decode(utf8, chars, MAX_CHARS);
+    int count = Decode(utf8, chars, MAX_CHARS);
+
+    // Arabic joined and turned round, as UiText does it (ArabicText.h):
+    // what's laid out here is what's seen, left to right.
+    WCHAR wide[MAX_CHARS + 1], visual[MAX_CHARS + 1];
+    for (int i = 0; i < count; ++i)
+        wide[i] = chars[i] <= 0xFFFF ? (WCHAR)chars[i] : (WCHAR)0xFFFD;
+    wide[count] = 0;
+    if (ArabicTextHas(wide))
+    {
+        count = ArabicTextVisual(wide, visual, MAX_CHARS + 1, LanguageNeedsArabic());
+        for (int i = 0; i < count; ++i)
+            chars[i] = visual[i];
+    }
     Placed placed[MAX_CHARS];
     int n = 0;
     float pen = 0.0f, inkL = 1e9f, inkR = -1e9f;
