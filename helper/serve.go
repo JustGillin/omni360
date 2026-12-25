@@ -52,14 +52,7 @@ func registerHandlers(mux *http.ServeMux, s *store, p *pairing) {
 
 	mux.HandleFunc("/forget", p.requireToken(func(w http.ResponseWriter, r *http.Request) {
 		item, file := r.URL.Query().Get("item"), r.URL.Query().Get("file")
-		s.mu.Lock()
-		d := s.all[key(item, file)]
-		delete(s.all, key(item, file))
-		s.mu.Unlock()
-		if d != nil {
-			d.stop() // its workers finish the chunk they're on, then stop
-		}
-		s.removeSoon(s.cachePath(item, file))
+		s.forget(item, file)
 		log.Printf("dropped %s/%s - the console cancelled it", item, file)
 	}))
 
