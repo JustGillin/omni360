@@ -1,3 +1,4 @@
+
 {
   "events": [
     {
@@ -7,57 +8,68 @@
       "games": ["4D5307D5", "4D53082D", "4D5308AB", "4D530A26"]
     },
     {
-      "from": "2026-10-12", "to": "2026-10-18",
+      "from": "2026-10-12",
+      "to": "2026-10-18",
       "label": "Hidden gems: action",
       "games": ["53450841", "53450813", "4541092A", "545107E6", "5451080D"]
     },
     {
-      "from": "2026-10-19", "to": "2026-10-25",
+      "from": "2026-10-19",
+      "to": "2026-10-25",
       "label": "Modern Warfare 4 is out this week",
       "games": ["415607E6", "41560817", "415608CB", "41560855", "4156081C"]
     },
     {
-      "from": "2026-10-26", "to": "2026-11-01",
+      "from": "2026-10-26",
+      "to": "2026-11-01",
       "label": "Spooky games",
       "games": ["45410857", "4B4E0823", "4D530805", "534507D2", "434307D4"]
     },
     {
-      "from": "2026-11-02", "to": "2026-11-08",
+      "from": "2026-11-02",
+      "to": "2026-11-08",
       "label": "Racing week",
       "games": ["4D530AA4", "45410806", "4D5307F9", "4D530910", "45410903"]
     },
     {
-      "from": "2026-11-09", "to": "2026-11-15",
+      "from": "2026-11-09",
+      "to": "2026-11-15",
       "label": "Role-playing games",
       "games": ["454108CE", "4D5307F1", "425307E6", "425307E0", "454108C0"]
     },
     {
-      "from": "2026-11-16", "to": "2026-11-22",
+      "from": "2026-11-16",
+      "to": "2026-11-22",
       "label": "Grand Theft Auto VI is out this week",
       "games": ["545408A7", "545408B8", "545407F2"]
     },
     {
-      "from": "2026-11-23", "to": "2026-11-29",
+      "from": "2026-11-23",
+      "to": "2026-11-29",
       "label": "Fighting games",
       "games": ["434307E1", "575207FD", "4E4D07FC", "4E4D07E0", "415707DA"]
     },
     {
-      "from": "2026-11-30", "to": "2026-12-06",
+      "from": "2026-11-30",
+      "to": "2026-12-06",
       "label": "Couch co-op",
       "games": ["454108D4", "5454087C", "57520817", "5451086D"]
     },
     {
-      "from": "2026-12-07", "to": "2026-12-13",
+      "from": "2026-12-07",
+      "to": "2026-12-13",
       "label": "Winter games",
       "games": ["4541096D", "5553081E", "524C07D8"]
     },
     {
-      "from": "2026-12-14", "to": "2026-12-20",
+      "from": "2026-12-14",
+      "to": "2026-12-20",
       "label": "Puzzle games",
       "games": ["415407D7", "45410912", "545107D7", "434107D2"]
     },
     {
-      "from": "2026-12-21", "to": "2026-12-27",
+      "from": "2026-12-21",
+      "to": "2026-12-27",
       "label": "Platformers",
       "games": ["55530884", "555308C3", "53450848", "45410850"]
     }
@@ -112,6 +124,15 @@
       "folder": "Stremio360",
       "kind": "app",
       "description": "Stremio on the Xbox 360: browse movies and shows from your Stremio add-ons and play them on the console, with audio track switching and volume control. It updates itself from its own Settings.\n\nNeeds its companion app running on your PC or Android phone on the same network, which gets the streams ready for the 360. Some streams may not play yet."
+    },
+    {
+      "name": "Rixui360 AI",
+      "author": "Rawad-sm",
+      "repo": "Rawad-smX360/Rixui360-ai",
+      "asset": "Rixui360.rar",
+      "folder": "Rixui360",
+      "kind": "app",
+      "description": "An AI-powered application for Xbox 360, featuring a modern interface, conversational AI, and experimental multilingual support including Arabic. Requires an internet connection."
     }
   ],
   "ports": [
@@ -243,7 +264,7 @@
       "folder": "Tetris Attack",
       "description": "Dino Block Stacker: Tetris Attack for the Super Nintendo, running on the Xbox 360, with local and LAN multiplayer.\n\nRB cycles junk targets; the right stick picks one. Hold Back and Start in offline play to go back to the menus.",
       "game": {
-        "name": "Tetris Attack (USA)",
+        "name": "Tetris Attack (USA) (En,Ja)",
         "url": "https://archive.org/download/snes-collection-no-intro/SNES/Tetris%20Attack%20%28USA%29%20%28En%2CJa%29.zip",
         "take": ".sfc",
         "save_as": "game.sfc",
@@ -305,7 +326,6 @@
       "author": "18woldemar",
       "url": "https://archive.org/download/xash3d-xenon-half-life-xbox360/xash3d-xenon-master-1025.7z",
       "version": "2026-10-25",
-      "date": "2026-10-25",
       "size": 329540749,
       "unpack": "xash3d-xenon",
       "folder": "Half-Life",
@@ -371,7 +391,7 @@
       "description": "leon360: the GameCube version of Resident Evil 4, built from its decompilation, running natively on the Xbox 360. Not an emulator.\n\n720p in 16:9, aiming for 30 FPS, with the GameCube's fog and lighting. It plays from disc 1; disc 2 hasn't been tested yet.",
       "game": {
         "name": "Resident Evil 4 (USA) (Disc 1)",
-        "url": "https://archive.org/download/residentevil4gamecubeedition/Resident%20Evil%204%20%28USA%29%20%28Disc%201%29.iso",
+        "url": "https://archive.org/download/residentevil4gamecubeedition/Resident%20Evil%204%20%28USA%20%28Disc%201%29.iso",
         "take": ".iso",
         "save_as": "re4-disc1.iso",
         "size": 1459978240,
