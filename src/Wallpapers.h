@@ -86,6 +86,8 @@ void ResetWallpaperPick();
 // Home's saved wallpaper, decoded to cover 1280x720; it arrives through
 // TakeWallpaperArt as WALLPAPER_HOME. Nothing comes if there's none saved.
 void RequestHomeWallpaper();
+// Change the active wallpaper storage; 0 selects the console default.
+void SetWallpaperProfile(unsigned long long xuid);
 bool HasHomeWallpaper();
 // The saved one's title, "" if none.
 void HomeWallpaperTitle(char *out, size_t outSize);
