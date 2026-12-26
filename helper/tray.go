@@ -37,6 +37,7 @@ func runTray(a *app) {
 		update.Hide()
 		systray.AddSeparator()
 		openCache := systray.AddMenuItem("Open downloads folder", a.downloadsDir)
+		downloadGames := systray.AddMenuItem("Download games on this PC", "Pick Store games to download while your Xbox is off")
 		changeCache := systray.AddMenuItem("Change downloads folder…", "Where this PC keeps games while your Xbox copies them")
 		if a.pinned {
 			changeCache.SetTooltip("Set by -cache when the helper was started")
@@ -109,6 +110,10 @@ func runTray(a *app) {
 					go a.updates.install(a)
 				case <-openCache.ClickedCh:
 					openPath(a.downloadsDir)
+				case <-downloadGames.ClickedCh:
+					if a.pcURL != "" {
+						openURL(a.pcURL)
+					}
 				case <-changeCache.ClickedCh:
 					go a.changeDownloads()
 				case <-openLog.ClickedCh:
@@ -225,6 +230,17 @@ func openPath(path string) {
 		exec.Command("open", path).Start()
 	default:
 		exec.Command("xdg-open", path).Start()
+	}
+}
+
+func openURL(url string) {
+	switch runtime.GOOS {
+	case "windows":
+		exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
+	case "darwin":
+		exec.Command("open", url).Start()
+	default:
+		exec.Command("xdg-open", url).Start()
 	}
 }
 
