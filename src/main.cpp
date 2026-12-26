@@ -36944,6 +36944,9 @@ int main()
                                    UI_TOAST_INFO);
             }
             RestoreGameInstalls(keptAuth);
+            // Games queued on the PC helper's page: once it's paired and
+            // running, queue the ones not installed yet, by themselves.
+            StartPcQueueSync(keptAuth);
             RestoreDiscRecords();
         }
         else if (step == 4)

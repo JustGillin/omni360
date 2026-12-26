@@ -281,6 +281,100 @@ func TestPCQueueDownloadsThenConsoleReusesIt(t *testing.T) {
 	}
 }
 
+func TestPCQueueForXboxAndDone(t *testing.T) {
+	dir, err := os.MkdirTemp("", "omni360helper-pc-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	s := newStore(dir, 1, 1<<30)
+	q := newPcQueue(s, dir)
+	q.jobs = []*pcJob{
+		{Name: "Minecraft Xbox 360 Edition", Item: "XBOX_360_XBLA", File: "Minecraft Xbox 360 Edition.rar", Size: 5, Done: true},
+		{Name: "Not started", Item: "item", File: "waiting.rar"},
+	}
+	q.saveQueueLocked()
+	if err := os.WriteFile(s.cachePath("XBOX_360_XBLA", "Minecraft Xbox 360 Edition.rar"), []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	p := &pairing{ID: "pc", Tokens: map[string]string{"console-token": "now"}}
+	mux := http.NewServeMux()
+	registerHandlers(mux, s, p, q)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	unauth, err := http.Get(srv.URL + "/pc/queue")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unauth.Body.Close()
+	if unauth.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("/pc/queue without token: HTTP %d, want 401", unauth.StatusCode)
+	}
+
+	resp, err := http.Get(srv.URL + "/pc/queue?t=console-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/pc/queue: HTTP %d: %s", resp.StatusCode, body)
+	}
+	if strings.Contains(string(body), "secret") || strings.Contains(string(body), "access") {
+		t.Fatalf("/pc/queue leaked keys: %s", body)
+	}
+	var listing struct {
+		Games []pcXboxGame `json:"games"`
+	}
+	if err := json.Unmarshal(body, &listing); err != nil {
+		t.Fatalf("/pc/queue JSON: %v: %s", err, body)
+	}
+	if len(listing.Games) != 1 || listing.Games[0].Name != "Minecraft Xbox 360 Edition" ||
+		listing.Games[0].Item != "XBOX_360_XBLA" || listing.Games[0].File != "Minecraft Xbox 360 Edition.rar" ||
+		listing.Games[0].Size != 5 {
+		t.Fatalf("/pc/queue games = %+v", listing.Games)
+	}
+
+	// Console installs it: the queue entry and cached file both go.
+	doneURL := srv.URL + "/pc/done?t=console-token&item=XBOX_360_XBLA&file=Minecraft%20Xbox%20360%20Edition.rar"
+	resp, err = http.Get(doneURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doneBody, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(doneBody) != "removed" {
+		t.Fatalf("/pc/done: HTTP %d %q, want 200 removed", resp.StatusCode, doneBody)
+	}
+	if jobs := q.snapshot().Jobs; len(jobs) != 1 || jobs[0].Name != "Not started" {
+		t.Fatalf("queue after done: %+v", jobs)
+	}
+	path := s.cachePath("XBOX_360_XBLA", "Minecraft Xbox 360 Edition.rar")
+	for i := 0; i < 60; i++ {
+		if _, err := os.Stat(path); os.IsNotExist(err) {
+			break
+		}
+		if i == 59 {
+			t.Fatal("cached file was not deleted after the console installed it")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	resp, err = http.Get(doneURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(again) != "none" {
+		t.Fatalf("/pc/done again: HTTP %d %q, want 200 none", resp.StatusCode, again)
+	}
+}
+
 func TestPCQueueNeedsKeys(t *testing.T) {
 	dir, err := os.MkdirTemp("", "omni360helper-pc-test")
 	if err != nil {

@@ -11,9 +11,36 @@ import (
 	"strings"
 )
 
-func registerHandlers(mux *http.ServeMux, s *store, p *pairing) {
+func registerHandlers(mux *http.ServeMux, s *store, p *pairing, q *pcQueue) {
 	mux.HandleFunc("/pair/request", p.handleRequest)
 	mux.HandleFunc("/pair/wait", p.handleWait)
+
+	// The games queued on the PC page that are ready (or being fetched) for
+	// this paired console. Only a console with the pairing token may see them.
+	mux.HandleFunc("/pc/queue", p.requireToken(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		writeJSON(w, http.StatusOK, struct {
+			Games []pcXboxGame `json:"games"`
+		}{Games: q.forXbox()})
+	}))
+
+	// The console installed one of those games: drop it from the PC page and
+	// delete its cached file so it doesn't stay on the computer.
+	mux.HandleFunc("/pc/done", p.requireToken(func(w http.ResponseWriter, r *http.Request) {
+		item, file := r.URL.Query().Get("item"), r.URL.Query().Get("file")
+		if item == "" || file == "" {
+			http.Error(w, "item and file are needed", http.StatusBadRequest)
+			return
+		}
+		if q.completeJob(item, file) {
+			fmt.Fprint(w, "removed")
+			return
+		}
+		fmt.Fprint(w, "none")
+	}))
 
 	mux.HandleFunc("/hello", func(w http.ResponseWriter, r *http.Request) {
 		// A paired console's check-in: the tray says it's connected, and

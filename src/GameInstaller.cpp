@@ -25,6 +25,7 @@ DESCRIPTION : Downloads a Redump game's zip from archive.org and installs it as
 #include "RarUnpack.h"      // ...and unpacked here, if compressed
 #include "QueueState.h"     // the jobs, kept between runs
 #include "StfsParser.h"     // a compilation disc's packages
+#include "cJSON.h"          // the PC queue's JSON list
 #include "zlib/zlib.h"      // crc32, for checking one
 
 #include <xtl.h>
@@ -587,12 +588,13 @@ static int Get(std::string &ioUrl, const char *auth, const char *range, char *bu
     _snprintf(headers, sizeof(headers), "%s%s", auth != NULL ? auth : "", range != NULL ? range : "");
     headers[sizeof(headers) - 1] = '\0';
 
-    // The PC helper: plain HTTP, no redirects. HttpGetPlain wants room for a
-    // NUL past capacity.
+    // The PC helper: plain HTTP, no redirects. Callers leave room for the
+    // NUL past capacity, and the helper answers a range with every byte of it
+    // (0-65535 is 65536 bytes), so don't shave one off here.
     if (_strnicmp(ioUrl.c_str(), "http://", 7) == 0)
     {
         *outLen = 0;
-        return HttpGetPlain(ioUrl.c_str(), headers, buffer, capacity > 0 ? capacity - 1 : 0, outLen);
+        return HttpGetPlain(ioUrl.c_str(), headers, buffer, capacity, outLen);
     }
 
     for (int hop = 0; hop < 4; ++hop)
@@ -1908,6 +1910,11 @@ static void Finish(GameJob *job, QueueOutcome outcome, const char *text, const c
     // One fewer install for the next run to pick up - unless this is the app
     // closing, which SaveInstallStateLocked sits out.
     SaveInstallStateLocked();
+
+    // A game picked from the PC page is on the console now: the helper drops
+    // it from the page and deletes its copy (issue #157). No-op for others.
+    if (outcome == QUEUE_OUTCOME_INSTALLED || outcome == QUEUE_OUTCOME_ALREADY_INSTALLED)
+        PcHelperGameDone(job->request.item, job->request.zipName);
 }
 
 // A game's three steps, and each one's share of the whole job's percentage -
@@ -2733,6 +2740,11 @@ bool MoveDiscIntoFolderGames(const char *gamesPath, const char *gameName, int di
     return false;
 }
 
+// Where Arcade, DLC and updates go (Settings > Where new things go): a
+// drive's Content\0000000000000000. Empty until main sets it - the games
+// folder then.
+static char g_contentPath[160] = "";
+
 // imageDir holds the game's files; they become <drive>:\Games\<name>, beside
 // any game of the same name already there rather than over it - or, for one
 // disc of several, <drive>:\Games\<name>\Disc<N>.
@@ -2746,6 +2758,31 @@ static void FinishFolderGame(GameJob *job, const char *gamesPath, const char *di
     xex[sizeof(xex) - 1] = '\0';
     if (!PathExists(xex))
     {
+        // An XBLA or indie archive holds a content package rather than a
+        // folder game's default.xex (issue #157): install its packages where
+        // the console looks for them, as a content disc's are.
+        const char *root = g_contentPath[0] != '\0' ? g_contentPath : gamesPath;
+        CreateDirectoryA(root, NULL);
+        PackageMove move;
+        memset(&move, 0, sizeof(move));
+        move.arcadeOnly = false;
+        const int packages = MovePackagesIn(imageDir, root, 0, move);
+        if (packages > 0 && move.firstPath[0] != '\0')
+        {
+            unsigned long pkgTitle = req.titleId, pkgMedia = 0;
+            StfsTitleInfo info;
+            if (StfsReadTitleInfo(move.firstPath, &info))
+            {
+                pkgTitle = info.titleId;
+                pkgMedia = info.mediaId;
+                StfsFreeTitleInfo(&info);
+            }
+            dprintf("[game] installed %d package%s as %s\n", packages, packages == 1 ? "" : "s", move.firstPath);
+            EndStaging(dir, false);
+            RecordInstalledZip(req.zipName, pkgTitle, pkgMedia, move.firstPath, true);
+            FinishLocked(job, QUEUE_OUTCOME_INSTALLED, Tr(STR_INSTALLED), Tr(STR_PLAY_IT_FROM_OMNI360_OR), true);
+            return;
+        }
         dprintf("[game] %s unpacked, but there's no default.xex at its top\n", req.zipName);
         EndStaging(dir, false);
         FinishLocked(job, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_INSTALL), Tr(STR_THE_ARCHIVE_DOESNT_HOLD_A), true);
@@ -2888,11 +2925,6 @@ static void InstallDiscAsFolder(GameJob *job, GodSource *image, const GodImageIn
     else
         FinishLocked(job, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_INSTALL), GodResultText(result), true);
 }
-
-// Where Arcade, DLC and updates go (Settings > Where new things go): a
-// drive's Content\0000000000000000. Empty until main sets it - the games
-// folder then.
-static char g_contentPath[160] = "";
 
 void SetGameInstallerContentPath(const char *contentBasePath)
 {
@@ -3379,7 +3411,7 @@ static void RunJob(GameJob *job, const char *gamesPath)
 
         // The member's local header - where its compressed data starts. It's at
         // the zip's start in practice, already in the bytes just fetched.
-        unsigned char local[1024];
+        unsigned char local[1025];
         if (member.localHeader == 0)
         {
             memcpy(local, small, 1024);
@@ -3390,7 +3422,7 @@ static void RunJob(GameJob *job, const char *gamesPath)
             _snprintf(range, sizeof(range), "Range: bytes=%I64u-%I64u\r\n", member.localHeader, member.localHeader + 1023);
             range[sizeof(range) - 1] = '\0';
             std::string u = url;
-            Get(u, auth, range, (char *)local, sizeof(local), &len);
+            Get(u, auth, range, (char *)local, sizeof(local) - 1, &len);
         }
         if (LE32(local) != 0x04034B50)
         {
@@ -4280,6 +4312,175 @@ void RestoreGameInstalls(const char *authHeader)
 
     if (queued > 0)
         dprintf("[game] picked %d install%s back up from last time\n", queued, queued == 1 ? "" : "s");
+}
+
+// ---------------------------------------------------------------------------
+// Games queued on the PC helper's page (issue #157)
+// ---------------------------------------------------------------------------
+//
+// The helper serves that page on the PC, so games can be queued with the
+// console off. Once this console is on and paired, it asks /pc/queue every
+// few seconds and queues any game not already installed through the normal
+// installer, which reads the file from the PC over the LAN. A job the user
+// cancels stays on the PC page; one that installs disappears from it, and the
+// helper deletes its cached copy (PcHelperGameDone above).
+#define PC_QUEUE_MAX 64 * 1024 // newest list: up to 32 entries, names and paths
+#define PC_QUEUE_TRIED 32      // games already handed to the installer this run
+
+// A page entry is queued once per run. If its install fails or is cancelled,
+// retrying every few seconds would just raise the same popup again; clearing
+// the entry on the PC page and adding it back (or restarting) tries afresh.
+struct PcQueueTried
+{
+    char item[96];
+    char file[256];
+    bool seen;
+};
+
+static DWORD WINAPI PcQueueEntry(LPVOID param)
+{
+    char *auth = (char *)param;
+    char *reply = (char *)malloc(PC_QUEUE_MAX);
+    if (reply == NULL)
+    {
+        free(auth);
+        return 0;
+    }
+    PcQueueTried tried[PC_QUEUE_TRIED];
+    memset(tried, 0, sizeof(tried));
+
+    for (;;)
+    {
+        const int status = PcHelperFetchQueue(reply, PC_QUEUE_MAX);
+        if (status == 200)
+        {
+            for (int i = 0; i < PC_QUEUE_TRIED; ++i)
+                tried[i].seen = false;
+
+            cJSON *root = cJSON_Parse(reply);
+            cJSON *games = root != NULL ? cJSON_GetObjectItem(root, "games") : NULL;
+            if (games != NULL && games->type == cJSON_Array)
+            {
+                // Mark the entries tried on earlier polls that are still on
+                // the page, so they survive while new ones take free slots.
+                for (cJSON *g = games->child; g != NULL; g = g->next)
+                {
+                    cJSON *jItem = cJSON_GetObjectItem(g, "item");
+                    cJSON *jFile = cJSON_GetObjectItem(g, "file");
+                    if (jItem == NULL || jItem->type != cJSON_String || jFile == NULL || jFile->type != cJSON_String)
+                        continue;
+                    for (int i = 0; i < PC_QUEUE_TRIED; ++i)
+                        if (tried[i].item[0] != '\0' && strcmp(tried[i].item, jItem->valuestring) == 0 &&
+                            strcmp(tried[i].file, jFile->valuestring) == 0)
+                            tried[i].seen = true;
+                }
+                for (cJSON *g = games->child; g != NULL; g = g->next)
+                {
+                    cJSON *jName = cJSON_GetObjectItem(g, "name");
+                    cJSON *jItem = cJSON_GetObjectItem(g, "item");
+                    cJSON *jFile = cJSON_GetObjectItem(g, "file");
+                    cJSON *jSize = cJSON_GetObjectItem(g, "size");
+                    if (jName == NULL || jName->type != cJSON_String || jItem == NULL || jItem->type != cJSON_String ||
+                        jFile == NULL || jFile->type != cJSON_String || jSize == NULL || jSize->type != cJSON_Number)
+                        continue;
+                    const char *name = jName->valuestring;
+                    const char *item = jItem->valuestring;
+                    const char *file = jFile->valuestring;
+                    const double size = jSize->valuedouble;
+                    GameRequest request;
+                    memset(&request, 0, sizeof(request));
+                    if (name[0] == '\0' || item[0] == '\0' || file[0] == '\0' || !(size > 0.0) ||
+                        size >= 9007199254740992.0 || strlen(item) >= sizeof(request.item) ||
+                        strlen(file) >= sizeof(request.zipName) || strlen(name) >= sizeof(request.name))
+                        continue;
+                    _snprintf(request.item, sizeof(request.item), "%s", item);
+                    _snprintf(request.zipName, sizeof(request.zipName), "%s", file);
+                    _snprintf(request.name, sizeof(request.name), "%s", name);
+                    request.zipSize = (unsigned long long)size;
+
+                    if (IsGameZipInstalled(request.zipName))
+                    {
+                        // Already on the console: let the helper clear the
+                        // stale page entry and its cached copy.
+                        PcHelperGameDone(request.item, request.zipName);
+                        continue;
+                    }
+
+                    int slot = -1;
+                    for (int i = 0; i < PC_QUEUE_TRIED; ++i)
+                    {
+                        if (tried[i].item[0] != '\0' && strcmp(tried[i].item, request.item) == 0 &&
+                            strcmp(tried[i].file, request.zipName) == 0)
+                        {
+                            tried[i].seen = true;
+                            slot = i;
+                            break;
+                        }
+                    }
+                    if (slot >= 0)
+                        continue;
+
+                    const GameEnqueueResult result = EnqueueGameInstall(request, auth);
+                    if (result == GAME_QUEUED || result == GAME_ALREADY_QUEUED)
+                    {
+                        slot = -1;
+                        for (int i = 0; i < PC_QUEUE_TRIED && slot < 0; ++i)
+                            if (tried[i].item[0] == '\0' || !tried[i].seen)
+                                slot = i;
+                        if (slot >= 0)
+                        {
+                            _snprintf(tried[slot].item, sizeof(tried[slot].item), "%s", request.item);
+                            _snprintf(tried[slot].file, sizeof(tried[slot].file), "%s", request.zipName);
+                            tried[slot].seen = true;
+                        }
+                    }
+                    if (result == GAME_QUEUED)
+                    {
+                        char safe[400];
+                        LogEscapePercent(request.zipName, safe, sizeof(safe));
+                        dprintf("[game] picked up %s from the PC queue\n", safe);
+                    }
+                }
+            }
+            // An entry gone from the page is forgotten, so adding the game
+            // back tries again without restarting Omni360.
+            for (int i = 0; i < PC_QUEUE_TRIED; ++i)
+                if (!tried[i].seen)
+                    tried[i].item[0] = tried[i].file[0] = '\0';
+            if (root != NULL)
+                cJSON_Delete(root);
+            Sleep(10000);
+        }
+        else if (status == 0)
+            Sleep(2000); // no paired helper yet: check again soon
+        else if (status == 404)
+            Sleep(30000); // an older helper without the PC queue endpoint
+        else
+            Sleep(10000);
+    }
+}
+
+void StartPcQueueSync(const char *authHeader)
+{
+    if (!g_running)
+        return;
+    const size_t size = authHeader != NULL ? strlen(authHeader) + 1 : 1;
+    char *auth = (char *)malloc(size);
+    if (auth == NULL)
+        return;
+    if (authHeader != NULL)
+        strncpy(auth, authHeader, size);
+    else
+        auth[0] = '\0';
+    auth[size - 1] = '\0';
+
+    HANDLE h = CreateThread(NULL, 0, PcQueueEntry, auth, 0, NULL);
+    if (h != NULL)
+        XSetThreadProcessor(h, 5);
+    if (h == NULL)
+        free(auth);
+    else
+        CloseHandle(h);
 }
 
 // A job's row, with what the PC helper adds: whether it's coming through the

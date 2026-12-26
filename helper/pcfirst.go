@@ -140,6 +140,15 @@ type pcState struct {
 	Jobs      []pcJobState `json:"jobs"`
 }
 
+// pcXboxGame is one PC queue entry as the paired console sees it. Only what
+// the installer needs: the name for the Queue page and the file it installs.
+type pcXboxGame struct {
+	Name string `json:"name"`
+	Item string `json:"item"`
+	File string `json:"file"`
+	Size int64  `json:"size"`
+}
+
 type pcQueue struct {
 	store     *store
 	keysPath  string
@@ -383,6 +392,51 @@ func (q *pcQueue) snapshot() pcState {
 		state.Jobs = append(state.Jobs, st)
 	}
 	return state
+}
+
+// forXbox lists the PC queue entries a paired console can install by itself:
+// the files already complete in this PC's cache, with a known size (the
+// installer needs it for RAR folder games and zip headers). Anything still
+// downloading, failed or missing waits until it's ready; the console asks
+// again every few seconds.
+func (q *pcQueue) forXbox() []pcXboxGame {
+	st := q.snapshot()
+	out := make([]pcXboxGame, 0, len(st.Jobs))
+	for _, j := range st.Jobs {
+		if j.State != "ready" || j.Size <= 0 {
+			continue
+		}
+		out = append(out, pcXboxGame{Name: j.Name, Item: j.Item, File: j.File, Size: j.Size})
+		if len(out) == 32 {
+			break
+		}
+	}
+	return out
+}
+
+// completeJob is the console saying a queued game has been installed on the
+// Xbox. The page entry goes and the cached copy on this PC is freed; a no-op
+// when the entry was already removed, so retries are harmless.
+func (q *pcQueue) completeJob(item, file string) bool {
+	q.mu.Lock()
+	name := ""
+	found := false
+	for i, j := range q.jobs {
+		if j.Item == item && j.File == file {
+			name = j.Name
+			q.jobs = append(q.jobs[:i], q.jobs[i+1:]...)
+			q.saveQueueLocked()
+			found = true
+			break
+		}
+	}
+	q.mu.Unlock()
+	if !found {
+		return false
+	}
+	q.store.forget(item, file)
+	log.Printf("%s is installed on the Xbox - removed it from this PC", name)
+	return true
 }
 
 func friendlyDownloadError(err error) string {
