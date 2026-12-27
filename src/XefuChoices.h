@@ -2,7 +2,7 @@
 //
 // Which emulator each Original Xbox game off Microsoft's list plays best
 // on, from ConsoleMods' compatibility list (tools/data/xefu_compat.tsv)
-// and tools/data/xefu_choices.txt. 524 games; 123 of the list's names not in
+// and tools/data/xefu_choices.txt. 526 games; 121 of the list's names not in
 // XboxTitles.h; 1 chosen by hand.
 
 #ifndef XEFU_CHOICES_H
@@ -224,6 +224,7 @@ static const XefuChoice kXefuChoices[] =
     { 0x4947000F, 6, 0, "000000500000", "Only plays on NTSC console if it's set to 480p. Plays on PAL console without switching to 480p." }, // Monopoly Party!
     { 0x49470011, 6, 0, "000000500000", "" }, // Slam Tennis
     { 0x49470016, 6, 0, "444444444004", "Intro FMVs are laggy and glitched depending on emulator version. Text in menus is completely missing in Emulator 4 and 6. In-game text appears normal, doubled-up, or missing. Game lags in all versions except the emulator when too many objects are on screen, presenting graphical glitches in sky from the emulator to 7b. In-game character is playable in Emulator 12, freezing shortly after loading in all other versions." }, // Superman: The Man of Steel
+    { 0x49470017, 6, 1, "040004504404", "Use Emulator 7 to fix all issues. In Emulator 2 and Emulator 6, everything seems normal until you actually get into the game, a very loud buzzing noise plays the moment you get into the tutorial. In Emulator 7, The game starts up fine, and plays great until the point in the tutorial where you must boost dash with L3, which doesn't work. You can use an existing save file to skip the tutorial. Same issue on Emulator 9 and Emulator 10. Emulator 12 sort of works - you CAN boost dash with L3, but the entire screen turns solid red while you're dashing forward, making it far from ideal for playing; happens both on the NTSC and PAL versions. Came with Emulator 10 on Xbox One. USA version save" }, // Gunvalkyrie
     { 0x4947001B, 6, 1, "000000500000", "Use Emulator 7 to fix water texture issues" }, // Splashdown
     { 0x4947001F, 6, 1, "000000500000", "Use Emulator 7 to fix freeze at loading screen." }, // Mission: Impossible: Operation Surma
     { 0x49470022, 6, 1, "444444541111", "Use Emulator 7 to fix shadows, visual ghosting issues, and other graphical effects (some FMVs still laggy and it will crash if you fail the Control Tower 2 checkpoint). Without config, gets in-game and plays somewhat normally from the emulator to 7b. Some graphical effects such as shadows are inconsistent and occasional visual ghosting occurs similar to Halo 2. Some FMVs are laggy with audio glitches, with lag getting worse for the emulator to 3 and 1_1. Does not get past Xbox logo from Emulator 9 to 2021c." }, // Enter the Matrix
@@ -384,6 +385,7 @@ static const XefuChoice kXefuChoices[] =
     { 0x534300FB, 6, 0, "000000500005", "Works fine on Emulator 7 with a unofficial controller\? also works with normal controller on Emulator 12" }, // Just Cause
     { 0x53450002, 6, 0, "000000500000", "" }, // NBA 2K2
     { 0x53450004, 6, 0, "000000400004", "Runs at half framerate." }, // Crazy Taxi 3: High Roller
+    { 0x5345000B, 6, 1, "040004504404", "Use Emulator 7 to fix all issues. In Emulator 2 and Emulator 6, everything seems normal until you actually get into the game, a very loud buzzing noise plays the moment you get into the tutorial. In Emulator 7, The game starts up fine, and plays great until the point in the tutorial where you must boost dash with L3, which doesn't work. You can use an existing save file to skip the tutorial. Same issue on Emulator 9 and Emulator 10. Emulator 12 sort of works - you CAN boost dash with L3, but the entire screen turns solid red while you're dashing forward, making it far from ideal for playing; happens both on the NTSC and PAL versions. Came with Emulator 10 on Xbox One. USA version save" }, // Gunvalkyrie
     { 0x5345000F, 6, 1, "111111511111", "Use Emulator 7 to fix black screen (Emulator 3/5/6) and fatal crash on Xbox logo (Emulator 1/2/1_1/2019/2021c). Cutscenes tend to stutter and NTSC loads noticeably slower. PAL loads faster and is less stuttery." }, // ToeJam & Earl III: Mission to Earth
     { 0x53450010, 6, 0, "000000500000", "" }, // NCAA College Football 2K3
     { 0x53450016, 6, 0, "333333555555", "Emulator 6 and earlier: Glitched audio and black screen when in-game. Emulator 7 and newer: Big slowdowns in a few areas, otherwise very playable." }, // JSRF: Jet Set Radio Future

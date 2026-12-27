@@ -13,7 +13,9 @@ to the datfile by name:
 
   1. exactly, which covers about three in four;
   2. by the title before its first "(" and its disc number, when every
-     version of it in the datfile has the same title ID;
+     version of it in the datfile has the same title ID. A title that
+     differs only in spaces or punctuation matches too: archive.org's
+     "Gun Valkyrie" is Redump's "Gunvalkyrie";
   3. as 2, picking the version whose regions overlap the zip's most;
   4. against TitleNames.h, by the cleaned-up title alone.
 
@@ -805,6 +807,7 @@ def main():
 
     games = {}
     by_title = {}
+    by_title_norm = {}
     retail = {}  # match key -> [(title, regions, disc, title ID, category)], retail games only
     for g in dat.findall("game"):
         name = g.get("name")
@@ -813,6 +816,7 @@ def main():
         games[name] = entry
         title, regions, disc, groups = parse_name(name)
         by_title.setdefault((title.lower(), disc), []).append((regions, entry))
+        by_title_norm.setdefault((match_key(title), disc), []).append((regions, entry))
         not_retail = any(grp.startswith(tag) for grp in groups[1:] for tag, bit in FLAG_TAGS if bit != 0x04)
         if entry[1] == "Games" and not not_retail:
             disc_no = int(disc[5:]) if disc[5:].isdigit() else 0
@@ -849,6 +853,8 @@ def main():
                 (tid, category), method = games[stem], "exact"
             else:
                 cands = by_title.get((title.lower(), disc), [])
+                if not cands:
+                    cands = by_title_norm.get((match_key(title), disc), [])
                 ids = set(e[0] for _, e in cands if e[0])
                 if len(ids) == 1:
                     tid = ids.pop()
