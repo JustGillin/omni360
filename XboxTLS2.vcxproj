@@ -443,6 +443,7 @@
     <ClInclude Include="src\DownloadQueue.h" />
     <ClInclude Include="src\SearchWorker.h" />
     <ClInclude Include="src\CoverArt.h" />
+    <ClInclude Include="src\ArabicText.h" />
     <ClInclude Include="src\BoldBanner.h" />
     <ClInclude Include="stb\stb_truetype.h" />
     <ClInclude Include="src\Avatar.h" />
@@ -574,6 +575,7 @@
     <ClCompile Include="src\DownloadQueue.cpp" />
     <ClCompile Include="src\SearchWorker.cpp" />
     <ClCompile Include="src\CoverArt.cpp" />
+    <ClCompile Include="src\ArabicText.cpp" />
     <ClCompile Include="src\BoldBanner.cpp" />
     <ClCompile Include="src\Avatar.cpp" />
     <ClCompile Include="src\ImageDecode.cpp" />

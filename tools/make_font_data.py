@@ -23,6 +23,9 @@ byte arrays.
   Noto Sans SC      Media/Fonts/NotoSansSC-Subset-*.ttf  Simplified Chinese, cut to
                                                        the characters zh-cn.txt
                                                        uses by make_cjk_font.py
+  Noto Sans Arabic  Media/Fonts/NotoSansArabic-Omni360-*.ttf  Arabic, joined
+                                                       forms kept and Latin added
+                                                       by make_arabic_font.py
   Phosphor          Media/Fonts/Phosphor.ttf           icons for Home's tiles, from
                                                        @phosphor-icons/web (MIT:
                                                        Phosphor-LICENSE.txt); the
@@ -65,6 +68,8 @@ FONTS = [
     ('kChakraPetchBoldTtf', 'ChakraPetch-SemiBold.ttf', 'Chakra Petch SemiBold'),
     ('kNotoSansScTtf', 'NotoSansSC-Subset-Regular.ttf', 'Noto Sans SC, cut to Chinese UI text (make_cjk_font.py)'),
     ('kNotoSansScBoldTtf', 'NotoSansSC-Subset-SemiBold.ttf', 'Noto Sans SC SemiBold, cut the same way'),
+    ('kNotoSansArabicTtf', 'NotoSansArabic-Omni360-Regular.ttf', 'Noto Sans Arabic with Noto Sans\'s Latin (make_arabic_font.py)'),
+    ('kNotoSansArabicBoldTtf', 'NotoSansArabic-Omni360-SemiBold.ttf', 'Noto Sans Arabic SemiBold, made the same way'),
     ('kPhosphorTtf', 'Phosphor.ttf', 'Phosphor (icons, MIT: Phosphor-LICENSE.txt)'),
     ('kPhosphorBoldTtf', 'Phosphor-Bold.ttf', 'Phosphor Bold (icons, MIT: Phosphor-LICENSE.txt)'),
     ('kPhosphorLightTtf', 'Phosphor-Light.ttf', 'Phosphor Light (icons, MIT: Phosphor-LICENSE.txt)'),

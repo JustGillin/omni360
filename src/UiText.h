@@ -40,7 +40,7 @@ pre-UI log output, which has to work before any of this is initialised.
 // by (x, y) pixels. 1, 0, 0 is as written.
 // A built-in font's TrueType bytes, for the bold box art banners
 // (BoldBanner.cpp): 0 Selawik Semibold, 1 Open Sans SemiBold, 2 Noto Sans SC
-// SemiBold. NULL past those.
+// SemiBold, 3 Noto Sans Arabic SemiBold. NULL past those.
 const unsigned char *UiBuiltInBannerFont(int which, unsigned long *size);
 
 void UiTextSetCamera(float zoom, float x, float y);
@@ -73,6 +73,7 @@ enum UiFace
     UI_FACE_CUSTOM,    // a TrueType file of your own: SetCustomFace says which
     UI_FACE_NOTO_SC,   // Chinese, whatever the theme picks: never chosen itself
     UI_FACE_CUSTOM_HEADING, // a TrueType file of your own for headings: SetCustomHeadingFace
+    UI_FACE_NOTO_ARABIC, // Arabic, whatever the theme picks: never chosen itself
     UI_FACE_COUNT
 };
 
@@ -143,10 +144,13 @@ public:
 
     // dwFlags takes UITEXT_* (identical to ATGFONT_*). fMaxPixelWidth bounds
     // the text and, with UITEXT_TRUNCATED, shortens it to a word and "...".
+    // Text with Arabic in it is shortened as it's written, then joined and
+    // turned round to be drawn (ArabicText.h): pass it in its usual order.
     void DrawText(float sx, float sy, DWORD dwColor, const WCHAR *strText,
                   DWORD dwFlags = 0L, float fMaxPixelWidth = 0.0f);
 
-    // Rendered width of a string at the current scale.
+    // Rendered width of a string at the current scale - for Arabic, joined
+    // as it's drawn.
     float GetTextWidth(const WCHAR *strText);
 
     // The design text height, NOT the underlying font's strike height.
