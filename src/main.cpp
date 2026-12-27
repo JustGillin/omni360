@@ -187,6 +187,40 @@ static bool StartsAtPowerOn();
 // since this has nothing to do with Vimm specifically.
 // ---------------------------------------------------------------------------
 
+// Aurora's OnBoardMU is one name for whichever internal flash MU the board
+// has: Trinity and Corona Slim 4 GB keep it under different \Device names
+// from big-block NAND. The three paths are the ones InputBridgePlugin and
+// DashLaunch use. A link XAM or DashLaunch already made is left alone.
+static bool MountOnBoardMu()
+{
+    char root[] = "OnBoardMU:\\";
+    DWORD attributes = GetFileAttributesA(root);
+    if (attributes != (DWORD)-1 && (attributes & FILE_ATTRIBUTE_DIRECTORY))
+        return true;
+
+    static const char *const devices[] = {
+        "\\Device\\BuiltInMuUsb\\Storage",
+        "\\Device\\BuiltInMuMmc\\Storage",
+        "\\Device\\BuiltInMuSfc",
+    };
+    for (int i = 0; i < (int)(sizeof(devices) / sizeof(devices[0])); ++i)
+    {
+        mount("OnBoardMU:", (char *)devices[i]);
+        attributes = GetFileAttributesA(root);
+        if (attributes != (DWORD)-1 && (attributes & FILE_ATTRIBUTE_DIRECTORY))
+        {
+            dprintf("[storage] OnBoardMU: linked to %s\n", devices[i]);
+            return true;
+        }
+    }
+
+    char linkPath[] = "\\??\\OnBoardMU:";
+    STRING linkName;
+    RtlInitAnsiString(&linkName, linkPath);
+    ObDeleteSymbolicLink(&linkName);
+    return false;
+}
+
 bool CheckGameMounted()
 {
     FILE *fd;
@@ -256,6 +290,10 @@ bool CheckGameMounted()
     for (int i = 0; i < (int)(sizeof(drives) / sizeof(drives[0])); ++i)
         mount(drives[i][0], (char *)drives[i][1]);
 
+    // Built-in flash MU, for browsing and backing up saves in Files and over
+    // FTP. Absent on a board with no internal MU: left out when it doesn't read.
+    MountOnBoardMu();
+
     return true;
 }
 
@@ -308,8 +346,9 @@ static void NarrowToWide(const char *in, WCHAR *out, int outSize)
 // ---------------------------------------------------------------------------
 
 // One spelling for each drive, however it was typed: "HDD1:" and "hdd1:"
-// both show as "Hdd1:", "hddx:" as "HddX:", "USB0:" as "Usb0:". Drive names
-// are case-blind on the console, so this only changes how a path reads.
+// both show as "Hdd1:", "hddx:" as "HddX:", "USB0:" as "Usb0:", "onboardmu:"
+// as "OnBoardMU:". Drive names are case-blind on the console, so this only
+// changes how a path reads.
 static void CanonicalDriveCase(char *path)
 {
     const char *colon = strchr(path, ':');
@@ -320,6 +359,8 @@ static void CanonicalDriveCase(char *path)
         path[i] = (char)((i == 0) ? toupper((unsigned char)path[i]) : tolower((unsigned char)path[i]));
     if (n == 4 && (_strnicmp(path, "hdd", 3) == 0 || _strnicmp(path, "usb", 3) == 0) && path[3] == 'x')
         path[3] = 'X';
+    if (n == 9 && _strnicmp(path, "onboardmu", 9) == 0)
+        memcpy(path, "OnBoardMU", 9);
 }
 
 // settings.txt, read once and kept: some settings are asked for every frame
