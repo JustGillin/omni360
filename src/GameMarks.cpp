@@ -69,7 +69,8 @@ void LoadGameMarks()
 {
     g_markCount = 0;
     g_nextCollection = 1;
-    FILE *f = fopen(GAME_MARKS_FILE, "r");
+    // Binary: a package name with byte 0x1A (Ctrl-Z) must not end the file.
+    FILE *f = fopen(GAME_MARKS_FILE, "rb");
     if (f == NULL)
         return;
 
@@ -130,7 +131,8 @@ void LoadGameMarks()
 static bool SaveGameMarks()
 {
     const char *temp = GAME_MARKS_FILE ".tmp";
-    FILE *f = fopen(temp, "w");
+    // Binary with explicit CRLF, so 0x1A in a name is written as a byte.
+    FILE *f = fopen(temp, "wb");
     if (f == NULL)
     {
         dprintf("[marks] couldn't write %s\n", temp);
@@ -138,20 +140,20 @@ static bool SaveGameMarks()
     }
     bool ok = true;
     if (g_nextCollection > 1)
-        ok = fprintf(f, "lists\t%08lX\t-\n", g_nextCollection) > 0;
+        ok = fprintf(f, "lists\t%08lX\t-\r\n", g_nextCollection) > 0;
     for (int i = 0; i < g_markCount && ok; ++i)
     {
         const GameMark &mark = g_marks[i];
         if (mark.kind == MARK_FAVOURITE || mark.kind == MARK_HIDDEN || mark.kind == MARK_SOCKETS_ASKED)
-            ok = fprintf(f, "%s\t%08lX\t%s\n",
+            ok = fprintf(f, "%s\t%08lX\t%s\r\n",
                          mark.kind == MARK_FAVOURITE ? "fav" : mark.kind == MARK_HIDDEN ? "hide" : "net", mark.titleId,
                          mark.name) > 0;
         else if (mark.kind == MARK_COLLECTION)
-            ok = fprintf(f, "list\t%08lX\t%s\n", mark.titleId, mark.name) > 0;
+            ok = fprintf(f, "list\t%08lX\t%s\r\n", mark.titleId, mark.name) > 0;
         else if (mark.kind == MARK_IN_COLLECTION)
-            ok = fprintf(f, "in\t%08lX\t%s\t%08lX\n", mark.titleId, mark.name, mark.list) > 0;
+            ok = fprintf(f, "in\t%08lX\t%s\t%08lX\r\n", mark.titleId, mark.name, mark.list) > 0;
         else
-            ok = fprintf(f, "%s\t%08lX\t%s\t%s\n", mark.kind == MARK_RENAME ? "name" : "exe", mark.titleId,
+            ok = fprintf(f, "%s\t%08lX\t%s\t%s\r\n", mark.kind == MARK_RENAME ? "name" : "exe", mark.titleId,
                          mark.name, mark.shown) > 0;
     }
     if (fclose(f) != 0)
