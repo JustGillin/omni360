@@ -10,6 +10,8 @@ console that's "Hdd1:\Games\Halo 3".
 */
 
 #include "FtpServer.h"
+#include "FtpSite.h"
+#include "Launch.h" // CanLaunchFrom
 #include "OutputConsole.h"
 #include "parsing.h" // LogEscapePercent
 #include <xtl.h>
@@ -79,6 +81,8 @@ static FtpSession g_ftpSessions[FTP_MAX_CLIENTS];
 static char g_ftpUser[64];
 static char g_ftpPassword[64];
 static LONG g_ftpNextPort = 0;
+static FtpRequest g_ftpRequest = FTP_REQUEST_NONE; // under g_ftpLock, as its path is
+static char g_ftpRequestPath[FTP_REQUEST_PATH_SIZE];
 
 static void EnsureFtpLock()
 {
@@ -642,6 +646,57 @@ static bool ArgToConsole(FtpSession &session, const char *arg, char *out, size_t
     return true;
 }
 
+static void AskMainLoop(FtpRequest request, const char *path)
+{
+    EnterCriticalSection(&g_ftpLock);
+    if (!Stopping())
+    {
+        g_ftpRequest = request;
+        _snprintf(g_ftpRequestPath, sizeof(g_ftpRequestPath), "%s", path);
+        g_ftpRequestPath[sizeof(g_ftpRequestPath) - 1] = '\0';
+    }
+    LeaveCriticalSection(&g_ftpLock);
+}
+
+static bool HandleSite(FtpSession &session, const char *arg)
+{
+    const FtpSiteLine site = ParseFtpSite(arg);
+    if (site.command == FTP_SITE_HELP)
+    {
+        Reply(session, "214-SITE commands:");
+        Reply(session, " REBOOT");
+        Reply(session, " EXEC <file>");
+        return Reply(session, "214 End");
+    }
+    if (site.command == FTP_SITE_REBOOT)
+    {
+        dprintf("[ftp] %s: asked for a restart\n", session.clientName);
+        const bool replied = Reply(session, "200 Restarting the console.");
+        AskMainLoop(FTP_REQUEST_REBOOT, "");
+        return replied;
+    }
+    if (site.command == FTP_SITE_EXEC)
+    {
+        char path[FTP_PATH_SIZE];
+        if (!ArgToConsole(session, site.rest, path, sizeof(path)))
+            return true;
+        const size_t length = strlen(path);
+        if (length < 4 || _stricmp(path + length - 4, ".xex") != 0)
+            return Reply(session, "550 Only an .xex can be started.");
+        const DWORD attributes = Attributes(path);
+        if (attributes == (DWORD)-1 || (attributes & FILE_ATTRIBUTE_DIRECTORY))
+            return Reply(session, "550 No such file.");
+        if (!CanLaunchFrom(path))
+            return Reply(session, "550 Only from Hdd1 or a USB drive.");
+        char logged[FTP_PATH_SIZE * 2];
+        dprintf("[ftp] %s: asked to start %s\n", session.clientName, ForLog(path, logged, sizeof(logged)));
+        const bool replied = Reply(session, "200 Starting it.");
+        AskMainLoop(FTP_REQUEST_EXEC, path);
+        return replied;
+    }
+    return Reply(session, "504 SITE knows REBOOT and EXEC.");
+}
+
 static bool HandleCommand(FtpSession &session, char *line)
 {
     // The command, upper-cased, and its argument.
@@ -831,6 +886,8 @@ static bool HandleCommand(FtpSession &session, char *line)
         session.renameFrom[0] = '\0';
         return ok ? Reply(session, "250 Renamed.") : Reply(session, "553 Couldn't rename that.");
     }
+    if (strcmp(cmd, "SITE") == 0)
+        return HandleSite(session, arg);
     if (strcmp(cmd, "ABOR") == 0)
         return Reply(session, "226 Nothing to stop.");
 
@@ -996,6 +1053,7 @@ void StopFtpServer(unsigned long timeoutMs)
     HANDLE threads[FTP_MAX_CLIENTS + 1];
     int count = 0;
     EnterCriticalSection(&g_ftpLock);
+    g_ftpRequest = FTP_REQUEST_NONE; // nothing asked for before the server went off happens after
     CloseSocket(g_ftpListen);
     for (int i = 0; i < FTP_MAX_CLIENTS; ++i)
     {
@@ -1023,6 +1081,21 @@ void StopFtpServer(unsigned long timeoutMs)
 bool FtpServerRunning()
 {
     return g_ftpThread != NULL;
+}
+
+FtpRequest TakeFtpRequest(char *path, size_t pathSize)
+{
+    EnsureFtpLock();
+    EnterCriticalSection(&g_ftpLock);
+    const FtpRequest request = g_ftpRequest;
+    g_ftpRequest = FTP_REQUEST_NONE;
+    if (request == FTP_REQUEST_EXEC)
+    {
+        _snprintf(path, pathSize, "%s", g_ftpRequestPath);
+        path[pathSize - 1] = '\0';
+    }
+    LeaveCriticalSection(&g_ftpLock);
+    return request;
 }
 
 int FtpClientCount()

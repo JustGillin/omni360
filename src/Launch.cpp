@@ -69,6 +69,12 @@ static bool DevicePath(const char *path, char *out, size_t outSize)
     return false;
 }
 
+bool CanLaunchFrom(const char *path)
+{
+    char device[600];
+    return DevicePath(path, device, sizeof(device));
+}
+
 static bool IsFile(const char *path)
 {
     const DWORD attributes = GetFileAttributesA(path);

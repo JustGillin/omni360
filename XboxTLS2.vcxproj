@@ -480,6 +480,7 @@
     <ClInclude Include="src\Wishlist.h" />
     <ClInclude Include="src\FolderBrowse.h" />
     <ClInclude Include="src\FtpServer.h" />
+    <ClInclude Include="src\FtpSite.h" />
     <ClInclude Include="src\FileJobs.h" />
     <ClInclude Include="src\TitleUpdates.h" />
     <ClInclude Include="src\XboxUnity.h" />

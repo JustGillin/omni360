@@ -20,6 +20,9 @@ void LaunchInstalledGame(const InstalledGame &game);
 // package (XeXMenu is one), started as a library game's would be.
 void LaunchApp(const char *path);
 
+// Whether path is on a drive the loader can be given: Hdd1 or a USB drive.
+bool CanLaunchFrom(const char *path);
+
 // The game disc in the drive - default.xex, or an Original Xbox disc's
 // default.xbe - as the dashboard starts one.
 // asDisc boots it through the console's loader, as the dashboard does - which
