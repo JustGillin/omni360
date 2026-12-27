@@ -77,6 +77,14 @@ const WCHAR *TrW(StringId id)
     return g_wide[id];
 }
 
+static bool HasLatinLetter(const char *s)
+{
+    for (; *s != '\0'; ++s)
+        if (*s >= 'A' && *s <= 'Z' || *s >= 'a' && *s <= 'z')
+            return true;
+    return false;
+}
+
 char *TrFormat(char *out, size_t outSize, StringId id, const char *a1, const char *a2, const char *a3,
                const char *a4)
 {
@@ -145,6 +153,17 @@ char *TrFormat(char *out, size_t outSize, StringId id, const char *a1, const cha
         if (src[0] == '{' && src[1] >= '1' && src[1] <= '4' && src[2] == '}')
         {
             const char *arg = args[src[1] - '1'];
+            // In Arabic a value with Latin letters - a game's name, a path,
+            // "0.44.0-beta" - starts with a left-to-right mark (U+200E), so
+            // it keeps its own order: without one, a number at its start is
+            // read as part of the Arabic around it, and "0.44.0-beta" shows
+            // as "beta-0.44.0". ArabicText takes the mark out to draw.
+            if (arg != NULL && LanguageNeedsArabic() && HasLatinLetter(arg) && n + 4 < outSize)
+            {
+                out[n++] = (char)0xE2;
+                out[n++] = (char)0x80;
+                out[n++] = (char)0x8E;
+            }
             if (arg != NULL)
             {
                 while (*arg != '\0' && n + 1 < outSize)

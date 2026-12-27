@@ -208,6 +208,10 @@ enum BidiClass
 
 static int ClassOf(WCHAR c)
 {
+    if (c == 0x200E) // left-to-right mark: what Strings puts before a Latin value
+        return BIDI_L;
+    if (c == 0x200F) // right-to-left mark
+        return BIDI_R;
     if ((c >= '0' && c <= '9') || (c >= 0x06F0 && c <= 0x06F9))
         return BIDI_EN;
     if ((c >= 0x0660 && c <= 0x0669) || c == 0x066B || c == 0x066C)
@@ -368,7 +372,7 @@ bool ArabicTextHas(const WCHAR *text)
     if (text == NULL)
         return false;
     for (const WCHAR *c = text; *c != 0; ++c)
-        if (*c >= 0x0600 && *c <= 0x077F)
+        if (*c >= 0x0600 && *c <= 0x077F || *c == 0x200E || *c == 0x200F)
             return true;
     return false;
 }
@@ -391,8 +395,13 @@ int ArabicTextVisual(const WCHAR *text, WCHAR *out, int outCount, bool rtl)
         out[n] = 0;
         return n;
     }
-    const int shaped = Shape(text, n, out);
+    int shaped = Shape(text, n, out);
     Reorder(out, shaped, rtl);
-    out[shaped] = 0;
-    return shaped;
+    // The direction marks have done their work; they're not drawn.
+    int kept = 0;
+    for (int i = 0; i < shaped; ++i)
+        if (out[i] != 0x200E && out[i] != 0x200F)
+            out[kept++] = out[i];
+    out[kept] = 0;
+    return kept;
 }

@@ -15,6 +15,10 @@ carry. They're simplified where a real flag has detail too fine to read at
 this size (Spain's and Portugal's arms, Mexico's eagle, the US's fifty
 stars, which are dots here).
 
+Arabic's isn't a country's: it's the letter ain (ع) in white on green, drawn
+from Omni360's own Arabic font (Media/Fonts, OFL), since Arabic is spoken
+across many countries and no one flag stands for it.
+
 Each is drawn at 8x and box-filtered down, so edges are antialiased, with
 rounded corners baked into the alpha. Cells are 64x48 (4:3); the atlas is
 512x256, inside the console PNG decoder's 512px limit.
@@ -23,7 +27,7 @@ import io
 import math
 import os
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_PNG = os.path.join(ROOT, "Media", "Flags.png")
@@ -205,11 +209,20 @@ def flag_tw(d):
     disc(d, W / 4, H / 4, H * 0.065, "#FFFFFF")
 
 
+def flag_ar(d):
+    d.rectangle([0, 0, W, H], fill="#007A3D")
+    font = ImageFont.truetype(os.path.join(ROOT, "Media", "Fonts", "NotoSansArabic-Omni360-SemiBold.ttf"), int(H * 0.78))
+    # Centred on the letter's own ink, not the font's line box.
+    l, t, r, b = d.textbbox((0, 0), "\u0639", font=font)
+    d.text(((W - (r - l)) / 2 - l, (H - (b - t)) / 2 - t), "\u0639", font=font, fill="#FFFFFF")
+
+
 FLAGS = [
     ("us", flag_us), ("ca", flag_ca), ("gb", flag_gb), ("de", flag_de), ("es", flag_es),
     ("fr", flag_fr), ("it", flag_it), ("pl", flag_pl), ("br", flag_br), ("pt", flag_pt),
     ("mx", flag_mx), ("nl", flag_nl), ("ru", flag_ru), ("se", flag_se), ("jp", flag_jp),
     ("tr", flag_tr), ("cn", flag_cn), ("kr", flag_kr), ("tw", flag_tw), ("hu", flag_hu),
+    ("ar", flag_ar),
 ]
 
 

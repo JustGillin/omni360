@@ -31,7 +31,8 @@ wrapping and shortening with "..." all work on that.
 
 #include <xtl.h>
 
-// Whether text has Arabic letters still to be shaped (U+0600-06FF, -077F).
+// Whether text has Arabic letters still to be shaped (U+0600-06FF, -077F),
+// or a direction mark (U+200E, 200F) still to be taken out.
 bool ArabicTextHas(const WCHAR *text);
 
 // text shaped and in visual order into out (outCount characters, ended), as
