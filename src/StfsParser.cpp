@@ -79,11 +79,72 @@ static bool LooksLikeWidenedUtf8(const unsigned char *bytes, int len)
     return sawMultiByte;
 }
 
+// Codepoints a display name plausibly holds when judging an encoding. CJK
+// Unified Ideographs, Hangul syllables, kana and CJK/fullwidth punctuation are
+// the non-Latin ranges real titles use. Deliberately left out: surrogates and
+// Private Use (where misread UTF-8 byte pairs often land), C1 controls,
+// and CJK Extension A (0x3400-0x4DBF) - ASCII capitals A-M sit in 0x41-0x4D, so
+// pairs of ordinary ASCII letters land there.
+static bool IsPlausibleNameUnit(unsigned long cp)
+{
+    return (cp >= 0x20 && cp <= 0x7E) ||      // printable ASCII
+           (cp >= 0xA0 && cp <= 0x24F) ||     // Latin-1 text and Latin extended
+           (cp >= 0x2013 && cp <= 0x2027) ||  // dashes, curly quotes, bullet, ellipsis
+           (cp >= 0x25A0 && cp <= 0x26FF) ||  // geometric shapes and stars
+           (cp >= 0x3000 && cp <= 0x30FF) ||  // CJK punctuation, hiragana, katakana
+           (cp >= 0x4E00 && cp <= 0x9FFF) ||  // CJK unified ideographs
+           (cp >= 0xAC00 && cp <= 0xD7A3) ||  // Hangul syllables
+           (cp >= 0xFF01 && cp <= 0xFF9F);    // fullwidth forms, halfwidth katakana
+}
+
+// True if the buffer is a non-empty run of plausible UTF-16BE code units
+// followed by a pair-aligned 00 00 terminator and nothing but zero padding to
+// the end of the field. A real UTF-16BE name can hold a NUL byte inside a unit
+// (an ASCII letter's high byte, or the low byte of a codepoint like U+4E00), so
+// the terminator has to be found on two-byte boundaries, not at the first NUL.
+static bool CleanUtf16Units(const unsigned char *raw, int rawLen)
+{
+    int termAt = -1;
+
+    for (int i = 0; i + 1 < rawLen; i += 2)
+    {
+        const unsigned long cp = ((unsigned long)raw[i] << 8) | raw[i + 1];
+        if (cp == 0)
+        {
+            termAt = i;
+            break;
+        }
+        if (!IsPlausibleNameUnit(cp))
+            return false;
+    }
+
+    if (termAt <= 0)
+        return false; // no terminator pair inside the field, or nothing before it
+
+    for (int i = termAt; i < rawLen; ++i)
+    {
+        if (raw[i] != 0)
+            return false; // bytes after the terminator: not clean zero padding
+    }
+
+    return true;
+}
+
 // Display Name is documented as UTF-8 by the Free60 wiki, but established
 // STFS tooling (Modio, Velocity, Horizon) has historically treated it as
-// UTF-16BE. Rather than bet on either, detect per-file: if alternating bytes
-// are 0x00 (the ASCII-range signature of BE UTF-16), decode as UTF-16BE;
-// otherwise treat it as UTF-8/ASCII directly.
+// UTF-16BE. Rather than bet on either, detect per-field:
+// - Starting with a 00 XX unit is ASCII-range UTF-16BE (a non-empty narrow
+//   string never starts with a NUL byte). Widened UTF-8 starts that way too
+//   and is sorted out below.
+// - Narrow bytes that are valid multi-byte UTF-8 stay narrow UTF-8.
+// - Otherwise, when the bytes also read as clean UTF-16BE units, take UTF-16BE
+//   if the narrow view is not clean zero-padded printable ASCII, or if other
+//   text fields in the package are UTF-16BE (packageUtf16). The pure-ASCII
+//   overlap matters both ways: CJK units with both bytes below 0x80 are pure
+//   ASCII bytes (U+6230 U+722D U+6A5F U+5668 is "b0r-j_Vh"), yet an English
+//   title pairs into CJK ranges too: "Oblivion" is 4F62 6C69 7669 6F6E.
+//   Without UTF-16BE evidence elsewhere in the package, a clean ASCII string
+//   stays ASCII rather than turn into CJK.
 //
 // Both paths now produce real UTF-8, which is what this buffer is declared to
 // hold and what GameListUI's Utf8ToWide expects. The UTF-16BE branch used to
@@ -91,23 +152,50 @@ static bool LooksLikeWidenedUtf8(const unsigned char *bytes, int len)
 // branch for what that cost. Characters outside the BMP still become '?',
 // which is a limit of the WCHAR conversion downstream rather than this
 // function, and does not arise for title names in practice.
-static void DecodeDisplayName(const unsigned char *raw, int rawLen, char *out, int outSize)
+static void DecodeDisplayName(const unsigned char *raw, int rawLen, char *out, int outSize,
+                              bool packageUtf16)
 {
     bool looksUtf16BE = false;
 
-    for (int i = 0; i + 1 < rawLen; i += 2)
+    if (rawLen >= 2 && raw[0] == 0x00 && raw[1] != 0x00)
     {
-        if (raw[i] == 0x00 && raw[i + 1] == 0x00)
-            break; // terminator reached before finding any non-zero pair; ambiguous, fall through as UTF-8 (will just come out empty)
-        if (raw[i] == 0x00)
+        looksUtf16BE = true;
+    }
+    else if (rawLen >= 2)
+    {
+        int narrowLen = 0;
+        while (narrowLen < rawLen && raw[narrowLen] != '\0')
+            ++narrowLen;
+
+        // LooksLikeWidenedUtf8 is a byte validator: true here means the narrow
+        // view already is multi-byte UTF-8 (the masks Utf8ToWide reads with).
+        if (!LooksLikeWidenedUtf8(raw, narrowLen))
         {
-            looksUtf16BE = true;
-            break;
-        }
-        if (raw[i] != 0x00)
-        {
-            looksUtf16BE = false;
-            break;
+            if (CleanUtf16Units(raw, rawLen))
+            {
+                bool narrowCleanPad = true;
+                for (int i = narrowLen; i < rawLen; ++i)
+                {
+                    if (raw[i] != 0)
+                    {
+                        narrowCleanPad = false;
+                        break;
+                    }
+                }
+
+                bool narrowPrintableAscii = true;
+                for (int i = 0; i < narrowLen; ++i)
+                {
+                    if (raw[i] < 0x20 || raw[i] > 0x7E)
+                    {
+                        narrowPrintableAscii = false;
+                        break;
+                    }
+                }
+
+                if (!narrowCleanPad || !narrowPrintableAscii || packageUtf16)
+                    looksUtf16BE = true;
+            }
         }
     }
 
@@ -253,6 +341,34 @@ static bool ImageMagicLooksDecodable(const unsigned char *data)
     return false;
 }
 
+// True if another text slot in this header proves the package uses UTF-16BE:
+// a slot starting with 00 XX (never the first bytes of a non-empty narrow
+// string) that holds clean UTF-16BE. Slots past actuallyRead aren't read.
+static bool PackageUsesUtf16BE(const unsigned char *header, long actuallyRead)
+{
+    // The other locale Display Name slots: 17 more 0x80-byte slots after the
+    // first, ending where Display Description starts at 0x0D11.
+    for (long off = 0x0491; off < 0x0D11; off += 0x80)
+    {
+        if (off + 0x80 > actuallyRead)
+            break;
+        if (header[off] == 0x00 && header[off + 1] != 0x00 && CleanUtf16Units(header + off, 0x80))
+            return true;
+    }
+
+    // Publisher Name (0x1611) and Title Name (0x1691), 0x80 bytes each.
+    const long otherNames[2] = {0x1611, 0x1691};
+    for (int i = 0; i < 2; ++i)
+    {
+        const long off = otherNames[i];
+        if (off + 0x80 <= actuallyRead &&
+            header[off] == 0x00 && header[off + 1] != 0x00 && CleanUtf16Units(header + off, 0x80))
+            return true;
+    }
+
+    return false;
+}
+
 // The same, from the start of a package already in memory - up to 0x971A
 // bytes of it; fewer gives fewer of its parts. outInfo is cleared first.
 bool StfsParseTitleInfo(const unsigned char *header, unsigned long length, StfsTitleInfo *outInfo)
@@ -295,7 +411,8 @@ bool StfsParseTitleInfo(const unsigned char *header, unsigned long length, StfsT
     outInfo->discNumber = header[0x0366];
     outInfo->discCount = header[0x0367];
 
-    DecodeDisplayName(header + 0x0411, 0x80, outInfo->displayName, sizeof(outInfo->displayName));
+    DecodeDisplayName(header + 0x0411, 0x80, outInfo->displayName, sizeof(outInfo->displayName),
+                      PackageUsesUtf16BE(header, actuallyRead));
 
     // Only look for a thumbnail if the file actually extends that far - a
     // small header (common for GOD packages) may not have this section at
