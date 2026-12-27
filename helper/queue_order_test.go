@@ -18,7 +18,7 @@ func TestQueuedFilesFetchInOrder(t *testing.T) {
 	const size = 2 * chunkSize
 	body := make([]byte, size)
 	var mu sync.Mutex
-	var order []string               // each piece's file, as it starts
+	var order []string // each piece's file, as it starts
 	firstStart := map[string]time.Time{}
 	lastEnd := map[string]time.Time{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -52,6 +52,18 @@ The console tops out around 10 MB/s through the helper, against usually 2-7 MB/s
 
 When you queue a game, a DLC pack or a title update, the console tells the helper about it. While the console is downloading, the helper leaves the rest of the queue alone, so the two don't split Internet Archive's speed. Once the console stops downloading, while it installs or **when you switch it off**, the helper fetches what's queued, one file at a time in the order you queued them. Leave the PC on and they're ready when you come back. The Queue shows a waiting job as coming from the PC with a percentage, so you can see how far along it is. It works for whole archive.org files (a Store game, a whole DLC pack, a title update); a single file picked out of a pack is read from its own address and isn't fetched ahead.
 
+## Downloading games with the console off
+
+The helper can fetch Store games on the PC before the Xbox is switched on. In the helper's menu choose **Download games on this PC**. A page opens in your browser with the Store's games and a download queue.
+
+- **Your Internet Archive keys:** Store downloads are private on archive.org, so the helper needs your own access key and secret key (from <https://archive.org/account/s3.php>). Save them on the page. They are kept in the helper's data folder, never shown again, and only sent to archive.org.
+- **Pick games:** search the Store's list (Xbox 360, Original Xbox, Xbox Live Arcade and Indie Games) and press **Download**. A game uses the first release the Store lists for it, the same one Install picks by default, and a multi-disc game queues every disc. The PC downloads them one at a time into the same downloads folder the Xbox reads from.
+- **When the Xbox comes on:** nothing to press in the Store. Omni360 checks the helper's queue once it's paired and running, queues any of those games that aren't installed yet, and installs them over the network from the PC. They show up on the console's Queue page like any other install, and a game that was already installed is skipped.
+- **Once a game is installed on the Xbox:** it disappears from the helper's download queue and its cached file is deleted from the PC.
+- **The queue is kept on the PC:** it survives the helper restarting or updating itself. If the helper clears old files to make room for something new, the page shows **No longer on this PC** with **Download again**.
+
+The page listens on `127.0.0.1` only and needs its own random link, so other devices on your network can't open it. Games you pick here are Store games only; DLC packs and title updates still need to be queued on the console. Other regional versions of a game can be installed from Internet Archive on the console as before.
+
 ## If the computer goes away
 
 If you switch the computer off or close the helper partway through, the download carries on from Internet Archive by itself, and moves back to the computer when the helper returns. Pairing keeps other devices on your network out, since the console passes your Internet Archive keys along with each download.

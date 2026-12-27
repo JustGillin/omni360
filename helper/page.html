@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Omni360 Helper - Download games</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0e1411;
+    --panel: #17211c;
+    --panel-2: #1d2a23;
+    --line: #2d3d34;
+    --text: #eef5f1;
+    --muted: #9fb2a8;
+    --accent: #9bf00b;
+    --accent-ink: #102000;
+    --danger: #ff8f8f;
+    --warn: #ffd479;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  main { max-width: 880px; margin: 0 auto; padding: 28px 18px 60px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .brand { color: var(--accent); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; font-size: 12px; }
+  .conn { color: var(--muted); font-size: 12px; }
+  .conn.bad { color: var(--danger); }
+  h1 { font-size: 26px; line-height: 1.2; margin: 0 0 8px; font-weight: 650; }
+  .lead { color: var(--muted); margin: 0 0 22px; max-width: 70ch; }
+  section.panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+  h2 { font-size: 17px; margin: 0 0 10px; font-weight: 600; }
+  p { margin: 0 0 10px; }
+  .muted, .help { color: var(--muted); font-size: 13px; }
+  .help { margin: 10px 0 0; }
+  a { color: var(--accent); }
+  .notice { min-height: 22px; margin-bottom: 12px; font-size: 14px; }
+  .notice.ok { color: var(--accent); }
+  .notice.err { color: var(--danger); }
+  form.keys { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
+  label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+  input, select, button { font: inherit; }
+  input, select {
+    width: 100%;
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 9px 10px;
+    min-width: 0;
+  }
+  input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .keys-state { margin-bottom: 10px; font-size: 13px; color: var(--muted); }
+  .keys-state.saved { color: var(--accent); }
+  .toolbar { display: grid; grid-template-columns: 1fr 190px; gap: 10px; margin-bottom: 12px; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 8px; border: 1px solid var(--line);
+    background: var(--panel-2); color: var(--text);
+    padding: 8px 12px; cursor: pointer; white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { border-color: #496153; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 650; }
+  .btn.small { padding: 6px 11px; font-size: 13px; }
+  .btn.danger { color: var(--danger); }
+  .game {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 0; border-top: 1px solid var(--line);
+  }
+  .game:first-child { border-top: 0; }
+  .game-info { min-width: 0; }
+  .game-name { overflow-wrap: anywhere; }
+  .game-meta { color: var(--muted); font-size: 12px; margin-top: 1px; }
+  .more { color: var(--muted); font-size: 13px; padding-top: 8px; }
+  .job {
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 11px 12px;
+    margin-top: 9px;
+  }
+  .job:first-child { margin-top: 0; }
+  .job-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+  .job-name { font-weight: 600; overflow-wrap: anywhere; }
+  .job-state { color: var(--muted); font-size: 13px; }
+  .job-state.ready { color: var(--accent); }
+  .job-state.failed { color: var(--danger); }
+  .job-state.xbox { color: var(--warn); }
+  .job-error { color: var(--danger); font-size: 13px; margin-top: 4px; }
+  .job-sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .bar { height: 6px; background: #0f1813; border-radius: 99px; overflow: hidden; margin: 9px 0 6px; }
+  .fill { height: 100%; width: 0; background: var(--accent); border-radius: 99px; transition: width .3s linear; }
+  .job-bottom { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .job-bytes { color: var(--muted); font-size: 12px; }
+  @media (max-width: 620px) {
+    form.keys { grid-template-columns: 1fr; }
+    .toolbar { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <span class="brand">Omni360 Helper</span>
+    <span id="conn" class="conn" aria-live="polite">Connecting...</span>
+  </header>
+  <h1>Download games on this PC</h1>
+  <p class="lead">Queue games while your Xbox is off. When you turn it on, install the same game from the Store in Omni360 and the helper hands your copy over the network.</p>
+  <div id="notice" class="notice" role="status" aria-live="polite"></div>
+
+  <section class="panel" aria-labelledby="keys-heading">
+    <h2 id="keys-heading">Internet Archive keys</h2>
+    <div id="keysState" class="keys-state">No keys saved yet.</div>
+    <form id="keysForm" class="keys" autocomplete="off">
+      <label>Access key
+        <input id="access" name="access" type="text" spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="Access key">
+      </label>
+      <label>Secret key
+        <input id="secret" name="secret" type="password" spellcheck="false" autocapitalize="none" autocomplete="new-password" placeholder="Secret key">
+      </label>
+      <button id="saveKeys" class="btn primary" type="submit">Save keys</button>
+    </form>
+    <p class="help">The Store downloads are private on archive.org, so the helper needs your keys to fetch them. Get them at <a href="https://archive.org/account/s3.php" target="_blank" rel="noreferrer">archive.org/account/s3.php</a>. They are kept only on this PC, in the helper's data folder.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="queue-heading">
+    <h2 id="queue-heading">Download queue</h2>
+    <p id="queueEmpty" class="muted">Nothing queued yet. Pick a game below and the PC downloads it one file at a time, even with your Xbox off.</p>
+    <div id="queueList"></div>
+  </section>
+
+  <section class="panel" aria-labelledby="store-heading">
+    <h2 id="store-heading">Store games</h2>
+    <p class="muted">Pick the release the Store shows first for a game (usually USA or World); multi-disc games download every disc. Other regional versions can still be installed on the Xbox from Internet Archive.</p>
+    <div class="toolbar">
+      <input id="search" type="search" placeholder="Search games" aria-label="Search games" spellcheck="false" autocomplete="off">
+      <select id="platform" aria-label="Platform">
+        <option value="">All platforms</option>
+        <option value="x360">Xbox 360</option>
+        <option value="xbox">Original Xbox</option>
+        <option value="xbla">Xbox Live Arcade</option>
+        <option value="xblig">Xbox Live Indie Games</option>
+      </select>
+    </div>
+    <div id="results"></div>
+    <div id="more" class="more" hidden></div>
+  </section>
+</main>
+<script>
+(function () {
+  'use strict';
+  var token = new URLSearchParams(location.search).get('k') || '';
+  var catalog = [];
+  var state = { keysSaved: false, jobs: [] };
+  var queuedFiles = new Set();
+  var shown = [];
+  var searchTimer = 0;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var notice = $('notice'), conn = $('conn'), keysState = $('keysState');
+  var keysForm = $('keysForm'), access = $('access'), secret = $('secret'), saveKeys = $('saveKeys');
+  var queueEmpty = $('queueEmpty'), queueList = $('queueList');
+  var search = $('search'), platform = $('platform'), resultsBox = $('results'), more = $('more');
+
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = text;
+    return n;
+  }
+
+  async function api(path, opts) {
+    var url = path + (path.indexOf('?') < 0 ? '?' : '&') + 'k=' + encodeURIComponent(token);
+    var res = await fetch(url, opts || {});
+    var data = null;
+    try { data = await res.json(); } catch (e) { /* not JSON */ }
+    if (!res.ok || (data && data.ok === false)) {
+      throw new Error((data && data.message) || ('Request failed (' + res.status + ')'));
+    }
+    return data;
+  }
+
+  function postJSON(path, body) {
+    return api(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+  }
+
+  function showNotice(text, ok) {
+    notice.textContent = text || '';
+    notice.className = 'notice' + (text ? (ok ? ' ok' : ' err') : '');
+  }
+
+  function formatSize(n) {
+    if (!n) return '';
+    var units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    var i = 0, v = n;
+    while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+    return (i >= 2 ? v.toFixed(v >= 10 ? 1 : 2) : Math.round(v)) + ' ' + units[i];
+  }
+
+  function platformName(p) {
+    return { x360: 'Xbox 360', xbox: 'Original Xbox', xbla: 'Xbox Live Arcade', xblig: 'Xbox Live Indie Games' }[p] || p;
+  }
+
+  function jobKey(j) { return j.item + '\u0000' + j.file; }
+
+  function renderKeys() {
+    if (state.keysSaved) {
+      keysState.textContent = 'Keys saved on this PC. Paste new keys to replace them.';
+      keysState.className = 'keys-state saved';
+      access.placeholder = 'Saved - enter a new access key to replace it';
+      secret.placeholder = 'Saved - enter a new secret key to replace it';
+    } else {
+      keysState.textContent = 'No keys saved yet.';
+      keysState.className = 'keys-state';
+      access.placeholder = 'Access key';
+      secret.placeholder = 'Secret key';
+    }
+  }
+
+  function actionButton(label, path, job, cls, onDone) {
+    var b = el('button', 'btn small' + (cls ? ' ' + cls : ''), label);
+    b.type = 'button';
+    b.addEventListener('click', async function () {
+      b.disabled = true;
+      try {
+        var r = await postJSON(path, { item: job.item, file: job.file });
+        showNotice(r.message || (onDone || ''), true);
+        await refresh();
+      } catch (e) {
+        showNotice(e.message, false);
+        b.disabled = false;
+      }
+    });
+    return b;
+  }
+
+  function renderQueue() {
+    var jobs = state.jobs || [];
+    queueEmpty.hidden = jobs.length > 0;
+    queueList.replaceChildren();
+    jobs.forEach(function (j) {
+      var row = el('div', 'job');
+      var top = el('div', 'job-top');
+      top.append(el('span', 'job-name', j.name));
+      var pct = j.size > 0 ? Math.max(0, Math.min(100, Math.floor(j.have * 100 / j.size))) : 0;
+      var stateText = '';
+      if (j.state === 'ready') stateText = 'Ready for your Xbox';
+      else if (j.state === 'missing') stateText = 'No longer on this PC';
+      else if (j.state === 'failed') stateText = 'Failed';
+      else if (j.state === 'waiting') stateText = 'Waiting';
+      else if (j.state === 'xbox') stateText = 'Your Xbox is taking this now';
+      else stateText = 'Downloading ' + pct + '%';
+      top.append(el('span', 'job-state ' + j.state, stateText));
+      row.append(top);
+
+      if (j.state === 'failed') {
+        row.append(el('div', 'job-error', j.error || 'Download failed.'));
+        var actionsFailed = el('div', 'job-bottom');
+        actionsFailed.style.marginTop = '8px';
+        actionsFailed.append(el('span', 'job-bytes', j.size > 0 ? formatSize(j.have) + ' of ' + formatSize(j.size) : ''));
+        actionsFailed.append(actionButton('Retry', '/api/retry', j, '', 'Retrying.'));
+        row.append(actionsFailed);
+      } else if (j.state === 'missing') {
+        row.append(el('div', 'job-sub', 'The helper made room in its downloads folder for something else.'));
+        var actionsMissing = el('div', 'job-bottom');
+        actionsMissing.style.marginTop = '8px';
+        actionsMissing.append(el('span', 'job-bytes', ''));
+        actionsMissing.append(actionButton('Download again', '/api/retry', j, 'primary', 'Downloading again.'));
+        row.append(actionsMissing);
+      } else {
+        var bar = el('div', 'bar');
+        var fill = el('div', 'fill');
+        fill.style.width = pct + '%';
+        bar.append(fill);
+        row.append(bar);
+        var bottom = el('div', 'job-bottom');
+        var bytes = '';
+        if (j.state === 'ready') bytes = j.size ? formatSize(j.size) + ' on this PC' : 'On this PC';
+        else if (j.size > 0) bytes = formatSize(j.have) + ' of ' + formatSize(j.size);
+        bottom.append(el('span', 'job-bytes', bytes));
+        if (j.state === 'ready') {
+          bottom.append(actionButton('Delete from PC', '/api/remove', j, 'danger', 'Removed from this PC.'));
+        } else if (j.state === 'waiting' || j.state === 'downloading') {
+          bottom.append(actionButton('Cancel', '/api/remove', j, 'danger', 'Cancelled.'));
+        }
+        row.append(bottom);
+      }
+      queueList.append(row);
+    });
+  }
+
+  function markResultButtons() {
+    resultsBox.querySelectorAll('button[data-id]').forEach(function (b) {
+      var g = catalog[Number(b.dataset.id)];
+      if (!g) return;
+      var queued = g.f.some(function (f) { return queuedFiles.has(f[0] + '\u0000' + f[1]); });
+      var missingKeys = !state.keysSaved;
+      b.disabled = queued || missingKeys;
+      b.textContent = queued ? 'Queued' : 'Download';
+      if (missingKeys) b.title = 'Save your Internet Archive keys first';
+      else if (queued) b.title = 'Already in the queue';
+      else b.title = '';
+    });
+  }
+
+  async function queueGame(id, btn) {
+    btn.disabled = true;
+    try {
+      var r = await postJSON('/api/queue', { id: id });
+      showNotice(r.message || 'Queued.', true);
+      await refresh();
+    } catch (e) {
+      showNotice(e.message, false);
+      markResultButtons();
+    }
+  }
+
+  function renderResults() {
+    var q = search.value.trim().toLowerCase();
+    var p = platform.value;
+    resultsBox.replaceChildren();
+    shown = [];
+    more.hidden = true;
+    if (!q) {
+      resultsBox.append(el('p', 'muted', 'Type a game name to search ' + catalog.length.toLocaleString() + ' games.'));
+      return;
+    }
+    var terms = q.split(/\s+/);
+    var matches = [];
+    for (var i = 0; i < catalog.length; i++) {
+      var g = catalog[i];
+      if (p && g.p !== p) continue;
+      var name = g.n.toLowerCase();
+      var ok = true;
+      for (var t = 0; t < terms.length; t++) {
+        if (name.indexOf(terms[t]) < 0) { ok = false; break; }
+      }
+      if (ok) matches.push(i);
+    }
+    var limit = 80;
+    for (var k = 0; k < matches.length && k < limit; k++) {
+      var id = matches[k];
+      var game = catalog[id];
+      shown.push(id);
+      var row = el('div', 'game');
+      var info = el('div', 'game-info');
+      info.append(el('div', 'game-name', game.n));
+      var meta = [platformName(game.p), formatSize(game.s)];
+      if (game.f.length > 1) meta.push(game.f.length + ' discs');
+      info.append(el('div', 'game-meta', meta.filter(Boolean).join(' \u00b7 ')));
+      var btn = el('button', 'btn primary small', 'Download');
+      btn.type = 'button';
+      btn.dataset.id = String(id);
+      btn.addEventListener('click', function () { queueGame(id, btn); });
+      row.append(info, btn);
+      resultsBox.append(row);
+    }
+    if (matches.length === 0) {
+      resultsBox.append(el('p', 'muted', 'No games match that search.'));
+    } else if (matches.length > limit) {
+      more.hidden = false;
+      more.textContent = 'Showing ' + limit + ' of ' + matches.length + ' matches. Keep typing to narrow the list.';
+    }
+    markResultButtons();
+  }
+
+  async function refresh() {
+    try {
+      var s = await api('/api/state');
+      state = s;
+      queuedFiles = new Set((s.jobs || []).map(jobKey));
+      conn.textContent = 'Connected';
+      conn.className = 'conn';
+      renderKeys();
+      renderQueue();
+      markResultButtons();
+    } catch (e) {
+      conn.textContent = 'Can\u2019t reach Omni360 Helper';
+      conn.className = 'conn bad';
+    }
+  }
+
+  keysForm.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    saveKeys.disabled = true;
+    try {
+      var r = await postJSON('/api/keys', { access: access.value, secret: secret.value });
+      access.value = '';
+      secret.value = '';
+      showNotice(r.message || 'Keys saved.', true);
+      await refresh();
+    } catch (err) {
+      showNotice(err.message, false);
+    } finally {
+      saveKeys.disabled = false;
+    }
+  });
+
+  search.addEventListener('input', function () {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(renderResults, 100);
+  });
+  platform.addEventListener('change', renderResults);
+
+  async function start() {
+    await refresh();
+    try {
+      var d = await api('/api/catalog');
+      catalog = d.games || [];
+      search.placeholder = 'Search ' + catalog.length.toLocaleString() + ' games';
+      renderResults();
+    } catch (e) {
+      showNotice('Couldn\u2019t load the game list: ' + e.message, false);
+    }
+  }
+
+  start();
+  setInterval(refresh, 1000);
+})();
+</script>
+</body>
+</html>

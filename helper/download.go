@@ -163,8 +163,17 @@ func (s *store) start(d *download) error {
 	d.started = true
 	log.Printf("ready for %s/%s: %d MB, %d of %d chunks already here",
 		d.item, d.file, size>>20, have, n)
+	left := s.conns
 	for i := 0; i < s.conns; i++ {
-		go s.worker(d, f)
+		go func() {
+			s.worker(d, f)
+			d.mu.Lock()
+			left--
+			if left == 0 {
+				f.Close() // Windows can't delete a file the finished workers still hold
+			}
+			d.mu.Unlock()
+		}()
 	}
 	return nil
 }
@@ -436,6 +445,10 @@ func (d *download) bump(c int) {
 func (d *download) progress() (int64, int64) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	return d.size, d.haveLocked()
+}
+
+func (d *download) haveLocked() int64 {
 	var have int64
 	for c, ok := range d.done {
 		if ok {
@@ -446,7 +459,35 @@ func (d *download) progress() (int64, int64) {
 			have += n
 		}
 	}
-	return d.size, have
+	return have
+}
+
+// info is everything the PC queue's page needs about a download, read under
+// one lock.
+func (d *download) info() (size, have int64, failed error, busy, foreground bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.size, d.haveLocked(), d.failed, len(d.pending) > 0 || d.inFlight > 0,
+		time.Since(d.lastServed) < 30*time.Second
+}
+
+func (s *store) lookup(item, file string) *download {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.all[key(item, file)]
+}
+
+// forget drops a download and its cache files: the console's /forget and the
+// PC page's Remove/Download again both end up here.
+func (s *store) forget(item, file string) {
+	s.mu.Lock()
+	d := s.all[key(item, file)]
+	delete(s.all, key(item, file))
+	s.mu.Unlock()
+	if d != nil {
+		d.stop() // its workers finish the chunk they're on, then stop
+	}
+	s.removeSoon(s.cachePath(item, file))
 }
 
 // Progress is kept next to the cache file, one byte per chunk.

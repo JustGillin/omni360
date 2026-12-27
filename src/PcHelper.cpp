@@ -762,6 +762,90 @@ void PcHelperForget(const char *item, const char *file)
         CloseHandle(h);
 }
 
+// The helper's local PC-first queue (issue #157): games queued from the PC
+// page, which the console picks up by itself once the helper is paired and
+// running. The JSON is small and comes straight from the LAN.
+int PcHelperFetchQueue(char *json, unsigned int jsonSize)
+{
+    if (json == NULL || jsonSize == 0)
+        return 0;
+    json[0] = '\0';
+
+    char base[64], token[64];
+    if (!PcHelperUrl(base, sizeof(base), token, sizeof(token), NULL, 0))
+        return 0;
+
+    char url[160];
+    _snprintf(url, sizeof(url), "%s/pc/queue?t=%s", base, token);
+    url[sizeof(url) - 1] = '\0';
+    unsigned long long len = 0;
+    const int status = HttpGetPlain(url, NULL, json, jsonSize - 1, &len);
+    if (status == 200)
+        json[len < jsonSize ? len : jsonSize - 1] = '\0';
+    else
+        json[0] = '\0';
+    return status;
+}
+
+// A queued PC game has just been installed on the console: let the helper
+// drop its page entry and cached copy. Sent on a thread of its own, as a
+// request can wait on the network and the installer must not.
+struct DoneRequest
+{
+    char url[1400];
+    char name[400];
+};
+
+static DWORD WINAPI DoneEntry(LPVOID param)
+{
+    DoneRequest *job = (DoneRequest *)param;
+    char reply[64];
+    unsigned long long len = 0;
+    const int status = HttpGetPlain(job->url, NULL, reply, sizeof(reply) - 1, &len);
+    if (status == 200 && strcmp(reply, "removed") == 0)
+    {
+        char safe[400];
+        LogEscapePercent(job->name, safe, sizeof(safe));
+        dprintf("[helper] the Xbox installed %s - removed it from the PC\n", safe);
+    }
+    free(job);
+    return 0;
+}
+
+void PcHelperGameDone(const char *item, const char *file)
+{
+    if (item == NULL || file == NULL || item[0] == '\0' || file[0] == '\0')
+        return;
+    char base[64], token[64];
+    if (!PcHelperUrl(base, sizeof(base), token, sizeof(token), NULL, 0))
+        return;
+
+    char encItem[200], encFile[800];
+    if (!UrlEncodeFormValue(item, encItem, sizeof(encItem)) || !UrlEncodeFormValue(file, encFile, sizeof(encFile)))
+        return;
+
+    DoneRequest *job = (DoneRequest *)malloc(sizeof(DoneRequest));
+    if (job == NULL)
+        return;
+    const int n = _snprintf(job->url, sizeof(job->url), "%s/pc/done?item=%s&file=%s&t=%s", base, encItem, encFile, token);
+    if (n < 0 || n >= (int)sizeof(job->url))
+    {
+        free(job);
+        return;
+    }
+    _snprintf(job->name, sizeof(job->name), "%s/%s", item, file);
+    job->name[sizeof(job->name) - 1] = '\0';
+
+    HANDLE h = CreateThread(NULL, 0, DoneEntry, job, 0, NULL);
+    // The housekeeping core, clear of the UI's core 0.
+    if (h != NULL)
+        XSetThreadProcessor(h, 5);
+    if (h == NULL)
+        free(job);
+    else
+        CloseHandle(h);
+}
+
 // A download the console wants the PC to fetch ahead of it, so the PC keeps
 // going after the console is switched off (issue #40). Sent on a thread of
 // its own: /fetch only starts the download and returns, but the request can

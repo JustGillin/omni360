@@ -82,6 +82,14 @@ GameEnqueueResult EnqueueGameInstall(const GameRequest &request, const char *aut
 // rather than starting over. Call it once, after StartGameInstaller.
 void RestoreGameInstalls(const char *authHeader);
 
+// Once the PC helper is running and paired, asks it for the games queued on
+// its "Download games on this PC" page and queues each one not already
+// installed, as a normal Store install. Polls on a thread of its own so a
+// game queued or finished on the PC while the console is on is picked up too.
+// authHeader is the archive.org Authorization value for jobs (may be empty:
+// the helper has its own keys and serves the file from the PC's cache).
+void StartPcQueueSync(const char *authHeader);
+
 // The active job first, then waiting ones in order, then finished, newest first.
 // A game job's snapshot has the zip's name as its title.
 int SnapshotGameJobs(QueueJobSnapshot *out, int maxJobs);

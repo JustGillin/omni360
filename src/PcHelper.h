@@ -110,6 +110,18 @@ bool PcHelperWouldRoute(const char *archiveUrl);
 // what it had. Returns at once.
 void PcHelperForget(const char *item, const char *file);
 
+// The games queued on the helper's local "Download games on this PC" page
+// that are already downloaded and ready for this paired console. Fetches
+// /pc/queue into json (NUL-terminated) and returns the HTTP status, or 0 when
+// no paired helper is running / the request failed.
+int PcHelperFetchQueue(char *json, unsigned int jsonSize);
+
+// A game that was installed on the console: tells the helper to remove it
+// from the PC page and delete the cached file, if it came from that queue.
+// Returns at once, on a thread of its own; does nothing when no helper is
+// paired and running.
+void PcHelperGameDone(const char *item, const char *file);
+
 // Asks the PC to fetch item/file into its cache now, ahead of the console
 // reaching it - a download queued behind another, or started later, so even
 // after the console is switched off the PC keeps going and the console reads

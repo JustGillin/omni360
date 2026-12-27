@@ -29,6 +29,15 @@
 //	POST /forget?item=I&file=F          drop the cached copy
 //	GET  /speed?bytes=N                 N bytes from memory, for the
 //	                                    console's speed test
+//	GET  /pc/queue                      JSON list of games queued on the PC
+//	                                    page that this console can install
+//	GET  /pc/done?item=I&file=F         the console installed one: remove it
+//	                                    from the page and drop its cached file
+//
+// Separately, a page on 127.0.0.1 (opened from the tray) lets the user queue
+// Store games while the console is off (issue #157). It downloads into the
+// same cache with archive.org keys saved on the PC; see pcfirst.go. When a
+// paired console starts, it asks /pc/queue and installs the games itself.
 package main
 
 import (
@@ -59,7 +68,9 @@ type app struct {
 	dataDir      string // pairing.json, settings.json, the log
 	downloadsDir string // the downloads themselves
 	logPath      string
-	pinned       bool // -cache was given: the tray can't change the folder
+	pinned       bool   // -cache was given: the tray can't change the folder
+	pcURL        string // local page for downloading games on the PC first
+	pc           *pcQueue
 }
 
 func main() {
@@ -115,12 +126,13 @@ func main() {
 
 	a.store = newStore(a.downloadsDir, *conns, *cacheGB<<30)
 	a.pair = loadPairing(*dataDir)
+	a.pc = newPcQueue(a.store, a.dataDir)
 
 	name, _ := os.Hostname()
 	go announce(name, a.pair.ID)
 
 	mux := http.NewServeMux()
-	registerHandlers(mux, a.store, a.pair)
+	registerHandlers(mux, a.store, a.pair, a.pc)
 	a.srv = &http.Server{
 		Handler:           logRequests(mux),
 		ReadHeaderTimeout: 30 * time.Second,
@@ -138,7 +150,30 @@ func main() {
 		}
 	}()
 	go a.updates.checkLoop(a)
+	startPcPage(a)
 	runTray(a)
+}
+
+// startPcPage serves the "Download games on this PC" page on loopback only,
+// and resumes anything queued there before this run.
+func startPcPage(a *app) {
+	q := a.pc
+	go q.run()
+
+	token := randomHex(16)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		log.Printf("download page couldn't start: %v", err)
+		return
+	}
+	a.pcURL = "http://" + ln.Addr().String() + "/?k=" + token
+	srv := &http.Server{Handler: newPcMux(q, token), ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
+			log.Printf("download page stopped: %v", err)
+		}
+	}()
+	log.Printf("download page ready on %s", ln.Addr().String())
 }
 
 // listen opens the HTTP port, waiting a little for it: after an update or a
