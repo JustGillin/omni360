@@ -23,8 +23,8 @@ struct FolderEntry
 };
 
 // The drives worth browsing that are there right now: the hard drive, each
-// USB port with a FAT32 drive in it, and a memory unit in either slot
-// (Mu0:, Mu1:). usbRead adds the exFAT and NTFS ones Omni360 reads itself
+// USB port with a FAT32 drive in it, a memory unit in either slot (Mu0:,
+// Mu1:) and the built-in flash memory (OnBoardMU:). usbRead adds the exFAT and NTFS ones Omni360 reads itself
 // (UsbVolumes.h), for picking a file to copy off: the console can't see them,
 // so they're nowhere to keep a library. all adds those, the Original Xbox
 // emulator's partition (HddX:) and the disc in the drive (Dvd:), which can be
@@ -34,7 +34,7 @@ int ListDrives(FolderEntry *out, int max, bool all = false, bool usbRead = false
 // Dvd: - the disc, which nothing can be written to.
 bool IsDiscPath(const char *path);
 
-// Mu0: or Mu1: - a memory unit in one of the console's two memory unit slots.
+// Mu0:, Mu1: or OnBoardMU: - a memory unit in a slot or built into the console.
 bool IsMemoryUnitPath(const char *path);
 
 // The disc, or a USB drive Omni360 reads itself (UsbVolumes.h): somewhere

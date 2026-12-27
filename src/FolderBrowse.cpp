@@ -13,9 +13,9 @@ DESCRIPTION : Lists drives and folders for browsing - see FolderBrowse.h.
 #include <string.h>
 
 // The ones main.cpp mounts at start (CheckGameMounted): the hard drive, the
-// three USB ports by Aurora's names, the two memory unit slots, and the disc
-// drive last.
-static const char *const kDrives[] = { "Hdd1:", "HddX:", "Usb0:", "Usb1:", "Usb2:", "Mu0:", "Mu1:", "Dvd:" };
+// three USB ports by Aurora's names, the two memory unit slots, the built-in
+// flash memory unit, and the disc drive last.
+static const char *const kDrives[] = { "Hdd1:", "HddX:", "Usb0:", "Usb1:", "Usb2:", "Mu0:", "Mu1:", "OnBoardMU:", "Dvd:" };
 
 // HddX: the Original Xbox emulator's partition (XboxCompat.h mounts it) -
 // worth reaching to swap emulator files, nowhere to keep a library.
@@ -31,7 +31,8 @@ bool IsDiscPath(const char *path)
 
 bool IsMemoryUnitPath(const char *path)
 {
-    return path != NULL && _strnicmp(path, "Mu", 2) == 0 && (path[2] == '0' || path[2] == '1') && path[3] == ':';
+    return path != NULL && (_stricmp(path, "OnBoardMU:") == 0 ||
+        (_strnicmp(path, "Mu", 2) == 0 && (path[2] == '0' || path[2] == '1') && path[3] == ':'));
 }
 
 bool IsReadOnlyPath(const char *path)

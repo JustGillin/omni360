@@ -37,6 +37,7 @@ struct FtpDrive
 };
 static const FtpDrive kFtpDrives[] = {
     { "Hdd1", "Hdd1:" }, { "HddX", "HddX:" }, { "Usb0", "Usb0:" }, { "Usb1", "Usb1:" }, { "Usb2", "Usb2:" }, { "Game", "game:" },
+    { "OnBoardMU", "OnBoardMU:" }, // built-in flash MU, linked when the board has one
     { "Dvd", "Dvd:" }, // the disc in the drive, while there is one - read-only, so writes fail as they should
 };
 #define FTP_DRIVE_COUNT ((int)(sizeof(kFtpDrives) / sizeof(kFtpDrives[0])))
