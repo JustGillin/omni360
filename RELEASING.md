@@ -124,6 +124,8 @@ sh tools/release_helpers.sh v0.2.4-beta
 
 This attaches the helper to the draft: `Omni360Helper.exe`, `Omni360Helper-linux` and `Omni360Helper-macos.zip`, a `.sig` beside each, and `Omni360Helper-version.txt`. Running helpers update themselves from the newest release. They read the version file, and they only install their platform's file if its signature checks out against the release key, the same key as the XEX's. So the script signs with your key and needs it here.
 
+First run `python tools/make_helper_catalog.py`. It writes `helper/catalog.json`, the Store's games that the helper's **Download games on this PC** page lists, from the same generated headers the console uses. Commit it if it changed: then the helper changed too, and needs the steps below.
+
 The helper changes far less often than the app. If nothing in `helper/` changed since the last published release, the script copies that release's helper files over and builds nothing. Otherwise:
 
 - **Bump `helperVersion` in `helper/version.go` first.** The script stops if it matches the last release's, because running helpers wouldn't see the update. Bump the two `1.x.0.0` versions in `helper/winres/winres.json` to match and remake the `.syso` (the command is in `tools/build_helper.sh`). The Mac app takes its version from `version.go` by itself.
