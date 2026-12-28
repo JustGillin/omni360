@@ -24,27 +24,18 @@ the QR code with your phone (or open the address on a PC) to get its zip,
 then submit it to the Theme Store from there. See
 [theme-store.md](theme-store.md) for how submissions are checked.
 
-## Per-profile appearance
+## Each profile's own look
 
-The dashboard's active Xbox profile now owns its saved look. Sign in,
-open Personalize > Theme and apply a theme (or customize with Edit Home).
-Sign out and choose another profile, and choose a different look. The
-dashboard restores each profile's saved appearance when that profile is
-active again, including after restarting Omni360.
+Each Xbox profile keeps its own look: the theme in use, its colours, Home's layout from **Edit Home**, the fonts, the sounds and Home's wallpaper. Pick a theme or change Home while you're signed in, and it's yours alone. When someone else signs in, through **Profile → Switch profile**, **Who's playing today?** or the Guide, Home changes to their look within a moment, with no restart. Signed back in, your own look returns, after a restart of Omni360 too.
 
-Omni360 uses the first signed-in controller slot, just as its Home profile
-card does. If nobody is signed in, the console-wide look is used. A newly
-seen profile starts with a copy of that existing look and wallpaper. Theme
-folders and their downloadable assets are still shared; the selected theme,
-colours, layout, fonts, sound styles and Home wallpaper are personalized.
-Game paths, Home's content selection, and other non-appearance settings
-remain console-wide.
+The look belongs to whoever is signed in on the first controller, the same profile Home's profile picture shows. With nobody signed in, Omni360 uses the console's own look, as it always has. A profile Omni360 hasn't seen before starts with a copy of that look and its wallpaper, so nothing changes until they change it.
 
-For FTP backups, keep `settings.txt` (which now contains
-`profile-look-<XUID>: ` snapshot lines) and `Wallpapers\Profiles\` alongside
-the existing Themes and Backgrounds folders. The legacy wallpaper files
-remain the signed-out default. An older Omni360 build ignores the new
-snapshot keys and uses the old console look.
+Shared by everyone:
+
+- The themes themselves. A theme one person installs is in everyone's list, but it's only in use for whoever picks it.
+- Your games folders, what Home's row shows, what **B** on Home does, and every other setting that isn't part of the look.
+
+Each profile's look is kept in `settings.txt` as `profile-look-<profile ID>:` lines, and its wallpaper in `Wallpapers\Profiles\<profile ID>\`. Keep both when you back up Omni360's folder. The files in `Wallpapers\` itself are the look's wallpaper with nobody signed in. Older versions of Omni360 ignore the profile lines and use the console's own look.
 
 ## The folder
 

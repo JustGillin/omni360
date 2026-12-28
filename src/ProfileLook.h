@@ -15,7 +15,9 @@ typedef bool (*LookKey)(const char *);
 // Home's content selection is not part of a theme.
 inline bool IsThemeLine(const char *line)
 {
-    if (strncmp(line, "home-view: ", 11) == 0)
+    // What Home's row shows, and what B does there, are yours, not the
+    // theme's or the profile's: "home-" is the look's prefix otherwise.
+    if (strncmp(line, "home-view: ", 11) == 0 || strncmp(line, "home-b-opens: ", 14) == 0)
         return false;
     static const char *const prefixes[] = {
         "theme: ", "accent: ", "carousel-", "home-", "colors", "tile-style: ",
