@@ -2290,6 +2290,7 @@ struct QueueRowView
     unsigned long titleId; // whose box art - found even for a game that isn't in the library
     QueueRowTone tone;
     bool viaPc;           // coming through the PC helper: the numbers are green, and say so
+    bool slim;            // not running: a slim row of name, percentage and status
 };
 
 // A game that finished installing, as a tile in the row across the top of
@@ -2325,6 +2326,7 @@ struct QueuePageView
     int recentFocus;
     int recentScroll;
     bool recentFocused;
+    bool recentHidden;    // set by RenderQueueFrame: the row gave way to the cards this frame
 
     // A line across the top of the page, when something is wrong that no
     // one download can explain - see GetServiceNotice. NULL or "" for none.

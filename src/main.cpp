@@ -20034,6 +20034,7 @@ struct QueueRecent
     int id;
     unsigned long titleId;
     unsigned long coverKey; // an indie game's own cover, by its name; 0 otherwise
+    unsigned long libKey;   // its game's title ID in the library: an indie game's IndieGameKey
     char name[128];
 };
 
@@ -20104,6 +20105,7 @@ struct Shell
     int queueRecentFocus;
     int queueRecentScroll;
     bool queueOnRecents; // the row has the focus, not the cards below it
+    bool queueRecentsHidden; // the row gave way to the cards last frame: no focus up there
 
     // Storage: which column (0 the actions, 1 the drives) and row, and where
     // B goes back to. sidebarOnStorage: the sidebar has focus on its storage
@@ -31948,6 +31950,9 @@ static void NoteQueueRecent(Shell &shell, const QueueJobSnapshot &job)
     r.id = job.id;
     r.titleId = job.titleId;
     r.coverKey = QueueJobCoverKey(job);
+    // Indie games all share one title ID; the library keys each by its name.
+    const XblaGame *arcade = job.kind == QUEUE_JOB_DLC_PACK ? ArcadeGameByRar(job.title) : NULL;
+    r.libKey = (arcade != NULL && ArcadeSetOf(arcade) == ARCADE_XBLIG) ? IndieGameKey(arcade->name) : job.titleId;
     // DLC and updates say so first, so a game's box art over one doesn't
     // read as the game itself having installed (and survives the tile
     // shortening the name).
@@ -32081,7 +32086,7 @@ static void SnapshotQueue(Shell &shell, const Library &lib)
         // No title ID (homebrew, ports) is no game's: 0 would find the first
         // library game without one.
         shell.queueRecentRows[i].libraryIndex =
-            shell.queueRecents[i].titleId != 0 ? LibraryIndexForTitle(lib, shell.queueRecents[i].titleId) : -1;
+            shell.queueRecents[i].libKey != 0 ? LibraryIndexForTitle(lib, shell.queueRecents[i].libKey) : -1;
     }
 
     // Focus can't stay where there's nothing: on an empty row it goes back
@@ -32115,6 +32120,7 @@ static void SnapshotQueue(Shell &shell, const Library &lib)
         // An arcade or indie game is a pack too - its RAR - but reads as the
         // game; a DLC pack's file name is tidied as Find more online does.
         static char tidy[MAX_QUEUE_ROWS][MAX_PATH];
+        row.slim = job.state != QUEUE_ACTIVE;
         row.coverKey = QueueJobCoverKey(job);
         if (job.kind == QUEUE_JOB_DLC_PACK && ArcadeGameByRar(job.title) != NULL)
         {
@@ -37839,6 +37845,7 @@ int main()
     shell.queueRecentFocus = 0;
     shell.queueRecentScroll = 0;
     shell.queueOnRecents = false;
+    shell.queueRecentsHidden = false;
     shell.homebrewScroll = 0.0f;
     shell.stale = true;
 
@@ -39510,7 +39517,7 @@ int main()
                 const int was = shell.queueSelected;
                 StepSelection(input.nav, shell.queueCount, shell.queueSelected);
                 if (input.nav == XINPUT_GAMEPAD_DPAD_UP && shell.queueSelected == was &&
-                    shell.queueRecentCount > 0)
+                    shell.queueRecentCount > 0 && !shell.queueRecentsHidden)
                     shell.queueOnRecents = true;
                 if (shell.queueCount > 0)
                     shell.queueSelectedId = shell.queueJobs[shell.queueSelected].id;
@@ -39541,6 +39548,18 @@ int main()
             else if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && !shell.queueOnRecents)
             {
                 FocusSidebar(shell);
+            }
+            else if ((pressed & XINPUT_GAMEPAD_A) && shell.queueOnRecents && shell.queueRecentCount > 0)
+            {
+                // What just installed, started from here as from Home's
+                // recents. DLC and updates start their game; homebrew, with
+                // no library entry, has no A.
+                const int game = shell.queueRecentRows[shell.queueRecentFocus].libraryIndex;
+                if (game >= 0 && game < lib.count)
+                {
+                    PlayLibraryGame(lib.games[game]);
+                    acted = true; // it said why if it's still here
+                }
             }
             else if ((pressed & XINPUT_GAMEPAD_X) && shell.queueOnRecents && shell.queueRecentCount > 0)
             {
@@ -40392,6 +40411,9 @@ int main()
                 {
                     if (shell.queueOnRecents)
                     {
+                        const int game = shell.queueRecentRows[shell.queueRecentFocus].libraryIndex;
+                        if (game >= 0 && game < lib.count)
+                            hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_PLAY), NULL);
                         hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_CLEAR_FROM_LIST), TrW(STR_CLEAR));
                     }
                     else
@@ -40431,6 +40453,7 @@ int main()
                 view.recentFocus = shell.queueRecentFocus;
                 view.recentScroll = shell.queueRecentScroll;
                 view.recentFocused = shell.queueOnRecents && !shell.sidebarFocused;
+                view.recentHidden = false;
 
                 char notice[NOTICE_MAX];
                 GetServiceNotice(notice, sizeof(notice));
@@ -40460,6 +40483,11 @@ int main()
                 shell.queueScroll = view.scroll;
                 shell.queueRecentFocus = view.recentFocus;
                 shell.queueRecentScroll = view.recentScroll;
+                // Hidden under the focus (a card came in): the focus goes
+                // down to the cards, which are what's showing.
+                shell.queueRecentsHidden = view.recentHidden;
+                if (view.recentHidden && shell.queueOnRecents && shell.queueCount > 0)
+                    shell.queueOnRecents = false;
             }
             break;
 

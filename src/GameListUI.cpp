@@ -25269,12 +25269,25 @@ static float QueueRowGap()
 
 static float QueueRecentTile()
 {
-    return S(92.0f);
+    return S(68.0f);
 }
 
 static float QueueRecentGap()
 {
-    return S(14.0f);
+    return S(12.0f);
+}
+
+// A job that isn't running - waiting, paused or over - is a slim row: its
+// name and percentage, and its status under them, so a long queue shows most
+// of itself. Only a running job has the full card, with its numbers and bar.
+static float QueueSlimRowHeight()
+{
+    return RS(68.0f);
+}
+
+static float QueueRowSpan(const QueueRowView &q)
+{
+    return q.slim ? QueueSlimRowHeight() : QueueRowHeight();
 }
 
 // The label, the tiles, their names and the air under them. Taken off the
@@ -25283,7 +25296,7 @@ static float QueueRecentGap()
 // in the height a single card wanted.
 static float QueueRecentBandH()
 {
-    return S(34.0f) + QueueRecentTile() + S(8.0f) + LineHeight(0.72f) * 1.2f + S(20.0f);
+    return S(30.0f) + QueueRecentTile() + S(6.0f) + LineHeight(0.72f) * 1.2f + S(14.0f);
 }
 
 static D3DCOLOR QueueStatusColor(QueueRowTone tone)
@@ -25329,24 +25342,70 @@ void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount)
     const float noticeH = (notice != NULL) ? (LineHeight(0.8f) * 1.2f + S(22.0f)) : 0.0f;
     const float noticeGap = (notice != NULL) ? S(16.0f) : 0.0f;
 
-    const float bandH = (recentCount > 0) ? QueueRecentBandH() : 0.0f;
-    const float listTop = g_M.listY + noticeH + noticeGap + bandH;
     const float listBottom = PageBottom();
+    const float gapH = QueueRowGap();
 
-    int visibleRows = (int)((listBottom - listTop + QueueRowGap()) / rowH);
-    if (visibleRows < 1) visibleRows = 1;
+    // The row of installs gives way while the cards need all the room: what
+    // is still going matters more than what's done. main.cpp keeps the focus
+    // off it while it's hidden (recentHidden).
+    float cardsH = -gapH;
+    for (int i = 0; i < count; ++i)
+        cardsH += QueueRowSpan(view.rows[i]);
+    const float bandFull = (recentCount > 0) ? QueueRecentBandH() : 0.0f;
+    const bool bandShown =
+        recentCount > 0 && (count == 0 || g_M.listY + noticeH + noticeGap + bandFull + cardsH <= listBottom);
+    view.recentHidden = recentCount > 0 && !bandShown;
+    const float bandH = bandShown ? bandFull : 0.0f;
+    const float listTop = g_M.listY + noticeH + noticeGap + bandH;
+    const float listRoom = listBottom - listTop;
 
-    KeepSelectionVisible(count, visibleRows, view.selected, view.scroll);
+    // Rows of two heights: the selected one kept on screen, and no space left
+    // under the last while there are rows above to fill it.
+    if (view.selected > count - 1) view.selected = count - 1;
+    if (view.selected < 0) view.selected = 0;
+    if (view.scroll > view.selected) view.scroll = view.selected;
+    if (view.scroll < 0) view.scroll = 0;
+    for (;;)
+    {
+        float h = -gapH;
+        for (int i = view.scroll; i <= view.selected && i < count; ++i)
+            h += QueueRowSpan(view.rows[i]);
+        if (h <= listRoom || view.scroll >= view.selected)
+            break;
+        view.scroll++;
+    }
+    while (view.scroll > 0)
+    {
+        float h = -gapH;
+        for (int i = view.scroll - 1; i < count; ++i)
+            h += QueueRowSpan(view.rows[i]);
+        if (h > listRoom)
+            break;
+        view.scroll--;
+    }
     const int selected = view.selected;
     const int scrollOffset = view.scroll;
+
+    // Where each row on screen starts, and how many there are.
+    static float rowTop[64];
+    int visibleRows = 0;
+    float visibleH = -gapH;
+    for (int i = scrollOffset; i < count && visibleRows < 64; ++i)
+    {
+        const float span = QueueRowSpan(view.rows[i]);
+        if (visibleRows > 0 && visibleH + span > listRoom)
+            break;
+        rowTop[visibleRows++] = listTop + visibleH + gapH;
+        visibleH += span;
+    }
 
     // The row across the top: the focused tile kept on screen, a tile at a
     // time, as the Home page's recents are.
     const float recTile = QueueRecentTile();
     const float recGap = QueueRecentGap();
     const float bandTop = g_M.listY + noticeH + noticeGap;
-    const float recentY = bandTop + S(34.0f);
-    const float recentNameY = recentY + recTile + S(8.0f);
+    const float recentY = bandTop + S(30.0f);
+    const float recentNameY = recentY + recTile + S(6.0f);
 
     int recentAcross = (int)((g_M.contentW + recGap) / (recTile + recGap));
     if (recentAcross < 1) recentAcross = 1;
@@ -25417,12 +25476,13 @@ void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount)
             break;
 
         const QueueRowView &q = view.rows[index];
-        const float y = listTop + row * rowH;
+        const float y = rowTop[row];
         const bool isSelected = (index == selected);
+        const float thisPlateH = QueueRowSpan(q) - gapH;
 
-        FillRound(g_M.contentX, y, plateW, plateH, g_M.radius, isSelected ? COL_SURFACE_HI : COL_SURFACE);
+        FillRound(g_M.contentX, y, plateW, thisPlateH, g_M.radius, isSelected ? COL_SURFACE_HI : COL_SURFACE);
         if (isSelected && view.focused && !view.recentFocused)
-            FocusRing(g_M.contentX, y, plateW, plateH, g_M.radius);
+            FocusRing(g_M.contentX, y, plateW, thisPlateH, g_M.radius);
 
         const bool inLibrary = (q.libraryIndex >= 0 && q.libraryIndex < gameCount);
         const Icon *icon = (icons != NULL && inLibrary) ? &icons[q.libraryIndex] : NULL;
@@ -25431,9 +25491,13 @@ void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount)
         D3DTexture *boxArt = q.coverKey != 0 ? StoreCoverFor(q.coverKey) : NULL;
         if (boxArt == NULL)
             boxArt = (q.titleId == INDIE_TITLE_ID) ? IndieTile() : StoreCoverFor(q.titleId);
-        DrawCoverFlushLeft(boxArt, icon, coverX, y, coverSize, g_M.radius);
+        DrawCoverFlushLeft(boxArt, icon, coverX, y, q.slim ? thisPlateH : coverSize, g_M.radius);
 
-        if (q.showBar && q.stepCount > 1)
+        if (q.slim)
+        {
+            // No bar: the percentage beside the name says it.
+        }
+        else if (q.showBar && q.stepCount > 1)
         {
             // A segment a step, as the console's own update shows its
             // download, install and restart - each as wide as its share.
@@ -25471,7 +25535,7 @@ void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount)
     }
 
     if (showScroll)
-        DrawScrollbar(listTop, visibleRows * rowH - QueueRowGap(), count, visibleRows, scrollOffset);
+        DrawScrollbar(listTop, visibleH, count, visibleRows, scrollOffset);
 
     for (int i = 0; i < recentAcross; ++i)
     {
@@ -25553,7 +25617,41 @@ void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount)
             break;
 
         const QueueRowView &q = view.rows[index];
-        const float y = listTop + row * rowH;
+        const float y = rowTop[row];
+
+        if (q.slim)
+        {
+            // The name, its percentage, and under them the status - after
+            // the game's name, for DLC and updates, whose title is a file.
+            const float slimText = coverX + (QueueRowSpan(q) - gapH) + S(16.0f);
+            const float nameY = y + S(7.0f);
+            const float statusY = nameY + LineHeight(0.85f) * 1.2f;
+            float nameRight = textRight;
+            if (q.fraction >= 0.0f && q.showBar)
+            {
+                const float fraction = (q.fraction > 1.0f) ? 1.0f : q.fraction;
+                char pct[16];
+                _snprintf(pct, sizeof(pct), "%d%%", (int)(fraction * 100.0f));
+                pct[sizeof(pct) - 1] = '\0';
+                Text(textRight, nameY, 0.85f, COL_TEXT2, pct, ATGFONT_RIGHT, 0.0f, true);
+                nameRight -= TextWidth(pct, 0.85f, true) + S(16.0f);
+            }
+            TextFit(slimText, nameY, 0.85f, COL_TEXT, q.title, nameRight - slimText, true);
+            float statusX = slimText;
+            if (q.gameName != NULL && q.gameName[0] != '\0')
+            {
+                char lead[160];
+                _snprintf(lead, sizeof(lead), "%s" MIDDOT, q.gameName);
+                lead[sizeof(lead) - 1] = '\0';
+                TextFit(statusX, statusY, 0.72f, COL_TEXT2, lead, (textRight - slimText) * 0.5f);
+                statusX += TextWidth(lead, 0.72f) + S(6.0f); // the dot's trailing space isn't measured
+                if (statusX > slimText + (textRight - slimText) * 0.5f + S(6.0f))
+                    statusX = slimText + (textRight - slimText) * 0.5f + S(6.0f);
+            }
+            TextFit(statusX, statusY, 0.72f, QueueStatusColor(q.tone), q.status, textRight - statusX, true);
+            continue;
+        }
+
         const float titleY = y + S(16.0f);
         const float lineY = titleY + LineHeight(0.95f) * 1.2f + S(4.0f);
 
