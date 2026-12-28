@@ -24,6 +24,28 @@ the QR code with your phone (or open the address on a PC) to get its zip,
 then submit it to the Theme Store from there. See
 [theme-store.md](theme-store.md) for how submissions are checked.
 
+## Per-profile appearance
+
+The dashboard's active Xbox profile now owns its saved look. Sign in,
+open Personalize > Theme and apply a theme (or customize with Edit Home).
+Sign out and choose another profile, and choose a different look. The
+dashboard restores each profile's saved appearance when that profile is
+active again, including after restarting Omni360.
+
+Omni360 uses the first signed-in controller slot, just as its Home profile
+card does. If nobody is signed in, the console-wide look is used. A newly
+seen profile starts with a copy of that existing look and wallpaper. Theme
+folders and their downloadable assets are still shared; the selected theme,
+colours, layout, fonts, sound styles and Home wallpaper are personalized.
+Game paths, Home's content selection, and other non-appearance settings
+remain console-wide.
+
+For FTP backups, keep `settings.txt` (which now contains
+`profile-look-<XUID>: ` snapshot lines) and `Wallpapers\Profiles\` alongside
+the existing Themes and Backgrounds folders. The legacy wallpaper files
+remain the signed-out default. An older Omni360 build ignores the new
+snapshot keys and uses the old console look.
+
 ## The folder
 
 ```

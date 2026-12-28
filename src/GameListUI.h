@@ -190,6 +190,7 @@ void UiSetCustomColors(const UiCustomColors &colors);
 
 // The wallpaper picker's previews from index on, let go: the list changed.
 void UiForgetWallpaperPreviews(int from);
+void UiForgetHomeWallpaper();
 // The same, without resolving the theme again - for working out swatches.
 void UiSetCustomColorsQuiet(const UiCustomColors &colors);
 void UiGetCustomColors(UiCustomColors *colors);
