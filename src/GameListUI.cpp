@@ -13742,7 +13742,7 @@ void RenderWhosPlayingFrame(const WhosPlayingView &view, const UiHint *hints, in
         return;
     DarkThemeScope darkScope; // over the wallpaper: white text on any theme
 
-    const int items = view.count + 2;
+    const int items = view.count + (view.switching ? 1 : 2);
     static float grow[WHO_PICTURES_MAX + 2];
     static float rowX = -1.0f;
     static bool started = false;
@@ -13804,7 +13804,8 @@ void RenderWhosPlayingFrame(const WhosPlayingView &view, const UiHint *hints, in
 
     g_UiFont.Begin();
 
-    TextMid(g_M.screenW * 0.5f, g_M.screenH * 0.2f, 2.0f, 0xFFFFFFFF, Tr(STR_WHOS_PLAYING), ATGFONT_CENTER_X);
+    TextMid(g_M.screenW * 0.5f, g_M.screenH * 0.2f, 2.0f, 0xFFFFFFFF,
+            view.title != NULL ? view.title : Tr(STR_WHOS_PLAYING), ATGFONT_CENTER_X);
     for (int i = 0; i < items && i < WHO_PICTURES_MAX + 2; ++i)
     {
         if (cx[i] + d[i] < 0.0f || cx[i] - d[i] > g_M.screenW)
