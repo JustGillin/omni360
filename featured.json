@@ -601,6 +601,24 @@
         "size": 4149182464,
         "zip_size": 4149182464
       }
+    },
+    {
+      "name": "Super Smash Bros. Melee",
+      "author": "codepdbh",
+      "repo": "codepdbh/melee360",
+      "asset": "-xbox360.zip",
+      "unpack": "MELEE360",
+      "folder": "Super Smash Bros. Melee",
+      "description": "Super Smash Bros. Melee, the 2001 GameCube game, from its rebuilt source, running natively on the Xbox 360 at 1280x720, with its own menus, music and up to four players. An early alpha: VS works, while Classic and Adventure are still being finished.",
+      "game": {
+        "name": "Super Smash Bros. Melee (USA) (v1.02) (GALE01)",
+        "url": "https://archive.org/download/gale-01/GALE01.iso",
+        "take": ".iso",
+        "save_as": "melee.iso",
+        "size": 1459978240,
+        "crc": "5365C84B",
+        "zip_size": 1459978240
+      }
     }
   ]
 }

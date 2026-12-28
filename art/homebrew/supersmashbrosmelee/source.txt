@@ -1,0 +1,4 @@
+LaunchBox Games Database, Super Smash Bros. Melee (Nintendo GameCube):
+cover (Box - Front, North America): https://images.launchbox-app.com/r2_4290f0f3-0cb6-4139-8bc5-567d1db131b6.png
+wallpaper (Fanart - Background): https://images.launchbox-app.com/ed7046b8-abda-45ce-a358-65f7230d09f4.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>
