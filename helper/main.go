@@ -295,7 +295,11 @@ func subnetBroadcasts() []broadcastTarget {
 
 func logRequests(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		log.Printf("%s %s %s %s", r.RemoteAddr, r.Method, r.URL.Path, r.Header.Get("Range"))
+		// The console's status comes every 3 seconds: about 2 MB a day of
+		// lines saying nothing, in a log only cleared when the helper starts.
+		if r.URL.Path != "/pc/console/status" {
+			log.Printf("%s %s %s %s", r.RemoteAddr, r.Method, r.URL.Path, r.Header.Get("Range"))
+		}
 		h.ServeHTTP(w, r)
 	})
 }
