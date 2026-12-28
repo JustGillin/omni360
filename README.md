@@ -68,7 +68,7 @@ Omni360 is a dashboard, a store and a library in one app on the console. Launch 
 - **Achievements** on every game's page: what you've unlocked and your gamerscore for it, and a look at a game's achievements before you've played it.
 - **Time played** in each game, on its page and in Home's Game name widget, counted in the background while you play. It needs DashLaunch; turn it off in **Settings → General → Xbox Guide → Count time played**.
 - **Who's playing today?** at start, if you want it: your profiles in a row with their gamer pictures, as an Xbox Series asks, or one profile signed in automatically. **Settings → General → Sign in at start**. **Y** on a profile gives it a picture of its own, one of Omni360's or your own JPG or PNG, shown there and on Home. Thanks aRczi137!
-- **In the Xbox Guide**: Omni360 Home in place of Xbox Home, and the console's temperatures, the running game's Title ID and its title update version on its Home tab. Both need DashLaunch, and are in **Settings → General → Xbox Guide**.
+- **In the Xbox Guide**: Omni360 Home in place of Xbox Home, and the console's temperatures, the running game's Title ID and its title update number on its Home tab. Both need DashLaunch, and are in **Settings → General → Xbox Guide**.
 - **Your whole library in one place**, read straight off the hard drive and sorted into Games, Apps, Homebrew, Emulators and Ports - point it at as many folders as you like. Hide the games you don't want to see with **Y → Hide**: they stay installed, under **Hidden** in Games. Apps and ports can be hidden from Home, made favourites and put in collections too. **Y → Move to default** moves a game into its folder from **Where new things go**, from any drive. Sort Games by name, last played, date added, release date or size with **View → Sort**; pick the same sort again to reverse it.
 - **Bring your Aurora library over**: its covers, wallpapers, favourites, recent games, folders and the title updates turned on in it, from first setup's Import step or later with **Settings → Library → Aurora library → Import**. Aurora itself isn't changed.
 - **Homebrew in the Store**: the ConsoleMods repo's apps, games and emulators, and featured apps from their creators - [XenonNow](https://github.com/PrincessGhostface/XenonNow) for GeForce NOW and [Tube360](https://github.com/revive360/tube360) for YouTube - always at their latest version. If you like them, give them a star on GitHub.
@@ -87,7 +87,7 @@ Omni360 is a dashboard, a store and a library in one app on the console. Launch 
 ### Xbox 360
 
 - **About 1,500 disc games** from Internet Archive, installed as Games on Demand.
-- **DLC and title updates** for any of them - or **X** on **Install** for the game with its newest title update and its DLC in one go.
+- **DLC and title updates** for any of them - or **X** on **Install** for the game with its newest title update and its DLC in one go. Installed title updates are listed by their update number (such as Title Update 27), even where the header's version field is a different number.
 - **About 700 Xbox Live Arcade and 3,400 indie games**, compilations included.
 - **Play games right from the disc**, or copy one to the hard drive - the tray ejects when it's done.
 - **Reads and launches** Games on Demand installs and plain `default.xex` folders alike, and ports whose one `.xex` has its own name. For a folder game with more than one executable, **Y → Start from file** picks which one its cover starts, such as Watch_Dogs's `game.xex`.

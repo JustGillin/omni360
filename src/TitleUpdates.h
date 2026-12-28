@@ -19,11 +19,14 @@
 // it's under says where it goes back to.
 //
 // The header (StfsParser.h) gives each one's name - "Halo 3 ... Title
-// Update #3" - and at 0x358 its version, which always says which is newer
-// but isn't the update's number (Halo 3's #3 is version 42, Crysis 3's #1
-// is 2; checked on hardware 2026-11-19). The number comes from XboxUnity,
-// whose "hash" is the header's content ID at 0x32C: remembered for the
-// ones installed whenever their list is fetched.
+// Update #3", "GTA V Title Update 27" - and at 0x358 its header version,
+// which isn't the update's number and doesn't always say which is newer
+// (Halo 3's #3 is version 42, Crysis 3's #1 is 2, checked on hardware
+// 2026-11-19; GTA V's TUs 2-27 for Media ID 0C48794E all carry version 9,
+// checked against XboxUnity on 2026-12-28). The number comes from XboxUnity,
+// whose "hash" is the header's content ID at 0x32C and is remembered for the
+// ones installed whenever their list is fetched, or from "Title Update ..."
+// in the header's display name when XboxUnity's number isn't remembered.
 
 #define MAX_TITLE_UPDATES 16
 
@@ -31,9 +34,9 @@ struct InstalledTitleUpdate
 {
     char path[260];
     char name[128];         // the header's display name
-    unsigned long version;  // the header's version at 0x358
+    unsigned long version;  // the header's version at 0x358 (not the update number)
     char contentId[41];     // the header's content ID at 0x32C, in hex
-    unsigned long number;   // "Title Update 3"'s 3, if remembered; 0 if not
+    unsigned long number;   // "Title Update 3"'s 3: XboxUnity's, else from the name; 0 if unknown
     unsigned long long size;
     bool on;                // where the console looks, rather than set aside
     char drive[8];          // "Hdd1"

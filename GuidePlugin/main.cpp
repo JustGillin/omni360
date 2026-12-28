@@ -944,15 +944,88 @@ static HRESULT AddTempCell(PVOID scene, LPCWSTR id, const WCHAR *text, float x, 
     return addHr;
 }
 
-// The title update a running game will have applied: its header's version at
-// 0x358 (TitleUpdates.cpp reads the same field), from a file where the console
-// looks rather than one Omni360 has set aside. Zero if none.
+// The title update a running game will have applied: its update number from
+// numbers.txt (written by TitleUpdates.cpp) or its display name, falling back
+// to the header's version at 0x358 when no number is known. From a file where
+// the console looks rather than one Omni360 has set aside. Zero if none.
 static DWORD ReadBigEndian32(const unsigned char *p)
 {
     return ((DWORD)p[0] << 24) | ((DWORD)p[1] << 16) | ((DWORD)p[2] << 8) | (DWORD)p[3];
 }
 
-static bool ReadUpdateVersion(const char *path, DWORD titleId, DWORD *outVersion)
+// The same reading as TitleUpdates.cpp's NumberFromName. Keep them in step.
+static DWORD NumberFromName(const char *name)
+{
+    for (const char *p = name; *p != '\0'; ++p)
+    {
+        if (_strnicmp(p, "Title Update", 12) != 0)
+            continue;
+        const char *q = p + 12;
+        while (*q == ' ')
+            ++q;
+        if (*q == '#')
+        {
+            ++q;
+            while (*q == ' ')
+                ++q;
+        }
+        if (*q < '0' || *q > '9')
+            continue;
+        DWORD n = 0;
+        while (*q >= '0' && *q <= '9')
+        {
+            n = n * 10 + (DWORD)(*q - '0');
+            ++q;
+            if (n > 100000UL)
+                return 0; // runaway digits, not an update number
+        }
+        if (n > 0)
+            return n;
+    }
+    return 0;
+}
+
+// numbers.txt ("<content ID> <number>" a line), read once per scan rather
+// than per file, through kUpdateDrives[0]'s link to Hdd1.
+#define GUIDE_TU_NUMBERS_FILE "Omni360Hdd1:\\Omni360\\Title updates\\numbers.txt"
+static char g_numbers[16384];
+
+static void LoadNumbers()
+{
+    g_numbers[0] = '\0';
+    HANDLE h = CreateFileA(GUIDE_TU_NUMBERS_FILE, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE)
+        return;
+    DWORD got = 0;
+    if (!ReadFile(h, g_numbers, sizeof(g_numbers) - 1, &got, NULL))
+        got = 0;
+    g_numbers[got] = '\0';
+    CloseHandle(h);
+}
+
+static DWORD RememberedNumber(const char *contentId)
+{
+    for (const char *line = g_numbers; *line != '\0';)
+    {
+        if (_strnicmp(line, contentId, 40) == 0 && line[40] == ' ')
+            return (DWORD)strtoul(line + 41, NULL, 10);
+        const char *next = strchr(line, '\n');
+        if (next == NULL)
+            break;
+        line = next + 1;
+    }
+    return 0;
+}
+
+struct FoundUpdate
+{
+    DWORD number;   // update number from numbers.txt or the name; 0 if unknown
+    DWORD version;  // the header's version at 0x358
+    bool found;
+};
+
+static bool ReadUpdateInfo(const char *path, DWORD titleId, FoundUpdate *out)
 {
     HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
                               OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -968,11 +1041,48 @@ static bool ReadUpdateVersion(const char *path, DWORD titleId, DWORD *outVersion
         return false;
     if (ReadBigEndian32(header + 0x344) != 0x000B0000 || ReadBigEndian32(header + 0x360) != titleId)
         return false;
-    *outVersion = ReadBigEndian32(header + 0x358);
+
+    out->version = ReadBigEndian32(header + 0x358);
+    char contentId[41];
+    for (int i = 0; i < 20; ++i)
+        _snprintf(contentId + i * 2, 3, "%02X", header[0x32C + i]);
+    contentId[40] = '\0';
+    out->number = RememberedNumber(contentId);
+    if (out->number == 0)
+    {
+        // ASCII of the UTF-16BE display name at 0x411 for NumberFromName.
+        char name[64];
+        size_t n = 0;
+        while (n < sizeof(name) - 1 && 0x411 + n * 2 + 1 < got)
+        {
+            const unsigned int c = (header[0x411 + n * 2] << 8) | header[0x411 + n * 2 + 1];
+            if (c == 0)
+                break;
+            name[n++] = (c > 0 && c < 0x80) ? (char)c : ' ';
+        }
+        name[n] = '\0';
+        out->number = NumberFromName(name);
+    }
+    out->found = true;
     return true;
 }
 
-static void ScanUpdateFolder(const char *folder, const char *pattern, DWORD titleId, DWORD *bestVersion)
+// Which of two candidates is newer, on CompareUpdates' rule (header versions
+// can tie across updates: GTA V's TUs 2-27 all say 9).
+static bool UpdateNewer(const FoundUpdate &x, const FoundUpdate &y)
+{
+    if (!x.found)
+        return false;
+    if (!y.found)
+        return true;
+    if (x.number != 0 && y.number != 0 && x.number != y.number)
+        return x.number > y.number;
+    if (x.version != y.version)
+        return x.version > y.version;
+    return x.number > y.number;
+}
+
+static void ScanUpdateFolder(const char *folder, const char *pattern, DWORD titleId, FoundUpdate *best)
 {
     char search[300];
     _snprintf(search, sizeof(search) - 1, "%s\\%s", folder, pattern);
@@ -988,11 +1098,12 @@ static void ScanUpdateFolder(const char *folder, const char *pattern, DWORD titl
         char path[320];
         _snprintf(path, sizeof(path) - 1, "%s\\%s", folder, found.cFileName);
         path[sizeof(path) - 1] = '\0';
-        DWORD version = 0;
-        if (!ReadUpdateVersion(path, titleId, &version))
+        FoundUpdate u;
+        memset(&u, 0, sizeof(u));
+        if (!ReadUpdateInfo(path, titleId, &u))
             continue;
-        if (version > *bestVersion)
-            *bestVersion = version;
+        if (UpdateNewer(u, *best))
+            *best = u;
     } while (FindNextFileA(h, &found));
     FindClose(h);
 }
@@ -1012,14 +1123,16 @@ static void LinkUpdateDrives()
         LinkDrive(kUpdateDrives[d][0], kUpdateDrives[d][1]);
 }
 
-// Opens every update in the drives' Cache folders: about 0.4 s with 23 of
-// them (December 2026), so the worker does it once as a game starts
+// Opens every update in the drives' Content and Cache folders: about 0.4 s
+// with 23 of them (December 2026), so the worker does it once as a game starts
 // (TitleUpdateTick) rather than the Guide each time it opens.
 static DWORD ActiveTitleUpdateVersion(DWORD titleId)
 {
     if (titleId == 0)
         return 0;
-    DWORD best = 0;
+    LoadNumbers();
+    FoundUpdate best;
+    memset(&best, 0, sizeof(best));
     for (int d = 0; d < (int)(sizeof(kUpdateDrives) / sizeof(kUpdateDrives[0])); ++d)
     {
         char content[300];
@@ -1032,14 +1145,14 @@ static DWORD ActiveTitleUpdateVersion(DWORD titleId)
         cache[sizeof(cache) - 1] = '\0';
         ScanUpdateFolder(cache, "TU_*", titleId, &best);
     }
-    return best;
+    return best.number != 0 ? best.number : best.version;
 }
 
 static DWORD PlayingTitle(void);
 
-// The running game's title ID in the high half, its update version in the low,
-// written by the worker in one 64-bit store so the Guide never reads one
-// game's ID with another's version.
+// The running game's title ID in the high half, its update number (or header
+// version when the number isn't known) in the low, written by the worker in
+// one 64-bit store so the Guide never reads one game's ID with another's TU.
 static volatile unsigned __int64 g_titleUpdate = 0;
 
 static void TitleUpdateTick()
@@ -1053,8 +1166,8 @@ static void TitleUpdateTick()
     g_titleUpdate = ((unsigned __int64)title << 32) | version;
 }
 
-// The version found for titleId - looked for now if the worker hasn't yet,
-// in the half second after a game starts.
+// The update number found for titleId - looked for now if the worker hasn't
+// yet, in the half second after a game starts.
 static DWORD TitleUpdateFor(DWORD titleId)
 {
     const unsigned __int64 known = g_titleUpdate;
@@ -1077,7 +1190,7 @@ static void AddHomeTemperatures(PVOID scene, const char *sceneName)
     int temps[4];
     ReadGuideTemps(temps);
     const DWORD titleId = PlayingTitle();
-    const DWORD tuVersion = TitleUpdateFor(titleId);
+    const DWORD tuNumber = TitleUpdateFor(titleId);
 
     float rootWidth = 323.0f, rootHeight = 200.0f;
     GetFloatProp(scene, L"Width", &rootWidth);
@@ -1115,7 +1228,7 @@ static void AddHomeTemperatures(PVOID scene, const char *sceneName)
         _snwprintf(titleText, 15, L"-");
     titleText[15] = '\0';
     if (titleId != 0)
-        _snwprintf(tuText, 15, L"%lu", (unsigned long)tuVersion);
+        _snwprintf(tuText, 15, L"%lu", (unsigned long)tuNumber);
     else
         _snwprintf(tuText, 15, L"-");
     tuText[15] = '\0';
