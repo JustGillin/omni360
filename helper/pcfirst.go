@@ -607,7 +607,7 @@ var (
 // URL the tray opens carries it, and every API call needs it. Binding to
 // 127.0.0.1 keeps the page off the LAN; the token keeps a random website open
 // in the same browser from driving the API.
-func newPcMux(q *pcQueue, token string) *http.ServeMux {
+func newPcMux(q *pcQueue, local *localQueue, token string) *http.ServeMux {
 	mux := http.NewServeMux()
 	allowed := func(w http.ResponseWriter, r *http.Request) bool {
 		got := r.URL.Query().Get("k")
@@ -757,6 +757,147 @@ func newPcMux(q *pcQueue, token string) *http.ServeMux {
 			return
 		}
 		writeJSON(w, http.StatusOK, liveStatus.snapshot(pagePairing, pageStore))
+	})
+	mux.HandleFunc("/api/local/state", func(w http.ResponseWriter, r *http.Request) {
+		if !allowed(w, r) {
+			return
+		}
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		jobs := []localJob{}
+		if local != nil {
+			jobs = local.snapshot()
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"jobs": jobs})
+	})
+	mux.HandleFunc("/api/local/path", func(w http.ResponseWriter, r *http.Request) {
+		if !allowed(w, r) {
+			return
+		}
+		if local == nil {
+			writeAPIError(w, http.StatusServiceUnavailable, errors.New("Local games aren't available."))
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var in struct {
+			Path string `json:"path"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&in); err != nil {
+			writeAPIError(w, http.StatusBadRequest, errors.New("Couldn't read that path."))
+			return
+		}
+		job, err := local.enqueuePath(in.Path)
+		if err != nil {
+			writeAPIError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": job.ID, "name": job.Name, "message": "Queued " + job.Name + "."})
+	})
+	mux.HandleFunc("/api/local/file", func(w http.ResponseWriter, r *http.Request) {
+		if !allowed(w, r) {
+			return
+		}
+		if local == nil {
+			writeAPIError(w, http.StatusServiceUnavailable, errors.New("Local games aren't available."))
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		name := r.URL.Query().Get("name")
+		job, err := local.enqueueUpload(name, r.Body)
+		if err != nil {
+			writeAPIError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": job.ID, "name": job.Name, "message": "Queued " + job.Name + "."})
+	})
+	mux.HandleFunc("/api/local/folder/begin", func(w http.ResponseWriter, r *http.Request) {
+		if !allowed(w, r) {
+			return
+		}
+		if local == nil {
+			writeAPIError(w, http.StatusServiceUnavailable, errors.New("Local games aren't available."))
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		id, err := local.beginFolderUpload()
+		if err != nil {
+			writeAPIError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+	})
+	mux.HandleFunc("/api/local/folder/file", func(w http.ResponseWriter, r *http.Request) {
+		if !allowed(w, r) {
+			return
+		}
+		if local == nil {
+			writeAPIError(w, http.StatusServiceUnavailable, errors.New("Local games aren't available."))
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if err := local.addFolderFile(r.URL.Query().Get("id"), r.URL.Query().Get("rel"), r.Body); err != nil {
+			writeAPIError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	})
+	mux.HandleFunc("/api/local/folder/commit", func(w http.ResponseWriter, r *http.Request) {
+		if !allowed(w, r) {
+			return
+		}
+		if local == nil {
+			writeAPIError(w, http.StatusServiceUnavailable, errors.New("Local games aren't available."))
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		job, err := local.commitFolderUpload(r.URL.Query().Get("id"))
+		if err != nil {
+			writeAPIError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": job.ID, "name": job.Name, "message": "Queued " + job.Name + "."})
+	})
+	mux.HandleFunc("/api/local/remove", func(w http.ResponseWriter, r *http.Request) {
+		if !allowed(w, r) {
+			return
+		}
+		if local == nil {
+			writeAPIError(w, http.StatusServiceUnavailable, errors.New("Local games aren't available."))
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var in struct {
+			ID string `json:"id"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&in); err != nil || in.ID == "" {
+			writeAPIError(w, http.StatusBadRequest, errors.New("Couldn't read that game."))
+			return
+		}
+		if err := local.removeJob(in.ID); err != nil {
+			writeAPIError(w, http.StatusConflict, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
 	return mux
 }

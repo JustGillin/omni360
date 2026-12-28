@@ -57,6 +57,7 @@ end-to-end on real hardware against a real 27-game library.
 #include "DiscWorker.h"
 #include "PcHelper.h"
 #include "ConsoleStatus.h"
+#include "LocalTransfer.h"
 #include "Wallpapers.h"
 #include "GameInstaller.h"
 #include "QueueState.h" // TakeRestoredTally, for the one line about last time
@@ -8709,6 +8710,11 @@ static void ChangeOgInstallFolder(Library &lib, const char *gamesPath, SettingsO
         return;
     }
     dprintf("Original Xbox games install to %s now\n", withGames ? gamesPath : newPath);
+    {
+        char og[MAX_TEXT_LENGTH];
+        OgInstallFolder(gamesPath, og, sizeof(og));
+        SetLocalTransferPaths(gamesPath, og, g_contentBase);
+    }
     RescanFolders(lib, gamesPath, outcome); // the folder's looked in from now on
 }
 
@@ -8761,6 +8767,11 @@ static void ChangeAddOnsDrive(Library &lib, const char *gamesPath, SettingsOutco
     g_contentBase[sizeof(g_contentBase) - 1] = '\0';
     SetDownloadQueueContentPath(g_contentBase);
     SetGameInstallerContentPath(g_contentBase);
+    {
+        char og[MAX_TEXT_LENGTH];
+        OgInstallFolder(gamesPath, og, sizeof(og));
+        SetLocalTransferPaths(gamesPath, og, g_contentBase);
+    }
     dprintf("Arcade, DLC and updates install to %s now\n", g_contentBase);
     RescanFolders(lib, gamesPath, outcome);
 }
@@ -8827,6 +8838,11 @@ static bool SetGamesFolder(Library &lib, char *gamesPath, size_t gamesPathSize, 
     memcpy(gamesPath, newPath, strlen(newPath) + 1);
     SetDiscWorkerGamesPath(gamesPath);
     SetGameInstallerGamesPath(gamesPath);
+    {
+        char og[MAX_TEXT_LENGTH];
+        OgInstallFolder(gamesPath, og, sizeof(og));
+        SetLocalTransferPaths(gamesPath, og, g_contentBase);
+    }
 
     // Downloads move with it. DLC, title updates and arcade and indie games
     // have to live in Content\0000000000000000 for the dashboard and Aurora
@@ -33263,6 +33279,18 @@ static void HandleFinishedDownloads(Shell &shell, bool &haveAuth)
                        job.outcome == QUEUE_OUTCOME_INSTALLED ? UI_TOAST_SUCCESS : UI_TOAST_ERROR);
     }
 
+    {
+        char localName[128];
+        if (TakeLocalTransferFinished(localName, sizeof(localName)))
+        {
+            shell.stale = true;
+            shell.filesStale = true;
+            shell.rescanLibrary = true;
+            EnsureFolderGamesScanned();
+            ShowShellToast(Tr(STR_INSTALLED), localName, UI_TOAST_SUCCESS);
+        }
+    }
+
     while (TakeFinishedQueueJob(&job))
     {
         shell.stale = true;
@@ -38588,6 +38616,11 @@ int main()
             // Games queued on the PC helper's page: once it's paired and
             // running, queue the ones not installed yet, by themselves.
             StartPcQueueSync(keptAuth, QueuePcArcadeGame);
+            {
+                char og[MAX_TEXT_LENGTH];
+                OgInstallFolder(gamesPath, og, sizeof(og));
+                StartLocalTransfer(gamesPath, og, g_contentBase);
+            }
             RestoreDiscRecords();
         }
         else if (step == 4)

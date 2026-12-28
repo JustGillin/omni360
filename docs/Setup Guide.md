@@ -39,7 +39,7 @@ Your password is only sent to Internet Archive, and never saved. What Omni360 ke
 
 The app works with no settings file. Everything here is set on the console in **Settings → Library**, which writes `settings.txt` for you. The page has two parts.
 
-**Where new things go** has one row for each kind of thing Omni360 installs. **A** on a row changes it:
+**Where new things go** has one row for each kind of thing Omni360 installs. **A** on a row changes it. Games sent from the PC helper's page land in these same folders: Xbox 360 GOD in **Games**, Original Xbox GOD in **Original Xbox**, arcade and indie packages in **Arcade, DLC & updates**, and an extracted folder in that drive's `Games` folder.
 
 | Row | Default | What goes there |
 |---|---|---|

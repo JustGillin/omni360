@@ -16,7 +16,7 @@ func TestConsoleStatusRequiresTokenAndStoresReport(t *testing.T) {
 	s := newStore(dir, 1, 1<<20)
 	p := &pairing{ID: "pc", Tokens: map[string]string{"console-token": "now"}}
 	mux := http.NewServeMux()
-	registerHandlers(mux, s, p, newPcQueue(s, dir))
+	registerHandlers(mux, s, p, newPcQueue(s, dir), nil)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
@@ -59,7 +59,7 @@ func TestConsoleStatusRequiresTokenAndStoresReport(t *testing.T) {
 	}
 
 	pagePairing, pageStore = p, s
-	api := httptest.NewServer(newPcMux(newPcQueue(s, dir), "tok"))
+	api := httptest.NewServer(newPcMux(newPcQueue(s, dir), nil, "tok"))
 	defer api.Close()
 
 	noKey, err := http.Get(api.URL + "/api/console/status")
