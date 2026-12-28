@@ -24265,6 +24265,38 @@ static bool InstallArcadeGame(const char *authHeader)
     return AskViewQueue(message, g_storeArcade->titleId);
 }
 
+// An Arcade or indie game from the PC helper's page (StartPcQueueSync), on
+// the PC queue's thread: queued as InstallArcadeGame does, without asking -
+// the runtime first for an indie game. Once the pack installs, the download
+// queue tells the helper (PcHelperGameDone), which drops it from the page.
+static GameEnqueueResult QueuePcArcadeGame(const char *item, const char *file, const char *authHeader,
+                                           bool *handled)
+{
+    *handled = false;
+    const XblaGame *game = ArcadeGameByItemRar(item, file);
+    if (game == NULL)
+        return GAME_QUEUE_FULL; // a disc: not handled here
+    *handled = true;
+
+    if (ArcadeSetOf(game) == ARCADE_XBLIG)
+        QueueIndieRuntime(authHeader);
+    DlcRarMatch pack;
+    memset(&pack, 0, sizeof(pack));
+    _snprintf(pack.item, sizeof(pack.item), "%s", item);
+    pack.item[sizeof(pack.item) - 1] = '\0';
+    _snprintf(pack.filename, sizeof(pack.filename), "%s", game->rar);
+    pack.filename[sizeof(pack.filename) - 1] = '\0';
+    pack.size = game->size;
+    pack.score = 100;
+    switch (EnqueueDlcPack(pack, game->name, game->titleId, authHeader))
+    {
+    case ENQUEUE_ADDED:          return GAME_QUEUED;
+    case ENQUEUE_ALREADY_QUEUED: return GAME_ALREADY_QUEUED;
+    case ENQUEUE_UNAVAILABLE:    return GAME_INSTALLER_UNAVAILABLE;
+    default:                     return GAME_QUEUE_FULL;
+    }
+}
+
 // Before an Arcade compilation disc installs, from the Store or the drive:
 // it goes in as the games on it, not the disc's menu - see
 // InstallCompilationPackages. False if the user backed out.
@@ -37661,7 +37693,7 @@ int main()
             RestoreGameInstalls(keptAuth);
             // Games queued on the PC helper's page: once it's paired and
             // running, queue the ones not installed yet, by themselves.
-            StartPcQueueSync(keptAuth);
+            StartPcQueueSync(keptAuth, QueuePcArcadeGame);
             RestoreDiscRecords();
         }
         else if (step == 4)

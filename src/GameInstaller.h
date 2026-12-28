@@ -88,7 +88,13 @@ void RestoreGameInstalls(const char *authHeader);
 // game queued or finished on the PC while the console is on is picked up too.
 // authHeader is the archive.org Authorization value for jobs (may be empty:
 // the helper has its own keys and serves the file from the PC's cache).
-void StartPcQueueSync(const char *authHeader);
+//
+// The page lists Arcade and indie games too, which aren't disc images: arcade,
+// if given, queues one as the Store's Install does (main.cpp knows how) and
+// sets *handled; left false, the entry goes to the disc installer.
+typedef GameEnqueueResult (*PcQueueArcadeFn)(const char *item, const char *file, const char *authHeader,
+                                              bool *handled);
+void StartPcQueueSync(const char *authHeader, PcQueueArcadeFn arcade = NULL);
 
 // The active job first, then waiting ones in order, then finished, newest first.
 // A game job's snapshot has the zip's name as its title.

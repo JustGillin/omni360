@@ -217,6 +217,11 @@ const XblaGame *XblaGameByTitleId(unsigned long titleId);
 // The game from either list with this RAR name, or NULL.
 const XblaGame *ArcadeGameByRar(const char *rar);
 
+// The game from either list with this RAR in this archive.org item, or
+// NULL: the PC helper's page names both, and an indie RAR's name can be in
+// more than one of the indie items.
+const XblaGame *ArcadeGameByItemRar(const char *item, const char *rar);
+
 // The indie game whose package has this file name - its content ID - or
 // NULL.
 const XblaGame *IndieGameByPackage(const char *fileName);

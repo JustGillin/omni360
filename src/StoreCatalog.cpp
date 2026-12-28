@@ -301,6 +301,23 @@ const XblaGame *ArcadeGameByRar(const char *rar)
     return NULL;
 }
 
+const XblaGame *ArcadeGameByItemRar(const char *item, const char *rar)
+{
+    if (item == NULL || rar == NULL)
+        return NULL;
+    for (int i = 0; i < XBLA_GAME_COUNT; ++i)
+    {
+        if (strcmp(kXblaGames[i].rar, rar) == 0 && strcmp(ArcadeItemOf(&kXblaGames[i]), item) == 0)
+            return &kXblaGames[i];
+    }
+    for (int i = 0; i < XBLIG_GAME_COUNT; ++i)
+    {
+        if (strcmp(kXbligGames[i].rar, rar) == 0 && strcmp(ArcadeItemOf(&kXbligGames[i]), item) == 0)
+            return &kXbligGames[i];
+    }
+    return NULL;
+}
+
 const XblaGame *IndieGameByName(const char *name)
 {
     if (name == NULL)

@@ -4418,6 +4418,9 @@ struct PcQueueTried
     bool seen;
 };
 
+// Set once, before the thread starts: see StartPcQueueSync.
+static PcQueueArcadeFn g_pcArcade = NULL;
+
 static DWORD WINAPI PcQueueEntry(LPVOID param)
 {
     char *auth = (char *)param;
@@ -4501,7 +4504,14 @@ static DWORD WINAPI PcQueueEntry(LPVOID param)
                     if (slot >= 0)
                         continue;
 
-                    const GameEnqueueResult result = EnqueueGameInstall(request, auth);
+                    // An Arcade or indie game is a package, not a disc: the
+                    // disc installer would download it and then refuse it.
+                    bool handled = false;
+                    GameEnqueueResult result = GAME_QUEUE_FULL;
+                    if (g_pcArcade != NULL)
+                        result = g_pcArcade(request.item, request.zipName, auth, &handled);
+                    if (!handled)
+                        result = EnqueueGameInstall(request, auth);
                     if (result == GAME_QUEUED || result == GAME_ALREADY_QUEUED)
                     {
                         slot = -1;
@@ -4541,10 +4551,11 @@ static DWORD WINAPI PcQueueEntry(LPVOID param)
     }
 }
 
-void StartPcQueueSync(const char *authHeader)
+void StartPcQueueSync(const char *authHeader, PcQueueArcadeFn arcade)
 {
     if (!g_running)
         return;
+    g_pcArcade = arcade;
     const size_t size = authHeader != NULL ? strlen(authHeader) + 1 : 1;
     char *auth = (char *)malloc(size);
     if (auth == NULL)

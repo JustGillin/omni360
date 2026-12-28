@@ -1380,6 +1380,14 @@ static void FinishJob(QueueJob &job, const JobResult &result, bool notify)
     job.view.phase[0] = '\0';
     SyncView(job);
 
+    // A whole Arcade or indie game on the console now: if it came from the
+    // PC helper's page, the helper drops it there and deletes its copy (an
+    // entry that isn't on the page is left alone). One file of a pack, as the
+    // indie runtime is, isn't the game.
+    if (job.kind == QUEUE_JOB_DLC_PACK && job.pack.only[0] == '\0' && job.pack.item[0] != '\0' &&
+        (result.outcome == QUEUE_OUTCOME_INSTALLED || result.outcome == QUEUE_OUTCOME_ALREADY_INSTALLED))
+        PcHelperGameDone(job.pack.item, job.pack.filename);
+
     // One fewer job for the next run to pick up - unless this is the app
     // closing, which SaveQueueStateLocked sits out.
     SaveQueueStateLocked();
