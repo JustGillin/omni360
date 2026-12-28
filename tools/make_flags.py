@@ -19,6 +19,9 @@ Arabic's isn't a country's: it's the letter ain (ع) in white on green, drawn
 from Omni360's own Arabic font (Media/Fonts, OFL), since Arabic is spoken
 across many countries and no one flag stands for it.
 
+Kurdish Sorani's ("ku") is the Kurdistan flag: red, white and green, with
+the gold sun of 21 rays.
+
 Each is drawn at 8x and box-filtered down, so edges are antialiased, with
 rounded corners baked into the alpha. Cells are 64x48 (4:3); the atlas is
 512x256, inside the console PNG decoder's 512px limit.
@@ -217,12 +220,18 @@ def flag_ar(d):
     d.text(((W - (r - l)) / 2 - l, (H - (b - t)) / 2 - t), "\u0639", font=font, fill="#FFFFFF")
 
 
+def flag_ku(d):
+    hstripes(d, ["#ED2024", "#FFFFFF", "#278E43"])
+    star(d, W / 2, H / 2, H * 0.27, "#FEBD11", points=21, inner=0.62)
+    disc(d, W / 2, H / 2, H * 0.135, "#FEBD11")
+
+
 FLAGS = [
     ("us", flag_us), ("ca", flag_ca), ("gb", flag_gb), ("de", flag_de), ("es", flag_es),
     ("fr", flag_fr), ("it", flag_it), ("pl", flag_pl), ("br", flag_br), ("pt", flag_pt),
     ("mx", flag_mx), ("nl", flag_nl), ("ru", flag_ru), ("se", flag_se), ("jp", flag_jp),
     ("tr", flag_tr), ("cn", flag_cn), ("kr", flag_kr), ("tw", flag_tw), ("hu", flag_hu),
-    ("ar", flag_ar),
+    ("ar", flag_ar), ("ku", flag_ku),
 ]
 
 

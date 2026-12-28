@@ -418,10 +418,11 @@ int ArabicTextVisual(const WCHAR *text, WCHAR *out, int outCount, bool rtl)
     }
     int shaped = Shape(text, n, out);
     Reorder(out, shaped, rtl);
-    // The direction marks have done their work; they're not drawn.
+    // The direction marks and the joiners (Sorani writes a zero-width
+    // non-joiner between some letters) have done their work; they're not drawn.
     int kept = 0;
     for (int i = 0; i < shaped; ++i)
-        if (out[i] != 0x200E && out[i] != 0x200F)
+        if (out[i] != 0x200E && out[i] != 0x200F && out[i] != 0x200C && out[i] != 0x200D)
             out[kept++] = out[i];
     out[kept] = 0;
     return kept;

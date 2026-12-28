@@ -37,6 +37,7 @@ FILTER_ORIGINAL_XBOX = Original Xbox
 FILTER_ARCADE = Arcade
 FILTER_INDIE_GAMES = Bağımsız oyunlar
 FILTER_HIDDEN = Gizli
+LIB_SIDEBAR_KINDS = Kenar çubuğunda daha fazla oyun
 LIB_VIEW = Görünüm
 LIB_VIEW_SMALL = Küçük döşemeler
 LIB_VIEW_SMALL_NOTE = Aynı anda daha fazla oyun

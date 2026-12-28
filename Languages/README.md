@@ -6,7 +6,7 @@ Each language is one text file here, named by its code: `fr.txt`, `de.txt`, `pt-
 
 1. Copy `TEMPLATE.txt` to `<code>.txt`.
 2. Change the `@name` line to the language's name in that language, such as `@name = Français`. This is what the Settings list shows.
-3. Set `@flag` to the flag shown beside it: `br`, `de`, `es`, `fr`, `gb`, `it`, `jp`, `kr`, `mx`, `nl`, `pl`, `pt`, `ru`, `se`, `tr`, `cn`, `tw`, `us`, `ca` or `ar` (Arabic's: the letter ع on green, as no one country's flag stands for it). If yours isn't there, ask in your pull request, and it can be added to `tools/make_flags.py`.
+3. Set `@flag` to the flag shown beside it: `br`, `de`, `es`, `fr`, `gb`, `it`, `jp`, `kr`, `mx`, `nl`, `pl`, `pt`, `ru`, `se`, `tr`, `cn`, `tw`, `us`, `ca`, `ar` (Arabic's: the letter ع on green, as no one country's flag stands for it) or `ku` (Kurdistan's, for Kurdish Sorani). If yours isn't there, ask in your pull request, and it can be added to `tools/make_flags.py`.
 4. Add `@clock = 24` if people who speak your language usually read the time as 21:41 rather than 9:41 PM. Without it the clock is 12-hour. Anyone can still change it under Settings → Language → Clock.
 5. Add `@contributor = <your name or handle>`. Settings shows it beside the language, the way Aurora credits its translators.
 6. Translate the text after each `=`. Leave the key before the `=` exactly as it is.
