@@ -1341,6 +1341,9 @@
     <ClInclude Include="src\CoverArt.h">
       <Filter>Source Files\Library</Filter>
     </ClInclude>
+    <ClInclude Include="src\ArabicExtraLetters.h">
+      <Filter>Source Files\Interface</Filter>
+    </ClInclude>
     <ClInclude Include="src\ArabicText.h">
       <Filter>Source Files\Interface</Filter>
     </ClInclude>

@@ -957,7 +957,8 @@ int UiFont::FaceForText(const WCHAR *text) const
             chinese = true;
         else if (*c >= 0x0400 && *c < 0x0530)
             cyrillic = true;
-        else if (*c >= 0x0600 && *c < 0x0780 || *c >= 0xFB50 && *c < 0xFE00 || *c >= 0xFE70 && *c < 0xFEFF)
+        else if (*c >= 0x0600 && *c < 0x0780 || *c >= 0xFB50 && *c < 0xFE00 || *c >= 0xFE70 && *c < 0xFEFF ||
+                 *c >= 0xF8A0 && *c < 0xF8D0) // the forms make_arabic_font.py adds: ArabicExtraLetters.h
             arabic = true;
     }
     const int face = GetFace();

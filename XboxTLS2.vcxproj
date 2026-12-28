@@ -444,6 +444,7 @@
     <ClInclude Include="src\DownloadQueue.h" />
     <ClInclude Include="src\SearchWorker.h" />
     <ClInclude Include="src\CoverArt.h" />
+    <ClInclude Include="src\ArabicExtraLetters.h" />
     <ClInclude Include="src\ArabicText.h" />
     <ClInclude Include="src\BoldBanner.h" />
     <ClInclude Include="stb\stb_truetype.h" />

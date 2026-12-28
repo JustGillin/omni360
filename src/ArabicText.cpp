@@ -6,6 +6,7 @@ DESCRIPTION : Arabic letters joined and a line put in visual order, for the
 */
 
 #include "ArabicText.h"
+#include "ArabicExtraLetters.h" // Sorani's and Persian's letters past U+064A
 
 // The longest line made ready at once; past it, text is cut. A UI line is a
 // fraction of this.
@@ -91,10 +92,24 @@ static bool Transparent(WCHAR c)
            (c >= 0x06EA && c <= 0x06ED);
 }
 
+// A letter past Arabic's own that the font has forms for - peh, gaf, ae,
+// Sorani's rr and ll... (tools/make_arabic_font.py) - or NULL.
+static const ArabicExtraLetter *ExtraLetter(WCHAR c)
+{
+    if (c < 0x067E || c > 0x06D5)
+        return NULL;
+    for (int i = 0; i < (int)(sizeof(kArabicExtraLetters) / sizeof(kArabicExtraLetters[0])); ++i)
+        if (kArabicExtraLetters[i].code == c)
+            return &kArabicExtraLetters[i];
+    return NULL;
+}
+
 static int JoiningOf(WCHAR c)
 {
     if (c >= 0x0621 && c <= 0x064A)
         return kLetters[c - 0x0621].joining;
+    if (const ArabicExtraLetter *extra = ExtraLetter(c))
+        return extra->dual ? JOIN_DUAL : JOIN_RIGHT;
     if (c == 0x200D)
         return JOIN_CAUSING;
     return JOIN_NONE;
@@ -151,11 +166,13 @@ static int Shape(const WCHAR *text, int n, WCHAR *out)
         const int next = NextLetter(text, n, i);
         const WCHAR after = next >= 0 ? text[next] : 0;
 
-        if (c == 0x0644 && LamAlef(after) != 0)
+        if ((c == 0x0644 && LamAlef(after) != 0) || (c == 0x06B5 && after == 0x0627))
         {
             // Lam then alef: their ligature, which joins only to what's
-            // before it. The marks between them go after it.
-            out[o++] = (WCHAR)(LamAlef(after) + (prevJoins ? 1 : 0));
+            // before it - Sorani's lam with a small v makes one with alef
+            // too. The marks between them go after it.
+            const WCHAR alone = c == 0x0644 ? LamAlef(after) : (WCHAR)ARABIC_LAMV_ALEF;
+            out[o++] = (WCHAR)(alone + (prevJoins ? 1 : 0));
             for (int k = i + 1; k < next; ++k)
                 out[o++] = text[k];
             i = next;
@@ -164,7 +181,9 @@ static int Shape(const WCHAR *text, int n, WCHAR *out)
         }
 
         const LetterForms *forms = (c >= 0x0621 && c <= 0x064A) ? &kLetters[c - 0x0621] : NULL;
-        if (forms == NULL || forms->first == 0)
+        const ArabicExtraLetter *extra = forms == NULL ? ExtraLetter(c) : NULL;
+        const WCHAR first = forms != NULL ? forms->first : (extra != NULL ? extra->first : 0);
+        if (first == 0)
         {
             out[o++] = c;
             prevJoins = JoinsForward(joining);
@@ -178,7 +197,7 @@ static int Shape(const WCHAR *text, int n, WCHAR *out)
             form = back ? (forward ? 3 : 1) : (forward ? 2 : 0);
         else if (back)
             form = 1; // end
-        out[o++] = (c == 0x0649 && form >= 2) ? (WCHAR)(form == 2 ? 0xFBE8 : 0xFBE9) : (WCHAR)(forms->first + form);
+        out[o++] = (c == 0x0649 && form >= 2) ? (WCHAR)(form == 2 ? 0xFBE8 : 0xFBE9) : (WCHAR)(first + form);
         prevJoins = forward;
     }
     return o;
@@ -222,8 +241,10 @@ static int ClassOf(WCHAR c)
         return BIDI_CS;
     if (c == '%' || c == '$' || c == '#' || c == 0x066A || c == 0x00B0 || c == 0x20AC || c == 0x00A3)
         return BIDI_ET;
+    // ...and the forms of the letters past U+064A, which Shape gives
+    // private-use code points (ArabicExtraLetters.h): they're ordered after.
     if ((c >= 0x0600 && c <= 0x07BF) || (c >= 0x0860 && c <= 0x08FF) || (c >= 0xFB50 && c <= 0xFDFF) ||
-        (c >= 0xFE70 && c <= 0xFEFE))
+        (c >= 0xFE70 && c <= 0xFEFE) || (c >= 0xF8A0 && c <= 0xF8CF))
         return BIDI_AL;
     if ((c >= 0x0590 && c <= 0x05FF) || (c >= 0x07C0 && c <= 0x085F) || (c >= 0xFB1D && c <= 0xFB4F))
         return BIDI_R;
