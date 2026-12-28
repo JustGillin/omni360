@@ -12,12 +12,16 @@ picks which ones get an entry in featured.json. The Port candidates workflow
 Where leads come from:
   - GitHub: repositories that talk about running on the Xbox 360, searched
     several ways and pushed to in the last --days days.
+  - Internet Archive: software items uploaded in the last --days days that
+    talk about the Xbox 360 and a port, a recomp or a xex. Internet Archive
+    lists what's inside a .zip, .7z or .rar itself, so those are looked in.
   - Reddit, only when REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET are set (a
     "script" app from reddit.com/prefs/apps): new posts in r/360hacks that
     mention a port, and any GitHub repository they link to. Reddit refuses
     scripts that don't sign in, so without a key it's skipped.
 
-Each lead's latest GitHub release is looked at to sort it:
+Each lead's latest GitHub release, or an Internet Archive item's files, is
+looked at to sort it:
   - Ready to add: the release has a .xex, loose or in a .zip (the zip's file
     list is read from its last few KB, without downloading it), and its README
     doesn't ask for a step on a PC.
@@ -30,11 +34,11 @@ Projects going the other way - an Xbox 360 game recompiled for PC, Android or
 Switch, which is most of what "Xbox 360 port" finds - are left out unless a
 release really has a .xex in it.
 
-Already known, and not listed again: every repo in featured.json's ports, and
-every repo in tools/data/ports-seen.txt (one "owner/repo  decision  note" a
-line, for ones looked at and turned down). A lead whose text names a game
-already in Ports is listed, marked "maybe already in Ports" - featured.json
-has ports kept on Internet Archive, with no repo to match.
+Already known, and not listed again: every repo and Internet Archive item in
+featured.json's ports and homebrew, and every one in tools/data/ports-seen.txt
+(one "owner/repo  decision  note" or "ia:identifier  decision  note" a line,
+for ones looked at and turned down). A lead whose text names a game already
+in Ports is listed, marked "maybe already in Ports".
 
 GitHub is asked with GITHUB_TOKEN or GH_TOKEN, else `gh auth token`.
 """
@@ -42,6 +46,7 @@ GitHub is asked with GITHUB_TOKEN or GH_TOKEN, else `gh auth token`.
 import argparse
 import base64
 import datetime
+import html
 import json
 import os
 import re
@@ -88,7 +93,7 @@ TOOL = re.compile(r'\b(plugins?|dashlaunch|emulators?|dashboard|dash|xbdm|rpc|sd
                   r'exploit|flasher|manager|client|apps?|browser|patch\w*|youtube|stream\w*|skin|launcher|'
                   r'player|media|tool\w*|parser|extractor|server|framework|engine|hypervisor|usb|bluetooth|'
                   r'recompiler|xenonrecomp|fork of|issues|list|files|portfolio)\b', re.I)
-PORT_WORD = re.compile(r'\b(port\w*|recomp\w*|decomp\w*|reimplementation|source port)\b', re.I)
+PORT_WORD = re.compile(r'\b(port(?:s|ed|ing)?\b|recomp\w*|decomp\w*|reimplementation|source port)\b', re.I)
 # A README about the console itself.
 CONSOLE = re.compile(r'\b(xex|libxenon|xenon|xdk|rgh|jtag|aurora|freestyle dash|xbox 360 console|on (?:your|the|a) (?:xbox 360|360))\b', re.I)
 # Words that usually mean something has to be done on a PC first: a tool run
@@ -228,6 +233,139 @@ def search_reddit(days):
     return links
 
 
+# ---- Internet Archive
+
+IA_QUERY = ('(xbox360 OR "xbox 360" OR x360 OR xenon OR xex) AND (port OR ported OR recomp OR recompiled '
+            'OR recompilation OR decomp OR homebrew OR xex) AND mediatype:(software OR data) '
+            'AND publicdate:[%s TO null]')
+# Mirrors of GitHub repos and YouTube videos: GitHub is searched itself.
+IA_SKIP = re.compile(r'^(github\.com-|youtube-)', re.I)
+# A recomp for PC ships the game's own default.xex beside its program, so a
+# .xex only counts where nothing built for a PC is with it. Not .dll: Unity's
+# 360 builds carry Mono's.
+PC_FILE = re.compile(r'\.(exe|apk|so|dylib|appimage|vpk)$', re.I)
+# Dumps and backups of 360 games, which have a default.xex of their own.
+GAME_DUMP = re.compile(r'\b(backups?|dumps?|iso|god|ntsc|pal|usa|europe|jtag ?games|all games|collection)\b', re.I)
+# A description that says it's a port to the console, not from it.
+PORT_TO_360 = re.compile(r'\bport(?:s|ed|ing)?\b[^.\n]{0,80}\b(?:to|for|on) (?:the |a |your )?(?:modded )?xbox ?360|xbox ?360 port|360 port', re.I)
+
+
+def ia_get(url):
+    status, _, body = http(url)
+    return body if status == 200 else None
+
+
+def search_ia(days):
+    since = (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
+    params = [('q', IA_QUERY % since), ('fl[]', 'identifier'), ('fl[]', 'title'), ('fl[]', 'publicdate'),
+              ('fl[]', 'item_size'), ('sort[]', 'publicdate desc'), ('rows', '1000'), ('output', 'json')]
+    body = ia_get('https://archive.org/advancedsearch.php?' + urllib.parse.urlencode(params))
+    if not body:
+        log('Internet Archive: search failed')
+        return {}
+    found = {}
+    for doc in json.loads(body)['response']['docs']:
+        title = doc.get('title') or doc['identifier']
+        if isinstance(title, list):
+            title = title[0]
+        if IA_SKIP.search(doc['identifier']) or AWAY.search(title) or (FROM_360.search(title) and not TO_360.search(title)):
+            continue
+        found['ia:' + doc['identifier'].lower()] = dict(doc, title=title)
+    log('Internet Archive: %d items' % len(found))
+    return found
+
+
+def archive_names(ident, name):
+    """What's inside one of an item's archives, as Internet Archive lists it."""
+    body = ia_get('https://archive.org/download/%s/%s/' % (ident, urllib.parse.quote(name)))
+    if not body:
+        return None
+    return [html.unescape(n) for n in re.findall(r'<a href="[^"]*">([^<]+)</a>', body.decode('utf-8', 'replace'))]
+
+
+def examine_ia(doc):
+    key = 'ia:' + doc['identifier'].lower()
+    stamp = '%s %s' % (doc.get('publicdate'), doc.get('item_size'))
+    hit = CACHE.get(key)
+    if hit and hit.get('pushed_at') == stamp:
+        return hit.get('result')
+    result = sort_ia(doc)
+    CACHE[key] = {'pushed_at': stamp, 'result': result}
+    return result
+
+
+def sort_ia(doc):
+    ident = doc['identifier']
+    body = ia_get('https://archive.org/metadata/' + ident)
+    if not body:
+        return None
+    meta = json.loads(body)
+    md = meta.get('metadata', {})
+    desc = md.get('description') or ''
+    if isinstance(desc, list):
+        desc = '\n'.join(desc)
+    desc = html.unescape(re.sub(r'<[^>]+>', ' ', desc))
+    files = [f['name'] for f in meta.get('files', []) if f.get('source') == 'original']
+    title = doc['title']
+    text = '%s %s %s' % (title, ident.replace('-', ' ').replace('_', ' '), desc)
+    if AWAY.search(title) and not TO_360.search(title):
+        return None
+    # A game's own dump has a default.xex too, so it has to say it's a port.
+    if not (PORT_WORD.search(title) or PORT_TO_360.search(text) or PORT_WORD.search(ident.replace('-', ' ')) or re.search(r'homebrew', title, re.I)):
+        return None
+    if GAME_DUMP.search(title) and not PORT_WORD.search(title):
+        return None
+    loose_pc = any(PC_FILE.search(n) for n in files)
+    xex = [] if loose_pc else [n for n in files if n.lower().endswith('.xex')]
+    unread = []
+    archives = [n for n in files if n.lower().endswith(('.zip', '.7z', '.rar'))]
+    archives.sort(key=lambda n: not CONSOLE_ASSET.search(n))
+    for name in archives[:4]:
+        names = archive_names(ident, name)
+        found = [] if names is None or any(PC_FILE.search(n) for n in names) else \
+            ['%s: %s' % (name, n) for n in names if n.lower().endswith('.xex')]
+        xex += found
+        # Its .7z listings can be a few files of hundreds, so a .7z with no
+        # .xex listed hasn't really been looked in.
+        if names is None or (not found and name.lower().endswith('.7z')
+                             and not any(PC_FILE.search(n) for n in names)):
+            unread.append(name)
+    tars = [n for n in files if n.lower().endswith(('.tar', '.tar.gz', '.tgz'))]
+    # Only source to download: every archive is named for it, or the text says so.
+    source = (unread and all(re.search(r'source|src', n, re.I) for n in unread)) or \
+        re.search(r'must be compiled|compile it yourself', text, re.I)
+    if xex:
+        group = 'ready'
+    elif unread and not loose_pc and not source and (CONSOLE_ASSET.search(title) or PORT_TO_360.search(text)):
+        group = 'ready'
+    elif (unread or tars) and not loose_pc and (CONSOLE_ASSET.search(title) or PORT_TO_360.search(text)):
+        group = 'nobuild'    # source only, or nothing to look in
+        unread += tars
+    else:
+        return None
+    if TOOL.search(title) and not PORT_WORD.search(title):
+        group = 'tool'
+    pc = pc_step(desc)
+    if group == 'ready' and pc:
+        group = 'pc'
+    game = GAME_FILES.search(desc)
+    short = re.sub(r'\s+', ' ', desc).strip()
+    return {
+        'repo': title,
+        'url': 'https://archive.org/details/' + ident,
+        'desc': short[:160] + ('...' if len(short) > 160 else ''),
+        'stars': 0,
+        'pushed': (doc.get('publicdate') or '')[:10],
+        'group': group,
+        'release': {'tag': 'Internet Archive', 'date': (doc.get('publicdate') or '')[:10],
+                    'url': 'https://archive.org/download/' + ident},
+        'xex': xex[:3],
+        'unread': unread[:3],
+        'pc': pc,
+        'game': game and snippet(desc, game),
+    }
+
+
 # ---- Looking at one repo
 
 def zip_names(url):
@@ -320,7 +458,7 @@ def snippet(text, m, width=60):
 
 CACHE = {}
 # Bump when the sorting changes, so a cache made by the old rules is dropped.
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 
 
 def examine(full, meta=None):
@@ -411,6 +549,11 @@ def known():
     with open(FEATURED, encoding='utf-8') as f:
         homebrew = json.load(f).get('homebrew', [])
     repos = {p['repo'].lower() for p in ports + homebrew if p.get('repo') and '://' not in p['repo']}
+    for p in ports + homebrew:
+        for url in (p.get('repo', ''), p.get('url', '')):
+            m = re.search(r'archive\.org/(?:download|details)/([^/?#]+)', url or '')
+            if m:
+                repos.add('ia:' + urllib.parse.unquote(m.group(1)).lower())
     names = []
     for p in ports:
         name = p.get('name', '')
@@ -446,21 +589,25 @@ GROUPS = [
 
 def report(cands, reddit, old_repos=frozenset()):
     today = datetime.date.today().isoformat()
-    out = ['Leads for the Store\'s **Ports** list, found by `tools/find_ports.py` (updated %s). '
-           'Nothing is added by itself: tick one and ask for its `featured.json` entry, or add it to '
-           '`tools/data/ports-seen.txt` to stop it coming back.' % today, '']
+    out = ['Leads for the Store\'s **Ports** list from GitHub and Internet Archive, found by '
+           '`tools/find_ports.py` (updated %s). Nothing is added by itself: tick one and ask for its '
+           '`featured.json` entry, or add it to `tools/data/ports-seen.txt` to stop it coming back.' % today, '']
     for key, title, about in GROUPS:
         items = [c for c in cands if c['group'] == key]
         out.append('## %s (%d)' % (title, len(items)))
         out.append('')
         out.append('_%s_' % about)
         out.append('')
-        for c in sorted(items, key=lambda c: (c['repo'].lower() in old_repos, -c['stars'])):
-            new = '' if c['repo'].lower() in old_repos else ' 🆕'
-            line = '- [ ] **[%s](%s)**%s ★%d - %s' % (c['repo'], c['url'], new, c['stars'], c['desc'] or '(no description)')
+        for c in sorted(items, key=lambda c: (c['url'].lower() in old_repos, -c['stars'], c['repo'].lower())):
+            new = '' if c['url'].lower() in old_repos else ' 🆕'
+            stars = '' if c['url'].startswith('https://archive.org/') else ' ★%d' % c['stars']
+            line = '- [ ] **[%s](%s)**%s%s - %s' % (c['repo'].replace(']', ')'), c['url'], new, stars,
+                                                   c['desc'] or '(no description)')
             out.append(line)
             bits = []
-            if c['release']:
+            if c['release'] and c['release']['tag'] == 'Internet Archive':
+                bits.append('[Internet Archive](%s), uploaded %s' % (c['release']['url'], c['release']['date']))
+            elif c['release']:
                 bits.append('release [%s](%s), %s' % (c['release']['tag'], c['release']['url'], c['release']['date']))
             else:
                 bits.append('no release; pushed %s' % c['pushed'])
@@ -500,10 +647,10 @@ def update_issue(body, cands):
         gh_cli('issue', 'create', '--title', ISSUE_TITLE, '--body-file', '-', input=body)
         log('Opened the issue')
         return
-    old = {m.lower() for m in re.findall(r'\*\*\[([\w.-]+/[\w.-]+)\]', issue['body'] or '')}
+    old = {m.lower() for m in re.findall(r'\*\*\[[^\]]*\]\((https://[^)\s]+)\)', issue['body'] or '')}
     body = report(cands, REDDIT_USED, old)
     gh_cli('issue', 'edit', str(issue['number']), '--body-file', '-', input=body)
-    new = [c for c in cands if c['repo'].lower() not in old and c['group'] != 'nobuild']
+    new = [c for c in cands if c['url'].lower() not in old and c['group'] != 'nobuild']
     if new:
         lines = ['%d new:' % len(new)] + ['- %s (%s)' % (c['repo'], dict((g[0], g[1]) for g in GROUPS)[c['group']]) for c in new]
         gh_cli('issue', 'comment', str(issue['number']), '--body-file', '-', input='\n'.join(lines))
@@ -520,6 +667,7 @@ def main():
     ap.add_argument('--issue', action='store_true', help='update the "%s" issue' % ISSUE_TITLE)
     ap.add_argument('--repo', action='append', default=[], help='check this owner/repo (can repeat)')
     ap.add_argument('--out', help='write the report here as well')
+    ap.add_argument('--only', choices=['github', 'ia'], help='search only GitHub or only Internet Archive')
     ap.add_argument('--cache', help='a JSON file of what each repo was found to be, kept between runs')
     args = ap.parse_args()
     if not TOKEN:
@@ -530,11 +678,13 @@ def main():
         leads = {r.lower(): None for r in args.repo}
         reddit = {}
     else:
-        leads = search_github(args.days)
-        reddit = search_reddit(args.days)
+        leads = search_github(args.days) if args.only != 'ia' else {}
+        reddit = search_reddit(args.days) if args.only != 'ia' else {}
         REDDIT_USED = bool(os.environ.get('REDDIT_CLIENT_ID'))
         for r in reddit:
             leads.setdefault(r, None)
+        if args.only != 'github':
+            leads.update(search_ia(args.days))
         for r in list(leads):
             if r in repos or r in seen:
                 del leads[r]
@@ -546,8 +696,11 @@ def main():
     log('Looking at %d leads (%d known from the cache)' % (len(leads), sum(1 for r in leads if r in CACHE)))
 
     cands = []
-    for i, (full, meta) in enumerate(sorted(leads.items())):
-        c = examine(meta['full_name'] if meta else full, meta)
+    for full, meta in sorted(leads.items()):
+        if full.startswith('ia:'):
+            c = examine_ia(meta)
+        else:
+            c = examine(meta['full_name'] if meta else full, meta)
         if not c:
             continue
         c = dict(c)

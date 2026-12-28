@@ -1,5 +1,5 @@
-# Once a day, looks for new Xbox 360 ports that could go in the Store's Ports
-# list and keeps the "Port candidates" issue up to date, with a comment when
+# Once a day, looks on GitHub and Internet Archive for new Xbox 360 ports that
+# could go in the Store's Ports list and keeps the "Port candidates" issue up to date, with a comment when
 # new ones turn up. It only lists them: nothing goes in featured.json without
 # a person adding it. tools/find_ports.py says how leads are found and sorted.
 # Run it locally with

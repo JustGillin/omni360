@@ -230,9 +230,9 @@ no **kind**, plus:
   keeps the whole box on the cover, wide or tall. Put the two images'
   addresses in the folder's `source.txt` rather than the files themselves.
 
-**Finding new ports.** `tools/find_ports.py` searches GitHub (and Reddit's
-r/360hacks, given a Reddit app key) for ports and sorts what it finds by
-each one's latest release: **Ready to add** has a `.xex` and needs nothing
+**Finding new ports.** `tools/find_ports.py` searches GitHub and Internet
+Archive (and Reddit's r/360hacks, given a Reddit app key) for ports and
+sorts what it finds by each one's latest release or upload: **Ready to add** has a `.xex` and needs nothing
 done on a PC, **Needs a PC step** has a `.xex` but its README asks for a tool
 run on a PC first, **No console build yet** is a port with no `.xex` released,
 and **Homebrew, apps and tools** isn't a game. The PC-step guess comes from
