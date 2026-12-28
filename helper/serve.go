@@ -42,6 +42,13 @@ func registerHandlers(mux *http.ServeMux, s *store, p *pairing, q *pcQueue) {
 		fmt.Fprint(w, "none")
 	}))
 
+	// Console Status: live queue, speeds and activity on the helper page.
+	// This feature idea came from IDIR54. An older console never posts here;
+	// the page then falls back to last-seen requests and served-byte speed.
+	mux.HandleFunc("/pc/console/status", p.requireToken(func(w http.ResponseWriter, r *http.Request) {
+		liveStatus.handleReport(w, r)
+	}))
+
 	mux.HandleFunc("/hello", func(w http.ResponseWriter, r *http.Request) {
 		// A paired console's check-in: the tray says it's connected, and
 		// whether its protocol matches.
@@ -170,7 +177,8 @@ func serveRange(w http.ResponseWriter, r *http.Request, s *store, d *download) {
 	if status == http.StatusPartialContent && to-from <= smallRead && !d.have(from, to) {
 		if body, err := s.fetchRange(d, from, to); err == nil {
 			w.WriteHeader(status)
-			w.Write(body)
+			n, _ := w.Write(body)
+			liveStatus.noteServed(int64(n))
 			return
 		} else {
 			log.Printf("small read of %s straight from archive.org failed: %v - waiting for its chunk", d.file, err)
@@ -194,7 +202,9 @@ func serveRange(w http.ResponseWriter, r *http.Request, s *store, d *download) {
 		if err := d.waitFor(at, end); err != nil {
 			return // the console sees a short body and retries
 		}
-		if _, err := io.Copy(w, io.NewSectionReader(f, at, end-at)); err != nil {
+		n, err := io.Copy(w, io.NewSectionReader(f, at, end-at))
+		liveStatus.noteServed(n)
+		if err != nil {
 			return
 		}
 		at = end

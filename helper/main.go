@@ -33,6 +33,7 @@
 //	                                    page that this console can install
 //	GET  /pc/done?item=I&file=F         the console installed one: remove it
 //	                                    from the page and drop its cached file
+//	POST /pc/console/status             Omni360's live activity, queue and speed
 //
 // Separately, a page on 127.0.0.1 (opened from the tray) lets the user queue
 // Store games while the console is off (issue #157). It downloads into the
@@ -167,6 +168,7 @@ func startPcPage(a *app) {
 		return
 	}
 	a.pcURL = "http://" + ln.Addr().String() + "/?k=" + token
+	pagePairing, pageStore = a.pair, a.store
 	srv := &http.Server{Handler: newPcMux(q, token), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {

@@ -47,6 +47,7 @@ The console tops out around 10 MB/s through the helper, against usually 2-7 MB/s
 - A small green monitor sits beside the clock on the console.
 - On the Queue, a download coming through your computer shows its speed in green with **+ PC**.
 - The helper's icon is a green disc that spins while it downloads, and its menu shows the game and the speed. It turns grey when no Xbox is connected, such as when Omni360 is closed.
+- **Console Status** on the helper's local page shows whether the Xbox is connected, its address, what it is doing, the queue, and both the console's speed and this PC's download speed. The page refreshes by itself, so a long download can be watched with the TV off. This status view was suggested by IDIR54. An older Omni360 that does not send a report still shows as connected from its last check-in, with speeds measured from what this PC fetches and serves.
 
 ## Downloads the PC fetches ahead
 

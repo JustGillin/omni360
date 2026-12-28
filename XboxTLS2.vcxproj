@@ -425,6 +425,7 @@
     <ClInclude Include="src\PhoneSignIn.h" />
     <ClInclude Include="src\qrcodegen.h" />
     <ClInclude Include="src\PcHelper.h" />
+    <ClInclude Include="src\ConsoleStatus.h" />
     <ClInclude Include="src\SevenZip.h" />
     <ClInclude Include="src\HomebrewCatalog.h" />
     <ClInclude Include="src\SpeedTest.h" />
@@ -565,6 +566,7 @@
     <ClCompile Include="src\PhoneSignIn.cpp" />
     <ClCompile Include="src\qrcodegen.cpp" />
     <ClCompile Include="src\PcHelper.cpp" />
+    <ClCompile Include="src\ConsoleStatus.cpp" />
     <ClCompile Include="src\SpeedTest.cpp" />
     <ClCompile Include="src\StoreCatalog.cpp" />
     <ClCompile Include="src\StoreArt.cpp" />

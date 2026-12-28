@@ -596,6 +596,13 @@ func writeAPIError(w http.ResponseWriter, status int, err error) {
 	writeJSON(w, status, map[string]any{"ok": false, "message": err.Error()})
 }
 
+// pagePairing and pageStore are the running helper's, for the Console Status
+// panel. Tests that only exercise the download page leave them nil.
+var (
+	pagePairing *pairing
+	pageStore   *store
+)
+
 // newPcMux is the local page's server. k is a random per-run token: the page
 // URL the tray opens carries it, and every API call needs it. Binding to
 // 127.0.0.1 keeps the page off the LAN; the token keeps a random website open
@@ -740,6 +747,16 @@ func newPcMux(q *pcQueue, token string) *http.ServeMux {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	})
+	mux.HandleFunc("/api/console/status", func(w http.ResponseWriter, r *http.Request) {
+		if !allowed(w, r) {
+			return
+		}
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		writeJSON(w, http.StatusOK, liveStatus.snapshot(pagePairing, pageStore))
 	})
 	return mux
 }
