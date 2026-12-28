@@ -26852,8 +26852,14 @@ static void FillHomeTileViews(HomePageView &view, const Shell &shell, const Libr
         unsigned long want = 0;
         if (tile.kind == UI_TILE_KIND_GAME)
             want = tile.titleId;
-        else if (tile.kind == UI_TILE_KIND_RECENT && tile.recent < g_recentCount)
-            want = g_recents[tile.recent].titleId;
+        else if (tile.kind == UI_TILE_KIND_RECENT)
+        {
+            // The nth game played: an app played between them isn't one -
+            // Recents.txt has those too, by their cover keys.
+            for (int k = 0, n = 0; k < g_recentCount && want == 0; ++k)
+                if (!IsHomebrewCoverKey(g_recents[k].titleId) && n++ == tile.recent)
+                    want = g_recents[k].titleId;
+        }
         if (tile.kind == UI_TILE_KIND_GAME || tile.kind == UI_TILE_KIND_RECENT)
         {
             for (int g = 0; g < lib.count && v.titleId == 0; ++g)
@@ -27217,9 +27223,13 @@ static int CarouselOrder(const Library &lib, int *out, int most)
         const int games = cachedCount;
         // Favourites and a collection take apps from every page, by their marks.
         const bool byMarks = g_shelvesRead && (show == CAROUSEL_SHOW_FAVOURITES || ShowIsCollection(show));
+        // Recently played (All games by Played lately) takes the ports
+        // played too: they're games, though their page is the Ports one.
+        const bool playedPorts = show == CAROUSEL_SHOW_ALL && g_carouselOrder == 1;
         for (int sh = 0; sh < SHELF_COUNT; ++sh)
         {
-            if (!byMarks && !ShowTakesShelf(show, sh))
+            const bool onlyPlayed = playedPorts && sh == SHELF_PORTS && g_shelvesRead;
+            if (!byMarks && !ShowTakesShelf(show, sh) && !onlyPlayed)
                 continue;
             for (int i = 0; i < g_shelves[sh].count && cachedCount < HOME_TILES_MAX; ++i)
             {
@@ -27235,7 +27245,7 @@ static int CarouselOrder(const Library &lib, int *out, int most)
                 if (g_carouselOrder == 1)
                 {
                     FILETIME played;
-                    if (app.titleId != 0 && LastPlayedOf(app.titleId, &played))
+                    if (LastPlayedOf(g_shelves[sh].coverKeys[i], &played))
                         t = ((unsigned long long)played.dwHighDateTime << 32) | played.dwLowDateTime;
                 }
                 else if (g_carouselOrder == 2)
@@ -27248,6 +27258,8 @@ static int CarouselOrder(const Library &lib, int *out, int most)
                         t = ((unsigned long long)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
                     }
                 }
+                if (onlyPlayed && t == 0)
+                    continue; // a port never played isn't a recent one
                 when[cachedCount] = t;
                 cached[cachedCount++] = ShelfEntry(sh, i);
             }
@@ -27766,7 +27778,7 @@ static void FocusLastPlayedOnHome(Shell &shell, const Library &lib)
     for (int i = 0; i < view.recentCount; ++i)
     {
         const HomeRecentView &tile = view.recents[i];
-        if (!tile.disc && !tile.app && !tile.favourites && tile.titleId == g_recents[0].titleId)
+        if (!tile.disc && !tile.favourites && tile.titleId == g_recents[0].titleId) // an app's is its cover key
         {
             shell.homeSelected = i;
             return;
@@ -30858,6 +30870,9 @@ static void PlayApp(const InstalledGame &app)
     if (!ConfirmLeaving())
         return;
     dprintf("Starting app: %s (%s)\n", app.displayName, app.packagePath);
+    // Home's Recently played, as a game is: by its cover's key, which is its
+    // tile's - an app's own title ID is often shared, or none.
+    NoteGamePlayed(HomebrewCoverKey(app.displayName), 0);
     RenderLaunchFrame(Tr(STR_STARTING), app.displayName, app.titleId);
     LaunchApp(app.packagePath);
     ShowMessageUI(Tr(STR_COULDNT_START_IT), app.displayName, Tr(STR_THE_CONSOLES_LOADER_REFUSED_IT));

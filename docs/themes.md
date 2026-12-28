@@ -621,7 +621,9 @@ kind of game (**Homebrew** takes in the Homebrew page's apps too), the
 `ports`), your
 **Favourites**, or one of your collections (**Y → Add to collection** on a
 game; `collection-3` in `settings.txt`, by the collection's number, and
-**All games** again if it's deleted); a theme from before with `home-view: all` reads its **All
+**All games** again if it's deleted). **All games** by **Played lately** takes in the ports you've played
+too, in among the games; **Games and apps** by **Played lately** has every app by when you last
+started it. A theme from before with `home-view: all` reads its **All
 games** carousels as **Games and apps**. **Presets** has a small **A**: step
 to one, then press **A** to put it on. In Edit Home, move to a carousel
 with the D-pad to pick it, and **X** moves it. With nothing more that way
