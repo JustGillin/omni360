@@ -82,6 +82,8 @@ An **exFAT** or **NTFS** USB drive shows up in **Settings → Storage → Browse
 
 Covers, wallpapers, fonts, startup videos, music and trainers can be picked straight from one too. A folder of sounds can't: copy it to the hard drive first.
 
+**Copying and moving.** In **Browse files**, a copy or move runs in the background, one at a time, with its progress bar in the **Queue**. Once it's added, **View in the queue** goes there; **Stay here** keeps browsing.
+
 **Memory units.** A memory unit in either memory unit slot shows up in **Browse files** as `Mu0:` or `Mu1:`, with the same file actions as the hard drive: copy, move, rename, new folder and delete. A slot with no memory unit in it is left out. Built-in flash memory (such as a 4 GB Slim's) also shows up as `OnBoardMU:`, and over FTP as `/OnBoardMU`, so saves and profiles can be copied to a PC.
 
 **Installing from an ISO.** In **Browse files**, press **A** on an `.iso` (or **Y → Install**). It installs as that game's disc would, to the folder new games go to, and the ISO stays where it is. This is the way to install an ISO of 4 GB or more from an exFAT or NTFS drive. Several can wait in the Queue; keep the drive plugged in until they're done.

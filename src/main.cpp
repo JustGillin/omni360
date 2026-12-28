@@ -33318,7 +33318,14 @@ static void QueueFilesJobs(Shell &shell, FileJobKind kind, const int *targets, i
     ClearFilesMarks(pane);
     char what[96];
     FilesTargetsName(pane, targets, added > 0 ? added : count, what, sizeof(what));
-    if (added == count)
+    if (added == count && kind != FILE_JOB_DELETE)
+    {
+        // A copy or move can take minutes with nothing to see here (#185):
+        // the Queue has its bar, so offer to go there, as the Store does.
+        if (AskViewQueue(what, 0))
+            OpenQueueCards(shell);
+    }
+    else if (added == count)
         ShowShellToast(Tr(STR_ADDED_TO_THE_QUEUE), what, UI_TOAST_SUCCESS);
     else if (added > 0)
     {
