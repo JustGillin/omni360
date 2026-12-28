@@ -122,6 +122,14 @@ int httpRequestHTTPS(const std::string URL, HttpMethod method, const char *reque
                      DownloadProgressFn progressFn = NULL,
                      bool appendToFile = false);
 
+/// A download into a file from its start may be handed to the PC helper too,
+/// on this thread, while this is on: one appending always may. The caller
+/// must then carry on itself - the hand-off returns 206 with the file cut
+/// short, and a Range request for the rest goes through the helper. A port's
+/// game (DownloadQueue.cpp) turns it on around its fetch, as it knows how
+/// big the file should be.
+void HttpAllowFreshHandoff(bool allow);
+
 /// @brief A connection kept open across a run of small GET requests.
 ///
 /// httpRequestHTTPS opens a new connection for every request - DNS lookup,

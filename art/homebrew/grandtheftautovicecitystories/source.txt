@@ -1,0 +1,4 @@
+LaunchBox Games Database, Grand Theft Auto: Vice City Stories (Sony Playstation 2):
+cover (Box - Front, North America): https://images.launchbox-app.com/fa6f21ab-8535-4234-9977-a20e6ba90fb7.jpg
+wallpaper (Fanart - Background, Grand Theft Auto: Vice City Stories (Sony Playstation 2)): https://images.launchbox-app.com/f7eb08ce-d09a-44c9-80bc-9f093baabb0d.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

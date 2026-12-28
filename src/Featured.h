@@ -87,7 +87,7 @@ void GetServiceNotice(char *out, size_t outSize);
 //
 // The releases are asked for when the Homebrew page first opens, not at
 // start, so a console that never opens it never asks.
-#define FEATURED_HOMEBREW_MAX 64 // the homebrew and the ports together; about 3.5 KB each
+#define FEATURED_HOMEBREW_MAX 64 // the homebrew and the ports together; about 5 KB each
 
 enum FeaturedRelease
 {
@@ -99,8 +99,10 @@ enum FeaturedRelease
 };
 
 // One file of a port's game. Most games are one; Killer Instinct's two
-// arcade boards are four (a zip and a disc each).
-#define PORT_GAME_FILES_MAX 4
+// arcade boards are four (a zip and a disc each), and Ridge Racer
+// Collection's three games and two chips are six MAME zips. 0.45.0 and
+// older read four, and leave a port with more out.
+#define PORT_GAME_FILES_MAX 8
 
 struct PortGameFile
 {

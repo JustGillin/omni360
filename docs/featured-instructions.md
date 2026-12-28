@@ -188,9 +188,10 @@ no **kind**, plus:
   ask. Omni360 0.41.0 and older leave such an entry out.
 - **game** can be left out for a port that comes with its game's files
   (Tomb Raider on OpenLara). For a game of several files, **game** is a list
-  of up to four objects like the one above, fetched in order, the first
+  of up to eight objects like the one above, fetched in order, the first
   giving the **name** (Killer Instinct's two MAME zips and two `.chd`
-  discs). Omni360 0.42.0 and older leave a port with a list out, so a port
+  discs). Omni360 0.45.0 and older read four, and leave out a port with more
+  (Ridge Racer Collection's six). Omni360 0.42.0 and older leave a port with a list out, so a port
   those versions can't install (one with a `save_as` in a folder) gives a
   list of one.
 - **unpack**: the folder inside the release's zip or `.7z` that is the port:

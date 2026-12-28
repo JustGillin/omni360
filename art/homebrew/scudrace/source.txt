@@ -1,0 +1,4 @@
+LaunchBox Games Database, Scud Race (Sega Model 3):
+cover (Advertisement Flyer - Front, World): https://images.launchbox-app.com/fd3ac7b0-3e85-4811-9b53-55f1514ae476.jpg
+wallpaper (Fanart - Background, Scud Race (Arcade)): https://images.launchbox-app.com/f2191ce0-1723-449c-843e-c2c23e14df50.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

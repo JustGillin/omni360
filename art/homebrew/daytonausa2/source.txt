@@ -1,0 +1,4 @@
+LaunchBox Games Database, Daytona USA 2: Power Edition (Arcade):
+cover (Advertisement Flyer - Front, World): https://images.launchbox-app.com/e68a20ff-7027-428f-be23-d40b3a5adf6a.jpg
+wallpaper (Fanart - Background, Daytona USA 2: Power Edition (Arcade)): https://images.launchbox-app.com/r2_1e74f2a7-2bf4-4e47-8c82-5036dbadf8b7.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

@@ -1,0 +1,4 @@
+LaunchBox Games Database, Driver 2: The Wheelman Is Back (Sony Playstation):
+cover (Box - Front, North America): https://images.launchbox-app.com/92af4416-0eab-4a0e-bb71-c93fe23fac02.jpg
+wallpaper (Fanart - Background, Driver 2: The Wheelman Is Back (Sony Playstation)): https://images.launchbox-app.com/27124066-4d39-442a-911a-4c08ba103d65.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

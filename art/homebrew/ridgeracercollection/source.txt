@@ -1,0 +1,4 @@
+LaunchBox Games Database, Ridge Racer (Arcade):
+cover (Advertisement Flyer - Front, World): https://images.launchbox-app.com/dd495429-1560-4c70-9956-fc8431e9acbf.jpg
+wallpaper (Fanart - Background, Ridge Racer (Arcade)): https://images.launchbox-app.com/r2_d5ec618e-130c-4089-8b7b-481bdd2edab5.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

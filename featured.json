@@ -436,6 +436,171 @@
           "zip_size": 14256713
         }
       ]
+    },
+    {
+      "name": "Scud Race",
+      "author": "wanszai",
+      "repo": "wanszai/Scud-Race",
+      "asset": "-X360.zip",
+      "unpack": "ScudRace",
+      "folder": "Scud Race",
+      "description": "Scud Race (Sega Super GT), the 1996 Model 3 arcade game, from its decompilation, running natively on the Xbox 360 in HD, with System Link and online races against PC and Xbox Series X players.\n\nPut your own MP3s in a Music folder in its folder to change the music.",
+      "game": {
+        "name": "Scud Race (arcade)",
+        "url": "https://archive.org/download/mame-roms-non-merged/MAME%20ROMs%20%28non-merged%29/scud.zip",
+        "take": ".zip",
+        "save_as": "scud.zip",
+        "size": 63211364,
+        "zip_size": 63211364
+      }
+    },
+    {
+      "name": "Daytona USA 2: Power Edition",
+      "author": "wanszai",
+      "repo": "wanszai/DaytonaUSA2",
+      "asset": "-X360.zip",
+      "unpack": "DaytonaUSA2",
+      "folder": "Daytona USA 2",
+      "description": "Daytona USA 2: Power Edition, the 1998 Model 3 arcade game, from its decompilation, running natively on the Xbox 360 in HD, with System Link and online races against PC and Xbox Series X players.",
+      "game": {
+        "name": "Daytona USA 2: Power Edition (arcade)",
+        "url": "https://archive.org/download/mame-roms-non-merged/MAME%20ROMs%20%28non-merged%29/dayto2pe.zip",
+        "take": ".zip",
+        "save_as": "dayto2pe.zip",
+        "size": 89095305,
+        "zip_size": 89095305
+      }
+    },
+    {
+      "name": "Virtua Racing",
+      "author": "wanszai",
+      "repo": "wanszai/Virtua-Racing---Xbox360",
+      "asset": "XBOX360-*.zip",
+      "unpack": "VirtuaRacing",
+      "folder": "Virtua Racing",
+      "description": "Virtua Racing, the 1992 Model 1 arcade game, on the Xbox 360 at 60 FPS in widescreen HD, through an emulator of its board made for it, with rumble and a racing wheel's force feedback.",
+      "game": [
+        {
+          "name": "Virtua Racing (arcade)",
+          "url": "https://archive.org/download/mame-roms-non-merged/MAME%20ROMs%20%28non-merged%29/vr.zip",
+          "take": ".zip",
+          "save_as": "roms\\vr.zip",
+          "size": 9774991,
+          "zip_size": 9774991
+        }
+      ]
+    },
+    {
+      "name": "Ridge Racer Collection",
+      "author": "wanszai",
+      "repo": "wanszai/Ridge-Racer-Collection",
+      "asset": "RidgeRacerCollectionX360_*.zip",
+      "unpack": "RidgeRacerCollection",
+      "folder": "Ridge Racer Collection",
+      "description": "Ridge Racer, Ridge Racer 2 and Rave Racer, Namco's System 22 arcade games, on the Xbox 360 through an emulator of the board made for them, with up to eight players online in Ridge Racer 2 and Rave Racer, against PC and Xbox Series X players too.",
+      "game": [
+        {
+          "name": "Ridge Racer, Ridge Racer 2 and Rave Racer (arcade, World)",
+          "url": "https://archive.org/download/mame-roms-non-merged/MAME%20ROMs%20%28non-merged%29/ridgerac.zip",
+          "take": ".zip",
+          "save_as": "roms\\ridgerac.zip",
+          "size": 7216535,
+          "zip_size": 7216535
+        },
+        {
+          "url": "https://archive.org/download/mame-roms-non-merged/MAME%20ROMs%20%28non-merged%29/ridgeracb.zip",
+          "take": ".zip",
+          "save_as": "roms\\ridgeracb.zip",
+          "size": 7216574,
+          "zip_size": 7216574
+        },
+        {
+          "url": "https://archive.org/download/mame-roms-non-merged/MAME%20ROMs%20%28non-merged%29/ridgera2.zip",
+          "take": ".zip",
+          "save_as": "roms\\ridgera2.zip",
+          "size": 7586082,
+          "zip_size": 7586082
+        },
+        {
+          "url": "https://archive.org/download/mame-roms-non-merged/MAME%20ROMs%20%28non-merged%29/raverace.zip",
+          "take": ".zip",
+          "save_as": "roms\\raverace.zip",
+          "size": 14115341,
+          "zip_size": 14115341
+        },
+        {
+          "url": "https://archive.org/download/mame-roms-non-merged/MAME%20ROMs%20%28non-merged%29/namcoc71.zip",
+          "take": ".zip",
+          "save_as": "roms\\namcoc71.zip",
+          "size": 2756,
+          "zip_size": 2756
+        },
+        {
+          "url": "https://archive.org/download/mame-roms-non-merged/MAME%20ROMs%20%28non-merged%29/namcoc74.zip",
+          "take": ".zip",
+          "save_as": "roms\\namcoc74.zip",
+          "size": 6936,
+          "zip_size": 6936
+        }
+      ]
+    },
+    {
+      "name": "Dirt Dash",
+      "author": "wanszai",
+      "repo": "wanszai/Dirt-Dash-XBOX-360-Releases",
+      "asset": ".zip",
+      "unpack": "DirtDash",
+      "folder": "Dirt Dash",
+      "description": "Dirt Dash, Namco's 1995 System 22 rally arcade game, on the Xbox 360 at full speed in widescreen HD, through an emulator of the board made for it. One player: the game has no multiplayer.",
+      "game": [
+        {
+          "name": "Dirt Dash (arcade)",
+          "url": "https://archive.org/download/mame-roms-non-merged/MAME%20ROMs%20%28non-merged%29/dirtdash.zip",
+          "take": ".zip",
+          "save_as": "roms\\dirtdash.zip",
+          "size": 17266932,
+          "zip_size": 17266932
+        },
+        {
+          "url": "https://archive.org/download/mame-roms-non-merged/MAME%20ROMs%20%28non-merged%29/namcoc71.zip",
+          "take": ".zip",
+          "save_as": "roms\\namcoc71.zip",
+          "size": 2756,
+          "zip_size": 2756
+        }
+      ]
+    },
+    {
+      "name": "Driver 2",
+      "author": "Dh0mp5eur",
+      "repo": "Dh0mp5eur/REDRIVER2-X360",
+      "asset": ".zip",
+      "unpack": "Driver2",
+      "folder": "Driver 2",
+      "description": "Driver 2, the 2000 PlayStation game, from REDRIVER2's reverse-engineered source, running natively on the Xbox 360.\n\nOn its first start it makes the game's files from the two discs, which took a minute and a half on its maker's console, then deletes the discs. It needs about 2.3 GB free for that, and about 1 GB after.",
+      "game": {
+        "name": "Driver 2 (USA) (v1.1), both discs",
+        "url": "https://archive.org/download/Driver2-LivBs/PSX/Driver%202%20-%20The%20Wheelman%20Is%20Back%20%28USA%29.zip",
+        "take": ".bin",
+        "zip_size": 847298079
+      }
+    },
+    {
+      "name": "Grand Theft Auto: Vice City Stories",
+      "author": "Sebastian007bennyS",
+      "repo": "Sebastian007bennyS/VCS360",
+      "asset": "-BETA.zip",
+      "unpack": "VCS360-BETA",
+      "folder": "Grand Theft Auto - Vice City Stories",
+      "description": "Grand Theft Auto: Vice City Stories, the 2007 PlayStation 2 game, recompiled to run natively on the Xbox 360. A beta.\n\nOn its first start, open Updates and choose Check now, then Install, which takes several minutes: it needs the network and the right time on the console. Then choose Play. Back + Start in the game goes back to its launcher.",
+      "game": {
+        "name": "Grand Theft Auto: Vice City Stories (USA) (SLUS-21590)",
+        "url": "https://archive.org/download/gta-vcs/GTA_VCS.iso",
+        "take": ".iso",
+        "save_as": "vcs.iso",
+        "size": 4149182464,
+        "zip_size": 4149182464
+      }
     }
   ]
 }

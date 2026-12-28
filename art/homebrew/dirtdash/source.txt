@@ -1,0 +1,4 @@
+LaunchBox Games Database, Dirt Dash (Arcade):
+cover (Advertisement Flyer - Front, United Kingdom): https://images.launchbox-app.com/99ae9c4e-ebb9-4518-8149-427166db6430.jpg
+wallpaper (Fanart - Background, Dirt Dash (Microsoft Xbox 360)): https://images.launchbox-app.com/d7ee4770-6df4-49e9-b5e2-7ba4227ca761.png
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

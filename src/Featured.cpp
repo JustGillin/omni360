@@ -294,7 +294,7 @@ static bool ReadPortGame(const cJSON *item, FeaturedHomebrew &hb)
 // same repo and file is kept.
 static void ReadHomebrew(const cJSON *root)
 {
-    // On the heap: the whole list is 128 KB, too much for a thread's stack.
+    // On the heap: the whole list is 320 KB, too much for a thread's stack.
     FeaturedHomebrew *list = (FeaturedHomebrew *)malloc(FEATURED_HOMEBREW_MAX * sizeof(FeaturedHomebrew));
     if (list == NULL)
         return;
@@ -650,6 +650,9 @@ void GetServiceNotice(char *out, size_t outSize)
 // ---------------------------------------------------------------------------
 
 #define RELEASE_URL     "https://api.github.com/repos/%s/releases/latest"
+// A repo whose every release is a pre-release (VCS360's betas) has no
+// "latest": its newest release, of any kind, is the one asked for then.
+#define NEWEST_URL      "https://api.github.com/repos/%s/releases?per_page=1"
 #define RELEASE_ACCEPT  "Accept: application/vnd.github+json\r\n"
 #define RELEASE_MAX     (256 * 1024) // a release's notes are in the reply too; Tube360's was 23 KB
 
@@ -672,12 +675,14 @@ static bool AssetMatches(const char *name, const char *asset)
 }
 
 // The latest release's file for hb from GitHub's reply: version, date,
-// address and size into *hb. FEATURED_RELEASE_FOUND or _NO_FILE.
+// address and size into *hb. FEATURED_RELEASE_FOUND or _NO_FILE. The reply
+// is one release, or for NEWEST_URL a list of one.
 static int ReadRelease(const char *reply, size_t len, FeaturedHomebrew *hb)
 {
-    cJSON *root = cJSON_ParseWithLength(reply, len);
-    if (root == NULL)
+    cJSON *parsed = cJSON_ParseWithLength(reply, len);
+    if (parsed == NULL)
         return FEATURED_RELEASE_FAILED;
+    const cJSON *root = cJSON_IsArray(parsed) ? cJSON_GetArrayItem(parsed, 0) : parsed;
     int result = FEATURED_RELEASE_NO_FILE;
 
     // Only a file of this repo's own releases, on github.com.
@@ -705,7 +710,7 @@ static int ReadRelease(const char *reply, size_t len, FeaturedHomebrew *hb)
         result = FEATURED_RELEASE_FOUND;
         break;
     }
-    cJSON_Delete(root);
+    cJSON_Delete(parsed);
     return result;
 }
 
@@ -762,7 +767,16 @@ static DWORD WINAPI LookUpEntry(LPVOID)
             _snprintf(url, sizeof(url), RELEASE_URL, hb.repo);
             url[sizeof(url) - 1] = '\0';
             unsigned long long len = RELEASE_MAX;
-            const int status = HttpsSessionGet(session, url, RELEASE_ACCEPT, reply, &len);
+            int status = HttpsSessionGet(session, url, RELEASE_ACCEPT, reply, &len);
+            if (status == 404)
+            {
+                _snprintf(url, sizeof(url), NEWEST_URL, hb.repo);
+                url[sizeof(url) - 1] = '\0';
+                len = RELEASE_MAX;
+                status = HttpsSessionGet(session, url, RELEASE_ACCEPT, reply, &len);
+                if (status == 200 && len <= RELEASE_MAX && len < 8)
+                    status = 404; // "[]": no release at all
+            }
             if (status == 200 && len <= RELEASE_MAX)
             {
                 reply[len] = '\0';

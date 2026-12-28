@@ -588,6 +588,9 @@ static __declspec(thread) DownloadProgressFn t_handoffInner = NULL;
 static __declspec(thread) const char *t_handoffUrl = NULL;
 static __declspec(thread) DWORD t_handoffChecked = 0;
 static __declspec(thread) bool t_handedOff = false;
+static __declspec(thread) bool t_freshHandoff = false;
+
+void HttpAllowFreshHandoff(bool allow) { t_freshHandoff = allow; }
 
 int DumpResponse(XboxTLSContext *ctx,
                  const std::string filename,
@@ -1550,13 +1553,14 @@ int httpRequestHTTPS(const std::string URL, HttpMethod method, const char *reque
     // Step 7: Read and print response
     if (downloadIntoFile)
     {
-        // A resumable download (appending) of an archive.org file is handed
-        // to the PC helper if it comes back part way through.
+        // A resumable download (appending, or from the start where the
+        // caller allows it) of an archive.org file is handed to the PC
+        // helper if it comes back part way through.
         t_handedOff = false;
         t_handoffInner = progressFn;
         t_handoffUrl = URL.c_str();
         t_handoffChecked = GetTickCount();
-        DownloadProgressFn fileProgress = appendToFile ? HandoffProgress : progressFn;
+        DownloadProgressFn fileProgress = appendToFile || t_freshHandoff ? HandoffProgress : progressFn;
 
         httpStatus = DumpResponse(&ctx, fileName, NULL, NULL, dataBuffer, outputBufferSize, cookieOutBuffer,
                                   cookieOutBufferSize, printFunction, knownTotalSize, fileProgress, appendToFile);

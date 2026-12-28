@@ -16,6 +16,7 @@ import json
 import os
 import re
 import sys
+import urllib.error
 import urllib.request
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
@@ -27,7 +28,7 @@ HOMEBREW_MAX_OLD = 24 # what apps before 0.42 read
 HOMEBREW_FIELDS = {'name': 63, 'author': 63, 'description': 599, 'repo': 95, 'asset': 47, 'folder': 41}
 HOMEBREW_KINDS = ('app', 'homebrew', 'emulator')
 PORT_FIELDS = {'unpack': 47, 'url': 255, 'version': 47, 'date': 11}
-PORT_GAME_FILES_MAX = 4  # Featured.h
+PORT_GAME_FILES_MAX = 8  # Featured.h (0.45.0 and older read 4)
 GAME_FIELDS = {'name': 95, 'url': 299, 'take': 23, 'save_as': 47}
 GAME_URL = 'https://archive.org/download/'
 
@@ -216,11 +217,24 @@ def check_homebrew(items, releases, errors, warnings):
             if item.get('size') and size != item['size']:
                 errors.append('%s: the file is %d bytes, not the %d its size says' % (where, size, item['size']))
         if releases and REPO.match(item.get('repo', '')):
+            # As Featured.cpp: the latest release, or where every release is
+            # a pre-release, and there's no latest, the newest of any kind.
             url = 'https://api.github.com/repos/%s/releases/latest' % item['repo']
             try:
-                request = urllib.request.Request(url, headers={'Accept': 'application/vnd.github+json'})
-                with urllib.request.urlopen(request, timeout=15) as r:
-                    release = json.load(r)
+                try:
+                    request = urllib.request.Request(url, headers={'Accept': 'application/vnd.github+json'})
+                    with urllib.request.urlopen(request, timeout=15) as r:
+                        release = json.load(r)
+                except urllib.error.HTTPError as e:
+                    if e.code != 404:
+                        raise
+                    request = urllib.request.Request(url.replace('/latest', '?per_page=1'),
+                                                     headers={'Accept': 'application/vnd.github+json'})
+                    with urllib.request.urlopen(request, timeout=15) as r:
+                        newest = json.load(r)
+                    if not newest:
+                        raise
+                    release = newest[0]
             except Exception as e:
                 errors.append('%s: GitHub: %s' % (where, e))
                 continue

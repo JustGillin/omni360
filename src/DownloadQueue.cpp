@@ -141,7 +141,7 @@ static void SyncView(QueueJob &job)
 // ---------------------------------------------------------------------------
 
 #define QUEUE_STATE_FILE "game:\\QueuedDownloads.txt"
-#define QUEUE_STATE_MAX  (160 * 1024) // 32 jobs, a port with four game files being the longest
+#define QUEUE_STATE_MAX  (160 * 1024) // 32 jobs, a port with eight game files (about 3.5 KB) being the longest
 
 // How many finished rows are kept, the oldest dropped. The jobs still to do
 // are written first and are never dropped for a record's sake.
@@ -989,6 +989,11 @@ static bool FetchPortGameFile(const QueueJob &job, const char *dest, const PortG
         else
             _snprintf(headers, sizeof(headers), "%s", job.authHeader);
         headers[sizeof(headers) - 1] = '\0';
+        // A PC helper that starts part way through takes the rest: the
+        // transfer stops, cut short, and the loop below asks it for the
+        // rest. Only with the size known, to tell a cut-off file from a
+        // whole one.
+        HttpAllowFreshHandoff(game.zipSize > 0);
         g_progressBase = staged;
         status = httpRequestHTTPS(server, HTTP_GET, NULL, headers, zipPath, NULL, NULL, true, NULL, 0, dprintf, 0,
                                   WorkerDownloadProgress, staged > 0);
@@ -1003,6 +1008,21 @@ static bool FetchPortGameFile(const QueueJob &job, const char *dest, const PortG
             status = httpRequestHTTPS(server, HTTP_GET, NULL, job.authHeader, zipPath, NULL, NULL, true, NULL, 0,
                                       dprintf, 0, WorkerDownloadProgress);
         }
+        for (int resume = 0; resume < 3 && game.zipSize > 0 && (status == 200 || status == 206) &&
+                             !ActiveJobCancelled(); ++resume)
+        {
+            const unsigned long long have = FileSizeOf(zipPath);
+            if (have == 0 || have >= game.zipSize)
+                break;
+            dprintf("[port] %I64u of %I64u bytes here - asking for the rest\n", have, game.zipSize);
+            _snprintf(headers, sizeof(headers), "%sRange: bytes=%I64u-\r\n", job.authHeader, have);
+            headers[sizeof(headers) - 1] = '\0';
+            g_progressBase = have;
+            status = httpRequestHTTPS(server, HTTP_GET, NULL, headers, zipPath, NULL, NULL, true, NULL, 0, dprintf,
+                                      0, WorkerDownloadProgress, true);
+            g_progressBase = 0;
+        }
+        HttpAllowFreshHandoff(false);
     }
 
     if (status != 200 && status != 206)
@@ -2062,10 +2082,12 @@ int SnapshotDownloadQueue(QueueJobSnapshot *out, int maxJobs)
     {
         const QueueJob &job = g_jobs[order[i]];
         out[i] = job.view;
-        // The PC helper: an Arcade game or whole DLC pack coming through it
-        // now, or fetched ahead while it waits. (One job runs at a time, so a
-        // routed transfer going is this one's.)
-        out[i].viaPc = job.state == QUEUE_ACTIVE && job.kind == QUEUE_JOB_DLC_PACK && PcHelperTransferActive();
+        // The PC helper: an Arcade game, whole DLC pack or port's game coming
+        // through it now, or fetched ahead while it waits. (One job runs at a
+        // time, so a routed transfer going is this one's.)
+        out[i].viaPc = job.state == QUEUE_ACTIVE &&
+                       (job.kind == QUEUE_JOB_DLC_PACK || (job.kind == QUEUE_JOB_HOMEBREW && job.homebrew.gameCount > 0)) &&
+                       PcHelperTransferActive();
         out[i].pcKnown = false;
         if ((job.state == QUEUE_WAITING || job.state == QUEUE_PAUSED) && job.kind == QUEUE_JOB_DLC_PACK &&
             job.pack.only[0] == '\0')
