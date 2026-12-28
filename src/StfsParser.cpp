@@ -16,6 +16,7 @@ against your own installed games once this builds.
 #include "StfsParser.h"
 #include "ScanProgress.h" // a library read's progress, issue #21
 #include "FolderGames.h"  // an extracted game left in a content folder, issue #46
+#include "MultiDisc.h"    // disc numbers ISO2GOD left at 0, from the name
 
 #include <xtl.h>
 #include <stdio.h>
@@ -407,12 +408,26 @@ bool StfsParseTitleInfo(const unsigned char *header, unsigned long length, StfsT
 
     // The execution info: media ID at 0x354, disc number and the set's disc
     // count at 0x366/0x367 (as GodConvert writes them).
-    outInfo->mediaId = ReadBE32(header + 0x0354);
-    outInfo->discNumber = header[0x0366];
-    outInfo->discCount = header[0x0367];
+    ParseStfsDiscFields(header, actuallyRead, &outInfo->mediaId, &outInfo->discNumber, &outInfo->discCount);
+    outInfo->discHint = DISC_HINT_NONE;
 
     DecodeDisplayName(header + 0x0411, 0x80, outInfo->displayName, sizeof(outInfo->displayName),
                       PackageUsesUtf16BE(header, actuallyRead));
+
+    // ISO2GOD and some other converters leave the disc bytes at 0. The
+    // display name often still says "Disc 2" or "Play Disc".
+    {
+        MultiDiscEntry hint;
+        memset(&hint, 0, sizeof(hint));
+        hint.mediaId = outInfo->mediaId;
+        hint.discNumber = outInfo->discNumber;
+        hint.discCount = outInfo->discCount;
+        strncpy(hint.displayName, outInfo->displayName, sizeof(hint.displayName) - 1);
+        ApplyDiscNameFallback(&hint);
+        outInfo->discNumber = hint.discNumber;
+        outInfo->discCount = hint.discCount;
+        outInfo->discHint = hint.discHint;
+    }
 
     // Only look for a thumbnail if the file actually extends that far - a
     // small header (common for GOD packages) may not have this section at
@@ -735,11 +750,28 @@ int EnumerateInstalledGames(const char *contentBasePath, InstalledGame *outGames
                         g->mediaId = info.contentType == 0x00005000 ? 0 : info.mediaId;
                         g->discNumber = info.discNumber;
                         g->discCount = info.discCount;
+                        g->discHint = info.discHint;
                         strncpy(g->displayName, info.displayName, sizeof(g->displayName) - 1);
                         g->displayName[sizeof(g->displayName) - 1] = '\0';
                         strncpy(g->packagePath, packagePath, sizeof(g->packagePath) - 1);
                         g->packagePath[sizeof(g->packagePath) - 1] = '\0';
                         g->folder = false;
+                        {
+                            MultiDiscEntry hint;
+                            memset(&hint, 0, sizeof(hint));
+                            hint.titleId = g->titleId;
+                            hint.contentType = g->contentType;
+                            hint.mediaId = g->mediaId;
+                            hint.discNumber = g->discNumber;
+                            hint.discCount = g->discCount;
+                            hint.discHint = g->discHint;
+                            strncpy(hint.displayName, g->displayName, sizeof(hint.displayName) - 1);
+                            strncpy(hint.path, g->packagePath, sizeof(hint.path) - 1);
+                            ApplyDiscNameFallback(&hint);
+                            g->discNumber = hint.discNumber;
+                            g->discCount = hint.discCount;
+                            g->discHint = hint.discHint;
+                        }
 
                         // The images move into the game, so the library
                         // never has to read this header again.

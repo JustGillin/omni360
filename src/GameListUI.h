@@ -2801,6 +2801,13 @@ int ShowAlertListYActionUI(const char *heading, const char *message, const char 
                            int count, int focus, bool notesBelow, const WCHAR *yLabel, bool *yPressed,
                            const int *icons = NULL);
 
+// The same, with X as a second action on the focused row - xLabel in the
+// footer: it returns the row too, with *xPressed set. Choose a disc uses
+// this to set or clear the default play disc.
+int ShowAlertListXActionUI(const char *heading, const char *message, const char **labels, const char **notes,
+                           int count, int focus, bool notesBelow, const WCHAR *xLabel, bool *xPressed,
+                           const int *icons = NULL);
+
 // Change cover's adjusting: for the focused row, its picture cut again,
 // moved by the right stick's travel (moveX right, moveY down, in its
 // position's 0-1 range - only the way it has room to go counts), and

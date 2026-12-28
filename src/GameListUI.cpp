@@ -10820,6 +10820,11 @@ static bool g_alertYCancels = false;
 static const WCHAR *g_alertYLabel = NULL;
 static bool g_alertYPressed = false;
 
+// Set around a list whose X is a second action on the focused row - see
+// ShowAlertListXActionUI.
+static const WCHAR *g_alertXLabel = NULL;
+static bool g_alertXPressed = false;
+
 // Set around a list of rows each turned on or off - see ShowAlertToggleListUI:
 // A's word for each row, and B's.
 static const WCHAR *const *g_alertRowPickLabels = NULL;
@@ -10965,6 +10970,11 @@ static int RunAlert(const char *heading, const char *message, const char *detail
             hints[hintCount].sprite = SpriteForButton(UI_BUTTON_Y);
             hints[hintCount++].label = g_alertYLabel;
         }
+        if (list && g_alertXLabel != NULL)
+        {
+            hints[hintCount].sprite = SpriteForButton(UI_BUTTON_X);
+            hints[hintCount++].label = g_alertXLabel;
+        }
         hints[hintCount].sprite = SpriteForButton(UI_BUTTON_B); // last, as on every page
         hints[hintCount++].label = list ? (g_alertBackLabel != NULL ? g_alertBackLabel : TrW(STR_BUTTON_BACK))
                                         : TrW(STR_BUTTON_CANCEL);
@@ -11034,6 +11044,14 @@ static int RunAlert(const char *heading, const char *message, const char *detail
             {
                 PlayUiSound(UI_SOUND_SELECT);
                 g_alertYPressed = true;
+                result = focus;
+                closing = true;
+            }
+            else if (list && g_alertXLabel != NULL && (input.pressed & XINPUT_GAMEPAD_X) &&
+                     AlertRowPicks(rowKinds, focus))
+            {
+                PlayUiSound(UI_SOUND_SELECT);
+                g_alertXPressed = true;
                 result = focus;
                 closing = true;
             }
@@ -11330,6 +11348,21 @@ int ShowAlertListYActionUI(const char *heading, const char *message, const char 
     *yPressed = g_alertYPressed && result >= 0;
     g_alertYLabel = NULL;
     g_alertYPressed = false;
+    return result;
+}
+
+int ShowAlertListXActionUI(const char *heading, const char *message, const char **labels, const char **notes,
+                           int count, int focus, bool notesBelow, const WCHAR *xLabel, bool *xPressed,
+                           const int *icons)
+{
+    g_alertXLabel = xLabel;
+    g_alertXPressed = false;
+    const int result =
+        RunAlert(heading, message, NULL, 5, NULL, 0, labels, notes, count, focus, icons, NULL, notesBelow);
+    if (xPressed != NULL)
+        *xPressed = g_alertXPressed && result >= 0;
+    g_alertXLabel = NULL;
+    g_alertXPressed = false;
     return result;
 }
 

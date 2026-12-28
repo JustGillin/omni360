@@ -11,9 +11,11 @@ DESCRIPTION : Favourites, hidden and renamed games - see GameMarks.h.
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef GAME_MARKS_FILE
 #define GAME_MARKS_FILE "game:\\GameMarks.txt"
+#endif
 #define GAME_MARKS_MAX  2048 // a collection holds a line a game
-#define MARK_NAME_SIZE  256 // a launch file's folder path, at the most
+#define MARK_NAME_SIZE  512 // a launch file's or a preferred disc's path, at the most
 
 enum MarkKind
 {
@@ -22,6 +24,7 @@ enum MarkKind
     MARK_RENAME,
     MARK_LAUNCH_FILE, // name: the game's folder; shown: the file it starts from
     MARK_SOCKETS_ASKED, // name: the app's path; see SocketsAsked
+    MARK_PREFERRED_DISC, // name: stripped base name; shown: path; list: media ID; disc: number
     MARK_COLLECTION,    // a collection: titleId its ID, name its name
     MARK_IN_COLLECTION  // a game in one: list the collection's ID
 };
@@ -32,7 +35,8 @@ struct GameMark
     unsigned long titleId;
     char name[MARK_NAME_SIZE];   // the package's own
     char shown[MARK_NAME_SIZE];  // a rename's; empty otherwise
-    unsigned long list;          // MARK_IN_COLLECTION: the collection's ID
+    unsigned long list;          // MARK_IN_COLLECTION: the collection's ID; preferred disc: media ID
+    unsigned char disc;          // MARK_PREFERRED_DISC: disc number
 };
 
 static GameMark g_marks[GAME_MARKS_MAX];
@@ -78,9 +82,9 @@ void LoadGameMarks()
     while (fgets(line, sizeof(line), f) != NULL && g_markCount < GAME_MARKS_MAX)
     {
         line[strcspn(line, "\r\n")] = '\0';
-        char *fields[4] = { NULL, NULL, NULL, NULL };
+        char *fields[6] = { NULL, NULL, NULL, NULL, NULL, NULL };
         int n = 0;
-        for (char *p = line; n < 4;)
+        for (char *p = line; n < 6;)
         {
             fields[n++] = p;
             char *tab = strchr(p, '\t');
@@ -110,6 +114,8 @@ void LoadGameMarks()
             mark.kind = MARK_RENAME;
         else if (strcmp(fields[0], "exe") == 0 && n >= 4 && fields[3][0] != '\0')
             mark.kind = MARK_LAUNCH_FILE;
+        else if (strcmp(fields[0], "disc") == 0 && n >= 4 && fields[3][0] != '\0')
+            mark.kind = MARK_PREFERRED_DISC;
         else if (strcmp(fields[0], "list") == 0)
             mark.kind = MARK_COLLECTION;
         else if (strcmp(fields[0], "in") == 0 && n >= 4 && fields[3][0] != '\0')
@@ -118,8 +124,14 @@ void LoadGameMarks()
             continue;
         mark.titleId = strtoul(fields[1], NULL, 16);
         CopyName(mark.name, fields[2]);
-        CopyName(mark.shown, mark.kind == MARK_RENAME || mark.kind == MARK_LAUNCH_FILE ? fields[3] : "");
-        mark.list = mark.kind == MARK_IN_COLLECTION ? strtoul(fields[3], NULL, 16) : 0;
+        CopyName(mark.shown, (mark.kind == MARK_RENAME || mark.kind == MARK_LAUNCH_FILE ||
+                              mark.kind == MARK_PREFERRED_DISC) && n >= 4
+                                 ? fields[3]
+                                 : "");
+        mark.list = mark.kind == MARK_IN_COLLECTION ? strtoul(fields[3], NULL, 16)
+                    : mark.kind == MARK_PREFERRED_DISC && n >= 5 ? strtoul(fields[4], NULL, 16)
+                                                                : 0;
+        mark.disc = mark.kind == MARK_PREFERRED_DISC && n >= 6 ? (unsigned char)strtoul(fields[5], NULL, 10) : 0;
         g_markCount++;
     }
     fclose(f);
@@ -152,6 +164,9 @@ static bool SaveGameMarks()
             ok = fprintf(f, "list\t%08lX\t%s\r\n", mark.titleId, mark.name) > 0;
         else if (mark.kind == MARK_IN_COLLECTION)
             ok = fprintf(f, "in\t%08lX\t%s\t%08lX\r\n", mark.titleId, mark.name, mark.list) > 0;
+        else if (mark.kind == MARK_PREFERRED_DISC)
+            ok = fprintf(f, "disc\t%08lX\t%s\t%s\t%08lX\t%u\r\n", mark.titleId, mark.name, mark.shown, mark.list,
+                         (unsigned)mark.disc) > 0;
         else
             ok = fprintf(f, "%s\t%08lX\t%s\t%s\r\n", mark.kind == MARK_RENAME ? "name" : "exe", mark.titleId,
                          mark.name, mark.shown) > 0;
@@ -254,6 +269,54 @@ const char *LaunchFileFor(unsigned long titleId, const char *folder)
 {
     const int at = FindMark(MARK_LAUNCH_FILE, titleId, folder);
     return at >= 0 ? g_marks[at].shown : NULL;
+}
+
+bool PreferredDiscFor(unsigned long titleId, const char *baseName, PreferredDisc *out)
+{
+    if (out == NULL)
+        return false;
+    memset(out, 0, sizeof(*out));
+    const int at = FindMark(MARK_PREFERRED_DISC, titleId, baseName);
+    if (at < 0)
+        return false;
+    strncpy(out->path, g_marks[at].shown, sizeof(out->path) - 1);
+    out->path[sizeof(out->path) - 1] = '\0';
+    out->mediaId = g_marks[at].list;
+    out->discNumber = g_marks[at].disc;
+    return out->path[0] != '\0' || out->mediaId != 0 || out->discNumber != 0;
+}
+
+bool SetPreferredDisc(unsigned long titleId, const char *baseName, const char *path, unsigned long mediaId,
+                      unsigned char discNumber)
+{
+    const int at = FindMark(MARK_PREFERRED_DISC, titleId, baseName);
+    if (path == NULL || path[0] == '\0')
+    {
+        if (at < 0)
+            return true;
+        RemoveMark(at);
+        return SaveGameMarks();
+    }
+    if (at >= 0)
+    {
+        CopyName(g_marks[at].shown, path);
+        g_marks[at].list = mediaId;
+        g_marks[at].disc = discNumber;
+    }
+    else
+    {
+        if (g_markCount >= GAME_MARKS_MAX)
+            return false;
+        GameMark &mark = g_marks[g_markCount++];
+        memset(&mark, 0, sizeof(mark));
+        mark.kind = MARK_PREFERRED_DISC;
+        mark.titleId = titleId;
+        CopyName(mark.name, baseName);
+        CopyName(mark.shown, path);
+        mark.list = mediaId;
+        mark.disc = discNumber;
+    }
+    return SaveGameMarks();
 }
 
 bool SetLaunchFile(unsigned long titleId, const char *folder, const char *file)
