@@ -231,7 +231,8 @@ no **kind**, plus:
   addresses in the folder's `source.txt` rather than the files themselves.
 
 **Finding new ports.** `tools/find_ports.py` searches GitHub and Internet
-Archive (and Reddit's r/360hacks, given a Reddit app key) for ports and
+Archive (and Reddit's r/360hacks, given a Reddit app key) for ports, looks
+through every repo of the makers already in this file, and
 sorts what it finds by each one's latest release or upload: **Ready to add** has a `.xex` and needs nothing
 done on a PC, **Needs a PC step** has a `.xex` but its README asks for a tool
 run on a PC first, **No console build yet** is a port with no `.xex` released,

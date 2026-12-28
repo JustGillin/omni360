@@ -12,6 +12,9 @@ picks which ones get an entry in featured.json. The Port candidates workflow
 Where leads come from:
   - GitHub: repositories that talk about running on the Xbox 360, searched
     several ways and pushed to in the last --days days.
+  - The makers already in featured.json: every repo of theirs pushed to in
+    the last --days days, since a description often says only "X360", or
+    nothing about the console at all.
   - Internet Archive: software items uploaded in the last --days days that
     talk about the Xbox 360 and a port, a recomp or a xex. Internet Archive
     lists what's inside a .zip, .7z or .rar itself, so those are looked in.
@@ -78,6 +81,8 @@ GITHUB_QUERIES = [
     'topic:xbox-360-homebrew',
     '"running natively on the xbox 360" in:readme',
     '"rgh" "xex" port in:readme',
+    'x360',
+    'xbox360 in:name',
 ]
 
 REDDIT_SUBS = ['360hacks']
@@ -186,6 +191,20 @@ def search_github(days):
             if len(res.get('items', [])) < 50:
                 break
     log('GitHub: %d repositories' % len(found))
+    return found
+
+
+def makers_repos(owners, days):
+    """Every repo pushed to lately by someone who already has a port in the
+    Store: they make more, and don't always say "Xbox 360" in the name."""
+    since = (datetime.datetime.utcnow() - datetime.timedelta(days=days)).strftime('%Y-%m-%dT%H:%M:%SZ')
+    found = {}
+    for owner in sorted(owners):
+        repos = gh('/users/%s/repos' % owner, {'sort': 'pushed', 'per_page': 100}) or []
+        for item in repos:
+            if (item.get('pushed_at') or '') >= since:
+                found.setdefault(item['full_name'].lower(), item)
+    log('Makers already in Ports: %d repositories from %d makers' % (len(found), len(owners)))
     return found
 
 
@@ -550,6 +569,8 @@ def known():
     with open(FEATURED, encoding='utf-8') as f:
         homebrew = json.load(f).get('homebrew', [])
     repos = {p['repo'].lower() for p in ports + homebrew if p.get('repo') and '://' not in p['repo']}
+    global MAKERS
+    MAKERS = {r.split('/')[0] for r in repos if '/' in r}
     for p in ports + homebrew:
         for url in (p.get('repo', ''), p.get('url', '')):
             m = re.search(r'archive\.org/(?:download|details)/([^/?#]+)', url or '')
@@ -657,6 +678,7 @@ def update_issue(body, cands):
 
 
 REDDIT_USED = False
+MAKERS = set()
 
 
 def main():
@@ -678,6 +700,9 @@ def main():
         reddit = {}
     else:
         leads = search_github(args.days) if args.only != 'ia' else {}
+        if args.only != 'ia':
+            for r, item in makers_repos(MAKERS, args.days).items():
+                leads.setdefault(r, item)
         reddit = search_reddit(args.days) if args.only != 'ia' else {}
         REDDIT_USED = bool(os.environ.get('REDDIT_CLIENT_ID'))
         for r in reddit:
