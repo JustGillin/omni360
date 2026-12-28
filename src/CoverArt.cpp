@@ -235,7 +235,11 @@ static bool RecentlyMissing(unsigned long titleId, const char *extension = NONE_
     written.LowPart = attrs.ftLastWriteTime.dwLowDateTime;
     written.HighPart = attrs.ftLastWriteTime.dwHighDateTime;
 
-    const unsigned long long retryAfter = (unsigned long long)NONE_RETRY_DAYS * 24 * 60 * 60 * 10000000ULL;
+    // Omni360's own art for an app or port can be added any day - a port is
+    // often in the list a little before its art is - so its miss is
+    // remembered for a day, not a week.
+    const unsigned long days = IsHomebrewCoverKey(titleId) ? 1 : NONE_RETRY_DAYS;
+    const unsigned long long retryAfter = (unsigned long long)days * 24 * 60 * 60 * 10000000ULL;
     return now.QuadPart < written.QuadPart + retryAfter;
 }
 
