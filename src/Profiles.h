@@ -32,6 +32,15 @@ int ListProfiles(ProfileEntry *out, int max);
 // which.
 bool SignInProfile(unsigned long long xuid);
 
+// Switches to a profile from the drives: signs out whoever is signed in now
+// and signs the chosen one in to the first free slot (slot 0 once nobody is
+// left). Nothing happens when it is already the only one signed in. False
+// when XAM refused, or the old profiles didn't sign out in time - then none
+// of the chosen sign-in was asked for, so the caller can open the console's
+// own sign-in screen. Once the chosen sign-in is asked for it returns true,
+// even if XAM is still finishing it.
+bool SwitchToProfile(unsigned long long xuid);
+
 // The profile's gamer picture without signing it in: the PNG in its profile
 // file's header (an STFS package's thumbnail, 64x64), from whichever drive
 // holds it. ARGB pixels for PngFree, or false - not found, or the file is

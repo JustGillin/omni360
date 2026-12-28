@@ -2534,18 +2534,20 @@ void RenderNightFrame(const char *clock, const char *message);
 // ---------------------------------------------------------------------------
 //
 // The Xbox Series sign-in screen: a row of circles, one a profile with its
-// gamer picture and gamertag under it, then Add new and Skip sign in, over
-// the Home wallpaper. main.cpp runs the loop (it waits on the console's own
-// sign-in screen for Add new); this draws a frame of it.
+// gamer picture and gamertag under it, then Add new and (unless switching)
+// Skip sign in, over the Home wallpaper. main.cpp runs the loop (it waits on
+// the console's own sign-in screen for Add new); this draws a frame of it.
 
 #define WHO_PICTURES_MAX 32
 
 struct WhosPlayingView
 {
     const char *const *gamertags; // one a profile
-    int count;                    // profiles; Add new and Skip sign in follow them
-    int focus;                    // 0..count+1
+    int count;                    // profiles; Add new (and Skip sign in when !switching) follow them
+    int focus;                    // 0..count, or 0..count+1 when !switching
     bool waiting;                 // the console's sign-in screen is over it: nothing focused
+    bool switching;               // opened from Home's profile menu: no Skip circle
+    const char *title;            // heading above the row; NULL keeps "Who's playing today?"
 };
 
 // A profile's picture, by its place in the row; NULL pixels clears it, and

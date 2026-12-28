@@ -54,6 +54,18 @@ extern "C"
 #define XAM_LOGON_NO_POPUP           0x00000020
 #define XAM_LOGON_ALLOW_REQUIRED_MSG 0x00000400
 
+// Signing out: REMOVEUSERS | OFFLINEONLY | NOPOPUPNOTIFICATION. xamp.h's
+// values; the Blades dashboard also logs users out with REMOVEUSERS. The
+// XUIDs are offline ones, as ListProfiles reads them (on Live, XUserGetXUID
+// reports the online XUID instead).
+#define XAM_LOGON_OFFLINE_ONLY       0x00000001
+#define XAM_LOGON_REMOVE_USERS       0x00000008
+
+// XAM applies a logon after the call returns even without an OVERLAPPED, so
+// the slots can't be read as final on the line after it.
+#define SWITCH_WAIT_MS 5000
+#define SWITCH_POLL_MS 50
+
 int ListProfiles(ProfileEntry *out, int max)
 {
     HANDLE enumerator = NULL;
@@ -195,4 +207,92 @@ bool SignInProfile(unsigned long long xuid)
     const DWORD result = XamUserLogon(users, XAM_LOGON_ADD_USERS | XAM_LOGON_NO_POPUP | XAM_LOGON_ALLOW_REQUIRED_MSG, NULL);
     dprintf("[profile] signing in %s to slot %d: %08lX\n", gamertag, slot, (unsigned long)result);
     return result == ERROR_SUCCESS;
+}
+
+static unsigned long long SlotOfflineXuid(DWORD user)
+{
+    if (XUserGetSigninState(user) == eXUserSigninState_NotSignedIn)
+        return INVALID_XUID;
+    XUSER_SIGNIN_INFO info;
+    if (XUserGetSigninInfo(user, XUSER_GET_SIGNIN_INFO_OFFLINE_XUID_ONLY, &info) == ERROR_SUCCESS &&
+        info.xuid != INVALID_XUID)
+        return info.xuid;
+    XUID xuid = INVALID_XUID;
+    if (XUserGetXUID(user, &xuid) != ERROR_SUCCESS)
+        return INVALID_XUID;
+    return xuid;
+}
+
+bool SwitchToProfile(unsigned long long xuid)
+{
+    if (xuid == INVALID_XUID)
+        return false;
+
+    XUID toRemove[XUSER_MAX_COUNT];
+    int signedCount = 0, chosenSlot = -1;
+    for (DWORD user = 0; user < XUSER_MAX_COUNT; ++user)
+    {
+        toRemove[user] = SlotOfflineXuid(user);
+        if (XUserGetSigninState(user) != eXUserSigninState_NotSignedIn)
+        {
+            ++signedCount;
+            if (toRemove[user] == xuid)
+                chosenSlot = (int)user;
+        }
+    }
+    // Already the only one signed in: Home already shows it.
+    if (signedCount == 1 && chosenSlot >= 0)
+        return true;
+
+    if (signedCount > 0)
+    {
+        // Signed-in slots whose offline XUID couldn't be read would survive
+        // REMOVEUSERS and hold slot 0; don't start a switch over them.
+        bool missingXuid = false;
+        for (int i = 0; i < XUSER_MAX_COUNT; ++i)
+        {
+            if (toRemove[i] == INVALID_XUID && XUserGetSigninState((DWORD)i) != eXUserSigninState_NotSignedIn)
+                missingXuid = true;
+        }
+        if (missingXuid)
+        {
+            dprintf("[profile] switch refused: a signed-in slot didn't give its XUID\n");
+            return false;
+        }
+
+        const DWORD out = XamUserLogon(toRemove,
+                                       XAM_LOGON_REMOVE_USERS | XAM_LOGON_OFFLINE_ONLY | XAM_LOGON_NO_POPUP, NULL);
+        dprintf("[profile] switching to %016llX: signing out %d user(s): %08lX\n", xuid, signedCount,
+                (unsigned long)out);
+        if (out != ERROR_SUCCESS)
+            return false;
+
+        const DWORD started = GetTickCount();
+        while (AnyoneSignedIn() && GetTickCount() - started < SWITCH_WAIT_MS)
+            Sleep(SWITCH_POLL_MS);
+        if (AnyoneSignedIn())
+        {
+            dprintf("[profile] switch to %016llX: old profiles still signed in after %d ms\n",
+                    xuid, (int)SWITCH_WAIT_MS);
+            return false;
+        }
+    }
+
+    if (!SignInProfile(xuid))
+        return false;
+
+    const DWORD started = GetTickCount();
+    while (GetTickCount() - started < SWITCH_WAIT_MS)
+    {
+        bool in = false;
+        for (DWORD user = 0; user < XUSER_MAX_COUNT && !in; ++user)
+            in = SlotOfflineXuid(user) == xuid;
+        if (in)
+            return true;
+        Sleep(SWITCH_POLL_MS);
+    }
+    // Asked for and accepted by XAM: let it finish rather than opening the
+    // console's screen over a sign-in already on its way.
+    dprintf("[profile] switch to %016llX: sign-in still pending after %d ms\n", xuid, (int)SWITCH_WAIT_MS);
+    return true;
 }
