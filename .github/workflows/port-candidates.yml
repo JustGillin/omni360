@@ -1,0 +1,44 @@
+# Once a day, looks for new Xbox 360 ports that could go in the Store's Ports
+# list and keeps the "Port candidates" issue up to date, with a comment when
+# new ones turn up. It only lists them: nothing goes in featured.json without
+# a person adding it. tools/find_ports.py says how leads are found and sorted.
+# Run it locally with
+#
+#     python tools/find_ports.py
+name: Port candidates
+
+on:
+  schedule:
+    - cron: "17 12 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: port-candidates
+
+jobs:
+  find:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # What each repo was found to be last time, so only repos pushed to
+      # since are looked at again.
+      - uses: actions/cache@v4
+        with:
+          path: ports-cache.json
+          key: port-candidates-${{ github.run_id }}
+          restore-keys: port-candidates-
+      - name: Find ports
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Optional: a Reddit "script" app's key, to search r/360hacks too.
+          REDDIT_CLIENT_ID: ${{ secrets.REDDIT_CLIENT_ID }}
+          REDDIT_CLIENT_SECRET: ${{ secrets.REDDIT_CLIENT_SECRET }}
+        run: python tools/find_ports.py --issue --cache ports-cache.json

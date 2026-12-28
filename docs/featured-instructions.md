@@ -230,6 +230,18 @@ no **kind**, plus:
   keeps the whole box on the cover, wide or tall. Put the two images'
   addresses in the folder's `source.txt` rather than the files themselves.
 
+**Finding new ports.** `tools/find_ports.py` searches GitHub (and Reddit's
+r/360hacks, given a Reddit app key) for ports and sorts what it finds by
+each one's latest release: **Ready to add** has a `.xex` and needs nothing
+done on a PC, **Needs a PC step** has a `.xex` but its README asks for a tool
+run on a PC first, **No console build yet** is a port with no `.xex` released,
+and **Homebrew, apps and tools** isn't a game. The PC-step guess comes from
+the README's wording, so read the quote it shows. The Port candidates
+workflow runs it daily and keeps the **Port candidates** issue up to date,
+commenting when new ones turn up. A lead that's been looked at and isn't
+wanted goes in `tools/data/ports-seen.txt`, so it stops being listed; ports
+already in this file are skipped by themselves.
+
 Check with `python tools/featured.py check --releases`, which asks GitHub for
 each one's latest release and prints the file it would install. To try a
 change on a console before it's on GitHub, copy the file to

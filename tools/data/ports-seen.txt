@@ -1,0 +1,8 @@
+# Leads tools/find_ports.py has shown that were looked at and aren't wanted
+# in the Store's Ports, so it stops listing them. One a line:
+#     owner/repo   decision   note
+# Repos already in featured.json (ports and homebrew) are skipped without
+# being listed here.
+
+JustGillin/omni360       own         Omni360 itself
+js1inSD/omni360          own         a fork of Omni360
