@@ -25342,7 +25342,9 @@ void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount)
     const float noticeH = (notice != NULL) ? (LineHeight(0.8f) * 1.2f + S(22.0f)) : 0.0f;
     const float noticeGap = (notice != NULL) ? S(16.0f) : 0.0f;
 
-    const float listBottom = PageBottom();
+    // Above the footer's hints, as Storage keeps to: with slim rows the list
+    // reaches the bottom of the screen, and the last row went under them.
+    const float listBottom = g_M.footerY - S(8.0f) < PageBottom() ? g_M.footerY - S(8.0f) : PageBottom();
     const float gapH = QueueRowGap();
 
     // The row of installs gives way while the cards need all the room: what
@@ -25447,7 +25449,7 @@ void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount)
             if (tid != 0 && tid != INDIE_TITLE_ID && StoreCoverFor(tid) == NULL && wantCount < MAX_STORE_COVERS)
                 want[wantCount++] = tid;
         }
-        for (int i = 0; i < recentAcross && view.recentScroll + i < recentCount; ++i)
+        for (int i = 0; bandShown && i < recentAcross && view.recentScroll + i < recentCount; ++i)
         {
             const QueueRecentView &r = view.recents[view.recentScroll + i];
             const unsigned long tid = r.coverKey != 0 ? r.coverKey : r.titleId;
@@ -25537,7 +25539,7 @@ void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount)
     if (showScroll)
         DrawScrollbar(listTop, visibleH, count, visibleRows, scrollOffset);
 
-    for (int i = 0; i < recentAcross; ++i)
+    for (int i = 0; bandShown && i < recentAcross; ++i)
     {
         const int item = view.recentScroll + i;
         if (item >= recentCount)
@@ -25705,7 +25707,7 @@ void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount)
                 q.status, textRight - textX, true);
     }
 
-    if (recentCount > 0)
+    if (bandShown)
     {
         // How many there are, beside the label, so the ones off the end of
         // the row are accounted for - it scrolls sideways and a bar under

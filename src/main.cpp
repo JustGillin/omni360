@@ -40412,8 +40412,9 @@ int main()
                     if (shell.queueOnRecents)
                     {
                         const int game = shell.queueRecentRows[shell.queueRecentFocus].libraryIndex;
+                        // Said: nothing on a tile says it plays.
                         if (game >= 0 && game < lib.count)
-                            hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_PLAY), NULL);
+                            hintCount = AddHint(hints, hintCount, UI_BUTTON_A_SHOWN, TrW(STR_PLAY), NULL);
                         hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_CLEAR_FROM_LIST), TrW(STR_CLEAR));
                     }
                     else
