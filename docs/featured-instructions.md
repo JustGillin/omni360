@@ -235,8 +235,9 @@ no **kind**, plus:
 Archive (and Reddit's r/360hacks, given a Reddit app key) for ports, looks
 through every repo of the makers already in this file, and
 sorts what it finds by each one's latest release or upload: **Ready to add** has a `.xex` and needs nothing
-done on a PC, **Needs a PC step** has a `.xex` but its README asks for a tool
-run on a PC first, **No console build yet** is a port with no `.xex` released,
+done on a PC, **Needs a PC step** has a `.xex`, or a release that builds one,
+but its README or release notes ask for something run on a PC first (God of
+War Collection's installer builds the game on a PC), **No console build yet** is a port with no `.xex` released,
 and **Homebrew, apps and tools** isn't a game. The PC-step guess comes from
 the README's wording, so read the quote it shows. The Port candidates
 workflow runs it daily and keeps the **Port candidates** issue up to date,

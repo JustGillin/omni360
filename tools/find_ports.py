@@ -83,6 +83,10 @@ GITHUB_QUERIES = [
     '"rgh" "xex" port in:readme',
     'x360',
     'xbox360 in:name',
+    # Named for the console alone - gow-collection-x360, ctr360, journey360 -
+    # and in C or C++, as a port is; the sorting below throws the rest out.
+    '360 in:name language:C',
+    '360 in:name language:C++',
 ]
 
 REDDIT_SUBS = ['360hacks']
@@ -91,14 +95,20 @@ REDDIT_WORDS = re.compile(r'\b(port|ported|recomp|decomp|native|xex)\b', re.I)
 # A project that turns a 360 game into something for another machine.
 AWAY = re.compile(r'\b(pc|windows|linux|macos|android|ios|iphone|switch|nx|vita|ps3|ps4|ps5|wii ?u|3ds|steam ?deck)\b', re.I)
 # "Condemned (Xbox 360)": the 360 game is where it comes from...
-FROM_360 = re.compile(r'\(xbox ?360\)|xbox ?360 version of|from (?:the|an?) xbox ?360|of the xbox ?360', re.I)
+FROM_360 = re.compile(r'\(xbox ?360\)|xbox ?360 version of|from (?:the|an?) xbox ?360|of the xbox ?360'
+                      r'|xenon ?recomp|rex ?glue', re.I)  # XenonRecomp and ReXGlue take 360 games to PCs and phones
 # ...unless it also says it runs there.
 TO_360 = re.compile(r'(?:for|on|to) (?:the |a |your )?(?:modded |real )?xbox ?360|xbox ?360 port|\b(?:rgh|jtag|xenon|libxenon|xex)\b', re.I)
+# Plainly to the console: what can outweigh AWAY. Not "xbox 360 port" or
+# "xenon", which a Switch port of a 360 game or a XenonRecomp build says too.
+TO_360_PLAIN = re.compile(r'\b(?:for|on|to) (?:the |a |your )?(?:modded |real )?xbox ?360\b(?! (?:game|version|xbla|\(\d{4}\)))'
+                          r'|\b(?:rgh|jtag|libxenon)\b|\bnative xbox ?360 port|\bnative \.?xex\b', re.I)
 # Homebrew that isn't a game: listed apart, since Ports is for games.
 TOOL = re.compile(r'\b(plugins?|dashlaunch|emulators?|dashboard|dash|xbdm|rpc|sdk|adk|template|kit|library|lib\w*|'
                   r'exploit|flasher|manager|client|apps?|browser|patch\w*|youtube|stream\w*|skin|launcher|'
                   r'player|media|tool\w*|parser|extractor|server|framework|engine|hypervisor|usb|bluetooth|'
                   r'recompiler|xenonrecomp|fork of|issues|list|files|portfolio)\b', re.I)
+NOT_INCLUDED = re.compile(r'\b(?:game |rom |iso )?(?:files?|data|assets) (?:are |is )?not included\b', re.I)
 PORT_WORD = re.compile(r'\b(port(?:s|ed|ing)?\b|recomp\w*|decomp\w*|reimplementation|source port)\b', re.I)
 # A README about the console itself.
 CONSOLE = re.compile(r'\b(xex|libxenon|xenon|xdk|rgh|jtag|aurora|freestyle dash|xbox 360 console|on (?:your|the|a) (?:xbox 360|360))\b', re.I)
@@ -106,7 +116,7 @@ CONSOLE = re.compile(r'\b(xex|libxenon|xenon|xdk|rgh|jtag|aurora|freestyle dash|
 # on the game's files. Not looked for in the README's sections on building or
 # other machines (SKIP_SECTION), nor in a sentence that makes it optional.
 PC_STEP = re.compile(
-    r'((?:run|open|start|use|extract|convert|install|copy|put)\b[^.\n]{0,50}\bon (?:your|a|the) (?:pc|computer)\b|(?:asset|rom|data) extract(?:or|ion)\b|extract_assets|baserom'
+    r'((?:run|open|start|use|extract|convert|install|copy|put|builds?|compiles?)\b[^.\n]{0,50}\bon (?:your|a|the) (?:pc|computer)\b|(?:asset|rom|data) extract(?:or|ion)\b|extract_assets|baserom'
     r'|run (?:the )?(?:python|script|\S+\.exe|\S+\.py)\b|python \S+\.py|pip install)', re.I)
 OPTIONAL = re.compile(r'(than on (?:a|the|your) (?:pc|computer)|\b(?:instead|optional\w*|if you (?:want|prefer|like)|texture pack|for (?:the )?pc (?:build|version))\b)', re.I)
 # Release files built for the console, by their names.
@@ -478,7 +488,7 @@ def snippet(text, m, width=60):
 
 CACHE = {}
 # Bump when the sorting changes, so a cache made by the old rules is dropped.
-CACHE_VERSION = 2
+CACHE_VERSION = 4
 
 
 def examine(full, meta=None):
@@ -525,9 +535,11 @@ def sort_repo(meta):
     readme = readme_text(full)
     text = '%s\n%s\n%s' % (meta.get('name', ''), desc, readme)
     title = meta.get('name', '').replace('-', ' ').replace('_', ' ') + ' ' + desc
-    away = AWAY.search(title) or (FROM_360.search(title) and not TO_360.search(title))
+    # "PS Vita port to Xbox 360" comes from the Vita and goes to the 360.
+    away = FROM_360.search(title) or (AWAY.search(title) and not TO_360_PLAIN.search(title))
     console = CONSOLE.search(text)
-    tool = TOOL.search(title)
+    # "Game files not included" says nothing about it being a tool.
+    tool = TOOL.search(NOT_INCLUDED.sub('', title))
 
     if xex:
         group = 'ready'
@@ -543,6 +555,11 @@ def sort_repo(meta):
 
     pc = pc_step(readme)
     if group in ('ready', 'tool') and pc and group != 'tool':
+        group = 'pc'
+    elif group == 'nobuild' and latest and (pc or pc_step(latest.get('body') or '')):
+        # A release that builds the game on a PC - God of War Collection's
+        # installer, whose notes say so rather than its README.
+        pc = pc or pc_step(latest.get('body') or '')
         group = 'pc'
     game = GAME_FILES.search(readme)
     return {
@@ -603,7 +620,7 @@ def already_named(c, names):
 
 GROUPS = [
     ('ready', 'Ready to add', 'A release with a .xex; the README asks for nothing on a PC.'),
-    ('pc', 'Needs a PC step', 'A release with a .xex, but the README mentions a step on a PC (a guess from its wording: see the quote).'),
+    ('pc', 'Needs a PC step', 'A release with a .xex, or one that builds it, but the README or the release notes mention a step on a PC (a guess from their wording: see the quote).'),
     ('nobuild', 'No console build yet', 'A port for the console, but no .xex in a release yet. Worth watching.'),
     ('tool', 'Homebrew, apps and tools', 'Not games, so not for Ports, but maybe for the Homebrew page: only creators who said yes go there.'),
 ]
