@@ -370,7 +370,7 @@
       var btn = el('button', 'btn primary small', 'Download');
       btn.type = 'button';
       btn.dataset.id = String(id);
-      btn.addEventListener('click', function () { queueGame(id, btn); });
+      btn.addEventListener('click', function () { queueGame(Number(this.dataset.id), this); });
       row.append(info, btn);
       resultsBox.append(row);
     }
