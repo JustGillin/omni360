@@ -18,7 +18,8 @@ Where leads come from:
   - Reddit, only when REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET are set (a
     "script" app from reddit.com/prefs/apps): new posts in r/360hacks that
     mention a port, and any GitHub repository they link to. Reddit refuses
-    scripts that don't sign in, so without a key it's skipped.
+    scripts that don't sign in, and approves new apps one by one, so without
+    a key it's skipped. Most posts link to GitHub or Internet Archive anyway.
 
 Each lead's latest GitHub release, or an Internet Archive item's files, is
 looked at to sort it:
@@ -625,8 +626,6 @@ def report(cands, reddit, old_repos=frozenset()):
             if c['game']:
                 out.append('  - Game: "%s"' % c['game'].replace('|', '\\|'))
         out.append('')
-    if not reddit:
-        out.append('_Reddit wasn\'t searched: it needs `REDDIT_CLIENT_ID` and `REDDIT_CLIENT_SECRET`._')
     body = '\n'.join(out)
     if len(body) > 60000:   # an issue body holds 65,536 characters
         body = body[:60000].rsplit('\n- [ ]', 1)[0] + '\n\n_Cut short: too many to list._'
