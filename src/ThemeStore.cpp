@@ -511,6 +511,8 @@ ThemeInstallResult DownloadStoreTheme(const StoreTheme &theme, const char *destD
     free(buffer);
     if (!written)
     {
+        dprintf("[theme store] %s: couldn't save the zip to " DOWNLOAD_TEMP " (error %lu)\n", theme.id,
+                GetLastError());
         DeleteFileA(DOWNLOAD_TEMP);
         return THEME_INSTALL_UNPACK_FAILED;
     }

@@ -14356,6 +14356,10 @@ static bool InstallStoreTheme(const StoreTheme &t, const ThemeEntry *existing, c
         ok = MoveFileA(temp, path) != FALSE;
     if (!ok)
     {
+        const unsigned long moveError = GetLastError();
+        char safePath[400]; // a % in a theme's name would be read as a format (LogEscapePercent)
+        LogEscapePercent(path, safePath, sizeof(safePath));
+        dprintf("[theme store] %s: couldn't move it to %s (error %lu)\n", t.id, safePath, moveError);
         DeleteFolderTree(temp, 0);
         ShowMessageUI(Tr(STR_THEME_DOWNLOAD_FAILED), Tr(STR_THEME_UNPACK_FAILED_HELP), NULL);
         return false;
