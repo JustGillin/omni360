@@ -132,14 +132,53 @@ static void AddFolder(InstalledTitleUpdate *out, int max, int *count, const char
     FindClose(h);
 }
 
+// The update's number from a display name like "GTA V Title Update 27" or
+// "Halo 3 ... Title Update #3": the digits right after "Title Update" (and an
+// optional #). 0 when the name gives none. GuidePlugin/main.cpp has the same.
+static unsigned long NumberFromName(const char *name)
+{
+    for (const char *p = name; *p != '\0'; ++p)
+    {
+        if (_strnicmp(p, "Title Update", 12) != 0)
+            continue;
+        const char *q = p + 12;
+        while (*q == ' ')
+            ++q;
+        if (*q == '#')
+        {
+            ++q;
+            while (*q == ' ')
+                ++q;
+        }
+        if (*q < '0' || *q > '9')
+            continue;
+        unsigned long n = 0;
+        while (*q >= '0' && *q <= '9')
+        {
+            n = n * 10 + (unsigned long)(*q - '0');
+            ++q;
+            if (n > 100000UL)
+                return 0; // runaway digits, not an update number
+        }
+        if (n > 0)
+            return n;
+    }
+    return 0;
+}
+
 static int CompareUpdates(const void *a, const void *b)
 {
     const InstalledTitleUpdate &x = *(const InstalledTitleUpdate *)a;
     const InstalledTitleUpdate &y = *(const InstalledTitleUpdate *)b;
     if (x.on != y.on)
         return x.on ? -1 : 1;
+    // Header versions can tie across updates (GTA V's TUs 2-27 all say 9).
+    if (x.number != 0 && y.number != 0 && x.number != y.number)
+        return x.number > y.number ? -1 : 1;
     if (x.version != y.version)
         return x.version > y.version ? -1 : 1;
+    if (x.number != y.number)
+        return x.number > y.number ? -1 : 1;
     return _stricmp(x.path, y.path);
 }
 
@@ -218,7 +257,11 @@ int ListTitleUpdates(unsigned long titleId, InstalledTitleUpdate *out, int max)
     }
     LoadNumbers();
     for (int i = 0; i < count; ++i)
+    {
         out[i].number = NumberFor(out[i].contentId);
+        if (out[i].number == 0)
+            out[i].number = NumberFromName(out[i].name);
+    }
     qsort(out, count, sizeof(InstalledTitleUpdate), CompareUpdates);
     return count;
 }

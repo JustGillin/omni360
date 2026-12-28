@@ -5876,8 +5876,9 @@ static void ShowOnlineTitleUpdates(unsigned long titleId, const char *gameName, 
             if (_stricmp(unity[i].contentId, installed[j].contentId) == 0)
             {
                 have[i] = true;
-                if (installed[j].number != unity[i].version)
-                    RememberTitleUpdateNumber(unity[i].contentId, unity[i].version);
+                // installed[j].number can come from the header's name rather
+                // than numbers.txt; RememberTitleUpdateNumber checks the file.
+                RememberTitleUpdateNumber(unity[i].contentId, unity[i].version);
             }
         }
     }
@@ -6316,7 +6317,12 @@ static void ManageTitleUpdatesHeld(unsigned long titleId, const char *gameName, 
         const InstalledTitleUpdate u = updates[picked];
         char size[24] = "", detail[128];
         FormatBytes(u.size, size, sizeof(size));
-        TrFormat(detail, sizeof(detail), STR_TU_DETAIL, TrNum((long)u.version), size, u.drive);
+        // When the heading names the update's number, leave out u.version: the
+        // header's field can be another number (GTA V's #27 carries 9).
+        if (u.number != 0)
+            _snprintf(detail, sizeof(detail), "%s  \xC2\xB7  %s", size, u.drive);
+        else
+            TrFormat(detail, sizeof(detail), STR_TU_DETAIL, TrNum((long)u.version), size, u.drive);
         detail[sizeof(detail) - 1] = '\0';
         const char *actions[3] = { Tr(u.on ? STR_TU_TURN_OFF : STR_TU_TURN_ON), Tr(STR_ADDON_OPEN_IN_FILES),
                                    Tr(STR_FILES_DELETE) };
