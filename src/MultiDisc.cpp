@@ -379,6 +379,15 @@ int MultiDiscPlayRank(unsigned char discNumber, unsigned char hint)
     return rank + number;
 }
 
+bool MultiDiscGroupingSettingOn(const char *value)
+{
+    if (value == NULL || strlen(value) < 3)
+        return true;
+    // Case-insensitive, as _stricmp on the console.
+    return !(tolower((unsigned char)value[0]) == 'o' && tolower((unsigned char)value[1]) == 'f' &&
+             tolower((unsigned char)value[2]) == 'f' && value[3] == '\0');
+}
+
 bool MultiDiscPathLooksMounted(const char *path)
 {
     if (path == NULL || path[0] == '\0')

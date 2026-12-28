@@ -86,6 +86,12 @@ bool MultiDiscCanGroup(const MultiDiscEntry &a, const MultiDiscEntry &b, bool di
 // lowest disc number. Lower is better.
 int MultiDiscPlayRank(unsigned char discNumber, unsigned char hint);
 
+// Settings → Library → Group multi-disc games, from the group-multidisc:
+// value as GetSettingsPath returns it. Off only for "off"; missing, "yes",
+// "on" and anything else (including a value under 3 characters, which
+// GetSettingsPath ignores) leave grouping on.
+bool MultiDiscGroupingSettingOn(const char *value);
+
 // True when path looks like it is still on a mounted drive: a non-empty
 // path whose first part is a drive alias. The caller still checks the file.
 bool MultiDiscPathLooksMounted(const char *path);

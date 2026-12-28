@@ -244,6 +244,22 @@ int main()
         Expect(LoadLibraryCache("Usb1:\\Other", loaded, 4, foundOut, 1) < 0, "cache for other folders is ignored");
     }
 
+    // --- group-multidisc: in settings.txt ---
+    // GetSettingsPath ignores a value shorter than 3 characters, so the
+    // setting is saved as off or yes, like AutoScan.
+    {
+        Expect(strlen("off") >= 3 && strlen("yes") >= 3, "saved group-multidisc values are at least 3 characters");
+        Expect(!MultiDiscGroupingSettingOn("off"), "group-multidisc: off turns grouping off");
+        Expect(!MultiDiscGroupingSettingOn("OFF") && !MultiDiscGroupingSettingOn("Off"),
+               "group-multidisc: off is read whatever its case");
+        Expect(MultiDiscGroupingSettingOn("yes"), "group-multidisc: yes keeps grouping on");
+        Expect(MultiDiscGroupingSettingOn("on"), "group-multidisc: on keeps grouping on");
+        Expect(MultiDiscGroupingSettingOn(""), "group-multidisc: empty keeps grouping on");
+        Expect(MultiDiscGroupingSettingOn(NULL), "group-multidisc: missing keeps grouping on");
+        Expect(MultiDiscGroupingSettingOn("0") && MultiDiscGroupingSettingOn("1"),
+               "group-multidisc: a value under 3 characters is ignored, so grouping stays on");
+    }
+
     printf("%d passed, %d failed\n", g_passes, g_fails);
     return g_fails == 0 ? 0 : 1;
 }

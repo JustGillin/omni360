@@ -157,7 +157,7 @@ static bool g_sidebarKinds = false; // that setting, read with the sort (ReadLib
 #define SIGN_IN_KEY "sign-in-at-start: "    // a profile's offline XUID in hex, signed in at start when nobody is; "ask" for the sign-in screen (#33); "off" or absent for none
 #define LIVE_SIGN_IN_KEY "sign-in-to-live: " // "yes": at start, after the local sign-in, show the online sign-in (Insignia/stealth, #29); "off" or absent for local only
 #define AUTOSCAN_KEY "library-autoscan: "
-#define GROUP_MULTIDISC_KEY "group-multidisc: " // "0" lists every disc; on unless turned off
+#define GROUP_MULTIDISC_KEY "group-multidisc: " // "off" lists every disc; on unless turned off
 #define GAMES_ASK_KEY "games-ask: "              // "yes": Store downloads and disc installs ask which games folder (#50)
 #define ADDONS_FOLLOW_KEY "addons-follow-game: " // "yes": a game's DLC and updates go to its drive (#50)
 #define SETUP_KEY "setup: "             // first setup: the step it got to, or "done" (RunFirstSetup)
@@ -3989,12 +3989,14 @@ static bool AutoScanOn()
     return _stricmp(value, "off") != 0;
 }
 
-// Settings → Library → Group multi-disc games. On unless settings.txt says 0.
+// Settings → Library → Group multi-disc games. On unless settings.txt says
+// off. Saved as off or yes, like AutoScan: GetSettingsPath ignores a value
+// shorter than 3 characters, so 0 or 1 would read back as the default.
 static bool GroupMultiDiscOn()
 {
     char value[16];
-    GetSettingsPath(GROUP_MULTIDISC_KEY, "1", value, sizeof(value));
-    return strcmp(value, "0") != 0 && _stricmp(value, "off") != 0;
+    GetSettingsPath(GROUP_MULTIDISC_KEY, "yes", value, sizeof(value));
+    return MultiDiscGroupingSettingOn(value);
 }
 
 // Ask each time, beside Games under "Where new things go" (issue #50): Store
@@ -17363,7 +17365,7 @@ static void RebuildLibraryView(Library &lib);
 
 static void ToggleGroupMultiDisc(Library &lib)
 {
-    if (!SetSettingsValue(GROUP_MULTIDISC_KEY, GroupMultiDiscOn() ? "0" : "1"))
+    if (!SetSettingsValue(GROUP_MULTIDISC_KEY, GroupMultiDiscOn() ? "off" : "yes"))
     {
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
         return;
@@ -18917,9 +18919,12 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         AddSettingsControl(page, SETTINGS_CONTROL_CHECK, Tr(STR_AUTOSCAN), SETTINGS_ROW_AUTOSCAN,
                            Tr(STR_AUTOSCAN_HELP));
         page.rows[page.count - 1].controls[2].on = AutoScanOn();
-        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, Tr(STR_GROUP_MULTIDISC), SETTINGS_ROW_GROUP_MULTIDISC,
+        // Its own row: a row holds at most SETTINGS_MAX_CONTROLS (3), and the
+        // heading row above already has three.
+        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_GROUP_MULTIDISC));
+        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_GROUP_MULTIDISC,
                            Tr(STR_GROUP_MULTIDISC_HELP));
-        page.rows[page.count - 1].controls[2].on = GroupMultiDiscOn();
+        page.rows[page.count - 1].controls[0].on = GroupMultiDiscOn();
         // Aurora's library, brought over - only where there's an Aurora.
         if (AuroraThere())
         {
