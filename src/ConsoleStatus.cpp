@@ -145,7 +145,7 @@ static void AppendJob(char *json, size_t jsonSize, size_t *at, const QueueJobSna
 
 static void BuildStatusJson(char *json, size_t jsonSize)
 {
-    QueueJobSnapshot jobs[STATUS_JOBS];
+    static QueueJobSnapshot jobs[STATUS_JOBS]; // about 36 KB: off the worker's stack, as main.cpp's are
     int count = 0;
     count += SnapshotGameJobs(jobs + count, STATUS_JOBS - count);
     count += SnapshotDiscJobs(jobs + count, STATUS_JOBS - count);
