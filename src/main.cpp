@@ -33307,13 +33307,17 @@ static bool TypeFileName(StringId title, const char *current, char *out, size_t 
 static void QueueFilesJobs(Shell &shell, FileJobKind kind, const int *targets, int count, const char *destFolder)
 {
     const int pane = shell.filesPane;
-    int added = 0;
+    int added = 0, firstId = 0;
     for (int t = 0; t < count; ++t)
     {
         char source[MAX_TEXT_LENGTH];
+        int id = 0;
         if (FolderChild(shell.filesPath[pane], g_files[pane].entries[targets[t]].name, source, sizeof(source)) &&
-            EnqueueFileJob(kind, source, destFolder))
-            added++;
+            EnqueueFileJob(kind, source, destFolder, &id))
+        {
+            if (added++ == 0)
+                firstId = id;
+        }
     }
     ClearFilesMarks(pane);
     char what[96];
@@ -33321,9 +33325,14 @@ static void QueueFilesJobs(Shell &shell, FileJobKind kind, const int *targets, i
     if (added == count && kind != FILE_JOB_DELETE)
     {
         // A copy or move can take minutes with nothing to see here (#185):
-        // the Queue has its bar, so offer to go there, as the Store does.
+        // the Queue has its bar, so offer to go there, as the Store does -
+        // on this copy's card, below any downloads (the next refresh finds
+        // it by id; a finished copy stays listed).
         if (AskViewQueue(what, 0))
+        {
             OpenQueueCards(shell);
+            shell.queueSelectedId = firstId;
+        }
     }
     else if (added == count)
         ShowShellToast(Tr(STR_ADDED_TO_THE_QUEUE), what, UI_TOAST_SUCCESS);

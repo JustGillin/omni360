@@ -43,8 +43,9 @@ void StopFileJobs(unsigned long timeoutMs);
 
 // source is a file or folder ("Hdd1:\Games\Halo 3"); destFolder the folder
 // it goes into ("Usb0:\Games") - unused for a delete. False if the queue is
-// full or the worker isn't running.
-bool EnqueueFileJob(FileJobKind kind, const char *source, const char *destFolder);
+// full or the worker isn't running. idOut, if given, gets the job's id, as
+// the Queue's rows carry it.
+bool EnqueueFileJob(FileJobKind kind, const char *source, const char *destFolder, int *idOut = NULL);
 
 // Moves a library game (an extracted folder, or an STFS/GOD package with
 // any sibling "<package>.data" folder) into destFolder, creating parent

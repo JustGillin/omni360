@@ -1226,7 +1226,7 @@ static int FreeSlot()
     return -1;
 }
 
-bool EnqueueFileJob(FileJobKind kind, const char *source, const char *destFolder)
+bool EnqueueFileJob(FileJobKind kind, const char *source, const char *destFolder, int *idOut)
 {
     if (g_thread == NULL || source == NULL || strlen(source) >= FILE_PATH_SIZE ||
         (destFolder != NULL && strlen(destFolder) >= FILE_PATH_SIZE))
@@ -1251,6 +1251,8 @@ bool EnqueueFileJob(FileJobKind kind, const char *source, const char *destFolder
         strcpy(job.destFolder, destFolder);
     _snprintf(job.name, sizeof(job.name), "%s", LastPart(source));
     job.name[sizeof(job.name) - 1] = '\0';
+    if (idOut != NULL)
+        *idOut = job.id;
     Unlock();
     SetEvent(g_wake);
     return true;
