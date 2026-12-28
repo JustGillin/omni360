@@ -174,10 +174,11 @@ static bool StartsAtPowerOn();
 #define CONTENT_BASE_PATH_DEFAULT "Hdd1:" CONTENT_BASE_SUFFIX
 #define GAMES_PATH_DEFAULT CONTENT_BASE_PATH_DEFAULT // where the dashboard itself keeps installed games
 // The most games the library lists. Issue #153 had over 1,080, so 1024 cut
-// off its last folder. An entry is about 830 bytes, and the list is held
-// twice while a rescan builds the fresh one: 3.4 MB at 2048. Covers are
-// kept to LibraryCoverRoom(), not this.
-#define MAX_INSTALLED_GAMES 2048
+// off its last folder; issue #181 has about 2,800, 1,800 of them indie games
+// in Content, so 2048 cut off the folders added after it. An entry is about
+// 830 bytes, and the list is held twice while a rescan builds the fresh one:
+// 6.8 MB at 4096. Covers are kept to LibraryCoverRoom(), not this.
+#define MAX_INSTALLED_GAMES 4096
 
 // (There is deliberately no auto-select threshold here any more - see the
 // comment above the pickers.)

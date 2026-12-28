@@ -43,7 +43,7 @@
 // Read only: nothing here writes to Aurora's folder. FSD keeps a different
 // database and isn't read.
 
-#define AURORA_MAX_GAMES 2048
+#define AURORA_MAX_GAMES 4096 // as many as the library lists (MAX_INSTALLED_GAMES)
 #define AURORA_MAX_PATHS 32
 #define AURORA_MAX_UPDATES 128
 
