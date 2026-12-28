@@ -107,9 +107,17 @@
   .fill { height: 100%; width: 0; background: var(--accent); border-radius: 99px; transition: width .3s linear; }
   .job-bottom { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   .job-bytes { color: var(--muted); font-size: 12px; }
+  .status-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
+  .status-k { color: var(--muted); font-size: 12px; }
+  .status-v { font-weight: 600; }
+  .pill { display: inline-block; border-radius: 99px; padding: 2px 8px; font-size: 12px; font-weight: 650; }
+  .pill.on { background: #1d3a22; color: var(--accent); }
+  .pill.off { background: #3a1d1d; color: var(--danger); }
+  .speeds { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
   @media (max-width: 620px) {
     form.keys { grid-template-columns: 1fr; }
     .toolbar { grid-template-columns: 1fr; }
+    .status-grid, .speeds { grid-template-columns: 1fr; }
   }
 </style>
 </head>
@@ -120,8 +128,26 @@
     <span id="conn" class="conn" aria-live="polite">Connecting...</span>
   </header>
   <h1>Download games on this PC</h1>
-  <p class="lead">Queue games while your Xbox is off. When you turn it on, install the same game from the Store in Omni360 and the helper hands your copy over the network.</p>
+  <p class="lead">Queue games while your Xbox is off. When you turn it on, install the same game from the Store in Omni360 and the helper hands your copy over the network. Console Status below shows whether the Xbox is connected, what it is doing, the queue, and both download speeds, so a long install can be watched with the TV off.</p>
   <div id="notice" class="notice" role="status" aria-live="polite"></div>
+
+  <section class="panel" aria-labelledby="console-heading">
+    <h2 id="console-heading">Console Status</h2>
+    <p class="muted">Watch the Xbox from this PC with the TV off. The page refreshes by itself.</p>
+    <div class="status-grid">
+      <div><div class="status-k">Connection</div><div class="status-v"><span id="csConn" class="pill off">Unknown</span></div></div>
+      <div><div class="status-k">Last seen</div><div class="status-v" id="csSeen">—</div></div>
+      <div><div class="status-k">Console address</div><div class="status-v" id="csIp">—</div></div>
+      <div><div class="status-k">Doing now</div><div class="status-v" id="csPhase">—</div></div>
+    </div>
+    <div class="bar" aria-hidden="true"><div class="fill" id="csFill"></div></div>
+    <div class="speeds">
+      <div><div class="status-k">Console speed</div><div class="status-v" id="csXboxSpeed">—</div></div>
+      <div><div class="status-k">PC download speed</div><div class="status-v" id="csPcSpeed">—</div></div>
+    </div>
+    <p id="csQueueEmpty" class="muted" style="margin-top:12px">The console queue is empty, or this Omni360 is too old to report it.</p>
+    <div id="csQueue"></div>
+  </section>
 
   <section class="panel" aria-labelledby="keys-heading">
     <h2 id="keys-heading">Internet Archive keys</h2>
@@ -175,6 +201,10 @@
   var notice = $('notice'), conn = $('conn'), keysState = $('keysState');
   var keysForm = $('keysForm'), access = $('access'), secret = $('secret'), saveKeys = $('saveKeys');
   var queueEmpty = $('queueEmpty'), queueList = $('queueList');
+  var consoleStatus = null;
+  var csConn = $('csConn'), csSeen = $('csSeen'), csIp = $('csIp'), csPhase = $('csPhase');
+  var csFill = $('csFill'), csXboxSpeed = $('csXboxSpeed'), csPcSpeed = $('csPcSpeed');
+  var csQueueEmpty = $('csQueueEmpty'), csQueue = $('csQueue');
   var search = $('search'), platform = $('platform'), resultsBox = $('results'), more = $('more');
 
   function el(tag, cls, text) {
@@ -251,6 +281,55 @@
       }
     });
     return b;
+  }
+
+  function formatSpeed(n) {
+    if (!n) return '0 MB/s';
+    return (n / (1024 * 1024)).toFixed(n >= 10 * 1024 * 1024 ? 1 : 2) + ' MB/s';
+  }
+
+  function seenText(s) {
+    if (!s || !s.everSeen) return 'Never';
+    if (s.lastSeenAgoSec < 5) return 'Just now';
+    if (s.lastSeenAgoSec < 60) return s.lastSeenAgoSec + ' seconds ago';
+    var m = Math.floor(s.lastSeenAgoSec / 60);
+    return m + (m === 1 ? ' minute ago' : ' minutes ago');
+  }
+
+  function renderConsole() {
+    var s = consoleStatus;
+    if (!s) return;
+    csConn.textContent = s.connected ? 'Connected' : (s.everSeen ? 'Offline' : 'Not seen yet');
+    csConn.className = 'pill ' + (s.connected ? 'on' : 'off');
+    csSeen.textContent = seenText(s);
+    csIp.textContent = s.ip || '—';
+    var doing = s.phaseText || 'Idle';
+    if (s.title) doing += ' · ' + s.title;
+    if (s.progress) doing += ' · ' + s.progress + '%';
+    csPhase.textContent = doing;
+    csFill.style.width = Math.max(0, Math.min(100, s.progress || 0)) + '%';
+    csXboxSpeed.textContent = formatSpeed(s.consoleBytesPerSec || s.servedBytesPerSec || 0);
+    csPcSpeed.textContent = formatSpeed(s.pcBytesPerSec || 0);
+    var jobs = s.queue || [];
+    csQueueEmpty.hidden = jobs.length > 0;
+    csQueue.replaceChildren();
+    jobs.forEach(function (j) {
+      var row = el('div', 'job');
+      var top = el('div', 'job-top');
+      top.append(el('span', 'job-name', j.name || 'Untitled'));
+      var label = j.state || '';
+      if (j.progress) label += (label ? ' · ' : '') + j.progress + '%';
+      if (j.viaPc) label += (label ? ' · ' : '') + 'via PC';
+      top.append(el('span', 'job-state ' + (j.state || ''), label));
+      row.append(top);
+      if (j.kind) row.append(el('div', 'job-sub', j.kind));
+      csQueue.append(row);
+    });
+  }
+
+  async function refreshConsole() {
+    consoleStatus = await api('/api/console/status');
+    renderConsole();
   }
 
   function renderQueue() {
@@ -393,6 +472,7 @@
       renderKeys();
       renderQueue();
       markResultButtons();
+      await refreshConsole();
     } catch (e) {
       conn.textContent = 'Can\u2019t reach Omni360 Helper';
       conn.className = 'conn bad';

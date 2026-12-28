@@ -54,6 +54,8 @@ Two pieces of chrome live here and are worth knowing apart. The **sidebar** is t
 
 `downloadFile.cpp` / `.h` implements HTTPS downloads and HTTP response handling on top of XboxTLS. It streams to a file or fills a caller-provided memory buffer, and reports byte-level progress through a callback. Note that file-mode requests do **not** follow redirects — the caller re-resolves a 302 through buffer mode.
 
+`ConsoleStatus.cpp` / `.h` posts the console's live phase, queue and speed to the helper (`POST /pc/console/status`) so the helper page can show Console Status. The helper side is `helper/consolestatus.go`. This feature idea came from IDIR54.
+
 `XboxTLS.cpp` / `.h` wraps BearSSL into a small Xbox-friendly TLS 1.2 client API: context allocation, trust anchor insertion, socket setup, encrypted reads/writes, cleanup.
 
 `dns.cpp` wraps `XNetDnsLookup()` with guarded failure handling and a small static fallback cache.

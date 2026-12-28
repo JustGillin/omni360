@@ -39,4 +39,10 @@ int HttpGetToFilePlain(const char *url, const char *extraHeaderLines, const char
                        unsigned long long knownTotal, unsigned long timeoutMs, DownloadProgressFn progressFn,
                        bool appendToFile = false);
 
+// POSTs body as application/json to a plain-HTTP url (the PC helper on the
+// LAN). No redirects. Returns the HTTP status, or 0 on failure. The reply
+// body is discarded. Used by Console Status (ConsoleStatus.h); this feature
+// idea came from IDIR54.
+int HttpPostPlain(const char *url, const char *body);
+
 #endif

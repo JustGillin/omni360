@@ -55,6 +55,7 @@ end-to-end on real hardware against a real 27-game library.
 #include "IndieInfo.h"    // IndieInfo: an indie game's
 #include "DiscWorker.h"
 #include "PcHelper.h"
+#include "ConsoleStatus.h"
 #include "Wallpapers.h"
 #include "GameInstaller.h"
 #include "QueueState.h" // TakeRestoredTally, for the one line about last time
@@ -34573,6 +34574,7 @@ static bool StartLibraryRescan(const char *gamesPath, bool library = true, bool 
     }
 
     g_rescan.running = true;
+    SetConsoleStatusRescanning(true);
     SetShellBusy(Tr(STR_REFRESHING_LIBRARY));
     return true;
 }
@@ -34650,6 +34652,7 @@ static void PollLibraryRescan(Shell &shell, Library &lib, const char *gamesPath)
     CloseHandle(g_rescan.thread);
     g_rescan.thread = NULL;
     g_rescan.running = false;
+    SetConsoleStatusRescanning(false);
 
     if (g_rescan.shelves)
     {
@@ -37454,6 +37457,7 @@ int main()
     // Listens for the PC helper on the LAN, which Store downloads use once paired.
     ApplyPcHelperSettings();
     StartPcHelperListener();
+    StartConsoleStatus();
 
     // The file manager's copies, moves and deletes, one at a time.
     if (!StartupLogWorker(StartFileJobs(), "file manager"))

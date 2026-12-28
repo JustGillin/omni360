@@ -80,7 +80,7 @@ Omni360 is intended to manage the whole path from a physical disc or downloaded 
 
 **Other details**
 
-- Optional PC helper for downloads; the PC helper measured over 7 MB/s in the test above.
+- Optional PC helper for downloads; the PC helper measured over 7 MB/s in the test above. The helper's local page can show Console Status (connection, activity, queue and speeds) so a download can be watched with the TV off.
 - Twelve interface languages, selected automatically from console settings or changed manually.
 - Self-updater with release notes and user confirmation; migrates data/settings between versions.
 - Controller-friendly interface, multiple storage devices and external USB installation.
