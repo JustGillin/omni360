@@ -4363,6 +4363,10 @@ static const StringId kShellPageNames[SHELL_PAGE_COUNT] =
 {
     STR_NAV_HOME,
     STR_NAV_GAMES,
+    STR_FILTER_XBOX_360,
+    STR_FILTER_ORIGINAL_XBOX,
+    STR_FILTER_ARCADE,
+    STR_FILTER_INDIE_GAMES,
     STR_NAV_COLLECTIONS,
     STR_NAV_APPS,
     STR_NAV_HOMEBREW,
@@ -4391,32 +4395,95 @@ static bool NavShown(int page)
     return !g_sidebar.hidden[page];
 }
 
+// One of the kinds under Games: a smaller row, without an icon, its name
+// lined up with the pages' names so it reads as part of Games.
+// Where the sidebar's first page starts: level with the page's heading. The
+// app's name stood above the pages here until the Games + Apps group had
+// Home and its nav row to belong to; it went to give the pages its room.
+static float SidebarTopY()
+{
+    return g_M.headerY;
+}
+
+static bool IsKindPage(int page)
+{
+    return page >= SHELL_PAGE_GAMES_360 && page <= SHELL_PAGE_GAMES_INDIE;
+}
+
+static float KindItemHeight()
+{
+    return RS(36.0f);
+}
+
+static float NavPlateHeight(int page)
+{
+    return IsKindPage(page) ? KindItemHeight() : NavItemHeight();
+}
+
 // Where each shown page's button starts, the hidden ones taking no room. The
 // divider sits in the gap before Queue, splitting the things you browse from
 // the things you manage. With every page shown they sit a little closer, so
 // the last stays clear of the storage ring on a 480p screen.
+//
+// The kinds under Games take a smaller step. With every page and kind shown
+// the sidebar reaches the bottom of a 720p screen, and the storage ring gives
+// way rather than squeezing them (see SidebarStorageFits).
 static float NavItemY(int page)
 {
-    int shown = 0, before = 0;
+    int shown = 0, kinds = 0;
     for (int p = 0; p < SHELL_PAGE_COUNT; ++p)
     {
         if (!NavShown(p))
             continue;
-        if (p < page)
-            before++;
-        shown++;
+        if (IsKindPage(p))
+            kinds++;
+        else
+            shown++;
     }
-    float y = g_M.listY + before * S(shown > 6 ? 58.0f : 62.0f);
+    const float step = S(shown > 6 || kinds > 0 ? 58.0f : 62.0f);
+    const float kindStep = S(42.0f);
+    float y = SidebarTopY();
+    int last = -1; // the shown page before, as the loop goes
+    for (int p = 0; p <= page && p < SHELL_PAGE_COUNT; ++p)
+    {
+        if (!NavShown(p) && p != page)
+            continue;
+        if (last >= 0)
+        {
+            y += IsKindPage(last) ? kindStep : step;
+            // Where the kinds start under Games and where they end, a gap
+            // of their own, wide enough for the focus ring (6 outside a
+            // plate) to clear the row beside it.
+            if (IsKindPage(last) != IsKindPage(p))
+                y += S(12.0f);
+        }
+        last = p;
+    }
     if (page >= SHELL_PAGE_QUEUE)
         y += S(26.0f); // the divider's gap
     return y;
+}
+
+// The bottom of the last page listed.
+static float NavPagesBottom()
+{
+    float bottom = 0.0f;
+    for (int page = 0; page < SHELL_PAGE_COUNT; ++page)
+    {
+        if (!NavShown(page))
+            continue;
+        const float b = NavItemY(page) + NavPlateHeight(page);
+        if (b > bottom)
+            bottom = b;
+    }
+    return bottom;
 }
 
 // A section's, when the sidebar lists a page's sections: spaced as the pages
 // are when there are few of them.
 static float SectionItemY(int section)
 {
-    return g_M.listY + section * S(62.0f);
+    return SidebarTopY() + section * S(62.0f);
 }
 
 static float NavRight()
@@ -4441,6 +4508,7 @@ static bool NavCountFor(int page, NavCount *out)
     if (page == SHELL_PAGE_HOMEBREW) count = g_sidebar.homebrewCount;
     if (page == SHELL_PAGE_EMULATORS) count = g_sidebar.emulatorsCount;
     if (page == SHELL_PAGE_PORTS) count = g_sidebar.portsCount;
+    if (IsKindPage(page)) count = g_sidebar.kindCounts[page - SHELL_PAGE_GAMES_360];
     if (page == SHELL_PAGE_QUEUE) count = g_sidebar.queueCount;
     if (count <= 0)
         return false;
@@ -4486,44 +4554,6 @@ static bool IsBetaBuild()
     return strstr(CURRENT_VERSION, "-beta") != NULL;
 }
 
-// The BETA badge after the app's name: a green pill raised like a
-// superscript, its middle level with the top of "360" - the startup screen's
-// pill, shaped the same (twice its label's capitals tall), but with the label
-// kept at the smallest size the UI uses anywhere, so it can still be read.
-struct BetaBadge
-{
-    float x, centerY, w, h;
-};
-
-#define BETA_LABEL_SIZE 0.56f
-
-static BetaBadge LayOutBetaBadge()
-{
-    // Measured once a face and text size: the sidebar draws this every frame.
-    static float nameEm = 0.0f, labelEm = 0.0f, nameW = 0.0f, labelW = 0.0f;
-    static int measuredFace = -1;
-    static float measuredScale = 0.0f;
-    if (nameEm == 0.0f || measuredFace != g_UiFont.GetFaceKey() || measuredScale != g_M.textScale)
-    {
-        measuredFace = g_UiFont.GetFaceKey();
-        measuredScale = g_M.textScale;
-        nameEm = BoldEm(1.1f);
-        labelEm = BoldEm(BETA_LABEL_SIZE);
-        nameW = TextWidth("Omni360", 1.1f, true);
-        labelW = TextWidth("BETA", BETA_LABEL_SIZE, true);
-    }
-
-    BetaBadge b;
-    const float nameTop = g_M.headerY + S(4.0f);
-    const float capMid = nameTop + LineHeight(1.1f) * (0.5f + TEXT_CAP_DROP);
-    const BoldGlyphs g = BoldGlyphsInUse();
-    b.h = g.cap / g.em * labelEm * 2.0f;
-    b.w = labelW + b.h * 0.9f;
-    b.x = g_M.safeX + nameW + nameEm * 0.07f;
-    b.centerY = capMid - (g.digitTop - g.cap * 0.5f) / g.em * nameEm;
-    return b;
-}
-
 static float StorageRingSize()
 {
     return S(60.0f);
@@ -4541,6 +4571,19 @@ static float PageBottom()
 static float StorageCenterY()
 {
     return g_M.footerY - S(8.0f);
+}
+
+// The ring and its words, when there's room under the pages for them.
+static bool StorageRingFits()
+{
+    if (g_sidebar.storageUsed < 0.0f)
+        return false;
+    return g_sidebar.sectionCount > 0 || StorageCenterY() - StorageRingSize() * 0.5f - S(14.0f) >= NavPagesBottom();
+}
+
+bool SidebarStorageFits()
+{
+    return StorageRingFits();
 }
 
 static void DrawNavIcon(int icon, float cx, float cy, float size, D3DCOLOR tint); // with Home's nav row
@@ -4566,22 +4609,12 @@ static bool LayOutQueuePreview(QueuePreviewLayout *p)
     p->barH = S(4.0f);
     const float h = p->nameH + p->lineH + S(8.0f) + p->barH; // the name, then one line
 
-    const float bottom = g_sidebar.storageUsed >= 0.0f
+    const float bottom = StorageRingFits()
                              ? StorageCenterY() - StorageRingSize() * 0.5f - S(26.0f)
                              : StorageCenterY();
     p->top = bottom - h;
     p->barY = bottom - p->barH;
-
-    float pagesBottom = 0.0f;
-    for (int page = 0; page < SHELL_PAGE_COUNT; ++page)
-    {
-        if (!NavShown(page))
-            continue;
-        const float b = NavItemY(page) + NavItemHeight();
-        if (b > pagesBottom)
-            pagesBottom = b;
-    }
-    return p->top >= pagesBottom + S(18.0f);
+    return p->top >= NavPagesBottom() + S(18.0f);
 }
 
 static void DrawQueuePreviewQuads()
@@ -4626,15 +4659,6 @@ static void DrawSidebarQuads(bool focused)
 
     DrawRect(0.0f, 0.0f, g_M.sidebarW, g_M.screenH, COL_RAIL);
 
-    // The brand's green underline.
-    FillRound(g_M.safeX, g_M.headerY + S(4.0f) + LineHeight(1.1f) * 1.2f + S(8.0f), S(28.0f), S(4.0f), R(2.0f), COL_GREEN);
-
-    if (IsBetaBuild())
-    {
-        const BetaBadge beta = LayOutBetaBadge();
-        FillRound(beta.x, beta.centerY - beta.h * 0.5f, beta.w, beta.h, beta.h * 0.5f, COL_GREEN);
-    }
-
     // The divider splits the things you browse from the Queue, where what's
     // on its way into them is. Not over a page's own sections (Settings').
     if (g_sidebar.sectionCount == 0 && NavShown(SHELL_PAGE_QUEUE))
@@ -4660,22 +4684,27 @@ static void DrawSidebarQuads(bool focused)
         if (!NavShown(page))
             continue;
         const float y = NavItemY(page);
+        const float plateH = NavPlateHeight(page);
+        const bool kind = IsKindPage(page);
 
         if (page == g_sidebar.page)
         {
-            FillRound(g_M.navX, y, g_M.navW, itemH, g_M.radius, COL_SURFACE_HI);
-            FillRound(g_M.navX + S(8.0f), y + S(14.0f), S(4.0f), itemH - S(28.0f), R(2.0f), COL_GREEN);
+            const float barInset = kind ? S(9.0f) : S(14.0f);
+            FillRound(g_M.navX, y, g_M.navW, plateH, g_M.radius, COL_SURFACE_HI);
+            FillRound(g_M.navX + S(8.0f), y + barInset, S(4.0f), plateH - barInset * 2.0f, R(2.0f), COL_GREEN);
             if (focused && !g_sidebar.storageFocused)
-                FocusRing(g_M.navX, y, g_M.navW, itemH, g_M.radius);
+                FocusRing(g_M.navX, y, g_M.navW, plateH, g_M.radius);
         }
 
-        DrawNavIcon(NavIconForPage(page), SidebarIconX(), y + itemH * 0.5f, S(SIDEBAR_ICON_SIZE),
-                    page == g_sidebar.page ? COL_TEXT : COL_TEXT2);
+        if (!kind)
+            DrawNavIcon(NavIconForPage(page), SidebarIconX(), y + itemH * 0.5f, S(SIDEBAR_ICON_SIZE),
+                        page == g_sidebar.page ? COL_TEXT : COL_TEXT2);
 
         NavCount count;
         if (NavCountFor(page, &count))
         {
-            FillRound(NavRight() - count.w, y + (itemH - count.h) * 0.5f, count.w, count.h, count.h * 0.5f,
+            const float countH = kind ? S(22.0f) : count.h;
+            FillRound(NavRight() - count.w, y + (plateH - countH) * 0.5f, count.w, countH, countH * 0.5f,
                       page == SHELL_PAGE_QUEUE ? COL_GREEN : COL_TRACK);
         }
     }
@@ -4683,7 +4712,7 @@ static void DrawSidebarQuads(bool focused)
     DrawQueuePreviewQuads();
 
     // Storage: how full the drive content installs to is, as a ring.
-    if (g_sidebar.storageUsed >= 0.0f)
+    if (StorageRingFits())
     {
         const float ring = StorageRingSize();
         float used = g_sidebar.storageUsed > 1.0f ? 1.0f : g_sidebar.storageUsed;
@@ -4706,14 +4735,6 @@ static void DrawSidebarText(bool focused)
 
     (void)focused; // the focus ring is the whole difference, and it's a quad
 
-    Text(g_M.safeX, g_M.headerY + S(4.0f), 1.1f, COL_TEXT, "Omni360", 0, 0.0f, true);
-
-    if (IsBetaBuild())
-    {
-        const BetaBadge beta = LayOutBetaBadge();
-        TextMid(beta.x + beta.w * 0.5f, beta.centerY, BETA_LABEL_SIZE, COL_ON_ACCENT, "BETA", ATGFONT_CENTER_X, 0.0f, true);
-    }
-
     const float itemH = NavItemHeight();
 
     for (int s = 0; s < g_sidebar.sectionCount; ++s)
@@ -4729,25 +4750,26 @@ static void DrawSidebarText(bool focused)
         if (!NavShown(page))
             continue;
         const bool current = (page == g_sidebar.page);
-        const float centerY = NavItemY(page) + itemH * 0.5f;
+        const bool kind = IsKindPage(page);
+        const float centerY = NavItemY(page) + NavPlateHeight(page) * 0.5f;
         const float textX = SidebarTextX();
         float nameMaxW = NavRight() - textX;
 
         NavCount count;
         if (NavCountFor(page, &count))
         {
-            TextMid(NavRight() - count.w * 0.5f, centerY, 0.68f, page == SHELL_PAGE_QUEUE ? COL_ON_ACCENT : COL_TEXT,
-                    count.text, ATGFONT_CENTER_X, 0.0f, true);
+            TextMid(NavRight() - count.w * 0.5f, centerY, kind ? 0.62f : 0.68f,
+                    page == SHELL_PAGE_QUEUE ? COL_ON_ACCENT : COL_TEXT, count.text, ATGFONT_CENTER_X, 0.0f, true);
             nameMaxW -= count.w + S(12.0f);
         }
 
-        TextMid(textX, centerY, 0.95f, current ? COL_TEXT : COL_TEXT2, Tr(kShellPageNames[page]),
+        TextMid(textX, centerY, kind ? 0.8f : 0.95f, current ? COL_TEXT : COL_TEXT2, Tr(kShellPageNames[page]),
                 ATGFONT_TRUNCATED, nameMaxW, current);
     }
 
     DrawQueuePreviewText();
 
-    if (g_sidebar.storageUsed >= 0.0f)
+    if (StorageRingFits())
     {
         const float ring = StorageRingSize();
         const float ringTop = StorageCenterY() - ring * 0.5f;

@@ -1128,6 +1128,14 @@ enum ShellPage
 {
     SHELL_PAGE_HOME,
     SHELL_PAGE_LIBRARY,
+    // In the sidebar only, under Games while View's "More games in the
+    // sidebar" is on (issue #160): Games with one kind's filter, so
+    // shell.page is never these either - see SidebarPage. In the order of
+    // LibraryFilter's kinds.
+    SHELL_PAGE_GAMES_360,
+    SHELL_PAGE_GAMES_XBOX,
+    SHELL_PAGE_GAMES_ARCADE,
+    SHELL_PAGE_GAMES_INDIE,
     // In the sidebar only: main.cpp shows it as the library's page with
     // just the favourites, so shell.page is never this - see SidebarPage.
     SHELL_PAGE_FAVOURITES,
@@ -1164,6 +1172,7 @@ struct ShellSidebar
     int homebrewCount;    // beside Homebrew
     int emulatorsCount;   // beside Emulators
     int portsCount;       // beside Ports
+    int kindCounts[4];    // beside the kinds under Games, from SHELL_PAGE_GAMES_360 on
     int queueCount;       // shown beside Queue; 0 shows nothing
 
     // The download under way, previewed above the storage ring as the
@@ -1212,6 +1221,11 @@ struct ShellSidebar
 // without every caller having to carry it through. They always draw it
 // unfocused - while one of them is up, nothing in the sidebar can be chosen.
 void SetShellSidebar(const ShellSidebar &sidebar);
+
+// Whether the storage ring fits under the pages the last sidebar drawn
+// listed: with the kinds under Games on a 720p screen it gives way, and Down
+// off the last page has nowhere to go.
+bool SidebarStorageFits();
 
 // ---------------------------------------------------------------------------
 // Input

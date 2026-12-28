@@ -127,6 +127,8 @@ extern "C" LONG XexGetProcedureAddress(HANDLE module, DWORD ordinal, PVOID *outA
 #define LIBRARY_VIEW_KEY "library-view: "  // small, medium (unset), large or list - the View button's
 #define LIBRARY_SORT_KEY "library-sort: "  // name (unset), played, added, released or size - Games' Sort
 #define LIBRARY_SORT_REVERSED_KEY "library-sort-reversed: " // yes, or unset: that sort the other way round
+#define SIDEBAR_KINDS_KEY "sidebar-game-kinds: " // yes, or unset: Games' kinds listed under it in the sidebar (#160)
+static bool g_sidebarKinds = false; // that setting, read with the sort (ReadLibrarySort)
 #define HOME_VIEW_KEY "home-view: "        // recent (unset), games or all - Home's row
 #define CAROUSEL_STYLE_KEY "carousel-style: " // default (unset) or nxe - how Home's carousel looks
 #define INSTALL_TYPE_KEY "install-type: "   // "folder" copies a game's files out rather than making a GOD package - Store and disc installs
@@ -6940,6 +6942,8 @@ static void ReadLibrarySort()
             g_librarySort = i;
     GetSettingsPath(LIBRARY_SORT_REVERSED_KEY, "", value, sizeof(value));
     g_librarySortReversed = _stricmp(value, "yes") == 0;
+    GetSettingsPath(SIDEBAR_KINDS_KEY, "", value, sizeof(value));
+    g_sidebarKinds = _stricmp(value, "yes") == 0;
 }
 
 static const char *g_shownNames[MAX_INSTALLED_GAMES]; // a rename, or NULL
@@ -6967,6 +6971,24 @@ enum LibraryFilter
     LIBRARY_FILTER_HIDDEN, // the hidden games, whatever their kind: offered last, while there are any
     LIBRARY_FILTER_COUNT
 };
+
+// View's "More games in the sidebar" (issue #160): each kind of game the
+// library has, as an entry under Games in the sidebar - Games with that
+// filter. Nothing leaves the sidebar for them. g_kindCount is each filter's
+// games this frame (UpdateLibraryFilters), g_kindTypes how many kinds have
+// any: with only one, the entries would only repeat Games.
+static int g_kindCount[LIBRARY_FILTER_COUNT];
+static int g_kindTypes = 0;
+
+static bool IsKindSidebarPage(ShellPage page)
+{
+    return page >= SHELL_PAGE_GAMES_360 && page <= SHELL_PAGE_GAMES_INDIE;
+}
+
+static int KindPageFilter(ShellPage page)
+{
+    return LIBRARY_FILTER_360 + (page - SHELL_PAGE_GAMES_360);
+}
 static int g_filterOrder[MAX_INSTALLED_GAMES]; // the chosen kind's games, as library indexes
 
 // Games' search (BACK on the grid): what was typed, and the games showing
@@ -7841,7 +7863,6 @@ enum SettingsRow
     SETTINGS_ROW_MUSIC_VOLUME, // how loud: left and right
     SETTINGS_ROW_STARTUP_ANIMATION, // the logo, the terminal, a video or nothing while starting: left and right step (issue #55); A on Video picks the video
     SETTINGS_ROW_STARTUP_PLAYS,     // the animation every time, or only at power-on: left and right
-    SETTINGS_ROW_GAME_PAGE_SIDEBAR, // Games' sidebar beside a game's page, on or off (issue #76)
     SETTINGS_ROW_FILE_TITLE_NAMES, // game names beside Title ID folders in Files, on or off
     SETTINGS_ROW_HOME_B,        // what B opens on Home: left and right (issue #59)
     SETTINGS_ROW_CASE_BANNER,  // the banner across 3D cases, on or off
@@ -9094,12 +9115,16 @@ enum LibraryViewPicked
 {
     LIBRARY_PICKED_NOTHING,
     LIBRARY_PICKED_VIEW,
-    LIBRARY_PICKED_SORT
+    LIBRARY_PICKED_SORT,
+    LIBRARY_PICKED_SIDEBAR
 };
 
 // A on the View button: the tile sizes and the list, as a menu with the one
-// in use focused, saved and shown at once - and on Games, a Sort row last,
-// which opens the Sort menu.
+// in use focused, saved and shown at once - on Games, a Sort row, which opens
+// the Sort menu - and last the sidebar's two, each turned on or off: More
+// games in the sidebar, and Sidebar on game pages (once in Settings).
+static void ToggleGamePageSidebar(); // with Settings' toggles, further down
+
 static int PickLibraryView(bool withSort)
 {
     static const StringId labelIds[UI_LIBRARY_VIEW_COUNT] = { STR_LIB_VIEW_SMALL, STR_LIB_VIEW_MEDIUM,
@@ -9107,7 +9132,7 @@ static int PickLibraryView(bool withSort)
     static const StringId noteIds[UI_LIBRARY_VIEW_COUNT] = { STR_LIB_VIEW_SMALL_NOTE, STR_LIB_VIEW_MEDIUM_NOTE,
                                                              STR_LIB_VIEW_LARGE_NOTE, STR_LIB_VIEW_LIST_NOTE };
     const int now = LibraryViewSetting();
-    const char *labels[UI_LIBRARY_VIEW_COUNT + 1], *notes[UI_LIBRARY_VIEW_COUNT + 1];
+    const char *labels[UI_LIBRARY_VIEW_COUNT + 3], *notes[UI_LIBRARY_VIEW_COUNT + 3];
     for (int i = 0; i < UI_LIBRARY_VIEW_COUNT; ++i)
     {
         labels[i] = Tr(labelIds[i]);
@@ -9122,12 +9147,32 @@ static int PickLibraryView(bool withSort)
     sortLabel[sizeof(sortLabel) - 1] = '\0';
     labels[UI_LIBRARY_VIEW_COUNT] = sortLabel;
     notes[UI_LIBRARY_VIEW_COUNT] = LibrarySortDirection(g_librarySort, g_librarySortReversed);
-    const int rows = UI_LIBRARY_VIEW_COUNT + (withSort ? 1 : 0);
+    const int sidebarRow = UI_LIBRARY_VIEW_COUNT + (withSort ? 1 : 0);
+    labels[sidebarRow] = Tr(STR_LIB_SIDEBAR_KINDS);
+    notes[sidebarRow] = Tr(g_sidebarKinds ? STR_CHECK_ON : STR_CHECK_OFF);
+    const int gamePageRow = sidebarRow + 1;
+    labels[gamePageRow] = Tr(STR_GAME_PAGE_SIDEBAR);
+    notes[gamePageRow] = Tr(GamePageSidebarOn() ? STR_CHECK_ON : STR_CHECK_OFF);
+    const int rows = gamePageRow + 1;
 
     const int picked = ShowAlertListUI(Tr(STR_LIB_VIEW), NULL, labels, notes, rows, now);
     ResyncUiInput();
     if (withSort && picked == UI_LIBRARY_VIEW_COUNT)
         return PickLibrarySort() ? LIBRARY_PICKED_SORT : LIBRARY_PICKED_NOTHING;
+    if (picked == sidebarRow)
+    {
+        g_sidebarKinds = !g_sidebarKinds;
+        if (!SetSettingsValue(SIDEBAR_KINDS_KEY, g_sidebarKinds ? "yes" : ""))
+            ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+        dprintf("More games in the sidebar: %s\n", g_sidebarKinds ? "on" : "off");
+        return LIBRARY_PICKED_SIDEBAR;
+    }
+    if (picked == gamePageRow)
+    {
+        ToggleGamePageSidebar();
+        dprintf("Sidebar on game pages: %s\n", GamePageSidebarOn() ? "on" : "off");
+        return LIBRARY_PICKED_SIDEBAR;
+    }
     if (picked < 0 || picked >= UI_LIBRARY_VIEW_COUNT || picked == now)
         return LIBRARY_PICKED_NOTHING;
     if (!SetSettingsValue(LIBRARY_VIEW_KEY, picked == UI_LIBRARY_VIEW_MEDIUM ? "" : kLibraryViewNames[picked]))
@@ -18939,11 +18984,6 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
             c.valueCount = HOME_B_COUNT;
         }
 
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_GAME_PAGE_SIDEBAR));
-        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_GAME_PAGE_SIDEBAR,
-                           Tr(STR_GAME_PAGE_SIDEBAR_HELP));
-        page.rows[page.count - 1].controls[0].on = GamePageSidebarOn();
-
         AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_FILE_TITLE_NAMES));
         AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_FILE_TITLE_NAMES,
                            Tr(STR_FILE_TITLE_NAMES_HELP));
@@ -19802,7 +19842,6 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
     case SETTINGS_ROW_MUSIC:        ToggleMusic(); break;
     case SETTINGS_ROW_MUSIC_TRACK:  PickMusic(); break;
     case SETTINGS_ROW_STARTUP_ANIMATION: PickStartupStyle(); break;
-    case SETTINGS_ROW_GAME_PAGE_SIDEBAR: ToggleGamePageSidebar(); break;
     case SETTINGS_ROW_FILE_TITLE_NAMES: ToggleFileTitleNames(); break;
     case SETTINGS_ROW_HOME_B:       StepHomeBOpens(1); break;
     case SETTINGS_ROW_CASE_BANNER:  ToggleCaseBanner(); break;
@@ -20329,6 +20368,8 @@ static void FocusSidebar(Shell &shell)
 // are reached from Home's nav row instead (the Queue is there too).
 static bool PageHidden(ShellPage page)
 {
+    if (IsKindSidebarPage(page))
+        return !g_sidebarKinds || g_kindTypes < 2 || g_kindCount[KindPageFilter(page)] == 0;
     ShelfKind shelf;
     if (ShelfForPage(page, &shelf))
         return g_shelves[shelf].pathCount == 0;
@@ -20343,6 +20384,15 @@ static ShellPage SidebarPage(const Shell &shell)
 {
     if (shell.page == SHELL_PAGE_LIBRARY && shell.libraryFavourites)
         return SHELL_PAGE_FAVOURITES;
+    // Games on one kind, with the kinds listed: that kind's entry, however
+    // the filter was picked - from the sidebar or along the top.
+    if (shell.page == SHELL_PAGE_LIBRARY && shell.libraryFilter >= LIBRARY_FILTER_360 &&
+        shell.libraryFilter <= LIBRARY_FILTER_INDIE)
+    {
+        const ShellPage kind = (ShellPage)(SHELL_PAGE_GAMES_360 + (shell.libraryFilter - LIBRARY_FILTER_360));
+        if (!PageHidden(kind))
+            return kind;
+    }
     return shell.page;
 }
 
@@ -20350,10 +20400,18 @@ static ShellPage SidebarPage(const Shell &shell)
 // and Favourites starts the grid at the top, as their tiles differ.
 static void ShowSidebarPage(Shell &shell, ShellPage page)
 {
-    if (page == SHELL_PAGE_FAVOURITES || page == SHELL_PAGE_LIBRARY)
+    if (page == SHELL_PAGE_FAVOURITES || page == SHELL_PAGE_LIBRARY || IsKindSidebarPage(page))
     {
         const bool favourites = (page == SHELL_PAGE_FAVOURITES);
-        if (shell.page != SHELL_PAGE_LIBRARY || shell.libraryFavourites != favourites)
+        const ShellPage was = SidebarPage(shell);
+        // A kind's entry is Games on its filter; Games from one is every game.
+        if (IsKindSidebarPage(page))
+            shell.libraryFilter = KindPageFilter(page);
+        else if (page == SHELL_PAGE_LIBRARY && (IsKindSidebarPage(was) || was == SHELL_PAGE_FAVOURITES) &&
+                 shell.libraryFilter >= LIBRARY_FILTER_360 && shell.libraryFilter <= LIBRARY_FILTER_INDIE &&
+                 g_sidebarKinds)
+            shell.libraryFilter = LIBRARY_FILTER_ALL; // up from Collections too: Games, not the kind left on
+        if (shell.page != SHELL_PAGE_LIBRARY || shell.libraryFavourites != favourites || was != page)
         {
             shell.librarySelected = 0;
             shell.libraryScroll = 0;
@@ -25586,6 +25644,8 @@ static void PublishSidebar(const Shell &shell, const Library &lib)
     sidebar.homebrewCount = g_shelvesRead ? g_shelves[SHELF_HOMEBREW].count : 0;
     sidebar.emulatorsCount = g_shelvesRead ? g_shelves[SHELF_EMULATORS].count : 0;
     sidebar.portsCount = g_shelvesRead ? g_shelves[SHELF_PORTS].count : 0;
+    for (int k = 0; k < 4; ++k)
+        sidebar.kindCounts[k] = g_kindCount[LIBRARY_FILTER_360 + k];
     for (int p = 0; p < SHELL_PAGE_COUNT; ++p)
         sidebar.hidden[p] = PageHidden((ShellPage)p);
     sidebar.queueCount = PendingDownloadCount() + PendingDiscJobCount() + PendingGameJobCount() + PendingFileJobCount();
@@ -30195,6 +30255,7 @@ static void UpdateLibraryFilters(Shell &shell, const Library &lib)
     }
     int perKind[LIBRARY_FILTER_COUNT] = { 0 };
     g_filterShown = 0;
+    // Counted for the sidebar's kinds below.
     for (int n = 0; n < lib.count; ++n)
     {
         const int i = SortedGame(n, lib.count); // in the sort's order
@@ -30245,6 +30306,9 @@ static void UpdateLibraryFilters(Shell &shell, const Library &lib)
     int kinds = 0;
     for (int k = LIBRARY_FILTER_ALL + 1; k < LIBRARY_FILTER_HIDDEN; ++k)
         kinds += perKind[k] > 0 ? 1 : 0;
+    for (int k = 0; k < LIBRARY_FILTER_COUNT; ++k)
+        g_kindCount[k] = perKind[k];
+    g_kindTypes = kinds;
     g_filterOfferedCount = 0;
     if (kinds >= 2 || perKind[LIBRARY_FILTER_HIDDEN] > 0)
     {
@@ -38750,7 +38814,7 @@ int main()
             else if (input.nav == XINPUT_GAMEPAD_DPAD_DOWN)
             {
                 const ShellPage next = NextShownPage(SidebarPage(shell), 1);
-                if (next == SidebarPage(shell) && shell.storage.used >= 0.0f)
+                if (next == SidebarPage(shell) && shell.storage.used >= 0.0f && SidebarStorageFits())
                     shell.sidebarOnStorage = true; // past the last page, the storage ring
                 else
                     ShowSidebarPage(shell, next);
