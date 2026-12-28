@@ -333,6 +333,11 @@ func replaceApp(a *app, exe, zipPath string) error {
 	if bundle == "" {
 		return errors.New("this isn't running from Omni360 Helper.app - download the new version from the release page")
 	}
+	if translocated(bundle) {
+		return errors.New("macOS is running a read-only copy of the app, because it was opened where it was " +
+			"unzipped - quit the helper, move Omni360 Helper.app to Applications with Finder, open it from there " +
+			"and update again")
+	}
 	tmp, err := os.MkdirTemp(filepath.Dir(bundle), ".Omni360Helper-update-")
 	if err != nil {
 		return fmt.Errorf("can't write beside the app: %w", err)
@@ -365,6 +370,15 @@ func replaceApp(a *app, exe, zipPath string) error {
 	}
 	os.RemoveAll(old) // this process keeps running from memory until it quits
 	return nil
+}
+
+// translocated is whether macOS's App Translocation is running the app: an
+// app from the internet opened where it was unzipped, rather than moved
+// first with Finder, runs from a read-only copy under a random
+// .../AppTranslocation/<id>/d/ folder, so nothing can be written beside it
+// (issue #193). Moving it once, to Applications or anywhere, ends that.
+func translocated(bundle string) bool {
+	return strings.Contains(filepath.ToSlash(bundle), "/AppTranslocation/")
 }
 
 // appBundle is the .app the program runs from (…/X.app/Contents/MacOS/exe),

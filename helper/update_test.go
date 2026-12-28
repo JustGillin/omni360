@@ -100,3 +100,16 @@ func TestEmptyDownloadsKeepsOtherFiles(t *testing.T) {
 		t.Errorf("want notes.txt and README left, got %d files", len(left))
 	}
 }
+
+func TestTranslocated(t *testing.T) {
+	cases := map[string]bool{
+		"/private/var/folders/wc/sy2f/T/AppTranslocation/3AA512AD-8287/d/Omni360 Helper.app": true,
+		"/Applications/Omni360 Helper.app":                                                   false,
+		"/Users/sam/Downloads/Omni360 Helper.app":                                            false,
+	}
+	for bundle, want := range cases {
+		if got := translocated(bundle); got != want {
+			t.Errorf("translocated(%q) = %v, want %v", bundle, got, want)
+		}
+	}
+}
