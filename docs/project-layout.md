@@ -30,6 +30,7 @@ The repository's top level has the solution, the project files and `xex.xml`, an
 | `helper/` | Omni360 Helper, the PC/Mac/Linux download helper, in Go. See [PC helper](pc-helper.md) and `RELEASING.md` |
 | `Languages/` | the translations, compiled into `src/LanguagePacks.h` by `tools/make_languages.py`. See `Languages/README.md` |
 | `tools/` | the scripts that generate headers in `src/`, plus build, signing and release helpers |
+| `tests/` | host-only tests built with any C++ compiler on a PC, not the XDK: `profile_look_test.cpp` checks the per-profile look lines (`src/ProfileLook.h`) |
 | `Media/` | fonts and art compiled into the XEX |
 | `art/homebrew/` | homebrew covers and wallpapers the console fetches from GitHub, not compiled in: a folder an app, made and checked by `tools/homebrew_art.py` |
 | `Common/` | Microsoft's ATG framework |
