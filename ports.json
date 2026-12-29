@@ -640,7 +640,9 @@
       "page": "https://github.com/tnatanael/stadium360",
       "copy": {
         "by": "Tokyo Games",
-        "post": "https://www.tokyogamesrgh.com/post/pokemon-stadium-xbox-360-rgh-port-2026"
+        "post": "https://www.tokyogamesrgh.com/post/pokemon-stadium-xbox-360-rgh-port-2026",
+        "note": "Its text is in Brazilian Portuguese.",
+        "game": {"name": "Pokémon Stadium (USA)", "url": "https://archive.org/download/No-Intro_N64_Collection/mnt/user/ROMS/Nintendo/N64/Pokemon%20Stadium%20%28USA%29.zip", "take": ".z64", "save_as": "pokestadium.us.1.0.z64", "size": 33554432, "crc": "72F66F05", "zip_size": 27664145}
       }
     },
     {

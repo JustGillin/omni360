@@ -253,8 +253,11 @@ def check_homebrew(items, releases, errors, warnings):
                         if len(copy.get(field, '').encode('utf-8')) > most:
                             errors.append('%s: copy %s is longer than %d bytes' % (where, field, most))
                     for field in copy:
-                        if field not in ('by', 'post', 'unpack', 'note'):
+                        if field not in ('by', 'post', 'unpack', 'note', 'xex', 'game'):
                             errors.append('%s: copy has an unknown field "%s"' % (where, field))
+                    # The game it plays, when the copy leaves it out (Pokémon
+                    # Stadium's ROM), and its xex: as a port's own.
+                    check_port({k: copy[k] for k in ('unpack', 'xex', 'game') if k in copy}, where + ' copy', errors)
             for field, most in HOMEBREW_FIELDS.items():
                 if len(item.get(field, '').encode('utf-8')) > most:
                     errors.append('%s: %s is longer than %d bytes' % (where, field, most))

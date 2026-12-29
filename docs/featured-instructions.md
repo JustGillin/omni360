@@ -343,6 +343,12 @@ shows what it is and where to follow it.
     (their readme, banner and links) is left out. A `.7z` is unpacked whole.
   - **note**: what to know first, added to **About**: `"Its text is in
     Brazilian Portuguese."`
+  - **game** and **xex**: optional, as a port's own (see [Ports](#ports)),
+    for a copy that leaves out the game it plays: Pokémon Stadium's copy
+    wants the user's US v1.0 ROM beside it as `pokestadium.us.1.0.z64`, so
+    its **game** fetches that from Internet Archive once the copy is in, and
+    the port isn't installed until it is. Check the copy's readme for what
+    it needs: a recompiled port started without its ROM can hang.
   Only `.zip` and `.7z` files on MediaFire are taken.
 
   ```json

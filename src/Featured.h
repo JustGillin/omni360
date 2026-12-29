@@ -160,20 +160,21 @@ struct FeaturedHomebrew
     char gameName[96];    // "Ocarina of Time (USA) (Rev 2)", as the details name it
     union
     {
-        PortGameFile games[PORT_GAME_FILES_MAX]; // the game's files, in the order they're fetched
-        // A PC port's or a listed one's instead: neither has a game to fetch,
-        // so they share its room rather than make every entry bigger.
+        PortGameFile games[PORT_GAME_FILES_MAX]; // the game's files, in the order they're fetched;
+                                                 // a listed port's copy's too ("copy": {"game"})
+        // A PC port's instead: it has no game to fetch, so it shares its
+        // room rather than make every entry bigger.
         struct
         {
             char steps[1000]; // a PC port's "pc_steps": what to do, a line a step
-            char page[200];   // a listed port's "page": its maker's, where to follow it
         } pc;
     };
+    char page[200];       // a listed port's "page": its maker's, where to follow it
     int gameCount;        // 0 for a port that brings its own
     bool pcRequired;      // from "pc_ports": made on a PC, so pc.steps instead of Install...
     bool pcInstalls;      // ...or "installs": Install brings the console's part (its asset, as
                           // any port's), and pc.steps say what to add from the game on a PC
-    bool listed;          // from "listed_ports": no release to install yet, only pc.page
+    bool listed;          // from "listed_ports": no release to install yet, only page
     char copyBy[32];      // a listed port's "copy": who built it ("Tokyo Games"); empty for none...
     char copyPost[200];   // ...their page for it, which the phone opens
     char copyNote[120];   // ...and what to know first ("Its text is in Brazilian Portuguese."); may be empty

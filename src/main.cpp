@@ -25601,7 +25601,7 @@ static ItemPageResult ShowHomebrewDetails(Shell &shell, const HomebrewShown &ite
     {
         // Nothing to install yet: what it is, and where its maker posts it.
         char follow[300];
-        TrFormat(follow, sizeof(follow), STR_PORT_NO_RELEASE_FOLLOW, item.port->pc.page);
+        TrFormat(follow, sizeof(follow), STR_PORT_NO_RELEASE_FOLLOW, item.port->page);
         follow[sizeof(follow) - 1] = '\0';
         page.pill = STORE_TILE_PILL_NO_RELEASE;
         if (item.port->copyPost[0] != '\0')
