@@ -20656,6 +20656,38 @@ struct ArtOffViewScope
     ~ArtOffViewScope() { g_startupArtOffView = false; }
 };
 
+// Platform colour outlines (Settings -> Personalize -> Platform colour
+// outlines): a thin outline just inside each game tile on Home, in its
+// kind's colour, so the platform reads at a glance with the banner still
+// showing. Off unless turned on.
+static bool g_tilePlatformOutline = false;
+
+void UiSetTilePlatformOutline(bool on)
+{
+    g_tilePlatformOutline = on;
+}
+
+// The outline's colour for a COVER_BANNER_KIND_*: Original Xbox green, the
+// 360's platinum grey and Arcade blue, then colours of their own for the
+// rest, each distinct from those and from each other. Homebrew takes the
+// storage bar's teal for homebrew, and ports take their bold
+// banner's magenta. 0 for a kind it doesn't know: no outline.
+static D3DCOLOR PlatformOutlineColour(int kind)
+{
+    switch (kind)
+    {
+    case COVER_BANNER_KIND_XBOX:     return 0xFF3FA535; // Original Xbox green
+    case COVER_BANNER_KIND_360:      return 0xFFD9D9D6; // platinum grey
+    case COVER_BANNER_KIND_ARCADE:   return 0xFF2F80ED; // blue
+    case COVER_BANNER_KIND_HOMEBREW: return 0xFF0C9DA1; // teal, as the storage bar's homebrew
+    case COVER_BANNER_KIND_INDIE:    return 0xFFF28C28; // orange
+    case COVER_BANNER_KIND_APP:      return 0xFFF2C230; // yellow
+    case COVER_BANNER_KIND_EMULATOR: return 0xFFB06CFF; // purple
+    case COVER_BANNER_KIND_PORT:     return 0xFFE3008C; // the bold Port banner's magenta
+    default:                         return 0;
+    }
+}
+
 static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
 {
     const UiHomeTile &tile = HomeLayoutNow().tiles[i];
@@ -20923,6 +20955,20 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
         }
         g_shapeWithin = false;
     }
+    // The platform colour outline, on a game's tile: 2 px, a pixel in from
+    // the edge. The focus ring is drawn outside the tile, so the two never
+    // meet and the focused tile still reads by its white ring.
+    if (g_tilePlatformOutline && tile.kind != UI_TILE_KIND_PICTURE && tile.kind != UI_TILE_KIND_ACTION &&
+        game.titleId != 0 && !game.favourites)
+    {
+        const D3DCOLOR outline = PlatformOutlineColour(CoverBannerKind(RecentCover(game)));
+        if (outline != 0)
+        {
+            const float in = S(1.0f);
+            StrokeRound(x + in, y + in, w - in * 2.0f, h - in * 2.0f, r > in ? r - in : 0.0f, S(2.0f), outline);
+        }
+    }
+
     if (focused)
     {
         if (metro)

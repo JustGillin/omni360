@@ -119,6 +119,7 @@ extern "C" LONG XexGetProcedureAddress(HANDLE module, DWORD ordinal, PVOID *outA
 #define MUSIC_TRACK_KEY "music-track: "   // a file name in game:\Music, or "" for all of them, shuffled
 #define MUSIC_VOLUME_KEY "music-volume: " // 10 to 100, in tens; 50 unless set
 #define CASE_BANNER_KEY "case-banner: "   // "off" leaves the banner off 3D cases
+#define TILE_OUTLINE_KEY "tile-outline: "  // "yes" draws each game tile on Home outlined in its platform's colour
 #define HOME_BACKGROUND_KEY "home-background: " // game (unset), solid, gradient or custom
 // With the game's art behind Home: what's there for a game with none - the
 // theme's background (unset), or "wallpaper", your own (issue #91).
@@ -672,6 +673,15 @@ static bool CaseBannerSetting()
     char value[16];
     GetSettingsPath(CASE_BANNER_KEY, "yes", value, sizeof(value));
     return _stricmp(value, "off") != 0;
+}
+
+// Whether each game tile on Home has a thin outline in its platform's
+// colour. Off unless turned on.
+static bool TileOutlineSetting()
+{
+    char value[16];
+    GetSettingsPath(TILE_OUTLINE_KEY, "off", value, sizeof(value));
+    return _stricmp(value, "yes") == 0;
 }
 
 // Whether the interface makes sounds. On unless turned off.
@@ -8136,6 +8146,7 @@ enum SettingsRow
     // Customization
     SETTINGS_ROW_TEXT_SIZE,
     SETTINGS_ROW_BANNERS,         // each kind's box art banner, and where the bold ones' words sit
+    SETTINGS_ROW_TILE_OUTLINE,    // game tiles on Home outlined in their platform's colour, on or off
     SETTINGS_ROW_STARTUP_ANIMATION, // the logo, the terminal, a video or nothing while starting (issue #55)
     SETTINGS_ROW_STARTUP_PLAYS,   // the animation every time, or only at power-on
     SETTINGS_ROW_SOUNDS,          // the interface's sounds
@@ -14147,6 +14158,7 @@ static void ReloadLook()
     ApplyCarouselLook();
     ApplyHomeLayout();
     UiSetCaseBanner(CaseBannerSetting());
+    UiSetTilePlatformOutline(TileOutlineSetting());
     PublishThemeFolder();
     g_carouselPageAsked = CAROUSEL_PAGE_RELOAD;
     g_carouselRefocus = true;
@@ -17719,6 +17731,14 @@ static void ToggleCaseBanner()
     UiSetCaseBanner(on);
 }
 
+static void ToggleTileOutline()
+{
+    const bool on = !TileOutlineSetting();
+    if (!SetSettingsValue(TILE_OUTLINE_KEY, on ? "yes" : "off"))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+    UiSetTilePlatformOutline(on);
+}
+
 static void ToggleUiSounds()
 {
     const bool on = !UiSoundsSetting();
@@ -19446,6 +19466,9 @@ static void BuildCustomizationPage(SettingsPage &page)
     AddSettingsChoice(page, STR_TEXT_SIZE, SETTINGS_ROW_TEXT_SIZE);
     AddSettingsRow(page, SETTINGS_CONTROL_BUTTON, Tr(STR_BANNERS_HEADING), SETTINGS_ROW_BANNERS, Tr(STR_CHOOSE),
                    Tr(STR_BANNERS_KIND_HELP));
+    // A thin outline round each game tile on Home, in its platform's colour.
+    AddSettingsSwitch(page, STR_TILE_OUTLINE, SETTINGS_ROW_TILE_OUTLINE, TileOutlineSetting(),
+                      Tr(STR_TILE_OUTLINE_HELP));
 
     AddSettingsHeading(page, STR_HEADING_STARTUP);
     AddSettingsChoice(page, STR_STARTUP_ANIMATION, SETTINGS_ROW_STARTUP_ANIMATION);
@@ -20432,6 +20455,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, const char *labe
 
     // Customization
     case SETTINGS_ROW_BANNERS:      PickBanners(lib); break;
+    case SETTINGS_ROW_TILE_OUTLINE: ToggleTileOutline(); break;
     case SETTINGS_ROW_STARTUP_ANIMATION: PickStartupStyle(); break;
     case SETTINGS_ROW_SOUNDS:       ToggleUiSounds(); break;
     case SETTINGS_ROW_MUSIC:        ToggleMusic(); break;
@@ -39890,6 +39914,7 @@ int main()
         SetUiSoundsOn(UiSoundsSetting());
     StartupLogWorker(StartMusicPlayer(), "background music"); // quiet until ApplyMusic, after the startup screen
         UiSetCaseBanner(CaseBannerSetting());
+    UiSetTilePlatformOutline(TileOutlineSetting());
     StartupStep("disc speed + sounds");
 
     // The language, before anything is drawn in it.
