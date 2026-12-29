@@ -25070,14 +25070,17 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
     EndFrame();
 }
 
-bool ShowStoreItemPageUI(const StoreItemPageView &v)
+int ShowStoreItemPageUI(const StoreItemPageView &v)
 {
     if (!g_Initialized)
-        return false;
+        return -1;
 
     // The game page's own drawing, with what an item has: no screenshots,
     // ratings, achievements or More like this - its wallpaper and box are
-    // Omni360's own art for it, by its key.
+    // its art, by its key. Its buttons go where a game's Install, DLC and
+    // Title updates do: their labels centred.
+    static const int kSlots[STORE_ITEM_BUTTONS] = { STORE_GAME_BUTTON_INSTALL, STORE_GAME_BUTTON_DLC,
+                                                    STORE_GAME_BUTTON_UPDATES };
     StoreGameView view;
     memset(&view, 0, sizeof(view));
     view.titleId = v.artKey;
@@ -25086,9 +25089,13 @@ bool ShowStoreItemPageUI(const StoreItemPageView &v)
     view.meta = v.meta;
     view.players = v.line; // the line under the facts
     view.description = v.about;
-    view.buttons[STORE_GAME_BUTTON_INSTALL] = v.button;
-    view.buttonDisabled[STORE_GAME_BUTTON_INSTALL] = v.buttonDisabled;
-    view.install = v.buttonGreen ? STORE_INSTALL_AVAILABLE : STORE_INSTALL_INSTALLED; // installed: plain
+    int shown = 0;
+    for (int b = 0; b < STORE_ITEM_BUTTONS && v.buttons[b] != NULL; ++b, ++shown)
+    {
+        view.buttons[kSlots[b]] = v.buttons[b];
+        view.buttonDisabled[kSlots[b]] = v.buttonDisabled[b];
+    }
+    view.install = v.firstGreen ? STORE_INSTALL_AVAILABLE : STORE_INSTALL_INSTALLED; // otherwise plain
     if (v.pill == STORE_TILE_PILL_PC_REQUIRED)
     {
         view.badge = Tr(STR_PILL_PC_REQUIRED);
@@ -25100,24 +25107,31 @@ bool ShowStoreItemPageUI(const StoreItemPageView &v)
         view.badgeFill = COL_PILL_NONE;
     }
     view.nameOnBox = true;
-    view.focus = STORE_GAME_FOCUS_BUTTONS;
     view.focused = true;
     RequestStoreArt(v.artKey, STORE_ART_BACKGROUND);
 
-    bool chosen = false;
+    const bool hasAbout = v.about != NULL && v.about[0] != '\0';
+    int button = 0; // the focused one, while About hasn't focus
+    bool onAbout = false;
+    int chosen = -1;
     ResyncUiInput();
     for (;;)
     {
         const UiInput input = PollUiInput();
-        const bool onAbout = view.focus == STORE_GAME_FOCUS_ABOUT;
         if (input.pressed & XINPUT_GAMEPAD_B)
         {
             PlayUiSound(UI_SOUND_BACK);
             break;
         }
+        if ((input.pressed & XINPUT_GAMEPAD_Y) && v.yLabel != NULL)
+        {
+            PlayUiSound(UI_SOUND_SELECT);
+            chosen = STORE_ITEM_Y;
+            break;
+        }
         if (input.pressed & XINPUT_GAMEPAD_A)
         {
-            if (onAbout || (v.buttonShowsAbout && v.about != NULL))
+            if (onAbout || (shown > 0 && v.buttonShowsAbout[button] && hasAbout))
             {
                 // All of it, as a game's synopsis is shown.
                 const char *close[] = { Tr(STR_SYSTEM_CLOSE) };
@@ -25125,33 +25139,56 @@ bool ShowStoreItemPageUI(const StoreItemPageView &v)
                 ResyncUiInput();
                 continue;
             }
-            if (v.button != NULL && !v.buttonDisabled)
+            if (shown > 0 && !v.buttonDisabled[button])
             {
                 PlayUiSound(UI_SOUND_SELECT);
-                chosen = true;
+                chosen = button;
                 break;
             }
         }
-        // Two stops: the button and About.
-        if ((input.nav == XINPUT_GAMEPAD_DPAD_DOWN && !onAbout && v.about != NULL && v.about[0] != '\0') ||
-            (input.nav == XINPUT_GAMEPAD_DPAD_UP && onAbout))
+        // Along the buttons, and down to About.
+        if (input.nav == XINPUT_GAMEPAD_DPAD_DOWN && !onAbout && hasAbout)
         {
-            view.focus = onAbout ? STORE_GAME_FOCUS_BUTTONS : STORE_GAME_FOCUS_ABOUT;
+            onAbout = true;
             PlayUiSound(UI_SOUND_MOVE);
         }
+        else if (input.nav == XINPUT_GAMEPAD_DPAD_UP && onAbout)
+        {
+            onAbout = false;
+            PlayUiSound(UI_SOUND_MOVE);
+        }
+        else if (!onAbout && input.nav == XINPUT_GAMEPAD_DPAD_LEFT && button > 0)
+        {
+            button--;
+            PlayUiSound(UI_SOUND_MOVE);
+        }
+        else if (!onAbout && input.nav == XINPUT_GAMEPAD_DPAD_RIGHT && button + 1 < shown)
+        {
+            button++;
+            PlayUiSound(UI_SOUND_MOVE);
+        }
+        view.focus = onAbout ? STORE_GAME_FOCUS_ABOUT : STORE_GAME_FOCUS_BUTTONS + kSlots[button];
 
         PumpStoreArt();
-        UiHint hints[2];
+        UiHint hints[3];
         int hintCount = 0;
-        if (view.focus == STORE_GAME_FOCUS_ABOUT || (v.actionLabel != NULL && !v.buttonDisabled))
+        const WCHAR *a = onAbout ? TrW(STR_STORE_ABOUT)
+                       : shown > 0 && !v.buttonDisabled[button] ? v.actionLabels[button] : NULL;
+        if (a != NULL)
         {
             hints[hintCount].button = UI_BUTTON_A;
-            hints[hintCount].label = view.focus == STORE_GAME_FOCUS_ABOUT ? TrW(STR_STORE_ABOUT) : v.actionLabel;
+            hints[hintCount].label = a;
             hints[hintCount++].shortLabel = NULL;
         }
         hints[hintCount].button = UI_BUTTON_B;
         hints[hintCount].label = TrW(STR_BUTTON_BACK);
         hints[hintCount++].shortLabel = NULL;
+        if (v.yLabel != NULL)
+        {
+            hints[hintCount].button = UI_BUTTON_Y;
+            hints[hintCount].label = v.yLabel;
+            hints[hintCount++].shortLabel = NULL;
+        }
         RenderStoreGameFrame(view, hints, hintCount);
         PaceFrame();
     }

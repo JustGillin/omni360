@@ -2249,11 +2249,12 @@ struct StoreGameView
 
 void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCount);
 
-// A homebrew item's or a port's page in the Store, drawn as a game's: its
-// wallpaper and box (its HomebrewCoverKey), its name, the facts and where
-// it's from under it, one button, and About - all of `about`, as much as
-// fits, A on it showing the rest. Its own loop; B goes back. True when A was
-// pressed on the button.
+// A homebrew item's or a port's page, from the Store or the library, drawn as
+// a game's: its wallpaper and box (its cover key), its name, the facts and
+// where it's from under it, its buttons, and About - all of `about`, as much
+// as fits, A on it showing the rest. Its own loop; B goes back.
+#define STORE_ITEM_BUTTONS 3
+#define STORE_ITEM_Y       STORE_ITEM_BUTTONS // what ShowStoreItemPageUI returns for Y
 struct StoreItemPageView
 {
     unsigned long artKey;
@@ -2261,15 +2262,19 @@ struct StoreItemPageView
     const char *meta;     // "by UncreativeXenon  ·  Version 0.1.3  ·  3.42 MB"; may be NULL
     const char *line;     // under it: "From github.com/..., released 2026-02-12"; may be NULL
     int pill;             // STORE_TILE_PILL_*, beside the facts, as the tile wears it
-    const char *button;   // "Install"
-    bool buttonGreen;     // drawn as Install, ready to go; otherwise plain
-    bool buttonDisabled;  // greyed out, and A does nothing
-    bool buttonShowsAbout; // A on it shows all of About, as A on About does, and the page stays
-    const WCHAR *actionLabel; // the footer's A for the button; NULL for none
+    // Its buttons, left to right; NULL for none past the first. The first
+    // is drawn as Install, green, when firstGreen.
+    const char *buttons[STORE_ITEM_BUTTONS];
+    bool buttonDisabled[STORE_ITEM_BUTTONS];   // greyed out: A does nothing
+    bool buttonShowsAbout[STORE_ITEM_BUTTONS]; // A shows all of About, and the page stays
+    const WCHAR *actionLabels[STORE_ITEM_BUTTONS]; // the footer's A for each
+    bool firstGreen;
+    const WCHAR *yLabel;  // Y's footer label, which returns STORE_ITEM_Y; NULL for none
     const char *about;
 };
 
-bool ShowStoreItemPageUI(const StoreItemPageView &v);
+// Which button A was pressed on, STORE_ITEM_Y for Y, or -1 for B.
+int ShowStoreItemPageUI(const StoreItemPageView &v);
 
 // An achievement's picture, at index in the page's order (the row's first,
 // the dialog's all) - ARGB pixels, copied. A different titleId drops the

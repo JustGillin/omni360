@@ -25427,10 +25427,44 @@ struct HomebrewShown
     const char *why;         // ...and this says why, under it all
     const FeaturedHomebrew *port; // a port's game, fetched with it; NULL for the rest
     unsigned long long fileSize;  // urls[0]'s, when known; 0 if not
+    const InstalledGame *copy;    // the copy the library has, which Play starts; NULL for none
+    bool fromLibrary;             // opened from its library page: Y there is its Options
 };
 
-// A on an item: its details, and Install. Takes over the screen.
-static void ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
+static void PlayApp(const InstalledGame &app);
+
+// The copy of a Store item the library's page for its kind has: the one in
+// its folder under where its kind installs. NULL if there's none - or the
+// pages haven't been read yet.
+static const InstalledGame *ShelfCopyOf(int kind, const char *folder)
+{
+    if (kind < 0 || kind >= SHELF_COUNT || folder == NULL || folder[0] == '\0')
+        return NULL;
+    bool set;
+    char prefix[MAX_TEXT_LENGTH + 128];
+    _snprintf(prefix, sizeof(prefix), "%s\\%s\\", HomebrewKindFolder(kind, &set), folder);
+    prefix[sizeof(prefix) - 1] = '\0';
+    const size_t n = strlen(prefix);
+    const Shelf &shelf = g_shelves[kind];
+    for (int i = 0; i < shelf.count; ++i)
+    {
+        if (_strnicmp(shelf.items[i].packagePath, prefix, n) == 0)
+            return &shelf.items[i];
+    }
+    return NULL;
+}
+
+// What a page's buttons came to: nothing more to do, or its Options (Y, on
+// one opened from the library).
+enum ItemPageResult
+{
+    ITEM_PAGE_DONE,
+    ITEM_PAGE_OPTIONS
+};
+
+// A on an item: its page, with Install - and Play, where it's installed.
+// Takes over the screen.
+static ItemPageResult ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
 {
     bool set;
     const char *kindFolder = HomebrewKindFolder(item.kind, &set);
@@ -25495,10 +25529,23 @@ static void ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
     page.name = item.title;
     page.meta = facts[0] != '\0' ? facts : NULL;
     page.line = item.from;
-    page.button = item.installed ? Tr(STR_INSTALL_AGAIN) : Tr(STR_INSTALL);
-    page.buttonGreen = !item.installed;
-    page.actionLabel = item.installed ? TrW(STR_INSTALL_AGAIN) : TrW(STR_INSTALL);
-
+    if (item.fromLibrary)
+        page.yLabel = TrW(STR_OPTIONS);
+    // Play first, where the library has it to start - copied, as the page's
+    // own loop runs before it starts.
+    InstalledGame copy;
+    const bool playable = item.copy != NULL;
+    if (playable)
+        copy = *item.copy;
+    int n = 0;
+    if (playable)
+    {
+        page.buttons[n] = Tr(STR_PLAY);
+        page.actionLabels[n++] = TrW(STR_PLAY);
+    }
+    // Then what else there is to do with it: the button after Play, or the
+    // only one. Not available only where there's no Play either.
+    bool installs = false;
     if (item.port != NULL && item.port->listed)
     {
         // Nothing to install yet: what it is, and where its maker posts it.
@@ -25506,19 +25553,18 @@ static void ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
         TrFormat(follow, sizeof(follow), STR_PORT_NO_RELEASE_FOLLOW, item.port->pc.page);
         follow[sizeof(follow) - 1] = '\0';
         body += std::string("\n\n") + (item.installed ? foot : follow);
-        page.about = body.c_str();
         page.pill = STORE_TILE_PILL_NO_RELEASE;
-        page.button = Tr(STR_NOT_AVAILABLE);
-        page.buttonGreen = false;
-        page.buttonDisabled = true;
-        ShowStoreItemPageUI(page);
-        return;
+        if (!playable)
+        {
+            page.buttons[n] = Tr(STR_NOT_AVAILABLE);
+            page.buttonDisabled[n++] = true;
+        }
     }
-    if (item.port != NULL && item.port->pcRequired)
+    else if (item.port != NULL && item.port->pcRequired && !item.port->pcInstalls)
     {
-        // Made on a PC from your own copy: what to do there, and where its
-        // folder goes once it's made - it's installed from then on. One
-        // that installs its console part says where the PC's files go after.
+        // Made on a PC from your own copy, with nothing on the console to
+        // install: what to do there, and where its folder goes once it's
+        // made - it's installed from then on. The button shows the steps.
         body += std::string("\n\n") + Tr(STR_PORT_PC_STEPS) + "\n" + item.port->pc.steps;
         page.pill = STORE_TILE_PILL_PC_REQUIRED;
         // One that plays from the USB drive its installer makes (Halo 360
@@ -25526,41 +25572,64 @@ static void ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
         if (item.port->pcUsb)
             TrFormat(foot, sizeof(foot), STR_PORT_PC_PLAYS_FROM_USB);
         else if (!item.installed)
-            TrFormat(foot, sizeof(foot), item.port->pcInstalls ? STR_PORT_PC_INSTALL_THEN : STR_PORT_PC_COPY_TO,
-                     kindFolder, item.folder);
+            TrFormat(foot, sizeof(foot), STR_PORT_PC_COPY_TO, kindFolder, item.folder);
         foot[sizeof(foot) - 1] = '\0';
-        if (!item.port->pcInstalls)
+        body += std::string("\n\n") + foot;
+        page.buttons[n] = Tr(STR_PORT_SET_UP_ON_PC);
+        page.actionLabels[n] = TrW(STR_PORT_SET_UP_ON_PC);
+        page.buttonShowsAbout[n++] = true;
+    }
+    else
+    {
+        if (item.port != NULL && item.port->pcRequired)
         {
-            // Nothing on the console to install: the button shows the steps.
+            // One that installs its console part says where the PC's files
+            // go after.
+            body += std::string("\n\n") + Tr(STR_PORT_PC_STEPS) + "\n" + item.port->pc.steps;
+            page.pill = STORE_TILE_PILL_PC_REQUIRED;
+            if (!item.installed)
+            {
+                TrFormat(foot, sizeof(foot), STR_PORT_PC_INSTALL_THEN, kindFolder, item.folder);
+                foot[sizeof(foot) - 1] = '\0';
+            }
+        }
+        if (item.urls == NULL)
+        {
+            // Nothing to install yet: the details, and why.
+            body += std::string("\n\n") + (item.why != NULL ? item.why : foot);
+            if (!playable)
+            {
+                page.buttons[n] = Tr(STR_NOT_AVAILABLE);
+                page.buttonDisabled[n++] = true;
+            }
+        }
+        else
+        {
             body += std::string("\n\n") + foot;
-            page.about = body.c_str();
-            page.button = Tr(STR_PORT_SET_UP_ON_PC);
-            page.buttonGreen = false;
-            page.actionLabel = TrW(STR_PORT_SET_UP_ON_PC);
-            page.buttonShowsAbout = true;
-            ShowStoreItemPageUI(page);
-            return;
+            installs = true;
+            page.buttons[n] = item.installed ? Tr(STR_INSTALL_AGAIN) : Tr(STR_INSTALL);
+            page.actionLabels[n++] = item.installed ? TrW(STR_INSTALL_AGAIN) : TrW(STR_INSTALL);
+            page.firstGreen = !playable && !item.installed;
         }
     }
-    if (item.urls == NULL)
-    {
-        // Nothing to install yet: the details, and why.
-        body += std::string("\n\n") + (item.why != NULL ? item.why : foot);
-        page.about = body.c_str();
-        page.button = Tr(STR_NOT_AVAILABLE);
-        page.buttonGreen = false;
-        page.buttonDisabled = true;
-        ShowStoreItemPageUI(page);
-        return;
-    }
-    body += std::string("\n\n") + foot;
     page.about = body.c_str();
-    if (!ShowStoreItemPageUI(page))
-        return;
+
+    const int chosen = ShowStoreItemPageUI(page);
+    if (chosen == STORE_ITEM_Y)
+        return ITEM_PAGE_OPTIONS;
+    if (chosen < 0)
+        return ITEM_PAGE_DONE;
+    if (playable && chosen == 0)
+    {
+        PlayApp(copy);
+        return ITEM_PAGE_DONE;
+    }
+    if (!installs)
+        return ITEM_PAGE_DONE;
     if (item.installed &&
         !ShowConfirmUI(Tr(STR_INSTALL_AGAIN_2), item.title,
                        Tr(STR_FILES_IT_BRINGS_ARE_REPLACED), Tr(STR_INSTALL)))
-        return;
+        return ITEM_PAGE_DONE;
 
     // The first of its kind: its install folder is looked in once it's
     // there, so the pages are read again and its page turns up in the
@@ -25569,7 +25638,7 @@ static void ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
     // for here if there are none, as any download from it does.
     char auth[IAS3_AUTH_HEADER_MAX] = "";
     if (item.port != NULL && item.port->gameCount > 0 && !GetArchiveOrgAuthHeader(auth, sizeof(auth)))
-        return;
+        return ITEM_PAGE_DONE;
 
     if (!set)
         shell.rescanShelves = true;
@@ -25598,10 +25667,11 @@ static void ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
         spec.gameCount = port.gameCount;
     }
     ReportEnqueue(EnqueueHomebrew(spec, auth), item.title);
+    return ITEM_PAGE_DONE;
 }
 
-// A on one of the ConsoleMods repo's.
-static void ShowHomebrewItem(Shell &shell, int index)
+// A on one of the ConsoleMods repo's - or X on its copy in the library.
+static ItemPageResult ShowHomebrewItem(Shell &shell, int index, bool installed, bool fromLibrary)
 {
     const HomebrewItem &item = kHomebrewItems[index];
     HomebrewShown shown;
@@ -25613,17 +25683,19 @@ static void ShowHomebrewItem(Shell &shell, int index)
     shown.description = item.description;
     shown.folder = item.folder;
     shown.kind = item.kind;
-    shown.installed = g_homebrewInstalled[index];
+    shown.installed = installed;
     shown.urls = &kHomebrewUrls[item.firstUrl];
     shown.urlCount = item.urlCount;
-    ShowHomebrewDetails(shell, shown);
+    shown.copy = installed ? ShelfCopyOf(item.kind, item.folder) : NULL;
+    shown.fromLibrary = fromLibrary;
+    return ShowHomebrewDetails(shell, shown);
 }
 
 // A on a featured one: from its latest release on GitHub - or, while that
-// isn't known, its details and why it can't be installed yet.
-static void ShowFeaturedHomebrew(Shell &shell, int index)
+// isn't known, its details and why it can't be installed yet. X on its copy
+// in the library too.
+static ItemPageResult ShowFeaturedEntry(Shell &shell, const FeaturedHomebrew &item, bool installed, bool fromLibrary)
 {
-    const FeaturedHomebrew &item = g_featuredHomebrew[index];
     if (item.release == FEATURED_RELEASE_FAILED)
         LookUpFeaturedHomebrew(); // again, for when this closes
 
@@ -25672,7 +25744,9 @@ static void ShowFeaturedHomebrew(Shell &shell, int index)
     shown.from = from;
     shown.folder = item.folder;
     shown.kind = item.kind;
-    shown.installed = g_featuredHomebrewInstalled[index];
+    shown.installed = installed;
+    shown.copy = installed ? ShelfCopyOf(item.kind, item.folder) : NULL;
+    shown.fromLibrary = fromLibrary;
     shown.port = item.kind == HOMEBREW_KIND_PORT ? &item : NULL;
     const char *url = item.url;
     if (item.release == FEATURED_RELEASE_FOUND)
@@ -25687,7 +25761,12 @@ static void ShowFeaturedHomebrew(Shell &shell, int index)
                        : item.release == FEATURED_RELEASE_FAILED ? STR_HOMEBREW_GITHUB_UNREACHABLE
                                                                  : STR_HOMEBREW_ASKING_GITHUB);
     }
-    ShowHomebrewDetails(shell, shown);
+    return ShowHomebrewDetails(shell, shown);
+}
+
+static void ShowFeaturedHomebrew(Shell &shell, int index)
+{
+    ShowFeaturedEntry(shell, g_featuredHomebrew[index], g_featuredHomebrewInstalled[index], false);
 }
 
 // A on the front page. True if something took over the screen.
@@ -30787,6 +30866,67 @@ static bool DiscArtOptions(const Shell &shell)
 
 // Y on an app, homebrew or emulator: rename it, as a game can be. There's
 // no favourite here - Favorites is a page of games.
+// X on an item on the Apps, Homebrew, Emulators or Ports page: its page.
+// The Store's, where its lists have it - in the folder the Store installs it
+// to - with Play first; otherwise one of what the library knows of it.
+static ItemPageResult OpenShelfItemPage(Shell &shell, Shelf &shelf, int kind)
+{
+    if (shelf.selected < 0 || shelf.selected >= shelf.count)
+        return ITEM_PAGE_DONE;
+    const InstalledGame *chosen = &shelf.items[shelf.selected];
+
+    // Every featured entry, not only those of the Store page's mode.
+    static FeaturedHomebrew all[FEATURED_HOMEBREW_MAX]; // too big for the stack
+    unsigned long changes = 0;
+    LookUpFeaturedHomebrew(); // their releases, if nobody has asked yet
+    const int count = GetFeaturedHomebrew(all, FEATURED_HOMEBREW_MAX, &changes);
+    for (int i = 0; i < count; ++i)
+    {
+        if (all[i].kind == kind && ShelfCopyOf(kind, all[i].folder) == chosen)
+            return ShowFeaturedEntry(shell, all[i], true, true);
+    }
+    for (int i = 0; i < HOMEBREW_ITEM_COUNT; ++i)
+    {
+        if (kHomebrewItems[i].kind == kind && ShelfCopyOf(kind, kHomebrewItems[i].folder) == chosen)
+            return ShowHomebrewItem(shell, i, true, true);
+    }
+
+    // One the Store hasn't got - copied on by hand: its name, its art as its
+    // tile has it, time played, and where it is.
+    const InstalledGame item = *chosen;
+    char name[256];
+    _snprintf(name, sizeof(name), "%s", ShownName(item));
+    name[sizeof(name) - 1] = '\0';
+    char played[48];
+    const char *playedLine = item.titleId != 0 ? PlayTimeLine(item.titleId, played, sizeof(played)) : NULL;
+    char about[MAX_TEXT_LENGTH * 2];
+    _snprintf(about, sizeof(about), "%s: %s", Tr(STR_ADDON_LOCATION), item.packagePath);
+    about[sizeof(about) - 1] = '\0';
+    if (item.titleId != 0)
+    {
+        char id[64];
+        _snprintf(id, sizeof(id), "%s: %08lX", Tr(STR_ADDON_TITLE_ID), item.titleId);
+        id[sizeof(id) - 1] = '\0';
+        AppendText(about, sizeof(about), "\n", id);
+    }
+
+    StoreItemPageView page;
+    memset(&page, 0, sizeof(page));
+    page.artKey = shelf.coverKeys[shelf.selected];
+    page.name = name;
+    page.meta = playedLine;
+    page.buttons[0] = Tr(STR_PLAY);
+    page.actionLabels[0] = TrW(STR_PLAY);
+    page.yLabel = TrW(STR_OPTIONS);
+    page.about = about;
+    const int answer = ShowStoreItemPageUI(page);
+    if (answer == STORE_ITEM_Y)
+        return ITEM_PAGE_OPTIONS;
+    if (answer == 0)
+        PlayApp(item);
+    return ITEM_PAGE_DONE;
+}
+
 static void ShelfItemOptions(Shelf &shelf)
 {
     if (shelf.selected < 0 || shelf.selected >= shelf.count)
@@ -39296,6 +39436,16 @@ int main()
                 PlayApp(shelf.items[shelf.selected]);
                 acted = true;
             }
+            else if ((pressed & XINPUT_GAMEPAD_X) && count > 0)
+            {
+                // Its page, as X opens a game's; Y there is Options, as here.
+                if (OpenShelfItemPage(shell, shelf, kind) == ITEM_PAGE_OPTIONS)
+                {
+                    ShelfItemOptions(shelf);
+                    TakeOpenInFiles(shell, lib, gamesPath);
+                }
+                acted = true;
+            }
             else if ((pressed & XINPUT_GAMEPAD_Y) && count > 0)
             {
                 ShelfItemOptions(shelf);
@@ -39602,7 +39752,10 @@ int main()
                 else if (row == HOMEBREW_ROW_FEATURED)
                     ShowFeaturedHomebrew(shell, STORE_FEATURED_MAX + place);
                 else
-                    ShowHomebrewItem(shell, HomebrewItemAt(row, place));
+                {
+                    const int index = HomebrewItemAt(row, place);
+                    ShowHomebrewItem(shell, index, g_homebrewInstalled[index], false);
+                }
                 RefreshHomebrewPage(); // its folder may be new
                 acted = true;
             }
@@ -40521,6 +40674,8 @@ int main()
             {
                 if (view.count > 0)
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_START));
+                if (view.count > 0)
+                    hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_VIEW_GAME), TrW(STR_VIEW));
                 if (view.count > 0)
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_OPTIONS));
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_B, shell.sidebarFocused ? TrW(STR_NAV_HOME) : TrW(STR_BUTTON_BACK));
