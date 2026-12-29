@@ -1,0 +1,4 @@
+LaunchBox Games Database, Capcom vs. SNK 2 (Dreamcast):
+box: https://images.launchbox-app.com/r2_0ff87081-e2cc-4181-afd2-3ce907d94a83.jpg
+wallpaper: https://images.launchbox-app.com/a603cd5a-2473-48f5-aa26-a36604a97cc3.png
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

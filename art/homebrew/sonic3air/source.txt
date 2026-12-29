@@ -1,0 +1,4 @@
+LaunchBox Games Database, Sonic the Hedgehog 3 (Sega Genesis):
+box: https://images.launchbox-app.com/cccca9da-82fe-437b-8e52-3421523c71d3.png
+wallpaper: https://images.launchbox-app.com/r2_ff9a3445-8de3-4f2e-8f46-d9803929afbd.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

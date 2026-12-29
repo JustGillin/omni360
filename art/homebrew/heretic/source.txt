@@ -1,0 +1,4 @@
+LaunchBox Games Database, Heretic (Windows):
+box: https://images.launchbox-app.com/r2_a4ab3724-a5e1-4906-acff-dd2aa2495ed0.jpg
+wallpaper: https://images.launchbox-app.com/r2_c251083c-c789-4a66-869d-97d2787332ca.jpeg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

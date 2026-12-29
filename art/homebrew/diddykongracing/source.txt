@@ -1,0 +1,4 @@
+LaunchBox Games Database, Diddy Kong Racing (Nintendo 64):
+box: https://images.launchbox-app.com/52b8fb58-017b-4273-adaa-f3cb823529b0.jpg
+wallpaper: https://images.launchbox-app.com/3e97a4b1-01e4-4314-bea0-094ffc24428b.png
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

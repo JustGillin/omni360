@@ -267,8 +267,15 @@ static bool ReadPortGameFile(const cJSON *game, PortGameFile &file)
 // port with one out, rather than fetch only its first file.
 static bool ReadPortGame(const cJSON *item, FeaturedHomebrew &hb)
 {
+    // A plain folder name, or one ending in '*' for a folder whose name
+    // starts so (a zip's batrider360_v0.43, as "batrider360_*").
     CopyString(item, "unpack", hb.unpack, sizeof(hb.unpack));
-    if (hb.unpack[0] != '\0' && !FolderIsPlain(hb.unpack))
+    char unpackName[sizeof(hb.unpack)];
+    memcpy(unpackName, hb.unpack, sizeof(unpackName));
+    const size_t unpackLen = strlen(unpackName);
+    if (unpackLen > 1 && unpackName[unpackLen - 1] == '*')
+        unpackName[unpackLen - 1] = '\0';
+    if (hb.unpack[0] != '\0' && !FolderIsPlain(unpackName))
         return false;
     // The .xex to start, when the port has several (FOLDER_GAME_XEX_NOTE):
     // a plain file name.

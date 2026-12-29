@@ -1,0 +1,4 @@
+LaunchBox Games Database, Strife (Windows):
+box: https://images.launchbox-app.com/94e53e3f-91f8-41f4-99cb-d871c3eeeb5a.jpg
+wallpaper: https://images.launchbox-app.com/a0ecced8-5f3c-485f-a7ba-556f19f55fa2.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

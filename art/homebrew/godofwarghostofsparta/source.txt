@@ -1,0 +1,4 @@
+LaunchBox Games Database, God of War: Ghost of Sparta (PSP):
+box: https://images.launchbox-app.com/fce4105c-159c-4751-9c2d-3717cf9bc149.jpg
+wallpaper: https://images.launchbox-app.com/7368c650-06ae-43ae-8dff-11e089087d6b.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

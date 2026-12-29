@@ -1,0 +1,4 @@
+LaunchBox Games Database, Five Nights at Freddy's (Windows):
+box: https://images.launchbox-app.com/28d9f841-765d-4a2e-abf6-9d1f80b8d82a.png
+wallpaper: https://images.launchbox-app.com/92f0caa0-d46f-4fd5-987c-604b02289052.png
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

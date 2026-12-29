@@ -1,0 +1,4 @@
+LaunchBox Games Database, Among Us (Windows):
+box: https://images.launchbox-app.com/3dc82a78-8ab3-45c0-8fcb-c3fd3b00cdbe.jpg
+wallpaper: https://images.launchbox-app.com/acd7346b-bfce-4df0-95bc-f548b8bea8ce.jpg (Android fanart)
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

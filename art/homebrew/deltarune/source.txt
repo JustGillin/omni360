@@ -1,0 +1,4 @@
+LaunchBox Games Database, Deltarune (Windows):
+box: https://images.launchbox-app.com/r2_6ed1c703-f910-40d5-8c54-f6fd1f77c0d9.png
+wallpaper: https://images.launchbox-app.com/r2_c2726704-ac7a-4ebf-acbd-23e7777d545a.png
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

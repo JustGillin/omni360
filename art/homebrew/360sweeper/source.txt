@@ -1,0 +1,4 @@
+LaunchBox Games Database, Minesweeper (Windows):
+box: https://images.launchbox-app.com/9be8ee28-617b-45ce-875b-a137c2f80343.png
+wallpaper: https://images.launchbox-app.com/fc05599c-ea18-4190-9473-86adabdf3c1a.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

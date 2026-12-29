@@ -74,15 +74,21 @@ static bool LandingName(const char *name, const char *stripFolder, char *out, si
 
     if (stripFolder != NULL && stripFolder[0] != '\0')
     {
-        // Past the first path part named stripFolder.
-        const size_t stripLen = strlen(stripFolder);
+        // Past the first path part named stripFolder - or, when it ends in
+        // '*', the first that starts with the rest: "batrider360_*" for a
+        // release whose folder carries its version (batrider360_v0.43).
+        size_t stripLen = strlen(stripFolder);
+        const bool prefix = stripFolder[stripLen - 1] == '*';
+        if (prefix)
+            stripLen--;
         const char *found = NULL;
         for (const char *part = name; *part != '\0';)
         {
             const char *end = strchr(part, '/');
             if (end == NULL)
                 break; // a file's own name, not a folder
-            if ((size_t)(end - part) == stripLen && _strnicmp(part, stripFolder, stripLen) == 0)
+            const size_t partLen = (size_t)(end - part);
+            if ((prefix ? partLen >= stripLen : partLen == stripLen) && _strnicmp(part, stripFolder, stripLen) == 0)
             {
                 found = end + 1;
                 break;

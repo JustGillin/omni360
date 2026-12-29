@@ -1,0 +1,4 @@
+LaunchBox Games Database, New Super Mario Bros. 2 (Nintendo 3DS):
+box: https://images.launchbox-app.com/4e80193a-d189-4c43-b124-b5a03f7e9f00.jpg
+wallpaper: https://images.launchbox-app.com/ca365617-07ae-40e4-a66e-dae07db7ab49.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

@@ -140,7 +140,7 @@ def check_port(item, where, errors):
     for field, most in PORT_FIELDS.items():
         if len(item.get(field, '').encode('utf-8')) > most:
             errors.append('%s: %s is longer than %d bytes' % (where, field, most))
-    if item.get('unpack') and not plain(item['unpack']):
+    if item.get('unpack') and not plain(item['unpack'][:-1] if item['unpack'].endswith('*') and len(item['unpack']) > 1 else item['unpack']):
         errors.append('%s: unpack should be a plain folder name' % where)
     check_xex(item, where, errors)
     url = item.get('url', '')
@@ -241,7 +241,7 @@ def check_homebrew(items, releases, errors, warnings):
                     errors.append('%s: a PC port has no %s' % (where, field))
             if item.get('installs') and not item.get('asset'):
                 errors.append('%s: a PC port that installs needs its asset' % where)
-            if item.get('unpack') and not plain(item['unpack']):
+            if item.get('unpack') and not plain(item['unpack'][:-1] if item['unpack'].endswith('*') and len(item['unpack']) > 1 else item['unpack']):
                 errors.append('%s: unpack should be a plain folder name' % where)
             check_xex(item, where, errors)
         elif port:

@@ -1,0 +1,4 @@
+LaunchBox Games Database, Super Mombo Quest (Nintendo Switch):
+box: https://images.launchbox-app.com/803d71ca-3eec-47d5-beb1-00ac99e750f1.jpg
+wallpaper: https://images.launchbox-app.com/74f72c61-32cd-4439-92c9-b5037200b869.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

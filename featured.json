@@ -619,6 +619,53 @@
         "crc": "5365C84B",
         "zip_size": 1459978240
       }
+    },
+    {
+      "name": "Among Us",
+      "author": "DaveRB96",
+      "repo": "DaveRB96/AmongUs360",
+      "asset": ".zip",
+      "unpack": "AmongUs360*",
+      "folder": "Among Us",
+      "description": "Among Us on the Xbox 360: a full port of the game, made almost entirely by hand. A beta."
+    },
+    {
+      "name": "Flappy Bird",
+      "author": "joojoooo",
+      "repo": "joojoooo/FlappyBird",
+      "asset": ".zip",
+      "unpack": "FlappyBird",
+      "folder": "Flappy Bird",
+      "description": "Flappy Bird, made in Unity for the Xbox 360 with the original's Android sprites, gravity, jumps and pipe spacing. A second controller adds a second bird."
+    },
+    {
+      "name": "Mombo Quest (demo)",
+      "author": "gitubkkaa-lab",
+      "repo": "gitubkkaa-lab/Super-Mombo-Quest-360",
+      "asset": "MomboQuest.zip",
+      "unpack": "MomboQuest",
+      "xex": "mombo.xex",
+      "folder": "Mombo Quest",
+      "description": "Mombo Quest, the Unity platformer, rewritten in C++ for the Xbox 360 from its open-source project: the menu, the tutorial, the village and the Monster Trail up to its boss. A demo."
+    },
+    {
+      "name": "Red Ball",
+      "author": "gitubkkaa-lab",
+      "repo": "gitubkkaa-lab/RedBall360DefinitiveEdition",
+      "asset": ".zip",
+      "unpack": "RedBall360",
+      "folder": "Red Ball",
+      "description": "Red Ball 1, 2 and 3, the Flash platformers, rebuilt for the Xbox 360 behind one launcher that leads from each game to the next. Red Ball 4 is to come."
+    },
+    {
+      "name": "360Sweeper",
+      "author": "XenonWojtan",
+      "repo": "XenonWojtan/360sweeper",
+      "asset": ".zip",
+      "unpack": "00080000",
+      "xex": "360sweeper.xex",
+      "folder": "360Sweeper",
+      "description": "Minesweeper for the Xbox 360, written in C++: Beginner, Intermediate, Expert and custom boards, statistics, remappable controls, texture packs and a built-in tutorial."
     }
   ],
   "pc_ports": [
@@ -814,6 +861,153 @@
       "folder": "Ibara",
       "description": "Cave's arcade shooters Ibara and Ibara Kuro: Black Label, plus the PS2 port's Arrange mode, running natively with the arcade's slowdown, the PS2 front end and soundtrack, save states, replays and training. Needs your own ROMs and PS2 disc.",
       "pc_steps": "1. On a Windows PC, download the port's zip from its GitHub page and unzip it.\n2. Drag an ISO of your own Japanese Ibara PS2 disc (SLPM-66301) onto ps2extract.exe. It checks the disc and writes ps2data.bin and ps2music.bin.\n3. Copy both into the port's folder on the console.\n4. Add your own MAME ROM sets ibara.zip and ibarablk.zip to the same folder. They're checked by CRC32: the port's README lists them."
+    },
+    {
+      "name": "Ace Driver Collection",
+      "author": "wanszai",
+      "repo": "wanszai/Ace-Driver-Collection-X360-Releases",
+      "asset": "AceDriverCollection.zip",
+      "installs": true,
+      "unpack": "AceDriverCollection",
+      "folder": "Ace Driver Collection",
+      "description": "Namco's System 22 racers Ace Driver: Racing Evolution and Ace Driver: Victory Lap, in an arcade emulator made for the Xbox 360: full speed in HD, native 16:9, filters and scanlines. Needs your own ROMs.",
+      "pc_steps": "1. From your own MAME set, take acedrvrw.zip, victlapw.zip, namcoc71.zip and namcoc74.zip.\n2. Copy them into the roms folder in the port's folder on the console."
+    },
+    {
+      "name": "Daytona USA Deluxe",
+      "author": "MDashK",
+      "repo": "MDashK/Daytona-USA-Deluxe-Recomp",
+      "asset": "DaytonaUSADX_X360.zip",
+      "installs": true,
+      "unpack": "Xbox360",
+      "folder": "Daytona USA Deluxe",
+      "description": "Daytona USA Deluxe, the 1997 PC game, recompiled to run natively on the Xbox 360. The game's files come from your own Daytona USA Deluxe CD (any release but Japan's Evolution).",
+      "pc_steps": "1. On a Windows PC with the .NET 8 Desktop Runtime, download DaytonaUSADX_X360.zip from the port's GitHub page and unzip it.\n2. Run Converter\\DayConv.exe with your Daytona USA Deluxe CD in the drive, or its BIN/CUE image.\n3. Copy what's in the converter's data\\dayusadx folder beside default.xex."
+    },
+    {
+      "name": "Deltarune (Butterscotch)",
+      "author": "David2dev-svg",
+      "repo": "David2dev-svg/butterscotch-360-refresh-hotfix",
+      "asset": "default.xex",
+      "installs": true,
+      "folder": "Deltarune",
+      "description": "Deltarune on Butterscotch360-Refresh, a GameMaker runner for the Xbox 360: the chapter select works, and Chapter 1 has been played to the end. The game's files come from your own copy.",
+      "pc_steps": "1. From your own Deltarune install on a PC, take data.win (the chapter select), each chapterN_windows folder and the mus folder.\n2. Copy them beside default.xex in the port's folder on the console."
+    },
+    {
+      "name": "Heretic",
+      "author": "owl8319-source",
+      "repo": "owl8319-source/heretic360",
+      "asset": "heretic.xex",
+      "installs": true,
+      "folder": "Heretic",
+      "description": "Heretic on Crispy Heretic, built for the Xbox 360: 640x400, true widescreen and the controller laid out for it. Needs your own heretic.wad (v1.3, Shadow of the Serpent Riders).",
+      "pc_steps": "1. Find heretic.wad, version 1.3 (Shadow of the Serpent Riders), in your own copy: GOG's and Steam's have it.\n2. Copy it beside heretic.xex in the port's folder on the console."
+    },
+    {
+      "name": "Witchaven",
+      "author": "owl8319-source",
+      "repo": "owl8319-source/witchaven360",
+      "asset": "witchaven.xex",
+      "installs": true,
+      "folder": "Witchaven",
+      "description": "Witchaven, Capstone's 1995 Build engine game, ported to the Xbox 360 with controller play, quick save and its AdLib music. Needs your own copy of the game's data.",
+      "pc_steps": "1. From your own copy of Witchaven, take tiles000.art to tiles010.art, the level*.map files, palette.dat, lookup.dat, tables.dat, joesnd, songs, melodic.bnk and drum.bnk, and intro.smk from the CD's WHAVEN folder if you have it.\n2. Copy them beside witchaven.xex in the port's folder on the console, named in lower case."
+    },
+    {
+      "name": "Strife",
+      "author": "owl8319-source",
+      "repo": "owl8319-source/strife360",
+      "asset": "Strife360-*.zip",
+      "installs": true,
+      "unpack": "Strife360",
+      "folder": "Strife",
+      "description": "Strife on Crispy Strife, built for the Xbox 360 with true widescreen and the controller laid out for it. Needs your own strife1.wad and voices.wad (Strife 1.2 to 1.31).",
+      "pc_steps": "1. From your own copy of Strife (1.2 to 1.31: GOG's and Steam's work), take strife1.wad and voices.wad.\n2. Copy them beside strife.xex in the port's folder on the console."
+    },
+    {
+      "name": "Re-Volt (RVGL)",
+      "author": "BirdSentinel",
+      "repo": "BirdSentinel/rvgl-for-consoles",
+      "asset": "rvgl_360_*.zip",
+      "installs": true,
+      "unpack": "rvgl",
+      "folder": "Re-Volt",
+      "description": "Re-Volt on RVGL, the community's rebuild of the game: 720p at 60 fps with up to 16 cars, four-player split screen and online play with the other ports. Uses RVGL's own game files.",
+      "pc_steps": "1. On a PC, download rvgl_full_win64_original.zip from distribute.re-volt.io, RVGL's own downloads, and unzip it.\n2. Copy everything in it but the .exe and .dll files beside default.xex in the port's folder on the console."
+    },
+    {
+      "name": "Capcom vs. SNK 2",
+      "author": "MDashK",
+      "repo": "MDashK/cvs2-naomi-dc",
+      "asset": "CvS2-X360-*.zip",
+      "installs": true,
+      "unpack": "CVS2",
+      "folder": "Capcom vs SNK 2",
+      "description": "Capcom vs. SNK 2: Millionaire Fighting 2001, compiled for the Xbox 360 from the decompiled Dreamcast game, not emulated. The game's files come from your own Japanese Dreamcast disc (T-1249M).",
+      "pc_steps": "1. On a Windows PC, download CvS2-X360 from the port's GitHub page and unzip it.\n2. Run cvs2-extract.exe and give it your disc image's .cue or .gdi. It checks the disc and writes about 790 files to cvs2\\disc beside the image.\n3. Copy that disc folder into the port's folder on the console, beside default.xex."
+    },
+    {
+      "name": "Sonic 1 Forever",
+      "author": "MDashK",
+      "repo": "MDashK/TeamForever-v4-1.3",
+      "asset": "Sonic1Forever-Xbox360.zip",
+      "installs": true,
+      "unpack": "Sonic1Forever",
+      "folder": "Sonic 1 Forever",
+      "description": "Sonic 1 Forever, the fan-expanded Sonic the Hedgehog on the 2013 remaster's engine, at a solid 60 fps. Needs Data.rsdk from your own Sonic the Hedgehog Android app.",
+      "pc_steps": "1. Take Data.rsdk from your own Sonic the Hedgehog Android app, v3.0.0 to v3.3.0 (MD5 ad10f658daf0f09b367ad7f23e35ff57).\n2. Copy it beside default.xex in the port's folder on the console."
+    },
+    {
+      "name": "Sonic 3 A.I.R.",
+      "author": "MDashK",
+      "repo": "MDashK/sonic3air-xbox360",
+      "asset": "sonic3air_xbox360_*.zip",
+      "installs": true,
+      "unpack": "Sonic 3 AIR",
+      "folder": "Sonic 3 AIR",
+      "description": "Sonic 3 A.I.R. (Angel Island Revisited), Eukaryot's widescreen remaster of Sonic 3 & Knuckles, on the Xbox 360. Needs the Sonic & Knuckles + Sonic 3 ROM from your own copy.",
+      "pc_steps": "1. Find Sonic_Knuckles_wSonic3.bin, the Sonic & Knuckles + Sonic 3 ROM, in your own copy.\n2. Copy it beside default.xex in the port's folder on the console."
+    },
+    {
+      "name": "Armed Police Batrider",
+      "author": "PaulAtreides67",
+      "repo": "PaulAtreides67/batrider360",
+      "asset": "batrider360_*.zip",
+      "installs": true,
+      "unpack": "batrider360_*",
+      "xex": "batrider360.xex",
+      "folder": "Armed Police Batrider",
+      "description": "Raizing's 1998 arcade shooter Armed Police Batrider, plus the CHASE! romhack, with a training mode, save states, replays, info panels, the official website and the manual. Needs your own MAME ROM set.",
+      "pc_steps": "1. Take batrider.zip from your own MAME set, unpatched. Inside it, add a folder named batriderj holding what's in batriderj.zip.\n2. Copy batrider.zip beside batrider360.xex in the port's folder on the console."
+    },
+    {
+      "name": "Five Nights at Freddy's (Recomp)",
+      "author": "Sergey004",
+      "repo": "Sergey004/FNAF1-Recomp-proj",
+      "asset": "default.zip",
+      "installs": true,
+      "folder": "FNAF Recomp",
+      "description": "Five Nights at Freddy's 1 to 4 and Sister Location in one Xbox 360 shell, rebuilt in C++ from each game's events, not emulated. FNAF 1 is complete and the rest can be finished. The art and sound come from your own copies.",
+      "pc_steps": "1. On a PC, download CTFAK-CPP from github.com/Sergey004/ctfak-cpp.\n2. Run it on each game's .exe from your own copy and type 1 for Recomp Pack. Each game's .pak is written to Dumps\\<game>\\RecompPack.\n3. Copy each .pak beside default.xex in the port's folder on the console."
+    },
+    {
+      "name": "Paprium (XbPaprium)",
+      "author": "wanszai",
+      "repo": "wanszai/XbPaprium-Releases",
+      "asset": "-xbox360.rar",
+      "folder": "Paprium",
+      "description": "Paprium, WaterMelon's 2020 Mega Drive brawler, on a Genesis Plus core made for the Xbox 360, with online play across consoles that needs no Xbox Live. Needs your own paprium.bin and its music.",
+      "pc_steps": "1. On a PC, download XbPaprium-xbox360.rar from the port's GitHub page and unpack it.\n2. Add your own paprium.bin and Paprium music folder beside default.xex."
+    },
+    {
+      "name": "Sonic 2 Absolute",
+      "author": "MDashK",
+      "repo": "MDashK/TeamForever-v4-1.3",
+      "asset": "Sonic2Absolute-Xbox360.zip",
+      "folder": "Sonic 2 Absolute",
+      "description": "Sonic 2 Absolute, the fan-expanded Sonic the Hedgehog 2 on the 2013 remaster's engine, at a solid 60 fps. Made on a PC from your own Sonic the Hedgehog 2 Classic Android app.",
+      "pc_steps": "1. On a Windows PC, download Sonic2Absolute-Xbox360.zip from the port's GitHub page and unzip it.\n2. Put your own Sonic the Hedgehog 2 Classic .apk, or its Data.rsdk, beside absolute.data.\n3. Run Install S2A - Xbox 360.bat. It builds the Sonic2Absolute folder: that folder's contents are the port."
     }
   ],
   "listed_ports": [
@@ -912,6 +1106,62 @@
       "folder": "Mario Kart 64",
       "description": "Mario Kart 64 on the Xbox 360 from the mk64 decompilation, with 2 to 4 player console-to-console multiplayer, online lobbies and joining through party chat invites. Built from your own ROM.",
       "page": "https://github.com/sirdankz/MKart360"
+    },
+    {
+      "name": "God of War: Ghost of Sparta",
+      "author": "EduDicaseGameplay",
+      "repo": "EduDicaseGameplay/GodOfWar-GhostOfSparta-X360",
+      "folder": "God of War Ghost of Sparta",
+      "description": "God of War: Ghost of Sparta, the PSP game, statically recompiled to run natively on the Xbox 360 at 1280x720. A beta, being tested on real consoles with sound, cutscenes and saves. Built from your own copy.",
+      "page": "https://github.com/EduDicaseGameplay/GodOfWar-GhostOfSparta-X360"
+    },
+    {
+      "name": "God of War: Chains of Olympus",
+      "author": "EduDicaseGameplay",
+      "repo": "EduDicaseGameplay/GodOfWar-ChainsOfOlympus-X360",
+      "folder": "God of War Chains of Olympus",
+      "description": "God of War: Chains of Olympus, the PSP game, statically recompiled to run natively on the Xbox 360 at 1280x720. A beta: the campaign plays, with sound, cutscenes and saves. Built from your own copy.",
+      "page": "https://github.com/EduDicaseGameplay/GodOfWar-ChainsOfOlympus-X360"
+    },
+    {
+      "name": "The Punisher",
+      "author": "EduDicaseGameplay",
+      "repo": "EduDicaseGameplay/ThePunisher-MD-X360",
+      "folder": "The Punisher",
+      "description": "The Punisher for the Mega Drive, its 68000 code recompiled to C for the Xbox 360: 720p, 60 fps, two-player co-op, solo play as Nick Fury and save states. Built from your own ROM.",
+      "page": "https://github.com/EduDicaseGameplay/ThePunisher-MD-X360"
+    },
+    {
+      "name": "New Super Mario Bros. 2",
+      "author": "EduDicaseGameplay",
+      "repo": "EduDicaseGameplay/NewSuperMarioBros2-X360",
+      "folder": "New Super Mario Bros. 2",
+      "description": "New Super Mario Bros. 2, the 3DS game, statically recompiled for the Xbox 360, near 60 fps on real consoles, with Coin Rush and two players across two consoles. Built from your own copy.",
+      "page": "https://github.com/EduDicaseGameplay/NewSuperMarioBros2-X360"
+    },
+    {
+      "name": "Midnight Club 3: DUB Edition Remix",
+      "author": "EduDicaseGameplay",
+      "repo": "EduDicaseGameplay/MidnightClub3-DUB-Remix-X360",
+      "folder": "Midnight Club 3 DUB Remix",
+      "description": "Midnight Club 3: DUB Edition Remix for the original Xbox, its x86 code recompiled to C++ for the Xbox 360, with the old console's Direct3D and sound rebuilt on the 360's own. Built from your own copy.",
+      "page": "https://github.com/EduDicaseGameplay/MidnightClub3-DUB-Remix-X360"
+    },
+    {
+      "name": "Diddy Kong Racing",
+      "author": "Matherzinho",
+      "repo": "Matherzinho/Diddy-Kong-Racing-Xbox-360",
+      "folder": "Diddy Kong Racing",
+      "description": "Diddy Kong Racing on its decompilation, built for the Xbox 360 with xsdk: the title, menus, Time Trial and four-player split screen run in an emulator, not yet on a console.",
+      "page": "https://github.com/Matherzinho/Diddy-Kong-Racing-Xbox-360"
+    },
+    {
+      "name": "Pokémon Stadium",
+      "author": "tnatanael",
+      "repo": "tnatanael/stadium360",
+      "folder": "Pokemon Stadium",
+      "description": "Pokémon Stadium, statically recompiled from the N64 game with N64Recomp and built with xsdk: playable from the start through the battles on a real console. Built from your own ROM.",
+      "page": "https://github.com/tnatanael/stadium360"
     }
   ]
 }

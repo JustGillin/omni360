@@ -1,0 +1,4 @@
+LaunchBox Games Database, Flappy Bird (Android box, PlayStation 3 fanart):
+box: https://images.launchbox-app.com/514e30f9-e664-4554-a1b3-f6806ab3b4cb.png
+wallpaper: https://images.launchbox-app.com/7eec15ba-9806-4a20-b30e-7deca83e6492.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

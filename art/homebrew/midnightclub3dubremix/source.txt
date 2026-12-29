@@ -1,0 +1,4 @@
+LaunchBox Games Database, Midnight Club 3: DUB Edition Remix (PlayStation 2):
+box: https://images.launchbox-app.com/0082eea6-4193-454e-96ac-587be1488944.png
+wallpaper: https://images.launchbox-app.com/b054e9f1-0d8f-4992-b953-03e8d8a5ca8c.png
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

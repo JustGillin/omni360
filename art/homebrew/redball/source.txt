@@ -1,0 +1,4 @@
+the port's own launcher art (data/launcher):
+cover: https://raw.githubusercontent.com/gitubkkaa-lab/RedBall360DefinitiveEdition/HEAD/data/launcher/card_rb3.png
+wallpaper: https://raw.githubusercontent.com/gitubkkaa-lab/RedBall360DefinitiveEdition/HEAD/data/launcher/rb3_select.png
+Made with: python tools/homebrew_art.py make "<folder>" --cover <cover> --wallpaper <wallpaper>

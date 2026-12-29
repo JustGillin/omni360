@@ -1,0 +1,4 @@
+LaunchBox Games Database, God of War: Chains of Olympus (PSP):
+box: https://images.launchbox-app.com/ab8917f5-541d-407a-a426-8c42e3d1a2df.jpg
+wallpaper: https://images.launchbox-app.com/b3c603ef-8329-46fe-934f-e5a737012520.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

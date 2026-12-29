@@ -1,0 +1,4 @@
+LaunchBox Games Database, Ace Driver: Victory Lap (Arcade):
+cover: https://images.launchbox-app.com/1a32b460-f53a-4533-9107-f2246791fed5.jpg
+wallpaper: https://images.launchbox-app.com/1a32b460-f53a-4533-9107-f2246791fed5.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --cover <cover> --wallpaper <wallpaper>

@@ -1,0 +1,4 @@
+LaunchBox Games Database, The Punisher (Sega Genesis):
+box: https://images.launchbox-app.com/f0a24272-2108-4b5e-a7f5-38a151a7e11b.jpg
+wallpaper: https://images.launchbox-app.com/80ed9a98-c926-4693-8712-01c277059251.jpg (Arcade fanart)
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

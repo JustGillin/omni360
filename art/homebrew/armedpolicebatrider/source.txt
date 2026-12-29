@@ -1,0 +1,4 @@
+LaunchBox Games Database, Armed Police Batrider (Arcade):
+cover: https://images.launchbox-app.com/r2_08294507-fe38-48f1-86e5-df678aa6883e.jpg
+wallpaper: https://images.launchbox-app.com/r2_08294507-fe38-48f1-86e5-df678aa6883e.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --cover <cover> --wallpaper <wallpaper>

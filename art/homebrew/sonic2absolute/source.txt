@@ -1,0 +1,4 @@
+LaunchBox Games Database, Sonic the Hedgehog 2 (Android):
+box: https://images.launchbox-app.com/133769bf-7515-49b8-9bb1-0940587e4c87.jpg
+wallpaper: https://images.launchbox-app.com/0e2a76b0-11cb-45bd-b510-0e6f946f7f6e.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

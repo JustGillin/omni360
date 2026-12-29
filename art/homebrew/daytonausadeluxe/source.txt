@@ -1,0 +1,3 @@
+LaunchBox Games Database, Daytona USA Deluxe (Windows):
+box: https://images.launchbox-app.com/955c63d6-a5b4-41a4-8ced-e053c3bd78af.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box>

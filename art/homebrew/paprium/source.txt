@@ -1,0 +1,4 @@
+LaunchBox Games Database, Paprium (Sega Genesis):
+box: https://images.launchbox-app.com/42dc1c7b-ad08-4d56-8d6f-ccb71eaef8d2.png
+wallpaper: https://images.launchbox-app.com/r2_6aa9940e-95b2-4568-a134-1f112ecb6195.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

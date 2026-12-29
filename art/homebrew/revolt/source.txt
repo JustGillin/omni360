@@ -1,0 +1,4 @@
+LaunchBox Games Database, Re-Volt (Windows):
+box: https://images.launchbox-app.com/57dcd202-e41e-4765-a8c1-f8588a31a6ef.jpg
+wallpaper: https://images.launchbox-app.com/2961537e-f883-422f-9cdb-a60bf4de3ff4.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

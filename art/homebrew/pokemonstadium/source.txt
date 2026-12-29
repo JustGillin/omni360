@@ -1,0 +1,4 @@
+LaunchBox Games Database, Pokémon Stadium (Nintendo 64):
+box: https://images.launchbox-app.com/c7bd7104-2e4a-499d-a396-3801870597e3.jpg
+wallpaper: https://images.launchbox-app.com/2d56c532-0c49-4655-a41a-21fa42d1a132.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>
