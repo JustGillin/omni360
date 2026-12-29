@@ -30,7 +30,7 @@ PC_STEPS_BYTES = 999  # FeaturedHomebrew::pcSteps, less its terminator
 HOMEBREW_MAX_OLD = 24 # what apps before 0.42 read
 HOMEBREW_FIELDS = {'name': 63, 'author': 63, 'description': 599, 'repo': 95, 'asset': 47, 'folder': 41}
 HOMEBREW_KINDS = ('app', 'homebrew', 'emulator')
-PORT_FIELDS = {'unpack': 47, 'url': 255, 'version': 47, 'date': 11}
+PORT_FIELDS = {'unpack': 47, 'xex': 47, 'url': 255, 'version': 47, 'date': 11}
 PORT_GAME_FILES_MAX = 8  # Featured.h (0.45.0 and older read 4)
 GAME_FIELDS = {'name': 95, 'url': 299, 'take': 23, 'save_as': 47}
 GAME_URL = 'https://archive.org/download/'
@@ -126,6 +126,15 @@ def plain(name):
     return not name.startswith('.') and not any(c in name for c in '\\/:*?"<>|')
 
 
+def check_xex(item, where, errors):
+    """A port's "xex": the file to start when it has several, a plain name ending .xex."""
+    xex = item.get('xex', '')
+    if xex and (not plain(xex) or len(xex) <= 4 or not xex.lower().endswith('.xex')):
+        errors.append('%s: xex should be a file name ending .xex' % where)
+    if len(xex.encode('utf-8')) > 47:
+        errors.append('%s: xex is longer than 47 bytes' % where)
+
+
 def check_port(item, where, errors):
     """A port's own fields and its game, as Featured.cpp's ReadPortGame takes them."""
     for field, most in PORT_FIELDS.items():
@@ -133,6 +142,7 @@ def check_port(item, where, errors):
             errors.append('%s: %s is longer than %d bytes' % (where, field, most))
     if item.get('unpack') and not plain(item['unpack']):
         errors.append('%s: unpack should be a plain folder name' % where)
+    check_xex(item, where, errors)
     url = item.get('url', '')
     if url:
         # Kept on Internet Archive rather than GitHub: its own .zip or .7z.
@@ -210,7 +220,7 @@ def check_homebrew(items, releases, errors, warnings):
             for field, most in HOMEBREW_FIELDS.items():
                 if len(item.get(field, '').encode('utf-8')) > most:
                     errors.append('%s: %s is longer than %d bytes' % (where, field, most))
-            for field in ('asset', 'game', 'url', 'unpack', 'pc_steps', 'installs'):
+            for field in ('asset', 'game', 'url', 'unpack', 'xex', 'pc_steps', 'installs'):
                 if field in item:
                     errors.append('%s: a listed port has no %s' % (where, field))
             folder = item.get('folder', '')
@@ -226,13 +236,14 @@ def check_homebrew(items, releases, errors, warnings):
                 errors.append('%s: needs its pc_steps' % where)
             if len(steps.encode('utf-8')) > PC_STEPS_BYTES:
                 errors.append('%s: pc_steps is longer than %d bytes' % (where, PC_STEPS_BYTES))
-            for field in ('game', 'url') + (() if item.get('installs') else ('unpack',)):
+            for field in ('game', 'url') + (() if item.get('installs') else ('unpack', 'xex')):
                 if field in item:
                     errors.append('%s: a PC port has no %s' % (where, field))
             if item.get('installs') and not item.get('asset'):
                 errors.append('%s: a PC port that installs needs its asset' % where)
             if item.get('unpack') and not plain(item['unpack']):
                 errors.append('%s: unpack should be a plain folder name' % where)
+            check_xex(item, where, errors)
         elif port:
             check_port(item, where, errors)
         hosted = port and bool(item.get('url'))

@@ -40,15 +40,24 @@ int EnumerateFolderGames(const char *root, InstalledGame *outGames, int maxGames
 // multi-disc game's discs all are; else the path itself.
 void FolderGameTopFolder(const char *packagePath, char *out, size_t outSize);
 
-// A folder game's executable, into out: default.xex, default.xbe, else a
-// .xex named after the folder, the only .xex there - a port's SM64.xex
-// (issue #124) - or the largest of several, a dev build's (#146). False, and
-// out empty, when there's none.
+// A folder game's executable, into out: default.xex, default.xbe, else the
+// .xex named in the folder's FOLDER_GAME_XEX_NOTE, a .xex named after the
+// folder, the only .xex there - a port's SM64.xex (issue #124) - or the
+// largest of several, a dev build's (#146). False, and out empty, when
+// there's none.
 bool FolderGameExecutable(const char *dir, char *out, size_t outSize);
+
+// Written by a Store install for a port whose featured.json entry names its
+// "xex", holding that file's name: the one to start when the folder has
+// several (Deus Ex's DXLauncher.xex and DXEngine.xex, Ibara's four).
+#define FOLDER_GAME_XEX_NOTE "Omni360-xex.txt"
+// Writes the note in dir, or with xex empty takes it away.
+void NoteFolderGameExecutable(const char *dir, const char *xex);
 
 // Apps and homebrew, for the Apps and Homebrew pages: the same walk, but a
 // folder is one when it holds default.xex or default.xbe at its top - or,
-// without those, exactly one other .xex, as Aurora's Aurora.xex. Each is
+// without those, the one FOLDER_GAME_XEX_NOTE names or exactly one other
+// .xex, as Aurora's Aurora.xex. Each is
 // marked folder, its packagePath the executable - LaunchApp starts it - and
 // its name the folder's, or an Original Xbox one's own. One whose header
 // can't be read is still listed, with title ID 0.

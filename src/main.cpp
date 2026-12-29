@@ -25557,6 +25557,7 @@ static void ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
     {
         const FeaturedHomebrew &port = *item.port;
         memcpy(spec.unpack, port.unpack, sizeof(spec.unpack));
+        memcpy(spec.xex, port.xex, sizeof(spec.xex));
         memcpy(spec.games, port.games, sizeof(spec.games));
         spec.gameCount = port.gameCount;
     }

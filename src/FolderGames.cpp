@@ -84,6 +84,7 @@ struct OtherXex
     unsigned long long loneSize;
     char lone[MAX_PATH]; // the largest so far - the only one, if count is 1
     char named[MAX_PATH];
+    char noted[MAX_PATH]; // the maker's choice, from FOLDER_GAME_XEX_NOTE (OtherXexNoted)
 };
 
 static void OtherXexStart(OtherXex &x, const char *dir)
@@ -92,7 +93,7 @@ static void OtherXexStart(OtherXex &x, const char *dir)
     x.folderName = slash != NULL ? slash + 1 : dir;
     x.count = 0;
     x.loneSize = 0;
-    x.lone[0] = x.named[0] = '\0';
+    x.lone[0] = x.named[0] = x.noted[0] = '\0';
 }
 
 static void OtherXexNote(OtherXex &x, const WIN32_FIND_DATAA &found)
@@ -116,10 +117,43 @@ static void OtherXexNote(OtherXex &x, const WIN32_FIND_DATAA &found)
     }
 }
 
+// The .xex a port's maker says to start, from FOLDER_GAME_XEX_NOTE in dir
+// (Store installs write it: Deus Ex's DXLauncher.xex beside its larger
+// DXEngine.xex), into out (MAX_PATH) when that file is there; else empty.
+static void ReadNotedXex(const char *dir, char *out)
+{
+    out[0] = '\0';
+    char path[700];
+    _snprintf(path, sizeof(path), "%s\\" FOLDER_GAME_XEX_NOTE, dir);
+    path[sizeof(path) - 1] = '\0';
+    FILE *f = fopen(path, "rb");
+    if (f == NULL)
+        return;
+    char name[MAX_PATH] = "";
+    const size_t len = fread(name, 1, sizeof(name) - 1, f);
+    fclose(f);
+    name[len] = '\0';
+    name[strcspn(name, "\r\n")] = '\0';
+    const size_t n = strlen(name);
+    if (n <= 4 || _stricmp(name + n - 4, ".xex") != 0 || strpbrk(name, "\\/:*?\"<>|") != NULL)
+        return;
+    _snprintf(path, sizeof(path), "%s\\%s", dir, name);
+    path[sizeof(path) - 1] = '\0';
+    if (IsFile(path))
+        memcpy(out, name, n + 1);
+}
+
+static void OtherXexNoted(OtherXex &x, const char *dir)
+{
+    ReadNotedXex(dir, x.noted);
+}
+
 // Its file name, or NULL. A lone one only when lone is allowed - not in a
 // library folder's own top, where a stray .xex would stand for the lot.
 static const char *OtherXexPick(const OtherXex &x, bool lone)
 {
+    if (x.noted[0] != '\0')
+        return x.noted;
     if (x.named[0] != '\0')
         return x.named;
     return lone && x.count >= 1 ? x.lone : NULL; // the only one, or the largest
@@ -137,6 +171,7 @@ bool FolderGameExecutable(const char *dir, char *out, size_t outSize)
     }
     OtherXex x;
     OtherXexStart(x, dir);
+    OtherXexNoted(x, dir);
     char pattern[600];
     _snprintf(pattern, sizeof(pattern), "%s\\*.xex", dir);
     pattern[sizeof(pattern) - 1] = '\0';
@@ -160,6 +195,23 @@ bool FolderGameExecutable(const char *dir, char *out, size_t outSize)
     _snprintf(out, outSize, "%s\\%s", dir, file);
     out[outSize - 1] = '\0';
     return true;
+}
+
+void NoteFolderGameExecutable(const char *dir, const char *xex)
+{
+    char path[700];
+    _snprintf(path, sizeof(path), "%s\\" FOLDER_GAME_XEX_NOTE, dir);
+    path[sizeof(path) - 1] = '\0';
+    if (xex == NULL || xex[0] == '\0')
+    {
+        remove(path);
+        return;
+    }
+    FILE *f = fopen(path, "wb");
+    if (f == NULL)
+        return;
+    fputs(xex, f);
+    fclose(f);
 }
 
 // Not looked in: a Content folder's title folders, a Games on Demand
@@ -421,6 +473,7 @@ static void Visit(FolderScan &scan, const char *dir, int depth)
     // SM64.xex beside its files (#124), or a dev build (#146).
     if (scan.count == countBefore && scan.count < scan.max)
     {
+        OtherXexNoted(here, dir);
         const char *file = OtherXexPick(here, depth > 0);
         if (file != NULL)
         {
@@ -509,6 +562,19 @@ static void VisitApps(FolderScan &scan, const char *dir, int depth)
             AddApp(scan, dir, exe);
             return;
         }
+    }
+
+    // The .xex a Store install noted as the one to start, when its port has
+    // several (Deus Ex's DXLauncher.xex; Ibara's ibara360.xex, not the
+    // ibara.xex named after its folder).
+    char noted[MAX_PATH];
+    ReadNotedXex(dir, noted);
+    if (noted[0] != '\0')
+    {
+        _snprintf(exe, sizeof(exe), "%s\\%s", dir, noted);
+        exe[sizeof(exe) - 1] = '\0';
+        AddApp(scan, dir, exe);
+        return;
     }
 
     char pattern[600];

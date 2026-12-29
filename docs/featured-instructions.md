@@ -197,6 +197,8 @@ no **kind**, plus:
   (Ridge Racer Collection's six). Omni360 0.42.0 and older leave a port with a list out, so a port
   those versions can't install (one with a `save_as` in a folder) gives a
   list of one.
+- **xex**: optional, the `.xex` to start when the port has several (see
+  [PC ports](#pc-ports)).
 - **unpack**: the folder inside the release's zip or `.7z` that is the port:
   its contents go straight into **folder**, and files beside it (a
   `README.txt` at the top) are left out. Left out, it's **folder**. A release that is a bare `.xex` (Majora's Mask 360) is
@@ -263,9 +265,12 @@ The entries are the ports', with no **game**, **url** or **unpack**, plus:
   with **unpack** if it's one folder of the zip; **pc_steps** then say what
   to add to it from the user's copy. Leave it out where the release is only
   a PC tool or the `.xex` has to be built.
-- The folder's `.xex` must be the one that starts: `default.xex`, the only
-  one, or one named after the folder. A port with several (Deus Ex's
-  launcher and engine) isn't listed until Omni360 can be told which.
+- **xex**: for a port whose folder has several `.xex` files and none is
+  `default.xex` (Deus Ex's `DXLauncher.xex` beside its larger
+  `DXEngine.xex`, Ibara's four), the one to start. Install writes it into
+  the folder as `Omni360-xex.txt`, which the library reads before its usual
+  choice (the one named after the folder, else the only one, else the
+  largest). Any port in `ports` can have one too.
 - Omni360 0.45.0 and older don't read `pc_ports`, and leave out anything past
   the first 64 homebrew and ports.
 

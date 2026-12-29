@@ -270,6 +270,12 @@ static bool ReadPortGame(const cJSON *item, FeaturedHomebrew &hb)
     CopyString(item, "unpack", hb.unpack, sizeof(hb.unpack));
     if (hb.unpack[0] != '\0' && !FolderIsPlain(hb.unpack))
         return false;
+    // The .xex to start, when the port has several (FOLDER_GAME_XEX_NOTE):
+    // a plain file name.
+    CopyString(item, "xex", hb.xex, sizeof(hb.xex));
+    const size_t xexLen = strlen(hb.xex);
+    if (hb.xex[0] != '\0' && (!FolderIsPlain(hb.xex) || xexLen <= 4 || _stricmp(hb.xex + xexLen - 4, ".xex") != 0))
+        return false;
     const cJSON *game = cJSON_GetObjectItemCaseSensitive(item, "game");
     hb.gameCount = 0;
     if (game == NULL)

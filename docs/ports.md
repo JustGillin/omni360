@@ -54,7 +54,7 @@ a link to its maker's page.
 
 ## Made on a PC
 
-17 ports, marked **PC REQUIRED** in the Store. For some, **Install** brings the console's part first, and you add the files from your own copy.
+19 ports, marked **PC REQUIRED** in the Store. For some, **Install** brings the console's part first, and you add the files from your own copy.
 
 | Port | Made by | In the Store |
 |---|---|---|
@@ -65,9 +65,11 @@ a link to its maker's page.
 | [CloverPit](https://github.com/dougieprishpreed/clover360) | dougieprishpreed | Made on your PC |
 | [Cuphead](https://github.com/dougieprishpreed/cuphead360) | dougieprishpreed | Made on your PC |
 | [Daytona USA (PC)](https://github.com/MDashK/Daytona-USA-PC-Recomp) | MDashK | Install, then add your files |
+| [Deus Ex](https://github.com/JuggyMcNutty/port-ex-machina) | JuggyMcNutty | Install, then add your files |
 | [Everything is Crab](https://github.com/dougieprishpreed/crab360) | dougieprishpreed | Made on your PC |
 | [God of War Collection](https://github.com/rogerzinho9/gow-collection-x360) | rogerzinho9 | Made on your PC |
 | [Grand Theft Auto 2](https://github.com/MDashK/Grand-Theft-Auto-2-Recompiled) | MDashK | Install, then add your files |
+| [Ibara](https://github.com/PaulAtreides67/ibara360) | PaulAtreides67 | Install, then add your files |
 | [New Super Mario Bros. Wii](https://github.com/Matherzinho/NSMBW---Xbox-360-Port) | Matherzinho | Install, then add your files |
 | [S.T.A.L.K.E.R.: Shadow of Chernobyl](https://github.com/larn503/xray_x360) | larn503 | Install, then add your files |
 | [San Francisco Rush 2049](https://github.com/MDashK/Rush2049-Vita-X360) | MDashK | Install, then add your files |

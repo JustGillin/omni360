@@ -182,6 +182,7 @@ struct HomebrewJobSpec
     // it. gameCount 0 for none. A release that is a bare .xex is saved as
     // it is.
     char unpack[48];
+    char xex[48]; // the .xex to start, noted in the folder once it's in (FOLDER_GAME_XEX_NOTE); empty for none
     PortGameFile games[PORT_GAME_FILES_MAX];
     int gameCount;
 };

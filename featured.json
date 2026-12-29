@@ -790,6 +790,30 @@
       "folder": "Everything is Crab",
       "description": "Everything is Crab, the animal evolution roguelite, rewritten in C++ for the Xbox 360 on data converted from your own PC copy, version 1.1.2. The whole game is ported, but it has had little testing on real hardware.",
       "pc_steps": "1. You need the PC version, 1.1.2.\n2. Build the console's default.xex with the open xsdk toolchain and vulkan4xenon, by the guide on the port's GitHub page.\n3. Run 360convert.cmd from crab360convert.zip and choose Everything is Crab.exe. It makes the game's data.\n4. Put your build beside that data, in one folder."
+    },
+    {
+      "name": "Deus Ex",
+      "author": "JuggyMcNutty",
+      "repo": "JuggyMcNutty/port-ex-machina",
+      "asset": "DX-xbox360.zip",
+      "installs": true,
+      "unpack": "DeusEx",
+      "xex": "DXLauncher.xex",
+      "folder": "Deus Ex",
+      "description": "Deus Ex on DXEngine, Port Ex Machina's own engine made to play it as the original does, with its DXLauncher and a controller layout, on Vulkan at 720p. Played through end to end. The game's files come from your own GOG or Steam copy.",
+      "pc_steps": "1. In the port's folder on the console, make a folder called Game.\n2. From your GOG or Steam install of Deus Ex, copy the Help, Maps, Music, Sounds, System and Textures folders (about 750 MB) into Game, so that Game\\System\\DeusEx.exe is there. Copy Save too to bring your saves.\nOr put GOG's offline installer in Game, renamed setup_deus_ex_goty.exe: the first start offers Unpack the game.\n3. Set the console's video output to 720p or 1080p."
+    },
+    {
+      "name": "Ibara",
+      "author": "PaulAtreides67",
+      "repo": "PaulAtreides67/ibara360",
+      "asset": ".zip",
+      "installs": true,
+      "unpack": "ibara360",
+      "xex": "ibara360.xex",
+      "folder": "Ibara",
+      "description": "Cave's arcade shooters Ibara and Ibara Kuro: Black Label, plus the PS2 port's Arrange mode, running natively with the arcade's slowdown, the PS2 front end and soundtrack, save states, replays and training. Needs your own ROMs and PS2 disc.",
+      "pc_steps": "1. On a Windows PC, download the port's zip from its GitHub page and unzip it.\n2. Drag an ISO of your own Japanese Ibara PS2 disc (SLPM-66301) onto ps2extract.exe. It checks the disc and writes ps2data.bin and ps2music.bin.\n3. Copy both into the port's folder on the console.\n4. Add your own MAME ROM sets ibara.zip and ibarablk.zip to the same folder. They're checked by CRC32: the port's README lists them."
     }
   ],
   "listed_ports": [

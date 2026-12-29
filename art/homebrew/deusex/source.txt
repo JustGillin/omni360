@@ -1,0 +1,4 @@
+LaunchBox Games Database, Deus Ex (Windows):
+cover (Box - Front): https://images.launchbox-app.com/cddf1289-d01d-431e-a592-e8b2fae8e4fc.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/ce725488-260b-4d6c-812c-e945392fd92c.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

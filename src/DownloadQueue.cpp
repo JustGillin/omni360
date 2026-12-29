@@ -22,6 +22,7 @@ DESCRIPTION : the download queue - DLC packs and title updates, installed one
 #include <stdlib.h>
 #include <string.h>
 #include "Featured.h" // NotePortGame, PortGameNoted
+#include "FolderGames.h" // NoteFolderGameExecutable
 
 // Enough for the largest pack seen so far with room to spare; ListDlcMembers
 // stops at this many.
@@ -203,6 +204,8 @@ static void SaveQueueStateLocked()
                 AppendQueueStateText(text, QUEUE_STATE_MAX, &at, "url=%s\n", job.homebrew.urls[u]);
             if (job.homebrew.unpack[0] != '\0')
                 AppendQueueStateText(text, QUEUE_STATE_MAX, &at, "port-unpack=%s\n", job.homebrew.unpack);
+            if (job.homebrew.xex[0] != '\0')
+                AppendQueueStateText(text, QUEUE_STATE_MAX, &at, "port-xex=%s\n", job.homebrew.xex);
             // Each of the game's files from its port-url on.
             for (int g = 0; g < job.homebrew.gameCount && g < PORT_GAME_FILES_MAX; ++g)
             {
@@ -1350,6 +1353,9 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
         }
     }
 
+    // Which .xex to start, when the maker says: a port's folder may hold
+    // several. Taken away when a release no longer says.
+    NoteFolderGameExecutable(dest, hb.xex);
     if (hb.gameCount > 0 && !FetchPortGame(job, dest, result))
         return;
 
@@ -1992,6 +1998,8 @@ void RestoreDownloadQueue(const char *authHeader)
                 CopyText(job.homebrew.urls[job.homebrew.urlCount++], sizeof(job.homebrew.urls[0]), value);
             else if (strcmp(key, "port-unpack") == 0)
                 CopyText(job.homebrew.unpack, sizeof(job.homebrew.unpack), value);
+            else if (strcmp(key, "port-xex") == 0)
+                CopyText(job.homebrew.xex, sizeof(job.homebrew.xex), value);
             else if (strcmp(key, "port-url") == 0 && job.homebrew.gameCount < PORT_GAME_FILES_MAX)
                 CopyText(job.homebrew.games[job.homebrew.gameCount++].url, sizeof(job.homebrew.games[0].url), value);
             else if (job.homebrew.gameCount > 0 && strncmp(key, "port-", 5) == 0)

@@ -1,0 +1,4 @@
+LaunchBox Games Database, Ibara (Sony PlayStation 2):
+cover (Box - Front): https://images.launchbox-app.com/1d9e3caa-3e35-45bf-8438-128b8801265d.png
+wallpaper (Fanart - Background): https://images.launchbox-app.com/94e3015c-1915-48b7-8976-d3230630c52f.png
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

@@ -139,6 +139,7 @@ struct FeaturedHomebrew
     // the rest. A port plays a game it doesn't come with: the game is
     // fetched from Internet Archive with it and unzipped beside it.
     char unpack[48];      // the release zip's folder that is the port; folder's own name if empty
+    char xex[48];         // "xex": the .xex to start when it has several; empty for the usual choice
     char gameName[96];    // "Ocarina of Time (USA) (Rev 2)", as the details name it
     union
     {
