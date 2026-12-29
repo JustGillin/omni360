@@ -69,6 +69,7 @@ YEAR = Year
 # ---- Tile pills
 PILL_IN_DRIVE = IN DRIVE
 PILL_INSTALLED = INSTALLED
+PILL_PC_REQUIRED = PC REQUIRED
 PILL_INSTALLING = INSTALLING
 
 # ---- Home
@@ -1523,6 +1524,9 @@ HOMEBREW_FROM_ARCHIVE_ON = From archive.org/details/{1}, released {2}
 HOMEBREW_ASKING_GITHUB = Asking GitHub for its latest release. Try again in a moment.
 HOMEBREW_GITHUB_UNREACHABLE = Couldn't reach GitHub. Try again in a moment.
 HOMEBREW_NO_RELEASE_FILE = Its latest release has no file Omni360 can install.
+PORT_PC_STEPS = Set it up on a PC:
+PORT_PC_COPY_TO = It's made on a PC from your own copy of the game. Once it's made, copy its folder to {1}\\{2} and it plays from Ports.
+PORT_PC_INSTALL_THEN = Install puts the port on your console. Then add the files from your own copy of the game, as above, to {1}\\{2}.
 GAMES_AND_APPS = Games + Apps
 HOME_NOTHING_PLAYED = Nothing played yet
 HOME_NO_GAMES = No games installed yet

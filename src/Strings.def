@@ -88,6 +88,7 @@ STR(YEAR,                   "Year")
 // ---- Tile pills -------------------------------------------------------------
 STR(PILL_IN_DRIVE,          "IN DRIVE")
 STR(PILL_INSTALLED,         "INSTALLED")
+STR(PILL_PC_REQUIRED,       "PC REQUIRED")
 STR(PILL_INSTALLING,        "INSTALLING")
 
 // ---- Home -------------------------------------------------------------------
@@ -1549,6 +1550,9 @@ STR(HOMEBREW_FROM_ARCHIVE_ON, "From archive.org/details/{1}, released {2}")
 STR(HOMEBREW_ASKING_GITHUB, "Asking GitHub for its latest release. Try again in a moment.")
 STR(HOMEBREW_GITHUB_UNREACHABLE, "Couldn't reach GitHub. Try again in a moment.")
 STR(HOMEBREW_NO_RELEASE_FILE, "Its latest release has no file Omni360 can install.")
+STR(PORT_PC_STEPS,            "Set it up on a PC:")
+STR(PORT_PC_COPY_TO,          "It's made on a PC from your own copy of the game. Once it's made, copy its folder to {1}\\{2} and it plays from Ports.")
+STR(PORT_PC_INSTALL_THEN,     "Install puts the port on your console. Then add the files from your own copy of the game, as above, to {1}\\{2}.")
 STR(GAMES_AND_APPS, "Games + Apps")
 STR(HOME_NOTHING_PLAYED, "Nothing played yet")
 STR(HOME_NO_GAMES, "No games installed yet")

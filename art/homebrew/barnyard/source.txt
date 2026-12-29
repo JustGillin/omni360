@@ -1,0 +1,4 @@
+LaunchBox Games Database, Barnyard (Windows):
+cover (Box - Front): https://images.launchbox-app.com/d7911e2f-826c-4a55-a503-00d3e42a3e20.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/fd7683ec-2d14-4bda-8467-b4a35d8eb10c.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

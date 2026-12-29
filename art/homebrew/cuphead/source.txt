@@ -1,0 +1,4 @@
+LaunchBox Games Database, Cuphead (Microsoft Xbox One):
+cover (Box - Front): https://images.launchbox-app.com/bc89808a-1046-4256-8306-944cf77c6330.png
+wallpaper (Fanart - Background): https://images.launchbox-app.com/cec1e70e-71b0-4c5a-af29-0aec17a99554.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

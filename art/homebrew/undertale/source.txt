@@ -1,0 +1,4 @@
+LaunchBox Games Database, Undertale:
+cover (Box - Front, Nintendo Switch, North America): https://images.launchbox-app.com/81bb5ebc-e71a-48e2-9d75-d891498db6ec.jpg
+wallpaper (Fanart - Background, Windows): https://images.launchbox-app.com/39c77193-f785-428d-9be0-0592fd34337c.png
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

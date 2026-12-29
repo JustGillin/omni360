@@ -231,6 +231,41 @@ no **kind**, plus:
   keeps the whole box on the cover, wide or tall. Put the two images'
   addresses in the folder's `source.txt` rather than the files themselves.
 
+### PC ports
+
+`pc_ports` is ports made on a PC from the user's own copy of the game, by a
+converter, an installer or a build its maker provides (God of War
+Collection, Isaac, GTA 2's converter). They're on the **Ports** page with a
+**PC REQUIRED** pill, and **A** shows their steps instead of **Install**.
+The entries are the ports', with no **game**, **url** or **unpack**, plus:
+
+```json
+"pc_ports": [
+  { "name": "Grand Theft Auto 2", "author": "MDashK",
+    "repo": "MDashK/Grand-Theft-Auto-2-Recompiled", "asset": "GTA2_X360.zip",
+    "installs": true, "unpack": "Xbox360", "folder": "Grand Theft Auto 2",
+    "description": "...",
+    "pc_steps": "1. On a Windows PC ...\n2. Run Converter\\Gta2Conv.exe ...\n3. Copy ..." }
+]
+```
+
+- **pc_steps**: what to do on the PC, a line a step (`\n` between them),
+  999 bytes at most. Name the files and buttons as the port's README does,
+  and point to "the port's GitHub page" for a long build guide. The details
+  then say where the folder goes: `Ports\<folder>`, so the steps needn't.
+- **asset**: optional, and only for the version and date the details show,
+  unless the entry **installs**.
+- **installs**: `true` where the release has a console part Omni360 can
+  install as any port's (GTA 2's `Xbox360` folder, Balatro's `balatro360`),
+  with **unpack** if it's one folder of the zip; **pc_steps** then say what
+  to add to it from the user's copy. Leave it out where the release is only
+  a PC tool or the `.xex` has to be built.
+- The folder's `.xex` must be the one that starts: `default.xex`, the only
+  one, or one named after the folder. A port with several (Deus Ex's
+  launcher and engine) isn't listed until Omni360 can be told which.
+- Omni360 0.45.0 and older don't read `pc_ports`, and leave out anything past
+  the first 64 homebrew and ports.
+
 **Finding new ports.** `tools/find_ports.py` searches GitHub and Internet
 Archive (and Reddit's r/360hacks, given a Reddit app key) for ports, looks
 through every repo of the makers already in this file, and

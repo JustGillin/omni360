@@ -1,0 +1,4 @@
+LaunchBox Games Database, Daytona USA (Windows):
+cover (Box - Front): https://images.launchbox-app.com/8dc2b62d-dd6b-4cd5-bc44-0182018d9513.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/r2_d6175469-7fd3-4bbf-bb31-c37fea7254e2.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

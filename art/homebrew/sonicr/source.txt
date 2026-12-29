@@ -1,0 +1,4 @@
+LaunchBox Games Database, Sonic R (Windows):
+cover (Box - Front): https://images.launchbox-app.com/e831ff52-7b00-459b-8ed7-7af595b33aad.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/101690f9-0187-4a59-9307-7a6e7c4afbdc.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

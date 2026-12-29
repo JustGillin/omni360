@@ -1,0 +1,3 @@
+Chupathingy: the Warthog 360 project's own icon (docs/icon-160.png):
+https://raw.githubusercontent.com/ChupathingyCE/warthog-360/HEAD/docs/icon-160.png
+Made with: python tools/homebrew_art.py make "<folder>" --icon <icon>

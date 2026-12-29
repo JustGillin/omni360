@@ -1,0 +1,4 @@
+LaunchBox Games Database, God of War Collection (Sony Playstation Vita):
+cover (Box - Front): https://images.launchbox-app.com/dea34aa7-9f3f-48c9-b172-ca1276631351.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/43ad77b4-c867-4eb7-8f1c-d734f527b6f3.png
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

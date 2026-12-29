@@ -1,0 +1,4 @@
+LaunchBox Games Database, Grand Theft Auto 2 (Windows):
+cover (Box - Front): https://images.launchbox-app.com/r2_8ce98f80-66ef-423e-94b7-9040ea59e613.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/6cea51f6-153a-4383-8fd2-e86d5670b53f.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

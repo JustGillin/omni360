@@ -1,0 +1,4 @@
+LaunchBox Games Database, CloverPit (Windows):
+cover (Box - Front): https://images.launchbox-app.com/r2_44a91ede-e867-456b-9130-40db4158e6e9.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/r2_a7c85a49-a2e7-4a98-b78c-07b2166c27ec.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

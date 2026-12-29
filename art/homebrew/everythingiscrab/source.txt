@@ -1,0 +1,4 @@
+Steam, Everything is Crab: The Animal Evolution Roguelite (app 3526710):
+cover (library capsule): https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3526710/library_600x900_2x.jpg
+wallpaper (library hero): https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3526710/library_hero.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

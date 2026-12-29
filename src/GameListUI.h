@@ -2005,6 +2005,9 @@ struct StoreRowsView
     const char *subtitle;  // may be NULL
     StoreRowView rows[STORE_ROWS_MAX];
     const bool *installed[STORE_ROWS_MAX]; // each row's, a flag a tile; NULL for none
+    // Each row's: a tile that needs a PC to make it (a Ports page "pc_ports"
+    // entry) carries a PC REQUIRED pill, unless it's installed. NULL for none.
+    const bool *pcRequired[STORE_ROWS_MAX];
     int rowCount;
     int focusRow;
     int focusPlace;
@@ -2029,6 +2032,7 @@ struct StoreRowsView
     int featuredCount;
     int featuredFocus;
     const bool *featuredInstalled;
+    const bool *featuredPcRequired; // as pcRequired, a flag a featured tile, or NULL
 
     // The rows as one grid - the Ports page's A to Z: a tile's gap between
     // them rather than a label's room, and only a row with a name labelled.

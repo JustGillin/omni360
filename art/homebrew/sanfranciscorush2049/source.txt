@@ -1,0 +1,4 @@
+LaunchBox Games Database, San Francisco Rush 2049 (Nintendo 64):
+cover (Box - Front): https://images.launchbox-app.com/c7a75009-f1c9-42fa-8e12-3f2e1767639c.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/9c3b80d6-85de-4b02-94cd-1d4cae193a9d.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

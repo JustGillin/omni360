@@ -1,0 +1,4 @@
+LaunchBox Games Database, New Super Mario Bros. Wii (Nintendo Wii):
+cover (Box - Front): https://images.launchbox-app.com/bb1e4403-13e8-4611-af08-d94083dbc230.png
+wallpaper (Fanart - Background): https://images.launchbox-app.com/3cd85b99-ed7d-4028-8cb0-56c00a4bf244.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

@@ -1,0 +1,4 @@
+LaunchBox Games Database, Slay the Spire II (Windows):
+cover (Box - Front): https://images.launchbox-app.com/08781823-4419-48a3-92e6-7cfd865f50af.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/796d56e6-0d22-4a57-9e88-d9038b0b947e.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

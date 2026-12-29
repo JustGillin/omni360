@@ -87,7 +87,13 @@ void GetServiceNotice(char *out, size_t outSize);
 //
 // The releases are asked for when the Homebrew page first opens, not at
 // start, so a console that never opens it never asks.
-#define FEATURED_HOMEBREW_MAX 64 // the homebrew and the ports together; about 5 KB each
+// A third list, "pc_ports", is ports made on a PC from your own copy of the
+// game (God of War Collection's installer, Isaac's converter): no Install,
+// only "pc_steps", what to do, and they're installed once their folder is in
+// Ports - or with "installs": true, Install for the release's console part
+// (GTA 2's default.xex) and the steps for the game's files to add to it. 0.45.0 and older don't read it, so never offer one's converter as
+// if it were the port.
+#define FEATURED_HOMEBREW_MAX 96 // the homebrew and the ports together; about 6 KB each (0.45.0 and older: 64)
 
 enum FeaturedRelease
 {
@@ -132,6 +138,10 @@ struct FeaturedHomebrew
     char gameName[96];    // "Ocarina of Time (USA) (Rev 2)", as the details name it
     PortGameFile games[PORT_GAME_FILES_MAX]; // the game's files, in the order they're fetched
     int gameCount;        // 0 for a port that brings its own
+    bool pcRequired;      // from "pc_ports": made on a PC, so pcSteps instead of Install...
+    bool pcInstalls;      // ...or "installs": Install brings the console's part (its asset, as
+                          // any port's), and pcSteps say what to add from the game on a PC
+    char pcSteps[1000];   // what to do, a line a step
 
     // From the latest release, once asked.
     int release;     // FeaturedRelease

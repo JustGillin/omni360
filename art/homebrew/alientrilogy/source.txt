@@ -1,0 +1,4 @@
+LaunchBox Games Database, Alien Trilogy (Sony Playstation):
+cover (Box - Front): https://images.launchbox-app.com/10cfab0b-9933-4b96-bc89-afe77cbb6c9f.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/2c0fc268-30c6-41fe-8334-7a4b5bdc0c9f.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

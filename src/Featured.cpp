@@ -294,15 +294,16 @@ static bool ReadPortGame(const cJSON *item, FeaturedHomebrew &hb)
 // same repo and file is kept.
 static void ReadHomebrew(const cJSON *root)
 {
-    // On the heap: the whole list is 320 KB, too much for a thread's stack.
+    // On the heap: the whole list is 560 KB, too much for a thread's stack.
     FeaturedHomebrew *list = (FeaturedHomebrew *)malloc(FEATURED_HOMEBREW_MAX * sizeof(FeaturedHomebrew));
     if (list == NULL)
         return;
     int count = 0;
-    static const char *const kLists[2] = { "homebrew", "ports" };
-    for (int l = 0; l < 2; ++l)
+    static const char *const kLists[3] = { "homebrew", "ports", "pc_ports" };
+    for (int l = 0; l < 3; ++l)
     {
-        const bool ports = (l == 1);
+        const bool ports = (l >= 1);
+        const bool pc = (l == 2);
         const cJSON *item = NULL;
         cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(root, kLists[l]))
         {
@@ -340,13 +341,26 @@ static void ReadHomebrew(const cJSON *root)
             {
                 hb.url[0] = '\0';
             }
+            // A PC port's release is only for its version and date: any
+            // file of it will do, and it may have none.
+            hb.pcRequired = pc;
+            if (pc)
+            {
+                CopyString(item, "pc_steps", hb.pcSteps, sizeof(hb.pcSteps));
+                hb.pcInstalls = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(item, "installs")) != 0;
+            }
+            if (pc && (hosted || hb.pcSteps[0] == '\0' || (hb.pcInstalls && hb.asset[0] == '\0')))
+            {
+                dprintf("[featured] PC port \"%s\" left out: it needs a repo, its pc_steps, and to install an asset\n", hb.name);
+                continue;
+            }
             if (hb.name[0] == '\0' || !FolderIsPlain(hb.folder) ||
-                (!hosted && (hb.asset[0] == '\0' || !RepoIsPlain(hb.repo))))
+                (!hosted && ((hb.asset[0] == '\0' && !pc) || !RepoIsPlain(hb.repo))))
             {
                 dprintf("[featured] homebrew \"%s\" left out: it needs a name, repo, asset and plain folder\n", hb.name);
                 continue;
             }
-            if (ports && !ReadPortGame(item, hb))
+            if (ports && (!pc || hb.pcInstalls) && !ReadPortGame(item, hb))
             {
                 dprintf("[featured] port \"%s\" left out: its game needs an archive.org zip, a type and plain names\n",
                         hb.name);

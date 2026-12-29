@@ -582,7 +582,8 @@ def sort_repo(meta):
 
 def known():
     with open(FEATURED, encoding='utf-8') as f:
-        ports = json.load(f).get('ports', [])
+        data = json.load(f)
+        ports = data.get('ports', []) + data.get('pc_ports', [])
     with open(FEATURED, encoding='utf-8') as f:
         homebrew = json.load(f).get('homebrew', [])
     repos = {p['repo'].lower() for p in ports + homebrew if p.get('repo') and '://' not in p['repo']}

@@ -1,0 +1,4 @@
+LaunchBox Games Database, Balatro (Windows):
+cover (Box - Front): https://images.launchbox-app.com/4a657bc6-7b4e-4dd2-871f-317986f5ea7f.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/a615daa3-e27b-4010-aa41-b2a9bd642e71.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

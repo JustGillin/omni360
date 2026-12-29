@@ -1898,6 +1898,7 @@ static void ResolveTheme(int theme, int accent);
 #define COL_ERROR          0xFFFF6B61
 #define COL_AMBER          0xFFF0BE12 // the Y button's colour, for the keys notice
 #define COL_PILL           0xB8000000 // the disc's labels over artwork
+#define COL_PILL_PC        0xF0C8741E // PC REQUIRED, amber: a port you make on a PC
 #define COL_SHADOW         (g_theme.shadow)
 #define COL_ON_IMAGE       0xFFFFFFFF // text over artwork or a dark scrim: white on any theme
 #define COL_ON_IMAGE2      0xFFC4C4C4 // and its secondary text
@@ -23225,6 +23226,30 @@ int StoreRowsColumnUnder(int count, int i)
     return column < 0 ? 0 : (column > L.across - 1 ? L.across - 1 : column);
 }
 
+// A rows page tile's pill: INSTALLED, else PC REQUIRED for a port made on a
+// PC, else none (NULL) - and its fill, the PC one in amber to stand out.
+static const char *RowsTilePill(const StoreRowsView &view, int row, int i, DWORD *fill)
+{
+    *fill = COL_PILL;
+    if (view.installed[row] != NULL && view.installed[row][i])
+        return Tr(STR_PILL_INSTALLED);
+    *fill = COL_PILL_PC;
+    if (view.pcRequired[row] != NULL && view.pcRequired[row][i])
+        return Tr(STR_PILL_PC_REQUIRED);
+    return NULL;
+}
+
+static const char *FeaturedTilePill(const StoreRowsView &view, int i, DWORD *fill)
+{
+    *fill = COL_PILL;
+    if (view.featuredInstalled != NULL && view.featuredInstalled[i])
+        return Tr(STR_PILL_INSTALLED);
+    *fill = COL_PILL_PC;
+    if (view.featuredPcRequired != NULL && view.featuredPcRequired[i])
+        return Tr(STR_PILL_PC_REQUIRED);
+    return NULL;
+}
+
 void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCount)
 {
     if (!g_Initialized)
@@ -23386,10 +23411,11 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
         if (y + h < clipTop || y > clipBottom)
             continue;
         DrawFeaturedTile(view.featured[i].titleId, x, y, w, h);
-        if (view.featuredInstalled != NULL && view.featuredInstalled[i])
+        DWORD fill;
+        if (const char *pill = FeaturedTilePill(view, i, &fill))
         {
-            const TilePill p = PillFor(Tr(STR_PILL_INSTALLED), x, y, w);
-            FillRound(p.x, p.y, p.w, p.h, p.h * 0.5f, COL_PILL);
+            const TilePill p = PillFor(pill, x, y, w);
+            FillRound(p.x, p.y, p.w, p.h, p.h * 0.5f, fill);
         }
     }
     if (heroCount > 0)
@@ -23418,10 +23444,11 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
             float x, y;
             StoreRowTileRect(L, row, i, rowShown[row], &x, &y);
             DrawTileArt(cover, NULL, x, y + sy, L.rowTile, L.rowTile);
-            if (view.installed[row] != NULL && view.installed[row][i])
+            DWORD fill;
+            if (const char *pill = RowsTilePill(view, row, i, &fill))
             {
-                const TilePill p = PillFor(Tr(STR_PILL_INSTALLED),x, y + sy, L.rowTile);
-                FillRound(p.x, p.y, p.w, p.h, p.h * 0.5f, COL_PILL);
+                const TilePill p = PillFor(pill, x, y + sy, L.rowTile);
+                FillRound(p.x, p.y, p.w, p.h, p.h * 0.5f, fill);
             }
         }
     }
@@ -23434,10 +23461,11 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
         DrawTileArt(cover, NULL, gx, gy, gw, gh);
         if (cover != NULL)
             FillRoundGradient(gx, gy + gh * 0.55f, gw, gh * 0.45f, r, 0x00000000, 0xD9000000, true);
-        if (view.installed[focusRow] != NULL && view.installed[focusRow][focusPlace])
+        DWORD fill;
+        if (const char *pill = RowsTilePill(view, focusRow, focusPlace, &fill))
         {
-            const TilePill p = PillFor(Tr(STR_PILL_INSTALLED),gx, gy, gw);
-            FillRound(p.x, p.y, p.w, p.h, p.h * 0.5f, COL_PILL);
+            const TilePill p = PillFor(pill, gx, gy, gw);
+            FillRound(p.x, p.y, p.w, p.h, p.h * 0.5f, fill);
         }
         FocusRing(gx, gy, gw, gh, r);
     }
@@ -23445,10 +23473,11 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
     {
         ShadowRound(gx, gy + S(10.0f), gw, gh, r, S(26.0f), COL_SHADOW);
         DrawFeaturedTile(view.featured[view.featuredFocus].titleId, gx, gy, gw, gh);
-        if (view.featuredInstalled != NULL && view.featuredInstalled[view.featuredFocus])
+        DWORD fill;
+        if (const char *pill = FeaturedTilePill(view, view.featuredFocus, &fill))
         {
-            const TilePill p = PillFor(Tr(STR_PILL_INSTALLED), gx, gy, gw);
-            FillRound(p.x, p.y, p.w, p.h, p.h * 0.5f, COL_PILL);
+            const TilePill p = PillFor(pill, gx, gy, gw);
+            FillRound(p.x, p.y, p.w, p.h, p.h * 0.5f, fill);
         }
         FocusRing(gx, gy, gw, gh, r);
     }
@@ -23503,12 +23532,12 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
         if (focused)
             x = gx, y = gy, w = gw, h = gh;
 
-        if (view.featuredInstalled != NULL && view.featuredInstalled[i])
+        DWORD fill;
+        if (const char *pill = FeaturedTilePill(view, i, &fill))
         {
-            const TilePill p = PillFor(Tr(STR_PILL_INSTALLED), x, y, w);
+            const TilePill p = PillFor(pill, x, y, w);
             if (TextInClip(p.y, p.h))
-                TextMid(p.x + p.w * 0.5f, p.y + p.h * 0.5f, 0.56f, COL_ON_IMAGE, Tr(STR_PILL_INSTALLED),
-                        ATGFONT_CENTER_X, 0.0f, true);
+                TextMid(p.x + p.w * 0.5f, p.y + p.h * 0.5f, 0.56f, COL_ON_IMAGE, pill, ATGFONT_CENTER_X, 0.0f, true);
         }
         if (i == 0)
         {
@@ -23571,13 +23600,13 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
             if (focused)
                 x = gx, y = gy, s = gw;
 
-            const TilePill installedPill = PillFor(Tr(STR_PILL_INSTALLED), x, y, s);
-            if (view.installed[row] != NULL && view.installed[row][i] &&
-                TextInClip(installedPill.y, installedPill.h))
+            DWORD fill;
+            const char *pill = RowsTilePill(view, row, i, &fill);
+            if (pill != NULL)
             {
-                const TilePill &p = installedPill;
-                TextMid(p.x + p.w * 0.5f, p.y + p.h * 0.5f, 0.56f, COL_ON_IMAGE, Tr(STR_PILL_INSTALLED), ATGFONT_CENTER_X, 0.0f,
-                        true);
+                const TilePill p = PillFor(pill, x, y, s);
+                if (TextInClip(p.y, p.h))
+                    TextMid(p.x + p.w * 0.5f, p.y + p.h * 0.5f, 0.56f, COL_ON_IMAGE, pill, ATGFONT_CENTER_X, 0.0f, true);
             }
 
             const bool hasArt = StoreCoverFor(rv.tiles[i].titleId) != NULL;
@@ -23592,7 +23621,7 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
             {
                 // Under the pill, when there's one - and as many of its lines
                 // as fit, on a row the foot of the page cuts off.
-                const float nameTop = (view.installed[row] != NULL && view.installed[row][i]) ? y + S(44.0f) : y + pad;
+                const float nameTop = pill != NULL ? y + S(44.0f) : y + pad;
                 const float lineH = LineHeight(0.74f) * 1.2f;
                 int lines = 4;
                 if (g_clipOn)

@@ -1,0 +1,4 @@
+LaunchBox Games Database, The Binding of Isaac: Rebirth (Windows):
+cover (Box - Front): https://images.launchbox-app.com/40204608-500a-444a-9c5a-ae3c8214db05.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/d3da0fb9-3203-47d4-b74d-15a7511a2791.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

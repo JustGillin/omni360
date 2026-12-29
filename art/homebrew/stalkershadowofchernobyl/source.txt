@@ -1,0 +1,4 @@
+LaunchBox Games Database, S.T.A.L.K.E.R.: Shadow of Chernobyl (Windows):
+cover (Box - Front): https://images.launchbox-app.com/ef43ee9b-5058-44e8-91e4-a2be22dbf4eb.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/37c7a95e-bdc0-4573-9364-198f08ec5600.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>
