@@ -40,7 +40,7 @@ func confirmPairing(from, code string) (allow, asked bool) {
 		}
 		return false, false
 	}
-	log.Printf("no dialog to ask with (zenity or kdialog) - choose Allow in the tray menu, or install zenity")
+	log.Printf("no dialog to ask with (zenity or kdialog) - choose Allow in the tray menu, install zenity, or start the helper with -terminal")
 	return false, false
 }
 

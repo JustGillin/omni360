@@ -14,6 +14,8 @@ The console tops out around 10 MB/s through the helper, against usually 2-7 MB/s
      - firewalld (Fedora, openSUSE): `sudo firewall-cmd --permanent --zone=home --add-port=36061/tcp`, then `sudo firewall-cmd --reload`
 
      Its icon needs a desktop that shows tray icons. GNOME doesn't without an extension such as AppIndicator, but the pairing question still appears as a dialog if `zenity` or `kdialog` is installed (most GNOME and KDE desktops have one).
+
+     With no desktop, such as on a server or over SSH, start it with `./Omni360Helper-linux -terminal`. It shows no icon or dialogs, and you allow the Xbox by typing the code from your TV into the terminal. Press Ctrl+C to quit. Over SSH, start it inside `tmux` or `screen`, or it stops when you disconnect. Add `-cache <folder>` to choose where downloads go.
 2. On the console: **Settings → General → PC helper → Pair**.
 3. Your computer asks whether to allow the Xbox. Check it shows the same code as your TV, and allow it.
 
@@ -56,6 +58,8 @@ When you queue a game, a DLC pack or a title update, the console tells the helpe
 ## Downloading games with the console off
 
 The helper can fetch Store games on the PC before the Xbox is switched on. In the helper's menu choose **Download games on this PC**. A page opens in your browser with the Store's games and a download queue.
+
+With `-terminal` there is no menu, so the helper prints the page's link when it starts. The link changes with every start, including the restart after an update, and works only on that computer. To open it from another one, forward its port over SSH, with the number after `127.0.0.1:` in the link: `ssh -L 41234:127.0.0.1:41234 you@computer`. Then open the link there.
 
 - **Your Internet Archive keys:** Store downloads are private on archive.org, so the helper needs your own access key and secret key (from <https://archive.org/account/s3.php>). Save them on the page. They are kept in the helper's data folder, never shown again, and only sent to archive.org.
 - **Pick games:** search the Store's list (Xbox 360, Original Xbox, Xbox Live Arcade and Indie Games) and press **Download**. A game uses the first release the Store lists for it, the same one Install picks by default, and a multi-disc game queues every disc. The PC downloads them one at a time into the same downloads folder the Xbox reads from.

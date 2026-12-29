@@ -35,9 +35,9 @@
 //	                                    from the page and drop its cached file
 //	POST /pc/console/status             Omni360's live activity, queue and speed
 //
-// Separately, a page on 127.0.0.1 (opened from the tray) lets the user queue
-// Store games while the console is off (issue #157). It downloads into the
-// same cache with archive.org keys saved on the PC; see pcfirst.go. When a
+// Separately, a page on 127.0.0.1 (opened from the tray, or by the link that
+// -terminal prints) lets the user queue Store games while the console is off
+// (issue #157). It downloads into the same cache with archive.org keys saved on the PC; see pcfirst.go. When a
 // paired console starts, it asks /pc/queue and installs the games itself.
 package main
 
@@ -50,6 +50,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"syscall"
 	"time"
 
 	"fyne.io/systray"
@@ -72,6 +74,7 @@ type app struct {
 	pinned       bool   // -cache was given: the tray can't change the folder
 	pcURL        string // local page for downloading games on the PC first
 	pc           *pcQueue
+	terminal     bool // -terminal was given: no tray
 }
 
 func main() {
@@ -82,10 +85,14 @@ func main() {
 	cacheGB := flag.Int64("cache-gb", 50, "how much the downloads folder may hold, in GB")
 	flag.IntVar(&httpPort, "port", httpPort, "HTTP port the console reads from")
 	showVersion := flag.Bool("version", false, "print the version and quit")
+	terminal := flag.Bool("terminal", false, "answer pairing in this terminal, with no tray or dialogs (Linux only)")
 	flag.Parse()
 	if *showVersion {
 		fmt.Printf("Omni360 Helper %s (protocol %d)\n", helperVersion, protocol)
 		return
+	}
+	if *terminal && runtime.GOOS != "linux" {
+		log.Fatal("-terminal works on Linux only")
 	}
 
 	if err := os.MkdirAll(*dataDir, 0o755); err != nil {
@@ -98,7 +105,7 @@ func main() {
 		log.SetOutput(fileFirst{f})
 	}
 
-	a := &app{dataDir: *dataDir, logPath: logPath, settings: loadSettings(*dataDir), updates: newUpdater()}
+	a := &app{dataDir: *dataDir, logPath: logPath, settings: loadSettings(*dataDir), updates: newUpdater(), terminal: *terminal}
 	a.downloadsDir = *dataDir
 	switch {
 	case *cacheDir != "":
@@ -128,6 +135,9 @@ func main() {
 	a.store = newStore(a.downloadsDir, *conns, *cacheGB<<30)
 	a.pair = loadPairing(*dataDir)
 	a.pc = newPcQueue(a.store, a.dataDir)
+	if a.terminal {
+		a.pair.ask = askInTerminal
+	}
 
 	name, _ := os.Hostname()
 	go announce(name, a.pair.ID)
@@ -152,6 +162,9 @@ func main() {
 	}()
 	go a.updates.checkLoop(a)
 	startPcPage(a)
+	if a.terminal {
+		runTerminal(a)
+	}
 	runTray(a)
 }
 
@@ -196,6 +209,12 @@ func listen(addr string) (net.Listener, error) {
 // restart starts cmd - this program again, or its update - and quits this
 // one once it has.
 func (a *app) restart(cmd *exec.Cmd) error {
+	if a.terminal {
+		// In place, so the new one keeps the terminal. The port closes with
+		// this program.
+		log.Printf("restarting")
+		return syscall.Exec(cmd.Path, cmd.Args, os.Environ())
+	}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
