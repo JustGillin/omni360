@@ -100,8 +100,9 @@ void UiSetLibraryView(int view);
 // real cover does - the header the tiles cut off and stand down the side.
 void UiSetCaseBanner(bool on);
 
-// Whether each game tile on Home has a thin outline in its platform's
-// colour (Settings -> Personalize -> Platform colour outlines). Off unless set.
+// Whether each game tile on Home and in Games + Apps has a thin outline in
+// its platform's colour (Settings -> Personalize -> Platform colour
+// outlines). Off unless set.
 void UiSetTilePlatformOutline(bool on);
 
 // How Home's carousel is drawn: the focused tile large at the left with the

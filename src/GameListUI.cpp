@@ -10141,6 +10141,40 @@ static unsigned long ItemWallpaperId(const LibraryItems &it, int item)
     return GameArtKey(it.view->games[ItemGameIndex(it, item)]);
 }
 
+static D3DCOLOR PlatformOutlineColour(int kind); // below, with Home's tiles
+static bool g_tilePlatformOutline;                      // ditto
+
+// The key a library item's cover is drawn by, which its kind's banner
+// follows too - 0 for none.
+static unsigned long ItemCoverKey(const LibraryItems &it, int item)
+{
+    if (ItemIsDisc(it, item))
+        return it.view->discTitleId;
+    if (it.view->coverKeys != NULL)
+        return it.view->coverKeys[ItemGameIndex(it, item)];
+    if (it.view->games == NULL)
+        return 0;
+    return GameCoverKey(it.view->games[ItemGameIndex(it, item)]);
+}
+
+// The platform colour outline round a Games + Apps tile, as round Home's:
+// 2 px, a pixel in from the edge, in its kind's colour. Nothing for an item
+// with no cover key, or a kind without a colour.
+static void DrawItemPlatformOutline(const LibraryItems &it, int item, float x, float y, float w, float h)
+{
+    if (!g_tilePlatformOutline)
+        return;
+    const unsigned long key = ItemCoverKey(it, item);
+    if (key == 0)
+        return;
+    const D3DCOLOR outline = PlatformOutlineColour(CoverBannerKind(key));
+    if (outline == 0)
+        return;
+    const float in = S(1.0f);
+    const float r = g_M.radius;
+    StrokeRound(x + in, y + in, w - in * 2.0f, h - in * 2.0f, r > in ? r - in : 0.0f, S(2.0f), outline);
+}
+
 static void DrawItemArt(const LibraryItems &it, int item, float x, float y, float s, float h, float turn = BOX_TURN)
 {
     D3DTexture *boxArt = ItemBoxArt(it, item);
@@ -10294,7 +10328,12 @@ static void DrawListRowQuads(const LibraryItems &it, int item, float x, float y,
     if (h < rowH)
         return; // the peeking row: its plate is enough
     const float thumb = rowH - LIST_ROW_INSET * 2.0f;
+    // A row's cover is a small square, whatever the grid's covers are.
+    const int style = g_tileStyle;
+    if (g_tileStyle == UI_TILE_PORTRAIT)
+        g_tileStyle = UI_TILE_SQUARE;
     DrawItemArt(it, item, x + LIST_ROW_INSET, y + LIST_ROW_INSET, thumb, thumb);
+    g_tileStyle = style;
     DrawDiscProgress(it, item, x + LIST_ROW_INSET, y + LIST_ROW_INSET, thumb, thumb, 0.0f);
     DrawPillQuads(ListRowPills(it, item, x, y, w, rowH));
     if (focused)
@@ -10485,6 +10524,9 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
                 if (ItemNamedUnfocused(items, item))
                     FillRoundGradient(x, y + L.tileH - bandH, L.tile, bandH, r, 0x00000000, 0xB3000000, true);
 
+                // Over the name band, so the outline's foot stays whole.
+                DrawItemPlatformOutline(items, item, x, y, L.tile, L.tileH);
+
                 if (tileTextCount < MAX_VISIBLE_TILES)
                 {
                     tileText[tileTextCount].x = x;
@@ -10522,6 +10564,10 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
 
         DrawPillQuads(PillsFor(items, focusItem, focusOX, focusOY, focusS));
         DrawDiscProgress(items, focusItem, focusOX, focusOY, focusS, focusH, bandH);
+
+        // After the name band, as on Home; the focus ring is outside the
+        // tile, so the two never meet.
+        DrawItemPlatformOutline(items, focusItem, focusOX, focusOY, focusS, focusH);
     }
 
     if (rowCount > L.fullRows)
@@ -20657,9 +20703,10 @@ struct ArtOffViewScope
 };
 
 // Platform colour outlines (Settings -> Personalize -> Platform colour
-// outlines): a thin outline just inside each game tile on Home, in its
-// kind's colour, so the platform reads at a glance with the banner still
-// showing. Off unless turned on.
+// outlines): a thin outline just inside each game tile on Home and in
+// Games + Apps, in its kind's colour, so the platform reads at a glance -
+// with the banner still showing, or without it when Games + Apps shows
+// covers without banners. Off unless turned on.
 static bool g_tilePlatformOutline = false;
 
 void UiSetTilePlatformOutline(bool on)

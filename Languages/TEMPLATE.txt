@@ -64,6 +64,7 @@ LIB_SORT_BIGGEST_FIRST = Biggest first
 LIB_SORT_SMALLEST_FIRST = Smallest first
 LIB_SORT_AGAIN = {1}. Pick it again to reverse.
 LIB_SIDEBAR_KINDS = More games in the sidebar
+LIB_COVERS_NO_BANNERS = Covers without banners
 YEAR = Year
 
 # ---- Tile pills
@@ -639,7 +640,7 @@ BANNER_NAME_PORT_BOLD = Port, bold
 BANNER_NAME_EMULATOR_BOLD = Emulator, bold
 BANNERS_ALIGN = Text on bold banners
 TILE_OUTLINE = Platform colour outlines
-TILE_OUTLINE_HELP = Each game tile on Home has a thin outline in its platform's colour: green for Original Xbox, platinum grey for Xbox 360, blue for Arcade, and a colour of its own for homebrew, indie games, apps, emulators and ports. The banner stays.
+TILE_OUTLINE_HELP = Each game tile on Home and in Games + Apps has a thin outline in its platform's colour: green for Original Xbox, platinum grey for Xbox 360, blue for Arcade, and a colour of its own for homebrew, indie games, apps, emulators and ports.
 BANNERS_ALIGN_LEFT = Left
 BANNERS_ALIGN_CENTRE = Centre
 BANNERS_ALIGN_RIGHT = Right

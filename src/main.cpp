@@ -119,7 +119,7 @@ extern "C" LONG XexGetProcedureAddress(HANDLE module, DWORD ordinal, PVOID *outA
 #define MUSIC_TRACK_KEY "music-track: "   // a file name in game:\Music, or "" for all of them, shuffled
 #define MUSIC_VOLUME_KEY "music-volume: " // 10 to 100, in tens; 50 unless set
 #define CASE_BANNER_KEY "case-banner: "   // "off" leaves the banner off 3D cases
-#define TILE_OUTLINE_KEY "tile-outline: "  // "yes" draws each game tile on Home outlined in its platform's colour
+#define TILE_OUTLINE_KEY "tile-outline: "  // "yes" draws each game tile on Home and in Games + Apps outlined in its platform's colour
 #define HOME_BACKGROUND_KEY "home-background: " // game (unset), solid, gradient or custom
 // With the game's art behind Home: what's there for a game with none - the
 // theme's background (unset), or "wallpaper", your own (issue #91).
@@ -133,6 +133,7 @@ extern "C" LONG XexGetProcedureAddress(HANDLE module, DWORD ordinal, PVOID *outA
 #define LIBRARY_VIEW_KEY "library-view: "  // small, medium (unset), large or list - the View button's
 #define LIBRARY_SORT_KEY "library-sort: "  // name (unset), played, added, released or size - Games' Sort
 #define LIBRARY_SORT_REVERSED_KEY "library-sort-reversed: " // yes, or unset: that sort the other way round
+#define COVERS_NO_BANNERS_KEY "covers-no-banners: " // "yes": Games + Apps covers without their banner, rectangular (issue #201)
 #define SIDEBAR_KINDS_KEY "sidebar-game-kinds: " // yes, or unset: Games' kinds listed under it in the sidebar (#160)
 static bool g_sidebarKinds = false; // that setting, read with the sort (ReadLibrarySort)
 #define HOME_VIEW_KEY "home-view: "        // recent (unset), games or all - Home's row
@@ -675,13 +676,31 @@ static bool CaseBannerSetting()
     return _stricmp(value, "off") != 0;
 }
 
-// Whether each game tile on Home has a thin outline in its platform's
-// colour. Off unless turned on.
+// Whether each game tile on Home and in Games + Apps has a thin outline in
+// its platform's colour. Off unless turned on.
 static bool TileOutlineSetting()
 {
     char value[16];
     GetSettingsPath(TILE_OUTLINE_KEY, "off", value, sizeof(value));
     return _stricmp(value, "yes") == 0;
+}
+
+// Whether Games + Apps shows its covers without the banner down their
+// left, rectangular rather than square (View -> Covers without banners,
+// issue #201). Off unless turned on.
+static bool CoversNoBannersSetting()
+{
+    char value[16];
+    GetSettingsPath(COVERS_NO_BANNERS_KEY, "off", value, sizeof(value));
+    return _stricmp(value, "yes") == 0;
+}
+
+// Games + Apps' tiles as that setting says: square covers, or Portrait -
+// the front of the case alone. Home draws its own through HomeTilesScope,
+// which puts this back after it.
+static void ApplyLibraryTileStyle()
+{
+    UiSetTileStyle(CoversNoBannersSetting() ? UI_TILE_PORTRAIT : UI_TILE_SQUARE);
 }
 
 // Whether the interface makes sounds. On unless turned off.
@@ -8146,7 +8165,7 @@ enum SettingsRow
     // Customization
     SETTINGS_ROW_TEXT_SIZE,
     SETTINGS_ROW_BANNERS,         // each kind's box art banner, and where the bold ones' words sit
-    SETTINGS_ROW_TILE_OUTLINE,    // game tiles on Home outlined in their platform's colour, on or off
+    SETTINGS_ROW_TILE_OUTLINE, // game tiles on Home and in Games + Apps outlined in their platform's colour, on or off
     SETTINGS_ROW_STARTUP_ANIMATION, // the logo, the terminal, a video or nothing while starting (issue #55)
     SETTINGS_ROW_STARTUP_PLAYS,   // the animation every time, or only at power-on
     SETTINGS_ROW_SOUNDS,          // the interface's sounds
@@ -9395,7 +9414,7 @@ static void StepTileStyle(int step)
         return;
     if (!SetSettingsValue(TILE_STYLE_KEY, style == UI_TILE_SQUARE ? "" : kTileStyleNames[style]))
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
-    UiSetTileStyle(style);
+    ApplyLibraryTileStyle(); // tile-style is Home's now; Games + Apps keeps its own
     dprintf("Tile style set to %s\n", kTileStyleNames[style]);
 }
 
@@ -9459,8 +9478,9 @@ enum LibraryViewPicked
 
 // A on the View button: the tile sizes and the list, as a menu with the one
 // in use focused, saved and shown at once - on Games, a Sort row, which opens
-// the Sort menu - and last the sidebar's two, each turned on or off: More
-// games in the sidebar, and Sidebar on game pages (once in Settings).
+// the Sort menu - then Covers without banners (issue #201), and last the
+// sidebar's two, each turned on or off: More games in the sidebar, and
+// Sidebar on game pages (once in Settings).
 static void ToggleGamePageSidebar(); // with Settings' toggles, further down
 
 static int PickLibraryView(bool withSort)
@@ -9470,7 +9490,7 @@ static int PickLibraryView(bool withSort)
     static const StringId noteIds[UI_LIBRARY_VIEW_COUNT] = { STR_LIB_VIEW_SMALL_NOTE, STR_LIB_VIEW_MEDIUM_NOTE,
                                                              STR_LIB_VIEW_LARGE_NOTE, STR_LIB_VIEW_LIST_NOTE };
     const int now = LibraryViewSetting();
-    const char *labels[UI_LIBRARY_VIEW_COUNT + 3], *notes[UI_LIBRARY_VIEW_COUNT + 3];
+    const char *labels[UI_LIBRARY_VIEW_COUNT + 4], *notes[UI_LIBRARY_VIEW_COUNT + 4];
     for (int i = 0; i < UI_LIBRARY_VIEW_COUNT; ++i)
     {
         labels[i] = Tr(labelIds[i]);
@@ -9485,7 +9505,10 @@ static int PickLibraryView(bool withSort)
     sortLabel[sizeof(sortLabel) - 1] = '\0';
     labels[UI_LIBRARY_VIEW_COUNT] = sortLabel;
     notes[UI_LIBRARY_VIEW_COUNT] = LibrarySortDirection(g_librarySort, g_librarySortReversed);
-    const int sidebarRow = UI_LIBRARY_VIEW_COUNT + (withSort ? 1 : 0);
+    const int coversRow = UI_LIBRARY_VIEW_COUNT + (withSort ? 1 : 0);
+    labels[coversRow] = Tr(STR_LIB_COVERS_NO_BANNERS);
+    notes[coversRow] = Tr(CoversNoBannersSetting() ? STR_CHECK_ON : STR_CHECK_OFF);
+    const int sidebarRow = coversRow + 1;
     labels[sidebarRow] = Tr(STR_LIB_SIDEBAR_KINDS);
     notes[sidebarRow] = Tr(g_sidebarKinds ? STR_CHECK_ON : STR_CHECK_OFF);
     const int gamePageRow = sidebarRow + 1;
@@ -9497,6 +9520,17 @@ static int PickLibraryView(bool withSort)
     ResyncUiInput();
     if (withSort && picked == UI_LIBRARY_VIEW_COUNT)
         return PickLibrarySort() ? LIBRARY_PICKED_SORT : LIBRARY_PICKED_NOTHING;
+    if (picked == coversRow)
+    {
+        // Shown at once: the grid lays itself out from the tile style each
+        // frame, and the scroll is placed again round the same game.
+        const bool on = !CoversNoBannersSetting();
+        if (!SetSettingsValue(COVERS_NO_BANNERS_KEY, on ? "yes" : "off"))
+            ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+        ApplyLibraryTileStyle();
+        dprintf("Covers without banners: %s\n", on ? "on" : "off");
+        return LIBRARY_PICKED_VIEW;
+    }
     if (picked == sidebarRow)
     {
         g_sidebarKinds = !g_sidebarKinds;
@@ -19466,7 +19500,7 @@ static void BuildCustomizationPage(SettingsPage &page)
     AddSettingsChoice(page, STR_TEXT_SIZE, SETTINGS_ROW_TEXT_SIZE);
     AddSettingsRow(page, SETTINGS_CONTROL_BUTTON, Tr(STR_BANNERS_HEADING), SETTINGS_ROW_BANNERS, Tr(STR_CHOOSE),
                    Tr(STR_BANNERS_KIND_HELP));
-    // A thin outline round each game tile on Home, in its platform's colour.
+    // A thin outline round each game tile on Home and in Games + Apps, in its platform's colour.
     AddSettingsSwitch(page, STR_TILE_OUTLINE, SETTINGS_ROW_TILE_OUTLINE, TileOutlineSetting(),
                       Tr(STR_TILE_OUTLINE_HELP));
 
@@ -39937,7 +39971,7 @@ int main()
     UiSetTheme(ThemeSetting(), AccentSetting());
     ApplyFontSetting();
     UiSetTextSize(TextSizeSetting());
-    UiSetTileStyle(UI_TILE_SQUARE); // Games + Apps: covers, as the Store has them - Home has its own
+    ApplyLibraryTileStyle(); // Games + Apps: covers, as the Store has them, or without banners - Home has its own
     UiSetLibraryView(LibraryViewSetting());
     ReadLibrarySort();
     UiSetHomeBackground(HomeBackgroundSetting());

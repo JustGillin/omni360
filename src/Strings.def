@@ -82,6 +82,9 @@ STR(LIB_SORT_AGAIN,         "{1}. Pick it again to reverse.")
 // View's last row, on every page of Games + Apps (issue #160): the kinds of
 // game as entries of their own under Games in the sidebar.
 STR(LIB_SIDEBAR_KINDS,      "More games in the sidebar")
+// View's row before it, on every page of Games + Apps, noted On or Off
+// (issue #201): covers without the banner down their left, rectangular.
+STR(LIB_COVERS_NO_BANNERS,  "Covers without banners")
 // LT and RT's hint on Games sorted by release date: they jump a year.
 STR(YEAR,                   "Year")
 
@@ -663,7 +666,7 @@ STR(BANNER_NAME_PORT_BOLD,  "Port, bold")
 STR(BANNER_NAME_EMULATOR_BOLD, "Emulator, bold")
 STR(BANNERS_ALIGN,          "Text on bold banners")
 STR(TILE_OUTLINE,           "Platform colour outlines")
-STR(TILE_OUTLINE_HELP,      "Each game tile on Home has a thin outline in its platform's colour: green for Original Xbox, platinum grey for Xbox 360, blue for Arcade, and a colour of its own for homebrew, indie games, apps, emulators and ports. The banner stays.")
+STR(TILE_OUTLINE_HELP,      "Each game tile on Home and in Games + Apps has a thin outline in its platform's colour: green for Original Xbox, platinum grey for Xbox 360, blue for Arcade, and a colour of its own for homebrew, indie games, apps, emulators and ports.")
 STR(BANNERS_ALIGN_LEFT,     "Left")
 STR(BANNERS_ALIGN_CENTRE,   "Centre")
 STR(BANNERS_ALIGN_RIGHT,    "Right")
