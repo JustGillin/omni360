@@ -32,11 +32,12 @@ The helper also keeps recent downloads (50 GB by default, oldest removed first),
 
 ## Why isn't the helper faster?
 
-The helper can only pass the game on as fast as your computer gets it from Internet Archive. A few things can make that no faster than the console on its own:
+The helper can only pass the game on as fast as your computer gets it from Internet Archive, and as fast as your network carries it to the console. A few things can make that no faster than the console on its own:
 
 - **Internet Archive has slowed your connection down.** After a lot of downloading in one day, Internet Archive limits a household's speed, and that limit covers your computer and your console alike. Downloads often start fast and then drop off. It usually lifts by the next day.
 - **That game's server is slow.** Each game lives on one of Internet Archive's servers, and some are much slower than others on a given day. Neither your computer nor your console can do anything about it.
 - **Your console was already doing well.** The console tops out around 10 MB/s through the helper. If it was already getting 6-7 MB/s on its own, there's less room to gain.
 - **Your computer's connection.** A computer on weak Wi-Fi may not get much more than the console does on its cable.
+- **The console is on Wi-Fi.** The game still goes from your computer to the console over your home network, and the console's Wi-Fi is slow at that: one console on a Wi-Fi adapter got 0.5-1.7 MB/s from the helper (December 2026), while the computer had the whole game at full speed. A network cable, or a powerline adapter, fixes it. The helper's menu showing a fast download while the Queue shows a slow one is the sign.
 
 A good check: download the same game in your computer's web browser. If that's slow too, it's Internet Archive or your internet, not the helper. The helper's menu shows the speed it's getting, and the Queue shows the console's, so you can see which side is slower.

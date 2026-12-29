@@ -2,7 +2,7 @@
 
 Omni360 works on its own, but if you have a computer on the same network, **Omni360 Helper** can often make Store downloads faster. The computer downloads from Internet Archive and hands the game straight to the console over your network, while the console still checks, installs and manages everything. It works for disc games, Arcade games, DLC and title updates.
 
-The console tops out around 10 MB/s through the helper, against usually 2-7 MB/s on its own. How much it helps depends on your internet and on Internet Archive that day: see [Download speed](download-speed.md) for why it's faster and why sometimes it isn't.
+The console tops out around 10 MB/s through the helper on a network cable, against usually 2-7 MB/s on its own. On Wi-Fi, the console's link to your computer is usually the slow part: one console on a Wi-Fi adapter got 0.5-1.7 MB/s from the helper (December 2026), while the computer had the game at full speed. A cable, or a powerline adapter, makes the most difference. How much it helps depends on your internet and on Internet Archive that day: see [Download speed](download-speed.md) for why it's faster and why sometimes it isn't.
 
 ## Setting it up
 
