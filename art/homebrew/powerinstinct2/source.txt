@@ -1,0 +1,4 @@
+LaunchBox Games Database, Power Instinct 2 (Arcade), a background, also used for the cover:
+box: https://images.launchbox-app.com/7de6355e-974b-49df-87f3-8a726b2cd90b.jpg
+wallpaper: https://images.launchbox-app.com/7de6355e-974b-49df-87f3-8a726b2cd90b.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

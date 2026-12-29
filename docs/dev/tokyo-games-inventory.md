@@ -72,6 +72,26 @@ the maker's yes). Doom 64, Wave Race 64 and Wind Waker's repos are empty.
   that updates itself from update.json, so homebrew, not a port: the
   Homebrew page only, with its maker's yes.
 
+## Batch 5 (2026-12-29)
+
+The user agreed that a maker's YouTube video, Game Jolt page or Facebook post
+counts as their page too. Each YouTube channel was checked with YouTube's
+oEmbed (the channel is the credited maker's), and Game Jolt's API names
+Louisfe14 as Slendytubbies 360's developer. The Facebook group post needs a
+sign-in, so it's as Tokyo credits it.
+
+- **listed_ports**: Power Instinct 2 (channel "Arlen Rodrigues", Tokyo's
+  NELRA PORTS / Nelra Rodrigues), Pokémon Type: Wild, Hollow Knight,
+  SuperTuxKart, Doom 64 and Counter-Strike 1.6 (both keep their empty repos
+  for the finder; the page shown is the video), Slither.io (MathuwsGamerMW),
+  Slendytubbies (Game Jolt), Run and Gun (Facebook).
+- Pokémon Type: Wild and Run and Gun have no LaunchBox art: their tiles show
+  the name.
+
+That leaves Parasite Eve HD, Fallout, Super Mario 64 Split Screen, Street
+Chaves, Stardew Valley, Cube Master and Gunzle with no page of their maker's
+found, and Sonic.exe and Subway Surfers with no credits.
+
 ## Batch 4 (2026-12-29)
 
 Tokyo's sitemap had no new ports since the survey (its 21 new posts that

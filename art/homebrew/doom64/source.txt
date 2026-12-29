@@ -1,0 +1,4 @@
+LaunchBox Games Database, DOOM 64 (Nintendo 64):
+box: https://images.launchbox-app.com/b22e019d-d0c6-4ef4-8375-fbd91f052fea.jpg
+wallpaper: https://images.launchbox-app.com/2636c60b-09c4-43c9-9aae-48193aad9fb8.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

@@ -1,0 +1,4 @@
+LaunchBox Games Database, Slendytubbies (Windows):
+box: https://images.launchbox-app.com/00bb84d5-8b94-44dd-b2ed-e264c80fe128.jpg
+wallpaper: https://images.launchbox-app.com/94c733a9-858a-40de-9c65-273c1949d149.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

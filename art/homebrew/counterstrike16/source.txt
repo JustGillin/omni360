@@ -1,0 +1,4 @@
+LaunchBox Games Database, Counter-Strike (Xbox):
+box: https://images.launchbox-app.com/b9c9d8d6-82fe-4ed4-9c03-bf4ace97413b.jpg
+wallpaper: https://images.launchbox-app.com/d551539f-84d3-4ceb-be94-3f453ec60f58.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

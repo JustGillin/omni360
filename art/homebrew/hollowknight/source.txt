@@ -1,0 +1,4 @@
+LaunchBox Games Database, Hollow Knight (Windows box, Switch background):
+box: https://images.launchbox-app.com/a3c8f8f4-4147-4f84-a5af-620557c1ea98.jpg
+wallpaper: https://images.launchbox-app.com/9cdc5ddd-9849-4353-8834-e0c4253179bf.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

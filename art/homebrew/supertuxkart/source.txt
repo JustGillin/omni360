@@ -1,0 +1,4 @@
+LaunchBox Games Database, SuperTuxKart (Windows):
+box: https://images.launchbox-app.com/d02da53a-42ac-4c22-baca-031518280fdf.jpg
+wallpaper: https://images.launchbox-app.com/1b57a82d-f05c-4415-8668-5965016cc8a6.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

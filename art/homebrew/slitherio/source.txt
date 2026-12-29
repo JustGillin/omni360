@@ -1,0 +1,4 @@
+LaunchBox Games Database, Slither.io (Web Browser box, Android background):
+box: https://images.launchbox-app.com/d1593c40-bab1-4e24-940d-634f9070f75d.jpg
+wallpaper: https://images.launchbox-app.com/d21087e4-879c-47af-8ebe-5c0228b5577a.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

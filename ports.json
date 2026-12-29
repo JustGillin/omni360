@@ -771,6 +771,71 @@
       "folder": "Majoras Mask 2Ship",
       "description": "A second Majora's Mask for the Xbox 360, built on 2 Ship 2 Harkinian 5.0.1 and the same console work as its Ocarina of Time. Plays from your own ROM.",
       "page": "https://github.com/Matherzinho/Zelda-Majoras-Mask-HD---Xbox-360"
+    },
+    {
+      "name": "Power Instinct 2",
+      "author": "NELRA PORTS",
+      "folder": "Power Instinct 2",
+      "description": "Power Instinct 2, Atlus's arcade fighter, ported to the Xbox 360. Its maker shows it on YouTube.",
+      "page": "https://www.youtube.com/watch?v=6W0dV2G6MyM"
+    },
+    {
+      "name": "Pokémon Type: Wild",
+      "author": "Kaio Tomaz",
+      "folder": "Pokemon Type Wild",
+      "description": "Pokémon Type: Wild, Pokésho's fan-made Pokémon fighting game, ported to the Xbox 360. A beta. Its maker shows it on YouTube.",
+      "page": "https://www.youtube.com/watch?v=dmwGSEhOrUw"
+    },
+    {
+      "name": "Hollow Knight",
+      "author": "FaireGodis",
+      "folder": "Hollow Knight",
+      "description": "Hollow Knight, Team Cherry's underground adventure, ported to the Xbox 360. Its maker shows it on YouTube.",
+      "page": "https://www.youtube.com/watch?v=oQMWv1oRe0I"
+    },
+    {
+      "name": "SuperTuxKart",
+      "author": "Savepoint-Studios",
+      "folder": "SuperTuxKart",
+      "description": "SuperTuxKart, the free kart racer, ported to the Xbox 360 as SuperTuxKart 360. An alpha. Its maker shows it on YouTube.",
+      "page": "https://www.youtube.com/watch?v=bfvrOuny-eA"
+    },
+    {
+      "name": "Doom 64",
+      "author": "Matherzinho",
+      "repo": "Matherzinho/Doom-64---Xbox-360-Port",
+      "folder": "Doom 64",
+      "description": "Doom 64, the Nintendo 64 Doom, as a native Xbox 360 port. Its maker shows it on YouTube; its GitHub page has nothing in it yet.",
+      "page": "https://www.youtube.com/watch?v=PhdLyhoFXLY"
+    },
+    {
+      "name": "Counter-Strike 1.6",
+      "author": "DevIshimura",
+      "repo": "DevIshimura/CS-1.6-XBOX-360-",
+      "folder": "Counter-Strike 1.6",
+      "description": "Counter-Strike 1.6 as a native Xbox 360 port, with online play. Its maker showed it in a YouTube live stream; its GitHub page has nothing in it yet.",
+      "page": "https://www.youtube.com/live/LQcALiqSAm0"
+    },
+    {
+      "name": "Slither.io",
+      "author": "MW",
+      "folder": "Slither.io",
+      "description": "Slither.io, the snake game, on the Xbox 360. A prototype. Its maker shows it on YouTube.",
+      "page": "https://www.youtube.com/watch?v=x9QOPBMxpdQ"
+    },
+    {
+      "name": "Slendytubbies",
+      "author": "Louisfe14",
+      "folder": "Slendytubbies",
+      "description": "Slendytubbies, the fan-made horror game, ported to the Xbox 360. An alpha. Its maker posts it on Game Jolt.",
+      "page": "https://gamejolt.com/games/Sl1Xbox360/1075260"
+    },
+    {
+      "name": "Run and Gun",
+      "author": "Victor GalMa",
+      "folder": "Run and Gun",
+      "description": "Run and Gun, Konami's arcade basketball game, ported to the Xbox 360. Its maker posts it in a Facebook group.",
+      "page": "https://www.facebook.com/groups/1589358214942538/posts/2284111922133827/"
     }
   ]
 }
