@@ -20,7 +20,7 @@ a link to its maker's page.
 
 ## In the Store
 
-34 ports. **Store → Ports**, then **Install**.
+36 ports. **Store → Ports**, then **Install**.
 
 | Port | Made by | Its game |
 |---|---|---|
@@ -40,6 +40,7 @@ a link to its maker's page.
 | [Hexen II](https://archive.org/details/hexen2-xbox360) | 18woldemar | Comes with its game's files |
 | [Killer Instinct](https://github.com/Matherzinho/Killer-Box-360) | Matherzinho | Brings Killer Instinct and Killer Instinct 2 (arcade) from Internet Archive |
 | [Mombo Quest (demo)](https://github.com/gitubkkaa-lab/Super-Mombo-Quest-360) | gitubkkaa-lab | Comes with its game's files |
+| [OpenWheels (Happy Wheels)](https://github.com/radmanplays/OpenWheels) | radmanplays | Comes with its game's files |
 | [Red Ball](https://github.com/gitubkkaa-lab/RedBall360DefinitiveEdition) | gitubkkaa-lab | Comes with its game's files |
 | [Resident Evil 4](https://github.com/dougieprishpreed/leon360) | dougieprishpreed | Brings Resident Evil 4 (USA) (Disc 1) from Internet Archive |
 | [Ridge Racer Collection](https://github.com/wanszai/Ridge-Racer-Collection) | wanszai | Brings Ridge Racer, Ridge Racer 2 and Rave Racer (arcade, World) from Internet Archive |
@@ -55,13 +56,14 @@ a link to its maker's page.
 | [Tomb Raider](https://archive.org/details/tomb-raider-openlara-xbox360) | 18woldemar | Comes with its game's files |
 | [Virtua Fighter](https://github.com/wanszai/Virtua-Fighter---Xbox360) | wanszai | Brings Virtua Fighter (arcade) from Internet Archive |
 | [Virtua Racing](https://github.com/wanszai/Virtua-Racing---Xbox360) | wanszai | Brings Virtua Racing (arcade) from Internet Archive |
+| [WiiDash 360 (Geometry Dash)](https://github.com/friendly-neighbor-92/wiidash360) | friendly-neighbor-92 | Comes with its game's files |
 | [Zelda: Majora's Mask](https://github.com/wasdconnor/MajorasMask360) | wasdconnor | Brings Majora's Mask (USA) from Internet Archive |
 | [Zelda: Ocarina of Time](https://github.com/becaring/3Shipsty) | becaring | Brings Ocarina of Time (USA) (Rev 2) from Internet Archive |
 | [Zelda: Twilight Princess](https://github.com/xenosworks/dusklight-xenon) | xenosworks | Brings Twilight Princess (USA) from Internet Archive |
 
 ## Made on a PC
 
-38 ports, marked **PC REQUIRED** in the Store. For some, **Install** brings the console's part first, and you add the files from your own copy.
+41 ports, marked **PC REQUIRED** in the Store. For some, **Install** brings the console's part first, and you add the files from your own copy.
 
 | Port | Made by | In the Store |
 |---|---|---|
@@ -88,8 +90,10 @@ a link to its maker's page.
 | [Hexen](https://github.com/owl8319-source/hexen360) | owl8319-source | Install, then add your files |
 | [Ibara](https://github.com/PaulAtreides67/ibara360) | PaulAtreides67 | Install, then add your files |
 | [New Super Mario Bros. Wii](https://github.com/Matherzinho/NSMBW---Xbox-360-Port) | Matherzinho | Install, then add your files |
+| [OpenArena (ioQuake360)](https://github.com/Mayo1970/ioQuake360) | Mayo1970 | Install, then add your files |
 | [Paprium (XbPaprium)](https://github.com/wanszai/XbPaprium-Releases) | wanszai | Made on your PC |
 | [Quake III Arena (ioQuake360)](https://github.com/Mayo1970/ioQuake360) | Mayo1970 | Install, then add your files |
+| [Quake III: Team Arena (ioQuake360)](https://github.com/Mayo1970/ioQuake360) | Mayo1970 | Install, then add your files |
 | [Re-Volt (RVGL)](https://github.com/BirdSentinel/rvgl-for-consoles) | BirdSentinel | Install, then add your files |
 | [S.T.A.L.K.E.R.: Shadow of Chernobyl](https://github.com/larn503/xray_x360) | larn503 | Install, then add your files |
 | [San Francisco Rush 2049](https://github.com/MDashK/Rush2049-Vita-X360) | MDashK | Install, then add your files |
@@ -100,6 +104,7 @@ a link to its maker's page.
 | [Sonic 3 A.I.R.](https://github.com/MDashK/sonic3air-xbox360) | MDashK | Install, then add your files |
 | [Sonic R](https://github.com/MDashK/sonic-r-xbox360) | MDashK | Install, then add your files |
 | [Strife](https://github.com/owl8319-source/strife360) | owl8319-source | Install, then add your files |
+| [Super Mario 64 HD](https://github.com/Anes223HD/Super-Mario-64-HD-Xbox360) | Anes223HD | Made on your PC |
 | [The Binding of Isaac: Rebirth](https://github.com/dougieprishpreed/isaac360) | dougieprishpreed | Made on your PC |
 | [Undertale (Butterscotch)](https://github.com/radmanplays/Butterscotch-360-xSDK) | radmanplays | Made on your PC |
 | [Witchaven](https://github.com/owl8319-source/witchaven360) | owl8319-source | Install, then add your files |

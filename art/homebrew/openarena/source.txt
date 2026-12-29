@@ -1,0 +1,4 @@
+LaunchBox Games Database, OpenArena (Windows):
+box: https://images.launchbox-app.com/d8f41aea-e638-4192-b8e3-06813dd2bc4c.jpg
+wallpaper: https://images.launchbox-app.com/6e140745-37d5-42e7-a965-67dd11aa1ab2.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

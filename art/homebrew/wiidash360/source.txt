@@ -1,0 +1,4 @@
+LaunchBox Games Database, Geometry Dash (Windows):
+box: https://images.launchbox-app.com/54230388-d3e1-441e-85a9-be14ad0848dd.jpg
+wallpaper: https://images.launchbox-app.com/80df7bf5-82fb-4227-991d-50fe7f8f6685.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

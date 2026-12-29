@@ -389,6 +389,35 @@
       "folder": "Hexen",
       "description": "Hexen: Beyond Heretic, and its Deathkings of the Dark Citadel add-on, ported to the Xbox 360 with the controller laid out for it. Needs your own hexen.wad (v1.1).",
       "pc_steps": "1. Find hexen.wad, version 1.1, in your own copy of Hexen: GOG's and Steam's have it. For Deathkings of the Dark Citadel, take hexdd.wad too.\n2. Copy them beside hexen.xex in the port's folder on the console."
+    },
+    {
+      "name": "Quake III: Team Arena (ioQuake360)",
+      "author": "Mayo1970",
+      "repo": "Mayo1970/ioQuake360",
+      "asset": "ioquake360_ta.xex",
+      "installs": true,
+      "folder": "Quake III Team Arena",
+      "description": "Quake III: Team Arena, the expansion's team modes and new weapons, on ioquake3 with Quake3e's Vulkan renderer: bots, LAN and internet play, dual-stick controls with rumble. Needs your own Quake III Arena and Team Arena paks. Set the console to 720p or 1080p: 1080i isn't supported.",
+      "pc_steps": "1. From your own Quake III Arena (GOG's or Steam's), take pak0.pk3 to pak8.pk3 from its baseq3 folder, and the Team Arena paks from its missionpack folder.\n2. Copy them into baseq3 and missionpack folders beside ioquake360_ta.xex in the port's folder on the console."
+    },
+    {
+      "name": "OpenArena (ioQuake360)",
+      "author": "Mayo1970",
+      "repo": "Mayo1970/ioQuake360",
+      "asset": "ioquake360_oa.xex",
+      "installs": true,
+      "folder": "OpenArena",
+      "description": "OpenArena, the free stand-alone game on the Quake III engine, on ioquake3 with Quake3e's Vulkan renderer: bots, LAN and internet play, dual-stick controls with rumble. Its game files are free from openarena.ws. Set the console to 720p or 1080p: 1080i isn't supported.",
+      "pc_steps": "1. On a PC, download OpenArena 0.8.8 (openarena-0.8.8.zip) from openarena.ws and unzip it.\n2. Copy its baseoa folder beside ioquake360_oa.xex in the port's folder on the console."
+    },
+    {
+      "name": "Super Mario 64 HD",
+      "author": "Anes223HD",
+      "repo": "Anes223HD/Super-Mario-64-HD-Xbox360",
+      "asset": "Sm64.Github.7z",
+      "folder": "Super Mario 64 HD",
+      "description": "Super Mario 64 on the Xbox 360 with the SM64 Reloaded HD textures in place of the originals, made on a PC by a patcher that loads them from a folder beside the game.",
+      "pc_steps": "1. On a PC with Python 3.8 or newer, run: pip install numpy pillow pycryptodome\n2. Download Sm64.Github.7z from the port's GitHub page and unpack it.\n3. In that folder, run: python make_sm64_hd.py. It downloads the SM64 Reloaded HD pack (about 210 MB) if it isn't there.\n4. Copy the game folder's sm64.xex and hdtex folder, side by side, to the console."
     }
   ],
   "listed_ports": [

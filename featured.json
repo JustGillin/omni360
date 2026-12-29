@@ -684,6 +684,25 @@
       "asset": "360rdle.xex",
       "folder": "360rdle",
       "description": "A Wordle clone for the Xbox 360, made with xsdk: guess the five-letter word in six tries."
+    },
+    {
+      "name": "OpenWheels (Happy Wheels)",
+      "author": "radmanplays",
+      "repo": "radmanplays/OpenWheels",
+      "asset": "Openwheels-Xbox360-Packaged.zip",
+      "unpack": "Openwheels-360",
+      "xex": "OpenWheelsXboxGame.xex",
+      "folder": "OpenWheels",
+      "description": "OpenWheels, officialmelon's C++ remake of the mobile Happy Wheels, on the Xbox 360: the campaign's levels and characters, and online levels from the browser game. It comes with the game's files. Some menus stutter as they load, and some online levels don't load."
+    },
+    {
+      "name": "WiiDash 360 (Geometry Dash)",
+      "author": "friendly-neighbor-92",
+      "repo": "friendly-neighbor-92/wiidash360",
+      "asset": "wiidash360.zip",
+      "xex": "wiidash360.xex",
+      "folder": "WiiDash 360",
+      "description": "WiiDash, a Geometry Dash remake for the Wii, carried over to the Xbox 360 by translating its code. It comes with its levels and pictures. Its maker calls it rough and untested, so expect problems."
     }
   ]
 }

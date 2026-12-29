@@ -53,6 +53,23 @@ demo, PC step), David2dev-svg/vsimpostor-x360 (a bare default.xex, no
 README), and Limp1707/Chess360 (homebrew, not a port: Homebrew page only with
 the maker's yes). Doom 64, Wave Race 64 and Wind Waker's repos are empty.
 
+## Added in batch 3 (2026-12-29)
+
+- **ports**: OpenWheels (Happy Wheels; radmanplays's Xbox 360 build of
+  officialmelon's remake, with the game's files), WiiDash 360 (Geometry Dash;
+  "slop port", its README says never built, but the release has a .xex).
+  Both installed on the console with b885. OpenWheels loses 57 files whose
+  names are over the drive's 42 characters (character and vehicle sprites):
+  not launched yet to see what that breaks.
+- **pc_ports that install**: Quake III: Team Arena and OpenArena
+  (ioQuake360's `_ta` and `_oa` builds). OpenArena's `baseoa` comes from
+  openarena.ws on a PC, as `game.take` can't fill a sub-folder.
+- **pc_ports made on a PC**: Super Mario 64 HD (Anes223HD's HD texture
+  patcher; its .7z carries the sm64.xex it patches).
+- Not added: Gold Clicker (pl5492802-tech/gold-click) is an original clicker
+  that updates itself from update.json, so homebrew, not a port: the
+  Homebrew page only, with its maker's yes.
+
 ## Found for batch 2 (as first surveyed)
 
 Finder verdicts from `tools/find_ports.py --repo` (with the rule fixes below).

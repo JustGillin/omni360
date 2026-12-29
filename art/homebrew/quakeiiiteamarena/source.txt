@@ -1,0 +1,4 @@
+LaunchBox Games Database, Quake III: Team Arena (Windows):
+box: https://images.launchbox-app.com/26802297-c822-407c-9018-4650048a56b9.jpg
+wallpaper: https://images.launchbox-app.com/accdb92c-38b9-4266-94f8-24f93cd0581e.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>
