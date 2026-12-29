@@ -29,6 +29,7 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+import store_lists  # featured.json and ports.json
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 FEATURED = os.path.join(ROOT, 'featured.json')
@@ -74,8 +75,7 @@ def matches(name, asset):
 
 def entries():
     """(repo, asset) for every entry the console asks GitHub about, once each."""
-    with open(FEATURED, encoding='utf-8') as f:
-        data = json.load(f)
+    data = store_lists.load()
     seen = []
     for key in ('homebrew', 'ports', 'pc_ports'):
         for p in data.get(key, []):

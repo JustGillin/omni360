@@ -143,7 +143,7 @@ Above those rows, **Featured** shows homebrew whose creators agreed to be in the
 
 **NO RELEASE.** Ports whose makers haven't posted a build yet are on the page too, with a grey **NO RELEASE** pill, so you know they exist. **A** says what the port is and where its maker posts it. When one gets a release, it gains **Install**. [Xbox 360 ports](ports.md) lists them all.
 
-The lists come from `featured.json`'s `ports`, `pc_ports` and `listed_ports`.
+The lists come from `featured.json`'s `ports` and `ports.json`'s `pc_ports` and `listed_ports`.
 
 **Homebrew covers.** A homebrew's tile uses Omni360's own art where there is some (the `art/homebrew` folder in this repository, which `tools/homebrew_art.py` makes from an app's icon or screenshots), and xboxunity.net's cover otherwise. Installed apps on the Apps, Homebrew, Emulators and Ports pages get the same covers. A cover, once downloaded, is kept, so art added later doesn't replace a cover a console already has.
 

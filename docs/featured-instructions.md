@@ -241,7 +241,7 @@ no **kind**, plus:
 
 ### PC ports
 
-`pc_ports` is ports made on a PC from the user's own copy of the game, by a
+`pc_ports`, in `ports.json` beside `featured.json`, is ports made on a PC from the user's own copy of the game, by a
 converter, an installer or a build its maker provides (God of War
 Collection, Isaac, GTA 2's converter). They're on the **Ports** page with a
 **PC REQUIRED** pill, and **A** shows their steps instead of **Install**.
@@ -277,9 +277,16 @@ The entries are the ports', with no **game**, **url** or **unpack**, plus:
 - Omni360 0.45.0 and older don't read `pc_ports`, and leave out anything past
   the first 64 homebrew and ports.
 
+**Why two files.** Omni360 0.45.0 and older fetch `featured.json` into 64 KB,
+and when it's any bigger they keep the copy they had: the Store stops
+changing on every console (it did for ten hours on 2026-12-29). So
+`pc_ports` and `listed_ports`, which those apps never read, are in
+`ports.json`, and `featured.json` stays under 60 KB, which
+`python tools/featured.py check` enforces.
+
 ### Ports with no release
 
-`listed_ports` is every other port: one whose maker hasn't posted a build
+`listed_ports`, also in `ports.json`, is every other port: one whose maker hasn't posted a build
 (only its source, or progress posts). They're on the **Ports** page with a
 grey **NO RELEASE** pill, so the Store lists every port there is, and **A**
 shows what it is and where to follow it.

@@ -61,6 +61,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import store_lists  # featured.json and ports.json
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FEATURED = os.path.join(ROOT, 'featured.json')
@@ -595,14 +596,12 @@ def sort_repo(meta):
 # ---- What's already known
 
 def known():
-    with open(FEATURED, encoding='utf-8') as f:
-        data = json.load(f)
-        ports = data.get('ports', []) + data.get('pc_ports', []) + data.get('listed_ports', [])
-        # Listed with no release yet: looked at again every run, and shown
-        # only once one has a release to install.
-        listed = {p['repo'].lower() for p in data.get('listed_ports', []) if p.get('repo')}
-    with open(FEATURED, encoding='utf-8') as f:
-        homebrew = json.load(f).get('homebrew', [])
+    data = store_lists.load()
+    ports = data.get('ports', []) + data.get('pc_ports', []) + data.get('listed_ports', [])
+    # Listed with no release yet: looked at again every run, and shown
+    # only once one has a release to install.
+    listed = {p['repo'].lower() for p in data.get('listed_ports', []) if p.get('repo')}
+    homebrew = data.get('homebrew', [])
     repos = {p['repo'].lower() for p in ports + homebrew if p.get('repo') and '://' not in p['repo']}
     global MAKERS
     MAKERS = {r.split('/')[0] for r in repos if '/' in r}

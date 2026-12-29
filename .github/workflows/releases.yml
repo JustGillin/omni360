@@ -20,6 +20,7 @@ on:
       - master
     paths:
       - featured.json
+      - ports.json
 
 permissions:
   contents: write

@@ -18,6 +18,7 @@ import re
 import sys
 import urllib.error
 import urllib.request
+import store_lists  # featured.json and ports.json
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 FEATURED = os.path.join(ROOT, 'featured.json')
@@ -28,6 +29,8 @@ PAGE_BYTES = 199      # FeaturedHomebrew::pc.page, less its terminator
 HOMEBREW_MAX_045 = 64 # what 0.45.0 and older read (and no pc_ports)
 PC_STEPS_BYTES = 999  # FeaturedHomebrew::pcSteps, less its terminator
 HOMEBREW_MAX_OLD = 24 # what apps before 0.42 read
+FEATURED_BYTES = 60 * 1024  # 0.45.0 and older fetch featured.json into 64 KB (Featured.cpp's FEATURED_MAX)
+PORTS_BYTES = 200 * 1024    # room to spare under the app's buffer for ports.json
 HOMEBREW_FIELDS = {'name': 63, 'author': 63, 'description': 599, 'repo': 95, 'asset': 47, 'folder': 41}
 HOMEBREW_KINDS = ('app', 'homebrew', 'emulator')
 PORT_FIELDS = {'unpack': 47, 'xex': 47, 'url': 255, 'version': 47, 'date': 11}
@@ -312,11 +315,31 @@ def check(art, releases=False):
     shown = by_id(load_games())
     errors, warnings, ids = [], [], set()
     try:
-        with open(FEATURED, encoding='utf-8') as f:
-            data = json.load(f)
+        data = store_lists.load()
+        with open(store_lists.FEATURED, encoding='utf-8') as f:
+            own = json.load(f)
+        with open(store_lists.PORTS, encoding='utf-8') as f:
+            ports_own = json.load(f)
     except (OSError, ValueError) as e:
-        print('ERROR: featured.json won\'t load: %s' % e)
+        print('ERROR: featured.json or ports.json won\'t load: %s' % e)
         return 1
+
+    # featured.json as GitHub serves it (LF endings): 0.45.0 and older keep
+    # their last copy when it's over 64 KB, and the Store stops changing.
+    for path, limit in ((store_lists.FEATURED, FEATURED_BYTES), (store_lists.PORTS, PORTS_BYTES)):
+        with open(path, 'rb') as f:
+            size = len(f.read().replace(b'\r\n', b'\n'))
+        name = os.path.basename(path)
+        if size > limit:
+            errors.append('%s is %d bytes, over the %d it must stay under' % (name, size, limit))
+        elif size > limit * 0.9:
+            warnings.append('%s is %d bytes, near its limit of %d' % (name, size, limit))
+    for key in store_lists.PORTS_KEYS:
+        if key in own:
+            errors.append('featured.json has "%s": it belongs in ports.json, which 0.45.0 and older never read' % key)
+    for key in ports_own:
+        if key not in store_lists.PORTS_KEYS:
+            errors.append('ports.json has "%s": only %s go there' % (key, ' and '.join(store_lists.PORTS_KEYS)))
 
     events = data.get('events', [])
     spans = []
@@ -380,8 +403,7 @@ def show(day_text):
     """What Featured.cpp picks for a day: an event running then, else the week's rotation set."""
     shown = by_id(load_games())
     day = datetime.date.fromisoformat(day_text)
-    with open(FEATURED, encoding='utf-8') as f:
-        data = json.load(f)
+    data = store_lists.load()
     for event in data.get('events', []):
         if datetime.date.fromisoformat(event['from']) <= day <= datetime.date.fromisoformat(event['to']):
             print('Event: %s' % event.get('label', 'Featured'))

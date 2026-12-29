@@ -3,8 +3,8 @@
 Every port of a game to the Xbox 360 that Omni360 knows of: games rebuilt to
 run on the console itself, not emulated. They all need a console that runs
 homebrew (RGH, JTAG or a softmod such as ABadAvatar). The list is made from
-[`featured.json`](../featured.json), the same file the Store's **Ports** page
-reads, by `tools/make_ports_page.py`.
+[`featured.json`](../featured.json) and [`ports.json`](../ports.json), the
+files the Store's **Ports** page reads, by `tools/make_ports_page.py`.
 
 Each port is its maker's work, and links to its maker's own page. Omni360
 never hosts a port or a game. Know of one that's missing? Open an issue with

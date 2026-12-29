@@ -1,11 +1,11 @@
-"""Writes docs/ports.md, every Xbox 360 port Omni360 knows of, from featured.json.
+"""Writes docs/ports.md, every Xbox 360 port Omni360 knows of, from featured.json and ports.json.
 
     python tools/make_ports_page.py           write docs/ports.md
-    python tools/make_ports_page.py --check   fail if docs/ports.md isn't what featured.json makes
+    python tools/make_ports_page.py --check   fail if docs/ports.md isn't what the lists make
 
-The page is three tables, one for each of featured.json's port lists: ports the
+The page is three tables, one for each port list: featured.json's ports the
 Store installs with their game (`ports`), ports made on a PC from your own copy
-(`pc_ports`), and ports with no release to install yet (`listed_ports`). Each
+(ports.json's `pc_ports`), and ports with no release to install yet (`listed_ports`). Each
 links its maker's own page only - their GitHub repo, Internet Archive item, itch.io page or post -
 never a repost. Run it after changing any of those lists; the Docs workflow
 checks the page matches.
@@ -14,6 +14,7 @@ import json
 import os
 import re
 import sys
+import store_lists  # featured.json and ports.json
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 FEATURED = os.path.join(ROOT, 'featured.json')
@@ -24,8 +25,8 @@ INTRO = """# Xbox 360 ports
 Every port of a game to the Xbox 360 that Omni360 knows of: games rebuilt to
 run on the console itself, not emulated. They all need a console that runs
 homebrew (RGH, JTAG or a softmod such as ABadAvatar). The list is made from
-[`featured.json`](../featured.json), the same file the Store's **Ports** page
-reads, by `tools/make_ports_page.py`.
+[`featured.json`](../featured.json) and [`ports.json`](../ports.json), the
+files the Store's **Ports** page reads, by `tools/make_ports_page.py`.
 
 Each port is its maker's work, and links to its maker's own page. Omni360
 never hosts a port or a game. Know of one that's missing? Open an issue with
@@ -71,8 +72,7 @@ def table(rows, columns):
 
 
 def make():
-    with open(FEATURED, encoding='utf-8') as f:
-        data = json.load(f)
+    data = store_lists.load()
     by_name = lambda p: p.get('name', '').lower()
     lines = [INTRO]
 
@@ -109,7 +109,7 @@ def main():
         if current.replace('\r\n', '\n') != text:  # a Windows checkout's line endings aside
             print('docs/ports.md is out of date: run python tools/make_ports_page.py')
             return 1
-        print('docs/ports.md matches featured.json.')
+        print('docs/ports.md matches featured.json and ports.json.')
         return 0
     with open(PAGE, 'w', encoding='utf-8', newline='\n') as f:
         f.write(text)

@@ -38,6 +38,7 @@ import re
 import sys
 
 from PIL import Image, ImageFilter, ImageEnhance
+import store_lists  # featured.json and ports.json
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 ART = os.path.join(ROOT, 'art', 'homebrew')
@@ -65,13 +66,11 @@ def store_homebrew():
     with open(CATALOG, encoding='utf-8') as f:
         for title, folder, kind in ITEM.findall(f.read()):
             items.append((title, folder.replace('\\\\', '\\'), kind.lower()))
-    with open(FEATURED, encoding='utf-8') as f:
-        for hb in json.load(f).get('homebrew', []):
-            items.append((hb.get('name', ''), hb.get('folder', ''), 'featured'))
-    with open(FEATURED, encoding='utf-8') as f:
-        data = json.load(f)
-        for port in data.get('ports', []) + data.get('pc_ports', []) + data.get('listed_ports', []):
-            items.append((port.get('name', ''), port.get('folder', ''), 'port'))
+    data = store_lists.load()
+    for hb in data.get('homebrew', []):
+        items.append((hb.get('name', ''), hb.get('folder', ''), 'featured'))
+    for port in data.get('ports', []) + data.get('pc_ports', []) + data.get('listed_ports', []):
+        items.append((port.get('name', ''), port.get('folder', ''), 'port'))
     return items
 
 
