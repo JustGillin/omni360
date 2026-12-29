@@ -7591,7 +7591,19 @@ static void ReadLibrary(Library &lib, const LibraryFolders &folders)
         if (game.otherDiscCount > 0)
             DropDiscFromName(game.displayName);
         if (!game.folder)
+        {
+            // An Arcade game the Store has from an item of its own - one
+            // that never came out - can carry its working title inside its
+            // package: GoldenEye 007's says only "Bean". The Store's name,
+            // which is what was installed.
+            const XblaGame *arcade = XblaGameByTitleId(game.titleId);
+            if (arcade != NULL && arcade->item > 0 && game.contentType == arcade->contentType)
+            {
+                _snprintf(game.displayName, sizeof(game.displayName), "%s", arcade->name);
+                game.displayName[sizeof(game.displayName) - 1] = '\0';
+            }
             continue;
+        }
         bool shared = false;
         for (int j = 0; j < lib.count && !shared; ++j)
             shared = j != i && lib.games[j].titleId == game.titleId;
