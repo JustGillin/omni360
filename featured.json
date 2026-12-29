@@ -99,7 +99,7 @@
       "name": "Blue360",
       "author": "sebastian09781",
       "repo": "sebastian09781/Blue360",
-      "asset": "-omni360.zip",
+      "asset": ".zip",
       "folder": "Blue360",
       "kind": "app",
       "description": "Bluetooth controllers, A2DP wireless audio, and background MP3 playback for RGH, JTAG, and ABadAvatar Xbox 360 consoles. Pair up to 4 modern controllers (Xbox One/Series BLE, DualShock 3/4, DualSense, Switch Pro) and wireless headphones controlled right from the Xbox Guide.\n\nRequires DashLaunch and a USB Bluetooth dongle (CSR8510 A10 recommended). Installs its DashLaunch plugin from the app.\n\nIn beta: it can freeze the console, so turn controllers off before unplugging the dongle."
