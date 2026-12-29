@@ -1,0 +1,4 @@
+LaunchBox Games Database, Sega Rally Championship (Windows):
+box: https://images.launchbox-app.com/r2_8e4a5fcb-c336-4b97-ac4d-0a8084ad11ed.png
+wallpaper: https://images.launchbox-app.com/fd23ab2b-10e4-4e4e-bd02-136d4826bf90.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

@@ -1,0 +1,4 @@
+LaunchBox Games Database, 3D Pinball for Windows: Space Cadet (Windows):
+box: https://images.launchbox-app.com/a39a82e4-5c76-4daa-b9d1-0a70bb917883.jpg
+wallpaper: https://images.launchbox-app.com/6cb457a6-67d0-4b67-8470-b07ae5fa953d.png
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

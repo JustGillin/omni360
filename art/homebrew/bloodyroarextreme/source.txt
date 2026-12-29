@@ -1,0 +1,4 @@
+LaunchBox Games Database, Bloody Roar Extreme (Microsoft Xbox):
+box: https://images.launchbox-app.com/a844ce9c-87be-4c93-8e80-b3e667113eee.jpg
+wallpaper: https://images.launchbox-app.com/r2_690644cb-7dc7-41d5-940e-5f156f58bfab.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

@@ -1,0 +1,4 @@
+LaunchBox Games Database, Grand Theft Auto (Windows):
+box: https://images.launchbox-app.com/cc1afbef-edff-4562-a6fe-3b0f80d1da31.png
+wallpaper: https://images.launchbox-app.com/0968387a-d898-47b2-afe5-2ec716496055.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

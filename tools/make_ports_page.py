@@ -6,7 +6,7 @@
 The page is three tables, one for each of featured.json's port lists: ports the
 Store installs with their game (`ports`), ports made on a PC from your own copy
 (`pc_ports`), and ports with no release to install yet (`listed_ports`). Each
-links its maker's own page only - their GitHub repo or Internet Archive item -
+links its maker's own page only - their GitHub repo, Internet Archive item, itch.io page or post -
 never a repost. Run it after changing any of those lists; the Docs workflow
 checks the page matches.
 """

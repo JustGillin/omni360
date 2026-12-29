@@ -1,0 +1,4 @@
+LaunchBox Games Database, Sonic Robo Blast 2 (Windows):
+box: https://images.launchbox-app.com/5474b8a6-67c6-4b82-83ec-613a68751e47.png
+wallpaper: https://images.launchbox-app.com/48a50e5f-13a1-4197-b571-2df710ca0b06.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

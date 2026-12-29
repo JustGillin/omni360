@@ -1,0 +1,4 @@
+LaunchBox Games Database, Hotline Miami (Windows):
+box: https://images.launchbox-app.com/e5896ad4-7b36-43d1-861f-b68d437fbff7.jpg
+wallpaper: https://images.launchbox-app.com/bc89b407-fd6e-4ccb-ae24-d1846ab773cb.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

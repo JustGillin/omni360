@@ -1,0 +1,4 @@
+LaunchBox Games Database, Doki Doki Literature Club (Windows):
+box: https://images.launchbox-app.com/b4e9a9b4-3e1e-4917-97ea-a9597058a5bb.jpg
+wallpaper: https://images.launchbox-app.com/84103888-7078-48be-8931-b8f9216a036f.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

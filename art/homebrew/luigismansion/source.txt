@@ -1,0 +1,4 @@
+LaunchBox Games Database, Luigi's Mansion (Nintendo GameCube):
+box: https://images.launchbox-app.com/06fbb90c-cb64-4d1f-8c48-c5e117c7fe67.jpg
+wallpaper: https://images.launchbox-app.com/0c63f968-d543-4da7-8865-f91ed872219b.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

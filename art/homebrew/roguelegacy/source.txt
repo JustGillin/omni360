@@ -1,0 +1,4 @@
+LaunchBox Games Database, Rogue Legacy (Windows):
+box: https://images.launchbox-app.com/e86a1956-0708-4da8-b215-de404d067192.png
+wallpaper: https://images.launchbox-app.com/7e0a45ee-06c5-49f5-bd1a-c177b9d4c751.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

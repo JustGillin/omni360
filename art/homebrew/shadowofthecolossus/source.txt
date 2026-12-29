@@ -1,0 +1,4 @@
+LaunchBox Games Database, Shadow of the Colossus (PlayStation 2):
+box: https://images.launchbox-app.com/5cc09022-addf-4e85-8233-007ea1b29b1d.jpg
+wallpaper: https://images.launchbox-app.com/b3bceb34-90fb-423e-afca-b7be569f70d2.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

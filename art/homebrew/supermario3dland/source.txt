@@ -1,0 +1,4 @@
+LaunchBox Games Database, Super Mario 3D Land (Nintendo 3DS):
+box: https://images.launchbox-app.com/6f3a405b-4256-4d0c-9257-703ed1b94952.jpg
+wallpaper: https://images.launchbox-app.com/b94cb014-0704-4b23-9ae0-3c33239cef2c.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

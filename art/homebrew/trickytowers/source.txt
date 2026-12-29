@@ -1,0 +1,4 @@
+LaunchBox Games Database, Tricky Towers (Windows):
+box: https://images.launchbox-app.com/ecbd715d-e712-41a4-994d-4168d38253ad.jpg
+wallpaper: https://images.launchbox-app.com/3f2f3390-6890-4b19-8e02-09be54ac491d.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

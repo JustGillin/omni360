@@ -1,0 +1,4 @@
+LaunchBox Games Database, Celeste (Windows):
+box: https://images.launchbox-app.com/r2_f33e35c4-125e-4d7e-91cb-786c8ffab02b.png
+wallpaper: https://images.launchbox-app.com/r2_9d63fef3-ae6d-4c6c-8da7-c78f3ee00009.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

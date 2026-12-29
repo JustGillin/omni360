@@ -20,10 +20,11 @@ a link to its maker's page.
 
 ## In the Store
 
-32 ports. **Store → Ports**, then **Install**.
+34 ports. **Store → Ports**, then **Install**.
 
 | Port | Made by | Its game |
 |---|---|---|
+| [360rdle](https://github.com/radmanplays/360rdle) | radmanplays | Comes with its game's files |
 | [360Sweeper](https://github.com/XenonWojtan/360sweeper) | XenonWojtan | Comes with its game's files |
 | [Among Us](https://github.com/DaveRB96/AmongUs360) | DaveRB96 | Comes with its game's files |
 | [Crash Team Racing](https://github.com/dougieprishpreed/ctr360) | dougieprishpreed | Brings CTR - Crash Team Racing (USA) from Internet Archive |
@@ -44,6 +45,7 @@ a link to its maker's page.
 | [Ridge Racer Collection](https://github.com/wanszai/Ridge-Racer-Collection) | wanszai | Brings Ridge Racer, Ridge Racer 2 and Rave Racer (arcade, World) from Internet Archive |
 | [Scud Race](https://github.com/wanszai/Scud-Race) | wanszai | Brings Scud Race (arcade) from Internet Archive |
 | [Sega Rally Championship](https://github.com/wanszai/Sega-Rally-Championship-1995) | wanszai | Brings Sega Rally Championship (Revision C) from Internet Archive |
+| [Sonic Robo Blast 2](https://github.com/friendly-neighbor-92/SRB2-Xbox360) | friendly-neighbor-92 | Comes with its game's files |
 | [Star Fox 64](https://github.com/xenosworks/starship-xenon) | xenosworks | Brings Star Fox 64 (USA) (Rev 1) from Internet Archive |
 | [Super Mario All-Stars](https://github.com/oktanon/SMAS-Xbox-360) | oktanon | Brings Super Mario All-Stars (USA) from Internet Archive |
 | [Super Mario Sunshine](https://archive.org/details/super-mario-sunshine-xbox360) | 18woldemar | Brings Super Mario Sunshine (USA) from Internet Archive |
@@ -59,10 +61,11 @@ a link to its maker's page.
 
 ## Made on a PC
 
-33 ports, marked **PC REQUIRED** in the Store. For some, **Install** brings the console's part first, and you add the files from your own copy.
+37 ports, marked **PC REQUIRED** in the Store. For some, **Install** brings the console's part first, and you add the files from your own copy.
 
 | Port | Made by | In the Store |
 |---|---|---|
+| [3D Pinball Space Cadet](https://github.com/glasscleaner0/Pinball-Port-Creator) | glasscleaner0 | Made on your PC |
 | [Ace Driver Collection](https://github.com/wanszai/Ace-Driver-Collection-X360-Releases) | wanszai | Install, then add your files |
 | [Alien Trilogy](https://github.com/Matherzinho/Alien-Trilogi-HD---Xbox-360-Port) | Matherzinho | Install, then add your files |
 | [Armed Police Batrider](https://github.com/PaulAtreides67/batrider360) | PaulAtreides67 | Install, then add your files |
@@ -81,12 +84,15 @@ a link to its maker's page.
 | [God of War Collection](https://github.com/rogerzinho9/gow-collection-x360) | rogerzinho9 | Made on your PC |
 | [Grand Theft Auto 2](https://github.com/MDashK/Grand-Theft-Auto-2-Recompiled) | MDashK | Install, then add your files |
 | [Heretic](https://github.com/owl8319-source/heretic360) | owl8319-source | Install, then add your files |
+| [Hexen](https://github.com/owl8319-source/hexen360) | owl8319-source | Install, then add your files |
 | [Ibara](https://github.com/PaulAtreides67/ibara360) | PaulAtreides67 | Install, then add your files |
 | [New Super Mario Bros. Wii](https://github.com/Matherzinho/NSMBW---Xbox-360-Port) | Matherzinho | Install, then add your files |
 | [Paprium (XbPaprium)](https://github.com/wanszai/XbPaprium-Releases) | wanszai | Made on your PC |
+| [Quake III Arena (ioQuake360)](https://github.com/Mayo1970/ioQuake360) | Mayo1970 | Install, then add your files |
 | [Re-Volt (RVGL)](https://github.com/BirdSentinel/rvgl-for-consoles) | BirdSentinel | Install, then add your files |
 | [S.T.A.L.K.E.R.: Shadow of Chernobyl](https://github.com/larn503/xray_x360) | larn503 | Install, then add your files |
 | [San Francisco Rush 2049](https://github.com/MDashK/Rush2049-Vita-X360) | MDashK | Install, then add your files |
+| [Sega Rally Championship (PC)](https://github.com/MDashK/SegaRallyChampionshipPC) | MDashK | Install, then add your files |
 | [Slay the Spire 2](https://github.com/dougieprishpreed/spire360) | dougieprishpreed | Made on your PC |
 | [Sonic 1 Forever](https://github.com/MDashK/TeamForever-v4-1.3) | MDashK | Install, then add your files |
 | [Sonic 2 Absolute](https://github.com/MDashK/TeamForever-v4-1.3) | MDashK | Made on your PC |
@@ -99,26 +105,50 @@ a link to its maker's page.
 
 ## No release yet
 
-19 ports, marked **NO RELEASE** in the Store. Follow them on their makers' pages.
+43 ports, marked **NO RELEASE** in the Store. Follow them on their makers' pages.
 
 | Port | Made by | What it is |
 |---|---|---|
 | [Aliens versus Predator 1 & 2](https://github.com/Matherzinho/Alien-VS-Predator-1-and-2-port-for-Xbox-360) | Matherzinho | Aliens versus Predator (1999, Gold Edition) and Aliens versus Predator 2 (2001) on the Xbox 360, each on its own .xex behind a Double Feature menu. Built from your own PC copies. |
+| [Baldi's Basics Classic Remastered](https://gold-monkey-productions.itch.io/baldis-basics-remastered-360) | Golden Monkey Productions | Baldi's Basics Classic Remastered on the Xbox 360: find the seven notebooks in Baldi's schoolhouse. A beta, with missing features. Download it from its maker's itch.io page. |
+| [Bendy and the Ink Machine](https://gold-monkey-productions.itch.io/bendy-and-the-ink-machine-xbox-360) | Golden Monkey Productions | Bendy and the Ink Machine (v1.3.1.3) ported to the Xbox 360, chapters 1 to 3. Download it from its maker's itch.io page. |
+| [Bloody Roar Extreme](https://github.com/EduDicaseGameplay/BloodyRoarExtreme-X360) | EduDicaseGameplay | Bloody Roar Extreme, the original Xbox fighter, its code recompiled to run natively on the Xbox 360, with a movie player of its own. Built from your own copy. |
+| [Bounce Tales HD](https://devpolarex.itch.io/bounce-tales-hd-xbox360) | DevPolarex | Bounce Tales HD, the Nokia phone game, ported natively to the Xbox 360: textures, text and the original level progression are in. Version 0.4. Download it from its maker's itch.io page. |
+| [Carmageddon](https://www.reddit.com/r/x360ports/comments/1yrfe9j/carmageddon_xbox_360_port_update/) | BOXXY | Carmageddon, Stainless Games' 1997 car-combat racer, built for the Xbox 360 with xsdk, with the controller mapped and the menus adapted. Its maker posts it on Reddit. |
+| [Celeste](https://www.reddit.com/r/360hacks/comments/1y82fkc/celeste360/) | bromurokkk | Celeste, the mountain-climbing platformer, ported to the Xbox 360 as Celeste360. An early build. Its maker posts it on Reddit. |
+| [Desert, Jungle and Urban Strike](https://github.com/EduDicaseGameplay/StrikeTrilogy-X360) | EduDicaseGameplay | Desert Strike, Jungle Strike and Urban Strike from the Mega Drive, running natively on the Xbox 360: one .xex a game, 60 fps, 720p with a wider 16:9 view, a live minimap and save states. Built from your own ROMs. |
 | [Diddy Kong Racing](https://github.com/Matherzinho/Diddy-Kong-Racing-Xbox-360) | Matherzinho | Diddy Kong Racing on its decompilation, built for the Xbox 360 with xsdk: the title, menus, Time Trial and four-player split screen run in an emulator, not yet on a console. |
+| [Doki Doki Literature Club](https://www.reddit.com/r/x360ports/comments/1ys1314/port_do_ddlc_pro_xbox_360/) | Bunzo Bunny | Doki Doki Literature Club!, Team Salvato's visual novel, ported to the Xbox 360. Its maker posts it on Reddit. |
 | [F-Zero X](https://github.com/Matherzinho/F-Zero-X---Xbox-360-port) | Matherzinho | F-Zero X with the 64DD Expansion Kit, from G-Diffuser (Zorkats' PC port on the decompilation) built for the Xbox 360, aiming for 720p at 60 fps. Built on a PC from your own cartridge and 64DD disc. |
 | [God of War: Chains of Olympus](https://github.com/EduDicaseGameplay/GodOfWar-ChainsOfOlympus-X360) | EduDicaseGameplay | God of War: Chains of Olympus, the PSP game, statically recompiled to run natively on the Xbox 360 at 1280x720. A beta: the campaign plays, with sound, cutscenes and saves. Built from your own copy. |
 | [God of War: Ghost of Sparta](https://github.com/EduDicaseGameplay/GodOfWar-GhostOfSparta-X360) | EduDicaseGameplay | God of War: Ghost of Sparta, the PSP game, statically recompiled to run natively on the Xbox 360 at 1280x720. A beta, being tested on real consoles with sound, cutscenes and saves. Built from your own copy. |
 | [Grand Theft Auto: Liberty City Stories](https://github.com/Matherzinho/GTA-LCS---Xbox-360-Port) | Matherzinho | Grand Theft Auto: Liberty City Stories on reLCS and librw, ported natively to the Xbox 360 at 1280x720. An internal build, not a stable one: the start, menus, city and basic gameplay work. |
+| [Granny: LE](https://zec2235.itch.io/granny-le-legacy-edition) | zec2235 | Granny: LE (Legacy Edition), a free remake of the horror game Granny for older hardware, the Xbox 360 among them. Download it from its maker's itch.io page. |
+| [GTA Classics Collection](https://www.reddit.com/r/x360ports/comments/1yr3bax/gta_classics_collection_xbox_360_port/) | BOXXY | The classic top-down Grand Theft Auto games, collected in one port for the Xbox 360. Its maker posts it on Reddit. |
+| [Hotline Miami](https://www.reddit.com/r/360hacks/comments/1xvpy2o/hotline_miami_xbox_360_edition/) | Charliebear31 | Hotline Miami, Dennaton's top-down action game, as Hotline Miami Xbox 360 Edition. Its maker posts it on Reddit. |
+| [Jet Set Radio Future](https://github.com/EduDicaseGameplay/JetSetRadioFuture-X360) | EduDicaseGameplay | Jet Set Radio Future, its original Xbox x86 code recompiled for the Xbox 360: a real default.xex with 720p, widescreen and a steady 30 fps, not backward compatibility. Built from your own copy. |
+| [Killer Instinct (UltraCombo)](https://github.com/EduDicaseGameplay/KI-X360) | EduDicaseGameplay | The arcade Killer Instinct on the Xbox 360 from UltraCombo, which translates the game's MIPS code to C: full speed, the original DCS sound, two players, 720p and filters. Built from your own ROMs. |
+| [Luigi's Mansion](https://github.com/EduDicaseGameplay/LuigisMansion-X360) | EduDicaseGameplay | Luigi's Mansion, the GameCube game, statically recompiled to a native Xbox 360 .xex: it boots on real consoles, with the menus, five languages, the intro and play in the mansion. Built from your own disc. |
 | [Luigi's Mansion: Dark Moon](https://github.com/EduDicaseGameplay/LuigisMansion2-X360) | EduDicaseGameplay | Luigi's Mansion 2 / Dark Moon, the 3DS game, recompiled from your own cartridge into a native .xex with both screens on the TV. In development, and playable on a real Xbox 360 up to mission A-3. |
 | [Mario Kart 64](https://github.com/sirdankz/MKart360) | sirdankz | Mario Kart 64 on the Xbox 360 from the mk64 decompilation, with 2 to 4 player console-to-console multiplayer, online lobbies and joining through party chat invites. Built from your own ROM. |
+| [Mario Kart 7](https://github.com/EduDicaseGameplay/MarioKart7-X360) | EduDicaseGameplay | Mario Kart 7, the 3DS game, rebuilt to run natively on the Xbox 360: about 60 fps, up to 720p, both screens on your TV, and play between consoles over LAN or the internet. Built from your own copy. |
+| [Mario Kart: Double Dash!!](https://github.com/EduDicaseGameplay/MarioKartDoubleDash-X360) | EduDicaseGameplay | Mario Kart: Double Dash!!, statically recompiled for the Xbox 360: 16:9, a 60 fps target, one to four players split screen and online play between two consoles. Built from your own copy. |
 | [Midnight Club 3: DUB Edition Remix](https://github.com/EduDicaseGameplay/MidnightClub3-DUB-Remix-X360) | EduDicaseGameplay | Midnight Club 3: DUB Edition Remix for the original Xbox, its x86 code recompiled to C++ for the Xbox 360, with the old console's Direct3D and sound rebuilt on the 360's own. Built from your own copy. |
 | [New Super Mario Bros. 2](https://github.com/EduDicaseGameplay/NewSuperMarioBros2-X360) | EduDicaseGameplay | New Super Mario Bros. 2, the 3DS game, statically recompiled for the Xbox 360, near 60 fps on real consoles, with Coin Rush and two players across two consoles. Built from your own copy. |
 | [New Super Mario Bros. U](https://github.com/rogerzinho9/nsmbu-x360) | rogerzinho9 | New Super Mario Bros. U on the Xbox 360, from nsmbu-recomp: the title, menus, map and levels run with sound, mostly 57 to 60 fps in levels. Built from your own copy. |
 | [Pokémon Stadium](https://github.com/tnatanael/stadium360) | tnatanael | Pokémon Stadium, statically recompiled from the N64 game with N64Recomp and built with xsdk: playable from the start through the battles on a real console. Built from your own ROM. |
+| [Rogue Legacy](https://www.reddit.com/r/x360ports/comments/1yp5qpr/rogue_legacy_port_xbox_360/) | zZDubstepZz | Rogue Legacy, Cellar Door Games' castle-crawling roguelike, ported to the Xbox 360. Its maker posts it on Reddit. |
+| [Shadow of the Colossus](https://github.com/EduDicaseGameplay/ShadowOfTheColossus-X360) | EduDicaseGameplay | Shadow of the Colossus, the PS2 game, as a native Xbox 360 .xex with the console's own graphics, sound and controller, up to 720p. In development, and playable on real consoles. Built from your own copy. |
 | [Streets of Rage](https://github.com/EduDicaseGameplay/SoR1-X360) | EduDicaseGameplay | Streets of Rage (1991) running natively on the Xbox 360 from OriginalSwayze's recompilation: 60 fps, 1280x720 with a wider 16:9 view, filters, button remapping and save states. Built from your own ROM. |
 | [Streets of Rage 2](https://github.com/EduDicaseGameplay/SoR2-X360) | EduDicaseGameplay | Streets of Rage 2 running natively on the Xbox 360 from OriginalSwayze's recompilation: 60 fps, 1280x720 with a wider 16:9 view, filters, button remapping and save states. Built from your own ROM. |
 | [Streets of Rage 3](https://github.com/EduDicaseGameplay/SoR3-X360) | EduDicaseGameplay | Streets of Rage 3 running natively on the Xbox 360 from OriginalSwayze's recompilation: 60 fps, 1280x720 with a wider 16:9 view, filters, button remapping and save states. Built from your own ROM. |
+| [Super Mario 3D Land](https://github.com/EduDicaseGameplay/SuperMario3DLand-X360) | EduDicaseGameplay | Super Mario 3D Land, statically recompiled from the European 3DS game for the Xbox 360: the original 30 fps, up to 1200x720, nine languages and an options menu. Built from your own copy. |
+| [Super Mario Strikers](https://github.com/EduDicaseGameplay/SuperMarioStrikers-X360) | EduDicaseGameplay | Super Mario Strikers, rebuilt for the Xbox 360 from the GameCube game's decompiled source: 16:9 at 720p, with sound and saves, on real consoles. Built from your own copy. |
 | [Super Metroid](https://github.com/Matherzinho/supermetroid-xbox360) | Matherzinho | Super Metroid, from snesrev's sm reimplementation of the SNES game, ported to the Xbox 360. Built from your own ROM. |
+| [Supra Mayro Kratt](https://chromeno.itch.io/supra-mayro-kratt-360) | Chromeno | Supra Mayro Kratt, the kart-racing fan game, on the Xbox 360 with split-screen multiplayer and a main menu remade for the controller. Download it from its maker's itch.io page. |
 | [The Adventures of Batman & Robin](https://github.com/Matherzinho/Adventures-of-Batman-and-Robin-Xbox-360-port) | Matherzinho | The Adventures of Batman & Robin for the Mega Drive, its code rewritten in C and ported natively to the Xbox 360: 60 fps, 16:9 and rewind. Built from your own ROM. |
 | [The Legend of Zelda: A Link to the Past](https://github.com/Matherzinho/zelda3-xbox360) | Matherzinho | The Legend of Zelda: A Link to the Past, from snesrev's zelda3 reimplementation of the SNES game, ported to the Xbox 360. Built from your own ROM. |
 | [The Punisher](https://github.com/EduDicaseGameplay/ThePunisher-MD-X360) | EduDicaseGameplay | The Punisher for the Mega Drive, its 68000 code recompiled to C for the Xbox 360: 720p, 60 fps, two-player co-op, solo play as Nick Fury and save states. Built from your own ROM. |
+| [Tricky Towers](https://www.reddit.com/r/360hacks/comments/1y95gop/tricky_towers_on_xbox360/) | Same-Scale-666 | Tricky Towers, WeirdBeard's physics block-stacking party game, ported to the Xbox 360. A beta. Its maker posts it on Reddit. |
+| [Zelda: Majora's Mask (2 Ship 2 Harkinian)](https://github.com/Matherzinho/Zelda-Majoras-Mask-HD---Xbox-360) | Matherzinho | A second Majora's Mask for the Xbox 360, built on 2 Ship 2 Harkinian 5.0.1 and the same console work as its Ocarina of Time. Plays from your own ROM. |
+| [Zelda: Ocarina of Time (Ship of Harkinian)](https://github.com/Matherzinho/Zelda-Ocarina-of-Time-HD---Xbox-360) | Matherzinho | A second Ocarina of Time for the Xbox 360, built on Ship of Harkinian 9.3.1 and libultraship with a renderer made for the console. Plays from your own ROM. |

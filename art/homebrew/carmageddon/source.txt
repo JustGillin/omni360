@@ -1,0 +1,4 @@
+LaunchBox Games Database, Carmageddon (MS-DOS):
+box: https://images.launchbox-app.com/f1cedb8c-d53b-4ca5-ae2d-394e4005ef75.jpg
+wallpaper: https://images.launchbox-app.com/d95350bd-4a86-4c1b-92aa-2a4ce5a9b4c5.png
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

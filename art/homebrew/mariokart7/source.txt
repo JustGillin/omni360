@@ -1,0 +1,4 @@
+LaunchBox Games Database, Mario Kart 7 (Nintendo 3DS):
+box: https://images.launchbox-app.com/r2_85c5ba0e-96aa-4ed1-be86-aa92a352aad5.jpg
+wallpaper: https://images.launchbox-app.com/6fd647cf-e724-4e0a-af2d-216cab5b5b3f.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

@@ -1,0 +1,4 @@
+LaunchBox Games Database, The Legend of Zelda: Ocarina of Time (Windows):
+box: https://images.launchbox-app.com/06ef54e3-d75e-4105-8a36-56cef1a3b055.png
+wallpaper: https://images.launchbox-app.com/f2a84f29-52d0-4278-9309-7838657d2a7f.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

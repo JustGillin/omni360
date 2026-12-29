@@ -1,0 +1,4 @@
+LaunchBox Games Database, Desert Strike: Return to the Gulf (Sega Genesis):
+box: https://images.launchbox-app.com/1c923e7b-1d54-4bab-8931-38b729a249b8.jpg
+wallpaper: https://images.launchbox-app.com/4f3c4f9a-7dd1-4026-92e9-94ff6d2a4df3.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

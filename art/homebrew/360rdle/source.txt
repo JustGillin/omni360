@@ -1,0 +1,3 @@
+LaunchBox Games Database, Wordle (Windows):
+box: https://images.launchbox-app.com/5c234883-156f-47ca-900f-75c8c94eae9a.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box>

@@ -294,7 +294,8 @@ shows what it is and where to follow it.
 ```
 
 - **page**: the maker's own page, `https://`: their GitHub repo, their
-  Internet Archive item, or their own post. Never a repost (Tokyo Games'
+  Internet Archive item, their itch.io page (for a port downloaded there, which
+  the console can't fetch), or their own post on Reddit. Never a repost (Tokyo Games'
   MediaFire copies and the like): it can't be checked against the maker's
   build, and it may carry game data the maker asks not to share.
 - **repo**: optional. With one, the finder looks at the repo on every run,

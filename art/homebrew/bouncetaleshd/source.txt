@@ -1,0 +1,4 @@
+From the maker's itch.io page (screenshots):
+cover: https://img.itch.zone/aW1nLzMyMDA1NzU1LnBuZw==/original/TazMjz.png
+wallpaper: https://img.itch.zone/aW1nLzMyMDEwNzM5LnBuZw==/original/ov7o77.png
+Made with: python tools/homebrew_art.py make "<folder>" --cover <cover> --wallpaper <wallpaper>

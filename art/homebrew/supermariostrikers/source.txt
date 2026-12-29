@@ -1,0 +1,4 @@
+LaunchBox Games Database, Super Mario Strikers (Nintendo GameCube):
+box: https://images.launchbox-app.com/786d32bd-ab4a-45c3-acb6-32ac5666c242.jpg
+wallpaper: https://images.launchbox-app.com/98fd4ba9-890f-45e8-9967-54f755648759.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

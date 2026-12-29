@@ -1,0 +1,4 @@
+LaunchBox Games Database, Granny (Windows) box; screenshot from the maker's itch.io page:
+box: https://images.launchbox-app.com/0427b3b9-7c4c-4093-8f9c-d5b5e904a689.jpg
+wallpaper: https://img.itch.zone/aW1hZ2UvNDk2NDAxMC8yOTcwODM5OC5wbmc=/original/IMBaUL.png
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

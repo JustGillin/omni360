@@ -1,0 +1,4 @@
+LaunchBox Games Database, Bendy and the Ink Machine (Nintendo Switch):
+box: https://images.launchbox-app.com/73edcce8-5529-4de8-9750-460f53effa97.jpg
+wallpaper: https://images.launchbox-app.com/7192e611-2e29-495c-90d3-055dec9c1da1.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

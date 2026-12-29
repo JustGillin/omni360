@@ -1,0 +1,4 @@
+LaunchBox Games Database, JSRF: Jet Set Radio Future (Microsoft Xbox):
+box: https://images.launchbox-app.com/7d4a5e44-3563-4925-bb3c-d8dc41f56c46.jpg
+wallpaper: https://images.launchbox-app.com/r2_ec78a2f8-8210-4dc2-b38f-67f6a3383f5b.png
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

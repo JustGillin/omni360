@@ -1,0 +1,4 @@
+LaunchBox Games Database, Baldi's Basics Classic Remastered (Windows) box; screenshot from the maker's itch.io page:
+box: https://images.launchbox-app.com/4e2133b9-e1b7-4344-ad70-90a83c6c2280.jpg
+wallpaper: https://img.itch.zone/aW1hZ2UvNDk1ODgzMy8yOTY3NDE5My5qcGc=/original/hhxyYR.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

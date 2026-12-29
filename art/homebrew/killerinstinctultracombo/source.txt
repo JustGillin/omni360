@@ -1,0 +1,4 @@
+LaunchBox Games Database, Killer Instinct (Arcade):
+cover: https://images.launchbox-app.com/r2_0f9364fa-bdd7-44f3-8e5a-0272f7926d6f.jpg
+wallpaper: https://images.launchbox-app.com/r2_0f9364fa-bdd7-44f3-8e5a-0272f7926d6f.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --cover <cover> --wallpaper <wallpaper>

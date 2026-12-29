@@ -1,0 +1,4 @@
+LaunchBox Games Database, HeXen: Beyond Heretic (Windows):
+box: https://images.launchbox-app.com/02c5e658-3565-4a1d-8d92-fb8517d2b0ab.jpg
+wallpaper: https://images.launchbox-app.com/c5445169-6364-47da-b42b-fb2f7196a508.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

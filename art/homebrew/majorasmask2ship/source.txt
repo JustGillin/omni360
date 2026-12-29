@@ -1,0 +1,4 @@
+LaunchBox Games Database, The Legend of Zelda: Majora's Mask (Windows):
+box: https://images.launchbox-app.com/0cbad56f-bd2e-41e8-8cad-3118c9112527.png
+wallpaper: https://images.launchbox-app.com/fa5beb66-0f6f-40d3-b91e-3d9189c345c1.png
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

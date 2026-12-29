@@ -1,0 +1,4 @@
+LaunchBox Games Database, Mario Kart: Double Dash!! (Nintendo GameCube):
+box: https://images.launchbox-app.com/0db38719-5ccc-4710-b416-ddc25eb4332b.jpg
+wallpaper: https://images.launchbox-app.com/b75248c5-e43f-40f0-8010-14c2303867e3.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>
