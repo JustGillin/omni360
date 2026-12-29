@@ -711,6 +711,86 @@
       "files": ["data.pak", "textures.pak", "audio.pak", "default.xex"],
       "folder": "Plants vs Zombies 2",
       "description": "Plants vs. Zombies 2 on the Xbox 360, a fan port on an engine of its own: the Player's House and 11 worlds, over 200 plants, the Zen Garden, local co-op for two, and Versus on one console or over System Link. Still in development, so some zombies and events are missing."
+    },
+    {
+      "name": "Sonic 3 A.I.R.",
+      "author": "MDashK",
+      "repo": "MDashK/sonic3air-xbox360",
+      "asset": "sonic3air_xbox360_*.zip",
+      "unpack": "Sonic 3 AIR",
+      "folder": "Sonic 3 AIR",
+      "description": "Sonic 3 A.I.R. (Angel Island Revisited), Eukaryot's widescreen remaster of Sonic 3 & Knuckles, on the Xbox 360.",
+      "game": [
+        {
+          "name": "Sonic & Knuckles + Sonic 3 (the Steam release's ROM)",
+          "url": "https://archive.org/download/sonic-knuckles-w-sonic-3_202607/Sonic_Knuckles_wSonic3.bin",
+          "take": ".bin",
+          "save_as": "Sonic_Knuckles_wSonic3.bin",
+          "size": 4194304,
+          "crc": "0C06AA82",
+          "zip_size": 4194304
+        }
+      ]
+    },
+    {
+      "name": "Ace Driver Collection",
+      "author": "wanszai",
+      "repo": "wanszai/Ace-Driver-Collection-X360-Releases",
+      "asset": "AceDriverCollection.zip",
+      "unpack": "AceDriverCollection",
+      "folder": "Ace Driver Collection",
+      "description": "Namco's System 22 racers Ace Driver: Racing Evolution and Ace Driver: Victory Lap, in an arcade emulator made for the Xbox 360: full speed in HD, native 16:9, filters and scanlines.",
+      "game": [
+        {
+          "name": "Ace Driver and Ace Driver: Victory Lap (arcade, World)",
+          "url": "https://archive.org/download/mame-0.205-roms-merged/acedrvrw.zip",
+          "take": ".zip",
+          "save_as": "roms\\acedrvrw.zip",
+          "size": 7782822,
+          "zip_size": 7782822
+        },
+        {
+          "url": "https://archive.org/download/mame-0.205-roms-merged/victlapw.zip",
+          "take": ".zip",
+          "save_as": "roms\\victlapw.zip",
+          "size": 12686408,
+          "zip_size": 12686408
+        },
+        {
+          "url": "https://archive.org/download/mame-roms-non-merged/MAME%20ROMs%20%28non-merged%29/namcoc71.zip",
+          "take": ".zip",
+          "save_as": "roms\\namcoc71.zip",
+          "size": 2756,
+          "zip_size": 2756
+        },
+        {
+          "url": "https://archive.org/download/mame-roms-non-merged/MAME%20ROMs%20%28non-merged%29/namcoc74.zip",
+          "take": ".zip",
+          "save_as": "roms\\namcoc74.zip",
+          "size": 6936,
+          "zip_size": 6936
+        }
+      ]
+    },
+    {
+      "name": "Armed Police Batrider",
+      "author": "PaulAtreides67",
+      "repo": "PaulAtreides67/batrider360",
+      "asset": "batrider360_*.zip",
+      "unpack": "batrider360_*",
+      "xex": "batrider360.xex",
+      "folder": "Armed Police Batrider",
+      "description": "Raizing's 1998 arcade shooter Armed Police Batrider, plus the CHASE! romhack, with a training mode, save states, replays, info panels, the official website and the manual.",
+      "game": [
+        {
+          "name": "Armed Police Batrider (arcade, MAME 0.205 merged set)",
+          "url": "https://archive.org/download/mame-0.205-roms-merged/batrider.zip",
+          "take": ".zip",
+          "save_as": "batrider.zip",
+          "size": 9709097,
+          "zip_size": 9709097
+        }
+      ]
     }
   ]
 }

@@ -20,13 +20,15 @@ a link to its maker's page.
 
 ## In the Store
 
-37 ports. **Store → Ports**, then **Install**.
+40 ports. **Store → Ports**, then **Install**.
 
 | Port | Made by | Its game |
 |---|---|---|
 | [360rdle](https://github.com/radmanplays/360rdle) | radmanplays | Comes with its game's files |
 | [360Sweeper](https://github.com/XenonWojtan/360sweeper) | XenonWojtan | Comes with its game's files |
+| [Ace Driver Collection](https://github.com/wanszai/Ace-Driver-Collection-X360-Releases) | wanszai | Brings Ace Driver and Ace Driver: Victory Lap (arcade, World) from Internet Archive |
 | [Among Us](https://github.com/DaveRB96/AmongUs360) | DaveRB96 | Comes with its game's files |
+| [Armed Police Batrider](https://github.com/PaulAtreides67/batrider360) | PaulAtreides67 | Brings Armed Police Batrider (arcade, MAME 0.205 merged set) from Internet Archive |
 | [Crash Team Racing](https://github.com/dougieprishpreed/ctr360) | dougieprishpreed | Brings CTR - Crash Team Racing (USA) from Internet Archive |
 | [Daytona USA 2: Power Edition](https://github.com/wanszai/DaytonaUSA2) | wanszai | Brings Daytona USA 2: Power Edition (arcade) from Internet Archive |
 | [Dirt Dash](https://github.com/wanszai/Dirt-Dash-XBOX-360-Releases) | wanszai | Brings Dirt Dash (arcade) from Internet Archive |
@@ -47,6 +49,7 @@ a link to its maker's page.
 | [Ridge Racer Collection](https://github.com/wanszai/Ridge-Racer-Collection) | wanszai | Brings Ridge Racer, Ridge Racer 2 and Rave Racer (arcade, World) from Internet Archive |
 | [Scud Race](https://github.com/wanszai/Scud-Race) | wanszai | Brings Scud Race (arcade) from Internet Archive |
 | [Sega Rally Championship](https://github.com/wanszai/Sega-Rally-Championship-1995) | wanszai | Brings Sega Rally Championship (Revision C) from Internet Archive |
+| [Sonic 3 A.I.R.](https://github.com/MDashK/sonic3air-xbox360) | MDashK | Brings Sonic & Knuckles + Sonic 3 (the Steam release's ROM) from Internet Archive |
 | [Sonic Robo Blast 2](https://github.com/friendly-neighbor-92/SRB2-Xbox360) | friendly-neighbor-92 | Comes with its game's files |
 | [Star Fox 64](https://github.com/xenosworks/starship-xenon) | xenosworks | Brings Star Fox 64 (USA) (Rev 1) from Internet Archive |
 | [Super Mario All-Stars](https://github.com/oktanon/SMAS-Xbox-360) | oktanon | Brings Super Mario All-Stars (USA) from Internet Archive |
@@ -64,14 +67,12 @@ a link to its maker's page.
 
 ## Made on a PC
 
-43 ports, marked **PC REQUIRED** in the Store. For some, **Install** brings the console's part first, and you add the files from your own copy.
+40 ports, marked **PC REQUIRED** in the Store. For some, **Install** brings the console's part first, and you add the files from your own copy.
 
 | Port | Made by | In the Store |
 |---|---|---|
 | [3D Pinball Space Cadet](https://github.com/glasscleaner0/Pinball-Port-Creator) | glasscleaner0 | Made on your PC |
-| [Ace Driver Collection](https://github.com/wanszai/Ace-Driver-Collection-X360-Releases) | wanszai | Install, then add your files |
 | [Alien Trilogy](https://github.com/Matherzinho/Alien-Trilogi-HD---Xbox-360-Port) | Matherzinho | Install, then add your files |
-| [Armed Police Batrider](https://github.com/PaulAtreides67/batrider360) | PaulAtreides67 | Install, then add your files |
 | [Balatro](https://github.com/dougieprishpreed/balatro360) | dougieprishpreed | Install, then add your files |
 | [Barnyard](https://github.com/Matherzinho/Barnyard---Xbox-360-Port) | Matherzinho | Made on your PC |
 | [Capcom vs. SNK 2](https://github.com/MDashK/cvs2-naomi-dc) | MDashK | Install, then add your files |
@@ -103,7 +104,6 @@ a link to its maker's page.
 | [Slay the Spire 2](https://github.com/dougieprishpreed/spire360) | dougieprishpreed | Made on your PC |
 | [Sonic 1 Forever](https://github.com/MDashK/TeamForever-v4-1.3) | MDashK | Install, then add your files |
 | [Sonic 2 Absolute](https://github.com/MDashK/TeamForever-v4-1.3) | MDashK | Made on your PC |
-| [Sonic 3 A.I.R.](https://github.com/MDashK/sonic3air-xbox360) | MDashK | Install, then add your files |
 | [Sonic Mania (RSDKv5)](https://github.com/UncreativeXenon/RSDKv5-Decompilation) | UncreativeXenon | Install, then add your files |
 | [Sonic R](https://github.com/MDashK/sonic-r-xbox360) | MDashK | Install, then add your files |
 | [Strife](https://github.com/owl8319-source/strife360) | owl8319-source | Install, then add your files |

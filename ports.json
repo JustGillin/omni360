@@ -194,17 +194,6 @@
       "pc_steps": "1. On a Windows PC, download the port's zip from its GitHub page and unzip it.\n2. Drag an ISO of your own Japanese Ibara PS2 disc (SLPM-66301) onto ps2extract.exe. It checks the disc and writes ps2data.bin and ps2music.bin.\n3. Copy both into the port's folder on the console.\n4. Add your own MAME ROM sets ibara.zip and ibarablk.zip to the same folder. They're checked by CRC32: the port's README lists them."
     },
     {
-      "name": "Ace Driver Collection",
-      "author": "wanszai",
-      "repo": "wanszai/Ace-Driver-Collection-X360-Releases",
-      "asset": "AceDriverCollection.zip",
-      "installs": true,
-      "unpack": "AceDriverCollection",
-      "folder": "Ace Driver Collection",
-      "description": "Namco's System 22 racers Ace Driver: Racing Evolution and Ace Driver: Victory Lap, in an arcade emulator made for the Xbox 360: full speed in HD, native 16:9, filters and scanlines. Needs your own ROMs.",
-      "pc_steps": "1. From your own MAME set, take acedrvrw.zip, victlapw.zip, namcoc71.zip and namcoc74.zip.\n2. Copy them into the roms folder in the port's folder on the console."
-    },
-    {
       "name": "Daytona USA Deluxe",
       "author": "MDashK",
       "repo": "MDashK/Daytona-USA-Deluxe-Recomp",
@@ -288,29 +277,6 @@
       "folder": "Sonic 1 Forever",
       "description": "Sonic 1 Forever, the fan-expanded Sonic the Hedgehog on the 2013 remaster's engine, at a solid 60 fps. Needs Data.rsdk from your own Sonic the Hedgehog Android app.",
       "pc_steps": "1. Take Data.rsdk from your own Sonic the Hedgehog Android app, v3.0.0 to v3.3.0 (MD5 ad10f658daf0f09b367ad7f23e35ff57).\n2. Copy it beside default.xex in the port's folder on the console."
-    },
-    {
-      "name": "Sonic 3 A.I.R.",
-      "author": "MDashK",
-      "repo": "MDashK/sonic3air-xbox360",
-      "asset": "sonic3air_xbox360_*.zip",
-      "installs": true,
-      "unpack": "Sonic 3 AIR",
-      "folder": "Sonic 3 AIR",
-      "description": "Sonic 3 A.I.R. (Angel Island Revisited), Eukaryot's widescreen remaster of Sonic 3 & Knuckles, on the Xbox 360. Needs the Sonic & Knuckles + Sonic 3 ROM from your own copy.",
-      "pc_steps": "1. Find Sonic_Knuckles_wSonic3.bin, the Sonic & Knuckles + Sonic 3 ROM, in your own copy.\n2. Copy it beside default.xex in the port's folder on the console."
-    },
-    {
-      "name": "Armed Police Batrider",
-      "author": "PaulAtreides67",
-      "repo": "PaulAtreides67/batrider360",
-      "asset": "batrider360_*.zip",
-      "installs": true,
-      "unpack": "batrider360_*",
-      "xex": "batrider360.xex",
-      "folder": "Armed Police Batrider",
-      "description": "Raizing's 1998 arcade shooter Armed Police Batrider, plus the CHASE! romhack, with a training mode, save states, replays, info panels, the official website and the manual. Needs your own MAME ROM set.",
-      "pc_steps": "1. Take batrider.zip from your own MAME set, unpatched. Inside it, add a folder named batriderj holding what's in batriderj.zip.\n2. Copy batrider.zip beside batrider360.xex in the port's folder on the console."
     },
     {
       "name": "Five Nights at Freddy's (Recomp)",
