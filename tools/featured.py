@@ -23,7 +23,8 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 FEATURED = os.path.join(ROOT, 'featured.json')
 MAX_GAMES = 5
 LABEL_BYTES = 63  # FeaturedSet::label, less its terminator
-HOMEBREW_MAX = 96     # FEATURED_HOMEBREW_MAX: the homebrew and all the ports together
+HOMEBREW_MAX = 160    # FEATURED_HOMEBREW_MAX: the homebrew and all the ports together
+PAGE_BYTES = 199      # FeaturedHomebrew::pc.page, less its terminator
 HOMEBREW_MAX_045 = 64 # what 0.45.0 and older read (and no pc_ports)
 PC_STEPS_BYTES = 999  # FeaturedHomebrew::pcSteps, less its terminator
 HOMEBREW_MAX_OLD = 24 # what apps before 0.42 read
@@ -186,14 +187,36 @@ def check_homebrew(items, releases, errors, warnings):
     and with releases, that GitHub's latest release has a file it would install."""
     if len(items) > HOMEBREW_MAX:
         errors.append('homebrew and ports: only the first %d are shown' % HOMEBREW_MAX)
-    elif len([i for i in items if not i.get('_pc')]) > HOMEBREW_MAX_045:
+    elif len([i for i in items if not i.get('_pc') and not i.get('_listed')]) > HOMEBREW_MAX_045:
         warnings.append('homebrew and ports: 0.45.0 and older show only the first %d' % HOMEBREW_MAX_045)
     elif len(items) > HOMEBREW_MAX_OLD:
         warnings.append('homebrew and ports: apps before 0.42 show only the first %d' % HOMEBREW_MAX_OLD)
     for n, item in enumerate(items, 1):
         port = item.get('_port', False)
         pc = item.get('_pc', False)
-        where = '%s %d (%s)' % ('PC port' if pc else 'port' if port else 'homebrew', n, item.get('name', 'no name'))
+        where = '%s %d (%s)' % ('listed port' if item.get('_listed') else 'PC port' if pc else 'port' if port else 'homebrew',
+                                n, item.get('name', 'no name'))
+        if item.get('_listed'):
+            # Nothing to install: a name, a folder for its art, what it is,
+            # and its maker's own page - never a repost's.
+            page = item.get('page', '')
+            if not page.startswith('https://'):
+                errors.append('%s: needs its maker\'s page, an https:// address' % where)
+            if len(page.encode('utf-8')) > PAGE_BYTES:
+                errors.append('%s: page is longer than %d bytes' % (where, PAGE_BYTES))
+            for field in ('name', 'folder', 'description'):
+                if not item.get(field):
+                    errors.append('%s: needs a %s' % (where, field))
+            for field, most in HOMEBREW_FIELDS.items():
+                if len(item.get(field, '').encode('utf-8')) > most:
+                    errors.append('%s: %s is longer than %d bytes' % (where, field, most))
+            for field in ('asset', 'game', 'url', 'unpack', 'pc_steps', 'installs'):
+                if field in item:
+                    errors.append('%s: a listed port has no %s' % (where, field))
+            folder = item.get('folder', '')
+            if folder.startswith('.') or any(c in folder for c in '\\/:*?"<>|'):
+                errors.append('%s: folder should be a plain folder name' % where)
+            continue
         if pc:
             # Made on a PC: only what to do there, and no game or url - an
             # optional asset only finds the release's version and date, but
@@ -331,6 +354,7 @@ def check(art, releases=False):
 
     ports = [dict(p, _port=True) for p in data.get('ports', [])]
     ports += [dict(p, _port=True, _pc=True) for p in data.get('pc_ports', [])]
+    ports += [dict(p, _port=True, _listed=True) for p in data.get('listed_ports', [])]
     check_homebrew(data.get('homebrew', []) + ports, releases, errors, warnings)
 
     for w in warnings:

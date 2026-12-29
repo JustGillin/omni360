@@ -1,0 +1,4 @@
+LaunchBox Games Database, Grand Theft Auto: Liberty City Stories (Sony PSP):
+cover (Box - Front, North America): https://images.launchbox-app.com/6828c5ad-5cb0-4b1c-b899-620e51268427.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/022f6fb8-48e3-45bc-a1bf-240c71772418.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

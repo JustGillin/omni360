@@ -91,9 +91,13 @@ void GetServiceNotice(char *out, size_t outSize);
 // game (God of War Collection's installer, Isaac's converter): no Install,
 // only "pc_steps", what to do, and they're installed once their folder is in
 // Ports - or with "installs": true, Install for the release's console part
-// (GTA 2's default.xex) and the steps for the game's files to add to it. 0.45.0 and older don't read it, so never offer one's converter as
+// (GTA 2's default.xex) and the steps for the game's files to add to it.
+// A fourth, "listed_ports", is every port with nothing to install yet (only
+// its source, or a build its maker hasn't posted): shown with a NO RELEASE
+// pill, its description and its maker's page - never a repost's - so the
+// Ports page lists every port there is. 0.45.0 and older don't read it, so never offer one's converter as
 // if it were the port.
-#define FEATURED_HOMEBREW_MAX 96 // the homebrew and the ports together; about 6 KB each (0.45.0 and older: 64)
+#define FEATURED_HOMEBREW_MAX 160 // the homebrew and the ports together; about 5 KB each (0.45.0 and older: 64)
 
 enum FeaturedRelease
 {
@@ -136,12 +140,22 @@ struct FeaturedHomebrew
     // fetched from Internet Archive with it and unzipped beside it.
     char unpack[48];      // the release zip's folder that is the port; folder's own name if empty
     char gameName[96];    // "Ocarina of Time (USA) (Rev 2)", as the details name it
-    PortGameFile games[PORT_GAME_FILES_MAX]; // the game's files, in the order they're fetched
+    union
+    {
+        PortGameFile games[PORT_GAME_FILES_MAX]; // the game's files, in the order they're fetched
+        // A PC port's or a listed one's instead: neither has a game to fetch,
+        // so they share its room rather than make every entry bigger.
+        struct
+        {
+            char steps[1000]; // a PC port's "pc_steps": what to do, a line a step
+            char page[200];   // a listed port's "page": its maker's, where to follow it
+        } pc;
+    };
     int gameCount;        // 0 for a port that brings its own
-    bool pcRequired;      // from "pc_ports": made on a PC, so pcSteps instead of Install...
+    bool pcRequired;      // from "pc_ports": made on a PC, so pc.steps instead of Install...
     bool pcInstalls;      // ...or "installs": Install brings the console's part (its asset, as
-                          // any port's), and pcSteps say what to add from the game on a PC
-    char pcSteps[1000];   // what to do, a line a step
+                          // any port's), and pc.steps say what to add from the game on a PC
+    bool listed;          // from "listed_ports": no release to install yet, only pc.page
 
     // From the latest release, once asked.
     int release;     // FeaturedRelease

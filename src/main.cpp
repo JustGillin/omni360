@@ -24966,7 +24966,7 @@ static int g_homebrewRowStart[HOMEBREW_KIND_COUNT + 1];
 static FeaturedHomebrew g_featuredHomebrew[FEATURED_HOMEBREW_MAX];
 static StoreTileView g_featuredHomebrewTiles[FEATURED_HOMEBREW_MAX];
 static bool g_featuredHomebrewInstalled[FEATURED_HOMEBREW_MAX];
-static bool g_featuredHomebrewPc[FEATURED_HOMEBREW_MAX]; // made on a PC: a PC REQUIRED pill
+static unsigned char g_featuredHomebrewPill[FEATURED_HOMEBREW_MAX]; // StoreTilePill: PC REQUIRED, NO RELEASE
 static int g_featuredHomebrewCount = 0;
 static unsigned long g_featuredHomebrewChanges = (unsigned long)-1;
 
@@ -24981,7 +24981,7 @@ static bool g_homebrewPorts = false;
 static int g_portOrder[FEATURED_HOMEBREW_MAX];
 static StoreTileView g_portGridTiles[FEATURED_HOMEBREW_MAX];
 static bool g_portGridInstalled[FEATURED_HOMEBREW_MAX];
-static bool g_portGridPc[FEATURED_HOMEBREW_MAX];
+static unsigned char g_portGridPill[FEATURED_HOMEBREW_MAX];
 
 static bool HomebrewGrid()
 {
@@ -25139,7 +25139,9 @@ static void TakeFeaturedHomebrew()
         tile.name = g_featuredHomebrew[i].name;
         tile.letter = 0;
         tile.indie = false;
-        g_featuredHomebrewPc[i] = g_featuredHomebrew[i].pcRequired;
+        g_featuredHomebrewPill[i] = (unsigned char)(g_featuredHomebrew[i].listed       ? STORE_TILE_PILL_NO_RELEASE
+                                                    : g_featuredHomebrew[i].pcRequired ? STORE_TILE_PILL_PC_REQUIRED
+                                                                                       : STORE_TILE_PILL_NONE);
     }
     // A to Z, for the Ports page's grid.
     for (int i = 0; i < count; ++i)
@@ -25155,7 +25157,7 @@ static void TakeFeaturedHomebrew()
     for (int i = 0; i < count; ++i)
     {
         g_portGridTiles[i] = g_featuredHomebrewTiles[g_portOrder[i]];
-        g_portGridPc[i] = g_featuredHomebrewPc[g_portOrder[i]];
+        g_portGridPill[i] = g_featuredHomebrewPill[g_portOrder[i]];
     }
     NameHomebrewCovers();
     RefreshHomebrewPage(); // which of them are installed
@@ -25305,7 +25307,7 @@ static StoreRowsView MakeHomebrewView(const Shell &shell)
     }
     view.featuredCount = heroCount;
     view.featuredInstalled = g_featuredHomebrewInstalled;
-    view.featuredPcRequired = g_featuredHomebrewPc;
+    view.featuredTilePill = g_featuredHomebrewPill;
     view.featuredLabel = Tr(STR_STORE_FEATURED);
     const bool onHero = heroCount > 0 && shell.homebrewRow == HOMEBREW_ROW_HERO;
     view.featuredFocus = onHero ? shell.homebrewPlace : -1;
@@ -25339,7 +25341,7 @@ static StoreRowsView MakeHomebrewView(const Shell &shell)
                 row.count = count - start < across ? count - start : across;
                 row.scroll = 0;
                 view.installed[v] = &g_portGridInstalled[start];
-                view.pcRequired[v] = &g_portGridPc[start];
+                view.tilePill[v] = &g_portGridPill[start];
                 if (r == shell.homebrewRow && shell.homebrewPlace >= start && shell.homebrewPlace < start + across)
                     view.focusRow = v;
             }
@@ -25355,7 +25357,7 @@ static StoreRowsView MakeHomebrewView(const Shell &shell)
             row.name = Tr(g_homebrewPorts ? STR_MORE_PORTS : STR_HOMEBREW_MORE_FEATURED);
             row.tiles = &g_featuredHomebrewTiles[STORE_FEATURED_MAX];
             view.installed[v] = &g_featuredHomebrewInstalled[STORE_FEATURED_MAX];
-            view.pcRequired[v] = &g_featuredHomebrewPc[STORE_FEATURED_MAX];
+            view.tilePill[v] = &g_featuredHomebrewPill[STORE_FEATURED_MAX];
         }
         else
         {
@@ -25485,12 +25487,21 @@ static void ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
     if (mirror[0] != '\0')
         AppendText(foot, sizeof(foot), "  -  ", "from your test mirror");
 
+    if (item.port != NULL && item.port->listed)
+    {
+        // Nothing to install yet: what it is, and where its maker posts it.
+        char follow[300];
+        TrFormat(follow, sizeof(follow), STR_PORT_NO_RELEASE_FOLLOW, item.port->pc.page);
+        follow[sizeof(follow) - 1] = '\0';
+        ShowNotesUI(Tr(kHomebrewHeadings[item.kind]), item.title, body.c_str(), item.installed ? foot : follow);
+        return;
+    }
     if (item.port != NULL && item.port->pcRequired)
     {
         // Made on a PC from your own copy: what to do there, and where its
         // folder goes once it's made - it's installed from then on. One
         // that installs its console part says where the PC's files go after.
-        body += std::string("\n\n") + Tr(STR_PORT_PC_STEPS) + "\n" + item.port->pcSteps;
+        body += std::string("\n\n") + Tr(STR_PORT_PC_STEPS) + "\n" + item.port->pc.steps;
         if (!item.installed)
             TrFormat(foot, sizeof(foot), item.port->pcInstalls ? STR_PORT_PC_INSTALL_THEN : STR_PORT_PC_COPY_TO,
                      kindFolder, item.folder);
@@ -25588,8 +25599,14 @@ static void ShowFeaturedHomebrew(Shell &shell, int index)
     char size[64] = "";
     if (item.size > 0 && (!item.pcRequired || item.pcInstalls))
         FormatBytes(item.size, size, sizeof(size));
-    char from[200];
-    if (item.repo[0] == '\0')
+    char from[200] = "";
+    if (item.listed)
+    {
+        // Its maker's page says where it's from, under the details.
+        if (item.repo[0] != '\0')
+            TrFormat(from, sizeof(from), STR_HOMEBREW_FROM_GITHUB, item.repo);
+    }
+    else if (item.repo[0] == '\0')
     {
         // A port on Internet Archive: its item, the part of the address
         // after download/.

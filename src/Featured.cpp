@@ -294,16 +294,17 @@ static bool ReadPortGame(const cJSON *item, FeaturedHomebrew &hb)
 // same repo and file is kept.
 static void ReadHomebrew(const cJSON *root)
 {
-    // On the heap: the whole list is 560 KB, too much for a thread's stack.
+    // On the heap: the whole list is 750 KB, too much for a thread's stack.
     FeaturedHomebrew *list = (FeaturedHomebrew *)malloc(FEATURED_HOMEBREW_MAX * sizeof(FeaturedHomebrew));
     if (list == NULL)
         return;
     int count = 0;
-    static const char *const kLists[3] = { "homebrew", "ports", "pc_ports" };
-    for (int l = 0; l < 3; ++l)
+    static const char *const kLists[4] = { "homebrew", "ports", "pc_ports", "listed_ports" };
+    for (int l = 0; l < 4; ++l)
     {
         const bool ports = (l >= 1);
         const bool pc = (l == 2);
+        const bool listed = (l == 3);
         const cJSON *item = NULL;
         cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(root, kLists[l]))
         {
@@ -346,12 +347,28 @@ static void ReadHomebrew(const cJSON *root)
             hb.pcRequired = pc;
             if (pc)
             {
-                CopyString(item, "pc_steps", hb.pcSteps, sizeof(hb.pcSteps));
+                CopyString(item, "pc_steps", hb.pc.steps, sizeof(hb.pc.steps));
                 hb.pcInstalls = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(item, "installs")) != 0;
             }
-            if (pc && (hosted || hb.pcSteps[0] == '\0' || (hb.pcInstalls && hb.asset[0] == '\0')))
+            if (pc && (hosted || hb.pc.steps[0] == '\0' || (hb.pcInstalls && hb.asset[0] == '\0')))
             {
                 dprintf("[featured] PC port \"%s\" left out: it needs a repo, its pc_steps, and to install an asset\n", hb.name);
+                continue;
+            }
+            // A listed port: its maker's page, and nothing to ask GitHub about.
+            hb.listed = listed;
+            if (listed)
+            {
+                CopyString(item, "page", hb.pc.page, sizeof(hb.pc.page));
+                hb.asset[0] = '\0';
+                hb.release = FEATURED_RELEASE_FOUND;
+                if (hb.name[0] == '\0' || !FolderIsPlain(hb.folder) || strncmp(hb.pc.page, "https://", 8) != 0)
+                {
+                    dprintf("[featured] listed port \"%s\" left out: it needs a name, plain folder and https page\n",
+                            hb.name);
+                    continue;
+                }
+                count++;
                 continue;
             }
             if (hb.name[0] == '\0' || !FolderIsPlain(hb.folder) ||
@@ -374,7 +391,7 @@ static void ReadHomebrew(const cJSON *root)
     for (int i = 0; i < count; ++i)
     {
         // One on Internet Archive has its release from the file itself.
-        for (int j = 0; j < g_homebrewCount && list[i].repo[0] != '\0'; ++j)
+        for (int j = 0; j < g_homebrewCount && list[i].repo[0] != '\0' && !list[i].listed; ++j)
         {
             const FeaturedHomebrew &was = g_homebrew[j];
             if (_stricmp(was.repo, list[i].repo) == 0 && _stricmp(was.asset, list[i].asset) == 0)

@@ -1,0 +1,4 @@
+LaunchBox Games Database, New Super Mario Bros. U (Nintendo Wii U):
+cover (Box - Front, North America): https://images.launchbox-app.com/b3ed33bd-3fca-4064-b129-824f826977d1.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/c1b075fa-a1cc-4727-85a5-c2469663f989.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

@@ -1,0 +1,4 @@
+LaunchBox Games Database, F-Zero X (Nintendo 64):
+cover (Box - Front, North America): https://images.launchbox-app.com/40203767-0203-47c5-a41b-fe8bcfad9956.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/3eca5e4b-c1d8-4dba-9554-7dd5a703085e.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

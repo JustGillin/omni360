@@ -70,7 +70,7 @@ def store_homebrew():
             items.append((hb.get('name', ''), hb.get('folder', ''), 'featured'))
     with open(FEATURED, encoding='utf-8') as f:
         data = json.load(f)
-        for port in data.get('ports', []) + data.get('pc_ports', []):
+        for port in data.get('ports', []) + data.get('pc_ports', []) + data.get('listed_ports', []):
             items.append((port.get('name', ''), port.get('folder', ''), 'port'))
     return items
 

@@ -1,0 +1,4 @@
+LaunchBox Games Database, Streets of Rage 3 (Sega Genesis):
+cover (Box - Front, North America): https://images.launchbox-app.com/2b63e470-35b7-4bff-a94a-d281d9bd0179.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/18b7e0ed-37cd-44ba-9502-670cae0c5179.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

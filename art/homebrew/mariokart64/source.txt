@@ -1,0 +1,4 @@
+LaunchBox Games Database, Mario Kart 64 (Nintendo 64):
+cover (Box - Front, North America): https://images.launchbox-app.com/e921ec0f-4a2f-4a57-b59a-36edb8ae3096.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/0dacd509-5c25-4a6f-b98d-452cc96d396d.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

@@ -89,6 +89,7 @@ STR(YEAR,                   "Year")
 STR(PILL_IN_DRIVE,          "IN DRIVE")
 STR(PILL_INSTALLED,         "INSTALLED")
 STR(PILL_PC_REQUIRED,       "PC REQUIRED")
+STR(PILL_NO_RELEASE,        "NO RELEASE")
 STR(PILL_INSTALLING,        "INSTALLING")
 
 // ---- Home -------------------------------------------------------------------
@@ -1553,6 +1554,7 @@ STR(HOMEBREW_NO_RELEASE_FILE, "Its latest release has no file Omni360 can instal
 STR(PORT_PC_STEPS,            "Set it up on a PC:")
 STR(PORT_PC_COPY_TO,          "It's made on a PC from your own copy of the game. Once it's made, copy its folder to {1}\\{2} and it plays from Ports.")
 STR(PORT_PC_INSTALL_THEN,     "Install puts the port on your console. Then add the files from your own copy of the game, as above, to {1}\\{2}.")
+STR(PORT_NO_RELEASE_FOLLOW,  "There's no release to install yet. Its maker posts it at {1}.")
 STR(GAMES_AND_APPS, "Games + Apps")
 STR(HOME_NOTHING_PLAYED, "Nothing played yet")
 STR(HOME_NO_GAMES, "No games installed yet")

@@ -583,7 +583,10 @@ def sort_repo(meta):
 def known():
     with open(FEATURED, encoding='utf-8') as f:
         data = json.load(f)
-        ports = data.get('ports', []) + data.get('pc_ports', [])
+        ports = data.get('ports', []) + data.get('pc_ports', []) + data.get('listed_ports', [])
+        # Listed with no release yet: looked at again every run, and shown
+        # only once one has a release to install.
+        listed = {p['repo'].lower() for p in data.get('listed_ports', []) if p.get('repo')}
     with open(FEATURED, encoding='utf-8') as f:
         homebrew = json.load(f).get('homebrew', [])
     repos = {p['repo'].lower() for p in ports + homebrew if p.get('repo') and '://' not in p['repo']}
@@ -606,7 +609,7 @@ def known():
                 if line:
                     parts = line.split(None, 2)
                     seen[parts[0].lower()] = ' '.join(parts[1:])
-    return repos, names, seen
+    return repos - listed, names, seen, listed
 
 
 def already_named(c, names):
@@ -655,6 +658,8 @@ def report(cands, reddit, old_repos=frozenset()):
                 bits.append('xex: `%s`' % '`, `'.join(c['xex']))
             elif c['unread']:
                 bits.append('archive not looked in: `%s`' % '`, `'.join(c['unread']))
+            if c.get('listed'):
+                bits.append('**listed with no release, and now has one**: move it to `ports` or `pc_ports`')
             if c.get('maybe'):
                 bits.append('**maybe already in Ports** (%s)' % c['maybe'])
             if c.get('reddit'):
@@ -712,7 +717,7 @@ def main():
     if not TOKEN:
         log('No GitHub token: set GITHUB_TOKEN or sign in with gh. Searches will be slow or refused.')
 
-    repos, names, seen = known()
+    repos, names, seen, listed = known()
     if args.repo:
         leads = {r.lower(): None for r in args.repo}
         reddit = {}
@@ -730,6 +735,8 @@ def main():
         for r in list(leads):
             if r in repos or r in seen:
                 del leads[r]
+        for r in listed:
+            leads.setdefault(r, None)
     if args.cache and os.path.exists(args.cache):
         with open(args.cache, encoding='utf-8') as f:
             saved = json.load(f)
@@ -746,7 +753,11 @@ def main():
         if not c:
             continue
         c = dict(c)
-        c['maybe'] = already_named(c, names)
+        if full in listed:
+            if c['group'] == 'nobuild':
+                continue  # still nothing to install: it's on the Ports page already
+            c['listed'] = True
+        c['maybe'] = already_named(c, names) if full not in listed else None
         c['reddit'] = reddit.get(full)
         cands.append(c)
         log('  %-45s %s' % (c['repo'], c['group']))

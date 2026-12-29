@@ -7,6 +7,7 @@
 - [Download speed](download-speed.md) - why the 360 downloads slower than a PC, with measurements, and when the PC helper helps.
 - [Making a theme](themes.md) - the theme folder and `theme.txt` (format 2), for theme creators.
 - [How Omni360 compares](comparison.md) - Omni360 next to X-Store, GodStix, Valkyrie, ConsoleCrate and ReLive.
+- [Xbox 360 ports](ports.md) - every port to the console Omni360 knows of, installable or not, with its maker and a link to their page.
 
 ## How it's built
 

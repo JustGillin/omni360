@@ -1,0 +1,4 @@
+LaunchBox Games Database, The Adventures of Batman & Robin (Sega Genesis):
+cover (Box - Front, North America): https://images.launchbox-app.com/f695e861-fb9a-4415-b103-6e3d962c1ef3.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/r2_8989a5e5-d0a0-4eb1-989f-a795934076a9.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

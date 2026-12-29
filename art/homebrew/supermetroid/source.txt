@@ -1,0 +1,4 @@
+LaunchBox Games Database, Super Metroid (Super Nintendo):
+cover (Box - Front, North America): https://images.launchbox-app.com/r2_4f09af04-78b8-43e9-97a9-a8d9c4bb0b85.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/046bc269-667e-4c83-8d4e-183f0b9ac2b9.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

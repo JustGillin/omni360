@@ -791,5 +791,103 @@
       "description": "Everything is Crab, the animal evolution roguelite, rewritten in C++ for the Xbox 360 on data converted from your own PC copy, version 1.1.2. The whole game is ported, but it has had little testing on real hardware.",
       "pc_steps": "1. You need the PC version, 1.1.2.\n2. Build the console's default.xex with the open xsdk toolchain and vulkan4xenon, by the guide on the port's GitHub page.\n3. Run 360convert.cmd from crab360convert.zip and choose Everything is Crab.exe. It makes the game's data.\n4. Put your build beside that data, in one folder."
     }
+  ],
+  "listed_ports": [
+    {
+      "name": "F-Zero X",
+      "author": "Matherzinho",
+      "repo": "Matherzinho/F-Zero-X---Xbox-360-port",
+      "folder": "F-Zero X",
+      "description": "F-Zero X with the 64DD Expansion Kit, from G-Diffuser (Zorkats' PC port on the decompilation) built for the Xbox 360, aiming for 720p at 60 fps. Built on a PC from your own cartridge and 64DD disc.",
+      "page": "https://github.com/Matherzinho/F-Zero-X---Xbox-360-port"
+    },
+    {
+      "name": "The Legend of Zelda: A Link to the Past",
+      "author": "Matherzinho",
+      "repo": "Matherzinho/zelda3-xbox360",
+      "folder": "Zelda A Link to the Past",
+      "description": "The Legend of Zelda: A Link to the Past, from snesrev's zelda3 reimplementation of the SNES game, ported to the Xbox 360. Built from your own ROM.",
+      "page": "https://github.com/Matherzinho/zelda3-xbox360"
+    },
+    {
+      "name": "Super Metroid",
+      "author": "Matherzinho",
+      "repo": "Matherzinho/supermetroid-xbox360",
+      "folder": "Super Metroid",
+      "description": "Super Metroid, from snesrev's sm reimplementation of the SNES game, ported to the Xbox 360. Built from your own ROM.",
+      "page": "https://github.com/Matherzinho/supermetroid-xbox360"
+    },
+    {
+      "name": "Streets of Rage",
+      "author": "EduDicaseGameplay",
+      "repo": "EduDicaseGameplay/SoR1-X360",
+      "folder": "Streets of Rage",
+      "description": "Streets of Rage (1991) running natively on the Xbox 360 from OriginalSwayze's recompilation: 60 fps, 1280x720 with a wider 16:9 view, filters, button remapping and save states. Built from your own ROM.",
+      "page": "https://github.com/EduDicaseGameplay/SoR1-X360"
+    },
+    {
+      "name": "Streets of Rage 2",
+      "author": "EduDicaseGameplay",
+      "repo": "EduDicaseGameplay/SoR2-X360",
+      "folder": "Streets of Rage 2",
+      "description": "Streets of Rage 2 running natively on the Xbox 360 from OriginalSwayze's recompilation: 60 fps, 1280x720 with a wider 16:9 view, filters, button remapping and save states. Built from your own ROM.",
+      "page": "https://github.com/EduDicaseGameplay/SoR2-X360"
+    },
+    {
+      "name": "Streets of Rage 3",
+      "author": "EduDicaseGameplay",
+      "repo": "EduDicaseGameplay/SoR3-X360",
+      "folder": "Streets of Rage 3",
+      "description": "Streets of Rage 3 running natively on the Xbox 360 from OriginalSwayze's recompilation: 60 fps, 1280x720 with a wider 16:9 view, filters, button remapping and save states. Built from your own ROM.",
+      "page": "https://github.com/EduDicaseGameplay/SoR3-X360"
+    },
+    {
+      "name": "The Adventures of Batman & Robin",
+      "author": "Matherzinho",
+      "repo": "Matherzinho/Adventures-of-Batman-and-Robin-Xbox-360-port",
+      "folder": "Batman and Robin",
+      "description": "The Adventures of Batman & Robin for the Mega Drive, its code rewritten in C and ported natively to the Xbox 360: 60 fps, 16:9 and rewind. Built from your own ROM.",
+      "page": "https://github.com/Matherzinho/Adventures-of-Batman-and-Robin-Xbox-360-port"
+    },
+    {
+      "name": "Luigi's Mansion: Dark Moon",
+      "author": "EduDicaseGameplay",
+      "repo": "EduDicaseGameplay/LuigisMansion2-X360",
+      "folder": "Luigis Mansion Dark Moon",
+      "description": "Luigi's Mansion 2 / Dark Moon, the 3DS game, recompiled from your own cartridge into a native .xex with both screens on the TV. In development, and playable on a real Xbox 360 up to mission A-3.",
+      "page": "https://github.com/EduDicaseGameplay/LuigisMansion2-X360"
+    },
+    {
+      "name": "Grand Theft Auto: Liberty City Stories",
+      "author": "Matherzinho",
+      "repo": "Matherzinho/GTA-LCS---Xbox-360-Port",
+      "folder": "GTA Liberty City Stories",
+      "description": "Grand Theft Auto: Liberty City Stories on reLCS and librw, ported natively to the Xbox 360 at 1280x720. An internal build, not a stable one: the start, menus, city and basic gameplay work.",
+      "page": "https://github.com/Matherzinho/GTA-LCS---Xbox-360-Port"
+    },
+    {
+      "name": "Aliens versus Predator 1 & 2",
+      "author": "Matherzinho",
+      "repo": "Matherzinho/Alien-VS-Predator-1-and-2-port-for-Xbox-360",
+      "folder": "Aliens versus Predator",
+      "description": "Aliens versus Predator (1999, Gold Edition) and Aliens versus Predator 2 (2001) on the Xbox 360, each on its own .xex behind a Double Feature menu. Built from your own PC copies.",
+      "page": "https://github.com/Matherzinho/Alien-VS-Predator-1-and-2-port-for-Xbox-360"
+    },
+    {
+      "name": "New Super Mario Bros. U",
+      "author": "rogerzinho9",
+      "repo": "rogerzinho9/nsmbu-x360",
+      "folder": "New Super Mario Bros. U",
+      "description": "New Super Mario Bros. U on the Xbox 360, from nsmbu-recomp: the title, menus, map and levels run with sound, mostly 57 to 60 fps in levels. Built from your own copy.",
+      "page": "https://github.com/rogerzinho9/nsmbu-x360"
+    },
+    {
+      "name": "Mario Kart 64",
+      "author": "sirdankz",
+      "repo": "sirdankz/MKart360",
+      "folder": "Mario Kart 64",
+      "description": "Mario Kart 64 on the Xbox 360 from the mk64 decompilation, with 2 to 4 player console-to-console multiplayer, online lobbies and joining through party chat invites. Built from your own ROM.",
+      "page": "https://github.com/sirdankz/MKart360"
+    }
   ]
 }

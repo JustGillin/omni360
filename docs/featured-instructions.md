@@ -266,6 +266,37 @@ The entries are the ports', with no **game**, **url** or **unpack**, plus:
 - Omni360 0.45.0 and older don't read `pc_ports`, and leave out anything past
   the first 64 homebrew and ports.
 
+### Ports with no release
+
+`listed_ports` is every other port: one whose maker hasn't posted a build
+(only its source, or progress posts). They're on the **Ports** page with a
+grey **NO RELEASE** pill, so the Store lists every port there is, and **A**
+shows what it is and where to follow it.
+
+```json
+"listed_ports": [
+  { "name": "F-Zero X", "author": "Matherzinho",
+    "repo": "Matherzinho/F-Zero-X---Xbox-360-port", "folder": "F-Zero X",
+    "description": "...",
+    "page": "https://github.com/Matherzinho/F-Zero-X---Xbox-360-port" }
+]
+```
+
+- **page**: the maker's own page, `https://`: their GitHub repo, their
+  Internet Archive item, or their own post. Never a repost (Tokyo Games'
+  MediaFire copies and the like): it can't be checked against the maker's
+  build, and it may carry game data the maker asks not to share.
+- **repo**: optional. With one, the finder looks at the repo on every run,
+  and the Port candidates issue says when it has a release, to move it to
+  `ports` or `pc_ports`.
+- No **asset**, **game**, **url**, **unpack** or **pc_steps**.
+- Art as for any port.
+
+After changing `ports`, `pc_ports` or `listed_ports`, run
+`python tools/make_ports_page.py`, which writes [docs/ports.md](ports.md),
+the public list of them all. The Docs workflow fails if the page is out of
+date.
+
 **Finding new ports.** `tools/find_ports.py` searches GitHub and Internet
 Archive (and Reddit's r/360hacks, given a Reddit app key) for ports, looks
 through every repo of the makers already in this file, and

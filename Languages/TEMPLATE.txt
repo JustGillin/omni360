@@ -70,6 +70,7 @@ YEAR = Year
 PILL_IN_DRIVE = IN DRIVE
 PILL_INSTALLED = INSTALLED
 PILL_PC_REQUIRED = PC REQUIRED
+PILL_NO_RELEASE = NO RELEASE
 PILL_INSTALLING = INSTALLING
 
 # ---- Home
@@ -1527,6 +1528,7 @@ HOMEBREW_NO_RELEASE_FILE = Its latest release has no file Omni360 can install.
 PORT_PC_STEPS = Set it up on a PC:
 PORT_PC_COPY_TO = It's made on a PC from your own copy of the game. Once it's made, copy its folder to {1}\\{2} and it plays from Ports.
 PORT_PC_INSTALL_THEN = Install puts the port on your console. Then add the files from your own copy of the game, as above, to {1}\\{2}.
+PORT_NO_RELEASE_FOLLOW = There's no release to install yet. Its maker posts it at {1}.
 GAMES_AND_APPS = Games + Apps
 HOME_NOTHING_PLAYED = Nothing played yet
 HOME_NO_GAMES = No games installed yet

@@ -1,0 +1,4 @@
+LaunchBox Games Database, Luigi's Mansion: Dark Moon (Nintendo 3DS):
+cover (Box - Front, North America): https://images.launchbox-app.com/913dfa0e-844e-4ee4-a083-553b9abe6110.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/a35d4e70-7c33-4a02-afa9-d4879c3ffe1f.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

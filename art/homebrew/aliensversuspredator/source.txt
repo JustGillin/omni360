@@ -1,0 +1,4 @@
+LaunchBox Games Database, Aliens versus Predator: Gold Edition (Windows), fanart from Aliens versus Predator 2:
+cover (Box - Front, North America): https://images.launchbox-app.com/33ff95d3-e8ca-4edb-8d29-b37901967051.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/21b65342-5c91-48f8-a2ed-fdf911b62de2.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

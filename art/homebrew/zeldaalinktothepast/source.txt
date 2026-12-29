@@ -1,0 +1,4 @@
+LaunchBox Games Database, The Legend of Zelda: A Link to the Past (Super Nintendo):
+cover (Box - Front, North America): https://images.launchbox-app.com/r2_689c3eda-bd3b-452d-997c-c25b5335656e.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/e69e49ff-1ef6-41aa-9b01-db7b85efbfb3.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

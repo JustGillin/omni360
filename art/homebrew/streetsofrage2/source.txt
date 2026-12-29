@@ -1,0 +1,4 @@
+LaunchBox Games Database, Streets of Rage 2 (Sega Genesis):
+cover (Box - Front, North America): https://images.launchbox-app.com/ca04021e-975f-47a1-8f98-74fb4736ddac.jpg
+wallpaper (Fanart - Background): https://images.launchbox-app.com/5643a922-ed63-452a-84e5-a4ce2f0c367c.png
+Made with: python tools/homebrew_art.py make "<folder>" --box <cover> --wallpaper <wallpaper>

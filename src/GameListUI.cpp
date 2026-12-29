@@ -1899,6 +1899,7 @@ static void ResolveTheme(int theme, int accent);
 #define COL_AMBER          0xFFF0BE12 // the Y button's colour, for the keys notice
 #define COL_PILL           0xB8000000 // the disc's labels over artwork
 #define COL_PILL_PC        0xF0C8741E // PC REQUIRED, amber: a port you make on a PC
+#define COL_PILL_NONE      0xE0505050 // NO RELEASE, grey: a port with nothing to install yet
 #define COL_SHADOW         (g_theme.shadow)
 #define COL_ON_IMAGE       0xFFFFFFFF // text over artwork or a dark scrim: white on any theme
 #define COL_ON_IMAGE2      0xFFC4C4C4 // and its secondary text
@@ -23226,28 +23227,35 @@ int StoreRowsColumnUnder(int count, int i)
     return column < 0 ? 0 : (column > L.across - 1 ? L.across - 1 : column);
 }
 
-// A rows page tile's pill: INSTALLED, else PC REQUIRED for a port made on a
-// PC, else none (NULL) - and its fill, the PC one in amber to stand out.
-static const char *RowsTilePill(const StoreRowsView &view, int row, int i, DWORD *fill)
+// A rows page tile's pill: INSTALLED, else its StoreTilePill - PC REQUIRED
+// in amber to stand out, NO RELEASE in grey - else none (NULL), and its fill.
+static const char *TilePillText(bool installed, const unsigned char *pills, int i, DWORD *fill)
 {
     *fill = COL_PILL;
-    if (view.installed[row] != NULL && view.installed[row][i])
+    if (installed)
         return Tr(STR_PILL_INSTALLED);
-    *fill = COL_PILL_PC;
-    if (view.pcRequired[row] != NULL && view.pcRequired[row][i])
+    const int pill = pills != NULL ? pills[i] : STORE_TILE_PILL_NONE;
+    if (pill == STORE_TILE_PILL_PC_REQUIRED)
+    {
+        *fill = COL_PILL_PC;
         return Tr(STR_PILL_PC_REQUIRED);
+    }
+    if (pill == STORE_TILE_PILL_NO_RELEASE)
+    {
+        *fill = COL_PILL_NONE;
+        return Tr(STR_PILL_NO_RELEASE);
+    }
     return NULL;
+}
+
+static const char *RowsTilePill(const StoreRowsView &view, int row, int i, DWORD *fill)
+{
+    return TilePillText(view.installed[row] != NULL && view.installed[row][i], view.tilePill[row], i, fill);
 }
 
 static const char *FeaturedTilePill(const StoreRowsView &view, int i, DWORD *fill)
 {
-    *fill = COL_PILL;
-    if (view.featuredInstalled != NULL && view.featuredInstalled[i])
-        return Tr(STR_PILL_INSTALLED);
-    *fill = COL_PILL_PC;
-    if (view.featuredPcRequired != NULL && view.featuredPcRequired[i])
-        return Tr(STR_PILL_PC_REQUIRED);
-    return NULL;
+    return TilePillText(view.featuredInstalled != NULL && view.featuredInstalled[i], view.featuredTilePill, i, fill);
 }
 
 void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCount)

@@ -1999,15 +1999,24 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount);
 // scroll, its first tile shown, are kept between frames and moved by the
 // Render call so the focused tile is on screen. A tile marked installed
 // carries an INSTALLED pill.
+// What a rows page tile that isn't installed says on its pill.
+enum StoreTilePill
+{
+    STORE_TILE_PILL_NONE,
+    STORE_TILE_PILL_PC_REQUIRED, // made on a PC from your own copy: amber
+    STORE_TILE_PILL_NO_RELEASE   // nothing to install yet: grey
+};
+
 struct StoreRowsView
 {
     const char *title;
     const char *subtitle;  // may be NULL
     StoreRowView rows[STORE_ROWS_MAX];
     const bool *installed[STORE_ROWS_MAX]; // each row's, a flag a tile; NULL for none
-    // Each row's: a tile that needs a PC to make it (a Ports page "pc_ports"
-    // entry) carries a PC REQUIRED pill, unless it's installed. NULL for none.
-    const bool *pcRequired[STORE_ROWS_MAX];
+    // Each row's: a StoreTilePill a tile, for one that isn't installed - PC
+    // REQUIRED (a Ports page "pc_ports" entry) or NO RELEASE (a
+    // "listed_ports" one). NULL for none.
+    const unsigned char *tilePill[STORE_ROWS_MAX];
     int rowCount;
     int focusRow;
     int focusPlace;
@@ -2032,7 +2041,7 @@ struct StoreRowsView
     int featuredCount;
     int featuredFocus;
     const bool *featuredInstalled;
-    const bool *featuredPcRequired; // as pcRequired, a flag a featured tile, or NULL
+    const unsigned char *featuredTilePill; // as tilePill, one a featured tile, or NULL
 
     // The rows as one grid - the Ports page's A to Z: a tile's gap between
     // them rather than a label's room, and only a row with a name labelled.
