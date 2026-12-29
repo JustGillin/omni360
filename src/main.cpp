@@ -25081,8 +25081,8 @@ static void NameHomebrewCovers()
     // And which kind each shelf's are, for their banners.
     static const int kShelfBannerKinds[SHELF_COUNT] = { COVER_BANNER_KIND_APP, COVER_BANNER_KIND_HOMEBREW,
                                                         COVER_BANNER_KIND_EMULATOR, COVER_BANNER_KIND_PORT };
-    static unsigned long keys[SHELF_COUNT * MAX_SHELF_ITEMS];
-    static int kinds[SHELF_COUNT * MAX_SHELF_ITEMS];
+    static unsigned long keys[SHELF_COUNT * MAX_SHELF_ITEMS + FEATURED_HOMEBREW_MAX];
+    static int kinds[SHELF_COUNT * MAX_SHELF_ITEMS + FEATURED_HOMEBREW_MAX];
     int kept = 0;
     for (int s = 0; s < SHELF_COUNT && g_shelvesRead; ++s)
     {
@@ -25091,6 +25091,23 @@ static void NameHomebrewCovers()
             keys[kept] = g_shelves[s].coverKeys[i];
             kinds[kept++] = kShelfBannerKinds[s];
         }
+    }
+    // The Store's featured ones that aren't installed, by their entry's kind:
+    // otherwise a port no shelf has yet wears the homebrew banner.
+    const int installedKept = kept;
+    for (int i = 0; i < g_featuredHomebrewCount; ++i)
+    {
+        const int kind = g_featuredHomebrew[i].kind;
+        if (kind < 0 || kind >= SHELF_COUNT)
+            continue;
+        const unsigned long key = HomebrewCoverKey(g_featuredHomebrew[i].folder);
+        bool there = false;
+        for (int k = 0; k < installedKept && !there; ++k)
+            there = keys[k] == key;
+        if (there)
+            continue;
+        keys[kept] = key;
+        kinds[kept++] = kShelfBannerKinds[kind];
     }
     SetCoverBannerKinds(keys, kinds, kept);
 }
@@ -25566,8 +25583,10 @@ static void ShowFeaturedHomebrew(Shell &shell, int index)
     const char *version = item.version;
     if ((version[0] == 'v' || version[0] == 'V') && isdigit((unsigned char)version[1]))
         version++;
+    // A PC port's release is a converter or an installer for the PC, unless
+    // it installs: its size isn't what goes on the console.
     char size[64] = "";
-    if (item.size > 0)
+    if (item.size > 0 && (!item.pcRequired || item.pcInstalls))
         FormatBytes(item.size, size, sizeof(size));
     char from[200];
     if (item.repo[0] == '\0')
