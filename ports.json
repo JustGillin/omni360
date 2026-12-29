@@ -446,7 +446,11 @@
       "repo": "Matherzinho/F-Zero-X---Xbox-360-port",
       "folder": "F-Zero X",
       "description": "F-Zero X with the 64DD Expansion Kit, from G-Diffuser (Zorkats' PC port on the decompilation) built for the Xbox 360, aiming for 720p at 60 fps. Built on a PC from your own cartridge and 64DD disc.",
-      "page": "https://github.com/Matherzinho/F-Zero-X---Xbox-360-port"
+      "page": "https://github.com/Matherzinho/F-Zero-X---Xbox-360-port",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/f-zero-x-v1-2-xbox-360-rgh-port-2026"
+      }
     },
     {
       "name": "The Legend of Zelda: A Link to the Past",
@@ -454,7 +458,12 @@
       "repo": "Matherzinho/zelda3-xbox360",
       "folder": "Zelda A Link to the Past",
       "description": "The Legend of Zelda: A Link to the Past, from snesrev's zelda3 reimplementation of the SNES game, ported to the Xbox 360. Built from your own ROM.",
-      "page": "https://github.com/Matherzinho/zelda3-xbox360"
+      "page": "https://github.com/Matherzinho/zelda3-xbox360",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/the-legend-of-zelda-a-link-to-the-past-xbox-360-rgh-legendado-pt-br-port-2026",
+        "note": "Its text is in Brazilian Portuguese."
+      }
     },
     {
       "name": "Super Metroid",
@@ -502,7 +511,12 @@
       "repo": "EduDicaseGameplay/LuigisMansion2-X360",
       "folder": "Luigis Mansion Dark Moon",
       "description": "Luigi's Mansion 2 / Dark Moon, the 3DS game, recompiled from your own cartridge into a native .xex with both screens on the TV. In development, and playable on a real Xbox 360 up to mission A-3.",
-      "page": "https://github.com/EduDicaseGameplay/LuigisMansion2-X360"
+      "page": "https://github.com/EduDicaseGameplay/LuigisMansion2-X360",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/luigis-mansion-2-xbox-360-rgh-legendado-pt-br-port-2026",
+        "note": "Its text is in Brazilian Portuguese."
+      }
     },
     {
       "name": "Grand Theft Auto: Liberty City Stories",
@@ -534,7 +548,12 @@
       "repo": "sirdankz/MKart360",
       "folder": "Mario Kart 64",
       "description": "Mario Kart 64 on the Xbox 360 from the mk64 decompilation, with 2 to 4 player console-to-console multiplayer, online lobbies and joining through party chat invites. Built from your own ROM.",
-      "page": "https://github.com/sirdankz/MKart360"
+      "page": "https://github.com/sirdankz/MKart360",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/mario-kart-64-hd-edition-xbox-360-rgh-legendado-pt-br-port-2026",
+        "note": "Its text is in Brazilian Portuguese."
+      }
     },
     {
       "name": "God of War: Ghost of Sparta",
@@ -542,7 +561,12 @@
       "repo": "EduDicaseGameplay/GodOfWar-GhostOfSparta-X360",
       "folder": "God of War Ghost of Sparta",
       "description": "God of War: Ghost of Sparta, the PSP game, statically recompiled to run natively on the Xbox 360 at 1280x720. A beta, being tested on real consoles with sound, cutscenes and saves. Built from your own copy.",
-      "page": "https://github.com/EduDicaseGameplay/GodOfWar-GhostOfSparta-X360"
+      "page": "https://github.com/EduDicaseGameplay/GodOfWar-GhostOfSparta-X360",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/god-of-war-ghost-of-sparta-xbox-360-rgh-legendado-pt-br-port-2026",
+        "note": "Its text is in Brazilian Portuguese."
+      }
     },
     {
       "name": "God of War: Chains of Olympus",
@@ -550,7 +574,12 @@
       "repo": "EduDicaseGameplay/GodOfWar-ChainsOfOlympus-X360",
       "folder": "God of War Chains of Olympus",
       "description": "God of War: Chains of Olympus, the PSP game, statically recompiled to run natively on the Xbox 360 at 1280x720. A beta: the campaign plays, with sound, cutscenes and saves. Built from your own copy.",
-      "page": "https://github.com/EduDicaseGameplay/GodOfWar-ChainsOfOlympus-X360"
+      "page": "https://github.com/EduDicaseGameplay/GodOfWar-ChainsOfOlympus-X360",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/god-of-war-chains-of-olympus-xbox-360-rgh-legendado-pt-br-port-2026",
+        "note": "Its text is in Brazilian Portuguese."
+      }
     },
     {
       "name": "The Punisher",
@@ -558,7 +587,11 @@
       "repo": "EduDicaseGameplay/ThePunisher-MD-X360",
       "folder": "The Punisher",
       "description": "The Punisher for the Mega Drive, its 68000 code recompiled to C for the Xbox 360: 720p, 60 fps, two-player co-op, solo play as Nick Fury and save states. Built from your own ROM.",
-      "page": "https://github.com/EduDicaseGameplay/ThePunisher-MD-X360"
+      "page": "https://github.com/EduDicaseGameplay/ThePunisher-MD-X360",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/the-punisher-mega-drive-xbox-360-rgh-port-2026"
+      }
     },
     {
       "name": "New Super Mario Bros. 2",
@@ -566,7 +599,12 @@
       "repo": "EduDicaseGameplay/NewSuperMarioBros2-X360",
       "folder": "New Super Mario Bros. 2",
       "description": "New Super Mario Bros. 2, the 3DS game, statically recompiled for the Xbox 360, near 60 fps on real consoles, with Coin Rush and two players across two consoles. Built from your own copy.",
-      "page": "https://github.com/EduDicaseGameplay/NewSuperMarioBros2-X360"
+      "page": "https://github.com/EduDicaseGameplay/NewSuperMarioBros2-X360",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/new-super-mario-bros-2-v2-xbox-360-rgh-legendado-pt-br-port-2026",
+        "note": "Its text is in Brazilian Portuguese."
+      }
     },
     {
       "name": "Midnight Club 3: DUB Edition Remix",
@@ -574,7 +612,11 @@
       "repo": "EduDicaseGameplay/MidnightClub3-DUB-Remix-X360",
       "folder": "Midnight Club 3 DUB Remix",
       "description": "Midnight Club 3: DUB Edition Remix for the original Xbox, its x86 code recompiled to C++ for the Xbox 360, with the old console's Direct3D and sound rebuilt on the 360's own. Built from your own copy.",
-      "page": "https://github.com/EduDicaseGameplay/MidnightClub3-DUB-Remix-X360"
+      "page": "https://github.com/EduDicaseGameplay/MidnightClub3-DUB-Remix-X360",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/midnight-club-3-dub-edition-remix-v1-2-xbox-360-rgh-port-2026"
+      }
     },
     {
       "name": "Diddy Kong Racing",
@@ -582,7 +624,12 @@
       "repo": "Matherzinho/Diddy-Kong-Racing-Xbox-360",
       "folder": "Diddy Kong Racing",
       "description": "Diddy Kong Racing on its decompilation, built for the Xbox 360 with xsdk: the title, menus, Time Trial and four-player split screen run in an emulator, not yet on a console.",
-      "page": "https://github.com/Matherzinho/Diddy-Kong-Racing-Xbox-360"
+      "page": "https://github.com/Matherzinho/Diddy-Kong-Racing-Xbox-360",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/diddy-kong-racing-xbox-360-rgh-pt-br-port-2026",
+        "note": "Its text is in Brazilian Portuguese."
+      }
     },
     {
       "name": "Pokémon Stadium",
@@ -590,56 +637,93 @@
       "repo": "tnatanael/stadium360",
       "folder": "Pokemon Stadium",
       "description": "Pokémon Stadium, statically recompiled from the N64 game with N64Recomp and built with xsdk: playable from the start through the battles on a real console. Built from your own ROM.",
-      "page": "https://github.com/tnatanael/stadium360"
+      "page": "https://github.com/tnatanael/stadium360",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/pokemon-stadium-xbox-360-rgh-port-2026"
+      }
     },
     {
       "name": "Doki Doki Literature Club",
       "author": "Bunzo Bunny",
       "folder": "Doki Doki Literature Club",
       "description": "Doki Doki Literature Club!, Team Salvato's visual novel, ported to the Xbox 360. Its maker posts it on Reddit.",
-      "page": "https://www.reddit.com/r/x360ports/comments/1ys1314/port_do_ddlc_pro_xbox_360/"
+      "page": "https://www.reddit.com/r/x360ports/comments/1ys1314/port_do_ddlc_pro_xbox_360/",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/doki-doki-literature-club-xbox-360-rgh-legendado-pt-br-port-2026",
+        "note": "Its text is in Brazilian Portuguese."
+      }
     },
     {
       "name": "Rogue Legacy",
       "author": "zZDubstepZz",
       "folder": "Rogue Legacy",
       "description": "Rogue Legacy, Cellar Door Games' castle-crawling roguelike, ported to the Xbox 360. Its maker posts it on Reddit.",
-      "page": "https://www.reddit.com/r/x360ports/comments/1yp5qpr/rogue_legacy_port_xbox_360/"
+      "page": "https://www.reddit.com/r/x360ports/comments/1yp5qpr/rogue_legacy_port_xbox_360/",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/rogue-legacy-xbox-360-rgh-legendado-pt-br-port-2026",
+        "note": "Its text is in Brazilian Portuguese."
+      }
     },
     {
       "name": "Carmageddon",
       "author": "BOXXY",
       "folder": "Carmageddon",
       "description": "Carmageddon, Stainless Games' 1997 car-combat racer, built for the Xbox 360 with xsdk, with the controller mapped and the menus adapted. Its maker posts it on Reddit.",
-      "page": "https://www.reddit.com/r/x360ports/comments/1yrfe9j/carmageddon_xbox_360_port_update/"
+      "page": "https://www.reddit.com/r/x360ports/comments/1yrfe9j/carmageddon_xbox_360_port_update/",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/carmageddon-v2-xbox-360-rgh-legendado-pt-br-port-2026",
+        "note": "Its text is in Brazilian Portuguese."
+      }
     },
     {
       "name": "GTA Classics Collection",
       "author": "BOXXY",
       "folder": "GTA Classics Collection",
       "description": "The classic top-down Grand Theft Auto games, collected in one port for the Xbox 360. Its maker posts it on Reddit.",
-      "page": "https://www.reddit.com/r/x360ports/comments/1yr3bax/gta_classics_collection_xbox_360_port/"
+      "page": "https://www.reddit.com/r/x360ports/comments/1yr3bax/gta_classics_collection_xbox_360_port/",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/grand-theft-auto-classics-collection-v3-2-xbox-360-rgh-legendado-pt-br-port-2026",
+        "note": "Its text is in Brazilian Portuguese."
+      }
     },
     {
       "name": "Tricky Towers",
       "author": "Same-Scale-666",
       "folder": "Tricky Towers",
       "description": "Tricky Towers, WeirdBeard's physics block-stacking party game, ported to the Xbox 360. A beta. Its maker posts it on Reddit.",
-      "page": "https://www.reddit.com/r/360hacks/comments/1y95gop/tricky_towers_on_xbox360/"
+      "page": "https://www.reddit.com/r/360hacks/comments/1y95gop/tricky_towers_on_xbox360/",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/tricky-towers-360-beta-xbox-360-rgh-port-2026"
+      }
     },
     {
       "name": "Celeste",
       "author": "bromurokkk",
       "folder": "Celeste",
       "description": "Celeste, the mountain-climbing platformer, ported to the Xbox 360 as Celeste360. An early build. Its maker posts it on Reddit.",
-      "page": "https://www.reddit.com/r/360hacks/comments/1y82fkc/celeste360/"
+      "page": "https://www.reddit.com/r/360hacks/comments/1y82fkc/celeste360/",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/celeste-v0-0-1-xbox-360-rgh-legendado-pt-br-port-2026",
+        "note": "Its text is in Brazilian Portuguese."
+      }
     },
     {
       "name": "Hotline Miami",
       "author": "Charliebear31",
       "folder": "Hotline Miami",
       "description": "Hotline Miami, Dennaton's top-down action game, as Hotline Miami Xbox 360 Edition. Its maker posts it on Reddit.",
-      "page": "https://www.reddit.com/r/360hacks/comments/1xvpy2o/hotline_miami_xbox_360_edition/"
+      "page": "https://www.reddit.com/r/360hacks/comments/1xvpy2o/hotline_miami_xbox_360_edition/",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/hotline-miami-xbox-360-rgh-port-2026"
+      }
     },
     {
       "name": "Bounce Tales HD",
@@ -682,7 +766,12 @@
       "repo": "EduDicaseGameplay/LuigisMansion-X360",
       "folder": "Luigis Mansion",
       "description": "Luigi's Mansion, the GameCube game, statically recompiled to a native Xbox 360 .xex: it boots on real consoles, with the menus, five languages, the intro and play in the mansion. Built from your own disc.",
-      "page": "https://github.com/EduDicaseGameplay/LuigisMansion-X360"
+      "page": "https://github.com/EduDicaseGameplay/LuigisMansion-X360",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/luigis-mansion-v1-1-xbox-360-rgh-legendado-pt-br-port-2026",
+        "note": "Its text is in Brazilian Portuguese."
+      }
     },
     {
       "name": "Desert, Jungle and Urban Strike",
@@ -698,7 +787,11 @@
       "repo": "EduDicaseGameplay/SuperMarioStrikers-X360",
       "folder": "Super Mario Strikers",
       "description": "Super Mario Strikers, rebuilt for the Xbox 360 from the GameCube game's decompiled source: 16:9 at 720p, with sound and saves, on real consoles. Built from your own copy.",
-      "page": "https://github.com/EduDicaseGameplay/SuperMarioStrikers-X360"
+      "page": "https://github.com/EduDicaseGameplay/SuperMarioStrikers-X360",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/super-mario-strikers-v1-3-online-xbox-360-rgh-port-2026"
+      }
     },
     {
       "name": "Jet Set Radio Future",
@@ -706,7 +799,11 @@
       "repo": "EduDicaseGameplay/JetSetRadioFuture-X360",
       "folder": "Jet Set Radio Future",
       "description": "Jet Set Radio Future, its original Xbox x86 code recompiled for the Xbox 360: a real default.xex with 720p, widescreen and a steady 30 fps, not backward compatibility. Built from your own copy.",
-      "page": "https://github.com/EduDicaseGameplay/JetSetRadioFuture-X360"
+      "page": "https://github.com/EduDicaseGameplay/JetSetRadioFuture-X360",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/jet-set-radio-future-v1-1-xbox-360-rgh-port-2026"
+      }
     },
     {
       "name": "Mario Kart: Double Dash!!",
@@ -754,7 +851,11 @@
       "repo": "EduDicaseGameplay/KI-X360",
       "folder": "Killer Instinct UltraCombo",
       "description": "The arcade Killer Instinct on the Xbox 360 from UltraCombo, which translates the game's MIPS code to C: full speed, the original DCS sound, two players, 720p and filters. Built from your own ROMs.",
-      "page": "https://github.com/EduDicaseGameplay/KI-X360"
+      "page": "https://github.com/EduDicaseGameplay/KI-X360",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/killer-instinct-arcade-u64-v1-1-xbox-360-rgh-port-2026"
+      }
     },
     {
       "name": "Zelda: Ocarina of Time (Ship of Harkinian)",
@@ -762,7 +863,12 @@
       "repo": "Matherzinho/Zelda-Ocarina-of-Time-HD---Xbox-360",
       "folder": "Ocarina of Time SoH",
       "description": "A second Ocarina of Time for the Xbox 360, built on Ship of Harkinian 9.3.1 and libultraship with a renderer made for the console. Plays from your own ROM.",
-      "page": "https://github.com/Matherzinho/Zelda-Ocarina-of-Time-HD---Xbox-360"
+      "page": "https://github.com/Matherzinho/Zelda-Ocarina-of-Time-HD---Xbox-360",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/the-legend-of-zelda-ocarina-of-time-hd-xbox-360-rgh-legendado-pt-br-port-2026",
+        "note": "Its text is in Brazilian Portuguese."
+      }
     },
     {
       "name": "Zelda: Majora's Mask (2 Ship 2 Harkinian)",
@@ -770,21 +876,35 @@
       "repo": "Matherzinho/Zelda-Majoras-Mask-HD---Xbox-360",
       "folder": "Majoras Mask 2Ship",
       "description": "A second Majora's Mask for the Xbox 360, built on 2 Ship 2 Harkinian 5.0.1 and the same console work as its Ocarina of Time. Plays from your own ROM.",
-      "page": "https://github.com/Matherzinho/Zelda-Majoras-Mask-HD---Xbox-360"
+      "page": "https://github.com/Matherzinho/Zelda-Majoras-Mask-HD---Xbox-360",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/the-legend-of-zelda-majoras-mask-hd-xbox-360-rgh-legendado-pt-br-port-2026",
+        "note": "Its text is in Brazilian Portuguese."
+      }
     },
     {
       "name": "Power Instinct 2",
       "author": "NELRA PORTS",
       "folder": "Power Instinct 2",
       "description": "Power Instinct 2, Atlus's arcade fighter, ported to the Xbox 360. Its maker shows it on YouTube.",
-      "page": "https://www.youtube.com/watch?v=6W0dV2G6MyM"
+      "page": "https://www.youtube.com/watch?v=6W0dV2G6MyM",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/power-instinct-2-xbox-360-rgh-port-2026"
+      }
     },
     {
       "name": "Pokémon Type: Wild",
       "author": "Kaio Tomaz",
       "folder": "Pokemon Type Wild",
       "description": "Pokémon Type: Wild, Pokésho's fan-made Pokémon fighting game, ported to the Xbox 360. A beta. Its maker shows it on YouTube.",
-      "page": "https://www.youtube.com/watch?v=dmwGSEhOrUw"
+      "page": "https://www.youtube.com/watch?v=dmwGSEhOrUw",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/pokemon-type-wild-beta-xbox-360-rgh-legendado-pt-br-port-2026",
+        "note": "Its text is in Brazilian Portuguese."
+      }
     },
     {
       "name": "Hollow Knight",
@@ -795,7 +915,6 @@
       "copy": {
         "by": "Tokyo Games",
         "post": "https://www.tokyogamesrgh.com/post/hollow-knight-v1-6-xbox-360-rgh-legendado-pt-br-port-2026",
-        "unpack": "Hollow Knight PT-BR*",
         "note": "Its text is in Brazilian Portuguese."
       }
     },
@@ -804,7 +923,11 @@
       "author": "Savepoint-Studios",
       "folder": "SuperTuxKart",
       "description": "SuperTuxKart, the free kart racer, ported to the Xbox 360 as SuperTuxKart 360. An alpha. Its maker shows it on YouTube.",
-      "page": "https://www.youtube.com/watch?v=bfvrOuny-eA"
+      "page": "https://www.youtube.com/watch?v=bfvrOuny-eA",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/supertuxkart-360-alpha-3-xbox-360-rgh-port-2026"
+      }
     },
     {
       "name": "Doom 64",
@@ -812,7 +935,12 @@
       "repo": "Matherzinho/Doom-64---Xbox-360-Port",
       "folder": "Doom 64",
       "description": "Doom 64, the Nintendo 64 Doom, as a native Xbox 360 port. Its maker shows it on YouTube; its GitHub page has nothing in it yet.",
-      "page": "https://www.youtube.com/watch?v=PhdLyhoFXLY"
+      "page": "https://www.youtube.com/watch?v=PhdLyhoFXLY",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/doom-64-v1-2-xbox-360-rgh-legendado-pt-br-port-2026",
+        "note": "Its text is in Brazilian Portuguese."
+      }
     },
     {
       "name": "Counter-Strike 1.6",
@@ -820,28 +948,45 @@
       "repo": "DevIshimura/CS-1.6-XBOX-360-",
       "folder": "Counter-Strike 1.6",
       "description": "Counter-Strike 1.6 as a native Xbox 360 port, with online play. Its maker showed it in a YouTube live stream; its GitHub page has nothing in it yet.",
-      "page": "https://www.youtube.com/live/LQcALiqSAm0"
+      "page": "https://www.youtube.com/live/LQcALiqSAm0",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/counter-strike-1-6-xbox-360-rgh-port-2026"
+      }
     },
     {
       "name": "Slither.io",
       "author": "MW",
       "folder": "Slither.io",
       "description": "Slither.io, the snake game, on the Xbox 360. A prototype. Its maker shows it on YouTube.",
-      "page": "https://www.youtube.com/watch?v=x9QOPBMxpdQ"
+      "page": "https://www.youtube.com/watch?v=x9QOPBMxpdQ",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/slither-io-xbox-360-rgh-pt-br-port-2026",
+        "note": "Its text is in Brazilian Portuguese."
+      }
     },
     {
       "name": "Slendytubbies",
       "author": "Louisfe14",
       "folder": "Slendytubbies",
       "description": "Slendytubbies, the fan-made horror game, ported to the Xbox 360. An alpha. Its maker posts it on Game Jolt.",
-      "page": "https://gamejolt.com/games/Sl1Xbox360/1075260"
+      "page": "https://gamejolt.com/games/Sl1Xbox360/1075260",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/slendytubbies-1-v1-alpha-xbox-360-rgh-port-2026"
+      }
     },
     {
       "name": "Run and Gun",
       "author": "Victor GalMa",
       "folder": "Run and Gun",
       "description": "Run and Gun, Konami's arcade basketball game, ported to the Xbox 360. Its maker posts it in a Facebook group.",
-      "page": "https://www.facebook.com/groups/1589358214942538/posts/2284111922133827/"
+      "page": "https://www.facebook.com/groups/1589358214942538/posts/2284111922133827/",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/run-and-gun-v1-xbox-360-rgh-port-2026"
+      }
     }
   ]
 }

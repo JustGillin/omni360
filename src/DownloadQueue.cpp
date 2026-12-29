@@ -755,8 +755,18 @@ static void RunTitleUpdate(const QueueJob &job, JobResult &result)
     }
 }
 
-static bool WorkerUnpackProgress(unsigned long long, unsigned long long)
+// Which of a homebrew job's archives is unpacking, for the bar: set before
+// each, on the worker thread, which alone reads them.
+static int g_unpackFile = 0, g_unpackFiles = 0;
+
+// How far through unpacking the archive is - a zip says every megabyte, a
+// 7z after each file. A big one (a port copy's 2 GB) is minutes on the
+// drive, and the bar used to stand still for all of them.
+static bool WorkerUnpackProgress(unsigned long long done, unsigned long long total)
 {
+    if (total > 0)
+        SetActivePhase(Tr(STR_UNPACKING), 0, 1, g_unpackFile, g_unpackFiles,
+                       (float)((double)(done < total ? done : total) / (double)total));
     return !ActiveJobCancelled();
 }
 
@@ -1344,12 +1354,24 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
             continue;
         }
 
-        SetActivePhase(Tr(STR_UNPACKING), 0, 1, i + 1, hb.urlCount, (float)(i + 1) / (float)hb.urlCount);
+        g_unpackFile = i + 1;
+        g_unpackFiles = hb.urlCount;
+        SetActivePhase(Tr(STR_UNPACKING), 0, 1, i + 1, hb.urlCount, 0.0f);
         int leftOut = 0;
         const char *unpackFolder = hb.unpack[0] != '\0' ? hb.unpack : hb.folder;
         // The ConsoleMods wiki's own uploads, the xefu packs among them, are
         // zips rather than the repo's .7z archives.
         const bool isZip = UrlIsZip(hb.urls[i]);
+        // A port copy's zip (Featured.h) that names no folder: the game's is
+        // the one its .xex is in, and the packer's readme and links around
+        // it are left out.
+        char xexFolder[600];
+        if (isZip && hb.unpack[0] == '\0' && IsMediaFireFileAddress(hb.urls[i]))
+        {
+            if (ZipXexFolder(archive, xexFolder, sizeof(xexFolder)))
+                unpackFolder = xexFolder[0] != '\0' ? xexFolder : NULL;
+            dprintf("[homebrew] the game's .xex is %s\n", xexFolder[0] != '\0' ? "in a folder" : "at the top, or not found");
+        }
         const ZipResult zipped =
             isZip ? ExtractZip(archive, dest, unpackFolder, WorkerUnpackProgress, &leftOut) : ZIP_OK;
         const SevenZipResult unpacked =

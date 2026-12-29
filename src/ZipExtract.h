@@ -37,7 +37,9 @@ typedef bool (*ZipProgressFn)(unsigned long long bytesDone, unsigned long long b
 // pack's top folder happens to be called. A zip with no such folder at all
 // is unpacked as it is. stripFolder may be NULL. Folders may be separated by
 // '\' as Windows tools write them, as well as '/'. ZIP_EMPTY if nothing was
-// unpacked.
+// unpacked. A stripFolder with a '/' in it is a path from the zip's root
+// instead ("Pack/Game/"), as ZipXexFolder gives: only what's under exactly
+// that is unpacked.
 //
 // Names with ".." or a drive in them are refused rather than written
 // outside destDir. A name FATX can't hold - over 42 characters - is left
@@ -62,5 +64,14 @@ struct ZipPick
 };
 
 ZipResult ExtractZipPicked(const char *archivePath, const char *destDir, const ZipPick &pick, ZipProgressFn progress);
+
+// The folder a game is in, for a zip someone other than its maker packed
+// (a port copy's, Featured.h), with their readme and links around it: the
+// folder of the shallowest default.xex - or, with none, of the shallowest
+// .xex that isn't a .dll.xex - as a path from the zip's root ending in '/'
+// ("Hollow Knight v1.6 (tokyogamesrgh)/Hollow Knight PT-BR (v1.6)/"), for
+// ExtractZip's stripFolder. Empty when it's at the root. False if the zip
+// can't be read or has no .xex.
+bool ZipXexFolder(const char *archivePath, char *folder, size_t folderSize);
 
 #endif

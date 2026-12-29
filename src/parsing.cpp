@@ -150,6 +150,46 @@ bool HeaderContainsToken(const char *headers, int headerLen, const char *name, c
     return false;
 }
 
+const char *HeaderValue(const char *headers, int headerLen, const char *name, int *valueLen)
+{
+    int pos = 0;
+    while (pos < headerLen)
+    {
+        const int lineStart = pos;
+        while (pos < headerLen && headers[pos] != '\r' && headers[pos] != '\n')
+            ++pos;
+        const int lineEnd = pos;
+        while (pos < headerLen && (headers[pos] == '\r' || headers[pos] == '\n'))
+            ++pos;
+        if (lineEnd == lineStart)
+            break;
+
+        int colon = -1;
+        for (int i = lineStart; i < lineEnd; ++i)
+        {
+            if (headers[i] == ':')
+            {
+                colon = i;
+                break;
+            }
+        }
+        if (colon < 0)
+            continue;
+        int nameEnd = colon;
+        while (nameEnd > lineStart && (headers[nameEnd - 1] == ' ' || headers[nameEnd - 1] == '\t'))
+            --nameEnd;
+        if (!EqualsNoCase(headers + lineStart, nameEnd - lineStart, name))
+            continue;
+        int value = colon + 1;
+        while (value < lineEnd && (headers[value] == ' ' || headers[value] == '\t'))
+            ++value;
+        if (valueLen != NULL)
+            *valueLen = lineEnd - value;
+        return headers + value;
+    }
+    return NULL;
+}
+
 int HexValue(char c)
 {
     if (c >= '0' && c <= '9')

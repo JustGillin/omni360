@@ -274,19 +274,18 @@ static bool WriteChunkedBody(ChunkedDecodeState *state, FILE *file, const char *
     return true;
 }
 
+// Header names are any case: MediaFire's downloads say "content-length",
+// and were read as having none - a bar that never moved.
 unsigned long long parseContentLength(char *headerBuffer, size_t bufferLength)
 {
-    const char prevChar = headerBuffer[bufferLength - 1];
-    headerBuffer[bufferLength - 1] = '\0';
-    const char *contentLengthString = strstr(headerBuffer, "Content-Length: ");
-    headerBuffer[bufferLength - 1] = prevChar;
-
-    if (contentLengthString == NULL)
-    { // no content length found in header
+    int len = 0;
+    const char *value = HeaderValue(headerBuffer, (int)bufferLength, "Content-Length", &len);
+    if (value == NULL)
         return 0;
-    }
-
-    return _atoi64(contentLengthString + strlen("Content-Length: ")); // atoi should automatically stop when it sees the '\n' char
+    unsigned long long n = 0;
+    for (int i = 0; i < len && value[i] >= '0' && value[i] <= '9'; ++i)
+        n = n * 10 + (unsigned long long)(value[i] - '0');
+    return n;
 }
 
 unsigned long long parseStatus(char *headerBuffer, size_t bufferLength)
@@ -313,20 +312,13 @@ char *parseLocation(char *headerBuffer, size_t bufferLength, char *redirectURL, 
 
     redirectURL[0] = '\0';
 
-    const char prevChar = headerBuffer[bufferLength - 1];
-    headerBuffer[bufferLength - 1] = '\0';
-    const char *statusString = strstr(headerBuffer, "Location: ");
-    headerBuffer[bufferLength - 1] = prevChar;
-
-    if (statusString == NULL)
-    { // no content length found in header
+    int len = 0;
+    const char *src = HeaderValue(headerBuffer, (int)bufferLength, "Location", &len); // any case, as Content-Length
+    if (src == NULL)
         return NULL;
-    }
-
-    const char *src = statusString + strlen("Location: ");
 
     size_t i = 0;
-    while (src[i] != '\0' && src[i] != '\n' && src[i] != '\r')
+    while ((int)i < len && src[i] != '\0' && src[i] != '\n' && src[i] != '\r')
     {
         if (i + 1 >= urlSize)
         {

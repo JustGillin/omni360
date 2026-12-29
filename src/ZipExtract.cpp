@@ -72,7 +72,15 @@ static bool LandingName(const char *name, const char *stripFolder, char *out, si
     *tooLong = false;
     const char *rest = name;
 
-    if (stripFolder != NULL && stripFolder[0] != '\0')
+    if (stripFolder != NULL && strchr(stripFolder, '/') != NULL)
+    {
+        // A path from the root: under exactly it, or left out.
+        const size_t pathLen = strlen(stripFolder);
+        if (_strnicmp(name, stripFolder, pathLen) != 0)
+            return false;
+        rest = name + pathLen;
+    }
+    else if (stripFolder != NULL && stripFolder[0] != '\0')
     {
         // Past the first path part named stripFolder - or, when it ends in
         // '*', the first that starts with the rest: "batrider360_*" for a
@@ -451,4 +459,94 @@ ZipResult ExtractZip(const char *archivePath, const char *destDir, const char *s
 ZipResult ExtractZipPicked(const char *archivePath, const char *destDir, const ZipPick &pick, ZipProgressFn progress)
 {
     return Extract(archivePath, destDir, NULL, &pick, progress, NULL);
+}
+
+bool ZipXexFolder(const char *archivePath, char *folder, size_t folderSize)
+{
+    if (folder == NULL || folderSize == 0)
+        return false;
+    folder[0] = '\0';
+    FILE *zip = fopen(archivePath, "rb");
+    if (zip == NULL)
+        return false;
+    fseek(zip, 0, SEEK_END);
+    const long fileSize = ftell(zip);
+    const unsigned long tailSize = (unsigned long)(fileSize < ZIP_TAIL_MAX ? fileSize : ZIP_TAIL_MAX);
+    unsigned char *tail = (unsigned char *)malloc(tailSize > 0 ? tailSize : 1);
+    unsigned char *dir = NULL;
+    bool found = false;
+    int bestDepth = 0x7fffffff;
+    bool bestIsDefault = false;
+
+    // The end-of-central-directory record and the directory, as Extract reads them.
+    unsigned long entries = 0, dirSize = 0, dirOffset = 0;
+    bool ok = tail != NULL && tailSize >= 22 && ReadAt(zip, (unsigned long)fileSize - tailSize, tail, tailSize);
+    if (ok)
+    {
+        long at = (long)tailSize - 22;
+        while (at >= 0 && Le32(tail + at) != 0x06054b50)
+            --at;
+        ok = at >= 0;
+        if (ok)
+        {
+            entries = Le16(tail + at + 10);
+            dirSize = Le32(tail + at + 12);
+            dirOffset = Le32(tail + at + 16);
+            ok = entries != 0xFFFF && dirOffset != 0xFFFFFFFF &&
+                 (unsigned long long)dirOffset + dirSize <= (unsigned long long)fileSize;
+        }
+    }
+    if (ok)
+    {
+        dir = (unsigned char *)malloc(dirSize + 1);
+        ok = dir != NULL && ReadAt(zip, dirOffset, dir, dirSize);
+    }
+
+    unsigned long at = 0;
+    for (unsigned long e = 0; ok && e < entries; ++e)
+    {
+        if (at + 46 > dirSize || Le32(dir + at) != 0x02014b50)
+            break;
+        const unsigned char *h = dir + at;
+        const unsigned long nameLen = Le16(h + 28);
+        const unsigned long next = at + 46 + nameLen + Le16(h + 30) + Le16(h + 32);
+        if (next > dirSize)
+            break;
+        char name[600];
+        const unsigned long copyLen = nameLen < sizeof(name) - 1 ? nameLen : sizeof(name) - 1;
+        memcpy(name, h + 46, copyLen);
+        name[copyLen] = '\0';
+        at = next;
+        for (char *c = name; *c != '\0'; ++c)
+            if (*c == '\\')
+                *c = '/';
+
+        const size_t len = strlen(name);
+        if (len < 5 || _stricmp(name + len - 4, ".xex") != 0 || (len > 8 && _stricmp(name + len - 8, ".dll.xex") == 0))
+            continue;
+        const char *slash = strrchr(name, '/');
+        const char *own = slash != NULL ? slash + 1 : name;
+        const bool isDefault = _stricmp(own, "default.xex") == 0;
+        int depth = 0;
+        for (const char *c = name; *c != '\0'; ++c)
+            depth += *c == '/';
+        // Shallowest first; at the same depth, default.xex.
+        if (depth < bestDepth || (depth == bestDepth && isDefault && !bestIsDefault))
+        {
+            const size_t pathLen = slash != NULL ? (size_t)(slash - name) + 1 : 0;
+            if (pathLen + 1 > folderSize || strstr(name, "..") != NULL || strchr(name, ':') != NULL)
+                continue;
+            memcpy(folder, name, pathLen);
+            folder[pathLen] = '\0';
+            bestDepth = depth;
+            bestIsDefault = isDefault;
+            found = true;
+        }
+    }
+    free(dir);
+    free(tail);
+    fclose(zip);
+    if (!found)
+        folder[0] = '\0';
+    return found;
 }

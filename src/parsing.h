@@ -13,6 +13,10 @@ void InitChunkedDecodeState(ChunkedDecodeState *state);
 bool ParseChunkSize(const char *line, int len, unsigned long *size);
 int HexValue(char c);
 bool HeaderContainsToken(const char *headers, int headerLen, const char *name, const char *token);
+// The first header named name (case aside, as HTTP has it: MediaFire sends
+// "content-length"), its value past the colon and spaces: NULL if there's
+// none. *valueLen is its length, to the line's end.
+const char *HeaderValue(const char *headers, int headerLen, const char *name, int *valueLen);
 int FindHeaderEnd(const char *data, int len);
 bool IncrementSplitFilename(char *filename);
 bool ContainsNoCase(const char *data, int dataLen, const char *needle);

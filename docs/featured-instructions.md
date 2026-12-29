@@ -325,20 +325,23 @@ shows what it is and where to follow it.
   that would skip the shorteners the site is paid by.
   - **by**: who built it, up to 31 bytes: `"Tokyo Games"`.
   - **post**: their page for it, `https://`, which the phone opens.
-  - **unpack**: the folder in the zip that is the port, which may end in `*`
-    for a name that starts so (`"Hollow Knight PT-BR*"`): the rest of the zip
-    (their readme, banner and links) is left out.
+  - **unpack**: optional, the folder in the zip that is the port, which may
+    end in `*` for a name that starts so (`"Hollow Knight PT-BR*"`). Without
+    one, the console takes the folder of the zip's shallowest `default.xex`
+    (or other `.xex`, not a `.dll.xex`). Either way the rest of the zip
+    (their readme, banner and links) is left out. A `.7z` is unpacked whole.
   - **note**: what to know first, added to **About**: `"Its text is in
     Brazilian Portuguese."`
-  Only `.zip` and `.7z` files on MediaFire are taken. Check the copy installs
-  and starts on a console before adding it.
+  Only `.zip` and `.7z` files on MediaFire are taken.
 
   ```json
   "copy": { "by": "Tokyo Games",
             "post": "https://www.tokyogamesrgh.com/post/hollow-knight-...",
-            "unpack": "Hollow Knight PT-BR*",
             "note": "Its text is in Brazilian Portuguese." }
   ```
+
+  Pair a copy with its port by the maker Tokyo's post credits: Tokyo
+  sometimes has two ports of one game.
 - Art as for any port.
 
 After changing `ports`, `pc_ports` or `listed_ports`, run
