@@ -418,6 +418,25 @@
       "folder": "Super Mario 64 HD",
       "description": "Super Mario 64 on the Xbox 360 with the SM64 Reloaded HD textures in place of the originals, made on a PC by a patcher that loads them from a folder beside the game.",
       "pc_steps": "1. On a PC with Python 3.8 or newer, run: pip install numpy pillow pycryptodome\n2. Download Sm64.Github.7z from the port's GitHub page and unpack it.\n3. In that folder, run: python make_sm64_hd.py. It downloads the SM64 Reloaded HD pack (about 210 MB) if it isn't there.\n4. Copy the game folder's sm64.xex and hdtex folder, side by side, to the console."
+    },
+    {
+      "name": "Sonic Mania (RSDKv5)",
+      "author": "UncreativeXenon",
+      "repo": "UncreativeXenon/RSDKv5-Decompilation",
+      "asset": "RSDKv5_v0_1_3.zip",
+      "installs": true,
+      "folder": "Sonic Mania",
+      "description": "Sonic Mania on the Retro Engine v5 decompilation: graphics, sound, multiplayer, shaders, the video scenes and mods. Needs Data.rsdk from your own Sonic Mania (Steam's or a console's).",
+      "pc_steps": "1. From your own Sonic Mania (Steam's, or a console version's), take Data.rsdk.\n2. Copy it beside RSDKv5.xex in the port's folder on the console."
+    },
+    {
+      "name": "gMod 360",
+      "author": "sebbz360",
+      "repo": "sebbz360/gMod360",
+      "asset": "gManagerBeta-v3b4.zip",
+      "folder": "gMod 360",
+      "description": "A Garry's Mod-style sandbox made from your own Xbox 360 copy of The Orange Box, with its Title Update 5: physics props, ragdolls, Garry's Mod weapons and addons. gManager, a Windows program, builds it. A beta.",
+      "pc_steps": "1. Copy your Orange Box's game folder (with default.xex, hl2 and ep2) to a PC, extracted from its disc image if it is one, with its Title Update 5 file.\n2. Unpack gManagerBeta-v3b4.zip on a Windows 10 or 11 PC and run gManager.exe.\n3. Pick the game folder and the update file, and press Inject gMod. It needs about 4 GB free.\n4. Copy the folder to the console, as Hdd1:\\Games\\gMod, say."
     }
   ],
   "listed_ports": [

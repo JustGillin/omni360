@@ -59,8 +59,10 @@ the maker's yes). Doom 64, Wave Race 64 and Wind Waker's repos are empty.
   officialmelon's remake, with the game's files), WiiDash 360 (Geometry Dash;
   "slop port", its README says never built, but the release has a .xex).
   Both installed on the console with b885. OpenWheels loses 57 files whose
-  names are over the drive's 42 characters (character and vehicle sprites):
-  not launched yet to see what that breaks.
+  names are over the drive's 42 characters (character and vehicle sprites).
+  Both launched from the Ports library the same day: WiiDash plays Stereo
+  Madness; OpenWheels reaches the menu, character select and level 1 with
+  Business Guy. Other characters weren't tried.
 - **pc_ports that install**: Quake III: Team Arena and OpenArena
   (ioQuake360's `_ta` and `_oa` builds). OpenArena's `baseoa` comes from
   openarena.ws on a PC, as `game.take` can't fill a sub-folder.
@@ -69,6 +71,33 @@ the maker's yes). Doom 64, Wave Race 64 and Wind Waker's repos are empty.
 - Not added: Gold Clicker (pl5492802-tech/gold-click) is an original clicker
   that updates itself from update.json, so homebrew, not a port: the
   Homebrew page only, with its maker's yes.
+
+## Batch 4 (2026-12-29)
+
+Tokyo's sitemap had no new ports since the survey (its 21 new posts that
+match `port` are retail games: "sports", Portal, Motorsport).
+
+- **pc_ports that install**: Sonic Mania (UncreativeXenon's RSDKv5
+  decompilation, `RSDKv5_v0_1_3.zip`: `Shaders\` and `RSDKv5.xex` at the top;
+  the user adds `Data.rsdk`). Not installed on the console.
+- **pc_ports made on a PC**: gMod 360 (sebbz360: gManager.exe builds a Garry's
+  Mod-style sandbox from your own Orange Box and its TU5).
+- **Already on the Homebrew page** (the ConsoleMods repo), so not added as
+  ports: Beats of Rage, Pac-Man Colors, Flashback (Reminiscene360), Super
+  Mario War, A Little More Intense Snake, Bermuda Syndrome (xBermuda360).
+- **Not ports**: Perfil360 Horizon (ZenithUzu: a profile editor and
+  achievement unlocker, homebrew), Gold Clicker.
+- Matherzinho's new repos (Barnyard, NSMBW, Alien Trilogy, Batman & Robin,
+  GTA LCS, AvP) were already listed by the daily finder. Doom 64, Wave Race
+  64, Wind Waker, Gunzle-360 and CS-1.6 are still empty repos.
+- **Still without a page we accept**: Power Instinct 2, Pokémon Type Wild,
+  Hollow Knight, SuperTuxKart, Doom 64 and Counter-Strike 1.6 (YouTube),
+  Slendytubbies (Game Jolt), Run and Gun (Facebook), Parasite Eve HD
+  (XeCrippy: no GitHub user, and xecrippy.github.io is a 404), Fallout
+  (Karoless: GitHub has nothing of theirs), Super Mario 64 Split Screen
+  (ZenithUzu: no repo), Street Chaves (BOXXY: no post link), Stardew Valley
+  (pidiotto: no post link), Cube Master and Gunzle (Reddit, no art),
+  Slither.io (MW, YouTube), Sonic.exe and Subway Surfers (no credits).
 
 ## Found for batch 2 (as first surveyed)
 

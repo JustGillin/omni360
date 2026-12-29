@@ -1,0 +1,4 @@
+LaunchBox Games Database, Sonic Mania (Xbox One):
+box: https://images.launchbox-app.com/f07b97ab-ab59-46ed-8541-02848a3f4463.jpg
+wallpaper: https://images.launchbox-app.com/da83d6c4-4a5d-4151-a0df-1f20a8f7c743.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

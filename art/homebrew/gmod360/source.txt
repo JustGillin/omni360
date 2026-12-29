@@ -1,0 +1,4 @@
+LaunchBox Games Database, Garry's Mod (Windows):
+box: https://images.launchbox-app.com/b734abfc-5021-48fc-926c-e6a79f2f9aa1.png
+wallpaper: https://images.launchbox-app.com/103706f7-d4ab-4c0a-9e7e-8e1a917023bd.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

@@ -63,7 +63,7 @@ a link to its maker's page.
 
 ## Made on a PC
 
-41 ports, marked **PC REQUIRED** in the Store. For some, **Install** brings the console's part first, and you add the files from your own copy.
+43 ports, marked **PC REQUIRED** in the Store. For some, **Install** brings the console's part first, and you add the files from your own copy.
 
 | Port | Made by | In the Store |
 |---|---|---|
@@ -83,6 +83,7 @@ a link to its maker's page.
 | [Deus Ex](https://github.com/JuggyMcNutty/port-ex-machina) | JuggyMcNutty | Install, then add your files |
 | [Everything is Crab](https://github.com/dougieprishpreed/crab360) | dougieprishpreed | Made on your PC |
 | [Five Nights at Freddy's (Recomp)](https://github.com/Sergey004/FNAF1-Recomp-proj) | Sergey004 | Install, then add your files |
+| [gMod 360](https://github.com/sebbz360/gMod360) | sebbz360 | Made on your PC |
 | [God of War Collection](https://github.com/rogerzinho9/gow-collection-x360) | rogerzinho9 | Made on your PC |
 | [Grand Theft Auto 2](https://github.com/MDashK/Grand-Theft-Auto-2-Recompiled) | MDashK | Install, then add your files |
 | [Halo 360 FPS](https://github.com/ardashev120101/Halo360FPS) | ardashev120101 | Made on your PC |
@@ -102,6 +103,7 @@ a link to its maker's page.
 | [Sonic 1 Forever](https://github.com/MDashK/TeamForever-v4-1.3) | MDashK | Install, then add your files |
 | [Sonic 2 Absolute](https://github.com/MDashK/TeamForever-v4-1.3) | MDashK | Made on your PC |
 | [Sonic 3 A.I.R.](https://github.com/MDashK/sonic3air-xbox360) | MDashK | Install, then add your files |
+| [Sonic Mania (RSDKv5)](https://github.com/UncreativeXenon/RSDKv5-Decompilation) | UncreativeXenon | Install, then add your files |
 | [Sonic R](https://github.com/MDashK/sonic-r-xbox360) | MDashK | Install, then add your files |
 | [Strife](https://github.com/owl8319-source/strife360) | owl8319-source | Install, then add your files |
 | [Super Mario 64 HD](https://github.com/Anes223HD/Super-Mario-64-HD-Xbox360) | Anes223HD | Made on your PC |
