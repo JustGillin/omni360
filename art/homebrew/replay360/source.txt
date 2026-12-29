@@ -1,0 +1,3 @@
+cover: https://raw.githubusercontent.com/samueljoseramosgomez/tube360-ultra/main/client/x360/aurora/boxart-900x600.png (its front, x 484-900, y 52-530)
+wallpaper: https://raw.githubusercontent.com/samueljoseramosgomez/tube360-ultra/main/client/x360/aurora/background-1280x720.png
+Permission: issue #195, from the maker.

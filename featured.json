@@ -78,13 +78,13 @@
   ],
   "homebrew": [
     {
-      "name": "XenonNow",
-      "author": "PrincessGhostface",
-      "repo": "PrincessGhostface/XenonNow",
-      "asset": ".zip",
-      "folder": "XenonNow",
+      "name": "AnyLink 360",
+      "author": "Tupapa2712",
+      "repo": "Tupapa2712/AnyLink360",
+      "asset": "-omni360.zip",
+      "folder": "AnyLink 360 Manager",
       "kind": "app",
-      "description": "Cloud gaming on the Xbox 360: an unofficial GeForce NOW client. Sign in with your phone, pick from your library and the catalog, and stream your PC games to the console with sound and your controller.\n\nNeeds your own GeForce NOW account. Not made or approved by NVIDIA, whose terms don't allow unofficial clients, so its maker suggests a spare account. A wired connection works best."
+      "description": "Modern controllers, headsets, keyboards, mice and network adapters on a modded Xbox 360: PlayStation, Xbox One, Switch and other controllers by cable, Bluetooth or receiver, Bluetooth or USB audio, guitars and drums, and wired or Wi-Fi network adapters. Bluetooth needs a USB Bluetooth adapter.\n\nOpen AnyLink 360 Manager and choose Install to add the plugin, which loads when the console starts. Back up launch.ini first: if the console doesn't start properly, remove the AnyLink360 line from it on a PC."
     },
     {
       "name": "Tube360",
@@ -96,6 +96,15 @@
       "description": "YouTube on the Xbox 360, with no PC needed: your own account, live streams, 720p at 60 fps, and sound through a Google Nest. It updates itself from its own Settings.\n\nIt sends crash reports to its maker unless you turn them off in its Settings."
     },
     {
+      "name": "Replay 360 Ultra",
+      "author": "samueljoseramosgomez",
+      "repo": "samueljoseramosgomez/tube360-ultra",
+      "asset": ".zip",
+      "folder": "Replay360",
+      "kind": "app",
+      "description": "Videos, Shorts, live streams and music on the Xbox 360, with no PC needed, plus a player for the songs on your own drives, and levels, achievements and friends. An unofficial community version based on Tube360 by Pedro Henrique Quadro (Revive360). It updates itself from its own Settings.\n\nSigning in is optional. It sends error reports and an anonymous usage count to its maker unless you turn them off in its Settings. If you use Progress, your display name is public in its rankings."
+    },
+    {
       "name": "Blue360",
       "author": "sebastian09781",
       "repo": "sebastian09781/Blue360",
@@ -103,6 +112,15 @@
       "folder": "Blue360",
       "kind": "app",
       "description": "Bluetooth controllers, A2DP wireless audio, and background MP3 playback for RGH, JTAG, and ABadAvatar Xbox 360 consoles. Pair up to 4 modern controllers (Xbox One/Series BLE, DualShock 3/4, DualSense, Switch Pro) and wireless headphones controlled right from the Xbox Guide.\n\nRequires DashLaunch and a USB Bluetooth dongle (CSR8510 A10 recommended). Installs its DashLaunch plugin from the app.\n\nIn beta: it can freeze the console, so turn controllers off before unplugging the dongle."
+    },
+    {
+      "name": "XenonNow",
+      "author": "PrincessGhostface",
+      "repo": "PrincessGhostface/XenonNow",
+      "asset": ".zip",
+      "folder": "XenonNow",
+      "kind": "app",
+      "description": "Cloud gaming on the Xbox 360: an unofficial GeForce NOW client. Sign in with your phone, pick from your library and the catalog, and stream your PC games to the console with sound and your controller.\n\nNeeds your own GeForce NOW account. Not made or approved by NVIDIA, whose terms don't allow unofficial clients, so its maker suggests a spare account. A wired connection works best."
     },
     {
       "name": "Stremio360",

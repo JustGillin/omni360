@@ -1,0 +1,2 @@
+cover: https://raw.githubusercontent.com/Tupapa2712/AnyLink360/main/aurora_assets/cover_front_600x849.png
+wallpaper: https://raw.githubusercontent.com/Tupapa2712/AnyLink360/main/aurora_assets/background_1280x720.png
