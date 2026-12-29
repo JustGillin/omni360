@@ -106,7 +106,7 @@ def main():
                 current = f.read()
         except OSError:
             current = ''
-        if current != text:
+        if current.replace('\r\n', '\n') != text:  # a Windows checkout's line endings aside
             print('docs/ports.md is out of date: run python tools/make_ports_page.py')
             return 1
         print('docs/ports.md matches featured.json.')
