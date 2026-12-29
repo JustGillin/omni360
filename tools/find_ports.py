@@ -109,6 +109,16 @@ TOOL = re.compile(r'\b(plugins?|dashlaunch|emulators?|dashboard|dash|xbdm|rpc|sd
                   r'player|media|tool\w*|parser|extractor|server|framework|engine|hypervisor|usb|bluetooth|'
                   r'recompiler|xenonrecomp|fork of|issues|list|files|portfolio)\b', re.I)
 NOT_INCLUDED = re.compile(r'\b(?:game |rom |iso )?(?:files?|data|assets) (?:are |is )?not included\b', re.I)
+# Nor does "not an emulator", "no game files or SDK included", "1-4 players",
+# "built with the Xbox 360 SDK" or a game whose name has one of TOOL's words
+# (Mario Kart: Double Dash).
+NOT_A_TOOL = re.compile(r"\b(?:not|without|no|isn'?t|never) (?:an? |any )?emulat\w*|"
+                        r"\bno (?:game |rom |iso )?(?:files?|data|assets)(?: or \w+)? (?:are |is )?included\b|"
+                        r"\bdouble ?dash\b|\b\d+(?: ?[-–] ?\d+)? players?\b|"
+                        r"\b(?:with|using|on) (?:the |microsoft'?s )?(?:xbox ?360 )?(?:sdk|xdk)\b", re.I)
+# "Native Xbox 360 (RGH) port of Mario Kart: Double Dash!!" is a game, whatever
+# TOOL's words come later ("a custom movie player"). Emulators say "a port of".
+NATIVE_PORT = re.compile(r"\bnative (?:xbox ?360 |x360 )?(?:\([\w/ ]+\) )?port of\b", re.I)
 PORT_WORD = re.compile(r'\b(port(?:s|ed|ing)?\b|recomp\w*|decomp\w*|reimplementation|source port)\b', re.I)
 # A README about the console itself.
 CONSOLE = re.compile(r'\b(xex|libxenon|xenon|xdk|rgh|jtag|aurora|freestyle dash|xbox 360 console|on (?:your|the|a) (?:xbox 360|360))\b', re.I)
@@ -502,7 +512,8 @@ def examine(full, meta=None):
     hit = CACHE.get(key)
     if hit and hit.get('pushed_at') == meta.get('pushed_at'):
         return hit.get('result')
-    result = None if meta.get('archived') else sort_repo(meta)
+    # An empty repo (size 0) is a name and nothing more: Doom-64---Xbox-360-Port.
+    result = None if meta.get('archived') or meta.get('size') == 0 else sort_repo(meta)
     CACHE[key] = {'pushed_at': meta.get('pushed_at'), 'result': result}
     return result
 
@@ -537,9 +548,12 @@ def sort_repo(meta):
     title = meta.get('name', '').replace('-', ' ').replace('_', ' ') + ' ' + desc
     # "PS Vita port to Xbox 360" comes from the Vita and goes to the 360.
     away = FROM_360.search(title) or (AWAY.search(title) and not TO_360_PLAIN.search(title))
-    console = CONSOLE.search(text)
+    # A repo with no README says what it is in its name alone
+    # (SuperMarioStrikers-X360). With a README, the README has to say it: a
+    # macOS port "of Naruto: Rise of a Ninja for Xbox 360" names the 360 too.
+    console = CONSOLE.search(text) or (not readme.strip() and TO_360.search(title))
     # "Game files not included" says nothing about it being a tool.
-    tool = TOOL.search(NOT_INCLUDED.sub('', title))
+    tool = None if NATIVE_PORT.search(title) else TOOL.search(NOT_A_TOOL.sub('', NOT_INCLUDED.sub('', title)))
 
     if xex:
         group = 'ready'
