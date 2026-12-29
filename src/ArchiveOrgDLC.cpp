@@ -977,6 +977,152 @@ static unsigned long MemberContentType(const char *internalPath)
     return (digits > 0) ? value : 0;
 }
 
+// A ZIP's file list, for an Arcade game kept as a ZIP rather than a RAR
+// (GoldenEye 007's never-released XBLA build): the list is all in one place
+// at the end, its central directory, so two Range requests read it. A
+// stored member is read straight out of the ZIP, as a stored RAR member is;
+// a compressed one comes from archive.org's extraction (ExtractOnServer),
+// which takes it whole up to EXTRACTED_SIZE_LIMIT - the console doesn't
+// inflate a ZIP member as it lands. ZIP64 and encrypted members are left out.
+static int ListZipMembers(const DlcRarMatch &pack, const std::string &url, DlcMember *outMembers, int maxMembers,
+                          const char *authHeader, void printFunction(const char *_format, ...))
+{
+    const unsigned long long archiveSize = pack.size;
+    if (archiveSize < 22)
+        return -1;
+    struct SessionGuard
+    {
+        HttpsSession *session;
+        ~SessionGuard() { HttpsSessionClose(session); }
+    } guard = { HttpsSessionOpen(printFunction) };
+    std::string cachedDatanodeUrl;
+
+    // The end of central directory record, in the last 64 KB and a bit: its
+    // comment can be up to 65535 bytes.
+    const unsigned long tailMax = 65536 + 22;
+    const unsigned long tailLen = archiveSize < tailMax ? (unsigned long)archiveSize : tailMax;
+    unsigned char *tail = (unsigned char *)malloc(tailLen + 1);
+    if (tail == NULL)
+        return -1;
+    char range[64];
+    _snprintf(range, sizeof(range), "Range: bytes=%I64u-%I64u\r\n", archiveSize - tailLen, archiveSize - 1);
+    unsigned long long got = tailLen;
+    int status = HttpGetFollowRedirect(url, (char *)tail, &got, range, authHeader, printFunction, &cachedDatanodeUrl,
+                                       guard.session);
+    if ((status != 206 && status != 200) || got != tailLen)
+    {
+        printFunction("ERROR: couldn't read the end of the ZIP (status %d, %I64u bytes)\n", status, got);
+        free(tail);
+        return -1;
+    }
+    long eocd = -1;
+    for (long i = (long)tailLen - 22; i >= 0; --i)
+    {
+        if (tail[i] == 'P' && tail[i + 1] == 'K' && tail[i + 2] == 5 && tail[i + 3] == 6)
+        {
+            eocd = i;
+            break;
+        }
+    }
+    if (eocd < 0)
+    {
+        printFunction("ERROR: not a ZIP archive - no end of its file list\n");
+        free(tail);
+        return -1;
+    }
+    const unsigned long dirSize = ReadLE32(tail + eocd + 12);
+    const unsigned long dirStart = ReadLE32(tail + eocd + 16);
+    free(tail);
+    if (dirStart == 0xFFFFFFFFUL || dirSize == 0 || dirSize > 1024 * 1024 || (unsigned long long)dirStart + dirSize > archiveSize)
+    {
+        printFunction("ERROR: the ZIP's file list can't be read here (ZIP64, or %lu bytes at %lu)\n", dirSize, dirStart);
+        return -1;
+    }
+    unsigned char *dir = (unsigned char *)malloc(dirSize + 1);
+    if (dir == NULL)
+        return -1;
+    _snprintf(range, sizeof(range), "Range: bytes=%lu-%lu\r\n", dirStart, dirStart + dirSize - 1);
+    got = dirSize;
+    status = HttpGetFollowRedirect(url, (char *)dir, &got, range, authHeader, printFunction, &cachedDatanodeUrl,
+                                   guard.session);
+    if ((status != 206 && status != 200) || got != dirSize)
+    {
+        printFunction("ERROR: couldn't read the ZIP's file list (status %d)\n", status);
+        free(dir);
+        return -1;
+    }
+    printFunction("ZIP archive\n");
+
+    int count = 0;
+    unsigned long at = 0;
+    while (at + 46 <= dirSize && count < maxMembers)
+    {
+        const unsigned char *e = dir + at;
+        if (ReadLE32(e) != 0x02014B50UL)
+            break;
+        const unsigned short flags = ReadLE16(e + 8);
+        const unsigned short method = ReadLE16(e + 10);
+        const unsigned long packed = ReadLE32(e + 20);
+        const unsigned long unpacked = ReadLE32(e + 24);
+        const unsigned short nameLen = ReadLE16(e + 28);
+        const unsigned short extraLen = ReadLE16(e + 30);
+        const unsigned short commentLen = ReadLE16(e + 32);
+        const unsigned long localAt = ReadLE32(e + 42);
+        if (at + 46 + nameLen > dirSize)
+            break;
+        DlcMember member;
+        memset(&member, 0, sizeof(member));
+        const size_t copy = nameLen < sizeof(member.internalPath) - 1 ? nameLen : sizeof(member.internalPath) - 1;
+        memcpy(member.internalPath, e + 46, copy);
+        member.internalPath[copy] = '\0';
+        at += 46 + nameLen + extraLen + commentLen;
+
+        // Its path as a RAR's reads, with backslashes: PrepareMember splits
+        // on them to build archive.org's address for it.
+        for (char *p = member.internalPath; *p != '\0'; ++p)
+        {
+            if (*p == '/')
+                *p = '\\';
+        }
+        const size_t len = strlen(member.internalPath);
+        if (len == 0 || member.internalPath[len - 1] == '\\')
+            continue; // a folder
+        if ((flags & 1) != 0 || packed == 0xFFFFFFFFUL || unpacked == 0xFFFFFFFFUL || localAt == 0xFFFFFFFFUL)
+        {
+            printFunction("  Skipping a member that's encrypted or ZIP64: %s\n", member.internalPath);
+            continue;
+        }
+        if (!MemberContentPath(pack, member.internalPath, member.contentPath, sizeof(member.contentPath)))
+        {
+            printFunction("  Skipping a file outside the content folders: %s\n", member.internalPath);
+            continue;
+        }
+        if (MemberContentType(member.contentPath) == STFS_CONTENT_AVATAR_ITEM)
+            continue;
+        member.packSize = packed;
+        member.unpSize = unpacked;
+        member.stored = method == 0 && packed == unpacked;
+        if (member.stored)
+        {
+            // Where its bytes start: after the local header, whose name and
+            // extra field needn't be the same length as the list's.
+            unsigned char local[31];
+            _snprintf(range, sizeof(range), "Range: bytes=%lu-%lu\r\n", localAt, localAt + 29);
+            got = 30;
+            status = HttpGetFollowRedirect(url, (char *)local, &got, range, authHeader, printFunction,
+                                           &cachedDatanodeUrl, guard.session);
+            if ((status == 206 || status == 200) && got == 30 && ReadLE32(local) == 0x04034B50UL)
+                member.dataStart = (unsigned long long)localAt + 30 + ReadLE16(local + 26) + ReadLE16(local + 28);
+            else
+                member.stored = false; // archive.org's extraction, then
+        }
+        member.canUnpack = false;
+        outMembers[count++] = member;
+    }
+    free(dir);
+    return count;
+}
+
 int ListDlcMembers(const DlcRarMatch &pack,
                    DlcMember *outMembers, int maxMembers,
                    const char *authHeader, void printFunction(const char *_format, ...),
@@ -986,6 +1132,17 @@ int ListDlcMembers(const DlcRarMatch &pack,
 
     const unsigned long long archiveSize = pack.size;
     std::string url = PackUrl(pack);
+
+    const size_t nameLen = strlen(pack.filename);
+    if (nameLen > 4 && _stricmp(pack.filename + nameLen - 4, ".zip") == 0)
+    {
+        if (progressFn != NULL && !progressFn(0, archiveSize, 0, 0))
+            return -1; // cancelled
+        const int zipCount = ListZipMembers(pack, url, outMembers, maxMembers, authHeader, printFunction);
+        if (progressFn != NULL && zipCount >= 0)
+            progressFn(archiveSize, archiveSize, zipCount, 0);
+        return zipCount;
+    }
 
     if (progressFn != NULL && !progressFn(0, archiveSize, 0, 0))
         return -1; // cancelled

@@ -355,6 +355,7 @@ NOT_PLAYABLE = Not playable
 UNTESTED = Untested
 PLAYERS_HAVE_REPORTED = Players have reported: {1}
 STORE_NO_ENTRY_NO_FILE = The Xbox Live catalog has no entry for this game, so there's no synopsis or screenshots - and nobody has uploaded it, so there's nothing to install.
+ARCADE_NEVER_RELEASED = Never released. This game was made for Xbox Live Arcade but never came out; this is a build of it that leaked later, not an official release.
 STORE_NO_ENTRY = The Xbox Live catalog has no entry for this game, so there's no synopsis or screenshots. It can still be installed, bud.
 STORE_CATALOG_UNREACHABLE_NO_FILE = The Xbox Live catalog can't be reached from this console, so there's no synopsis or screenshots - and nobody has uploaded this game, so there's nothing to install.
 STORE_CATALOG_UNREACHABLE = The Xbox Live catalog can't be reached from this console, so there's no synopsis or screenshots. It can still be installed.

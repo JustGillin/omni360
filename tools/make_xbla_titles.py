@@ -45,6 +45,16 @@ SETS = {
         "what": "Xbox Live Arcade games",
         "game_types": [0x000D0000],
         "loose": None,
+        # Single games kept in items of their own, each one file - a .zip
+        # is fine (the console reads its file list as it does a RAR's) - with
+        # the name the Store shows. Only ones the maintainer chose: each is
+        # listed with the collection's games, under its own item.
+        "extras": [
+            # Rare's GoldenEye 007 remaster for Xbox Live Arcade, finished
+            # and never released; its build leaked in 2021.
+            {"item": "golden-eye-007-xbla-retail", "file": "GoldenEye_007_XBLA_Retail.zip",
+             "name": "GoldenEye 007 Remastered"},
+        ],
     },
     "xblig": {
         "items": ["XBOX_360_XBLIG_%d" % n for n in range(1, 6)],
@@ -61,6 +71,7 @@ SETS = {
         # console's install does the same (ArchiveOrgDLC.cpp's
         # ContentRelativePath).
         "loose": (0x584E07D2, 0x00000002),
+        "extras": [],
     },
 }
 CHUNK = 64 * 1024        # bytes asked for at a time; most RARs' headers fit in the first
@@ -219,6 +230,26 @@ def list_rar5(r, start):
             entries.append((name, unp, bool(file_flags & 1)))
         offset += total + data
     return entries
+
+
+def list_zip(r, size):
+    """A ZIP's list, from its central directory at the end: (name, size,
+    folder) as list_rar gives them, with backslashes."""
+    tail_len = min(size, 65536 + 22)
+    tail = r.read(size - tail_len, tail_len)
+    i = tail.rfind(b"PK\x05\x06")
+    if i < 0:
+        raise ValueError("not a ZIP")
+    dir_size, dir_start = struct.unpack("<II", tail[i + 12:i + 20])
+    d = r.read(dir_start, dir_size)
+    out, p = [], 0
+    while p + 46 <= len(d) and d[p:p + 4] == b"PK\x01\x02":
+        unpacked = struct.unpack("<I", d[p + 24:p + 28])[0]
+        n, x, c = struct.unpack("<HHH", d[p + 28:p + 34])
+        name = d[p + 46:p + 46 + n].decode("utf-8", "replace").replace("/", "\\")
+        out.append((name.rstrip("\\"), unpacked, name.endswith("\\")))
+        p += 46 + n + x + c
+    return out
 
 
 def list_rar(r):
@@ -380,6 +411,25 @@ def main():
         json.dump(cache, open(cache_path, "w", encoding="utf-8"))
         print("%s: asked about %d, %d from the cache" % (item, asked, len(rars) - asked))
 
+    # The extra single games, each in an item of its own after the set's.
+    names = {}
+    for k, extra in enumerate(S["extras"]):
+        status, body = fetch("https://archive.org/metadata/%s" % extra["item"])
+        meta = json.loads(body)
+        f = next(f for f in meta["files"] if f["name"] == extra["file"])
+        size = int(f["size"])
+        url = "https://%s%s/%s" % (meta["server"], meta["dir"], urllib.parse.quote(f["name"]))
+        reader = RarReader(url, auth)
+        if extra["file"].lower().endswith(".zip"):
+            entry = {"size": size, "format": "zip", "entries": list_zip(reader, size)}
+        else:
+            fmt, entries = list_rar(reader)
+            entry = {"size": size, "format": fmt, "entries": entries}
+        pk = packages(entry["entries"], S["loose"])
+        print("%s: %s, %d packages" % (extra["item"], extra["file"], len(pk)))
+        rows.append((len(items) + k, extra["file"], size, entry, pk))
+        names[extra["file"]] = extra["name"]
+
     # The table: one game per RAR that holds a package.
     games, skipped, several = [], [], []
     for index, rar, size, entry, pk in rows:
@@ -392,7 +442,7 @@ def main():
         if "misc games without title" in rar.lower():
             skipped.append((rar, "unnamed games, each also uploaded on its own"))
             continue
-        name = shown_name(rar[:-4])
+        name = names.get(rar) or shown_name(rar[:-4])
         kinds = {}
         for p in pk:
             kinds[p[1]] = kinds.get(p[1], 0) + 1
@@ -441,6 +491,8 @@ def main():
     L.append("// The %s in archive.org's %s, one RAR each, sorted by" % (S["what"], ", ".join(items)))
     L.append("// name. Title IDs are from each RAR's own file list, which keeps the")
     L.append("// packages under TITLEID\\CONTENTTYPE\\ folders.")
+    for extra in S["extras"]:
+        L.append("// Also %s, in archive.org's %s." % (extra["name"], extra["item"]))
     L.append("// %d games; %d RARs held no package and are left out." % (len(games), len(skipped)))
     L.append("")
     L.append("#ifndef %s" % guard)
@@ -468,7 +520,8 @@ def main():
     L.append("")
     L.append("#ifdef %s_TITLES_DATA" % macro)
     L.append("")
-    L.append("static const char *const k%sItems[] = { %s };" % (prefix, ", ".join('"%s"' % i for i in items)))
+    every_item = items + [extra["item"] for extra in S["extras"]]
+    L.append("static const char *const k%sItems[] = { %s };" % (prefix, ", ".join('"%s"' % i for i in every_item)))
     L.append("")
     L.append("static const XblaGame k%sGames[] =" % prefix)
     L.append("{")

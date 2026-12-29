@@ -24200,6 +24200,19 @@ static StoreGameView MakeStoreGameView(Shell &shell, const Library &lib)
         view.unavailable = true;
         view.buttonDisabled[STORE_GAME_BUTTON_DLC] = view.buttonDisabled[STORE_GAME_BUTTON_UPDATES] = true;
     }
+    if (g_storeArcade != NULL && ArcadeSetOf(g_storeArcade) == ARCADE_XBLA && g_storeArcade->item > 0)
+    {
+        // An Arcade game from an item of its own, not the collection's
+        // (make_xbla_titles.py's extras): so far only games that never came
+        // out, which Xbox Live's catalog may know nothing of. Said first,
+        // ahead of any synopsis, so nobody takes it for a release.
+        static char neverReleased[sizeof(g_gameAbout)];
+        _snprintf(neverReleased, sizeof(neverReleased), "%s%s%s", Tr(STR_ARCADE_NEVER_RELEASED),
+                  view.description != NULL && view.description[0] != '\0' ? "\n" : "",
+                  view.description != NULL ? view.description : "");
+        neverReleased[sizeof(neverReleased) - 1] = '\0';
+        view.description = neverReleased;
+    }
     if (g_storeGame.titleId == 0 && g_storeArcade == NULL)
     {
         // Homebrew without a title ID (issue #38): no DLC or updates to find.

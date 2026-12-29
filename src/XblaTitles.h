@@ -3,7 +3,8 @@
 // The Xbox Live Arcade games in archive.org's XBOX_360_XBLA, one RAR each, sorted by
 // name. Title IDs are from each RAR's own file list, which keeps the
 // packages under TITLEID\CONTENTTYPE\ folders.
-// 743 games; 4 RARs held no package and are left out.
+// Also GoldenEye 007 Remastered, in archive.org's golden-eye-007-xbla-retail.
+// 744 games; 4 RARs held no package and are left out.
 
 #ifndef XBLA_TITLES_H
 #define XBLA_TITLES_H
@@ -22,12 +23,12 @@ struct XblaGame
                                  // in TITLEID\CONTENTTYPE\ under the content folder
 };
 
-#define XBLA_GAME_COUNT 743
+#define XBLA_GAME_COUNT 744
 #define XBLA_MAX_LETTER_GAMES 97 // the most under one A-Z tile
 
 #ifdef XBLA_TITLES_DATA
 
-static const char *const kXblaItems[] = { "XBOX_360_XBLA" };
+static const char *const kXblaItems[] = { "XBOX_360_XBLA", "golden-eye-007-xbla-retail" };
 
 static const XblaGame kXblaGames[] =
 {
@@ -300,6 +301,7 @@ static const XblaGame kXblaGames[] =
     { "Goat Simulator - Mmore Goatz", "Goat Simulator - Mmore Goatz.rar", 348234554ULL, 0x584114AD, 0x000D0000, 1, 0, 'G', "CB6E68F1C44AC7C2381312E08E5ED7C6C7EB6C2258" },
     { "God Mode", "God Mode.rar", 1020906776ULL, 0x584113CF, 0x000D0000, 1, 0, 'G', "02F2EE1A96063721AD63ADC41F3EB631C7B9DAD458" },
     { "Golden Axe", "Golden Axe.rar", 62742848ULL, 0x58410862, 0x000D0000, 1, 0, 'G', "89A6BC2BD0BE207A0A8344D8C43EB49AB2B0AE5658" },
+    { "GoldenEye 007 Remastered", "GoldenEye_007_XBLA_Retail.zip", 372578079ULL, 0x584108A9, 0x000D0000, 1, 1, 'G', "30BA92710985645EF623D4A6BA9E8EFFAEC62617" },
     { "Golf Tee It Up!", "Golf Tee It Up!.rar", 155461380ULL, 0x584108A1, 0x000D0000, 1, 0, 'G', "3AD72F6449B304C50930D69B7449DB30505D3A4758" },
     { "Goosebumps The Game", "Goosebumps The Game.rar", 292335334ULL, 0x5841149F, 0x000D0000, 1, 0, 'G', "A9199108873947D576F925D6BA48E5D870EBB8DF58" },
     { "Gotham City Impostors", "Gotham City Impostors.rar", 2114256893ULL, 0x58410A65, 0x000D0000, 1, 0, 'G', "65B362637260A8DB513CBBAA7BCA54F0DE8572D558" },
