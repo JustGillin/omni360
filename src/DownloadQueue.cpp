@@ -200,6 +200,8 @@ static void SaveQueueStateLocked()
             AppendQueueStateText(text, QUEUE_STATE_MAX, &at, "job=homebrew\ntitle=%s\nkind=%s\nfolder=%s\nmirror=%s\n",
                                  job.homebrew.title, job.homebrew.kindFolder, job.homebrew.folder,
                                  job.homebrew.mirror);
+            if (job.homebrew.size > 0)
+                AppendQueueStateText(text, QUEUE_STATE_MAX, &at, "size=%I64u\n", job.homebrew.size);
             for (int u = 0; u < job.homebrew.urlCount && u < HOMEBREW_MAX_URLS; ++u)
                 AppendQueueStateText(text, QUEUE_STATE_MAX, &at, "url=%s\n", job.homebrew.urls[u]);
             if (job.homebrew.unpack[0] != '\0')
@@ -1297,6 +1299,26 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
             return;
         }
 
+        // Short of the size the Store gave: the transfer ended early without
+        // saying so - the PC helper taking over part way through a resumed
+        // one answers 206 as if it were whole. Kept, so installing it again
+        // asks for the rest, rather than unpacked into "not a 7z archive"
+        // (issue #198). Longer than that is no good to carry on from.
+        // The LAN mirror's files aren't held to it.
+        const unsigned long long got = FileSizeOf(archive);
+        if (i == 0 && hb.size > 0 && got != hb.size && _strnicmp(url, "http://", 7) != 0)
+        {
+            dprintf("[homebrew] %s came down as %I64u bytes of %I64u - %s\n", UrlFileName(url), got, hb.size,
+                    got < hb.size ? "keeping it to carry on from" : "throwing it away");
+            if (got > hb.size)
+                remove(archive);
+            char detail[160];
+            TrFormat(detail, sizeof(detail), STR_DOWNLOAD_ENDED_EARLY, UrlFileName(url));
+            detail[sizeof(detail) - 1] = '\0';
+            SetResult(result, QUEUE_OUTCOME_FAILED, Tr(STR_DOWNLOAD_FAILED), detail);
+            return;
+        }
+
         // A port released as the .xex itself: saved as it is, under its own
         // name.
         if (UrlIsXex(hb.urls[i]))
@@ -1996,6 +2018,8 @@ void RestoreDownloadQueue(const char *authHeader)
                 CopyText(job.homebrew.mirror, sizeof(job.homebrew.mirror), value);
             else if (strcmp(key, "url") == 0 && job.homebrew.urlCount < HOMEBREW_MAX_URLS)
                 CopyText(job.homebrew.urls[job.homebrew.urlCount++], sizeof(job.homebrew.urls[0]), value);
+            else if (strcmp(key, "size") == 0)
+                job.homebrew.size = _strtoui64(value, NULL, 10);
             else if (strcmp(key, "port-unpack") == 0)
                 CopyText(job.homebrew.unpack, sizeof(job.homebrew.unpack), value);
             else if (strcmp(key, "port-xex") == 0)

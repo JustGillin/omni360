@@ -175,6 +175,11 @@ struct HomebrewJobSpec
     char kindFolder[512];
     char folder[64];
     char mirror[256]; // empty for none
+    // The size of urls[0]'s file when the Store knows it (a featured
+    // homebrew's or a port's), else 0. A download that ends short of it is
+    // kept to carry on from rather than unpacked: a 7z keeps its index at
+    // the end, so a short one only said "not a 7z archive" (issue #198).
+    unsigned long long size;
 
     // A port's (Featured.h): the release zip's folder to unpack, if not
     // folder's name, and the game it plays - its files fetched from

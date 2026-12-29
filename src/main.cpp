@@ -25425,6 +25425,7 @@ struct HomebrewShown
     int urlCount;
     const char *why;         // ...and this says why, under it all
     const FeaturedHomebrew *port; // a port's game, fetched with it; NULL for the rest
+    unsigned long long fileSize;  // urls[0]'s, when known; 0 if not
 };
 
 // A on an item: its details, and Install. Takes over the screen.
@@ -25555,6 +25556,7 @@ static void ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
     _snprintf(spec.mirror, sizeof(spec.mirror), "%s", mirror);
     spec.title[sizeof(spec.title) - 1] = spec.kindFolder[sizeof(spec.kindFolder) - 1] = '\0';
     spec.folder[sizeof(spec.folder) - 1] = spec.mirror[sizeof(spec.mirror) - 1] = '\0';
+    spec.size = spec.urlCount == 1 ? item.fileSize : 0;
     if (item.port != NULL)
     {
         const FeaturedHomebrew &port = *item.port;
@@ -25645,6 +25647,7 @@ static void ShowFeaturedHomebrew(Shell &shell, int index)
     {
         shown.urls = &url;
         shown.urlCount = 1;
+        shown.fileSize = item.size;
     }
     else
     {
