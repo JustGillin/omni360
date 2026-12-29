@@ -376,6 +376,7 @@ static void ReadHomebrew(const cJSON *root, const cJSON *portsRoot)
             {
                 CopyString(item, "pc_steps", hb.pc.steps, sizeof(hb.pc.steps));
                 hb.pcInstalls = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(item, "installs")) != 0;
+                hb.pcUsb = !hb.pcInstalls && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(item, "usb")) != 0;
             }
             if (pc && (hosted || hb.pc.steps[0] == '\0' || (hb.pcInstalls && hb.asset[0] == '\0')))
             {

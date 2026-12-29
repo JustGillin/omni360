@@ -337,6 +337,7 @@
       "repo": "ardashev120101/Halo360FPS",
       "asset": "Halo-360-FPS-Installer.html",
       "folder": "Halo 360 FPS",
+      "usb": true,
       "description": "Halo: Combat Evolved at 60 FPS on the Xbox 360: OpenCE, the PC rebuild of the game, built for the console and spread across all six of its threads. Campaign, local games against bots and online play on the OpenCE network. The game's files come from your own Halo disc image.",
       "pc_steps": "1. On a PC, download Halo-360-FPS-Installer.html from the port's GitHub page and open it in Chrome or Edge.\n2. Plug in a USB drive formatted MBR and FAT32, with at least 8 GB free.\n3. Choose your own Halo disc image (.xiso) and let the installer write the game to the drive.\n4. Plug the drive into the console and start Halo from Aurora."
     },

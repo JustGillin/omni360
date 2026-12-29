@@ -268,6 +268,10 @@ The entries are the ports', with no **game**, **url** or **unpack**, plus:
   with **unpack** if it's one folder of the zip; **pc_steps** then say what
   to add to it from the user's copy. Leave it out where the release is only
   a PC tool or the `.xex` has to be built.
+- **usb**: `true` for a port that plays from the USB drive its steps make
+  rather than from **Ports** (Halo 360 FPS's installer writes the game to a
+  drive). The details then say to start it from there, instead of where to
+  copy its folder. Not with **installs**.
 - **xex**: for a port whose folder has several `.xex` files and none is
   `default.xex` (Deus Ex's `DXLauncher.xex` beside its larger
   `DXEngine.xex`, Ibara's four), the one to start. Install writes it into

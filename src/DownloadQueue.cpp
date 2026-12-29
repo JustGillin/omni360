@@ -1313,7 +1313,8 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
             if (got > hb.size)
                 remove(archive);
             char detail[160];
-            TrFormat(detail, sizeof(detail), STR_DOWNLOAD_ENDED_EARLY, UrlFileName(url));
+            TrFormat(detail, sizeof(detail), got < hb.size ? STR_DOWNLOAD_ENDED_EARLY : STR_DOWNLOAD_TOO_BIG,
+                     UrlFileName(url));
             detail[sizeof(detail) - 1] = '\0';
             SetResult(result, QUEUE_OUTCOME_FAILED, Tr(STR_DOWNLOAD_FAILED), detail);
             return;

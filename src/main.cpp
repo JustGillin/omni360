@@ -25506,7 +25506,11 @@ static void ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
         // folder goes once it's made - it's installed from then on. One
         // that installs its console part says where the PC's files go after.
         body += std::string("\n\n") + Tr(STR_PORT_PC_STEPS) + "\n" + item.port->pc.steps;
-        if (!item.installed)
+        // One that plays from the USB drive its installer makes (Halo 360
+        // FPS) has no folder to copy to Ports.
+        if (item.port->pcUsb)
+            TrFormat(foot, sizeof(foot), STR_PORT_PC_PLAYS_FROM_USB);
+        else if (!item.installed)
             TrFormat(foot, sizeof(foot), item.port->pcInstalls ? STR_PORT_PC_INSTALL_THEN : STR_PORT_PC_COPY_TO,
                      kindFolder, item.folder);
         foot[sizeof(foot) - 1] = '\0';

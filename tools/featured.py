@@ -223,7 +223,7 @@ def check_homebrew(items, releases, errors, warnings):
             for field, most in HOMEBREW_FIELDS.items():
                 if len(item.get(field, '').encode('utf-8')) > most:
                     errors.append('%s: %s is longer than %d bytes' % (where, field, most))
-            for field in ('asset', 'game', 'url', 'unpack', 'xex', 'pc_steps', 'installs'):
+            for field in ('asset', 'game', 'url', 'unpack', 'xex', 'pc_steps', 'installs', 'usb'):
                 if field in item:
                     errors.append('%s: a listed port has no %s' % (where, field))
             folder = item.get('folder', '')
@@ -244,6 +244,8 @@ def check_homebrew(items, releases, errors, warnings):
                     errors.append('%s: a PC port has no %s' % (where, field))
             if item.get('installs') and not item.get('asset'):
                 errors.append('%s: a PC port that installs needs its asset' % where)
+            if 'usb' in item and (item['usb'] is not True or item.get('installs')):
+                errors.append('%s: "usb" is true or left out, and not with "installs"' % where)
             if item.get('unpack') and not plain(item['unpack'][:-1] if item['unpack'].endswith('*') and len(item['unpack']) > 1 else item['unpack']):
                 errors.append('%s: unpack should be a plain folder name' % where)
             check_xex(item, where, errors)

@@ -157,6 +157,7 @@ struct FeaturedHomebrew
     bool pcInstalls;      // ...or "installs": Install brings the console's part (its asset, as
                           // any port's), and pc.steps say what to add from the game on a PC
     bool listed;          // from "listed_ports": no release to install yet, only pc.page
+    bool pcUsb;           // a PC port's "usb": it plays from the USB drive its steps make, not Ports
 
     // From the latest release, once asked.
     int release;     // FeaturedRelease
