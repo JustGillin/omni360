@@ -34,6 +34,9 @@ type pairing struct {
 	ID      string            `json:"id"`
 	Tokens  map[string]string `json:"tokens"` // token -> when and from where it was made
 	pending *pairRequest
+	// ask puts a request to the user. asked is false if it got no answer: the
+	// tray or the terminal may still give one.
+	ask func(from, code string) (allow, asked bool)
 
 	// The last request from a paired console - a download, or its check-in
 	// every 10 seconds - for the tray to say whether one is connected.
@@ -72,7 +75,7 @@ type pairRequest struct {
 }
 
 func loadPairing(dir string) *pairing {
-	p := &pairing{path: filepath.Join(dir, "pairing.json"), Tokens: map[string]string{}}
+	p := &pairing{path: filepath.Join(dir, "pairing.json"), Tokens: map[string]string{}, ask: confirmPairing}
 	if b, err := os.ReadFile(p.path); err == nil {
 		json.Unmarshal(b, p)
 	}
@@ -151,7 +154,7 @@ func (p *pairing) handleRequest(w http.ResponseWriter, r *http.Request) {
 	log.Printf("the Xbox at %s wants to pair - code %s", host, req.code)
 	go func() {
 		// Nobody answering is a no, in time; the tray item stays until then.
-		if allow, asked := confirmPairing(host, req.code); asked {
+		if allow, asked := p.ask(host, req.code); asked {
 			p.decide(req, allow)
 		}
 	}()
