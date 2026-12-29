@@ -1,0 +1,4 @@
+LaunchBox Games Database, Halo: Combat Evolved (Microsoft Xbox):
+box: https://images.launchbox-app.com/17573f62-01a3-4a31-85c9-9714297318ad.jpg
+wallpaper: https://images.launchbox-app.com/de4c24e3-fd24-4a19-ba2c-a66abd068541.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

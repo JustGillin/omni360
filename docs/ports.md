@@ -61,7 +61,7 @@ a link to its maker's page.
 
 ## Made on a PC
 
-37 ports, marked **PC REQUIRED** in the Store. For some, **Install** brings the console's part first, and you add the files from your own copy.
+38 ports, marked **PC REQUIRED** in the Store. For some, **Install** brings the console's part first, and you add the files from your own copy.
 
 | Port | Made by | In the Store |
 |---|---|---|
@@ -83,6 +83,7 @@ a link to its maker's page.
 | [Five Nights at Freddy's (Recomp)](https://github.com/Sergey004/FNAF1-Recomp-proj) | Sergey004 | Install, then add your files |
 | [God of War Collection](https://github.com/rogerzinho9/gow-collection-x360) | rogerzinho9 | Made on your PC |
 | [Grand Theft Auto 2](https://github.com/MDashK/Grand-Theft-Auto-2-Recompiled) | MDashK | Install, then add your files |
+| [Halo 360 FPS](https://github.com/ardashev120101/Halo360FPS) | ardashev120101 | Made on your PC |
 | [Heretic](https://github.com/owl8319-source/heretic360) | owl8319-source | Install, then add your files |
 | [Hexen](https://github.com/owl8319-source/hexen360) | owl8319-source | Install, then add your files |
 | [Ibara](https://github.com/PaulAtreides67/ibara360) | PaulAtreides67 | Install, then add your files |
