@@ -1900,6 +1900,7 @@ static void ResolveTheme(int theme, int accent);
 #define COL_PILL           0xB8000000 // the disc's labels over artwork
 #define COL_PILL_PC        0xF0C8741E // PC REQUIRED, amber: a port you make on a PC
 #define COL_PILL_NONE      0xE0505050 // NO RELEASE, grey: a port with nothing to install yet
+#define COL_PILL_COPY      0xF02F6FC4 // UNOFFICIAL, blue: no release, but a copy someone else built
 #define COL_SHADOW         (g_theme.shadow)
 #define COL_ON_IMAGE       0xFFFFFFFF // text over artwork or a dark scrim: white on any theme
 #define COL_ON_IMAGE2      0xFFC4C4C4 // and its secondary text
@@ -23228,7 +23229,8 @@ int StoreRowsColumnUnder(int count, int i)
 }
 
 // A rows page tile's pill: INSTALLED, else its StoreTilePill - PC REQUIRED
-// in amber to stand out, NO RELEASE in grey - else none (NULL), and its fill.
+// in amber to stand out, NO RELEASE in grey, UNOFFICIAL in blue - else none
+// (NULL), and its fill.
 static const char *TilePillText(bool installed, const unsigned char *pills, int i, DWORD *fill)
 {
     *fill = COL_PILL;
@@ -23244,6 +23246,11 @@ static const char *TilePillText(bool installed, const unsigned char *pills, int 
     {
         *fill = COL_PILL_NONE;
         return Tr(STR_PILL_NO_RELEASE);
+    }
+    if (pill == STORE_TILE_PILL_UNOFFICIAL)
+    {
+        *fill = COL_PILL_COPY;
+        return Tr(STR_PILL_UNOFFICIAL);
     }
     return NULL;
 }
@@ -25105,6 +25112,11 @@ int ShowStoreItemPageUI(const StoreItemPageView &v)
     {
         view.badge = Tr(STR_PILL_NO_RELEASE);
         view.badgeFill = COL_PILL_NONE;
+    }
+    else if (v.pill == STORE_TILE_PILL_UNOFFICIAL)
+    {
+        view.badge = Tr(STR_PILL_UNOFFICIAL);
+        view.badgeFill = COL_PILL_COPY;
     }
     view.nameOnBox = true;
     view.focused = true;

@@ -327,8 +327,9 @@ shows what it is and where to follow it.
   `ports` or `pc_ports`.
 - No **asset**, **game**, **url**, **unpack** or **pc_steps**.
 - **copy**: optional, for a port someone other than its maker has built and
-  shares, behind link shorteners (Tokyo Games'). The Store keeps the NO RELEASE
-  pill, says in **About** that it isn't an official release, and gives it
+  shares, behind link shorteners (Tokyo Games'). The Store gives it a blue
+  UNOFFICIAL pill in place of NO RELEASE, says in **About** that it isn't an
+  official release, and gives it
   **Get it from** *by*: the person gets through the shorteners on their
   phone and pastes the MediaFire address, and the console downloads it from
   there. Nothing is hosted, and the direct link is never put in this file:

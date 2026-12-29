@@ -90,6 +90,7 @@ STR(PILL_IN_DRIVE,          "IN DRIVE")
 STR(PILL_INSTALLED,         "INSTALLED")
 STR(PILL_PC_REQUIRED,       "PC REQUIRED")
 STR(PILL_NO_RELEASE,        "NO RELEASE")
+STR(PILL_UNOFFICIAL,        "UNOFFICIAL")
 STR(PILL_INSTALLING,        "INSTALLING")
 
 // ---- Home -------------------------------------------------------------------

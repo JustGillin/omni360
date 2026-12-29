@@ -2004,7 +2004,8 @@ enum StoreTilePill
 {
     STORE_TILE_PILL_NONE,
     STORE_TILE_PILL_PC_REQUIRED, // made on a PC from your own copy: amber
-    STORE_TILE_PILL_NO_RELEASE   // nothing to install yet: grey
+    STORE_TILE_PILL_NO_RELEASE,  // nothing to install yet: grey
+    STORE_TILE_PILL_UNOFFICIAL   // no release, but a copy someone else built (Tokyo Games'): blue
 };
 
 struct StoreRowsView

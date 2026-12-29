@@ -25142,7 +25142,10 @@ static void TakeFeaturedHomebrew()
         tile.name = g_featuredHomebrew[i].name;
         tile.letter = 0;
         tile.indie = false;
-        g_featuredHomebrewPill[i] = (unsigned char)(g_featuredHomebrew[i].listed       ? STORE_TILE_PILL_NO_RELEASE
+        // A listed port with a copy someone else built can be got after all.
+        const bool copy = g_featuredHomebrew[i].listed && g_featuredHomebrew[i].copyPost[0] != '\0';
+        g_featuredHomebrewPill[i] = (unsigned char)(copy                               ? STORE_TILE_PILL_UNOFFICIAL
+                                                    : g_featuredHomebrew[i].listed     ? STORE_TILE_PILL_NO_RELEASE
                                                     : g_featuredHomebrew[i].pcRequired ? STORE_TILE_PILL_PC_REQUIRED
                                                                                        : STORE_TILE_PILL_NONE);
     }
@@ -25603,6 +25606,7 @@ static ItemPageResult ShowHomebrewDetails(Shell &shell, const HomebrewShown &ite
         page.pill = STORE_TILE_PILL_NO_RELEASE;
         if (item.port->copyPost[0] != '\0')
         {
+            page.pill = STORE_TILE_PILL_UNOFFICIAL;
             // A copy someone else built and shares: said plainly, with what
             // to know about it, and Get it from them where Install goes.
             char unofficial[400];

@@ -93,7 +93,9 @@ def make():
 
     listed = sorted(data.get('listed_ports', []), key=by_name)
     lines.append('\n## No release yet\n')
-    lines.append('%d ports, marked **NO RELEASE** in the Store. Follow them on their makers\' pages.\n' % len(listed))
+    copies = sum(1 for p in listed if p.get('copy'))
+    lines.append('%d ports, marked **NO RELEASE** in the Store, or **UNOFFICIAL** for the %d the Store can get a copy of '
+                 'that someone else built. Follow them on their makers\' pages.\n' % (len(listed), copies))
     # One with a copy someone else shares says so, and that it isn't official.
     def what(p):
         copy = p.get('copy')

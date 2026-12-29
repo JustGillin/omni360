@@ -114,7 +114,7 @@ a link to its maker's page.
 
 ## No release yet
 
-52 ports, marked **NO RELEASE** in the Store. Follow them on their makers' pages.
+52 ports, marked **NO RELEASE** in the Store, or **UNOFFICIAL** for the 33 the Store can get a copy of that someone else built. Follow them on their makers' pages.
 
 | Port | Made by | What it is |
 |---|---|---|
