@@ -25018,7 +25018,7 @@ static bool HomebrewGrid()
 
 // The page's rows that have something in them, in order, as last drawn -
 // the grid's once a row of it - and the first of the grid's, or -1.
-static int g_homebrewShownRows[STORE_ROWS_MAX];
+static int g_homebrewShownRows[STORE_PAGE_ROWS_MAX];
 static int g_homebrewShownCount = 0;
 static int g_homebrewGridFirst = -1;
 
@@ -25362,7 +25362,7 @@ static StoreRowsView MakeHomebrewView(const Shell &shell)
             for (int i = 0; i < count; ++i)
                 g_portGridInstalled[i] = g_featuredHomebrewInstalled[g_portOrder[i]];
             g_homebrewGridFirst = g_homebrewShownCount;
-            for (int start = 0; start < count && g_homebrewShownCount < STORE_ROWS_MAX; start += across)
+            for (int start = 0; start < count && g_homebrewShownCount < STORE_PAGE_ROWS_MAX; start += across)
             {
                 const int v = g_homebrewShownCount++;
                 g_homebrewShownRows[v] = r;
@@ -25378,7 +25378,7 @@ static StoreRowsView MakeHomebrewView(const Shell &shell)
             }
             continue;
         }
-        if (g_homebrewShownCount >= STORE_ROWS_MAX)
+        if (g_homebrewShownCount >= STORE_PAGE_ROWS_MAX)
             break;
         const int v = g_homebrewShownCount++;
         g_homebrewShownRows[v] = r;

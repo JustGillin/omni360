@@ -1892,6 +1892,11 @@ void RenderSettingsFrame(SettingsPageView &view, const UiHint *hints, int hintCo
 // a genre each. Focus on a row's game is STORE_FOCUS_ROWS + row *
 // STORE_ROW_TILES_MAX + its place in the row.
 #define STORE_ROWS_MAX       16
+// A rows page's (StoreRowsView's) rows: more than the front page's, as the
+// Ports page lays every port out a row at a time - 132 of them at 8 across
+// was 17 rows, and the 16th's end was where the A to Z stopped (2026-12-29).
+// Enough for FEATURED_HOMEBREW_MAX at 5 across, and the Homebrew page's rows.
+#define STORE_PAGE_ROWS_MAX  40
 #define STORE_ROW_TILES_MAX  24
 #define STORE_FOCUS_ROWS     (STORE_FOCUS_COLLECTIONS + STORE_CARD_ROWS * STORE_COLLECTIONS_MAX)
 #define STORE_FOCUS_COUNT    (STORE_FOCUS_ROWS + STORE_ROWS_MAX * STORE_ROW_TILES_MAX)
@@ -2012,12 +2017,12 @@ struct StoreRowsView
 {
     const char *title;
     const char *subtitle;  // may be NULL
-    StoreRowView rows[STORE_ROWS_MAX];
-    const bool *installed[STORE_ROWS_MAX]; // each row's, a flag a tile; NULL for none
+    StoreRowView rows[STORE_PAGE_ROWS_MAX];
+    const bool *installed[STORE_PAGE_ROWS_MAX]; // each row's, a flag a tile; NULL for none
     // Each row's: a StoreTilePill a tile, for one that isn't installed - PC
     // REQUIRED (a Ports page "pc_ports" entry) or NO RELEASE (a
     // "listed_ports" one). NULL for none.
-    const unsigned char *tilePill[STORE_ROWS_MAX];
+    const unsigned char *tilePill[STORE_PAGE_ROWS_MAX];
     int rowCount;
     int focusRow;
     int focusPlace;

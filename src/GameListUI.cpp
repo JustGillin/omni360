@@ -6139,6 +6139,11 @@ static void ReleaseStoreCovers()
     g_storeCoverCount = 0;
 }
 
+// How many of the covers on screen RequestMissingStoreCovers last asked for;
+// -1: ask again whatever's on screen. Here, so a cover let go of on arrival
+// can say so.
+static int g_storeCoversAskedCount = -1;
+
 static void AddStoreCover(unsigned long titleId, D3DTexture *texture)
 {
     int slot = g_storeCoverCount;
@@ -6158,6 +6163,20 @@ static void AddStoreCover(unsigned long titleId, D3DTexture *texture)
         if (g_storeCovers[slot].lastUsed + 1 >= g_storeFrame)
         {
             texture->Release();
+            // Asked for again when the page next asks, rather than only once
+            // what's on screen changes - which, with the screen still, is
+            // never.
+            g_storeCoversAskedCount = -1;
+            static DWORD loggedAt = 0;
+            if (GetTickCount() - loggedAt > 2000)
+            {
+                loggedAt = GetTickCount();
+                int fresh = 0;
+                for (int i = 0; i < g_storeCoverCount; ++i)
+                    fresh += g_storeCovers[i].lastUsed + 1 >= g_storeFrame ? 1 : 0;
+                dprintf("[covers] Store cover %08lX let go on arrival: %d of %d drawn this frame or the last\n",
+                        titleId, fresh, g_storeCoverCount);
+            }
             return;
         }
         g_storeCovers[slot].texture->Release();
@@ -23140,6 +23159,11 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
         const float top = L.rowsY + row * L.rowPitch + sy;
         if (TextInClip(top, LineHeight(0.95f) * 1.2f))
             Text(g_M.contentX, top, 0.95f, COL_TEXT, rv.name, 0, 0.0f, true);
+        // Off screen, as the tiles' loop skips it: StoreCoverFor below marks
+        // a cover as on screen, and 16 rows of them can mark more than the
+        // Store keeps - see RenderStoreRowsFrame's.
+        if (top + L.rowPitch < clipTop || top > clipBottom)
+            continue;
         const int first = (int)floorf(rowShown[row]);
         for (int i = first; i < rv.count && i <= first + L.across; ++i)
         {
@@ -23186,7 +23210,7 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
 }
 
 // The rows page's sideways glide, as g_rowShown is the front page's.
-static float g_rowsPageShown[STORE_ROWS_MAX];
+static float g_rowsPageShown[STORE_PAGE_ROWS_MAX];
 static bool g_rowsPageShownPlaced = false;
 
 // The middle of a featured tile, across - only where it is across matters
@@ -23306,7 +23330,7 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
     if (view.grid)
         L.rowPitch = L.rowTile + L.rowGap; // the rows' tiles as close as a row's
 
-    const int rowCount = view.rowCount < STORE_ROWS_MAX ? view.rowCount : STORE_ROWS_MAX;
+    const int rowCount = view.rowCount < STORE_PAGE_ROWS_MAX ? view.rowCount : STORE_PAGE_ROWS_MAX;
     if (view.focusRow > rowCount - 1) view.focusRow = rowCount - 1;
     if (view.focusRow < 0) view.focusRow = 0;
     const int focusRow = view.focusRow;
@@ -23359,7 +23383,7 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
             g_rowsPageShown[r] = (float)view.rows[r].scroll;
         g_rowsPageShownPlaced = true;
     }
-    float rowShown[STORE_ROWS_MAX];
+    float rowShown[STORE_PAGE_ROWS_MAX];
     for (int r = 0; r < rowCount; ++r)
         rowShown[r] = Glide(g_rowsPageShown[r], view.rows[r].scroll);
 
@@ -23599,6 +23623,13 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
         const float top = L.rowsY + row * L.rowPitch + sy;
         if (pass == 0 && rv.name != NULL && rv.name[0] != '\0' && TextInClip(top, LineHeight(0.95f) * 1.2f))
             Text(g_M.contentX, top, 0.95f, COL_TEXT, rv.name, 0, 0.0f, true);
+        // Off screen, as the tiles' loop above skips it - and not only for
+        // the time: StoreCoverFor marks a cover as on screen, and the Ports
+        // page's 132 tiles marked all 80 of the Store's covers each frame,
+        // so every one arriving for the rows further down was let go
+        // (2026-12-29). The focused tile is drawn grown, so it stays.
+        if ((top + L.rowLabelH + L.rowTile < clipTop || top > clipBottom) && !(hasFocus && row == focusRow))
+            continue;
         const int first = (int)floorf(rowShown[row]);
         for (int i = first; i < rv.count && i <= first + L.across + 1; ++i)
         {
@@ -23854,7 +23885,6 @@ int StoreGridColumns()
 // Asks for the Store covers of the games on screen that don't have one yet,
 // if that list has changed since last asked.
 static unsigned long g_storeCoversAsked[MAX_STORE_COVERS];
-static int g_storeCoversAskedCount = -1; // -1: ask again whatever's on screen
 
 static void RequestMissingStoreCovers(const unsigned long *want, int wantCount)
 {
