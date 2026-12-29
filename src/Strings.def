@@ -1552,6 +1552,7 @@ STR(HOMEBREW_ASKING_GITHUB, "Asking GitHub for its latest release. Try again in 
 STR(HOMEBREW_GITHUB_UNREACHABLE, "Couldn't reach GitHub. Try again in a moment.")
 STR(HOMEBREW_NO_RELEASE_FILE, "Its latest release has no file Omni360 can install.")
 STR(PORT_PC_STEPS,            "Set it up on a PC:")
+STR(PORT_SET_UP_ON_PC,        "Set up on a PC")
 STR(PORT_PC_COPY_TO,          "It's made on a PC from your own copy of the game. Once it's made, copy its folder to {1}\\{2} and it plays from Ports.")
 STR(PORT_PC_PLAYS_FROM_USB,    "It's made on a PC from your own copy of the game, and plays from the USB drive the steps make. Start it from there, not from Ports.")
 STR(PORT_PC_INSTALL_THEN,     "Install puts the port on your console. Then add the files from your own copy of the game, as above, to {1}\\{2}.")

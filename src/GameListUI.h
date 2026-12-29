@@ -2215,6 +2215,9 @@ struct StoreGameView
     bool loading;           // the details haven't arrived yet
     bool unavailable;       // nobody has uploaded it: there's nothing to install
     int xboxSupport;        // an Original Xbox game's badge, in place of "No details": STORE_XBOX_*
+    const char *badge;      // or a pill of its own there (a port's PC REQUIRED); NULL for none
+    unsigned long badgeFill;
+    bool nameOnBox;         // its name on the box while there's no cover, as the Store's tiles show it
     const int *screenshots; // their numbers, for STORE_ART_SCREEN + n
     int screenshotCount;
 
@@ -2245,6 +2248,28 @@ struct StoreGameView
 };
 
 void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCount);
+
+// A homebrew item's or a port's page in the Store, drawn as a game's: its
+// wallpaper and box (its HomebrewCoverKey), its name, the facts and where
+// it's from under it, one button, and About - all of `about`, as much as
+// fits, A on it showing the rest. Its own loop; B goes back. True when A was
+// pressed on the button.
+struct StoreItemPageView
+{
+    unsigned long artKey;
+    const char *name;
+    const char *meta;     // "by UncreativeXenon  ·  Version 0.1.3  ·  3.42 MB"; may be NULL
+    const char *line;     // under it: "From github.com/..., released 2026-02-12"; may be NULL
+    int pill;             // STORE_TILE_PILL_*, beside the facts, as the tile wears it
+    const char *button;   // "Install"
+    bool buttonGreen;     // drawn as Install, ready to go; otherwise plain
+    bool buttonDisabled;  // greyed out, and A does nothing
+    bool buttonShowsAbout; // A on it shows all of About, as A on About does, and the page stays
+    const WCHAR *actionLabel; // the footer's A for the button; NULL for none
+    const char *about;
+};
+
+bool ShowStoreItemPageUI(const StoreItemPageView &v);
 
 // An achievement's picture, at index in the page's order (the row's first,
 // the dialog's all) - ARGB pixels, copied. A different titleId drops the

@@ -24774,7 +24774,8 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
 
     // An Original Xbox game's support, as a pill at the start of the line
     // under its name - its details, when LaunchBox has them, after it.
-    const bool supportBadge = (!view.loading && view.xboxSupport != STORE_XBOX_NONE);
+    // A page's own pill (a port's PC REQUIRED) takes the same place.
+    const bool supportBadge = (!view.loading && (view.xboxSupport != STORE_XBOX_NONE || view.badge != NULL));
     // Green, amber, red and grey; amber is light, so it takes dark text.
     StringId supportText = STR_OFFICIALLY_SUPPORTED;
     D3DCOLOR supportFill = COL_GREEN, supportInk = COL_ON_ACCENT;
@@ -24795,6 +24796,12 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
         break;
     }
     const char *supportLabel = Tr(supportText);
+    if (view.badge != NULL)
+    {
+        supportLabel = view.badge;
+        supportFill = (D3DCOLOR)view.badgeFill;
+        supportInk = COL_TEXT;
+    }
     const float badgeH = S(30.0f);
     const float badgeW = TextWidth(supportLabel, 0.72f, true) + S(28.0f);
     const float badgeY = L.metaY + (LineHeight(0.86f) * 1.2f - badgeH) * 0.5f;
@@ -24906,6 +24913,13 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
         TextFit(L.textX, L.titleY, 1.9f, COL_TEXT, view.name, textW, true);
     if (view.indie && view.coverKey == 0 && TextInClip(L.top, L.boxS))
         DrawIndieTileName(g_M.contentX, L.top, L.boxS, L.boxS, COL_TEXT, view.name);
+    else if (view.nameOnBox && (view.coverKey == 0 || StoreCoverFor(view.coverKey) == NULL) &&
+             TextInClip(L.top, L.boxS))
+    {
+        const float pad = S(14.0f);
+        TextWrapped(g_M.contentX + pad, L.top + pad, 0.86f, COL_TEXT2, view.name, L.boxS - pad * 2.0f,
+                    LineHeight(0.86f) * 1.2f, 4, true);
+    }
 
     if (TextInClip(L.metaY, LineHeight(0.86f) * 1.2f))
     {
@@ -25054,6 +25068,95 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
     g_UiFont.End();
 
     EndFrame();
+}
+
+bool ShowStoreItemPageUI(const StoreItemPageView &v)
+{
+    if (!g_Initialized)
+        return false;
+
+    // The game page's own drawing, with what an item has: no screenshots,
+    // ratings, achievements or More like this - its wallpaper and box are
+    // Omni360's own art for it, by its key.
+    StoreGameView view;
+    memset(&view, 0, sizeof(view));
+    view.titleId = v.artKey;
+    view.coverKey = v.artKey;
+    view.name = v.name;
+    view.meta = v.meta;
+    view.players = v.line; // the line under the facts
+    view.description = v.about;
+    view.buttons[STORE_GAME_BUTTON_INSTALL] = v.button;
+    view.buttonDisabled[STORE_GAME_BUTTON_INSTALL] = v.buttonDisabled;
+    view.install = v.buttonGreen ? STORE_INSTALL_AVAILABLE : STORE_INSTALL_INSTALLED; // installed: plain
+    if (v.pill == STORE_TILE_PILL_PC_REQUIRED)
+    {
+        view.badge = Tr(STR_PILL_PC_REQUIRED);
+        view.badgeFill = COL_PILL_PC;
+    }
+    else if (v.pill == STORE_TILE_PILL_NO_RELEASE)
+    {
+        view.badge = Tr(STR_PILL_NO_RELEASE);
+        view.badgeFill = COL_PILL_NONE;
+    }
+    view.nameOnBox = true;
+    view.focus = STORE_GAME_FOCUS_BUTTONS;
+    view.focused = true;
+    RequestStoreArt(v.artKey, STORE_ART_BACKGROUND);
+
+    bool chosen = false;
+    ResyncUiInput();
+    for (;;)
+    {
+        const UiInput input = PollUiInput();
+        const bool onAbout = view.focus == STORE_GAME_FOCUS_ABOUT;
+        if (input.pressed & XINPUT_GAMEPAD_B)
+        {
+            PlayUiSound(UI_SOUND_BACK);
+            break;
+        }
+        if (input.pressed & XINPUT_GAMEPAD_A)
+        {
+            if (onAbout || (v.buttonShowsAbout && v.about != NULL))
+            {
+                // All of it, as a game's synopsis is shown.
+                const char *close[] = { Tr(STR_SYSTEM_CLOSE) };
+                ShowAlertButtonsUI(v.name, v.about, NULL, close, 1, 20);
+                ResyncUiInput();
+                continue;
+            }
+            if (v.button != NULL && !v.buttonDisabled)
+            {
+                PlayUiSound(UI_SOUND_SELECT);
+                chosen = true;
+                break;
+            }
+        }
+        // Two stops: the button and About.
+        if ((input.nav == XINPUT_GAMEPAD_DPAD_DOWN && !onAbout && v.about != NULL && v.about[0] != '\0') ||
+            (input.nav == XINPUT_GAMEPAD_DPAD_UP && onAbout))
+        {
+            view.focus = onAbout ? STORE_GAME_FOCUS_BUTTONS : STORE_GAME_FOCUS_ABOUT;
+            PlayUiSound(UI_SOUND_MOVE);
+        }
+
+        PumpStoreArt();
+        UiHint hints[2];
+        int hintCount = 0;
+        if (view.focus == STORE_GAME_FOCUS_ABOUT || (v.actionLabel != NULL && !v.buttonDisabled))
+        {
+            hints[hintCount].button = UI_BUTTON_A;
+            hints[hintCount].label = view.focus == STORE_GAME_FOCUS_ABOUT ? TrW(STR_STORE_ABOUT) : v.actionLabel;
+            hints[hintCount++].shortLabel = NULL;
+        }
+        hints[hintCount].button = UI_BUTTON_B;
+        hints[hintCount].label = TrW(STR_BUTTON_BACK);
+        hints[hintCount++].shortLabel = NULL;
+        RenderStoreGameFrame(view, hints, hintCount);
+        PaceFrame();
+    }
+    ResyncUiInput();
+    return chosen;
 }
 
 void ShowScreenshotsUI(unsigned long titleId, const int *screenshots, int count, int start)

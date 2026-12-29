@@ -25437,23 +25437,21 @@ static void ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
     char mirror[MAX_TEXT_LENGTH];
     HomebrewMirror(mirror, sizeof(mirror));
 
+    // The page a game's is: the facts under its name, where it's from under
+    // them, and the rest in About.
     std::string body = item.description;
-    if (item.from != NULL && item.from[0] != '\0')
-        body = std::string(item.from) + (body.empty() ? "" : "\n\n") + body;
-    char facts[160] = "";
-    if (item.version[0] != '\0')
-        TrFormat(facts, sizeof(facts), STR_HOMEBREW_VERSION, item.version);
-    facts[sizeof(facts) - 1] = '\0';
+    char facts[200] = "";
     if (item.author[0] != '\0')
+        TrFormat(facts, sizeof(facts), STR_HOMEBREW_BY, item.author);
+    facts[sizeof(facts) - 1] = '\0';
+    if (item.version[0] != '\0')
     {
-        char by[96];
-        TrFormat(by, sizeof(by), STR_HOMEBREW_BY, item.author);
-        AppendText(facts, sizeof(facts), STORE_MIDDOT, by);
+        char version[64];
+        TrFormat(version, sizeof(version), STR_HOMEBREW_VERSION, item.version);
+        AppendText(facts, sizeof(facts), STORE_MIDDOT, version);
     }
     if (item.size[0] != '\0')
         AppendText(facts, sizeof(facts), STORE_MIDDOT, item.size);
-    if (facts[0] != '\0')
-        body = std::string(facts) + "\n\n" + body;
     if (item.port != NULL && item.port->gameCount > 0)
     {
         // The game it plays, which no other way of getting a port brings:
@@ -25491,13 +25489,29 @@ static void ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
     if (mirror[0] != '\0')
         AppendText(foot, sizeof(foot), "  -  ", "from your test mirror");
 
+    StoreItemPageView page;
+    memset(&page, 0, sizeof(page));
+    page.artKey = HomebrewCoverKey(item.folder);
+    page.name = item.title;
+    page.meta = facts[0] != '\0' ? facts : NULL;
+    page.line = item.from;
+    page.button = item.installed ? Tr(STR_INSTALL_AGAIN) : Tr(STR_INSTALL);
+    page.buttonGreen = !item.installed;
+    page.actionLabel = item.installed ? TrW(STR_INSTALL_AGAIN) : TrW(STR_INSTALL);
+
     if (item.port != NULL && item.port->listed)
     {
         // Nothing to install yet: what it is, and where its maker posts it.
         char follow[300];
         TrFormat(follow, sizeof(follow), STR_PORT_NO_RELEASE_FOLLOW, item.port->pc.page);
         follow[sizeof(follow) - 1] = '\0';
-        ShowNotesUI(Tr(kHomebrewHeadings[item.kind]), item.title, body.c_str(), item.installed ? foot : follow);
+        body += std::string("\n\n") + (item.installed ? foot : follow);
+        page.about = body.c_str();
+        page.pill = STORE_TILE_PILL_NO_RELEASE;
+        page.button = Tr(STR_NOT_AVAILABLE);
+        page.buttonGreen = false;
+        page.buttonDisabled = true;
+        ShowStoreItemPageUI(page);
         return;
     }
     if (item.port != NULL && item.port->pcRequired)
@@ -25506,6 +25520,7 @@ static void ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
         // folder goes once it's made - it's installed from then on. One
         // that installs its console part says where the PC's files go after.
         body += std::string("\n\n") + Tr(STR_PORT_PC_STEPS) + "\n" + item.port->pc.steps;
+        page.pill = STORE_TILE_PILL_PC_REQUIRED;
         // One that plays from the USB drive its installer makes (Halo 360
         // FPS) has no folder to copy to Ports.
         if (item.port->pcUsb)
@@ -25516,19 +25531,31 @@ static void ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
         foot[sizeof(foot) - 1] = '\0';
         if (!item.port->pcInstalls)
         {
-            ShowNotesUI(Tr(kHomebrewHeadings[item.kind]), item.title, body.c_str(), foot);
+            // Nothing on the console to install: the button shows the steps.
+            body += std::string("\n\n") + foot;
+            page.about = body.c_str();
+            page.button = Tr(STR_PORT_SET_UP_ON_PC);
+            page.buttonGreen = false;
+            page.actionLabel = TrW(STR_PORT_SET_UP_ON_PC);
+            page.buttonShowsAbout = true;
+            ShowStoreItemPageUI(page);
             return;
         }
     }
     if (item.urls == NULL)
     {
         // Nothing to install yet: the details, and why.
-        ShowNotesUI(Tr(kHomebrewHeadings[item.kind]), item.title, body.c_str(),
-                    item.why != NULL ? item.why : foot);
+        body += std::string("\n\n") + (item.why != NULL ? item.why : foot);
+        page.about = body.c_str();
+        page.button = Tr(STR_NOT_AVAILABLE);
+        page.buttonGreen = false;
+        page.buttonDisabled = true;
+        ShowStoreItemPageUI(page);
         return;
     }
-    if (!ShowNotesUI(Tr(kHomebrewHeadings[item.kind]), item.title, body.c_str(), foot,
-                     item.installed ? TrW(STR_INSTALL_AGAIN) : TrW(STR_INSTALL)))
+    body += std::string("\n\n") + foot;
+    page.about = body.c_str();
+    if (!ShowStoreItemPageUI(page))
         return;
     if (item.installed &&
         !ShowConfirmUI(Tr(STR_INSTALL_AGAIN_2), item.title,
