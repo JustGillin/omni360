@@ -28,15 +28,23 @@
 // Starts listening, with a new code. False, with nothing listening, when the
 // console has no address yet or the port can't be had. url gets the address
 // to show ("http://192.168.1.20:36065/k3f9tq").
-// form: what the page asks for - an Internet Archive sign-in, or a
-// SteamGridDB key (checked with SteamGridDB before it's taken; handed over
-// as accessKey, the other two empty).
+// form: what the page asks for - an Internet Archive sign-in, a SteamGridDB
+// key (checked with SteamGridDB before it's taken; handed over as
+// accessKey, the other two empty), or a port copy's MediaFire address (see
+// SetPhoneCopy; checked by reading the file's link from its page, and
+// handed over as accessKey, made MediaFireFileAddress's).
 enum PhoneForm
 {
     PHONE_FORM_ARCHIVE_ORG,
-    PHONE_FORM_STEAMGRID
+    PHONE_FORM_STEAMGRID,
+    PHONE_FORM_COPY
 };
 bool StartPhoneSignIn(char *url, unsigned int urlSize, PhoneForm form = PHONE_FORM_ARCHIVE_ORG);
+
+// What PHONE_FORM_COPY's page is for: the port's name, who built the copy,
+// and their page for it, which the phone opens - the person gets through
+// its link shorteners there. Call it before StartPhoneSignIn.
+void SetPhoneCopy(const char *name, const char *by, const char *post);
 
 // Whether the phone has signed in. When it has, the keys and the account's
 // screen name are handed over - once - for the caller to save.

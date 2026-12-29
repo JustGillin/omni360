@@ -94,7 +94,14 @@ def make():
     listed = sorted(data.get('listed_ports', []), key=by_name)
     lines.append('\n## No release yet\n')
     lines.append('%d ports, marked **NO RELEASE** in the Store. Follow them on their makers\' pages.\n' % len(listed))
-    lines += table([('[%s](%s)' % (p['name'], link(p)), p.get('author', ''), p.get('description', ''))
+    # One with a copy someone else shares says so, and that it isn't official.
+    def what(p):
+        copy = p.get('copy')
+        if not copy:
+            return p.get('description', '')
+        return '%s The Store can get a copy %s built, which isn\'t an official release.' % (
+            p.get('description', ''), copy.get('by', ''))
+    lines += table([('[%s](%s)' % (p['name'], link(p)), p.get('author', ''), what(p))
                     for p in listed], ('Port', 'Made by', 'What it is'))
     return '\n'.join(lines) + '\n'
 

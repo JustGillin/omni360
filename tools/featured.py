@@ -220,6 +220,28 @@ def check_homebrew(items, releases, errors, warnings):
             for field in ('name', 'folder', 'description'):
                 if not item.get(field):
                     errors.append('%s: needs a %s' % (where, field))
+            # A copy someone else built (Featured.h): who, their page for
+            # it, the zip's folder, and what to know - each within the app's
+            # room, or the app leaves the copy out.
+            copy = item.get('copy')
+            if copy is not None:
+                if not isinstance(copy, dict):
+                    errors.append('%s: copy must be an object' % where)
+                else:
+                    if not copy.get('by'):
+                        errors.append('%s: copy needs a by' % where)
+                    post = copy.get('post', '')
+                    if not post.startswith('https://') or any(c in post for c in '"<>'):
+                        errors.append('%s: copy needs its post, an https:// address' % where)
+                    unpack = copy.get('unpack', '').rstrip('*')
+                    if any(c in unpack for c in '\\/:*?"<>|') or unpack.startswith('.'):
+                        errors.append('%s: copy unpack must be a plain folder name, with * only at the end' % where)
+                    for field, most in (('by', 31), ('post', 199), ('note', 119), ('unpack', 47)):
+                        if len(copy.get(field, '').encode('utf-8')) > most:
+                            errors.append('%s: copy %s is longer than %d bytes' % (where, field, most))
+                    for field in copy:
+                        if field not in ('by', 'post', 'unpack', 'note'):
+                            errors.append('%s: copy has an unknown field "%s"' % (where, field))
             for field, most in HOMEBREW_FIELDS.items():
                 if len(item.get(field, '').encode('utf-8')) > most:
                     errors.append('%s: %s is longer than %d bytes' % (where, field, most))

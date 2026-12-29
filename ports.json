@@ -791,7 +791,13 @@
       "author": "FaireGodis",
       "folder": "Hollow Knight",
       "description": "Hollow Knight, Team Cherry's underground adventure, ported to the Xbox 360. Its maker shows it on YouTube.",
-      "page": "https://www.youtube.com/watch?v=oQMWv1oRe0I"
+      "page": "https://www.youtube.com/watch?v=oQMWv1oRe0I",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/hollow-knight-v1-6-xbox-360-rgh-legendado-pt-br-port-2026",
+        "unpack": "Hollow Knight PT-BR*",
+        "note": "Its text is in Brazilian Portuguese."
+      }
     },
     {
       "name": "SuperTuxKart",

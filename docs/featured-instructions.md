@@ -310,11 +310,35 @@ shows what it is and where to follow it.
   or Facebook or video on YouTube (check the channel is the maker's). With
   both a **repo** and a **page**, the page is the one shown. Never a repost (Tokyo Games'
   MediaFire copies and the like): it can't be checked against the maker's
-  build, and it may carry game data the maker asks not to share.
+  build, and it may carry game data the maker asks not to share. A repost
+  can be a **copy** instead, below, which says what it is.
 - **repo**: optional. With one, the finder looks at the repo on every run,
   and the Port candidates issue says when it has a release, to move it to
   `ports` or `pc_ports`.
 - No **asset**, **game**, **url**, **unpack** or **pc_steps**.
+- **copy**: optional, for a port someone other than its maker has built and
+  shares, behind link shorteners (Tokyo Games'). The Store keeps the NO RELEASE
+  pill, says in **About** that it isn't an official release, and gives it
+  **Get it from** *by*: the person gets through the shorteners on their
+  phone and pastes the MediaFire address, and the console downloads it from
+  there. Nothing is hosted, and the direct link is never put in this file:
+  that would skip the shorteners the site is paid by.
+  - **by**: who built it, up to 31 bytes: `"Tokyo Games"`.
+  - **post**: their page for it, `https://`, which the phone opens.
+  - **unpack**: the folder in the zip that is the port, which may end in `*`
+    for a name that starts so (`"Hollow Knight PT-BR*"`): the rest of the zip
+    (their readme, banner and links) is left out.
+  - **note**: what to know first, added to **About**: `"Its text is in
+    Brazilian Portuguese."`
+  Only `.zip` and `.7z` files on MediaFire are taken. Check the copy installs
+  and starts on a console before adding it.
+
+  ```json
+  "copy": { "by": "Tokyo Games",
+            "post": "https://www.tokyogamesrgh.com/post/hollow-knight-...",
+            "unpack": "Hollow Knight PT-BR*",
+            "note": "Its text is in Brazilian Portuguese." }
+  ```
 - Art as for any port.
 
 After changing `ports`, `pc_ports` or `listed_ports`, run

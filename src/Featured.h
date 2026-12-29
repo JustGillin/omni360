@@ -97,6 +97,15 @@ void GetServiceNotice(char *out, size_t outSize);
 // pill, its description and its maker's page - never a repost's - so the
 // Ports page lists every port there is. 0.45.0 and older don't read it, so never offer one's converter as
 // if it were the port.
+// A listed port may have a "copy": a build someone other than its maker
+// shares (Tokyo Games' site), behind link shorteners only a person can get
+// through. Its "by", "post" (their page for it), "unpack" (the zip's folder
+// that is the port) and "note" (its language, say). Get it from them shows
+// a QR code for a phone page that opens the post, and takes the MediaFire
+// address the shortener ends on; the console reads the file's link from
+// that page itself and installs it as any port (downloadFile.h). Nothing of
+// it is hosted, and the page says it isn't an official release. Older apps
+// ignore "copy" and show the port as listed.
 #define FEATURED_HOMEBREW_MAX 160 // the homebrew and the ports together; about 5 KB each (0.45.0 and older: 64)
 
 enum FeaturedRelease
@@ -157,6 +166,9 @@ struct FeaturedHomebrew
     bool pcInstalls;      // ...or "installs": Install brings the console's part (its asset, as
                           // any port's), and pc.steps say what to add from the game on a PC
     bool listed;          // from "listed_ports": no release to install yet, only pc.page
+    char copyBy[32];      // a listed port's "copy": who built it ("Tokyo Games"); empty for none...
+    char copyPost[200];   // ...their page for it, which the phone opens
+    char copyNote[120];   // ...and what to know first ("Its text is in Brazilian Portuguese."); may be empty
     bool pcUsb;           // a PC port's "usb": it plays from the USB drive its steps make, not Ports
 
     // From the latest release, once asked.

@@ -25462,6 +25462,50 @@ enum ItemPageResult
     ITEM_PAGE_OPTIONS
 };
 
+// What the copy's phone page sent, taken by the question's check each frame.
+static std::string g_phoneCopyAddress;
+static bool PhoneSentCopy()
+{
+    std::string secret, name;
+    return PhoneSignInDone(g_phoneCopyAddress, secret, name);
+}
+
+// Get it from Tokyo Games: a listed port's copy (Featured.h). Its download
+// is behind link shorteners only a person can get through, so it's done on
+// a phone: a QR code for a page that opens their post and takes the
+// MediaFire address it ends on, checked there. True with address set, as
+// MediaFireFileAddress makes it, once one's come.
+static bool AskForPortCopy(const FeaturedHomebrew &port, char *address, size_t size)
+{
+    SetPhoneCopy(port.name, port.copyBy, port.copyPost);
+    char url[96] = "";
+    const bool phone = StartPhoneSignIn(url, sizeof(url), PHONE_FORM_COPY);
+    const int qrSize = phone ? MakeSignInQr(url) : 0;
+    char scan[192] = "", heading[128], explain[500];
+    if (phone)
+        TrFormat(scan, sizeof(scan), STR_PORT_COPY_SCAN, url + 7); // without "http://", as it's typed
+    scan[sizeof(scan) - 1] = '\0';
+    TrFormat(heading, sizeof(heading), STR_PORT_GET_COPY, port.copyBy);
+    heading[sizeof(heading) - 1] = '\0';
+    TrFormat(explain, sizeof(explain), STR_PORT_COPY_EXPLAIN, port.copyBy);
+    explain[sizeof(explain) - 1] = '\0';
+    const char *labels[1] = { Tr(STR_NOT_NOW) };
+    g_phoneCopyAddress.clear();
+    int choice = ShowAlertQrUI(heading, explain, phone ? scan : NULL, labels, 1, 0, g_signInQr, qrSize,
+                               phone ? PhoneSentCopy : NULL);
+    if (choice != ALERT_CLOSED_BY_POLL && phone && PhoneSentCopy())
+        choice = ALERT_CLOSED_BY_POLL;
+    StopPhoneSignIn();
+    const bool sent = choice == ALERT_CLOSED_BY_POLL && !g_phoneCopyAddress.empty();
+    if (sent)
+    {
+        _snprintf(address, size, "%s", g_phoneCopyAddress.c_str());
+        address[size - 1] = '\0';
+    }
+    g_phoneCopyAddress.clear();
+    return sent;
+}
+
 // A on an item: its page, with Install - and Play, where it's installed.
 // Takes over the screen.
 static ItemPageResult ShowHomebrewDetails(Shell &shell, const HomebrewShown &item)
@@ -25546,18 +25590,44 @@ static ItemPageResult ShowHomebrewDetails(Shell &shell, const HomebrewShown &ite
     // Then what else there is to do with it: the button after Play, or the
     // only one. Not available only where there's no Play either.
     bool installs = false;
+    int copyButton = -1; // Get it from Tokyo Games, a listed port's copy
+    char copyLabel[96];
+    WCHAR copyLabelW[96];
     if (item.port != NULL && item.port->listed)
     {
         // Nothing to install yet: what it is, and where its maker posts it.
         char follow[300];
         TrFormat(follow, sizeof(follow), STR_PORT_NO_RELEASE_FOLLOW, item.port->pc.page);
         follow[sizeof(follow) - 1] = '\0';
-        body += std::string("\n\n") + (item.installed ? foot : follow);
         page.pill = STORE_TILE_PILL_NO_RELEASE;
-        if (!playable)
+        if (item.port->copyPost[0] != '\0')
         {
-            page.buttons[n] = Tr(STR_NOT_AVAILABLE);
-            page.buttonDisabled[n++] = true;
+            // A copy someone else built and shares: said plainly, with what
+            // to know about it, and Get it from them where Install goes.
+            char unofficial[400];
+            TrFormat(unofficial, sizeof(unofficial), STR_PORT_COPY_UNOFFICIAL, item.port->copyBy);
+            unofficial[sizeof(unofficial) - 1] = '\0';
+            body += std::string("\n\n") + unofficial;
+            if (item.port->copyNote[0] != '\0')
+                body += std::string(" ") + item.port->copyNote;
+            body += std::string("\n\n") + (item.installed ? foot : follow);
+            TrFormat(copyLabel, sizeof(copyLabel), STR_PORT_GET_COPY, item.port->copyBy);
+            copyLabel[sizeof(copyLabel) - 1] = '\0';
+            Utf8ToWideText(copyLabel, copyLabelW, 96);
+            installs = true;
+            copyButton = n;
+            page.buttons[n] = copyLabel;
+            page.actionLabels[n++] = copyLabelW;
+            page.firstGreen = !playable && !item.installed;
+        }
+        else
+        {
+            body += std::string("\n\n") + (item.installed ? foot : follow);
+            if (!playable)
+            {
+                page.buttons[n] = Tr(STR_NOT_AVAILABLE);
+                page.buttonDisabled[n++] = true;
+            }
         }
     }
     else if (item.port != NULL && item.port->pcRequired && !item.port->pcInstalls)
@@ -25630,6 +25700,10 @@ static ItemPageResult ShowHomebrewDetails(Shell &shell, const HomebrewShown &ite
         !ShowConfirmUI(Tr(STR_INSTALL_AGAIN_2), item.title,
                        Tr(STR_FILES_IT_BRINGS_ARE_REPLACED), Tr(STR_INSTALL)))
         return ITEM_PAGE_DONE;
+    // A copy's file is the one the phone sends: its MediaFire page.
+    char copyAddress[256] = "";
+    if (chosen == copyButton && !AskForPortCopy(*item.port, copyAddress, sizeof(copyAddress)))
+        return ITEM_PAGE_DONE;
 
     // The first of its kind: its install folder is looked in once it's
     // there, so the pages are read again and its page turns up in the
@@ -25652,6 +25726,12 @@ static ItemPageResult ShowHomebrewDetails(Shell &shell, const HomebrewShown &ite
         spec.urls[u][sizeof(spec.urls[u]) - 1] = '\0';
     }
     spec.urlCount = item.urlCount < HOMEBREW_MAX_URLS ? item.urlCount : HOMEBREW_MAX_URLS;
+    if (copyAddress[0] != '\0')
+    {
+        _snprintf(spec.urls[0], sizeof(spec.urls[0]), "%s", copyAddress);
+        spec.urls[0][sizeof(spec.urls[0]) - 1] = '\0';
+        spec.urlCount = 1;
+    }
     _snprintf(spec.kindFolder, sizeof(spec.kindFolder), "%s", kindFolder);
     _snprintf(spec.folder, sizeof(spec.folder), "%s", item.folder);
     _snprintf(spec.mirror, sizeof(spec.mirror), "%s", mirror);

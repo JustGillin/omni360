@@ -817,6 +817,11 @@ static bool RedirectingHost(const char *url)
 
 static int FollowRedirects(const char *url, char *out, size_t outSize)
 {
+    // A file on MediaFire: its page gives the download's own address, which
+    // doesn't last, so it's asked for here each run, as GitHub's is.
+    if (IsMediaFireFileAddress(url))
+        return MediaFireDirectUrl(url, out, outSize);
+
     _snprintf(out, outSize, "%s", url);
     out[outSize - 1] = '\0';
     if (!RedirectingHost(url))

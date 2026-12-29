@@ -179,4 +179,24 @@ FileWriter *FileWriterStart(FILE *file);
 bool FileWriterWrite(FileWriter *writer, const char *data, size_t len);
 bool FileWriterFinish(FileWriter *writer);
 
+/// A file on MediaFire (a port copy's, Featured.h): its page's address, as a
+/// browser shows it - "https://www.mediafire.com/file/<id>/<name>/file",
+/// with or without www, the trailing /file or a ?query - made the address
+/// Omni360 keeps: https://www.mediafire.com/file/<id>/<name>, its name with
+/// anything but letters, digits, '.', '-' and '_' made '_'. MediaFire goes
+/// by the id alone, and a kept address with no '%' in it is safe to log
+/// (LogEscapePercent). The name keeps its .zip or .7z, which says how it's
+/// unpacked. False for anything else, or one that won't fit.
+bool MediaFireFileAddress(const char *pasted, char *out, size_t outSize);
+
+/// Whether url is an address MediaFireFileAddress made.
+bool IsMediaFireFileAddress(const char *url);
+
+/// The file's direct link, read from its MediaFire page: an address on one
+/// of its downloadNNNN servers that lasts a while, not for good - so it's
+/// asked for each time a download starts or carries on, and never kept.
+/// Returns 200 with out set; the page's status if it wasn't 200; or -1 for
+/// a page with no link on it (a file taken down, or a folder's page).
+int MediaFireDirectUrl(const char *fileAddress, char *out, size_t outSize);
+
 #endif

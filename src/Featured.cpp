@@ -390,6 +390,28 @@ static void ReadHomebrew(const cJSON *root, const cJSON *portsRoot)
                 CopyString(item, "page", hb.pc.page, sizeof(hb.pc.page));
                 hb.asset[0] = '\0';
                 hb.release = FEATURED_RELEASE_FOUND;
+                // A copy someone else built: who, and their page for it.
+                const cJSON *copy = cJSON_GetObjectItemCaseSensitive(item, "copy");
+                if (cJSON_IsObject(copy))
+                {
+                    CopyString(copy, "by", hb.copyBy, sizeof(hb.copyBy));
+                    CopyString(copy, "post", hb.copyPost, sizeof(hb.copyPost));
+                    CopyString(copy, "note", hb.copyNote, sizeof(hb.copyNote));
+                    CopyString(copy, "unpack", hb.unpack, sizeof(hb.unpack));
+                    // The unpack folder may end in '*', for a name that starts so.
+                    char unpack[sizeof(hb.unpack)];
+                    memcpy(unpack, hb.unpack, sizeof(unpack));
+                    const size_t n = strlen(unpack);
+                    if (n > 1 && unpack[n - 1] == '*')
+                        unpack[n - 1] = '\0';
+                    if (hb.copyBy[0] == '\0' || strncmp(hb.copyPost, "https://", 8) != 0 ||
+                        strpbrk(hb.copyPost, "\"<>") != NULL || (hb.unpack[0] != '\0' && !FolderIsPlain(unpack)))
+                    {
+                        dprintf("[featured] listed port \"%s\": its copy needs a by, an https post and a plain unpack\n",
+                                hb.name);
+                        hb.copyBy[0] = hb.copyPost[0] = hb.copyNote[0] = hb.unpack[0] = '\0';
+                    }
+                }
                 if (hb.name[0] == '\0' || !FolderIsPlain(hb.folder) || strncmp(hb.pc.page, "https://", 8) != 0)
                 {
                     dprintf("[featured] listed port \"%s\" left out: it needs a name, plain folder and https page\n",

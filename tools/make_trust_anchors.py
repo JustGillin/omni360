@@ -49,6 +49,13 @@ And two more, for Home wallpapers from xbox.com (Nov 2026):
     TLS ECC Root G2, cross-signed by G3.
   Both chains verified against their root alone with `openssl verify`.
 
+And one for ports whose only download is on MediaFire (Dec 2026):
+  - USERTrust_RSA.pem: USERTrust RSA Certification Authority, exported from
+    the Windows root store (SHA-256 E793C9B0...C3D4CBD2, as Mozilla's store
+    lists it). www.mediafire.com and its downloadNNNN servers send a chain
+    through Sectigo Public Server Authentication Root R46, cross-signed by
+    it; both verified against this root alone with `openssl verify`.
+
 For each certificate this emits what BearSSL's br_x509_trust_anchor needs:
 the subject DN, exactly as DER-encoded in the certificate (BearSSL compares
 DNs byte for byte against each issuer), and the public key - an RSA modulus

@@ -2,6 +2,7 @@
 #include "ArchiveOrgSignIn.h"
 #include "ArchiveOrgDLC.h" // BuildIas3AuthHeader, CheckArchiveOrgKeys
 #include "StoreArt.h"     // SteamGridCheckKey
+#include "downloadFile.h" // MediaFireFileAddress, MediaFireDirectUrl
 #include "Strings.h"
 #include "OutputConsole.h"
 
@@ -23,6 +24,7 @@ static HANDLE g_thread = NULL;
 static volatile LONG g_stop = 0;
 static char g_code[16];
 static PhoneForm g_form = PHONE_FORM_ARCHIVE_ORG;
+static std::string g_copyName, g_copyBy, g_copyPost; // PHONE_FORM_COPY's - see SetPhoneCopy
 
 // What the phone signed in with, until the question takes it.
 static bool g_done = false;
@@ -81,6 +83,8 @@ static void PageStart(std::string &page, const char *title)
             ".error{background:#3a2412;border-left:4px solid #e8a33d;padding:10px 12px;border-radius:6px;color:#f3d6ad}"
             "details{margin-top:26px}summary{color:#9bd88f;cursor:pointer;margin-bottom:12px}"
             "a{color:#9bd88f}.small{font-size:14px;color:#888;margin-top:26px}"
+            "a.go{display:block;text-align:center;padding:13px;border-radius:24px;border:1px solid #9bd88f;"
+            "text-decoration:none;font-weight:600}"
             "</style></head><body><main><div class=\"brand\">Omni360</div><h1>";
     AppendEscaped(page, title);
     page += "</h1>";
@@ -93,8 +97,10 @@ static void PageEnd(std::string &page)
     // The button's words while it waits, as a JS string: quotes and
     // backslashes escaped, and no "<" that could end the script.
     page += "\"";
-    for (const char *p = Tr(g_form == PHONE_FORM_STEAMGRID ? STR_STEAMGRIDDB_CHECKING : STR_PHONE_SIGNING_IN); *p != '\0';
-         ++p)
+    for (const char *p = Tr(g_form == PHONE_FORM_STEAMGRID ? STR_STEAMGRIDDB_CHECKING
+                            : g_form == PHONE_FORM_COPY    ? STR_PHONE_COPY_CHECKING
+                                                           : STR_PHONE_SIGNING_IN);
+         *p != '\0'; ++p)
     {
         if (*p == '"' || *p == '\\')
             page += '\\';
@@ -149,11 +155,51 @@ static void SteamGridFormPage(std::string &page, const char *error)
     PageEnd(page);
 }
 
+// A port copy's form: who built it, a button to their page, and one field,
+// the MediaFire address their download ends on.
+static void CopyFormPage(std::string &page, const char *error)
+{
+    PageStart(page, g_copyName.c_str());
+    char text[400];
+    TrFormat(text, sizeof(text), STR_PHONE_COPY_INTRO, g_copyBy.c_str());
+    text[sizeof(text) - 1] = '\0';
+    page += "<p>";
+    AppendEscaped(page, text);
+    page += "</p>";
+    if (error != NULL && error[0] != '\0')
+    {
+        page += "<p class=\"error\">";
+        AppendEscaped(page, error);
+        page += "</p>";
+    }
+    // Their page, in a tab of its own, so this one stays for the paste.
+    TrFormat(text, sizeof(text), STR_PHONE_COPY_OPEN, g_copyBy.c_str());
+    text[sizeof(text) - 1] = '\0';
+    page += "<p><a class=\"go\" target=\"_blank\" rel=\"noopener noreferrer\" href=\"";
+    AppendEscaped(page, g_copyPost.c_str());
+    page += "\">";
+    AppendEscaped(page, text);
+    page += "</a></p><p>";
+    AppendEscaped(page, Tr(STR_PHONE_COPY_STEPS));
+    page += "</p><form method=\"post\"><input type=\"hidden\" name=\"mode\" value=\"copy\"><label>";
+    AppendEscaped(page, Tr(STR_PHONE_COPY_ADDRESS));
+    page += "<input name=\"address\" type=\"url\" inputmode=\"url\" autocomplete=\"off\" autocapitalize=\"off\" "
+            "spellcheck=\"false\" placeholder=\"https://www.mediafire.com/file/...\" required></label><button>";
+    AppendEscaped(page, Tr(STR_PHONE_COPY_SEND));
+    page += "</button></form>";
+    PageEnd(page);
+}
+
 static void FormPage(std::string &page, const char *error, const char *email)
 {
     if (g_form == PHONE_FORM_STEAMGRID)
     {
         SteamGridFormPage(page, error);
+        return;
+    }
+    if (g_form == PHONE_FORM_COPY)
+    {
+        CopyFormPage(page, error);
         return;
     }
     PageStart(page, Tr(STR_SIGN_IN_TO_ARCHIVE_ORG));
@@ -283,7 +329,27 @@ static void Reply(SOCKET s, const char *status, const std::string &page)
 static bool SignInFromPhone(const char *body, std::string &error, std::string &email)
 {
     std::string access, secret, screenName;
-    if (g_form == PHONE_FORM_STEAMGRID)
+    if (g_form == PHONE_FORM_COPY)
+    {
+        // A MediaFire file's page, whose link the console can read: the
+        // same reading the download does, so one that passes here will go.
+        std::string pasted = FormField(body, "address");
+        Trim(pasted);
+        char address[256], direct[2048];
+        if (!MediaFireFileAddress(pasted.c_str(), address, sizeof(address)))
+        {
+            error = Tr(STR_PHONE_COPY_NOT_MEDIAFIRE);
+            return false;
+        }
+        if (MediaFireDirectUrl(address, direct, sizeof(direct)) != 200)
+        {
+            error = Tr(STR_PHONE_COPY_UNREACHABLE);
+            return false;
+        }
+        access = address;
+        dprintf("[phone] a MediaFire address came from the phone\n"); // not the address: it may hold '%'
+    }
+    else if (g_form == PHONE_FORM_STEAMGRID)
     {
         // A SteamGridDB key: letters and digits, and only one it says is good.
         access = FormField(body, "key");
@@ -419,17 +485,21 @@ static void Serve(SOCKET client)
     std::string page;
     const bool ours = path[0] == '/' && strcmp(path + 1, g_code) == 0;
     const bool steamGrid = g_form == PHONE_FORM_STEAMGRID;
+    const bool copy = g_form == PHONE_FORM_COPY;
     if (!ours)
     {
-        MessagePage(page, Tr(steamGrid ? STR_STEAMGRIDDB_KEY_TITLE : STR_SIGN_IN_TO_ARCHIVE_ORG), Tr(STR_PHONE_PAGE_CLOSED));
+        MessagePage(page,
+                    copy ? g_copyName.c_str() : Tr(steamGrid ? STR_STEAMGRIDDB_KEY_TITLE : STR_SIGN_IN_TO_ARCHIVE_ORG),
+                    Tr(STR_PHONE_PAGE_CLOSED));
         Reply(client, "404 Not Found", page);
     }
     else if (strcmp(method, "POST") == 0 && bodyStart != NULL)
     {
         std::string error, email;
         if (SignInFromPhone(bodyStart, error, email))
-            MessagePage(page, Tr(steamGrid ? STR_STEAMGRIDDB_KEY_SAVED : STR_PHONE_DONE_TITLE),
-                        Tr(steamGrid ? STR_PHONE_STEAMGRIDDB_DONE : STR_PHONE_DONE_TEXT));
+            MessagePage(page,
+                        Tr(copy ? STR_PHONE_COPY_DONE_TITLE : steamGrid ? STR_STEAMGRIDDB_KEY_SAVED : STR_PHONE_DONE_TITLE),
+                        Tr(copy ? STR_PHONE_COPY_DONE : steamGrid ? STR_PHONE_STEAMGRIDDB_DONE : STR_PHONE_DONE_TEXT));
         else
             FormPage(page, error.c_str(), email.c_str());
         Reply(client, "200 OK", page);
@@ -469,6 +539,15 @@ static DWORD WINAPI ListenThread(LPVOID)
         closesocket(client);
     }
     return 0;
+}
+
+void SetPhoneCopy(const char *name, const char *by, const char *post)
+{
+    EnsureLock();
+    StopPhoneSignIn(); // never changed under a page that's up
+    g_copyName = name != NULL ? name : "";
+    g_copyBy = by != NULL ? by : "";
+    g_copyPost = post != NULL ? post : "";
 }
 
 bool StartPhoneSignIn(char *url, unsigned int urlSize, PhoneForm form)
