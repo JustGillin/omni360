@@ -23658,13 +23658,15 @@ enum ExitAction
     EXIT_TO_DASHBOARD,
     EXIT_TO_XBOX_DASHBOARD,
     EXIT_RESTART,
-    EXIT_TURN_OFF
+    EXIT_TURN_OFF,
+    EXIT_TO_FTP_FILE // SITE EXEC's, over FTP
 };
 static ExitAction g_exitAction = EXIT_NONE;
 
 // A tile's Turn off or Restart, once confirmed, or an app's "Turn on
 // sockpatch and restart": the main loop leaves as the Exit menu's would.
 static bool g_tileExitAsked = false;
+static char g_ftpExecPath[FTP_REQUEST_PATH_SIZE];
 
 static bool ExitMenu()
 {
@@ -38288,6 +38290,15 @@ int main()
 
         }
 
+        // Before night mode, which skips the rest of the loop.
+        const FtpRequest ftpRequest = TakeFtpRequest(g_ftpExecPath, sizeof(g_ftpExecPath));
+        if (ftpRequest != FTP_REQUEST_NONE)
+        {
+            dprintf("Exiting: asked to over FTP\n");
+            g_exitAction = ftpRequest == FTP_REQUEST_REBOOT ? EXIT_RESTART : EXIT_TO_FTP_FILE;
+            break;
+        }
+
         // Night mode. The shell is skipped entirely: the screen is black but
         // for the clock, so there is nothing to keep up to date, and the
         // downloads get the time back. What finished still drains above
@@ -40976,6 +40987,8 @@ int main()
         RestartConsole();
     else if (g_exitAction == EXIT_TURN_OFF)
         PowerOffConsole();
+    else if (g_exitAction == EXIT_TO_FTP_FILE)
+        LaunchApp(g_ftpExecPath);
 
     // The stock dashboard by its path, past DashLaunch's default - as a game
     // is started, with the UI still up. Doesn't return when it works; if

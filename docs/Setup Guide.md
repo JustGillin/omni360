@@ -194,7 +194,7 @@ Some entries share a title ID with another: Episodes from Liberty City with GTA 
 Three ways to get them across:
 
 - **USB drive** — easiest. Copy to a FAT32 drive from your PC or phone, then either run from the USB or use a file manager (Aurora, XEX Menu) to move the files to the internal HDD.
-- **FTP** — copy straight to the HDD or a USB over the network.
+- **FTP** — copy straight to the HDD or a USB over the network. Omni360's own FTP server also takes `SITE REBOOT`, which restarts the console, and `SITE EXEC /Hdd1/Homebrew/App/default.xex`, which closes Omni360 and starts that `.xex` from Hdd1 or a USB drive. Both stop downloads and installs first, and wait while a message or menu is open on the console.
 - **Xbox 360 Neighborhood** — works, but is prone to crashing and failed transfers. Not recommended.
 
 ## 5. Point Aurora at the right folders
