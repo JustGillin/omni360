@@ -979,11 +979,11 @@ static unsigned long MemberContentType(const char *internalPath)
 
 // A ZIP's file list, for an Arcade game kept as a ZIP rather than a RAR
 // (GoldenEye 007's never-released XBLA build): the list is all in one place
-// at the end, its central directory, so two Range requests read it. A
-// stored member is read straight out of the ZIP, as a stored RAR member is;
-// a compressed one comes from archive.org's extraction (ExtractOnServer),
-// which takes it whole up to EXTRACTED_SIZE_LIMIT - the console doesn't
-// inflate a ZIP member as it lands. ZIP64 and encrypted members are left out.
+// at the end, its central directory, so two Range requests read it. Its
+// members are installed by downloading the ZIP itself and unpacking them
+// here (DownloadDlcMember), not through archive.org's extraction of one:
+// that crawled at 160 KB/s, couldn't resume, and skipped the PC helper.
+// ZIP64 and encrypted members are left out.
 static int ListZipMembers(const DlcRarMatch &pack, const std::string &url, DlcMember *outMembers, int maxMembers,
                           const char *authHeader, void printFunction(const char *_format, ...))
 {
@@ -1062,6 +1062,7 @@ static int ListZipMembers(const DlcRarMatch &pack, const std::string &url, DlcMe
             break;
         const unsigned short flags = ReadLE16(e + 8);
         const unsigned short method = ReadLE16(e + 10);
+        const unsigned long crc = ReadLE32(e + 16);
         const unsigned long packed = ReadLE32(e + 20);
         const unsigned long unpacked = ReadLE32(e + 24);
         const unsigned short nameLen = ReadLE16(e + 28);
@@ -1101,21 +1102,11 @@ static int ListZipMembers(const DlcRarMatch &pack, const std::string &url, DlcMe
             continue;
         member.packSize = packed;
         member.unpSize = unpacked;
-        member.stored = method == 0 && packed == unpacked;
-        if (member.stored)
-        {
-            // Where its bytes start: after the local header, whose name and
-            // extra field needn't be the same length as the list's.
-            unsigned char local[31];
-            _snprintf(range, sizeof(range), "Range: bytes=%lu-%lu\r\n", localAt, localAt + 29);
-            got = 30;
-            status = HttpGetFollowRedirect(url, (char *)local, &got, range, authHeader, printFunction,
-                                           &cachedDatanodeUrl, guard.session);
-            if ((status == 206 || status == 200) && got == 30 && ReadLE32(local) == 0x04034B50UL)
-                member.dataStart = (unsigned long long)localAt + 30 + ReadLE16(local + 26) + ReadLE16(local + 28);
-            else
-                member.stored = false; // archive.org's extraction, then
-        }
+        member.inZip = true;
+        member.zipMethod = method;
+        member.zipCrc = crc;
+        member.headerStart = localAt;
+        member.stored = false;
         member.canUnpack = false;
         outMembers[count++] = member;
     }
@@ -1292,6 +1283,7 @@ int ListDlcMembers(const DlcRarMatch &pack,
         }
 
         DlcMember member;
+        memset(&member, 0, sizeof(member));
         if (isFileEntry)
         {
             memcpy(member.internalPath, entry.name, sizeof(member.internalPath) - 1);
@@ -1983,7 +1975,7 @@ static std::string PackedPathFor(const std::string &destPath)
 
 bool DlcMemberUnpackedHere(const DlcMember &member)
 {
-    return !member.stored && member.canUnpack;
+    return member.inZip || (!member.stored && member.canUnpack);
 }
 
 static unsigned long long PackedRangeStart(const DlcMember &member)
@@ -1993,6 +1985,8 @@ static unsigned long long PackedRangeStart(const DlcMember &member)
 
 unsigned long long DlcMemberDownloadSize(const DlcMember &member)
 {
+    if (member.inZip)
+        return member.packSize + (member.headerStart + 30) + 1024; // its stretch of the ZIP, roughly - the ZIP is downloaded whole
     return DlcMemberUnpackedHere(member) ? member.dataEnd - PackedRangeStart(member) : member.unpSize;
 }
 
@@ -2319,6 +2313,80 @@ static int ExtractOnServer(const std::string &url, const DlcMember &member, cons
     return DownloadUrlToFile(url, destPath, authHeader, member.unpSize, printFunction, progressFn);
 }
 
+// Whether the worker is unpacking rather than downloading, for the phase on
+// the Queue page (ArchiveOrgUnpacking). Module state read from the progress
+// callback, for the same one-thread reason as g_diskFull - see
+// ArchiveOrgDiskFull.
+static bool g_unpacking = false;
+static bool g_unpackCancelled = false; // the last ExtractZipMember stopped because it was asked to
+
+// Below, with the title updates' zips.
+static bool ExtractZipMember(const std::string &zipPath, const TitleUpdateMember &member,
+                             const std::string &destPath, void printFunction(const char *_format, ...),
+                             DownloadProgressFn progressFn);
+
+// A ZIP's member: the ZIP downloaded whole beside where the member goes -
+// resuming, and through the PC helper when there is one, as any download of
+// an item's file is - then the member unpacked out of it with zlib, its
+// CRC-32 checked, and moved into place. The ZIP is deleted afterwards, so a
+// second member of the same ZIP would download it again; the one ZIP game
+// has a single package.
+static bool DownloadZipMember(const DlcRarMatch &pack, const DlcMember &member, const std::string &destPath,
+                              bool damagedCopy, const char *authHeader, void printFunction(const char *_format, ...),
+                              DownloadProgressFn progressFn)
+{
+    if (member.zipMethod != 0 && member.zipMethod != 8)
+    {
+        printFunction("ERROR: %s is packed with method %u, which this can't unpack\n", member.internalPath,
+                      (unsigned)member.zipMethod);
+        return false;
+    }
+    const std::string zipPath = TitleUpdateZipStagingPath(destPath, pack.filename);
+    const std::string tempPath = StagingPathFor(destPath);
+    if (zipPath.empty() || tempPath.empty())
+    {
+        printFunction("ERROR: no drive in destination path: %s\n", destPath.c_str());
+        return false;
+    }
+    CreateDirectoryTree(destPath.substr(0, destPath.find_last_of('\\')));
+
+    // The ZIP and the unpacked member are both on the drive at once.
+    const int status = DownloadFileRange(PackUrl(pack), 0, pack.size, zipPath, destPath, member.unpSize, authHeader,
+                                         printFunction, progressFn, pack.size);
+    if (status != 206)
+    {
+        printFunction("ERROR: the ZIP's download failed (status %d)\n", status);
+        return false; // what arrived stays, for the next try to pick up
+    }
+
+    TitleUpdateMember zipMember;
+    memset(&zipMember, 0, sizeof(zipMember));
+    _snprintf(zipMember.name, sizeof(zipMember.name), "%s", member.internalPath);
+    zipMember.name[sizeof(zipMember.name) - 1] = '\0';
+    zipMember.method = member.zipMethod;
+    zipMember.crc = member.zipCrc;
+    zipMember.packed = member.packSize;
+    zipMember.unpacked = member.unpSize;
+    zipMember.localHeader = member.headerStart;
+
+    g_unpacking = true;
+    const bool unpacked = ExtractZipMember(zipPath, zipMember, tempPath, printFunction, progressFn);
+    g_unpacking = false;
+    if (!unpacked)
+    {
+        // Cancelled, or what came out didn't check out. A cancel keeps the
+        // ZIP, which is whole; bad bytes don't get handed to the next try.
+        if (g_unpackCancelled)
+            return false;
+        DeleteFileA(zipPath.c_str());
+        if (damagedCopy)
+            DeleteFileA(destPath.c_str());
+        return false;
+    }
+    DeleteFileA(zipPath.c_str());
+    return MoveIntoPlace(tempPath, destPath, printFunction);
+}
+
 bool DownloadDlcMember(const DlcRarMatch &pack, const DlcMember &member,
                        const std::string &contentBasePath, const char *authHeader,
                        void printFunction(const char *_format, ...),
@@ -2332,7 +2400,7 @@ bool DownloadDlcMember(const DlcRarMatch &pack, const DlcMember &member,
     // archive.org's extraction to deliver whole - see EXTRACTED_SIZE_LIMIT.
     // Said now, rather than after three attempts that each spend a quarter of
     // an hour on the same 1 GiB.
-    if (!member.stored && !member.canUnpack && member.unpSize > EXTRACTED_SIZE_LIMIT)
+    if (!member.inZip && !member.stored && !member.canUnpack && member.unpSize > EXTRACTED_SIZE_LIMIT)
     {
         printFunction("ERROR: %s is %lu bytes and compressed - archive.org can't send a file that big to a console\n",
                       member.internalPath, member.unpSize);
@@ -2366,6 +2434,8 @@ bool DownloadDlcMember(const DlcRarMatch &pack, const DlcMember &member,
     // the console can't unpack: encrypted, split across volumes, or a method
     // dmc_unrar doesn't do.
     int httpStatus;
+    if (member.inZip)
+        return DownloadZipMember(pack, member, destPath, damagedCopy, authHeader, printFunction, progressFn);
     if (member.stored)
         httpStatus = DownloadStoredMember(PackUrl(pack), member, destPath, authHeader, printFunction, progressFn);
     else if (member.canUnpack)
@@ -2799,10 +2869,8 @@ bool ReadTitleUpdateMember(const TitleUpdateMatch &update, const char *authHeade
 // an inflate pass over it - against a download that is minutes rather than
 // seconds, both are cheap.
 
-// Whether the worker is unpacking rather than downloading, for the phase on
-// the Queue page. Module state read from the progress callback, for the same
-// one-thread reason as g_diskFull - see ArchiveOrgDiskFull.
-static bool g_unpacking = false;
+// g_unpacking, the phase the Queue page shows, is defined above with the
+// Arcade games' ZIPs, which unpack the same way.
 
 bool ArchiveOrgUnpacking()
 {
@@ -2870,6 +2938,7 @@ static bool ExtractZipMember(const std::string &zipPath, const TitleUpdateMember
     unsigned long crc = crc32(0L, Z_NULL, 0);
     unsigned long long read = 0, written = 0;
     bool cancelled = false;
+    g_unpackCancelled = false;
     DWORD lastReport = GetTickCount();
 
     while (ok && read < member.packed && written < member.unpacked)
@@ -2960,6 +3029,7 @@ static bool ExtractZipMember(const std::string &zipPath, const TitleUpdateMember
 
     if (cancelled)
     {
+        g_unpackCancelled = true;
         DeleteFileA(destPath.c_str());
         return false;
     }

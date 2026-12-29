@@ -480,6 +480,26 @@ static void SetKeysRejected(JobResult &result)
               Tr(STR_ARCHIVE_ORG_TURNED_DOWN_YOUR));
 }
 
+// A pack's file as it downloads - and, for a ZIP's member, as it unpacks
+// after (DownloadDlcMember): the phase says which, changed only when it
+// changes. Which file of how many is set before each one.
+static int g_packFile = 0, g_packFiles = 1;
+static bool g_packUnpacking = false;
+
+static bool PackFileProgress(unsigned long long bytesDone, unsigned long long bytesTotal,
+                             unsigned long long bytesPerSec, unsigned long long secondsRemaining)
+{
+    const bool unpacking = ArchiveOrgUnpacking();
+    if (unpacking != g_packUnpacking)
+    {
+        g_packUnpacking = unpacking;
+        if (unpacking)
+            SetActivePhase(Tr(STR_UNPACKING), PACK_STEP_FILES, PACK_STEP_COUNT, g_packFile, g_packFiles,
+                           (float)g_packFile / (float)g_packFiles);
+    }
+    return WorkerDownloadProgress(bytesDone, bytesTotal, bytesPerSec, secondsRemaining);
+}
+
 // Every file inside one pack. What DownloadOnePack in main.cpp used to do on
 // the UI thread, with every message it showed turned into a result instead.
 static void RunDlcPack(const QueueJob &job, JobResult &result)
@@ -605,9 +625,12 @@ static void RunDlcPack(const QueueJob &job, JobResult &result)
             TrFormat(phase, sizeof(phase), STR_DOWNLOADING_FILE_OF, n1, n2);
         phase[sizeof(phase) - 1] = '\0';
         SetActivePhase(phase, PACK_STEP_FILES, PACK_STEP_COUNT, f, memberCount, (float)f / (float)memberCount);
+        g_packFile = f;
+        g_packFiles = memberCount;
+        g_packUnpacking = false;
 
         if (DownloadDlcMember(pack, g_members[f], g_contentBasePath, auth, dprintf,
-                              WorkerDownloadProgress))
+                              PackFileProgress))
         {
             installedNow++;
             continue;

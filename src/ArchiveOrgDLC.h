@@ -148,6 +148,15 @@ struct DlcMember
     unsigned long long headerStart;
     unsigned long long dataEnd;
     unsigned long headLen;
+
+    // A member of a ZIP rather than a RAR (an Arcade game kept as a ZIP): the
+    // whole ZIP is downloaded, resuming as anything else does, and the member
+    // taken out of it here with zlib - see DownloadDlcMember. Its method (0
+    // stored, 8 deflate) and CRC-32 are the ZIP's; headerStart is where its
+    // local header sits.
+    bool inZip;
+    unsigned short zipMethod;
+    unsigned long zipCrc;
 };
 
 #define MAX_DLC_RAR_MATCHES 16
