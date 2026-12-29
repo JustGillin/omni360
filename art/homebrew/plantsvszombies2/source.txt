@@ -1,0 +1,4 @@
+From the port's own repo, Sr-Davenson/PVZ2_XBOX_360, folder cover/:
+box: https://github.com/Sr-Davenson/PVZ2_XBOX_360/blob/main/cover/Cover.jpeg (a full box wrap; the front cut from x=472)
+wallpaper: https://github.com/Sr-Davenson/PVZ2_XBOX_360/blob/main/cover/background.jpg
+Made with: python tools/homebrew_art.py make "Plants vs Zombies 2" --box <front> --wallpaper <background>

@@ -146,6 +146,19 @@ def check_port(item, where, errors):
     if item.get('unpack') and not plain(item['unpack'][:-1] if item['unpack'].endswith('*') and len(item['unpack']) > 1 else item['unpack']):
         errors.append('%s: unpack should be a plain folder name' % where)
     check_xex(item, where, errors)
+    # Several loose files instead of one asset (Featured.h's PORT_FILES_MAX):
+    # plain names, each taken from the newest release that has it.
+    files = item.get('files')
+    if files is not None:
+        if not isinstance(files, list) or not 1 <= len(files) <= 4:
+            errors.append('%s: files is a list of 1 to 4 file names' % where)
+        else:
+            for name in files:
+                if not isinstance(name, str) or not plain(name) or len(name.encode('utf-8')) > 31:
+                    errors.append('%s: files: "%s" should be a plain name of up to 31 bytes' % (where, name))
+        for field in ('asset', 'url', 'unpack'):
+            if item.get(field):
+                errors.append('%s: a port with files has no %s' % (where, field))
     url = item.get('url', '')
     if url:
         # Kept on Internet Archive rather than GitHub: its own .zip or .7z.
@@ -276,7 +289,8 @@ def check_homebrew(items, releases, errors, warnings):
         hosted = port and bool(item.get('url'))
         for field, most in HOMEBREW_FIELDS.items():
             value = item.get(field, '')
-            if field != 'author' and not value and not (hosted and field in ('repo', 'asset')) and not (pc and field == 'asset'):
+            if (field != 'author' and not value and not (hosted and field in ('repo', 'asset')) and not (pc and field == 'asset')
+                    and not (port and item.get('files') and field == 'asset')):
                 errors.append('%s: needs a %s' % (where, field))
             if len(value.encode('utf-8')) > most:
                 errors.append('%s: %s is longer than %d bytes' % (where, field, most))
@@ -298,6 +312,25 @@ def check_homebrew(items, releases, errors, warnings):
             print('%s: %s, %s (%.1f MB)' % (where, item.get('version', ''), item['url'].rsplit('/', 1)[-1], size / 1e6))
             if item.get('size') and size != item['size']:
                 errors.append('%s: the file is %d bytes, not the %d its size says' % (where, size, item['size']))
+        if releases and port and item.get('files') and REPO.match(item.get('repo', '')):
+            # As Featured.cpp's ReadReleaseFiles: each file from the newest
+            # full release, of the ten newest, that has it.
+            try:
+                request = urllib.request.Request('https://api.github.com/repos/%s/releases?per_page=10' % item['repo'],
+                                                 headers={'Accept': 'application/vnd.github+json'})
+                with urllib.request.urlopen(request, timeout=15) as r:
+                    listed = [x for x in json.load(r) if not x.get('prerelease') and not x.get('draft')]
+            except Exception as e:
+                errors.append('%s: GitHub: %s' % (where, e))
+                continue
+            for name in item['files']:
+                tag = next((x['tag_name'] for x in listed
+                            if any(a['name'].lower() == name.lower() for a in x.get('assets', []))), None)
+                if tag is None:
+                    errors.append('%s: no release of the ten newest has %s' % (where, name))
+                else:
+                    print('%s: %s from %s' % (where, name, tag))
+            continue
         if releases and REPO.match(item.get('repo', '')):
             # As Featured.cpp: the latest release, or where every release is
             # a pre-release, and there's no latest, the newest of any kind.

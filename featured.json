@@ -703,6 +703,14 @@
       "xex": "wiidash360.xex",
       "folder": "WiiDash 360",
       "description": "WiiDash, a Geometry Dash remake for the Wii, carried over to the Xbox 360 by translating its code. It comes with its levels and pictures. Its maker calls it rough and untested, so expect problems."
+    },
+    {
+      "name": "Plants vs. Zombies 2",
+      "author": "Sr-Davenson",
+      "repo": "Sr-Davenson/PVZ2_XBOX_360",
+      "files": ["data.pak", "textures.pak", "audio.pak", "default.xex"],
+      "folder": "Plants vs Zombies 2",
+      "description": "Plants vs. Zombies 2 on the Xbox 360, a fan port on an engine of its own: the Player's House and 11 worlds, over 200 plants, the Zen Garden, local co-op for two, and Versus on one console or over System Link. Still in development, so some zombies and events are missing."
     }
   ]
 }

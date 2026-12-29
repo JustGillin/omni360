@@ -180,6 +180,9 @@ struct HomebrewJobSpec
     // kept to carry on from rather than unpacked: a 7z keeps its index at
     // the end, so a short one only said "not a 7z archive" (issue #198).
     unsigned long long size;
+    // Each URL's file's size, where the Store knows it (a port of several
+    // files, Featured.h): each is held to its own, as urls[0] is to size.
+    unsigned long long sizes[HOMEBREW_MAX_URLS];
 
     // A port's (Featured.h): the release zip's folder to unpack, if not
     // folder's name, and the game it plays - its files fetched from

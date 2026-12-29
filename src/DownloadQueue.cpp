@@ -203,7 +203,11 @@ static void SaveQueueStateLocked()
             if (job.homebrew.size > 0)
                 AppendQueueStateText(text, QUEUE_STATE_MAX, &at, "size=%I64u\n", job.homebrew.size);
             for (int u = 0; u < job.homebrew.urlCount && u < HOMEBREW_MAX_URLS; ++u)
+            {
                 AppendQueueStateText(text, QUEUE_STATE_MAX, &at, "url=%s\n", job.homebrew.urls[u]);
+                if (job.homebrew.sizes[u] > 0)
+                    AppendQueueStateText(text, QUEUE_STATE_MAX, &at, "url-size=%I64u\n", job.homebrew.sizes[u]);
+            }
             if (job.homebrew.unpack[0] != '\0')
                 AppendQueueStateText(text, QUEUE_STATE_MAX, &at, "port-unpack=%s\n", job.homebrew.unpack);
             if (job.homebrew.xex[0] != '\0')
@@ -783,10 +787,12 @@ static bool UrlIsZip(const char *url)
     return n >= 4 && _stricmp(url + n - 4, ".zip") == 0;
 }
 
-static bool UrlIsXex(const char *url)
+// A file that isn't an archive - a port's .xex, or one of a port's loose
+// files (Plants vs. Zombies 2's .pak files) - saved as it is.
+static bool UrlIsBareFile(const char *url)
 {
     const size_t n = strlen(url);
-    return n >= 4 && _stricmp(url + n - 4, ".xex") == 0;
+    return !UrlIsZip(url) && !(n >= 3 && _stricmp(url + n - 3, ".7z") == 0);
 }
 
 static unsigned long long FileSizeOf(const char *path)
@@ -1321,23 +1327,24 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
         // (issue #198). Longer than that is no good to carry on from.
         // The LAN mirror's files aren't held to it.
         const unsigned long long got = FileSizeOf(archive);
-        if (i == 0 && hb.size > 0 && got != hb.size && _strnicmp(url, "http://", 7) != 0)
+        const unsigned long long want = hb.sizes[i] > 0 ? hb.sizes[i] : i == 0 ? hb.size : 0;
+        if (want > 0 && got != want && _strnicmp(url, "http://", 7) != 0)
         {
-            dprintf("[homebrew] %s came down as %I64u bytes of %I64u - %s\n", UrlFileName(url), got, hb.size,
-                    got < hb.size ? "keeping it to carry on from" : "throwing it away");
-            if (got > hb.size)
+            dprintf("[homebrew] %s came down as %I64u bytes of %I64u - %s\n", UrlFileName(url), got, want,
+                    got < want ? "keeping it to carry on from" : "throwing it away");
+            if (got > want)
                 remove(archive);
             char detail[160];
-            TrFormat(detail, sizeof(detail), got < hb.size ? STR_DOWNLOAD_ENDED_EARLY : STR_DOWNLOAD_TOO_BIG,
+            TrFormat(detail, sizeof(detail), got < want ? STR_DOWNLOAD_ENDED_EARLY : STR_DOWNLOAD_TOO_BIG,
                      UrlFileName(url));
             detail[sizeof(detail) - 1] = '\0';
             SetResult(result, QUEUE_OUTCOME_FAILED, Tr(STR_DOWNLOAD_FAILED), detail);
             return;
         }
 
-        // A port released as the .xex itself: saved as it is, under its own
-        // name.
-        if (UrlIsXex(hb.urls[i]))
+        // A port released as the .xex itself, or as loose files: saved as it
+        // is, under its own name.
+        if (UrlIsBareFile(hb.urls[i]))
         {
             char saved[700];
             _snprintf(saved, sizeof(saved), "%s\\%s", dest, UrlFileName(hb.urls[i]));
@@ -2048,6 +2055,8 @@ void RestoreDownloadQueue(const char *authHeader)
                 CopyText(job.homebrew.urls[job.homebrew.urlCount++], sizeof(job.homebrew.urls[0]), value);
             else if (strcmp(key, "size") == 0)
                 job.homebrew.size = _strtoui64(value, NULL, 10);
+            else if (strcmp(key, "url-size") == 0 && job.homebrew.urlCount > 0)
+                job.homebrew.sizes[job.homebrew.urlCount - 1] = _strtoui64(value, NULL, 10); // the url before it
             else if (strcmp(key, "port-unpack") == 0)
                 CopyText(job.homebrew.unpack, sizeof(job.homebrew.unpack), value);
             else if (strcmp(key, "port-xex") == 0)

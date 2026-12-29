@@ -25427,6 +25427,7 @@ struct HomebrewShown
     const char *why;         // ...and this says why, under it all
     const FeaturedHomebrew *port; // a port's game, fetched with it; NULL for the rest
     unsigned long long fileSize;  // urls[0]'s, when known; 0 if not
+    const unsigned long long *fileSizes; // each of urls' files' size, for a port of several; NULL for none
     const InstalledGame *copy;    // the copy the library has, which Play starts; NULL for none
     bool fromLibrary;             // opened from its library page: Y there is its Options
 };
@@ -25738,6 +25739,8 @@ static ItemPageResult ShowHomebrewDetails(Shell &shell, const HomebrewShown &ite
     spec.title[sizeof(spec.title) - 1] = spec.kindFolder[sizeof(spec.kindFolder) - 1] = '\0';
     spec.folder[sizeof(spec.folder) - 1] = spec.mirror[sizeof(spec.mirror) - 1] = '\0';
     spec.size = spec.urlCount == 1 ? item.fileSize : 0;
+    for (int u = 0; item.fileSizes != NULL && u < spec.urlCount; ++u)
+        spec.sizes[u] = item.fileSizes[u];
     if (item.port != NULL)
     {
         const FeaturedHomebrew &port = *item.port;
@@ -25829,7 +25832,24 @@ static ItemPageResult ShowFeaturedEntry(Shell &shell, const FeaturedHomebrew &it
     shown.fromLibrary = fromLibrary;
     shown.port = item.kind == HOMEBREW_KIND_PORT ? &item : NULL;
     const char *url = item.url;
-    if (item.release == FEATURED_RELEASE_FOUND)
+    // A port of several loose files: each from the release that has it.
+    char fileUrls[PORT_FILES_MAX][256];
+    const char *fileUrlList[PORT_FILES_MAX];
+    if (item.release == FEATURED_RELEASE_FOUND && item.fileCount > 0)
+    {
+        for (int f = 0; f < item.fileCount && f < PORT_FILES_MAX; ++f)
+        {
+            _snprintf(fileUrls[f], sizeof(fileUrls[f]), "https://github.com/%s/releases/download/%s/%s", item.repo,
+                      item.fileTags[f], item.files[f]);
+            fileUrls[f][sizeof(fileUrls[f]) - 1] = '\0';
+            fileUrlList[f] = fileUrls[f];
+        }
+        shown.urls = fileUrlList;
+        shown.urlCount = item.fileCount;
+        shown.fileSizes = item.fileSizes;
+        shown.fileSize = item.size;
+    }
+    else if (item.release == FEATURED_RELEASE_FOUND)
     {
         shown.urls = &url;
         shown.urlCount = 1;

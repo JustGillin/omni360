@@ -421,8 +421,35 @@ static void ReadHomebrew(const cJSON *root, const cJSON *portsRoot)
                 count++;
                 continue;
             }
+            // A port of several loose files: their names, plain.
+            const cJSON *files = cJSON_GetObjectItemCaseSensitive(item, "files");
+            bool filesOk = true;
+            if (ports && !pc && cJSON_IsArray(files))
+            {
+                const cJSON *file = NULL;
+                cJSON_ArrayForEach(file, files)
+                {
+                    if (!cJSON_IsString(file) || hb.fileCount == PORT_FILES_MAX ||
+                        strlen(file->valuestring) >= sizeof(hb.files[0]) || !FolderIsPlain(file->valuestring))
+                    {
+                        filesOk = false;
+                        break;
+                    }
+                    _snprintf(hb.files[hb.fileCount], sizeof(hb.files[0]), "%s", file->valuestring);
+                    hb.files[hb.fileCount][sizeof(hb.files[0]) - 1] = '\0';
+                    hb.fileCount++;
+                }
+                if (hb.fileCount > 0)
+                    hb.asset[0] = '\0';
+            }
+            if (!filesOk || (hosted && hb.fileCount > 0))
+            {
+                dprintf("[featured] port \"%s\" left out: its files must be plain names, at most %d\n", hb.name,
+                        PORT_FILES_MAX);
+                continue;
+            }
             if (hb.name[0] == '\0' || !FolderIsPlain(hb.folder) ||
-                (!hosted && ((hb.asset[0] == '\0' && !pc) || !RepoIsPlain(hb.repo))))
+                (!hosted && ((hb.asset[0] == '\0' && !pc && hb.fileCount == 0) || !RepoIsPlain(hb.repo))))
             {
                 dprintf("[featured] homebrew \"%s\" left out: it needs a name, repo, asset and plain folder\n", hb.name);
                 continue;
@@ -451,6 +478,8 @@ static void ReadHomebrew(const cJSON *root, const cJSON *portsRoot)
                 memcpy(list[i].published, was.published, sizeof(was.published));
                 memcpy(list[i].url, was.url, sizeof(was.url));
                 list[i].size = was.size;
+                memcpy(list[i].fileTags, was.fileTags, sizeof(was.fileTags));
+                memcpy(list[i].fileSizes, was.fileSizes, sizeof(was.fileSizes));
                 break;
             }
         }
@@ -786,6 +815,9 @@ void GetServiceNotice(char *out, size_t outSize)
 // A repo whose every release is a pre-release (VCS360's betas) has no
 // "latest": its newest release, of any kind, is the one asked for then.
 #define NEWEST_URL      "https://api.github.com/repos/%s/releases?per_page=1"
+// A port of several files (Featured.h's "files"): the newest releases, each
+// file taken from the newest that has it.
+#define RELEASES_LIST_URL "https://api.github.com/repos/%s/releases?per_page=10"
 #define RELEASE_ACCEPT  "Accept: application/vnd.github+json\r\n"
 #define RELEASE_MAX     (256 * 1024) // a release's notes are in the reply too; Tube360's was 23 KB
 // Every entry's latest release in one file, looked up each hour by the
@@ -853,6 +885,77 @@ static int ReadRelease(const char *reply, size_t len, FeaturedHomebrew *hb)
     }
     cJSON_Delete(parsed);
     return result;
+}
+
+// A port of several files from GitHub's list of its newest releases: each
+// file from the newest full release that has it, with its size; the version
+// and date are the newest release's. _NO_FILE if any of them is in none.
+static int ReadReleaseFiles(const char *reply, size_t len, FeaturedHomebrew *hb)
+{
+    cJSON *parsed = cJSON_ParseWithLength(reply, len);
+    if (parsed == NULL || !cJSON_IsArray(parsed))
+    {
+        cJSON_Delete(parsed);
+        return FEATURED_RELEASE_FAILED;
+    }
+    char prefix[160];
+    _snprintf(prefix, sizeof(prefix), "https://github.com/%s/releases/download/", hb->repo);
+    prefix[sizeof(prefix) - 1] = '\0';
+
+    bool newest = true;
+    int found = 0;
+    unsigned long long total = 0;
+    memset(hb->fileTags, 0, sizeof(hb->fileTags));
+    memset(hb->fileSizes, 0, sizeof(hb->fileSizes));
+    const cJSON *release = NULL;
+    cJSON_ArrayForEach(release, parsed)
+    {
+        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(release, "prerelease")) ||
+            cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(release, "draft")))
+            continue;
+        char tag[sizeof(hb->fileTags[0])];
+        CopyString(release, "tag_name", tag, sizeof(tag));
+        if (tag[0] == '\0' || strpbrk(tag, "/?#% \"") != NULL)
+            continue;
+        if (newest)
+        {
+            _snprintf(hb->version, sizeof(hb->version), "%s", tag);
+            hb->version[sizeof(hb->version) - 1] = '\0';
+            CopyString(release, "published_at", hb->published, sizeof(hb->published));
+            hb->published[10] = '\0';
+            newest = false;
+        }
+        const cJSON *asset = NULL;
+        cJSON_ArrayForEach(asset, cJSON_GetObjectItemCaseSensitive(release, "assets"))
+        {
+            const cJSON *name = cJSON_GetObjectItemCaseSensitive(asset, "name");
+            const cJSON *url = cJSON_GetObjectItemCaseSensitive(asset, "browser_download_url");
+            const cJSON *size = cJSON_GetObjectItemCaseSensitive(asset, "size");
+            if (!cJSON_IsString(name) || !cJSON_IsString(url) ||
+                _strnicmp(url->valuestring, prefix, strlen(prefix)) != 0)
+                continue;
+            for (int f = 0; f < hb->fileCount; ++f)
+            {
+                if (hb->fileTags[f][0] != '\0' || _stricmp(name->valuestring, hb->files[f]) != 0)
+                    continue;
+                memcpy(hb->fileTags[f], tag, sizeof(tag));
+                hb->fileSizes[f] = cJSON_IsNumber(size) && size->valuedouble > 0 ? (unsigned long long)size->valuedouble : 0;
+                total += hb->fileSizes[f];
+                found++;
+            }
+        }
+    }
+    cJSON_Delete(parsed);
+    if (found < hb->fileCount)
+    {
+        memset(hb->fileTags, 0, sizeof(hb->fileTags));
+        return FEATURED_RELEASE_NO_FILE;
+    }
+    hb->size = total;
+    // The first file's address, as one asset's would be.
+    _snprintf(hb->url, sizeof(hb->url), "%s%s/%s", prefix, hb->fileTags[0], hb->files[0]);
+    hb->url[sizeof(hb->url) - 1] = '\0';
+    return FEATURED_RELEASE_FOUND;
 }
 
 // hb's release from releases.json's entry for it: FEATURED_RELEASE_FOUND,
@@ -935,7 +1038,9 @@ static int ApplyReleasesFile(HttpsSession *session, char *reply, FeaturedHomebre
         for (int i = 0; i < count; ++i)
         {
             FeaturedHomebrew &hb = list[i];
-            if (hb.release != FEATURED_RELEASE_ASKING || _stricmp(hb.repo, repo) != 0 || _stricmp(hb.asset, asset) != 0)
+            // One of several files is asked about itself: the file has one asset each.
+            if (hb.release != FEATURED_RELEASE_ASKING || hb.fileCount > 0 || _stricmp(hb.repo, repo) != 0 ||
+                _stricmp(hb.asset, asset) != 0)
                 continue;
             hb.release = ReadListedRelease(r, &hb);
             if (hb.release != FEATURED_RELEASE_ASKING)
@@ -962,6 +1067,8 @@ static void SetRelease(const char *repo, const char *asset, const FeaturedHomebr
             memcpy(hb.published, from->published, sizeof(hb.published));
             memcpy(hb.url, from->url, sizeof(hb.url));
             hb.size = from->size;
+            memcpy(hb.fileTags, from->fileTags, sizeof(hb.fileTags));
+            memcpy(hb.fileSizes, from->fileSizes, sizeof(hb.fileSizes));
         }
     }
     g_homebrewChanges++;
@@ -1001,7 +1108,23 @@ static DWORD WINAPI LookUpEntry(LPVOID)
             continue;
         }
         int release = FEATURED_RELEASE_FAILED;
-        if (session != NULL)
+        if (session != NULL && hb.fileCount > 0)
+        {
+            // Several files: its newest releases, in one request.
+            char url[200];
+            _snprintf(url, sizeof(url), RELEASES_LIST_URL, hb.repo);
+            url[sizeof(url) - 1] = '\0';
+            unsigned long long len = RELEASE_MAX;
+            const int status = HttpsSessionGet(session, url, RELEASE_ACCEPT, reply, &len);
+            if (status == 200 && len <= RELEASE_MAX)
+            {
+                reply[len] = '\0';
+                release = ReadReleaseFiles(reply, (size_t)len, &hb);
+            }
+            dprintf("[featured] %s: HTTP %d, %s, %d files\n", hb.repo, status,
+                    release == FEATURED_RELEASE_FOUND ? hb.version : "not all its files", hb.fileCount);
+        }
+        else if (session != NULL)
         {
             char url[200];
             _snprintf(url, sizeof(url), RELEASE_URL, hb.repo);

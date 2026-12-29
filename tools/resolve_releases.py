@@ -83,6 +83,10 @@ def entries():
             # An Internet Archive port has its file in "url"; a listed port has no release.
             if not repo or '://' in repo or '/' not in repo:
                 continue
+            # A port of several files asks GitHub itself: each file may be
+            # in a different release (Featured.cpp's ReadReleaseFiles).
+            if p.get('files'):
+                continue
             pair = (repo, p.get('asset', ''))
             if pair not in seen:
                 seen.append(pair)

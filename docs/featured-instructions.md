@@ -206,6 +206,16 @@ no **kind**, plus:
   folder carries its version (`batrider360_*` for `batrider360_v0.43`); apps
   before 0.46 leave such a port out. A release that is a bare `.xex` (Majora's Mask 360) is
   saved into the folder as it is.
+- **files**: in place of **asset**, for a port released as loose files
+  rather than one archive: a list of up to four file names, fetched in that
+  order and each saved into **folder** as it is. Each comes from the newest
+  of the repo's ten newest releases (pre-releases left out) that has a file
+  of that exact name, for a maker who puts only what changed in each
+  release, as Plants vs. Zombies 2 does:
+  `"files": ["data.pak", "textures.pak", "audio.pak", "default.xex"]`. No
+  **unpack**, **url** or **asset** with it. The Releases workflow leaves
+  such a port to the console, which asks GitHub for the list of releases.
+  Omni360 0.45.0 and older leave it out, as it has no **asset**.
 - **game.url**: Internet Archive's zip of the game, or the game's own file
   (ending in the first type in **take**, and with a **save_as**),
   URL-encoded, under `https://archive.org/download/`. Nothing else is

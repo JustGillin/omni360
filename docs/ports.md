@@ -20,7 +20,7 @@ a link to its maker's page.
 
 ## In the Store
 
-36 ports. **Store → Ports**, then **Install**.
+37 ports. **Store → Ports**, then **Install**.
 
 | Port | Made by | Its game |
 |---|---|---|
@@ -41,6 +41,7 @@ a link to its maker's page.
 | [Killer Instinct](https://github.com/Matherzinho/Killer-Box-360) | Matherzinho | Brings Killer Instinct and Killer Instinct 2 (arcade) from Internet Archive |
 | [Mombo Quest (demo)](https://github.com/gitubkkaa-lab/Super-Mombo-Quest-360) | gitubkkaa-lab | Comes with its game's files |
 | [OpenWheels (Happy Wheels)](https://github.com/radmanplays/OpenWheels) | radmanplays | Comes with its game's files |
+| [Plants vs. Zombies 2](https://github.com/Sr-Davenson/PVZ2_XBOX_360) | Sr-Davenson | Comes with its game's files |
 | [Red Ball](https://github.com/gitubkkaa-lab/RedBall360DefinitiveEdition) | gitubkkaa-lab | Comes with its game's files |
 | [Resident Evil 4](https://github.com/dougieprishpreed/leon360) | dougieprishpreed | Brings Resident Evil 4 (USA) (Disc 1) from Internet Archive |
 | [Ridge Racer Collection](https://github.com/wanszai/Ridge-Racer-Collection) | wanszai | Brings Ridge Racer, Ridge Racer 2 and Rave Racer (arcade, World) from Internet Archive |

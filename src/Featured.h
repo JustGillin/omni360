@@ -134,6 +134,14 @@ struct PortGameFile
     unsigned long long zipSize; // the download's, for the details and the space it needs; 0 if not known
 };
 
+// A port released as several loose files rather than one archive (Plants
+// vs. Zombies 2: its .xex and three .pak files): "files" names them, in the
+// order they're fetched, and each is taken from the newest release that has
+// it - such a maker puts only what changed in each release, as its own
+// updater expects. Each is saved as it is. One with "files" has no "asset",
+// so 0.45.0 and older leave it out. As many as HOMEBREW_MAX_URLS.
+#define PORT_FILES_MAX 4
+
 struct FeaturedHomebrew
 {
     char name[64];
@@ -170,6 +178,10 @@ struct FeaturedHomebrew
     char copyPost[200];   // ...their page for it, which the phone opens
     char copyNote[120];   // ...and what to know first ("Its text is in Brazilian Portuguese."); may be empty
     bool pcUsb;           // a PC port's "usb": it plays from the USB drive its steps make, not Ports
+    char files[PORT_FILES_MAX][32];     // "files": its release's loose files; none for one asset
+    int fileCount;
+    char fileTags[PORT_FILES_MAX][32];  // the release each comes from, once asked...
+    unsigned long long fileSizes[PORT_FILES_MAX]; // ...and its size
 
     // From the latest release, once asked.
     int release;     // FeaturedRelease
