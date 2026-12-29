@@ -686,6 +686,14 @@ void GetServiceNotice(char *out, size_t outSize)
 #define NEWEST_URL      "https://api.github.com/repos/%s/releases?per_page=1"
 #define RELEASE_ACCEPT  "Accept: application/vnd.github+json\r\n"
 #define RELEASE_MAX     (256 * 1024) // a release's notes are in the reply too; Tube360's was 23 KB
+// Every entry's latest release in one file, looked up each hour by the
+// Releases workflow (tools/resolve_releases.py) and kept on the store-data
+// branch, so a start asks GitHub once rather than once per entry: GitHub lets
+// a console that doesn't sign in make 60 requests an hour, and there are
+// about 50 entries. Only an entry the file doesn't have is asked about here.
+#define RELEASES_URL    "https://api.github.com/repos/JustGillin/omni360/contents/releases.json?ref=store-data"
+#define RELEASES_CACHE  "game:\\Store\\releases.json"
+#define RELEASES_STALE  3 // days: older than this, the workflow has stopped, so ask GitHub
 
 static bool EndsWith(const char *text, const char *end)
 {
@@ -745,6 +753,98 @@ static int ReadRelease(const char *reply, size_t len, FeaturedHomebrew *hb)
     return result;
 }
 
+// hb's release from releases.json's entry for it: FEATURED_RELEASE_FOUND,
+// _NO_FILE, or _ASKING when the entry won't do and GitHub is to be asked.
+static int ReadListedRelease(const cJSON *r, FeaturedHomebrew *hb)
+{
+    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(r, "none")))
+        return FEATURED_RELEASE_NO_FILE;
+    char prefix[160];
+    _snprintf(prefix, sizeof(prefix), "https://github.com/%s/releases/download/", hb->repo);
+    prefix[sizeof(prefix) - 1] = '\0';
+    const cJSON *url = cJSON_GetObjectItemCaseSensitive(r, "url");
+    const cJSON *size = cJSON_GetObjectItemCaseSensitive(r, "size");
+    if (!cJSON_IsString(url) || _strnicmp(url->valuestring, prefix, strlen(prefix)) != 0 ||
+        strlen(url->valuestring) >= sizeof(hb->url))
+        return FEATURED_RELEASE_ASKING;
+    _snprintf(hb->url, sizeof(hb->url), "%s", url->valuestring);
+    hb->url[sizeof(hb->url) - 1] = '\0';
+    hb->size = cJSON_IsNumber(size) && size->valuedouble > 0 ? (unsigned long long)size->valuedouble : 0;
+    CopyString(r, "version", hb->version, sizeof(hb->version));
+    CopyString(r, "published", hb->published, sizeof(hb->published));
+    return FEATURED_RELEASE_FOUND;
+}
+
+// Fills in every entry of list that releases.json answers, as
+// FEATURED_RELEASE_FOUND or _NO_FILE; the rest stay _ASKING. The file is
+// fetched, else the copy kept from last time is read; either is ignored once
+// it's older than RELEASES_STALE days. Returns how many it answered.
+static int ApplyReleasesFile(HttpsSession *session, char *reply, FeaturedHomebrew *list, int count)
+{
+    unsigned long long len = RELEASE_MAX;
+    int status = HttpsSessionGet(session, RELEASES_URL, FEATURED_ACCEPT, reply, &len);
+    Today today;
+    memset(&today, 0, sizeof(today));
+    char date[64] = "";
+    if (status == 200 && len <= RELEASE_MAX)
+    {
+        HttpsSessionServerDate(session, date, sizeof(date));
+        FILE *out = fopen(RELEASES_CACHE, "wb");
+        if (out != NULL)
+        {
+            fwrite(reply, 1, (size_t)len, out);
+            fclose(out);
+        }
+    }
+    else
+    {
+        FILE *in = fopen(RELEASES_CACHE, "rb");
+        len = in != NULL ? fread(reply, 1, RELEASE_MAX, in) : 0;
+        if (in != NULL)
+            fclose(in);
+        dprintf("[featured] releases.json: HTTP %d - %s\n", status, len > 0 ? "reading the kept copy" : "none kept");
+        if (len == 0)
+            return 0;
+    }
+    if (!ParseHttpDate(date, &today))
+        today = ConsoleToday();
+    reply[len] = '\0';
+
+    cJSON *root = cJSON_ParseWithLength(reply, (size_t)len);
+    if (root == NULL)
+        return 0;
+    char updated[16] = "";
+    CopyString(root, "updated", updated, sizeof(updated));
+    int y = 0, m = 0, d = 0;
+    if (sscanf(updated, "%d-%d-%d", &y, &m, &d) != 3 ||
+        (today.known && DaysFromCivil(today.y, today.m, today.d) - DaysFromCivil(y, m, d) > RELEASES_STALE))
+    {
+        dprintf("[featured] releases.json is from %s: too old, asking GitHub\n", updated);
+        cJSON_Delete(root);
+        return 0;
+    }
+    int answered = 0;
+    const cJSON *r = NULL;
+    cJSON_ArrayForEach(r, cJSON_GetObjectItemCaseSensitive(root, "releases"))
+    {
+        char repo[sizeof(list[0].repo)], asset[sizeof(list[0].asset)];
+        CopyString(r, "repo", repo, sizeof(repo));
+        CopyString(r, "asset", asset, sizeof(asset));
+        for (int i = 0; i < count; ++i)
+        {
+            FeaturedHomebrew &hb = list[i];
+            if (hb.release != FEATURED_RELEASE_ASKING || _stricmp(hb.repo, repo) != 0 || _stricmp(hb.asset, asset) != 0)
+                continue;
+            hb.release = ReadListedRelease(r, &hb);
+            if (hb.release != FEATURED_RELEASE_ASKING)
+                answered++;
+        }
+    }
+    cJSON_Delete(root);
+    dprintf("[featured] releases.json (%s) answered %d of %d\n", updated, answered, count);
+    return answered;
+}
+
 static void SetRelease(const char *repo, const char *asset, const FeaturedHomebrew *from, int release)
 {
     EnterCriticalSection(&g_lock);
@@ -788,9 +888,16 @@ static DWORD WINAPI LookUpEntry(LPVOID)
 
     char *reply = count > 0 ? (char *)malloc(RELEASE_MAX + 1) : NULL;
     HttpsSession *session = reply != NULL ? HttpsSessionOpen(QuietPrint) : NULL;
+    if (session != NULL)
+        ApplyReleasesFile(session, reply, list, count);
     for (int i = 0; i < count; ++i)
     {
         FeaturedHomebrew &hb = list[i];
+        if (hb.release != FEATURED_RELEASE_ASKING)
+        {
+            SetRelease(hb.repo, hb.asset, hb.release == FEATURED_RELEASE_FOUND ? &hb : NULL, hb.release);
+            continue;
+        }
         int release = FEATURED_RELEASE_FAILED;
         if (session != NULL)
         {

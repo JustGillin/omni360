@@ -1,0 +1,59 @@
+# Looks up the latest release of every Store entry in featured.json each hour
+# and puts the answers on the store-data branch as releases.json, so a console
+# asks GitHub once at start, not once per entry (GitHub lets a console that
+# doesn't sign in make 60 requests an hour). tools/resolve_releases.py does
+# the looking up; Featured.cpp reads the file. Runs again at once when
+# featured.json changes on master, so a new entry doesn't wait the hour.
+#
+# store-data holds only releases.json and is replaced, not added to, each run,
+# so it never grows. Run it locally with
+#
+#     python tools/resolve_releases.py --out releases.json
+name: Releases
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+  push:
+    branches:
+      - master
+    paths:
+      - featured.json
+
+permissions:
+  contents: write
+
+concurrency:
+  group: releases
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Look up every release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # The last answers, kept for any lookup that fails this time.
+          if git fetch -q --depth=1 origin store-data; then
+            git show FETCH_HEAD:releases.json > "$RUNNER_TEMP/previous.json" || true
+          fi
+          python tools/resolve_releases.py --out "$RUNNER_TEMP/releases.json" --previous "$RUNNER_TEMP/previous.json"
+      - name: Publish to store-data
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir "$RUNNER_TEMP/store" && cd "$RUNNER_TEMP/store"
+          git init -q -b store-data
+          cp ../releases.json .
+          git add releases.json
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898729+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "Every Store entry's latest release, $(date -u +'%Y-%m-%d %H:%M') UTC"
+          git push -q -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" store-data

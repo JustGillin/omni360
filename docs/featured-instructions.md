@@ -137,7 +137,10 @@ have said yes to it**. Never add, remove or reorder one while planning games.
 ```
 
 - **repo**: the GitHub repository, `owner/name`. Omni360 installs its
-  **latest release**, so a new version needs no change here.
+  **latest release**, so a new version needs no change here. The Releases
+  workflow looks every release up each hour (`releases.json` on the
+  `store-data` branch) and when `featured.json` changes, so a new version
+  appears in the Store within the hour.
 - **asset**: how the name of the release's file ends. It must match exactly
   one `.zip` or `.7z` file with the whole app in it, in one folder or none.
   Pick an ending that stays the same from release to release. Where two files
