@@ -18602,7 +18602,7 @@ static void ScanningRowStatus(const ScanProgressSnapshot &progress, const char *
 //
 // Box art in game:\Covers, and the Store's pictures and catalog entries in
 // game:\Store - everything there but Installed.txt, which says which version
-// of each game Omni360 installed, and featured.json. All of it downloads
+// of each game Omni360 installed, and featured.json and ports.json. All of it downloads
 // again as it's needed. Wallpapers stay: the one picked for Home is there.
 
 static const char *const kCacheDirs[] = { "game:\\Covers", "game:\\Store" };
@@ -18610,7 +18610,8 @@ static const char *const kCacheDirs[] = { "game:\\Covers", "game:\\Store" };
 // Whether a file in a cache folder is cache, not a record kept there.
 static bool IsCacheFile(const char *name)
 {
-    return _stricmp(name, "Installed.txt") != 0 && _stricmp(name, "featured.json") != 0;
+    return _stricmp(name, "Installed.txt") != 0 && _stricmp(name, "featured.json") != 0 &&
+           _stricmp(name, "ports.json") != 0;
 }
 
 // Every cache file's size, or - with remove - each removed, adding up what it

@@ -30,7 +30,18 @@ DESCRIPTION : The Store's featured games, from featured.json in the
 // A copy to try a change with before it's on GitHub: read instead of the
 // fetch while it's there, and never kept as the cache.
 #define FEATURED_TEST   "game:\\Store\\featured-test.json"
-#define FEATURED_MAX    (64 * 1024)
+// 0.45.0 and older read featured.json into 64 KB, and keep their old copy
+// when it's bigger - so it stays under that (tools/featured.py check), and
+// this has room to spare.
+#define FEATURED_MAX    (128 * 1024)
+// The lists those apps never read - "pc_ports" and "listed_ports" - are in
+// ports.json beside it, so they can grow. Fetched after featured.json, and
+// kept and tested the same way. An old featured.json that still has them
+// is read as before when there's no ports.json.
+#define PORTS_URL       "https://api.github.com/repos/JustGillin/omni360/contents/ports.json"
+#define PORTS_CACHE     "game:\\Store\\ports.json"
+#define PORTS_TEST      "game:\\Store\\ports-test.json"
+#define PORTS_MAX       (256 * 1024)
 
 // Until a file says otherwise.
 static const unsigned long kBuiltIn[] = { 0x4D5307E6, 0x545407D8, 0x4D530AA4 }; // Halo 3, BioShock, Forza Horizon 2
@@ -302,10 +313,12 @@ static bool ReadPortGame(const cJSON *item, FeaturedHomebrew &hb)
     return true;
 }
 
-// The file's "homebrew" and "ports" lists - none if it has none, so taking
+// The file's "homebrew" and "ports" lists, and ports.json's "pc_ports" and
+// "listed_ports" (featured.json's own, before ports.json, when there's none
+// of that) - none if it has none, so taking
 // one out of the file takes it off the page. A release already found for the
 // same repo and file is kept.
-static void ReadHomebrew(const cJSON *root)
+static void ReadHomebrew(const cJSON *root, const cJSON *portsRoot)
 {
     // On the heap: the whole list is 750 KB, too much for a thread's stack.
     FeaturedHomebrew *list = (FeaturedHomebrew *)malloc(FEATURED_HOMEBREW_MAX * sizeof(FeaturedHomebrew));
@@ -318,8 +331,9 @@ static void ReadHomebrew(const cJSON *root)
         const bool ports = (l >= 1);
         const bool pc = (l == 2);
         const bool listed = (l == 3);
+        const cJSON *from = (pc || listed) && portsRoot != NULL ? portsRoot : root;
         const cJSON *item = NULL;
-        cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(root, kLists[l]))
+        cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(from, kLists[l]))
         {
             if (count == FEATURED_HOMEBREW_MAX)
                 break;
@@ -432,8 +446,8 @@ static void ReadHomebrew(const cJSON *root)
 // in the rotation. False if the file gives none that can be used. The
 // notice is read whatever comes of the set - the two are unrelated, and a
 // file with no usable set can still have something to say.
-static bool Choose(const char *text, size_t len, const Today &today, FeaturedSet *out, char *notice,
-                   size_t noticeSize)
+static bool Choose(const char *text, size_t len, const char *portsText, size_t portsLen, const Today &today,
+                   FeaturedSet *out, char *notice, size_t noticeSize)
 {
     notice[0] = '\0';
     cJSON *root = cJSON_ParseWithLength(text, len);
@@ -443,7 +457,11 @@ static bool Choose(const char *text, size_t len, const Today &today, FeaturedSet
         return false;
     }
     ReadNotice(root, today, notice, noticeSize);
-    ReadHomebrew(root);
+    cJSON *ports = portsText != NULL && portsLen > 0 ? cJSON_ParseWithLength(portsText, portsLen) : NULL;
+    if (portsText != NULL && portsLen > 0 && ports == NULL)
+        dprintf("[featured] ports.json isn't JSON\n");
+    ReadHomebrew(root, ports);
+    cJSON_Delete(ports);
 
     bool chosen = false;
     if (today.known)
@@ -531,6 +549,19 @@ static void QuietPrint(const char *format, ...)
 
 static DWORD WINAPI FetchOnce(LPVOID);
 
+// A kept or test copy, read whole into out (max bytes, plus room for a NUL).
+// 0 if it isn't there.
+static size_t ReadKept(const char *path, char *out, size_t max)
+{
+    FILE *in = fopen(path, "rb");
+    if (in == NULL)
+        return 0;
+    const size_t len = fread(out, 1, max, in);
+    fclose(in);
+    out[len] = '\0';
+    return len;
+}
+
 // The fetch, then word that it's over - the homebrew's releases wait on it.
 static DWORD WINAPI FetchEntry(LPVOID param)
 {
@@ -543,10 +574,12 @@ static DWORD WINAPI FetchEntry(LPVOID param)
 static DWORD WINAPI FetchOnce(LPVOID)
 {
     char *reply = (char *)malloc(FEATURED_MAX + 1);
+    char *ports = (char *)malloc(PORTS_MAX + 1);
     HttpsSession *session = HttpsSessionOpen(QuietPrint);
-    if (reply == NULL || session == NULL)
+    if (reply == NULL || ports == NULL || session == NULL)
     {
         free(reply);
+        free(ports);
         HttpsSessionClose(session);
         return 0;
     }
@@ -567,6 +600,30 @@ static DWORD WINAPI FetchOnce(LPVOID)
         status = HttpsSessionGet(session, FEATURED_URL, FEATURED_ACCEPT, reply, &len);
         HttpsSessionServerDate(session, date, sizeof(date));
     }
+
+    // ports.json: the test copy beside a test featured.json, else GitHub's,
+    // else the one kept last time.
+    unsigned long long portsLen = 0;
+    bool portsFresh = false;
+    if (test != NULL)
+    {
+        portsLen = ReadKept(PORTS_TEST, ports, PORTS_MAX);
+        if (portsLen > 0)
+            dprintf("[featured] reading %s, not GitHub's\n", PORTS_TEST);
+    }
+    else if (status == 200)
+    {
+        portsLen = PORTS_MAX;
+        const int portsStatus = HttpsSessionGet(session, PORTS_URL, FEATURED_ACCEPT, ports, &portsLen);
+        portsFresh = portsStatus == 200 && portsLen <= PORTS_MAX;
+        if (!portsFresh)
+        {
+            dprintf("[featured] couldn't fetch ports.json: HTTP %d - using the kept one\n", portsStatus);
+            portsLen = 0;
+        }
+    }
+    if (portsLen == 0)
+        portsLen = ReadKept(PORTS_CACHE, ports, PORTS_MAX);
     HttpsSessionClose(session);
 
     Today today;
@@ -580,7 +637,8 @@ static DWORD WINAPI FetchOnce(LPVOID)
     if (status == 200 && len <= FEATURED_MAX)
     {
         reply[len] = '\0';
-        const bool chosen = Choose(reply, (size_t)len, today, &set, notice, sizeof(notice));
+        ports[portsLen] = '\0';
+        const bool chosen = Choose(reply, (size_t)len, ports, (size_t)portsLen, today, &set, notice, sizeof(notice));
         PublishNotice(notice);
         if (chosen)
         {
@@ -592,6 +650,12 @@ static DWORD WINAPI FetchOnce(LPVOID)
                 fwrite(reply, 1, (size_t)len, out);
                 fclose(out);
             }
+            out = portsFresh ? fopen(PORTS_CACHE, "wb") : NULL;
+            if (out != NULL)
+            {
+                fwrite(ports, 1, (size_t)portsLen, out);
+                fclose(out);
+            }
         }
     }
     else
@@ -599,6 +663,7 @@ static DWORD WINAPI FetchOnce(LPVOID)
         dprintf("[featured] couldn't fetch featured.json: HTTP %d - keeping what's there\n", status);
     }
     free(reply);
+    free(ports);
     return 0;
 }
 
@@ -618,20 +683,21 @@ void StartFeatured()
     set.count = sizeof(kBuiltIn) / sizeof(kBuiltIn[0]);
     _snprintf(set.label, sizeof(set.label), "%s", Tr(STR_STORE_FEATURED));
 
-    FILE *in = fopen(FEATURED_CACHE, "rb");
-    if (in != NULL)
+    char *kept = (char *)malloc(FEATURED_MAX + 1);
+    char *keptPorts = (char *)malloc(PORTS_MAX + 1);
+    const size_t len = kept != NULL ? ReadKept(FEATURED_CACHE, kept, FEATURED_MAX) : 0;
+    if (len > 0)
     {
-        static char kept[FEATURED_MAX + 1];
-        const size_t len = fread(kept, 1, FEATURED_MAX, in);
-        fclose(in);
-        kept[len] = '\0';
+        const size_t portsLen = keptPorts != NULL ? ReadKept(PORTS_CACHE, keptPorts, PORTS_MAX) : 0;
         FeaturedSet fromFile;
         memset(&fromFile, 0, sizeof(fromFile));
         char notice[NOTICE_MAX] = "";
-        if (len > 0 && Choose(kept, len, ConsoleToday(), &fromFile, notice, sizeof(notice)))
+        if (Choose(kept, len, keptPorts, portsLen, ConsoleToday(), &fromFile, notice, sizeof(notice)))
             set = fromFile;
         PublishNotice(notice);
     }
+    free(kept);
+    free(keptPorts);
     Publish(set);
 
     if (g_fetchDone == NULL)
