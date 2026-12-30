@@ -68,11 +68,17 @@ A disc game has to be unpacked and written out as Games on Demand, and that's no
 
 How long the download takes varies from one run to the next, but the install no longer adds much to it. Compilations and add-on discs still install once they've downloaded, and so does every game when **Install games as** is set to folders.
 
-A game that comes as a compressed RAR is held up by the unpacking: DiRT 2, 5.2 GB, had downloaded in about 15 minutes and was unpacked after 50, with nothing left to install by then (30 December 2026).
+Compressed RARs, which some games and most DLC come as, are unpacked as they download too. That was slower than the download until the console's unpacking was rewritten: from about 2.6 MB of RAR a second to between 15 and 19 (30 December 2026). From the start of the download to the last file unpacked, on the same console:
 
-**The next game doesn't wait for that.** Once a game has downloaded, the next one in the Queue starts, if the drive has room for both. PocketBike Racer (0.7 GB) had downloaded in 1:15 and took 7:10 to unpack; Overlord II (1.8 GB), queued behind it, downloaded meanwhile in 3:40 and was installed two and a half minutes after its turn came. The unpacking was no slower for it: 7:23 with nothing downloading beside it (30 December 2026).
+| | Size | Before | Now | Of that, the download |
+|---|---|---|---|---|
+| DiRT 2, a disc | 5.2 GB | 50:13 | 10:27 | 9:03 |
+| PocketBike Racer, a folder of files | 0.7 GB | 7:10 | 1:28 | 1:13 |
+| LEGO Rock Band's DLC | 1.2 GB | 7:26 | 2:23 | 2:04 |
 
-DLC that comes as a compressed RAR is held up by the unpacking instead. One 655 MB pack downloaded at 8 MB/s and unpacked at 2.2 to 2.8 (29 December 2026), so it was done downloading long before it was installed.
+The DLC's earlier time is from November 2026, on a download that was slower as well.
+
+**The next game doesn't wait for the last one's install.** Once a game has downloaded, the next one in the Queue starts downloading, if the drive has room for both.
 
 ## Why the PC helper can be faster
 

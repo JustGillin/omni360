@@ -86,7 +86,7 @@ struct QueueJobSnapshot
     int stepCount;
     float stepFraction;               // this step, 0..1; negative when unknown
     bool downloadedAhead;            // a game all downloaded before its turn: only waiting to be installed
-    bool installsAsItComes;           // a disc game whose package is written while it downloads: little is left after
+    bool installsAsItComes;           // a game that installs while it downloads: little is left after
 
     // Once finished: a short verdict ("Installed", "Not enough space") and
     // the line under it.

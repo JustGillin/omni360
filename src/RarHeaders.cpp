@@ -360,3 +360,19 @@ int RarParseHeader(RarFormat format, const unsigned char *data, unsigned long le
         return ParseRar5(data, len, out, outNext);
     return RAR_HEADER_ERROR;
 }
+
+bool RarMainHeaderSolid(RarFormat format, const unsigned char *data, unsigned long len)
+{
+    // RAR4: HEAD_CRC(2) HEAD_TYPE(1) HEAD_FLAGS(2), and MHD_SOLID is 8.
+    if (format == RAR_FORMAT_4)
+        return len >= 5 && (ReadLE16(data + 3) & 0x0008) != 0;
+
+    // RAR5: HEADER_CRC32(4) HEADER_SIZE HEADER_TYPE HEADER_FLAGS
+    // [EXTRA_SIZE] ARCHIVE_FLAGS, and solid is 4.
+    unsigned long pos = 4;
+    unsigned long long size, type, flags, extraSize, archiveFlags;
+    return ReadVint(data, len, &pos, &size) && ReadVint(data, len, &pos, &type) && type == RAR5_HEAD_MAIN &&
+           ReadVint(data, len, &pos, &flags) &&
+           (!(flags & RAR5_HFL_EXTRA) || ReadVint(data, len, &pos, &extraSize)) &&
+           ReadVint(data, len, &pos, &archiveFlags) && (archiveFlags & 0x0004) != 0;
+}

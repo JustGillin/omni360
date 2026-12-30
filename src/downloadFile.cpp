@@ -54,6 +54,7 @@ DESCRIPTION : Downloads a file. If the file is larger than 4GB, it splits it int
 #include "XboxTLS.h"
 #include "PcHelper.h" // Arcade games, DLC and updates through the PC helper
 #include "ConsoleModel.h" // OnWifiNow
+#include "GodConvert.h"   // DriveTurn
 #include "cJSON.h"        // which servers have a copy of an item
 #include "HttpPlain.h"
 #include "dns.h"
@@ -545,6 +546,9 @@ static DWORD WINAPI AsyncWriterEntry(LPVOID param)
         int why = 0;
         if (!failed)
         {
+            // A game's eight connections write eight files, beside the one
+            // reading them back and the one writing the game (GameInstaller.cpp).
+            DriveTurn turn;
             ok = fwrite(w->memory + (size_t)at * WRITER_BLOCK, 1, w->sizes[at], w->file) == w->sizes[at];
             why = errno;
         }
@@ -2581,7 +2585,12 @@ int HttpGetRangeShared(const std::string &url, const char *extraHeaderLines, uns
         if (ready)
         {
             const unsigned long size = SharedBlockSize(&r, block);
-            if (fwrite(r.slots[slot], 1, size, file) != size)
+            size_t wrote;
+            {
+                DriveTurn turn; // it's being read back and unpacked meanwhile (RarUnpack.cpp)
+                wrote = fwrite(r.slots[slot], 1, size, file);
+            }
+            if (wrote != size)
             {
                 printFunction("Failed to write to file\n");
                 result = -1;

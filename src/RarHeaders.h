@@ -67,4 +67,8 @@ struct RarEntry
 int RarParseHeader(RarFormat format, const unsigned char *data, unsigned long len,
                    RarEntry *out, unsigned long long *outNext);
 
+// Whether an archive is solid - each file carrying on from the one before -
+// from its main header, the first one after the signature.
+bool RarMainHeaderSolid(RarFormat format, const unsigned char *data, unsigned long len);
+
 #endif

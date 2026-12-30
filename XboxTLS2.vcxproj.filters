@@ -1389,6 +1389,9 @@
     <ClInclude Include="dmc_unrar\dmc_unrar.c">
       <Filter>dmc_unrar</Filter>
     </ClInclude>
+    <ClInclude Include="dmc_unrar\rar30_fast.h">
+      <Filter>dmc_unrar</Filter>
+    </ClInclude>
     <ClInclude Include="dmc_unrar\xbox\intrin.h">
       <Filter>dmc_unrar</Filter>
     </ClInclude>

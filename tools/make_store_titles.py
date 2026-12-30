@@ -34,10 +34,10 @@ the Store to show, and its title ID from the datfile.
 XBOX_360_1 and XBOX_360_1_OTHER hold the same kind of games as RARs -
 BioShock Infinite's only copy is one. A RAR is added if its disc image isn't
 encrypted or split. One kept without compression is read straight out of the
-download; a compressed one is unpacked on the console as it downloads, which
-is slow - about 3 MB/s - so it's flagged STORE_FLAG_UNPACKS for the Store to
-say so before it starts. Finding that out means reading its
-headers, which are private, so it takes the archive.org keys (--keys, the
+download; a compressed one is unpacked on the console as it downloads, and is
+flagged STORE_FLAG_UNPACKS. The Store asked first about those until December
+2026, when the unpacking got quick enough to keep up. Finding that out means
+reading its headers, which are private, so it takes the archive.org keys (--keys, the
 two-line ArchiveOrgKeys.txt the app uses); what each RAR held is kept in
 tools/cache/store_rars.json, so a rerun asks only about new ones. Without
 the keys, RARs not in that cache are left out.
@@ -1015,7 +1015,7 @@ def main():
     print("%d added from the other set (%d RARs)" % (len(added), sum(1 for a in added if a[2].lower().endswith(".rar"))))
 
     # Folder games, from store-ids.txt. Each one's a compressed RAR, so it's
-    # flagged STORE_FLAG_UNPACKS: the page warns, and Install asks first.
+    # flagged STORE_FLAG_UNPACKS.
     folder_added = 0
     folder_index = len(items) + len(other_items)
     for index, ident in enumerate(FOLDER_ITEMS, folder_index):
@@ -1108,7 +1108,7 @@ def main():
     L.append("#define STORE_FLAG_DEMO     0x01 // a demo or kiosk disc")
     L.append("#define STORE_FLAG_PREVIEW  0x02 // a beta or prototype")
     L.append("#define STORE_FLAG_REVISION 0x04 // a later pressing (\"Rev 1\")")
-    L.append("#define STORE_FLAG_UNPACKS  0x08 // a compressed RAR, unpacked on the console as it downloads - slow")
+    L.append("#define STORE_FLAG_UNPACKS  0x08 // a compressed RAR, unpacked on the console as it downloads")
     L.append("#define STORE_FLAG_UNLISTED 0x10 // an Original Xbox game off Microsoft's list - it needs the hacked emulators")
     L.append("")
     L.append("enum StoreCategory // Redump's")

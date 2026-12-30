@@ -67,21 +67,33 @@ unsigned long RarUnpackPeek(RarUnpackInput *in, const char *memberName, unsigned
 // ---------------------------------------------------------------------------
 //
 // The ZTM sets hold games as extracted disc folders - default.xex and the
-// rest, hundreds of files under one top folder. dmc_unrar walks every header
-// before it unpacks anything, and a RAR's headers sit between its files'
-// data, so opening reads the archive from end to end; the unpacking then
-// goes through it again, file by file, in order.
+// rest, hundreds of files under one top folder. A RAR has no list of its
+// files: each one's header is in front of its data. So each is unpacked as its
+// header comes by, as if it were a RAR of its own, and the archive is read
+// once, from start to end - while it's still downloading. dmc_unrar wants
+// every header before it unpacks anything, which is the whole of the download.
+//
+// A solid RAR can't be taken a file at a time, since each carries on from the
+// one before, and is still done that way. None of the ZTM sets' are (75 looked
+// at, the Store's 15 among them, 2026-12-30).
 
 class RarUnpackAllInput : public RarUnpackInput
 {
 public:
-    // The headers are all read, and unpacking starts: `unpacked` bytes in all.
+    // It's a solid RAR, and will be read twice: for its headers, then again
+    // to unpack it.
+    virtual void ReadTwice() {}
+
+    // A solid RAR's headers are all read, and unpacking starts: `unpacked`
+    // bytes in all.
     virtual void HeadersRead(unsigned long long unpacked) {}
 
-    // Nothing before offset will be read again - a downloaded copy of it can go.
+    // Nothing before offset will be read again - a downloaded copy of it can
+    // go. A RAR that isn't solid never goes back past the header it's at.
     virtual void Behind(unsigned long long offset) {}
 
-    // As the files are written; return false to stop.
+    // As the files are written; return false to stop. total is 0 unless the RAR
+    // is solid: what's still to come isn't known.
     virtual bool Unpacked(unsigned long long done, unsigned long long total) { return true; }
 };
 

@@ -33,9 +33,10 @@
 // console's disc drive, or anything else that can read at an offset - so the
 // same code is tested on a PC against real ISOs.
 
-// Held around a big read of a download, or a big write of the package made from
-// it: the two are on one drive, and taking turns keeps it from going back and
-// forth between them all the way through each.
+// Held around each block of a download as it's written, a big read of it, or a
+// big write of the package made from it: they're all on one drive, and taking
+// turns keeps it from going back and forth between them all the way through
+// each.
 class DriveTurn
 {
 public:

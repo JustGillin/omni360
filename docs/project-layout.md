@@ -101,7 +101,7 @@ The logo comes from `Media/Omni360-logo.svg`. `tools/make_wordmark.py` reads it 
 
 `Common/` is ATG/XDK sample framework code, treated as a black box.
 
-`zlib/` inflates zip members, `lzma/` is 7-Zip's own decoder for `.7z` archives (`SevenZip.cpp`), and `dmc_unrar/` unpacks RAR (`RarUnpack.cpp`).
+`zlib/` inflates zip members, `lzma/` is 7-Zip's own decoder for `.7z` archives (`SevenZip.cpp`), and `dmc_unrar/` unpacks RAR (`RarUnpack.cpp`), with a faster decoder of Omni360's own added to it (`rar30_fast.h`). Its `README.md` says where, and `tools/test_rar/run_test.py` checks it on a PC, with the unpacking of folder games' RARs.
 
 `minimp3/` is lieff's minimp3 (CC0), unmodified, which decodes background music's MP3s; it's compiled only through `src/MusicPlayer.cpp`. Its `README.md` says which commit.
 

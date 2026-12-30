@@ -26,12 +26,14 @@ its own - it reads through a RarUnpackInput.
 
 // How much compressed data dmc_unrar asks for at a time; 4KB by default. Not
 // much bigger: its RAR4 filter parser keeps one of these on the stack. The
-// 1MB read buffer in RarUnpackMember is what keeps the drive's reads large.
+// chunks RarUnpackMember's SplicedInput reads keep the drive's reads large.
 #define DMC_UNRAR_BS_BUFFER_SIZE (16 * 1024)
 
 #include "../dmc_unrar/dmc_unrar.c"
 
 #include "RarUnpack.h"
+#include "RarHeaders.h"
+#include "GodConvert.h" // DriveTurn
 
 #ifdef _XBOX
 #include <xtl.h>
@@ -41,6 +43,8 @@ its own - it reads through a RarUnpackInput.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <string>
+#include <vector>
 
 // ---------------------------------------------------------------------------
 // A RarUnpackInput as dmc_unrar's io
@@ -393,8 +397,8 @@ class SplicedInput : public RarUnpackInput
 {
 public:
     SplicedInput(const unsigned char *head_, unsigned long headLen_, const char *packedPath_, RarUnpackFeed *feed_)
-        : head(head_), headLen(headLen_), packedPath(packedPath_), feed(feed_), packed(NULL), readBuffer(NULL),
-          size(0), filePos(0), available(0)
+        : head(head_), headLen(headLen_), packedPath(packedPath_), feed(feed_), packed(NULL), chunk(NULL),
+          chunkAt(0), chunkLen(0), size(0), filePos(0), available(0)
     {
     }
 
@@ -402,21 +406,16 @@ public:
     {
         if (packed != NULL)
             fclose(packed);
-        free(readBuffer);
+        free(chunk);
     }
 
     bool Open()
     {
+        chunk = (unsigned char *)malloc(CHUNK);
         packed = fopen(packedPath, "rb");
-        if (packed == NULL)
+        if (packed == NULL || chunk == NULL)
             return false;
-
-        // Read ahead in big pieces, as the writes are. Set before anything
-        // else touches the file, as setvbuf requires.
-        const size_t READ_BUFFER = 1024 * 1024;
-        readBuffer = malloc(READ_BUFFER);
-        if (readBuffer != NULL)
-            setvbuf(packed, (char *)readBuffer, _IOFBF, READ_BUFFER);
+        setvbuf(packed, NULL, _IONBF, 0); // Fill reads a chunk at once
 
         _fseeki64(packed, 0, SEEK_END);
         available = (unsigned long long)_ftelli64(packed);
@@ -443,42 +442,46 @@ public:
             done += take;
         }
 
-        if (done < len && offset < size)
+        while (done < len && offset < size)
         {
             const unsigned long long want = offset - headLen;
-            unsigned long long take = len - done;
-            if (offset + take > size)
-                take = size - offset;
-
-            // Still downloading: wait for the bytes, and read only what's
-            // there. A short read once the download has given up ends the
-            // unpacking.
-            if (feed != NULL)
-            {
-                const unsigned long long have = WaitForBytes(want + take);
-                if (have <= want)
-                    return done;
-                if (want + take > have)
-                    take = have - want;
-            }
-
-            // Only when dmc_unrar has jumped. The CRT's seek drops the read
-            // buffer even when it lands where the file already is.
-            if (want != filePos)
-            {
-                if (_fseeki64(packed, (__int64)want, SEEK_SET) != 0)
-                    return done;
-                filePos = want;
-            }
-            size_t got = fread(out + done, 1, (size_t)take, packed);
-            filePos += got;
-            done += (unsigned long)got;
+            if ((want < chunkAt || want >= chunkAt + chunkLen) && !Fill(want))
+                break;
+            unsigned long take = (unsigned long)(chunkAt + chunkLen - want);
+            if (take > len - done)
+                take = len - done;
+            memcpy(out + done, chunk + (want - chunkAt), take);
+            offset += take;
+            done += take;
         }
 
         return done;
     }
 
 private:
+    enum { CHUNK = 4 * 1024 * 1024 };
+
+    // The chunk from `want` on. While it's still downloading, waits for
+    // something to be there, and takes what is. False if nothing is coming.
+    // Read 1 MB at a time, whenever the download wasn't writing, it was most of
+    // the unpacking's time: Lego Rock Band's took 3:01, not 2:23.
+    bool Fill(unsigned long long want)
+    {
+        const unsigned long long have = feed != NULL ? WaitForBytes(want + 1) : available;
+        if (have <= want)
+            return false;
+        const size_t take = have - want < CHUNK ? (size_t)(have - want) : CHUNK;
+
+        DriveTurn turn;
+        chunkLen = 0;
+        if (want != filePos && _fseeki64(packed, (__int64)want, SEEK_SET) != 0)
+            return false;
+        chunkAt = want;
+        chunkLen = fread(chunk, 1, take, packed);
+        filePos = want + chunkLen;
+        return chunkLen > 0;
+    }
+
     // Waits until packedPath holds `need` bytes, or the download has stopped.
     // Returns how many it holds.
     unsigned long long WaitForBytes(unsigned long long need)
@@ -510,53 +513,219 @@ private:
     const char *packedPath;
     RarUnpackFeed *feed;
     FILE *packed;
-    void *readBuffer;
+    unsigned char *chunk;
+    unsigned long long chunkAt;  // where in packedPath it's from
+    size_t chunkLen;
     unsigned long long size;      // headLen + packedPath's size (its final size, when fed)
     unsigned long long filePos;   // where `packed` is, so it's only moved when it has to be
     unsigned long long available; // how much of packedPath is known to be on disk
 };
 
-class FileOutput : public RarUnpackOutput
+// Writes what's unpacked, a chunk behind the unpacking: on a thread of its own, so
+// that the drive and the decoding work at the same time, and past the
+// console's file cache, which hands the drive a big write in small ones. With
+// one thread doing all of it through the cache, PocketBike Racer's 0.7 GB took
+// 1:38 to unpack with nothing else going on (2026-12-30).
+class FileWriter
 {
 public:
-    FileOutput() : file(NULL), buffer(NULL) {}
-
-    ~FileOutput()
+    enum
     {
-        Close();
-        free(buffer);
+        CHUNK = 4 * 1024 * 1024,
+        ALIGN = 4096,          // of what goes past the cache
+        DIRECT_FROM = 1024 * 1024 // smaller files aren't worth it
+    };
+
+    FileWriter()
+        : filling(0), busy(false), ok(true), quit(false), file(INVALID_HANDLE_VALUE), direct(false), out(NULL), len(0),
+          work(CreateEvent(NULL, FALSE, FALSE, NULL)), done(CreateEvent(NULL, FALSE, FALSE, NULL)), thread(NULL)
+    {
+        for (int i = 0; i < 2; ++i)
+            buffers[i] = (unsigned char *)VirtualAlloc(NULL, CHUNK, MEM_COMMIT, PAGE_READWRITE);
+        path[0] = '\0';
+        if (buffers[0] == NULL || buffers[1] == NULL || work == NULL || done == NULL)
+            return;
+        thread = CreateThread(NULL, 64 * 1024, Entry, this, CREATE_SUSPENDED, NULL);
+        if (thread == NULL)
+            return;
+#ifdef _XBOX
+        XSetThreadProcessor(thread, 2); // where a disc game's package is written from
+#endif
+        ResumeThread(thread);
     }
 
-    bool Open(const char *path)
+    ~FileWriter()
     {
-        file = fopen(path, "wb");
-        if (file == NULL)
+        Close();
+        if (thread != NULL)
+        {
+            quit = true;
+            SetEvent(work);
+            WaitForSingleObject(thread, INFINITE);
+            CloseHandle(thread);
+        }
+        if (work != NULL)
+            CloseHandle(work);
+        if (done != NULL)
+            CloseHandle(done);
+        for (int i = 0; i < 2; ++i)
+            if (buffers[i] != NULL)
+                VirtualFree(buffers[i], 0, MEM_RELEASE);
+    }
+
+    bool Ready() const { return thread != NULL; }
+
+    bool Open(const char *name, unsigned long long size)
+    {
+        _snprintf(path, sizeof(path), "%s", name);
+        path[sizeof(path) - 1] = '\0';
+        direct = size >= DIRECT_FROM;
+        ok = true;
+        file = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, direct ? FILE_FLAG_NO_BUFFERING : 0, NULL);
+        return file != INVALID_HANDLE_VALUE;
+    }
+
+    // CHUNK bytes to unpack into, until Write.
+    void *Buffer() { return buffers[filling]; }
+
+    // The file's next bytes, from the start of Buffer(). False if any before
+    // them couldn't be written.
+    bool Write(unsigned long bytes)
+    {
+        if (!Wait())
             return false;
-        // Big writes suit FATX.
-        const size_t BUFFER = 4 * 1024 * 1024;
-        buffer = malloc(BUFFER);
-        if (buffer != NULL)
-            setvbuf(file, (char *)buffer, _IOFBF, BUFFER);
+        out = buffers[filling];
+        len = bytes;
+        filling = 1 - filling;
+        busy = true;
+        SetEvent(work);
         return true;
     }
 
+    // False if any of it couldn't be written.
+    bool Close()
+    {
+        bool written = Wait();
+        if (file != INVALID_HANDLE_VALUE)
+            written = CloseHandle(file) != 0 && written;
+        file = INVALID_HANDLE_VALUE;
+        return written;
+    }
+
+private:
+    static DWORD WINAPI Entry(LPVOID self)
+    {
+        ((FileWriter *)self)->Loop();
+        return 0;
+    }
+
+    void Loop()
+    {
+        for (;;)
+        {
+            WaitForSingleObject(work, INFINITE);
+            if (quit)
+                return;
+            ok = WriteOut();
+            SetEvent(done);
+        }
+    }
+
+    bool Wait()
+    {
+        if (busy)
+            WaitForSingleObject(done, INFINITE);
+        busy = false;
+        return ok;
+    }
+
+    // The file, the path and what's to be written are this thread's between
+    // Write and Wait.
+    bool WriteOut()
+    {
+        DriveTurn turn;
+        const unsigned long past = direct ? len - len % ALIGN : 0;
+        if (past > 0 && !WriteBytes(out, past))
+            return false;
+        if (past == len)
+            return true;
+        if (direct)
+        {
+            // Its end, which isn't a whole number of sectors.
+            const bool closed = CloseHandle(file) != 0;
+            file = CreateFileA(path, GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+            direct = false;
+            if (!closed || file == INVALID_HANDLE_VALUE)
+                return false;
+            LONG high = 0;
+            if (SetFilePointer(file, 0, &high, FILE_END) == INVALID_SET_FILE_POINTER && GetLastError() != NO_ERROR)
+                return false;
+        }
+        return WriteBytes(out + past, len - past);
+    }
+
+    bool WriteBytes(const unsigned char *from, unsigned long bytes)
+    {
+        DWORD wrote = 0;
+        return WriteFile(file, from, bytes, &wrote, NULL) && wrote == bytes;
+    }
+
+    FileWriter(const FileWriter &);
+    FileWriter &operator=(const FileWriter &);
+
+    unsigned char *buffers[2];
+    int filling;  // the one being unpacked into; the other's being written
+    bool busy;    // a chunk is with the thread
+    volatile bool ok, quit;
+    HANDLE file;
+    char path[600];
+    bool direct;
+    const unsigned char *out;
+    unsigned long len;
+    HANDLE work, done, thread;
+};
+
+class FileOutput : public RarUnpackOutput
+{
+public:
+    FileOutput() : filled(0) {}
+
+    // How big it'll be isn't known, but a DLC package is no small file.
+    bool Open(const char *path) { return file.Ready() && file.Open(path, FileWriter::DIRECT_FROM); }
+
     bool Write(const void *data, unsigned long len)
     {
-        return fwrite(data, 1, len, file) == len;
+        const unsigned char *from = (const unsigned char *)data;
+        while (len > 0)
+        {
+            const unsigned long room = FileWriter::CHUNK - filled;
+            const unsigned long take = len < room ? len : room;
+            memcpy((unsigned char *)file.Buffer() + filled, from, take);
+            filled += take;
+            from += take;
+            len -= take;
+            if (filled == FileWriter::CHUNK && !Flush())
+                return false;
+        }
+        return true;
     }
 
     bool Close()
     {
-        if (file == NULL)
-            return true;
-        bool ok = (fclose(file) == 0);
-        file = NULL;
-        return ok;
+        const bool flushed = filled == 0 || Flush();
+        return file.Close() && flushed;
     }
 
 private:
-    FILE *file;
-    void *buffer;
+    bool Flush()
+    {
+        const unsigned long bytes = filled;
+        filled = 0;
+        return file.Write(bytes);
+    }
+
+    FileWriter file;
+    unsigned long filled; // of its Buffer()
 };
 
 RarUnpackResult RarUnpackMember(const unsigned char *head, unsigned long headLen, const char *packedPath,
@@ -597,23 +766,32 @@ RarUnpackResult RarUnpackMember(const unsigned char *head, unsigned long headLen
 
 struct FolderSink
 {
-    FILE *file;
+    FileWriter *file;
     RarUnpackAllInput *in;
     unsigned long long done;
     unsigned long long total;
     bool writeFailed;
     bool cancelled;
+
+    FolderSink(FileWriter *file_, RarUnpackAllInput *in_, unsigned long long total_)
+        : file(file_), in(in_), done(0), total(total_), writeFailed(false), cancelled(false)
+    {
+    }
 };
 
 static bool WriteFolderChunk(void *opaque, void **buffer, dmc_unrar_size_t *bufferSize,
                              dmc_unrar_size_t uncompressedSize, dmc_unrar_return *err)
 {
     FolderSink *s = (FolderSink *)opaque;
-    if (uncompressedSize > 0 && fwrite(*buffer, 1, (size_t)uncompressedSize, s->file) != (size_t)uncompressedSize)
+    if (uncompressedSize > 0)
     {
-        s->writeFailed = true;
-        *err = DMC_UNRAR_WRITE_FAIL;
-        return false;
+        if (!s->file->Write((unsigned long)uncompressedSize)) // *buffer is its Buffer()
+        {
+            s->writeFailed = true;
+            *err = DMC_UNRAR_WRITE_FAIL;
+            return false;
+        }
+        *buffer = s->file->Buffer();
     }
     s->done += uncompressedSize;
     if (!s->in->Unpacked(s->done, s->total))
@@ -682,37 +860,127 @@ static void MakeFoldersAlong(const char *path, size_t from, bool lastToo)
         CreateDirectoryA(dir, NULL);
 }
 
-RarUnpackResult RarUnpackAll(RarUnpackAllInput *in, const char *destDir, void printFunction(const char *_format, ...))
+// Whether name is under the same top folder as every name before it: "Crysis"
+// for all of "Crysis\default.xex" and the rest. The first one sets it.
+struct SharedTop
 {
-    InputStream stream;
-    stream.in = in;
-    stream.size = in->Size();
-    stream.at = 0;
+    char name[256];
+    size_t len;
+};
 
-    dmc_unrar_archive archive;
-    dmc_unrar_return r = dmc_unrar_archive_init(&archive);
+static bool UnderTop(SharedTop *top, const char *name, bool isDir)
+{
+    const char *slash = strchr(name, '/');
+    const size_t first = (slash != NULL) ? (size_t)(slash - name) : strlen(name);
+    if (first == 0 || (slash == NULL && !isDir))
+        return false; // a file at the top
+    if (top->len == 0 && first < sizeof(top->name))
+    {
+        memcpy(top->name, name, first);
+        top->name[first] = '\0';
+        top->len = first;
+        return true;
+    }
+    return first == top->len && strncmp(name, top->name, first) == 0;
+}
+
+;
+
+// Unpacks the archive's file `index`, or makes it if it's a folder, in destDir
+// - as its name less the first `skip` characters.
+static RarUnpackResult UnpackInto(dmc_unrar_archive *archive, dmc_unrar_size_t index, const char *name,
+                                  const char *destDir, size_t skip, FolderSink *sink,
+                                  void printFunction(const char *_format, ...))
+{
+    const bool isDir = dmc_unrar_file_is_directory(archive, index) ? true : false;
+    if (isDir && strlen(name) <= skip)
+        return RAR_UNPACK_OK; // the top folder itself
+
+    char path[600];
+    if (!FolderPathOf(destDir, name, skip, path, sizeof(path)))
+    {
+        printFunction("ERROR: can't unpack \"%s\" - not a name the drive can hold\n", name);
+        return RAR_UNPACK_UNSUPPORTED;
+    }
+    MakeFoldersAlong(path, strlen(destDir) + 1, isDir);
+    if (isDir)
+        return RAR_UNPACK_OK;
+
+    dmc_unrar_return r = dmc_unrar_file_is_supported(archive, index);
+    if (r != DMC_UNRAR_OK)
+    {
+        printFunction("ERROR: can't unpack %s: %s\n", name, dmc_unrar_strerror(r));
+        return RAR_UNPACK_UNSUPPORTED;
+    }
+
+    const unsigned long long size = dmc_unrar_get_file_stat(archive, index)->uncompressed_size;
+    if (!sink->file->Open(path, size))
+    {
+        printFunction("ERROR: couldn't create %s\n", path);
+        return RAR_UNPACK_WRITE_FAILED;
+    }
+
+    const unsigned long long before = sink->done;
+    dmc_unrar_size_t produced = 0;
+    r = dmc_unrar_extract_file_with_callback(archive, index, sink->file->Buffer(), FileWriter::CHUNK, &produced, true,
+                                             sink, WriteFolderChunk);
+    const bool closed = sink->file->Close();
+
+    if (sink->cancelled)
+        return RAR_UNPACK_CANCELLED;
+
+    RarUnpackResult result = RAR_UNPACK_OK;
+    if (sink->writeFailed || !closed)
+        result = RAR_UNPACK_WRITE_FAILED;
+    else if (r != DMC_UNRAR_OK || sink->done - before != size)
+        result = RAR_UNPACK_BAD_DATA;
+    if (result != RAR_UNPACK_OK)
+        printFunction("ERROR: unpacking %s stopped at %I64u of %I64u bytes: %s\n", name, sink->done - before, size,
+                      result == RAR_UNPACK_WRITE_FAILED ? "couldn't write the file" : dmc_unrar_strerror(r));
+    return result;
+}
+
+static bool OpenArchive(dmc_unrar_archive *archive, InputStream *stream, RarUnpackInput *in,
+                        void printFunction(const char *_format, ...))
+{
+    stream->in = in;
+    stream->size = in->Size();
+    stream->at = 0;
+
+    dmc_unrar_return r = dmc_unrar_archive_init(archive);
     if (r != DMC_UNRAR_OK)
     {
         printFunction("ERROR: couldn't set up the unpacker: %s\n", dmc_unrar_strerror(r));
-        return RAR_UNPACK_BAD_DATA;
+        return false;
     }
-    archive.io.funcs = &g_streamFuncs;
-    archive.io.opaque = &stream;
-    archive.io.size = stream.size;
+    archive->io.funcs = &g_streamFuncs;
+    archive->io.opaque = stream;
+    archive->io.size = stream->size;
 
-    r = dmc_unrar_archive_open(&archive);
+    r = dmc_unrar_archive_open(archive);
     if (r != DMC_UNRAR_OK)
-    {
         printFunction("ERROR: couldn't read the RAR's headers: %s\n", dmc_unrar_strerror(r));
+    return r == DMC_UNRAR_OK;
+}
+
+// A solid RAR, whose files each carry on from the one before: every header is
+// read first, from one end of the archive to the other.
+static RarUnpackResult UnpackSolid(RarUnpackAllInput *in, const char *destDir,
+                                   void printFunction(const char *_format, ...))
+{
+    in->ReadTwice();
+
+    InputStream stream;
+    dmc_unrar_archive archive;
+    if (!OpenArchive(&archive, &stream, in, printFunction))
         return RAR_UNPACK_BAD_DATA;
-    }
 
     const dmc_unrar_size_t count = dmc_unrar_get_file_count(&archive);
     static char name[1024]; // one install at a time
 
     // The top folder they all share, if they do, and the total to unpack.
-    char top[256] = "";
-    size_t topLen = 0;
+    SharedTop top;
+    top.len = 0;
     bool shared = true;
     unsigned long long total = 0;
     for (dmc_unrar_size_t i = 0; i < count; ++i)
@@ -726,109 +994,241 @@ RarUnpackResult RarUnpackAll(RarUnpackAllInput *in, const char *destDir, void pr
         const bool isDir = dmc_unrar_file_is_directory(&archive, i) ? true : false;
         if (!isDir)
             total += dmc_unrar_get_file_stat(&archive, i)->uncompressed_size;
-
-        const char *slash = strchr(name, '/');
-        const size_t first = (slash != NULL) ? (size_t)(slash - name) : strlen(name);
-        if (slash == NULL && !isDir)
-            shared = false; // a file at the top
-        else if (topLen == 0 && first > 0 && first < sizeof(top))
-        {
-            memcpy(top, name, first);
-            top[first] = '\0';
-            topLen = first;
-        }
-        else if (first != topLen || strncmp(name, top, topLen) != 0)
+        if (!UnderTop(&top, name, isDir))
             shared = false;
     }
-    const size_t skip = (shared && topLen > 0) ? topLen + 1 : 0;
-    printFunction("[rar] %u entries, %I64u bytes to unpack%s%s\n", (unsigned)count, total,
-                  skip ? ", from under " : "", skip ? top : "");
+    const size_t skip = (shared && top.len > 0) ? top.len + 1 : 0;
+    printFunction("[rar] solid: %u entries, %I64u bytes to unpack%s%s\n", (unsigned)count, total,
+                  skip ? ", from under " : "", skip ? top.name : "");
     in->HeadersRead(total);
 
-    const size_t CHUNK = 4 * 1024 * 1024;
-    void *chunk = malloc(CHUNK);
-    void *fileBuffer = malloc(CHUNK);
-    if (chunk == NULL || fileBuffer == NULL)
+    FileWriter file;
+    if (!file.Ready())
     {
-        free(chunk);
-        free(fileBuffer);
         dmc_unrar_archive_close(&archive);
         printFunction("ERROR: out of memory for unpacking\n");
         return RAR_UNPACK_WRITE_FAILED;
     }
 
-    const size_t destLen = strlen(destDir) + 1;
-    FolderSink sink;
-    sink.file = NULL;
-    sink.in = in;
-    sink.done = 0;
-    sink.total = total;
-    sink.writeFailed = false;
-    sink.cancelled = false;
-
+    FolderSink sink(&file, in, total);
     RarUnpackResult result = RAR_UNPACK_OK;
     for (dmc_unrar_size_t i = 0; i < count && result == RAR_UNPACK_OK; ++i)
     {
-        dmc_unrar_get_filename(&archive, i, name, sizeof(name));
-        const bool isDir = dmc_unrar_file_is_directory(&archive, i) ? true : false;
-        if (isDir && strlen(name) <= skip)
-            continue; // the top folder itself
+        dmc_unrar_get_filename(&archive, i, name, sizeof(name)); // read from its header
 
-        char path[600];
-        if (!FolderPathOf(destDir, name, skip, path, sizeof(path)))
-        {
-            printFunction("ERROR: can't unpack \"%s\" - not a name the drive can hold\n", name);
-            result = RAR_UNPACK_UNSUPPORTED;
-            break;
-        }
-        MakeFoldersAlong(path, destLen, isDir);
-        if (isDir)
-            continue;
-
-        r = dmc_unrar_file_is_supported(&archive, i);
-        if (r != DMC_UNRAR_OK)
-        {
-            printFunction("ERROR: can't unpack %s: %s\n", name, dmc_unrar_strerror(r));
-            result = RAR_UNPACK_UNSUPPORTED;
-            break;
-        }
-
-        // Its solid block's start is the earliest this reads; the archive
+        // Its solid block's start is the earliest this reads now; the archive
         // before that is done with.
         dmc_unrar_file_block *block = dmc_unrar_get_file(&archive, i);
         if (block != NULL)
             in->Behind((block->solid_start != NULL ? block->solid_start : block)->start_pos);
 
-        sink.file = fopen(path, "wb");
-        if (sink.file == NULL)
-        {
-            printFunction("ERROR: couldn't create %s\n", path);
-            result = RAR_UNPACK_WRITE_FAILED;
-            break;
-        }
-        setvbuf(sink.file, (char *)fileBuffer, _IOFBF, CHUNK);
+        result = UnpackInto(&archive, i, name, destDir, skip, &sink, printFunction);
+    }
+    dmc_unrar_archive_close(&archive);
+    return result;
+}
 
-        const unsigned long long before = sink.done;
-        dmc_unrar_size_t produced = 0;
-        r = dmc_unrar_extract_file_with_callback(&archive, i, chunk, CHUNK, &produced, true, &sink, WriteFolderChunk);
-        const bool closed = (fclose(sink.file) == 0);
-        sink.file = NULL;
-
-        const unsigned long long size = dmc_unrar_get_file_stat(&archive, i)->uncompressed_size;
-        if (sink.cancelled)
-            result = RAR_UNPACK_CANCELLED;
-        else if (sink.writeFailed || !closed)
-            result = RAR_UNPACK_WRITE_FAILED;
-        else if (r != DMC_UNRAR_OK || sink.done - before != size)
-            result = RAR_UNPACK_BAD_DATA;
-
-        if (result != RAR_UNPACK_OK && result != RAR_UNPACK_CANCELLED)
-            printFunction("ERROR: unpacking %s stopped at %I64u of %I64u bytes: %s\n", name, sink.done - before, size,
-                          sink.writeFailed || !closed ? "couldn't write the file" : dmc_unrar_strerror(r));
+// One file of a RAR, as a RAR of its own: the real one's start, then just this
+// file's header and data.
+class OneFileInput : public RarUnpackInput
+{
+public:
+    OneFileInput(RarUnpackInput *in_, const unsigned char *head_, unsigned long headLen_, unsigned long long at_,
+                 unsigned long long len_)
+        : in(in_), head(head_), headLen(headLen_), at(at_), len(len_)
+    {
     }
 
-    free(chunk);
-    free(fileBuffer);
-    dmc_unrar_archive_close(&archive);
+    unsigned long long Size() { return headLen + len; }
+
+    unsigned long Read(unsigned long long offset, void *buffer, unsigned long want)
+    {
+        unsigned char *out = (unsigned char *)buffer;
+        unsigned long done = 0;
+        if (offset < headLen)
+        {
+            done = (unsigned long)(headLen - offset);
+            if (done > want)
+                done = want;
+            memcpy(out, head + offset, done);
+            offset += done;
+        }
+        if (offset < headLen || offset - headLen >= len)
+            return done;
+        unsigned long take = want - done;
+        if (take > len - (offset - headLen))
+            take = (unsigned long)(len - (offset - headLen));
+        return take > 0 ? done + in->Read(at + (offset - headLen), out + done, take) : done;
+    }
+
+private:
+    RarUnpackInput *in;
+    const unsigned char *head;
+    unsigned long headLen;
+    unsigned long long at, len;
+};
+
+// Everything in dir moves into a folder of its own there, called top: it
+// turned out not to be the one every file is under.
+static bool PutBackTop(const char *dir, const char *top)
+{
+    if (strlen(top) > FATX_NAME_MAX)
+        return false;
+
+    // Its own name could be one of theirs, so not that name until they're in.
+    static const char *const ASIDE = "omni360.top";
+    char path[600], to[600];
+    _snprintf(to, sizeof(to), "%s\\%s", dir, ASIDE);
+    to[sizeof(to) - 1] = '\0';
+    if (!CreateDirectoryA(to, NULL))
+        return false;
+
+    std::vector<std::string> names;
+    _snprintf(path, sizeof(path), "%s\\*", dir);
+    path[sizeof(path) - 1] = '\0';
+    WIN32_FIND_DATAA found;
+    HANDLE find = FindFirstFileA(path, &found);
+    if (find != INVALID_HANDLE_VALUE)
+    {
+        do
+        {
+            if (strcmp(found.cFileName, ".") != 0 && strcmp(found.cFileName, "..") != 0 &&
+                strcmp(found.cFileName, ASIDE) != 0)
+                names.push_back(found.cFileName);
+        } while (FindNextFileA(find, &found));
+        FindClose(find);
+    }
+    for (size_t i = 0; i < names.size(); ++i)
+    {
+        _snprintf(path, sizeof(path), "%s\\%s", dir, names[i].c_str());
+        path[sizeof(path) - 1] = '\0';
+        _snprintf(to, sizeof(to), "%s\\%s\\%s", dir, ASIDE, names[i].c_str());
+        to[sizeof(to) - 1] = '\0';
+        if (!MoveFileA(path, to))
+            return false;
+    }
+
+    _snprintf(path, sizeof(path), "%s\\%s", dir, ASIDE);
+    path[sizeof(path) - 1] = '\0';
+    _snprintf(to, sizeof(to), "%s\\%s", dir, top);
+    to[sizeof(to) - 1] = '\0';
+    return MoveFileA(path, to) != FALSE;
+}
+
+RarUnpackResult RarUnpackAll(RarUnpackAllInput *in, const char *destDir, void printFunction(const char *_format, ...))
+{
+    // The archive's own start: its signature and main header, which say
+    // whether it's solid. They go in front of each file below.
+    enum { HEADER_MOST = 64 * 1024, HEADER_FIRST = 4 * 1024 };
+    std::vector<unsigned char> header(HEADER_MOST), head;
+    RarEntry entry;
+    unsigned long long next = 0;
+
+    unsigned long have = in->Read(0, &header[0], HEADER_FIRST);
+    if (have == 0)
+        return RAR_UNPACK_READ_FAILED;
+    unsigned long signature = 0;
+    const RarFormat format = RarDetectFormat(&header[0], have, &signature);
+    if (format == RAR_FORMAT_UNKNOWN || have <= signature ||
+        RarParseHeader(format, &header[signature], have - signature, &entry, &next) != RAR_HEADER_OK ||
+        entry.name[0] != '\0' || signature + next > have)
+    {
+        printFunction("ERROR: this doesn't start as a RAR does\n");
+        return RAR_UNPACK_BAD_DATA;
+    }
+    if (RarMainHeaderSolid(format, &header[signature], have - signature))
+        return UnpackSolid(in, destDir, printFunction);
+    head.assign(header.begin(), header.begin() + (size_t)(signature + next));
+
+    FileWriter file;
+    if (!file.Ready())
+    {
+        printFunction("ERROR: out of memory for unpacking\n");
+        return RAR_UNPACK_WRITE_FAILED;
+    }
+
+    // Each file as its header comes by. What's left out of their names is the
+    // top folder they've all been under so far; it's put back if one isn't.
+    FolderSink sink(&file, in, 0);
+    SharedTop top;
+    top.len = 0;
+    bool shared = true;
+    static char name[1024]; // one install at a time
+    unsigned entries = 0;
+    unsigned long long at = head.size();
+    RarUnpackResult result = RAR_UNPACK_OK;
+    while (result == RAR_UNPACK_OK && at < in->Size())
+    {
+        have = in->Read(at, &header[0], HEADER_FIRST);
+        int parsed = RarParseHeader(format, &header[0], have, &entry, &next);
+        if (parsed == RAR_HEADER_NEED_MORE && have == HEADER_FIRST)
+        {
+            have = in->Read(at, &header[0], HEADER_MOST);
+            parsed = RarParseHeader(format, &header[0], have, &entry, &next);
+        }
+        if (parsed == RAR_HEADER_END)
+            break;
+        if (parsed != RAR_HEADER_OK)
+        {
+            printFunction("ERROR: the RAR's header at %I64u can't be read (%d, %lu bytes)\n", at, parsed, have);
+            result = (have == 0) ? RAR_UNPACK_READ_FAILED : RAR_UNPACK_BAD_DATA;
+            break;
+        }
+        if (next > in->Size() - at)
+        {
+            printFunction("ERROR: the RAR ends before what its header at %I64u says\n", at);
+            result = RAR_UNPACK_BAD_DATA;
+            break;
+        }
+        if (entry.solid)
+        {
+            printFunction("ERROR: %s carries on from the file before it, but the RAR isn't marked solid\n", entry.name);
+            result = RAR_UNPACK_UNSUPPORTED;
+            break;
+        }
+
+        in->Behind(at);
+        OneFileInput one(in, &head[0], (unsigned long)head.size(), at, next);
+        InputStream stream;
+        dmc_unrar_archive archive;
+        if (!OpenArchive(&archive, &stream, &one, printFunction))
+        {
+            result = RAR_UNPACK_BAD_DATA;
+            break;
+        }
+        if (entry.name[0] == '\0')
+        {
+            // A comment or a recovery record: opening it has checked its
+            // header, which says where the next one is.
+            --entries;
+        }
+        else if (dmc_unrar_get_file_count(&archive) != 1 ||
+                 dmc_unrar_get_filename(&archive, 0, name, sizeof(name)) == 0)
+        {
+            printFunction("ERROR: file %u in the RAR has no readable name\n", entries);
+            result = RAR_UNPACK_BAD_DATA;
+        }
+        else
+        {
+            const bool isDir = dmc_unrar_file_is_directory(&archive, 0) ? true : false;
+            if (shared && !UnderTop(&top, name, isDir))
+            {
+                shared = false;
+                if (top.len > 0 && !PutBackTop(destDir, top.name))
+                {
+                    printFunction("ERROR: couldn't move what's unpacked back under %s\n", top.name);
+                    result = RAR_UNPACK_WRITE_FAILED;
+                }
+            }
+            if (result == RAR_UNPACK_OK)
+                result = UnpackInto(&archive, 0, name, destDir, shared ? top.len + 1 : 0, &sink, printFunction);
+        }
+        dmc_unrar_archive_close(&archive);
+        ++entries;
+        at += next;
+    }
+
+    printFunction("[rar] %u entries, %I64u bytes unpacked%s%s\n", entries, sink.done, shared && top.len ? ", from under " : "",
+                  shared && top.len ? top.name : "");
     return result;
 }

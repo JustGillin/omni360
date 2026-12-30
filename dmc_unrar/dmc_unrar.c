@@ -7602,6 +7602,9 @@ static uint8_t dmc_unrar_rar20_decode_audio(dmc_unrar_rar20_audio_state *state,
 /** Max lengths of all RAR 2.9/3.6 Huffman codes. */
 #define DMC_UNRAR_30_CODE_LENGTH    15
 
+/* Omni360: the codes as single tables. See rar30_fast.h. */
+#include "rar30_fast.h"
+
 /** Total number of RAR 2.9/3.6 Huffman codes. */
 #define DMC_UNRAR_30_MAX_CODE_COUNT (DMC_UNRAR_30_MAIN_CODE_COUNT + DMC_UNRAR_30_OFFSET_CODE_COUNT + DMC_UNRAR_30_SMALL_CODE_COUNT + DMC_UNRAR_30_LENGTH_CODE_COUNT)
 
@@ -7632,12 +7635,17 @@ typedef struct dmc_unrar_rar30_context_tag {
 
 	uint8_t length_table[DMC_UNRAR_30_MAX_CODE_COUNT];
 
-	dmc_unrar_huff huff_main;
-	dmc_unrar_huff huff_offset;
-	dmc_unrar_huff huff_small;
-	dmc_unrar_huff huff_length;
+	dmc_unrar_fast_code huff_pre;
+	dmc_unrar_fast_code huff_main;
+	dmc_unrar_fast_code huff_offset;
+	dmc_unrar_fast_code huff_small;
+	dmc_unrar_fast_code huff_length;
 
 } dmc_unrar_rar30_context;
+
+/** Omni360: decode as much as can be done quickly - maybe nothing. */
+static void dmc_unrar_rar30_fast(dmc_unrar_rar30_context *ctx, uint8_t *buffer,
+	dmc_unrar_size_t *buffer_offset, dmc_unrar_size_t buffer_size, dmc_unrar_size_t *running_output_count);
 
 static void dmc_unrar_rar30_destroy(dmc_unrar_rar_context *ctx);
 static dmc_unrar_return dmc_unrar_rar30_unpack(dmc_unrar_rar_context *ctx);
@@ -7695,16 +7703,12 @@ static dmc_unrar_return dmc_unrar_rar30_create(dmc_unrar_rar_context *ctx,
 	return DMC_UNRAR_OK;
 }
 
-static void dmc_unrar_rar30_free_codes(dmc_unrar_rar30_context *ctx);
-
 static void dmc_unrar_rar30_destroy(dmc_unrar_rar_context *ctx) {
 	if (!ctx || !ctx->internal_state)
 		return;
 
 	{
 		dmc_unrar_rar30_context *ictx = (dmc_unrar_rar30_context *)ctx->internal_state;
-
-		dmc_unrar_rar30_free_codes(ictx);
 
 #if DMC_UNRAR_DISABLE_PPMD != 1
 		dmc_unrar_ppmd_destroy(&ictx->ppmd);
@@ -7726,16 +7730,6 @@ static dmc_unrar_return dmc_unrar_rar30_unpack(dmc_unrar_rar_context *ctx) {
 	DMC_UNRAR_ASSERT(ctx && ctx->internal_state);
 
 	return dmc_unrar_rar30_decompress((dmc_unrar_rar30_context *)ctx->internal_state);
-}
-
-static void dmc_unrar_rar30_free_codes(dmc_unrar_rar30_context *ctx) {
-	if (!ctx)
-		return;
-
-	dmc_unrar_huff_destroy(&ctx->huff_main);
-	dmc_unrar_huff_destroy(&ctx->huff_offset);
-	dmc_unrar_huff_destroy(&ctx->huff_small);
-	dmc_unrar_huff_destroy(&ctx->huff_length);
 }
 
 static dmc_unrar_return dmc_unrar_rar30_read_codes(dmc_unrar_rar30_context *ctx);
@@ -7938,6 +7932,15 @@ static dmc_unrar_return dmc_unrar_rar30_decompress_block(dmc_unrar_rar30_context
 			continue;
 		}
 
+		/* Omni360: most of it goes this way. What stopped it goes the other. */
+		{
+			const dmc_unrar_size_t fast_from = *buffer_offset;
+
+			dmc_unrar_rar30_fast(ctx, buffer, buffer_offset, buffer_size, running_output_count);
+			if ((*buffer_offset != fast_from) || ctx->ctx->lzss.error)
+				continue;
+		}
+
 		return_code = dmc_unrar_rar30_decode_huffman(ctx, buffer, buffer_offset, buffer_size,
 		                                             running_output_count);
 		if (return_code != DMC_UNRAR_OK)
@@ -7990,7 +7993,6 @@ static dmc_unrar_return dmc_unrar_rar30_init_ppmd(dmc_unrar_rar30_context *ctx) 
 static dmc_unrar_return dmc_unrar_rar30_init_huffman(dmc_unrar_rar30_context *ctx) {
 	dmc_unrar_return return_code = DMC_UNRAR_OK;
 
-	dmc_unrar_huff huff_pre;
 	uint8_t pre_lengths[DMC_UNRAR_30_PRE_CODE_COUNT];
 	dmc_unrar_size_t i, j;
 
@@ -8015,8 +8017,7 @@ static dmc_unrar_return dmc_unrar_rar30_init_huffman(dmc_unrar_rar30_context *ct
 			pre_lengths[i++] = length;
 	}
 
-	return_code = dmc_unrar_huff_create_from_lengths(&ctx->ctx->archive->alloc, &huff_pre,
-		pre_lengths, DMC_UNRAR_30_PRE_CODE_COUNT, DMC_UNRAR_30_CODE_LENGTH);
+	return_code = dmc_unrar_fast_code_create(&ctx->huff_pre, pre_lengths, DMC_UNRAR_30_PRE_CODE_COUNT);
 
 	if (return_code != DMC_UNRAR_OK)
 		return return_code;
@@ -8024,7 +8025,7 @@ static dmc_unrar_return dmc_unrar_rar30_init_huffman(dmc_unrar_rar30_context *ct
 	for (i = 0; i < DMC_UNRAR_30_MAX_CODE_COUNT; ) {
 		dmc_unrar_size_t n;
 
-		const uint32_t val = dmc_unrar_huff_get_symbol(&huff_pre, &ctx->ctx->bs, &return_code);
+		const uint32_t val = dmc_unrar_fast_code_get_symbol(&ctx->huff_pre, &ctx->ctx->bs, &return_code);
 		if (return_code != DMC_UNRAR_OK)
 			goto end;
 
@@ -8061,42 +8062,35 @@ static dmc_unrar_return dmc_unrar_rar30_init_huffman(dmc_unrar_rar30_context *ct
 			ctx->length_table[i] = 0;
 	}
 
-	return_code = dmc_unrar_huff_create_from_lengths(&ctx->ctx->archive->alloc, &ctx->huff_main,
-		ctx->length_table + DMC_UNRAR_30_MAIN_CODE_OFFSET, DMC_UNRAR_30_MAIN_CODE_COUNT,
-		DMC_UNRAR_30_CODE_LENGTH);
+	return_code = dmc_unrar_fast_code_create(&ctx->huff_main,
+		ctx->length_table + DMC_UNRAR_30_MAIN_CODE_OFFSET, DMC_UNRAR_30_MAIN_CODE_COUNT);
 
 	if (return_code != DMC_UNRAR_OK)
 		goto end;
 
-	return_code = dmc_unrar_huff_create_from_lengths(&ctx->ctx->archive->alloc, &ctx->huff_offset,
-		ctx->length_table + DMC_UNRAR_30_OFFSET_CODE_OFFSET, DMC_UNRAR_30_OFFSET_CODE_COUNT,
-		DMC_UNRAR_30_CODE_LENGTH);
+	return_code = dmc_unrar_fast_code_create(&ctx->huff_offset,
+		ctx->length_table + DMC_UNRAR_30_OFFSET_CODE_OFFSET, DMC_UNRAR_30_OFFSET_CODE_COUNT);
 
 	if (return_code != DMC_UNRAR_OK)
 		goto end;
 
-	return_code = dmc_unrar_huff_create_from_lengths(&ctx->ctx->archive->alloc, &ctx->huff_small,
-		ctx->length_table + DMC_UNRAR_30_SMALL_CODE_OFFSET, DMC_UNRAR_30_SMALL_CODE_COUNT,
-		DMC_UNRAR_30_CODE_LENGTH);
+	return_code = dmc_unrar_fast_code_create(&ctx->huff_small,
+		ctx->length_table + DMC_UNRAR_30_SMALL_CODE_OFFSET, DMC_UNRAR_30_SMALL_CODE_COUNT);
 
 	if (return_code != DMC_UNRAR_OK)
 		goto end;
 
-	return_code = dmc_unrar_huff_create_from_lengths(&ctx->ctx->archive->alloc, &ctx->huff_length,
-		ctx->length_table + DMC_UNRAR_30_LENGTH_CODE_OFFSET, DMC_UNRAR_30_LENGTH_CODE_COUNT,
-		DMC_UNRAR_30_CODE_LENGTH);
+	return_code = dmc_unrar_fast_code_create(&ctx->huff_length,
+		ctx->length_table + DMC_UNRAR_30_LENGTH_CODE_OFFSET, DMC_UNRAR_30_LENGTH_CODE_COUNT);
 
 	if (return_code != DMC_UNRAR_OK)
 		goto end;
 
 end:
-	dmc_unrar_huff_destroy(&huff_pre);
 	return return_code;
 }
 
 static dmc_unrar_return dmc_unrar_rar30_read_codes(dmc_unrar_rar30_context *ctx) {
-	dmc_unrar_rar30_free_codes(ctx);
-
 	if (!dmc_unrar_bs_skip_to_byte_boundary(&ctx->ctx->bs))
 		return DMC_UNRAR_SEEK_FAIL;
 
@@ -8122,7 +8116,7 @@ static dmc_unrar_return dmc_unrar_rar30_decode_huffman(dmc_unrar_rar30_context *
 
 	dmc_unrar_return return_code = DMC_UNRAR_OK;
 
-	const uint32_t symbol = dmc_unrar_huff_get_symbol(&ctx->huff_main, &ctx->ctx->bs, &return_code);
+	const uint32_t symbol = dmc_unrar_fast_code_get_symbol(&ctx->huff_main, &ctx->ctx->bs, &return_code);
 	if (return_code != DMC_UNRAR_OK)
 		return return_code;
 
@@ -8227,7 +8221,7 @@ static bool dmc_unrar_rar30_decode_copy_param(dmc_unrar_rar30_context *ctx, uint
 		offset_index = symbol - 259;
 		*offset = ctx->old_offset[offset_index];
 
-		length_index = dmc_unrar_huff_get_symbol(&ctx->huff_length, &ctx->ctx->bs, return_code);
+		length_index = dmc_unrar_fast_code_get_symbol(&ctx->huff_length, &ctx->ctx->bs, return_code);
 		if (*return_code != DMC_UNRAR_OK)
 			return false;
 
@@ -8260,7 +8254,7 @@ static bool dmc_unrar_rar30_decode_copy_param(dmc_unrar_rar30_context *ctx, uint
 	*length  = DMC_UNRAR_30_LENGTH_BASES[symbol - 271] + 3;
 	*length += dmc_unrar_bs_read_bits(&ctx->ctx->bs, DMC_UNRAR_30_LENGTH_BITS[symbol - 271]);
 
-	offset_index = dmc_unrar_huff_get_symbol(&ctx->huff_offset, &ctx->ctx->bs, return_code);
+	offset_index = dmc_unrar_fast_code_get_symbol(&ctx->huff_offset, &ctx->ctx->bs, return_code);
 	if (*return_code != DMC_UNRAR_OK)
 		return false;
 
@@ -8275,7 +8269,7 @@ static bool dmc_unrar_rar30_decode_copy_param(dmc_unrar_rar30_context *ctx, uint
 				ctx->small_offset_repeat_count--;
 				*offset += ctx->last_small;
 			} else {
-				const dmc_unrar_size_t small_offset_symbol = dmc_unrar_huff_get_symbol(&ctx->huff_small, &ctx->ctx->bs, return_code);
+				const dmc_unrar_size_t small_offset_symbol = dmc_unrar_fast_code_get_symbol(&ctx->huff_small, &ctx->ctx->bs, return_code);
 				if (*return_code != DMC_UNRAR_OK)
 					return false;
 
@@ -9986,6 +9980,9 @@ static uint32_t dmc_unrar_huff_get_symbol(dmc_unrar_huff *huff, dmc_unrar_bs *bs
 	return dmc_unrar_huff_tree_node_get_leaf_value(node);
 }
 /* '--- */
+
+/* Omni360: the loop, now that what it's made of is all here. */
+#include "rar30_fast.h"
 
 /* .--- LZSS implementation */
 static bool dmc_unrar_is_power_2(dmc_unrar_size_t x) {

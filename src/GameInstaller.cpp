@@ -2634,34 +2634,166 @@ static int RankServers(GameJob *job, const std::string &redirected, const char *
 //
 // dmc_unrar (RarUnpack.h) reads the RAR straight out of the pieces, waiting
 // for each to land, on this thread - in place of the zip indexer, so the
-// connections keep their cores. It writes the disc image to pieces of its own,
-// which the GoD install then reads like a stored RAR's. Unpacking runs at
-// about 3 MB/s on a console - slower than the download - so the bar follows
-// the unpacking, and a piece is deleted once the unpacking is past it: the
-// drive holds the image and whatever download is still waiting, never both
-// whole.
-
+// connections keep their cores. A disc image goes to its package as it comes
+// (StreamedPackage), and to pieces of its own for as long as those might be
+// needed (ImagePieceWriter); a folder game's files go to their folder. The
+// Queue shows it as it does a zip's: the download, then what's left to unpack
+// once that's in.
 //
-// A folder game (RarUnpackAll) reads the whole archive for its headers before
-// it unpacks a byte, then reads it again: its pieces are kept until the
-// headers are read, then go as the unpacking passes them (Behind). Its bar is
-// the download and the unpacking together - the unpacking's size a guess
-// until the headers give it.
+// The unpacking can't be picked up part way through: after a pause or a power
+// cut it starts over. So the pieces are kept until the game is in, and only
+// the unpacking is done again. When the drive hasn't the room for that, a
+// piece is deleted once the unpacking is past it (LetGo), and then the drive
+// holds what's unpacked and whatever download is still waiting, never both
+// whole.
+//
+// The decoding does 15 to 19 MB of RAR a second on a console (2026-12-30, on
+// files from Halo 3 and The Lord of the Rings: Conquest), so it's the
+// download or the drive that sets the pace. Before dmc_unrar/rar30_fast.h it
+// was 2.6. So the drive gets threads of its own: the next of the download is
+// read while the last of it is unpacked (NextChunk), and what's unpacked is
+// written behind it (GodStreamWriter, or RarUnpack.cpp's FileWriter). DiRT 2,
+// 5.2 GB, was downloaded in 9:03 and unpacked by 10:27, where it had taken 50
+// minutes; PocketBike Racer, 0.7 GB in 43 files, was unpacked by 1:28, not 7:10.
+//
+// A solid RAR of a folder game is the exception. It's read twice: from end to
+// end for its headers, then to unpack it. Its pieces are always kept until
+// the second reading passes them (Behind), and its bar is the download and the
+// unpacking together - the unpacking's size a guess until the headers give it.
+
+// Reads one chunk of the download, on a thread of its own. The pieces are that
+// thread's from Start until Finish.
+class NextChunk
+{
+public:
+    explicit NextChunk(ZipPieces *pieces_)
+        : pieces(pieces_), buffer(NULL), from(0), len(0), busy(false), ok(false), quit(false),
+          work(CreateEvent(NULL, FALSE, FALSE, NULL)), done(CreateEvent(NULL, FALSE, FALSE, NULL)), thread(NULL)
+    {
+        buffer = (unsigned char *)VirtualAlloc(NULL, READ_CHUNK, MEM_COMMIT, PAGE_READWRITE);
+        if (buffer == NULL || work == NULL || done == NULL)
+            return;
+        thread = CreateThread(NULL, 64 * 1024, Entry, this, CREATE_SUSPENDED, NULL);
+        if (thread == NULL)
+            return;
+        XSetThreadProcessor(thread, 2); // as the read-ahead is for an install after the download
+        ResumeThread(thread);
+    }
+
+    ~NextChunk()
+    {
+        Finish();
+        if (thread != NULL)
+        {
+            quit = true;
+            SetEvent(work);
+            WaitForSingleObject(thread, INFINITE);
+            CloseHandle(thread);
+        }
+        if (work != NULL)
+            CloseHandle(work);
+        if (done != NULL)
+            CloseHandle(done);
+        if (buffer != NULL)
+            VirtualFree(buffer, 0, MEM_RELEASE);
+    }
+
+    void Start(unsigned long long from_, unsigned long len_)
+    {
+        if (thread == NULL)
+            return;
+        from = from_;
+        len = len_;
+        busy = true;
+        SetEvent(work);
+    }
+
+    // Waits for it, if one's being read. Whether it's the one at `at`, and
+    // read: then its buffer is changed for the caller's.
+    bool Take(unsigned long long at, unsigned char **cache, unsigned long long *start, unsigned long *length)
+    {
+        if (!Finish() || at < from || at >= from + len)
+            return false;
+        unsigned char *had = *cache;
+        *cache = buffer;
+        buffer = had;
+        *start = from;
+        *length = len;
+        return true;
+    }
+
+private:
+    static DWORD WINAPI Entry(LPVOID self)
+    {
+        ((NextChunk *)self)->Loop();
+        return 0;
+    }
+
+    void Loop()
+    {
+        for (;;)
+        {
+            WaitForSingleObject(work, INFINITE);
+            if (quit)
+                return;
+            {
+                DriveTurn turn;
+                ok = pieces->Read(from, buffer, len);
+            }
+            SetEvent(done);
+        }
+    }
+
+    bool Finish()
+    {
+        if (!busy)
+            return false;
+        WaitForSingleObject(done, INFINITE);
+        busy = false;
+        return ok;
+    }
+
+    NextChunk(const NextChunk &);
+    NextChunk &operator=(const NextChunk &);
+
+    ZipPieces *pieces;
+    unsigned char *buffer;
+    unsigned long long from;
+    unsigned long len;
+    bool busy;
+    volatile bool ok, quit;
+    HANDLE work, done, thread;
+};
+
 class DownloadingRar : public RarUnpackAllInput
 {
 public:
-    DownloadingRar(Download *d_, ZipPieces *pieces_, GameJob *job_, bool folder_ = false,
-                   unsigned long long unpackGuess_ = 0)
-        : d(d_), pieces(pieces_), job(job_), failed(false), consumed(0), dropped(0), lastReport(0),
-          started(GetTickCount()), cache(NULL), cacheStart(0), cacheLen(0), folder(folder_), opened(false),
-          unpackTotal(unpackGuess_), unpackDone(0), unpackStarted(0)
+    DownloadingRar(Download *d_, ZipPieces *pieces_, GameJob *job_, bool keep_, unsigned long long unpackGuess_ = 0)
+        : d(d_), pieces(pieces_), job(job_), failed(false), consumed(0), dropped(0), lastReport(0), cache(NULL),
+          cacheStart(0), cacheLen(0), keep(keep_), solid(false), opened(false), unpackTotal(unpackGuess_),
+          unpackDone(0), folder(unpackGuess_ > 0), behindAt(0), next(pieces_)
     {
-        cache = (unsigned char *)malloc(CACHE_SIZE);
+        cache = (unsigned char *)VirtualAlloc(NULL, READ_CHUNK, MEM_COMMIT, PAGE_READWRITE);
+        if (folder) // a disc image's StreamedPackage says so for itself
+        {
+            EnterCriticalSection(&g_lock);
+            job->snap.installsAsItComes = d->doneBytes < d->total;
+            LeaveCriticalSection(&g_lock);
+        }
     }
 
-    ~DownloadingRar() { free(cache); }
+    ~DownloadingRar()
+    {
+        if (cache != NULL)
+            VirtualFree(cache, 0, MEM_RELEASE);
+    }
 
     bool Failed() const { return failed; }
+
+    // The drive needs the room: the pieces go once they've been unpacked.
+    void LetGo() { keep = false; }
+    bool Keeping() const { return keep; }
+
     unsigned long long Size() { return d->total; }
 
     unsigned long Read(unsigned long long offset, void *buffer, unsigned long len)
@@ -2697,16 +2829,17 @@ public:
         return done;
     }
 
+    void ReadTwice() { solid = true; }
+
     void HeadersRead(unsigned long long unpacked)
     {
         opened = true;
         unpackTotal = unpacked;
-        unpackStarted = GetTickCount();
     }
 
     void Behind(unsigned long long offset)
     {
-        for (; (unsigned long long)(dropped + 1) * PIECE_SIZE <= offset; ++dropped)
+        for (; solid && !keep && (unsigned long long)(dropped + 1) * PIECE_SIZE <= offset; ++dropped)
         {
             char path[300];
             pieces->PiecePath(dropped, path, sizeof(path));
@@ -2736,13 +2869,18 @@ public:
         bool downloaded = (d->doneBytes >= d->total);
         unsigned long long fetched = BytesHere(*d, d->total);
         const unsigned long long moved = d->movedBytes;
-        // Only beside the download's own speed: a disc image's bar has the
-        // unpacking's all along.
-        const bool viaPc = folder && !downloaded && d->helperServer >= 0 && d->serverAt == d->helperServer;
+        const bool viaPc = !downloaded && d->helperServer >= 0 && d->serverAt == d->helperServer;
         job->viaPc = viaPc;
+        if (!solid && !downloaded)
+        {
+            SetPhase(job, GAME_STEP_DOWNLOADING,
+                     viaPc ? Tr(STR_DOWNLOADING_THROUGH_YOUR_PC) : Tr(STR_DOWNLOADING_AND_UNPACKING), fetched,
+                     d->total, METER_NETWORK, moved, d->total - fetched);
+            job->live = true;
+        }
         LeaveCriticalSection(&g_lock);
 
-        if (folder)
+        if (solid)
         {
             const unsigned long long whole = d->total + unpackTotal;
             if (!opened)
@@ -2756,44 +2894,78 @@ public:
             return;
         }
 
-        SetPhase(job, GAME_STEP_DOWNLOADING, downloaded ? Tr(STR_UNPACKING) : Tr(STR_DOWNLOADING_AND_UNPACKING), consumed,
-                 d->total, METER_DRIVE, consumed, d->total > consumed ? d->total - consumed : 0);
+        if (!downloaded)
+            return;
+        const unsigned long long at = consumed < d->total ? consumed : d->total;
+        if (folder || job->streaming)
+        {
+            // Down, and the last of it still to be unpacked: what's left of
+            // the install, but for a moment.
+            if (behindAt == 0)
+                behindAt = at;
+            SetPhase(job, GAME_STEP_INSTALLING, Tr(STR_UNPACKING), at - behindAt, d->total - behindAt, METER_DRIVE, at,
+                     d->total - at);
+        }
+        else // the install comes after
+            SetPhase(job, GAME_STEP_DOWNLOADING, Tr(STR_UNPACKING), d->total, d->total, METER_DRIVE, at, d->total - at);
     }
 
 private:
-    enum { CACHE_SIZE = 1024 * 1024 };
-
-    // Loads the cache from `at`, waiting for its piece. dmc_unrar reads the
-    // headers, then the data from start to end - so a read never needs a
-    // piece behind the one before, and those can go.
+    // Loads the cache from `at`, waiting for its piece. The reading goes from
+    // start to end, going back no further than a file's header - so it never
+    // needs a piece behind the one before, and those can go if they must.
     bool Fill(unsigned long long at)
     {
         const unsigned long index = (unsigned long)(at / PIECE_SIZE);
         if (!WaitFor(index))
             return false;
 
-        // One piece at most - the next may not be here yet.
-        unsigned long long end = (unsigned long long)(index + 1) * PIECE_SIZE;
-        if (end > d->total)
-            end = d->total;
-        unsigned long len = (end - at > CACHE_SIZE) ? CACHE_SIZE : (unsigned long)(end - at);
-        if (!pieces->Read(at, cache, len))
+        if (!next.Take(at, &cache, &cacheStart, &cacheLen))
         {
-            dprintf("[game] reading piece %lu to unpack failed\n", index);
-            return false;
+            const unsigned long long from = at - at % ZIP_READ_ALIGN;
+            const unsigned long len = ChunkFrom(from);
+            bool read;
+            {
+                DriveTurn turn;
+                read = pieces->Read(from, cache, len);
+            }
+            if (!read)
+            {
+                dprintf("[game] reading piece %lu to unpack failed\n", index);
+                return false;
+            }
+            cacheStart = from;
+            cacheLen = len;
         }
-        cacheStart = at;
-        cacheLen = len;
+
+        // The one after, if it's here.
+        const unsigned long long after = cacheStart + cacheLen;
+        if (after < d->total)
+        {
+            EnterCriticalSection(&g_lock);
+            const bool here = d->done[(unsigned long)(after / PIECE_SIZE)];
+            LeaveCriticalSection(&g_lock);
+            if (here)
+                next.Start(after, ChunkFrom(after));
+        }
 
         // Keep the one before, in case a header sits across the boundary.
-        // A folder game's go by Behind instead.
-        for (; !folder && dropped + 1 < index; ++dropped)
+        // A solid folder game's go by Behind instead.
+        for (; !solid && !keep && dropped + 1 < index; ++dropped)
         {
             char path[300];
             pieces->PiecePath(dropped, path, sizeof(path));
             DeleteFileA(path);
         }
         return true;
+    }
+
+    // Up to a multiple of READ_CHUNK, as ZipPieces is quickest at it. That's
+    // never past the end of a piece: the next may not be here yet.
+    unsigned long ChunkFrom(unsigned long long from) const
+    {
+        const unsigned long len = (unsigned long)(READ_CHUNK - from % READ_CHUNK);
+        return len < d->total - from ? len : (unsigned long)(d->total - from);
     }
 
     bool WaitFor(unsigned long index)
@@ -2805,10 +2977,10 @@ private:
             bool stop = Stopping(d);
             LeaveCriticalSection(&g_lock);
 
+            if (stop) // whether or not it's here: there can be gigabytes that are
+                return false;
             if (ready)
                 return true;
-            if (stop)
-                return false;
             Report(false);
             WaitForSingleObject(d->pieceReady, 500);
         }
@@ -2821,92 +2993,17 @@ private:
     unsigned long long consumed; // how far through the RAR the unpacking has read
     unsigned long dropped;       // pieces before this one are deleted
     DWORD lastReport;
-    DWORD started;
     unsigned char *cache;
     unsigned long long cacheStart;
     unsigned long cacheLen;
-    bool folder;
-    bool opened;                      // a folder game's headers are read
-    unsigned long long unpackTotal;   // what it unpacks to
+    bool keep;                        // the pieces: there's room for them
+    bool solid;                       // a folder game's RAR, read twice
+    bool opened;                      // ...and its headers are read
+    unsigned long long unpackTotal;   // ...and what it unpacks to
     unsigned long long unpackDone;
-    DWORD unpackStarted;
-};
-
-// The unpacked image, written as pieces the size of the download's, for a
-// StoredSource to read back - FATX can't hold a file of 4GB or more.
-class ImagePieceWriter : public RarUnpackOutput
-{
-public:
-    // package, if there is one, is written as the image comes by.
-    ImagePieceWriter(ZipPieces *image_, GodStreamWriter *package_)
-        : image(image_), package(package_), file(NULL), index(0), inPiece(0), buffer(NULL)
-    {
-        buffer = malloc(BUFFER_SIZE);
-    }
-
-    ~ImagePieceWriter()
-    {
-        Close();
-        free(buffer);
-    }
-
-    bool Write(const void *data, unsigned long len)
-    {
-        const unsigned char *p = (const unsigned char *)data;
-        if (package != NULL)
-            package->Feed(p, len);
-        while (len > 0)
-        {
-            if (file == NULL || inPiece == PIECE_SIZE)
-            {
-                if (file != NULL)
-                {
-                    bool ok = (fclose(file) == 0);
-                    file = NULL;
-                    index++;
-                    if (!ok)
-                        return false;
-                }
-                char path[300];
-                image->PiecePath(index, path, sizeof(path));
-                file = fopen(path, "wb");
-                if (file == NULL)
-                    return false;
-                if (buffer != NULL)
-                    setvbuf(file, (char *)buffer, _IOFBF, BUFFER_SIZE);
-                inPiece = 0;
-            }
-
-            unsigned long take = (unsigned long)(PIECE_SIZE - inPiece);
-            if (take > len)
-                take = len;
-            if (fwrite(p, 1, take, file) != take)
-                return false;
-            p += take;
-            len -= take;
-            inPiece += take;
-        }
-        return true;
-    }
-
-    bool Close()
-    {
-        if (file == NULL)
-            return true;
-        bool ok = (fclose(file) == 0);
-        file = NULL;
-        return ok;
-    }
-
-private:
-    enum { BUFFER_SIZE = 4 * 1024 * 1024 };
-
-    ZipPieces *image;
-    GodStreamWriter *package;
-    FILE *file;
-    unsigned long index;
-    unsigned long long inPiece;
-    void *buffer;
+    bool folder;                      // a folder game's: nothing to install after
+    unsigned long long behindAt;      // how far the unpacking was when the download finished
+    NextChunk next;
 };
 
 // ---------------------------------------------------------------------------
@@ -3828,11 +3925,12 @@ struct StreamedPackage
 {
     GameJob *job;
     std::auto_ptr<GodStreamWriter> writer; // none: the game is installed once it's all here
+    volatile bool alone;                   // the disc is known, and needs nothing but its package
 
-    explicit StreamedPackage(GameJob *job_) : job(job_) { Say(false); }
+    explicit StreamedPackage(GameJob *job_) : job(job_), alone(false) { Say(false); }
 
     // allHere: all downloaded before it's unpacked, ahead of its turn
-    // (DownloadAhead) - but for a compressed RAR, whose bar is its unpacking.
+    // (DownloadAhead).
     void Begin(const char *dir, unsigned long long imageSize, bool allHere);
 
     // Whatever was written and not installed is deleted. The job still says
@@ -3864,8 +3962,10 @@ static bool WantPackage(const GodImageInfo &info, void *context)
     dprintf("[game] the disc is title %08lX, media %08lX, %I64u bytes to install - %s\n", info.title.titleId,
             info.title.mediaId, info.outputSize,
             wanted ? "installing it as it downloads" : "not as a package, so once it's all here");
+    StreamedPackage *package = (StreamedPackage *)context;
     if (!wanted)
-        ((StreamedPackage *)context)->Say(false);
+        package->Say(false);
+    package->alone = wanted && !MayHaveOwnAddOns(info); // InstallOwnAddOns reads the image
     return wanted;
 }
 
@@ -3891,6 +3991,148 @@ void StreamedPackage::Begin(const char *dir, unsigned long long imageSize, bool 
     Say(started, allHere);
 }
 
+// Its last byte is in, and checked. If the package came to nothing, it's gone.
+static GodResult CompletePackage(StreamedPackage &package, GodImageInfo *info)
+{
+    const GodResult result = package.writer->Complete(info);
+    const GodTimings &t = package.writer->Timings();
+    if (result != GOD_CANCELLED) // not one to install as a package, and WantPackage has said so
+        dprintf("[game] the package written as it came: %s - waiting for it %.0fs, hashing %.0fs, writing %.0fs\n",
+                GodResultText(result), t.readMs / 1000.0, t.hashMs / 1000.0, t.writeMs / 1000.0);
+    if (result != GOD_OK)
+    {
+        package.End();
+        package.Say(false);
+    }
+    return result;
+}
+
+// The unpacked image, on its way to the game's package, and written as pieces
+// the size of the download's for a StoredSource to read back - FATX can't hold
+// a file of 4GB or more.
+//
+// The pieces are for a disc that isn't installed as a package, or not only as
+// one (StreamedPackage::alone). Once it's known that this one is, there are no
+// more, and those there were are deleted: with the package and the download on
+// the same drive, they were most of its work. With them DiRT 2, 5.2 GB, had 1.5
+// unpacked when the last of it was down; without, it was installed a minute and
+// a half after (2026-12-30).
+//
+// room is how much of the image the drive can take beside all of the download
+// and the package. Past that, the download goes as it's unpacked - and with it
+// the way back if the package comes to nothing, so the image is then kept.
+class ImagePieceWriter : public RarUnpackOutput
+{
+public:
+    // package, if there is one, is written as the image comes by.
+    ImagePieceWriter(ZipPieces *image_, StreamedPackage *package_, DownloadingRar *rar_, unsigned long long room_)
+        : image(image_), package(package_), rar(rar_), room(room_), written(0), dropped(false), file(NULL), index(0),
+          inPiece(0), buffer(NULL)
+    {
+        buffer = malloc(BUFFER_SIZE);
+    }
+
+    ~ImagePieceWriter()
+    {
+        Close();
+        free(buffer);
+    }
+
+    // The package is all there is.
+    bool Dropped() const { return dropped; }
+
+    bool Write(const void *data, unsigned long len)
+    {
+        const unsigned char *p = (const unsigned char *)data;
+        if (package != NULL && package->writer.get() != NULL)
+        {
+            package->writer->Feed(p, len);
+            if (!dropped && package->alone && rar->Keeping())
+                Drop();
+        }
+        if (dropped)
+            return true;
+        if (written + len > room && rar->Keeping())
+        {
+            dprintf("[game] no room for the image beside the download, which goes as it's unpacked\n");
+            rar->LetGo();
+        }
+
+        while (len > 0)
+        {
+            if (file == NULL || inPiece == PIECE_SIZE)
+            {
+                if (file != NULL)
+                {
+                    bool ok = (fclose(file) == 0);
+                    file = NULL;
+                    index++;
+                    if (!ok)
+                        return false;
+                }
+                char path[300];
+                image->PiecePath(index, path, sizeof(path));
+                file = fopen(path, "wb");
+                if (file == NULL)
+                    return false;
+                if (buffer != NULL)
+                    setvbuf(file, (char *)buffer, _IOFBF, BUFFER_SIZE);
+                inPiece = 0;
+            }
+
+            unsigned long take = (unsigned long)(PIECE_SIZE - inPiece);
+            if (take > len)
+                take = len;
+            {
+                DriveTurn turn;
+                if (fwrite(p, 1, take, file) != take)
+                    return false;
+            }
+            p += take;
+            len -= take;
+            inPiece += take;
+            written += take;
+        }
+        return true;
+    }
+
+    bool Close()
+    {
+        if (file == NULL)
+            return true;
+        bool ok = (fclose(file) == 0);
+        file = NULL;
+        return ok;
+    }
+
+private:
+    enum { BUFFER_SIZE = 4 * 1024 * 1024 };
+
+    void Drop()
+    {
+        const bool any = file != NULL;
+        Close();
+        for (unsigned long i = 0; any && i <= index; ++i)
+        {
+            char path[300];
+            image->PiecePath(i, path, sizeof(path));
+            DeleteFileA(path);
+        }
+        dropped = true;
+        dprintf("[game] the package is all that's needed: no image, after %I64u MB of it\n", written / (1024 * 1024));
+    }
+
+    ZipPieces *image;
+    StreamedPackage *package;
+    DownloadingRar *rar;
+    unsigned long long room, written;
+    bool dropped;
+    FILE *file;
+    unsigned long index;
+    unsigned long long inPiece;
+    void *buffer;
+};
+
 // A game's download, under way: what was found out before it started, and what
 // it's running with. Started by the installer when the game's turn comes, or
 // before that by DownloadAhead, and installed from by InstallDownload.
@@ -3905,6 +4147,8 @@ struct GameDownload
     ZipMember member;
     unsigned long long dataStart;
     bool isRar, hasCrc, compressedRar, folderGame;
+    bool keepRar; // a folder game's RAR's pieces, until the game is in
+    unsigned long long imageRoom; // for a compressed RAR's image (ImagePieceWriter)
 
     char dir[320], imageDir[340]; // its staging folder, and a compressed RAR's image in it
     char note[STAGING_NOTE_MAX];
@@ -4068,11 +4312,11 @@ static GameDownload *StartDownload(GameJob *job, const char *gamesPath, const Ga
             return NULL;
         }
 
-        // The whole RAR is downloaded and every file in it unpacked, as a
-        // compressed RAR's image is. What it unpacks to isn't known until
-        // its headers are all read, at the end of the download; until then
-        // it's taken as half as big again, which the ZTM games mostly are
-        // well under (Crysis: 3.85GB packed, 4.35GB unpacked).
+        // Every file in the RAR is unpacked as it downloads, as a compressed
+        // RAR's image is. What it unpacks to isn't known until its last
+        // header, at the end of the download, so it's taken as half as big
+        // again, which the ZTM games mostly are well under (Crysis: 3.85GB
+        // packed, 4.35GB unpacked).
         if (folderGame)
         {
             if (req.zipSize == 0)
@@ -4134,9 +4378,8 @@ static GameDownload *StartDownload(GameJob *job, const char *gamesPath, const Ga
     StagingNoteText(req, dataStart, member.packed, member.crc, note, sizeof(note));
 
     // What a run before this one left here, if it was downloading this same
-    // file. A compressed RAR's pieces are deleted as the unpacking passes
-    // them, and the unpacking can't be picked up part way through: that
-    // starts over, and fetches the deleted ones again.
+    // file. A compressed RAR's unpacking can't be picked up part way through:
+    // that starts over, and fetches any pieces that had to go (DownloadingRar).
     ReadStagingNote(dir, wasHere, sizeof(wasHere));
     const bool pickUp = wasHere[0] != '\0' && strcmp(wasHere, note) == 0;
     if (!pickUp)
@@ -4203,7 +4446,7 @@ static GameDownload *StartDownload(GameJob *job, const char *gamesPath, const Ga
 
     // Room for the zip and the game. The game is at most the image's size;
     // checked again, exactly, once the image says how big the game is. A
-    // compressed RAR is unpacked to an image first, and its download is
+    // compressed RAR is unpacked to an image first, and its download can be
     // deleted as the unpacking passes it: at worst the whole download and the
     // image, or the image and the game. Pieces already staged are space
     // already spent, so only the rest of the download is asked for.
@@ -4343,6 +4586,17 @@ static GameDownload *StartDownload(GameJob *job, const char *gamesPath, const Ga
     game->freeAtStart = freeKnown ? freeSpace : 0;
     game->spaceNeeded = spaceNeeded;
 
+    // A compressed RAR's download stays until the game is in, if there's room
+    // for it beside what it's unpacked to: a folder game's files, or a disc's
+    // image and the package written from it.
+    const unsigned long long keepNeeds = needed - stagedBytes + member.unpacked * (folderGame ? 1 : 2);
+    game->keepRar = compressedRar && freeKnown && freeSpace >= keepNeeds + SPACE_MARGIN;
+    if (game->keepRar && game->spaceNeeded < keepNeeds)
+        game->spaceNeeded = keepNeeds; // for RoomBeside
+    // Short of that, a disc's RAR still stays if its image turns out not to be
+    // needed before it's this big.
+    game->imageRoom = game->spaceNeeded - (needed - stagedBytes + member.unpacked);
+
     d.fromArchive = !viaHelper && !haveIndex;
     if (d.fromArchive)
         ArchiveTransferBegin(); // an Arcade game downloading too has half the line
@@ -4400,6 +4654,7 @@ static void InstallDownload(GameJob *job, const char *gamesPath, GameDownload *g
     InflatePoint *savedPoints = game->savedPoints;
     const int savedCount = game->savedCount;
     const bool haveIndex = (savedPoints != NULL);
+    const bool keepRar = game->keepRar;
     unsigned long long freeSpace = 0;
 
     // Stopped or paused already, perhaps before its turn (DownloadAhead):
@@ -4416,7 +4671,7 @@ static void InstallDownload(GameJob *job, const char *gamesPath, GameDownload *g
     StreamedPackage package(job);
     if (!over && !haveIndex && !folderGame && !g_installAsFolder && !IsCompilationDisc(req.titleId) &&
         MergedDiscGameFor(req.titleId) == NULL)
-        package.Begin(dir, member.unpacked, !compressedRar && d.doneBytes >= needed);
+        package.Begin(dir, member.unpacked, d.doneBytes >= needed);
     InflateIndexer *indexer = (over || isRar || haveIndex) ? NULL : new InflateIndexer(member.unpacked, package.writer.get());
     unsigned long crc = crc32(0L, Z_NULL, 0);
     unsigned char *chunk = (unsigned char *)VirtualAlloc(NULL, READ_CHUNK, MEM_COMMIT, PAGE_READWRITE);
@@ -4425,10 +4680,12 @@ static void InstallDownload(GameJob *job, const char *gamesPath, GameDownload *g
     const bool outOfMemory = (indexer != NULL && !indexer->Ok()) || chunk == NULL;
     bool indexOk = !over && !outOfMemory && (haveIndex || game->started > 0);
     RarUnpackResult unpacked = RAR_UNPACK_OK;
+    GodImageInfo info;
+    GodResult packaged = GOD_CANCELLED;
 
     if (folderGame && indexOk)
     {
-        DownloadingRar rar(&d, &pieces, job, true, member.unpacked);
+        DownloadingRar rar(&d, &pieces, job, keepRar, member.unpacked);
         unpacked = RarUnpackAll(&rar, imageDir, dprintf);
         rar.Report(true);
         indexOk = !rar.Failed();
@@ -4439,13 +4696,26 @@ static void InstallDownload(GameJob *job, const char *gamesPath, GameDownload *g
     }
     else if (compressedRar && indexOk)
     {
-        DownloadingRar rar(&d, &pieces, job);
-        ImagePieceWriter writer(&imagePieces, package.writer.get());
-        unpacked = RarUnpackFrom(&rar, member.name, &writer, NULL, dprintf);
-        if (!writer.Close() && unpacked == RAR_UNPACK_OK)
-            unpacked = RAR_UNPACK_WRITE_FAILED;
-        rar.Report(true);
-        indexOk = !rar.Failed();
+        bool noImage = false;
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            DownloadingRar rar(&d, &pieces, job, true);
+            ImagePieceWriter writer(&imagePieces, &package, &rar, game->imageRoom);
+            unpacked = RarUnpackFrom(&rar, member.name, &writer, NULL, dprintf);
+            if (!writer.Close() && unpacked == RAR_UNPACK_OK)
+                unpacked = RAR_UNPACK_WRITE_FAILED;
+            rar.Report(true);
+            indexOk = !rar.Failed();
+            noImage = writer.Dropped();
+            if (!noImage || !indexOk || unpacked != RAR_UNPACK_OK)
+                break;
+
+            packaged = CompletePackage(package, &info);
+            if (packaged == GOD_OK)
+                break;
+            // With no image to install it from the other way. All of the
+            // download is still here, so it's unpacked again, for one.
+        }
         DWORD unpackSeconds = (GetTickCount() - unpackStart) / 1000;
         dprintf("[game] unpacking %s after %lu:%02lu (result %d)\n", unpacked == RAR_UNPACK_OK ? "finished" : "stopped",
                 (unsigned long)(unpackSeconds / 60), (unsigned long)(unpackSeconds % 60), (int)unpacked);
@@ -4569,7 +4839,8 @@ static void InstallDownload(GameJob *job, const char *gamesPath, GameDownload *g
         // simply failed - archive.org stopping, the keys refused - keeps it
         // too, as it was good as far as it got; one that arrived whole and
         // then failed its checksum does not, as its bytes are the problem.
-        // Of a compressed RAR it's the pieces not unpacked yet that are kept.
+        // Of a compressed RAR on a full drive, it's the pieces not unpacked yet
+        // that are kept (DownloadingRar).
         if (compressedRar)
             RemoveFolder(imageDir);
         EndStaging(dir, cancelled ? (ClosingDown() || Paused(job)) : !indexOk);
@@ -4632,21 +4903,9 @@ static void InstallDownload(GameJob *job, const char *gamesPath, GameDownload *g
     // Most often the package is all written by now. Anything else - a disc
     // that isn't installed as one, a write that failed - starts from the
     // image, as it always did.
-    GodImageInfo info;
-    GodResult result = GOD_CANCELLED;
-    if (package.writer.get() != NULL)
-    {
-        result = package.writer->Complete(&info);
-        const GodTimings &t = package.writer->Timings();
-        if (result != GOD_CANCELLED) // not one to install as a package, and WantPackage has said so
-            dprintf("[game] the package written as it came: %s - waiting for it %.0fs, hashing %.0fs, writing %.0fs\n",
-                    GodResultText(result), t.readMs / 1000.0, t.hashMs / 1000.0, t.writeMs / 1000.0);
-        if (result != GOD_OK)
-        {
-            package.End();
-            package.Say(false);
-        }
-    }
+    GodResult result = packaged;
+    if (result != GOD_OK && package.writer.get() != NULL)
+        result = CompletePackage(package, &info);
     const bool streamed = (result == GOD_OK);
     if (!streamed)
     {
@@ -4939,7 +5198,7 @@ static DWORD WINAPI InstallerEntry(LPVOID)
 //
 // One download nearly fills the console's network port, so two at once would
 // only share it. But a game goes on unpacking and installing after its last
-// byte is in - a minute or so for most, an hour for some compressed RARs -
+// byte is in - a minute or two for most -
 // and the network sat idle for all of it. So once the game being installed has
 // all of its bytes, this thread starts the next one's download. When the
 // installer gets to that game it takes the download over as it is, with its
@@ -4957,20 +5216,12 @@ static void ReportAhead(GameJob *job, GameDownload &game)
     const bool allHere = d.doneBytes >= d.total;
     job->viaPc = !allHere && game.viaHelper && d.serverAt == 0;
 
-    // A RAR's bar goes by its unpacking, to come: a folder game's has the
-    // two together, and a disc image's stays where it is until then.
-    const unsigned long long whole = game.folderGame ? d.total + game.member.unpacked : d.total;
     if (allHere)
-        SetPhase(job, GAME_STEP_DOWNLOADING, Tr(STR_DOWNLOADED_WAITING_TO_INSTALL), bytes, whole);
+        SetPhase(job, GAME_STEP_DOWNLOADING, Tr(STR_DOWNLOADED_WAITING_TO_INSTALL), bytes, d.total);
     else
         SetPhase(job, GAME_STEP_DOWNLOADING, job->viaPc ? Tr(STR_DOWNLOADING_THROUGH_YOUR_PC) : Tr(STR_LIB_DOWNLOADING),
-                 bytes, whole, METER_NETWORK, d.movedBytes, d.total - bytes);
+                 bytes, d.total, METER_NETWORK, d.movedBytes, d.total - bytes);
     job->snap.downloadedAhead = allHere;
-    if (game.compressedRar && !game.folderGame)
-    {
-        job->snap.stepFraction = -1.0f;
-        job->snap.fraction = JobFraction(kGameStepShares, GAME_STEP_DOWNLOADING, -1.0f);
-    }
     LeaveCriticalSection(&g_lock);
 }
 

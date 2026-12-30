@@ -20551,7 +20551,7 @@ static bool g_sectionCounted[SECTION_COUNT] = { false, false, false };
 static StoreGame g_storeGame;
 static StoreVersionView g_storeVersions[STORE_MAX_VERSIONS];
 static char g_storeVersionSize[STORE_MAX_VERSIONS][24];
-static char g_storeVersionDetail[STORE_MAX_VERSIONS][160]; // a detail with the slow-install note added
+static char g_storeVersionDetail[STORE_MAX_VERSIONS][160]; // a detail with a note added: a compilation's
 static char g_storeVersionFriendly[STORE_MAX_VERSIONS][160]; // the generator's detail with languages as words
 
 // Its More like this row, and the row's tiles.
@@ -22648,24 +22648,6 @@ static bool GamePageOpen(const Shell &shell)
            (shell.page == SHELL_PAGE_LIBRARY && shell.libraryInGame);
 }
 
-// Whether any disc of a version is a compressed RAR (STORE_FLAG_UNPACKS),
-// unpacked on the console as it downloads. That's slow - Deadpool took 64
-// minutes to download and unpack, then 7 to install - so the page says so,
-// and Install asks first. Without a time: past one, people take a slow
-// install for a stuck one.
-static bool ReleaseUnpacks(const StoreRelease *release)
-{
-    if (release == NULL)
-        return false;
-    for (int d = 0; d < release->discCount; ++d)
-    {
-        const StoreDisc *disc = StoreReleaseDisc(release, d);
-        if (disc != NULL && (disc->flags & STORE_FLAG_UNPACKS))
-            return true;
-    }
-    return false;
-}
-
 // Opens a game's page over the current page - the Store's, or the library's.
 // Redump's language codes ("En, Ja, Fr") as words. On a Versions row up to
 // five are named; past that, the first four and how many more - six
@@ -22771,7 +22753,7 @@ static void OpenStoreGame(Shell &shell, const StoreGame &game)
     for (int v = 0; v < g_storeGame.versionCount; ++v)
     {
         // The labels are the generator's; only the size is formatted here -
-        // and, for one unpacked on the console, a word that it's slow.
+        // and, for a compilation, a word on how it installs.
         const StoreRelease *release = StoreReleaseOf(&g_storeGame, v);
         g_storeVersionSize[v][0] = '\0';
         if (release != NULL)
@@ -22782,16 +22764,8 @@ static void OpenStoreGame(Shell &shell, const StoreGame &game)
         g_storeVersions[v].detail = g_storeVersionFriendly[v];
         g_storeVersions[v].size = g_storeVersionSize[v];
 
-        if (ReleaseUnpacks(release))
-        {
-            const char *detail = g_storeVersions[v].detail;
-            _snprintf(g_storeVersionDetail[v], sizeof(g_storeVersionDetail[v]), "%s%sSlow install: a compressed .rar",
-                      detail, detail[0] != '\0' ? "  \xC2\xB7  " : "");
-            g_storeVersionDetail[v][sizeof(g_storeVersionDetail[v]) - 1] = '\0';
-            g_storeVersions[v].detail = g_storeVersionDetail[v];
-        }
-        else if (release != NULL && release->discCount > 0 && StoreReleaseDisc(release, 0) != NULL &&
-                 IsCompilationDisc(StoreReleaseDisc(release, 0)->titleId))
+        if (release != NULL && release->discCount > 0 && StoreReleaseDisc(release, 0) != NULL &&
+            IsCompilationDisc(StoreReleaseDisc(release, 0)->titleId))
         {
             const char *detail = g_storeVersions[v].detail;
             _snprintf(g_storeVersionDetail[v], sizeof(g_storeVersionDetail[v]), "%s%sInstalls each game separately",
@@ -24906,18 +24880,6 @@ static bool InstallStoreVersion(const Shell &shell, const Library &lib, const ch
             return true;
     }
 
-    const bool unpacks = ReleaseUnpacks(release);
-    if (unpacks)
-    {
-        char message[192];
-        TrFormat(message, sizeof(message), STR_RAR_ONLY, g_storeGame.name);
-        message[sizeof(message) - 1] = '\0';
-        if (!ShowConfirmUI(Tr(STR_SLOW_INSTALL), message,
-                           Tr(STR_IT_CAN_STILL_BE_INSTALLED),
-                           Tr(STR_INSTALL)))
-            return true;
-    }
-
     static QueueJobSnapshot jobs[MAX_GAME_JOBS];
     const int jobCount = SnapshotGameJobs(jobs, MAX_GAME_JOBS);
 
@@ -25035,7 +24997,7 @@ static bool InstallStoreVersion(const Shell &shell, const Library &lib, const ch
     }
     else
         ShowShellToast(Tr(STR_ALREADY_IN_THE_QUEUE), g_storeGame.name, UI_TOAST_INFO);
-    return unpacks || compilation;
+    return compilation;
 }
 
 // Whether a title update's region ("World", "USA, Europe", none) is one the
