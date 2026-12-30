@@ -2080,6 +2080,28 @@ static int MetadataStrings(const char *item, const char *field, std::string *out
     return n;
 }
 
+// A server's probe, as it comes in: stopped by Stop or Pause, and cut short
+// on a server too slow to be worth the wait. It was one request of 4 MB a
+// server, with Stop heard only between them - and a server giving 0.07 MB/s
+// held both up for most of a minute (2026-12-29). The installer has the one
+// thread, so these are its alone.
+#define PROBE_MAX_MS 6000
+static GameJob *g_probeJob;
+static DWORD g_probeStarted;
+static unsigned long long g_probeBytes;
+static bool g_probeStopped; // Stop or Pause, not the time
+
+static bool ProbeProgress(unsigned long long bytesDone, unsigned long long, unsigned long long, unsigned long long)
+{
+    g_probeBytes = bytesDone;
+    if (Cancelled(g_probeJob))
+    {
+        g_probeStopped = true;
+        return false;
+    }
+    return GetTickCount() - g_probeStarted < PROBE_MAX_MS;
+}
+
 // archive.org's redirect picks a server, and not always a fast one - a run
 // sent to a European copy got half what its US server gives. So: a few MB
 // from each server that holds the item and from the one the redirect chose,
@@ -2128,23 +2150,44 @@ static int RankServers(GameJob *job, const std::string &redirected, const char *
     _snprintf(range, sizeof(range), "Range: bytes=%I64u-%I64u\r\n", PROBE, PROBE * 2 - 1);
     range[sizeof(range) - 1] = '\0';
 
+    char headers[1024];
+    _snprintf(headers, sizeof(headers), "%s%s", auth != NULL ? auth : "", range);
+    headers[sizeof(headers) - 1] = '\0';
+
     double rates[5];
     int ranked = 0;
     for (int i = 0; i < count && !Cancelled(job); ++i)
     {
+        // Each candidate is a storage server's own URL, so no redirects to
+        // follow - straight to the request, which can be stopped part way.
         std::string u = candidates[i];
-        unsigned long long len = 0;
-        DWORD started = GetTickCount();
-        int status = Get(u, auth, range, buffer, PROBE + 4095, &len);
-        DWORD ms = GetTickCount() - started;
+        unsigned long long len = PROBE + 4095;
+        g_probeJob = job;
+        g_probeStarted = GetTickCount();
+        g_probeBytes = 0;
+        g_probeStopped = false;
+        int status = httpRequestHTTPS(u, HTTP_GET, NULL, headers, "", buffer, &len, false, NULL, 0, QuietPrint, PROBE,
+                                      ProbeProgress);
+        DWORD ms = GetTickCount() - g_probeStarted;
+        if (g_probeStopped)
+            break;
 
-        if (status != 206 || len != PROBE)
+        // Cut short for time: what came in that long is its speed.
+        unsigned long long got = len;
+        if (status == HTTP_STATUS_CANCELLED && g_probeBytes > 0)
+        {
+            status = 206;
+            got = g_probeBytes;
+        }
+        else if (status == 206 && len != PROBE)
+            status = 0;
+        if (status != 206 || got == 0)
         {
             dprintf("[game] server %s: HTTP %d, %I64u bytes - skipped\n", HostOf(candidates[i]).c_str(), status, len);
             continue;
         }
-        double rate = PROBE / 1048576.0 / ((ms > 0 ? ms : 1) / 1000.0);
-        dprintf("[game] server %s: %.2f MB/s\n", HostOf(u).c_str(), rate);
+        double rate = got / 1048576.0 / ((ms > 0 ? ms : 1) / 1000.0);
+        dprintf("[game] server %s: %.2f MB/s%s\n", HostOf(u).c_str(), rate, got < PROBE ? " (cut short)" : "");
 
         // Into place by speed; u is where it redirected to, if anywhere.
         int at = ranked;

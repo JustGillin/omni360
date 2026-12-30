@@ -889,6 +889,25 @@ int DumpResponse(XboxTLSContext *ctx,
             printFunction("Speed: %d Bytes/sec \n", downloadSpeed);
             lastPrintTime = endTime;
         }
+
+        // A body into a buffer is told about and can be stopped too, as one
+        // into a file is below. It never was: a 4 MB server probe at 0.08
+        // MB/s couldn't be cut short, and held Stop up for 50 s (2026-12-29).
+        if (writeToBuffer && progressFn != NULL && endTime - lastProgressTime >= PROGRESS_CALLBACK_INTERVAL_MS)
+        {
+            unsigned long long elapsed = (endTime > beginTime) ? (endTime - beginTime) : 0;
+            unsigned long long speed = (elapsed > 0) ? ((totalWritten * 1000) / elapsed) : 0;
+            unsigned long long remaining = 0;
+            if (totalContentLength > totalWritten && speed > 0)
+                remaining = (totalContentLength - totalWritten) / speed;
+            lastProgressTime = endTime;
+            if (!progressFn(totalWritten, totalContentLength, speed, remaining))
+            {
+                printFunction("Download cancelled\n");
+                responseCode = HTTP_STATUS_CANCELLED;
+                goto failure;
+            }
+        }
     }
 
     // Check for chunked download (unlikely)
