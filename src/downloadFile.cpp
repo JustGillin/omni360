@@ -427,6 +427,81 @@ unsigned long ArchiveWindowKB(unsigned long roundTripMs, bool wifi)
     return transfers > 1 ? kb / transfers : kb;
 }
 
+// ArchiveWentQuiet's numbers. A wired console at 8 MB/s goes quiet about every
+// two and a half minutes (2026-12-29); issue #208's line did every half minute.
+#define LINE_FAST        (3ULL * 1024 * 1024) // bytes a second: nothing wrong with this one
+#define LINE_QUIET_MS    90000  // twice within this is a step down
+#define LINE_SAME_MS     2000   // connections dropped this close together are one time
+#define LINE_RECOVER_MS  300000
+#define LINE_STEPS       2      // 8, 4, 2
+
+static struct ArchiveLine
+{
+    CRITICAL_SECTION lock;
+    int step;          // 0 for all the connections
+    int quiet;         // times lately, since the last step
+    DWORD quietAt;     // the last of them
+    DWORD changedAt;   // the last of them, or the last step
+
+    ArchiveLine() : step(0), quiet(0), quietAt(0), changedAt(0) { InitializeCriticalSection(&lock); }
+} g_line;
+
+static int ArchiveConnectionsAt(int step)
+{
+    return ARCHIVE_CONNECTIONS >> step;
+}
+
+void ArchiveWentQuiet(unsigned long long bytesPerSecond)
+{
+    if (bytesPerSecond >= LINE_FAST)
+        return;
+
+    const DWORD now = GetTickCount();
+    int stepped = 0;
+    EnterCriticalSection(&g_line.lock);
+    if (g_line.quiet == 0 || now - g_line.quietAt >= LINE_SAME_MS)
+    {
+        if (now - g_line.quietAt > LINE_QUIET_MS)
+            g_line.quiet = 0;
+        g_line.quiet++;
+        g_line.quietAt = g_line.changedAt = now;
+        if (g_line.quiet >= 2 && g_line.step < LINE_STEPS)
+        {
+            stepped = ++g_line.step;
+            g_line.quiet = 0;
+        }
+    }
+    LeaveCriticalSection(&g_line.lock);
+    if (stepped > 0)
+        dprintf("[net] the line keeps going quiet, at %I64u KB/s: downloads use %d connections for now\n",
+                bytesPerSecond / 1024, ArchiveConnectionsAt(stepped));
+}
+
+int ArchiveConnectionsNow()
+{
+    const DWORD now = GetTickCount();
+    bool back = false;
+    EnterCriticalSection(&g_line.lock);
+    if (g_line.step > 0 && now - g_line.changedAt >= LINE_RECOVER_MS)
+    {
+        g_line.step--;
+        g_line.quiet = 0;
+        g_line.changedAt = now;
+        back = true;
+    }
+    const int connections = ArchiveConnectionsAt(g_line.step);
+    LeaveCriticalSection(&g_line.lock);
+    if (back)
+        dprintf("[net] the line has been steady for %d minutes: downloads use %d connections again\n",
+                LINE_RECOVER_MS / 60000, connections);
+    return connections;
+}
+
+bool ArchiveLineUnsteady()
+{
+    return ArchiveConnectionsNow() < ARCHIVE_CONNECTIONS;
+}
+
 struct AsyncWriter
 {
     FILE *file;
@@ -1811,6 +1886,11 @@ HttpsSession *HttpsSessionOpen(void printFunction(const char *_format, ...))
     return s;
 }
 
+int HttpsSessionConnections(const HttpsSession *session)
+{
+    return session != NULL ? session->connectionsOpened : 0;
+}
+
 void HttpsSessionClose(HttpsSession *session)
 {
     if (session == NULL)
@@ -1837,6 +1917,83 @@ bool HttpsSessionServerDate(HttpsSession *session, char *out, size_t outSize)
     return true;
 }
 
+// A body on its way to a file, for HttpsSessionGetFile.
+struct FileBody
+{
+    AsyncWriter *writer;
+    unsigned long long got;
+    unsigned long long expected;
+    DownloadProgressFn progressFn;
+    DWORD started;
+    DWORD lastProgress;
+    bool cancelled;
+    bool stopped; // for any reason
+};
+
+static bool FileBodyTake(void *context, const char *data, unsigned long long len)
+{
+    FileBody *b = (FileBody *)context;
+    if (b->got + len > b->expected || !AsyncWriterWrite(b->writer, data, (size_t)len))
+    {
+        b->stopped = true;
+        return false;
+    }
+    b->got += len;
+
+    const DWORD now = GetTickCount();
+    if (b->progressFn != NULL && now - b->lastProgress >= 100)
+    {
+        b->lastProgress = now;
+        const unsigned long long speed = b->got * 1000 / (now - b->started + 1);
+        if (!b->progressFn(b->got, b->expected, speed, speed > 0 ? (b->expected - b->got) / speed : 0))
+        {
+            b->cancelled = b->stopped = true;
+            return false;
+        }
+    }
+    return true;
+}
+
+static int SessionRequest(HttpsSession *session, const std::string &url, const char *extraHeaderLines,
+                          char *dataBuffer, unsigned long long *dataBufferSize, FileBody *toFile);
+
+int HttpsSessionGetFile(HttpsSession *session, const std::string &url, const char *extraHeaderLines,
+                        const char *path, unsigned long long expectedBytes, DownloadProgressFn progressFn)
+{
+    if (session == NULL)
+        return 0;
+    FILE *file = fopen(path, "wb");
+    if (file == NULL)
+    {
+        session->print("Failed to open file %s\n", path);
+        return 0;
+    }
+    // As DumpResponse has it: the drive is written to 4 MB at a time.
+    const size_t FILE_BUFFER = 4 * 1024 * 1024;
+    char *fileBuffer = (char *)malloc(FILE_BUFFER);
+    if (fileBuffer != NULL)
+        setvbuf(file, fileBuffer, _IOFBF, FILE_BUFFER);
+
+    int status = 0;
+    FileBody body = {0};
+    body.writer = AsyncWriterStart(file);
+    if (body.writer != NULL)
+    {
+        body.expected = expectedBytes;
+        body.progressFn = progressFn;
+        body.started = body.lastProgress = GetTickCount();
+        status = SessionRequest(session, url, extraHeaderLines, NULL, NULL, &body);
+        if (!AsyncWriterFinish(body.writer))
+            status = -1;
+    }
+    else
+        ERROR("MALLOC failed");
+    if (fclose(file) != 0)
+        status = -1;
+    free(fileBuffer);
+    return status;
+}
+
 int HttpsSessionGet(HttpsSession *session, const std::string &url, const char *extraHeaderLines,
                     char *dataBuffer, unsigned long long *dataBufferSize)
 {
@@ -1856,7 +2013,14 @@ int HttpsSessionGet(HttpsSession *session, const std::string &url, const char *e
             PcHelperRouteFailed(st);
         }
     }
+    return SessionRequest(session, url, extraHeaderLines, dataBuffer, dataBufferSize, NULL);
+}
 
+// The request itself, over the session's connection or a new one, with its
+// body to dataBuffer, or to toFile if that isn't NULL.
+static int SessionRequest(HttpsSession *session, const std::string &url, const char *extraHeaderLines,
+                          char *dataBuffer, unsigned long long *dataBufferSize, FileBody *toFile)
+{
     std::vector<char> domainBuf(url.length() + 1), pathBuf(url.length() + 1);
     char *domain = &domainBuf[0];
     char *path = &pathBuf[0];
@@ -1873,7 +2037,7 @@ int HttpsSessionGet(HttpsSession *session, const std::string &url, const char *e
         session->print("[https] GET %s\n", safeUrl);
     }
 
-    const unsigned long long capacity = *dataBufferSize;
+    const unsigned long long capacity = toFile != NULL ? 0 : *dataBufferSize;
     int status = 0;
 
     // At most two tries, and the second only when the first went over a
@@ -1934,9 +2098,12 @@ int HttpsSessionGet(HttpsSession *session, const std::string &url, const char *e
         session->requestsSent++;
 
         HttpResponseResult response;
-        if (!ReadHttpResponse(&session->stream, dataBuffer, capacity, &response))
+        if (toFile != NULL ? !ReadHttpResponseTo(&session->stream, FileBodyTake, toFile, &response)
+                           : !ReadHttpResponse(&session->stream, dataBuffer, capacity, &response))
         {
             SessionDisconnect(session);
+            if (toFile != NULL && toFile->got > 0)
+                return response.status; // cut off: what came is in the file
             if (reusing && attempt == 0 && !SessionStopped(session))
             {
                 session->print("[https]   no usable response on the reused connection; retrying on a new one\n");
@@ -1952,6 +2119,9 @@ int HttpsSessionGet(HttpsSession *session, const std::string &url, const char *e
         memcpy(session->lastDate, response.date, sizeof(session->lastDate));
 
         status = response.status;
+
+        if (toFile != NULL)
+            return toFile->cancelled ? HTTP_STATUS_CANCELLED : toFile->stopped ? -1 : status;
 
         if (status == 302)
         {
@@ -1997,9 +2167,9 @@ int HttpsSessionGet(HttpsSession *session, const std::string &url, const char *e
 // than connections so that one slow block doesn't stop the others at once.
 #define SHARED_BLOCK      (2UL * 1024 * 1024)
 #define SHARED_SLOTS      (ARCHIVE_CONNECTIONS + 4)
-#define SHARED_STALL_MS   5000  // nothing arriving for this long: a new connection
+#define SHARED_STALL_MS   6000  // nothing arriving for this long: a new connection
 #define SHARED_STALL_WIFI 10000
-#define SHARED_LATE_MS    12000 // everything waiting this long on one block: the same
+#define SHARED_LATE_MS    12000 // everything waiting this long on one block: the same, unless that's usual
 #define SHARED_RETRY_MS   1000
 #define SHARED_FRUITLESS  (ARCHIVE_CONNECTIONS * 2) // failed requests in a row, over them all
 #define SHARED_PROGRESS_MS 100
@@ -2040,6 +2210,8 @@ struct SharedRange
     unsigned long nextBlock; // the next to ask for
     unsigned long written;   // blocks in the file
     int running;             // connections still going
+    int busy;                // and with a block to fetch
+    DWORD startedAt;
     bool stop;
     int fruitless;
     int failed;              // requests that brought nothing, for the log
@@ -2178,6 +2350,16 @@ static int SharedFindServers(const std::string &url, SharedServer *servers, int 
     return count;
 }
 
+int ArchiveServersFor(const std::string &url, std::string *out, int maxOut)
+{
+    SharedServer servers[SHARED_SERVERS];
+    servers[0].url = url;
+    const int count = SharedFindServers(url, servers, 1, maxOut < SHARED_SERVERS ? maxOut : SHARED_SERVERS);
+    for (int i = 0; i < count; ++i)
+        out[i] = servers[i].url;
+    return count;
+}
+
 static std::string SharedHost(const std::string &url)
 {
     const size_t from = url.find("//") + 2;
@@ -2190,7 +2372,6 @@ static DWORD WINAPI SharedConnectionEntry(LPVOID param)
     SharedRange *r = c->range;
 
     PcHelperSetThreadBypass(true); // the caller has asked: this is archive.org's
-    XboxTLS_SetThreadIoTimeout(r->wifi ? SHARED_STALL_WIFI : SHARED_STALL_MS);
     HttpsSession *session = HttpsSessionOpen(SharedQuiet);
     if (session != NULL)
         session->stop = &c->drop;
@@ -2198,12 +2379,14 @@ static DWORD WINAPI SharedConnectionEntry(LPVOID param)
     std::string headers;
     while (session != NULL)
     {
+        const int allowed = ArchiveConnectionsNow();
         EnterCriticalSection(&r->lock);
         c->drop = 0;
-        if (!c->busy && r->nextBlock < r->blockCount && r->nextBlock - r->written < r->slotCount)
+        if (!c->busy && r->busy < allowed && r->nextBlock < r->blockCount && r->nextBlock - r->written < r->slotCount)
         {
             c->block = r->nextBlock++;
             c->busy = true;
+            r->busy++;
         }
         const bool over = r->stop || (!c->busy && r->nextBlock >= r->blockCount);
         if (c->busy && !over)
@@ -2218,7 +2401,7 @@ static DWORD WINAPI SharedConnectionEntry(LPVOID param)
             break;
         if (!c->busy)
         {
-            Sleep(20); // the slots are full: the file is catching up
+            Sleep(20); // the slots are full and the file is catching up, or the line can't take this many
             continue;
         }
 
@@ -2231,14 +2414,18 @@ static DWORD WINAPI SharedConnectionEntry(LPVOID param)
         headers += range;
 
         const int before = session->connectionsOpened;
-        XboxTLS_SetThreadReceiveWindow(ArchiveWindowKB(roundTrip, r->wifi)); // if it opens one
+        // Both for if it opens one.
+        XboxTLS_SetThreadIoTimeout(r->wifi || allowed < ARCHIVE_CONNECTIONS ? SHARED_STALL_WIFI : SHARED_STALL_MS);
+        XboxTLS_SetThreadReceiveWindow(ArchiveWindowKB(roundTrip, r->wifi));
         unsigned long long got = size;
         const int status = HttpsSessionGet(session, server.url, headers.c_str(), r->slots[c->block % r->slotCount], &got);
         const bool ok = status == 206 && got == size;
         const DWORD took = session->connectionsOpened > before ? XboxTLS_LastConnectMs() : 0;
+        const bool timedOut = !ok && XboxTLS_TimedOut();
 
         EnterCriticalSection(&r->lock);
         const DWORD now = GetTickCount();
+        unsigned long long whole = 0; // bytes, from every server
         if (took > 0 && (server.roundTrip == 0 || took < server.roundTrip))
             server.roundTrip = took;
         const bool dropped = c->drop != 0; // for being slow, which its server has been told
@@ -2252,6 +2439,7 @@ static DWORD WINAPI SharedConnectionEntry(LPVOID param)
             r->ready[c->block % r->slotCount] = true;
             r->fruitless = 0;
             c->busy = false;
+            r->busy--;
         }
         else if (!r->stop && !dropped)
         {
@@ -2268,8 +2456,13 @@ static DWORD WINAPI SharedConnectionEntry(LPVOID param)
             if (!anyLeft || r->fruitless >= SHARED_FRUITLESS)
                 r->stop = true;
         }
+        for (int i = 0; i < r->serverCount; ++i)
+            whole += r->servers[i].bytes;
+        const bool quiet = timedOut && !dropped && !r->stop;
         LeaveCriticalSection(&r->lock);
         SetEvent(r->landed);
+        if (quiet)
+            ArchiveWentQuiet(whole * 1000 / (now - r->startedAt + 1));
 
         if (!ok)
         {
@@ -2298,7 +2491,7 @@ int HttpGetRangeShared(const std::string &url, const char *extraHeaderLines, uns
     memset(r.slots, 0, sizeof(r.slots));
     memset(r.ready, 0, sizeof(r.ready));
     r.slotCount = r.blockCount = r.nextBlock = r.written = 0;
-    r.running = r.fruitless = r.failed = r.status = 0;
+    r.running = r.busy = r.fruitless = r.failed = r.status = 0;
     r.stop = false;
     for (int i = 0; i < SHARED_SERVERS; ++i)
     {
@@ -2340,7 +2533,7 @@ int HttpGetRangeShared(const std::string &url, const char *extraHeaderLines, uns
     InitializeCriticalSection(&r.lock);
     ArchiveTransferBegin();
 
-    const DWORD start = GetTickCount();
+    const DWORD start = r.startedAt = GetTickCount();
     SharedConnection connections[ARCHIVE_CONNECTIONS];
     HANDLE threads[ARCHIVE_CONNECTIONS];
     int started = 0;
@@ -2419,10 +2612,15 @@ int HttpGetRangeShared(const std::string &url, const char *extraHeaderLines, uns
                 if (r.servers[c.server].blockMs < waited)
                     r.servers[c.server].blockMs = waited; // that at the least
             }
+            // On a slow line every block takes that long, and one asked for
+            // again starts from nothing: it could go round for good.
+            DWORD late = SHARED_LATE_MS;
+            if (best >= 0 && r.servers[best].blockMs * 2 > late)
+                late = r.servers[best].blockMs * 2;
             LeaveCriticalSection(&r.lock);
 
             // The others are held up by one that crawls: that one again.
-            if (now - waitingSince >= SHARED_LATE_MS)
+            if (now - waitingSince >= late)
             {
                 EnterCriticalSection(&r.lock);
                 if (r.nextBlock - r.written >= r.slotCount || r.nextBlock >= r.blockCount)

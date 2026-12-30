@@ -266,6 +266,12 @@ void XboxTLS_SetThreadReceiveWindow(unsigned long kilobytes);
 unsigned long XboxTLS_LastConnectMs(void);
 
 /**
+ * @brief Whether the calling thread's last connection ended because nothing
+ * arrived for the whole of its timeout, rather than by being closed or failing.
+ */
+bool XboxTLS_TimedOut(void);
+
+/**
  * @brief Which cipher suites connections made on the calling thread offer.
  *
  * DEFAULT offers an archive.org server ChaCha20-Poly1305 alone - it decrypts

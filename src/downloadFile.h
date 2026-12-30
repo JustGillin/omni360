@@ -167,6 +167,27 @@ unsigned long ArchiveWindowKB(unsigned long roundTripMs, bool wifi);
 void ArchiveTransferBegin();
 void ArchiveTransferEnd();
 
+/// For a line that can't take ARCHIVE_CONNECTIONS. ArchiveWindowKB counts on
+/// the port's full speed, and a slow line that says it's a cable - a phone's
+/// USB tethering, through a plugin - gets several times what it can carry on
+/// its way at once. Connections then go quiet over and over, and each one
+/// dropped for it costs a new TLS handshake: 31 of them in 330 MB in issue
+/// #208's log, with only two or three connections. So when it keeps happening,
+/// downloads use half as many, then two, and wait as long for data as they do
+/// on Wi-Fi. Five minutes without it brings back the step before.
+///
+/// Called when a connection of a big archive.org download was dropped because
+/// nothing arrived, with how fast that download has been going, in bytes a
+/// second. A fast line does it now and then too, and is left alone.
+void ArchiveWentQuiet(unsigned long long bytesPerSecond);
+
+/// How many of ARCHIVE_CONNECTIONS a download should use now. It may change
+/// part way through one.
+int ArchiveConnectionsNow();
+
+/// Whether to wait as long for data as on Wi-Fi.
+bool ArchiveLineUnsteady();
+
 /// How much of a download waits in memory for the drive (FileWriter, below),
 /// for downloads this thread makes from now on, in MB: 1 to 8. The usual 8 is
 /// for one connection; several share it out.
@@ -187,7 +208,7 @@ void HttpSetThreadDriveQueue(int megabytes);
 /// (HttpResponse.h), which finds their end from the response itself rather
 /// than by waiting for the connection to close.
 ///
-/// Buffer-mode GETs only - large downloads to a file stay on httpRequestHTTPS.
+/// To a buffer with HttpsSessionGet, or to a file with HttpsSessionGetFile.
 struct HttpsSession;
 
 /// Brings the network stack up for the session's lifetime. NULL on failure;
@@ -198,6 +219,9 @@ HttpsSession *HttpsSessionOpen(void printFunction(const char *_format, ...));
 /// over how many connections. Safe with NULL.
 void HttpsSessionClose(HttpsSession *session);
 
+/// How many connections it has opened so far. 0 with NULL.
+int HttpsSessionConnections(const HttpsSession *session);
+
 /// Same contract as httpRequestHTTPS in buffer mode: returns the HTTP status
 /// (0 or -1 on failure); on 200/206 the body is in dataBuffer and
 /// *dataBufferSize is its length; on a 302 the redirect target is in
@@ -205,6 +229,26 @@ void HttpsSessionClose(HttpsSession *session);
 /// as the body is NUL-terminated.
 int HttpsSessionGet(HttpsSession *session, const std::string &url, const char *extraHeaderLines,
                     char *dataBuffer, unsigned long long *dataBufferSize);
+
+/// Every archive.org server with a copy of the file at url, a storage server's
+/// own address (https://<server>/<n>/items/<item>/<file>), as addresses like
+/// it: that one first, then the item's pair of servers and any copies kept
+/// elsewhere, which are often far quicker. At least the one given. Returns how
+/// many.
+int ArchiveServersFor(const std::string &url, std::string *out, int maxOut);
+
+/// A range of a big file, to a file of its own, written from its start: what
+/// httpRequestHTTPS does with one, over a connection that stays open for the
+/// next. A disc game is a couple of hundred of these. Each had a connection of
+/// its own, and twice in one download (2026-12-30) a server giving the open
+/// ones 10 MB/s left every new one without an answer.
+///
+/// expectedBytes is how long the range is; a longer body is stopped there.
+/// Returns 206 if any of it came, all or not - the file's size says which -
+/// HTTP_STATUS_CANCELLED if progressFn stopped it, with what came kept in the
+/// file, or another status, with nothing in it worth keeping.
+int HttpsSessionGetFile(HttpsSession *session, const std::string &url, const char *extraHeaderLines,
+                        const char *path, unsigned long long expectedBytes, DownloadProgressFn progressFn);
 
 /// Bytes [from, from + length) of a file on an archive.org storage server,
 /// added to the end of the file at path, over ARCHIVE_CONNECTIONS connections

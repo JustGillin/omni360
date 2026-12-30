@@ -69,4 +69,12 @@ void HttpStreamInit(HttpStream *stream, HttpReadFn readFn, void *readContext);
 bool ReadHttpResponse(HttpStream *stream, char *body, unsigned long long bodyCapacity,
                       HttpResponseResult *out);
 
+// Takes a body as it arrives, a few KB at a time. False stops the reading.
+typedef bool (*HttpBodyFn)(void *context, const char *data, unsigned long long len);
+
+// The same with the body going to give, for one too big for memory. Stopping
+// it leaves the connection part way through the body, so out says bodyOverflow
+// and not keepAlive. bodyLen is what was given and taken.
+bool ReadHttpResponseTo(HttpStream *stream, HttpBodyFn give, void *giveContext, HttpResponseResult *out);
+
 #endif

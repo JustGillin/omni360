@@ -105,10 +105,20 @@ struct Sink
     unsigned long long len;
     bool store;    // false: read and discard (non-2xx bodies)
     bool overflow;
+    HttpBodyFn give; // instead of body, if not NULL
+    void *giveContext;
 };
 
 static void SinkAppend(Sink *k, const char *data, unsigned long long n)
 {
+    if (k->store && k->give != NULL)
+    {
+        if (k->give(k->giveContext, data, n))
+            k->len += n;
+        else
+            k->overflow = true; // whoever takes it has had enough
+        return;
+    }
     if (!k->store || k->body == NULL)
         return;
 
@@ -371,8 +381,8 @@ static bool ReadHeaders(Stream *s, Headers *h, HttpResponseResult *out)
 // The response
 // ---------------------------------------------------------------------------
 
-bool ReadHttpResponse(HttpStream *stream, char *body, unsigned long long bodyCapacity,
-                      HttpResponseResult *out)
+static bool ReadResponse(HttpStream *stream, char *body, unsigned long long bodyCapacity, HttpBodyFn give,
+                         void *giveContext, HttpResponseResult *out)
 {
     memset(out, 0, sizeof(*out));
 
@@ -405,6 +415,8 @@ bool ReadHttpResponse(HttpStream *stream, char *body, unsigned long long bodyCap
     k.len = 0;
     k.store = (h.status / 100 == 2);
     k.overflow = false;
+    k.give = give;
+    k.giveContext = giveContext;
 
     bool framed = true; // the end of the body was found from the message itself
 
@@ -478,4 +490,15 @@ bool ReadHttpResponse(HttpStream *stream, char *body, unsigned long long bodyCap
     // of the next response.
     out->keepAlive = (h.minorVersion >= 1) && !h.connectionClose && framed && !k.overflow;
     return true;
+}
+
+bool ReadHttpResponse(HttpStream *stream, char *body, unsigned long long bodyCapacity,
+                      HttpResponseResult *out)
+{
+    return ReadResponse(stream, body, bodyCapacity, NULL, NULL, out);
+}
+
+bool ReadHttpResponseTo(HttpStream *stream, HttpBodyFn give, void *giveContext, HttpResponseResult *out)
+{
+    return ReadResponse(stream, NULL, 0, give, giveContext, out);
 }

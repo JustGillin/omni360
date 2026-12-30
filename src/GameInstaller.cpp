@@ -1390,26 +1390,34 @@ static std::string HostOf(const std::string &url); // with the server ranking, b
 
 // How long a connection may receive nothing at all before it's dropped and
 // resumed - the slow check can't see a stall, as nothing arrives to check.
-// With two or three connections at 255 KB they all went silent together about
-// once a minute: more was on its way than the line to the console could hold
-// (ARCHIVE_CONNECTIONS, downloadFile.h). Sized as they are now they hardly
-// ever do, but a busier line than the one that was measured on still can.
-// A range of a zip starts in a second or two, so this can be short.
-// 3 seconds since 2026-11-10 (was 10): a stall ends sooner when the
-// connections are dropped sooner - at 10 seconds a resumed range crawled at
-// 0.01 MB/s for ten more, at 3 it restarts at about 0.5 MB/s.
-#define STALL_TIMEOUT_MS   3000
+// archive.org's servers pause, all of a download's connections together, and
+// carry on by themselves: 2 to 4 seconds each time, from a PC that waited them
+// out (2026-12-30). It was 3 seconds, which hung up just before most of them
+// ended: 156 times in one 8 GB game that day, each a new connection to a
+// server whose first answer took up to 4.3 seconds as well. The 3 was from
+// 2026-11-10, when the connections asked for more between them than the line
+// could hold (ARCHIVE_CONNECTIONS, downloadFile.h) and a stall lasted until
+// they were dropped.
+#define STALL_TIMEOUT_MS   6000
 // On Wi-Fi, gaps of a few seconds are the line's normal state, not a stall:
 // issue #25's log dropped dozens of connections at 3 seconds that resumed at
-// the same speed, each one a new TLS handshake over the slow link. Unmeasured
-// as yet against 3 - the log says which one a download used.
-#define WIFI_STALL_TIMEOUT_MS 6000
+// the same speed, each one a new TLS handshake over the slow link. The same
+// for a cable that turns out no steadier (ArchiveLineUnsteady).
+#define WIFI_STALL_TIMEOUT_MS 10000
 #define HELPER_STALL_MS    60000 // the PC helper, which may be waiting on archive.org
 
 // Slow drops and failed retries on one server before moving to the next.
 // Cut-offs that resume don't count: every server cuts connections now and
 // then, and moving for those would only find slower ones.
 #define STRIKES_TO_SWITCH  2
+#define STRIKE_SAME_MS     2000   // strikes this close together are one: the same few seconds, on several connections
+
+// How long until a faster server that was moved away from is tried again,
+// twice as long each time it fails. It was never: one that didn't answer two
+// new connections for 3 seconds, while the rest were getting 9.7 MB/s from
+// it, left the last 40% of a game to one giving 2 (2026-12-30).
+#define SERVER_AWAY_MS     30000
+#define SERVER_AWAY_MAX_MS 480000
 #define MAX_SERVERS        5
 
 struct Download
@@ -1418,7 +1426,10 @@ struct Download
     DWORD roundTrip[MAX_SERVERS];     // ms to each, the shortest seen; 0 for not known
     int serverCount;
     int serverAt;                     // the one in use
-    int strikes;                      // against it
+    int strikes;                      // against it, since it last brought a whole piece
+    DWORD strikeAt;                   // the last of them
+    DWORD leftServerAt;               // when it was last moved on from one
+    DWORD serverAway;                 // and how long to leave the fastest alone after that
     int helperServer;                 // the PC helper's place in servers, or -1
     DWORD leftHelperAt;               // when a failing helper was moved away from
     const char *auth;
@@ -1426,11 +1437,17 @@ struct Download
     unsigned long long total; // bytes of the zip that are needed
     unsigned long pieceCount;
     unsigned long nextPiece;
+    int active;                                    // connections with a piece in hand
+    int opened;                                    // connections made to archive.org, over them all, for the log
+    unsigned long handedBack[MAX_CONNECTIONS];     // pieces begun by one that then stood down (ArchiveConnectionsNow)
+    unsigned long long handedBytes[MAX_CONNECTIONS]; // and how much of each is on the drive
+    int handedCount;                               // never more than the connections: they're taken before new ones
     bool *done;
     unsigned long long doneBytes;
     unsigned long long movedBytes;  // everything received, finished pieces or not
     DWORD rateStart;                // and since when, from how much of it, for the service check
     unsigned long long rateFrom;
+    unsigned long long lastRate;    // bytes a second over the last full stretch of that, or 0
     unsigned long long inFlight[MAX_CONNECTIONS];
     unsigned long long resumedAt[MAX_CONNECTIONS]; // what a resumed piece already had
     DWORD threadIds[MAX_CONNECTIONS];
@@ -1464,6 +1481,8 @@ static unsigned long long BytesHere(const Download &d, unsigned long long needed
     unsigned long long bytes = d.doneBytes;
     for (int i = 0; i < MAX_CONNECTIONS; ++i)
         bytes += d.inFlight[i];
+    for (int i = 0; i < d.handedCount; ++i)
+        bytes += d.handedBytes[i];
     return bytes > needed ? needed : bytes;
 }
 
@@ -1497,6 +1516,25 @@ static void ConnectionDone(Download *d)
     SetEvent(g_aheadWake);
 }
 
+// The first of archive.org's own in the ranking.
+static int FastestServer(const Download *d)
+{
+    return d->helperServer == 0 && d->serverCount > 1 ? 1 : 0;
+}
+
+// Time to try the fastest server again, after it was moved away from. The
+// connection that gets true goes to it; if it does well, the slow check sends
+// the others after it. Under the lock.
+static bool BackToFastest(Download *d)
+{
+    if (d->serverAt == d->helperServer || d->serverAt == FastestServer(d) ||
+        GetTickCount() - d->leftServerAt < d->serverAway)
+        return false;
+    d->serverAt = FastestServer(d);
+    d->strikes = 0;
+    return true;
+}
+
 // The HTTP client's progress, for whichever connection is calling: the bytes
 // for the Queue page, and the slow check - false drops the request.
 static bool PieceProgress(unsigned long long done, unsigned long long, unsigned long long, unsigned long long)
@@ -1506,7 +1544,7 @@ static bool PieceProgress(unsigned long long done, unsigned long long, unsigned 
         return false;
 
     const DWORD now = GetTickCount();
-    bool report = false, slow = false;
+    bool report = false, slow = false, back = false;
     int slot = -1;
     unsigned long piece = 0;
     unsigned long long total = 0;
@@ -1545,6 +1583,8 @@ static bool PieceProgress(unsigned long long done, unsigned long long, unsigned 
             wholeRate = (d->movedBytes - d->rateFrom) * 1000 / (now - d->rateStart + 1);
             d->rateStart = now;
             d->rateFrom = d->movedBytes;
+            if (!fromHelper)
+                d->lastRate = wholeRate;
         }
         const DWORD elapsed = now - d->windowStart[slot];
         if (elapsed >= SLOW_WINDOW_MS && fromHelper)
@@ -1579,6 +1619,14 @@ static bool PieceProgress(unsigned long long done, unsigned long long, unsigned 
             d->windowStart[slot] = now;
             d->windowFrom[slot] = done;
         }
+        // Not once it's done with its piece: that can be five minutes, on a
+        // server as slow as some are.
+        if (keepGoing && BackToFastest(d))
+        {
+            d->tooSlow[slot] = true;
+            keepGoing = false;
+            back = true;
+        }
         if (!slow && d->resumedAt[slot] > 0 && now - d->lastLog[slot] >= RESUME_LOG_MS)
         {
             // Over the window so far, or the one just finished.
@@ -1588,7 +1636,7 @@ static bool PieceProgress(unsigned long long done, unsigned long long, unsigned 
             if (rate == 0.0 && since > 0)
                 rate = (done - d->windowFrom[slot]) / 1048576.0 / (since / 1000.0);
         }
-        if (report || slow)
+        if (report || slow || back)
             host = HostOf(d->servers[d->serverAt]);
     }
     LeaveCriticalSection(&g_lock);
@@ -1598,7 +1646,9 @@ static bool PieceProgress(unsigned long long done, unsigned long long, unsigned 
     if (wholeClosed)
         ReportDownloadRate(wholeRate);
 
-    if (slow && peerRate > 0.0)
+    if (back)
+        dprintf("[game] piece %lu on connection %d: trying %s again\n", piece, slot + 1, host.c_str());
+    else if (slow && peerRate > 0.0)
         dprintf("[game] piece %lu on connection %d: %.2f MB/s from %s for %ds, against %.2f on the best other "
                 "connection - dropping it to resume\n",
                 piece, slot + 1, rate, host.c_str(), SLOW_WINDOW_MS / 1000, peerRate);
@@ -1620,11 +1670,21 @@ static void StrikeServer(Download *d, int server, const char *why)
 {
     std::string from, to;
     EnterCriticalSection(&g_lock);
-    if (server == d->serverAt && ++d->strikes >= STRIKES_TO_SWITCH && d->serverCount > 1)
+    const DWORD now = GetTickCount();
+    if (server == d->serverAt && (d->strikes == 0 || now - d->strikeAt >= STRIKE_SAME_MS))
+    {
+        d->strikes++;
+        d->strikeAt = now;
+    }
+    if (server == d->serverAt && d->strikes >= STRIKES_TO_SWITCH && d->serverCount > 1)
     {
         from = HostOf(d->servers[d->serverAt]);
         if (d->serverAt == d->helperServer)
-            d->leftHelperAt = GetTickCount();
+            d->leftHelperAt = now;
+        else if (d->serverAt == FastestServer(d))
+            d->serverAway = d->serverAway == 0 ? SERVER_AWAY_MS
+                            : d->serverAway * 2 < SERVER_AWAY_MAX_MS ? d->serverAway * 2 : SERVER_AWAY_MAX_MS;
+        d->leftServerAt = now;
         d->serverAt = (d->serverAt + 1) % d->serverCount;
         d->strikes = 0;
         to = HostOf(d->servers[d->serverAt]);
@@ -1679,34 +1739,56 @@ static DWORD WINAPI ConnectionEntry(LPVOID param)
     const int slot = args->slot;
 
     const bool wifi = OnWifiNow();
-    XboxTLS_SetThreadIoTimeout(wifi ? WIFI_STALL_TIMEOUT_MS : STALL_TIMEOUT_MS);
     if (slot == 0)
         dprintf("[game] on %s: a connection is dropped after %d s with nothing arriving\n", wifi ? "Wi-Fi" : "a cable",
                 (wifi ? WIFI_STALL_TIMEOUT_MS : STALL_TIMEOUT_MS) / 1000);
     PcHelperSetThreadBypass(true); // this installer picks the helper itself
 
+    // Kept open from one piece to the next.
+    HttpsSession *session = HttpsSessionOpen(QuietPrint);
+
     for (;;)
     {
+        const int allowed = ArchiveConnectionsNow();
         EnterCriticalSection(&g_lock);
-        // The PC helper needs only the first few. The rest wait, for as long
-        // as it's the one in use: it may go away part way through.
-        if (slot >= HELPER_CONNECTIONS && d->helperServer >= 0 && d->serverAt == d->helperServer && !Stopping(d) &&
-            d->nextPiece < d->pieceCount)
+        // Pieces an earlier run already finished are on the drive - step over
+        // them rather than fetching them again.
+        while (d->nextPiece < d->pieceCount && d->done[d->nextPiece])
+            d->nextPiece++;
+        if (Stopping(d) || (d->nextPiece >= d->pieceCount && d->handedCount == 0))
+        {
+            LeaveCriticalSection(&g_lock);
+            break;
+        }
+        // The PC helper needs only the first few, and a line that keeps going
+        // quiet can't take them all. The rest wait: either may change part
+        // way through.
+        const bool viaHelper = d->helperServer >= 0 && d->serverAt == d->helperServer;
+        if (viaHelper ? slot >= HELPER_CONNECTIONS : d->active >= allowed)
         {
             LeaveCriticalSection(&g_lock);
             Sleep(500);
             continue;
         }
-        // Pieces an earlier run already finished are on the drive - step over
-        // them rather than fetching them again.
-        while (d->nextPiece < d->pieceCount && d->done[d->nextPiece])
-            d->nextPiece++;
-        if (Stopping(d) || d->nextPiece >= d->pieceCount)
+        unsigned long index;
+        unsigned long long have = 0; // bytes of the piece already in tempPath
+        if (d->handedCount > 0)
         {
-            LeaveCriticalSection(&g_lock);
-            break;
+            // The earliest: it's the one the unpacking gets to first.
+            int first = 0;
+            for (int i = 1; i < d->handedCount; ++i)
+                if (d->handedBack[i] < d->handedBack[first])
+                    first = i;
+            index = d->handedBack[first];
+            have = d->handedBytes[first];
+            d->handedCount--;
+            d->handedBack[first] = d->handedBack[d->handedCount];
+            d->handedBytes[first] = d->handedBytes[d->handedCount];
+            d->inFlight[slot] = d->resumedAt[slot] = have;
         }
-        unsigned long index = d->nextPiece++;
+        else
+            index = d->nextPiece++;
+        d->active++;
         LeaveCriticalSection(&g_lock);
 
         unsigned long long from = (unsigned long long)index * PIECE_SIZE;
@@ -1726,9 +1808,16 @@ static DWORD WINAPI ConnectionEntry(LPVOID param)
         // file, appended to the first - the HTTP client only writes files
         // from the start. One that stalls, often well into a piece, is cut
         // off after STALL_TIMEOUT_MS.
+        if (have > 0)
+        {
+            if (FileSize(tempPath) != have)
+                have = 0;
+            dprintf("[game] piece %lu: taken up on connection %d with %I64u of %I64u bytes in\n", index, slot + 1,
+                    have, length);
+        }
         bool got = false;
+        bool handBack = false; // for another connection to finish
         int status = 0;
-        unsigned long long have = 0; // bytes of the piece already in tempPath
         int fruitless = 0;           // tries in a row that brought nothing
         int tries = 0;
         bool noAnswer = false;  // the last try reached no server at all
@@ -1736,6 +1825,19 @@ static DWORD WINAPI ConnectionEntry(LPVOID param)
         DWORD started = GetTickCount();
         while (!got && !Stopping(d))
         {
+            // The line has turned out not to take this many: a try that has
+            // just ended is the time to be one fewer.
+            const bool unsteady = ArchiveLineUnsteady();
+            if (tries > 0 && unsteady)
+            {
+                const int most = ArchiveConnectionsNow();
+                EnterCriticalSection(&g_lock);
+                handBack = d->active > most && !(d->helperServer >= 0 && d->serverAt == d->helperServer);
+                LeaveCriticalSection(&g_lock);
+                if (handBack)
+                    break;
+            }
+
             if (fruitless >= PIECE_ATTEMPTS)
             {
                 // Out of tries. Only a network that's gone earns more.
@@ -1768,6 +1870,8 @@ static DWORD WINAPI ConnectionEntry(LPVOID param)
                     break;
                 dprintf("[game] piece %lu: trying again after %lu s without a network\n", index,
                         (GetTickCount() - offlineSince) / 1000);
+                HttpsSessionClose(session); // the network stack from its start, too
+                session = HttpsSessionOpen(QuietPrint);
                 started = GetTickCount();
             }
             else if (tries++ > 0)
@@ -1813,6 +1917,15 @@ static DWORD WINAPI ConnectionEntry(LPVOID param)
                     dprintf("[game] the PC helper is back - downloading through it again\n");
             }
 
+            // The same for a faster server than the one in use.
+            std::string backTo;
+            EnterCriticalSection(&g_lock);
+            if (BackToFastest(d))
+                backTo = HostOf(d->servers[d->serverAt]);
+            LeaveCriticalSection(&g_lock);
+            if (!backTo.empty())
+                dprintf("[game] trying %s again\n", backTo.c_str());
+
             EnterCriticalSection(&g_lock);
             server = d->serverAt;
             url = d->servers[server];
@@ -1841,17 +1954,34 @@ static DWORD WINAPI ConnectionEntry(LPVOID param)
             else
             {
                 HttpSetThreadDriveQueue(DRIVE_QUEUE_MB);
+                XboxTLS_SetThreadIoTimeout(wifi || unsteady ? WIFI_STALL_TIMEOUT_MS : STALL_TIMEOUT_MS);
                 XboxTLS_SetThreadReceiveWindow(ArchiveWindowKB(roundTrip, wifi));
-                status = httpRequestHTTPS(url, HTTP_GET, NULL, headers, target, NULL, &size, true, NULL, 0,
-                                          QuietPrint, length - resumeFrom, PieceProgress);
+                const int before = HttpsSessionConnections(session);
+                if (session != NULL)
+                    status = HttpsSessionGetFile(session, url, headers, target, length - resumeFrom, PieceProgress);
+                else
+                    status = httpRequestHTTPS(url, HTTP_GET, NULL, headers, target, NULL, &size, true, NULL, 0,
+                                              QuietPrint, length - resumeFrom, PieceProgress);
 
                 // How far the server is, for the next one's buffer: the
                 // shortest, as a busy line makes the others look further.
                 const DWORD took = XboxTLS_LastConnectMs();
+                // Part way through, not before its first byte: that may be
+                // the server.
+                const bool quiet = XboxTLS_TimedOut() && FileSize(target) > 0;
                 EnterCriticalSection(&g_lock);
+                d->opened += HttpsSessionConnections(session) - before;
                 if (took > 0 && (d->roundTrip[server] == 0 || took < d->roundTrip[server]))
                     d->roundTrip[server] = took;
+                // The better of the last stretch and this one, which may be
+                // mostly the silence.
+                const DWORD since = GetTickCount() - d->rateStart;
+                unsigned long long rate = (d->movedBytes - d->rateFrom) * 1000 / (since + 1);
+                if (since < 5000 || rate < d->lastRate)
+                    rate = d->lastRate;
                 LeaveCriticalSection(&g_lock);
+                if (quiet)
+                    ArchiveWentQuiet(rate);
             }
 
             // Dropped by the slow check: what came is good, as if cut off.
@@ -1885,6 +2015,12 @@ static DWORD WINAPI ConnectionEntry(LPVOID param)
             if (status == 206 && onDisk == length && MoveFileExA(tempPath, finalPath, MOVEFILE_REPLACE_EXISTING))
             {
                 got = true;
+                EnterCriticalSection(&g_lock);
+                if (server == d->serverAt)
+                    d->strikes = 0;
+                if (server == FastestServer(d) && server == d->serverAt)
+                    d->serverAway = 0; // well again
+                LeaveCriticalSection(&g_lock);
                 DWORD ms = GetTickCount() - started;
                 double mb = (length - resumeFrom) / 1048576.0;
                 dprintf("[game] piece %lu on connection %d: %.1f MB in %.1fs, %.2f MB/s (%s)\n", index, slot + 1,
@@ -1931,13 +2067,19 @@ static DWORD WINAPI ConnectionEntry(LPVOID param)
                 fruitless = 0;
             }
         }
-        if (!got)
+        if (!got && !handBack)
             DeleteFileA(tempPath);
 
         EnterCriticalSection(&g_lock);
         d->resumedAt[slot] = 0;
         d->inFlight[slot] = 0;
-        if (got)
+        d->active--;
+        if (handBack)
+        {
+            d->handedBack[d->handedCount] = index;
+            d->handedBytes[d->handedCount++] = have;
+        }
+        else if (got)
         {
             d->done[index] = true;
             d->doneBytes += length;
@@ -1951,6 +2093,7 @@ static DWORD WINAPI ConnectionEntry(LPVOID param)
         SetEvent(d->pieceReady);
     }
 
+    HttpsSessionClose(session);
     SetEvent(d->pieceReady);
     ConnectionDone(d);
     return 0;
@@ -2201,37 +2344,6 @@ static std::string HostOf(const std::string &url)
     return url.substr(start, end == std::string::npos ? std::string::npos : end - start);
 }
 
-// The "result" of one of archive.org's metadata endpoints: a string, or the
-// strings of an array. Small replies - the endpoints are per field.
-static int MetadataStrings(const char *item, const char *field, std::string *out, int maxOut)
-{
-    std::string u = std::string("https://archive.org/metadata/") + item + "/" + field;
-    char reply[4096];
-    unsigned long long len = 0;
-    if (Get(u, NULL, NULL, reply, sizeof(reply) - 1, &len) != 200)
-        return 0;
-    reply[len < sizeof(reply) ? (size_t)len : sizeof(reply) - 1] = '\0';
-
-    const char *p = strstr(reply, "\"result\"");
-    if (p == NULL)
-        return 0;
-    p += 8;
-
-    int n = 0;
-    while (n < maxOut)
-    {
-        const char *open = strchr(p, '"');
-        if (open == NULL)
-            break;
-        const char *close = strchr(open + 1, '"');
-        if (close == NULL)
-            break;
-        out[n++] = std::string(open + 1, close - open - 1);
-        p = close + 1;
-    }
-    return n;
-}
-
 // A server's probe, as it comes in: stopped by Stop or Pause, and cut short
 // on a server too slow to be worth the wait. It was one request of 4 MB a
 // server, with Stop heard only between them - and a server giving 0.07 MB/s
@@ -2264,8 +2376,8 @@ static bool ProbeProgress(unsigned long long bytesDone, unsigned long long, unsi
 // several times faster than the rest, so nothing downstream should take it
 // for a speed the line can hold.
 // roundTrips gets how far each is, in ms, as far as it's known.
-static int RankServers(GameJob *job, const std::string &redirected, const char *item, const char *encodedZip,
-                       const char *auth, unsigned long long zipSize, std::string *out, DWORD *roundTrips, int maxOut)
+static int RankServers(GameJob *job, const std::string &redirected, const char *auth, unsigned long long zipSize,
+                       std::string *out, DWORD *roundTrips, int maxOut)
 {
     // The caller has just had an answer from it, on this thread.
     roundTrips[0] = XboxTLS_LastConnectMs();
@@ -2274,24 +2386,14 @@ static int RankServers(GameJob *job, const std::string &redirected, const char *
     if (zipSize < PROBE * 2)
         return 1;
 
-    std::string dir;
-    std::string servers[4];
-    int serverCount = 0;
-    if (MetadataStrings(item, "dir", &dir, 1) == 1 && !dir.empty())
-        serverCount = MetadataStrings(item, "workable_servers", servers, 4);
-
-    std::string candidates[5];
-    int count = 0;
-    candidates[count++] = redirected;
-    const std::string redirectedHost = HostOf(redirected);
-    for (int i = 0; i < serverCount; ++i)
-    {
-        if (servers[i] != redirectedHost)
-            candidates[count++] = std::string("https://") + servers[i] + dir + "/" + encodedZip;
-    }
+    // Copies kept elsewhere too. Until 2026-12-30 only the item's own pair
+    // were asked for, and a game was slow or fast by where the redirect went:
+    // 0.3 and 0.5 MB/s from the pair for one that day, 8.8 from the copy.
+    std::string candidates[MAX_SERVERS];
+    const int count = ArchiveServersFor(redirected, candidates, MAX_SERVERS);
     if (count == 1)
     {
-        dprintf("[game] no server list from archive.org; using %s\n", redirectedHost.c_str());
+        dprintf("[game] no server list from archive.org; using %s\n", HostOf(redirected).c_str());
         return 1;
     }
 
@@ -2481,9 +2583,7 @@ public:
 
         EnterCriticalSection(&g_lock);
         bool downloaded = (d->doneBytes >= d->total);
-        unsigned long long fetched = d->doneBytes;
-        for (int i = 0; i < MAX_CONNECTIONS; ++i)
-            fetched += d->inFlight[i];
+        unsigned long long fetched = BytesHere(*d, d->total);
         const unsigned long long moved = d->movedBytes;
         // Only beside the download's own speed: a disc image's bar has the
         // unpacking's all along.
@@ -2493,8 +2593,6 @@ public:
 
         if (folder)
         {
-            if (fetched > d->total)
-                fetched = d->total;
             const unsigned long long whole = d->total + unpackTotal;
             if (!opened)
                 SetPhase(job, GAME_STEP_DOWNLOADING, downloaded ? Tr(STR_READING_THE_ARCHIVE)
@@ -3787,7 +3885,7 @@ static GameDownload *StartDownload(GameJob *job, const char *gamesPath, const Ga
         }
     }
     else
-        serverCount = RankServers(job, url, req.item, encodedZip, auth, req.zipSize, servers, roundTrips, MAX_SERVERS);
+        serverCount = RankServers(job, url, auth, req.zipSize, servers, roundTrips, MAX_SERVERS);
     url = servers[0];
     if (Cancelled(job))
     {
@@ -4021,6 +4119,7 @@ static GameDownload *StartDownload(GameJob *job, const char *gamesPath, const Ga
     d.serverCount = serverCount;
     d.serverAt = 0;
     d.strikes = 0;
+    d.strikeAt = d.leftServerAt = d.serverAway = 0;
     d.helperServer = viaHelper ? 0 : -1;
     d.leftHelperAt = 0;
     d.auth = auth;
@@ -4028,11 +4127,15 @@ static GameDownload *StartDownload(GameJob *job, const char *gamesPath, const Ga
     d.total = needed;
     d.pieceCount = pieceCount;
     d.nextPiece = 0;
+    d.active = 0;
+    d.opened = 0;
+    d.handedCount = 0;
     d.done = done;
     d.doneBytes = stagedBytes;
     d.movedBytes = 0;
     d.rateStart = GetTickCount();
     d.rateFrom = 0;
+    d.lastRate = 0;
     d.failed = d.interrupted = false;
     d.failStatus = 0;
     d.cancel = &job->cancel;
@@ -4280,9 +4383,10 @@ static void InstallDownload(GameJob *job, const char *gamesPath, GameDownload *g
         VirtualFree(chunk, 0, MEM_RELEASE);
 
     const DWORD downloadSeconds = (d.endedAt - d.startedAt) / 1000, allSeconds = (GetTickCount() - d.startedAt) / 1000;
-    dprintf("[game] downloaded %I64u MB in %lu:%02lu (%I64u MB of pieces finished), unpacked by %lu:%02lu\n",
+    dprintf("[game] downloaded %I64u MB in %lu:%02lu (%I64u MB of pieces finished) over %d connections, unpacked by "
+            "%lu:%02lu\n",
             d.movedBytes / (1024 * 1024), (unsigned long)(downloadSeconds / 60), (unsigned long)(downloadSeconds % 60),
-            d.doneBytes / (1024 * 1024), (unsigned long)(allSeconds / 60), (unsigned long)(allSeconds % 60));
+            d.doneBytes / (1024 * 1024), d.opened, (unsigned long)(allSeconds / 60), (unsigned long)(allSeconds % 60));
 
     const bool imageOk = indexOk && (haveIndex ? true
                                      : compressedRar ? unpacked == RAR_UNPACK_OK

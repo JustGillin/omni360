@@ -48,7 +48,13 @@ Settings' speed test, which now ends with the same eight connections, got 10.8 M
 
 It still goes quiet now and then, four times in that 5.1 GB. On Wi-Fi, the eight ask for no more between them than the three did. That hasn't been measured, and nor have servers much further away.
 
-**The server matters as much.** Most files are on two or three of Internet Archive's servers, and they can be ten times apart: for one file that day, 0.2 MB/s a connection from the one Internet Archive suggested and 1.8 from another. Disc games try each first and start on the fastest. Anything else of 32 MB or more tries them on its first few blocks and takes the rest from the quickest.
+**A slow line gets fewer.** Eight connections sized for the network port are too many for a line that can't fill it, such as a phone's USB tethering: they keep going silent, and each has to be opened again. When that happens twice within a minute and a half on a download slower than 3 MB/s, Omni360 goes down to four connections, then two, and waits longer before giving up on one. After five steady minutes it goes back up a step.
+
+**The server matters as much.** Most files are on two or three of Internet Archive's servers, and they can be ten times apart: for one file that day, 0.2 MB/s a connection from the one Internet Archive suggested and 1.8 from another. Some files have another copy kept elsewhere, often far quicker: for one game on 30 December 2026, 8.8 MB/s on one connection from a PC, against 0.3 and 0.5 from its usual pair. Omni360 asks for all of them. (Up to 0.47.0, a disc game only got that copy when Internet Archive happened to suggest it.) Disc games try each first and start on the fastest. Anything else of 32 MB or more tries them on its first few blocks and takes the rest from the quickest.
+
+If the fastest stops answering, a disc game carries on from the next, and tries the fastest again after half a minute.
+
+**They pause as well.** A busy server can go silent on every connection at once and then carry on: for 2 to 4 seconds at a time on one, measured from a PC on 30 December 2026, while another site answered normally. So a connection is only given up on after 6 seconds of nothing (10 on Wi-Fi). Omni360 0.47.0 gave up after 3, and a new connection to that server could wait another 4 for its first answer.
 
 ## Installing
 

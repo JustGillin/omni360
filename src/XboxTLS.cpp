@@ -191,6 +191,10 @@ static DWORD XboxTLS_ThreadReadError() {
     return (DWORD)(ULONG_PTR)TlsGetValue((DWORD)g_readErrSlot);
 }
 
+bool XboxTLS_TimedOut(void) {
+    return XboxTLS_ThreadReadError() == WSAETIMEDOUT;
+}
+
 /*
  * Low-level read function for BearSSL's I/O abstraction layer.
  *
@@ -623,6 +627,7 @@ bool XboxTLS_Connect(XboxTLSContext* ctx, const char* ip, const char* hostname, 
         debug_tls("XboxTLS_Connect: Invalid arguments.");
         return false;
     }
+    XboxTLS_SetThreadReadError(0); // the last connection's
 
     XboxTLSInternal* ic = (XboxTLSInternal*)ctx->internal;
     SOCKET sock = INVALID_SOCKET;
