@@ -44,7 +44,7 @@ python tools/make_languages.py --template
 python tools/make_en_ca.py
 ```
 
-Then list what the machine-translated languages (the ones marked `@machine = yes`) need:
+Then list what the languages need. That's all of them except English (Canada), including the ones a person translated:
 
 ```
 python tools/make_languages.py --todo
@@ -66,7 +66,7 @@ Finally, compile:
 python tools/make_languages.py
 ```
 
-This compiles every `Languages/<code>.txt` into `src/LanguagePacks.h`, so the XEX carries them, and prints how many lines each one translates. It ends with a `WARNING` line for any machine-translated language still behind, which should never be there at release time. `Languages/README.md` has the details.
+This compiles every `Languages/<code>.txt` into `src/LanguagePacks.h`, so the XEX carries them, and prints how many lines each one translates. It ends with a `WARNING` line for any language still behind, which should never be there at release time. `Languages/README.md` has the details.
 
 ### 2. Build and sign
 

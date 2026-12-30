@@ -80,7 +80,7 @@ Omni360 is a dashboard, a store and a library in one app on the console. Launch 
 - **Memory units.** A memory unit in either slot shows up in **Files** as `Mu0:` or `Mu1:`, and built-in flash memory (such as a 4 GB Slim's) shows up as `OnBoardMU:`, where saves and folders can be copied, moved, renamed and deleted like on the hard drive. Built-in memory is also at `/OnBoardMU` over FTP.
 - **Merge folders.** In **Files**, copying or moving a folder into a folder that already has one of the same name merges them: new files and subfolders go in, and anything already there is kept, never overwritten. A move leaves the conflicting originals in the source folder. Useful for putting a DLC folder such as `00000002` beside a game's `00007000` folder.
 - **Game names beside title IDs.** Folders named with a title ID show the game's name beside the ID in Files and the folder pickers, using the library, the Store and the built-in list. Add or fix names in `TitleNames.csv` beside Omni360, or turn them off in **Settings → Personalize → Game names in file lists**.
-- **Thirteen languages**, Russian, Turkish, Hungarian, Simplified Chinese, Arabic and Kurdish Sorani included. Arabic and Sorani read right to left, but the screens are still laid out left to right.
+- **Fourteen languages**, Danish, Russian, Turkish, Hungarian, Simplified Chinese, Arabic and Kurdish Sorani included. Arabic and Sorani read right to left, but the screens are still laid out left to right.
 - **Updates itself** from inside the app, installing only releases signed with the project's key.
 - **Faster downloads with the optional [PC/Mac helper](#faster-downloads-with-the-pc-helper-optional).**
 

@@ -6,7 +6,7 @@ Each language is one text file here, named by its code: `fr.txt`, `de.txt`, `pt-
 
 1. Copy `TEMPLATE.txt` to `<code>.txt`.
 2. Change the `@name` line to the language's name in that language, such as `@name = Français`. This is what the Settings list shows.
-3. Set `@flag` to the flag shown beside it: `br`, `de`, `es`, `fr`, `gb`, `it`, `jp`, `kr`, `mx`, `nl`, `pl`, `pt`, `ru`, `se`, `tr`, `cn`, `tw`, `us`, `ca`, `ar` (Arabic's: the letter ع on green, as no one country's flag stands for it) or `ku` (Kurdistan's, for Kurdish Sorani). If yours isn't there, ask in your pull request, and it can be added to `tools/make_flags.py`.
+3. Set `@flag` to the flag shown beside it: `br`, `de`, `dk`, `es`, `fr`, `gb`, `hu`, `it`, `jp`, `kr`, `mx`, `nl`, `pl`, `pt`, `ru`, `se`, `tr`, `cn`, `tw`, `us`, `ca`, `ar` (Arabic's: the letter ع on green, as no one country's flag stands for it) or `ku` (Kurdistan's, for Kurdish Sorani). If yours isn't there, ask in your pull request, and it can be added to `tools/make_flags.py`.
 4. Add `@clock = 24` if people who speak your language usually read the time as 21:41 rather than 9:41 PM. Without it the clock is 12-hour. Anyone can still change it under Settings → Language → Clock.
 5. Add `@contributor = <your name or handle>`. Settings shows it beside the language, the way Aurora credits its translators.
 6. Translate the text after each `=`. Leave the key before the `=` exactly as it is.
@@ -51,6 +51,6 @@ This lists the missing lines, any whose placeholders don't match, and any keys O
 
 - After adding or changing strings in `src/Strings.def`, run `python tools/make_languages.py --template` so translators have the new lines, then `python tools/make_en_ca.py` so English (Canada) picks them up too. That file is generated, so edit the script, not the file.
 - Edit Home's text is still written in English in the code, and is looked up by that English (`TrEnglish`) in the `EH_` lines at the end of `src/Strings.def`. Change a label in the code and its `EH_` line must change to match, or that label shows in English in every language.
-- Before a release, bring the machine-translated languages up to date. `python tools/make_languages.py --todo` lists their new lines and the ones whose English changed since they were translated. Then `--merge` takes the translations back. `RELEASING.md` (step 1b) has the steps.
-- Before a release build, run `python tools/make_languages.py` to compile this folder into `src/LanguagePacks.h`. It warns about any machine-translated language that's behind.
+- Before a release, bring every language up to date, the ones people translated as well as the machine-translated ones. `python tools/make_languages.py --todo` lists their new lines and the ones whose English changed since they were translated. When you fill in lines for a language someone translated, tell them, so they can check the wording. Then `--merge` takes the translations back. `RELEASING.md` (step 1b) has the steps.
+- Before a release build, run `python tools/make_languages.py` to compile this folder into `src/LanguagePacks.h`. It warns about any language that's behind.
 - `python tools/make_languages.py --pseudo` writes a fake language to `Languages/pseudo/xx.txt`: English with accents, stretched by a third, and in brackets. Copy it to the console's `Languages` folder and pick it. Any text without accents is still hardcoded, and any text whose closing `]` is cut off needs more room.

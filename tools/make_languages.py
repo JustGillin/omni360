@@ -4,8 +4,8 @@
     python tools/make_languages.py --template  # rewrite Languages/TEMPLATE.txt from Strings.def
     python tools/make_languages.py --check fr  # what fr.txt is missing, extra or wrong
     python tools/make_languages.py --pseudo    # Languages/pseudo/xx.txt - see below
-    python tools/make_languages.py --todo      # Languages/todo/<code>.txt: what the machine-
-                                               # translated languages need, new and changed
+    python tools/make_languages.py --todo      # Languages/todo/<code>.txt: what each language
+                                               # needs, new and changed
     python tools/make_languages.py --merge fr  # put todo/fr.txt's translations into fr.txt
 
 Each language is one UTF-8 file, Languages/<code>.txt, of "KEY = text" lines
@@ -233,7 +233,7 @@ def write_header(entries):
     print('wrote %s (%d language%s)' % (os.path.relpath(OUTPUT, ROOT), len(packs), '' if len(packs) == 1 else 's'))
 
 
-# --- Keeping the machine-translated languages up to date --------------------
+# --- Keeping the languages up to date ---------------------------------------
 #
 # A language falls behind two ways: lines Strings.def gained since it was
 # translated (missing - shown in English), and lines whose English changed
@@ -267,14 +267,11 @@ def write_reviewed(seen):
     open(REVIEWED, 'w', encoding='utf-8', newline='\n').write('\n'.join(rows) + '\n')
 
 
-def machine_languages():
-    """The codes of the languages marked "@machine = yes"."""
-    codes = []
-    for f in language_files():
-        text = open(os.path.join(LANG_DIR, f), encoding='utf-8-sig').read()
-        if re.search(r'(?m)^\s*@machine\s*=\s*yes\s*$', text):
-            codes.append(f[:-4])
-    return codes
+def kept_languages():
+    """The codes of the languages a release brings up to date: all of them,
+    a person's translation (Danish) as well as the "@machine = yes" ones, but
+    not en-ca, which make_en_ca.py writes."""
+    return [f[:-4] for f in language_files() if f != 'en-ca.txt']
 
 
 def git_show(rev, path):
@@ -430,8 +427,8 @@ def template_lines(entries):
 
 
 def warn_behind(entries):
-    """After compiling: a line for each machine-translated language that's behind."""
-    for code in machine_languages():
+    """After compiling: a line for each language that's behind."""
+    for code in kept_languages():
         _, values = read_language(os.path.join(LANG_DIR, code + '.txt'))
         missing = len([k for k, _ in entries if k not in values])
         stale = len(stale_lines(code, entries))
@@ -454,7 +451,7 @@ def main():
         for c in codes:
             check(c, entries)
     elif '--todo' in args:
-        write_todo(args[args.index('--todo') + 1:] or machine_languages(), entries)
+        write_todo(args[args.index('--todo') + 1:] or kept_languages(), entries)
     elif '--merge' in args:
         rest = args[args.index('--merge') + 1:]
         codes = rest[:1] or [f[:-4] for f in os.listdir(TODO_DIR) if f.endswith('.txt')]
