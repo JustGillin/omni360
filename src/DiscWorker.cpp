@@ -13,6 +13,7 @@ DESCRIPTION : Watches the disc drive and installs discs as Games on Demand, on
 #include "ReadAhead.h"
 #include "ArchiveOrgDLC.h" // DriveFreeSpace
 #include "downloadFile.h"  // FormatBytes
+#include "TransferMeter.h" // the speed and time left on the Queue
 #include "StoreArt.h"      // FetchTitleIcon
 #include "QueueState.h"
 #include "GameInstaller.h" // folder games
@@ -113,6 +114,7 @@ struct DiscJob
 {
     bool used;       // the slot holds a job
     QueueJobSnapshot snap;
+    TransferMeter meter; // snap's speed and time left, read off as it's copied out
     bool cancel;
     bool handedOver; // finished, and given to TakeFinishedDiscJob already
     bool told;       // a record, and already counted in a startup summary
@@ -460,7 +462,6 @@ static bool InstallProgressCallback(unsigned long long done, unsigned long long 
         WatchTrayDuringImage();
 
     DWORD elapsedMs = GetTickCount() - p->startTick;
-    unsigned long long bytesPerSec = (elapsedMs > 0) ? done * 1000ULL / elapsedMs : 0;
     done += p->base;
     if (p->total != 0)
         total = p->total;
@@ -472,11 +473,8 @@ static bool InstallProgressCallback(unsigned long long done, unsigned long long 
     s.fraction = (total > 0) ? (float)((double)done / (double)total) : -1.0f;
 
     // The first seconds' rate is mostly the drive spinning up.
-    if (elapsedMs > 3000 && bytesPerSec > 0)
-    {
-        s.bytesPerSec = bytesPerSec;
-        s.secondsLeft = (total > done) ? (total - done) / bytesPerSec : 0;
-    }
+    if (elapsedMs > 3000)
+        MeterNote(p->job->meter, GetTickCount(), 1, done, total);
 
     bool carryOn = !p->job->cancel && !g_shutdown;
     LeaveCriticalSection(&g_lock);
@@ -931,7 +929,10 @@ static DWORD WINAPI DiscEntry(LPVOID)
                 (install == NULL || g_jobs[i].snap.id < install->snap.id))
                 install = &g_jobs[i];
         if (install != NULL)
+        {
             install->snap.state = QUEUE_ACTIVE;
+            MeterReset(install->meter);
+        }
         memcpy(gamesPath, g_gamesPath, sizeof(gamesPath));
         if (install != NULL && install->gamesPath[0] != '\0')
         {
@@ -1336,7 +1337,14 @@ int SnapshotDiscJobs(QueueJobSnapshot *out, int maxJobs)
     for (int i = 0; i < MAX_DISC_JOBS && n < maxJobs; ++i)
     {
         if (g_jobs[i].used && g_jobs[i].snap.state != QUEUE_FINISHED)
-            out[n++] = g_jobs[i].snap;
+        {
+            QueueJobSnapshot &s = out[n++];
+            s = g_jobs[i].snap;
+            s.bytesPerSec = s.secondsLeft = 0;
+            if (s.state == QUEUE_ACTIVE)
+                MeterRead(g_jobs[i].meter, GetTickCount(), s.bytesTotal > s.bytesDone ? s.bytesTotal - s.bytesDone : 0,
+                          &s.bytesPerSec, &s.secondsLeft);
+        }
     }
 
     int lastId = 0x7FFFFFFF;

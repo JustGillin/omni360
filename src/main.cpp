@@ -5727,6 +5727,7 @@ static void ReleaseEdition(const StoreRelease *release, char *out, size_t outSiz
 
 static bool EnsureAuthHeader(bool &haveAuth, char *authHeader, unsigned long long authHeaderSize);
 static void FormatTransferNumbers(const QueueJobSnapshot &job, char *out, size_t outSize);
+static void FormatSpeed(unsigned long long bytesPerSec, char *out, size_t outSize);
 
 // archive.org needs the keys, which main holds.
 struct TitleUpdateAuth
@@ -26121,7 +26122,7 @@ static void PublishSidebar(const Shell &shell, const Library &lib)
             // Downloading: the numbers say it, and the green says through the
             // PC - the card's longer line wouldn't fit the sidebar.
             char speed[32];
-            FormatBytes(job.bytesPerSec, speed, sizeof(speed));
+            FormatSpeed(job.bytesPerSec, speed, sizeof(speed));
             TrFormat(sidebar.queueNumbers, sizeof(sidebar.queueNumbers), STR_SIDEBAR_QUEUE_NUMBERS,
                      TrNum((int)(job.fraction * 100.0f)), speed);
             sidebar.queueNumbers[sizeof(sidebar.queueNumbers) - 1] = '\0';
@@ -32405,6 +32406,20 @@ static QueueRowTone ToneForOutcome(QueueOutcome outcome)
     }
 }
 
+// A speed, to a tenth of a megabyte: a hundredth never holds still long
+// enough to read, and moves everything after it along.
+static void FormatSpeed(unsigned long long bytesPerSec, char *out, size_t outSize)
+{
+    const double mb = (double)bytesPerSec / (1024.0 * 1024.0);
+    if (mb >= 1.0 && mb < 99.95)
+        _snprintf(out, outSize, "%.1f MB", mb);
+    else if (bytesPerSec >= 1024 && mb < 1.0)
+        _snprintf(out, outSize, "%d KB", (int)(bytesPerSec / 1024));
+    else
+        FormatBytes(bytesPerSec, out, outSize);
+    out[outSize - 1] = '\0';
+}
+
 // "12.4 MB of 48.0 MB   1.2 MB/s   3:21 left", or as much of it as is known.
 // Fixed format specifiers and explicit termination throughout: this
 // toolchain's _snprintf doesn't terminate on truncation, and its
@@ -32417,12 +32432,26 @@ static void FormatTransferNumbers(const QueueJobSnapshot &job, char *out, size_t
 
     char done[64] = "", speed[64] = "";
     FormatBytes(job.bytesDone, done, sizeof(done));
-    FormatBytes(job.bytesPerSec, speed, sizeof(speed));
+    FormatSpeed(job.bytesPerSec, speed, sizeof(speed));
 
     if (job.bytesTotal > 0)
     {
         char total[64] = "";
         FormatBytes(job.bytesTotal, total, sizeof(total));
+
+        // The first seconds, and steps that don't say: no speed, or no time
+        // left, rather than none a second and nothing to go.
+        if (job.bytesPerSec == 0 || job.secondsLeft == 0)
+        {
+            char of[140];
+            TrFormat(of, sizeof(of), STR_SIZE_OF_SIZE, done, total);
+            if (job.bytesPerSec == 0)
+                _snprintf(out, outSize, "%s", of);
+            else
+                _snprintf(out, outSize, "%s   %s/s", of, speed);
+            out[outSize - 1] = '\0';
+            return;
+        }
 
         // Hours once there are any: a slow line can leave four of them, and
         // "222:15 left" is a number nobody can place at a glance, where
@@ -32750,10 +32779,12 @@ static void SnapshotQueue(Shell &shell, const Library &lib)
             // the percentage (kGameStepShares, kPackStepShares), so the two
             // agree.
             static const float kGameWidths[3] = { 0.05f, 0.55f, 0.40f };
+            static const float kStreamedWidths[3] = { 0.05f, 0.87f, 0.08f }; // kStreamedStepShares
             static const float kPackWidths[2] = { 0.10f, 0.90f };
-            const float *widths = (job.kind == QUEUE_JOB_GAME_INSTALL && row.stepCount == 3) ? kGameWidths
-                                  : (row.stepCount == 2)                                  ? kPackWidths
-                                                                                          : NULL;
+            const float *widths = (job.kind == QUEUE_JOB_GAME_INSTALL && row.stepCount == 3)
+                                      ? (job.installsAsItComes ? kStreamedWidths : kGameWidths)
+                                  : (row.stepCount == 2) ? kPackWidths
+                                                         : NULL;
             for (int s = 0; s < row.stepCount; ++s)
                 row.stepWidths[s] = widths != NULL ? widths[s] : 1.0f / row.stepCount;
         }

@@ -189,6 +189,127 @@ GodResult GodConvert(GodSource *source, const GodImageInfo &info, const char *co
                      char *outPackagePath, unsigned long outPackagePathSize,
                      GodTimings *outTimings = 0);
 
+// Whether a disc that has turned out to be this one should go on being
+// written as a package - or isn't one to install that way.
+typedef bool (*GodWantPackageFn)(const GodImageInfo &info, void *context);
+
+// The same package GodConvert writes, made while the image is still arriving:
+// a game installs as it downloads, where GodConvert has to wait for all of it.
+//
+// The image is fed in from its start, in pieces of any size. A package's Data
+// files are the game partition in order, so they can be written as it passes.
+// What GodConvert knows from the start - which game it is, and how far into
+// the partition its files reach - is in the disc's file system, and that can
+// be anywhere: it's read back out of the Data files once they hold it. The
+// size matters only at the end, and the name not until Install().
+//
+// The files go in a folder of their own, on the drive the package is for, and
+// nothing outside it is touched until Install() moves them into place. So a
+// download that stops, or fails its checksum, leaves nothing to clean up
+// after but that folder, and deleting this does that.
+//
+// Hashing, writing and reading back are on a thread of its own; Feed only
+// copies, and waits when that thread is behind.
+class GodStreamWriter
+{
+public:
+    // want, if given, is asked once, on this class's own thread, as soon as
+    // the disc is known. On false the writing stops there and what was
+    // written is deleted.
+    GodStreamWriter(const char *dir, unsigned long long imageSize, GodWantPackageFn want = 0, void *wantContext = 0);
+    ~GodStreamWriter();
+
+    bool Start(); // false if there's no memory or no folder for it
+
+    // The image's next len bytes. Once it has stopped - the disc isn't
+    // wanted, or a write failed - this does nothing, and Complete says why.
+    void Feed(const unsigned char *data, unsigned long len);
+
+    // After the last Feed: waits for everything to be written. GOD_CANCELLED
+    // if the disc wasn't wanted.
+    GodResult Complete(GodImageInfo *outInfo);
+
+    // After Complete: puts the package in place under contentRoot, replacing
+    // any there, as GodConvert would have written it. The header goes last.
+    GodResult Install(const char *contentRoot, const char *titleName, const unsigned char *iconPng,
+                      unsigned long iconPngSize, char *outPackagePath, unsigned long outPackagePathSize);
+
+    // For the log: readMs is the time Feed's caller waited for the drive.
+    // Only once Complete has returned.
+    const GodTimings &Timings() const { return timings; }
+
+    void WorkerLoop(); // for the thread's entry point
+
+private:
+    struct Batch; // hash blocks and data blocks, laid out as they go on disk
+    class WrittenImage;
+    friend class WrittenImage;
+
+    bool Claim();
+    void Push();
+    void Copy(const unsigned char *data, unsigned long len);
+    unsigned char *DataAt(Batch &b, unsigned long at) const;
+    GodResult WriteBatch(Batch &b);
+    bool ReadBack(unsigned long long partitionOffset, unsigned char *out, unsigned long len);
+    void Inspect(bool everythingWritten);
+    GodResult TrimTo(const GodImageInfo &info);
+    void StopWith(GodResult result);
+    void CloseParts();
+    void DeleteStaged();
+    void StagedPart(unsigned long part, char *out, unsigned long outSize) const;
+
+    GodStreamWriter(const GodStreamWriter &);
+    GodStreamWriter &operator=(const GodStreamWriter &);
+
+    char dir[320];
+    unsigned long long imageSize;
+    GodWantPackageFn want;
+    void *wantContext;
+
+    enum { BATCHES = 2 };
+    Batch *batches;
+    unsigned char *masters;       // a master hash block for each Data file there could be
+    unsigned char *readBuffer;    // a block, aligned, for ReadBack
+
+    // Feed's side.
+    unsigned long long imagePos;
+    int candidate;                // which of the places a partition can start is being tried
+    bool rooted;                  // it was the right one
+    int fillAt;                   // the batch being filled, or -1
+    unsigned long fillBytes;      // data bytes in it
+    unsigned long fillCapacity;
+    unsigned long nextBlock;      // the partition's block after the last batch's
+    bool ended;                   // Complete has been called
+
+    // The thread's.
+    void *file;                   // the Data file being written
+    unsigned long filePart;
+    void *readFile;               // an earlier one, being read back
+    unsigned long readPart;
+    unsigned long writtenBlocks;
+    unsigned long partsMade;
+    unsigned long long inspectAt; // how much of the partition to have before trying again
+    unsigned long long inspectStep;
+
+    // Shared, under the lock. rootOffset is set before the first batch is
+    // handed over and never changes.
+    void *lock;
+    void *batchReady;             // auto-reset: a batch was handed over, or no more are coming
+    void *batchFree;              // auto-reset: a batch was written, or the writing stopped
+    void *thread;
+    int head, count;
+    bool noMore;
+    bool stopped;
+    GodResult result;
+    bool inspected;
+    GodImageInfo info;
+    unsigned long long rootOffset;
+
+    bool complete;
+    GodTimings timings;
+    double msPerTick;
+};
+
 // Copies the disc's files out to destDir as a folder game - default.xex at
 // its top, launched as it is rather than through a package. destDir must
 // already exist. Files are written in the order they sit on the disc, so the

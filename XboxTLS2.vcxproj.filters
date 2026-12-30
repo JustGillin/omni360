@@ -1335,6 +1335,9 @@
     <ClInclude Include="src\DownloadQueue.h">
       <Filter>Source Files\Installs</Filter>
     </ClInclude>
+    <ClInclude Include="src\TransferMeter.h">
+      <Filter>Source Files\Installs</Filter>
+    </ClInclude>
     <ClInclude Include="src\SearchWorker.h">
       <Filter>Source Files\Store</Filter>
     </ClInclude>

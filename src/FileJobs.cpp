@@ -10,6 +10,7 @@ DESCRIPTION : The file manager's copies, moves and deletes - see FileJobs.h.
 #include "UsbVolumes.h"   // an exFAT USB drive, read by Omni360 itself
 #include "HttpPlain.h"    // HttpGetToFilePlain, for title updates from XboxUnity
 #include "TitleUpdates.h" // TurnOnTitleUpdateAt
+#include "TransferMeter.h" // the speed and time left on the Queue
 #include "inc\bearssl_hash.h"
 #include "Strings.h"
 #include "OutputConsole.h"
@@ -40,8 +41,7 @@ struct FileJob
     char name[128];                 // the last part of source, which is what it's called
     char phase[64];
     unsigned long long done, total; // bytes for a copy or move, items for a delete
-    unsigned long long bytesPerSec;
-    DWORD startedAt;
+    TransferMeter meter;            // its speed and time left
     char resultText[64];
     char resultDetail[160];
     bool cancel;
@@ -377,9 +377,8 @@ static void Report(FileJob &job, unsigned long long done)
     lastAt = now;
     Lock();
     job.done = done;
-    const DWORD elapsed = now - job.startedAt;
-    if (elapsed > 500 && job.kind != FILE_JOB_DELETE)
-        job.bytesPerSec = done * 1000ULL / elapsed;
+    if (job.kind != FILE_JOB_DELETE)
+        MeterNote(job.meter, now, 1, done, job.total);
     Unlock();
 }
 
@@ -707,8 +706,7 @@ static void SetPhase(FileJob &job, StringId phase, unsigned long long total)
     job.phase[sizeof(job.phase) - 1] = '\0';
     job.done = 0;
     job.total = total;
-    job.bytesPerSec = 0;
-    job.startedAt = GetTickCount();
+    MeterReset(job.meter);
     Unlock();
 }
 
@@ -995,13 +993,12 @@ static FileJob *g_downloading = NULL;
 // What earlier tries already brought in, so the bar runs on from it.
 static unsigned long long g_downloadBase = 0;
 
-static bool DownloadProgress(unsigned long long done, unsigned long long total, unsigned long long perSec,
-                             unsigned long long)
+static bool DownloadProgress(unsigned long long done, unsigned long long, unsigned long long, unsigned long long)
 {
     FileJob &job = *g_downloading;
     Lock();
     job.done = g_downloadBase + done;
-    job.bytesPerSec = perSec;
+    MeterNote(job.meter, GetTickCount(), 1, job.done, job.total);
     Unlock();
     return !Cancelled(job);
 }
@@ -1352,7 +1349,7 @@ void MarkFileJobSeen(int id)
     Unlock();
 }
 
-static void Snapshot(const FileJob &job, QueueJobSnapshot &out)
+static void Snapshot(FileJob &job, QueueJobSnapshot &out)
 {
     memset(&out, 0, sizeof(out));
     out.id = job.id;
@@ -1376,9 +1373,9 @@ static void Snapshot(const FileJob &job, QueueJobSnapshot &out)
     {
         out.bytesDone = job.done;
         out.bytesTotal = job.total;
-        out.bytesPerSec = job.bytesPerSec;
-        if (job.bytesPerSec > 0 && job.total > job.done)
-            out.secondsLeft = (job.total - job.done) / job.bytesPerSec;
+        if (job.state == QUEUE_ACTIVE)
+            MeterRead(job.meter, GetTickCount(), job.total > job.done ? job.total - job.done : 0, &out.bytesPerSec,
+                      &out.secondsLeft);
     }
     out.fraction = job.total > 0 ? (float)((double)job.done / (double)job.total) : -1.0f;
     out.stepFraction = out.fraction;

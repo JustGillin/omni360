@@ -1590,6 +1590,7 @@ RESTORED_ALL_OK = All of them installed. The Queue has the list.
 READING_THE_ARCHIVE = Reading the archive
 UNPACKING = Unpacking
 DOWNLOADING_AND_UNPACKING = Downloading and unpacking
+DOWNLOADING_AND_INSTALLING = Downloading and installing
 THE_ARCHIVE_DOESNT_HOLD_A = The archive doesn't hold a game to launch.
 COULDNT_WRITE_THE_GAME = Couldn't write the game
 CHECK_THE_DRIVE_THE_GAMES = Check the drive the games folder is on, then try again.

@@ -50,9 +50,17 @@ It still goes quiet now and then, four times in that 5.1 GB. On Wi-Fi, the eight
 
 **The server matters as much.** Most files are on two or three of Internet Archive's servers, and they can be ten times apart: for one file that day, 0.2 MB/s a connection from the one Internet Archive suggested and 1.8 from another. Disc games try each first and start on the fastest. Anything else of 32 MB or more tries them on its first few blocks and takes the rest from the quickest.
 
-## After the download
+## Installing
 
-A disc game is then unpacked and written out as Games on Demand, which can take as long as the download. The limit there is the hard drive, which is reading the download and writing the game at once. Doing each in bigger turns, past the console's file cache, took one 6.1 GB install from about 7 MB/s to 17: 6:16, where it was on course for 14 minutes (29 December 2026).
+A disc game has to be unpacked and written out as Games on Demand, and that's now done while it downloads. One 5.1 GB game, on the same wired console:
+
+| | Download | Then installing | In all |
+|---|---|---|---|
+| Omni360 0.46.1 and older | not measured | about 14 minutes (worked out from part of it) | |
+| Installing after, with bigger reads and writes (29 December 2026) | 10:47 | 6:16 | 17:03 |
+| Installing while it downloads (30 December 2026) | about 9:30 | about 1:15 | 10:44 |
+
+How long the download takes varies from one run to the next, but the install no longer adds much to it. Compilations and add-on discs still install once they've downloaded, and so does every game when **Install games as** is set to folders.
 
 DLC that comes as a compressed RAR is held up by the unpacking instead. One 655 MB pack downloaded at 8 MB/s and unpacked at 2.2 to 2.8 (29 December 2026), so it was done downloading long before it was installed.
 

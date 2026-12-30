@@ -19,12 +19,16 @@
 //                   restart point - where in the compressed data a deflate
 //                   block begins, its leftover bits, and the 32KB of output
 //                   before it (deflate's window). It checks the zip's CRC-32
-//                   while it's at it.
+//                   while it's at it, and hands what it decompresses to a
+//                   GodStreamWriter, if it has one: the package is written
+//                   as the download lands.
 //
 //   InflateSource   a GodSource over the image: a read goes back to the
 //                   nearest restart point at or before it and decompresses
 //                   forward, or simply carries on if it continues the last
-//                   read - which is how the copy itself reads.
+//                   read - which is how the copy itself reads. It's for
+//                   what can't be done in one pass: a game installed as its
+//                   files, or one whose download was already whole.
 //
 // This is zlib's zran technique (examples/zran.c), written for a zip that
 // arrives in pieces. 16MB apart, an 8GB image has about 500 points, 16MB of
@@ -73,7 +77,8 @@ private:
 class InflateIndexer
 {
 public:
-    InflateIndexer(unsigned long long unpackedSize);
+    // package, if there is one, is fed the image as it's decompressed.
+    InflateIndexer(unsigned long long unpackedSize, GodStreamWriter *package = NULL);
     ~InflateIndexer();
 
     bool Ok() const { return ok; }
@@ -98,6 +103,7 @@ private:
     unsigned long long totalIn, totalOut, lastPointOut;
     unsigned long crc;
     bool ok, finished;
+    GodStreamWriter *package;
 };
 
 class InflateSource : public GodSource

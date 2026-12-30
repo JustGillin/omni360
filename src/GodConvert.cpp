@@ -984,6 +984,57 @@ static bool ReadPartition(GodSource *source, const GodImageInfo &info, unsigned 
     return true;
 }
 
+// A sub-hash block for the n data blocks after it, and its own hash into the
+// Data file's master block.
+static void HashGroup(unsigned char *hashBlock, unsigned long n, unsigned char *masterEntry)
+{
+    const unsigned char *data = hashBlock + BLOCK_SIZE;
+    memset(hashBlock, 0, BLOCK_SIZE);
+    for (unsigned long b = 0; b < n; ++b)
+        Sha1(data + b * BLOCK_SIZE, BLOCK_SIZE, hashBlock + b * 20);
+    Sha1(hashBlock, BLOCK_SIZE, masterEntry);
+}
+
+// What can only be written once all the data has been: the Data files' master
+// hash blocks, then the header.
+static GodResult WriteMastersAndHeader(const PackagePaths &paths, const GodImageInfo &info, unsigned char *masters,
+                                       const char *titleName, const unsigned char *iconPng, unsigned long iconPngSize)
+{
+    // Chain the master blocks, last to first: each gets the hash of the one
+    // after it appended. A full part's master holds 0xCB entries, so the
+    // chain entry is the 0xCC'th - the block has room for exactly that.
+    // Every part but the last is full.
+    for (unsigned long part = info.partCount - 1; part > 0; --part)
+        Sha1(masters + part * BLOCK_SIZE, BLOCK_SIZE, masters + (part - 1) * BLOCK_SIZE + GROUPS_PER_PART * 20);
+
+    for (unsigned long part = 0; part < info.partCount; ++part)
+    {
+        char partPath[600];
+        PartPath(paths, part, partPath, sizeof(partPath));
+        FILE *f = fopen(partPath, "r+b");
+        if (f == NULL)
+            return GOD_WRITE_FAILED;
+        const bool wrote = fwrite(masters + part * BLOCK_SIZE, 1, BLOCK_SIZE, f) == BLOCK_SIZE;
+        if (fclose(f) != 0 || !wrote)
+            return GOD_WRITE_FAILED;
+    }
+
+    // The header last: until it exists, nothing shows the package.
+    unsigned char *header = (unsigned char *)malloc(HEADER_SIZE);
+    if (header == NULL)
+        return GOD_OUT_OF_MEMORY;
+    unsigned char mhtHash[20];
+    Sha1(masters, BLOCK_SIZE, mhtHash);
+    BuildHeader(header, info, titleName, iconPng, iconPngSize, mhtHash, info.outputSize - HEADER_SIZE);
+
+    FILE *f = fopen(paths.header, "wb");
+    bool ok = f != NULL && fwrite(header, 1, HEADER_SIZE, f) == HEADER_SIZE;
+    if (f != NULL && fclose(f) != 0)
+        ok = false;
+    free(header);
+    return ok ? GOD_OK : GOD_WRITE_FAILED;
+}
+
 GodResult GodConvert(GodSource *source, const GodImageInfo &info, const char *contentRoot,
                      const char *titleName, const unsigned char *iconPng, unsigned long iconPngSize,
                      GodProgressFn progress, void *progressContext,
@@ -1022,11 +1073,10 @@ GodResult GodConvert(GodSource *source, const GodImageInfo &info, const char *co
     // memory is aligned; every write here is a whole number of blocks.
     unsigned char *groups =
         (unsigned char *)VirtualAlloc(NULL, GROUPS_PER_WRITE * GROUP_FILE_SIZE, MEM_COMMIT, PAGE_READWRITE);
-    unsigned char *header = (unsigned char *)malloc(HEADER_SIZE);
 
-    if (masters == NULL || groups == NULL || header == NULL)
+    if (masters == NULL || groups == NULL)
     {
-        free(masters); free(header);
+        free(masters);
         if (groups != NULL)
             VirtualFree(groups, 0, MEM_RELEASE);
         RemovePackage(paths);
@@ -1035,7 +1085,6 @@ GodResult GodConvert(GodSource *source, const GodImageInfo &info, const char *co
 
     GodResult result = GOD_OK;
     unsigned long blocksDone = 0;
-    unsigned long long partsTotalSize = 0;
     char partPath[600];
 
     for (unsigned long part = 0; part < info.partCount && result == GOD_OK; ++part)
@@ -1078,11 +1127,7 @@ GodResult GodConvert(GodSource *source, const GodImageInfo &info, const char *co
                 break;
             }
 
-            memset(hashBlock, 0, BLOCK_SIZE);
-            for (unsigned long b = 0; b < n; ++b)
-                Sha1(data + b * BLOCK_SIZE, BLOCK_SIZE, hashBlock + b * 20);
-
-            Sha1(hashBlock, BLOCK_SIZE, master + g * 20);
+            HashGroup(hashBlock, n, master + g * 20);
             QueryPerformanceCounter(&t0);
             timings.hashMs += (double)(t0.QuadPart - t1.QuadPart) * msPerTick;
 
@@ -1119,60 +1164,13 @@ GodResult GodConvert(GodSource *source, const GodImageInfo &info, const char *co
 
         if (!CloseHandle(f) && result == GOD_OK)
             result = GOD_WRITE_FAILED;
-
-        partsTotalSize += PartFileSize(blocksThisPart);
     }
 
-    // Chain the master blocks, last to first: each gets the hash of the one
-    // after it appended. A full part's master holds 0xCB entries, so the
-    // chain entry is the 0xCC'th - the block has room for exactly that.
     if (result == GOD_OK)
-    {
-        for (unsigned long part = info.partCount - 1; part > 0; --part)
-        {
-            unsigned long groupsInPrev = GROUPS_PER_PART; // every part but the last is full
-            Sha1(masters + part * BLOCK_SIZE, BLOCK_SIZE,
-                 masters + (part - 1) * BLOCK_SIZE + groupsInPrev * 20);
-        }
-
-        for (unsigned long part = 0; part < info.partCount && result == GOD_OK; ++part)
-        {
-            PartPath(paths, part, partPath, sizeof(partPath));
-            FILE *f = fopen(partPath, "r+b");
-            if (f == NULL)
-            {
-                result = GOD_WRITE_FAILED;
-                break;
-            }
-            if (fwrite(masters + part * BLOCK_SIZE, 1, BLOCK_SIZE, f) != BLOCK_SIZE)
-                result = GOD_WRITE_FAILED;
-            if (fclose(f) != 0 && result == GOD_OK)
-                result = GOD_WRITE_FAILED;
-        }
-    }
-
-    // The header last: until it exists, nothing shows the package.
-    if (result == GOD_OK)
-    {
-        unsigned char mhtHash[20];
-        Sha1(masters, BLOCK_SIZE, mhtHash);
-        BuildHeader(header, info, titleName, iconPng, iconPngSize, mhtHash, partsTotalSize);
-
-        FILE *f = fopen(paths.header, "wb");
-        if (f == NULL)
-            result = GOD_WRITE_FAILED;
-        else
-        {
-            if (fwrite(header, 1, HEADER_SIZE, f) != HEADER_SIZE)
-                result = GOD_WRITE_FAILED;
-            if (fclose(f) != 0 && result == GOD_OK)
-                result = GOD_WRITE_FAILED;
-        }
-    }
+        result = WriteMastersAndHeader(paths, info, masters, titleName, iconPng, iconPngSize);
 
     free(masters);
     VirtualFree(groups, 0, MEM_RELEASE);
-    free(header);
 
     if (outTimings != NULL)
         *outTimings = timings;
@@ -1181,6 +1179,644 @@ GodResult GodConvert(GodSource *source, const GodImageInfo &info, const char *co
     {
         RemovePackage(paths);
         return result;
+    }
+
+    if (outPackagePath != NULL && outPackagePathSize > 0)
+    {
+        _snprintf(outPackagePath, outPackagePathSize, "%s", paths.header);
+        outPackagePath[outPackagePathSize - 1] = '\0';
+    }
+    return GOD_OK;
+}
+
+// ---------------------------------------------------------------------------
+// Writing the package while the image arrives
+// ---------------------------------------------------------------------------
+
+#define GROUP_DATA_SIZE (BLOCKS_PER_GROUP * BLOCK_SIZE)
+
+// Room for a Data file's master hash block, then the groups.
+#define BATCH_SIZE (BLOCK_SIZE + GROUPS_PER_WRITE * GROUP_FILE_SIZE)
+
+// How much more of the partition to have before looking for the file system
+// again, when some of it wasn't there yet: doubling, so a disc with its tables
+// spread all over it is walked a few times and not hundreds.
+#define INSPECT_STEP     (64ULL * 1024 * 1024)
+#define INSPECT_STEP_MAX (512ULL * 1024 * 1024)
+
+struct GodStreamWriter::Batch
+{
+    unsigned char *memory;    // BATCH_SIZE, aligned: it's written straight to the drive
+    unsigned long firstBlock; // the partition's
+    unsigned long blocks;
+};
+
+#define STREAM_LOCK ((CRITICAL_SECTION *)lock)
+
+// The image as far as it has been written, for GodInspect. A read past that
+// fails and is noted: GodInspect shrugs off some reads that fail, so its
+// answer only counts if none did.
+class GodStreamWriter::WrittenImage : public GodSource
+{
+public:
+    explicit WrittenImage(GodStreamWriter *writer) : w(writer), needed(0) {}
+
+    bool ReadAt(unsigned long long offset, void *buffer, unsigned long len)
+    {
+        unsigned char *out = (unsigned char *)buffer;
+        // Before the partition is only another kind of disc's volume
+        // descriptor, and that was looked for, and not there, on the way.
+        while (len > 0 && offset < w->rootOffset)
+        {
+            *out++ = 0;
+            offset++;
+            len--;
+        }
+        if (len == 0)
+            return true;
+        const unsigned long long from = offset - w->rootOffset;
+        if (from + len > (unsigned long long)w->writtenBlocks * BLOCK_SIZE)
+        {
+            if (from + len > needed)
+                needed = from + len;
+            return false;
+        }
+        return w->ReadBack(from, out, len);
+    }
+    unsigned long long Size() { return w->imageSize; }
+
+    unsigned long long Needed() const { return needed; } // of the partition; 0 if it was all there
+
+private:
+    GodStreamWriter *w;
+    unsigned long long needed;
+};
+
+static DWORD WINAPI StreamWriterEntry(LPVOID param)
+{
+    ((GodStreamWriter *)param)->WorkerLoop();
+    return 0;
+}
+
+GodStreamWriter::GodStreamWriter(const char *stagingDir, unsigned long long size, GodWantPackageFn wantFn,
+                                 void *context)
+    : imageSize(size), want(wantFn), wantContext(context), batches(NULL), masters(NULL), readBuffer(NULL),
+      imagePos(0), candidate(0), rooted(false), fillAt(-1), fillBytes(0), fillCapacity(0), nextBlock(0), ended(false),
+      file(INVALID_HANDLE_VALUE), filePart(0), readFile(INVALID_HANDLE_VALUE), readPart(0), writtenBlocks(0),
+      partsMade(0), inspectAt(0), inspectStep(INSPECT_STEP), lock(NULL), batchReady(NULL), batchFree(NULL),
+      thread(NULL), head(0), count(0), noMore(false), stopped(false), result(GOD_OK), inspected(false),
+      rootOffset(0), complete(false)
+{
+    _snprintf(dir, sizeof(dir), "%s", stagingDir);
+    dir[sizeof(dir) - 1] = '\0';
+    memset(&info, 0, sizeof(info));
+    memset(&timings, 0, sizeof(timings));
+    LARGE_INTEGER freq;
+    QueryPerformanceFrequency(&freq);
+    msPerTick = 1000.0 / (double)freq.QuadPart;
+}
+
+bool GodStreamWriter::Start()
+{
+    if (!EnsureDirectory(dir))
+        return false;
+
+    const unsigned long maxBlocks = (unsigned long)((imageSize + BLOCK_SIZE - 1) / BLOCK_SIZE);
+    masters = (unsigned char *)calloc(maxBlocks / BLOCKS_PER_PART + 1, BLOCK_SIZE);
+    readBuffer = (unsigned char *)VirtualAlloc(NULL, BLOCK_SIZE, MEM_COMMIT, PAGE_READWRITE);
+    batches = (Batch *)calloc(BATCHES, sizeof(Batch));
+    if (masters == NULL || readBuffer == NULL || batches == NULL)
+        return false;
+    for (int i = 0; i < BATCHES; ++i)
+    {
+        batches[i].memory = (unsigned char *)VirtualAlloc(NULL, BATCH_SIZE, MEM_COMMIT, PAGE_READWRITE);
+        if (batches[i].memory == NULL)
+            return false;
+    }
+
+    lock = malloc(sizeof(CRITICAL_SECTION));
+    if (lock == NULL)
+        return false;
+    InitializeCriticalSection(STREAM_LOCK);
+    batchReady = CreateEvent(NULL, FALSE, FALSE, NULL);
+    batchFree = CreateEvent(NULL, FALSE, FALSE, NULL);
+    if (batchReady == NULL || batchFree == NULL)
+        return false;
+
+    // The directory walk is recursive, and this is where it runs.
+    thread = CreateThread(NULL, 256 * 1024, StreamWriterEntry, this, CREATE_SUSPENDED, NULL);
+    if (thread == NULL)
+        return false;
+#ifdef _XBOX
+    // Beside the thread that feeds it (3), as the read-ahead is for an
+    // install after the download: core 1 has the install to itself.
+    XSetThreadProcessor((HANDLE)thread, 2);
+#endif
+    ResumeThread((HANDLE)thread);
+    return true;
+}
+
+GodStreamWriter::~GodStreamWriter()
+{
+    if (thread != NULL)
+    {
+        EnterCriticalSection(STREAM_LOCK);
+        noMore = true;
+        if (!ended)
+            stopped = true; // what's waiting isn't wanted
+        LeaveCriticalSection(STREAM_LOCK);
+        SetEvent((HANDLE)batchReady);
+        WaitForSingleObject((HANDLE)thread, INFINITE);
+        CloseHandle((HANDLE)thread);
+    }
+    CloseParts();
+    DeleteStaged();
+
+    if (batches != NULL)
+    {
+        for (int i = 0; i < BATCHES; ++i)
+            if (batches[i].memory != NULL)
+                VirtualFree(batches[i].memory, 0, MEM_RELEASE);
+        free(batches);
+    }
+    if (readBuffer != NULL)
+        VirtualFree(readBuffer, 0, MEM_RELEASE);
+    free(masters);
+    if (batchReady != NULL)
+        CloseHandle((HANDLE)batchReady);
+    if (batchFree != NULL)
+        CloseHandle((HANDLE)batchFree);
+    if (lock != NULL)
+    {
+        DeleteCriticalSection(STREAM_LOCK);
+        free(lock);
+    }
+}
+
+void GodStreamWriter::StagedPart(unsigned long part, char *out, unsigned long outSize) const
+{
+    _snprintf(out, outSize, "%s\\Data%04lu", dir, part);
+    out[outSize - 1] = '\0';
+}
+
+void GodStreamWriter::CloseParts()
+{
+    if ((HANDLE)file != INVALID_HANDLE_VALUE)
+        CloseHandle((HANDLE)file);
+    if ((HANDLE)readFile != INVALID_HANDLE_VALUE)
+        CloseHandle((HANDLE)readFile);
+    file = readFile = INVALID_HANDLE_VALUE;
+}
+
+void GodStreamWriter::DeleteStaged()
+{
+    for (unsigned long part = 0; part < partsMade; ++part)
+    {
+        char path[360];
+        StagedPart(part, path, sizeof(path));
+        DeleteFileA(path);
+    }
+    partsMade = 0;
+    RemoveDirectoryA(dir);
+}
+
+// Where in a batch its at'th byte of data goes, past the hash blocks before it.
+unsigned char *GodStreamWriter::DataAt(Batch &b, unsigned long at) const
+{
+    return b.memory + BLOCK_SIZE + at / GROUP_DATA_SIZE * GROUP_FILE_SIZE + BLOCK_SIZE + at % GROUP_DATA_SIZE;
+}
+
+// A batch to fill, waiting for one if need be. False once no more is wanted.
+bool GodStreamWriter::Claim()
+{
+    LARGE_INTEGER t0, t1;
+    QueryPerformanceCounter(&t0);
+    for (;;)
+    {
+        EnterCriticalSection(STREAM_LOCK);
+        const bool over = stopped || (inspected && nextBlock >= info.blockCount);
+        if (!over && count < BATCHES)
+            fillAt = (head + count) % BATCHES;
+        LeaveCriticalSection(STREAM_LOCK);
+        if (over)
+            return false;
+        if (fillAt >= 0)
+            break;
+        WaitForSingleObject((HANDLE)batchFree, 1000);
+    }
+    QueryPerformanceCounter(&t1);
+    timings.readMs += (double)(t1.QuadPart - t0.QuadPart) * msPerTick;
+
+    // Whole groups, up to the end of the Data file they're in.
+    unsigned long groups = GROUPS_PER_PART - nextBlock % BLOCKS_PER_PART / BLOCKS_PER_GROUP;
+    if (groups > GROUPS_PER_WRITE)
+        groups = GROUPS_PER_WRITE;
+    fillBytes = 0;
+    fillCapacity = groups * GROUP_DATA_SIZE;
+    return true;
+}
+
+// Hands over the batch being filled.
+void GodStreamWriter::Push()
+{
+    // The image can end part way through a block: the rest of it is zeros.
+    const unsigned long over = fillBytes % BLOCK_SIZE;
+    if (over != 0)
+    {
+        memset(DataAt(batches[fillAt], fillBytes), 0, BLOCK_SIZE - over);
+        fillBytes += BLOCK_SIZE - over;
+    }
+    Batch &b = batches[fillAt];
+    b.firstBlock = nextBlock;
+    b.blocks = fillBytes / BLOCK_SIZE;
+    nextBlock += b.blocks;
+    fillAt = -1;
+    fillBytes = 0;
+
+    EnterCriticalSection(STREAM_LOCK);
+    count++;
+    LeaveCriticalSection(STREAM_LOCK);
+    SetEvent((HANDLE)batchReady);
+}
+
+void GodStreamWriter::Copy(const unsigned char *data, unsigned long len)
+{
+    imagePos += len;
+    while (len > 0)
+    {
+        unsigned long run = GROUP_DATA_SIZE - fillBytes % GROUP_DATA_SIZE;
+        if (run > len)
+            run = len;
+        memcpy(DataAt(batches[fillAt], fillBytes), data, run);
+        fillBytes += run;
+        data += run;
+        len -= run;
+    }
+}
+
+void GodStreamWriter::Feed(const unsigned char *data, unsigned long len)
+{
+    // GodInspect's places for a partition, in the order they go by.
+    static const unsigned long long kRoots[] = { 0x0ULL, 0x2080000ULL, 0xFD90000ULL, 0x18300000ULL };
+    const int rootCount = sizeof(kRoots) / sizeof(kRoots[0]);
+
+    while (len > 0 && thread != NULL && !ended)
+    {
+        if (!rooted)
+        {
+            if (candidate == rootCount)
+                return; // not a disc: Complete says so
+            const unsigned long long root = kRoots[candidate];
+            if (imagePos < root)
+            {
+                const unsigned long skip = root - imagePos < len ? (unsigned long)(root - imagePos) : len;
+                imagePos += skip;
+                data += skip;
+                len -= skip;
+                continue;
+            }
+
+            // Kept as if this were it, until the volume descriptor says.
+            if (fillAt < 0 && !Claim())
+                return;
+            const unsigned long at = 0x20UL * (unsigned long)SECTOR_SIZE;
+            const unsigned long rest = at + (unsigned long)SECTOR_SIZE - fillBytes;
+            const unsigned long take = rest < len ? rest : len;
+            Copy(data, take);
+            data += take;
+            len -= take;
+            if (take == rest)
+            {
+                rooted = memcmp(DataAt(batches[fillAt], at), kVolumeMagic, 20) == 0;
+                if (rooted)
+                    rootOffset = root;
+                else
+                {
+                    candidate++;
+                    fillBytes = 0;
+                }
+            }
+            continue;
+        }
+
+        if (fillAt < 0 && !Claim())
+            return;
+        const unsigned long room = fillCapacity - fillBytes;
+        const unsigned long take = room < len ? room : len;
+        Copy(data, take);
+        data += take;
+        len -= take;
+        if (fillBytes == fillCapacity)
+            Push();
+    }
+}
+
+GodResult GodStreamWriter::Complete(GodImageInfo *outInfo)
+{
+    if (thread == NULL)
+        return GOD_OUT_OF_MEMORY;
+    if (rooted && fillAt >= 0 && fillBytes > 0)
+        Push();
+    ended = true;
+    EnterCriticalSection(STREAM_LOCK);
+    noMore = true;
+    LeaveCriticalSection(STREAM_LOCK);
+    SetEvent((HANDLE)batchReady);
+    WaitForSingleObject((HANDLE)thread, INFINITE);
+    CloseHandle((HANDLE)thread);
+    thread = NULL;
+
+    if (!rooted)
+        StopWith(GOD_NOT_A_DISC_IMAGE);
+    else if (!stopped && writtenBlocks < info.blockCount)
+        StopWith(GOD_READ_FAILED); // the image stopped short of its own files
+    else if (!stopped && writtenBlocks > info.blockCount)
+    {
+        const GodResult trimmed = TrimTo(info);
+        if (trimmed != GOD_OK)
+            StopWith(trimmed);
+    }
+    CloseParts();
+    if (inspected)
+        *outInfo = info;
+    complete = !stopped;
+    return result;
+}
+
+// The writing is over, and what there is of the package goes now: a disc that
+// isn't wanted as one needs the room for what it's installed as.
+void GodStreamWriter::StopWith(GodResult why)
+{
+    EnterCriticalSection(STREAM_LOCK);
+    stopped = true;
+    result = why;
+    LeaveCriticalSection(STREAM_LOCK);
+    CloseParts();
+    DeleteStaged();
+    SetEvent((HANDLE)batchFree);
+}
+
+void GodStreamWriter::WorkerLoop()
+{
+    for (;;)
+    {
+        EnterCriticalSection(STREAM_LOCK);
+        const bool have = count > 0;
+        const bool last = noMore;
+        const bool stop = stopped;
+        const int at = head;
+        LeaveCriticalSection(STREAM_LOCK);
+
+        if (stop)
+            return;
+        if (!have)
+        {
+            if (last)
+                break;
+            WaitForSingleObject((HANDLE)batchReady, 1000);
+            continue;
+        }
+
+        const GodResult wrote = WriteBatch(batches[at]);
+
+        EnterCriticalSection(STREAM_LOCK);
+        head = (head + 1) % BATCHES;
+        count--;
+        LeaveCriticalSection(STREAM_LOCK);
+        SetEvent((HANDLE)batchFree);
+
+        if (wrote != GOD_OK)
+        {
+            StopWith(wrote);
+            return;
+        }
+        if (!inspected)
+            Inspect(false);
+    }
+    if (!inspected && writtenBlocks > 0)
+        Inspect(true);
+}
+
+GodResult GodStreamWriter::WriteBatch(Batch &b)
+{
+    // No further than the disc's files reach, once that's known.
+    unsigned long blocks = b.blocks;
+    if (inspected)
+    {
+        if (b.firstBlock >= info.blockCount)
+            return GOD_OK;
+        if (blocks > info.blockCount - b.firstBlock)
+            blocks = info.blockCount - b.firstBlock;
+    }
+
+    LARGE_INTEGER t0, t1;
+    QueryPerformanceCounter(&t0);
+    const unsigned long part = b.firstBlock / BLOCKS_PER_PART;
+    const unsigned long firstGroup = b.firstBlock % BLOCKS_PER_PART / BLOCKS_PER_GROUP;
+    unsigned long groups = 0;
+    for (unsigned long done = 0; done < blocks; done += BLOCKS_PER_GROUP, ++groups)
+    {
+        const unsigned long n = blocks - done < BLOCKS_PER_GROUP ? blocks - done : BLOCKS_PER_GROUP;
+        HashGroup(b.memory + BLOCK_SIZE + groups * GROUP_FILE_SIZE, n,
+                  masters + part * BLOCK_SIZE + (firstGroup + groups) * 20);
+    }
+    QueryPerformanceCounter(&t1);
+    timings.hashMs += (double)(t1.QuadPart - t0.QuadPart) * msPerTick;
+
+    // A new Data file starts with its master hash block: zeros, until the end.
+    const unsigned char *from = b.memory + BLOCK_SIZE;
+    DWORD bytes = (groups + blocks) * BLOCK_SIZE;
+    DWORD at = (1 + firstGroup * (1 + BLOCKS_PER_GROUP)) * BLOCK_SIZE;
+    if (firstGroup == 0)
+    {
+        memset(b.memory, 0, BLOCK_SIZE);
+        from -= BLOCK_SIZE;
+        bytes += BLOCK_SIZE;
+        at = 0;
+
+        if ((HANDLE)file != INVALID_HANDLE_VALUE)
+        {
+            const bool closed = CloseHandle((HANDLE)file) != 0;
+            file = INVALID_HANDLE_VALUE;
+            if (!closed)
+                return GOD_WRITE_FAILED;
+        }
+        char path[360];
+        StagedPart(part, path, sizeof(path));
+        file = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_NO_BUFFERING, NULL);
+        if ((HANDLE)file == INVALID_HANDLE_VALUE)
+            return GOD_WRITE_FAILED;
+        filePart = part;
+        partsMade = part + 1;
+    }
+
+    bool ok;
+    {
+        DriveTurn turn;
+        DWORD wrote = 0;
+        // ReadBack moves the same file about.
+        ok = SetFilePointer((HANDLE)file, (LONG)at, NULL, FILE_BEGIN) != INVALID_SET_FILE_POINTER &&
+             WriteFile((HANDLE)file, from, bytes, &wrote, NULL) && wrote == bytes;
+    }
+    QueryPerformanceCounter(&t0);
+    timings.writeMs += (double)(t0.QuadPart - t1.QuadPart) * msPerTick;
+    if (!ok)
+        return GOD_WRITE_FAILED;
+    writtenBlocks = b.firstBlock + blocks;
+    return GOD_OK;
+}
+
+// The partition's bytes from offset, out of the Data files. All of them are
+// known to be written.
+bool GodStreamWriter::ReadBack(unsigned long long offset, unsigned char *out, unsigned long len)
+{
+    while (len > 0)
+    {
+        const unsigned long block = (unsigned long)(offset / BLOCK_SIZE);
+        const unsigned long within = (unsigned long)(offset % BLOCK_SIZE);
+        const unsigned long part = block / BLOCKS_PER_PART, inPart = block % BLOCKS_PER_PART;
+
+        HANDLE from = (HANDLE)file;
+        if (part != filePart)
+        {
+            if ((HANDLE)readFile == INVALID_HANDLE_VALUE || readPart != part)
+            {
+                if ((HANDLE)readFile != INVALID_HANDLE_VALUE)
+                    CloseHandle((HANDLE)readFile);
+                char path[360];
+                StagedPart(part, path, sizeof(path));
+                readFile = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
+                                       FILE_FLAG_NO_BUFFERING, NULL);
+                readPart = part;
+            }
+            from = (HANDLE)readFile;
+        }
+        // Past the master block, and a hash block for each group up to its own.
+        const LONG at = (LONG)((1 + inPart / BLOCKS_PER_GROUP + 1 + inPart) * BLOCK_SIZE);
+        DWORD got = 0;
+        if (from == INVALID_HANDLE_VALUE ||
+            SetFilePointer(from, at, NULL, FILE_BEGIN) == INVALID_SET_FILE_POINTER ||
+            !ReadFile(from, readBuffer, BLOCK_SIZE, &got, NULL) || got != BLOCK_SIZE)
+            return false;
+
+        const unsigned long take = BLOCK_SIZE - within < len ? BLOCK_SIZE - within : len;
+        memcpy(out, readBuffer + within, take);
+        out += take;
+        offset += take;
+        len -= take;
+    }
+    return true;
+}
+
+// Reads the disc's file system out of what's written, if it's all there.
+void GodStreamWriter::Inspect(bool everythingWritten)
+{
+    const unsigned long long have = (unsigned long long)writtenBlocks * BLOCK_SIZE;
+    if (!everythingWritten && have < inspectAt)
+        return;
+
+    WrittenImage image(this);
+    GodImageInfo found;
+    GodResult read = GodInspect(&image, &found);
+    if (image.Needed() > 0)
+    {
+        if (everythingWritten)
+        {
+            StopWith(GOD_READ_FAILED);
+            return;
+        }
+        inspectAt = have + inspectStep;
+        if (inspectAt < image.Needed())
+            inspectAt = image.Needed();
+        if (inspectStep < INSPECT_STEP_MAX)
+            inspectStep *= 2;
+        return;
+    }
+    if (read == GOD_OK && found.rootOffset != rootOffset)
+        read = GOD_BAD_FILESYSTEM; // two partitions, and GodInspect chose the other
+    if (read != GOD_OK)
+    {
+        StopWith(read);
+        return;
+    }
+
+    EnterCriticalSection(STREAM_LOCK);
+    info = found;
+    inspected = true;
+    LeaveCriticalSection(STREAM_LOCK);
+    if (want != NULL && !want(found, wantContext))
+        StopWith(GOD_CANCELLED);
+}
+
+// Takes off what was written past the last block a file is in, before that
+// was known. The last group left is hashed again over the blocks it keeps.
+GodResult GodStreamWriter::TrimTo(const GodImageInfo &to)
+{
+    CloseParts();
+    const unsigned long part = to.partCount - 1;
+    while (partsMade > to.partCount)
+    {
+        char path[360];
+        StagedPart(--partsMade, path, sizeof(path));
+        if (!DeleteFileA(path))
+            return GOD_WRITE_FAILED;
+    }
+
+    const unsigned long blocks = LastPartBlocks(to);
+    const unsigned long group = (blocks - 1) / BLOCKS_PER_GROUP, n = blocks - group * BLOCKS_PER_GROUP;
+    const LONG hashAt = (LONG)((1 + group * (1 + BLOCKS_PER_GROUP)) * BLOCK_SIZE);
+    char path[360];
+    StagedPart(part, path, sizeof(path));
+    HANDLE f = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, FILE_FLAG_NO_BUFFERING, NULL);
+    if (f == INVALID_HANDLE_VALUE)
+        return GOD_WRITE_FAILED;
+    DWORD moved = 0;
+    bool ok = SetFilePointer(f, hashAt, NULL, FILE_BEGIN) != INVALID_SET_FILE_POINTER &&
+              ReadFile(f, readBuffer, BLOCK_SIZE, &moved, NULL) && moved == BLOCK_SIZE;
+    if (ok)
+    {
+        unsigned char *master = masters + part * BLOCK_SIZE;
+        memset(readBuffer + n * 20, 0, BLOCK_SIZE - n * 20);
+        memset(master + group * 20, 0, BLOCK_SIZE - group * 20);
+        Sha1(readBuffer, BLOCK_SIZE, master + group * 20);
+        ok = SetFilePointer(f, hashAt, NULL, FILE_BEGIN) != INVALID_SET_FILE_POINTER &&
+             WriteFile(f, readBuffer, BLOCK_SIZE, &moved, NULL) && moved == BLOCK_SIZE &&
+             SetFilePointer(f, (LONG)PartFileSize(blocks), NULL, FILE_BEGIN) != INVALID_SET_FILE_POINTER &&
+             SetEndOfFile(f);
+    }
+    if (!CloseHandle(f))
+        ok = false;
+    if (!ok)
+        return GOD_WRITE_FAILED;
+    writtenBlocks = to.blockCount;
+    return GOD_OK;
+}
+
+GodResult GodStreamWriter::Install(const char *contentRoot, const char *titleName, const unsigned char *iconPng,
+                                   unsigned long iconPngSize, char *outPackagePath, unsigned long outPackagePathSize)
+{
+    PackagePaths paths;
+    if (!complete || !BuildPaths(contentRoot, info.title, &paths))
+        return GOD_WRITE_FAILED;
+
+    RemovePackage(paths); // a previous install of this disc, as in GodConvert
+    GodResult placed = GOD_OK;
+    if (!EnsureDirectory(paths.titleDir) || !EnsureDirectory(paths.typeDir) || !EnsureDirectory(paths.dataDir))
+        placed = GOD_WRITE_FAILED;
+    for (unsigned long part = 0; part < info.partCount && placed == GOD_OK; ++part)
+    {
+        char from[360], to[600];
+        StagedPart(part, from, sizeof(from));
+        PartPath(paths, part, to, sizeof(to));
+        if (!MoveFileA(from, to))
+            placed = GOD_WRITE_FAILED;
+    }
+    if (placed == GOD_OK)
+        placed = WriteMastersAndHeader(paths, info, masters, titleName, iconPng, iconPngSize);
+    if (placed != GOD_OK)
+    {
+        RemovePackage(paths);
+        return placed;
     }
 
     if (outPackagePath != NULL && outPackagePathSize > 0)

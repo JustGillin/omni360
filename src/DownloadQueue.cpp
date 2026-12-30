@@ -12,6 +12,7 @@ DESCRIPTION : the download queue - DLC packs and title updates, installed one
 #include "downloadFile.h" // FormatBytes, DownloadProgressFn
 #include "HttpPlain.h"    // HttpDownloadPlain, for a homebrew mirror
 #include "SevenZip.h"
+#include "TransferMeter.h" // the speed and time left on the Queue
 #include "ZipExtract.h"
 #include "QueueState.h"   // the jobs, kept between runs
 #include "OutputConsole.h"
@@ -59,6 +60,7 @@ struct QueueJob
     // whole job.
     int fileIndex;
     int fileCount;
+    TransferMeter meter; // the speed and time left, read off as the UI asks
 
     QueueJobSnapshot view; // everything the UI reads; id/kind/state/outcome mirrored in
 };
@@ -380,8 +382,7 @@ static void SetActivePhase(const char *phase, int step, int stepCount, int fileI
                  (job.pauseRequested && !job.cancelRequested) ? Tr(STR_PAUSING) : phase);
         job.view.bytesDone = 0;
         job.view.bytesTotal = 0;
-        job.view.bytesPerSec = 0;
-        job.view.secondsLeft = 0;
+        MeterRebase(job.meter); // often the next file of several, at much the same speed
         job.view.step = step;
         job.view.stepCount = stepCount;
         SetJobProgress(job, stepFraction);
@@ -399,9 +400,10 @@ static void SetActivePhase(const char *phase, int step, int stepCount, int fileI
 static unsigned long long g_progressBase = 0;
 
 static bool WorkerDownloadProgress(unsigned long long bytesDone, unsigned long long bytesTotal,
-                                   unsigned long long bytesPerSec, unsigned long long secondsRemaining)
+                                   unsigned long long bytesPerSec, unsigned long long)
 {
     bool keepGoing = true;
+    const bool unpacking = ArchiveOrgUnpacking();
 
     bytesDone += g_progressBase;
     if (bytesTotal > 0)
@@ -414,8 +416,11 @@ static bool WorkerDownloadProgress(unsigned long long bytesDone, unsigned long l
 
         job.view.bytesDone = bytesDone;
         job.view.bytesTotal = bytesTotal;
-        job.view.bytesPerSec = bytesPerSec;
-        job.view.secondsLeft = secondsRemaining;
+        // An unpacker that gives no speed has none shown.
+        if (unpacking && bytesPerSec == 0)
+            MeterReset(job.meter);
+        else
+            MeterNote(job.meter, GetTickCount(), unpacking ? 2 : 1, bytesDone, bytesTotal);
 
         // Across the whole job rather than the current file, so the bar moves
         // forward steadily instead of snapping back to zero on each of a
@@ -1547,6 +1552,7 @@ static DWORD WINAPI WorkerEntry(LPVOID)
         if (slot >= 0)
         {
             g_jobs[slot].state = QUEUE_ACTIVE;
+            MeterReset(g_jobs[slot].meter);
             SyncView(g_jobs[slot]);
             g_activeSlot = slot;
             work = g_jobs[slot];
@@ -2190,8 +2196,13 @@ int SnapshotDownloadQueue(QueueJobSnapshot *out, int maxJobs)
 
     for (int i = 0; i < count; ++i)
     {
-        const QueueJob &job = g_jobs[order[i]];
+        QueueJob &job = g_jobs[order[i]];
         out[i] = job.view;
+        out[i].bytesPerSec = out[i].secondsLeft = 0;
+        if (job.state == QUEUE_ACTIVE && (job.view.bytesDone > 0 || job.view.bytesTotal > 0))
+            MeterRead(job.meter, GetTickCount(),
+                      job.view.bytesTotal > job.view.bytesDone ? job.view.bytesTotal - job.view.bytesDone : 0,
+                      &out[i].bytesPerSec, &out[i].secondsLeft);
         // The PC helper: an Arcade game, whole DLC pack or port's game coming
         // through it now, or fetched ahead while it waits. (One job runs at a
         // time, so a routed transfer going is this one's.)

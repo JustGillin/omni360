@@ -442,6 +442,7 @@
     <ClInclude Include="src\XblaTitles.h" />
     <ClInclude Include="src\InflateSource.h" />
     <ClInclude Include="src\DownloadQueue.h" />
+    <ClInclude Include="src\TransferMeter.h" />
     <ClInclude Include="src\SearchWorker.h" />
     <ClInclude Include="src\CoverArt.h" />
     <ClInclude Include="src\ArabicExtraLetters.h" />

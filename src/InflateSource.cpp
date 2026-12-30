@@ -126,9 +126,9 @@ bool ZipPieces::Read(unsigned long long offset, void *buffer, unsigned long len)
 // InflateIndexer
 // ---------------------------------------------------------------------------
 
-InflateIndexer::InflateIndexer(unsigned long long unpackedSize)
+InflateIndexer::InflateIndexer(unsigned long long unpackedSize, GodStreamWriter *packageWriter)
     : zs(NULL), window(NULL), points(NULL), count(0), capacity(0),
-      totalIn(0), totalOut(0), lastPointOut(0), crc(0), ok(false), finished(false)
+      totalIn(0), totalOut(0), lastPointOut(0), crc(0), ok(false), finished(false), package(packageWriter)
 {
     zs = calloc(1, sizeof(z_stream));
     window = (unsigned char *)malloc(INFLATE_WINDOW);
@@ -226,6 +226,8 @@ bool InflateIndexer::Feed(const unsigned char *data, unsigned long len)
         totalIn += inBefore - ZS->avail_in;
         totalOut += produced;
         crc = crc32(crc, outStart, produced);
+        if (package != NULL && produced > 0)
+            package->Feed(outStart, produced);
         progressed = (produced > 0 || inBefore != ZS->avail_in);
 
         if (rc == Z_STREAM_END)

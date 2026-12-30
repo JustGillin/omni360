@@ -73,7 +73,7 @@ struct QueueJobSnapshot
     char phase[64];
     unsigned long long bytesDone;
     unsigned long long bytesTotal;    // 0 when unknown
-    unsigned long long bytesPerSec;
+    unsigned long long bytesPerSec;   // both evened out (TransferMeter.h), and 0 when unknown
     unsigned long long secondsLeft;
     float fraction;                   // the whole job, 0..1; negative when unknown
 
@@ -85,6 +85,7 @@ struct QueueJobSnapshot
     int step;                         // 0-based
     int stepCount;
     float stepFraction;               // this step, 0..1; negative when unknown
+    bool installsAsItComes;           // a disc game whose package is written while it downloads: little is left after
 
     // Once finished: a short verdict ("Installed", "Not enough space") and
     // the line under it.
