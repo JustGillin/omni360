@@ -1231,7 +1231,15 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
     _snprintf(dest, sizeof(dest), "%s\\%s", hb.kindFolder, hb.folder);
     dest[sizeof(dest) - 1] = '\0';
     CreateDirectoryA(hb.kindFolder, NULL); // the first install of its kind; already there is fine
-    const DWORD kindAttributes = GetFileAttributesA(hb.kindFolder);
+    // The Original Xbox emulator goes on HddX: itself, and a bare drive needs
+    // its separator to be looked up: without it a drive that's there read as
+    // missing, and the emulator couldn't be installed (issue #205).
+    char kindProbe[600];
+    const size_t kindLength = strlen(hb.kindFolder);
+    _snprintf(kindProbe, sizeof(kindProbe), (kindLength > 0 && hb.kindFolder[kindLength - 1] == ':') ? "%s\\" : "%s",
+              hb.kindFolder);
+    kindProbe[sizeof(kindProbe) - 1] = '\0';
+    const DWORD kindAttributes = GetFileAttributesA(kindProbe);
     if (kindAttributes == (DWORD)-1 || (kindAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
     {
         // A drive that isn't there - Hdd1: on a console without one. The
