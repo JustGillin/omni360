@@ -46,7 +46,12 @@ DESCRIPTION : Downloads a Redump game's zip from archive.org and installs it as
 // (0.5-1.0 MB/s against 1.3-1.7), the total stayed where it was, a
 // connection went silent every 40 seconds instead of every few minutes, and
 // archive.org answered some of the extra ones with 502s.
-#define CONNECTIONS       2
+// Three, retried on 2026-12-29 (wired, a Crackdown download, 5 minutes or
+// more each): 2 got 2.6 MB/s with 16 connections cut off and resumed, 3 got
+// 3.0 (3.7 at best) with 10, and 4 got 2.4 with 44 - four is still too many.
+// The speed test agreed: 3.9 MB/s on two and 6.2 on three, to one server.
+// Only 2 and 4 had the same server, so the gain from 3 is likely, not proven.
+#define CONNECTIONS       3
 // Through the PC helper: plain HTTP on the LAN, no decryption, and the
 // helper's own connections to archive.org feeding it. A third gets closer
 // to the 100 Mbit port's ~11 MB/s than two (~7 typical) - better on
@@ -3746,24 +3751,19 @@ static void RunJob(GameJob *job, const char *gamesPath)
             // counts how far the reading has got rather than how many bytes
             // are on the drive: those are all here from the first moment, and
             // a bar sitting at 100% for several minutes looks like a hang.
-            // The speed is then the drive's; otherwise it's of what this run
-            // has fetched.
+            // The speed is always what this run has fetched: new pieces come
+            // in while the old ones are read back, and the drive's reading
+            // speed beside a download read as one - 11 MB/s on a line getting
+            // 2.5 (2026-12-29).
             DWORD ms = GetTickCount() - downloadStart;
             unsigned long long shown = bytes;
-            unsigned long long rate = 0;
+            const unsigned long long fetched = bytes > stagedBytes ? bytes - stagedBytes : 0;
+            const unsigned long long rate = ms > 3000 ? fetched * 1000 / ms : 0;
             if (wasStaged[index])
             {
                 shown = (unsigned long long)index * PIECE_SIZE;
                 if (shown > needed)
                     shown = needed;
-                if (ms > 3000)
-                    rate = shown * 1000 / ms;
-            }
-            else
-            {
-                unsigned long long fetched = bytes > stagedBytes ? bytes - stagedBytes : 0;
-                if (ms > 3000)
-                    rate = fetched * 1000 / ms;
             }
             SetPhase(job, GAME_STEP_DOWNLOADING,
                      wasStaged[index] ? Tr(STR_CHECKING_WHATS_ALREADY_DOWNLOADED)
@@ -3806,15 +3806,20 @@ static void RunJob(GameJob *job, const char *gamesPath)
             // enough that the bar would step rather than move.
             if (wasStaged[index])
             {
-                DWORD ms = GetTickCount() - downloadStart;
-                SetPhase(job, GAME_STEP_DOWNLOADING, Tr(STR_CHECKING_WHATS_ALREADY_DOWNLOADED), from, needed,
-                         ms > 3000 ? from * 1000 / ms : 0);
-
                 // Reading a whole download back takes minutes; a pause or a
                 // stop shouldn't have to wait out the piece it lands in.
                 EnterCriticalSection(&g_lock);
                 bool stop = Stopping(&d);
+                unsigned long long bytes = d.doneBytes;
+                for (int i = 0; i < MAX_CONNECTIONS; ++i)
+                    bytes += d.inFlight[i];
                 LeaveCriticalSection(&g_lock);
+
+                // The network's speed, as above - not the drive's.
+                DWORD ms = GetTickCount() - downloadStart;
+                const unsigned long long fetched = bytes > stagedBytes ? bytes - stagedBytes : 0;
+                SetPhase(job, GAME_STEP_DOWNLOADING, Tr(STR_CHECKING_WHATS_ALREADY_DOWNLOADED), from, needed,
+                         ms > 3000 ? fetched * 1000 / ms : 0);
                 if (stop)
                 {
                     indexOk = false;

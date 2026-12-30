@@ -20,7 +20,7 @@ What it isn't:
 
 - **Your internet or the console's network port** — the nearby server reaches the 100 Mbit port's full 11 MB/s.
 - **The console's processor** — it decrypts HTTPS at about 25 MB/s per core with ChaCha20-Poly1305, which Omni360 asks Internet Archive for. (Internet Archive's servers would otherwise pick AES-GCM, which the console only manages at about 5 MB/s.)
-- **Something more connections would fix** — each connection gets its own buffer, but Internet Archive drops or stalls extra parallel requests from one console, so game installs use two.
+- **Something more connections would fix** — each connection gets its own buffer, but Internet Archive drops or stalls extra parallel requests from one console. Game installs use three: on one console in December 2026, three beat two (about 3.0 MB/s against 2.6), and four were slower than either (2.4), with connections cut off four times as often.
 
 ## Why the PC helper can be faster
 
