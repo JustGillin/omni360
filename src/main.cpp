@@ -6291,7 +6291,8 @@ static void ManageTitleUpdatesHeld(unsigned long titleId, const char *gameName, 
                                    unsigned long mediaId, TitleUpdateAuth &auth)
 {
     static InstalledTitleUpdate updates[MAX_TITLE_UPDATES];
-    static char notes[MAX_TITLE_UPDATES][48];
+    static char numbered[MAX_TITLE_UPDATES][48];
+    static char notes[MAX_TITLE_UPDATES][64];
     const char *labels[MAX_TITLE_UPDATES + 1];
     const char *rowNotes[MAX_TITLE_UPDATES + 1];
     int icons[MAX_TITLE_UPDATES + 1];
@@ -6317,13 +6318,28 @@ static void ManageTitleUpdatesHeld(unsigned long titleId, const char *gameName, 
             }
             if (updates[i].number > 0)
             {
-                TrFormat(notes[i], sizeof(notes[i]), STR_TU_NUMBERED, TrNum((long)updates[i].number));
-                notes[i][sizeof(notes[i]) - 1] = '\0';
-                labels[i] = notes[i];
+                TrFormat(numbered[i], sizeof(numbered[i]), STR_TU_NUMBERED, TrNum((long)updates[i].number));
+                numbered[i][sizeof(numbered[i]) - 1] = '\0';
+                labels[i] = numbered[i];
             }
             else
                 labels[i] = name[0] != '\0' ? name : Tr(STR_TU_UNNAMED);
-            rowNotes[i] = NULL;
+            // Its size, and the header's version where the label doesn't say
+            // which it is: with no number they're all "Title Update" (issue
+            // #208), and two releases' #3s are both "Title Update 3".
+            bool sayVersion = updates[i].number == 0;
+            for (int j = 0; j < count && !sayVersion; ++j)
+                sayVersion = j != i && updates[j].number == updates[i].number;
+            char size[24] = "", version[40] = "";
+            FormatBytes(updates[i].size, size, sizeof(size));
+            if (sayVersion)
+            {
+                TrFormat(version, sizeof(version), STR_HOMEBREW_VERSION, TrNum((long)updates[i].version));
+                version[sizeof(version) - 1] = '\0';
+            }
+            _snprintf(notes[i], sizeof(notes[i]), "%s%s%s", version, sayVersion ? "  \xC2\xB7  " : "", size);
+            notes[i][sizeof(notes[i]) - 1] = '\0';
+            rowNotes[i] = notes[i];
             icons[i] = updates[i].on ? UI_ICON_CHECK : UI_ICON_FILE;
             if (updates[i].on)
                 onCount++;
