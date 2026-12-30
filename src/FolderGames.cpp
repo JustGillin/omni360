@@ -9,7 +9,6 @@ DESCRIPTION : Games kept as extracted disc folders. See FolderGames.h.
 #include "OutputConsole.h" // dprintf
 #include "ScanProgress.h" // a library read's progress, issue #21
 #include "StfsParser.h" // EnumerateInstalledGames, for packages kept under named folders
-#include "MultiDisc.h"  // disc numbers the XEX left at 0, from the folder name
 
 #include <xtl.h>
 #include <stdarg.h>
@@ -349,22 +348,7 @@ static void AddGame(FolderScan &scan, const char *dir, const char *exe)
         _snprintf(game.displayName, sizeof(game.displayName), "Title %08lX", info.titleId);
     game.displayName[sizeof(game.displayName) - 1] = '\0';
 
-    // The XEX execution info is the first source; a folder named Disc 2 or
-    // "GTA V (Install Disc)" fills in what a converted copy left at 0.
-    MultiDiscEntry hint;
-    memset(&hint, 0, sizeof(hint));
-    hint.titleId = game.titleId;
-    hint.contentType = game.contentType;
-    hint.mediaId = game.mediaId;
-    hint.discNumber = game.discNumber;
-    hint.discCount = game.discCount;
-    hint.folder = true;
-    strncpy(hint.displayName, game.displayName, sizeof(hint.displayName) - 1);
-    strncpy(hint.path, game.packagePath, sizeof(hint.path) - 1);
-    ApplyDiscNameFallback(&hint);
-    game.discNumber = hint.discNumber;
-    game.discCount = hint.discCount;
-    game.discHint = hint.discHint;
+    NoteDiscFromName(game); // a folder named Disc 2, where the executable doesn't say
 }
 
 void FolderGameTopFolder(const char *packagePath, char *out, size_t outSize)

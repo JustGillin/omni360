@@ -4735,16 +4735,21 @@ struct LibraryFolders
     char paths[MAX_LIBRARY_FOLDERS][MAX_TEXT_LENGTH];
     int depths[MAX_LIBRARY_FOLDERS];
     LibraryFolderSource sources[MAX_LIBRARY_FOLDERS];
+    bool groupDiscs; // Group multi-disc games, as it was when the read began
 };
 
 struct Library
 {
-    InstalledGame *games; // the view: grouped when Group multi-disc games is on
+    // What everything shows: a multi-disc game is one entry while Group
+    // multi-disc games is on. Made from rawGames by RebuildLibraryView, at
+    // the size it needs; the pictures in it are rawGames'. NULL until then.
+    InstalledGame *games;
     int count;
+    bool grouped; // whether it was made with the setting on
 
-    // Every disc the scan found, copies on a second drive left out. The 4096
-    // cap applies here. Grouping never drops a disc from this list, so
-    // turning the setting off rebuilds the view without reading the drive.
+    // What the drives hold, each disc an entry of its own, so turning the
+    // setting on or off doesn't read them again. MAX_INSTALLED_GAMES
+    // entries, allocated once.
     InstalledGame *rawGames;
     int rawCount;
 
@@ -6211,7 +6216,6 @@ static void ShowGameDetails(const InstalledGame &game, const char *shown)
     const char *notes[MAX_ROWS];
     int kinds[MAX_ROWS];
     static char discLabels[MAX_DISCS_SHOWN][32];
-    static char discNotes[MAX_DISCS_SHOWN][560];
     static char mediaNotes[MAX_DISCS_SHOWN][16];
     char size[24] = "", titleText[16] = "", mediaText[16] = "";
     static char folder[512];
@@ -6237,14 +6241,7 @@ static void ShowGameDetails(const InstalledGame &game, const char *shown)
         notes[rows] = slash + 1;
     }
     else
-        if (set)
-        {
-            _snprintf(discNotes[0], sizeof(discNotes[0]), "%s", game.packagePath);
-            discNotes[0][sizeof(discNotes[0]) - 1] = '\0';
-            notes[rows] = discNotes[0];
-        }
-        else
-            notes[rows] = game.packagePath;
+        notes[rows] = game.packagePath;
     kinds[rows++] = ALERT_ROW_INFO;
     if (set && game.mediaId != 0)
     {
@@ -6255,11 +6252,10 @@ static void ShowGameDetails(const InstalledGame &game, const char *shown)
     }
     for (int d = 0; d < game.otherDiscCount && d + 1 < MAX_DISCS_SHOWN; ++d)
     {
-        TrFormat(discLabels[d + 1], sizeof(discLabels[d + 1]), STR_GAME_DETAILS_DISC, TrNum(game.otherDiscs[d].number));
+        const int number = game.otherDiscs[d].number;
+        TrFormat(discLabels[d + 1], sizeof(discLabels[d + 1]), STR_GAME_DETAILS_DISC, TrNum(number > 0 ? number : d + 2));
         labels[rows] = discLabels[d + 1];
-        _snprintf(discNotes[d + 1], sizeof(discNotes[d + 1]), "%s", game.otherDiscs[d].path);
-        discNotes[d + 1][sizeof(discNotes[d + 1]) - 1] = '\0';
-        notes[rows] = discNotes[d + 1];
+        notes[rows] = game.otherDiscs[d].path;
         kinds[rows++] = ALERT_ROW_INFO;
         if (game.otherDiscs[d].mediaId != 0)
         {
@@ -6984,6 +6980,9 @@ static void ManageDlc(unsigned long titleId, const char *gameName, const char *e
 // Goes up with every scan on the UI thread, so a scan startup left running
 // behind the library can tell it's been overtaken.
 static int g_libraryGeneration = 0;
+// ...and how many times it was read from the drive, which grouping its discs
+// another way isn't: a read still going then stays good.
+static int g_libraryReads = 0;
 
 // ---------------------------------------------------------------------------
 // Favourites and renames, per library game
@@ -7355,6 +7354,12 @@ static int NameIndieGames(InstalledGame *games, int count)
     return kept;
 }
 
+// Whether game is one disc of a set of several, by its header.
+static bool IsSetDisc(const InstalledGame &game)
+{
+    return game.discCount > 1 && game.discNumber >= 1;
+}
+
 // Disc into game's list of other discs, kept in order by number.
 static bool AddOtherDisc(InstalledGame &game, unsigned char number, bool folder, unsigned long mediaId,
                          unsigned char hint, const char *path)
@@ -7384,8 +7389,8 @@ static bool AddOtherDisc(InstalledGame &game, unsigned char number, bool folder,
 
 // Another disc of game's set into it. The game's own path stays its lowest
 // disc - the one Play starts first - so a lower one found later takes its
-// place, and the one it had joins the others. disc is freed either way.
-static void FoldDisc(InstalledGame &game, InstalledGame &disc)
+// place, and the one it had joins the others.
+static void FoldDisc(InstalledGame &game, const InstalledGame &disc)
 {
     if (disc.discNumber > game.discNumber)
     {
@@ -7401,15 +7406,18 @@ static void FoldDisc(InstalledGame &game, InstalledGame &disc)
         memcpy(game.packagePath, disc.packagePath, sizeof(game.packagePath));
         memcpy(game.displayName, disc.displayName, sizeof(game.displayName));
     }
-    // Pictures stay with the raw entries: the view only borrows the pointers.
-    disc.titleThumbnail = NULL;
-    disc.contentThumbnail = NULL;
-    disc.titleThumbnailSize = 0;
-    disc.contentThumbnailSize = 0;
-    if (disc.otherDiscs != NULL)
-        free(disc.otherDiscs);
-    disc.otherDiscs = NULL;
-    disc.otherDiscCount = 0;
+    // Its pictures, where the game hasn't any - shared, not taken: they're
+    // the disc's own entry's (Library).
+    if (game.titleThumbnail == NULL)
+    {
+        game.titleThumbnail = disc.titleThumbnail;
+        game.titleThumbnailSize = disc.titleThumbnailSize;
+    }
+    if (game.contentThumbnail == NULL)
+    {
+        game.contentThumbnail = disc.contentThumbnail;
+        game.contentThumbnailSize = disc.contentThumbnailSize;
+    }
 }
 
 // Whether a folder game's folder is a content-type folder (00007000): an
@@ -7426,13 +7434,14 @@ static bool InContentTypeFolder(const char *path)
     return true;
 }
 
-// The games found at lib.games[from..from+found), folded into the list: each
-// is one of three things to what's listed before it.
-//  - Another disc of a multi-disc game listed (same title, both discs of a
-//    set, a disc number it hasn't got): one game, its discs picked at Play.
+// The games found at lib.rawGames[from..from+found), without the ones that
+// are copies of something listed before them.
 //  - A second copy of one listed (same title, release and disc, kept the same
 //    way - copied to a USB drive, say): the first found stands. Kept the same
-//    way: both packages, or both folder games in folders of the same name.
+//    way: both packages, or both folder games in folders of the same name -
+//    or any way at all, for a disc whose header says it's one of a set.
+//  - Another disc of a multi-disc game is an entry of its own here:
+//    RebuildLibraryView makes them one game, its discs picked at Play.
 //  - Anything else is a game of its own, title ID shared or not: GTA IV and
 //    Episodes from Liberty City are one title, and a modded copy of a game
 //    can carry the original's ID. Issue #35. So can a patched one kept as a
@@ -7474,20 +7483,6 @@ static bool KeptTheSameWay(const InstalledGame &a, const InstalledGame &b)
     return FolderExecutableSize(a) == FolderExecutableSize(b);
 }
 
-static void FillMultiDiscEntry(const InstalledGame &game, MultiDiscEntry *out)
-{
-    memset(out, 0, sizeof(*out));
-    out->titleId = game.titleId;
-    out->contentType = game.contentType;
-    out->mediaId = game.mediaId;
-    out->discNumber = game.discNumber;
-    out->discCount = game.discCount;
-    out->discHint = game.discHint;
-    out->folder = game.folder;
-    strncpy(out->displayName, game.displayName, sizeof(out->displayName) - 1);
-    strncpy(out->path, game.packagePath, sizeof(out->path) - 1);
-}
-
 static int MergeNewGames(Library &lib, int from, int found)
 {
     int kept = from;
@@ -7508,18 +7503,10 @@ static int MergeNewGames(Library &lib, int from, int found)
             InstalledGame &listed = lib.rawGames[j];
             if (listed.titleId != game.titleId || (listed.folder && InContentTypeFolder(listed.packagePath)))
                 continue;
-            // Copies of one disc stay one entry. Other discs of a set stay
-            // listed here; RebuildLibraryView folds them when grouping is on.
             if (listed.mediaId == game.mediaId && listed.discNumber == game.discNumber &&
-                KeptTheSameWay(listed, game))
+                ((IsSetDisc(listed) && IsSetDisc(game)) ||
+                 (listed.discHint == game.discHint && KeptTheSameWay(listed, game))))
             {
-                MultiDiscEntry a, b;
-                FillMultiDiscEntry(listed, &a);
-                FillMultiDiscEntry(game, &b);
-                // ISO2GOD can leave media ID and disc number at 0 on every
-                // disc: two folders that would group are discs, not copies.
-                if (listed.mediaId == 0 && listed.discNumber == 0 && MultiDiscCanGroup(a, b, false))
-                    continue;
                 FreeInstalledGames(&game, 1);
                 gone = true;
             }
@@ -7565,100 +7552,87 @@ static int ScanLibraryFolder(Library &lib, const char *path, int depth)
     return added;
 }
 
-// The library's folders read into the list, named and sorted. Nothing drawn
-// and nothing asked of the UI, so startup runs it on a thread of its own
-// while the loading screen animates, or behind the library kept from last
-// time; the icons made from the old list must already be released.
-// folders is a copy, for a read on another thread: Settings can change the
-// list meanwhile.
-// The view's otherDiscs lists; pictures belong to the raw entries.
-static void FreeLibraryView(InstalledGame *games, int count)
+// Empties the view: its lists of discs. Its pictures are rawGames'.
+static void FreeLibraryView(Library &lib)
 {
-    if (games == NULL)
-        return;
-    for (int i = 0; i < count; ++i)
-    {
-        if (games[i].otherDiscs != NULL)
-            free(games[i].otherDiscs);
-        games[i].otherDiscs = NULL;
-        games[i].otherDiscCount = 0;
-        games[i].titleThumbnail = NULL;
-        games[i].titleThumbnailSize = 0;
-        games[i].contentThumbnail = NULL;
-        games[i].contentThumbnailSize = 0;
-    }
-}
-
-static bool DistinctStandalonePair(const InstalledGame &a, const InstalledGame &b)
-{
-    if (a.titleId == 0 || a.titleId != b.titleId)
-        return false;
-    char nameA[256], nameB[256];
-    StrippedDiscName(a.displayName, nameA, sizeof(nameA));
-    StrippedDiscName(b.displayName, nameB, sizeof(nameB));
-    if (_stricmp(nameA, nameB) != 0)
-        return true;
-    const unsigned long keyA = ListedNameCoverKey(a.displayName);
-    const unsigned long keyB = ListedNameCoverKey(b.displayName);
-    return keyA != 0 && keyB != 0 && keyA != keyB;
-}
-
-// Fold raw discs into lib.games when grouping is on; otherwise one tile a disc.
-static void RebuildLibraryView(Library &lib)
-{
-    if (lib.games == NULL || lib.rawGames == NULL)
-        return;
-    FreeLibraryView(lib.games, lib.count);
+    for (int i = 0; i < lib.count; ++i)
+        free(lib.games[i].otherDiscs);
+    free(lib.games);
+    lib.games = NULL;
     lib.count = 0;
+}
 
-    static bool taken[MAX_INSTALLED_GAMES];
-    memset(taken, 0, sizeof(taken));
-    const bool group = GroupMultiDiscOn();
+// Empties the library, keeping rawGames' room for the next read.
+static void EmptyLibrary(Library &lib)
+{
+    FreeLibraryView(lib);
+    FreeInstalledGames(lib.rawGames, lib.rawCount);
+    lib.rawCount = 0;
+}
 
-    for (int i = 0; i < lib.rawCount && lib.count < MAX_INSTALLED_GAMES; ++i)
+// lib.games made again from lib.rawGames, named and sorted: a multi-disc
+// game's discs as one entry when group is set, else each on its own, named
+// for its disc. Nothing is read from the drive. The icons made from the old
+// list must already be released, as they're kept by position.
+static void RebuildLibraryView(Library &lib, bool group)
+{
+    const double start = ImageTimerMs();
+    FreeLibraryView(lib);
+    lib.grouped = group;
+    const int discs = lib.rawCount;
+    if (discs == 0)
+        return;
+
+    lib.games = (InstalledGame *)malloc(sizeof(InstalledGame) * discs);
+    MultiDiscEntry *entries = (MultiDiscEntry *)malloc(sizeof(MultiDiscEntry) * discs);
+    int *set = (int *)malloc(sizeof(int) * discs * 3);
+    if (lib.games == NULL || entries == NULL || set == NULL)
     {
-        if (taken[i])
+        dprintf("[library] out of memory for a list of %d games\n", discs);
+        free(lib.games);
+        free(entries);
+        free(set);
+        lib.games = NULL;
+        return;
+    }
+    int *shownAt = set + discs;   // where the first disc of each set is in lib.games
+    int *setOf = shownAt + discs; // the set each entry of lib.games is
+    for (int i = 0; i < discs; ++i)
+    {
+        entries[i] = DiscEntryOf(lib.rawGames[i]);
+        // An extracted game left in a content folder is a mod installed
+        // beside its original (issue #46), not a disc of it.
+        entries[i].alone = lib.rawGames[i].folder && InContentTypeFolder(lib.rawGames[i].packagePath);
+    }
+    MultiDiscAssignSets(entries, discs, set);
+
+    for (int i = 0; i < discs; ++i)
+    {
+        const InstalledGame &disc = lib.rawGames[i];
+        if (group && set[i] != i)
+        {
+            InstalledGame &game = lib.games[shownAt[set[i]]];
+            dprintf("  %s -> disc %u of %s\n", disc.packagePath, (unsigned)disc.discNumber, game.packagePath);
+            FoldDisc(game, disc);
             continue;
-        lib.games[lib.count] = lib.rawGames[i];
+        }
+        shownAt[i] = lib.count;
+        setOf[lib.count] = set[i];
+        lib.games[lib.count] = disc;
         lib.games[lib.count].otherDiscs = NULL;
         lib.games[lib.count].otherDiscCount = 0;
-        taken[i] = true;
-
-        if (group)
-        {
-            MultiDiscEntry a;
-            FillMultiDiscEntry(lib.rawGames[i], &a);
-            for (int j = i + 1; j < lib.rawCount; ++j)
-            {
-                if (taken[j])
-                    continue;
-                MultiDiscEntry b;
-                FillMultiDiscEntry(lib.rawGames[j], &b);
-                if (!MultiDiscCanGroup(a, b, DistinctStandalonePair(lib.rawGames[i], lib.rawGames[j])))
-                    continue;
-                dprintf("  %s -> disc %u of %s\n", lib.rawGames[j].packagePath,
-                        (unsigned)lib.rawGames[j].discNumber, lib.games[lib.count].packagePath);
-                InstalledGame copy = lib.rawGames[j];
-                copy.otherDiscs = NULL;
-                copy.otherDiscCount = 0;
-                FoldDisc(lib.games[lib.count], copy);
-                taken[j] = true;
-            }
-            if (lib.games[lib.count].otherDiscCount > 0)
-            {
-                DropDiscFromName(lib.games[lib.count].displayName);
-                if (lib.games[lib.count].discCount <= 1)
-                    lib.games[lib.count].discCount =
-                        (unsigned char)(1 + lib.games[lib.count].otherDiscCount);
-            }
-        }
         lib.count++;
     }
 
-    const double namingStart = ImageTimerMs();
+    // A folder game is named for its folder, which may be anything - the
+    // bundled list's name, or the Store's, where they have it. Not when
+    // another game shares its title ID: the two are different games (a
+    // modded copy, say), and the folder's name is what tells them apart.
     for (int i = 0; i < lib.count; ++i)
     {
         InstalledGame &game = lib.games[i];
+        if (game.otherDiscCount > 0)
+            DropDiscFromName(game.displayName);
         if (!game.folder)
         {
             // An Arcade game the Store has from an item of its own - one
@@ -7673,9 +7647,13 @@ static void RebuildLibraryView(Library &lib)
             }
             continue;
         }
+        // Its own other discs, listed apart, aren't another game.
         bool shared = false;
-        for (int j = 0; j < lib.count && !shared; ++j)
-            shared = j != i && lib.games[j].titleId == game.titleId;
+        for (int j = 0; j < discs && !shared; ++j)
+            shared = entries[j].titleId == game.titleId && set[j] != setOf[i];
+        // An extracted game in a content folder (a modded Rock Band 3, issue
+        // #46) would be named for that folder, 00007000: always the title's
+        // name instead - marked as the extracted one beside another entry.
         const bool inContent = InContentTypeFolder(game.packagePath);
         if (shared && !inContent)
             continue;
@@ -7688,29 +7666,56 @@ static void RebuildLibraryView(Library &lib)
         else if (inContent)
             _snprintf(game.displayName, sizeof(game.displayName), "Title %08lX", game.titleId);
         game.displayName[sizeof(game.displayName) - 1] = '\0';
-        if (game.otherDiscCount > 0)
-            DropDiscFromName(game.displayName);
     }
 
+    // Discs listed apart nearly always have one name between them.
+    for (int i = 0; !group && i < discs; ++i)
+    {
+        if (set[i] == i)
+            continue;
+        const int both[2] = { set[i], i };
+        for (int b = 0; b < 2; ++b)
+        {
+            InstalledGame &game = lib.games[both[b]]; // one entry a disc: the same places as rawGames
+            DiscNameInfo info;
+            ParseDiscName(game.displayName, &info);
+            const size_t used = strlen(game.displayName);
+            if (info.hadSuffix || game.discNumber == 0 || used + 12 > sizeof(game.displayName))
+                continue;
+            _snprintf(game.displayName + used, sizeof(game.displayName) - used, " (Disc %u)",
+                      (unsigned)game.discNumber);
+        }
+    }
+    free(entries);
+    free(set);
+
+    // Sorted here rather than inside EnumerateInstalledGames - that
+    // function's job is to walk the filesystem, and leaving presentation order
+    // to the caller keeps it that way. Everything downstream (the installed
+    // flags, the library selection) indexes into this array after the sort, so nothing
+    // else has to know it happened.
     if (lib.count > 1)
         qsort(lib.games, lib.count, sizeof(InstalledGame), CompareGamesByName);
-    dprintf("[timing] library view: %d shown from %d discs, names + sort %.1f ms\n", lib.count, lib.rawCount,
-            ImageTimerMs() - namingStart);
+    dprintf("[timing] library list: %d games from %d discs, grouped, named and sorted in %.1f ms\n", lib.count, discs,
+            ImageTimerMs() - start);
 }
 
+// The library's folders read into the list, named and sorted. Nothing drawn
+// and nothing asked of the UI, so startup runs it on a thread of its own
+// while the loading screen animates, or behind the library kept from last
+// time; the icons made from the old list must already be released.
+// folders is a copy, for a read on another thread: Settings can change the
+// list meanwhile.
 static void ReadLibrary(Library &lib, const LibraryFolders &folders)
 {
-    FreeLibraryView(lib.games, lib.count);
-    lib.count = 0;
-    if (lib.rawGames != NULL)
-        FreeInstalledGames(lib.rawGames, lib.rawCount);
-    lib.rawCount = 0;
+    EmptyLibrary(lib);
     memset(lib.folderFound, 0, sizeof(lib.folderFound));
     memcpy(&lib.folders, &folders, sizeof(lib.folders));
 
     // Each folder in turn. A game in two of them - copied to a USB drive,
-    // say - is listed once, from the first. Each disc stays its own raw
-    // entry; RebuildLibraryView folds a set when grouping is on.
+    // say - is listed once, from the first; a multi-disc game's discs are
+    // one game wherever they are (RebuildLibraryView). The list has each
+    // folder once.
     ScanProgressBegin(folders.count);
     for (int p = 0; p < folders.count && lib.rawCount < MAX_INSTALLED_GAMES; ++p)
     {
@@ -7719,7 +7724,7 @@ static void ReadLibrary(Library &lib, const LibraryFolders &folders)
         dprintf("Found %d installed games under %s\n", lib.folderFound[p], folders.paths[p]);
     }
 
-    RebuildLibraryView(lib);
+    RebuildLibraryView(lib, folders.groupDiscs);
 
     dprintf("Found %d installed games in %d folder(s)\n", lib.count, folders.count);
     if (lib.rawCount >= MAX_INSTALLED_GAMES)
@@ -7753,6 +7758,7 @@ static void BuildLibraryFolders(const char *gamesPath)
     ReadMoreGamesPaths();
     LibraryFolders &list = g_libraryFolders;
     list.count = 0;
+    list.groupDiscs = GroupMultiDiscOn();
     AddLibraryFolderPath(list, gamesPath, g_libraryDepths[0], LIBRARY_FOLDER_INSTALL);
     char og[MAX_TEXT_LENGTH];
     if (OgInstallFolder(gamesPath, og, sizeof(og)))
@@ -7813,8 +7819,7 @@ static void SaveLibrary(Library &lib, const char *gamesPath)
     (void)gamesPath;
     char folders[4096];
     LibraryFoldersKey(lib.folders, folders, sizeof(folders));
-    SaveLibraryCache(folders, lib.rawGames != NULL ? lib.rawGames : lib.games,
-                     lib.rawGames != NULL ? lib.rawCount : lib.count, lib.folderFound, lib.folders.count);
+    SaveLibraryCache(folders, lib.rawGames, lib.rawCount, lib.folderFound, lib.folders.count);
     lib.cacheDirty = false;
 }
 
@@ -7837,6 +7842,7 @@ static void ScanLibrary(Library &lib, const char *gamesPath)
     BuildLibraryFolders(gamesPath);
     ReadLibrary(lib, g_libraryFolders);
     g_libraryGeneration++;
+    g_libraryReads++;
     lib.cacheDirty = true;
 
     // Box art, in the library's order so the first screenful comes first.
@@ -7960,7 +7966,7 @@ static void ApplyBannerSettings()
 
 struct SettingsOutcome
 {
-    bool libraryChanged; // the games folder changed and the library was rescanned
+    bool libraryChanged; // the list on screen is another one: rescanned for a new games folder, or its discs grouped
     bool rescanLibrary;  // the library's folders changed: read them again, behind the page, and say how it went
     bool rescanShelves;  // the Apps, Homebrew or Emulators folders changed: read them again, behind the page
     bool keysChanged;    // the saved keys were replaced or removed
@@ -17362,18 +17368,21 @@ static void ToggleAutoScan()
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
 }
 
-static void RebuildLibraryView(Library &lib);
-
-static void ToggleGroupMultiDisc(Library &lib)
+// From the list in memory: nothing is read, and a read of the drives still
+// going stays good.
+static void ToggleGroupMultiDisc(Library &lib, SettingsOutcome &outcome)
 {
-    if (!SetSettingsValue(GROUP_MULTIDISC_KEY, GroupMultiDiscOn() ? "off" : "yes"))
+    const bool on = !GroupMultiDiscOn();
+    if (!SetSettingsValue(GROUP_MULTIDISC_KEY, on ? "yes" : "off"))
     {
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
         return;
     }
-    RebuildLibraryView(lib);
+    ReleaseGameListIcons(); // kept by position, and the positions change
+    RebuildLibraryView(lib, on);
     g_libraryGeneration++;
     RequestLibraryCovers(lib);
+    outcome.libraryChanged = true;
 }
 
 static void TogglePlayTime()
@@ -20044,7 +20053,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
         RescanFolders(lib, gamesPath, outcome);
         break;
     case SETTINGS_ROW_AUTOSCAN:     ToggleAutoScan(); break;
-    case SETTINGS_ROW_GROUP_MULTIDISC: ToggleGroupMultiDisc(lib); break;
+    case SETTINGS_ROW_GROUP_MULTIDISC: ToggleGroupMultiDisc(lib, outcome); break;
     case SETTINGS_ROW_GAMES_ASK:    ToggleGamesAsk(); break;
     case SETTINGS_ROW_ADDONS_FOLLOW: ToggleAddOnsFollowGame(); break;
     case SETTINGS_ROW_GUIDE_HOME:   ToggleGuideHome(); break;
@@ -23676,39 +23685,27 @@ static bool ConfirmTrainerLaunch(const InstalledGame &game)
     }
 }
 
-static bool LibraryPathExists(const char *path)
+// A game's discs by position: 0 is the entry's own, the lowest it has.
+static InstalledDisc DiscAt(const InstalledGame &game, int index)
 {
-    return path != NULL && path[0] != '\0' && GetFileAttributesA(path) != (DWORD)-1;
+    if (index > 0)
+        return game.otherDiscs[index - 1];
+    InstalledDisc disc;
+    disc.number = game.discNumber;
+    disc.folder = game.folder;
+    disc.mediaId = game.mediaId;
+    disc.hint = game.discHint;
+    memcpy(disc.path, game.packagePath, sizeof(disc.path));
+    return disc;
 }
 
-static void DiscAt(const InstalledGame &game, int index, const char **path, bool *folder, unsigned char *number,
-                   unsigned long *mediaId, unsigned char *hint)
-{
-    if (index <= 0)
-    {
-        *path = game.packagePath;
-        *folder = game.folder;
-        *number = game.discNumber;
-        *mediaId = game.mediaId;
-        *hint = game.discHint;
-        return;
-    }
-    const InstalledDisc &picked = game.otherDiscs[index - 1];
-    *path = picked.path;
-    *folder = picked.folder;
-    *number = picked.number;
-    *mediaId = picked.mediaId;
-    *hint = picked.hint;
-}
-
+// disc: a copy of game that is only the disc at index.
 static void PointGameAtDisc(InstalledGame &disc, const InstalledGame &game, int index)
 {
+    const InstalledDisc picked = DiscAt(game, index);
     disc = game;
-    disc.otherDiscs = NULL;
+    disc.otherDiscs = NULL; // a copy's, never freed
     disc.otherDiscCount = 0;
-    if (index <= 0)
-        return;
-    const InstalledDisc &picked = game.otherDiscs[index - 1];
     memcpy(disc.packagePath, picked.path, sizeof(disc.packagePath));
     disc.folder = picked.folder;
     disc.discNumber = picked.number;
@@ -23716,75 +23713,45 @@ static void PointGameAtDisc(InstalledGame &disc, const InstalledGame &game, int 
     disc.discHint = picked.hint;
 }
 
-static int FindDiscByPreference(const InstalledGame &game, const PreferredDisc &pref)
+// Which of game's discs is the default saved for it, or -1 if none is there
+// to start: the one at its path, or, once that has been moved, the one with
+// its number (its media ID, for one without a number).
+static int DefaultDisc(const InstalledGame &game, const PreferredDisc &saved)
 {
-    const int count = 1 + game.otherDiscCount;
-    if (pref.path[0] != '\0')
+    for (int pass = 0; pass < 2; ++pass)
     {
-        for (int i = 0; i < count; ++i)
+        for (int i = 0; i <= game.otherDiscCount; ++i)
         {
-            const char *path;
-            bool folder;
-            unsigned char number, hint;
-            unsigned long mediaId;
-            DiscAt(game, i, &path, &folder, &number, &mediaId, &hint);
-            if (_stricmp(path, pref.path) == 0 && LibraryPathExists(path))
-                return i;
-        }
-    }
-    if (pref.mediaId != 0)
-    {
-        for (int i = 0; i < count; ++i)
-        {
-            const char *path;
-            bool folder;
-            unsigned char number, hint;
-            unsigned long mediaId;
-            DiscAt(game, i, &path, &folder, &number, &mediaId, &hint);
-            if (mediaId == pref.mediaId && LibraryPathExists(path))
-                return i;
-        }
-    }
-    if (pref.discNumber != 0)
-    {
-        for (int i = 0; i < count; ++i)
-        {
-            const char *path;
-            bool folder;
-            unsigned char number, hint;
-            unsigned long mediaId;
-            DiscAt(game, i, &path, &folder, &number, &mediaId, &hint);
-            if (number == pref.discNumber && LibraryPathExists(path))
+            const InstalledDisc disc = DiscAt(game, i);
+            const bool match = pass == 0               ? _stricmp(disc.path, saved.path) == 0
+                               : saved.discNumber != 0 ? disc.number == saved.discNumber
+                                                       : saved.mediaId != 0 && disc.mediaId == saved.mediaId;
+            if (match && GetFileAttributesA(disc.path) != (DWORD)-1)
                 return i;
         }
     }
     return -1;
 }
 
-static int DefaultDiscHighlight(const InstalledGame &game)
+// The disc to start with when none is saved: one named as the Play disc,
+// else the lowest that isn't named as the Install disc.
+static int SuggestedDisc(const InstalledGame &game)
 {
-    const int count = 1 + game.otherDiscCount;
     int best = 0;
-    int bestRank = 100000;
-    for (int i = 0; i < count; ++i)
+    for (int i = 1; i <= game.otherDiscCount; ++i)
     {
-        const char *path;
-        bool folder;
-        unsigned char number, hint;
-        unsigned long mediaId;
-        DiscAt(game, i, &path, &folder, &number, &mediaId, &hint);
-        const int rank = MultiDiscPlayRank(number, hint);
-        if (rank < bestRank)
-        {
-            bestRank = rank;
+        const InstalledDisc a = DiscAt(game, i), b = DiscAt(game, best);
+        if (MultiDiscPlayRank(a.number, a.hint) < MultiDiscPlayRank(b.number, b.hint))
             best = i;
-        }
     }
     return best;
 }
 
-// Choose a disc: A starts the highlighted one, X sets or clears it as the
-// default play disc. alwaysAsk: Y → Discs, even when a default is saved.
+// Which disc of a multi-disc game to start: into disc, a copy of game
+// pointing at it. True straight away for a game of one disc, or one with a
+// default saved; else Choose a disc, a modal where A starts a disc and X
+// makes it the default, or stops it being that. False if B was pressed.
+// alwaysAsk: Y → Discs, where a saved default is only marked.
 static bool PickGameDisc(const InstalledGame &game, InstalledGame &disc, bool alwaysAsk)
 {
     PointGameAtDisc(disc, game, 0);
@@ -23793,154 +23760,114 @@ static bool PickGameDisc(const InstalledGame &game, InstalledGame &disc, bool al
 
     char baseName[256];
     StrippedDiscName(game.displayName, baseName, sizeof(baseName));
-    PreferredDisc pref;
-    const bool havePref = PreferredDiscFor(game.titleId, baseName, &pref);
-    if (!alwaysAsk && havePref)
+    PreferredDisc saved;
+    int byDefault = PreferredDiscFor(game.titleId, baseName, &saved) ? DefaultDisc(game, saved) : -1;
+    if (!alwaysAsk && byDefault >= 0)
     {
-        const int at = FindDiscByPreference(game, pref);
-        if (at >= 0)
-        {
-            PointGameAtDisc(disc, game, at);
-            return true;
-        }
+        PointGameAtDisc(disc, game, byDefault);
+        return true;
     }
 
     enum { MAX_PICKED_DISCS = 8 };
     int count = 1 + game.otherDiscCount;
     if (count > MAX_PICKED_DISCS)
         count = MAX_PICKED_DISCS;
-    int total = game.discCount;
-    for (int d = 0; d < count - 1; ++d)
-        if (game.otherDiscs[d].number > total)
-            total = game.otherDiscs[d].number;
-
-    const DashLaunchSettingState swap = DashLaunchSetting("autoswap");
-    const bool canTurnOn = swap == DASHLAUNCH_SETTING_OFF;
-    const char *message = Tr(swap == DASHLAUNCH_SETTING_ON            ? STR_DISCS_START_WITH_DISC_1
-                             : swap == DASHLAUNCH_SETTING_NO_DASHLAUNCH ? STR_DISCS_NO_DASHLAUNCH
-                                                                        : STR_DISCS_AUTOSWAP_OFF);
-
-    int focus = DefaultDiscHighlight(game);
-    if (havePref)
+    int total = game.discCount > count ? game.discCount : count;
+    for (int d = 0; d < count; ++d)
+        if (DiscAt(game, d).number > total)
+            total = DiscAt(game, d).number;
+    bool drivesDiffer = false;
+    char drive[16], firstDrive[16];
+    DriveOfPath(game.packagePath, firstDrive, sizeof(firstDrive));
+    for (int d = 1; d < count; ++d)
     {
-        const int at = FindDiscByPreference(game, pref);
-        if (at >= 0)
-            focus = at;
+        DriveOfPath(DiscAt(game, d).path, drive, sizeof(drive));
+        drivesDiffer = drivesDiffer || _stricmp(drive, firstDrive) != 0;
     }
 
+    // A game asks for its next disc, and DashLaunch's autoswap is what starts
+    // it from the drive: without it, disc 1 waits for a disc that never comes
+    // (Watch_Dogs, 2026-12-05). Said here, with a row to turn it on.
+    const DashLaunchSettingState swap = DashLaunchSetting("autoswap");
+    const bool canTurnOn = swap == DASHLAUNCH_SETTING_OFF;
+    const int suggested = SuggestedDisc(game);
+    const bool startsAtOne = DiscAt(game, suggested).number <= 1;
+    const char *message = swap == DASHLAUNCH_SETTING_NO_DASHLAUNCH ? Tr(STR_DISCS_NO_DASHLAUNCH)
+                          : canTurnOn                              ? Tr(STR_DISCS_AUTOSWAP_OFF)
+                          : startsAtOne                            ? Tr(STR_DISCS_START_WITH_DISC_1)
+                                                                   : NULL; // it's named as the disc to play
+
+    HoldDialogBackdrop(); // X opens the list again: the page stays put behind it
+    int focus = byDefault >= 0 ? byDefault : suggested;
+    bool chosen = false;
     for (;;)
     {
-        char labels[MAX_PICKED_DISCS + 1][64];
-        char notesBuf[MAX_PICKED_DISCS + 1][96];
+        char labels[MAX_PICKED_DISCS][64], notesText[MAX_PICKED_DISCS][96];
         const char *rows[MAX_PICKED_DISCS + 1];
         const char *notes[MAX_PICKED_DISCS + 1];
-        PreferredDisc nowPref;
-        const bool marked = PreferredDiscFor(game.titleId, baseName, &nowPref);
-        const int markedAt = marked ? FindDiscByPreference(game, nowPref) : -1;
-
-        bool drivesDiffer = false;
-        const char *firstPath;
-        bool firstFolder;
-        unsigned char firstNumber, firstHint;
-        unsigned long firstMedia;
-        DiscAt(game, 0, &firstPath, &firstFolder, &firstNumber, &firstMedia, &firstHint);
-        const char *firstColon = strchr(firstPath, ':');
+        const WCHAR *xLabels[MAX_PICKED_DISCS + 1];
         for (int r = 0; r < count; ++r)
         {
-            const char *path;
-            bool folder;
-            unsigned char number, hint;
-            unsigned long mediaId;
-            DiscAt(game, r, &path, &folder, &number, &mediaId, &hint);
-            const unsigned shownNumber = number > 0 ? number : (unsigned)(r + 1);
-            TrFormat(labels[r], sizeof(labels[r]), STR_DISC_N_OF, TrNum((long)shownNumber), TrNum((long)total));
+            const InstalledDisc at = DiscAt(game, r);
+            TrFormat(labels[r], sizeof(labels[r]), STR_DISC_N_OF, TrNum((long)(at.number > 0 ? at.number : r + 1)),
+                     TrNum((long)total));
             labels[r][sizeof(labels[r]) - 1] = '\0';
             rows[r] = labels[r];
-            notesBuf[r][0] = '\0';
-            const char *colon = strchr(path, ':');
-            if (colon != NULL && firstColon != NULL && _strnicmp(path, firstPath, (size_t)(firstColon - path + 1)) != 0)
-                drivesDiffer = true;
-            if (markedAt == r)
-                _snprintf(notesBuf[r], sizeof(notesBuf[r]), "%s", Tr(STR_DISC_DEFAULT_PLAY));
-            else if (hint == DISC_HINT_PLAY)
-                _snprintf(notesBuf[r], sizeof(notesBuf[r]), "%s", Tr(STR_DISC_PLAY_DISC));
-            else if (hint == DISC_HINT_INSTALL)
-                _snprintf(notesBuf[r], sizeof(notesBuf[r]), "%s", Tr(STR_DISC_INSTALL_DISC));
-            notesBuf[r][sizeof(notesBuf[r]) - 1] = '\0';
-            notes[r] = notesBuf[r][0] != '\0' ? notesBuf[r] : NULL;
-        }
-        if (drivesDiffer)
-        {
-            for (int r = 0; r < count; ++r)
-            {
-                const char *path;
-                bool folder;
-                unsigned char number, hint;
-                unsigned long mediaId;
-                DiscAt(game, r, &path, &folder, &number, &mediaId, &hint);
-                const char *colon = strchr(path, ':');
-                char drive[16] = "";
-                if (colon != NULL)
-                {
-                    const size_t n = (size_t)(colon - path + 1);
-                    if (n < sizeof(drive))
-                    {
-                        memcpy(drive, path, n);
-                        drive[n] = '\0';
-                    }
-                }
-                if (notesBuf[r][0] != '\0')
-                {
-                    char both[96];
-                    _snprintf(both, sizeof(both), "%s  ·  %s", notesBuf[r], drive);
-                    both[sizeof(both) - 1] = '\0';
-                    memcpy(notesBuf[r], both, sizeof(notesBuf[r]));
-                }
-                else
-                    _snprintf(notesBuf[r], sizeof(notesBuf[r]), "%s", drive[0] != '\0' ? drive : path);
-                notesBuf[r][sizeof(notesBuf[r]) - 1] = '\0';
-                notes[r] = notesBuf[r];
-            }
-        }
 
+            const char *what = "";
+            if (r == byDefault)
+                what = Tr(STR_DISC_DEFAULT_PLAY);
+            else if (at.hint == DISC_HINT_PLAY)
+                what = Tr(STR_DISC_PLAY_DISC);
+            else if (at.hint == DISC_HINT_INSTALL)
+                what = Tr(STR_DISC_INSTALL_DISC);
+            else if (byDefault < 0 && r == suggested && at.number == 1)
+                what = Tr(STR_DISC_START_HERE);
+            DriveOfPath(at.path, drive, sizeof(drive));
+            _snprintf(notesText[r], sizeof(notesText[r]), "%s%s%s", what,
+                      what[0] != '\0' && drivesDiffer ? SETTINGS_MIDDOT : "", drivesDiffer ? drive : "");
+            notesText[r][sizeof(notesText[r]) - 1] = '\0';
+            notes[r] = notesText[r][0] != '\0' ? notesText[r] : NULL;
+            xLabels[r] = TrW(r == byDefault ? STR_DISC_CLEAR_DEFAULT : STR_DISC_SET_DEFAULT);
+        }
         int rowCount = count;
         if (canTurnOn)
         {
             rows[rowCount] = Tr(STR_DISCS_TURN_ON_SWAP);
+            xLabels[rowCount] = NULL;
             notes[rowCount++] = Tr(STR_DISCS_TURN_ON_SWAP_NOTE);
         }
+
         bool xPressed = false;
-        const WCHAR *xLabel = TrW(markedAt == focus ? STR_DISC_CLEAR_DEFAULT : STR_DISC_SET_DEFAULT);
         const int answer = ShowAlertListXActionUI(Tr(STR_CHOOSE_A_DISC), message, rows, notes, rowCount, focus, true,
-                                                  xLabel, &xPressed, NULL);
-        if (canTurnOn && answer == count)
+                                                  xLabels, &xPressed, ShownName(game));
+        if (answer >= 0 && answer < count && xPressed)
+        {
+            const bool clear = answer == byDefault;
+            const InstalledDisc at = DiscAt(game, answer);
+            if (SetPreferredDisc(game.titleId, baseName, clear ? NULL : at.path, at.mediaId, at.number))
+                byDefault = clear ? -1 : answer;
+            else
+                ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), NULL);
+            focus = answer;
+            continue;
+        }
+        if (answer >= 0 && answer < count)
+        {
+            PointGameAtDisc(disc, game, answer);
+            chosen = true;
+        }
+        else if (canTurnOn && answer == count)
         {
             if (TurnOnDashLaunchSetting("autoswap"))
                 ShowMessageUI(Tr(STR_DISCS_SWAP_ON), Tr(STR_DISCS_SWAP_ON_DETAIL), NULL);
             else
                 ShowMessageUI(Tr(STR_DISCS_SWAP_NOT_SAVED), Tr(STR_DISCS_AUTOSWAP_OFF), NULL);
-            return false;
         }
-        if (answer < 0 || answer >= count)
-            return false;
-        focus = answer;
-        if (xPressed)
-        {
-            const char *path;
-            bool folder;
-            unsigned char number, hint;
-            unsigned long mediaId;
-            DiscAt(game, answer, &path, &folder, &number, &mediaId, &hint);
-            if (markedAt == answer)
-                SetPreferredDisc(game.titleId, baseName, NULL, 0, 0);
-            else
-                SetPreferredDisc(game.titleId, baseName, path, mediaId, number);
-            g_marksVersion++;
-            continue;
-        }
-        PointGameAtDisc(disc, game, answer);
-        return true;
+        break;
     }
+    ReleaseDialogBackdrop();
+    return chosen;
 }
 
 // Starts one disc, already chosen. Returns only if it didn't start.
@@ -30183,6 +30110,7 @@ static void MoveGameToDefault(const InstalledGame &game, const char *shown, cons
     static char sources[MAX_MOVE_DISCS][MAX_TEXT_LENGTH];
     static char dests[MAX_MOVE_DISCS][MAX_TEXT_LENGTH];
     bool cleanParents[MAX_MOVE_DISCS];
+    int numbers[MAX_MOVE_DISCS]; // which disc each is
     int moveCount = 0;
     char displayDest[MAX_TEXT_LENGTH] = "";
 
@@ -30274,6 +30202,8 @@ static void MoveGameToDefault(const InstalledGame &game, const char *shown, cons
         _snprintf(dests[moveCount], MAX_TEXT_LENGTH, "%s", destFolder);
         dests[moveCount][MAX_TEXT_LENGTH - 1] = '\0';
         cleanParents[moveCount] = !isFolder;
+        const int number = (d == 0) ? game.discNumber : game.otherDiscs[d - 1].number;
+        numbers[moveCount] = number > 0 ? number : d + 1;
         moveCount++;
     }
 
@@ -30294,9 +30224,7 @@ static void MoveGameToDefault(const InstalledGame &game, const char *shown, cons
         pickNotes[0] = Tr(STR_MOVE_ALL_DISCS_NOTE);
         for (int d = 0; d < moveCount; ++d)
         {
-            const unsigned number = d == 0 ? (game.discNumber > 0 ? game.discNumber : 1)
-                                           : game.otherDiscs[d - 1].number;
-            TrFormat(discPick[d], sizeof(discPick[d]), STR_GAME_DETAILS_DISC, TrNum((long)number));
+            TrFormat(discPick[d], sizeof(discPick[d]), STR_GAME_DETAILS_DISC, TrNum(numbers[d]));
             discPick[d][sizeof(discPick[d]) - 1] = '\0';
             pickLabels[d + 1] = discPick[d];
             pickNotes[d + 1] = sources[d];
@@ -35332,15 +35260,11 @@ static DWORD WINAPI StartupLoadEntry(LPVOID param)
 // paths.
 static bool SameLibrary(const Library &a, const Library &b, int folderCount)
 {
-    const int ac = a.rawGames != NULL ? a.rawCount : a.count;
-    const int bc = b.rawGames != NULL ? b.rawCount : b.count;
-    const InstalledGame *ag = a.rawGames != NULL ? a.rawGames : a.games;
-    const InstalledGame *bg = b.rawGames != NULL ? b.rawGames : b.games;
-    if (ac != bc || memcmp(a.folderFound, b.folderFound, folderCount * sizeof(int)) != 0)
+    if (a.rawCount != b.rawCount || memcmp(a.folderFound, b.folderFound, folderCount * sizeof(int)) != 0)
         return false;
-    for (int i = 0; i < ac; ++i)
+    for (int i = 0; i < a.rawCount; ++i)
     {
-        const InstalledGame &x = ag[i], &y = bg[i];
+        const InstalledGame &x = a.rawGames[i], &y = b.rawGames[i];
         if (x.titleId != y.titleId || x.contentType != y.contentType || x.folder != y.folder ||
             strcmp(x.packagePath, y.packagePath) != 0 || strcmp(x.displayName, y.displayName) != 0)
             return false;
@@ -35360,10 +35284,7 @@ static void AdoptLibrary(Shell &shell, Library &lib, Library &fresh, const char 
     if (lib.folders.count == fresh.folders.count && SameLibrary(lib, fresh, fresh.folders.count))
     {
         dprintf("[library cache] the drive agrees with it\n");
-        FreeLibraryView(fresh.games, fresh.count);
-        FreeInstalledGames(fresh.rawGames, fresh.rawCount);
-        fresh.count = 0;
-        fresh.rawCount = 0;
+        EmptyLibrary(fresh);
         return;
     }
 
@@ -35374,18 +35295,19 @@ static void AdoptLibrary(Shell &shell, Library &lib, Library &fresh, const char 
     const unsigned long selectedTitle = (was >= 0 && was < lib.count) ? lib.games[was].titleId : 0;
 
     ReleaseGameListIcons();
-    FreeLibraryView(lib.games, lib.count);
-    FreeInstalledGames(lib.rawGames, lib.rawCount);
+    EmptyLibrary(lib);
     InstalledGame *spare = lib.rawGames;
+    lib.games = fresh.games;
+    lib.count = fresh.count;
+    lib.grouped = fresh.grouped;
     lib.rawGames = fresh.rawGames;
     lib.rawCount = fresh.rawCount;
     memcpy(lib.folderFound, fresh.folderFound, sizeof(lib.folderFound));
     memcpy(&lib.folders, &fresh.folders, sizeof(lib.folders));
+    fresh.games = NULL;
+    fresh.count = 0;
     fresh.rawGames = spare;
     fresh.rawCount = 0;
-    FreeLibraryView(fresh.games, fresh.count);
-    fresh.count = 0;
-    RebuildLibraryView(lib);
 
     if (selectedTitle != 0)
     {
@@ -35409,15 +35331,20 @@ static void AdoptLibrary(Shell &shell, Library &lib, Library &fresh, const char 
     shell.stale = true;
 }
 
+// Group multi-disc games turned on or off while fresh was being read: its
+// list made as the one on screen is, before the two are compared.
+static void MatchGrouping(const Library &lib, Library &fresh)
+{
+    if (fresh.grouped != lib.grouped)
+        RebuildLibraryView(fresh, lib.grouped);
+}
+
 static void TakeFreshLibrary(Shell &shell, Library &lib, Library &fresh, const char *gamesPath)
 {
-    if (g_libraryGeneration != 0)
+    if (g_libraryReads != 0)
     {
         dprintf("[library cache] the library was read again meanwhile; the startup read is dropped\n");
-        FreeLibraryView(fresh.games, fresh.count);
-        FreeInstalledGames(fresh.rawGames, fresh.rawCount);
-        fresh.count = 0;
-        fresh.rawCount = 0;
+        EmptyLibrary(fresh);
         return;
     }
     AdoptLibrary(shell, lib, fresh, gamesPath);
@@ -35555,7 +35482,7 @@ struct LibraryRescan
     HANDLE thread;
     bool running;
     bool again;     // asked for again while one was going
-    int generation; // what g_libraryGeneration was when it started
+    int reads;      // what g_libraryReads was when it started
     bool announce;  // a toast when it's done: asked for in Settings, or asked again by it while one was going
     bool library;   // what this read reads: the library's folders,
     bool shelves;   // the Apps, Homebrew and Emulators pages' folders, or both
@@ -35609,18 +35536,14 @@ static bool StartLibraryRescan(const char *gamesPath, bool library = true, bool 
     g_rescan.library = library;
     g_rescan.shelves = shelves;
 
-    if (g_rescan.fresh.games == NULL)
-        g_rescan.fresh.games = (InstalledGame *)malloc(sizeof(InstalledGame) * MAX_INSTALLED_GAMES);
     if (g_rescan.fresh.rawGames == NULL)
         g_rescan.fresh.rawGames = (InstalledGame *)malloc(sizeof(InstalledGame) * MAX_INSTALLED_GAMES);
-    if (g_rescan.fresh.games == NULL || g_rescan.fresh.rawGames == NULL)
+    if (g_rescan.fresh.rawGames == NULL)
         return false;
-    g_rescan.fresh.count = 0;
-    g_rescan.fresh.rawCount = 0;
 
     memcpy(&g_rescan.folders, &g_libraryFolders, sizeof(g_rescan.folders));
 
-    g_rescan.generation = g_libraryGeneration;
+    g_rescan.reads = g_libraryReads;
     InterlockedExchange(&g_rescan.done, 0);
     g_rescan.thread = CreateThread(NULL, 0, LibraryRescanEntry, &g_rescan, 0, NULL);
     // With the startup loader: reading packages, clear of the UI's core 0.
@@ -35730,23 +35653,22 @@ static void PollLibraryRescan(Shell &shell, Library &lib, const char *gamesPath)
     {
         // Only the pages were read.
     }
-    else if (g_libraryGeneration != g_rescan.generation)
+    else if (g_libraryReads != g_rescan.reads)
     {
         // Settings changed the folders and read the drive itself while this
         // was going: what came back is for the folders as they were.
         dprintf("[library] the folders changed while the drive was being read; that read is dropped\n");
-        FreeLibraryView(g_rescan.fresh.games, g_rescan.fresh.count);
-        FreeInstalledGames(g_rescan.fresh.rawGames, g_rescan.fresh.rawCount);
-        g_rescan.fresh.count = 0;
-        g_rescan.fresh.rawCount = 0;
+        EmptyLibrary(g_rescan.fresh);
     }
     else
     {
+        MatchGrouping(lib, g_rescan.fresh);
         // Said only for the last of a run of reads: the one after it is
         // newer, and would say it again.
         if (g_rescan.announce && !(g_rescan.again && g_rescan.againLibrary))
             AnnounceScan(lib, g_rescan.fresh, true);
         g_libraryGeneration++;
+        g_libraryReads++;
         AdoptLibrary(shell, lib, g_rescan.fresh, gamesPath);
         shell.stale = true;
     }
@@ -38485,11 +38407,12 @@ int main()
     lib.folders.count = 0;
     memset(lib.folderFound, 0, sizeof(lib.folderFound));
     lib.cacheDirty = false;
-    lib.games = (InstalledGame *)malloc(sizeof(InstalledGame) * MAX_INSTALLED_GAMES);
+    lib.games = NULL;
+    lib.grouped = true;
     lib.rawGames = (InstalledGame *)malloc(sizeof(InstalledGame) * MAX_INSTALLED_GAMES);
     lib.rawCount = 0;
 
-    if (lib.games == NULL || lib.rawGames == NULL)
+    if (lib.rawGames == NULL)
     {
         dprintf("ERROR: out of memory for the game list\n");
         ShutdownGameListUI();
@@ -38566,7 +38489,7 @@ int main()
         {
             // Started from as it is; Settings' Scan now reads the drive.
             lib.rawCount = cached;
-            RebuildLibraryView(lib);
+            RebuildLibraryView(lib, g_libraryFolders.groupDiscs);
             keepCache = true;
             StartupLog(STARTUP_LOG_OK, "Library: %d games, kept from last time", lib.count);
             dprintf("[library cache] %d games, read in %.1f ms - AutoScan is off, not reading the drive\n", cached,
@@ -38574,19 +38497,16 @@ int main()
         }
         else if (cached >= 0)
         {
-            fresh.games = (InstalledGame *)malloc(sizeof(InstalledGame) * MAX_INSTALLED_GAMES);
             fresh.rawGames = (InstalledGame *)malloc(sizeof(InstalledGame) * MAX_INSTALLED_GAMES);
-            fresh.rawCount = 0;
-            if (fresh.games == NULL || fresh.rawGames == NULL)
+            if (fresh.rawGames == NULL)
             {
                 // Read the drive behind the loading screen, as with no cache.
                 FreeInstalledGames(lib.rawGames, cached);
-                lib.rawCount = 0;
             }
             else
             {
                 lib.rawCount = cached;
-                RebuildLibraryView(lib);
+                RebuildLibraryView(lib, g_libraryFolders.groupDiscs);
                 dprintf("[library cache] %d games, read in %.1f ms\n", cached, ImageTimerMs() - start);
                 StartupLog(STARTUP_LOG_OK, "Library: %d games, kept from last time", lib.count);
             }
@@ -38601,7 +38521,7 @@ int main()
     }
     static StartupLoad load;
     load.lib = &lib;
-    load.fresh = fresh.games != NULL ? &fresh : NULL;
+    load.fresh = fresh.rawGames != NULL ? &fresh : NULL;
     load.keepCache = keepCache;
     load.gamesPath = gamesPath;
     memcpy(&load.folders, &g_libraryFolders, sizeof(load.folders));
@@ -39009,8 +38929,11 @@ int main()
         {
             // Only when it found something different: a toast every start
             // saying nothing changed would be noise.
-            if (g_libraryGeneration == 0)
+            if (g_libraryReads == 0)
+            {
+                MatchGrouping(lib, fresh);
                 AnnounceScan(lib, fresh, false);
+            }
             TakeFreshLibrary(shell, lib, fresh, gamesPath);
             load.fresh = NULL;
         }

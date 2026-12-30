@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static int g_fails = 0;
 static int g_passes = 0;
@@ -40,26 +41,30 @@ static void Expect(bool ok, const char *what)
     }
 }
 
-static void Fill(MultiDiscEntry *e, unsigned long titleId, unsigned long contentType, unsigned long mediaId,
-                 unsigned char discNumber, unsigned char discCount, const char *name, const char *path)
+static void Fill(MultiDiscEntry *e, unsigned long titleId, unsigned long contentType, unsigned char discNumber,
+                 unsigned char discCount, const char *name, const char *path)
 {
     memset(e, 0, sizeof(*e));
     e->titleId = titleId;
     e->contentType = contentType;
-    e->mediaId = mediaId;
     e->discNumber = discNumber;
     e->discCount = discCount;
-    strncpy(e->displayName, name, sizeof(e->displayName) - 1);
-    strncpy(e->path, path, sizeof(e->path) - 1);
+    e->displayName = name;
+    e->path = path;
     ApplyDiscNameFallback(e);
 }
 
-static void WriteBE32(unsigned char *p, unsigned long v)
+// The sets as text: "0 0 2" is a set of two, then one on its own.
+static bool SetsAre(const MultiDiscEntry *entries, int count, const char *expected)
 {
-    p[0] = (unsigned char)(v >> 24);
-    p[1] = (unsigned char)(v >> 16);
-    p[2] = (unsigned char)(v >> 8);
-    p[3] = (unsigned char)v;
+    int set[16];
+    char got[128] = "";
+    MultiDiscAssignSets(entries, count, set);
+    for (int i = 0; i < count; ++i)
+        sprintf(got + strlen(got), i > 0 ? " %d" : "%d", set[i]);
+    if (strcmp(got, expected) != 0)
+        printf("      sets are %s, not %s\n", got, expected);
+    return strcmp(got, expected) == 0;
 }
 
 int main()
@@ -98,96 +103,96 @@ int main()
         Expect(info.discNumber == 2, "folder Disc2");
     }
 
-    // --- STFS / XEX header helpers ---
+    // --- which two entries are discs of one game ---
     {
-        unsigned char header[0x400];
-        memset(header, 0, sizeof(header));
-        WriteBE32(header + 0x354, 0x1A2B3C4DUL);
-        header[0x366] = 2;
-        header[0x367] = 2;
-        unsigned long media = 0;
-        unsigned char num = 0, count = 0;
-        Expect(ParseStfsDiscFields(header, sizeof(header), &media, &num, &count) && media == 0x1A2B3C4DUL &&
-                   num == 2 && count == 2,
-               "STFS disc fields");
-        Expect(!ParseStfsDiscFields(header, 16, &media, &num, &count), "STFS short buffer rejected");
+        const unsigned long GOD = MULTI_DISC_CONTENT_GOD;
+        MultiDiscEntry a, b;
 
-        unsigned char xex[64];
-        memset(xex, 0, sizeof(xex));
-        memcpy(xex, "XEX2", 4);
-        WriteBE32(xex + 20, 1);
-        WriteBE32(xex + 24, 0x00040006UL);
-        WriteBE32(xex + 28, 32);
-        WriteBE32(xex + 32, 0x11111111UL); // media
-        WriteBE32(xex + 44, 0x545408A7UL); // title
-        xex[50] = 1;
-        xex[51] = 2;
-        unsigned long title = 0;
-        Expect(ParseXexDiscFields(xex, sizeof(xex), &title, &media, &num, &count) && title == 0x545408A7UL &&
-                   media == 0x11111111UL && num == 1 && count == 2,
-               "XEX execution disc fields");
-        Expect(!ParseXexDiscFields(xex, 8, &title, &media, &num, &count), "XEX short buffer rejected");
+        // Both headers say so: the names don't matter.
+        Fill(&a, 0x4D53082DUL, GOD, 1, 4, "Lost Odyssey", "Hdd1:\\Games\\Lost Odyssey");
+        Fill(&b, 0x4D53082DUL, GOD, 2, 4, "LO_D2", "Usb1:\\Games\\LO_D2");
+        Expect(MultiDiscCanGroup(a, b), "set by header, different names");
+        Fill(&a, 0x425307D1UL, GOD, 1, 3, "Rage (Disc 1) (USA)", "Hdd1:\\Games\\Rage (Disc 1) (USA)");
+        Fill(&b, 0x425307D1UL, GOD, 2, 3, "Rage (Disc 2) (USA)", "Hdd1:\\Games\\Rage (Disc 2) (USA)");
+        Expect(MultiDiscCanGroup(a, b), "set by header, the disc in the middle of the name");
+        Fill(&b, 0x425307D1UL, GOD, 1, 3, "Rage", "Usb1:\\Games\\Rage");
+        Expect(!MultiDiscCanGroup(a, b), "two copies of disc 1 aren't two discs");
+
+        // The headers don't say: the names have to.
+        Fill(&a, 0x545408A7UL, GOD, 0, 0, "Grand Theft Auto V (Disc 1)", "Hdd1:\\Games\\GTAV Disc 1");
+        Fill(&b, 0x545408A7UL, GOD, 0, 0, "Grand Theft Auto V (Disc 2)", "Hdd1:\\Games\\GTAV Disc 2");
+        Expect(a.discNumber == 1 && b.discNumber == 2, "a blank header's disc number comes from the name");
+        Expect(MultiDiscCanGroup(a, b), "blank headers, names that match");
+        Fill(&a, 0x545408A7UL, GOD, 1, 1, "Grand Theft Auto V", "Hdd1:\\Games\\Grand Theft Auto V\\Disc 1");
+        Fill(&b, 0x545408A7UL, GOD, 1, 1, "Grand Theft Auto V", "Hdd1:\\Games\\Grand Theft Auto V\\Disc 2");
+        Expect(b.discNumber == 2 && MultiDiscCanGroup(a, b), "headers that all say 1 of 1, folders named Disc 1 and 2");
+        Fill(&a, 0x545408A7UL, GOD, 0, 0, "Grand Theft Auto V (Install Disc)", "Hdd1:\\Games\\A");
+        Fill(&b, 0x545408A7UL, GOD, 0, 0, "Grand Theft Auto V (Play Disc)", "Hdd1:\\Games\\B");
+        Expect(MultiDiscCanGroup(a, b), "Install Disc and Play Disc, no numbers");
+        Expect(MultiDiscPlayRank(b.discNumber, b.discHint) < MultiDiscPlayRank(a.discNumber, a.discHint),
+               "the Play disc comes ahead of the Install disc");
+        Fill(&a, 0x4D53082DUL, GOD, 1, 4, "Lost Odyssey", "Hdd1:\\Games\\Lost Odyssey");
+        Fill(&b, 0x4D53082DUL, GOD, 0, 0, "Lost Odyssey (Disc 2)", "Hdd1:\\Games\\LO2");
+        Expect(MultiDiscCanGroup(a, b), "one header says, the other's name does");
+
+        // Never on the title ID alone.
+        Fill(&a, 0x545407F2UL, GOD, 1, 1, "Grand Theft Auto IV", "Hdd1:\\GTA4");
+        Fill(&b, 0x545407F2UL, GOD, 1, 1, "Grand Theft Auto: Episodes from Liberty City", "Hdd1:\\EFLC");
+        Expect(!MultiDiscCanGroup(a, b), "GTA IV and Episodes from Liberty City");
+        Fill(&b, 0x545407F2UL, GOD, 0, 0, "Episodes from Liberty City (Disc 2)", "Hdd1:\\EFLC");
+        Expect(!MultiDiscCanGroup(a, b), "a disc of another name");
+        Fill(&a, 0x4D5307E6UL, GOD, 1, 1, "Halo 3", "Hdd1:\\Games\\Halo 3");
+        Fill(&b, 0x4D5307E6UL, GOD, 1, 1, "Halo 3 (Disc 1)", "Usb1:\\Games\\Halo 3 (Disc 1)");
+        Expect(!MultiDiscCanGroup(a, b), "two copies of a game on one disc");
+        Fill(&a, 0, GOD, 1, 2, "Homebrew (Disc 1)", "Hdd1:\\Apps\\One");
+        Fill(&b, 0, GOD, 2, 2, "Homebrew (Disc 2)", "Hdd1:\\Apps\\Two");
+        Expect(!MultiDiscCanGroup(a, b), "no title ID");
+        Fill(&a, 0x584109FFUL, 0x000D0000UL, 0, 0, "Arcade (Disc 1)", "Hdd1:\\A");
+        Fill(&b, 0x584109FFUL, 0x000D0000UL, 0, 0, "Arcade (Disc 2)", "Hdd1:\\B");
+        Expect(!MultiDiscCanGroup(a, b), "Arcade games aren't grouped by name");
+        Fill(&a, 0x545607D3UL, GOD, 1, 2, "Rock Band 3", "Hdd1:\\RB3");
+        Fill(&b, 0x545607D3UL, GOD, 2, 2, "00007000", "Hdd1:\\Content\\0000000000000000\\545607D3\\00007000");
+        b.alone = true;
+        Expect(!MultiDiscCanGroup(a, b), "a mod in a content folder stays on its own");
     }
 
-    // --- grouping predicate ---
+    // --- whole libraries ---
     {
-        MultiDiscEntry a, b;
-        Fill(&a, 0x545408A7UL, MULTI_DISC_CONTENT_GOD, 0xA1, 1, 2, "Grand Theft Auto V (Install Disc)",
-             "Hdd1:\\Content\\0000000000000000\\545408A7\\00007000\\A1");
-        Fill(&b, 0x545408A7UL, MULTI_DISC_CONTENT_GOD, 0xA2, 2, 2, "Grand Theft Auto V (Play Disc)",
-             "Usb1:\\Content\\0000000000000000\\545408A7\\00007000\\A2");
-        Expect(MultiDiscCanGroup(a, b, false), "GTA V Disc 1 Install + Disc 2 Play group");
-        Expect(MultiDiscPlayRank(b.discNumber, b.discHint) < MultiDiscPlayRank(a.discNumber, a.discHint),
-               "Play disc ranks ahead of Install");
+        const unsigned long GOD = MULTI_DISC_CONTENT_GOD;
+        MultiDiscEntry e[8];
+        Fill(&e[0], 0x4D5307F2UL, GOD, 3, 3, "Mass Effect 2 D3", "Hdd1:\\3");
+        Fill(&e[1], 0x4D5307E6UL, GOD, 1, 1, "Halo 3", "Hdd1:\\H3");
+        Fill(&e[2], 0x4D5307F2UL, GOD, 1, 3, "Mass Effect 2", "Hdd1:\\1");
+        Fill(&e[3], 0x4D5307F2UL, GOD, 2, 3, "ME2 two", "Usb0:\\2");
+        Expect(SetsAre(e, 4, "0 1 0 0"), "three discs in any order, a game between them");
 
-        Fill(&a, 0x545408A7UL, MULTI_DISC_CONTENT_GOD, 0, 0, 0, "Grand Theft Auto V (Disc 1)",
-             "Hdd1:\\Games\\GTAV Disc 1");
-        Fill(&b, 0x545408A7UL, MULTI_DISC_CONTENT_GOD, 0, 0, 0, "Grand Theft Auto V (Disc 2)",
-             "Hdd1:\\Games\\GTAV Disc 2");
-        Expect(a.discNumber == 1 && b.discNumber == 2, "ISO2GOD zero disc bytes filled from the name");
-        Expect(MultiDiscCanGroup(a, b, false), "ISO2GOD discs group by stripped name");
+        Fill(&e[4], 0x4D5307F2UL, GOD, 1, 3, "Mass Effect 2 (Japan)", "Usb0:\\J1");
+        Fill(&e[5], 0x4D5307F2UL, GOD, 2, 3, "Mass Effect 2 (Japan)", "Usb0:\\J2");
+        Expect(SetsAre(e, 6, "0 1 0 0 4 4"), "a second release is a set of its own, no disc twice");
 
-        Fill(&a, 0x4D5307F2UL, MULTI_DISC_CONTENT_GOD, 1, 1, 3, "Mass Effect 2 (Disc 1)", "Hdd1:\\ME2\\Disc1");
-        Fill(&b, 0x4D5307F2UL, MULTI_DISC_CONTENT_GOD, 2, 2, 3, "Mass Effect 2 (Disc 2)", "Hdd1:\\ME2\\Disc2");
-        Expect(MultiDiscCanGroup(a, b, false), "Mass Effect 2 discs group");
-        MultiDiscEntry c;
-        Fill(&c, 0x4D5307F2UL, MULTI_DISC_CONTENT_GOD, 3, 3, 3, "Mass Effect 2 (Disc 3)", "Hdd1:\\ME2\\Disc3");
-        Expect(MultiDiscCanGroup(a, c, false) && MultiDiscCanGroup(b, c, false), "3-disc RPG groups");
+        Fill(&e[0], 0x545408A7UL, GOD, 0, 0, "GTA V (Disc 1)", "Hdd1:\\1");
+        Fill(&e[1], 0x545408A7UL, GOD, 0, 0, "GTA V (Disc 2)", "Hdd1:\\2");
+        Fill(&e[2], 0x545408A7UL, GOD, 0, 0, "GTA V Modded", "Hdd1:\\Modded");
+        Expect(SetsAre(e, 3, "0 0 2"), "a modded copy beside a set stays on its own");
 
-        Fill(&a, 0x4D53082DUL, MULTI_DISC_CONTENT_GOD, 1, 1, 4, "Lost Odyssey (Disc 1)", "Hdd1:\\LO\\Disc1");
-        Fill(&b, 0x4D53082DUL, MULTI_DISC_CONTENT_GOD, 2, 2, 4, "Lost Odyssey (Disc 2)", "Usb1:\\LO\\Disc2");
-        Expect(MultiDiscCanGroup(a, b, false), "Lost Odyssey mixed Hdd1/Usb1 GOD discs group");
-
-        Fill(&a, 0x4D53082DUL, MULTI_DISC_CONTENT_GOD, 1, 1, 4, "Lost Odyssey",
-             "Hdd1:\\Content\\0000000000000000\\4D53082D\\00007000\\01");
-        a.folder = false;
-        Fill(&b, 0x4D53082DUL, MULTI_DISC_CONTENT_GOD, 2, 2, 4, "Lost Odyssey", "Usb1:\\Games\\Lost Odyssey\\Disc2");
-        b.folder = true;
-        Expect(MultiDiscCanGroup(a, b, false), "mixed GOD + extracted XEX discs group");
-
-        Fill(&a, 0x545407F2UL, MULTI_DISC_CONTENT_GOD, 1, 1, 1, "Grand Theft Auto IV", "Hdd1:\\GTA4");
-        Fill(&b, 0x545407F2UL, MULTI_DISC_CONTENT_GOD, 2, 1, 1, "Grand Theft Auto: Episodes from Liberty City",
-             "Hdd1:\\EFLC");
-        Expect(!MultiDiscCanGroup(a, b, true), "GTA IV and Episodes from Liberty City (545407F2) do not merge");
-        Expect(!MultiDiscCanGroup(a, b, false), "GTA IV and EFLC still do not merge on title ID alone");
-
-        Fill(&a, 0x58410999UL, MULTI_DISC_CONTENT_GOD, 1, 1, 1, "Bejeweled 3", "Hdd1:\\BJ3");
-        Fill(&b, 0x58410999UL, MULTI_DISC_CONTENT_GOD, 2, 1, 1, "Plants vs. Zombies", "Hdd1:\\PVZ");
-        Expect(!MultiDiscCanGroup(a, b, true), "Bejeweled 3 and Plants vs. Zombies do not merge");
-
-        Fill(&a, 0x555308AEUL, MULTI_DISC_CONTENT_GOD, 1, 1, 1, "Super Street Fighter IV", "Hdd1:\\SSF4");
-        Fill(&b, 0x555308AEUL, MULTI_DISC_CONTENT_GOD, 2, 1, 1, "Ultra Street Fighter IV", "Hdd1:\\USF4");
-        Expect(!MultiDiscCanGroup(a, b, true), "Super and Ultra Street Fighter IV do not merge");
-
-        Fill(&a, 0, MULTI_DISC_CONTENT_GOD, 0, 0, 0, "Homebrew One", "Hdd1:\\Apps\\One");
-        Fill(&b, 0, MULTI_DISC_CONTENT_GOD, 0, 0, 0, "Homebrew Two", "Hdd1:\\Apps\\Two");
-        Expect(!MultiDiscCanGroup(a, b, false), "00000000 homebrew folders do not merge");
-
-        Fill(&a, 0x4D5307E6UL, MULTI_DISC_CONTENT_GOD, 0x11, 1, 1, "Halo 3",
-             "Hdd1:\\Content\\0000000000000000\\4D5307E6\\00007000\\11");
-        Fill(&b, 0x4D5307E6UL, MULTI_DISC_CONTENT_GOD, 0x11, 1, 1, "Halo 3",
-             "Usb1:\\Content\\0000000000000000\\4D5307E6\\00007000\\11");
-        Expect(!MultiDiscCanGroup(a, b, false), "identical Halo 3 copies are duplicates, not a multi-disc set");
+        // The most the library lists, a quarter of it one title: still quick
+        // enough to do when the setting is turned on or off.
+        const int most = 4096;
+        MultiDiscEntry *all = (MultiDiscEntry *)malloc(sizeof(MultiDiscEntry) * most);
+        int *set = (int *)malloc(sizeof(int) * most);
+        for (int i = 0; i < most; ++i)
+            Fill(&all[i], i % 4 == 0 ? 0x4D530001UL : 0x4D540000UL + i / 2, GOD, (unsigned char)(1 + i % 2), 2, "A game",
+                 "Hdd1:\\Games\\A game");
+        const clock_t start = clock();
+        MultiDiscAssignSets(all, most, set);
+        const double ms = (clock() - start) * 1000.0 / CLOCKS_PER_SEC;
+        int inSets = 0;
+        for (int i = 0; i < most; ++i)
+            inSets += set[i] != i;
+        printf("      %d entries in %.1f ms, %d of them another disc\n", most, ms, inSets);
+        Expect(inSets > 0 && ms < 500.0, "4096 entries, quickly");
+        free(all);
+        free(set);
     }
 
     // --- GameMarks preferred disc + MediaID fallback ---

@@ -49,7 +49,7 @@ Two pieces of chrome live here and are worth knowing apart. The **sidebar** is t
 
 `StfsParser.cpp` / `.h` reads STFS package headers — title ID, display name, media ID, disc numbers and the embedded thumbnail used as cover art. Field offsets come from the Free60 wiki's STFS page (Metadata Version 1).
 
-`MultiDisc.cpp` / `.h` strips disc suffixes from names, fills in disc numbers a converter left at 0, and says whether two library entries are discs of one game. It has no Xbox headers, so `tools/test_multidisc/run_test.sh` runs it on a PC.
+`MultiDisc.cpp` / `.h` works out which library entries are discs of one game, from their headers or, where those don't say, their names. It has no Xbox headers, so `tools/test_multidisc/run_test.sh` runs it on a PC.
 
 `MusicPlayer.cpp` / `.h` plays background music: MP3s from `game:\Music`, decoded on a thread of its own and played on `UiSound`'s XAudio2.
 
@@ -123,6 +123,6 @@ Generated output under `Release/`, `Debug/`, `Profile/`, `ipch/` and `Common/Rel
 
 `game:\DebugInfo.txt` is the main log file.
 
-`game:\Library.cache` is the game list as last scanned, each disc as its own entry, drawn at startup while the drive is read behind it; `game:\Recents.txt` is what Home's row shows. Both can be deleted safely. `game:\GameMarks.txt` keeps favourites, hidden games, and the default play disc of a grouped multi-disc game.
+`game:\Library.cache` is the game list as last scanned, each disc as its own entry, drawn at startup while the drive is read behind it; `game:\Recents.txt` is what Home's row shows. Both can be deleted safely. `game:\GameMarks.txt` keeps favourites, hidden games, new names, collections and each multi-disc game's default disc.
 
 DLC and title updates end up in `Content\0000000000000000\{TitleID}\{ContentType}\` (DLC and lowercase `tu...` updates) or `{device}\Cache\` (uppercase `TU_...` updates). A game download is kept in a staging folder of 32 MB pieces, with a note saying what it is, so it can carry on after a restart; the pieces are removed once the game is installed, and a staging folder with no readable note is swept at startup. `game:\QueuedDownloads.txt` holds the Queue's unfinished jobs from one run to the next.

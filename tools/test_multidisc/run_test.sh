@@ -12,12 +12,13 @@ trap 'rm -rf "$WORK"' EXIT
 
 # Quoted includes look beside the .cpp first, so compile copies next to the
 # shims rather than the console sources, whose folder holds the real headers.
+# -iquote: on a Windows drive, -I would find src/Strings.h for <strings.h>.
 cp "$ROOT/src/GameMarks.cpp" "$ROOT/src/GameMarks.h" "$ROOT/src/LibraryCache.cpp" \
    "$ROOT/src/LibraryCache.h" "$ROOT/src/StfsParser.h" "$ROOT/src/MultiDisc.h" "$WORK/"
 cp "$HERE/shim/xtl.h" "$HERE/shim/OutputConsole.h" "$WORK/"
 
 g++ -std=gnu++98 -O1 -g -Wall -Wextra -Wno-unused-parameter \
-    -I "$WORK" -I "$ROOT/src" \
+    -I "$WORK" -iquote "$ROOT/src" \
     -DGAME_MARKS_FILE="\"$WORK/GameMarks.txt\"" \
     -DLIBRARY_CACHE_FILE="\"$WORK/Library.cache\"" \
     -DLIBRARY_CACHE_TEMP_FILE="\"$WORK/Library.cache.tmp\"" \

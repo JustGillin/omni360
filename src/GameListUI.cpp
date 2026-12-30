@@ -10821,8 +10821,8 @@ static const WCHAR *g_alertYLabel = NULL;
 static bool g_alertYPressed = false;
 
 // Set around a list whose X is a second action on the focused row - see
-// ShowAlertListXActionUI.
-static const WCHAR *g_alertXLabel = NULL;
+// ShowAlertListXActionUI: its word for each row, NULL where it does nothing.
+static const WCHAR *const *g_alertXLabels = NULL;
 static bool g_alertXPressed = false;
 
 // Set around a list of rows each turned on or off - see ShowAlertToggleListUI:
@@ -10840,6 +10840,22 @@ static const unsigned char *g_alertQr = NULL; // size * size, 1 for a dark modul
 static int g_alertQrSize = 0;
 static bool (*g_alertPoll)() = NULL;
 #define ALERT_QR 190.0f
+
+// A list's prompts with X just before B, which stays last - or without it,
+// where label is NULL. withoutX: how many there are without it. Returns how
+// many there are now.
+static int AlertXHint(ButtonHint *hints, int withoutX, const ButtonHint &back, const WCHAR *label)
+{
+    int count = withoutX - 1;
+    if (label != NULL)
+    {
+        hints[count].sprite = SpriteForButton(UI_BUTTON_X);
+        hints[count++].label = label;
+    }
+    hints[count++] = back;
+    LayoutButtonHintsRight(hints, count);
+    return count;
+}
 
 static int RunAlert(const char *heading, const char *message, const char *detailLine, int maxMessageLines,
                     const char **labels, int count, const char **rowLabels, const char **rowNotes, int listCount,
@@ -10970,15 +10986,12 @@ static int RunAlert(const char *heading, const char *message, const char *detail
             hints[hintCount].sprite = SpriteForButton(UI_BUTTON_Y);
             hints[hintCount++].label = g_alertYLabel;
         }
-        if (list && g_alertXLabel != NULL)
-        {
-            hints[hintCount].sprite = SpriteForButton(UI_BUTTON_X);
-            hints[hintCount++].label = g_alertXLabel;
-        }
         hints[hintCount].sprite = SpriteForButton(UI_BUTTON_B); // last, as on every page
         hints[hintCount++].label = list ? (g_alertBackLabel != NULL ? g_alertBackLabel : TrW(STR_BUTTON_BACK))
                                         : TrW(STR_BUTTON_CANCEL);
     }
+    const int hintsWithoutX = hintCount;
+    const ButtonHint backHint = hints[hintCount - 1];
     LayoutButtonHintsRight(hints, hintCount);
 
     // A row's icon, when the list has them, sits before its label.
@@ -10997,6 +11010,8 @@ static int RunAlert(const char *heading, const char *message, const char *detail
         hints[0].label = g_alertRowPickLabels[focus];
         LayoutButtonHintsRight(hints, hintCount);
     }
+    if (list && g_alertXLabels != NULL)
+        hintCount = AlertXHint(hints, hintsWithoutX, backHint, g_alertXLabels[focus]);
     int result = -1;
     // One that follows another over the same held backdrop starts open: the
     // page is dimmed already, and fading it in again flashed.
@@ -11047,8 +11062,8 @@ static int RunAlert(const char *heading, const char *message, const char *detail
                 result = focus;
                 closing = true;
             }
-            else if (list && g_alertXLabel != NULL && (input.pressed & XINPUT_GAMEPAD_X) &&
-                     AlertRowPicks(rowKinds, focus))
+            else if (list && g_alertXLabels != NULL && g_alertXLabels[focus] != NULL &&
+                     (input.pressed & XINPUT_GAMEPAD_X) && AlertRowPicks(rowKinds, focus))
             {
                 PlayUiSound(UI_SOUND_SELECT);
                 g_alertXPressed = true;
@@ -11086,6 +11101,8 @@ static int RunAlert(const char *heading, const char *message, const char *detail
                         hints[0].label = g_alertRowPickLabels[focus];
                         LayoutButtonHintsRight(hints, hintCount);
                     }
+                    if (list && g_alertXLabels != NULL)
+                        hintCount = AlertXHint(hints, hintsWithoutX, backHint, g_alertXLabels[focus]);
                     scroll = DialogListScroll(focus, listCount, rowsShown, scroll);
                     // A heading just above stays in view with its first row.
                     if (focus > 0 && !AlertRowFocuses(rowKinds, focus - 1) && focus - 1 < scroll)
@@ -11352,16 +11369,15 @@ int ShowAlertListYActionUI(const char *heading, const char *message, const char 
 }
 
 int ShowAlertListXActionUI(const char *heading, const char *message, const char **labels, const char **notes,
-                           int count, int focus, bool notesBelow, const WCHAR *xLabel, bool *xPressed,
-                           const int *icons)
+                           int count, int focus, bool notesBelow, const WCHAR *const *xLabels, bool *xPressed,
+                           const char *detailLine)
 {
-    g_alertXLabel = xLabel;
+    g_alertXLabels = xLabels;
     g_alertXPressed = false;
     const int result =
-        RunAlert(heading, message, NULL, 5, NULL, 0, labels, notes, count, focus, icons, NULL, notesBelow);
-    if (xPressed != NULL)
-        *xPressed = g_alertXPressed && result >= 0;
-    g_alertXLabel = NULL;
+        RunAlert(heading, message, detailLine, 5, NULL, 0, labels, notes, count, focus, NULL, NULL, notesBelow);
+    *xPressed = g_alertXPressed && result >= 0;
+    g_alertXLabels = NULL;
     g_alertXPressed = false;
     return result;
 }

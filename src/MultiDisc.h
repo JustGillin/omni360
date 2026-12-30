@@ -10,11 +10,14 @@
 // happens afterwards, and only when Settings → Library → Group multi-disc
 // games is on.
 //
-// Two entries group only when they share a non-zero title ID, are Xbox 360
-// or Original Xbox games, are not distinct standalones that happen to share
-// that ID (GTA IV and Episodes from Liberty City), and either both headers
-// say they belong to a set of several discs or their names match once a
-// trailing Disc/Disk/DVD/CD token is stripped.
+// Two entries are discs of one game when they share a title ID, aren't the
+// same disc, and either
+//  - both headers say they're one disc of several, whatever they're called:
+//    "Lost Odyssey" and "LO_D2" are discs 1 and 2 of 4; or
+//  - a header doesn't say (ISO2GOD and others leave it blank), and their
+//    names match once "Disc 2", "Play Disc" and the like come off.
+// Never on the title ID alone: GTA IV and Episodes from Liberty City share
+// one, and so can a modded copy of a game.
 
 #define DISC_HINT_NONE    0
 #define DISC_HINT_PLAY    1
@@ -34,18 +37,18 @@ struct DiscNameInfo
     bool hadSuffix;           // a Disc/Disk/DVD/CD token, or Play/Install Disc
 };
 
-// One library entry, as the grouping predicate sees it.
+// One library entry, as grouping sees it. The strings are the entry's own,
+// not copies: comparing thousands of them would be slow otherwise.
 struct MultiDiscEntry
 {
     unsigned long titleId;
     unsigned long contentType;
-    unsigned long mediaId;
     unsigned char discNumber;
-    unsigned char discCount;
+    unsigned char discCount; // as the header has it: above 1, a disc of a set
     unsigned char discHint;
-    bool folder;
-    char displayName[256];
-    char path[512];
+    bool alone;              // never a disc of anything, whatever it says
+    const char *displayName;
+    const char *path;
 };
 
 // Trailing "Disc 1", "- Disc 1", "(Disc 1)", "[Disc 1]", "DVD1", "CD 1",
@@ -62,25 +65,19 @@ void ParseDiscName(const char *name, DiscNameInfo *out);
 // The last part of an Xbox path, for ParseDiscName on a folder.
 const char *MultiDiscLastPart(const char *path);
 
-// Fill missing discNumber / discCount / discHint from the display name, then
-// from the folder or package path. ISO2GOD packages often leave the STFS
-// disc bytes at 0.
+// Fills in what the header leaves out - the disc's number, and whether it's
+// the Play or Install disc - from the display name, then from the folder.
+// discCount stays as the header has it.
 void ApplyDiscNameFallback(MultiDiscEntry *entry);
 
-// STFS metadata: media ID at 0x354, disc number and count at 0x366/0x367.
-// headerLen is how many bytes were read. False if the buffer is too short.
-bool ParseStfsDiscFields(const unsigned char *header, unsigned long headerLen, unsigned long *mediaId,
-                         unsigned char *discNumber, unsigned char *discCount);
+// Whether a and b are two discs of one game - see the top of this file.
+bool MultiDiscCanGroup(const MultiDiscEntry &a, const MultiDiscEntry &b);
 
-// XEX2 optional header 0x00040006: MediaID, TitleID, DiscNum, DiscsInSet.
-// False if this isn't a readable XEX2 execution header.
-bool ParseXexDiscFields(const unsigned char *xex, unsigned long xexLen, unsigned long *titleId,
-                        unsigned long *mediaId, unsigned char *discNumber, unsigned char *discCount);
-
-// Whether a and b are discs of one game. distinctStandalone is true when
-// Omni360 already treats them as two games that share a title ID (covers
-// listed by name). Never groups on title ID alone.
-bool MultiDiscCanGroup(const MultiDiscEntry &a, const MultiDiscEntry &b, bool distinctStandalone);
+// Which set each of count entries belongs to: set[i] is the index of the
+// first entry of its set, i itself for one that starts a set or is on its
+// own. A set has each disc once, so a second release of a game is a set of
+// its own.
+void MultiDiscAssignSets(const MultiDiscEntry *entries, int count, int *set);
 
 // Rank for the default highlight: Play ahead of Install/Content, then the
 // lowest disc number. Lower is better.
@@ -91,9 +88,5 @@ int MultiDiscPlayRank(unsigned char discNumber, unsigned char hint);
 // "on" and anything else (including a value under 3 characters, which
 // GetSettingsPath ignores) leave grouping on.
 bool MultiDiscGroupingSettingOn(const char *value);
-
-// True when path looks like it is still on a mounted drive: a non-empty
-// path whose first part is a drive alias. The caller still checks the file.
-bool MultiDiscPathLooksMounted(const char *path);
 
 #endif

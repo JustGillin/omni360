@@ -15,7 +15,7 @@ DESCRIPTION : Favourites, hidden and renamed games - see GameMarks.h.
 #define GAME_MARKS_FILE "game:\\GameMarks.txt"
 #endif
 #define GAME_MARKS_MAX  2048 // a collection holds a line a game
-#define MARK_NAME_SIZE  512 // a launch file's or a preferred disc's path, at the most
+#define MARK_NAME_SIZE  256 // a launch file's or a preferred disc's path, at the most
 
 enum MarkKind
 {

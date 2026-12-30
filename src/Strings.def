@@ -555,7 +555,7 @@ STR(SCAN_NOW_HELP, "Looks through every folder again for games, homebrew and app
 STR(AUTOSCAN, "AutoScan")
 STR(AUTOSCAN_HELP, "Looks through the folders each time Omni360 starts. Off, it starts with the list from last time - quicker for big libraries - and Scan now finds what's new.")
 STR(GROUP_MULTIDISC, "Group multi-disc games")
-STR(GROUP_MULTIDISC_HELP, "Shows one tile for a game that came on several discs. Off, each disc is listed on its own. Y then Discs still starts any disc.")
+STR(GROUP_MULTIDISC_HELP, "A game that came on several discs is one tile, and Y then Discs lists them. Off, each disc is a tile of its own.")
 STR(CHANGE_FOLDER, "Change folder")
 STR(SCAN_DEPTH, "Scan depth")
 STR(SCAN_DEPTH_VALUE, "Scan depth: {1}")

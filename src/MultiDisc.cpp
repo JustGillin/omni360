@@ -1,7 +1,7 @@
 /*
 FILE : MultiDisc.cpp
 PROJECT : Omni360
-DESCRIPTION : Disc-suffix names, grouping, and STFS/XEX disc fields. See MultiDisc.h.
+DESCRIPTION : Which games are discs of one another, from headers and names. See MultiDisc.h.
               No Xbox headers: tools/test_multidisc compiles this on a PC.
 */
 
@@ -11,12 +11,6 @@ DESCRIPTION : Disc-suffix names, grouping, and STFS/XEX disc fields. See MultiDi
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
-
-static unsigned long ReadBE32(const unsigned char *p)
-{
-    return ((unsigned long)p[0] << 24) | ((unsigned long)p[1] << 16) | ((unsigned long)p[2] << 8) |
-           (unsigned long)p[3];
-}
 
 static int StricmpAscii(const char *a, const char *b)
 {
@@ -254,66 +248,15 @@ void ApplyDiscNameFallback(MultiDiscEntry *entry)
     if (entry->discHint == DISC_HINT_NONE)
         entry->discHint = fromName.hint != DISC_HINT_NONE ? fromName.hint : fromPath.hint;
 
-    if (entry->discNumber == 0)
+    // A header that says 1 of 1 says no more than a blank one does: the
+    // name is what tells its discs apart.
+    if (entry->discNumber == 0 || entry->discCount <= 1)
     {
         if (fromName.discNumber != 0)
             entry->discNumber = fromName.discNumber;
         else if (fromPath.discNumber != 0)
             entry->discNumber = fromPath.discNumber;
     }
-
-    if (entry->discCount <= 1 && entry->discNumber > 1)
-        entry->discCount = entry->discNumber;
-}
-
-bool ParseStfsDiscFields(const unsigned char *header, unsigned long headerLen, unsigned long *mediaId,
-                         unsigned char *discNumber, unsigned char *discCount)
-{
-    if (header == NULL || headerLen < 0x368)
-        return false;
-    if (mediaId != NULL)
-        *mediaId = ReadBE32(header + 0x0354);
-    if (discNumber != NULL)
-        *discNumber = header[0x0366];
-    if (discCount != NULL)
-        *discCount = header[0x0367];
-    return true;
-}
-
-bool ParseXexDiscFields(const unsigned char *xex, unsigned long xexLen, unsigned long *titleId,
-                        unsigned long *mediaId, unsigned char *discNumber, unsigned char *discCount)
-{
-    if (xex == NULL || xexLen < 24 || memcmp(xex, "XEX2", 4) != 0)
-        return false;
-    const unsigned long fieldCount = ReadBE32(xex + 20);
-    if (fieldCount > 0x400 || 24 + fieldCount * 8 > xexLen)
-        return false;
-
-    unsigned long infoOffset = 0;
-    bool found = false;
-    for (unsigned long i = 0; i < fieldCount; ++i)
-    {
-        const unsigned char *field = xex + 24 + i * 8;
-        if (ReadBE32(field) == 0x00040006UL)
-        {
-            infoOffset = ReadBE32(field + 4);
-            found = true;
-            break;
-        }
-    }
-    if (!found || infoOffset > xexLen || xexLen - infoOffset < 20)
-        return false;
-
-    const unsigned char *info = xex + infoOffset;
-    if (mediaId != NULL)
-        *mediaId = ReadBE32(info + 0);
-    if (titleId != NULL)
-        *titleId = ReadBE32(info + 12);
-    if (discNumber != NULL)
-        *discNumber = info[18];
-    if (discCount != NULL)
-        *discCount = info[19];
-    return true;
 }
 
 static bool IsDiscGameKind(unsigned long contentType)
@@ -321,51 +264,67 @@ static bool IsDiscGameKind(unsigned long contentType)
     return contentType == MULTI_DISC_CONTENT_GOD || contentType == MULTI_DISC_CONTENT_XBOX;
 }
 
-static bool DistinctIdentity(const MultiDiscEntry &a, const MultiDiscEntry &b)
+// Whether they're the same disc, as far as their numbers and names say.
+static bool SameDisc(const MultiDiscEntry &a, const MultiDiscEntry &b)
 {
-    if (a.discNumber != 0 && b.discNumber != 0 && a.discNumber != b.discNumber)
-        return true;
-    if (a.mediaId != 0 && b.mediaId != 0 && a.mediaId != b.mediaId)
-        return true;
-    if (a.path[0] != '\0' && b.path[0] != '\0' && StricmpAscii(a.path, b.path) != 0)
-        return true;
-    return false;
+    if (a.discNumber != b.discNumber)
+        return false;
+    return a.discNumber != 0 || a.discHint == b.discHint; // no numbers: "Play Disc" and "Install Disc"
 }
 
-bool MultiDiscCanGroup(const MultiDiscEntry &a, const MultiDiscEntry &b, bool distinctStandalone)
+static bool HeaderSaysSet(const MultiDiscEntry &e)
 {
-    if (distinctStandalone)
+    return e.discCount > 1 && e.discNumber >= 1;
+}
+
+// Whether its name, or its folder's, says it's a disc.
+static bool NamedAsDisc(const MultiDiscEntry &e)
+{
+    DiscNameInfo info;
+    ParseDiscName(e.displayName, &info);
+    if (!info.hadSuffix)
+        ParseDiscName(MultiDiscLastPart(e.path), &info);
+    return info.hadSuffix;
+}
+
+bool MultiDiscCanGroup(const MultiDiscEntry &a, const MultiDiscEntry &b)
+{
+    // The title IDs first: it's what nearly every pair differs by.
+    if (a.titleId != b.titleId || a.titleId == 0 || a.alone || b.alone || SameDisc(a, b))
         return false;
-    if (a.titleId == 0 || b.titleId == 0 || a.titleId != b.titleId)
-        return false;
+    if (HeaderSaysSet(a) && HeaderSaysSet(b))
+        return true;
+
     if (!IsDiscGameKind(a.contentType) || !IsDiscGameKind(b.contentType))
         return false;
-
     char nameA[256], nameB[256];
     StrippedDiscName(a.displayName, nameA, sizeof(nameA));
     StrippedDiscName(b.displayName, nameB, sizeof(nameB));
-    if (nameA[0] == '\0' || nameB[0] == '\0' || StricmpAscii(nameA, nameB) != 0)
+    if (nameA[0] == '\0' || StricmpAscii(nameA, nameB) != 0)
         return false;
+    return NamedAsDisc(a) || NamedAsDisc(b);
+}
 
-    DiscNameInfo infoA, infoB;
-    ParseDiscName(a.displayName, &infoA);
-    ParseDiscName(b.displayName, &infoB);
-    if (!infoA.hadSuffix)
-        ParseDiscName(MultiDiscLastPart(a.path), &infoA);
-    if (!infoB.hadSuffix)
-        ParseDiscName(MultiDiscLastPart(b.path), &infoB);
-
-    const bool setA = a.discCount > 1 && a.discNumber >= 1;
-    const bool setB = b.discCount > 1 && b.discNumber >= 1;
-    if (setA && setB && DistinctIdentity(a, b))
-        return true;
-
-    // ISO2GOD and some folder copies leave disc bytes at 0: group when the
-    // names carried a disc token and the stripped titles match.
-    if ((infoA.hadSuffix || infoB.hadSuffix) && DistinctIdentity(a, b))
-        return true;
-
-    return false;
+void MultiDiscAssignSets(const MultiDiscEntry *entries, int count, int *set)
+{
+    for (int i = 0; i < count; ++i)
+    {
+        set[i] = i;
+        const unsigned long titleId = entries[i].titleId;
+        if (titleId == 0 || entries[i].alone)
+            continue;
+        for (int first = 0; first < i && set[i] == i; ++first)
+        {
+            if (entries[first].titleId != titleId || set[first] != first ||
+                !MultiDiscCanGroup(entries[first], entries[i]))
+                continue;
+            bool hasIt = false;
+            for (int m = first + 1; m < i && !hasIt; ++m)
+                hasIt = set[m] == first && SameDisc(entries[m], entries[i]);
+            if (!hasIt)
+                set[i] = first;
+        }
+    }
 }
 
 int MultiDiscPlayRank(unsigned char discNumber, unsigned char hint)
@@ -386,12 +345,4 @@ bool MultiDiscGroupingSettingOn(const char *value)
     // Case-insensitive, as _stricmp on the console.
     return !(tolower((unsigned char)value[0]) == 'o' && tolower((unsigned char)value[1]) == 'f' &&
              tolower((unsigned char)value[2]) == 'f' && value[3] == '\0');
-}
-
-bool MultiDiscPathLooksMounted(const char *path)
-{
-    if (path == NULL || path[0] == '\0')
-        return false;
-    const char *colon = strchr(path, ':');
-    return colon != NULL && colon != path;
 }

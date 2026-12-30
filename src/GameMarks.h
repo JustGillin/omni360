@@ -55,11 +55,11 @@ const char *LaunchFileFor(unsigned long titleId, const char *folder);
 // file NULL or empty goes back to the usual.
 bool SetLaunchFile(unsigned long titleId, const char *folder, const char *file);
 
-// The disc A starts for a grouped multi-disc game, picked with X on Choose
-// a disc. Known by title ID and the stripped base name, so GTA IV and
-// Episodes from Liberty City keep separate marks. path is the disc's folder
-// or package; mediaId and discNumber find it again after Y → Move to default
-// moves the files. path NULL if none is saved.
+// The disc A starts for a multi-disc game without asking, picked with X on
+// Choose a disc. Known by title ID and the name without the disc part, so
+// GTA IV and Episodes from Liberty City each have their own. path is the
+// disc's folder or package; discNumber, or mediaId for a disc without one,
+// finds it again after Y → Move to default moves the files.
 struct PreferredDisc
 {
     char path[512];
