@@ -27854,6 +27854,16 @@ static void FollowCarouselPage(Shell &shell)
         else if (!g_pageCarousels[g_carouselPage].on)
             UseCarouselPage(shell, 0);
     }
+    // Page 1's first carousel is the one in use at the start, and it may have
+    // been taken away with another left on its page. That one, then: with one
+    // that's off in use, the D-pad couldn't get down off the page buttons
+    // (issue #209).
+    if (!g_pageCarousels[g_carouselPage].on)
+    {
+        const int left = FirstCarouselOn(UI_HOME_CAROUSEL_SLOT_PAGE(g_carouselPage));
+        if (left >= 0)
+            UseCarouselPage(shell, left);
+    }
     const int page = HomeFocusPage(shell);
     if (page >= 0 && page != UI_HOME_CAROUSEL_SLOT_PAGE(g_carouselPage) && FirstCarouselOn(page) >= 0)
         UseCarouselPage(shell, FirstCarouselOn(page));
@@ -31820,27 +31830,29 @@ static int HomeFocusSpots(const HomePageView &home, HomeFocusSpot *out)
             if (got)
                 ADD_SPOT(kWidgets[i], c, UiHomePartPage(UiHomeFocusPart(kWidgets[i], c)));
         }
+    // The one in use has no place while it's off - page 1 with its carousel
+    // taken away - and the other pages' can still be gone to.
     float gx, gy, gw, gh, hereX, hereY;
-    if (UiHomeGamesRect(&gx, &gy, &gw, &gh))
+    const bool inUse = UiHomeGamesRect(&gx, &gy, &gw, &gh);
+    UiHomePageShift(UI_HOME_CAROUSEL_SLOT_PAGE(g_carouselPage), &hereX, &hereY);
+    for (int slot = 0; slot < UI_HOME_CAROUSEL_SLOTS; ++slot)
     {
-        UiHomePageShift(UI_HOME_CAROUSEL_SLOT_PAGE(g_carouselPage), &hereX, &hereY);
-        for (int slot = 0; slot < UI_HOME_CAROUSEL_SLOTS; ++slot)
+        const int p = UI_HOME_CAROUSEL_SLOT_PAGE(slot);
+        if (slot == g_carouselPage || !g_pageCarousels[slot].on || !UiHomePageExists(lay, p))
+            continue;
+        if (!UiHomeGhostRect(slot, &x, &y, &w, &h))
         {
-            const int p = UI_HOME_CAROUSEL_SLOT_PAGE(slot);
-            if (slot == g_carouselPage || !g_pageCarousels[slot].on || !UiHomePageExists(lay, p))
-                continue;
-            if (!UiHomeGhostRect(slot, &x, &y, &w, &h))
-            {
-                // Not drawn: where the one in use would be on its page.
-                float sx, sy;
-                UiHomePageShift(p, &sx, &sy);
-                x = gx - hereX + sx;
-                y = gy - hereY + sy;
-                w = gw;
-                h = gh;
-            }
-            ADD_SPOT(HOME_FOCUS_RECENTS, 1000 + slot, p);
+            // Not drawn: where the one in use would be on its page, or with
+            // none in use, across the middle of it.
+            float sx, sy, pw, ph;
+            UiHomePageShift(p, &sx, &sy);
+            UiHomePageSize(&pw, &ph);
+            x = sx + (inUse ? gx - hereX : 0.0f);
+            y = sy + (inUse ? gy - hereY : ph * 0.25f);
+            w = inUse ? gw : pw;
+            h = inUse ? gh : ph * 0.5f;
         }
+        ADD_SPOT(HOME_FOCUS_RECENTS, 1000 + slot, p);
     }
 #undef ADD_SPOT
     return n;
