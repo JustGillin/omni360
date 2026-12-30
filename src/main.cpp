@@ -38104,11 +38104,11 @@ int main()
     ClearAvatarEditorReturn();
     // The Guide plugin, for Omni360 Home in the Guide, or only to count the
     // time played.
+    bool sayPowerOff = false; // over the first page drawn, below
     if (GuideHomeOn())
-        LoadGuidePlugin();
+        sayPowerOff = LoadGuidePlugin() == GUIDE_PLUGIN_ALREADY && GuidePluginNeedsPowerOff(CURRENT_VERSION);
     else if (PlayTimeOn())
         LoadGuidePlugin(false);
-
 
     // From here on the screen belongs to the UI rather than the debug console.
     // The dprintf calls stay - they're the log, and the log is still how
@@ -38500,6 +38500,7 @@ int main()
     double lastParts[PART_COUNT];
     double lastStart = 0.0, lastEnd = 0.0;
     int lastPage = 0;
+    DWORD shellDrawnAt = 0; // when the first page was drawn
     DWORD profileLookChecked = GetTickCount() - 250;
 
     for (;;)
@@ -38781,6 +38782,17 @@ int main()
 
         bool acted = false; // something ran that took over the screen
         bool exitRequested = false;
+        // The Guide's plugin is still the version before the update's. Said
+        // once, when the first page has faded in to say it over.
+        if (sayPowerOff && shellDrawnAt != 0 && GetTickCount() - shellDrawnAt > 1500)
+        {
+            sayPowerOff = false;
+            GuidePluginPowerOffSaid(CURRENT_VERSION);
+            ShowAlertUI(Tr(STR_GUIDE_OLD), Tr(STR_GUIDE_OLD_DETAIL), NULL, NULL, NULL);
+            ResyncUiInput();
+            shell.stale = true;
+            continue;
+        }
         const unsigned long focusBefore = (pressed != 0 || input.nav != 0) ? FocusSignature(shell) : 0;
         const int pageBefore = shell.page; // a move onto another page plays page.wav
 
@@ -41296,11 +41308,10 @@ int main()
             break;
         }
 
-        static bool firstFrameLogged = false;
-        if (!firstFrameLogged)
+        if (shellDrawnAt == 0)
         {
             StartupStep("first library frame");
-            firstFrameLogged = true;
+            shellDrawnAt = GetTickCount();
         }
 
         // Which part of a slow frame took the time, for the next frame to

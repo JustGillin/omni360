@@ -133,6 +133,14 @@ enum GuidePluginResult
 };
 GuidePluginResult LoadGuidePlugin(bool guide = true);
 
+// After an update of Omni360's: true when the plugin loaded is still the old
+// version's (issue #187), as it is until the console is turned off, and
+// version - this one - hasn't said so yet. LoadGuidePlugin doesn't write the
+// file while a plugin is loaded, so a file that isn't the plugin inside this
+// XEX is the old one's. Then GuidePluginPowerOffSaid, once it's been said.
+bool GuidePluginNeedsPowerOff(const char *version);
+void GuidePluginPowerOffSaid(const char *version);
+
 // Loads a system module - a plugin or a trainer - through DashLaunch's
 // StartSysModule, given its device path (\Device\Harddisk0\...). False
 // if DashLaunch isn't there or didn't answer within 5 s; else its NTSTATUS

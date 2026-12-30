@@ -864,6 +864,8 @@ typedef DWORD (*DLaunchStartSysModuleFn)(char *modulePath);
 // Markers beside it, for the plugin (GuidePlugin/main.cpp's names): leave the
 // Guide alone, and the Avatar Editor was opened from here.
 #define GUIDE_PLUGIN_NO_GUIDE "Omni360Guide.noguide"
+// Which version said the console needs turning off for its new plugin.
+#define GUIDE_PLUGIN_SAID     "Omni360Guide.said"
 #define AVATAR_RETURN_FILE    "AvatarReturn"
 
 struct GuidePluginLoad
@@ -885,39 +887,61 @@ static DWORD WINAPI GuidePluginLoadEntry(LPVOID parameter)
     return 0;
 }
 
+// The plugin inside Omni360's XEX. False if this build has none.
+static bool GuidePluginInside(PVOID *data, ULONG *size)
+{
+    *data = NULL;
+    *size = 0;
+    if (XGetModuleSection(GetModuleHandle(NULL), GUIDE_PLUGIN_SECTION, data, size) && *data != NULL && *size != 0)
+        return true;
+    dprintf("[guide] this build has no plugin inside it\n");
+    return false;
+}
+
+enum GuidePluginFile
+{
+    GUIDE_FILE_NONE,  // none there, or it can't be read
+    GUIDE_FILE_SAME,  // the plugin inside this XEX
+    GUIDE_FILE_OTHER  // another version's
+};
+
+// What the plugin's file at path is, against the one inside this XEX.
+static GuidePluginFile CompareGuidePlugin(const char *path, const void *data, ULONG size)
+{
+    FILE *in = NULL;
+    if (fopen_s(&in, path, "rb") != 0 || in == NULL)
+        return GUIDE_FILE_NONE;
+    bool same = true;
+    unsigned char buffer[16 * 1024];
+    ULONG at = 0;
+    size_t got;
+    while (same && (got = fread(buffer, 1, sizeof(buffer), in)) > 0)
+    {
+        same = at + got <= size && memcmp(buffer, (const unsigned char *)data + at, got) == 0;
+        at += (ULONG)got;
+    }
+    const bool failed = ferror(in) != 0;
+    fclose(in);
+    if (failed)
+        return GUIDE_FILE_NONE;
+    return same && at == size ? GUIDE_FILE_SAME : GUIDE_FILE_OTHER;
+}
+
 // The plugin, from inside Omni360's XEX, to the folder beside Omni360's own
 // files - unless the one there is the same already, so it isn't rewritten
 // every start.
 static bool WriteGuidePlugin()
 {
-    PVOID data = NULL;
-    ULONG size = 0;
-    if (!XGetModuleSection(GetModuleHandle(NULL), GUIDE_PLUGIN_SECTION, &data, &size) || data == NULL || size == 0)
-    {
-        dprintf("[guide] this build has no plugin inside it\n");
+    PVOID data;
+    ULONG size;
+    if (!GuidePluginInside(&data, &size))
         return false;
-    }
 
     char folder[512], copy[600];
     OwnDataFolder(folder, sizeof(folder), false);
     OwnDataPath(GUIDE_PLUGIN_NAME, copy, sizeof(copy), false);
-    FILE *in = NULL;
-    if (fopen_s(&in, copy, "rb") == 0 && in != NULL)
-    {
-        // The same bytes? Then it's this version, written before.
-        bool same = true;
-        unsigned char buffer[16 * 1024];
-        ULONG at = 0;
-        size_t got;
-        while (same && (got = fread(buffer, 1, sizeof(buffer), in)) > 0)
-        {
-            same = at + got <= size && memcmp(buffer, (const unsigned char *)data + at, got) == 0;
-            at += (ULONG)got;
-        }
-        fclose(in);
-        if (same && at == size)
-            return true;
-    }
+    if (CompareGuidePlugin(copy, data, size) == GUIDE_FILE_SAME)
+        return true;
 
     CreateDirectoryA(folder, NULL);
     FILE *out = NULL;
@@ -1025,6 +1049,44 @@ GuidePluginResult LoadGuidePlugin(bool guide)
     dprintf("[guide] DashLaunch loading %s: status %08lX, now loaded: %s (%p)\n", pluginDevice,
             (unsigned long)status, loaded != NULL ? "yes" : "no", loaded);
     return loaded != NULL ? GUIDE_PLUGIN_LOADED : GUIDE_PLUGIN_FAILED;
+}
+
+bool GuidePluginNeedsPowerOff(const char *version)
+{
+    HANDLE loaded = NULL;
+    if (XexGetModuleHandle((PSZ)GUIDE_PLUGIN_NAME, &loaded) < 0 || loaded == NULL)
+        return false;
+    PVOID data;
+    ULONG size;
+    char path[600];
+    OwnDataPath(GUIDE_PLUGIN_NAME, path, sizeof(path), false);
+    if (!GuidePluginInside(&data, &size) || CompareGuidePlugin(path, data, size) != GUIDE_FILE_OTHER)
+        return false;
+
+    char said[32] = "";
+    OwnDataPath(GUIDE_PLUGIN_SAID, path, sizeof(path), false);
+    FILE *in = NULL;
+    if (fopen_s(&in, path, "rb") == 0 && in != NULL)
+    {
+        said[fread(said, 1, sizeof(said) - 1, in)] = '\0';
+        fclose(in);
+    }
+    const bool saidAlready = strcmp(said, version) == 0;
+    dprintf("[guide] the plugin loaded is another version's, until the console is turned off%s\n",
+            saidAlready ? " (said already)" : "");
+    return !saidAlready;
+}
+
+void GuidePluginPowerOffSaid(const char *version)
+{
+    char path[600];
+    OwnDataPath(GUIDE_PLUGIN_SAID, path, sizeof(path), false);
+    FILE *out = NULL;
+    if (fopen_s(&out, path, "wb") == 0 && out != NULL)
+    {
+        fwrite(version, 1, strlen(version), out);
+        fclose(out);
+    }
 }
 
 // The Avatar Editor is a system file, as the XNA launcher is, beside its

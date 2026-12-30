@@ -1413,6 +1413,8 @@ STR(GUIDE_HOME_OFF_DETAIL, "It leaves the Guide the next time the console starts
 STR(GUIDE_HOME_NOVA, "Aurora's Guide plugin is running, and it has the Guide's Home tab. Restart the console and open Omni360 first to use Omni360 Home instead.")
 STR(GUIDE_HOME_NO_DASHLAUNCH, "This needs DashLaunch, which isn't running on this console.")
 STR(GUIDE_HOME_FAILED, "Omni360 Home couldn't be added to the Guide. DebugInfo.txt says why.")
+STR(GUIDE_OLD, "Turn the console off and on")
+STR(GUIDE_OLD_DETAIL, "That finishes the Omni360 update. Until then, the Guide keeps using the previous version.")
 STR(GUIDE_TEMPS, "Info in the Guide")
 STR(PLAY_TIME, "Count time played")
 STR(PLAY_TIME_HELP, "Counts how long you play each game and shows it on the game's page. Needs DashLaunch.")
