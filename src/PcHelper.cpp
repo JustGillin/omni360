@@ -13,6 +13,7 @@
 
 #define HELPER_PORT        36060
 #define HELPER_FRESH_MS    15000 // it announces every 3 seconds
+#define HELPER_LOOK_MS     15000 // how long after startup it's worth waiting for
 #define XBOX_SO_BYPASS_SECURITY 0x5801
 
 // What this console and the helper say to each other - helper/version.go's
@@ -55,6 +56,8 @@ static void CopyOut(char *out, unsigned int outSize, const char *from)
     strncpy(out, from, outSize - 1);
     out[outSize - 1] = '\0';
 }
+
+static DWORD g_listeningSince = 0; // 0 until StartPcHelperListener
 
 static bool FreshLocked() { return g_heardEver && GetTickCount() - g_heardAt <= HELPER_FRESH_MS; }
 
@@ -452,6 +455,7 @@ bool PcHelperKnownUrl(char *url, unsigned int urlSize)
 void StartPcHelperListener()
 {
     EnsureLock();
+    g_listeningSince = GetTickCount();
     HANDLE h = CreateThread(NULL, 0, ListenEntry, NULL, 0, NULL);
     // The housekeeping core, clear of the UI's core 0.
     if (h != NULL)
@@ -904,6 +908,16 @@ void PcHelperPrefetch(const char *item, const char *file, const char *auth)
         free(job);
     else
         CloseHandle(h);
+}
+
+bool PcHelperStillLooking()
+{
+    EnsureLock();
+    EnterCriticalSection(&g_helperLock);
+    const bool looking = g_enabled && g_pairedToken[0] != '\0' && !FreshLocked() && g_listeningSince != 0 &&
+                         GetTickCount() - g_listeningSince < HELPER_LOOK_MS;
+    LeaveCriticalSection(&g_helperLock);
+    return looking;
 }
 
 // --- What the PC has fetched ahead, for the Queue's waiting rows ---------

@@ -74,6 +74,12 @@ bool PcHelperIsPaired();
 bool PcHelperUrl(char *url, unsigned int urlSize, char *token, unsigned int tokenSize,
                  char *name, unsigned int nameSize);
 
+// True for the first seconds after StartPcHelperListener, while a paired
+// helper that's turned on hasn't been heard yet. What was left in the Queue
+// starts straight away, and without waiting for this it went to archive.org
+// for a game the PC had fetched while the console was off (2026-12-30).
+bool PcHelperStillLooking();
+
 // Pairing is a request the user allows on the PC. RequestPair asks the helper
 // heard most recently and gets a request id and the 4-digit code both screens
 // show. WaitPair then waits up to about 20 seconds for the answer:

@@ -81,6 +81,14 @@ inline void MeterNote(TransferMeter &m, unsigned long now, int what, unsigned lo
         m.based = true;
         return;
     }
+    // The wait for the first byte is no part of how fast it goes: a RAR's
+    // unpacking waits for 32 MB to land, and counting that read as 32 hours
+    // left on a game with 40 minutes to go (2026-12-30).
+    if (m.measuredMs == 0 && moved == m.moved)
+    {
+        m.at = now;
+        return;
+    }
     const unsigned long ms = now - m.at;
     if (ms < METER_SAMPLE_MS)
         return;

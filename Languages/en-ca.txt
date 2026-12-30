@@ -1591,6 +1591,7 @@ READING_THE_ARCHIVE = Reading the archive
 UNPACKING = Unpacking
 DOWNLOADING_AND_UNPACKING = Downloading and unpacking
 DOWNLOADING_AND_INSTALLING = Downloading and installing
+DOWNLOADED_WAITING_TO_INSTALL = Downloaded, waiting to install
 THE_ARCHIVE_DOESNT_HOLD_A = The archive doesn't hold a game to launch.
 COULDNT_WRITE_THE_GAME = Sorry, couldn't write the game
 CHECK_THE_DRIVE_THE_GAMES = Check the drive the games folder is on, then try again.

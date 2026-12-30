@@ -62,6 +62,10 @@ A disc game has to be unpacked and written out as Games on Demand, and that's no
 
 How long the download takes varies from one run to the next, but the install no longer adds much to it. Compilations and add-on discs still install once they've downloaded, and so does every game when **Install games as** is set to folders.
 
+A game that comes as a compressed RAR is held up by the unpacking: DiRT 2, 5.2 GB, had downloaded in about 15 minutes and was unpacked after 50, with nothing left to install by then (30 December 2026).
+
+**The next game doesn't wait for that.** Once a game has downloaded, the next one in the Queue starts, if the drive has room for both. PocketBike Racer (0.7 GB) had downloaded in 1:15 and took 7:10 to unpack; Overlord II (1.8 GB), queued behind it, downloaded meanwhile in 3:40 and was installed two and a half minutes after its turn came. The unpacking was no slower for it: 7:23 with nothing downloading beside it (30 December 2026).
+
 DLC that comes as a compressed RAR is held up by the unpacking instead. One 655 MB pack downloaded at 8 MB/s and unpacked at 2.2 to 2.8 (29 December 2026), so it was done downloading long before it was installed.
 
 ## Why the PC helper can be faster

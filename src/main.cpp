@@ -32759,7 +32759,7 @@ static void SnapshotQueue(Shell &shell, const Library &lib)
             const char *phase = job.phase[0] != '\0' ? job.phase : Tr(STR_STARTING);
             // What it's doing and how far into that - the bar's segments
             // already show which step it's on, so no "Step 2 of 2".
-            if (job.stepCount > 1 && job.stepFraction >= 0.0f)
+            if (job.stepCount > 1 && job.stepFraction >= 0.0f && !job.downloadedAhead)
                 TrFormat(status, statusSize, STR_PHASE_PCT, phase,
                          TrNum((int)((job.stepFraction > 1.0f ? 1.0f : job.stepFraction) * 100.0f)));
             else
