@@ -60,17 +60,19 @@ struct LogWriteLock
 };
 static LogWriteLock g_logWriteLock;
 
-static void AppendLogFile(const char *text, size_t len)
+// False if the file couldn't be opened: it can't be while something is reading
+// it, such as an FTP client copying it.
+static bool AppendLogFile(const char *text, size_t len)
 {
 	if (len == 0)
-		return;
+		return true;
 	FILE* fp = NULL;
 	fopen_s(&fp, LOG_FILE_PATH, "ab");
-	if (fp)
-	{
-		fwrite(text, 1, len, fp);
-		fclose(fp);
-	}
+	if (fp == NULL)
+		return false;
+	fwrite(text, 1, len, fp);
+	fclose(fp);
+	return true;
 }
 
 void LogFlush()
@@ -82,7 +84,19 @@ void LogFlush()
 	memcpy(writing, g_logPending, len);
 	g_logPendingLen = 0;
 	LeaveCriticalSection(&g_logLock.cs);
-	AppendLogFile(writing, len);
+	if (!AppendLogFile(writing, len))
+	{
+		// Back in front of whatever has come since, for the next time. If
+		// there isn't room for both, the oldest are the ones to keep: they
+		// say what went wrong first.
+		EnterCriticalSection(&g_logLock.cs);
+		if (g_logPendingLen > LOG_PENDING_SIZE - len)
+			g_logPendingLen = LOG_PENDING_SIZE - len;
+		memmove(g_logPending + len, g_logPending, g_logPendingLen);
+		memcpy(g_logPending, writing, len);
+		g_logPendingLen += len;
+		LeaveCriticalSection(&g_logLock.cs);
+	}
 	LeaveCriticalSection(&g_logWriteLock.cs);
 }
 
