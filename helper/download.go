@@ -512,8 +512,9 @@ func saveProgress(path string, done []bool) {
 }
 
 // makeRoom removes the least recently used downloads until the cache is under
-// its limit, leaving keep and anything still downloading alone. A new
-// download's own size isn't known yet, so the limit is a little soft.
+// its limit, leaving keep, anything still downloading and what the console is
+// reading alone. A new download's own size isn't known yet, so the limit is a
+// little soft.
 func (s *store) makeRoom(keep string) {
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
@@ -548,7 +549,7 @@ func (s *store) makeRoom(keep string) {
 	busy := map[string]bool{keep: true}
 	s.mu.Lock()
 	for _, d := range s.all {
-		if size, _ := d.progress(); size == 0 || d.busy() {
+		if size, _ := d.progress(); size == 0 || d.busy() || d.foreground() {
 			busy[d.path] = true
 		}
 	}
@@ -561,16 +562,20 @@ func (s *store) makeRoom(keep string) {
 		if busy[f.path] {
 			continue
 		}
-		os.Remove(f.path)
-		os.Remove(f.path + ".progress")
-		total -= f.size
+		// One used since the helper started is still open, even with all of
+		// it here, and Windows won't delete it until its workers let go. Its
+		// progress goes only once it has: without that, what's left behind
+		// takes its space and is no use to anyone.
 		s.mu.Lock()
 		for k, d := range s.all {
 			if d.path == f.path {
 				delete(s.all, k)
+				d.stop()
 			}
 		}
 		s.mu.Unlock()
+		s.removeSoon(f.path)
+		total -= f.size
 		log.Printf("made room: removed an old download (%d MB)", f.size>>20)
 	}
 }
