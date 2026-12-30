@@ -8794,10 +8794,11 @@ static void DrawUpdateProgress(unsigned long long done, unsigned long long total
     RenderStatusFrame(Tr(STR_UPDATING), message, detail);
 }
 
-// Restarting ends whatever's running, so updating waits for the Queue.
-static bool AnythingQueued()
+// Restarting ends whatever's running, so updating waits for the Queue. Not for
+// what's paused there: that's saved, and is there to resume afterwards.
+static bool QueueBusy()
 {
-    return PendingDownloadCount() > 0 || PendingGameJobCount() > 0 || PendingDiscJobCount() > 0;
+    return RunningJobCount() > 0;
 }
 
 static void InstallUpdateAndRestart(const UpdateInfo &info, bool automatic);
@@ -8819,7 +8820,7 @@ static void ShowUpdate()
     heading[sizeof(heading) - 1] = '\0';
 
     const bool installable = UpdateInstallable(info);
-    const bool busy = AnythingQueued();
+    const bool busy = QueueBusy();
     char getItFrom[160];
     TrFormat(getItFrom, sizeof(getItFrom), STR_UPDATE_GET_IT_FROM, UPDATE_RELEASES_PAGE);
     const char *foot = !installable ? getItFrom
@@ -32856,7 +32857,7 @@ static void PollUpdateCheck(Shell &shell)
         firstAnswer = false;
     if (state == UPDATE_AVAILABLE && atStart && UpdateChecksOn() && AutoUpdateOn() && UpdateInstallable(info))
     {
-        if (!AnythingQueued())
+        if (!QueueBusy())
         {
             announced = true;
             dprintf("[update] %s found at start: installing it by itself\n", info.version);
