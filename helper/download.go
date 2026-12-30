@@ -35,8 +35,7 @@ type download struct {
 	size       int64
 	auth       string
 
-	directMu sync.Mutex
-	direct   string // the datanode archive.org redirected to, used from then on
+	servers servers // where it can come from (servers.go)
 
 	mu       sync.Mutex
 	cond     *sync.Cond
@@ -126,6 +125,7 @@ func (s *store) get(item, file, auth string) (*download, error) {
 		return d, nil
 	}
 	d.failed = nil
+	d.servers.reset()
 	if err := s.start(d); err != nil {
 		d.failed = err
 		return nil, err
@@ -178,48 +178,17 @@ func (s *store) start(d *download) error {
 	return nil
 }
 
-func (s *store) request(d *download, method string, rangeHeader string) (*http.Response, error) {
-	d.directMu.Lock()
-	target := d.direct
-	d.directMu.Unlock()
-	if target == "" {
-		target = archiveURL(d.item, d.file)
-	}
-	req, err := http.NewRequest(method, target, nil)
-	if err != nil {
-		return nil, err
-	}
-	if d.auth != "" {
-		req.Header.Set("Authorization", d.auth)
-	}
-	if rangeHeader != "" {
-		req.Header.Set("Range", rangeHeader)
-	}
-	req.Header.Set("User-Agent", "Omni360Helper/1")
-	resp, err := s.http.Do(req)
-	if err == nil && resp.Request.URL.String() != target {
-		d.directMu.Lock()
-		d.direct = resp.Request.URL.String()
-		d.directMu.Unlock()
-		log.Printf("%s comes from %s", d.file, resp.Request.URL.Host)
-	}
-	return resp, err
-}
-
 func (s *store) remoteSize(d *download) (int64, error) {
-	resp, err := s.request(d, "GET", "bytes=0-0")
+	r, err := s.open(d, "bytes=0-0")
 	if err != nil {
 		return 0, err
 	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusPartialContent {
-		return 0, fmt.Errorf("archive.org answered %s", resp.Status)
+	defer r.close()
+	if r.resp.StatusCode != http.StatusPartialContent {
+		return 0, fmt.Errorf("archive.org answered %s", r.resp.Status)
 	}
-	var a, b, total int64
-	if _, err := fmt.Sscanf(resp.Header.Get("Content-Range"), "bytes %d-%d/%d", &a, &b, &total); err != nil {
-		return 0, errors.New("no size from archive.org")
-	}
-	return total, nil
+	_, total, err := contentRange(r.resp)
+	return total, err
 }
 
 // foregroundBusy is whether a download the console is reading has anything
@@ -297,21 +266,25 @@ func (s *store) worker(d *download, f *os.File) {
 		d.inFlight++
 		d.mu.Unlock()
 
+		s.chooseServer(d)
+
 		// A connection from the shared pool: five downloads of sixteen
 		// connections each was eighty at once, and archive.org answered that
 		// with refusals and stalls.
 		s.slots <- struct{}{}
 		var err error
+		var got int64 // of the chunk, kept from one try to the next
 		for attempt := 1; ; attempt++ {
-			if err = s.fetchChunk(d, f, c); err == nil {
+			if err = s.fetchChunk(d, f, c, &got); err == nil {
 				break
 			}
 			// Only a real refusal ends the download; anything else - a stall,
 			// a 503, a dropped connection - is tried again, a little later
 			// each time. One bad chunk failing the whole download made the
 			// console's next request start it over, and time out waiting.
+			// One server refusing isn't that: archive.org has the last word.
 			var refused *statusError
-			if errors.As(err, &refused) && (refused.code == 401 || refused.code == 403 || refused.code == 404) {
+			if errors.Is(err, errChanged) || (errors.As(err, &refused) && refused.final) {
 				break
 			}
 			d.mu.Lock()
@@ -320,8 +293,13 @@ func (s *store) worker(d *download, f *os.File) {
 			if dropped {
 				break
 			}
+			if errors.Is(err, errMoved) {
+				attempt--
+				continue
+			}
 			log.Printf("chunk %d of %s: %v (try %d)", c, d.file, err, attempt)
-			wait := time.Duration(attempt) * 2 * time.Second
+			// The first at once: there's often another server to go to.
+			wait := time.Duration(attempt-1) * 2 * time.Second
 			if wait > 30*time.Second {
 				wait = 30 * time.Second
 			}
@@ -344,31 +322,48 @@ func (s *store) worker(d *download, f *os.File) {
 	}
 }
 
-func (s *store) fetchChunk(d *download, f *os.File, c int) error {
-	from := int64(c) * chunkSize
-	to := from + chunkSize
+// fetchChunk fetches what's missing of chunk c: got of it is on disk already,
+// and what this adds is counted there even if it fails.
+func (s *store) fetchChunk(d *download, f *os.File, c int, got *int64) error {
+	from := int64(c)*chunkSize + *got
+	to := int64(c+1) * chunkSize
 	if to > d.size {
 		to = d.size
 	}
-	resp, err := s.request(d, "GET", fmt.Sprintf("bytes=%d-%d", from, to-1))
+	r, err := s.open(d, fmt.Sprintf("bytes=%d-%d", from, to-1))
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusPartialContent {
-		return &statusError{resp.StatusCode, resp.Status}
+	defer r.close()
+	if err := r.check(from, d.size); err != nil {
+		return err
 	}
-	_, err = io.Copy(io.NewOffsetWriter(f, from), countingReader{io.LimitReader(resp.Body, to-from), &s.received})
-	return err
+	r.slow = func() { s.crawling(d) }
+	n, err := io.Copy(io.NewOffsetWriter(f, from), countingReader{io.LimitReader(r, to-from), &s.received})
+	*got += n
+	if err == nil && n < to-from {
+		err = io.ErrUnexpectedEOF
+	}
+	if err != nil {
+		if !errors.Is(err, errMoved) {
+			d.servers.strike(r.from)
+		}
+		return err
+	}
+	d.servers.finished(r.from)
+	return nil
 }
 
 // statusError is archive.org answering with something other than the range.
 type statusError struct {
 	code   int
 	status string
+	final  bool // archive.org's own refusal, not just one of its servers'
 }
 
 func (e *statusError) Error() string { return "archive.org answered " + e.status }
+
+func (e *statusError) refusal() bool { return e.code == 401 || e.code == 403 || e.code == 404 }
 
 // waitFor blocks until bytes [from, to) are on disk or the download fails.
 func (d *download) waitFor(from, to int64) error {
@@ -622,15 +617,15 @@ func (d *download) have(from, to int64) bool {
 // chunk queue and its connection pool - for a small read the console is
 // waiting on.
 func (s *store) fetchRange(d *download, from, to int64) ([]byte, error) {
-	resp, err := s.request(d, "GET", fmt.Sprintf("bytes=%d-%d", from, to-1))
+	r, err := s.open(d, fmt.Sprintf("bytes=%d-%d", from, to-1))
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusPartialContent {
-		return nil, &statusError{resp.StatusCode, resp.Status}
+	defer r.close()
+	if err := r.check(from, d.size); err != nil {
+		return nil, err
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, to-from))
+	body, err := io.ReadAll(io.LimitReader(r, to-from))
 	if err != nil {
 		return nil, err
 	}
