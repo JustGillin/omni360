@@ -280,9 +280,9 @@ bool CheckGameMounted()
     // empty. (A drive the dashboard formatted as Xbox storage keeps its
     // files inside a container these don't reach.)
     //
-    // The two memory unit slots, for the file manager to browse a memory
-    // unit and copy saves on and off it; a slot with no unit in it reads as
-    // missing, as an empty USB port does.
+    // The two memory unit slots, for the file manager and FTP to browse a
+    // memory unit and copy saves on and off it; a slot with no unit in it
+    // reads as missing, as an empty USB port does.
     //
     // And the disc drive, for the file manager and FTP to read a disc's
     // files - empty while there's no disc. Launching a disc mounts the same.
