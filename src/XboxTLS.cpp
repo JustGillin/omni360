@@ -259,9 +259,32 @@ static DWORD XboxTLS_IoTimeoutForThisThread() {
     return ms != 0 ? ms : XBOXTLS_IO_TIMEOUT_MS;
 }
 
+// A thread's own receive buffer, from XboxTLS_SetThreadReceiveWindow, in KB.
+static volatile LONG g_windowSlot = (LONG)TLS_OUT_OF_INDEXES;
+
+void XboxTLS_SetThreadReceiveWindow(unsigned long kilobytes) {
+    if (EnsureSlot(&g_windowSlot))
+        TlsSetValue((DWORD)g_windowSlot, (LPVOID)(ULONG_PTR)kilobytes);
+}
+
+static volatile LONG g_connectMsSlot = (LONG)TLS_OUT_OF_INDEXES;
+
+unsigned long XboxTLS_LastConnectMs(void) {
+    if (g_connectMsSlot == (LONG)TLS_OUT_OF_INDEXES)
+        return 0;
+    return (unsigned long)(ULONG_PTR)TlsGetValue((DWORD)g_connectMsSlot);
+}
+
+static int XboxTLS_ReceiveBufferForThisThread() {
+    if (g_windowSlot == (LONG)TLS_OUT_OF_INDEXES)
+        return XBOXTLS_RECV_BUFFER_SIZE;
+    const DWORD kilobytes = (DWORD)(ULONG_PTR)TlsGetValue((DWORD)g_windowSlot);
+    return kilobytes != 0 ? (int)kilobytes * 1024 : XBOXTLS_RECV_BUFFER_SIZE;
+}
+
 static void XboxTLS_SetSocketOptions(SOCKET sock) {
     BOOL opt_true = TRUE;
-    int recvBufferSize = XBOXTLS_RECV_BUFFER_SIZE;
+    int recvBufferSize = XboxTLS_ReceiveBufferForThisThread();
 
     setsockopt(sock, SOL_SOCKET, XBOX_SO_BYPASS_SECURITY, (PCSTR)&opt_true, sizeof(opt_true));
     setsockopt(sock, SOL_SOCKET, SO_RCVBUF, (PCSTR)&recvBufferSize, sizeof(recvBufferSize));
@@ -630,8 +653,16 @@ bool XboxTLS_Connect(XboxTLSContext* ctx, const char* ip, const char* hostname, 
             return false;
         }
 
-        if (connect(sock, (struct sockaddr*)&sa, sizeof(sa)) == SOCKET_ERROR) {
-            int wsaErr = WSAGetLastError();
+        const DWORD connecting = GetTickCount();
+        const bool connected = connect(sock, (struct sockaddr*)&sa, sizeof(sa)) != SOCKET_ERROR;
+        const int connectError = connected ? 0 : WSAGetLastError();
+        if (EnsureSlot(&g_connectMsSlot)) {
+            // At least 1: 0 is for a thread that hasn't connected.
+            const DWORD took = GetTickCount() - connecting;
+            TlsSetValue((DWORD)g_connectMsSlot, (LPVOID)(ULONG_PTR)(!connected ? 0 : took > 0 ? took : 1));
+        }
+        if (!connected) {
+            int wsaErr = connectError;
             char debugBuf[64];
             debug_tls("connect() failed.");
             sprintf(debugBuf, "WSA Error: %d", wsaErr);

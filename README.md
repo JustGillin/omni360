@@ -135,7 +135,7 @@ Omni360 is a dashboard, a store and a library in one app on the console. Launch 
 
 ## Faster downloads with the PC helper (optional)
 
-Omni360 works on its own, but if you have a computer on the same network, **Omni360 Helper** can often make Store downloads faster: the computer downloads from Internet Archive and hands the game to the console over your network, up to about 10 MB/s against the usual 2-7 MB/s. The console still checks, installs and manages everything.
+Omni360 works on its own, but if you have a computer on the same network, **Omni360 Helper** can often make Store downloads faster: the computer downloads from Internet Archive and hands the game to the console over your network, up to about 10 MB/s. It makes the most difference where the console is slow on its own, far from Internet Archive's servers. The console still checks, installs and manages everything.
 
 1. Download the helper for your computer (`Omni360Helper.exe` for Windows, `Omni360Helper-macos.zip` for Mac, `Omni360Helper-linux`) from the [latest release](https://github.com/JustGillin/omni360/releases) and run it. Allow it through the firewall when asked (Linux doesn't ask: open TCP port 36061 yourself, as [the helper page](docs/pc-helper.md#setting-it-up) shows).
 2. On the console: **PC helper** on first setup's network screen, or **Settings → General → PC helper → Pair** later.
@@ -149,7 +149,7 @@ A download coming through your computer shows its speed in green with **+ PC**. 
 
 ## Known limitations
 
-- **Downloads are slower than on a PC** — usually 2-4 MB/s from Internet Archive, so a game takes half an hour or more, where a PC on the same internet gets 5-8 MB/s. It's the 360's own networking, not your internet or Omni360. First setup tells you what your console gets, and **Settings → General → Speed test** checks it in more detail in about a minute, and the optional [PC helper](#faster-downloads-with-the-pc-helper-optional) can get around it, up to about 10 MB/s. [Why the 360 is slower](docs/download-speed.md) has the details and measurements.
+- **Download speed depends on where you are.** The console's network port takes about 11 MB/s at most. One on a cable averaged 8 MB/s from Internet Archive over a whole 5 GB game (December 2026), 11 minutes; Wi-Fi, a slow server or a long way to it takes longer. First setup tells you what your console gets, and **Settings → General → Speed test** checks it in more detail in about a minute, and the optional [PC helper](#faster-downloads-with-the-pc-helper-optional) can get around it, up to about 10 MB/s. [Download speed](docs/download-speed.md) has the details and measurements.
 - **Ports need an Internet Archive sign-in, and room.** Their games come from Internet Archive, as every Store download does. Twilight Princess's and Resident Evil 4's disc images are 1.4 GB downloads each. Some ports build their game data on their first start, which takes a few minutes.
 - **About 20 games install slowly.** Internet Archive only has them as compressed archives (the DiRT series and Deadpool among them), which have to be unpacked on the console as they download. Deadpool took over an hour. The Store marks them and asks before starting one, and if one is stopped it starts over from the beginning. A few dozen games aren't on Internet Archive at all.
 - **A multi-disc game installed some other way** — from real discs, or another tool — can't be uninstalled by version from its Store page, since Omni360 can't tell which disc is which. Its own library entry still can be, if the Store hasn't got it.

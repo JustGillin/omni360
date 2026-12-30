@@ -31,10 +31,10 @@
 // Starts the state this needs. Call once at startup, next to StartFeatured.
 void StartServiceCheck();
 
-// What one connection managed over its last full window, in bytes a second.
-// Called by the downloader as each window closes. A healthy rate clears any
+// What a download from archive.org managed over the last 20 seconds or so, all
+// its connections together, in bytes a second. A healthy rate clears any
 // standing verdict; a poor one may set a probe going. Returns at once.
-void ReportConnectionRate(unsigned long long bytesPerSec);
+void ReportDownloadRate(unsigned long long bytesPerSec);
 
 // The last probe's verdict, or "" if there is none or it has gone stale.
 // Safe before StartServiceCheck.

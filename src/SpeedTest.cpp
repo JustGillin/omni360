@@ -33,7 +33,7 @@ TLS handshakes) and times the bytes after, over MEASURE_MS.
 #define WARMUP_MAX_MS   5000  // waiting for every connection's first byte, at most
 #define MEASURE_MS      10000
 #define DECRYPT_MS      2000  // per cipher
-#define MAX_SLOTS       3
+#define MAX_SLOTS       ARCHIVE_CONNECTIONS
 #define PAUSE_MS        3000  // between archive.org runs, so one's connections are gone before the next's
 // An archive.org connection's longest wait for data. The HTTPS client only
 // hears Stop when data arrives, so with its usual 2 minutes one stalled
@@ -62,21 +62,22 @@ static const char *const kPlainPaths[PLAIN_COUNT] = { "/100mb.test", "/1GB.zip" 
 
 // Deadpool's RAR: 8.4GB, so no connection reaches its end in 10 seconds.
 #define ARCHIVE_TEST_URL "https://archive.org/download/XBOX_360_1/Deadpool%20%5BRF%5D.rar"
-#define ARCHIVE_SLOT_SPAN (1024ULL * 1024 * 1024) // each connection's part of it
+#define ARCHIVE_SLOT_SPAN (1000ULL * 1024 * 1024) // each connection's part of it
 
 // The archive.org runs: one connection with the cipher the server picks
 // (AES-GCM, from archive.org's storage servers) and with ChaCha20 forced -
-// which shows whether decrypting is what holds a connection back - then 2
-// and 3 connections as downloads now connect, ChaCha20 for archive.org.
+// which shows whether decrypting is what holds a connection back - then 2,
+// and last as downloads connect: ARCHIVE_CONNECTIONS, each with its share of
+// what the line holds (ArchiveWindowKB).
 enum ArchiveRun
 {
     RUN_ONE_SERVER_CHOICE,
     RUN_ONE_CHACHA,
     RUN_TWO,
-    RUN_THREE,
+    RUN_AS_DOWNLOADS,
     RUN_COUNT
 };
-static const int kRunConnections[RUN_COUNT] = { 1, 1, 2, 3 };
+static const int kRunConnections[RUN_COUNT] = { 1, 1, 2, ARCHIVE_CONNECTIONS };
 static const int kRunSuites[RUN_COUNT] = { XBOXTLS_SUITES_SERVER_CHOICE, XBOXTLS_SUITES_CHACHA,
                                            XBOXTLS_SUITES_DEFAULT, XBOXTLS_SUITES_DEFAULT };
 
@@ -765,7 +766,17 @@ static bool SlotProgress(int slot, unsigned long long done)
 static bool SlotProgress0(unsigned long long d, unsigned long long, unsigned long long, unsigned long long) { return SlotProgress(0, d); }
 static bool SlotProgress1(unsigned long long d, unsigned long long, unsigned long long, unsigned long long) { return SlotProgress(1, d); }
 static bool SlotProgress2(unsigned long long d, unsigned long long, unsigned long long, unsigned long long) { return SlotProgress(2, d); }
-static const DownloadProgressFn kSlotProgress[MAX_SLOTS] = { SlotProgress0, SlotProgress1, SlotProgress2 };
+static bool SlotProgress3(unsigned long long d, unsigned long long, unsigned long long, unsigned long long) { return SlotProgress(3, d); }
+static bool SlotProgress4(unsigned long long d, unsigned long long, unsigned long long, unsigned long long) { return SlotProgress(4, d); }
+static bool SlotProgress5(unsigned long long d, unsigned long long, unsigned long long, unsigned long long) { return SlotProgress(5, d); }
+static bool SlotProgress6(unsigned long long d, unsigned long long, unsigned long long, unsigned long long) { return SlotProgress(6, d); }
+static bool SlotProgress7(unsigned long long d, unsigned long long, unsigned long long, unsigned long long) { return SlotProgress(7, d); }
+static const DownloadProgressFn kSlotProgress[] = { SlotProgress0, SlotProgress1, SlotProgress2, SlotProgress3,
+                                                    SlotProgress4, SlotProgress5, SlotProgress6, SlotProgress7 };
+C_ASSERT(sizeof(kSlotProgress) / sizeof(kSlotProgress[0]) == MAX_SLOTS);
+
+static bool g_asDownloads = false;          // this run's connections are set up as a download's are
+static volatile DWORD g_archiveRoundTrip = 0; // the server's distance in ms, from an earlier run's connection
 
 static void ScratchPath(int slot, char *out, size_t outSize)
 {
@@ -779,6 +790,8 @@ static DWORD WINAPI ArchiveEntry(LPVOID param)
     PcHelperSetThreadBypass(true); // its own thread: the bypass is per thread
     XboxTLS_SetThreadSuites(g_archiveSuites);
     XboxTLS_SetThreadIoTimeout(ARCHIVE_IO_TIMEOUT_MS);
+    XboxTLS_SetThreadReceiveWindow(g_asDownloads ? ArchiveWindowKB(g_archiveRoundTrip, OnWifiNow()) : 0);
+    HttpSetThreadDriveQueue(g_asDownloads ? 3 : 8);
     char headers[256];
     const unsigned long long from = slot * ARCHIVE_SLOT_SPAN;
     _snprintf(headers, sizeof(headers), "%sRange: bytes=%I64u-%I64u\r\n", g_auth, from, from + ARCHIVE_SLOT_SPAN - 1);
@@ -789,6 +802,8 @@ static DWORD WINAPI ArchiveEntry(LPVOID param)
     g_slotStatus[slot] = httpRequestHTTPS(g_archiveUrl, HTTP_GET, NULL, headers, path, NULL, NULL, true, NULL, 0,
                                           QuietPrint, ARCHIVE_SLOT_SPAN, kSlotProgress[slot]);
     g_slotSuite[slot] = XboxTLS_LastSuiteForThisThread();
+    if (XboxTLS_LastConnectMs() > 0)
+        g_archiveRoundTrip = XboxTLS_LastConnectMs();
     DeleteFileA(path);
     return 0;
 }
@@ -869,9 +884,8 @@ static void LogArchiveRoundTrip()
 
 static double TestArchive(int connections, int suites, unsigned short *outSuite)
 {
-    static const DWORD kCores[MAX_SLOTS] = { 1, 4, 2 }; // the installer's two, then the spare core
-
     g_archiveSuites = suites;
+    g_asDownloads = connections == ARCHIVE_CONNECTIONS;
     InterlockedExchange(&g_stopTransfers, 0);
     HANDLE threads[MAX_SLOTS];
     int started = 0;
@@ -883,7 +897,7 @@ static double TestArchive(int connections, int suites, unsigned short *outSuite)
         threads[i] = CreateThread(NULL, 256 * 1024, ArchiveEntry, (LPVOID)(INT_PTR)i, CREATE_SUSPENDED, NULL);
         if (threads[i] == NULL)
             break;
-        XSetThreadProcessor(threads[i], kCores[i]);
+        XSetThreadProcessor(threads[i], (i % 2 == 0) ? 1 : 4); // the installer's two
         ResumeThread(threads[i]);
         started++;
     }
@@ -1060,11 +1074,19 @@ static std::string Verdict(const SpeedResults &r)
     // Far away is as slow as archive.org: distance, not archive.org - the
     // 360 can't keep much data on its way at once (see docs/download-speed.md),
     // which tells over a long way. Said without the why.
+    // Not when archive.org keeps up all the same: eight connections can, where
+    // the one that measures far away can't.
     const double farAway = r.plainFar; // not "far": windows.h defines that away
-    if (farAway > 0.0 && internet > 0.0 && farAway < internet * 0.6 && archive >= farAway * 0.7)
+    const bool keepsUp = others > 0.0 && archive >= others * 0.8;
+    if (!keepsUp && farAway > 0.0 && internet > 0.0 && farAway < internet * 0.6 && archive >= farAway * 0.7)
         return Tr(STR_SPEED_FAR_AWAY);
-    if (others < 0.0 || archive < others * 0.8)
+    if (!keepsUp)
         return Tr(STR_SPEED_ARCHIVE_LIMIT);
+    // The console's network port takes about 11 MB/s. An internet connection
+    // that measures as much is likely faster, and the port is the limit.
+    const double PORT_FULL_MBS = 10.5;
+    if (internet >= PORT_FULL_MBS && internet <= console)
+        return Tr(STR_SPEED_PORT_FULL);
     if (internet > 0.0 && internet <= console)
         return Tr(STR_SPEED_INTERNET_LIMIT);
     return Tr(STR_SPEED_CONSOLE_LIMIT);
@@ -1497,8 +1519,8 @@ static void RunSpeedTestHeld(const char *authHeader, const char *scratchPath)
 // ---------------------------------------------------------------------------
 //
 // The same probes as the speed test's first part, grouped into the rows
-// first setup shows, then archive.org on two connections - as downloads
-// connect - for a few seconds. Without keys it asks for a public file, which
+// first setup shows, then archive.org, connected to as downloads are, for a
+// few seconds. Without keys it asks for a public file, which
 // the same storage servers hand out. The clock is first: a wrong date fails
 // every HTTPS probe after it, so a clock found off is set before they run.
 
@@ -1611,9 +1633,10 @@ static DWORD WINAPI SetupNetEntry(LPVOID)
             LeaveCriticalSection(&g_lock);
             g_measureMs = SETUP_MEASURE_MS;
             unsigned short suite = 0;
-            rate = TestArchive(2, XBOXTLS_SUITES_DEFAULT, &suite);
+            g_archiveRoundTrip = 0;
+            rate = TestArchive(ARCHIVE_CONNECTIONS, XBOXTLS_SUITES_DEFAULT, &suite);
             g_measureMs = MEASURE_MS;
-            dprintf("[setup] archive.org: %.2f MB/s on 2 connections\n", rate);
+            dprintf("[setup] archive.org: %.2f MB/s on %d connections\n", rate, ARCHIVE_CONNECTIONS);
         }
         g_archiveTestUrl = ARCHIVE_TEST_URL;
     }

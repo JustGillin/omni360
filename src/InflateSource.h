@@ -36,6 +36,7 @@
 
 #define INFLATE_SPAN  (16ULL * 1024 * 1024)
 #define INFLATE_WINDOW 32768
+#define ZIP_READ_ALIGN 4096
 
 struct InflatePoint
 {
@@ -53,13 +54,20 @@ public:
     ~ZipPieces();
 
     void PiecePath(unsigned long index, char *out, size_t outSize) const;
+
+    // Fastest at ZIP_READ_ALIGN: a big read that starts at a multiple of it,
+    // into memory that does too, skips the console's file cache.
     bool Read(unsigned long long offset, void *buffer, unsigned long len);
 
 private:
+    unsigned long ReadDirect(long index, unsigned long within, unsigned char *out, unsigned long len);
+
     char dir[256];
     unsigned long long pieceSize;
     FILE *file;
     long openIndex;
+    void *direct; // the piece again, opened without the cache
+    long directIndex;
 };
 
 class InflateIndexer

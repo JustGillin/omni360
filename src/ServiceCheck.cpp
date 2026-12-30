@@ -45,10 +45,11 @@ DESCRIPTION : Tells a slow archive.org apart from a slow line, by measuring a
 #define WARM_ACCEPT PROBE_ACCEPT
 #define WARM_MAX    (64 * 1024)
 
-// Below this, one connection is doing badly enough to be worth asking about.
-// A healthy connection on this console runs 1-2 MB/s of the 2-4 the hardware
-// can take at all; the downloads that prompted this were managing 0.2.
-#define WORTH_ASKING (1024ULL * 1024)
+// Below this, a download is doing badly enough to be worth asking about. A
+// healthy one runs at 5-10 MB/s on a cable; the ones that prompted this were
+// managing 0.4. (It was 1 MB/s for one connection of two. Now that there are
+// eight, one of them does about that on a good day.)
+#define WORTH_ASKING (2ULL * 1024 * 1024)
 
 // GitHub has to be this many times quicker before archive.org is named. The
 // two hosts sit at different distances and both squeeze through the same
@@ -64,7 +65,7 @@ DESCRIPTION : Tells a slow archive.org apart from a slow line, by measuring a
 static CRITICAL_SECTION g_lock;
 static bool g_ready = false;
 
-static unsigned long long g_worstSeen = 0; // the best a connection managed while doing badly
+static unsigned long long g_worstSeen = 0; // the best the download managed while doing badly
 static bool g_sawBad = false;
 static DWORD g_lastProbe = 0;
 static bool g_everProbed = false;
@@ -146,7 +147,7 @@ static DWORD WINAPI ProbeEntry(LPVOID)
             took = 1; // quicker than the clock can see is still quick
         const unsigned long long mine = len * 1000 / took;
         const bool archiveIsSlow = (mine >= theirs * CLEARLY_FASTER);
-        dprintf("[check] archive.org %.2f MB/s a connection, GitHub %.2f MB/s - %s\n", theirs / 1048576.0,
+        dprintf("[check] archive.org %.2f MB/s, GitHub %.2f MB/s - %s\n", theirs / 1048576.0,
                 mine / 1048576.0, archiveIsSlow ? "archive.org is the slow one" : "the line here is the slow one");
         PublishVerdict(Tr(archiveIsSlow ? STR_BLAME_ARCHIVE : STR_BLAME_LINE));
     }
@@ -188,7 +189,7 @@ void StartServiceCheck()
     g_ready = true;
 }
 
-void ReportConnectionRate(unsigned long long bytesPerSec)
+void ReportDownloadRate(unsigned long long bytesPerSec)
 {
     if (!g_ready)
         return;

@@ -23,6 +23,7 @@ static std::string LogUrl(const char *url)
 }
 #define PLAIN_IO_TIMEOUT_MS     (30 * 1000) // small replies - a stall is a failure well before XboxTLS's 2 minutes
 #define PLAIN_MAX_REDIRECTS     4
+#define PLAIN_RECV_BUFFER       (64 * 1024)
 
 static int SocketRead(void *context, char *buf, int len)
 {
@@ -112,6 +113,12 @@ static SOCKET ConnectFor(const char *url, std::string *request, DWORD timeoutMs 
     setsockopt(s, IPPROTO_TCP, TCP_NODELAY, (PCSTR)&yes, sizeof(yes));
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (PCSTR)&timeoutMs, sizeof(timeoutMs));
     setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (PCSTR)&timeoutMs, sizeof(timeoutMs));
+
+    // How much may be on its way at once. The console's own 16 KB keeps up
+    // with the PC helper over a cable, a millisecond away; over Wi-Fi, where
+    // it can be tens of them, that is the limit.
+    const int receiveBuffer = PLAIN_RECV_BUFFER;
+    setsockopt(s, SOL_SOCKET, SO_RCVBUF, (PCSTR)&receiveBuffer, sizeof(receiveBuffer));
 
     sockaddr_in sa;
     memset(&sa, 0, sizeof(sa));

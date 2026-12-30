@@ -22,6 +22,7 @@ rather than a scraped browser login session.
 
 #include "ArchiveOrgDLC.h"
 #include "downloadFile.h"
+#include "PcHelper.h" // PcHelperWouldRoute
 #include "parsing.h"
 #include "cJSON.h"
 #include "RarHeaders.h"
@@ -1779,6 +1780,9 @@ static int DownloadFileRange(const std::string &fileUrl0, unsigned long long fro
     bool noAnswer = false;
     DWORD offlineSince = 0;
 
+    // Over several connections, unless that has just got nowhere.
+    bool shared = true;
+
     for (int attempt = 1; staged < length; ++attempt)
     {
         if (fruitless >= MAX_FRUITLESS || attempt > MAX_TOTAL)
@@ -1865,14 +1869,23 @@ static int DownloadFileRange(const std::string &fileUrl0, unsigned long long fro
         g_resumeBase = staged;
         g_resumeTotal = reportTotal;
 
-        httpStatus = httpRequestHTTPS(fileUrl, HTTP_GET, NULL, headers, tempPath, NULL, NULL, true,
-                                      NULL, 0, printFunction, length - staged,
-                                      progressFn != NULL ? ResumedProgress : NULL, true);
+        // The PC helper has connections of its own to archive.org, and one to
+        // here is enough; a small file is in before eight would be open.
+        const bool sharing = shared && length - staged >= SHARED_DOWNLOAD_MIN && length <= SHARED_DOWNLOAD_MAX &&
+                             !PcHelperWouldRoute(fileUrl.c_str());
+        if (sharing)
+            httpStatus = HttpGetRangeShared(fileUrl, authHeader, from + staged, length - staged, tempPath.c_str(),
+                                            progressFn != NULL ? ResumedProgress : NULL, printFunction);
+        else
+            httpStatus = httpRequestHTTPS(fileUrl, HTTP_GET, NULL, headers, tempPath, NULL, NULL, true,
+                                          NULL, 0, printFunction, length - staged,
+                                          progressFn != NULL ? ResumedProgress : NULL, true);
         NoteAuthStatus(httpStatus, authHeader);
 
         unsigned long long before = staged;
         staged = 0;
         FileSizeOnDisk(tempPath.c_str(), &staged);
+        shared = !sharing || staged > before;
 
         if (httpStatus == HTTP_STATUS_CANCELLED || httpStatus == 401 || httpStatus == 403 || httpStatus == 404)
             break;

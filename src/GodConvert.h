@@ -33,6 +33,16 @@
 // console's disc drive, or anything else that can read at an offset - so the
 // same code is tested on a PC against real ISOs.
 
+// Held around a big read of a download, or a big write of the package made from
+// it: the two are on one drive, and taking turns keeps it from going back and
+// forth between them all the way through each.
+class DriveTurn
+{
+public:
+    DriveTurn();
+    ~DriveTurn();
+};
+
 // A disc image, read at arbitrary offsets. ReadAt reads exactly len bytes;
 // reads past Size() are the caller's to avoid (GodConvert never asks for them).
 class GodSource

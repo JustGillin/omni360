@@ -48,8 +48,9 @@ Reading the response (DumpResponse):
   Omni360 does now, and it refuses chunked bodies.
 
 Speed: the console caps a socket's receive buffer at 255 KB, whatever
-XboxTLS asks for, so one connection's speed is that over the round trip.
-docs/download-speed.md has the measurements.
+XboxTLS asks for, so one connection's speed is that over the round trip. Big
+downloads from archive.org use several connections with smaller buffers - see
+ARCHIVE_CONNECTIONS, below. docs/download-speed.md has the measurements.
 */
 
 #ifndef DOWNLOAD_FILE_H
@@ -130,6 +131,47 @@ int httpRequestHTTPS(const std::string URL, HttpMethod method, const char *reque
 /// big the file should be.
 void HttpAllowFreshHandoff(bool allow);
 
+/// How a big download from archive.org is split up: this many connections,
+/// each asking for the receive buffer ArchiveWindowKB gives
+/// (XboxTLS_SetThreadReceiveWindow).
+///
+/// What matters is how much is on its way to the console at once, over all of
+/// its connections. Too little and the line stands idle for part of every
+/// round trip; more than the 100 Mbit port takes in one, and the rest queues
+/// up on the way, is dropped, and every connection goes silent together for
+/// about five seconds, then takes ten more to get back up to speed. Three
+/// connections with the full 255 KB each did that every half minute or so. The
+/// same amount over more connections is steadier too: a lost packet holds up
+/// an eighth of the download, not a third.
+///
+/// Measured 2026-12-29 on a wired console, 68 ms from the server, 50 s a run:
+///   3 x 255 KB   4.3 MB/s, silent for 10 s of it (9 MB/s between)
+///   8 x  96 KB   9.9 MB/s, never silent
+///  10 x  80 KB  10.5 MB/s, never silent
+///  12 x  64 KB  10.6 MB/s, never silent
+///   8 x 112 KB   8.5 MB/s, 11 until it went silent 38 s in
+///   8 x  64 KB   7.2 MB/s, never silent (10 s run)
+/// The port itself is good for about 11. Eight, as the PC helper uses.
+#define ARCHIVE_CONNECTIONS 8
+
+/// The receive buffer for each of ARCHIVE_CONNECTIONS, in KB, for a server
+/// roundTripMs away (XboxTLS_LastConnectMs; 0 for not known yet): between
+/// them, what the port takes in one round trip. On Wi-Fi, whose speed isn't
+/// known, never more in all than the three connections had before these. Two
+/// downloads at once - a game installing and an Arcade game, which are
+/// separate workers - have half each.
+unsigned long ArchiveWindowKB(unsigned long roundTripMs, bool wifi);
+
+/// Around a download that uses ARCHIVE_CONNECTIONS, for ArchiveWindowKB to
+/// know how many there are.
+void ArchiveTransferBegin();
+void ArchiveTransferEnd();
+
+/// How much of a download waits in memory for the drive (FileWriter, below),
+/// for downloads this thread makes from now on, in MB: 1 to 8. The usual 8 is
+/// for one connection; several share it out.
+void HttpSetThreadDriveQueue(int megabytes);
+
 /// @brief A connection kept open across a run of small GET requests.
 ///
 /// httpRequestHTTPS opens a new connection for every request - DNS lookup,
@@ -163,6 +205,34 @@ void HttpsSessionClose(HttpsSession *session);
 /// as the body is NUL-terminated.
 int HttpsSessionGet(HttpsSession *session, const std::string &url, const char *extraHeaderLines,
                     char *dataBuffer, unsigned long long *dataBufferSize);
+
+/// Bytes [from, from + length) of a file on an archive.org storage server,
+/// added to the end of the file at path, over ARCHIVE_CONNECTIONS connections
+/// at once. For the downloads that need the file to grow in order - its size
+/// is where the next try carries on from, and a RAR is unpacked while it
+/// comes in - where a disc game (GameInstaller.cpp) keeps separate pieces.
+///
+/// Each connection is a session of its own that fetches a block at a time
+/// into memory; this thread writes them out in order and calls progressFn.
+///
+/// The server a redirect picks can be ten times slower than another with the
+/// same file. So for 32 MB or more it asks the item's metadata who else has a
+/// copy, tries each on the first blocks, and moves the connections to the
+/// one that delivers them fastest.
+///
+/// Returns 206 once all of it is in the file; HTTP_STATUS_CANCELLED if
+/// progressFn said to stop; otherwise what stopped it, which can be 206 too
+/// if the PC helper came back and should have the rest. Whatever it returns,
+/// what's in the file is good. url is where the file is, redirects followed.
+///
+/// For what's left of a file from SHARED_DOWNLOAD_MIN up - a small one is in
+/// before eight connections would be open - and SHARED_DOWNLOAD_MAX is the
+/// most one file on the drive can hold.
+#define SHARED_DOWNLOAD_MIN (8ULL * 1024 * 1024)
+#define SHARED_DOWNLOAD_MAX 0xF0000000ULL
+int HttpGetRangeShared(const std::string &url, const char *extraHeaderLines, unsigned long long from,
+                       unsigned long long length, const char *path, DownloadProgressFn progressFn,
+                       void printFunction(const char *_format, ...));
 
 /// The Date header of the session's last response - the server's idea of
 /// today, for when the console's clock can't be trusted. False, with out

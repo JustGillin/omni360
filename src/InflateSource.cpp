@@ -8,10 +8,18 @@ DESCRIPTION : A deflate-compressed disc image in a downloaded zip, readable at
 #include "InflateSource.h"
 #include "zlib/zlib.h"
 
+#ifdef _XBOX
+#include <xtl.h>
+#else
+#include <windows.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 
-#define IN_CHUNK      (256 * 1024)
+// Big, because the package is being written to the same drive: at 256 KB a
+// read, the drive spent most of an install going back and forth between the
+// two (2026-12-29).
+#define IN_CHUNK      (4 * 1024 * 1024)
 #define SCRATCH_SIZE  (64 * 1024)
 
 #define ZS ((z_stream *)zs)
@@ -21,7 +29,7 @@ DESCRIPTION : A deflate-compressed disc image in a downloaded zip, readable at
 // ---------------------------------------------------------------------------
 
 ZipPieces::ZipPieces(const char *pieceDir, unsigned long long size)
-    : pieceSize(size), file(NULL), openIndex(-1)
+    : pieceSize(size), file(NULL), openIndex(-1), direct(INVALID_HANDLE_VALUE), directIndex(-1)
 {
     strncpy(dir, pieceDir, sizeof(dir) - 1);
     dir[sizeof(dir) - 1] = '\0';
@@ -31,6 +39,36 @@ ZipPieces::~ZipPieces()
 {
     if (file != NULL)
         fclose(file);
+    if (direct != INVALID_HANDLE_VALUE)
+        CloseHandle((HANDLE)direct);
+}
+
+// As much of a big, aligned read as can go straight from the drive into the
+// caller's memory, in bytes - 0 if none can, and the usual way reads it. The
+// file cache hands a big read to the drive in small ones and copies each:
+// 18 MB/s, on a drive that wrote 29 (2026-12-29).
+unsigned long ZipPieces::ReadDirect(long index, unsigned long within, unsigned char *out, unsigned long len)
+{
+    len -= len % ZIP_READ_ALIGN;
+    if (len < 64 * 1024 || within % ZIP_READ_ALIGN != 0 || (size_t)out % ZIP_READ_ALIGN != 0)
+        return 0;
+    if (index != directIndex)
+    {
+        if (direct != INVALID_HANDLE_VALUE)
+            CloseHandle((HANDLE)direct);
+        char path[300];
+        PiecePath((unsigned long)index, path, sizeof(path));
+        direct = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+                             FILE_FLAG_NO_BUFFERING, NULL);
+        directIndex = direct != INVALID_HANDLE_VALUE ? index : -1;
+        if (direct == INVALID_HANDLE_VALUE)
+            return 0;
+    }
+    DWORD got = 0;
+    if (SetFilePointer((HANDLE)direct, (LONG)within, NULL, FILE_BEGIN) == INVALID_SET_FILE_POINTER ||
+        !ReadFile((HANDLE)direct, out, len, &got, NULL))
+        return 0;
+    return got;
 }
 
 void ZipPieces::PiecePath(unsigned long index, char *out, size_t outSize) const
@@ -48,6 +86,17 @@ bool ZipPieces::Read(unsigned long long offset, void *buffer, unsigned long len)
         long index = (long)(offset / pieceSize);
         unsigned long within = (unsigned long)(offset % pieceSize);
 
+        const unsigned long inPiece =
+            pieceSize - within < len ? (unsigned long)(pieceSize - within) : len;
+        const unsigned long got = ReadDirect(index, within, outp, inPiece);
+        if (got > 0)
+        {
+            outp += got;
+            offset += got;
+            len -= got;
+            continue;
+        }
+
         if (index != openIndex)
         {
             if (file != NULL)
@@ -63,16 +112,12 @@ bool ZipPieces::Read(unsigned long long offset, void *buffer, unsigned long len)
         if (fseek(file, (long)within, SEEK_SET) != 0)
             return false;
 
-        unsigned long take = (unsigned long)(pieceSize - within);
-        if (take > len)
-            take = len;
-
-        if (fread(outp, 1, take, file) != take)
+        if (fread(outp, 1, inPiece, file) != inPiece)
             return false;
 
-        outp += take;
-        offset += take;
-        len -= take;
+        outp += inPiece;
+        offset += inPiece;
+        len -= inPiece;
     }
     return true;
 }
@@ -230,7 +275,7 @@ InflateSource::InflateSource(ZipPieces *zipPieces, unsigned long long start, uns
       inBuf(NULL), scratch(NULL), restarts(0)
 {
     zs = calloc(1, sizeof(z_stream));
-    inBuf = (unsigned char *)malloc(IN_CHUNK);
+    inBuf = (unsigned char *)VirtualAlloc(NULL, IN_CHUNK, MEM_COMMIT, PAGE_READWRITE); // aligned, for ZipPieces
     scratch = (unsigned char *)malloc(SCRATCH_SIZE);
 }
 
@@ -239,7 +284,8 @@ InflateSource::~InflateSource()
     if (open)
         inflateEnd(ZS);
     free(zs);
-    free(inBuf);
+    if (inBuf != NULL)
+        VirtualFree(inBuf, 0, MEM_RELEASE);
     free(scratch);
 }
 
@@ -289,8 +335,17 @@ bool InflateSource::Produce(unsigned char *out, unsigned long len)
             unsigned long long end = dataStart + packed;
             if (inPos >= end)
                 return false; // the image is shorter than asked for
-            unsigned long take = (end - inPos < IN_CHUNK) ? (unsigned long)(end - inPos) : IN_CHUNK;
-            if (!pieces->Read(inPos, inBuf, take))
+            // Up to a multiple of IN_CHUNK: the first may be short, and the
+            // rest are aligned, for ZipPieces.
+            unsigned long take = (unsigned long)(IN_CHUNK - inPos % IN_CHUNK);
+            if (take > end - inPos)
+                take = (unsigned long)(end - inPos);
+            bool readOk;
+            {
+                DriveTurn turn;
+                readOk = pieces->Read(inPos, inBuf, take);
+            }
+            if (!readOk)
                 return false;
             inPos += take;
             ZS->next_in = inBuf;

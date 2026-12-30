@@ -41,7 +41,9 @@ These are the speeds observed while testing the same game where possible. They s
 | Omni360 PC helper | Over 7 MB/s |
 | GodStix, one of its two server options | 8–9 MB/s |
 
-The X-Store and Omni360 direct results were close in the initial test, and X-Store later reached 4 MB/s. It would be misleading to claim Omni360 is faster at direct console downloads based on these observations. Omni360's PC helper exceeded 7 MB/s in the test. GodStix reached 8–9 MB/s in its test, the highest direct-console result observed so far.
+The X-Store and Omni360 direct results were close in the initial test, and X-Store later reached 4 MB/s. It would be misleading to claim Omni360 is faster at direct console downloads based on these observations. Omni360's PC helper exceeded 7 MB/s in the test. GodStix reached 8–9 MB/s in its test, the highest direct-console result observed in these tests.
+
+The Omni360 direct figure is from before its downloads changed to eight connections. On 29 December 2026 one wired console averaged 8.1 MB/s over a 5.1 GB game ([Download speed](download-speed.md)). That was a different game and day, so it isn't in the table.
 
 ## The tools
 
@@ -213,4 +215,4 @@ No single feature list tells the whole story. The best fit depends on whether so
 
 ### Download test caveat
 
-The speed figures are user-observed results from a small number of tests, not repeatable benchmark results. The X-Store result changed from 2.74 MB/s to 4 MB/s after allowing more time. Omni360 direct was measured at 2.8 MB/s, while the PC helper exceeded 7 MB/s. GodStix reached 8–9 MB/s. Different server loads and test timing may change the results.
+The speed figures are user-observed results from a small number of tests, not repeatable benchmark results. The X-Store result changed from 2.74 MB/s to 4 MB/s after allowing more time. Omni360 direct was measured at 2.8 MB/s, before its downloads changed (see above), while the PC helper exceeded 7 MB/s. GodStix reached 8–9 MB/s. Different server loads and test timing may change the results.

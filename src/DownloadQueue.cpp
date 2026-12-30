@@ -975,7 +975,7 @@ static bool FetchPortGameFile(const QueueJob &job, const char *dest, const PortG
         _snprintf(nth, sizeof(nth), "%d", index + 1);
     _snprintf(zipPath, sizeof(zipPath), bare ? "%s\\Omni360-game%s.part" : "%s\\Omni360-game%s.zip", dest, nth);
     zipPath[sizeof(zipPath) - 1] = '\0';
-    const unsigned long long staged = FileSizeOf(zipPath);
+    unsigned long long staged = FileSizeOf(zipPath);
 
     // There already - a port installed again keeps the game it had: the
     // first type's file, by the name it's given or, without one, any of
@@ -1027,7 +1027,25 @@ static bool FetchPortGameFile(const QueueJob &job, const char *dest, const PortG
     dprintf("[port] %s: %s\n", hb.title, game.url);
     static char server[2048];
     int status = FindArchiveOrgServer(game.url, job.authHeader, server, sizeof(server));
-    if (status == 200 || status == 206)
+
+    // A big one over several connections, as an Arcade game is, unless the
+    // PC helper has it. If that doesn't get all of it, the rest of this
+    // carries on from what it did.
+    bool finished = false;
+    if ((status == 200 || status == 206) && game.zipSize >= staged + SHARED_DOWNLOAD_MIN &&
+        game.zipSize <= SHARED_DOWNLOAD_MAX && !PcHelperWouldRoute(server))
+    {
+        g_progressBase = staged;
+        const int shared = HttpGetRangeShared(server, job.authHeader, staged, game.zipSize - staged, zipPath,
+                                              WorkerDownloadProgress, dprintf);
+        g_progressBase = 0;
+        staged = FileSizeOf(zipPath);
+        finished = staged == game.zipSize || shared == HTTP_STATUS_CANCELLED;
+        if (finished)
+            status = shared;
+    }
+
+    if (!finished && (status == 200 || status == 206))
     {
         char headers[IAS3_AUTH_HEADER_MAX + 64];
         if (staged > 0)

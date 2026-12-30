@@ -248,6 +248,24 @@ void XboxTLS_Free(XboxTLSContext* ctx);
 void XboxTLS_SetThreadIoTimeout(unsigned long timeoutMs);
 
 /**
+ * @brief How big a receive buffer connections made on the calling thread ask
+ * for - the most a server may have on its way to one before it must wait.
+ *
+ * The default asks for 4 MB, which the console cuts to 255 KB. 0 goes back to
+ * the default. Applies to connections opened after the call.
+ *
+ * @param kilobytes The buffer, in KB
+ */
+void XboxTLS_SetThreadReceiveWindow(unsigned long kilobytes);
+
+/**
+ * @brief How long the calling thread's last connection took to open, in
+ * milliseconds: one round trip, so how far away the server is. 0 if it hasn't
+ * opened one.
+ */
+unsigned long XboxTLS_LastConnectMs(void);
+
+/**
  * @brief Which cipher suites connections made on the calling thread offer.
  *
  * DEFAULT offers an archive.org server ChaCha20-Poly1305 alone - it decrypts

@@ -53,6 +53,8 @@ DESCRIPTION : Downloads a file. If the file is larger than 4GB, it splits it int
 #include "HttpResponse.h" // for HttpsSession's reads
 #include "XboxTLS.h"
 #include "PcHelper.h" // Arcade games, DLC and updates through the PC helper
+#include "ConsoleModel.h" // OnWifiNow
+#include "cJSON.h"        // which servers have a copy of an item
 #include "HttpPlain.h"
 #include "dns.h"
 #include "parsing.h"
@@ -388,10 +390,48 @@ bool endsWith(const std::string &fullString,
 #define WRITER_BLOCK  (1024 * 1024)
 #define WRITER_BLOCKS 8
 
+// This thread's own number of blocks, or 0 for WRITER_BLOCKS.
+static __declspec(thread) int t_writerBlocks = 0;
+
+void HttpSetThreadDriveQueue(int megabytes)
+{
+    t_writerBlocks = megabytes < 1 ? 1 : megabytes > WRITER_BLOCKS ? WRITER_BLOCKS : megabytes;
+}
+
+// What the console's 100 Mbit port takes in: 11 MB/s.
+#define PORT_KB_PER_SEC    (11 * 1024)
+#define ROUND_TRIP_UNKNOWN 70 // ms: archive.org's from the eastern US
+#define WINDOW_MIN_KB      64
+#define WINDOW_MAX_KB      255 // the console gives a socket no more
+#define WINDOW_WIFI_MAX_KB (3 * 255 / ARCHIVE_CONNECTIONS)
+
+static volatile LONG g_archiveTransfers = 0;
+
+void ArchiveTransferBegin() { InterlockedIncrement(&g_archiveTransfers); }
+void ArchiveTransferEnd() { InterlockedDecrement(&g_archiveTransfers); }
+
+unsigned long ArchiveWindowKB(unsigned long roundTripMs, bool wifi)
+{
+    if (roundTripMs == 0)
+        roundTripMs = ROUND_TRIP_UNKNOWN;
+    if (roundTripMs > 1000)
+        roundTripMs = 1000;
+    unsigned long kb = PORT_KB_PER_SEC * roundTripMs / 1000 / ARCHIVE_CONNECTIONS;
+    if (kb < WINDOW_MIN_KB)
+        kb = WINDOW_MIN_KB;
+    if (kb > WINDOW_MAX_KB)
+        kb = WINDOW_MAX_KB;
+    if (wifi && kb > WINDOW_WIFI_MAX_KB)
+        kb = WINDOW_WIFI_MAX_KB;
+    const LONG transfers = g_archiveTransfers;
+    return transfers > 1 ? kb / transfers : kb;
+}
+
 struct AsyncWriter
 {
     FILE *file;
-    char *memory;               // WRITER_BLOCKS blocks, one allocation
+    int blocks;                 // how many of them, up to WRITER_BLOCKS
+    char *memory;               // that many blocks, one allocation
     size_t sizes[WRITER_BLOCKS];
     int head;                   // the block the drive is on, or will be next
     int count;                  // blocks handed over and not yet written
@@ -435,7 +475,7 @@ static DWORD WINAPI AsyncWriterEntry(LPVOID param)
         }
 
         EnterCriticalSection(&w->lock);
-        w->head = (w->head + 1) % WRITER_BLOCKS;
+        w->head = (w->head + 1) % w->blocks;
         w->count--;
         if (!ok)
         {
@@ -458,7 +498,8 @@ static AsyncWriter *AsyncWriterStart(FILE *file)
     memset(w, 0, sizeof(*w));
     w->file = file;
     w->fillAt = -1;
-    w->memory = (char *)malloc((size_t)WRITER_BLOCK * WRITER_BLOCKS);
+    w->blocks = t_writerBlocks > 0 ? t_writerBlocks : WRITER_BLOCKS;
+    w->memory = (char *)malloc((size_t)WRITER_BLOCK * w->blocks);
     w->dataReady = CreateEvent(NULL, FALSE, FALSE, NULL);
     w->spaceReady = CreateEvent(NULL, FALSE, FALSE, NULL);
     InitializeCriticalSection(&w->lock);
@@ -512,9 +553,9 @@ static bool AsyncWriterWrite(AsyncWriter *w, const char *data, size_t len)
             {
                 EnterCriticalSection(&w->lock);
                 const bool failed = w->failed;
-                const bool room = w->count < WRITER_BLOCKS;
+                const bool room = w->count < w->blocks;
                 if (room)
-                    w->fillAt = (w->head + w->count) % WRITER_BLOCKS;
+                    w->fillAt = (w->head + w->count) % w->blocks;
                 LeaveCriticalSection(&w->lock);
                 if (failed)
                     return false;
@@ -605,10 +646,14 @@ int DumpResponse(XboxTLSContext *ctx,
         outputBufferSizeConst = *outputBufferSize;
     }
 
-    const unsigned long long BUFFER_SIZE = 4 * 1024 * 1024;
+    // A read gives one TLS record at most, 16 KB. It was 4 MB, and the file's
+    // buffer was made for a body going to memory too: 8 MB for every small
+    // request, and 16 with the writer for each connection of a big download.
+    const unsigned long long READ_SIZE = 64 * 1024;
+    const unsigned long long BUFFER_SIZE = 4 * 1024 * 1024; // the file's
     const unsigned long long MAX_FILE_SIZE = 0xF0000000;
 
-    char *buffer = (char *)malloc(BUFFER_SIZE);
+    char *buffer = (char *)malloc(READ_SIZE);
 
     if (buffer == NULL)
     {
@@ -616,9 +661,9 @@ int DumpResponse(XboxTLSContext *ctx,
         return EXIT_FAILURE;
     }
 
-    char *fileBuffer = (char *)malloc(BUFFER_SIZE);
+    char *fileBuffer = outputBuffer == NULL ? (char *)malloc(BUFFER_SIZE) : NULL;
 
-    if (fileBuffer == NULL)
+    if (fileBuffer == NULL && outputBuffer == NULL)
     {
         ERROR("MALLOC failed");
         free(buffer);
@@ -707,7 +752,7 @@ int DumpResponse(XboxTLSContext *ctx,
         splitFilename = strdup(filename.c_str());
     }
 
-    while ((!headersDone || writeToBuffer) && (r = XboxTLS_Read(ctx, buffer, BUFFER_SIZE)) > 0)
+    while ((!headersDone || writeToBuffer) && (r = XboxTLS_Read(ctx, buffer, READ_SIZE)) > 0)
     {
         const char *body = buffer;
         int bodyLen = r;
@@ -925,7 +970,7 @@ int DumpResponse(XboxTLSContext *ctx,
         return EXIT_FAILURE;
     }
 
-    while (chunked && (r = XboxTLS_Read(ctx, buffer, BUFFER_SIZE)) > 0) // Chunked download
+    while (chunked && (r = XboxTLS_Read(ctx, buffer, READ_SIZE)) > 0) // Chunked download
     {
         const char *body = buffer;
         int bodyLen = r;
@@ -1020,7 +1065,7 @@ int DumpResponse(XboxTLSContext *ctx,
             (totalContentLength == 0 || totalContentLength > 4ULL * 1024 * 1024))
             writer = AsyncWriterStart(file);
 
-        while ((r = XboxTLS_Read(ctx, buffer, BUFFER_SIZE)) > 0)
+        while ((r = XboxTLS_Read(ctx, buffer, READ_SIZE)) > 0)
         {
             if (r + bytesWrittenToCurrentFile > MAX_FILE_SIZE && splitFile) // As both XFat and FAT32 only support 4GB files, all downloaded files must be split (file.001, file.002, etc..). Up to 9 parts (.009) is supported
             {
@@ -1650,11 +1695,19 @@ struct HttpsSession
     int requestsSent;
 
     char lastDate[64]; // the last response's Date header
+
+    volatile LONG *stop; // once this isn't 0, a request gives up part way; or NULL
 };
+
+static bool SessionStopped(const HttpsSession *s)
+{
+    return s->stop != NULL && *s->stop != 0;
+}
 
 static int SessionRead(void *context, char *buf, int len)
 {
-    return XboxTLS_Read((XboxTLSContext *)context, buf, len);
+    HttpsSession *s = (HttpsSession *)context;
+    return SessionStopped(s) ? -1 : XboxTLS_Read(&s->ctx, buf, len);
 }
 
 static void SessionDisconnect(HttpsSession *s)
@@ -1722,7 +1775,7 @@ static bool SessionConnect(HttpsSession *s, const char *domain)
     memcpy(s->host, domain, strlen(domain) + 1);
     s->connected = true;
     s->connectionsOpened++;
-    HttpStreamInit(&s->stream, SessionRead, &s->ctx);
+    HttpStreamInit(&s->stream, SessionRead, s);
     return true;
 }
 
@@ -1884,7 +1937,7 @@ int HttpsSessionGet(HttpsSession *session, const std::string &url, const char *e
         if (!ReadHttpResponse(&session->stream, dataBuffer, capacity, &response))
         {
             SessionDisconnect(session);
-            if (reusing && attempt == 0)
+            if (reusing && attempt == 0 && !SessionStopped(session))
             {
                 session->print("[https]   no usable response on the reused connection; retrying on a new one\n");
                 continue;
@@ -1933,6 +1986,503 @@ int HttpsSessionGet(HttpsSession *session, const std::string &url, const char *e
     }
 
     return status;
+}
+
+// ---------------------------------------------------------------------------
+// One file over several connections - see HttpGetRangeShared in downloadFile.h
+// ---------------------------------------------------------------------------
+
+// A block is a request: big enough that the round trip it waits for its first
+// byte is a small part of it, small enough to hold a few. There are more slots
+// than connections so that one slow block doesn't stop the others at once.
+#define SHARED_BLOCK      (2UL * 1024 * 1024)
+#define SHARED_SLOTS      (ARCHIVE_CONNECTIONS + 4)
+#define SHARED_STALL_MS   5000  // nothing arriving for this long: a new connection
+#define SHARED_STALL_WIFI 10000
+#define SHARED_LATE_MS    12000 // everything waiting this long on one block: the same
+#define SHARED_RETRY_MS   1000
+#define SHARED_FRUITLESS  (ARCHIVE_CONNECTIONS * 2) // failed requests in a row, over them all
+#define SHARED_PROGRESS_MS 100
+#define SHARED_SERVERS    4
+#define SHARED_SERVERS_MIN (32ULL * 1024 * 1024) // smaller isn't worth asking who else has it
+
+// A server with a copy of the file. archive.org's redirect picks one, and not
+// always a good one: for one file it picked a server giving 0.2 MB/s a
+// connection, with 1.8 to be had from the other (2026-12-29). So each is
+// tried on the first blocks, and the rest go to whichever is quickest.
+struct SharedServer
+{
+    std::string url;
+    DWORD roundTrip;    // the shortest connect, in ms, or 0
+    DWORD blockMs;      // what a block has been taking from it, or 0 until one has come
+    int trying;         // connections given it before anything is known
+    int failures;       // in a row
+    DWORD failedAt;
+    bool refused;       // it hasn't got the file, or won't give it
+    unsigned long long bytes; // for the log
+};
+
+struct SharedRange
+{
+    SharedServer servers[SHARED_SERVERS];
+    int serverCount;
+    const char *headers;
+    unsigned long long from;
+    unsigned long long length;
+    bool wifi;
+
+    CRITICAL_SECTION lock; // for everything below
+    HANDLE landed;         // set when a block comes in or a connection ends
+    char *slots[SHARED_SLOTS]; // block n waits in slot n % slotCount for its turn
+    bool ready[SHARED_SLOTS];
+    unsigned long slotCount;
+    unsigned long blockCount;
+    unsigned long nextBlock; // the next to ask for
+    unsigned long written;   // blocks in the file
+    int running;             // connections still going
+    bool stop;
+    int fruitless;
+    int failed;              // requests that brought nothing, for the log
+    int status;              // the last of those's
+};
+
+struct SharedConnection
+{
+    SharedRange *range;
+    unsigned long block; // the one it's on, if busy
+    bool busy;
+    int server;          // where from
+    DWORD askedAt;
+    volatile LONG drop;  // its session's stop flag
+};
+
+static void SharedQuiet(const char *, ...) {} // a line for every block is too many
+
+static unsigned long SharedBlockSize(const SharedRange *r, unsigned long block)
+{
+    const unsigned long long at = (unsigned long long)block * SHARED_BLOCK;
+    return r->length - at < SHARED_BLOCK ? (unsigned long)(r->length - at) : SHARED_BLOCK;
+}
+
+// How a server compares, lower being better, or 0 if it isn't known yet.
+// Under the lock.
+static DWORD SharedServerScore(const SharedServer &s, DWORD now)
+{
+    const int failures = now - s.failedAt < 20000 ? s.failures : 0;
+    return s.blockMs * (1 + failures);
+}
+
+// The best server known so far, or -1. Under the lock.
+static int SharedBestServer(const SharedRange *r, DWORD now)
+{
+    int best = -1;
+    for (int i = 0; i < r->serverCount; ++i)
+    {
+        const DWORD score = SharedServerScore(r->servers[i], now);
+        if (score > 0 && !r->servers[i].refused &&
+            (best < 0 || score < SharedServerScore(r->servers[best], now)))
+            best = i;
+    }
+    return best;
+}
+
+// Which server the next block comes from: two connections try each, then
+// it's the best one. Under the lock.
+static int SharedPickServer(SharedRange *r, DWORD now)
+{
+    int pick = -1;
+    for (int i = 0; i < r->serverCount; ++i)
+    {
+        const SharedServer &s = r->servers[i];
+        if (!s.refused && s.blockMs == 0 && s.trying < 2 && (pick < 0 || s.trying < r->servers[pick].trying))
+            pick = i;
+    }
+    if (pick >= 0)
+    {
+        r->servers[pick].trying++;
+        return pick;
+    }
+    pick = SharedBestServer(r, now);
+    for (int i = 0; pick < 0 && i < r->serverCount; ++i)
+        if (!r->servers[i].refused)
+            pick = i;
+    return pick < 0 ? 0 : pick;
+}
+
+// The other servers with a copy of a storage server's
+// https://<server>/<n>/items/<item>/<file>, after it in servers. Three short
+// questions of archive.org, over one connection.
+static int SharedFindServers(const std::string &url, SharedServer *servers, int count, int maxServers)
+{
+    const size_t items = url.find("/items/");
+    const size_t itemEnd = items == std::string::npos ? std::string::npos : url.find('/', items + 7);
+    if (itemEnd == std::string::npos)
+        return count;
+    const std::string item = url.substr(items + 7, itemEnd - items - 7), file = url.substr(itemEnd);
+
+    HttpsSession *session = HttpsSessionOpen(SharedQuiet);
+    if (session == NULL)
+        return count;
+    std::string ownFolder; // the "dir" field's
+    for (int ask = 0; ask < 2; ++ask)
+    {
+        // Both kinds: archive.org's own pair, and copies it keeps elsewhere.
+        // The whole of an item's metadata has them together, and its file
+        // list too - megabytes, for some of these.
+        static const char *const kFields[] = { "workable_servers", "alternate_locations/workable" };
+        char reply[4096];
+        unsigned long long len = sizeof(reply) - 1;
+        if (HttpsSessionGet(session, "https://archive.org/metadata/" + item + "/" + kFields[ask], "", reply, &len) != 200)
+            continue;
+        cJSON *json = cJSON_Parse(reply);
+        const cJSON *list = json != NULL ? cJSON_GetObjectItem(json, "result") : NULL;
+        for (const cJSON *e = list != NULL ? list->child : NULL; e != NULL && count < maxServers; e = e->next)
+        {
+            // A name in archive.org's own list, whose folder is the "dir"
+            // field's; with its folder in the other.
+            const cJSON *name = cJSON_IsString(e) ? e : cJSON_GetObjectItem(e, "server");
+            const cJSON *dir = cJSON_IsString(e) ? NULL : cJSON_GetObjectItem(e, "dir");
+            if (!cJSON_IsString(name) || (dir != NULL && !cJSON_IsString(dir)))
+                continue;
+            const std::string host = name->valuestring;
+            const size_t n = host.size();
+            if (n < 13 || host.compare(n - 12, 12, ".archive.org") != 0)
+                continue; // the keys go only to archive.org
+            std::string folder;
+            if (dir != NULL)
+                folder = dir->valuestring;
+            else if (ownFolder.empty())
+            {
+                char where[1024];
+                unsigned long long whereLen = sizeof(where) - 1;
+                if (HttpsSessionGet(session, "https://archive.org/metadata/" + item + "/dir", "", where, &whereLen) != 200)
+                    continue;
+                cJSON *whereJson = cJSON_Parse(where);
+                const cJSON *result = whereJson != NULL ? cJSON_GetObjectItem(whereJson, "result") : NULL;
+                if (cJSON_IsString(result))
+                    ownFolder = result->valuestring;
+                cJSON_Delete(whereJson);
+            }
+            if (dir == NULL)
+                folder = ownFolder;
+            const std::string copy = "https://" + host + folder + file;
+            bool known = folder.empty();
+            for (int i = 0; i < count; ++i)
+                known = known || servers[i].url.find("//" + host + "/") != std::string::npos;
+            if (!known)
+                servers[count++].url = copy;
+        }
+        cJSON_Delete(json);
+    }
+    HttpsSessionClose(session);
+    return count;
+}
+
+static std::string SharedHost(const std::string &url)
+{
+    const size_t from = url.find("//") + 2;
+    return url.substr(from, url.find('/', from) - from);
+}
+
+static DWORD WINAPI SharedConnectionEntry(LPVOID param)
+{
+    SharedConnection *c = (SharedConnection *)param;
+    SharedRange *r = c->range;
+
+    PcHelperSetThreadBypass(true); // the caller has asked: this is archive.org's
+    XboxTLS_SetThreadIoTimeout(r->wifi ? SHARED_STALL_WIFI : SHARED_STALL_MS);
+    HttpsSession *session = HttpsSessionOpen(SharedQuiet);
+    if (session != NULL)
+        session->stop = &c->drop;
+
+    std::string headers;
+    while (session != NULL)
+    {
+        EnterCriticalSection(&r->lock);
+        c->drop = 0;
+        if (!c->busy && r->nextBlock < r->blockCount && r->nextBlock - r->written < r->slotCount)
+        {
+            c->block = r->nextBlock++;
+            c->busy = true;
+        }
+        const bool over = r->stop || (!c->busy && r->nextBlock >= r->blockCount);
+        if (c->busy && !over)
+        {
+            c->askedAt = GetTickCount();
+            c->server = SharedPickServer(r, c->askedAt);
+        }
+        SharedServer &server = r->servers[c->server];
+        const DWORD roundTrip = server.roundTrip;
+        LeaveCriticalSection(&r->lock);
+        if (over)
+            break;
+        if (!c->busy)
+        {
+            Sleep(20); // the slots are full: the file is catching up
+            continue;
+        }
+
+        const unsigned long size = SharedBlockSize(r, c->block);
+        const unsigned long long at = r->from + (unsigned long long)c->block * SHARED_BLOCK;
+        char range[96];
+        _snprintf(range, sizeof(range), "Range: bytes=%I64u-%I64u\r\n", at, at + size - 1);
+        range[sizeof(range) - 1] = '\0';
+        headers = r->headers;
+        headers += range;
+
+        const int before = session->connectionsOpened;
+        XboxTLS_SetThreadReceiveWindow(ArchiveWindowKB(roundTrip, r->wifi)); // if it opens one
+        unsigned long long got = size;
+        const int status = HttpsSessionGet(session, server.url, headers.c_str(), r->slots[c->block % r->slotCount], &got);
+        const bool ok = status == 206 && got == size;
+        const DWORD took = session->connectionsOpened > before ? XboxTLS_LastConnectMs() : 0;
+
+        EnterCriticalSection(&r->lock);
+        const DWORD now = GetTickCount();
+        if (took > 0 && (server.roundTrip == 0 || took < server.roundTrip))
+            server.roundTrip = took;
+        const bool dropped = c->drop != 0; // for being slow, which its server has been told
+        if (ok)
+        {
+            // As a whole block would be, with the ones before it counting.
+            const DWORD ms = (DWORD)((unsigned long long)(now - c->askedAt + 1) * SHARED_BLOCK / size);
+            server.blockMs = server.blockMs == 0 ? ms : (server.blockMs * 3 + ms) / 4;
+            server.failures = 0;
+            server.bytes += size;
+            r->ready[c->block % r->slotCount] = true;
+            r->fruitless = 0;
+            c->busy = false;
+        }
+        else if (!r->stop && !dropped)
+        {
+            r->failed++;
+            r->fruitless++;
+            r->status = status;
+            server.failures++;
+            server.failedAt = now;
+            if (status == 401 || status == 403 || status == 404)
+                server.refused = true;
+            bool anyLeft = false;
+            for (int i = 0; i < r->serverCount; ++i)
+                anyLeft = anyLeft || !r->servers[i].refused;
+            if (!anyLeft || r->fruitless >= SHARED_FRUITLESS)
+                r->stop = true;
+        }
+        LeaveCriticalSection(&r->lock);
+        SetEvent(r->landed);
+
+        if (!ok)
+        {
+            SessionDisconnect(session); // whatever it was, a new connection next
+            if (!dropped)
+                Sleep(SHARED_RETRY_MS);
+        }
+    }
+
+    HttpsSessionClose(session);
+    EnterCriticalSection(&r->lock);
+    r->running--;
+    LeaveCriticalSection(&r->lock);
+    SetEvent(r->landed);
+    return 0;
+}
+
+int HttpGetRangeShared(const std::string &url, const char *extraHeaderLines, unsigned long long from,
+                       unsigned long long length, const char *path, DownloadProgressFn progressFn,
+                       void printFunction(const char *_format, ...))
+{
+    if (length == 0)
+        return 206;
+
+    SharedRange r;
+    memset(r.slots, 0, sizeof(r.slots));
+    memset(r.ready, 0, sizeof(r.ready));
+    r.slotCount = r.blockCount = r.nextBlock = r.written = 0;
+    r.running = r.fruitless = r.failed = r.status = 0;
+    r.stop = false;
+    for (int i = 0; i < SHARED_SERVERS; ++i)
+    {
+        SharedServer &s = r.servers[i];
+        s.roundTrip = s.blockMs = s.failedAt = 0;
+        s.trying = s.failures = 0;
+        s.refused = false;
+        s.bytes = 0;
+    }
+    r.servers[0].url = url;
+    r.serverCount = 1;
+    if (length >= SHARED_SERVERS_MIN)
+        r.serverCount = SharedFindServers(url, r.servers, r.serverCount, SHARED_SERVERS);
+    r.headers = extraHeaderLines != NULL ? extraHeaderLines : "";
+    r.from = from;
+    r.length = length;
+    r.wifi = OnWifiNow();
+    r.blockCount = (unsigned long)((length + SHARED_BLOCK - 1) / SHARED_BLOCK);
+
+    // One byte over: HttpsSessionGet ends what it reads with a NUL.
+    while (r.slotCount < SHARED_SLOTS && r.slotCount < r.blockCount &&
+           (r.slots[r.slotCount] = (char *)malloc(SHARED_BLOCK + 1)) != NULL)
+        r.slotCount++;
+
+    FILE *file = r.slotCount > 0 ? fopen(path, "ab") : NULL;
+    r.landed = CreateEvent(NULL, FALSE, FALSE, NULL);
+    if (file == NULL || r.landed == NULL)
+    {
+        printFunction("ERROR: couldn't set up the download to %s\n", path);
+        if (file != NULL)
+            fclose(file);
+        if (r.landed != NULL)
+            CloseHandle(r.landed);
+        for (unsigned long i = 0; i < r.slotCount; ++i)
+            free(r.slots[i]);
+        return -1;
+    }
+    setvbuf(file, NULL, _IONBF, 0); // a block at a time, there for the unpacker at once
+    InitializeCriticalSection(&r.lock);
+    ArchiveTransferBegin();
+
+    const DWORD start = GetTickCount();
+    SharedConnection connections[ARCHIVE_CONNECTIONS];
+    HANDLE threads[ARCHIVE_CONNECTIONS];
+    int started = 0;
+    memset(connections, 0, sizeof(connections));
+
+    int result = 0; // or what this thread stopped it for
+    unsigned long long done = 0;
+    DWORD lastProgress = start, lastHelperCheck = start, waitingSince = start, lastStart = start;
+    while (result == 0 && done < length)
+    {
+        const DWORD now = GetTickCount();
+
+        // The connections, one at a time: the first one's connect says how
+        // far away the server is, for the others' buffers.
+        if (started < ARCHIVE_CONNECTIONS && (unsigned long)started < r.slotCount &&
+            (started == 0 || now - lastStart >= 150))
+        {
+            SharedConnection &c = connections[started];
+            c.range = &r;
+            HANDLE thread = CreateThread(NULL, 128 * 1024, SharedConnectionEntry, &c, CREATE_SUSPENDED, NULL);
+            if (thread != NULL)
+            {
+                EnterCriticalSection(&r.lock);
+                r.running++;
+                LeaveCriticalSection(&r.lock);
+                XSetThreadProcessor(thread, (started % 2 == 0) ? 1 : 4); // as the installer's are
+                ResumeThread(thread);
+                threads[started++] = thread;
+            }
+            else if (started == 0)
+            {
+                result = -1;
+                break;
+            }
+            lastStart = now;
+        }
+
+        EnterCriticalSection(&r.lock);
+        const unsigned long block = r.written;
+        const unsigned long slot = block % r.slotCount;
+        const bool ready = r.ready[slot];
+        const bool ended = r.stop || r.running == 0;
+        LeaveCriticalSection(&r.lock);
+
+        if (ready)
+        {
+            const unsigned long size = SharedBlockSize(&r, block);
+            if (fwrite(r.slots[slot], 1, size, file) != size)
+            {
+                printFunction("Failed to write to file\n");
+                result = -1;
+                break;
+            }
+            done += size;
+            EnterCriticalSection(&r.lock);
+            r.ready[slot] = false;
+            r.written++;
+            LeaveCriticalSection(&r.lock);
+            waitingSince = GetTickCount();
+        }
+        else if (ended)
+            break;
+        else
+        {
+            // Trying a server that turns out far slower than another: its
+            // block comes from the better one.
+            EnterCriticalSection(&r.lock);
+            const int best = SharedBestServer(&r, now);
+            for (int i = 0; best >= 0 && i < started; ++i)
+            {
+                SharedConnection &c = connections[i];
+                const DWORD waited = now - c.askedAt;
+                if (!c.busy || c.server == best || c.drop != 0 || waited < r.servers[best].blockMs * 3 + 500)
+                    continue;
+                c.drop = 1;
+                if (r.servers[c.server].blockMs < waited)
+                    r.servers[c.server].blockMs = waited; // that at the least
+            }
+            LeaveCriticalSection(&r.lock);
+
+            // The others are held up by one that crawls: that one again.
+            if (now - waitingSince >= SHARED_LATE_MS)
+            {
+                EnterCriticalSection(&r.lock);
+                if (r.nextBlock - r.written >= r.slotCount || r.nextBlock >= r.blockCount)
+                    for (int i = 0; i < started; ++i)
+                        if (connections[i].busy && connections[i].block == block)
+                            connections[i].drop = 1;
+                LeaveCriticalSection(&r.lock);
+                waitingSince = now;
+            }
+            WaitForSingleObject(r.landed, 50);
+        }
+
+        if (progressFn != NULL && now - lastProgress >= SHARED_PROGRESS_MS)
+        {
+            const unsigned long long speed = done * 1000 / (now - start + 1);
+            if (!progressFn(done, length, speed, speed > 0 ? (length - done) / speed : 0))
+                result = HTTP_STATUS_CANCELLED;
+            lastProgress = now;
+        }
+        if (now - lastHelperCheck >= 3000)
+        {
+            if (PcHelperWouldRoute(url.c_str()))
+            {
+                printFunction("  The PC helper is back - it has the rest\n");
+                result = 206;
+            }
+            lastHelperCheck = now;
+        }
+    }
+
+    EnterCriticalSection(&r.lock);
+    r.stop = true;
+    for (int i = 0; i < started; ++i)
+        connections[i].drop = 1;
+    LeaveCriticalSection(&r.lock);
+    for (int i = 0; i < started; ++i)
+    {
+        WaitForSingleObject(threads[i], INFINITE);
+        CloseHandle(threads[i]);
+    }
+    ArchiveTransferEnd();
+
+    const DWORD took = GetTickCount() - start;
+    printFunction("  %I64u of %I64u KB in %lu.%lu s, %I64u KB/s, over %d connections; %d request(s) failed\n",
+                  done / 1024, length / 1024, took / 1000, took % 1000 / 100, done / (took + 1) * 1000 / 1024, started,
+                  r.failed);
+    for (int i = 0; i < r.serverCount; ++i)
+        printFunction("    %s, %lu ms away: %I64u MB%s\n", SharedHost(r.servers[i].url).c_str(), r.servers[i].roundTrip,
+                      r.servers[i].bytes / (1024 * 1024), r.servers[i].refused ? ", then refused" : "");
+
+    if (fclose(file) != 0 && result == 0)
+        result = -1;
+    DeleteCriticalSection(&r.lock);
+    CloseHandle(r.landed);
+    for (unsigned long i = 0; i < r.slotCount; ++i)
+        free(r.slots[i]);
+
+    if (result != 0)
+        return result;
+    return done == length ? 206 : r.status == 206 ? -1 : r.status;
 }
 
 // ---------------------------------------------------------------------------

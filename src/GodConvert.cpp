@@ -36,6 +36,8 @@ and were checked against the original Iso2God and iso2god-rs.
 #define GROUPS_PER_PART   0xCBUL                                 // sub-hash blocks under one master hash block
 #define BLOCKS_PER_PART   (BLOCKS_PER_GROUP * GROUPS_PER_PART)   // 0xA1C4 data blocks in a full Data file
 #define PART_FILE_BLOCKS  (1 + GROUPS_PER_PART * (1 + BLOCKS_PER_GROUP)) // 0xA290 blocks on disk, hashes included
+#define GROUPS_PER_WRITE  8UL                                    // 6.4 MB a write, so the drive seeks less
+#define GROUP_FILE_SIZE   ((1 + BLOCKS_PER_GROUP) * BLOCK_SIZE)  // a sub-hash block and its data blocks
 #define HEADER_SIZE       0xB000UL
 #define CONTENT_TYPE_GOD  GOD_CONTENT_GAMES_ON_DEMAND
 
@@ -45,6 +47,30 @@ and were checked against the original Iso2God and iso2god-rs.
 #define MAX_DIR_DEPTH     32
 #define MAX_DIR_ENTRIES   200000UL
 #define MAX_TABLE_SIZE    (16UL * 1024 * 1024)
+
+// Made the first time it's wanted, by whichever thread gets there first.
+static CRITICAL_SECTION g_driveTurn;
+static volatile LONG g_driveTurnState = 0; // 1 while it's being made, 2 once it is
+
+DriveTurn::DriveTurn()
+{
+    while (g_driveTurnState != 2)
+    {
+        if (InterlockedCompareExchange(&g_driveTurnState, 1, 0) == 0)
+        {
+            InitializeCriticalSection(&g_driveTurn);
+            InterlockedExchange(&g_driveTurnState, 2);
+        }
+        else
+            Sleep(1);
+    }
+    EnterCriticalSection(&g_driveTurn);
+}
+
+DriveTurn::~DriveTurn()
+{
+    LeaveCriticalSection(&g_driveTurn);
+}
 
 static unsigned long ReadLE16(const unsigned char *p)
 {
@@ -990,14 +1016,19 @@ GodResult GodConvert(GodSource *source, const GodImageInfo &info, const char *co
     // Under 200KB for a full dual-layer disc.
     unsigned char *masters = (unsigned char *)calloc(info.partCount, BLOCK_SIZE);
 
-    // One hash block followed by the data blocks it covers, laid out as they
-    // go on disk, so each group is a single write.
-    unsigned char *group = (unsigned char *)malloc((1 + BLOCKS_PER_GROUP) * BLOCK_SIZE);
+    // Hash blocks, each followed by the data blocks it covers, laid out as
+    // they go on disk, so several groups are a single write.
+    // Straight to the drive, not through the console's file cache, so the
+    // memory is aligned; every write here is a whole number of blocks.
+    unsigned char *groups =
+        (unsigned char *)VirtualAlloc(NULL, GROUPS_PER_WRITE * GROUP_FILE_SIZE, MEM_COMMIT, PAGE_READWRITE);
     unsigned char *header = (unsigned char *)malloc(HEADER_SIZE);
 
-    if (masters == NULL || group == NULL || header == NULL)
+    if (masters == NULL || groups == NULL || header == NULL)
     {
-        free(masters); free(group); free(header);
+        free(masters); free(header);
+        if (groups != NULL)
+            VirtualFree(groups, 0, MEM_RELEASE);
         RemovePackage(paths);
         return GOD_OUT_OF_MEMORY;
     }
@@ -1011,8 +1042,8 @@ GodResult GodConvert(GodSource *source, const GodImageInfo &info, const char *co
     {
         PartPath(paths, part, partPath, sizeof(partPath));
 
-        FILE *f = fopen(partPath, "wb");
-        if (f == NULL)
+        HANDLE f = CreateFileA(partPath, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_NO_BUFFERING, NULL);
+        if (f == INVALID_HANDLE_VALUE)
         {
             result = GOD_WRITE_FAILED;
             break;
@@ -1022,9 +1053,11 @@ GodResult GodConvert(GodSource *source, const GodImageInfo &info, const char *co
         unsigned long blocksThisPart = (part + 1 < info.partCount) ? BLOCKS_PER_PART : LastPartBlocks(info);
 
         // Placeholder for the master hash block, filled in once the chain is known.
-        memset(group, 0, BLOCK_SIZE);
-        if (fwrite(group, 1, BLOCK_SIZE, f) != BLOCK_SIZE)
+        memset(groups, 0, BLOCK_SIZE);
+        DWORD wrote = 0;
+        if (!WriteFile(f, groups, BLOCK_SIZE, &wrote, NULL) || wrote != BLOCK_SIZE)
             result = GOD_WRITE_FAILED;
+        DWORD waiting = 0; // bytes of groups not written yet
 
         for (unsigned long g = 0; result == GOD_OK && g * BLOCKS_PER_GROUP < blocksThisPart; ++g)
         {
@@ -1032,8 +1065,8 @@ GodResult GodConvert(GodSource *source, const GodImageInfo &info, const char *co
             if (n > BLOCKS_PER_GROUP)
                 n = BLOCKS_PER_GROUP;
 
-            unsigned char *hashBlock = group;
-            unsigned char *data = group + BLOCK_SIZE;
+            unsigned char *hashBlock = groups + waiting;
+            unsigned char *data = hashBlock + BLOCK_SIZE;
 
             QueryPerformanceCounter(&t0);
             bool readOk = ReadPartition(source, info, (unsigned long long)blocksDone * BLOCK_SIZE, data, n * BLOCK_SIZE);
@@ -1053,8 +1086,15 @@ GodResult GodConvert(GodSource *source, const GodImageInfo &info, const char *co
             QueryPerformanceCounter(&t0);
             timings.hashMs += (double)(t0.QuadPart - t1.QuadPart) * msPerTick;
 
-            size_t bytes = (size_t)(1 + n) * BLOCK_SIZE;
-            bool writeOk = (fwrite(group, 1, bytes, f) == bytes);
+            waiting += (1 + n) * BLOCK_SIZE;
+            const bool lastOfPart = (g + 1) * BLOCKS_PER_GROUP >= blocksThisPart;
+            bool writeOk = true;
+            if (lastOfPart || waiting + GROUP_FILE_SIZE > GROUPS_PER_WRITE * GROUP_FILE_SIZE)
+            {
+                DriveTurn turn;
+                writeOk = WriteFile(f, groups, waiting, &wrote, NULL) && wrote == waiting;
+                waiting = 0;
+            }
             QueryPerformanceCounter(&t1);
             timings.writeMs += (double)(t1.QuadPart - t0.QuadPart) * msPerTick;
             if (!writeOk)
@@ -1064,7 +1104,6 @@ GodResult GodConvert(GodSource *source, const GodImageInfo &info, const char *co
             }
 
             blocksDone += n;
-
             if (progress != NULL)
             {
                 unsigned long long done = (unsigned long long)blocksDone * BLOCK_SIZE;
@@ -1078,7 +1117,7 @@ GodResult GodConvert(GodSource *source, const GodImageInfo &info, const char *co
             }
         }
 
-        if (fclose(f) != 0 && result == GOD_OK)
+        if (!CloseHandle(f) && result == GOD_OK)
             result = GOD_WRITE_FAILED;
 
         partsTotalSize += PartFileSize(blocksThisPart);
@@ -1132,7 +1171,7 @@ GodResult GodConvert(GodSource *source, const GodImageInfo &info, const char *co
     }
 
     free(masters);
-    free(group);
+    VirtualFree(groups, 0, MEM_RELEASE);
     free(header);
 
     if (outTimings != NULL)

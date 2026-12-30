@@ -1779,6 +1779,7 @@ STR(SPEED_FAR_AWAY, "Your internet and console are fine. The Xbox 360 just can't
 STR(SPEED_ARCHIVE_LIMIT, "Your internet and console are fine. Internet Archive doesn't send any faster to your console, so this is as fast as it gets.")
 STR(SPEED_INTERNET_LIMIT, "Your internet connection is the slowest part, so downloads can't get any quicker than it.")
 STR(SPEED_CONSOLE_LIMIT, "Your console is the slowest part: it can't keep up with any more than this.")
+STR(SPEED_PORT_FULL, "Downloads run at full speed. An Xbox 360's network port takes about 11 MB/s, and yours gets nearly all of it.")
 STR(SPEED_HELPER_FASTER, "Downloads go faster through the PC helper. Keep it running on your PC while you download.")
 STR(STOPPING_ELLIPSIS, "Stopping...")
 STR(SPEED_STEP_RATE, "Step {1} of {2}  -  {3} MB/s")
