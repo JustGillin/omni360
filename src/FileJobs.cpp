@@ -402,11 +402,13 @@ enum StepResult
 // New entries go in beside what's there and anything already at its path is
 // kept, never overwritten. created lists the destinations this job made, so
 // a stop or failure takes back only its own work; skipped lists the source
-// entries left at the source because the destination already had them.
+// entries left at the source because the destination already had them. moved
+// is what a move on one drive renamed, from and to, to be put back.
 struct MergeState
 {
     std::vector<std::string> created;
     std::vector<std::string> skipped;
+    std::vector<std::pair<std::string, std::string> > moved;
 };
 
 static bool PathLessNoCase(const std::string &a, const std::string &b)
@@ -680,6 +682,96 @@ static bool RemoveMovedTree(FileJob &job, const char *path, const MergeState &st
     return ok;
 }
 
+// A folder's entries, listed before any is touched: taking entries out of a
+// folder that's being walked could pass some over.
+static void ListNames(const char *folder, std::vector<std::string> &names)
+{
+    Walk w;
+    if (!WalkOpen(w, folder))
+        return; // an empty folder
+    while (WalkNext(w))
+        names.push_back(std::string(w.name));
+    WalkClose(w);
+}
+
+// MergeTree for a move on one drive: each entry dest doesn't have goes over
+// whole, by a rename, so it's instant whatever the size (issue #208). Folders
+// in both are gone into, and a name dest already has is left where it is and
+// noted in state.skipped. Names stay as they are: the drive holds them now.
+static StepResult MergeByRename(FileJob &job, const char *source, const char *dest, char *failedName,
+                                MergeState &state)
+{
+    if (Cancelled(job))
+        return STEP_CANCELLED;
+    if (!Exists(dest))
+    {
+        if (!MoveFileA(source, dest))
+        {
+            dprintf("[files] a rename in a merge failed (error %lu)\n", GetLastError());
+            _snprintf(failedName, FILE_PATH_SIZE, "%s", dest);
+            failedName[FILE_PATH_SIZE - 1] = '\0';
+            return STEP_WRITE_FAILED;
+        }
+        state.moved.push_back(std::make_pair(std::string(source), std::string(dest)));
+        return STEP_OK;
+    }
+    if (!IsFolder(source) || !IsFolder(dest))
+    {
+        state.skipped.push_back(std::string(source));
+        return STEP_OK;
+    }
+    std::vector<std::string> names;
+    ListNames(source, names);
+    for (size_t i = 0; i < names.size(); ++i)
+    {
+        char from[FILE_PATH_SIZE], to[FILE_PATH_SIZE];
+        if (!Join(source, names[i].c_str(), from) || !Join(dest, names[i].c_str(), to))
+        {
+            _snprintf(failedName, FILE_PATH_SIZE, "%s", names[i].c_str());
+            failedName[FILE_PATH_SIZE - 1] = '\0';
+            return STEP_WRITE_FAILED;
+        }
+        const StepResult result = MergeByRename(job, from, to, failedName, state);
+        if (result != STEP_OK)
+            return result;
+    }
+    return STEP_OK;
+}
+
+// Puts back what MergeByRename moved, newest first. False if some of it
+// couldn't be, which leaves it in the destination rather than lost.
+static bool PutBackMoved(MergeState &state)
+{
+    bool ok = true;
+    for (size_t i = state.moved.size(); i > 0; --i)
+    {
+        if (!MoveFileA(state.moved[i - 1].second.c_str(), state.moved[i - 1].first.c_str()))
+        {
+            LogPath("couldn't put back", state.moved[i - 1].first.c_str());
+            ok = false;
+        }
+    }
+    state.moved.clear();
+    return ok;
+}
+
+// The source's folders MergeByRename emptied. Only ever folders with nothing
+// in them: whatever is still there was left on purpose. skipped is sorted.
+static void RemoveEmptied(const char *path, const std::vector<std::string> &skipped)
+{
+    if (!IsFolder(path) || std::binary_search(skipped.begin(), skipped.end(), std::string(path), PathLessNoCase))
+        return;
+    std::vector<std::string> names;
+    ListNames(path, names);
+    for (size_t i = 0; i < names.size(); ++i)
+    {
+        char child[FILE_PATH_SIZE];
+        if (Join(path, names[i].c_str(), child))
+            RemoveEmptied(child, skipped);
+    }
+    RemoveDirectoryA(path); // only succeeds when empty
+}
+
 // "Hdd1" of "Hdd1:\Games": the same drive, a move is a rename.
 static bool SameDrive(const char *a, const char *b)
 {
@@ -775,6 +867,40 @@ static void RemoveEmptyContentParents(const char *sourceFile)
     }
 }
 
+// A move into a folder of the same name on the same drive.
+static void RunMergeMove(FileJob &job, const char *dest, StringId failed)
+{
+    MergeState merge;
+    char failedName[FILE_PATH_SIZE] = "";
+    LogPath("merging, on one drive, into existing", dest);
+    SetPhase(job, STR_FILES_MOVING, 0);
+    const StepResult result = MergeByRename(job, job.source, dest, failedName, merge);
+    if (result != STEP_OK)
+    {
+        const bool back = PutBackMoved(merge);
+        if (result == STEP_CANCELLED)
+        {
+            Finish(job, QUEUE_OUTCOME_CANCELLED, STR_FILES_CANCELLED, back ? Tr(STR_FILES_NOTHING_WAS_LEFT) : NULL);
+            return;
+        }
+        char detail[160];
+        TrFormat(detail, sizeof(detail), STR_FILES_COULDNT_WRITE, LastPart(failedName));
+        detail[sizeof(detail) - 1] = '\0';
+        Finish(job, QUEUE_OUTCOME_FAILED, failed, detail);
+        return;
+    }
+    std::sort(merge.skipped.begin(), merge.skipped.end(), PathLessNoCase);
+    RemoveEmptied(job.source, merge.skipped);
+    dprintf("[files] merge moved %lu item(s) and kept %lu already in the destination\n",
+            (unsigned long)merge.moved.size(), (unsigned long)merge.skipped.size());
+    if (!merge.skipped.empty())
+        Finish(job, QUEUE_OUTCOME_PARTIAL, STR_FILES_MOVED, Tr(STR_FILES_ALREADY_THERE_LEFT));
+    else if (Exists(job.source))
+        Finish(job, QUEUE_OUTCOME_PARTIAL, STR_FILES_MOVED, Tr(STR_FILES_ORIGINAL_NOT_ALL_REMOVED));
+    else
+        Finish(job, QUEUE_OUTCOME_INSTALLED, STR_FILES_MOVED, NULL);
+}
+
 static void RunCopyOrMove(FileJob &job)
 {
     const bool gameMove = (job.kind == FILE_JOB_MOVE_GAME);
@@ -843,7 +969,13 @@ static void RunCopyOrMove(FileJob &job)
     }
 
     // On the same drive a move is a rename: instant, whatever the size.
-    // A merge has a destination to keep, so it copies and cleans up instead.
+    // Merging, it's a rename for each entry the destination hasn't got. A
+    // drive the console won't mount is only ever read, so never either.
+    if (move && canMerge && SameDrive(job.source, dest) && !IsUsbVolumePath(job.source))
+    {
+        RunMergeMove(job, dest, failed);
+        return;
+    }
     if (move && SameDrive(job.source, dest) && !canMerge)
     {
         SetPhase(job, STR_FILES_MOVING, 0);
