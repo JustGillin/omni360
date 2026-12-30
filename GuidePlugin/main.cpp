@@ -36,6 +36,8 @@ start for that too, unless "play-time: off". See PlayTick.
 #include <xtl.h>
 #include <stdio.h>
 #include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
 #include <xkelib.h>
 #include "TrainerMenu.h"
 
@@ -798,6 +800,46 @@ static PVOID g_tempClass = NULL;
 static PVOID g_tempValues[4];
 static int g_tempShown[4];
 
+static PVOID g_infoValue = NULL;
+static unsigned __int64 g_infoShown = ~(unsigned __int64)0;
+
+// The running game's title in the high half, its update number in the low,
+// written by the worker in one 64-bit store so the Guide never reads one
+// game's ID with another game's TU. TU_NUMBER_PENDING while the worker has
+// not answered yet for a game that has just started.
+#define TU_NUMBER_PENDING 0xFFFFFFFFUL
+static volatile unsigned __int64 g_titleUpdate = 0;
+
+static DWORD PlayingTitle(void);
+
+// Only reads the worker's cached value; never touches the disk on the UI thread.
+static DWORD HomeTitleUpdateValue(DWORD titleId)
+{
+    if (titleId == 0)
+        return 0;
+    const unsigned __int64 known = g_titleUpdate;
+    if ((DWORD)(known >> 32) != titleId)
+        return TU_NUMBER_PENDING;
+    return (DWORD)known;
+}
+
+static void FormatHomeInfoText(WCHAR *out, size_t chars, DWORD titleId, DWORD tuValue)
+{
+    WCHAR titleText[16], tuText[16];
+    if (titleId != 0)
+        _snwprintf(titleText, 15, L"%08lX", (unsigned long)titleId);
+    else
+        _snwprintf(titleText, 15, L"-");
+    titleText[15] = '\0';
+    if (titleId == 0 || tuValue == TU_NUMBER_PENDING)
+        _snwprintf(tuText, 15, L"-");
+    else
+        _snwprintf(tuText, 15, L"%lu", (unsigned long)tuValue);
+    tuText[15] = '\0';
+    _snwprintf(out, chars - 1, L"%s: %s   |   %s: %s", g_guideLabels[4], titleText, g_guideLabels[5], tuText);
+    out[chars - 1] = '\0';
+}
+
 static void RefreshHomeTemperatures(void)
 {
     int temps[4];
@@ -810,6 +852,23 @@ static void RefreshHomeTemperatures(void)
         FormatTempValue(value, sizeof(value) / sizeof(value[0]), temps[i]);
         g_textSetText(g_tempValues[i], value);
         g_tempShown[i] = temps[i];
+    }
+
+    // The ID and TU label used to be written once when the panel was built and
+    // then left showing that first game forever. Refresh it with the same 1 s
+    // timer from the worker's cached values (no disk reads here).
+    if (g_infoValue != NULL)
+    {
+        const DWORD title = PlayingTitle();
+        const DWORD tu = HomeTitleUpdateValue(title);
+        const unsigned __int64 key = ((unsigned __int64)title << 32) | tu;
+        if (key != g_infoShown)
+        {
+            WCHAR info[224];
+            FormatHomeInfoText(info, sizeof(info) / sizeof(info[0]), title, tu);
+            g_textSetText(g_infoValue, info);
+            g_infoShown = key;
+        }
     }
 }
 
@@ -831,6 +890,8 @@ static HRESULT APIENTRY HomeTempPanelProc(PVOID obj, XuiMessageBlock *message, P
         if (g_killTimer != NULL)
             g_killTimer(obj, XM_OMNI360_TEMPS);
         g_tempPanel = NULL;
+        g_infoValue = NULL;
+        g_infoShown = ~(unsigned __int64)0;
         for (int i = 0; i < 4; ++i)
             g_tempValues[i] = NULL;
     }
@@ -945,9 +1006,11 @@ static HRESULT AddTempCell(PVOID scene, LPCWSTR id, const WCHAR *text, float x, 
 }
 
 // The title update a running game will have applied: its update number from
-// numbers.txt (written by TitleUpdates.cpp) or its display name, falling back
-// to the header's version at 0x358 when no number is known. From a file where
-// the console looks rather than one Omni360 has set aside. Zero if none.
+// numbers.txt (written by TitleUpdates.cpp, or from a number read locally and
+// remembered there by the dashboard) or its display name, falling back to the
+// header's version at 0x358 when no number is known. From a file where the
+// console looks rather than one Omni360 has set aside, on ListTitleUpdates'
+// rule. Zero if none.
 static DWORD ReadBigEndian32(const unsigned char *p)
 {
     return ((DWORD)p[0] << 24) | ((DWORD)p[1] << 16) | ((DWORD)p[2] << 8) | (DWORD)p[3];
@@ -985,47 +1048,102 @@ static DWORD NumberFromName(const char *name)
     return 0;
 }
 
-// numbers.txt ("<content ID> <number>" a line), read once per scan rather
-// than per file, through kUpdateDrives[0]'s link to Hdd1.
+// numbers.txt lives on Hdd1 through kUpdateDrives[0]'s link to the HDD.
 #define GUIDE_TU_NUMBERS_FILE "Omni360Hdd1:\\Omni360\\Title updates\\numbers.txt"
-static char g_numbers[16384];
 
-static void LoadNumbers()
+static char *ReadNumbersText(const char *path)
 {
-    g_numbers[0] = '\0';
-    HANDLE h = CreateFileA(GUIDE_TU_NUMBERS_FILE, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
-                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    HANDLE h = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+                           FILE_ATTRIBUTE_NORMAL, NULL);
     if (h == INVALID_HANDLE_VALUE)
-        return;
-    DWORD got = 0;
-    if (!ReadFile(h, g_numbers, sizeof(g_numbers) - 1, &got, NULL))
-        got = 0;
-    g_numbers[got] = '\0';
+        return NULL;
+    DWORD high = 0;
+    const unsigned long size = GetFileSize(h, &high);
+    if (size == INVALID_FILE_SIZE || high != 0 || size == 0)
+    {
+        CloseHandle(h);
+        return NULL;
+    }
+    const unsigned long toRead = size > 8 * 1024 * 1024UL ? 8 * 1024 * 1024UL : size;
+    char *text = (char *)malloc(toRead + 1);
+    if (text == NULL)
+    {
+        CloseHandle(h);
+        return NULL;
+    }
+    unsigned long total = 0;
+    while (total < toRead)
+    {
+        DWORD got = 0;
+        if (!ReadFile(h, text + total, toRead - total, &got, NULL) || got == 0)
+            break;
+        total += got;
+    }
     CloseHandle(h);
+    text[total] = '\0';
+    return text;
 }
 
-static DWORD RememberedNumber(const char *contentId)
+static unsigned long NumberForText(const char *text, const char *contentId)
 {
-    for (const char *line = g_numbers; *line != '\0';)
+    if (text == NULL || contentId == NULL || contentId[0] == '\0')
+        return 0;
+    unsigned long found = 0;
+    for (const char *line = text; *line != '\0';)
     {
-        if (_strnicmp(line, contentId, 40) == 0 && line[40] == ' ')
-            return (DWORD)strtoul(line + 41, NULL, 10);
         const char *next = strchr(line, '\n');
+        const size_t len = next != NULL ? (size_t)(next - line) : strlen(line);
+        if (len > 41 && line[40] == ' ' && _strnicmp(line, contentId, 40) == 0)
+            found = strtoul(line + 41, NULL, 10);
         if (next == NULL)
             break;
         line = next + 1;
     }
-    return 0;
+    return found;
+}
+
+static void ReadDisplayName(const unsigned char *header, char *name, size_t nameSize)
+{
+    size_t o = 0;
+    for (int i = 0; i < 0x80 / 2 && o + 4 < nameSize; ++i)
+    {
+        const unsigned int c = (header[0x411 + i * 2] << 8) | header[0x411 + i * 2 + 1];
+        if (c == 0)
+            break;
+        if (c < 0x80)
+            name[o++] = (char)c;
+        else if (c < 0x800)
+        {
+            name[o++] = (char)(0xC0 | (c >> 6));
+            name[o++] = (char)(0x80 | (c & 0x3F));
+        }
+        else
+        {
+            name[o++] = (char)(0xE0 | (c >> 12));
+            name[o++] = (char)(0x80 | ((c >> 6) & 0x3F));
+            name[o++] = (char)(0x80 | (c & 0x3F));
+        }
+    }
+    name[o] = '\0';
+    // Some have doubled spaces ("Just Cause 2  Title Update #1").
+    for (char *p = name; *p != '\0'; ++p)
+    {
+        while (p[0] == ' ' && p[1] == ' ')
+            memmove(p, p + 1, strlen(p));
+    }
 }
 
 struct FoundUpdate
 {
-    DWORD number;   // update number from numbers.txt or the name; 0 if unknown
-    DWORD version;  // the header's version at 0x358
+    DWORD number;     // update number from numbers.txt or the name; 0 if unknown
+    DWORD version;    // the header's version at 0x358
     bool found;
+    char path[300];
 };
 
-static bool ReadUpdateInfo(const char *path, DWORD titleId, FoundUpdate *out)
+// Reads the same header fields as TitleUpdates.cpp's ReadUpdateHeader, on the
+// same share rules and folder checks (checkTitle false in Content, true in Cache).
+static bool ReadUpdateInfo(const char *path, DWORD titleId, bool checkTitle, const char *numbersText, FoundUpdate *out)
 {
     HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
                               OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -1035,11 +1153,13 @@ static bool ReadUpdateInfo(const char *path, DWORD titleId, FoundUpdate *out)
     DWORD got = 0;
     const BOOL ok = ReadFile(file, header, sizeof(header), &got, NULL);
     CloseHandle(file);
-    if (!ok || got < 0x364)
+    if (!ok || got != sizeof(header))
         return false;
     if (memcmp(header, "LIVE", 4) != 0 && memcmp(header, "CON ", 4) != 0 && memcmp(header, "PIRS", 4) != 0)
         return false;
-    if (ReadBigEndian32(header + 0x344) != 0x000B0000 || ReadBigEndian32(header + 0x360) != titleId)
+    if (ReadBigEndian32(header + 0x344) != 0x000B0000)
+        return false;
+    if (checkTitle && ReadBigEndian32(header + 0x360) != titleId)
         return false;
 
     out->version = ReadBigEndian32(header + 0x358);
@@ -1047,28 +1167,21 @@ static bool ReadUpdateInfo(const char *path, DWORD titleId, FoundUpdate *out)
     for (int i = 0; i < 20; ++i)
         _snprintf(contentId + i * 2, 3, "%02X", header[0x32C + i]);
     contentId[40] = '\0';
-    out->number = RememberedNumber(contentId);
+    out->number = (DWORD)NumberForText(numbersText, contentId);
     if (out->number == 0)
     {
-        // ASCII of the UTF-16BE display name at 0x411 for NumberFromName.
-        char name[64];
-        size_t n = 0;
-        while (n < sizeof(name) - 1 && 0x411 + n * 2 + 1 < got)
-        {
-            const unsigned int c = (header[0x411 + n * 2] << 8) | header[0x411 + n * 2 + 1];
-            if (c == 0)
-                break;
-            name[n++] = (c > 0 && c < 0x80) ? (char)c : ' ';
-        }
-        name[n] = '\0';
-        out->number = NumberFromName(name);
+        char name[128];
+        ReadDisplayName(header, name, sizeof(name));
+        out->number = (DWORD)NumberFromName(name);
     }
+    _snprintf(out->path, sizeof(out->path), "%s", path);
+    out->path[sizeof(out->path) - 1] = '\0';
     out->found = true;
     return true;
 }
 
-// Which of two candidates is newer, on CompareUpdates' rule (header versions
-// can tie across updates: GTA V's TUs 2-27 all say 9).
+// Which of two candidates is newer, on CompareUpdates' rule for two updates
+// that are both on (ListTitleUpdates' on locations). Keep them in step.
 static bool UpdateNewer(const FoundUpdate &x, const FoundUpdate &y)
 {
     if (!x.found)
@@ -1079,10 +1192,13 @@ static bool UpdateNewer(const FoundUpdate &x, const FoundUpdate &y)
         return x.number > y.number;
     if (x.version != y.version)
         return x.version > y.version;
-    return x.number > y.number;
+    if (x.number != y.number)
+        return x.number > y.number;
+    return _stricmp(x.path, y.path) < 0;
 }
 
-static void ScanUpdateFolder(const char *folder, const char *pattern, DWORD titleId, FoundUpdate *best)
+static void ScanUpdateFolder(const char *folder, const char *pattern, DWORD titleId, bool checkTitle,
+                             const char *numbersText, FoundUpdate *best)
 {
     char search[300];
     _snprintf(search, sizeof(search) - 1, "%s\\%s", folder, pattern);
@@ -1100,7 +1216,7 @@ static void ScanUpdateFolder(const char *folder, const char *pattern, DWORD titl
         path[sizeof(path) - 1] = '\0';
         FoundUpdate u;
         memset(&u, 0, sizeof(u));
-        if (!ReadUpdateInfo(path, titleId, &u))
+        if (!ReadUpdateInfo(path, titleId, checkTitle, numbersText, &u))
             continue;
         if (UpdateNewer(u, *best))
             *best = u;
@@ -1123,14 +1239,14 @@ static void LinkUpdateDrives()
         LinkDrive(kUpdateDrives[d][0], kUpdateDrives[d][1]);
 }
 
-// Opens every update in the drives' Content and Cache folders: about 0.4 s
-// with 23 of them (December 2026), so the worker does it once as a game starts
-// (TitleUpdateTick) rather than the Guide each time it opens.
+// Opens every update in the drives' Content and Cache folders on the on
+// locations: about 0.4 s with 23 of them (December 2026), so the worker does it
+// once as a game starts (TitleUpdateTick), never on the UI thread.
 static DWORD ActiveTitleUpdateVersion(DWORD titleId)
 {
     if (titleId == 0)
         return 0;
-    LoadNumbers();
+    char *numbers = ReadNumbersText(GUIDE_TU_NUMBERS_FILE);
     FoundUpdate best;
     memset(&best, 0, sizeof(best));
     for (int d = 0; d < (int)(sizeof(kUpdateDrives) / sizeof(kUpdateDrives[0])); ++d)
@@ -1139,41 +1255,36 @@ static DWORD ActiveTitleUpdateVersion(DWORD titleId)
         _snprintf(content, sizeof(content) - 1, "%s\\Content\\0000000000000000\\%08lX\\000B0000", kUpdateDrives[d][0],
                   (unsigned long)titleId);
         content[sizeof(content) - 1] = '\0';
-        ScanUpdateFolder(content, "*", titleId, &best);
+        ScanUpdateFolder(content, "*", titleId, false, numbers, &best);
         char cache[300];
         _snprintf(cache, sizeof(cache) - 1, "%s\\Cache", kUpdateDrives[d][0]);
         cache[sizeof(cache) - 1] = '\0';
-        ScanUpdateFolder(cache, "TU_*", titleId, &best);
+        ScanUpdateFolder(cache, "TU_*", titleId, true, numbers, &best);
     }
+    if (numbers != NULL)
+        free(numbers);
     return best.number != 0 ? best.number : best.version;
 }
 
-static DWORD PlayingTitle(void);
-
-// The running game's title ID in the high half, its update number (or header
-// version when the number isn't known) in the low, written by the worker in
-// one 64-bit store so the Guide never reads one game's ID with another's TU.
-static volatile unsigned __int64 g_titleUpdate = 0;
-
+// Runs on the worker thread every half second. Looks the update number up once
+// when a game starts, as the plugin always has: a running game can't switch
+// updates, and Omni360 isn't running to write numbers.txt while it plays.
 static void TitleUpdateTick()
 {
     static DWORD looked = 0;
     const DWORD title = PlayingTitle();
+    if (title == 0)
+    {
+        looked = 0;
+        g_titleUpdate = 0;
+        return;
+    }
     if (title == looked)
         return;
     looked = title;
-    const DWORD version = ActiveTitleUpdateVersion(title);
-    g_titleUpdate = ((unsigned __int64)title << 32) | version;
-}
-
-// The update number found for titleId - looked for now if the worker hasn't
-// yet, in the half second after a game starts.
-static DWORD TitleUpdateFor(DWORD titleId)
-{
-    const unsigned __int64 known = g_titleUpdate;
-    if ((DWORD)(known >> 32) == titleId)
-        return (DWORD)known;
-    return ActiveTitleUpdateVersion(titleId);
+    const DWORD value = ActiveTitleUpdateVersion(title);
+    GuideLog("tu: %08lX update number %lu", (unsigned long)title, (unsigned long)value);
+    g_titleUpdate = ((unsigned __int64)title << 32) | value;
 }
 
 static void AddHomeTemperatures(PVOID scene, const char *sceneName)
@@ -1190,7 +1301,7 @@ static void AddHomeTemperatures(PVOID scene, const char *sceneName)
     int temps[4];
     ReadGuideTemps(temps);
     const DWORD titleId = PlayingTitle();
-    const DWORD tuNumber = TitleUpdateFor(titleId);
+    const DWORD tuValue = HomeTitleUpdateValue(titleId);
 
     float rootWidth = 323.0f, rootHeight = 200.0f;
     GetFloatProp(scene, L"Width", &rootWidth);
@@ -1221,20 +1332,8 @@ static void AddHomeTemperatures(PVOID scene, const char *sceneName)
 
     static const LPCWSTR kHeaderIds[4] = { L"omni360TempH0", L"omni360TempH1", L"omni360TempH2", L"omni360TempH3" };
     static const LPCWSTR kColumnIds[4] = { L"omni360TempV0", L"omni360TempV1", L"omni360TempV2", L"omni360TempV3" };
-    WCHAR titleText[16], tuText[16];
-    if (titleId != 0)
-        _snwprintf(titleText, 15, L"%08lX", (unsigned long)titleId);
-    else
-        _snwprintf(titleText, 15, L"-");
-    titleText[15] = '\0';
-    if (titleId != 0)
-        _snwprintf(tuText, 15, L"%lu", (unsigned long)tuNumber);
-    else
-        _snwprintf(tuText, 15, L"-");
-    tuText[15] = '\0';
     WCHAR infoText[224];
-    _snwprintf(infoText, 223, L"%s: %s   |   %s: %s", g_guideLabels[4], titleText, g_guideLabels[5], tuText);
-    infoText[223] = '\0';
+    FormatHomeInfoText(infoText, sizeof(infoText) / sizeof(infoText[0]), titleId, tuValue);
     const float infoHeight = 15.0f;
     if (baseY >= infoHeight + 2.0f)
         AddTempCell(panel, L"omni360GuideInfo", infoText, margin, baseY - infoHeight - 2.0f, rootWidth - margin * 2.0f,
@@ -1271,6 +1370,11 @@ static void AddHomeTemperatures(PVOID scene, const char *sceneName)
         if (SUCCEEDED(g_childById(panel, kColumnIds[i], &valueObj)) && valueObj != NULL)
             g_tempValues[i] = valueObj;
     }
+    g_infoValue = NULL;
+    PVOID infoObj = NULL;
+    if (SUCCEEDED(g_childById(panel, L"omni360GuideInfo", &infoObj)) && infoObj != NULL)
+        g_infoValue = infoObj;
+    g_infoShown = ((unsigned __int64)titleId << 32) | tuValue;
     const HRESULT timerHr = g_setTimer(panel, XM_OMNI360_TEMPS, 1000);
     if (FAILED(timerHr))
         GuideLog("temperatures: XuiSetTimer -> %08lX", (unsigned long)timerHr);

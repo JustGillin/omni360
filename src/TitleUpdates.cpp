@@ -21,6 +21,7 @@ static const char *const kTuDrives[] = { "Hdd1", "Usb0", "Usb1", "Usb2" };
 #define TU_NUMBERS_FILE "Hdd1:\\" TU_ASIDE_ROOT "\\numbers.txt" // "<content ID> <number>" a line
 
 static void MakeFolders(const char *path);
+static void ReadDisplayName(const unsigned char *header, char *name, size_t nameSize);
 
 static void LogPath(const char *what, const char *path)
 {
@@ -58,34 +59,7 @@ static bool ReadUpdateHeader(const char *path, unsigned long *titleId, unsigned 
         _snprintf(contentId + i * 2, 3, "%02X", header[0x32C + i]);
     contentId[40] = '\0';
 
-    // UTF-16BE to UTF-8 - the names have a ™ now and then.
-    size_t o = 0;
-    for (int i = 0; i < 0x80 / 2 && o + 4 < nameSize; ++i)
-    {
-        const unsigned int c = (header[0x411 + i * 2] << 8) | header[0x411 + i * 2 + 1];
-        if (c == 0)
-            break;
-        if (c < 0x80)
-            name[o++] = (char)c;
-        else if (c < 0x800)
-        {
-            name[o++] = (char)(0xC0 | (c >> 6));
-            name[o++] = (char)(0x80 | (c & 0x3F));
-        }
-        else
-        {
-            name[o++] = (char)(0xE0 | (c >> 12));
-            name[o++] = (char)(0x80 | ((c >> 6) & 0x3F));
-            name[o++] = (char)(0x80 | (c & 0x3F));
-        }
-    }
-    name[o] = '\0';
-    // Some have doubled spaces ("Just Cause 2  Title Update #1").
-    for (char *p = name; *p != '\0'; ++p)
-    {
-        while (p[0] == ' ' && p[1] == ' ')
-            memmove(p, p + 1, strlen(p));
-    }
+    ReadDisplayName(header, name, nameSize);
     return true;
 }
 
@@ -130,6 +104,40 @@ static void AddFolder(InstalledTitleUpdate *out, int max, int *count, const char
         AddUpdate(out, max, count, path, drive, on, titleId, checkTitle);
     } while (FindNextFileA(h, &found));
     FindClose(h);
+}
+
+// UTF-16BE display name at 0x411 to UTF-8 (the names have a ™ now and then),
+// doubled spaces collapsed ("Just Cause 2  Title Update #1").
+// GuidePlugin/main.cpp has the same body. Keep them in step.
+static void ReadDisplayName(const unsigned char *header, char *name, size_t nameSize)
+{
+    size_t o = 0;
+    for (int i = 0; i < 0x80 / 2 && o + 4 < nameSize; ++i)
+    {
+        const unsigned int c = (header[0x411 + i * 2] << 8) | header[0x411 + i * 2 + 1];
+        if (c == 0)
+            break;
+        if (c < 0x80)
+            name[o++] = (char)c;
+        else if (c < 0x800)
+        {
+            name[o++] = (char)(0xC0 | (c >> 6));
+            name[o++] = (char)(0x80 | (c & 0x3F));
+        }
+        else
+        {
+            name[o++] = (char)(0xE0 | (c >> 12));
+            name[o++] = (char)(0x80 | ((c >> 6) & 0x3F));
+            name[o++] = (char)(0x80 | (c & 0x3F));
+        }
+    }
+    name[o] = '\0';
+    // Some have doubled spaces ("Just Cause 2  Title Update #1").
+    for (char *p = name; *p != '\0'; ++p)
+    {
+        while (p[0] == ' ' && p[1] == ' ')
+            memmove(p, p + 1, strlen(p));
+    }
 }
 
 // The update's number from a display name like "GTA V Title Update 27" or
@@ -182,46 +190,77 @@ static int CompareUpdates(const void *a, const void *b)
     return _stricmp(x.path, y.path);
 }
 
-// The remembered numbers file, whole; empty if there's none.
-static char g_numbers[16384];
-
-static void LoadNumbers()
+// Whole numbers.txt file, NUL-terminated on the heap (free() when done), NULL
+// when missing or unreadable. The file grows a line per remembered update, so
+// a fixed 16 KB buffer used to hide every entry past it. Both this file and
+// GuidePlugin/main.cpp have the same helpers.
+static char *ReadNumbersText(const char *path)
 {
-    g_numbers[0] = '\0';
-    HANDLE h = CreateFileA(TU_NUMBERS_FILE, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
+    HANDLE h = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
                            FILE_ATTRIBUTE_NORMAL, NULL);
     if (h == INVALID_HANDLE_VALUE)
-        return;
-    DWORD got = 0;
-    if (!ReadFile(h, g_numbers, sizeof(g_numbers) - 1, &got, NULL))
-        got = 0;
-    g_numbers[got] = '\0';
+        return NULL;
+    DWORD high = 0;
+    const unsigned long size = GetFileSize(h, &high);
+    if (size == INVALID_FILE_SIZE || high != 0 || size == 0)
+    {
+        CloseHandle(h);
+        return NULL;
+    }
+    const unsigned long toRead = size > 8 * 1024 * 1024UL ? 8 * 1024 * 1024UL : size;
+    char *text = (char *)malloc(toRead + 1);
+    if (text == NULL)
+    {
+        CloseHandle(h);
+        return NULL;
+    }
+    unsigned long total = 0;
+    while (total < toRead)
+    {
+        DWORD got = 0;
+        if (!ReadFile(h, text + total, toRead - total, &got, NULL) || got == 0)
+            break;
+        total += got;
+    }
     CloseHandle(h);
+    text[total] = '\0';
+    return text;
 }
 
-// The number remembered for contentId, from g_numbers; 0 if none.
-static unsigned long NumberFor(const char *contentId)
+// The number remembered for contentId in numbers.txt text; 0 if none. Later
+// lines win so an appended correction isn't shadowed by an older entry, and
+// lines past 16 KB count. GuidePlugin/main.cpp has the same body.
+static unsigned long NumberForText(const char *text, const char *contentId)
 {
-    if (contentId[0] == '\0')
+    if (text == NULL || contentId == NULL || contentId[0] == '\0')
         return 0;
-    for (const char *line = g_numbers; *line != '\0';)
+    unsigned long found = 0;
+    for (const char *line = text; *line != '\0';)
     {
-        if (_strnicmp(line, contentId, 40) == 0 && line[40] == ' ')
-            return strtoul(line + 41, NULL, 10);
         const char *next = strchr(line, '\n');
+        const size_t len = next != NULL ? (size_t)(next - line) : strlen(line);
+        if (len > 41 && line[40] == ' ' && _strnicmp(line, contentId, 40) == 0)
+            found = strtoul(line + 41, NULL, 10);
         if (next == NULL)
             break;
         line = next + 1;
     }
-    return 0;
+    return found;
 }
 
 void RememberTitleUpdateNumber(const char *contentId, unsigned long number)
 {
     if (contentId == NULL || strlen(contentId) != 40 || number == 0)
         return;
-    LoadNumbers();
-    if (NumberFor(contentId) == number)
+    for (int i = 0; i < 40; ++i)
+        if (!((contentId[i] >= '0' && contentId[i] <= '9') || (contentId[i] >= 'a' && contentId[i] <= 'f') ||
+              (contentId[i] >= 'A' && contentId[i] <= 'F')))
+            return;
+    char *numbers = ReadNumbersText(TU_NUMBERS_FILE);
+    const bool already = NumberForText(numbers, contentId) == number;
+    if (numbers != NULL)
+        free(numbers);
+    if (already)
         return;
     MakeFolders("Hdd1:\\" TU_ASIDE_ROOT);
     HANDLE h = CreateFileA(TU_NUMBERS_FILE, GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -255,14 +294,22 @@ int ListTitleUpdates(unsigned long titleId, InstalledTitleUpdate *out, int max)
         _snprintf(folder, sizeof(folder), "%s:\\" TU_ASIDE_ROOT "\\%08lX\\Cache", drive, titleId);
         AddFolder(out, max, &count, folder, "*", drive, false, titleId, false);
     }
-    LoadNumbers();
+    char *numbers = ReadNumbersText(TU_NUMBERS_FILE);
     for (int i = 0; i < count; ++i)
     {
-        out[i].number = NumberFor(out[i].contentId);
+        out[i].number = NumberForText(numbers, out[i].contentId);
         if (out[i].number == 0)
             out[i].number = NumberFromName(out[i].name);
     }
     qsort(out, count, sizeof(InstalledTitleUpdate), CompareUpdates);
+    // Numbers found locally in the header's name are remembered in numbers.txt
+    // too, so the Guide (which reads that file without the game open) and later
+    // runs share them without needing XboxUnity first.
+    for (int i = 0; i < count; ++i)
+        if (out[i].number != 0 && NumberForText(numbers, out[i].contentId) != out[i].number)
+            RememberTitleUpdateNumber(out[i].contentId, out[i].number);
+    if (numbers != NULL)
+        free(numbers);
     return count;
 }
 
