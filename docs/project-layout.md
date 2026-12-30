@@ -47,7 +47,9 @@ Two pieces of chrome live here and are worth knowing apart. The **sidebar** is t
 
 `Recents.cpp` / `.h` keeps the games played most recently in `game:\Recents.txt`, most recent first, for Home. It is written just before a game is handed to the loader, because starting one ends Omni360 and nothing reports back when the game finishes.
 
-`StfsParser.cpp` / `.h` reads STFS package headers — title ID, display name and the embedded thumbnail used as cover art. Field offsets come from the Free60 wiki's STFS page (Metadata Version 1).
+`StfsParser.cpp` / `.h` reads STFS package headers — title ID, display name, media ID, disc numbers and the embedded thumbnail used as cover art. Field offsets come from the Free60 wiki's STFS page (Metadata Version 1).
+
+`MultiDisc.cpp` / `.h` strips disc suffixes from names, fills in disc numbers a converter left at 0, and says whether two library entries are discs of one game. It has no Xbox headers, so `tools/test_multidisc/run_test.sh` runs it on a PC.
 
 `MusicPlayer.cpp` / `.h` plays background music: MP3s from `game:\Music`, decoded on a thread of its own and played on `UiSound`'s XAudio2.
 
@@ -105,7 +107,7 @@ The logo comes from `Media/Omni360-logo.svg`. `tools/make_wordmark.py` reads it 
 
 `stb/` is Sean Barrett's stb_truetype (public domain or MIT), unmodified, which draws the bold box art banners' words; it's compiled only through `src/BoldBanner.cpp`. Its `README.md` says which commit.
 
-`fatfs/` is ChaN's FatFs, which reads the exFAT USB drives the console won't mount (`UsbVolumes.cpp` / `.h`). Its `README.md` lists the edits made to it. NTFS drives are read by the project's own `NtfsReader.cpp` / `.h`, which has no Xbox dependencies and is tested on Linux or in WSL by `tools/test_ntfs/run_test.sh`.
+`fatfs/` is ChaN's FatFs, which reads the exFAT USB drives the console won't mount (`UsbVolumes.cpp` / `.h`). Its `README.md` lists the edits made to it. NTFS drives are read by the project's own `NtfsReader.cpp` / `.h`, which has no Xbox dependencies and is tested on Linux or in WSL by `tools/test_ntfs/run_test.sh`. Multi-disc name parsing, grouping, preferred-disc marks and the library cache are tested on a PC by `tools/test_multidisc/run_test.sh`.
 
 `src/cJSON.c` / `.h` is MIT-licensed third-party JSON parsing, used for archive.org's item metadata and GitHub's release list, among others.
 
@@ -117,10 +119,10 @@ Generated output under `Release/`, `Debug/`, `Profile/`, `ipch/` and `Common/Rel
 
 `game:\ArchiveOrgKeys.txt` holds the archive.org IAS3 access key (line 1) and secret key (line 2), in plain text.
 
-`game:\settings.txt` optionally sets `games-path:` (the first is where games install, the rest more folders of games), `og-install:` (where Original Xbox games install, when not with the rest), `xbla-path:` (where arcade games, DLC and updates install), `apps-path:`, `homebrew-path:`, `emulators-path:` and `ports-path:` (the four shelves' folders), `apps-install:`, `homebrew-install:`, `emulators-install:` and `ports-install:` (where the Store's Homebrew and Ports pages install each), `library-autoscan:`, and `games-ask:` and `addons-follow-game:` (Ask each time and Keep with game, issue #50). Every drive's Content folder and every install folder are looked in whether or not they're listed - see BuildLibraryFolders and ReadShelfFolders in main.cpp. The `app:` key is gone: it listed extra places to exit to in a menu that B on the sidebar used to open, and B now goes to Home instead, where it asks whether to leave.
+`game:\settings.txt` optionally sets `games-path:` (the first is where games install, the rest more folders of games), `og-install:` (where Original Xbox games install, when not with the rest), `xbla-path:` (where arcade games, DLC and updates install), `apps-path:`, `homebrew-path:`, `emulators-path:` and `ports-path:` (the four shelves' folders), `apps-install:`, `homebrew-install:`, `emulators-install:` and `ports-install:` (where the Store's Homebrew and Ports pages install each), `library-autoscan:`, `group-multidisc:` (Group multi-disc games, on unless `off`), and `games-ask:` and `addons-follow-game:` (Ask each time and Keep with game, issue #50). Every drive's Content folder and every install folder are looked in whether or not they're listed - see BuildLibraryFolders and ReadShelfFolders in main.cpp. The `app:` key is gone: it listed extra places to exit to in a menu that B on the sidebar used to open, and B now goes to Home instead, where it asks whether to leave.
 
 `game:\DebugInfo.txt` is the main log file.
 
-`game:\Library.cache` is the game list as last scanned, drawn at startup while the drive is read behind it; `game:\Recents.txt` is what Home's row shows. Both can be deleted safely.
+`game:\Library.cache` is the game list as last scanned, each disc as its own entry, drawn at startup while the drive is read behind it; `game:\Recents.txt` is what Home's row shows. Both can be deleted safely. `game:\GameMarks.txt` keeps favourites, hidden games, and the default play disc of a grouped multi-disc game.
 
 DLC and title updates end up in `Content\0000000000000000\{TitleID}\{ContentType}\` (DLC and lowercase `tu...` updates) or `{device}\Cache\` (uppercase `TU_...` updates). A game download is kept in a staging folder of 32 MB pieces, with a note saying what it is, so it can carry on after a restart; the pieces are removed once the game is installed, and a staging folder with no readable note is swept at startup. `game:\QueuedDownloads.txt` holds the Queue's unfinished jobs from one run to the next.

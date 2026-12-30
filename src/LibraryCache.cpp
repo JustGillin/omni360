@@ -12,14 +12,21 @@ DESCRIPTION : The library as last read, kept for the next start. See LibraryCach
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef LIBRARY_CACHE_FILE
 #define LIBRARY_CACHE_FILE "game:\\Library.cache"
+#endif
+#ifndef LIBRARY_CACHE_TEMP_FILE
 #define LIBRARY_CACHE_TEMP_FILE "game:\\Library.cache.tmp"
+#endif
 
 // Bumped whenever what's written changes, so an old file is ignored rather
 // than misread.
 // OLC2 (0.30): each entry's media ID and disc, and a multi-disc game's
 // other discs.
-#define LIBRARY_CACHE_MAGIC 0x4F4C4332UL // "OLC2"
+// OLC3: each disc kept as its own entry, plus the Play/Install hint, so
+// grouping can be turned off without reading the drive again. An OLC2 file
+// is ignored and the library rebuilt.
+#define LIBRARY_CACHE_MAGIC 0x4F4C4333UL // "OLC3"
 
 // More than this many discs to one game is a damaged file.
 #define MAX_CACHED_DISCS 16
@@ -228,13 +235,13 @@ bool SaveLibraryCache(const char *folders, const InstalledGame *games, int count
              WriteLong(f, g.titleThumbnailSize) && WriteBytes(f, g.titleThumbnail, g.titleThumbnailSize) &&
              WriteLong(f, g.contentThumbnailSize) && WriteBytes(f, g.contentThumbnail, g.contentThumbnailSize) &&
              WriteLong(f, g.mediaId) && WriteBytes(f, &g.discNumber, 1) && WriteBytes(f, &g.discCount, 1) &&
-             WriteLong(f, (unsigned long)g.otherDiscCount);
+             WriteBytes(f, &g.discHint, 1) && WriteLong(f, (unsigned long)g.otherDiscCount);
         for (int d = 0; ok && d < g.otherDiscCount; ++d)
         {
             const InstalledDisc &disc = g.otherDiscs[d];
             const unsigned char discFlags = disc.folder ? 1 : 0;
             ok = WriteBytes(f, &disc.number, 1) && WriteBytes(f, &discFlags, 1) && WriteLong(f, disc.mediaId) &&
-                 WriteString(f, disc.path);
+                 WriteBytes(f, &disc.hint, 1) && WriteString(f, disc.path);
         }
     }
 
@@ -304,7 +311,7 @@ int LoadLibraryCache(const char *folders, InstalledGame *games, int maxGames, in
 
         unsigned long discs = 0;
         ok = ok && ReadLong(f, &g.mediaId) && ReadBytes(f, &g.discNumber, 1) && ReadBytes(f, &g.discCount, 1) &&
-             ReadLong(f, &discs) && discs <= MAX_CACHED_DISCS;
+             ReadBytes(f, &g.discHint, 1) && ReadLong(f, &discs) && discs <= MAX_CACHED_DISCS;
         if (ok && discs > 0)
         {
             g.otherDiscs = (InstalledDisc *)calloc(discs, sizeof(InstalledDisc));
@@ -314,7 +321,7 @@ int LoadLibraryCache(const char *folders, InstalledGame *games, int maxGames, in
                 InstalledDisc &disc = g.otherDiscs[d];
                 unsigned char discFlags = 0;
                 ok = ReadBytes(f, &disc.number, 1) && ReadBytes(f, &discFlags, 1) && ReadLong(f, &disc.mediaId) &&
-                     ReadString(f, disc.path, sizeof(disc.path));
+                     ReadBytes(f, &disc.hint, 1) && ReadString(f, disc.path, sizeof(disc.path));
                 disc.folder = (discFlags & 1) != 0;
                 g.otherDiscCount = (int)d + 1;
             }

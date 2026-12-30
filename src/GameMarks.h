@@ -12,6 +12,7 @@
 //   hide   4D5307E6  Halo 3
 //   name   4D5307E6  Halo 3  Halo 3 (Campaign disc)
 //   exe    55530837  Hdd1:\Games\Watch_Dogs  game.xex
+//   disc   545408A7  Grand Theft Auto V  Hdd1:\Games\GTAV Disc 2  1A2B3C4D  2
 //   lists  00000002  -              (the next collection's ID)
 //   list   00000001  Co-op night
 //   in     4D5307E6  Halo 3  00000001
@@ -53,6 +54,22 @@ bool SetRename(unsigned long titleId, const char *name, const char *newName);
 const char *LaunchFileFor(unsigned long titleId, const char *folder);
 // file NULL or empty goes back to the usual.
 bool SetLaunchFile(unsigned long titleId, const char *folder, const char *file);
+
+// The disc A starts for a grouped multi-disc game, picked with X on Choose
+// a disc. Known by title ID and the stripped base name, so GTA IV and
+// Episodes from Liberty City keep separate marks. path is the disc's folder
+// or package; mediaId and discNumber find it again after Y → Move to default
+// moves the files. path NULL if none is saved.
+struct PreferredDisc
+{
+    char path[512];
+    unsigned long mediaId;
+    unsigned char discNumber;
+};
+bool PreferredDiscFor(unsigned long titleId, const char *baseName, PreferredDisc *out);
+// path NULL or empty clears the mark.
+bool SetPreferredDisc(unsigned long titleId, const char *baseName, const char *path, unsigned long mediaId,
+                      unsigned char discNumber);
 
 // An app whose "It may not get online" question was answered with Start it
 // - asked once, as plenty of homebrew never goes online. Known by its path.

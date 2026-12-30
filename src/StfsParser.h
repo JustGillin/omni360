@@ -29,6 +29,7 @@ struct StfsTitleInfo
     unsigned long mediaId;
     unsigned char discNumber;   // 1-based
     unsigned char discCount;    // discs in its set
+    unsigned char discHint;     // DISC_HINT_* from the name, 0 if none
 
     unsigned char *titleThumbnail;   // malloc'd PNG bytes (the box art icon) - NULL if the package has none. Caller must free().
     unsigned long titleThumbnailSize;
@@ -64,6 +65,7 @@ struct InstalledDisc
     unsigned char number; // 1-based
     bool folder;
     unsigned long mediaId;
+    unsigned char hint; // DISC_HINT_* from the name, 0 if none
     char path[512];
 };
 
@@ -80,11 +82,12 @@ struct InstalledGame
     unsigned long mediaId;
     unsigned char discNumber;
     unsigned char discCount; // discs in its set, per the header
+    unsigned char discHint;  // Play / Install / Content from the name, else 0
 
-    // A multi-disc game is one entry: packagePath its lowest disc found, the
-    // rest here, by number. malloc'd, NULL for none; FreeInstalledGames frees
-    // it. The scan lists each disc as an entry of its own; the library folds
-    // them together (MergeNewGames, main.cpp).
+    // A grouped multi-disc game is one view entry: packagePath its lowest
+    // disc found, the rest here, by number. malloc'd, NULL for none. The
+    // scan lists each disc as an entry of its own; RebuildLibraryView folds
+    // them when Group multi-disc games is on.
     InstalledDisc *otherDiscs;
     int otherDiscCount;
 
