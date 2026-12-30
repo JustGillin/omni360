@@ -1418,6 +1418,20 @@ static std::string HostOf(const std::string &url); // with the server ranking, b
 // it, left the last 40% of a game to one giving 2 (2026-12-30).
 #define SERVER_AWAY_MS     30000
 #define SERVER_AWAY_MAX_MS 480000
+
+// Every connection equally slow is the line, or the server: some start
+// quickly and then crawl (13 MB/s for five seconds and under 4 after that,
+// from a PC, 2026-12-30), and the ranking only sees the start. So with the
+// whole download under CRAWL_RATE, one connection tries another server, on
+// the piece it has: what comes is kept. If it does LOOK_WORTH times as well as
+// the average of the rest, they all go there; if the line is what's slow, it
+// won't. The first LOOK_SETTLE_MS are left out, being the quick start.
+#define CRAWL_RATE         (5ULL * 1024 * 1024)
+#define LOOK_SETTLE_MS     6000
+#define LOOK_MS            15000 // and then it has this long
+#define LOOK_WORTH         2
+#define LOOK_AGAIN_MS      60000 // from one to the next, twice as long each time
+#define LOOK_AGAIN_MAX_MS  480000
 #define MAX_SERVERS        5
 
 struct Download
@@ -1430,6 +1444,15 @@ struct Download
     DWORD strikeAt;                   // the last of them
     DWORD leftServerAt;               // when it was last moved on from one
     DWORD serverAway;                 // and how long to leave the fastest alone after that
+    int fastest;                      // the best of archive.org's own, as far as is known
+    int lookSlot;                     // the connection trying another server (CRAWL_RATE), or -1
+    int lookServer;                   // that server, and after it's done the last one tried
+    DWORD lookAt;                     // when it began, or when the last one ended
+    DWORD lookWait;                   // how long until the next
+    DWORD lookFrom;                   // when its first seconds were over and the counts below began, or 0
+    unsigned long long lookBytes;     // what it has had since then
+    unsigned long long lookMoved;     // movedBytes then
+    bool moveOver[MAX_CONNECTIONS];   // a much faster server was found: drop and resume there
     int helperServer;                 // the PC helper's place in servers, or -1
     DWORD leftHelperAt;               // when a failing helper was moved away from
     const char *auth;
@@ -1516,10 +1539,78 @@ static void ConnectionDone(Download *d)
     SetEvent(g_aheadWake);
 }
 
-// The first of archive.org's own in the ranking.
+// The first of archive.org's own in the ranking, or a better one found since.
 static int FastestServer(const Download *d)
 {
-    return d->helperServer == 0 && d->serverCount > 1 ? 1 : 0;
+    return d->fastest;
+}
+
+// One connection to try another server, with the download crawling. The one
+// that gets true drops its request, and its next goes there. Under the lock.
+static bool LookElsewhere(Download *d, int slot, unsigned long long wholeRate)
+{
+    if (wholeRate >= CRAWL_RATE || d->lookSlot >= 0 || d->active < 2 || d->nextPiece >= d->pieceCount ||
+        d->serverAt != FastestServer(d) || GetTickCount() - d->lookAt < d->lookWait)
+        return false;
+    // Each in turn, from the last one tried.
+    int server = d->lookServer;
+    for (int i = 0; i < d->serverCount; ++i)
+    {
+        server = (server + 1) % d->serverCount;
+        if (server != d->serverAt && server != d->helperServer)
+        {
+            d->lookSlot = slot;
+            d->lookServer = server;
+            d->lookAt = GetTickCount();
+            d->lookFrom = 0;
+            return true;
+        }
+    }
+    return false;
+}
+
+// The look is over, whichever way it went. Under the lock.
+static void EndLook(Download *d)
+{
+    d->lookSlot = -1;
+    d->lookAt = GetTickCount();
+    d->lookWait = d->lookWait == 0 ? LOOK_AGAIN_MS
+                  : d->lookWait * 2 < LOOK_AGAIN_MAX_MS ? d->lookWait * 2 : LOOK_AGAIN_MAX_MS;
+}
+
+enum LookResult { LOOK_GOING, LOOK_NO_BETTER, LOOK_SLOWER, LOOK_MOVED };
+
+// How the look is going, from its own connection, which has just had some
+// more. mine and others are bytes a second, once it's over. Under the lock.
+static LookResult JudgeLook(Download *d, unsigned long long more, unsigned long long *mine, unsigned long long *others)
+{
+    const DWORD now = GetTickCount();
+    if (d->lookFrom == 0)
+    {
+        if (now - d->lookAt >= LOOK_SETTLE_MS)
+        {
+            d->lookFrom = now != 0 ? now : 1;
+            d->lookBytes = 0;
+            d->lookMoved = d->movedBytes;
+        }
+        return LOOK_GOING;
+    }
+    d->lookBytes += more;
+    const DWORD counted = now - d->lookFrom; // the same seconds for both sides
+    if (counted < LOOK_MS)
+        return LOOK_GOING;
+
+    const int rest = d->active > 1 ? d->active - 1 : 1;
+    *mine = d->lookBytes * 1000 / counted;
+    *others = (d->movedBytes - d->lookMoved - d->lookBytes) * 1000 / counted / rest;
+    const bool stillThere = d->serverAt == FastestServer(d);
+    EndLook(d);
+    if (!stillThere || *mine < SLOW_TRICKLE || *mine < *others * LOOK_WORTH)
+        return *mine < *others ? LOOK_SLOWER : LOOK_NO_BETTER;
+    d->fastest = d->serverAt = d->lookServer;
+    d->strikes = 0;
+    d->serverAway = 0;
+    return LOOK_MOVED;
 }
 
 // Time to try the fastest server again, after it was moved away from. The
@@ -1544,7 +1635,10 @@ static bool PieceProgress(unsigned long long done, unsigned long long, unsigned 
         return false;
 
     const DWORD now = GetTickCount();
-    bool report = false, slow = false, back = false;
+    bool report = false, slow = false, back = false, look = false;
+    LookResult looked = LOOK_GOING;
+    unsigned long long lookRate = 0, othersRate = 0;
+    std::string lookHost;
     int slot = -1;
     unsigned long piece = 0;
     unsigned long long total = 0;
@@ -1565,8 +1659,8 @@ static bool PieceProgress(unsigned long long done, unsigned long long, unsigned 
     {
         const unsigned long long had = d->inFlight[slot];
         d->inFlight[slot] = d->resumedAt[slot] + done;
-        if (d->inFlight[slot] > had)
-            d->movedBytes += d->inFlight[slot] - had;
+        const unsigned long long more = d->inFlight[slot] > had ? d->inFlight[slot] - had : 0;
+        d->movedBytes += more;
         piece = d->piece[slot];
         total = d->inFlight[slot];
 
@@ -1584,15 +1678,48 @@ static bool PieceProgress(unsigned long long done, unsigned long long, unsigned 
             d->rateStart = now;
             d->rateFrom = d->movedBytes;
             if (!fromHelper)
+            {
                 d->lastRate = wholeRate;
+                look = keepGoing && LookElsewhere(d, slot, wholeRate);
+            }
         }
+        if (look)
+        {
+            d->tooSlow[slot] = true;
+            keepGoing = false;
+            lookHost = HostOf(d->servers[d->lookServer]);
+        }
+        else if (slot == d->lookSlot)
+        {
+            const int from = d->serverAt;
+            looked = JudgeLook(d, more, &lookRate, &othersRate);
+            if (looked != LOOK_GOING)
+                lookHost = HostOf(d->servers[d->lookServer]);
+            if (looked == LOOK_MOVED)
+            {
+                host = HostOf(d->servers[from]);
+                for (int i = 0; i < MAX_CONNECTIONS; ++i)
+                    d->moveOver[i] = (i != slot);
+            }
+            else if (looked == LOOK_SLOWER && keepGoing)
+            {
+                d->tooSlow[slot] = true; // back to the one the rest are on
+                keepGoing = false;
+            }
+        }
+        else if (d->moveOver[slot] && keepGoing)
+        {
+            d->tooSlow[slot] = true;
+            keepGoing = false;
+        }
+        d->moveOver[slot] = d->moveOver[slot] && keepGoing;
         const DWORD elapsed = now - d->windowStart[slot];
         if (elapsed >= SLOW_WINDOW_MS && fromHelper)
         {
             d->windowStart[slot] = now;
             d->windowFrom[slot] = done;
         }
-        else if (elapsed >= SLOW_WINDOW_MS)
+        else if (elapsed >= SLOW_WINDOW_MS && keepGoing && slot != d->lookSlot)
         {
             const unsigned long long got = done - d->windowFrom[slot];
             const unsigned long long mine = got * 1000 / elapsed;
@@ -1621,13 +1748,13 @@ static bool PieceProgress(unsigned long long done, unsigned long long, unsigned 
         }
         // Not once it's done with its piece: that can be five minutes, on a
         // server as slow as some are.
-        if (keepGoing && BackToFastest(d))
+        if (keepGoing && slot != d->lookSlot && BackToFastest(d))
         {
             d->tooSlow[slot] = true;
             keepGoing = false;
             back = true;
         }
-        if (!slow && d->resumedAt[slot] > 0 && now - d->lastLog[slot] >= RESUME_LOG_MS)
+        if (!slow && keepGoing && d->resumedAt[slot] > 0 && now - d->lastLog[slot] >= RESUME_LOG_MS)
         {
             // Over the window so far, or the one just finished.
             d->lastLog[slot] = now;
@@ -1637,7 +1764,7 @@ static bool PieceProgress(unsigned long long done, unsigned long long, unsigned 
                 rate = (done - d->windowFrom[slot]) / 1048576.0 / (since / 1000.0);
         }
         if (report || slow || back)
-            host = HostOf(d->servers[d->serverAt]);
+            host = HostOf(d->servers[slot == d->lookSlot ? d->lookServer : d->serverAt]);
     }
     LeaveCriticalSection(&g_lock);
 
@@ -1645,6 +1772,16 @@ static bool PieceProgress(unsigned long long done, unsigned long long, unsigned 
     // this line.
     if (wholeClosed)
         ReportDownloadRate(wholeRate);
+
+    if (look)
+        dprintf("[game] only %.2f MB/s in all - connection %d is trying %s\n", wholeRate / 1048576.0, slot + 1,
+                lookHost.c_str());
+    else if (looked == LOOK_MOVED)
+        dprintf("[game] %s: %.2f MB/s on one connection, against %.2f on each of the rest - all moving there\n",
+                lookHost.c_str(), lookRate / 1048576.0, othersRate / 1048576.0);
+    else if (looked != LOOK_GOING)
+        dprintf("[game] %s: %.2f MB/s on one connection, against %.2f on each of the rest - staying\n",
+                lookHost.c_str(), lookRate / 1048576.0, othersRate / 1048576.0);
 
     if (back)
         dprintf("[game] piece %lu on connection %d: trying %s again\n", piece, slot + 1, host.c_str());
@@ -1927,8 +2064,9 @@ static DWORD WINAPI ConnectionEntry(LPVOID param)
                 dprintf("[game] trying %s again\n", backTo.c_str());
 
             EnterCriticalSection(&g_lock);
-            server = d->serverAt;
+            server = slot == d->lookSlot ? d->lookServer : d->serverAt;
             url = d->servers[server];
+            d->moveOver[slot] = false; // this one goes there anyway
             const DWORD roundTrip = d->roundTrip[server];
             d->resumedAt[slot] = resumeFrom;
             d->inFlight[slot] = resumeFrom;
@@ -1983,6 +2121,17 @@ static DWORD WINAPI ConnectionEntry(LPVOID param)
                 if (quiet)
                     ArchiveWentQuiet(rate);
             }
+
+            // The server being tried isn't worth more than one go.
+            EnterCriticalSection(&g_lock);
+            const bool gaveUp = slot == d->lookSlot && server == d->lookServer && server != d->serverAt &&
+                                !d->tooSlow[slot] && !Stopping(d) &&
+                                (status != 206 || FileSize(target) < length - resumeFrom);
+            if (gaveUp)
+                EndLook(d);
+            LeaveCriticalSection(&g_lock);
+            if (gaveUp)
+                dprintf("[game] %s didn't keep going - staying\n", HostOf(url).c_str());
 
             // Dropped by the slow check: what came is good, as if cut off.
             EnterCriticalSection(&g_lock);
@@ -2074,6 +2223,8 @@ static DWORD WINAPI ConnectionEntry(LPVOID param)
         d->resumedAt[slot] = 0;
         d->inFlight[slot] = 0;
         d->active--;
+        if (slot == d->lookSlot && (handBack || d->nextPiece >= d->pieceCount))
+            EndLook(d); // it has no next piece to go on with
         if (handBack)
         {
             d->handedBack[d->handedCount] = index;
@@ -4121,6 +4272,12 @@ static GameDownload *StartDownload(GameJob *job, const char *gamesPath, const Ga
     d.strikes = 0;
     d.strikeAt = d.leftServerAt = d.serverAway = 0;
     d.helperServer = viaHelper ? 0 : -1;
+    d.fastest = viaHelper && serverCount > 1 ? 1 : 0;
+    d.lookSlot = d.lookServer = -1;
+    d.lookAt = GetTickCount();
+    d.lookWait = 0;
+    d.lookFrom = 0;
+    d.lookBytes = d.lookMoved = 0;
     d.leftHelperAt = 0;
     d.auth = auth;
     d.pieces = &pieces;
@@ -4153,6 +4310,7 @@ static GameDownload *StartDownload(GameJob *job, const char *gamesPath, const Ga
         d.windowRate[i] = 0;
         d.tooSlow[i] = false;
         d.trickled[i] = false;
+        d.moveOver[i] = false;
     }
 
     if (d.done == NULL || wasStaged == NULL || d.pieceReady == NULL)

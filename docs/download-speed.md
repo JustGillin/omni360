@@ -52,7 +52,7 @@ It still goes quiet now and then, four times in that 5.1 GB. On Wi-Fi, the eight
 
 **The server matters as much.** Most files are on two or three of Internet Archive's servers, and they can be ten times apart: for one file that day, 0.2 MB/s a connection from the one Internet Archive suggested and 1.8 from another. Some files have another copy kept elsewhere, often far quicker: for one game on 30 December 2026, 8.8 MB/s on one connection from a PC, against 0.3 and 0.5 from its usual pair. Omni360 asks for all of them. (Up to 0.47.0, a disc game only got that copy when Internet Archive happened to suggest it.) Disc games try each first and start on the fastest. Anything else of 32 MB or more tries them on its first few blocks and takes the rest from the quickest.
 
-If the fastest stops answering, a disc game carries on from the next, and tries the fastest again after half a minute.
+If the fastest stops answering, a disc game carries on from the next, and tries the fastest again after half a minute. Some servers start quickly and then crawl, so when a whole disc game is coming in under 5 MB/s, one of its connections tries another server for about 20 seconds. If that goes at least twice as fast as the others, they all move there. If it doesn't, it's probably your line, and the download stays put.
 
 **They pause as well.** A busy server can go silent on every connection at once and then carry on: for 2 to 4 seconds at a time on one, measured from a PC on 30 December 2026, while another site answered normally. So a connection is only given up on after 6 seconds of nothing (10 on Wi-Fi). Omni360 0.47.0 gave up after 3, and a new connection to that server could wait another 4 for its first answer.
 
