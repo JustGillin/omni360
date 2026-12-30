@@ -202,8 +202,32 @@ Some entries share a title ID with another: Episodes from Liberty City with GTA 
 Three ways to get them across:
 
 - **USB drive** — easiest. Copy to a FAT32 drive from your PC or phone, then either run from the USB or use a file manager (Aurora, XEX Menu) to move the files to the internal HDD.
-- **FTP** — copy straight to the HDD or a USB over the network. Omni360's own FTP server also takes `SITE REBOOT`, which restarts the console, and `SITE EXEC /Hdd1/Homebrew/App/default.xex`, which closes Omni360 and starts that `.xex` from Hdd1 or a USB drive. Both stop downloads and installs first, and wait while a message or menu is open on the console.
+- **FTP** — copy straight to the HDD or a USB over the network. To use Omni360's own FTP server, see [Connecting over FTP](#connecting-over-ftp). It also takes `SITE REBOOT`, which restarts the console, and `SITE EXEC /Hdd1/Homebrew/App/default.xex`, which closes Omni360 and starts that `.xex` from Hdd1 or a USB drive. Both stop downloads and installs first, and wait while a message or menu is open on the console.
 - **Xbox 360 Neighborhood** — works, but is prone to crashing and failed transfers. Not recommended.
+
+### Connecting over FTP
+
+Turn on **Settings → Internet → FTP server**. It runs while Omni360 is open, and its help text shows the address, username and password to use. In an FTP app such as FileZilla, on a PC on the same network, enter:
+
+| | |
+|---|---|
+| **Host** | the console's address, without the `ftp://` |
+| **Port** | `21` |
+| **Username** | `xboxftp` |
+| **Password** | `xboxftp` |
+
+The username and password are the same as Aurora's.
+
+To change them, add these lines to `settings.txt`, beside `Omni360.xex`, and restart Omni360:
+
+```
+ftp-user: yourname
+ftp-password: yourpassword
+```
+
+Each can be 3 to 63 characters; a shorter one is ignored, and `xboxftp` is used instead. Don't use a colon, and put nothing else on the line, not even a comment.
+
+Everyone knows the default password, and FTP sends whatever you choose unencrypted. Use it only on a network you trust, and never open port 21 to the internet on your router.
 
 ## 5. Point Aurora at the right folders
 
