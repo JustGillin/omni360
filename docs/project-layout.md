@@ -63,7 +63,7 @@ Two pieces of chrome live here and are worth knowing apart. The **sidebar** is t
 
 `parsing.cpp` / `.h` holds low-level helpers for URLs, HTTP headers, transfer-encoding detection and chunk sizes, plus `LogEscapePercent()` — the logging path formats twice, so a `%` in a URL has to be doubled or the string is mangled.
 
-`OutputConsole.cpp` / `.h` and `Debug.cpp` / `.h` log to the ATG console, the debug channel and `game:\DebugInfo.txt`. `dprintf()` writes to all three; `log_printf()` and `debug_tls()` skip the on-screen console, for quieter internal logging. `SetConsoleQuiet()` stops the console repainting over the drawn UI without silencing the log.
+`OutputConsole.cpp` / `.h` and `Debug.cpp` / `.h` log to the ATG console, the debug channel and `game:\DebugInfo.txt`. `dprintf()` writes to all three until the interface is up, then only to the file; `log_printf()` and `debug_tls()` skip the on-screen console, for quieter internal logging. `SetConsoleQuiet()` stops the console repainting over the drawn UI without silencing the log.
 
 `driveMount.c` / `.h` (named `Corona4G.c` / `.h` in X-Store) comes from a Simple 360 NAND Flasher-style helper set. The app uses its `mount()` wrapper to create the `game:`, `Usb0:`, `Usb1:` and `Hdd:` aliases — nothing else in the project declares `mount()`, so it is load-bearing despite looking like vendor debris. The NAND read/write helpers in the same file are inherited and unused.
 

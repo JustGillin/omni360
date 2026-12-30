@@ -39,6 +39,13 @@ static LogLock g_logLock;
 // the UI (and if the thread can't start) each line is written as it comes,
 // so a crash during startup still leaves its last line in the file. LogFlush
 // writes what's waiting now: before the app ends or starts something else.
+//
+// These lines go to the file only, not the debug channel too. With XBDM
+// loaded, and Omni360 started through it, the log thread was found holding
+// XBDM's own lock for good after sending it lines (2026-12-30). The next
+// thread to send one - this one's LogFlush, before starting a game - waited
+// for that while holding the lock the log thread wanted: neither moved, and
+// the game never started.
 #define LOG_PENDING_SIZE (64 * 1024)
 static char g_logPending[LOG_PENDING_SIZE];
 static size_t g_logPendingLen = 0;
@@ -76,23 +83,6 @@ void LogFlush()
 	g_logPendingLen = 0;
 	LeaveCriticalSection(&g_logLock.cs);
 	AppendLogFile(writing, len);
-
-	// The debug channel, a line at a time, as printf sent them before.
-	size_t at = 0;
-	while (at < len)
-	{
-		char line[1024];
-		size_t n = 0;
-		while (at < len && n < sizeof(line) - 1)
-		{
-			const char c = writing[at++];
-			line[n++] = c;
-			if (c == '\n')
-				break;
-		}
-		line[n] = '\0';
-		OutputDebugStringA(line);
-	}
 	LeaveCriticalSection(&g_logWriteLock.cs);
 }
 
@@ -112,10 +102,9 @@ static void StartLogWriter()
 	HANDLE thread = CreateThread(NULL, 32 * 1024, LogWriterEntry, NULL, CREATE_SUSPENDED, NULL);
 	if (thread == NULL)
 		return; // each line written as it comes, as before
-	// Not hardware thread 4 or 5, where XAudio2 mixes: sending lines to the
-	// debug channel holds this thread up to ~17 ms a line with XBDM loaded,
-	// and on 5 that cost the interface sounds whole 5 ms passes - a crackle
-	// whenever covers loaded, as their downloads log the most (#96).
+	// Not hardware thread 4 or 5, where XAudio2 mixes: on 5 it cost the
+	// interface sounds whole 5 ms passes - a crackle whenever covers loaded,
+	// as their downloads log the most (#96).
 	XSetThreadProcessor(thread, 3);
 	ResumeThread(thread);
 	CloseHandle(thread);
@@ -196,9 +185,9 @@ void  __cdecl dprintf(const char* strFormat, ...)
 	// channel itself (MakeConsole turns on SendOutputToDebugChannel), so doing
 	// both would emit every line twice - which is a bug this file used to have.
 	//
-	// With the writer thread running, it sends the lines to the debug channel
-	// too: with XBDM loaded that took ~17 ms a line, on whichever thread
-	// logged it - the UI's, for the slow-frame lines themselves.
+	// Neither, with the writer thread running: the file has every line, and
+	// with XBDM loaded the debug channel took ~17 ms for each - see
+	// g_logPending for what else it did.
 	if (g_logBuffered)
 		;
 	else if (g_consoleQuiet)
