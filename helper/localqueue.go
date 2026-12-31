@@ -9,6 +9,7 @@ package main
 // console that only asks /pc/queue never sees them:
 //
 //	GET /pc/local/queue
+//	GET /pc/local/files?id=<id>&offset=<n>&limit=<m>
 //	GET /pc/local/file/<id>/<rel>
 //	GET /pc/local/done?id=
 
@@ -61,21 +62,36 @@ type localJob struct {
 	Error       string      `json:"error,omitempty"`
 	Files       []localFile `json:"files,omitempty"`
 	Source      string      `json:"source,omitempty"`
+	StageDir    string      `json:"stageDir,omitempty"`
+	OwnedSource bool        `json:"ownedSource,omitempty"`
 	Created     int64       `json:"created"`
-
-	stageDir string
 }
 
+// Summary sent by GET /pc/local/queue. File lists are fetched per-job in pages
+// from GET /pc/local/files so a folder with thousands of files can never push
+// the queue reply past the console's buffer limit or block other jobs.
 type localXboxJob struct {
-	ID          string      `json:"id"`
-	Kind        string      `json:"kind"`
-	Name        string      `json:"name"`
-	TitleID     string      `json:"titleId,omitempty"`
-	MediaID     string      `json:"mediaId,omitempty"`
-	ContentType string      `json:"contentType,omitempty"`
-	Platform    string      `json:"platform,omitempty"`
-	Size        int64       `json:"size"`
-	Files       []localFile `json:"files"`
+	ID          string `json:"id"`
+	Kind        string `json:"kind"`
+	Name        string `json:"name"`
+	TitleID     string `json:"titleId,omitempty"`
+	MediaID     string `json:"mediaId,omitempty"`
+	ContentType string `json:"contentType,omitempty"`
+	Platform    string `json:"platform,omitempty"`
+	Size        int64  `json:"size"`
+	FileCount   int    `json:"fileCount"`
+}
+
+type localFilesPage struct {
+	Total  int         `json:"total"`
+	Offset int         `json:"offset"`
+	Files  []localFile `json:"files"`
+}
+
+type pendingFolder struct {
+	stageDir string
+	srcDir   string
+	name     string
 }
 
 type localQueue struct {
@@ -84,7 +100,7 @@ type localQueue struct {
 
 	mu      sync.Mutex
 	jobs    []*localJob
-	folders map[string]string // in-progress folder upload id -> directory
+	folders map[string]pendingFolder // in-progress folder upload id -> staging info
 	wake    chan struct{}
 }
 
@@ -92,12 +108,14 @@ func newLocalQueue(dir string) *localQueue {
 	q := &localQueue{
 		dir:       dir,
 		queuePath: filepath.Join(dir, "local-queue.json"),
-		folders:   map[string]string{},
+		folders:   map[string]pendingFolder{},
 		wake:      make(chan struct{}, 1),
 	}
-	if err := os.MkdirAll(filepath.Join(dir, "local-jobs"), 0o755); err != nil {
+	jobsRoot := filepath.Join(dir, "local-jobs")
+	if err := os.MkdirAll(jobsRoot, 0o755); err != nil {
 		log.Printf("couldn't make the local jobs folder: %v", err)
 	}
+	keptDirs := map[string]bool{}
 	if b, err := os.ReadFile(q.queuePath); err == nil {
 		var jobs []*localJob
 		if err := json.Unmarshal(b, &jobs); err != nil {
@@ -107,12 +125,28 @@ func newLocalQueue(dir string) *localQueue {
 			if j == nil || j.ID == "" {
 				continue
 			}
-			j.stageDir = filepath.Join(dir, "local-jobs", j.ID)
+			if j.StageDir == "" {
+				j.StageDir = filepath.Join(jobsRoot, j.ID)
+			}
 			if j.State == localStatePreparing {
 				j.State = localStateFailed
 				j.Error = "The helper restarted while this was being prepared. Add it again."
 			}
+			keptDirs[filepath.Clean(j.StageDir)] = true
+			if j.OwnedSource && j.Source != "" {
+				keptDirs[filepath.Clean(j.Source)] = true
+			}
 			q.jobs = append(q.jobs, j)
+		}
+	}
+	// Remove orphaned upload/stage directories left behind by an interrupted
+	// upload or an earlier helper run.
+	if entries, err := os.ReadDir(jobsRoot); err == nil {
+		for _, e := range entries {
+			full := filepath.Clean(filepath.Join(jobsRoot, e.Name()))
+			if !keptDirs[full] {
+				os.RemoveAll(full)
+			}
 		}
 	}
 	return q
@@ -151,7 +185,7 @@ func (q *localQueue) snapshot() []localJob {
 	for _, j := range q.jobs {
 		cp := *j
 		if j.State == localStateReady {
-			if _, err := os.Stat(j.stageDir); err != nil {
+			if _, err := os.Stat(j.StageDir); err != nil {
 				cp.State = localStateMissing
 			}
 		}
@@ -168,18 +202,55 @@ func (q *localQueue) forXbox() []localXboxJob {
 		if j.State != localStateReady || len(j.Files) == 0 || j.Size <= 0 {
 			continue
 		}
-		if _, err := os.Stat(j.stageDir); err != nil {
+		if _, err := os.Stat(j.StageDir); err != nil {
 			continue
 		}
 		out = append(out, localXboxJob{
 			ID: j.ID, Kind: j.Kind, Name: j.Name, TitleID: j.TitleID, MediaID: j.MediaID,
-			ContentType: j.ContentType, Platform: j.Platform, Size: j.Size, Files: j.Files,
+			ContentType: j.ContentType, Platform: j.Platform, Size: j.Size, FileCount: len(j.Files),
 		})
 		if len(out) == 16 {
 			break
 		}
 	}
 	return out
+}
+
+func (q *localQueue) jobFilesPage(id string, offset, limit int) (localFilesPage, error) {
+	if offset < 0 {
+		offset = 0
+	}
+	if limit <= 0 {
+		limit = 200
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, j := range q.jobs {
+		if j.ID != id {
+			continue
+		}
+		if j.State != localStateReady {
+			return localFilesPage{}, os.ErrNotExist
+		}
+		if _, err := os.Stat(j.StageDir); err != nil {
+			return localFilesPage{}, os.ErrNotExist
+		}
+		total := len(j.Files)
+		if offset >= total {
+			return localFilesPage{Total: total, Offset: offset, Files: []localFile{}}, nil
+		}
+		end := offset + limit
+		if end > total {
+			end = total
+		}
+		page := make([]localFile, end-offset)
+		copy(page, j.Files[offset:end])
+		return localFilesPage{Total: total, Offset: offset, Files: page}, nil
+	}
+	return localFilesPage{}, os.ErrNotExist
 }
 
 func (q *localQueue) jobByID(id string) *localJob {
@@ -202,8 +273,8 @@ func (q *localQueue) filePath(id, rel string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	full := filepath.Join(j.stageDir, filepath.FromSlash(clean))
-	if !strings.HasPrefix(full, j.stageDir+string(os.PathSeparator)) && full != j.stageDir {
+	full := filepath.Join(j.StageDir, filepath.FromSlash(clean))
+	if !strings.HasPrefix(full, j.StageDir+string(os.PathSeparator)) && full != j.StageDir {
 		return "", errors.New("bad path")
 	}
 	return full, nil
@@ -223,13 +294,25 @@ func safeRelPath(rel string) (string, error) {
 	return rel, nil
 }
 
+func cleanupJobFiles(stage, source string, ownedSource bool) {
+	if stage != "" {
+		os.RemoveAll(stage)
+	}
+	if ownedSource && source != "" && filepath.Clean(source) != filepath.Clean(stage) {
+		os.RemoveAll(source)
+	}
+}
+
 func (q *localQueue) completeJob(id string) bool {
 	q.mu.Lock()
-	var stage string
+	var stage, source string
+	var owned bool
 	found := false
 	for i, j := range q.jobs {
 		if j.ID == id {
-			stage = j.stageDir
+			stage = j.StageDir
+			source = j.Source
+			owned = j.OwnedSource
 			q.jobs = append(q.jobs[:i], q.jobs[i+1:]...)
 			q.saveLocked()
 			found = true
@@ -240,14 +323,15 @@ func (q *localQueue) completeJob(id string) bool {
 	if !found {
 		return false
 	}
-	os.RemoveAll(stage)
+	cleanupJobFiles(stage, source, owned)
 	log.Printf("local job %s installed on the Xbox - removed it from this PC", id)
 	return true
 }
 
 func (q *localQueue) removeJob(id string) error {
 	q.mu.Lock()
-	var stage string
+	var stage, source string
+	var owned bool
 	found := false
 	for i, j := range q.jobs {
 		if j.ID == id {
@@ -255,7 +339,9 @@ func (q *localQueue) removeJob(id string) error {
 				q.mu.Unlock()
 				return errors.New("That game is still being prepared.")
 			}
-			stage = j.stageDir
+			stage = j.StageDir
+			source = j.Source
+			owned = j.OwnedSource
 			q.jobs = append(q.jobs[:i], q.jobs[i+1:]...)
 			q.saveLocked()
 			found = true
@@ -266,7 +352,7 @@ func (q *localQueue) removeJob(id string) error {
 	if !found {
 		return errors.New("That game isn't in the queue any more.")
 	}
-	os.RemoveAll(stage)
+	cleanupJobFiles(stage, source, owned)
 	return nil
 }
 
@@ -283,7 +369,9 @@ func (q *localQueue) enqueuePath(path string) (*localJob, error) {
 	if err != nil {
 		return nil, errors.New("That path isn't on this PC.")
 	}
-	return q.enqueueDetected(abs, info.IsDir(), filepath.Base(abs))
+	id := newLocalID()
+	stage := filepath.Join(q.dir, "local-jobs", id)
+	return q.enqueueDetectedWithID(id, stage, abs, info.IsDir(), filepath.Base(abs), false)
 }
 
 func (q *localQueue) enqueueUpload(name string, r io.Reader) (*localJob, error) {
@@ -312,44 +400,43 @@ func (q *localQueue) enqueueUpload(name string, r io.Reader) (*localJob, error) 
 		os.RemoveAll(stage)
 		return nil, closeErr
 	}
-	job, err := q.enqueueDetected(dst, false, name)
+	job, err := q.enqueueDetectedWithID(id, stage, dst, false, name, true)
 	if err != nil {
 		os.RemoveAll(stage)
 		return nil, err
 	}
-	// Keep the upload inside this job's folder; prepare will convert or copy.
-	q.mu.Lock()
-	job.stageDir = stage
-	job.Source = dst
-	q.saveLocked()
-	q.mu.Unlock()
 	return job, nil
 }
 
-func (q *localQueue) beginFolderUpload() (string, error) {
+func (q *localQueue) beginFolderUpload(name string) (string, error) {
 	id := newLocalID()
-	dir := filepath.Join(q.dir, "local-jobs", "folder-"+id)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	stage := filepath.Join(q.dir, "local-jobs", id)
+	src := filepath.Join(stage, "upload")
+	if err := os.MkdirAll(src, 0o755); err != nil {
 		return "", err
 	}
 	q.mu.Lock()
-	q.folders[id] = dir
+	q.folders[id] = pendingFolder{
+		stageDir: stage,
+		srcDir:   src,
+		name:     sanitizeFolderName(name),
+	}
 	q.mu.Unlock()
 	return id, nil
 }
 
 func (q *localQueue) addFolderFile(id, rel string, r io.Reader) error {
 	q.mu.Lock()
-	dir := q.folders[id]
+	pf, ok := q.folders[id]
 	q.mu.Unlock()
-	if dir == "" {
+	if !ok || pf.srcDir == "" {
 		return errors.New("That folder upload isn't open.")
 	}
 	clean, err := safeRelPath(rel)
 	if err != nil {
 		return errors.New("A file in that folder has a bad path.")
 	}
-	dst := filepath.Join(dir, filepath.FromSlash(clean))
+	dst := filepath.Join(pf.srcDir, filepath.FromSlash(clean))
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
@@ -365,23 +452,27 @@ func (q *localQueue) addFolderFile(id, rel string, r io.Reader) error {
 	return closeErr
 }
 
-func (q *localQueue) commitFolderUpload(id string) (*localJob, error) {
+func (q *localQueue) commitFolderUpload(id, fallbackName string) (*localJob, error) {
 	q.mu.Lock()
-	dir := q.folders[id]
+	pf, ok := q.folders[id]
 	delete(q.folders, id)
 	q.mu.Unlock()
-	if dir == "" {
+	if !ok || pf.srcDir == "" {
 		return nil, errors.New("That folder upload isn't open.")
 	}
-	job, err := q.enqueueDetected(dir, true, filepath.Base(dir))
+	name := pf.name
+	if name == "" {
+		name = sanitizeFolderName(fallbackName)
+	}
+	job, err := q.enqueueDetectedWithID(id, pf.stageDir, pf.srcDir, true, name, true)
 	if err != nil {
-		os.RemoveAll(dir)
+		os.RemoveAll(pf.stageDir)
 		return nil, err
 	}
 	return job, nil
 }
 
-func (q *localQueue) enqueueFolderUpload(files []folderUpload) (*localJob, error) {
+func (q *localQueue) enqueueFolderUpload(name string, files []folderUpload) (*localJob, error) {
 	if len(files) == 0 {
 		return nil, errors.New("That folder is empty.")
 	}
@@ -407,16 +498,11 @@ func (q *localQueue) enqueueFolderUpload(files []folderUpload) (*localJob, error
 			return nil, err
 		}
 	}
-	job, err := q.enqueueDetected(src, true, filepath.Base(src))
+	job, err := q.enqueueDetectedWithID(id, stage, src, true, sanitizeFolderName(name), true)
 	if err != nil {
 		os.RemoveAll(stage)
 		return nil, err
 	}
-	q.mu.Lock()
-	job.stageDir = stage
-	job.Source = src
-	q.saveLocked()
-	q.mu.Unlock()
 	return job, nil
 }
 
@@ -425,20 +511,21 @@ type folderUpload struct {
 	Data []byte
 }
 
-func (q *localQueue) enqueueDetected(path string, isDir bool, display string) (*localJob, error) {
+func (q *localQueue) enqueueDetectedWithID(id, stageDir, path string, isDir bool, display string, ownedSource bool) (*localJob, error) {
 	kind, name, err := detectLocal(path, isDir, display)
 	if err != nil {
 		return nil, err
 	}
 	job := &localJob{
-		ID:      newLocalID(),
-		Kind:    kind,
-		Name:    name,
-		State:   localStatePreparing,
-		Source:  path,
-		Created: time.Now().Unix(),
+		ID:          id,
+		Kind:        kind,
+		Name:        name,
+		State:       localStatePreparing,
+		Source:      path,
+		StageDir:    stageDir,
+		OwnedSource: ownedSource,
+		Created:     time.Now().Unix(),
 	}
-	job.stageDir = filepath.Join(q.dir, "local-jobs", job.ID)
 	q.mu.Lock()
 	q.jobs = append(q.jobs, job)
 	q.saveLocked()
@@ -488,11 +575,33 @@ func detectLocal(path string, isDir bool, display string) (kind, name string, er
 	return "", "", errors.New("Drop an .iso/.xiso, a GOD package, an extracted game folder, or an XBLA/indie package.")
 }
 
-func folderDisplayName(path, display string) string {
-	if display != "" && display != "upload" {
-		return display
+func sanitizeFolderName(raw string) string {
+	s := strings.TrimSpace(strings.ReplaceAll(raw, "\\", "/"))
+	s = strings.Trim(s, "/")
+	if s == "" {
+		return ""
 	}
-	return filepath.Base(path)
+	if i := strings.IndexByte(s, '/'); i >= 0 {
+		s = s[:i]
+	}
+	s = strings.TrimSpace(s)
+	if s == "" || s == "." || s == ".." || strings.EqualFold(s, "upload") {
+		return ""
+	}
+	return fatxSafeName(s)
+}
+
+func folderDisplayName(path, display string) string {
+	if s := sanitizeFolderName(display); s != "" {
+		return s
+	}
+	base := filepath.Base(path)
+	if !strings.HasPrefix(base, "folder-") {
+		if s := sanitizeFolderName(base); s != "" {
+			return s
+		}
+	}
+	return "Game"
 }
 
 func hasDefaultExe(dir string) bool {
@@ -638,7 +747,7 @@ func (q *localQueue) preparePending() {
 }
 
 func (q *localQueue) prepareJob(job *localJob) {
-	if err := os.MkdirAll(job.stageDir, 0o755); err != nil {
+	if err := os.MkdirAll(job.StageDir, 0o755); err != nil {
 		q.failJob(job, err)
 		return
 	}
@@ -657,12 +766,20 @@ func (q *localQueue) prepareJob(job *localJob) {
 		q.failJob(job, err)
 		return
 	}
-	files, size, err := listStageFiles(job.stageDir)
+	// Once prepared, drop the temporary uploaded copy so it doesn't sit on the
+	// PC alongside the staged output.
+	if job.OwnedSource && job.Source != "" && filepath.Clean(job.Source) != filepath.Clean(job.StageDir) {
+		os.RemoveAll(job.Source)
+	}
+	files, size, err := listStageFiles(job.StageDir)
 	if err != nil {
 		q.failJob(job, err)
 		return
 	}
 	q.mu.Lock()
+	if job.OwnedSource {
+		job.Source = ""
+	}
 	job.Files = files
 	job.Size = size
 	job.State = localStateReady
@@ -690,7 +807,7 @@ func (q *localQueue) prepareGod(job *localJob) error {
 	if !st.IsDir() {
 		ext := strings.ToLower(filepath.Ext(src))
 		if ext == ".iso" || ext == ".xiso" {
-			header, info, err := godConvertFile(src, job.stageDir, job.Name, nil)
+			header, info, err := godConvertFile(src, job.StageDir, job.Name, nil)
 			if err != nil {
 				return err
 			}
@@ -778,7 +895,7 @@ func copyGodPackage(header string, job *localJob) error {
 	if name != "" {
 		job.Name = name
 	}
-	typeDir := filepath.Join(job.stageDir, hex8(titleID), hex8(ct))
+	typeDir := filepath.Join(job.StageDir, hex8(titleID), hex8(ct))
 	if err := os.MkdirAll(typeDir, 0o755); err != nil {
 		return err
 	}
@@ -812,7 +929,7 @@ func (q *localQueue) prepareXbla(job *localJob) error {
 	if strings.HasPrefix(base, "upload-") {
 		base = strings.TrimPrefix(base, "upload-")
 	}
-	dst := filepath.Join(job.stageDir, base)
+	dst := filepath.Join(job.StageDir, base)
 	return copyFile(job.Source, dst)
 }
 
@@ -821,7 +938,13 @@ func (q *localQueue) prepareFolder(job *localJob) error {
 	if hasDefaultXbe(job.Source) && !hasDefaultXex(job.Source) {
 		job.Platform = "xbox"
 	}
-	dst := filepath.Join(job.stageDir, "game")
+	dst := filepath.Join(job.StageDir, "game")
+	if job.OwnedSource {
+		// Move the uploaded folder into place instead of duplicating it.
+		if err := os.Rename(job.Source, dst); err == nil {
+			return nil
+		}
+	}
 	return copyDir(job.Source, dst)
 }
 
@@ -984,9 +1107,10 @@ func fatxSafeName(name string) string {
 		}
 		b.WriteRune(r)
 	}
-	s := b.String()
+	s := strings.TrimLeft(b.String(), " ")
+	s = strings.TrimRight(s, " .")
 	if len(s) > 42 {
-		s = s[:42]
+		s = strings.TrimRight(s[:42], " .")
 	}
 	return s
 }

@@ -830,7 +830,15 @@ func newPcMux(q *pcQueue, local *localQueue, token string) *http.ServeMux {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		id, err := local.beginFolderUpload()
+		var in struct {
+			Name string `json:"name"`
+		}
+		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in)
+		name := in.Name
+		if name == "" {
+			name = r.URL.Query().Get("name")
+		}
+		id, err := local.beginFolderUpload(name)
 		if err != nil {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return
@@ -867,7 +875,7 @@ func newPcMux(q *pcQueue, local *localQueue, token string) *http.ServeMux {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		job, err := local.commitFolderUpload(r.URL.Query().Get("id"))
+		job, err := local.commitFolderUpload(r.URL.Query().Get("id"), r.URL.Query().Get("name"))
 		if err != nil {
 			writeAPIError(w, http.StatusBadRequest, err)
 			return

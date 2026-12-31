@@ -434,11 +434,17 @@
   async function uploadFolder(fileList) {
     var files = Array.prototype.slice.call(fileList || []);
     if (!files.length) throw new Error('That folder is empty.');
-    showNotice('Sending folder…', true);
-    var begin = await postJSON('/api/local/folder/begin', {});
+    var folderName = '';
+    for (var k = 0; k < files.length; k++) {
+      var wp = (files[k].webkitRelativePath || '').replace(/\\/g, '/');
+      var s = wp.indexOf('/');
+      if (s > 0) { folderName = wp.slice(0, s); break; }
+    }
+    showNotice('Sending ' + (folderName || 'folder') + '…', true);
+    var begin = await postJSON('/api/local/folder/begin', { name: folderName });
     for (var i = 0; i < files.length; i++) {
       var f = files[i];
-      var rel = f.webkitRelativePath || f.name;
+      var rel = (f.webkitRelativePath || f.name).replace(/\\/g, '/');
       var slash = rel.indexOf('/');
       if (slash >= 0) rel = rel.slice(slash + 1);
       if (!rel) continue;
@@ -450,7 +456,7 @@
         throw new Error((data && data.message) || ('Upload failed (' + res.status + ')'));
       }
     }
-    var done = await api('/api/local/folder/commit?id=' + encodeURIComponent(begin.id), { method: 'POST' });
+    var done = await api('/api/local/folder/commit?id=' + encodeURIComponent(begin.id) + '&name=' + encodeURIComponent(folderName), { method: 'POST' });
     showNotice(done.message || 'Queued folder.', true);
     await refreshLocal();
   }

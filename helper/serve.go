@@ -64,6 +64,29 @@ func registerHandlers(mux *http.ServeMux, s *store, p *pairing, q *pcQueue, loca
 			Jobs []localXboxJob `json:"jobs"`
 		}{Jobs: jobs})
 	}))
+	mux.HandleFunc("/pc/local/files", p.requireToken(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if local == nil {
+			http.NotFound(w, r)
+			return
+		}
+		id := r.URL.Query().Get("id")
+		if id == "" {
+			http.Error(w, "id is needed", http.StatusBadRequest)
+			return
+		}
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		page, err := local.jobFilesPage(id, offset, limit)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(w, http.StatusOK, page)
+	}))
 	mux.HandleFunc("/pc/local/done", p.requireToken(func(w http.ResponseWriter, r *http.Request) {
 		id := r.URL.Query().Get("id")
 		if id == "" {

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -103,11 +104,27 @@ func TestLocalQueueConvertsIsoAndServesRanges(t *testing.T) {
 	if err := json.Unmarshal(body, &listing); err != nil {
 		t.Fatal(err)
 	}
-	if len(listing.Jobs) != 1 || listing.Jobs[0].ID != job.ID {
+	if len(listing.Jobs) != 1 || listing.Jobs[0].ID != job.ID || listing.Jobs[0].FileCount != len(ready.Files) {
 		t.Fatalf("listing %+v", listing.Jobs)
 	}
 
-	header := listing.Jobs[0].Files[len(listing.Jobs[0].Files)-1]
+	filesResp, err := http.Get(srv.URL + "/pc/local/files?t=console-token&id=" + job.ID + "&offset=0&limit=50")
+	if err != nil {
+		t.Fatal(err)
+	}
+	filesBody, _ := io.ReadAll(filesResp.Body)
+	filesResp.Body.Close()
+	if filesResp.StatusCode != 200 {
+		t.Fatalf("files: %d %s", filesResp.StatusCode, filesBody)
+	}
+	var page localFilesPage
+	if err := json.Unmarshal(filesBody, &page); err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != len(ready.Files) || len(page.Files) != len(ready.Files) {
+		t.Fatalf("files page %+v", page)
+	}
+	header := page.Files[len(page.Files)-1]
 	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/pc/local/file/"+job.ID+"/"+header.Path+"?t=console-token", nil)
 	req.Header.Set("Range", "bytes=0-3")
 	ranged, err := http.DefaultClient.Do(req)
@@ -282,5 +299,238 @@ func TestOlderPcQueueUnchanged(t *testing.T) {
 	}
 	if strings.Contains(string(body), `"jobs"`) {
 		t.Fatalf("/pc/queue grew a local jobs field: %s", body)
+	}
+}
+
+func TestFolderUploadPreservesNameCleansUpAndSurvivesRestart(t *testing.T) {
+	dir := t.TempDir()
+	q := newLocalQueue(dir)
+	api := httptest.NewServer(newPcMux(newPcQueue(newStore(dir, 1, 1<<20), dir), q, "tok"))
+	defer api.Close()
+
+	// Begin folder upload with a real game name containing a FATX-unsafe colon and trailing dot.
+	beginResp, err := http.Post(api.URL+"/api/local/folder/begin?k=tok", "application/json",
+		strings.NewReader(`{"name":"Halo: Combat Evolved."}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var begin struct {
+		OK bool   `json:"ok"`
+		ID string `json:"id"`
+	}
+	json.NewDecoder(beginResp.Body).Decode(&begin)
+	beginResp.Body.Close()
+	if !begin.OK || begin.ID == "" {
+		t.Fatalf("begin failed: %+v", begin)
+	}
+
+	// Upload default.xex and a nested asset.
+	up1, err := http.Post(api.URL+"/api/local/folder/file?id="+begin.ID+"&rel=default.xex&k=tok",
+		"application/octet-stream", bytes.NewReader(makeXex(0x4D5307D5, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	up1.Body.Close()
+	up2, err := http.Post(api.URL+"/api/local/folder/file?id="+begin.ID+"&rel=maps/01.map&k=tok",
+		"application/octet-stream", strings.NewReader("mapdata"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	up2.Body.Close()
+
+	commitResp, err := http.Post(api.URL+"/api/local/folder/commit?id="+begin.ID+"&k=tok", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var committed struct {
+		OK   bool   `json:"ok"`
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	json.NewDecoder(commitResp.Body).Decode(&committed)
+	commitResp.Body.Close()
+	if !committed.OK || committed.Name != "Halo_ Combat Evolved" {
+		t.Fatalf("commit = %+v, want sanitized real name", committed)
+	}
+	if strings.HasPrefix(committed.Name, "folder-") {
+		t.Fatalf("folder name lost: %q", committed.Name)
+	}
+
+	ready := waitReady(t, q, committed.ID)
+	if ready.StageDir == "" {
+		t.Fatal("StageDir not set")
+	}
+	// Temporary upload/ copy should already be gone (moved into game/).
+	if _, err := os.Stat(filepath.Join(ready.StageDir, "upload")); !os.IsNotExist(err) {
+		t.Fatalf("temporary upload dir still exists: %v", err)
+	}
+
+	// Simulate helper restart: fresh localQueue from the same directory.
+	q2 := newLocalQueue(dir)
+	snap := q2.snapshot()
+	if len(snap) != 1 || snap[0].State != localStateReady || snap[0].Name != "Halo_ Combat Evolved" {
+		t.Fatalf("after restart: %+v", snap)
+	}
+	if _, err := q2.filePath(committed.ID, "game/default.xex"); err != nil {
+		t.Fatalf("file missing after restart: %v", err)
+	}
+
+	// Completing the job must delete every file of the uploaded folder from the PC.
+	if !q2.completeJob(committed.ID) {
+		t.Fatal("completeJob returned false")
+	}
+	entries, err := os.ReadDir(filepath.Join(dir, "local-jobs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("leftover files in local-jobs after install: %v", entries)
+	}
+}
+
+func TestUploadedFileSurvivesRestartAndCleansUp(t *testing.T) {
+	dir := t.TempDir()
+	q := newLocalQueue(dir)
+	iso := filepath.Join(dir, "src.iso")
+	writeXiso(t, iso, "default.xex", makeXex(0x12345678, 0xAABBCCDD))
+	raw, err := os.ReadFile(iso)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := q.enqueueUpload("src.iso", bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready := waitReady(t, q, job.ID)
+	// Raw upload-src.iso should be deleted once GOD conversion finishes.
+	if _, err := os.Stat(filepath.Join(ready.StageDir, "upload-src.iso")); !os.IsNotExist(err) {
+		t.Fatalf("raw uploaded ISO was not cleaned up: %v", err)
+	}
+
+	// Simulate restart.
+	q2 := newLocalQueue(dir)
+	snap := q2.snapshot()
+	if len(snap) != 1 || snap[0].State != localStateReady {
+		t.Fatalf("uploaded ISO lost across restart: %+v", snap)
+	}
+	if !q2.completeJob(job.ID) {
+		t.Fatal("completeJob returned false")
+	}
+	if _, err := os.Stat(ready.StageDir); !os.IsNotExist(err) {
+		t.Fatalf("stage dir not removed after completeJob: %v", err)
+	}
+}
+
+func TestLargeFolderDoesNotOverflowQueueAndPaginates(t *testing.T) {
+	dir := t.TempDir()
+	q := newLocalQueue(dir)
+
+	// Create an extracted game folder with 5,000 files (past the old 4,600-file / 256 KB cliff).
+	big := filepath.Join(dir, "Huge Game")
+	if err := os.MkdirAll(big, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(big, "default.xex"), makeXex(0x4541080F, 1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 50; i++ {
+		sub := filepath.Join(big, "dir"+strings.Repeat("0", 2-len(strconv.Itoa(i)))+strconv.Itoa(i))
+		if err := os.MkdirAll(sub, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for j := 0; j < 100; j++ {
+			name := filepath.Join(sub, "asset_"+strconv.Itoa(i)+"_"+strconv.Itoa(j)+".dat")
+			if err := os.WriteFile(name, []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	bigJob, err := q.enqueuePath(big)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Also queue a small XBLA package behind it to prove it isn't blocked.
+	xbla := filepath.Join(dir, "Small.xbla")
+	writeFakeStfs(t, xbla, 0x000D0000, 0x584108AA, "Small")
+	smallJob, err := q.enqueuePath(xbla)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	bigReady := waitReady(t, q, bigJob.ID)
+	_ = waitReady(t, q, smallJob.ID)
+	if len(bigReady.Files) != 5001 {
+		t.Fatalf("expected 5001 files, got %d", len(bigReady.Files))
+	}
+
+	p := &pairing{ID: "pc", Tokens: map[string]string{"tok": "now"}}
+	mux := http.NewServeMux()
+	registerHandlers(mux, newStore(dir, 1, 1<<20), p, newPcQueue(newStore(dir, 1, 1<<20), dir), q)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	// /pc/local/queue must stay tiny and include both jobs.
+	resp, err := http.Get(srv.URL + "/pc/local/queue?t=tok")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("queue status %d", resp.StatusCode)
+	}
+	if len(body) > 4096 {
+		t.Fatalf("/pc/local/queue too large (%d bytes) for 5,001-file folder", len(body))
+	}
+	var listing struct {
+		Jobs []localXboxJob `json:"jobs"`
+	}
+	if err := json.Unmarshal(body, &listing); err != nil {
+		t.Fatal(err)
+	}
+	if len(listing.Jobs) != 2 || listing.Jobs[0].FileCount != 5001 || listing.Jobs[1].ID != smallJob.ID {
+		t.Fatalf("unexpected listing: %+v", listing.Jobs)
+	}
+
+	// Paginate through all 5,001 files via /pc/local/files; every page must stay well under 64 KB.
+	seen := 0
+	for offset := 0; ; {
+		u := srv.URL + "/pc/local/files?t=tok&id=" + bigJob.ID + "&offset=" + strconv.Itoa(offset) + "&limit=200"
+		r, err := http.Get(u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pb, _ := io.ReadAll(r.Body)
+		r.Body.Close()
+		if r.StatusCode != 200 {
+			t.Fatalf("files page at %d: status %d", offset, r.StatusCode)
+		}
+		if len(pb) > 64*1024 {
+			t.Fatalf("files page at %d too large: %d bytes", offset, len(pb))
+		}
+		var page localFilesPage
+		if err := json.Unmarshal(pb, &page); err != nil {
+			t.Fatal(err)
+		}
+		if page.Total != 5001 {
+			t.Fatalf("page.Total = %d, want 5001", page.Total)
+		}
+		if len(page.Files) == 0 {
+			break
+		}
+		seen += len(page.Files)
+		offset += len(page.Files)
+	}
+	if seen != 5001 {
+		t.Fatalf("paginated %d files, want 5001", seen)
+	}
+
+	// Add-path source directory must NOT be deleted when the job completes.
+	if !q.completeJob(bigJob.ID) {
+		t.Fatal("completeJob failed")
+	}
+	if _, err := os.Stat(filepath.Join(big, "default.xex")); err != nil {
+		t.Fatalf("user's original folder was deleted: %v", err)
 	}
 }
