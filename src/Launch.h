@@ -54,6 +54,11 @@ void ClearAvatarEditorReturn();
 // file can't be read.
 bool DefaultDashboardIsOmni360();
 
+// Whether that's the copy of Omni360 running now, by its path: what "Start
+// Omni360 when the console turns on" means. Another copy's - left where
+// Omni360 was before it was moved, say - isn't.
+bool DefaultDashboardIsThisCopy();
+
 // A true/false setting from DashLaunch's launch.ini [Settings] - liveblock,
 // livestrong - as the file has it. DashLaunch reads the file when the console
 // starts, so a change since then shows here before it takes effect.

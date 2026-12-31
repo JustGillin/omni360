@@ -3182,4 +3182,9 @@ struct UiSetupView
 
 void RenderSetupFrame(const UiSetupView &view, const UiHint *hints, int hintCount);
 
+// Setup is done with, after its last frame. forHome: that frame stays over
+// Home until its wallpaper and covers are there, then goes, as the startup
+// screen does (UiStartupCovers); else the page it was opened from comes back.
+void LeaveSetupScreen(bool forHome);
+
 #endif

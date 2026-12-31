@@ -165,6 +165,7 @@ static bool g_sidebarKinds = false; // that setting, read with the sort (ReadLib
 #define GAMES_ASK_KEY "games-ask: "              // "yes": Store downloads and disc installs ask which games folder (#50)
 #define ADDONS_FOLLOW_KEY "addons-follow-game: " // "yes": a game's DLC and updates go to its drive (#50)
 #define SETUP_KEY "setup: "             // first setup: the step it got to, or "done" (RunFirstSetup)
+#define SETUP_USE_KEY "setup-use: "     // part way through it: "dashboard" or "app", as picked on its second screen
 #define SETUP_AGAIN_KEY "setup-again: " // "on" while first setup is being run again from Settings
 #define SETUP_OLD_DEFAULT_KEY "setup-old-default: " // launch.ini's Default= before setup set it to Omni360; "none" for none
 // First setup's, used by Settings too (further down).
@@ -1946,10 +1947,10 @@ static const TileActionDef kTileActions[TILE_GO_COUNT] = {
     { "homebrew", "Homebrew", UI_NAVICON_HOMEBREW },       { "emulators", "Emulators", UI_NAVICON_EMULATORS },
     { "store", "Store", UI_NAVICON_STORE },                { "queue", "Queue", UI_NAVICON_QUEUE },
     { "settings", "Settings", UI_NAVICON_SETTINGS },       { "storage", "Storage", UI_NAVICON_DRIVE },
-    { "themes", "Themes", UI_NAVICON_STAR },               { "wallpapers", "Wallpapers", UI_NAVICON_FILE },
+    { "themes", "Themes", UI_NAVICON_THEME },              { "wallpapers", "Wallpapers", UI_NAVICON_BACKGROUND },
     { "tray", "Disc tray", UI_NAVICON_DISC },              { "system", "System", UI_NAVICON_SETTINGS },
-    { "sign-in", "Switch profile", UI_NAVICON_CHECK },     { "restart", "Restart", UI_NAVICON_HOME },
-    { "turn-off", "Turn off", UI_NAVICON_HOME },          { "files", "Files", UI_NAVICON_FILE },
+    { "sign-in", "Switch profile", UI_NAVICON_CHECK },     { "restart", "Restart", UI_NAVICON_RESTART },
+    { "turn-off", "Turn off", UI_NAVICON_POWER },         { "files", "Files", UI_NAVICON_FILE },
     { "avatar", "Avatar Editor", UI_NAVICON_STORE },
     { "friends", "Friends", UI_NAVICON_FRIENDS },          { "messages", "Messages", UI_NAVICON_MESSAGES },
     { "achievements", "Achievements", UI_NAVICON_TROPHY },
@@ -28626,7 +28627,7 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
         // never "here".
         item.page = d.action >= 0 && d.page == SHELL_PAGE_HOME ? -1 : d.page;
         item.icon = d.action >= 0 ? kTileActions[d.action].icon : -1;
-        if (d.action == TILE_GO_FAVOURITES || d.action == TILE_GO_THEMES)
+        if (d.action == TILE_GO_FAVOURITES)
             item.icon = UI_NAVICON_STAR;
         item.count = (d.page == SHELL_PAGE_QUEUE) ? queued : 0;
         item.glyph = lay.navGlyph[c][i];
@@ -37464,14 +37465,15 @@ static void SetupDefaults(SetupState &st, int mode)
     st.prefs[SETUP_PREF_SOUNDS] = true;
 }
 
-// Whether launch.ini's Default= starts Omni360: read from the file once,
-// then kept as it's changed here (reading it means reading an XEX header).
+// Whether launch.ini's Default= starts this copy of Omni360: read from the
+// file once, then kept as it's changed here. Another copy doesn't count: the
+// box would be ticked, and the console go on starting the other one.
 static int g_startsAtPowerOn = -1;
 
 static bool StartsAtPowerOn()
 {
     if (g_startsAtPowerOn < 0)
-        g_startsAtPowerOn = DefaultDashboardIsOmni360() ? 1 : 0;
+        g_startsAtPowerOn = DashLaunchLoaded() && DefaultDashboardIsThisCopy() ? 1 : 0;
     return g_startsAtPowerOn != 0;
 }
 
@@ -37525,6 +37527,17 @@ static void ToggleStartAtPowerOn()
         return;
     }
     ShowShellToast(Tr(on ? STR_POWER_ON_SET : STR_POWER_ON_OFF), Tr(STR_POWER_ON_NEXT_START), UI_TOAST_SUCCESS);
+}
+
+// The settings as they are now, for a second run, or one picked up past them.
+static void SetupPrefsNow(SetupState &st)
+{
+    st.prefs[SETUP_PREF_POWER_ON] = st.dashLaunch && StartsAtPowerOn();
+    st.prefs[SETUP_PREF_GUIDE] = GuideHomeOn();
+    st.prefs[SETUP_PREF_FTP] = FtpSetting();
+    st.prefs[SETUP_PREF_CLOCK] = true;
+    st.prefs[SETUP_PREF_UPDATES] = UpdateChecksOn();
+    st.prefs[SETUP_PREF_SOUNDS] = UiSoundsSetting();
 }
 
 // The settings as they're chosen on the second screen, saved and put to
@@ -39302,6 +39315,8 @@ static void SetupGo(SetupState &st, int step, int dir)
             if (SetupCheckFixable(st, i))
                 st.focus = i;
     }
+    if (step == UI_SETUP_SETTINGS)
+        SetSettingsValue(SETUP_USE_KEY, st.mode == 1 ? "app" : "dashboard");
     SaveSetupStep(step);
 }
 
@@ -39358,14 +39373,7 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
     if (StartsAtPowerOn())
         SetupDefaults(st, 0);
     else
-    {
-        // Nothing picked yet: the settings as they are now, for a second run.
-        st.prefs[SETUP_PREF_GUIDE] = GuideHomeOn();
-        st.prefs[SETUP_PREF_FTP] = FtpSetting();
-        st.prefs[SETUP_PREF_CLOCK] = true;
-        st.prefs[SETUP_PREF_UPDATES] = UpdateChecksOn();
-        st.prefs[SETUP_PREF_SOUNDS] = UiSoundsSetting();
-    }
+        SetupPrefsNow(st); // nothing picked yet
     st.helpQrSize = 0;
     {
         static uint8_t code[qrcodegen_BUFFER_LEN_FOR_VERSION(SIGN_IN_QR_VERSION_MAX)];
@@ -39392,8 +39400,18 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
             resume = UI_SETUP_CHECK;
         if (resume == UI_SETUP_IMPORT && !st.importStep)
             resume = UI_SETUP_STORAGE;
+        // Past the second screen: the choice made there, which the later
+        // steps follow, and past the settings under it, those as saved.
+        char use[16];
+        GetSettingsShort(SETUP_USE_KEY, use, sizeof(use));
+        if (resume > UI_SETUP_USE && use[0] != '\0')
+        {
+            SetupDefaults(st, _stricmp(use, "app") == 0 ? 1 : 0);
+            if (resume > UI_SETUP_SETTINGS)
+                SetupPrefsNow(st);
+        }
         if (resume > UI_SETUP_USE && st.mode < 0)
-            resume = UI_SETUP_USE; // the choice the later steps follow wasn't made
+            resume = UI_SETUP_USE; // an older version's, which didn't keep it
     }
     {
         // Where launch.ini's Default= would point, said in the log up front
@@ -39686,8 +39704,10 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
     SetupImportForget();
     ReleaseHeldCovers(lib);
     SaveSetupStep(UI_SETUP_DONE);
+    SetSettingsValue(SETUP_USE_KEY, "");
     SetSettingsValue(SETUP_AGAIN_KEY, "");
     dprintf("[setup] %s: %s\n", finished ? "done" : "left", st.mode == 0 ? "dashboard" : "app");
+    LeaveSetupScreen(finished);
     ResyncUiInput();
     return finished;
 }

@@ -6652,6 +6652,7 @@ static WORD g_pageButtons = 0;          // the pads', last frame
 struct PageOut
 {
     bool on;
+    bool step;      // it's a step of first setup, not a page
     bool rises;     // its tiles move up as they go; a page of pictures stays where it is
     double ms;
     D3DTexture *was; // the screen as it was
@@ -6791,6 +6792,7 @@ static void StartPageOut(bool travels)
         g_pageOut.was = SnapshotFrontBuffer(g_pageOut.was);
     }
     g_pageOut.on = copied && g_pageOut.was != NULL;
+    g_pageOut.step = false;
     g_pageOut.rises = g_pageHasItems && (!g_pageHadSidebar || g_sidebar.shown);
     g_pageOut.ms = 0.0;
     g_pageCovered = !travels && !g_pageOut.on;
@@ -6804,7 +6806,7 @@ static void DrawPageOut()
 {
     ClearClip();
     const WholeScreen whole;
-    const float x0 = (g_pageFadeSidebar || !g_sidebar.shown) ? 0.0f : g_M.sidebarW;
+    const float x0 = (g_pageFadeSidebar || !g_sidebar.shown || g_pageOut.step) ? 0.0f : g_M.sidebarW;
     const float W = g_screenW, H = g_screenH; // not g_M's, which are Home's band while it's drawn
     if (g_pageCovered)
     {
@@ -6816,7 +6818,7 @@ static void DrawPageOut()
     if (!g_pageOut.on)
         return;
     const float t = (float)(g_pageOut.ms / PAGE_OUT_MS);
-    if (t >= 1.0f || !g_framePage) // or a dialog has come up over the new page
+    if (t >= 1.0f || (!g_framePage && !g_pageOut.step)) // or a dialog has come up over the new page
     {
         g_pageOut.on = false;
         g_pageOutDone = true;
@@ -7791,6 +7793,27 @@ bool RenderStartupFrame(bool loaded)
             PlayUiSound(UI_SOUND_STARTUP);
     }
     return done;
+}
+
+// First setup's last screen, over Home until it's ready, as the startup
+// screen is on any other start: the first Home someone sees shouldn't fill in
+// tile by tile. What was on it goes first, then the background.
+struct SetupOver
+{
+    bool on;
+    double ms;
+    D3DTexture *was; // the screen as it was; NULL if there was no room for a copy
+};
+static SetupOver g_setupOver;
+
+static void DrawSetupOver(float alpha)
+{
+    DrawStartupBackground(alpha);
+    const float t = Clamp01((float)(g_setupOver.ms / (PAGE_OUT_MS * 1.5)));
+    if (g_setupOver.was != NULL && t < 1.0f)
+        DrawQuadUV(g_setupOver.was, 0.0f, 0.0f, g_M.screenW, g_M.screenH, 0.0f, 0.0f, 1.0f, 1.0f,
+                   WithAlpha(0xFFFFFFFF, (1.0f - t) * (1.0f - t) * alpha), 0xFFFFFFFF, 0xFFFFFFFF, true);
+    g_setupOver.ms += g_setupOver.ms == 0.0 ? 16.0 : g_frameDt > PAGE_STEP_MS ? PAGE_STEP_MS : g_frameDt;
 }
 
 void FadeOutStartupScreen()
@@ -8807,6 +8830,8 @@ static void EndFrame()
             ClearClip();
             if (g_whoOver.on)
                 DrawWhoOver(f);
+            else if (g_setupOver.on)
+                DrawSetupOver(alpha);
             else if (g_videoLast != NULL && f < 0.5f)
             {
                 DrawQuadUV(g_videoLast, 0.0f, 0.0f, g_M.screenW, g_M.screenH, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF, 0xFFFFFFFF,
@@ -8857,6 +8882,13 @@ static void EndFrame()
     }
     if (g_whoOver.on && !g_startupFading)
         EndWhoOver();
+    if (g_setupOver.on && !g_startupFading)
+    {
+        if (g_setupOver.was != NULL)
+            g_setupOver.was->Release();
+        g_setupOver.was = NULL;
+        g_setupOver.on = false;
+    }
     if (g_videoLast != NULL && !g_startupFading)
     {
         g_videoLast->Release();
@@ -29059,6 +29091,15 @@ static float SetupRise(const SetupPaint &P, int k, float *dy)
     return p;
 }
 
+// The focus ring, as far in as the thing it's round: at full strength from a
+// step's first frame, it stood there empty until that had come.
+static void SetupRing(float x, float y, float w, float h, float a)
+{
+    SetDrawFade(a);
+    FocusRing(x, y, w, h, g_M.radius);
+    SetDrawFade(1.0f);
+}
+
 static void SetupSpinner(float cx, float cy, float r, float a)
 {
     const int head = (int)((GetTickCount() % 800) / 100);
@@ -29148,7 +29189,7 @@ static void SetupButton(const SetupPaint &P, float x, float y, float w, float h,
     {
         FillRound(x, y, w, h, g_M.radius, Faded(focused ? COL_GREEN : COL_BUTTON, a));
         if (focused)
-            FocusRing(x, y, w, h, g_M.radius);
+            SetupRing(x, y, w, h, a);
     }
     else
         TextMid(x + w * 0.5f, y + h * 0.5f, 0.92f, Faded(focused ? COL_ON_ACCENT : COL_TEXT, a), label,
@@ -29266,11 +29307,23 @@ static void SetupChrome(const UiSetupView &v, bool text, DWORD now)
 
 // ---- Welcome ----------------------------------------------------------------
 
+// The first time, the mark rests where the startup left it, then lifts;
+// coming back to it, it's up already.
+static float SetupWelcomeMs(const SetupPaint &P)
+{
+    return g_setupWelcomed ? P.t + 2000.0f : P.t;
+}
+
+// Its part k coming in, once the mark is on its way up; the hints are the last.
+#define SETUP_WELCOME_PARTS 4
+static float SetupWelcomeRise(float t, int k)
+{
+    return EaseOut(Clamp01((t - 800.0f - SETUP_RISE_STEP * k) / SETUP_RISE_MS));
+}
+
 static void SetupWelcome(const SetupPaint &P, const UiSetupView &v)
 {
-    // The first time, the mark rests where the startup left it, then lifts;
-    // coming back to it, it's up already.
-    const float t = g_setupWelcomed ? P.t + 2000.0f : P.t;
+    const float t = SetupWelcomeMs(P);
     const float lift = EaseInOut(Clamp01((t - 250.0f) / 700.0f));
     const float up = S(170.0f) * lift;
     if (!P.text)
@@ -29284,12 +29337,11 @@ static void SetupWelcome(const SetupPaint &P, const UiSetupView &v)
 
     const float cx = g_M.screenW * 0.5f + (P.x - g_M.safeX);
     const float y0 = g_M.screenH * 0.5f - up + S(104.0f);
-    float a[4], dy[4];
-    for (int k = 0; k < 4; ++k)
+    float a[SETUP_WELCOME_PARTS], dy[SETUP_WELCOME_PARTS];
+    for (int k = 0; k < SETUP_WELCOME_PARTS; ++k)
     {
-        const float p = EaseOut(Clamp01((t - 800.0f - SETUP_RISE_STEP * k) / SETUP_RISE_MS));
-        a[k] = p;
-        dy[k] = (1.0f - p) * S(16.0f);
+        a[k] = SetupWelcomeRise(t, k);
+        dy[k] = (1.0f - a[k]) * S(16.0f);
     }
 
     if (P.text)
@@ -29310,7 +29362,7 @@ static void SetupWelcome(const SetupPaint &P, const UiSetupView &v)
             if (v.focus == 1)
             {
                 FillRound(lx, ly, lw, lh, g_M.radius, Faded(COL_SURFACE_HI, a[3]));
-                FocusRing(lx, ly, lw, lh, g_M.radius);
+                SetupRing(lx, ly, lw, lh, a[3]);
             }
         }
         else
@@ -29446,7 +29498,7 @@ static void SetupUse(const SetupPaint &P, const UiSetupView &v)
                 FillRound(x0 + w - pw - S(14.0f), y0 + S(14.0f), pw, ph, ph * 0.5f, Faded(COL_GREEN, a));
             }
             if (focused)
-                FocusRing(x0, y0, w, h, g_M.radius);
+                SetupRing(x0, y0, w, h, a);
         }
         else
         {
@@ -29479,7 +29531,7 @@ static float SetupRows(const SetupPaint &P, const UiSetupView &v, float x, float
     {
         const UiSetupRow &r = v.rows[i];
         float dy;
-        const float a = SetupRise(P, k + i, &dy) * (r.disabled ? 0.55f : 1.0f);
+        const float in = SetupRise(P, k + i, &dy), a = in * (r.disabled ? 0.55f : 1.0f);
         const float ry = y + i * (rowH + gap) + dy, cy = ry + rowH * 0.5f;
         const bool focused = v.focus == i;
         const float labelW = TextWidth(r.label, 0.9f);
@@ -29492,7 +29544,11 @@ static float SetupRows(const SetupPaint &P, const UiSetupView &v, float x, float
                 FillRound(tagX, cy - S(11.0f), tagW, S(22.0f), S(11.0f),
                           Faded(r.warnTag ? 0x2EF0BE12 : WithAlpha(COL_GREEN, 0.28f), a));
             if (r.value == NULL)
+            {
+                SetDrawFade(in);
                 DrawCheckQuads(x + w - S(24.0f) - SettingsCheck(), cy, r.on, r.disabled);
+                SetDrawFade(1.0f);
+            }
             else
             {
                 // A chevron: it opens a list.
@@ -29501,7 +29557,7 @@ static float SetupRows(const SetupPaint &P, const UiSetupView &v, float x, float
                 DrawLine(ax + S(3.0f), cy, ax - S(4.0f), cy + S(7.0f), S(2.2f), Faded(COL_TEXT2, a));
             }
             if (focused)
-                FocusRing(x, ry, w, rowH, g_M.radius);
+                SetupRing(x, ry, w, rowH, in);
         }
         else
         {
@@ -29643,7 +29699,7 @@ static float SetupCheckRows(const SetupPaint &P, const UiSetupView &v, float x, 
             FillRound(x, ry, w, rowH, g_M.radius, Faded(focused ? COL_SURFACE_HI : COL_SURFACE, a));
             SetupMark(c.mark, x + S(36.0f), cy, S(24.0f), ra);
             if (focused)
-                FocusRing(x, ry, w, rowH, g_M.radius);
+                SetupRing(x, ry, w, rowH, a);
             if (focused && c.action != NULL)
             {
                 // What A does, as a button at the row's end.
@@ -30107,6 +30163,21 @@ void RenderSetupFrame(const UiSetupView &view, const UiHint *hints, int hintCoun
 {
     if (!g_Initialized)
         return;
+    if (view.step != g_setupLastStep)
+    {
+        // The step before it goes as it comes in, as pages do - or the page
+        // setup was opened from, or the startup's mark when setup picks up at
+        // a later step. The welcome has that mark itself.
+        if (g_setupLastStep >= 0 || g_pageCaller != 0 || view.step != UI_SETUP_WELCOME)
+        {
+            const WholeScreen whole;
+            g_pageOut.was = SnapshotFrontBuffer(g_pageOut.was);
+            g_pageOut.on = g_pageOut.step = g_pageOut.was != NULL;
+            g_pageOut.rises = false;
+            g_pageOut.ms = 0.0;
+            g_pageCovered = false;
+        }
+    }
     const DWORD now = GetTickCount();
     if (view.step != g_setupLastStep)
     {
@@ -30126,6 +30197,8 @@ void RenderSetupFrame(const UiSetupView &view, const UiHint *hints, int hintCoun
     P.w = g_M.screenW - g_M.safeX * 2.0f;
     P.top = g_M.safeY + S(78.0f);
     P.bottom = g_M.footerY - S(40.0f);
+    if (view.step == UI_SETUP_WELCOME)
+        g_floatAlpha = SetupWelcomeRise(SetupWelcomeMs(P), SETUP_WELCOME_PARTS - 1);
 
     // Quads.
     P.text = false;
@@ -30150,4 +30223,19 @@ void RenderSetupFrame(const UiSetupView &view, const UiHint *hints, int hintCoun
     TextEnd();
 
     EndFrame();
+}
+
+void LeaveSetupScreen(bool forHome)
+{
+    g_setupLastStep = -1; // run again, it comes in again
+    if (!forHome)
+    {
+        g_pageCaller = -1; // the page it was opened from comes back as any page does
+        return;
+    }
+    g_setupOver.was = SnapshotFrontBuffer(g_setupOver.was);
+    g_setupOver.on = true;
+    g_setupOver.ms = 0.0;
+    FadeOutStartupScreen();
+    g_startupFading = true; // whatever the startup screen was
 }

@@ -809,6 +809,32 @@ bool LivestrongOn()
     return on == 1;
 }
 
+// A path as DashLaunch writes it, on the drives main.cpp mounts: "Hdd:\Apps"
+// and "\Device\Harddisk0\Partition1\Apps" are both "Hdd1:\Apps". False on any
+// other drive.
+static bool MountedPath(const char *value, char *out, size_t outSize)
+{
+    for (int i = 0; i < sizeof(kDashLaunchDrives) / sizeof(kDashLaunchDrives[0]); ++i)
+    {
+        const size_t len = strlen(kDashLaunchDrives[i][0]);
+        if (_strnicmp(value, kDashLaunchDrives[i][0], len) != 0)
+            continue;
+        _snprintf(out, outSize, "%s%s", kDashLaunchDrives[i][1], value + len);
+        out[outSize - 1] = '\0';
+        return true;
+    }
+    out[0] = '\0';
+    return false;
+}
+
+bool DefaultDashboardIsThisCopy()
+{
+    char value[512], own[512], valuePath[600], ownPath[600];
+    ReadDashLaunchDefault(value, sizeof(value));
+    return OwnXexPath(own, sizeof(own)) && MountedPath(value, valuePath, sizeof(valuePath)) &&
+           MountedPath(own, ownPath, sizeof(ownPath)) && _stricmp(valuePath, ownPath) == 0;
+}
+
 bool DefaultDashboardIsOmni360()
 {
     // Only DashLaunch reads launch.ini. Without it - a console on another
@@ -823,21 +849,12 @@ bool DefaultDashboardIsOmni360()
 
     char value[512];
     ReadDashLaunchDefault(value, sizeof(value));
-    if (value[0] == '\0')
+    char path[600];
+    if (!MountedPath(value, path, sizeof(path)))
         return false;
-    for (int i = 0; i < sizeof(kDashLaunchDrives) / sizeof(kDashLaunchDrives[0]); ++i)
-    {
-        const size_t len = strlen(kDashLaunchDrives[i][0]);
-        if (_strnicmp(value, kDashLaunchDrives[i][0], len) != 0)
-            continue;
-        char path[600];
-        _snprintf(path, sizeof(path), "%s%s", kDashLaunchDrives[i][1], value + len);
-        path[sizeof(path) - 1] = '\0';
-        const unsigned long titleId = XexFileTitleId(path);
-        dprintf("[launch] the default, %s, is title %08lX\n", path, titleId);
-        return titleId == OMNI360_TITLE_ID;
-    }
-    return false;
+    const unsigned long titleId = XexFileTitleId(path);
+    dprintf("[launch] the default, %s, is title %08lX\n", path, titleId);
+    return titleId == OMNI360_TITLE_ID;
 }
 
 // ---------------------------------------------------------------------------
