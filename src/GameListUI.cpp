@@ -6843,25 +6843,29 @@ static void DrawPageOut()
 // From a game's tile to its page, and back
 // ---------------------------------------------------------------------------
 //
-// A game's page opens out of the tile that was pressed: a window onto the
-// page starts as the tile and grows to the whole screen, while the tile's
-// picture travels to the box beside the game's name. B plays it backwards,
-// the page closing down onto the tile. (Every other page change is the one
-// above.)
+// The tile that was pressed becomes the page: its picture travels to the box
+// beside the game's name, while the page it was on dissolves into the game's
+// and the details come up into place. B takes the picture back to its tile.
+// (Every other page change is the one above.)
+//
+// The dissolve is of the whole screen on purpose. The page used to open in a
+// window growing from the tile, and where the background was the same on both
+// - Home, on the game's own wallpaper - or black, all there was to see of it
+// was a dark box getting bigger.
 //
 // It's all noticed here rather than asked for by whoever changes the page.
 // Each page that shows games says where the focused one's tile is
 // (NoteFocusedTile), and the game page which game it is (g_pageGame). When a
 // page's first frame starts and a game page is on one side of the change,
-// the screen as it was is copied, and drawn with the new page - in full,
-// under it - until the window has arrived: DrawTravel, in EndFrame's page
-// fade's place.
+// the screen as it was is copied, and drawn going over the new page, which is
+// drawn in full: DrawTravel, in EndFrame's page fade's place.
 //
 // On a 4:3 screen Home is drawn as a band with its own measurements, so
 // there it's as any other page.
 
 #define TRAVEL_OPEN_MS   400.0
-#define TRAVEL_CLOSE_MS  340.0
+#define TRAVEL_CLOSE_MS  380.0
+#define TRAVEL_LANDS     0.75f  // of the way back, when the picture's on its tile: the rest is it fading into that
 #define TRAVEL_STEP_MS   34.0   // the most one frame moves it: a slow one doesn't skip it
 #define TRAVEL_WAIT_MS   4000.0 // how long an arrived tile stands in for a cover still loading
 
@@ -6874,29 +6878,34 @@ struct Travel
 {
     bool on;
     bool opening;     // the tile to the page; else the page to the tile
-    bool beside;      // the sidebar is on both pages: the window stops at it
+    bool hadSidebar;  // the page before did: on both pages, it's left alone
+    bool ringed;      // off a tile with the focus ring round it
+    bool onWallpaper; // off Home, on a game's wallpaper
     double ms;        // how far in
     D3DTexture *was;  // the screen as it was
-    TravelBox window; // where the window and the picture set off from
-    TravelBox cover;
-    unsigned long art, coverKey; // the game's wallpaper and cover
+    TravelBox cover;  // where the picture sets off from
+    unsigned long coverKey; // the game's cover
     bool indie;       // with no cover of its own, the indie banner is it
     bool scrolled;    // out of a page scrolled down past its cover
 };
 
 static Travel g_travel;
-static TravelBox g_travelWindowNow, g_travelCoverNow; // as last drawn: pressed again half way, it sets off from there
+static TravelBox g_travelCoverNow;  // as last drawn: pressed again half way, it sets off from there
 static TravelBox g_focusedTile;     // the focused game's tile, on the last page frame drawn
 static bool g_focusedTileOn = false;
+static bool g_focusedTileRinged = false; // the focus ring's round it, not round a card it's on
+static bool g_onWallpaper = false;  // Home drew a game's wallpaper, on the last page frame
 static unsigned long g_pageGame = 0;  // set just before BeginPageFrame by a game page: its game
 static unsigned long g_shownGame = 0; // the last page frame's; 0 for any other page
+static unsigned long g_tilesGame = 0; // the one opened from the page of tiles that B goes back to
 static TravelBox g_gameCoverBox;      // where the game page has its box
 static float g_gameCoverTop = 0.0f;   // and what it scrolls up under
-static unsigned long g_gameArtKey = 0, g_gameCoverKey = 0; // its wallpaper and cover
+static unsigned long g_gameCoverKey = 0; // its cover
 static bool g_gameIndie = false;
 // Where the focused game's tile is, said by the page as it's drawn.
-static void NoteFocusedTile(float x, float y, float w, float h, float r)
+static void NoteFocusedTile(float x, float y, float w, float h, float r, bool ringed = true)
 {
+    g_focusedTileRinged = ringed;
     const float zoom = g_camOn ? g_camConst[0] : 1.0f;
     g_focusedTile.x = x * zoom + (g_camOn ? g_camConst[2] : 0.0f);
     g_focusedTile.y = y * zoom + (g_camOn ? g_camConst[3] : 0.0f);
@@ -6919,12 +6928,17 @@ static TravelBox TravelPageBox(bool besideSidebar)
 }
 
 // A page's frame is about to start: `game` is what a game page shows, else 0.
-// changed: it's another page than the last one's. True if a tile opens into
-// it, or it closes onto one.
+// changed: it's another page than the last one's. True if a tile's picture
+// is off to it, or back.
 static bool StartTravel(unsigned long game, bool changed)
 {
     bool started = false;
-    if (game != g_shownGame && !g_homeBandOn && g_shapesReady)
+    if (g_shownGame == 0 && game != 0)
+        g_tilesGame = game;
+    // Out of a game that More like this went on to, the tile gone back to is
+    // the first one's, not this one's: as any other page.
+    const bool othersTile = game == 0 && g_shownGame != g_tilesGame;
+    if (game != g_shownGame && !othersTile && !g_homeBandOn && g_shapesReady)
     {
         // Into a game's page from a tile with focus, else out of one. From
         // one game's to another's, More like this had the focus going in,
@@ -6937,12 +6951,12 @@ static bool StartTravel(unsigned long game, bool changed)
             g_travel.was = was;
             g_travel.on = started = was != NULL;
             g_travel.opening = opening;
-            g_travel.beside = g_pageHadSidebar && g_sidebar.shown;
+            g_travel.hadSidebar = g_pageHadSidebar;
             g_travel.ms = 0.0;
-            g_travel.window = midway ? g_travelWindowNow : opening ? g_focusedTile : TravelPageBox(g_travel.beside);
+            g_travel.ringed = opening && !midway && g_focusedTileRinged;
+            g_travel.onWallpaper = g_onWallpaper;
             g_travel.cover = midway ? g_travelCoverNow : opening ? g_focusedTile : g_gameCoverBox;
             g_travel.scrolled = !opening && !midway && g_gameCoverBox.y < g_gameCoverTop;
-            g_travel.art = g_gameArtKey;
             g_travel.coverKey = g_gameCoverKey;
             g_travel.indie = g_gameIndie;
         }
@@ -6951,6 +6965,7 @@ static bool StartTravel(unsigned long game, bool changed)
         g_travel.ms = TRAVEL_OPEN_MS + TRAVEL_WAIT_MS; // off to another page altogether: done
     g_shownGame = game;
     g_focusedTileOn = false; // the page says afresh
+    g_onWallpaper = false;
     return started;
 }
 
@@ -6961,28 +6976,26 @@ static bool TravelHasCover()
     return g_travel.on && g_travel.opening && (g_travel.coverKey != 0 || g_travel.indie);
 }
 
-// The game page's frame has started: what it shows, for the window opening
-// onto it now, and for the one closing when it's left.
-static void NoteGamePage(unsigned long art, unsigned long coverKey, bool indie)
+// The game page's frame has started: the cover it has, for the picture on its
+// way to it now, and for the one going back when it's left.
+static void NoteGamePage(unsigned long coverKey, bool indie)
 {
     if (g_travel.on && g_travel.opening)
     {
-        g_travel.art = art;
         g_travel.coverKey = coverKey;
         g_travel.indie = indie;
     }
-    g_gameArtKey = art;
     g_gameCoverKey = coverKey;
     g_gameIndie = indie;
 }
 
-// How far in the game page's details are: they come up into place as the
-// window opens.
+// How far in the game page's details are: they come up into place once the
+// page before has mostly gone.
 static float TravelDetails()
 {
     if (!g_travel.on || !g_travel.opening)
         return 1.0f;
-    const float t = Clamp01((float)(g_travel.ms / TRAVEL_OPEN_MS - 0.2) / 0.8f);
+    const float t = Clamp01((float)(g_travel.ms / TRAVEL_OPEN_MS - 0.3) / 0.7f);
     return 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
 }
 
@@ -10322,7 +10335,7 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
     const float grow = FocusGrowFor(selected, view.focused && items.count > 0);
 
     // The focused game's wallpaper, once the focus has rested on it: its page
-    // opens out of its tile (Travel) with it already there. As Home does.
+    // comes up (Travel) with it already there. As Home does.
     if (!view.isApps && view.focused && selected < items.count)
     {
         static unsigned long resting = 0;
@@ -14537,6 +14550,7 @@ static void DrawHomeWallpaper(const HomeWallpapers &art)
         DrawAmbientBackground();
     DrawWallpaperLayer(art.from, art.to != NULL ? 1.0f : 1.0f - art.t);
     DrawWallpaperLayer(art.to, art.t);
+    g_onWallpaper = art.to != NULL; // for DrawTravel
 }
 
 
@@ -26220,7 +26234,7 @@ void SetAchievementIcon(unsigned long titleId, int index, const unsigned long *p
     g_achIcons[index] = CreateTextureFromArgb(pixels, w, h);
 }
 
-// How far along its way the window is: off quickly, and slowing into place
+// How far along its way the picture is: off quickly, and slowing into place
 // (the curve CSS calls cubic-bezier(0.2, 0, 0, 1)).
 static float TravelEase(float t)
 {
@@ -26252,32 +26266,6 @@ static TravelBox TravelBetween(const TravelBox &a, const TravelBox &b, float t)
     return o;
 }
 
-// A piece of a picture, by its corners (0 to 1), filling a box.
-static void DrawTravelPiece(D3DTexture *texture, float u0, float v0, float u1, float v1, const TravelBox &to, float alpha)
-{
-    if (texture == NULL || alpha <= 0.0f || to.w <= 0.0f || to.h <= 0.0f)
-        return;
-    const D3DCOLOR tint = WithAlpha(0xFFFFFFFF, alpha);
-    const float end = ceilf(to.r) + 1.0f; // the rows its rounded corners are in
-    if (to.r <= 0.0f || to.w * to.h < g_M.screenW * g_M.screenH * 0.1f || end * 2.0f >= to.h)
-    {
-        TextureRound(texture, to.x, to.y, to.w, to.h, to.r, u0, v0, u1, v1, tint, tint);
-        return;
-    }
-    // Large: only those rows go through the shape shader (see DrawShape).
-    const float vEnd = (v1 - v0) * end / to.h;
-    g_shapeWithin = true;
-    g_shapeWithinRect[0] = to.x;
-    g_shapeWithinRect[1] = to.y;
-    g_shapeWithinRect[2] = to.w;
-    g_shapeWithinRect[3] = to.h;
-    TextureRound(texture, to.x, to.y, to.w, end, to.r, u0, v0, u1, v0 + vEnd, tint, tint);
-    TextureRound(texture, to.x, to.y + to.h - end, to.w, end, to.r, u0, v1 - vEnd, u1, v1, tint, tint);
-    g_shapeWithin = false;
-    DrawQuadUV(texture, to.x, to.y + end, to.w, to.h - end * 2.0f, u0, v0 + vEnd, u1, v1 - vEnd, tint, 0xFFFFFFFF,
-               0xFFFFFFFF, true);
-}
-
 // A part of a picture - from, on something fromW x fromH - drawn filling
 // `to`. Where that's narrower, the part keeps its middle; a cover (keepRight)
 // its right, as the front of the case is right of its banner: narrowed to a
@@ -26299,40 +26287,19 @@ static void DrawTravelPart(D3DTexture *texture, float fromW, float fromH, const 
         y += (h - w / want) * 0.5f;
         h = w / want;
     }
-    DrawTravelPiece(texture, x / fromW, y / fromH, (x + w) / fromW, (y + h) / fromH, to, alpha);
+    const D3DCOLOR tint = WithAlpha(0xFFFFFFFF, alpha);
+    TextureRound(texture, to.x, to.y, to.w, to.h, to.r, x / fromW, y / fromH, (x + w) / fromW, (y + h) / fromH, tint, tint);
 }
 
-// The shadow round the window: strips outside its edges, as the inside of a
-// shape this size is a screenful of nothing.
-static void DrawWindowShadow(const TravelBox &window, float alpha)
+// The screen as it was, all but a tile that's left it: the four bands round
+// it, and the corners it's rounded by. On whole pixels, so they meet.
+static void DrawAroundTile(D3DTexture *was, const TravelBox &tile, D3DCOLOR tint)
 {
-    if (alpha <= 0.0f)
-        return;
-    const float b = S(36.0f);
-    ShapeStyle s = Shape(window.r);
-    s.stroke = 1.0f; // with a blur: outside the edge only (the shape shader)
-    s.blur = b;
-    const float strips[4][4] = {
-        {window.x - b, window.y - b, window.w + b * 2.0f, b},
-        {window.x - b, window.y + window.h, window.w + b * 2.0f, b},
-        {window.x - b, window.y, b, window.h},
-        {window.x + window.w, window.y, b, window.h},
-    };
-    g_shapeWithin = true;
-    g_shapeWithinRect[0] = window.x;
-    g_shapeWithinRect[1] = window.y;
-    g_shapeWithinRect[2] = window.w;
-    g_shapeWithinRect[3] = window.h;
-    for (int i = 0; i < 4; ++i)
-        DrawShape(NULL, strips[i][0], strips[i][1], strips[i][2], strips[i][3], 0.0f, 0, 0, 1, 1,
-                  WithAlpha(0xFF000000, alpha), 0xFFFFFFFF, 0xFFFFFFFF, true, s);
-    g_shapeWithin = false;
-}
-
-// The screen as it was, all but the window: the four bands round it, and the
-// corners it's rounded by.
-static void DrawAroundWindow(D3DTexture *was, const TravelBox &window, D3DCOLOR tint)
-{
+    TravelBox window = tile;
+    window.x = floorf(tile.x + 0.5f);
+    window.y = floorf(tile.y + 0.5f);
+    window.w = floorf(tile.x + tile.w + 0.5f) - window.x;
+    window.h = floorf(tile.y + tile.h + 0.5f) - window.y;
     const float W = g_M.screenW, H = g_M.screenH;
     const float x0 = Clampf(window.x, 0.0f, W), x1 = Clampf(window.x + window.w, 0.0f, W);
     const float y0 = Clampf(window.y, 0.0f, H), y1 = Clampf(window.y + window.h, 0.0f, H);
@@ -26364,10 +26331,9 @@ static void DrawAroundWindow(D3DTexture *was, const TravelBox &window, D3DCOLOR 
     g_shapeWithin = false;
 }
 
-// The page as it was, in its window, less the cover that's on its way out of
-// it: what's beside the cover, drawn across where it was.
-static void DrawPageWithoutCover(D3DTexture *was, const TravelBox &page, const TravelBox &window,
-                                 const TravelBox &cover, float alpha)
+// The page as it was, less the picture that's left it: what's beside that -
+// clear of it by `clear` - drawn across where it was.
+static void DrawPageWithoutCover(D3DTexture *was, const TravelBox &page, const TravelBox &cover, float clear, float alpha)
 {
     if (alpha <= 0.0f)
         return;
@@ -26375,36 +26341,20 @@ static void DrawPageWithoutCover(D3DTexture *was, const TravelBox &page, const T
     const float pageR = page.x + page.w, pageB = page.y + page.h;
     const float x0 = Clampf(floorf(cover.x - 1.0f), page.x, pageR), x1 = Clampf(ceilf(cover.x + cover.w + 1.0f), page.x, pageR);
     const float y0 = Clampf(floorf(cover.y - 1.0f), page.y, pageB), y1 = Clampf(ceilf(cover.y + cover.h + 1.0f), page.y, pageB);
-    if (x1 <= x0 || y1 <= y0) // scrolled off
-    {
-        DrawTravelPart(was, W, H, window, window, alpha);
-        return;
-    }
     const float bands[5][4] = {{page.x, page.y, page.w, y0 - page.y},
                                {page.x, y1, page.w, pageB - y1},
                                {page.x, y0, x0 - page.x, y1 - y0},
                                {x1, y0, pageR - x1, y1 - y0},
                                {x0, y0, x1 - x0, y1 - y0}};
+    const float beside = Clampf(cover.x - clear, page.x + 1.0f, pageR) / W;
+    const D3DCOLOR tint = WithAlpha(0xFFFFFFFF, alpha);
     for (int i = 0; i < 5; ++i)
     {
         const float *b = bands[i];
-        // The window's part of it.
-        const float left = b[0] > window.x ? b[0] : window.x, top = b[1] > window.y ? b[1] : window.y;
-        const float right = b[0] + b[2] < window.x + window.w ? b[0] + b[2] : window.x + window.w;
-        const float bottom = b[1] + b[3] < window.y + window.h ? b[1] + b[3] : window.y + window.h;
-        if (right <= left || bottom <= top)
-            continue;
-        SetClip(left, top, right - left, bottom - top);
-        if (i < 4)
-            DrawTravelPart(was, W, H, window, window, alpha);
-        else
-        {
-            const float beside = Clampf(cover.x - S(26.0f), page.x + 1.0f, pageR) / W; // clear of its shadow
-            DrawQuadUV(was, x0, y0, x1 - x0, y1 - y0, beside, y0 / H, beside, y1 / H, WithAlpha(0xFFFFFFFF, alpha),
-                       0xFFFFFFFF, 0xFFFFFFFF, true);
-        }
+        if (b[2] > 0.0f && b[3] > 0.0f)
+            DrawQuadUV(was, b[0], b[1], b[2], b[3], i < 4 ? b[0] / W : beside, b[1] / H, i < 4 ? (b[0] + b[2]) / W : beside,
+                       (b[1] + b[3]) / H, tint, 0xFFFFFFFF, 0xFFFFFFFF, true);
     }
-    SetClip(page.x, page.y, page.w, page.h);
 }
 
 // The travel's part of a frame: over the new page, which has been drawn in
@@ -26440,39 +26390,44 @@ static bool DrawTravel()
     }
 
     const float at = Clamp01((float)(t.ms / length));
-    const float p = TravelEase(at);
+    const float p = TravelEase(t.opening ? at : at / TRAVEL_LANDS);
     const float W = g_M.screenW, H = g_M.screenH;
-    const TravelBox page = TravelPageBox(t.beside);
-    TravelBox window = TravelBetween(t.window, t.opening ? page : g_focusedTile, p);
-    // On whole pixels, so its bands and its corners meet.
-    window.w = floorf(window.x + window.w + 0.5f);
-    window.h = floorf(window.y + window.h + 0.5f);
-    window.x = floorf(window.x + 0.5f);
-    window.y = floorf(window.y + 0.5f);
-    window.w -= window.x;
-    window.h -= window.y;
+    // Asked every frame: on a page's first, g_sidebar can still be the one
+    // before's.
+    const bool beside = t.hadSidebar && g_sidebar.shown;
+    const TravelBox page = TravelPageBox(beside);
     // Back onto a wide tile - the Store's featured games - the cover isn't what
-    // it shows: it keeps its shape and goes, and the wallpaper fills the tile.
+    // it shows: it keeps its shape and goes.
     TravelBox to = t.opening ? g_gameCoverBox : g_focusedTile;
     const bool wide = !t.opening && t.cover.h > 0.0f && to.w * t.cover.h > to.h * t.cover.w * 1.3f;
     if (wide)
         to.w = to.h * t.cover.w / t.cover.h;
     const TravelBox box = TravelBetween(t.cover, to, p);
-    g_travelWindowNow = window;
     g_travelCoverNow = box;
     ClearClip();
-    if (t.beside)
+    if (beside)
         SetClip(page.x, page.y, page.w, page.h); // the sidebar on both pages is left alone
 
     if (t.opening)
     {
-        if (p < 1.0f)
+        // The page before, going, less the tile and its ring. Off Home on a
+        // game's wallpaper, that's there on the new page too, to be seen
+        // where the tile was; anywhere else it's the old page's background.
+        const float was = 1.0f - EaseInOut(Clamp01(at / 0.5f));
+        const float ring = S(6.0f); // FocusRing's
+        TravelBox tile = t.cover;
+        if (t.ringed)
         {
-            // The screen as it was, dimmed as the page comes up over it.
-            const int shade = (int)(255.0f * (1.0f - 0.45f * p));
-            DrawAroundWindow(t.was, window, 0xFF000000 | (shade << 16) | (shade << 8) | shade);
-            DrawWindowShadow(window, 0.55f * (1.0f - p));
+            tile.x -= ring;
+            tile.y -= ring;
+            tile.w += ring * 2.0f;
+            tile.h += ring * 2.0f;
+            tile.r += tile.r > 0.0f ? ring : 0.0f;
         }
+        if (was > 0.0f && t.onWallpaper)
+            DrawAroundTile(t.was, tile, WithAlpha(0xFFFFFFFF, was));
+        else
+            DrawPageWithoutCover(t.was, page, tile, S(4.0f), was);
         ShadowRound(box.x, box.y + S(8.0f), box.w, box.h, box.r, S(22.0f), COL_SHADOW);
         // The page's cover, the tile as it was over it, going.
         const float gone = cover != NULL ? EaseInOut(Clamp01((at - 0.15f) / 0.5f)) * ArtFade(cover)
@@ -26482,40 +26437,30 @@ static bool DrawTravel()
         if (gone > 0.0f)
             DrawTravelPart(cover, 1.0f, 1.0f, whole, box, 1.0f, true);
         DrawTravelPart(t.was, W, H, t.cover, box, 1.0f - gone);
+        const float ringLeft = 1.0f - Clamp01(at / 0.3f); // the ring sets off with it
+        if (t.ringed && ringLeft > 0.0f && HomeLayoutNow().focusStyle != UI_FOCUS_GLOW)
+            StrokeRound(box.x - ring, box.y - ring, box.w + ring * 2.0f, box.h + ring * 2.0f,
+                        box.r > 0.0f ? box.r + ring : 0.0f, S(3.0f), WithAlpha(COL_FOCUS, ringLeft));
         ClearClip();
         return true;
     }
 
-    // Closing: the page in its window, down onto the tile - the details gone
-    // first, leaving the wallpaper - and at the end away, off the tile itself.
-    const float left = 1.0f - EaseInOut(Clamp01((at - 0.6f) / 0.4f));
-    DrawWindowShadow(window, 0.55f * left * p);
-    const StoreArtTexture *art = StoreArtFor(t.art, STORE_ART_BACKGROUND);
-    if (art != NULL)
-    {
-        // As it covers the page, cut to the window.
-        TravelBox full = {0.0f, 0.0f, art->width, art->height, 0.0f};
-        const float k = (page.w / page.h > art->width / art->height) ? art->width / page.w : art->height / page.h;
-        full.x = (art->width - page.w * k) * 0.5f + (window.x - page.x) * k;
-        full.y = (art->height - page.h * k) * 0.5f + (window.y - page.y) * k;
-        full.w = window.w * k;
-        full.h = window.h * k;
-        DrawTravelPart(art->texture, art->width, art->height, full, window, left);
-    }
-    else
-    {
-        // No wallpaper: the page's background, from its empty left edge.
-        const float edge = (page.x + S(4.0f)) / W;
-        DrawTravelPiece(t.was, edge, window.y / H, edge, (window.y + window.h) / H, window, left);
-    }
-    const float details = left * (1.0f - EaseInOut(Clamp01(at / 0.4f)));
+    // Going back: the cover sets off, then the page it leaves goes, late
+    // enough that the tile it's off to isn't seen before it's there.
+    const float details = 1.0f - EaseInOut(Clamp01((at - 0.15f) / 0.65f));
     if (t.scrolled) // its cover's up under the page's top: none to move
     {
-        DrawTravelPart(t.was, W, H, window, window, details);
+        DrawTravelPart(t.was, W, H, page, page, details);
         ClearClip();
         return true;
     }
-    DrawPageWithoutCover(t.was, page, window, t.cover, details);
+    TravelBox place = t.cover; // with its shadow
+    place.x -= S(24.0f);
+    place.y -= S(14.0f);
+    place.w += S(46.0f);
+    place.h += S(46.0f);
+    DrawPageWithoutCover(t.was, page, place, S(4.0f), details);
+    const float left = 1.0f - EaseInOut(Clamp01((at - TRAVEL_LANDS) / (1.0f - TRAVEL_LANDS)));
     const float coverLeft = wide ? left * (1.0f - EaseInOut(Clamp01(at / 0.45f))) : left;
     ShadowRound(box.x, box.y + S(8.0f), box.w, box.h, box.r, S(22.0f), WithAlpha(0xFF000000, 0.4f * coverLeft));
     const TravelBox whole = {0.0f, 0.0f, 1.0f, 1.0f, 0.0f};
@@ -26670,7 +26615,7 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
     if (g_pageGame == 0)
         g_pageGame = view.name != NULL && view.name[0] != '\0' ? crc32(0L, (const Bytef *)view.name, (uInt)strlen(view.name)) | 1 : 1;
     BeginPageFrame();
-    NoteGamePage(view.titleId, view.coverKey, view.indie);
+    NoteGamePage(view.coverKey, view.indie);
     const bool showToast = ToastVisibleThisFrame();
 
     ButtonHint footer[MAX_FOOTER_HINTS];
@@ -26684,8 +26629,8 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
     // clock, and one up from the foot for the details. Further down the page
     // it darkens, so the sections read over it.
     //
-    // Opening out of its tile, the details come up into place, and the shade
-    // under them with them; the box is the tile's to bring (Travel).
+    // Come to from its tile, the details come up into place; the box is the
+    // tile's to bring (Travel).
     const float details = TravelDetails();
     const bool boxTravels = TravelHasCover();
     const float pageH = g_M.screenH;
@@ -26693,7 +26638,6 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
     if (bg != NULL)
         CoverWithArt(bg, L.artX, 0.0f, L.artW, pageH, WithAlpha(0xFFFFFFFF, ArtFade(bg->texture)));
     {
-        SetDrawFade(details);
         float dim = scroll / S(360.0f);
         if (dim > 1.0f)
             dim = 1.0f;
@@ -26708,7 +26652,6 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
                          0xD90E0E0E, true);
         if (shadeMid < pageH)
             DrawRect(L.artX, shadeMid, L.artW, pageH - shadeMid, 0xD90E0E0E);
-        SetDrawFade(1.0f);
     }
 
     g_gameCoverBox.x = g_M.contentX;
@@ -27711,7 +27654,7 @@ void RenderProfileFrame(ProfilePageView &view, const UiHint *hints, int hintCoun
         if (on)
         {
             FocusRing(x, y, L.cardW, L.cardH, g_M.radius);
-            NoteFocusedTile(x + pad, y + pad, artS, artS, R(6.0f));
+            NoteFocusedTile(x + pad, y + pad, artS, artS, R(6.0f), false);
         }
 
         const bool have = item.libraryIndex >= 0 && item.libraryIndex < gameCount;
