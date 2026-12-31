@@ -158,6 +158,7 @@ static bool g_sidebarKinds = false; // that setting, read with the sort (ReadLib
 #define FTP_USER_KEY "ftp-user: "           // its username; xboxftp, as Aurora's, unless set
 #define FTP_PASSWORD_KEY "ftp-password: "   // and password; xboxftp unless set
 #define SIGN_IN_KEY "sign-in-at-start: "    // a profile's offline XUID in hex, signed in at start when nobody is; "ask" for the sign-in screen (#33); "off" or absent for none
+#define LAST_PROFILE_KEY "last-profile: "   // the offline XUID, in hex, last signed in: where Who's playing today? starts
 #define LIVE_SIGN_IN_KEY "sign-in-to-live: " // "yes": at start, after the local sign-in, show the online sign-in (Insignia/stealth, #29); "off" or absent for local only
 #define AUTOSCAN_KEY "library-autoscan: "
 #define GROUP_MULTIDISC_KEY "group-multidisc: " // "off" lists every disc; on unless turned off
@@ -4251,6 +4252,14 @@ static unsigned long long SignInProfileSetting()
     GetSettingsPath(SIGN_IN_KEY, "off", value, sizeof(value));
     if (_stricmp(value, "ask") == 0)
         return 0; // "a" would read as hex
+    return _strtoui64(value, NULL, 16);
+}
+
+// The profile last signed in while Omni360 was open; 0 for none yet.
+static unsigned long long LastProfileSetting()
+{
+    char value[32];
+    GetSettingsPath(LAST_PROFILE_KEY, "0", value, sizeof(value));
     return _strtoui64(value, NULL, 16);
 }
 
@@ -18253,67 +18262,166 @@ static void UseGamerPicture(unsigned long long xuid)
 // Who's playing today? (Sign in at start: Ask who's playing) and, from Home's
 // profile menu, the profile picker: the profiles as a row of circles with
 // their pictures, then Add new (and Skip sign in at start). At start
-// (switching false) a profile is signed in with nothing more to press, B or
-// Skip sign in carries on signed out, and the return value is unused.
-// From Home (switching true) there is no Skip circle and B goes back; a
-// profile picked is only returned (its offline XUID), for the caller to
-// switch to. Add new opens the console's own sign-in screen, which can make
-// a profile; when that screen closes with someone signed in, the row is done
-// and the return is 0 (the console's screen already did the signing in). If
-// nobody signed in there, the row is back, read again.
+// (switching false) a profile is signed in with nothing more to press, and B
+// or Skip sign in carries on signed out. From Home (switching true) there is
+// no Skip circle and B goes back; a profile picked is only returned, for the
+// caller to switch to. True, and the profile, when one was picked.
+//
+// Add new opens the console's own sign-in screen, which can make a profile;
+// when that screen closes with someone signed in, the row is done and it's
+// false (that screen already did the signing in). If nobody signed in there,
+// the row is back, read again.
 static bool g_whoHasOwnPicture[WHO_PICTURES_MAX]; // by place in the row
+
+// The profiles and their pictures: the best part of half a second for six, so
+// read behind the startup screen or the profile menu (StartReadingWho), for
+// the row to come straight up.
+struct WhoPicture
+{
+    unsigned long *pixels; // malloc'd; NULL for none
+    unsigned long w, h;
+    bool own; // the profile's own picture (Y), rather than its gamer picture
+};
+static ProfileEntry g_whoRead[WHO_PICTURES_MAX];
+static WhoPicture g_whoReadPictures[WHO_PICTURES_MAX];
+static int g_whoReadCount = 0;
+static HANDLE g_whoReadThread = NULL; // only it touches the three above, until it's done
+
+static void ReadWhoPicture(int i)
+{
+    const unsigned long long xuid = g_whoRead[i].xuid;
+    WhoPicture &p = g_whoReadPictures[i];
+    free(p.pixels);
+    memset(&p, 0, sizeof(p));
+
+    // The profile's own, sharper than any gamer picture.
+    int ownW = 0, ownH = 0;
+    if (LoadCustomAvatar(xuid, &p.pixels, &ownW, &ownH))
+    {
+        p.w = (unsigned long)ownW;
+        p.h = (unsigned long)ownH;
+        p.own = true;
+        return;
+    }
+    // As Home last showed it, else the one in the profile file's header,
+    // which can be older.
+    const size_t size = GAMER_PICTURE_SIZE * GAMER_PICTURE_SIZE * sizeof(unsigned long);
+    p.pixels = (unsigned long *)malloc(size);
+    if (p.pixels != NULL && LoadGamerPictureCache(xuid, p.pixels))
+    {
+        p.w = p.h = GAMER_PICTURE_SIZE;
+        return;
+    }
+    free(p.pixels);
+    p.pixels = NULL;
+    unsigned long *pixels = NULL, w = 0, h = 0;
+    if (!ReadProfilePicture(xuid, &pixels, &w, &h))
+    {
+        dprintf("[sign-in] no picture for %s\n", g_whoRead[i].gamertag);
+        return;
+    }
+    p.pixels = (unsigned long *)malloc(w * h * sizeof(unsigned long));
+    if (p.pixels != NULL)
+    {
+        memcpy(p.pixels, pixels, w * h * sizeof(unsigned long));
+        p.w = w;
+        p.h = h;
+    }
+    PngFree(pixels);
+}
+
+static DWORD WINAPI ReadWhoEntry(LPVOID)
+{
+    g_whoReadCount = ListProfiles(g_whoRead, WHO_PICTURES_MAX);
+    for (int i = 0; i < g_whoReadCount; ++i)
+        ReadWhoPicture(i);
+    return 0;
+}
+
+static void StartReadingWho()
+{
+    if (g_whoReadThread != NULL)
+    {
+        if (WaitForSingleObject(g_whoReadThread, 0) != WAIT_OBJECT_0)
+            return; // on its way
+        CloseHandle(g_whoReadThread); // read for a menu that was closed: again
+    }
+    g_whoReadThread = CreateThread(NULL, 256 * 1024, ReadWhoEntry, NULL, CREATE_SUSPENDED, NULL);
+    if (g_whoReadThread == NULL)
+        return; // it's read when it's needed
+    XSetThreadProcessor(g_whoReadThread, 2); // beside the library's reads
+    ResumeThread(g_whoReadThread);
+}
+
+// What was read of one, to the page.
+static void ShowWhoPicture(int i)
+{
+    WhoPicture &p = g_whoReadPictures[i];
+    UiSetWhoPicture(i, p.pixels, p.w, p.h);
+    g_whoHasOwnPicture[i] = p.own;
+    free(p.pixels);
+    p.pixels = NULL;
+}
 
 static void LoadWhoProfiles(ProfileEntry *profiles, int &count, const char **gamertags)
 {
+    if (g_whoReadThread != NULL)
+    {
+        WaitForSingleObject(g_whoReadThread, INFINITE);
+        CloseHandle(g_whoReadThread);
+        g_whoReadThread = NULL;
+    }
+    else
+        ReadWhoEntry(NULL);
     UiSetWhoPicture(-1, NULL, 0, 0);
-    count = ListProfiles(profiles, WHO_PICTURES_MAX);
+    count = g_whoReadCount;
     for (int i = 0; i < count; ++i)
     {
+        profiles[i] = g_whoRead[i];
         gamertags[i] = profiles[i].gamertag;
-        // The profile's own picture (Y), sharper than any gamer picture.
-        unsigned long *own = NULL;
-        int ownW = 0, ownH = 0;
-        g_whoHasOwnPicture[i] = LoadCustomAvatar(profiles[i].xuid, &own, &ownW, &ownH);
-        if (g_whoHasOwnPicture[i])
-        {
-            UiSetWhoPicture(i, own, (unsigned long)ownW, (unsigned long)ownH);
-            free(own);
-            continue;
-        }
-        // As Home last showed it, else the one in the profile file's header,
-        // which can be older.
-        static unsigned long kept[GAMER_PICTURE_SIZE * GAMER_PICTURE_SIZE];
-        if (LoadGamerPictureCache(profiles[i].xuid, kept))
-        {
-            UiSetWhoPicture(i, kept, GAMER_PICTURE_SIZE, GAMER_PICTURE_SIZE);
-            continue;
-        }
-        unsigned long *pixels = NULL, w = 0, h = 0;
-        if (ReadProfilePicture(profiles[i].xuid, &pixels, &w, &h))
-        {
-            UiSetWhoPicture(i, pixels, w, h);
-            PngFree(pixels);
-        }
-        else
-            dprintf("[sign-in] no picture for %s\n", profiles[i].gamertag);
+        ShowWhoPicture(i);
     }
 }
 
-static unsigned long long AskWhosPlaying(bool switching)
+// Add new, or a sign-in XAM refused. True if it's opening.
+static bool ShowConsoleSignIn()
+{
+    const DWORD shown = XShowSigninUI(1, 0);
+    dprintf("[sign-in] who's playing: the console's sign-in screen (%lu)\n", (unsigned long)shown);
+    return shown == ERROR_SUCCESS;
+}
+
+static bool AskWhosPlaying(bool switching, ProfileEntry *chosen)
 {
     static ProfileEntry profiles[WHO_PICTURES_MAX];
     const char *gamertags[WHO_PICTURES_MAX];
     int count = 0;
+    const DWORD opened = GetTickCount();
     LoadWhoProfiles(profiles, count, gamertags);
-    dprintf("[sign-in] who's playing: %d profiles (switching %d)\n", count, switching ? 1 : 0);
+    dprintf("[sign-in] who's playing: %d profiles, read in %lu ms (switching %d)\n", count,
+            (unsigned long)(GetTickCount() - opened), switching ? 1 : 0);
     const char *title = Tr(!switching ? STR_WHOS_PLAYING : AnyoneSignedIn() ? STR_SWITCH_PROFILE : STR_SIGN_IN);
 
     // The console's screens open and close as XN_SYS_UI says.
     HANDLE listener = XNotifyCreateListener(XNOTIFY_SYSTEM);
+    WhosPlayingView view;
     bool systemUi = false, waitingOnConsole = false;
+    // On whoever is signed in, or was last.
     int focus = 0;
-    unsigned long long chosen = INVALID_XUID;
-    RequestHomeWallpaper(); // behind the circles, if there's one saved
+    unsigned long long last = 0;
+    for (DWORD user = 0; switching && last == 0 && user < XUSER_MAX_COUNT; ++user)
+        SignedInProfileXuid(user, &last);
+    if (last == 0)
+        last = LastProfileSetting();
+    for (int i = 0; i < count; ++i)
+    {
+        if (profiles[i].xuid == last)
+            focus = i;
+    }
+    int leaving = -1; // what was picked, while the rest of the row goes
+    if (HomeBackgroundSetting() == UI_HOME_BG_CUSTOM)
+        RequestHomeWallpaper(); // behind the circles, as it's behind Home
+    UiWhoOpen();
     ResyncUiInput();
     for (;;)
     {
@@ -18330,7 +18438,22 @@ static unsigned long long AskWhosPlaying(bool switching)
         if (wasSystemUi && !systemUi)
             ResyncUiInput();
 
-        if (systemUi && !waitingOnConsole)
+        if (leaving >= 0)
+        {
+            // Everything's off the screen but the one picked: signing in can
+            // hold this thread a moment, and there's nothing moving to stop.
+            if (UiWhoGone())
+            {
+                if (leaving >= count || switching || SignInProfile(profiles[leaving].xuid, gamertags[leaving]))
+                    break;
+                // Refused (the log says why): the console's own screen instead.
+                leaving = -1;
+                UiWhoBack();
+                ResyncUiInput();
+                waitingOnConsole = systemUi = ShowConsoleSignIn();
+            }
+        }
+        else if (systemUi && !waitingOnConsole)
         {
             // The Guide, open over the row: nothing to do but draw.
         }
@@ -18342,12 +18465,15 @@ static unsigned long long AskWhosPlaying(bool switching)
                 // is back - with a profile made there in it.
                 waitingOnConsole = false;
                 if (AnyoneSignedIn())
-                    break;
-                LoadWhoProfiles(profiles, count, gamertags);
-                const int last = count + (switching ? 0 : 1);
-                if (focus > last)
-                    focus = last;
-                ResyncUiInput();
+                    leaving = count;
+                else
+                {
+                    LoadWhoProfiles(profiles, count, gamertags);
+                    const int end = count + (switching ? 0 : 1);
+                    if (focus > end)
+                        focus = end;
+                    ResyncUiInput();
+                }
             }
         }
         else
@@ -18373,14 +18499,18 @@ static unsigned long long AskWhosPlaying(bool switching)
                 // with the new picture.
                 PlayUiSound(UI_SOUND_SELECT);
                 if (ChangeProfilePicture(profiles[focus].xuid))
-                    LoadWhoProfiles(profiles, count, gamertags);
+                {
+                    ReadWhoPicture(focus);
+                    ShowWhoPicture(focus);
+                }
                 ResyncUiInput();
             }
             else if ((input.pressed & XINPUT_GAMEPAD_X) && focus < count && g_whoHasOwnPicture[focus])
             {
                 PlayUiSound(UI_SOUND_SELECT);
                 UseGamerPicture(profiles[focus].xuid);
-                LoadWhoProfiles(profiles, count, gamertags);
+                ReadWhoPicture(focus);
+                ShowWhoPicture(focus);
             }
             else if (input.nav != 0)
             {
@@ -18396,32 +18526,18 @@ static unsigned long long AskWhosPlaying(bool switching)
             {
                 PlayUiSound(UI_SOUND_WELCOME);
                 dprintf("[sign-in] who's playing: %s\n", profiles[picked].gamertag);
-                if (switching)
-                {
-                    chosen = profiles[picked].xuid;
-                    break;
-                }
-                if (SignInProfile(profiles[picked].xuid))
-                    break;
-                // Refused (the log says why): the console's own screen instead.
-                picked = count;
+                leaving = picked;
             }
-            if (picked == count)
+            else if (picked == count)
             {
                 PlayUiSound(UI_SOUND_SELECT);
-                const DWORD shown = XShowSigninUI(1, 0);
-                dprintf("[sign-in] who's playing: Add new - the console's sign-in screen (%lu)\n", (unsigned long)shown);
-                if (shown == ERROR_SUCCESS)
-                {
-                    systemUi = true; // until it says it closed
-                    waitingOnConsole = true;
-                }
+                waitingOnConsole = systemUi = ShowConsoleSignIn(); // until it says it closed
             }
             else if (picked == count + 1)
             {
                 PlayUiSound(UI_SOUND_BACK);
                 dprintf("[sign-in] who's playing: skipped\n");
-                break;
+                leaving = picked;
             }
         }
 
@@ -18435,21 +18551,26 @@ static unsigned long long AskWhosPlaying(bool switching)
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_PICTURE_GAMER), NULL);
         }
         hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(switching ? STR_BUTTON_BACK : STR_WHO_SKIP), NULL);
-        WhosPlayingView view;
         view.gamertags = gamertags;
         view.count = count;
         view.focus = focus;
         view.waiting = waitingOnConsole;
         view.switching = switching;
+        view.leaving = leaving;
         view.title = title;
         RenderWhosPlayingFrame(view, hints, hintCount);
         PaceFrame();
     }
+    if (leaving >= 0)
+        UiWhoStaysOver(view);
     if (listener != NULL)
         CloseHandle(listener);
     UiSetWhoPicture(-1, NULL, 0, 0);
     ResyncUiInput();
-    return chosen;
+    if (leaving < 0 || leaving >= count)
+        return false;
+    *chosen = profiles[leaving];
+    return true;
 }
 
 static void PickSignInProfile()
@@ -27120,6 +27241,13 @@ static void UpdateGamerPicture(bool signedIn, DWORD user)
     unsigned long *own = NULL;
     int ownW = 0, ownH = 0;
     g_profileHasOwnPicture = SignedInProfileXuid(user, &offline) && LoadCustomAvatar(offline, &own, &ownW, &ownH);
+    if (offline != 0 && offline != LastProfileSetting())
+    {
+        char value[24];
+        _snprintf(value, sizeof(value), "%016I64X", offline);
+        value[sizeof(value) - 1] = '\0';
+        SetSettingsValue(LAST_PROFILE_KEY, value);
+    }
     if (g_profileHasOwnPicture)
     {
         SetGamerPicture(own, (unsigned long)ownW, (unsigned long)ownH);
@@ -32907,6 +33035,7 @@ static bool HomeTileWidgetAction(Shell &shell, const Library &lib, const char *g
 static bool ProfileMenu()
 {
     enum { MENU_SWITCH, MENU_PICTURE, MENU_GAMER_PICTURE, MENU_DASHBOARD };
+    StartReadingWho(); // for Switch profile, while the menu is up
     const bool signedIn = AnyoneSignedIn();
     unsigned long long offline = 0;
     const bool picture = signedIn && g_profileUser >= 0 && SignedInProfileXuid((DWORD)g_profileUser, &offline);
@@ -32950,13 +33079,14 @@ static bool ProfileMenu()
         UpdateGamerPicture(true, (DWORD)g_profileUser);
         return false;
     }
-    const unsigned long long chosen = AskWhosPlaying(true);
-    // 0: backed out, or the console's screen from Add new already signed
-    // someone in. Otherwise switch to it; refused -> the console's own
+    ProfileEntry chosen;
+    // Not one: backed out, or the console's screen from Add new already
+    // signed someone in. Otherwise switch to it; refused -> the console's own
     // screen, as before.
-    if (chosen != INVALID_XUID && !SwitchToProfile(chosen))
+    if (AskWhosPlaying(true, &chosen) && !SwitchToProfile(chosen.xuid, chosen.gamertag))
     {
-        dprintf("[profile] switch to %016llX refused - the console's sign-in screen\n", chosen);
+        UiWhoStaysPut();
+        dprintf("[profile] switch to %016llX refused - the console's sign-in screen\n", chosen.xuid);
         const DWORD r = XShowSigninUI(1, XSSUI_FLAGS_ALLOW_SIGNOUT);
         if (r != ERROR_SUCCESS)
             dprintf("[profile] sign-in UI: %08lX\n", (unsigned long)r);
@@ -40003,7 +40133,11 @@ int main()
             StartupLog(STARTUP_LOG_OK, "Checking archive.org and the featured games");
         }
         else if (step == 2)
+        {
             RefreshFeatured();
+            if (SignInAsks() && !AnyoneSignedIn())
+                StartReadingWho();
+        }
         else if (step == 3)
         {
             // Not fatal if it fails: everything but downloading still works,
@@ -40091,11 +40225,13 @@ int main()
         else if (SignInAsks() && !AnyoneSignedIn())
         {
             InterlockedExchange(&g_homeSeen, 1); // someone to wait for
+            FadeOutStartupScreen(); // into the row
             // Who's playing today? A profile picked there is signed in
             // locally, and the online sign-in below follows it, as it does
             // a profile signed in from Settings. Skipped, nothing follows.
-            AskWhosPlaying(false);
-            asked = !AnyoneSignedIn();
+            ProfileEntry chosen;
+            signingIn = AskWhosPlaying(false, &chosen) && !AnyoneSignedIn();
+            asked = !signingIn && !AnyoneSignedIn();
         }
         // Insignia/stealth (#29): a local sign-in is not a Live one, so where
         // Omni360 used to stop there, show the console's online sign-in once.
@@ -40488,7 +40624,8 @@ int main()
         {
             memset(&input, 0, sizeof(input));
             // A profile being signed in - and the frame after, which has its look.
-            UiStartupWaitsFor(signingIn || (load.homeHasApps && !g_shelvesRead));
+            UiStartupWaitsFor(signingIn || (load.homeHasApps && !g_shelvesRead) ||
+                              (shell.page == SHELL_PAGE_PROFILE && GamesPlayedReading()));
             if (signingIn && AnyoneSignedIn())
             {
                 signingIn = false;

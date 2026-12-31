@@ -2698,8 +2698,17 @@ void RenderNightFrame(const char *clock, const char *message);
 //
 // The Xbox Series sign-in screen: a row of circles, one a profile with its
 // gamer picture and gamertag under it, then Add new and (unless switching)
-// Skip sign in, over the Home wallpaper. main.cpp runs the loop (it waits on
-// the console's own sign-in screen for Add new); this draws a frame of it.
+// Skip sign in, over the Home wallpaper or the focused picture's colours.
+// main.cpp runs the loop (it waits on the console's own sign-in screen for
+// Add new); this draws a frame of it.
+//
+// UiWhoOpen before the first one. Once something is picked, `leaving` says
+// what until UiWhoGone: the others go and the picked profile's circle comes
+// to the middle. UiWhoBack undoes that, when the sign-in was refused;
+// UiWhoStaysOver, with the last view drawn, keeps it over the page that
+// follows, as the startup screen stays over Home (UiStartupCovers, and
+// UiStartupWaitsFor for what the page isn't ready without), until the circle
+// goes to where that page has the profile's picture.
 
 #define WHO_PICTURES_MAX 32
 
@@ -2710,6 +2719,7 @@ struct WhosPlayingView
     int focus;                    // 0..count, or 0..count+1 when !switching
     bool waiting;                 // the console's sign-in screen is over it: nothing focused
     bool switching;               // opened from Home's profile menu: no Skip circle
+    int leaving;                  // what was picked, in the row, once something is; else -1
     const char *title;            // heading above the row; NULL keeps "Who's playing today?"
 };
 
@@ -2718,6 +2728,12 @@ struct WhosPlayingView
 void UiSetWhoPicture(int index, const unsigned long *pixels, unsigned long width, unsigned long height);
 
 void RenderWhosPlayingFrame(const WhosPlayingView &view, const UiHint *hints, int hintCount);
+
+void UiWhoOpen();
+bool UiWhoGone();
+void UiWhoBack();
+void UiWhoStaysOver(const WhosPlayingView &view);
+void UiWhoStaysPut(); // the circle fades where it is instead: that profile isn't signed in after all
 
 // Choose a picture: the stock pictures in a grid, plus a "Your own picture"
 // circle for the file picker - Y on a profile in Who's playing today?, or on

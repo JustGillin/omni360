@@ -7050,6 +7050,7 @@ static void BeginFrameAt(int caller, bool page)
 #define STARTUP_RESOLVE_MS 1150.0f // drop, the ring, the arc, and the word sliding out
 #define STARTUP_HOLD_MS    1500.0f // the finished mark, resting
 #define STARTUP_FADE_MS    350.0f
+#define WHO_LAND_MS        560.0f // the picked profile's picture, to its place on the page
 #define STARTUP_BOUNCE_MS  900.0f
 
 static DWORD g_startupShownAt = 0;  // the first startup frame's tick count
@@ -7083,6 +7084,50 @@ bool UiStartupCovers()
     return g_startupFading && g_startupFadeAt == 0;
 }
 
+// Who's playing today?, once someone's picked: its background as it was, with
+// their picture in the middle, stays over the page that follows in the
+// startup screen's place. Then it fades, and the picture goes to where that
+// page has it (NoteWhoLanding).
+struct WhoOver
+{
+    bool on;
+    bool overPage;       // switching: over whatever page it was opened from, not only Home
+    bool someone;        // a profile was picked, rather than skipped
+    bool lands;          // its picture goes to the page's; else it fades where it is
+    D3DTexture *behind;  // the background
+    D3DTexture *picture; // theirs; NULL for one with none
+    char name[32];
+};
+static WhoOver g_whoOver;
+
+static void DrawWhoOver(float f); // with the page
+static void EndWhoOver();
+
+// The profile's picture is on its way: the page leaves its own out.
+static bool WhoOnItsWay()
+{
+    return g_whoOver.on && g_whoOver.someone && g_whoOver.lands && g_startupFading && g_startupFadeAt != 0;
+}
+
+// Where the page being drawn has the signed-in profile's picture, for
+// EndFrame. Not on a 4:3 screen, where Home has measurements of its own.
+struct WhoLanding
+{
+    bool on;
+    float x, y, size, radius;
+};
+static WhoLanding g_whoLanding;
+
+static void NoteWhoLanding(float x, float y, float size, float radius)
+{
+    const float zoom = g_camOn ? g_camConst[0] : 1.0f;
+    g_whoLanding.on = !g_homeBandOn && size > 0.0f;
+    g_whoLanding.x = x * zoom + (g_camOn ? g_camConst[2] : 0.0f);
+    g_whoLanding.y = y * zoom + (g_camOn ? g_camConst[3] : 0.0f);
+    g_whoLanding.size = size * zoom;
+    g_whoLanding.radius = radius * zoom;
+}
+
 void UiStartupRestsOverHome(bool on)
 {
     g_startupRestsOverHome = on;
@@ -7114,7 +7159,7 @@ static bool StartupStays()
 {
     const bool home = g_startupHomeDrawn, coming = g_startupArtComing || g_startupOtherWait;
     g_startupHomeDrawn = g_startupArtComing = false;
-    if (!home)
+    if (!home && !(g_whoOver.on && g_whoOver.overPage))
         return false; // something has come up over Home, to be seen
     const double now = TimerMs();
     if (g_startupCoverAt == 0.0)
@@ -7126,10 +7171,11 @@ static bool StartupStays()
     if (coming && since < STARTUP_WAIT_MS && (quiet < STARTUP_QUIET_MS || g_startupOtherWait))
         return true;
     if (coming)
-        dprintf("[startup] Home shown %.0f ms after its first frame, without some of its art: the last, %s %08lX%s\n",
-                since, g_startupArtWhat, g_startupArtId, g_startupOtherWait ? ", and a profile or the apps" : "");
+        dprintf("[startup] %s shown %.0f ms after its first frame, without some of its art: the last, %s %08lX%s\n",
+                home ? "Home" : "the page", since, g_startupArtWhat, g_startupArtId,
+                g_startupOtherWait ? ", and a profile or the apps" : "");
     else
-        dprintf("[startup] Home shown %.0f ms after its first frame\n", since);
+        dprintf("[startup] %s shown %.0f ms after its first frame\n", home ? "Home" : "the page", since);
     return false;
 }
 
@@ -7736,7 +7782,7 @@ bool RenderStartupFrame(bool loaded)
 
 void FadeOutStartupScreen()
 {
-    g_startupFading = g_word.ready || g_startupStyle != UI_STARTUP_LOGO;
+    g_startupFading = g_whoOver.on || g_word.ready || g_startupStyle != UI_STARTUP_LOGO;
     g_startupFadeAt = 0;
     g_startupCoverAt = 0.0;
     g_startupFrames = 0;
@@ -8739,13 +8785,16 @@ static void EndFrame()
         const bool covers = g_startupFadeAt == 0;
         if (covers && g_toast.shown)
             g_toast.shownAt = GetTickCount(); // its time starts when it can be seen
-        const float fadeMs = g_videoLast != NULL ? STARTUP_FADE_MS * 2.0f : STARTUP_FADE_MS; // to black, then out
+        const float fadeMs = g_whoOver.on ? WHO_LAND_MS
+                             : g_videoLast != NULL ? STARTUP_FADE_MS * 2.0f : STARTUP_FADE_MS; // to black, then out
         const float f = covers ? 0.0f : (float)(GetTickCount() - g_startupFadeAt) / fadeMs;
         if (f < 1.0f)
         {
             const float alpha = 1.0f - EaseInOut(f);
             ClearClip();
-            if (g_videoLast != NULL && f < 0.5f)
+            if (g_whoOver.on)
+                DrawWhoOver(f);
+            else if (g_videoLast != NULL && f < 0.5f)
             {
                 DrawQuadUV(g_videoLast, 0.0f, 0.0f, g_M.screenW, g_M.screenH, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF, 0xFFFFFFFF,
                            0xFFFFFFFF, true);
@@ -8771,6 +8820,7 @@ static void EndFrame()
         else
             g_startupFading = false;
     }
+    g_whoLanding.on = false;
 
     g_pd3dDevice->Present(NULL, NULL, NULL, NULL);
     // Covers asked for again since the last frame: here, with the device still
@@ -8792,6 +8842,8 @@ static void EndFrame()
             g_pageOut.was->Release();
         g_pageOut.was = NULL;
     }
+    if (g_whoOver.on && !g_startupFading)
+        EndWhoOver();
     if (g_videoLast != NULL && !g_startupFading)
     {
         g_videoLast->Release();
@@ -14555,6 +14607,7 @@ static void PumpWallpaperArt()
             if (g_homeWallTex != NULL)
                 g_homeWallTex->Release();
             g_homeWallTex = texture;
+            NoteArtArrived(texture); // Who's playing today? fades it in
             g_homeWallW = (float)art.width;
             g_homeWallH = (float)art.height;
             continue;
@@ -14915,19 +14968,49 @@ int ShowPictureGalleryUI(int *builtInIndex)
 // Who's playing today? - see GameListUI.h
 // ---------------------------------------------------------------------------
 //
-// Circles in a row across the middle, centred while they fit and slid along
-// to keep the focused one in view when they don't. The focused one grows and
-// takes the theme's accent ring; the sizes ease from frame to frame, so
-// moving along reads as one circle handing over to the next.
+// Circles in a row across the middle, drawn closer together the more there
+// are, and slid along to keep the focused one in view when they still don't
+// fit. The focused one grows, in the ring everything else has, and its
+// picture's colours are behind the page - or Home's wallpaper is, when Home
+// has one of its own.
+//
+// The circles come in one after another. Picking one sends the others off and
+// brings it to the middle, where it stays while it's signed in and the page
+// after this one gets ready (WhoOver, with the startup screen).
 
-#define WHO_CIRCLE      150.0f // a circle's width at rest, before S()
-#define WHO_GROW        1.3f   // the focused one's
-#define WHO_SLOT        236.0f // from one circle's centre to the next
+#define WHO_EDGE        60.0f  // kept clear at the screen's sides, before S()
+#define WHO_SLOT_MOST   210.0f // from one circle's centre to the next
+#define WHO_SLOT_LEAST  140.0f
+#define WHO_CIRCLE      0.64f  // of a slot: a circle's width at rest
+#define WHO_GROW        1.28f  // the focused one's
+#define WHO_PICKED      180.0f // the picked one's, in the middle
+#define WHO_PICKED_Y    0.47f  // of the screen's height
+#define WHO_PICKED_NAME 1.6f
 #define WHO_GLYPH_PLUS  0xE3D4 // Phosphor: plus
 #define WHO_GLYPH_SKIP  0xE4CE // user-minus
-#define WHO_GLYPH_USER  0xE4C2 // user: a profile with no picture
+#define WHO_GLYPH       0.38f  // of a circle at rest. It doesn't grow: a new size is a new font
+
+#define WHO_IN_MS        400.0 // one circle's fade and rise
+#define WHO_IN_ACROSS_MS 420.0 // the right of the row sets off this much after the left
+#define WHO_IN_RISE      30.0f
+#define WHO_OUT_MS       420.0 // the others going, and the picked one to the middle
+#define WHO_SOFT_MS      380.0 // one's colours to the next's
 
 static D3DTexture *g_whoPictures[WHO_PICTURES_MAX];
+static D3DTexture *g_whoSoft[WHO_PICTURES_MAX]; // their colours: SoftenArt's
+
+#define WHO_SOFT_UNSET -2
+
+struct WhoMotion
+{
+    float grow[WHO_PICTURES_MAX + 2];
+    float rowX;
+    bool placed;       // rowX is set
+    double inMs, outMs;
+    int softTo, softFrom; // whose colours; -1 for none, and WHO_SOFT_UNSET before the first
+    double softMs;
+};
+static WhoMotion g_whoMotion;
 
 void UiSetWhoPicture(int index, const unsigned long *pixels, unsigned long width, unsigned long height)
 {
@@ -14940,99 +15023,333 @@ void UiSetWhoPicture(int index, const unsigned long *pixels, unsigned long width
     if (index >= WHO_PICTURES_MAX)
         return;
     if (g_whoPictures[index] != NULL)
-    {
         g_whoPictures[index]->Release();
-        g_whoPictures[index] = NULL;
-    }
+    if (g_whoSoft[index] != NULL)
+        g_whoSoft[index]->Release();
+    g_whoPictures[index] = g_whoSoft[index] = NULL;
     if (g_Initialized && pixels != NULL && width > 0 && height > 0)
+    {
         g_whoPictures[index] = CreateTextureFromArgb(pixels, width, height);
+        static unsigned long soft[SOFT_ART_W * SOFT_ART_H];
+        SoftenArt(pixels, (int)width, (int)height, soft);
+        g_whoSoft[index] = CreateTextureFromArgb(soft, SOFT_ART_W, SOFT_ART_H);
+    }
+}
+
+void UiWhoOpen()
+{
+    memset(&g_whoMotion, 0, sizeof(g_whoMotion));
+    g_whoMotion.softTo = g_whoMotion.softFrom = WHO_SOFT_UNSET;
+}
+
+void UiWhoBack()
+{
+    g_whoMotion.outMs = 0.0;
+    if (g_whoOver.behind != NULL)
+        g_whoOver.behind->Release(); // drawn by nothing yet
+    g_whoOver.behind = NULL;
+}
+
+bool UiWhoGone()
+{
+    return g_whoMotion.outMs >= WHO_OUT_MS;
+}
+
+void UiWhoStaysOver(const WhosPlayingView &view)
+{
+    if (!g_Initialized)
+        return;
+    WhoOver &over = g_whoOver;
+    over.on = over.lands = true;
+    over.overPage = view.switching;
+    over.someone = view.leaving >= 0 && view.leaving < view.count && view.leaving < WHO_PICTURES_MAX;
+    over.name[0] = '\0';
+    if (over.someone)
+    {
+        over.picture = g_whoPictures[view.leaving];
+        g_whoPictures[view.leaving] = NULL;
+        _snprintf(over.name, sizeof(over.name), "%s", view.gamertags[view.leaving]);
+        over.name[sizeof(over.name) - 1] = '\0';
+    }
+    FadeOutStartupScreen();
+}
+
+void UiWhoStaysPut()
+{
+    g_whoOver.lands = false;
+}
+
+static void EndWhoOver()
+{
+    if (g_whoOver.behind != NULL)
+        g_whoOver.behind->Release();
+    if (g_whoOver.picture != NULL)
+        g_whoOver.picture->Release();
+    memset(&g_whoOver, 0, sizeof(g_whoOver));
+}
+
+// One circle, d across about cx,cy: a profile's picture - a head and
+// shoulders, as Home has, for one with none - or a plain one for a glyph.
+static void DrawWhoCircle(bool person, D3DTexture *picture, float cx, float cy, float d, float radius, float bright)
+{
+    const float x = cx - d * 0.5f, y = cy - d * 0.5f;
+    ShadowRound(x, y + d * 0.04f, d, d, radius, d * 0.14f, COL_SHADOW);
+    if (picture != NULL)
+        TextureRound(picture, x, y, d, d, radius, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF, 0xFFFFFFFF);
+    else
+        FillRound(x, y, d, d, radius, WithAlpha(0xFFFFFFFF, 0.14f + 0.10f * bright));
+    if (!person || picture != NULL)
+        return;
+    const float head = d * 0.26f, bodyW = d * 0.48f, bodyH = d * 0.2f;
+    FillRound(cx - head * 0.5f, y + d * 0.24f, head, head, head * 0.5f, 0xCCFFFFFF);
+    FillRound(cx - bodyW * 0.5f, y + d * 0.56f, bodyW, bodyH, bodyH * 0.5f, 0xCCFFFFFF);
+}
+
+// Over the page that follows: f is how far through its fade, 0 while that's
+// still getting ready. Quads and text of its own, last of all in the frame.
+static void DrawWhoOver(float f)
+{
+    const WholeScreen whole;
+    const WhoOver &over = g_whoOver;
+    const float back = 1.0f - EaseInOut(Clamp01(f / 0.7f));
+    if (over.behind != NULL && back > 0.0f)
+        DrawQuadUV(over.behind, 0.0f, 0.0f, g_screenW, g_screenH, 0.0f, 0.0f, 1.0f, 1.0f,
+                   WithAlpha(0xFFFFFFFF, back), 0xFFFFFFFF, 0xFFFFFFFF, true);
+    else if (back > 0.0f)
+        DrawStartupBackground(back);
+    if (!over.someone)
+        return;
+
+    float cx = g_M.screenW * 0.5f, cy = g_M.screenH * WHO_PICKED_Y, d = S(WHO_PICKED), r = d * 0.5f;
+    const float nameY = cy + d * 0.5f + S(46.0f);
+    const bool lands = over.lands && g_whoLanding.on;
+    const float t = EaseInOut(f);
+    if (lands)
+    {
+        cx = Lerp(cx, g_whoLanding.x + g_whoLanding.size * 0.5f, t);
+        cy = Lerp(cy, g_whoLanding.y + g_whoLanding.size * 0.5f, t);
+        d = Lerp(d, g_whoLanding.size, t);
+        r = Lerp(r, g_whoLanding.radius, t);
+    }
+    else
+        SetDrawFade(1.0f - t);
+    DrawWhoCircle(true, over.picture, cx, cy, d, r, 1.0f);
+    g_UiFont.Begin();
+    SetDrawFade(1.0f - Clamp01(f * 3.0f));
+    TextMid(g_M.screenW * 0.5f, nameY, WHO_PICKED_NAME, 0xFFFFFFFF, over.name, ATGFONT_CENTER_X, 0.0f, true);
+    g_UiFont.SetBold(false);
+    g_UiFont.SetScaleFactors(1.0f, 1.0f);
+    g_UiFont.End();
+    SetDrawFade(1.0f);
+}
+
+// Behind the row: Home's own wallpaper, if that's what Home has, a little
+// darker so the names read over any picture; else the theme's background,
+// with the colours of the picture that has focus.
+static void DrawWhoBackground(int focused)
+{
+    WhoMotion &m = g_whoMotion;
+    const int wanted = focused >= 0 && focused < WHO_PICTURES_MAX && g_whoSoft[focused] != NULL ? focused : -1;
+    if (wanted != m.softTo)
+    {
+        m.softFrom = m.softTo;
+        m.softMs = m.softTo == WHO_SOFT_UNSET ? WHO_SOFT_MS : 0.0; // the page comes in with the first's
+        m.softTo = wanted;
+    }
+    m.softMs += g_frameDt > PAGE_STEP_MS ? PAGE_STEP_MS : g_frameDt;
+
+    const bool wallpaper = g_homeBackground == UI_HOME_BG_CUSTOM && g_homeWallTex != NULL;
+    const float shown = wallpaper ? ArtFade(g_homeWallTex) : 0.0f;
+    if (shown < 1.0f)
+    {
+        DrawAmbientBackground();
+        const float t = EaseInOut(Clamp01((float)(m.softMs / WHO_SOFT_MS)));
+        DrawSoftArtLayer(0, m.softFrom >= 0 ? g_whoSoft[m.softFrom] : NULL, 1.0f - t);
+        DrawSoftArtLayer(1, m.softTo >= 0 ? g_whoSoft[m.softTo] : NULL, t);
+        g_softArtDrawn[0] = g_softArtDrawn[1] = NULL; // nothing here fades into it
+    }
+    if (wallpaper)
+    {
+        DrawCoverTexture(g_homeWallTex, g_homeWallW, g_homeWallH, 0.0f, 0.0f, g_M.screenW, g_M.screenH, 0.0f,
+                         WithAlpha(0xFFFFFFFF, shown));
+        DrawGradientRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, WithAlpha(0xFF000000, 0.25f * shown),
+                         WithAlpha(0xFF000000, 0.55f * shown), true);
+    }
+}
+
+// The background as it is now, kept for DrawWhoOver.
+static D3DTexture *KeepWhoBackground()
+{
+    D3DTexture *copy = NULL;
+    if (FAILED(g_pd3dDevice->CreateTexture((UINT)g_screenW, (UINT)g_screenH, 1, 0, D3DFMT_X8R8G8B8, D3DPOOL_DEFAULT,
+                                           &copy, NULL)))
+        return NULL;
+    g_pd3dDevice->Resolve(D3DRESOLVE_RENDERTARGET0, NULL, copy, NULL, 0, 0, NULL, 0.0f, 0, NULL);
+    return copy;
 }
 
 void RenderWhosPlayingFrame(const WhosPlayingView &view, const UiHint *hints, int hintCount)
 {
     if (!g_Initialized)
         return;
-    DarkThemeScope darkScope; // over the wallpaper: white text on any theme
+    if (g_sidebar.shown)
+    {
+        ShellSidebar none = g_sidebar;
+        none.shown = false; // until the page it's on is back, and says otherwise
+        SetShellSidebar(none);
+    }
+    DarkThemeScope darkScope; // white text on any theme
 
-    const int items = view.count + (view.switching ? 1 : 2);
-    static float grow[WHO_PICTURES_MAX + 2];
-    static float rowX = -1.0f;
-    static bool started = false;
-    const float slot = S(WHO_SLOT);
+    WhoMotion &m = g_whoMotion;
+    int items = view.count + (view.switching ? 1 : 2);
+    if (items > WHO_PICTURES_MAX + 2)
+        items = WHO_PICTURES_MAX + 2;
+    const bool leaving = view.leaving >= 0;
+    const float edge = S(WHO_EDGE), room = g_M.screenW - edge * 2.0f;
+    const float slot = floorf(Clampf(room / items, S(WHO_SLOT_LEAST), S(WHO_SLOT_MOST)));
     const float rowW = slot * items;
-    const float edge = S(60.0f);
+    const bool slides = rowW > room + 1.0f;
     float wantX = (g_M.screenW - rowW) * 0.5f;
-    if (rowW > g_M.screenW - edge * 2.0f)
+    if (slides)
     {
         // Too many to fit: the focused one in the middle, the row's ends
         // kept at the screen's edges.
-        wantX = g_M.screenW * 0.5f - (view.focus + 0.5f) * slot;
-        if (wantX > edge)
-            wantX = edge;
-        if (wantX < g_M.screenW - edge - rowW)
-            wantX = g_M.screenW - edge - rowW;
+        wantX = Clampf(g_M.screenW * 0.5f - (view.focus + 0.5f) * slot, g_M.screenW - edge - rowW, edge);
     }
     const float ease = EaseStep(0.22f);
-    if (!started)
+    if (!m.placed)
     {
-        rowX = wantX;
-        for (int i = 0; i < WHO_PICTURES_MAX + 2; ++i)
-            grow[i] = 0.0f;
-        started = true;
+        m.rowX = wantX;
+        m.placed = true;
+        if (!view.waiting && view.focus >= 0 && view.focus < items)
+            m.grow[view.focus] = 1.0f;
     }
-    rowX += (wantX - rowX) * ease;
+    m.rowX += (wantX - m.rowX) * ease;
 
     ButtonHint footer[MAX_FOOTER_HINTS];
     LayoutFooter(hints, hintCount, footer); // floated over the page by EndFrame
 
     PumpWallpaperArt(); // the saved Home wallpaper, asked for by main.cpp
-    BeginFrame();
+    BeginPageFrame();
+    const bool showToast = ToastVisibleThisFrame();
+    const double step = g_frameDt > PAGE_STEP_MS ? PAGE_STEP_MS : g_frameDt;
+    const bool first = m.inMs == 0.0;
+    m.inMs += step;
+    if (leaving)
+        m.outMs += step;
+    const float out = Clamp01((float)(m.outMs / WHO_OUT_MS));
+    const float stays = 1.0f - Clamp01(out * 1.8f); // the rest of the page
+    const float drop = S(16.0f) * EaseInOut(out);
+    const float titleIn = EaseOutCubic((float)(m.inMs / WHO_IN_MS));
+    g_floatAlpha = titleIn * stays;
 
-    // Your Home wallpaper, else the theme's background, a little darker so
-    // the circles and names read over any picture.
-    if (!DrawHomeWallpaperPicked())
-        DrawAmbientBackground();
-    DrawGradientRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, 0x40000000, 0x8C000000, true);
+    DrawWhoBackground(leaving ? view.leaving : view.waiting ? -1 : view.focus);
+    if (UiWhoGone() && g_whoOver.behind == NULL)
+        g_whoOver.behind = KeepWhoBackground();
 
-    const float centreY = g_M.screenH * 0.5f;
-    float cx[WHO_PICTURES_MAX + 2], d[WHO_PICTURES_MAX + 2];
-    for (int i = 0; i < items && i < WHO_PICTURES_MAX + 2; ++i)
+    const float centreY = g_M.screenH * 0.5f, rest = slot * WHO_CIRCLE;
+    float cx[WHO_PICTURES_MAX + 2], cy[WHO_PICTURES_MAX + 2], d[WHO_PICTURES_MAX + 2], alpha[WHO_PICTURES_MAX + 2];
+    int over = leaving ? view.leaving : view.focus; // drawn last: it goes across the others
+    over = over < 0 ? 0 : over >= items ? items - 1 : over;
+    for (int n = 0; n < items; ++n)
     {
-        const bool focused = !view.waiting && i == view.focus;
-        grow[i] += ((focused ? 1.0f : 0.0f) - grow[i]) * ease;
-        cx[i] = rowX + (i + 0.5f) * slot;
-        d[i] = S(WHO_CIRCLE) * (1.0f + (WHO_GROW - 1.0f) * grow[i]);
-        if (cx[i] + d[i] < 0.0f || cx[i] - d[i] > g_M.screenW)
-            continue;
-        const float x = cx[i] - d[i] * 0.5f, y = centreY - d[i] * 0.5f;
-        D3DTexture *picture = i < view.count && i < WHO_PICTURES_MAX ? g_whoPictures[i] : NULL;
-        if (picture != NULL)
-            TextureRound(picture, x, y, d[i], d[i], d[i] * 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF, 0xFFFFFFFF);
+        const int i = n == items - 1 ? over : n < over ? n : n + 1;
+        const bool focused = !view.waiting && i == over;
+        m.grow[i] += ((focused ? 1.0f : 0.0f) - m.grow[i]) * ease;
+        cx[i] = m.rowX + (i + 0.5f) * slot;
+        d[i] = rest * (1.0f + (WHO_GROW - 1.0f) * m.grow[i]);
+        const float in = EaseOutCubic((float)((m.inMs - Clamp01(cx[i] / g_M.screenW) * WHO_IN_ACROSS_MS) / WHO_IN_MS));
+        cy[i] = centreY + S(WHO_IN_RISE) * (1.0f - in);
+        alpha[i] = in;
+        // More of them past the screen's side: they fade towards it.
+        if (slides)
+            alpha[i] *= Clamp01(((cx[i] < g_M.screenW * 0.5f ? cx[i] : g_M.screenW - cx[i]) + slot * 0.1f) / (slot * 0.6f));
+        if (leaving && i == view.leaving && i < view.count)
+        {
+            const float t = EaseInOut(out);
+            cx[i] = Lerp(cx[i], g_M.screenW * 0.5f, t);
+            cy[i] = Lerp(cy[i], g_M.screenH * WHO_PICKED_Y, t);
+            d[i] = Lerp(d[i], S(WHO_PICKED), t);
+        }
         else
-            FillRound(x, y, d[i], d[i], d[i] * 0.5f, WithAlpha(0xFFFFFFFF, 0.16f + 0.10f * grow[i]));
-        if (grow[i] > 0.01f)
-            DrawRing(cx[i], centreY, d[i] * 0.5f + S(9.0f), S(5.0f), 1.0f, WithAlpha(g_theme.accent, grow[i]), 0);
+        {
+            cy[i] += drop;
+            alpha[i] *= stays;
+        }
+        if (alpha[i] <= 0.0f)
+            continue;
+        SetDrawFade(alpha[i]);
+        DrawWhoCircle(i < view.count, i < view.count && i < WHO_PICTURES_MAX ? g_whoPictures[i] : NULL, cx[i], cy[i],
+                      d[i], d[i] * 0.5f, m.grow[i]);
+        if (focused && !leaving)
+        {
+            // Round the size it's growing to, so the ring only moves across.
+            const float full = rest * WHO_GROW;
+            FocusRing(cx[i] - full * 0.5f, cy[i] - full * 0.5f, full, full, full * 0.5f);
+        }
+        else if (focused && out < 0.3f)
+        {
+            // Going with it, rather than gliding after it.
+            const float ring = d[i] + S(12.0f);
+            SetDrawFade(alpha[i] * (1.0f - out / 0.3f));
+            StrokeRound(cx[i] - ring * 0.5f, cy[i] - ring * 0.5f, ring, ring, ring * 0.5f, S(3.0f), COL_FOCUS);
+        }
     }
+    SetDrawFade(titleIn * stays);
+    DrawHeaderQuads(showToast);
 
     g_UiFont.Begin();
 
-    TextMid(g_M.screenW * 0.5f, g_M.screenH * 0.2f, 2.0f, 0xFFFFFFFF,
+    DrawHeaderText("", NULL, showToast);
+    TextMid(g_M.screenW * 0.5f, g_M.screenH * 0.2f + S(WHO_IN_RISE) * 0.5f * (1.0f - titleIn), 2.0f, 0xFFFFFFFF,
             view.title != NULL ? view.title : Tr(STR_WHOS_PLAYING), ATGFONT_CENTER_X);
-    for (int i = 0; i < items && i < WHO_PICTURES_MAX + 2; ++i)
+    for (int i = 0; i < items; ++i)
     {
-        if (cx[i] + d[i] < 0.0f || cx[i] - d[i] > g_M.screenW)
+        // The first frame draws them all, all but unseen: the icons' font
+        // is a third of a second to load, and what's covering the page then
+        // isn't moving.
+        if (alpha[i] <= 0.0f && !first)
             continue;
+        SetDrawFade(alpha[i] > 0.0f ? alpha[i] : 0.005f);
         const bool isProfile = i < view.count;
         if (!isProfile)
-            g_UiFont.DrawIcon(i == view.count ? WHO_GLYPH_PLUS : WHO_GLYPH_SKIP, cx[i], centreY, d[i] * 0.34f,
+            g_UiFont.DrawIcon(i == view.count ? WHO_GLYPH_PLUS : WHO_GLYPH_SKIP, cx[i], cy[i], rest * WHO_GLYPH,
                               0xFFFFFFFF);
-        else if (i >= WHO_PICTURES_MAX || g_whoPictures[i] == NULL)
-            g_UiFont.DrawIcon(WHO_GLYPH_USER, cx[i], centreY, d[i] * 0.42f, 0xE6FFFFFF);
-        const char *label = isProfile ? view.gamertags[i] : Tr(i == view.count ? STR_WHO_ADD_NEW : STR_WHO_SKIP);
-        const D3DCOLOR ink = WithAlpha(0xFFFFFFFF, 0.72f + 0.28f * grow[i]);
-        TextMid(cx[i], centreY + d[i] * 0.5f + S(34.0f), 0.95f + 0.15f * grow[i], ink, label, ATGFONT_CENTER_X,
-                slot - S(12.0f), grow[i] > 0.5f);
+
+        const D3DCOLOR ink = WithAlpha(0xFFFFFFFF, 0.72f + 0.28f * m.grow[i]);
+        const bool bold = m.grow[i] > 0.5f;
+        float scale = 0.95f + 0.15f * m.grow[i], y = cy[i] + d[i] * 0.5f + S(34.0f);
+        const float maxW = slot - S(14.0f);
+        if (isProfile)
+        {
+            // A long gamertag smaller rather than cut short.
+            const float plain = TextWidth(view.gamertags[i], 0.95f), full = TextWidth(view.gamertags[i], 1.1f, true);
+            scale = Lerp(0.95f * (plain > maxW ? Clampf(maxW / plain, 0.6f, 1.0f) : 1.0f),
+                         1.1f * (full > maxW ? Clampf(maxW / full, 0.6f, 1.0f) : 1.0f), m.grow[i]);
+            if (leaving && i == view.leaving)
+            {
+                const float t = EaseInOut(out);
+                scale = Lerp(scale, WHO_PICKED_NAME, t);
+                y = Lerp(y, g_M.screenH * WHO_PICKED_Y + S(WHO_PICKED) * 0.5f + S(46.0f), t);
+            }
+            TextMid(cx[i], y, scale, ink, view.gamertags[i], ATGFONT_CENTER_X, 0.0f, bold);
+            continue;
+        }
+        // The other two are words, on two lines where they need them.
+        const char *label = Tr(i == view.count ? STR_WHO_ADD_NEW : STR_WHO_SKIP);
+        const WrapLayout w = LayOutWrap(label, maxW, 1.1f, true, 2);
+        for (int k = 0; k < w.count; ++k)
+        {
+            char line[128];
+            const int n = (int)w.len[k] < (int)sizeof(line) - 1 ? (int)w.len[k] : (int)sizeof(line) - 1;
+            memcpy(line, label + w.start[k], n);
+            line[n] = '\0';
+            const bool cut = w.more && k == w.count - 1;
+            TextMid(cx[i], y + LineHeight(1.1f) * 1.1f * k, scale, ink, line,
+                    ATGFONT_CENTER_X | (cut ? ATGFONT_TRUNCATED : 0), cut ? maxW : 0.0f, bold);
+        }
     }
+    SetDrawFade(1.0f);
 
     g_UiFont.SetBold(false);
     g_UiFont.SetScaleFactors(1.0f, 1.0f);
@@ -18703,8 +19020,12 @@ static void DrawHomeWidgetQuadsOne(const HomePageView &view, const HomeLayout &L
                        0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, true);
         }
         else if (g.pic && view.gamertag != NULL && g_gamerPicture != NULL)
-            TextureRound(g_gamerPicture, sqX, sqY, g.picSize, g.picSize, r, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF,
-                         0xFFFFFFFF);
+        {
+            NoteWhoLanding(sqX, sqY, g.picSize, r);
+            if (!WhoOnItsWay())
+                TextureRound(g_gamerPicture, sqX, sqY, g.picSize, g.picSize, r, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF,
+                             0xFFFFFFFF);
+        }
         else if (g.pic)
         {
             // Nobody signed in: an empty picture, a head and shoulders in it.
@@ -27367,7 +27688,10 @@ void RenderProfileFrame(ProfilePageView &view, const UiHint *hints, int hintCoun
     DrawFrameBase(false);
 
     const float r = UI_ROUNDED_CORNERS ? L.picS * 0.5f : 0.0f;
-    if (g_gamerPicture != NULL)
+    NoteWhoLanding(L.picX, L.picY, L.picS, r);
+    if (WhoOnItsWay())
+        ;
+    else if (g_gamerPicture != NULL)
         TextureRound(g_gamerPicture, L.picX, L.picY, L.picS, L.picS, r, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF, 0xFFFFFFFF);
     else
         FillRound(L.picX, L.picY, L.picS, L.picS, r, COL_SURFACE);
