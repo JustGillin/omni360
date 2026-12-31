@@ -7,7 +7,7 @@ Each language is one text file here, named by its code: `fr.txt`, `de.txt`, `pt-
 1. Copy `TEMPLATE.txt` to `<code>.txt`.
 2. Change the `@name` line to the language's name in that language, such as `@name = Français`. This is what the Settings list shows.
 3. Set `@flag` to the flag shown beside it: `br`, `de`, `dk`, `es`, `fr`, `gb`, `hu`, `it`, `jp`, `kr`, `mx`, `nl`, `pl`, `pt`, `ru`, `se`, `tr`, `cn`, `tw`, `us`, `ca`, `ar` (Arabic's: the letter ع on green, as no one country's flag stands for it) or `ku` (Kurdistan's, for Kurdish Sorani). If yours isn't there, ask in your pull request, and it can be added to `tools/make_flags.py`.
-4. Add `@clock = 24` if people who speak your language usually read the time as 21:41 rather than 9:41 PM. Without it the clock is 12-hour. Anyone can still change it under Settings → Language → Clock.
+4. Add `@clock = 24` if people who speak your language usually read the time as 21:41 rather than 9:41 PM. Without it the clock is 12-hour. Anyone can still change it under Settings → System → 24-hour clock.
 5. Add `@contributor = <your name or handle>`. Settings shows it beside the language, the way Aurora credits its translators.
 6. Translate the text after each `=`. Leave the key before the `=` exactly as it is.
 
@@ -37,7 +37,7 @@ Some languages started as machine translations so Omni360 didn't launch with Eng
 
 ## Trying it on the console
 
-Put the file in a `Languages` folder beside Omni360's XEX, for example `Hdd1:\Apps\Omni360\Languages\fr.txt`, and pick it under **Settings → Language**. The file is read when you pick the language, so after editing it, pick another language and then pick yours again. `DebugInfo.txt` lists any lines that were left in English, and why.
+Put the file in a `Languages` folder beside Omni360's XEX, for example `Hdd1:\Apps\Omni360\Languages\fr.txt`, and pick it under **Settings → System → Language**. A file copied there while Omni360 is running shows after **Look for new language files**, at the end of that list; choose that again after editing yours too, to read it again. `DebugInfo.txt` lists any lines that were left in English, and why.
 
 ## Checking it on a PC
 

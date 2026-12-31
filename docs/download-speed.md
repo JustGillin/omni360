@@ -1,6 +1,6 @@
 # Download speed
 
-What limits downloads on the 360, how Omni360 gets around most of it, and what the optional [PC helper](pc-helper.md) can and can't add. **Settings → General → Speed test** checks your own console in about a minute.
+What limits downloads on the 360, how Omni360 gets around most of it, and what the optional [PC helper](pc-helper.md) can and can't add. **Settings → Internet → Speed test** checks your own console in about a minute.
 
 ## Why one connection is slow over distance
 

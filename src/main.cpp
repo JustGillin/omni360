@@ -7970,7 +7970,6 @@ struct SettingsOutcome
     bool rescanLibrary;  // the library's folders changed: read them again, behind the page, and say how it went
     bool rescanShelves;  // the Apps, Homebrew or Emulators folders changed: read them again, behind the page
     bool keysChanged;    // the saved keys were replaced or removed
-    bool openStorage;    // Manage storage: the caller opens the Storage page
     bool editHome;       // Edit Home: the caller goes to Home and edits it
     bool goHome;         // first setup ran again and ended on Go to Home
 };
@@ -7978,70 +7977,102 @@ struct SettingsOutcome
 enum SettingsRow
 {
     SETTINGS_ROW_NONE,
+
+    // System
+    SETTINGS_ROW_LANGUAGE,        // the languages, and looking for new files of them
+    SETTINGS_ROW_UPDATES,         // the version: checks for a newer one, installs it, restarts into it
+    SETTINGS_ROW_UPDATES_AT_START, // don't check, check, or install
+    SETTINGS_ROW_RELEASE_NOTES,   // the fetched releases and their notes
+    SETTINGS_ROW_CLOCK,           // 24-hour or 12-hour
+    SETTINGS_ROW_CLOCK_SYNC,      // the clock set from the internet at start
+    SETTINGS_ROW_POWER_ON,        // launch.ini's Default= set to Omni360, or back
+    SETTINGS_ROW_SIGN_IN,         // the profile signed in at start
+    SETTINGS_ROW_RUN_SETUP,       // first setup, from the start
+    SETTINGS_ROW_CREDITS,         // where the Store's details and art come from
+
+    // Internet
+    SETTINGS_ROW_SPEED_TEST,      // where a download's speed goes - SpeedTest.h
+    SETTINGS_ROW_FTP,             // the FTP server
+    SETTINGS_ROW_SIGN_IN_LIVE,    // the online sign-in at start (issue #29)
+
+    // Customization
+    SETTINGS_ROW_TEXT_SIZE,
+    SETTINGS_ROW_BANNERS,         // each kind's box art banner, and where the bold ones' words sit
+    SETTINGS_ROW_STARTUP_ANIMATION, // the logo, the terminal, a video or nothing while starting (issue #55)
+    SETTINGS_ROW_STARTUP_PLAYS,   // the animation every time, or only at power-on
+    SETTINGS_ROW_SOUNDS,          // the interface's sounds
+    SETTINGS_ROW_MUSIC,           // background music
+    SETTINGS_ROW_MUSIC_TRACK,     // which: a track, all of them, or one from a drive
+    SETTINGS_ROW_MUSIC_VOLUME,    // left and right
+
+    // Downloads
+    SETTINGS_ROW_KEYS,            // Internet Archive: signing in, another account, signing out
+    SETTINGS_ROW_HELPER_USE,      // whether downloads go through the PC helper
+    SETTINGS_ROW_HELPER_PC,       // which PC: finding, pairing and unpairing it
     SETTINGS_ROW_GAMES_FOLDER,
-    SETTINGS_ROW_KEYS,
-    SETTINGS_ROW_REMOVE_KEYS,
-    SETTINGS_ROW_UPDATES,      // the version, and what's newer
-    SETTINGS_ROW_RELEASE_NOTES, // the fetched releases and their notes
-    SETTINGS_ROW_UPDATES_AT_START, // don't check, check, or install: left and right
-    SETTINGS_ROW_LIBRARY_FOLDER, // one of g_folderRows: A opens its menu (depth, remove)
-    SETTINGS_ROW_ADD_FOLDER,   // another library folder, typed
-    SETTINGS_ROW_SCAN_NOW,     // every folder read again
-    SETTINGS_ROW_AURORA_IMPORT, // Aurora's covers, favourites, recents and folders (#68)
-    SETTINGS_ROW_ADDONS_DRIVE, // which drive's Content folder arcade games, DLC and updates go to
-    SETTINGS_ROW_GAMES_ASK,    // Ask each time: Store downloads and disc installs ask which games folder (#50)
-    SETTINGS_ROW_ADDONS_FOLLOW, // Keep with game: a game's DLC and updates go to its drive (#50)
-    SETTINGS_ROW_KIND_INSTALL, // where the Homebrew store installs a kind (arg is the FolderKind)
-    SETTINGS_ROW_OG_INSTALL,   // where Original Xbox games install
-    SETTINGS_ROW_AUTOSCAN,     // whether the library is read again at start, on or off
+    SETTINGS_ROW_GAMES_ASK,       // Store downloads and disc installs ask which games folder (#50)
+    SETTINGS_ROW_OG_INSTALL,      // where Original Xbox games install
+    SETTINGS_ROW_ADDONS_DRIVE,    // which drive's Content folder arcade games, DLC and updates go to
+    SETTINGS_ROW_ADDONS_FOLLOW,   // a game's DLC and updates go to its drive (#50)
+    SETTINGS_ROW_KIND_INSTALL,    // where the Homebrew store installs a kind (arg is the FolderKind)
+    SETTINGS_ROW_INSTALL_TYPE,    // Games on Demand or folder games
+    SETTINGS_ROW_DISC_SPEED,
+    SETTINGS_ROW_EJECT,           // the tray opened after a disc install
+
+    // Home
+    SETTINGS_ROW_EDIT_HOME,       // goes to Home and edits it
+    SETTINGS_ROW_THEME,
+    SETTINGS_ROW_WALLPAPER,
+    SETTINGS_ROW_HOME_B,          // what B opens on Home (issue #59)
+
+    // Library
+    SETTINGS_ROW_LIBRARY_FOLDER,  // one of g_folderRows (arg): its menu
+    SETTINGS_ROW_ADD_FOLDER,
+    SETTINGS_ROW_SCAN_NOW,        // every folder read again
+    SETTINGS_ROW_AUTOSCAN,        // whether the library is read again at start
     SETTINGS_ROW_GROUP_MULTIDISC, // one tile a multi-disc game, or every disc
-    SETTINGS_ROW_GUIDE_HOME,   // Omni360 Home in the Xbox Guide, on or off
-    SETTINGS_ROW_GUIDE_TEMPS,  // temperatures, Title ID and TU version on the Guide's Home tab, on or off
-    SETTINGS_ROW_PLAY_TIME,    // the Guide plugin counting time played, on or off
-    SETTINGS_ROW_TRAINER_MENU, // the in-game trainer menu's button pair: left and right change it
-    SETTINGS_ROW_SOUNDS,       // the interface's sounds, on or off
-    SETTINGS_ROW_MUSIC,        // background music, on or off
-    SETTINGS_ROW_MUSIC_TRACK,  // which: A picks a track, all of them, or one from a drive
-    SETTINGS_ROW_MUSIC_VOLUME, // how loud: left and right
-    SETTINGS_ROW_STARTUP_ANIMATION, // the logo, the terminal, a video or nothing while starting: left and right step (issue #55); A on Video picks the video
-    SETTINGS_ROW_STARTUP_PLAYS,     // the animation every time, or only at power-on: left and right
-    SETTINGS_ROW_FILE_TITLE_NAMES, // game names beside Title ID folders in Files, on or off
-    SETTINGS_ROW_HOME_B,        // what B opens on Home: left and right (issue #59)
-    SETTINGS_ROW_CASE_BANNER,  // the banner across 3D cases, on or off
-    SETTINGS_ROW_BANNER,       // a kind's box art banner: A picks it (arg is its COVER_BANNER_KIND_*)
-    SETTINGS_ROW_BANNER_ALIGN, // where the bold banners' words sit: left and right change it
-    SETTINGS_ROW_SPEED_TEST,   // where a download's speed goes - SpeedTest.h
-    SETTINGS_ROW_EJECT,        // opening the tray after a disc install, on or off
-    SETTINGS_ROW_HELPER_PAIR,  // the PC helper: pair with the one running
-    SETTINGS_ROW_HELPER_UNPAIR,
-    SETTINGS_ROW_HELPER_SCAN,  // look for it on the network, then pair
-    SETTINGS_ROW_HELPER_USE,   // whether downloads go through it
-    SETTINGS_ROW_INSTALL_TYPE, // Games on Demand or folder games, for Store installs
-    SETTINGS_ROW_THEME,        // the theme: left and right change it
-    SETTINGS_ROW_TEXT_SIZE,    // the text size: left and right change it
-    SETTINGS_ROW_TILE_STYLE,   // the library's tiles: left and right change it
-    SETTINGS_ROW_HOME_VIEW,    // what Home's row shows: left and right change it
-    SETTINGS_ROW_CAROUSEL_STYLE, // how its carousel looks: left and right change it
-    SETTINGS_ROW_HOME_BACKGROUND, // what's behind Home: left and right change it
-    SETTINGS_ROW_WALLPAPER,    // opens the wallpaper picker
-    SETTINGS_ROW_RESYNC_LIBRARY, // re-read the library from disk and re-fetch missing icons
-    SETTINGS_ROW_CLEAR_CACHE,    // empty the art cache (ClearArtCache)
-    SETTINGS_ROW_LANGUAGE,     // a language's row: A picks it (arg is its index)
-    SETTINGS_ROW_LANGUAGE_REFRESH, // looks again for language files beside Omni360
-    SETTINGS_ROW_CLOCK,        // 12- or 24-hour, or what the language says: left and right
-    SETTINGS_ROW_CLOCK_SYNC_NOW, // set the clock from the internet now
-    SETTINGS_ROW_CLOCK_SYNC,   // ...and at start, on or off
-    SETTINGS_ROW_SIGN_IN,      // the profile signed in at start: A picks it
-    SETTINGS_ROW_SIGN_IN_LIVE, // show the online sign-in at start, on or off (issue #29)
-    SETTINGS_ROW_STEAMGRID,    // a SteamGridDB key: from a phone, or typed
-    SETTINGS_ROW_STEAMGRID_REMOVE,
-    SETTINGS_ROW_FTP,          // the FTP server, on or off
-    SETTINGS_ROW_MANAGE_STORAGE, // the Storage page
-    SETTINGS_ROW_EDIT_HOME,    // goes to Home and edits it
-    SETTINGS_ROW_CREDITS,        // where the Store's details and art come from
-    SETTINGS_ROW_RUN_SETUP,      // first setup, from the start
-    SETTINGS_ROW_POWER_ON        // launch.ini's Default= set to Omni360, or back
+    SETTINGS_ROW_FILE_TITLE_NAMES, // game names beside Title ID folders in Files
+    SETTINGS_ROW_RESYNC_LIBRARY,  // re-read the library from disk and re-fetch missing icons
+    SETTINGS_ROW_STEAMGRID,       // a SteamGridDB key: from a phone, or typed
+    SETTINGS_ROW_AURORA_IMPORT,   // Aurora's covers, favourites, recents and folders (#68)
+
+    // In game
+    SETTINGS_ROW_GUIDE_HOME,      // Omni360 Home in the Xbox Guide
+    SETTINGS_ROW_GUIDE_TEMPS,     // temperatures, Title ID and TU version on the Guide's Home tab
+    SETTINGS_ROW_PLAY_TIME,       // the Guide plugin counting time played
+    SETTINGS_ROW_TRAINER_MENU     // the in-game trainer menu's button pair
 };
+
+// A list hung from the focused row's control: one of count labels, with the
+// one in use ticked. -1 for B, or for picking the one it's on already.
+static int PickValue(const char *heading, const char *const *labels, const char *const *notes, int count, int current)
+{
+    DropDownView view;
+    memset(&view, 0, sizeof(view));
+    view.heading = heading;
+    view.labels = labels;
+    view.notes = notes;
+    view.count = count;
+    view.current = current;
+    const int picked = ShowDropDownUI(view);
+    return picked == current ? -1 : picked;
+}
+
+// The same, of things to do. focus: the one to start on.
+static int PickAction(const char *heading, const char *const *labels, const char *const *notes, int count, int focus)
+{
+    DropDownView view;
+    memset(&view, 0, sizeof(view));
+    view.heading = heading;
+    view.labels = labels;
+    view.notes = notes;
+    view.count = count;
+    view.current = -1;
+    view.focus = focus;
+    return ShowDropDownUI(view);
+}
+
+#define SETTINGS_CHOICES_MAX 8 // of a value's list (SettingsChoices)
 
 // Rescans with the library folders now in settings.txt.
 // Read behind the page now, rather than over it: the label under the clock
@@ -8093,19 +8124,16 @@ static void TooManyFolders(FolderKind kind)
 }
 
 // Scan depth, picked from a list: how many folders down from path games are
-// looked for. -1 if B.
+// looked for. -1 if B, or the depth it has.
 static int PickScanDepth(const char *path, int current)
 {
-    static char labels[FOLDER_GAME_DEPTH_MAX + 1][64];
+    static char labels[FOLDER_GAME_DEPTH_MAX + 1][16];
     static char notes[FOLDER_GAME_DEPTH_MAX + 1][160];
     const char *labelPtrs[FOLDER_GAME_DEPTH_MAX + 1];
     const char *notePtrs[FOLDER_GAME_DEPTH_MAX + 1];
     for (int d = 0; d <= FOLDER_GAME_DEPTH_MAX; ++d)
     {
-        if (d == current)
-            TrFormat(labels[d], sizeof(labels[d]), STR_SCAN_DEPTH_CURRENT, TrNum(d));
-        else
-            _snprintf(labels[d], sizeof(labels[d]), "%d", d);
+        _snprintf(labels[d], sizeof(labels[d]), "%d", d);
         labels[d][sizeof(labels[d]) - 1] = '\0';
         if (d == 0)
             TrFormat(notes[d], sizeof(notes[d]), STR_SCAN_DEPTH_0);
@@ -8117,14 +8145,11 @@ static int PickScanDepth(const char *path, int current)
         labelPtrs[d] = labels[d];
         notePtrs[d] = notes[d];
     }
-    // A modal over the page, as the path's menu that opens it is.
     char heading[MAX_TEXT_LENGTH + 32];
     TrFormat(heading, sizeof(heading), STR_SCAN_DEPTH_FOR, path);
     heading[sizeof(heading) - 1] = '\0';
-    const int picked = ShowAlertListExUI(heading, NULL, labelPtrs, notePtrs, FOLDER_GAME_DEPTH_MAX + 1,
-                                         current >= 0 && current <= FOLDER_GAME_DEPTH_MAX ? current : 0, NULL, NULL,
-                                         true);
-    return (picked >= 0 && picked <= FOLDER_GAME_DEPTH_MAX) ? picked : -1;
+    return PickValue(heading, labelPtrs, notePtrs, FOLDER_GAME_DEPTH_MAX + 1,
+                     current >= 0 && current <= FOLDER_GAME_DEPTH_MAX ? current : 0);
 }
 
 // Sets path's scan depth - one of kind's, or where games install - and reads
@@ -8169,12 +8194,6 @@ static void SetFolderDepth(FolderKind kind, const char *path, int current, Libra
     RescanKind(kind, lib, gamesPath, outcome);
 }
 
-static void SavePendingFolderKind(bool now, const char *gamesPath, SettingsOutcome &outcome);
-static FolderKind ShownFolderKind(const LibraryFolderRow &row);
-
-
-// The folder's row as it is now: a step left or right not yet saved is
-// saved first, so what's done to it is done under the key it's really in.
 // X on a folder that's there whatever you do: why it can't go.
 static void ExplainLockedFolder(const LibraryFolderRow &row)
 {
@@ -8189,13 +8208,11 @@ static void ExplainLockedFolder(const LibraryFolderRow &row)
     ShowAlertUI(row.path, message, NULL, NULL, NULL); // a modal over the page
 }
 
-static bool CurrentFolderRow(int index, const char *gamesPath, SettingsOutcome &outcome, LibraryFolderRow *out)
+static bool CurrentFolderRow(int index, LibraryFolderRow *out)
 {
     if (index < 0 || index >= g_folderRowCount)
         return false;
     *out = g_folderRows[index]; // a copy - the rescan rebuilds the list
-    out->kind = ShownFolderKind(*out);
-    SavePendingFolderKind(true, gamesPath, outcome);
     return true;
 }
 
@@ -8204,7 +8221,7 @@ static bool CurrentFolderRow(int index, const char *gamesPath, SettingsOutcome &
 static void RemoveFolderRow(int index, Library &lib, const char *gamesPath, SettingsOutcome &outcome)
 {
     LibraryFolderRow row;
-    if (!CurrentFolderRow(index, gamesPath, outcome, &row))
+    if (!CurrentFolderRow(index, &row))
         return;
     if (row.role != FOLDER_ROLE_ADDED)
     {
@@ -8229,115 +8246,23 @@ static void RemoveFolderRow(int index, Library &lib, const char *gamesPath, Sett
 // Change folder in its menu - below, after the folder picker.
 static void ReplaceFolderRow(int index, Library &lib, const char *gamesPath, SettingsOutcome &outcome);
 
-// A on a folder's row: what can be done with it - its scan depth, another
-// folder in its place, or taking it off the list.
-static void FolderRowMenu(int index, Library &lib, const char *gamesPath, SettingsOutcome &outcome)
+// Shown in, in a folder's menu: the page its contents go on. The folder
+// moves to that kind's key, keeping its depth, and both kinds are read again.
+static void PickFolderKind(const LibraryFolderRow &row, const char *gamesPath, SettingsOutcome &outcome)
 {
-    if (index < 0 || index >= g_folderRowCount)
-        return;
-    const LibraryFolderRow &row = g_folderRows[index];
-    if (row.role == FOLDER_ROLE_ALWAYS)
+    static const StringId noteIds[FOLDER_KIND_COUNT] = { STR_FOLDER_GAMES_HELP, STR_FOLDER_HOMEBREW_HELP,
+                                                         STR_FOLDER_APPS_HELP, STR_FOLDER_EMULATORS_HELP,
+                                                         STR_FOLDER_PORTS_HELP };
+    const char *labels[FOLDER_KIND_COUNT], *notes[FOLDER_KIND_COUNT];
+    for (int k = 0; k < FOLDER_KIND_COUNT; ++k)
     {
-        // Only a kind's install folder's depth: where it is is changed under
-        // "Where new things go", and a Content folder is the console's.
-        if (row.installs != 0)
-            SetFolderDepth(RowDepthKind(row), row.path, row.depth, lib, gamesPath, outcome);
-        return;
+        labels[k] = Tr(kFolderKindPages[k]);
+        notes[k] = Tr(noteIds[k]);
     }
-
-    char depthLabel[64];
-    TrFormat(depthLabel, sizeof(depthLabel), STR_SCAN_DEPTH_VALUE, TrNum(RowKindDepth(row, ShownFolderKind(row))));
-    depthLabel[sizeof(depthLabel) - 1] = '\0';
-    enum { MENU_DEPTH, MENU_CHANGE, MENU_REMOVE };
-    const char *labels[3];
-    int actions[3];
-    int count = 0;
-    labels[count] = depthLabel;
-    actions[count++] = MENU_DEPTH;
-    labels[count] = Tr(STR_CHANGE_FOLDER);
-    actions[count++] = MENU_CHANGE;
-    labels[count] = Tr(STR_REMOVE);
-    actions[count++] = MENU_REMOVE;
-
-    // Whatever it opens next is drawn over the page, not over this menu.
-    HoldDialogBackdrop();
-    const int icons[3] = { UI_ICON_FOLDER, UI_ICON_PENCIL, UI_ICON_DELETE };
-    const int picked = ShowAlertListExUI(row.path, NULL, labels, NULL, count, 0, icons, NULL, false);
-    const int action = (picked >= 0 && picked < count) ? actions[picked] : -1;
-    if (action == MENU_DEPTH)
-    {
-        LibraryFolderRow current;
-        if (CurrentFolderRow(index, gamesPath, outcome, &current))
-            SetFolderDepth(current.kind, current.path, RowKindDepth(current, current.kind), lib, gamesPath, outcome);
-    }
-    else if (action == MENU_CHANGE)
-        ReplaceFolderRow(index, lib, gamesPath, outcome);
-    else if (action == MENU_REMOVE)
-        RemoveFolderRow(index, lib, gamesPath, outcome);
-    ReleaseDialogBackdrop();
-}
-
-// Left and right on a folder's row: what it holds. Stepping only changes
-// what the row shows; it's saved - the folder moved to the other kind's key,
-// keeping its depth, and both kinds read again - once you stop: a second
-// after the last step, or when focus leaves the row. Saving every step read
-// the drive between each, from Games through to Emulators.
-#define FOLDER_KIND_SETTLE_MS 1000
-
-struct PendingFolderKind
-{
-    bool active;
-    char path[MAX_TEXT_LENGTH];
-    FolderKind to;
-    DWORD at;
-};
-
-static PendingFolderKind g_pendingKind = { false };
-
-// What a folder's row shows it holding: the step not saved yet, if any.
-static FolderKind ShownFolderKind(const LibraryFolderRow &row)
-{
-    if (g_pendingKind.active && _stricmp(g_pendingKind.path, row.path) == 0)
-        return g_pendingKind.to;
-    return row.kind;
-}
-
-// A step left or right. False past either end.
-static bool StepFolderKind(int index, int step)
-{
-    if (index < 0 || index >= g_folderRowCount)
-        return false;
-    const LibraryFolderRow &row = g_folderRows[index];
-    if (row.role != FOLDER_ROLE_ADDED)
-        return false; // its kinds are fixed: where something installs, or the console's
-    const int next = (int)ShownFolderKind(row) + step;
-    if (next < 0 || next >= FOLDER_KIND_COUNT)
-        return false;
-    _snprintf(g_pendingKind.path, sizeof(g_pendingKind.path), "%s", row.path);
-    g_pendingKind.path[sizeof(g_pendingKind.path) - 1] = '\0';
-    g_pendingKind.to = (FolderKind)next;
-    g_pendingKind.at = GetTickCount();
-    g_pendingKind.active = (g_pendingKind.to != row.kind); // back where it was: nothing to save
-    return true;
-}
-
-// Saves the pending step when it's due - now, if now is set. Reads again
-// whichever kinds it touched, as outcome says.
-static void SavePendingFolderKind(bool now, const char *gamesPath, SettingsOutcome &outcome)
-{
-    if (!g_pendingKind.active || (!now && GetTickCount() - g_pendingKind.at < FOLDER_KIND_SETTLE_MS))
+    const int picked = PickValue(Tr(STR_FOLDER_SHOWN_IN), labels, notes, FOLDER_KIND_COUNT, row.kind);
+    if (picked < 0)
         return;
-    g_pendingKind.active = false;
-
-    int index = 0;
-    while (index < g_folderRowCount && _stricmp(g_folderRows[index].path, g_pendingKind.path) != 0)
-        ++index;
-    if (index == g_folderRowCount)
-        return; // gone from the list meanwhile
-    const LibraryFolderRow row = g_folderRows[index];
-    const FolderKind kind = g_pendingKind.to;
-    if (kind == row.kind)
-        return;
+    const FolderKind kind = (FolderKind)picked;
     if (FolderKindRoom(kind) <= 0)
     {
         TooManyFolders(kind);
@@ -8361,6 +8286,43 @@ static void SavePendingFolderKind(bool now, const char *gamesPath, SettingsOutco
         outcome.rescanShelves = true;
 }
 
+// A on a folder's row: what can be done with it - the page it's shown on,
+// its scan depth, another folder in its place, or taking it off the list.
+static void FolderRowMenu(int index, Library &lib, const char *gamesPath, SettingsOutcome &outcome)
+{
+    LibraryFolderRow row;
+    if (!CurrentFolderRow(index, &row))
+        return;
+    if (row.role == FOLDER_ROLE_ALWAYS)
+    {
+        // Only a kind's install folder's depth: where it is is changed on
+        // Downloads, and a Content folder is the console's.
+        if (row.installs != 0)
+            SetFolderDepth(RowDepthKind(row), row.path, row.depth, lib, gamesPath, outcome);
+        return;
+    }
+
+    const int depth = RowKindDepth(row, row.kind);
+    char depthText[16];
+    _snprintf(depthText, sizeof(depthText), "%d", depth);
+    depthText[sizeof(depthText) - 1] = '\0';
+    enum { MENU_SHOWN_IN, MENU_DEPTH, MENU_CHANGE, MENU_REMOVE, MENU_COUNT };
+    const char *labels[MENU_COUNT] = { Tr(STR_FOLDER_SHOWN_IN), Tr(STR_SCAN_DEPTH), Tr(STR_CHANGE_FOLDER),
+                                       Tr(STR_FOLDER_REMOVE) };
+    const char *notes[MENU_COUNT] = { Tr(kFolderKindPages[row.kind]), depthText, NULL, NULL };
+
+    // Whatever it opens next is drawn over the page, not over this menu.
+    HoldDialogBackdrop();
+    switch (PickAction(row.path, labels, notes, MENU_COUNT, 0))
+    {
+    case MENU_SHOWN_IN: PickFolderKind(row, gamesPath, outcome); break;
+    case MENU_DEPTH:    SetFolderDepth(row.kind, row.path, depth, lib, gamesPath, outcome); break;
+    case MENU_CHANGE:   ReplaceFolderRow(index, lib, gamesPath, outcome); break;
+    case MENU_REMOVE:   RemoveFolderRow(index, lib, gamesPath, outcome); break;
+    default:            break;
+    }
+    ReleaseDialogBackdrop();
+}
 
 // "Add folder": one typed, for a folder somewhere the list doesn't look -
 // then what's in it, as Aurora asks.
@@ -8543,7 +8505,7 @@ static void AddLibraryFolder(Library &lib, const char *gamesPath, SettingsOutcom
 {
     char picked[MAX_TEXT_LENGTH];
     const FolderPickResult result =
-        PickFolder(Tr(STR_ADD_FOLDER), NULL, STR_A_FOLDER_OF_GAMES_HOMEBREW, picked, sizeof(picked));
+        PickFolder(Tr(STR_ADD_PATH), NULL, STR_A_FOLDER_OF_GAMES_HOMEBREW, picked, sizeof(picked));
     if (result == FOLDER_CANCELLED)
         return;
     const std::string typed = picked;
@@ -8603,7 +8565,7 @@ static void AddLibraryFolder(Library &lib, const char *gamesPath, SettingsOutcom
 static void ReplaceFolderRow(int index, Library &lib, const char *gamesPath, SettingsOutcome &outcome)
 {
     LibraryFolderRow row;
-    if (!CurrentFolderRow(index, gamesPath, outcome, &row))
+    if (!CurrentFolderRow(index, &row))
         return;
     char picked[MAX_TEXT_LENGTH];
     if (PickFolder(Tr(STR_CHANGE_FOLDER), row.path, STR_A_FOLDER_OF_GAMES_HOMEBREW, picked, sizeof(picked)) ==
@@ -8880,38 +8842,20 @@ static bool QueueBusy()
     return RunningJobCount() > 0;
 }
 
-static void InstallUpdateAndRestart(const UpdateInfo &info, bool automatic);
-
-// The Updates row: what's new in a newer version - and, for a signed one,
-// installing it and restarting into it - or a check now.
-static void ShowUpdate()
+// What's new in a version that can't be installed from here - one that isn't
+// signed - and where to get it.
+static void ShowUpdateNotes(const UpdateInfo &info)
 {
-    UpdateInfo info;
-    if (GetUpdateState(&info, NULL) != UPDATE_AVAILABLE)
-    {
-        StartUpdateCheck();
-        ShowShellToast(Tr(STR_CHECKING_FOR_UPDATES), Tr(STR_ASKING_GITHUB_FOR_THE_LATEST), UI_TOAST_INFO);
-        return;
-    }
-
     char heading[64];
     TrFormat(heading, sizeof(heading), STR_OMNI360_VERSION, info.version);
     heading[sizeof(heading) - 1] = '\0';
-
-    const bool installable = UpdateInstallable(info);
-    const bool busy = QueueBusy();
     char getItFrom[160];
     TrFormat(getItFrom, sizeof(getItFrom), STR_UPDATE_GET_IT_FROM, UPDATE_RELEASES_PAGE);
-    const char *foot = !installable ? getItFrom
-                     : busy        ? Tr(STR_UPDATE_BUSY)
-                                   : Tr(STR_UPDATE_INSTALLS);
-    if (!ShowNotesUI(heading, info.title, info.notes, foot, installable && !busy ? TrW(STR_UPDATE) : NULL))
-        return;
-
-    InstallUpdateAndRestart(info, false);
+    getItFrom[sizeof(getItFrom) - 1] = '\0';
+    ShowNotesUI(heading, info.title, info.notes, getItFrom, NULL);
 }
 
-// The About page's release notes log: one row per fetched release, newest
+// The release notes log: one row per fetched release, newest
 // first, and B returns here after reading one. The same GitHub check that
 // offers a newer version fills the list, so it also holds releases past the
 // one running.
@@ -8960,11 +8904,19 @@ static void ShowReleaseLog()
     }
 }
 
-// Downloads and installs info, then restarts into it. automatic: found at
-// start with "Install automatically" on - so no "press A" between, and a
-// failure is a popup that lets the app carry on rather than a message to
-// dismiss. Returns only if it didn't work.
-static void InstallUpdateAndRestart(const UpdateInfo &info, bool automatic)
+// Ends Omni360 and starts the version just put in place.
+static void StartInstalledUpdate(const char *xexPath)
+{
+    dprintf("Restarting into %s\n", xexPath);
+    FinishLibraryCacheWrite(5000);
+    LogFlush();
+    XLaunchNewImage(xexPath, 0);
+}
+
+// Downloads and installs info, found at start with "Install updates" on, then
+// restarts into it. A failure is a popup that lets the app carry on. Returns
+// only if it didn't work.
+static void InstallUpdateAtStart(const UpdateInfo &info)
 {
     _snprintf(g_updatingTo, sizeof(g_updatingTo), "%s", info.version);
     g_updatingTo[sizeof(g_updatingTo) - 1] = '\0';
@@ -8974,34 +8926,117 @@ static void InstallUpdateAndRestart(const UpdateInfo &info, bool automatic)
     const UpdateInstallResult result = InstallUpdate(info, DrawUpdateProgress, xexPath, sizeof(xexPath));
     if (result != UPDATE_INSTALL_OK)
     {
-        dprintf("[update] installing %s %s didn't work: %s\n", info.version, automatic ? "by itself" : "",
-                UpdateInstallResultText(result));
-        if (automatic)
-            ShowShellToast(Tr(STR_COULDNT_UPDATE), UpdateInstallResultText(result), UI_TOAST_ERROR);
-        else
-            ShowMessageUI(Tr(STR_COULDNT_UPDATE), UpdateInstallResultText(result), Tr(STR_OMNI360_HASNT_CHANGED));
+        dprintf("[update] installing %s by itself didn't work: %s\n", info.version, UpdateInstallResultText(result));
+        ShowShellToast(Tr(STR_COULDNT_UPDATE), UpdateInstallResultText(result), UI_TOAST_ERROR);
         return;
     }
 
     char message[96];
-    if (automatic)
+    TrFormat(message, sizeof(message), STR_RESTARTING_INTO_OMNI360, info.version);
+    message[sizeof(message) - 1] = '\0';
+    RenderStatusFrame(Tr(STR_UPDATED), message, NULL);
+    Sleep(1200); // long enough to read what's happening
+    StartInstalledUpdate(xexPath);
+}
+
+// Settings' update row does it all in place: it checks, then downloads and
+// installs on a thread of its own while its bar fills - the rest of the app
+// still there meanwhile - and its button becomes Restart.
+enum UpdateStep
+{
+    UPDATE_STEP_NONE,
+    UPDATE_STEP_WORKING, // downloading, then checking and putting it in place
+    UPDATE_STEP_READY,   // in place: starts with the next restart
+    UPDATE_STEP_FAILED   // until PollUpdateStep says why
+};
+
+static volatile LONG g_updateStep = UPDATE_STEP_NONE;
+static volatile LONG g_updateThousandths = 0; // of the download
+static UpdateInfo g_updateInfo;               // what's being installed
+static UpdateInstallResult g_updateResult = UPDATE_INSTALL_OK;
+static char g_updateXex[MAX_PATH + 16];
+
+static void NoteUpdateProgress(unsigned long long done, unsigned long long total)
+{
+    if (total > 0)
+        InterlockedExchange(&g_updateThousandths, (LONG)(done >= total ? 1000 : done * 1000 / total));
+}
+
+static DWORD WINAPI UpdateStepEntry(LPVOID)
+{
+    g_updateResult = InstallUpdate(g_updateInfo, NoteUpdateProgress, g_updateXex, sizeof(g_updateXex));
+    InterlockedExchange(&g_updateStep, g_updateResult == UPDATE_INSTALL_OK ? UPDATE_STEP_READY : UPDATE_STEP_FAILED);
+    return 0;
+}
+
+// A on the update row, whichever of its buttons it shows.
+static void RunUpdateStep()
+{
+    if (g_updateStep == UPDATE_STEP_WORKING)
+        return;
+    if (g_updateStep == UPDATE_STEP_READY)
     {
-        TrFormat(message, sizeof(message), STR_RESTARTING_INTO_OMNI360, info.version);
-        message[sizeof(message) - 1] = '\0';
-        RenderStatusFrame(Tr(STR_UPDATED), message, NULL);
-        Sleep(1200); // long enough to read what's happening
-    }
-    else
-    {
-        TrFormat(message, sizeof(message), STR_OMNI360_INSTALLED, info.version);
-        message[sizeof(message) - 1] = '\0';
-        ShowMessageUI(Tr(STR_UPDATED), message, Tr(STR_IT_STARTS_WHEN_YOU_CONTINUE));
+        // Restarting ends whatever's running, so it waits for the Queue.
+        if (QueueBusy())
+            ShowShellToast(Tr(STR_STORAGE_QUEUE_BUSY), Tr(STR_UPDATE_RESTART_BUSY), UI_TOAST_ERROR);
+        else
+            StartInstalledUpdate(g_updateXex);
+        return;
     }
 
-    dprintf("Restarting into %s\n", xexPath);
-    FinishLibraryCacheWrite(5000);
-    LogFlush();
-    XLaunchNewImage(xexPath, 0);
+    static UpdateInfo info; // too big for the stack
+    const UpdateState state = GetUpdateState(&info, NULL);
+    if (state == UPDATE_CHECKING)
+        return;
+    if (state != UPDATE_AVAILABLE)
+    {
+        StartUpdateCheck();
+        return;
+    }
+    if (!UpdateInstallable(info))
+    {
+        ShowUpdateNotes(info); // it says where to get it
+        return;
+    }
+    g_updateInfo = info;
+    InterlockedExchange(&g_updateThousandths, 0);
+    InterlockedExchange(&g_updateStep, UPDATE_STEP_WORKING);
+    HANDLE thread = CreateThread(NULL, 256 * 1024, UpdateStepEntry, NULL, CREATE_SUSPENDED, NULL);
+    if (thread == NULL)
+    {
+        g_updateResult = UPDATE_INSTALL_DOWNLOAD_FAILED;
+        InterlockedExchange(&g_updateStep, UPDATE_STEP_FAILED);
+        return;
+    }
+    XSetThreadProcessor(thread, 5); // the housekeeping core, clear of the UI's
+    ResumeThread(thread);
+    CloseHandle(thread);
+}
+
+// Each pass of the main loop: how it went, once it's done. showing: its row
+// is on screen, which says so itself.
+static void PollUpdateStep(bool showing)
+{
+    static LONG seen = UPDATE_STEP_NONE;
+    const LONG step = g_updateStep;
+    if (step == seen)
+        return;
+    seen = step;
+    if (step == UPDATE_STEP_FAILED)
+    {
+        dprintf("[update] installing %s didn't work: %s\n", g_updateInfo.version,
+                UpdateInstallResultText(g_updateResult));
+        ShowShellToast(Tr(STR_COULDNT_UPDATE), UpdateInstallResultText(g_updateResult), UI_TOAST_ERROR);
+        InterlockedExchange(&g_updateStep, UPDATE_STEP_NONE);
+        seen = UPDATE_STEP_NONE;
+    }
+    else if (step == UPDATE_STEP_READY && !showing)
+    {
+        char title[64];
+        TrFormat(title, sizeof(title), STR_UPDATE_READY, g_updateInfo.version);
+        title[sizeof(title) - 1] = '\0';
+        ShowShellToast(title, Tr(STR_UPDATE_READY_WHERE), UI_TOAST_SUCCESS);
+    }
 }
 
 // The disc read speed from settings.txt, 1 to 4; full when it isn't set.
@@ -9086,9 +9121,6 @@ static void LanguageSetting(char *out, size_t outSize)
     }
 }
 
-// A on a language's row: that one, in use at once and saved. Text already
-// shown elsewhere - a finished job's result in the Queue - keeps the
-// language it was written in.
 // The clock's setting: "12" or "24" pins it; anything else, or none,
 // follows the language.
 static ClockStyle ClockSetting()
@@ -9112,18 +9144,19 @@ static ClockStyle ClockSetting()
     return style;
 }
 
-// Left and right on the clock's row: through language, 12-hour, 24-hour,
-// stopping at either end like the disc speed.
-static void StepClock(int step)
+// 24-hour clock's switch.
+static void ToggleClock24Hour()
 {
-    const int next = (int)GetClockStyle() + step;
-    if (next < 0 || next >= CLOCK_STYLE_COUNT)
-        return;
-    SetClockStyle((ClockStyle)next);
-    const char *value = next == CLOCK_12_HOUR ? "12" : next == CLOCK_24_HOUR ? "24" : "language";
-    if (!SetSettingsValue(CLOCK_KEY, value))
+    // The clock the language has anyway isn't written down, so it still
+    // follows the language when that changes.
+    const bool on = !Clock24Hour();
+    SetClockStyle(CLOCK_FOLLOW_LANGUAGE);
+    const bool languages = Clock24Hour() == on;
+    if (!languages)
+        SetClockStyle(on ? CLOCK_24_HOUR : CLOCK_12_HOUR);
+    if (!SetSettingsValue(CLOCK_KEY, languages ? "" : on ? "24" : "12"))
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
-    dprintf("Clock set to %s\n", value);
+    dprintf("Clock set to %s-hour\n", on ? "24" : "12");
 }
 
 static const char *const kTrainerMenuValues[] = { "back+rb", "back+lb", "lb+rb", "back+start", "off" };
@@ -9153,6 +9186,9 @@ static void StepTrainerMenuShortcut(int step)
     dprintf("Trainer menu shortcut set to %s\n", value);
 }
 
+// The language picked: in use at once, and saved. Text already shown
+// elsewhere - a finished job's result in the Queue - keeps the language it
+// was written in.
 static void PickLanguage(int index)
 {
     if (index < 0 || index >= LanguageCount())
@@ -17012,19 +17048,6 @@ static void StepHomeView(int step)
     dprintf("Home view set to %s\n", kHomeViewNames[view]);
 }
 
-// Left and right on the carousel style's row: the next, saved and shown at once.
-static void StepCarouselStyle(int step)
-{
-    const int style = CarouselStyleSetting() + step;
-    if (style < 0 || style >= UI_CAROUSEL_STYLE_COUNT)
-        return;
-    if (!SetSettingsValue(CAROUSEL_STYLE_KEY, style == UI_CAROUSEL_DEFAULT ? "" : kCarouselStyleNames[style]))
-        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
-    UiSetCarouselStyle(style);
-    ApplyCarouselLook();
-    dprintf("Carousel style set to %s\n", kCarouselStyleNames[style]);
-}
-
 // Left and right on the theme's row: the next theme, saved and shown at once.
 // A new theme brings its own accent - Original Xbox is lime - so the accent
 // picked before is dropped.
@@ -17583,24 +17606,27 @@ static bool PickStartupVideo()
     static char values[STARTUP_VIDEOS_MAX][128];
     static char names[STARTUP_VIDEOS_MAX][160];
     const char *labels[STARTUP_VIDEOS_MAX + 1], *notes[STARTUP_VIDEOS_MAX + 1];
-    int icons[STARTUP_VIDEOS_MAX + 1];
     const int count = ListStartupVideos(values, names, STARTUP_VIDEOS_MAX);
     char now[128];
     StartupVideoSetting(now, sizeof(now));
-    int focus = count;
+    DropDownView list;
+    memset(&list, 0, sizeof(list));
+    list.current = -1;
+    list.focus = count;
     for (int i = 0; i < count; ++i)
     {
         labels[i] = names[i];
         notes[i] = NULL;
-        icons[i] = _stricmp(values[i], now) == 0 ? UI_ICON_CHECK : UI_ICON_FILE;
-        if (icons[i] == UI_ICON_CHECK)
-            focus = i;
+        if (_stricmp(values[i], now) == 0)
+            list.current = i;
     }
     labels[count] = Tr(STR_STARTUP_VIDEO_FIND);
     notes[count] = Tr(STR_STARTUP_VIDEO_FIND_NOTE);
-    icons[count] = UI_ICON_FOLDER;
-    const int picked = ShowAlertListUI(Tr(STR_STARTUP_VIDEO_HEADING), Tr(STR_STARTUP_VIDEO_HELP), labels, notes,
-                                       count + 1, focus, icons);
+    list.heading = Tr(STR_STARTUP_VIDEO_HEADING);
+    list.labels = labels;
+    list.notes = notes;
+    list.count = count + 1;
+    const int picked = ShowDropDownUI(list);
     if (picked < 0)
         return false;
 
@@ -17639,28 +17665,36 @@ static bool PickStartupVideo()
     return true;
 }
 
-// A on the startup animation's row, which only reaches it on Video (the
-// row's A - value rows otherwise take left and right alone): which video.
+// A on Startup animation: which, with a still of each beside the list. Video
+// asks which video each time, so it's how that's changed too; until one's
+// picked, nothing changes.
 static void PickStartupStyle()
 {
-    if (StartupStyleSetting() == UI_STARTUP_VIDEO)
-        PickStartupVideo();
+    const char *labels[UI_STARTUP_STYLE_COUNT];
+    for (int i = 0; i < UI_STARTUP_STYLE_COUNT; ++i)
+        labels[i] = Tr(kStartupStyleNames[i]);
+    char video[128];
+    StartupVideoSetting(video, sizeof(video));
+    const int now = StartupStyleSetting();
+    DropDownView list;
+    memset(&list, 0, sizeof(list));
+    list.heading = Tr(STR_STARTUP_ANIMATION);
+    list.labels = labels;
+    list.count = UI_STARTUP_STYLE_COUNT;
+    list.current = now;
+    list.startupStills = true;
+    list.video = video;
+    HoldDialogBackdrop(); // the videos' list is over the page, not over this one
+    const int picked = ShowDropDownUI(list);
+    if (picked >= 0 && (picked != UI_STARTUP_VIDEO || PickStartupVideo()) && picked != now)
+        SetStartupStyle(picked);
+    ReleaseDialogBackdrop();
 }
 
 static void SetStartupPlaysAlways(bool always)
 {
     if (!SetSettingsValue(STARTUP_PLAYS_KEY, always ? "always" : "power-on"))
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
-}
-
-// Left and right on its row: the next one. Video stops there too, with an
-// A beside it - A picks the video; until one's picked, startup shows the
-// logo.
-static void StepStartupStyle(int step)
-{
-    const int style = StartupStyleSetting() + step;
-    if (style >= 0 && style < UI_STARTUP_STYLE_COUNT)
-        SetStartupStyle(style);
 }
 
 static bool IsMusicFileName(const char *name)
@@ -17750,7 +17784,6 @@ static bool PickMusic()
     const OmniTrack *bundled = OmniMusic(&bundledCount);
     const char *values[OMNI_TRACKS_LISTED + MUSIC_LISTED_MAX];
     const char *labels[OMNI_TRACKS_LISTED + MUSIC_LISTED_MAX + 2], *notes[OMNI_TRACKS_LISTED + MUSIC_LISTED_MAX + 2];
-    int icons[OMNI_TRACKS_LISTED + MUSIC_LISTED_MAX + 2];
     const int own = ListMusic(names, shown, MUSIC_LISTED_MAX);
     char now[128];
     MusicTrackSetting(now, sizeof(now));
@@ -17781,20 +17814,15 @@ static bool PickMusic()
         omni[count] = NULL;
         ++count;
     }
-    int focus = 0;
     labels[0] = Tr(STR_MUSIC_ALL);
     notes[0] = NULL;
-    icons[0] = now[0] == '\0' ? UI_ICON_CHECK : UI_ICON_FOLDER;
+    int current = now[0] == '\0' ? 0 : -1;
     for (int i = 0; i < count; ++i)
-    {
-        icons[i + 1] = _stricmp(values[i], now) == 0 ? UI_ICON_CHECK : UI_ICON_FILE;
-        if (icons[i + 1] == UI_ICON_CHECK)
-            focus = i + 1;
-    }
+        if (_stricmp(values[i], now) == 0)
+            current = i + 1;
     labels[count + 1] = Tr(STR_MUSIC_FIND);
-    notes[count + 1] = NULL; // the help line says where it goes: a note here cuts the name off
-    icons[count + 1] = UI_ICON_USB;
-    const int picked = ShowAlertListUI(Tr(STR_MUSIC), Tr(STR_MUSIC_PICK_HELP), labels, notes, count + 2, focus, icons);
+    notes[count + 1] = Tr(STR_MUSIC_FIND_NOTE);
+    const int picked = PickValue(Tr(STR_MUSIC), labels, notes, count + 2, current);
     if (picked < 0)
         return false;
 
@@ -18216,34 +18244,29 @@ static void PickSignInProfile()
     static ProfileEntry profiles[MAX_SIGN_IN_PROFILES];
     const int count = ListProfiles(profiles, MAX_SIGN_IN_PROFILES);
 
+    // Asking first, then each profile, then not at all.
     const unsigned long long current = SignInProfileSetting();
     const char *labels[MAX_SIGN_IN_PROFILES + 2];
-    int icons[MAX_SIGN_IN_PROFILES + 2];
-    labels[0] = Tr(STR_SIGN_IN_OFF);
-    labels[1] = Tr(STR_SIGN_IN_ASK);
-    int focus = SignInAsks() ? 1 : 0;
+    int now = SignInAsks() ? 0 : count + 1;
+    labels[0] = Tr(STR_SIGN_IN_ASK);
     for (int i = 0; i < count; ++i)
     {
-        labels[i + 2] = profiles[i].gamertag;
+        labels[i + 1] = profiles[i].gamertag;
         if (profiles[i].xuid == current)
-            focus = i + 2;
+            now = i + 1;
     }
-    // A tick on the current choice, as Language has.
-    for (int i = 0; i < count + 2; ++i)
-        icons[i] = (i == focus) ? UI_ICON_CHECK : UI_ICON_NONE;
-
-    const int picked = ShowAlertListUI(Tr(STR_SIGN_IN_AT_START), Tr(STR_SIGN_IN_AT_START_HELP), labels, NULL,
-                                       count + 2, focus, icons);
+    labels[count + 1] = Tr(STR_SIGN_IN_OFF);
+    const int picked = PickValue(Tr(STR_SIGN_IN_AT_START), labels, NULL, count + 2, now);
     if (picked < 0)
         return;
 
     char value[32];
-    if (picked == 0)
+    if (picked == count + 1)
         strcpy(value, "off");
-    else if (picked == 1)
+    else if (picked == 0)
         strcpy(value, "ask");
     else
-        _snprintf(value, sizeof(value), "%016llX", profiles[picked - 2].xuid);
+        _snprintf(value, sizeof(value), "%016llX", profiles[picked - 1].xuid);
     value[sizeof(value) - 1] = '\0';
     if (!SetSettingsValue(SIGN_IN_KEY, value))
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
@@ -18453,111 +18476,133 @@ static int SteamGridChoices(const char *shown, SteamGridArt kind, char (*urls)[S
     return count;
 }
 
-// The settings page, as GameListUI's SettingsRowView rows: the library
-// folders under a heading with Add folder and Change install folder, then
-// one line a setting. Rebuilt whenever something may have changed it, rather
-// than every frame - each rebuild reads the keys file.
-#define MAX_SETTINGS_ROWS (12 + MAX_FOLDER_ROWS)
+// A page of Settings, as GameListUI's SettingsRowView rows. Rebuilt whenever
+// something may have changed it, rather than every frame - each rebuild
+// reads the keys file.
+#define MAX_SETTINGS_ROWS (20 + MAX_FOLDER_ROWS)
 #define SETTINGS_MIDDOT "  \xC2\xB7  "
 
 struct SettingsPage
 {
     int count;
     SettingsRowView rows[MAX_SETTINGS_ROWS];
-    SettingsRow actions[MAX_SETTINGS_ROWS][SETTINGS_MAX_CONTROLS]; // what A on each control does
-    int args[MAX_SETTINGS_ROWS]; // a library folder row's index into g_folderRows
+    SettingsRow actions[MAX_SETTINGS_ROWS]; // what A on it does
+    int args[MAX_SETTINGS_ROWS]; // a library folder row's index into g_folderRows, or a FolderKind
 
-    char placeStatus[7][MAX_TEXT_LENGTH + 64]; // "Where new things go": each kind's folder
-    char folderLabel[MAX_FOLDER_ROWS][64];     // a Content folder's row: "Hdd1 · Content folder"
-    char folderKinds[MAX_FOLDER_ROWS][48];     // an automatic folder's kinds, in the column a picker has
-    char subtitle[128];                        // under the section's name, or empty
-    char folderStatus[MAX_FOLDER_ROWS][96];
-    char folderHelp[MAX_FOLDER_ROWS][128];
-    char keysStatus[64];
-    char helperStatus[96];
-    int helperShown;     // the PcHelperStatus helperStatus was made from, and
-    char helperName[64]; // the PC's name then - see SettingsHelperChanged
-    char ftpStatus[128];
+    // The rows' text that isn't a string of its own, kept for as long as they are.
+    char placeName[7][MAX_TEXT_LENGTH + 64];  // where new things go, a kind each
+    char folderLabel[MAX_FOLDER_ROWS][64];    // a Content folder's row: "Hdd1 · Content folder"
+    char folderKinds[MAX_FOLDER_ROWS][48];    // an automatic folder's kinds
+    char folderHelp[MAX_FOLDER_ROWS][160];
+    char updateLine[96];
+    char updatePercent[16];
+    char signInName[32];
+    char console[48];
+    char kernel[32];
+    char network[96];
+    char address[32];
     char ftpHelp[320];
-    char updatesStatus[96];
-    char updatesHelp[96];
-    char cacheStatus[48];
-    LONG cacheShown; // the g_cacheGeneration cacheStatus was made from
+    char musicTrack[128];
+    char musicVolume[16];
+    char helperHelp[160];
+    char helperPc[64];
+    char themeHelp[256];
 
-    int section;  // a SettingsSection: which one the rows are
+    // What the rows were made from - see SettingsPageOutdated.
+    LONG updateStepShown;
+    int helperShown;
+    char helperName[64];
+    DWORD linkShown;
+    unsigned long addressShown;
+
+    int section; // a SettingsSection: which one the rows are
     int focusRow;
-    int focusCol;
     float scroll;
 };
 
-static SettingsRowView &AddSettingsRow(SettingsPage &page, SettingsRowKind kind, const char *label)
+static SettingsRowView &AddSettingsRow(SettingsPage &page, SettingsControlKind control, const char *label,
+                                       SettingsRow action, const char *value, const char *help = NULL)
 {
     SettingsRowView &row = page.rows[page.count];
     memset(&row, 0, sizeof(row));
-    row.kind = kind;
     row.label = label;
-    for (int c = 0; c < SETTINGS_MAX_CONTROLS; ++c)
-        page.actions[page.count][c] = SETTINGS_ROW_NONE;
+    row.help = help;
+    row.control = control;
+    row.value = value;
+    page.actions[page.count] = action;
     page.args[page.count] = -1;
     page.count++;
     return row;
 }
 
-static void AddSettingsControl(SettingsPage &page, SettingsControlKind kind, const char *label, SettingsRow action,
-                               const char *help)
+static void AddSettingsHeading(SettingsPage &page, StringId label)
 {
-    SettingsRowView &row = page.rows[page.count - 1];
-    if (row.controlCount >= SETTINGS_MAX_CONTROLS)
-        return;
-    SettingsControlView &c = row.controls[row.controlCount];
-    memset(&c, 0, sizeof(c));
-    c.kind = kind;
-    c.label = label;
-    c.help = help;
-    page.actions[page.count - 1][row.controlCount] = action;
-    row.controlCount++;
+    AddSettingsRow(page, SETTINGS_CONTROL_NONE, Tr(label), SETTINGS_ROW_NONE, NULL).heading = true;
 }
 
-// A row the D-pad stops on: anything but a heading with nothing on it.
-// A row with nothing to press - a heading, or a line that only tells you
-// something (Console software) - is passed over. A folder row always takes
-// focus: A on it scans or stops scanning.
+static void AddSettingsSwitch(SettingsPage &page, StringId label, SettingsRow action, bool on, const char *help = NULL)
+{
+    AddSettingsRow(page, SETTINGS_CONTROL_SWITCH, Tr(label), action, NULL, help).on = on;
+}
+
+// A value that opens the list it's picked from: SettingsChoices'.
+static int SettingsChoices(SettingsRow row, const char **labels, int *now);
+
+static void AddSettingsChoice(SettingsPage &page, StringId label, SettingsRow action, const char *help = NULL)
+{
+    const char *labels[SETTINGS_CHOICES_MAX];
+    int now = 0;
+    const int count = SettingsChoices(action, labels, &now);
+    AddSettingsRow(page, SETTINGS_CONTROL_DROP, Tr(label), action, now >= 0 && now < count ? labels[now] : "", help);
+}
+
+// A row the D-pad stops on: anything with something to press. A heading, or
+// a line that only tells you something (Console software), is passed over.
 static bool SettingsRowFocusable(const SettingsRowView &row)
 {
-    return row.kind == SETTINGS_VIEW_FOLDER || row.controlCount > 0;
+    return !row.heading && row.control != SETTINGS_CONTROL_NONE;
 }
 
 // Settings' sections, down its sidebar. Each one's rows are built on their own.
 enum SettingsSection
 {
-    SETTINGS_SECTION_GENERAL,
-    SETTINGS_SECTION_PERSONALIZE,
-    SETTINGS_SECTION_ASSETS,
+    SETTINGS_SECTION_SYSTEM,
+    SETTINGS_SECTION_INTERNET,
     SETTINGS_SECTION_STORAGE,
-    SETTINGS_SECTION_LANGUAGE,
-    SETTINGS_SECTION_ABOUT,
+    SETTINGS_SECTION_CUSTOMIZATION,
+    SETTINGS_SECTION_DOWNLOADS,
+    SETTINGS_SECTION_HOME,
+    SETTINGS_SECTION_LIBRARY,
+    SETTINGS_SECTION_IN_GAME,
     SETTINGS_SECTION_COUNT
 };
 
 static const StringId kSettingsSectionIds[SETTINGS_SECTION_COUNT] =
 {
-    STR_SETTINGS_GENERAL,
-    STR_SETTINGS_PERSONALIZE,
-    STR_SETTINGS_ASSETS,
+    STR_SYSTEM,
+    STR_SETTINGS_INTERNET,
     STR_SETTINGS_STORAGE,
-    STR_SETTINGS_LANGUAGE,
-    STR_SETTINGS_ABOUT
+    STR_SETTINGS_CUSTOMIZATION,
+    STR_EDIT_T_DOWNLOADS,
+    STR_NAV_HOME,
+    STR_SETTINGS_ASSETS,
+    STR_SETTINGS_IN_GAME
 };
 // Looked up when the sidebar is drawn, so they follow the language.
 static const char *kSettingsSectionNames[SETTINGS_SECTION_COUNT];
 
-// Something not built yet: its name, "Coming soon", and nothing to press.
-static void AddComingSoonRow(SettingsPage &page, const char *label, const char *help)
+// Their icons, Phosphor's.
+static const unsigned short kSettingsSectionGlyphs[SETTINGS_SECTION_COUNT] =
 {
-    SettingsRowView &row = AddSettingsRow(page, SETTINGS_VIEW_LINE, label);
-    row.status = Tr(STR_COMING_SOON);
-    row.help = help;
-}
+    0xE272, // gear-six
+    0xE4EA, // wifi-high
+    0xE2A0, // hard-drives
+    0xE6F0, // paint-brush
+    0xE20C, // download-simple
+    0xE2C2, // house
+    0xE758, // books
+    0xE26E  // game-controller
+};
 
 static void FormatKernelVersion(char *out, size_t outSize); // with the System popup
 
@@ -18578,8 +18623,18 @@ static unsigned long StorageKeyFor(const InstalledGame &game)
     return HomebrewCoverKey(top);
 }
 
-// The library's folders and folder games, handed to the scan. False if one
-// is already running.
+// An app's folder - the executable's - and what Storage knows it by.
+static unsigned long StorageAppFolder(const InstalledGame &app, char *folder, size_t folderSize)
+{
+    _snprintf(folder, folderSize, "%s", app.packagePath);
+    folder[folderSize - 1] = '\0';
+    char *slash = strrchr(folder, '\\');
+    if (slash != NULL && slash > folder && slash[-1] != ':')
+        *slash = '\0';
+    return HomebrewCoverKey(folder);
+}
+
+// The library's folders and folder games, handed to the scan.
 static void FillStorageRequest(const Library &lib, const char *gamesPath, StorageScanRequest &request)
 {
     memset(&request, 0, sizeof(request));
@@ -18635,19 +18690,15 @@ static void FillStorageRequest(const Library &lib, const char *gamesPath, Storag
         else
             f.gameClass = STORAGE_GAME_360;
     }
-    // The Apps, Homebrew and Emulators pages' items, each by its folder, so
-    // the Storage page can show homebrew as a share of its own.
+    // The Apps, Homebrew, Emulators and Ports pages' items, each by its
+    // folder, so the Storage page can list them and show their share.
     for (int sh = 0; sh < SHELF_COUNT; ++sh)
     {
         const Shelf &shelf = ShelfFor(kShelfFolderKinds[sh]);
         for (int i = 0; i < shelf.count && request.homebrewCount < STORAGE_MAX_HOMEBREW; ++i)
         {
             StorageHomebrew &h = request.homebrew[request.homebrewCount++];
-            _snprintf(h.path, sizeof(h.path), "%s", shelf.items[i].packagePath);
-            h.path[sizeof(h.path) - 1] = '\0';
-            char *slash = strrchr(h.path, '\\');
-            if (slash != NULL && slash > h.path && slash[-1] != ':')
-                *slash = '\0'; // the executable's folder
+            h.key = StorageAppFolder(shelf.items[i], h.path, sizeof(h.path));
         }
     }
 }
@@ -18723,7 +18774,7 @@ static void ScanningRowStatus(const ScanProgressSnapshot &progress, const char *
 }
 
 // ---------------------------------------------------------------------------
-// The art cache: Settings > Library > Clear cache
+// The art cache: Settings > Storage > Clean up > Saved pictures
 // ---------------------------------------------------------------------------
 //
 // Box art in game:\Covers, and the Store's pictures and catalog entries in
@@ -18775,7 +18826,7 @@ static unsigned long long WalkCache(bool remove)
 }
 
 // Measured off the UI thread - a few thousand files - and shown when it's
-// done: g_cacheGeneration goes up each time, which rebuilds the row.
+// done: g_cacheGeneration goes up each time.
 static unsigned long long g_cacheBytes = 0;
 static volatile LONG g_cacheGeneration = 0; // 0: never measured
 static volatile LONG g_cacheMeasuring = 0;
@@ -18792,7 +18843,7 @@ static DWORD WINAPI MeasureCacheEntry(LPVOID)
 }
 
 // Measures again, unless it's measuring now or measured in the last half
-// minute - the row asks each time it's built. force: after clearing it.
+// minute - Storage asks each time it's opened. force: after clearing it.
 static void MeasureCache(bool force)
 {
     if (g_cacheMeasuring != 0 ||
@@ -18806,7 +18857,7 @@ static void MeasureCache(bool force)
         CloseHandle(thread);
 }
 
-// The Clear button: asked first, as everything comes down again after.
+// Saved pictures, in Clean up: asked first, as everything comes down again after.
 static void ClearArtCache()
 {
     char size[32] = "", message[256];
@@ -18824,784 +18875,555 @@ static void ClearArtCache()
     MeasureCache(true);
 }
 
+// ---------------------------------------------------------------------------
+// Settings' pages
+// ---------------------------------------------------------------------------
+
+// What a value can be, in the order its list shows them, and which it is.
+static int SettingsChoices(SettingsRow row, const char **labels, int *now)
+{
+    static const StringId updates[UPDATES_AT_START_COUNT] = { STR_UPDATES_AT_START_OFF, STR_UPDATES_AT_START_CHECK,
+                                                              STR_UPDATES_AT_START_INSTALL };
+    static const StringId textSizes[UI_TEXT_SIZE_COUNT] = { STR_TEXT_SIZE_SMALL, STR_TEXT_SIZE_MEDIUM,
+                                                            STR_TEXT_SIZE_LARGE };
+    static const StringId plays[2] = { STR_STARTUP_PLAYS_ALWAYS, STR_STARTUP_PLAYS_POWER_ON };
+    static const StringId installs[2] = { STR_GAMES_ON_DEMAND, STR_FOLDER_DEFAULT_XEX };
+    static const StringId speeds[DISC_SPEED_FULL] = { STR_SPEED_FULL, STR_SPEED_FAST, STR_SPEED_SLOW, STR_SPEED_SLOWEST };
+    static const StringId homeB[HOME_B_COUNT] = { STR_EXIT, STR_SYSTEM, STR_EH_NOTHING };
+    static const StringId shortcuts[TRAINER_MENU_SHORTCUTS] = { STR_TRAINER_MENU_BACK_RB, STR_TRAINER_MENU_BACK_LB,
+                                                                STR_TRAINER_MENU_LB_RB, STR_TRAINER_MENU_BACK_START,
+                                                                STR_TRAINER_MENU_OFF };
+    const StringId *ids = NULL;
+    int count = 0;
+    *now = 0;
+    switch (row)
+    {
+    case SETTINGS_ROW_UPDATES_AT_START:  ids = updates;   count = UPDATES_AT_START_COUNT; *now = UpdatesAtStart(); break;
+    case SETTINGS_ROW_TEXT_SIZE:         ids = textSizes; count = UI_TEXT_SIZE_COUNT;     *now = TextSizeSetting(); break;
+    case SETTINGS_ROW_STARTUP_ANIMATION: ids = kStartupStyleNames; count = UI_STARTUP_STYLE_COUNT;
+                                         *now = StartupStyleSetting(); break;
+    case SETTINGS_ROW_STARTUP_PLAYS:     ids = plays;     count = 2; *now = StartupPlaysAlways() ? 0 : 1; break;
+    case SETTINGS_ROW_INSTALL_TYPE:      ids = installs;  count = 2; *now = InstallAsFolderSetting() ? 1 : 0; break;
+    case SETTINGS_ROW_DISC_SPEED:        ids = speeds;    count = DISC_SPEED_FULL;
+                                         *now = DISC_SPEED_FULL - DiscSpeedSetting(); break; // fastest first
+    case SETTINGS_ROW_HOME_B:            ids = homeB;     count = HOME_B_COUNT; *now = HomeBOpens(); break;
+    case SETTINGS_ROW_TRAINER_MENU:      ids = shortcuts; count = TRAINER_MENU_SHORTCUTS;
+                                         *now = TrainerMenuShortcutSetting(); break;
+    default:                             break;
+    }
+    for (int i = 0; i < count && i < SETTINGS_CHOICES_MAX; ++i)
+        labels[i] = Tr(ids[i]);
+    return count;
+}
+
+// A on one of those: its list, and the one picked saved and in use at once.
+static void PickSettingsChoice(SettingsRow row, const char *heading)
+{
+    const char *labels[SETTINGS_CHOICES_MAX];
+    int now = 0;
+    const int count = SettingsChoices(row, labels, &now);
+    const int picked = PickValue(heading, labels, NULL, count, now);
+    if (picked < 0)
+        return;
+    const int step = picked - now;
+    switch (row)
+    {
+    case SETTINGS_ROW_UPDATES_AT_START: StepUpdatesAtStart(step); break;
+    case SETTINGS_ROW_TEXT_SIZE:        StepTextSize(step); break;
+    case SETTINGS_ROW_STARTUP_PLAYS:    SetStartupPlaysAlways(picked == 0); break;
+    case SETTINGS_ROW_INSTALL_TYPE:     ToggleInstallType(); break;
+    case SETTINGS_ROW_DISC_SPEED:       StepDiscSpeed(-step); break;
+    case SETTINGS_ROW_HOME_B:           StepHomeBOpens(step); break;
+    case SETTINGS_ROW_TRAINER_MENU:     StepTrainerMenuShortcut(step); break;
+    default:                            break;
+    }
+}
+
+// The network now: the link's flags, and the address (0 for none).
+static DWORD NetworkNow(unsigned long *address)
+{
+    XNADDR xna;
+    memset(&xna, 0, sizeof(xna));
+    const DWORD flags = XNetGetTitleXnAddr(&xna);
+    *address = (flags != XNET_GET_XNADDR_PENDING && !(flags & XNET_GET_XNADDR_NONE)) ? xna.ina.s_addr : 0;
+    return XNetGetEthernetLinkStatus();
+}
+
+// The PC helper, as the Downloads page has it.
+static bool HelperPaired(PcHelperStatus helper)
+{
+    // A helper on another protocol keeps its PC when it's the paired one; it
+    // comes back by itself once the older side updates.
+    return helper == PC_HELPER_PAIRED_ONLINE || helper == PC_HELPER_PAIRED_OFFLINE ||
+           ((helper == PC_HELPER_UPDATE_HELPER || helper == PC_HELPER_UPDATE_APP) && PcHelperIsPaired());
+}
+
+static void BuildSystemPage(SettingsPage &page)
+{
+    AddSettingsRow(page, SETTINGS_CONTROL_DROP, Tr(STR_SETTINGS_LANGUAGE), SETTINGS_ROW_LANGUAGE,
+                   LanguageName(CurrentLanguage()));
+
+    AddSettingsHeading(page, STR_UPDATES);
+    {
+        static UpdateInfo update; // too big for the stack
+        const UpdateState state = GetUpdateState(&update, NULL);
+        const LONG step = g_updateStep;
+        page.updateStepShown = step;
+        SettingsControlKind control = SETTINGS_CONTROL_BUTTON;
+        const char *button = Tr(STR_UPDATES_AT_START_CHECK); // "Check for updates"
+        bool next = false; // its button is the thing to do
+        if (step == UPDATE_STEP_WORKING)
+        {
+            TrFormat(page.updateLine, sizeof(page.updateLine), STR_DOWNLOADING_OMNI360, g_updateInfo.version);
+            control = SETTINGS_CONTROL_PROGRESS;
+            button = page.updatePercent; // kept up to date as it's drawn
+        }
+        else if (step == UPDATE_STEP_READY)
+        {
+            TrFormat(page.updateLine, sizeof(page.updateLine), STR_UPDATE_READY, g_updateInfo.version);
+            button = Tr(STR_EXIT_RESTART);
+            next = true;
+        }
+        else if (state == UPDATE_AVAILABLE)
+        {
+            TrFormat(page.updateLine, sizeof(page.updateLine), STR_UPDATES_AVAILABLE_STATUS, CURRENT_VERSION,
+                     update.version);
+            button = Tr(UpdateInstallable(update) ? STR_UPDATE : STR_VIEW);
+            next = true;
+        }
+        else if (state == UPDATE_CHECKING)
+        {
+            TrFormat(page.updateLine, sizeof(page.updateLine), STR_UPDATES_CHECKING_STATUS, CURRENT_VERSION);
+            control = SETTINGS_CONTROL_BUSY;
+        }
+        else if (state == UPDATE_CURRENT || state == UPDATE_FAILED)
+            TrFormat(page.updateLine, sizeof(page.updateLine),
+                     state == UPDATE_CURRENT ? STR_UPDATES_CURRENT_STATUS : STR_UPDATES_FAILED_STATUS, CURRENT_VERSION);
+        else
+            _snprintf(page.updateLine, sizeof(page.updateLine), "%s", CURRENT_VERSION);
+        page.updateLine[sizeof(page.updateLine) - 1] = '\0';
+        AddSettingsRow(page, control, Tr(STR_UPDATE_ROW), SETTINGS_ROW_UPDATES, button, page.updateLine).accent = next;
+    }
+    AddSettingsChoice(page, STR_UPDATES_AT_START, SETTINGS_ROW_UPDATES_AT_START, Tr(STR_UPDATES_AT_START_HELP));
+    AddSettingsRow(page, SETTINGS_CONTROL_BUTTON, Tr(STR_RELEASE_NOTES), SETTINGS_ROW_RELEASE_NOTES, Tr(STR_VIEW));
+
+    AddSettingsHeading(page, STR_HEADING_SYSTEM_SETTINGS);
+    AddSettingsSwitch(page, STR_CLOCK_SETTING, SETTINGS_ROW_CLOCK, Clock24Hour());
+    AddSettingsSwitch(page, STR_SET_CLOCK_FROM_INTERNET, SETTINGS_ROW_CLOCK_SYNC, ClockSyncAtStart(),
+                      Tr(STR_SETS_THE_CLOCK_EACH_TIME));
+    {
+        const bool dashLaunch = DashLaunchLoaded();
+        AddSettingsSwitch(page, STR_SETUP_ROW_POWER_ON, SETTINGS_ROW_POWER_ON, dashLaunch && StartsAtPowerOn(),
+                          Tr(dashLaunch ? STR_POWER_ON_HELP : STR_NEEDS_DASHLAUNCH));
+    }
+    SignInProfileLabel(page.signInName, sizeof(page.signInName));
+    AddSettingsRow(page, SETTINGS_CONTROL_DROP, Tr(STR_SIGN_IN_AT_START), SETTINGS_ROW_SIGN_IN, page.signInName);
+    AddSettingsRow(page, SETTINGS_CONTROL_BUTTON, Tr(STR_SETUP_ROW), SETTINGS_ROW_RUN_SETUP, Tr(STR_SETUP_RUN_AGAIN),
+                   Tr(STR_SETUP_RUN_AGAIN_HELP));
+
+    AddSettingsHeading(page, STR_SETTINGS_ABOUT);
+    {
+        // Named as people know them; the board tells a 360 S or E from the
+        // original, and one of them - Corona - is in both.
+        const ConsoleBoard board = GetConsoleBoard();
+        const char *model = board == BOARD_TRINITY     ? "Xbox 360 S"
+                            : board == BOARD_CORONA    ? "Xbox 360 S/E"
+                            : board == BOARD_WINCHESTER ? "Xbox 360 E"
+                                                       : "Xbox 360";
+        if (board == BOARD_UNKNOWN)
+            _snprintf(page.console, sizeof(page.console), "%s", model);
+        else
+            _snprintf(page.console, sizeof(page.console), "%s (%s)", model, ConsoleBoardName(board));
+        page.console[sizeof(page.console) - 1] = '\0';
+        AddSettingsRow(page, SETTINGS_CONTROL_NONE, Tr(STR_CHECK_CONSOLE), SETTINGS_ROW_NONE, page.console);
+    }
+    FormatKernelVersion(page.kernel, sizeof(page.kernel));
+    AddSettingsRow(page, SETTINGS_CONTROL_NONE, Tr(STR_SYSTEM_KERNEL), SETTINGS_ROW_NONE, page.kernel);
+    AddSettingsRow(page, SETTINGS_CONTROL_NONE, Tr(STR_APP_NAME), SETTINGS_ROW_NONE, CURRENT_VERSION);
+    // Where the Store's details and art come from - LaunchBox's and MobCat's
+    // are community work, and say so here.
+    AddSettingsRow(page, SETTINGS_CONTROL_BUTTON, Tr(STR_GAME_INFO_FROM), SETTINGS_ROW_CREDITS, Tr(STR_CREDITS),
+                   "Xbox Live" SETTINGS_MIDDOT "LaunchBox" SETTINGS_MIDDOT "MobCat" SETTINGS_MIDDOT "XboxUnity");
+}
+
+static void BuildInternetPage(SettingsPage &page)
+{
+    unsigned long address = 0;
+    const DWORD link = NetworkNow(&address);
+    page.linkShown = link;
+    page.addressShown = address;
+
+    AddSettingsHeading(page, STR_HEADING_CONNECTION);
+    const int mbps = (link & XNET_ETHERNET_LINK_100MBPS) ? 100 : (link & XNET_ETHERNET_LINK_10MBPS) ? 10 : 0;
+    if (!(link & XNET_ETHERNET_LINK_ACTIVE))
+        TrFormat(page.network, sizeof(page.network), STR_SYSTEM_NOT_CONNECTED);
+    else if (link & XNET_ETHERNET_LINK_WIRELESS)
+        TrFormat(page.network, sizeof(page.network), STR_NETWORK_WIFI);
+    else if (mbps > 0)
+        TrFormat(page.network, sizeof(page.network), STR_NETWORK_CABLE_SPEED, TrNum(mbps));
+    else
+        TrFormat(page.network, sizeof(page.network), STR_NETWORK_CABLE);
+    page.network[sizeof(page.network) - 1] = '\0';
+    AddSettingsRow(page, SETTINGS_CONTROL_NONE, Tr(STR_NETWORK_STATUS), SETTINGS_ROW_NONE, page.network);
+
+    _snprintf(page.address, sizeof(page.address), "%s", Tr(STR_STORAGE_NONE));
+    if (address != 0)
+    {
+        IN_ADDR in;
+        in.s_addr = address;
+        XNetInAddrToString(in, page.address, sizeof(page.address));
+    }
+    page.address[sizeof(page.address) - 1] = '\0';
+    AddSettingsRow(page, SETTINGS_CONTROL_NONE, Tr(STR_SYSTEM_IP_ADDRESS), SETTINGS_ROW_NONE, page.address);
+    AddSettingsRow(page, SETTINGS_CONTROL_BUTTON, Tr(STR_SPEED_TEST), SETTINGS_ROW_SPEED_TEST, Tr(STR_RUN_TEST),
+                   Tr(STR_CHECKS_HOW_FAST_YOUR_INTERNET));
+
+    // FTP: where to point a PC, and what to sign in with, while it runs.
+    AddSettingsHeading(page, STR_HEADING_ON_YOUR_NETWORK);
+    if (FtpServerRunning() && address != 0)
+    {
+        char user[64], password[64], url[64];
+        FtpCredentials(user, sizeof(user), password, sizeof(password));
+        TrFormat(url, sizeof(url), STR_FTP_URL, page.address);
+        url[sizeof(url) - 1] = '\0';
+        TrFormat(page.ftpHelp, sizeof(page.ftpHelp), STR_FTP_HELP_ON, url, user, password);
+    }
+    else
+        TrFormat(page.ftpHelp, sizeof(page.ftpHelp),
+                 FtpSetting() && !FtpServerRunning() ? STR_FTP_NOT_RUNNING : STR_FTP_HELP);
+    page.ftpHelp[sizeof(page.ftpHelp) - 1] = '\0';
+    AddSettingsSwitch(page, STR_FTP_SERVER, SETTINGS_ROW_FTP, FtpSetting(), page.ftpHelp);
+
+    // The online sign-in after the local one, for Insignia or a stealth
+    // server (#29): off unless wanted, so a console is never offered Live.
+    AddSettingsHeading(page, STR_COVER_XBOX_LIVE);
+    AddSettingsSwitch(page, STR_SIGN_IN_TO_LIVE, SETTINGS_ROW_SIGN_IN_LIVE, SignInToLiveSetting(),
+                      Tr(STR_SIGN_IN_TO_LIVE_HELP));
+}
+
+static void BuildCustomizationPage(SettingsPage &page)
+{
+    AddSettingsHeading(page, STR_HEADING_LOOK);
+    AddSettingsChoice(page, STR_TEXT_SIZE, SETTINGS_ROW_TEXT_SIZE);
+    AddSettingsRow(page, SETTINGS_CONTROL_BUTTON, Tr(STR_BANNERS_HEADING), SETTINGS_ROW_BANNERS, Tr(STR_CHOOSE),
+                   Tr(STR_BANNERS_KIND_HELP));
+
+    AddSettingsHeading(page, STR_HEADING_STARTUP);
+    AddSettingsChoice(page, STR_STARTUP_ANIMATION, SETTINGS_ROW_STARTUP_ANIMATION);
+    if (StartupStyleSetting() != UI_STARTUP_OFF)
+        AddSettingsChoice(page, STR_STARTUP_PLAYS, SETTINGS_ROW_STARTUP_PLAYS);
+
+    AddSettingsHeading(page, STR_HEADING_SOUND);
+    AddSettingsSwitch(page, STR_NAVIGATION_SOUNDS, SETTINGS_ROW_SOUNDS, UiSoundsSetting());
+    AddSettingsSwitch(page, STR_BACKGROUND_MUSIC, SETTINGS_ROW_MUSIC, MusicSetting(), Tr(STR_BACKGROUND_MUSIC_HELP));
+    if (MusicSetting())
+    {
+        MusicTrackSetting(page.musicTrack, sizeof(page.musicTrack));
+        int bundledCount = 0;
+        const OmniTrack *bundled = OmniMusic(&bundledCount);
+        for (int i = 0; i < bundledCount; ++i)
+            if (strcmp(bundled[i].id, page.musicTrack) == 0)
+                _snprintf(page.musicTrack, sizeof(page.musicTrack), "%s", bundled[i].name);
+        char *dot = strrchr(page.musicTrack, '.');
+        if (dot != NULL && _stricmp(dot, ".mp3") == 0)
+            *dot = '\0';
+        if (page.musicTrack[0] == '\0')
+            _snprintf(page.musicTrack, sizeof(page.musicTrack), "%s", Tr(STR_MUSIC_ALL));
+        page.musicTrack[sizeof(page.musicTrack) - 1] = '\0';
+        AddSettingsRow(page, SETTINGS_CONTROL_DROP, Tr(STR_MUSIC), SETTINGS_ROW_MUSIC_TRACK, page.musicTrack);
+
+        const int volume = MusicVolumeSetting();
+        _snprintf(page.musicVolume, sizeof(page.musicVolume), "%d%%", volume);
+        page.musicVolume[sizeof(page.musicVolume) - 1] = '\0';
+        AddSettingsRow(page, SETTINGS_CONTROL_SLIDER, Tr(STR_MUSIC_VOLUME), SETTINGS_ROW_MUSIC_VOLUME, page.musicVolume)
+            .fraction = volume / 100.0f;
+    }
+}
+
+// Where a kind of thing goes: its folder's name, and A picks another.
+static void AddPlaceRow(SettingsPage &page, const char *label, SettingsRow action, int place, const char *path,
+                        const char *help = NULL)
+{
+    char *name = page.placeName[place];
+    const size_t size = sizeof(page.placeName[place]);
+    if (FolderExistsRecently(path))
+        FolderDisplayName(path, name, size);
+    else
+        _snprintf(name, size, "%s", path);
+    name[size - 1] = '\0';
+    AddSettingsRow(page, SETTINGS_CONTROL_DROP, label, action, name, help);
+}
+
+static void BuildDownloadsPage(SettingsPage &page, const char *gamesPath)
+{
+    AddSettingsHeading(page, STR_ARCHIVE_ORG_ROW);
+    {
+        // Signed in or not - however the keys got there. Neither key is shown.
+        std::string accessKey, secretKey;
+        const bool haveKeys = LoadSavedKeys(accessKey, secretKey);
+        AddSettingsRow(page, haveKeys ? SETTINGS_CONTROL_DROP : SETTINGS_CONTROL_BUTTON, Tr(STR_HEADING_ACCOUNT),
+                       SETTINGS_ROW_KEYS, Tr(haveKeys ? STR_SIGNED_IN_STATUS : STR_SIGN_IN), Tr(STR_SIGN_IN_ROW_HELP))
+            .accent = !haveKeys;
+    }
+
+    // The PC helper: whether it's used, and which PC.
+    AddSettingsHeading(page, STR_PC_HELPER);
+    {
+        char pcName[64];
+        const PcHelperStatus helper = GetPcHelperStatus(pcName, sizeof(pcName));
+        page.helperShown = helper;
+        _snprintf(page.helperName, sizeof(page.helperName), "%s", pcName);
+        page.helperName[sizeof(page.helperName) - 1] = '\0';
+        const bool paired = HelperPaired(helper);
+        if (paired)
+            AddSettingsSwitch(page, STR_HELPER_USE, SETTINGS_ROW_HELPER_USE, PcHelperUseSetting(),
+                              Tr(STR_STORE_DOWNLOADS_GO_THROUGH_YOUR_2));
+        // What's running, in the line under it.
+        switch (helper)
+        {
+        case PC_HELPER_PAIRED_ONLINE:
+            page.helperHelp[0] = '\0';
+            break;
+        case PC_HELPER_PAIRED_OFFLINE:
+            TrFormat(page.helperHelp, sizeof(page.helperHelp), STR_HELPER_PAIRED_OFFLINE);
+            break;
+        case PC_HELPER_FOUND:
+            TrFormat(page.helperHelp, sizeof(page.helperHelp), STR_HELPER_FOUND, pcName);
+            break;
+        case PC_HELPER_UPDATE_HELPER:
+            TrFormat(page.helperHelp, sizeof(page.helperHelp), STR_HELPER_UPDATE_HELPER, pcName);
+            break;
+        case PC_HELPER_UPDATE_APP:
+            TrFormat(page.helperHelp, sizeof(page.helperHelp), STR_HELPER_UPDATE_APP, pcName);
+            break;
+        default:
+            TrFormat(page.helperHelp, sizeof(page.helperHelp), STR_LOOKS_FOR_OMNI360_HELPER_ON_YOUR);
+            break;
+        }
+        page.helperHelp[sizeof(page.helperHelp) - 1] = '\0';
+        _snprintf(page.helperPc, sizeof(page.helperPc), "%s", pcName[0] != '\0' ? pcName : Tr(STR_PAIRED));
+        page.helperPc[sizeof(page.helperPc) - 1] = '\0';
+        AddSettingsRow(page, paired ? SETTINGS_CONTROL_DROP : SETTINGS_CONTROL_BUTTON, Tr(STR_HELPER_YOUR_PC),
+                       SETTINGS_ROW_HELPER_PC,
+                       paired ? page.helperPc : Tr(helper == PC_HELPER_FOUND ? STR_PAIR : STR_FIND_PC), page.helperHelp);
+    }
+
+    // One row a kind, always all of them: where the Store, disc installs and
+    // the Homebrew store put what they bring.
+    AddSettingsHeading(page, STR_WHERE_NEW_THINGS_GO);
+    AddPlaceRow(page, Tr(STR_NAV_GAMES), SETTINGS_ROW_GAMES_FOLDER, 0, gamesPath);
+    AddSettingsSwitch(page, STR_GAMES_ASK, SETTINGS_ROW_GAMES_ASK, GamesAskOn(), Tr(STR_GAMES_ASK_HELP));
+    {
+        // Original Xbox games: with the rest, or a folder of their own.
+        char og[MAX_TEXT_LENGTH];
+        if (OgInstallFolder(gamesPath, og, sizeof(og)))
+            AddPlaceRow(page, Tr(STR_FILTER_ORIGINAL_XBOX), SETTINGS_ROW_OG_INSTALL, 1, og);
+        else
+            AddSettingsRow(page, SETTINGS_CONTROL_DROP, Tr(STR_FILTER_ORIGINAL_XBOX), SETTINGS_ROW_OG_INSTALL,
+                           Tr(STR_PLACE_OG_WITH_GAMES));
+    }
+    // A drive's what's picked, so a drive's what it shows.
+    DriveOfPath(g_contentBase, page.placeName[2], sizeof(page.placeName[2]));
+    page.placeName[2][strcspn(page.placeName[2], ":")] = '\0';
+    AddSettingsRow(page, SETTINGS_CONTROL_DROP, Tr(STR_PLACE_ADDONS), SETTINGS_ROW_ADDONS_DRIVE, page.placeName[2]);
+    AddSettingsSwitch(page, STR_ADDONS_FOLLOW, SETTINGS_ROW_ADDONS_FOLLOW, AddOnsFollowGameOn(),
+                      Tr(STR_ADDONS_FOLLOW_HELP));
+    static const FolderKind kinds[4] = { FOLDER_APPS, FOLDER_HOMEBREW, FOLDER_EMULATORS, FOLDER_PORTS };
+    for (int k = 0; k < 4; ++k)
+    {
+        char install[MAX_TEXT_LENGTH];
+        int depth;
+        bool isSet;
+        KindInstallFolder(kinds[k], install, sizeof(install), &depth, &isSet);
+        AddPlaceRow(page, Tr(kFolderKindPages[kinds[k]]), SETTINGS_ROW_KIND_INSTALL, 3 + k, install,
+                    FolderExistsRecently(install) ? NULL : Tr(STR_PLACE_MADE_LATER));
+        page.args[page.count - 1] = kinds[k];
+    }
+
+    AddSettingsHeading(page, STR_HEADING_INSTALLING);
+    AddSettingsChoice(page, STR_INSTALL_GAMES_AS, SETTINGS_ROW_INSTALL_TYPE, Tr(STR_STORE_AND_DISCS_OG_ALWAYS_GOD));
+    AddSettingsChoice(page, STR_DISC_READ_SPEED, SETTINGS_ROW_DISC_SPEED, Tr(STR_DISC_READ_SPEED_HELP));
+    AddSettingsSwitch(page, STR_EJECT_DISC_AFTER_INSTALL, SETTINGS_ROW_EJECT, EjectAfterInstallSetting());
+}
+
+static void BuildHomePage(SettingsPage &page)
+{
+    AddSettingsRow(page, SETTINGS_CONTROL_BUTTON, Tr(STR_EDIT_HOME), SETTINGS_ROW_EDIT_HOME, Tr(STR_OPEN),
+                   Tr(STR_EDIT_HOME_HELP));
+    char inUse[64];
+    ThemeInUse(inUse, sizeof(inUse));
+    _snprintf(page.themeHelp, sizeof(page.themeHelp), "%s%s%s", inUse, inUse[0] != '\0' ? SETTINGS_MIDDOT : "",
+              Tr(STR_THEME_ROW_HELP));
+    page.themeHelp[sizeof(page.themeHelp) - 1] = '\0';
+    AddSettingsRow(page, SETTINGS_CONTROL_BUTTON, Tr(STR_THEME), SETTINGS_ROW_THEME, Tr(STR_CHOOSE), page.themeHelp);
+    AddSettingsRow(page, SETTINGS_CONTROL_BUTTON, Tr(STR_WALLPAPER), SETTINGS_ROW_WALLPAPER, Tr(STR_CHOOSE));
+    AddSettingsChoice(page, STR_HOME_B_OPENS, SETTINGS_ROW_HOME_B);
+}
+
+// A folder's line: what was found in it, a kind at a time - it can be looked
+// in for games and apps both - then what's particular to it.
+static void FolderRowHelp(const LibraryFolderRow &folder, const ScanProgressSnapshot &progress, char *out, size_t size)
+{
+    out[0] = '\0';
+    if (!folder.exists)
+    {
+        TrFormat(out, size, STR_FOLDER_GONE_HELP);
+        out[size - 1] = '\0';
+        return;
+    }
+    bool scanning = false;
+    for (int k = 0; k < FOLDER_KIND_COUNT; ++k)
+    {
+        const int found = folder.counts[k];
+        if (found == FOLDER_COUNT_NONE)
+            continue;
+        if (found < 0 || (progress.running && (k == FOLDER_GAMES) != progress.apps))
+        {
+            scanning = true;
+            continue;
+        }
+        char part[48];
+        if (k == FOLDER_GAMES)
+            TrCount(part, sizeof(part), STR_COUNT_GAME, STR_COUNT_GAMES, found);
+        else if (k == FOLDER_EMULATORS)
+            TrCount(part, sizeof(part), STR_COUNT_EMULATOR, STR_COUNT_EMULATORS, found);
+        else if (k == FOLDER_PORTS)
+            TrCount(part, sizeof(part), STR_COUNT_PORT, STR_COUNT_PORTS, found);
+        else // apps and homebrew: apps, as their pages show them
+            TrCount(part, sizeof(part), STR_COUNT_APP, STR_COUNT_APPS, found);
+        part[sizeof(part) - 1] = '\0';
+        const size_t used = strlen(out);
+        _snprintf(out + used, size - used, "%s%s", used > 0 ? SETTINGS_MIDDOT : "", part);
+    }
+    if (scanning)
+        ScanningRowStatus(progress, folder.path, out, size);
+    out[size - 1] = '\0';
+    if (folder.role == FOLDER_ROLE_ALWAYS)
+    {
+        const size_t used = strlen(out);
+        _snprintf(out + used, size - used, "%s%s", used > 0 ? SETTINGS_MIDDOT : "", Tr(STR_ALWAYS_LOOKED_IN));
+        out[size - 1] = '\0';
+    }
+    if (folder.depth != FOLDER_GAME_DEPTH && !folder.content)
+    {
+        // Its depth, when it isn't the usual one.
+        char depth[48];
+        TrFormat(depth, sizeof(depth), STR_SCAN_DEPTH_VALUE, TrNum(folder.depth));
+        depth[sizeof(depth) - 1] = '\0';
+        const size_t used = strlen(out);
+        _snprintf(out + used, size - used, "%s%s", used > 0 ? SETTINGS_MIDDOT : "", depth);
+        out[size - 1] = '\0';
+    }
+}
+
+static void BuildLibraryPage(SettingsPage &page)
+{
+    AddSettingsHeading(page, STR_WHERE_OMNI360_LOOKS);
+    ScanProgressSnapshot progress;
+    ScanProgressGet(&progress);
+
+    // Every folder looked in, with the page its contents show on: one you
+    // added opens its menu. The ones there whatever you do - where a kind
+    // installs, a drive's Content folder - have only a scan depth, or
+    // nothing, to change.
+    for (int i = 0; i < g_folderRowCount && i < MAX_FOLDER_ROWS; ++i)
+    {
+        const LibraryFolderRow &folder = g_folderRows[i];
+        FolderDisplayName(folder.path, page.folderLabel[i], sizeof(page.folderLabel[i]));
+        FolderRowHelp(folder, progress, page.folderHelp[i], sizeof(page.folderHelp[i]));
+        const char *kinds = Tr(kFolderKindPages[folder.kind]);
+        const bool added = folder.role == FOLDER_ROLE_ADDED;
+        if (!added)
+        {
+            char *all = page.folderKinds[i];
+            all[0] = '\0';
+            for (int k = 0; k < FOLDER_KIND_COUNT; ++k)
+            {
+                if (folder.counts[k] == FOLDER_COUNT_NONE)
+                    continue;
+                const size_t used = strlen(all);
+                _snprintf(all + used, sizeof(page.folderKinds[i]) - used, "%s%s", used > 0 ? " + " : "",
+                          Tr(kFolderKindPages[k]));
+            }
+            all[sizeof(page.folderKinds[i]) - 1] = '\0';
+            if (all[0] != '\0')
+                kinds = all;
+        }
+        const bool opens = added || folder.installs != 0;
+        SettingsRowView &row = AddSettingsRow(page, opens ? SETTINGS_CONTROL_DROP : SETTINGS_CONTROL_NONE,
+                                              folder.content ? page.folderLabel[i] : folder.path,
+                                              opens ? SETTINGS_ROW_LIBRARY_FOLDER : SETTINGS_ROW_NONE, kinds,
+                                              page.folderHelp[i]);
+        row.missing = !folder.exists;
+        page.args[page.count - 1] = i;
+    }
+    AddSettingsRow(page, SETTINGS_CONTROL_BUTTON, Tr(STR_ADD_PATH), SETTINGS_ROW_ADD_FOLDER, Tr(STR_SETTINGS_ADD),
+                   Tr(STR_PICK_ANOTHER_FOLDER_OF_GAMES));
+
+    AddSettingsHeading(page, STR_HEADING_FINDING_GAMES);
+    AddSettingsRow(page, SETTINGS_CONTROL_BUTTON, Tr(STR_LOOK_FOR_NEW_GAMES), SETTINGS_ROW_SCAN_NOW, Tr(STR_SCAN_NOW));
+    AddSettingsSwitch(page, STR_AUTOSCAN, SETTINGS_ROW_AUTOSCAN, AutoScanOn(), Tr(STR_AUTOSCAN_HELP));
+
+    AddSettingsHeading(page, STR_HEADING_SHOWING_GAMES);
+    AddSettingsSwitch(page, STR_GROUP_MULTIDISC, SETTINGS_ROW_GROUP_MULTIDISC, GroupMultiDiscOn(),
+                      Tr(STR_GROUP_MULTIDISC_HELP));
+    AddSettingsSwitch(page, STR_FILE_TITLE_NAMES, SETTINGS_ROW_FILE_TITLE_NAMES, FileTitleNamesOn(),
+                      Tr(STR_FILE_TITLE_NAMES_HELP));
+    AddSettingsRow(page, SETTINGS_CONTROL_BUTTON, Tr(STR_MISSING_GAME_ICONS), SETTINGS_ROW_RESYNC_LIBRARY,
+                   Tr(STR_GET_ICONS));
+    {
+        // SteamGridDB's art in the pickers, with a key of your own. Not shown.
+        char steamGrid[STEAMGRID_KEY_LEN];
+        SteamGridKey(steamGrid, sizeof(steamGrid));
+        const bool haveKey = steamGrid[0] != '\0';
+        SecureZeroMemory(steamGrid, sizeof(steamGrid));
+        AddSettingsRow(page, haveKey ? SETTINGS_CONTROL_DROP : SETTINGS_CONTROL_BUTTON, Tr(STR_STEAMGRIDDB_ROW),
+                       SETTINGS_ROW_STEAMGRID, Tr(haveKey ? STR_STEAMGRIDDB_KEY_SET : STR_STEAMGRIDDB_ADD_KEY),
+                       Tr(STR_STEAMGRIDDB_ROW_HELP));
+    }
+    // Aurora's library, brought over - only where there's an Aurora.
+    if (AuroraThere())
+        AddSettingsRow(page, SETTINGS_CONTROL_BUTTON, Tr(STR_AURORA_IMPORT_ROW), SETTINGS_ROW_AURORA_IMPORT,
+                       Tr(STR_AURORA_IMPORT), Tr(STR_AURORA_ROW_HELP));
+}
+
+static void BuildInGamePage(SettingsPage &page)
+{
+    // All of these need DashLaunch's plugins: said plainly where it isn't
+    // running (#129).
+    const bool dashLaunch = DashLaunchLoaded();
+    const char *needs = Tr(STR_NEEDS_DASHLAUNCH);
+    AddSettingsHeading(page, STR_HEADING_XBOX_GUIDE);
+    AddSettingsSwitch(page, STR_GUIDE_HOME, SETTINGS_ROW_GUIDE_HOME, GuideHomeOn(),
+                      dashLaunch ? Tr(STR_GUIDE_HOME_HELP) : needs);
+    AddSettingsSwitch(page, STR_GUIDE_TEMPS, SETTINGS_ROW_GUIDE_TEMPS, GuideTempsOn(), Tr(STR_GUIDE_TEMPS_HELP));
+    AddSettingsHeading(page, STR_HEADING_WHILE_YOU_PLAY);
+    AddSettingsSwitch(page, STR_PLAY_TIME, SETTINGS_ROW_PLAY_TIME, PlayTimeOn(),
+                      dashLaunch ? Tr(STR_PLAY_TIME_HELP) : needs);
+    AddSettingsChoice(page, STR_TRAINER_MENU, SETTINGS_ROW_TRAINER_MENU, dashLaunch ? Tr(STR_TRAINER_MENU_HELP) : needs);
+}
+
 static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char *gamesPath)
 {
-    std::string accessKey, secretKey;
-    const bool haveKeys = LoadSavedKeys(accessKey, secretKey);
     page.count = 0;
-    page.subtitle[0] = '\0';
     if (page.section < 0 || page.section >= SETTINGS_SECTION_COUNT)
-        page.section = SETTINGS_SECTION_GENERAL;
+        page.section = SETTINGS_SECTION_SYSTEM;
 
-    // On every rebuild, as before the sections: the folder list stays current
-    // whichever section is showing.
+    // On every rebuild, whichever section is showing: the folder list stays
+    // current.
     BuildLibraryFolders(gamesPath);
     FindLibraryFolders(lib);
 
-    if (page.section == SETTINGS_SECTION_STORAGE)
+    switch (page.section)
     {
-        // No rows: the Storage page itself is drawn in the section's place
-        // (the Settings branch of the draw and input code).
-    }
-
-    // Library: the folders it's read from, then Refresh below.
-    if (page.section == SETTINGS_SECTION_ASSETS)
-    {
-        {
-            int apps = 0;
-            for (int sh = 0; sh < SHELF_COUNT && g_shelvesRead; ++sh)
-                apps += g_shelves[sh].count;
-            char games[48], appsText[48];
-            TrCount(games, sizeof(games), STR_COUNT_GAME, STR_COUNT_GAMES, lib.count);
-            TrCount(appsText, sizeof(appsText), STR_COUNT_APP, STR_COUNT_APPS, apps);
-            games[sizeof(games) - 1] = appsText[sizeof(appsText) - 1] = '\0';
-            _snprintf(page.subtitle, sizeof(page.subtitle), "%s" SETTINGS_MIDDOT "%s", games, appsText);
-            page.subtitle[sizeof(page.subtitle) - 1] = '\0';
-        }
-
-        // --- Where new things go ---
-        // One row a kind, always all of them: where the Store, disc installs
-        // and the Homebrew store put what they bring. A is Change.
-        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_WHERE_NEW_THINGS_GO));
-        {
-            FolderDisplayName(gamesPath, page.placeStatus[0], sizeof(page.placeStatus[0]));
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_NAV_GAMES)).status = page.placeStatus[0];
-            AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_CHANGE), SETTINGS_ROW_GAMES_FOLDER,
-                               Tr(STR_PLACE_GAMES_HELP));
-            AddSettingsControl(page, SETTINGS_CONTROL_CHECK, Tr(STR_GAMES_ASK), SETTINGS_ROW_GAMES_ASK,
-                               Tr(STR_GAMES_ASK_HELP));
-            page.rows[page.count - 1].controls[1].on = GamesAskOn();
-
-            // Original Xbox games: with the rest, or a folder of their own.
-            {
-                char og[MAX_TEXT_LENGTH];
-                if (OgInstallFolder(gamesPath, og, sizeof(og)))
-                    FolderDisplayName(og, page.placeStatus[5], sizeof(page.placeStatus[5]));
-                else
-                    _snprintf(page.placeStatus[5], sizeof(page.placeStatus[5]), "%s", Tr(STR_PLACE_OG_WITH_GAMES));
-                page.placeStatus[5][sizeof(page.placeStatus[5]) - 1] = '\0';
-                AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_FILTER_ORIGINAL_XBOX)).status = page.placeStatus[5];
-                AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_CHANGE), SETTINGS_ROW_OG_INSTALL,
-                                   Tr(STR_PLACE_OG_HELP));
-            }
-
-            // A drive's what's picked, so a drive's what it shows.
-            DriveOfPath(g_contentBase, page.placeStatus[1], sizeof(page.placeStatus[1]));
-            page.placeStatus[1][strcspn(page.placeStatus[1], ":")] = '\0';
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_PLACE_ADDONS)).status = page.placeStatus[1];
-            AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_CHANGE), SETTINGS_ROW_ADDONS_DRIVE,
-                               Tr(STR_PLACE_ADDONS_HELP));
-            AddSettingsControl(page, SETTINGS_CONTROL_CHECK, Tr(STR_ADDONS_FOLLOW), SETTINGS_ROW_ADDONS_FOLLOW,
-                               Tr(STR_ADDONS_FOLLOW_HELP));
-            page.rows[page.count - 1].controls[1].on = AddOnsFollowGameOn();
-
-            static const FolderKind kinds[4] = { FOLDER_APPS, FOLDER_HOMEBREW, FOLDER_EMULATORS, FOLDER_PORTS };
-            for (int k = 0; k < 4; ++k)
-            {
-                char *status = page.placeStatus[k < 3 ? 2 + k : 6]; // 5 is Original Xbox's
-                char install[MAX_TEXT_LENGTH];
-                int depth;
-                bool isSet;
-                KindInstallFolder(kinds[k], install, sizeof(install), &depth, &isSet);
-                if (FolderExistsRecently(install))
-                    FolderDisplayName(install, status, sizeof(page.placeStatus[0]));
-                else
-                    TrFormat(status, sizeof(page.placeStatus[0]), STR_MADE_ON_FIRST_INSTALL, install);
-                status[sizeof(page.placeStatus[0]) - 1] = '\0';
-                AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(kFolderKindPages[kinds[k]])).status = status;
-                AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_CHANGE), SETTINGS_ROW_KIND_INSTALL,
-                                   Tr(STR_PLACE_KIND_HELP));
-                page.args[page.count - 1] = kinds[k];
-            }
-        }
-        for (int i = 0; i < 7; ++i)
-            page.placeStatus[i][sizeof(page.placeStatus[i]) - 1] = '\0';
-
-        // --- Where Omni360 looks ---
-        // As Aurora's Manage Paths: adding one, reading them all again, and
-        // whether that happens at start. A folder's own things - its scan
-        // depth, another in its place, removing it - are A on its row.
-        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_WHERE_OMNI360_LOOKS));
-        AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_ADD_PATH), SETTINGS_ROW_ADD_FOLDER,
-                           Tr(STR_PICK_ANOTHER_FOLDER_OF_GAMES));
-        AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_SCAN_NOW), SETTINGS_ROW_SCAN_NOW,
-                           Tr(STR_SCAN_NOW_HELP));
-        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, Tr(STR_AUTOSCAN), SETTINGS_ROW_AUTOSCAN,
-                           Tr(STR_AUTOSCAN_HELP));
-        page.rows[page.count - 1].controls[2].on = AutoScanOn();
-        // Its own row: a row holds at most SETTINGS_MAX_CONTROLS (3), and the
-        // heading row above already has three.
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_GROUP_MULTIDISC));
-        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_GROUP_MULTIDISC,
-                           Tr(STR_GROUP_MULTIDISC_HELP));
-        page.rows[page.count - 1].controls[0].on = GroupMultiDiscOn();
-        // Aurora's library, brought over - only where there's an Aurora.
-        if (AuroraThere())
-        {
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_AURORA_IMPORT_ROW));
-            AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_AURORA_IMPORT), SETTINGS_ROW_AURORA_IMPORT,
-                               Tr(STR_AURORA_IMPORT_HELP));
-        }
-
-        ScanProgressSnapshot progress;
-        ScanProgressGet(&progress);
-
-        // Every folder looked in. The ones that are there whatever you do -
-        // where a kind installs, a drive's Content folder - say why, in blue,
-        // and can't be removed or changed here.
-        for (int i = 0; i < g_folderRowCount; ++i)
-        {
-            const LibraryFolderRow &folder = g_folderRows[i];
-            char *status = page.folderStatus[i];
-            const size_t statusSize = sizeof(page.folderStatus[i]);
-            char *help = page.folderHelp[i];
-            const size_t helpSize = sizeof(page.folderHelp[i]);
-            const FolderKind shownKind = ShownFolderKind(folder);
-            const char *kindName = Tr(kFolderKindPages[shownKind]);
-            FolderDisplayName(folder.path, page.folderLabel[i], sizeof(page.folderLabel[i]));
-            SettingsRowView &row = AddSettingsRow(page, SETTINGS_VIEW_FOLDER,
-                                                  folder.content ? page.folderLabel[i] : folder.path);
-            page.args[page.count - 1] = i;
-            if (folder.role == FOLDER_ROLE_ADDED || folder.installs != 0)
-                page.actions[page.count - 1][0] = SETTINGS_ROW_LIBRARY_FOLDER;
-
-            // Its counts, a kind at a time - a folder can be looked in for
-            // games and apps both.
-            status[0] = '\0';
-            bool scanning = false;
-            for (int k = 0; k < FOLDER_KIND_COUNT; ++k)
-            {
-                const int found = folder.counts[k];
-                if (found == FOLDER_COUNT_NONE)
-                    continue;
-                if (found < 0 || (progress.running && (k == FOLDER_GAMES) != progress.apps))
-                {
-                    scanning = true;
-                    continue;
-                }
-                char part[48];
-                if (k == FOLDER_GAMES)
-                    TrCount(part, sizeof(part), STR_COUNT_GAME, STR_COUNT_GAMES, found);
-                else if (k == FOLDER_EMULATORS)
-                    TrCount(part, sizeof(part), STR_COUNT_EMULATOR, STR_COUNT_EMULATORS, found);
-                else if (k == FOLDER_PORTS)
-                    TrCount(part, sizeof(part), STR_COUNT_PORT, STR_COUNT_PORTS, found);
-                else // apps and homebrew: apps, as their pages show them
-                    TrCount(part, sizeof(part), STR_COUNT_APP, STR_COUNT_APPS, found);
-                part[sizeof(part) - 1] = '\0';
-                const size_t used = strlen(status);
-                _snprintf(status + used, statusSize - used, "%s%s", used > 0 ? SETTINGS_MIDDOT : "", part);
-            }
-            if (scanning)
-                ScanningRowStatus(progress, folder.path, status, statusSize);
-            TrFormat(help, helpSize, STR_FOLDER_SHOWN_HELP, Tr(kFolderKindPages[folder.kind]));
-
-            if (!folder.exists)
-            {
-                TrFormat(status, statusSize, STR_NOT_FOUND);
-                row.missing = true;
-                TrFormat(help, helpSize, STR_FOLDER_GONE_HELP);
-            }
-            else if (folder.role == FOLDER_ROLE_ALWAYS)
-            {
-                // Looked in whatever you do: it says so, and the help line
-                // says why - a kind installs there, or it's the console's.
-                char counts[96];
-                _snprintf(counts, sizeof(counts), "%s", status);
-                counts[sizeof(counts) - 1] = '\0';
-                // Quietly: most rows are this, so it's the ordinary case,
-                // not the one to look at.
-                _snprintf(status, statusSize, "%s%s%s", Tr(STR_ALWAYS_LOOKED_IN), counts[0] ? SETTINGS_MIDDOT : "",
-                          counts);
-                if (folder.installs & 1u)
-                    TrFormat(help, helpSize, STR_GAMES_FOLDER_LOCKED_HELP);
-                else if (folder.og && folder.installs == 0)
-                    TrFormat(help, helpSize, STR_OG_FOLDER_LOCKED_HELP);
-                else if (folder.installs != 0)
-                    TrFormat(help, helpSize, STR_KIND_FOLDER_LOCKED_HELP, Tr(kFolderKindPages[RowDepthKind(folder)]));
-                else
-                    TrFormat(help, helpSize, STR_CONTENT_FOLDER_HELP_PATH, folder.path);
-            }
-            if (folder.depth != FOLDER_GAME_DEPTH && !folder.content)
-            {
-                // Its depth after the count, when it isn't the usual one.
-                char depth[32];
-                TrFormat(depth, sizeof(depth), STR_DEPTH_N, TrNum(folder.depth));
-                depth[sizeof(depth) - 1] = '\0';
-                const size_t used = strlen(status);
-                _snprintf(status + used, statusSize - used, SETTINGS_MIDDOT "%s", depth);
-            }
-            status[statusSize - 1] = '\0';
-            help[helpSize - 1] = '\0';
-            row.status = status;
-            row.help = help;
-
-            // What it holds, beside it, as Disc read speed's value is. A
-            // folder that's looked in whatever you do shows its kinds there
-            // too, fixed - so every row's counts and kinds line up.
-            if (folder.role != FOLDER_ROLE_ADDED)
-            {
-                char *kinds = page.folderKinds[i];
-                kinds[0] = '\0';
-                for (int k = 0; k < FOLDER_KIND_COUNT; ++k)
-                {
-                    if (folder.counts[k] == FOLDER_COUNT_NONE)
-                        continue;
-                    const size_t used = strlen(kinds);
-                    _snprintf(kinds + used, sizeof(page.folderKinds[i]) - used, "%s%s", used > 0 ? " + " : "",
-                              Tr(kFolderKindPages[k]));
-                }
-                kinds[sizeof(page.folderKinds[i]) - 1] = '\0';
-                SettingsControlView &fixed = row.controls[0];
-                memset(&fixed, 0, sizeof(fixed));
-                fixed.kind = SETTINGS_CONTROL_VALUE;
-                fixed.label = kinds;
-                fixed.fixedValue = true;
-                fixed.compact = true;
-                fixed.pressA = folder.installs != 0; // A: Scan depth
-                row.controlCount = 1;
-                continue;
-            }
-            SettingsControlView &c = row.controls[0];
-            memset(&c, 0, sizeof(c));
-            c.kind = SETTINGS_CONTROL_VALUE;
-            c.label = kindName;
-            c.valueIndex = shownKind;
-            c.valueCount = FOLDER_KIND_COUNT;
-            c.compact = true;
-            c.pressA = true; // A: the folder's options
-            row.controlCount = 1;
-        }
-    }
-
-    // Personalize: the theme, its accent, and Home's wallpaper. Left and
-    // right change the first two, and the page changes with them.
-    if (page.section == SETTINGS_SECTION_PERSONALIZE)
-    {
-        // Under four headings, so the page reads as groups and not one long list.
-        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_LOOK));
-        // The theme: a whole look, picked from a list - Edit Home changes it
-        // from there.
-        {
-            // Static: the row keeps this pointer and draws from it later.
-            static char inUse[64];
-            ThemeInUse(inUse, sizeof(inUse));
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_THEME));
-            AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, inUse, SETTINGS_ROW_THEME, Tr(STR_THEMES_HELP));
-        }
-
-        // Everything about Home itself - its games, its background, what's
-        // round its edges - is in Edit Home, on Home.
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_EDIT_HOME));
-        AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_EDIT_HOME_BUTTON), SETTINGS_ROW_EDIT_HOME,
-                           Tr(STR_EDIT_HOME_HELP));
-
-        {
-            // The theme and its accent are in Edit Home, with the colours
-            // that start from them.
-
-            const StringId sizeNames[UI_TEXT_SIZE_COUNT] = { STR_TEXT_SIZE_SMALL, STR_TEXT_SIZE_MEDIUM,
-                                                             STR_TEXT_SIZE_LARGE };
-            const int size = TextSizeSetting();
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_TEXT_SIZE));
-            AddSettingsControl(page, SETTINGS_CONTROL_VALUE, Tr(sizeNames[size]), SETTINGS_ROW_TEXT_SIZE,
-                               Tr(STR_TEXT_SIZE_HELP));
-            {
-                SettingsControlView &c = page.rows[page.count - 1].controls[0];
-                c.valueIndex = size;
-                c.valueCount = UI_TEXT_SIZE_COUNT;
-            }
-
-            // What the games are drawn as is Home's, in Edit Home; Games + Apps
-            // has covers, as the Store does.
-        }
-
-        // Each kind's banner down the left of its box art: A picks it.
-        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_BANNERS_HEADING));
-        static const int kKindOrder[COVER_BANNER_KIND_COUNT] = {
-            COVER_BANNER_KIND_360, COVER_BANNER_KIND_ARCADE,   COVER_BANNER_KIND_INDIE,    COVER_BANNER_KIND_XBOX,
-            COVER_BANNER_KIND_APP, COVER_BANNER_KIND_HOMEBREW, COVER_BANNER_KIND_EMULATOR, COVER_BANNER_KIND_PORT
-        };
-        for (int i = 0; i < COVER_BANNER_KIND_COUNT; ++i)
-        {
-            const int kind = kKindOrder[i];
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(kBannerKindNames[kind]));
-            AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, BannerName(CoverBannerDefault(kind)),
-                               SETTINGS_ROW_BANNER, Tr(STR_BANNERS_KIND_HELP));
-            page.args[page.count - 1] = kind;
-        }
-        const StringId alignNames[BOLD_ALIGN_COUNT] = { STR_BANNERS_ALIGN_LEFT, STR_BANNERS_ALIGN_CENTRE,
-                                                        STR_BANNERS_ALIGN_RIGHT };
-        const int align = BannerAlignSetting();
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_BANNERS_ALIGN));
-        AddSettingsControl(page, SETTINGS_CONTROL_VALUE, Tr(alignNames[align]), SETTINGS_ROW_BANNER_ALIGN,
-                           Tr(STR_BANNERS_ALIGN_HELP));
-        {
-            SettingsControlView &c = page.rows[page.count - 1].controls[0];
-            c.valueIndex = align;
-            c.valueCount = BOLD_ALIGN_COUNT;
-        }
-
-        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_SOUND));
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_NAVIGATION_SOUNDS));
-        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_SOUNDS,
-                           Tr(STR_A_SOFT_TICK_AS_YOU));
-        page.rows[page.count - 1].controls[0].on = UiSoundsSetting();
-
-        // Background music: off unless turned on; then which, and how loud.
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_BACKGROUND_MUSIC));
-        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_MUSIC, Tr(STR_BACKGROUND_MUSIC_HELP));
-        page.rows[page.count - 1].controls[0].on = MusicSetting();
-        if (MusicSetting())
-        {
-            // Static: the rows keep these pointers and draw from them later.
-            static char trackLabel[128];
-            MusicTrackSetting(trackLabel, sizeof(trackLabel));
-            int bundledCount = 0;
-            const OmniTrack *bundled = OmniMusic(&bundledCount);
-            for (int i = 0; i < bundledCount; ++i)
-                if (strcmp(bundled[i].id, trackLabel) == 0)
-                    _snprintf(trackLabel, sizeof(trackLabel), "%s", bundled[i].name);
-            char *dot = strrchr(trackLabel, '.');
-            if (dot != NULL && _stricmp(dot, ".mp3") == 0)
-                *dot = '\0';
-            if (trackLabel[0] == '\0')
-            {
-                _snprintf(trackLabel, sizeof(trackLabel), "%s", Tr(STR_MUSIC_ALL));
-                trackLabel[sizeof(trackLabel) - 1] = '\0';
-            }
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_MUSIC));
-            AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, trackLabel, SETTINGS_ROW_MUSIC_TRACK, Tr(STR_MUSIC_HELP));
-
-            static char volumeLabel[16];
-            const int volume = MusicVolumeSetting();
-            _snprintf(volumeLabel, sizeof(volumeLabel), "%d%%", volume);
-            volumeLabel[sizeof(volumeLabel) - 1] = '\0';
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_MUSIC_VOLUME));
-            AddSettingsControl(page, SETTINGS_CONTROL_VALUE, volumeLabel, SETTINGS_ROW_MUSIC_VOLUME,
-                               Tr(STR_MUSIC_VOLUME_HELP));
-            SettingsControlView &v = page.rows[page.count - 1].controls[0];
-            v.valueIndex = volume / 10 - 1;
-            v.valueCount = 10;
-        }
-
-        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_STARTUP));
-        {
-            const int style = StartupStyleSetting();
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_STARTUP_ANIMATION));
-            char video[128] = "";
-            if (style == UI_STARTUP_VIDEO)
-                StartupVideoSetting(video, sizeof(video));
-            AddSettingsControl(page, SETTINGS_CONTROL_VALUE, Tr(kStartupStyleNames[style]),
-                               SETTINGS_ROW_STARTUP_ANIMATION,
-                               Tr(style != UI_STARTUP_VIDEO ? STR_STARTUP_ANIMATION_HELP
-                                  : video[0] != '\0' ? STR_STARTUP_VIDEO_CHANGE_HELP : STR_STARTUP_VIDEO_PICK_HELP));
-            SettingsControlView &c = page.rows[page.count - 1].controls[0];
-            c.pressA = style == UI_STARTUP_VIDEO;
-            c.valueIndex = style;
-            c.valueCount = UI_STARTUP_STYLE_COUNT;
-            if (style != UI_STARTUP_OFF)
-            {
-                const bool always = StartupPlaysAlways();
-                AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_STARTUP_PLAYS));
-                AddSettingsControl(page, SETTINGS_CONTROL_VALUE,
-                                   Tr(always ? STR_STARTUP_PLAYS_ALWAYS : STR_STARTUP_PLAYS_POWER_ON),
-                                   SETTINGS_ROW_STARTUP_PLAYS, Tr(STR_STARTUP_PLAYS_HELP));
-                SettingsControlView &p = page.rows[page.count - 1].controls[0];
-                p.valueIndex = always ? 0 : 1;
-                p.valueCount = 2;
-            }
-        }
-
-        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_NAVIGATION));
-        // What B does on Home, and Back with it in the swap (issue #59).
-        {
-            const StringId bNames[HOME_B_COUNT] = { STR_EXIT, STR_SYSTEM, STR_EH_NOTHING };
-            const int bOpens = HomeBOpens();
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_HOME_B_OPENS));
-            AddSettingsControl(page, SETTINGS_CONTROL_VALUE, Tr(bNames[bOpens]), SETTINGS_ROW_HOME_B,
-                               Tr(STR_HOME_B_OPENS_HELP));
-            SettingsControlView &c = page.rows[page.count - 1].controls[0];
-            c.valueIndex = bOpens;
-            c.valueCount = HOME_B_COUNT;
-        }
-
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_FILE_TITLE_NAMES));
-        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_FILE_TITLE_NAMES,
-                           Tr(STR_FILE_TITLE_NAMES_HELP));
-        page.rows[page.count - 1].controls[0].on = FileTitleNamesOn();
-    }
-
-    if (page.section == SETTINGS_SECTION_GENERAL)
-    {
-        // In three groups, under headings as Library's rows are.
-        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_ACCOUNT));
-        // Signed in or not - however the keys got there. Neither key is shown.
-        TrFormat(page.keysStatus, sizeof(page.keysStatus), haveKeys ? STR_SIGNED_IN_STATUS : STR_NOT_SIGNED_IN_STATUS);
-        page.keysStatus[sizeof(page.keysStatus) - 1] = '\0';
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_ARCHIVE_ORG_ROW)).status = page.keysStatus;
-        AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, haveKeys ? Tr(STR_CHANGE) : Tr(STR_SIGN_IN), SETTINGS_ROW_KEYS,
-                           haveKeys ? Tr(STR_CHANGE_ACCOUNT_HELP) : Tr(STR_SIGN_IN_ROW_HELP));
-        if (haveKeys)
-            AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_SIGN_OUT), SETTINGS_ROW_REMOVE_KEYS,
-                               Tr(STR_SIGN_OUT_HELP));
-
-        {
-            static char signInLabel[32];
-            SignInProfileLabel(signInLabel, sizeof(signInLabel));
-            // The profile as the row's status, and a button that says
-            // what it does - not one labelled with the value.
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_SIGN_IN_AT_START)).status = signInLabel;
-            AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_CHANGE), SETTINGS_ROW_SIGN_IN,
-                               Tr(STR_SIGN_IN_AT_START_HELP));
-        }
-
-        // The online sign-in after the local one, for Insignia/stealth (#29):
-        // off unless wanted, so a liveblock console is never offered Live.
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_SIGN_IN_TO_LIVE));
-        // liveblock is DashLaunch's: not named where it isn't running (#129).
-        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_SIGN_IN_LIVE,
-                           Tr(DashLaunchLoaded() ? STR_SIGN_IN_TO_LIVE_HELP : STR_SIGN_IN_TO_LIVE_HELP_NO_DASHLAUNCH));
-        page.rows[page.count - 1].controls[0].on = SignInToLiveSetting();
-
-        // SteamGridDB's art in the pickers, with a key of your own. Not shown.
-        {
-            char steamGrid[STEAMGRID_KEY_LEN];
-            SteamGridKey(steamGrid, sizeof(steamGrid));
-            const bool haveKey = steamGrid[0] != '\0';
-            SecureZeroMemory(steamGrid, sizeof(steamGrid));
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_STEAMGRIDDB_ROW)).status =
-                Tr(haveKey ? STR_STEAMGRIDDB_KEY_SET : STR_STEAMGRIDDB_NO_KEY);
-            AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(haveKey ? STR_CHANGE : STR_STEAMGRIDDB_ADD_KEY),
-                               SETTINGS_ROW_STEAMGRID, Tr(STR_STEAMGRIDDB_ROW_HELP));
-            if (haveKey)
-                AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_REMOVE), SETTINGS_ROW_STEAMGRID_REMOVE,
-                                   Tr(STR_STEAMGRIDDB_REMOVE_HELP));
-        }
-
-
-        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_DISCS));
-        // How fast a disc install reads: left and right change it.
-        const char *const speedNames[DISC_SPEED_FULL] = { Tr(STR_SPEED_SLOWEST), Tr(STR_SPEED_SLOW), Tr(STR_SPEED_FAST),
-                                                           Tr(STR_SPEED_FULL) };
-        const int speed = DiscSpeedSetting();
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_DISC_READ_SPEED));
-        AddSettingsControl(page, SETTINGS_CONTROL_VALUE, speedNames[speed - 1], SETTINGS_ROW_NONE,
-                           speed == DISC_SPEED_FULL
-                               ? Tr(STR_THE_FASTEST_IF_A_DISC)
-                               : Tr(STR_SLOWER_AND_GENTLER_ON_A));
-        {
-            SettingsControlView &c = page.rows[page.count - 1].controls[0];
-            c.valueIndex = speed - 1;
-            c.valueCount = DISC_SPEED_FULL;
-        }
-
-        // How a Store download or a disc installs: left and right change it.
-        const bool asFolder = InstallAsFolderSetting();
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_INSTALL_GAMES_AS));
-        AddSettingsControl(page, SETTINGS_CONTROL_VALUE, asFolder ? Tr(STR_FOLDER_DEFAULT_XEX) : Tr(STR_GAMES_ON_DEMAND),
-                           SETTINGS_ROW_INSTALL_TYPE, Tr(STR_STORE_AND_DISCS_OG_ALWAYS_GOD));
-        {
-            SettingsControlView &c = page.rows[page.count - 1].controls[0];
-            c.valueIndex = asFolder ? 1 : 0;
-            c.valueCount = 2;
-        }
-
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_EJECT_DISC_AFTER_INSTALL));
-        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_EJECT,
-                           Tr(STR_OPENS_THE_TRAY_ONCE_A));
-        page.rows[page.count - 1].controls[0].on = EjectAfterInstallSetting();
-
-
-        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_NETWORK));
-        // The PC helper: what's running, and pairing with it.
-        {
-            char pcName[64];
-            const PcHelperStatus helper = GetPcHelperStatus(pcName, sizeof(pcName));
-            page.helperShown = helper;
-            strncpy(page.helperName, pcName, sizeof(page.helperName) - 1);
-            page.helperName[sizeof(page.helperName) - 1] = '\0';
-            switch (helper)
-            {
-            case PC_HELPER_PAIRED_ONLINE:
-                TrFormat(page.helperStatus, sizeof(page.helperStatus), STR_HELPER_PAIRED_ONLINE, pcName);
-                break;
-            case PC_HELPER_PAIRED_OFFLINE:
-                TrFormat(page.helperStatus, sizeof(page.helperStatus), STR_HELPER_PAIRED_OFFLINE);
-                break;
-            case PC_HELPER_FOUND:
-                TrFormat(page.helperStatus, sizeof(page.helperStatus), STR_HELPER_FOUND, pcName);
-                break;
-            case PC_HELPER_UPDATE_HELPER:
-                TrFormat(page.helperStatus, sizeof(page.helperStatus), STR_HELPER_UPDATE_HELPER, pcName);
-                break;
-            case PC_HELPER_UPDATE_APP:
-                TrFormat(page.helperStatus, sizeof(page.helperStatus), STR_HELPER_UPDATE_APP, pcName);
-                break;
-            default:
-                TrFormat(page.helperStatus, sizeof(page.helperStatus), STR_NOT_FOUND);
-                break;
-            }
-            page.helperStatus[sizeof(page.helperStatus) - 1] = '\0';
-            // A helper on another protocol keeps Use and Unpair when it's the
-            // paired one; it comes back by itself once the older side updates.
-            const bool paired = helper == PC_HELPER_PAIRED_ONLINE || helper == PC_HELPER_PAIRED_OFFLINE ||
-                                ((helper == PC_HELPER_UPDATE_HELPER || helper == PC_HELPER_UPDATE_APP) &&
-                                 PcHelperIsPaired());
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_PC_HELPER)).status = page.helperStatus;
-            if (paired)
-            {
-                AddSettingsControl(page, SETTINGS_CONTROL_CHECK, Tr(STR_USE), SETTINGS_ROW_HELPER_USE,
-                                   Tr(STR_STORE_DOWNLOADS_GO_THROUGH_YOUR_2));
-                page.rows[page.count - 1].controls[0].on = PcHelperUseSetting();
-                AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_UNPAIR), SETTINGS_ROW_HELPER_UNPAIR,
-                                   Tr(STR_STOPS_USING_THIS_PC_YOU));
-                // Paired, but nothing heard: its address may have changed.
-                if (helper == PC_HELPER_PAIRED_OFFLINE)
-                    AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_FIND_PC), SETTINGS_ROW_HELPER_SCAN,
-                                       Tr(STR_LOOKS_FOR_YOUR_PC_AGAIN));
-            }
-            else if (helper == PC_HELPER_FOUND)
-            {
-                AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_PAIR), SETTINGS_ROW_HELPER_PAIR,
-                                   Tr(STR_RUN_OMNI360_HELPER_ON_YOUR));
-            }
-            else
-            {
-                // Nothing heard, so nothing to pair with yet - go and look.
-                AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_FIND_PC), SETTINGS_ROW_HELPER_SCAN,
-                                   Tr(STR_LOOKS_FOR_OMNI360_HELPER_ON_YOUR));
-            }
-        }
-
-        // FTP: where to point a PC, and what to sign in with, while it runs.
-        {
-            char user[64], password[64];
-            FtpCredentials(user, sizeof(user), password, sizeof(password));
-            char address[32] = "";
-            XNADDR xna;
-            memset(&xna, 0, sizeof(xna));
-            const DWORD flags = XNetGetTitleXnAddr(&xna);
-            if (flags != XNET_GET_XNADDR_PENDING && !(flags & XNET_GET_XNADDR_NONE) && xna.ina.s_addr != 0)
-                XNetInAddrToString(xna.ina, address, sizeof(address));
-            if (!FtpServerRunning())
-                TrFormat(page.ftpStatus, sizeof(page.ftpStatus), FtpSetting() ? STR_FTP_NOT_RUNNING : STR_FTP_OFF);
-            else if (address[0] == '\0')
-                TrFormat(page.ftpStatus, sizeof(page.ftpStatus), STR_SYSTEM_NOT_CONNECTED);
-            // The address on the row; what to sign in with only in the help
-            // line, while the row has focus - first, so it's what's read.
-            _snprintf(page.ftpHelp, sizeof(page.ftpHelp), "%s", Tr(STR_FTP_HELP));
-            if (FtpServerRunning() && address[0] != '\0')
-            {
-                TrFormat(page.ftpStatus, sizeof(page.ftpStatus), STR_FTP_URL, address);
-                TrFormat(page.ftpHelp, sizeof(page.ftpHelp), STR_FTP_HELP_SIGN_IN, user, password, Tr(STR_FTP_HELP));
-            }
-            page.ftpStatus[sizeof(page.ftpStatus) - 1] = '\0';
-            page.ftpHelp[sizeof(page.ftpHelp) - 1] = '\0';
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_FTP_SERVER)).status = page.ftpStatus;
-            AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_FTP, page.ftpHelp);
-            page.rows[page.count - 1].controls[0].on = FtpSetting();
-        }
-        // One control: at start. Turning it on sets the clock now as well,
-        // so there's no separate Set now beside it.
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_SET_CLOCK_FROM_INTERNET));
-        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_CLOCK_SYNC, Tr(STR_SETS_THE_CLOCK_EACH_TIME));
-        page.rows[page.count - 1].controls[0].on = ClockSyncAtStart();
-
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_SPEED_TEST));
-        AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_RUN_TEST), SETTINGS_ROW_SPEED_TEST,
-                           Tr(STR_CHECKS_HOW_FAST_YOUR_INTERNET));
-
-        // The Xbox Guide's Xbox Home, as Omni360 Home.
-        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_XBOX_GUIDE));
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_GUIDE_HOME));
-        // These need DashLaunch's plugins: said plainly where it isn't running (#129).
-        const bool dashLaunchHere = DashLaunchLoaded();
-        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_GUIDE_HOME,
-                           Tr(dashLaunchHere ? STR_GUIDE_HOME_HELP : STR_GUIDE_HOME_HELP_NO_DASHLAUNCH));
-        page.rows[page.count - 1].controls[0].on = GuideHomeOn();
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_GUIDE_TEMPS));
-        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_GUIDE_TEMPS, Tr(STR_GUIDE_TEMPS_HELP));
-        page.rows[page.count - 1].controls[0].on = GuideTempsOn();
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_PLAY_TIME));
-        AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_PLAY_TIME,
-                           Tr(dashLaunchHere ? STR_PLAY_TIME_HELP : STR_PLAY_TIME_HELP_NO_DASHLAUNCH));
-        page.rows[page.count - 1].controls[0].on = PlayTimeOn();
-        {
-            static const StringId shortcutNames[TRAINER_MENU_SHORTCUTS] = {
-                STR_TRAINER_MENU_BACK_RB, STR_TRAINER_MENU_BACK_LB, STR_TRAINER_MENU_LB_RB,
-                STR_TRAINER_MENU_BACK_START, STR_TRAINER_MENU_OFF
-            };
-            const int shortcut = TrainerMenuShortcutSetting();
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_TRAINER_MENU));
-            AddSettingsControl(page, SETTINGS_CONTROL_VALUE, Tr(shortcutNames[shortcut]), SETTINGS_ROW_TRAINER_MENU,
-                               Tr(dashLaunchHere ? STR_TRAINER_MENU_HELP : STR_TRAINER_MENU_HELP_NO_DASHLAUNCH));
-            SettingsControlView &c = page.rows[page.count - 1].controls[0];
-            c.valueIndex = shortcut;
-            c.valueCount = TRAINER_MENU_SHORTCUTS;
-        }
-
-        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_SETUP));
-        {
-            const bool dashLaunch = DashLaunchLoaded();
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_SETUP_ROW_POWER_ON)).status =
-                dashLaunch ? NULL : Tr(STR_POWER_ON_NEEDS_DASHLAUNCH);
-            AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_POWER_ON,
-                               Tr(dashLaunch ? STR_POWER_ON_HELP : STR_SETUP_NEEDS_DASHLAUNCH_HELP));
-            page.rows[page.count - 1].controls[0].on = dashLaunch && StartsAtPowerOn();
-        }
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_SETUP_ROW));
-        AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_SETUP_RUN_AGAIN), SETTINGS_ROW_RUN_SETUP,
-                           Tr(STR_SETUP_RUN_AGAIN_HELP));
-    }
-
-    if (page.section == SETTINGS_SECTION_ASSETS)
-    {
-        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_HEADING_GAME_ICONS));
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_MISSING_GAME_ICONS));
-        AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_GET_ICONS), SETTINGS_ROW_RESYNC_LIBRARY,
-                           Tr(STR_GET_ICONS_HELP));
-
-        // The art saved on the console, and how much of the drive it takes.
-        MeasureCache(false);
-        page.cacheShown = g_cacheGeneration;
-        if (page.cacheShown == 0)
-            _snprintf(page.cacheStatus, sizeof(page.cacheStatus), "%s", Tr(STR_CACHE_MEASURING));
-        else
-            FormatBytes(g_cacheBytes, page.cacheStatus, sizeof(page.cacheStatus));
-        page.cacheStatus[sizeof(page.cacheStatus) - 1] = '\0';
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_CACHE)).status = page.cacheStatus;
-        AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_CLEAR_CACHE), SETTINGS_ROW_CLEAR_CACHE,
-                           Tr(STR_CLEAR_CACHE_HELP));
-    }
-
-    if (page.section == SETTINGS_SECTION_LANGUAGE)
-    {
-        // The clock first, since the list below can run long: what the
-        // language says, or 12- or 24-hour pinned. Left and right change it.
-        {
-            static const StringId clockNames[CLOCK_STYLE_COUNT] = { STR_CLOCK_FOLLOW_LANGUAGE, STR_CLOCK_12_HOUR,
-                                                                    STR_CLOCK_24_HOUR };
-            const ClockStyle style = GetClockStyle();
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_CLOCK_SETTING));
-            AddSettingsControl(page, SETTINGS_CONTROL_VALUE, Tr(clockNames[style]), SETTINGS_ROW_CLOCK,
-                               Tr(STR_CLOCK_HELP));
-            SettingsControlView &c = page.rows[page.count - 1].controls[0];
-            c.valueIndex = (int)style;
-            c.valueCount = CLOCK_STYLE_COUNT;
-        }
-
-        // A heading with Refresh - for files copied beside Omni360 since it
-        // started - then every language on a row of its own, as Aurora lists
-        // them: its name, who translated it, and a tick on the one in use.
-        AddSettingsRow(page, SETTINGS_VIEW_HEADING, Tr(STR_LANGUAGES_HEADING));
-        AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_LANGUAGE_REFRESH), SETTINGS_ROW_LANGUAGE_REFRESH,
-                           Tr(STR_LANGUAGE_REFRESH_HELP));
-
-        static char help[200];
-        const int current = CurrentLanguage();
-        if (current > 0 && TranslatedCount() < (int)STR_COUNT)
-        {
-            char done[16], all[16];
-            _snprintf(done, sizeof(done), "%d", TranslatedCount());
-            done[sizeof(done) - 1] = '\0';
-            _snprintf(all, sizeof(all), "%d", (int)STR_COUNT);
-            all[sizeof(all) - 1] = '\0';
-            TrFormat(help, sizeof(help), STR_LANGUAGE_PARTIAL_HELP, done, all);
-        }
-        else
-            TrFormat(help, sizeof(help), STR_LANGUAGE_IN_USE_HELP);
-
-        for (int i = 0; i < LanguageCount() && page.count < MAX_SETTINGS_ROWS; ++i)
-        {
-            SettingsRowView &row = AddSettingsRow(page, SETTINGS_VIEW_LINE, LanguageName(i));
-            row.flag = LanguageFlag(i); // "" for none keeps the names lined up all the same
-            const char *contributor = LanguageContributor(i);
-            if (LanguageMachineTranslated(i))
-                row.status = Tr(STR_MACHINE_TRANSLATED);
-            else if (contributor[0] != '\0')
-                row.status = contributor;
-            page.args[page.count - 1] = i;
-            AddSettingsControl(page, SETTINGS_CONTROL_CHECK, NULL, SETTINGS_ROW_LANGUAGE,
-                               i == current ? help : Tr(STR_LANGUAGE_PICK_HELP));
-            page.rows[page.count - 1].controls[0].on = (i == current);
-            page.rows[page.count - 1].controls[0].radio = true; // one language at a time
-        }
-    }
-
-    if (page.section == SETTINGS_SECTION_ABOUT)
-    {
-        // The version, and whether there's a newer one.
-        UpdateInfo update;
-        const UpdateState state = GetUpdateState(&update, NULL);
-        switch (state)
-        {
-        case UPDATE_AVAILABLE:
-            TrFormat(page.updatesStatus, sizeof(page.updatesStatus), STR_UPDATES_AVAILABLE_STATUS, CURRENT_VERSION,
-                     update.version);
-            TrFormat(page.updatesHelp, sizeof(page.updatesHelp), STR_UPDATES_AVAILABLE_HELP, update.version);
-            break;
-        case UPDATE_CHECKING:
-            TrFormat(page.updatesStatus, sizeof(page.updatesStatus), STR_UPDATES_CHECKING_STATUS, CURRENT_VERSION);
-            break;
-        case UPDATE_CURRENT:
-            TrFormat(page.updatesStatus, sizeof(page.updatesStatus), STR_UPDATES_CURRENT_STATUS, CURRENT_VERSION);
-            break;
-        case UPDATE_FAILED:
-            TrFormat(page.updatesStatus, sizeof(page.updatesStatus), STR_UPDATES_FAILED_STATUS, CURRENT_VERSION);
-            break;
-        default:
-            _snprintf(page.updatesStatus, sizeof(page.updatesStatus), "%s", CURRENT_VERSION);
-            break;
-        }
-        page.updatesStatus[sizeof(page.updatesStatus) - 1] = '\0';
-        page.updatesHelp[sizeof(page.updatesHelp) - 1] = '\0';
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_UPDATES)).status = page.updatesStatus;
-        if (state == UPDATE_AVAILABLE)
-            AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_WHATS_NEW), SETTINGS_ROW_UPDATES, page.updatesHelp);
-        else
-            AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_CHECK_NOW), SETTINGS_ROW_UPDATES,
-                               Tr(STR_ASKS_GITHUB_FOR_THE_LATEST));
-
-        // The release notes log, from the same GitHub releases check.
-        AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_RELEASE_NOTES));
-        AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_VIEW), SETTINGS_ROW_RELEASE_NOTES,
-                           Tr(STR_RELEASE_NOTES_HELP));
-
-        // What happens at start, on a row of its own - three checkboxes on
-        // the Updates row were too many.
-        {
-            static const StringId atStartNames[UPDATES_AT_START_COUNT] = {
-                STR_UPDATES_AT_START_OFF, STR_UPDATES_AT_START_CHECK, STR_UPDATES_AT_START_INSTALL };
-            const int mode = UpdatesAtStart();
-            AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_UPDATES_AT_START));
-            AddSettingsControl(page, SETTINGS_CONTROL_VALUE, Tr(atStartNames[mode]), SETTINGS_ROW_UPDATES_AT_START,
-                               Tr(STR_UPDATES_AT_START_HELP));
-            SettingsControlView &c = page.rows[page.count - 1].controls[0];
-            c.valueIndex = mode;
-            c.valueCount = UPDATES_AT_START_COUNT;
-        }
-
-        {
-            static char versionInfo[96];
-            char kernel[32];
-            FormatKernelVersion(kernel, sizeof(kernel));
-            // Omni360's own version is on the Updates row above.
-            _snprintf(versionInfo, sizeof(versionInfo), "%s", kernel);
-            versionInfo[sizeof(versionInfo) - 1] = '\0';
-            SettingsRowView &row = AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_SYSTEM_KERNEL));
-            row.status = versionInfo;
-            row.help = Tr(STR_BACK_ON_HOME_SHOWS_MORE);
-        }
-
-        // Where the Store's details and art come from - LaunchBox's and
-        // MobCat's are community work, and say so here.
-        {
-            SettingsRowView &row = AddSettingsRow(page, SETTINGS_VIEW_LINE, Tr(STR_GAME_INFO_FROM));
-            row.status = "Xbox Live  \xC2\xB7  LaunchBox  \xC2\xB7  MobCat  \xC2\xB7  XboxUnity";
-            AddSettingsControl(page, SETTINGS_CONTROL_BUTTON, Tr(STR_VIEW), SETTINGS_ROW_CREDITS,
-                               Tr(STR_GAME_INFO_VIEW_HELP));
-        }
+    case SETTINGS_SECTION_SYSTEM:        BuildSystemPage(page); break;
+    case SETTINGS_SECTION_INTERNET:      BuildInternetPage(page); break;
+    case SETTINGS_SECTION_CUSTOMIZATION: BuildCustomizationPage(page); break;
+    case SETTINGS_SECTION_DOWNLOADS:     BuildDownloadsPage(page, gamesPath); break;
+    case SETTINGS_SECTION_HOME:          BuildHomePage(page); break;
+    case SETTINGS_SECTION_LIBRARY:       BuildLibraryPage(page); break;
+    case SETTINGS_SECTION_IN_GAME:       BuildInGamePage(page); break;
+    default:                             break; // Storage has no rows: its page is drawn in their place
     }
 
     // The focus where it was, on a row that's still there.
@@ -19613,9 +19435,6 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
         page.focusRow++;
     while (page.focusRow > 0 && !SettingsRowFocusable(page.rows[page.focusRow]))
         page.focusRow--; // the last row only tells you something
-    const int controls = page.rows[page.focusRow].controlCount;
-    if (page.focusCol > controls - 1)
-        page.focusCol = controls > 0 ? controls - 1 : 0;
 }
 
 // Up and down: the next row that takes focus.
@@ -19626,24 +19445,41 @@ static void StepSettingsRow(SettingsPage &page, int direction)
         if (SettingsRowFocusable(page.rows[i]))
         {
             page.focusRow = i;
-            page.focusCol = 0;
             return;
         }
     }
 }
 
-// Whether the PC helper has started, stopped or changed since General's
-// rows were made - its row and buttons follow it while the page is open.
-static bool SettingsHelperChanged(const SettingsPage &page)
+// Whether something a page shows has changed since its rows were made: the
+// PC helper starting or stopping, an update getting on, the network.
+static bool SettingsPageOutdated(const SettingsPage &page)
 {
-    // The cache's size, once it's been measured.
-    if (page.section == SETTINGS_SECTION_ASSETS)
-        return page.cacheShown != g_cacheGeneration;
-    if (page.section != SETTINGS_SECTION_GENERAL)
+    if (page.section == SETTINGS_SECTION_SYSTEM)
+        return page.updateStepShown != g_updateStep; // a check's answer sets settingsStale itself
+    if (page.section == SETTINGS_SECTION_INTERNET)
+    {
+        static DWORD askedAt = 0;
+        if (GetTickCount() - askedAt < 1000)
+            return false;
+        askedAt = GetTickCount();
+        unsigned long address = 0;
+        const DWORD link = NetworkNow(&address);
+        return link != page.linkShown || address != page.addressShown;
+    }
+    if (page.section != SETTINGS_SECTION_DOWNLOADS)
         return false;
     char pcName[64];
     const PcHelperStatus helper = GetPcHelperStatus(pcName, sizeof(pcName));
     return helper != page.helperShown || strcmp(pcName, page.helperName) != 0;
+}
+
+// To a section, from its top.
+static void OpenSettingsSection(SettingsPage &page, int section, const Library &lib, const char *gamesPath)
+{
+    page.section = section;
+    page.focusRow = 0;
+    page.scroll = 0.0f;
+    BuildSettingsPage(page, lib, gamesPath);
 }
 
 // LB and RB, or up and down its sidebar: the next section, built now so the
@@ -19652,13 +19488,8 @@ static bool SettingsHelperChanged(const SettingsPage &page)
 static void StepSettingsSection(SettingsPage &page, int direction, const Library &lib, const char *gamesPath)
 {
     const int next = page.section + direction;
-    if (next < 0 || next >= SETTINGS_SECTION_COUNT)
-        return;
-    page.section = next;
-    page.focusRow = 0;
-    page.focusCol = 0;
-    page.scroll = 0.0f;
-    BuildSettingsPage(page, lib, gamesPath);
+    if (next >= 0 && next < SETTINGS_SECTION_COUNT)
+        OpenSettingsSection(page, next, lib, gamesPath);
 }
 
 // Settings' speed test, with the saved keys if there are any - without them
@@ -20032,39 +19863,192 @@ static void ChangeGameBanner(unsigned long key, unsigned long drawn, const char 
         ShowShellToast(Tr(STR_BANNER_NOT_CHANGED), Tr(STR_BANNER_NOT_CHANGED_DETAIL), UI_TOAST_ERROR);
 }
 
-static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, char *gamesPath, size_t gamesPathSize)
+// Language: every one there is, who translated it, and at the end looking
+// for files copied beside Omni360 since it started - and reading the current
+// one again, so an edited file shows without picking another first.
+static void PickLanguageFromList()
+{
+    HoldDialogBackdrop();
+    for (;;)
+    {
+        static char partial[96];
+        const char *labels[DROP_DOWN_ROWS_MAX], *notes[DROP_DOWN_ROWS_MAX], *flags[DROP_DOWN_ROWS_MAX];
+        const int current = CurrentLanguage();
+        int count = 0;
+        for (int i = 0; i < LanguageCount() && count < DROP_DOWN_ROWS_MAX - 1; ++i)
+        {
+            const char *contributor = LanguageContributor(i);
+            labels[count] = LanguageName(i);
+            notes[count] = LanguageMachineTranslated(i) ? Tr(STR_MACHINE_TRANSLATED)
+                           : contributor[0] != '\0'     ? contributor
+                                                        : NULL;
+            flags[count] = LanguageFlag(i);
+            if (i == current && i > 0 && TranslatedCount() < (int)STR_COUNT)
+            {
+                // The one in use with lines missing: how many it has.
+                char done[16], all[16];
+                _snprintf(done, sizeof(done), "%d", TranslatedCount());
+                done[sizeof(done) - 1] = '\0';
+                _snprintf(all, sizeof(all), "%d", (int)STR_COUNT);
+                all[sizeof(all) - 1] = '\0';
+                TrFormat(partial, sizeof(partial), STR_LANGUAGE_PARTIAL_HELP, done, all);
+                partial[sizeof(partial) - 1] = '\0';
+                notes[count] = partial;
+            }
+            ++count;
+        }
+        labels[count] = Tr(STR_LANGUAGE_REFRESH);
+        notes[count] = Tr(STR_LANGUAGE_REFRESH_HELP);
+        flags[count] = NULL;
+
+        DropDownView list;
+        memset(&list, 0, sizeof(list));
+        list.heading = Tr(STR_SETTINGS_LANGUAGE);
+        list.labels = labels;
+        list.notes = notes;
+        list.flags = flags;
+        list.count = count + 1;
+        list.current = current;
+        const int picked = ShowDropDownUI(list);
+        if (picked == count)
+        {
+            FindLanguages();
+            SetLanguage(LanguageCode(CurrentLanguage()));
+            UiRefreshFaceForLanguage();
+            SetStoreLocale(XboxLocaleForLanguage());
+            ApplyBoldBanners();
+            ReloadAllBoxArt();
+            continue; // the list again, with whatever it found
+        }
+        if (picked >= 0 && picked != current)
+            PickLanguage(picked);
+        break;
+    }
+    ReleaseDialogBackdrop();
+}
+
+// Box art banners: each kind of game's, and where the bold ones' words sit.
+static void PickBanners(const Library &lib)
+{
+    static const int kKindOrder[COVER_BANNER_KIND_COUNT] = {
+        COVER_BANNER_KIND_360, COVER_BANNER_KIND_ARCADE,   COVER_BANNER_KIND_INDIE,    COVER_BANNER_KIND_XBOX,
+        COVER_BANNER_KIND_APP, COVER_BANNER_KIND_HOMEBREW, COVER_BANNER_KIND_EMULATOR, COVER_BANNER_KIND_PORT
+    };
+    static const StringId alignIds[BOLD_ALIGN_COUNT] = { STR_BANNERS_ALIGN_LEFT, STR_BANNERS_ALIGN_CENTRE,
+                                                         STR_BANNERS_ALIGN_RIGHT };
+    HoldDialogBackdrop();
+    int focus = 0;
+    for (;;)
+    {
+        const char *labels[COVER_BANNER_KIND_COUNT + 1], *notes[COVER_BANNER_KIND_COUNT + 1];
+        for (int i = 0; i < COVER_BANNER_KIND_COUNT; ++i)
+        {
+            labels[i] = Tr(kBannerKindNames[kKindOrder[i]]);
+            notes[i] = BannerName(CoverBannerDefault(kKindOrder[i]));
+        }
+        const int align = BannerAlignSetting();
+        labels[COVER_BANNER_KIND_COUNT] = Tr(STR_BANNERS_ALIGN);
+        notes[COVER_BANNER_KIND_COUNT] = Tr(alignIds[align]);
+        const int picked = PickAction(Tr(STR_BANNERS_HEADING), labels, notes, COVER_BANNER_KIND_COUNT + 1, focus);
+        if (picked < 0)
+            break;
+        focus = picked;
+        if (picked < COVER_BANNER_KIND_COUNT)
+            ChooseKindBanner(kKindOrder[picked], lib);
+        else
+        {
+            const char *aligns[BOLD_ALIGN_COUNT];
+            for (int a = 0; a < BOLD_ALIGN_COUNT; ++a)
+                aligns[a] = Tr(alignIds[a]);
+            const int to = PickValue(Tr(STR_BANNERS_ALIGN), aligns, NULL, BOLD_ALIGN_COUNT, align);
+            if (to >= 0)
+                StepBannerAlign(to - align);
+        }
+    }
+    ReleaseDialogBackdrop();
+}
+
+// Internet Archive's account: signing in, or what to do with the one signed in.
+static void RunAccountRow(SettingsOutcome &outcome)
+{
+    std::string accessKey, secretKey;
+    if (!LoadSavedKeys(accessKey, secretKey))
+    {
+        ChangeKeys(outcome);
+        return;
+    }
+    const char *labels[2] = { Tr(STR_ACCOUNT_ANOTHER), Tr(STR_SIGN_OUT) };
+    HoldDialogBackdrop();
+    const int picked = PickAction(Tr(STR_ARCHIVE_ORG_ROW), labels, NULL, 2, 0);
+    if (picked == 1)
+        RemoveKeys(outcome);
+    ReleaseDialogBackdrop();
+    if (picked == 0)
+        ChangeKeys(outcome);
+}
+
+// Your PC: the helper heard or looked for, and paired with - or, paired,
+// found again at another address, or let go of.
+static void RunHelperRow()
+{
+    char pcName[64];
+    const PcHelperStatus helper = GetPcHelperStatus(pcName, sizeof(pcName));
+    if (!HelperPaired(helper))
+    {
+        if (helper == PC_HELPER_FOUND)
+            PairPcHelper();
+        else
+            ScanForPcHelper();
+        return;
+    }
+    const char *labels[2] = { Tr(STR_FIND_PC), Tr(STR_UNPAIR) };
+    const char *notes[2] = { Tr(STR_LOOKS_FOR_YOUR_PC_AGAIN), Tr(STR_STOPS_USING_THIS_PC_YOU) };
+    HoldDialogBackdrop();
+    switch (PickAction(Tr(STR_HELPER_YOUR_PC), labels, notes, 2, 0))
+    {
+    case 0:  ScanForPcHelper(); break;
+    case 1:  UnpairPcHelper(); break;
+    default: break;
+    }
+    ReleaseDialogBackdrop();
+}
+
+// SteamGridDB: adding a key, or changing or removing the one there is.
+static void RunSteamGridRow()
+{
+    char key[STEAMGRID_KEY_LEN];
+    SteamGridKey(key, sizeof(key));
+    const bool have = key[0] != '\0';
+    SecureZeroMemory(key, sizeof(key));
+    int picked = 0;
+    HoldDialogBackdrop();
+    if (have)
+    {
+        const char *labels[2] = { Tr(STR_STEAMGRIDDB_CHANGE_KEY), Tr(STR_STEAMGRIDDB_REMOVE_KEY) };
+        picked = PickAction(Tr(STR_STEAMGRIDDB_ROW), labels, NULL, 2, 0);
+    }
+    if (picked == 0)
+        SetUpSteamGrid();
+    else if (picked == 1)
+        RemoveSteamGridKey();
+    ReleaseDialogBackdrop();
+}
+
+static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, const char *label, Library &lib, char *gamesPath,
+                                      size_t gamesPathSize)
 {
     SettingsOutcome outcome = {false, false};
 
     switch (row)
     {
-    case SETTINGS_ROW_GAMES_FOLDER: ChangeGamesFolder(lib, gamesPath, gamesPathSize, outcome); break;
-    case SETTINGS_ROW_ADDONS_DRIVE: ChangeAddOnsDrive(lib, gamesPath, outcome); break;
-    case SETTINGS_ROW_OG_INSTALL:   ChangeOgInstallFolder(lib, gamesPath, outcome); break;
-    case SETTINGS_ROW_BANNER: ChooseKindBanner(arg, lib); break;
-    case SETTINGS_ROW_KIND_INSTALL:
-        if (arg > FOLDER_GAMES && arg < FOLDER_KIND_COUNT)
-            ChangeKindInstallFolder((FolderKind)arg, gamesPath, outcome);
-        break;
-    case SETTINGS_ROW_AURORA_IMPORT: RunAuroraImport(lib, gamesPath, false); break;
-    case SETTINGS_ROW_SCAN_NOW:
-        // Every folder read again, behind the page.
-        outcome.rescanShelves = true;
-        RescanFolders(lib, gamesPath, outcome);
-        break;
-    case SETTINGS_ROW_AUTOSCAN:     ToggleAutoScan(); break;
-    case SETTINGS_ROW_GROUP_MULTIDISC: ToggleGroupMultiDisc(lib, outcome); break;
-    case SETTINGS_ROW_GAMES_ASK:    ToggleGamesAsk(); break;
-    case SETTINGS_ROW_ADDONS_FOLLOW: ToggleAddOnsFollowGame(); break;
-    case SETTINGS_ROW_GUIDE_HOME:   ToggleGuideHome(); break;
-    case SETTINGS_ROW_GUIDE_TEMPS:  ToggleGuideTemps(); break;
-    case SETTINGS_ROW_PLAY_TIME:    TogglePlayTime(); break;
-    case SETTINGS_ROW_TRAINER_MENU: StepTrainerMenuShortcut(1); break;
-    case SETTINGS_ROW_KEYS:         ChangeKeys(outcome); break;
-    case SETTINGS_ROW_REMOVE_KEYS:  RemoveKeys(outcome); break;
-    case SETTINGS_ROW_UPDATES:      ShowUpdate(); break;
+    // System
+    case SETTINGS_ROW_LANGUAGE:     PickLanguageFromList(); break;
+    case SETTINGS_ROW_UPDATES:      RunUpdateStep(); break;
     case SETTINGS_ROW_RELEASE_NOTES: ShowReleaseLog(); break;
+    case SETTINGS_ROW_CLOCK:        ToggleClock24Hour(); break;
+    case SETTINGS_ROW_CLOCK_SYNC:   ToggleClockSync(); break;
     case SETTINGS_ROW_POWER_ON:     ToggleStartAtPowerOn(); break;
+    case SETTINGS_ROW_SIGN_IN:      PickSignInProfile(); break;
     case SETTINGS_ROW_RUN_SETUP:
     {
         // Done, as it was, if it's left from the welcome.
@@ -20079,50 +20063,63 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, Library &lib, ch
         ShowAlertButtonsUI(Tr(STR_GAME_INFO_FROM), Tr(STR_GAME_INFO_FROM_HELP), NULL, ok, 1, 10, 0);
         break;
     }
-    case SETTINGS_ROW_LIBRARY_FOLDER: FolderRowMenu(arg, lib, gamesPath, outcome); break;
-    case SETTINGS_ROW_ADD_FOLDER:   AddLibraryFolder(lib, gamesPath, outcome); break;
+
+    // Internet
+    case SETTINGS_ROW_SPEED_TEST:   RunSpeedTest(gamesPath); break;
+    case SETTINGS_ROW_FTP:          ToggleFtp(); break;
+    case SETTINGS_ROW_SIGN_IN_LIVE: ToggleSignInToLive(); break;
+
+    // Customization
+    case SETTINGS_ROW_BANNERS:      PickBanners(lib); break;
+    case SETTINGS_ROW_STARTUP_ANIMATION: PickStartupStyle(); break;
     case SETTINGS_ROW_SOUNDS:       ToggleUiSounds(); break;
     case SETTINGS_ROW_MUSIC:        ToggleMusic(); break;
     case SETTINGS_ROW_MUSIC_TRACK:  PickMusic(); break;
-    case SETTINGS_ROW_STARTUP_ANIMATION: PickStartupStyle(); break;
-    case SETTINGS_ROW_FILE_TITLE_NAMES: ToggleFileTitleNames(); break;
-    case SETTINGS_ROW_HOME_B:       StepHomeBOpens(1); break;
-    case SETTINGS_ROW_CASE_BANNER:  ToggleCaseBanner(); break;
-    case SETTINGS_ROW_WALLPAPER:    RunWallpaperPicker(); break;
-    case SETTINGS_ROW_INSTALL_TYPE: ToggleInstallType(); break;
+
+    // Downloads
+    case SETTINGS_ROW_KEYS:         RunAccountRow(outcome); break;
+    case SETTINGS_ROW_HELPER_USE:   TogglePcHelperUse(); break;
+    case SETTINGS_ROW_HELPER_PC:    RunHelperRow(); break;
+    case SETTINGS_ROW_GAMES_FOLDER: ChangeGamesFolder(lib, gamesPath, gamesPathSize, outcome); break;
+    case SETTINGS_ROW_GAMES_ASK:    ToggleGamesAsk(); break;
+    case SETTINGS_ROW_OG_INSTALL:   ChangeOgInstallFolder(lib, gamesPath, outcome); break;
+    case SETTINGS_ROW_ADDONS_DRIVE: ChangeAddOnsDrive(lib, gamesPath, outcome); break;
+    case SETTINGS_ROW_ADDONS_FOLLOW: ToggleAddOnsFollowGame(); break;
+    case SETTINGS_ROW_KIND_INSTALL:
+        if (arg > FOLDER_GAMES && arg < FOLDER_KIND_COUNT)
+            ChangeKindInstallFolder((FolderKind)arg, gamesPath, outcome);
+        break;
     case SETTINGS_ROW_EJECT:        ToggleEjectAfterInstall(); break;
-    case SETTINGS_ROW_CLOCK_SYNC_NOW: SetClockNow(); break;
-    case SETTINGS_ROW_CLOCK_SYNC:   ToggleClockSync(); break;
-    case SETTINGS_ROW_SIGN_IN:      PickSignInProfile(); break;
-    case SETTINGS_ROW_SIGN_IN_LIVE: ToggleSignInToLive(); break;
-    case SETTINGS_ROW_STEAMGRID:    SetUpSteamGrid(); break;
-    case SETTINGS_ROW_STEAMGRID_REMOVE: RemoveSteamGridKey(); break;
-    case SETTINGS_ROW_FTP:          ToggleFtp(); break;
-    case SETTINGS_ROW_MANAGE_STORAGE: outcome.openStorage = true; break;
+
+    // Home
     case SETTINGS_ROW_EDIT_HOME:    outcome.editHome = true; break;
     case SETTINGS_ROW_THEME:        PickTheme(); break;
-    case SETTINGS_ROW_HELPER_PAIR:  PairPcHelper(); break;
-    case SETTINGS_ROW_HELPER_UNPAIR: UnpairPcHelper(); break;
-    case SETTINGS_ROW_HELPER_SCAN:  ScanForPcHelper(); break;
-    case SETTINGS_ROW_HELPER_USE:   TogglePcHelperUse(); break;
-    case SETTINGS_ROW_SPEED_TEST:   RunSpeedTest(gamesPath); break;
-    case SETTINGS_ROW_LANGUAGE:     PickLanguage(arg); break;
-    case SETTINGS_ROW_LANGUAGE_REFRESH:
-        // Files copied in since Omni360 started - and the current one read
-        // again, so an edited file shows without picking another first.
-        FindLanguages();
-        SetLanguage(LanguageCode(CurrentLanguage()));
-        UiRefreshFaceForLanguage();
-        SetStoreLocale(XboxLocaleForLanguage());
-        ApplyBoldBanners();
-        ReloadAllBoxArt();
+    case SETTINGS_ROW_WALLPAPER:    RunWallpaperPicker(); break;
+
+    // Library
+    case SETTINGS_ROW_LIBRARY_FOLDER: FolderRowMenu(arg, lib, gamesPath, outcome); break;
+    case SETTINGS_ROW_ADD_FOLDER:   AddLibraryFolder(lib, gamesPath, outcome); break;
+    case SETTINGS_ROW_SCAN_NOW:
+        // Every folder read again, behind the page.
+        outcome.rescanShelves = true;
+        RescanFolders(lib, gamesPath, outcome);
         break;
+    case SETTINGS_ROW_AUTOSCAN:     ToggleAutoScan(); break;
+    case SETTINGS_ROW_GROUP_MULTIDISC: ToggleGroupMultiDisc(lib, outcome); break;
+    case SETTINGS_ROW_FILE_TITLE_NAMES: ToggleFileTitleNames(); break;
     case SETTINGS_ROW_RESYNC_LIBRARY:
         StartIconSync(lib.games, lib.count);
         RescanFolders(lib, gamesPath, outcome);
         break;
-    case SETTINGS_ROW_CLEAR_CACHE:  ClearArtCache(); break;
-    default:                        break;
+    case SETTINGS_ROW_STEAMGRID:    RunSteamGridRow(); break;
+    case SETTINGS_ROW_AURORA_IMPORT: RunAuroraImport(lib, gamesPath, false); break;
+
+    // In game
+    case SETTINGS_ROW_GUIDE_HOME:   ToggleGuideHome(); break;
+    case SETTINGS_ROW_GUIDE_TEMPS:  ToggleGuideTemps(); break;
+    case SETTINGS_ROW_PLAY_TIME:    TogglePlayTime(); break;
+
+    default:                        PickSettingsChoice(row, label); break; // a value with a list
     }
 
     return outcome;
@@ -20389,11 +20386,16 @@ struct Shell
     bool queueOnRecents; // the row has the focus, not the cards below it
     bool queueRecentsHidden; // the row gave way to the cards last frame: no focus up there
 
-    // Storage: which column (0 the actions, 1 the drives) and row, and where
-    // B goes back to. sidebarOnStorage: the sidebar has focus on its storage
-    // ring rather than a page - cleared whenever the sidebar loses focus.
-    int storageColumn;
-    int storageRow;
+    // Storage: which part of the page has the focus (a StorageZone) and what
+    // in it, the drive picked (into its pills; -1 before there are any), how
+    // the rows are sorted (a StorageSort), and where B goes back to.
+    // sidebarOnStorage: the sidebar has focus on its storage ring rather
+    // than a page - cleared whenever the sidebar loses focus.
+    int storageZone;
+    int storageIndex;
+    int storageDrive;
+    int storageSort;
+    float storageScroll;
     ShellPage storageReturn;
     bool storageFromRing;
     bool sidebarOnStorage;
@@ -26188,15 +26190,14 @@ static unsigned long FocusSignature(const Shell &shell)
     const int parts[] = {
         shell.page, shell.sidebarFocused, shell.librarySelected, shell.libraryInGame,
         shell.homeFocus, shell.homeNavFocus, shell.homeSelected, shell.homeTile,
-        shell.settings.section, shell.settings.focusRow, shell.settings.focusCol, DiscSpeedSetting(),
-        InstallAsFolderSetting() ? 1 : 0,
+        shell.settings.section, shell.settings.focusRow, MusicVolumeSetting(),
         shell.queueSelected,
         shell.storeFocus, shell.storeInSection, shell.storeSection, shell.sectionFocus[shell.storeSection],
         shell.sectionRow, shell.sectionPlace,
         shell.storeInLetter, shell.storeSelected, shell.storeInGame, shell.storeGameFocus, shell.storeVersionChosen,
         shell.storeFilterOpen, shell.storeFilterFocus, FilterSignature(),
         shell.storeInHomebrew, shell.homebrewRow, shell.homebrewPlace,
-        shell.storageColumn, shell.storageRow, shell.sidebarOnStorage, shell.storageList, shell.storageListSelected,
+        shell.storageZone, shell.storageIndex, shell.storageDrive, shell.sidebarOnStorage, shell.storageList, shell.storageListSelected,
         shell.storageParts, shell.storagePartsSelected,
         g_shelves[SHELF_APPS].selected, g_shelves[SHELF_HOMEBREW].selected, g_shelves[SHELF_EMULATORS].selected,
         g_shelves[SHELF_PORTS].selected,
@@ -26372,6 +26373,7 @@ static void PublishSidebar(const Shell &shell, const Library &lib)
     for (int s = 0; s < SETTINGS_SECTION_COUNT; ++s)
         kSettingsSectionNames[s] = Tr(kSettingsSectionIds[s]);
     sidebar.sections = kSettingsSectionNames;
+    sidebar.sectionGlyphs = kSettingsSectionGlyphs;
     sidebar.sectionCount = shell.page == SHELL_PAGE_SETTINGS ? SETTINGS_SECTION_COUNT : 0;
     sidebar.section = shell.settings.section;
 
@@ -26398,34 +26400,28 @@ static void ReadRecents()
 // Storage
 // ---------------------------------------------------------------------------
 //
-// Every drive's space and what it went on, from StorageScan's latest
-// snapshot, and the things to do about it. Measured again each time the page
-// is opened; the last measurement shows meanwhile.
+// A drive at a time: how full it is and what its space went on, from
+// StorageScan's latest snapshot, a few things to do about it, and what's on
+// it, a row each. Measured again each time the page is opened; the last
+// measurement shows meanwhile. It's Settings' Storage section, and a page of
+// its own from the sidebar's ring or a tile on Home.
 
-enum StorageAction
-{
-    STORAGE_ACTION_FREE_UP,
-    STORAGE_ACTION_PARTIALS,
-    STORAGE_ACTION_LEFTOVERS,
-    STORAGE_ACTION_RESCAN,
-    STORAGE_ACTION_FILES,   // the file manager
-    STORAGE_ACTION_COUNT
-};
-
-// The view's text, kept for the frame that draws it.
+// The view's text, kept for the frame that draws it, and what the list and
+// Clean up need of it.
 struct StorageViewText
 {
-    char subtitle[96];
-    char actionDetail[STORAGE_ACTION_COUNT][96];
-    char freeLine[STORAGE_VIEW_DRIVES][96];
-    char name[STORAGE_VIEW_DRIVES][48];
-    char device[STORAGE_VIEW_DRIVES][8];
-    char shareLine[STORAGE_VIEW_DRIVES][STORAGE_SHARE_COUNT][64];
-    StorageActionView actions[STORAGE_ACTION_COUNT];
+    int driveCount;
     StorageDriveView drives[STORAGE_VIEW_DRIVES];
     int driveIndex[STORAGE_VIEW_DRIVES]; // into the snapshot's drives
-    unsigned long long partialBytes;
+    char name[STORAGE_VIEW_DRIVES][48];
+    char freeLine[STORAGE_VIEW_DRIVES][96];
+    char shareSize[STORAGE_SHARE_COUNT][32]; // the picked drive's
+    char freeSize[32];
+    char cleanUp[64];
+    unsigned long long partialBytes; // every drive's
     int partialItems;
+    unsigned long long leftoverBytes;
+    int leftoverTitles;
 };
 
 static StorageViewText g_storageText;
@@ -26454,202 +26450,30 @@ static bool StorageLeftover(const StorageTitle &t, const Shell &shell)
     return true;
 }
 
-static StoragePageView MakeStorageView(const Shell &shell)
+// The page as it opens: measured again, from its top, on the drive new games
+// go to (MakeStorageView's, for -1).
+static void StartStoragePage(Shell &shell, const Library &lib, const char *gamesPath)
 {
-    StorageViewText &v = g_storageText;
-    memset(&v, 0, sizeof(v));
-
-    // The drive new games go to - where Settings' Library says they go.
-    char gamesPath[MAX_TEXT_LENGTH];
-    GetGamesPath(gamesPath, sizeof(gamesPath));
-    char contentDrive[16];
-    DriveOfPath(gamesPath, contentDrive, sizeof(contentDrive));
-    const size_t contentDriveLen = strcspn(contentDrive, ":");
-
-    int driveCount = 0;
-    int leftoverTitles = 0;
-    unsigned long long leftoverBytes = 0, freeInAll = 0;
-    const bool measuring = StorageScanRunning();
-
-    const StorageSnapshot *snap = StorageSnapshotAcquire();
-    if (snap != NULL)
-    {
-        for (int d = 0; d < snap->driveCount && driveCount < STORAGE_VIEW_DRIVES; ++d)
-        {
-            const StorageDrive &drive = snap->drives[d];
-            v.partialBytes += drive.partialBytes;
-            v.partialItems += drive.partialItems;
-            if (!drive.present || drive.capacity == 0)
-                continue;
-            freeInAll += drive.freeBytes;
-
-            const int i = driveCount++;
-            v.driveIndex[i] = d;
-            StorageDriveView &view = v.drives[i];
-
-            if (_strnicmp(drive.name, "Usb", 3) == 0)
-                TrFormat(v.name[i], sizeof(v.name[i]), STR_STORAGE_USB_DRIVE, TrNum(atoi(drive.name + 3) + 1));
-            else
-                TrFormat(v.name[i], sizeof(v.name[i]), STR_STORAGE_HARD_DRIVE);
-            _snprintf(v.device[i], sizeof(v.device[i]), "%s", drive.name);
-            v.device[i][sizeof(v.device[i]) - 1] = '\0';
-
-            char freeText[32], totalText[32];
-            StorageBytes(drive.freeBytes, freeText, sizeof(freeText));
-            StorageBytes(drive.capacity, totalText, sizeof(totalText));
-            TrFormat(v.freeLine[i], sizeof(v.freeLine[i]), STR_STORAGE_FREE_OF, freeText, totalText);
-
-            // What the space went on. Other is what's in use that the scan
-            // doesn't account for - the system, saves, Aurora - so the three
-            // and the free space fill the bar.
-            const double cap = (double)drive.capacity;
-            const unsigned long long used = drive.capacity - drive.freeBytes;
-            const unsigned long long games = drive.bytes[STORAGE_GAME] + drive.bytes[STORAGE_DISC_INSTALL];
-            const unsigned long long extras = drive.bytes[STORAGE_DLC] + drive.bytes[STORAGE_UPDATE];
-            // The games, by class. Homebrew on the Apps, Homebrew and
-            // Emulators pages wasn't in the games before, so it's taken out
-            // of Other; whatever the classes don't account for stays with
-            // Xbox 360.
-            unsigned long long byClass[STORAGE_GAME_CLASS_COUNT];
-            unsigned long long classed = 0;
-            for (int c = 0; c < STORAGE_GAME_CLASS_COUNT; ++c)
-            {
-                byClass[c] = drive.gameBytes[c];
-                classed += byClass[c];
-            }
-            if (classed < games)
-            {
-                byClass[STORAGE_GAME_360] += games - classed;
-                classed = games;
-            }
-            unsigned long long shelfHomebrew = classed - games; // outside the games: part of Other before
-            const unsigned long long spare = used > games + extras ? used - games - extras : 0;
-            if (shelfHomebrew > spare)
-            {
-                const unsigned long long over = shelfHomebrew - spare;
-                byClass[STORAGE_GAME_HOMEBREW] -= over < byClass[STORAGE_GAME_HOMEBREW] ? over : byClass[STORAGE_GAME_HOMEBREW];
-                shelfHomebrew = spare; // never more than what's in use beyond the games
-            }
-            const unsigned long long other = spare - shelfHomebrew;
-            const unsigned long long shares[STORAGE_SHARE_COUNT] = {
-                byClass[STORAGE_GAME_360], byClass[STORAGE_GAME_INDIE_XBLA], byClass[STORAGE_GAME_HOMEBREW],
-                byClass[STORAGE_GAME_ORIGINAL_XBOX], extras, other };
-            static const StringId kShareIds[STORAGE_SHARE_COUNT] = {
-                STR_STORAGE_SHARE_360, STR_STORAGE_SHARE_INDIE_XBLA, STR_STORAGE_SHARE_HOMEBREW,
-                STR_STORAGE_SHARE_ORIGINAL_XBOX, STR_STORAGE_SHARE_EXTRAS, STR_STORAGE_SHARE_OTHER };
-            for (int s = 0; s < STORAGE_SHARE_COUNT; ++s)
-            {
-                view.shares[s] = (float)(shares[s] / cap);
-                view.shareLines[s] = NULL; // a share with nothing in it isn't in the legend
-                if (shares[s] == 0)
-                    continue;
-                char size[32];
-                StorageBytes(shares[s], size, sizeof(size));
-                TrFormat(v.shareLine[i][s], sizeof(v.shareLine[i][s]), kShareIds[s], size);
-                view.shareLines[s] = v.shareLine[i][s];
-            }
-
-            view.name = v.name[i];
-            view.device = v.device[i];
-            view.freeLine = v.freeLine[i];
-            view.used = (float)(used / cap);
-            view.note = (strlen(drive.name) == contentDriveLen && _strnicmp(drive.name, contentDrive, contentDriveLen) == 0)
-                            ? Tr(STR_STORAGE_DOWNLOADS_HERE) : NULL; // "New games go here"
-        }
-
-        // Leftovers by title, counted once however many drives they're on.
-        for (int i = 0; i < snap->titleCount; ++i)
-        {
-            const StorageTitle &t = snap->titles[i];
-            if (!StorageLeftover(t, shell))
-                continue;
-            leftoverBytes += t.bytes[STORAGE_DLC] + t.bytes[STORAGE_UPDATE];
-            bool seen = false;
-            for (int j = 0; j < i && !seen; ++j)
-                seen = snap->titles[j].titleId == t.titleId && StorageLeftover(snap->titles[j], shell);
-            if (!seen)
-                leftoverTitles++;
-        }
-        StorageSnapshotRelease();
-    }
-
-    if (snap == NULL || measuring)
-        TrFormat(v.subtitle, sizeof(v.subtitle), STR_STORAGE_MEASURING);
-    else
-    {
-        char freeText[32];
-        StorageBytes(freeInAll, freeText, sizeof(freeText));
-        TrFormat(v.subtitle, sizeof(v.subtitle), STR_STORAGE_FREE_IN_ALL, freeText);
-    }
-
-    char size[32];
-    StorageAction a;
-
-    a = STORAGE_ACTION_FREE_UP;
-    v.actions[a].label = Tr(STR_STORAGE_FREE_UP);
-    v.actionDetail[a][0] = '\0'; // the name says it all
-
-    a = STORAGE_ACTION_PARTIALS;
-    v.actions[a].label = Tr(STR_STORAGE_PARTIALS);
-    v.actions[a].quiet = v.partialItems == 0;
-    StorageBytes(v.partialBytes, size, sizeof(size));
-    if (v.partialItems == 0)
-        TrFormat(v.actionDetail[a], sizeof(v.actionDetail[a]), STR_STORAGE_NONE);
-    else if (v.partialBytes == 0) // "1 item, 0 B" reads like a mistake
-        TrCount(v.actionDetail[a], sizeof(v.actionDetail[a]), STR_FILES_ITEMS_ONE, STR_FILES_ITEMS, v.partialItems);
-    else
-        TrCount(v.actionDetail[a], sizeof(v.actionDetail[a]), STR_STORAGE_ITEMS_ONE, STR_STORAGE_ITEMS,
-                v.partialItems, size);
-
-    a = STORAGE_ACTION_LEFTOVERS;
-    v.actions[a].label = Tr(STR_STORAGE_LEFTOVERS);
-    v.actions[a].quiet = leftoverTitles == 0;
-    StorageBytes(leftoverBytes, size, sizeof(size));
-    if (leftoverTitles == 0)
-        TrFormat(v.actionDetail[a], sizeof(v.actionDetail[a]), STR_STORAGE_NONE);
-    else
-        TrCount(v.actionDetail[a], sizeof(v.actionDetail[a]), STR_STORAGE_GAMES_ONE, STR_STORAGE_GAMES,
-                leftoverTitles, size);
-
-    a = STORAGE_ACTION_RESCAN;
-    v.actions[a].label = Tr(STR_STORAGE_RESCAN);
-    v.actions[a].quiet = measuring;
-    v.actionDetail[a][0] = '\0'; // while measuring, the page's subtitle says so
-
-    a = STORAGE_ACTION_FILES;
-    v.actions[a].label = Tr(STR_FILES_BROWSE);
-    v.actionDetail[a][0] = '\0';
-
-    for (int i = 0; i < STORAGE_ACTION_COUNT; ++i)
-        v.actions[i].detail = v.actionDetail[i];
-
-    StoragePageView view;
-    memset(&view, 0, sizeof(view));
-    view.subtitle = v.subtitle;
-    view.actions = v.actions;
-    view.actionCount = STORAGE_ACTION_COUNT;
-    view.drives = v.drives;
-    view.driveCount = driveCount;
-    view.emptyLine = snap == NULL ? Tr(STR_STORAGE_MEASURING) : Tr(STR_STORAGE_NO_DRIVES);
-    view.focused = true;
-    view.column = shell.storageColumn;
-    view.row = shell.storageRow;
-    return view;
+    shell.storageZone = STORAGE_ZONE_DRIVES;
+    shell.storageIndex = 0;
+    shell.storageDrive = -1;
+    shell.storageScroll = 0.0f;
+    shell.storageList = false;
+    shell.storageParts = false;
+    shell.filesOpen = false;
+    BeginStorageScan(lib, gamesPath);
+    MeasureCache(false); // Saved pictures, in Clean up
 }
 
-// To the Storage page from the sidebar's ring or Settings, measuring again
-// on the way in. B goes back to where it came from.
+// To the Storage page from the sidebar's ring or Home. B goes back to where
+// it came from.
 static void EnterStoragePage(Shell &shell, const Library &lib, const char *gamesPath, ShellPage from, bool fromRing)
 {
     shell.storageReturn = from;
     shell.storageFromRing = fromRing;
     shell.page = SHELL_PAGE_STORAGE;
     shell.sidebarFocused = false;
-    shell.storageColumn = 0;
-    shell.storageRow = 0;
-    shell.storageList = false;
-    shell.storageParts = false;
-    BeginStorageScan(lib, gamesPath);
+    StartStoragePage(shell, lib, gamesPath);
 }
 
 static void LeaveStoragePage(Shell &shell)
@@ -26664,7 +26488,7 @@ static void LeaveStoragePage(Shell &shell)
     if (!shell.storageFromRing)
     {
         shell.page = SHELL_PAGE_SETTINGS;
-        shell.sidebarFocused = false; // on the Manage storage row, where it was
+        shell.sidebarFocused = false;
         return;
     }
     // Back to the ring it was opened from.
@@ -26709,71 +26533,6 @@ static bool ClearPartialsFromStorage()
     else
         ShowShellToast(Tr(STR_STORAGE_NOT_ALL_DELETED), message, UI_TOAST_ERROR);
     return true;
-}
-
-static void OpenStorageList(Shell &shell, int mode, int drive); // with the list, below
-
-// The page's input. True if something took over the screen.
-static bool StoragePageInput(Shell &shell, const UiInput &input, const Library &lib, const char *gamesPath)
-{
-    const WORD pressed = input.pressed;
-    int driveCount = 0;
-    for (int i = 0; i < STORAGE_VIEW_DRIVES; ++i)
-        driveCount += g_storageText.drives[i].name != NULL ? 1 : 0;
-
-    if (pressed & XINPUT_GAMEPAD_B)
-    {
-        LeaveStoragePage(shell);
-        return false;
-    }
-
-    const int rows = shell.storageColumn == 0 ? STORAGE_ACTION_COUNT : driveCount;
-    if (input.nav == XINPUT_GAMEPAD_DPAD_UP && shell.storageRow > 0)
-        shell.storageRow--;
-    else if (input.nav == XINPUT_GAMEPAD_DPAD_DOWN && shell.storageRow < rows - 1)
-        shell.storageRow++;
-    else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT && shell.storageColumn == 0 && driveCount > 0)
-    {
-        shell.storageColumn = 1;
-        if (shell.storageRow > driveCount - 1)
-            shell.storageRow = driveCount - 1;
-    }
-    else if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && shell.storageColumn == 1)
-    {
-        shell.storageColumn = 0;
-        shell.storageRow = 0;
-    }
-    else if (pressed & XINPUT_GAMEPAD_A)
-    {
-        if (shell.storageColumn == 1)
-        {
-            OpenStorageList(shell, 0 /* STORAGE_LIST_DRIVE */, g_storageText.driveIndex[shell.storageRow]);
-            return false;
-        }
-        switch (shell.storageRow)
-        {
-        case STORAGE_ACTION_FREE_UP:
-            OpenStorageList(shell, 1 /* STORAGE_LIST_ALL */, -1);
-            return false;
-        case STORAGE_ACTION_LEFTOVERS:
-            OpenStorageList(shell, 2 /* STORAGE_LIST_LEFTOVERS */, -1);
-            return false;
-        case STORAGE_ACTION_PARTIALS:
-            if (ClearPartialsFromStorage())
-                BeginStorageScan(lib, gamesPath);
-            return true;
-        case STORAGE_ACTION_RESCAN:
-            BeginStorageScan(lib, gamesPath);
-            return false;
-        case STORAGE_ACTION_FILES:
-            shell.filesOpen = true;
-            shell.filesStale = true;
-            return false;
-        default:
-            return false;
-        }
-    }
-    return false;
 }
 
 // What the disc's tile shows, wherever it is drawn: the library's grid and
@@ -28306,25 +28065,6 @@ static bool HomeOnDiscTile(const Shell &shell, const Library &lib)
 
 static const int *LibraryOrder(const Shell &shell, int *count); // with the library's page, below
 static int LibraryDiscItems(const Shell &shell);
-
-// Home's focus on the game played last, wherever the row now has it - when
-// the Home view changes, so the carousel starts somewhere you know.
-static void FocusLastPlayedOnHome(Shell &shell, const Library &lib)
-{
-    shell.homeSelected = 0;
-    if (g_recentCount <= 0)
-        return;
-    const HomePageView view = MakeHomeView(shell, lib);
-    for (int i = 0; i < view.recentCount; ++i)
-    {
-        const HomeRecentView &tile = view.recents[i];
-        if (!tile.disc && !tile.favourites && tile.titleId == g_recents[0].titleId) // an app's is its cover key
-        {
-            shell.homeSelected = i;
-            return;
-        }
-    }
-}
 
 // The library's tile for a library game, on the page as it's showing - so
 // the focus can follow a game the library has just moved.
@@ -33108,9 +32848,9 @@ static void PollUpdateCheck(Shell &shell)
     // again, which froze the library for most of a second.
     shell.settingsStale = true;
 
-    // "Install automatically": only the check at start's answer, so a
-    // "Check now" later never restarts the app from under someone. And not
-    // while the Queue has something to finish, as for the Update button.
+    // "Install updates": only the check at start's answer, so one asked for
+    // later never restarts the app from under someone. And not while the
+    // Queue has something to finish, as for the Restart button.
     const bool answered = (state == UPDATE_CURRENT || state == UPDATE_AVAILABLE || state == UPDATE_FAILED);
     const bool atStart = answered && firstAnswer;
     if (answered)
@@ -33121,7 +32861,7 @@ static void PollUpdateCheck(Shell &shell)
         {
             announced = true;
             dprintf("[update] %s found at start: installing it by itself\n", info.version);
-            InstallUpdateAndRestart(info, true);
+            InstallUpdateAtStart(info);
             ResyncUiInput();
             shell.stale = true;
             return; // still here: it didn't work, and a popup said so
@@ -33509,8 +33249,7 @@ static int AddHomeBHint(UiHint *hints, int count)
 
 enum StorageListMode
 {
-    STORAGE_LIST_DRIVE,     // one drive, storageListDrive
-    STORAGE_LIST_ALL,       // Free up space: every drive
+    STORAGE_LIST_DRIVE,     // one drive, storageListDrive: Select more
     STORAGE_LIST_LEFTOVERS  // only DLC and updates with no game
 };
 
@@ -33697,7 +33436,7 @@ static StorageListView MakeStorageListView(Shell &shell, const Library &lib)
     const bool measuring = StorageScanRunning();
     if (shell.storageListMode == STORAGE_LIST_DRIVE)
     {
-        // The overview's card names the drive; its free space, as of the scan.
+        // The page's pill names the drive; its free space, as of the scan.
         int card = -1;
         for (int i = 0; i < STORAGE_VIEW_DRIVES; ++i)
         {
@@ -33712,10 +33451,8 @@ static StorageListView MakeStorageListView(Shell &shell, const Library &lib)
     }
     else
     {
-        TrFormat(title, sizeof(title), shell.storageListMode == STORAGE_LIST_ALL ? STR_STORAGE_FREE_UP : STR_STORAGE_LEFTOVERS);
-        TrFormat(subtitle, sizeof(subtitle), measuring ? STR_STORAGE_MEASURING
-                                             : shell.storageListMode == STORAGE_LIST_ALL ? STR_STORAGE_ALL_DRIVES
-                                                                                           : STR_STORAGE_LEFTOVERS_SUBTITLE);
+        TrFormat(title, sizeof(title), STR_STORAGE_LEFTOVERS);
+        TrFormat(subtitle, sizeof(subtitle), measuring ? STR_STORAGE_MEASURING : STR_STORAGE_LEFTOVERS_SUBTITLE);
     }
     title[sizeof(title) - 1] = '\0';
     subtitle[sizeof(subtitle) - 1] = '\0';
@@ -33840,6 +33577,637 @@ static bool RemoveTickedStorage(Shell &shell, const Library &lib, const char *ga
     shell.rescanLibrary = true;
     BeginStorageScan(lib, gamesPath);
     return true;
+}
+
+// ---------------------------------------------------------------------------
+// Storage's page: what's on the picked drive, a row each
+// ---------------------------------------------------------------------------
+//
+// The games, DLC and updates the scan found, and the Apps pages' items with
+// their folders' sizes. Built when the scan, the library, the drive or the
+// sort changes rather than every frame, since every row looks up its name.
+
+enum StorageSort
+{
+    STORAGE_SORT_BIGGEST,
+    STORAGE_SORT_NOT_PLAYED, // least recently played first, ahead of them any never seen played
+    STORAGE_SORT_NAME,
+    STORAGE_SORT_COUNT
+};
+
+static const StringId kStorageSortNames[STORAGE_SORT_COUNT] = { STR_LIB_SORT_BIGGEST_FIRST, STR_STORAGE_SORT_NOT_PLAYED,
+                                                                STR_LIB_SORT_NAME };
+
+struct StorageItem
+{
+    unsigned long titleId; // 0 for an app
+    int shelf, shelfItem;  // an app's, into g_shelves; -1 for a game
+    unsigned long appKey;  // its folder's (StorageAppFolder)
+    int drive;             // the snapshot's
+    unsigned long long bytes;
+    unsigned long long played; // when, as a FILETIME; 0 not known
+    int libraryIndex;
+    bool leftover;
+    char name[112];
+    char kind[96];
+    char playedText[40];
+    char size[24];
+};
+
+#define STORAGE_ITEMS_MAX (STORAGE_MAX_TITLES + STORAGE_MAX_HOMEBREW)
+static StorageItem g_storageItems[STORAGE_ITEMS_MAX];
+static StorageItemView g_storageItemViews[STORAGE_ITEMS_MAX];
+static int g_storageItemCount = 0;
+static int g_storageItemsSort = STORAGE_SORT_BIGGEST; // for CompareStorageItems
+
+static int CompareStorageItems(const void *a, const void *b)
+{
+    const StorageItem &x = *(const StorageItem *)a;
+    const StorageItem &y = *(const StorageItem *)b;
+    if (g_storageItemsSort == STORAGE_SORT_NOT_PLAYED && x.played != y.played)
+        return x.played < y.played ? -1 : 1;
+    if (g_storageItemsSort != STORAGE_SORT_NAME && x.bytes != y.bytes)
+        return x.bytes < y.bytes ? 1 : -1;
+    return _stricmp(x.name, y.name);
+}
+
+// When a title - or an app, by its cover's key - was last played: the later
+// of what the Guide plugin saw and Home's Recently played.
+static unsigned long long StorageLastPlayed(unsigned long key)
+{
+    unsigned long long latest = 0;
+    FILETIME when;
+    if (PlayTimeLastPlayed(key, &when))
+        latest = ((unsigned long long)when.dwHighDateTime << 32) | when.dwLowDateTime;
+    if (LastPlayedOf(key, &when))
+    {
+        const unsigned long long at = ((unsigned long long)when.dwHighDateTime << 32) | when.dwLowDateTime;
+        if (at > latest)
+            latest = at;
+    }
+    return latest;
+}
+
+// "Today", "3 days ago", "2 months ago"; nothing when it isn't known, or the
+// clock says it hasn't happened yet.
+static void StoragePlayedText(unsigned long long played, char *out, size_t outSize)
+{
+    out[0] = '\0';
+    FILETIME nowTime;
+    GetSystemTimeAsFileTime(&nowTime);
+    const unsigned long long now = ((unsigned long long)nowTime.dwHighDateTime << 32) | nowTime.dwLowDateTime;
+    if (played == 0 || played > now)
+        return;
+    const int days = (int)((now - played) / (10000000ULL * 60 * 60 * 24));
+    if (days == 0)
+        TrFormat(out, outSize, STR_PLAYED_TODAY);
+    else if (days == 1)
+        TrFormat(out, outSize, STR_PLAYED_YESTERDAY);
+    else if (days < 30)
+        TrFormat(out, outSize, STR_PLAYED_DAYS_AGO, TrNum(days));
+    else if (days < 365)
+        TrCount(out, outSize, STR_PLAYED_MONTH_AGO, STR_PLAYED_MONTHS_AGO, days / 30);
+    else
+        TrFormat(out, outSize, STR_PLAYED_YEAR_AGO);
+    out[outSize - 1] = '\0';
+}
+
+// What a library game is, in a word.
+static StringId StorageGameKind(const InstalledGame &game)
+{
+    if (game.contentType == GOD_CONTENT_XBOX_ORIGINAL)
+        return STR_FILTER_ORIGINAL_XBOX;
+    if (game.titleId == 0)
+        return STR_NAV_HOMEBREW;
+    if (game.contentType == 0x000D0000 || game.contentType == 0x000E0000)
+        return STR_FILTER_ARCADE;
+    if (game.contentType == INDIE_GAMES_CONTENT_TYPE)
+        return STR_FILTER_INDIE_GAMES;
+    return STR_FILTER_XBOX_360;
+}
+
+static void BuildStorageItems(const Shell &shell, const Library &lib, int drive)
+{
+    static int builtFrom = -1, builtLibrary = -1, builtDrive = -1, builtSort = -1, builtLanguage = -1, builtApps = -1;
+    int apps = 0;
+    for (int s = 0; s < SHELF_COUNT && g_shelvesRead; ++s)
+        apps += g_shelves[s].count;
+    const StorageSnapshot *snap = StorageSnapshotAcquire();
+    const int generation = snap != NULL ? snap->generation : 0;
+    if (generation == builtFrom && g_libraryGeneration == builtLibrary && drive == builtDrive &&
+        shell.storageSort == builtSort && CurrentLanguage() == builtLanguage && apps == builtApps)
+    {
+        if (snap != NULL)
+            StorageSnapshotRelease();
+        return;
+    }
+    builtFrom = generation;
+    builtLibrary = g_libraryGeneration;
+    builtDrive = drive;
+    builtSort = shell.storageSort;
+    builtLanguage = CurrentLanguage();
+    builtApps = apps;
+    g_storageItemCount = 0;
+    if (snap == NULL)
+        return;
+
+    for (int i = 0; i < snap->titleCount && g_storageItemCount < STORAGE_ITEMS_MAX; ++i)
+    {
+        const StorageTitle &t = snap->titles[i];
+        if (t.system || t.drive != drive || StorageRemovableBytes(t) == 0)
+            continue;
+        StorageItem &item = g_storageItems[g_storageItemCount++];
+        memset(&item, 0, sizeof(item));
+        item.titleId = t.titleId;
+        item.shelf = item.shelfItem = -1;
+        item.drive = t.drive;
+        item.bytes = StorageRemovableBytes(t);
+        item.leftover = StorageLeftover(t, shell);
+        char name[128];
+        StorageTitleNameFor(lib, t.titleId, &item.libraryIndex, name, sizeof(name));
+        if (t.titleId == INDIE_GAMES_TITLE_ID) // every indie game's: they're one row
+        {
+            _snprintf(name, sizeof(name), "%s", Tr(STR_FILTER_INDIE_GAMES));
+            name[sizeof(name) - 1] = '\0';
+            item.libraryIndex = -1;
+        }
+        _snprintf(item.name, sizeof(item.name), "%s", name);
+        item.name[sizeof(item.name) - 1] = '\0';
+        item.played = StorageLastPlayed(t.titleId);
+
+        // What it is - only when the game itself is on this drive - and its
+        // add-ons.
+        char part[64];
+        if (item.leftover)
+            AppendPart(item.kind, sizeof(item.kind), Tr(STR_STORAGE_NO_GAME));
+        else if (t.bytes[STORAGE_GAME] > 0)
+            AppendPart(item.kind, sizeof(item.kind),
+                       Tr(item.libraryIndex >= 0 ? StorageGameKind(lib.games[item.libraryIndex])
+                                                 : STR_STORAGE_KIND_GAME));
+        if (t.bytes[STORAGE_DISC_INSTALL] > 0)
+            AppendPart(item.kind, sizeof(item.kind), Tr(STR_STORAGE_KIND_DISC));
+        if (t.items[STORAGE_DLC] > 0)
+        {
+            TrCount(part, sizeof(part), STR_STORAGE_PART_DLC_ONE, STR_STORAGE_PART_DLC, t.items[STORAGE_DLC]);
+            part[sizeof(part) - 1] = '\0';
+            AppendPart(item.kind, sizeof(item.kind), part);
+        }
+        if (t.items[STORAGE_UPDATE] > 0)
+        {
+            TrCount(part, sizeof(part), STR_STORAGE_PART_UPDATE_ONE, STR_STORAGE_PART_UPDATES, t.items[STORAGE_UPDATE]);
+            part[sizeof(part) - 1] = '\0';
+            AppendPart(item.kind, sizeof(item.kind), part);
+        }
+    }
+
+    // The Apps, Homebrew, Emulators and Ports pages' items on it.
+    for (int s = 0; s < SHELF_COUNT && g_shelvesRead; ++s)
+    {
+        for (int i = 0; i < g_shelves[s].count && g_storageItemCount < STORAGE_ITEMS_MAX; ++i)
+        {
+            const InstalledGame &app = g_shelves[s].items[i];
+            char folder[512];
+            const unsigned long key = StorageAppFolder(app, folder, sizeof(folder));
+            int at = 0;
+            while (at < snap->appCount && (snap->apps[at].key != key || snap->apps[at].drive != drive))
+                ++at;
+            if (at == snap->appCount)
+                continue;
+            bool listed = false; // two programs in one folder: the first has its size
+            for (int j = 0; j < g_storageItemCount && !listed; ++j)
+                listed = g_storageItems[j].shelf >= 0 && g_storageItems[j].appKey == key;
+            if (listed)
+                continue;
+            StorageItem &item = g_storageItems[g_storageItemCount++];
+            memset(&item, 0, sizeof(item));
+            item.shelf = s;
+            item.shelfItem = i;
+            item.appKey = key;
+            item.drive = drive;
+            item.libraryIndex = -1;
+            item.bytes = snap->apps[at].bytes;
+            item.played = StorageLastPlayed(HomebrewCoverKey(app.displayName));
+            _snprintf(item.name, sizeof(item.name), "%s", app.displayName);
+            item.name[sizeof(item.name) - 1] = '\0';
+            AppendPart(item.kind, sizeof(item.kind), Tr(kFolderKindPages[kShelfFolderKinds[s]]));
+        }
+    }
+    StorageSnapshotRelease();
+
+    g_storageItemsSort = shell.storageSort;
+    if (g_storageItemCount > 1)
+        qsort(g_storageItems, g_storageItemCount, sizeof(StorageItem), CompareStorageItems);
+
+    for (int i = 0; i < g_storageItemCount; ++i)
+    {
+        StorageItem &item = g_storageItems[i];
+        StorageBytes(item.bytes, item.size, sizeof(item.size));
+        StoragePlayedText(item.played, item.playedText, sizeof(item.playedText));
+        StorageItemView &v = g_storageItemViews[i];
+        v.name = item.name;
+        v.kind = item.kind;
+        v.played = item.playedText[0] != '\0' ? item.playedText : NULL;
+        v.size = item.size;
+        v.libraryIndex = item.libraryIndex;
+        v.coverKey = item.shelf >= 0 ? g_shelves[item.shelf].coverKeys[item.shelfItem] : 0;
+        v.titleId = item.titleId;
+        v.leftover = item.leftover;
+    }
+}
+
+static StoragePageView MakeStorageView(Shell &shell, const Library &lib)
+{
+    StorageViewText &v = g_storageText;
+    memset(&v, 0, sizeof(v));
+    StoragePageView view;
+    memset(&view, 0, sizeof(view));
+
+    const bool measuring = StorageScanRunning();
+    const StorageSnapshot *snap = StorageSnapshotAcquire();
+    if (snap != NULL)
+    {
+        for (int d = 0; d < snap->driveCount && v.driveCount < STORAGE_VIEW_DRIVES; ++d)
+        {
+            const StorageDrive &drive = snap->drives[d];
+            v.partialBytes += drive.partialBytes;
+            v.partialItems += drive.partialItems;
+            if (!drive.present || drive.capacity == 0)
+                continue;
+            const int i = v.driveCount++;
+            v.driveIndex[i] = d;
+            v.drives[i].usb = _strnicmp(drive.name, "Usb", 3) == 0;
+            if (v.drives[i].usb)
+                TrFormat(v.name[i], sizeof(v.name[i]), STR_STORAGE_USB_DRIVE, TrNum(atoi(drive.name + 3) + 1));
+            else
+                TrFormat(v.name[i], sizeof(v.name[i]), STR_STORAGE_HARD_DRIVE);
+            v.name[i][sizeof(v.name[i]) - 1] = '\0';
+            char freeText[32], totalText[32];
+            StorageBytes(drive.freeBytes, freeText, sizeof(freeText));
+            StorageBytes(drive.capacity, totalText, sizeof(totalText));
+            TrFormat(v.freeLine[i], sizeof(v.freeLine[i]), STR_STORAGE_FREE_OF, freeText, totalText);
+            v.freeLine[i][sizeof(v.freeLine[i]) - 1] = '\0';
+            v.drives[i].name = v.name[i];
+            v.drives[i].freeLine = v.freeLine[i];
+        }
+        if (shell.storageDrive < 0 && v.driveCount > 0)
+        {
+            // The one new games go to, to start on.
+            char gamesPath[MAX_TEXT_LENGTH], drive[16];
+            GetGamesPath(gamesPath, sizeof(gamesPath));
+            DriveOfPath(gamesPath, drive, sizeof(drive));
+            drive[strcspn(drive, ":")] = '\0';
+            shell.storageDrive = 0;
+            for (int i = 0; i < v.driveCount; ++i)
+                if (_stricmp(snap->drives[v.driveIndex[i]].name, drive) == 0)
+                    shell.storageDrive = i;
+            if (shell.storageZone == STORAGE_ZONE_DRIVES)
+                shell.storageIndex = shell.storageDrive;
+        }
+        if (shell.storageDrive >= v.driveCount) // unplugged
+        {
+            shell.storageDrive = v.driveCount - 1;
+            shell.storageZone = STORAGE_ZONE_DRIVES;
+            shell.storageIndex = shell.storageDrive < 0 ? 0 : shell.storageDrive;
+        }
+
+        if (shell.storageDrive >= 0)
+        {
+            // What the space went on. Other is what's in use that the scan
+            // doesn't account for - the system, saves, Aurora - so the shares
+            // and the free space fill the bar.
+            const StorageDrive &drive = snap->drives[v.driveIndex[shell.storageDrive]];
+            const unsigned long long used = drive.capacity - drive.freeBytes;
+            unsigned long long games = drive.bytes[STORAGE_GAME] + drive.bytes[STORAGE_DISC_INSTALL];
+            const unsigned long long extras = drive.bytes[STORAGE_DLC] + drive.bytes[STORAGE_UPDATE];
+            // The Apps pages' items aren't among the scan's titles, so their
+            // share comes out of Other; folder games that are homebrew - ports
+            // with no title ID - are, and move over from the games.
+            unsigned long long classed = 0;
+            for (int c = 0; c < STORAGE_GAME_CLASS_COUNT; ++c)
+                classed += drive.gameBytes[c];
+            const unsigned long long shelves = classed > games ? classed - games : 0;
+            const unsigned long long spare = used > games + extras ? used - games - extras : 0;
+            const unsigned long long beyond = shelves < spare ? shelves : spare; // never more than what's in use
+            unsigned long long ports = drive.gameBytes[STORAGE_GAME_HOMEBREW] > shelves
+                                           ? drive.gameBytes[STORAGE_GAME_HOMEBREW] - shelves : 0;
+            if (ports > games)
+                ports = games;
+            games -= ports;
+            const unsigned long long shares[STORAGE_SHARE_COUNT] = { games, ports + beyond, extras, spare - beyond };
+            static const StringId kShareIds[STORAGE_SHARE_COUNT] = { STR_NAV_GAMES, STR_STORAGE_SHARE_APPS,
+                                                                     STR_STORAGE_SHARE_DLC, STR_STORAGE_SHARE_REST };
+            for (int s = 0; s < STORAGE_SHARE_COUNT; ++s)
+            {
+                view.shares[s] = (float)((double)shares[s] / (double)drive.capacity);
+                if (shares[s] == 0)
+                    continue; // nothing in it: not in the legend
+                StorageBytes(shares[s], v.shareSize[s], sizeof(v.shareSize[s]));
+                view.shareNames[s] = Tr(kShareIds[s]);
+                view.shareSizes[s] = v.shareSize[s];
+            }
+            StorageBytes(drive.freeBytes, v.freeSize, sizeof(v.freeSize));
+            view.freeName = Tr(STR_STORAGE_SHARE_FREE);
+            view.freeSize = v.freeSize;
+        }
+
+        // Leftovers by title, counted once however many drives they're on.
+        for (int i = 0; i < snap->titleCount; ++i)
+        {
+            const StorageTitle &t = snap->titles[i];
+            if (!StorageLeftover(t, shell))
+                continue;
+            v.leftoverBytes += t.bytes[STORAGE_DLC] + t.bytes[STORAGE_UPDATE];
+            bool seen = false;
+            for (int j = 0; j < i && !seen; ++j)
+                seen = snap->titles[j].titleId == t.titleId && StorageLeftover(snap->titles[j], shell);
+            if (!seen)
+                v.leftoverTitles++;
+        }
+        StorageSnapshotRelease();
+    }
+
+    // Everything Clean up could free, on its button.
+    const unsigned long long clean = v.partialBytes + v.leftoverBytes + (g_cacheGeneration != 0 ? g_cacheBytes : 0);
+    char size[32];
+    StorageBytes(clean, size, sizeof(size));
+    if (clean > 0)
+        TrFormat(v.cleanUp, sizeof(v.cleanUp), STR_STORAGE_CLEAN_UP_SIZE, size);
+    else
+        TrFormat(v.cleanUp, sizeof(v.cleanUp), STR_STORAGE_CLEAN_UP);
+    v.cleanUp[sizeof(v.cleanUp) - 1] = '\0';
+
+    BuildStorageItems(shell, lib, shell.storageDrive >= 0 ? v.driveIndex[shell.storageDrive] : -1);
+    if (g_storageItemCount == 0 && shell.storageZone > STORAGE_ZONE_TOOLS)
+    {
+        shell.storageZone = STORAGE_ZONE_TOOLS; // the rows went
+        shell.storageIndex = 0;
+    }
+
+    view.games = lib.games;
+    view.gameCount = lib.count;
+    view.drives = v.drives;
+    view.driveCount = v.driveCount;
+    view.drive = shell.storageDrive;
+    view.tools[STORAGE_TOOL_CLEAN_UP] = v.cleanUp;
+    view.tools[STORAGE_TOOL_FILES] = Tr(STR_FILES_BROWSE);
+    view.tools[STORAGE_TOOL_RESCAN] = Tr(STR_STORAGE_RESCAN);
+    view.measuring = measuring;
+    view.heading = Tr(STR_STORAGE_ON_THIS_DRIVE);
+    view.sort = Tr(kStorageSortNames[shell.storageSort]);
+    view.items = g_storageItemViews;
+    view.itemCount = g_storageItemCount;
+    view.emptyLine = v.driveCount > 0 ? Tr(STR_STORAGE_LIST_EMPTY)
+                     : snap == NULL   ? Tr(STR_STORAGE_MEASURING)
+                                      : Tr(STR_STORAGE_NO_DRIVES);
+    view.focused = true;
+    view.zone = shell.storageZone;
+    view.index = shell.storageIndex;
+    view.scroll = shell.storageScroll;
+    return view;
+}
+
+// Left from here goes to the sections, inside Settings.
+static bool StorageAtLeft(const Shell &shell)
+{
+    return shell.storageZone > STORAGE_ZONE_TOOLS || shell.storageIndex == 0;
+}
+
+// Clean up: what can go without losing a game, and how much each is.
+static bool RunStorageCleanUp(Shell &shell, const Library &lib, const char *gamesPath)
+{
+    char partials[96], leftovers[96], pictures[96], size[32];
+    StorageBytes(g_storageText.partialBytes, size, sizeof(size));
+    if (g_storageText.partialItems == 0)
+        TrFormat(partials, sizeof(partials), STR_STORAGE_NONE);
+    else if (g_storageText.partialBytes == 0) // "1 item, 0 B" reads like a mistake
+        TrCount(partials, sizeof(partials), STR_FILES_ITEMS_ONE, STR_FILES_ITEMS, g_storageText.partialItems);
+    else
+        TrCount(partials, sizeof(partials), STR_STORAGE_ITEMS_ONE, STR_STORAGE_ITEMS, g_storageText.partialItems, size);
+    StorageBytes(g_storageText.leftoverBytes, size, sizeof(size));
+    if (g_storageText.leftoverTitles == 0)
+        TrFormat(leftovers, sizeof(leftovers), STR_STORAGE_NONE);
+    else
+        TrCount(leftovers, sizeof(leftovers), STR_STORAGE_GAMES_ONE, STR_STORAGE_GAMES, g_storageText.leftoverTitles,
+                size);
+    if (g_cacheGeneration == 0)
+        TrFormat(pictures, sizeof(pictures), STR_CACHE_MEASURING);
+    else
+    {
+        StorageBytes(g_cacheBytes, size, sizeof(size));
+        TrFormat(pictures, sizeof(pictures), STR_STORAGE_PICTURES_NOTE, size);
+    }
+    partials[sizeof(partials) - 1] = leftovers[sizeof(leftovers) - 1] = pictures[sizeof(pictures) - 1] = '\0';
+
+    const char *labels[3] = { Tr(STR_STORAGE_PARTIALS), Tr(STR_STORAGE_LEFTOVERS), Tr(STR_STORAGE_PICTURES) };
+    const char *notes[3] = { partials, leftovers, pictures };
+    HoldDialogBackdrop();
+    switch (PickAction(Tr(STR_STORAGE_CLEAN_UP), labels, notes, 3, 0))
+    {
+    case 0:
+        if (ClearPartialsFromStorage())
+            BeginStorageScan(lib, gamesPath);
+        break;
+    case 1:
+        OpenStorageList(shell, STORAGE_LIST_LEFTOVERS, -1);
+        break;
+    case 2:
+        ClearArtCache();
+        break;
+    default:
+        break;
+    }
+    ReleaseDialogBackdrop();
+    return true;
+}
+
+// The drive's list with this one's row ticked: to pick more to remove with
+// it, or for RemoveTickedStorage. False if it isn't there any more.
+static bool TickStorageRow(Shell &shell, const Library &lib, unsigned long titleId, int drive)
+{
+    OpenStorageList(shell, STORAGE_LIST_DRIVE, drive);
+    BuildStorageRows(shell, lib);
+    bool found = false;
+    for (int i = 0; i < g_storageRowCount; ++i)
+    {
+        g_storageRows[i].checked = g_storageRows[i].titleId == titleId && g_storageRows[i].drive == drive;
+        if (g_storageRows[i].checked)
+        {
+            shell.storageListSelected = i;
+            found = true;
+        }
+    }
+    return found;
+}
+
+static void OpenStorageParts(Shell &shell, const StorageListRow &row); // with its page, below
+static void SelectFilesName(Shell &shell, int pane, const char *name);
+
+// A on a row: what can be done with it.
+static bool RunStorageItem(Shell &shell, const Library &lib, const char *gamesPath, int index)
+{
+    if (index < 0 || index >= g_storageItemCount)
+        return false;
+    const StorageItem item = g_storageItems[index]; // a copy: a scan finishing builds them again
+    enum { ITEM_PLAY, ITEM_OPEN, ITEM_MANAGE, ITEM_SELECT, ITEM_UNINSTALL, ITEM_FILES };
+    const char *labels[4];
+    int actions[4];
+    int count = 0;
+    if (item.shelf >= 0)
+    {
+        labels[count] = Tr(STR_OPEN);
+        actions[count++] = ITEM_OPEN;
+        labels[count] = Tr(STR_FILES_BROWSE);
+        actions[count++] = ITEM_FILES;
+    }
+    else
+    {
+        if (item.libraryIndex >= 0 && item.libraryIndex < lib.count)
+        {
+            labels[count] = Tr(STR_PLAY);
+            actions[count++] = ITEM_PLAY;
+        }
+        labels[count] = Tr(STR_STORAGE_MANAGE_GAME);
+        actions[count++] = ITEM_MANAGE;
+        labels[count] = Tr(STR_STORAGE_SELECT_MORE);
+        actions[count++] = ITEM_SELECT;
+        labels[count] = Tr(item.leftover ? STR_REMOVE : STR_STORAGE_UNINSTALL);
+        actions[count++] = ITEM_UNINSTALL;
+    }
+    HoldDialogBackdrop();
+    const int picked = PickAction(item.name, labels, NULL, count, 0);
+    const int action = picked >= 0 ? actions[picked] : -1;
+    if (action == ITEM_UNINSTALL)
+    {
+        if (TickStorageRow(shell, lib, item.titleId, item.drive))
+            RemoveTickedStorage(shell, lib, gamesPath);
+        shell.storageList = false; // only its rows were wanted
+        for (int i = 0; i < g_storageRowCount; ++i)
+            g_storageRows[i].checked = false;
+    }
+    ReleaseDialogBackdrop();
+    switch (action)
+    {
+    case ITEM_PLAY:
+        PlayLibraryGame(lib.games[item.libraryIndex]);
+        break;
+    case ITEM_OPEN:
+        PlayApp(g_shelves[item.shelf].items[item.shelfItem]);
+        break;
+    case ITEM_MANAGE:
+    {
+        static StorageListRow row; // what its page reads of one
+        memset(&row, 0, sizeof(row));
+        row.titleId = item.titleId;
+        row.drive = item.drive;
+        row.libraryIndex = item.libraryIndex;
+        _snprintf(row.name, sizeof(row.name), "%s", item.name);
+        row.name[sizeof(row.name) - 1] = '\0';
+        OpenStorageParts(shell, row);
+        break;
+    }
+    case ITEM_SELECT:
+        TickStorageRow(shell, lib, item.titleId, item.drive);
+        break;
+    case ITEM_FILES:
+    {
+        // The file manager on its folder, with the program highlighted.
+        const char *path = g_shelves[item.shelf].items[item.shelfItem].packagePath;
+        const char *slash = strrchr(path, '\\');
+        shell.filesOpen = true;
+        shell.filesStale = true;
+        shell.filesPane = 0;
+        FolderParent(path, shell.filesPath[0], sizeof(shell.filesPath[0]));
+        shell.filesScroll[0] = 0;
+        shell.filesSelected[0] = 0;
+        SelectFilesName(shell, 0, slash != NULL ? slash + 1 : path);
+        break;
+    }
+    default:
+        break;
+    }
+    return true;
+}
+
+// The page's input. True if something took over the screen.
+static bool StoragePageInput(Shell &shell, const UiInput &input, const Library &lib, const char *gamesPath)
+{
+    const WORD pressed = input.pressed;
+    if (pressed & XINPUT_GAMEPAD_B)
+    {
+        LeaveStoragePage(shell);
+        return false;
+    }
+    const int drives = g_storageText.driveCount;
+    if (drives == 0)
+        return false; // still measuring, or none could be read
+    int &zone = shell.storageZone;
+    int &index = shell.storageIndex;
+
+    if (input.nav == XINPUT_GAMEPAD_DPAD_UP)
+    {
+        if (zone == STORAGE_ZONE_LIST && index > 0)
+            index--;
+        else if (zone > STORAGE_ZONE_DRIVES)
+        {
+            zone--;
+            index = zone == STORAGE_ZONE_DRIVES ? shell.storageDrive : 0;
+        }
+    }
+    else if (input.nav == XINPUT_GAMEPAD_DPAD_DOWN)
+    {
+        if (zone == STORAGE_ZONE_LIST)
+            index += index + 1 < g_storageItemCount ? 1 : 0;
+        else if (zone < STORAGE_ZONE_TOOLS || g_storageItemCount > 0)
+        {
+            zone++;
+            index = 0;
+        }
+    }
+    else if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT || input.nav == XINPUT_GAMEPAD_DPAD_RIGHT)
+    {
+        const int to = index + (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT ? 1 : -1);
+        if (zone == STORAGE_ZONE_DRIVES && to >= 0 && to < drives)
+        {
+            index = to; // the drive under the highlight is the one shown
+            shell.storageDrive = to;
+        }
+        else if (zone == STORAGE_ZONE_TOOLS && to >= 0 && to < STORAGE_TOOL_COUNT)
+            index = to;
+    }
+    else if (pressed & XINPUT_GAMEPAD_A)
+    {
+        if (zone == STORAGE_ZONE_LIST)
+            return RunStorageItem(shell, lib, gamesPath, index);
+        if (zone == STORAGE_ZONE_SORT)
+        {
+            const char *labels[STORAGE_SORT_COUNT];
+            for (int s = 0; s < STORAGE_SORT_COUNT; ++s)
+                labels[s] = Tr(kStorageSortNames[s]);
+            const int picked = PickValue(Tr(STR_SORT_BY), labels, NULL, STORAGE_SORT_COUNT, shell.storageSort);
+            if (picked >= 0)
+                shell.storageSort = picked;
+            return true;
+        }
+        if (zone == STORAGE_ZONE_TOOLS && index == STORAGE_TOOL_CLEAN_UP)
+            return RunStorageCleanUp(shell, lib, gamesPath);
+        if (zone == STORAGE_ZONE_TOOLS && index == STORAGE_TOOL_FILES)
+        {
+            shell.filesOpen = true;
+            shell.filesStale = true;
+        }
+        else if (zone == STORAGE_ZONE_TOOLS && !StorageScanRunning())
+        {
+            PlayUiSound(UI_SOUND_SELECT);
+            BeginStorageScan(lib, gamesPath);
+            MeasureCache(true);
+        }
+        else if (zone == STORAGE_ZONE_DRIVES && g_storageItemCount > 0)
+        {
+            zone = STORAGE_ZONE_LIST; // to what's on it
+            index = 0;
+        }
+    }
+    return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -38725,7 +39093,6 @@ int main()
     shell.librarySelected = 0;
     shell.libraryScroll = -1;
     shell.settings.focusRow = 0;
-    shell.settings.focusCol = 0;
     shell.settings.scroll = 0.0f;
     shell.queueCount = 0;
     shell.queueSelected = 0;
@@ -38818,6 +39185,7 @@ int main()
         PollDriveChanges(shell);
         const double dlUpdate = ImageTimerMs();
         PollUpdateCheck(shell);
+        PollUpdateStep(shell.page == SHELL_PAGE_SETTINGS && shell.settings.section == SETTINGS_SECTION_SYSTEM);
         const double dlRescan = ImageTimerMs();
 
         // The library's folders, the pages', or both, in one read behind the
@@ -38846,12 +39214,7 @@ int main()
             static bool inStorageSection = false;
             const bool now = shell.page == SHELL_PAGE_SETTINGS && shell.settings.section == SETTINGS_SECTION_STORAGE;
             if (now && !inStorageSection)
-            {
-                shell.storageColumn = 0;
-                shell.storageRow = 0;
-                shell.storageList = shell.storageParts = shell.filesOpen = false;
-                BeginStorageScan(lib, gamesPath);
-            }
+                StartStoragePage(shell, lib, gamesPath);
             inStorageSection = now;
 
             // Back out of a drive's list, a game's parts or the files, to the
@@ -38864,22 +39227,6 @@ int main()
                 shell.settings.section = SETTINGS_SECTION_STORAGE;
                 inStorageSection = true; // already measured
             }
-        }
-        if (g_pendingKind.active)
-        {
-            const SettingsPage &page = shell.settings;
-            const bool onRow = shell.page == SHELL_PAGE_SETTINGS && !shell.sidebarFocused && page.count > 0 &&
-                               page.rows[page.focusRow].kind == SETTINGS_VIEW_FOLDER &&
-                               page.rows[page.focusRow].label != NULL &&
-                               _stricmp(page.rows[page.focusRow].label, g_pendingKind.path) == 0;
-            SettingsOutcome saved = { false, false };
-            SavePendingFolderKind(!onRow, gamesPath, saved);
-            if (saved.rescanLibrary)
-                RequestAnnouncedRescan(shell);
-            if (saved.rescanShelves)
-                shell.rescanShelves = true;
-            if (saved.rescanLibrary || saved.rescanShelves)
-                shell.settingsStale = true;
         }
         ShowScanProgress(shell, g_rescan.running || (load.fresh != NULL && !load.freshRead));
         const double dlStorage = ImageTimerMs();
@@ -39003,7 +39350,7 @@ int main()
         UpdateDisc(shell, lib, gamesPath);
 
         const double partRefresh = ImageTimerMs();
-        if (shell.page == SHELL_PAGE_SETTINGS && SettingsHelperChanged(shell.settings))
+        if (shell.page == SHELL_PAGE_SETTINGS && SettingsPageOutdated(shell.settings))
             shell.settingsStale = true;
         if (shell.stale)
             RefreshShell(shell, lib, g_contentBase, gamesPath);
@@ -39606,11 +39953,7 @@ int main()
                     {
                         EnterPage(shell, SHELL_PAGE_SETTINGS, false);
                         shell.sidebarFocused = false;
-                        shell.settings.section = SETTINGS_SECTION_ASSETS;
-                        shell.settings.focusRow = 0;
-                        shell.settings.focusCol = 0;
-                        shell.settings.scroll = 0.0f;
-                        BuildSettingsPage(shell.settings, lib, gamesPath);
+                        OpenSettingsSection(shell.settings, SETTINGS_SECTION_LIBRARY, lib, gamesPath);
                     }
                     else if ((pressed & XINPUT_GAMEPAD_A) && why == HOME_EMPTY_FILTER)
                         OpenCarouselShowOptions();
@@ -39861,11 +40204,8 @@ int main()
                 // to Settings: to the paths the library is read from.
                 shell.page = SHELL_PAGE_SETTINGS;
                 shell.sidebarFocused = false;
-                shell.settings.section = lib.count == 0 ? SETTINGS_SECTION_ASSETS : SETTINGS_SECTION_GENERAL;
-                shell.settings.focusRow = 0;
-                shell.settings.focusCol = 0;
-                shell.settings.scroll = 0.0f;
-                BuildSettingsPage(shell.settings, lib, gamesPath);
+                OpenSettingsSection(shell.settings, lib.count == 0 ? SETTINGS_SECTION_LIBRARY : SETTINGS_SECTION_SYSTEM,
+                                    lib, gamesPath);
             }
         }
         else if (shell.page == SHELL_PAGE_APPS || shell.page == SHELL_PAGE_HOMEBREW ||
@@ -40593,9 +40933,7 @@ int main()
         {
             SettingsPage &settings = shell.settings;
             const SettingsRowView *row = settings.count > 0 ? &settings.rows[settings.focusRow] : NULL;
-            const SettingsControlView *control =
-                (row != NULL && settings.focusCol < row->controlCount) ? &row->controls[settings.focusCol] : NULL;
-            const bool onValue = (control != NULL && control->kind == SETTINGS_CONTROL_VALUE);
+            const SettingsRow action = row != NULL ? settings.actions[settings.focusRow] : SETTINGS_ROW_NONE;
 
             if (settings.section == SETTINGS_SECTION_STORAGE)
             {
@@ -40608,13 +40946,13 @@ int main()
                     FocusSidebar(shell);
                 else if (pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER))
                     StepSettingsSection(settings, (pressed & XINPUT_GAMEPAD_LEFT_SHOULDER) ? -1 : 1, lib, gamesPath);
-                else if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && shell.storageColumn == 0)
+                else if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && StorageAtLeft(shell))
                     FocusSidebar(shell);
                 else
                 {
                     g_filesLibrary = &lib;
                     acted = StoragePageInput(shell, input, lib, gamesPath);
-                    if (shell.storageList || shell.storageParts || shell.filesOpen)
+                    if (shell.page == SHELL_PAGE_SETTINGS && (shell.storageList || shell.storageParts || shell.filesOpen))
                     {
                         shell.page = SHELL_PAGE_STORAGE;
                         shell.storageReturn = SHELL_PAGE_SETTINGS;
@@ -40625,8 +40963,8 @@ int main()
             }
             else if (pressed & XINPUT_GAMEPAD_B)
             {
-                // To the sections first - where left would go, if left
-                // weren't changing a value - and B there goes Home.
+                // To the sections first - where left goes - and B there goes
+                // Home.
                 FocusSidebar(shell);
             }
             else if (pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER))
@@ -40637,8 +40975,7 @@ int main()
             {
                 FocusSidebar(shell);
             }
-            else if ((pressed & XINPUT_GAMEPAD_Y) && control != NULL &&
-                     settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_STARTUP_ANIMATION &&
+            else if ((pressed & XINPUT_GAMEPAD_Y) && action == SETTINGS_ROW_STARTUP_ANIMATION &&
                      StartupStyleSetting() != UI_STARTUP_OFF)
             {
                 // Y: the animation set, full screen, as at startup.
@@ -40651,8 +40988,7 @@ int main()
                 ResyncUiInput();
                 acted = true;
             }
-            else if ((pressed & XINPUT_GAMEPAD_X) && row->kind == SETTINGS_VIEW_FOLDER &&
-                     settings.args[settings.focusRow] >= 0)
+            else if ((pressed & XINPUT_GAMEPAD_X) && action == SETTINGS_ROW_LIBRARY_FOLDER)
             {
                 // Remove, straight from the row (issue #23).
                 SettingsOutcome changed = { false, false };
@@ -40668,128 +41004,27 @@ int main()
             {
                 StepSettingsRow(settings, input.nav == XINPUT_GAMEPAD_DPAD_UP ? -1 : 1);
             }
-            else if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT || input.nav == XINPUT_GAMEPAD_DPAD_RIGHT)
+            else if (row->control == SETTINGS_CONTROL_SLIDER &&
+                     (input.nav == XINPUT_GAMEPAD_DPAD_LEFT || input.nav == XINPUT_GAMEPAD_DPAD_RIGHT))
             {
-                // A value changes in place; otherwise along the row, and off
-                // its left end to the sidebar.
-                const bool right = (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT);
-                if (onValue && row->kind == SETTINGS_VIEW_FOLDER)
-                {
-                    // What the folder holds: shown at once, saved once you
-                    // stop (SavePendingFolderKind, below).
-                    if (StepFolderKind(settings.args[settings.focusRow], right ? 1 : -1))
-                    {
-                        PlayUiSound(UI_SOUND_MOVE);
-                        shell.settingsStale = true;
-                    }
-                    else if (!right)
-                        FocusSidebar(shell); // past the first kind, on to the sidebar, as other rows do
-                }
-                else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_CLOCK)
-                {
-                    StepClock(right ? 1 : -1);
-                    shell.stale = true;
-                }
-                else if (onValue &&
-                         settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_UPDATES_AT_START)
-                {
-                    StepUpdatesAtStart(right ? 1 : -1);
-                    shell.settingsStale = true;
-                }
-                else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_HOME_BACKGROUND)
-                {
-                    StepHomeBackground(right ? 1 : -1);
-                    shell.stale = true;
-                }
-                else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_HOME_B)
-                {
-                    StepHomeBOpens(right ? 1 : -1);
-                    shell.stale = true;
-                }
-                else if (onValue &&
-                         settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_STARTUP_ANIMATION)
-                {
-                    StepStartupStyle(right ? 1 : -1);
-                    shell.stale = true;
-                }
-                else if (onValue &&
-                         settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_STARTUP_PLAYS)
-                {
-                    const bool always = StartupPlaysAlways();
-                    if (always == right) // right moves to Only at power-on, left back to Every time
-                        SetStartupPlaysAlways(!always);
-                    shell.stale = true;
-                }
-                else if (onValue &&
-                         settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_MUSIC_VOLUME)
-                {
-                    StepMusicVolume(right ? 1 : -1);
-                    shell.stale = true;
-                }
-                else if (onValue &&
-                         settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_BANNER_ALIGN)
-                {
-                    StepBannerAlign(right ? 1 : -1);
-                    shell.stale = true;
-                }
-                else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_TEXT_SIZE)
-                {
-                    StepTextSize(right ? 1 : -1);
-                    shell.stale = true;
-                }
-                else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_TILE_STYLE)
-                {
-                    StepTileStyle(right ? 1 : -1);
-                    shell.stale = true;
-                }
-                else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_HOME_VIEW)
-                {
-                    StepHomeView(right ? 1 : -1);
-                    FocusLastPlayedOnHome(shell, lib);
-                    shell.stale = true;
-                }
-                else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_CAROUSEL_STYLE)
-                {
-                    StepCarouselStyle(right ? 1 : -1);
-                    shell.stale = true;
-                }
-                else if (onValue && settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_INSTALL_TYPE)
-                {
-                    // Right is Folder, left GOD; past either end does nothing.
-                    if (InstallAsFolderSetting() != right)
-                        ToggleInstallType();
-                    shell.stale = true;
-                }
-                else if (onValue &&
-                         settings.actions[settings.focusRow][settings.focusCol] == SETTINGS_ROW_TRAINER_MENU)
-                {
-                    StepTrainerMenuShortcut(right ? 1 : -1);
-                    shell.stale = true;
-                }
-                else if (onValue)
-                {
-                    StepDiscSpeed(right ? 1 : -1);
-                    shell.stale = true;
-                }
-                else if (right && row->kind != SETTINGS_VIEW_FOLDER && settings.focusCol + 1 < row->controlCount)
-                    settings.focusCol++;
-                else if (!right && settings.focusCol > 0 && row->kind != SETTINGS_VIEW_FOLDER)
-                    settings.focusCol--;
-                else if (!right)
-                    FocusSidebar(shell);
+                // A slider's the one thing left and right change.
+                if (action == SETTINGS_ROW_MUSIC_VOLUME)
+                    StepMusicVolume(input.nav == XINPUT_GAMEPAD_DPAD_RIGHT ? 1 : -1);
+                shell.settingsStale = true;
             }
-            else if ((pressed & XINPUT_GAMEPAD_A) && !(onValue && row->kind != SETTINGS_VIEW_FOLDER && !control->pressA) &&
-                     settings.actions[settings.focusRow][row->kind == SETTINGS_VIEW_FOLDER ? 0 : settings.focusCol] !=
-                         SETTINGS_ROW_NONE)
+            else if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT)
             {
-                const int col = (row->kind == SETTINGS_VIEW_FOLDER) ? 0 : settings.focusCol;
-                // A tick in place takes over the screen only to rescan, so it
-                // sounds here; anything that opens something has its own.
-                if (row->kind == SETTINGS_VIEW_FOLDER || (control != NULL && control->kind == SETTINGS_CONTROL_CHECK))
+                FocusSidebar(shell);
+            }
+            else if ((pressed & XINPUT_GAMEPAD_A) && row->control != SETTINGS_CONTROL_SLIDER &&
+                     action != SETTINGS_ROW_NONE)
+            {
+                // A switch changes in place, so it sounds here; anything that
+                // opens something has its own.
+                if (row->control == SETTINGS_CONTROL_SWITCH || action == SETTINGS_ROW_UPDATES)
                     PlayUiSound(UI_SOUND_SELECT);
-                SettingsOutcome changed = RunSettingsRow(settings.actions[settings.focusRow][col],
-                                                         settings.args[settings.focusRow], lib, gamesPath,
-                                                         sizeof(gamesPath));
+                SettingsOutcome changed = RunSettingsRow(action, settings.args[settings.focusRow], row->label, lib,
+                                                         gamesPath, sizeof(gamesPath));
 
                 if (changed.rescanLibrary)
                     RequestAnnouncedRescan(shell);
@@ -40808,8 +41043,6 @@ int main()
                 if (changed.keysChanged)
                     haveAuth = false;
 
-                if (changed.openStorage)
-                    EnterStoragePage(shell, lib, gamesPath, SHELL_PAGE_SETTINGS, false);
                 if (changed.editHome)
                 {
                     EnterPage(shell, SHELL_PAGE_HOME, false);
@@ -41467,13 +41700,10 @@ int main()
         }
         else
         {
-            StoragePageView view = MakeStorageView(shell);
-            if (!(view.column == 0 && view.row == STORAGE_ACTION_RESCAN && StorageScanRunning()))
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_SELECT));
-            hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_BUTTON_BACK));
+            StoragePageView view = MakeStorageView(shell, lib);
             RenderStorageFrame(view, hints, hintCount);
-            shell.storageColumn = view.column;
-            shell.storageRow = view.row;
+            shell.storageIndex = view.index;
+            shell.storageScroll = view.scroll;
         }
         break;
 
@@ -41482,98 +41712,49 @@ int main()
             SettingsPage &settings = shell.settings;
             if (settings.section == SETTINGS_SECTION_STORAGE)
             {
-                StoragePageView view = MakeStorageView(shell);
+                StoragePageView view = MakeStorageView(shell, lib);
                 view.focused = !shell.sidebarFocused;
-                if (!shell.sidebarFocused &&
-                    !(view.column == 0 && view.row == STORAGE_ACTION_RESCAN && StorageScanRunning()))
-                    hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_SELECT));
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, shell.sidebarFocused ? TrW(STR_NAV_HOME) : TrW(STR_BUTTON_BACK));
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_LBRB, TrW(STR_SECTION_HINT));
                 RenderStorageFrame(view, hints, hintCount);
-                shell.storageColumn = view.column;
-                shell.storageRow = view.row;
+                shell.storageIndex = view.index;
+                shell.storageScroll = view.scroll;
                 break;
             }
             if (!shell.sidebarFocused && settings.count > 0)
             {
-                const SettingsRowView &row = settings.rows[settings.focusRow];
-                const int col = (row.kind == SETTINGS_VIEW_FOLDER) ? 0 : settings.focusCol;
-                const SettingsRow action = settings.actions[settings.focusRow][col];
-                const SettingsControlView *control = col < row.controlCount ? &row.controls[col] : NULL;
-                // The footer names what A does in the button's own words; a
-                // value is changed with left and right only, so A says nothing.
-                static WCHAR buttonLabel[48];
-                if (row.kind == SETTINGS_VIEW_FOLDER)
+                // Only what a row can't show: A and B are the same everywhere.
+                const SettingsRow action = settings.actions[settings.focusRow];
+                if (action == SETTINGS_ROW_LIBRARY_FOLDER)
                 {
-                    // A folder you added: its options, removing it, what it
-                    // holds. Where a kind installs: its depth. A Content
-                    // folder: nothing - the help line says why.
                     const int index = settings.args[settings.focusRow];
-                    const bool valid = index >= 0 && index < g_folderRowCount;
-                    if (valid && g_folderRows[index].role == FOLDER_ROLE_ADDED)
-                    {
-                        hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_OPTIONS));
+                    if (index >= 0 && index < g_folderRowCount && g_folderRows[index].role == FOLDER_ROLE_ADDED)
                         hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_REMOVE));
-                        hintCount = AddHint(hints, hintCount, UI_BUTTON_DPAD_LR, TrW(STR_CHANGE));
-                    }
-                    else if (valid && g_folderRows[index].installs != 0)
-                        hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_SCAN_DEPTH));
                 }
-                else if (control != NULL && control->kind == SETTINGS_CONTROL_VALUE)
-                {
-                    hintCount = AddHint(hints, hintCount, UI_BUTTON_DPAD_LR, TrW(STR_CHANGE)); // a pressA's A is on the row
-                    if (action == SETTINGS_ROW_STARTUP_ANIMATION && StartupStyleSetting() != UI_STARTUP_OFF)
-                        hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_STARTUP_PREVIEW));
-                }
-                else if (action == SETTINGS_ROW_LANGUAGE)
-                {
-                    // One language is in use at a time; picking it again does nothing.
-                    if (control != NULL && !control->on)
-                        hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_USE));
-                }
-                else if (control != NULL && control->kind == SETTINGS_CONTROL_CHECK)
-                    hintCount = AddHint(hints, hintCount, UI_BUTTON_A, control->on ? TrW(STR_TURN_OFF) : TrW(STR_TURN_ON));
-                else if (action != SETTINGS_ROW_NONE && control != NULL && control->label != NULL && control->label[0] != '\0')
-                {
-                    Utf8ToWideText(control->label, buttonLabel, 48);
-                    hintCount = AddHint(hints, hintCount, UI_BUTTON_A, buttonLabel);
-                }
-                else if (action != SETTINGS_ROW_NONE)
-                    hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_SELECT));
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, shell.sidebarFocused ? TrW(STR_NAV_HOME) : TrW(STR_BUTTON_BACK));
-                hintCount = AddHint(hints, hintCount, UI_BUTTON_LBRB, TrW(STR_SECTION_HINT));
+                else if (settings.rows[settings.focusRow].control == SETTINGS_CONTROL_SLIDER)
+                    hintCount = AddHint(hints, hintCount, UI_BUTTON_DPAD_LR, TrW(STR_CHANGE));
+                else if (action == SETTINGS_ROW_STARTUP_ANIMATION && StartupStyleSetting() != UI_STARTUP_OFF)
+                    hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_STARTUP_PREVIEW));
+            }
+            hintCount = AddHint(hints, hintCount, UI_BUTTON_LBRB, TrW(STR_SECTION_HINT));
+
+            // An update coming down: its bar, without making the page again.
+            for (int i = 0; i < settings.count; ++i)
+            {
+                if (settings.rows[i].control != SETTINGS_CONTROL_PROGRESS)
+                    continue;
+                const LONG done = g_updateThousandths;
+                settings.rows[i].fraction = done / 1000.0f;
+                _snprintf(settings.updatePercent, sizeof(settings.updatePercent), "%ld%%", done / 10);
+                settings.updatePercent[sizeof(settings.updatePercent) - 1] = '\0';
             }
 
             SettingsPageView view;
             view.title = kSettingsSectionNames[settings.section];
-            view.subtitle = settings.subtitle[0] != '\0' ? settings.subtitle : NULL;
             view.rows = settings.rows;
             view.count = settings.count;
             view.focusRow = settings.focusRow;
-            view.focusCol = settings.focusCol;
             view.scroll = settings.scroll;
             view.focused = !shell.sidebarFocused;
-            // On Startup animation, a still of the style beside it - the one
-            // the row shows, so settings.txt isn't read every frame.
-            static char snapshotVideo[128];
-            static DWORD snapshotVideoAt = 0;
-            view.startupSnapshot = -1;
-            view.snapshotVideo = NULL;
-            if (settings.count > 0 && settings.focusRow < settings.count &&
-                settings.actions[settings.focusRow][0] == SETTINGS_ROW_STARTUP_ANIMATION &&
-                settings.rows[settings.focusRow].controlCount > 0)
-            {
-                view.startupSnapshot = settings.rows[settings.focusRow].controls[0].valueIndex;
-                if (view.startupSnapshot == UI_STARTUP_OFF)
-                    view.startupSnapshot = -1; // nothing to show
-                if (view.startupSnapshot == UI_STARTUP_VIDEO && GetTickCount() - snapshotVideoAt > 1000)
-                {
-                    StartupVideoSetting(snapshotVideo, sizeof(snapshotVideo));
-                    snapshotVideoAt = GetTickCount();
-                }
-                view.snapshotVideo = snapshotVideo;
-            }
-
             RenderSettingsFrame(view, hints, hintCount);
             settings.scroll = view.scroll;
             break;

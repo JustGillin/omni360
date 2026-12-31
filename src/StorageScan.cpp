@@ -69,7 +69,7 @@ static bool ParseHex8(const char *name, unsigned long *out)
 
 // Everything under dir, added up. *topItems (if given) counts what's directly
 // in it, less the ".data" folders that belong to a package file beside them.
-static unsigned long long FolderSize(const char *dir, int *topItems)
+static unsigned long long FolderSize(const char *dir, int *topItems, bool subfolders = true)
 {
     char pattern[600];
     _snprintf(pattern, sizeof(pattern), "%s\\*", dir);
@@ -86,6 +86,8 @@ static unsigned long long FolderSize(const char *dir, int *topItems)
             continue;
         if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
         {
+            if (!subfolders)
+                continue;
             char sub[600];
             _snprintf(sub, sizeof(sub), "%s\\%s", dir, found.cFileName);
             sub[sizeof(sub) - 1] = '\0';
@@ -430,9 +432,10 @@ static void Scan(StorageSnapshot &snap, const StorageScanRequest &req)
             g_tally[t - snap.titles][c] += bytes;
     }
 
-    // Apps, homebrew and emulators: each one's folder, once, unless a folder
-    // game already counted it. Not title records - they're never leftovers
-    // or removed from here - only bytes for the drive's homebrew share.
+    // Apps, homebrew, emulators and ports: each one's folder, once, unless a
+    // folder game already counted it. Not title records - they're never
+    // leftovers or removed from here - but a list of their own. One loose in
+    // the folder the others' folders are in has only the files beside it.
     for (int h = 0; h < req.homebrewCount && h < STORAGE_MAX_HOMEBREW; ++h)
     {
         const char *path = req.homebrew[h].path;
@@ -442,11 +445,17 @@ static void Scan(StorageSnapshot &snap, const StorageScanRequest &req)
         char key[512];
         SameRootKey(path, key, sizeof(key));
         bool counted = strchr(key, '\\') == NULL || strchr(key, '\\') == key + strlen(key) - 1; // a drive's top: never sized whole
-        for (int g = 0; g < h && !counted; ++g)
+        const size_t keyLen = strlen(key);
+        bool holdsOthers = false;
+        for (int g = 0; g < req.homebrewCount && g < STORAGE_MAX_HOMEBREW && !counted; ++g)
         {
-            char other[512];
-            SameRootKey(req.homebrew[g].path, other, sizeof(other));
-            counted = _stricmp(other, key) == 0;
+            const char *other = req.homebrew[g].path;
+            if (_strnicmp(other, key, keyLen) != 0)
+                continue;
+            if (other[keyLen] == '\0')
+                counted = g < h; // the same folder
+            else if (other[keyLen] == '\\')
+                holdsOthers = true;
         }
         for (int f = 0; f < req.folderCount && f < STORAGE_MAX_FOLDERS && !counted; ++f)
         {
@@ -456,7 +465,12 @@ static void Scan(StorageSnapshot &snap, const StorageScanRequest &req)
         }
         if (counted)
             continue;
-        snap.drives[d].gameBytes[STORAGE_GAME_HOMEBREW] += FolderSize(key, NULL);
+        const unsigned long long bytes = FolderSize(key, NULL, !holdsOthers);
+        snap.drives[d].gameBytes[STORAGE_GAME_HOMEBREW] += bytes;
+        StorageApp &app = snap.apps[snap.appCount++];
+        app.key = req.homebrew[h].key;
+        app.drive = d;
+        app.bytes = bytes;
     }
 
     // Whether each title has a game on any drive, and each drive's totals.

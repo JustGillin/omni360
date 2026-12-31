@@ -16,7 +16,7 @@ The console tops out around 10 MB/s through the helper on a network cable. On it
      Its icon needs a desktop that shows tray icons. GNOME doesn't without an extension such as AppIndicator, but the pairing question still appears as a dialog if `zenity` or `kdialog` is installed (most GNOME and KDE desktops have one).
 
      With no desktop, such as on a server or over SSH, start it with `./Omni360Helper-linux -terminal`. It shows no icon or dialogs, and you allow the Xbox by typing the code from your TV into the terminal. Press Ctrl+C to quit. Over SSH, start it inside `tmux` or `screen`, or it stops when you disconnect. Add `-cache <folder>` to choose where downloads go.
-2. On the console: **Settings → General → PC helper → Pair**.
+2. On the console: **Settings → Downloads → Your PC → Find PC**.
 3. Your computer asks whether to allow the Xbox. Check it shows the same code as your TV, and allow it.
 
 <table>
@@ -77,4 +77,4 @@ If you switch the computer off or close the helper partway through, the download
 
 - **Where downloads go:** **Change downloads folder…** in the helper's menu picks another drive or folder. The helper makes an `Omni360Helper` folder inside the one you pick and clears out the old one.
 - **Updates:** from version 1.1.0 the helper updates itself. When a new release is out, its menu offers **Update to …**, and it installs the update by itself once nothing has downloaded for a while (untick **Install updates automatically** to stop that). It only installs an update signed with the project's key. If you have an older helper, download the new one from the release page once. On a Mac, if updating says macOS is running a read-only copy of the app, quit the helper, move *Omni360 Helper* to **Applications** with Finder, open it from there and update again.
-- If the console and the helper are too far apart in version to work together, **Settings → PC helper** says which one needs updating, and so does the helper's menu.
+- If the console and the helper are too far apart in version to work together, **Settings → Downloads** says which one needs updating, and so does the helper's menu.

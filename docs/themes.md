@@ -2,7 +2,7 @@
 
 A theme is a whole look for Omni360: colours, Home's carousel and widgets,
 background, wallpapers, fonts, sounds and controller buttons. It
-is one folder in `game:\Themes` (over FTP, `/Game/Themes`). Personalize >
+is one folder in `game:\Themes` (over FTP, `/Game/Themes`). Settings > Home >
 Theme lists every folder there that has a `theme.txt`.
 
 The easiest start is to build the look on the console in Edit Home, then
@@ -71,12 +71,12 @@ theme **starts with**; the others are alternates people can switch to:
 
 | Folder | Holds | Switch in |
 | --- | --- | --- |
-| `Wallpapers\` | PNG or JPEG, ideally 1280x720 or 1920x1080 | Personalize > Wallpaper, **Theme** tab |
+| `Wallpapers\` | PNG or JPEG, ideally 1280x720 or 1920x1080 | Settings > Home > Wallpaper, **Theme** tab |
 | `Fonts\` | TrueType `.ttf`, for the font and, if you like, a second one for headings. A bold is found by name beside the regular: `Name-Regular.ttf` + `Name-Bold.ttf` or `Name-SemiBold.ttf`. Without one, the regular is used for bold too. To share the theme, the font must be free to share - Google Fonts' (SIL Open Font License or Apache) are; Windows' own, like Segoe UI, aren't. In Russian, a font without Cyrillic letters is drawn in Open Sans instead. | Edit Home > Style > Font, Headings font |
 | `Sounds\<set>\` | one folder per sound set, WAV files named below | Edit Home > Style > Sounds |
 | `Buttons\` | a 256x256 PNG laid out like the built-in button atlas (`tools/make_skin_sample.py` makes a template) | Edit Home > Style > Controller buttons |
 | `Images\` | PNG or JPEG for the Image widget and the tiles' pictures, up to 512 px a side | Edit Home > Image widget, a tile's **Picture** and **Background picture** |
-| `Videos\` | startup videos: WMV9 with a sound track, made by `tools/make_startup_video.ps1` (the [Setup Guide](Setup%20Guide.md) says how). They count toward the Theme Store's 20 MB: 12 seconds at the script's 4 Mb/s came to 6 MB. Picking one doesn't come with the theme: people choose it under Video | Settings > Personalize > Startup animation > Video |
+| `Videos\` | startup videos: WMV9 with a sound track, made by `tools/make_startup_video.ps1` (the [Setup Guide](Setup%20Guide.md) says how). They count toward the Theme Store's 20 MB: 12 seconds at the script's 4 Mb/s came to 6 MB. Picking one doesn't come with the theme: people choose it under Video | Settings > Customization > Startup animation > Video |
 
 Alternates show as "Name (Theme)" in those lists. Nothing is copied out of
 the folder when a theme is used, so deleting the folder removes everything.
@@ -112,7 +112,7 @@ one as it is. Omni360's own fonts are in `Fonts\Built-in\`, written out from
 the XEX when they're missing. The Font list leaves that folder out, since
 those fonts are on it by name already.
 
-Wallpapers too: in **Personalize → Wallpaper**, press **X** to browse your
+Wallpapers too: in **Settings → Home → Wallpaper**, press **X** to browse your
 drives for a JPG or PNG, up to 4096 pixels a side and 8 MB. It's copied
 into `Backgrounds\` and set as Home's wallpaper (or, with **Without game
 art** on, the one behind games with no art), and it stays under the
@@ -155,7 +155,7 @@ accent: red
   the theme, with the same warning; the Theme Store will use it to say
   "needs an update".
 - `name`, `author`, `version`, `description` - shown on the Themes page
-  (Personalize > Theme) beside the preview. `version` is yours: any text,
+  (Settings > Home > Theme) beside the preview. `version` is yours: any text,
   for telling your releases apart.
 - `tags` - words to find the theme by in the Theme Store, separated by
   commas: its colours (`dark`, `light`, `red`), mood (`minimal`, `retro`,
@@ -323,8 +323,8 @@ they open sign-in instead. Friends, Messages, Recent players and Redeem code
 need a profile that's on Xbox Live: with a local profile signed in, their
 tiles are dimmed, and **A** opens the online sign-in instead (unless
 DashLaunch's `liveblock` is on) - sign in there
-(for Insignia or a stealth server, **Settings → General → Sign in to Xbox
-Live** asks at every start), and the same press then opens the screen.
+(for Insignia or a stealth server, **Settings → Internet → Sign in to Xbox
+Live at start** asks at every start), and the same press then opens the screen.
 **Surprise me** (`action=surprise`) starts a game
 from your library, picked at random.
 
