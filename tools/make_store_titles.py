@@ -42,6 +42,13 @@ two-line ArchiveOrgKeys.txt the app uses); what each RAR held is kept in
 tools/cache/store_rars.json, so a rerun asks only about new ones. Without
 the keys, RARs not in that cache are left out.
 
+The ZTM sets on archive.org hold most of the 360's games as RARs of their
+extracted files, at a bit over half the size of the disc's zip. Each is one more
+version of a game the Store has, listed after its disc versions - see
+folder_versions - and a game no disc set has is listed from there alone, by
+hand (tools/data/store-ids.txt). What's in each RAR, its title ID above all,
+is read once by tools/survey_ztm.py into tools/data/store-ztm.tsv.
+
 Needs network access: redump.org for the datfile and archive.org's public
 metadata API for each letter's file list. The datfile isn't pinned - Redump
 publishes only the latest - so the header records which one it used.
@@ -58,6 +65,7 @@ flagged STORE_FLAG_UNLISTED - they need the hacked emulators - and there's
 no other set to fill gaps from.
 """
 import argparse
+import difflib
 import io
 import json
 import os
@@ -105,13 +113,18 @@ OTHER_ITEMS = ["XBOX_360_2", "XBOX_360_3", "XBOX_360_4", "XBOX_360_5", "XBOX_360
                "XBOX_360_1", "XBOX_360_1_OTHER"]
 RAR_CACHE = os.path.join(ROOT, "tools", "cache", "store_rars.json")
 
-# Folder games: RARs of a game's extracted files, from the ZTM sets. Only the
-# ones named in store-ids.txt - see hand_ids.
+# Folder games: RARs of a game's extracted files, from the ZTM sets. The ones
+# named in store-ids.txt are games the Store has nowhere else - see hand_ids;
+# the rest are smaller downloads of games it has - see folder_versions.
 FOLDER_ITEMS = ["mx360gcxpt1-x360-ztm", "mx360gcpt2-x360-ztm", "mx360gcpt3-x360-ztm", "mx360gcpt4-x360-ztm",
-                "mx360gcpt5-x360-ztm", "mx360gcpt6-x360-ztm"]
+                "mx360gcpt5-x360-ztm", "mx360gcpt6-x360-ztm", "mx360gcxo-x360-ztm", "mx360gckx360-ztm"]
+# What survey_ztm.py read in each.
+ZTM = os.path.join(ROOT, "tools", "data", "store-ztm.tsv")
 # Their names' region tags: "Crysis.1.USA.X360-ZTM.rar".
 FOLDER_REGIONS = {"USA": "USA", "EUR": "Europe", "JPN": "Japan", "JAP": "Japan", "GER": "Germany",
-                  "FRA": "France", "SPA": "Spain", "ITA": "Italy", "ASIA": "Asia", "KOR": "Korea"}
+                  "FRA": "France", "SPA": "Spain", "ITA": "Italy", "ASIA": "Asia", "KOR": "Korea",
+                  "AUS": "Australia", "TWN": "Taiwan", "HKTW": "Taiwan", "CAN": "Other"}
+FOLDER_NAME = re.compile(r"^(.*?)(?:\.(%s))?\.X360(?:-ZTM)?(?:\[(.*)\])?\.rar$" % "|".join(FOLDER_REGIONS), re.I)
 
 # Its names' region tags, as Redump's regions. "RF" is region free.
 OTHER_REGIONS = {"RF": "World", "NTSCU": "USA", "PAL": "Europe", "NTSCJ": "Japan"}
@@ -566,7 +579,7 @@ def rar_disc_image(reader):
 # leaves out: "Bioshock Infinite Complete Edition" is Redump's "BioShock
 # Infinite". Tried, stripped, when the whole name matches nothing.
 EDITION_WORDS = re.compile(r"\b(complete edition|game of the year edition|game of the year|goty|ultimate edition|"
-                           r"limited edition|collectors edition|collector's edition|platinum hits|classics)\b", re.I)
+                           r"limited edition|collectors edition|collector's edition|directors cut|platinum hits|classics)\b", re.I)
 
 
 NAME_LINE = re.compile(r"^([0-9A-Fa-f]{8})\s*=\s*(.+?)\s*$")
@@ -635,6 +648,211 @@ def hand_ids(path):
             else:
                 zips[name] = tid
     return zips, others, folders
+
+
+SMALLER = "Smaller download"
+SMALLER_SHARE = 0.9  # of the disc's zip: closer than that isn't worth a row of its own
+# Words that make a name's tail an edition's: "Marvel Ultimate Alliance 1 Gold Edition".
+EDITION_TAIL = re.compile(r"\b(edition|directors cut|collection|goty|game of the year|platinum|bundle|trilogy|"
+                          r"undead nightmare|genteiban|selection)\b", re.I)
+ROMAN = {"ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6", "vii": "7", "viii": "8", "ix": "9", "x": "10",
+         "xi": "11", "xii": "12", "xiii": "13", "xiv": "14", "wwii": "ww2"}
+
+
+PACKAGES_MAX = 64 * 1024 * 1024  # a play disc can have a small one or two, as GodIsContentDisc has it
+# Sets that pass for a game played from both discs, but whose first installs
+# data for the second. GameInstaller.cpp's kMergedDiscGames has it too.
+INSTALL_DISCS = ["Watch.Dogs.USA.X360-ZTM.rar"]
+
+
+def plain_set(archive):
+    """Whether an archive's discs are one game's, in order: "Disc 1 of 3" at
+    the top, then 2 and 3 with the same title ID and the same executable - a
+    disc that only installs something has one of its own. Where one couldn't
+    be read, its executable's size alone says so. True for a single disc."""
+    others = [o for o in archive["otherDiscs"].split(", ") if o]
+    if not others:
+        return int(archive["discs"] or 0) <= 1
+    count = len(others) + 1
+    said = ["%08X %s/%s %s" % (archive["titleId"], archive["disc"], archive["discs"], archive["xexBytes"])] + others
+    for n in range(count):
+        if said[n] not in ("%08X %d/%d %s" % (archive["titleId"], n + 1, count, archive["xexBytes"]),
+                           "unread %s" % archive["xexBytes"]):
+            return False
+    return True
+
+
+def folder_archives(path):
+    """store-ztm.tsv's rows, with each name taken apart: its words ("Crysis
+    1"), region and a bracketed note. A missing file is not an error."""
+    out = []
+    if not os.path.exists(path):
+        return out
+    with io.open(path, encoding="utf-8") as f:
+        lines = [l.rstrip("\n").split("\t") for l in f if l.strip() and not l.startswith("#")]
+    for line in lines[1:]:
+        row = dict(zip(lines[0], line))
+        words, tag, note = FOLDER_NAME.match(row["file"]).groups()
+        row["words"] = words.replace(".", " ")
+        row["region"] = FOLDER_REGIONS[tag.upper()] if tag else "World"
+        row["place"] = "Canada" if tag == "CAN" else row["region"]
+        row["note"] = (note or "").replace(".", " ")
+        row["bytes"] = int(row["bytes"])
+        row["titleId"] = int(row["titleId"] or "0", 16)
+        out.append(row)
+    return out
+
+
+def unpacked_mb(archive):
+    """The most room a ZTM archive's files take on the drive, in MB: each one's
+    end is up to a 16 KB cluster short of full."""
+    return -(-(int(archive["unpacked"] or 0) + 16384 * int(archive["files"] or 0)) >> 20)
+
+
+def name_words(name):
+    """A name as plain words to compare: "Mafia II" and "Mafia 2" agree."""
+    words = re.sub(r"[^a-z0-9 ]", " ", name.lower().replace("'", "")).split()
+    words = [ROMAN.get(w, w) for w in words if w not in ("the", "a", "of", "and", "s")]
+    return words[:-1] if len(words) > 1 and words[-1] == "1" else words  # "Crysis 1"
+
+
+def likeness(a, b):
+    """How alike two names' words are, (0 to 1, a finer measure for a tie):
+    1 for the same letters, or one's words all in the other."""
+    x, y = "".join(a), "".join(b)
+    ratio = difflib.SequenceMatcher(None, x, y).ratio()
+    shared = len(set(a) & set(b)) / float(max(1, min(len(set(a)), len(set(b)))))
+    if x == y or x.startswith(y) or y.startswith(x):
+        shared = 1.0
+    return max(shared, ratio), ratio
+
+
+def folder_detail(words, game_name, titles):
+    """What to say of a ZTM archive beside its region: the edition its name
+    ends with ("Mafia 2 Directors Cut" of Mafia II is "Directors Cut"), the
+    disc's name where it's one of the game's others ("Zegapain XOR" of
+    Zegapain NOT), or its own name where the game goes by an unlike one:
+    "Eternal Sonata" of Trusty Bell. Empty for the game itself, however it's
+    spelled."""
+    own, known = name_words(words), name_words(game_name)
+    if EDITION_TAIL.search(words) and not EDITION_TAIL.search(game_name):
+        tail = folder_tail(words, game_name)
+        if EDITION_TAIL.search(tail):
+            return re.sub(r"\bGOTY\b", "Game of the Year Edition", tail)
+    if "".join(own) == "".join(known):
+        return ""
+    for title in titles:
+        if "".join(own) == "".join(name_words(title)):
+            return title[len(game_name) + 2:] if title.startswith(game_name + ": ") else title
+    return "" if max(likeness(own, name_words(n))[0] for n in [game_name] + titles) >= 0.75 else words
+
+
+def folder_tail(words, game_name):
+    """What an archive's name has past the last word of the game's."""
+    known, own = set(name_words(game_name)), words.split()
+    at = len(own)
+    while at > 0 and not set(name_words(own[at - 1])) & known:
+        at -= 1
+    while at < len(own) and own[at].isdigit():
+        at += 1
+    return " ".join(own[at:])
+
+
+def folder_versions(rows, store_games, releases, archives, taken):
+    """Adds each ZTM archive to the game it is, as a version after its disc
+    ones: a disc in rows, and a release. By the title ID in its default.xex;
+    one the Store hasn't got (a region's own) by its name, or by that of a
+    region of it the Store has. Where two games share a title ID, the name
+    says which, or else the region.
+
+    Left out: what survey_ztm.py found the console can't install; one with
+    add-ons or Arcade games to install from it, which the disc versions put
+    where the console looks for them; one with a second disc that isn't one
+    the game asks for as it's played; and an archive hardly smaller than the disc
+    version of its region. One of a region no disc version has is a version
+    in its own right, whatever its size.
+
+    Returns [(why, archive)] for those, and what's in no game here."""
+    by_id, by_name, titles = {}, {}, []
+    for g, game in enumerate(store_games):
+        titles.append(sorted(set(rows[v][12] for v in game[4]) - {game[1]}))
+        names = {match_key(game[1])}
+        for v in game[4]:
+            if rows[v][8]:
+                by_id.setdefault(rows[v][8], set()).add(g)
+            names |= match_keys(rows[v][2].split(" (")[0]) | {match_key(rows[v][12])}
+        if game[2]:
+            by_id.setdefault(game[2], set()).add(g)
+        for n in names:
+            by_name.setdefault(n, set()).add(g)
+
+    def one_of(games, archive):
+        """The game, of those an archive could be: the likest by name, then
+        one with a version of its region."""
+        own, bit = name_words(archive["words"]), 1 << REGIONS.index(archive["region"])
+        return max(games, key=lambda g: (max(likeness(own, name_words(n)) for n in [store_games[g][1]] + titles[g]),
+                                         bool(store_games[g][3] & bit), -g)) if games else None
+
+    out, found, sibling = [], [], {}
+    for a in archives:
+        if a["file"] in taken:
+            continue
+        if a["problem"]:
+            out.append((a["problem"], a))
+            continue
+        if a["titleId"] == 0xFFED2000 or a["titleId"] & 0x8000 or int(a["packages"]) > PACKAGES_MAX:
+            out.append(("add-ons or Arcade games to install", a))
+            continue
+        if not plain_set(a) or a["file"] in INSTALL_DISCS:
+            out.append(("a disc that isn't one to play from", a))
+            continue
+        g = one_of(by_id.get(a["titleId"], set()) or by_name.get(match_key(a["words"]), set()), a)
+        if g is not None and a["region"] in ("USA", "World", "Europe"):
+            sibling.setdefault(match_key(a["words"]), g)
+        found.append((g, a))
+
+    versions = {}
+    for g, a in found:
+        if g is None:
+            plain = EDITION_WORDS.sub(" ", a["words"])
+            g = sibling.get(match_key(a["words"]), sibling.get(match_key(plain)))
+        if g is None:
+            out.append(("not in the Store", a))
+            continue
+        versions.setdefault(g, []).append(a)
+
+    for g, group in versions.items():
+        game, discs = store_games[g], [r for r in releases[g] if not rows[r[3][0]][6] & 0x20]
+        usa_first = {"USA": -2, "World": -1}
+        # By region, and in each the game's own name before its editions.
+        group.sort(key=lambda a: (usa_first.get(a["region"], REGIONS.index(a["region"])),
+                                  -likeness(name_words(a["words"]), name_words(game[1]))[1], a["file"], a["item"]))
+        said = {}
+        for a in group:
+            bit = 1 << REGIONS.index(a["region"])
+            same = [r for r in discs if any(rows[d][5] & (bit | 1 << REGIONS.index("World")) for d in r[3])]
+            smaller = False
+            if discs:
+                a["share"] = a["bytes"] / float((same or discs)[0][2])
+                smaller = a["share"] <= SMALLER_SHARE
+                if same and not smaller:
+                    out.append(("hardly smaller than the disc", a))
+                    continue
+            # The same disc packed twice, under two names or in two items.
+            copy = (a["region"], a["titleId"], a["mediaId"], a["bytes"] >> 20)
+            if copy in said.values():
+                out.append(("the same disc as another here", a))
+                continue
+            detail = [d for d in (folder_detail(a["words"], game[1], titles[g]), a["note"]) if d]
+            if (a["place"], tuple(detail)) in said:
+                detail.insert(0, folder_tail(a["words"], game[1]) or a["words"])
+            said[a["place"], tuple(detail)] = copy
+            name = "%s (%s)" % (a["words"], a["place"])
+            rows.append((sort_key(game[1]), 0, name, a["index"], 0, bit, 0x08 | 0x20, CATEGORIES.index("Games") + 1,
+                         a["titleId"], a["bytes"], a["file"], name, game[1]))
+            label = a["place"] + (MIDDOT + SMALLER if smaller else "")
+            releases[g].append((label, MIDDOT.join(detail), a["bytes"], [len(rows) - 1]))
+    return out
 
 
 def rename_games(store_games, names):
@@ -1014,8 +1232,8 @@ def main():
             taken.add((key, disc_no))
     print("%d added from the other set (%d RARs)" % (len(added), sum(1 for a in added if a[2].lower().endswith(".rar"))))
 
-    # Folder games, from store-ids.txt. Each one's a compressed RAR, so it's
-    # flagged STORE_FLAG_UNPACKS.
+    # Folder games, from store-ids.txt. Each one's a compressed RAR of files,
+    # so it's flagged STORE_FLAG_UNPACKS and STORE_FLAG_FOLDER.
     folder_added = 0
     folder_index = len(items) + len(other_items)
     for index, ident in enumerate(FOLDER_ITEMS, folder_index):
@@ -1036,7 +1254,7 @@ def main():
             name = "%s (%s)" % (title, FOLDER_REGIONS[tag])
             display = display_title(title)
             rows.append((sort_key(display), 0 if regions & {"USA", "World"} else 1, name, index, 0, region_bits,
-                         0x08, CATEGORIES.index("Games") + 1, tid, int(files[zn].get("size", 0)), zn, name, display))
+                         0x08 | 0x20, CATEGORIES.index("Games") + 1, tid, int(files[zn].get("size", 0)), zn, name, display))
             folder_added += 1
     print("%d folder games added" % folder_added)
 
@@ -1048,6 +1266,7 @@ def main():
             print("    %s: %s" % (zn, why))
 
     rows.sort()
+    discs_only = len(rows)
     store_games = group_games(rows, None if xbox else hand_groups(GROUPS),
                               frozenset() if xbox else hand_splits(SPLITS))
 
@@ -1063,6 +1282,18 @@ def main():
         print("  %s now sits out of order beside %s" % (name, neighbour))
 
     releases = [build_releases(rows, g) for g in store_games]
+    folder_versions_added = 0
+    if not xbox:
+        archives = folder_archives(ZTM)
+        for a in archives:
+            a["index"] = folder_index + FOLDER_ITEMS.index(a["item"])
+        unpacked = dict(((a["index"], a["file"]), unpacked_mb(a)) for a in archives)
+        left_out = folder_versions(rows, store_games, releases, archives, set(k.split("/", 1)[1] for k in hand_folders))
+        folder_versions_added = len(rows) - discs_only
+        print("%d smaller downloads added from the ZTM sets; %d left out:" % (folder_versions_added, len(left_out)))
+        for why, a in sorted(left_out, key=lambda x: (x[0], x[1]["file"])):
+            print("    %s: %s, %08X%s" % (why, a["file"], a["titleId"],
+                                          ", %.0f%% of it" % (100 * a["share"]) if "share" in a else ""))
     most_versions = max(len(r) for r in releases)
     most_discs = max(len(r[3]) for rs in releases for r in rs)
     most_in_letter = max(sum(1 for g in store_games if g[0] == c) for c in set(g[0] for g in store_games))
@@ -1093,6 +1324,8 @@ def main():
     L.append("// zips, and RARs that hold their disc image uncompressed.")
     L.append("// Then %d folder games from the ZTM sets, named in tools/data/store-ids.txt -" % folder_added)
     L.append("// RARs of a game's files, unpacked into <drive>:\\Games on the console.")
+    L.append("// And %d more of those, at the end of kStoreDiscs, as smaller downloads of" % folder_versions_added)
+    L.append("// games listed above: each game's last versions. See tools/data/store-ztm.tsv.")
     if renamed:
         L.append("//")
         L.append("// %d game%s named by hand, where the discs sharing a title ID are not all" %
@@ -1110,6 +1343,7 @@ def main():
     L.append("#define STORE_FLAG_REVISION 0x04 // a later pressing (\"Rev 1\")")
     L.append("#define STORE_FLAG_UNPACKS  0x08 // a compressed RAR, unpacked on the console as it downloads")
     L.append("#define STORE_FLAG_UNLISTED 0x10 // an Original Xbox game off Microsoft's list - it needs the hacked emulators")
+    L.append("#define STORE_FLAG_FOLDER   0x20 // a game's files rather than its disc, installed as a folder game")
     L.append("")
     L.append("enum StoreCategory // Redump's")
     L.append("{")
@@ -1128,6 +1362,7 @@ def main():
     L.append("    unsigned long titleId;   // 0 if it couldn't be matched")
     L.append("    unsigned long long zipSize;")
     L.append("    const char *zip;         // the file in the item")
+    L.append("    unsigned short unpackedMB; // the room a STORE_FLAG_FOLDER one's files take; 0, or left out, if not known")
     L.append("};")
     L.append("")
     L.append("// One version of a game: the discs that install together - a region's")
@@ -1176,8 +1411,9 @@ def main():
     L.append("static const StoreDisc kStoreDiscs[] =")
     L.append("{")
     for _, _, _, item, disc_no, region_bits, flags, cat, tid, size, zn, name, _ in rows:
-        L.append("    { %d, %d, 0x%04X, 0x%02X, %d, 0x%08X, %dULL, %s }," %
-                 (item, disc_no, region_bits, flags, cat, tid, size, c_string(zn)))
+        room = unpacked.get((item, zn), 0) if flags & 0x20 else 0
+        L.append("    { %d, %d, 0x%04X, 0x%02X, %d, 0x%08X, %dULL, %s%s }," %
+                 (item, disc_no, region_bits, flags, cat, tid, size, c_string(zn), ", %d" % room if room else ""))
     L.append("};")
     L.append("")
     L.append("// Each version's discs, into kStoreDiscs, in disc order.")
@@ -1194,7 +1430,7 @@ def main():
             L.append("    %s," % ", ".join(str(d) for d in ids))
     L.append("};")
     L.append("")
-    L.append("// Each game's versions, USA and World first.")
+    L.append("// Each game's versions: its discs, USA and World first, then its smaller downloads.")
     L.append("static const StoreRelease kStoreReleases[] =")
     L.append("{")
     for label, detail, size, at, count in release_rows:

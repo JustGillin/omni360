@@ -2230,6 +2230,7 @@ struct StoreGameView
     const char *buttons[STORE_GAME_BUTTONS];
     bool buttonDisabled[STORE_GAME_BUTTONS];
     bool versionPicker;        // the Versions button, naming the chosen one, opens a choice: drawn with a chevron
+    const char *versionShort;  // its label in brief, "USA", for a row without the room for all of it; NULL for none
     StoreInstallState install; // how the first button, Install, is drawn
     float installFraction;     // while installing: 0..1, negative when unknown
 

@@ -100,4 +100,6 @@ The helper can only pass the game on as fast as your computer gets it from Inter
 - **Your computer's connection.** A computer on weak Wi-Fi may not get much more than the console does on its cable.
 - **The console is on Wi-Fi.** The game still goes from your computer to the console over your home network, and the console's Wi-Fi is slow at that: one console on a Wi-Fi adapter got 0.5-1.7 MB/s from the helper (December 2026), while the computer had the whole game at full speed. A network cable, or a powerline adapter, fixes it. The helper's menu showing a fast download while the Queue shows a slow one is the sign.
 
+If it stays slow, look under **Versions** on the game's page for a **Smaller download**: the same game, usually a bit over half the size.
+
 A good check: download the same game in your computer's web browser. If that's slow too, it's Internet Archive or your internet, not the helper. The helper's menu shows the speed it's getting, and the Queue shows the console's, so you can see which side is slower.

@@ -21766,15 +21766,19 @@ static const char *FilterSummary(int section, bool full)
 
 // Of a game's versions, the one that best fits the filters: in a region
 // ticked, and in the language chosen. The first, if none fits better - the
-// versions are USA and World first already.
+// versions are USA and World first already. Never one of the smaller
+// downloads of a game that has a disc version: those are for picking.
 static int BestVersionForFilter(const StoreGame &game)
 {
     const StoreFilter &f = Filter();
     const unsigned short regions = FilterRegionMask(f);
     int best = 0, bestScore = 0;
+    const bool folders = StoreReleaseIsFolder(StoreReleaseOf(&game, 0));
     for (int v = 0; (regions != 0 || f.language != 0) && v < game.versionCount; ++v)
     {
         const StoreRelease *release = StoreReleaseOf(&game, v);
+        if (!folders && StoreReleaseIsFolder(release))
+            continue;
         int score = 0;
         if (regions != 0 && (StoreReleaseRegions(release) & regions))
             score++;
@@ -22899,9 +22903,11 @@ static void ShowStoreVersionDetails(int v)
         return;
     std::string body;
     char line[400];
+    if (StoreReleaseIsFolder(release))
+        body = Tr(STR_STORE_FOLDER_DETAILS);
     FriendlyVersionDetail(release->detail, line, sizeof(line), true, "\n");
     if (line[0] != '\0')
-        body = line;
+        body += (body.empty() ? "" : "\n") + std::string(line);
     char size[32] = "";
     FormatBytes(release->size, size, sizeof(size));
     if (size[0] != '\0')
@@ -22910,9 +22916,12 @@ static void ShowStoreVersionDetails(int v)
         line[sizeof(line) - 1] = '\0';
         body += (body.empty() ? "" : "\n") + std::string(line);
     }
-    if (g_storeGame.titleId != 0)
+    // A region's own, where it has one: the game's is its first version's.
+    const StoreDisc *disc = StoreReleaseDisc(release, 0);
+    const unsigned long titleId = (disc != NULL && disc->titleId != 0) ? disc->titleId : g_storeGame.titleId;
+    if (titleId != 0)
     {
-        _snprintf(line, sizeof(line), "%s: %08lX", Tr(STR_ADDON_TITLE_ID), g_storeGame.titleId);
+        _snprintf(line, sizeof(line), "%s: %08lX", Tr(STR_ADDON_TITLE_ID), titleId);
         line[sizeof(line) - 1] = '\0';
         body += (body.empty() ? "" : "\n") + std::string(line);
     }
@@ -24310,6 +24319,9 @@ static StoreGameView MakeStoreGameView(Shell &shell, const Library &lib)
     {
         view.buttons[STORE_GAME_BUTTON_VERSIONS] = g_storeVersions[shell.storeVersionChosen].label;
         view.versionPicker = StoreVersionCount() > 1;
+        static char place[96];
+        VersionPlace(view.buttons[STORE_GAME_BUTTON_VERSIONS], place, sizeof(place));
+        view.versionShort = place;
         view.buttonDisabled[STORE_GAME_BUTTON_VERSIONS] = !view.versionPicker;
     }
     view.buttons[STORE_GAME_BUTTON_DLC] = Tr(STR_DLC);
@@ -24894,6 +24906,13 @@ static bool InstallStoreVersion(const Shell &shell, const Library &lib, const ch
         char oldName[96], newName[96], message[320];
         VersionPlace(g_storeVersions[had].label, oldName, sizeof(oldName));
         VersionPlace(g_storeVersions[shell.storeVersionChosen].label, newName, sizeof(newName));
+        if (strcmp(oldName, newName) == 0)
+        {
+            // The same place's disc and its smaller download: the whole label.
+            _snprintf(oldName, sizeof(oldName), "%s", g_storeVersions[had].label);
+            _snprintf(newName, sizeof(newName), "%s", g_storeVersions[shell.storeVersionChosen].label);
+            oldName[sizeof(oldName) - 1] = newName[sizeof(newName) - 1] = '\0';
+        }
         TrFormat(message, sizeof(message), STR_REPLACE_VERSION_MESSAGE, oldName, g_storeGame.name, newName);
         message[sizeof(message) - 1] = '\0';
         if (!ShowConfirmUI(Tr(STR_REPLACE_VERSION_HEADING), message, Tr(STR_REPLACE_VERSION_NOTE), Tr(STR_REPLACE)))

@@ -123,6 +123,18 @@ const StoreRelease *StoreReleaseOf(const StoreGame *game, int version);
 // A version's discs, in disc order; NULL out of range.
 const StoreDisc *StoreReleaseDisc(const StoreRelease *release, int disc);
 
+// The most room a folder game's files take once they're out of its RAR (a ZTM
+// one, by its item and file), as measured when the list was made - the RAR
+// itself doesn't say before its end. 0 if it isn't known.
+unsigned long long StoreUnpackedSize(const char *item, const char *zip);
+
+// Whether a version is the game's files in a RAR (a ZTM archive, see
+// make_store_titles.py) rather than its disc: a smaller download, installed
+// as a folder game. They're listed after a game's disc versions, and only
+// picked by hand - Install and the filters go by the disc versions, unless
+// the game has none.
+bool StoreReleaseIsFolder(const StoreRelease *release);
+
 // ---------------------------------------------------------------------------
 // The letter pages' filters
 // ---------------------------------------------------------------------------
@@ -147,7 +159,8 @@ const char *StoreLanguageName(int language);
 // Japanese and so on.
 unsigned long StoreReleaseLanguages(const StoreRelease *release);
 
-// Every one of a game's versions'.
+// Every one of a game's versions' - its disc versions', where it has any, as
+// its own regions are: see StoreReleaseIsFolder.
 unsigned long StoreGameLanguages(const StoreGame *game);
 
 // A version's regions: every one of its discs', STORE_REGION_*.

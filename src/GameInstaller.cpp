@@ -17,6 +17,7 @@ DESCRIPTION : Downloads a Redump game's zip from archive.org and installs it as
 #include "PcHelper.h"
 #include "XboxTLS.h"       // XboxTLS_SetThreadIoTimeout
 #include "StoreArt.h"      // FetchTitleIcon
+#include "StoreCatalog.h"  // StoreUnpackedSize
 #include "ServiceCheck.h"  // ReportDownloadRate: whose fault a slow one is
 #include "TransferMeter.h" // the speed and time left on the Queue
 #include "ConsoleModel.h"  // OnWifiNow: a longer stall timeout there
@@ -179,8 +180,13 @@ static bool NoteStillThere(const InstalledZip &z, const char *gamesPath)
         return PathExists(z.folder);
     if (z.folder[0] != '\0')
     {
+        // One that brought every disc is noted as the folder they're all in.
         char xex[200];
         _snprintf(xex, sizeof(xex), "%s\\default.xex", z.folder);
+        xex[sizeof(xex) - 1] = '\0';
+        if (PathExists(xex))
+            return true;
+        _snprintf(xex, sizeof(xex), "%s\\Disc1\\default.xex", z.folder);
         xex[sizeof(xex) - 1] = '\0';
         return PathExists(xex);
     }
@@ -3320,6 +3326,40 @@ bool MoveDiscIntoFolderGames(const char *gamesPath, const char *gameName, int di
 // folder then.
 static char g_contentPath[160] = "";
 
+// A multi-disc game's RAR (a ZTM one) has its first disc at the top, and each
+// other disc whole in a folder there: Disc2, Disc3. Set out instead in
+// dir\discs as Disc1, Disc2, Disc3 - the layout MoveDiscIntoFolderGames
+// makes a disc at a time, which the library and autoswap know. False if one
+// couldn't be moved; out is empty for a game of one disc, left as it is.
+static bool GatherRarDiscs(const char *dir, const char *imageDir, char *out, size_t outSize)
+{
+    out[0] = '\0';
+    char from[400], to[400];
+    _snprintf(from, sizeof(from), "%s\\Disc2\\default.xex", imageDir);
+    from[sizeof(from) - 1] = '\0';
+    if (!PathExists(from))
+        return true;
+
+    _snprintf(out, outSize, "%s\\discs", dir);
+    out[outSize - 1] = '\0';
+    CreateDirectoryA(out, NULL);
+    for (int disc = 9; disc >= 1; --disc) // the first last: the others are in it
+    {
+        if (disc > 1)
+            _snprintf(from, sizeof(from), "%s\\Disc%d", imageDir, disc);
+        else
+            _snprintf(from, sizeof(from), "%s", imageDir);
+        _snprintf(to, sizeof(to), "%s\\Disc%d", out, disc);
+        from[sizeof(from) - 1] = to[sizeof(to) - 1] = '\0';
+        if (PathExists(from) && !MoveFileA(from, to))
+        {
+            dprintf("[game] couldn't move %s to %s (error %lu)\n", from, to, GetLastError());
+            return false;
+        }
+    }
+    return true;
+}
+
 // imageDir holds the game's files; they become <drive>:\Games\<name>, beside
 // any game of the same name already there rather than over it - or, for one
 // disc of several, <drive>:\Games\<name>\Disc<N>.
@@ -3364,8 +3404,11 @@ static void FinishFolderGame(GameJob *job, const char *gamesPath, const char *di
         return;
     }
 
-    char target[160];
-    if (!MoveDiscIntoFolderGames(gamesPath, req.name, discNumber, discCount, imageDir, target, sizeof(target)))
+    char target[160], discs[400] = "";
+    const bool gathered = titleId != 0 || GatherRarDiscs(dir, imageDir, discs, sizeof(discs));
+    const bool everyDisc = discs[0] != '\0';
+    if (!gathered || !MoveDiscIntoFolderGames(gamesPath, req.name, discNumber, discCount,
+                                              everyDisc ? discs : imageDir, target, sizeof(target)))
     {
         EndStaging(dir, false);
         FinishLocked(job, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_WRITE_THE_GAME),
@@ -3374,6 +3417,19 @@ static void FinishFolderGame(GameJob *job, const char *gamesPath, const char *di
     }
     dprintf("[game] installed as a folder game: %s\n", target);
     EndStaging(dir, false);
+    if (titleId == 0)
+    {
+        // A RAR of files, with no disc read to say which game it is: its
+        // default.xex does.
+        GodTitleInfo info;
+        _snprintf(xex, sizeof(xex), "%s\\%sdefault.xex", target, everyDisc ? "Disc1\\" : "");
+        xex[sizeof(xex) - 1] = '\0';
+        if (GodReadExecutableFile(xex, &info) == GOD_OK)
+        {
+            titleId = info.titleId;
+            mediaId = info.mediaId;
+        }
+    }
 
     // Noted with its folder, so the Store can tell which version it is - and
     // what to remove when another version replaces it.
@@ -4298,6 +4354,7 @@ static GameDownload *StartDownload(GameJob *job, const char *gamesPath, const Ga
     bool hasCrc = true;
     bool compressedRar = false;
     bool folderGame = false; // a game's files rather than its disc - see RarUnpackAll
+    bool sizeKnown = true;   // member.unpacked isn't a guess
     if (isRar)
     {
         const RarMemberResult rar = ReadRarMember(url, auth, rarFormat, signatureLen, &member, &dataStart, &hasCrc,
@@ -4314,9 +4371,9 @@ static GameDownload *StartDownload(GameJob *job, const char *gamesPath, const Ga
 
         // Every file in the RAR is unpacked as it downloads, as a compressed
         // RAR's image is. What it unpacks to isn't known until its last
-        // header, at the end of the download, so it's taken as half as big
-        // again, which the ZTM games mostly are well under (Crysis: 3.85GB
-        // packed, 4.35GB unpacked).
+        // header, at the end of the download, so the Store's list has it. One
+        // it hasn't got is taken as half as big again, which most are under
+        // (Crysis: 3.85GB packed, 4.35GB unpacked).
         if (folderGame)
         {
             if (req.zipSize == 0)
@@ -4326,7 +4383,10 @@ static GameDownload *StartDownload(GameJob *job, const char *gamesPath, const Ga
             }
             _snprintf(member.name, sizeof(member.name), "%s", "(every file)");
             member.packed = req.zipSize;
-            member.unpacked = req.zipSize + req.zipSize / 2;
+            member.unpacked = StoreUnpackedSize(req.item, req.zipName);
+            sizeKnown = member.unpacked != 0;
+            if (!sizeKnown)
+                member.unpacked = req.zipSize + req.zipSize / 2;
         }
     }
     else
@@ -4450,8 +4510,16 @@ static GameDownload *StartDownload(GameJob *job, const char *gamesPath, const Ga
     // deleted as the unpacking passes it: at worst the whole download and the
     // image, or the image and the game. Pieces already staged are space
     // already spent, so only the rest of the download is asked for.
-    const unsigned long long spaceNeeded =
+    unsigned long long spaceNeeded =
         (compressedRar && needed < member.unpacked ? member.unpacked : needed) - stagedBytes + member.unpacked;
+
+    // A folder game's files are the game: moved into place, not copied. And
+    // with its download going as it's unpacked (DownloadingRar), what's left
+    // of that is never bigger than what's still to come out of it - so there's
+    // never more here than the game, and the few pieces not let go of yet.
+    if (folderGame)
+        spaceNeeded = sizeKnown ? (needed < member.unpacked ? member.unpacked : needed) - stagedBytes + 3 * PIECE_SIZE
+                                : needed - stagedBytes + member.unpacked;
     unsigned long long freeSpace = 0;
     const bool freeKnown = DriveFreeSpace(gamesPath, &freeSpace);
     if (beside != NULL && !RoomBeside(*beside, besidePath, gamesPath, needed - stagedBytes, spaceNeeded))
@@ -4595,7 +4663,7 @@ static GameDownload *StartDownload(GameJob *job, const char *gamesPath, const Ga
         game->spaceNeeded = keepNeeds; // for RoomBeside
     // Short of that, a disc's RAR still stays if its image turns out not to be
     // needed before it's this big.
-    game->imageRoom = game->spaceNeeded - (needed - stagedBytes + member.unpacked);
+    game->imageRoom = folderGame ? 0 : game->spaceNeeded - (needed - stagedBytes + member.unpacked);
 
     d.fromArchive = !viaHelper && !haveIndex;
     if (d.fromArchive)

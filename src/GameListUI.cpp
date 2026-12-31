@@ -24525,11 +24525,20 @@ static unsigned long g_similarFor = 0xFFFFFFFF;
 #define STORE_GAME_VERSION_MAX_W 320.0f
 #define STORE_GAME_CHEVRON_W     30.0f
 
+// Whether that button has only versionShort on it: StoreGameButtonPad says,
+// before the row is drawn.
+static bool g_storeVersionShort = false;
+
+static const char *StoreGameButtonText(const StoreGameView &view, int i)
+{
+    return (i == STORE_GAME_BUTTON_VERSIONS && g_storeVersionShort) ? view.versionShort : view.buttons[i];
+}
+
 static float StoreGameLabelWidth(const StoreGameView &view, int i)
 {
     if (view.buttons[i] == NULL)
         return 0.0f;
-    float w = TextWidth(view.buttons[i], 0.92f, true);
+    float w = TextWidth(StoreGameButtonText(view, i), 0.92f, true);
     if (i == STORE_GAME_BUTTON_VERSIONS)
     {
         if (w > S(STORE_GAME_VERSION_MAX_W))
@@ -24549,9 +24558,11 @@ static float StoreGameLabelWidth(const StoreGameView &view, int i)
 
 // The room around each label, together: 56px, unless the buttons shown
 // wouldn't fit across - four on HD, or three on SD - when it shrinks to make
-// them.
+// them. If that's not enough either ("USA - Smaller download" beside Trainer
+// and Manage, in the library), the version is cut down to its place.
 static float StoreGameButtonPad(const StoreGameView &view, float availableW)
 {
+    g_storeVersionShort = false;
     float labels = 0.0f;
     int shown = 0;
     for (int i = 0; i < STORE_GAME_BUTTONS; ++i)
@@ -24565,6 +24576,13 @@ static float StoreGameButtonPad(const StoreGameView &view, float availableW)
     if (shown == 0)
         return S(56.0f);
     float pad = (availableW - labels - (shown - 1) * S(16.0f)) / shown;
+    if (pad < S(20.0f) && view.buttons[STORE_GAME_BUTTON_VERSIONS] != NULL && view.versionShort != NULL)
+    {
+        labels -= StoreGameLabelWidth(view, STORE_GAME_BUTTON_VERSIONS);
+        g_storeVersionShort = true;
+        labels += StoreGameLabelWidth(view, STORE_GAME_BUTTON_VERSIONS);
+        pad = (availableW - labels - (shown - 1) * S(16.0f)) / shown;
+    }
     if (pad > S(56.0f))
         pad = S(56.0f);
     if (pad < S(20.0f))
@@ -25071,7 +25089,8 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
             // From the left, cut short where it's long, the chevron after.
             const float labelW = bw - buttonPad - (view.versionPicker ? S(STORE_GAME_CHEVRON_W) : 0.0f);
             TextMid(bx + buttonPad * 0.5f, L.buttonsY + L.buttonH * 0.5f, 0.92f,
-                    view.buttonDisabled[i] ? COL_TEXT2 : COL_TEXT, view.buttons[i], ATGFONT_TRUNCATED, labelW, true);
+                    view.buttonDisabled[i] ? COL_TEXT2 : COL_TEXT, StoreGameButtonText(view, i), ATGFONT_TRUNCATED, labelW,
+                    true);
         }
         else if (TextInClip(L.buttonsY, L.buttonH) && bx + bw <= textRight)
             TextMid(bx + bw * 0.5f, L.buttonsY + L.buttonH * 0.5f, 0.92f,

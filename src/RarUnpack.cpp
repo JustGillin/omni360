@@ -24,6 +24,12 @@ its own - it reads through a RarUnpackInput.
 // default cap of 256MB is half the console's memory.
 #define DMC_UNRAR_MAX_DICT_SIZE (64u * 1024u * 1024u)
 
+// A file packed tighter than 1000:1 is refused as a zip bomb by default. Some
+// games pad their disc with blank files, and those pack to just over 2000:1
+// (Shooting Love. 200X's 2GB n_2048.bin is 1MB) - as tight as RAR 4 goes, a
+// bit for each 260 bytes.
+#define DMC_UNRAR_MAX_COMPRESSION_RATIO (10000u)
+
 // How much compressed data dmc_unrar asks for at a time; 4KB by default. Not
 // much bigger: its RAR4 filter parser keeps one of these on the stack. The
 // chunks RarUnpackMember's SplicedInput reads keep the drive's reads large.

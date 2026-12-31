@@ -29,6 +29,14 @@ Lips - Number One Hits (Europe) = 4D5308AF
 # default.xex says, read off the disc by an install (2026-11-14).
 Triple Pack - Outland + From Dust + Beyond Good & Evil HD (Europe) = 555308AC
 
+# No serial in the datfile for these either: read from the default.xex of
+# their ZTM archives (tools/survey_ztm.py, 2026-12-30).
+Hasbro Family Game Night 4 - The Game Show (USA) = 45410966
+Hasbro Family Game Night 4 - The Game Show (Europe) = 4541097C
+
+# "Moe Moe 2-ji Taisen (Ryaku) 2 Ultra Deluxe" in the datfile (SY-2001).
+Moe Moe 2-Ji Daisenryaku Ultra Deluxe (Japan) = 535907D1
+
 # "13" for "XIII" (SN-2012).
 XBOX_360_3/King of Fighters 13 [RF].zip = 534E07DC King of Fighters XIII, The
 # Redump's serial MS-2103 makes 4D530837, but the disc's default.xex says
@@ -47,23 +55,29 @@ XBOX_360_1/CSI Hard Evidence [RF].rar = 55530809 CSI - Crime Scene Investigation
 
 # Folder games, from the ZTM sets (mx360gc*-x360-ztm): a RAR of a game's
 # extracted files - default.xex and the rest - rather than a disc image. The
-# installer unpacks every file into <drive>:\Games\<name>. Taken only from
-# here, for games no disc set has: most never had a retail disc (Games on
-# Demand, Xbox Live Arcade, the Burger King discs aside).
+# installer unpacks every file into <drive>:\Games\<name>. These are the ones
+# no disc set has: most never had a retail disc (Games on Demand, Xbox Live
+# Arcade, the Burger King discs aside). The rest of the sets are versions of
+# games the Store has, and need no line here: tools/survey_ztm.py read each
+# one's title ID.
 mx360gcxpt1-x360-ztm/Big.Bumpin.USA.X360-ZTM.rar = 4D538801 Big Bumpin
 mx360gcxpt1-x360-ztm/Book.of.Unwritten.Tales.2.USA.X360-ZTM.rar = 354807DE Book of Unwritten Tales 2, The
 mx360gcxpt1-x360-ztm/College.Hoops.2K7.USA.X360-ZTM.rar = 545407F1 College Hoops 2K7
+mx360gcxpt1-x360-ztm/Cabelas.Big.Game.Hunter.2008.USA.X360-ZTM.rar = 41560800 Cabela's Big Game Hunter
 mx360gcpt2-x360-ztm/College.Hoops.2K8.USA.X360-ZTM.rar = 54540818 College Hoops 2K8
 mx360gcpt2-x360-ztm/Crysis.1.USA.X360-ZTM.rar = 45410968 Crysis
 mx360gcpt2-x360-ztm/Escapists.USA.X360-ZTM.rar = 464A07D1 Escapists, The
 mx360gcpt3-x360-ztm/Forza.Horizon.2.Presents.Fast.&.Furious.USA.X360-ZTM.rar = 4D530AB5 Forza Horizon 2 Presents Fast & Furious
 mx360gcpt3-x360-ztm/Legend.of.Kay.Anniversary.USA.X360-ZTM.rar = 354807DD Legend of Kay Anniversary
 mx360gcpt4-x360-ztm/Metal.Gear.Solid.Peace.Walker.HD.USA.X360-ZTM.rar = 4B4E083C Metal Gear Solid - Peace Walker HD Edition
+mx360gcpt4-x360-ztm/NCAA.Basketball.09.USA.X360-ZTM.rar = 4541088A NCAA Basketball 09
 mx360gcpt4-x360-ztm/NCAA.March.Madness.08.USA.X360-ZTM.rar = 45410837 NCAA March Madness 08
 mx360gcpt4-x360-ztm/NHL.2K10.USA.X360-ZTM.rar = 54540853 NHL 2K10
 mx360gcpt5-x360-ztm/PocketBike.Racer.USA.X360-ZTM.rar = 4D538803 Pocketbike Racer
+mx360gcxo-x360-ztm/Pro.Evolution.Soccer.6.EUR.X360-ZTM.rar = 4B4E07DA Pro Evolution Soccer 6
 mx360gcpt5-x360-ztm/Quake.2.USA.X360-ZTM.rar = 415607D6 Quake II
 mx360gcpt5-x360-ztm/Resident.Evil.0.HD.Remaster.EUR.X360-ZTM.rar = 43430842 Resident Evil 0
+mx360gcpt5-x360-ztm/Resident.Evil.1.HD.Remaster.EUR.X360-ZTM.rar = 43430841 Resident Evil HD Remaster
 mx360gcpt6-x360-ztm/Warface.USA.X360-ZTM.rar = 4D530AA5 Warface
 
 # Left at title ID 0 by every rule: Redump has since renamed or merged these

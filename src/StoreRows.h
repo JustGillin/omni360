@@ -6,8 +6,8 @@
 // first: a game in its main genre's, and Family's and Kinect's if tagged so.
 // The Arcade page's rows, the same way, from its games. And each game's
 // genre, tags and rating, for the letter pages' filters - 360 and Arcade.
-// From the Xbox Live catalog, for 1423 of the Store's 1448 360 games and 703 of
-// its 705 Arcade games.
+// From the Xbox Live catalog, for 1431 of the Store's 1456 360 games and 703 of
+// its 706 Arcade games.
 
 #ifndef STORE_ROWS_H
 #define STORE_ROWS_H
@@ -37,7 +37,7 @@ struct StoreGameInfo
 #define STORE_GENRE_COUNT 10
 #define STORE_TAG_FAMILY  0x01
 #define STORE_TAG_KINECT  0x02
-#define STORE_INFO_COUNT 6396
+#define STORE_INFO_COUNT 6404
 
 #ifdef STORE_ROWS_DATA
 
@@ -223,6 +223,7 @@ static const StoreGameInfo kStoreGameInfo[STORE_INFO_COUNT] =
     { 0x415607F7, 30103, 42, 3, 0x00 },
     { 0x415607FA, 22273, 38, 1, 0x00 },
     { 0x415607FF, 23497, 40, 8, 0x00 },
+    { 0x41560800, 12990, 38, 9, 0x00 },
     { 0x41560801, 115, 38, 6, 0x00 },
     { 0x41560802, 466, 40, 8, 0x00 },
     { 0x41560803, 146, 40, 6, 0x00 },
@@ -482,6 +483,7 @@ static const StoreGameInfo kStoreGameInfo[STORE_INFO_COUNT] =
     { 0x43430830, 7485, 45, 8, 0x00 },
     { 0x43430833, 8090, 45, 1, 0x00 },
     { 0x4343083A, 0, 0, 2, 0x00 },
+    { 0x43430841, 14279, 45, 1, 0x00 },
     { 0x43430842, 2885, 40, 1, 0x00 },
     { 0x434407D6, 7969, 40, 7, 0x00 },
     { 0x434607D2, 0, 0, 10, 0x00 },
@@ -857,6 +859,7 @@ static const StoreGameInfo kStoreGameInfo[STORE_INFO_COUNT] =
     { 0x4541087F, 52048, 42, 9, 0x00 },
     { 0x45410881, 66, 40, 3, 0x00 },
     { 0x45410889, 352, 45, 3, 0x00 },
+    { 0x4541088A, 1181, 32, 9, 0x00 },
     { 0x4541088F, 12444, 45, 1, 0x00 },
     { 0x45410891, 1907, 35, 9, 0x00 },
     { 0x45410894, 34277, 40, 9, 0x00 },
@@ -925,6 +928,7 @@ static const StoreGameInfo kStoreGameInfo[STORE_INFO_COUNT] =
     { 0x45410961, 41070, 42, 6, 0x02 },
     { 0x45410962, 44344, 42, 10, 0x00 },
     { 0x45410964, 14271, 42, 9, 0x00 },
+    { 0x45410966, 7297, 38, 0, 0x03 },
     { 0x45410967, 66432, 40, 9, 0x00 },
     { 0x45410968, 32093, 42, 8, 0x00 },
     { 0x4541096D, 25223, 42, 9, 0x00 },
@@ -1287,6 +1291,7 @@ static const StoreGameInfo kStoreGameInfo[STORE_INFO_COUNT] =
     { 0x4B4E07D1, 21171, 42, 2, 0x00 },
     { 0x4B4E07D3, 5362, 38, 1, 0x00 },
     { 0x4B4E07D4, 0, 0, 9, 0x00 },
+    { 0x4B4E07DA, 28, 42, 9, 0x00 },
     { 0x4B4E07DC, 4131, 28, 3, 0x00 },
     { 0x4B4E07DE, 0, 0, 9, 0x00 },
     { 0x4B4E07DF, 114, 40, 9, 0x00 },
@@ -1681,6 +1686,7 @@ static const StoreGameInfo kStoreGameInfo[STORE_INFO_COUNT] =
     { 0x4E4D07D1, 24481, 42, 6, 0x00 },
     { 0x4E4D07D3, 6995, 32, 6, 0x00 },
     { 0x4E4D07D5, 10, 45, 7, 0x00 },
+    { 0x4E4D07D6, 0, 0, 9, 0x00 },
     { 0x4E4D07D8, 17113, 40, 1, 0x00 },
     { 0x4E4D07DB, 32, 48, 1, 0x00 },
     { 0x4E4D07DC, 10237, 40, 1, 0x00 },
@@ -1945,6 +1951,8 @@ static const StoreGameInfo kStoreGameInfo[STORE_INFO_COUNT] =
     { 0x53550009, 4, 39, 8, 0x00 },
     { 0x535607D1, 2097, 35, 10, 0x00 },
     { 0x535607D7, 429, 35, 10, 0x00 },
+    { 0x535907D1, 0, 0, 10, 0x00 },
+    { 0x535907D2, 0, 0, 10, 0x00 },
     { 0x543407D1, 2, 50, 1, 0x00 },
     { 0x54410001, 0, 0, 1, 0x00 },
     { 0x54430001, 95, 42, 2, 0x00 },

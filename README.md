@@ -26,7 +26,7 @@ A home screen you can make your own, a store of thousands of Xbox 360 and Origin
 
 - A soft-modded (BadUpdate, ABadAvatar, PeerPressure) or hard-modded (RGH, JTAG) Xbox 360, connected to the internet. Ethernet is recommended.
 - A free Internet Archive account. Every collection Omni360 downloads from is marked private, so Internet Archive refuses downloads without signing in. Browsing works without one.
-- Free space for installing games: the download and the installed game both, while it installs — around 7GB plus 3-8GB for a typical game. The download is removed once it's installed.
+- Free space for installing games: the download and the installed game both, while it installs — around 7GB plus 3-8GB for a typical game. The download is removed once it's installed. A **Smaller download** only needs the installed game's.
 
 **Then:**
 
@@ -86,7 +86,7 @@ Omni360 is a dashboard, a store and a library in one app on the console. Launch 
 
 ### Xbox 360
 
-- **About 1,500 disc games** from Internet Archive, installed as Games on Demand.
+- **About 1,500 disc games** from Internet Archive, installed as Games on Demand. About 1,200 of them have a **Smaller download** too, under **Versions** on the game's page: the same game, usually a bit over half the size.
 - **DLC and title updates** for any of them - or **X** on **Install** for the game with its newest title update and its DLC in one go. Installed title updates are listed by their update number (such as Title Update 27), even where the header's version field is a different number.
 - **About 700 Xbox Live Arcade and 3,400 indie games**, compilations included.
 - **Play games right from the disc**, or copy one to the hard drive - the tray ejects when it's done.
@@ -152,6 +152,7 @@ A download coming through your computer shows its speed in green with **+ PC**. 
 - **Download speed depends on where you are.** The console's network port takes about 11 MB/s at most. One on a cable got a whole 5 GB game from Internet Archive in 11 minutes, installed as it downloaded (December 2026); Wi-Fi, a slow server or a long way to it takes longer. First setup tells you what your console gets, and **Settings → General → Speed test** checks it in more detail in about a minute, and the optional [PC helper](#faster-downloads-with-the-pc-helper-optional) can get around it, up to about 10 MB/s. [Download speed](docs/download-speed.md) has the details and measurements.
 - **Ports need an Internet Archive sign-in, and room.** Their games come from Internet Archive, as every Store download does. Twilight Princess's and Resident Evil 4's disc images are 1.4 GB downloads each. Some ports build their game data on their first start, which takes a few minutes.
 - **A few dozen games aren't in the Store**, as Internet Archive doesn't have them. About 30 more are there only as compressed RARs (the DiRT series and Deadpool among them). Those are unpacked on the console as they download, like any other game. But if you pause one, or turn the console off, with little room left on the drive, the part it had already unpacked is downloaded again.
+- **A smaller download always installs as a folder** (`default.xex`), even with **Install games as** set to Games on Demand. Omni360 checks that it unpacked without damage, but not against the original disc. Games whose discs have add-ons to install, such as Halo 4 and Grand Theft Auto V, don't have one.
 - **A multi-disc game installed some other way** — from real discs, or another tool — can't be uninstalled by version from its Store page, since Omni360 can't tell which disc is which. Its own library entry still can be, if the Store hasn't got it.
 - **On a 4:3 screen, Home is drawn in a 16:9 band** across the middle, the wallpaper filling above and below, so every theme keeps its layout. The rest of the app uses the whole screen.
 - **A scratched disc can fail partway through a disc install.** Lower the disc read speed in Settings and try again.
