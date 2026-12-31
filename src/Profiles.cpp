@@ -172,13 +172,13 @@ bool AnyoneOnLive()
     return false;
 }
 
-bool SignInProfile(unsigned long long xuid)
+bool SignInProfile(unsigned long long xuid, const char *listed)
 {
     // Only one that's still on a drive: XAM's answer for a missing one
     // isn't something to find out at every start.
     ProfileEntry profiles[32];
-    const int count = ListProfiles(profiles, 32);
-    const char *gamertag = NULL;
+    const int count = listed == NULL ? ListProfiles(profiles, 32) : 0;
+    const char *gamertag = listed;
     for (int i = 0; i < count && gamertag == NULL; ++i)
     {
         if (profiles[i].xuid == xuid)
@@ -204,8 +204,10 @@ bool SignInProfile(unsigned long long xuid)
 
     XUID users[XUSER_MAX_COUNT] = { INVALID_XUID, INVALID_XUID, INVALID_XUID, INVALID_XUID };
     users[slot] = xuid;
+    const DWORD started = GetTickCount();
     const DWORD result = XamUserLogon(users, XAM_LOGON_ADD_USERS | XAM_LOGON_NO_POPUP | XAM_LOGON_ALLOW_REQUIRED_MSG, NULL);
-    dprintf("[profile] signing in %s to slot %d: %08lX\n", gamertag, slot, (unsigned long)result);
+    dprintf("[profile] signing in %s to slot %d: %08lX, %lu ms\n", gamertag, slot, (unsigned long)result,
+            (unsigned long)(GetTickCount() - started));
     return result == ERROR_SUCCESS;
 }
 
@@ -223,7 +225,16 @@ static unsigned long long SlotOfflineXuid(DWORD user)
     return xuid;
 }
 
-bool SwitchToProfile(unsigned long long xuid)
+bool SignedInOfflineXuid(unsigned long user, unsigned long long *xuid)
+{
+    const unsigned long long offline = SlotOfflineXuid(user);
+    if ((offline >> 60) != 0xE) // an online one is 0009...
+        return false;
+    *xuid = offline;
+    return true;
+}
+
+bool SwitchToProfile(unsigned long long xuid, const char *listed)
 {
     if (xuid == INVALID_XUID)
         return false;
@@ -278,7 +289,7 @@ bool SwitchToProfile(unsigned long long xuid)
         }
     }
 
-    if (!SignInProfile(xuid))
+    if (!SignInProfile(xuid, listed))
         return false;
 
     const DWORD started = GetTickCount();

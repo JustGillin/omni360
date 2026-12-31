@@ -114,6 +114,7 @@ static bool g_shutdown = false;
 static unsigned long g_requested[MAX_REQUESTED];
 static int g_requestedCount = 0;
 static int g_nextRequest = 0;
+static int g_requestedDrawn = 0; // how many, from the front, a tile was drawn without
 
 // Handed over already, this session - not asked for again if the library is
 // rescanned.
@@ -2667,18 +2668,34 @@ bool StopCoverArt(DWORD timeoutMs)
     return true;
 }
 
-void RequestCoverArt(const unsigned long *titleIds, int count)
+void RequestCoverArt(const unsigned long *titleIds, int count, int drawn)
 {
     if (!g_running)
         return;
 
     if (count > MAX_REQUESTED)
         count = MAX_REQUESTED;
+    if (drawn > count)
+        drawn = count;
 
     EnterCriticalSection(&g_lock);
-    for (int i = 0; i < count; ++i)
-        g_requested[i] = titleIds[i];
-    g_requestedCount = count;
+    static unsigned long list[MAX_REQUESTED]; // under the lock
+    int n = 0;
+    for (int i = 0; i < drawn; ++i)
+        list[n++] = titleIds[i];
+    for (int i = g_nextRequest; i < g_requestedDrawn && n < MAX_REQUESTED; ++i)
+    {
+        bool again = false;
+        for (int j = 0; j < drawn && !again; ++j)
+            again = titleIds[j] == g_requested[i];
+        if (!again)
+            list[n++] = g_requested[i];
+    }
+    g_requestedDrawn = n;
+    for (int i = drawn; i < count && n < MAX_REQUESTED; ++i)
+        list[n++] = titleIds[i];
+    memcpy(g_requested, list, n * sizeof(list[0]));
+    g_requestedCount = n;
     g_nextRequest = 0;
     LeaveCriticalSection(&g_lock);
 
@@ -2702,6 +2719,24 @@ void CoverArtProgress(int *done, int *total)
     LeaveCriticalSection(&g_lock);
     if (*done < 0)
         *done = 0;
+}
+
+bool CoverArtPending(unsigned long titleId)
+{
+    if (!g_running)
+        return false;
+    EnterCriticalSection(&g_lock);
+    bool pending = false, delivered = false;
+    for (int i = 0; i < g_readyCount && !pending; ++i)
+        pending = !g_ready[i].forStore && g_ready[i].titleId == titleId;
+    for (int i = 0; i < g_jobCount && !pending; ++i)
+        pending = g_jobs[i].forLibrary && g_jobs[i].titleId == titleId;
+    for (int i = 0; i < g_deliveredCount && !pending && !delivered; ++i)
+        delivered = g_delivered[i] == titleId;
+    for (int i = g_nextRequest; i < g_requestedCount && !pending && !delivered; ++i)
+        pending = g_requested[i] == titleId;
+    LeaveCriticalSection(&g_lock);
+    return pending;
 }
 
 void ForgetCoverArt(unsigned long titleId)

@@ -6,6 +6,7 @@ DESCRIPTION : Waiting for the queues to drain overnight and then switching the
 */
 
 #include "NightMode.h"
+#include "UiSound.h"
 #include "DownloadQueue.h"
 #include "GameInstaller.h"
 #include "DiscWorker.h"
@@ -86,6 +87,8 @@ NightArmResult ArmNightMode()
         return NIGHT_NOTHING_RUNNING;
 
     g_state = NIGHT_WATCHING;
+    PlayUiSound(UI_SOUND_SLEEP);
+    HushUiSounds(true); // whatever finishes in the night does it quietly
     dprintf("[night] armed - turning off once the queue drains\n");
     return NIGHT_ARMED;
 }
@@ -96,6 +99,7 @@ void LeaveNightMode()
         return;
 
     dprintf("[night] off again\n");
+    HushUiSounds(false);
     g_state = NIGHT_OFF;
     g_countdownStart = 0;
 }

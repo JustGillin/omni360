@@ -340,6 +340,7 @@ static void AddGame(FolderScan &scan, const char *dir, const char *exe)
     game.discCount = info.discCount;
     _snprintf(game.packagePath, sizeof(game.packagePath), "%s", dir);
     game.packagePath[sizeof(game.packagePath) - 1] = '\0';
+    game.addedAt = FileAddedAt(game.packagePath);
 
     const char *name = info.name[0] != '\0' ? info.name : LastPart(folder);
     if (name[0] != '\0')
@@ -539,6 +540,7 @@ static void AddApp(FolderScan &scan, const char *dir, const char *exe)
     app.folder = true;
     _snprintf(app.packagePath, sizeof(app.packagePath), "%s", exe);
     app.packagePath[sizeof(app.packagePath) - 1] = '\0';
+    app.addedAt = FileAddedAt(app.packagePath);
 
     const char *name = info.name[0] != '\0' ? info.name : LastPart(dir);
     if (name[0] == '\0')

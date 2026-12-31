@@ -1335,7 +1335,7 @@ static void RunSpeedTestHeld(const char *authHeader, const char *scratchPath)
         {
             if (PollUiInput().pressed & XINPUT_GAMEPAD_B)
             {
-                PlayUiSound(UI_SOUND_BACK);
+                PlayUiSound(UI_SOUND_CLOSE);
                 back = true;
                 break;
             }
@@ -1410,7 +1410,7 @@ static void RunSpeedTestHeld(const char *authHeader, const char *scratchPath)
         const UiInput input = PollUiInput();
         if ((input.pressed & XINPUT_GAMEPAD_B) && !Cancelled())
         {
-            PlayUiSound(UI_SOUND_BACK);
+            PlayUiSound(UI_SOUND_CLOSE);
             InterlockedExchange(&g_cancel, 1);
             stoppedAt = GetTickCount() | 1; // never 0, which means not stopped
         }

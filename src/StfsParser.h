@@ -100,6 +100,12 @@ struct InstalledGame
     unsigned char *contentThumbnail;
     unsigned long contentThumbnailSize;
 
+    // When it went on its drive, a FILETIME: its package's, its folder's, or
+    // an app's executable's. Read by the scan, on its thread: asking for a
+    // thousand of them where they're sorted held the screen up for seconds.
+    // 0: not known (a library kept by an Omni360 that didn't keep it).
+    unsigned long long addedAt;
+
     // The key its cover is drawn by, when it isn't its title ID: one that
     // shares its title ID with another entry (Episodes from Liberty City
     // with GTA IV, a second disc of another release) and was given a cover
@@ -114,6 +120,10 @@ struct InstalledGame
     // coverKey.
     unsigned long artKey;
 };
+
+// When a file or folder was made, or failing that last written to, as
+// InstalledGame.addedAt; 0 if it can't be read.
+unsigned long long FileAddedAt(const char *path);
 
 // The key a library game's cover is drawn by.
 inline unsigned long GameCoverKey(const InstalledGame &game)

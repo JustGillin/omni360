@@ -84,6 +84,6 @@ int SnapshotFileJobs(QueueJobSnapshot *out, int maxJobs);
 int PendingFileJobCount();
 void CancelFileJob(int id);
 void RemoveFileJob(int id);
-bool TakeFinishedFileJob(QueueJobSnapshot *out, bool *movedGame = NULL);
+bool TakeFinishedFileJob(QueueJobSnapshot *out, bool *movedGame = NULL, bool *deleted = NULL);
 
 #endif

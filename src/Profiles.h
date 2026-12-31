@@ -29,8 +29,10 @@ int ListProfiles(ProfileEntry *out, int max);
 
 // Signs the profile in to the first free controller slot. False when it
 // isn't on any drive, every slot is taken, or XAM refused - the log says
-// which.
-bool SignInProfile(unsigned long long xuid);
+// which. listed is its gamertag, from a caller that has just listed the
+// drives: without it they're listed here to look for it, which is 0.4 s of
+// the 0.7 it took with six profiles (2026-12-31).
+bool SignInProfile(unsigned long long xuid, const char *listed = 0);
 
 // Switches to a profile from the drives: signs out whoever is signed in now
 // and signs the chosen one in to the first free slot (slot 0 once nobody is
@@ -38,8 +40,14 @@ bool SignInProfile(unsigned long long xuid);
 // when XAM refused, or the old profiles didn't sign out in time - then none
 // of the chosen sign-in was asked for, so the caller can open the console's
 // own sign-in screen. Once the chosen sign-in is asked for it returns true,
-// even if XAM is still finishing it.
-bool SwitchToProfile(unsigned long long xuid);
+// even if XAM is still finishing it. listed is as SignInProfile's.
+bool SwitchToProfile(unsigned long long xuid, const char *listed = 0);
+
+// The offline XUID of whoever is signed in as user - what the drives' profiles
+// are known by - straight from XAM: listing them reads every profile on every
+// drive, two seconds of it at a start with the drive busy (2026-12-31). False
+// when nobody is, or XAM only gives an online one.
+bool SignedInOfflineXuid(unsigned long user, unsigned long long *xuid);
 
 // The profile's gamer picture without signing it in: the PNG in its profile
 // file's header (an STFS package's thumbnail, 64x64), from whichever drive

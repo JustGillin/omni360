@@ -117,6 +117,10 @@ int StoreSpotlightCollection();
 // Returns how many were written.
 int StoreSimilarGames(unsigned long titleId, StoreGame *out, int maxGames);
 
+// Works out what StoreSimilarGames needs once, ahead of the first call. From
+// any thread.
+void StorePrepareSimilar();
+
 // One of a game's versions, USA and World first; NULL out of range.
 const StoreRelease *StoreReleaseOf(const StoreGame *game, int version);
 

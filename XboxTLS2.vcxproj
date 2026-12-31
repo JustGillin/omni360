@@ -275,7 +275,7 @@
            solution makes this project depend on it). Omni360 writes it out
            to Hdd1:\Omni360 and has DashLaunch load it, when Settings says
            to; see LoadGuidePlugin in Launch.cpp. -->
-      <AdditionalSections>font=$(OutDir)Media\Fonts\font.xpr;selawk=$(ProjectDir)Media\Fonts\selawk.ttf;ofl=$(ProjectDir)Media\Fonts\OFL.txt;guide=$(ProjectDir)GuidePlugin\Build\Omni360Guide.xex;bounce=$(ProjectDir)Media\Music\bounce.mp3;drift=$(ProjectDir)Media\Music\drift.mp3;float=$(ProjectDir)Media\Music\float.mp3</AdditionalSections>
+      <AdditionalSections>font=$(OutDir)Media\Fonts\font.xpr;selawk=$(ProjectDir)Media\Fonts\selawk.ttf;ofl=$(ProjectDir)Media\Fonts\OFL.txt;guide=$(ProjectDir)GuidePlugin\Build\Omni360Guide.xex;bounce=$(ProjectDir)Media\Music\bounce.mp3;drift=$(ProjectDir)Media\Music\drift.mp3;float=$(ProjectDir)Media\Music\float.mp3;glass=$(ProjectDir)Media\Sounds\glass.bin;felt=$(ProjectDir)Media\Sounds\felt.bin;deep=$(ProjectDir)Media\Sounds\deep.bin</AdditionalSections>
       <!-- Omni360's own TitleID, moved off X-Store's so the two can coexist on
            one console. A shared TitleID means a shared save and content
            namespace, which is a real conflict now this is a separate app
@@ -399,6 +399,7 @@
     <ClInclude Include="src\ButtonAtlas.h" />
     <ClInclude Include="src\PublisherLogos.h" />
     <ClInclude Include="src\BoxArtBanner.h" />
+    <ClInclude Include="src\ThemePreview.h" />
     <ClInclude Include="src\Wordmark.h" />
     <ClInclude Include="src\FontData.h" />
     <ClInclude Include="src\Keyboard.h" />
@@ -473,6 +474,7 @@
     <ClInclude Include="src\LibraryCache.h" />
     <ClInclude Include="src\Recents.h" />
     <ClInclude Include="src\Achievements.h" />
+    <ClInclude Include="src\GamesPlayed.h" />
     <ClInclude Include="src\StorageScan.h" />
     <ClInclude Include="src\QueueState.h" />
     <ClInclude Include="src\NightMode.h" />
@@ -604,6 +606,7 @@
     <ClCompile Include="src\LibraryCache.cpp" />
     <ClCompile Include="src\Recents.cpp" />
     <ClCompile Include="src\Achievements.cpp" />
+    <ClCompile Include="src\GamesPlayed.cpp" />
     <ClCompile Include="src\StorageScan.cpp" />
     <ClCompile Include="src\QueueState.cpp" />
     <ClCompile Include="src\NightMode.cpp" />

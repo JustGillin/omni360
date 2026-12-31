@@ -61,12 +61,19 @@ bool StopStoreArt(DWORD timeoutMs);
 // ask once each time a page opens, not every frame.
 void RequestStoreArt(unsigned long titleId, StoreArtKind kind);
 
+// A picture's colours, for behind a page: shrunk to this and blurred, its
+// bright parts brought down so text reads over any of it.
+#define SOFT_ART_W 64
+#define SOFT_ART_H 36
+void SoftenArt(const unsigned long *pixels, int width, int height, unsigned long *out);
+
 struct StoreArtData
 {
     unsigned long titleId;
     StoreArtKind kind;
     unsigned long *pixels; // width x height ARGB pixels, malloc'd; the caller frees it
     int width, height;
+    unsigned long soft[SOFT_ART_W * SOFT_ART_H]; // a wallpaper's (STORE_ART_BACKGROUND), SoftenArt's
 };
 
 // The next image ready, if there is one. The UI thread calls this.
@@ -77,6 +84,11 @@ bool TakeStoreArt(StoreArtData *out);
 // or the worker gave up on it: the marketplace has nothing, or it couldn't
 // be reached.
 bool StoreArtPending(unsigned long titleId, StoreArtKind kind);
+
+// Whether a title is known to have none of a kind of art: the marketplace
+// said so lately, or it's a kind of game with nowhere to get it from. False
+// for one never asked for. Reads a file's attributes or two.
+bool StoreArtMissing(unsigned long titleId, StoreArtKind kind);
 
 // Whether LaunchBox has a wallpaper picked for a title - the only wallpaper
 // an Original Xbox game can have, as the marketplace has none of theirs.

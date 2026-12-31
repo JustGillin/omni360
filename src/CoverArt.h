@@ -72,12 +72,19 @@ bool StopCoverArt(DWORD timeoutMs);
 
 // The games to find covers for, in the order to get them - the library's
 // order, so the first screenful arrives first. Replaces any earlier list;
-// covers already handed over aren't asked for again.
-void RequestCoverArt(const unsigned long *titleIds, int count);
+// covers already handed over aren't asked for again. The first drawn of them
+// are covers a tile was drawn without: those an earlier list had and that
+// haven't been started stay, straight after this one's, as a tile asks only
+// every so often.
+void RequestCoverArt(const unsigned long *titleIds, int count, int drawn = 0);
 
 // A library cover the UI has let go of - its cache keeps only so many - so
 // a later RequestCoverArt listing it hands it over again.
 void ForgetCoverArt(unsigned long titleId);
+
+// Whether a library cover asked for is still to come: waiting its turn, being
+// fetched, or ready to be taken.
+bool CoverArtPending(unsigned long titleId);
 
 // How far it is through the last RequestCoverArt list: done of total.
 void CoverArtProgress(int *done, int *total);
