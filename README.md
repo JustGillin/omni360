@@ -97,8 +97,8 @@ Omni360 is a dashboard, a store and a library in one app on the console. Launch 
 - **About 1,100 games** from Internet Archive - every one Microsoft made run on the 360, and hundreds more it didn't.
 - **Play games right from the disc**, or copy one to the hard drive - the tray ejects when it's done.
 - **Sets up the emulator for you.** If the console is missing the partition or the files Original Xbox games run on, Omni360 offers to fix it - formatting the partition and installing ConsoleMods' unlocked emulator, which runs games beyond Microsoft's list.
-- **Gets unsupported games running.** Games Microsoft never made work on the 360 are marked as such. Before one starts, Omni360 offers the emulator version players found runs it best - or lets you pick - and puts the usual one back next time it starts.
-- **Known issues up front.** Before an unsupported game starts, Omni360 shows what players have reported going wrong with it.
+- **Gets unsupported games running.** Games Microsoft never made work on the 360 are marked as such. Before one starts, Omni360 offers the emulator version players found runs it best - or lets you pick - and puts the usual one back next time it starts. It does the same for the few supported games that play better on another one, such as Silent Hill 4.
+- **Known issues up front.** Before any of those games starts, Omni360 shows what players have reported going wrong with it.
 
 <br>
 

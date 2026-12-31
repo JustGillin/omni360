@@ -1122,6 +1122,7 @@ BUTTON_YES = Yes
 BUTTON_NO = No
 LET_ME_CHOOSE = Let me choose
 NOT_OFFICIALLY_SUPPORTED_ON_360 = Not officially supported on Xbox 360
+USE_A_BETTER_EMULATOR = Use a better emulator?
 FOR_THE_BEST_EXPERIENCE = For the best experience, Omni360 can switch to the emulator that runs this game best.
 THE_USUAL_EMULATOR_COMES_BACK = Other Original Xbox games will use it too until you open Omni360 again, which switches it back automatically.
 CHOOSE_AN_EMULATOR = Choose an emulator
