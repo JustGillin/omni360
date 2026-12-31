@@ -23449,24 +23449,27 @@ static bool ConfirmLeaving()
 
 static void ReportEnqueue(EnqueueResult result, const char *filename);
 
-// A game off Microsoft's list, once the hacked emulators are there: which
-// of them it runs on. ConsoleMods' list says which plays it best; asked
-// first, in plain words - "emulator", never xefu - as the change holds for
-// every Original Xbox game until Omni360 next starts. True to go ahead.
+// A game off Microsoft's list, or one on it that players found better on
+// another emulator than the list's, once the hacked ones are there: which of
+// them it runs on. ConsoleMods' list says which plays it best; asked first,
+// in plain words - "emulator", never xefu - as the change holds for every
+// Original Xbox game until Omni360 next starts. True to go ahead.
 static bool PickXboxEmulator(unsigned long titleId)
 {
     int best = 0;
     bool config = false;
     char ratings[XEFU_COUNT + 1];
-    if (!IsUnlistedXboxTitleId(titleId) || !XefuChoiceFor(titleId, &best, &config, ratings))
+    if (!XefuChoiceFor(titleId, &best, &config, ratings))
     {
-        // Listed, or nothing known to be better: the usual files.
+        // Nothing known to be better: the usual files.
         RestoreXboxEmulator();
         return true;
     }
 
     const char *buttons[3] = { Tr(STR_BUTTON_YES), Tr(STR_LET_ME_CHOOSE), Tr(STR_BUTTON_NO) };
-    const int answer = ShowAlertButtonsUI(Tr(STR_NOT_OFFICIALLY_SUPPORTED_ON_360), Tr(STR_FOR_THE_BEST_EXPERIENCE),
+    const int answer = ShowAlertButtonsUI(Tr(IsUnlistedXboxTitleId(titleId) ? STR_NOT_OFFICIALLY_SUPPORTED_ON_360
+                                                                            : STR_USE_A_BETTER_EMULATOR),
+                                          Tr(STR_FOR_THE_BEST_EXPERIENCE),
                                           Tr(STR_THE_USUAL_EMULATOR_COMES_BACK), buttons, 3);
     int emulator = best;
     if (answer < 0)
@@ -23519,9 +23522,16 @@ static bool PickXboxEmulator(unsigned long titleId)
 // download. A to play, B not to.
 static bool ChooseXboxEmulator(unsigned long titleId)
 {
+    // Only the hacked emulators have the restrictions on games taken out, so
+    // with the retail ones a game on Microsoft's list starts as it says.
+    if (!IsUnlistedXboxTitleId(titleId) && !XboxEmulatorIsHacked())
+    {
+        RestoreXboxEmulator();
+        return true;
+    }
     if (!PickXboxEmulator(titleId))
         return false;
-    const char *issues = IsUnlistedXboxTitleId(titleId) ? XefuKnownIssues(titleId) : NULL;
+    const char *issues = XefuKnownIssues(titleId);
     if (issues == NULL)
         return true;
     const char *buttons[2] = { Tr(STR_PLAY), Tr(STR_BUTTON_BACK) };

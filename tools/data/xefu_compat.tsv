@@ -626,7 +626,7 @@ Pac-Man World 2	0	0	0	0	0	0	5	0	0	0	0	0	Game is playable. However, it can only b
 Pac-Man World 3	0	0	0	0	0	0	5	0	0	0	0	0	Random tearing in Pac-Man 3D Model, playable beyond that
 Pac-Man World Rally (prototype)	0	0	0	0	0	0	1	0	0	0	0	0	Fatal Crash Interception
 Painkiller: Hell Wars	0	0	0	0	0	0	5	5	1	1	0	0	NTSC and German versions playable on Emulator 8. General PAL version plays normally on Emulator 7.
-Panzer Dragoon Orta	0	0	0	0	0	0	5	5	0	0	0	0	Crashes on PAL at the start of Episode 4 unless you use Emulator 8.xex (official emulator fix).
+Panzer Dragoon Orta	0	0	0	0	0	0	5	5	0	0	0	0	Crashes on PAL at the start of Episode 4 unless you use Emulator 8 (official emulator fix).
 Panzer Elite Action: Fields of Glory	0	0	5	0	0	0	0	0	0	0	0	0	
 Pariah	0	0	0	0	0	5	0	0	0	0	0	0	There is a minor, but recurring, drop in performance during gameplay. The Loading bar does not display until it is almost full. There is a green line in the pre-game introduction video.
 Payout Poker &amp; Casino	0	0	0	0	0	0	1	0	0	0	0	0	Freezes on Xbox logo
@@ -875,7 +875,7 @@ The Matrix: Path of Neo	0	0	0	0	0	0	4	0	0	0	0	0	Stutters alot eventually gets wo
 The Punisher	5	5	5	5	5	5	5	5	1	1	1	5	Game already was in the official compatibility list. Fully playable from start to finish on latest the emulator
 The Red Star (Unreleased)	0	0	0	0	0	0	5	0	0	0	0	0	
 The Simpsons: Hit &amp; Run	5	5	5	5	5	5	5	5	5	5	5	5	Some users report occasional screen tearing, and the right stick being inverted. Some emulators have slight pauses. Some users report unplayable for Emulator 9 through Emulator 12.
-The Simpsons: Road Rage	5	0	0	0	0	0	5	0	0	0	0	5	Some voice lines are missing on the emulator.xex, this can be fixed by using Emulator 7.xex
+The Simpsons: Road Rage	5	0	0	0	0	0	5	0	0	0	0	5	Some voice lines are missing on the emulator.xex, this can be fixed by using Emulator 7
 The Sims	0	0	0	0	0	0	5	0	0	0	0	0	
 The Sims 2	0	0	0	0	0	0	5	0	0	0	0	5	Extremely minor graphical issues on the main menu, perfect otherwise. This issue applies to Emulator 7 and Emulator 12.
 The Sims Bustin’ Out	0	0	0	0	0	0	5	0	0	0	0	0	Possibly slower load times, but near-perfect.
@@ -893,7 +893,7 @@ Thrillville	0	0	0	0	0	0	5	5	0	0	0	0	Areas will occasionally fail to properly mat
 Tiger Woods PGA Tour 06	0	0	0	0	0	0	5	0	0	0	0	0	
 Tiger Woods PGA Tour 07	0	0	0	0	0	0	5	0	0	0	0	0	
 Tiger Woods PGA Tour 2003	0	0	0	0	0	0	5	0	0	0	0	0	Random artifacting on the menus. Character models do not appear during character selection, but are still selectable
-Tiger Woods PGA Tour 2004	1	1	1	1	1	1	5	0	0	0	0	0	Playable in all regions on Emulator 7.xex. On other the emulator version, seems to freeze on loading screens.
+Tiger Woods PGA Tour 2004	1	1	1	1	1	1	5	0	0	0	0	0	Playable in all regions on Emulator 7. On other the emulator version, seems to freeze on loading screens.
 Tiger Woods PGA Tour 2005	0	0	0	0	0	0	5	0	0	0	0	0	
 Tim Burton’s The Nightmare Before Christmas: Oogie’s Revenge	2	2	2	2	2	2	5c	2	2	2	2	2	Use Emulator 7 to fix freezes at loading screen. Minor slowdowns, but playable.
 TimeSplitters 2	4	4	4	4	4	4	5c	4	4	4	4	5	Use Emulator 7 to fix left analog stick not being responsive in game with official Xbox 360 controller (wired or wireless). Otherwise, you need an aftermarket controller with both 360 and OG Xbox support. Temporal uplink screen preview is black. Controls fixed in Emulator 12.https://www.youtube.com/watch?v=5VEnuQgRKIE

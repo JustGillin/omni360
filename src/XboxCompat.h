@@ -73,8 +73,10 @@ int QueueXefuPack();
 //
 // xbox.xex starts a game on Microsoft's list with the xefu file the list
 // names, and any other on its fallback, which often isn't the one that
-// works. Nothing tells it otherwise, so a game off the list gets its
-// emulator the way ConsoleMods' Xefu Spoofer does it: the chosen file is
+// works. Nor is the list's always the best: Silent Hill 4 has black marks on
+// its faces with xefu3, and none with xefu1_1 (issue #214). Nothing tells it
+// otherwise, so a game off the list, or one players found better elsewhere,
+// gets its emulator the way ConsoleMods' Xefu Spoofer does it: the chosen file is
 // copied over all eight xefu names, and its xefutitle over theirs, with the
 // originals kept in HddX:\Compatibility\Omni360Backup. Every Original Xbox
 // game runs on it until RestoreXboxEmulator puts them back, at the next start.
@@ -87,16 +89,18 @@ enum
     XEFU_COUNT
 };
 
-// The best emulator for a game off Microsoft's list, by ConsoleMods'
-// compatibility list (tools/make_xefu_choices.py). False if it has none.
+// The best emulator for a game, by ConsoleMods' compatibility list
+// (tools/make_xefu_choices.py). False if it has none, or if the game is on
+// Microsoft's list and nobody found one better than the list's.
 // emulator gets XEFU_*, config whether it's xefu7 with its config loader,
 // and ratings (may be NULL) each emulator's: '0' untested, '1' doesn't work,
 // '2' stops at the intro, '3' menus, '4' in-game, '5' playable.
 bool XefuChoiceFor(unsigned long titleId, int *emulator, bool *config, char ratings[XEFU_COUNT + 1]);
 
-// What players have reported going wrong with a game off Microsoft's list,
-// from the same list, in English, its emulators named "Emulator 7" as the
-// chooser names them. NULL if nothing is.
+// What players have reported going wrong with a game, from the same list, in
+// English, its emulators named "Emulator 7" as the chooser names them. NULL
+// if nothing is, or if the game is on Microsoft's list and XefuChoiceFor has
+// nothing better for it.
 const char *XefuKnownIssues(unsigned long titleId);
 
 // How far players got with a game off Microsoft's list on its best

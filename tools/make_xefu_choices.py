@@ -1,5 +1,5 @@
-"""Builds src/XefuChoices.h: which emulator each Original Xbox game off
-Microsoft's list plays best on, from ConsoleMods' compatibility list.
+"""Builds src/XefuChoices.h: which emulator Original Xbox games play best on,
+from ConsoleMods' compatibility list.
 
 The 360 plays Original Xbox games through one of twelve emulators (xefu
 files) on HddX. A game on Microsoft's list names its own; one off it gets
@@ -7,6 +7,10 @@ whatever the hacked xbox.xex falls back to, which often isn't the one that
 works. ConsoleMods' community list rates every game on every emulator, so
 for each game off the list this picks the best-rated one, and Omni360 puts
 it in place before the game starts - see XboxCompat.h.
+
+A game on Microsoft's list is kept only where players found another
+emulator better than the one it names: the community list says so (ADVICE),
+or rates that one lower than the best.
 
     python tools/make_xefu_choices.py           # from tools/data/xefu_compat.tsv
     python tools/make_xefu_choices.py --fetch   # refresh that from the wiki first
@@ -46,7 +50,21 @@ PREFER = ["xefu7", "xefu7b", "xefu2021c", "xefu2021b", "xefu2021a", "xefu2019", 
           "xefu5", "xefu1_1", "xefu3", "xefu2", "xefu"]
 
 
+# A note that names the emulator to use, as clean_issues leaves it.
+ADVICE = re.compile(r"\buse emulator (\d+) (?:to fix|for best)"
+                    r"|\bemulator (\d+) \(recommended\)"
+                    r"|\bmore stable (?:on|with) emulator (\d+)", re.I)
+
 NO_PICK = 255
+
+
+def advised(issues, scores):
+    """The emulator a game's notes say to use, if it plays there; or None."""
+    m = ADVICE.search(issues)
+    if not m:
+        return None
+    i = int(next(g for g in m.groups() if g)) - 1
+    return i if scores[i] >= 4 else None
 
 
 def c_string(text):
@@ -92,7 +110,7 @@ def clean_issues(text):
     t = re.sub(r"(?i)config[ -]?loader\s+", "", t)              # its config is part of Emulator 7 here
     for word, n in EMULATOR_WORDS:
         spaced = word.replace("xefu", r"xefu[ _]?")
-        t = re.sub(r"(?i)\b%s\b" % spaced, "Emulator %d" % n, t)
+        t = re.sub(r"(?i)\b%s(?:\.xex)?\b" % spaced, "Emulator %d" % n, t)
     t = re.sub(r"(?i)\b(?:older|newer|newest|oldest|other|all|later|earlier)\s+xefu'?s\b",
                lambda m: m.group(0).split()[0] + " emulators", t)
     t = re.sub(r"(?i)\bxefu'?s\b", "emulators", t)
@@ -163,13 +181,15 @@ def main():
     if args.fetch or not os.path.exists(TSV):
         fetch_tsv()
 
-    listed = set()
+    listed = {}   # title ID -> the emulator Microsoft's list names
     for line in open(BACKCOMPAT, encoding="utf-8"):
         if line.strip() and not line.startswith("#"):
-            listed.add(int(line.split("\t")[0], 16))
+            tid, emulator = line.split("\t")[:2]
+            listed[int(tid, 16)] = EMULATORS.index(emulator.strip())
 
     titles = load_titles()
     choices = {}   # title ID -> (emulator index or NO_PICK, config, ratings, name, issues)
+    table = {}     # the same for every game matched, kept or not - for the hand choices
     unmatched = 0
     for name, ratings, issues in load_tsv():
         tids = titles.get(key(name))
@@ -181,17 +201,27 @@ def main():
         scores = [int(r[0]) for r in ratings]
         best = max(scores)
         # Nothing past the logo: no pick, but the issues are still worth saying.
-        i, config = NO_PICK, False
+        i = NO_PICK
         if best >= 2:
             i = EMULATORS.index(next(e for e in PREFER if scores[EMULATORS.index(e)] == best))
-            config = ratings[i].endswith("c")
+        advice = advised(issues, scores)
+        if advice is not None:
+            i = advice
+        config = i != NO_PICK and ratings[i].endswith("c")
         # A game nothing gets far in is still kept: its page says it isn't
         # playable. Only one nobody has tried and said nothing about goes.
         if best == 0 and not issues:
             continue
         for tid in tids:
-            if tid not in listed:
-                choices[tid] = (i, config, "".join(str(s) for s in scores), name, issues)
+            table[tid] = (i, config, "".join(str(s) for s in scores), name, issues)
+            if tid in listed:
+                # 0 is nobody having rated Microsoft's own pick, which isn't
+                # a reason to go against it.
+                own = listed[tid]
+                worse = 0 < scores[own] < best and best >= 4
+                if advice is None and not worse or i == own and not config:
+                    continue
+            choices[tid] = table[tid]
 
     hand = 0
     if os.path.exists(HAND):
@@ -201,15 +231,16 @@ def main():
                 continue
             tid, emu = [p.strip() for p in line.split("=")]
             tid = int(tid, 16)
-            old = choices.get(tid, (0, False, "0" * 12, "", ""))
+            old = table.get(tid, (0, False, "0" * 12, "", ""))
             choices[tid] = (EMULATORS.index(emu), False, old[2], old[3], old[4])
             hand += 1
 
     L = []
     L.append("// GENERATED by tools/make_xefu_choices.py - do not edit by hand.")
     L.append("//")
-    L.append("// Which emulator each Original Xbox game off Microsoft's list plays best")
-    L.append("// on, from ConsoleMods' compatibility list (tools/data/xefu_compat.tsv)")
+    L.append("// Which emulator Original Xbox games play best on: every rated game off")
+    L.append("// Microsoft's list, and the %d on it that play better on another than the" % sum(t in listed for t in choices))
+    L.append("// one it names. From ConsoleMods' compatibility list (tools/data/xefu_compat.tsv)")
     L.append("// and tools/data/xefu_choices.txt. %d games; %d of the list's names not in" % (len(choices), unmatched))
     L.append("// XboxTitles.h; %d chosen by hand." % hand)
     L.append("")

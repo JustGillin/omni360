@@ -6,3 +6,4 @@
 # xefu2021a, xefu2021b, xefu2021c. Say why after a '#'.
 
 55530058 = xefu7  # Prince of Persia: The Two Thrones - crashed after the Ubisoft logo on the fallback; xefu7 plays (tested 2026-11-16)
+4947002B = xefu7b  # Panzer Dragoon Orta (Europe) - on Microsoft's list with xefu7, which the wiki says crashes at the start of Episode 4 on PAL; xefu7b was the official fix
