@@ -1209,9 +1209,10 @@ struct ShellSidebar
     bool storageFocused;    // with focused: the ring has it, not a page - A opens Storage
 
     // In place of the pages: a page's own sections, drawn the same way -
-    // Settings' General, Assets, Storage... sectionCount 0 lists the pages.
+    // Settings' System, Internet, Storage... sectionCount 0 lists the pages.
     // The names are the caller's, and must outlive the frames that draw them.
     const char *const *sections;
+    const unsigned short *sectionGlyphs; // an icon before each, Phosphor's (PhosphorIcons.h); NULL for none
     int sectionCount;
     int section;            // the highlighted one
 };
@@ -1792,77 +1793,71 @@ struct ListPageView
 
 void RenderListFrame(ListPageView &view, const UiHint *hints, int hintCount);
 
-// Settings: slim rows under headings, as Aurora's Manage Paths. A row is a
-// heading with buttons on its right, a library folder (its checkbox, path
-// and status), or one setting on a line - its name, what it's set to, and
-// its controls on the right: buttons, checkboxes, or a value left and right
-// change. One help line at the foot says what the focused control does.
+// Settings: a page of plain rows, laid out as the Steam Deck's settings are.
+// A row has a name, sometimes a line of help under it, and at most one
+// control at its right end - a switch, a value that opens a list, a button -
+// so there is never a second thing to find along a row. Small headings group
+// them. The page scrolls by pixels, and what doesn't fit fades at its edges.
 //
-// focusRow and focusCol are the caller's: a heading without controls is
-// never focused. scroll, in pixels, is the caller's to keep between frames;
-// the Render call moves it so the focused row stays on screen.
+// focusRow is the caller's, and never a heading. scroll, in pixels, is the
+// caller's to keep between frames; the Render call moves it so the focused
+// row stays on screen.
 enum SettingsControlKind
 {
-    SETTINGS_CONTROL_BUTTON,
-    SETTINGS_CONTROL_CHECK,
-    SETTINGS_CONTROL_VALUE  // label is the value; valueIndex of valueCount marks where it sits
+    SETTINGS_CONTROL_NONE,    // nothing to press: value, if there is one, is only there to read
+    SETTINGS_CONTROL_SWITCH,  // on or off
+    SETTINGS_CONTROL_DROP,    // value, and an arrow: A opens a list from it (ShowDropDownUI)
+    SETTINGS_CONTROL_BUTTON,  // value is its word
+    SETTINGS_CONTROL_SLIDER,  // fraction as a bar, value beside it: left and right change it
+    SETTINGS_CONTROL_BUSY,    // a spinner, in a button's place while it works
+    SETTINGS_CONTROL_PROGRESS // fraction as a bar, value beside it, and nothing to press
 };
-
-struct SettingsControlView
-{
-    SettingsControlKind kind;
-    const char *label;   // a checkbox's may be NULL - the row's name says it
-    bool on;             // a checkbox's
-    int valueIndex;
-    int valueCount;
-    bool compact;        // a value's: narrower, beside a folder's path
-    bool radio;          // a checkbox's: drawn round, as one choice of several
-    bool fixedValue;     // a value's that can't change: its label alone, no arrows or marks
-    bool pressA;         // a value's: an A beside it, for a value with a choice of its own that A makes
-    const char *help;    // for the help line, while it has focus
-};
-
-enum SettingsRowKind
-{
-    SETTINGS_VIEW_HEADING, // label, and any controls on the right
-    SETTINGS_VIEW_FOLDER,  // label the path, status on the right - then its one control, if it has
-                           // one: a value left and right change, or a button
-    SETTINGS_VIEW_LINE     // label, status beside it, controls on the right
-};
-
-#define SETTINGS_MAX_CONTROLS 3
 
 struct SettingsRowView
 {
-    SettingsRowKind kind;
+    bool heading;        // a small heading over the rows after it: label alone
     const char *label;
-    const char *status;   // may be NULL
-    bool statusGreen;     // a folder's "Installs here"
-    bool checked;         // a folder's
-    bool locked;          // a folder's box can't change - dimmed
-    bool missing;         // a folder that isn't there: its path dimmed
-    const char *help;     // a folder's, for the help line
-    const char *flag;     // a line's flag before its label - a code from Flags.h - or NULL. With one, the
-                          // status sits at the right, by the controls, as Aurora credits translators
-    int controlCount;
-    SettingsControlView controls[SETTINGS_MAX_CONTROLS];
+    const char *help;    // under the name, up to two lines; may be NULL
+    SettingsControlKind control;
+    const char *value;
+    bool on;             // a switch's
+    bool accent;         // a button's: filled with the accent - the next thing to do
+    bool missing;        // something that isn't there any more: its name dimmed
+    float fraction;      // a slider's or a progress bar's, 0..1
 };
 
 struct SettingsPageView
 {
-    const char *title;    // the section's name; NULL for "Settings"
-    const char *subtitle; // a line under it, or NULL
+    const char *title;
     const SettingsRowView *rows;
     int count;
     int focusRow;
-    int focusCol;
     float scroll;
     bool focused;
-    int startupSnapshot;       // a UiStartupStyle to show a still of under the rows, or -1
-    const char *snapshotVideo; // Video's file, for its still
 };
 
 void RenderSettingsFrame(SettingsPageView &view, const UiHint *hints, int hintCount);
+
+// The list a Settings row's value opens, or a button's few choices: a card
+// hung from the focused row's control - Settings' or Storage's, whichever
+// was drawn last - over the dimmed page. A picks, returning the row; B
+// returns -1. Takes over the screen, as the dialogs do.
+#define DROP_DOWN_ROWS_MAX 96
+
+struct DropDownView
+{
+    const char *heading;
+    const char *const *labels;
+    const char *const *notes; // a smaller line under a label; NULL, or NULL entries, for none
+    const char *const *flags; // a flag before each label - codes from Flags.h; NULL for none
+    int count;
+    int current;              // the one in use, ticked, and focused first; -1 for a list of things to do
+    int focus;                // with no current: the one focused first
+    bool startupStills;       // the rows are UiStartupStyles: a still of the focused one beside the list
+    const char *video;        // Video's file, for its still
+};
+
+int ShowDropDownUI(const DropDownView &view);
 
 // The Store's front page: one to five featured games - one large tile, the
 // rest smaller beside it - with their marketplace wallpaper, a row of four
@@ -2400,53 +2395,85 @@ struct QueuePageView
 
 void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount);
 
-// Storage: a card per drive on the right - a ring for how full it is, and a
-// bar split into what the space went on - and the things to do about it down
-// the left. main.cpp works out every line; this only draws.
+// Storage: every drive as a pill along the top; under them what the picked
+// one's space went on, as one bar; a few things to do about it; and what's
+// on it, a row each. One page that scrolls as a whole. main.cpp works out
+// every line; this only draws.
 
 #define STORAGE_VIEW_DRIVES  4
-#define STORAGE_VIEW_ACTIONS 4
 
 enum StorageShare
 {
-    STORAGE_SHARE_360,           // Xbox 360 games
-    STORAGE_SHARE_INDIE_XBLA,    // Arcade (XBLA) and indie games
-    STORAGE_SHARE_HOMEBREW,      // apps, homebrew and emulators
-    STORAGE_SHARE_ORIGINAL_XBOX, // Original Xbox games
-    STORAGE_SHARE_EXTRAS,        // DLC and title updates
-    STORAGE_SHARE_OTHER,         // everything else in use: the system, saves, Aurora...
+    STORAGE_SHARE_GAMES,  // Xbox 360, Original Xbox, Arcade and indie
+    STORAGE_SHARE_APPS,   // apps, homebrew, emulators and ports
+    STORAGE_SHARE_EXTRAS, // DLC and title updates
+    STORAGE_SHARE_OTHER,  // everything else in use: the system, saves, Aurora...
     STORAGE_SHARE_COUNT
+};
+
+enum StorageTool
+{
+    STORAGE_TOOL_CLEAN_UP,
+    STORAGE_TOOL_FILES,
+    STORAGE_TOOL_RESCAN,
+    STORAGE_TOOL_COUNT
+};
+
+// Which part of the page has the focus, top to bottom.
+enum StorageZone
+{
+    STORAGE_ZONE_DRIVES, // index: the drive
+    STORAGE_ZONE_TOOLS,  // index: a StorageTool
+    STORAGE_ZONE_SORT,
+    STORAGE_ZONE_LIST,   // index: the row
+    STORAGE_ZONE_COUNT
 };
 
 struct StorageDriveView
 {
     const char *name;     // "Hard drive"
-    const char *device;   // "Hdd1"
     const char *freeLine; // "125.1 GB free of 293.3 GB"
-    const char *note;     // "Downloads go here", or NULL
-    float used;           // 0..1, the ring
-    float shares[STORAGE_SHARE_COUNT];        // of the capacity, 0..1; the rest of the bar is free
-    const char *shareLines[STORAGE_SHARE_COUNT]; // the legend: "Xbox 360 158.6 GB"; NULL for a share with nothing in it
+    bool usb;
 };
 
-struct StorageActionView
+struct StorageItemView
 {
-    const char *label;
-    const char *detail;
-    bool quiet; // nothing to do there right now - drawn dimmer, still selectable
+    const char *name;
+    const char *kind;       // under the name: "Xbox 360, 3 DLC"
+    const char *played;     // when it was last played; NULL when that isn't known
+    const char *size;
+    int libraryIndex;       // whose art, into games; -1 for none
+    unsigned long coverKey; // else an app's, by CoverArt.h's HomebrewCoverKey; 0 for none
+    unsigned long titleId;  // else the Store's box art for this game
+    bool leftover;          // DLC or updates with no game: the line under the name reads amber
 };
 
 struct StoragePageView
 {
-    const char *subtitle;
-    const StorageActionView *actions;
-    int actionCount;
+    const InstalledGame *games; // the library, for its art
+    int gameCount;
+
     const StorageDriveView *drives;
     int driveCount;
-    const char *emptyLine; // in the drives' place while there are none to show
+    int drive;                                   // the one picked
+    float shares[STORAGE_SHARE_COUNT];           // of its capacity, 0..1; the rest of the bar is free
+    const char *shareNames[STORAGE_SHARE_COUNT]; // the legend; NULL for a share with nothing in it
+    const char *shareSizes[STORAGE_SHARE_COUNT];
+    const char *freeName;                        // the legend's last entry
+    const char *freeSize;
+
+    const char *tools[STORAGE_TOOL_COUNT];
+    bool measuring;      // Rescan's spinner
+    const char *heading; // over the rows: "On this drive"
+    const char *sort;    // how they're sorted
+    const StorageItemView *items;
+    int itemCount;
+    const char *emptyLine; // in the drives' place while there are none, or in the rows'
+
     bool focused;
-    int column; // 0: the actions, 1: the drives
-    int row;
+    int zone; // a StorageZone
+    int index;
+    float scroll;
 };
 
 void RenderStorageFrame(StoragePageView &view, const UiHint *hints, int hintCount);

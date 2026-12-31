@@ -1,6 +1,6 @@
 # Releasing
 
-How to publish a new version of Omni360 so that people's consoles can update to it from **Settings → Updates**.
+How to publish a new version of Omni360 so that people's consoles can update to it from **Settings → System**.
 
 The app checks GitHub's releases for this repository, and will only install a release whose XEX carries a valid signature from the project's key. So every release is the XEX **and** its signature, `Omni360.xex.sig`, made by `tools/sign_release.py`.
 
@@ -162,7 +162,7 @@ The notes themselves stay editable after publishing — they aren't signed, and 
 
 ### Writing the notes
 
-The app shows a release's notes in **Settings → Updates**, with the Markdown taken out: headings, bold, links (as their text) and `-` lists come through, as plain paragraphs and bullets. So keep them to:
+The app shows a release's notes in **Settings → System → Release notes**, with the Markdown taken out: headings, bold, links (as their text) and `-` lists come through, as plain paragraphs and bullets. So keep them to:
 
 - a heading and a line or two of what's new;
 - short paragraphs and `-` bullet points — no tables, images or code blocks;
@@ -174,7 +174,7 @@ About sixteen lines fit on the console's screen; the rest is cut off there, thou
 
 ## Checking it worked
 
-Running the previous version, **Settings → Updates** should offer the new one within a few seconds of starting, and **Update** should download it, restart, and then say *up to date*. The previous XEX is kept beside the new one as `Omni360.xex.old`.
+Running the previous version, **Settings → System** should offer the new one within a few seconds of starting; **Update** should download it, **Restart** should start it, and it should then say *up to date*. The previous XEX is kept beside the new one as `Omni360.xex.old`.
 
 To test before telling anyone, build the same code with `CURRENT_VERSION` set to the previous version, put that on a console, and update from it. Put `settings.h` back afterwards.
 

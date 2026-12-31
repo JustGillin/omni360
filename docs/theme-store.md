@@ -198,7 +198,7 @@ it, "by <author>" on every tile, and a theme's page says who made and
 shared it.
 
 - **Store > Themes** (beside Ports), or **Browse community themes** at
-  the top of Personalize > Theme: Featured across the top, then rows: Popular, Newest,
+  the top of Settings > Home > Theme: Featured across the top, then rows: Popular, Newest,
   Recently updated (only themes updated since they were added), and one
   for each category with themes in it. Each tile is the preview, the name
   and "by <author>", with **Installed** or **Update** on it as fits.
@@ -212,7 +212,7 @@ shared it.
   size, downloads and category, the description, what it comes with, and
   its tags. **A** downloads it, updates it, or uses it. **Y More by
   <author>** lists everything they made, when they made more than one.
-  Deleting is on Personalize > Theme.
+  Deleting is on Settings > Home > Theme.
 - The previews download as the store is browsed; the console keeps the 40
   most recently shown in memory.
 - **Testing:** a `game:\Store\themes-test.json` on the console is read in
@@ -222,7 +222,7 @@ shared it.
   `game:\Themes\<id>`, add `store-id:` and `store-version:` lines to its
   `theme.txt`, then offer to use it.
 - **Updates:** a theme whose `store-version` differs from the index's shows
-  "Update"; Personalize > Theme can say so too.
+  "Update"; Settings > Home > Theme can say so too.
 - **minApp** newer than this Omni360: still listed, marked "Needs an
   update", and not installed until then.
 

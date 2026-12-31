@@ -23,7 +23,7 @@
 #define STORAGE_MAX_ROOTS      (12 + 512) // content-layout folders walked: the library's folders, then each
                                            // folder a nested package's title ID folder is in (issue #94)
 #define STORAGE_MAX_FOLDERS    256  // folder games handed in
-#define STORAGE_MAX_HOMEBREW   192  // apps, homebrew and emulators handed in: three shelves of 64
+#define STORAGE_MAX_HOMEBREW   256  // apps, homebrew, emulators and ports handed in: four shelves of 64
 #define STORAGE_MAX_TITLES     1024 // (title, drive) records
 
 enum StorageKind
@@ -83,6 +83,14 @@ struct StorageDrive
     int partialItems;
 };
 
+// An app's folder, measured.
+struct StorageApp
+{
+    unsigned long key; // StorageHomebrew's
+    int drive;
+    unsigned long long bytes;
+};
+
 struct StorageSnapshot
 {
     int generation;               // up by one with every finished scan; 0 = none yet
@@ -92,6 +100,8 @@ struct StorageSnapshot
     int titleCount;
     StorageTitle titles[STORAGE_MAX_TITLES];
     bool titlesFull;              // more than STORAGE_MAX_TITLES - the rest were dropped
+    int appCount;
+    StorageApp apps[STORAGE_MAX_HOMEBREW]; // the request's homebrew, each folder once
 };
 
 struct StorageFolderGame
@@ -101,10 +111,11 @@ struct StorageFolderGame
     unsigned char gameClass; // StorageGameClass
 };
 
-// An app, homebrew or emulator on one of the shelf pages: its folder, which
-// Storage counted as Other before, now part of the homebrew share.
+// An app, homebrew, emulator or port on one of the shelf pages: its folder,
+// and what the caller knows it by.
 struct StorageHomebrew
 {
+    unsigned long key;
     char path[512]; // "Usb0:\Homebrew\FCEUltraX"
 };
 

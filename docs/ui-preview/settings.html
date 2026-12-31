@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Omni360 settings redesign</title>
+<meta name="claude:search" content="A working mock-up of redesigned settings screens for Omni360, an Xbox 360 dashboard app. Eight pages down a sidebar, with one control per row: switches, drop-down lists, buttons and an update row that turns into a progress bar. Move around it with the arrow keys like a controller. Dark console look, laid out like a handheld's settings.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.1/src/regular/style.css" rel="stylesheet">
+<style>
+:root{--bg:#0c0c0c;--ink:#ededed;--dim:#9c9c9c;--line:#ffffff14;--ac:#107C10;--ach:#1FA01F}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);color-scheme:dark;font:16px/1.55 "Open Sans",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1280px;margin:0 auto;padding:28px clamp(16px,4vw,40px) 48px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 24px;margin-bottom:18px}
+h1{font-size:clamp(26px,3.4vw,36px);line-height:1.1;margin:0}
+header p{margin:0;color:var(--dim);font-size:15px}
+kbd{font:600 13px "Open Sans",sans-serif;background:#2a2a2a;border-radius:5px;padding:1px 7px;color:#fff}
+
+/* the console's screen: 1280 x 720, scaled to fit */
+.tv{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;border-radius:12px;background:#000;box-shadow:0 0 0 1px #262626}
+.stage{position:absolute;left:0;top:0;width:1280px;height:720px;transform-origin:0 0;background:#101010;color:#fff;user-select:none}
+.side{position:absolute;left:0;top:0;bottom:0;width:276px;background:#0a0a0a;padding:52px 14px 0 44px;display:flex;flex-direction:column;gap:4px}
+.nav{display:flex;align-items:center;gap:14px;height:50px;padding:0 16px;border-radius:6px;font-size:18px;color:#a8a8a8;position:relative}
+.nav i{font-size:23px}
+.nav.on{background:#1f1f1f;color:#fff;font-weight:600}
+.nav.on::before{content:"";position:absolute;left:0;top:13px;bottom:13px;width:4px;border-radius:2px;background:var(--ac)}
+.page{position:absolute;left:276px;right:0;top:0;bottom:0}
+.title{position:absolute;left:36px;top:44px;font-size:32px;font-weight:700;line-height:1.1}
+.clock{position:absolute;right:62px;top:51px;font-size:18px;font-weight:600}
+.scroll{position:absolute;left:24px;right:50px;top:100px;bottom:78px;overflow:hidden auto;scrollbar-width:none;padding:4px 12px 34px;scroll-padding:52px 0 40px;-webkit-mask:linear-gradient(#000 calc(100% - 44px),#0000);mask:linear-gradient(#000 calc(100% - 44px),#0000)}
+.scroll::-webkit-scrollbar{display:none}
+.h{font-size:15px;font-weight:600;color:#9c9c9c;margin:26px 0 4px;padding:0 16px}
+.h:first-child{margin-top:4px}
+.row{display:flex;align-items:center;gap:20px;min-height:58px;padding:9px 16px;border-radius:6px;border-bottom:1px solid var(--line)}
+.row .tx{flex:1}
+.row b{display:block;font-size:19px;font-weight:600;line-height:1.3}
+.row small{display:block;font-size:14.5px;line-height:1.38;color:#9c9c9c;margin-top:1px;max-width:570px}
+.row .val{font-size:18px;color:#c9c9c9}
+.was{display:none;font-size:13px;font-weight:600;color:#ffd27a;margin-left:10px}
+.was.new{color:#7fe07f}
+.marks .was{display:inline}
+.f{cursor:pointer;outline:3px solid transparent;outline-offset:-1px}
+.f.cur{outline-color:#fff;background:#262626}
+.btn,.drop{display:flex;align-items:center;justify-content:center;gap:12px;min-height:40px;min-width:120px;padding:0 18px;border-radius:5px;background:#303030;font-size:17px;font-weight:600;white-space:nowrap}
+.drop{justify-content:space-between;min-width:236px;max-width:330px}
+.drop span{overflow:hidden;text-overflow:ellipsis}
+.cur .btn,.cur .drop{background:#444}
+.btn.go,.cur .btn.go{background:var(--ac)}
+.tog{width:56px;height:30px;border-radius:15px;background:#4a4a4a;position:relative;flex:none;transition:background .15s}
+.tog::after{content:"";position:absolute;left:4px;top:4px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .15s}
+.tog.on{background:var(--ach)}
+.tog.on::after{transform:translateX(26px)}
+.slide{display:flex;align-items:center;gap:14px;width:290px;font-size:17px;font-weight:600}
+.bar{flex:1;height:8px;border-radius:4px;background:#3a3a3a;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--ach)}
+.prog{display:flex;align-items:center;gap:14px;width:300px;font-size:17px;font-weight:600}
+.spin{width:24px;height:24px;border-radius:50%;border:3px solid #555;border-top-color:#fff;animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(1turn)}}
+
+/* storage */
+.pills{display:flex;gap:12px;padding:0 4px}
+.pill{display:flex;align-items:center;gap:14px;padding:11px 20px 11px 16px;border-radius:32px;background:#1f1f1f;font-size:17px;font-weight:600;line-height:1.25}
+.pill i{font-size:28px}
+.pill small{display:block;font-size:14px;font-weight:400;color:#b5b5b5}
+.pill.sel{background:var(--ac)}.pill.sel.cur{background:var(--ac)}.pill.sel small{color:#e2f3e2}
+.brk{margin:22px 4px 18px}
+.stack{display:flex;gap:2px;height:22px;border-radius:5px;overflow:hidden;background:#2c2c2c}
+.stack i{display:block}
+.leg{display:flex;flex-wrap:wrap;gap:4px 26px;margin-top:11px;font-size:15px;color:#c9c9c9}
+.leg span::before{content:"";display:inline-block;width:11px;height:11px;border-radius:3px;background:var(--c);margin-right:8px}
+.leg b{color:#fff;font-weight:600}
+.tools{display:flex;gap:12px;padding:0 4px;margin-bottom:8px}
+.lh{display:flex;align-items:center;justify-content:space-between;margin:16px 0 4px;padding:0 4px 0 16px}
+.lh .h{margin:0;padding:0}
+.game{display:grid;grid-template-columns:44px 1fr 190px 100px;align-items:center;gap:16px;min-height:58px;padding:7px 16px;border-radius:6px;border-bottom:1px solid var(--line);font-size:17px}
+.game .art{width:44px;height:44px;border-radius:4px;display:grid;place-items:center;font-size:15px;font-weight:700;background:var(--c)}
+.game b{font-size:18px;font-weight:600;line-height:1.25;display:block}
+.game small{font-size:14px;color:#9c9c9c}
+.game .lp{color:#b5b5b5;font-size:16px}
+.game .sz{text-align:right;font-weight:600}
+
+.foot{position:absolute;right:62px;bottom:24px;display:flex;gap:26px;font-size:17px}
+.hint{display:flex;align-items:center;gap:9px}
+.gb{min-width:28px;height:28px;border-radius:14px;display:grid;place-items:center;font-size:14px;font-weight:700;padding:0 8px;background:#555}
+.gb.A{background:#107C10}.gb.B{background:#D13438}
+.veil{position:absolute;inset:0;background:#000a;display:none;z-index:5}
+.veil.on{display:block}
+.menu{position:absolute;min-width:290px;max-height:470px;overflow:hidden auto;scrollbar-width:none;background:#232323;border-radius:8px;padding:8px;box-shadow:0 14px 50px #000}
+.menu .mh{font-size:15px;font-weight:600;color:#9c9c9c;padding:6px 14px 8px}
+.opt{display:flex;align-items:center;justify-content:space-between;gap:24px;min-height:46px;padding:6px 14px;border-radius:5px;font-size:17px}
+.opt small{color:#9c9c9c;font-size:14px}
+.opt i{font-size:20px;color:#6fd06f}
+.toast{position:absolute;left:62%;top:38px;transform:translate(-50%,-90px);background:#2b2b2b;border-radius:24px;padding:11px 24px;font-size:17px;font-weight:600;transition:transform .25s;z-index:9;white-space:nowrap}
+.toast.on{transform:translate(-50%,0)}
+
+/* round the screen */
+.under{display:flex;flex-wrap:wrap;align-items:center;gap:12px 28px;margin:16px 0 34px;color:var(--dim);font-size:15px}
+.under button{display:flex;align-items:center;gap:12px;min-height:44px;background:none;border:0;color:var(--ink);font:600 16px "Open Sans",sans-serif;cursor:pointer;padding:0}
+.under button:focus-visible{outline:3px solid #fff;outline-offset:4px;border-radius:6px}
+h2{font-size:22px;line-height:1.2;margin:0 0 12px}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:18px 40px}
+.notes p{margin:0;color:#c4c4c4}.notes b{color:#fff;display:block}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}.spin{animation-duration:3s}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>Settings, one control per row</h1>
+  <p><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> move, <kbd>Enter</kbd> is A, <kbd>Esc</kbd> is B, <kbd>Q</kbd> <kbd>E</kbd> are LB and RB. Clicking works too.</p>
+</header>
+<div class="tv" id="tv"><div class="stage" id="stage">
+  <nav class="side" id="side"></nav>
+  <section class="page"><div class="title" id="title"></div><div class="clock" id="clock"></div>
+    <div class="scroll" id="body"></div><div class="foot" id="foot"></div></section>
+  <div class="veil" id="veil"><div class="menu" id="menu"></div></div>
+  <div class="toast" id="toast" role="status"></div>
+</div></div>
+<div class="under">
+  <button id="marks" aria-pressed="false"><span class="tog" id="marksTog"></span>Show where each setting is today</button>
+  <span>Sample games, sizes and addresses.</span>
+</div>
+<h2>What changes</h2>
+<div class="notes" id="notes"></div>
+</div>
+<script>
+{
+const $=i=>document.getElementById(i);
+const T=(t,d,on,was)=>({k:'tog',t,d,on,was}), D=(t,d,v,o,was)=>({k:'drop',t,d,v,o,was}), B=(t,d,b,say,was)=>({k:'btn',t,d,b,say,was}), I=(t,v,was)=>({k:'info',t,v,was});
+const drives=['Hdd1','Usb0','Ask me'];
+const langs=['English (US)','العربية','کوردی','Dansk','Deutsch','English (Canada)','Español','Français','Magyar','Italiano','Polski','Português (Brasil)','Русский','Türkçe','简体中文'];
+const clock24={k:'tog',t:'24-hour clock',on:false,was:'Language, as Time format',id:'c24'};
+const NEW='New';
+const pages=[
+ {n:'System',i:'gear-six',g:[
+  ['',[D('Language','',langs[0],[...langs,'Look for new language files'],'Language, as a full page')]],
+  ['Updates',[{k:'upd',t:'Omni360 update',was:'About'},
+   D('When Omni360 starts','Installing waits while the Queue is busy.','Check for updates',["Don't check",'Check for updates','Install updates'],'About, as Updates at start'),
+   B('Release notes','','View','Opens the release notes, as now','About')]],
+  ['System settings',[clock24,
+   T('Set the clock from the internet','A wrong clock makes secure downloads fail.',true,'General'),
+   T('Start Omni360 when the console turns on','Opens instead of the Xbox dashboard. Needs DashLaunch.',true,'General'),
+   D('Sign in at start','',"Ask who's playing",["Ask who's playing",'Player 1','Off'],'General'),
+   B('First setup','How you use Omni360, your network, and where things go.','Run again','Opens first setup','General')]],
+  ['About',[I('Console','Xbox 360 S (Trinity)',NEW),I('Console software','2.0.17559.0','About'),I('Omni360','0.48.0-beta','About'),
+   B('Game info and art','Xbox Live, LaunchBox, MobCat and XboxUnity.','Credits','Opens the credits','About')]]]},
+ {n:'Internet',i:'wifi-high',g:[
+  ['Connection',[I('Status','Connected by cable, 100 Mbps',NEW),I('IP address','192.168.1.20',NEW),
+   B('Speed test','Finds what slows downloads down. About a minute.','Run test','Runs the speed test, as now','General')]],
+  ['On your network',[T('FTP server','Copy files from a PC at ftp://192.168.1.20 while Omni360 is open.',true,'General')]],
+  ['Xbox Live',[T('Sign in to Xbox Live at start','For Insignia or a stealth server only. Without one, a modded console can be banned.',false,'General')]]]},
+ {n:'Storage',i:'hard-drives',storage:1},
+ {n:'Customization',i:'paint-brush',g:[
+  ['Look',[D('Text size','','Medium',['Small','Medium','Large'],'Personalize'),
+   B('Box art banners','The banner down the left of each kind of game\'s box art.','Choose','Opens a list of the eight kinds, and where bold text sits','Personalize, as nine rows')]],
+  ['Startup',[D('Startup animation','','Omni360 logo',['Omni360 logo','Terminal','Orbit','Phosphor','Video','Plain'],'Personalize'),
+   D('Play it','','Every time',['Every time','Only at power-on'],'Personalize, as Animation plays')]],
+  ['Sound',[T('Navigation sounds','',true,'Personalize'),T('Background music','Stops when a game starts.',false,'Personalize'),
+   D('Music','','All, shuffled',['All, shuffled','Bounce','Drift','Float'],'Personalize'),{k:'slide',t:'Music volume',v:50,was:'Personalize'}]]]},
+ {n:'Downloads',i:'download-simple',g:[
+  ['Internet Archive',[{k:'drop',menu:1,t:'Account','d':'Store downloads come from there.',v:'Signed in',o:['Use another account','Sign out'],was:'General'}]],
+  ['PC helper',[T('Download through your PC','Often faster, while the helper runs on it.',true,'General'),
+   {k:'drop',menu:1,t:'Your PC',v:'Living room PC',o:['Find PC','Unpair'],was:'General'}]],
+  ['Where new things go',[D('Games','','Hdd1, Content folder',['Hdd1, Content folder','Hdd1:\\Games','Usb0:\\Games','Another folder…'],'Library'),
+   T('Ask where each time','For Store downloads and disc installs.',false,'Library'),
+   D('Original Xbox','','With your games',['With your games','Hdd1:\\OG','Another folder…'],'Library'),
+   D('Arcade, DLC and updates','','Hdd1',drives.slice(0,2),'Library'),
+   T('Keep DLC and updates with their game','On the same drive, so the game and its add-ons stay together.',false,'Library'),
+   ...['Apps','Homebrew','Emulators','Ports'].map(n=>D(n,'','Hdd1:\\'+n,['Hdd1:\\'+n,'Usb0:\\'+n,'Another folder…'],'Library'))]],
+  ['Installing',[D('Install games as','Original Xbox games are always Games on Demand.','Games on Demand',['Games on Demand','Folder (default.xex)'],'General'),
+   D('Disc read speed','If a disc fails partway through, try a slower speed.','Full',['Full','Fast','Slow','Slowest'],'General'),
+   T('Eject the disc when it\'s done','',false,'General')]]]},
+ {n:'Home',i:'house',g:[
+  ['',[B('Edit Home','Move things around and change how they look. Start on Home opens it too.','Open','Opens Edit Home','Personalize'),
+   B('Theme','Series X|S. A whole look: colours, layout, background and sounds.','Choose','Opens Themes','Personalize'),
+   B('Wallpaper','','Choose','Opens Wallpapers',NEW),
+   D('B on Home opens','','Exit',['Exit','System','Nothing'],'Personalize')]]]},
+ {n:'Library',i:'books',g:[
+  ['Where Omni360 looks',[
+   {k:'drop',menu:1,t:'Hdd1:\\Content',d:'47 games. Always looked in.',v:'Games',o:['Scan depth'],was:'Library'},
+   {k:'drop',menu:1,t:'Hdd1:\\Games',d:'19 games',v:'Games',o:['Shown in','Scan depth','Remove from this list'],was:'Library'},
+   {k:'drop',menu:1,t:'Usb0:\\Ports',d:'12 ports',v:'Ports',o:['Shown in','Scan depth','Remove from this list'],was:'Library'},
+   B('Add a folder','On the hard drive or a USB drive.','Add','Opens the folder list','Library')]],
+  ['Finding games',[B('Look for new games','','Scan now','Scanning your folders…','Library'),T('Scan when Omni360 starts','Off is quicker for big libraries.',true,'Library, as AutoScan')]],
+  ['Showing games',[T('Group multi-disc games','A game on several discs is one tile.',true,'Library'),
+   T('Game names in file lists','Beside folders named with a title ID.',true,'Personalize'),
+   B('Missing game icons','','Get icons','Getting icons…','Library'),
+   {k:'drop',menu:1,t:'SteamGridDB',d:'More covers, backgrounds and logos to pick from.',v:'Key saved',o:['Change key','Remove key'],was:'General'},
+   B('Aurora library','Covers, favourites, folders and more. Aurora itself isn\'t changed.','Import','Opens the Aurora import','Library')]]]},
+ {n:'In game',i:'game-controller',g:[
+  ['Xbox Guide',[T('Omni360 Home in the Guide','The Guide\'s Xbox Home button opens Omni360, from any game.',true,'General'),
+   T('Info in the Guide','Temperatures, title ID and update version.',true,'General')]],
+  ['While you play',[T('Count time played','Shown on each game\'s page.',true,'General'),
+   D('Trainer menu shortcut','Press both together in a game to open its trainer\'s menu.','Back + RB',['Back + RB','Back + LB','LB + RB','Back + Start','Off'],'General')]]]}
+];
+const disk=[
+ {n:'Hard drive',i:'hard-drive',cap:293,free:17.3,s:[['Games','#1FA01F',224.2],['Apps and homebrew','#1aa5a5',22.6],['DLC and updates','#3b8cff',6.8],['Other','#8a8a8a',22.1]],
+  l:[['Red Dead Redemption','Xbox 360, 2 discs',14.6,'Yesterday',1,'#8f1d14'],['Halo 3','Xbox 360',7.1,'Today',0,'#2f5b7a'],['Grand Theft Auto IV','Xbox 360',6.9,'December 12',18,'#5a5a5a'],['Crysis 3','Xbox 360',6.6,'–',999,'#35523a'],['Forza Horizon','Xbox 360, 3 DLC',6.4,'December 27',3,'#a3421d'],['Prince of Persia: Warrior Within','Original Xbox',3.9,'November 30',30,'#5b4a35'],['Sonic Unleashed','Xbox 360',3.6,'December 20',10,'#1f4fa8'],['Shadow Complex','Arcade',0.8,'December 5',25,'#6b1a1a'],['Sonic 3 A.I.R.','Port',0.2,'Today',0,'#b0126b']]},
+ {n:'USB drive 1',i:'usb',cap:7.4,free:6.8,s:[['Games','#1FA01F',0],['Apps and homebrew','#1aa5a5',.58],['DLC and updates','#3b8cff',0],['Other','#8a8a8a',.05]],
+  l:[['Aurora','App',0.4,'December 28',2,'#2d6b9a'],['RetroArch','Emulator',0.2,'December 14',16,'#444']]}];
+let pg=0,drv=0,sort='Biggest first',cur=null,menuBack=null,upd=0,pct=0,ver='0.48.0-beta',timers=[];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const gb=v=>v>=100?v.toFixed(0)+' GB':v>=1?v.toFixed(1)+' GB':Math.round(v*1000)+' MB';
+const was=r=>r.was?`<span class="was${r.was===NEW?' new':''}">${r.was===NEW?'New':esc(r.was)}</span>`:'';
+const toast=m=>{const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),1900)};
+const updText=()=>[`${ver}, up to date`,'Checking…','0.49.0-beta is available','Downloading 0.49.0-beta','0.49.0-beta is ready'][upd];
+const updCtl=()=>upd===0?'<div class="btn">Check for updates</div>':upd===1?'<div class="spin"></div>':upd===2?'<div class="btn go">Update</div>':upd===3?`<div class="prog"><div class="bar"><i style="width:${pct}%"></i></div>${pct}%</div>`:'<div class="btn go">Restart</div>';
+const ctl=r=>r.k==='tog'?`<div class="tog${r.on?' on':''}"></div>`:r.k==='drop'?`<div class="drop"><span>${esc(r.v)}</span><i class="ph ph-caret-down"></i></div>`:r.k==='btn'?`<div class="btn">${esc(r.b)}</div>`:r.k==='slide'?`<div class="slide"><div class="bar"><i style="width:${r.v}%"></i></div>${r.v}%</div>`:r.k==='upd'?updCtl():`<div class="val">${esc(r.v)}</div>`;
+const rowHtml=(r,id)=>`<div class="row f" data-r="${id}"><div class="tx"><b>${esc(r.t)}${was(r)}</b>${r.k==='upd'?`<small>${updText()}</small>`:r.d?`<small>${esc(r.d)}</small>`:''}</div>${ctl(r)}</div>`;
+const rowOf=id=>{const [a,b]=id.split('-');return pages[pg].g[a][1][b]};
+const sorted=()=>[...disk[drv].l].sort((a,b)=>sort==='Name'?a[0].localeCompare(b[0]):sort==='Not played lately'?b[4]-a[4]:b[2]-a[2]);
+function storage(){
+ const d=disk[drv];
+ return `<div class="pills">${disk.map((x,i)=>`<div class="pill f${i===drv?' sel':''}" data-drive="${i}"><i class="ph ph-${x.i}"></i><div>${x.n}<small>${gb(x.free)} free of ${gb(x.cap)}</small></div></div>`).join('')}</div>
+ <div class="brk"><div class="stack">${d.s.map(s=>`<i style="width:${s[2]/d.cap*100}%;background:${s[1]}"></i>`).join('')}</div>
+ <div class="leg">${d.s.filter(s=>s[2]).map(s=>`<span style="--c:${s[1]}">${s[0]} <b>${gb(s[2])}</b></span>`).join('')}<span style="--c:#2c2c2c">Free <b>${gb(d.free)}</b></span></div></div>
+ <div class="tools"><div class="btn f" data-clean="1"><i class="ph ph-broom"></i>Clean up 2.3 GB</div><div class="btn f" data-say="Opens the file manager, as now"><i class="ph ph-folder-open"></i>Browse files</div><div class="btn f" data-say="Reading every drive again…"><i class="ph ph-arrows-clockwise"></i>Rescan</div></div>
+ <div class="lh"><div class="h">On this drive</div><div class="drop f" data-sort="1"><span>${sort}</span><i class="ph ph-caret-down"></i></div></div>
+ ${sorted().map(g=>`<div class="game f" data-game="${esc(g[0])}"><div class="art" style="--c:${g[5]}">${g[0][0]}</div><div><b>${esc(g[0])}</b><small>${g[1]}</small></div><div class="lp">${g[3]}</div><div class="sz">${gb(g[2])}</div></div>`).join('')}`;
+}
+const keyOf=e=>e?JSON.stringify(e.dataset):'';
+function draw(keep){
+ const p=pages[pg],k=keep?keyOf(cur):'',y=keep?$('body').scrollTop:0;
+ $('side').innerHTML=pages.map((q,i)=>`<div class="nav f${i===pg?' on':''}" data-nav="${i}"><i class="ph ph-${q.i}"></i>${q.n}</div>`).join('');
+ $('title').textContent=p.n;
+ $('clock').textContent=clock24.on?'21:17':'9:17 PM';
+ $('body').innerHTML=p.storage?storage():p.g.map(([h,rs],a)=>(h?`<div class="h">${h}</div>`:'')+rs.map((r,b)=>rowHtml(r,a+'-'+b)).join('')).join('');
+ $('body').scrollTop=y;
+ const all=[...document.querySelectorAll('#stage .f')];
+ focus((k&&all.find(e=>keyOf(e)===k))||$('body').querySelector('.f'),!keep);
+}
+function focus(e,top){
+ if(!e)return;if(cur)cur.classList.remove('cur');cur=e;e.classList.add('cur');
+ if(top)$('body').scrollTop=0;else e.scrollIntoView({block:'nearest'});
+ const r=e.dataset.r&&rowOf(e.dataset.r);
+ const a=e.dataset.o?'Select':e.dataset.nav?'Open':r?({tog:r.on?'Turn off':'Turn on',drop:r.menu?'Options':'Change',btn:r.b,info:'',slide:'',upd:['Check','','Update','','Restart'][upd]})[r.k]:e.dataset.game?'Manage':e.dataset.drive?'Show':'Select';
+ $('foot').innerHTML=(r&&r.k==='slide'?'<span class="hint"><span class="gb">◂ ▸</span>Volume</span>':'')+(a?`<span class="hint"><span class="gb A">A</span>${a}</span>`:'')+`<span class="hint"><span class="gb B">B</span>${menuBack?'Back':'Home'}</span>`+(menuBack?'':'<span class="hint"><span class="gb">LB</span><span class="gb">RB</span>Page</span>');
+}
+const go=i=>{if(i<0||i>=pages.length)return;pg=i;draw(false)};
+function menu(head,opts,now,pick,at){
+ menuBack=cur;$('menu').innerHTML=`<div class="mh">${esc(head)}</div>`+opts.map(o=>Array.isArray(o)?o:[o]).map((o,i)=>`<div class="opt f" data-o="${i}"><span>${esc(o[0])}${o[1]?`<br><small>${esc(o[1])}</small>`:''}</span>${o[0]===now?'<i class="ph ph-check"></i>':''}</div>`).join('');
+ $('veil').classList.add('on');menu.pick=pick;
+ const s=scale(),r=at.getBoundingClientRect(),z=$('stage').getBoundingClientRect(),m=$('menu'),h=m.offsetHeight;
+ m.style.left=Math.max(290,(r.right-z.left)/s-m.offsetWidth)+'px';m.style.top=Math.max(24,Math.min(696-h,(r.top-z.top)/s-10))+'px';
+ const names=opts.map(o=>Array.isArray(o)?o[0]:o);focus(m.querySelectorAll('.opt')[Math.max(0,names.indexOf(now))]);
+}
+function shut(){const b=menuBack;menuBack=null;$('veil').classList.remove('on');focus(b)}
+function press(){
+ const e=cur,d=e.dataset;
+ if(d.o){const i=+d.o,f=menu.pick;shut();f(i);return}
+ if(d.nav){if(+d.nav!==pg)go(+d.nav);else focus($('body').querySelector('.f'));return}
+ if(d.drive){drv=+d.drive;draw(true);return}
+ if(d.say){toast(d.say);return}
+ if(d.clean){menu('Clean up',[['Partial downloads','1 item, 2.1 GB'],['Leftover DLC and updates','None'],['Saved pictures','Box art and Store pictures, 214 MB']],'',i=>toast(['Asks first, then deletes them','Nothing to clean up','Asks first, then clears them'][i]),e);return}
+ if(d.sort){const o=['Biggest first','Not played lately','Name'];menu('Sort',o,sort,i=>{sort=o[i];draw(true)},e);return}
+ if(d.game){menu(d.game,['Play','Manage game','Select more','Uninstall'],'',i=>toast(['Starts the game','Opens Manage game, as now','Ticks games to remove together, as now','Asks first, then uninstalls'][i]),e.querySelector('.sz'));return}
+ const r=rowOf(d.r);
+ if(r.k==='tog'){r.on=!r.on;draw(true)}
+ else if(r.k==='btn')toast(r.say);
+ else if(r.k==='drop')menu(r.t,r.o,r.menu?'':r.v,i=>{if(r.menu)toast(r.o[i]);else if(r.o[i].startsWith('Look for'))toast('No new language files');else{r.v=r.o[i];draw(true)}},e.querySelector('.drop'));
+ else if(r.k==='upd')update();
+}
+function paintUpd(){if(pages[pg].n==='System')menuBack?0:draw(true)}
+function update(){
+ if(upd===0){upd=1;paintUpd();setTimeout(()=>{upd=2;paintUpd()},1500)}
+ else if(upd===2){upd=3;pct=0;paintUpd();const t=setInterval(()=>{pct=Math.min(100,pct+4);if(pct===100){clearInterval(t);upd=4}paintUpd()},140)}
+ else if(upd===4){toast('Restarting Omni360…');setTimeout(()=>{upd=0;ver='0.49.0-beta';paintUpd()},1700)}
+}
+function move(dx,dy){
+ const r=cur.dataset.r&&rowOf(cur.dataset.r);
+ if(dx&&r&&r.k==='slide'){r.v=Math.max(10,Math.min(100,r.v+dx*10));draw(true);return}
+ const root=menuBack?$('menu'):cur.dataset.nav?$('side'):$('body');
+ if(!menuBack&&cur.dataset.nav){if(dy)go2(+cur.dataset.nav+dy);else if(dx>0)focus($('body').querySelector('.f'));return}
+ const a=cur.getBoundingClientRect(),ax=(a.left+a.right)/2,ay=(a.top+a.bottom)/2;let best=null,bd=1e9;
+ for(const e of root.querySelectorAll('.f')){if(e===cur)continue;const b=e.getBoundingClientRect();
+  const x=dx?(dx>0?b.left-a.right:a.left-b.right):0,y=dy?(dy>0?b.top-a.bottom:a.top-b.bottom):0;
+  if((dx&&(x<-3||b.bottom<a.top+2||b.top>a.bottom-2))||(dy&&y<-3))continue;
+  const s=dy?y*3+Math.max(0,b.left-ax,ax-b.right):x+Math.abs((b.top+b.bottom)/2-ay);if(s<bd){bd=s;best=e}}
+ if(best)focus(best);else if(dx<0&&!menuBack)focus($('side').querySelector('.on'));else if(dy<0&&!menuBack)$('body').scrollTop=0;
+}
+const go2=i=>{if(i<0||i>=pages.length)return;pg=i;draw(false);focus($('side').querySelector('.on'))};
+const scale=()=>$('tv').clientWidth/1280;
+const fit=()=>{$('stage').style.transform=`scale(${scale()})`};
+const watch=new ResizeObserver(fit);watch.observe($('tv'));fit();
+const keys={ArrowUp:()=>move(0,-1),ArrowDown:()=>move(0,1),ArrowLeft:()=>move(-1,0),ArrowRight:()=>move(1,0),Enter:press,
+ Escape:()=>menuBack?shut():toast('Back to Home'),q:()=>menuBack||go(pg-1),e:()=>menuBack||go(pg+1)};
+addEventListener('keydown',ev=>{if(ev.target.closest&&ev.target.closest('.under'))return;const f=keys[ev.key]||keys[ev.key.toLowerCase()];if(f&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey){ev.preventDefault();f()}});
+$('stage').addEventListener('click',ev=>{const e=ev.target.closest('.f');if(e&&(!menuBack||e.dataset.o)){focus(e);press()}else if(menuBack&&!ev.target.closest('.menu'))shut()});
+$('marks').addEventListener('click',()=>{const on=$('stage').classList.toggle('marks');$('marksTog').classList.toggle('on',on);$('marks').setAttribute('aria-pressed',on)});
+$('notes').innerHTML=[
+ ['Every row does one thing','A switch, a list, or a button, always on the right. No more two buttons on a row, or arrows to step through choices you can\'t see.'],
+ ['The help sits with the setting','A line under the name, only where the name isn\'t enough. The bottom of the screen is just the buttons.'],
+ ['Updating happens in place','Check, download and restart all happen on the one row.'],
+ ['Storage is one page','Pick a drive, see what fills it, and sort what\'s on it. Last played stays blank until Omni360 has seen a game played.'],
+ ['In game is an extra page','The Guide, time played and trainer settings didn\'t belong on your seven.'],
+ ['Nothing is lost','Every setting there today is here. Turn on the switch above to see where each one came from.']
+].map(n=>`<p><b>${n[0]}</b>${n[1]}</p>`).join('');
+draw(false);
+}
+</script>
+</body>
+</html>

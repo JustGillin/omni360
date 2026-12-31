@@ -3833,7 +3833,7 @@ static void MarqueeTextMid(float x, float centerY, float mul, D3DCOLOR color, co
 // is measured once and its breaks remembered, since the same few are drawn
 // every frame - a Store description is a few hundred characters.
 #define WRAP_MAX_LINES  16
-#define WRAP_CACHE_SIZE 12
+#define WRAP_CACHE_SIZE 40 // a page of Settings has a dozen wrapped lines, and the pages around it more
 
 struct WrapLayout
 {
@@ -4482,11 +4482,16 @@ static float NavPagesBottom()
     return bottom;
 }
 
-// A section's, when the sidebar lists a page's sections: spaced as the pages
-// are when there are few of them.
+// A section's, when the sidebar lists a page's sections: Settings has eight,
+// so they sit closer than the pages do.
+static float SectionItemH()
+{
+    return RS(49.0f);
+}
+
 static float SectionItemY(int section)
 {
-    return SidebarTopY() + section * S(62.0f);
+    return SidebarTopY() + section * (SectionItemH() + S(5.0f));
 }
 
 static float NavRight()
@@ -4673,13 +4678,18 @@ static void DrawSidebarQuads(bool focused)
     // A page's sections, in the pages' place: the same plate and bar.
     for (int s = 0; s < g_sidebar.sectionCount; ++s)
     {
-        if (s != g_sidebar.section)
-            continue;
-        const float y = SectionItemY(s);
-        FillRound(g_M.navX, y, g_M.navW, itemH, g_M.radius, COL_SURFACE_HI);
-        FillRound(g_M.navX + S(8.0f), y + S(14.0f), S(4.0f), itemH - S(28.0f), R(2.0f), COL_GREEN);
-        if (focused && !g_sidebar.storageFocused)
-            FocusRing(g_M.navX, y, g_M.navW, itemH, g_M.radius);
+        const float y = SectionItemY(s), h = SectionItemH();
+        const bool current = s == g_sidebar.section;
+        if (current)
+        {
+            FillRound(g_M.navX, y, g_M.navW, h, g_M.radius, COL_SURFACE_HI);
+            FillRound(g_M.navX + S(8.0f), y + S(12.0f), S(4.0f), h - S(24.0f), R(2.0f), COL_GREEN);
+            if (focused && !g_sidebar.storageFocused)
+                FocusRing(g_M.navX, y, g_M.navW, h, g_M.radius);
+        }
+        if (g_sidebar.sectionGlyphs != NULL)
+            g_UiFont.DrawIcon(g_sidebar.sectionGlyphs[s], SidebarIconX(), y + h * 0.5f, S(SIDEBAR_ICON_SIZE),
+                              current ? COL_TEXT : COL_TEXT2);
     }
 
     for (int page = 0; page < SHELL_PAGE_COUNT && g_sidebar.sectionCount == 0; ++page)
@@ -4738,13 +4748,11 @@ static void DrawSidebarText(bool focused)
 
     (void)focused; // the focus ring is the whole difference, and it's a quad
 
-    const float itemH = NavItemHeight();
-
     for (int s = 0; s < g_sidebar.sectionCount; ++s)
     {
         const bool current = (s == g_sidebar.section);
-        const float textX = g_M.navX + S(26.0f);
-        TextMid(textX, SectionItemY(s) + itemH * 0.5f, 0.95f, current ? COL_TEXT : COL_TEXT2,
+        const float textX = g_sidebar.sectionGlyphs != NULL ? SidebarTextX() : g_M.navX + S(26.0f);
+        TextMid(textX, SectionItemY(s) + SectionItemH() * 0.5f, 0.95f, current ? COL_TEXT : COL_TEXT2,
                 g_sidebar.sections[s], ATGFONT_TRUNCATED, NavRight() - textX, current);
     }
 
@@ -6619,9 +6627,16 @@ static void DrawPageFade()
 #define BeginFrame()     BeginFrameAt(__LINE__, false)
 #define BeginPageFrame() BeginFrameAt(__LINE__, true)
 
+// Where the list a row's value opens hangs from (ShowDropDownUI): the
+// focused control, as last drawn. Forgotten with each page's frame, so on a
+// page without one the list is centred.
+static float g_dropRight = 0.0f, g_dropTop = 0.0f;
+
 static void BeginFrameAt(int caller, bool page)
 {
     StartFrameMotion(caller, page);
+    if (page)
+        g_dropRight = 0.0f;
     g_pd3dDevice->Resume();
     ClearClip();
     g_pd3dDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
@@ -12116,16 +12131,13 @@ void RenderListFrame(ListPageView &view, const UiHint *hints, int hintCount)
 // Settings
 // ---------------------------------------------------------------------------
 
-#define SETTINGS_ROWS_MAX   64
+#define SETTINGS_ROWS_MAX   128
 #define COL_BUTTON          (g_theme.p.button) // a button on a row
 #define COL_BUTTON_HI       (g_theme.p.buttonHi) // one with focus
 #define COL_CHECK_EDGE      (g_theme.p.checkEdge)
 #define COL_CHECK_EDGE_DIM  (g_theme.p.checkEdgeDim)
 #define COL_GREEN_DIM       (g_theme.accentDim) // a locked box: the accent, faded
 #define COL_VALUE_END       (g_theme.p.valueEnd) // an arrow with nowhere further to go
-
-static float SettingsRowH()     { return RS(44.0f); }
-static float SettingsFlagH()    { return S(21.0f); } // a language row's flag; 4:3, so 28 wide
 
 // A flag by its code (Flags.h), its left edge at x and centred on cy, h
 // tall. Nothing for a code the atlas hasn't got.
@@ -12147,97 +12159,11 @@ static void DrawFlag(const char *code, float x, float cy, float h)
         return;
     }
 }
-static float SettingsHeadH()    { return RS(44.0f); }
-static float SettingsGap()      { return S(4.0f); }
-static float SettingsButtonH()  { return S(32.0f); }
+
+// A checkbox at x, centred on cy: green with a tick when on. Storage's list
+// and the DLC picker tick rows with it.
 static float SettingsCheck()    { return S(22.0f); }
 
-static float SettingsControlWidth(const SettingsControlView &c)
-{
-    switch (c.kind)
-    {
-    case SETTINGS_CONTROL_BUTTON:
-        return TextWidth(c.label, 0.8f, true) + S(36.0f);
-    case SETTINGS_CONTROL_CHECK:
-        return SettingsCheck() + (c.label != NULL && c.label[0] != '\0' ? S(10.0f) + TextWidth(c.label, 0.85f) : 0.0f) +
-               S(20.0f);
-    default:
-        return c.compact ? S(150.0f) : S(230.0f);
-    }
-}
-
-// Where a row's controls start: right-aligned, inset on a row's plate.
-// plateW is the width the row is drawn at, which stops short of the content
-// when there's a scrollbar, so the controls stay on the plate.
-static float SettingsControlsX(const SettingsRowView &row, float plateW)
-{
-    const float gap = S(10.0f);
-    float total = 0.0f;
-    for (int c = 0; c < row.controlCount; ++c)
-        total += SettingsControlWidth(row.controls[c]) + (c > 0 ? gap : 0.0f);
-    // Headings sit outside the plates, so their controls line up with the
-    // content's edge; a row's are inset as far in as its label is.
-    const float inset = (row.kind == SETTINGS_VIEW_HEADING) ? 0.0f : S(18.0f);
-    return g_M.contentX + plateW - inset - total;
-}
-
-struct SettingsLayout
-{
-    float top;                     // the page's, on screen
-    float y[SETTINGS_ROWS_MAX];    // each row's, on screen
-    float h[SETTINGS_ROWS_MAX];
-    bool shown[SETTINGS_ROWS_MAX]; // wholly inside the page
-    float viewH;                   // how much of the page is on screen
-    float most;                    // its largest scroll; 0 when it all fits
-};
-
-// Lays the rows out from the top, and scrolls so the focused row - and the
-// heading over it, when it's the first under one - is on screen.
-static SettingsLayout LayOutSettings(SettingsPageView &view)
-{
-    SettingsLayout L;
-    const int count = view.count < SETTINGS_ROWS_MAX ? view.count : SETTINGS_ROWS_MAX;
-    // Below the subtitle when there is one, as the other pages' lists are.
-    L.top = view.subtitle != NULL ? g_M.listY : g_M.listYTitleOnly;
-    const float height = g_M.footerY - S(34.0f) - L.top;
-
-    float y = 0.0f;
-    for (int i = 0; i < count; ++i)
-    {
-        const bool heading = (view.rows[i].kind == SETTINGS_VIEW_HEADING);
-        if (heading && i > 0)
-            y += S(14.0f);
-        L.y[i] = y;
-        L.h[i] = heading ? SettingsHeadH() : SettingsRowH();
-        y += L.h[i] + SettingsGap();
-    }
-    const float total = y - SettingsGap();
-
-    if (view.focusRow >= 0 && view.focusRow < count)
-    {
-        const int f = view.focusRow;
-        const float start = (f > 0 && view.rows[f - 1].kind == SETTINGS_VIEW_HEADING) ? L.y[f - 1] : L.y[f];
-        if (start < view.scroll)
-            view.scroll = start;
-        if (L.y[f] + L.h[f] > view.scroll + height)
-            view.scroll = L.y[f] + L.h[f] - height;
-    }
-    const float most = (total > height) ? total - height : 0.0f;
-    if (view.scroll > most) view.scroll = most;
-    if (view.scroll < 0.0f) view.scroll = 0.0f;
-    L.viewH = height;
-    L.most = most;
-
-    for (int i = 0; i < count; ++i)
-    {
-        const float rel = L.y[i] - view.scroll;
-        L.shown[i] = (rel >= -0.5f && rel + L.h[i] <= height + 0.5f);
-        L.y[i] = L.top + rel;
-    }
-    return L;
-}
-
-// A checkbox at x, centred on cy: green with a tick when on.
 static void DrawCheckQuads(float x, float cy, bool on, bool dim)
 {
     const float s = SettingsCheck(), y = cy - s * 0.5f;
@@ -12254,119 +12180,304 @@ static void DrawCheckQuads(float x, float cy, bool on, bool dim)
     }
 }
 
-// A round mark, for one choice of several (a language): a ring, filled
-// green with a white dot when it's the one.
-static void DrawRadioQuads(float x, float cy, bool on)
+static void SetupSpinner(float cx, float cy, float r, float a); // with First setup's pages
+
+// A page that scrolls by pixels glides to where it's going rather than
+// jumping there. page says which one it is: another starts where it is.
+struct ScrollGlide
 {
-    const float s = SettingsCheck(), y = cy - s * 0.5f;
-    if (on)
-    {
-        FillRound(x, y, s, s, s * 0.5f, COL_GREEN);
-        const float d = s * 0.38f;
-        FillRound(x + (s - d) * 0.5f, y + (s - d) * 0.5f, d, d, d * 0.5f, COL_ON_ACCENT);
-    }
+    const void *page;
+    float at;
+    DWORD tick;
+};
+
+static float GlideScroll(ScrollGlide &g, const void *page, float target)
+{
+    const DWORD now = GetTickCount();
+    const DWORD ms = now - g.tick;
+    if (g.page != page || ms > 250) // another page, or back from a dialog
+        g.at = target;
     else
-        StrokeRound(x, y, s, s, s * 0.5f, S(2.0f), COL_CHECK_EDGE);
-}
-
-// A value's A (pressA): left and right alone don't say there's more to
-// pick, so a small A sits after the value, and the two are centred together.
-#define VALUE_A_SCALE 0.7f
-static float ValueAGap()
-{
-    return S(8.0f);
-}
-
-static float ValueAWidth()
-{
-    return (float)kButtonSprites[g_buttonStyle][BUTTON_SPRITE_A].boxW * HintSpriteScale() * VALUE_A_SCALE;
-}
-
-// How far a value's label sits left of the control's middle, to make room
-// for its A.
-static float ValueLabelShift(const SettingsControlView &c)
-{
-    return c.pressA && c.label != NULL ? (ValueAGap() + ValueAWidth()) * 0.5f : 0.0f;
-}
-
-// The value control's marks: where the value sits among them - and its A.
-static void DrawValueQuads(const SettingsControlView &c, float x, float cy)
-{
-    const float mid = x + SettingsControlWidth(c) * 0.5f;
-    if (c.pressA && c.label != NULL)
     {
-        const float labelW = c.fixedValue ? TextWidth(c.label, 0.8f) : TextWidth(c.label, 0.88f, true);
-        const float labelY = c.fixedValue ? cy : cy - S(5.0f);
-        DrawButtonSprite(BUTTON_SPRITE_A, mid - ValueLabelShift(c) + labelW * 0.5f + ValueAGap(), labelY,
-                         VALUE_A_SCALE);
+        g.at += (target - g.at) * (1.0f - expf(-(float)ms / 55.0f));
+        if (fabsf(target - g.at) < 0.5f)
+            g.at = target;
     }
-    if (c.fixedValue)
-        return;
-    const float w = S(14.0f), step = S(18.0f);
-    const float left = mid - (c.valueCount * step - (step - w)) * 0.5f;
-    for (int d = 0; d < c.valueCount; ++d)
-        FillRound(left + d * step, cy + S(11.0f), w, S(4.0f), S(2.0f), d == c.valueIndex ? COL_GREEN : COL_TRACK);
+    g.page = page;
+    g.tick = now;
+    return g.at;
 }
 
-static void DrawSettingsControlsQuads(const SettingsRowView &row, float cy, float plateW, int focusCol,
-                                      bool rowFocused)
+// How much of a row shows where it runs past the top or the bottom of its
+// page: all of it inside, then fading away. Text can't be cut to a rectangle
+// here (see g_clipOn), so the row fades whole.
+// Going off the bottom it's nearly gone where the footer's hints start.
+static float EdgeFade(float y, float h, float top, float bottom)
 {
-    const bool single = (row.controlCount == 1 && row.kind != SETTINGS_VIEW_HEADING);
-    float x = SettingsControlsX(row, plateW);
-    for (int c = 0; c < row.controlCount; ++c)
+    if (y >= top - 0.5f && y + h <= bottom + 0.5f)
+        return 1.0f;
+    if (y < top) // under the page's title, so gone quickly
+        return Clamp01(1.0f - (top - y) / S(12.0f));
+    return Clamp01(1.0f - (y + h - bottom) / (h * 0.62f));
+}
+
+// Where a scrolling page's rows end: above the footer's hints, with room for
+// the focused row's outline.
+static float PageRowsBottom() { return g_M.footerY - S(32.0f); }
+
+static void NoteDropAnchor(float right, float top)
+{
+    g_dropRight = right;
+    g_dropTop = top;
+}
+
+static float SettingsInset()   { return S(16.0f); } // a row's words from its plate's edge
+static float SettingsButtonH() { return RS(38.0f); }
+
+#define SETTINGS_NAME_SCALE  0.95f
+#define SETTINGS_HELP_SCALE  0.76f
+#define SETTINGS_VALUE_SCALE 0.85f
+
+static float SettingsNameH() { return LineHeight(SETTINGS_NAME_SCALE) * 1.25f; }
+static float SettingsHelpH() { return LineHeight(SETTINGS_HELP_SCALE) * 1.25f; }
+
+// A value that opens a list: as wide as its words need, within reason, so a
+// page of them lines up.
+static float DropControlWidth(const char *value)
+{
+    float w = TextWidth(value, SETTINGS_VALUE_SCALE, true) + S(18.0f + 12.0f + 14.0f + 16.0f);
+    if (w < S(220.0f)) w = S(220.0f);
+    if (w > S(340.0f)) w = S(340.0f);
+    return w;
+}
+
+static void DrawDropControlQuads(float x, float cy, float w, bool focused)
+{
+    const float h = SettingsButtonH();
+    FillRound(x, cy - h * 0.5f, w, h, g_M.radius, focused ? COL_BUTTON_HI : COL_BUTTON);
+    g_UiFont.DrawIcon(0xE136, x + w - S(16.0f) - S(7.0f), cy, S(15.0f), focused ? COL_TEXT : COL_TEXT2); // caret-down
+}
+
+static void DrawDropControlText(float x, float cy, float w, const char *value)
+{
+    TextMid(x + S(18.0f), cy, SETTINGS_VALUE_SCALE, COL_TEXT, value, ATGFONT_TRUNCATED, w - S(18.0f + 12.0f + 14.0f + 16.0f),
+            true);
+}
+
+static float SettingsControlWidth(const SettingsRowView &row)
+{
+    switch (row.control)
     {
-        const SettingsControlView &ctl = row.controls[c];
-        const float w = SettingsControlWidth(ctl), h = SettingsButtonH(), top = cy - h * 0.5f;
-        const bool focused = rowFocused && c == focusCol;
-        if (ctl.kind == SETTINGS_CONTROL_BUTTON)
-            FillRound(x, top, w, h, g_M.radius, focused ? COL_BUTTON_HI : COL_BUTTON);
-        else if (ctl.kind == SETTINGS_CONTROL_CHECK)
+    case SETTINGS_CONTROL_SWITCH:
+        return S(54.0f);
+    case SETTINGS_CONTROL_DROP:
+        return DropControlWidth(row.value);
+    case SETTINGS_CONTROL_BUTTON:
+    {
+        const float w = TextWidth(row.value, SETTINGS_VALUE_SCALE, true) + S(36.0f);
+        return w < S(120.0f) ? S(120.0f) : w;
+    }
+    case SETTINGS_CONTROL_BUSY:
+        return S(120.0f);
+    case SETTINGS_CONTROL_SLIDER:
+    case SETTINGS_CONTROL_PROGRESS:
+        return S(280.0f);
+    default:
+    {
+        const float w = TextWidth(row.value, 0.9f), most = g_M.contentW * 0.55f;
+        return w > most ? most : w;
+    }
+    }
+}
+
+struct SettingsLayout
+{
+    float top, bottom;          // the page's, on screen
+    float w;                    // a row's
+    float y[SETTINGS_ROWS_MAX]; // each row's, on screen
+    float h[SETTINGS_ROWS_MAX];
+    float most;                 // its largest scroll; 0 when it all fits
+    float shown;                // where the scroll is this frame
+};
+
+// The room a row's name and help have beside its control.
+static float SettingsTextW(const SettingsRowView &row, float w)
+{
+    const float control = SettingsControlWidth(row);
+    return w - SettingsInset() * 2.0f - (control > 0.0f ? control + S(28.0f) : 0.0f);
+}
+
+static float SettingsHelpW(const SettingsRowView &row, float w)
+{
+    const float room = SettingsTextW(row, w);
+    return room > S(600.0f) ? S(600.0f) : room; // lines short enough to read
+}
+
+// Lays the rows out from the top, and scrolls so the focused row - and the
+// heading over it, when it's the first under one - is on screen, with the
+// start of the next one after it.
+static void LayOutSettings(SettingsPageView &view, SettingsLayout &L)
+{
+    const int count = view.count < SETTINGS_ROWS_MAX ? view.count : SETTINGS_ROWS_MAX;
+    L.top = g_M.listYTitleOnly;
+    L.bottom = PageRowsBottom();
+    const float height = L.bottom - L.top;
+
+    // Twice when it doesn't fit: the scrollbar takes some of the width, and
+    // a narrower row can need another line.
+    float total = 0.0f;
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        L.w = g_M.contentW - (pass > 0 ? ScrollGutter() : 0.0f);
+        float y = 0.0f;
+        for (int i = 0; i < count; ++i)
         {
-            if (focused && !single)
-                FillRound(x, top, w, h, g_M.radius, COL_BUTTON_HI);
-            if (ctl.radio)
-                DrawRadioQuads(x + S(10.0f), cy, ctl.on);
+            const SettingsRowView &row = view.rows[i];
+            if (row.heading)
+            {
+                if (i > 0)
+                    y += S(16.0f);
+                L.h[i] = RS(34.0f);
+            }
             else
-                DrawCheckQuads(x + S(10.0f), cy, ctl.on, false);
+            {
+                const int lines = row.help != NULL && row.help[0] != '\0'
+                                      ? TextWrappedLines(row.help, SettingsHelpW(row, L.w), SETTINGS_HELP_SCALE, 2) : 0;
+                L.h[i] = RS(18.0f) + SettingsNameH() + lines * SettingsHelpH();
+                if (L.h[i] < RS(54.0f))
+                    L.h[i] = RS(54.0f);
+            }
+            L.y[i] = y;
+            y += L.h[i];
         }
-        else
-            DrawValueQuads(ctl, x, cy);
-        if (focused && !single)
-            FocusRing(x, top, w, h, g_M.radius);
-        x += w + S(10.0f);
+        total = y;
+        if (total <= height)
+            break;
+    }
+
+    if (view.focusRow >= 0 && view.focusRow < count)
+    {
+        const int f = view.focusRow;
+        bool first = true, last = true; // of the rows that take focus
+        for (int i = 0; i < count; ++i)
+        {
+            if (view.rows[i].heading || view.rows[i].control == SETTINGS_CONTROL_NONE)
+                continue;
+            first = first && i >= f;
+            last = last && i <= f;
+        }
+        const float start = first ? 0.0f : (f > 0 && view.rows[f - 1].heading) ? L.y[f - 1] : L.y[f];
+        const float end = last ? total : L.y[f] + L.h[f] + S(30.0f);
+        if (end > view.scroll + height)
+            view.scroll = end - height;
+        if (start < view.scroll)
+            view.scroll = start;
+    }
+    L.most = (total > height) ? total - height : 0.0f;
+    if (view.scroll > L.most) view.scroll = L.most;
+    if (view.scroll < 0.0f) view.scroll = 0.0f;
+
+    static ScrollGlide glide = { NULL, 0.0f, 0 };
+    L.shown = GlideScroll(glide, view.title, view.scroll);
+    for (int i = 0; i < count; ++i)
+        L.y[i] = L.top + L.y[i] - L.shown;
+}
+
+// How far along its slide a switch is, 0 off to 1 on: it slides when it
+// changes on the page it was already on.
+static float SwitchPosition(int index, const char *label, bool on)
+{
+    static struct { const char *label; bool on; DWORD changedAt; } seen[SETTINGS_ROWS_MAX];
+    if (index < 0 || index >= SETTINGS_ROWS_MAX)
+        return on ? 1.0f : 0.0f;
+    const DWORD now = GetTickCount();
+    if (seen[index].label != label)
+    {
+        seen[index].label = label;
+        seen[index].on = on;
+        seen[index].changedAt = now - 1000;
+    }
+    else if (seen[index].on != on)
+    {
+        seen[index].on = on;
+        seen[index].changedAt = now;
+    }
+    const float t = EaseOut(Clamp01((float)(now - seen[index].changedAt) / 150.0f));
+    return on ? t : 1.0f - t;
+}
+
+static float SettingsBarW(float w) { return w - S(62.0f); }
+
+static void DrawSettingsControlQuads(const SettingsRowView &row, int index, float x, float cy, float w, bool focused)
+{
+    switch (row.control)
+    {
+    case SETTINGS_CONTROL_SWITCH:
+    {
+        const float h = S(28.0f), knob = S(20.0f), in = (h - knob) * 0.5f;
+        const float at = SwitchPosition(index, row.label, row.on);
+        FillRound(x, cy - h * 0.5f, w, h, h * 0.5f, COL_TRACK);
+        if (at > 0.0f)
+            FillRound(x, cy - h * 0.5f, w, h, h * 0.5f, WithAlpha(COL_GREEN, at));
+        FillRound(x + in + (w - knob - in * 2.0f) * at, cy - knob * 0.5f, knob, knob, knob * 0.5f,
+                  at > 0.5f ? COL_ON_ACCENT : 0xFFFFFFFF);
+        break;
+    }
+    case SETTINGS_CONTROL_DROP:
+        DrawDropControlQuads(x, cy, w, focused);
+        break;
+    case SETTINGS_CONTROL_BUTTON:
+    {
+        const float h = SettingsButtonH();
+        FillRound(x, cy - h * 0.5f, w, h, g_M.radius,
+                  row.accent ? COL_GREEN : focused ? COL_BUTTON_HI : COL_BUTTON);
+        break;
+    }
+    case SETTINGS_CONTROL_BUSY:
+        SetupSpinner(x + w * 0.5f, cy, S(10.0f), 1.0f);
+        break;
+    case SETTINGS_CONTROL_SLIDER:
+    case SETTINGS_CONTROL_PROGRESS:
+    {
+        const float barW = SettingsBarW(w), h = S(8.0f), f = Clamp01(row.fraction);
+        FillRound(x, cy - h * 0.5f, barW, h, h * 0.5f, COL_TRACK);
+        if (f > 0.0f)
+        {
+            const float fill = barW * f < h ? h : barW * f;
+            FillRound(x, cy - h * 0.5f, fill, h, h * 0.5f, COL_GREEN);
+        }
+        if (row.control == SETTINGS_CONTROL_SLIDER)
+        {
+            const float knob = S(focused ? 18.0f : 14.0f);
+            FillRound(x + (barW - knob) * f, cy - knob * 0.5f, knob, knob, knob * 0.5f, COL_TEXT);
+        }
+        break;
+    }
+    default:
+        break;
     }
 }
 
-static void DrawSettingsControlsText(const SettingsRowView &row, float cy, float plateW, int focusCol,
-                                     bool rowFocused)
+static void DrawSettingsControlText(const SettingsRowView &row, float x, float cy, float w)
 {
-    float x = SettingsControlsX(row, plateW);
-    for (int c = 0; c < row.controlCount; ++c)
+    switch (row.control)
     {
-        const SettingsControlView &ctl = row.controls[c];
-        const float w = SettingsControlWidth(ctl);
-        const bool focused = rowFocused && c == focusCol;
-        if (ctl.kind == SETTINGS_CONTROL_BUTTON)
-            TextMid(x + w * 0.5f, cy, 0.8f, focused ? COL_TEXT : COL_TEXT2, ctl.label, ATGFONT_CENTER_X, 0.0f, true);
-        else if (ctl.kind == SETTINGS_CONTROL_CHECK)
-        {
-            if (ctl.label != NULL)
-                TextMid(x + S(10.0f) + SettingsCheck() + S(10.0f), cy, 0.85f, focused ? COL_TEXT : COL_TEXT2, ctl.label);
-        }
-        else if (ctl.fixedValue)
-        {
-            TextMid(x + w * 0.5f - ValueLabelShift(ctl), cy, 0.8f, COL_TEXT2, ctl.label, ATGFONT_CENTER_X);
-        }
-        else
-        {
-            const bool canDown = ctl.valueIndex > 0, canUp = ctl.valueIndex + 1 < ctl.valueCount;
-            const D3DCOLOR arrow = focused ? COL_TEXT : COL_DIM;
-            TextMid(x + S(8.0f), cy, 1.0f, canDown ? arrow : COL_VALUE_END, "\xE2\x80\xB9", 0, 0.0f, true);
-            TextMid(x + w - S(8.0f), cy, 1.0f, canUp ? arrow : COL_VALUE_END, "\xE2\x80\xBA", ATGFONT_RIGHT, 0.0f, true);
-            TextMid(x + w * 0.5f - ValueLabelShift(ctl), cy - S(5.0f), 0.88f, focused ? COL_TEXT : COL_TEXT2, ctl.label,
-                    ATGFONT_CENTER_X, 0.0f, true);
-        }
-        x += w + S(10.0f);
+    case SETTINGS_CONTROL_NONE:
+        TextMid(x + w, cy, 0.9f, COL_TEXT2, row.value, ATGFONT_RIGHT);
+        break;
+    case SETTINGS_CONTROL_DROP:
+        DrawDropControlText(x, cy, w, row.value);
+        break;
+    case SETTINGS_CONTROL_BUTTON:
+        TextMid(x + w * 0.5f, cy, SETTINGS_VALUE_SCALE, row.accent ? COL_ON_ACCENT : COL_TEXT, row.value,
+                ATGFONT_CENTER_X, 0.0f, true);
+        break;
+    case SETTINGS_CONTROL_SLIDER:
+    case SETTINGS_CONTROL_PROGRESS:
+        TextMid(x + w, cy, SETTINGS_VALUE_SCALE, COL_TEXT, row.value, ATGFONT_RIGHT, 0.0f, true);
+        break;
+    default:
+        break;
     }
 }
 
@@ -12376,161 +12487,312 @@ void RenderSettingsFrame(SettingsPageView &view, const UiHint *hints, int hintCo
         return;
 
     const int count = view.count < SETTINGS_ROWS_MAX ? view.count : SETTINGS_ROWS_MAX;
-    const SettingsLayout L = LayOutSettings(view);
-    // The rows stop short of the scrollbar when there is one, as the list
-    // page's plates do.
-    const float x0 = g_M.contentX, rowH = SettingsRowH();
-    const float w = g_M.contentW - (L.most > 0.5f ? ScrollGutter() : 0.0f);
+    static SettingsLayout L;
+    LayOutSettings(view, L);
+    const float x0 = g_M.contentX, inset = SettingsInset();
 
     BeginPageFrame();
     const bool showToast = ToastVisibleThisFrame();
     ButtonHint footer[MAX_FOOTER_HINTS];
-    const int footerCount = LayoutFooter(hints, hintCount, footer);
+    LayoutFooter(hints, hintCount, footer); // drawn over the page by EndFrame
 
     // --- Pass 1: quads ---
     DrawFrameBase(g_sidebar.focused);
     for (int i = 0; i < count; ++i)
     {
-        if (!L.shown[i])
-            continue;
         const SettingsRowView &row = view.rows[i];
-        const bool rowFocused = view.focused && i == view.focusRow;
-        if (row.kind == SETTINGS_VIEW_HEADING)
-        {
-            DrawSettingsControlsQuads(row, L.y[i] + L.h[i] * 0.5f, w, view.focusCol, rowFocused);
+        const float fade = EdgeFade(L.y[i], L.h[i], L.top, L.bottom);
+        if (row.heading || fade <= 0.0f)
             continue;
-        }
-
-        // A row of one control is focused as a whole; of several, the
-        // control is.
-        const bool whole = (row.kind == SETTINGS_VIEW_FOLDER || row.controlCount == 1);
-        FillRound(x0, L.y[i], w, rowH, g_M.radius, rowFocused && whole ? COL_SURFACE_HI : COL_SURFACE);
-        if (rowFocused && whole)
-            FocusRing(x0, L.y[i], w, rowH, g_M.radius);
-
-        const float cy = L.y[i] + rowH * 0.5f;
-        if (row.kind == SETTINGS_VIEW_FOLDER)
+        SetDrawFade(fade);
+        const bool focused = view.focused && i == view.focusRow;
+        if (focused)
         {
-            DrawSettingsControlsQuads(row, cy, w, 0, rowFocused);
+            FillRound(x0, L.y[i], L.w, L.h[i], g_M.radius, COL_SURFACE_HI);
+            FocusRing(x0, L.y[i], L.w, L.h[i], g_M.radius);
         }
-        else
-        {
-            if (row.flag != NULL)
-                DrawFlag(row.flag, x0 + S(18.0f), cy, SettingsFlagH());
-            DrawSettingsControlsQuads(row, cy, w, view.focusCol, rowFocused);
-        }
+        // A thin line between two rows, but not where the lit one is.
+        const bool nextFocused = view.focused && i + 1 == view.focusRow;
+        if (!focused && !nextFocused && i + 1 < count && !view.rows[i + 1].heading)
+            DrawRect(x0 + inset, floorf(L.y[i] + L.h[i]), L.w - inset * 2.0f, S(1.0f) < 1.0f ? 1.0f : floorf(S(1.0f)),
+                     COL_DIVIDER);
+
+        const float cw = SettingsControlWidth(row), cy = L.y[i] + L.h[i] * 0.5f;
+        const float cx = x0 + L.w - inset - cw;
+        DrawSettingsControlQuads(row, i, cx, cy, cw, focused);
+        if (focused)
+            NoteDropAnchor(cx + cw, cy - SettingsButtonH() * 0.5f);
     }
-    DrawScrollbarRange(L.top, L.viewH, L.viewH, L.most, view.scroll);
-    DrawBusyShapes(); // the hints float over the page: EndFrame
+    SetDrawFade(1.0f);
+    DrawScrollbarRange(L.top, L.bottom - L.top, L.bottom - L.top, L.most, L.shown);
+    DrawBusyShapes();
     DrawHeaderQuads(showToast);
 
     // --- Pass 2: all text, one Begin/End ---
     g_UiFont.Begin();
     DrawSidebarText(g_sidebar.focused);
-    DrawHeaderText(view.title != NULL ? view.title : Tr(STR_NAV_SETTINGS), view.subtitle, showToast);
+    DrawHeaderText(view.title != NULL ? view.title : Tr(STR_NAV_SETTINGS), NULL, showToast);
     DrawBusyText();
 
-    const char *help = NULL;
     for (int i = 0; i < count; ++i)
     {
         const SettingsRowView &row = view.rows[i];
-        const bool rowFocused = view.focused && i == view.focusRow;
-        if (rowFocused)
-        {
-            if (row.kind == SETTINGS_VIEW_FOLDER || row.controlCount == 0)
-                help = row.help;
-            else
-                help = row.controls[view.focusCol < row.controlCount ? view.focusCol : row.controlCount - 1].help;
-        }
-        if (!L.shown[i])
+        const float fade = EdgeFade(L.y[i], L.h[i], L.top, L.bottom);
+        if (fade <= 0.0f)
             continue;
-
+        SetDrawFade(fade);
+        if (row.heading)
+        {
+            TextMid(x0 + inset, L.y[i] + L.h[i] - S(11.0f) - LineHeight(0.8f) * 0.5f, 0.8f, COL_TEXT2, row.label, 0, 0.0f,
+                    true);
+            continue;
+        }
         const float cy = L.y[i] + L.h[i] * 0.5f;
-        if (row.kind == SETTINGS_VIEW_HEADING)
-        {
-            TextMid(x0, cy, 1.0f, COL_TEXT, row.label, 0, 0.0f, true);
-            DrawSettingsControlsText(row, cy, w, view.focusCol, rowFocused);
-            continue;
-        }
-        if (row.kind == SETTINGS_VIEW_FOLDER)
-        {
-            // The path, then its status, then what it holds at the right.
-            const float pathX = x0 + S(18.0f);
-            const float statusRight = row.controlCount > 0 ? SettingsControlsX(row, w) - S(14.0f)
-                                                           : x0 + w - S(18.0f);
-            const float statusW = row.status != NULL ? TextWidth(row.status, 0.76f) : 0.0f;
-            TextMid(pathX, cy, 0.88f, row.missing ? COL_DIM : (rowFocused ? COL_TEXT : COL_TEXT2), row.label,
-                    ATGFONT_TRUNCATED, statusRight - S(18.0f) - statusW - pathX);
-            if (row.status != NULL)
-                TextMid(statusRight, cy, 0.76f, row.statusGreen ? COL_GREEN_TEXT : COL_TEXT2, row.status,
-                        ATGFONT_RIGHT);
-            DrawSettingsControlsText(row, cy, w, 0, rowFocused);
-            continue;
-        }
-        if (row.flag != NULL)
-        {
-            // Flag, name, and who translated it at the right by the tick.
-            const float labelX = x0 + S(18.0f) + SettingsFlagH() * 4.0f / 3.0f + S(14.0f);
-            const float statusRight = SettingsControlsX(row, w) - S(20.0f);
-            const float statusW = row.status != NULL ? TextWidth(row.status, 0.76f) : 0.0f;
-            TextMid(labelX, cy, 0.88f, rowFocused ? COL_TEXT : COL_TEXT2, row.label, ATGFONT_TRUNCATED,
-                    statusRight - S(18.0f) - statusW - labelX);
-            if (row.status != NULL)
-                TextMid(statusRight, cy, 0.76f, COL_DIM, row.status, ATGFONT_RIGHT);
-            DrawSettingsControlsText(row, cy, w, view.focusCol, rowFocused);
-            continue;
-        }
-        TextMid(x0 + S(18.0f), cy, 0.88f, rowFocused ? COL_TEXT : COL_TEXT2, row.label);
-        if (row.status != NULL)
-        {
-            const float statusX = x0 + S(18.0f) + S(250.0f);
-            TextMid(statusX, cy, 0.76f, COL_TEXT2, row.status, ATGFONT_TRUNCATED,
-                    SettingsControlsX(row, w) - S(20.0f) - statusX);
-        }
-        DrawSettingsControlsText(row, cy, w, view.focusCol, rowFocused);
-    }
+        const float textW = SettingsTextW(row, L.w), helpW = SettingsHelpW(row, L.w);
+        const int lines = row.help != NULL && row.help[0] != '\0'
+                              ? TextWrappedLines(row.help, helpW, SETTINGS_HELP_SCALE, 2) : 0;
+        const float nameH = SettingsNameH(), helpH = SettingsHelpH();
+        const float top = cy - (nameH + lines * helpH) * 0.5f;
+        TextMid(x0 + inset, top + nameH * 0.5f, SETTINGS_NAME_SCALE, row.missing ? COL_DIM : COL_TEXT, row.label,
+                ATGFONT_TRUNCATED, textW, true);
+        if (lines > 0)
+            TextWrapped(x0 + inset, top + nameH, SETTINGS_HELP_SCALE, COL_TEXT2, row.help, helpW, helpH, 2);
 
-    // The help line, beside the hints: what has focus does.
-    if (help != NULL && view.focused)
-    {
-        // Two smaller lines when one won't hold it, rather than cutting the
-        // end off: the end is often the part that says what happens.
-        const float hintsX = footerCount > 0 ? footer[0].badgeX : x0 + w;
-        const float helpW = hintsX - S(28.0f) - x0;
-        if (TextWrappedLines(help, helpW, 0.78f, 2) <= 1)
-            TextMid(x0, g_M.footerY, 0.78f, COL_TEXT2, help, ATGFONT_TRUNCATED, helpW);
-        else
-        {
-            const float lineH = LineHeight(0.7f) * 1.15f;
-            TextWrapped(x0, TextTopForCenter(g_M.footerY - lineH * 0.5f, 0.7f * g_M.textScale), 0.7f, COL_TEXT2,
-                        help, helpW, lineH, 2);
-        }
+        const float cw = SettingsControlWidth(row);
+        DrawSettingsControlText(row, x0 + L.w - inset - cw, cy, cw);
     }
+    SetDrawFade(1.0f);
 
     g_UiFont.SetBold(false);
     g_UiFont.SetScaleFactors(1.0f, 1.0f);
     g_UiFont.End();
 
-    // A still of the startup animation, under the rows on the right, when
-    // there's room between them and the help line.
-    if (view.startupSnapshot >= 0 && view.focused)
+    EndFrame();
+}
+
+// ---------------------------------------------------------------------------
+// The list a Settings row's value opens
+// ---------------------------------------------------------------------------
+
+// A row of the list as it scrolls: gone within a few pixels of the edge, so
+// none of it hangs over the card.
+static float ListRowFade(float y, float h, float top, float bottom)
+{
+    const float over = y < top ? top - y : y + h - bottom;
+    return over <= 0.5f ? 1.0f : Clamp01(1.0f - over / S(10.0f));
+}
+
+int ShowDropDownUI(const DropDownView &view)
+{
+    if (!g_Initialized || view.labels == NULL || view.count <= 0)
+        return -1;
+    const int count = view.count < DROP_DOWN_ROWS_MAX ? view.count : DROP_DOWN_ROWS_MAX;
+    PlayUiSound(UI_SOUND_OPEN);
+    bool ownBackdrop = true;
+    D3DTexture *backdrop = TakeBackdrop(&ownBackdrop);
+
+    // As wide as its longest line, within reason; each row as tall as its
+    // lines, and as many of them as the screen has room for.
+    const float pad = S(8.0f), inset = S(14.0f), flagH = S(19.0f), tick = S(20.0f);
+    const float labelX = view.flags != NULL ? flagH * 4.0f / 3.0f + S(12.0f) : 0.0f;
+    float rowY[DROP_DOWN_ROWS_MAX], rowH[DROP_DOWN_ROWS_MAX];
+    float wide = TextWidth(view.heading, 0.8f, true), listH = 0.0f;
+    for (int i = 0; i < count; ++i)
     {
-        float rowsBottom = L.top;
-        for (int i = 0; i < count; ++i)
-            if (L.shown[i] && L.y[i] + L.h[i] > rowsBottom)
-                rowsBottom = L.y[i] + L.h[i];
-        const float top = rowsBottom + S(12.0f), bottom = g_M.footerY - S(28.0f);
-        float ch = bottom - top;
-        if (ch > S(200.0f))
-            ch = S(200.0f);
-        if (ch >= S(80.0f))
+        const bool note = view.notes != NULL && view.notes[i] != NULL && view.notes[i][0] != '\0';
+        float w = labelX + TextWidth(view.labels[i], 0.88f, true) + (view.current >= 0 ? S(22.0f) + tick : 0.0f);
+        if (note)
         {
-            const float cw = ch * g_M.screenW / g_M.screenH;
-            DrawStartupSnapshot(view.startupSnapshot, view.snapshotVideo, x0 + w - cw - S(3.0f), top, cw, ch);
+            const float n = labelX + TextWidth(view.notes[i], 0.74f) + (view.current >= 0 ? S(22.0f) + tick : 0.0f);
+            if (n > w)
+                w = n;
         }
+        if (w > wide)
+            wide = w;
+        rowY[i] = listH;
+        rowH[i] = RS(note ? 56.0f : 42.0f);
+        listH += rowH[i];
+    }
+    float cardW = wide + (pad + inset) * 2.0f;
+    if (cardW < S(290.0f)) cardW = S(290.0f);
+    if (cardW > S(620.0f)) cardW = S(620.0f);
+    const float headH = RS(36.0f);
+    const float screenTop = g_M.safeY, screenBottom = g_M.footerY - S(30.0f);
+    // As many whole rows as there's room for: a row can't be cut off at the
+    // card's edge (see EdgeFade), and half of one would hang over it.
+    float shownH = listH;
+    for (int i = count - 1; i > 0 && shownH > screenBottom - screenTop - headH - pad * 2.0f; --i)
+        shownH = rowY[i];
+    const float cardH = headH + shownH + pad * 2.0f;
+    float cardX = g_dropRight > 0.0f ? g_dropRight - cardW : (g_M.screenW - cardW) * 0.5f;
+    float cardY = g_dropRight > 0.0f ? g_dropTop - S(8.0f) : (g_M.screenH - cardH) * 0.5f;
+    if (cardX > g_M.screenW - g_M.safeX - cardW) cardX = g_M.screenW - g_M.safeX - cardW;
+    if (cardX < g_M.safeX) cardX = g_M.safeX;
+    if (cardY > screenBottom - cardH) cardY = screenBottom - cardH;
+    if (cardY < screenTop) cardY = screenTop;
+    const float listTop = cardY + pad + headH, rowW = cardW - pad * 2.0f, rowX = cardX + pad;
+
+    // The still beside it, where there's room.
+    const float stillW = S(320.0f), stillH = stillW * g_M.screenH / g_M.screenW;
+    const float stillX = cardX - S(28.0f) - stillW;
+    const bool stills = view.startupStills && stillX >= g_M.safeX;
+
+    ButtonHint hints[2];
+    hints[0].sprite = SpriteForButton(UI_BUTTON_A);
+    hints[0].label = TrW(STR_SELECT);
+    hints[1].sprite = SpriteForButton(UI_BUTTON_B);
+    hints[1].label = TrW(STR_BUTTON_BACK);
+    LayoutButtonHintsRight(hints, 2);
+
+    int focus = view.current >= 0 ? view.current : view.focus;
+    if (focus < 0 || focus >= count)
+        focus = 0;
+    float scroll = 0.0f;
+    ScrollGlide glide = { NULL, 0.0f, 0 };
+    int result = -1;
+    const bool followsAnother = g_heldBackdrop != NULL && g_heldBackdropShown;
+    const DWORD opened = GetTickCount() - (followsAnother ? (DWORD)ALERT_OPEN_MS + 1 : 0);
+    if (g_heldBackdrop != NULL)
+        g_heldBackdropShown = true;
+    ResyncUiInput(); // so the press that opened it can't also answer it
+    bool closing = false;
+    DWORD closingAt = 0;
+    for (;;)
+    {
+        if (closing && (DWORD)(GetTickCount() - closingAt) >= (DWORD)ALERT_CLOSE_MS)
+            break;
+        if (!closing)
+        {
+            const UiInput input = PollUiInput();
+            if (input.pressed & XINPUT_GAMEPAD_A)
+            {
+                PlayUiSound(UI_SOUND_SELECT);
+                result = focus;
+                closing = true;
+            }
+            else if (input.pressed & XINPUT_GAMEPAD_B)
+            {
+                PlayUiSound(UI_SOUND_BACK);
+                closing = true;
+            }
+            else if ((input.nav == XINPUT_GAMEPAD_DPAD_UP && focus > 0) ||
+                     (input.nav == XINPUT_GAMEPAD_DPAD_DOWN && focus + 1 < count))
+            {
+                focus += input.nav == XINPUT_GAMEPAD_DPAD_UP ? -1 : 1;
+                PlayUiSound(UI_SOUND_MOVE);
+            }
+            if (closing)
+                closingAt = GetTickCount();
+        }
+
+        // The focused row on screen, and a whole one at the top.
+        if (rowY[focus] < scroll)
+            scroll = rowY[focus];
+        else if (rowY[focus] + rowH[focus] > scroll + shownH + 0.5f)
+        {
+            const float least = rowY[focus] + rowH[focus] - shownH;
+            int first = 0;
+            while (first < focus && rowY[first] < least - 0.5f)
+                ++first;
+            scroll = rowY[first];
+        }
+        const float at = GlideScroll(glide, &view, scroll);
+
+        const DWORD now = GetTickCount();
+        const float openA = EaseOut(Clamp01((float)(now - opened) / ALERT_OPEN_MS));
+        float a = openA;
+        if (closing)
+        {
+            float u = Clamp01((float)(now - closingAt) / ALERT_CLOSE_MS);
+            u = u * u * (3.0f - 2.0f * u);
+            a = openA * (1.0f - u);
+        }
+        const float rise = S(10.0f) * (1.0f - a); // it drops into place from its row
+
+        BeginFrame();
+        if (backdrop != NULL)
+            DrawQuad(backdrop, 0.0f, 0.0f, g_M.screenW, g_M.screenH, 0xFFFFFFFF);
+        else
+            DrawBackground();
+        DrawRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, Faded(COL_ALERT_DIM, a));
+        DrawDialogFooterBand(a);
+
+        SetDrawFade(a);
+        const float cardR = g_M.radius * 1.3f;
+        ShadowRound(cardX, cardY - rise + S(6.0f), cardW, cardH, cardR, S(28.0f), COL_SHADOW);
+        FillRound(cardX, cardY - rise, cardW, cardH, cardR, COL_SURFACE_HI);
+        for (int i = 0; i < count; ++i)
+        {
+            const float y = listTop - rise + rowY[i] - at;
+            const float fade = ListRowFade(y, rowH[i], listTop - rise, listTop - rise + shownH);
+            if (fade <= 0.0f)
+                continue;
+            SetDrawFade(a * fade);
+            if (i == focus)
+            {
+                FillRound(rowX, y + S(1.0f), rowW, rowH[i] - S(2.0f), g_M.radius, COL_BUTTON_HI);
+                FocusRing(rowX, y + S(1.0f), rowW, rowH[i] - S(2.0f), g_M.radius);
+            }
+            const float cy = y + rowH[i] * 0.5f;
+            if (view.flags != NULL)
+                DrawFlag(view.flags[i], rowX + inset, cy, flagH);
+            if (i == view.current)
+                DrawNavIcon(NAV_ICON_CHECK, rowX + rowW - inset - tick * 0.5f, cy, tick, COL_GREEN_TEXT);
+        }
+        SetDrawFade(a);
+        if (listH > shownH + 0.5f)
+        {
+            // Beside the rows, in the card's own margin.
+            const float w = S(3.0f), x = cardX + cardW - (pad + w) * 0.5f;
+            float thumb = shownH * shownH / listH;
+            if (thumb < S(24.0f)) thumb = S(24.0f);
+            FillRound(x, listTop - rise + (shownH - thumb) * (at / (listH - shownH)), w, thumb, w * 0.5f, COL_TEXT2);
+        }
+        DrawDialogHints(hints, 2, a);
+
+        TextBegin();
+        TextMid(rowX + inset, cardY - rise + pad + headH * 0.5f, 0.8f, COL_TEXT2, view.heading, ATGFONT_TRUNCATED,
+                rowW - inset * 2.0f, true);
+        for (int i = 0; i < count; ++i)
+        {
+            const float y = listTop - rise + rowY[i] - at;
+            const float fade = ListRowFade(y, rowH[i], listTop - rise, listTop - rise + shownH);
+            if (fade <= 0.0f)
+                continue;
+            SetDrawFade(a * fade);
+            const float x = rowX + inset + labelX;
+            const float w = rowW - inset * 2.0f - labelX - (view.current >= 0 ? S(22.0f) + tick : 0.0f);
+            const float cy = y + rowH[i] * 0.5f;
+            if (view.notes != NULL && view.notes[i] != NULL && view.notes[i][0] != '\0')
+            {
+                const float labelH = LineHeight(0.88f) * 1.2f, noteH = LineHeight(0.74f) * 1.2f;
+                const float top = cy - (labelH + noteH) * 0.5f;
+                TextMid(x, top + labelH * 0.5f, 0.88f, COL_TEXT, view.labels[i], ATGFONT_TRUNCATED, w, true);
+                TextMid(x, top + labelH + noteH * 0.5f, 0.74f, COL_TEXT2, view.notes[i], ATGFONT_TRUNCATED, w);
+            }
+            else
+                TextMid(x, cy, 0.88f, COL_TEXT, view.labels[i], ATGFONT_TRUNCATED, w, true);
+        }
+        SetDrawFade(1.0f);
+        DrawDialogHintText(hints, 2, a);
+        TextEnd();
+
+        if (stills && !closing && openA >= 1.0f)
+        {
+            float y = cardY;
+            if (y + stillH > screenBottom)
+                y = screenBottom - stillH;
+            DrawStartupSnapshot(focus, view.video, stillX, y, stillW, stillH);
+        }
+
+        EndFrame();
+        PaceFrame();
     }
 
-    EndFrame();
+    if (backdrop != NULL && ownBackdrop)
+        backdrop->Release();
+    ResyncUiInput();
+    return result;
 }
 
 void RenderPlaceholderFrame(const char *heading, const char *message, const char *detailLine,
@@ -26071,135 +26333,181 @@ void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount)
 
 #define COL_STORAGE_OTHER  (g_theme.p.storageOther) // the rest of what's in use
 
-// Xbox 360 games in the accent, Arcade and indie in the orange of an Arcade
-// game's box, then homebrew, Original Xbox, and DLC and updates. An accent
+// Games in the accent, then apps and homebrew, and DLC and updates. An accent
 // that's one of these puts pink in that one's place.
-#define COL_STORAGE_INDIE    0xFFE08A2E // Arcade (XBLA) and indie games: Arcade orange
-#define COL_STORAGE_HOMEBREW 0xFF0C9DA1 // apps, homebrew and emulators: teal
-#define COL_STORAGE_OG_XBOX  0xFF9C7CCB // Original Xbox games: purple
-#define COL_STORAGE_EXTRAS   0xFF1E8FE6 // DLC and updates: blue
-#define COL_STORAGE_SWAP     0xFFE58ADA // in place of the one the accent is: pink
+#define COL_STORAGE_APPS   0xFF0C9DA1 // teal
+#define COL_STORAGE_EXTRAS 0xFF1E8FE6 // blue
+#define COL_STORAGE_SWAP   0xFFE58ADA // pink
 
-#define kStorageShareColors (StorageShareColors())
-static const D3DCOLOR *StorageShareColors()
+static D3DCOLOR StorageShareColor(int share)
 {
-    static D3DCOLOR colors[STORAGE_SHARE_COUNT];
     const int accent = g_theme.accentId;
-    colors[STORAGE_SHARE_360] = COL_GREEN;
-    colors[STORAGE_SHARE_INDIE_XBLA] = accent == UI_ACCENT_ORANGE ? COL_STORAGE_SWAP : COL_STORAGE_INDIE;
-    colors[STORAGE_SHARE_HOMEBREW] = accent == UI_ACCENT_TEAL ? COL_STORAGE_SWAP : COL_STORAGE_HOMEBREW;
-    colors[STORAGE_SHARE_ORIGINAL_XBOX] = accent == UI_ACCENT_PURPLE ? COL_STORAGE_SWAP : COL_STORAGE_OG_XBOX;
-    colors[STORAGE_SHARE_EXTRAS] = accent == UI_ACCENT_BLUE ? COL_STORAGE_SWAP : COL_STORAGE_EXTRAS;
-    colors[STORAGE_SHARE_OTHER] = COL_STORAGE_OTHER;
-    return colors;
+    switch (share)
+    {
+    case STORAGE_SHARE_GAMES:  return COL_GREEN;
+    case STORAGE_SHARE_APPS:   return accent == UI_ACCENT_TEAL ? COL_STORAGE_SWAP : COL_STORAGE_APPS;
+    case STORAGE_SHARE_EXTRAS: return accent == UI_ACCENT_BLUE ? COL_STORAGE_SWAP : COL_STORAGE_EXTRAS;
+    default:                   return COL_STORAGE_OTHER;
+    }
 }
 
-struct StorageLayout
+#define STORAGE_LEGEND_MAX (STORAGE_SHARE_COUNT + 1) // and what's free
+
+// Everything on the page, top to bottom, on screen: it scrolls as a whole.
+struct StoragePageLayout
 {
-    float actionsX, actionsW, actionRowH, actionGap;
-    float drivesX, drivesW, cardH, cardGap;
-    float top;
-    bool legend; // room for the legend under each card's bar
+    float top, bottom; // the page's
+    float w;
+    float most, shown; // the scroll's end, and where it is this frame
+
+    float pillY, pillH;
+    float pillX[STORAGE_VIEW_DRIVES], pillW[STORAGE_VIEW_DRIVES];
+    float barY, barH;
+    float legendY, legendLineH;
+    float legendX[STORAGE_LEGEND_MAX], legendW[STORAGE_LEGEND_MAX]; // w 0: not listed
+    int legendLine[STORAGE_LEGEND_MAX];
+    float toolY, toolH;
+    float toolX[STORAGE_TOOL_COUNT], toolW[STORAGE_TOOL_COUNT];
+    float headY, headH;
+    float sortW; // at the heading's right end
+    float rowsY, rowH;
 };
 
-static StorageLayout LayOutStorage(int driveCount, int actionCount)
+#define STORAGE_LEGEND_SCALE 0.74f
+
+static const char *StorageLegendName(const StoragePageView &view, int entry)
 {
-    StorageLayout l;
-    l.top = g_M.listY;
-    // Inside Settings, beside its sections, as slim as its rows are; on its
-    // own, the tall buttons it always had.
-    l.actionGap = g_sidebar.shown ? S(8.0f) : S(12.0f);
-    l.actionRowH = g_sidebar.shown ? S(62.0f) : S(84.0f);
-    // Shorter rows rather than ones that run into the footer, as more
-    // actions join the column.
-    if (actionCount > 0)
+    return entry < STORAGE_SHARE_COUNT ? view.shareNames[entry] : view.freeName;
+}
+
+static const char *StorageLegendSize(const StoragePageView &view, int entry)
+{
+    return entry < STORAGE_SHARE_COUNT ? view.shareSizes[entry] : view.freeSize;
+}
+
+static void LayOutStoragePage(StoragePageView &view, StoragePageLayout &L)
+{
+    const float x0 = g_M.contentX;
+    L.top = g_M.listYTitleOnly;
+    L.bottom = PageRowsBottom();
+    const float height = L.bottom - L.top;
+    const int drives = view.driveCount < STORAGE_VIEW_DRIVES ? view.driveCount : STORAGE_VIEW_DRIVES;
+
+    float total = 0.0f;
+    for (int pass = 0; pass < 2; ++pass) // again when it needs the scrollbar's room
     {
-        const float fit = (PageBottom() - l.top - l.actionGap * (actionCount - 1)) / actionCount;
-        if (fit < l.actionRowH)
-            l.actionRowH = fit;
+        L.w = g_M.contentW - (pass > 0 ? ScrollGutter() : 0.0f);
+
+        // The drives, as wide as their words, or an even share of the page.
+        const float gap = S(12.0f);
+        float wide = 0.0f;
+        L.pillY = S(6.0f); // the focus ring's room, under the title
+        L.pillH = RS(56.0f);
+        for (int d = 0; d < drives; ++d)
+        {
+            const float name = TextWidth(view.drives[d].name, 0.88f, true), line = TextWidth(view.drives[d].freeLine, 0.72f);
+            L.pillW[d] = S(16.0f + 26.0f + 12.0f + 20.0f) + (name > line ? name : line);
+            wide += L.pillW[d] + (d > 0 ? gap : 0.0f);
+        }
+        if (wide > L.w)
+            for (int d = 0; d < drives; ++d)
+                L.pillW[d] = (L.w - gap * (drives - 1)) / drives;
+        float x = x0;
+        for (int d = 0; d < drives; ++d)
+        {
+            L.pillX[d] = x;
+            x += L.pillW[d] + gap;
+        }
+
+        L.barY = L.pillY + L.pillH + S(24.0f);
+        L.barH = S(20.0f);
+
+        L.legendY = L.barY + L.barH + S(12.0f);
+        L.legendLineH = LineHeight(STORAGE_LEGEND_SCALE) * 1.35f;
+        int line = 0;
+        x = x0;
+        for (int e = 0; e < STORAGE_LEGEND_MAX; ++e)
+        {
+            L.legendW[e] = 0.0f;
+            const char *name = StorageLegendName(view, e);
+            if (name == NULL)
+                continue;
+            const float w = S(11.0f + 8.0f) + TextWidth(name, STORAGE_LEGEND_SCALE) + S(7.0f) +
+                            TextWidth(StorageLegendSize(view, e), STORAGE_LEGEND_SCALE, true);
+            if (x > x0 && x + w > x0 + L.w)
+            {
+                line++;
+                x = x0;
+            }
+            L.legendX[e] = x;
+            L.legendW[e] = w;
+            L.legendLine[e] = line;
+            x += w + S(24.0f);
+        }
+
+        L.toolY = L.legendY + (line + 1) * L.legendLineH + S(18.0f);
+        L.toolH = SettingsButtonH();
+        x = x0;
+        float toolsW = 0.0f;
+        for (int t = 0; t < STORAGE_TOOL_COUNT; ++t)
+        {
+            L.toolW[t] = TextWidth(view.tools[t], SETTINGS_VALUE_SCALE, true) + S(40.0f);
+            if (L.toolW[t] < S(120.0f))
+                L.toolW[t] = S(120.0f);
+            toolsW += L.toolW[t] + (t > 0 ? gap : 0.0f);
+        }
+        for (int t = 0; t < STORAGE_TOOL_COUNT; ++t)
+        {
+            if (toolsW > L.w)
+                L.toolW[t] *= (L.w - gap * (STORAGE_TOOL_COUNT - 1)) / (toolsW - gap * (STORAGE_TOOL_COUNT - 1));
+            L.toolX[t] = x;
+            x += L.toolW[t] + gap;
+        }
+
+        L.headY = L.toolY + L.toolH + S(22.0f);
+        L.headH = RS(46.0f);
+        L.sortW = DropControlWidth(view.sort);
+        L.rowsY = L.headY + L.headH + S(6.0f);
+        L.rowH = RS(58.0f);
+        total = drives > 0 ? L.rowsY + (view.itemCount > 0 ? view.itemCount * L.rowH : RS(40.0f)) : 0.0f;
+        if (total <= height)
+            break;
     }
-    l.actionsX = g_M.contentX;
-    l.actionsW = g_M.contentW * 0.36f;
-    l.drivesX = l.actionsX + l.actionsW + S(28.0f);
-    l.drivesW = g_M.contentX + g_M.contentW - l.drivesX;
-    l.cardGap = S(16.0f);
 
-    const float room = PageBottom() - l.top;
-    const int n = driveCount > 0 ? driveCount : 1;
-    l.cardH = (room - l.cardGap * (n - 1)) / n;
-    if (l.cardH > S(176.0f))
-        l.cardH = S(176.0f);
-    l.legend = l.cardH >= S(150.0f);
-    return l;
-}
-
-// The ring's radius in a card, smaller when the cards are squeezed.
-static float StorageRingRadius(const StorageLayout &l)
-{
-    float r = S(50.0f);
-    if (r > l.cardH * 0.5f - S(14.0f))
-        r = l.cardH * 0.5f - S(14.0f);
-    return r;
-}
-
-// Where a card's text starts, and its bar's top.
-static float StorageTextX(const StorageLayout &l)
-{
-    return l.drivesX + S(24.0f) + StorageRingRadius(l) * 2.0f + S(28.0f);
-}
-
-static float StorageBarY(const StorageLayout &l, float cardY)
-{
-    return cardY + l.cardH * 0.5f + S(26.0f) - (l.legend ? S(14.0f) : 0.0f);
-}
-
-#define STORAGE_BAR_H 10.0f
-
-// One entry's width in a card's legend, at scale k: its swatch and its text.
-static float StorageLegendEntryWidth(const char *line, float k)
-{
-    return (S(20.0f) + TextWidth(line, 0.68f)) * k;
-}
-
-// How much a card's legend is shrunk to fit in width on lines rows - 1 when
-// it fits, less in a narrower card (Storage inside Settings, beside its
-// sections). Its text and its spacing shrink together. With two rows, the
-// entries fill the first before the second; an entry wider than a row on its
-// own counts as the row.
-static float StorageLegendFit(const StorageDriveView &drive, float width, int rows)
-{
-    float total = 0.0f, widest = 0.0f;
-    int shown = 0;
-    for (int s = 0; s < STORAGE_SHARE_COUNT; ++s)
+    // What has focus on screen, with the start of the next row after it.
+    float start = 0.0f, end = 0.0f;
+    if (view.zone == STORAGE_ZONE_TOOLS)
+        end = L.toolY + L.toolH + S(12.0f);
+    else if (view.zone == STORAGE_ZONE_SORT)
     {
-        if (drive.shareLines[s] == NULL)
-            continue;
-        const float w = StorageLegendEntryWidth(drive.shareLines[s], 1.0f);
-        total += w;
-        if (w > widest)
-            widest = w;
-        shown++;
+        start = L.headY - S(8.0f);
+        end = L.rowsY + (view.itemCount > 0 ? L.rowH : 0.0f);
     }
-    if (shown > 1)
-        total += S(22.0f) * (shown - 1);
-    // Two rows share the entries, and each row break saves a gap.
-    float need = rows > 1 ? (total + S(22.0f)) * 0.5f : total;
-    if (need < widest)
-        need = widest;
-    if (need <= width || need <= 0.0f)
-        return 1.0f;
-    const float fit = width / need;
-    return fit < 0.6f ? 0.6f : fit;
-}
+    else if (view.zone == STORAGE_ZONE_LIST && view.itemCount > 0)
+    {
+        start = view.index == 0 ? L.headY - S(8.0f) : L.rowsY + view.index * L.rowH - L.rowH * 0.5f;
+        end = L.rowsY + (view.index + 1) * L.rowH + (view.index + 1 < view.itemCount ? L.rowH * 0.6f : 0.0f);
+    }
+    if (end > view.scroll + height)
+        view.scroll = end - height;
+    if (start < view.scroll)
+        view.scroll = start;
+    L.most = total > height ? total - height : 0.0f;
+    if (view.scroll > L.most) view.scroll = L.most;
+    if (view.scroll < 0.0f) view.scroll = 0.0f;
 
-// A card's legend rows: two when one row would have to shrink below 0.85,
-// and the card has room under the bar for a second.
-static int StorageLegendRows(const StorageLayout &l, const StorageDriveView &drive, float width)
-{
-    if (StorageLegendFit(drive, width, 1) >= 0.85f)
-        return 1;
-    const float lineH = LineHeight(0.68f) * 1.2f;
-    return l.cardH >= S(150.0f) + lineH ? 2 : 1;
+    // A drive's page starts where it is; within it, it glides.
+    static ScrollGlide glide = { NULL, 0.0f, 0 };
+    static const char pages[STORAGE_VIEW_DRIVES + 1] = { 0 };
+    L.shown = GlideScroll(glide, &pages[view.drive >= 0 && view.drive < STORAGE_VIEW_DRIVES ? view.drive : 0], view.scroll);
+
+    const float offset = L.top - L.shown;
+    L.pillY += offset;
+    L.barY += offset;
+    L.legendY += offset;
+    L.toolY += offset;
+    L.headY += offset;
+    L.rowsY += offset;
 }
 
 void RenderStorageFrame(StoragePageView &view, const UiHint *hints, int hintCount)
@@ -26207,97 +26515,189 @@ void RenderStorageFrame(StoragePageView &view, const UiHint *hints, int hintCoun
     if (!g_Initialized)
         return;
 
-    const int actionCount = (view.actions != NULL && view.actionCount > 0) ? view.actionCount : 0;
-    const int driveCount = (view.drives != NULL && view.driveCount > 0) ? view.driveCount : 0;
-    if (view.column == 1 && driveCount == 0)
-        view.column = 0;
-    const int rows = view.column == 0 ? actionCount : driveCount;
-    if (view.row > rows - 1) view.row = rows - 1;
-    if (view.row < 0) view.row = 0;
+    const int drives = view.driveCount < STORAGE_VIEW_DRIVES ? view.driveCount : STORAGE_VIEW_DRIVES;
+    if (view.zone == STORAGE_ZONE_LIST)
+    {
+        if (view.index >= view.itemCount) view.index = view.itemCount - 1;
+        if (view.index < 0) view.index = 0;
+    }
+    static StoragePageLayout L;
+    LayOutStoragePage(view, L);
+    const float x0 = g_M.contentX, inset = SettingsInset();
+    int first = (int)((L.top - L.rowsY) / L.rowH);
+    int last = (int)((L.bottom - L.rowsY) / L.rowH) + 1;
+    if (first < 0) first = 0;
+    if (last > view.itemCount) last = view.itemCount;
+    if (drives == 0) last = 0;
 
-    const StorageLayout l = LayOutStorage(driveCount, actionCount);
-    const float r = StorageRingRadius(l);
-    const float textX = StorageTextX(l);
-    const float right = l.drivesX + l.drivesW - S(24.0f);
-    const float barH = S(STORAGE_BAR_H);
+    const int gameCount = (view.games != NULL && view.gameCount > 0) ? view.gameCount : 0;
+    Icon *icons = NULL;
+    if (gameCount > 0)
+    {
+        EnsureIconsLoaded(view.games, gameCount);
+        icons = (g_iconCount == gameCount) ? g_icons : NULL;
+    }
 
     BeginPageFrame();
     const bool showToast = ToastVisibleThisFrame();
-
     ButtonHint footer[MAX_FOOTER_HINTS];
-    const int footerCount = LayoutFooter(hints, hintCount, footer);
+    LayoutFooter(hints, hintCount, footer); // drawn over the page by EndFrame
 
-    // --- Pass 1: quads ---
-    // With the sidebar when it's shown - Settings' sections, as Storage is
-    // one of them - and full width when it isn't (opened from the ring).
-    DrawFrameBase(g_sidebar.focused);
-
-    for (int i = 0; i < actionCount; ++i)
+    // The covers of what isn't in the library - DLC left behind, mostly.
+    g_storeFrame++;
     {
-        const float y = l.top + i * (l.actionRowH + l.actionGap);
-        const bool on = view.column == 0 && view.row == i;
-        FillRound(l.actionsX, y, l.actionsW, l.actionRowH, g_M.radius, on ? COL_SURFACE_HI : COL_SURFACE);
-        if (on && view.focused)
-            FocusRing(l.actionsX, y, l.actionsW, l.actionRowH, g_M.radius);
+        unsigned long want[MAX_STORE_COVERS];
+        int wantCount = 0;
+        for (int i = first; i < last; ++i)
+        {
+            const StorageItemView &item = view.items[i];
+            if (item.libraryIndex < 0 && item.coverKey == 0 && item.titleId != 0 && item.titleId != INDIE_TITLE_ID &&
+                StoreCoverFor(item.titleId) == NULL && wantCount < MAX_STORE_COVERS)
+                want[wantCount++] = item.titleId;
+        }
+        RequestMissingStoreCovers(want, wantCount);
     }
 
-    for (int d = 0; d < driveCount; ++d)
+    const float artS = L.rowH - S(14.0f);
+    const float sizeW = TextWidth("888.8 GB", 0.85f, true);
+    const float sizeX = x0 + L.w - inset;                  // right edge
+    const float playedX = sizeX - sizeW - S(28.0f);        // right edge
+    const float playedW = RS(150.0f);
+
+    // --- Pass 1: quads ---
+    DrawFrameBase(g_sidebar.focused);
+
+    const float pillFade = EdgeFade(L.pillY, L.pillH, L.top, L.bottom);
+    if (pillFade > 0.0f)
     {
-        const StorageDriveView &drive = view.drives[d];
-        const float y = l.top + d * (l.cardH + l.cardGap);
-        const bool on = view.column == 1 && view.row == d;
-        FillRound(l.drivesX, y, l.drivesW, l.cardH, g_M.radius, on ? COL_SURFACE_HI : COL_SURFACE);
-        if (on && view.focused)
-            FocusRing(l.drivesX, y, l.drivesW, l.cardH, g_M.radius);
-
-        const float used = drive.used < 0.0f ? 0.0f : drive.used > 1.0f ? 1.0f : drive.used;
-        DrawRing(l.drivesX + S(24.0f) + r, y + l.cardH * 0.5f, r, r * 0.16f, used, COL_GREEN, COL_TRACK);
-
-        // The bar: each share in its colour, end to end, over the track.
-        const float barW = right - textX;
-        const float barY = StorageBarY(l, y);
-        FillRound(textX, barY, barW, barH, barH * 0.5f, COL_TRACK);
-        float x = textX;
-        for (int s = 0; s < STORAGE_SHARE_COUNT; ++s)
+        SetDrawFade(pillFade);
+        for (int d = 0; d < drives; ++d)
         {
-            if (drive.shares[s] <= 0.0f || x >= textX + barW)
-                continue;
-            float w = barW * drive.shares[s];
-            if (w < S(3.0f))
-                w = S(3.0f); // something there, however little
-            if (x + w > textX + barW)
-                w = textX + barW - x;
-            DrawRect(x, barY, w, barH, kStorageShareColors[s]);
-            x += w;
+            const bool picked = d == view.drive;
+            FillRound(L.pillX[d], L.pillY, L.pillW[d], L.pillH, g_M.radius, picked ? COL_GREEN : COL_SURFACE);
+            if (view.focused && view.zone == STORAGE_ZONE_DRIVES && view.index == d)
+                FocusRing(L.pillX[d], L.pillY, L.pillW[d], L.pillH, g_M.radius);
+            DrawNavIcon(view.drives[d].usb ? NAV_ICON_USB : NAV_ICON_DRIVE, L.pillX[d] + S(16.0f + 13.0f),
+                        L.pillY + L.pillH * 0.5f, S(26.0f), picked ? COL_ON_ACCENT : COL_TEXT2);
         }
+    }
 
-        if (l.legend)
+    if (drives > 0)
+    {
+        // The bar: each share in its colour, end to end with a sliver of the
+        // page between, over the track that's what is free.
+        const float barFade = EdgeFade(L.barY, L.barH, L.top, L.bottom);
+        if (barFade > 0.0f)
         {
-            float lx = textX;
-            const float ly = barY + barH + S(14.0f);
-            const int rows = StorageLegendRows(l, drive, right - textX);
-            const float k = StorageLegendFit(drive, right - textX, rows);
-            const float lineH = LineHeight(0.68f * k) * 1.2f;
-            int row = 0;
+            SetDrawFade(barFade);
+            FillRound(x0, L.barY, L.w, L.barH, R(5.0f), COL_TRACK);
+            const float gap = S(2.0f);
+            float x = x0;
             for (int s = 0; s < STORAGE_SHARE_COUNT; ++s)
             {
-                if (drive.shareLines[s] == NULL)
+                if (view.shares[s] <= 0.0f || x >= x0 + L.w)
                     continue;
-                const float w = StorageLegendEntryWidth(drive.shareLines[s], k);
-                if (rows > 1 && row == 0 && lx > textX && lx + w > right)
+                float w = L.w * view.shares[s];
+                if (w < S(4.0f))
+                    w = S(4.0f); // something there, however little
+                if (x + w > x0 + L.w)
+                    w = x0 + L.w - x;
+                // Square but for the bar's own first corners.
+                const bool wasOn = g_clipOn;
+                const RECT was = g_clipRect;
+                SetClip(x, L.barY, w, L.barH);
+                if (x <= x0)
+                    FillRound(x, L.barY, w + R(5.0f), L.barH, R(5.0f), StorageShareColor(s));
+                else
+                    DrawRect(x, L.barY, w, L.barH, StorageShareColor(s));
+                g_clipOn = wasOn;
+                g_clipRect = was;
+                ApplyClip();
+                x += w;
+                DrawRect(x, L.barY, gap, L.barH, COL_BG_BOTTOM);
+                x += gap;
+            }
+        }
+        for (int e = 0; e < STORAGE_LEGEND_MAX; ++e)
+        {
+            const float y = L.legendY + L.legendLine[e] * L.legendLineH;
+            const float fade = L.legendW[e] > 0.0f ? EdgeFade(y, L.legendLineH, L.top, L.bottom) : 0.0f;
+            if (fade <= 0.0f)
+                continue;
+            SetDrawFade(fade);
+            const float dot = S(11.0f);
+            FillRound(L.legendX[e], y + (L.legendLineH - dot) * 0.5f, dot, dot, R(3.0f),
+                      e < STORAGE_SHARE_COUNT ? StorageShareColor(e) : COL_TRACK);
+        }
+
+        const float toolFade = EdgeFade(L.toolY, L.toolH, L.top, L.bottom);
+        if (toolFade > 0.0f)
+        {
+            SetDrawFade(toolFade);
+            for (int t = 0; t < STORAGE_TOOL_COUNT; ++t)
+            {
+                const bool on = view.focused && view.zone == STORAGE_ZONE_TOOLS && view.index == t;
+                FillRound(L.toolX[t], L.toolY, L.toolW[t], L.toolH, g_M.radius, on ? COL_BUTTON_HI : COL_BUTTON);
+                if (on)
                 {
-                    row = 1;
-                    lx = textX;
+                    FocusRing(L.toolX[t], L.toolY, L.toolW[t], L.toolH, g_M.radius);
+                    NoteDropAnchor(L.toolX[t] + L.toolW[t], L.toolY);
                 }
-                const float y = ly + row * (lineH + S(4.0f));
-                const float dot = S(12.0f) * k;
-                FillRound(lx, y + (lineH - dot) * 0.5f, dot, dot, R(3.0f), kStorageShareColors[s]);
-                lx += w + S(22.0f) * k;
+                if (t == STORAGE_TOOL_RESCAN && view.measuring)
+                    SetupSpinner(L.toolX[t] + L.toolW[t] * 0.5f, L.toolY + L.toolH * 0.5f, S(9.0f), 1.0f);
+            }
+        }
+
+        const float headFade = EdgeFade(L.headY, L.headH, L.top, L.bottom);
+        if (headFade > 0.0f && view.itemCount > 0)
+        {
+            SetDrawFade(headFade);
+            const bool on = view.focused && view.zone == STORAGE_ZONE_SORT;
+            const float cy = L.headY + L.headH * 0.5f, x = x0 + L.w - L.sortW;
+            DrawDropControlQuads(x, cy, L.sortW, on);
+            if (on)
+            {
+                FocusRing(x, cy - SettingsButtonH() * 0.5f, L.sortW, SettingsButtonH(), g_M.radius);
+                NoteDropAnchor(x + L.sortW, cy - SettingsButtonH() * 0.5f);
             }
         }
     }
 
-    DrawBusyShapes(); // the hints float over the page: EndFrame
+    for (int i = first; i < last; ++i)
+    {
+        const StorageItemView &item = view.items[i];
+        const float y = L.rowsY + i * L.rowH;
+        const float fade = EdgeFade(y, L.rowH, L.top, L.bottom);
+        if (fade <= 0.0f)
+            continue;
+        SetDrawFade(fade);
+        const bool on = view.focused && view.zone == STORAGE_ZONE_LIST && view.index == i;
+        if (on)
+        {
+            FillRound(x0, y, L.w, L.rowH, g_M.radius, COL_SURFACE_HI);
+            FocusRing(x0, y, L.w, L.rowH, g_M.radius);
+            NoteDropAnchor(x0 + L.w - inset, y + S(8.0f));
+        }
+        else if (i + 1 < view.itemCount && !(view.focused && view.zone == STORAGE_ZONE_LIST && view.index == i + 1))
+            DrawRect(x0 + inset, floorf(y + L.rowH), L.w - inset * 2.0f, S(1.0f) < 1.0f ? 1.0f : floorf(S(1.0f)),
+                     COL_DIVIDER);
+
+        const Icon *icon = icons != NULL && item.libraryIndex >= 0 && item.libraryIndex < gameCount
+                               ? &icons[item.libraryIndex] : NULL;
+        D3DTexture *art = item.libraryIndex >= 0 && item.libraryIndex < gameCount
+                              ? BoxArtFor(GameCoverKey(view.games[item.libraryIndex]))
+                          : item.coverKey != 0               ? BoxArtFor(item.coverKey)
+                          : item.titleId == INDIE_TITLE_ID   ? IndieTile()
+                                                             : StoreCoverFor(item.titleId);
+        const float artX = x0 + inset, artY = y + (L.rowH - artS) * 0.5f;
+        DrawCoverSquare(art, icon, artX, artY, artS);
+        if (art == NULL && (icon == NULL || icon->texture == NULL))
+            DrawNavIcon(item.coverKey != 0 ? NAV_ICON_APPS : NAV_ICON_FILE, artX + artS * 0.5f, artY + artS * 0.5f,
+                        artS * 0.5f, COL_DIM);
+    }
+    SetDrawFade(1.0f);
+    DrawScrollbarRange(L.top, L.bottom - L.top, L.bottom - L.top, L.most, L.shown);
+    DrawBusyShapes();
     DrawHeaderQuads(showToast);
 
     // --- Pass 2: text ---
@@ -26305,85 +26705,97 @@ void RenderStorageFrame(StoragePageView &view, const UiHint *hints, int hintCoun
 
     if (g_sidebar.shown)
         DrawSidebarText(g_sidebar.focused);
-    DrawHeaderText(Tr(STR_STORAGE_TITLE), view.subtitle, showToast);
+    DrawHeaderText(Tr(STR_STORAGE_TITLE), NULL, showToast);
     DrawBusyText();
 
-    for (int i = 0; i < actionCount; ++i)
+    if (drives == 0 && view.emptyLine != NULL)
+        TextFit(x0 + inset, L.top + S(12.0f), 0.85f, COL_TEXT2, view.emptyLine, L.w - inset * 2.0f);
+
+    if (pillFade > 0.0f)
     {
-        const StorageActionView &a = view.actions[i];
-        const float y = l.top + i * (l.actionRowH + l.actionGap);
-        const float tx = l.actionsX + S(22.0f);
-        const float tw = l.actionsW - S(44.0f);
-        const float labelH = LineHeight(0.95f) * 1.2f;
-        // A label alone sits in the middle of its button.
-        const bool hasDetail = a.detail != NULL && a.detail[0] != '\0';
-        const float detailH = hasDetail ? LineHeight(0.75f) * 1.2f : 0.0f;
-        const float blockY = y + (l.actionRowH - labelH - detailH) * 0.5f;
-        TextFit(tx, blockY, 0.95f, a.quiet ? COL_TEXT2 : COL_TEXT, a.label, tw, true);
-        if (hasDetail)
-            TextFit(tx, blockY + labelH, 0.75f, COL_DIM, a.detail, tw);
+        SetDrawFade(pillFade);
+        for (int d = 0; d < drives; ++d)
+        {
+            const bool picked = d == view.drive;
+            const float x = L.pillX[d] + S(16.0f + 26.0f + 12.0f), w = L.pillW[d] - S(16.0f + 26.0f + 12.0f + 12.0f);
+            const float nameH = LineHeight(0.88f) * 1.2f, lineH = LineHeight(0.72f) * 1.2f;
+            const float top = L.pillY + (L.pillH - nameH - lineH) * 0.5f;
+            TextMid(x, top + nameH * 0.5f, 0.88f, picked ? COL_ON_ACCENT : COL_TEXT, view.drives[d].name, ATGFONT_TRUNCATED, w,
+                    true);
+            TextMid(x, top + nameH + lineH * 0.5f, 0.72f, picked ? COL_ON_ACCENT : COL_TEXT2, view.drives[d].freeLine,
+                    ATGFONT_TRUNCATED, w);
+        }
     }
-
-    if (driveCount == 0 && view.emptyLine != NULL)
-        TextFit(l.drivesX, l.top + S(8.0f), 0.85f, COL_TEXT2, view.emptyLine, l.drivesW);
-
-    for (int d = 0; d < driveCount; ++d)
+    if (drives > 0)
     {
-        const StorageDriveView &drive = view.drives[d];
-        const float y = l.top + d * (l.cardH + l.cardGap);
-
-        const float used = drive.used < 0.0f ? 0.0f : drive.used > 1.0f ? 1.0f : drive.used;
-        char pct[16];
-        _snprintf(pct, sizeof(pct), "%.1f%%", used * 100.0f);
-        pct[sizeof(pct) - 1] = '\0';
-        TextMid(l.drivesX + S(24.0f) + r, y + l.cardH * 0.5f, 0.78f, COL_TEXT, pct, ATGFONT_CENTER_X, 0.0f, true);
-
-        const float barY = StorageBarY(l, y);
-        const float freeY = barY - S(12.0f) - LineHeight(0.8f) * 1.2f;
-        const float nameY = freeY - LineHeight(1.0f) * 1.2f;
-
-        // The name and its device on one line, the free space and the note
-        // on the next, both above the bar.
-        float deviceW = 0.0f;
-        if (drive.device != NULL)
+        for (int e = 0; e < STORAGE_LEGEND_MAX; ++e)
         {
-            deviceW = TextWidth(drive.device, 0.72f) + S(16.0f);
-            Text(right, nameY + S(4.0f), 0.72f, COL_DIM, drive.device, ATGFONT_RIGHT);
+            const float y = L.legendY + L.legendLine[e] * L.legendLineH;
+            const float fade = L.legendW[e] > 0.0f ? EdgeFade(y, L.legendLineH, L.top, L.bottom) : 0.0f;
+            if (fade <= 0.0f)
+                continue;
+            SetDrawFade(fade);
+            const float cy = y + L.legendLineH * 0.5f, x = L.legendX[e] + S(11.0f + 8.0f);
+            const char *name = StorageLegendName(view, e);
+            TextMid(x, cy, STORAGE_LEGEND_SCALE, COL_TEXT2, name);
+            TextMid(x + TextWidth(name, STORAGE_LEGEND_SCALE) + S(7.0f), cy, STORAGE_LEGEND_SCALE, COL_TEXT,
+                    StorageLegendSize(view, e), 0, 0.0f, true);
         }
-        TextFit(textX, nameY, 1.0f, COL_TEXT, drive.name, right - textX - deviceW, true);
-
-        float noteW = 0.0f;
-        if (drive.note != NULL)
+        const float toolFade = EdgeFade(L.toolY, L.toolH, L.top, L.bottom);
+        if (toolFade > 0.0f)
         {
-            noteW = TextWidth(drive.note, 0.72f, true) + S(16.0f);
-            Text(right, freeY + S(3.0f), 0.72f, COL_GREEN_TEXT, drive.note, ATGFONT_RIGHT, 0.0f, true);
-        }
-        TextFit(textX, freeY, 0.8f, COL_TEXT2, drive.freeLine, right - textX - noteW);
-
-        if (l.legend)
-        {
-            float lx = textX;
-            const float ly = barY + barH + S(14.0f);
-            const int rows = StorageLegendRows(l, drive, right - textX);
-            const float k = StorageLegendFit(drive, right - textX, rows);
-            const float lineH = LineHeight(0.68f * k) * 1.2f;
-            int row = 0;
-            for (int s = 0; s < STORAGE_SHARE_COUNT; ++s)
-            {
-                if (drive.shareLines[s] == NULL)
-                    continue;
-                const float w = StorageLegendEntryWidth(drive.shareLines[s], k);
-                if (rows > 1 && row == 0 && lx > textX && lx + w > right)
+            SetDrawFade(toolFade);
+            for (int t = 0; t < STORAGE_TOOL_COUNT; ++t)
+                if (t != STORAGE_TOOL_RESCAN || !view.measuring)
                 {
-                    row = 1;
-                    lx = textX;
+                    // Truncated text can't be centred, so only when it has to be.
+                    const float room = L.toolW[t] - S(24.0f), cy = L.toolY + L.toolH * 0.5f;
+                    if (TextWidth(view.tools[t], SETTINGS_VALUE_SCALE, true) > room)
+                        TextMid(L.toolX[t] + S(12.0f), cy, SETTINGS_VALUE_SCALE, COL_TEXT, view.tools[t], ATGFONT_TRUNCATED,
+                                room, true);
+                    else
+                        TextMid(L.toolX[t] + L.toolW[t] * 0.5f, cy, SETTINGS_VALUE_SCALE, COL_TEXT, view.tools[t],
+                                ATGFONT_CENTER_X, 0.0f, true);
                 }
-                lx += S(20.0f) * k;
-                Text(lx, ly + row * (lineH + S(4.0f)), 0.68f * k, COL_TEXT2, drive.shareLines[s]);
-                lx += w - S(20.0f) * k + S(22.0f) * k;
-            }
+        }
+        const float headFade = EdgeFade(L.headY, L.headH, L.top, L.bottom);
+        if (headFade > 0.0f)
+        {
+            SetDrawFade(headFade);
+            const float cy = L.headY + L.headH * 0.5f;
+            TextMid(x0 + inset, cy, 0.8f, COL_TEXT2, view.heading, ATGFONT_TRUNCATED, L.w - L.sortW - inset - S(16.0f), true);
+            if (view.itemCount > 0)
+                DrawDropControlText(x0 + L.w - L.sortW, cy, L.sortW, view.sort);
+        }
+        if (view.itemCount == 0 && view.emptyLine != NULL)
+        {
+            SetDrawFade(EdgeFade(L.rowsY, RS(40.0f), L.top, L.bottom));
+            TextFit(x0 + inset, L.rowsY + S(4.0f), 0.85f, COL_TEXT2, view.emptyLine, L.w - inset * 2.0f);
         }
     }
+
+    for (int i = first; i < last; ++i)
+    {
+        const StorageItemView &item = view.items[i];
+        const float y = L.rowsY + i * L.rowH;
+        const float fade = EdgeFade(y, L.rowH, L.top, L.bottom);
+        if (fade <= 0.0f)
+            continue;
+        SetDrawFade(fade);
+        const float cy = y + L.rowH * 0.5f;
+        const float nameH = LineHeight(0.9f) * 1.2f, kindH = LineHeight(0.72f) * 1.2f;
+        const float top = cy - (nameH + kindH) * 0.5f;
+        const float x = x0 + inset + artS + S(16.0f), w = playedX - playedW - S(16.0f) - x;
+        if (view.focused && view.zone == STORAGE_ZONE_LIST && view.index == i)
+            MarqueeTextMid(x, top + nameH * 0.5f, 0.9f, COL_TEXT, item.name, w, true);
+        else
+            TextMid(x, top + nameH * 0.5f, 0.9f, COL_TEXT, item.name, ATGFONT_TRUNCATED, w, true);
+        TextMid(x, top + nameH + kindH * 0.5f, 0.72f, item.leftover ? COL_AMBER : COL_TEXT2, item.kind, ATGFONT_TRUNCATED, w);
+        if (item.played != NULL)
+            TextMid(playedX, cy, 0.76f, COL_TEXT2, item.played, ATGFONT_RIGHT);
+        TextMid(sizeX, cy, 0.85f, COL_TEXT, item.size, ATGFONT_RIGHT, 0.0f, true);
+    }
+    SetDrawFade(1.0f);
 
     g_UiFont.SetBold(false);
     g_UiFont.SetScaleFactors(1.0f, 1.0f);
