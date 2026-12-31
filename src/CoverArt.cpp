@@ -6,6 +6,7 @@ DESCRIPTION : Box art from Xbox Live, else xboxunity.net, looked up, cut to a ti
 */
 
 #include "CoverArt.h"
+#include "Behind.h"
 #include "BoldBanner.h" // the bold banners, drawn from their words
 #include "downloadFile.h"
 #include "HttpPlain.h"
@@ -391,14 +392,34 @@ static unsigned long *ReadCustomCover(unsigned long key)
     return NULL;
 }
 
-static unsigned long *g_customKeys = NULL;
-static int g_customKeyCount = 0;
-static bool g_customListed = false;
-
-void ListCustomCovers()
+// The keys with a file in the folder, in order.
+struct CustomList
 {
-    ForgetCustomCovers();
-    g_customListed = true;
+    CRITICAL_SECTION lock;
+    HANDLE first;       // signalled once it's been read
+    unsigned long *keys;
+    int count;
+    bool read, reading;
+    int edits;          // how many times Omni360 changed the folder itself
+    volatile LONG changed;
+    CustomList() : first(NULL), keys(NULL), count(0), read(false), reading(false), edits(0), changed(0)
+    {
+        InitializeCriticalSection(&lock);
+        first = CreateEvent(NULL, TRUE, FALSE, NULL);
+    }
+};
+static CustomList g_custom;
+
+static int CompareKeys(const void *a, const void *b)
+{
+    const unsigned long x = *(const unsigned long *)a, y = *(const unsigned long *)b;
+    return x < y ? -1 : (x > y ? 1 : 0);
+}
+
+static void ReadCustomFolder(unsigned long **outKeys, int *outCount)
+{
+    *outKeys = NULL;
+    *outCount = 0;
     WIN32_FIND_DATAA found;
     HANDLE h = FindFirstFileA(CUSTOM_COVER_DIR "\\*", &found);
     if (h == INVALID_HANDLE_VALUE)
@@ -419,40 +440,123 @@ void ListCustomCovers()
             known = _stricmp(name + 9, kCustomExtensions[e]) == 0;
         if (!hex || !known)
             continue;
-        if (g_customKeyCount == capacity)
+        if (*outCount == capacity)
         {
             const int grown = capacity != 0 ? capacity * 2 : 64;
-            unsigned long *keys = (unsigned long *)realloc(g_customKeys, grown * sizeof(unsigned long));
+            unsigned long *keys = (unsigned long *)realloc(*outKeys, grown * sizeof(unsigned long));
             if (keys == NULL)
                 break;
-            g_customKeys = keys;
+            *outKeys = keys;
             capacity = grown;
         }
         char digits[9];
         memcpy(digits, name, 8);
         digits[8] = '\0';
-        g_customKeys[g_customKeyCount++] = strtoul(digits, NULL, 16);
+        (*outKeys)[(*outCount)++] = strtoul(digits, NULL, 16);
     } while (FindNextFileA(h, &found));
     FindClose(h);
+    if (*outCount < 2)
+        return;
+    qsort(*outKeys, *outCount, sizeof(unsigned long), CompareKeys);
+    int kept = 1; // a key with two files, once
+    for (int i = 1; i < *outCount; ++i)
+        if ((*outKeys)[i] != (*outKeys)[kept - 1])
+            (*outKeys)[kept++] = (*outKeys)[i];
+    *outCount = kept;
 }
 
-void ForgetCustomCovers()
+static void ReadCustomBehind(void *)
 {
-    free(g_customKeys);
-    g_customKeys = NULL;
-    g_customKeyCount = 0;
-    g_customListed = false;
+    for (bool done = false; !done;)
+    {
+        EnterCriticalSection(&g_custom.lock);
+        const int edits = g_custom.edits;
+        LeaveCriticalSection(&g_custom.lock);
+
+        unsigned long *keys;
+        int count;
+        ReadCustomFolder(&keys, &count);
+
+        EnterCriticalSection(&g_custom.lock);
+        done = edits == g_custom.edits; // else one came or went meanwhile: read again
+        if (done)
+        {
+            if (g_custom.read && (count != g_custom.count ||
+                                  (count > 0 && memcmp(keys, g_custom.keys, count * sizeof(unsigned long)) != 0)))
+                InterlockedExchange(&g_custom.changed, 1);
+            unsigned long *old = g_custom.keys;
+            g_custom.keys = keys;
+            g_custom.count = count;
+            g_custom.read = true;
+            g_custom.reading = false;
+            keys = old;
+        }
+        LeaveCriticalSection(&g_custom.lock);
+        free(keys);
+    }
+    SetEvent(g_custom.first);
+}
+
+void ReadCustomCovers()
+{
+    EnterCriticalSection(&g_custom.lock);
+    const bool start = !g_custom.reading;
+    g_custom.reading = true;
+    LeaveCriticalSection(&g_custom.lock);
+    if (start)
+        RunBehind(ReadCustomBehind, NULL);
+}
+
+void WaitForCustomCovers()
+{
+    if (WaitForSingleObject(g_custom.first, 0) == WAIT_OBJECT_0)
+        return;
+    ReadCustomCovers(); // unless it's on its way already
+    WaitForSingleObject(g_custom.first, 3000);
+}
+
+bool CustomCoversChanged()
+{
+    return InterlockedExchange(&g_custom.changed, 0) != 0;
+}
+
+// Omni360 itself put key's file there, or took it away.
+static void NoteCustomCover(unsigned long key, bool there)
+{
+    EnterCriticalSection(&g_custom.lock);
+    g_custom.edits++;
+    int at = 0;
+    while (at < g_custom.count && g_custom.keys[at] < key)
+        ++at;
+    const bool known = at < g_custom.count && g_custom.keys[at] == key;
+    if (there && !known)
+    {
+        unsigned long *keys = (unsigned long *)realloc(g_custom.keys, (g_custom.count + 1) * sizeof(unsigned long));
+        if (keys != NULL)
+        {
+            memmove(keys + at + 1, keys + at, (g_custom.count - at) * sizeof(unsigned long));
+            keys[at] = key;
+            g_custom.keys = keys;
+            g_custom.count++;
+        }
+    }
+    else if (!there && known)
+    {
+        g_custom.count--;
+        memmove(g_custom.keys + at, g_custom.keys + at + 1, (g_custom.count - at) * sizeof(unsigned long));
+    }
+    LeaveCriticalSection(&g_custom.lock);
 }
 
 bool HasCustomCover(unsigned long key)
 {
-    if (g_customListed)
-    {
-        for (int i = 0; i < g_customKeyCount; ++i)
-            if (g_customKeys[i] == key)
-                return true;
-        return false;
-    }
+    EnterCriticalSection(&g_custom.lock);
+    const bool read = g_custom.read;
+    const bool there = read && g_custom.count > 0 &&
+                       bsearch(&key, g_custom.keys, g_custom.count, sizeof(unsigned long), CompareKeys) != NULL;
+    LeaveCriticalSection(&g_custom.lock);
+    if (read)
+        return there;
     for (int e = 0; e < CUSTOM_EXTENSION_COUNT; ++e)
     {
         char path[96];
@@ -476,6 +580,8 @@ bool RemoveCustomCover(unsigned long key)
             ok = false;
         }
     }
+    if (ok)
+        NoteCustomCover(key, false);
     return ok;
 }
 
@@ -504,6 +610,7 @@ static bool WriteCustomCover(unsigned long key, const unsigned long *front)
         DeleteFileA(temp);
         return false;
     }
+    NoteCustomCover(key, true);
     dprintf("[covers] %08lX: your cover is %s\n", key, path);
     return true;
 }
@@ -2010,7 +2117,7 @@ static int TileBanner(unsigned long key)
     if (banner < 0)
         banner = g_kindBanner[kind];
     LeaveCriticalSection(&g_bannerLock);
-    return banner >= 0 ? banner : kind;
+    return banner >= 0 ? banner : CoverBannerBuiltIn(kind);
 }
 
 static unsigned long *ComposeTile(const unsigned long *front, int banner); // below
@@ -2063,11 +2170,12 @@ static void ReleaseBanners()
 }
 
 // The tile's square: the banner - the arcade's or the Original Xbox's, for
-// one of those - then the front beside it. malloc'd.
+// one of those - then the front beside it. malloc'd, with room after it for
+// its blurred copy (BlurFront).
 static unsigned long *ComposeTile(const unsigned long *front, int banner)
 {
     const int N = COVER_SIZE;
-    unsigned long *square = (unsigned long *)malloc((size_t)N * N * 4);
+    unsigned long *square = (unsigned long *)malloc(((size_t)N * N + COVER_BLUR_SIZE * COVER_BLUR_SIZE) * 4);
     if (square == NULL)
         return NULL;
 
@@ -2367,7 +2475,57 @@ static bool WorkWaiting()
     return asked && g_readyCount + g_reserved < MAX_READY;
 }
 
-// The banner beside the front, and the Store's halved. malloc'd, or NULL.
+// A tile's front - its banner left out - shrunk to COVER_BLUR_SIZE square by
+// averaging, then blurred by three passes of a box over its neighbours.
+static void BlurFront(const unsigned long *tile, unsigned long *out)
+{
+    const int n = COVER_BLUR_SIZE;
+    unsigned short rgb[2][COVER_BLUR_SIZE * COVER_BLUR_SIZE][3]; // each 0 to 255 * 256
+    for (int by = 0; by < n; ++by)
+        for (int bx = 0; bx < n; ++bx)
+        {
+            const int sx0 = COVER_BANNER_W + COVER_FRONT_W * bx / n;
+            const int sx1 = COVER_BANNER_W + COVER_FRONT_W * (bx + 1) / n;
+            const int sy0 = COVER_SIZE * by / n, sy1 = COVER_SIZE * (by + 1) / n;
+            unsigned long r = 0, g = 0, b = 0, count = 0;
+            for (int y = sy0; y < sy1; y += 2)
+                for (int x = sx0; x < sx1; x += 2)
+                {
+                    const unsigned long c = tile[y * COVER_SIZE + x];
+                    r += (c >> 16) & 0xFF;
+                    g += (c >> 8) & 0xFF;
+                    b += c & 0xFF;
+                    ++count;
+                }
+            unsigned short *to = rgb[0][by * n + bx];
+            to[0] = (unsigned short)(r * 256 / count);
+            to[1] = (unsigned short)(g * 256 / count);
+            to[2] = (unsigned short)(b * 256 / count);
+        }
+    int from = 0;
+    for (int pass = 0; pass < 3; ++pass, from ^= 1)
+        for (int y = 0; y < n; ++y)
+            for (int x = 0; x < n; ++x)
+            {
+                unsigned long sum[3] = { 0, 0, 0 };
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx)
+                    {
+                        const int sx = x + dx < 0 ? 0 : (x + dx >= n ? n - 1 : x + dx);
+                        const int sy = y + dy < 0 ? 0 : (y + dy >= n ? n - 1 : y + dy);
+                        for (int c = 0; c < 3; ++c)
+                            sum[c] += rgb[from][sy * n + sx][c];
+                    }
+                for (int c = 0; c < 3; ++c)
+                    rgb[from ^ 1][y * n + x][c] = (unsigned short)(sum[c] / 9);
+            }
+    for (int i = 0; i < n * n; ++i)
+        out[i] = 0xFF000000 | ((unsigned long)(rgb[from][i][0] >> 8) << 16) |
+                 ((unsigned long)(rgb[from][i][1] >> 8) << 8) | (unsigned long)(rgb[from][i][2] >> 8);
+}
+
+// The banner beside the front, and the Store's halved; the library's with
+// its blurred copy after it. malloc'd, or NULL.
 static unsigned long *MakeTile(const unsigned long *front, unsigned long titleId, bool forStore)
 {
     unsigned long *tile = ComposeTile(front, TileBanner(titleId));
@@ -2377,6 +2535,8 @@ static unsigned long *MakeTile(const unsigned long *front, unsigned long titleId
         free(tile);
         tile = half;
     }
+    else if (tile != NULL)
+        BlurFront(tile, tile + COVER_SIZE * COVER_SIZE);
     return tile;
 }
 
@@ -2387,6 +2547,7 @@ static void HandOver(unsigned long titleId, unsigned long *tile, bool forStore)
     data.titleId = titleId;
     data.pixels = tile;
     data.side = forStore ? COVER_STORE_SIZE : COVER_SIZE;
+    data.blurred = forStore ? NULL : tile + COVER_SIZE * COVER_SIZE;
     data.forStore = forStore;
     if (forStore)
         g_ready[g_readyCount++] = data;

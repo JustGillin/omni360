@@ -29,6 +29,14 @@ bool IsDiscPath(const char *path)
     return path != NULL && _strnicmp(path, "Dvd:", 4) == 0;
 }
 
+const char *LibraryDrive(int i)
+{
+    for (int d = 0; d < (int)(sizeof(kDrives) / sizeof(kDrives[0])); ++d)
+        if (!IsDiscPath(kDrives[d]) && !IsCompatPath(kDrives[d]) && i-- == 0)
+            return kDrives[d];
+    return NULL;
+}
+
 bool IsMemoryUnitPath(const char *path)
 {
     return path != NULL && (_stricmp(path, "OnBoardMU:") == 0 ||

@@ -33,6 +33,7 @@ animation is viable.
 #include "AtgConsole.h"
 #include "AtgFont.h"
 #include "OutputConsole.h"
+#include "Behind.h"
 #include "UiText.h" // XUI-backed text renderer; replaced ATG::Font
 #include "Strings.h" // Tr() - every string the UI shows
 #include "ImageDecode.h" // the image widget's picture
@@ -334,7 +335,11 @@ static void ReleaseIndieTile(); // with the Store's letters
 // range and still have its corners rounded in the right place.
 //
 // Everything is lerp/step arithmetic with no branches, so the compiler has no
-// flow control to get wrong; a shape costs a few dozen ALU ops a pixel.
+// flow control to get wrong; a shape costs a few dozen ALU ops a pixel. Most
+// of a page is plain fills - its tiles, cards and pictures - which need few of
+// them, so a fill and an outline or shadow each have a shader with only their
+// own part of the same arithmetic. With the one for everything, the Store's
+// front page took 11 of the 16 ms there are at 1080p (2026-12-31).
 static const char g_strShapeShader[] =
     "struct VS_IN\n"
     "{\n"
@@ -399,10 +404,45 @@ static const char g_strShapeShader[] =
     "    color = lerp(color, lerp(GradB, Tint, used), isRing);\n"
     "    color.a *= cover;\n"
     "    return color;\n"
+    "}\n"
+    "float BoxDistance( float2 pixel )\n"
+    "{\n"
+    "    float2 halfSize = ShapeRect.zw * 0.5;\n"
+    "    float r = ShapeParams.x;\n"
+    "    float2 q = abs(pixel - ShapeRect.xy - halfSize) - (halfSize - r);\n"
+    "    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;\n"
+    "}\n"
+    "float4 ShapeColor( VS_OUT In )\n"
+    "{\n"
+    "    float t = dot(saturate((In.Pixel - GradRect.xy) / GradRect.zw), GradAxis.xy);\n"
+    "    return tex2D( QuadTexture, In.TexCoord0 ) * Tint * lerp( GradA, GradB, t );\n"
+    "}\n"
+    // A fill: no stroke, no blur, a box.
+    "float4 FillPixelShader( VS_OUT In ) : COLOR0\n"
+    "{\n"
+    "    float4 color = ShapeColor(In);\n"
+    "    color.a *= saturate(0.5 - BoxDistance(In.Pixel));\n"
+    "    return color;\n"
+    "}\n"
+    // A box's outline, its shadow, or an outline's glow.
+    "float4 EdgePixelShader( VS_OUT In ) : COLOR0\n"
+    "{\n"
+    "    float d = BoxDistance(In.Pixel);\n"
+    "    float fill = saturate(0.5 - d);\n"
+    "    float stroke = fill * saturate(0.5 + d + ShapeParams.y);\n"
+    "    float cover = lerp(fill, stroke, step(0.001, ShapeParams.y));\n"
+    "    float soft = saturate(1.0 - d / max(ShapeParams.z, 0.001));\n"
+    "    soft *= lerp(1.0, saturate(0.5 + d), step(0.001, ShapeParams.y) * step(0.001, ShapeParams.z));\n"
+    "    cover = lerp(cover, soft * soft, step(0.001, ShapeParams.z));\n"
+    "    float4 color = ShapeColor(In);\n"
+    "    color.a *= cover;\n"
+    "    return color;\n"
     "}\n";
 
 static D3DVertexShader *g_pShapeVertexShader = NULL;
-static D3DPixelShader *g_pShapePixelShader = NULL;
+static D3DPixelShader *g_pShapePixelShader = NULL; // everything: rings and lines
+static D3DPixelShader *g_pFillPixelShader = NULL;  // NULL if it didn't compile: the one for everything then
+static D3DPixelShader *g_pEdgePixelShader = NULL;  // likewise
 
 // False if the shape shaders didn't compile - shapes then fall back to plain
 // square quads (see DrawShape), so the UI loses its corners rather than
@@ -667,7 +707,11 @@ static const char g_strScreenFxShader[] =
 // turning, round a drifting point, down - summed and taken through a sine
 // again to light the Colour and the second colour over the background.
 // c2/c3 the background top and foot, c4 the Colour with Glow in a, c5 the
-// second colour, c6.x Starfield's star size or Plasma's scale.
+// second colour, c6.x Starfield's star size or Plasma's scale. Starfield's
+// four sheets are worked out side by side, a sheet in each of xyzw, with what's
+// the same all over the screen coming in: c7 how far out each has got, c8 how
+// bright it is, c6.x how sharply a star fades (made one after another, with
+// three sines a sheet, they took 15 ms at 1080p, and Home ran at 30 fps).
 static const char g_strStarPlasmaShader[] =
     "struct VS_OUT\n"
     "{\n"
@@ -680,30 +724,29 @@ static const char g_strStarPlasmaShader[] =
     "uniform float4 AnA : register(c4);\n"
     "uniform float4 AnB : register(c5);\n"
     "uniform float4 AnShape : register(c6);\n"
-    "float AnHash( float2 p )\n"
-    "{\n"
-    "    return frac( sin( dot( p, float2( 127.1, 311.7 ) ) ) * 43758.5453 );\n"
-    "}\n"
+    "uniform float4 StarScale : register(c7);\n"
+    "uniform float4 StarLight : register(c8);\n"
     "float4 StarPixelShader( VS_OUT In ) : COLOR0\n"
     "{\n"
     "    float2 uv = In.Pixel * AmbFrame.yz;\n"
     "    float2 c = ( uv - 0.5 ) * float2( AmbFrame.w, 1.0 );\n"
     "    float3 col = lerp( AnTop.rgb, AnBottom.rgb, uv.y );\n"
     "    col += AnB.rgb * AnA.a * 0.18 * exp( -length( c ) * 2.5 );\n"
-    "    float r = AnShape.x;\n"
-    "    for ( int i = 0; i < 4; i++ )\n"
-    "    {\n"
-    "        float depth = frac( AmbFrame.x * 0.12 + i * 0.25 );\n"
-    "        float scale = lerp( 16.0, 0.8, depth );\n"
-    "        float fade = smoothstep( 0.0, 0.3, depth ) * smoothstep( 1.0, 0.8, depth );\n"
-    "        float2 g = c * scale + float2( i * 31.7, i * 17.3 );\n"
-    "        float2 id = floor( g );\n"
-    "        float2 f = frac( g ) - 0.5;\n"
-    "        float2 o = float2( AnHash( id + 1.7 ), AnHash( id + 3.1 ) ) - 0.5;\n"
-    "        float d = length( f - o * 0.7 );\n"
-    "        float star = ( exp( -d * d / ( r * r ) ) * 0.5 + exp( -d * d / ( r * r * 0.12 ) ) ) * step( 0.35, AnHash( id ) );\n"
-    "        col += lerp( float3( 1.0, 1.0, 1.0 ), AnA.rgb, 0.25 ) * star * fade * ( 0.4 + 0.8 * AnA.a );\n"
-    "    }\n"
+    "    float4 gx = c.x * StarScale + float4( 0.0, 31.7, 63.4, 95.1 );\n"
+    "    float4 gy = c.y * StarScale + float4( 0.0, 17.3, 34.6, 51.9 );\n"
+    // Which square of its sheet this is, and from that whether it has a star
+    // and where in it.
+    "    float4 s = sin( floor( gx ) * 127.1 + floor( gy ) * 311.7 );\n"
+    "    float4 dx = frac( gx ) - 0.15 - 0.7 * frac( s * 43758.5453 );\n"
+    "    float4 dy = frac( gy ) - 0.15 - 0.7 * frac( s * 22578.1459 );\n"
+    // Its glow; and its bright middle, a glow a third as wide, which is this
+    // one to the eighth power.
+    "    float4 glow = exp2( -( dx * dx + dy * dy ) * AnShape.x );\n"
+    "    float4 core = glow * glow;\n"
+    "    core *= core;\n"
+    "    core *= core;\n"
+    "    float4 star = ( glow * 0.5 + core ) * step( 0.35, frac( s * 19642.349 ) );\n"
+    "    col += lerp( float3( 1.0, 1.0, 1.0 ), AnA.rgb, 0.25 ) * dot( star, StarLight );\n"
     "    col += ( frac( dot( In.Pixel, float2( 0.0637, 0.1051 ) ) ) - 0.5 ) * 0.005;\n"
     "    return float4( col, 1.0 );\n"
     "}\n"
@@ -935,9 +978,167 @@ static D3DPixelShader *g_pOgWallPixelShader = NULL; // NULL: the Original Xbox w
 // rather than a black screen.
 static bool g_ambientReady = false;
 
+// The shaders as compiled, kept from one start to the next: compiling them
+// was most of the 1.1 s the UI takes to start (2026-12-31), and what comes
+// out only changes when their source does. Each is kept by a hash of its
+// source, its name and its profile, with a sum of its own - a damaged one is
+// compiled again rather than given to the GPU.
+#define SHADER_CACHE_FILE  "game:\\Shaders.cache"
+#define SHADER_CACHE_MAGIC 0x4F534831 // "OSH1"
+#define SHADER_CACHE_MOST  64
+#define SHADER_CACHE_BYTES (1024 * 1024) // a bigger file isn't one of these
+
+struct KeptShader
+{
+    unsigned long long key, sum;
+    unsigned long size;
+    BYTE *code;
+    bool used; // by this version: the rest aren't written again
+};
+static KeptShader g_keptShaders[SHADER_CACHE_MOST];
+static int g_keptShaderCount = 0;
+static bool g_shadersCompiled = false; // any that weren't kept
+
+static unsigned long long Hash64(const void *data, size_t size, unsigned long long hash = 14695981039346656037ULL)
+{
+    for (size_t i = 0; i < size; ++i)
+        hash = (hash ^ ((const unsigned char *)data)[i]) * 1099511628211ULL; // FNV-1a
+    return hash;
+}
+
+static bool KeepShader(unsigned long long key, unsigned long long sum, const void *code, unsigned long size, bool used)
+{
+    if (g_keptShaderCount >= SHADER_CACHE_MOST)
+        return false;
+    KeptShader &k = g_keptShaders[g_keptShaderCount];
+    k.code = (BYTE *)malloc(size);
+    if (k.code == NULL)
+        return false;
+    memcpy(k.code, code, size);
+    k.key = key;
+    k.sum = sum;
+    k.size = size;
+    k.used = used;
+    g_keptShaderCount++;
+    return true;
+}
+
+struct ShaderFileEntry
+{
+    unsigned long long key, sum;
+    unsigned long size, unused;
+};
+
+static void ReadKeptShaders()
+{
+    FILE *f = fopen(SHADER_CACHE_FILE, "rb");
+    if (f == NULL)
+        return;
+    fseek(f, 0, SEEK_END);
+    const long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    BYTE *bytes = (size > 8 && size <= SHADER_CACHE_BYTES) ? (BYTE *)malloc(size) : NULL;
+    const bool read = bytes != NULL && fread(bytes, 1, size, f) == (size_t)size;
+    fclose(f);
+    if (read && *(const DWORD *)bytes == SHADER_CACHE_MAGIC)
+    {
+        const long count = *(const long *)(bytes + 4);
+        long at = 8;
+        for (long i = 0; i < count && at + (long)sizeof(ShaderFileEntry) <= size; ++i)
+        {
+            ShaderFileEntry e;
+            memcpy(&e, bytes + at, sizeof(e));
+            at += sizeof(e);
+            if (e.size == 0 || e.size > (unsigned long)(size - at) || Hash64(bytes + at, e.size) != e.sum)
+                break;
+            if (!KeepShader(e.key, e.sum, bytes + at, e.size, false))
+                break;
+            at += e.size;
+        }
+    }
+    free(bytes);
+}
+
+struct ShaderFile
+{
+    unsigned long size;
+    BYTE bytes[1]; // that many
+};
+
+static void WriteShaderFile(void *with)
+{
+    ShaderFile *file = (ShaderFile *)with;
+    static const char temp[] = SHADER_CACHE_FILE ".tmp";
+    FILE *f = fopen(temp, "wb");
+    if (f != NULL)
+    {
+        const bool written = fwrite(file->bytes, 1, file->size, f) == file->size;
+        if (fclose(f) == 0 && written)
+        {
+            remove(SHADER_CACHE_FILE);
+            rename(temp, SHADER_CACHE_FILE);
+        }
+        else
+            remove(temp);
+    }
+    free(file);
+}
+
+// Once every shader's made: what's kept goes, written first - behind the
+// start - if any had to be compiled.
+static void FinishKeptShaders()
+{
+    unsigned long size = 8;
+    long count = 0;
+    for (int i = 0; i < g_keptShaderCount; ++i)
+    {
+        if (g_keptShaders[i].used)
+        {
+            size += sizeof(ShaderFileEntry) + g_keptShaders[i].size;
+            count++;
+        }
+    }
+    dprintf("[ui] %ld shaders, %s\n", count, g_shadersCompiled ? "compiled" : "as kept");
+    ShaderFile *file = g_shadersCompiled ? (ShaderFile *)malloc(sizeof(ShaderFile) + size) : NULL;
+    if (file != NULL)
+    {
+        file->size = size;
+        *(DWORD *)file->bytes = SHADER_CACHE_MAGIC;
+        *(long *)(file->bytes + 4) = count;
+        unsigned long at = 8;
+        for (int i = 0; i < g_keptShaderCount; ++i)
+        {
+            const KeptShader &k = g_keptShaders[i];
+            if (!k.used)
+                continue;
+            const ShaderFileEntry e = { k.key, k.sum, k.size, 0 };
+            memcpy(file->bytes + at, &e, sizeof(e));
+            memcpy(file->bytes + at + sizeof(e), k.code, k.size);
+            at += sizeof(e) + k.size;
+        }
+        RunBehind(WriteShaderFile, file);
+    }
+    for (int i = 0; i < g_keptShaderCount; ++i)
+        free(g_keptShaders[i].code);
+    g_keptShaderCount = 0;
+}
+
 static bool CompileShader(const char *source, size_t length, const char *entry, const char *profile,
                           ID3DXBuffer **out)
 {
+    unsigned long long key = Hash64(source, length);
+    key = Hash64(entry, strlen(entry) + 1, key);
+    key = Hash64(profile, strlen(profile) + 1, key);
+    for (int i = 0; i < g_keptShaderCount; ++i)
+    {
+        KeptShader &k = g_keptShaders[i];
+        if (k.key != key || FAILED(D3DXCreateBuffer(k.size, out)))
+            continue;
+        memcpy((*out)->GetBufferPointer(), k.code, k.size);
+        k.used = true;
+        return true;
+    }
+
     ID3DXBuffer *errors = NULL;
     HRESULT hr = D3DXCompileShader(source, length,
                                    NULL, NULL, entry, profile, 0, out, &errors, NULL);
@@ -948,7 +1149,12 @@ static bool CompileShader(const char *source, size_t length, const char *entry, 
     }
     if (errors != NULL)
         errors->Release();
-    return SUCCEEDED(hr);
+    if (FAILED(hr))
+        return false;
+    g_shadersCompiled = true;
+    const unsigned long size = (*out)->GetBufferSize();
+    KeepShader(key, Hash64((*out)->GetBufferPointer(), size), (*out)->GetBufferPointer(), size, true);
+    return true;
 }
 
 static void CreateShapeShaders()
@@ -968,6 +1174,19 @@ static void CreateShapeShaders()
     code->Release();
     if (FAILED(hr))
         return;
+
+    if (CompileShader(g_strShapeShader, sizeof(g_strShapeShader) - 1, "FillPixelShader", "ps.2.0", &code))
+    {
+        if (FAILED(g_pd3dDevice->CreatePixelShader((DWORD *)code->GetBufferPointer(), &g_pFillPixelShader)))
+            g_pFillPixelShader = NULL;
+        code->Release();
+    }
+    if (CompileShader(g_strShapeShader, sizeof(g_strShapeShader) - 1, "EdgePixelShader", "ps.2.0", &code))
+    {
+        if (FAILED(g_pd3dDevice->CreatePixelShader((DWORD *)code->GetBufferPointer(), &g_pEdgePixelShader)))
+            g_pEdgePixelShader = NULL;
+        code->Release();
+    }
 
     g_shapesReady = true;
 }
@@ -1079,8 +1298,7 @@ static bool CreateQuadResources()
 
     ID3DXBuffer *pShaderCode = NULL;
 
-    if (FAILED(D3DXCompileShader(g_strQuadShader, sizeof(g_strQuadShader) - 1,
-                                 NULL, NULL, "QuadVertexShader", "vs.2.0", 0, &pShaderCode, NULL, NULL)))
+    if (!CompileShader(g_strQuadShader, sizeof(g_strQuadShader) - 1, "QuadVertexShader", "vs.2.0", &pShaderCode))
         return false;
 
     HRESULT hr = g_pd3dDevice->CreateVertexShader((DWORD *)pShaderCode->GetBufferPointer(), &g_pQuadVertexShader);
@@ -1088,8 +1306,7 @@ static bool CreateQuadResources()
     if (FAILED(hr))
         return false;
 
-    if (FAILED(D3DXCompileShader(g_strQuadShader, sizeof(g_strQuadShader) - 1,
-                                 NULL, NULL, "QuadPixelShader", "ps.2.0", 0, &pShaderCode, NULL, NULL)))
+    if (!CompileShader(g_strQuadShader, sizeof(g_strQuadShader) - 1, "QuadPixelShader", "ps.2.0", &pShaderCode))
         return false;
 
     hr = g_pd3dDevice->CreatePixelShader((DWORD *)pShaderCode->GetBufferPointer(), &g_pQuadPixelShader);
@@ -1138,8 +1355,11 @@ static bool CreateQuadResources()
 //
 // Kept at the source size, never resampled: a thumbnail's 64x64, a tile at
 // most 512x512, a wallpaper 1280x720.
+static void MeterTexture(); // with the frame meter
+
 static D3DTexture *CreateTextureFromArgb(const unsigned long *pixels, unsigned long w, unsigned long h)
 {
+    MeterTexture();
     D3DTexture *tex = NULL;
     if (FAILED(g_pd3dDevice->CreateTexture(w, h, 1, 0, D3DFMT_LIN_A8R8G8B8, D3DPOOL_MANAGED, &tex, NULL)))
         return NULL;
@@ -1151,9 +1371,13 @@ static D3DTexture *CreateTextureFromArgb(const unsigned long *pixels, unsigned l
         return NULL;
     }
 
-    // A row at a time: texture memory takes long sequential writes best.
-    for (unsigned long y = 0; y < h; ++y)
-        memcpy((BYTE *)lr.pBits + y * lr.Pitch, pixels + y * w, w * sizeof(DWORD));
+    // In one long write, which texture memory takes best; a row at a time
+    // where its rows are padded.
+    if ((unsigned long)lr.Pitch == w * sizeof(DWORD))
+        XMemCpyStreaming(lr.pBits, pixels, w * h * sizeof(DWORD));
+    else
+        for (unsigned long y = 0; y < h; ++y)
+            memcpy((BYTE *)lr.pBits + y * lr.Pitch, pixels + y * w, w * sizeof(DWORD));
 
     tex->UnlockRect(0);
     return tex;
@@ -1541,6 +1765,100 @@ static void ColorToFloat4(D3DCOLOR c, float *out)
     out[3] = ((c >> 24) & 0xFF) / 255.0f; // A
 }
 
+// ---------------------------------------------------------------------------
+// Frame meter
+// ---------------------------------------------------------------------------
+//
+// Where every frame's time goes, added up: the work between frames, drawing
+// (this thread's part), what the GPU still had to do after that, and handing
+// the frame over. Since Suspend at the end of each frame waits for the GPU,
+// the two parts of drawing come one after the other rather than at once, and
+// a frame is late when they don't fit in 1/60 s with the rest.
+//
+// The totals only ever go up: read over XBDM (their address is in the log),
+// two readings a few seconds apart give what's between them. What the GPU
+// takes is only told apart from waiting for the TV while splitGpu is set,
+// over XBDM too. The log has a line for each page left (LogPageFrames), so
+// one that someone sends in says which page was slow.
+enum { FRAME_BUCKETS = 6 }; // up to 17.5, 25, 34, 51 and 101 ms, and longer
+struct FrameMeter
+{
+    unsigned long magic; // 'FMTR'
+    unsigned long splitGpu;
+    unsigned long frames;
+    unsigned long bucket[FRAME_BUCKETS];
+    // Microseconds.
+    unsigned long update, draw, gpu, present, suspend, pace, textDraw, textMeasure;
+    unsigned long quads, shapes, texts, measures;
+    unsigned long quadPixels, shapePixels; // in thousands, cut to the screen
+    unsigned long textures;                // made
+    unsigned long page;
+};
+static FrameMeter g_meter;
+
+static double g_meterMark = 0.0;    // the last thing timed
+static double g_meterShown = 0.0;   // the last frame's Present
+
+// The time since the last mark, added to one of the meter's.
+static void MeterTo(unsigned long *part)
+{
+    const double now = TimerMs();
+    if (g_meterMark > 0.0 && now - g_meterMark < 60000.0)
+        *part += (unsigned long)((now - g_meterMark) * 1000.0);
+    g_meterMark = now;
+}
+
+static void MeterPixels(unsigned long *to, float x, float y, float w, float h)
+{
+    const float x0 = x > 0.0f ? x : 0.0f, y0 = y > 0.0f ? y : 0.0f;
+    const float x1 = x + w < g_screenW ? x + w : g_screenW, y1 = y + h < g_screenH ? y + h : g_screenH;
+    if (x1 > x0 && y1 > y0)
+        *to += (unsigned long)((x1 - x0) * (y1 - y0) * 0.001f + 0.5f);
+}
+
+static void MeterTexture()
+{
+    ++g_meter.textures;
+}
+
+static void MeterFrameShown()
+{
+    static const double kUpTo[FRAME_BUCKETS - 1] = { 17.5, 25.0, 34.0, 51.0, 101.0 };
+    const double now = TimerMs(), ms = now - g_meterShown;
+    if (g_meterShown > 0.0)
+    {
+        int b = 0;
+        while (b < FRAME_BUCKETS - 1 && ms > kUpTo[b])
+            ++b;
+        ++g_meter.bucket[b];
+        ++g_meter.frames;
+    }
+    g_meterShown = now;
+    g_meter.texts = g_uiTextTally.drawn;
+    g_meter.measures = g_uiTextTally.measured;
+    g_meter.textDraw = (unsigned long)(g_uiTextTally.drawTicks / 50);
+    g_meter.textMeasure = (unsigned long)(g_uiTextTally.measureTicks / 50);
+}
+
+// The page being left's frames since it came up, by its number (UiSetPage).
+static void LogPageFrames()
+{
+    static unsigned long frames = 0, bucket[FRAME_BUCKETS] = { 0 }; // as they were when it did
+    unsigned long over[FRAME_BUCKETS]; // over 17.5 ms, over 25...
+    unsigned long sum = 0;
+    for (int b = FRAME_BUCKETS - 1; b >= 0; --b)
+    {
+        over[b] = sum;
+        sum += g_meter.bucket[b] - bucket[b];
+        bucket[b] = g_meter.bucket[b];
+    }
+    const unsigned long shown = g_meter.frames - frames;
+    frames = g_meter.frames;
+    if (shown >= 60)
+        dprintf("[timing] page %lu: %lu frames, %.1f%% late, %lu over 34 ms, %lu over 101 ms\n", g_meter.page, shown,
+                100.0 * over[0] / shown, over[2], over[4]);
+}
+
 // The state every textured quad is drawn with - DrawQuadCorners' and the
 // terminal startup screen's glyph batches. EndQuadDraw after.
 static void BeginQuadDraw(D3DTexture *texture, D3DCOLOR tint, D3DCOLOR gradA, D3DCOLOR gradB, bool vertical)
@@ -1621,6 +1939,8 @@ static void EndQuadDraw()
 static void DrawQuadCorners(D3DTexture *texture, const float *xy, const float *uv,
                             D3DCOLOR tint, D3DCOLOR gradA, D3DCOLOR gradB, bool vertical)
 {
+    ++g_meter.quads;
+    MeterPixels(&g_meter.quadPixels, xy[0], xy[1], xy[4] - xy[0], xy[5] - xy[1]);
     BeginQuadDraw(texture, tint, gradA, gradB, vertical);
 
     // Xbox 360 needs vertex data submitted through BeginVertices/EndVertices
@@ -3173,6 +3493,9 @@ static void DrawShape(D3DTexture *texture, float x, float y, float w, float h, f
         return;
     }
 
+    ++g_meter.shapes;
+    MeterPixels(&g_meter.shapePixels, x - pad, y - pad, w + pad * 2.0f, h + pad * 2.0f);
+
     float tintF[4], gradAF[4], gradBF[4];
     ColorToFloat4(tint, tintF);
     ColorToFloat4(gradA, gradAF);
@@ -3208,7 +3531,15 @@ static void DrawShape(D3DTexture *texture, float x, float y, float w, float h, f
     g_pd3dDevice->SetVertexDeclaration(g_pQuadVertexDecl);
     g_pd3dDevice->SetVertexShader(g_pShapeVertexShader);
     g_pd3dDevice->SetVertexShaderConstantF(8, g_camConst, 1);
-    g_pd3dDevice->SetPixelShader(g_pShapePixelShader);
+    D3DPixelShader *shader = g_pShapePixelShader;
+    if (!style.ring && !style.line)
+    {
+        const bool edge = style.stroke > 0.0f || style.blur > 0.0f;
+        D3DPixelShader *own = edge ? g_pEdgePixelShader : g_pFillPixelShader;
+        if (own != NULL)
+            shader = own;
+    }
+    g_pd3dDevice->SetPixelShader(shader);
 
     g_pd3dDevice->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
     g_pd3dDevice->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
@@ -5296,6 +5627,7 @@ bool InitGameListUI()
     if (g_pd3dDevice == NULL)
         return false;
 
+    ReadKeptShaders();
     if (!CreateQuadResources())
         return false;
 
@@ -5306,6 +5638,7 @@ bool InitGameListUI()
     // Optional too: without it Home's background is a plain gradient.
     CreateAmbientShader();
     dprintf("[ui] ambient shader %s\n", g_ambientReady ? "ready" : "unavailable - drawing a flat wash");
+    FinishKeptShaders();
 
     // The path argument is accepted and ignored - UiFont loads selawk.ttf
     // through XUI.
@@ -5326,6 +5659,9 @@ bool InitGameListUI()
     // Optional: without it, there's no avatar.
     AvatarStart(g_pd3dDevice);
 
+    g_meter.magic = 0x464D5452; // 'FMTR'
+    dprintf("[ui] frame meter at 0x%08lx\n", (unsigned long)&g_meter);
+
     g_Initialized = true;
     return true;
 }
@@ -5343,7 +5679,7 @@ void ShutdownGameListUI()
     if (!g_Initialized)
         return;
 
-    ReleaseIcons(); // cover art is held for the whole session - see EnsureIconsLoaded
+    ReleaseIcons();
     ReleaseBoxArt();
     ReleaseStoreArt();
     ReleaseIndieTile();
@@ -5363,6 +5699,8 @@ void ShutdownGameListUI()
     if (g_pOgWallPixelShader != NULL) { g_pOgWallPixelShader->Release(); g_pOgWallPixelShader = NULL; }
     if (g_pAmbientVertexShader != NULL) { g_pAmbientVertexShader->Release(); g_pAmbientVertexShader = NULL; }
     if (g_pShapePixelShader != NULL) { g_pShapePixelShader->Release(); g_pShapePixelShader = NULL; }
+    if (g_pFillPixelShader != NULL) { g_pFillPixelShader->Release(); g_pFillPixelShader = NULL; }
+    if (g_pEdgePixelShader != NULL) { g_pEdgePixelShader->Release(); g_pEdgePixelShader = NULL; }
     if (g_pShapeVertexShader != NULL) { g_pShapeVertexShader->Release(); g_pShapeVertexShader = NULL; }
     if (g_pQuadPixelShader != NULL) { g_pQuadPixelShader->Release(); g_pQuadPixelShader = NULL; }
     if (g_pQuadVertexShader != NULL) { g_pQuadVertexShader->Release(); g_pQuadVertexShader = NULL; }
@@ -5393,6 +5731,8 @@ struct Icon
     D3DTexture *texture;
     D3DTexture *average; // 1x1: the image's average colour, which fills its tile
     float aspect; // source width / source height
+    bool looked;  // decoded, or there's none: LibraryIcon
+    DWORD wantedAt; // when it was first drawn without a cover
 };
 
 // The average colour as a 1x1 texture, from decoded pixels. Transparent
@@ -5552,17 +5892,11 @@ static void DrawIconFitted(const Icon *icon, float boxX, float boxY, float boxSi
              w, h, 0xFFFFFFFF);
 }
 
-// Cover art, loaded once and kept for the life of the UI.
-//
-// This used to be a local array built on entry and released on exit, which was
-// fine when the list was shown exactly once. Now that it's the app's root
-// screen and the user returns to it after every download, that meant
-// re-reading and re-decoding the whole library - 27 STFS header reads and 27
-// PNG decodes - every single time they backed out of a pack. Freed in
-// ShutdownGameListUI.
+// The library's icons, by position in it, each decoded the first time it's
+// drawn (LibraryIcon) and kept until the library changes.
 static Icon *g_icons = NULL;
 static int g_iconCount = 0;
-static int g_iconsBuilt = 0; // the first this many have been through BuildIcons
+static const InstalledGame *g_iconGames = NULL; // whose they are
 
 static void ReleaseIcons()
 {
@@ -5580,7 +5914,7 @@ static void ReleaseIcons()
     free(g_icons);
     g_icons = NULL;
     g_iconCount = 0;
-    g_iconsBuilt = 0;
+    g_iconGames = NULL;
 }
 
 void ReleaseGameListIcons()
@@ -5588,104 +5922,58 @@ void ReleaseGameListIcons()
     ReleaseIcons();
 }
 
-// Builds up to maxNew more of the library's icons - all of them when maxNew is
-// 0 - and says whether they're all done. Startup builds a few a frame behind
-// its loading screen, so the library's first frame has nothing left to do.
-static bool BuildIcons(const InstalledGame *games, int gameCount, int maxNew)
+// The icons for these games, none of them decoded yet: LibraryIcon does each
+// as it's drawn. NULL if there's no memory for them.
+static Icon *LibraryIcons(const InstalledGame *games, int gameCount)
 {
-    static int fromStfs = 0, placeholders = 0;
-    static double took = 0.0;
-
     if (g_icons == NULL || g_iconCount != gameCount)
     {
         ReleaseIcons();
-
-        // Installed-game libraries on a modded 360 are realistically dozens,
-        // not thousands, of titles, and each image is at most 16KB of source
-        // PNG, so loading the lot up front is a bounded one-time cost rather
-        // than something that needs lazy/scroll-triggered loading.
         g_icons = (Icon *)malloc(sizeof(Icon) * gameCount);
         if (g_icons == NULL)
-            return true;
-
+            return NULL;
         g_iconCount = gameCount;
         memset(g_icons, 0, sizeof(Icon) * gameCount);
-        fromStfs = placeholders = 0;
-        took = 0.0;
+        for (int i = 0; i < gameCount; ++i)
+            g_icons[i].aspect = 1.0f;
     }
+    g_iconGames = games;
+    return g_icons;
+}
 
-    if (g_iconsBuilt >= gameCount)
-        return true; // already loaded for this library
-
+// Decodes game's icon into icon: the images the scan kept, so nothing is read
+// from disk here. No data means the package genuinely has none, while data
+// that failed means D3DX refused something that was there - the two need
+// opposite responses, so the log says which.
+static void DecodeIcon(const InstalledGame &game, Icon *icon)
+{
     const double start = TimerMs();
-    const int end = (maxNew > 0 && g_iconsBuilt + maxNew < gameCount) ? g_iconsBuilt + maxNew : gameCount;
+    const bool hadImageData = (game.titleThumbnail != NULL || game.contentThumbnail != NULL);
+    if (game.titleThumbnail != NULL)
+        CreateIconTexture(game.titleThumbnail, game.titleThumbnailSize, icon, "title thumbnail", game.displayName);
 
-    for (int i = g_iconsBuilt; i < end; ++i)
+    // Second embedded image - GOD converters frequently leave the title
+    // thumbnail zeroed while this one survives.
+    if (icon->texture == NULL && game.contentThumbnail != NULL)
+        CreateIconTexture(game.contentThumbnail, game.contentThumbnailSize, icon, "content thumbnail",
+                          game.displayName);
+
+    if (icon->texture == NULL)
     {
-        g_icons[i].texture = NULL;
-        g_icons[i].average = NULL;
-        g_icons[i].aspect = 1.0f;
-
-        // The images the scan kept, so nothing is read from disk here. No
-        // data means the package genuinely has none, while data that failed
-        // means D3DX refused something that was there - the two need
-        // opposite responses, so the placeholder report says which.
-        const InstalledGame &game = games[i];
-        const bool hadImageData = (game.titleThumbnail != NULL || game.contentThumbnail != NULL);
-
-        if (game.titleThumbnail != NULL)
-            CreateIconTexture(game.titleThumbnail, game.titleThumbnailSize, &g_icons[i],
-                              "title thumbnail", game.displayName);
-
-        // Second embedded image - GOD converters frequently leave the title
-        // thumbnail zeroed while this one survives.
-        if (g_icons[i].texture == NULL && game.contentThumbnail != NULL)
-            CreateIconTexture(game.contentThumbnail, game.contentThumbnailSize, &g_icons[i],
-                              "content thumbnail", game.displayName);
-
-        if (g_icons[i].texture != NULL)
-            fromStfs++;
-
-        if (g_icons[i].texture == NULL)
-        {
-            // Name them. A bare count says three titles came up empty but not
-            // WHICH three, and that's the part worth acting on - it's the
-            // difference between "some GOD conversions dropped their
-            // thumbnails" and "a whole content type isn't being handled".
-            // Capped so a library that finds no art at all doesn't flood the
-            // log.
-            if (placeholders < 10)
-                dprintf("  No cover art for \"%s\" (Title ID %08lX) - %s\n",
-                        games[i].displayName, games[i].titleId,
-                        hadImageData ? "package HAS artwork, but it could not be decoded (see [icon] lines above)"
-                                     : "package carries no artwork");
-            else if (placeholders == 10)
-                dprintf("  (further titles without cover art not listed)\n");
-
-            placeholders++;
-        }
+        // Named, as which ones have none is the part worth acting on; capped,
+        // so a library with no art at all doesn't flood the log.
+        static int placeholders = 0;
+        if (placeholders < 10)
+            dprintf("  No cover art for \"%s\" (Title ID %08lX) - %s\n", game.displayName, game.titleId,
+                    hadImageData ? "package HAS artwork, but it could not be decoded (see [icon] lines above)"
+                                 : "package carries no artwork");
+        else if (placeholders == 10)
+            dprintf("  (further titles without cover art not listed)\n");
+        placeholders++;
     }
-
-    g_iconsBuilt = end;
-    took += TimerMs() - start;
-    if (g_iconsBuilt < gameCount)
-        return false;
-
-    dprintf("Cover art: %d from package metadata, %d placeholder\n", fromStfs, placeholders);
-    dprintf("[timing] library icons: %.1f ms for %d games\n", took, gameCount);
-    return true;
-}
-
-static void EnsureIconsLoaded(const InstalledGame *games, int gameCount)
-{
-    BuildIcons(games, gameCount, 0);
-}
-
-bool PrepareGameListIcons(const InstalledGame *games, int gameCount, int maxNew)
-{
-    if (!g_Initialized || games == NULL || gameCount <= 0)
-        return true;
-    return BuildIcons(games, gameCount, maxNew);
+    const double took = TimerMs() - start;
+    if (took >= IMAGE_TIMING_LOG_MS)
+        dprintf("[timing] icon %08lX: %.1f ms\n", game.titleId, took);
 }
 
 // ---------------------------------------------------------------------------
@@ -5709,8 +5997,6 @@ bool PrepareGameListIcons(const InstalledGame *games, int gameCount, int maxNew)
 #define BOX_ART_ASK_EVERY 30000
 #define MAX_COVER_ASKS    1280
 #define MAX_WANTED_COVERS 32
-
-#define COVER_BLUR_SIZE 32 // a cover's blurred copy, square: Blurred art tiles stretch it
 
 struct BoxArt
 {
@@ -5827,59 +6113,6 @@ static D3DTexture *BlurredBoxArt(D3DTexture *cover)
     return NULL;
 }
 
-// A cover's front - the side x side pixels, its banner left out - shrunk to
-// COVER_BLUR_SIZE square by averaging, then blurred by three passes of a box
-// over its neighbours: for Blurred art tiles, which stretch it big. 4 KB.
-static D3DTexture *CreateBlurredFront(const unsigned long *pixels, unsigned long side)
-{
-    const int n = COVER_BLUR_SIZE;
-    static float rgb[2][COVER_BLUR_SIZE * COVER_BLUR_SIZE][3];
-    const unsigned long x0 = side * COVER_BANNER_W / COVER_SIZE;
-    for (int by = 0; by < n; ++by)
-        for (int bx = 0; bx < n; ++bx)
-        {
-            const unsigned long sx0 = x0 + (side - x0) * bx / n, sx1 = x0 + (side - x0) * (bx + 1) / n;
-            const unsigned long sy0 = side * by / n, sy1 = side * (by + 1) / n;
-            float r = 0.0f, g = 0.0f, b = 0.0f;
-            int count = 0;
-            for (unsigned long y = sy0; y < sy1; y += 2)
-                for (unsigned long x = sx0; x < sx1; x += 2)
-                {
-                    const unsigned long c = pixels[y * side + x];
-                    r += (float)((c >> 16) & 0xFF);
-                    g += (float)((c >> 8) & 0xFF);
-                    b += (float)(c & 0xFF);
-                    ++count;
-                }
-            float *out = rgb[0][by * n + bx];
-            out[0] = count > 0 ? r / count : 0.0f;
-            out[1] = count > 0 ? g / count : 0.0f;
-            out[2] = count > 0 ? b / count : 0.0f;
-        }
-    int from = 0;
-    for (int pass = 0; pass < 3; ++pass, from ^= 1)
-        for (int y = 0; y < n; ++y)
-            for (int x = 0; x < n; ++x)
-            {
-                float sum[3] = { 0.0f, 0.0f, 0.0f };
-                for (int dy = -1; dy <= 1; ++dy)
-                    for (int dx = -1; dx <= 1; ++dx)
-                    {
-                        const int sx = x + dx < 0 ? 0 : (x + dx >= n ? n - 1 : x + dx);
-                        const int sy = y + dy < 0 ? 0 : (y + dy >= n ? n - 1 : y + dy);
-                        for (int c = 0; c < 3; ++c)
-                            sum[c] += rgb[from][sy * n + sx][c];
-                    }
-                for (int c = 0; c < 3; ++c)
-                    rgb[from ^ 1][y * n + x][c] = sum[c] / 9.0f;
-            }
-    static unsigned long argb[COVER_BLUR_SIZE * COVER_BLUR_SIZE];
-    for (int i = 0; i < n * n; ++i)
-        argb[i] = 0xFF000000 | ((unsigned long)rgb[from][i][0] << 16) | ((unsigned long)rgb[from][i][1] << 8) |
-                  (unsigned long)rgb[from][i][2];
-    return CreateTextureFromArgb(argb, n, n);
-}
-
 // Whether there's a cover for titleId, without counting it as drawn.
 static bool HaveBoxArt(unsigned long titleId)
 {
@@ -5887,6 +6120,42 @@ static bool HaveBoxArt(unsigned long titleId)
         if (g_boxArt[i].titleId == titleId)
             return true;
     return false;
+}
+
+#define ICON_COVER_WAIT_MS 500 // how long a cover on its way keeps its game's icon from being decoded
+#define ICON_ASK_WAIT_MS   300 // and how long one takes to be asked for (PumpWantedCovers)
+#define ICON_REST_MS       10  // and how long after one before the next: one a frame
+
+static const struct TileArt *TileArtFor(unsigned long titleId); // the Wide tiles' wallpapers, below
+
+// Game i's icon, to draw where it has no cover - decoded now, if it hasn't
+// been and nothing else will fill the tile. The whole library's used to be
+// decoded together at startup and again after every change to it: 8 ms a game,
+// so 0.6 s with the screen frozen for 71 of them (measured 2026-12-31), and
+// nearly all of them never seen, under covers.
+static const Icon *LibraryIcon(const Icon *icons, int i)
+{
+    if (icons == NULL || i < 0 || i >= g_iconCount || g_iconGames == NULL)
+        return NULL;
+    Icon *icon = &g_icons[i];
+    if (icon->looked)
+        return icon;
+    const unsigned long key = GameCoverKey(g_iconGames[i]);
+    // A Wide tile without its wallpaper is the icon's colour, cover or not.
+    if (HaveBoxArt(key) && (g_tileStyle != UI_TILE_WIDE || TileArtFor(g_iconGames[i].titleId) != NULL))
+        return icon;
+    static DWORD decodedAt = 0;
+    const DWORD now = GetTickCount();
+    if (icon->wantedAt == 0)
+        icon->wantedAt = now != 0 ? now : 1;
+    const DWORD waited = now - icon->wantedAt;
+    if (now - decodedAt < ICON_REST_MS || waited < ICON_ASK_WAIT_MS ||
+        (waited < ICON_COVER_WAIT_MS && CoverArtPending(key)))
+        return icon;
+    icon->looked = true;
+    DecodeIcon(g_iconGames[i], icon);
+    decodedAt = GetTickCount();
+    return icon;
 }
 
 // Room for one more: the slot to put it in, the cover drawn longest ago let
@@ -6489,7 +6758,8 @@ void PumpCoverArt()
 
     const double started = TimerMs();
     D3DTexture *texture = CreateTextureFromArgb(data.pixels, data.side, data.side);
-    D3DTexture *blurred = (!forStore && texture != NULL) ? CreateBlurredFront(data.pixels, data.side) : NULL;
+    D3DTexture *blurred = (data.blurred != NULL && texture != NULL)
+                              ? CreateTextureFromArgb(data.blurred, COVER_BLUR_SIZE, COVER_BLUR_SIZE) : NULL;
     free(data.pixels);
     const double took = TimerMs() - started;
     if (took >= IMAGE_TIMING_LOG_MS)
@@ -6663,6 +6933,9 @@ static bool g_pageCovered = false;  // there's no copy: the new page fades in fr
 
 void UiSetPage(int page)
 {
+    if (g_meter.page != (unsigned long)page)
+        LogPageFrames();
+    g_meter.page = (unsigned long)page;
     g_pageKey = page;
 }
 
@@ -7039,6 +7312,7 @@ static void BeginFrameAt(int caller, bool page)
     StartFrameMotion(caller, page, changed);
     if (page)
         g_dropRight = 0.0f;
+    MeterTo(&g_meter.update);
     g_pd3dDevice->Resume();
     ClearClip();
     g_pd3dDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
@@ -8860,7 +9134,15 @@ static void EndFrame()
     }
     g_whoLanding.on = false;
 
+    MeterTo(&g_meter.draw);
+    if (g_meter.splitGpu != 0)
+    {
+        g_pd3dDevice->BlockOnFence(g_pd3dDevice->InsertFence());
+        MeterTo(&g_meter.gpu);
+    }
     g_pd3dDevice->Present(NULL, NULL, NULL, NULL);
+    MeterFrameShown();
+    MeterTo(&g_meter.present);
     // Covers asked for again since the last frame: here, with the device still
     // awake and before any page has taken the next frame's textures. (At the
     // frame's start, Home's view had already taken them - b15:13 crashed
@@ -8895,6 +9177,7 @@ static void EndFrame()
         g_videoLast = NULL;
     }
     g_pd3dDevice->Suspend();
+    MeterTo(&g_meter.suspend);
 }
 
 // Background and sidebar - the quads every frame starts with.
@@ -10042,7 +10325,7 @@ static const Icon *ItemIcon(const LibraryItems &it, int item)
 {
     if (ItemIsDisc(it, item) || it.icons == NULL)
         return NULL;
-    return &it.icons[ItemGameIndex(it, item)];
+    return LibraryIcon(it.icons, ItemGameIndex(it, item));
 }
 
 static const char *ItemName(const LibraryItems &it, int item)
@@ -10084,7 +10367,7 @@ static bool ItemShowsLetter(const LibraryItems &it, int item)
         return g_tileStyle != UI_TILE_WIDE || it.view->coverKeys == NULL ||
                !HasCustomArt(it.view->coverKeys[ItemGameIndex(it, item)], false);
     const Icon *icon = ItemIcon(it, item);
-    return icon != NULL && icon->texture == NULL;
+    return icon != NULL && icon->looked && icon->texture == NULL;
 }
 
 // The letter: the first letter or digit of the name, skipping quotes and
@@ -10341,8 +10624,7 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
     Icon *icons = NULL;
     if (gameCount > 0 && !view.isApps)
     {
-        EnsureIconsLoaded(games, gameCount);
-        icons = (g_iconCount == gameCount) ? g_icons : NULL;
+        icons = LibraryIcons(games, gameCount);
     }
 
     LibraryItems items;
@@ -10914,6 +11196,7 @@ static float g_frameMs = (float)FRAME_MS;
 
 void PaceFrame()
 {
+    MeterTo(&g_meter.update);
     const double now = TimerMs();
     double wait = (g_paceLast > 0.0) ? FRAME_MS - (now - g_paceLast) : FRAME_MS;
     // Present waits for the vertical blank, so a frame that took its time
@@ -10933,6 +11216,7 @@ void PaceFrame()
         g_frameMs = ms;
     }
     g_paceLast = after;
+    MeterTo(&g_meter.pace);
 }
 
 // An easing step that was tuned as "fraction of the way each frame at 60 a
@@ -16477,7 +16761,24 @@ static void DrawAnimatedWallpaper()
         ColorToFloat4(Hsv(fmodf(c[0] + 120.0f, 360.0f), c[1], c[2]), c5);
         // Starfield: each star's size in its cell. Plasma: bigger swirls
         // with a bigger Size.
-        float shape[4] = { stars ? 0.012f + 0.03f * size : 2.2f - 1.6f * size, 0.0f, 0.0f, 0.0f };
+        float shape[4] = { 2.2f - 1.6f * size, 0.0f, 0.0f, 0.0f };
+        if (stars)
+        {
+            const float r = 0.012f + 0.03f * size;
+            shape[0] = 1.442695f / (r * r); // e to the -d2/r2, as a power of two
+            // Each sheet starts far off and small, comes out towards you, and
+            // is out of sight as it begins again.
+            float scale[4], light[4];
+            for (int i = 0; i < 4; ++i)
+            {
+                const float depth = fmodf(clock * 0.12f + i * 0.25f, 1.0f);
+                const float in = Clampf(depth / 0.3f, 0.0f, 1.0f), out = Clampf((1.0f - depth) / 0.2f, 0.0f, 1.0f);
+                scale[i] = 16.0f + (0.8f - 16.0f) * depth;
+                light[i] = in * in * (3.0f - 2.0f * in) * out * out * (3.0f - 2.0f * out) * (0.4f + 0.8f * glow);
+            }
+            g_pd3dDevice->SetPixelShaderConstantF(7, scale, 1);
+            g_pd3dDevice->SetPixelShaderConstantF(8, light, 1);
+        }
         g_pd3dDevice->SetPixelShaderConstantF(1, frame, 1);
         g_pd3dDevice->SetPixelShaderConstantF(2, c2, 1);
         g_pd3dDevice->SetPixelShaderConstantF(3, c3, 1);
@@ -27615,8 +27916,7 @@ void RenderProfileFrame(ProfilePageView &view, const UiHint *hints, int hintCoun
     Icon *icons = NULL;
     if (gameCount > 0)
     {
-        EnsureIconsLoaded(view.games, gameCount);
-        icons = (g_iconCount == gameCount) ? g_icons : NULL;
+        icons = LibraryIcons(view.games, gameCount);
     }
 
     // Its colours once the highlight has rested on it: each game looked at
@@ -27690,10 +27990,10 @@ void RenderProfileFrame(ProfilePageView &view, const UiHint *hints, int hintCoun
         }
 
         const bool have = item.libraryIndex >= 0 && item.libraryIndex < gameCount;
-        const Icon *icon = icons != NULL && have ? &icons[item.libraryIndex] : NULL;
+        const Icon *icon = have ? LibraryIcon(icons, item.libraryIndex) : NULL;
         D3DTexture *art = have ? BoxArtFor(GameCoverKey(view.games[item.libraryIndex])) : StoreCoverFor(item.titleId);
         DrawCoverSquare(art, icon, x + pad, y + pad, artS);
-        if (art == NULL && (icon == NULL || icon->texture == NULL))
+        if (art == NULL && (icon == NULL || (icon->looked && icon->texture == NULL)))
             DrawNavIcon(NAV_ICON_LIBRARY, x + pad + artS * 0.5f, y + pad + artS * 0.5f, artS * 0.45f, COL_DIM);
 
         if (item.fraction >= 0.0f)
@@ -27787,8 +28087,7 @@ void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount)
     Icon *icons = NULL;
     if (gameCount > 0)
     {
-        EnsureIconsLoaded(view.games, gameCount);
-        icons = (g_iconCount == gameCount) ? g_icons : NULL;
+        icons = LibraryIcons(view.games, gameCount);
     }
 
     const int recentCount = (view.recents != NULL && view.recentCount > 0) ? view.recentCount : 0;
@@ -27962,7 +28261,7 @@ void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount)
             FocusRing(g_M.contentX, y, plateW, thisPlateH, g_M.radius);
 
         const bool inLibrary = (q.libraryIndex >= 0 && q.libraryIndex < gameCount);
-        const Icon *icon = (icons != NULL && inLibrary) ? &icons[q.libraryIndex] : NULL;
+        const Icon *icon = inLibrary ? LibraryIcon(icons, q.libraryIndex) : NULL;
         // The library's, else the Store's - or an indie game's own cover,
         // and the indie banner until it comes (or if there isn't one).
         D3DTexture *boxArt = q.coverKey != 0 ? StoreCoverFor(q.coverKey) : NULL;
@@ -28024,7 +28323,7 @@ void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount)
         const float x = g_M.contentX + i * (recTile + recGap);
 
         const bool inLibrary = (r.libraryIndex >= 0 && r.libraryIndex < gameCount);
-        const Icon *icon = (icons != NULL && inLibrary) ? &icons[r.libraryIndex] : NULL;
+        const Icon *icon = inLibrary ? LibraryIcon(icons, r.libraryIndex) : NULL;
         const PageItem in(x + recTile * 0.5f, recentY + recTile * 0.5f);
         D3DTexture *boxArt = r.coverKey != 0 ? StoreCoverFor(r.coverKey) : NULL;
         if (boxArt == NULL)
@@ -28435,8 +28734,7 @@ void RenderStorageFrame(StoragePageView &view, const UiHint *hints, int hintCoun
     Icon *icons = NULL;
     if (gameCount > 0)
     {
-        EnsureIconsLoaded(view.games, gameCount);
-        icons = (g_iconCount == gameCount) ? g_icons : NULL;
+        icons = LibraryIcons(view.games, gameCount);
     }
 
     BeginPageFrame();
@@ -28589,8 +28887,8 @@ void RenderStorageFrame(StoragePageView &view, const UiHint *hints, int hintCoun
             DrawRect(x0 + inset, floorf(y + L.rowH), L.w - inset * 2.0f, S(1.0f) < 1.0f ? 1.0f : floorf(S(1.0f)),
                      COL_DIVIDER);
 
-        const Icon *icon = icons != NULL && item.libraryIndex >= 0 && item.libraryIndex < gameCount
-                               ? &icons[item.libraryIndex] : NULL;
+        const Icon *icon = item.libraryIndex >= 0 && item.libraryIndex < gameCount
+                               ? LibraryIcon(icons, item.libraryIndex) : NULL;
         D3DTexture *art = item.libraryIndex >= 0 && item.libraryIndex < gameCount
                               ? BoxArtFor(GameCoverKey(view.games[item.libraryIndex]))
                           : item.coverKey != 0               ? BoxArtFor(item.coverKey)
@@ -28598,7 +28896,7 @@ void RenderStorageFrame(StoragePageView &view, const UiHint *hints, int hintCoun
                                                              : StoreCoverFor(item.titleId);
         const float artX = x0 + inset, artY = y + (L.rowH - artS) * 0.5f;
         DrawCoverSquare(art, icon, artX, artY, artS);
-        if (art == NULL && (icon == NULL || icon->texture == NULL))
+        if (art == NULL && (icon == NULL || (icon->looked && icon->texture == NULL)))
             DrawNavIcon(item.coverKey != 0 ? NAV_ICON_APPS : NAV_ICON_FILE, artX + artS * 0.5f, artY + artS * 0.5f,
                         artS * 0.5f, COL_DIM);
     }
@@ -28761,8 +29059,7 @@ void RenderStorageListFrame(StorageListView &view, const UiHint *hints, int hint
     Icon *icons = NULL;
     if (gameCount > 0)
     {
-        EnsureIconsLoaded(view.games, gameCount);
-        icons = (g_iconCount == gameCount) ? g_icons : NULL;
+        icons = LibraryIcons(view.games, gameCount);
     }
 
     const float rowH = StorageListRowH() + StorageListGap();
@@ -28825,7 +29122,7 @@ void RenderStorageListFrame(StorageListView &view, const UiHint *hints, int hint
         const Icon *own = (r.artIndex >= 0 && r.artIndex < g_partArtCount && g_partArt[r.artIndex].texture != NULL)
                               ? &g_partArt[r.artIndex] : NULL;
         const Icon *icon = own != NULL ? own
-                           : (icons != NULL && r.libraryIndex >= 0 && r.libraryIndex < gameCount) ? &icons[r.libraryIndex] : NULL;
+                           : (r.libraryIndex >= 0 && r.libraryIndex < gameCount) ? LibraryIcon(icons, r.libraryIndex) : NULL;
         D3DTexture *boxArt = own != NULL ? NULL : (r.titleId == INDIE_TITLE_ID) ? IndieTile() : StoreCoverFor(r.titleId);
         DrawCoverFlushLeft(boxArt, icon, coverX, y, plateH, g_M.radius);
 

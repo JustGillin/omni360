@@ -45,10 +45,12 @@ DESCRIPTION : XUI-backed implementation of the UI's text renderer. See
 #define UITEXT_TYPEFACE_FILE_URI  L"file://game:/selawk.ttf"
 #define UITEXT_TYPEFACE_NAME  L"Selawik"
 
-// Where the rest are written out, relative to game:, beside the fonts
-// people add themselves (game:\Fonts) but a folder down, so the font picker,
-// which lists that folder's own files, doesn't offer them twice. Earlier
-// builds wrote them beside the XEX; DeleteOldFontCopies deletes those.
+// Where the rest are written out if XUI won't take them from memory
+// (RegisterFontFile), relative to game:, beside the fonts people add
+// themselves (game:\Fonts) but a folder down, so the font picker, which lists
+// that folder's own files, doesn't offer them twice. Builds up to 0.48.0
+// always wrote them there. Earlier ones wrote them beside the XEX;
+// DeleteOldFontCopies deletes those.
 #define BUILT_IN_FONTS "Fonts/Built-in/"
 
 // Every other typeface - Selawik's bold, and both of Open Sans's weights - is
@@ -57,8 +59,8 @@ DESCRIPTION : XUI-backed implementation of the UI's text renderer. See
 //
 // Not more XEX sections like the regular face. With a fourth, the XEX never
 // reached main() on hardware - not a line logged - and taking it out fixed
-// it. So they're compiled in as data instead (FontData.h) and written out
-// to game:\Fonts\Built-in for XUI to load as files.
+// it. So they're compiled in as data instead (FontData.h), which XUI reads
+// where it is.
 struct FaceFile
 {
     LPCWSTR name;               // what XUI knows it as
@@ -385,35 +387,59 @@ static bool EnsureFontFile(const FaceFile &f)
     return true;
 }
 
-// One of the font files, written out if need be and registered
-// with XUI under its name.
-static bool RegisterFontFile(const FaceFile &f)
+static bool RegisterFontAt(LPCWSTR name, LPCWSTR uri)
 {
-    if (f.file == NULL || f.file[0] == '\0')
-        return false;
-    if (f.data != NULL && !EnsureFontFile(f))
-        return false;
-
-    WCHAR uri[160];
-    swprintf_s(uri, ARRAYSIZE(uri), L"file://game:/%S", f.file);
-
     TypefaceDescriptor desc;
     ZeroMemory(&desc, sizeof(desc));
-    desc.szTypeface = f.name;
+    desc.szTypeface = name;
     desc.szLocator = uri;
     desc.szReserved1 = NULL;
     desc.fBaselineAdjust = 0.0f;
     desc.szFallbackTypeface = NULL;
 
-    HRESULT hr = XuiRegisterTypeface(&desc, FALSE);
+    const HRESULT hr = XuiRegisterTypeface(&desc, FALSE);
     if (FAILED(hr))
     {
-        dprintf("[UiText] %S -> 0x%08lX\n", f.name, (unsigned long)hr);
+        dprintf("[UiText] %S at %S -> 0x%08lX\n", name, uri, (unsigned long)hr);
         return false;
     }
-
-    dprintf("[UiText] typeface %S: %S\n", f.name, uri);
+    dprintf("[UiText] typeface %S: %S\n", name, uri);
     return true;
+}
+
+// One of the fonts, registered with XUI under its name. One of Omni360's own
+// is given to XUI where it is, in this XEX in memory: XUI reads a font's file
+// again for every size it's drawn at, so off the drive each new size held the
+// page up - 0.3 s of Home's first frame (2026-12-31). Written out and read
+// from there only if XUI won't make a font of it.
+static bool RegisterFontFile(const FaceFile &f)
+{
+    if (f.file == NULL || f.file[0] == '\0')
+        return false;
+
+    WCHAR uri[160];
+    if (f.data != NULL)
+    {
+        swprintf_s(uri, ARRAYSIZE(uri), L"memory://%08x,%x", (unsigned int)(UINT_PTR)f.data, (unsigned int)f.size);
+        if (RegisterFontAt(f.name, uri))
+        {
+            // Registering doesn't open it; making one does.
+            HXUIFONT font = NULL;
+            const HRESULT hr = XuiCreateFont(f.name, UITEXT_REFERENCE_POINTS, XUI_FONT_STYLE_NORMAL, 0, &font);
+            if (SUCCEEDED(hr))
+            {
+                XuiReleaseFont(font);
+                return true;
+            }
+            dprintf("[UiText] %S from memory -> 0x%08lX; from its file\n", f.name, (unsigned long)hr);
+            XuiUnregisterTypeface(f.name);
+        }
+        if (!EnsureFontFile(f))
+            return false;
+    }
+
+    swprintf_s(uri, ARRAYSIZE(uri), L"file://game:/%S", f.file);
+    return RegisterFontAt(f.name, uri);
 }
 
 // A face's capitals at the reference size: how tall, and how far down from
@@ -975,10 +1001,22 @@ int UiFont::FaceForText(const WCHAR *text) const
     return g_faceState[want].loaded ? want : -1;
 }
 
+UiTextTally g_uiTextTally;
+
+// Adds the time until it goes out of scope.
+struct TallyTime
+{
+    unsigned __int64 *to, from;
+    explicit TallyTime(unsigned __int64 *add) : to(add), from(__mftb()) {}
+    ~TallyTime() { *to += __mftb() - from; }
+};
+
 void UiFont::DrawText(float sx, float sy, DWORD dwColor, const WCHAR *strText, DWORD dwFlags, float fMaxPixelWidth)
 {
     if (!m_ready)
         return;
+    ++g_uiTextTally.drawn;
+    const TallyTime tally(&g_uiTextTally.drawTicks);
     // Arabic: shortened while it's in reading order - so "..." ends it, on
     // its left once turned round - then joined and turned round to draw.
     WCHAR shortened[256], visual[512]; // ArabicText's longest line
@@ -1005,6 +1043,8 @@ float UiFont::GetTextWidth(const WCHAR *strText)
 {
     if (!m_ready)
         return 0.0f;
+    ++g_uiTextTally.measured;
+    const TallyTime tally(&g_uiTextTally.measureTicks);
     // Joined letters aren't as wide as they are apart. (The order makes no
     // difference to the width, so text already turned round can come here.)
     WCHAR visual[512];
@@ -1186,10 +1226,8 @@ static const FaceFile kIconFaces[ICON_WEIGHTS] = {
     { L"Phosphor Fill", BUILT_IN_FONTS "phosphor-fill.ttf", kPhosphorFillTtf, kPhosphorFillTtfSize },
 };
 
-// Earlier builds wrote every one of these beside the XEX. Each is only
-// written to Fonts\Built-in once it's drawn, so the old copies are deleted
-// here, all at once, rather than as each is written: a face never picked
-// would otherwise leave its old copy for good.
+// Early builds wrote every one of these beside the XEX; the copies are
+// deleted here, all at once.
 static void DeleteOldFontCopy(const FaceFile &f)
 {
     const size_t len = sizeof(BUILT_IN_FONTS) - 1;

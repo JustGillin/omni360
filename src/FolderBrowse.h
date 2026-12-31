@@ -31,6 +31,10 @@ struct FolderEntry
 // read but not written. Returns how many.
 int ListDrives(FolderEntry *out, int max, bool all = false, bool usbRead = false);
 
+// The drives a library can be kept on, whether or not they're there: the ith,
+// or NULL past the last. ListDrives asks each one, which takes a while.
+const char *LibraryDrive(int i);
+
 // Dvd: - the disc, which nothing can be written to.
 bool IsDiscPath(const char *path);
 

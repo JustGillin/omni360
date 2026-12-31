@@ -16,6 +16,9 @@
 #include "IndieInfo.h"      // the indie games', the same way
 #include "ReleaseDates.h"   // when each came out, the same way
 
+#include "Behind.h" // SayDone, IsDone
+
+#include <xtl.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -97,67 +100,145 @@ int XboxGamesForLetter(char letter, StoreGame *out, int maxGames)
     return count;
 }
 
+// Which games have each title ID, their own or a disc's: a table's title IDs
+// in order, each with its game's place, worked out the first time one's looked
+// up. Going through every game's every disc instead, a few times a frame, was
+// most of a game page's work, and half a second for More like this
+// (2026-12-31, on a console).
+struct TitlePlace
+{
+    unsigned long titleId;
+    int game;
+};
+
+struct TitleIndex
+{
+    CRITICAL_SECTION lock;
+    volatile LONG ready;
+    TitlePlace *places;
+    int count;
+    TitleIndex() : ready(0), places(NULL), count(0) { InitializeCriticalSection(&lock); }
+};
+static TitleIndex g_titleIndex, g_xboxTitleIndex;
+
+static int ComparePlaces(const void *a, const void *b)
+{
+    const TitlePlace &x = *(const TitlePlace *)a, &y = *(const TitlePlace *)b;
+    if (x.titleId != y.titleId)
+        return x.titleId < y.titleId ? -1 : 1;
+    return x.game - y.game;
+}
+
+// Every title ID of games[i], each once, to out (NULL to only count them).
+static int TitleIdsOf(const StoreGame &game, int i, TitlePlace *out)
+{
+    unsigned long seen[64];
+    int n = 0;
+    if (game.titleId != 0)
+        seen[n++] = game.titleId;
+    for (int v = 0; v < game.versionCount; ++v)
+    {
+        const StoreRelease *release = StoreReleaseOf(&game, v);
+        for (int d = 0; release != NULL && d < release->discCount; ++d)
+        {
+            const StoreDisc *disc = StoreReleaseDisc(release, d);
+            bool known = disc == NULL || disc->titleId == 0;
+            for (int s = 0; s < n && !known; ++s)
+                known = seen[s] == disc->titleId;
+            if (!known && n < COUNT_OF(seen))
+                seen[n++] = disc->titleId;
+        }
+    }
+    for (int s = 0; out != NULL && s < n; ++s)
+    {
+        out[s].titleId = seen[s];
+        out[s].game = i;
+    }
+    return n;
+}
+
+// The places titleId has in the table, in the table's order: *first is where
+// they start; how many, or 0. The UI thread and the workers both look here.
+static int PlacesOf(TitleIndex &index, const StoreGame *games, int count, unsigned long titleId,
+                    const TitlePlace **first)
+{
+    if (titleId == 0)
+        return 0;
+    if (!IsDone(&index.ready))
+    {
+        EnterCriticalSection(&index.lock);
+        if (index.ready == 0)
+        {
+            int n = 0;
+            for (int i = 0; i < count; ++i)
+                n += TitleIdsOf(games[i], i, NULL);
+            index.places = (TitlePlace *)malloc(n * sizeof(TitlePlace));
+            if (index.places != NULL)
+            {
+                for (int i = 0; i < count; ++i)
+                    index.count += TitleIdsOf(games[i], i, index.places + index.count);
+                qsort(index.places, index.count, sizeof(TitlePlace), ComparePlaces);
+                SayDone(&index.ready);
+            }
+        }
+        LeaveCriticalSection(&index.lock);
+        if (index.ready == 0)
+            return 0; // no memory for it, and nothing else will work either
+    }
+    int lo = 0, hi = index.count;
+    while (lo < hi)
+    {
+        const int mid = (lo + hi) / 2;
+        if (index.places[mid].titleId < titleId)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    int n = 0;
+    while (lo + n < index.count && index.places[lo + n].titleId == titleId)
+        ++n;
+    *first = index.places + lo;
+    return n;
+}
+
 // As StoreGameByTitleId, in one table.
-static bool FindByTitleId(const StoreGame *games, int count, unsigned long titleId, StoreGame *out)
+static bool FindByTitleId(TitleIndex &index, const StoreGame *games, int count, unsigned long titleId, StoreGame *out)
 {
     // The game it names first - a USA or World one, of several: Viva
     // Pinata, not Japan's "Atsumare! Pinata" - else one with a disc that
     // has it.
+    const TitlePlace *places = NULL;
+    const int n = PlacesOf(index, games, count, titleId, &places);
     int found = -1;
-    for (int i = 0; i < count; ++i)
+    for (int p = 0; p < n; ++p)
     {
-        if (games[i].titleId != titleId)
+        const StoreGame &game = games[places[p].game];
+        if (game.titleId != titleId)
             continue;
         if (found < 0)
-            found = i;
-        if (games[i].regions & (STORE_REGION_USA | STORE_REGION_WORLD))
+            found = places[p].game;
+        if (game.regions & (STORE_REGION_USA | STORE_REGION_WORLD))
         {
-            found = i;
+            found = places[p].game;
             break;
         }
     }
-    if (found >= 0)
-    {
-        *out = games[found];
-        return true;
-    }
-    for (int i = 0; i < count; ++i)
-    {
-        for (int v = 0; v < games[i].versionCount; ++v)
-        {
-            const StoreRelease *release = StoreReleaseOf(&games[i], v);
-            for (int d = 0; release != NULL && d < release->discCount; ++d)
-            {
-                const StoreDisc *disc = StoreReleaseDisc(release, d);
-                if (disc != NULL && disc->titleId == titleId)
-                {
-                    *out = games[i];
-                    return true;
-                }
-            }
-        }
-    }
-    return false;
+    if (found < 0 && n > 0)
+        found = places[0].game;
+    if (found < 0)
+        return false;
+    *out = games[found];
+    return true;
 }
 
-static int AllByTitleId(const StoreGame *games, int count, unsigned long titleId, StoreGame *out, int max)
+static int AllByTitleId(TitleIndex &index, const StoreGame *games, int count, unsigned long titleId, StoreGame *out,
+                        int max)
 {
+    const TitlePlace *places = NULL;
+    const int n = PlacesOf(index, games, count, titleId, &places);
     int found = 0;
-    for (int i = 0; i < count && found < max; ++i)
-    {
-        bool has = games[i].titleId == titleId;
-        for (int v = 0; v < games[i].versionCount && !has; ++v)
-        {
-            const StoreRelease *release = StoreReleaseOf(&games[i], v);
-            for (int d = 0; release != NULL && d < release->discCount && !has; ++d)
-            {
-                const StoreDisc *disc = StoreReleaseDisc(release, d);
-                has = disc != NULL && disc->titleId == titleId;
-            }
-        }
-        if (has)
-            out[found++] = games[i];
-    }
+    for (; found < n && found < max; ++found)
+        out[found] = games[places[found].game];
     return found;
 }
 
@@ -165,8 +246,8 @@ int StoreGamesByTitleId(unsigned long titleId, StoreGame *out, int max)
 {
     if (out == NULL || titleId == 0 || max <= 0)
         return 0;
-    const int found = AllByTitleId(kStoreGames, STORE_GAME_COUNT, titleId, out, max);
-    return found + AllByTitleId(kXboxGames, XBOX_GAME_COUNT, titleId, out + found, max - found);
+    const int found = AllByTitleId(g_titleIndex, kStoreGames, STORE_GAME_COUNT, titleId, out, max);
+    return found + AllByTitleId(g_xboxTitleIndex, kXboxGames, XBOX_GAME_COUNT, titleId, out + found, max - found);
 }
 
 const StoreGame *StoreGameNamed(const char *name, unsigned char system, unsigned long titleId)
@@ -192,8 +273,8 @@ bool StoreGameByTitleId(unsigned long titleId, StoreGame *out)
 {
     if (out == NULL || titleId == 0)
         return false;
-    return FindByTitleId(kStoreGames, STORE_GAME_COUNT, titleId, out) ||
-           FindByTitleId(kXboxGames, XBOX_GAME_COUNT, titleId, out);
+    return FindByTitleId(g_titleIndex, kStoreGames, STORE_GAME_COUNT, titleId, out) ||
+           FindByTitleId(g_xboxTitleIndex, kXboxGames, XBOX_GAME_COUNT, titleId, out);
 }
 
 const StoreRelease *StoreReleaseOf(const StoreGame *game, int version)
