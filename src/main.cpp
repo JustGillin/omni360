@@ -66,6 +66,7 @@ end-to-end on real hardware against a real 27-game library.
 #include "ConsoleModel.h" // OnBuiltInWifiNow: the Queue's Wi-Fi tip
 #include "ClockSync.h"   // SyncClock, StartClockSync
 #include "Profiles.h"    // ListProfiles, SignInProfile - auto sign-in
+#include "Behind.h"      // RunBehind - what the page mustn't wait on
 #include "ProfileLook.h"
 #include "GameMarks.h"   // favourites and renamed games
 #include "Wishlist.h"    // the Store's wishlist (issue #84)
@@ -4494,11 +4495,10 @@ static bool FolderExists(const char *path)
 }
 
 // FolderExists for Settings' folder list, which is built again on every
-// refresh - a finished download, a dialog closed - and looked up every
-// usual place on every drive each time: tens of milliseconds while the
-// hard drive was busy. An answer is kept for ten seconds, so a USB drive
-// plugged in shows its folders a moment later. Anything checking a path
-// typed in uses FolderExists itself.
+// refresh while it's showing, and looks up every usual place on every drive
+// each time: tens of milliseconds while the hard drive was busy. An answer is
+// kept for ten seconds. Anything checking a path typed in uses FolderExists
+// itself, and a page that's being drawn FolderExistsAsSeen.
 #define FOLDER_SEEN_MS    10000
 #define FOLDER_SEEN_SLOTS 96
 
@@ -4506,34 +4506,97 @@ struct FolderSeen
 {
     char path[MAX_TEXT_LENGTH];
     bool exists;
+    bool asked; // again, behind the page
     DWORD at;
 };
-static FolderSeen g_foldersSeen[FOLDER_SEEN_SLOTS];
-static int g_folderSeenNext = 0;
+struct FoldersSeen
+{
+    CRITICAL_SECTION lock;
+    FolderSeen at[FOLDER_SEEN_SLOTS];
+    int next;
+    volatile LONG changes; // up by one when one asked again isn't as it was
+    FoldersSeen() : next(0), changes(0)
+    {
+        InitializeCriticalSection(&lock);
+        memset(at, 0, sizeof(at));
+    }
+};
+static FoldersSeen g_foldersSeen;
 
 static void ForgetFoldersSeen()
 {
+    EnterCriticalSection(&g_foldersSeen.lock);
     for (int i = 0; i < FOLDER_SEEN_SLOTS; ++i)
-        g_foldersSeen[i].path[0] = '\0';
+        g_foldersSeen.at[i].path[0] = '\0';
+    LeaveCriticalSection(&g_foldersSeen.lock);
+}
+
+// With the lock held.
+static FolderSeen *FolderSeenLocked(const char *path)
+{
+    for (int i = 0; i < FOLDER_SEEN_SLOTS; ++i)
+        if (g_foldersSeen.at[i].path[0] != '\0' && _stricmp(g_foldersSeen.at[i].path, path) == 0)
+            return &g_foldersSeen.at[i];
+    return NULL;
+}
+
+static bool LookForFolder(const char *path)
+{
+    const bool exists = FolderExists(path);
+    EnterCriticalSection(&g_foldersSeen.lock);
+    FolderSeen *f = FolderSeenLocked(path);
+    if (f == NULL)
+    {
+        f = &g_foldersSeen.at[g_foldersSeen.next];
+        g_foldersSeen.next = (g_foldersSeen.next + 1) % FOLDER_SEEN_SLOTS;
+        _snprintf(f->path, sizeof(f->path), "%s", path);
+        f->path[sizeof(f->path) - 1] = '\0';
+    }
+    else if (f->exists != exists)
+        InterlockedIncrement(&g_foldersSeen.changes);
+    f->exists = exists;
+    f->asked = false;
+    f->at = GetTickCount();
+    LeaveCriticalSection(&g_foldersSeen.lock);
+    return exists;
 }
 
 static bool FolderExistsRecently(const char *path)
 {
-    const DWORD now = GetTickCount();
-    for (int i = 0; i < FOLDER_SEEN_SLOTS; ++i)
+    EnterCriticalSection(&g_foldersSeen.lock);
+    const FolderSeen *f = FolderSeenLocked(path);
+    const bool recent = f != NULL && GetTickCount() - f->at < FOLDER_SEEN_MS;
+    const bool exists = recent && f->exists;
+    LeaveCriticalSection(&g_foldersSeen.lock);
+    return recent ? exists : LookForFolder(path);
+}
+
+static void LookForFolderBehind(void *with)
+{
+    LookForFolder((const char *)with);
+    free(with);
+}
+
+// The last answer however old it is, with the folder looked for again behind
+// the page once it's ten seconds old - Settings is built again if that
+// changes it (g_foldersSeen.changes). With the drive asleep a look took a
+// third of a second, on the frame after pressing Install in the Store
+// (2026-12-31). Only the first ask waits.
+static bool FolderExistsAsSeen(const char *path)
+{
+    char *again = NULL;
+    EnterCriticalSection(&g_foldersSeen.lock);
+    FolderSeen *f = FolderSeenLocked(path);
+    const bool known = f != NULL, exists = known && f->exists;
+    if (known && !f->asked && GetTickCount() - f->at >= FOLDER_SEEN_MS)
     {
-        FolderSeen &f = g_foldersSeen[i];
-        if (f.path[0] != '\0' && now - f.at < FOLDER_SEEN_MS && _stricmp(f.path, path) == 0)
-            return f.exists;
+        again = _strdup(path);
+        f->asked = again != NULL;
     }
-    const bool exists = FolderExists(path);
-    FolderSeen &f = g_foldersSeen[g_folderSeenNext];
-    g_folderSeenNext = (g_folderSeenNext + 1) % FOLDER_SEEN_SLOTS;
-    _snprintf(f.path, sizeof(f.path), "%s", path);
-    f.path[sizeof(f.path) - 1] = '\0';
-    f.exists = exists;
-    f.at = now;
-    return exists;
+    LeaveCriticalSection(&g_foldersSeen.lock);
+    if (again != NULL)
+        RunBehind(LookForFolderBehind, again);
+    return known ? exists : LookForFolder(path);
 }
 
 // Rewrites every key line in settings.txt as values, one line each - in
@@ -4967,7 +5030,7 @@ static void AddFolderRow(const char *path, FolderKind kind, bool always, bool in
         row.kind = kind;
         row.role = FOLDER_ROLE_ADDED;
         row.content = IsContentFolderPath(row.path);
-        row.exists = FolderExistsRecently(row.path);
+        row.exists = FolderExistsAsSeen(row.path);
         for (int k = 0; k < FOLDER_KIND_COUNT; ++k)
         {
             row.counts[k] = FOLDER_COUNT_NONE;
@@ -5184,7 +5247,7 @@ static void KindInstallFolder(FolderKind kind, char *out, size_t outSize, int *d
         _snprintf(out, outSize, "%s", raw.paths[0]);
         *depth = raw.depths[0];
     }
-    else if (FolderExistsRecently("Hdd1:"))
+    else if (FolderExistsAsSeen("Hdd1:"))
         _snprintf(out, outSize, "%s", kKindDefaultFolders[kind]);
     else
     {
@@ -5196,7 +5259,7 @@ static void KindInstallFolder(FolderKind kind, char *out, size_t outSize, int *d
         GetGamesPath(games, sizeof(games));
         DriveOfPath(games, drive, sizeof(drive));
         const char *name = strchr(kKindDefaultFolders[kind], '\\');
-        if (drive[0] != '\0' && FolderExistsRecently(drive) && name != NULL)
+        if (drive[0] != '\0' && FolderExistsAsSeen(drive) && name != NULL)
             _snprintf(out, outSize, "%s%s", drive, name);
         else
             _snprintf(out, outSize, "%s", kKindDefaultFolders[kind]);
@@ -5222,7 +5285,9 @@ static void ReadShelfFolders(Shelf &shelf, int s)
             return;
         }
     }
-    if (shelf.pathCount >= MAX_SHELF_PATHS || !FolderExists(install))
+    // One that was there still is, as far as this goes: the scan finds nothing
+    // in it if not. One that wasn't may have just been made, by an install.
+    if (shelf.pathCount >= MAX_SHELF_PATHS || (!FolderExistsAsSeen(install) && !LookForFolder(install)))
         return;
     shelf.installIndex = shelf.pathCount;
     _snprintf(shelf.paths[shelf.pathCount], MAX_TEXT_LENGTH, "%s", install);
@@ -5731,6 +5796,72 @@ struct StorageStatus
     char total[32];
 };
 
+// How full the drives are, as the thread that watches them saw last
+// (DriveWatchEntry). Asked where it was needed - by Home's storage widget
+// every ten seconds, and after every dialog - it held the page up for 16 to
+// 140 ms with the drive busy (people's logs, 2026-12).
+static const char *const kSpaceRoots[] = { "Hdd1:\\", "Usb0:\\", "Usb1:\\", "Usb2:\\" };
+#define SPACE_DRIVES (int)(sizeof(kSpaceRoots) / sizeof(kSpaceRoots[0]))
+struct DriveSpaces
+{
+    CRITICAL_SECTION lock;
+    bool looked;
+    volatile LONG changes; // up by one each time one's different
+    unsigned long long free[SPACE_DRIVES], total[SPACE_DRIVES]; // total 0: not there
+    DriveSpaces() : looked(false), changes(0)
+    {
+        InitializeCriticalSection(&lock);
+        memset(free, 0, sizeof(free));
+        memset(total, 0, sizeof(total));
+    }
+};
+static DriveSpaces g_driveSpaces;
+
+// On the thread that watches the drives.
+static void LookAtDriveSpaces()
+{
+    unsigned long long free[SPACE_DRIVES], total[SPACE_DRIVES];
+    for (int i = 0; i < SPACE_DRIVES; ++i)
+    {
+        ULARGE_INTEGER freeBytes, totalBytes;
+        const bool there = GetDiskFreeSpaceExA(kSpaceRoots[i], &freeBytes, &totalBytes, NULL) != 0;
+        free[i] = there ? freeBytes.QuadPart : 0;
+        total[i] = there ? totalBytes.QuadPart : 0;
+    }
+    EnterCriticalSection(&g_driveSpaces.lock);
+    if (!g_driveSpaces.looked || memcmp(free, g_driveSpaces.free, sizeof(free)) != 0 ||
+        memcmp(total, g_driveSpaces.total, sizeof(total)) != 0)
+        InterlockedIncrement(&g_driveSpaces.changes);
+    memcpy(g_driveSpaces.free, free, sizeof(free));
+    memcpy(g_driveSpaces.total, total, sizeof(total));
+    g_driveSpaces.looked = true;
+    LeaveCriticalSection(&g_driveSpaces.lock);
+}
+
+// root's, "Hdd1:\": as last seen, or for a drive that isn't watched, asked now.
+static bool DriveSpace(const char *root, unsigned long long *free, unsigned long long *total)
+{
+    for (int i = 0; i < SPACE_DRIVES; ++i)
+    {
+        if (_stricmp(root, kSpaceRoots[i]) != 0)
+            continue;
+        EnterCriticalSection(&g_driveSpaces.lock);
+        const bool looked = g_driveSpaces.looked;
+        *free = g_driveSpaces.free[i];
+        *total = g_driveSpaces.total[i];
+        LeaveCriticalSection(&g_driveSpaces.lock);
+        if (looked)
+            return *total != 0;
+        break;
+    }
+    ULARGE_INTEGER freeBytes, totalBytes;
+    if (!GetDiskFreeSpaceExA(root, &freeBytes, &totalBytes, NULL))
+        return false;
+    *free = freeBytes.QuadPart;
+    *total = totalBytes.QuadPart;
+    return *total != 0;
+}
+
 static void ReadStorageStatus(const char *path, StorageStatus *out)
 {
     out->used = -1.0f;
@@ -5751,8 +5882,8 @@ static void ReadStorageStatus(const char *path, StorageStatus *out)
     root[nameLen + 1] = '\\';
     root[nameLen + 2] = '\0';
 
-    ULARGE_INTEGER freeToCaller, total;
-    if (!GetDiskFreeSpaceExA(root, &freeToCaller, &total, NULL) || total.QuadPart == 0)
+    unsigned long long freeToCaller, total;
+    if (!DriveSpace(root, &freeToCaller, &total))
         return;
 
     memcpy(out->label, path, nameLen);
@@ -5766,14 +5897,14 @@ static void ReadStorageStatus(const char *path, StorageStatus *out)
     }
 
     char freeText[64] = "", totalText[64] = "";
-    FormatBytes(freeToCaller.QuadPart, freeText, sizeof(freeText));
-    FormatBytes(total.QuadPart, totalText, sizeof(totalText));
+    FormatBytes(freeToCaller, freeText, sizeof(freeText));
+    FormatBytes(total, totalText, sizeof(totalText));
     TrFormat(out->detail, sizeof(out->detail), STR_FREE_SPACE, freeText);
     out->detail[sizeof(out->detail) - 1] = '\0';
     TrFormat(out->total, sizeof(out->total), STR_OF_TOTAL, totalText);
     out->total[sizeof(out->total) - 1] = '\0';
 
-    out->used = (float)(1.0 - (double)freeToCaller.QuadPart / (double)total.QuadPart);
+    out->used = (float)(1.0 - (double)freeToCaller / (double)total);
 }
 
 static void ShowNotEnoughSpace(const char *path, unsigned long long needed, unsigned long long freeSpace)
@@ -7319,7 +7450,7 @@ static bool g_coverPrefetchFits = true;
 static void AssignEntryCovers(const Library &lib)
 {
     ClearArtFallbacks();
-    ListCustomCovers(); // one read of the folder for the lot, not ~4 lookups a game
+    WaitForCustomCovers();
     for (int i = 0; i < lib.count; ++i)
     {
         InstalledGame &game = lib.games[i];
@@ -7350,7 +7481,7 @@ static void AssignEntryCovers(const Library &lib)
         else if (!HasCustomCover(game.titleId))
             game.coverKey = ListedNameCoverKey(game.displayName);
     }
-    ForgetCustomCovers();
+    ReadCustomCovers(); // any put there since: if there are, this is done again (CustomCoversChanged)
 
     // Each game drawn by another key than its own - a name's or an entry's -
     // keeps its banner by its own and takes its title's kind (CoverArt.h).
@@ -7905,16 +8036,14 @@ static void BuildLibraryFolders(const char *gamesPath)
     // The Content folder add-ons install to, whether or not anything's in it
     // yet, then every other drive's that's there.
     AddLibraryFolderPath(list, g_contentBase, FOLDER_GAME_DEPTH, LIBRARY_FOLDER_CONTENT);
-    FolderEntry drives[16];
-    const int driveCount = ListDrives(drives, 16);
-    for (int d = 0; d < driveCount; ++d)
+    for (int d = 0; LibraryDrive(d) != NULL; ++d)
     {
-        if (IsDiscPath(drives[d].name))
+        if (!FolderExistsAsSeen(LibraryDrive(d)))
             continue;
         char content[MAX_TEXT_LENGTH];
-        _snprintf(content, sizeof(content), "%s" CONTENT_BASE_SUFFIX, drives[d].name);
+        _snprintf(content, sizeof(content), "%s" CONTENT_BASE_SUFFIX, LibraryDrive(d));
         content[sizeof(content) - 1] = '\0';
-        if (FolderExistsRecently(content))
+        if (FolderExistsAsSeen(content))
             AddLibraryFolderPath(list, content, FOLDER_GAME_DEPTH, LIBRARY_FOLDER_CONTENT);
     }
 
@@ -9048,8 +9177,7 @@ static void ShowReleaseLog()
 static void StartInstalledUpdate(const char *xexPath)
 {
     dprintf("Restarting into %s\n", xexPath);
-    FinishLibraryCacheWrite(5000);
-    LogFlush();
+    FinishWriting();
     XLaunchNewImage(xexPath, 0);
 }
 
@@ -18172,9 +18300,22 @@ static bool LoadGamerPictureCache(unsigned long long xuid, unsigned long *pixels
     return ok && read == want;
 }
 
+// The profiles on the drives, as last read to find one by its gamertag.
+struct TaggedProfiles
+{
+    CRITICAL_SECTION lock;
+    ProfileEntry at[WHO_PICTURES_MAX];
+    int count;
+    char lookedFor[XUSER_NAME_SIZE]; // whom they were read for
+    TaggedProfiles() : count(0) { InitializeCriticalSection(&lock); lookedFor[0] = '\0'; }
+};
+static TaggedProfiles g_tagged;
+
 // A signed-in profile's offline XUID - what its own picture is kept by -
 // from XAM, or by its gamertag, as the profile list knows it, where XAM only
-// gives its online one.
+// gives its online one. That list is every profile on every drive opened,
+// 2 to 4 s with ten of them (#214's log), so it's kept, and read again only
+// for one that isn't in it. From any thread; ReadProfileBehind is there first.
 static bool SignedInProfileXuid(DWORD user, unsigned long long *xuid)
 {
     if (SignedInOfflineXuid(user, xuid))
@@ -18182,25 +18323,31 @@ static bool SignedInProfileXuid(DWORD user, unsigned long long *xuid)
     char name[XUSER_NAME_SIZE];
     if (XUserGetName(user, name, sizeof(name)) != ERROR_SUCCESS)
         return false;
-    static ProfileEntry profiles[WHO_PICTURES_MAX];
-    const int count = ListProfiles(profiles, WHO_PICTURES_MAX);
-    for (int i = 0; i < count; ++i)
+    bool found = false;
+    EnterCriticalSection(&g_tagged.lock);
+    for (int pass = 0; pass < 2 && !found; ++pass)
     {
-        if (strcmp(profiles[i].gamertag, name) == 0)
+        if (pass == 1)
         {
-            *xuid = profiles[i].xuid;
-            return true;
+            if (strcmp(g_tagged.lookedFor, name) == 0)
+                break; // it wasn't there last time either
+            memcpy(g_tagged.lookedFor, name, sizeof(g_tagged.lookedFor));
+            g_tagged.count = ListProfiles(g_tagged.at, WHO_PICTURES_MAX);
+        }
+        for (int i = 0; i < g_tagged.count && !found; ++i)
+        {
+            found = strcmp(g_tagged.at[i].gamertag, name) == 0;
+            if (found)
+                *xuid = g_tagged.at[i].xuid;
         }
     }
-    return false;
+    LeaveCriticalSection(&g_tagged.lock);
+    return found;
 }
 
 // The signed-in profile's picture, kept for next time.
-static void SaveGamerPictureCache(DWORD user, const unsigned long *pixels)
+static void SaveGamerPictureCache(unsigned long long xuid, const unsigned long *pixels)
 {
-    unsigned long long xuid = 0;
-    if (!SignedInProfileXuid(user, &xuid))
-        return;
     char folder[MAX_PATH], path[MAX_PATH];
     OwnDataPath("Gamerpics", folder, sizeof(folder), false);
     CreateDirectoryA(folder, NULL);
@@ -19485,7 +19632,7 @@ static void AddPlaceRow(SettingsPage &page, const char *label, SettingsRow actio
 {
     char *name = page.placeName[place];
     const size_t size = sizeof(page.placeName[place]);
-    if (FolderExistsRecently(path))
+    if (FolderExistsAsSeen(path))
         FolderDisplayName(path, name, size);
     else
         _snprintf(name, size, "%s", path);
@@ -19575,7 +19722,7 @@ static void BuildDownloadsPage(SettingsPage &page, const char *gamesPath)
         bool isSet;
         KindInstallFolder(kinds[k], install, sizeof(install), &depth, &isSet);
         AddPlaceRow(page, Tr(kFolderKindPages[kinds[k]]), SETTINGS_ROW_KIND_INSTALL, 3 + k, install,
-                    FolderExistsRecently(install) ? NULL : Tr(STR_PLACE_MADE_LATER));
+                    FolderExistsAsSeen(install) ? NULL : Tr(STR_PLACE_MADE_LATER));
         page.args[page.count - 1] = kinds[k];
     }
 
@@ -19758,10 +19905,13 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
     if (page.section < 0 || page.section >= SETTINGS_SECTION_COUNT)
         page.section = SETTINGS_SECTION_SYSTEM;
 
-    // On every rebuild, whichever section is showing: the folder list stays
-    // current.
-    BuildLibraryFolders(gamesPath);
-    FindLibraryFolders(lib);
+    // Every drive's folders, looked for again: only for the section that lists
+    // them, as a drive that's busy or asleep takes a third of a second.
+    if (page.section == SETTINGS_SECTION_LIBRARY)
+    {
+        BuildLibraryFolders(gamesPath);
+        FindLibraryFolders(lib);
+    }
 
     switch (page.section)
     {
@@ -23353,32 +23503,62 @@ static void ChooseStoreVersion(Shell &shell)
     }
 }
 
+// Whether a file's there, looked at behind the page.
+struct FileAsk
+{
+    char path[512];
+    bool there;
+    volatile LONG done;
+};
+
+static void LookForFile(void *with)
+{
+    FileAsk &ask = *(FileAsk *)with;
+    ask.there = GetFileAttributesA(ask.path) != (DWORD)-1; // INVALID_FILE_ATTRIBUTES, which the XDK lacks
+    SayDone(&ask.done);
+}
+
 // Whether a game from either list is on the drive: its biggest package, in
-// its title's folder under the content folder. Checked at most once a second
-// - the page asks every frame.
+// its title's folder under the content folder. Looked for again once a second
+// while its page is open, behind it: the look itself is a hitch with the
+// drive busy. False until the first one's answered.
 static bool ArcadePackageOnDrive(const XblaGame &game)
 {
-    static const XblaGame *checked = NULL;
-    static DWORD checkedAt = 0;
-    static bool onDrive = false;
-    if (checked == &game && GetTickCount() - checkedAt < 1000)
-        return onDrive;
-
-    char file[64], path[512];
-    const char *space = strchr(game.files, ' ');
-    const size_t n = (space != NULL) ? (size_t)(space - game.files) : strlen(game.files);
-    onDrive = false;
-    if (n > 0 && n < sizeof(file))
+    static const XblaGame *checked = NULL, *asked = NULL;
+    static DWORD askedAt = 0;
+    static bool onDrive = false, asking = false;
+    static FileAsk ask;
+    if (asking && IsDone(&ask.done))
     {
-        memcpy(file, game.files, n);
-        file[n] = '\0';
-        _snprintf(path, sizeof(path), "%s\\%08lX\\%08lX\\%s", g_contentBase, game.titleId, game.contentType, file);
-        path[sizeof(path) - 1] = '\0';
-        onDrive = (GetFileAttributesA(path) != (DWORD)-1); // INVALID_FILE_ATTRIBUTES, which the XDK lacks
+        asking = false;
+        if (asked == &game)
+        {
+            checked = &game;
+            onDrive = ask.there;
+        }
     }
-    checked = &game;
-    checkedAt = GetTickCount();
-    return onDrive;
+    if (!asking && (asked != &game || GetTickCount() - askedAt >= 1000))
+    {
+        const char *space = strchr(game.files, ' ');
+        const size_t n = (space != NULL) ? (size_t)(space - game.files) : strlen(game.files);
+        asked = &game;
+        askedAt = GetTickCount();
+        if (n > 0 && n < 64)
+        {
+            _snprintf(ask.path, sizeof(ask.path), "%s\\%08lX\\%08lX\\%.*s", g_contentBase, game.titleId,
+                      game.contentType, (int)n, game.files);
+            ask.path[sizeof(ask.path) - 1] = '\0';
+            asking = true;
+            ask.done = 0;
+            RunBehind(LookForFile, &ask);
+        }
+        else
+        {
+            checked = &game;
+            onDrive = false;
+        }
+    }
+    return checked == &game && onDrive;
 }
 
 // The game's install: on its way in the download queue, where it's a pack
@@ -23602,21 +23782,56 @@ static StoreInstallState StoreVersionState(const Library &lib, int version, floa
 static const InstalledGame *LibraryGameByTitleId(const Library &lib, unsigned long titleId); // with the game pages
 static const InstalledGame *PageLibraryGame(const Library &lib);                              // with the game pages
 
+// The question GamePageManages has of the drives, looked at behind the page.
+struct ContentAsk
+{
+    unsigned long titleId;
+    bool there;
+    volatile LONG done;
+};
+
+static void LookForContent(void *with)
+{
+    ContentAsk &ask = *(ContentAsk *)with;
+    ask.there = StorageTitleHasContent(ask.titleId);
+    SayDone(&ask.done);
+}
+
 // Whether the game page offers Manage: something of the game - the game,
 // DLC, an update - is on a drive. Looked for on the drive, so DLC for a game
 // played from its disc counts; asked again only when the game, the library
-// or what Storage removed changes, not every frame.
+// or what Storage removed changes. A game the library has is known at once;
+// for any other the button comes with the answer: waited for, it froze the
+// page as it opened, for 582 ms with the drive asleep (2026-12-31).
 static bool GamePageManages(const Library &lib)
 {
     static unsigned long title = 0;
     static int libraryGeneration = -1, removals = -1;
-    static bool manages = false;
+    static bool manages = false, wanted = false, asking = false;
+    static ContentAsk ask;
     if (title != g_storeGame.titleId || libraryGeneration != g_libraryGeneration || removals != g_storageRemovals)
     {
+        const bool sameGame = title == g_storeGame.titleId;
         title = g_storeGame.titleId;
         libraryGeneration = g_libraryGeneration;
         removals = g_storageRemovals;
-        manages = (title != 0 && (LibraryGameByTitleId(lib, title) != NULL || StorageTitleHasContent(title)));
+        const bool inLibrary = title != 0 && LibraryGameByTitleId(lib, title) != NULL;
+        wanted = title != 0 && !inLibrary;
+        manages = inLibrary || (sameGame && wanted && manages); // as it was, until the answer
+    }
+    if (asking && IsDone(&ask.done))
+    {
+        asking = false;
+        if (ask.titleId == title && !wanted && LibraryGameByTitleId(lib, title) == NULL)
+            manages = ask.there;
+    }
+    if (wanted && !asking)
+    {
+        wanted = false;
+        asking = true;
+        ask.titleId = title;
+        ask.done = 0;
+        RunBehind(LookForContent, &ask);
     }
     if (StoreGameIsIndie())
     {
@@ -25198,6 +25413,7 @@ static bool PickGamesFolder(const char *name, const char *gamesPath, bool asFold
     out[outSize - 1] = '\0';
     if (!GamesAskOn())
         return true;
+    BuildLibraryFolders(gamesPath); // a drive plugged in since the last read of them
 
     static char paths[MAX_LIBRARY_FOLDERS][MAX_TEXT_LENGTH];
     static char shown[MAX_LIBRARY_FOLDERS][MAX_TEXT_LENGTH];
@@ -25814,7 +26030,7 @@ static void NameHomebrewCovers()
     SetCoverBannerKinds(keys, kinds, kept);
 }
 
-static void RefreshHomebrewPage();
+static void RefreshHomebrewPage(bool reordered = false);
 
 // The featured homebrew from Featured.h, when it's changed: a list fetched,
 // or a release found. Each frame the page is up - it's a counter compared
@@ -25865,7 +26081,7 @@ static void TakeFeaturedHomebrew()
         g_portGridPill[i] = g_featuredHomebrewPill[g_portOrder[i]];
     }
     NameHomebrewCovers();
-    RefreshHomebrewPage(); // which of them are installed
+    RefreshHomebrewPage(true); // which of them are installed
 }
 
 // A port's game, in its folder: each file's first type, by the name it's
@@ -25910,14 +26126,27 @@ static bool PortGameThere(const FeaturedHomebrew &port, const char *kindFolder)
 
 // Which items are installed - their folder is in their kind's, and a port's
 // game is in it. One listing of each kind's folder, not a look-up an item.
-static void RefreshHomebrewPage()
+// Behind the page (Behind.h): 100 ms as the Homebrew page opened, with the
+// drive quiet (2026-12-31).
+struct HomebrewLook
 {
+    int asked; // which RefreshHomebrewPage this is for
+    char folders[HOMEBREW_KIND_COUNT][MAX_TEXT_LENGTH];
+    bool installed[HOMEBREW_ITEM_COUNT], featuredInstalled[FEATURED_HOMEBREW_MAX];
+    int featuredCount;
+    FeaturedHomebrew featured[1]; // that many
+};
+static int g_homebrewLooks = 0;                  // how many were asked for
+static HomebrewLook *volatile g_homebrewLooked = NULL; // the last one done, not taken yet
+
+static void LookAtHomebrew(void *with)
+{
+    HomebrewLook &look = *(HomebrewLook *)with;
     std::string present[HOMEBREW_KIND_COUNT];
     for (int k = 0; k < HOMEBREW_KIND_COUNT; ++k)
     {
-        bool set;
         char pattern[MAX_TEXT_LENGTH + 4];
-        _snprintf(pattern, sizeof(pattern), "%s\\*", HomebrewKindFolder(k, &set));
+        _snprintf(pattern, sizeof(pattern), "%s\\*", look.folders[k]);
         pattern[sizeof(pattern) - 1] = '\0';
         WIN32_FIND_DATAA found;
         HANDLE h = FindFirstFileA(pattern, &found);
@@ -25939,22 +26168,59 @@ static void RefreshHomebrewPage()
         std::string key = std::string("|") + item.folder + "|";
         for (size_t c = 0; c < key.size(); ++c)
             key[c] = (char)tolower((unsigned char)key[c]);
-        g_homebrewInstalled[i] = present[item.kind].find(key) != std::string::npos;
+        look.installed[i] = present[item.kind].find(key) != std::string::npos;
     }
-    for (int i = 0; i < g_featuredHomebrewCount; ++i)
+    for (int i = 0; i < look.featuredCount; ++i)
     {
-        const FeaturedHomebrew &item = g_featuredHomebrew[i];
+        const FeaturedHomebrew &item = look.featured[i];
         std::string key = std::string("|") + item.folder + "|";
         for (size_t c = 0; c < key.size(); ++c)
             key[c] = (char)tolower((unsigned char)key[c]);
-        g_featuredHomebrewInstalled[i] = item.kind >= 0 && item.kind < HOMEBREW_KIND_COUNT &&
-                                         present[item.kind].find(key) != std::string::npos;
-        if (g_featuredHomebrewInstalled[i] && item.kind == HOMEBREW_KIND_PORT)
-        {
-            bool set;
-            g_featuredHomebrewInstalled[i] = PortGameThere(item, HomebrewKindFolder(item.kind, &set));
-        }
+        look.featuredInstalled[i] = item.kind >= 0 && item.kind < HOMEBREW_KIND_COUNT &&
+                                    present[item.kind].find(key) != std::string::npos;
+        if (look.featuredInstalled[i] && item.kind == HOMEBREW_KIND_PORT)
+            look.featuredInstalled[i] = PortGameThere(item, look.folders[item.kind]);
     }
+    MemoryBarrier(); // all of it before the pointer to it (SayDone)
+    free(InterlockedExchangePointer((PVOID volatile *)&g_homebrewLooked, &look)); // one nobody took
+}
+
+// Asks for them; PollHomebrewLook has them when they're there. reordered:
+// the featured entries aren't the ones the marks were for.
+static void RefreshHomebrewPage(bool reordered)
+{
+    if (reordered)
+        memset(g_featuredHomebrewInstalled, 0, sizeof(g_featuredHomebrewInstalled));
+    const int count = g_featuredHomebrewCount;
+    HomebrewLook *look = (HomebrewLook *)malloc(sizeof(HomebrewLook) + count * sizeof(FeaturedHomebrew));
+    if (look == NULL)
+        return;
+    look->asked = ++g_homebrewLooks;
+    for (int k = 0; k < HOMEBREW_KIND_COUNT; ++k)
+    {
+        bool set;
+        _snprintf(look->folders[k], sizeof(look->folders[k]), "%s", HomebrewKindFolder(k, &set));
+        look->folders[k][sizeof(look->folders[k]) - 1] = '\0';
+    }
+    look->featuredCount = count;
+    memcpy(look->featured, g_featuredHomebrew, count * sizeof(FeaturedHomebrew));
+    RunBehind(LookAtHomebrew, look);
+}
+
+// Once a frame.
+static void PollHomebrewLook()
+{
+    if (g_homebrewLooked == NULL)
+        return;
+    HomebrewLook *look = (HomebrewLook *)InterlockedExchangePointer((PVOID volatile *)&g_homebrewLooked, NULL);
+    if (look == NULL)
+        return;
+    if (look->asked == g_homebrewLooks) // else a newer one is on its way
+    {
+        memcpy(g_homebrewInstalled, look->installed, sizeof(g_homebrewInstalled));
+        memcpy(g_featuredHomebrewInstalled, look->featuredInstalled, look->featuredCount * sizeof(bool));
+    }
+    free(look);
 }
 
 static void OpenHomebrew(Shell &shell, bool ports)
@@ -26810,13 +27076,18 @@ static void RefreshShell(Shell &shell, Library &lib, const char *contentBasePath
         shell.discInstalled = checkedInstalled;
     }
 
+    // Settings' rows only while they're on the screen: made again after every
+    // dialog closed and every download finished, whatever the page, they froze
+    // it for up to 0.6 s (people's logs, 2026-12). The rest of the time they
+    // wait until Settings is opened.
     const double discDone = ImageTimerMs();
-    BuildSettingsPage(shell.settings, lib, gamesPath);
+    shell.settingsStale = shell.page != SHELL_PAGE_SETTINGS;
+    if (!shell.settingsStale)
+        BuildSettingsPage(shell.settings, lib, gamesPath);
     dprintf("[timing] refresh: library cache %.1f, keys %.1f, storage %.1f, disc check %.1f, settings page %.1f ms\n",
             savedDone - start, keysDone - savedDone, storageDone - keysDone, discDone - storageDone, ImageTimerMs() - discDone);
 
     shell.stale = false;
-    shell.settingsStale = false;
 }
 
 // Every frame, so the blocking screens - a search, a key check - show the
@@ -27173,10 +27444,30 @@ static char g_gamerscore[16];
 // widget's Achievements line. Both -1 until read.
 static long g_profileAchievements = -1, g_profileTitles = -1;
 
-static void ReadGamerscore(DWORD user)
+// What Home shows of the profile signed in. It comes off the drive - its
+// score, its gamer picture, the picture you gave it - and so behind the page
+// (Behind.h): a third of the work of Home's first frame (2026-12-31), and 2
+// to 4 s for a profile that had to be found by its gamertag (#214).
+struct ProfileRead
 {
-    g_gamerscore[0] = '\0';
-    g_profileAchievements = g_profileTitles = -1;
+    DWORD user;
+    XUID xuid;
+    char gamerscore[16];
+    long achievements, titles;
+    DWORD pictureResult;
+    unsigned long pixels[GAMER_PICTURE_SIZE * GAMER_PICTURE_SIZE];
+    unsigned long long offline; // 0 if there's no telling
+    unsigned long *own;         // the picture you gave it, or NULL
+    int ownW, ownH;
+    volatile LONG done;
+};
+static ProfileRead g_profileRead;
+static bool g_profileReading = false;
+static bool g_profileReadAgain = false; // asked for while one was going
+static XUID g_profileShown = INVALID_XUID;
+
+static void ReadGamerscore(DWORD user, ProfileRead &read)
+{
     const DWORD ids[3] = { XPROFILE_GAMERCARD_CRED, XPROFILE_GAMERCARD_ACHIEVEMENTS_EARNED,
                            XPROFILE_GAMERCARD_TITLES_PLAYED };
     BYTE buffer[512];
@@ -27194,27 +27485,100 @@ static void ReadGamerscore(DWORD user)
         const long value = (long)setting.data.nData;
         if (setting.dwSettingId == XPROFILE_GAMERCARD_CRED)
         {
-            _snprintf(g_gamerscore, sizeof(g_gamerscore), "%ld", value);
-            g_gamerscore[sizeof(g_gamerscore) - 1] = '\0';
+            _snprintf(read.gamerscore, sizeof(read.gamerscore), "%ld", value);
+            read.gamerscore[sizeof(read.gamerscore) - 1] = '\0';
         }
         else if (setting.dwSettingId == XPROFILE_GAMERCARD_ACHIEVEMENTS_EARNED)
-            g_profileAchievements = value;
+            read.achievements = value;
         else if (setting.dwSettingId == XPROFILE_GAMERCARD_TITLES_PLAYED)
-            g_profileTitles = value;
+            read.titles = value;
     }
+}
+
+static void ReadProfileBehind(void *with)
+{
+    ProfileRead &read = *(ProfileRead *)with;
+    ReadGamerscore(read.user, read);
+    read.pictureResult = XUserReadGamerPicture(read.user, FALSE, (PBYTE)read.pixels,
+                                               GAMER_PICTURE_SIZE * sizeof(unsigned long), GAMER_PICTURE_SIZE, NULL);
+    if (!SignedInProfileXuid(read.user, &read.offline))
+        read.offline = 0;
+    if (read.offline != 0 && !LoadCustomAvatar(read.offline, &read.own, &read.ownW, &read.ownH))
+        read.own = NULL;
+    // Kept for Who's playing, whichever picture Home shows.
+    if (read.offline != 0 && read.pictureResult == ERROR_SUCCESS)
+        SaveGamerPictureCache(read.offline, read.pixels);
+    SayDone(&read.done);
+}
+
+static void StartProfileRead(DWORD user, XUID xuid)
+{
+    if (g_profileReading)
+    {
+        g_profileReadAgain = true;
+        return;
+    }
+    memset(&g_profileRead, 0, sizeof(g_profileRead));
+    g_profileRead.user = user;
+    g_profileRead.xuid = xuid;
+    g_profileRead.achievements = g_profileRead.titles = -1;
+    g_profileReading = true;
+    RunBehind(ReadProfileBehind, &g_profileRead);
+}
+
+// Once a frame: what was read, if it's in and still whoever's signed in.
+static void PollProfileRead()
+{
+    if (!g_profileReading || !IsDone(&g_profileRead.done))
+        return;
+    g_profileReading = false;
+    ProfileRead &read = g_profileRead;
+    if (g_profileReadAgain)
+    {
+        g_profileReadAgain = false;
+        free(read.own);
+        if (g_profileShown != INVALID_XUID && g_profileUser >= 0)
+            StartProfileRead((DWORD)g_profileUser, g_profileShown);
+        return;
+    }
+    if (read.xuid == g_profileShown)
+    {
+        memcpy(g_gamerscore, read.gamerscore, sizeof(g_gamerscore));
+        g_profileAchievements = read.achievements;
+        g_profileTitles = read.titles;
+        // The profile's own picture (Y on the widget), where it has one.
+        g_profileHasOwnPicture = read.own != NULL;
+        if (read.offline != 0 && read.offline != LastProfileSetting())
+        {
+            char value[24];
+            _snprintf(value, sizeof(value), "%016I64X", read.offline);
+            value[sizeof(value) - 1] = '\0';
+            SetSettingsValue(LAST_PROFILE_KEY, value);
+        }
+        if (read.own != NULL)
+            SetGamerPicture(read.own, (unsigned long)read.ownW, (unsigned long)read.ownH);
+        else if (read.pictureResult == ERROR_SUCCESS)
+            SetGamerPicture(read.pixels, GAMER_PICTURE_SIZE, GAMER_PICTURE_SIZE);
+        else
+        {
+            dprintf("[profile] couldn't read the gamer picture: %08lX\n", (unsigned long)read.pictureResult);
+            SetGamerPicture(NULL, 0, 0);
+        }
+    }
+    free(read.own);
+    read.own = NULL;
 }
 
 static void UpdateGamerPicture(bool signedIn, DWORD user)
 {
     g_profileUser = signedIn ? (int)user : -1;
-    static XUID shown = INVALID_XUID;
     XUID xuid = INVALID_XUID;
     if (signedIn && XUserGetXUID(user, &xuid) != ERROR_SUCCESS)
         xuid = INVALID_XUID;
-    if (xuid == shown && !g_profilePictureChanged)
+    if (xuid == g_profileShown && !g_profilePictureChanged)
         return;
-    const bool samePerson = xuid == shown;
-    shown = xuid;
+    const bool samePerson = xuid == g_profileShown;
+    g_profileShown = xuid;
     g_profilePictureChanged = false;
     // Another profile, even at the same index: its avatar afresh.
     if (!samePerson)
@@ -27224,48 +27588,16 @@ static void UpdateGamerPicture(bool signedIn, DWORD user)
             UiSetAvatarUser((int)user);
     }
 
-    if (xuid == INVALID_XUID)
+    if (!samePerson)
     {
+        // Nothing of the last one's while this one's is read.
         g_gamerscore[0] = '\0';
         g_profileAchievements = g_profileTitles = -1;
         g_profileHasOwnPicture = false;
         SetGamerPicture(NULL, 0, 0);
-        return;
     }
-    ReadGamerscore(user);
-    static unsigned long pixels[GAMER_PICTURE_SIZE * GAMER_PICTURE_SIZE];
-    const DWORD result = XUserReadGamerPicture(user, FALSE, (PBYTE)pixels, GAMER_PICTURE_SIZE * sizeof(unsigned long),
-                                               GAMER_PICTURE_SIZE, NULL);
-    // The profile's own picture (Y on the widget), where it has one; the
-    // gamer picture is still kept for Who's playing's cache.
-    unsigned long long offline = 0;
-    unsigned long *own = NULL;
-    int ownW = 0, ownH = 0;
-    g_profileHasOwnPicture = SignedInProfileXuid(user, &offline) && LoadCustomAvatar(offline, &own, &ownW, &ownH);
-    if (offline != 0 && offline != LastProfileSetting())
-    {
-        char value[24];
-        _snprintf(value, sizeof(value), "%016I64X", offline);
-        value[sizeof(value) - 1] = '\0';
-        SetSettingsValue(LAST_PROFILE_KEY, value);
-    }
-    if (g_profileHasOwnPicture)
-    {
-        SetGamerPicture(own, (unsigned long)ownW, (unsigned long)ownH);
-        free(own);
-        if (result == ERROR_SUCCESS)
-            SaveGamerPictureCache(user, pixels);
-    }
-    else if (result == ERROR_SUCCESS)
-    {
-        SetGamerPicture(pixels, GAMER_PICTURE_SIZE, GAMER_PICTURE_SIZE);
-        SaveGamerPictureCache(user, pixels);
-    }
-    else
-    {
-        dprintf("[profile] couldn't read the gamer picture: %08lX\n", (unsigned long)result);
-        SetGamerPicture(NULL, 0, 0);
-    }
+    if (xuid != INVALID_XUID)
+        StartProfileRead(user, xuid);
 }
 
 // The first profile signed in, by gamertag - false when there's none.
@@ -27873,8 +28205,8 @@ static void FillHomeTileViews(HomePageView &view, const Shell &shell, const Libr
 }
 
 // The storage widget's drives: the one content installs to, as the sidebar
-// has it, or every drive - the hard drive and the USB ones - each asked how
-// full it is at most every ten seconds, and only while the widget shows.
+// has it, or every drive - the hard drive and the USB ones - put into words
+// again when how full one is changes.
 static void FillHomeDrives(HomePageView &view, const Shell &shell, const UiHomeLayout &lay, int copy)
 {
     view.driveCount[copy] = 0;
@@ -27894,12 +28226,12 @@ static void FillHomeDrives(HomePageView &view, const Shell &shell, const UiHomeL
     }
     static const char *const kRoots[HOME_DRIVES_MAX] = { "Hdd1:\\", "Usb0:\\", "Usb1:\\", "Usb2:\\" };
     static StorageStatus statuses[HOME_DRIVES_MAX];
-    static DWORD readAt = 0;
-    static bool read = false;
-    if (!read || GetTickCount() - readAt >= 10000)
+    static LONG readAt = -1;
+    static int readIn = -1;
+    if (readAt != g_driveSpaces.changes || readIn != CurrentLanguage())
     {
-        read = true;
-        readAt = GetTickCount();
+        readAt = g_driveSpaces.changes;
+        readIn = CurrentLanguage();
         for (int i = 0; i < HOME_DRIVES_MAX; ++i)
             ReadStorageStatus(kRoots[i], &statuses[i]);
     }
@@ -33788,10 +34120,11 @@ static void HandleFinishedDownloads(Shell &shell, bool &haveAuth)
 
 // ---- Toasts for what happens behind the page (#69) ------------------------------
 
-// USB drives plugged in and taken out. A thread looks at the ports every
-// 2 s - asking a port with nothing in it is quick, one with a drive
-// spinning up isn't, and the page shouldn't wait on that - and the shell
-// says what changed. Nothing at start: the drives already there aren't news.
+// USB drives plugged in and taken out, and how full every drive is
+// (LookAtDriveSpaces). A thread looks every 2 s - asking a port with nothing
+// in it is quick, a drive that's busy or spinning up isn't, and the page
+// shouldn't wait on that - and the shell says what changed. Nothing at start:
+// the drives already there aren't news.
 static const char *const kWatchedDrives[] = { "Usb0:", "Usb1:", "Usb2:" };
 #define WATCHED_DRIVES (int)(sizeof(kWatchedDrives) / sizeof(kWatchedDrives[0]))
 static volatile LONG g_drivesThere = -1; // a bit a port; -1 until first looked at
@@ -33812,17 +34145,18 @@ static DWORD WINAPI DriveWatchEntry(LPVOID)
             InterlockedExchange(&g_playTimeStale, 1);
         }
 
+        LookAtDriveSpaces();
         LONG mask = 0;
         for (int i = 0; i < WATCHED_DRIVES; ++i)
         {
             char root[8];
             _snprintf(root, sizeof(root), "%s\\", kWatchedDrives[i]);
             root[sizeof(root) - 1] = '\0';
-            ULARGE_INTEGER freeBytes, total;
+            unsigned long long freeBytes, total;
             g_driveOurs[i] = false;
-            if (GetDiskFreeSpaceExA(root, &freeBytes, &total, NULL))
+            if (DriveSpace(root, &freeBytes, &total))
             {
-                g_driveFree[i] = freeBytes.QuadPart;
+                g_driveFree[i] = freeBytes;
                 mask |= 1 << i;
             }
             else if (UsbVolumeHere(i)) // exFAT or NTFS: there, though the kernel won't say so
@@ -33857,6 +34191,7 @@ static void PollDriveChanges(Shell &shell)
         known = now;
         return;
     }
+    ForgetFoldersSeen(); // one's folders have come or gone
     for (int i = 0; i < WATCHED_DRIVES; ++i)
     {
         const bool was = (known & (1 << i)) != 0, is = (now & (1 << i)) != 0;
@@ -39923,6 +40258,7 @@ int main()
     UiSetCarouselStyle(CarouselStyleSetting());
     ApplyCarouselLook();
     ApplyHomeLayout();
+    ReadCustomCovers(); // behind this: the library's covers are asked for once it's done
     if (!InitGameListUI())
     {
         SetConsoleQuiet(false);
@@ -40197,25 +40533,19 @@ int main()
         }
         else if (load.ready)
         {
-            // Then the icons, a few a frame, so the library's first frame
-            // has nothing left to build.
-            if (PrepareGameListIcons(lib.games, lib.count, 4))
-            {
-                StartupLog(STARTUP_LOG_OK, "Icons: %d games", lib.count);
-                loaded = true;
-                StartupStep("loading (the dot bouncing)");
-                // First setup and Who's playing today? pick up from the
-                // finished mark; nothing else comes before Home.
-                UiStartupRestsOverHome(!SetupWanted(firstStart) &&
-                                       (AnyoneSignedIn() || SignInProfileSetting() != 0 || !SignInAsks()));
+            loaded = true;
+            StartupStep("loading (the dot bouncing)");
+            // First setup and Who's playing today? pick up from the
+            // finished mark; nothing else comes before Home.
+            UiStartupRestsOverHome(!SetupWanted(firstStart) &&
+                                   (AnyoneSignedIn() || SignInProfileSetting() != 0 || !SignInAsks()));
 
-                // Box art, in the library's order so the first screenful
-                // comes first - fetching while the mark forms.
-                RequestLibraryCovers(lib);
+            // Box art, in the library's order so the first screenful
+            // comes first - fetching while the mark forms.
+            RequestLibraryCovers(lib);
 
-                // Fill in missing icons for any game installed offline.
-                StartIconSync(lib.games, lib.count);
-            }
+            // Fill in missing icons for any game installed offline.
+            StartIconSync(lib.games, lib.count);
         }
 
         PaceFrame();
@@ -40417,7 +40747,9 @@ int main()
         lastEnd = -1.0; // until this frame gets to the end
 
         // Finished downloads first, since they can make the rest stale.
+        const double dlFinished = ImageTimerMs();
         HandleFinishedDownloads(shell, haveAuth);
+        const double dlStarts = ImageTimerMs();
         PollQueueStarts();
         PollDriveChanges(shell);
         const double dlUpdate = ImageTimerMs();
@@ -40581,9 +40913,10 @@ int main()
 
         const double partDisc = ImageTimerMs();
         if (partDisc - partStart > 10.0)
-            dprintf("[timing] downloads/update/rescan: finished downloads %.1f, update check %.1f, rescan %.1f, "
+            dprintf("[timing] downloads/update/rescan: profile's look %.1f, finished downloads %.1f, queue starts and "
+                    "drives %.1f, update check %.1f, rescan %.1f, "
                     "storage scan %.1f, storage folders %.1f, shelves + fresh library %.1f ms\n",
-                    dlUpdate - partStart, dlRescan - dlUpdate, dlStorage - dlRescan, dlFolders - dlStorage,
+                    dlFinished - partStart, dlStarts - dlFinished, dlUpdate - dlStarts, dlRescan - dlUpdate, dlStorage - dlRescan, dlFolders - dlStorage,
                     dlRest - dlFolders, partDisc - dlRest);
         UpdateDisc(shell, lib, gamesPath);
 
@@ -40592,7 +40925,7 @@ int main()
             shell.settingsStale = true;
         if (shell.stale)
             RefreshShell(shell, lib, g_contentBase, gamesPath);
-        else if (shell.settingsStale)
+        else if (shell.settingsStale && shell.page == SHELL_PAGE_SETTINGS)
         {
             BuildSettingsPage(shell.settings, lib, gamesPath);
             shell.settingsStale = false;
@@ -40605,6 +40938,26 @@ int main()
         const double partCovers = ImageTimerMs();
         PumpCoverArt();
         PumpWantedCovers();
+        // The answers to what was asked behind the page (Behind.h).
+        if (CustomCoversChanged())
+        {
+            RequestLibraryCovers(lib);
+            shell.stale = true;
+        }
+        PollHomebrewLook();
+        PollProfileRead();
+        static LONG foldersShown = 0;
+        if (foldersShown != g_foldersSeen.changes)
+        {
+            foldersShown = g_foldersSeen.changes;
+            shell.settingsStale = true;
+        }
+        static LONG spaceShown = 0;
+        if (spaceShown != g_driveSpaces.changes)
+        {
+            spaceShown = g_driveSpaces.changes;
+            ReadStorageStatus(g_contentBase, &shell.storage);
+        }
         const double partStoreArt = ImageTimerMs();
         PumpStoreArt();
         const double partHelperScan = ImageTimerMs();
@@ -40644,7 +40997,7 @@ int main()
         {
             memset(&input, 0, sizeof(input));
             // A profile being signed in - and the frame after, which has its look.
-            UiStartupWaitsFor(signingIn || (load.homeHasApps && !g_shelvesRead) ||
+            UiStartupWaitsFor(signingIn || g_profileReading || (load.homeHasApps && !g_shelvesRead) ||
                               (shell.page == SHELL_PAGE_PROFILE && GamesPlayedReading()));
             if (signingIn && AnyoneSignedIn())
             {
@@ -42972,6 +43325,11 @@ int main()
         case SHELL_PAGE_SETTINGS:
         {
             SettingsPage &settings = shell.settings;
+            if (shell.settingsStale) // opened this frame
+            {
+                BuildSettingsPage(settings, lib, gamesPath);
+                shell.settingsStale = false;
+            }
             if (settings.section == SETTINGS_SECTION_STORAGE)
             {
                 StoragePageView view = MakeStorageView(shell, lib);
@@ -43120,6 +43478,6 @@ int main()
 
     ShutdownGameListUI();
 
-    LogFlush();
+    FinishWriting();
     return EXIT_SUCCESS;
 }

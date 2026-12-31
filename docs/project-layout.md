@@ -67,6 +67,8 @@ Two pieces of chrome live here and are worth knowing apart. The **sidebar** is t
 
 `parsing.cpp` / `.h` holds low-level helpers for URLs, HTTP headers, transfer-encoding detection and chunk sizes, plus `LogEscapePercent()` — the logging path formats twice, so a `%` in a URL has to be doubled or the string is mangled.
 
+`Behind.cpp` / `.h` is the one thread for small jobs a page mustn't wait for, mostly questions for a drive: `RunBehind()` hands it one, and `FinishWriting()` waits for whatever is still to be written before a game starts or Omni360 closes.
+
 `OutputConsole.cpp` / `.h` and `Debug.cpp` / `.h` log to the ATG console, the debug channel and `game:\DebugInfo.txt`. `dprintf()` writes to all three until the interface is up, then only to the file; `log_printf()` and `debug_tls()` skip the on-screen console, for quieter internal logging. `SetConsoleQuiet()` stops the console repainting over the drawn UI without silencing the log.
 
 `driveMount.c` / `.h` (named `Corona4G.c` / `.h` in X-Store) comes from a Simple 360 NAND Flasher-style helper set. The app uses its `mount()` wrapper to create the `game:`, `Usb0:`, `Usb1:` and `Hdd:` aliases — nothing else in the project declares `mount()`, so it is load-bearing despite looking like vendor debris. The NAND read/write helpers in the same file are inherited and unused.
@@ -129,6 +131,6 @@ Generated output under `Release/`, `Debug/`, `Profile/`, `ipch/` and `Common/Rel
 
 `game:\DebugInfo.txt` is the main log file.
 
-`game:\Library.cache` is the game list as last scanned, each disc as its own entry, drawn at startup while the drive is read behind it; `game:\Apps.cache` is the same for the Apps, Homebrew, Emulators and Ports pages; `game:\Recents.txt` is what Home's row shows. All three can be deleted safely. `game:\GameMarks.txt` keeps favourites, hidden games, new names, collections and each multi-disc game's default disc.
+`game:\Library.cache` is the game list as last scanned, each disc as its own entry, drawn at startup while the drive is read behind it; `game:\Apps.cache` is the same for the Apps, Homebrew, Emulators and Ports pages; `game:\Recents.txt` is what Home's row shows. All three can be deleted safely, and so can `game:\Shaders.cache`, the compiled shaders kept from the first start. `game:\GameMarks.txt` keeps favourites, hidden games, new names, collections and each multi-disc game's default disc.
 
 DLC and title updates end up in `Content\0000000000000000\{TitleID}\{ContentType}\` (DLC and lowercase `tu...` updates) or `{device}\Cache\` (uppercase `TU_...` updates). A game download is kept in a staging folder of 32 MB pieces, with a note saying what it is, so it can carry on after a restart; the pieces are removed once the game is installed, and a staging folder with no readable note is swept at startup. `game:\QueuedDownloads.txt` holds the Queue's unfinished jobs from one run to the next.

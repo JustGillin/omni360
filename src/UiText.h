@@ -51,6 +51,15 @@ void UiTextSetBand(float top, float bottom);
 // Text faded out: its colour's alpha times `fade`. 1 is as written.
 void UiTextSetFade(float fade);
 
+// Text drawn and measured since the start, and the time it took (timebase
+// ticks), for the frame meter in GameListUI.cpp.
+struct UiTextTally
+{
+    unsigned long drawn, measured;
+    unsigned __int64 drawTicks, measureTicks;
+};
+extern UiTextTally g_uiTextTally;
+
 // Same values ATG::Font uses, so callers can keep passing ATGFONT_* without
 // caring which renderer is underneath.
 #define UITEXT_LEFT       0x00000000

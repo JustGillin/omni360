@@ -106,15 +106,24 @@ void CoverArtProgress(int *done, int *total);
 // xboxunity's other covers or a picture of any name put in the folder.
 #define CUSTOM_COVER_DIR "game:\\CustomCovers"
 
+// Answered from a list of the folder, so it can be asked for a whole library
+// at once; the folder itself only before ReadCustomCovers has been.
 bool HasCustomCover(unsigned long key);
 
-// For a pass over the whole library: the folder read once, and
-// HasCustomCover answered from that until ForgetCustomCovers. Asked file by
-// file, the library's ~280 lookups took 339 ms on the UI thread with the
-// drive busy (b878, 2026-12-22, a 10 MB/s FTP upload), and likely most of a
-// 16.5 s stall during a download. UI thread only.
-void ListCustomCovers();
-void ForgetCustomCovers();
+// Reads the folder's list, behind the page (Behind.h): at the start, and
+// again with each pass over the library, for covers put there over FTP. Asked
+// file by file, a library's ~280 lookups took 339 ms on the UI thread with
+// the drive busy (b878, 2026-12-22), and one read of the folder there still
+// took up to 270 ms (2026-12-31). What Omni360 puts there or takes away
+// itself is in the list straight away.
+void ReadCustomCovers();
+
+// Waits for the first read, which is a moment at the start and nothing after.
+void WaitForCustomCovers();
+
+// Whether a read found the folder different from the list, since last asked:
+// which cover each game is drawn by is to be worked out again.
+bool CustomCoversChanged();
 
 // Deletes key's files from the folder - the downloaded cover is used again.
 // False if one couldn't be deleted.
@@ -317,6 +326,10 @@ void SetHomebrewCoverNames(const char *const *names, int count);
 // showing, so it may have let one go.
 void RequestStoreCoverArt(const unsigned long *titleIds, int count);
 
+// A cover's blurred copy, square: Blurred art tiles stretch it. Made here on
+// the workers: on the drawing thread it was 3 ms of every cover's 4.6.
+#define COVER_BLUR_SIZE 32
+
 // The Store's tiles are half size: a long letter can't then fill memory.
 #define COVER_STORE_SIZE (COVER_SIZE / 2)
 
@@ -324,6 +337,7 @@ struct CoverData
 {
     unsigned long titleId;
     unsigned long *pixels; // the tile, side x side ARGB pixels, malloc'd; the caller frees it
+    const unsigned long *blurred; // COVER_BLUR_SIZE square, of the front; part of pixels. NULL for the Store's
     int side;              // COVER_SIZE, or COVER_STORE_SIZE for the Store
     bool forStore;         // asked for by RequestStoreCoverArt
 };

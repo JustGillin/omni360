@@ -30,14 +30,21 @@
 // and a file that doesn't make sense costs the queue, not the app.
 
 // Writes text to path, in one step as far as a reader is concerned: a temp
-// file, then a rename over the old one. False if it couldn't be written,
-// which only means this run's queue won't come back.
-bool WriteQueueStateFile(const char *path, const char *text);
+// file, then a rename over the old one. If it can't be written, which the log
+// says, this run's queue won't come back, and nothing else.
+//
+// Behind the caller (Behind.h), the newest text for a path only: the queues
+// save under their own lock, and the page looks at them every frame under the
+// same one - so with the drive busy, the frame an install finished on waited
+// up to 1.3 s for the file (people's logs, 2026-12). Every way out of Omni360
+// waits for it (FinishWriting). path is kept, not copied: a constant.
+void WriteQueueStateFile(const char *path, const char *text);
 
 // The file's contents, NUL-terminated, or NULL if there is none or it is
 // larger than anything this wrote. Free it with free().
 char *ReadQueueStateFile(const char *path);
 
+// Behind the caller too, in its turn.
 void DeleteQueueStateFile(const char *path);
 
 // Walks "key=value" lines, in place: *at starts at the text and is advanced

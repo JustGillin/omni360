@@ -147,9 +147,9 @@ Fonts and button art work the same way. **A** on **Font** finds a `.ttf`
 on any drive and copies it into `Fonts\`, with its bold (`Name-Bold.ttf`)
 if it's beside it. **A** on **Controller buttons** finds a PNG and copies it
 into `Buttons\`. If a file by that name is already there, Omni360 uses that
-one as it is. Omni360's own fonts are in `Fonts\Built-in\`, written out from
-the XEX when they're missing. The Font list leaves that folder out, since
-those fonts are on it by name already.
+one as it is. Omni360's own fonts are built into the XEX, and on the Font list
+by name. A `Fonts\Built-in\` folder is left from versions up to 0.48.0, which
+wrote them out there; it can be deleted.
 
 Wallpapers too: in **Settings → Home → Wallpaper**, press **X** to browse your
 drives for a JPG or PNG, up to 4096 pixels a side and 8 MB. It's copied

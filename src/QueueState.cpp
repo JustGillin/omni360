@@ -6,6 +6,7 @@ DESCRIPTION : reading and writing the small text files that carry each queue's
 */
 
 #include "QueueState.h"
+#include "Behind.h"
 #include "OutputConsole.h"
 
 #include <xtl.h>
@@ -25,7 +26,7 @@ static void TempPathFor(const char *path, char *out, size_t outSize)
     out[outSize - 1] = '\0';
 }
 
-bool WriteQueueStateFile(const char *path, const char *text)
+static bool WriteStateFile(const char *path, const char *text)
 {
     char temp[600];
     TempPathFor(path, temp, sizeof(temp));
@@ -57,6 +58,80 @@ bool WriteQueueStateFile(const char *path, const char *text)
     }
 
     return true;
+}
+
+// What's to be done to each file next: its new text, or its removal. One a
+// queue.
+struct WaitingState
+{
+    const char *path;
+    char *text;  // NULL to remove it
+    bool any;    // whether there's anything to do
+};
+#define WAITING_STATES 4
+struct WaitingStates
+{
+    CRITICAL_SECTION lock;
+    WaitingState at[WAITING_STATES];
+    WaitingStates()
+    {
+        InitializeCriticalSection(&lock);
+        memset(at, 0, sizeof(at));
+    }
+};
+static WaitingStates g_waiting;
+
+static void WriteWaiting(void *with)
+{
+    WaitingState &w = *(WaitingState *)with;
+    EnterCriticalSection(&g_waiting.lock);
+    char *text = w.text;
+    const bool any = w.any;
+    w.text = NULL;
+    w.any = false;
+    LeaveCriticalSection(&g_waiting.lock);
+    if (!any)
+        return; // a newer one was already written in its place
+    if (text != NULL)
+        WriteStateFile(w.path, text);
+    else
+        remove(w.path);
+    free(text);
+}
+
+// text is this function's from here on; NULL removes the file.
+static void WriteBehind(const char *path, char *text)
+{
+    WaitingState *slot = NULL;
+    EnterCriticalSection(&g_waiting.lock);
+    for (int i = 0; i < WAITING_STATES && slot == NULL; ++i)
+    {
+        if (g_waiting.at[i].path == NULL || strcmp(g_waiting.at[i].path, path) == 0)
+            slot = &g_waiting.at[i];
+    }
+    if (slot != NULL)
+    {
+        slot->path = path;
+        free(slot->text);
+        slot->text = text;
+        slot->any = true;
+    }
+    LeaveCriticalSection(&g_waiting.lock);
+    if (slot != NULL)
+        RunBehind(WriteWaiting, slot);
+}
+
+void WriteQueueStateFile(const char *path, const char *text)
+{
+    const size_t size = strlen(text) + 1;
+    char *copy = (char *)malloc(size);
+    if (copy == NULL)
+    {
+        dprintf("[queue] no memory to write %s\n", path);
+        return;
+    }
+    memcpy(copy, text, size);
+    WriteBehind(path, copy);
 }
 
 char *ReadQueueStateFile(const char *path)
@@ -92,7 +167,7 @@ char *ReadQueueStateFile(const char *path)
 
 void DeleteQueueStateFile(const char *path)
 {
-    remove(path);
+    WriteBehind(path, NULL);
 }
 
 bool NextQueueStateLine(char **at, char **key, char **value)

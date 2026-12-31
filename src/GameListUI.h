@@ -1628,8 +1628,8 @@ enum LibraryDiscTile
 // with a Y badge - for something the user needs to do in Settings, like adding
 // their archive.org keys.
 //
-// Cover art is loaded on the first frame and kept until ShutdownGameListUI or
-// ReleaseGameListIcons, so drawing this every frame costs no decoding.
+// A game's icon is decoded the first time it's drawn without a cover, and kept
+// until ShutdownGameListUI or ReleaseGameListIcons.
 struct LibraryPageView
 {
     const InstalledGame *games;
@@ -1729,15 +1729,11 @@ void ReloadBoxArt(unsigned long titleId);
 // changed in Settings. At the next frame's end, like ReloadBoxArt.
 void ReloadAllBoxArt();
 
-// Drops the cached cover art, so the next library frame loads it afresh. Call
+// Drops the library's icons, so they're decoded afresh as they're drawn. Call
 // after rescanning the library: the cache is matched to the game list by count
 // alone, so a new library of the same size would otherwise show the old one's
 // covers.
 void ReleaseGameListIcons();
-
-// Builds up to maxNew of the library's icons that aren't built yet, so the
-// first library frame doesn't have to. True once they're all done.
-bool PrepareGameListIcons(const InstalledGame *games, int gameCount, int maxNew);
 
 // The startup screen, one frame per call: a bouncing dot for as long as
 // loaded is false, then the Omni360 mark forming and resting. True once it
