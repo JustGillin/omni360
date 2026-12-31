@@ -434,6 +434,11 @@ def warn_behind(entries):
         stale = len(stale_lines(code, entries))
         if missing or stale:
             print('  WARNING %s: %d new and %d changed lines to translate - run with --todo' % (code, missing, stale))
+        # Sentences that are only a copy of the English count as translated above.
+        # French had 319 of Edit Home's for three weeks (2026-12-09 to 12-30).
+        copies = [k for k, text in entries if values.get(k) == text and len(re.findall(r'[A-Za-z]{2,}', text)) >= 4]
+        if len(copies) > 20: # a few are names, or the same in both
+            print('  WARNING %s: %d lines are still the English, %s first' % (code, len(copies), copies[0]))
 
 
 def main():

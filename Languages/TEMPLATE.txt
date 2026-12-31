@@ -342,6 +342,7 @@ EVERYTHING_DLC_FULL = Its DLC didn't fit in the queue: {1}
 EVERYTHING_NO_DLC = No DLC for it on Internet Archive
 EVERYTHING_DLC_NO_ANSWER = Internet Archive didn't answer about DLC
 STORE_VERSION_DETAILS_FOOT = Its Media ID is read once it's installed, and shown in its Details in Games.
+STORE_FOLDER_DETAILS = The game's files rather than its disc. It always installs as a folder (default.xex), not as Games on Demand.
 REPLACE_VERSION_HEADING = Replace the version you have?
 REPLACE_VERSION_MESSAGE = You have the {1} version of {2}. It's removed once {3} has installed.
 REPLACE_VERSION_NOTE = Your saves, DLC and title updates are kept.

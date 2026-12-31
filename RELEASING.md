@@ -66,7 +66,7 @@ Finally, compile:
 python tools/make_languages.py
 ```
 
-This compiles every `Languages/<code>.txt` into `src/LanguagePacks.h`, so the XEX carries them, and prints how many lines each one translates. It ends with a `WARNING` line for any language still behind, which should never be there at release time. `Languages/README.md` has the details.
+This compiles every `Languages/<code>.txt` into `src/LanguagePacks.h`, so the XEX carries them, and prints how many lines each one translates. It ends with a `WARNING` line for any language still behind, or with many lines that are only copies of the English, which should never be there at release time. `Languages/README.md` has the details.
 
 ### 2. Build and sign
 
