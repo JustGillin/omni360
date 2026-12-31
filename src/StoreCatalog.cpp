@@ -1016,16 +1016,23 @@ static int InfoKindOf(unsigned long titleId)
 }
 
 static unsigned char g_infoKinds[STORE_INFO_COUNT];
-static bool g_infoKindsKnown = false;
+static volatile LONG g_infoKindsKnown = 0;
+
+// Half a second on hardware, so the startup thread does it (StoreCatalog.h).
+// Asked for before that's done, it's worked out here as well: the same
+// answers written twice.
+void StorePrepareSimilar()
+{
+    if (g_infoKindsKnown != 0)
+        return;
+    for (int k = 0; k < STORE_INFO_COUNT; ++k)
+        g_infoKinds[k] = (unsigned char)InfoKindOf(kStoreGameInfo[k].titleId);
+    InterlockedExchange(&g_infoKindsKnown, 1);
+}
 
 static int InfoKindAt(int i)
 {
-    if (!g_infoKindsKnown)
-    {
-        for (int k = 0; k < STORE_INFO_COUNT; ++k)
-            g_infoKinds[k] = (unsigned char)InfoKindOf(kStoreGameInfo[k].titleId);
-        g_infoKindsKnown = true;
-    }
+    StorePrepareSimilar();
     return g_infoKinds[i];
 }
 

@@ -91,6 +91,8 @@ The logo comes from `Media/Omni360-logo.svg`. `tools/make_wordmark.py` reads it 
 
 `Media/Music/` holds Omni360's own background music, built into the XEX, and `Media/Music/Downloads/` the tracks the app downloads from GitHub when they're picked (don't move them: their address is in every Omni360 since); `tools/make_music_loop.py` makes a track for it from a WAV (see `Media/Music/README.md`).
 
+`ThemePreview.h` is the picture the Themes page shows for Omni360's own theme, a JPG the app writes beside that theme's `theme.txt`. `tools/make_theme_preview.py` makes it from a screenshot of Home with the theme in use; take a new one when a new install's look changes.
+
 `tools/make_startup_video.ps1` is for people, not the build: it converts a video into the WMV9 file the startup video plays, with Windows' own encoders.
 
 `settings.h` holds the version string and `MAX_TEXT_LENGTH`.

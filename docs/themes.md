@@ -183,7 +183,11 @@ so the theme stays the same even if a later Omni360 changes a default.
 The Themes page also deletes a theme (X): its whole folder. Omni360's own
 theme and the one in use can't be deleted.
 
-Omni360 ships one theme of its own, **Omni360**. The Series, Xbox 360,
+Omni360 ships one theme of its own, **Omni360**: the look a new install
+starts with, the focused game's own art behind Home and Portrait tiles. Pick
+it to go back to that. (Before 0.49 picking it gave a black Home with a
+moving green glow; if that's the look you're on, it stays until you pick a
+theme again.) The Series, Xbox 360,
 Original Xbox and Light themes it used to write are removed from Themes
 when Omni360 starts (only the copies it wrote - author `Omni360`). The
 looks people want from those dashboards are for the community's themes.

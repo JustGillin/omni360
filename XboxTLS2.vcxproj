@@ -399,6 +399,7 @@
     <ClInclude Include="src\ButtonAtlas.h" />
     <ClInclude Include="src\PublisherLogos.h" />
     <ClInclude Include="src\BoxArtBanner.h" />
+    <ClInclude Include="src\ThemePreview.h" />
     <ClInclude Include="src\Wordmark.h" />
     <ClInclude Include="src\FontData.h" />
     <ClInclude Include="src\Keyboard.h" />

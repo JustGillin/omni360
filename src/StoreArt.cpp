@@ -1760,6 +1760,30 @@ void RequestStoreArt(unsigned long titleId, StoreArtKind kind)
         SetEvent(g_wake);
 }
 
+// LoadArt's own order, with nothing fetched.
+bool StoreArtMissing(unsigned long titleId, StoreArtKind kind)
+{
+    if (titleId == 0)
+        return true;
+    if ((kind == STORE_ART_BACKGROUND || kind == STORE_ART_LOGO) && HasCustomArt(titleId, kind == STORE_ART_LOGO))
+        return false;
+    if (IsEntryCoverKey(titleId))
+    {
+        const unsigned long title = ArtFallbackFor(titleId);
+        return title == titleId || StoreArtMissing(title, kind);
+    }
+    if (kind == STORE_ART_LOGO)
+        return LaunchBoxLogoFile(titleId) == NULL;
+    if (kind == STORE_ART_BACKGROUND && LaunchBoxBackgroundFile(titleId) != NULL)
+        return false;
+    if (IsIndieGameKey(titleId))
+        return true;
+    char path[64], marker[64];
+    CachePath(titleId, kind, "jpg", path, sizeof(path));
+    CachePath(titleId, kind, "none", marker, sizeof(marker));
+    return GetFileAttributesA(path) == (DWORD)-1 && WrittenRecently(marker);
+}
+
 bool StoreArtPending(unsigned long titleId, StoreArtKind kind)
 {
     if (!g_running)

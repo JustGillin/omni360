@@ -3161,6 +3161,17 @@ static void DrawShape(D3DTexture *texture, float x, float y, float w, float h, f
         return;
     }
 
+    // Large and square-cornered - a wallpaper, a page's shade - there's
+    // nothing for the shape shader to work out, and at every pixel it costs:
+    // a screenful at 1080p was 7 ms of the 16 there are, on hardware
+    // (2026-12-31). The same picture, drawn plainly.
+    if (style.radius <= 0.0f && style.stroke <= 0.0f && style.blur <= 0.0f && !style.ring && !style.line &&
+        !g_shapeWithin && pad <= 0.0f && w * h >= g_M.screenW * g_M.screenH * 0.1f)
+    {
+        DrawQuadUV(texture, x, y, w, h, u0, v0, u1, v1, tint, gradA, gradB, vertical);
+        return;
+    }
+
     float tintF[4], gradAF[4], gradBF[4];
     ColorToFloat4(tint, tintF);
     ColorToFloat4(gradA, gradAF);
@@ -3444,11 +3455,12 @@ static void DrawTick(float cx, float cy, float d, D3DCOLOR color)
 // rising into place) the ring moves rigidly with it, so it never lags
 // behind something that is itself animating.
 
+#define HOME_ART_SETTLE_MS 260.0 // how long the focus rests on a game before its wallpaper is asked for
 #define FOCUS_GLIDE_MS   150.0
 #define FOCUS_GLIDE_TAU  38.0f   // ms: the offset's e-folding time; ~2% is left at 150 ms
 #define FOCUS_JUMP       24.0f   // S() px a frame: more than this is the focus moving
 #define FOCUS_GAP_MS     250.0   // frames further apart than this start afresh
-#define PAGE_FADE_MS     170.0
+#define PAGE_FADE_MS     170.0   // the first page there is (DrawPageOut)
 #define FOCUS_RINGS_MAX  4
 
 struct RingGlide
@@ -6571,19 +6583,116 @@ static float ScrollGutter()
 // "12 games · 3 of 12"-style counts. "\xC2\xB7" is a middle dot.
 #define MIDDOT "  \xC2\xB7  "
 
-// The page fade: which page frame came last, whether the sidebar was on it,
-// and when the page on screen now arrived.
-static int g_pageCaller = 0;
-static bool g_pageHadSidebar = false;
-static bool g_pageFadeSidebar = true;   // the fade covers the sidebar too
-static double g_pageShownAt = -1.0e9;
+// ---------------------------------------------------------------------------
+// From one page to another
+// ---------------------------------------------------------------------------
+//
+// The page left fades away, its tiles and rows moving up a little as they
+// go, and the new one's fade in and move up into place one after another,
+// from the top left to the bottom right (PageItem). The sidebar stays still
+// when it's on both.
+//
+// It's noticed here rather than asked for by whoever changes the page: a
+// page's frame drawn by another line than the last one's, or for another
+// page (UiSetPage: several pages are drawn by the same function), or a game
+// page of another game. The screen as it was is copied before the new page's
+// first frame and drawn over it as it fades: DrawPageOut, in EndFrame.
+//
+// A press while the tiles are coming in hurries them, so moving about
+// quickly isn't held up. Only what's there as the page arrives does this:
+// scrolling to more of it doesn't.
 
-// Called by BeginFrame.
-static void StartFrameMotion(int caller, bool page)
+#define PAGE_OUT_MS         140.0 // the old page's fade
+#define PAGE_ITEM_MS        280.0 // one tile's fade and rise
+#define PAGE_ITEM_ACROSS_MS 140.0 // the right of the page sets off this much after the left
+#define PAGE_ITEM_DOWN_MS   200.0 // and the foot this much after the top
+#define PAGE_ITEM_RISE      28.0f // how far below its place one starts, at 720p - as Home's tiles
+#define PAGE_ITEM_HURRY     3.0   // times as fast, after a press
+#define PAGE_STEP_MS        34.0  // the most one frame moves it: a slow one doesn't skip it
+
+static bool g_framePage = false;        // this frame is a page's
+static int g_pageCaller = 0;            // which page frame came last
+static int g_pageKey = 0, g_pageKeyShown = 0; // UiSetPage's, now and in the last page frame
+static bool g_pageHadSidebar = false;
+static bool g_pageFadeSidebar = true;   // the change covers the sidebar too
+static double g_pageShownAt = -1.0e9;   // when the page on screen now arrived
+
+static double g_pageInMs = 1.0e9;       // how far in its tiles are
+static bool g_pageHasItems = false;     // this frame has drawn some
+static bool g_pageHadItems = false;     // the page frame before it did
+static bool g_pageHurry = false;
+static WORD g_pageButtons = 0;          // the pads', last frame
+
+struct PageOut
+{
+    bool on;
+    bool rises;     // its tiles move up as they go; a page of pictures stays where it is
+    double ms;
+    D3DTexture *was; // the screen as it was
+};
+static PageOut g_pageOut;
+static bool g_pageOutDone = false;  // faded: its copy of the screen goes at the end of this frame
+static bool g_pageCovered = false;  // there's no copy: the new page fades in from the background instead
+
+void UiSetPage(int page)
+{
+    g_pageKey = page;
+}
+
+// How far in what's at x,y of the page is: 0 not yet, 1 in place - eased out.
+static float PageItemT(float x, float y)
+{
+    const float across = Clamp01((x - g_M.contentX) / g_M.contentW);
+    const float down = Clamp01((y - g_M.listY) / (g_M.footerY - g_M.listY));
+    const float t = Clamp01((float)((g_pageInMs - across * PAGE_ITEM_ACROSS_MS - down * PAGE_ITEM_DOWN_MS) /
+                                    PAGE_ITEM_MS));
+    return 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
+}
+
+// While a tile or a row of a page is drawn, with x,y its middle (where it's
+// going to be, not grown by the focus): faded, and lowered, as far in as it
+// is. Its quads and its text are drawn in two passes, so each has one.
+struct PageItem
+{
+    bool on;
+    float fade;
+    RECT clip;
+    PageItem(float x, float y) : on(false)
+    {
+        g_pageHasItems = true;
+        const float t = PageItemT(x, y);
+        if (t >= 1.0f)
+            return;
+        on = true;
+        fade = g_drawFade;
+        clip = g_clipRect;
+        const float dy = floorf(S(PAGE_ITEM_RISE) * (1.0f - t) + 0.5f);
+        SetDrawFade(fade * t);
+        g_camZoom = 1.0f;
+        g_camX = 0.0f;
+        g_camY = dy;
+        UseHomeCamera(true, false);
+        // The camera carries the clip down too: the page's own stays put.
+        g_clipRect.top -= (LONG)dy;
+        g_clipRect.bottom -= (LONG)dy;
+    }
+    ~PageItem()
+    {
+        if (!on)
+            return;
+        g_clipRect = clip;
+        g_camY = 0.0f;
+        UseHomeCamera(false, false);
+        SetDrawFade(fade);
+    }
+};
+
+// Called by BeginFrame. changed: it's the first of a page just arrived at.
+static void StartFrameMotion(int caller, bool page, bool changed)
 {
     const double now = TimerMs();
     g_frameDt = now - g_frameAt;
-    g_ringsSnap = (caller != g_frameCaller) || g_frameDt > FOCUS_GAP_MS;
+    g_ringsSnap = changed || (caller != g_frameCaller) || g_frameDt > FOCUS_GAP_MS;
     g_frameAt = now;
     g_frameCaller = caller;
     g_ringsLastFrame = g_ringsSnap ? 0 : g_ringsThisFrame;
@@ -6591,29 +6700,270 @@ static void StartFrameMotion(int caller, bool page)
 
     if (page)
     {
-        if (caller != g_pageCaller)
+        g_pageHadItems = g_pageHasItems;
+        g_pageHasItems = false;
+        if (changed)
         {
             // Covering the sidebar only if it wasn't already there, so
-            // stepping down it between pages fades just what changes.
+            // stepping down it between pages changes just what's beside it.
             g_pageFadeSidebar = !(g_pageHadSidebar && g_sidebar.shown);
             g_pageShownAt = now;
             g_pageCaller = caller;
+            g_pageKeyShown = g_pageKey;
+            g_pageHurry = false;
+            g_pageButtons = 0xFFFF; // what's still held from getting here isn't a press
+        }
+        else if (g_pageHadItems && g_pageInMs < 1.0e6)
+        {
+            // From when there's something to bring in: a list still being
+            // read comes in when it's there.
+            const WORD buttons = CurrentButtons();
+            if (buttons & ~g_pageButtons)
+                g_pageHurry = true;
+            g_pageButtons = buttons;
+            const double step = g_frameDt > PAGE_STEP_MS ? PAGE_STEP_MS : g_frameDt;
+            g_pageInMs += g_pageHurry ? step * PAGE_ITEM_HURRY : step;
         }
         g_pageHadSidebar = g_sidebar.shown;
     }
 }
 
-// Called by EndFrame: the page coming in from the background.
-static void DrawPageFade()
+static D3DTexture *SnapshotFrontBuffer(D3DTexture *into = NULL);
+
+// While it's open, what's drawn is on the whole screen, not in Home's band on
+// a 4:3 one: a page's own frame is, whichever of the two pages is Home. Draws
+// nothing itself, so it can be used before the frame has started.
+struct WholeScreen
 {
-    const float t = (float)((g_frameAt - g_pageShownAt) / PAGE_FADE_MS);
-    if (t >= 1.0f || t < 0.0f)
-        return;
-    const float a = (1.0f - t) * (1.0f - t); // eased out: most of it early
-    const float x0 = (g_pageFadeSidebar || !g_sidebar.shown) ? 0.0f : g_M.sidebarW;
-    ClearClip();
-    DrawRect(x0, 0.0f, g_M.screenW - x0, g_M.screenH, WithAlpha(COL_BG_BOTTOM, a));
+    float band;
+    WholeScreen() : band(g_homeBandY)
+    {
+        Set(0.0f);
+    }
+    ~WholeScreen()
+    {
+        Set(band);
+    }
+    void Set(float y)
+    {
+        if (band == 0.0f)
+            return;
+        g_homeBandY = y;
+        UseHomeCamera(false, false);
+    }
+};
+
+// A page's first frame is about to start. travels: its game's tile opens
+// into it, or closes from it, instead (StartTravel) - its tiles are where
+// they belong already.
+static void StartPageOut(bool travels)
+{
+    const bool copied = !travels && g_pageCaller != 0; // 0: the first page there's been
+    if (copied)
+    {
+        const WholeScreen whole;
+        g_pageOut.was = SnapshotFrontBuffer(g_pageOut.was);
+    }
+    g_pageOut.on = copied && g_pageOut.was != NULL;
+    g_pageOut.rises = g_pageHasItems && (!g_pageHadSidebar || g_sidebar.shown);
+    g_pageOut.ms = 0.0;
+    g_pageCovered = !travels && !g_pageOut.on;
+    g_pageInMs = travels ? 1.0e9 : 0.0;
+    if (!g_pageOut.on && g_pageOut.was != NULL)
+        g_pageOutDone = true;
 }
+
+// Called by EndFrame: the page that was left, going, over the new one.
+static void DrawPageOut()
+{
+    ClearClip();
+    const WholeScreen whole;
+    const float x0 = (g_pageFadeSidebar || !g_sidebar.shown) ? 0.0f : g_M.sidebarW;
+    const float W = g_screenW, H = g_screenH; // not g_M's, which are Home's band while it's drawn
+    if (g_pageCovered)
+    {
+        const float t = (float)((g_frameAt - g_pageShownAt) / PAGE_FADE_MS);
+        if (t < 1.0f && t >= 0.0f)
+            DrawRect(x0, 0.0f, W - x0, H, WithAlpha(COL_BG_BOTTOM, (1.0f - t) * (1.0f - t))); // most of it early
+        return;
+    }
+    if (!g_pageOut.on)
+        return;
+    const float t = (float)(g_pageOut.ms / PAGE_OUT_MS);
+    if (t >= 1.0f || !g_framePage) // or a dialog has come up over the new page
+    {
+        g_pageOut.on = false;
+        g_pageOutDone = true;
+        return;
+    }
+    g_pageOut.ms += g_pageOut.ms == 0.0 ? 16.0 : g_frameDt > PAGE_STEP_MS ? PAGE_STEP_MS : g_frameDt;
+
+    // Its title and its hints fade where they are: the new page has its own
+    // in the same place. What's between them moves, a page's filters too.
+    const D3DCOLOR tint = WithAlpha(0xFFFFFFFF, (1.0f - t) * (1.0f - t));
+    const float dy = g_pageOut.rises ? floorf(S(PAGE_ITEM_RISE) * 0.5f * t + 0.5f) : 0.0f;
+    const float top = dy > 0.0f ? floorf(g_M.listYTitleOnly - S(6.0f)) : 0.0f, bottom = dy > 0.0f ? floorf(g_M.footerY) : H;
+    const float strips[3][2] = {{0.0f, top}, {top, bottom}, {bottom, H}};
+    for (int i = 0; i < 3; ++i)
+    {
+        const float y0 = strips[i][0], y1 = strips[i][1] - (i == 1 ? dy : 0.0f), from = i == 1 ? dy : 0.0f;
+        if (y1 > y0)
+            DrawQuadUV(g_pageOut.was, x0, y0, W - x0, y1 - y0, x0 / W, (y0 + from) / H, 1.0f, (y1 + from) / H, tint,
+                       0xFFFFFFFF, 0xFFFFFFFF, true);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// From a game's tile to its page, and back
+// ---------------------------------------------------------------------------
+//
+// A game's page opens out of the tile that was pressed: a window onto the
+// page starts as the tile and grows to the whole screen, while the tile's
+// picture travels to the box beside the game's name. B plays it backwards,
+// the page closing down onto the tile. (Every other page change is the one
+// above.)
+//
+// It's all noticed here rather than asked for by whoever changes the page.
+// Each page that shows games says where the focused one's tile is
+// (NoteFocusedTile), and the game page which game it is (g_pageGame). When a
+// page's first frame starts and a game page is on one side of the change,
+// the screen as it was is copied, and drawn with the new page - in full,
+// under it - until the window has arrived: DrawTravel, in EndFrame's page
+// fade's place.
+//
+// On a 4:3 screen Home is drawn as a band with its own measurements, so
+// there it's as any other page.
+
+#define TRAVEL_OPEN_MS   400.0
+#define TRAVEL_CLOSE_MS  340.0
+#define TRAVEL_STEP_MS   34.0   // the most one frame moves it: a slow one doesn't skip it
+#define TRAVEL_WAIT_MS   4000.0 // how long an arrived tile stands in for a cover still loading
+
+struct TravelBox
+{
+    float x, y, w, h, r;
+};
+
+struct Travel
+{
+    bool on;
+    bool opening;     // the tile to the page; else the page to the tile
+    bool beside;      // the sidebar is on both pages: the window stops at it
+    double ms;        // how far in
+    D3DTexture *was;  // the screen as it was
+    TravelBox window; // where the window and the picture set off from
+    TravelBox cover;
+    unsigned long art, coverKey; // the game's wallpaper and cover
+    bool indie;       // with no cover of its own, the indie banner is it
+    bool scrolled;    // out of a page scrolled down past its cover
+};
+
+static Travel g_travel;
+static TravelBox g_travelWindowNow, g_travelCoverNow; // as last drawn: pressed again half way, it sets off from there
+static TravelBox g_focusedTile;     // the focused game's tile, on the last page frame drawn
+static bool g_focusedTileOn = false;
+static unsigned long g_pageGame = 0;  // set just before BeginPageFrame by a game page: its game
+static unsigned long g_shownGame = 0; // the last page frame's; 0 for any other page
+static TravelBox g_gameCoverBox;      // where the game page has its box
+static float g_gameCoverTop = 0.0f;   // and what it scrolls up under
+static unsigned long g_gameArtKey = 0, g_gameCoverKey = 0; // its wallpaper and cover
+static bool g_gameIndie = false;
+// Where the focused game's tile is, said by the page as it's drawn.
+static void NoteFocusedTile(float x, float y, float w, float h, float r)
+{
+    const float zoom = g_camOn ? g_camConst[0] : 1.0f;
+    g_focusedTile.x = x * zoom + (g_camOn ? g_camConst[2] : 0.0f);
+    g_focusedTile.y = y * zoom + (g_camOn ? g_camConst[3] : 0.0f);
+    g_focusedTile.w = w * zoom;
+    g_focusedTile.h = h * zoom;
+    g_focusedTile.r = r * zoom;
+    g_focusedTileOn = w > 0.0f && h > 0.0f;
+}
+
+// The part of the screen a page change covers.
+static TravelBox TravelPageBox(bool besideSidebar)
+{
+    TravelBox b;
+    b.x = besideSidebar ? g_M.sidebarW : 0.0f;
+    b.y = 0.0f;
+    b.w = g_M.screenW - b.x;
+    b.h = g_M.screenH;
+    b.r = 0.0f;
+    return b;
+}
+
+// A page's frame is about to start: `game` is what a game page shows, else 0.
+// changed: it's another page than the last one's. True if a tile opens into
+// it, or it closes onto one.
+static bool StartTravel(unsigned long game, bool changed)
+{
+    bool started = false;
+    if (game != g_shownGame && !g_homeBandOn && g_shapesReady)
+    {
+        // Into a game's page from a tile with focus, else out of one. From
+        // one game's to another's, More like this had the focus going in,
+        // and has it on the page gone back to.
+        const bool opening = game != 0 && g_focusedTileOn;
+        if (opening || g_shownGame != 0)
+        {
+            const bool midway = g_travel.on;
+            D3DTexture *was = SnapshotFrontBuffer(g_travel.was);
+            g_travel.was = was;
+            g_travel.on = started = was != NULL;
+            g_travel.opening = opening;
+            g_travel.beside = g_pageHadSidebar && g_sidebar.shown;
+            g_travel.ms = 0.0;
+            g_travel.window = midway ? g_travelWindowNow : opening ? g_focusedTile : TravelPageBox(g_travel.beside);
+            g_travel.cover = midway ? g_travelCoverNow : opening ? g_focusedTile : g_gameCoverBox;
+            g_travel.scrolled = !opening && !midway && g_gameCoverBox.y < g_gameCoverTop;
+            g_travel.art = g_gameArtKey;
+            g_travel.coverKey = g_gameCoverKey;
+            g_travel.indie = g_gameIndie;
+        }
+    }
+    if (changed && !started && g_travel.on)
+        g_travel.ms = TRAVEL_OPEN_MS + TRAVEL_WAIT_MS; // off to another page altogether: done
+    g_shownGame = game;
+    g_focusedTileOn = false; // the page says afresh
+    return started;
+}
+
+// Whether the game page's own box is the one travelling: it leaves it out.
+// One with neither a cover nor a banner is drawn, and the tile put away on it.
+static bool TravelHasCover()
+{
+    return g_travel.on && g_travel.opening && (g_travel.coverKey != 0 || g_travel.indie);
+}
+
+// The game page's frame has started: what it shows, for the window opening
+// onto it now, and for the one closing when it's left.
+static void NoteGamePage(unsigned long art, unsigned long coverKey, bool indie)
+{
+    if (g_travel.on && g_travel.opening)
+    {
+        g_travel.art = art;
+        g_travel.coverKey = coverKey;
+        g_travel.indie = indie;
+    }
+    g_gameArtKey = art;
+    g_gameCoverKey = coverKey;
+    g_gameIndie = indie;
+}
+
+// How far in the game page's details are: they come up into place as the
+// window opens.
+static float TravelDetails()
+{
+    if (!g_travel.on || !g_travel.opening)
+        return 1.0f;
+    const float t = Clamp01((float)(g_travel.ms / TRAVEL_OPEN_MS - 0.2) / 0.8f);
+    return 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
+}
+
+static bool DrawTravel(); // with the game page
+struct StoreArtTexture;
+static const StoreArtTexture *StoreArtFor(unsigned long titleId, StoreArtKind kind);
+static bool g_travelDone = false; // arrived this frame: its copy of the screen goes at the end of it
 
 // Resume/Clear and Present/Suspend around every frame. Console::Render()
 // (Common/AtgConsole.cpp) always pairs its Present() with Resume() before and
@@ -6623,7 +6973,7 @@ static void DrawPageFade()
 //
 // Each call passes its own line, which is what tells one page's frames from
 // another's for the focus motion; BeginPageFrame is a page you navigate to,
-// which fades in, rather than a dialog or a progress screen over one.
+// which comes in as one, rather than a dialog or a progress screen over it.
 #define BeginFrame()     BeginFrameAt(__LINE__, false)
 #define BeginPageFrame() BeginFrameAt(__LINE__, true)
 
@@ -6634,7 +6984,18 @@ static float g_dropRight = 0.0f, g_dropTop = 0.0f;
 
 static void BeginFrameAt(int caller, bool page)
 {
-    StartFrameMotion(caller, page);
+    bool changed = false;
+    if (page)
+    {
+        const unsigned long game = g_pageGame;
+        g_pageGame = 0;
+        changed = caller != g_pageCaller || g_pageKey != g_pageKeyShown || game != g_shownGame;
+        const bool travels = StartTravel(game, changed);
+        if (changed)
+            StartPageOut(travels);
+    }
+    g_framePage = page;
+    StartFrameMotion(caller, page, changed);
     if (page)
         g_dropRight = 0.0f;
     g_pd3dDevice->Resume();
@@ -8232,7 +8593,8 @@ static void EndFrame()
         g_homeOverlaysDue = false;
         DrawHomeOverlays();
     }
-    DrawPageFade();
+    if (!DrawTravel())
+        DrawPageOut();
 
     if (g_popupShown)
     {
@@ -8276,6 +8638,20 @@ static void EndFrame()
     // frame's start, Home's view had already taken them - b15:13 crashed
     // drawing a released one after Y > Change banner.)
     RunPendingReloads();
+    if (g_travelDone)
+    {
+        g_travelDone = false;
+        if (g_travel.was != NULL)
+            g_travel.was->Release();
+        g_travel.was = NULL;
+    }
+    if (g_pageOutDone)
+    {
+        g_pageOutDone = false;
+        if (g_pageOut.was != NULL)
+            g_pageOut.was->Release();
+        g_pageOut.was = NULL;
+    }
     g_pd3dDevice->Suspend();
 }
 
@@ -8336,6 +8712,17 @@ static void DrawTileArt(D3DTexture *boxArt, const Icon *icon, float x, float y, 
 
     TextureRound(icon->texture, ix, iy, iw, visibleH, R(4.0f), 0.0f, 0.0f, 1.0f, visibleH / ih,
                  0xFFFFFFFF, 0xFFFFFFFF);
+}
+
+// The row that peeks out at the bottom of a grid, y down and h tall, fading
+// into the background - which carries on under it while the page comes in, as
+// its tiles start from lower down (PageItem).
+static void DrawPeekFade(float y, float h)
+{
+    const float x = g_M.contentX - S(20.0f), w = g_M.contentW + S(40.0f);
+    DrawGradientRect(x, y, w, h + 2.0f, COL_PEEK_TOP, COL_BG_BOTTOM, true);
+    if (g_pageInMs < PAGE_ITEM_ACROSS_MS + PAGE_ITEM_DOWN_MS + PAGE_ITEM_MS)
+        DrawRect(x, y + h + 2.0f, w, S(PAGE_ITEM_RISE), COL_BG_BOTTOM);
 }
 
 // A library tile's height for its width, in the chosen style: a Portrait
@@ -9737,6 +10124,26 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
     const int firstRow = view.scroll;
     const float grow = FocusGrowFor(selected, view.focused && items.count > 0);
 
+    // The focused game's wallpaper, once the focus has rested on it: its page
+    // opens out of its tile (Travel) with it already there. As Home does.
+    if (!view.isApps && view.focused && selected < items.count)
+    {
+        static unsigned long resting = 0;
+        static double since = 0.0;
+        const unsigned long art = ItemWallpaperId(items, selected);
+        if (art != resting)
+        {
+            resting = art;
+            since = TimerMs();
+        }
+        else if (since > 0.0 && TimerMs() - since >= HOME_ART_SETTLE_MS)
+        {
+            since = 0.0; // asked for once each time
+            if (art != 0 && StoreArtFor(art, STORE_ART_BACKGROUND) == NULL)
+                RequestStoreArt(art, STORE_ART_BACKGROUND);
+        }
+    }
+
     BeginPageFrame();
 
     const bool showToast = ToastVisibleThisFrame();
@@ -9794,6 +10201,7 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
 
             const float x = g_M.contentX + col * (L.tile + L.gap);
 
+            const PageItem in(list ? x : x + L.tile * 0.5f, y + L.tileH * 0.5f);
             if (list)
             {
                 // A row of the List view: the focus is its ring, no growing.
@@ -9849,8 +10257,7 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
 
         // The peeking row fades into the background.
         if (peek)
-            DrawGradientRect(g_M.contentX - S(20.0f), y, g_M.contentW + S(40.0f), h + 2.0f,
-                             COL_PEEK_TOP, COL_BG_BOTTOM, true);
+            DrawPeekFade(y, h);
     }
 
     const float focusS = L.tile * grow, focusH = L.tileH * grow;
@@ -9859,10 +10266,12 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
 
     if (focusItem >= 0)
     {
+        const PageItem in(focusX + L.tile * 0.5f, focusY + L.tileH * 0.5f);
         ShadowRound(focusOX, focusOY + S(10.0f), focusS, focusH, r, S(26.0f), COL_SHADOW);
         // A box turns to face you as it grows.
         const float growT = (grow - 1.0f) / (FOCUS_GROW - 1.0f);
         DrawItemArt(items, focusItem, focusOX, focusOY, focusS, focusH, BOX_TURN * (1.0f - growT));
+        NoteFocusedTile(focusOX, focusOY, focusS, focusH, r);
         FocusRing(focusOX, focusOY, focusS, focusH, r);
 
         // The name, on a band that darkens towards the foot of the tile.
@@ -9904,6 +10313,7 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
     for (int i = 0; i < tileTextCount; ++i)
     {
         const TileText &t = tileText[i];
+        const PageItem in(list ? t.x : t.x + t.s * 0.5f, t.y + t.h * 0.5f);
         if (list)
         {
             DrawListRowText(items, t.item, t.x, t.y, t.s, t.h, t.item == selected && view.focused);
@@ -9919,6 +10329,7 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
 
     if (focusItem >= 0)
     {
+        const PageItem in(focusX + L.tile * 0.5f, focusY + L.tileH * 0.5f);
         DrawPillText(PillsFor(items, focusItem, focusOX, focusOY, focusS));
         DrawItemLetter(items, focusItem, focusOX, focusOY, focusS, focusH, bandH, true);
         if (!CardHasLogo(ItemWallpaperId(items, focusItem)))
@@ -10327,7 +10738,10 @@ static void RenderStatusFrameInternal(const char *heading, const char *message,
     const float cardH = (hasDetail ? S(150.0f) : S(116.0f)) + extra;
     const float cardY = CardTop(asPage, cardH);
 
-    BeginFrame();
+    if (asPage)
+        BeginPageFrame();
+    else
+        BeginFrame();
 
     // Only on a page - a blocking screen carries its own message.
     const bool showToast = asPage && ToastVisibleThisFrame();
@@ -10336,7 +10750,13 @@ static void RenderStatusFrameInternal(const char *heading, const char *message,
         LayoutButtonHintsRight(hints, hintCount);
 
     DrawFrameBase(sidebarFocused);
-    DrawCardQuads(cardY, cardH);
+    if (asPage)
+    {
+        const PageItem in(g_M.contentX, cardY + cardH * 0.5f);
+        DrawCardQuads(cardY, cardH);
+    }
+    else
+        DrawCardQuads(cardY, cardH);
 
     if (hints != NULL && hintCount > 0)
         DrawButtonHintShapes(hints, hintCount, g_M.footerY);
@@ -10350,10 +10770,14 @@ static void RenderStatusFrameInternal(const char *heading, const char *message,
 
     const float messageY =
         cardY + (hasDetail ? S(34.0f) : (cardH - LineHeight(1.2f) - extra) * 0.5f - S(4.0f));
+    const float cardFade = g_drawFade;
+    if (asPage)
+        SetDrawFade(cardFade * PageItemT(g_M.contentX, cardY + cardH * 0.5f));
     TextWrapped(innerX, messageY, 1.2f, COL_TEXT, message, innerW, messageLineH, 3, true);
     if (hasDetail)
         TextWrapped(innerX, messageY + (messageLines > 1 ? messageLines - 1 : 0) * messageLineH + LineHeight(1.2f) * 1.25f + S(10.0f),
                     0.85f, COL_TEXT2, detailLine, innerW, detailLineH, 2);
+    SetDrawFade(cardFade);
 
     if (hints != NULL && hintCount > 0)
         DrawButtonHintText(hints, hintCount, g_M.footerY);
@@ -10542,18 +10966,19 @@ bool ShowNotesUI(const char *heading, const char *title, const char *body, const
 
 // The last frame presented, copied into a texture of its own - the front
 // buffer is overwritten by the alert's own frames. NULL if it couldn't be.
-static D3DTexture *SnapshotFrontBuffer()
+// into: one of these from before, to copy into again; NULL makes one.
+static D3DTexture *SnapshotFrontBuffer(D3DTexture *into)
 {
     D3DTexture *front = NULL;
     if (FAILED(g_pd3dDevice->GetFrontBuffer(&front)) || front == NULL)
-        return NULL;
+        return into;
 
     D3DSURFACE_DESC desc;
     front->GetLevelDesc(0, &desc);
 
-    D3DTexture *copy = NULL;
-    if (FAILED(g_pd3dDevice->CreateTexture((UINT)g_M.screenW, (UINT)g_M.screenH, 1, 0, D3DFMT_A8R8G8B8,
-                                           D3DPOOL_DEFAULT, &copy, NULL)))
+    D3DTexture *copy = into;
+    if (copy == NULL && FAILED(g_pd3dDevice->CreateTexture((UINT)g_screenW, (UINT)g_screenH, 1, 0, D3DFMT_A8R8G8B8,
+                                                           D3DPOOL_DEFAULT, &copy, NULL)))
     {
         front->Release();
         return NULL;
@@ -10561,7 +10986,7 @@ static D3DTexture *SnapshotFrontBuffer()
 
     // Drawn into the render target, then resolved out of it into the copy.
     BeginFrame();
-    DrawQuad(front, 0.0f, 0.0f, g_M.screenW, g_M.screenH, 0xFFFFFFFF);
+    DrawQuad(front, 0.0f, 0.0f, g_screenW, g_screenH, 0xFFFFFFFF);
     g_pd3dDevice->Resolve(D3DRESOLVE_RENDERTARGET0, NULL, copy, NULL, 0, 0, NULL, 0.0f, 0, NULL);
     g_pd3dDevice->Suspend();
     front->Release();
@@ -12055,6 +12480,7 @@ void RenderListFrame(ListPageView &view, const UiHint *hints, int hintCount)
             break;
 
         const float y = (row < layout.shown) ? layout.rowY[row] : g_M.listY + row * rowH;
+        const PageItem in(g_M.contentX, y + plateH * 0.5f);
         const bool isSelected = (index == selected);
         FillRound(g_M.contentX, y, plateW, plateH, g_M.radius, isSelected ? COL_SURFACE_HI : COL_SURFACE);
         if (isSelected && view.focused)
@@ -12108,6 +12534,7 @@ void RenderListFrame(ListPageView &view, const UiHint *hints, int hintCount)
             break;
 
         const float y = (row < layout.shown) ? layout.rowY[row] : g_M.listY + row * rowH;
+        const PageItem in(g_M.contentX, y + plateH * 0.5f);
         if (row < layout.shown && layout.headY[row] >= 0.0f)
             Text(g_M.contentX + S(4.0f), layout.headY[row], 0.8f, COL_TEXT2, view.sections[index], 0, 0.0f, true);
 
@@ -12505,6 +12932,7 @@ void RenderSettingsFrame(SettingsPageView &view, const UiHint *hints, int hintCo
         if (row.heading || fade <= 0.0f)
             continue;
         SetDrawFade(fade);
+        const PageItem in(x0, L.y[i] + L.h[i] * 0.5f);
         const bool focused = view.focused && i == view.focusRow;
         if (focused)
         {
@@ -12541,6 +12969,7 @@ void RenderSettingsFrame(SettingsPageView &view, const UiHint *hints, int hintCo
         if (fade <= 0.0f)
             continue;
         SetDrawFade(fade);
+        const PageItem in(x0, L.y[i] + L.h[i] * 0.5f);
         if (row.heading)
         {
             TextMid(x0 + inset, L.y[i] + L.h[i] - S(11.0f) - LineHeight(0.8f) * 0.5f, 0.8f, COL_TEXT2, row.label, 0, 0.0f,
@@ -13367,7 +13796,6 @@ void RenderLaunchFrame(const char *heading, const char *name, unsigned long titl
 // next has arrived - otherwise running across six games would queue six
 // downloads and flash the background in and out six times.
 
-#define HOME_ART_SETTLE_MS 260.0
 #define HOME_ART_FADE_MS   380.0
 
 // How far the focused tile grows - a quarter again, against the 5% a tile
@@ -14307,6 +14735,7 @@ void RenderWallpaperFrame(WallpaperPageView &view, const UiHint *hints, int hint
                 focusIndex = view.items[i];
                 continue; // after the rest, so it can grow over them
             }
+            const PageItem in(x + L.tileW * 0.5f, y + L.tileH * 0.5f);
             D3DTexture *t = WallpaperTextureFor(view.items[i]);
             if (t != NULL)
             {
@@ -14327,6 +14756,7 @@ void RenderWallpaperFrame(WallpaperPageView &view, const UiHint *hints, int hint
     float bandH = 0.0f;
     if (focusIndex >= 0)
     {
+        const PageItem in(focusX + focusW * 0.5f, focusY + focusH * 0.5f);
         ShadowRound(focusX, focusY + S(10.0f), focusW, focusH, g_M.radius, S(26.0f), COL_SHADOW);
         D3DTexture *t = WallpaperTextureFor(focusIndex);
         if (t != NULL)
@@ -14365,8 +14795,11 @@ void RenderWallpaperFrame(WallpaperPageView &view, const UiHint *hints, int hint
                 i == view.filter ? COL_ON_ACCENT : COL_TEXT2, view.filters[i], ATGFONT_CENTER_X, 0.0f, true);
 
     if (focusIndex >= 0 && view.selected < count && view.names != NULL && view.names[view.selected] != NULL)
+    {
+        const PageItem in(focusX + focusW * 0.5f, focusY + focusH * 0.5f);
         MarqueeTextMid(focusX + S(14.0f), focusY + focusH - bandH * 0.5f + S(4.0f), 0.8f, COL_ON_IMAGE,
                        view.names[view.selected], focusW - S(28.0f), true);
+    }
 
     if (count == 0 && view.message != NULL)
         TextMid(g_M.contentX + g_M.contentW * 0.5f, (L.top + L.bottom) * 0.5f, 1.0f, COL_TEXT2, view.message,
@@ -14655,6 +15088,7 @@ void RenderThemeStoreFrame(ThemeStoreView &view, const UiHint *hints, int hintCo
         y += sy;
         if (y + h < clipTop || y > clipBottom)
             continue;
+        const PageItem in(x + w * 0.5f, y + h * 0.5f);
         DrawThemePicture(view.featured[i].preview, x, y, w, h);
         FillRoundGradient(x, y + h * 0.5f, w, h * 0.5f, g_M.radius, 0x00000000, 0xD9000000, true);
         ThemeBadge(view.featured[i].badge, x, y, w, true);
@@ -14670,6 +15104,7 @@ void RenderThemeStoreFrame(ThemeStoreView &view, const UiHint *hints, int hintCo
         for (int i = row.scroll; i < row.count && i < row.scroll + across; ++i)
         {
             const float x = g_M.contentX + (i - row.scroll) * (L.tileW + L.gap);
+            const PageItem in(x + L.tileW * 0.5f, y + L.tileH * 0.5f);
             DrawThemePicture(row.tiles[i].preview, x, y, L.tileW, L.tileH);
             ThemeBadge(row.tiles[i].badge, x, y, L.tileW, true);
             if (view.focused && view.focusRow == r && view.focusPlace == i)
@@ -14677,6 +15112,7 @@ void RenderThemeStoreFrame(ThemeStoreView &view, const UiHint *hints, int hintCo
         }
     }
     ClearClip();
+    ApplyClip(); // the title and the clock are text, which the last quad's clip cuts
 
     DrawBusyShapes();
     DrawHeaderQuads(showToast);
@@ -14689,12 +15125,16 @@ void RenderThemeStoreFrame(ThemeStoreView &view, const UiHint *hints, int hintCo
 
     SetClip(0.0f, clipTop, g_M.screenW, clipBottom - clipTop);
     if (heroCount > 0 && TextInClip(L.labelY + sy, LineHeight(1.05f) * 1.2f))
+    {
+        const PageItem in(g_M.contentX, L.labelY + sy);
         TextFit(g_M.contentX, L.labelY + sy, 1.05f, COL_TEXT, view.featuredLabel, g_M.contentW, true);
+    }
     for (int i = 0; i < heroCount; ++i)
     {
         float x, y, w, h;
         StoreFeaturedRect(L.S, heroCount, i, &x, &y, &w, &h);
         y += sy;
+        const PageItem in(x + w * 0.5f, y + h * 0.5f);
         ThemeBadge(view.featured[i].badge, x, y, w, false);
         const float pad = i == 0 ? S(28.0f) : S(18.0f);
         const float nameMul = i == 0 ? 1.4f : 0.9f, byMul = i == 0 ? 0.8f : 0.7f;
@@ -14710,10 +15150,14 @@ void RenderThemeStoreFrame(ThemeStoreView &view, const UiHint *hints, int hintCo
         const ThemeStoreRowView &row = view.rows[r];
         const float y = ThemeRowTileY(L, r) + sy;
         if (row.name != NULL && row.name[0] != '\0' && TextInClip(y - L.labelH, LineHeight(0.95f) * 1.2f))
+        {
+            const PageItem in(g_M.contentX, y - L.labelH);
             Text(g_M.contentX, y - L.labelH, 0.95f, COL_TEXT, row.name, 0, 0.0f, true);
+        }
         for (int i = row.scroll; i < row.count && i < row.scroll + across; ++i)
         {
             const float x = g_M.contentX + (i - row.scroll) * (L.tileW + L.gap);
+            const PageItem in(x + L.tileW * 0.5f, y + L.tileH * 0.5f);
             ThemeBadge(row.tiles[i].badge, x, y, L.tileW, false);
             const bool focused = view.focused && view.focusRow == r && view.focusPlace == i;
             const float nameY = y + L.tileH + S(8.0f);
@@ -14900,6 +15344,7 @@ void RenderThemePageFrame(ThemePageView &view, const UiHint *hints, int hintCoun
         if (i >= count)
             break;
         const float y = L.top + r * (L.rowH + L.gap);
+        const PageItem in(L.listX, y + L.rowH * 0.5f);
         FillRound(L.listX, y, L.listW, L.rowH, g_M.radius, i == rowFocus ? COL_SURFACE_HI : COL_SURFACE);
         if (i == view.inUse)
         {
@@ -14970,6 +15415,7 @@ void RenderThemePageFrame(ThemePageView &view, const UiHint *hints, int hintCoun
         if (i >= count)
             break;
         const float y = L.top + r * (L.rowH + L.gap);
+        const PageItem in(L.listX, y + L.rowH * 0.5f);
         const float right = i == view.inUse ? tickD + S(28.0f) : S(16.0f);
         const bool author = view.authors != NULL && view.authors[i] != NULL && view.authors[i][0] != '\0';
         const float nameW = L.listW - S(40.0f) - right;
@@ -19387,7 +19833,10 @@ static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
     g_M.radius = r;
 
     if (focused)
+    {
+        NoteFocusedTile(x, y, w, h, r);
         ShadowRound(x, y + S(8.0f), w, h, r, S(24.0f), metro ? 0x90000000 : 0x80000000);
+    }
 
     const HomeRecentView &game = view.tiles[i];
     const D3DCOLOR fill = WithAlpha(TileColor(tile.color), Clampf((float)tile.fill, 0.0f, 100.0f) / 100.0f);
@@ -22636,6 +23085,15 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
         g_gamesRowH = g_focusH;
         g_activeFocusX = g_focusX;
         g_activeFocusW = g_focusW;
+        if (recentsFocused && carouselOnScreen)
+        {
+            // The focused game's front, or its spot while it's on its way there.
+            float fx = g_focusX, fy = g_focusY, fw = g_focusW, fh = g_focusH;
+            for (int i = 0; i < g_sceneCount; ++i)
+                if (CarouselAtSpot(g_scene[i], view))
+                    CarouselFrontRect(g_scene[i], &fx, &fy, &fw, &fh);
+            NoteFocusedTile(fx, fy, fw, fh, g_tileStyle == UI_TILE_BOX ? R(4.0f) : S(g_look.corners));
+        }
         if (CarouselDown())
         {
             g_gamesRowX = g_focusX;
@@ -23168,6 +23626,7 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
     if (view.signIn != NULL)
     {
         const float y = L.bannerY + sy;
+        const PageItem in(g_M.contentX, y + L.bannerH * 0.5f);
         FillRound(g_M.contentX, y, g_M.contentW, L.bannerH, g_M.radius, COL_SURFACE);
         FillRound(g_M.contentX, y, S(6.0f), L.bannerH, R(3.0f), COL_AMBER);
         if (view.signInButton != NULL)
@@ -23187,6 +23646,7 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
             continue;
         float x, y, w, h;
         StoreFeaturedRect(L, featuredCount, i, &x, &y, &w, &h);
+        const PageItem in(x + w * 0.5f, y + sy + h * 0.5f);
         DrawFeaturedTile(view.featured[i].titleId, x, y + sy, w, h);
     }
     for (int i = 0; i < STORE_BUTTON_COUNT; ++i)
@@ -23194,6 +23654,7 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
         if (hasFocus && view.focus == STORE_FOCUS_BUTTONS + i)
             continue;
         const float x = g_M.contentX + i * (L.btnW + L.gap);
+        const PageItem in(x + L.btnW * 0.5f, L.btnY + sy + L.btnH * 0.5f);
         DrawStoreButton(L, view.buttons[i], x, L.btnY + sy, L.btnW, L.btnH, false);
     }
     for (int i = 0; i < STORE_LETTER_COUNT; ++i)
@@ -23202,10 +23663,12 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
             continue;
         float x, y;
         StoreLetterRect(L, i, &x, &y);
+        const PageItem in(x + L.cell * 0.5f, y + sy + L.cell * 0.5f);
         FillRound(x, y + sy, L.cell, L.cell, r, COL_SURFACE);
     }
     if (hasFocus && view.focus < STORE_FOCUS_SPOTLIGHT)
     {
+        const PageItem in(gx + gw * 0.5f, gy + gh * 0.5f);
         ShadowRound(gx, gy + S(10.0f), gw, gh, r, S(26.0f), COL_SHADOW);
         if (view.focus < STORE_FOCUS_BUTTONS)
             DrawFeaturedTile(view.featured[view.focus - STORE_FOCUS_FEATURED].titleId, gx, gy, gw, gh);
@@ -23213,6 +23676,8 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
             DrawStoreButton(L, view.buttons[view.focus - STORE_FOCUS_BUTTONS], gx, gy, gw, gh, true);
         else
             FillRound(gx, gy, gw, gh, r, COL_SURFACE_HI);
+        if (view.focus < STORE_FOCUS_BUTTONS)
+            NoteFocusedTile(gx, gy, gw, gh, r);
         FocusRing(gx, gy, gw, gh, r);
     }
 
@@ -23237,7 +23702,10 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
         if (StoreArtFor(view.spotlight.art, STORE_ART_BACKGROUND) == NULL && wantArtCount < MAX_PAGE_ART)
             wantArt[wantArtCount++] = view.spotlight.art;
         if (!(hasFocus && view.focus == STORE_FOCUS_SPOTLIGHT))
+        {
+            const PageItem in(g_M.contentX + L.spotW * 0.5f, L.spotY + sy + L.spotH * 0.5f);
             DrawSpotlightBanner(view.spotlight, g_M.contentX, L.spotY + sy, L.spotW, L.spotH);
+        }
     }
     for (int cr = 0; cr < cardRowCount; ++cr)
     {
@@ -23255,6 +23723,7 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
                 continue;
             float x, y;
             StoreCollectionRect(L, cr, i, collShown[cr], &x, &y);
+            const PageItem in(x + L.collW * 0.5f, y + sy + L.collH * 0.5f);
             DrawCollectionCard(c, x, y + sy, L.collW, L.collH);
         }
     }
@@ -23277,6 +23746,7 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
                 continue;
             float x, y;
             StoreRowTileRect(L, row, i, rowShown[row], &x, &y);
+            const PageItem in(x + L.rowTile * 0.5f, y + sy + L.rowTile * 0.5f);
             DrawTileArt(cover, NULL, x, y + sy, L.rowTile, L.rowTile);
             if (rv.tiles[i].installed)
             {
@@ -23289,6 +23759,7 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
 
     if (hasFocus && view.focus >= STORE_FOCUS_SPOTLIGHT)
     {
+        const PageItem in(gx + gw * 0.5f, gy + gh * 0.5f);
         ShadowRound(gx, gy + S(10.0f), gw, gh, r, S(26.0f), COL_SHADOW);
         if (view.focus == STORE_FOCUS_SPOTLIGHT)
             DrawSpotlightBanner(view.spotlight, gx, gy, gw, gh);
@@ -23306,6 +23777,7 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
                 FillRound(p.x, p.y, p.w, p.h, p.h * 0.5f, COL_PILL);
             }
         }
+        NoteFocusedTile(gx, gy, gw, gh, r);
         FocusRing(gx, gy, gw, gh, r);
     }
 
@@ -23328,6 +23800,7 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
     if (view.signIn != NULL && TextInClip(L.bannerY + sy, L.bannerH))
     {
         const float y = L.bannerY + sy + L.bannerH * 0.5f;
+        const PageItem in(g_M.contentX, y);
         const float textX = g_M.contentX + S(26.0f);
         const float textW = (signInBtnW > 0.0f ? signInBtnX - S(16.0f) : g_M.contentX + g_M.contentW - S(20.0f)) - textX;
         TextMid(textX, y, 0.85f, COL_TEXT, view.signIn, ATGFONT_TRUNCATED, textW);
@@ -23338,8 +23811,11 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
     }
 
     if (TextInClip(L.labelY + sy, LineHeight(1.05f) * 1.2f))
+    {
+        const PageItem in(g_M.contentX, L.labelY + sy);
         TextFit(g_M.contentX, L.labelY + sy, 1.05f, COL_TEXT,
                 view.featuredLabel != NULL ? view.featuredLabel : Tr(STR_STORE_FEATURED), g_M.contentW, true);
+    }
 
     for (int i = 0; i < featuredCount; ++i)
     {
@@ -23348,6 +23824,7 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
         float x, y, w, h;
         StoreFeaturedRect(L, featuredCount, i, &x, &y, &w, &h);
         y += sy;
+        const PageItem in(x + w * 0.5f, y + h * 0.5f);
         if (focused)
             x = gx, y = gy, w = gw, h = gh;
 
@@ -23383,6 +23860,7 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
             x = gx, w = gw, cy = gy + gh * 0.5f;
         if (!TextInClip(cy - LineHeight(0.92f) * 0.6f, LineHeight(0.92f) * 1.2f))
             continue;
+        const PageItem in(x + w * 0.5f, cy);
         if (b.disabled)
         {
             // The label and its SOON pill, centred together.
@@ -23398,7 +23876,10 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
     }
 
     if (TextInClip(L.azLabelY + sy, LineHeight(0.95f) * 1.2f))
+    {
+        const PageItem in(g_M.contentX, L.azLabelY + sy);
         Text(g_M.contentX, L.azLabelY + sy, 0.95f, COL_TEXT, Tr(STR_STORE_A_TO_Z), 0, 0.0f, true);
+    }
 
     for (int i = 0; i < STORE_LETTER_COUNT && view.letters != NULL && view.letters[i] != '\0'; ++i)
     {
@@ -23409,6 +23890,7 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
             cx = gx + gw * 0.5f, cy = gy + gh * 0.5f;
         if (!TextInClip(cy - LineHeight(1.2f) * 0.6f, LineHeight(1.2f) * 1.2f))
             continue;
+        const PageItem in(cx, cy);
         TextMid(cx, cy, 1.2f, COL_TEXT, LetterTileLabel(view.letters[i]), ATGFONT_CENTER_X, 0.0f, true);
     }
 
@@ -23425,6 +23907,7 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
         const float nameH = LineHeight(1.4f) * 1.2f, detailH = LineHeight(0.8f) * 1.2f;
         const float textH = nameH + (view.spotlightDetail != NULL ? S(4.0f) + detailH : 0.0f);
         const float nameY = y + (h - textH) * 0.5f;
+        const PageItem in(x + w * 0.5f, y + h * 0.5f);
         if (TextInClip(nameY, nameH))
             TextFit(x + spad, nameY, 1.4f, COL_ON_IMAGE, view.spotlight.name, w * 0.6f, true);
         if (view.spotlightDetail != NULL && TextInClip(nameY + nameH + S(4.0f), detailH))
@@ -23436,7 +23919,10 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
         const StoreCardRowView &cards = view.cardRows[cr];
         const float labelY = L.collLabelY + cr * L.collPitch + sy;
         if (cards.name != NULL && TextInClip(labelY, LineHeight(0.95f) * 1.2f))
+        {
+            const PageItem in(g_M.contentX, labelY);
             Text(g_M.contentX, labelY, 0.95f, COL_TEXT, cards.name, 0, 0.0f, true);
+        }
         for (int i = (int)floorf(collShown[cr]); i < cards.count && i <= (int)floorf(collShown[cr]) + L.collAcross; ++i)
         {
             const StoreCollectionView &c = cards.cards[i];
@@ -23446,6 +23932,7 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
             y += sy;
             if (x < textLeft || x + w > textRight)
                 continue;
+            const PageItem in(x + w * 0.5f, y + h * 0.5f);
             if (focused)
                 x = gx, y = gy, w = gw, h = gh;
             const float cpad = S(18.0f);
@@ -23469,7 +23956,10 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
         const StoreRowView &rv = view.rows[row];
         const float top = L.rowsY + row * L.rowPitch + sy;
         if (TextInClip(top, LineHeight(0.95f) * 1.2f))
+        {
+            const PageItem in(g_M.contentX, top);
             Text(g_M.contentX, top, 0.95f, COL_TEXT, rv.name, 0, 0.0f, true);
+        }
         // Off screen, as the tiles' loop skips it: StoreCoverFor below marks
         // a cover as on screen, and 16 rows of them can mark more than the
         // Store keeps - see RenderStoreRowsFrame's.
@@ -23484,6 +23974,7 @@ void RenderStoreFrame(StorePageView &view, const UiHint *hints, int hintCount)
             y += sy;
             if (x < textLeft || x + s > textRight)
                 continue;
+            const PageItem in(x + s * 0.5f, y + s * 0.5f);
             if (focused)
                 x = gx, y = gy, s = gw;
             // The pill's own room, not the tile's: a row the page cuts off
@@ -23736,6 +24227,7 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
         y += sy;
         if (y + L.cell < clipTop || y > clipBottom)
             continue;
+        const PageItem in(x + L.cell * 0.5f, y + L.cell * 0.5f);
         const bool isFocused = view.focused && onLetters && view.letterFocus == i;
         D3DCOLOR fill = isFocused ? COL_SURFACE_HI : COL_SURFACE;
         if (view.letterCounts != NULL && view.letterCounts[i] == 0)
@@ -23760,6 +24252,7 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
         y += sy;
         if (y + h < clipTop || y > clipBottom)
             continue;
+        const PageItem in(x + w * 0.5f, y + h * 0.5f);
         DrawFeaturedTile(view.featured[i].titleId, x, y, w, h);
         DWORD fill;
         if (const char *pill = FeaturedTilePill(view, i, &fill))
@@ -23793,6 +24286,7 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
                 continue;
             float x, y;
             StoreRowTileRect(L, row, i, rowShown[row], &x, &y);
+            const PageItem in(x + L.rowTile * 0.5f, y + sy + L.rowTile * 0.5f);
             DrawTileArt(cover, NULL, x, y + sy, L.rowTile, L.rowTile);
             DWORD fill;
             if (const char *pill = RowsTilePill(view, row, i, &fill))
@@ -23806,6 +24300,7 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
 
     if (hasFocus)
     {
+        const PageItem in(gx + gw * 0.5f, gy + gh * 0.5f);
         D3DTexture *cover = StoreCoverFor(view.rows[focusRow].tiles[focusPlace].titleId);
         ShadowRound(gx, gy + S(10.0f), gw, gh, r, S(26.0f), COL_SHADOW);
         DrawTileArt(cover, NULL, gx, gy, gw, gh);
@@ -23817,10 +24312,12 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
             const TilePill p = PillFor(pill, gx, gy, gw);
             FillRound(p.x, p.y, p.w, p.h, p.h * 0.5f, fill);
         }
+        NoteFocusedTile(gx, gy, gw, gh, r);
         FocusRing(gx, gy, gw, gh, r);
     }
     else if (heroFocus)
     {
+        const PageItem in(gx + gw * 0.5f, gy + gh * 0.5f);
         ShadowRound(gx, gy + S(10.0f), gw, gh, r, S(26.0f), COL_SHADOW);
         DrawFeaturedTile(view.featured[view.featuredFocus].titleId, gx, gy, gw, gh);
         DWORD fill;
@@ -23829,6 +24326,7 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
             const TilePill p = PillFor(pill, gx, gy, gw);
             FillRound(p.x, p.y, p.w, p.h, p.h * 0.5f, fill);
         }
+        NoteFocusedTile(gx, gy, gw, gh, r);
         FocusRing(gx, gy, gw, gh, r);
     }
 
@@ -23854,7 +24352,10 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
     if (hasLetters)
     {
         if (TextInClip(L.azLabelY + sy, LineHeight(0.95f) * 1.2f))
+        {
+            const PageItem in(g_M.contentX, L.azLabelY + sy);
             Text(g_M.contentX, L.azLabelY + sy, 0.95f, COL_TEXT, Tr(STR_STORE_A_TO_Z), 0, 0.0f, true);
+        }
         for (int i = 0; i < STORE_LETTER_COUNT && view.letters[i] != '\0'; ++i)
         {
             float x, y;
@@ -23862,6 +24363,7 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
             y += sy;
             if (!TextInClip(y, L.cell))
                 continue;
+            const PageItem in(x + L.cell * 0.5f, y + L.cell * 0.5f);
             const bool empty = (view.letterCounts != NULL && view.letterCounts[i] == 0);
             TextMid(x + L.cell * 0.5f, y + L.cell * 0.5f, 1.2f, empty ? COL_DIM : COL_TEXT,
                     LetterTileLabel(view.letters[i]), ATGFONT_CENTER_X, 0.0f, true);
@@ -23870,8 +24372,11 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
 
     // The featured tiles' label and names, as the front page's.
     if (heroCount > 0 && TextInClip(L.labelY + sy, LineHeight(1.05f) * 1.2f))
+    {
+        const PageItem in(g_M.contentX, L.labelY + sy);
         TextFit(g_M.contentX, L.labelY + sy, 1.05f, COL_TEXT,
                 view.featuredLabel != NULL ? view.featuredLabel : Tr(STR_STORE_FEATURED), g_M.contentW, true);
+    }
     for (int i = 0; i < heroCount; ++i)
     {
         const StoreFeaturedView &f = view.featured[i];
@@ -23879,6 +24384,7 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
         float x, y, w, h;
         StoreFeaturedRect(L, heroCount, i, &x, &y, &w, &h);
         y += sy;
+        const PageItem in(x + w * 0.5f, y + h * 0.5f);
         if (focused)
             x = gx, y = gy, w = gw, h = gh;
 
@@ -23933,7 +24439,10 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
         const StoreRowView &rv = view.rows[row];
         const float top = L.rowsY + row * L.rowPitch + sy;
         if (pass == 0 && rv.name != NULL && rv.name[0] != '\0' && TextInClip(top, LineHeight(0.95f) * 1.2f))
+        {
+            const PageItem in(g_M.contentX, top);
             Text(g_M.contentX, top, 0.95f, COL_TEXT, rv.name, 0, 0.0f, true);
+        }
         // Off screen, as the tiles' loop above skips it - and not only for
         // the time: StoreCoverFor marks a cover as on screen, and the Ports
         // page's 132 tiles marked all 80 of the Store's covers each frame,
@@ -23954,6 +24463,7 @@ void RenderStoreRowsFrame(StoreRowsView &view, const UiHint *hints, int hintCoun
             anyCut = anyCut || cut;
             if (cut != (pass == 1))
                 continue;
+            const PageItem in(x + s * 0.5f, y + s * 0.5f);
             if (focused)
                 x = gx, y = gy, s = gw;
 
@@ -24038,6 +24548,7 @@ void RenderStoreSectionFrame(StoreSectionView &view, const UiHint *hints, int hi
     {
         float x, y;
         StoreLetterRect(L, i, &x, &y);
+        const PageItem in(x + L.cell * 0.5f, y + L.cell * 0.5f);
         const bool isFocused = view.focused && view.focus == i;
         D3DCOLOR fill = isFocused ? COL_SURFACE_HI : COL_SURFACE;
         if (view.counts != NULL && view.counts[i] == 0)
@@ -24064,6 +24575,7 @@ void RenderStoreSectionFrame(StoreSectionView &view, const UiHint *hints, int hi
     {
         float x, y;
         StoreLetterRect(L, i, &x, &y);
+        const PageItem in(x + L.cell * 0.5f, y + L.cell * 0.5f);
         const bool empty = (view.counts != NULL && view.counts[i] == 0);
         TextMid(x + L.cell * 0.5f, y + L.cell * 0.5f, 1.2f, empty ? COL_DIM : COL_TEXT, LetterTileLabel(view.letters[i]),
                 ATGFONT_CENTER_X, 0.0f, true);
@@ -24402,6 +24914,7 @@ void RenderStoreLetterFrame(StoreLetterView &view, const UiHint *hints, int hint
                 continue;
             }
 
+            const PageItem in(x + L.tile * 0.5f, y + L.tile * 0.5f);
             // An indie game with a LaunchBox cover is drawn as any other;
             // without, it's the indie banner with its name on it.
             D3DTexture *cover = (view.tiles[item].titleId != 0) ? StoreCoverFor(view.tiles[item].titleId) : NULL;
@@ -24438,8 +24951,7 @@ void RenderStoreLetterFrame(StoreLetterView &view, const UiHint *hints, int hint
         }
 
         if (peek)
-            DrawGradientRect(g_M.contentX - S(20.0f), y, g_M.contentW + S(40.0f), h + 2.0f,
-                             COL_PEEK_TOP, COL_BG_BOTTOM, true);
+            DrawPeekFade(y, h);
     }
 
     const float focusS = L.tile * grow;
@@ -24453,6 +24965,7 @@ void RenderStoreLetterFrame(StoreLetterView &view, const UiHint *hints, int hint
     if (focusItem >= 0)
     {
         D3DTexture *cover = focusIndie ? IndieTile() : focusCover;
+        const PageItem in(focusX + L.tile * 0.5f, focusY + L.tile * 0.5f);
         focusHasArt = (cover != NULL) && !focusIndie; // an indie tile's name is on its front, not under it
 
         ShadowRound(focusOX, focusOY + S(10.0f), focusS, focusS, r, S(26.0f), COL_SHADOW);
@@ -24464,6 +24977,7 @@ void RenderStoreLetterFrame(StoreLetterView &view, const UiHint *hints, int hint
             const TilePill p = PillFor(Tr(STR_PILL_INSTALLED), focusOX, focusOY, focusS);
             FillRound(p.x, p.y, p.w, p.h, p.h * 0.5f, COL_PILL);
         }
+        NoteFocusedTile(focusOX, focusOY, focusS, focusS, r);
         FocusRing(focusOX, focusOY, focusS, focusS, r);
         if (focusHasArt)
             FillRoundGradient(focusOX, focusOY + focusS - bandH, focusS, bandH, r, 0x00000000, 0xD9000000, true);
@@ -24528,6 +25042,7 @@ void RenderStoreLetterFrame(StoreLetterView &view, const UiHint *hints, int hint
         const TileText &t = tileText[i];
         if (t.x + t.s > textRight)
             continue; // under the panel: its pill's word too would show through
+        const PageItem in(t.x + t.s * 0.5f, t.y + t.s * 0.5f);
         if (view.tiles[t.item].installed)
         {
             const TilePill p = PillFor(Tr(STR_PILL_INSTALLED), t.x, t.y, t.s);
@@ -24543,6 +25058,7 @@ void RenderStoreLetterFrame(StoreLetterView &view, const UiHint *hints, int hint
 
     if (focusItem >= 0 && focusOX + focusS <= textRight)
     {
+        const PageItem in(focusX + L.tile * 0.5f, focusY + L.tile * 0.5f);
         const D3DCOLOR focusText = WithAlpha(COL_TEXT, see);
         const D3DCOLOR focusOnArt = WithAlpha(COL_ON_IMAGE, see);
         if (view.tiles[focusItem].installed)
@@ -24904,6 +25420,313 @@ void SetAchievementIcon(unsigned long titleId, int index, const unsigned long *p
     g_achIcons[index] = CreateTextureFromArgb(pixels, w, h);
 }
 
+// How far along its way the window is: off quickly, and slowing into place
+// (the curve CSS calls cubic-bezier(0.2, 0, 0, 1)).
+static float TravelEase(float t)
+{
+    if (t <= 0.0f)
+        return 0.0f;
+    if (t >= 1.0f)
+        return 1.0f;
+    float lo = 0.0f, hi = 1.0f;
+    for (int i = 0; i < 14; ++i)
+    {
+        const float s = (lo + hi) * 0.5f, k = 1.0f - s;
+        if (0.6f * s * k * k + s * s * s < t)
+            lo = s;
+        else
+            hi = s;
+    }
+    const float s = (lo + hi) * 0.5f;
+    return 3.0f * (1.0f - s) * s * s + s * s * s;
+}
+
+static TravelBox TravelBetween(const TravelBox &a, const TravelBox &b, float t)
+{
+    TravelBox o;
+    o.x = Lerp(a.x, b.x, t);
+    o.y = Lerp(a.y, b.y, t);
+    o.w = Lerp(a.w, b.w, t);
+    o.h = Lerp(a.h, b.h, t);
+    o.r = Lerp(a.r, b.r, t);
+    return o;
+}
+
+// A piece of a picture, by its corners (0 to 1), filling a box.
+static void DrawTravelPiece(D3DTexture *texture, float u0, float v0, float u1, float v1, const TravelBox &to, float alpha)
+{
+    if (texture == NULL || alpha <= 0.0f || to.w <= 0.0f || to.h <= 0.0f)
+        return;
+    const D3DCOLOR tint = WithAlpha(0xFFFFFFFF, alpha);
+    const float end = ceilf(to.r) + 1.0f; // the rows its rounded corners are in
+    if (to.r <= 0.0f || to.w * to.h < g_M.screenW * g_M.screenH * 0.1f || end * 2.0f >= to.h)
+    {
+        TextureRound(texture, to.x, to.y, to.w, to.h, to.r, u0, v0, u1, v1, tint, tint);
+        return;
+    }
+    // Large: only those rows go through the shape shader (see DrawShape).
+    const float vEnd = (v1 - v0) * end / to.h;
+    g_shapeWithin = true;
+    g_shapeWithinRect[0] = to.x;
+    g_shapeWithinRect[1] = to.y;
+    g_shapeWithinRect[2] = to.w;
+    g_shapeWithinRect[3] = to.h;
+    TextureRound(texture, to.x, to.y, to.w, end, to.r, u0, v0, u1, v0 + vEnd, tint, tint);
+    TextureRound(texture, to.x, to.y + to.h - end, to.w, end, to.r, u0, v1 - vEnd, u1, v1, tint, tint);
+    g_shapeWithin = false;
+    DrawQuadUV(texture, to.x, to.y + end, to.w, to.h - end * 2.0f, u0, v0 + vEnd, u1, v1 - vEnd, tint, 0xFFFFFFFF,
+               0xFFFFFFFF, true);
+}
+
+// A part of a picture - from, on something fromW x fromH - drawn filling
+// `to`. Where that's narrower, the part keeps its middle; a cover (keepRight)
+// its right, as the front of the case is right of its banner: narrowed to a
+// Portrait tile, it's that tile's own picture.
+static void DrawTravelPart(D3DTexture *texture, float fromW, float fromH, const TravelBox &from, const TravelBox &to,
+                           float alpha, bool keepRight = false)
+{
+    if (texture == NULL || alpha <= 0.0f || to.w <= 0.0f || to.h <= 0.0f)
+        return;
+    float x = from.x, y = from.y, w = from.w, h = from.h;
+    const float want = to.w / to.h;
+    if (w / h > want)
+    {
+        x += (w - h * want) * (keepRight ? 1.0f : 0.5f);
+        w = h * want;
+    }
+    else
+    {
+        y += (h - w / want) * 0.5f;
+        h = w / want;
+    }
+    DrawTravelPiece(texture, x / fromW, y / fromH, (x + w) / fromW, (y + h) / fromH, to, alpha);
+}
+
+// The shadow round the window: strips outside its edges, as the inside of a
+// shape this size is a screenful of nothing.
+static void DrawWindowShadow(const TravelBox &window, float alpha)
+{
+    if (alpha <= 0.0f)
+        return;
+    const float b = S(36.0f);
+    ShapeStyle s = Shape(window.r);
+    s.stroke = 1.0f; // with a blur: outside the edge only (the shape shader)
+    s.blur = b;
+    const float strips[4][4] = {
+        {window.x - b, window.y - b, window.w + b * 2.0f, b},
+        {window.x - b, window.y + window.h, window.w + b * 2.0f, b},
+        {window.x - b, window.y, b, window.h},
+        {window.x + window.w, window.y, b, window.h},
+    };
+    g_shapeWithin = true;
+    g_shapeWithinRect[0] = window.x;
+    g_shapeWithinRect[1] = window.y;
+    g_shapeWithinRect[2] = window.w;
+    g_shapeWithinRect[3] = window.h;
+    for (int i = 0; i < 4; ++i)
+        DrawShape(NULL, strips[i][0], strips[i][1], strips[i][2], strips[i][3], 0.0f, 0, 0, 1, 1,
+                  WithAlpha(0xFF000000, alpha), 0xFFFFFFFF, 0xFFFFFFFF, true, s);
+    g_shapeWithin = false;
+}
+
+// The screen as it was, all but the window: the four bands round it, and the
+// corners it's rounded by.
+static void DrawAroundWindow(D3DTexture *was, const TravelBox &window, D3DCOLOR tint)
+{
+    const float W = g_M.screenW, H = g_M.screenH;
+    const float x0 = Clampf(window.x, 0.0f, W), x1 = Clampf(window.x + window.w, 0.0f, W);
+    const float y0 = Clampf(window.y, 0.0f, H), y1 = Clampf(window.y + window.h, 0.0f, H);
+    const float bands[4][4] = {{0.0f, 0.0f, W, y0}, {0.0f, y1, W, H - y1}, {0.0f, y0, x0, y1 - y0}, {x1, y0, W - x1, y1 - y0}};
+    for (int i = 0; i < 4; ++i)
+    {
+        const float *b = bands[i];
+        if (b[2] > 0.0f && b[3] > 0.0f)
+            DrawQuadUV(was, b[0], b[1], b[2], b[3], b[0] / W, b[1] / H, (b[0] + b[2]) / W, (b[1] + b[3]) / H, tint,
+                       0xFFFFFFFF, 0xFFFFFFFF, true);
+    }
+    // Each corner's square is a piece of a wide rounded frame round the window.
+    const float r = ceilf(window.r);
+    if (r < 1.0f)
+        return;
+    const float band = S(64.0f);
+    ShapeStyle s = Shape(window.r + band);
+    s.stroke = band;
+    g_shapeWithin = true;
+    g_shapeWithinRect[0] = window.x - band;
+    g_shapeWithinRect[1] = window.y - band;
+    g_shapeWithinRect[2] = window.w + band * 2.0f;
+    g_shapeWithinRect[3] = window.h + band * 2.0f;
+    for (int i = 0; i < 4; ++i)
+    {
+        const float x = (i & 1) ? window.x + window.w - r : window.x, y = (i & 2) ? window.y + window.h - r : window.y;
+        DrawShape(was, x, y, r, r, 0.0f, x / W, y / H, (x + r) / W, (y + r) / H, tint, 0xFFFFFFFF, 0xFFFFFFFF, true, s);
+    }
+    g_shapeWithin = false;
+}
+
+// The page as it was, in its window, less the cover that's on its way out of
+// it: what's beside the cover, drawn across where it was.
+static void DrawPageWithoutCover(D3DTexture *was, const TravelBox &page, const TravelBox &window,
+                                 const TravelBox &cover, float alpha)
+{
+    if (alpha <= 0.0f)
+        return;
+    const float W = g_M.screenW, H = g_M.screenH;
+    const float pageR = page.x + page.w, pageB = page.y + page.h;
+    const float x0 = Clampf(floorf(cover.x - 1.0f), page.x, pageR), x1 = Clampf(ceilf(cover.x + cover.w + 1.0f), page.x, pageR);
+    const float y0 = Clampf(floorf(cover.y - 1.0f), page.y, pageB), y1 = Clampf(ceilf(cover.y + cover.h + 1.0f), page.y, pageB);
+    if (x1 <= x0 || y1 <= y0) // scrolled off
+    {
+        DrawTravelPart(was, W, H, window, window, alpha);
+        return;
+    }
+    const float bands[5][4] = {{page.x, page.y, page.w, y0 - page.y},
+                               {page.x, y1, page.w, pageB - y1},
+                               {page.x, y0, x0 - page.x, y1 - y0},
+                               {x1, y0, pageR - x1, y1 - y0},
+                               {x0, y0, x1 - x0, y1 - y0}};
+    for (int i = 0; i < 5; ++i)
+    {
+        const float *b = bands[i];
+        // The window's part of it.
+        const float left = b[0] > window.x ? b[0] : window.x, top = b[1] > window.y ? b[1] : window.y;
+        const float right = b[0] + b[2] < window.x + window.w ? b[0] + b[2] : window.x + window.w;
+        const float bottom = b[1] + b[3] < window.y + window.h ? b[1] + b[3] : window.y + window.h;
+        if (right <= left || bottom <= top)
+            continue;
+        SetClip(left, top, right - left, bottom - top);
+        if (i < 4)
+            DrawTravelPart(was, W, H, window, window, alpha);
+        else
+        {
+            const float beside = Clampf(cover.x - S(26.0f), page.x + 1.0f, pageR) / W; // clear of its shadow
+            DrawQuadUV(was, x0, y0, x1 - x0, y1 - y0, beside, y0 / H, beside, y1 / H, WithAlpha(0xFFFFFFFF, alpha),
+                       0xFFFFFFFF, 0xFFFFFFFF, true);
+        }
+    }
+    SetClip(page.x, page.y, page.w, page.h);
+}
+
+// The travel's part of a frame: over the new page, which has been drawn in
+// full. False when there's none, for DrawPageOut instead.
+static bool DrawTravel()
+{
+    if (!g_travel.on)
+        return false;
+    if (!g_framePage)
+        return true; // a dialog over it: it waits
+
+    Travel &t = g_travel;
+    const double length = t.opening ? TRAVEL_OPEN_MS : TRAVEL_CLOSE_MS;
+    if (!t.opening && !g_focusedTileOn)
+    {
+        t.on = false; // no tile to close onto
+        g_travelDone = true;
+        return false;
+    }
+    t.ms += t.ms == 0.0 ? 16.0 : g_frameDt > TRAVEL_STEP_MS ? TRAVEL_STEP_MS : g_frameDt;
+
+    // The cover the page has: its own, or the indie banner. The tile's
+    // picture stands in for one that's still loading.
+    D3DTexture *cover = t.coverKey != 0 ? StoreCoverFor(t.coverKey) : NULL;
+    if (cover == NULL && t.indie)
+        cover = IndieTile();
+    const bool noCover = t.coverKey == 0 && !t.indie;
+    if (t.ms >= length &&
+        (!t.opening || noCover || (cover != NULL && ArtFade(cover) >= 1.0f) || t.ms >= length + TRAVEL_WAIT_MS))
+    {
+        t.on = false; // this frame is its last
+        g_travelDone = true;
+    }
+
+    const float at = Clamp01((float)(t.ms / length));
+    const float p = TravelEase(at);
+    const float W = g_M.screenW, H = g_M.screenH;
+    const TravelBox page = TravelPageBox(t.beside);
+    TravelBox window = TravelBetween(t.window, t.opening ? page : g_focusedTile, p);
+    // On whole pixels, so its bands and its corners meet.
+    window.w = floorf(window.x + window.w + 0.5f);
+    window.h = floorf(window.y + window.h + 0.5f);
+    window.x = floorf(window.x + 0.5f);
+    window.y = floorf(window.y + 0.5f);
+    window.w -= window.x;
+    window.h -= window.y;
+    // Back onto a wide tile - the Store's featured games - the cover isn't what
+    // it shows: it keeps its shape and goes, and the wallpaper fills the tile.
+    TravelBox to = t.opening ? g_gameCoverBox : g_focusedTile;
+    const bool wide = !t.opening && t.cover.h > 0.0f && to.w * t.cover.h > to.h * t.cover.w * 1.3f;
+    if (wide)
+        to.w = to.h * t.cover.w / t.cover.h;
+    const TravelBox box = TravelBetween(t.cover, to, p);
+    g_travelWindowNow = window;
+    g_travelCoverNow = box;
+    ClearClip();
+    if (t.beside)
+        SetClip(page.x, page.y, page.w, page.h); // the sidebar on both pages is left alone
+
+    if (t.opening)
+    {
+        if (p < 1.0f)
+        {
+            // The screen as it was, dimmed as the page comes up over it.
+            const int shade = (int)(255.0f * (1.0f - 0.45f * p));
+            DrawAroundWindow(t.was, window, 0xFF000000 | (shade << 16) | (shade << 8) | shade);
+            DrawWindowShadow(window, 0.55f * (1.0f - p));
+        }
+        ShadowRound(box.x, box.y + S(8.0f), box.w, box.h, box.r, S(22.0f), COL_SHADOW);
+        // The page's cover, the tile as it was over it, going.
+        const float gone = cover != NULL ? EaseInOut(Clamp01((at - 0.15f) / 0.5f)) * ArtFade(cover)
+                           : noCover     ? EaseInOut(Clamp01((at - 0.6f) / 0.4f))
+                                         : 0.0f;
+        const TravelBox whole = {0.0f, 0.0f, 1.0f, 1.0f, 0.0f};
+        if (gone > 0.0f)
+            DrawTravelPart(cover, 1.0f, 1.0f, whole, box, 1.0f, true);
+        DrawTravelPart(t.was, W, H, t.cover, box, 1.0f - gone);
+        ClearClip();
+        return true;
+    }
+
+    // Closing: the page in its window, down onto the tile - the details gone
+    // first, leaving the wallpaper - and at the end away, off the tile itself.
+    const float left = 1.0f - EaseInOut(Clamp01((at - 0.6f) / 0.4f));
+    DrawWindowShadow(window, 0.55f * left * p);
+    const StoreArtTexture *art = StoreArtFor(t.art, STORE_ART_BACKGROUND);
+    if (art != NULL)
+    {
+        // As it covers the page, cut to the window.
+        TravelBox full = {0.0f, 0.0f, art->width, art->height, 0.0f};
+        const float k = (page.w / page.h > art->width / art->height) ? art->width / page.w : art->height / page.h;
+        full.x = (art->width - page.w * k) * 0.5f + (window.x - page.x) * k;
+        full.y = (art->height - page.h * k) * 0.5f + (window.y - page.y) * k;
+        full.w = window.w * k;
+        full.h = window.h * k;
+        DrawTravelPart(art->texture, art->width, art->height, full, window, left);
+    }
+    else
+    {
+        // No wallpaper: the page's background, from its empty left edge.
+        const float edge = (page.x + S(4.0f)) / W;
+        DrawTravelPiece(t.was, edge, window.y / H, edge, (window.y + window.h) / H, window, left);
+    }
+    const float details = left * (1.0f - EaseInOut(Clamp01(at / 0.4f)));
+    if (t.scrolled) // its cover's up under the page's top: none to move
+    {
+        DrawTravelPart(t.was, W, H, window, window, details);
+        ClearClip();
+        return true;
+    }
+    DrawPageWithoutCover(t.was, page, window, t.cover, details);
+    const float coverLeft = wide ? left * (1.0f - EaseInOut(Clamp01(at / 0.45f))) : left;
+    ShadowRound(box.x, box.y + S(8.0f), box.w, box.h, box.r, S(22.0f), WithAlpha(0xFF000000, 0.4f * coverLeft));
+    const TravelBox whole = {0.0f, 0.0f, 1.0f, 1.0f, 0.0f};
+    if (cover != NULL)
+        DrawTravelPart(cover, 1.0f, 1.0f, whole, box, coverLeft, true);
+    else
+        DrawTravelPart(t.was, W, H, t.cover, box, coverLeft, true);
+    ClearClip();
+    return true;
+}
+
 void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCount)
 {
     DarkThemeScope darkScope; // over the wallpaper: white text on any theme
@@ -25042,7 +25865,12 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
     }
     RequestMissingStoreCovers(wantCovers, wantCount);
 
+    // Which game this is: a new one opens out of its tile (Travel).
+    g_pageGame = view.titleId != 0 ? view.titleId : view.coverKey;
+    if (g_pageGame == 0)
+        g_pageGame = view.name != NULL && view.name[0] != '\0' ? crc32(0L, (const Bytef *)view.name, (uInt)strlen(view.name)) | 1 : 1;
     BeginPageFrame();
+    NoteGamePage(view.titleId, view.coverKey, view.indie);
     const bool showToast = ToastVisibleThisFrame();
 
     ButtonHint footer[MAX_FOOTER_HINTS];
@@ -25055,11 +25883,17 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
     // it. Barely dimmed on the first screen: a shade at the top for the
     // clock, and one up from the foot for the details. Further down the page
     // it darkens, so the sections read over it.
+    //
+    // Opening out of its tile, the details come up into place, and the shade
+    // under them with them; the box is the tile's to bring (Travel).
+    const float details = TravelDetails();
+    const bool boxTravels = TravelHasCover();
     const float pageH = g_M.screenH;
     const StoreArtTexture *bg = StoreArtFor(view.titleId, STORE_ART_BACKGROUND);
     if (bg != NULL)
         CoverWithArt(bg, L.artX, 0.0f, L.artW, pageH, WithAlpha(0xFFFFFFFF, ArtFade(bg->texture)));
     {
+        SetDrawFade(details);
         float dim = scroll / S(360.0f);
         if (dim > 1.0f)
             dim = 1.0f;
@@ -25074,14 +25908,32 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
                          0xD90E0E0E, true);
         if (shadeMid < pageH)
             DrawRect(L.artX, shadeMid, L.artW, pageH - shadeMid, 0xD90E0E0E);
+        SetDrawFade(1.0f);
+    }
+
+    g_gameCoverBox.x = g_M.contentX;
+    g_gameCoverBox.y = L.top;
+    g_gameCoverBox.w = g_gameCoverBox.h = L.boxS;
+    g_gameCoverBox.r = r;
+    g_gameCoverTop = clipTop;
+    if (details < 1.0f)
+    {
+        g_camZoom = 1.0f;
+        g_camX = 0.0f;
+        g_camY = (1.0f - details) * S(36.0f);
+        UseHomeCamera(true);
+        SetDrawFade(details);
     }
 
     SetClip(0.0f, clipTop, g_M.screenW, clipBottom - clipTop);
 
-    ShadowRound(g_M.contentX, L.top + S(8.0f), L.boxS, L.boxS, r, S(22.0f), COL_SHADOW);
     D3DTexture *pageCover = (view.coverKey != 0) ? StoreCoverFor(view.coverKey) : NULL;
     const bool indieBanner = view.indie && pageCover == NULL; // the indie banner, its name on it
-    DrawTileArt(indieBanner ? IndieTile() : pageCover, NULL, g_M.contentX, L.top, L.boxS, L.boxS);
+    if (!boxTravels)
+    {
+        ShadowRound(g_M.contentX, L.top + S(8.0f), L.boxS, L.boxS, r, S(22.0f), COL_SHADOW);
+        DrawTileArt(indieBanner ? IndieTile() : pageCover, NULL, g_M.contentX, L.top, L.boxS, L.boxS);
+    }
 
     // The rating, as five dots.
     if (view.rating > 0.0f)
@@ -25257,9 +26109,18 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
         if (cover != NULL)
             FillRoundGradient(gx, gy + gs * 0.55f, gs, gs * 0.45f, r, 0x00000000, 0xD9000000, true);
         if (pageFocused)
+        {
+            NoteFocusedTile(gx, gy, gs, gs, r);
             FocusRing(gx, gy, gs, gs, r);
+        }
     }
     ClearClip();
+    if (details < 1.0f)
+    {
+        UseHomeCamera(false);
+        SetDrawFade(1.0f);
+    }
+    ApplyClip(); // text is cut by the last shape's clip: the sidebar's names and the clock went missing
 
     DrawBusyShapes(); // the hints float over the page: EndFrame
     DrawHeaderQuads(showToast);
@@ -25270,6 +26131,12 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
     DrawSidebarText(g_sidebar.focused);
     DrawBusyText();
     DrawHeaderText("", NULL, showToast); // the clock, or a popup - the game's name is the page's title
+
+    if (details < 1.0f)
+    {
+        UseHomeCamera(true);
+        SetDrawFade(details);
+    }
 
     // Only lines wholly inside the page: text can't be cut part way.
     SetClip(0.0f, clipTop, g_M.screenW, clipBottom - clipTop);
@@ -25433,6 +26300,12 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
     g_UiFont.SetBold(false);
     g_UiFont.SetScaleFactors(1.0f, 1.0f);
     g_UiFont.End();
+    if (details < 1.0f)
+    {
+        g_camY = 0.0f;
+        UseHomeCamera(false);
+        SetDrawFade(1.0f);
+    }
 
     EndFrame();
 }
@@ -26062,6 +26935,7 @@ void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount)
         const float y = rowTop[row];
         const bool isSelected = (index == selected);
         const float thisPlateH = QueueRowSpan(q) - gapH;
+        const PageItem in(g_M.contentX, y + thisPlateH * 0.5f);
 
         FillRound(g_M.contentX, y, plateW, thisPlateH, g_M.radius, isSelected ? COL_SURFACE_HI : COL_SURFACE);
         if (isSelected && view.focused && !view.recentFocused)
@@ -26131,6 +27005,7 @@ void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount)
 
         const bool inLibrary = (r.libraryIndex >= 0 && r.libraryIndex < gameCount);
         const Icon *icon = (icons != NULL && inLibrary) ? &icons[r.libraryIndex] : NULL;
+        const PageItem in(x + recTile * 0.5f, recentY + recTile * 0.5f);
         D3DTexture *boxArt = r.coverKey != 0 ? StoreCoverFor(r.coverKey) : NULL;
         if (boxArt == NULL)
             boxArt = (r.titleId == INDIE_TITLE_ID) ? IndieTile() : StoreCoverFor(r.titleId);
@@ -26201,6 +27076,7 @@ void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount)
 
         const QueueRowView &q = view.rows[index];
         const float y = rowTop[row];
+        const PageItem in(g_M.contentX, y + (QueueRowSpan(q) - gapH) * 0.5f);
 
         if (q.slim)
         {
@@ -26293,9 +27169,13 @@ void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount)
         // How many there are, beside the label, so the ones off the end of
         // the row are accounted for - it scrolls sideways and a bar under
         // it would crowd the footer.
-        Text(g_M.contentX, bandTop, 0.8f, COL_TEXT, Tr(STR_QUEUE_RECENTLY_INSTALLED), 0, 0.0f, true);
+        {
+            const PageItem in(g_M.contentX, bandTop);
+            Text(g_M.contentX, bandTop, 0.8f, COL_TEXT, Tr(STR_QUEUE_RECENTLY_INSTALLED), 0, 0.0f, true);
+        }
         if (recentCount > recentAcross)
         {
+            const PageItem in(g_M.contentX + g_M.contentW, bandTop);
             char of[32];
             _snprintf(of, sizeof(of), "%d of %d", view.recentFocus + 1, recentCount);
             of[sizeof(of) - 1] = '\0';
@@ -26311,6 +27191,7 @@ void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount)
             const QueueRecentView &r = view.recents[item];
             const float x = g_M.contentX + i * (recTile + recGap);
 
+            const PageItem in(x + recTile * 0.5f, recentY + recTile * 0.5f);
             // Only the focused one scrolls its name: there is one marquee,
             // and a row of them moving at once would be a mess anyway.
             if (view.recentFocused && item == view.recentFocus)
@@ -26573,6 +27454,7 @@ void RenderStorageFrame(StoragePageView &view, const UiHint *hints, int hintCoun
         SetDrawFade(pillFade);
         for (int d = 0; d < drives; ++d)
         {
+            const PageItem in(L.pillX[d] + L.pillW[d] * 0.5f, L.pillY + L.pillH * 0.5f);
             const bool picked = d == view.drive;
             FillRound(L.pillX[d], L.pillY, L.pillW[d], L.pillH, g_M.radius, picked ? COL_GREEN : COL_SURFACE);
             if (view.focused && view.zone == STORAGE_ZONE_DRIVES && view.index == d)
@@ -26590,6 +27472,7 @@ void RenderStorageFrame(StoragePageView &view, const UiHint *hints, int hintCoun
         if (barFade > 0.0f)
         {
             SetDrawFade(barFade);
+            const PageItem in(x0, L.barY + L.barH * 0.5f);
             FillRound(x0, L.barY, L.w, L.barH, R(5.0f), COL_TRACK);
             const float gap = S(2.0f);
             float x = x0;
@@ -26625,6 +27508,7 @@ void RenderStorageFrame(StoragePageView &view, const UiHint *hints, int hintCoun
             if (fade <= 0.0f)
                 continue;
             SetDrawFade(fade);
+            const PageItem in(L.legendX[e], y + L.legendLineH * 0.5f);
             const float dot = S(11.0f);
             FillRound(L.legendX[e], y + (L.legendLineH - dot) * 0.5f, dot, dot, R(3.0f),
                       e < STORAGE_SHARE_COUNT ? StorageShareColor(e) : COL_TRACK);
@@ -26636,6 +27520,7 @@ void RenderStorageFrame(StoragePageView &view, const UiHint *hints, int hintCoun
             SetDrawFade(toolFade);
             for (int t = 0; t < STORAGE_TOOL_COUNT; ++t)
             {
+                const PageItem in(L.toolX[t] + L.toolW[t] * 0.5f, L.toolY + L.toolH * 0.5f);
                 const bool on = view.focused && view.zone == STORAGE_ZONE_TOOLS && view.index == t;
                 FillRound(L.toolX[t], L.toolY, L.toolW[t], L.toolH, g_M.radius, on ? COL_BUTTON_HI : COL_BUTTON);
                 if (on)
@@ -26652,6 +27537,7 @@ void RenderStorageFrame(StoragePageView &view, const UiHint *hints, int hintCoun
         if (headFade > 0.0f && view.itemCount > 0)
         {
             SetDrawFade(headFade);
+            const PageItem in(x0, L.headY + L.headH * 0.5f);
             const bool on = view.focused && view.zone == STORAGE_ZONE_SORT;
             const float cy = L.headY + L.headH * 0.5f, x = x0 + L.w - L.sortW;
             DrawDropControlQuads(x, cy, L.sortW, on);
@@ -26671,6 +27557,7 @@ void RenderStorageFrame(StoragePageView &view, const UiHint *hints, int hintCoun
         if (fade <= 0.0f)
             continue;
         SetDrawFade(fade);
+        const PageItem in(x0, y + L.rowH * 0.5f);
         const bool on = view.focused && view.zone == STORAGE_ZONE_LIST && view.index == i;
         if (on)
         {
@@ -26717,6 +27604,7 @@ void RenderStorageFrame(StoragePageView &view, const UiHint *hints, int hintCoun
         for (int d = 0; d < drives; ++d)
         {
             const bool picked = d == view.drive;
+            const PageItem in(L.pillX[d] + L.pillW[d] * 0.5f, L.pillY + L.pillH * 0.5f);
             const float x = L.pillX[d] + S(16.0f + 26.0f + 12.0f), w = L.pillW[d] - S(16.0f + 26.0f + 12.0f + 12.0f);
             const float nameH = LineHeight(0.88f) * 1.2f, lineH = LineHeight(0.72f) * 1.2f;
             const float top = L.pillY + (L.pillH - nameH - lineH) * 0.5f;
@@ -26735,6 +27623,7 @@ void RenderStorageFrame(StoragePageView &view, const UiHint *hints, int hintCoun
             if (fade <= 0.0f)
                 continue;
             SetDrawFade(fade);
+            const PageItem in(L.legendX[e], y + L.legendLineH * 0.5f);
             const float cy = y + L.legendLineH * 0.5f, x = L.legendX[e] + S(11.0f + 8.0f);
             const char *name = StorageLegendName(view, e);
             TextMid(x, cy, STORAGE_LEGEND_SCALE, COL_TEXT2, name);
@@ -26748,6 +27637,7 @@ void RenderStorageFrame(StoragePageView &view, const UiHint *hints, int hintCoun
             for (int t = 0; t < STORAGE_TOOL_COUNT; ++t)
                 if (t != STORAGE_TOOL_RESCAN || !view.measuring)
                 {
+                    const PageItem in(L.toolX[t] + L.toolW[t] * 0.5f, L.toolY + L.toolH * 0.5f);
                     // Truncated text can't be centred, so only when it has to be.
                     const float room = L.toolW[t] - S(24.0f), cy = L.toolY + L.toolH * 0.5f;
                     if (TextWidth(view.tools[t], SETTINGS_VALUE_SCALE, true) > room)
@@ -26763,6 +27653,7 @@ void RenderStorageFrame(StoragePageView &view, const UiHint *hints, int hintCoun
         {
             SetDrawFade(headFade);
             const float cy = L.headY + L.headH * 0.5f;
+            const PageItem in(x0, cy);
             TextMid(x0 + inset, cy, 0.8f, COL_TEXT2, view.heading, ATGFONT_TRUNCATED, L.w - L.sortW - inset - S(16.0f), true);
             if (view.itemCount > 0)
                 DrawDropControlText(x0 + L.w - L.sortW, cy, L.sortW, view.sort);
@@ -26783,6 +27674,7 @@ void RenderStorageFrame(StoragePageView &view, const UiHint *hints, int hintCoun
             continue;
         SetDrawFade(fade);
         const float cy = y + L.rowH * 0.5f;
+        const PageItem in(x0, cy);
         const float nameH = LineHeight(0.9f) * 1.2f, kindH = LineHeight(0.72f) * 1.2f;
         const float top = cy - (nameH + kindH) * 0.5f;
         const float x = x0 + inset + artS + S(16.0f), w = playedX - playedW - S(16.0f) - x;
@@ -26903,6 +27795,7 @@ void RenderStorageListFrame(StorageListView &view, const UiHint *hints, int hint
         const StorageListRowView &r = view.rows[index];
         const float y = listTop + row * rowH;
         const bool on = index == view.selected;
+        const PageItem in(g_M.contentX, y + plateH * 0.5f);
 
         FillRound(g_M.contentX, y, plateW, plateH, g_M.radius, on ? COL_SURFACE_HI : COL_SURFACE);
         if (on)
@@ -26951,6 +27844,7 @@ void RenderStorageListFrame(StorageListView &view, const UiHint *hints, int hint
             break;
         const StorageListRowView &r = view.rows[index];
         const float y = listTop + row * rowH;
+        const PageItem in(g_M.contentX, y + plateH * 0.5f);
         const float nameH = LineHeight(0.95f) * 1.2f;
         const float detailH = LineHeight(0.75f) * 1.2f;
         const float nameY = y + (plateH - nameH - detailH - S(4.0f)) * 0.5f;
@@ -27057,6 +27951,7 @@ void RenderFilesFrame(FilesPageView &view, const UiHint *hints, int hintCount)
             if (i >= pane.count)
                 break;
             const float y = listTop + r * pitch;
+            const PageItem in(x, y + rowH * 0.5f);
             const bool on = (i == pane.selected);
             FillRound(x, y, rowW, rowH, 0.0f, on && focusedPane ? COL_SURFACE_HI : COL_SURFACE);
             if (on && focusedPane)
@@ -27114,6 +28009,7 @@ void RenderFilesFrame(FilesPageView &view, const UiHint *hints, int hintCount)
             if (i >= pane.count)
                 break;
             const float cy = listTop + r * pitch + rowH * 0.5f;
+            const PageItem in(x, cy);
             const bool on = (i == pane.selected) && focusedPane;
             float nameRight = x + rowW - S(18.0f);
             const char *size = pane.sizes != NULL ? pane.sizes[i] : NULL;

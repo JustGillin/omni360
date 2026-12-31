@@ -78,6 +78,11 @@ bool TakeStoreArt(StoreArtData *out);
 // be reached.
 bool StoreArtPending(unsigned long titleId, StoreArtKind kind);
 
+// Whether a title is known to have none of a kind of art: the marketplace
+// said so lately, or it's a kind of game with nowhere to get it from. False
+// for one never asked for. Reads a file's attributes or two.
+bool StoreArtMissing(unsigned long titleId, StoreArtKind kind);
+
 // Whether LaunchBox has a wallpaper picked for a title - the only wallpaper
 // an Original Xbox game can have, as the marketplace has none of theirs.
 bool HasLaunchBoxBackground(unsigned long titleId);

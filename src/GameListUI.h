@@ -1569,6 +1569,12 @@ int HomeRecentsAcross();
 
 void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount);
 
+// Which page the frames drawn from here on are of, as any number that's only
+// that page's: some pages are drawn by the same function - Games and Apps, the
+// Store's Homebrew and Ports - and this is what tells one from the next, so
+// moving between them is shown as a change of page.
+void UiSetPage(int page);
+
 // The signed-in profile's picture for Home, as 0xAARRGGBB pixels, row after
 // row - or NULL to clear it. Copied into a texture; the caller keeps pixels.
 void SetGamerPicture(const unsigned long *pixels, unsigned long w, unsigned long h);

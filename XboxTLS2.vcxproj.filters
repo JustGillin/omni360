@@ -1221,6 +1221,9 @@
     <ClInclude Include="src\BoxArtBanner.h">
       <Filter>Source Files\Interface</Filter>
     </ClInclude>
+    <ClInclude Include="src\ThemePreview.h">
+      <Filter>Source Files\Interface</Filter>
+    </ClInclude>
     <ClInclude Include="src\Wordmark.h">
       <Filter>Source Files\Interface</Filter>
     </ClInclude>
