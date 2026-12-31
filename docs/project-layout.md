@@ -89,6 +89,8 @@ Every icon in the UI - the nav row's, the sidebar's, list rows', Home's tiles - 
 
 The logo comes from `Media/Omni360-logo.svg`. `tools/make_wordmark.py` reads it into `Wordmark.h`: the mark's geometry (the ring, the arc in its gap and the dot, which the startup screen draws itself so it can build them up), "MNI" and "360" baked to images, and the mark as shaded ASCII for the terminal startup screen. `TerminalFont.h` is that screen's font, Space Mono (`Media/Fonts/SpaceMono-*.ttf`, OFL) baked to one image by `tools/make_terminal_font.py`. Re-run the scripts and commit the regenerated headers after changing the SVG or the font.
 
+`Media/Sounds/` holds the interface sounds: `felt.bin`, `glass.bin` and `deep.bin`, one pack for each full set, built into the XEX as sections. `tools/make_ui_sounds.py` makes them from nothing but code and encodes them with the XDK's `xma2encode`; with `--wavs <folder>` it writes ordinary WAV files instead, to listen to.
+
 `Media/Music/` holds Omni360's own background music, built into the XEX, and `Media/Music/Downloads/` the tracks the app downloads from GitHub when they're picked (don't move them: their address is in every Omni360 since); `tools/make_music_loop.py` makes a track for it from a WAV (see `Media/Music/README.md`).
 
 `ThemePreview.h` is the picture the Themes page shows for Omni360's own theme, a JPG the app writes beside that theme's `theme.txt`. `tools/make_theme_preview.py` makes it from a screenshot of Home with the theme in use; take a new one when a new install's look changes.

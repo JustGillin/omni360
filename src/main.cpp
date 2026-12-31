@@ -1842,7 +1842,14 @@ static bool SaveButtonDesign(const UiButtonDesign *d)
     ok = SetSettingsValue("home-button-others: ", d != NULL ? kBtnOthersKeys[d->shoulders] : "") && ok;
     return ok;
 }
-static const char *const kArtSounds[] = { "Theme", "Soft", "Click", "Classic" };
+// The sound sets, as Edit Home and settings.txt name them: UiSoundSet's order,
+// after "theme". Soft is "ticks" because "soft" was written for everyone, and
+// into every theme, while it was the default: it means the default still.
+static const char *const kArtSounds[1 + UI_SOUND_SET_COUNT] = { "Theme", "Felt",  "Glass",  "Deep",
+                                                                "Soft",  "Click", "Classic" };
+static const char *const kSoundSetKeys[1 + UI_SOUND_SET_COUNT] = { "theme", "felt",  "glass",  "deep",
+                                                                   "ticks", "click", "classic" };
+#define OLD_DEFAULT_SOUNDS "soft"
 // The Gradient background's, in settings.txt and in Edit Home.
 static const char *const kGradientShapeKeys[UI_GRADIENT_SHAPE_COUNT] = { "linear", "radial" };
 static const char *const kGradientShapeNames[UI_GRADIENT_SHAPE_COUNT] = { "Straight", "Round" };
@@ -2991,15 +2998,16 @@ static void ApplyHomeLayout()
     }
     {
         static const char *const buttons[] = { "theme", "jewel", "flat", "original-xbox", "design" };
-        static const char *const sounds[] = { "theme", "soft", "click", "classic" };
         ReadCarouselChoice("home-buttons: ", buttons, 5, &lay.buttons);
-        ReadCarouselChoice("home-sounds: ", sounds, 4, &lay.sounds);
+        ReadCarouselChoice("home-sounds: ", kSoundSetKeys, 1 + UI_SOUND_SET_COUNT, &lay.sounds);
         // Or files of your own: a word that isn't one of the choices is a
         // PNG in Buttons, or a folder in Sounds. (home-icons: is from before
         // the icons were Phosphor's; it's left alone.)
         ReadArtFile("home-buttons: ", buttons, lay.buttonsFile, sizeof(lay.buttonsFile), 5);
         ReadButtonDesign(&lay.buttonDesign);
-        ReadArtFile("home-sounds: ", sounds, lay.soundsFolder, sizeof(lay.soundsFolder));
+        ReadArtFile("home-sounds: ", kSoundSetKeys, lay.soundsFolder, sizeof(lay.soundsFolder), 1 + UI_SOUND_SET_COUNT);
+        if (_stricmp(lay.soundsFolder, OLD_DEFAULT_SOUNDS) == 0)
+            lay.soundsFolder[0] = '\0';
         ReadCarouselNumber("home-sounds-volume: ", &lay.soundVolume);
         {
             // Off, or its colour: NXE's grey or dark, the theme's, or any.
@@ -3236,28 +3244,28 @@ static const char *const kThemeLooks[UI_THEME_COUNT] = {
     // Series: black, with a glow of the accent wandering over it.
     "home-background: solid\nhome-solid: 0,0,0\n"
     "home-fx-roll: off\nhome-fx-stage-light: off\nhome-fx-glow: on\nfont: open-sans\n"
-    "home-buttons: flat\nhome-sounds: soft\n",
+    "home-buttons: flat\nhome-sounds: felt\n",
     // Xbox 360: silver, lighter at the top, with the light from above.
     "home-background: gradient\nhome-gradient: linear\nhome-gradient-angle: 0\nhome-gradient-colours: 2\n"
     "home-gradient-1: 210,1,96\nhome-gradient-2: 210,7,71\nhome-gradient-motion: still\n"
     "home-fx-roll: off\nhome-fx-stage-light: on\nhome-fx-glow: off\nfont: selawik\n"
-    "home-buttons: jewel\nhome-sounds: soft\n",
+    "home-buttons: jewel\nhome-sounds: felt\n",
     // Original Xbox: dark green, brighter towards the edges, the grid rolling.
     "home-background: gradient\nhome-gradient: radial\nhome-gradient-colours: 2\n"
     "home-gradient-1: 124,90,12\nhome-gradient-2: 124,88,24\nhome-gradient-motion: still\n"
     "home-fx-roll: on\nhome-fx-stage-light: off\nhome-fx-glow: off\nfont: space-grotesk\n"
-    "home-buttons: original-xbox\nhome-sounds: soft\n",
+    "home-buttons: original-xbox\nhome-sounds: felt\n",
     // Light: plain light grey.
     "home-background: solid\nhome-solid: 0,0,96\n"
     "home-fx-roll: off\nhome-fx-stage-light: off\nhome-fx-glow: off\nfont: open-sans\n"
-    "home-buttons: flat\nhome-sounds: soft\n",
+    "home-buttons: flat\nhome-sounds: felt\n",
 };
 
 // The Omni360 theme's look: what someone new starts with (see
 // WriteNewUserDefaults), so picking it is Omni360 as it comes - the game's
 // own art behind Home, and Portrait tiles.
 static const char kOmni360Look[] = "tile-style: portrait\nhome-background: game\nfont: open-sans\n"
-                                   "home-buttons: flat\nhome-sounds: soft\n";
+                                   "home-buttons: flat\nhome-sounds: felt\n";
 
 static bool WallFallbackSetting()
 {
@@ -3609,8 +3617,8 @@ static int ListArtChoices(int kind, char (*out)[128], int max)
     return n;
 }
 
-// Left and right on buttons, icons or sounds: the three built-in styles
-// (*style, 1 to 3), then each of yours (file).
+// Left and right on buttons or sounds: the built-in styles (*style, from 1),
+// then each of yours (file).
 static void StepArtOrFile(int *style, char *file, size_t size, int kind, int step, int builtIns = 3)
 {
     static char items[ART_CHOICES_MAX][128];
@@ -5830,14 +5838,14 @@ static bool FollowJobInDialog(const char *heading, int jobId)
         const UiInput input = PollUiInput();
         if (finished && (input.pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B)))
         {
-            PlayUiSound(UI_SOUND_SELECT);
+            PlayUiSound(UI_SOUND_CLOSE);
             if (fileJob)
                 MarkFileJobSeen(jobId); // its result was just shown - no popup as well
             break;
         }
         if (!finished && (input.pressed & XINPUT_GAMEPAD_B))
         {
-            PlayUiSound(UI_SOUND_BACK);
+            PlayUiSound(UI_SOUND_CLOSE);
             break; // hidden: it carries on in the Queue, and its popup says how it went
         }
         PaceFrame();
@@ -6440,10 +6448,12 @@ static void ManageTitleUpdatesHeld(unsigned long titleId, const char *gameName, 
             if (!ok)
                 ShowAlertUI(Tr(STR_TU_COULDNT_SWITCH), Tr(STR_TU_COULDNT_SWITCH_DETAIL), u.name, NULL, NULL);
         }
-        else if (action == 2 && ShowConfirmUI(Tr(STR_FILES_DELETE_QUESTION), u.name, Tr(STR_TU_DELETE_DETAIL),
+        else if (action == 2 && ShowWarningUI(Tr(STR_FILES_DELETE_QUESTION), u.name, Tr(STR_TU_DELETE_DETAIL),
                                               Tr(STR_FILES_DELETE)))
         {
-            if (!DeleteTitleUpdate(u))
+            if (DeleteTitleUpdate(u))
+                PlayUiSound(UI_SOUND_DELETE);
+            else
                 ShowAlertUI(Tr(STR_FILES_COULDNT_DELETE), Tr(STR_FILES_NAME_TAKEN_OR_IN_USE), u.name, NULL, NULL);
             focus = 0;
         }
@@ -6563,7 +6573,7 @@ static bool PickReadingFrame(const char *line, float fraction)
     const UiInput input = PollUiInput();
     if (input.pressed & XINPUT_GAMEPAD_B)
     {
-        PlayUiSound(UI_SOUND_BACK);
+        PlayUiSound(UI_SOUND_CLOSE);
         g_pickCancelled = true;
     }
     return !g_pickCancelled;
@@ -6739,17 +6749,20 @@ static bool PickDlcMembers(DlcRarMatch &pack, const char *packName, unsigned lon
             PlayUiSound(UI_SOUND_BACK);
             break;
         }
+        const int was = selected;
         StepSelection(input.nav, count, selected);
-        if ((input.pressed & XINPUT_GAMEPAD_A) && !installed[selected])
+        PlayUiNav(input.nav, selected != was);
+        if (input.pressed & XINPUT_GAMEPAD_A)
         {
-            checked[selected] = !checked[selected];
-            PlayUiSound(UI_SOUND_SELECT);
+            if (!installed[selected])
+                checked[selected] = !checked[selected];
+            PlayUiSound(installed[selected] ? UI_SOUND_DENIED : checked[selected] ? UI_SOUND_ON : UI_SOUND_OFF);
         }
         else if ((input.pressed & XINPUT_GAMEPAD_Y) && open > 0)
         {
             for (int i = 0; i < count; ++i)
                 checked[i] = !installed[i] && !all;
-            PlayUiSound(UI_SOUND_SELECT);
+            PlayUiSound(all ? UI_SOUND_OFF : UI_SOUND_ON);
         }
         else if ((input.pressed & XINPUT_GAMEPAD_X) && picked > 0)
         {
@@ -9964,11 +9977,10 @@ static void SaveTuner()
     }
     {
         static const char *const buttons[] = { "theme", "jewel", "flat", "original-xbox", "design" };
-        static const char *const sounds[] = { "theme", "soft", "click", "classic" };
         ok = SetSettingsValue("home-buttons: ", lay.buttonsFile[0] != '\0' ? lay.buttonsFile : buttons[lay.buttons]) && ok;
         ok = SaveButtonDesign(lay.buttons == UI_BUTTONS_DESIGNED && lay.buttonsFile[0] == '\0' ? &lay.buttonDesign : NULL) && ok;
         ok = SetSettingsValue("home-icons: ", "") && ok; // from before the icons were Phosphor's
-        ok = SetSettingsValue("home-sounds: ", lay.soundsFolder[0] != '\0' ? lay.soundsFolder : sounds[lay.sounds]) && ok;
+        ok = SetSettingsValue("home-sounds: ", lay.soundsFolder[0] != '\0' ? lay.soundsFolder : kSoundSetKeys[lay.sounds]) && ok;
         {
             char volume[16];
             _snprintf(volume, sizeof(volume), "%d", (int)floorf(lay.soundVolume + 0.5f));
@@ -13364,6 +13376,7 @@ static void OpenHomeEdit()
     SyncCarouselPage(-1);
     memcpy(g_editPages0, g_pageCarousels, sizeof(g_editPages0));
     g_editPage0 = g_carouselPage;
+    PlayUiSound(UI_SOUND_OPEN, UI_SOUND_SELECT);
     g_editBackground0 = HomeBackgroundSetting();
     g_editBanner0 = CaseBannerSetting();
     UiGetCustomColors(&g_editColors0);
@@ -14534,7 +14547,7 @@ static bool ThemeDownloadProgress(unsigned long long done, unsigned long long to
     const UiInput input = PollUiInput();
     if (input.pressed & XINPUT_GAMEPAD_B)
     {
-        PlayUiSound(UI_SOUND_BACK);
+        PlayUiSound(UI_SOUND_CLOSE);
         g_themeDownloadCancelled = true;
     }
     return !g_themeDownloadCancelled;
@@ -14820,6 +14833,7 @@ static bool ShowStoreThemePage(const StoreTheme &theme, ThemeEntry *themes, int 
 {
     char previewNow[220] = "\x01";
     bool moreBy = false;
+    PlayUiSound(UI_SOUND_GAME);
     ResyncUiInput();
     for (;;)
     {
@@ -14840,7 +14854,7 @@ static bool ShowStoreThemePage(const StoreTheme &theme, ThemeEntry *themes, int 
         const UiInput input = PollUiInput();
         if (input.pressed & XINPUT_GAMEPAD_B)
         {
-            PlayUiSound(UI_SOUND_BACK);
+            PlayUiSound(UI_SOUND_GAME_CLOSE);
             break;
         }
         if ((input.pressed & XINPUT_GAMEPAD_A))
@@ -14936,6 +14950,7 @@ static int NextFeaturedTile(int count, int f, WORD nav);
 // page, one grid of the themes that match. B clears those, then leaves.
 static void RunThemeStore()
 {
+    PlayUiSound(UI_SOUND_PAGE, UI_SOUND_SELECT);
     static ThemeEntry themes[MAX_THEMES];
     static StoreTheme store[THEME_STORE_MAX];
     static ThemeCategory cats[THEME_CATEGORY_MAX];
@@ -15269,16 +15284,17 @@ static void RunThemeStore()
                     place = min(view.rows[row].scroll + column, rowCounts[row] - 1);
                 }
             }
-            if (row != wasRow || place != wasPlace)
-                PlayUiSound(UI_SOUND_MOVE);
+            PlayUiNav(input.nav, row != wasRow || place != wasPlace);
         }
         else if (input.pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER))
         {
             if (row >= 0 && row < rowCount)
             {
+                const int was = place;
                 place += (input.pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER) ? across : -across;
                 if (place > rowCounts[row] - 1) place = rowCounts[row] - 1;
                 if (place < 0) place = 0;
+                PlayUiSound(place != was ? UI_SOUND_TAB : UI_SOUND_EDGE);
             }
         }
 
@@ -15344,6 +15360,7 @@ static void RunThemeStore()
 // share or delete, under a button that opens the Theme Store.
 static void PickTheme()
 {
+    PlayUiSound(UI_SOUND_PAGE, UI_SOUND_SELECT);
     static ThemeEntry themes[MAX_THEMES];
     const char *names[MAX_THEMES];
     const char *authors[MAX_THEMES];
@@ -15421,15 +15438,12 @@ static void PickTheme()
                 selected += up ? -1 : 1;
                 moved = true;
             }
+            PlayUiNav(input.nav, moved);
             if (moved)
-            {
-                PlayUiSound(UI_SOUND_MOVE);
                 settledSince = GetTickCount();
-            }
         }
         else if ((input.pressed & XINPUT_GAMEPAD_A) && onButton)
         {
-            PlayUiSound(UI_SOUND_PAGE);
             RunThemeStore();
             relist = true; // it may have downloaded or changed the theme in use
             continue;
@@ -15450,7 +15464,7 @@ static void PickTheme()
         else if ((input.pressed & XINPUT_GAMEPAD_X) && canDelete)
         {
             const ThemeEntry theme = themes[selected];
-            if (ShowConfirmUI(theme.name, Tr(STR_THEME_DELETE_HELP), NULL, Tr(STR_THEME_DELETE)))
+            if (ShowWarningUI(theme.name, Tr(STR_THEME_DELETE_HELP), NULL, Tr(STR_THEME_DELETE)))
             {
                 char folder[160];
                 _snprintf(folder, sizeof(folder), THEMES_DIR "\\%s", theme.folder);
@@ -15459,7 +15473,7 @@ static void PickTheme()
                 const bool ok = DeleteFolderTree(folder, 0);
                 dprintf("[themes] deleted \"%s\" (%s)%s\n", theme.name, folder, ok ? "" : " - some files stayed");
                 if (ok)
-                    ShowShellToast(Tr(STR_THEME_DELETED), theme.name, UI_TOAST_SUCCESS);
+                    ShowShellToast(Tr(STR_THEME_DELETED), theme.name, UI_TOAST_SUCCESS, UI_SOUND_DELETE);
                 else
                     ShowMessageUI(Tr(STR_THEME_DELETE), Tr(STR_THEME_NOT_DELETED), NULL);
                 relist = true;
@@ -16192,12 +16206,12 @@ static void EditPanelStep(int step)
         {
             lay.soundVolume = Clamp100(lay.soundVolume + 5.0f * nstep);
             UiSetHomeLayout(lay);
-            PlayUiSound(UI_SOUND_MOVE); // to hear how loud
+            PlayUiSound(UI_SOUND_SELECT); // to hear how loud
             return;
         }
         else if (srow == EDIT_S_SOUNDS)
         {
-            StepArtOrFile(&lay.sounds, lay.soundsFolder, sizeof(lay.soundsFolder), ART_SOUNDS, step);
+            StepArtOrFile(&lay.sounds, lay.soundsFolder, sizeof(lay.soundsFolder), ART_SOUNDS, step, UI_SOUND_SET_COUNT);
             UiSetHomeLayout(lay);
             PlayUiSound(UI_SOUND_SELECT); // to hear it
             return;
@@ -16376,8 +16390,6 @@ static bool PickHomePicture(char *value, size_t size)
 // first. value is the row's folder name; left as it was if none is picked.
 static bool PickSoundSet(char *value, size_t size)
 {
-    static const char *const kSoundFiles[] = { "move.wav",  "select.wav", "back.wav",  "page.wav",
-                                               "open.wav",  "toast.wav",  "error.wav", "startup.wav" };
     static char lastFolder[MAX_TEXT_LENGTH] = "";
     char folder[MAX_TEXT_LENGTH];
     const FolderPickResult result = PickFolder("Pick a folder of sounds", lastFolder[0] != '\0' ? lastFolder : NULL,
@@ -16392,13 +16404,12 @@ static bool PickSoundSet(char *value, size_t size)
     lastFolder[sizeof(lastFolder) - 1] = '\0';
 
     // Which of its files are sounds Omni360 plays.
-    const int kinds = (int)(sizeof(kSoundFiles) / sizeof(kSoundFiles[0]));
-    bool have[8];
+    bool have[UI_SOUND_COUNT];
     int found = 0;
     char path[MAX_TEXT_LENGTH + 32];
-    for (int k = 0; k < kinds; ++k)
+    for (int k = 0; k < UI_SOUND_COUNT; ++k)
     {
-        _snprintf(path, sizeof(path), "%s\\%s", folder, kSoundFiles[k]);
+        _snprintf(path, sizeof(path), "%s\\%s.wav", folder, UiSoundName(k));
         path[sizeof(path) - 1] = '\0';
         const DWORD attrs = GetFileAttributesA(path);
         have[k] = attrs != (DWORD)-1 && !(attrs & FILE_ATTRIBUTE_DIRECTORY);
@@ -16436,14 +16447,14 @@ static bool PickSoundSet(char *value, size_t size)
             break;
     }
     bool ok = CreateDirectoryA(dest, NULL) != FALSE;
-    for (int k = 0; k < kinds && ok; ++k)
+    for (int k = 0; k < UI_SOUND_COUNT && ok; ++k)
     {
         if (!have[k])
             continue;
         char to[MAX_TEXT_LENGTH + 32];
-        _snprintf(path, sizeof(path), "%s\\%s", folder, kSoundFiles[k]);
+        _snprintf(path, sizeof(path), "%s\\%s.wav", folder, UiSoundName(k));
         path[sizeof(path) - 1] = '\0';
-        _snprintf(to, sizeof(to), "%s\\%s", dest, kSoundFiles[k]);
+        _snprintf(to, sizeof(to), "%s\\%s.wav", dest, UiSoundName(k));
         to[sizeof(to) - 1] = '\0';
         ok = CopyFileA(path, to, FALSE) != FALSE;
     }
@@ -17066,6 +17077,60 @@ static void HomeEditInput(const UiInput &input, int *selected, int count)
             g_editSel = i;
     }
     PublishEdit();
+}
+
+// Where Edit Home was before a press, for the sound that says what it did.
+struct EditSpot
+{
+    int widget, panel;
+    int on; // the switch in focus, in a panel: 1 or 0; -1 when it isn't one
+    bool held, free, picker;
+};
+
+static EditSpot EditSpotNow()
+{
+    EditSpot at;
+    at.widget = g_editSel;
+    at.panel = g_editPanel;
+    at.held = g_editHeld;
+    at.free = g_editFree;
+    at.picker = g_colourPick.open || g_iconPicker.open || g_pageMap.open;
+    at.on = -1;
+    if (at.panel != EDIT_PANEL_NONE && !at.picker && UiTunerRowKind(g_editRow) == UI_TUNER_TOGGLE)
+        at.on = UiTunerRowOn(g_editRow) ? 1 : 0;
+    return at;
+}
+
+static void PlayEditSound(const UiInput &input, const EditSpot &was)
+{
+    if (!g_editOpen)
+        return; // the question on the way out was heard
+    const EditSpot now = EditSpotNow();
+    const WORD pressed = input.pressed;
+    const bool inside = now.panel != EDIT_PANEL_NONE || now.picker;
+    if (now.held != was.held)
+        PlayUiSound(now.held ? UI_SOUND_GRAB : (pressed & XINPUT_GAMEPAD_B) ? UI_SOUND_BACK : UI_SOUND_DROP);
+    else if (now.free != was.free)
+        PlayUiSound(now.free ? UI_SOUND_ON : UI_SOUND_OFF);
+    else if (now.panel != was.panel || now.picker != was.picker)
+    {
+        if (inside && !(was.picker && !now.picker))
+            PlayUiSound(UI_SOUND_OPEN, UI_SOUND_SELECT);
+        else
+            PlayUiSound((pressed & XINPUT_GAMEPAD_B) ? UI_SOUND_CLOSE : UI_SOUND_SELECT);
+    }
+    else if (pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER))
+        PlayUiSound(UI_SOUND_TAB);
+    else if (was.on >= 0 && ((pressed & XINPUT_GAMEPAD_A) || input.nav == XINPUT_GAMEPAD_DPAD_LEFT ||
+                             input.nav == XINPUT_GAMEPAD_DPAD_RIGHT))
+        PlayUiSound(was.on != 0 ? UI_SOUND_OFF : UI_SOUND_ON);
+    else if (inside && (pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_Y)))
+        PlayUiSound(UI_SOUND_SELECT);
+    else if (inside && !g_iconPicker.open && !g_pageMap.open &&
+             (input.triggers != 0 || input.nav == XINPUT_GAMEPAD_DPAD_LEFT || input.nav == XINPUT_GAMEPAD_DPAD_RIGHT))
+        PlayUiSound(UI_SOUND_ADJUST);
+    else
+        PlayUiNav(input.nav, inside || now.held || now.widget != was.widget);
 }
 
 // Left and right on the Home view's row: the next one, saved and used at once.
@@ -17781,7 +17846,7 @@ static bool MusicDownloadProgress(unsigned long long done, unsigned long long to
     const UiInput input = PollUiInput();
     if (input.pressed & XINPUT_GAMEPAD_B)
     {
-        PlayUiSound(UI_SOUND_BACK);
+        PlayUiSound(UI_SOUND_CLOSE);
         g_musicDownloadCancelled = true;
     }
     return !g_musicDownloadCancelled;
@@ -18203,20 +18268,19 @@ static unsigned long long AskWhosPlaying(bool switching)
                 UseGamerPicture(profiles[focus].xuid);
                 LoadWhoProfiles(profiles, count, gamertags);
             }
-            else if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && focus > 0)
+            else if (input.nav != 0)
             {
-                --focus;
-                PlayUiSound(UI_SOUND_MOVE);
-            }
-            else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT && focus + 1 < items)
-            {
-                ++focus;
-                PlayUiSound(UI_SOUND_MOVE);
+                const int was = focus;
+                if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && focus > 0)
+                    --focus;
+                else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT && focus + 1 < items)
+                    ++focus;
+                PlayUiNav(input.nav, focus != was);
             }
 
             if (picked >= 0 && picked < count)
             {
-                PlayUiSound(UI_SOUND_SELECT);
+                PlayUiSound(UI_SOUND_WELCOME);
                 dprintf("[sign-in] who's playing: %s\n", profiles[picked].gamertag);
                 if (switching)
                 {
@@ -18898,7 +18962,7 @@ static void ClearArtCache()
     char size[32] = "", message[256];
     FormatBytes(g_cacheBytes, size, sizeof(size));
     TrFormat(message, sizeof(message), STR_CLEAR_CACHE_MESSAGE, size);
-    if (!ShowConfirmUI(Tr(STR_CLEAR_CACHE_QUESTION), message, NULL, Tr(STR_CLEAR)))
+    if (!ShowWarningUI(Tr(STR_CLEAR_CACHE_QUESTION), message, NULL, Tr(STR_CLEAR)))
         return;
 
     RenderStatusFrame(Tr(STR_CLEARING_CACHE), NULL, NULL);
@@ -18906,7 +18970,7 @@ static void ClearArtCache()
     dprintf("[cache] cleared %I64u bytes\n", freed);
     FormatBytes(freed, size, sizeof(size));
     TrFormat(message, sizeof(message), STR_STORAGE_FREED, size);
-    ShowShellToast(Tr(STR_CACHE_CLEARED), message, UI_TOAST_SUCCESS);
+    ShowShellToast(Tr(STR_CACHE_CLEARED), message, UI_TOAST_SUCCESS, UI_SOUND_DELETE);
     MeasureCache(true);
 }
 
@@ -19153,7 +19217,7 @@ static void BuildCustomizationPage(SettingsPage &page)
         AddSettingsChoice(page, STR_STARTUP_PLAYS, SETTINGS_ROW_STARTUP_PLAYS);
 
     AddSettingsHeading(page, STR_HEADING_SOUND);
-    AddSettingsSwitch(page, STR_NAVIGATION_SOUNDS, SETTINGS_ROW_SOUNDS, UiSoundsSetting());
+    AddSettingsSwitch(page, STR_EDIT_T_SOUNDS, SETTINGS_ROW_SOUNDS, UiSoundsSetting());
     AddSettingsSwitch(page, STR_BACKGROUND_MUSIC, SETTINGS_ROW_MUSIC, MusicSetting(), Tr(STR_BACKGROUND_MUSIC_HELP));
     if (MusicSetting())
     {
@@ -19600,6 +19664,7 @@ static bool BrowseWallpaperFile()
 
 static void RunWallpaperPicker()
 {
+    PlayUiSound(UI_SOUND_PAGE, UI_SOUND_SELECT);
     static int items[1024];
     static const char *names[1024];
     const char *filterNames[1 + WALLPAPER_CATEGORY_COUNT] = { Tr(STR_WP_ALL),     Tr(STR_WP_GAMES),
@@ -19670,7 +19735,9 @@ static void RunWallpaperPicker()
         {
             // The category row: the grid follows at once, as the library's.
             const int step = input.nav == XINPUT_GAMEPAD_DPAD_RIGHT ? 1 : input.nav == XINPUT_GAMEPAD_DPAD_LEFT ? -1 : 0;
-            if (step != 0 && filter + step >= 0 && filter + step <= WALLPAPER_CATEGORY_COUNT)
+            if (step != 0 && (filter + step < 0 || filter + step > WALLPAPER_CATEGORY_COUNT))
+                PlayUiSound(UI_SOUND_EDGE);
+            else if (step != 0)
             {
                 PlayUiSound(UI_SOUND_MOVE);
                 filter += step;
@@ -19712,11 +19779,11 @@ static void RunWallpaperPicker()
                 moved += rows * cols;
             if (moved > count - 1) moved = count - 1;
             if (moved < 0) moved = 0;
-            if (moved != selected)
-            {
-                PlayUiSound(UI_SOUND_MOVE);
-                selected = moved;
-            }
+            if (input.pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER))
+                PlayUiSound(moved != selected ? UI_SOUND_TAB : UI_SOUND_EDGE);
+            else
+                PlayUiNav(input.nav, moved != selected);
+            selected = moved;
         }
         else if ((input.pressed & XINPUT_GAMEPAD_A) && count > 0 && selected < count)
         {
@@ -22291,7 +22358,8 @@ static void ToggleWish(const StoreHit &hit, const char *name)
     if (!SetOnWishlist(hit, !on))
         ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_WISHLIST_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
     else
-        ShowShellToast(Tr(on ? STR_REMOVED_FROM_WISHLIST : STR_ADDED_TO_WISHLIST), name, UI_TOAST_SUCCESS);
+        ShowShellToast(Tr(on ? STR_REMOVED_FROM_WISHLIST : STR_ADDED_TO_WISHLIST), name, UI_TOAST_SUCCESS,
+                       on ? UI_SOUND_UNMARK : UI_SOUND_MARK);
 }
 
 // Whether LT and RT jump a letter: on All games, in A to Z order.
@@ -24794,6 +24862,7 @@ static bool QueueIndieRuntime(const char *authHeader)
 static bool AskViewQueue(const char *message, unsigned long titleId)
 {
     const char *labels[2] = { Tr(STR_VIEW_IN_QUEUE), Tr(STR_STAY_HERE) };
+    const AlertSoundScope queued(UI_SOUND_QUEUED);
     return ShowAlertCoverButtonsUI(Tr(STR_ADDED_TO_THE_QUEUE), message, NULL, labels, 2, 0, titleId) == 0;
 }
 
@@ -26317,13 +26386,21 @@ static bool ActOnStoreFocus(Shell &shell)
     return false;
 }
 
-// Where focus is, as one number: a press that changes it moved something,
-// and makes a sound; one at the end of a list doesn't.
+// Where focus is, as one number: a press that changes it moved something, and
+// sounds like it; one that doesn't came to an edge. So everything the D-pad
+// can change on a page has to be in it.
 static unsigned long FocusSignature(const Shell &shell)
 {
     const int parts[] = {
         shell.page, shell.sidebarFocused, shell.librarySelected, shell.libraryInGame,
-        shell.homeFocus, shell.homeNavFocus, shell.homeSelected, shell.homeTile,
+        shell.libraryOnFilters, shell.libraryOnView, shell.libraryFilter, shell.libraryFavourites,
+        (int)shell.libraryCollection,
+        shell.homeFocus, shell.homeNavFocus, shell.homeSelected, shell.homeTile, shell.homeFocusCopy, shell.homePage,
+        shell.queueOnRecents, shell.queueRecentFocus, shell.storeOnSignIn, shell.storageSort,
+        shell.filesOpen, shell.filesPane, shell.filesSelected[0], shell.filesSelected[1],
+        (int)strlen(shell.filesPath[0]), (int)strlen(shell.filesPath[1]),
+        g_shelves[SHELF_APPS].onView, g_shelves[SHELF_HOMEBREW].onView, g_shelves[SHELF_EMULATORS].onView,
+        g_shelves[SHELF_PORTS].onView,
         shell.settings.section, shell.settings.focusRow, MusicVolumeSetting(),
         shell.queueSelected,
         shell.storeFocus, shell.storeInSection, shell.storeSection, shell.sectionFocus[shell.storeSection],
@@ -26375,6 +26452,73 @@ static int PageOnScreen(const Shell &shell)
         break;
     }
     return ((int)shell.page + 1) * 100 + part;
+}
+
+// Where everything was before a press, for the sound that says what it did.
+struct PressSpot
+{
+    unsigned long focus, played;
+    int screen, settingsRow;
+    ShellPage page;
+    bool game, filter;
+};
+
+static PressSpot PressSpotNow(const Shell &shell)
+{
+    PressSpot at;
+    at.focus = FocusSignature(shell);
+    at.played = UiSoundsPlayed();
+    at.screen = PageOnScreen(shell);
+    at.settingsRow = shell.settings.focusRow;
+    at.page = shell.page;
+    at.game = GamePageOpen(shell);
+    at.filter = shell.storeFilterOpen;
+    return at;
+}
+
+// The one sound for a press on a page, by what it changed. Nothing if it has
+// been heard: a dialog's own, a notice's, or the page's.
+static void PlayPressSound(const Shell &shell, const UiInput &input, const PressSpot &was, bool acted)
+{
+    const WORD pressed = input.pressed;
+    if ((pressed == 0 && input.nav == 0 && input.triggers == 0) || UiSoundsPlayed() != was.played)
+        return;
+    const bool a = (pressed & XINPUT_GAMEPAD_A) != 0, b = (pressed & XINPUT_GAMEPAD_B) != 0;
+    const bool jump = input.triggers != 0 ||
+                      (pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER)) != 0;
+    const bool other = (pressed & (XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_Y | XINPUT_GAMEPAD_START | XINPUT_GAMEPAD_BACK)) != 0;
+    const bool game = GamePageOpen(shell);
+    const bool moved = FocusSignature(shell) != was.focus;
+
+    if (game != was.game)
+        PlayUiSound(game ? UI_SOUND_GAME : UI_SOUND_GAME_CLOSE);
+    else if ((a || other) && PageOnScreen(shell) != was.screen)
+        PlayUiSound(UI_SOUND_PAGE, UI_SOUND_SELECT);
+    else if (b && PageOnScreen(shell) != was.screen)
+        PlayUiSound(UI_SOUND_BACK);
+    else if (acted)
+        ; // something took over the screen, and had nothing to say
+    else if (shell.storeFilterOpen != was.filter)
+        PlayUiSound(shell.storeFilterOpen ? UI_SOUND_OPEN : UI_SOUND_CLOSE,
+                    shell.storeFilterOpen ? UI_SOUND_SELECT : UI_SOUND_BACK);
+    else if (a && game && shell.storeGameFocus >= STORE_GAME_FOCUS_BUTTONS &&
+             shell.storeGameFocus < STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTONS &&
+             g_gameButtonOff[shell.storeGameFocus - STORE_GAME_FOCUS_BUTTONS])
+        PlayUiSound(UI_SOUND_DENIED);
+    else if (moved && (a || other))
+        PlayUiSound(UI_SOUND_SELECT);
+    else if (moved && b)
+        PlayUiSound(UI_SOUND_BACK);
+    else if (moved && jump)
+        PlayUiSound(UI_SOUND_TAB, shell.page != was.page ? UI_SOUND_PAGE : UI_SOUND_MOVE);
+    else if (moved && shell.page != was.page)
+        PlayUiSound(UI_SOUND_PAGE);
+    else if (moved && shell.page == SHELL_PAGE_SETTINGS && shell.settings.focusRow == was.settingsRow &&
+             !shell.sidebarFocused && PageOnScreen(shell) == was.screen &&
+             (input.nav == XINPUT_GAMEPAD_DPAD_LEFT || input.nav == XINPUT_GAMEPAD_DPAD_RIGHT))
+        PlayUiSound(UI_SOUND_ADJUST);
+    else if (!a && !b && !other)
+        PlayUiNav(input.nav, moved);
 }
 
 static void RefreshShell(Shell &shell, Library &lib, const char *contentBasePath, const char *gamesPath)
@@ -26685,7 +26829,7 @@ static bool ClearPartialsFromStorage()
         TrFormat(message, sizeof(message), STR_STORAGE_DELETE_PARTIALS_EMPTY);
     else
         TrFormat(message, sizeof(message), STR_STORAGE_DELETE_PARTIALS_MESSAGE, size);
-    if (!ShowConfirmUI(Tr(STR_STORAGE_DELETE_PARTIALS), message, Tr(STR_STORAGE_DELETE_PARTIALS_DETAIL),
+    if (!ShowWarningUI(Tr(STR_STORAGE_DELETE_PARTIALS), message, Tr(STR_STORAGE_DELETE_PARTIALS_DETAIL),
                        Tr(STR_STORAGE_DELETE)))
         return false;
 
@@ -26695,7 +26839,7 @@ static bool ClearPartialsFromStorage()
     StorageBytes(freed, size, sizeof(size));
     TrFormat(message, sizeof(message), STR_STORAGE_FREED, size);
     if (ok)
-        ShowShellToast(Tr(STR_STORAGE_PARTIALS_DELETED), message, UI_TOAST_SUCCESS);
+        ShowShellToast(Tr(STR_STORAGE_PARTIALS_DELETED), message, UI_TOAST_SUCCESS, UI_SOUND_DELETE);
     else
         ShowShellToast(Tr(STR_STORAGE_NOT_ALL_DELETED), message, UI_TOAST_ERROR);
     return true;
@@ -26936,7 +27080,7 @@ static void OpenSystemPopup(Shell &shell)
 {
     shell.systemPopup = true;
     g_systemTempsRead = false; // fresh numbers on opening
-    PlayUiSound(UI_SOUND_SELECT);
+    PlayUiSound(UI_SOUND_OPEN, UI_SOUND_SELECT);
 }
 
 // What a B press on Home does (issue #59), at every focus Home can rest on.
@@ -26961,12 +27105,12 @@ static void SystemPopupInput(Shell &shell, const UiInput &input)
     if (input.pressed & (XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_BACK))
     {
         shell.systemPopup = false;
-        PlayUiSound(UI_SOUND_BACK);
+        PlayUiSound(UI_SOUND_CLOSE);
     }
     else if (input.pressed & XINPUT_GAMEPAD_X)
     {
         g_systemFahrenheit = !g_systemFahrenheit;
-        PlayUiSound(UI_SOUND_MOVE);
+        PlayUiSound(UI_SOUND_ADJUST);
     }
 }
 
@@ -27992,14 +28136,14 @@ static void ExplodedInput(Shell &shell, const UiInput &input)
         if (g_explodePick < 0 || !UiHomePageExists(lay, g_explodePick))
             g_explodePick = UiHomePageShown();
         g_homeExploded = true;
-        PlayUiSound(UI_SOUND_SELECT);
+        PlayUiSound(UI_SOUND_ZOOM_OUT);
         UiHomeExplode(true, g_explodePick);
         return;
     }
     if (pressed & XINPUT_GAMEPAD_B)
     {
         g_homeExploded = false;
-        PlayUiSound(UI_SOUND_BACK);
+        PlayUiSound(UI_SOUND_ZOOM_IN);
         UiHomeExplode(false, g_explodePick);
         return;
     }
@@ -28007,7 +28151,7 @@ static void ExplodedInput(Shell &shell, const UiInput &input)
     {
         FocusHomePage(shell, g_explodePick); // nothing there to focus: back to where you were
         g_homeExploded = false;
-        PlayUiSound(UI_SOUND_SELECT);
+        PlayUiSound(UI_SOUND_ZOOM_IN, UI_SOUND_SELECT);
         UiHomeExplode(false, g_explodePick);
         return;
     }
@@ -28022,7 +28166,10 @@ static void ExplodedInput(Shell &shell, const UiInput &input)
     {
         col += dx;
         if (col < 0 || col >= UiHomePageColumns(lay))
+        {
+            PlayUiSound(UI_SOUND_EDGE);
             return;
+        }
         const int rows = PageColumnRows(lay, col);
         if (row >= rows)
             row = rows - 1;
@@ -28031,12 +28178,16 @@ static void ExplodedInput(Shell &shell, const UiInput &input)
     {
         row += dy;
         if (row < 0 || row >= PageColumnRows(lay, col))
+        {
+            PlayUiSound(UI_SOUND_EDGE);
             return;
+        }
     }
     if (dx != 0 || dy != 0)
     {
         g_explodePick = UI_HOME_PAGE_ID(col, row);
-        PlayUiSound(UI_SOUND_MOVE);
+        PlayUiSound((pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER)) ? UI_SOUND_TAB
+                                                                                              : UI_SOUND_MOVE);
         UiHomeExplode(true, g_explodePick);
     }
 }
@@ -28585,12 +28736,14 @@ static void ChooseTrainerCheats(unsigned long titleId, const char *shownName, bo
             break;
         if (picked < first)
         {
+            PlayUiSound(UI_SOUND_SELECT);
             if (!ApplyTrainerUpdateFix(titleId, fix))
                 ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_TRAINER_UPDATE_NOT_CHANGED), NULL);
             focus = 0; // the row goes; the first cheat takes its place
             continue;
         }
         bits ^= 1UL << (picked - first);
+        PlayUiSound((bits & (1UL << (picked - first))) != 0 ? UI_SOUND_ON : UI_SOUND_OFF);
         focus = picked;
     }
     ReleaseDialogBackdrop();
@@ -29156,14 +29309,17 @@ static bool DeleteCollectionUI(unsigned long id)
     char message[320];
     TrFormat(message, sizeof(message), STR_DELETE_COLLECTION_ASK, was);
     message[sizeof(message) - 1] = '\0';
-    if (!ShowConfirmUI(Tr(STR_DELETE_COLLECTION), message, NULL, Tr(STR_STORAGE_DELETE)))
+    if (!ShowWarningUI(Tr(STR_DELETE_COLLECTION), message, NULL, Tr(STR_STORAGE_DELETE)))
         return false;
     // Its carousels show all your games now (LiveShow), until Show's changed.
     const bool deleted = DeleteCollection(id);
     if (!deleted)
         ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
     else
+    {
+        PlayUiSound(UI_SOUND_DELETE);
         dprintf("[marks] collection %lu \"%s\" deleted\n", id, was);
+    }
     g_marksVersion++;
     return deleted;
 }
@@ -30213,7 +30369,7 @@ static void MoveGameToDefault(const InstalledGame &game, const char *shown, cons
         char detail[256];
         _snprintf(detail, sizeof(detail), "%s   -   %s", shown, displayDest);
         detail[sizeof(detail) - 1] = '\0';
-        ShowShellToast(Tr(STR_ADDED_TO_THE_QUEUE), detail, UI_TOAST_SUCCESS);
+        ShowShellToast(Tr(STR_ADDED_TO_THE_QUEUE), detail, UI_TOAST_SUCCESS, UI_SOUND_QUEUED);
     }
     else if (added > 0)
     {
@@ -30506,7 +30662,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
             ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
         else
             ShowShellToast(Tr(favourite ? STR_REMOVED_FROM_FAVOURITES : STR_ADDED_TO_FAVOURITES), shown,
-                           UI_TOAST_SUCCESS);
+                           UI_TOAST_SUCCESS, favourite ? UI_SOUND_UNMARK : UI_SOUND_MARK);
         break;
     }
     case OPTION_HIDE:
@@ -30689,7 +30845,7 @@ static void JumpLibraryLetter(Shell &shell, const Library &lib, int itemCount, i
         return;
     sel = i;
     shell.libraryScroll = sel / LibraryGridColumns();
-    PlayUiSound(UI_SOUND_MOVE);
+    PlayUiSound(UI_SOUND_TAB);
 }
 
 // A game's file, for Date added and an indie game's Size: when it was
@@ -31396,7 +31552,7 @@ static void ShelfItemOptions(Shelf &shelf)
             ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
         else if (option == APP_FAVOURITE)
             ShowShellToast(Tr(favourite ? STR_REMOVED_FROM_FAVOURITES : STR_ADDED_TO_FAVOURITES), shown,
-                           UI_TOAST_SUCCESS);
+                           UI_TOAST_SUCCESS, favourite ? UI_SOUND_UNMARK : UI_SOUND_MARK);
         else if (hidden)
             ShowShellToast(Tr(STR_APP_UNHIDDEN), shown, UI_TOAST_SUCCESS);
         else
@@ -31635,6 +31791,14 @@ static void UpdateDisc(Shell &shell, const Library &lib, const char *gamesPath)
         }
     }
 
+    // One that was in already isn't news: the drive says so within seconds of
+    // starting.
+    static DWORD firstLook = 0;
+    if (firstLook == 0)
+        firstLook = GetTickCount() | 1;
+    if (hadDisc != shell.hasDisc && GetTickCount() - firstLook > 8000)
+        PlayUiSound(shell.hasDisc ? UI_SOUND_CONNECT : UI_SOUND_DISCONNECT);
+
     if (hadDisc != shell.hasDisc)
     {
         if (shell.hasDisc)
@@ -31822,7 +31986,7 @@ static bool StartInstall(const DiscInfo &disc, const char *discName, bool instal
         case IMAGE_INSTALL_QUEUED:
             _snprintf(detail, sizeof(detail), "%s" STORE_MIDDOT "%s", name.c_str(), sizeText);
             detail[sizeof(detail) - 1] = '\0';
-            ShowShellToast(Tr(STR_ADDED_TO_THE_QUEUE), detail, UI_TOAST_SUCCESS);
+            ShowShellToast(Tr(STR_ADDED_TO_THE_QUEUE), detail, UI_TOAST_SUCCESS, UI_SOUND_QUEUED);
             break;
         case IMAGE_INSTALL_ALREADY:
             ShowShellToast(Tr(STR_ALREADY_INSTALLING), name.c_str(), UI_TOAST_INFO);
@@ -31841,7 +32005,7 @@ static bool StartInstall(const DiscInfo &disc, const char *discName, bool instal
     case DISC_INSTALL_QUEUED:
         _snprintf(detail, sizeof(detail), "%s" "  \xC2\xB7  " "%s, on the Queue page", name.c_str(), sizeText);
         detail[sizeof(detail) - 1] = '\0';
-        ShowShellToast(Tr(STR_INSTALLING), detail, UI_TOAST_INFO);
+        ShowShellToast(Tr(STR_INSTALLING), detail, UI_TOAST_INFO, UI_SOUND_QUEUED);
         break;
     case DISC_INSTALL_BUSY:
         ShowShellToast(Tr(STR_ALREADY_INSTALLING), Tr(STR_ONE_DISC_INSTALLS_AT_A), UI_TOAST_INFO);
@@ -32432,6 +32596,7 @@ static void RunTileAction(Shell &shell, const Library &lib, const char *gamesPat
             TrCount(message, sizeof(message), STR_JOBS_PENDING_ONE, STR_JOBS_PENDING, pending);
         message[sizeof(message) - 1] = '\0';
         const char *rows[1] = { Tr(off ? STR_EXIT_TURN_OFF : STR_EXIT_RESTART) };
+        const AlertSoundScope warning(UI_SOUND_WARNING);
         const int answer = ShowAlertListExUI(rows[0], message, rows, NULL, 1, 0, NULL, NULL, false,
                                              pending > 0 ? Tr(STR_LEAVING_STOPS_THEM_FILES_THAT) : NULL);
         ResyncUiInput();
@@ -33178,8 +33343,8 @@ static void HandleFinishedDownloads(Shell &shell, bool &haveAuth)
 
     // A copy, move or delete: the file manager's folders are listed again,
     // and the Storage page measures again when it's next shown.
-    bool movedGame = false;
-    while (TakeFinishedFileJob(&job, &movedGame))
+    bool movedGame = false, deleted = false;
+    while (TakeFinishedFileJob(&job, &movedGame, &deleted))
     {
         shell.stale = true;
         shell.filesStale = true;
@@ -33198,8 +33363,9 @@ static void HandleFinishedDownloads(Shell &shell, bool &haveAuth)
         else
             _snprintf(message, sizeof(message), "%s", job.gameName);
         message[sizeof(message) - 1] = '\0';
-        ShowShellToast(job.resultText, message,
-                       job.outcome == QUEUE_OUTCOME_INSTALLED ? UI_TOAST_SUCCESS : UI_TOAST_ERROR);
+        const bool done = job.outcome == QUEUE_OUTCOME_INSTALLED;
+        ShowShellToast(job.resultText, message, done ? UI_TOAST_SUCCESS : UI_TOAST_ERROR,
+                       !done ? UI_SOUND_ERROR : deleted ? UI_SOUND_DELETE : UI_SOUND_SUCCESS);
     }
 
     // A disc or game install: the game is new in the library, or it isn't.
@@ -33224,8 +33390,9 @@ static void HandleFinishedDownloads(Shell &shell, bool &haveAuth)
             _snprintf(message, sizeof(message), "%s   -   %s", job.gameName, job.resultDetail);
         message[sizeof(message) - 1] = '\0';
 
-        ShowShellToast(job.resultText, message,
-                       job.outcome == QUEUE_OUTCOME_INSTALLED ? UI_TOAST_SUCCESS : UI_TOAST_ERROR);
+        const bool done = job.outcome == QUEUE_OUTCOME_INSTALLED;
+        ShowShellToast(job.resultText, message, done ? UI_TOAST_SUCCESS : UI_TOAST_ERROR,
+                       done ? UI_SOUND_READY : UI_SOUND_ERROR);
     }
 
     while (TakeFinishedQueueJob(&job))
@@ -33241,11 +33408,10 @@ static void HandleFinishedDownloads(Shell &shell, bool &haveAuth)
             ForgetSavedKeys();
         }
 
-        // An arcade or indie game, by its RAR. An arcade game is new in the
-        // library; an indie game isn't one the library lists.
+        // An arcade or indie game, by its RAR: new in the library either way.
         const XblaGame *arcade = (job.kind == QUEUE_JOB_DLC_PACK) ? ArcadeGameByRar(job.title) : NULL;
         const bool arcadeGame = (arcade != NULL);
-        if (arcadeGame && ArcadeSetOf(arcade) == ARCADE_XBLA && job.outcome == QUEUE_OUTCOME_INSTALLED)
+        if (arcadeGame && job.outcome == QUEUE_OUTCOME_INSTALLED)
             shell.rescanLibrary = true;
 
         // Homebrew: new on its Apps, Homebrew or Emulators page.
@@ -33270,8 +33436,9 @@ static void HandleFinishedDownloads(Shell &shell, bool &haveAuth)
             _snprintf(message, sizeof(message), "%s   -   %s", what, job.resultDetail);
         message[sizeof(message) - 1] = '\0';
 
-        ShowShellToast(heading, message,
-                       ToneForOutcome(job.outcome) == QUEUE_ROW_DONE ? UI_TOAST_SUCCESS : UI_TOAST_ERROR);
+        const bool done = ToneForOutcome(job.outcome) == QUEUE_ROW_DONE;
+        ShowShellToast(heading, message, done ? UI_TOAST_SUCCESS : UI_TOAST_ERROR,
+                       job.outcome == QUEUE_OUTCOME_INSTALLED ? UI_SOUND_READY : done ? UI_SOUND_SUCCESS : UI_SOUND_ERROR);
     }
 }
 
@@ -33356,17 +33523,17 @@ static void PollDriveChanges(Shell &shell)
             const char *format = UsbVolumeFormat(i);
             char message[96];
             TrFormat(message, sizeof(message), STR_USB_DRIVE_READ_ONLY, kWatchedDrives[i], format != NULL ? format : "");
-            ShowShellToast(Tr(STR_USB_DRIVE_CONNECTED), message, UI_TOAST_INFO);
+            ShowShellToast(Tr(STR_USB_DRIVE_CONNECTED), message, UI_TOAST_INFO, UI_SOUND_CONNECT);
         }
         else if (is)
         {
             char freeText[32], message[96];
             FormatBytes(g_driveFree[i], freeText, sizeof(freeText));
             TrFormat(message, sizeof(message), STR_USB_DRIVE_FREE, kWatchedDrives[i], freeText);
-            ShowShellToast(Tr(STR_USB_DRIVE_CONNECTED), message, UI_TOAST_INFO);
+            ShowShellToast(Tr(STR_USB_DRIVE_CONNECTED), message, UI_TOAST_INFO, UI_SOUND_CONNECT);
         }
         else
-            ShowShellToast(Tr(STR_USB_DRIVE_REMOVED), kWatchedDrives[i], UI_TOAST_INFO);
+            ShowShellToast(Tr(STR_USB_DRIVE_REMOVED), kWatchedDrives[i], UI_TOAST_INFO, UI_SOUND_DISCONNECT);
         dprintf("[drives] %s %s\n", kWatchedDrives[i], is ? "plugged in" : "taken out");
     }
     known = now;
@@ -33427,7 +33594,7 @@ static void ReportEnqueue(EnqueueResult result, const char *filename)
     switch (result)
     {
     case ENQUEUE_ADDED:
-        ShowShellToast(Tr(STR_ADDED_TO_THE_QUEUE), filename, UI_TOAST_INFO);
+        ShowShellToast(Tr(STR_ADDED_TO_THE_QUEUE), filename, UI_TOAST_INFO, UI_SOUND_QUEUED);
         break;
     case ENQUEUE_ALREADY_QUEUED:
         ShowShellToast(Tr(STR_ALREADY_IN_THE_QUEUE), filename, UI_TOAST_INFO);
@@ -33784,7 +33951,7 @@ static bool RemoveTickedStorage(Shell &shell, const Library &lib, const char *ga
     else
         TrCount(message, sizeof(message), STR_STORAGE_REMOVE_ONE, STR_STORAGE_REMOVE_MANY, picked,
                 g_storageRows[first].name, size);
-    if (!ShowConfirmUI(Tr(STR_STORAGE_REMOVE_HEADING), message, leftovers ? NULL : Tr(STR_STORAGE_LIST_NOTE),
+    if (!ShowWarningUI(Tr(STR_STORAGE_REMOVE_HEADING), message, leftovers ? NULL : Tr(STR_STORAGE_LIST_NOTE),
                        Tr(STR_REMOVE)))
         return true;
 
@@ -33807,7 +33974,8 @@ static bool RemoveTickedStorage(Shell &shell, const Library &lib, const char *ga
     TrCount(heading, sizeof(heading), STR_STORAGE_REMOVED_ONE, STR_STORAGE_REMOVED_MANY, picked, g_storageRows[first].name);
     StorageBytes(freed, size, sizeof(size));
     TrFormat(message, sizeof(message), STR_STORAGE_FREED, size);
-    ShowShellToast(ok ? heading : Tr(STR_STORAGE_NOT_ALL_DELETED), message, ok ? UI_TOAST_SUCCESS : UI_TOAST_ERROR);
+    ShowShellToast(ok ? heading : Tr(STR_STORAGE_NOT_ALL_DELETED), message, ok ? UI_TOAST_SUCCESS : UI_TOAST_ERROR,
+                   ok ? UI_SOUND_DELETE : UI_SOUND_ERROR);
 
     shell.rescanLibrary = true;
     BeginStorageScan(lib, gamesPath);
@@ -34852,7 +35020,7 @@ static void QueueFilesJobs(Shell &shell, FileJobKind kind, const int *targets, i
         }
     }
     else if (added == count)
-        ShowShellToast(Tr(STR_ADDED_TO_THE_QUEUE), what, UI_TOAST_SUCCESS);
+        ShowShellToast(Tr(STR_ADDED_TO_THE_QUEUE), what, UI_TOAST_SUCCESS, UI_SOUND_QUEUED);
     else if (added > 0)
     {
         char message[96];
@@ -34916,7 +35084,7 @@ static void DeleteSelectedFiles(Shell &shell)
         anyFolder = anyFolder || g_files[pane].entries[targets[t]].folder;
     char what[96];
     FilesTargetsName(pane, targets, count, what, sizeof(what));
-    if (!ShowConfirmUI(Tr(STR_FILES_DELETE_QUESTION), what,
+    if (!ShowWarningUI(Tr(STR_FILES_DELETE_QUESTION), what,
                        Tr(anyFolder ? STR_FILES_DELETE_FOLDER_DETAIL : STR_FILES_DELETE_DETAIL), Tr(STR_FILES_DELETE)))
         return;
     QueueFilesJobs(shell, FILE_JOB_DELETE, targets, count, NULL);
@@ -35149,7 +35317,7 @@ static bool FilesInput(Shell &shell, const UiInput &input, const char *gamesPath
         L.markedCount += L.marked[i] ? 1 : -1;
         if (i + 1 < L.count)
             shell.filesSelected[pane] = i + 1;
-        PlayUiSound(UI_SOUND_SELECT);
+        PlayUiSound(L.marked[i] ? UI_SOUND_ON : UI_SOUND_OFF);
         return false;
     }
     if ((pressed & XINPUT_GAMEPAD_Y) && path[0] != '\0')
@@ -35530,7 +35698,7 @@ static bool RemoveTickedParts(Shell &shell, const Library &lib, const char *game
             g_storageParts[first].name, size);
     // The page's note is right above it already; saying it again here was
     // only noise. Saves are what someone wants to hear about.
-    if (!ShowConfirmUI(Tr(STR_STORAGE_REMOVE_HEADING), message, Tr(STR_STORAGE_SAVES_KEPT), Tr(STR_REMOVE)))
+    if (!ShowWarningUI(Tr(STR_STORAGE_REMOVE_HEADING), message, Tr(STR_STORAGE_SAVES_KEPT), Tr(STR_REMOVE)))
         return true;
 
     unsigned long long freed = 0;
@@ -35550,7 +35718,8 @@ static bool RemoveTickedParts(Shell &shell, const Library &lib, const char *game
             g_storageParts[first].name);
     StorageBytes(freed, size, sizeof(size));
     TrFormat(message, sizeof(message), STR_STORAGE_FREED, size);
-    ShowShellToast(ok ? heading : Tr(STR_STORAGE_NOT_ALL_DELETED), message, ok ? UI_TOAST_SUCCESS : UI_TOAST_ERROR);
+    ShowShellToast(ok ? heading : Tr(STR_STORAGE_NOT_ALL_DELETED), message, ok ? UI_TOAST_SUCCESS : UI_TOAST_ERROR,
+                   ok ? UI_SOUND_DELETE : UI_SOUND_ERROR);
 
     if (game)
         shell.rescanLibrary = true;
@@ -35576,7 +35745,7 @@ static bool StoragePartsInput(Shell &shell, const UiInput &input, const Library 
     if ((pressed & XINPUT_GAMEPAD_A) && shell.storagePartsSelected < g_storagePartCount)
     {
         g_storagePartChecked[shell.storagePartsSelected] = !g_storagePartChecked[shell.storagePartsSelected];
-        PlayUiSound(UI_SOUND_SELECT);
+        PlayUiSound(g_storagePartChecked[shell.storagePartsSelected] ? UI_SOUND_ON : UI_SOUND_OFF);
     }
     else if ((pressed & XINPUT_GAMEPAD_Y) && g_storagePartCount > 0)
     {
@@ -35585,7 +35754,7 @@ static bool StoragePartsInput(Shell &shell, const UiInput &input, const Library 
             all = g_storagePartChecked[i];
         for (int i = 0; i < g_storagePartCount; ++i)
             g_storagePartChecked[i] = !all;
-        PlayUiSound(UI_SOUND_SELECT);
+        PlayUiSound(all ? UI_SOUND_OFF : UI_SOUND_ON);
     }
     else if (pressed & XINPUT_GAMEPAD_X)
         return RemoveTickedParts(shell, lib, gamesPath);
@@ -35633,7 +35802,7 @@ static bool StorageListInput(Shell &shell, const UiInput &input, const Library &
     if ((pressed & XINPUT_GAMEPAD_A) && shell.storageListSelected < g_storageRowCount)
     {
         g_storageRows[shell.storageListSelected].checked = !g_storageRows[shell.storageListSelected].checked;
-        PlayUiSound(UI_SOUND_SELECT);
+        PlayUiSound(g_storageRows[shell.storageListSelected].checked ? UI_SOUND_ON : UI_SOUND_OFF);
     }
     else if ((pressed & XINPUT_GAMEPAD_Y) && g_storageRowCount > 0)
     {
@@ -35643,7 +35812,7 @@ static bool StorageListInput(Shell &shell, const UiInput &input, const Library &
             all = g_storageRows[i].checked;
         for (int i = 0; i < g_storageRowCount; ++i)
             g_storageRows[i].checked = !all;
-        PlayUiSound(UI_SOUND_SELECT);
+        PlayUiSound(all ? UI_SOUND_OFF : UI_SOUND_ON);
     }
     else if (pressed & XINPUT_GAMEPAD_X)
         return RemoveTickedStorage(shell, lib, gamesPath);
@@ -37444,7 +37613,7 @@ static void SetupFixCheck(SetupState &st, int row)
         if (QueueIndieRuntime(st.auth))
         {
             st.indieQueued = true;
-            ShowShellToast(Tr(STR_ADDED_TO_THE_QUEUE), Tr(STR_SETUP_CHECK_INDIE), UI_TOAST_SUCCESS);
+            ShowShellToast(Tr(STR_ADDED_TO_THE_QUEUE), Tr(STR_SETUP_CHECK_INDIE), UI_TOAST_SUCCESS, UI_SOUND_QUEUED);
         }
         break;
     default:
@@ -37764,7 +37933,7 @@ static void SetupSignedIn(SetupState &st)
 {
     st.signedIn = true;
     st.signedAt = GetTickCount();
-    PlayUiSound(UI_SOUND_SELECT);
+    PlayUiSound(UI_SOUND_SUCCESS, UI_SOUND_SELECT);
     // The speed needs the keys: measured now, behind the last screen.
     st.haveAuth = QuietAuthHeader(st.auth, sizeof(st.auth));
     if (st.haveAuth && st.gamesPath != NULL)
@@ -37915,7 +38084,7 @@ static void BuildSetupView(UiSetupView &v, const SetupState &st, const Library &
     {
         static const StringId kLabels[SETUP_PREF_COUNT] = { STR_SETUP_ROW_POWER_ON, STR_SETUP_ROW_GUIDE,
                                                             STR_FTP_SERVER,         STR_SETUP_ROW_CLOCK,
-                                                            STR_SETUP_ROW_UPDATES,  STR_SETUP_ROW_SOUNDS };
+                                                            STR_SETUP_ROW_UPDATES,  STR_EDIT_T_SOUNDS };
         static const StringId kHelp[SETUP_PREF_COUNT] = { STR_SETUP_ROW_POWER_ON_HELP, STR_SETUP_ROW_GUIDE_HELP,
                                                           STR_SETUP_ROW_FTP_HELP,      STR_SETUP_ROW_CLOCK_HELP,
                                                           STR_SETUP_ROW_UPDATES_HELP,  STR_SETUP_ROW_SOUNDS_HELP };
@@ -38342,7 +38511,7 @@ static void SetupGo(SetupState &st, int step, int dir)
         if (st.indieAfterSignIn && st.haveAuth && !st.indieThere && !st.indieQueued && QueueIndieRuntime(st.auth))
         {
             st.indieQueued = true;
-            ShowShellToast(Tr(STR_ADDED_TO_THE_QUEUE), Tr(STR_SETUP_CHECK_INDIE), UI_TOAST_SUCCESS);
+            ShowShellToast(Tr(STR_ADDED_TO_THE_QUEUE), Tr(STR_SETUP_CHECK_INDIE), UI_TOAST_SUCCESS, UI_SOUND_QUEUED);
         }
         st.indieAfterSignIn = false;
         // The first that wants fixing; Continue if none does.
@@ -38546,11 +38715,9 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
             // The power-on row can't be changed without DashLaunch: stepped over.
             if (st.step == UI_SETUP_SETTINGS && next == SETUP_PREF_POWER_ON && !st.dashLaunch)
                 next += move;
+            PlayUiSound(next >= 0 && next < focusCount ? UI_SOUND_MOVE : UI_SOUND_EDGE);
             if (next >= 0 && next < focusCount)
-            {
                 st.focus = next;
-                PlayUiSound(UI_SOUND_MOVE);
-            }
         }
         else if (pressed & XINPUT_GAMEPAD_B)
         {
@@ -38570,7 +38737,7 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
                  (st.step == UI_SETUP_SETTINGS || st.step == UI_SETUP_IMPORT || st.step == UI_SETUP_STORAGE ||
                   st.step == UI_SETUP_CHECK))
         {
-            PlayUiSound(UI_SOUND_SELECT);
+            PlayUiSound(UI_SOUND_PAGE, UI_SOUND_SELECT);
             if (st.step == UI_SETUP_SETTINGS)
                 ApplySetupPrefs(st);
             SetupGo(st, SetupNextStep(st, st.step), 1);
@@ -38586,8 +38753,16 @@ static bool RunFirstSetup(Library &lib, char *gamesPath, size_t gamesPathSize, b
         }
         else if (pressed & XINPUT_GAMEPAD_A)
         {
-            PlayUiSound(UI_SOUND_SELECT);
             const int f = st.focus;
+            const bool tick = st.step == UI_SETUP_SETTINGS && f < SETUP_PREF_COUNT;
+            if (st.step == UI_SETUP_DONE)
+                PlayUiSound(UI_SOUND_WELCOME);
+            else if (tick && f == SETUP_PREF_POWER_ON && !st.dashLaunch)
+                PlayUiSound(UI_SOUND_DENIED);
+            else if (tick)
+                PlayUiSound(st.prefs[f] ? UI_SOUND_OFF : UI_SOUND_ON);
+            else
+                PlayUiSound(UI_SOUND_SELECT);
             if (st.step == UI_SETUP_DONE)
                 break; // Go to Home
             switch (st.step)
@@ -38953,7 +39128,6 @@ int main()
         WaitForExit();
         return EXIT_FAILURE;
     }
-    PlayUiSound(UI_SOUND_STARTUP); // a theme's startup.wav; quiet without one
     StartupLog(STARTUP_LOG_OK, "Started the interface");
 
     StartupStep("UI init");
@@ -39655,22 +39829,28 @@ int main()
             shell.stale = true;
             continue;
         }
-        const unsigned long focusBefore = (pressed != 0 || input.nav != 0) ? FocusSignature(shell) : 0;
-        const int pageBefore = shell.page; // a move onto another page plays page.wav
+        const PressSpot spot = PressSpotNow(shell);
+        bool ownSounds = false; // what took the press sounds for itself
 
         if (shell.page == SHELL_PAGE_HOME && shell.systemPopup)
         {
             SystemPopupInput(shell, input);
+            ownSounds = true;
         }
         else if (shell.page == SHELL_PAGE_HOME && g_editOpen)
         {
             const HomePageView home = MakeHomeView(shell, lib);
+            const EditSpot editSpot = EditSpotNow();
             HomeEditInput(input, &shell.homeSelected, home.recentCount);
+            if ((pressed != 0 || input.nav != 0 || input.triggers != 0) && UiSoundsPlayed() == spot.played)
+                PlayEditSound(input, editSpot);
+            ownSounds = true;
         }
         else if (shell.page == SHELL_PAGE_HOME && !g_tunerOpen &&
                  (g_homeExploded || (pressed & XINPUT_GAMEPAD_RIGHT_THUMB)))
         {
             ExplodedInput(shell, input);
+            ownSounds = true;
         }
         else if (shell.page == SHELL_PAGE_HOME && (pressed & XINPUT_GAMEPAD_START) && !g_tunerOpen &&
                  !HomeOnDiscTile(shell, lib))
@@ -39683,6 +39863,7 @@ int main()
         {
             const HomePageView home = MakeHomeView(shell, lib);
             TunerInput(input, &shell.homeSelected, home.recentCount);
+            ownSounds = true;
         }
         else if (shell.page == SHELL_PAGE_HOME && DEV_BUILD_STAMP[0] != '\0' && (pressed & XINPUT_GAMEPAD_Y) &&
                  UiTriggersHeld() == (UI_TRIGGER_LEFT | UI_TRIGGER_RIGHT))
@@ -39861,11 +40042,10 @@ int main()
                 }
                 else if (pressed & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_START | XINPUT_GAMEPAD_Y))
                 {
-                    // A press a tile acted on sounds as a press anywhere else
-                    // does - the System panel has its own.
-                    const bool popupBefore = shell.systemPopup;
+                    // A press a tile acted on sounds like one, unless what it
+                    // opened was heard, or is another page.
                     acted = HomeTileWidgetAction(shell, lib, gamesPath, pressed, home);
-                    if (acted && !(shell.systemPopup && !popupBefore))
+                    if (acted && UiSoundsPlayed() == spot.played && PageOnScreen(shell) == spot.screen)
                         PlayUiSound(UI_SOUND_SELECT);
                 }
             }
@@ -39911,6 +40091,7 @@ int main()
                     const int id = g_homeDownloadJob;
                     if (!IsDiscJobId(id) && !IsFileJobId(id))
                     {
+                        PlayUiSound(g_homeDownloadPaused ? UI_SOUND_ON : UI_SOUND_OFF);
                         if (g_homeDownloadPaused)
                         {
                             if (IsGameJobId(id))
@@ -39936,6 +40117,7 @@ int main()
                 }
                 else if (pressed & XINPUT_GAMEPAD_Y)
                 {
+                    PlayUiSound(UI_SOUND_SELECT);
                     ToggleDiscTray(); // out, or back in
                     acted = true;
                 }
@@ -40523,6 +40705,7 @@ int main()
                 const StoreGame previous = g_storeGameBack[--g_storeGameBackCount];
                 g_openingFromSimilar = true;
                 OpenStoreGame(shell, previous);
+                PlayUiSound(UI_SOUND_GAME_CLOSE);
                 g_openingFromSimilar = false;
                 // On the tile it was left by.
                 shell.storeGameFocus = g_storeGameBackFocus[g_storeGameBackCount][0];
@@ -40601,6 +40784,7 @@ int main()
                         }
                         g_openingFromSimilar = true;
                         OpenStoreGame(shell, next);
+                        PlayUiSound(UI_SOUND_GAME);
                         g_openingFromSimilar = false;
                     }
                 }
@@ -41087,6 +41271,7 @@ int main()
             {
                 // The same removal a finished card's X did: the tile is the
                 // job, so clearing one clears the other.
+                PlayUiSound(UI_SOUND_SELECT);
                 const int id = shell.queueRecents[shell.queueRecentFocus].id;
                 if (IsGameJobId(id))
                     RemoveGameJob(id);
@@ -41107,15 +41292,20 @@ int main()
                 }
                 else if (job.state == QUEUE_PAUSED)
                 {
+                    PlayUiSound(UI_SOUND_ON);
                     if (IsGameJobId(job.id))
                         ResumeGameJob(job.id);
                     else
                         ResumeQueueJob(job.id);
                 }
-                else if (IsGameJobId(job.id))
-                    PauseGameJob(job.id);
                 else
-                    PauseQueueJob(job.id);
+                {
+                    PlayUiSound(UI_SOUND_OFF);
+                    if (IsGameJobId(job.id))
+                        PauseGameJob(job.id);
+                    else
+                        PauseQueueJob(job.id);
+                }
             }
             else if ((pressed & XINPUT_GAMEPAD_X) && !shell.queueOnRecents && shell.queueCount > 0)
             {
@@ -41123,6 +41313,7 @@ int main()
 
                 if (job.state == QUEUE_FINISHED)
                 {
+                    PlayUiSound(UI_SOUND_SELECT);
                     if (IsGameJobId(job.id))
                         RemoveGameJob(job.id);
                     else if (IsDiscJobId(job.id))
@@ -41135,13 +41326,13 @@ int main()
                 else if (IsFileJobId(job.id))
                 {
                     // A stopped copy takes back what it had copied, so asked.
-                    if (ShowConfirmUI(Tr(STR_FILES_STOP), job.gameName, Tr(STR_FILES_STOP_DETAIL), Tr(STR_STOP)))
+                    if (ShowWarningUI(Tr(STR_FILES_STOP), job.gameName, Tr(STR_FILES_STOP_DETAIL), Tr(STR_STOP)))
                         CancelFileJob(job.id);
                     acted = true;
                 }
                 else if (IsGameJobId(job.id))
                 {
-                    if (ShowConfirmUI(Tr(STR_STOP_INSTALLING), job.gameName,
+                    if (ShowWarningUI(Tr(STR_STOP_INSTALLING), job.gameName,
                                       Tr(STR_THE_GAME_WONT_BE_INSTALLED),
                                       Tr(STR_STOP)))
                         CancelGameJob(job.id);
@@ -41149,7 +41340,7 @@ int main()
                 }
                 else if (IsDiscJobId(job.id))
                 {
-                    if (ShowConfirmUI(Tr(STR_STOP_INSTALLING), job.gameName,
+                    if (ShowWarningUI(Tr(STR_STOP_INSTALLING), job.gameName,
                                       Tr(STR_THE_GAME_WONT_BE_INSTALLED_2),
                                       Tr(STR_STOP)))
                         CancelDiscJob(job.id);
@@ -41160,7 +41351,7 @@ int main()
                     // Asked, like stopping a disc install: a big pack can be
                     // most of the way there. The download carries on while the
                     // question is up - it's on its own thread now.
-                    if (ShowConfirmUI(Tr(STR_STOP_DOWNLOADING), job.title,
+                    if (ShowWarningUI(Tr(STR_STOP_DOWNLOADING), job.title,
                                       job.kind == QUEUE_JOB_DLC_PACK ? Tr(STR_FILES_THAT_ALREADY_FINISHED_STAY)
                                                                      : Tr(STR_THE_UPDATE_WONT_BE_INSTALLED),
                                       Tr(STR_STOP)))
@@ -41260,11 +41451,16 @@ int main()
                      action != SETTINGS_ROW_NONE)
             {
                 // A switch changes in place, so it sounds here; anything that
-                // opens something has its own.
-                if (row->control == SETTINGS_CONTROL_SWITCH || action == SETTINGS_ROW_UPDATES)
+                // opens something has its own. The Sounds switch turning on is
+                // heard once it has.
+                if (row->control == SETTINGS_CONTROL_SWITCH)
+                    PlayUiSound(row->on ? UI_SOUND_OFF : UI_SOUND_ON);
+                else if (action == SETTINGS_ROW_UPDATES)
                     PlayUiSound(UI_SOUND_SELECT);
                 SettingsOutcome changed = RunSettingsRow(action, settings.args[settings.focusRow], row->label, lib,
                                                          gamesPath, sizeof(gamesPath));
+                if (action == SETTINGS_ROW_SOUNDS && UiSoundsSetting())
+                    PlayUiSound(UI_SOUND_ON);
 
                 if (changed.rescanLibrary)
                     RequestAnnouncedRescan(shell);
@@ -41326,17 +41522,8 @@ int main()
                 RefilterLetter(shell);
         }
 
-        // A sound for a press that changed something - none when a dialog
-        // or the keyboard took over, as those have their own.
-        if (!acted && (pressed != 0 || input.nav != 0) && FocusSignature(shell) != focusBefore)
-        {
-            if (pressed & XINPUT_GAMEPAD_A)
-                PlayUiSound(UI_SOUND_SELECT);
-            else if (pressed & XINPUT_GAMEPAD_B)
-                PlayUiSound(UI_SOUND_BACK);
-            else
-                PlayUiSound(shell.page != pageBefore ? UI_SOUND_PAGE : UI_SOUND_MOVE);
-        }
+        if (!ownSounds)
+            PlayPressSound(shell, input, spot, acted);
 
         if (acted)
         {
@@ -42037,8 +42224,11 @@ int main()
     // its next progress report; a request already waiting on archive.org
     // can't be interrupted, so this is bounded rather than waited out.
     if (g_exitAction == EXIT_RESTART || g_exitAction == EXIT_TURN_OFF)
+    {
+        PlayUiSound(UI_SOUND_SHUTDOWN);
         RenderStatusFrame(Tr(g_exitAction == EXIT_RESTART ? STR_RESTARTING : STR_TURNING_OFF),
                           Tr(STR_STOPPING_DOWNLOADS_AND_INSTALLS_FIRST), NULL);
+    }
     else if (PendingDownloadCount() + PendingDiscJobCount() + PendingGameJobCount() + PendingFileJobCount() > 0)
         RenderStatusFrame(Tr(STR_STOPPING), Tr(STR_STOPPING_DOWNLOADS_AND_INSTALLS), Tr(STR_FILES_THAT_ALREADY_FINISHED_STAY));
     StopDownloadQueue(15000);
@@ -42069,6 +42259,10 @@ int main()
     FinishLibraryCacheWrite(5000);
 
     free(lib.games);
+
+    // The rest of the shutdown sound, if stopping all that didn't take as long.
+    for (const DWORD from = GetTickCount(); UiSoundLeft() > 0 && GetTickCount() - from < 2500;)
+        Sleep(10);
 
     // Neither returns when it works. If one does, the console is still on,
     // and leaving to the dashboard is better than a frozen last frame.

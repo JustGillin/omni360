@@ -676,7 +676,7 @@ struct UiHomeLayout
     int buttons;   // the controller buttons, everywhere: 0 the theme's, else 1 + BUTTON_STYLE_*, or
                    // UI_BUTTONS_DESIGNED - drawn from buttonDesign
     UiButtonDesign buttonDesign;
-    int sounds;    // UiSoundSet, plus one: 0 the theme's (soft)
+    int sounds;    // UiSoundSet, plus one: 0 for UI_SOUND_SET_DEFAULT
     float soundVolume; // how loud they are, %: 100 as the files are
     // Art and sounds of your own, over the two above when set: a PNG laid
     // out as the built-in button atlas, a folder with move.wav, select.wav
@@ -829,7 +829,7 @@ void UiSetHomeLayout(const UiHomeLayout &layout);
 
 // Controller buttons, page icons and sounds left at 0 ("the theme's", from
 // before they were the theme's own settings) set to what the theme in use
-// drew: its button style, the icons that go with it, soft sounds.
+// drew: its button style, the icons that go with it, the default sounds.
 void UiResolveArtChoices(UiHomeLayout *layout);
 void UiGetHomeLayout(UiHomeLayout *layout);
 
@@ -910,6 +910,7 @@ void UiSetCarouselTuner(const UiTunerRow *rows, int count, int focus, bool onLef
                         const char *help);
 // The kind of the panel's row as last set (UI_TUNER_*), or -1 for none.
 int UiTunerRowKind(int row);
+bool UiTunerRowOn(int row); // a switch's
 
 // The triggers held right now, as UI_TRIGGER_*.
 BYTE UiTriggersHeld();
@@ -2539,7 +2540,9 @@ enum UiToastTone
     UI_TOAST_ERROR
 };
 
-void ShowShellToast(const char *heading, const char *message, UiToastTone tone);
+// sound: a UiSound, for a notice with one of its own - a download finishing, a
+// drive going in; the tone's without it.
+void ShowShellToast(const char *heading, const char *message, UiToastTone tone, int sound = -1);
 
 // Something slow running behind the page, shown at the right of the footer
 // on whatever page is up - "Refreshing library" while the drive is read
@@ -2904,6 +2907,24 @@ void EndProgressDialog();
 // "Remove" - or Cancel. For actions that take long or can't be undone.
 bool ShowConfirmUI(const char *heading, const char *message, const char *detailLine,
                    const char *confirmLabel);
+
+// The same, with the sound that says to read it first: for what deletes
+// something, or stops it part of the way.
+bool ShowWarningUI(const char *heading, const char *message, const char *detailLine,
+                   const char *confirmLabel);
+
+// While one of these is around, a dialog opens with this sound (a UiSound)
+// rather than the usual one.
+struct AlertSoundScope
+{
+    explicit AlertSoundScope(int sound);
+    ~AlertSoundScope();
+
+private:
+    int m_before;
+    AlertSoundScope(const AlertSoundScope &);
+    AlertSoundScope &operator=(const AlertSoundScope &);
+};
 
 // A short list over the page, as Settings draws one, and waits: A picks a
 // row and returns its index, B returns -1. sublabels may be NULL.

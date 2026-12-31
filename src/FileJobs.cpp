@@ -1573,10 +1573,12 @@ void RemoveFileJob(int id)
     Unlock();
 }
 
-bool TakeFinishedFileJob(QueueJobSnapshot *out, bool *movedGame)
+bool TakeFinishedFileJob(QueueJobSnapshot *out, bool *movedGame, bool *deleted)
 {
     if (movedGame != NULL)
         *movedGame = false;
+    if (deleted != NULL)
+        *deleted = false;
     if (!g_lockReady)
         return false;
     bool found = false;
@@ -1588,6 +1590,8 @@ bool TakeFinishedFileJob(QueueJobSnapshot *out, bool *movedGame)
             g_jobs[i].handedOver = true;
             if (movedGame != NULL)
                 *movedGame = (g_jobs[i].kind == FILE_JOB_MOVE_GAME);
+            if (deleted != NULL)
+                *deleted = (g_jobs[i].kind == FILE_JOB_DELETE);
             Snapshot(g_jobs[i], *out);
             found = true;
         }

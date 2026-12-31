@@ -83,19 +83,58 @@ the folder when a theme is used, so deleting the folder removes everything.
 
 ### Sounds
 
-A sound set is a folder of 16-bit PCM WAV files (mono or stereo, any rate,
-keep them short). Only the files you include are used:
+Omni360 comes with three full sets, **Felt** (the default), **Glass** and
+**Deep**, and three plain ones with only a tick for moving, A and B: **Soft**,
+**Click** and **Classic**.
+
+A set of your own is a folder of 16-bit PCM WAV files, mono or stereo, any
+rate. Include as many as you like. One you leave out plays the sound in the
+last column if your folder has that, or else Felt's. To keep a moment quiet,
+include a short silent file for it.
 
 | File | When it plays | Without the file |
 | --- | --- | --- |
-| `move.wav` | focus moves | the built-in tick |
-| `select.wav` | A | the built-in sound |
-| `back.wav` | B | the built-in sound |
-| `page.wav` | moving to another page | `move.wav` |
-| `open.wav` | a dialog or list opens | nothing |
-| `toast.wav` | a notice appears | nothing |
+| `move.wav` | focus moves | |
+| `select.wav` | A | |
+| `back.wav` | B | |
+| `edge.wav` | a press at the end of a row or list, with nowhere to go | |
+| `tab.wav` | LB, RB and the triggers jump along | `move.wav` |
+| `adjust.wav` | left and right change a value | `move.wav` |
+| `page.wav` | another page opens | `move.wav` |
+| `on.wav` | a switch or tick box goes on, a download carries on | `select.wav` |
+| `off.wav` | it goes off, a download pauses | `select.wav` |
+| `mark.wav` | a game joins your favourites or wishlist | `success.wav` |
+| `unmark.wav` | it leaves them | `success.wav` |
+| `denied.wav` | A on something that can't be used now | |
+| `open.wav` | a dialog, list or panel opens | |
+| `close.wav` | it closes | `back.wav` |
+| `game.wav` | a game's page opens | `select.wav` |
+| `game-close.wav` | it closes | `back.wav` |
+| `zoom-out.wav` | Home zooms out to show all its pages | `select.wav` |
+| `zoom-in.wav` | it zooms back in | `back.wav` |
+| `grab.wav` | Edit Home picks something up | `select.wav` |
+| `drop.wav` | it's put down | `select.wav` |
+| `delete.wav` | something was deleted | `success.wav` |
+| `toast.wav` | a notice | |
+| `success.wav` | a notice that something worked | `toast.wav` |
 | `error.wav` | a notice that something went wrong | `toast.wav` |
-| `startup.wav` | Omni360 has started | nothing |
+| `warning.wav` | a question to read first, such as deleting a game | `open.wav` |
+| `connect.wav` | a USB drive or disc goes in | `toast.wav` |
+| `disconnect.wav` | it comes out | `toast.wav` |
+| `queued.wav` | something joins the queue | `toast.wav` |
+| `ready.wav` | a game or download is installed | `success.wav` |
+| `startup.wav` | with the startup animation, as it finishes loading | |
+| `welcome.wav` | a profile is picked, or setup is done | `select.wav` |
+| `launch.wav` | a game or app starts | |
+| `sleep.wav` | night mode is armed: everything after it is silent until it's off | |
+| `shutdown.wav` | the console restarts or turns off from Omni360 | |
+
+Each can be up to 2 seconds, or 6 for `ready`, `startup`, `welcome`,
+`launch`, `sleep` and `shutdown`. Longer files aren't played. Keep the start
+of `launch.wav` strong, as the game takes over about a second in, and
+`shutdown.wav` under two and a half seconds, as the console waits no longer.
+`startup.wav` plays with the animation, so it's quiet when **Startup
+animation** is off, set to a video (which has its own sound), or skipped.
 
 You don't have to copy a set over FTP. In **Edit Home → Screen → Style →
 Sounds**, press **A** and go to the folder on a USB stick or the hard drive.
@@ -170,7 +209,9 @@ accent: red
   `selawik`, `open-sans`, `space-grotesk`, `barlow`, `titillium-web`,
   `chakra-petch`. Buttons and icons can be a built-in style instead: `flat`,
   `jewel`, `original-xbox` (buttons) and `outline`, `filled`,
-  `original-xbox` (icons). Sounds can be `soft`, `click` or `classic`.
+  `original-xbox` (icons). Sounds can be `felt`, `glass`, `deep`, `ticks`
+  (Soft), `click` or `classic`. `soft`, which themes saved before v0.49 have,
+  means the default, Felt.
 - Everything else is the look as Edit Home saves it to `settings.txt`
   (`theme`, `accent`, `colors-*`, `carousel-*`, `home-*`). The easiest way
   to get these right is to save from Edit Home and edit the result.
