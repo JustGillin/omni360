@@ -51,6 +51,8 @@ Two pieces of chrome live here and are worth knowing apart. The **sidebar** is t
 
 `MultiDisc.cpp` / `.h` works out which library entries are discs of one game, from their headers or, where those don't say, their names. It has no Xbox headers, so `tools/test_multidisc/run_test.sh` runs it on a PC.
 
+`GamesPlayed.cpp` / `.h` reads the games the signed-in profile has played, for its page.
+
 `MusicPlayer.cpp` / `.h` plays background music: MP3s from `game:\Music`, decoded on a thread of its own and played on `UiSound`'s XAudio2.
 
 `Keyboard.cpp` / `.h` wraps the XDK on-screen keyboard, used for typed text such as signing in to Internet Archive with the controller.
@@ -127,6 +129,6 @@ Generated output under `Release/`, `Debug/`, `Profile/`, `ipch/` and `Common/Rel
 
 `game:\DebugInfo.txt` is the main log file.
 
-`game:\Library.cache` is the game list as last scanned, each disc as its own entry, drawn at startup while the drive is read behind it; `game:\Recents.txt` is what Home's row shows. Both can be deleted safely. `game:\GameMarks.txt` keeps favourites, hidden games, new names, collections and each multi-disc game's default disc.
+`game:\Library.cache` is the game list as last scanned, each disc as its own entry, drawn at startup while the drive is read behind it; `game:\Apps.cache` is the same for the Apps, Homebrew, Emulators and Ports pages; `game:\Recents.txt` is what Home's row shows. All three can be deleted safely. `game:\GameMarks.txt` keeps favourites, hidden games, new names, collections and each multi-disc game's default disc.
 
 DLC and title updates end up in `Content\0000000000000000\{TitleID}\{ContentType}\` (DLC and lowercase `tu...` updates) or `{device}\Cache\` (uppercase `TU_...` updates). A game download is kept in a staging folder of 32 MB pieces, with a note saying what it is, so it can carry on after a restart; the pieces are removed once the game is installed, and a staging folder with no readable note is swept at startup. `game:\QueuedDownloads.txt` holds the Queue's unfinished jobs from one run to the next.

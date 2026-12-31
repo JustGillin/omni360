@@ -61,12 +61,19 @@ bool StopStoreArt(DWORD timeoutMs);
 // ask once each time a page opens, not every frame.
 void RequestStoreArt(unsigned long titleId, StoreArtKind kind);
 
+// A picture's colours, for behind a page: shrunk to this and blurred, its
+// bright parts brought down so text reads over any of it.
+#define SOFT_ART_W 64
+#define SOFT_ART_H 36
+void SoftenArt(const unsigned long *pixels, int width, int height, unsigned long *out);
+
 struct StoreArtData
 {
     unsigned long titleId;
     StoreArtKind kind;
     unsigned long *pixels; // width x height ARGB pixels, malloc'd; the caller frees it
     int width, height;
+    unsigned long soft[SOFT_ART_W * SOFT_ART_H]; // a wallpaper's (STORE_ART_BACKGROUND), SoftenArt's
 };
 
 // The next image ready, if there is one. The UI thread calls this.

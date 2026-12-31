@@ -472,6 +472,19 @@ bool StfsParseTitleInfo(const unsigned char *header, unsigned long length, StfsT
     return true;
 }
 
+static unsigned long long AddedAt(const FILETIME &made, const FILETIME &written)
+{
+    const FILETIME &t = (made.dwHighDateTime | made.dwLowDateTime) != 0 ? made : written;
+    return ((unsigned long long)t.dwHighDateTime << 32) | t.dwLowDateTime;
+}
+
+unsigned long long FileAddedAt(const char *path)
+{
+    WIN32_FILE_ATTRIBUTE_DATA info;
+    return GetFileAttributesExA(path, GetFileExInfoStandard, &info) ? AddedAt(info.ftCreationTime, info.ftLastWriteTime)
+                                                                    : 0;
+}
+
 bool StfsReadTitleInfo(const char *packagePath, StfsTitleInfo *outInfo)
 {
     memset(outInfo, 0, sizeof(StfsTitleInfo));
@@ -740,6 +753,7 @@ int EnumerateInstalledGames(const char *contentBasePath, InstalledGame *outGames
                         strncpy(g->packagePath, packagePath, sizeof(g->packagePath) - 1);
                         g->packagePath[sizeof(g->packagePath) - 1] = '\0';
                         g->folder = false;
+                        g->addedAt = AddedAt(pkgFindData.ftCreationTime, pkgFindData.ftLastWriteTime);
                         NoteDiscFromName(*g);
 
                         // The images move into the game, so the library

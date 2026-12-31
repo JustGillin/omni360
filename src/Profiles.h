@@ -41,6 +41,12 @@ bool SignInProfile(unsigned long long xuid);
 // even if XAM is still finishing it.
 bool SwitchToProfile(unsigned long long xuid);
 
+// The offline XUID of whoever is signed in as user - what the drives' profiles
+// are known by - straight from XAM: listing them reads every profile on every
+// drive, two seconds of it at a start with the drive busy (2026-12-31). False
+// when nobody is, or XAM only gives an online one.
+bool SignedInOfflineXuid(unsigned long user, unsigned long long *xuid);
+
 // The profile's gamer picture without signing it in: the PNG in its profile
 // file's header (an STFS package's thumbnail, 64x64), from whichever drive
 // holds it. ARGB pixels for PngFree, or false - not found, or the file is

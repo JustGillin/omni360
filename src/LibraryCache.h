@@ -37,4 +37,21 @@ void FinishLibraryCacheWrite(unsigned long ms);
 // doesn't read back whole.
 int LoadLibraryCache(const char *folders, InstalledGame *games, int maxGames, int *folderFound, int folderCount);
 
+// The Apps, Homebrew, Emulators and Ports pages' lists, kept the same way in a
+// file of their own: Home can have some of theirs in its first row, and
+// reading their folders before it could be shown took seconds.
+struct KeptShelf
+{
+    InstalledGame *items; // no images
+    int maxItems;
+    int *count;
+    int *found; // how many each of its folders had
+    int foundCount;
+};
+
+// Written here, on the caller's thread - the one that read the folders, not
+// the UI's - and only when it isn't what the file has already.
+bool SaveShelfCache(const char *folders, const KeptShelf *shelves, int shelfCount);
+bool LoadShelfCache(const char *folders, KeptShelf *shelves, int shelfCount);
+
 #endif

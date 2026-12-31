@@ -225,10 +225,22 @@ The Themes page also deletes a theme (X): its whole folder. Omni360's own
 theme and the one in use can't be deleted.
 
 Omni360 ships one theme of its own, **Omni360**: the look a new install
-starts with, the focused game's own art behind Home and Portrait tiles. Pick
-it to go back to that. (Before 0.49 picking it gave a black Home with a
-moving green glow; if that's the look you're on, it stays until you pick a
-theme again.) The Series, Xbox 360,
+starts with. The focused game's own art is behind Home, tiles are Portrait,
+and Home is three pages, one under another:
+
+1. Your games, the ones you played last at the front, with the focused one's
+   logo, genre, achievements and time played over them. A download shows in
+   the corner while there is one.
+2. **Recently added**, a tile that goes through your favourites, **Surprise
+   me**, **Profile**, and how much room the drive has.
+3. Three featured games from the Store, then **Store**, **Themes**,
+   **Wallpapers** and **Edit Home**.
+
+Pick it to go back to that, or to get it if you were using Omni360 before
+0.49: an update never changes your Home. As with any theme, it replaces the
+tiles and widgets you have, so save yours as a theme first to keep them.
+(Before 0.49 picking it gave a black Home with a moving green glow; if that's
+the look you're on, it stays until you pick a theme again.) The Series, Xbox 360,
 Original Xbox and Light themes it used to write are removed from Themes
 when Omni360 starts (only the copies it wrote - author `Omni360`). The
 looks people want from those dashboards are for the community's themes.
@@ -371,7 +383,9 @@ DashLaunch's `liveblock` is on) - sign in there
 (for Insignia or a stealth server, **Settings → Internet → Sign in to Xbox
 Live at start** asks at every start), and the same press then opens the screen.
 **Surprise me** (`action=surprise`) starts a game
-from your library, picked at random.
+from your library, picked at random. **Profile** (`action=profile`) opens
+your profile's page in Omni360: your gamerscore, and every game you've
+played with your progress in each.
 
 **Action** can be **An app** (`action=app`): **App** picks one from your
 Apps, Homebrew, Emulators and Ports pages, and the tile takes its name and
@@ -485,13 +499,21 @@ with a big peek, the next page's widgets can cover your own. The page map
 shows pages apart as always. **Peek opacity** (`home-page-peek-opacity:`,
 0 to 100, 100 if left out) is how solid those edges are: less fades the
 next pages' tiles, widgets and carousels into the background, and they
-come up whole as you go to their page. Widgets on every page stay whole.
+come up whole as you go to their page. Widgets on every page stay whole. The
+page above doesn't peek in: its foot would be behind the profile and the
+page buttons.
 
 **Screen > Background > Game art** (`home-background: game`, the default)
 shows the focused game's art behind Home. **Without game art**
 (`home-wallpaper-fallback: wallpaper`) puts your wallpaper (the
 **Wallpaper** row under it) behind a game that has no art of its own, in
 place of the theme's background; games with art still show theirs.
+
+**Screen > Background > Other pages** (`home-other-pages:`) is what's
+behind Games, the Store, the Queue, Settings and the rest. **Its colours**,
+the default, carries Home's wallpaper on behind them as soft colour;
+**Plain** (`plain`) is the theme's own background. It's there with **Game
+art** or a wallpaper behind Home.
 
 **Screen > Background > Animated** (`home-background: animated`) moves
 behind Home rather than standing still. Its **Style** (`home-animated:`):
@@ -691,7 +713,8 @@ Corners** rounds a case's front as it does a flat cover.
 
 **Text > Title** (`carousel-title:` `hidden`, `shown` or `with-count`)
 puts what each carousel shows over its row: "Xbox 360", "Arcade",
-"Recently played" for everything in the order you played it. **With how
+"Recently played" for everything in the order you played it, "Recently
+added" for everything in the order it was added. **With how
 many** adds how many games it has, smaller, after it. **Title size**
 (`carousel-title-size:`, a percentage) sets how big it is. A title lines
 up with the row's start, as **Focus position** has it, and a column down

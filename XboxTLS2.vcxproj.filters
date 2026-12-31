@@ -202,6 +202,9 @@
     <ClCompile Include="src\ButtonDesign.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="src\GamesPlayed.cpp">
+      <Filter>Source Files\Store</Filter>
+    </ClCompile>
     <ClCompile Include="src\Wallpapers.cpp">
       <Filter>Source Files\Store</Filter>
     </ClCompile>
@@ -1312,6 +1315,9 @@
       <Filter>Source Files\Store</Filter>
     </ClInclude>
     <ClInclude Include="src\StoreArt.h">
+      <Filter>Source Files\Store</Filter>
+    </ClInclude>
+    <ClInclude Include="src\GamesPlayed.h">
       <Filter>Source Files\Store</Filter>
     </ClInclude>
     <ClInclude Include="src\Wallpapers.h">

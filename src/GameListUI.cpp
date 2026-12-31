@@ -3457,6 +3457,8 @@ static void DrawTick(float cx, float cy, float d, D3DCOLOR color)
 // behind something that is itself animating.
 
 #define HOME_ART_SETTLE_MS 260.0 // how long the focus rests on a game before its wallpaper is asked for
+#define HOME_ART_AGAIN_MS 3000.0 // and until it's asked for again, when it hasn't come
+static unsigned long g_homeArtAskedFor = 0;
 #define FOCUS_GLIDE_MS   150.0
 #define FOCUS_GLIDE_TAU  38.0f   // ms: the offset's e-folding time; ~2% is left at 150 ms
 #define FOCUS_JUMP       24.0f   // S() px a frame: more than this is the focus moving
@@ -4342,11 +4344,15 @@ static void DrawFloatingFooter()
 
 // Full-screen wash, drawn first every frame: lightest at the top, settling to
 // the background colour seven tenths of the way down.
+static void DrawSoftArt(); // a game's colours over it, with the Store's art
+static void DrawBackgroundOver(float x, float y, float w, float h, float a, float b);
+
 static void DrawBackground()
 {
     float split = g_M.screenH * 0.7f;
     DrawGradientRect(0.0f, 0.0f, g_M.screenW, split, COL_BG_TOP, COL_BG_BOTTOM, true);
     DrawRect(0.0f, split, g_M.screenW, g_M.screenH - split, COL_BG_BOTTOM);
+    DrawSoftArt();
 }
 
 // ---------------------------------------------------------------------------
@@ -4391,7 +4397,8 @@ static const StringId kShellPageNames[SHELL_PAGE_COUNT] =
     STR_NAV_STORE,
     STR_NAV_QUEUE,
     STR_NAV_SETTINGS,
-    STR_STORAGE_TITLE
+    STR_STORAGE_TITLE,
+    STR_CONTENT_PROFILE
 };
 
 const char *ShellPageName(ShellPage page)
@@ -5795,11 +5802,19 @@ static unsigned long RecentArt(const HomeRecentView &tile)
     return tile.art != 0 ? tile.art : tile.titleId;
 }
 
+// With the startup screen: whether what this frame drew without its art has
+// it on the way. what and id are for the log.
+static void StartupWaitsForArt(bool coming, const char *what, unsigned long id);
+
 static D3DTexture *BoxArtFor(unsigned long titleId)
 {
     D3DTexture *texture = CachedBoxArt(titleId);
     if (texture == NULL)
+    {
         WantCover(titleId);
+        if (UiStartupCovers())
+            StartupWaitsForArt(CoverArtPending(titleId), "cover", titleId);
+    }
     return texture;
 }
 
@@ -6229,8 +6244,11 @@ struct ArtArrival
 static ArtArrival g_artArrivals[MAX_ART_ARRIVALS];
 static int g_artArrivalNext = 0;
 
+static double g_artArrivedAt = -1.0e9; // the last of any kind
+
 static void NoteArtArrived(D3DTexture *texture)
 {
+    g_artArrivedAt = TimerMs();
     g_artArrivals[g_artArrivalNext].texture = texture;
     g_artArrivals[g_artArrivalNext].at = TimerMs();
     g_artArrivalNext = (g_artArrivalNext + 1) % MAX_ART_ARRIVALS;
@@ -6285,6 +6303,8 @@ static void AskTileArt(unsigned long titleId)
         return;
     if (TileArtFor(titleId) != NULL)
         return;
+    if (UiStartupCovers())
+        StartupWaitsForArt(StoreArtPending(titleId, STORE_ART_TILE), "tile", titleId);
     for (int i = 0; i < g_tileArtAskedCount; ++i)
         if (g_tileArtAsked[i] == titleId)
             return;
@@ -6333,6 +6353,8 @@ static void AskTileLogo(unsigned long titleId)
         (!HasLaunchBoxLogo(title) && !HasCustomArt(titleId, true) && !HasCustomArt(title, true)) ||
         TileLogoFor(titleId) != NULL)
         return;
+    if (UiStartupCovers())
+        StartupWaitsForArt(StoreArtPending(titleId, STORE_ART_LOGO), "logo", titleId);
     for (int i = 0; i < g_tileLogoAskedCount; ++i)
         if (g_tileLogoAsked[i] == titleId)
             return;
@@ -7040,6 +7062,77 @@ static bool g_startupFading = false;
 static int g_startupStyle = UI_STARTUP_LOGO;
 static DWORD g_startupFadeAt = 0;   // 0 until the fade's first frame
 
+// Before the fade the startup screen stays over Home while its art comes in:
+// a wallpaper and a screenful of covers are the best part of a second from
+// the drive, and arriving one by one they made every start look unfinished.
+// It doesn't wait for a download, though: once nothing has come for
+// STARTUP_QUIET_MS, or after STARTUP_WAIT_MS of it, Home shows as it is.
+#define STARTUP_WAIT_MS  2500.0
+#define STARTUP_QUIET_MS 900.0
+#define STARTUP_FRAMES   3 // at least: art asked for in the first is only on its way in the next
+#define STARTUP_REST_ALONE 0.5f // how much of the mark's rest is before Home's first frame
+static int g_startupFrames = 0;           // Home's, under it
+static bool g_startupRestsOverHome = false;
+static double g_startupCoverAt = 0.0;     // when Home was first drawn under it; 0 before
+static bool g_startupArtComing = false;   // this frame drew something without its art
+static bool g_startupHomeDrawn = false;   // this frame is Home's
+static bool g_startupOtherWait = false;   // UiStartupWaitsFor
+
+bool UiStartupCovers()
+{
+    return g_startupFading && g_startupFadeAt == 0;
+}
+
+void UiStartupRestsOverHome(bool on)
+{
+    g_startupRestsOverHome = on;
+}
+
+void UiStartupWaitsFor(bool waits)
+{
+    g_startupOtherWait = waits;
+}
+
+static const char *g_startupArtWhat = "";    // the last of them, for the log
+static unsigned long g_startupArtId = 0;
+
+static bool g_startupArtOffView = false; // what's being drawn is further down than the screen shows
+
+static void StartupWaitsForArt(bool coming, const char *what, unsigned long id)
+{
+    if (!coming || g_startupArtOffView)
+        return;
+    g_startupArtComing = true;
+    g_startupArtWhat = what;
+    g_startupArtId = id;
+}
+
+static float StartupRest(); // how far through its rest the mark is, below
+
+// Asked at the end of each frame it covers.
+static bool StartupStays()
+{
+    const bool home = g_startupHomeDrawn, coming = g_startupArtComing || g_startupOtherWait;
+    g_startupHomeDrawn = g_startupArtComing = false;
+    if (!home)
+        return false; // something has come up over Home, to be seen
+    const double now = TimerMs();
+    if (g_startupCoverAt == 0.0)
+        g_startupCoverAt = now;
+    if (++g_startupFrames < STARTUP_FRAMES || StartupRest() < 1.0f)
+        return true;
+    const double since = now - g_startupCoverAt;
+    const double quiet = now - (g_artArrivedAt > g_startupCoverAt ? g_artArrivedAt : g_startupCoverAt);
+    if (coming && since < STARTUP_WAIT_MS && (quiet < STARTUP_QUIET_MS || g_startupOtherWait))
+        return true;
+    if (coming)
+        dprintf("[startup] Home shown %.0f ms after its first frame, without some of its art: the last, %s %08lX%s\n",
+                since, g_startupArtWhat, g_startupArtId, g_startupOtherWait ? ", and a profile or the apps" : "");
+    else
+        dprintf("[startup] Home shown %.0f ms after its first frame\n", since);
+    return false;
+}
+
 // The logo's layout on this screen, worked out on the first frame.
 struct StartupWord
 {
@@ -7347,7 +7440,8 @@ static char g_videoPath[300] = "";
 static IXMedia2XmvPlayer *g_video = NULL;
 static bool g_videoTried = false;
 static bool g_videoHeld = false;  // ended, or skipped: its last frame is up
-static bool g_videoEnded = false; // gone, after the dip to black
+static bool g_videoEnded = false; // gone
+static D3DTexture *g_videoLast = NULL; // its last frame, over Home until that's ready: then the dip to black
 static DWORD g_videoStartedAt = 0, g_videoFrames = 0, g_videoDipAt = 0;
 static WORD g_videoButtons = 0;   // the pads' A and B last frame
 
@@ -7418,8 +7512,9 @@ static void ResetAfterVideo()
     g_pd3dDevice->SetRenderState(D3DRS_VIEWPORTENABLE, TRUE);
 }
 
-// The video's frame, or false to show the animation instead. *done once
-// the dip to black after loading has finished.
+// The video's frame, or false to show the animation instead. *done once it has
+// ended and loading has: its last frame stays up over Home while Home gets
+// ready (EndFrame), and then dips to black and out.
 static bool DrawStartupVideo(bool loaded, bool *done)
 {
     if (g_startupStyle != UI_STARTUP_VIDEO)
@@ -7503,7 +7598,17 @@ static bool DrawStartupVideo(bool loaded, bool *done)
         g_video->RenderNextFrame(XMEDIA_PLAY_REPEAT_FRAME, NULL);
     ResetAfterVideo();
 
-    if (g_videoHeld && loaded)
+    if (g_videoHeld && loaded && g_videoDipAt == 0)
+        g_videoLast = SnapshotFrontBuffer(g_videoLast);
+    if (g_videoHeld && loaded && g_videoLast != NULL)
+    {
+        g_video->Stop(XMEDIA_STOP_IMMEDIATE);
+        g_video->Release();
+        g_video = NULL;
+        g_videoEnded = true;
+        *done = true;
+    }
+    else if (g_videoHeld && loaded) // no room for a copy: dipped to black here
     {
         if (g_videoDipAt == 0)
             g_videoDipAt = GetTickCount();
@@ -7519,6 +7624,13 @@ static bool DrawStartupVideo(bool loaded, bool *done)
         }
     }
     return true;
+}
+
+static float StartupRest()
+{
+    if (g_startupStyle != UI_STARTUP_LOGO || g_startupLoadedAt == 0 || g_videoEnded)
+        return 1.0f;
+    return Clamp01(((float)(GetTickCount() - g_startupLoadedAt) - STARTUP_RESOLVE_MS) / STARTUP_HOLD_MS);
 }
 
 // One startup frame; true once the mark has finished resting.
@@ -7571,9 +7683,9 @@ static bool DrawStartupScreen(bool loaded)
 
     if (since >= STARTUP_RESOLVE_MS)
     {
-        const float hold = (since - STARTUP_RESOLVE_MS) / STARTUP_HOLD_MS;
+        const float hold = StartupRest();
         DrawStartupMark(hold, 1.0f);
-        return hold >= 1.0f;
+        return hold >= (g_startupRestsOverHome ? STARTUP_REST_ALONE : 1.0f);
     }
 
     // Into the ring's middle, with a little hop; the ring round it, the arc,
@@ -7626,6 +7738,9 @@ void FadeOutStartupScreen()
 {
     g_startupFading = g_word.ready || g_startupStyle != UI_STARTUP_LOGO;
     g_startupFadeAt = 0;
+    g_startupCoverAt = 0.0;
+    g_startupFrames = 0;
+    g_startupHomeDrawn = g_startupArtComing = false;
 }
 
 void UiSetStartupAnimation(int style)
@@ -8617,16 +8732,28 @@ static void EndFrame()
 
     if (g_startupFading)
     {
-        // Timed from the first frame it's over, so whatever that frame cost
-        // to build doesn't eat into the fade.
-        if (g_startupFadeAt == 0)
+        // Timed from the first frame Home is ready in, so whatever its frames
+        // cost until then doesn't eat into the fade.
+        if (g_startupFadeAt == 0 && !StartupStays())
             g_startupFadeAt = GetTickCount();
-        const float f = (float)(GetTickCount() - g_startupFadeAt) / STARTUP_FADE_MS;
+        const bool covers = g_startupFadeAt == 0;
+        if (covers && g_toast.shown)
+            g_toast.shownAt = GetTickCount(); // its time starts when it can be seen
+        const float fadeMs = g_videoLast != NULL ? STARTUP_FADE_MS * 2.0f : STARTUP_FADE_MS; // to black, then out
+        const float f = covers ? 0.0f : (float)(GetTickCount() - g_startupFadeAt) / fadeMs;
         if (f < 1.0f)
         {
             const float alpha = 1.0f - EaseInOut(f);
             ClearClip();
-            if (g_videoEnded)
+            if (g_videoLast != NULL && f < 0.5f)
+            {
+                DrawQuadUV(g_videoLast, 0.0f, 0.0f, g_M.screenW, g_M.screenH, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF, 0xFFFFFFFF,
+                           0xFFFFFFFF, true);
+                DrawRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, WithAlpha(0xFF000000, EaseInOut(f * 2.0f)));
+            }
+            else if (g_videoLast != NULL)
+                DrawRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, WithAlpha(0xFF000000, 1.0f - EaseInOut(f * 2.0f - 1.0f)));
+            else if (g_videoEnded)
                 DrawRect(0.0f, 0.0f, g_M.screenW, g_M.screenH, WithAlpha(0xFF000000, alpha));
             else if (g_startupStyle == UI_STARTUP_TERMINAL)
                 DrawTerminal(true, alpha);
@@ -8638,7 +8765,7 @@ static void EndFrame()
             {
                 DrawStartupBackground(alpha);
                 if (g_startupStyle == UI_STARTUP_LOGO)
-                    DrawStartupMark(1.0f, alpha);
+                    DrawStartupMark(StartupRest(), alpha);
             }
         }
         else
@@ -8664,6 +8791,11 @@ static void EndFrame()
         if (g_pageOut.was != NULL)
             g_pageOut.was->Release();
         g_pageOut.was = NULL;
+    }
+    if (g_videoLast != NULL && !g_startupFading)
+    {
+        g_videoLast->Release();
+        g_videoLast = NULL;
     }
     g_pd3dDevice->Suspend();
 }
@@ -8733,9 +8865,9 @@ static void DrawTileArt(D3DTexture *boxArt, const Icon *icon, float x, float y, 
 static void DrawPeekFade(float y, float h)
 {
     const float x = g_M.contentX - S(20.0f), w = g_M.contentW + S(40.0f);
-    DrawGradientRect(x, y, w, h + 2.0f, COL_PEEK_TOP, COL_BG_BOTTOM, true);
+    DrawBackgroundOver(x, y, w, h + 2.0f, (float)(COL_PEEK_TOP >> 24) / 255.0f, 1.0f);
     if (g_pageInMs < PAGE_ITEM_ACROSS_MS + PAGE_ITEM_DOWN_MS + PAGE_ITEM_MS)
-        DrawRect(x, y + h + 2.0f, w, S(PAGE_ITEM_RISE), COL_BG_BOTTOM);
+        DrawBackgroundOver(x, floorf(y + h + 2.0f), w, S(PAGE_ITEM_RISE), 1.0f, 1.0f);
 }
 
 // A library tile's height for its width, in the chosen style: a Portrait
@@ -13330,12 +13462,207 @@ static const StoreArtTexture *StoreArtFor(unsigned long titleId, StoreArtKind ki
     return NULL;
 }
 
+// ---------------------------------------------------------------------------
+// A game's colours behind the other pages
+// ---------------------------------------------------------------------------
+//
+// Home's wallpaper goes on behind the pages Home leads to, as its colours
+// (SoftenArt), over the theme's own background: strongest at the top, nearly
+// gone at the foot. The Queue has the game that's downloading instead, and a
+// profile's page the last one played (UiSetPageArt). One game's give way to
+// another's; a game whose art hasn't come, or that has none, changes nothing.
+//
+// With something other than a picture behind Home - a colour, a gradient -
+// and with Edit Home's Other pages on Plain, there's none.
+//
+// The copies are 9 KB each, kept apart from the wallpapers they're of: those
+// are let go of long before a page is done with their colours.
+#define SOFT_ART_KEPT     32
+#define SOFT_ART_HOME     0xFFFFFFFFUL // Home's own wallpaper, in place of a title ID
+#define SOFT_ART_FADE_MS  450.0
+#define SOFT_ART_TOP      0.62f // how much of the background is the game's, at the top
+#define SOFT_ART_FOOT     0.16f
+#define SOFT_ART_LIGHT    0.30f // of those, on a light theme
+
+struct SoftArt
+{
+    unsigned long titleId;
+    D3DTexture *texture;
+    unsigned long lastUsed; // g_storeFrame
+};
+static SoftArt g_softArt[SOFT_ART_KEPT];
+static int g_softArtCount = 0;
+static bool g_softArtOn = true;             // UiSetPageArtShown
+static unsigned long g_softArtHome = 0;     // what's behind Home; 0 for a game with no art
+static unsigned long g_softArtPage = 0;     // this page's own, for this frame
+static unsigned long g_softArtTo = 0, g_softArtFrom = 0, g_softArtAsked = 0;
+static double g_softArtAt = -1.0e9;
+
+void UiSetPageArtShown(bool on)
+{
+    g_softArtOn = on;
+}
+
+void UiSetPageArt(unsigned long titleId)
+{
+    g_softArtPage = titleId;
+}
+
+static D3DTexture *SoftArtFor(unsigned long titleId)
+{
+    for (int i = 0; i < g_softArtCount && titleId != 0; ++i)
+        if (g_softArt[i].titleId == titleId)
+        {
+            g_softArt[i].lastUsed = g_storeFrame;
+            return g_softArt[i].texture;
+        }
+    return NULL;
+}
+
+static void KeepSoftArt(unsigned long titleId, const unsigned long *pixels)
+{
+    if (SoftArtFor(titleId) != NULL && titleId != SOFT_ART_HOME)
+        return;
+    D3DTexture *texture = CreateTextureFromArgb(pixels, SOFT_ART_W, SOFT_ART_H);
+    if (texture == NULL)
+        return;
+    int slot = -1;
+    for (int i = 0; i < g_softArtCount && slot < 0; ++i)
+        if (g_softArt[i].titleId == titleId)
+            slot = i;
+    if (slot < 0 && g_softArtCount < SOFT_ART_KEPT)
+    {
+        slot = g_softArtCount++;
+        g_softArt[slot].texture = NULL;
+    }
+    for (int i = 0; i < g_softArtCount && slot < 0; ++i)
+        if (g_softArt[i].titleId != g_softArtTo && g_softArt[i].titleId != g_softArtFrom &&
+            g_softArt[i].titleId != g_softArtHome)
+            slot = i;
+    for (int i = slot + 1; i < g_softArtCount && g_softArtCount == SOFT_ART_KEPT; ++i)
+        if (g_softArt[slot].titleId != titleId && g_softArt[i].lastUsed < g_softArt[slot].lastUsed &&
+            g_softArt[i].titleId != g_softArtTo && g_softArt[i].titleId != g_softArtFrom &&
+            g_softArt[i].titleId != g_softArtHome)
+            slot = i;
+    if (g_softArt[slot].texture != NULL)
+        g_softArt[slot].texture->Release(); // drawn frames ago, or it would be g_softArtTo
+    g_softArt[slot].titleId = titleId;
+    g_softArt[slot].texture = texture;
+    g_softArt[slot].lastUsed = g_storeFrame;
+}
+
+static void ForgetSoftArt(unsigned long titleId)
+{
+    for (int i = 0; i < g_softArtCount; ++i)
+        if (g_softArt[i].titleId == titleId)
+        {
+            g_softArt[i].texture->Release();
+            g_softArt[i] = g_softArt[--g_softArtCount];
+            return;
+        }
+}
+
+// What this frame's background was drawn with, for DrawBackgroundOver.
+static D3DTexture *g_softArtDrawn[2] = { NULL, NULL };
+static float g_softArtDrawnAlpha[2] = { 0.0f, 0.0f };
+
+static void DrawSoftArtLayer(int layer, D3DTexture *texture, float alpha)
+{
+    const float k = alpha * (g_theme.p.light ? SOFT_ART_LIGHT : 1.0f);
+    g_softArtDrawn[layer] = k > 0.0f ? texture : NULL;
+    g_softArtDrawnAlpha[layer] = k;
+    if (g_softArtDrawn[layer] == NULL)
+        return;
+    // Half a texel in from each edge, so the blur isn't pinched there.
+    const float u = 0.5f / SOFT_ART_W, v = 0.5f / SOFT_ART_H;
+    DrawQuadUV(texture, 0.0f, 0.0f, g_M.screenW, g_M.screenH, u, v, 1.0f - u, 1.0f - v, 0xFFFFFFFF,
+               WithAlpha(0xFFFFFFFF, SOFT_ART_TOP * k), WithAlpha(0xFFFFFFFF, SOFT_ART_FOOT * k), true);
+}
+
+// The background again over part of the page, from a at its top to b at its
+// foot: what a row fades into. With a game's colours on it no one colour
+// would match, so each of its layers is laid over again, in the shares that
+// come to the background at that strength - in strips, as the shares don't
+// change evenly down the page.
+static void DrawBackgroundOver(float x, float y, float w, float h, float a, float b)
+{
+    if (g_softArtDrawn[0] == NULL && g_softArtDrawn[1] == NULL)
+    {
+        DrawGradientRect(x, y, w, h, WithAlpha(BackgroundAt(y), a), WithAlpha(BackgroundAt(y + h), b), true);
+        return;
+    }
+    const int strips = a == b ? 1 : 6;
+    const float u = 0.5f / SOFT_ART_W, v = 0.5f / SOFT_ART_H;
+    const float u0 = Lerp(u, 1.0f - u, x / g_M.screenW), u1 = Lerp(u, 1.0f - u, (x + w) / g_M.screenW);
+    float edge = floorf(y);
+    for (int i = 0; i < strips; ++i)
+    {
+        const float next = i + 1 == strips ? y + h : floorf(y + h * (i + 1) / strips);
+        const float at[2] = { edge, next };
+        float base[2], art[2][2];
+        for (int e = 0; e < 2; ++e)
+        {
+            const float down = at[e] / g_M.screenH;
+            const float p = Lerp(a, b, Clamp01((at[e] - y) / h));
+            float left = 1.0f - p; // of what's under it, still to be let through
+            float over = 1.0f;     // the share the layers above leave
+            for (int l = 1; l >= 0; --l)
+            {
+                const float s = g_softArtDrawn[l] != NULL
+                                    ? Lerp(SOFT_ART_TOP, SOFT_ART_FOOT, down) * g_softArtDrawnAlpha[l] : 0.0f;
+                const float room = 1.0f - p + p * over; // what the layers drawn after this one let through
+                art[l][e] = room > 0.0f ? p * over * s / room : 0.0f;
+                over *= 1.0f - s;
+            }
+            const float room = 1.0f - p + p * over;
+            base[e] = room > 0.0f ? 1.0f - left / room : 1.0f;
+        }
+        DrawGradientRect(x, edge, w, next - edge, WithAlpha(BackgroundAt(edge), base[0]),
+                         WithAlpha(BackgroundAt(next), base[1]), true);
+        for (int l = 0; l < 2; ++l)
+            if (g_softArtDrawn[l] != NULL)
+                DrawQuadUV(g_softArtDrawn[l], x, edge, w, next - edge, u0, Lerp(v, 1.0f - v, edge / g_M.screenH), u1,
+                           Lerp(v, 1.0f - v, next / g_M.screenH), 0xFFFFFFFF, WithAlpha(0xFFFFFFFF, art[l][0]),
+                           WithAlpha(0xFFFFFFFF, art[l][1]), true);
+        edge = next;
+    }
+}
+
+static void DrawSoftArt()
+{
+    const unsigned long page = g_softArtPage;
+    g_softArtPage = 0;
+    g_softArtDrawn[0] = g_softArtDrawn[1] = NULL;
+    if (!g_softArtOn || (g_homeBackground != UI_HOME_BG_GAME && g_homeBackground != UI_HOME_BG_CUSTOM))
+    {
+        g_softArtTo = g_softArtFrom = 0;
+        return;
+    }
+    if (page != 0 && SoftArtFor(page) == NULL && g_softArtAsked != page)
+    {
+        g_softArtAsked = page;
+        RequestStoreArt(page, STORE_ART_BACKGROUND);
+    }
+    const unsigned long wanted = SoftArtFor(page) != NULL ? page : g_softArtHome;
+    if (wanted != g_softArtTo && (wanted == 0 || SoftArtFor(wanted) != NULL))
+    {
+        g_softArtFrom = g_softArtTo;
+        g_softArtTo = wanted;
+        // One page to another fades by itself; this is for a change on one.
+        g_softArtAt = TimerMs() - g_pageShownAt < SOFT_ART_FADE_MS ? -1.0e9 : TimerMs();
+    }
+    const float t = EaseInOut(Clamp01((float)((TimerMs() - g_softArtAt) / SOFT_ART_FADE_MS)));
+    DrawSoftArtLayer(0, SoftArtFor(g_softArtFrom), 1.0f - t);
+    DrawSoftArtLayer(1, SoftArtFor(g_softArtTo), t);
+}
+
 void ReloadStoreArtFor(unsigned long key)
 {
     if (key == 0)
         return;
     // The old textures may still be in the GPU's last frame.
     g_pd3dDevice->BlockUntilIdle();
+    ForgetSoftArt(key);
     int kept = 0;
     for (int i = 0; i < g_storeArtCount; ++i)
     {
@@ -13350,6 +13677,7 @@ void ReloadStoreArtFor(unsigned long key)
     }
     g_storeArtCount = kept;
     g_pageArtAskedCount = -1;
+    g_homeArtAskedFor = 0;
 
     kept = 0;
     for (int i = 0; i < g_tileArtCount; ++i)
@@ -13435,6 +13763,8 @@ void PumpStoreArt()
         return;
     }
 
+    if (data.kind == STORE_ART_BACKGROUND)
+        KeepSoftArt(data.titleId, data.soft);
     if (StoreArtFor(data.titleId, data.kind) != NULL)
     {
         free(data.pixels);
@@ -14056,13 +14386,24 @@ static HomeWallpapers HomeWallpaper(const HomePageView &view, int focus, unsigne
         g_homeArtWanted = wanted;
         g_homeArtWantedAt = TimerMs();
     }
-    const bool settled = (TimerMs() - g_homeArtWantedAt) >= HOME_ART_SETTLE_MS;
+    // Nobody is stepping along the row while the startup screen covers it.
+    const bool settled = UiStartupCovers() || (TimerMs() - g_homeArtWantedAt) >= HOME_ART_SETTLE_MS;
 
     // Marks it used, so the one on screen isn't the one the cache drops.
     const StoreArtTexture *art = wanted != 0 ? StoreArtFor(wanted, STORE_ART_BACKGROUND) : NULL;
 
-    if (art == NULL && settled && wanted != 0)
+    // Asked for once, and now and then after that, in case the network let it
+    // down - not each frame: a game with none would be looked for on the drive
+    // every one, and always be on its way to the startup screen.
+    static double askedAt = 0.0;
+    if (art != NULL)
+        g_homeArtAskedFor = 0; // so it's asked for at once if it's been let go of since
+    else if (settled && wanted != 0 && (g_homeArtAskedFor != wanted || TimerMs() - askedAt >= HOME_ART_AGAIN_MS))
+    {
+        g_homeArtAskedFor = wanted;
+        askedAt = TimerMs();
         RequestStoreArt(wanted, STORE_ART_BACKGROUND);
+    }
 
     // The tiles either side, so stepping along the row is already loaded and
     // the wallpaper cross-fades straight to the next rather than through the
@@ -14095,8 +14436,12 @@ static HomeWallpapers HomeWallpaper(const HomePageView &view, int focus, unsigne
     {
         g_homeArtFrom = g_homeArtTitle;
         g_homeArtTitle = shown;
-        g_homeArtChangedAt = TimerMs();
+        g_homeArtChangedAt = UiStartupCovers() ? -1.0e9 : TimerMs(); // there already, when it's uncovered
     }
+    if (UiStartupCovers() && wanted != 0)
+        StartupWaitsForArt((art == NULL && StoreArtPending(wanted, STORE_ART_BACKGROUND)) ||
+                               StoreArtPending(wanted, STORE_ART_LOGO),
+                           "background or logo", wanted);
 
     float t = (float)((TimerMs() - g_homeArtChangedAt) / HOME_ART_FADE_MS);
     if (t > 1.0f) t = 1.0f;
@@ -14196,6 +14541,12 @@ static void PumpWallpaperArt()
     for (int n = 0; n < 2 && TakeWallpaperArt(&art); ++n)
     {
         D3DTexture *texture = CreateTextureFromArgb(art.pixels, art.width, art.height);
+        if (art.index == WALLPAPER_HOME)
+        {
+            static unsigned long soft[SOFT_ART_W * SOFT_ART_H];
+            SoftenArt(art.pixels, art.width, art.height, soft);
+            KeepSoftArt(SOFT_ART_HOME, soft);
+        }
         free(art.pixels);
         if (texture == NULL)
             continue;
@@ -16465,6 +16816,30 @@ static void DrawHomePlate(int part, float x, float top, float w, float h, float 
         FillRound(x, top, w, h, r, colour);
 }
 
+// The focus ring round a widget with x, top, w, h of its own: a little out
+// from it - or, on a plate with a box, round the box, as a tile's is.
+static void HomeWidgetRing(int part, float x, float top, float w, float h)
+{
+    float boxW, boxH;
+    HomeBoxTarget(part, &boxW, &boxH);
+    if (boxW > 0.0f && HomePlateStyle(part) == 1)
+    {
+        if (boxW > w)
+        {
+            x -= (boxW - w) * 0.5f;
+            w = boxW;
+        }
+        if (boxH > h)
+        {
+            top -= (boxH - h) * 0.5f;
+            h = boxH;
+        }
+        FocusRing(x, top, w, h, HomePlateRadius(part, g_M.radius, h));
+        return;
+    }
+    FocusRing(x - S(6.0f), top - S(6.0f), w + S(12.0f), h + S(12.0f), g_M.radius + S(4.0f));
+}
+
 // While a part's text is drawn, its own colour in place of the theme's text
 // colours - the dimmer one a little see-through.
 struct HomeTextInk
@@ -18449,7 +18824,7 @@ static void DrawHomeWidgetQuadsOne(const HomePageView &view, const HomeLayout &L
                           g_sidebar.queuePaused ? COL_TEXT2 : COL_GREEN);
         }
         if ((view.focus == HOME_FOCUS_DOWNLOAD && view.focusCopy == g_partCopy) && !g_homeEdit)
-            FocusRing(dl.x - S(6.0f), top - S(6.0f), dl.w + S(12.0f), dl.h + S(12.0f), g_M.radius + S(4.0f));
+            HomeWidgetRing(UI_HOME_PART_DOWNLOAD, dl.x, top, dl.w, dl.h);
     }
 
     // The page indicator's plate, and its dots or lines.
@@ -18502,7 +18877,7 @@ static void DrawHomeWidgetQuadsOne(const HomePageView &view, const HomeLayout &L
         else if (g_homeEdit)
             StrokeRound(av.x, top, av.w, av.h, R(8.0f), S(2.0f), 0x66FFFFFF);
         if ((view.focus == HOME_FOCUS_AVATAR && view.focusCopy == g_partCopy) && !g_homeEdit)
-            FocusRing(av.x - S(6.0f), top - S(6.0f), av.w + S(12.0f), av.h + S(12.0f), g_M.radius + S(4.0f));
+            HomeWidgetRing(UI_HOME_PART_AVATAR, av.x, top, av.w, av.h);
     }
 
     // The image: its picture - glowing softly in and out if it pulses - or,
@@ -18588,8 +18963,7 @@ static void DrawHomeWidgetQuadsOne(const HomePageView &view, const HomeLayout &L
             }
         }
         if ((view.focus == HOME_FOCUS_STORAGE && view.focusCopy == g_partCopy) && !g_homeEdit)
-            FocusRing(st.x - S(6.0f), st.cy - st.h * 0.5f - S(6.0f), st.w + S(12.0f), st.h + S(12.0f),
-                      g_M.radius + S(4.0f));
+            HomeWidgetRing(UI_HOME_PART_STORAGE, st.x, st.cy - st.h * 0.5f, st.w, st.h);
     }
 
     // The disc: bright with something in the tray, faint without - or the
@@ -19290,6 +19664,11 @@ void UiHomeExplode(bool out, int pick)
     g_explodePick = pick;
 }
 
+bool UiHomePeeks()
+{
+    return HomeLayoutNow().pagePeek > 0;
+}
+
 bool UiHomeExploded()
 {
     return g_explodeOut || g_explodeT > 0.0f;
@@ -19563,17 +19942,19 @@ static float HomePageShiftY(int page)
 
 // How solid what's on a page is drawn: the page you're on whole, the pages
 // peeking in at its edges at the Page peek's opacity - and in between as
-// Home scrolls from one to the next. Pulled back, every page whole.
+// Home scrolls from one to the next. The page above goes altogether: a peek
+// is of what's beside and what's next, and its foot would be behind the
+// profile and the page buttons. Pulled back, every page whole.
 static float HomePageFade(int page)
 {
     const UiHomeLayout &lay = HomeLayoutNow();
-    if (page == UI_HOME_PAGE_EVERY || page < 0 || lay.pagePeek <= 0 || lay.pagePeekOpacity >= 100)
+    if (page == UI_HOME_PAGE_EVERY || page < 0 || lay.pagePeek <= 0)
         return 1.0f;
     const float dx = fabsf((float)UI_HOME_PAGE_COL(page) - g_homeScrollX);
-    const float dy = fabsf((float)UI_HOME_PAGE_ROW(page) - g_homeScrollY);
+    const float up = g_homeScrollY - (float)UI_HOME_PAGE_ROW(page), dy = fabsf(up);
     float d = dx > dy ? dx : dy;
     d = d > 1.0f ? 1.0f : d;
-    const float edge = (lay.pagePeekOpacity < 0 ? 0 : lay.pagePeekOpacity) / 100.0f;
+    const float edge = up > dx ? 0.0f : Clamp01(lay.pagePeekOpacity / 100.0f);
     const float fade = 1.0f + (edge - 1.0f) * d;
     return fade + (1.0f - fade) * g_explodeT;
 }
@@ -19591,13 +19972,16 @@ void UiHomePageShift(int page, float *x, float *y)
     *y = HomePageShiftY(page);
 }
 
-// Whether any of a page is on the screen.
+// Whether any of a page is on the screen: with a Page peek, the pages beside
+// and under the one you're on as well, by their edges.
 static bool HomePageOnScreen(int page)
 {
     if (g_explodeT > 0.0f)
         return !HomeOffView(HomePageShiftX(page), HomePageShiftY(page), g_M.screenW, g_M.screenH);
-    return fabsf((float)UI_HOME_PAGE_COL(page) - g_homeScrollX) < 1.0f &&
-           fabsf((float)UI_HOME_PAGE_ROW(page) - g_homeScrollY) < 1.0f;
+    const float dx = fabsf((float)UI_HOME_PAGE_COL(page) - g_homeScrollX);
+    const float dy = (float)UI_HOME_PAGE_ROW(page) - g_homeScrollY;
+    const float reach = HomeLayoutNow().pagePeek > 0 ? 1.01f : 1.0f;
+    return dx < reach && dy < reach && dy > -1.0f;
 }
 
 static int HomeTilePage(const UiHomeTile &tile)
@@ -19889,12 +20273,29 @@ static void DrawFavouritesTile(const UiHomeTile &tile, const HomeRecentView &gam
                     startY + (k / cols) * (cell + pad), cell, cell);
 }
 
+// How much a tile grows while it's picked: 6%, or for a big one no more than a
+// few pixels a side, so it stays off the names on the tiles round it.
+static float HomeTileGrow(const HomeTileBox &b)
+{
+    const float side = b.w > b.h ? b.w : b.h, most = S(18.0f);
+    return side * 0.06f > most ? 1.0f + most / side : 1.06f;
+}
+
+// While it's open, the art asked for isn't waited for by the startup screen: a
+// page peeking in at the foot has most of its tiles below the screen.
+struct ArtOffViewScope
+{
+    explicit ArtOffViewScope(bool off) { g_startupArtOffView = off; }
+    ~ArtOffViewScope() { g_startupArtOffView = false; }
+};
+
 static void DrawHomeTileQuads(const HomePageView &view, int i, bool focused)
 {
     const UiHomeTile &tile = HomeLayoutNow().tiles[i];
     const HomeTileBox &b = g_homeTileBoxes[i];
+    const ArtOffViewScope offView(HomeOffView(b.x, b.y, b.w, b.h));
     const bool metro = tile.look == UI_TILE_LOOK_METRO;
-    const float grow = focused ? 1.06f : 1.0f;
+    const float grow = focused ? HomeTileGrow(b) : 1.0f;
     const float w = b.w * grow, h = b.h * grow, x = b.x - (w - b.w) * 0.5f, y = b.y - (h - b.h) * 0.5f;
     const float r = R((float)tile.corners);
     const float saved = g_M.radius;
@@ -20172,7 +20573,7 @@ static void DrawHomeTileText(const HomePageView &view, int i, bool focused)
     // A Phosphor icon, where DrawHomeTileQuads leaves room for it.
     if (TileIconIsGlyph(tile))
     {
-        const float grow = focused ? 1.06f : 1.0f;
+        const float grow = focused ? HomeTileGrow(b) : 1.0f;
         const float w = b.w * grow, h = b.h * grow, x = b.x - (w - b.w) * 0.5f, y = b.y - (h - b.h) * 0.5f;
         float cx, cy, size;
         TileIconSpot(tile, x, y, w, h, &cx, &cy, &size);
@@ -20184,7 +20585,7 @@ static void DrawHomeTileText(const HomePageView &view, int i, bool focused)
     if (label == NULL || label[0] == '\0')
         return;
     const bool metro = tile.look == UI_TILE_LOOK_METRO;
-    const float grow = focused ? 1.06f : 1.0f;
+    const float grow = focused ? HomeTileGrow(b) : 1.0f;
     const float w = b.w * grow, h = b.h * grow, x = b.x - (w - b.w) * 0.5f, y = b.y - (h - b.h) * 0.5f;
     const bool action = tile.kind == UI_TILE_KIND_ACTION ||
                         (tile.kind != UI_TILE_KIND_PICTURE && view.tiles[i].titleId == 0 && !view.tiles[i].favourites);
@@ -22779,8 +23180,7 @@ static void KeepHomeParts(int which)
 // to be faded (HomePageFade): only when they'd be, and not pulled back.
 static bool HomeWidgetsByPage()
 {
-    const UiHomeLayout &lay = HomeLayoutNow();
-    return lay.pagePeek > 0 && lay.pagePeekOpacity < 100 && g_explodeT <= 0.0f;
+    return HomeLayoutNow().pagePeek > 0 && g_explodeT <= 0.0f;
 }
 
 // The widgets, a page at a time, each as solid as its page is - then those
@@ -22889,6 +23289,12 @@ void RenderHomeFrame(HomePageView &view, const UiHint *hints, int hintCount)
     DarkThemeScope darkScope(!plainLight);
     if (!g_Initialized)
         return;
+    g_startupHomeDrawn = true;
+    g_softArtHome = picked || (g_homeArtTitle == 0 && g_homeWallFallback && g_homeWallTex != NULL)
+                        ? SOFT_ART_HOME : g_homeArtTitle; // for the page after this one
+    if (UiStartupCovers())
+        StartupWaitsForArt(g_homeBackground == UI_HOME_BG_CUSTOM && g_homeWallTex == NULL && HasHomeWallpaper(),
+                           "wallpaper", 0);
     HomeTilesScope tiles; // Home's games as its own settings say
 
     g_storeFrame++;
@@ -26837,6 +27243,240 @@ static D3DCOLOR QueueStatusColor(QueueRowTone tone)
     }
 }
 
+// ---------------------------------------------------------------------------
+// The profile's page
+// ---------------------------------------------------------------------------
+//
+// Its picture, name and totals stay at the top; the games go by under them,
+// three across. The focused game's colours are the page's, as on Home.
+
+struct ProfileLayout
+{
+    float picX, picY, picS;
+    float headY;           // the heading over the cards
+    float top, bottom;     // where the cards show
+    int columns;
+    float cardW, cardH, gap;
+};
+
+static ProfileLayout LayOutProfilePage()
+{
+    ProfileLayout L;
+    L.picS = RS(104.0f);
+    L.picX = g_M.contentX;
+    L.picY = g_M.headerY;
+    L.headY = L.picY + L.picS + S(26.0f);
+    L.top = L.headY + LineHeight(0.88f) * 1.2f + S(12.0f);
+    L.bottom = PageRowsBottom();
+    L.gap = S(14.0f);
+    const float w = g_M.contentW - S(18.0f); // the scroll bar's, at the right
+    L.columns = (int)((w + L.gap) / (S(334.0f) + L.gap));
+    if (L.columns < 1)
+        L.columns = 1;
+    L.cardW = floorf((w - L.gap * (L.columns - 1)) / L.columns);
+    L.cardH = RS(116.0f);
+    return L;
+}
+
+int UiProfileColumns() { return LayOutProfilePage().columns; }
+
+int UiProfileRows()
+{
+    const ProfileLayout L = LayOutProfilePage();
+    const int rows = (int)((L.bottom - L.top + L.gap) / (L.cardH + L.gap));
+    return rows > 1 ? rows : 1;
+}
+
+void RenderProfileFrame(ProfilePageView &view, const UiHint *hints, int hintCount)
+{
+    if (!g_Initialized)
+        return;
+
+    const ProfileLayout L = LayOutProfilePage();
+    if (view.index >= view.itemCount) view.index = view.itemCount - 1;
+    if (view.index < 0) view.index = 0;
+
+    // By whole rows: a row half under the page's top would only be faded out,
+    // and leave a gap there.
+    const float step = L.cardH + L.gap, height = L.bottom - L.top;
+    const int rows = (view.itemCount + L.columns - 1) / L.columns, row = view.index / L.columns;
+    const int fit = UiProfileRows(), mostRows = rows > fit ? rows - fit : 0;
+    int topRow = (int)(view.scroll / step + 0.5f);
+    if (row >= topRow + fit) topRow = row - fit + 1;
+    if (row < topRow) topRow = row;
+    if (topRow > mostRows) topRow = mostRows;
+    view.scroll = topRow * step;
+    const float most = mostRows * step;
+    static ScrollGlide glide = { NULL, 0.0f, 0 };
+    static const char page = 0;
+    const float scroll = GlideScroll(glide, &page, view.scroll);
+
+    int first = (int)(scroll / step) * L.columns, last = ((int)((scroll + height) / step) + 1) * L.columns;
+    if (first < 0) first = 0;
+    if (last > view.itemCount) last = view.itemCount;
+
+    const int gameCount = (view.games != NULL && view.gameCount > 0) ? view.gameCount : 0;
+    Icon *icons = NULL;
+    if (gameCount > 0)
+    {
+        EnsureIconsLoaded(view.games, gameCount);
+        icons = (g_iconCount == gameCount) ? g_icons : NULL;
+    }
+
+    // Its colours once the highlight has rested on it: each game looked at
+    // is a picture to fetch.
+    static unsigned long resting = 0;
+    static double restingSince = 0.0;
+    const unsigned long focused = view.itemCount > 0 ? view.items[view.index].titleId : 0;
+    static unsigned long shown = 0;
+    if (focused != resting)
+    {
+        resting = focused;
+        restingSince = TimerMs();
+    }
+    if (shown == 0 || TimerMs() - restingSince >= 350.0)
+        shown = resting;
+    if (shown != 0)
+        UiSetPageArt(shown);
+
+    BeginPageFrame();
+    const bool showToast = ToastVisibleThisFrame();
+    ButtonHint footer[MAX_FOOTER_HINTS];
+    LayoutFooter(hints, hintCount, footer); // drawn over the page by EndFrame
+
+    // The covers of what isn't in the library.
+    g_storeFrame++;
+    {
+        unsigned long want[MAX_STORE_COVERS];
+        int wantCount = 0;
+        for (int i = first; i < last; ++i)
+        {
+            const ProfileGameView &item = view.items[i];
+            if (item.libraryIndex < 0 && item.titleId != 0 && StoreCoverFor(item.titleId) == NULL &&
+                wantCount < MAX_STORE_COVERS)
+                want[wantCount++] = item.titleId;
+        }
+        RequestMissingStoreCovers(want, wantCount);
+    }
+
+    const float pad = S(10.0f), artS = L.cardH - pad * 2.0f;
+    const float textX = artS + pad * 2.0f + S(6.0f), textW = L.cardW - textX - S(16.0f);
+    const float nameH = LineHeight(0.85f) * 1.2f, lineH = LineHeight(0.7f) * 1.2f, barH = S(5.0f);
+
+    // --- Pass 1: quads ---
+    DrawFrameBase(false);
+
+    const float r = UI_ROUNDED_CORNERS ? L.picS * 0.5f : 0.0f;
+    if (g_gamerPicture != NULL)
+        TextureRound(g_gamerPicture, L.picX, L.picY, L.picS, L.picS, r, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF, 0xFFFFFFFF);
+    else
+        FillRound(L.picX, L.picY, L.picS, L.picS, r, COL_SURFACE);
+
+    for (int i = first; i < last; ++i)
+    {
+        const ProfileGameView &item = view.items[i];
+        const float x = g_M.contentX + (i % L.columns) * (L.cardW + L.gap);
+        const float y = floorf(L.top + (i / L.columns) * step - scroll);
+        const float fade = EdgeFade(y, L.cardH, L.top, L.bottom);
+        if (fade <= 0.0f)
+            continue;
+        SetDrawFade(fade);
+        const PageItem in(x + L.cardW * 0.5f, y + L.cardH * 0.5f);
+        const bool on = i == view.index;
+        FillRound(x, y, L.cardW, L.cardH, g_M.radius, on ? COL_SURFACE_HI : COL_SURFACE);
+        if (on)
+        {
+            FocusRing(x, y, L.cardW, L.cardH, g_M.radius);
+            NoteFocusedTile(x + pad, y + pad, artS, artS, R(6.0f));
+        }
+
+        const bool have = item.libraryIndex >= 0 && item.libraryIndex < gameCount;
+        const Icon *icon = icons != NULL && have ? &icons[item.libraryIndex] : NULL;
+        D3DTexture *art = have ? BoxArtFor(GameCoverKey(view.games[item.libraryIndex])) : StoreCoverFor(item.titleId);
+        DrawCoverSquare(art, icon, x + pad, y + pad, artS);
+        if (art == NULL && (icon == NULL || icon->texture == NULL))
+            DrawNavIcon(NAV_ICON_LIBRARY, x + pad + artS * 0.5f, y + pad + artS * 0.5f, artS * 0.45f, COL_DIM);
+
+        if (item.fraction >= 0.0f)
+        {
+            const float by = y + L.cardH - pad - S(3.0f) - barH;
+            FillRound(x + textX, by, textW, barH, barH * 0.5f, COL_TRACK);
+            float w = textW * Clamp01(item.fraction);
+            if (w > 0.0f)
+                FillRound(x + textX, by, w < barH ? barH : w, barH, barH * 0.5f, COL_GREEN);
+        }
+    }
+    SetDrawFade(1.0f);
+    NoteDropAnchor(g_M.contentX + S(290.0f), L.headY - S(6.0f)); // X's sorts, at the heading they change
+    DrawScrollbarRange(L.top, fit * step - L.gap, fit * step - L.gap, most, scroll);
+    if (view.reading && view.itemCount == 0)
+        SetupSpinner(g_M.contentX + g_M.contentW * 0.5f, L.top + height * 0.4f, S(16.0f), 1.0f);
+    DrawBusyShapes();
+    DrawHeaderQuads(showToast);
+
+    // --- Pass 2: text ---
+    g_UiFont.Begin();
+
+    // The name where a page's title goes, beside the picture.
+    const float x0 = g_M.contentX, w0 = g_M.contentW, beside = L.picS + S(24.0f);
+    g_M.contentX += beside;
+    g_M.contentW -= beside;
+    DrawHeaderText(view.gamertag != NULL ? view.gamertag : "", NULL, showToast);
+    float sx = g_M.contentX;
+    const float statH = LineHeight(1.0f) * 1.15f, labelH = LineHeight(0.7f) * 1.2f;
+    const float statY = L.picY + L.picS - statH - labelH;
+    for (int s = 0; s < PROFILE_STATS; ++s)
+    {
+        if (view.statValues[s] == NULL)
+            continue;
+        const float valueW = TextWidth(view.statValues[s], 1.0f, true), nameW = TextWidth(view.statNames[s], 0.7f);
+        const float w = valueW > nameW ? valueW : nameW;
+        if (sx + w > g_M.contentX + g_M.contentW)
+            break;
+        TextMid(sx, statY + statH * 0.5f, 1.0f, COL_TEXT, view.statValues[s], 0, 0.0f, true);
+        TextMid(sx, statY + statH + labelH * 0.5f, 0.7f, COL_TEXT2, view.statNames[s]);
+        sx += w + S(36.0f);
+    }
+    g_M.contentX = x0;
+    g_M.contentW = w0;
+    DrawBusyText();
+
+    if (view.itemCount > 0)
+        TextFit(x0, L.headY, 0.88f, COL_TEXT, view.heading, w0, true);
+    else if (!view.reading && view.emptyLine != NULL)
+        TextFit(x0, L.headY, 0.85f, COL_TEXT2, view.emptyLine, w0);
+
+    for (int i = first; i < last; ++i)
+    {
+        const ProfileGameView &item = view.items[i];
+        const float x = x0 + (i % L.columns) * (L.cardW + L.gap);
+        const float y = floorf(L.top + (i / L.columns) * step - scroll);
+        const float fade = EdgeFade(y, L.cardH, L.top, L.bottom);
+        if (fade <= 0.0f)
+            continue;
+        SetDrawFade(fade);
+        const PageItem in(x + L.cardW * 0.5f, y + L.cardH * 0.5f);
+        // The name and its lines above the bar, in the middle without one.
+        const int lines = (item.progress != NULL ? 1 : 0) + (item.played[0] != '\0' ? 1 : 0);
+        const float room = L.cardH - (item.fraction >= 0.0f ? pad + S(3.0f) + barH : 0.0f);
+        float ty = y + (room - nameH - lines * lineH) * 0.5f;
+        TextMid(x + textX, ty + nameH * 0.5f, 0.85f, COL_TEXT, item.name, ATGFONT_TRUNCATED, textW, true);
+        ty += nameH;
+        if (item.progress != NULL)
+        {
+            TextMid(x + textX, ty + lineH * 0.5f, 0.7f, COL_TEXT2, item.progress, ATGFONT_TRUNCATED, textW);
+            ty += lineH;
+        }
+        if (item.played[0] != '\0')
+            TextMid(x + textX, ty + lineH * 0.5f, 0.7f, COL_TEXT2, item.played, ATGFONT_TRUNCATED, textW);
+    }
+    SetDrawFade(1.0f);
+    g_UiFont.SetScaleFactors(1.0f, 1.0f);
+    g_UiFont.End();
+
+    EndFrame();
+}
+
 void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount)
 {
     if (!g_Initialized)
@@ -26985,6 +27625,14 @@ void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount)
         }
         RequestMissingStoreCovers(want, wantCount);
     }
+
+    // Behind it, the game that's downloading.
+    for (int i = 0; i < count; ++i)
+        if (view.rows[i].tone == QUEUE_ROW_ACTIVE && view.rows[i].titleId != 0 && view.rows[i].titleId != INDIE_TITLE_ID)
+        {
+            UiSetPageArt(view.rows[i].titleId);
+            break;
+        }
 
     // --- Pass 1: quads ---
     DrawFrameBase(g_sidebar.focused);

@@ -1640,6 +1640,9 @@ static DWORD WINAPI StoreArtEntry(LPVOID)
             pixels = DecodeArt(request.titleId, request.kind, bytes, size, &w, &h);
             free(bytes);
         }
+        static unsigned long soft[SOFT_ART_W * SOFT_ART_H]; // this one thread's
+        if (pixels != NULL && request.kind == STORE_ART_BACKGROUND)
+            SoftenArt(pixels, w, h, soft);
 
         EnterCriticalSection(&g_lock);
         g_working.done = true;
@@ -1654,6 +1657,8 @@ static DWORD WINAPI StoreArtEntry(LPVOID)
         data.pixels = pixels;
         data.width = w;
         data.height = h;
+        if (request.kind == STORE_ART_BACKGROUND)
+            memcpy(data.soft, soft, sizeof(data.soft));
         LeaveCriticalSection(&g_lock);
     }
     return 0;
@@ -1758,6 +1763,83 @@ void RequestStoreArt(unsigned long titleId, StoreArtKind kind)
 
     if (slot >= 0)
         SetEvent(g_wake);
+}
+
+// Averaged down, then blurred by three passes of a box across and down -
+// close to a real blur, an eighth of the picture wide. Brighter than
+// SOFT_ART_MOST is scaled down to it, and the colour pushed up a little to
+// make up for being so dark. About 3 ms.
+#define SOFT_ART_REACH 3
+#define SOFT_ART_MOST  92.0f
+#define SOFT_ART_COLOUR 1.35f
+void SoftenArt(const unsigned long *pixels, int width, int height, unsigned long *out)
+{
+    const int n = SOFT_ART_W * SOFT_ART_H;
+    float *a = (float *)malloc(sizeof(float) * n * 6);
+    if (a == NULL || width < 1 || height < 1)
+    {
+        free(a);
+        memset(out, 0, sizeof(unsigned long) * n);
+        return;
+    }
+    float *b = a + n * 3;
+    for (int y = 0; y < SOFT_ART_H; ++y)
+        for (int x = 0; x < SOFT_ART_W; ++x)
+        {
+            // Nine places in its cell are plenty, under the blur.
+            float sum[3] = { 0.0f, 0.0f, 0.0f };
+            for (int k = 0; k < 9; ++k)
+            {
+                const int sx = (int)((x + (k % 3) * 0.33f + 0.17f) * width / SOFT_ART_W);
+                const int sy = (int)((y + (k / 3) * 0.33f + 0.17f) * height / SOFT_ART_H);
+                const unsigned long c = pixels[(sy < height ? sy : height - 1) * width + (sx < width ? sx : width - 1)];
+                sum[0] += (float)((c >> 16) & 0xFF);
+                sum[1] += (float)((c >> 8) & 0xFF);
+                sum[2] += (float)(c & 0xFF);
+            }
+            for (int c = 0; c < 3; ++c)
+                a[(y * SOFT_ART_W + x) * 3 + c] = sum[c] / 9.0f;
+        }
+    for (int pass = 0; pass < 6; ++pass)
+    {
+        const bool across = (pass & 1) == 0;
+        for (int y = 0; y < SOFT_ART_H; ++y)
+            for (int x = 0; x < SOFT_ART_W; ++x)
+            {
+                float sum[3] = { 0.0f, 0.0f, 0.0f };
+                for (int d = -SOFT_ART_REACH; d <= SOFT_ART_REACH; ++d)
+                {
+                    int sx = across ? x + d : x, sy = across ? y : y + d;
+                    sx = sx < 0 ? 0 : (sx >= SOFT_ART_W ? SOFT_ART_W - 1 : sx);
+                    sy = sy < 0 ? 0 : (sy >= SOFT_ART_H ? SOFT_ART_H - 1 : sy);
+                    const float *from = a + (sy * SOFT_ART_W + sx) * 3;
+                    sum[0] += from[0];
+                    sum[1] += from[1];
+                    sum[2] += from[2];
+                }
+                float *to = b + (y * SOFT_ART_W + x) * 3;
+                for (int c = 0; c < 3; ++c)
+                    to[c] = sum[c] / (SOFT_ART_REACH * 2 + 1);
+            }
+        float *t = a;
+        a = b;
+        b = t;
+    }
+    for (int i = 0; i < n; ++i)
+    {
+        const float *p = a + i * 3;
+        const float luma = p[0] * 0.299f + p[1] * 0.587f + p[2] * 0.114f;
+        const float scale = luma > SOFT_ART_MOST ? SOFT_ART_MOST / luma : 1.0f;
+        unsigned long c = 0xFF;
+        for (int k = 0; k < 3; ++k)
+        {
+            float v = (luma + (p[k] - luma) * SOFT_ART_COLOUR) * scale;
+            v = v < 0.0f ? 0.0f : (v > 255.0f ? 255.0f : v);
+            c = (c << 8) | (unsigned long)(v + 0.5f);
+        }
+        out[i] = c;
+    }
+    free(a < b ? a : b); // the two halves of one block
 }
 
 // LoadArt's own order, with nothing fetched.

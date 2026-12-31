@@ -32,6 +32,7 @@ end-to-end on real hardware against a real 27-game library.
 #include "LibraryCache.h"
 #include "Recents.h"
 #include "Achievements.h"
+#include "GamesPlayed.h"
 #include "PngDecode.h" // PngFree, for the achievement pictures
 #include "StorageScan.h" // StartStorageScan, for the Storage page
 #include "UiSound.h"
@@ -122,6 +123,7 @@ extern "C" LONG XexGetProcedureAddress(HANDLE module, DWORD ordinal, PVOID *outA
 // With the game's art behind Home: what's there for a game with none - the
 // theme's background (unset), or "wallpaper", your own (issue #91).
 #define HOME_WALL_FALLBACK_KEY "home-wallpaper-fallback: "
+#define HOME_OTHER_PAGES_KEY "home-other-pages: " // "plain": the game's colours aren't behind them
 #define HOME_WALLPAPER_KEY "home-wallpaper: "   // before home-background: "off" meant the theme's
 #define THEME_KEY "theme: "                // series (unset), xbox360, original or light
 #define ACCENT_KEY "accent: "              // an accent name, or unset for the theme's own
@@ -1330,7 +1332,8 @@ static void StepCarouselShow(int *show, int step)
 }
 
 // A carousel's title, for over its row: what it shows - "Recently played"
-// for everything by when it was played, as the Recent row is.
+// for everything by when it was played, as the Recent row is, and "Recently
+// added" by when it was installed.
 static const char *CarouselTitle(int show, int order)
 {
     show = LiveShow(show);
@@ -1339,8 +1342,8 @@ static const char *CarouselTitle(int show, int order)
                                                               "Apps", "Emulators", "Ports", "Favourites" };
     if (ShowIsCollection(show))
         return CarouselShowName(show);
-    if ((show == CAROUSEL_SHOW_ALL || show == CAROUSEL_SHOW_APPS) && order == 1)
-        return TrEnglish("Recently played");
+    if ((show == CAROUSEL_SHOW_ALL || show == CAROUSEL_SHOW_APPS) && order > 0)
+        return TrEnglish(order == 1 ? "Recently played" : "Recently added");
     return TrEnglish(kTitles[show < 0 || show >= CAROUSEL_SHOW_COUNT ? 0 : show]);
 }
 static const char *const kCarouselOrderNames[3] = { "A to Z", "Played lately", "Added lately" };
@@ -1927,6 +1930,7 @@ enum TileAction
     TILE_GO_REDEEM,   // redeem a code
     TILE_GO_SURPRISE, // a game from the library, picked at random, started
     TILE_GO_APP,      // an app, homebrew or emulator of yours: the tile's app
+    TILE_GO_PROFILE,  // the signed-in profile's page
     TILE_GO_COUNT
 };
 struct TileActionDef
@@ -1936,7 +1940,7 @@ struct TileActionDef
     int icon;
 };
 static const TileActionDef kTileActions[TILE_GO_COUNT] = {
-    { "edit-home", "Customize home", UI_NAVICON_HOME },   { "games", "Games", UI_NAVICON_LIBRARY },
+    { "edit-home", "Edit Home", UI_NAVICON_HOME },        { "games", "Games", UI_NAVICON_LIBRARY },
     { "favourites", "Favourites", UI_NAVICON_STAR },       { "apps", "Apps", UI_NAVICON_APPS },
     { "homebrew", "Homebrew", UI_NAVICON_HOMEBREW },       { "emulators", "Emulators", UI_NAVICON_EMULATORS },
     { "store", "Store", UI_NAVICON_STORE },                { "queue", "Queue", UI_NAVICON_QUEUE },
@@ -1951,6 +1955,7 @@ static const TileActionDef kTileActions[TILE_GO_COUNT] = {
     { "gamercard", "Gamer card", UI_NAVICON_GAMERCARD },   { "players", "Recent players", UI_NAVICON_PLAYERS },
     { "redeem", "Redeem code", UI_NAVICON_TICKET },        { "surprise", "Surprise me", UI_NAVICON_SHUFFLE },
     { "app", "An app", UI_NAVICON_APPS },
+    { "profile", "Profile", UI_NAVICON_TROPHY },
 };
 // The Pages widget's buttons, in their order on Home: the option that shows
 // each, what A on it does, the page it's of, and its name. Each can have an
@@ -3263,15 +3268,53 @@ static const char *const kThemeLooks[UI_THEME_COUNT] = {
 
 // The Omni360 theme's look: what someone new starts with (see
 // WriteNewUserDefaults), so picking it is Omni360 as it comes - the game's
-// own art behind Home, and Portrait tiles.
-static const char kOmni360Look[] = "tile-style: portrait\nhome-background: game\nfont: open-sans\n"
-                                   "home-buttons: flat\nhome-sounds: felt\n";
+// own art behind Home, Portrait tiles, and three pages, one under another, so
+// that what Omni360 has is there to be found without setting any of it up.
+// Changed here, it needs a higher BUILT_IN_THEMES_VERSION and a new preview
+// (tools/make_theme_preview.py).
+static const char kOmni360Look[] =
+    "tile-style: portrait\nhome-background: game\nfont: open-sans\nhome-buttons: flat\nhome-sounds: felt\n"
+    // Three pages in a column, the next one's top showing at the foot.
+    "home-page-columns: 3\nhome-page-peek: 25\nhome-page-peek-opacity: 50\nhome-dim-1a: 35\nhome-dim-1b: 45\n"
+    // The first: the games, the ones played last at the front - all of them,
+    // so there's a row before anything has been played - under the one
+    // picked's name. A download shows itself in the corner while there's one.
+    "carousel-order: played\ncarousel-name: hidden\nhome-name: 0,44\nhome-name-align: left\nhome-name-cover: hidden\n"
+    "home-name-count: hidden\nhome-name-logo: shown\nhome-name-size: 140\nhome-name-genre: shown\n"
+    "home-name-achievements: shown\nhome-name-time-played: shown\nhome-name-page: 1\nhome-carousel-y: 24\n"
+    "home-downloads: 100,34\nhome-downloads-idle: hidden\nhome-downloads-cover: shown\n"
+    "home-downloads-background: plate\nhome-downloads-page: 1\n"
+    // The second: what's new here, favourites, a game at random, your
+    // profile, and the drive's room.
+    "home-storage: 100,82\nhome-storage-page: 1a\nhome-storage-background: plate\n"
+    "home-storage-background-colour: hsv 0 0 14\nhome-storage-background-opacity: 100\nhome-storage-sheen: on\n"
+    "home-storage-corners: 10\nhome-storage-box-width: 14\nhome-storage-box-height: 15\n"
+    "carousel-page-1a: show=all order=added limit=12 ends=stop row=5 col=0\ncarousel-page-1a-size: 13\n"
+    "carousel-page-1a-title: shown\n"
+    "home-tile-1: look=series cols=22 tall=15 at=0,24 shows=favourites favourites=spotlight color=theme name=always page=1a\n"
+    "home-tile-2: look=series cols=12 tall=15 at=22,24 shows=action action=surprise color=theme icon=default name=always page=1a\n"
+    "home-tile-3: look=series cols=12 tall=15 at=34,24 shows=action action=profile color=theme icon=default name=always page=1a\n"
+    // The third: the Store, and where the look is changed.
+    "home-tile-4: look=series cols=36 tall=26 at=0,5 shows=featured recent=1 color=theme name=always page=1b\n"
+    "home-tile-5: look=series cols=24 tall=13 at=36,5 shows=featured recent=2 color=theme name=always page=1b\n"
+    "home-tile-6: look=series cols=24 tall=13 at=36,18 shows=featured recent=3 color=theme name=always page=1b\n"
+    "home-tile-7: look=series cols=15 tall=8 at=0,31 shows=action action=store color=theme icon=default name=always icon-at=top-left page=1b\n"
+    "home-tile-8: look=series cols=15 tall=8 at=15,31 shows=action action=themes color=theme icon=default name=always icon-at=top-left page=1b\n"
+    "home-tile-9: look=series cols=15 tall=8 at=30,31 shows=action action=wallpapers color=theme icon=default name=always icon-at=top-left page=1b\n"
+    "home-tile-10: look=series cols=15 tall=8 at=45,31 shows=action action=edit-home color=theme icon=default name=always icon-at=top-left page=1b\n";
 
 static bool WallFallbackSetting()
 {
     char value[16];
     GetSettingsShort(HOME_WALL_FALLBACK_KEY, value, sizeof(value));
     return _stricmp(value, "wallpaper") == 0;
+}
+
+static bool OtherPagesSetting()
+{
+    char value[16];
+    GetSettingsShort(HOME_OTHER_PAGES_KEY, value, sizeof(value));
+    return _stricmp(value, "plain") != 0;
 }
 
 static int HomeBackgroundSetting()
@@ -4681,6 +4724,65 @@ static void ScanShelf(Shelf &shelf, bool byFolder = false)
     // by its name - its folder's, or an Original Xbox one's own.
     for (int i = 0; i < shelf.count; ++i)
         shelf.coverKeys[i] = HomebrewCoverKey(shelf.items[i].displayName);
+}
+
+// The lists as last read, kept for the next start as the library is
+// (LibraryCache.h): Home shows them at once, and the folders are read again
+// behind it, into g_shelfFresh, for the main loop to take.
+#define SHELVES_BEHIND_NONE    0
+#define SHELVES_BEHIND_READING 1 // the startup thread has g_shelfFresh
+#define SHELVES_BEHIND_READ    2 // for TakeShelvesReadBehind
+static volatile LONG g_shelvesBehind = SHELVES_BEHIND_NONE;
+
+// Read once, and not being read again behind: another read can start.
+static bool ShelvesFree()
+{
+    return g_shelvesRead && g_shelvesBehind == SHELVES_BEHIND_NONE;
+}
+
+static void KeptShelvesOf(Shelf *shelves, KeptShelf *kept, std::string &folders)
+{
+    folders.clear();
+    for (int s = 0; s < SHELF_COUNT; ++s)
+    {
+        Shelf &shelf = shelves[s];
+        kept[s].items = shelf.items;
+        kept[s].maxItems = MAX_SHELF_ITEMS;
+        kept[s].count = &shelf.count;
+        kept[s].found = shelf.found;
+        kept[s].foundCount = shelf.pathCount;
+        folders += kShelfKeys[s];
+        for (int p = 0; p < shelf.pathCount; ++p)
+        {
+            char depth[16];
+            _snprintf(depth, sizeof(depth), "@%d|", shelf.depths[p]);
+            depth[sizeof(depth) - 1] = '\0';
+            folders += std::string(shelf.paths[p]) + depth;
+        }
+    }
+}
+
+// On the thread that read them.
+static void KeepShelves(Shelf *shelves)
+{
+    KeptShelf kept[SHELF_COUNT];
+    std::string folders;
+    KeptShelvesOf(shelves, kept, folders);
+    SaveShelfCache(folders.c_str(), kept, SHELF_COUNT);
+}
+
+// The lists from last time into g_shelves, whose folders are known already.
+static bool UseKeptShelves()
+{
+    KeptShelf kept[SHELF_COUNT];
+    std::string folders;
+    KeptShelvesOf(g_shelves, kept, folders);
+    if (!LoadShelfCache(folders.c_str(), kept, SHELF_COUNT))
+        return false;
+    for (int s = 0; s < SHELF_COUNT; ++s)
+        for (int i = 0; i < g_shelves[s].count; ++i)
+            g_shelves[s].coverKeys[i] = HomebrewCoverKey(g_shelves[s].items[i].displayName);
+    return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -7320,12 +7422,13 @@ static void PumpWantedCovers()
     int n = TakeWantedCovers(list, 64);
     if (n == 0)
         return;
+    const int drawn = n;
     if (g_coverPrefetchFits)
     {
         for (int i = 0; i < g_coverPrefetchCount; ++i)
             list[n++] = g_coverPrefetch[i];
     }
-    RequestCoverArt(list, n);
+    RequestCoverArt(list, n, drawn);
 }
 
 // Indie games all carry the Indie Games title's ID, so each is given a key
@@ -8114,13 +8217,15 @@ static void RescanFolders(Library &lib, const char *gamesPath, SettingsOutcome &
 static void RescanShelves(const Library &lib)
 {
     RenderStatusFrame(Tr(STR_SCANNING), Tr(STR_LOOKING_FOR_APPS_HOMEBREW_AND), NULL);
-    while (!g_shelvesRead)
+    while (!g_shelvesRead || g_shelvesBehind == SHELVES_BEHIND_READING)
         Sleep(20);
+    InterlockedExchange(&g_shelvesBehind, SHELVES_BEHIND_NONE); // this read is newer
     for (int s = 0; s < SHELF_COUNT; ++s)
     {
         ReadShelfFolders(g_shelves[s], s);
         ScanShelf(g_shelves[s], s == SHELF_PORTS);
     }
+    KeepShelves(g_shelves);
     g_shelfPathsNewer = false; // a read that couldn't start may have set it
     RequestLibraryCovers(lib); // theirs are asked for after the library's
 }
@@ -10411,6 +10516,7 @@ enum EditScreenRow
     EDIT_S_WALLPAPER, // the wallpaper picked: A picks another
     EDIT_S_SOLID,     // the Solid colour background's colour
     EDIT_S_DIM,       // the background darkened
+    EDIT_S_OTHER_PAGES, // its colours behind the other pages, or not
     EDIT_S_FLOOR,     // NXE's floor over it, shown or not
     EDIT_S_FLOOR_COLOUR,
     EDIT_S_FLOOR_HEIGHT,
@@ -10637,6 +10743,8 @@ static bool ScreenRowShown(int row)
         return bg == UI_HOME_BG_CUSTOM || (bg == UI_HOME_BG_GAME && WallFallbackSetting());
     if (row == EDIT_S_WALL_FALLBACK)
         return bg == UI_HOME_BG_GAME;
+    if (row == EDIT_S_OTHER_PAGES)
+        return bg == UI_HOME_BG_GAME || bg == UI_HOME_BG_CUSTOM;
     if (row == EDIT_S_FOCUS_GLOW)
         return lay.focusStyle != UI_FOCUS_RING;
     if (row >= EDIT_S_BTN_SHAPE && row <= EDIT_S_BTN_OTHERS)
@@ -11045,7 +11153,7 @@ static int DuplicateHomeTile(UiHomeLayout &lay, int t)
     return slot;
 }
 
-// A new tile: Customize home, square, in the first place on the grid it
+// A new tile: Edit Home, square, in the first place on the grid it
 // fits without covering another tile. Its index, or -1 with no room left.
 static int AddHomeTile()
 {
@@ -12773,6 +12881,10 @@ static void PublishEdit()
             rows[EDIT_S_DIM].help = "Darken the background on this page, so what's over it reads better. Pages "
                                     "you haven't set take page 1's.";
         }
+        TunerText(rows[EDIT_S_OTHER_PAGES], "Other pages", OtherPagesSetting() ? "Its colours" : "Plain");
+        rows[EDIT_S_OTHER_PAGES].help = "Behind the Queue, Settings and the rest: the soft colours of what's behind "
+                                        "Home, or the theme's plain background. The Queue has the game that's "
+                                        "downloading.";
         TunerToggle(rows[EDIT_S_FLOOR], "NXE floor", lay.floor != 0);
         rows[EDIT_S_FLOOR].help = "A floor over the background, as the NXE dashboard had, for the games to stand on.";
         TunerColour(rows[EDIT_S_FLOOR_COLOUR], "Floor colour", COLOUR_TARGET_FLOOR, 0);
@@ -13823,8 +13935,9 @@ static void PointArtAtTheme(const char *themeFolderName)
 // by the app: a theme.txt of settings any theme can have. Written when it's
 // missing, or when it's Omni360's and older than this version - never over
 // a theme of yours, even one of the same name.
-#define BUILT_IN_THEMES_VERSION 5 // 2: buttons, icons and sounds spelled out; 3: format 2; 4: one, Omni360;
-                                  // 5: what a new user sees (it was black with a glow), with a preview picture
+#define BUILT_IN_THEMES_VERSION 6 // 2: buttons, icons and sounds spelled out; 3: format 2; 4: one, Omni360;
+                                  // 5: what a new user sees (it was black with a glow), with a preview picture;
+                                  // 6: three pages
 
 static bool DeleteFolderTree(const char *path, int depth);
 
@@ -14019,6 +14132,7 @@ static void ReloadLook()
     ApplyFontSetting();
     UiSetHomeBackground(HomeBackgroundSetting());
     UiSetHomeWallFallback(WallFallbackSetting());
+    UiSetPageArtShown(OtherPagesSetting());
     UiSetCarouselStyle(CarouselStyleSetting());
     ApplyCarouselLook();
     ApplyHomeLayout();
@@ -16073,6 +16187,13 @@ static void EditPanelStep(int step)
             if (on)
                 RequestHomeWallpaper();
         }
+        else if (srow == EDIT_S_OTHER_PAGES)
+        {
+            const bool on = !OtherPagesSetting();
+            if (!SetSettingsValue(HOME_OTHER_PAGES_KEY, on ? "" : "plain"))
+                ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+            UiSetPageArtShown(on);
+        }
 
         else if (srow == EDIT_S_BUTTONS)
             StepArtOrFile(&lay.buttons, lay.buttonsFile, sizeof(lay.buttonsFile), ART_BUTTONS, step, 4);
@@ -18041,38 +18162,13 @@ static bool LoadGamerPictureCache(unsigned long long xuid, unsigned long *pixels
     return ok && read == want;
 }
 
-// The signed-in profile's picture, kept for next time. Its offline XUID by
-// its gamertag, which is how the profile list knows it.
-static void SaveGamerPictureCache(DWORD user, const unsigned long *pixels)
-{
-    char name[XUSER_NAME_SIZE];
-    if (XUserGetName(user, name, sizeof(name)) != ERROR_SUCCESS)
-        return;
-    static ProfileEntry profiles[WHO_PICTURES_MAX];
-    const int count = ListProfiles(profiles, WHO_PICTURES_MAX);
-    for (int i = 0; i < count; ++i)
-    {
-        if (strcmp(profiles[i].gamertag, name) != 0)
-            continue;
-        char folder[MAX_PATH], path[MAX_PATH];
-        OwnDataPath("Gamerpics", folder, sizeof(folder), false);
-        CreateDirectoryA(folder, NULL);
-        GamerPictureCachePath(profiles[i].xuid, path, sizeof(path));
-        HANDLE file = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
-        if (file == INVALID_HANDLE_VALUE)
-            return;
-        DWORD written = 0;
-        WriteFile(file, pixels, GAMER_PICTURE_SIZE * GAMER_PICTURE_SIZE * sizeof(unsigned long), &written, NULL);
-        CloseHandle(file);
-        return;
-    }
-}
-
 // A signed-in profile's offline XUID - what its own picture is kept by -
-// by its gamertag, as the profile list knows it: one signed in to Xbox Live
-// reports its online XUID instead.
+// from XAM, or by its gamertag, as the profile list knows it, where XAM only
+// gives its online one.
 static bool SignedInProfileXuid(DWORD user, unsigned long long *xuid)
 {
+    if (SignedInOfflineXuid(user, xuid))
+        return true;
     char name[XUSER_NAME_SIZE];
     if (XUserGetName(user, name, sizeof(name)) != ERROR_SUCCESS)
         return false;
@@ -18087,6 +18183,24 @@ static bool SignedInProfileXuid(DWORD user, unsigned long long *xuid)
         }
     }
     return false;
+}
+
+// The signed-in profile's picture, kept for next time.
+static void SaveGamerPictureCache(DWORD user, const unsigned long *pixels)
+{
+    unsigned long long xuid = 0;
+    if (!SignedInProfileXuid(user, &xuid))
+        return;
+    char folder[MAX_PATH], path[MAX_PATH];
+    OwnDataPath("Gamerpics", folder, sizeof(folder), false);
+    CreateDirectoryA(folder, NULL);
+    GamerPictureCachePath(xuid, path, sizeof(path));
+    HANDLE file = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    if (file == INVALID_HANDLE_VALUE)
+        return;
+    DWORD written = 0;
+    WriteFile(file, pixels, GAMER_PICTURE_SIZE * GAMER_PICTURE_SIZE * sizeof(unsigned long), &written, NULL);
+    CloseHandle(file);
 }
 
 // Set when a profile's own picture changes, so Home's shows it again.
@@ -20472,8 +20586,17 @@ struct Shell
     // from the nav row, so coming back lands on that icon, not the shelf.
     // gameFromHome: the game page was opened from Home's shelf, so B goes
     // back there rather than to the Games grid it is drawn over.
+    // gameFromProfile, with it: opened from the profile's page, so B goes
+    // back to that.
     bool homeReturnToNav;
     bool gameFromHome;
+    bool gameFromProfile;
+
+    // The profile's page: the card under the highlight, and how they're
+    // sorted (ProfileSort).
+    int profileIndex;
+    float profileScroll;
+    int profileSort;
 
     // The System popup (Back on Home) is up, over the page. It takes all
     // input while it is - see SystemPopupInput.
@@ -20822,6 +20945,7 @@ static void EnterPage(Shell &shell, ShellPage page, bool fromSidebar)
 {
     g_libraryQuery[0] = '\0'; // a search is the page's while you're on it
     ShowSidebarPage(shell, page);
+    shell.gameFromProfile = false;
     if (page == SHELL_PAGE_HOME)
     {
         shell.sidebarFocused = false;
@@ -27684,6 +27808,7 @@ struct CarouselOrderSlot
     int keyGeneration, keyShow, keyOrder, keyCount, keyRecents, keyMarks;
     unsigned long keyFirst, keyShelves;
     DWORD used;
+    bool unread; // some games' dates aren't known yet: worked out again next time
 };
 static CarouselOrderSlot g_orderSlots[CAROUSEL_ORDER_SLOTS];
 
@@ -27728,6 +27853,7 @@ static unsigned long ShelvesKey()
 
 // The carousel's entries, in Order's order: library games as their index,
 // shelf apps as ShelfEntry.
+static unsigned long long AddedAtOf(const InstalledGame &game, int *budget, bool *unread);
 static int CarouselOrder(const Library &lib, int *out, int most)
 {
     static bool ready = false;
@@ -27761,8 +27887,10 @@ static int CarouselOrder(const Library &lib, int *out, int most)
     const unsigned long shelves = ShelvesKey();
     if (cachedCount < 0 || keyGeneration != g_libraryGeneration || keyShow != g_carouselShow ||
         keyOrder != g_carouselOrder || keyCount != lib.count || keyRecents != g_recentCount || keyFirst != first ||
-        keyMarks != g_marksVersion || cs.keyShelves != shelves)
+        keyMarks != g_marksVersion || cs.keyShelves != shelves || cs.unread)
     {
+        int budget = 4;
+        cs.unread = false;
         cs.keyShelves = shelves;
         keyMarks = g_marksVersion;
         keyGeneration = g_libraryGeneration;
@@ -27806,16 +27934,7 @@ static int CarouselOrder(const Library &lib, int *out, int most)
                     t = ((unsigned long long)played.dwHighDateTime << 32) | played.dwLowDateTime;
             }
             else if (g_carouselOrder == 2)
-            {
-                // When it went on the drive: its package's, or its folder's.
-                WIN32_FILE_ATTRIBUTE_DATA info;
-                if (GetFileAttributesExA(lib.games[g].packagePath, GetFileExInfoStandard, &info))
-                {
-                    const FILETIME &ft = info.ftCreationTime.dwHighDateTime != 0 ? info.ftCreationTime
-                                                                                 : info.ftLastWriteTime;
-                    t = ((unsigned long long)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
-                }
-            }
+                t = AddedAtOf(lib.games[g], &budget, &cs.unread);
             when[cachedCount] = t;
             cached[cachedCount++] = g;
         }
@@ -27848,15 +27967,7 @@ static int CarouselOrder(const Library &lib, int *out, int most)
                         t = ((unsigned long long)played.dwHighDateTime << 32) | played.dwLowDateTime;
                 }
                 else if (g_carouselOrder == 2)
-                {
-                    WIN32_FILE_ATTRIBUTE_DATA info;
-                    if (GetFileAttributesExA(app.packagePath, GetFileExInfoStandard, &info))
-                    {
-                        const FILETIME &ft = info.ftCreationTime.dwHighDateTime != 0 ? info.ftCreationTime
-                                                                                     : info.ftLastWriteTime;
-                        t = ((unsigned long long)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
-                    }
-                }
+                    t = AddedAtOf(app, &budget, &cs.unread);
                 if (onlyPlayed && t == 0)
                     continue; // a port never played isn't a recent one
                 when[cachedCount] = t;
@@ -28012,7 +28123,9 @@ static void PickOpeningGame(Shell &shell, HomePageView &view)
     const bool first = since == 0;
     if (first)
         since = now;
-    if (g_carouselOrder != 0 || view.recents[0].disc || view.carouselOff || shell.homeFocus != HOME_FOCUS_RECENTS ||
+    // Played lately with nothing played yet is A to Z too.
+    const bool fromA = g_carouselOrder == 0 || (g_carouselOrder == 1 && g_recentCount == 0);
+    if (!fromA || view.recents[0].disc || view.carouselOff || shell.homeFocus != HOME_FOCUS_RECENTS ||
         HomeBackgroundSetting() != UI_HOME_BG_GAME || now - since > HOME_OPENING_MS)
     {
         g_homeOpening = false;
@@ -28227,7 +28340,8 @@ static void FollowCarouselPage(Shell &shell)
 }
 
 // The other pages' carousels on the screen as Home scrolls: the two pages
-// it's between, each built from its own settings.
+// it's between, each built from its own settings. At rest too with a Page
+// peek, for the pages whose edges show.
 static HomeRecentView g_ghostTiles[UI_HOME_GHOSTS_MAX][HOME_TILES_MAX];
 static void AddCarouselGhosts(HomePageView &view, const Shell &shell, const Library &lib)
 {
@@ -28244,6 +28358,7 @@ static void AddCarouselGhosts(HomePageView &view, const Shell &shell, const Libr
     UiHomeScroll(&scrollCol, &scrollRow);
     const int left = (int)floorf(scrollCol), top = (int)floorf(scrollRow);
     const bool every = UiHomeExploded(); // pulled back: every page's
+    const float reach = UiHomePeeks() ? 1.01f : 1.0f;
     for (int k = 0; k < (every ? UI_HOME_PAGES_MAX : 4) && view.ghostCount < UI_HOME_GHOSTS_MAX; ++k)
     {
         const int pageCol = every ? UI_HOME_PAGE_COL(k) : left + (k & 1),
@@ -28251,7 +28366,7 @@ static void AddCarouselGhosts(HomePageView &view, const Shell &shell, const Libr
         if (pageCol < 0 || pageRow < 0 || pageCol >= UI_HOME_PAGE_COLS || pageRow >= UI_HOME_PAGE_ROWS)
             continue;
         const int pg = UI_HOME_PAGE_ID(pageCol, pageRow);
-        if (!every && (fabsf((float)pageCol - scrollCol) >= 1.0f || fabsf((float)pageRow - scrollRow) >= 1.0f))
+        if (!every && (fabsf((float)pageCol - scrollCol) >= reach || fabsf((float)pageRow - scrollRow) >= reach))
             continue;
         for (int copy = 0; copy < UI_HOME_CAROUSEL_COPIES && view.ghostCount < UI_HOME_GHOSTS_MAX; ++copy)
         {
@@ -30897,11 +31012,23 @@ static const GameFileFacts *GameFilesOf(const InstalledGame &game, int *budget)
         const FILETIME &t = (info.ftCreationTime.dwHighDateTime | info.ftCreationTime.dwLowDateTime) != 0
                                 ? info.ftCreationTime
                                 : info.ftLastWriteTime;
-        f.added = ((unsigned long long)t.dwHighDateTime << 32) | t.dwLowDateTime;
+        f.added = ((unsigned long long)t.dwHighDateTime << 32) | t.dwLowDateTime; // as FileAddedAt
         if (!(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
             f.bytes = ((unsigned long long)info.nFileSizeHigh << 32) | info.nFileSizeLow;
     }
     return &f;
+}
+
+// When a game was added: the scan's, or for a library kept by an older
+// Omni360 its file's, a few a frame.
+static unsigned long long AddedAtOf(const InstalledGame &game, int *budget, bool *unread)
+{
+    if (game.addedAt != 0)
+        return game.addedAt;
+    const GameFileFacts *f = GameFilesOf(game, budget);
+    if (f == NULL)
+        *unread = true;
+    return f != NULL ? f->added : 0;
 }
 
 // For CompareSorted: each library game's key - bigger first, 0 for one the
@@ -31012,14 +31139,8 @@ static void RefreshLibrarySort(const Library &lib)
             break;
         }
         case LIBRARY_SORT_ADDED:
-        {
-            const GameFileFacts *f = GameFilesOf(game, &budget);
-            if (f == NULL)
-                unread = true;
-            else
-                key = f->added;
+            key = AddedAtOf(game, &budget, &unread);
             break;
-        }
         case LIBRARY_SORT_RELEASED:
             key = ReleaseDateOf(game.titleId);
             break;
@@ -32257,6 +32378,13 @@ static int HomeFocusSpots(const HomePageView &home, HomeFocusSpot *out)
             y = sy + (inUse ? gy - hereY : ph * 0.25f);
             w = inUse ? gw : pw;
             h = inUse ? gh : ph * 0.5f;
+            // Its own row, where it has one: Down has to land on the row at
+            // a page's top, not on what's under it.
+            if (g_pageCarousels[slot].row >= 0)
+            {
+                const UiHomeGrid grid = UiHomeGridNow();
+                y = sy + grid.y + g_pageCarousels[slot].row * grid.rowPitch;
+            }
         }
         ADD_SPOT(HOME_FOCUS_RECENTS, 1000 + slot, p);
     }
@@ -32350,6 +32478,15 @@ static bool MoveHomeFocus(Shell &shell, const HomePageView &home, WORD nav)
         {
             if ((cy - acy) * dy <= 0.0f)
                 continue;
+            // Level with it isn't up or down from it, even with its middle a
+            // little lower: that's left or right's to go to. Not so for the
+            // games, where left and right go along the row.
+            if (s.focus != HOME_FOCUS_RECENTS && shell.homeFocus != HOME_FOCUS_RECENTS)
+            {
+                const float top = s.y > ay ? s.y : ay, foot = s.y + s.h < ay + ah ? s.y + s.h : ay + ah;
+                if (foot - top > (s.h < ah ? s.h : ah) * 0.5f)
+                    continue;
+            }
             along = dy > 0 ? s.y - (ay + ah) : ay - (s.y + s.h);
             gap = s.x > ax + aw ? s.x - (ax + aw) : (ax > s.x + s.w ? ax - (s.x + s.w) : 0.0f);
             off = fabsf(cx - acx);
@@ -32459,6 +32596,9 @@ static bool ProfileOnLive()
     }
     return onLive;
 }
+
+static bool ProfileMenu();
+static void OpenProfilePage(Shell &shell);
 
 static void RunTileAction(Shell &shell, const Library &lib, const char *gamesPath, int action, int tile)
 {
@@ -32615,6 +32755,15 @@ static void RunTileAction(Shell &shell, const Library &lib, const char *gamesPat
     case TILE_GO_AVATAR:
         OpenAvatarEditor();
         return;
+    case TILE_GO_PROFILE:
+        if (g_profileUser >= 0)
+        {
+            shell.homeReturnTile = tile;
+            OpenProfilePage(shell);
+        }
+        else if (ProfileMenu()) // to sign in
+            g_tileExitAsked = true;
+        return;
     case TILE_GO_APP:
     {
         UiHomeLayout lay;
@@ -32749,6 +32898,70 @@ static bool HomeTileWidgetAction(Shell &shell, const Library &lib, const char *g
     }
     shell.homeReturnTile = t;
     return HomeTileAction(shell, lib, gamesPath, pressed, home.tiles[t]);
+}
+
+// The profile's menu, in the Exit menu's card: Switch profile (Sign in when
+// nobody is) opens Who's playing, its picture, and Xbox Dashboard leaves by
+// the Exit menu's path - true for that. What shows it follows within a
+// second (SignedInGamertag).
+static bool ProfileMenu()
+{
+    enum { MENU_SWITCH, MENU_PICTURE, MENU_GAMER_PICTURE, MENU_DASHBOARD };
+    const bool signedIn = AnyoneSignedIn();
+    unsigned long long offline = 0;
+    const bool picture = signedIn && g_profileUser >= 0 && SignedInProfileXuid((DWORD)g_profileUser, &offline);
+    const char *rows[4];
+    int icons[4], what[4], count = 0;
+    rows[count] = Tr(signedIn ? STR_SWITCH_PROFILE : STR_SIGN_IN);
+    icons[count] = UI_ICON_NONE;
+    what[count++] = MENU_SWITCH;
+    if (picture)
+    {
+        rows[count] = Tr(STR_PICTURE_CHANGE);
+        icons[count] = UI_ICON_NONE;
+        what[count++] = MENU_PICTURE;
+    }
+    if (picture && HasCustomAvatar(offline))
+    {
+        rows[count] = Tr(STR_PICTURE_GAMER);
+        icons[count] = UI_ICON_NONE;
+        what[count++] = MENU_GAMER_PICTURE;
+    }
+    rows[count] = Tr(STR_EXIT_XBOX_DASHBOARD);
+    icons[count] = UI_ICON_HOME;
+    what[count++] = MENU_DASHBOARD;
+
+    const int pending = PendingDownloadCount() + PendingDiscJobCount() + PendingGameJobCount() + PendingFileJobCount();
+    const int pick = ShowAlertListExUI(Tr(STR_CONTENT_PROFILE), NULL, rows, NULL, count, 0, icons, NULL, false,
+                                       pending > 0 ? Tr(STR_LEAVING_STOPS_THEM_FILES_THAT) : NULL);
+    if (pick < 0 || pick >= count)
+        return false;
+    if (what[pick] == MENU_DASHBOARD)
+    {
+        g_exitAction = EXIT_TO_XBOX_DASHBOARD;
+        return true;
+    }
+    if (what[pick] == MENU_PICTURE || what[pick] == MENU_GAMER_PICTURE)
+    {
+        if (what[pick] == MENU_PICTURE)
+            ChangeProfilePicture(offline);
+        else
+            UseGamerPicture(offline);
+        UpdateGamerPicture(true, (DWORD)g_profileUser);
+        return false;
+    }
+    const unsigned long long chosen = AskWhosPlaying(true);
+    // 0: backed out, or the console's screen from Add new already signed
+    // someone in. Otherwise switch to it; refused -> the console's own
+    // screen, as before.
+    if (chosen != INVALID_XUID && !SwitchToProfile(chosen))
+    {
+        dprintf("[profile] switch to %016llX refused - the console's sign-in screen\n", chosen);
+        const DWORD r = XShowSigninUI(1, XSSUI_FLAGS_ALLOW_SIGNOUT);
+        if (r != ERROR_SUCCESS)
+            dprintf("[profile] sign-in UI: %08lX\n", (unsigned long)r);
+    }
+    return false;
 }
 
 static bool HomeTileAction(Shell &shell, const Library &lib, const char *gamesPath, WORD pressed,
@@ -34073,6 +34286,333 @@ static void StoragePlayedText(unsigned long long played, char *out, size_t outSi
     else
         TrFormat(out, outSize, STR_PLAYED_YEAR_AGO);
     out[outSize - 1] = '\0';
+}
+
+// ---------------------------------------------------------------------------
+// The profile's page (A on Home's profile)
+// ---------------------------------------------------------------------------
+//
+// The games the signed-in profile has played (GamesPlayed.h), and the
+// library's indie and Original Xbox games that have been played here with no
+// line in it.
+
+enum ProfileSort
+{
+    PROFILE_SORT_RECENT,
+    PROFILE_SORT_TIME,
+    PROFILE_SORT_ACHIEVEMENTS,
+    PROFILE_SORT_NAME,
+    PROFILE_SORT_COUNT
+};
+
+static const StringId kProfileSortNames[PROFILE_SORT_COUNT] = { STR_EH_RECENTLY_PLAYED, STR_PROFILE_SORT_TIME,
+                                                                STR_PROFILE_SORT_ACHIEVEMENTS, STR_SORT_A_TO_Z };
+
+struct ProfileGame
+{
+    unsigned long titleId;
+    int libraryIndex; // -1 when it isn't in the library
+    unsigned long achievements, earned, cred, credEarned;
+    unsigned long seconds;   // played, as the Guide plugin has counted it
+    unsigned long long last; // a FILETIME; 0 when it isn't known
+    unsigned long long order; // the same, but never unknown: for Recently played
+    char name[96];
+    char progress[96], played[96];
+};
+
+#define PROFILE_GAMES_MAX (GAMES_PLAYED_MAX + 256)
+
+static ProfileGame *g_profileGames = NULL; // made the first time the page is opened
+static ProfileGameView *g_profileViews = NULL;
+static int g_profileGameCount = 0;
+static bool g_profileStale = true;
+static char g_profileStats[PROFILE_STATS][32];
+static bool g_profileStatShown[PROFILE_STATS];
+
+static int g_profileSortBy = PROFILE_SORT_RECENT;
+
+static int CompareProfileGames(const void *left, const void *right)
+{
+    const ProfileGame &a = *(const ProfileGame *)left, &b = *(const ProfileGame *)right;
+    if (g_profileSortBy == PROFILE_SORT_TIME && a.seconds != b.seconds)
+        return a.seconds > b.seconds ? -1 : 1;
+    if (g_profileSortBy == PROFILE_SORT_ACHIEVEMENTS && a.earned != b.earned)
+        return a.earned > b.earned ? -1 : 1;
+    if (g_profileSortBy != PROFILE_SORT_NAME && a.order != b.order)
+        return a.order > b.order ? -1 : 1;
+    return _stricmp(a.name, b.name);
+}
+
+static unsigned long long FileTimeValue(const FILETIME &t)
+{
+    return ((unsigned long long)t.dwHighDateTime << 32) | t.dwLowDateTime;
+}
+
+// Makes the cards, when the list, the library or the sort has changed.
+static void BuildProfileGames(const Library &lib, int sort)
+{
+    static int generation = -1, libraryCount = -1;
+    static GamePlayed *played = NULL;
+    if (!g_profileStale && generation == GamesPlayedGeneration() && libraryCount == lib.count && g_profileSortBy == sort)
+        return;
+    if (g_profileGames == NULL)
+    {
+        g_profileGames = (ProfileGame *)malloc(sizeof(ProfileGame) * PROFILE_GAMES_MAX);
+        g_profileViews = (ProfileGameView *)malloc(sizeof(ProfileGameView) * PROFILE_GAMES_MAX);
+        played = (GamePlayed *)malloc(sizeof(GamePlayed) * GAMES_PLAYED_MAX);
+        if (g_profileGames == NULL || g_profileViews == NULL || played == NULL)
+            return;
+    }
+    generation = GamesPlayedGeneration();
+    libraryCount = lib.count;
+    g_profileSortBy = sort;
+    g_profileStale = false;
+
+    int count = 0;
+    unsigned long earned = 0, seconds = 0;
+    const int fromProfile = CopyGamesPlayed(played, GAMES_PLAYED_MAX);
+    // The profile lists the last played first, but seldom says when. Each
+    // goes just under the one before it, or at its own date when that's
+    // earlier, so the library's others find their place among them.
+    FILETIME now;
+    GetSystemTimeAsFileTime(&now);
+    unsigned long long before = FileTimeValue(now);
+    for (int i = 0; i < fromProfile; ++i)
+    {
+        const GamePlayed &p = played[i];
+        int index = -1;
+        for (int g = 0; g < lib.count && index < 0; ++g)
+            if (lib.games[g].titleId == p.titleId)
+                index = g;
+        StoreGame store;
+        if (index < 0 && p.achievements == 0 && !StoreGameByTitleId(p.titleId, &store))
+            continue; // Netflix and the like
+        ProfileGame &game = g_profileGames[count++];
+        memset(&game, 0, sizeof(game));
+        game.titleId = p.titleId;
+        game.libraryIndex = index;
+        game.achievements = p.achievements;
+        game.earned = p.earned;
+        game.cred = p.cred;
+        game.credEarned = p.credEarned;
+        game.last = FileTimeValue(p.last);
+        if (game.last == 0)
+            game.last = StorageLastPlayed(p.titleId);
+        game.order = game.last != 0 && game.last < before ? game.last : before - 1;
+        before = game.order;
+        game.seconds = PlayTimeSeconds(p.titleId);
+        _snprintf(game.name, sizeof(game.name) - 1, "%s", index >= 0 ? lib.games[index].displayName : p.name);
+    }
+    for (int g = 0; g < lib.count && count < PROFILE_GAMES_MAX; ++g)
+    {
+        const InstalledGame &installed = lib.games[g];
+        const bool indie = !installed.folder && IsIndieGame(installed.titleId, installed.contentType);
+        if (installed.contentType != GOD_CONTENT_XBOX_ORIGINAL && !indie)
+            continue;
+        const unsigned long key = GameCoverKey(installed);
+        bool listed = false; // two copies of it, or the profile has a line for it after all
+        for (int i = 0; i < count && !listed; ++i)
+            listed = g_profileGames[i].titleId == key;
+        if (listed)
+            continue;
+        const unsigned long long last = StorageLastPlayed(key);
+        const unsigned long time = PlayTimeSeconds(key);
+        if (key == 0 || (last == 0 && time < 60))
+            continue;
+        ProfileGame &game = g_profileGames[count++];
+        memset(&game, 0, sizeof(game));
+        game.titleId = key;
+        game.libraryIndex = g;
+        game.last = game.order = last;
+        game.seconds = time;
+        _snprintf(game.name, sizeof(game.name) - 1, "%s", installed.displayName);
+    }
+
+    for (int i = 0; i < count; ++i)
+    {
+        ProfileGame &game = g_profileGames[i];
+        earned += game.earned;
+        seconds += game.seconds;
+        if (game.achievements > 0)
+        {
+            char a[16], b[16], c[16], d[16];
+            _snprintf(a, sizeof(a), "%lu", game.earned);
+            _snprintf(b, sizeof(b), "%lu", game.achievements);
+            _snprintf(c, sizeof(c), "%lu", game.credEarned);
+            _snprintf(d, sizeof(d), "%lu", game.cred);
+            TrFormat(game.progress, sizeof(game.progress), STR_ACH_SUMMARY, a, b, c, d);
+            game.progress[sizeof(game.progress) - 1] = '\0';
+        }
+        char time[64], day[48];
+        const char *line = PlayTimeLine(game.titleId, time, sizeof(time));
+        StoragePlayedText(game.last, day, sizeof(day));
+        _snprintf(game.played, sizeof(game.played) - 1, "%s%s%s", line != NULL ? line : "",
+                  line != NULL && day[0] != '\0' ? "  \xC2\xB7  " : "", day);
+    }
+    qsort(g_profileGames, count, sizeof(g_profileGames[0]), CompareProfileGames);
+    for (int i = 0; i < count; ++i)
+    {
+        const ProfileGame &game = g_profileGames[i];
+        ProfileGameView &view = g_profileViews[i];
+        view.name = game.name;
+        view.progress = game.progress[0] != '\0' ? game.progress : NULL;
+        view.played = game.played;
+        view.fraction = game.achievements > 0 ? (float)game.earned / (float)game.achievements : -1.0f;
+        view.titleId = game.titleId;
+        view.libraryIndex = game.libraryIndex;
+    }
+    g_profileGameCount = count;
+
+    // What it adds up to.
+    char number[16];
+    memset(g_profileStatShown, 0, sizeof(g_profileStatShown));
+    _snprintf(g_profileStats[1], sizeof(g_profileStats[1]), "%lu", earned);
+    _snprintf(g_profileStats[2], sizeof(g_profileStats[2]), "%d", count);
+    g_profileStatShown[1] = g_profileStatShown[2] = count > 0;
+    if (seconds >= 60)
+    {
+        _snprintf(number, sizeof(number), "%lu", seconds >= 3600 ? seconds / 3600 : seconds / 60);
+        TrFormat(g_profileStats[3], sizeof(g_profileStats[3]), seconds >= 3600 ? STR_PROFILE_HOURS : STR_PROFILE_MINUTES,
+                 number);
+        g_profileStats[3][sizeof(g_profileStats[3]) - 1] = '\0';
+        g_profileStatShown[3] = true;
+    }
+}
+
+static void OpenProfilePage(Shell &shell)
+{
+    shell.page = SHELL_PAGE_PROFILE;
+    shell.sidebarFocused = false;
+    shell.profileIndex = 0;
+    shell.profileScroll = 0.0f;
+    g_profileStale = true;
+    if (g_profileUser >= 0)
+        RequestGamesPlayed((DWORD)g_profileUser);
+}
+
+static ProfilePageView MakeProfileView(Shell &shell, const Library &lib, const char *gamertag)
+{
+    BuildProfileGames(lib, shell.profileSort);
+    static const StringId names[PROFILE_STATS] = { STR_EDIT_T_GAMERSCORE, STR_STORE_ACHIEVEMENTS, STR_EH_GAMES_PLAYED,
+                                                   STR_PROFILE_TIME };
+    ProfilePageView view;
+    memset(&view, 0, sizeof(view));
+    view.games = lib.games;
+    view.gameCount = lib.count;
+    view.gamertag = gamertag;
+    for (int s = 0; s < PROFILE_STATS; ++s)
+    {
+        view.statNames[s] = Tr(names[s]);
+        view.statValues[s] = s == 0 ? (g_gamerscore[0] != '\0' ? g_gamerscore : NULL)
+                                    : (g_profileStatShown[s] ? g_profileStats[s] : NULL);
+    }
+    view.heading = Tr(kProfileSortNames[shell.profileSort]);
+    view.items = g_profileViews;
+    view.itemCount = g_profileGameCount;
+    view.reading = GamesPlayedReading();
+    view.emptyLine = Tr(STR_PROFILE_EMPTY);
+    view.index = shell.profileIndex;
+    view.scroll = shell.profileScroll;
+    return view;
+}
+
+// Out of a game opened from the profile's page: back to its card.
+static void ReturnToProfile(Shell &shell)
+{
+    shell.gameFromHome = shell.gameFromProfile = false;
+    shell.page = SHELL_PAGE_PROFILE;
+    shell.sidebarFocused = false;
+    g_profileStale = true; // its cover or its name may have been changed
+}
+
+static bool ProfilePageInput(Shell &shell, const UiInput &input, const Library &lib, bool *exitRequested)
+{
+    // Someone else signed in while it's up: theirs. Nobody: back to Home.
+    static int shownUser = -1;
+    static unsigned long long shownXuid = 0;
+    XUID xuid = INVALID_XUID;
+    if (g_profileUser < 0)
+    {
+        EnterPage(shell, SHELL_PAGE_HOME, false);
+        shell.homeFocus = HOME_FOCUS_PROFILE;
+        return false;
+    }
+    XUserGetXUID((DWORD)g_profileUser, &xuid);
+    if (shownUser != g_profileUser || shownXuid != xuid)
+    {
+        if (shownUser >= 0)
+            OpenProfilePage(shell);
+        shownUser = g_profileUser;
+        shownXuid = xuid;
+    }
+
+    const WORD pressed = input.pressed;
+    const int count = g_profileGameCount, columns = UiProfileColumns();
+    int &index = shell.profileIndex;
+    if (pressed & XINPUT_GAMEPAD_B)
+    {
+        const int copy = shell.homeFocusCopy;
+        const bool fromTile = shell.homeReturnTile >= 0;
+        EnterPage(shell, SHELL_PAGE_HOME, false);
+        if (!fromTile)
+        {
+            shell.homeFocus = HOME_FOCUS_PROFILE; // where it was opened
+            shell.homeFocusCopy = copy;
+        }
+        return false;
+    }
+    if (pressed & XINPUT_GAMEPAD_Y)
+    {
+        *exitRequested = ProfileMenu();
+        return !*exitRequested;
+    }
+    if (count == 0)
+        return false;
+    if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && index % columns > 0)
+        --index;
+    else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT && index % columns < columns - 1 && index + 1 < count)
+        ++index;
+    else if (input.nav == XINPUT_GAMEPAD_DPAD_UP && index >= columns)
+        index -= columns;
+    else if (input.nav == XINPUT_GAMEPAD_DPAD_DOWN && index / columns < (count - 1) / columns)
+        index = index + columns < count ? index + columns : count - 1;
+    else if (pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER))
+    {
+        const int page = UiProfileRows() * columns;
+        const int to = index + ((pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER) ? page : -page);
+        index = to < 0 ? 0 : to >= count ? count - 1 : to;
+    }
+    else if (pressed & XINPUT_GAMEPAD_X)
+    {
+        const char *labels[PROFILE_SORT_COUNT];
+        for (int s = 0; s < PROFILE_SORT_COUNT; ++s)
+            labels[s] = Tr(kProfileSortNames[s]);
+        const int picked = PickValue(Tr(STR_SORT_BY), labels, NULL, PROFILE_SORT_COUNT, shell.profileSort);
+        if (picked >= 0 && picked != shell.profileSort)
+        {
+            shell.profileSort = picked;
+            index = 0;
+        }
+        return true;
+    }
+    else if ((pressed & XINPUT_GAMEPAD_A) && index < count)
+    {
+        // On the library's page, as from Home: with everything Omni360 knows
+        // about it, whether or not it's here.
+        const ProfileGame game = g_profileGames[index];
+        shell.page = SHELL_PAGE_LIBRARY;
+        shell.libraryFavourites = false;
+        shell.sidebarFocused = false;
+        shell.gameFromHome = shell.gameFromProfile = true;
+        if (game.libraryIndex >= 0 && game.libraryIndex < lib.count)
+        {
+            shell.librarySelected = game.libraryIndex + (shell.hasDisc ? 1 : 0);
+            OpenLibraryGame(shell, lib, lib.games[game.libraryIndex]);
+        }
+        else
+            OpenGameByTitleId(shell, lib, game.titleId, game.name);
+    }
+    return false;
 }
 
 // What a library game is, in a word.
@@ -35951,6 +36491,11 @@ static void StartupStep(const char *step)
 // lib. With one, lib is already the cached list, so the loading screen waits
 // only for the Store's rows; the library is then read into fresh while the
 // app runs, and the shell loop swaps it in if anything changed.
+//
+// What Home can do without waits until Home is there to see (g_homeSeen):
+// its icons, covers and wallpaper come off the same drive, and reading the
+// apps folders at the same time made both take three times as long
+// (2026-12-31, a hard drive with 73 folders of them).
 struct StartupLoad
 {
     Library *lib;
@@ -35958,9 +36503,26 @@ struct StartupLoad
     bool keepCache;   // AutoScan off and a cache: the drive isn't read at all
     const char *gamesPath;
     LibraryFolders folders;
+    bool homeHasApps;        // Home's first page shows some (HomeShowsApps)
     volatile LONG ready;     // the loading screen can end
     volatile LONG freshRead; // fresh is read, and lib can be compared with it
 };
+
+#define HOME_SEEN_WAIT_MS 10000 // the longest the rest waits for Home
+static volatile LONG g_homeSeen = 0;
+
+// The Apps, Homebrew, Emulators and Ports pages.
+static void ReadShelvesAtStart()
+{
+    const double start = ImageTimerMs();
+    for (int s = 0; s < SHELF_COUNT; ++s)
+        ScanShelf(g_shelves[s], s == SHELF_PORTS);
+    KeepShelves(g_shelves);
+    InterlockedExchange(&g_shelvesRead, 1);
+    dprintf("[timing] startup thread: apps, homebrew and emulators %.1f ms (%d + %d + %d)\n",
+            ImageTimerMs() - start, g_shelves[SHELF_APPS].count, g_shelves[SHELF_HOMEBREW].count,
+            g_shelves[SHELF_EMULATORS].count);
+}
 
 static DWORD WINAPI StartupLoadEntry(LPVOID param)
 {
@@ -35975,6 +36537,11 @@ static DWORD WINAPI StartupLoadEntry(LPVOID param)
         StartupLog(STARTUP_LOG_OK, "Store: %d rows", StoreRowCount());
         InterlockedExchange(&load.ready, 1);
     }
+    const double rowsBuilt = ImageTimerMs();
+    if (cached && load.homeHasApps && !g_shelvesRead)
+        ReadShelvesAtStart();
+    for (DWORD from = GetTickCount(); cached && !g_homeSeen && GetTickCount() - from < HOME_SEEN_WAIT_MS;)
+        Sleep(20);
     const double rows = ImageTimerMs();
     if (!load.keepCache)
     {
@@ -35996,16 +36563,24 @@ static DWORD WINAPI StartupLoadEntry(LPVOID param)
     dprintf("[timing] startup thread%s: library %.1f, Store rows %.1f ms\n",
             load.keepCache ? " (AutoScan off: the cached library as it is)"
             : load.fresh != NULL ? " (behind the cached library)" : "", read - rows,
-            cached ? rows - start : ImageTimerMs() - read);
+            cached ? rowsBuilt - start : ImageTimerMs() - read);
 
-    // The Apps and Homebrew pages last, with the app already up.
-    const double shelvesStart = ImageTimerMs();
-    for (int s = 0; s < SHELF_COUNT; ++s)
-        ScanShelf(g_shelves[s], s == SHELF_PORTS);
-    InterlockedExchange(&g_shelvesRead, 1);
-    dprintf("[timing] startup thread: apps, homebrew and emulators %.1f ms (%d + %d + %d)\n",
-            ImageTimerMs() - shelvesStart, g_shelves[SHELF_APPS].count, g_shelves[SHELF_HOMEBREW].count,
-            g_shelves[SHELF_EMULATORS].count);
+    // The Apps and Homebrew pages last, with the app already up - again, for
+    // lists kept from last time.
+    if (!g_shelvesRead)
+    {
+        ReadShelvesAtStart();
+    }
+    else if (g_shelvesBehind == SHELVES_BEHIND_READING)
+    {
+        const double start = ImageTimerMs();
+        for (int s = 0; s < SHELF_COUNT; ++s)
+            ScanShelf(g_shelfFresh[s], s == SHELF_PORTS);
+        KeepShelves(g_shelfFresh);
+        InterlockedExchange(&g_shelvesBehind, SHELVES_BEHIND_READ);
+        dprintf("[timing] startup thread: apps, homebrew and emulators %.1f ms, behind the lists kept\n",
+                ImageTimerMs() - start);
+    }
 
     // What the first game page's More like this needs worked out once: half a
     // second, on hardware.
@@ -36013,8 +36588,35 @@ static DWORD WINAPI StartupLoadEntry(LPVOID param)
     return 0;
 }
 
+// Whether Home's first page shows anything off the Apps, Homebrew, Emulators
+// and Ports pages, or might: it isn't ready to be seen until they're read.
+static bool HomeShowsApps()
+{
+    UiHomeLayout lay;
+    UiGetHomeLayout(&lay);
+    for (int i = 0; i < UI_HOME_TILES_MAX; ++i)
+    {
+        const UiHomeTile &tile = lay.tiles[i];
+        if (tile.used && tile.page == 0 && (tile.kind == UI_TILE_KIND_APP || tile.kind == UI_TILE_KIND_FAVOURITES))
+            return true;
+    }
+    for (int s = 0; s < UI_HOME_CAROUSEL_SLOTS; ++s)
+    {
+        const PageCarousel &c = g_pageCarousels[s];
+        if (!c.on || UI_HOME_CAROUSEL_SLOT_PAGE(s) != 0)
+            continue;
+        if (c.show == CAROUSEL_SHOW_APPS || (c.show >= CAROUSEL_SHOW_HOMEBREW && c.show != CAROUSEL_SHOW_COUNT))
+            return true;
+        // By Played lately, ports are among the games once they've been played.
+        for (int i = 0; c.show == CAROUSEL_SHOW_ALL && c.order == 1 && i < g_recentCount; ++i)
+            if (IsHomebrewCoverKey(g_recents[i].titleId))
+                return true;
+    }
+    return false;
+}
+
 // Whether two reads of the library found the same: the same games, at the same
-// paths.
+// paths, put there at the same time.
 static bool SameLibrary(const Library &a, const Library &b, int folderCount)
 {
     if (a.rawCount != b.rawCount || memcmp(a.folderFound, b.folderFound, folderCount * sizeof(int)) != 0)
@@ -36023,7 +36625,7 @@ static bool SameLibrary(const Library &a, const Library &b, int folderCount)
     {
         const InstalledGame &x = a.rawGames[i], &y = b.rawGames[i];
         if (x.titleId != y.titleId || x.contentType != y.contentType || x.folder != y.folder ||
-            strcmp(x.packagePath, y.packagePath) != 0 || strcmp(x.displayName, y.displayName) != 0)
+            x.addedAt != y.addedAt || strcmp(x.packagePath, y.packagePath) != 0 || strcmp(x.displayName, y.displayName) != 0)
             return false;
     }
     return true;
@@ -36263,6 +36865,7 @@ static DWORD WINAPI LibraryRescanEntry(LPVOID param)
         ScanProgressBegin(folders, true);
         for (int s = 0; s < SHELF_COUNT; ++s)
             ScanShelf(g_shelfFresh[s], s == SHELF_PORTS);
+        KeepShelves(g_shelfFresh);
         ScanProgressEnd();
     }
     InterlockedExchange(&r.done, 1);
@@ -36286,6 +36889,14 @@ static bool StartLibraryRescan(const char *gamesPath, bool library = true, bool 
     // settings.txt is read here, on the UI thread, and the paths handed over:
     // the worker must not touch anything this thread may be reading.
     BuildLibraryFolders(gamesPath);
+    if (shelves)
+    {
+        // The main loop asks only when they're free. First setup can be here
+        // while the startup thread still has g_shelfFresh: this read is newer.
+        while (g_shelvesBehind == SHELVES_BEHIND_READING)
+            Sleep(20);
+        InterlockedExchange(&g_shelvesBehind, SHELVES_BEHIND_NONE);
+    }
     for (int s = 0; shelves && s < SHELF_COUNT; ++s)
         ReadShelfFolders(g_shelfFresh[s], s);
     if (shelves)
@@ -36380,6 +36991,47 @@ static void AnnounceScan(const Library &before, const Library &after, bool alway
             progress.skipped);
     ShowShellToast(Tr(always ? STR_LIBRARY_SCANNED : STR_LIBRARY_UPDATED), message,
                    progress.skipped > 0 ? UI_TOAST_INFO : UI_TOAST_SUCCESS);
+}
+
+// The apps' folders, read behind the lists kept from last time: whatever is
+// new or gone is taken, with the one picked on each page still picked. Once a
+// frame.
+static void TakeShelvesReadBehind(Shell &shell, const Library &lib)
+{
+    if (InterlockedCompareExchange(&g_shelvesBehind, SHELVES_BEHIND_READ, SHELVES_BEHIND_READ) != SHELVES_BEHIND_READ)
+        return;
+    bool changed = false;
+    for (int s = 0; s < SHELF_COUNT; ++s)
+    {
+        Shelf &now = g_shelves[s], &fresh = g_shelfFresh[s];
+        bool same = now.count == fresh.count;
+        for (int i = 0; i < now.count && same; ++i)
+            same = now.items[i].titleId == fresh.items[i].titleId && now.items[i].addedAt == fresh.items[i].addedAt &&
+                   strcmp(now.items[i].packagePath, fresh.items[i].packagePath) == 0 &&
+                   strcmp(now.items[i].displayName, fresh.items[i].displayName) == 0;
+        if (same)
+            continue;
+        changed = true;
+        int selected = 0;
+        for (int i = 0; i < fresh.count && now.selected >= 0 && now.selected < now.count; ++i)
+            if (strcmp(fresh.items[i].packagePath, now.items[now.selected].packagePath) == 0)
+                selected = i;
+        const int scroll = now.scroll;
+        const bool onView = now.onView;
+        memcpy(&now, &fresh, sizeof(Shelf));
+        now.selected = selected;
+        now.scroll = scroll;
+        now.onView = onView;
+    }
+    InterlockedExchange(&g_shelvesBehind, SHELVES_BEHIND_NONE);
+    if (!changed)
+        return;
+    dprintf("[library] the apps' folders have changed since last time\n");
+    RequestLibraryCovers(lib);
+    if (shell.storeInHomebrew)
+        RefreshHomebrewPage(); // what's installed now
+    shell.stale = true;
+    shell.settingsStale = true; // the folders' counts
 }
 
 // Swaps a finished read in. Call once a frame.
@@ -38939,18 +39591,18 @@ static bool SetupHoldsCovers(bool firstStart)
 }
 
 // A first start - no settings.txt yet - begins with the look new users get:
-// medium text, Portrait tiles, and Home as a carousel of every game. The
-// theme (Xbox Series), its green accent and the game's art behind Home are
-// already what an unset setting means. Written rather than made the unset
-// meaning, so anyone already using Omni360 keeps what they see.
+// medium text, Home as a carousel, and the Omni360 theme's own look. The
+// colours (Xbox Series, with its green accent) are already what an unset
+// setting means. Written rather than made the unset meaning, so anyone
+// already using Omni360 keeps what they see. One write, so that a console
+// turned off here starts with all of it or is a first start again.
 static bool WriteNewUserDefaults()
 {
     SettingsIn in;
     if (OpenSettings(in))
         return false;
-    const bool ok = SetSettingsValue(TEXT_SIZE_KEY, kTextSizeNames[UI_TEXT_MEDIUM]) &&
-                    SetSettingsValue(TILE_STYLE_KEY, kTileStyleNames[UI_TILE_PORTRAIT]) &&
-                    SetSettingsValue(HOME_VIEW_KEY, kHomeViewNames[HOME_VIEW_GAMES]);
+    const bool ok = CommitSettings(std::string(TEXT_SIZE_KEY) + kTextSizeNames[UI_TEXT_MEDIUM] + "\n" + HOME_VIEW_KEY +
+                                   kHomeViewNames[HOME_VIEW_GAMES] + "\n" + kOmni360Look);
     dprintf("First start: new user defaults %s\n", ok ? "written" : "NOT written");
     return true;
 }
@@ -39115,6 +39767,7 @@ int main()
     ReadLibrarySort();
     UiSetHomeBackground(HomeBackgroundSetting());
     UiSetHomeWallFallback(WallFallbackSetting());
+    UiSetPageArtShown(OtherPagesSetting());
     MigrateRecentHomeView();
     g_homeView = HomeViewSetting();
     UiSetCarouselStyle(CarouselStyleSetting());
@@ -39235,6 +39888,12 @@ int main()
     BuildLibraryFolders(gamesPath);
     for (int s = 0; s < SHELF_COUNT; ++s)
         ReadShelfFolders(g_shelves[s], s);
+    if (UseKeptShelves())
+    {
+        memcpy(g_shelfFresh, g_shelves, sizeof(g_shelfFresh)); // its folders, to read again
+        InterlockedExchange(&g_shelvesBehind, SHELVES_BEHIND_READING);
+        InterlockedExchange(&g_shelvesRead, 1);
+    }
     static Library fresh;
     fresh.count = 0;
     fresh.folders.count = 0;
@@ -39288,6 +39947,10 @@ int main()
     load.keepCache = keepCache;
     load.gamesPath = gamesPath;
     memcpy(&load.folders, &g_libraryFolders, sizeof(load.folders));
+    // One small file read. The list is filtered against the library every
+    // frame, so an uninstall drops out without this being read again.
+    ReadRecents();
+    load.homeHasApps = HomeShowsApps();
     load.ready = 0;
     load.freshRead = 0;
     HANDLE loader = CreateThread(NULL, 256 * 1024, StartupLoadEntry, &load, CREATE_SUSPENDED, NULL);
@@ -39387,6 +40050,10 @@ int main()
                 StartupLog(STARTUP_LOG_OK, "Icons: %d games", lib.count);
                 loaded = true;
                 StartupStep("loading (the dot bouncing)");
+                // First setup and Who's playing today? pick up from the
+                // finished mark; nothing else comes before Home.
+                UiStartupRestsOverHome(!SetupWanted(firstStart) &&
+                                       (AnyoneSignedIn() || SignInProfileSetting() != 0 || !SignInAsks()));
 
                 // Box art, in the library's order so the first screenful
                 // comes first - fetching while the mark forms.
@@ -39414,14 +40081,16 @@ int main()
     // The profile picked in Settings, signed in with nothing to press - but
     // only when nobody is signed in already, so coming back from a game
     // never signs a second profile in beside the one that played it.
+    bool signingIn = false; // asked for, and not done yet
     {
         const unsigned long long xuid = SignInProfileSetting();
         const bool online = SignInToLiveSetting();
         bool asked = false;
         if (xuid != 0 && !AnyoneSignedIn())
-            SignInProfile(xuid);
+            signingIn = SignInProfile(xuid);
         else if (SignInAsks() && !AnyoneSignedIn())
         {
+            InterlockedExchange(&g_homeSeen, 1); // someone to wait for
             // Who's playing today? A profile picked there is signed in
             // locally, and the online sign-in below follows it, as it does
             // a profile signed in from Settings. Skipped, nothing follows.
@@ -39491,10 +40160,6 @@ int main()
     // The library is scanned once (and again only if Settings changes the
     // folder) and the auth header is built once; both are held across the
     // loop, so coming back from anything costs nothing.
-    // One small file read. The list is filtered against the library every
-    // frame, so an uninstall drops out without this being read again.
-    ReadRecents();
-
     Shell &shell = g_shell;
     shell.page = SHELL_PAGE_HOME;
     shell.sidebarFocused = false;
@@ -39528,6 +40193,7 @@ int main()
     // fades into Home.
     if (SetupWanted(firstStart))
     {
+        InterlockedExchange(&g_homeSeen, 1);
         RunFirstSetup(lib, gamesPath, sizeof(gamesPath), false);
         shell.stale = true;
     }
@@ -39553,7 +40219,8 @@ int main()
     double lastParts[PART_COUNT];
     double lastStart = 0.0, lastEnd = 0.0;
     int lastPage = 0;
-    DWORD shellDrawnAt = 0; // when the first page was drawn
+    bool firstDrawn = false;
+    DWORD shellDrawnAt = 0; // when the first page was there to see
     DWORD profileLookChecked = GetTickCount() - 250;
 
     for (;;)
@@ -39604,10 +40271,11 @@ int main()
 
         // The library's folders, the pages', or both, in one read behind the
         // page. The pages wait for the startup thread's first read of them.
-        if (shell.rescanLibrary || (shell.rescanShelves && g_shelvesRead))
+        TakeShelvesReadBehind(shell, lib);
+        if (shell.rescanLibrary || (shell.rescanShelves && ShelvesFree()))
         {
             const bool library = shell.rescanLibrary;
-            const bool shelves = shell.rescanShelves && g_shelvesRead;
+            const bool shelves = shell.rescanShelves && ShelvesFree();
             shell.rescanLibrary = false;
             if (shelves)
                 shell.rescanShelves = false;
@@ -39814,6 +40482,19 @@ int main()
 
         RefreshGameMarks(lib);
         UiInput input = PollUiInput();
+        // Under the startup screen there's nothing to see to press for, and
+        // Home takes the look of the profile being signed in.
+        if (UiStartupCovers())
+        {
+            memset(&input, 0, sizeof(input));
+            // A profile being signed in - and the frame after, which has its look.
+            UiStartupWaitsFor(signingIn || (load.homeHasApps && !g_shelvesRead));
+            if (signingIn && AnyoneSignedIn())
+            {
+                signingIn = false;
+                profileLookChecked = GetTickCount() - 1000;
+            }
+        }
         const WORD pressed = input.pressed;
 
         bool acted = false; // something ran that took over the screen
@@ -40162,42 +40843,12 @@ int main()
                     exitRequested = HomeBAction(shell);
                     acted = !exitRequested;
                 }
+                else if ((pressed & XINPUT_GAMEPAD_A) && g_profileUser >= 0)
+                    OpenProfilePage(shell);
                 else if (pressed & XINPUT_GAMEPAD_A)
                 {
-                    // A small menu, in the Exit menu's card: Switch profile
-                    // (Sign in when nobody is) opens Who's playing, and Xbox
-                    // Dashboard leaves by the Exit menu's path. The widget
-                    // follows within a second (SignedInGamertag).
-                    const bool signedIn = AnyoneSignedIn();
-                    const char *heading = Tr(STR_CONTENT_PROFILE);
-                    const char *rows[2] = { Tr(signedIn ? STR_SWITCH_PROFILE : STR_SIGN_IN),
-                                            Tr(STR_EXIT_XBOX_DASHBOARD) };
-                    int icons[2] = { UI_ICON_NONE, UI_ICON_HOME };
-                    const int pending = PendingDownloadCount() + PendingDiscJobCount() +
-                                       PendingGameJobCount() + PendingFileJobCount();
-                    const int pick = ShowAlertListExUI(heading, NULL, rows, NULL, 2, 0, icons, NULL, false,
-                                                      pending > 0 ? Tr(STR_LEAVING_STOPS_THEM_FILES_THAT) : NULL);
-                    acted = true;
-                    if (pick == 1)
-                    {
-                        g_exitAction = EXIT_TO_XBOX_DASHBOARD;
-                        exitRequested = true;
-                        acted = false;
-                    }
-                    else if (pick == 0)
-                    {
-                        const unsigned long long chosen = AskWhosPlaying(true);
-                        // 0: backed out, or the console's screen from Add new
-                        // already signed someone in. Otherwise switch to it;
-                        // refused -> the console's own screen, as before.
-                        if (chosen != INVALID_XUID && !SwitchToProfile(chosen))
-                        {
-                            dprintf("[profile] switch to %016llX refused - the console's sign-in screen\n", chosen);
-                            const DWORD r = XShowSigninUI(1, XSSUI_FLAGS_ALLOW_SIGNOUT);
-                            if (r != ERROR_SUCCESS)
-                                dprintf("[profile] sign-in UI: %08lX\n", (unsigned long)r);
-                        }
-                    }
+                    exitRequested = ProfileMenu();
+                    acted = !exitRequested;
                 }
                 else if ((pressed & (XINPUT_GAMEPAD_Y | XINPUT_GAMEPAD_X)) && g_profileUser >= 0)
                 {
@@ -40696,7 +41347,9 @@ int main()
             if ((pressed & XINPUT_GAMEPAD_B) && shell.page == SHELL_PAGE_LIBRARY)
             {
                 shell.libraryInGame = false; // back to the library's grid
-                if (shell.gameFromHome)
+                if (shell.gameFromProfile)
+                    ReturnToProfile(shell); // or to the profile it was opened from
+                else if (shell.gameFromHome)
                     EnterPage(shell, SHELL_PAGE_HOME, false); // or to Home, where it was opened
             }
             else if ((pressed & XINPUT_GAMEPAD_B) && shell.page == SHELL_PAGE_STORE && g_storeGameBackCount > 0)
@@ -41185,6 +41838,10 @@ int main()
             if (!shell.storeInLetter && shell.storeFocus != focusBefore && shell.storeFocus >= STORE_FOCUS_LETTERS &&
                 shell.storeFocus < STORE_FOCUS_SPOTLIGHT)
                 PrefetchLetterCovers(kStoreLetters[shell.storeFocus - STORE_FOCUS_LETTERS], -1);
+        }
+        else if (shell.page == SHELL_PAGE_PROFILE)
+        {
+            acted = ProfilePageInput(shell, input, lib, &exitRequested);
         }
         else if (shell.page == SHELL_PAGE_STORAGE)
         {
@@ -42100,6 +42757,23 @@ int main()
             }
             break;
 
+        case SHELL_PAGE_PROFILE:
+        {
+            static char gamertag[XUSER_NAME_SIZE];
+            ProfilePageView view = MakeProfileView(shell, lib,
+                                                   SignedInGamertag(gamertag, sizeof(gamertag)) ? gamertag : NULL);
+            if (view.itemCount > 0)
+            {
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_VIEW_GAME), TrW(STR_VIEW));
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_LIB_SORT));
+            }
+            hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_OPTIONS));
+            RenderProfileFrame(view, hints, hintCount);
+            shell.profileIndex = view.index;
+            shell.profileScroll = view.scroll;
+            break;
+        }
+
         case SHELL_PAGE_STORAGE:
         if (shell.filesOpen)
         {
@@ -42195,10 +42869,16 @@ int main()
             break;
         }
 
-        if (shellDrawnAt == 0)
+        if (!firstDrawn)
         {
+            firstDrawn = true;
             StartupStep("first library frame");
+        }
+        if (shellDrawnAt == 0 && !UiStartupCovers())
+        {
+            StartupStep("Home getting its art, under the startup screen");
             shellDrawnAt = GetTickCount();
+            InterlockedExchange(&g_homeSeen, 1); // the drive's free for the rest
         }
 
         // Which part of a slow frame took the time, for the next frame to

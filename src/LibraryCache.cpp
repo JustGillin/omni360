@@ -26,7 +26,19 @@ DESCRIPTION : The library as last read, kept for the next start. See LibraryCach
 // OLC3: each disc kept as its own entry, plus the Play/Install hint, so
 // grouping can be turned off without reading the drive again. An OLC2 file
 // is ignored and the library rebuilt.
-#define LIBRARY_CACHE_MAGIC 0x4F4C4333UL // "OLC3"
+// OLC4: when each was added. An OLC3 file is still read, without that.
+#define LIBRARY_CACHE_MAGIC 0x4F4C4334UL   // "OLC4"
+#define LIBRARY_CACHE_NO_DATES 0x4F4C4333UL // "OLC3"
+
+// The apps' lists: the folders they're of, then each list's folders' counts
+// and its items.
+#ifndef SHELF_CACHE_FILE
+#define SHELF_CACHE_FILE "game:\\Apps.cache"
+#endif
+#ifndef SHELF_CACHE_TEMP_FILE
+#define SHELF_CACHE_TEMP_FILE "game:\\Apps.cache.tmp"
+#endif
+#define SHELF_CACHE_MAGIC 0x4F414331UL // "OAC1"
 
 // More than this many discs to one game is a damaged file.
 #define MAX_CACHED_DISCS 16
@@ -85,30 +97,37 @@ static CacheBuffer g_cacheWaiting = {NULL, 0, 0};
 static int g_cacheWaitingCount = 0;
 static bool g_cacheWriting = false;
 
-static bool WriteCacheFile(const CacheBuffer &b, int count)
+static bool WriteWholeFile(const CacheBuffer &b, const char *path, const char *tempPath)
 {
-    const DWORD started = GetTickCount();
-    FILE *f = fopen(LIBRARY_CACHE_TEMP_FILE, "wb");
+    FILE *f = fopen(tempPath, "wb");
     if (f == NULL)
     {
-        dprintf("[library cache] couldn't write %s\n", LIBRARY_CACHE_TEMP_FILE);
+        dprintf("[library cache] couldn't write %s\n", tempPath);
         return false;
     }
     bool ok = fwrite(b.data, 1, b.size, f) == b.size;
     ok = (fclose(f) == 0) && ok;
     if (!ok)
     {
-        dprintf("[library cache] writing it failed\n");
-        remove(LIBRARY_CACHE_TEMP_FILE);
+        dprintf("[library cache] writing %s failed\n", tempPath);
+        remove(tempPath);
         return false;
     }
 
-    remove(LIBRARY_CACHE_FILE); // rename won't replace an existing file
-    if (rename(LIBRARY_CACHE_TEMP_FILE, LIBRARY_CACHE_FILE) != 0)
+    remove(path); // rename won't replace an existing file
+    if (rename(tempPath, path) != 0)
     {
-        dprintf("[library cache] couldn't rename it into place\n");
+        dprintf("[library cache] couldn't rename %s into place\n", tempPath);
         return false;
     }
+    return true;
+}
+
+static bool WriteCacheFile(const CacheBuffer &b, int count)
+{
+    const DWORD started = GetTickCount();
+    if (!WriteWholeFile(b, LIBRARY_CACHE_FILE, LIBRARY_CACHE_TEMP_FILE))
+        return false;
     dprintf("[library cache] kept %d games (%lu KB, written in %lu ms)\n", count, b.size / 1024,
             GetTickCount() - started);
     return true;
@@ -235,7 +254,8 @@ bool SaveLibraryCache(const char *folders, const InstalledGame *games, int count
              WriteLong(f, g.titleThumbnailSize) && WriteBytes(f, g.titleThumbnail, g.titleThumbnailSize) &&
              WriteLong(f, g.contentThumbnailSize) && WriteBytes(f, g.contentThumbnail, g.contentThumbnailSize) &&
              WriteLong(f, g.mediaId) && WriteBytes(f, &g.discNumber, 1) && WriteBytes(f, &g.discCount, 1) &&
-             WriteBytes(f, &g.discHint, 1) && WriteLong(f, (unsigned long)g.otherDiscCount);
+             WriteBytes(f, &g.discHint, 1) && WriteBytes(f, &g.addedAt, sizeof(g.addedAt)) &&
+             WriteLong(f, (unsigned long)g.otherDiscCount);
         for (int d = 0; ok && d < g.otherDiscCount; ++d)
         {
             const InstalledDisc &disc = g.otherDiscs[d];
@@ -281,7 +301,7 @@ int LoadLibraryCache(const char *folders, InstalledGame *games, int maxGames, in
     char keptFolders[2048];
     unsigned long magic = 0, keptFolderCount = 0, keptCount = 0;
 
-    if (!ReadLong(f, &magic) || magic != LIBRARY_CACHE_MAGIC ||
+    if (!ReadLong(f, &magic) || (magic != LIBRARY_CACHE_MAGIC && magic != LIBRARY_CACHE_NO_DATES) ||
         !ReadString(f, keptFolders, sizeof(keptFolders)) || strcmp(keptFolders, folders) != 0 ||
         !ReadLong(f, &keptFolderCount) || keptFolderCount != (unsigned long)folderCount)
     {
@@ -311,7 +331,9 @@ int LoadLibraryCache(const char *folders, InstalledGame *games, int maxGames, in
 
         unsigned long discs = 0;
         ok = ok && ReadLong(f, &g.mediaId) && ReadBytes(f, &g.discNumber, 1) && ReadBytes(f, &g.discCount, 1) &&
-             ReadBytes(f, &g.discHint, 1) && ReadLong(f, &discs) && discs <= MAX_CACHED_DISCS;
+             ReadBytes(f, &g.discHint, 1) &&
+             (magic == LIBRARY_CACHE_NO_DATES || ReadBytes(f, &g.addedAt, sizeof(g.addedAt))) &&
+             ReadLong(f, &discs) && discs <= MAX_CACHED_DISCS;
         if (ok && discs > 0)
         {
             g.otherDiscs = (InstalledDisc *)calloc(discs, sizeof(InstalledDisc));
@@ -343,4 +365,109 @@ int LoadLibraryCache(const char *folders, InstalledGame *games, int maxGames, in
         return -1;
     }
     return count;
+}
+
+// ---------------------------------------------------------------------------
+// The Apps, Homebrew, Emulators and Ports pages
+// ---------------------------------------------------------------------------
+
+// What the file holds, as a hash of it: 0 for not known.
+static unsigned long g_shelfFileHash = 0;
+
+static unsigned long HashOf(const CacheBuffer &b)
+{
+    unsigned long hash = 2166136261UL;
+    for (unsigned long i = 0; i < b.size; ++i)
+        hash = (hash ^ b.data[i]) * 16777619UL;
+    return hash != 0 ? hash : 1;
+}
+
+static bool PutShelves(CacheBuffer *f, const char *folders, const KeptShelf *shelves, int shelfCount)
+{
+    bool ok = WriteLong(f, SHELF_CACHE_MAGIC) && WriteString(f, folders) && WriteLong(f, (unsigned long)shelfCount);
+    for (int s = 0; ok && s < shelfCount; ++s)
+    {
+        const KeptShelf &shelf = shelves[s];
+        ok = WriteLong(f, (unsigned long)shelf.foundCount);
+        for (int i = 0; ok && i < shelf.foundCount; ++i)
+            ok = WriteLong(f, (unsigned long)shelf.found[i]);
+        ok = ok && WriteLong(f, (unsigned long)*shelf.count);
+        for (int i = 0; ok && i < *shelf.count; ++i)
+        {
+            const InstalledGame &g = shelf.items[i];
+            const unsigned char flags = g.folder ? 1 : 0;
+            ok = WriteLong(f, g.titleId) && WriteLong(f, g.contentType) && WriteBytes(f, &flags, 1) &&
+                 WriteString(f, g.displayName) && WriteString(f, g.packagePath) &&
+                 WriteBytes(f, &g.addedAt, sizeof(g.addedAt));
+        }
+    }
+    return ok;
+}
+
+bool SaveShelfCache(const char *folders, const KeptShelf *shelves, int shelfCount)
+{
+    CacheBuffer buffer = {NULL, 0, 0};
+    bool ok = PutShelves(&buffer, folders, shelves, shelfCount);
+    const unsigned long hash = ok ? HashOf(buffer) : 0;
+    if (ok && hash != g_shelfFileHash)
+    {
+        ok = WriteWholeFile(buffer, SHELF_CACHE_FILE, SHELF_CACHE_TEMP_FILE);
+        g_shelfFileHash = ok ? hash : 0;
+        if (ok)
+            dprintf("[library cache] kept the apps' lists (%lu KB)\n", (buffer.size + 1023) / 1024);
+    }
+    free(buffer.data);
+    return ok;
+}
+
+bool LoadShelfCache(const char *folders, KeptShelf *shelves, int shelfCount)
+{
+    FILE *f = fopen(SHELF_CACHE_FILE, "rb");
+    if (f == NULL)
+        return false;
+
+    char keptFolders[4096];
+    unsigned long magic = 0, keptShelves = 0;
+    bool ok = ReadLong(f, &magic) && magic == SHELF_CACHE_MAGIC &&
+              ReadString(f, keptFolders, sizeof(keptFolders)) && strcmp(keptFolders, folders) == 0 &&
+              ReadLong(f, &keptShelves) && keptShelves == (unsigned long)shelfCount;
+    for (int s = 0; ok && s < shelfCount; ++s)
+    {
+        KeptShelf &shelf = shelves[s];
+        unsigned long value = 0;
+        ok = ReadLong(f, &value) && value == (unsigned long)shelf.foundCount;
+        for (int i = 0; ok && i < shelf.foundCount; ++i)
+        {
+            ok = ReadLong(f, &value);
+            shelf.found[i] = (int)value;
+        }
+        unsigned long count = 0;
+        ok = ok && ReadLong(f, &count) && count <= (unsigned long)shelf.maxItems;
+        for (unsigned long i = 0; ok && i < count; ++i)
+        {
+            InstalledGame &g = shelf.items[i];
+            memset(&g, 0, sizeof(g));
+            unsigned char flags = 0;
+            ok = ReadLong(f, &g.titleId) && ReadLong(f, &g.contentType) && ReadBytes(f, &flags, 1) &&
+                 ReadString(f, g.displayName, sizeof(g.displayName)) &&
+                 ReadString(f, g.packagePath, sizeof(g.packagePath)) &&
+                 ReadBytes(f, &g.addedAt, sizeof(g.addedAt));
+            g.folder = (flags & 1) != 0;
+        }
+        *shelf.count = ok ? (int)count : 0;
+    }
+    fclose(f);
+    if (!ok)
+    {
+        for (int s = 0; s < shelfCount; ++s)
+            *shelves[s].count = 0;
+        dprintf("[library cache] the apps' lists aren't for these folders, or don't read back - reading the drive\n");
+        return false;
+    }
+
+    // So a read that finds the same writes nothing.
+    CacheBuffer buffer = {NULL, 0, 0};
+    g_shelfFileHash = PutShelves(&buffer, folders, shelves, shelfCount) ? HashOf(buffer) : 0;
+    free(buffer.data);
+    return true;
 }

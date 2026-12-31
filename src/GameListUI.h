@@ -930,6 +930,11 @@ void UiSetHomeBackground(int mode);
 // With UI_HOME_BG_GAME: your own wallpaper behind a game with no art, in
 // place of the theme's background (issue #91).
 void UiSetHomeWallFallback(bool on);
+// With either of the pictures: their colours, soft, behind the other pages.
+void UiSetPageArtShown(bool on);
+// Those of another game behind the page about to be drawn - said each frame,
+// before it is. Nothing changes until they're here, or if it has none.
+void UiSetPageArt(unsigned long titleId);
 
 // The Animated background's styles.
 enum UiAnimStyle
@@ -1151,6 +1156,8 @@ enum ShellPage
     // In no sidebar and no nav row: reached from the sidebar's storage ring
     // and from Settings > Storage.
     SHELL_PAGE_STORAGE,
+    // Nor this: A on Home's profile.
+    SHELL_PAGE_PROFILE,
     SHELL_PAGE_COUNT
 };
 
@@ -1544,6 +1551,9 @@ void UiCarouselJumpTo(int focus);
 bool UiHomeNavRect(int button, float *x, float *y, float *w, float *h, int copy = 0);
 // A carousel not in use, as last drawn (its games' row): false if it wasn't.
 bool UiHomeGhostRect(int slot, float *x, float *y, float *w, float *h);
+
+// Whether the edges of the pages beside and under this one show (Page peek).
+bool UiHomePeeks();
 bool UiHomeProfileRect(float *x, float *y, float *w, float *h, int copy = 0);
 bool UiHomeDiscRect(float *x, float *y, float *w, float *h, int copy = 0);
 bool UiHomeDownloadRect(float *x, float *y, float *w, float *h, int copy = 0);
@@ -1731,10 +1741,21 @@ bool PrepareGameListIcons(const InstalledGame *games, int gameCount, int maxNew)
 
 // The startup screen, one frame per call: a bouncing dot for as long as
 // loaded is false, then the Omni360 mark forming and resting. True once it
-// has finished; FadeOutStartupScreen then lays the mark over every frame
-// that follows, fading, until the app shows through.
+// has finished; FadeOutStartupScreen then keeps it over the frames that
+// follow until Home is ready - the wallpaper and the covers on it there, or
+// known not to be coming - and fades it, so Home is never seen filling in.
 bool RenderStartupFrame(bool loaded);
 void FadeOutStartupScreen();
+// The mark's last moments of rest are over Home, which gets ready meanwhile:
+// not when something else comes first and picks up from the finished mark
+// (first setup, Who's playing today?).
+void UiStartupRestsOverHome(bool on);
+// Whether the startup screen still covers the app: what's pressed isn't for
+// anything that can be seen.
+bool UiStartupCovers();
+// Something else Home isn't ready without - a profile being signed in, whose
+// look it takes. Said each frame it's so.
+void UiStartupWaitsFor(bool waits);
 // What the startup screen shows, set before the first RenderStartupFrame:
 // the Omni360 logo (the dot bouncing, then the mark forming); a terminal
 // printing each startup step as it happens; Orbit, the mark with an arc
@@ -2484,6 +2505,45 @@ struct StoragePageView
 };
 
 void RenderStorageFrame(StoragePageView &view, const UiHint *hints, int hintCount);
+
+// The signed-in profile's page: who it is, what it adds up to, and a card for
+// each game it has played.
+#define PROFILE_STATS 4
+
+struct ProfileGameView
+{
+    const char *name;
+    const char *progress; // "12 of 49 unlocked · 230 / 1000 G"; NULL for a game with none
+    const char *played;   // "3 h played · Yesterday"; may be empty
+    float fraction;       // of its achievements; under 0 with none to earn
+    unsigned long titleId;
+    int libraryIndex;     // into games, for its art; -1 when it isn't in the library
+};
+
+struct ProfilePageView
+{
+    const InstalledGame *games; // the library
+    int gameCount;
+
+    const char *gamertag;
+    const char *statValues[PROFILE_STATS]; // "1,240"; NULL for one there's nothing to say about
+    const char *statNames[PROFILE_STATS];
+
+    const char *heading; // over the cards: how they're sorted
+    const ProfileGameView *items;
+    int itemCount;
+    bool reading;          // the list isn't in yet
+    const char *emptyLine; // with no games
+
+    int index;
+    float scroll;
+};
+
+void RenderProfileFrame(ProfilePageView &view, const UiHint *hints, int hintCount);
+
+// How many cards go across, and how many rows of them fit, for moving about.
+int UiProfileColumns();
+int UiProfileRows();
 
 // Storage's list: what's on a drive - or every drive, or just the leftovers -
 // a row a game, biggest first, each with a checkbox; and down the right, how

@@ -223,6 +223,15 @@ static unsigned long long SlotOfflineXuid(DWORD user)
     return xuid;
 }
 
+bool SignedInOfflineXuid(unsigned long user, unsigned long long *xuid)
+{
+    const unsigned long long offline = SlotOfflineXuid(user);
+    if ((offline >> 60) != 0xE) // an online one is 0009...
+        return false;
+    *xuid = offline;
+    return true;
+}
+
 bool SwitchToProfile(unsigned long long xuid)
 {
     if (xuid == INVALID_XUID)
