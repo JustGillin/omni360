@@ -1,16 +1,41 @@
 #ifndef LOCAL_TRANSFER_H
 #define LOCAL_TRANSFER_H
 
-// Pulls games the PC helper prepared on its local page: an ISO converted to
-// GOD there, or a GOD package, extracted folder or XBLA/indie STFS staged
-// as-is. The console asks /pc/local/queue beside /pc/queue, copies the files
-// over HTTP, and puts each title in the folder Settings names for that kind.
+#include "DownloadQueue.h"
+#include "downloadFile.h" // DownloadProgressFn
 
+// Local games prepared on the PC helper's page (an ISO converted to GOD, or a
+// GOD / folder / XBLA package). The poller watches GET /pc/local/queue and
+// hands each ready job to DownloadQueue, which runs it through the Queue with
+// progress, pause/cancel, bounded retries, surfaced errors, and Night Mode /
+// self-update protection.
 void StartLocalTransfer(const char *gamesPath, const char *ogPath, const char *contentPath);
 void SetLocalTransferPaths(const char *gamesPath, const char *ogPath, const char *contentPath);
+void GetLocalTransferPaths(char *games, unsigned int gamesSize, char *og, unsigned int ogSize,
+                           char *content, unsigned int contentSize);
 
-// True once after a local job finished installing, so the library can rescan.
-// name, if not NULL, gets the title that landed.
-bool TakeLocalTransferFinished(char *name, unsigned int nameSize);
+enum LocalRunStatus
+{
+    LOCAL_RUN_OK,
+    LOCAL_RUN_CANCELLED,
+    LOCAL_RUN_NO_SPACE,
+    LOCAL_RUN_FAILED
+};
+
+typedef bool (*LocalStopFn)();
+typedef void (*LocalPhaseFn)(const char *phase, int fileIndex, int fileCount, float fraction);
+
+// Called on DownloadQueue's worker thread to pull one local job's files from
+// the PC helper, paging through /pc/local/files so folders with thousands of
+// files never exceed the console's HTTP buffer.
+LocalRunStatus RunLocalTransferJob(const LocalTransferRequest &req,
+                                   DownloadProgressFn progressFn,
+                                   LocalStopFn stopFn,
+                                   LocalPhaseFn phaseFn,
+                                   unsigned long long *progressBase,
+                                   char *destOut, unsigned int destOutSize,
+                                   char *errorOut, unsigned int errorOutSize,
+                                   unsigned long long *spaceNeeded,
+                                   unsigned long long *spaceFree);
 
 #endif

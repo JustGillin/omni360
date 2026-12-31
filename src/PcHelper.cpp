@@ -838,6 +838,34 @@ int PcHelperFetchLocalQueue(char *json, unsigned int jsonSize)
     return status;
 }
 
+int PcHelperFetchLocalFiles(const char *id, int offset, int limit, char *json, unsigned int jsonSize)
+{
+    if (id == NULL || id[0] == '\0' || json == NULL || jsonSize == 0)
+        return 0;
+    json[0] = '\0';
+
+    char base[64], token[64];
+    if (!PcHelperUrl(base, sizeof(base), token, sizeof(token), NULL, 0))
+        return 0;
+
+    char encId[80];
+    if (!UrlEncodeFormValue(id, encId, sizeof(encId)))
+        return 0;
+
+    char url[256];
+    const int n = _snprintf(url, sizeof(url), "%s/pc/local/files?id=%s&offset=%d&limit=%d&t=%s",
+                            base, encId, offset, limit, token);
+    if (n < 0 || n >= (int)sizeof(url))
+        return 0;
+    unsigned long long len = 0;
+    const int status = HttpGetPlain(url, NULL, json, jsonSize - 1, &len);
+    if (status == 200)
+        json[len < jsonSize ? len : jsonSize - 1] = '\0';
+    else
+        json[0] = '\0';
+    return status;
+}
+
 void PcHelperLocalDone(const char *id)
 {
     if (id == NULL || id[0] == '\0')

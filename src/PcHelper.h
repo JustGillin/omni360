@@ -132,6 +132,7 @@ void PcHelperGameDone(const char *item, const char *file);
 // GOD / folder / XBLA package). New endpoints: an older helper answers 404
 // and this console leaves them alone; an older console never asks.
 int PcHelperFetchLocalQueue(char *json, unsigned int jsonSize);
+int PcHelperFetchLocalFiles(const char *id, int offset, int limit, char *json, unsigned int jsonSize);
 void PcHelperLocalDone(const char *id);
 bool PcHelperLocalFileUrl(const char *id, const char *relPath, char *url, unsigned int urlSize);
 

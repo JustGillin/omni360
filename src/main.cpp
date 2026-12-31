@@ -33012,7 +33012,8 @@ static void SnapshotQueue(Shell &shell, const Library &lib)
         static char tidy[MAX_QUEUE_ROWS][MAX_PATH];
         row.slim = job.state != QUEUE_ACTIVE;
         row.coverKey = QueueJobCoverKey(job);
-        if (job.kind == QUEUE_JOB_DLC_PACK && ArcadeGameByRar(job.title) != NULL)
+        if ((job.kind == QUEUE_JOB_DLC_PACK && ArcadeGameByRar(job.title) != NULL) ||
+            job.kind == QUEUE_JOB_LOCAL_TRANSFER)
         {
             row.title = job.gameName;
             row.gameName = NULL;
@@ -33279,18 +33280,6 @@ static void HandleFinishedDownloads(Shell &shell, bool &haveAuth)
                        job.outcome == QUEUE_OUTCOME_INSTALLED ? UI_TOAST_SUCCESS : UI_TOAST_ERROR);
     }
 
-    {
-        char localName[128];
-        if (TakeLocalTransferFinished(localName, sizeof(localName)))
-        {
-            shell.stale = true;
-            shell.filesStale = true;
-            shell.rescanLibrary = true;
-            EnsureFolderGamesScanned();
-            ShowShellToast(Tr(STR_INSTALLED), localName, UI_TOAST_SUCCESS);
-        }
-    }
-
     while (TakeFinishedQueueJob(&job))
     {
         shell.stale = true;
@@ -33315,6 +33304,15 @@ static void HandleFinishedDownloads(Shell &shell, bool &haveAuth)
         if (job.kind == QUEUE_JOB_HOMEBREW && job.outcome == QUEUE_OUTCOME_INSTALLED)
             shell.rescanShelves = true;
 
+        // A game sent from the PC helper's local page: refresh the library
+        // and extracted folder games.
+        if (job.kind == QUEUE_JOB_LOCAL_TRANSFER && job.outcome == QUEUE_OUTCOME_INSTALLED)
+        {
+            shell.filesStale = true;
+            shell.rescanLibrary = true;
+            EnsureFolderGamesScanned();
+        }
+
         if (!job.notify)
             continue;
 
@@ -33325,7 +33323,7 @@ static void HandleFinishedDownloads(Shell &shell, bool &haveAuth)
         // The pack's filename says which download this was - an arcade
         // game's name, for one of those; the detail is in the Queue page for
         // anyone who wants it.
-        const char *what = arcadeGame ? job.gameName : job.title;
+        const char *what = (arcadeGame || job.kind == QUEUE_JOB_LOCAL_TRANSFER) ? job.gameName : job.title;
         char message[192];
         if (job.outcome == QUEUE_OUTCOME_INSTALLED || job.outcome == QUEUE_OUTCOME_ALREADY_INSTALLED)
             _snprintf(message, sizeof(message), "%s", what);
@@ -40606,6 +40604,14 @@ int main()
                                       Tr(STR_THE_GAME_WONT_BE_INSTALLED_2),
                                       Tr(STR_STOP)))
                         CancelDiscJob(job.id);
+                    acted = true;
+                }
+                else if (job.kind == QUEUE_JOB_LOCAL_TRANSFER)
+                {
+                    if (ShowConfirmUI(Tr(STR_STOP_INSTALLING), job.gameName,
+                                      Tr(STR_THE_GAME_WONT_BE_INSTALLED_2),
+                                      Tr(STR_STOP)))
+                        CancelQueueJob(job.id);
                     acted = true;
                 }
                 else

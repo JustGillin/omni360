@@ -1,8 +1,9 @@
 /*
 FILE : LocalTransfer.cpp
 PROJECT : Omni360
-DESCRIPTION : copies games the PC helper prepared on its local page onto the
-              console. See LocalTransfer.h.
+DESCRIPTION : watches the PC helper for local games prepared on its page and
+              copies their files into the console's folders on DownloadQueue's
+              worker thread. See LocalTransfer.h.
 */
 
 #include "LocalTransfer.h"
@@ -11,6 +12,7 @@ DESCRIPTION : copies games the PC helper prepared on its local page onto the
 #include "ArchiveOrgDLC.h" // DriveFreeSpace
 #include "GameInstaller.h" // FolderGamesRoot
 #include "OutputConsole.h"
+#include "Strings.h"
 #include "cJSON.h"
 
 #include <xtl.h>
@@ -19,16 +21,18 @@ DESCRIPTION : copies games the PC helper prepared on its local page onto the
 #include <string.h>
 #include <string>
 
-#define LOCAL_QUEUE_MAX     (256 * 1024)
-#define LOCAL_SPACE_MARGIN  (64ULL * 1024 * 1024)
-#define LOCAL_POLL_MS       8000
-#define FATX_NAME_MAX       42
+#define LOCAL_QUEUE_SUMMARY_MAX (32 * 1024)
+#define LOCAL_FILES_PAGE_MAX    (64 * 1024)
+#define LOCAL_FILES_PAGE_LIMIT  100
+#define LOCAL_SPACE_MARGIN      (64ULL * 1024 * 1024)
+#define LOCAL_POLL_MS           8000
+#define LOCAL_HTTP_RETRIES      3
+#define LOCAL_TRIED_MAX         32
+#define FATX_NAME_MAX           42
 
 static char g_gamesPath[512];
 static char g_ogPath[512];
 static char g_contentPath[512];
-static volatile LONG g_finished = 0;
-static char g_finishedName[128];
 static CRITICAL_SECTION g_lock;
 static bool g_lockReady = false;
 static bool g_running = false;
@@ -55,32 +59,35 @@ void SetLocalTransferPaths(const char *gamesPath, const char *ogPath, const char
     LeaveCriticalSection(&g_lock);
 }
 
-bool TakeLocalTransferFinished(char *name, unsigned int nameSize)
-{
-    if (InterlockedCompareExchange(&g_finished, 0, 1) != 1)
-        return false;
-    if (name != NULL && nameSize > 0)
-    {
-        EnsureLock();
-        EnterCriticalSection(&g_lock);
-        _snprintf(name, nameSize, "%s", g_finishedName);
-        name[nameSize - 1] = '\0';
-        LeaveCriticalSection(&g_lock);
-    }
-    return true;
-}
-
-static void CopyPaths(char *games, size_t gamesSize, char *og, size_t ogSize, char *content, size_t contentSize)
+void GetLocalTransferPaths(char *games, unsigned int gamesSize, char *og, unsigned int ogSize,
+                           char *content, unsigned int contentSize)
 {
     EnsureLock();
     EnterCriticalSection(&g_lock);
-    _snprintf(games, gamesSize, "%s", g_gamesPath);
-    games[gamesSize - 1] = '\0';
-    _snprintf(og, ogSize, "%s", g_ogPath);
-    og[ogSize - 1] = '\0';
-    _snprintf(content, contentSize, "%s", g_contentPath);
-    content[contentSize - 1] = '\0';
+    if (games != NULL && gamesSize > 0)
+    {
+        _snprintf(games, gamesSize, "%s", g_gamesPath);
+        games[gamesSize - 1] = '\0';
+    }
+    if (og != NULL && ogSize > 0)
+    {
+        _snprintf(og, ogSize, "%s", g_ogPath);
+        og[ogSize - 1] = '\0';
+    }
+    if (content != NULL && contentSize > 0)
+    {
+        _snprintf(content, contentSize, "%s", g_contentPath);
+        content[contentSize - 1] = '\0';
+    }
     LeaveCriticalSection(&g_lock);
+}
+
+static void SetError(char *out, unsigned int outSize, const char *msg)
+{
+    if (out == NULL || outSize == 0)
+        return;
+    _snprintf(out, outSize, "%s", msg != NULL ? msg : "");
+    out[outSize - 1] = '\0';
 }
 
 static void FatxComponent(const char *in, char *out, size_t outSize)
@@ -166,48 +173,110 @@ static unsigned long long FileSizeOf(const char *path)
 
 static bool FileExists(const char *path)
 {
-    return GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES;
+    return GetFileAttributesA(path) != (DWORD)-1;
 }
 
-static bool DownloadOne(const char *id, const char *rel, const char *dest, unsigned long long size)
+static bool SleepCheckingStop(unsigned long totalMs, LocalStopFn stopFn)
 {
+    unsigned long elapsed = 0;
+    while (elapsed < totalMs)
+    {
+        if (stopFn != NULL && stopFn())
+            return false;
+        const unsigned long step = (totalMs - elapsed > 200) ? 200 : (totalMs - elapsed);
+        Sleep(step);
+        elapsed += step;
+    }
+    return !(stopFn != NULL && stopFn());
+}
+
+static LocalRunStatus DownloadOneWithRetry(const char *id, const char *rel, const char *dest,
+                                           unsigned long long size, DownloadProgressFn progressFn,
+                                           LocalStopFn stopFn, unsigned long long *progressBase,
+                                           char *errorOut, unsigned int errorOutSize)
+{
+    if (stopFn != NULL && stopFn())
+        return LOCAL_RUN_CANCELLED;
+
     if (FileExists(dest) && FileSizeOf(dest) == size)
-        return true;
+        return LOCAL_RUN_OK;
 
     char url[1200];
     if (!PcHelperLocalFileUrl(id, rel, url, sizeof(url)))
-        return false;
+    {
+        SetError(errorOut, errorOutSize, "Couldn't build the PC helper URL for a file.");
+        return LOCAL_RUN_FAILED;
+    }
     if (!EnsureParentDirs(dest))
-        return false;
-
-    unsigned long long have = FileExists(dest) ? FileSizeOf(dest) : 0;
-    char range[80];
-    range[0] = '\0';
-    bool append = false;
-    if (have > 0 && have < size)
     {
-        _snprintf(range, sizeof(range), "Range: bytes=%I64u-\r\n", have);
-        range[sizeof(range) - 1] = '\0';
-        append = true;
-    }
-    else if (have > size)
-    {
-        DeleteFileA(dest);
-        have = 0;
+        SetError(errorOut, errorOutSize, "Couldn't create the destination folder on the drive.");
+        return LOCAL_RUN_FAILED;
     }
 
-    const int status = HttpGetToFilePlain(url, range[0] != '\0' ? range : NULL, dest, size, 30000, NULL, append);
-    if (status != 200 && status != 206)
+    int lastStatus = 0;
+    for (int attempt = 0; attempt < LOCAL_HTTP_RETRIES; ++attempt)
     {
-        dprintf("[local] couldn't fetch %s (HTTP %d)\n", rel, status);
-        return false;
+        if (stopFn != NULL && stopFn())
+            return LOCAL_RUN_CANCELLED;
+
+        unsigned long long have = FileExists(dest) ? FileSizeOf(dest) : 0;
+        char range[80];
+        range[0] = '\0';
+        bool append = false;
+        if (have > 0 && have < size)
+        {
+            _snprintf(range, sizeof(range), "Range: bytes=%I64u-\r\n", have);
+            range[sizeof(range) - 1] = '\0';
+            append = true;
+        }
+        else if (have > size)
+        {
+            DeleteFileA(dest);
+            have = 0;
+        }
+
+        if (progressBase != NULL)
+            *progressBase = have;
+
+        const unsigned long long remaining = size > have ? (size - have) : 0;
+        const int status = HttpGetToFilePlain(url, range[0] != '\0' ? range : NULL, dest,
+                                              remaining, 30000, progressFn, append);
+        if (progressBase != NULL)
+            *progressBase = 0;
+
+        if (status == HTTP_STATUS_CANCELLED || (stopFn != NULL && stopFn()))
+            return LOCAL_RUN_CANCELLED;
+
+        if ((status == 200 || status == 206) && FileExists(dest) && FileSizeOf(dest) == size)
+            return LOCAL_RUN_OK;
+
+        lastStatus = status;
+        dprintf("[local] attempt %d/%d failed for %s (HTTP %d, have %I64u of %I64u)\n",
+                attempt + 1, LOCAL_HTTP_RETRIES, rel, status, FileSizeOf(dest), size);
+
+        // 404 means the game or file is gone on the PC: no point retrying.
+        if (status == 404)
+            break;
+
+        if (attempt + 1 < LOCAL_HTTP_RETRIES)
+        {
+            if (!SleepCheckingStop((unsigned long)(2000 * (attempt + 1)), stopFn))
+                return LOCAL_RUN_CANCELLED;
+        }
     }
-    if (FileSizeOf(dest) != size)
+
+    if (lastStatus == 404)
+        SetError(errorOut, errorOutSize, "This game is no longer on the PC.");
+    else if (lastStatus == 0)
+        SetError(errorOut, errorOutSize, "Lost the connection to the PC helper.");
+    else
     {
-        dprintf("[local] %s is %I64u bytes, expected %I64u\n", rel, FileSizeOf(dest), size);
-        return false;
+        char msg[160];
+        _snprintf(msg, sizeof(msg), "Couldn't copy a file from the PC (HTTP %d).", lastStatus);
+        msg[sizeof(msg) - 1] = '\0';
+        SetError(errorOut, errorOutSize, msg);
     }
-    return true;
+    return LOCAL_RUN_FAILED;
 }
 
 static bool DestForJob(const char *kind, const char *name, const char *titleId, const char *contentType,
@@ -258,59 +327,144 @@ static const char *StripGamePrefix(const char *rel)
     return rel;
 }
 
-static bool InstallJob(cJSON *job)
+static int FetchFilesPageWithRetry(const char *id, int offset, int limit, char *buf, unsigned int bufSize,
+                                   LocalStopFn stopFn)
 {
-    cJSON *jId = cJSON_GetObjectItem(job, "id");
-    cJSON *jKind = cJSON_GetObjectItem(job, "kind");
-    cJSON *jName = cJSON_GetObjectItem(job, "name");
-    cJSON *jTitle = cJSON_GetObjectItem(job, "titleId");
-    cJSON *jType = cJSON_GetObjectItem(job, "contentType");
-    cJSON *jPlatform = cJSON_GetObjectItem(job, "platform");
-    cJSON *jSize = cJSON_GetObjectItem(job, "size");
-    cJSON *jFiles = cJSON_GetObjectItem(job, "files");
-    if (jId == NULL || jId->type != cJSON_String || jKind == NULL || jKind->type != cJSON_String ||
-        jName == NULL || jName->type != cJSON_String || jFiles == NULL || jFiles->type != cJSON_Array)
-        return false;
+    int lastStatus = 0;
+    for (int attempt = 0; attempt < LOCAL_HTTP_RETRIES; ++attempt)
+    {
+        if (stopFn != NULL && stopFn())
+            return HTTP_STATUS_CANCELLED;
+        const int status = PcHelperFetchLocalFiles(id, offset, limit, buf, bufSize);
+        if (status == 200 || status == 404)
+            return status;
+        lastStatus = status;
+        if (attempt + 1 < LOCAL_HTTP_RETRIES)
+        {
+            if (!SleepCheckingStop((unsigned long)(2000 * (attempt + 1)), stopFn))
+                return HTTP_STATUS_CANCELLED;
+        }
+    }
+    return lastStatus;
+}
 
-    const char *id = jId->valuestring;
-    const char *kind = jKind->valuestring;
-    const char *name = jName->valuestring;
-    const char *titleId = (jTitle != NULL && jTitle->type == cJSON_String) ? jTitle->valuestring : "";
-    const char *contentType = (jType != NULL && jType->type == cJSON_String) ? jType->valuestring : "";
-    const char *platform = (jPlatform != NULL && jPlatform->type == cJSON_String) ? jPlatform->valuestring : "";
-    const unsigned long long size = (jSize != NULL && jSize->type == cJSON_Number) ? (unsigned long long)jSize->valuedouble : 0;
+LocalRunStatus RunLocalTransferJob(const LocalTransferRequest &req,
+                                   DownloadProgressFn progressFn,
+                                   LocalStopFn stopFn,
+                                   LocalPhaseFn phaseFn,
+                                   unsigned long long *progressBase,
+                                   char *destOut, unsigned int destOutSize,
+                                   char *errorOut, unsigned int errorOutSize,
+                                   unsigned long long *spaceNeeded,
+                                   unsigned long long *spaceFree)
+{
+    if (destOut != NULL && destOutSize > 0)
+        destOut[0] = '\0';
+    SetError(errorOut, errorOutSize, "");
 
     char games[512], og[512], content[512];
-    CopyPaths(games, sizeof(games), og, sizeof(og), content, sizeof(content));
+    GetLocalTransferPaths(games, sizeof(games), og, sizeof(og), content, sizeof(content));
 
     char root[600];
     bool folderGame = false;
-    if (!DestForJob(kind, name, titleId, contentType, platform, games, og, content, root, sizeof(root), &folderGame))
+    if (!DestForJob(req.kind, req.name, req.titleId, req.contentType, req.platform,
+                    games, og, content, root, sizeof(root), &folderGame))
     {
-        dprintf("[local] no destination for %s\n", name);
-        return false;
+        dprintf("[local] no destination for %s\n", req.name);
+        SetError(errorOut, errorOutSize, "No install folder is set for this game.");
+        return LOCAL_RUN_FAILED;
+    }
+    if (destOut != NULL && destOutSize > 0)
+    {
+        _snprintf(destOut, destOutSize, "%s", root);
+        destOut[destOutSize - 1] = '\0';
     }
 
     unsigned long long freeSpace = 0;
-    if (size > 0 && DriveFreeSpace(std::string(root), &freeSpace) && freeSpace < size + LOCAL_SPACE_MARGIN)
+    if (req.size > 0 && DriveFreeSpace(std::string(root), &freeSpace) && freeSpace < req.size + LOCAL_SPACE_MARGIN)
     {
-        dprintf("[local] not enough room for %s\n", name);
-        return false;
+        dprintf("[local] not enough room for %s\n", req.name);
+        if (spaceNeeded != NULL)
+            *spaceNeeded = req.size + LOCAL_SPACE_MARGIN;
+        if (spaceFree != NULL)
+            *spaceFree = freeSpace;
+        return LOCAL_RUN_NO_SPACE;
     }
 
-    // Data files first, GOD header last, so a partial copy never shows up.
-    for (int pass = 0; pass < 2; ++pass)
+    char *pageBuf = (char *)malloc(LOCAL_FILES_PAGE_MAX);
+    if (pageBuf == NULL)
     {
+        SetError(errorOut, errorOutSize, "Out of memory reading the file list.");
+        return LOCAL_RUN_FAILED;
+    }
+
+    // The PC helper orders each job's file list with data files first and the
+    // GOD header last, so paging through in order keeps a partial copy from
+    // showing up until the very last file lands.
+    int totalFiles = req.fileCount > 0 ? req.fileCount : 0;
+    int offset = 0;
+    int filesDone = 0;
+    LocalRunStatus result = LOCAL_RUN_OK;
+
+    for (;;)
+    {
+        if (stopFn != NULL && stopFn())
+        {
+            result = LOCAL_RUN_CANCELLED;
+            break;
+        }
+
+        if (phaseFn != NULL)
+        {
+            const float frac = totalFiles > 0 ? (float)filesDone / (float)totalFiles : -1.0f;
+            phaseFn(Tr(STR_READING_THE_FILE_LIST), filesDone, totalFiles, frac);
+        }
+
+        const int status = FetchFilesPageWithRetry(req.id, offset, LOCAL_FILES_PAGE_LIMIT,
+                                                   pageBuf, LOCAL_FILES_PAGE_MAX, stopFn);
+        if (status == HTTP_STATUS_CANCELLED)
+        {
+            result = LOCAL_RUN_CANCELLED;
+            break;
+        }
+        if (status != 200)
+        {
+            dprintf("[local] couldn't read file list for %s at %d (HTTP %d)\n", req.name, offset, status);
+            if (status == 404)
+                SetError(errorOut, errorOutSize, "This game is no longer on the PC.");
+            else
+                SetError(errorOut, errorOutSize, "Couldn't read the file list from the PC helper.");
+            result = LOCAL_RUN_FAILED;
+            break;
+        }
+
+        cJSON *pageJson = cJSON_Parse(pageBuf);
+        cJSON *jTotal = pageJson != NULL ? cJSON_GetObjectItem(pageJson, "total") : NULL;
+        cJSON *jFiles = pageJson != NULL ? cJSON_GetObjectItem(pageJson, "files") : NULL;
+        if (jFiles == NULL || jFiles->type != cJSON_Array)
+        {
+            if (pageJson != NULL)
+                cJSON_Delete(pageJson);
+            SetError(errorOut, errorOutSize, "Couldn't read the file list from the PC helper.");
+            result = LOCAL_RUN_FAILED;
+            break;
+        }
+        if (jTotal != NULL && jTotal->type == cJSON_Number && jTotal->valueint > 0)
+            totalFiles = jTotal->valueint;
+
+        int pageCount = 0;
         for (cJSON *f = jFiles->child; f != NULL; f = f->next)
         {
+            ++pageCount;
+            if (stopFn != NULL && stopFn())
+            {
+                result = LOCAL_RUN_CANCELLED;
+                break;
+            }
             cJSON *jPath = cJSON_GetObjectItem(f, "path");
             cJSON *jFileSize = cJSON_GetObjectItem(f, "size");
-            cJSON *jHeader = cJSON_GetObjectItem(f, "header");
-            if (jPath == NULL || jPath->type != cJSON_String || jFileSize == NULL || jFileSize->type != cJSON_Number)
-                continue;
-            const bool header = jHeader != NULL && ((jHeader->type == cJSON_True) ||
-                                                    (jHeader->type == cJSON_Number && jHeader->valueint != 0));
-            if ((pass == 0 && header) || (pass == 1 && !header))
+            if (jPath == NULL || jPath->type != cJSON_String ||
+                jFileSize == NULL || jFileSize->type != cJSON_Number)
                 continue;
 
             const char *rel = folderGame ? StripGamePrefix(jPath->valuestring) : jPath->valuestring;
@@ -318,10 +472,13 @@ static bool InstallJob(cJSON *job)
             if (!FatxRelPath(rel, fatxRel, sizeof(fatxRel)))
             {
                 dprintf("[local] bad path %s\n", jPath->valuestring);
-                return false;
+                SetError(errorOut, errorOutSize, "A file in this game has an invalid path.");
+                result = LOCAL_RUN_FAILED;
+                break;
             }
+
             char dest[700];
-            if (strcmp(kind, "xbla") == 0)
+            if (strcmp(req.kind, "xbla") == 0)
             {
                 char fatxName[48];
                 const char *base = strrchr(fatxRel, '\\');
@@ -334,40 +491,162 @@ static bool InstallJob(cJSON *job)
             }
             dest[sizeof(dest) - 1] = '\0';
 
-            if (!DownloadOne(id, jPath->valuestring, dest, (unsigned long long)jFileSize->valuedouble))
-                return false;
+            if (phaseFn != NULL)
+            {
+                char idxStr[16], totalStr[16], phase[64];
+                _snprintf(idxStr, sizeof(idxStr), "%d", filesDone + 1);
+                idxStr[sizeof(idxStr) - 1] = '\0';
+                _snprintf(totalStr, sizeof(totalStr), "%d", totalFiles > 0 ? totalFiles : filesDone + 1);
+                totalStr[sizeof(totalStr) - 1] = '\0';
+                TrFormat(phase, sizeof(phase), STR_DOWNLOADING_FILE_OF, idxStr, totalStr);
+                const float frac = totalFiles > 0 ? (float)filesDone / (float)totalFiles : -1.0f;
+                phaseFn(phase, filesDone, totalFiles > 0 ? totalFiles : filesDone + 1, frac);
+            }
+
+            const unsigned long long fileSize = jFileSize->valuedouble > 0.0
+                                                    ? (unsigned long long)jFileSize->valuedouble
+                                                    : 0ULL;
+            const LocalRunStatus fileRes = DownloadOneWithRetry(req.id, jPath->valuestring, dest, fileSize,
+                                                                progressFn, stopFn, progressBase,
+                                                                errorOut, errorOutSize);
+            if (fileRes != LOCAL_RUN_OK)
+            {
+                result = fileRes;
+                break;
+            }
+            ++filesDone;
         }
+
+        cJSON_Delete(pageJson);
+
+        if (result != LOCAL_RUN_OK)
+            break;
+        if (pageCount == 0)
+            break;
+        offset += pageCount;
+        if (totalFiles > 0 && offset >= totalFiles)
+            break;
     }
 
-    PcHelperLocalDone(id);
-    EnsureLock();
-    EnterCriticalSection(&g_lock);
-    _snprintf(g_finishedName, sizeof(g_finishedName), "%s", name);
-    g_finishedName[sizeof(g_finishedName) - 1] = '\0';
-    LeaveCriticalSection(&g_lock);
-    InterlockedExchange(&g_finished, 1);
-    dprintf("[local] installed %s\n", name);
-    return true;
+    free(pageBuf);
+    if (result == LOCAL_RUN_OK && filesDone == 0)
+    {
+        SetError(errorOut, errorOutSize, "Nothing to install from the PC helper.");
+        return LOCAL_RUN_FAILED;
+    }
+    return result;
+}
+
+struct LocalTried
+{
+    char id[48];
+    bool seen;
+};
+
+static void CopyJsonStr(cJSON *obj, const char *key, char *out, size_t outSize)
+{
+    out[0] = '\0';
+    cJSON *v = cJSON_GetObjectItem(obj, key);
+    if (v != NULL && v->type == cJSON_String && v->valuestring != NULL)
+    {
+        _snprintf(out, outSize, "%s", v->valuestring);
+        out[outSize - 1] = '\0';
+    }
 }
 
 static DWORD WINAPI LocalTransferEntry(LPVOID)
 {
-    char *reply = (char *)malloc(LOCAL_QUEUE_MAX);
+    char *reply = (char *)malloc(LOCAL_QUEUE_SUMMARY_MAX);
     if (reply == NULL)
         return 0;
 
+    LocalTried tried[LOCAL_TRIED_MAX];
+    memset(tried, 0, sizeof(tried));
+
     for (;;)
     {
-        const int status = PcHelperFetchLocalQueue(reply, LOCAL_QUEUE_MAX);
+        const int status = PcHelperFetchLocalQueue(reply, LOCAL_QUEUE_SUMMARY_MAX);
         if (status == 200)
         {
+            for (int i = 0; i < LOCAL_TRIED_MAX; ++i)
+                tried[i].seen = false;
+
             cJSON *root = cJSON_Parse(reply);
             cJSON *jobs = root != NULL ? cJSON_GetObjectItem(root, "jobs") : NULL;
             if (jobs != NULL && jobs->type == cJSON_Array)
             {
+                // Keep IDs still on the PC page marked seen so a failed or
+                // cancelled job isn't re-queued in a loop.
                 for (cJSON *job = jobs->child; job != NULL; job = job->next)
-                    InstallJob(job);
+                {
+                    cJSON *jId = cJSON_GetObjectItem(job, "id");
+                    if (jId == NULL || jId->type != cJSON_String)
+                        continue;
+                    for (int i = 0; i < LOCAL_TRIED_MAX; ++i)
+                    {
+                        if (tried[i].id[0] != '\0' && strcmp(tried[i].id, jId->valuestring) == 0)
+                            tried[i].seen = true;
+                    }
+                }
+
+                for (cJSON *job = jobs->child; job != NULL; job = job->next)
+                {
+                    LocalTransferRequest req;
+                    memset(&req, 0, sizeof(req));
+                    CopyJsonStr(job, "id", req.id, sizeof(req.id));
+                    CopyJsonStr(job, "kind", req.kind, sizeof(req.kind));
+                    CopyJsonStr(job, "name", req.name, sizeof(req.name));
+                    CopyJsonStr(job, "titleId", req.titleId, sizeof(req.titleId));
+                    CopyJsonStr(job, "contentType", req.contentType, sizeof(req.contentType));
+                    CopyJsonStr(job, "platform", req.platform, sizeof(req.platform));
+                    cJSON *jSize = cJSON_GetObjectItem(job, "size");
+                    cJSON *jCount = cJSON_GetObjectItem(job, "fileCount");
+                    if (jSize != NULL && jSize->type == cJSON_Number && jSize->valuedouble > 0.0)
+                        req.size = (unsigned long long)jSize->valuedouble;
+                    if (jCount != NULL && jCount->type == cJSON_Number && jCount->valueint > 0)
+                        req.fileCount = jCount->valueint;
+
+                    if (req.id[0] == '\0' || req.kind[0] == '\0' || req.name[0] == '\0')
+                        continue;
+
+                    bool alreadyTried = false;
+                    for (int i = 0; i < LOCAL_TRIED_MAX; ++i)
+                    {
+                        if (tried[i].id[0] != '\0' && strcmp(tried[i].id, req.id) == 0)
+                        {
+                            tried[i].seen = true;
+                            alreadyTried = true;
+                            break;
+                        }
+                    }
+                    if (alreadyTried)
+                        continue;
+
+                    const EnqueueResult res = EnqueueLocalTransfer(req);
+                    if (res == ENQUEUE_ADDED || res == ENQUEUE_ALREADY_QUEUED)
+                    {
+                        int slot = -1;
+                        for (int i = 0; i < LOCAL_TRIED_MAX && slot < 0; ++i)
+                            if (tried[i].id[0] == '\0' || !tried[i].seen)
+                                slot = i;
+                        if (slot >= 0)
+                        {
+                            _snprintf(tried[slot].id, sizeof(tried[slot].id), "%s", req.id);
+                            tried[slot].id[sizeof(tried[slot].id) - 1] = '\0';
+                            tried[slot].seen = true;
+                        }
+                        if (res == ENQUEUE_ADDED)
+                            dprintf("[local] queued %s from the PC helper\n", req.name);
+                    }
+                }
             }
+
+            // A job removed from the PC page is forgotten, so adding it back
+            // tries again without restarting Omni360.
+            for (int i = 0; i < LOCAL_TRIED_MAX; ++i)
+                if (!tried[i].seen)
+                    tried[i].id[0] = '\0';
+
             if (root != NULL)
                 cJSON_Delete(root);
             Sleep(LOCAL_POLL_MS);

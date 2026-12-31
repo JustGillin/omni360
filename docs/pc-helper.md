@@ -73,14 +73,14 @@ The page listens on `127.0.0.1` only and needs its own random link, so other dev
 
 The same page can send a game you already have on the computer. Drop or choose an Xbox 360 or Original Xbox `.iso` / `.xiso`, or paste its path. The helper reads the Title ID, Media ID and name, then converts the image to Games on Demand on the PC, in Data files of about 170 MB so none of them reaches FATX's 4 GB limit. You can also queue a GOD package that is already built, an extracted folder with `default.xex` or `default.xbe`, or an XBLA / indie STFS package.
 
-When the Xbox is on and paired, Omni360 picks the prepared game up by itself, copies the files over the network, and puts it where **Settings → Library → Where new things go** says:
+When the Xbox is on and paired, Omni360 picks the prepared game up in the **Queue** alongside other installs, showing progress and speed and letting you pause or stop it (and keeping Night Mode and app updates from interrupting it). Files are copied over the network and placed where **Settings → Library → Where new things go** says:
 
 - Xbox 360 GOD: the games folder, as `<TitleID>\00007000\…`
 - Original Xbox GOD: the Original Xbox install folder, as `<TitleID>\00005000\…`
 - XBLA / indie: the arcade and indie Content folder
-- extracted folder: `<drive>:\Games\<name>`
+- extracted folder: `<drive>:\Games\<name>` (using a FATX-safe version of the folder's name)
 
-The GOD header is written last, so a copy that stops partway never appears in the library. An older Omni360 ignores this queue; an older helper simply has nothing for a newer console to pick up.
+The GOD header is written last, so a copy that stops partway never appears in the library. Uploaded copies are kept across helper restarts and removed from the PC once the game is installed (files added by path are left alone). An older Omni360 ignores this queue; an older helper simply has nothing for a newer console to pick up.
 
 ## If the computer goes away
 
