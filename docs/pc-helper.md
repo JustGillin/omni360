@@ -17,7 +17,7 @@ The console tops out around 10 MB/s through the helper on a network cable. On it
 
      With no desktop, such as on a server or over SSH, start it with `./Omni360Helper-linux -terminal`. It shows no icon or dialogs, and you allow the Xbox by typing the code from your TV into the terminal. Press Ctrl+C to quit. Over SSH, start it inside `tmux` or `screen`, or it stops when you disconnect. Add `-cache <folder>` to choose where downloads go.
 2. On the console: **Settings → Downloads → Your PC → Find PC**.
-3. Your computer asks whether to allow the Xbox. Check it shows the same code as your TV, and allow it.
+3. Your computer asks whether to allow the Xbox. Check it shows the same code as your TV, and allow it. That turns on **Download through your PC** in **Settings → Downloads**; turn it off there to download on the console instead, and stay paired.
 
 <table>
   <tr>

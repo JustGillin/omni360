@@ -1297,6 +1297,7 @@ SETTINGS_IN_GAME = In game
 UPDATE_ROW = Omni360 update
 UPDATE_READY = {1} is ready
 UPDATE_READY_WHERE = Restart it in Settings > System.
+UPDATE_FAILED_WHERE = See why in Settings > System.
 UPDATE_RESTART_BUSY = To restart, first pause or stop what's in the Queue, or let it finish.
 HEADING_SYSTEM_SETTINGS = System settings
 NEEDS_DASHLAUNCH = Needs DashLaunch, which isn't running on this console.

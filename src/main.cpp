@@ -8913,6 +8913,9 @@ static void StartInstalledUpdate(const char *xexPath)
     XLaunchNewImage(xexPath, 0);
 }
 
+static UpdateInstallResult g_updateResult = UPDATE_INSTALL_OK;
+static bool g_updateFailed = false; // the last try did: Settings' update row says why, until the next
+
 // Downloads and installs info, found at start with "Install updates" on, then
 // restarts into it. A failure is a popup that lets the app carry on. Returns
 // only if it didn't work.
@@ -8927,7 +8930,9 @@ static void InstallUpdateAtStart(const UpdateInfo &info)
     if (result != UPDATE_INSTALL_OK)
     {
         dprintf("[update] installing %s by itself didn't work: %s\n", info.version, UpdateInstallResultText(result));
-        ShowShellToast(Tr(STR_COULDNT_UPDATE), UpdateInstallResultText(result), UI_TOAST_ERROR);
+        g_updateResult = result;
+        g_updateFailed = true; // the update row says why
+        ShowShellToast(Tr(STR_COULDNT_UPDATE), Tr(STR_UPDATE_FAILED_WHERE), UI_TOAST_ERROR);
         return;
     }
 
@@ -8953,7 +8958,6 @@ enum UpdateStep
 static volatile LONG g_updateStep = UPDATE_STEP_NONE;
 static volatile LONG g_updateThousandths = 0; // of the download
 static UpdateInfo g_updateInfo;               // what's being installed
-static UpdateInstallResult g_updateResult = UPDATE_INSTALL_OK;
 static char g_updateXex[MAX_PATH + 16];
 
 static void NoteUpdateProgress(unsigned long long done, unsigned long long total)
@@ -8999,6 +9003,7 @@ static void RunUpdateStep()
         return;
     }
     g_updateInfo = info;
+    g_updateFailed = false;
     InterlockedExchange(&g_updateThousandths, 0);
     InterlockedExchange(&g_updateStep, UPDATE_STEP_WORKING);
     HANDLE thread = CreateThread(NULL, 256 * 1024, UpdateStepEntry, NULL, CREATE_SUSPENDED, NULL);
@@ -9026,7 +9031,10 @@ static void PollUpdateStep(bool showing)
     {
         dprintf("[update] installing %s didn't work: %s\n", g_updateInfo.version,
                 UpdateInstallResultText(g_updateResult));
-        ShowShellToast(Tr(STR_COULDNT_UPDATE), UpdateInstallResultText(g_updateResult), UI_TOAST_ERROR);
+        // On the row, all of it, for as long as it takes to read.
+        g_updateFailed = true;
+        if (!showing)
+            ShowShellToast(Tr(STR_COULDNT_UPDATE), Tr(STR_UPDATE_FAILED_WHERE), UI_TOAST_ERROR);
         InterlockedExchange(&g_updateStep, UPDATE_STEP_NONE);
         seen = UPDATE_STEP_NONE;
     }
@@ -17194,7 +17202,10 @@ static void PairPcHelperInDialog()
         HelperOutcome(Tr(STR_NOT_PAIRED), result == PAIR_WAITING ? Tr(STR_NOBODY_ANSWERED_ON_YOUR_PC) : message, NULL);
         return;
     }
-    if (!SetSettingsValue(HELPER_ID_KEY, id) || !SetSettingsValue(HELPER_TOKEN_KEY, token))
+    // Pairing is asking to use it, so it's on again if it was off before:
+    // while no PC is paired, Settings has no switch to say so.
+    if (!SetSettingsValue(HELPER_ID_KEY, id) || !SetSettingsValue(HELPER_TOKEN_KEY, token) ||
+        !SetSettingsValue(HELPER_USE_KEY, "yes"))
     {
         HelperOutcome(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
         return;
@@ -18494,7 +18505,7 @@ struct SettingsPage
     char folderLabel[MAX_FOLDER_ROWS][64];    // a Content folder's row: "Hdd1 · Content folder"
     char folderKinds[MAX_FOLDER_ROWS][48];    // an automatic folder's kinds
     char folderHelp[MAX_FOLDER_ROWS][160];
-    char updateLine[96];
+    char updateLine[320]; // why an update failed, at its longest
     char updatePercent[16];
     char signInName[32];
     char console[48];
@@ -18986,8 +18997,12 @@ static void BuildSystemPage(SettingsPage &page)
         }
         else if (state == UPDATE_AVAILABLE)
         {
-            TrFormat(page.updateLine, sizeof(page.updateLine), STR_UPDATES_AVAILABLE_STATUS, CURRENT_VERSION,
-                     update.version);
+            if (g_updateFailed)
+                _snprintf(page.updateLine, sizeof(page.updateLine), "%s  \xC2\xB7  %s", Tr(STR_COULDNT_UPDATE),
+                          UpdateInstallResultText(g_updateResult));
+            else
+                TrFormat(page.updateLine, sizeof(page.updateLine), STR_UPDATES_AVAILABLE_STATUS, CURRENT_VERSION,
+                         update.version);
             button = Tr(UpdateInstallable(update) ? STR_UPDATE : STR_VIEW);
             next = true;
         }
@@ -19405,6 +19420,16 @@ static void BuildInGamePage(SettingsPage &page)
 
 static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char *gamesPath)
 {
+    // What the focus is on, to find it again: a row above it can come or go,
+    // as the PC helper's switch does with pairing.
+    SettingsRow focused = SETTINGS_ROW_NONE;
+    int focusedArg = -1;
+    if (page.focusRow >= 0 && page.focusRow < page.count)
+    {
+        focused = page.actions[page.focusRow];
+        focusedArg = page.args[page.focusRow];
+    }
+
     page.count = 0;
     if (page.section < 0 || page.section >= SETTINGS_SECTION_COUNT)
         page.section = SETTINGS_SECTION_SYSTEM;
@@ -19426,7 +19451,15 @@ static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char
     default:                             break; // Storage has no rows: its page is drawn in their place
     }
 
-    // The focus where it was, on a row that's still there.
+    // The focus on the same row; or if that's gone, where it was.
+    for (int i = 0; focused != SETTINGS_ROW_NONE && i < page.count; ++i)
+    {
+        if (page.actions[i] == focused && page.args[i] == focusedArg)
+        {
+            page.focusRow = i;
+            break;
+        }
+    }
     if (page.focusRow > page.count - 1)
         page.focusRow = page.count - 1;
     if (page.focusRow < 0)
@@ -19477,6 +19510,7 @@ static bool SettingsPageOutdated(const SettingsPage &page)
 static void OpenSettingsSection(SettingsPage &page, int section, const Library &lib, const char *gamesPath)
 {
     page.section = section;
+    page.count = 0; // the rows are another section's: nothing to keep the focus on
     page.focusRow = 0;
     page.scroll = 0.0f;
     BuildSettingsPage(page, lib, gamesPath);
