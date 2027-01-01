@@ -1,6 +1,8 @@
 #ifndef GAME_MARKS_H
 #define GAME_MARKS_H
 
+#include <stddef.h>
+
 // ---------------------------------------------------------------------------
 // Favourites, hidden and renamed games, collections
 // ---------------------------------------------------------------------------
@@ -14,6 +16,7 @@
 //   name   4D5307E6  Halo 3  Halo 3 (Campaign disc)
 //   exe    55530837  Hdd1:\Games\Watch_Dogs  game.xex
 //   disc   545408A7  Grand Theft Auto V  Hdd1:\Games\GTAV Disc 2  1A2B3C4D  2
+//   pin    00000000  Hdd1:\Homebrew\MyTool\tool.xex  apps
 //   lists  00000002  -              (the next collection's ID)
 //   list   00000001  Co-op night
 //   in     4D5307E6  Halo 3  00000001
@@ -110,5 +113,24 @@ bool RenameCollection(unsigned long id, const char *name);
 bool DeleteCollection(unsigned long id); // and every game's place in it
 bool InCollection(unsigned long id, unsigned long titleId, const char *name);
 bool SetInCollection(unsigned long id, unsigned long titleId, const char *name, bool in);
+
+// Executables (.xex / .xbe) pinned straight from Files into Games, Apps,
+// Homebrew, Emulators or Ports, without adding their folder to Settings.
+// Known by full executable path (case-insensitive), so pins survive rescans.
+enum PinTarget
+{
+    PIN_NONE = -1,
+    PIN_GAMES = 0,
+    PIN_APPS,
+    PIN_HOMEBREW,
+    PIN_EMULATORS,
+    PIN_PORTS,
+    PIN_TARGET_COUNT
+};
+PinTarget PinnedTargetFor(const char *exePath);
+// target PIN_NONE removes the pin; another target moves it there.
+bool SetPinnedExecutable(const char *exePath, PinTarget target);
+int PinnedExecutableCount();
+bool PinnedExecutableAt(int index, char *pathOut, size_t pathSize, PinTarget *targetOut);
 
 #endif

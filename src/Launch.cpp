@@ -218,6 +218,13 @@ void LaunchInstalledGame(const InstalledGame &game)
     StartTrainerFor(game.titleId, game.displayName);
     if (game.folder)
     {
+        // An executable pinned straight from Files: start that exact file.
+        if (EndsWith(game.packagePath, ".xex") || EndsWith(game.packagePath, ".xbe"))
+        {
+            LaunchByDriveName(game.packagePath);
+            LaunchExecutable(game.packagePath);
+            return;
+        }
         // Whichever the scan found it by - or, for a game whose install disc
         // was merged into it (Watch_Dogs), the executable that skips the
         // install step.

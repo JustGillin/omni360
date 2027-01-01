@@ -4847,11 +4847,38 @@ static void ReadShelfPaths(Shelf &shelf, const char *key)
 
 static int CompareGamesByName(const void *a, const void *b);
 
-// byFolder: each item named after its folder, whatever its .xex calls
-// itself - the Ports page's, installed as "Zelda - Ocarina of Time" with
-// 3Shipsty.xex inside.
-static void ScanShelf(Shelf &shelf, bool byFolder = false)
+static PinTarget PinTargetForShelf(ShelfKind kind)
 {
+    switch (kind)
+    {
+    case SHELF_APPS:      return PIN_APPS;
+    case SHELF_HOMEBREW:  return PIN_HOMEBREW;
+    case SHELF_EMULATORS: return PIN_EMULATORS;
+    case SHELF_PORTS:     return PIN_PORTS;
+    default:              return PIN_NONE;
+    }
+}
+
+static const char *PinTargetPageName(PinTarget target)
+{
+    switch (target)
+    {
+    case PIN_GAMES:     return Tr(STR_NAV_GAMES);
+    case PIN_APPS:      return Tr(STR_NAV_APPS);
+    case PIN_HOMEBREW:  return Tr(STR_NAV_HOMEBREW);
+    case PIN_EMULATORS: return Tr(STR_NAV_EMULATORS);
+    case PIN_PORTS:     return Tr(STR_NAV_PORTS);
+    default:            return "";
+    }
+}
+
+// kind == SHELF_PORTS: each scanned item is named after its folder, whatever
+// its .xex calls itself - installed as "Zelda - Ocarina of Time" with
+// 3Shipsty.xex inside. Executables pinned from Files for this shelf are
+// appended after the folder scan.
+static void ScanShelf(Shelf &shelf, ShelfKind kind)
+{
+    const bool byFolder = (kind == SHELF_PORTS);
     shelf.count = 0;
     for (int p = 0; p < shelf.pathCount; ++p)
     {
@@ -4878,6 +4905,23 @@ static void ScanShelf(Shelf &shelf, bool byFolder = false)
             _snprintf(item.displayName, sizeof(item.displayName), "%s", slash + 1);
             item.displayName[sizeof(item.displayName) - 1] = '\0';
         }
+    }
+    const PinTarget wantPin = PinTargetForShelf(kind);
+    const int pinCount = PinnedExecutableCount();
+    for (int p = 0; p < pinCount && shelf.count < MAX_SHELF_ITEMS; ++p)
+    {
+        char pinPath[512];
+        PinTarget target = PIN_NONE;
+        if (!PinnedExecutableAt(p, pinPath, sizeof(pinPath), &target) || target != wantPin)
+            continue;
+        bool duplicate = false;
+        for (int i = 0; i < shelf.count && !duplicate; ++i)
+            duplicate = (_stricmp(shelf.items[i].packagePath, pinPath) == 0);
+        if (duplicate)
+            continue;
+        InstalledGame pinned;
+        if (ReadPinnedExecutable(pinPath, false, &pinned))
+            shelf.items[shelf.count++] = pinned;
     }
     if (shelf.count > 1)
         qsort(shelf.items, shelf.count, sizeof(InstalledGame), CompareGamesByName);
@@ -4920,6 +4964,15 @@ static void KeptShelvesOf(Shelf *shelves, KeptShelf *kept, std::string &folders)
             _snprintf(depth, sizeof(depth), "@%d|", shelf.depths[p]);
             depth[sizeof(depth) - 1] = '\0';
             folders += std::string(shelf.paths[p]) + depth;
+        }
+        const PinTarget wantPin = PinTargetForShelf((ShelfKind)s);
+        const int pinCount = PinnedExecutableCount();
+        for (int p = 0; p < pinCount; ++p)
+        {
+            char pinPath[512];
+            PinTarget target = PIN_NONE;
+            if (PinnedExecutableAt(p, pinPath, sizeof(pinPath), &target) && target == wantPin)
+                folders += std::string("pin:") + pinPath + "|";
         }
     }
 }
@@ -8217,7 +8270,9 @@ static void RebuildLibraryView(Library &lib, bool group)
         entries[i] = DiscEntryOf(lib.rawGames[i]);
         // An extracted game left in a content folder is a mod installed
         // beside its original (issue #46), not a disc of it.
-        entries[i].alone = lib.rawGames[i].folder && InContentTypeFolder(lib.rawGames[i].packagePath);
+        entries[i].alone = lib.rawGames[i].folder &&
+                           (InContentTypeFolder(lib.rawGames[i].packagePath) ||
+                            IsExecutablePath(lib.rawGames[i].packagePath));
     }
     MultiDiscAssignSets(entries, discs, set);
 
@@ -8346,6 +8401,36 @@ static void ReadLibrary(Library &lib, const LibraryFolders &folders)
         dprintf("Found %d installed games under %s\n", lib.folderFound[p], folders.paths[p]);
     }
 
+    const int pinCount = PinnedExecutableCount();
+    for (int p = 0; p < pinCount && lib.rawCount < MAX_INSTALLED_GAMES; ++p)
+    {
+        char pinPath[512];
+        PinTarget target = PIN_NONE;
+        if (!PinnedExecutableAt(p, pinPath, sizeof(pinPath), &target) || target != PIN_GAMES)
+            continue;
+        bool duplicate = false;
+        for (int i = 0; i < lib.rawCount && !duplicate; ++i)
+        {
+            const InstalledGame &existing = lib.rawGames[i];
+            if (_stricmp(existing.packagePath, pinPath) == 0)
+            {
+                duplicate = true;
+            }
+            else if (existing.folder && !IsExecutablePath(existing.packagePath))
+            {
+                char resolved[600];
+                if (FolderGameExecutable(existing.packagePath, resolved, sizeof(resolved)) &&
+                    _stricmp(resolved, pinPath) == 0)
+                    duplicate = true;
+            }
+        }
+        if (duplicate)
+            continue;
+        InstalledGame pinned;
+        if (ReadPinnedExecutable(pinPath, true, &pinned))
+            lib.rawGames[lib.rawCount++] = pinned;
+    }
+
     RebuildLibraryView(lib, folders.groupDiscs);
 
     dprintf("Found %d installed games in %d folder(s)\n", lib.count, folders.count);
@@ -8457,6 +8542,17 @@ static void LibraryFoldersKey(const LibraryFolders &list, char *out, size_t outS
         FormatScanDepth(list.paths[p], list.depths[p], folder, sizeof(folder));
         const size_t len = strlen(out);
         _snprintf(out + len, outSize - len, "%s%s", p > 0 ? "|" : "", folder);
+        out[outSize - 1] = '\0';
+    }
+    const int pinCount = PinnedExecutableCount();
+    for (int p = 0; p < pinCount; ++p)
+    {
+        char pinPath[512];
+        PinTarget target = PIN_NONE;
+        if (!PinnedExecutableAt(p, pinPath, sizeof(pinPath), &target) || target != PIN_GAMES)
+            continue;
+        const size_t len = strlen(out);
+        _snprintf(out + len, outSize - len, "%spin:%s", len > 0 ? "|" : "", pinPath);
         out[outSize - 1] = '\0';
     }
 }
@@ -8744,7 +8840,7 @@ static void RescanShelves(const Library &lib)
     for (int s = 0; s < SHELF_COUNT; ++s)
     {
         ReadShelfFolders(g_shelves[s], s);
-        ScanShelf(g_shelves[s], s == SHELF_PORTS);
+        ScanShelf(g_shelves[s], (ShelfKind)s);
     }
     KeepShelves(g_shelves);
     g_shelfPathsNewer = false; // a read that couldn't start may have set it
@@ -31751,6 +31847,8 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     const bool favourite = IsFavourite(titleId, name);
     const bool hidden = IsHidden(titleId, name);
     const bool renamed = RenamedTo(titleId, name) != NULL;
+    const bool isExePin = IsExecutablePath(lib.games[index].packagePath);
+    const bool pinnedGame = isExePin && PinnedTargetFor(lib.games[index].packagePath) == PIN_GAMES;
 
     enum
     {
@@ -31772,6 +31870,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         OPTION_DISCS,
         OPTION_DETAILS,
         OPTION_MOVE_DEFAULT,
+        OPTION_UNPIN,
         OPTION_MANAGE,
         OPTION_COUNT
     };
@@ -31813,7 +31912,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     char launchFolder[512];
     _snprintf(launchFolder, sizeof(launchFolder), "%s", lib.games[index].packagePath);
     launchFolder[sizeof(launchFolder) - 1] = '\0';
-    if (lib.games[index].folder && lib.games[index].contentType != GOD_CONTENT_XBOX_ORIGINAL)
+    if (lib.games[index].folder && !isExePin && lib.games[index].contentType != GOD_CONTENT_XBOX_ORIGINAL)
     {
         labels[count] = Tr(STR_LAUNCH_FILE);
         options[count++] = OPTION_LAUNCH_FILE;
@@ -31871,11 +31970,21 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     labels[count] = Tr(STR_GAME_DETAILS);
     options[count++] = OPTION_DETAILS;
     // To this kind of game's folder in Where new things go. Not an extracted
-    // game in a content type folder, which may share it with the original.
-    if (!(lib.games[index].folder && InContentTypeFolder(lib.games[index].packagePath)))
+    // game in a content type folder, which may share it with the original,
+    // nor an executable pinned from Files.
+    if (!isExePin && !(lib.games[index].folder && InContentTypeFolder(lib.games[index].packagePath)))
     {
         labels[count] = Tr(STR_MOVE_TO_DEFAULT);
         options[count++] = OPTION_MOVE_DEFAULT;
+    }
+    char unpinLabel[64];
+    unpinLabel[0] = '\0';
+    if (pinnedGame)
+    {
+        TrFormat(unpinLabel, sizeof(unpinLabel), STR_FILES_REMOVE_FROM_PAGE, Tr(STR_NAV_GAMES));
+        unpinLabel[sizeof(unpinLabel) - 1] = '\0';
+        labels[count] = unpinLabel;
+        options[count++] = OPTION_UNPIN;
     }
     // Last, as on the page: its parts on every drive.
     labels[count] = Tr(STR_STORAGE_MANAGE_SHORT);
@@ -31933,6 +32042,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         case OPTION_DISCS:             icons[i] = UI_ICON_FILE; break;
         case OPTION_DETAILS:           icons[i] = UI_ICON_FILE; break;
         case OPTION_MOVE_DEFAULT:      icons[i] = UI_ICON_MOVE; break;
+        case OPTION_UNPIN:             icons[i] = UI_ICON_UNDO; break;
         case OPTION_MANAGE:            icons[i] = UI_ICON_STORAGE; break;
         default:                       icons[i] = UI_ICON_NONE; break;
         }
@@ -32010,6 +32120,25 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         else
             ShowShellToast(Tr(favourite ? STR_REMOVED_FROM_FAVOURITES : STR_ADDED_TO_FAVOURITES), shown,
                            UI_TOAST_SUCCESS, favourite ? UI_SOUND_UNMARK : UI_SOUND_MARK);
+        break;
+    }
+    case OPTION_UNPIN:
+    {
+        const bool saved = SetPinnedExecutable(launchFolder, PIN_NONE);
+        if (!saved)
+            ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
+        else
+        {
+            ScanLibrary(lib, gamesPath);
+            SaveLibrary(lib, gamesPath);
+            RefreshGameMarks(lib);
+            if (shell.librarySelected >= lib.count)
+                shell.librarySelected = lib.count > 0 ? lib.count - 1 : 0;
+            char msg[96];
+            TrFormat(msg, sizeof(msg), STR_FILES_REMOVED_FROM_PAGE, Tr(STR_NAV_GAMES));
+            msg[sizeof(msg) - 1] = '\0';
+            ShowShellToast(msg, shown, UI_TOAST_SUCCESS, UI_SOUND_UNMARK);
+        }
         break;
     }
     case OPTION_HIDE:
@@ -32855,6 +32984,10 @@ static void ShelfItemOptions(Shelf &shelf)
     const bool renamed = RenamedTo(titleId, name) != NULL;
     const bool favourite = IsFavourite(titleId, name);
     const AppHidden hidden = AppHiddenFrom(titleId, name);
+    const int shelfIdx = (int)(&shelf - g_shelves);
+    const bool validShelf = (shelfIdx >= 0 && shelfIdx < SHELF_COUNT);
+    const PinTarget shelfPin = validShelf ? PinTargetForShelf((ShelfKind)shelfIdx) : PIN_NONE;
+    const bool pinnedItem = (shelfPin != PIN_NONE && PinnedTargetFor(item.packagePath) == shelfPin);
 
     // As a game's Options have them, less what only a game has: favourite,
     // a collection, its name, its art (by its cover's key, #77), its details,
@@ -32872,6 +33005,7 @@ static void ShelfItemOptions(Shelf &shelf)
         APP_CHANGE_LOGO,
         APP_HIDE,
         APP_DETAILS,
+        APP_UNPIN,
         APP_OPTION_COUNT
     };
     const char *labels[APP_OPTION_COUNT];
@@ -32896,6 +33030,14 @@ static void ShelfItemOptions(Shelf &shelf)
     ADD_APP_OPTION(APP_HIDE, Tr(STR_APP_SHOW_OR_HIDE),
                    hidden != APP_HIDDEN_NOWHERE ? UI_ICON_SHOW : UI_ICON_HIDE);
     ADD_APP_OPTION(APP_DETAILS, Tr(STR_GAME_DETAILS), UI_ICON_FILE);
+    char unpinLabel[64];
+    unpinLabel[0] = '\0';
+    if (pinnedItem)
+    {
+        TrFormat(unpinLabel, sizeof(unpinLabel), STR_FILES_REMOVE_FROM_PAGE, PinTargetPageName(shelfPin));
+        unpinLabel[sizeof(unpinLabel) - 1] = '\0';
+        ADD_APP_OPTION(APP_UNPIN, unpinLabel, UI_ICON_UNDO);
+    }
 #undef ADD_APP_OPTION
     const unsigned long key = shelf.coverKeys[shelf.selected];
     char message[320] = "";
@@ -32933,6 +33075,31 @@ static void ShelfItemOptions(Shelf &shelf)
         hide = ShowAlertListUI(shown, NULL, wheres, whereNotes, APP_HIDDEN_COUNT, hidden);
     }
     ReleaseDialogBackdrop();
+    if (option == APP_UNPIN && validShelf)
+    {
+        char exePath[512];
+        _snprintf(exePath, sizeof(exePath), "%s", item.packagePath);
+        exePath[sizeof(exePath) - 1] = '\0';
+        if (!SetPinnedExecutable(exePath, PIN_NONE))
+        {
+            ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
+            return;
+        }
+        if (g_appLibrary != NULL)
+            RescanShelves(*g_appLibrary);
+        else
+        {
+            ScanShelf(shelf, (ShelfKind)shelfIdx);
+            KeepShelves(g_shelves);
+        }
+        if (shelf.selected >= shelf.count)
+            shelf.selected = shelf.count > 0 ? shelf.count - 1 : 0;
+        char msg[96];
+        TrFormat(msg, sizeof(msg), STR_FILES_REMOVED_FROM_PAGE, PinTargetPageName(shelfPin));
+        msg[sizeof(msg) - 1] = '\0';
+        ShowShellToast(msg, shown, UI_TOAST_SUCCESS, UI_SOUND_UNMARK);
+        return;
+    }
     if (option == APP_HIDE && (hide < 0 || hide >= APP_HIDDEN_COUNT || hide == hidden))
         return; // as it was
     if (option == APP_FAVOURITE || option == APP_HIDE)
@@ -37094,8 +37261,65 @@ static void InstallIsoFile(Shell &shell, const FolderEntry &entry, const char *g
     StartInstall(info, name, DiscInstalledAnywhere(gamesPath, info), gamesPath, path);
 }
 
+// Pin a .xex or .xbe straight from Files into Games, Apps, Homebrew,
+// Emulators or Ports, or remove an existing pin.
+static void PinFilesExecutable(Library &lib, const char *gamesPath, const char *filePath, const char *fileName,
+                               bool removeOnly)
+{
+    const PinTarget current = PinnedTargetFor(filePath);
+    PinTarget chosen = PIN_NONE;
+    if (!removeOnly)
+    {
+        static const StringId kNotes[PIN_TARGET_COUNT] = {
+            STR_FOLDER_GAMES_HELP, STR_FOLDER_APPS_HELP, STR_FOLDER_HOMEBREW_HELP,
+            STR_FOLDER_EMULATORS_HELP, STR_FOLDER_PORTS_HELP
+        };
+        const char *labels[PIN_TARGET_COUNT];
+        const char *notes[PIN_TARGET_COUNT];
+        for (int i = 0; i < PIN_TARGET_COUNT; ++i)
+        {
+            labels[i] = PinTargetPageName((PinTarget)i);
+            notes[i] = Tr(kNotes[i]);
+        }
+        const int focus = (current >= 0 && current < PIN_TARGET_COUNT) ? (int)current : 0;
+        const int picked = ShowAlertListUI(Tr(STR_FILES_WHERE_TO_LIST), fileName, labels, notes,
+                                           PIN_TARGET_COUNT, focus);
+        if (picked < 0 || picked >= PIN_TARGET_COUNT)
+            return;
+        chosen = (PinTarget)picked;
+        if (chosen == current)
+            return;
+    }
+    else if (current == PIN_NONE)
+    {
+        return;
+    }
+
+    if (!SetPinnedExecutable(filePath, chosen))
+    {
+        ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
+        return;
+    }
+    if (current == PIN_GAMES || chosen == PIN_GAMES)
+    {
+        ScanLibrary(lib, gamesPath);
+        SaveLibrary(lib, gamesPath);
+    }
+    if ((current != PIN_NONE && current != PIN_GAMES) || (chosen != PIN_NONE && chosen != PIN_GAMES))
+    {
+        RescanShelves(lib);
+    }
+    char msg[96];
+    if (chosen == PIN_NONE)
+        TrFormat(msg, sizeof(msg), STR_FILES_REMOVED_FROM_PAGE, PinTargetPageName(current));
+    else
+        TrFormat(msg, sizeof(msg), STR_FILES_ADDED_TO_PAGE, PinTargetPageName(chosen));
+    msg[sizeof(msg) - 1] = '\0';
+    ShowShellToast(msg, fileName, UI_TOAST_SUCCESS, chosen == PIN_NONE ? UI_SOUND_UNMARK : UI_SOUND_MARK);
+}
+
 // Y: what can be done to what's ticked - or the highlighted entry - as a list.
-static void FilesActions(Shell &shell, const char *gamesPath)
+static void FilesActions(Shell &shell, Library &lib, const char *gamesPath)
 {
     const int pane = shell.filesPane;
     if (shell.filesPath[pane][0] == '\0')
@@ -37104,14 +37328,32 @@ static void FilesActions(Shell &shell, const char *gamesPath)
     int targets[FILES_MAX_ROWS];
     const int count = FilesTargets(shell, pane, targets);
 
-    enum { ACT_INSTALL, ACT_COPY, ACT_MOVE, ACT_RENAME, ACT_DELETE, ACT_NEW_FOLDER, ACT_SELECT_ALL, ACT_CLEAR };
-    const char *labels[9];
-    int icons[9], actions[9], n = 0;
+    enum { ACT_INSTALL, ACT_PIN, ACT_UNPIN, ACT_COPY, ACT_MOVE, ACT_RENAME, ACT_DELETE, ACT_NEW_FOLDER, ACT_SELECT_ALL, ACT_CLEAR };
+    const char *labels[11];
+    int icons[11], actions[11], n = 0;
     // The disc, and a drive Omni360 reads itself, can only be copied from.
     const bool disc = IsReadOnlyPath(shell.filesPath[pane]);
     if (count == 1 && FilesEntryIsIso(L.entries[targets[0]]))
     {
         labels[n] = Tr(STR_INSTALL); icons[n] = UI_ICON_DISC; actions[n++] = ACT_INSTALL;
+    }
+    char pinPath[MAX_TEXT_LENGTH] = "";
+    char unpinLabel[64] = "";
+    if (count == 1 && !disc && FilesEntryStarts(L.entries[targets[0]]) &&
+        FolderChild(shell.filesPath[pane], L.entries[targets[0]].name, pinPath, sizeof(pinPath)))
+    {
+        const PinTarget pinned = PinnedTargetFor(pinPath);
+        labels[n] = Tr(pinned == PIN_NONE ? STR_FILES_ADD_TO_LIBRARY : STR_FILES_MOVE_IN_LIBRARY);
+        icons[n] = UI_ICON_CODE;
+        actions[n++] = ACT_PIN;
+        if (pinned != PIN_NONE)
+        {
+            TrFormat(unpinLabel, sizeof(unpinLabel), STR_FILES_REMOVE_FROM_PAGE, PinTargetPageName(pinned));
+            unpinLabel[sizeof(unpinLabel) - 1] = '\0';
+            labels[n] = unpinLabel;
+            icons[n] = UI_ICON_UNDO;
+            actions[n++] = ACT_UNPIN;
+        }
     }
     if (count > 0)
     {
@@ -37154,6 +37396,8 @@ static void FilesActions(Shell &shell, const char *gamesPath)
     switch (actions[picked])
     {
     case ACT_INSTALL:    InstallIsoFile(shell, L.entries[targets[0]], gamesPath); break;
+    case ACT_PIN:        PinFilesExecutable(lib, gamesPath, pinPath, L.entries[targets[0]].name, false); break;
+    case ACT_UNPIN:      PinFilesExecutable(lib, gamesPath, pinPath, L.entries[targets[0]].name, true); break;
     case ACT_COPY:       QueueFilesCopy(shell, FILE_JOB_COPY); break;
     case ACT_MOVE:       QueueFilesCopy(shell, FILE_JOB_MOVE); break;
     case ACT_RENAME:     RenameSelectedFile(shell); break;
@@ -37169,7 +37413,7 @@ static void FilesActions(Shell &shell, const char *gamesPath)
 }
 
 // The page's input. True if something took over the screen.
-static bool FilesInput(Shell &shell, const UiInput &input, const char *gamesPath)
+static bool FilesInput(Shell &shell, const UiInput &input, Library &lib, const char *gamesPath)
 {
     RefreshFiles(shell);
     const WORD pressed = input.pressed;
@@ -37260,7 +37504,7 @@ static bool FilesInput(Shell &shell, const UiInput &input, const char *gamesPath
     }
     if ((pressed & XINPUT_GAMEPAD_Y) && path[0] != '\0')
     {
-        FilesActions(shell, gamesPath);
+        FilesActions(shell, lib, gamesPath);
         return true;
     }
     return false;
@@ -37915,7 +38159,7 @@ static void ReadShelvesAtStart()
 {
     const double start = ImageTimerMs();
     for (int s = 0; s < SHELF_COUNT; ++s)
-        ScanShelf(g_shelves[s], s == SHELF_PORTS);
+        ScanShelf(g_shelves[s], (ShelfKind)s);
     KeepShelves(g_shelves);
     InterlockedExchange(&g_shelvesRead, 1);
     dprintf("[timing] startup thread: apps, homebrew and emulators %.1f ms (%d + %d + %d)\n",
@@ -37974,7 +38218,7 @@ static DWORD WINAPI StartupLoadEntry(LPVOID param)
     {
         const double start = ImageTimerMs();
         for (int s = 0; s < SHELF_COUNT; ++s)
-            ScanShelf(g_shelfFresh[s], s == SHELF_PORTS);
+            ScanShelf(g_shelfFresh[s], (ShelfKind)s);
         KeepShelves(g_shelfFresh);
         InterlockedExchange(&g_shelvesBehind, SHELVES_BEHIND_READ);
         dprintf("[timing] startup thread: apps, homebrew and emulators %.1f ms, behind the lists kept\n",
@@ -38263,7 +38507,7 @@ static DWORD WINAPI LibraryRescanEntry(LPVOID param)
             folders += g_shelfFresh[s].pathCount;
         ScanProgressBegin(folders, true);
         for (int s = 0; s < SHELF_COUNT; ++s)
-            ScanShelf(g_shelfFresh[s], s == SHELF_PORTS);
+            ScanShelf(g_shelfFresh[s], (ShelfKind)s);
         KeepShelves(g_shelfFresh);
         ScanProgressEnd();
     }
@@ -43339,7 +43583,7 @@ int main()
         else if (shell.page == SHELL_PAGE_STORAGE)
         {
             g_filesLibrary = &lib;
-            acted = shell.filesOpen     ? FilesInput(shell, input, gamesPath)
+            acted = shell.filesOpen     ? FilesInput(shell, input, lib, gamesPath)
                     : shell.storageParts ? StoragePartsInput(shell, input, lib, gamesPath)
                     : shell.storageList ? StorageListInput(shell, input, lib, gamesPath)
                                         : StoragePageInput(shell, input, lib, gamesPath);

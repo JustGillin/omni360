@@ -27,8 +27,37 @@ enum MarkKind
     MARK_SOCKETS_ASKED, // name: the app's path; see SocketsAsked
     MARK_PREFERRED_DISC, // name: stripped base name; shown: path; list: media ID; disc: number
     MARK_COLLECTION,    // a collection: titleId its ID, name its name
-    MARK_IN_COLLECTION  // a game in one: list the collection's ID
+    MARK_IN_COLLECTION, // a game in one: list the collection's ID
+    MARK_PIN            // name: full .xex/.xbe path; shown: target word (games/apps/...)
 };
+
+static const char *const kPinTargetWords[PIN_TARGET_COUNT] = { "games", "apps", "homebrew", "emulators", "ports" };
+
+static bool SameTextCI(const char *a, const char *b)
+{
+    while (*a != '\0' && *b != '\0')
+    {
+        char ca = (*a >= 'A' && *a <= 'Z') ? (char)(*a + ('a' - 'A')) : *a;
+        char cb = (*b >= 'A' && *b <= 'Z') ? (char)(*b + ('a' - 'A')) : *b;
+        if (ca != cb)
+            return false;
+        ++a;
+        ++b;
+    }
+    return *a == *b;
+}
+
+static PinTarget ParsePinTarget(const char *word)
+{
+    if (word == NULL)
+        return PIN_NONE;
+    for (int i = 0; i < PIN_TARGET_COUNT; ++i)
+    {
+        if (SameTextCI(word, kPinTargetWords[i]))
+            return (PinTarget)i;
+    }
+    return PIN_NONE;
+}
 
 struct GameMark
 {
@@ -123,12 +152,14 @@ void LoadGameMarks()
             mark.kind = MARK_COLLECTION;
         else if (strcmp(fields[0], "in") == 0 && n >= 4 && fields[3][0] != '\0')
             mark.kind = MARK_IN_COLLECTION;
+        else if (strcmp(fields[0], "pin") == 0 && n >= 4 && ParsePinTarget(fields[3]) != PIN_NONE)
+            mark.kind = MARK_PIN;
         else
             continue;
         mark.titleId = strtoul(fields[1], NULL, 16);
         CopyName(mark.name, fields[2]);
         CopyName(mark.shown, (mark.kind == MARK_RENAME || mark.kind == MARK_LAUNCH_FILE ||
-                              mark.kind == MARK_PREFERRED_DISC) && n >= 4
+                              mark.kind == MARK_PREFERRED_DISC || mark.kind == MARK_PIN) && n >= 4
                                  ? fields[3]
                                  : "");
         mark.list = mark.kind == MARK_IN_COLLECTION ? strtoul(fields[3], NULL, 16)
@@ -174,6 +205,8 @@ static bool SaveGameMarks()
         else if (mark.kind == MARK_PREFERRED_DISC)
             ok = fprintf(f, "disc\t%08lX\t%s\t%s\t%08lX\t%u\r\n", mark.titleId, mark.name, mark.shown, mark.list,
                          (unsigned)mark.disc) > 0;
+        else if (mark.kind == MARK_PIN)
+            ok = fprintf(f, "pin\t%08lX\t%s\t%s\r\n", mark.titleId, mark.name, mark.shown) > 0;
         else
             ok = fprintf(f, "%s\t%08lX\t%s\t%s\r\n", mark.kind == MARK_RENAME ? "name" : "exe", mark.titleId,
                          mark.name, mark.shown) > 0;
@@ -521,4 +554,91 @@ bool SetInCollection(unsigned long id, unsigned long titleId, const char *name, 
     else
         RemoveMark(at);
     return SaveGameMarks();
+}
+
+// ---------------------------------------------------------------------------
+// Pinned executables from Files
+// ---------------------------------------------------------------------------
+
+static int FindPin(const char *exePath)
+{
+    if (exePath == NULL || exePath[0] == '\0')
+        return -1;
+    char key[MARK_NAME_SIZE];
+    CopyName(key, exePath);
+    for (int i = 0; i < g_markCount; ++i)
+    {
+        if (g_marks[i].kind == MARK_PIN && SameTextCI(g_marks[i].name, key))
+            return i;
+    }
+    return -1;
+}
+
+PinTarget PinnedTargetFor(const char *exePath)
+{
+    const int at = FindPin(exePath);
+    return at >= 0 ? ParsePinTarget(g_marks[at].shown) : PIN_NONE;
+}
+
+bool SetPinnedExecutable(const char *exePath, PinTarget target)
+{
+    if (exePath == NULL || exePath[0] == '\0')
+        return false;
+    const int at = FindPin(exePath);
+    if (target < 0 || target >= PIN_TARGET_COUNT)
+    {
+        if (at < 0)
+            return true;
+        RemoveMark(at);
+        return SaveGameMarks();
+    }
+    if (at >= 0)
+    {
+        CopyName(g_marks[at].shown, kPinTargetWords[target]);
+    }
+    else
+    {
+        if (g_markCount >= GAME_MARKS_MAX)
+            return false;
+        GameMark &mark = g_marks[g_markCount++];
+        memset(&mark, 0, sizeof(mark));
+        mark.kind = MARK_PIN;
+        mark.titleId = 0;
+        CopyName(mark.name, exePath);
+        CopyName(mark.shown, kPinTargetWords[target]);
+    }
+    return SaveGameMarks();
+}
+
+int PinnedExecutableCount()
+{
+    int count = 0;
+    for (int i = 0; i < g_markCount; ++i)
+    {
+        if (g_marks[i].kind == MARK_PIN)
+            count++;
+    }
+    return count;
+}
+
+bool PinnedExecutableAt(int index, char *pathOut, size_t pathSize, PinTarget *targetOut)
+{
+    if (index < 0)
+        return false;
+    for (int i = 0; i < g_markCount; ++i)
+    {
+        if (g_marks[i].kind != MARK_PIN)
+            continue;
+        if (index-- != 0)
+            continue;
+        if (pathOut != NULL && pathSize > 0)
+        {
+            strncpy(pathOut, g_marks[i].name, pathSize - 1);
+            pathOut[pathSize - 1] = '\0';
+        }
+        if (targetOut != NULL)
+            *targetOut = ParsePinTarget(g_marks[i].shown);
+        return true;
+    }
+    return false;
 }

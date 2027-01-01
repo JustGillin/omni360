@@ -64,6 +64,15 @@ void NoteFolderGameExecutable(const char *dir, const char *xex);
 int EnumerateFolderApps(const char *root, InstalledGame *outApps, int maxApps, int maxDepth,
                         void printFunction(const char *_format, ...));
 
+// True if path ends with .xex or .xbe (case-insensitive).
+bool IsExecutablePath(const char *path);
+
+// Reads a single .xex or .xbe pinned from Files into out. packagePath is
+// the executable path itself. For Games (asGame == true), contentType is
+// filled from the header or file magic so it files under Xbox 360 or
+// Original Xbox. Returns false if the file isn't there (unplugged drive).
+bool ReadPinnedExecutable(const char *exe, bool asGame, InstalledGame *out);
+
 // Deletes a folder game's folder and everything in it - once it's checked the
 // folder still holds that game. The number of files removed; 0 if it wasn't
 // removed.
