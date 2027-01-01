@@ -78,6 +78,7 @@ OmniDash is a separate Android app that controls Omni360 and this helper over yo
 - **What OmniDash can do:** show the console's status and running game, browse and queue Store games on this PC, capture screenshots, and manage installed games and files over FTP. With **Files** it can also change favourites, hidden games, names, launch files and collections. Enable FTP in Omni360's settings if you want the file, game list and collection features. Changes to favourites and collections need Omni360 to be restarted before they show on the TV; OmniDash asks first.
 - **Live status and power controls:** turn on **Settings → In game → Xbox Guide → Live status for OmniDash** in Omni360. The phone then shows the running game, temperatures and time played, and can ask the console to restart or switch off from the dashboard or from a game. Time played is saved first when a game is running. After switching the console off, turn it back on with its power button. With the setting off, the console doesn't poll the helper.
 - **Internet Archive keys:** keys typed on the PC page are kept on this PC. If the phone needs keys, OmniDash asks for them and sends them through the same PC storage; keys used on the console are never saved or copied to the PC automatically.
+- **Helper updates:** OmniDash can ask the helper to check for and install its signed update now through `POST /api/dash/update/helper`. The helper still verifies the update with its normal release key and restarts itself when it is safe to do so.
 
 ## If the computer goes away
 

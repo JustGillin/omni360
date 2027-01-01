@@ -40,6 +40,8 @@
 //	POST /api/dash/marks/reload?k=TOKEN (restarts Omni360 via SITE EXEC, never hardware)
 //	GET  /api/dash/library/diagnose?k=TOKEN
 //	GET  /api/dash/queue/diagnose?k=TOKEN
+//	POST /api/dash/update/helper?k=TOKEN OmniDash app: check and install the
+//	                                    helper's signed self-update now
 //	                                    The /api/dash/* routes stay off until the user
 //	                                    picks Connect phone with QR; disconnecting turns
 //	                                    them off and clears the token.
@@ -183,6 +185,7 @@ func main() {
 	ftpCfg := dashFTPConfig{Host: *ftpHostFlag, Port: *ftpPortFlag, User: *ftpUserFlag, Pass: *ftpPassFlag}
 	registerDashExtra(mux, a.pc, a.dashAccess, ftpCfg, a.dataDir, func() string { return a.pair.consoleStatus().Address })
 	registerGuideLiveRoutes(mux, a.pair, a.dashAccess, func() string { return a.pair.consoleStatus().Address })
+	registerDashHelperUpdateRoute(mux, a.dashAccess, a.updates, a)
 	a.srv = &http.Server{
 		Handler:           logRequests(mux),
 		ReadHeaderTimeout: 30 * time.Second,
