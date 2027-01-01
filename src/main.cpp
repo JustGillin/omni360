@@ -60,6 +60,7 @@ end-to-end on real hardware against a real 27-game library.
 #include "DiscWorker.h"
 #include "PcHelper.h"
 #include "ConsoleStatus.h"
+#include "LocalTransfer.h"
 #include "Wallpapers.h"
 #include "GameInstaller.h"
 #include "QueueState.h" // TakeRestoredTally, for the one line about last time
@@ -9269,6 +9270,11 @@ static void ChangeOgInstallFolder(Library &lib, const char *gamesPath, SettingsO
         return;
     }
     dprintf("Original Xbox games install to %s now\n", withGames ? gamesPath : newPath);
+    {
+        char og[MAX_TEXT_LENGTH];
+        OgInstallFolder(gamesPath, og, sizeof(og));
+        SetLocalTransferPaths(gamesPath, og, g_contentBase);
+    }
     RescanFolders(lib, gamesPath, outcome); // the folder's looked in from now on
 }
 
@@ -9321,6 +9327,11 @@ static void ChangeAddOnsDrive(Library &lib, const char *gamesPath, SettingsOutco
     g_contentBase[sizeof(g_contentBase) - 1] = '\0';
     SetDownloadQueueContentPath(g_contentBase);
     SetGameInstallerContentPath(g_contentBase);
+    {
+        char og[MAX_TEXT_LENGTH];
+        OgInstallFolder(gamesPath, og, sizeof(og));
+        SetLocalTransferPaths(gamesPath, og, g_contentBase);
+    }
     dprintf("Arcade, DLC and updates install to %s now\n", g_contentBase);
     RescanFolders(lib, gamesPath, outcome);
 }
@@ -9387,6 +9398,11 @@ static bool SetGamesFolder(Library &lib, char *gamesPath, size_t gamesPathSize, 
     memcpy(gamesPath, newPath, strlen(newPath) + 1);
     SetDiscWorkerGamesPath(gamesPath);
     SetGameInstallerGamesPath(gamesPath);
+    {
+        char og[MAX_TEXT_LENGTH];
+        OgInstallFolder(gamesPath, og, sizeof(og));
+        SetLocalTransferPaths(gamesPath, og, g_contentBase);
+    }
 
     // Downloads move with it. DLC, title updates and arcade and indie games
     // have to live in Content\0000000000000000 for the dashboard and Aurora
@@ -34530,7 +34546,8 @@ static void SnapshotQueue(Shell &shell, const Library &lib)
         static char tidy[MAX_QUEUE_ROWS][MAX_PATH];
         row.slim = job.state != QUEUE_ACTIVE;
         row.coverKey = QueueJobCoverKey(job);
-        if (job.kind == QUEUE_JOB_DLC_PACK && ArcadeGameByRar(job.title) != NULL)
+        if ((job.kind == QUEUE_JOB_DLC_PACK && ArcadeGameByRar(job.title) != NULL) ||
+            job.kind == QUEUE_JOB_LOCAL_TRANSFER)
         {
             row.title = job.gameName;
             row.gameName = NULL;
@@ -34823,6 +34840,15 @@ static void HandleFinishedDownloads(Shell &shell, bool &haveAuth)
         if (job.kind == QUEUE_JOB_HOMEBREW && job.outcome == QUEUE_OUTCOME_INSTALLED)
             shell.rescanShelves = true;
 
+        // A game sent from the PC helper's local page: refresh the library
+        // and extracted folder games.
+        if (job.kind == QUEUE_JOB_LOCAL_TRANSFER && job.outcome == QUEUE_OUTCOME_INSTALLED)
+        {
+            shell.filesStale = true;
+            shell.rescanLibrary = true;
+            EnsureFolderGamesScanned();
+        }
+
         if (!job.notify)
             continue;
 
@@ -34833,7 +34859,7 @@ static void HandleFinishedDownloads(Shell &shell, bool &haveAuth)
         // The pack's filename says which download this was - an arcade
         // game's name, for one of those; the detail is in the Queue page for
         // anyone who wants it.
-        const char *what = arcadeGame ? job.gameName : job.title;
+        const char *what = (arcadeGame || job.kind == QUEUE_JOB_LOCAL_TRANSFER) ? job.gameName : job.title;
         char message[192];
         if (job.outcome == QUEUE_OUTCOME_INSTALLED || job.outcome == QUEUE_OUTCOME_ALREADY_INSTALLED)
             _snprintf(message, sizeof(message), "%s", what);
@@ -41263,6 +41289,11 @@ int main()
             // Games queued on the PC helper's page: once it's paired and
             // running, queue the ones not installed yet, by themselves.
             StartPcQueueSync(keptAuth, QueuePcArcadeGame);
+            {
+                char og[MAX_TEXT_LENGTH];
+                OgInstallFolder(gamesPath, og, sizeof(og));
+                StartLocalTransfer(gamesPath, og, g_contentBase);
+            }
             RestoreDiscRecords();
         }
         else if (step == 4)
@@ -43284,6 +43315,14 @@ int main()
                                       Tr(STR_THE_GAME_WONT_BE_INSTALLED_2),
                                       Tr(STR_STOP)))
                         CancelDiscJob(job.id);
+                    acted = true;
+                }
+                else if (job.kind == QUEUE_JOB_LOCAL_TRANSFER)
+                {
+                    if (ShowConfirmUI(Tr(STR_STOP_INSTALLING), job.gameName,
+                                      Tr(STR_THE_GAME_WONT_BE_INSTALLED_2),
+                                      Tr(STR_STOP)))
+                        CancelQueueJob(job.id);
                     acted = true;
                 }
                 else

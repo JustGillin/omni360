@@ -82,6 +82,7 @@ static const char *KindName(QueueJobKind kind)
     case QUEUE_JOB_TITLE_UPDATE: return "Title update";
     case QUEUE_JOB_HOMEBREW: return "Homebrew";
     case QUEUE_JOB_FILE: return "File job";
+    case QUEUE_JOB_LOCAL_TRANSFER: return "From PC";
     }
     return "Job";
 }

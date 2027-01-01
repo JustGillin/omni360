@@ -9,6 +9,7 @@ DESCRIPTION : the download queue - DLC packs and title updates, installed one
 #include "DownloadQueue.h"
 #include "Strings.h" // Tr() - every string the UI shows
 #include "PcHelper.h" // a cancelled pack dropped from the PC, and its progress there
+#include "LocalTransfer.h"
 #include "downloadFile.h" // FormatBytes, DownloadProgressFn
 #include "HttpPlain.h"    // HttpDownloadPlain, for a homebrew mirror
 #include "SevenZip.h"
@@ -51,7 +52,8 @@ struct QueueJob
 
     DlcRarMatch pack;          // QUEUE_JOB_DLC_PACK
     TitleUpdateMatch update;   // QUEUE_JOB_TITLE_UPDATE
-    HomebrewJobSpec homebrew;  // QUEUE_JOB_HOMEBREW
+    HomebrewJobSpec homebrew;      // QUEUE_JOB_HOMEBREW
+    LocalTransferRequest local;    // QUEUE_JOB_LOCAL_TRANSFER
     char authHeader[IAS3_AUTH_HEADER_MAX];
     // The Content folder this one installs to - its game's drive's, with
     // "Same drive as the game" on (issue #50). Empty for Settings' one.
@@ -120,10 +122,11 @@ static void DriveLabel(const char *path, char *out, size_t outSize, const char *
     }
 }
 
-static void NoSpaceDetail(char *out, size_t outSize, unsigned long long needed, unsigned long long freeSpace)
+static void NoSpaceDetailForPath(const char *path, char *out, size_t outSize,
+                                 unsigned long long needed, unsigned long long freeSpace)
 {
     char drive[16];
-    DriveLabel(g_contentBasePath, drive, sizeof(drive), "the drive");
+    DriveLabel(path != NULL && path[0] != '\0' ? path : g_contentBasePath, drive, sizeof(drive), "the drive");
 
     char neededText[64] = "", freeText[64] = "";
     FormatBytes(needed, neededText, sizeof(neededText));
@@ -131,6 +134,11 @@ static void NoSpaceDetail(char *out, size_t outSize, unsigned long long needed, 
 
     TrFormat(out, outSize, STR_NEEDS_SPACE, neededText, drive, freeText);
     out[outSize - 1] = '\0';
+}
+
+static void NoSpaceDetail(char *out, size_t outSize, unsigned long long needed, unsigned long long freeSpace)
+{
+    NoSpaceDetailForPath(g_contentBasePath, out, outSize, needed, freeSpace);
 }
 
 static void SyncView(QueueJob &job)
@@ -1609,6 +1617,41 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
     SetResult(result, QUEUE_OUTCOME_INSTALLED, Tr(STR_INSTALLED), dest);
 }
 
+static void LocalPhaseAdapter(const char *phase, int fileIndex, int fileCount, float fraction)
+{
+    SetActivePhase(phase, 0, 1, fileIndex, fileCount, fraction);
+}
+
+static void RunLocalTransfer(const QueueJob &job, JobResult &result)
+{
+    EnterCriticalSection(&g_lock);
+    if (g_activeSlot >= 0)
+        g_jobs[g_activeSlot].view.viaPc = true;
+    LeaveCriticalSection(&g_lock);
+
+    char dest[600];
+    char errDetail[160];
+    unsigned long long spaceNeeded = 0, spaceFree = 0;
+    const LocalRunStatus st = RunLocalTransferJob(job.local, WorkerDownloadProgress, ActiveJobCancelled,
+                                                  LocalPhaseAdapter, &g_progressBase,
+                                                  dest, sizeof(dest), errDetail, sizeof(errDetail),
+                                                  &spaceNeeded, &spaceFree);
+    g_progressBase = 0;
+
+    if (st == LOCAL_RUN_OK)
+        SetResult(result, QUEUE_OUTCOME_INSTALLED, Tr(STR_INSTALLED), dest);
+    else if (st == LOCAL_RUN_CANCELLED)
+        SetResult(result, QUEUE_OUTCOME_CANCELLED, Tr(STR_CANCELLED), "");
+    else if (st == LOCAL_RUN_NO_SPACE)
+    {
+        char detail[160];
+        NoSpaceDetailForPath(dest, detail, sizeof(detail), spaceNeeded, spaceFree);
+        SetResult(result, QUEUE_OUTCOME_NO_SPACE, Tr(STR_NOT_ENOUGH_SPACE), detail);
+    }
+    else
+        SetResult(result, QUEUE_OUTCOME_FAILED, Tr(STR_FAILED), errDetail);
+}
+
 // Under the lock. The job's slot stays put while it's active - RemoveQueueJob
 // refuses unfinished jobs - so the worker can write back to it afterwards.
 //
@@ -1648,6 +1691,9 @@ static void FinishJob(QueueJob &job, const JobResult &result, bool notify)
     if (job.kind == QUEUE_JOB_DLC_PACK && job.pack.only[0] == '\0' && job.pack.item[0] != '\0' &&
         (result.outcome == QUEUE_OUTCOME_INSTALLED || result.outcome == QUEUE_OUTCOME_ALREADY_INSTALLED))
         PcHelperGameDone(job.pack.item, job.pack.filename);
+    if (job.kind == QUEUE_JOB_LOCAL_TRANSFER && result.outcome == QUEUE_OUTCOME_INSTALLED &&
+        job.local.id[0] != '\0')
+        PcHelperLocalDone(job.local.id);
 
     // One fewer job for the next run to pick up - unless this is the app
     // closing, which SaveQueueStateLocked sits out.
@@ -1779,6 +1825,8 @@ static DWORD WINAPI WorkerEntry(LPVOID)
             RunDlcPack(work, result);
         else if (work.kind == QUEUE_JOB_HOMEBREW)
             RunHomebrew(work, result);
+        else if (work.kind == QUEUE_JOB_LOCAL_TRANSFER)
+            RunLocalTransfer(work, result);
         else
             RunTitleUpdate(work, result);
         LeaveLine(LANE_ADDONS);
@@ -2026,6 +2074,55 @@ EnqueueResult EnqueueTitleUpdate(const TitleUpdateMatch &update, const char *gam
                                  const char *authHeader, const char *contentBase)
 {
     return Enqueue(QUEUE_JOB_TITLE_UPDATE, NULL, &update, gameName, titleId, authHeader, NULL, false, contentBase);
+}
+
+EnqueueResult EnqueueLocalTransfer(const LocalTransferRequest &req)
+{
+    if (!g_running)
+        return ENQUEUE_UNAVAILABLE;
+
+    EnterCriticalSection(&g_lock);
+
+    for (int i = 0; i < MAX_QUEUE_JOBS; ++i)
+    {
+        if (g_jobs[i].used && g_jobs[i].state != QUEUE_FINISHED &&
+            g_jobs[i].kind == QUEUE_JOB_LOCAL_TRANSFER &&
+            strcmp(g_jobs[i].local.id, req.id) == 0)
+        {
+            LeaveCriticalSection(&g_lock);
+            return ENQUEUE_ALREADY_QUEUED;
+        }
+    }
+
+    int slot = FreeSlot();
+    if (slot < 0)
+    {
+        LeaveCriticalSection(&g_lock);
+        return ENQUEUE_FULL;
+    }
+
+    QueueJob &job = g_jobs[slot];
+    memset(&job, 0, sizeof(job));
+
+    job.used = true;
+    job.id = g_nextId++;
+    job.sequence = g_nextSequence++;
+    job.kind = QUEUE_JOB_LOCAL_TRANSFER;
+    job.state = QUEUE_WAITING;
+    job.outcome = QUEUE_OUTCOME_NONE;
+    job.local = req;
+
+    job.view.titleId = req.titleId[0] != '\0' ? strtoul(req.titleId, NULL, 16) : 0UL;
+    CopyText(job.view.gameName, sizeof(job.view.gameName), req.name);
+    CopyText(job.view.title, sizeof(job.view.title), req.name);
+    job.view.viaPc = true;
+    job.view.bytesTotal = req.size;
+    job.view.fraction = -1.0f;
+    SyncView(job);
+
+    LeaveCriticalSection(&g_lock);
+    SetEvent(g_wake);
+    return ENQUEUE_ADDED;
 }
 
 static EnqueueResult EnqueueHomebrewSpec(const HomebrewJobSpec &spec, bool paused, const char *authHeader)

@@ -34,6 +34,11 @@
 //	GET  /pc/done?item=I&file=F         the console installed one: remove it
 //	                                    from the page and drop its cached file
 //	POST /pc/console/status             Omni360's live activity, queue and speed
+//	GET  /pc/local/queue                JSON list of local games prepared on
+//	                                    this PC (ISO converted to GOD, or a
+//	                                    GOD / folder / XBLA package)
+//	GET  /pc/local/file/<id>/<rel>      one prepared file; Range supported
+//	GET  /pc/local/done?id=ID           the console installed one: drop it
 //
 // Separately, a page on 127.0.0.1 (opened from the tray, or by the link that
 // -terminal prints) lets the user queue Store games while the console is off
@@ -75,6 +80,7 @@ type app struct {
 	pcURL        string // local page for downloading games on the PC first
 	pc           *pcQueue
 	terminal     bool // -terminal was given: no tray
+	local        *localQueue
 }
 
 func main() {
@@ -138,12 +144,13 @@ func main() {
 	if a.terminal {
 		a.pair.ask = askInTerminal
 	}
+	a.local = newLocalQueue(a.dataDir)
 
 	name, _ := os.Hostname()
 	go announce(name, a.pair.ID)
 
 	mux := http.NewServeMux()
-	registerHandlers(mux, a.store, a.pair, a.pc)
+	registerHandlers(mux, a.store, a.pair, a.pc, a.local)
 	a.srv = &http.Server{
 		Handler:           logRequests(mux),
 		ReadHeaderTimeout: 30 * time.Second,
@@ -173,6 +180,10 @@ func main() {
 func startPcPage(a *app) {
 	q := a.pc
 	go q.run()
+	if a.local != nil {
+		go a.local.run()
+		a.local.wakeUp()
+	}
 
 	token := randomHex(16)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -182,7 +193,7 @@ func startPcPage(a *app) {
 	}
 	a.pcURL = "http://" + ln.Addr().String() + "/?k=" + token
 	pagePairing, pageStore = a.pair, a.store
-	srv := &http.Server{Handler: newPcMux(q, token), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: newPcMux(q, a.local, token), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 			log.Printf("download page stopped: %v", err)

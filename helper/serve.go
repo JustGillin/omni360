@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-func registerHandlers(mux *http.ServeMux, s *store, p *pairing, q *pcQueue) {
+func registerHandlers(mux *http.ServeMux, s *store, p *pairing, q *pcQueue, local *localQueue) {
 	mux.HandleFunc("/pair/request", p.handleRequest)
 	mux.HandleFunc("/pair/wait", p.handleWait)
 
@@ -47,6 +47,75 @@ func registerHandlers(mux *http.ServeMux, s *store, p *pairing, q *pcQueue) {
 	// the page then falls back to last-seen requests and served-byte speed.
 	mux.HandleFunc("/pc/console/status", p.requireToken(func(w http.ResponseWriter, r *http.Request) {
 		liveStatus.handleReport(w, r)
+	}))
+	// Local games prepared on this PC (ISO converted to GOD, or a GOD /
+	// folder / XBLA package staged as-is). New paths: an older console that
+	// only asks /pc/queue never sees them.
+	mux.HandleFunc("/pc/local/queue", p.requireToken(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		jobs := []localXboxJob{}
+		if local != nil {
+			jobs = local.forXbox()
+		}
+		writeJSON(w, http.StatusOK, struct {
+			Jobs []localXboxJob `json:"jobs"`
+		}{Jobs: jobs})
+	}))
+	mux.HandleFunc("/pc/local/files", p.requireToken(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if local == nil {
+			http.NotFound(w, r)
+			return
+		}
+		id := r.URL.Query().Get("id")
+		if id == "" {
+			http.Error(w, "id is needed", http.StatusBadRequest)
+			return
+		}
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		page, err := local.jobFilesPage(id, offset, limit)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(w, http.StatusOK, page)
+	}))
+	mux.HandleFunc("/pc/local/done", p.requireToken(func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		if id == "" {
+			http.Error(w, "id is needed", http.StatusBadRequest)
+			return
+		}
+		if local != nil && local.completeJob(id) {
+			fmt.Fprint(w, "removed")
+			return
+		}
+		fmt.Fprint(w, "none")
+	}))
+	mux.HandleFunc("/pc/local/file/", p.requireToken(func(w http.ResponseWriter, r *http.Request) {
+		if local == nil {
+			http.NotFound(w, r)
+			return
+		}
+		rest := strings.TrimPrefix(r.URL.Path, "/pc/local/file/")
+		slash := strings.IndexByte(rest, '/')
+		if slash <= 0 || slash+1 >= len(rest) {
+			http.NotFound(w, r)
+			return
+		}
+		path, err := local.filePath(rest[:slash], rest[slash+1:])
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		serveLocalFile(w, r, path)
 	}))
 
 	mux.HandleFunc("/hello", func(w http.ResponseWriter, r *http.Request) {

@@ -39,7 +39,7 @@ Your password is only sent to Internet Archive, and never saved. What Omni360 ke
 
 The app works with no settings file. Everything here is set on the console, which writes `settings.txt` for you: where things go in **Settings → Downloads**, and where Omni360 looks in **Settings → Library**.
 
-**Where new things go**, on **Downloads**, has one row for each kind of thing Omni360 installs. **A** on a row changes it:
+**Where new things go**, on **Downloads**, has one row for each kind of thing Omni360 installs. Games sent from the [PC helper's page](pc-helper.md#sending-a-game-already-on-this-pc) go to these same folders. **A** on a row changes it:
 
 | Row | Default | What goes there |
 |---|---|---|

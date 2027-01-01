@@ -166,6 +166,9 @@
     <ClCompile Include="src\GameInstaller.cpp">
       <Filter>Source Files\Installs</Filter>
     </ClCompile>
+    <ClCompile Include="src\LocalTransfer.cpp">
+      <Filter>Source Files\Installs</Filter>
+    </ClCompile>
     <ClCompile Include="src\SevenZip.cpp">
       <Filter>Source Files\Installs</Filter>
     </ClCompile>
@@ -1246,6 +1249,9 @@
       <Filter>Source Files\Interface</Filter>
     </ClInclude>
     <ClInclude Include="src\GodConvert.h">
+      <Filter>Source Files\Installs</Filter>
+    </ClInclude>
+    <ClInclude Include="src\LocalTransfer.h">
       <Filter>Source Files\Installs</Filter>
     </ClInclude>
     <ClInclude Include="src\DiscSource.h">

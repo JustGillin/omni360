@@ -128,6 +128,14 @@ int PcHelperFetchQueue(char *json, unsigned int jsonSize);
 // paired and running.
 void PcHelperGameDone(const char *item, const char *file);
 
+// Local games prepared on the helper's page (an ISO converted to GOD, or a
+// GOD / folder / XBLA package). New endpoints: an older helper answers 404
+// and this console leaves them alone; an older console never asks.
+int PcHelperFetchLocalQueue(char *json, unsigned int jsonSize);
+int PcHelperFetchLocalFiles(const char *id, int offset, int limit, char *json, unsigned int jsonSize);
+void PcHelperLocalDone(const char *id);
+bool PcHelperLocalFileUrl(const char *id, const char *relPath, char *url, unsigned int urlSize);
+
 // Asks the PC to fetch item/file into its cache now, ahead of the console
 // reaching it - a download queued behind another, or started later, so even
 // after the console is switched off the PC keeps going and the console reads

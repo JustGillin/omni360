@@ -32,8 +32,9 @@ enum QueueJobKind
     QUEUE_JOB_TITLE_UPDATE,
     QUEUE_JOB_DISC_INSTALL, // not this queue's: DiscWorker's, in the same terms so the Queue page lists both
     QUEUE_JOB_GAME_INSTALL, // likewise GameInstaller's
-    QUEUE_JOB_HOMEBREW,     // an app, homebrew game or emulator from the ConsoleMods repo
-    QUEUE_JOB_FILE          // FileJobs.h's: a copy, move or delete from the file manager
+    QUEUE_JOB_HOMEBREW,       // an app, homebrew game or emulator from the ConsoleMods repo
+    QUEUE_JOB_FILE,           // FileJobs.h's: a copy, move or delete from the file manager
+    QUEUE_JOB_LOCAL_TRANSFER  // a game prepared on the PC helper's local page
 };
 
 enum QueueJobState
@@ -170,6 +171,24 @@ EnqueueResult EnqueueDlcPack(const DlcRarMatch &pack, const char *gameName, unsi
                              const char *authHeader, const char *contentBase = NULL);
 EnqueueResult EnqueueTitleUpdate(const TitleUpdateMatch &update, const char *gameName, unsigned long titleId,
                                  const char *authHeader, const char *contentBase = NULL);
+
+// A game prepared on the PC helper's local page (ISO converted to GOD, or a
+// GOD / folder / XBLA package). Queued by LocalTransfer.cpp's poller so it
+// gets progress, pause/cancel, surfaced errors, and Night Mode / update
+// protection alongside every other install.
+struct LocalTransferRequest
+{
+    char id[48];
+    char kind[16];        // "god360", "godog", "xbla", "folder"
+    char name[128];
+    char titleId[16];
+    char contentType[16];
+    char platform[16];
+    unsigned long long size;
+    int fileCount;
+};
+
+EnqueueResult EnqueueLocalTransfer(const LocalTransferRequest &req);
 
 // A homebrew install: each .7z (or .zip) downloaded in turn into kindFolder,
 // unpacked into kindFolder\folder - over what's there, as Aurora's Homebrew

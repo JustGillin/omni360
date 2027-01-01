@@ -212,7 +212,7 @@ func TestPCQueueDownloadsThenConsoleReusesIt(t *testing.T) {
 	// The queue survives a helper restart (an update restarts it), and the
 	// local API needs the per-run token.
 	token := "test-token"
-	api := httptest.NewServer(newPcMux(q, token))
+	api := httptest.NewServer(newPcMux(q, nil, token))
 	defer api.Close()
 	resp, err := http.Get(api.URL + "/api/state?k=" + token)
 	if err != nil {
@@ -300,7 +300,7 @@ func TestPCQueueForXboxAndDone(t *testing.T) {
 
 	p := &pairing{ID: "pc", Tokens: map[string]string{"console-token": "now"}}
 	mux := http.NewServeMux()
-	registerHandlers(mux, s, p, q)
+	registerHandlers(mux, s, p, q, nil)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
@@ -382,7 +382,7 @@ func TestPCQueueNeedsKeys(t *testing.T) {
 	}
 	defer os.RemoveAll(dir)
 	q := newPcQueue(newStore(dir, 1, 1<<30), dir)
-	api := httptest.NewServer(newPcMux(q, "tok"))
+	api := httptest.NewServer(newPcMux(q, nil, "tok"))
 	defer api.Close()
 	resp, err := http.Post(api.URL+"/api/queue?k=tok", "application/json", strings.NewReader(`{"id":0}`))
 	if err != nil {

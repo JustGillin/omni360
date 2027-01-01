@@ -114,6 +114,18 @@
   .pill.on { background: #1d3a22; color: var(--accent); }
   .pill.off { background: #3a1d1d; color: var(--danger); }
   .speeds { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .drop {
+    border: 1px dashed var(--line);
+    border-radius: 12px;
+    padding: 22px 16px;
+    text-align: center;
+    background: var(--panel-2);
+    color: var(--muted);
+  }
+  .drop.over { border-color: var(--accent); color: var(--text); }
+  .drop strong { color: var(--text); }
+  .local-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .path-row { display: grid; grid-template-columns: 1fr auto; gap: 10px; margin-top: 12px; }
   @media (max-width: 620px) {
     form.keys { grid-template-columns: 1fr; }
     .toolbar { grid-template-columns: 1fr; }
@@ -128,7 +140,7 @@
     <span id="conn" class="conn" aria-live="polite">Connecting...</span>
   </header>
   <h1>Download games on this PC</h1>
-  <p class="lead">Queue games while your Xbox is off. When you turn it on, install the same game from the Store in Omni360 and the helper hands your copy over the network. Console Status below shows whether the Xbox is connected, what it is doing, the queue, and both download speeds, so a long install can be watched with the TV off.</p>
+  <p class="lead">Queue Store games, or send a game already on this PC. When the Xbox is on, Omni360 copies it over the network into the folders from Settings. Console Status below shows whether the Xbox is connected, what it is doing, the queue, and both download speeds, so a long install can be watched with the TV off.</p>
   <div id="notice" class="notice" role="status" aria-live="polite"></div>
 
   <section class="panel" aria-labelledby="console-heading">
@@ -147,6 +159,25 @@
     </div>
     <p id="csQueueEmpty" class="muted" style="margin-top:12px">The console queue is empty, or this Omni360 is too old to report it.</p>
     <div id="csQueue"></div>
+  </section>
+
+  <section class="panel" aria-labelledby="local-heading">
+    <h2 id="local-heading">Send a game from this PC</h2>
+    <p class="muted">Drop an Xbox 360 or Original Xbox <code>.iso</code> / <code>.xiso</code>. The helper reads the Title ID and converts it to Games on Demand here, in pieces under FATX's 4 GB limit. You can also drop a GOD package, an extracted <code>default.xex</code> / <code>default.xbe</code> folder, or an XBLA / indie package.</p>
+    <div id="drop" class="drop" tabindex="0">
+      <strong>Drop a game here</strong><br>
+      or choose a file or folder below. Large ISOs can also be given as a path on this PC.
+    </div>
+    <div class="local-actions">
+      <label class="btn">Choose file<input id="localFile" type="file" hidden accept=".iso,.xiso,.god,application/octet-stream"></label>
+      <label class="btn">Choose folder<input id="localFolder" type="file" hidden webkitdirectory directory multiple></label>
+    </div>
+    <form id="pathForm" class="path-row">
+      <input id="localPath" type="text" spellcheck="false" placeholder="Or paste a path on this PC, such as D:\Games\Halo 3.iso">
+      <button class="btn primary" type="submit">Add path</button>
+    </form>
+    <p id="localEmpty" class="muted" style="margin-top:12px">Nothing from this PC is queued yet.</p>
+    <div id="localList"></div>
   </section>
 
   <section class="panel" aria-labelledby="keys-heading">
@@ -205,6 +236,10 @@
   var csConn = $('csConn'), csSeen = $('csSeen'), csIp = $('csIp'), csPhase = $('csPhase');
   var csFill = $('csFill'), csXboxSpeed = $('csXboxSpeed'), csPcSpeed = $('csPcSpeed');
   var csQueueEmpty = $('csQueueEmpty'), csQueue = $('csQueue');
+  var drop = $('drop'), localFile = $('localFile'), localFolder = $('localFolder');
+  var pathForm = $('pathForm'), localPath = $('localPath');
+  var localEmpty = $('localEmpty'), localList = $('localList');
+  var localState = { jobs: [] };
   var search = $('search'), platform = $('platform'), resultsBox = $('results'), more = $('more');
 
   function el(tag, cls, text) {
@@ -330,6 +365,100 @@
   async function refreshConsole() {
     consoleStatus = await api('/api/console/status');
     renderConsole();
+  }
+
+  function renderLocal() {
+    var jobs = localState.jobs || [];
+    localEmpty.hidden = jobs.length > 0;
+    localList.replaceChildren();
+    jobs.forEach(function (j) {
+      var row = el('div', 'job');
+      var top = el('div', 'job-top');
+      top.append(el('span', 'job-name', j.name || j.id));
+      var stateText = j.state;
+      if (j.state === 'ready') stateText = 'Ready for your Xbox';
+      else if (j.state === 'preparing') stateText = 'Preparing on this PC';
+      else if (j.state === 'failed') stateText = 'Failed';
+      else if (j.state === 'missing') stateText = 'No longer on this PC';
+      top.append(el('span', 'job-state ' + j.state, stateText));
+      row.append(top);
+      var meta = [];
+      if (j.kind === 'god360') meta.push('Xbox 360 GOD');
+      else if (j.kind === 'godog') meta.push('Original Xbox GOD');
+      else if (j.kind === 'xbla') meta.push('XBLA / indie');
+      else if (j.kind === 'folder') meta.push('Extracted folder');
+      if (j.titleId) meta.push(j.titleId);
+      if (j.mediaId) meta.push('media ' + j.mediaId);
+      if (j.size) meta.push(formatSize(j.size));
+      if (meta.length) row.append(el('div', 'job-sub', meta.join(' · ')));
+      if (j.state === 'failed' && j.error) row.append(el('div', 'job-error', j.error));
+      if (j.state !== 'preparing') {
+        var actions = el('div', 'job-bottom');
+        var b = el('button', 'btn small danger', 'Remove');
+        b.type = 'button';
+        b.addEventListener('click', async function () {
+          b.disabled = true;
+          try {
+            await postJSON('/api/local/remove', { id: j.id });
+            await refreshLocal();
+          } catch (e) {
+            showNotice(e.message, false);
+            b.disabled = false;
+          }
+        });
+        actions.append(el('span', 'job-bytes', ''), b);
+        row.append(actions);
+      }
+      localList.append(row);
+    });
+  }
+
+  async function refreshLocal() {
+    localState = await api('/api/local/state');
+    renderLocal();
+  }
+
+  async function uploadFile(file) {
+    showNotice('Sending ' + file.name + '…', true);
+    var url = '/api/local/file?name=' + encodeURIComponent(file.name) + '&k=' + encodeURIComponent(token);
+    var res = await fetch(url, { method: 'POST', body: file });
+    var data = null;
+    try { data = await res.json(); } catch (e) {}
+    if (!res.ok || (data && data.ok === false)) {
+      throw new Error((data && data.message) || ('Upload failed (' + res.status + ')'));
+    }
+    showNotice(data.message || ('Queued ' + file.name + '.'), true);
+    await refreshLocal();
+  }
+
+  async function uploadFolder(fileList) {
+    var files = Array.prototype.slice.call(fileList || []);
+    if (!files.length) throw new Error('That folder is empty.');
+    var folderName = '';
+    for (var k = 0; k < files.length; k++) {
+      var wp = (files[k].webkitRelativePath || '').replace(/\\/g, '/');
+      var s = wp.indexOf('/');
+      if (s > 0) { folderName = wp.slice(0, s); break; }
+    }
+    showNotice('Sending ' + (folderName || 'folder') + '…', true);
+    var begin = await postJSON('/api/local/folder/begin', { name: folderName });
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i];
+      var rel = (f.webkitRelativePath || f.name).replace(/\\/g, '/');
+      var slash = rel.indexOf('/');
+      if (slash >= 0) rel = rel.slice(slash + 1);
+      if (!rel) continue;
+      var url = '/api/local/folder/file?id=' + encodeURIComponent(begin.id) + '&rel=' + encodeURIComponent(rel) + '&k=' + encodeURIComponent(token);
+      var res = await fetch(url, { method: 'POST', body: f });
+      var data = null;
+      try { data = await res.json(); } catch (e) {}
+      if (!res.ok || (data && data.ok === false)) {
+        throw new Error((data && data.message) || ('Upload failed (' + res.status + ')'));
+      }
+    }
+    var done = await api('/api/local/folder/commit?id=' + encodeURIComponent(begin.id) + '&name=' + encodeURIComponent(folderName), { method: 'POST' });
+    showNotice(done.message || 'Queued folder.', true);
+    await refreshLocal();
   }
 
   function renderQueue() {
@@ -473,6 +602,7 @@
       renderQueue();
       markResultButtons();
       await refreshConsole();
+      await refreshLocal();
     } catch (e) {
       conn.textContent = 'Can\u2019t reach Omni360 Helper';
       conn.className = 'conn bad';
@@ -500,6 +630,56 @@
     searchTimer = setTimeout(renderResults, 100);
   });
   platform.addEventListener('change', renderResults);
+
+  drop.addEventListener('dragover', function (e) {
+    e.preventDefault();
+    drop.classList.add('over');
+  });
+  drop.addEventListener('dragleave', function () { drop.classList.remove('over'); });
+  drop.addEventListener('drop', async function (e) {
+    e.preventDefault();
+    drop.classList.remove('over');
+    try {
+      var items = e.dataTransfer.items;
+      if (items && items.length && items[0].webkitGetAsEntry) {
+        var entry = items[0].webkitGetAsEntry();
+        if (entry && entry.isDirectory) {
+          throw new Error('Drop a folder with Choose folder, or paste its path.');
+        }
+      }
+      var files = e.dataTransfer.files;
+      if (!files || !files.length) throw new Error('Drop a file.');
+      if (files.length > 1) {
+        await uploadFolder(files);
+      } else {
+        await uploadFile(files[0]);
+      }
+    } catch (err) {
+      showNotice(err.message, false);
+    }
+  });
+  localFile.addEventListener('change', async function () {
+    if (!localFile.files || !localFile.files[0]) return;
+    try { await uploadFile(localFile.files[0]); }
+    catch (err) { showNotice(err.message, false); }
+    localFile.value = '';
+  });
+  localFolder.addEventListener('change', async function () {
+    try { await uploadFolder(localFolder.files); }
+    catch (err) { showNotice(err.message, false); }
+    localFolder.value = '';
+  });
+  pathForm.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    try {
+      var r = await postJSON('/api/local/path', { path: localPath.value });
+      localPath.value = '';
+      showNotice(r.message || 'Queued.', true);
+      await refreshLocal();
+    } catch (err) {
+      showNotice(err.message, false);
+    }
+  });
 
   async function start() {
     await refresh();
