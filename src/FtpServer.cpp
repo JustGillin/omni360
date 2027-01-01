@@ -39,6 +39,7 @@ struct FtpDrive
 };
 static const FtpDrive kFtpDrives[] = {
     { "Hdd1", "Hdd1:" }, { "HddX", "HddX:" }, { "Usb0", "Usb0:" }, { "Usb1", "Usb1:" }, { "Usb2", "Usb2:" }, { "Game", "game:" },
+    { "Mu0", "Mu0:" }, { "Mu1", "Mu1:" }, // the memory unit slots, while there's a unit in them
     { "OnBoardMU", "OnBoardMU:" }, // built-in flash MU, linked when the board has one
     { "Dvd", "Dvd:" }, // the disc in the drive, while there is one - read-only, so writes fail as they should
 };
@@ -459,7 +460,7 @@ static void SendListing(FtpSession &session, const char *arg, bool namesOnly)
         for (int i = 0; i < FTP_DRIVE_COUNT && ok; ++i)
         {
             if (!IsFolder(kFtpDrives[i].alias))
-                continue; // a USB port with nothing in it
+                continue; // a USB port or memory unit slot with nothing in it
             int n = namesOnly ? _snprintf(line, sizeof(line), "%s\r\n", kFtpDrives[i].name)
                               : ListLine(line, sizeof(line), true, 0, NULL, kFtpDrives[i].name, now);
             if (n > 0)

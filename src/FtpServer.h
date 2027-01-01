@@ -11,10 +11,12 @@
 // connect to ftp://<the console's address> with FileZilla, Windows Explorer
 // or any FTP client and copy files both ways - what Aurora's FTP does.
 //
-// The top level lists the drives - Hdd1, Usb0 to Usb2 when there's a drive in
-// them, and Game, the folder Omni360 runs from - and everything under them
-// is the drive as it is. Passive mode only (PASV and EPSV), which is what
-// every current client uses by default; REST resumes a transfer either way.
+// The top level lists the drives - Hdd1, HddX, Usb0 to Usb2, the memory unit
+// slots Mu0 and Mu1, built-in memory as OnBoardMU and the disc as Dvd, each
+// only while it's there to read, and Game, the folder Omni360 runs from - and
+// everything under them is the drive as it is. Passive mode only (PASV and
+// EPSV), which is what every current client uses by default; REST resumes a
+// transfer either way.
 //
 // Signing in takes a username and password, xboxftp and xboxftp unless
 // settings.txt says otherwise - the same as Aurora's, so a client already set
