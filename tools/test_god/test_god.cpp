@@ -1,8 +1,9 @@
 // PC test for GodStreamWriter (GodConvert.cpp): makes a disc image's package
 // both ways - GodConvert, with the whole image to read, and GodStreamWriter,
 // fed it from the start in pieces of random sizes - and compares every byte of
-// every file. With no image named it makes up small discs of its own, laid
-// out to be awkward.
+// every file. Then it reads the package back as its disc (GodPackageSource) and
+// compares that with the image. With no image named it makes up small discs of
+// its own, laid out to be awkward.
 //
 //   build_and_run.bat <a folder to work in> [image.iso ...]
 //
@@ -294,6 +295,71 @@ static void FeedAll(GodStreamWriter *w, GodSource *image, unsigned long long upT
     }
 }
 
+// The package, read as the disc it was made from: the same bytes as the image's
+// game partition, from its start to the end of what was kept, in reads that
+// cross hash blocks and Data files; and the same content folder.
+static void ReadBackAs(const char *packagePath, GodSource *image, const GodImageInfo &info)
+{
+    static unsigned char x[1000000], y[1000000];
+    GodPackageSource package;
+    if (!package.Open(packagePath))
+    {
+        Fail("couldn't open the package as a disc");
+        return;
+    }
+    if (package.Size() != (unsigned long long)info.blockCount * 0x1000)
+        Fail("read back it's %I64u bytes, not %I64u", package.Size(), (unsigned long long)info.blockCount * 0x1000);
+    // Past the image's own end a block is padded with zeros: compared up to there.
+    unsigned long long end = image->Size() - info.rootOffset;
+    if (end > package.Size())
+        end = package.Size();
+    for (unsigned long long at = 0; at < end;)
+    {
+        unsigned long n = 1 + Random() % sizeof(x);
+        if (n > end - at)
+            n = (unsigned long)(end - at);
+        if (!package.ReadAt(at, x, n) || !image->ReadAt(info.rootOffset + at, y, n) || memcmp(x, y, n) != 0)
+        {
+            Fail("read back, it differs in the %lu bytes at %I64u", n, at);
+            return;
+        }
+        at += n;
+    }
+    for (int i = 0; i < 200; ++i) // and out of order
+    {
+        const unsigned long long at = ((unsigned long long)Random() * 4096 + Random() % 4096) % end;
+        unsigned long n = 1 + Random() % 5000;
+        if (n > end - at)
+            n = (unsigned long)(end - at);
+        if (!package.ReadAt(at, x, n) || !image->ReadAt(info.rootOffset + at, y, n) || memcmp(x, y, n) != 0)
+        {
+            Fail("read back out of order, it differs at %I64u", at);
+            return;
+        }
+    }
+    if (package.ReadAt(package.Size() - 1, x, 2))
+        Fail("read past the end");
+
+    static GodDiscFile a[64], b[64];
+    const int m = GodListFolder(image, info.rootOffset, "content", a, 64);
+    const int n = GodListFolder(&package, 0, "CONTENT", b, 64);
+    bool same = m == n && m >= 0;
+    unsigned long long bytes = 0;
+    for (int i = 0; i < n && same; ++i)
+    {
+        same = strcmp(a[i].path, b[i].path) == 0 && a[i].offset == info.rootOffset + b[i].offset && a[i].size == b[i].size;
+        bytes += b[i].size;
+    }
+    if (!same || (n < 64 && bytes != info.contentBytes))
+        Fail("the content folder: %d files, and %d read back", m, n);
+    printf("    read back the same, %d files in its content folder\n", n);
+    if (GodListFolder(&package, 0, "no such folder", b, 64) != 0)
+        Fail("found files in a folder that isn't there");
+    MadeUpDisc elsewhere(0x1000, 0x100000); // a file system, but not where one of these has it
+    if (GodListFolder(&elsewhere, 0, "content", b, 64) != -1)
+        Fail("took a disc laid out another way for one of these");
+}
+
 static void Compare(const std::string &work, const char *name, GodSource *image)
 {
     printf("%s\n", name);
@@ -348,6 +414,7 @@ static void Compare(const std::string &work, const char *name, GodSource *image)
         Fail("the staging folder is still there");
     printf("    %s, %lu blocks in %lu files, %.1f MB\n", info.imageType, info.blockCount, info.partCount,
            info.outputSize / 1048576.0);
+    ReadBackAs(pathA, image, info);
     Remove(a);
     Remove(b);
 }

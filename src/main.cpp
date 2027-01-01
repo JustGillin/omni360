@@ -7134,16 +7134,145 @@ static bool TakeDlcViewQueue()
     return view;
 }
 
+// The add-ons on the discs of a title's installed games (DiscAddOns.h), each
+// once: two copies of a game have the same ones. Looked for behind the page
+// when its DLC button or row comes up (WantOnDiscAddOns), since it took 300 ms
+// for a game of two discs (2026-12-31), and there by the time DLC opens.
+#define MAX_ON_DISC_PACKAGES 8
+
+struct OnDiscAsk
+{
+    unsigned long titleId;
+    int packageCount;
+    char packages[MAX_ON_DISC_PACKAGES][260];
+    DiscAddOn found[MAX_DISC_ADD_ONS];
+    int count;
+    volatile LONG done;
+};
+static OnDiscAsk g_onDisc = { 0, 0, { "" }, { { "" } }, 0, 1 }; // the last one asked about
+
+static void LookOnDiscs(void *with)
+{
+    OnDiscAsk &ask = *(OnDiscAsk *)with;
+    const DWORD started = GetTickCount();
+    for (int p = 0; p < ask.packageCount; ++p)
+    {
+        const int had = ask.count;
+        ask.count += ListDiscAddOns(ask.packages[p], ask.titleId, ask.found + had, MAX_DISC_ADD_ONS - had);
+        for (int a = had; a < ask.count;)
+        {
+            bool twin = false;
+            for (int b = 0; b < had && !twin; ++b)
+                twin = _stricmp(ask.found[a].fileName, ask.found[b].fileName) == 0;
+            if (twin)
+                ask.found[a] = ask.found[--ask.count];
+            else
+                ++a;
+        }
+    }
+    dprintf("[dlc] %08lX: %d add-on(s) on its own %d disc(s), looked for in %lu ms\n", ask.titleId, ask.count,
+            ask.packageCount, GetTickCount() - started);
+    SayDone(&ask.done);
+}
+
+// Starts looking, unless that's what was last looked for, or another title is
+// still being looked at.
+static void WantOnDiscAddOns(unsigned long titleId)
+{
+    if (titleId == 0 || g_appLibrary == NULL || !IsDone(&g_onDisc.done))
+        return;
+    static OnDiscAsk want;
+    memset(&want, 0, sizeof(want));
+    want.titleId = titleId;
+    for (int i = 0; i < g_appLibrary->count; ++i)
+    {
+        const InstalledGame &game = g_appLibrary->games[i];
+        if (game.titleId != titleId || game.contentType != GOD_CONTENT_GAMES_ON_DEMAND)
+            continue;
+        for (int d = 0; d <= game.otherDiscCount && want.packageCount < MAX_ON_DISC_PACKAGES; ++d)
+        {
+            const char *path = d == 0 ? game.packagePath : game.otherDiscs[d - 1].path;
+            if (!(d == 0 ? game.folder : game.otherDiscs[d - 1].folder) && strlen(path) < sizeof(want.packages[0]))
+                strcpy(want.packages[want.packageCount++], path);
+        }
+    }
+    bool same = want.titleId == g_onDisc.titleId && want.packageCount == g_onDisc.packageCount;
+    for (int p = 0; p < want.packageCount && same; ++p)
+        same = strcmp(want.packages[p], g_onDisc.packages[p]) == 0;
+    if (same)
+        return;
+    g_onDisc = want;
+    if (want.packageCount > 0)
+        RunBehind(LookOnDiscs, &g_onDisc);
+    else
+        g_onDisc.done = 1; // nothing to look in
+}
+
+// What was found, waited for if it isn't in yet.
+static int OnDiscAddOns(unsigned long titleId, DiscAddOn *out, int max)
+{
+    while (!IsDone(&g_onDisc.done))
+        Sleep(5);
+    WantOnDiscAddOns(titleId);
+    while (!IsDone(&g_onDisc.done))
+        Sleep(5);
+    if (titleId == 0 || g_onDisc.titleId != titleId)
+        return 0;
+    const int count = g_onDisc.count < max ? g_onDisc.count : max;
+    for (int i = 0; i < count; ++i)
+        out[i] = g_onDisc.found[i];
+    return count;
+}
+
+// One of those picked: what it is, then onto the Queue, then the question a
+// download's install asks. True to go to the Queue.
+static bool InstallOnDiscAddOn(const DiscAddOn &addOn, unsigned long titleId)
+{
+    if (HasDiscAddOnJob(titleId, addOn.fileName))
+    {
+        ShowShellToast(Tr(STR_ALREADY_IN_THE_QUEUE), addOn.name, UI_TOAST_INFO);
+        return false;
+    }
+    char size[24] = "", message[200], folder[MAX_TEXT_LENGTH], addOns[MAX_TEXT_LENGTH];
+    FormatBytes(addOn.size, size, sizeof(size));
+    TrFormat(message, sizeof(message), STR_DLC_ON_THE_DISC_INSTALL, size);
+    if (!ShowConfirmUI(addOn.name, message, Tr(STR_DLC_ON_THE_DISC_WHY), Tr(STR_INSTALL)))
+        return false;
+
+    AddOnsPathFor(titleId, addOns, sizeof(addOns));
+    unsigned long long room = 0;
+    if (DriveFreeSpace(addOns, &room) && room < addOn.size)
+    {
+        char left[24] = "";
+        FormatBytes(room, left, sizeof(left));
+        TrFormat(message, sizeof(message), STR_NEEDS_AND_FREE, size, left);
+        ShowAlertUI(Tr(STR_NOT_ENOUGH_SPACE), message, NULL, NULL, NULL);
+        return false;
+    }
+    _snprintf(folder, sizeof(folder), "%s\\%08lX\\00000002", addOns, titleId);
+    folder[sizeof(folder) - 1] = '\0';
+    if (EnqueueDiscAddOn(addOn, folder, titleId) == 0)
+    {
+        ShowShellToast(Tr(STR_FILES_QUEUE_FULL), Tr(STR_FILES_TRY_AGAIN_WHEN), UI_TOAST_ERROR);
+        return false;
+    }
+    return AskViewQueue(addOn.name, titleId);
+}
+
 static void ManageDlcHeld(unsigned long titleId, const char *gameName, const char *edition, TitleUpdateAuth &auth)
 {
     static StoragePart parts[STORAGE_MAX_PARTS];
     static int partCount = 0;
     static char notes[STORAGE_MAX_PARTS][64];
-    const char *labels[STORAGE_MAX_PARTS + 2];
-    const char *rowNotes[STORAGE_MAX_PARTS + 2];
-    int icons[STORAGE_MAX_PARTS + 2];
-    int kinds[STORAGE_MAX_PARTS + 2];
+    static DiscAddOn onDisc[MAX_DISC_ADD_ONS];
+    static char onDiscNotes[MAX_DISC_ADD_ONS][64];
+    enum { MAX_ROWS = STORAGE_MAX_PARTS + MAX_DISC_ADD_ONS + 3 }; // Find more online, and two headings
+    const char *labels[MAX_ROWS];
+    const char *rowNotes[MAX_ROWS];
+    int icons[MAX_ROWS];
+    int kinds[MAX_ROWS];
     int focus = 0;
+    const int onDiscCount = OnDiscAddOns(titleId, onDisc, MAX_DISC_ADD_ONS);
 
     for (;;)
     {
@@ -7175,6 +7304,39 @@ static void ManageDlcHeld(unsigned long titleId, const char *gameName, const cha
         rowNotes[rows] = NULL;
         icons[rows] = UI_ICON_NONE;
         kinds[rows++] = ALERT_ROW_PICK;
+        // What came on the game's own disc and isn't installed: a game that
+        // asks about it each time it starts can freeze on the answer.
+        int discRow[MAX_DISC_ADD_ONS], discRows = 0;
+        const int firstDiscRow = rows + 1;
+        for (int i = 0; i < onDiscCount; ++i)
+        {
+            bool installed = false;
+            for (int p = 0; p < partCount && !installed; ++p)
+            {
+                const char *leaf = strrchr(parts[p].path, '\\');
+                installed = leaf != NULL && _stricmp(leaf + 1, onDisc[i].fileName) == 0;
+            }
+            if (installed)
+                continue;
+            if (discRows == 0)
+            {
+                labels[rows] = Tr(STR_DLC_ON_THE_DISC);
+                rowNotes[rows] = NULL;
+                icons[rows] = UI_ICON_NONE;
+                kinds[rows++] = ALERT_ROW_HEADING;
+            }
+            if (HasDiscAddOnJob(titleId, onDisc[i].fileName))
+                _snprintf(onDiscNotes[i], sizeof(onDiscNotes[i]), "%s", Tr(STR_QUEUED));
+            else
+                FormatBytes(onDisc[i].size, onDiscNotes[i], sizeof(onDiscNotes[i]));
+            onDiscNotes[i][sizeof(onDiscNotes[i]) - 1] = '\0';
+            labels[rows] = onDisc[i].name;
+            rowNotes[rows] = onDiscNotes[i];
+            icons[rows] = UI_ICON_DLC;
+            kinds[rows++] = ALERT_ROW_PICK;
+            discRow[discRows++] = i;
+        }
+        const int firstPart = rows + 1;
         if (partCount > 0)
         {
             labels[rows] = Tr(STR_DLC_INSTALLED_HEADING);
@@ -7206,13 +7368,23 @@ static void ManageDlcHeld(unsigned long titleId, const char *gameName, const cha
         const int picked = ShowAlertListExUI(heading, message, labels, rowNotes, rows, focus, icons, kinds, false);
         if (picked < 0)
             break;
-        if (picked >= 2)
+        if (discRows > 0 && picked >= firstDiscRow && picked < firstDiscRow + discRows)
+        {
+            focus = picked;
+            if (InstallOnDiscAddOn(onDisc[discRow[picked - firstDiscRow]], titleId))
+            {
+                g_dlcViewQueue = true;
+                break;
+            }
+            continue;
+        }
+        if (picked >= firstPart)
         {
             // An installed one: its details. Back to this list after.
-            const StoragePart &part = parts[picked - 2];
+            const StoragePart &part = parts[picked - firstPart];
             focus = picked;
             const char *actions[1] = { Tr(STR_ADDON_OPEN_IN_FILES) };
-            ShowAddOnDetails(part.name, notes[picked - 2], part.path, part.bytes, actions, 1, 0);
+            ShowAddOnDetails(part.name, notes[picked - firstPart], part.path, part.bytes, actions, 1, 0);
             if (OpenInFilesPending())
                 break;
             continue;
@@ -23818,6 +23990,8 @@ static bool GamePageManages(const Library &lib)
         const bool inLibrary = title != 0 && LibraryGameByTitleId(lib, title) != NULL;
         wanted = title != 0 && !inLibrary;
         manages = inLibrary || (sameGame && wanted && manages); // as it was, until the answer
+        if (inLibrary)
+            WantOnDiscAddOns(title); // for DLC, should it be pressed
     }
     if (asking && IsDone(&ask.done))
     {
@@ -31058,6 +31232,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     const bool addOns = (kind == LIBRARY_FILTER_360 || kind == LIBRARY_FILTER_ARCADE);
     if (addOns)
     {
+        WantOnDiscAddOns(titleId); // for the DLC row, should it be picked
         labels[count] = Tr(STR_DLC);
         options[count++] = OPTION_DLC;
         labels[count] = Tr(STR_TITLE_UPDATES);
@@ -33815,7 +33990,8 @@ static void SnapshotQueue(Shell &shell, const Library &lib)
                 DlcPackDisplayName(job.title, tidy[i], sizeof(tidy[i]));
                 row.title = tidy[i];
             }
-            row.gameName = job.gameName;
+            // An add-on off a game's disc goes by one name, and isn't said twice.
+            row.gameName = job.kind == QUEUE_JOB_FILE && strcmp(job.title, job.gameName) == 0 ? NULL : job.gameName;
         }
         row.status = status;
         row.numbers = NULL;
@@ -36586,7 +36762,7 @@ static bool StorageTitleInQueue(unsigned long titleId)
         if (jobs[j].state != QUEUE_FINISHED && jobs[j].titleId == titleId)
             return true;
     }
-    return false;
+    return HasDiscAddOnJob(titleId, NULL); // it's being read from
 }
 
 // Manage on a game page, or in a game's Options: its parts on every drive,
@@ -43199,13 +43375,15 @@ int main()
 
                         // A disc install copies from the drive and has no
                         // pause - there is nothing to keep and nothing to
-                        // carry on from.
-                        if (!finished && !IsDiscJobId(sel.id))
+                        // carry on from. Nor has a copy, move or delete.
+                        const bool fileJob = IsFileJobId(sel.id);
+                        if (!finished && !IsDiscJobId(sel.id) && !fileJob)
                             hintCount = AddHint(hints, hintCount, UI_BUTTON_A_SHOWN,
                                                 sel.state == QUEUE_PAUSED ? TrW(STR_RESUME) : TrW(STR_PAUSE));
 
                         hintCount = finished ? AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_CLEAR_FROM_LIST), TrW(STR_CLEAR))
-                                             : AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_STOP_DOWNLOAD), TrW(STR_STOP));
+                                             : AddHint(hints, hintCount, UI_BUTTON_X,
+                                                       TrW(fileJob ? STR_STOP : STR_STOP_DOWNLOAD), TrW(STR_STOP));
                     }
 
                     // Only worth offering while something would finish - it
