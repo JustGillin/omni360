@@ -1172,6 +1172,15 @@ STR(THE_CONSOLE_WILL_RESTART, "The console will restart now.")
 STR(SHUTTING_DOWN, "Shutting down")
 STR(COULDNT_FIX_IT, "Couldn't fix it")
 STR(THE_EMULATOR_COULDNT_BE_SET, "The emulator couldn't be set up on this console.")
+// The part of the hard drive the emulator goes on won't take its files, or
+// gives them back damaged (issue #225). The first two are the Queue's; then
+// what starting a game asks, and its button.
+STR(EMULATOR_WOULDNT_WRITE, "The emulator's files couldn't be written")
+STR(EMULATOR_START_A_GAME, "Start the game again to fix it")
+STR(EMULATOR_ERASE_TITLE, "Erase and set up again?")
+STR(EMULATOR_ERASE_MESSAGE, "The part of the hard drive that holds the Original Xbox emulator looks damaged or full.")
+STR(EMULATOR_ERASE_DETAIL, "Omni360 can erase that part and install the emulator again. Your games and saves aren't on it.")
+STR(EMULATOR_ERASE, "Erase and fix")
 STR(NOTHING_WAS_CHANGED_THE_LOG, "Nothing was changed. The log has the details.")
 STR(STARTING, "Starting")
 STR(COULDNT_START_THIS_GAME, "Couldn't start this game")

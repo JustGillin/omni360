@@ -30,6 +30,7 @@ const char *ZipResultText(ZipResult result)
     case ZIP_CANCELLED:    return "Cancelled";
     case ZIP_WRONG_FILE:   return "It isn't the version of the game needed";
     case ZIP_EMPTY:        return "Nothing in the zip was for here";
+    case ZIP_BAD_READ_BACK: return "A file didn't read back as it was written";
     }
     return "Unknown error";
 }
@@ -255,8 +256,25 @@ static ZipResult UnpackMember(FILE *zip, const ZipMember &m, const char *destPat
     return result;
 }
 
+// Whether the file at destPath is the member m, whole.
+static bool ReadsBack(const ZipMember &m, const char *destPath, unsigned char *in)
+{
+    FILE *file = fopen(destPath, "rb");
+    if (file == NULL)
+        return false;
+    unsigned long crc = crc32(0L, Z_NULL, 0), size = 0;
+    size_t n;
+    while ((n = fread(in, 1, ZIP_CHUNK, file)) > 0)
+    {
+        crc = crc32(crc, in, (uInt)n);
+        size += (unsigned long)n;
+    }
+    fclose(file);
+    return size == m.size && crc == m.crc;
+}
+
 static ZipResult Extract(const char *archivePath, const char *destDir, const char *stripFolder, const ZipPick *pick,
-                         ZipProgressFn progress, int *skippedNames)
+                         ZipProgressFn progress, int *skippedNames, bool readBack)
 {
     if (skippedNames != NULL)
         *skippedNames = 0;
@@ -313,7 +331,7 @@ static ZipResult Extract(const char *archivePath, const char *destDir, const cha
     unsigned long long total = 0;
     int unpacked = 0; // files written
     int landing0 = 0; // files that would be, counted on the first pass
-    for (int pass = 0; pass < 2 && result == ZIP_OK; ++pass)
+    for (int pass = 0; pass < (readBack ? 3 : 2) && result == ZIP_OK; ++pass)
     {
         unsigned long long done = 0;
         unsigned long at = 0;
@@ -408,6 +426,15 @@ static ZipResult Extract(const char *archivePath, const char *destDir, const cha
             char destPath[1200];
             _snprintf(destPath, sizeof(destPath), "%s\\%s", destDir, landing);
             destPath[sizeof(destPath) - 1] = '\0';
+            if (pass == 2)
+            {
+                if (!ReadsBack(m, destPath, in))
+                {
+                    result = ZIP_BAD_READ_BACK;
+                    dprintf("[zip] %s: %s\n", name, ZipResultText(result));
+                }
+                continue;
+            }
             char *slash = strrchr(destPath, '\\');
             *slash = '\0';
             MakeFolders(destPath);
@@ -416,6 +443,10 @@ static ZipResult Extract(const char *archivePath, const char *destDir, const cha
             result = UnpackMember(zip, m, destPath, in, out, progress, done, total);
             if (result != ZIP_OK)
             {
+                ULARGE_INTEGER room;
+                if (result == ZIP_WRITE_FAILED && GetDiskFreeSpaceExA(destDir, &room, NULL, NULL))
+                    dprintf("[zip] %I64u KB free there, %lu KB needed for this one\n", room.QuadPart / 1024,
+                            m.size / 1024);
                 dprintf("[zip] %s: %s\n", name, ZipResultText(result));
                 break;
             }
@@ -451,14 +482,14 @@ static ZipResult Extract(const char *archivePath, const char *destDir, const cha
 }
 
 ZipResult ExtractZip(const char *archivePath, const char *destDir, const char *stripFolder, ZipProgressFn progress,
-                     int *skippedNames)
+                     int *skippedNames, bool readBack)
 {
-    return Extract(archivePath, destDir, stripFolder, NULL, progress, skippedNames);
+    return Extract(archivePath, destDir, stripFolder, NULL, progress, skippedNames, readBack);
 }
 
 ZipResult ExtractZipPicked(const char *archivePath, const char *destDir, const ZipPick &pick, ZipProgressFn progress)
 {
-    return Extract(archivePath, destDir, NULL, &pick, progress, NULL);
+    return Extract(archivePath, destDir, NULL, &pick, progress, NULL, false);
 }
 
 bool ZipXexFolder(const char *archivePath, char *folder, size_t folderSize)

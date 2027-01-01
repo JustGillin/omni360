@@ -20,7 +20,8 @@ enum ZipResult
     ZIP_WRITE_FAILED,   // a file or folder couldn't be made - a full drive
     ZIP_CANCELLED,
     ZIP_EMPTY,          // nothing in it was unpacked - every file outside stripFolder, or none at all
-    ZIP_WRONG_FILE      // ExtractZipPicked: the file is there, but not the size or CRC-32 asked for
+    ZIP_WRONG_FILE,     // ExtractZipPicked: the file is there, but not the size or CRC-32 asked for
+    ZIP_BAD_READ_BACK   // ExtractZip with readBack: a file on the drive isn't what was written to it
 };
 
 const char *ZipResultText(ZipResult result);
@@ -44,8 +45,12 @@ typedef bool (*ZipProgressFn)(unsigned long long bytesDone, unsigned long long b
 // Names with ".." or a drive in them are refused rather than written
 // outside destDir. A name FATX can't hold - over 42 characters - is left
 // out rather than failing the lot; *skippedNames (may be NULL) is how many.
+//
+// With readBack, every file is read off the drive again once they're all
+// written, and checked against the zip's CRC-32: for a partition that may be
+// damaged, where one file's clusters can turn out to be another's too.
 ZipResult ExtractZip(const char *archivePath, const char *destDir, const char *stripFolder, ZipProgressFn progress,
-                     int *skippedNames = 0);
+                     int *skippedNames = 0, bool readBack = false);
 
 // Files picked out by their type, wherever they are in the zip, rather than
 // by their folder: a game's disc image or ROM, out of Internet Archive's zip

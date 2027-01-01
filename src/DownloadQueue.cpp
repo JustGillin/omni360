@@ -25,6 +25,7 @@ DESCRIPTION : the download queue - DLC packs and title updates, installed one
 #include <string.h>
 #include "Featured.h" // NotePortGame, PortGameNoted
 #include "FolderGames.h" // NoteFolderGameExecutable
+#include "XboxCompat.h"  // NoteXefuInstall
 
 // Enough for the largest pack seen so far with room to spare; ListDlcMembers
 // stops at this many.
@@ -1357,6 +1358,12 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
     archive[sizeof(archive) - 1] = '\0';
     remove(archive);
 
+    // The Original Xbox emulator's part of the drive is 256MB, and may be
+    // damaged: its zip waits on the hard drive proper, so it only has to hold
+    // the files, and what goes on it is read back (issue #225).
+    const bool onHddX = _stricmp(hb.kindFolder, "HddX:") == 0;
+    const char *stagingFolder = onHddX ? "Hdd1:" : hb.kindFolder;
+
     for (int i = 0; i < hb.urlCount; ++i)
     {
         char url[600];
@@ -1382,7 +1389,12 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
         SetActivePhase(phase, 0, 1, i, hb.urlCount, (float)i / (float)hb.urlCount);
 
         dprintf("[homebrew] %s: %s\n", hb.title, url);
-        HomebrewStagingPath(hb.kindFolder, hb.urls[i], archive, sizeof(archive));
+        if (onHddX)
+        {
+            HomebrewStagingPath(hb.kindFolder, hb.urls[i], archive, sizeof(archive));
+            remove(archive); // one left where it used to wait
+        }
+        HomebrewStagingPath(stagingFolder, hb.urls[i], archive, sizeof(archive));
 
         int status = 0;
         if (_strnicmp(url, "http://", 7) == 0)
@@ -1530,7 +1542,7 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
             dprintf("[homebrew] the game's .xex is %s\n", xexFolder[0] != '\0' ? "in a folder" : "at the top, or not found");
         }
         const ZipResult zipped =
-            isZip ? ExtractZip(archive, dest, unpackFolder, WorkerUnpackProgress, &leftOut) : ZIP_OK;
+            isZip ? ExtractZip(archive, dest, unpackFolder, WorkerUnpackProgress, &leftOut, onHddX) : ZIP_OK;
         const SevenZipResult unpacked =
             isZip ? (zipped == ZIP_OK ? SEVEN_ZIP_OK : zipped == ZIP_CANCELLED ? SEVEN_ZIP_CANCELLED : SEVEN_ZIP_CORRUPT)
                   : ExtractSevenZip(archive, dest, unpackFolder, WorkerUnpackProgress, &leftOut);
@@ -1545,6 +1557,20 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
             if (!ActiveJobStoppingForNow())
                 remove(archive);
             SetResult(result, QUEUE_OUTCOME_CANCELLED, Tr(STR_CANCELLED), Tr(STR_SOME_OF_ITS_FILES_MAY));
+            return;
+        }
+
+        if (onHddX && (zipped == ZIP_WRITE_FAILED || zipped == ZIP_BAD_READ_BACK))
+        {
+            // The zip is good and where it went isn't: kept, for once that's
+            // been erased and set up again, which the next try offers.
+            dprintf("[homebrew] the emulator's files won't go on HddX - keeping the zip\n");
+            // Every file is there, one of them wrong: without this one it
+            // counts as missing, rather than as ready to play.
+            if (zipped == ZIP_BAD_READ_BACK)
+                remove("HddX:\\Compatibility\\xbox.xex");
+            NoteXefuInstall(false);
+            SetResult(result, QUEUE_OUTCOME_FAILED, Tr(STR_EMULATOR_WOULDNT_WRITE), Tr(STR_EMULATOR_START_A_GAME));
             return;
         }
 
@@ -1563,6 +1589,8 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
     // Which .xex to start, when the maker says: a port's folder may hold
     // several. Taken away when a release no longer says.
     NoteFolderGameExecutable(dest, hb.xex);
+    if (onHddX)
+        NoteXefuInstall(true);
     if (hb.gameCount > 0 && !FetchPortGame(job, dest, result))
         return;
 

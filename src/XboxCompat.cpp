@@ -361,15 +361,42 @@ static void PutBE32(unsigned char *p, unsigned long v)
     p[3] = (unsigned char)v;
 }
 
-XboxFormatResult FormatCompatPartition()
+// Lets go of the volume the kernel has mounted from the partition, so the
+// next look at HddX reads it off the drive again. In xboxkrnl.lib, and not in
+// an XDK header.
+extern "C" NTSTATUS IoDismountVolumeByName(PSTRING DeviceName);
+
+static void DismountCompatPartition()
 {
-    // Never over a partition that works: whatever is on it stays.
-    if (MountCompatPartition())
+    STRING name;
+    RtlInitAnsiString(&name, (PCHAR)kCompatDevices[0]);
+    const NTSTATUS status = IoDismountVolumeByName(&name);
+    dprintf("[xbox] dismount: %08lX\n", status);
+}
+
+static volatile bool g_xefuInstallFailed = false;
+
+void NoteXefuInstall(bool worked)
+{
+    g_xefuInstallFailed = !worked;
+}
+
+bool XefuInstallFailed()
+{
+    return g_xefuInstallFailed;
+}
+
+XboxFormatResult FormatCompatPartition(bool erase)
+{
+    // Never over a partition that works, unasked: whatever is on it stays.
+    if (!erase && MountCompatPartition())
     {
         dprintf("[xbox] format: HddX already mounts - left alone\n");
         return XBOX_FORMAT_ALREADY_THERE;
     }
 
+    if (erase)
+        DismountCompatPartition();
     HANDLE device = OpenCompatDevice(GENERIC_READ | GENERIC_WRITE);
     if (device == NULL)
         return XBOX_FORMAT_NO_DEVICE;
@@ -385,8 +412,8 @@ XboxFormatResult FormatCompatPartition()
         dprintf("[xbox] format: %s isn't the 256MB this layout is for\n", kCompatDevices[0]);
         result = XBOX_FORMAT_WRONG_SIZE;
     }
-    // And never over a FATX volume, even one that didn't mount.
-    else if (!ReadSector(device, 0, sector) || memcmp(sector, "XTAF", 4) == 0)
+    // And never over a FATX volume, even one that didn't mount, unasked.
+    else if (!erase && (!ReadSector(device, 0, sector) || memcmp(sector, "XTAF", 4) == 0))
     {
         dprintf("[xbox] format: the partition already has a FATX header - left alone\n");
         result = XBOX_FORMAT_ALREADY_THERE;
@@ -431,8 +458,11 @@ XboxFormatResult FormatCompatPartition()
     free(image);
     NtClose(device);
 
-    // The kernel may still have it down as unreadable until a restart.
-    if (result == XBOX_FORMAT_OK && !MountCompatPartition())
+    // The kernel may still have it down as unreadable until a restart - or,
+    // erased, as it was before.
+    if (erase && result == XBOX_FORMAT_OK)
+        DismountCompatPartition();
+    if (result == XBOX_FORMAT_OK && (!MountCompatPartition() || Exists("HddX:\\Compatibility")))
     {
         dprintf("[xbox] format: done, but HddX won't mount until a restart\n");
         result = XBOX_FORMAT_RESTART;
@@ -473,6 +503,7 @@ int QueueXefuPack()
 {
     if (!MountCompatPartition())
         return ENQUEUE_UNAVAILABLE;
+    NoteXefuInstall(true); // until this one says otherwise
 
     HomebrewJobSpec spec;
     memset(&spec, 0, sizeof(spec));
