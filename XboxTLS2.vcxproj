@@ -478,6 +478,7 @@
     <ClInclude Include="src\StorageScan.h" />
     <ClInclude Include="src\QueueState.h" />
     <ClInclude Include="src\Behind.h" />
+    <ClInclude Include="src\DiscAddOns.h" />
     <ClInclude Include="src\NightMode.h" />
     <ClInclude Include="src\ConsoleModel.h" />
     <ClInclude Include="src\ClockSync.h" />
@@ -611,6 +612,7 @@
     <ClCompile Include="src\StorageScan.cpp" />
     <ClCompile Include="src\QueueState.cpp" />
     <ClCompile Include="src\Behind.cpp" />
+    <ClCompile Include="src\DiscAddOns.cpp" />
     <ClCompile Include="src\NightMode.cpp" />
     <ClCompile Include="src\ConsoleModel.cpp" />
     <ClCompile Include="src\ClockSync.cpp" />

@@ -22,6 +22,7 @@
 // the original once the copy is all there (or straight away, as a rename, on
 // the same drive, when there's no folder to merge with).
 
+#include "DiscAddOns.h"    // DiscAddOn
 #include "DownloadQueue.h" // QueueJobSnapshot
 
 #define FILE_JOB_ID_BASE 500000 // apart from the other queues' ids - see IsDiscJobId
@@ -33,7 +34,8 @@ enum FileJobKind
     FILE_JOB_MOVE,
     FILE_JOB_MOVE_GAME,   // a library game (and any sibling .data folder) to its default folder
     FILE_JOB_DELETE,
-    FILE_JOB_TITLE_UPDATE // a title update from XboxUnity - see EnqueueTitleUpdateDownload
+    FILE_JOB_TITLE_UPDATE, // a title update from XboxUnity - see EnqueueTitleUpdateDownload
+    FILE_JOB_DISC_ADD_ON  // an add-on out of an installed game's disc - see EnqueueDiscAddOn
 };
 
 bool StartFileJobs();
@@ -74,6 +76,17 @@ bool CopyFromUsbVolume(const char *source, const char *destFolder, char *out, si
 // Returns the job's id, or 0 if the queue is full or the worker isn't running.
 int EnqueueTitleUpdateDownload(const char *url, const char *destFolder, const char *fileName, const char *md5,
                                unsigned long long size, unsigned long titleId, const char *label);
+
+// Copies an add-on out of the installed game whose disc it came on
+// (DiscAddOns.h) to destFolder, making the folder if it isn't there. Written
+// beside it first and then moved into place, so the console never sees half of
+// one. Returns the job's id, or 0 if the queue is full or the worker isn't
+// running.
+int EnqueueDiscAddOn(const DiscAddOn &addOn, const char *destFolder, unsigned long titleId);
+
+// Whether one of the title's is waiting or being copied: fileName's, or any
+// with NULL.
+bool HasDiscAddOnJob(unsigned long titleId, const char *fileName);
 
 // A finished job whose result was shown already - in the progress dialog
 // that followed it - so it doesn't pop up again as well.

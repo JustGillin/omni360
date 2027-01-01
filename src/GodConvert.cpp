@@ -1861,6 +1861,91 @@ bool GodPatchIcon(const char *headerPath, const unsigned char *iconPng, unsigned
 }
 
 // ---------------------------------------------------------------------------
+// An installed package, read back as its disc
+// ---------------------------------------------------------------------------
+
+GodPackageSource::GodPackageSource() : file(INVALID_HANDLE_VALUE), part(0), blocks(0)
+{
+    dataDir[0] = '\0';
+}
+
+GodPackageSource::~GodPackageSource() { Close(); }
+
+void GodPackageSource::Close()
+{
+    if ((HANDLE)file != INVALID_HANDLE_VALUE)
+        CloseHandle((HANDLE)file);
+    file = INVALID_HANDLE_VALUE;
+    part = blocks = 0;
+}
+
+// Every Data file but the last is full, so the sizes say how much there is:
+// all of them from one listing of the folder.
+bool GodPackageSource::Open(const char *packagePath)
+{
+    Close();
+    _snprintf(dataDir, sizeof(dataDir), "%s.data", packagePath);
+    dataDir[sizeof(dataDir) - 1] = '\0';
+    char pattern[600];
+    _snprintf(pattern, sizeof(pattern), "%s\\Data*", dataDir);
+    pattern[sizeof(pattern) - 1] = '\0';
+    WIN32_FIND_DATAA found;
+    HANDLE h = FindFirstFileA(pattern, &found);
+    if (h == INVALID_HANDLE_VALUE)
+        return false;
+    do
+    {
+        const unsigned long fileBlocks = found.nFileSizeLow / BLOCK_SIZE; // 162.6 MB at most
+        if (fileBlocks < 3)
+            continue; // no room for both hash blocks and any data
+        blocks += fileBlocks - 1 - (fileBlocks - 1 + BLOCKS_PER_GROUP) / (1 + BLOCKS_PER_GROUP);
+    } while (FindNextFileA(h, &found));
+    FindClose(h);
+    return blocks > 0;
+}
+
+unsigned long long GodPackageSource::Size() { return (unsigned long long)blocks * BLOCK_SIZE; }
+
+bool GodPackageSource::ReadAt(unsigned long long offset, void *buffer, unsigned long len)
+{
+    unsigned char *out = (unsigned char *)buffer;
+    if (offset + len > Size())
+        return false;
+    while (len > 0)
+    {
+        // A run at a time: what's left of the group, before its next hash block.
+        const unsigned long block = (unsigned long)(offset / BLOCK_SIZE);
+        const unsigned long within = (unsigned long)(offset % BLOCK_SIZE);
+        const unsigned long wantPart = block / BLOCKS_PER_PART, inPart = block % BLOCKS_PER_PART;
+        const unsigned long run = (BLOCKS_PER_GROUP - inPart % BLOCKS_PER_GROUP) * BLOCK_SIZE - within;
+        const unsigned long take = run < len ? run : len;
+
+        if ((HANDLE)file == INVALID_HANDLE_VALUE || wantPart != part)
+        {
+            if ((HANDLE)file != INVALID_HANDLE_VALUE)
+                CloseHandle((HANDLE)file);
+            char path[600];
+            _snprintf(path, sizeof(path), "%s\\Data%04lu", dataDir, wantPart);
+            path[sizeof(path) - 1] = '\0';
+            file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+            part = wantPart;
+            if ((HANDLE)file == INVALID_HANDLE_VALUE)
+                return false;
+        }
+        LARGE_INTEGER at;
+        at.QuadPart = (LONGLONG)(2 + inPart / BLOCKS_PER_GROUP + inPart) * BLOCK_SIZE + within; // the hash blocks so far
+        DWORD got = 0;
+        if (!SetFilePointerEx((HANDLE)file, at, NULL, FILE_BEGIN) || !ReadFile((HANDLE)file, out, take, &got, NULL) ||
+            got != take)
+            return false;
+        out += take;
+        offset += take;
+        len -= take;
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------------------
 // Extracting the disc's files: a folder game
 // ---------------------------------------------------------------------------
 
@@ -1883,10 +1968,11 @@ static bool EntrySectorLess(const ExtractEntry &a, const ExtractEntry &b)
 
 // The same tables WalkTable reads, collecting every entry with its path.
 // A directory is added before what's in it, so creating them in order always
-// finds the parent there.
+// finds the parent there. With onlyIn, just that top-level folder and what's
+// in it: no other folder's table is read.
 static GodResult CollectTable(GodSource *source, unsigned long long rootOffset, unsigned long long partitionSize,
                               unsigned long sector, unsigned long size, const std::string &prefix, int depth,
-                              std::vector<ExtractEntry> &out)
+                              std::vector<ExtractEntry> &out, const char *onlyIn = NULL)
 {
     if (size == 0)
         return GOD_OK;
@@ -1933,6 +2019,11 @@ static GodResult CollectTable(GodSource *source, unsigned long long rootOffset, 
             entry.isDirectory = (e[12] & 0x10) != 0;
             const std::string name((const char *)e + 14, nameLen);
             entry.path = prefix.empty() ? name : prefix + "\\" + name;
+            if (onlyIn != NULL && depth == 0 && (!entry.isDirectory || !NameIs(e + 14, nameLen, onlyIn)))
+            {
+                pos = (pos + 14 + nameLen + 3) & ~3UL;
+                continue;
+            }
 
             if (!entry.isDirectory && (unsigned long long)entry.sector * SECTOR_SIZE + entry.size > partitionSize)
             {
@@ -1953,6 +2044,34 @@ static GodResult CollectTable(GodSource *source, unsigned long long rootOffset, 
     }
     free(table);
     return result;
+}
+
+int GodListFolder(GodSource *source, unsigned long long rootOffset, const char *folder, GodDiscFile *out, int max)
+{
+    if (source->Size() <= rootOffset)
+        return -1;
+    unsigned char descriptor[28];
+    if (!source->ReadAt(rootOffset + 0x20 * SECTOR_SIZE, descriptor, sizeof(descriptor)) ||
+        memcmp(descriptor, kVolumeMagic, 20) != 0)
+        return -1;
+    std::vector<ExtractEntry> entries;
+    if (CollectTable(source, rootOffset, source->Size() - rootOffset, ReadLE32(descriptor + 20),
+                     ReadLE32(descriptor + 24), std::string(), 0, entries, folder) != GOD_OK)
+        return -1;
+
+    const size_t prefix = strlen(folder) + 1; // "content\\"
+    int n = 0;
+    for (size_t i = 0; i < entries.size() && n < max; ++i)
+    {
+        const ExtractEntry &entry = entries[i];
+        if (entry.isDirectory || entry.path.size() <= prefix || entry.path.size() - prefix >= sizeof(out[n].path))
+            continue;
+        strcpy(out[n].path, entry.path.c_str() + prefix);
+        out[n].offset = rootOffset + (unsigned long long)entry.sector * SECTOR_SIZE;
+        out[n].size = entry.size;
+        n++;
+    }
+    return n;
 }
 
 static bool NameFitsFatx(const std::string &path)

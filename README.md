@@ -88,7 +88,7 @@ Omni360 is a dashboard, a store and a library in one app on the console. Launch 
 ### Xbox 360
 
 - **About 1,500 disc games** from Internet Archive, installed as Games on Demand. About 1,200 of them have a **Smaller download** too, under **Versions** on the game's page: the same game, usually a bit over half the size.
-- **DLC and title updates** for any of them - or **X** on **Install** for the game with its newest title update and its DLC in one go. Installed title updates are listed by their update number (such as Title Update 27), even where the header's version field is a different number.
+- **DLC and title updates** for any of them - or **X** on **Install** for the game with its newest title update and its DLC in one go. Installed title updates are listed by their update number (such as Title Update 27), even where the header's version field is a different number. An add-on that came on a game's own disc but isn't installed, like Battlefield 3's HD textures, is there too, with nothing to download.
 - **About 700 Xbox Live Arcade and 3,400 indie games**, compilations included.
 - **Play games right from the disc**, or copy one to the hard drive - the tray ejects when it's done.
 - **Reads and launches** Games on Demand installs and plain `default.xex` folders alike, and ports whose one `.xex` has its own name. For a folder game with more than one executable, **Y → Start from file** picks which one its cover starts, such as Watch_Dogs's `game.xex`.

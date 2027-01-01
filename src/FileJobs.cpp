@@ -7,6 +7,7 @@ DESCRIPTION : The file manager's copies, moves and deletes - see FileJobs.h.
 #include "FileJobs.h"
 #include "DiscWorker.h"   // SpinDiscForCopy, for copies off the disc
 #include "FolderBrowse.h" // IsDiscPath
+#include "GodConvert.h"   // GodPackageSource, for an add-on on an installed game's disc
 #include "UsbVolumes.h"   // an exFAT USB drive, read by Omni360 itself
 #include "HttpPlain.h"    // HttpGetToFilePlain, for title updates from XboxUnity
 #include "TitleUpdates.h" // TurnOnTitleUpdateAt
@@ -53,6 +54,7 @@ struct FileJob
     unsigned long titleId;
     char label[128];
     bool cleanParents; // remove empty Content\<TitleID>\<Type> folders after moving a package
+    unsigned long long offset; // a disc add-on's: where it starts on the disc, source being the game's package
 };
 
 static CRITICAL_SECTION g_lock;
@@ -901,6 +903,19 @@ static void RunMergeMove(FileJob &job, const char *dest, StringId failed)
         Finish(job, QUEUE_OUTCOME_INSTALLED, STR_FILES_MOVED, NULL);
 }
 
+// Whether the folder's drive has room for bytes - yes when it won't say.
+static bool RoomFor(const char *folder, unsigned long long bytes)
+{
+    char root[8];
+    const char *colon = strchr(folder, ':');
+    if (colon == NULL || colon - folder >= 5)
+        return true;
+    _snprintf(root, sizeof(root), "%.*s\\", (int)(colon - folder + 1), folder);
+    root[sizeof(root) - 1] = '\0';
+    ULARGE_INTEGER freeToCaller;
+    return !GetDiskFreeSpaceExA(root, &freeToCaller, NULL, NULL) || freeToCaller.QuadPart >= bytes;
+}
+
 static void RunCopyOrMove(FileJob &job)
 {
     const bool gameMove = (job.kind == FILE_JOB_MOVE_GAME);
@@ -1019,18 +1034,10 @@ static void RunCopyOrMove(FileJob &job)
         return;
     }
 
-    char root[8];
-    const char *colon = strchr(job.destFolder, ':');
-    if (colon != NULL && colon - job.destFolder < 5)
+    if (!RoomFor(job.destFolder, bytes))
     {
-        _snprintf(root, sizeof(root), "%.*s\\", (int)(colon - job.destFolder + 1), job.destFolder);
-        root[sizeof(root) - 1] = '\0';
-        ULARGE_INTEGER freeToCaller;
-        if (GetDiskFreeSpaceExA(root, &freeToCaller, NULL, NULL) && freeToCaller.QuadPart < bytes)
-        {
-            Finish(job, QUEUE_OUTCOME_NO_SPACE, failed, Tr(STR_FILES_NOT_ENOUGH_SPACE));
-            return;
-        }
+        Finish(job, QUEUE_OUTCOME_NO_SPACE, failed, Tr(STR_FILES_NOT_ENOUGH_SPACE));
+        return;
     }
 
     SetPhase(job, move ? STR_FILES_MOVING : STR_FILES_COPYING, bytes);
@@ -1115,6 +1122,102 @@ static void RunCopyOrMove(FileJob &job)
 }
 
 // ---------------------------------------------------------------------------
+// An add-on off an installed game's disc
+// ---------------------------------------------------------------------------
+
+// The staging file for something that will end up in job.destFolder, on that
+// drive, so it lands with a rename. Makes the staging folder.
+static bool StagingFileFor(const FileJob &job, char *staging)
+{
+    char folder[FILE_PATH_SIZE];
+    const char *colon = strchr(job.destFolder, ':');
+    const int driveLength = colon != NULL ? (int)(colon - job.destFolder) : 0;
+    _snprintf(folder, sizeof(folder), "%.*s:\\Omni360Staging", driveLength, job.destFolder);
+    folder[sizeof(folder) - 1] = '\0';
+    CreateDirectoryA(folder, NULL);
+    return Join(folder, job.name, staging);
+}
+
+static void RunDiscAddOn(FileJob &job)
+{
+    const StringId failed = STR_COULDNT_INSTALL;
+    char staging[FILE_PATH_SIZE], dest[FILE_PATH_SIZE], detail[160];
+    if (!StagingFileFor(job, staging) || !Join(job.destFolder, job.name, dest))
+    {
+        Finish(job, QUEUE_OUTCOME_FAILED, failed, Tr(STR_FILES_PATH_TOO_LONG));
+        return;
+    }
+    LogPath("installing an add-on from the disc of", job.source);
+    LogPath("  to", dest);
+    if (Exists(dest))
+    {
+        Finish(job, QUEUE_OUTCOME_FAILED, failed, Tr(STR_FILES_ALREADY_THERE));
+        return;
+    }
+    if (!EnsureDirectoryTree(job.destFolder))
+    {
+        Finish(job, QUEUE_OUTCOME_FAILED, failed, Tr(STR_MOVE_TO_DEFAULT_COULDNT_CREATE));
+        return;
+    }
+    const unsigned long long size = job.total;
+    DeleteFileA(staging); // what a power cut left
+    if (!RoomFor(job.destFolder, size))
+    {
+        Finish(job, QUEUE_OUTCOME_NO_SPACE, failed, Tr(STR_FILES_NOT_ENOUGH_SPACE));
+        return;
+    }
+
+    SetPhase(job, STR_INSTALLING, size);
+    const DWORD started = GetTickCount();
+    GodPackageSource package;
+    StepResult result = package.Open(job.source) ? STEP_OK : STEP_READ_FAILED;
+    HANDLE out = INVALID_HANDLE_VALUE;
+    if (result == STEP_OK)
+    {
+        out = CreateFileA(staging, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (out == INVALID_HANDLE_VALUE)
+            result = STEP_WRITE_FAILED;
+    }
+    for (unsigned long long done = 0; result == STEP_OK && done < size;)
+    {
+        const DWORD n = size - done < FILE_COPY_CHUNK ? (DWORD)(size - done) : FILE_COPY_CHUNK;
+        DWORD written = 0;
+        if (Cancelled(job))
+            result = STEP_CANCELLED;
+        else if (!package.ReadAt(job.offset + done, g_buffer, n))
+            result = STEP_READ_FAILED;
+        else if (!WriteFile(out, g_buffer, n, &written, NULL) || written != n)
+            result = STEP_WRITE_FAILED;
+        else
+        {
+            done += n;
+            Report(job, done);
+        }
+    }
+    if (out != INVALID_HANDLE_VALUE)
+        CloseHandle(out);
+    if (result == STEP_OK && !MoveFileA(staging, dest))
+        result = STEP_WRITE_FAILED;
+    dprintf("[files] the disc's add-on: %I64u bytes, result %d, in %lu s\n", size, (int)result,
+            (GetTickCount() - started) / 1000);
+    if (result == STEP_OK)
+    {
+        Finish(job, QUEUE_OUTCOME_INSTALLED, STR_FILES_INSTALLED, NULL);
+        return;
+    }
+    DeleteFileA(staging);
+    if (result == STEP_CANCELLED)
+    {
+        Finish(job, QUEUE_OUTCOME_CANCELLED, STR_FILES_CANCELLED, Tr(STR_FILES_NOTHING_WAS_LEFT));
+        return;
+    }
+    TrFormat(detail, sizeof(detail), result == STEP_READ_FAILED ? STR_FILES_COULDNT_READ : STR_FILES_COULDNT_WRITE,
+             job.label);
+    detail[sizeof(detail) - 1] = '\0';
+    Finish(job, QUEUE_OUTCOME_FAILED, failed, detail);
+}
+
+// ---------------------------------------------------------------------------
 // Title updates from XboxUnity
 // ---------------------------------------------------------------------------
 
@@ -1183,13 +1286,8 @@ static bool FileMd5(const char *path, char *hex, size_t hexSize)
 static void RunTitleUpdateDownload(FileJob &job)
 {
     // Staged on the drive it's going to, so it lands with a rename.
-    char stagingFolder[FILE_PATH_SIZE], staging[FILE_PATH_SIZE], dest[FILE_PATH_SIZE];
-    const char *colon = strchr(job.destFolder, ':');
-    const int driveLength = colon != NULL ? (int)(colon - job.destFolder) : 0;
-    _snprintf(stagingFolder, sizeof(stagingFolder), "%.*s:\\Omni360Staging", driveLength, job.destFolder);
-    stagingFolder[sizeof(stagingFolder) - 1] = '\0';
-    CreateDirectoryA(stagingFolder, NULL);
-    if (!Join(stagingFolder, job.name, staging) || !Join(job.destFolder, job.name, dest))
+    char staging[FILE_PATH_SIZE], dest[FILE_PATH_SIZE];
+    if (!StagingFileFor(job, staging) || !Join(job.destFolder, job.name, dest))
     {
         Finish(job, QUEUE_OUTCOME_FAILED, STR_FILES_COULDNT_DOWNLOAD, Tr(STR_FILES_PATH_TOO_LONG));
         return;
@@ -1294,6 +1392,8 @@ static DWORD WINAPI WorkerThread(LPVOID)
                 RunDelete(*job);
             else if (job->kind == FILE_JOB_TITLE_UPDATE)
                 RunTitleUpdateDownload(*job);
+            else if (job->kind == FILE_JOB_DISC_ADD_ON)
+                RunDiscAddOn(*job);
             else
                 RunCopyOrMove(*job);
         }
@@ -1472,6 +1572,57 @@ int EnqueueTitleUpdateDownload(const char *url, const char *destFolder, const ch
     return id;
 }
 
+int EnqueueDiscAddOn(const DiscAddOn &addOn, const char *destFolder, unsigned long titleId)
+{
+    if (g_thread == NULL || destFolder == NULL || strlen(addOn.packagePath) >= FILE_PATH_SIZE ||
+        strlen(destFolder) >= FILE_PATH_SIZE)
+        return 0;
+    Lock();
+    const int slot = FreeSlot();
+    if (slot < 0)
+    {
+        Unlock();
+        return 0;
+    }
+    FileJob &job = g_jobs[slot];
+    memset(&job, 0, sizeof(job));
+    job.used = true;
+    job.id = g_nextId++;
+    if (g_nextId >= 1000000)
+        g_nextId = FILE_JOB_ID_BASE;
+    job.kind = FILE_JOB_DISC_ADD_ON;
+    job.state = QUEUE_WAITING;
+    strcpy(job.source, addOn.packagePath);
+    strcpy(job.destFolder, destFolder);
+    _snprintf(job.name, sizeof(job.name), "%s", addOn.fileName);
+    _snprintf(job.label, sizeof(job.label), "%s", addOn.name);
+    job.name[sizeof(job.name) - 1] = job.label[sizeof(job.label) - 1] = '\0';
+    job.offset = addOn.offset;
+    job.total = addOn.size;
+    job.titleId = titleId;
+    const int id = job.id;
+    Unlock();
+    SetEvent(g_wake);
+    return id;
+}
+
+bool HasDiscAddOnJob(unsigned long titleId, const char *fileName)
+{
+    if (!g_lockReady)
+        return false;
+    bool found = false;
+    Lock();
+    for (int i = 0; i < MAX_FILE_JOBS && !found; ++i)
+    {
+        const FileJob &job = g_jobs[i];
+        found = job.used && job.kind == FILE_JOB_DISC_ADD_ON && job.titleId == titleId &&
+                (job.state == QUEUE_WAITING || job.state == QUEUE_ACTIVE) &&
+                (fileName == NULL || _stricmp(job.name, fileName) == 0);
+    }
+    Unlock();
+    return found;
+}
+
 void MarkFileJobSeen(int id)
 {
     Lock();
@@ -1488,10 +1639,13 @@ static void Snapshot(FileJob &job, QueueJobSnapshot &out)
     out.kind = QUEUE_JOB_FILE;
     out.state = job.state;
     out.outcome = job.outcome;
-    const bool useLabel = (job.kind == FILE_JOB_TITLE_UPDATE || job.kind == FILE_JOB_MOVE_GAME);
+    const bool useLabel = (job.kind == FILE_JOB_TITLE_UPDATE || job.kind == FILE_JOB_MOVE_GAME ||
+                           job.kind == FILE_JOB_DISC_ADD_ON);
     _snprintf(out.gameName, sizeof(out.gameName), "%s", useLabel ? job.label : job.name);
     out.titleId = job.titleId; // a title update's or game move's game, for its cover on the Queue
-    if (job.kind == FILE_JOB_TITLE_UPDATE)
+    if (job.kind == FILE_JOB_DISC_ADD_ON)
+        _snprintf(out.title, sizeof(out.title), "%s", job.label); // its own name says it all
+    else if (job.kind == FILE_JOB_TITLE_UPDATE)
         TrFormat(out.title, sizeof(out.title), STR_FILES_DOWNLOAD_INTO, job.destFolder);
     else if (job.kind == FILE_JOB_DELETE)
         TrFormat(out.title, sizeof(out.title), STR_FILES_DELETE_FROM, job.source);

@@ -119,6 +119,49 @@ GodResult GodReadExecutableFile(const char *path, GodTitleInfo *out);
 // package will be - enough to check the free space before starting.
 GodResult GodInspect(GodSource *source, GodImageInfo *outInfo);
 
+// An installed Games on Demand package, read as the disc it was made from: the
+// game partition from its start, past the hash blocks its Data files have
+// between. For the packages made here and the ones PC tools make, which lay
+// them out alike. Microsoft's own downloads have the file system somewhere
+// else in them, so in one of those GodListFolder finds no disc at all.
+class GodPackageSource : public GodSource
+{
+public:
+    GodPackageSource();
+    ~GodPackageSource();
+
+    // The package's header file; its Data files are in "<it>.data" beside it.
+    bool Open(const char *packagePath);
+    void Close();
+
+    bool ReadAt(unsigned long long offset, void *buffer, unsigned long len);
+    unsigned long long Size();
+
+private:
+    GodPackageSource(const GodPackageSource &);
+    GodPackageSource &operator=(const GodPackageSource &);
+
+    char dataDir[560];
+    void *file;          // the Data file last read from
+    unsigned long part;  // which one it is
+    unsigned long blocks; // data blocks, in all of them
+};
+
+// A file on a disc: its path under the folder asked for, and where it is in
+// the source.
+struct GodDiscFile
+{
+    char path[256];
+    unsigned long long offset;
+    unsigned long size;
+};
+
+// The files under one of a disc's top-level folders (rootOffset: where its
+// game partition starts), reading only that folder's own tables - GodInspect
+// reads every one on the disc. How many, at most max; 0 for none, or no such
+// folder; -1 if there's no disc there, or it couldn't be read.
+int GodListFolder(GodSource *source, unsigned long long rootOffset, const char *folder, GodDiscFile *out, int max);
+
 // A disc that is mostly a content folder: packages for the console's Content
 // folder, with a small default.xex that copies them there - an install disc
 // (Batman: Arkham Origins disc 2) or Microsoft's stock DLC installer
