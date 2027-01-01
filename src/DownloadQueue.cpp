@@ -801,6 +801,8 @@ static void RunDlcPack(const QueueJob &job, JobResult &result)
             detail = Tr(STR_INDIE_READY_TO_PLAY);
         else if (pack.item[0] != '\0')
             detail = Tr(STR_IN_YOUR_LIBRARY_NOW);
+        else if (DlcMemberIsAvatarItem(g_members[0]))
+            detail = Tr(STR_AVATAR_ITEMS_ONLY);
         SetResult(result, QUEUE_OUTCOME_INSTALLED, Tr(STR_INSTALLED), detail);
     }
     else if (tooLarge == failures)

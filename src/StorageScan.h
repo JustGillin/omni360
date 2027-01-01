@@ -1,6 +1,8 @@
 #ifndef STORAGE_SCAN_H
 #define STORAGE_SCAN_H
 
+#include <string.h>
+
 // ---------------------------------------------------------------------------
 // What's taking the space on each drive, off the UI thread
 // ---------------------------------------------------------------------------
@@ -210,6 +212,12 @@ struct StoragePart
 };
 
 void FreeTitleParts(StoragePart *parts, int count);
+
+// Whether a part is an avatar item. ListTitleParts has them as STORAGE_DLC.
+inline bool StoragePartIsAvatarItem(const StoragePart &part)
+{
+    return strstr(part.path, "\\00009000\\") != NULL;
+}
 
 // "Hdd1", "Usb0"... for a drive index; "" for none.
 const char *StorageDriveName(int drive);

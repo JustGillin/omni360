@@ -224,7 +224,7 @@ int FindDlcRarFilenames(const std::string &gameName, const std::string &editionN
 //   filesToInstall - files found so far that will be downloaded
 //   avatarItemsSkipped - files found so far that are avatar items (clothing
 //                  and props for an Xbox avatar, not game content) and so
-//                  won't be - counted separately so the screen can say so
+//                  won't be, unless the pack holds nothing else
 //
 // Return true to carry on, false to cancel - ListDlcMembers then returns -1.
 // It is only asked between headers, so a cancel lands once the request in
@@ -233,6 +233,9 @@ int FindDlcRarFilenames(const std::string &gameName, const std::string &editionN
 // outHeaders, if given, gets a copy of every header read, for DownloadDlcBlock.
 typedef bool (*ListMembersProgressFn)(unsigned long long bytesScanned, unsigned long long archiveSize,
                                       int filesToInstall, int avatarItemsSkipped);
+
+// Whether a file is an avatar item. A list has them all or none.
+bool DlcMemberIsAvatarItem(const DlcMember &member);
 
 int ListDlcMembers(const DlcRarMatch &pack,
                    DlcMember *outMembers, int maxMembers,

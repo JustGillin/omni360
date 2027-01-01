@@ -6928,6 +6928,8 @@ static StringId PickedKind(const DlcMember &member)
         return STR_STORAGE_KIND_UPDATE;
     if (type == 0x000D0000 || type == 0x00080000)
         return STR_STORAGE_KIND_GAME;
+    if (type == STFS_CONTENT_AVATAR_ITEM)
+        return STR_CONTENT_AVATAR_ITEMS;
     return STR_STORAGE_KIND_DLC;
 }
 
@@ -8392,23 +8394,50 @@ static void BuildLibraryFolders(const char *gamesPath)
         AddLibraryFolderPath(list, g_moreGamesPaths[p], g_libraryDepths[1 + p], LIBRARY_FOLDER_ADDED);
 }
 
-// The folders as one string - Library.cache keeps the one it was read with,
-// and is only used for the same. Each with its depth when it isn't the usual
-// one, so a cache from before depths still fits.
+// The library's copy of a disc, however it got there: Games on Demand, an
+// install the Xbox Dashboard made (00004000), an extracted game's folder. By
+// its title and media IDs and which disc of the set it is; an Original Xbox
+// disc has no media ID, so by its title ID. Another edition of the game, or
+// another of its discs, isn't a copy, and neither is a mod in a content
+// folder (see MergeNewGames). NULL if there's none. Issue #215.
+static const InstalledGame *LibraryCopyOfDisc(const DiscInfo &disc)
+{
+    if (disc.contentDisc || g_appLibrary == NULL)
+        return NULL;
+    for (int i = 0; i < g_appLibrary->rawCount; ++i)
+    {
+        const InstalledGame &game = g_appLibrary->rawGames[i];
+        if (game.titleId != disc.titleId || (game.folder && InContentTypeFolder(game.packagePath)))
+            continue;
+        const bool same = disc.original ? game.contentType == GOD_CONTENT_XBOX_ORIGINAL
+                                        : disc.mediaId != 0 && game.mediaId == disc.mediaId &&
+                                              (disc.discNumber == 0 || game.discNumber == 0 ||
+                                               game.discNumber == disc.discNumber);
+        // Removed since the library was read, maybe.
+        if (same && FileExists(game.packagePath))
+            return &game;
+    }
+    return NULL;
+}
+
 // Whether a disc is installed in the games path or any folder the library
 // reads games from - with Ask each time (issue #50) it can be in any of
-// them. A file open a folder, so asked once a disc, not every frame.
-static bool DiscInstalledAnywhere(const char *gamesPath, unsigned long titleId, unsigned long mediaId)
+// them - or is in the library some other way. A file open a folder, so asked
+// once a disc, not every frame.
+static bool DiscInstalledAnywhere(const char *gamesPath, const DiscInfo &disc)
 {
-    if (IsDiscInstalled(gamesPath, titleId, mediaId))
+    if (IsDiscInstalled(gamesPath, disc.titleId, disc.mediaId))
         return true;
     for (int i = 0; i < g_libraryFolders.count; ++i)
         if (!SameFolder(g_libraryFolders.paths[i], gamesPath) &&
-            IsDiscInstalled(g_libraryFolders.paths[i], titleId, mediaId))
+            IsDiscInstalled(g_libraryFolders.paths[i], disc.titleId, disc.mediaId))
             return true;
-    return false;
+    return LibraryCopyOfDisc(disc) != NULL;
 }
 
+// The folders as one string - Library.cache keeps the one it was read with,
+// and is only used for the same. Each with its depth when it isn't the usual
+// one, so a cache from before depths still fits.
 static void LibraryFoldersKey(const LibraryFolders &list, char *out, size_t outSize)
 {
     out[0] = '\0';
@@ -27624,7 +27653,7 @@ static void RefreshShell(Shell &shell, Library &lib, const char *contentBasePath
             checkedGeneration != g_libraryGeneration || checkedRemovals != g_storageRemovals ||
             _stricmp(checkedPath, gamesPath) != 0)
         {
-            checkedInstalled = DiscInstalledAnywhere(gamesPath, shell.disc.titleId, shell.disc.mediaId);
+            checkedInstalled = DiscInstalledAnywhere(gamesPath, shell.disc);
             checkedTitle = shell.disc.titleId;
             checkedMedia = shell.disc.mediaId;
             checkedGeneration = g_libraryGeneration;
@@ -33075,7 +33104,7 @@ static void UpdateDisc(Shell &shell, const Library &lib, const char *gamesPath)
                 id[sizeof(id) - 1] = '\0';
                 TrFormat(shell.discName, sizeof(shell.discName), STR_DISC_TITLE_ID, id);
             }
-            shell.discInstalled = DiscInstalledAnywhere(gamesPath, now.titleId, now.mediaId);
+            shell.discInstalled = DiscInstalledAnywhere(gamesPath, now);
         }
         else if (now.state == DISC_READING)
         {
@@ -33210,6 +33239,75 @@ static bool ConfirmDiscPreview(const DiscInfo &disc, const char *name, const cha
                             disc.contentDisc && disc.contentTitleId != 0 ? disc.contentTitleId : disc.titleId);
 }
 
+// What a package takes: its header, and the files in the .data folder beside
+// it.
+static unsigned long long PackageBytes(const char *header)
+{
+    unsigned long long total = 0;
+    char find[600];
+    for (int data = 0; data < 2; ++data)
+    {
+        _snprintf(find, sizeof(find), data ? "%s.data\\*" : "%s", header);
+        find[sizeof(find) - 1] = '\0';
+        WIN32_FIND_DATAA found;
+        HANDLE h = FindFirstFileA(find, &found);
+        if (h == INVALID_HANDLE_VALUE)
+            continue;
+        do
+        {
+            if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
+                total += ((unsigned long long)found.nFileSizeHigh << 32) | found.nFileSizeLow;
+        } while (FindNextFileA(h, &found));
+        FindClose(h);
+    }
+    return total;
+}
+
+// A disc that's installed already: whether to install it again. In the same
+// place, as the same kind, that replaces the package. Any other copy stays,
+// so this says what it is, where, and how big, before it takes that room
+// twice. True to go on.
+static bool ConfirmInstallAgain(const DiscInfo &disc, const char *name, const char *gamesPath)
+{
+    char target[MAX_TEXT_LENGTH];
+    if (!(disc.original && OgInstallFolder(gamesPath, target, sizeof(target))))
+    {
+        _snprintf(target, sizeof(target), "%s", gamesPath);
+        target[sizeof(target) - 1] = '\0';
+    }
+    const bool asPackage = disc.original || !InstallAsFolderSetting();
+    const InstalledGame *copy = LibraryCopyOfDisc(disc);
+    if (copy == NULL || (asPackage && IsDiscInstalled(target, disc.titleId, disc.mediaId)))
+        return ShowConfirmUI(Tr(STR_INSTALL_AGAIN_2), name, Tr(STR_INSTALLING_IT_AGAIN_REPLACES_THE), Tr(STR_REINSTALL));
+
+    char what[256], detail[200], drive[16];
+    StringId kind = STR_GAMES_ON_DEMAND;
+    if (copy->folder)
+        kind = STR_FOLDER_DEFAULT_XEX;
+    else if (copy->contentType == 0x00004000)
+        kind = STR_CONTENT_INSTALLED_GAME;
+    else if (copy->contentType == GOD_CONTENT_XBOX_ORIGINAL)
+        kind = STR_CONTENT_ORIGINAL_XBOX;
+    _snprintf(what, sizeof(what), "%s\n%s", name, Tr(kind));
+    what[sizeof(what) - 1] = '\0';
+    // A folder game can be thousands of files, too many to add up here.
+    if (!copy->folder)
+    {
+        char size[24] = "";
+        FormatBytes(PackageBytes(copy->packagePath), size, sizeof(size));
+        AppendText(what, sizeof(what), STORE_MIDDOT, size);
+    }
+    DriveLabel(copy->packagePath, drive, sizeof(drive), Tr(STR_THE_DRIVE));
+    const size_t length = strlen(drive);
+    if (length > 0 && drive[length - 1] == ':')
+        drive[length - 1] = '\0'; // "on Hdd1, ready to play"
+    TrFormat(detail, sizeof(detail), STR_INSTALL_MAKES_SECOND_COPY, drive);
+    char path[1100];
+    LogEscapePercent(copy->packagePath, path, sizeof(path));
+    dprintf("[disc] %08lX, media %08lX, is installed already: %s\n", disc.titleId, disc.mediaId, path);
+    return ShowConfirmUI(Tr(STR_ALREADY_INSTALLED), what, detail, Tr(STR_INSTALL_ANYWAY));
+}
+
 // START on the disc's tile starts this, and so does Install from disc on the
 // game's own page - the two are the same install.
 //
@@ -33221,9 +33319,7 @@ static bool StartInstall(const DiscInfo &disc, const char *discName, bool instal
     if (disc.state != DISC_READY || disc.installing)
         return false;
 
-    if (installed &&
-        !ShowConfirmUI(Tr(STR_INSTALL_AGAIN_2), discName,
-                       Tr(STR_INSTALLING_IT_AGAIN_REPLACES_THE), Tr(STR_REINSTALL)))
+    if (installed && !ConfirmInstallAgain(disc, discName, gamesPath))
         return true;
 
     // A compilation disc says what it installs as, as the Store does.
@@ -36926,7 +37022,7 @@ static void InstallIsoFile(Shell &shell, const FolderEntry &entry, const char *g
     const size_t length = strlen(name);
     if (known == NULL && length > 4 && _stricmp(name + length - 4, ".iso") == 0)
         name[length - 4] = '\0';
-    StartInstall(info, name, DiscInstalledAnywhere(gamesPath, info.titleId, info.mediaId), gamesPath, path);
+    StartInstall(info, name, DiscInstalledAnywhere(gamesPath, info), gamesPath, path);
 }
 
 // Y: what can be done to what's ticked - or the highlighted entry - as a list.
@@ -37275,12 +37371,13 @@ static StorageListView MakeStoragePartsView(const Shell &shell, const Library &l
         StorageListRowView &v = g_storagePartViews[i];
         v.name = part.name;
         v.size = g_storagePartSize[i];
+        const char *kind = Tr(StoragePartIsAvatarItem(part) ? STR_CONTENT_AVATAR_ITEMS : kKindIds[part.kind]);
         // Which drive too, when they're all listed.
         if (shell.storagePartsDrive < 0)
             _snprintf(g_storagePartDetail[i], sizeof(g_storagePartDetail[i]), "%s" STORE_MIDDOT "%s",
-                      Tr(kKindIds[part.kind]), StorageDriveName(part.drive));
+                      kind, StorageDriveName(part.drive));
         else
-            _snprintf(g_storagePartDetail[i], sizeof(g_storagePartDetail[i]), "%s", Tr(kKindIds[part.kind]));
+            _snprintf(g_storagePartDetail[i], sizeof(g_storagePartDetail[i]), "%s", kind);
         g_storagePartDetail[i][sizeof(g_storagePartDetail[i]) - 1] = '\0';
         v.detail = g_storagePartDetail[i];
         v.checked = g_storagePartChecked[i];
