@@ -46,6 +46,13 @@ type pairing struct {
 	// Omni360 version ("" from one too old to say - those speak 2).
 	seenProtocol int
 	seenVersion  string
+	// Optional telemetry the console includes in /hello for OmniDash.
+	seenMemory *dashMemory
+	seenTemps  *dashTemps
+	// GuidePlugin's live poll uses its own timestamp so /hello freshness is
+	// unchanged; OmniDash hides it after a few seconds without a poll.
+	seenGuideAt time.Time
+	seenGuide   *dashGuideStatus
 }
 
 // xbox is the paired console heard in the last 30 seconds, if there is one.
@@ -211,11 +218,13 @@ func (p *pairing) allowed(r *http.Request) bool {
 		p.seenFrom, _, _ = net.SplitHostPort(r.RemoteAddr)
 		// Only /hello says; other requests leave what it said alone.
 		if r.URL.Path == "/hello" {
+			q := r.URL.Query()
 			p.seenProtocol, p.seenVersion = 2, ""
-			if n, err := strconv.Atoi(r.URL.Query().Get("p")); err == nil {
+			if n, err := strconv.Atoi(q.Get("p")); err == nil {
 				p.seenProtocol = n
-				p.seenVersion = r.URL.Query().Get("v")
+				p.seenVersion = q.Get("v")
 			}
+			p.seenMemory, p.seenTemps = parseDashTelemetry(q)
 		}
 	}
 	return ok

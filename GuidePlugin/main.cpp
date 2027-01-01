@@ -39,6 +39,7 @@ start for that too, unless "play-time: off". See PlayTick.
 #include <stdlib.h>
 #include <string.h>
 #include <xkelib.h>
+#include <winsockx.h>
 #include "TrainerMenu.h"
 
 #define XAM_XUI_SCENE_CREATE 855 // 0x357, as xkelib's export tables have it
@@ -557,6 +558,16 @@ static bool GuideTempsOn(void)
     return _stricmp(value, "off") != 0;
 }
 
+// Live telemetry is opt-in: absent or off means no network poll and no status
+// for OmniDash. Omni360 writes "yes" when the user turns it on.
+static bool GuideLiveOn(void)
+{
+    char value[16];
+    if (!ReadSettingsValue("guide-live: ", value, sizeof(value)))
+        return false;
+    return _stricmp(value, "on") == 0 || _stricmp(value, "yes") == 0;
+}
+
 static const char *ConsoleLanguageCode()
 {
     DWORD language = 0;
@@ -770,6 +781,10 @@ static void LoadGuideLabels()
     }
 }
 
+// The Guide's Home tab and the live telemetry worker both read the SMC; one
+// CRITICAL_SECTION keeps their 16-byte exchanges from overlapping.
+static CRITICAL_SECTION g_smcLock;
+
 static void ReadGuideTemps(int out[4])
 {
     unsigned char request[16];
@@ -777,7 +792,9 @@ static void ReadGuideTemps(int out[4])
     memset(request, 0, sizeof(request));
     memset(reply, 0, sizeof(reply));
     request[0] = 0x07;
+    EnterCriticalSection(&g_smcLock);
     HalSendSMCMessage(request, reply);
+    LeaveCriticalSection(&g_smcLock);
     for (int i = 0; i < 4; ++i)
     {
         const float c = (float)(reply[1 + i * 2] | (reply[2 + i * 2] << 8)) / 256.0f;
@@ -1810,8 +1827,12 @@ static DWORD g_playIndie = 0;  // the indie game the XNA launcher is running, by
 static DWORD g_playMark = 0;   // tick count its time is counted to
 static DWORD g_playSaved = 0;  // tick count it was last saved
 static DWORD g_playChecked = 0; // tick count the setting was last read
+static DWORD g_playSessionSeconds = 0; // seconds counted since the current game started
 static bool g_playOn = true;
 static bool g_playLoaded = false;
+// Shared by PlayTick, the power-command playtime flush and the telemetry
+// snapshot, so a half-updated title or total is never read.
+static CRITICAL_SECTION g_playLock;
 
 typedef DWORD (*Xbox1TitleIdFn)(DWORD, DWORD);
 static GetTitleIdFn g_currentTitleId = NULL;
@@ -1926,6 +1947,7 @@ static void CreditPlayTime(DWORD now)
     if (r == NULL)
         return;
     r->seconds += seconds;
+    g_playSessionSeconds += seconds;
     FILETIME ft;
     GetSystemTimeAsFileTime(&ft);
     r->lastHigh = ft.dwHighDateTime;
@@ -1942,6 +1964,7 @@ static bool PlayTimeWanted()
 
 static void PlayTick()
 {
+    EnterCriticalSection(&g_playLock);
     const DWORD now = GetTickCount();
     if (!g_playLoaded)
     {
@@ -1986,6 +2009,7 @@ static void PlayTick()
         if (g_playTitle != 0)
             GuideLog("time played: %08lX ended", g_playTitle);
         g_playTitle = title;
+        g_playSessionSeconds = 0;
         g_playMark = now;
         if (title != 0)
         {
@@ -2004,6 +2028,470 @@ static void PlayTick()
         SavePlayTime();
         g_playSaved = now;
     }
+    LeaveCriticalSection(&g_playLock);
+}
+
+// ---------------------------------------------------------------------------
+// Live telemetry, queued power commands and the helper (OmniDash)
+// ---------------------------------------------------------------------------
+//
+// Opt-in through "guide-live: yes". A thread of its own polls the paired PC
+// helper over HTTP every couple of seconds; the helper is never listened to
+// from here. The reply can carry one already-confirmed restart or poweroff
+// command. Both work in a game and on the dashboard; a running game's time is
+// saved first. It uses the same kernel-first shutdown as NightMode.cpp, with
+// the SMC power command as the fallback.
+
+#define GUIDE_LIVE_POLL_MS       2000
+#define GUIDE_LIVE_WAIT_MS       2000
+#define GUIDE_LIVE_RESPONSE_MAX  1024
+#define GUIDE_POWER_SMC          0x82
+#define GUIDE_POWER_OFF          0x01
+#define GUIDE_POWER_REBOOT       0x04
+#define GUIDE_POWER_REBOOT_ARG   0x30
+#define XBOX_SO_BYPASS_SECURITY  0x5801
+
+struct GuideLivePlay
+{
+    DWORD titleId;
+    DWORD sessionSeconds;
+    DWORD totalSeconds;
+    DWORD starts;
+    bool playtime;
+};
+
+struct GuideLiveSnapshot
+{
+    GuideLivePlay play;
+    int temps[4];
+};
+
+static PlayRecord *FindPlayRecord(DWORD titleId)
+{
+    for (int i = 0; i < g_playCount; ++i)
+        if (g_play[i].titleId == titleId)
+            return &g_play[i];
+    return NULL;
+}
+
+// The title comes from PlayingTitle(), not only from the playtime counter, so
+// power controls also know a game is running when play-time is off. Playtime
+// fields are filled only when counting is on, a game is running, and PlayTick
+// has caught up with that game.
+static GuideLivePlay SnapshotLivePlay(DWORD runningTitle)
+{
+    GuideLivePlay out;
+    memset(&out, 0, sizeof(out));
+    out.titleId = runningTitle;
+
+    EnterCriticalSection(&g_playLock);
+    if (runningTitle == XNA_LAUNCHER_TITLE && g_playOn && g_playTitle != 0)
+        out.titleId = g_playTitle;
+    const bool inGame = runningTitle != 0;
+    const bool counting = g_playLoaded && g_playOn && inGame && g_playTitle != 0 && g_playTitle == out.titleId;
+    if (counting)
+    {
+        const DWORD now = GetTickCount();
+        const DWORD extra = (now - g_playMark) / 1000;
+        const PlayRecord *r = FindPlayRecord(out.titleId);
+        out.playtime = true;
+        out.sessionSeconds = g_playSessionSeconds + extra;
+        out.totalSeconds = (r != NULL ? r->seconds : 0) + extra;
+        out.starts = r != NULL ? r->starts : 0;
+    }
+    LeaveCriticalSection(&g_playLock);
+    return out;
+}
+
+static GuideLiveSnapshot TakeLiveSnapshot()
+{
+    GuideLiveSnapshot snap;
+    memset(&snap, 0, sizeof(snap));
+    const DWORD title = PlayingTitle();
+    snap.play = SnapshotLivePlay(title);
+    ReadGuideTemps(snap.temps);
+    return snap;
+}
+
+static bool GuideHelperBase(const char *base, char *host, size_t hostSize, unsigned short *port)
+{
+    if (base == NULL || _strnicmp(base, "http://", 7) != 0)
+        return false;
+    const char *p = base + 7;
+    const char *colon = strchr(p, ':');
+    if (colon == NULL || colon == p)
+        return false;
+    const size_t hostLen = (size_t)(colon - p);
+    if (hostLen >= hostSize || hostLen > 15)
+        return false;
+    for (size_t i = 0; i < hostLen; ++i)
+        if ((p[i] < '0' || p[i] > '9') && p[i] != '.')
+            return false;
+    memcpy(host, p, hostLen);
+    host[hostLen] = '\0';
+    if (NetDll_inet_addr(host) == INADDR_NONE)
+        return false;
+    const char *digits = colon + 1;
+    if (*digits == '\0')
+        return false;
+    unsigned long value = 0;
+    for (const char *d = digits; *d != '\0'; ++d)
+    {
+        if (*d < '0' || *d > '9')
+            return false;
+        value = value * 10 + (unsigned long)(*d - '0');
+        if (value > 65535)
+            return false;
+    }
+    if (value == 0)
+        return false;
+    *port = (unsigned short)value;
+    return true;
+}
+
+static bool GuideTokenValid(const char *token)
+{
+    const size_t len = token != NULL ? strlen(token) : 0;
+    if (len == 0 || len > 63)
+        return false;
+    for (size_t i = 0; i < len; ++i)
+    {
+        const char c = token[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
+            return false;
+    }
+    return true;
+}
+
+static int GuideBuildLiveRequest(char *req, size_t reqSize, const char *host, unsigned short port,
+                                 const char *token, const GuideLiveSnapshot &snap)
+{
+    char query[384];
+    int q;
+    if (snap.play.playtime)
+        q = _snprintf(query, sizeof(query) - 1,
+                      "/api/guide/live?t=%s&title_id=%08lX&session=%lu&total=%lu&starts=%lu"
+                      "&temp_cpu=%d&temp_gpu=%d&temp_mem=%d&temp_case=%d&pwv=2",
+                      token, (unsigned long)snap.play.titleId, (unsigned long)snap.play.sessionSeconds,
+                      (unsigned long)snap.play.totalSeconds, (unsigned long)snap.play.starts,
+                      snap.temps[0], snap.temps[1], snap.temps[2], snap.temps[3]);
+    else
+        q = _snprintf(query, sizeof(query) - 1,
+                      "/api/guide/live?t=%s&title_id=%08lX&temp_cpu=%d&temp_gpu=%d&temp_mem=%d&temp_case=%d&pwv=2",
+                      token, (unsigned long)snap.play.titleId,
+                      snap.temps[0], snap.temps[1], snap.temps[2], snap.temps[3]);
+    if (q < 0 || q >= (int)sizeof(query))
+        return -1;
+    query[sizeof(query) - 1] = '\0';
+    const int n = _snprintf(req, reqSize - 1,
+                            "GET %s HTTP/1.0\r\nHost: %s:%u\r\nConnection: close\r\n\r\n",
+                            query, host, (unsigned)port);
+    if (n < 0 || n >= (int)reqSize)
+        return -1;
+    req[reqSize - 1] = '\0';
+    return n;
+}
+
+// Sends one request and reads the small reply. The helper closes the
+// connection after replying, so wait for that EOF (bounded by time and size).
+static bool GuideHttpExchange(const char *host, unsigned short port, const char *request, int requestLen,
+                              char *reply, size_t replySize)
+{
+    if (replySize < 2)
+        return false;
+    reply[0] = '\0';
+    SOCKET sock = NetDll_socket((XNCALLER_TYPE)XNCALLER_SYSAPP, AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (sock == INVALID_SOCKET)
+        return false;
+
+    BOOL bypass = TRUE;
+    NetDll_setsockopt((XNCALLER_TYPE)XNCALLER_SYSAPP, sock, SOL_SOCKET, XBOX_SO_BYPASS_SECURITY,
+                      (PCSTR)&bypass, sizeof(bypass));
+
+    SOCKADDR_IN target;
+    memset(&target, 0, sizeof(target));
+    target.sin_family = AF_INET;
+    target.sin_port = htons(port);
+    target.sin_addr.s_addr = NetDll_inet_addr(host);
+    if (NetDll_connect((XNCALLER_TYPE)XNCALLER_SYSAPP, sock, (SOCKADDR *)&target, sizeof(target)) == SOCKET_ERROR)
+    {
+        NetDll_closesocket((XNCALLER_TYPE)XNCALLER_SYSAPP, sock);
+        return false;
+    }
+
+    int sent = 0;
+    while (sent < requestLen)
+    {
+        const int n = NetDll_send((XNCALLER_TYPE)XNCALLER_SYSAPP, sock, request + sent, requestLen - sent, 0);
+        if (n <= 0)
+        {
+            NetDll_closesocket((XNCALLER_TYPE)XNCALLER_SYSAPP, sock);
+            return false;
+        }
+        sent += n;
+    }
+
+    size_t used = 0;
+    const DWORD start = GetTickCount();
+    bool ok = false;
+    for (;;)
+    {
+        if (GetTickCount() - start >= GUIDE_LIVE_WAIT_MS)
+            break;
+        fd_set readable;
+        FD_ZERO(&readable);
+        FD_SET(sock, &readable);
+        timeval wait = { 0, 200000 }; // 200 ms, so the deadline is checked
+        const int ready = NetDll_select((XNCALLER_TYPE)XNCALLER_SYSAPP, 0, &readable, NULL, NULL, &wait);
+        if (ready == SOCKET_ERROR)
+            break;
+        if (ready == 0)
+            continue;
+        if (used + 1 >= replySize)
+            break;
+        const int n = NetDll_recv((XNCALLER_TYPE)XNCALLER_SYSAPP, sock, reply + used, (int)(replySize - 1 - used), 0);
+        if (n <= 0)
+        {
+            ok = used > 0;
+            break;
+        }
+        used += (size_t)n;
+        reply[used] = '\0';
+    }
+    NetDll_closesocket((XNCALLER_TYPE)XNCALLER_SYSAPP, sock);
+    reply[used] = '\0';
+    return ok;
+}
+
+// A quoted string after "key": in the helper's small JSON reply. The helper
+// only emits plain hex ids and restart/poweroff actions, so escapes are refused.
+static bool GuideJsonString(const char *json, const char *key, char *out, size_t outSize)
+{
+    if (outSize == 0)
+        return false;
+    out[0] = '\0';
+    char needle[32];
+    const int n = _snprintf(needle, sizeof(needle) - 1, "\"%s\"", key);
+    if (n < 0 || n >= (int)sizeof(needle))
+        return false;
+    needle[sizeof(needle) - 1] = '\0';
+    const char *p = strstr(json, needle);
+    if (p == NULL)
+        return false;
+    p += strlen(needle);
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
+        ++p;
+    if (*p != ':')
+        return false;
+    ++p;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
+        ++p;
+    if (*p != '"')
+        return false;
+    ++p;
+    size_t len = 0;
+    while (*p != '\0' && *p != '"')
+    {
+        if (*p == '\\' || (unsigned char)*p < 0x20 || len + 1 >= outSize)
+            return false;
+        out[len++] = *p++;
+    }
+    if (*p != '"')
+        return false;
+    out[len] = '\0';
+    return true;
+}
+
+static void GuideSmcPower(unsigned char command, unsigned char arg, const char *what)
+{
+    unsigned char request[16];
+    unsigned char reply[16];
+    memset(request, 0, sizeof(request));
+    memset(reply, 0, sizeof(reply));
+    request[0] = GUIDE_POWER_SMC;
+    request[1] = command;
+    request[2] = arg;
+    GuideLog("power: asking the SMC to %s instead", what);
+    EnterCriticalSection(&g_smcLock);
+    HalSendSMCMessage(request, reply);
+    LeaveCriticalSection(&g_smcLock);
+    Sleep(3000);
+    GuideLog("power: still running - the SMC didn't take it either");
+}
+
+static void FlushPlayTimeForPower()
+{
+    EnterCriticalSection(&g_playLock);
+    if (g_playLoaded && g_playOn && g_playTitle != 0)
+    {
+        CreditPlayTime(GetTickCount());
+        SavePlayTime();
+    }
+    LeaveCriticalSection(&g_playLock);
+}
+
+static void GuideRunPowerCommand(const char *action, const char *id)
+{
+    const bool restart = _stricmp(action, "restart") == 0;
+    if (!restart && _stricmp(action, "poweroff") != 0)
+    {
+        GuideLog("live: unknown power command ignored");
+        return;
+    }
+    // Allowed both in a game and on the dashboard (title 0). Polls send pwv=2
+    // so the helper knows this build accepts dashboard power commands.
+    const DWORD title = PlayingTitle();
+    if (title == 0)
+        GuideLog("live: %s requested (%s) on the dashboard", action, id);
+    else
+        GuideLog("live: %s requested (%s) while %08lX is running", action, id, (unsigned long)title);
+    FlushPlayTimeForPower();
+    if (restart)
+    {
+        GuideLog("power: asking the kernel to restart the console");
+        HalReturnToFirmware(HalRebootRoutine);
+        Sleep(3000);
+        GuideLog("power: still running - the kernel didn't take the restart");
+        GuideSmcPower(GUIDE_POWER_REBOOT, GUIDE_POWER_REBOOT_ARG, "restart it");
+    }
+    else
+    {
+        GuideLog("power: asking the kernel to turn the console off");
+        HalReturnToFirmware(HalPowerDownRoutine);
+        Sleep(3000);
+        GuideLog("power: still running - the kernel didn't take the power-off");
+        GuideSmcPower(GUIDE_POWER_OFF, 0, "turn it off");
+    }
+}
+
+// One poll: true when the helper answered, with any command handled. Logs
+// only transitions so an unreachable PC doesn't fill the log every 2 seconds.
+static bool GuidePollOnce(const char *base, const char *token, bool *wasOk, int *failures)
+{
+    char host[16];
+    unsigned short port = 0;
+    if (!GuideHelperBase(base, host, sizeof(host), &port) || !GuideTokenValid(token))
+    {
+        if (*failures % 30 == 0)
+            GuideLog("live: helper-url or helper-token is missing or invalid - not polling");
+        *wasOk = false;
+        ++*failures;
+        return false;
+    }
+    const GuideLiveSnapshot snap = TakeLiveSnapshot();
+    char request[640];
+    const int requestLen = GuideBuildLiveRequest(request, sizeof(request), host, port, token, snap);
+    if (requestLen <= 0)
+    {
+        if (*failures % 30 == 0)
+            GuideLog("live: request too long - not polling");
+        *wasOk = false;
+        ++*failures;
+        return false;
+    }
+    char reply[GUIDE_LIVE_RESPONSE_MAX];
+    if (!GuideHttpExchange(host, port, request, requestLen, reply, sizeof(reply)))
+    {
+        if (*failures % 30 == 0)
+            GuideLog("live: helper at %s:%u didn't answer", host, (unsigned)port);
+        *wasOk = false;
+        ++*failures;
+        return false;
+    }
+    if (!*wasOk)
+        GuideLog("live: helper at %s:%u answered", host, (unsigned)port);
+    *wasOk = true;
+    *failures = 0;
+
+    int status = 0;
+    if (sscanf(reply, "HTTP/%*d.%*d %d", &status) != 1 || status != 200)
+    {
+        GuideLog("live: helper refused the poll (HTTP %d)", status);
+        return false;
+    }
+    const char *body = strstr(reply, "\r\n\r\n");
+    if (body == NULL)
+        return false;
+    body += 4;
+    char action[16];
+    char id[32];
+    if (!GuideJsonString(body, "action", action, sizeof(action)))
+        return true;
+    if (!GuideJsonString(body, "id", id, sizeof(id)) || !GuideTokenValid(id))
+    {
+        GuideLog("live: power command without a valid id ignored");
+        return true;
+    }
+    GuideRunPowerCommand(action, id);
+    return true;
+}
+
+static DWORD WINAPI GuideLiveWorker(LPVOID);
+static volatile LONG g_liveStarted = 0;
+
+static void StartGuideLive(void)
+{
+    if (InterlockedCompareExchange(&g_liveStarted, 1, 0) != 0)
+        return;
+    HANDLE live = NULL;
+    const DWORD created = ExCreateThread(&live, 0x10000, NULL, NULL, GuideLiveWorker, NULL, 2);
+    if (live == NULL)
+    {
+        InterlockedExchange(&g_liveStarted, 0);
+        GuideLog("couldn't start live telemetry thread: %08lX", created);
+    }
+    else
+        CloseHandle(live);
+}
+
+static DWORD WINAPI GuideLiveWorker(LPVOID)
+{
+    XNetStartupParams xnsp;
+    memset(&xnsp, 0, sizeof(xnsp));
+    xnsp.cfgSizeOfStruct = sizeof(xnsp);
+    xnsp.cfgFlags = XNET_STARTUP_BYPASS_SECURITY;
+    const int xnet = NetDll_XNetStartup((XNCALLER_TYPE)XNCALLER_SYSAPP, &xnsp);
+    if (xnet != 0)
+    {
+        GuideLog("live: XNetStartup failed: %d", xnet);
+        InterlockedExchange(&g_liveStarted, 0);
+        return 0;
+    }
+    WSADATA wsa;
+    const int wsaResult = WSAStartup(MAKEWORD(2, 2), &wsa);
+    if (wsaResult != 0)
+    {
+        GuideLog("live: WSAStartup failed: %d", wsaResult);
+        NetDll_XNetCleanup((XNCALLER_TYPE)XNCALLER_SYSAPP);
+        InterlockedExchange(&g_liveStarted, 0);
+        return 0;
+    }
+    GuideLog("live: polling the helper while guide-live is on");
+    char base[64], token[64];
+    const bool haveBase = ReadSettingsValue("helper-url: ", base, sizeof(base));
+    const bool haveToken = ReadSettingsValue("helper-token: ", token, sizeof(token));
+    if (!haveBase)
+        base[0] = '\0';
+    if (!haveToken)
+        token[0] = '\0';
+    bool wasOk = false;
+    int failures = 0;
+    for (;;)
+    {
+        // Like PlayTick, only touch settings.txt outside a game; the address
+        // and token are cached above for the life of this worker.
+        if (PlayingTitle() == 0 && !GuideLiveOn())
+        {
+            GuideLog("live: guide-live turned off - stopping");
+            break;
+        }
+        GuidePollOnce(base, token, &wasOk, &failures);
+        Sleep(GUIDE_LIVE_POLL_MS);
+    }
+    NetDll_WSACleanup((XNCALLER_TYPE)XNCALLER_SYSAPP);
+    NetDll_XNetCleanup((XNCALLER_TYPE)XNCALLER_SYSAPP);
+    InterlockedExchange(&g_liveStarted, 0);
+    return 0;
 }
 
 static DWORD WINAPI GuideWorker(LPVOID)
@@ -2026,12 +2514,25 @@ static DWORD WINAPI GuideWorker(LPVOID)
     // editor, as it comes and goes, and the time played, for as long as the
     // console's on.
     bool guideDone = false;
+    DWORD liveChecked = 0;
     for (;;)
     {
         if (!guideDone && !FileThere(NO_GUIDE_FILE))
         {
             HookGuide();
             guideDone = true;
+        }
+        if (g_liveStarted == 0)
+        {
+            const DWORD now = GetTickCount();
+            // Only read guide-live outside a game, as PlayTick does for its
+            // setting. During a game with live off this must not touch the disk.
+            if (PlayingTitle() == 0 && (liveChecked == 0 || now - liveChecked >= GUIDE_LIVE_POLL_MS))
+            {
+                liveChecked = now;
+                if (GuideLiveOn())
+                    StartGuideLive();
+            }
         }
         WatchAvatarEditor(xam);
         PlayTick();
@@ -2045,6 +2546,9 @@ BOOL APIENTRY DllMain(HANDLE module, DWORD reason, LPVOID reserved)
     (void)reserved;
     if (reason != DLL_PROCESS_ATTACH)
         return TRUE;
+
+    InitializeCriticalSection(&g_smcLock);
+    InitializeCriticalSection(&g_playLock);
 
     // The folder this was loaded from, for the log beside it.
     const PLDR_DATA_TABLE_ENTRY entry = (PLDR_DATA_TABLE_ENTRY)module;
@@ -2076,6 +2580,7 @@ BOOL APIENTRY DllMain(HANDLE module, DWORD reason, LPVOID reserved)
         GuideLog("couldn't start the worker: %08lX", created);
     else
         CloseHandle(worker);
+
     TrainerMenuStart();
     return TRUE;
 }

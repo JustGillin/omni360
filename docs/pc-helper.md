@@ -61,13 +61,23 @@ The helper can fetch Store games on the PC before the Xbox is switched on. In th
 
 With `-terminal` there is no menu, so the helper prints the page's link when it starts. The link changes with every start, including the restart after an update, and works only on that computer. To open it from another one, forward its port over SSH, with the number after `127.0.0.1:` in the link: `ssh -L 41234:127.0.0.1:41234 you@computer`. Then open the link there.
 
-- **Your Internet Archive keys:** Store downloads are private on archive.org, so the helper needs your own access key and secret key (from <https://archive.org/account/s3.php>). Save them on the page. They are kept in the helper's data folder, never shown again, and only sent to archive.org.
+- **Your Internet Archive keys:** Store downloads are private on archive.org, so the helper needs your own access key and secret key (from <https://archive.org/account/s3.php>). Save them on the page. They are kept only on this PC, in the helper's data folder, never shown again, and only sent to archive.org.
 - **Pick games:** search the Store's list (Xbox 360, Original Xbox, Xbox Live Arcade and Indie Games) and press **Download**. A game uses the first release the Store lists for it, the same one Install picks by default, and a multi-disc game queues every disc. The PC downloads them one at a time into the same downloads folder the Xbox reads from.
 - **When the Xbox comes on:** nothing to press in the Store. Omni360 checks the helper's queue once it's paired and running, queues any of those games that aren't installed yet, and installs them over the network from the PC. They show up on the console's Queue page like any other install, and a game that was already installed is skipped. Arcade and indie games install as they do from the Store (an indie game brings the Indie Games update first, if the console needs it); one that's already on the console still gets a row on the Queue, which finds that out from its file list and says so. Before 0.46, Arcade and indie games from this page downloaded and then failed with "This isn't an Xbox 360 disc image".
 - **Once a game is installed on the Xbox:** it disappears from the helper's download queue and its cached file is deleted from the PC.
 - **The queue is kept on the PC:** it survives the helper restarting or updating itself. If the helper clears old files to make room for something new, the page shows **No longer on this PC** with **Download again**.
 
 The page listens on `127.0.0.1` only and needs its own random link, so other devices on your network can't open it. Games you pick here are Store games only; DLC packs and title updates still need to be queued on the console. Other regional versions of a game can be installed from Internet Archive on the console as before.
+
+## Companion Android app (OmniDash)
+
+OmniDash is a separate Android app that controls Omni360 and this helper over your local network. Phone access is off until you connect a phone.
+
+- **Connect a phone:** choose **Connect phone with QR** in the helper's menu, or open **Download games on this PC** and press **Connect phone with QR** beside the connection badge in the top right. A local page shows a QR code, the helper address and the dash token, with a selector if this PC has more than one network interface. Scan the code in OmniDash on its welcome screen or in Settings, or open the link on the same phone. Opening the QR page turns on the phone routes and creates a token for the phone.
+- **Disconnect the phone:** choose **Disconnect phone** in the helper's menu, or press **Disconnect phone** on the QR page. This turns the phone routes off, removes the token and forces the next connection to pair again with a new token.
+- **What OmniDash can do:** show the console's status and running game, browse and queue Store games on this PC, capture screenshots, and manage installed games and files over FTP. With **Files** it can also change favourites, hidden games, names, launch files and collections. Enable FTP in Omni360's settings if you want the file, game list and collection features. Changes to favourites and collections need Omni360 to be restarted before they show on the TV; OmniDash asks first.
+- **Live status and power controls:** turn on **Settings → In game → Xbox Guide → Live status for OmniDash** in Omni360. The phone then shows the running game, temperatures and time played, and can ask the console to restart or switch off from the dashboard or from a game. Time played is saved first when a game is running. After switching the console off, turn it back on with its power button. With the setting off, the console doesn't poll the helper.
+- **Internet Archive keys:** keys typed on the PC page are kept on this PC. If the phone needs keys, OmniDash asks for them and sends them through the same PC storage; keys used on the console are never saved or copied to the PC automatically.
 
 ## If the computer goes away
 

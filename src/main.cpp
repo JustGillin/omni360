@@ -181,6 +181,7 @@ static bool StartsAtPowerOn();
 #define PLAY_TIME_KEY "play-time: "       // "off": don't count time played (the Guide plugin does); on unless turned off
 #define PLAY_TIME_FILE_NAME "PlayTime.txt" // the Guide plugin's count: GuidePlugin/main.cpp, beside its files
 #define GUIDE_TEMPS_KEY "guide-temps: "   // "off": hide temperatures, Title ID and TU version on the Guide's Home tab; on unless turned off
+#define GUIDE_LIVE_KEY "guide-live: "     // "yes": GuidePlugin reports telemetry to the paired helper and accepts power commands
 #define TRAINER_MENU_KEY "trainer-menu: " // "back+rb", "back+lb", "lb+rb", "back+start" or "off": (GuidePlugin/) // the in-game trainer menu shortcut
 #define HOMEBREW_MIRROR_KEY "homebrew-mirror: " // for testing: homebrew from "http://PC:8000", a folder of the repo's .7z files
 #define CREDENTIALS_FILE "game:\\ArchiveOrgKeys.txt"
@@ -3953,6 +3954,15 @@ static bool PlayTimeOn()
     char value[16];
     GetSettingsPath(PLAY_TIME_KEY, "yes", value, sizeof(value));
     return _stricmp(value, "off") != 0;
+}
+
+// Whether the Guide plugin sends live telemetry to the paired PC helper and
+// accepts restart and power-off commands from OmniDash. Off unless turned on.
+static bool GuideLiveOn()
+{
+    char value[16];
+    GetSettingsPath(GUIDE_LIVE_KEY, "off", value, sizeof(value));
+    return _stricmp(value, "yes") == 0;
 }
 
 struct PlayTimeEntry
@@ -8636,6 +8646,7 @@ enum SettingsRow
     SETTINGS_ROW_GUIDE_HOME,      // Omni360 Home in the Xbox Guide
     SETTINGS_ROW_GUIDE_TEMPS,     // temperatures, Title ID and TU version on the Guide's Home tab
     SETTINGS_ROW_PLAY_TIME,       // the Guide plugin counting time played
+    SETTINGS_ROW_GUIDE_LIVE,      // live telemetry and power controls through OmniDash
     SETTINGS_ROW_TRAINER_MENU     // the in-game trainer menu's button pair
 };
 
@@ -18136,6 +18147,18 @@ static void ToggleGuideTemps()
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
 }
 
+static void ToggleGuideLive()
+{
+    const bool on = !GuideLiveOn();
+    if (!SetSettingsValue(GUIDE_LIVE_KEY, on ? "yes" : "off"))
+    {
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+        return;
+    }
+    if (on && LoadGuidePlugin(GuideHomeOn()) == GUIDE_PLUGIN_NO_DASHLAUNCH)
+        ShowAlertUI(Tr(STR_GUIDE_LIVE), Tr(STR_GUIDE_HOME_NO_DASHLAUNCH), NULL, NULL, NULL);
+}
+
 static void ToggleGamesAsk()
 {
     if (!SetSettingsValue(GAMES_ASK_KEY, GamesAskOn() ? "off" : "yes"))
@@ -20246,6 +20269,8 @@ static void BuildInGamePage(SettingsPage &page)
     AddSettingsHeading(page, STR_HEADING_WHILE_YOU_PLAY);
     AddSettingsSwitch(page, STR_PLAY_TIME, SETTINGS_ROW_PLAY_TIME, PlayTimeOn(),
                       dashLaunch ? Tr(STR_PLAY_TIME_HELP) : needs);
+    AddSettingsSwitch(page, STR_GUIDE_LIVE, SETTINGS_ROW_GUIDE_LIVE, GuideLiveOn(),
+                      dashLaunch ? Tr(STR_GUIDE_LIVE_HELP) : Tr(STR_GUIDE_LIVE_HELP_NO_DASHLAUNCH));
     AddSettingsChoice(page, STR_TRAINER_MENU, SETTINGS_ROW_TRAINER_MENU, dashLaunch ? Tr(STR_TRAINER_MENU_HELP) : needs);
 }
 
@@ -20990,6 +21015,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, const char *labe
     case SETTINGS_ROW_GUIDE_HOME:   ToggleGuideHome(); break;
     case SETTINGS_ROW_GUIDE_TEMPS:  ToggleGuideTemps(); break;
     case SETTINGS_ROW_PLAY_TIME:    TogglePlayTime(); break;
+    case SETTINGS_ROW_GUIDE_LIVE:   ToggleGuideLive(); break;
 
     default:                        PickSettingsChoice(row, label); break; // a value with a list
     }
@@ -41034,7 +41060,7 @@ int main()
     bool sayPowerOff = false; // over the first page drawn, below
     if (GuideHomeOn())
         sayPowerOff = LoadGuidePlugin() == GUIDE_PLUGIN_ALREADY && GuidePluginNeedsPowerOff(CURRENT_VERSION);
-    else if (PlayTimeOn())
+    else if (PlayTimeOn() || GuideLiveOn())
         LoadGuidePlugin(false);
 
     // From here on the screen belongs to the UI rather than the debug console.
