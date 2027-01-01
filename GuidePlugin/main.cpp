@@ -197,6 +197,7 @@ typedef HRESULT (*XuiCreateObjectFn)(LPCWSTR className, PVOID *outObj);
 typedef HRESULT (*XuiDestroyObjectFn)(PVOID obj);
 typedef HRESULT (*XuiElementAddChildFn)(PVOID parent, PVOID child);
 typedef HRESULT (*XuiElementGetChildByIdFn)(PVOID obj, LPCWSTR id, PVOID *child);
+typedef HRESULT (*XuiElementGetPositionFn)(PVOID obj, XuiVec3 *pos);
 typedef HRESULT (*XuiElementSetPositionFn)(PVOID obj, const XuiVec3 *pos);
 typedef HRESULT (*XuiElementSetBoundsFn)(PVOID obj, float width, float height);
 typedef HRESULT (*XuiObjectGetPropertyIdFn)(PVOID obj, LPCWSTR name, DWORD *id);
@@ -259,6 +260,7 @@ static XuiCreateObjectFn g_createObject;
 static XuiDestroyObjectFn g_destroyObject;
 static XuiElementAddChildFn g_addChild;
 static XuiElementGetChildByIdFn g_childById;
+static XuiElementGetPositionFn g_getPosition;
 static XuiElementSetPositionFn g_setPosition;
 static XuiElementSetBoundsFn g_setBounds;
 static XuiObjectGetPropertyIdFn g_propId;
@@ -300,6 +302,7 @@ static bool LoadXuiFunctions(HANDLE xam)
     g_createObject = (XuiCreateObjectFn)XamExport(xam, 805);
     g_destroyObject = (XuiDestroyObjectFn)XamExport(xam, 806);
     g_addChild = (XuiElementAddChildFn)XamExport(xam, 808);
+    g_getPosition = (XuiElementGetPositionFn)XamExport(xam, 991);
     g_setPosition = (XuiElementSetPositionFn)XamExport(xam, 945);
     g_setBounds = (XuiElementSetBoundsFn)XamExport(xam, 822);
     g_propId = (XuiObjectGetPropertyIdFn)XamExport(xam, 840);
@@ -1287,6 +1290,31 @@ static void TitleUpdateTick()
     g_titleUpdate = ((unsigned __int64)title << 32) | value;
 }
 
+// Where the Home tab's last row ends. The tab is 200 high and its rows 28:
+// three of them with a profile on the console only, five with nobody signed
+// in, and seven on Xbox Live - Friends, Party, Messages and the rest - which
+// leave no room for anything below (issue #144; out of hud.xex's HomeTab
+// scenes on 17559). 0 if the rows can't be found.
+static float HomeRowsEnd(PVOID scene)
+{
+    static const LPCWSTR kRows[] = { L"btnDashboard", L"btnConnectToLive", L"btnFriends", L"btnParty", L"btnMessages",
+                                     L"btnBeacons", L"btnChatIM", L"btnSignIn", L"btnCreateNewGamertag",
+                                     L"btnRecoverGamertag", L"btnDiscInTray" };
+    float end = 0.0f;
+    for (int i = 0; i < (int)(sizeof(kRows) / sizeof(kRows[0])) && g_getPosition != NULL; ++i)
+    {
+        PVOID row = NULL;
+        XuiVec3 at = { 0.0f, 0.0f, 0.0f };
+        float height = 28.0f;
+        if (FAILED(g_childById(scene, kRows[i], &row)) || row == NULL || FAILED(g_getPosition(row, &at)))
+            continue;
+        GetFloatProp(row, L"Height", &height);
+        if (at.y + height > end)
+            end = at.y + height;
+    }
+    return end;
+}
+
 static void AddHomeTemperatures(PVOID scene, const char *sceneName)
 {
     if (!g_xuiTextReady || strncmp(sceneName, "HomeTab", 7) != 0 || !GuideTempsOn())
@@ -1307,6 +1335,21 @@ static void AddHomeTemperatures(PVOID scene, const char *sceneName)
     GetFloatProp(scene, L"Width", &rootWidth);
     GetFloatProp(scene, L"Height", &rootHeight);
 
+    // Only what fits under the rows: the temperatures, then the line above
+    // them with the game's ID.
+    const float headerHeight = 15.0f;
+    const float valueHeight = 18.0f;
+    const float infoHeight = 15.0f;
+    const float baseY = rootHeight > headerHeight + valueHeight ? rootHeight - (headerHeight + valueHeight) : 0.0f;
+    const float y = baseY + 4.0f;
+    const float infoY = baseY - infoHeight - 2.0f;
+    const float rowsEnd = HomeRowsEnd(scene);
+    if (rowsEnd > y)
+    {
+        GuideLog("temperatures: no room on %s, its rows end at %d of %d", sceneName, (int)rowsEnd, (int)rootHeight);
+        return;
+    }
+
     PVOID panel = NULL;
     const HRESULT created = g_createObject(L"Omni360TempPanel", &panel);
     if (FAILED(created) || panel == NULL)
@@ -1324,20 +1367,15 @@ static void AddHomeTemperatures(PVOID scene, const char *sceneName)
     const float margin = 4.0f;
     const float gap = 4.0f;
     const float cellWidth = (rootWidth - margin * 2.0f - gap * 3.0f) / 4.0f;
-    const float headerHeight = 15.0f;
-    const float valueHeight = 18.0f;
-    const float baseY = rootHeight > headerHeight + valueHeight ? rootHeight - (headerHeight + valueHeight) : 0.0f;
-    const float y = baseY + 4.0f;
     AddTempBar(panel, L"omni360TempBar", 0.0f, y, rootWidth, headerHeight, 0xff4a5f6b);
 
     static const LPCWSTR kHeaderIds[4] = { L"omni360TempH0", L"omni360TempH1", L"omni360TempH2", L"omni360TempH3" };
     static const LPCWSTR kColumnIds[4] = { L"omni360TempV0", L"omni360TempV1", L"omni360TempV2", L"omni360TempV3" };
     WCHAR infoText[224];
     FormatHomeInfoText(infoText, sizeof(infoText) / sizeof(infoText[0]), titleId, tuValue);
-    const float infoHeight = 15.0f;
-    if (baseY >= infoHeight + 2.0f)
-        AddTempCell(panel, L"omni360GuideInfo", infoText, margin, baseY - infoHeight - 2.0f, rootWidth - margin * 2.0f,
-                    infoHeight, 9.5f, 0xff2a2a2a);
+    if (infoY >= rowsEnd)
+        AddTempCell(panel, L"omni360GuideInfo", infoText, margin, infoY, rootWidth - margin * 2.0f, infoHeight, 9.5f,
+                    0xff2a2a2a);
     for (int i = 0; i < 4; ++i)
     {
         g_tempValues[i] = NULL;
@@ -1474,7 +1512,11 @@ static void NoteOmni360Path(HANDLE xam)
     GetTitleIdFn titleId = (GetTitleIdFn)XamExport(xam, XAM_GET_CURRENT_TITLE_ID);
     const DWORD id = titleId != NULL ? titleId() : 0;
     const PLDR_DATA_TABLE_ENTRY title = (XexExecutableModuleHandle != NULL) ? *XexExecutableModuleHandle : NULL;
-    if (id != OMNI360_TITLE_ID || title == NULL || title->FullDllName.Buffer == NULL)
+    // It goes by another ID once it's running, for plugins that sign consoles
+    // in to Xbox Live: XeXMenu's, which one may turn into the dashboard's.
+    // GoByKnownTitleId in Launch.cpp.
+    const bool omni360 = id == OMNI360_TITLE_ID || id == 0xFFFF0055 || id == 0xFFFE07D1;
+    if (!omni360 || title == NULL || title->FullDllName.Buffer == NULL)
     {
         GuideLog("the running title is %08lX, not Omni360: Omni360 Home stays Xbox Home", id);
         return;
@@ -1849,7 +1891,7 @@ static DWORD PlayingTitle()
         return id;
     if (id == 0 || id == OMNI360_TITLE_ID || (id & 0xFFFF0000) == 0xFFFE0000 || // the console's own
         id == 0xF5D10000 || // Aurora and FSD
-        id == 0xFFFF0055 || // XeXMenu
+        id == 0xFFFF0055 || // XeXMenu, and Omni360 once it runs (NoteOmni360Path)
         id == 0xFFFF011D)   // DashLaunch
         return 0;
     return id;
