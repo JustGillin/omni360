@@ -794,6 +794,34 @@ DashLaunchSettingState DashLaunchSetting(const char *key)
                : DASHLAUNCH_SETTING_OFF;
 }
 
+void LogLaunchPlugins()
+{
+    const char *path = DashLaunchLoaded() ? FirstLaunchIni() : NULL;
+    FILE *f = path != NULL ? fopen(path, "r") : NULL;
+    if (f == NULL)
+        return;
+    char line[512], plugins[512] = "";
+    size_t used = 0;
+    while (fgets(line, sizeof(line), f) != NULL)
+    {
+        char *s = line + strspn(line, " \t");
+        if (_strnicmp(s, "plugin", 6) != 0 || !isdigit((unsigned char)s[6]))
+            continue;
+        char *value = strchr(s, '=');
+        if (value == NULL)
+            continue;
+        value += 1 + strspn(value + 1, " \t");
+        value[strcspn(value, ";#\r\n")] = '\0';
+        for (size_t n = strlen(value); n > 0 && (value[n - 1] == ' ' || value[n - 1] == '\t'); --n)
+            value[n - 1] = '\0';
+        if (value[0] == '\0' || used + strlen(value) + 3 > sizeof(plugins))
+            continue;
+        used += sprintf(plugins + used, "%s%s", used > 0 ? ", " : "", value);
+    }
+    fclose(f);
+    dprintf("[launch] %s starts these plugins: %s\n", path, used > 0 ? plugins : "none");
+}
+
 bool LivestrongOn()
 {
     static int on = -1;

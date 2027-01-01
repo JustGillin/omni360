@@ -10,6 +10,7 @@ console that's "Hdd1:\Games\Halo 3".
 */
 
 #include "FtpServer.h"
+#include "DownloadQueue.h" // LineInUse
 #include "FtpSite.h"
 #include "Launch.h" // CanLaunchFrom
 #include "OutputConsole.h"
@@ -25,6 +26,22 @@ console that's "Hdd1:\Games\Halo 3".
 #define FTP_MAX_CLIENTS  4
 #define FTP_BUFFER       (256 * 1024) // a transfer's chunk; the console's window per socket is about this
 #define FTP_PATH_SIZE    512
+
+// How much of an upload may be on its way to the console at once (its receive
+// window), in KB: shared between the uploads, and little beside a download.
+// More than the 100 Mbit port can take is dropped on the way, and then every
+// connection the console has goes silent together for about ten seconds - see
+// ARCHIVE_CONNECTIONS in downloadFile.h. At 255 KB each, two uploads beside a
+// download did that, and FileZilla starts a file again after 20 seconds of
+// nothing: what issue #166's logs look like.
+//
+// Measured 2027-01-01 from a PC on Wi-Fi to a wired console. Two uploads beside
+// a game and a DLC pack downloading, 20 s a run: 256 KB each stopped for a
+// second or more in 3 runs of 3 (9.4 s at worst), 64 KB in 1 of 3, 32 KB in
+// none of 3. With nothing else on the line, one upload: 10.4 MB/s at 256 KB,
+// 8.8 at 128, 6.7 at 64, 4.6 at 32; two at 64 KB each, 10.6 together.
+#define FTP_WINDOW_KB      128
+#define FTP_WINDOW_MIN_KB  32
 #define FTP_LINE_SIZE    1024
 #define FTP_IDLE_MS      (15 * 60 * 1000) // a client that says nothing for this long is dropped
 #define FTP_DATA_WAIT_MS 15000            // for the client to open the data connection it asked for
@@ -206,10 +223,26 @@ static bool ConsoleAddress(IN_ADDR *out)
     return true;
 }
 
+// What this session's next upload may have on its way at once (FTP_WINDOW_KB).
+static int UploadWindowKB(const FtpSession &session)
+{
+    if (LineInUse())
+        return FTP_WINDOW_MIN_KB;
+    int transfers = 1; // the one this is for
+    EnterCriticalSection(&g_ftpLock);
+    for (int i = 0; i < FTP_MAX_CLIENTS; ++i)
+        if (&g_ftpSessions[i] != &session && g_ftpSessions[i].used && g_ftpSessions[i].data != INVALID_SOCKET)
+            ++transfers;
+    LeaveCriticalSection(&g_ftpLock);
+    const int kb = FTP_WINDOW_KB / transfers;
+    return kb > FTP_WINDOW_MIN_KB ? kb : FTP_WINDOW_MIN_KB;
+}
+
 // A socket listening for the data connection: the next port of the range,
 // trying on past one that's still taken. Its port in *port.
-static SOCKET OpenPassive(int *port)
+static SOCKET OpenPassive(const FtpSession &session, int *port)
 {
+    const int receive = UploadWindowKB(session) * 1024;
     for (int tries = 0; tries < 20; ++tries)
     {
         const int p = FTP_PASV_FIRST + (int)(InterlockedIncrement(&g_ftpNextPort) % FTP_PASV_COUNT);
@@ -222,7 +255,7 @@ static SOCKET OpenPassive(int *port)
         // set on the accepted one it came too late, and uploads crawled at
         // 0.2 MB/s on the default window while downloads ran at 7.
         int window = FTP_BUFFER;
-        setsockopt(s, SOL_SOCKET, SO_RCVBUF, (PCSTR)&window, sizeof(window));
+        setsockopt(s, SOL_SOCKET, SO_RCVBUF, (PCSTR)&receive, sizeof(receive));
         setsockopt(s, SOL_SOCKET, SO_SNDBUF, (PCSTR)&window, sizeof(window));
         sockaddr_in sa;
         memset(&sa, 0, sizeof(sa));
@@ -273,7 +306,6 @@ static bool AcceptData(FtpSession &session, const char *what)
     BypassSecurity(data);
     int window = FTP_BUFFER;
     setsockopt(data, SOL_SOCKET, SO_SNDBUF, (PCSTR)&window, sizeof(window));
-    setsockopt(data, SOL_SOCKET, SO_RCVBUF, (PCSTR)&window, sizeof(window));
     return true;
 }
 
@@ -779,7 +811,7 @@ static bool HandleCommand(FtpSession &session, char *line)
         EnterCriticalSection(&g_ftpLock);
         CloseSocket(session.passive);
         int port = 0;
-        session.passive = OpenPassive(&port);
+        session.passive = OpenPassive(session, &port);
         const bool opened = (session.passive != INVALID_SOCKET);
         LeaveCriticalSection(&g_ftpLock);
         if (!opened)

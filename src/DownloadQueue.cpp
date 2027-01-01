@@ -1654,6 +1654,69 @@ static void FinishJob(QueueJob &job, const JobResult &result, bool notify)
     SaveQueueStateLocked();
 }
 
+// Whose turn it is to download (TakeLine, in DownloadQueue.h).
+struct DownloadLine
+{
+    CRITICAL_SECTION lock;
+    bool oneAtATime;
+    bool held[2];     // kept with the setting off too, for when it's turned on
+    DWORD askedAt[2]; // when it was last told to wait; 0 when it isn't waiting
+    int last;         // the lane that had it last
+    DownloadLine() : oneAtATime(false), last(LANE_ADDONS)
+    {
+        InitializeCriticalSection(&lock);
+        held[0] = held[1] = false;
+        askedAt[0] = askedAt[1] = 0;
+    }
+};
+static DownloadLine g_line;
+
+void SetOneDownloadAtATime(bool on)
+{
+    EnterCriticalSection(&g_line.lock);
+    g_line.oneAtATime = on;
+    LeaveCriticalSection(&g_line.lock);
+}
+
+bool TakeLine(DownloadLane lane)
+{
+    const int other = lane == LANE_GAMES ? LANE_ADDONS : LANE_GAMES;
+    const DWORD now = GetTickCount();
+    EnterCriticalSection(&g_line.lock);
+    // One that has stopped asking - its job paused or stopped - isn't waiting.
+    const bool otherWaits = g_line.askedAt[other] != 0 && now - g_line.askedAt[other] < 4 * LINE_ASK_AGAIN_MS;
+    const bool mine = !g_line.oneAtATime || (!g_line.held[other] && !(otherWaits && g_line.last == lane));
+    if (mine)
+    {
+        g_line.held[lane] = true;
+        g_line.last = lane;
+        g_line.askedAt[lane] = 0;
+    }
+    else
+    {
+        if (g_line.askedAt[lane] == 0)
+            dprintf("[queue] one download at a time: %s waiting\n", lane == LANE_GAMES ? "a game is" : "an add-on or app is");
+        g_line.askedAt[lane] = now != 0 ? now : 1;
+    }
+    LeaveCriticalSection(&g_line.lock);
+    return mine;
+}
+
+void LeaveLine(DownloadLane lane)
+{
+    EnterCriticalSection(&g_line.lock);
+    g_line.held[lane] = false;
+    LeaveCriticalSection(&g_line.lock);
+}
+
+bool LineInUse()
+{
+    EnterCriticalSection(&g_line.lock);
+    const bool inUse = g_line.held[LANE_GAMES] || g_line.held[LANE_ADDONS];
+    LeaveCriticalSection(&g_line.lock);
+    return inUse;
+}
+
 static DWORD WINAPI WorkerEntry(LPVOID)
 {
     // A copy of the job being run, so the long-running work reads its inputs
@@ -1664,6 +1727,7 @@ static DWORD WINAPI WorkerEntry(LPVOID)
     for (;;)
     {
         int slot = -1;
+        bool gameFirst = false; // something to do, but it's a game's turn
 
         EnterCriticalSection(&g_lock);
 
@@ -1679,6 +1743,11 @@ static DWORD WINAPI WorkerEntry(LPVOID)
             if (g_jobs[i].used && g_jobs[i].state == QUEUE_WAITING &&
                 (slot < 0 || g_jobs[i].sequence < g_jobs[slot].sequence))
                 slot = i;
+        }
+        if (slot >= 0 && !TakeLine(LANE_ADDONS))
+        {
+            slot = -1;
+            gameFirst = true;
         }
 
         if (slot >= 0)
@@ -1697,7 +1766,7 @@ static DWORD WINAPI WorkerEntry(LPVOID)
         if (slot < 0)
         {
             // Nothing to do until a job is added (or the app is leaving).
-            WaitForSingleObject(g_wake, INFINITE);
+            WaitForSingleObject(g_wake, gameFirst ? LINE_ASK_AGAIN_MS : INFINITE);
             continue;
         }
 
@@ -1712,6 +1781,7 @@ static DWORD WINAPI WorkerEntry(LPVOID)
             RunHomebrew(work, result);
         else
             RunTitleUpdate(work, result);
+        LeaveLine(LANE_ADDONS);
 
         dprintf("[queue] job %d finished: %s - %s\n", work.id, result.text, result.detail);
 

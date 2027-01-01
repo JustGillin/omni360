@@ -1542,6 +1542,7 @@ static void ConnectionDone(Download *d)
     SetEvent(d->pieceReady);
     if (d->fromArchive)
         ArchiveTransferEnd();
+    LeaveLine(LANE_GAMES);
     SetEvent(g_aheadWake);
 }
 
@@ -5178,6 +5179,7 @@ static DWORD WINAPI InstallerEntry(LPVOID)
         GameJob *job = NULL;
         GameDownload *game = NULL;
         bool settling = false;
+        bool addOnFirst = false; // a game to do, but not its turn (TakeLine)
         char gamesPath[512];
 
         EnterCriticalSection(&g_lock);
@@ -5201,6 +5203,12 @@ static DWORD WINAPI InstallerEntry(LPVOID)
         for (int slot; !settling && job == NULL && (slot = NextJob(QUEUE_WAITING, 0, false)) >= 0;)
         {
             job = &g_jobs[slot];
+            if (!job->cancel && !TakeLine(LANE_GAMES))
+            {
+                addOnFirst = true;
+                job = NULL;
+                break;
+            }
             if (!job->cancel)
             {
                 job->snap.state = QUEUE_ACTIVE;
@@ -5221,7 +5229,7 @@ static DWORD WINAPI InstallerEntry(LPVOID)
         }
         if (job == NULL)
         {
-            WaitForSingleObject(g_wake, INFINITE);
+            WaitForSingleObject(g_wake, addOnFirst ? LINE_ASK_AGAIN_MS : INFINITE);
             continue;
         }
 
@@ -5241,7 +5249,10 @@ static DWORD WINAPI InstallerEntry(LPVOID)
         else
             game = StartDownload(job, gamesPath);
         if (game == NULL)
+        {
+            LeaveLine(LANE_GAMES);
             continue; // and the job says why
+        }
 
         EnterCriticalSection(&g_lock);
         g_current = game;
@@ -5342,6 +5353,7 @@ static DWORD WINAPI DownloadAhead(LPVOID)
         char gamesPath[512], besidePath[512];
         int besideId = 0;
         float fraction = -1.0f;
+        bool addOnFirst = false; // as in InstallerEntry
 
         EnterCriticalSection(&g_lock);
         if (g_shutdown)
@@ -5350,6 +5362,11 @@ static DWORD WINAPI DownloadAhead(LPVOID)
             break;
         }
         job = NextAhead();
+        if (job != NULL && !TakeLine(LANE_GAMES))
+        {
+            addOnFirst = true;
+            job = NULL;
+        }
         if (job != NULL)
         {
             beside.freeAtStart = g_current->freeAtStart;
@@ -5367,6 +5384,7 @@ static DWORD WINAPI DownloadAhead(LPVOID)
                 job->notBeside = besideId;
                 dprintf("[game] not enough room to download \"%s\" yet - it waits its turn\n", job->request.name);
                 job = NULL;
+                LeaveLine(LANE_GAMES);
             }
             else
             {
@@ -5382,7 +5400,7 @@ static DWORD WINAPI DownloadAhead(LPVOID)
 
         if (job == NULL)
         {
-            WaitForSingleObject(g_aheadWake, INFINITE);
+            WaitForSingleObject(g_aheadWake, addOnFirst ? LINE_ASK_AGAIN_MS : INFINITE);
             continue;
         }
 
@@ -5400,6 +5418,7 @@ static DWORD WINAPI DownloadAhead(LPVOID)
         LeaveCriticalSection(&g_lock);
         if (game == NULL)
         {
+            LeaveLine(LANE_GAMES);
             SetEvent(g_wake); // the installer may be waiting to hear
             continue;
         }

@@ -144,6 +144,7 @@ static bool g_sidebarKinds = false; // that setting, read with the sort (ReadLib
 #define HELPER_USE_KEY "helper-use: "     // "off" leaves it out of downloads; on otherwise
 #define HELPER_URL_KEY "helper-url: "     // where the paired helper was last, for a PC whose announcements don't arrive
 #define EJECT_KEY "eject-after-install: " // "yes" opens the tray once a disc has installed
+#define ONE_DOWNLOAD_KEY "one-download: "   // "yes" has games and everything else take turns (#222)
 #define DISC_SPEED_KEY "disc-speed: "       // 1 to 4, DiscWorker's spindle speed for installs
 #define STORE_FILTER_KEY "store-filter: "   // the Store letters' filters and order: "sort=a-z;regions=usa,eur;..."
 #define LANGUAGE_KEY "language: "           // a code from Strings.h ("fr"); absent follows the console's language
@@ -3893,6 +3894,15 @@ static void SavePcHelperUrl()
         SetSettingsValue(HELPER_URL_KEY, url);
 }
 
+// Whether games and everything else take turns downloading (TakeLine). Off
+// unless turned on: a small update needn't wait for a game to come down.
+static bool OneDownloadSetting()
+{
+    char value[16];
+    GetSettingsPath(ONE_DOWNLOAD_KEY, "off", value, sizeof(value));
+    return _stricmp(value, "yes") == 0;
+}
+
 // Whether the tray opens once a disc has installed. Off unless turned on.
 static bool EjectAfterInstallSetting()
 {
@@ -4285,6 +4295,42 @@ static bool SignInToLiveSetting()
     char value[32];
     GetSettingsPath(LIVE_SIGN_IN_KEY, "off", value, sizeof(value));
     return _stricmp(value, "yes") == 0;
+}
+
+// What the console says about signing in, in the log: who's signed in and
+// where, and Xbox Live's own answer, which is otherwise only a code on the
+// console's screen (issue #104). Called every frame.
+static void LogSignInNotices()
+{
+    static HANDLE listener = XNotifyCreateListener(XNOTIFY_SYSTEM | XNOTIFY_LIVE);
+    static bool started = false;
+    DWORD id = started ? 0 : XN_SYS_SIGNINCHANGED; // who's signed in already, first
+    ULONG_PTR param = 0;
+    while (listener != NULL && (!started || XNotifyGetNext(listener, 0, &id, &param)))
+    {
+        started = true;
+        if (id == XN_LIVE_CONNECTIONCHANGED)
+            dprintf("[sign-in] Xbox Live says %08lX%s\n", (unsigned long)param,
+                    (HRESULT)param == XONLINE_S_LOGON_CONNECTION_ESTABLISHED ? ": connected" : "");
+        else if (id == XN_LIVE_LINK_STATE_CHANGED)
+            dprintf("[sign-in] network link for Xbox Live: %s\n", param != 0 ? "up" : "down");
+        else if (id == XN_SYS_SIGNINCHANGED)
+        {
+            static const char *const kStates[] = { "nobody", "on the console only", "on Xbox Live" };
+            for (DWORD user = 0; user < XUSER_MAX_COUNT; ++user)
+            {
+                const XUSER_SIGNIN_STATE state = XUserGetSigninState(user);
+                if (state != eXUserSigninState_NotSignedIn)
+                    dprintf("[sign-in] controller %lu's profile is signed in %s\n", (unsigned long)(user + 1),
+                            state <= eXUserSigninState_SignedInToLive ? kStates[state] : "?");
+            }
+        }
+    }
+}
+
+static void LogLaunchPluginsBehind(void *)
+{
+    LogLaunchPlugins();
 }
 
 // settings.txt's new text onto the drive: written in full to a temporary
@@ -8483,6 +8529,7 @@ enum SettingsRow
     SETTINGS_ROW_INSTALL_TYPE,    // Games on Demand or folder games
     SETTINGS_ROW_DISC_SPEED,
     SETTINGS_ROW_EJECT,           // the tray opened after a disc install
+    SETTINGS_ROW_ONE_DOWNLOAD,    // games and add-ons take turns downloading (#222)
 
     // Home
     SETTINGS_ROW_EDIT_HOME,       // goes to Home and edits it
@@ -17996,6 +18043,14 @@ static void ToggleAddOnsFollowGame()
         ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
 }
 
+static void ToggleOneDownload()
+{
+    const bool on = !OneDownloadSetting();
+    if (!SetSettingsValue(ONE_DOWNLOAD_KEY, on ? "yes" : "off"))
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+    SetOneDownloadAtATime(on);
+}
+
 static void ToggleEjectAfterInstall()
 {
     const bool on = !EjectAfterInstallSetting();
@@ -19849,6 +19904,8 @@ static void BuildDownloadsPage(SettingsPage &page, const char *gamesPath)
                        SETTINGS_ROW_KEYS, Tr(haveKeys ? STR_SIGNED_IN_STATUS : STR_SIGN_IN), Tr(STR_SIGN_IN_ROW_HELP))
             .accent = !haveKeys;
     }
+    AddSettingsSwitch(page, STR_ONE_DOWNLOAD, SETTINGS_ROW_ONE_DOWNLOAD, OneDownloadSetting(),
+                      Tr(STR_ONE_DOWNLOAD_HELP));
 
     // The PC helper: whether it's used, and which PC.
     AddSettingsHeading(page, STR_PC_HELPER);
@@ -20799,6 +20856,7 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, const char *labe
             ChangeKindInstallFolder((FolderKind)arg, gamesPath, outcome);
         break;
     case SETTINGS_ROW_EJECT:        ToggleEjectAfterInstall(); break;
+    case SETTINGS_ROW_ONE_DOWNLOAD: ToggleOneDownload(); break;
 
     // Home
     case SETTINGS_ROW_EDIT_HOME:    outcome.editHome = true; break;
@@ -34247,6 +34305,23 @@ static void SnapshotQueue(Shell &shell, const Library &lib)
         if (fileJobs[i].state == QUEUE_FINISHED)
             shell.queueJobs[n++] = fileJobs[i];
     }
+    // What's running before what's waiting, whichever queue it's from: with
+    // one download at a time, a game can be waiting for a DLC pack.
+    int running = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        if (shell.queueJobs[i].state != QUEUE_ACTIVE)
+            continue;
+        if (i > running)
+        {
+            static QueueJobSnapshot job; // off the stack, like the lists above
+            job = shell.queueJobs[i];
+            for (int j = i; j > running; --j)
+                shell.queueJobs[j] = shell.queueJobs[j - 1];
+            shell.queueJobs[running] = job;
+        }
+        ++running;
+    }
     shell.queueCount = n;
 
     UpdateQueueRecents(shell, discJobs, discCount, gameJobs, gameCount, dlJobs, dlCount);
@@ -40717,6 +40792,7 @@ int main()
     StartupLog(STARTUP_LOG_OK, "Read favourites, renames and the wishlist");
     SetDiscReadSpeed(DiscSpeedSetting());
     SetEjectAfterInstall(EjectAfterInstallSetting());
+    SetOneDownloadAtATime(OneDownloadSetting());
     if (StartupLogWorker(StartUiSounds(), "interface sounds"))
         SetUiSoundsOn(UiSoundsSetting());
     StartupLogWorker(StartMusicPlayer(), "background music"); // quiet until ApplyMusic, after the startup screen
@@ -41099,6 +41175,7 @@ int main()
     }
 
     SwitchProfileLook(true); // normal auto sign-in or Who's playing
+    RunBehind(LogLaunchPluginsBehind, NULL);
 
     // What finished in an earlier run, in one line - after the startup
     // screen rather than during it, and one line rather than one a job,
@@ -41415,6 +41492,7 @@ int main()
                     dlFinished - partStart, dlStarts - dlFinished, dlUpdate - dlStarts, dlRescan - dlUpdate, dlStorage - dlRescan, dlFolders - dlStorage,
                     dlRest - dlFolders, partDisc - dlRest);
         UpdateDisc(shell, lib, gamesPath);
+        LogSignInNotices();
 
         const double partRefresh = ImageTimerMs();
         if (shell.page == SHELL_PAGE_SETTINGS && SettingsPageOutdated(shell.settings))

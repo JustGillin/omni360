@@ -124,6 +124,24 @@ inline float JobFraction(const float *shares, int step, float stepFraction)
 // returns ENQUEUE_UNAVAILABLE.
 bool StartDownloadQueue(const char *contentBasePath);
 
+// Games have a queue of their own (GameInstaller.h), so a game and something
+// from this one can download at once, sharing the console's connection. With
+// one download at a time on (issue #222), they take turns: TakeLine is false
+// while the other queue is downloading, and the caller asks again, twice a
+// second. When both are waiting, the one that didn't go last goes next: a game,
+// then its DLC, then the next game. What's already downloading is left alone
+// when the setting changes.
+enum DownloadLane
+{
+    LANE_GAMES,
+    LANE_ADDONS // DLC, title updates, apps and homebrew
+};
+void SetOneDownloadAtATime(bool on);
+bool TakeLine(DownloadLane lane);
+void LeaveLine(DownloadLane lane);
+bool LineInUse(); // either queue is downloading
+#define LINE_ASK_AGAIN_MS 500
+
 // After the install folder is changed in Settings. A download already
 // running keeps the path it started with; the next one picks this up.
 void SetDownloadQueueContentPath(const char *contentBasePath);
