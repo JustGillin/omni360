@@ -24,9 +24,10 @@
 // (Halo 3's #3 is version 42, Crysis 3's #1 is 2, checked on hardware
 // 2026-11-19; GTA V's TUs 2-27 for Media ID 0C48794E all carry version 9,
 // checked against XboxUnity on 2026-12-28). The number comes from XboxUnity,
-// whose "hash" is the header's content ID at 0x32C and is remembered for the
-// ones installed whenever their list is fetched, or from "Title Update ..."
-// in the header's display name when XboxUnity's number isn't remembered.
+// whose "hash" is the header's content ID at 0x32C and is remembered in
+// numbers.txt whenever their list is fetched, or from "Title Update ..." in
+// the header's display name when it isn't remembered yet; numbers found that
+// way in the name are written to numbers.txt too so the Guide sees them.
 
 #define MAX_TITLE_UPDATES 16
 
