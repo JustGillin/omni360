@@ -51,6 +51,8 @@ Two pieces of chrome live here and are worth knowing apart. The **sidebar** is t
 
 `MultiDisc.cpp` / `.h` works out which library entries are discs of one game, from their headers or, where those don't say, their names. It has no Xbox headers, so `tools/test_multidisc/run_test.sh` runs it on a PC.
 
+`SharedTitle.cpp` / `.h` works out which game a name is where two Store games share a title ID. It has no Xbox headers either: `tools/test_shared_title/run_test.py` checks it on a PC against every shared title ID in the Store.
+
 `GamesPlayed.cpp` / `.h` reads the games the signed-in profile has played, for its page.
 
 `MusicPlayer.cpp` / `.h` plays background music: MP3s from `game:\Music`, decoded on a thread of its own and played on `UiSound`'s XAudio2.

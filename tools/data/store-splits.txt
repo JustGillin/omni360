@@ -9,7 +9,7 @@
 #
 # The app tells which entry a library game is by the zip its media ID was
 # installed from (Store\Installed.txt), then by name - see "One title ID, two
-# games" in src/main.cpp.
+# games" in src/main.cpp, and src/SharedTitle.h.
 #
 # A line is a title ID; '#' starts a comment.
 

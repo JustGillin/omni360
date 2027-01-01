@@ -129,12 +129,10 @@ static int ComparePlaces(const void *a, const void *b)
     return x.game - y.game;
 }
 
-// Every title ID of games[i], each once, to out (NULL to only count them).
-static int TitleIdsOf(const StoreGame &game, int i, TitlePlace *out)
+int StoreGameTitleIds(const StoreGame &game, unsigned long *seen, int max)
 {
-    unsigned long seen[64];
     int n = 0;
-    if (game.titleId != 0)
+    if (game.titleId != 0 && max > 0)
         seen[n++] = game.titleId;
     for (int v = 0; v < game.versionCount; ++v)
     {
@@ -145,10 +143,18 @@ static int TitleIdsOf(const StoreGame &game, int i, TitlePlace *out)
             bool known = disc == NULL || disc->titleId == 0;
             for (int s = 0; s < n && !known; ++s)
                 known = seen[s] == disc->titleId;
-            if (!known && n < COUNT_OF(seen))
+            if (!known && n < max)
                 seen[n++] = disc->titleId;
         }
     }
+    return n;
+}
+
+// Every title ID of games[i], each once, to out (NULL to only count them).
+static int TitleIdsOf(const StoreGame &game, int i, TitlePlace *out)
+{
+    unsigned long seen[STORE_MAX_TITLE_IDS];
+    const int n = StoreGameTitleIds(game, seen, STORE_MAX_TITLE_IDS);
     for (int s = 0; out != NULL && s < n; ++s)
     {
         out[s].titleId = seen[s];
@@ -204,23 +210,20 @@ static int PlacesOf(TitleIndex &index, const StoreGame *games, int count, unsign
 // As StoreGameByTitleId, in one table.
 static bool FindByTitleId(TitleIndex &index, const StoreGame *games, int count, unsigned long titleId, StoreGame *out)
 {
-    // The game it names first - a USA or World one, of several: Viva
-    // Pinata, not Japan's "Atsumare! Pinata" - else one with a disc that
-    // has it.
+    // The game it names first - a USA one of several, else a World one: Viva
+    // Pinata, not Japan's "Atsumare! Pinata"; Grand Theft Auto IV, not
+    // Episodes from Liberty City - else one with a disc that has it.
     const TitlePlace *places = NULL;
     const int n = PlacesOf(index, games, count, titleId, &places);
-    int found = -1;
+    int found = -1, foundRank = -1;
     for (int p = 0; p < n; ++p)
     {
         const StoreGame &game = games[places[p].game];
-        if (game.titleId != titleId)
-            continue;
-        if (found < 0)
-            found = places[p].game;
-        if (game.regions & (STORE_REGION_USA | STORE_REGION_WORLD))
+        const int rank = (game.regions & STORE_REGION_USA) ? 2 : (game.regions & STORE_REGION_WORLD) ? 1 : 0;
+        if (game.titleId == titleId && rank > foundRank)
         {
             found = places[p].game;
-            break;
+            foundRank = rank;
         }
     }
     if (found < 0 && n > 0)
