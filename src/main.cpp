@@ -24796,6 +24796,13 @@ static bool PickGameDisc(const InstalledGame &game, InstalledGame &disc, bool al
     return chosen;
 }
 
+// A library game, for Home's recents: which copy too, as a title ID can be
+// more than one game's (issue #218). Read back by RecentIsCopy.
+static void NoteCopyPlayed(const InstalledGame &game)
+{
+    NoteGamePlayed(game.titleId, game.contentType, EntryCoverKey(game.packagePath), HomebrewCoverKey(game.displayName));
+}
+
 // Starts one disc, already chosen. Returns only if it didn't start.
 static void StartLibraryGame(const InstalledGame &game)
 {
@@ -24809,10 +24816,11 @@ static void StartLibraryGame(const InstalledGame &game)
             (unsigned)game.discNumber, game.packagePath);
     // Before the loader takes over: starting a game ends Omni360, so this is
     // the only chance to record it for Home's recents.
-    NoteGamePlayed(game.titleId, game.contentType);
-    RenderLaunchFrame(Tr(STR_STARTING), game.displayName, game.titleId);
+    NoteCopyPlayed(game);
+    // By its own wallpaper and the name you gave it, not its title's.
+    RenderLaunchFrame(Tr(STR_STARTING), ShownName(game), GameArtKey(game));
     LaunchInstalledGame(game);
-    ShowMessageUI(Tr(STR_COULDNT_START_THIS_GAME), game.displayName, Tr(STR_THE_CONSOLES_LOADER_REFUSED_IT));
+    ShowMessageUI(Tr(STR_COULDNT_START_THIS_GAME), ShownName(game), Tr(STR_THE_CONSOLES_LOADER_REFUSED_IT));
 }
 
 // A on a library game, or Play on its page. Returns only if it didn't start,
@@ -27565,10 +27573,77 @@ static void PublishSidebar(const Shell &shell, const Library &lib)
 // at startup and again whenever the library is rescanned - never per frame.
 static RecentGame g_recents[MAX_RECENTS];
 static int g_recentCount = 0;
+static int g_recentsRead = 0; // how many times, for RecentEntries to see
 
 static void ReadRecents()
 {
     g_recentCount = LoadRecents(g_recents, MAX_RECENTS);
+    g_recentsRead++;
+}
+
+// Whether any of game's discs is the one a line of Recents.txt was started from.
+static bool HasCopyKey(const InstalledGame &game, unsigned long copyKey)
+{
+    for (int d = 0; d <= game.otherDiscCount; ++d)
+        if (EntryCoverKey(DiscAt(game, d).path) == copyKey)
+            return true;
+    return false;
+}
+
+// Whether a line of Recents.txt is this library game. A title ID can be more
+// than one game's - a mod beside its original, GTA IV and Episodes from
+// Liberty City - so it's the copy that was started; with none there now, one
+// by the same name, as it may have been moved since. A line that doesn't say
+// which - the disc in the drive, or an older Omni360's - is every copy's.
+static bool RecentIsCopy(const Library &lib, const RecentGame &recent, int index)
+{
+    const InstalledGame &game = lib.games[index];
+    if (recent.titleId == 0 || game.titleId != recent.titleId)
+        return false;
+    if (recent.copyKey == 0 || HasCopyKey(game, recent.copyKey))
+        return true;
+    if (HomebrewCoverKey(game.displayName) != recent.nameKey)
+        return false;
+    for (int i = 0; i < lib.count; ++i)
+        if (lib.games[i].titleId == recent.titleId && HasCopyKey(lib.games[i], recent.copyKey))
+            return false; // it's still there: this one only has its name
+    return true;
+}
+
+static int RecentLibraryIndex(const Library &lib, const RecentGame &recent)
+{
+    for (int i = 0; i < lib.count; ++i)
+        if (RecentIsCopy(lib, recent, i))
+            return i;
+    return -1;
+}
+
+// The library's games played lately, most recent first, each once: indexes
+// into lib.games. Worked out when the library changes, not every frame.
+static const int *RecentEntries(const Library &lib, int *count)
+{
+    static int entries[MAX_RECENTS];
+    static int found = 0, generation = -1, libCount = -1, read = -1;
+    static const InstalledGame *games = NULL;
+    if (generation != g_libraryGeneration || libCount != lib.count || games != lib.games || read != g_recentsRead)
+    {
+        generation = g_libraryGeneration;
+        libCount = lib.count;
+        games = lib.games;
+        read = g_recentsRead;
+        found = 0;
+        for (int k = 0; k < g_recentCount; ++k)
+        {
+            const int at = RecentLibraryIndex(lib, g_recents[k]);
+            bool have = at < 0;
+            for (int i = 0; i < found && !have; ++i)
+                have = entries[i] == at;
+            if (!have)
+                entries[found++] = at;
+        }
+    }
+    *count = found;
+    return entries;
 }
 
 // ---------------------------------------------------------------------------
@@ -28156,29 +28231,65 @@ static void AppendDetail(char *out, size_t size, const char *piece)
     }
 }
 
-// When a game was last played, from Recents.txt - read again every few
-// seconds, not every frame.
-static bool LastPlayedOf(unsigned long titleId, FILETIME *when)
+// Recents.txt, read again every few seconds, not every frame.
+static const RecentGame *RecentsNow(int *count)
 {
     static RecentGame recents[MAX_RECENTS];
-    static int count = 0;
+    static int read = 0;
     static DWORD readAt = 0;
     if (readAt == 0 || GetTickCount() - readAt > 5000)
     {
-        count = LoadRecents(recents, MAX_RECENTS);
+        read = LoadRecents(recents, MAX_RECENTS);
         readAt = GetTickCount();
     }
+    *count = read;
+    return recents;
+}
+
+static bool RecentPlayedAt(const RecentGame &recent, FILETIME *when)
+{
+    when->dwLowDateTime = recent.playedLow;
+    when->dwHighDateTime = recent.playedHigh;
+    return recent.playedLow != 0 || recent.playedHigh != 0;
+}
+
+// When a title - any copy of it - or an app, by its cover's key, was last
+// played, from Recents.txt.
+static bool LastPlayedOf(unsigned long titleId, FILETIME *when)
+{
+    int count;
+    const RecentGame *recents = RecentsNow(&count);
     for (int i = 0; i < count; ++i)
-        if (recents[i].titleId == titleId && (recents[i].playedLow != 0 || recents[i].playedHigh != 0))
-        {
-            when->dwLowDateTime = recents[i].playedLow;
-            when->dwHighDateTime = recents[i].playedHigh;
+        if (recents[i].titleId == titleId && RecentPlayedAt(recents[i], when))
             return true;
-        }
     return false;
 }
 
-static const char *HomeNameDetail(const HomePageView &view, const UiHomeLayout &lay, int copy)
+// When this library game was, apart from another copy with its title ID.
+static bool LastPlayedCopy(const Library &lib, int index, FILETIME *when)
+{
+    int count;
+    const RecentGame *recents = RecentsNow(&count);
+    for (int i = 0; i < count; ++i)
+        if (recents[i].titleId == lib.games[index].titleId && RecentIsCopy(lib, recents[i], index) &&
+            RecentPlayedAt(recents[i], when))
+            return true;
+    return false;
+}
+
+// Whether the copy of this game's title started last was another one in the
+// library: what the Guide plugin saw, which only has the title ID, was that.
+static bool LastStartWasAnotherCopy(const Library &lib, int index)
+{
+    int count;
+    const RecentGame *recents = RecentsNow(&count);
+    for (int i = 0; i < count; ++i)
+        if (recents[i].titleId == lib.games[index].titleId)
+            return !RecentIsCopy(lib, recents[i], index) && RecentLibraryIndex(lib, recents[i]) >= 0;
+    return false;
+}
+
+static const char *HomeNameDetail(const HomePageView &view, const Library &lib, const UiHomeLayout &lay, int copy)
 {
     static char details[UI_HOME_COPIES][256];
     char *detail = details[copy];
@@ -28263,7 +28374,9 @@ static const char *HomeNameDetail(const HomePageView &view, const UiHomeLayout &
     if (o[UI_OPT_NAME_PLAYED])
     {
         FILETIME when;
-        if (LastPlayedOf(titleId, &when))
+        const int entry = tile.entry - 1;
+        const bool inLibrary = entry >= 0 && entry < lib.count && lib.games[entry].titleId == titleId;
+        if (inLibrary ? LastPlayedCopy(lib, entry, &when) : LastPlayedOf(titleId, &when))
         {
             FILETIME now;
             GetSystemTimeAsFileTime(&now);
@@ -28381,26 +28494,31 @@ static void FillHomeTileViews(HomePageView &view, const Shell &shell, const Libr
         labels[t][0] = '\0';
         if (!tile.used)
             continue;
-        unsigned long want = 0;
-        if (tile.kind == UI_TILE_KIND_GAME)
-            want = tile.titleId;
-        else if (tile.kind == UI_TILE_KIND_RECENT)
-        {
-            // The nth game played: an app played between them isn't one -
-            // Recents.txt has those too, by their cover keys.
-            for (int k = 0, n = 0; k < g_recentCount && want == 0; ++k)
-                if (!IsHomebrewCoverKey(g_recents[k].titleId) && n++ == tile.recent)
-                    want = g_recents[k].titleId;
-        }
         if (tile.kind == UI_TILE_KIND_GAME || tile.kind == UI_TILE_KIND_RECENT)
         {
-            for (int g = 0; g < lib.count && v.titleId == 0; ++g)
-                if (want != 0 && lib.games[g].titleId == want)
-                {
-                    v.titleId = want;
-                    v.entry = g + 1;
-                    v.name = ShownName(lib.games[g]);
-                }
+            const unsigned long want = tile.kind == UI_TILE_KIND_GAME ? tile.titleId : 0;
+            int at = -1;
+            if (tile.kind == UI_TILE_KIND_RECENT)
+            {
+                // The nth game played: an app played between them isn't one,
+                // nor a game that's gone.
+                int played = 0;
+                const int *entries = RecentEntries(lib, &played);
+                if (tile.recent >= 0 && tile.recent < played)
+                    at = entries[tile.recent];
+            }
+            for (int g = 0; g < lib.count && at < 0 && want != 0; ++g)
+                if (lib.games[g].titleId == want)
+                    at = g;
+            if (at >= 0)
+            {
+                // Its own cover and wallpaper, as the carousel has them.
+                v.titleId = lib.games[at].titleId;
+                v.cover = lib.games[at].coverKey;
+                v.art = lib.games[at].artKey;
+                v.entry = at + 1;
+                v.name = ShownName(lib.games[at]);
+            }
             if (v.titleId != 0 && tile.kind == UI_TILE_KIND_RECENT && tile.recent == 0)
                 TrFormat(labels[t], sizeof(labels[t]), STR_TILE_PLAY_GAME, v.name); // the 360's "Play Halo 4"
             else if (v.titleId != 0)
@@ -28520,20 +28638,16 @@ static void FillHomeTileViews(HomePageView &view, const Shell &shell, const Libr
             {
                 // Its background's games: the ones played lately that are
                 // in the library, then the library's first.
-                for (int k = 0; k < g_recentCount && v.coverCount < HOME_FAVOURITE_COVERS; ++k)
-                    for (int g = 0; g < lib.count; ++g)
-                        if (g_recents[k].titleId != 0 && lib.games[g].titleId == g_recents[k].titleId)
-                        {
-                            v.covers[v.coverCount++] = g_recents[k].titleId;
-                            break;
-                        }
-                for (int g = 0; g < lib.count && v.coverCount < HOME_FAVOURITE_COVERS; ++g)
+                int played = 0;
+                const int *entries = RecentEntries(lib, &played);
+                for (int g = 0; g < played + lib.count && v.coverCount < HOME_FAVOURITE_COVERS; ++g)
                 {
-                    bool have = lib.games[g].titleId == 0 || IsHidden(lib.games[g].titleId, lib.games[g].displayName);
+                    const InstalledGame &game = lib.games[g < played ? entries[g] : g - played];
+                    bool have = game.titleId == 0 || (g >= played && IsHidden(game.titleId, game.displayName));
                     for (int k = 0; k < v.coverCount && !have; ++k)
-                        have = v.covers[k] == lib.games[g].titleId;
+                        have = v.covers[k] == GameCoverKey(game);
                     if (!have)
-                        v.covers[v.coverCount++] = lib.games[g].titleId;
+                        v.covers[v.coverCount++] = GameCoverKey(game);
                 }
             }
         }
@@ -28739,7 +28853,7 @@ static int CarouselOrder(const Library &lib, int *out, int most)
             if (g_carouselOrder == 1)
             {
                 FILETIME played;
-                if (LastPlayedOf(lib.games[g].titleId, &played))
+                if (LastPlayedCopy(lib, g, &played))
                     t = ((unsigned long long)played.dwHighDateTime << 32) | played.dwLowDateTime;
             }
             else if (g_carouselOrder == 2)
@@ -29317,7 +29431,7 @@ static HomePageView MakeHomeView(const Shell &shell, const Library &lib)
 
     for (int c = 0; c < UI_HOME_COPIES; ++c)
     {
-        view.nameDetail[c] = HomeNameDetail(view, lay, c); // once the row is built
+        view.nameDetail[c] = HomeNameDetail(view, lib, lay, c); // once the row is built
         view.nameDescription[c] = HomeNameDescription(view, lay, c);
     }
     FillHomeTileViews(view, shell, lib, lay);
@@ -31944,9 +32058,9 @@ static void RefreshLibrarySort(const Library &lib)
             // The later of the Guide plugin's last start and Recents.txt's -
             // a game started from another dashboard is only in the first.
             FILETIME when;
-            if (PlayTimeLastPlayed(game.titleId, &when))
+            if (PlayTimeLastPlayed(game.titleId, &when) && !LastStartWasAnotherCopy(lib, i))
                 key = ((unsigned long long)when.dwHighDateTime << 32) | when.dwLowDateTime;
-            if (LastPlayedOf(game.titleId, &when))
+            if (LastPlayedCopy(lib, i, &when))
             {
                 const unsigned long long recent = ((unsigned long long)when.dwHighDateTime << 32) | when.dwLowDateTime;
                 if (recent > key)
@@ -32586,10 +32700,12 @@ static void PlayApp(const InstalledGame &app)
     dprintf("Starting app: %s (%s)\n", app.displayName, app.packagePath);
     // Home's Recently played, as a game is: by its cover's key, which is its
     // tile's - an app's own title ID is often shared, or none.
-    NoteGamePlayed(HomebrewCoverKey(app.displayName), 0);
-    RenderLaunchFrame(Tr(STR_STARTING), app.displayName, app.titleId);
+    const unsigned long key = HomebrewCoverKey(app.displayName);
+    NoteGamePlayed(key, 0);
+    // The background you gave it is kept by that key too.
+    RenderLaunchFrame(Tr(STR_STARTING), ShownName(app), HasCustomArt(key, false) ? key : app.titleId);
     LaunchApp(app.packagePath);
-    ShowMessageUI(Tr(STR_COULDNT_START_IT), app.displayName, Tr(STR_THE_CONSOLES_LOADER_REFUSED_IT));
+    ShowMessageUI(Tr(STR_COULDNT_START_IT), ShownName(app), Tr(STR_THE_CONSOLES_LOADER_REFUSED_IT));
 }
 
 // The D-pad and shoulder buttons on a grid of tiles - the library's, or an
@@ -38524,7 +38640,7 @@ static int AuroraImportRecents(const AuroraData &d, const Library &lib)
     static int order[MAX_RECENTS];
     const int n = AuroraRecentOrder(d, lib, order);
     for (int j = n - 1; j >= 0; --j)
-        NoteGamePlayed(lib.games[order[j]].titleId, lib.games[order[j]].contentType);
+        NoteCopyPlayed(lib.games[order[j]]);
     return n;
 }
 
