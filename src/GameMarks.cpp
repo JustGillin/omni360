@@ -21,6 +21,7 @@ enum MarkKind
 {
     MARK_FAVOURITE,
     MARK_HIDDEN, // kept out of the library's lists (issue #73)
+    MARK_HIDDEN_PAGE, // an app off its own page too, beside its MARK_HIDDEN (issue #210)
     MARK_RENAME,
     MARK_LAUNCH_FILE, // name: the game's folder; shown: the file it starts from
     MARK_SOCKETS_ASKED, // name: the app's path; see SocketsAsked
@@ -108,6 +109,8 @@ void LoadGameMarks()
             mark.kind = MARK_FAVOURITE;
         else if (strcmp(fields[0], "hide") == 0)
             mark.kind = MARK_HIDDEN;
+        else if (strcmp(fields[0], "page") == 0)
+            mark.kind = MARK_HIDDEN_PAGE;
         else if (strcmp(fields[0], "net") == 0)
             mark.kind = MARK_SOCKETS_ASKED;
         else if (strcmp(fields[0], "name") == 0 && n >= 4 && fields[3][0] != '\0')
@@ -156,10 +159,14 @@ static bool SaveGameMarks()
     for (int i = 0; i < g_markCount && ok; ++i)
     {
         const GameMark &mark = g_marks[i];
-        if (mark.kind == MARK_FAVOURITE || mark.kind == MARK_HIDDEN || mark.kind == MARK_SOCKETS_ASKED)
+        if (mark.kind == MARK_FAVOURITE || mark.kind == MARK_HIDDEN || mark.kind == MARK_HIDDEN_PAGE ||
+            mark.kind == MARK_SOCKETS_ASKED)
             ok = fprintf(f, "%s\t%08lX\t%s\r\n",
-                         mark.kind == MARK_FAVOURITE ? "fav" : mark.kind == MARK_HIDDEN ? "hide" : "net", mark.titleId,
-                         mark.name) > 0;
+                         mark.kind == MARK_FAVOURITE     ? "fav"
+                         : mark.kind == MARK_HIDDEN      ? "hide"
+                         : mark.kind == MARK_HIDDEN_PAGE ? "page"
+                                                         : "net",
+                         mark.titleId, mark.name) > 0;
         else if (mark.kind == MARK_COLLECTION)
             ok = fprintf(f, "list\t%08lX\t%s\r\n", mark.titleId, mark.name) > 0;
         else if (mark.kind == MARK_IN_COLLECTION)
@@ -257,6 +264,20 @@ bool IsHidden(unsigned long titleId, const char *name)
 bool SetHidden(unsigned long titleId, const char *name, bool hidden)
 {
     return SetFlagMark(MARK_HIDDEN, titleId, name, hidden);
+}
+
+AppHidden AppHiddenFrom(unsigned long titleId, const char *name)
+{
+    if (!IsHidden(titleId, name))
+        return APP_HIDDEN_NOWHERE;
+    return FindMark(MARK_HIDDEN_PAGE, titleId, name) >= 0 ? APP_HIDDEN_EVERYWHERE : APP_HIDDEN_FROM_HOME;
+}
+
+bool SetAppHidden(unsigned long titleId, const char *name, AppHidden from)
+{
+    const bool page = SetFlagMark(MARK_HIDDEN_PAGE, titleId, name, from == APP_HIDDEN_EVERYWHERE);
+    const bool home = SetFlagMark(MARK_HIDDEN, titleId, name, from != APP_HIDDEN_NOWHERE);
+    return page && home;
 }
 
 const char *RenamedTo(unsigned long titleId, const char *name)

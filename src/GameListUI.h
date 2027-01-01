@@ -96,6 +96,12 @@ enum UiLibraryView
 
 void UiSetLibraryView(int view);
 
+// The same menu's other two, for those grids (issues #201 and #210): banners,
+// whether a cover has its banner down the left, or is the front of the case
+// alone, taller than wide; names, whether the focused tile says what it is -
+// one without a cover always does. Both unless set; take effect at once.
+void UiSetLibraryTiles(bool banners, bool names);
+
 // Whether a 3D case's front has the cover's banner across its top, as the
 // real cover does - the header the tiles cut off and stand down the side.
 void UiSetCaseBanner(bool on);

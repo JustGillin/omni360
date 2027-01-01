@@ -10,6 +10,7 @@
 //
 //   fav    4D5307E6  Halo 3
 //   hide   4D5307E6  Halo 3
+//   page   FFFF0360  Omni360          (an app hidden from its own page too)
 //   name   4D5307E6  Halo 3  Halo 3 (Campaign disc)
 //   exe    55530837  Hdd1:\Games\Watch_Dogs  game.xex
 //   disc   545408A7  Grand Theft Auto V  Hdd1:\Games\GTAV Disc 2  1A2B3C4D  2
@@ -43,6 +44,19 @@ int FavouriteCount();
 // under a Hidden filter of its own instead (issue #73).
 bool IsHidden(unsigned long titleId, const char *name);
 bool SetHidden(unsigned long titleId, const char *name, bool hidden);
+
+// An app, homebrew, emulator or port is hidden from Home alone, staying on
+// its own page, or from both, when its page lists it under a Hidden filter as
+// Games does (issue #210). IsHidden is true of either, and is all Home asks.
+enum AppHidden
+{
+    APP_HIDDEN_NOWHERE,
+    APP_HIDDEN_FROM_HOME,
+    APP_HIDDEN_EVERYWHERE,
+    APP_HIDDEN_COUNT
+};
+AppHidden AppHiddenFrom(unsigned long titleId, const char *name);
+bool SetAppHidden(unsigned long titleId, const char *name, AppHidden from);
 
 // The name the user gave the game, or NULL for none.
 const char *RenamedTo(unsigned long titleId, const char *name);

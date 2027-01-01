@@ -136,6 +136,8 @@ extern "C" LONG XexGetProcedureAddress(HANDLE module, DWORD ordinal, PVOID *outA
 #define LIBRARY_SORT_REVERSED_KEY "library-sort-reversed: " // yes, or unset: that sort the other way round
 #define SIDEBAR_KINDS_KEY "sidebar-game-kinds: " // yes, or unset: Games' kinds listed under it in the sidebar (#160)
 static bool g_sidebarKinds = false; // that setting, read with the sort (ReadLibrarySort)
+#define LIBRARY_BANNERS_KEY "library-banners: " // off, or unset: Games + Apps' covers without their banner (#201)
+#define LIBRARY_NAMES_KEY "library-names: "     // off, or unset: no name on the focused tile there (#210)
 #define HOME_VIEW_KEY "home-view: "        // recent (unset), games or all - Home's row
 #define CAROUSEL_STYLE_KEY "carousel-style: " // default (unset) or nxe - how Home's carousel looks
 #define INSTALL_TYPE_KEY "install-type: "   // "folder" copies a game's files out rather than making a GOD package - Store and disc installs
@@ -812,6 +814,20 @@ static int LibraryViewSetting()
         if (_stricmp(value, kLibraryViewNames[i]) == 0)
             return i;
     return UI_LIBRARY_VIEW_MEDIUM;
+}
+
+// The View menu's Banners on covers and Names on tiles: both on unless
+// turned off.
+static bool LibraryTileSetting(const char *key)
+{
+    char value[16];
+    GetSettingsPath(key, "on", value, sizeof(value));
+    return _stricmp(value, "off") != 0;
+}
+
+static void ApplyLibraryTiles()
+{
+    UiSetLibraryTiles(LibraryTileSetting(LIBRARY_BANNERS_KEY), LibraryTileSetting(LIBRARY_NAMES_KEY));
 }
 
 // What Home's row shows: the games played last, or - as a carousel -
@@ -4734,6 +4750,9 @@ struct Shelf
     int selected;
     int scroll; // -1 until placed - see LibraryPageView
     bool onView; // the View button, over the grid, has focus
+    bool onFilters;  // All and Hidden, beside it, have: there while anything's hidden from the page (#210)
+    bool showHidden; // Hidden is the one picked
+    int place;       // where selected is on the page, which leaves some of items out
 };
 
 static Shelf g_shelves[SHELF_COUNT];
@@ -7602,6 +7621,71 @@ static LibraryFilter FilterOfGame(const InstalledGame &game)
 }
 static int g_marksVersion = 0; // up with every favourite or rename made here
 
+// Which of each page's apps are hidden from it (#210): looked up again when a
+// mark changes or the folders are read again, not every frame.
+static bool g_shelfHidden[SHELF_COUNT][MAX_SHELF_ITEMS];
+static int g_shelfHiddenCount[SHELF_COUNT];
+
+static int ShelfHiddenCount(int kind)
+{
+    static int builtVersion[SHELF_COUNT] = { -1, -1, -1, -1 }, builtCount[SHELF_COUNT] = { -1, -1, -1, -1 };
+    Shelf &shelf = g_shelves[kind];
+    if (!g_shelvesRead)
+        return 0;
+    if (builtVersion[kind] != g_marksVersion || builtCount[kind] != shelf.count)
+    {
+        builtVersion[kind] = g_marksVersion;
+        builtCount[kind] = shelf.count;
+        g_shelfHiddenCount[kind] = 0;
+        for (int i = 0; i < shelf.count; ++i)
+        {
+            g_shelfHidden[kind][i] =
+                AppHiddenFrom(shelf.items[i].titleId, shelf.items[i].displayName) == APP_HIDDEN_EVERYWHERE;
+            g_shelfHiddenCount[kind] += g_shelfHidden[kind][i] ? 1 : 0;
+        }
+        if (g_shelfHiddenCount[kind] == 0)
+            shelf.showHidden = shelf.onFilters = false; // no row for them
+    }
+    return g_shelfHiddenCount[kind];
+}
+
+// What the page shows, as indexes into the shelf's items: all but the hidden
+// ones, or them alone. How many.
+static int ShelfOrder(int kind, int *order)
+{
+    const Shelf &shelf = g_shelves[kind];
+    if (!g_shelvesRead)
+        return 0;
+    const bool some = ShelfHiddenCount(kind) > 0;
+    int count = 0;
+    for (int i = 0; i < shelf.count; ++i)
+        if (!some || g_shelfHidden[kind][i] == shelf.showHidden)
+            order[count++] = i;
+    return count;
+}
+
+// The one at place on the page, picked.
+static void SelectOnShelf(int kind, int place)
+{
+    int order[MAX_SHELF_ITEMS];
+    const int count = ShelfOrder(kind, order);
+    Shelf &shelf = g_shelves[kind];
+    shelf.place = place < count ? place : count > 0 ? count - 1 : 0;
+    if (count > 0)
+        shelf.selected = order[shelf.place];
+}
+
+// Where the one picked is on the page. One that has just left it - hidden, or
+// shown again - hands the focus to what's in its place now.
+static int PlaceOnShelf(int kind, const int *order, int count)
+{
+    for (int i = 0; i < count; ++i)
+        if (order[i] == g_shelves[kind].selected)
+            return g_shelves[kind].place = i;
+    SelectOnShelf(kind, g_shelves[kind].place);
+    return g_shelves[kind].place;
+}
+
 // A library copy's media ID - which release it is, for XboxUnity to match
 // updates by. 0 for no copy, or one that can't be read.
 static unsigned long InstalledMediaId(const InstalledGame *copy)
@@ -9821,8 +9905,10 @@ enum LibraryViewPicked
 
 // A on the View button: the tile sizes and the list, as a menu with the one
 // in use focused, saved and shown at once - on Games, a Sort row, which opens
-// the Sort menu - and last the sidebar's two, each turned on or off: More
-// games in the sidebar, and Sidebar on game pages (once in Settings).
+// the Sort menu - then what's on a tile, each turned on or off: Banners on
+// covers and, but for the List, whose rows are names, Names on tiles - and
+// last the sidebar's two: More games in the sidebar, and Sidebar on game
+// pages (once in Settings).
 static void ToggleGamePageSidebar(); // with Settings' toggles, further down
 
 static int PickLibraryView(bool withSort)
@@ -9832,7 +9918,7 @@ static int PickLibraryView(bool withSort)
     static const StringId noteIds[UI_LIBRARY_VIEW_COUNT] = { STR_LIB_VIEW_SMALL_NOTE, STR_LIB_VIEW_MEDIUM_NOTE,
                                                              STR_LIB_VIEW_LARGE_NOTE, STR_LIB_VIEW_LIST_NOTE };
     const int now = LibraryViewSetting();
-    const char *labels[UI_LIBRARY_VIEW_COUNT + 3], *notes[UI_LIBRARY_VIEW_COUNT + 3];
+    const char *labels[UI_LIBRARY_VIEW_COUNT + 5], *notes[UI_LIBRARY_VIEW_COUNT + 5];
     for (int i = 0; i < UI_LIBRARY_VIEW_COUNT; ++i)
     {
         labels[i] = Tr(labelIds[i]);
@@ -9847,7 +9933,17 @@ static int PickLibraryView(bool withSort)
     sortLabel[sizeof(sortLabel) - 1] = '\0';
     labels[UI_LIBRARY_VIEW_COUNT] = sortLabel;
     notes[UI_LIBRARY_VIEW_COUNT] = LibrarySortDirection(g_librarySort, g_librarySortReversed);
-    const int sidebarRow = UI_LIBRARY_VIEW_COUNT + (withSort ? 1 : 0);
+    const int bannersRow = UI_LIBRARY_VIEW_COUNT + (withSort ? 1 : 0);
+    const bool banners = LibraryTileSetting(LIBRARY_BANNERS_KEY), names = LibraryTileSetting(LIBRARY_NAMES_KEY);
+    labels[bannersRow] = Tr(STR_LIB_BANNERS);
+    notes[bannersRow] = Tr(banners ? STR_CHECK_ON : STR_CHECK_OFF);
+    const int namesRow = now != UI_LIBRARY_VIEW_LIST ? bannersRow + 1 : -1;
+    if (namesRow >= 0)
+    {
+        labels[namesRow] = Tr(STR_LIB_NAMES);
+        notes[namesRow] = Tr(names ? STR_CHECK_ON : STR_CHECK_OFF);
+    }
+    const int sidebarRow = (namesRow >= 0 ? namesRow : bannersRow) + 1;
     labels[sidebarRow] = Tr(STR_LIB_SIDEBAR_KINDS);
     notes[sidebarRow] = Tr(g_sidebarKinds ? STR_CHECK_ON : STR_CHECK_OFF);
     const int gamePageRow = sidebarRow + 1;
@@ -9859,6 +9955,15 @@ static int PickLibraryView(bool withSort)
     ResyncUiInput();
     if (withSort && picked == UI_LIBRARY_VIEW_COUNT)
         return PickLibrarySort() ? LIBRARY_PICKED_SORT : LIBRARY_PICKED_NOTHING;
+    if (picked == bannersRow || (picked >= 0 && picked == namesRow))
+    {
+        const bool on = picked == bannersRow ? !banners : !names;
+        if (!SetSettingsValue(picked == bannersRow ? LIBRARY_BANNERS_KEY : LIBRARY_NAMES_KEY, on ? "" : "off"))
+            ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+        UiSetLibraryTiles(picked == bannersRow ? on : banners, picked == bannersRow ? names : on);
+        dprintf("%s: %s\n", picked == bannersRow ? "Banners on covers" : "Names on tiles", on ? "on" : "off");
+        return LIBRARY_PICKED_VIEW; // more or fewer across: the scroll is placed again
+    }
     if (picked == sidebarRow)
     {
         g_sidebarKinds = !g_sidebarKinds;
@@ -27347,6 +27452,10 @@ static unsigned long FocusSignature(const Shell &shell)
         (int)strlen(shell.filesPath[0]), (int)strlen(shell.filesPath[1]),
         g_shelves[SHELF_APPS].onView, g_shelves[SHELF_HOMEBREW].onView, g_shelves[SHELF_EMULATORS].onView,
         g_shelves[SHELF_PORTS].onView,
+        g_shelves[SHELF_APPS].onFilters, g_shelves[SHELF_HOMEBREW].onFilters, g_shelves[SHELF_EMULATORS].onFilters,
+        g_shelves[SHELF_PORTS].onFilters,
+        g_shelves[SHELF_APPS].showHidden, g_shelves[SHELF_HOMEBREW].showHidden, g_shelves[SHELF_EMULATORS].showHidden,
+        g_shelves[SHELF_PORTS].showHidden,
         shell.settings.section, shell.settings.focusRow, MusicVolumeSetting(),
         shell.queueSelected,
         shell.storeFocus, shell.storeInSection, shell.storeSection, shell.sectionFocus[shell.storeSection],
@@ -27541,10 +27650,13 @@ static void PublishSidebar(const Shell &shell, const Library &lib)
     // whatever shell.sidebarFocused was left holding.
     sidebar.focused = SidebarShown(shell) && shell.sidebarFocused;
     sidebar.libraryCount = lib.count - g_hiddenShown; // what All shows
-    sidebar.appsCount = g_shelvesRead ? g_shelves[SHELF_APPS].count : 0;
-    sidebar.homebrewCount = g_shelvesRead ? g_shelves[SHELF_HOMEBREW].count : 0;
-    sidebar.emulatorsCount = g_shelvesRead ? g_shelves[SHELF_EMULATORS].count : 0;
-    sidebar.portsCount = g_shelvesRead ? g_shelves[SHELF_PORTS].count : 0;
+    int shelfCounts[SHELF_COUNT]; // what each one's All shows, likewise
+    for (int s = 0; s < SHELF_COUNT; ++s)
+        shelfCounts[s] = g_shelvesRead ? g_shelves[s].count - ShelfHiddenCount(s) : 0;
+    sidebar.appsCount = shelfCounts[SHELF_APPS];
+    sidebar.homebrewCount = shelfCounts[SHELF_HOMEBREW];
+    sidebar.emulatorsCount = shelfCounts[SHELF_EMULATORS];
+    sidebar.portsCount = shelfCounts[SHELF_PORTS];
     for (int k = 0; k < 4; ++k)
         sidebar.kindCounts[k] = g_kindCount[LIBRARY_FILTER_360 + k];
     for (int p = 0; p < SHELL_PAGE_COUNT; ++p)
@@ -32468,17 +32580,32 @@ static LibraryPageView MakeShelfView(const Shell &shell, ShelfKind kind)
                                                Tr(STR_LOOKING_FOR_EMULATORS), Tr(STR_LOOKING_FOR_PORTS) };
     const char *const none[SHELF_COUNT] = { Tr(STR_NO_APPS_FOUND), Tr(STR_NO_HOMEBREW_FOUND), Tr(STR_NO_EMULATORS_FOUND),
                                             Tr(STR_NO_PORTS_FOUND) };
-    const Shelf &shelf = g_shelves[kind];
+    Shelf &shelf = g_shelves[kind];
 
     LibraryPageView view;
     memset(&view, 0, sizeof(view));
     view.games = shelf.items;
     view.count = g_shelvesRead ? shelf.count : 0;
-    view.selected = shelf.selected;
+    static int orders[SHELF_COUNT][MAX_SHELF_ITEMS];
+    view.orderCount = ShelfOrder(kind, orders[kind]);
+    view.selected = PlaceOnShelf(kind, orders[kind], view.orderCount);
     view.scroll = shelf.scroll;
+    static const char *filters[2];
+    if (ShelfHiddenCount(kind) > 0)
+    {
+        view.order = orders[kind];
+        filters[0] = Tr(STR_STORE_ALL);
+        filters[1] = Tr(STR_FILTER_HIDDEN);
+        view.filters = filters;
+        view.filterCount = 2;
+        view.filter = shelf.showHidden ? 1 : 0;
+        if (view.orderCount == 0 && !shelf.onView)
+            shelf.onFilters = true; // all of them hidden: no tile to be on
+        view.filterFocused = shelf.onFilters && !shell.sidebarFocused;
+    }
     view.viewLabel = Tr(STR_LIB_VIEW);
     view.viewFocused = shelf.onView && !shell.sidebarFocused;
-    view.focused = !shell.sidebarFocused && !view.viewFocused;
+    view.focused = !shell.sidebarFocused && !view.viewFocused && !view.filterFocused;
     view.heading = headings[kind];
     view.isApps = true;
     view.coverKeys = shelf.coverKeys;
@@ -32496,6 +32623,11 @@ static LibraryPageView MakeShelfView(const Shell &shell, ShelfKind kind)
     {
         view.emptyTitle = looking[kind];
         view.emptyHint = "";
+    }
+    else if (view.order != NULL)
+    {
+        view.emptyTitle = Tr(STR_SHELF_ALL_HIDDEN);
+        view.emptyHint = Tr(STR_SHELF_ALL_HIDDEN_HINT);
     }
     else
     {
@@ -32608,12 +32740,12 @@ static void ShelfItemOptions(Shelf &shelf)
     shown[sizeof(shown) - 1] = '\0';
     const bool renamed = RenamedTo(titleId, name) != NULL;
     const bool favourite = IsFavourite(titleId, name);
-    const bool hidden = IsHidden(titleId, name);
+    const AppHidden hidden = AppHiddenFrom(titleId, name);
 
     // As a game's Options have them, less what only a game has: favourite,
     // a collection, its name, its art (by its cover's key, #77), its details,
-    // and hiding it - from Home's carousels; its own page keeps it, to start
-    // or show again.
+    // and hiding it - from Home's carousels alone, or its own page too, which
+    // then has it under Hidden (#210).
     enum
     {
         APP_FAVOURITE,
@@ -32647,7 +32779,8 @@ static void ShelfItemOptions(Shelf &shelf)
     ADD_APP_OPTION(APP_CHANGE_BANNER, Tr(STR_CHANGE_BANNER), UI_ICON_COVER);
     ADD_APP_OPTION(APP_CHANGE_BACKGROUND, Tr(STR_CHANGE_BACKGROUND), UI_ICON_BACKGROUND);
     ADD_APP_OPTION(APP_CHANGE_LOGO, Tr(STR_CHANGE_LOGO), UI_ICON_LOGO);
-    ADD_APP_OPTION(APP_HIDE, Tr(hidden ? STR_APP_UNHIDE : STR_APP_HIDE), hidden ? UI_ICON_SHOW : UI_ICON_HIDE);
+    ADD_APP_OPTION(APP_HIDE, Tr(STR_APP_SHOW_OR_HIDE),
+                   hidden != APP_HIDDEN_NOWHERE ? UI_ICON_SHOW : UI_ICON_HIDE);
     ADD_APP_OPTION(APP_DETAILS, Tr(STR_GAME_DETAILS), UI_ICON_FILE);
 #undef ADD_APP_OPTION
     const unsigned long key = shelf.coverKeys[shelf.selected];
@@ -32671,23 +32804,41 @@ static void ShelfItemOptions(Shelf &shelf)
         ChooseCollections(titleId, name, shown);
         g_marksVersion++;
     }
+    int hide = -1;
+    if (option == APP_HIDE)
+    {
+        // Where it shows, the one in use marked and focused.
+        const char *wheres[APP_HIDDEN_COUNT] = { Tr(STR_APP_SHOW_EVERYWHERE), Tr(STR_APP_HIDE),
+                                                 Tr(STR_APP_HIDE_EVERYWHERE) };
+        const char *whereNotes[APP_HIDDEN_COUNT] = { Tr(STR_APP_SHOW_EVERYWHERE_NOTE), Tr(STR_APP_HIDE_NOTE),
+                                                     Tr(STR_APP_HIDE_EVERYWHERE_NOTE) };
+        char nowLabel[96];
+        TrFormat(nowLabel, sizeof(nowLabel), STR_LIB_VIEW_NOW, wheres[hidden]);
+        nowLabel[sizeof(nowLabel) - 1] = '\0';
+        wheres[hidden] = nowLabel;
+        hide = ShowAlertListUI(shown, NULL, wheres, whereNotes, APP_HIDDEN_COUNT, hidden);
+    }
     ReleaseDialogBackdrop();
+    if (option == APP_HIDE && (hide < 0 || hide >= APP_HIDDEN_COUNT || hide == hidden))
+        return; // as it was
     if (option == APP_FAVOURITE || option == APP_HIDE)
     {
         const bool saved = option == APP_FAVOURITE ? SetFavourite(titleId, name, !favourite)
-                                                   : SetHidden(titleId, name, !hidden);
+                                                   : SetAppHidden(titleId, name, (AppHidden)hide);
         g_marksVersion++;
         if (!saved)
             ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
         else if (option == APP_FAVOURITE)
             ShowShellToast(Tr(favourite ? STR_REMOVED_FROM_FAVOURITES : STR_ADDED_TO_FAVOURITES), shown,
                            UI_TOAST_SUCCESS, favourite ? UI_SOUND_UNMARK : UI_SOUND_MARK);
-        else if (hidden)
-            ShowShellToast(Tr(STR_APP_UNHIDDEN), shown, UI_TOAST_SUCCESS);
+        else if (hide == APP_HIDDEN_NOWHERE)
+            ShowShellToast(Tr(hidden == APP_HIDDEN_FROM_HOME ? STR_APP_UNHIDDEN : STR_APP_SHOWN_AGAIN), shown,
+                           UI_TOAST_SUCCESS);
         else
         {
             char where[400];
-            TrFormat(where, sizeof(where), STR_APP_HIDDEN_WHERE, shown);
+            TrFormat(where, sizeof(where),
+                     hide == APP_HIDDEN_EVERYWHERE ? STR_APP_HIDDEN_EVERYWHERE : STR_APP_HIDDEN_WHERE, shown);
             ShowShellToast(Tr(STR_GAME_HIDDEN), where, UI_TOAST_SUCCESS);
         }
         return;
@@ -32834,6 +32985,16 @@ static bool StepGrid(const UiInput &input, int itemCount, int pageRows, int &sel
         if (sel < 0) sel = 0;
     }
     return false;
+}
+
+// StepGrid on an app's page, whose places leave out what's hidden from it.
+static bool StepShelf(const UiInput &input, const LibraryPageView &page, ShelfKind kind)
+{
+    int place = page.selected;
+    const bool toSidebar = StepGrid(input, page.orderCount, LibraryPageVisibleRows(page), place);
+    if (place != page.selected)
+        SelectOnShelf(kind, place);
+    return toSidebar;
 }
 
 // The disc in the drive, as of this frame. When it changes - in, out, or a
@@ -38051,16 +38212,21 @@ static void TakeShelvesReadBehind(Shell &shell, const Library &lib)
             if (strcmp(fresh.items[i].packagePath, now.items[now.selected].packagePath) == 0)
                 selected = i;
         const int scroll = now.scroll;
-        const bool onView = now.onView;
+        const bool onView = now.onView, onFilters = now.onFilters, showHidden = now.showHidden;
+        const int place = now.place;
         memcpy(&now, &fresh, sizeof(Shelf));
         now.selected = selected;
         now.scroll = scroll;
         now.onView = onView;
+        now.onFilters = onFilters;
+        now.showHidden = showHidden;
+        now.place = place;
     }
     InterlockedExchange(&g_shelvesBehind, SHELVES_BEHIND_NONE);
     if (!changed)
         return;
     dprintf("[library] the apps' folders have changed since last time\n");
+    g_marksVersion++; // which are hidden from their pages
     RequestLibraryCovers(lib);
     if (shell.storeInHomebrew)
         RefreshHomebrewPage(); // what's installed now
@@ -38085,6 +38251,7 @@ static void PollLibraryRescan(Shell &shell, Library &lib, const char *gamesPath)
         // read in place.
         for (int s = 0; s < SHELF_COUNT; ++s)
             memcpy(&g_shelves[s], &g_shelfFresh[s], sizeof(Shelf));
+        g_marksVersion++; // which are hidden from their pages
         g_shelfPathsNewer = false;
         RequestLibraryCovers(lib); // theirs are asked for after the library's
         if (shell.storeInHomebrew)
@@ -40821,6 +40988,7 @@ int main()
     UiSetTextSize(TextSizeSetting());
     UiSetTileStyle(UI_TILE_SQUARE); // Games + Apps: covers, as the Store has them - Home has its own
     UiSetLibraryView(LibraryViewSetting());
+    ApplyLibraryTiles();
     ReadLibrarySort();
     UiSetHomeBackground(HomeBackgroundSetting());
     UiSetHomeWallFallback(WallFallbackSetting());
@@ -42371,20 +42539,45 @@ int main()
             ShelfKind kind = SHELF_APPS;
             ShelfForPage(shell.page, &kind);
             Shelf &shelf = g_shelves[kind];
-            const int count = g_shelvesRead ? shelf.count : 0;
+            const LibraryPageView page = MakeShelfView(shell, kind);
+            const int count = page.orderCount;
 
             if (pressed & XINPUT_GAMEPAD_B)
             {
                 FocusSidebar(shell); // B there goes Home
             }
+            else if (shelf.onFilters)
+            {
+                // All and Hidden, as Games' row: left and right choose, left
+                // off All is the sidebar, right off Hidden the View button,
+                // and down or A goes into the grid.
+                if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT && !shelf.showHidden)
+                    FocusSidebar(shell);
+                else if (input.nav == XINPUT_GAMEPAD_DPAD_RIGHT && shelf.showHidden)
+                {
+                    shelf.onFilters = false;
+                    shelf.onView = true;
+                }
+                else if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT || input.nav == XINPUT_GAMEPAD_DPAD_RIGHT)
+                {
+                    shelf.showHidden = !shelf.showHidden;
+                    SelectOnShelf(kind, 0);
+                    shelf.scroll = 0;
+                }
+                else if ((input.nav == XINPUT_GAMEPAD_DPAD_DOWN || (pressed & XINPUT_GAMEPAD_A)) && count > 0)
+                    shelf.onFilters = false;
+            }
             else if (shelf.onView)
             {
-                // The View button over the grid: left is the sidebar, down
-                // the grid, A its menu.
+                // The View button over the grid: left is the filters, or with
+                // none the sidebar, down the grid, A its menu.
                 if (input.nav == XINPUT_GAMEPAD_DPAD_LEFT)
                 {
                     shelf.onView = false;
-                    FocusSidebar(shell);
+                    if (page.filterCount > 0)
+                        shelf.onFilters = true;
+                    else
+                        FocusSidebar(shell);
                 }
                 else if (input.nav == XINPUT_GAMEPAD_DPAD_DOWN && count > 0)
                     shelf.onView = false;
@@ -42395,11 +42588,15 @@ int main()
                     acted = true;
                 }
             }
-            else if (input.nav == XINPUT_GAMEPAD_DPAD_UP && shelf.selected < LibraryGridColumns())
+            else if (input.nav == XINPUT_GAMEPAD_DPAD_UP && shelf.place < LibraryGridColumns())
             {
-                shelf.onView = true; // up off the first row
+                // Up off the first row: the filters, or the View button alone.
+                if (page.filterCount > 0)
+                    shelf.onFilters = true;
+                else
+                    shelf.onView = true;
             }
-            else if (StepGrid(input, count, LibraryPageVisibleRows(MakeShelfView(shell, kind)), shelf.selected))
+            else if (StepShelf(input, page, kind))
             {
                 FocusSidebar(shell);
             }
@@ -43552,25 +43749,29 @@ int main()
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_LIB_VIEW));
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_BUTTON_BACK));
             }
+            else if (!shell.sidebarFocused && view.filterFocused)
+            {
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_DPAD_LR, TrW(STR_FILTER));
+                hintCount = AddHint(hints, hintCount, UI_BUTTON_B, TrW(STR_BUTTON_BACK));
+            }
             else if (!shell.sidebarFocused)
             {
-                if (view.count > 0)
+                if (view.orderCount > 0)
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_START));
-                if (view.count > 0)
+                if (view.orderCount > 0)
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_VIEW_GAME), TrW(STR_VIEW));
-                if (view.count > 0)
+                if (view.orderCount > 0)
                     hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_OPTIONS));
                 hintCount = AddHint(hints, hintCount, UI_BUTTON_B, shell.sidebarFocused ? TrW(STR_NAV_HOME) : TrW(STR_BUTTON_BACK));
                 const int pageItems = LibraryPageVisibleRows(view) * LibraryGridColumns();
-                if (view.count > pageItems)
-                    hintCount = AddHint(hints, hintCount, PageHintButton(shelf.selected, pageItems, view.count),
+                if (view.orderCount > pageItems)
+                    hintCount = AddHint(hints, hintCount, PageHintButton(shelf.place, pageItems, view.orderCount),
                                         TrW(STR_PAGE));
             }
 
             RenderLibraryFrame(view, hints, hintCount);
 
-            shelf.selected = view.selected;
-            shelf.scroll = view.scroll;
+            shelf.scroll = view.scroll; // the one picked is as MakeShelfView left it
             break;
         }
 
