@@ -69,6 +69,7 @@ DESCRIPTION : Downloads a file. If the file is larger than 4GB, it splits it int
 #include <time.h>
 #include <errno.h>
 #include <vector>
+#include <io.h> // _get_osfhandle
 
 #define ERROR(s) (log_printf("\nERROR: %s\n", s))
 #define DEBUG_PRINT(s) (log_printf(s));
@@ -503,9 +504,23 @@ bool ArchiveLineUnsteady()
     return ArchiveConnectionsNow() < ARCHIVE_CONNECTIONS;
 }
 
+// How much of a download may be lost to the power going: the drive is told a
+// file's size when the file is closed or flushed, and a download to carry on
+// from can be a gigabyte.
+#define WRITER_FLUSH (64ULL * 1024 * 1024)
+
+static void FlushToDrive(FILE *file)
+{
+    fflush(file);
+    const HANDLE handle = (HANDLE)_get_osfhandle(_fileno(file));
+    if (handle != INVALID_HANDLE_VALUE)
+        FlushFileBuffers(handle);
+}
+
 struct AsyncWriter
 {
     FILE *file;
+    unsigned long long unflushed;
     int blocks;                 // how many of them, up to WRITER_BLOCKS
     char *memory;               // that many blocks, one allocation
     size_t sizes[WRITER_BLOCKS];
@@ -551,6 +566,12 @@ static DWORD WINAPI AsyncWriterEntry(LPVOID param)
             DriveTurn turn;
             ok = fwrite(w->memory + (size_t)at * WRITER_BLOCK, 1, w->sizes[at], w->file) == w->sizes[at];
             why = errno;
+            w->unflushed += w->sizes[at];
+            if (ok && w->unflushed >= WRITER_FLUSH)
+            {
+                FlushToDrive(w->file);
+                w->unflushed = 0;
+            }
         }
 
         EnterCriticalSection(&w->lock);
@@ -2544,7 +2565,7 @@ int HttpGetRangeShared(const std::string &url, const char *extraHeaderLines, uns
     memset(connections, 0, sizeof(connections));
 
     int result = 0; // or what this thread stopped it for
-    unsigned long long done = 0;
+    unsigned long long done = 0, unflushed = 0;
     DWORD lastProgress = start, lastHelperCheck = start, waitingSince = start, lastStart = start;
     while (result == 0 && done < length)
     {
@@ -2589,6 +2610,12 @@ int HttpGetRangeShared(const std::string &url, const char *extraHeaderLines, uns
             {
                 DriveTurn turn; // it's being read back and unpacked meanwhile (RarUnpack.cpp)
                 wrote = fwrite(r.slots[slot], 1, size, file);
+                unflushed += size;
+                if (wrote == size && unflushed >= WRITER_FLUSH)
+                {
+                    FlushToDrive(file);
+                    unflushed = 0;
+                }
             }
             if (wrote != size)
             {

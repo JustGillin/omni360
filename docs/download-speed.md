@@ -78,6 +78,8 @@ Compressed RARs, which some games and most DLC come as, are unpacked as they dow
 
 The DLC's earlier time is from November 2026, on a download that was slower as well.
 
+Some DLC packs have every file packed as a continuation of the one before, so none can be unpacked without everything ahead of it: 42 of the collection's 866 RARs, such as Skate 3's, Sleeping Dogs' and Forza Motorsport 4's. Each file of one used to be downloaded with everything before it, every time; for all 23 of Sleeping Dogs' files that came to 73.7 GB, out of a 6.8 GB pack. Now the pack downloads once and its files are unpacked in order as it arrives. Skate 3's ten files, 0.5 GB to download and 1.5 GB installed, take 1:33, of which the download is 1:03 (31 December 2026). Sleeping Dogs' pack, paused at 1.6 GB and resumed, took 12:40 from there, of which the download was 9:08: after a pause or a restart the unpacking starts again from the beginning, and only the download carries on. These packs are RAR 5, which the console now unpacks at 12 to 16 MB a second, counted as it comes out, instead of 6.
+
 **The next game doesn't wait for the last one's install.** Once a game has downloaded, the next one in the Queue starts downloading, if the drive has room for both.
 
 ## Why the PC helper can be faster

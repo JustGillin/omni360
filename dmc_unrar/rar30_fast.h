@@ -27,8 +27,8 @@
 
 /** The longest code. */
 #define DMC_UNRAR_FAST_CODE_LENGTH 15
-/** The most symbols in a code: RAR 2.9/3.6's main one. */
-#define DMC_UNRAR_FAST_MAX_SYMBOLS 299
+/** The most symbols in a code: RAR 5.0's main one; RAR 2.9/3.6's has 299. */
+#define DMC_UNRAR_FAST_MAX_SYMBOLS 306
 /** Codes up to this long are found in one look. */
 #define DMC_UNRAR_FAST_TABLE_BITS  11
 

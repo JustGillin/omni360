@@ -1,6 +1,6 @@
 """
-PC test for the RAR unpacker: dmc_unrar with Omni360's faster decoder
-(dmc_unrar/rar30_fast.h), and RarUnpackAll and RarUnpackMember, which unpack a
+PC test for the RAR unpacker: dmc_unrar with Omni360's faster decoders
+(dmc_unrar/rar30_fast.h and rar50_fast.h), and RarUnpackAll and RarUnpackMember, which unpack a
 folder game and a DLC package as they download (src/RarUnpack.cpp).
 
     python tools/test_rar/run_test.py folder-of-rars
@@ -11,18 +11,22 @@ megabytes - WinRAR's "rar a -ma4", or single files cut out of bigger archives.
 
   1. Each is unpacked by dmc_unrar as it is and as it was, whole and through
      small buffers, and damaged in places: the same bytes, and the same end.
+     RAR 5 ones are made here for it with WinRAR, if it's installed.
   2. Their files, put together into folder games' RARs - one top folder, two,
      none - are unpacked as an install does, and compared with what Windows' own
      tar.exe makes of them. Cut short, damaged and solid ones have to fail, or
      be read twice, rather than come out wrong.
   3. Each is unpacked as a DLC package is, and compared with tar.exe's again.
+  4. Solid RARs, made here with WinRAR if it's installed, are unpacked as a
+     solid pack's DLC is: all of their files or some, in pieces, picked up
+     where a download stopped, cut short and damaged.
 
 A few of over 4 MB should be among them, unpacked, for the writing of those.
 
 Needs Visual Studio 2010. A PC runs the decoder little-endian; the console's
 big-endian build is only checked on the console.
 """
-import binascii, filecmp, glob, os, shutil, struct, subprocess, sys
+import binascii, filecmp, glob, os, random, shutil, struct, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -30,6 +34,7 @@ BUILD = os.path.join(HERE, "build")
 WORK = os.path.join(BUILD, "work")
 BEFORE = "c79406e"  # the last commit with dmc_unrar as it was
 END = bytes.fromhex("c43d7b00400700")
+WINRAR = r"C:\Program Files\WinRAR\Rar.exe"
 failures = []
 
 
@@ -121,6 +126,92 @@ def dlc(rar):
     check(said.endswith("result OK") and ok, "%s as DLC: %s" % (name, said))
 
 
+def solid_files():
+    """A DLC pack's worth of files, much of each one repeated in the next."""
+    r = random.Random(223)
+    code = open(WINRAR, "rb").read()[:600000]  # RAR 5 has a filter for these
+    words = [r.randbytes(r.randrange(3, 40)) for _ in range(4000)]
+    last, files = b"", []
+    for i, size in enumerate([120000, 90, 3 << 20, 700000, 6 << 20, 0, 5000, (4 << 20) + 1, 1 << 20, 2500000, 33, 4 << 20]):
+        data = bytearray(last[: size // 3] + code[i * 9000 : i * 9000 + size // 5])
+        while len(data) < size:
+            data += r.choice(words) if r.random() < 0.97 else r.randbytes(400)
+        last = bytes(data[:size])
+        kind = "00009000" if i in (1, 2) else "00000002"
+        files.append(("53510811\\%s\\%040X53" % (kind, r.getrandbits(160)), last))
+    return files
+
+
+def rar5s(files):
+    """RARs of those, packed in different ways, for compare()."""
+    src, out = os.path.join(WORK, "rar5src"), os.path.join(WORK, "rar5")
+    os.makedirs(src), os.makedirs(out)
+    r = random.Random(5)
+    sound = bytearray()  # RAR 5 has filters for this kind too, if there's enough of it
+    left, right = 0, 9000
+    while len(sound) < 2 << 20:
+        left, right = (left + r.randrange(-40, 44)) % 30000, (right + r.randrange(-44, 40)) % 30000
+        sound += struct.pack("<HH", left, right)
+    data = {"f%02d.bin" % i: d for i, (_, d) in enumerate(files)}
+    data.update({"code.exe": open(WINRAR, "rb").read(), "sound.wav": bytes(sound), "noise.bin": r.randbytes(900000),
+                 "blank.bin": bytes(3 << 20), "pattern.bin": bytes(range(1, 8)) * 200000})
+    for n, d in data.items():
+        open(os.path.join(src, n), "wb").write(d)
+    groups = {"all": list(data), "sound": ["sound.wav", "blank.bin"], "code": ["code.exe", "pattern.bin"], "noise": ["noise.bin", "f02.bin"]}
+    kinds = [(g, m, d, s) for g in groups for m, d, s in (("-m1", "-md128k", "-s-"), ("-m3", "-md1m", "-s"), ("-m5", "-md32m", "-s"), ("-m5", "-md4m", "-s-"))]
+
+    def make(k):
+        rar = os.path.join(out, "%s%s%s%s.rar" % k)
+        subprocess.run([WINRAR, "a", "-idq", "-ma5", k[1], k[2], k[3], rar, *groups[k[0]]], cwd=src, check=True)
+        return rar
+    with ThreadPoolExecutor(6) as pool:
+        return list(pool.map(make, kinds))
+
+
+def solid(name, switches, files):
+    src, rar = os.path.join(WORK, "solid_" + name), os.path.join(WORK, "solid_" + name + ".rar")
+    for n, data in files:
+        os.makedirs(os.path.dirname(os.path.join(src, n)), exist_ok=True)
+        open(os.path.join(src, n), "wb").write(data)
+    # In this order, not WinRAR's own.
+    open(src + ".lst", "w").write("\n".join(n for n, _ in files))
+    subprocess.run([WINRAR, "a", "-idq", "-ma5", "-m5", "-md32m", "-ds", *switches, rar, "@" + src + ".lst"], cwd=src, check=True)
+    size = os.path.getsize(rar)
+
+    def unpack(case, wanted, piece, stop=0, before=0, expect="OK", source=rar, out=None):
+        what = "solid %s, %s" % (name, case)
+        out = out or os.path.join(WORK, "solid_%s_%s" % (name, case.replace(" ", "_")))
+        os.makedirs(out, exist_ok=True)
+        said = run(os.path.join(BUILD, "all.exe"), source, out, "block", str(piece), "-", str(stop), str(before),
+                   *[files[i][0] for i in wanted])
+        last = said.splitlines()[-1].split() if said else ["", "nothing"]
+        done = [int(d) for d in last[last.index("done") + 1:]] if "done" in last else []
+        check(last[1] == expect, "%s: %s" % (what, said))
+        check(expect != "OK" or done == list(range(len(wanted))), "%s: only %s came out" % (what, done))
+        for d in done:
+            path = os.path.join(out, "%d.bin" % d)
+            check(os.path.isfile(path) and open(path, "rb").read() == files[wanted[d]][1], "%s: file %d differs" % (what, d))
+        for d in set(range(len(wanted))) - set(done):
+            check(not os.path.exists(os.path.join(out, "%d.bin" % d)), "%s: half of file %d was left" % (what, d))
+        return len(done), int(last[3]) if len(last) > 5 else 0, int(last[5]) if len(last) > 5 else 0
+
+    wanted = [i for i, (n, _) in enumerate(files) if "00009000" not in n]
+    for piece in (1 << 30, 1 << 20, 65536 + 7):
+        unpack("everything in pieces of %d" % piece, wanted, piece)
+    unpack("picked from the middle", [4, 7], 1 << 20)
+    unpack("the last one alone", [len(files) - 1], 1 << 20)
+    _, start, end = unpack("all there already", wanted, 1 << 20, 0, size)
+    half = (end - start) // 2
+    unpack("picked up halfway", wanted, 1 << 20, 0, half)
+    n, _, _ = unpack("cut off", wanted, 1 << 20, half, 0, "BAD_DATA")
+    check(0 < n < len(wanted), "solid %s, cut off: %d of %d came out" % (name, n, len(wanted)))
+    bad = bytearray(open(rar, "rb").read())
+    bad[start + half] ^= 0x10
+    open(rar + ".bad", "wb").write(bad)
+    unpack("damaged", wanted, 1 << 20, 0, 0, "BAD_DATA", rar + ".bad")
+    return "  solid %-12s %d bytes, from %d to %d; cut off halfway, %d of %d were out" % (name, size, start, end, n, len(wanted))
+
+
 def main():
     rars = sorted(glob.glob(os.path.join(sys.argv[1], "*.rar")))
     shutil.rmtree(BUILD, ignore_errors=True)
@@ -131,9 +222,11 @@ def main():
     if built.returncode:
         sys.exit(built.stdout + built.stderr)
 
-    with ThreadPoolExecutor(6) as pool:
-        damaged = sum(pool.map(compare, rars))
-    print("%d files the same as before, whole and in small pieces; %d damaged ones too" % (len(rars), damaged))
+    files = solid_files() if os.path.isfile(WINRAR) else []
+    for kind in (rars, rar5s(files) if files else []):
+        with ThreadPoolExecutor(6) as pool:
+            damaged = sum(pool.map(compare, kind))
+        print("%d RARs the same as before, whole and in small pieces; %d damaged ones too" % (len(kind), damaged))
 
     small = [r for r in rars if os.path.getsize(r) < 4 << 20][:12]
     if len(small) < 5:
@@ -173,6 +266,13 @@ def main():
     with ThreadPoolExecutor(6) as pool:
         list(pool.map(dlc, rars))
     print("%d files unpacked as DLC" % len(rars))
+    if files:
+        with ThreadPoolExecutor(3) as pool:
+            kinds = [("whole", ["-s"]), ("three-at-a-time", ["-s3"]), ("fast", ["-s", "-m1"])]
+            for line in pool.map(lambda k: solid(k[0], k[1], files), kinds):
+                print(line)
+    else:
+        print("no WinRAR: the solid RARs weren't tried")
     print("%d failed" % len(failures) if failures else "all passed")
     sys.exit(1 if failures else 0)
 

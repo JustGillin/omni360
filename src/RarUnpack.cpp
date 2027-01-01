@@ -212,6 +212,48 @@ static int FolderDepth(const char *from, const char *to)
     return n;
 }
 
+// The archive's file called memberName. False if it isn't there.
+static bool FindFile(dmc_unrar_archive *archive, const char *memberName, dmc_unrar_size_t *outIndex)
+{
+    // dmc_unrar names files with '/'; the header walk with '\'.
+    char name[512];
+    const dmc_unrar_size_t count = dmc_unrar_get_file_count(archive);
+    for (dmc_unrar_size_t i = 0; i < count; ++i)
+    {
+        if (dmc_unrar_file_is_directory(archive, i))
+            continue;
+        if (dmc_unrar_get_filename(archive, i, name, sizeof(name)) == 0)
+            continue;
+        if (SamePath(name, memberName))
+        {
+            *outIndex = i;
+            return true;
+        }
+    }
+
+    // A plain name with '?' for letters it couldn't hold: the one file whose
+    // name matches below those folders (see PastGarbledFolders).
+    const char *rest = PastGarbledFolders(memberName);
+    if (rest == NULL)
+        return false;
+    const int depth = FolderDepth(memberName, rest);
+    int matches = 0;
+    for (dmc_unrar_size_t i = 0; i < count; ++i)
+    {
+        if (dmc_unrar_file_is_directory(archive, i))
+            continue;
+        if (dmc_unrar_get_filename(archive, i, name, sizeof(name)) == 0)
+            continue;
+        const char *tail = PastFolders(name, depth);
+        if (tail != NULL && SamePath(tail, rest))
+        {
+            *outIndex = i;
+            ++matches;
+        }
+    }
+    return matches == 1;
+}
+
 // RarUnpackFrom, with the size of the chunks handed to out - and so how much
 // is decoded before the first one arrives - and whether running out of data
 // is worth a line in the log (not for a peek, which expects to).
@@ -284,52 +326,12 @@ static RarUnpackResult UnpackWith(RarUnpackInput *in, const char *memberName, Ra
         return RAR_UNPACK_BAD_DATA;
     }
 
-    // dmc_unrar names files with '/'; the header walk with '\'.
     dmc_unrar_size_t index = 0;
-    const dmc_unrar_size_t count = dmc_unrar_get_file_count(&archive);
-    bool found = false;
-    for (dmc_unrar_size_t i = 0; i < count && !found; ++i)
+    if (!FindFile(&archive, memberName, &index))
     {
-        char name[512];
-        if (dmc_unrar_file_is_directory(&archive, i))
-            continue;
-        if (dmc_unrar_get_filename(&archive, i, name, sizeof(name)) == 0)
-            continue;
-        if (SamePath(name, memberName))
-        {
-            index = i;
-            found = true;
-        }
-    }
-
-    // A plain name with '?' for letters it couldn't hold: the one file whose
-    // name matches below those folders (see PastGarbledFolders).
-    const char *rest = !found ? PastGarbledFolders(memberName) : NULL;
-    if (rest != NULL)
-    {
-        const int depth = FolderDepth(memberName, rest);
-        int matches = 0;
-        for (dmc_unrar_size_t i = 0; i < count; ++i)
-        {
-            char name[512];
-            if (dmc_unrar_file_is_directory(&archive, i))
-                continue;
-            if (dmc_unrar_get_filename(&archive, i, name, sizeof(name)) == 0)
-                continue;
-            const char *tail = PastFolders(name, depth);
-            if (tail != NULL && SamePath(tail, rest))
-            {
-                index = i;
-                ++matches;
-            }
-        }
-        found = (matches == 1);
-    }
-
-    if (!found)
-    {
+        const unsigned count = (unsigned)dmc_unrar_get_file_count(&archive);
         dmc_unrar_archive_close(&archive);
-        printFunction("ERROR: %s isn't in the downloaded part of the RAR (%u files there)\n", memberName, (unsigned)count);
+        printFunction("ERROR: %s isn't in the downloaded part of the RAR (%u files there)\n", memberName, count);
         return RAR_UNPACK_NOT_FOUND;
     }
 
@@ -1236,5 +1238,289 @@ RarUnpackResult RarUnpackAll(RarUnpackAllInput *in, const char *destDir, void pr
 
     printFunction("[rar] %u entries, %I64u bytes unpacked%s%s\n", entries, sink.done, shared && top.len ? ", from under " : "",
                   shared && top.len ? top.name : "");
+    return result;
+}
+
+// ---------------------------------------------------------------------------
+// DLC out of a solid RAR: several files, in one go
+// ---------------------------------------------------------------------------
+
+void RarPiecePath(const RarPieces &pieces, int piece, char *out, size_t outSize)
+{
+    _snprintf(out, outSize, "%s-%02d", pieces.path, piece);
+    out[outSize - 1] = '\0';
+}
+
+// The RAR as dmc_unrar sees it, by its own offsets: the headers from their
+// copies, the rest from the pieces as they land. Nothing else of it is there,
+// or asked for.
+class PiecesInput : public RarUnpackInput
+{
+public:
+    PiecesInput(const RarPieces *pieces_)
+        : pieces(pieces_), chunk((unsigned char *)malloc(CHUNK)), chunkAt(0), chunkLen(0), file(NULL), open(-1), have(0),
+          filePos(0)
+    {
+    }
+
+    ~PiecesInput()
+    {
+        if (file != NULL)
+            fclose(file);
+        free(chunk);
+    }
+
+    bool Ready() const { return chunk != NULL; }
+
+    unsigned long long Size() { return pieces->to; }
+
+    unsigned long Read(unsigned long long offset, void *buffer, unsigned long len)
+    {
+        unsigned char *out = (unsigned char *)buffer;
+        unsigned long done = 0;
+        while (done < len && offset < pieces->to)
+        {
+            const unsigned char *from;
+            unsigned long long here;
+            const RarHeaderCopy *header = HeaderAt(offset);
+            if (header != NULL)
+            {
+                from = &header->bytes[(size_t)(offset - header->offset)];
+                here = header->offset + header->bytes.size() - offset;
+            }
+            else
+            {
+                if ((offset < chunkAt || offset >= chunkAt + chunkLen) && !Fill(offset))
+                    break;
+                from = chunk + (offset - chunkAt);
+                here = chunkAt + chunkLen - offset;
+            }
+            const unsigned long take = here < len - done ? (unsigned long)here : len - done;
+            memcpy(out + done, from, take);
+            offset += take;
+            done += take;
+        }
+        return done;
+    }
+
+private:
+    enum { CHUNK = 4 * 1024 * 1024 };
+
+    const RarHeaderCopy *HeaderAt(unsigned long long offset) const
+    {
+        for (size_t i = 0; i < pieces->headers->size(); ++i)
+        {
+            const RarHeaderCopy &h = (*pieces->headers)[i];
+            if (offset >= h.offset && offset < h.offset + h.bytes.size())
+                return &h;
+        }
+        return NULL;
+    }
+
+    // The chunk from `want` on, or as much as is there of the piece it's in,
+    // waiting for some of it. False if nothing is coming.
+    bool Fill(unsigned long long want)
+    {
+        if (want < pieces->from)
+            return false;
+        const int piece = (int)((want - pieces->from) / pieces->pieceSize);
+        const unsigned long long at = (want - pieces->from) % pieces->pieceSize;
+        char path[600];
+        RarPiecePath(*pieces, piece, path, sizeof(path));
+
+        if (piece != open)
+        {
+            if (file != NULL)
+                fclose(file);
+            file = NULL;
+            open = piece;
+            have = 0;
+        }
+        while (have <= at)
+        {
+            // Read before the size: a download that has just finished has
+            // every byte on the drive by the time it says so.
+            const long state = InterlockedCompareExchange((volatile long *)&pieces->state, 0, 0);
+            unsigned long long size = 0;
+            if (PolledSize(path, &size) && size > have)
+            {
+                have = size;
+                filePos = (unsigned long long)-1; // reseek: clears the end-of-file the last read hit
+                continue;
+            }
+            if (state != RAR_FEED_DOWNLOADING)
+                return false;
+            Sleep(100);
+        }
+        if (file == NULL)
+        {
+            file = fopen(path, "rb");
+            if (file == NULL)
+                return false;
+            setvbuf(file, NULL, _IONBF, 0); // a chunk at once
+            filePos = 0;
+        }
+
+        const size_t take = have - at < CHUNK ? (size_t)(have - at) : CHUNK;
+        DriveTurn turn;
+        chunkLen = 0;
+        if (at != filePos && _fseeki64(file, (__int64)at, SEEK_SET) != 0)
+            return false;
+        chunkAt = want;
+        chunkLen = fread(chunk, 1, take, file);
+        filePos = at + chunkLen;
+        return chunkLen > 0;
+    }
+
+    const RarPieces *pieces;
+    unsigned char *chunk;
+    unsigned long long chunkAt; // where in the RAR it's from
+    size_t chunkLen;
+    FILE *file;
+    int open;                   // the piece it's of
+    unsigned long long have;    // how much of that piece is known to be on the drive
+    unsigned long long filePos; // where `file` is, so it's only moved when it has to be
+};
+
+struct BlockSink
+{
+    FileWriter *file;
+    bool keep; // one of the files wanted, not one in between
+    unsigned long long done, total;
+    RarUnpackProgressFn progressFn;
+    bool writeFailed, cancelled;
+};
+
+static bool WriteBlockChunk(void *opaque, void **buffer, dmc_unrar_size_t *bufferSize,
+                            dmc_unrar_size_t uncompressedSize, dmc_unrar_return *err)
+{
+    BlockSink *s = (BlockSink *)opaque;
+    if (s->keep && uncompressedSize > 0)
+    {
+        if (!s->file->Write((unsigned long)uncompressedSize)) // *buffer is its Buffer()
+        {
+            s->writeFailed = true;
+            *err = DMC_UNRAR_WRITE_FAIL;
+            return false;
+        }
+        *buffer = s->file->Buffer();
+    }
+    s->done += uncompressedSize;
+    if (s->progressFn != NULL && !s->progressFn(s->done, s->total))
+    {
+        s->cancelled = true;
+        *err = DMC_UNRAR_USER_CANCEL;
+        return false;
+    }
+    return true;
+}
+
+// files' places in the archive, and every one that has to be decoded to get to
+// them: order[i] is the number of the wanted file at i, -1 for one in between,
+// -2 for one that isn't needed.
+static RarUnpackResult PlanBlock(dmc_unrar_archive *archive, const RarBlockFile *files, int count,
+                                 std::vector<int> *order, unsigned long long *total,
+                                 void printFunction(const char *_format, ...))
+{
+    order->assign((size_t)dmc_unrar_get_file_count(archive), -2);
+    for (int n = 0; n < count; ++n)
+    {
+        dmc_unrar_size_t index = 0;
+        if (!FindFile(archive, files[n].name, &index))
+        {
+            printFunction("ERROR: %s isn't in the RAR's headers (%u files there)\n", files[n].name, (unsigned)order->size());
+            return RAR_UNPACK_NOT_FOUND;
+        }
+        const dmc_unrar_file_block *block = dmc_unrar_get_file(archive, index);
+        for (dmc_unrar_size_t i = block->solid_start != NULL ? block->solid_start->index : index; i < index; ++i)
+            if ((*order)[(size_t)i] == -2)
+                (*order)[(size_t)i] = -1;
+        (*order)[(size_t)index] = n;
+    }
+
+    *total = 0;
+    for (size_t i = 0; i < order->size(); ++i)
+    {
+        if ((*order)[i] == -2)
+            continue;
+        const dmc_unrar_return r = dmc_unrar_file_is_supported(archive, i);
+        if (r != DMC_UNRAR_OK)
+        {
+            printFunction("ERROR: can't unpack the RAR's file %u: %s\n", (unsigned)i, dmc_unrar_strerror(r));
+            return RAR_UNPACK_UNSUPPORTED;
+        }
+        *total += dmc_unrar_get_file_stat(archive, i)->uncompressed_size;
+    }
+    return RAR_UNPACK_OK;
+}
+
+RarUnpackResult RarUnpackBlock(const RarPieces *pieces, const RarBlockFile *files, int count,
+                               RarUnpackProgressFn progressFn, RarFileDoneFn doneFn,
+                               void printFunction(const char *_format, ...))
+{
+    PiecesInput in(pieces);
+    FileWriter file;
+    if (!in.Ready() || !file.Ready())
+    {
+        printFunction("ERROR: out of memory for unpacking\n");
+        return RAR_UNPACK_WRITE_FAILED;
+    }
+
+    InputStream stream;
+    dmc_unrar_archive archive;
+    if (!OpenArchive(&archive, &stream, &in, printFunction))
+        return RAR_UNPACK_BAD_DATA;
+
+    BlockSink sink;
+    sink.file = &file;
+    sink.done = sink.total = 0;
+    sink.progressFn = progressFn;
+    sink.writeFailed = sink.cancelled = false;
+
+    std::vector<int> order;
+    RarUnpackResult result = PlanBlock(&archive, files, count, &order, &sink.total, printFunction);
+
+    // Each one in turn, the ones in between too: dmc_unrar carries on from the
+    // file before, and only from that one - anything else starts the whole
+    // stretch over.
+    for (size_t i = 0; i < order.size() && result == RAR_UNPACK_OK; ++i)
+    {
+        if (order[i] == -2)
+            continue;
+        const unsigned long long size = dmc_unrar_get_file_stat(&archive, i)->uncompressed_size;
+        const RarBlockFile *wanted = order[i] >= 0 ? &files[order[i]] : NULL;
+        sink.keep = wanted != NULL;
+        if (wanted != NULL && !file.Open(wanted->outPath, size))
+        {
+            printFunction("ERROR: couldn't create %s\n", wanted->outPath);
+            result = RAR_UNPACK_WRITE_FAILED;
+            break;
+        }
+
+        const unsigned long long before = sink.done;
+        dmc_unrar_size_t produced = 0;
+        const dmc_unrar_return r = dmc_unrar_extract_file_with_callback(&archive, i, file.Buffer(), FileWriter::CHUNK,
+                                                                        &produced, true, &sink, WriteBlockChunk);
+        const bool closed = wanted == NULL || file.Close();
+
+        if (sink.cancelled)
+            result = RAR_UNPACK_CANCELLED;
+        else if (sink.writeFailed || !closed)
+            result = RAR_UNPACK_WRITE_FAILED;
+        else if (r != DMC_UNRAR_OK || sink.done - before != size)
+            result = RAR_UNPACK_BAD_DATA;
+
+        if (result != RAR_UNPACK_OK && result != RAR_UNPACK_CANCELLED)
+            printFunction("ERROR: unpacking the RAR's file %u stopped at %I64u of %I64u bytes: %s\n", (unsigned)i,
+                          sink.done - before, size,
+                          result == RAR_UNPACK_WRITE_FAILED ? "couldn't write the file" : dmc_unrar_strerror(r));
+        if (wanted == NULL)
+            continue;
+        if (result != RAR_UNPACK_OK)
+            remove(wanted->outPath);
+        else if (!doneFn(order[i]))
+            result = RAR_UNPACK_WRITE_FAILED;
+    }
+    dmc_unrar_archive_close(&archive);
     return result;
 }

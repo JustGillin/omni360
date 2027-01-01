@@ -103,6 +103,7 @@ static int ParseRar4(const unsigned char *data, unsigned long len, RarEntry *out
             return RAR_HEADER_NEED_MORE;
         dataSize = ReadLE32(data + 7);
     }
+    out->dataOffset = headSize;
 
     if (type == RAR4_FILE_HEAD)
     {
@@ -144,7 +145,6 @@ static int ParseRar4(const unsigned char *data, unsigned long len, RarEntry *out
 
         // HOST_OS, FILE_CRC, FTIME, UNP_VER and METHOD sit between the sizes
         // and NAME_SIZE.
-        out->dataOffset = headSize;
         out->stored = (data[7 + 18] == RAR4_METHOD_STORE);
         out->encrypted = (flags & RAR4_LHD_PASSWORD) != 0;
         out->split = (flags & (RAR4_LHD_SPLIT_BEFORE | RAR4_LHD_SPLIT_AFTER)) != 0;
@@ -264,6 +264,7 @@ static int ParseRar5(const unsigned char *data, unsigned long len, RarEntry *out
         return RAR_HEADER_END;
     if (type == RAR5_HEAD_CRYPT)
         return RAR_HEADER_ENCRYPTED;
+    out->dataOffset = headerEnd;
 
     if (type == RAR5_HEAD_FILE)
     {
@@ -303,7 +304,6 @@ static int ParseRar5(const unsigned char *data, unsigned long len, RarEntry *out
         out->unpSize = unpSize;
 
         // Bits 7-9 of the compression information are the method; 0 stores.
-        out->dataOffset = headerEnd;
         out->stored = ((compression >> 7) & 7) == 0;
         out->solid = (compression & 0x40) != 0; // bit 6: carries on from the file before
         out->split = (flags & (RAR5_HFL_SPLIT_BEFORE | RAR5_HFL_SPLIT_AFTER)) != 0;
