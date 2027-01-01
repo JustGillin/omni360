@@ -54,8 +54,7 @@ LINES = {
     'REMOVED_FROM_FAVOURITES': 'Removed from favourites',
     # Endings added by hand once, kept here so a rerun doesn't drop them.
     'TRAINER_NOT_COPIED_HELP': 'The drive may be full, or the file may not be an Aurora trainer, bud.',
-    'GUIDE_TEMPS_HELP': ("Show CPU, GPU, memory and case temperatures, the game's Title ID and its title update "
-                         "version on the Guide's Home tab. Needs Omni360 Home in the Guide, eh."),
+    'GUIDE_TEMPS_HELP': 'Temperatures, title ID and update version, eh.',
 }
 
 # Short headings that are bad news: "Couldn't install" -> "Sorry, couldn't install".

@@ -1,6 +1,39 @@
+ar	ADD_PATH	Add a folder
+ar	SET_CLOCK_FROM_INTERNET	Set the clock from the internet
+ckb	ADD_PATH	Add a folder
+ckb	PLACE_ADDONS	Arcade, DLC and updates
+da	GAMES_ASK	Ask where each time
+da	PLACE_ADDONS	Arcade, DLC and updates
 de	ADD_FOLDER	Add folder
+de	ADD_PATH	Add a folder
+de	GAMES_ASK	Ask where each time
 de	LANGUAGE_REFRESH	Reload
 es	ADD_FOLDER	Add folder
+es	PLACE_ADDONS	Arcade, DLC and updates
+fr	ADD_PATH	Add a folder
+fr	PLACE_ADDONS	Arcade, DLC and updates
+fr	SET_CLOCK_FROM_INTERNET	Set the clock from the internet
+hu	ADD_PATH	Add a folder
+hu	GAMES_ASK	Ask where each time
+hu	PLACE_ADDONS	Arcade, DLC and updates
 it	ADD_FOLDER	Add folder
+it	ADD_PATH	Add a folder
+it	GAMES_ASK	Ask where each time
+it	PLACE_ADDONS	Arcade, DLC and updates
 pl	ADD_FOLDER	Add folder
+pl	ADD_PATH	Add a folder
+pl	EJECT_DISC_AFTER_INSTALL	Eject the disc when it's done
+pl	PLACE_ADDONS	Arcade, DLC and updates
+pl	SET_CLOCK_FROM_INTERNET	Set the clock from the internet
 pt-br	ADD_FOLDER	Add folder
+pt-br	PLACE_ADDONS	Arcade, DLC and updates
+pt-br	SET_CLOCK_FROM_INTERNET	Set the clock from the internet
+ru	ADD_PATH	Add a folder
+ru	EJECT_DISC_AFTER_INSTALL	Eject the disc when it's done
+ru	PLACE_ADDONS	Arcade, DLC and updates
+tr	ADD_PATH	Add a folder
+tr	GAMES_ASK	Ask where each time
+tr	PLACE_ADDONS	Arcade, DLC and updates
+tr	SET_CLOCK_FROM_INTERNET	Set the clock from the internet
+zh-cn	ADD_PATH	Add a folder
+zh-cn	SET_CLOCK_FROM_INTERNET	Set the clock from the internet
