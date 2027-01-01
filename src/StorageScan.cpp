@@ -133,6 +133,18 @@ static StorageKind KindOf(unsigned long titleId, unsigned long contentType)
     }
 }
 
+// The same for one title's parts, where avatar items are listed as its DLC:
+// Omni360 installs them for a game that has nothing else (issue #228), so
+// they have to be seen and removed somewhere. Only there, each by name. In
+// the scan they stay "other", so neither Clean up nor removing a whole game
+// takes what an avatar may be wearing.
+static StorageKind PartKindOf(unsigned long titleId, unsigned long contentType)
+{
+    if (contentType == 0x00009000 && titleId != XNA_RUNTIME_TITLE && (titleId >> 16) != 0xFFFE)
+        return STORAGE_DLC;
+    return KindOf(titleId, contentType);
+}
+
 // Which class a game's package counts as, by its content type - the same
 // split the library's filters make (FilterOfGame, main.cpp).
 static StorageGameClass ClassOf(unsigned long titleId, unsigned long contentType)
@@ -868,7 +880,7 @@ bool StorageTitleHasContent(unsigned long titleId)
         {
             unsigned long contentType = 0;
             if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !ParseHex8(found.cFileName, &contentType) ||
-                !(STORAGE_REMOVABLE_KINDS & (1u << KindOf(titleId, contentType))))
+                !(STORAGE_REMOVABLE_KINDS & (1u << PartKindOf(titleId, contentType))))
                 continue;
             char typePattern[640];
             _snprintf(typePattern, sizeof(typePattern), "%s\\%08lX\\%s\\*", roots[r], titleId, found.cFileName);
@@ -935,7 +947,7 @@ int ListTitleParts(unsigned long titleId, int drive, StoragePart *out, int max)
             unsigned long contentType = 0;
             if (!(typeFound.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !ParseHex8(typeFound.cFileName, &contentType))
                 continue;
-            const StorageKind kind = KindOf(titleId, contentType);
+            const StorageKind kind = PartKindOf(titleId, contentType);
             if (!(STORAGE_REMOVABLE_KINDS & (1u << kind)))
                 continue;
 

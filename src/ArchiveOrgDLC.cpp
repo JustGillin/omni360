@@ -978,6 +978,42 @@ static unsigned long MemberContentType(const char *internalPath)
     return (digits > 0) ? value : 0;
 }
 
+bool DlcMemberIsAvatarItem(const DlcMember &member)
+{
+    return MemberContentType(member.contentPath) == STFS_CONTENT_AVATAR_ITEM;
+}
+
+// A pack's avatar items are left out, as most of some packs is clothes for an
+// avatar: eleven of the twelve files in Sonic Generations' DLC. Some games
+// have nothing else - Beyond Good & Evil HD's 17 (issue #228), and 13 more of
+// the 243 packs under 6 MB (2027-01-01) - and then they're what was asked
+// for. So until something else turns up they're kept at the start of the
+// list, where the first file that isn't one goes over them.
+//
+// The console's Avatar Editor didn't list the 17 with a profile that isn't on
+// Xbox Live, from here or from the profile's own folder (2027-01-01). Nobody
+// has tried with one that is, so nothing on screen says to look there.
+static void HoldAvatarItem(const DlcMember &member, DlcMember *outMembers, int maxMembers, int count, int *avatars)
+{
+    if (count == 0 && *avatars < maxMembers)
+        outMembers[*avatars] = member;
+    ++*avatars;
+}
+
+// The pack's read: how many files there are to install.
+static int CountWithAvatarItems(int count, int avatars, int maxMembers, void printFunction(const char *_format, ...))
+{
+    if (avatars == 0)
+        return count;
+    if (count > 0)
+    {
+        printFunction("  Skipped %d avatar item(s); %d file(s) to install\n", avatars, count);
+        return count;
+    }
+    printFunction("  Nothing but %d avatar item(s): installing those\n", avatars);
+    return avatars < maxMembers ? avatars : maxMembers;
+}
+
 // A ZIP's file list, for an Arcade game kept as a ZIP rather than a RAR
 // (GoldenEye 007's never-released XBLA build): the list is all in one place
 // at the end, its central directory, so two Range requests read it. Its
@@ -1054,7 +1090,7 @@ static int ListZipMembers(const DlcRarMatch &pack, const std::string &url, DlcMe
     }
     printFunction("ZIP archive\n");
 
-    int count = 0;
+    int count = 0, avatars = 0;
     unsigned long at = 0;
     while (at + 46 <= dirSize && count < maxMembers)
     {
@@ -1099,8 +1135,6 @@ static int ListZipMembers(const DlcRarMatch &pack, const std::string &url, DlcMe
             printFunction("  Skipping a file outside the content folders: %s\n", member.internalPath);
             continue;
         }
-        if (MemberContentType(member.contentPath) == STFS_CONTENT_AVATAR_ITEM)
-            continue;
         member.packSize = packed;
         member.unpSize = unpacked;
         member.inZip = true;
@@ -1109,10 +1143,13 @@ static int ListZipMembers(const DlcRarMatch &pack, const std::string &url, DlcMe
         member.headerStart = localAt;
         member.stored = false;
         member.canUnpack = false;
-        outMembers[count++] = member;
+        if (DlcMemberIsAvatarItem(member))
+            HoldAvatarItem(member, outMembers, maxMembers, count, &avatars);
+        else
+            outMembers[count++] = member;
     }
     free(dir);
-    return count;
+    return CountWithAvatarItems(count, avatars, maxMembers, printFunction);
 }
 
 int ListDlcMembers(const DlcRarMatch &pack,
@@ -1149,7 +1186,7 @@ int ListDlcMembers(const DlcRarMatch &pack,
 
     unsigned long long pos = 0;
     int count = 0;
-    int skippedAvatar = 0;
+    int avatars = 0;
     bool isFirstChunk = true;
     RarFormat format = RAR_FORMAT_UNKNOWN; // known after the first chunk
     unsigned long headLen = 0;             // see DlcMember::headLen
@@ -1329,14 +1366,7 @@ int ListDlcMembers(const DlcRarMatch &pack,
             unsigned long memberType = MemberContentType(member.contentPath);
 
             if (memberType == STFS_CONTENT_AVATAR_ITEM)
-            {
-                // Avatar items, not game content. Confirmed against a real
-                // pack: Sonic Generations' DLC archive holds twelve members,
-                // and eleven of them are avatar items under 00009000 - so
-                // without this, nearly all of a download is clothing for an
-                // avatar rather than the DLC someone actually asked for.
-                skippedAvatar++;
-            }
+                HoldAvatarItem(member, outMembers, maxMembers, count, &avatars);
             else if (memberType != STFS_CONTENT_MARKETPLACE && memberType != 0)
             {
                 // Something neither DLC nor avatar data. Kept rather than
@@ -1367,17 +1397,14 @@ int ListDlcMembers(const DlcRarMatch &pack,
         // necessarily correct) member.
         pos = pos + nextPos;
 
-        if (progressFn != NULL && !progressFn(pos < archiveSize ? pos : archiveSize, archiveSize, count, skippedAvatar))
+        if (progressFn != NULL && !progressFn(pos < archiveSize ? pos : archiveSize, archiveSize, count, avatars))
         {
             printFunction("  Reading the file list was cancelled\n");
             return -1;
         }
     }
 
-    if (skippedAvatar > 0)
-        printFunction("  Skipped %d avatar item(s); %d file(s) to install\n", skippedAvatar, count);
-
-    return count;
+    return CountWithAvatarItems(count, avatars, maxMembers, printFunction);
 }
 
 // ---------------------------------------------------------------------------

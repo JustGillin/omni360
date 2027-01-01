@@ -68,7 +68,7 @@ Omni360 is intended to manage the whole path from a physical disc or downloaded 
 - Queues downloads and installs games one at a time, downloading the next game while the one before it finishes installing.
 - Individual downloads can be paused, resumed or cancelled. Downloads pause when Omni360 closes and resume when it is opened again, including after a console restart.
 - DLC and title updates can be downloaded for games whether or not the game is already installed.
-- DLC is currently handled as a per-game batch rather than letting users select individual DLC items. Avatar items and unrelated content are filtered out.
+- A DLC pack opens into a list of its items, by name, to pick from, or installs whole. Avatar items are left out unless they're all a pack has.
 - Title updates can be switched between downloaded versions.
 - Includes game removal and rename options, a per-game launch file for extracted games, a full file browser, FTP, storage overview and cleanup for leftover content and partial downloads.
 
