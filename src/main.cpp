@@ -4336,12 +4336,15 @@ static void LogSignInNotices()
     {
         started = true;
         if (id == XN_LIVE_CONNECTIONCHANGED)
+            LogTitleIdChanges();
+        if (id == XN_LIVE_CONNECTIONCHANGED)
             dprintf("[sign-in] Xbox Live says %08lX%s\n", (unsigned long)param,
                     (HRESULT)param == XONLINE_S_LOGON_CONNECTION_ESTABLISHED ? ": connected" : "");
         else if (id == XN_LIVE_LINK_STATE_CHANGED)
             dprintf("[sign-in] network link for Xbox Live: %s\n", param != 0 ? "up" : "down");
         else if (id == XN_SYS_SIGNINCHANGED)
         {
+            LogTitleIdChanges();
             static const char *const kStates[] = { "nobody", "on the console only", "on Xbox Live" };
             for (DWORD user = 0; user < XUSER_MAX_COUNT; ++user)
             {
@@ -40953,6 +40956,7 @@ int main()
     // X-Store, which this began as a fork of, is credited in the README's
     // Credits section - the modified-version notice AGPL-3.0 asks for.
     dprintf("Omni360 " CURRENT_VERSION "\n");
+    GoByKnownTitleId();
 
     // Whether opening the disc tray should leave the app running (see
     // xex.xml), and whether DashLaunch is loaded - the first thing to check

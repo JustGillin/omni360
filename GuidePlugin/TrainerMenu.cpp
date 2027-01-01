@@ -616,6 +616,7 @@ static DWORD WINAPI TrainerMenuWorker(LPVOID)
     {
         const DWORD rawTitle = g_getTitleId();
         const bool isGame = rawTitle != 0 && rawTitle != OMNI360_TITLE_ID && rawTitle != XBOX1_EMULATOR_TITLE &&
+                            rawTitle != 0xFFFF0055 && // XeXMenu's, and Omni360's once it runs (Launch.cpp)
                             (rawTitle & 0xFFFF0000) != 0xFFFE0000;
         HANDLE trainer = NULL;
         if (isGame)
