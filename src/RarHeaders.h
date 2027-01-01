@@ -45,7 +45,7 @@ struct RarEntry
 
     // For reading a file's data straight out of the archive - a game's disc
     // image kept without compression ("store", -m0):
-    unsigned long long dataOffset; // from the header's start to its data
+    unsigned long long dataOffset; // from the header's start to its data: how long any header is
     bool stored;                   // not compressed: the data is the file, byte for byte
     bool encrypted;                // the file's data is
     bool split;                    // it continues from, or into, another volume

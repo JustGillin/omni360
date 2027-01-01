@@ -111,7 +111,7 @@ The logo comes from `Media/Omni360-logo.svg`. `tools/make_wordmark.py` reads it 
 
 `Common/` is ATG/XDK sample framework code, treated as a black box.
 
-`zlib/` inflates zip members, `lzma/` is 7-Zip's own decoder for `.7z` archives (`SevenZip.cpp`), and `dmc_unrar/` unpacks RAR (`RarUnpack.cpp`), with a faster decoder of Omni360's own added to it (`rar30_fast.h`). Its `README.md` says where, and `tools/test_rar/run_test.py` checks it on a PC, with the unpacking of folder games' RARs.
+`zlib/` inflates zip members, `lzma/` is 7-Zip's own decoder for `.7z` archives (`SevenZip.cpp`), and `dmc_unrar/` unpacks RAR (`RarUnpack.cpp`), with faster decoders of Omni360's own added to it (`rar30_fast.h`, `rar50_fast.h`). Its `README.md` says where, and `tools/test_rar/run_test.py` checks it on a PC, with the unpacking of folder games' RARs.
 
 `minimp3/` is lieff's minimp3 (CC0), unmodified, which decodes background music's MP3s; it's compiled only through `src/MusicPlayer.cpp`. Its `README.md` says which commit.
 
@@ -135,4 +135,4 @@ Generated output under `Release/`, `Debug/`, `Profile/`, `ipch/` and `Common/Rel
 
 `game:\Library.cache` is the game list as last scanned, each disc as its own entry, drawn at startup while the drive is read behind it; `game:\Apps.cache` is the same for the Apps, Homebrew, Emulators and Ports pages; `game:\Recents.txt` is what Home's row shows. All three can be deleted safely, and so can `game:\Shaders.cache`, the compiled shaders kept from the first start. `game:\GameMarks.txt` keeps favourites, hidden games, new names, collections and each multi-disc game's default disc.
 
-DLC and title updates end up in `Content\0000000000000000\{TitleID}\{ContentType}\` (DLC and lowercase `tu...` updates) or `{device}\Cache\` (uppercase `TU_...` updates). A game download is kept in a staging folder of 32 MB pieces, with a note saying what it is, so it can carry on after a restart; the pieces are removed once the game is installed, and a staging folder with no readable note is swept at startup. `game:\QueuedDownloads.txt` holds the Queue's unfinished jobs from one run to the next.
+DLC and title updates end up in `Content\0000000000000000\{TitleID}\{ContentType}\` (DLC and lowercase `tu...` updates) or `{device}\Cache\` (uppercase `TU_...` updates). A game download is kept in a staging folder of 32 MB pieces, with a note saying what it is, so it can carry on after a restart; the pieces are removed once the game is installed, and a staging folder with no readable note is swept at startup. A DLC pack that has to be unpacked from its start is kept as 1 GB pieces in `Omni360-partial\packed` on the drive it installs to, until it's installed or stopped for good. `game:\QueuedDownloads.txt` holds the Queue's unfinished jobs from one run to the next.

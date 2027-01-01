@@ -1118,7 +1118,7 @@ static int ListZipMembers(const DlcRarMatch &pack, const std::string &url, DlcMe
 int ListDlcMembers(const DlcRarMatch &pack,
                    DlcMember *outMembers, int maxMembers,
                    const char *authHeader, void printFunction(const char *_format, ...),
-                   ListMembersProgressFn progressFn)
+                   ListMembersProgressFn progressFn, std::vector<RarHeaderCopy> *outHeaders)
 {
     g_keysRejected = false;
 
@@ -1153,6 +1153,7 @@ int ListDlcMembers(const DlcRarMatch &pack,
     bool isFirstChunk = true;
     RarFormat format = RAR_FORMAT_UNKNOWN; // known after the first chunk
     unsigned long headLen = 0;             // see DlcMember::headLen
+    unsigned long long solidStart = 0;     // see DlcMember::solidStart
 
     // Resolved once (on the first Range request below) and reused for every
     // subsequent one against this same rarFilename, instead of re-resolving
@@ -1268,6 +1269,20 @@ int ListDlcMembers(const DlcRarMatch &pack,
 
         nextPos += headerStart; // measured from the chunk's start, signature included
 
+        if (outHeaders != NULL)
+        {
+            // Every one of them, and the signature with the first: what the
+            // unpacker reads before any file (see RarPieces). A RAR4 header
+            // can say it's longer than what's here.
+            const unsigned long long end = headerStart + entry.dataOffset;
+            RarHeaderCopy copy;
+            copy.offset = pos;
+            copy.bytes.assign(chunk, chunk + (size_t)(end < chunkLen ? end : chunkLen));
+            outHeaders->push_back(copy);
+        }
+        if (entry.isFile && !entry.solid)
+            solidStart = pos + headerStart;
+
         // The first header is the main archive header, and everything up to
         // its end is what an unpacked member's download needs ahead of it.
         if (headLen == 0)
@@ -1295,6 +1310,7 @@ int ListDlcMembers(const DlcRarMatch &pack,
             member.dataStart = pos + headerStart + entry.dataOffset;
             member.canUnpack = !entry.encrypted && !entry.split;
             member.solid = entry.solid;
+            member.solidStart = solidStart;
             member.headerStart = pos + headerStart;
             member.dataEnd = member.dataStart + entry.packSize;
             member.headLen = headLen;
@@ -1393,19 +1409,12 @@ static std::string DlcMemberDestination(const DlcMember &member, const std::stri
     return contentBasePath + "\\" + relativePath;
 }
 
+static bool FileSizeOnDisk(const char *path, unsigned long long *outSize);
+
 bool DlcMemberIsInstalled(const DlcMember &member, const std::string &contentBasePath)
 {
-    std::string destPath = DlcMemberDestination(member, contentBasePath);
-
-    FILE *f = fopen(destPath.c_str(), "rb");
-    if (f == NULL)
-        return false;
-
-    fseek(f, 0, SEEK_END);
-    long onDisk = ftell(f);
-    fclose(f);
-
-    if (onDisk < 0)
+    unsigned long long onDisk = 0;
+    if (!FileSizeOnDisk(DlcMemberDestination(member, contentBasePath).c_str(), &onDisk))
         return false;
 
     // Size has to match, not just existence. A download cancelled partway
@@ -1414,7 +1423,7 @@ bool DlcMemberIsInstalled(const DlcMember &member, const std::string &contentBas
     // while the game stayed broken. unpSize is the real uncompressed size
     // straight from the RAR header, so this is a genuine check rather than a
     // guess.
-    return ((unsigned long)onDisk == member.unpSize);
+    return onDisk == member.unpSize;
 }
 
 // ---------------------------------------------------------------------------
@@ -1974,7 +1983,7 @@ static std::string PackedPathFor(const std::string &destPath)
 // A compressed member is unpacked here - see RarUnpack.h. Its compressed bytes
 // are downloaded as a range of the RAR (resumable, like a stored member), and
 // the start of the RAR is fetched to go in front of them. A solid member needs
-// every member before it as well, so its range starts after that head.
+// every member before it as well, and goes with them: see DownloadDlcBlock.
 //
 // The unpacking runs on a thread of its own from the start, reading the
 // download as it lands (RarUnpackFeed), while the download carries on on the
@@ -1990,19 +1999,20 @@ bool DlcMemberUnpackedHere(const DlcMember &member)
     return member.inZip || (!member.stored && member.canUnpack);
 }
 
-static unsigned long long PackedRangeStart(const DlcMember &member)
-{
-    return member.solid ? member.headLen : member.headerStart;
-}
-
 unsigned long long DlcMemberDownloadSize(const DlcMember &member)
 {
     if (member.inZip)
         return member.packSize + (member.headerStart + 30) + 1024; // its stretch of the ZIP, roughly - the ZIP is downloaded whole
-    return DlcMemberUnpackedHere(member) ? member.dataEnd - PackedRangeStart(member) : member.unpSize;
+    return DlcMemberUnpackedHere(member) ? member.dataEnd - member.headerStart : member.unpSize;
 }
 
 static DWORD g_unpackStart = 0;
+
+// Whether the worker is unpacking rather than downloading, for the phase on
+// the Queue page (ArchiveOrgUnpacking). Module state read from the progress
+// callback, for the same one-thread reason as g_diskFull - see
+// ArchiveOrgDiskFull.
+static bool g_unpacking = false;
 
 struct OverlapUnpack
 {
@@ -2110,7 +2120,7 @@ static int DownloadAndUnpackTogether(const std::string &rarUrl, const DlcMember 
         return UNPACK_UNSUPPORTED;
     }
 
-    const unsigned long long from = PackedRangeStart(member);
+    const unsigned long long from = member.headerStart;
     const unsigned long long length = member.dataEnd - from;
 
     unsigned char *head = NULL;
@@ -2165,9 +2175,11 @@ static int DownloadAndUnpackTogether(const std::string &rarUrl, const DlcMember 
     // with a failure of its own once the data runs out.
     const bool unpackFailedFirst = InterlockedCompareExchange(&o.finished, 0, 0) != 0 && o.result != RAR_UNPACK_OK;
 
+    g_unpacking = status == 206;
     InterlockedExchange(&o.feed.state, status == 206 ? RAR_FEED_COMPLETE : RAR_FEED_STOPPED);
     WaitForSingleObject(thread, INFINITE);
     CloseHandle(thread);
+    g_unpacking = false;
     g_overlap = NULL;
     g_overlapProgressFn = NULL;
     free(head);
@@ -2325,12 +2337,350 @@ static int ExtractOnServer(const std::string &url, const DlcMember &member, cons
     return DownloadUrlToFile(url, destPath, authHeader, member.unpSize, printFunction, progressFn);
 }
 
-// Whether the worker is unpacking rather than downloading, for the phase on
-// the Queue page (ArchiveOrgUnpacking). Module state read from the progress
-// callback, for the same one-thread reason as g_diskFull - see
-// ArchiveOrgDiskFull.
-static bool g_unpacking = false;
 static bool g_unpackCancelled = false; // the last ExtractZipMember stopped because it was asked to
+
+// ---------------------------------------------------------------------------
+// The files of a solid RAR, together - see DlcBlock and RarUnpackBlock
+// ---------------------------------------------------------------------------
+
+// Each piece is a download of its own, with its connections to open again, so
+// not small; and FATX stops short of 4 GB.
+#define BLOCK_PIECE (1024ULL * 1024 * 1024)
+
+// The start of its pieces' names, for a pack: what makes them this file's and
+// no other's. The stretch's own start follows, as a pack can have several.
+static std::string BlockPiecesPrefix(const DlcRarMatch &pack)
+{
+    char what[sizeof(pack.item) + sizeof(pack.filename) + 32];
+    _snprintf(what, sizeof(what), "%s/%s:%I64u", pack.item, pack.filename, pack.size);
+    what[sizeof(what) - 1] = '\0';
+    char name[16];
+    _snprintf(name, sizeof(name), "%08lX-", crc32(crc32(0L, Z_NULL, 0), (const Bytef *)what, (uInt)strlen(what)));
+    return name;
+}
+
+static std::string BlockPiecesPath(const DlcRarMatch &pack, unsigned long long from, const std::string &contentBasePath)
+{
+    char start[24];
+    _snprintf(start, sizeof(start), "%I64X", from);
+    start[sizeof(start) - 1] = '\0';
+    return PackedPathFor(contentBasePath + "\\" + BlockPiecesPrefix(pack) + start);
+}
+
+static unsigned long long BlockPieceSize(const RarPieces &pieces, int piece)
+{
+    const unsigned long long left = pieces.to - pieces.from - piece * pieces.pieceSize;
+    return left < pieces.pieceSize ? left : pieces.pieceSize;
+}
+
+// How much of a piece is on the drive. One that an earlier download, of more
+// of the pack, took further counts as whole.
+static unsigned long long BlockPieceStaged(const RarPieces &pieces, int piece)
+{
+    char path[600];
+    RarPiecePath(pieces, piece, path, sizeof(path));
+    unsigned long long staged = 0;
+    FileSizeOnDisk(path, &staged);
+    const unsigned long long size = BlockPieceSize(pieces, piece);
+    return staged < size ? staged : size;
+}
+
+static int BlockPieceCount(const RarPieces &pieces)
+{
+    return (int)((pieces.to - pieces.from + pieces.pieceSize - 1) / pieces.pieceSize);
+}
+
+bool DlcBlockOf(const DlcRarMatch &pack, const DlcMember *members, const bool *done, int count, int member,
+                const std::string &contentBasePath, DlcBlock *out)
+{
+    bool solid = false;
+    out->count = 0;
+    out->from = members[member].solidStart;
+    out->to = out->staged = 0;
+    for (int i = 0; i < count && i < MAX_DLC_MEMBERS; ++i)
+    {
+        const DlcMember &m = members[i];
+        if (done[i] || m.inZip || m.stored || !m.canUnpack || m.solidStart != out->from)
+            continue;
+        out->members[out->count++] = i;
+        out->to = m.dataEnd;
+        solid = solid || m.solid;
+    }
+    if (!solid || done[member] || members[member].stored || !members[member].canUnpack)
+        return false;
+
+    RarPieces pieces;
+    const std::string path = BlockPiecesPath(pack, out->from, contentBasePath);
+    pieces.path = path.c_str();
+    pieces.from = out->from;
+    pieces.to = out->to;
+    pieces.pieceSize = BLOCK_PIECE;
+    for (int i = 0; !path.empty() && i < BlockPieceCount(pieces); ++i)
+        out->staged += BlockPieceStaged(pieces, i);
+    return true;
+}
+
+// One at a time, the download worker's, as g_overlap is.
+struct BlockUnpack
+{
+    RarPieces pieces;
+    RarBlockFile files[MAX_DLC_MEMBERS];
+    std::string names[MAX_DLC_MEMBERS], tempPaths[MAX_DLC_MEMBERS], destPaths[MAX_DLC_MEMBERS];
+    bool installed[MAX_DLC_MEMBERS];
+    int count;
+    RarUnpackResult result;
+    volatile long finished; // the unpacking thread is done, `result` says how
+    DownloadProgressFn progressFn;
+    unsigned long long total, before; // of the download, and of it the pieces before the one that's coming
+    unsigned long long logged;
+    DWORD started;
+    void (*printFunction)(const char *_format, ...);
+};
+static BlockUnpack *g_block = NULL;
+
+// The unpacking thread's, as OverlapUnpackProgress is.
+static bool BlockUnpackProgress(unsigned long long done, unsigned long long total)
+{
+    const long state = InterlockedCompareExchange(&g_block->pieces.state, 0, 0);
+    if (state == RAR_FEED_STOPPED)
+        return false;
+
+    const DWORD elapsed = GetTickCount() - g_block->started;
+    if (done >= g_block->logged + 256ULL * 1024 * 1024 || done == total)
+    {
+        g_block->printFunction("  [unpack] %I64u of %I64u MB, %I64u KB/s\n", done / (1024 * 1024), total / (1024 * 1024),
+                               elapsed > 0 ? done / elapsed : 0);
+        g_block->logged = done;
+    }
+
+    if (state == RAR_FEED_COMPLETE && g_block->progressFn != NULL)
+    {
+        const unsigned long long speed = elapsed > 0 ? done * 1000 / elapsed : 0;
+        return g_block->progressFn(done, total, speed, speed > 0 ? (total - done) / speed : 0);
+    }
+    return true;
+}
+
+static bool BlockFileDone(int n)
+{
+    if (!MoveIntoPlace(g_block->tempPaths[n], g_block->destPaths[n], g_block->printFunction))
+        return false;
+    g_block->installed[n] = true;
+    g_block->printFunction("  Installed %s, %d of the %d\n", g_block->destPaths[n].c_str(), n + 1, g_block->count);
+    return true;
+}
+
+static DWORD WINAPI BlockUnpackEntry(LPVOID)
+{
+    g_block->result = RarUnpackBlock(&g_block->pieces, g_block->files, g_block->count, BlockUnpackProgress, BlockFileDone,
+                                     g_block->printFunction);
+    InterlockedExchange(&g_block->finished, 1);
+    return 0;
+}
+
+// One piece's progress, as the whole stretch's. Stops if the unpacking has
+// failed, as OverlapDownloadProgress does.
+static bool BlockDownloadProgress(unsigned long long bytesDone, unsigned long long, unsigned long long bytesPerSec,
+                                  unsigned long long)
+{
+    if (InterlockedCompareExchange(&g_block->finished, 0, 0) != 0 && g_block->result != RAR_UNPACK_OK)
+        return false;
+    const unsigned long long done = g_block->before + bytesDone;
+    return g_block->progressFn == NULL ||
+           g_block->progressFn(done, g_block->total, bytesPerSec,
+                               bytesPerSec > 0 && g_block->total > done ? (g_block->total - done) / bytesPerSec : 0);
+}
+
+// The pieces that aren't here yet, in order. 206 once they all are, or the
+// status that stopped it.
+static int DownloadBlockPieces(const std::string &rarUrl, const std::string &contentBasePath, const char *authHeader,
+                               void printFunction(const char *_format, ...))
+{
+    const RarPieces &pieces = g_block->pieces;
+    const int count = BlockPieceCount(pieces);
+    unsigned long long missing = 0;
+    for (int i = 0; i < count; ++i)
+        missing += BlockPieceSize(pieces, i) - BlockPieceStaged(pieces, i);
+
+    for (int i = 0; i < count; ++i)
+    {
+        const unsigned long long size = BlockPieceSize(pieces, i);
+        const unsigned long long left = size - BlockPieceStaged(pieces, i);
+        if (left > 0)
+        {
+            char path[600];
+            RarPiecePath(pieces, i, path, sizeof(path));
+            missing -= left;
+            const int status = DownloadFileRange(rarUrl, pieces.from + i * pieces.pieceSize, size, path,
+                                                 contentBasePath + "\\", missing, authHeader, printFunction,
+                                                 BlockDownloadProgress, size);
+            if (status != 206)
+                return status;
+        }
+        g_block->before += size;
+    }
+    return 206;
+}
+
+static void DeleteBlockPieces(const RarPieces &pieces)
+{
+    for (int i = 0; i < BlockPieceCount(pieces); ++i)
+    {
+        char path[600];
+        RarPiecePath(pieces, i, path, sizeof(path));
+        DeleteFileA(path);
+    }
+}
+
+void ForgetDlcDownload(const DlcRarMatch &pack, const DlcMember *member, const std::string &contentBasePath)
+{
+    if (member != NULL)
+    {
+        const std::string destPath = DlcMemberDestination(*member, contentBasePath);
+        DeleteFileA(StagingPathFor(destPath).c_str());
+        DeleteFileA(PackedPathFor(destPath).c_str());
+        if (member->inZip)
+            DeleteFileA(TitleUpdateZipStagingPath(destPath, pack.filename).c_str());
+    }
+
+    // The pieces of a solid one, whichever of its members were wanted.
+    const std::string prefix = BlockPiecesPrefix(pack);
+    const std::string any = PackedPathFor(contentBasePath + "\\*");
+    std::vector<std::string> names;
+    WIN32_FIND_DATAA found;
+    HANDLE find = any.empty() ? INVALID_HANDLE_VALUE : FindFirstFileA(any.c_str(), &found);
+    if (find == INVALID_HANDLE_VALUE)
+        return;
+    do
+    {
+        if (strncmp(found.cFileName, prefix.c_str(), prefix.size()) == 0)
+            names.push_back(found.cFileName);
+    } while (FindNextFileA(find, &found));
+    FindClose(find);
+    for (size_t i = 0; i < names.size(); ++i)
+        DeleteFileA((any.substr(0, any.size() - 1) + names[i]).c_str());
+}
+
+DlcBlockResult DownloadDlcBlock(const DlcRarMatch &pack, const DlcMember *members, const DlcBlock &block,
+                                const std::vector<RarHeaderCopy> &headers, const std::string &contentBasePath,
+                                const char *authHeader, void printFunction(const char *_format, ...),
+                                DownloadProgressFn progressFn, bool *installed)
+{
+    g_keysRejected = false;
+    g_diskFull = false;
+    g_tooLarge = false;
+
+    const std::string path = BlockPiecesPath(pack, block.from, contentBasePath);
+    if (path.empty())
+    {
+        printFunction("ERROR: no drive in destination path: %s\n", contentBasePath.c_str());
+        return DLC_BLOCK_STOPPED;
+    }
+
+    // Static for its size, and only ever the download worker's.
+    static BlockUnpack b;
+    b.pieces.path = path.c_str();
+    b.pieces.from = block.from;
+    b.pieces.to = block.to;
+    b.pieces.pieceSize = BLOCK_PIECE;
+    b.pieces.headers = &headers;
+    b.pieces.state = RAR_FEED_DOWNLOADING;
+    b.count = block.count;
+    for (int i = 0; i < block.count; ++i)
+    {
+        std::string url;
+        if (!PrepareMember(pack, members[block.members[i]], contentBasePath, &url, &b.destPaths[i], printFunction))
+            return DLC_BLOCK_STOPPED;
+        b.names[i] = members[block.members[i]].internalPath;
+        b.tempPaths[i] = StagingPathFor(b.destPaths[i]);
+        b.files[i].name = b.names[i].c_str();
+        b.files[i].outPath = b.tempPaths[i].c_str();
+        b.installed[i] = false;
+    }
+    b.result = RAR_UNPACK_BAD_DATA;
+    b.finished = 0;
+    b.progressFn = progressFn;
+    b.total = block.to - block.from;
+    b.before = b.logged = 0;
+    b.started = GetTickCount();
+    b.printFunction = printFunction;
+    g_block = &b;
+
+    printFunction("  A solid RAR: %d file(s) out of one download of %I64u bytes, %I64u of them here already\n",
+                  block.count, b.total, block.staged);
+
+    HANDLE thread = CreateThread(NULL, 256 * 1024, BlockUnpackEntry, NULL, CREATE_SUSPENDED, NULL);
+    if (thread == NULL)
+    {
+        g_block = NULL;
+        printFunction("ERROR: couldn't start the unpacking thread\n");
+        return DLC_BLOCK_STOPPED;
+    }
+    XSetThreadProcessor(thread, 2); // as DownloadAndUnpackTogether's
+    ResumeThread(thread);
+
+    const int status = DownloadBlockPieces(PackUrl(pack), contentBasePath, authHeader, printFunction);
+    const DWORD downloaded = (GetTickCount() - b.started) / 1000;
+    const bool unpackFailedFirst = InterlockedCompareExchange(&b.finished, 0, 0) != 0 && b.result != RAR_UNPACK_OK;
+
+    g_unpacking = status == 206;
+    InterlockedExchange(&b.pieces.state, status == 206 ? RAR_FEED_COMPLETE : RAR_FEED_STOPPED);
+    WaitForSingleObject(thread, INFINITE);
+    CloseHandle(thread);
+    g_unpacking = false;
+    g_block = NULL;
+
+    const DWORD took = (GetTickCount() - b.started) / 1000;
+    printFunction("  Download took %lu:%02lu, download and unpacking together %lu:%02lu (status %d, unpack result %d)\n",
+                  downloaded / 60, downloaded % 60, took / 60, took % 60, status, (int)b.result);
+
+    for (int i = 0; i < block.count; ++i)
+    {
+        const DlcMember &m = members[block.members[i]];
+        if (b.installed[i])
+            installed[block.members[i]] = true;
+        else if (!DlcMemberIsInstalled(m, contentBasePath))
+            DeleteFileA(b.destPaths[i].c_str()); // a broken earlier copy, as in DownloadDlcMember
+    }
+
+    // Stopped on its own account: see DownloadAndUnpackTogether.
+    if (status != 206 && !unpackFailedFirst)
+        return DLC_BLOCK_STOPPED;
+
+    switch (b.result)
+    {
+    case RAR_UNPACK_OK:
+        DeleteBlockPieces(b.pieces);
+        return DLC_BLOCK_OK;
+
+    case RAR_UNPACK_CANCELLED:
+        return DLC_BLOCK_STOPPED;
+
+    case RAR_UNPACK_WRITE_FAILED:
+    {
+        unsigned long long needed = 0, freeSpace = 0;
+        for (int i = 0; i < block.count; ++i)
+            needed += b.installed[i] ? 0 : members[block.members[i]].unpSize;
+        if (DriveFreeSpace(contentBasePath, &freeSpace) && freeSpace < needed + DISK_SPACE_MARGIN)
+        {
+            g_diskFull = true;
+            g_diskNeeded = needed;
+            g_diskFree = freeSpace;
+        }
+        return DLC_BLOCK_STOPPED;
+    }
+
+    case RAR_UNPACK_UNSUPPORTED:
+        DeleteBlockPieces(b.pieces);
+        return DLC_BLOCK_UNSUPPORTED;
+
+    default:
+        // Bad data: it can't be told which piece, so the next try fetches
+        // them all again.
+        DeleteBlockPieces(b.pieces);
+        return DLC_BLOCK_STOPPED;
+    }
+}
 
 // Below, with the title updates' zips.
 static bool ExtractZipMember(const std::string &zipPath, const TitleUpdateMember &member,

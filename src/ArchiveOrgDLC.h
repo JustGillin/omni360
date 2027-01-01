@@ -2,8 +2,10 @@
 #define ARCHIVE_ORG_DLC_H
 
 #include <string>
+#include <vector>
 
 #include "downloadFile.h" // DownloadProgressFn, for DownloadDlcMember's progress callback
+#include "RarUnpack.h"    // RarHeaderCopy
 
 // Every file in msx360gcdlc is marked "private":"true" in its own metadata,
 // and a real, fully anonymous (no cookies at all) request to its /download/
@@ -140,11 +142,13 @@ struct DlcMember
     // For unpacking it on the console instead (see RarUnpack.h): where its
     // header starts in the RAR, and where its data ends. headLen is how much
     // of the RAR comes before the first entry - its signature and main header.
-    // A solid member is decoded carrying on from the ones before it, so its
-    // download starts at headLen instead of at its own header. canUnpack is
-    // false for encrypted members and ones split across volumes.
+    // A solid member is decoded carrying on from the ones before it, back to
+    // the one at solidStart - its own headerStart for a member that isn't
+    // solid. Those go together: see DlcBlock. canUnpack is false for encrypted
+    // members and ones split across volumes.
     bool canUnpack;
     bool solid;
+    unsigned long long solidStart;
     unsigned long long headerStart;
     unsigned long long dataEnd;
     unsigned long headLen;
@@ -225,13 +229,15 @@ int FindDlcRarFilenames(const std::string &gameName, const std::string &editionN
 // Return true to carry on, false to cancel - ListDlcMembers then returns -1.
 // It is only asked between headers, so a cancel lands once the request in
 // flight has come back.
+//
+// outHeaders, if given, gets a copy of every header read, for DownloadDlcBlock.
 typedef bool (*ListMembersProgressFn)(unsigned long long bytesScanned, unsigned long long archiveSize,
                                       int filesToInstall, int avatarItemsSkipped);
 
 int ListDlcMembers(const DlcRarMatch &pack,
                    DlcMember *outMembers, int maxMembers,
                    const char *authHeader, void printFunction(const char *_format, ...),
-                   ListMembersProgressFn progressFn = NULL);
+                   ListMembersProgressFn progressFn = NULL, std::vector<RarHeaderCopy> *outHeaders = NULL);
 
 // Downloads one already-identified DLC member and writes it to
 // contentBasePath + "\" + member's own internal path from its TitleID folder
@@ -255,13 +261,52 @@ bool DownloadDlcMember(const DlcRarMatch &pack, const DlcMember &member,
                        void printFunction(const char *_format, ...),
                        DownloadProgressFn progressFn = NULL);
 
+// Not for a solid member, whose own bytes aren't enough: DownloadDlcBlock.
+
+// The members of a solid RAR still to install that are unpacked in one go -
+// see RarUnpackBlock for why.
+struct DlcBlock
+{
+    int members[MAX_DLC_MEMBERS]; // their places in the list, in the RAR's order
+    int count;
+    unsigned long long from, to;  // the stretch of the RAR that's downloaded for them
+    unsigned long long staged;    // how much of that is on the drive already
+};
+
+// The block members[member] is in, of those not in done[]. False if it can be
+// installed by itself, by DownloadDlcMember.
+bool DlcBlockOf(const DlcRarMatch &pack, const DlcMember *members, const bool *done, int count, int member,
+                const std::string &contentBasePath, DlcBlock *out);
+
+enum DlcBlockResult
+{
+    DLC_BLOCK_OK,
+    DLC_BLOCK_STOPPED,     // cancelled, or the download failed - what's here stays for the next try
+    DLC_BLOCK_UNSUPPORTED  // not in a way dmc_unrar can unpack; archive.org may still be able to
+};
+
+// Downloads the block's stretch of the RAR, unpacking its members as it lands,
+// and sets installed[] for each that is. headers are ListDlcMembers'.
+// progressFn is given the bytes of the whole stretch, with those that were on
+// the drive already counted in; then, once it's all here, of what's left to
+// unpack (ArchiveOrgUnpacking).
+DlcBlockResult DownloadDlcBlock(const DlcRarMatch &pack, const DlcMember *members, const DlcBlock &block,
+                                const std::vector<RarHeaderCopy> &headers, const std::string &contentBasePath,
+                                const char *authHeader, void printFunction(const char *_format, ...),
+                                DownloadProgressFn progressFn, bool *installed);
+
+// What downloading pack has left on the drive: for a download that was
+// cancelled, rather than paused or cut off. `member` is the one it was on, or
+// NULL for only what belongs to the pack as a whole.
+void ForgetDlcDownload(const DlcRarMatch &pack, const DlcMember *member, const std::string &contentBasePath);
+
 // Whether DownloadDlcMember unpacks this member on the console - compressed,
 // not encrypted, in one volume. Its download then sits on the drive beside the
 // unpacked copy until it's done.
 bool DlcMemberUnpackedHere(const DlcMember &member);
 
 // What DownloadDlcMember fetches for it: the compressed range when it's
-// unpacked here (everything before it too, in a solid archive), else the file.
+// unpacked here, else the file.
 unsigned long long DlcMemberDownloadSize(const DlcMember &member);
 
 // True if this member is already sitting at its destination at the expected

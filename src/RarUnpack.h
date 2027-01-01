@@ -12,7 +12,10 @@
 //
 // RarUnpackFrom does the unpacking, from any RarUnpackInput into any
 // RarUnpackOutput. RarUnpackMember is that for DLC: from a file on the drive
-// to a file on the drive.
+// to a file on the drive. RarUnpackBlock does several DLC files at once, out
+// of a solid RAR.
+
+#include <vector>
 
 // Called as the file is written; return false to cancel.
 typedef bool (*RarUnpackProgressFn)(unsigned long long bytesWritten, unsigned long long bytesTotal);
@@ -114,12 +117,10 @@ RarUnpackResult RarUnpackAll(RarUnpackAllInput *in, const char *destDir, void pr
 //   head        the start of the real RAR - its signature and main header,
 //               held in memory
 //   packedPath  a file holding the rest: the member's own header and its
-//               compressed data, and anything before it that the download
-//               included
+//               compressed data
 //
-// For a member that doesn't depend on the ones before it, that is the head
-// plus just its own header and data. A solid member needs every member before
-// it decoded first, so its range starts right after the head.
+// That is enough for a member that doesn't depend on the ones before it. The
+// files of a solid RAR do: see RarUnpackBlock.
 
 // For unpacking while packedPath is still downloading. The unpacker reads the
 // file as it grows, waiting whenever it catches up, until the downloading
@@ -139,5 +140,57 @@ struct RarUnpackFeed
 RarUnpackResult RarUnpackMember(const unsigned char *head, unsigned long headLen, const char *packedPath,
                                 const char *memberName, const char *outPath, RarUnpackProgressFn progressFn,
                                 void printFunction(const char *_format, ...), RarUnpackFeed *feed = NULL);
+
+// ---------------------------------------------------------------------------
+// DLC out of a solid RAR: several files, in one go
+// ---------------------------------------------------------------------------
+//
+// In a solid RAR each file carries on from the one before it, so the last one
+// can't be unpacked without decoding them all. Taken a file at a time, each
+// fetched everything before it again: Sleeping Dogs' 23 files came to 74 GB
+// of downloads from a 6.8 GB RAR (issues #220 and #223). So the stretch of
+// the RAR that holds the files wanted is downloaded once, and they're unpacked
+// out of it in order, as it lands.
+//
+// The stretch is kept in pieces, since FATX can't hold a file of 4 GB. They
+// stay until everything is out, so that a download that was stopped carries on
+// from there.
+
+// A header of the RAR, from the walk that listed it (ListDlcMembers).
+// dmc_unrar reads every header before it unpacks anything, and without these
+// it would wait for the last file's to be downloaded.
+struct RarHeaderCopy
+{
+    unsigned long long offset; // in the RAR
+    std::vector<unsigned char> bytes;
+};
+
+struct RarPieces
+{
+    const char *path;             // piece n is this and "-00", "-01"...
+    unsigned long long from, to;  // the stretch of the RAR they hold
+    unsigned long long pieceSize; // of each but the last
+    const std::vector<RarHeaderCopy> *headers;
+    volatile long state;          // RAR_FEED_*, set with InterlockedExchange
+};
+
+void RarPiecePath(const RarPieces &pieces, int piece, char *out, size_t outSize);
+
+struct RarBlockFile
+{
+    const char *name;    // its path inside the RAR
+    const char *outPath; // the file it's unpacked to, replacing it
+};
+
+// Called with its number once files[n] is whole, and closed; false is a
+// failure to write it.
+typedef bool (*RarFileDoneFn)(int n);
+
+// Unpacks files[0..count) out of the pieces, checking their CRCs. progressFn's
+// bytes are of everything decoded, which the files in between are too. Those
+// already done stay, whatever this returns.
+RarUnpackResult RarUnpackBlock(const RarPieces *pieces, const RarBlockFile *files, int count,
+                               RarUnpackProgressFn progressFn, RarFileDoneFn doneFn,
+                               void printFunction(const char *_format, ...));
 
 #endif

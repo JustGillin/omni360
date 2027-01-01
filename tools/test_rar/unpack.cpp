@@ -10,7 +10,7 @@
 #define DMC_UNRAR_DISABLE_BE32TOH_BE64TOH 1
 #define DMC_HAS_LARGE_FILE_SUPPORT 1
 #define DMC_UNRAR_MAX_DICT_SIZE (64u * 1024u * 1024u)
-#define DMC_UNRAR_MAX_COMPRESSION_RATIO (10000u) // as src/RarUnpack.cpp
+#define DMC_UNRAR_MAX_COMPRESSION_RATIO (40000u) // more than src/RarUnpack.cpp's: run_test.py packs blank files
 #define DMC_UNRAR_BS_BUFFER_SIZE (16 * 1024)
 #include DMC_UNRAR_SOURCE
 

@@ -14,6 +14,7 @@ DESCRIPTION : the download queue - DLC packs and title updates, installed one
 #include "SevenZip.h"
 #include "TransferMeter.h" // the speed and time left on the Queue
 #include "ZipExtract.h"
+#include "Behind.h"       // RunBehind - a cancelled download deleted
 #include "QueueState.h"   // the jobs, kept between runs
 #include "OutputConsole.h"
 #include "zlib/zlib.h"    // crc32, to name a download's staging file
@@ -505,6 +506,52 @@ static bool PackFileProgress(unsigned long long bytesDone, unsigned long long by
     return WorkerDownloadProgress(bytesDone, bytesTotal, bytesPerSec, secondsRemaining);
 }
 
+// The same for the files of a solid pack, which are one download
+// (DownloadDlcBlock): the bytes are of all of it, and the file named is the one
+// being downloaded. The bar is the block's.
+static const DlcBlock *g_packBlock = NULL;
+
+static void FileOfPhase(int file, int files, char *out, size_t outSize)
+{
+    char n1[16], n2[16];
+    _snprintf(n1, sizeof(n1), "%d", file + 1);
+    n1[sizeof(n1) - 1] = '\0';
+    _snprintf(n2, sizeof(n2), "%d", files);
+    n2[sizeof(n2) - 1] = '\0';
+    TrFormat(out, outSize, STR_DOWNLOADING_FILE_OF, n1, n2);
+}
+
+static int BlockFileAt(unsigned long long bytesDone)
+{
+    int at = 0;
+    while (at + 1 < g_packBlock->count &&
+           g_members[g_packBlock->members[at]].dataEnd <= g_packBlock->from + bytesDone)
+        ++at;
+    return g_packBlock->members[at];
+}
+
+static bool PackBlockProgress(unsigned long long bytesDone, unsigned long long bytesTotal,
+                              unsigned long long bytesPerSec, unsigned long long secondsRemaining)
+{
+    const bool unpacking = ArchiveOrgUnpacking();
+    if (unpacking && !g_packUnpacking)
+    {
+        g_packUnpacking = true;
+        SetActivePhase(Tr(STR_UNPACKING), PACK_STEP_FILES, PACK_STEP_COUNT, 0, 1, 0.0f);
+    }
+    else if (!unpacking && BlockFileAt(bytesDone) != g_packFile)
+    {
+        g_packFile = BlockFileAt(bytesDone);
+        char phase[64];
+        FileOfPhase(g_packFile, g_packFiles, phase, sizeof(phase));
+        EnterCriticalSection(&g_lock);
+        if (g_activeSlot >= 0 && !g_jobs[g_activeSlot].pauseRequested)
+            CopyText(g_jobs[g_activeSlot].view.phase, sizeof(g_jobs[g_activeSlot].view.phase), phase);
+        LeaveCriticalSection(&g_lock);
+    }
+    return WorkerDownloadProgress(bytesDone, bytesTotal, bytesPerSec, secondsRemaining);
+}
+
 // Every file inside one pack. What DownloadOnePack in main.cpp used to do on
 // the UI thread, with every message it showed turned into a result instead.
 static void RunDlcPack(const QueueJob &job, JobResult &result)
@@ -514,7 +561,8 @@ static void RunDlcPack(const QueueJob &job, JobResult &result)
 
     SetActivePhase(Tr(STR_READING_THE_FILE_LIST), PACK_STEP_LISTING, PACK_STEP_COUNT, 0, 0, -1.0f);
 
-    int memberCount = ListDlcMembers(pack, g_members, MAX_DLC_MEMBERS, auth, dprintf, WorkerListProgress);
+    std::vector<RarHeaderCopy> headers;
+    int memberCount = ListDlcMembers(pack, g_members, MAX_DLC_MEMBERS, auth, dprintf, WorkerListProgress, &headers);
 
     if (ActiveJobCancelled())
     {
@@ -575,16 +623,32 @@ static void RunDlcPack(const QueueJob &job, JobResult &result)
     // partway would leave a pack half installed, after a long wait. Files
     // already on the console don't count - they won't be fetched again. A
     // file unpacked here has its download on the drive beside it until it's
-    // done, one file at a time, so the biggest of those counts too.
+    // done, one file at a time, so the biggest of those counts too - and a
+    // solid pack's is all of it, less what an earlier try left there.
+    static bool settled[MAX_DLC_MEMBERS]; // installed, or nothing more to try
+    DlcBlock block;
+    bool inBlock = false;
     unsigned long long needed = 0;
     unsigned long long biggestDownload = 0;
+    int alreadyThere = 0;
     for (int f = 0; f < memberCount; ++f)
     {
-        if (DlcMemberIsInstalled(g_members[f], g_contentBasePath))
+        settled[f] = DlcMemberIsInstalled(g_members[f], g_contentBasePath);
+        alreadyThere += settled[f] ? 1 : 0;
+    }
+    for (int f = 0; f < memberCount; ++f)
+    {
+        if (settled[f])
             continue;
         needed += g_members[f].unpSize;
-        if (DlcMemberUnpackedHere(g_members[f]) && DlcMemberDownloadSize(g_members[f]) > biggestDownload)
-            biggestDownload = DlcMemberDownloadSize(g_members[f]);
+        unsigned long long download = DlcMemberUnpackedHere(g_members[f]) ? DlcMemberDownloadSize(g_members[f]) : 0;
+        if (inBlock && g_members[f].solidStart == block.from)
+            continue; // counted with the block's first
+        inBlock = DlcBlockOf(pack, g_members, settled, memberCount, f, g_contentBasePath, &block);
+        if (inBlock)
+            download = block.to - block.from - block.staged;
+        if (download > biggestDownload)
+            biggestDownload = download;
     }
     needed += biggestDownload;
 
@@ -600,7 +664,6 @@ static void RunDlcPack(const QueueJob &job, JobResult &result)
 
     int failures = 0;
     int tooLarge = 0;
-    int alreadyThere = 0;
     int installedNow = 0;
 
     for (int f = 0; f < memberCount; ++f)
@@ -609,46 +672,79 @@ static void RunDlcPack(const QueueJob &job, JobResult &result)
         // queueing a pack again cheap instead of a full re-download, and makes
         // a cancelled pack resume from the file it stopped on. The size check
         // inside DlcMemberIsInstalled is what stops a half-written file from
-        // being mistaken for a finished one.
-        if (DlcMemberIsInstalled(g_members[f], g_contentBasePath))
-        {
-            alreadyThere++;
+        // being mistaken for a finished one. Or it went with a solid pack's
+        // others.
+        if (settled[f])
             continue;
-        }
 
-        char phase[64];
-        char n1[16], n2[16];
-        _snprintf(n1, sizeof(n1), "%d", f + 1);
-        n1[sizeof(n1) - 1] = '\0';
-        _snprintf(n2, sizeof(n2), "%d", memberCount);
-        n2[sizeof(n2) - 1] = '\0';
-        // "Downloading" for a pack of one file - a game's - and which file
-        // for more; "File 1 of 1" said nothing.
-        if (memberCount == 1)
-            _snprintf(phase, sizeof(phase), "%s", Tr(STR_LIB_DOWNLOADING));
-        else
-            TrFormat(phase, sizeof(phase), STR_DOWNLOADING_FILE_OF, n1, n2);
-        phase[sizeof(phase) - 1] = '\0';
-        SetActivePhase(phase, PACK_STEP_FILES, PACK_STEP_COUNT, f, memberCount, (float)f / (float)memberCount);
         g_packFile = f;
         g_packFiles = memberCount;
         g_packUnpacking = false;
 
-        if (DownloadDlcMember(pack, g_members[f], g_contentBasePath, auth, dprintf,
-                              PackFileProgress))
+        int failed = 1;
+        bool together = DlcBlockOf(pack, g_members, settled, memberCount, f, g_contentBasePath, &block);
+        if (together)
         {
-            installedNow++;
-            continue;
+            // The rest of a solid pack, in one go. The bar starts from what
+            // an earlier try got.
+            g_packBlock = &block;
+            g_packFile = BlockFileAt(block.staged);
+            char phase[64];
+            FileOfPhase(g_packFile, memberCount, phase, sizeof(phase));
+            SetActivePhase(phase, PACK_STEP_FILES, PACK_STEP_COUNT, 0, 1,
+                           (float)((double)block.staged / (double)(block.to - block.from)));
+
+            const DlcBlockResult got = DownloadDlcBlock(pack, g_members, block, headers, g_contentBasePath, auth, dprintf,
+                                                        PackBlockProgress, settled);
+            failed = 0;
+            for (int i = 0; i < block.count; ++i)
+            {
+                const int m = block.members[i];
+                if (settled[m])
+                    installedNow++;
+                else if (got == DLC_BLOCK_UNSUPPORTED)
+                    g_members[m].canUnpack = false; // archive.org can still be asked, a file at a time
+                else
+                {
+                    settled[m] = true;
+                    failed++;
+                }
+            }
+            together = got != DLC_BLOCK_UNSUPPORTED;
+            g_packBlock = NULL;
+            g_packFile = f;
+            g_packUnpacking = false;
         }
+        if (!together)
+        {
+            // "Downloading" for a pack of one file - a game's - and which
+            // file for more; "File 1 of 1" said nothing.
+            char phase[64];
+            if (memberCount == 1)
+                CopyText(phase, sizeof(phase), Tr(STR_LIB_DOWNLOADING));
+            else
+                FileOfPhase(f, memberCount, phase, sizeof(phase));
+            SetActivePhase(phase, PACK_STEP_FILES, PACK_STEP_COUNT, f, memberCount, (float)f / (float)memberCount);
+
+            settled[f] = true;
+            failed = DownloadDlcMember(pack, g_members[f], g_contentBasePath, auth, dprintf, PackFileProgress) ? 0 : 1;
+            installedNow += 1 - failed;
+        }
+        if (failed == 0)
+            continue;
 
         if (ActiveJobCancelled())
         {
+            // For good, and what was coming isn't wanted: a solid pack's is
+            // gigabytes.
+            if (!ActiveJobStoppingForNow())
+                ForgetDlcDownload(pack, &g_members[f], g_contentBasePath);
             SetResult(result, QUEUE_OUTCOME_CANCELLED, Tr(STR_CANCELLED),
                       installedNow > 0 ? Tr(STR_FILES_THAT_ALREADY_FINISHED_STAY) : Tr(STR_NOTHING_WAS_INSTALLED));
             return;
         }
 
-        dprintf("  Failed: %s\n", g_members[f].internalPath);
+        dprintf("  Failed: %s, %d file(s)\n", g_members[f].internalPath, failed);
 
         // Stop at the first refusal instead of trying the rest - they'd all
         // be refused, one slow round trip each.
@@ -673,7 +769,7 @@ static void RunDlcPack(const QueueJob &job, JobResult &result)
         if (ArchiveOrgDlcTooLarge())
             tooLarge++;
 
-        failures++;
+        failures += failed;
     }
 
     if (alreadyThere > 0)
@@ -2267,11 +2363,27 @@ int RunnableDownloadCount()
     return running;
 }
 
+// What a pack that was paused had downloaded, now that it's cancelled: a solid
+// one's is gigabytes. One that's running deletes its own, in RunDlcPack.
+struct ForgottenPack
+{
+    DlcRarMatch pack;
+    char contentBase[512];
+};
+
+static void ForgetPackBehind(void *with)
+{
+    ForgottenPack *f = (ForgottenPack *)with;
+    ForgetDlcDownload(f->pack, NULL, f->contentBase);
+    free(f);
+}
+
 void CancelQueueJob(int id)
 {
     if (!g_running)
         return;
 
+    ForgottenPack *forget = NULL;
     EnterCriticalSection(&g_lock);
     for (int i = 0; i < MAX_QUEUE_JOBS; ++i)
     {
@@ -2287,6 +2399,12 @@ void CancelQueueJob(int id)
         {
             if (job.kind == QUEUE_JOB_DLC_PACK && job.pack.only[0] == '\0')
                 PcHelperForget(job.pack.item[0] != '\0' ? job.pack.item : "msx360gcdlc", job.pack.filename);
+            if (job.kind == QUEUE_JOB_DLC_PACK && (forget = (ForgottenPack *)malloc(sizeof(*forget))) != NULL)
+            {
+                forget->pack = job.pack;
+                CopyText(forget->contentBase, sizeof(forget->contentBase),
+                         job.contentBase[0] != '\0' ? job.contentBase : g_settingsContentPath);
+            }
 
             // Never started, or not running now, so it can finish right here.
             JobResult result;
@@ -2296,6 +2414,8 @@ void CancelQueueJob(int id)
         break; // an active job's worker finishes it
     }
     LeaveCriticalSection(&g_lock);
+    if (forget != NULL)
+        RunBehind(ForgetPackBehind, forget);
 }
 
 void PauseQueueJob(int id)
