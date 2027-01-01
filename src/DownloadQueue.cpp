@@ -10,6 +10,7 @@ DESCRIPTION : the download queue - DLC packs and title updates, installed one
 #include "Strings.h" // Tr() - every string the UI shows
 #include "PcHelper.h" // a cancelled pack dropped from the PC, and its progress there
 #include "LocalTransfer.h"
+#include "parsing.h" // LogEscapePercent
 #include "downloadFile.h" // FormatBytes, DownloadProgressFn
 #include "HttpPlain.h"    // HttpDownloadPlain, for a homebrew mirror
 #include "SevenZip.h"
@@ -1617,39 +1618,88 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
     SetResult(result, QUEUE_OUTCOME_INSTALLED, Tr(STR_INSTALLED), dest);
 }
 
-static void LocalPhaseAdapter(const char *phase, int fileIndex, int fileCount, float fraction)
+// A game from the PC is one download to whoever's watching, however many files
+// it's in: the bar, the speed and the time left are the whole game's. Under
+// the lock.
+static void NoteLocalBytes(QueueJob &job, unsigned long long bytesDone)
 {
-    SetActivePhase(phase, 0, 1, fileIndex, fileCount, fraction);
+    job.view.bytesDone = bytesDone;
+    job.view.bytesTotal = job.local.size;
+    MeterNote(job.meter, GetTickCount(), 1, bytesDone, job.local.size);
+    SetJobProgress(job, job.local.size > 0 ? (float)((double)bytesDone / (double)job.local.size) : -1.0f);
+}
+
+static void LocalPhase(const char *phase, int fileIndex, int fileCount, unsigned long long bytesDone, bool found)
+{
+    EnterCriticalSection(&g_lock);
+    if (g_activeSlot >= 0)
+    {
+        QueueJob &job = g_jobs[g_activeSlot];
+        job.fileIndex = fileIndex;
+        job.fileCount = fileCount;
+        CopyText(job.view.phase, sizeof(job.view.phase),
+                 (job.pauseRequested && !job.cancelRequested) ? Tr(STR_PAUSING) : phase);
+        job.view.step = 0;
+        job.view.stepCount = 1;
+        if (found)
+            MeterRebase(job.meter); // here since before a pause, so no part of the speed
+        NoteLocalBytes(job, bytesDone);
+    }
+    LeaveCriticalSection(&g_lock);
+}
+
+static bool LocalProgress(unsigned long long bytesDone, unsigned long long, unsigned long long, unsigned long long)
+{
+    bool keepGoing = true;
+    EnterCriticalSection(&g_lock);
+    if (g_activeSlot >= 0)
+    {
+        NoteLocalBytes(g_jobs[g_activeSlot], g_progressBase + bytesDone);
+        keepGoing = !JobShouldStop(g_jobs[g_activeSlot]);
+    }
+    LeaveCriticalSection(&g_lock);
+    return keepGoing;
 }
 
 static void RunLocalTransfer(const QueueJob &job, JobResult &result)
 {
-    EnterCriticalSection(&g_lock);
-    if (g_activeSlot >= 0)
-        g_jobs[g_activeSlot].view.viaPc = true;
-    LeaveCriticalSection(&g_lock);
-
     char dest[600];
     char errDetail[160];
     unsigned long long spaceNeeded = 0, spaceFree = 0;
-    const LocalRunStatus st = RunLocalTransferJob(job.local, WorkerDownloadProgress, ActiveJobCancelled,
-                                                  LocalPhaseAdapter, &g_progressBase,
+    const LocalRunStatus st = RunLocalTransferJob(job.local, LocalProgress, ActiveJobCancelled, LocalPhase,
+                                                  &g_progressBase,
                                                   dest, sizeof(dest), errDetail, sizeof(errDetail),
                                                   &spaceNeeded, &spaceFree);
     g_progressBase = 0;
 
     if (st == LOCAL_RUN_OK)
+    {
+        LocalTransferDone(job.local.id);
         SetResult(result, QUEUE_OUTCOME_INSTALLED, Tr(STR_INSTALLED), dest);
+    }
     else if (st == LOCAL_RUN_CANCELLED)
+    {
+        // For good, it takes back what it copied; paused, or with the app
+        // closing, that stays to carry on from.
+        if (!ActiveJobStoppingForNow())
+            LocalTransferStopped(job.local.id);
         SetResult(result, QUEUE_OUTCOME_CANCELLED, Tr(STR_CANCELLED), "");
+    }
     else if (st == LOCAL_RUN_NO_SPACE)
     {
+        LocalTransferFailed(job.local.id, "space");
         char detail[160];
         NoSpaceDetailForPath(dest, detail, sizeof(detail), spaceNeeded, spaceFree);
         SetResult(result, QUEUE_OUTCOME_NO_SPACE, Tr(STR_NOT_ENOUGH_SPACE), detail);
     }
     else
+    {
+        if (st == LOCAL_RUN_LOST)
+            LocalTransferLost(job.local.id);
+        else
+            LocalTransferFailed(job.local.id, "failed");
         SetResult(result, QUEUE_OUTCOME_FAILED, Tr(STR_FAILED), errDetail);
+    }
 }
 
 // Under the lock. The job's slot stays put while it's active - RemoveQueueJob
@@ -1691,9 +1741,6 @@ static void FinishJob(QueueJob &job, const JobResult &result, bool notify)
     if (job.kind == QUEUE_JOB_DLC_PACK && job.pack.only[0] == '\0' && job.pack.item[0] != '\0' &&
         (result.outcome == QUEUE_OUTCOME_INSTALLED || result.outcome == QUEUE_OUTCOME_ALREADY_INSTALLED))
         PcHelperGameDone(job.pack.item, job.pack.filename);
-    if (job.kind == QUEUE_JOB_LOCAL_TRANSFER && result.outcome == QUEUE_OUTCOME_INSTALLED &&
-        job.local.id[0] != '\0')
-        PcHelperLocalDone(job.local.id);
 
     // One fewer job for the next run to pick up - unless this is the app
     // closing, which SaveQueueStateLocked sits out.
@@ -1816,7 +1863,11 @@ static DWORD WINAPI WorkerEntry(LPVOID)
             continue;
         }
 
-        dprintf("[queue] starting job %d: %s\n", work.id, work.view.title);
+        // A game's or a folder's name can have a '%' in it, which the log
+        // would take for a format: see LogEscapePercent in parsing.h.
+        char safe[400];
+        dprintf("[queue] starting job %d: %s\n", work.id,
+                LogEscapePercent(work.view.title, safe, sizeof(safe)) ? safe : "(long name)");
 
         JobResult result;
         SetResult(result, QUEUE_OUTCOME_FAILED, Tr(STR_FAILED), "");
@@ -1831,7 +1882,8 @@ static DWORD WINAPI WorkerEntry(LPVOID)
             RunTitleUpdate(work, result);
         LeaveLine(LANE_ADDONS);
 
-        dprintf("[queue] job %d finished: %s - %s\n", work.id, result.text, result.detail);
+        dprintf("[queue] job %d finished: %s - %s\n", work.id, result.text,
+                LogEscapePercent(result.detail, safe, sizeof(safe)) ? safe : "(long detail)");
 
         EnterCriticalSection(&g_lock);
 
@@ -2094,6 +2146,13 @@ EnqueueResult EnqueueLocalTransfer(const LocalTransferRequest &req)
         }
     }
 
+    // Sent again, or carried on with after the PC went away: the row of the
+    // last try makes way for this one.
+    for (int i = 0; i < MAX_QUEUE_JOBS; ++i)
+        if (g_jobs[i].used && g_jobs[i].state == QUEUE_FINISHED && g_jobs[i].handedOver &&
+            g_jobs[i].kind == QUEUE_JOB_LOCAL_TRANSFER && strcmp(g_jobs[i].local.id, req.id) == 0)
+            g_jobs[i].used = false;
+
     int slot = FreeSlot();
     if (slot < 0)
     {
@@ -2115,7 +2174,6 @@ EnqueueResult EnqueueLocalTransfer(const LocalTransferRequest &req)
     job.view.titleId = req.titleId[0] != '\0' ? strtoul(req.titleId, NULL, 16) : 0UL;
     CopyText(job.view.gameName, sizeof(job.view.gameName), req.name);
     CopyText(job.view.title, sizeof(job.view.title), req.name);
-    job.view.viaPc = true;
     job.view.bytesTotal = req.size;
     job.view.fraction = -1.0f;
     SyncView(job);
@@ -2504,10 +2562,13 @@ int SnapshotDownloadQueue(QueueJobSnapshot *out, int maxJobs)
                       &out[i].bytesPerSec, &out[i].secondsLeft);
         // The PC helper: an Arcade game, whole DLC pack or port's game coming
         // through it now, or fetched ahead while it waits. (One job runs at a
-        // time, so a routed transfer going is this one's.)
+        // time, so a routed transfer going is this one's.) A game sent from
+        // the PC's page comes no other way.
         out[i].viaPc = job.state == QUEUE_ACTIVE &&
-                       (job.kind == QUEUE_JOB_DLC_PACK || (job.kind == QUEUE_JOB_HOMEBREW && job.homebrew.gameCount > 0)) &&
-                       PcHelperTransferActive();
+                       (job.kind == QUEUE_JOB_LOCAL_TRANSFER ||
+                        ((job.kind == QUEUE_JOB_DLC_PACK ||
+                          (job.kind == QUEUE_JOB_HOMEBREW && job.homebrew.gameCount > 0)) &&
+                         PcHelperTransferActive()));
         out[i].pcKnown = false;
         if ((job.state == QUEUE_WAITING || job.state == QUEUE_PAUSED) && job.kind == QUEUE_JOB_DLC_PACK &&
             job.pack.only[0] == '\0')
@@ -2592,6 +2653,8 @@ void CancelQueueJob(int id)
 
         if (job.state == QUEUE_WAITING || job.state == QUEUE_PAUSED)
         {
+            if (job.kind == QUEUE_JOB_LOCAL_TRANSFER)
+                LocalTransferStopped(job.local.id); // behind this, on a thread of its own
             if (job.kind == QUEUE_JOB_DLC_PACK && job.pack.only[0] == '\0')
                 PcHelperForget(job.pack.item[0] != '\0' ? job.pack.item : "msx360gcdlc", job.pack.filename);
             if (job.kind == QUEUE_JOB_DLC_PACK && (forget = (ForgottenPack *)malloc(sizeof(*forget))) != NULL)

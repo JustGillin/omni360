@@ -12,6 +12,7 @@ package main
 //	GET /pc/local/files?id=<id>&offset=<n>&limit=<m>
 //	GET /pc/local/file/<id>/<rel>
 //	GET /pc/local/done?id=
+//	GET /pc/local/stopped?id=<id>&why=stopped|space|failed
 
 import (
 	"crypto/rand"
@@ -24,6 +25,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -41,7 +43,16 @@ const (
 	localStateReady     = "ready"
 	localStateFailed    = "failed"
 	localStateMissing   = "missing"
+	localStateStopped   = "stopped" // on the Xbox: not sent again until asked
 )
+
+// What the page says went wrong with one that's stopped, by the console's word
+// for it: nothing, if someone stopped it there.
+var localStopped = map[string]string{
+	"stopped": "",
+	"space":   "There isn't enough room on the Xbox. Make some, then send it again.",
+	"failed":  "The Xbox couldn't copy it.",
+}
 
 type localFile struct {
 	Path   string `json:"path"`
@@ -119,7 +130,11 @@ func newLocalQueue(dir string) *localQueue {
 	if b, err := os.ReadFile(q.queuePath); err == nil {
 		var jobs []*localJob
 		if err := json.Unmarshal(b, &jobs); err != nil {
+			// Kept, with the files it's about: without the list, every one of
+			// them would look left over below.
 			log.Printf("couldn't read %s: %v", q.queuePath, err)
+			os.Rename(q.queuePath, q.queuePath+".bad")
+			return q
 		}
 		for _, j := range jobs {
 			if j == nil || j.ID == "" {
@@ -167,7 +182,14 @@ func (q *localQueue) run() {
 
 func (q *localQueue) saveLocked() {
 	b, _ := json.MarshalIndent(q.jobs, "", "  ")
-	if err := os.WriteFile(q.queuePath, b, 0o644); err != nil {
+	// Written beside it and swapped in, so the PC going off halfway leaves
+	// the old list, not half of the new one.
+	tmp := q.queuePath + ".new"
+	err := os.WriteFile(tmp, b, 0o644)
+	if err == nil {
+		err = os.Rename(tmp, q.queuePath)
+	}
+	if err != nil {
 		log.Printf("couldn't save %s: %v", q.queuePath, err)
 	}
 }
@@ -184,7 +206,7 @@ func (q *localQueue) snapshot() []localJob {
 	out := make([]localJob, 0, len(q.jobs))
 	for _, j := range q.jobs {
 		cp := *j
-		if j.State == localStateReady {
+		if j.State == localStateReady || j.State == localStateStopped {
 			if _, err := os.Stat(j.StageDir); err != nil {
 				cp.State = localStateMissing
 			}
@@ -253,28 +275,58 @@ func (q *localQueue) jobFilesPage(id string, offset, limit int) (localFilesPage,
 	return localFilesPage{}, os.ErrNotExist
 }
 
-func (q *localQueue) jobByID(id string) *localJob {
+// The Xbox has stopped copying it. It stays here, and isn't offered again
+// until the page asks for it: otherwise a game stopped on purpose would start
+// by itself the next time Omni360 does.
+func (q *localQueue) stopJob(id, why string) bool {
+	text, ok := localStopped[why]
+	if !ok {
+		text = localStopped["failed"]
+	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	for _, j := range q.jobs {
-		if j.ID == id {
-			return j
+		if j.ID == id && j.State == localStateReady {
+			j.State, j.Error = localStateStopped, text
+			q.saveLocked()
+			log.Printf("%s stopped on the Xbox (%s)", j.Name, why)
+			return true
 		}
 	}
-	return nil
+	return false
+}
+
+func (q *localQueue) sendAgain(id string) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, j := range q.jobs {
+		if j.ID == id && j.State == localStateStopped {
+			j.State, j.Error = localStateReady, ""
+			q.saveLocked()
+			return nil
+		}
+	}
+	return errors.New("That game isn't waiting to be sent again.")
 }
 
 func (q *localQueue) filePath(id, rel string) (string, error) {
-	j := q.jobByID(id)
-	if j == nil || j.State != localStateReady {
+	stage := ""
+	q.mu.Lock()
+	for _, j := range q.jobs {
+		if j.ID == id && j.State == localStateReady {
+			stage = j.StageDir
+		}
+	}
+	q.mu.Unlock()
+	if stage == "" {
 		return "", os.ErrNotExist
 	}
 	clean, err := safeRelPath(rel)
 	if err != nil {
 		return "", err
 	}
-	full := filepath.Join(j.StageDir, filepath.FromSlash(clean))
-	if !strings.HasPrefix(full, j.StageDir+string(os.PathSeparator)) && full != j.StageDir {
+	full := filepath.Join(stage, filepath.FromSlash(clean))
+	if !strings.HasPrefix(full, stage+string(os.PathSeparator)) {
 		return "", errors.New("bad path")
 	}
 	return full, nil
@@ -283,7 +335,8 @@ func (q *localQueue) filePath(id, rel string) (string, error) {
 func safeRelPath(rel string) (string, error) {
 	rel = strings.ReplaceAll(rel, "\\", "/")
 	rel = strings.TrimPrefix(rel, "/")
-	if rel == "" || strings.Contains(rel, "..") {
+	// A colon is a drive, or a second stream of a file, on Windows.
+	if rel == "" || strings.ContainsAny(rel, ":\x00") {
 		return "", errors.New("bad path")
 	}
 	for _, part := range strings.Split(rel, "/") {
@@ -553,7 +606,7 @@ func detectLocal(path string, isDir bool, display string) (kind, name string, er
 		}
 		n := info.Title.Name
 		if n == "" {
-			n = strings.TrimSuffix(display, filepath.Ext(display))
+			n = discName(strings.TrimSuffix(display, filepath.Ext(display)))
 		}
 		if info.Title.ContentType == godContentOG {
 			return localKindGodOG, n, nil
@@ -570,9 +623,32 @@ func detectLocal(path string, isDir bool, display string) (kind, name string, er
 			}
 			return "", "", errors.New("That looks like a GOD header, but its .data folder isn't beside it.")
 		}
+		switch stfs {
+		case stfsSavedGame, stfsProfile:
+			return "", "", errors.New("That's a saved game or a profile, which belongs to one person on the Xbox. Only games, add-ons and updates can be sent.")
+		case stfsInstalledDisc:
+			return "", "", errors.New("That's a disc installed on a hard drive, which still needs its disc. Send the disc's .iso instead.")
+		}
 		return localKindXBLA, n, nil
 	}
 	return "", "", errors.New("Drop an .iso/.xiso, a GOD package, an extracted game folder, or an XBLA/indie package.")
+}
+
+var nameTag = regexp.MustCompile(`\s*(\([^()]*\)|\[[^\[\]]*\])`)
+
+// The game's name in a disc image's file name: "Halo 3 (USA) (En,Fr).iso" is
+// Halo 3. Which disc it is stays, as that tells two of them apart.
+func discName(file string) string {
+	s := strings.TrimSpace(nameTag.ReplaceAllStringFunc(file, func(tag string) string {
+		if strings.Contains(strings.ToLower(tag), "disc") {
+			return tag
+		}
+		return ""
+	}))
+	if s == "" {
+		return file
+	}
+	return s
 }
 
 func sanitizeFolderName(raw string) string {
@@ -625,6 +701,13 @@ func hasDefaultExe(dir string) bool {
 	}
 	return false
 }
+
+// Package types that aren't a game to send.
+const (
+	stfsSavedGame     = 0x00000001
+	stfsInstalledDisc = 0x00004000
+	stfsProfile       = 0x00010000
+)
 
 func inspectStfsFile(path string) (contentType uint32, name string, err error) {
 	f, err := os.Open(path)
@@ -751,17 +834,26 @@ func (q *localQueue) prepareJob(job *localJob) {
 		q.failJob(job, err)
 		return
 	}
+	// Worked out on a copy, as the page and the Xbox read the real one
+	// meanwhile.
 	var err error
-	switch job.Kind {
+	q.mu.Lock()
+	work := *job
+	q.mu.Unlock()
+	switch work.Kind {
 	case localKindGod360, localKindGodOG:
-		err = q.prepareGod(job)
+		err = q.prepareGod(&work)
 	case localKindXBLA:
-		err = q.prepareXbla(job)
+		err = q.prepareXbla(&work)
 	case localKindFolder:
-		err = q.prepareFolder(job)
+		err = q.prepareFolder(&work)
 	default:
 		err = errors.New("unknown job kind")
 	}
+	q.mu.Lock()
+	job.Kind, job.Name, job.Platform = work.Kind, work.Name, work.Platform
+	job.TitleID, job.MediaID, job.ContentType = work.TitleID, work.MediaID, work.ContentType
+	q.mu.Unlock()
 	if err != nil {
 		q.failJob(job, err)
 		return
@@ -771,7 +863,7 @@ func (q *localQueue) prepareJob(job *localJob) {
 	if job.OwnedSource && job.Source != "" && filepath.Clean(job.Source) != filepath.Clean(job.StageDir) {
 		os.RemoveAll(job.Source)
 	}
-	files, size, err := listStageFiles(job.StageDir)
+	files, size, err := listStageFiles(job.StageDir, job.Kind == localKindFolder)
 	if err != nil {
 		q.failJob(job, err)
 		return
@@ -811,7 +903,6 @@ func (q *localQueue) prepareGod(job *localJob) error {
 			if err != nil {
 				return err
 			}
-			q.mu.Lock()
 			job.TitleID = hex8(info.Title.TitleID)
 			job.MediaID = hex8(info.Title.MediaID)
 			job.ContentType = hex8(info.Title.ContentType)
@@ -825,7 +916,6 @@ func (q *localQueue) prepareGod(job *localJob) error {
 			if info.Title.Name != "" {
 				job.Name = info.Title.Name
 			}
-			q.mu.Unlock()
 			_ = header
 			return nil
 		}
@@ -872,12 +962,9 @@ func copyGodPackage(header string, job *localJob) error {
 	if err != nil {
 		return err
 	}
-	head, err := os.ReadFile(header)
+	head, err := readHead(header, 0x364)
 	if err != nil {
 		return err
-	}
-	if len(head) < 0x364 {
-		return errors.New("GOD header is too small")
 	}
 	titleID := be32(head[0x360:])
 	mediaID := be32(head[0x354:])
@@ -911,7 +998,7 @@ func (q *localQueue) prepareXbla(job *localJob) error {
 	if err != nil {
 		return err
 	}
-	head, err := os.ReadFile(job.Source)
+	head, err := readHead(job.Source, 0x364) // not all of it: it can be 2 GB
 	if err != nil {
 		return err
 	}
@@ -919,7 +1006,7 @@ func (q *localQueue) prepareXbla(job *localJob) error {
 	job.TitleID = hex8(titleID)
 	job.ContentType = hex8(ct)
 	job.Platform = "xbla"
-	if ct == 0x00000002 || titleID == 0x584E07D2 {
+	if titleID == 0x584E07D2 { // every indie game's; 00000002 alone is an add-on
 		job.Platform = "xblig"
 	}
 	if name != "" {
@@ -967,7 +1054,23 @@ func fileExistsFold(dir, want string) bool {
 	return false
 }
 
-func listStageFiles(root string) ([]localFile, int64, error) {
+func readHead(path string, n int) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	head := make([]byte, n)
+	if _, err := io.ReadFull(f, head); err != nil {
+		return nil, errors.New("That package is cut short.")
+	}
+	return head, nil
+}
+
+// What the Xbox copies, in this order. The file that makes it a game - a GOD
+// package's header, or a folder's default.xex or default.xbe - is last, so one
+// half copied isn't in the library.
+func listStageFiles(root string, folder bool) ([]localFile, int64, error) {
 	var files []localFile
 	var header *localFile
 	var total int64
@@ -980,12 +1083,18 @@ func listStageFiles(root string) ([]localFile, int64, error) {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		if strings.HasPrefix(rel, "upload") {
+		item := localFile{Path: rel, Size: info.Size()}
+		if folder && (strings.EqualFold(rel, "game/default.xex") || strings.EqualFold(rel, "game/default.xbe")) {
+			if header != nil {
+				files = append(files, *header) // one with both has one of them last
+			}
+			cp := item
+			header = &cp
+			total += info.Size()
 			return nil
 		}
-		item := localFile{Path: rel, Size: info.Size()}
 		// GOD headers have no extension and sit beside a .data folder.
-		if _, e := os.Stat(p + ".data"); e == nil {
+		if _, e := os.Stat(p + ".data"); e == nil && !folder {
 			item.Header = true
 			cp := item
 			header = &cp

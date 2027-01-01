@@ -133,7 +133,10 @@ void PcHelperGameDone(const char *item, const char *file);
 // and this console leaves them alone; an older console never asks.
 int PcHelperFetchLocalQueue(char *json, unsigned int jsonSize);
 int PcHelperFetchLocalFiles(const char *id, int offset, int limit, char *json, unsigned int jsonSize);
-void PcHelperLocalDone(const char *id);
+// Tells the PC how one ended: "done" (it deletes its copy), "stopped", "space"
+// or "failed" (the page says so and offers to send it again). True once it has
+// answered. Waits for it, and deleting a game takes it a while.
+bool PcHelperLocalEnded(const char *id, const char *how);
 bool PcHelperLocalFileUrl(const char *id, const char *relPath, char *url, unsigned int urlSize);
 
 // Asks the PC to fetch item/file into its cache now, ahead of the console

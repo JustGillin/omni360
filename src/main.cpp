@@ -586,6 +586,15 @@ static bool OgInstallFolder(const char *gamesPath, char *out, size_t outSize)
 // restarting the app.
 static char g_contentBase[MAX_TEXT_LENGTH] = CONTENT_BASE_PATH_DEFAULT;
 
+// Games sent from the PC go to the same folders (LocalTransfer.h): told at
+// each change of one, once g_contentBase has followed.
+static void TellLocalTransferPaths(const char *gamesPath)
+{
+    char og[MAX_TEXT_LENGTH];
+    OgInstallFolder(gamesPath, og, sizeof(og));
+    SetLocalTransferPaths(gamesPath, og, g_contentBase);
+}
+
 // A library path's line can end in its scan depth - "Usb0:\Games|5", how
 // many folders down its games are looked for (FolderGames.h). Takes it off
 // value and returns it; FOLDER_GAME_DEPTH when there's none. A FATX name
@@ -9270,11 +9279,7 @@ static void ChangeOgInstallFolder(Library &lib, const char *gamesPath, SettingsO
         return;
     }
     dprintf("Original Xbox games install to %s now\n", withGames ? gamesPath : newPath);
-    {
-        char og[MAX_TEXT_LENGTH];
-        OgInstallFolder(gamesPath, og, sizeof(og));
-        SetLocalTransferPaths(gamesPath, og, g_contentBase);
-    }
+    TellLocalTransferPaths(gamesPath);
     RescanFolders(lib, gamesPath, outcome); // the folder's looked in from now on
 }
 
@@ -9327,11 +9332,7 @@ static void ChangeAddOnsDrive(Library &lib, const char *gamesPath, SettingsOutco
     g_contentBase[sizeof(g_contentBase) - 1] = '\0';
     SetDownloadQueueContentPath(g_contentBase);
     SetGameInstallerContentPath(g_contentBase);
-    {
-        char og[MAX_TEXT_LENGTH];
-        OgInstallFolder(gamesPath, og, sizeof(og));
-        SetLocalTransferPaths(gamesPath, og, g_contentBase);
-    }
+    TellLocalTransferPaths(gamesPath);
     dprintf("Arcade, DLC and updates install to %s now\n", g_contentBase);
     RescanFolders(lib, gamesPath, outcome);
 }
@@ -9398,11 +9399,6 @@ static bool SetGamesFolder(Library &lib, char *gamesPath, size_t gamesPathSize, 
     memcpy(gamesPath, newPath, strlen(newPath) + 1);
     SetDiscWorkerGamesPath(gamesPath);
     SetGameInstallerGamesPath(gamesPath);
-    {
-        char og[MAX_TEXT_LENGTH];
-        OgInstallFolder(gamesPath, og, sizeof(og));
-        SetLocalTransferPaths(gamesPath, og, g_contentBase);
-    }
 
     // Downloads move with it. DLC, title updates and arcade and indie games
     // have to live in Content\0000000000000000 for the dashboard and Aurora
@@ -9413,6 +9409,7 @@ static bool SetGamesFolder(Library &lib, char *gamesPath, size_t gamesPathSize, 
     SetDownloadQueueContentPath(g_contentBase);
     SetGameInstallerContentPath(g_contentBase);
     dprintf("Content path now %s\n", g_contentBase);
+    TellLocalTransferPaths(gamesPath);
 
     RescanFolders(lib, gamesPath, outcome);
     return saved;
@@ -34742,12 +34739,23 @@ static void DrawNightFrame(int secondsLeft, bool force)
 // which the library only looks in if settings.txt lists it - so once there's
 // one there, it's added as a games folder, unless it's listed as anything
 // already.
-static void EnsureFolderGamesScanned()
+// ogDrive: the one on the drive Original Xbox games install to, when that's
+// another.
+static void EnsureFolderGamesScanned(bool ogDrive = false)
 {
     char gamesPath[MAX_TEXT_LENGTH];
     GetGamesPath(gamesPath, sizeof(gamesPath));
     char root[64];
     FolderGamesRoot(gamesPath, root, sizeof(root));
+    if (ogDrive)
+    {
+        char og[MAX_TEXT_LENGTH], ogRoot[64];
+        OgInstallFolder(gamesPath, og, sizeof(og));
+        FolderGamesRoot(og, ogRoot, sizeof(ogRoot));
+        if (_stricmp(root, ogRoot) == 0)
+            return;
+        memcpy(root, ogRoot, sizeof(root));
+    }
     if (!FolderExists(root) || FolderScannedFor(root, FOLDER_GAMES) ||
         g_moreGamesPathCount >= MAX_MORE_GAMES_PATHS)
         return;
@@ -34847,6 +34855,7 @@ static void HandleFinishedDownloads(Shell &shell, bool &haveAuth)
             shell.filesStale = true;
             shell.rescanLibrary = true;
             EnsureFolderGamesScanned();
+            EnsureFolderGamesScanned(true); // an Original Xbox folder goes to that setting's drive
         }
 
         if (!job.notify)
@@ -43319,7 +43328,7 @@ int main()
                 }
                 else if (job.kind == QUEUE_JOB_LOCAL_TRANSFER)
                 {
-                    if (ShowConfirmUI(Tr(STR_STOP_INSTALLING), job.gameName,
+                    if (ShowWarningUI(Tr(STR_STOP_INSTALLING), job.gameName,
                                       Tr(STR_THE_GAME_WONT_BE_INSTALLED_2),
                                       Tr(STR_STOP)))
                         CancelQueueJob(job.id);

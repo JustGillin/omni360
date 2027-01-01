@@ -524,12 +524,13 @@ bool PcHelperIsPaired()
     return paired;
 }
 
-bool PcHelperUrl(char *url, unsigned int urlSize, char *token, unsigned int tokenSize,
-                 char *name, unsigned int nameSize)
+// evenOff: with Download through your PC off in Settings too.
+static bool PairedUrl(char *url, unsigned int urlSize, char *token, unsigned int tokenSize,
+                      char *name, unsigned int nameSize, bool evenOff)
 {
     EnsureLock();
     EnterCriticalSection(&g_helperLock);
-    const bool ok = g_enabled && g_pairedToken[0] != '\0' && UsableLocked() && strcmp(g_heardId, g_pairedId) == 0;
+    const bool ok = (g_enabled || evenOff) && g_pairedToken[0] != '\0' && UsableLocked() && strcmp(g_heardId, g_pairedId) == 0;
     if (ok)
     {
         CopyOut(url, urlSize, g_heardUrl);
@@ -538,6 +539,20 @@ bool PcHelperUrl(char *url, unsigned int urlSize, char *token, unsigned int toke
     }
     LeaveCriticalSection(&g_helperLock);
     return ok;
+}
+
+bool PcHelperUrl(char *url, unsigned int urlSize, char *token, unsigned int tokenSize,
+                 char *name, unsigned int nameSize)
+{
+    return PairedUrl(url, urlSize, token, tokenSize, name, nameSize, false);
+}
+
+// For the games sent from the PC's page (LocalTransfer.h). Someone chose to
+// send each of those, so they come whether or not the Store's downloads go
+// through the PC.
+static bool LocalUrl(char *url, unsigned int urlSize, char *token, unsigned int tokenSize)
+{
+    return PairedUrl(url, urlSize, token, tokenSize, NULL, 0, true);
 }
 
 // The helper being paired with: where pairing started, so the wait goes to
@@ -823,7 +838,7 @@ int PcHelperFetchLocalQueue(char *json, unsigned int jsonSize)
     json[0] = '\0';
 
     char base[64], token[64];
-    if (!PcHelperUrl(base, sizeof(base), token, sizeof(token), NULL, 0))
+    if (!LocalUrl(base, sizeof(base), token, sizeof(token)))
         return 0;
 
     char url[160];
@@ -845,7 +860,7 @@ int PcHelperFetchLocalFiles(const char *id, int offset, int limit, char *json, u
     json[0] = '\0';
 
     char base[64], token[64];
-    if (!PcHelperUrl(base, sizeof(base), token, sizeof(token), NULL, 0))
+    if (!LocalUrl(base, sizeof(base), token, sizeof(token)))
         return 0;
 
     char encId[80];
@@ -866,25 +881,27 @@ int PcHelperFetchLocalFiles(const char *id, int offset, int limit, char *json, u
     return status;
 }
 
-void PcHelperLocalDone(const char *id)
+bool PcHelperLocalEnded(const char *id, const char *how)
 {
     if (id == NULL || id[0] == '\0')
-        return;
+        return false;
     char base[64], token[64];
-    if (!PcHelperUrl(base, sizeof(base), token, sizeof(token), NULL, 0))
-        return;
+    if (!LocalUrl(base, sizeof(base), token, sizeof(token)))
+        return false;
 
     char encId[80];
     if (!UrlEncodeFormValue(id, encId, sizeof(encId)))
-        return;
+        return false;
 
-    char url[200];
-    const int n = _snprintf(url, sizeof(url), "%s/pc/local/done?id=%s&t=%s", base, encId, token);
+    char url[240];
+    const int n = strcmp(how, "done") == 0
+                      ? _snprintf(url, sizeof(url), "%s/pc/local/done?id=%s&t=%s", base, encId, token)
+                      : _snprintf(url, sizeof(url), "%s/pc/local/stopped?id=%s&why=%s&t=%s", base, encId, how, token);
     if (n < 0 || n >= (int)sizeof(url))
-        return;
+        return false;
     char reply[64];
     unsigned long long len = 0;
-    HttpGetPlain(url, NULL, reply, sizeof(reply) - 1, &len);
+    return HttpGetPlain(url, NULL, reply, sizeof(reply) - 1, &len) == 200;
 }
 
 static bool UrlEncodePathKeepSlash(const char *src, char *dst, unsigned int dstSize)
@@ -920,7 +937,7 @@ bool PcHelperLocalFileUrl(const char *id, const char *relPath, char *url, unsign
     if (id == NULL || relPath == NULL || url == NULL || urlSize == 0)
         return false;
     char base[64], token[64];
-    if (!PcHelperUrl(base, sizeof(base), token, sizeof(token), NULL, 0))
+    if (!LocalUrl(base, sizeof(base), token, sizeof(token)))
         return false;
     char encId[80], encPath[800];
     if (!UrlEncodeFormValue(id, encId, sizeof(encId)) || !UrlEncodePathKeepSlash(relPath, encPath, sizeof(encPath)))

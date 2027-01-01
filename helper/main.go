@@ -39,6 +39,8 @@
 //	                                    GOD / folder / XBLA package)
 //	GET  /pc/local/file/<id>/<rel>      one prepared file; Range supported
 //	GET  /pc/local/done?id=ID           the console installed one: drop it
+//	GET  /pc/local/stopped?id=ID&why=W  it stopped copying one: kept, and not
+//	                                    sent again until the page asks
 //
 // Separately, a page on 127.0.0.1 (opened from the tray, or by the link that
 // -terminal prints) lets the user queue Store games while the console is off

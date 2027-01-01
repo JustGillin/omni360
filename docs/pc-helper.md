@@ -71,16 +71,22 @@ The page listens on `127.0.0.1` only and needs its own random link, so other dev
 
 ## Sending a game already on this PC
 
-The same page can send a game you already have on the computer. Drop or choose an Xbox 360 or Original Xbox `.iso` / `.xiso`, or paste its path. The helper reads the Title ID, Media ID and name, then converts the image to Games on Demand on the PC, in Data files of about 170 MB so none of them reaches FATX's 4 GB limit. You can also queue a GOD package that is already built, an extracted folder with `default.xex` or `default.xbe`, or an XBLA / indie STFS package.
+The same page can send a game you already have on the computer. Drop or choose an Xbox 360 or Original Xbox `.iso` / `.xiso`, or paste its path. The helper reads the Title ID, Media ID and name, then converts the image to Games on Demand on the PC, in Data files of about 170 MB so none of them reaches FATX's 4 GB limit. You can also queue a GOD package that is already built, an extracted folder with `default.xex` or `default.xbe`, or an XBLA / indie package. Add-ons and updates in the same kind of package work too. Saved games and profiles don't: those belong to one person on the Xbox.
 
-When the Xbox is on and paired, Omni360 picks the prepared game up in the **Queue** alongside other installs, showing progress and speed and letting you pause or stop it (and keeping Night Mode and app updates from interrupting it). Files are copied over the network and placed where **Settings → Library → Where new things go** says:
+When the Xbox is on and paired, Omni360 picks the prepared game up in the **Queue** alongside other installs, showing progress and speed and letting you pause or stop it (and keeping Night Mode and app updates from interrupting it). It does this with **Download through your PC** turned off as well, since that's about the Store's downloads. Files are copied over the network and placed where **Settings → Downloads → Where new things go** says:
 
 - Xbox 360 GOD: the games folder, as `<TitleID>\00007000\…`
 - Original Xbox GOD: the Original Xbox install folder, as `<TitleID>\00005000\…`
 - XBLA / indie: the arcade and indie Content folder
 - extracted folder: `<drive>:\Games\<name>` (using a FATX-safe version of the folder's name)
 
-The GOD header is written last, so a copy that stops partway never appears in the library. Uploaded copies are kept across helper restarts and removed from the PC once the game is installed (files added by path are left alone). An older Omni360 ignores this queue; an older helper simply has nothing for a newer console to pick up.
+A GOD package's header, or a folder's `default.xex`, is written last, so a copy that stops partway never appears in the library. Sending a game that's on the Xbox already replaces the files it has, so it's also how to put a newer version of a homebrew game on.
+
+- **Stopping one** in the Queue removes what was copied. The page then says **Stopped on your Xbox**, and the game stays on the PC until you choose **Send again** or **Remove**. When the Xbox has no room for it, or couldn't copy it, the page says so and offers the same. If it was replacing an older copy on the Xbox, that copy is left incomplete.
+- **If the PC goes away partway**, the copy carries on from where it was once the helper is back.
+- **Once it's installed**, the helper's copy is removed from the PC. Until then it's kept, over helper restarts too. Your own file or folder is never touched.
+
+ An older Omni360 ignores this queue; an older helper simply has nothing for a newer console to pick up.
 
 ## If the computer goes away
 

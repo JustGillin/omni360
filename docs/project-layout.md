@@ -137,6 +137,8 @@ Generated output under `Release/`, `Debug/`, `Profile/`, `ipch/` and `Common/Rel
 
 `game:\DebugInfo.txt` is the main log file.
 
+`game:\PcTransfer-<id>.txt` lists the files a game sent from the PC has put on the drive so far. There's one only while a game is being copied, paused or waiting for the PC to come back.
+
 `game:\Library.cache` is the game list as last scanned, each disc as its own entry, drawn at startup while the drive is read behind it; `game:\Apps.cache` is the same for the Apps, Homebrew, Emulators and Ports pages; `game:\Recents.txt` is what Home's row shows. All three can be deleted safely, and so can `game:\Shaders.cache`, the compiled shaders kept from the first start. `game:\GameMarks.txt` keeps favourites, hidden games, new names, collections and each multi-disc game's default disc.
 
 DLC and title updates end up in `Content\0000000000000000\{TitleID}\{ContentType}\` (DLC and lowercase `tu...` updates) or `{device}\Cache\` (uppercase `TU_...` updates). A game download is kept in a staging folder of 32 MB pieces, with a note saying what it is, so it can carry on after a restart; the pieces are removed once the game is installed, and a staging folder with no readable note is swept at startup. A DLC pack that has to be unpacked from its start is kept as 1 GB pieces in `Omni360-partial\packed` on the drive it installs to, until it's installed or stopped for good. `game:\QueuedDownloads.txt` holds the Queue's unfinished jobs from one run to the next.

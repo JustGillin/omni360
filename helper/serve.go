@@ -99,6 +99,18 @@ func registerHandlers(mux *http.ServeMux, s *store, p *pairing, q *pcQueue, loca
 		}
 		fmt.Fprint(w, "none")
 	}))
+	mux.HandleFunc("/pc/local/stopped", p.requireToken(func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		if id == "" {
+			http.Error(w, "id is needed", http.StatusBadRequest)
+			return
+		}
+		if local != nil && local.stopJob(id, r.URL.Query().Get("why")) {
+			fmt.Fprint(w, "stopped")
+			return
+		}
+		fmt.Fprint(w, "none")
+	}))
 	mux.HandleFunc("/pc/local/file/", p.requireToken(func(w http.ResponseWriter, r *http.Request) {
 		if local == nil {
 			http.NotFound(w, r)

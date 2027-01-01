@@ -163,7 +163,7 @@
 
   <section class="panel" aria-labelledby="local-heading">
     <h2 id="local-heading">Send a game from this PC</h2>
-    <p class="muted">Drop an Xbox 360 or Original Xbox <code>.iso</code> / <code>.xiso</code>. The helper reads the Title ID and converts it to Games on Demand here, in pieces under FATX's 4 GB limit. You can also drop a GOD package, an extracted <code>default.xex</code> / <code>default.xbe</code> folder, or an XBLA / indie package.</p>
+    <p class="muted">Drop an Xbox 360 or Original Xbox <code>.iso</code> / <code>.xiso</code>. The helper reads the Title ID and converts it to Games on Demand here, in pieces under FATX's 4 GB limit. An XBLA / indie package works too, and so does a folder: a GOD package, or an extracted game with its <code>default.xex</code> / <code>default.xbe</code>.</p>
     <div id="drop" class="drop" tabindex="0">
       <strong>Drop a game here</strong><br>
       or choose a file or folder below. Large ISOs can also be given as a path on this PC.
@@ -177,7 +177,7 @@
       <button class="btn primary" type="submit">Add path</button>
     </form>
     <p id="localEmpty" class="muted" style="margin-top:12px">Nothing from this PC is queued yet.</p>
-    <div id="localList"></div>
+    <div id="localList" style="margin-top:12px"></div>
   </section>
 
   <section class="panel" aria-labelledby="keys-heading">
@@ -378,6 +378,7 @@
       var stateText = j.state;
       if (j.state === 'ready') stateText = 'Ready for your Xbox';
       else if (j.state === 'preparing') stateText = 'Preparing on this PC';
+      else if (j.state === 'stopped') stateText = j.error ? 'Not copied' : 'Stopped on your Xbox';
       else if (j.state === 'failed') stateText = 'Failed';
       else if (j.state === 'missing') stateText = 'No longer on this PC';
       top.append(el('span', 'job-state ' + j.state, stateText));
@@ -391,7 +392,7 @@
       if (j.mediaId) meta.push('media ' + j.mediaId);
       if (j.size) meta.push(formatSize(j.size));
       if (meta.length) row.append(el('div', 'job-sub', meta.join(' · ')));
-      if (j.state === 'failed' && j.error) row.append(el('div', 'job-error', j.error));
+      if ((j.state === 'failed' || j.state === 'stopped') && j.error) row.append(el('div', 'job-error', j.error));
       if (j.state !== 'preparing') {
         var actions = el('div', 'job-bottom');
         var b = el('button', 'btn small danger', 'Remove');
@@ -406,7 +407,24 @@
             b.disabled = false;
           }
         });
-        actions.append(el('span', 'job-bytes', ''), b);
+        actions.append(el('span', 'job-bytes', ''));
+        if (j.state === 'stopped') {
+          var again = el('button', 'btn small', 'Send again');
+          again.type = 'button';
+          again.style.marginLeft = 'auto';
+          again.addEventListener('click', async function () {
+            this.disabled = true;
+            try {
+              await postJSON('/api/local/again', { id: j.id });
+              await refreshLocal();
+            } catch (e) {
+              showNotice(e.message, false);
+              this.disabled = false;
+            }
+          });
+          actions.append(again);
+        }
+        actions.append(b);
         row.append(actions);
       }
       localList.append(row);
@@ -644,7 +662,7 @@
       if (items && items.length && items[0].webkitGetAsEntry) {
         var entry = items[0].webkitGetAsEntry();
         if (entry && entry.isDirectory) {
-          throw new Error('Drop a folder with Choose folder, or paste its path.');
+          throw new Error('A folder can\u2019t be dropped here. Use Choose folder, or paste its path.');
         }
       }
       var files = e.dataTransfer.files;

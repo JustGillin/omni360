@@ -769,6 +769,9 @@ func newPcMux(q *pcQueue, local *localQueue, token string) *http.ServeMux {
 		jobs := []localJob{}
 		if local != nil {
 			jobs = local.snapshot()
+			for i := range jobs {
+				jobs[i].Files = nil // thousands, for a folder; the page shows none
+			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"jobs": jobs})
 	})
@@ -881,6 +884,31 @@ func newPcMux(q *pcQueue, local *localQueue, token string) *http.ServeMux {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": job.ID, "name": job.Name, "message": "Queued " + job.Name + "."})
+	})
+	mux.HandleFunc("/api/local/again", func(w http.ResponseWriter, r *http.Request) {
+		if !allowed(w, r) {
+			return
+		}
+		if local == nil {
+			writeAPIError(w, http.StatusServiceUnavailable, errors.New("Local games aren't available."))
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var in struct {
+			ID string `json:"id"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&in); err != nil || in.ID == "" {
+			writeAPIError(w, http.StatusBadRequest, errors.New("Couldn't read that game."))
+			return
+		}
+		if err := local.sendAgain(in.ID); err != nil {
+			writeAPIError(w, http.StatusConflict, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("/api/local/remove", func(w http.ResponseWriter, r *http.Request) {
 		if !allowed(w, r) {

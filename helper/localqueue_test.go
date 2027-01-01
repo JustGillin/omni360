@@ -534,3 +534,158 @@ func TestLargeFolderDoesNotOverflowQueueAndPaginates(t *testing.T) {
 		t.Fatalf("user's original folder was deleted: %v", err)
 	}
 }
+
+// Stopped on the Xbox: kept on the PC, not offered again until the page asks,
+// and still that way after the helper restarts.
+func TestStoppedJobWaitsToBeSentAgain(t *testing.T) {
+	dir := t.TempDir()
+	q := newLocalQueue(dir)
+	pkg := filepath.Join(dir, "Castle")
+	writeFakeStfs(t, pkg, 0x000D0000, 0x584108AA, "Castle")
+	job, err := q.enqueuePath(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitReady(t, q, job.ID)
+	if n := len(q.forXbox()); n != 1 {
+		t.Fatalf("offered %d before, want 1", n)
+	}
+
+	p := &pairing{ID: "pc", Tokens: map[string]string{"console-token": "now"}}
+	mux := http.NewServeMux()
+	registerHandlers(mux, newStore(dir, 1, 1<<20), p, nil, q)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	get := func(path string) (int, string) {
+		r, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		b, _ := io.ReadAll(r.Body)
+		return r.StatusCode, string(b)
+	}
+	if code, _ := get("/pc/local/stopped?id=" + job.ID + "&why=space"); code == http.StatusOK {
+		t.Fatal("a stop with no token was taken")
+	}
+	if code, body := get("/pc/local/stopped?id=" + job.ID + "&why=space&t=console-token"); code != 200 || body != "stopped" {
+		t.Fatalf("stopped = %d %q", code, body)
+	}
+	if code, _ := get("/pc/local/file/" + job.ID + "/Castle?t=console-token"); code != http.StatusNotFound {
+		t.Fatalf("a stopped game's file answered %d", code)
+	}
+
+	q = newLocalQueue(dir)
+	got := q.snapshot()
+	if len(got) != 1 || got[0].State != localStateStopped || got[0].Error != localStopped["space"] {
+		t.Fatalf("after a restart: %+v", got)
+	}
+	if n := len(q.forXbox()); n != 0 {
+		t.Fatalf("a stopped game is still offered")
+	}
+	if err := q.sendAgain(job.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(q.forXbox()); n != 1 {
+		t.Fatalf("offered %d after Send again, want 1", n)
+	}
+	if err := q.sendAgain(job.ID); err == nil {
+		t.Fatal("Send again on one already waiting said yes")
+	}
+}
+
+// Nothing in a folder is skipped for its name, and what starts it goes last.
+func TestFolderSendsEverythingAndItsExecutableLast(t *testing.T) {
+	dir := t.TempDir()
+	q := newLocalQueue(dir)
+	src := filepath.Join(dir, "My Game")
+	for name, data := range map[string]string{
+		"default.xex": "xex", "uploads/a.txt": "a", "upload-list.txt": "b", "music/01...intro.wma": "c", "zz.bin": "d",
+		"zz.bin.data/x": "e",
+	} {
+		full := filepath.Join(src, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	job, err := q.enqueuePath(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready := waitReady(t, q, job.ID)
+	if len(ready.Files) != 6 {
+		t.Fatalf("%d files, want 6: %+v", len(ready.Files), ready.Files)
+	}
+	if last := ready.Files[5].Path; last != "game/default.xex" {
+		t.Fatalf("last is %s", last)
+	}
+	for _, f := range ready.Files {
+		if _, err := q.filePath(job.ID, f.Path); err != nil {
+			t.Fatalf("%s can't be fetched: %v", f.Path, err)
+		}
+	}
+	if _, err := os.Stat(src); err != nil {
+		t.Fatal("the user's own folder is gone")
+	}
+}
+
+func TestSavesAndProfilesAreRefused(t *testing.T) {
+	dir := t.TempDir()
+	q := newLocalQueue(dir)
+	for _, kind := range []uint32{stfsSavedGame, stfsProfile, stfsInstalledDisc} {
+		pkg := filepath.Join(dir, hex8(kind))
+		writeFakeStfs(t, pkg, kind, 0x4D5307E6, "Save")
+		if _, err := q.enqueuePath(pkg); err == nil {
+			t.Fatalf("type %08X was taken", kind)
+		}
+	}
+}
+
+func TestSafeRelPath(t *testing.T) {
+	for _, bad := range []string{"", "/", "..", "../a", "a/../b", "a//b", "a/./b", "C:/a", "a.txt:hidden", "..\\a"} {
+		if _, err := safeRelPath(bad); err == nil {
+			t.Errorf("%q was taken", bad)
+		}
+	}
+	for _, ok := range []string{"a", "a/b.c", "a/01...intro.wma", "a\\b"} {
+		if _, err := safeRelPath(ok); err != nil {
+			t.Errorf("%q was refused", ok)
+		}
+	}
+}
+
+// A list that can't be read mustn't take the games it was about with it.
+func TestUnreadableQueueKeepsItsFiles(t *testing.T) {
+	dir := t.TempDir()
+	kept := filepath.Join(dir, "local-jobs", "abc", "file")
+	if err := os.MkdirAll(filepath.Dir(kept), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(kept, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "local-queue.json"), []byte("[{\"id\":"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	newLocalQueue(dir)
+	if _, err := os.Stat(kept); err != nil {
+		t.Fatal("the staged files were deleted")
+	}
+}
+
+func TestDiscName(t *testing.T) {
+	for file, want := range map[string]string{
+		"Culdcept Saga (USA)":                      "Culdcept Saga",
+		"Blue Dragon (Europe) (En,Ja,Fr) (Disc 2)": "Blue Dragon (Disc 2)",
+		"Halo 3 [Region Free]":                     "Halo 3",
+		"(USA)":                                    "(USA)",
+		"Plain":                                    "Plain",
+	} {
+		if got := discName(file); got != want {
+			t.Errorf("%q came out as %q, want %q", file, got, want)
+		}
+	}
+}
