@@ -27,7 +27,7 @@ enum XboxFormatResult
 {
     XBOX_FORMAT_OK,             // formatted, and HddX: mounts
     XBOX_FORMAT_RESTART,        // formatted, but it won't mount until the console restarts
-    XBOX_FORMAT_ALREADY_THERE,  // HddX mounts, or has a FATX header - nothing was written
+    XBOX_FORMAT_ALREADY_THERE,  // HddX mounts, or has a FATX header - nothing was written; only without erase
     XBOX_FORMAT_NO_DEVICE,      // the kernel has no compatibility partition to open
     XBOX_FORMAT_WRONG_SIZE,     // it isn't the 256MB the layout is for - nothing was written
     XBOX_FORMAT_FAILED          // the write failed
@@ -38,7 +38,19 @@ enum XboxFormatResult
 // can be touched, and only when it holds no FATX volume already - a working
 // HddX is never formatted. Erases whatever was in the partition, which on a
 // drive without a working HddX is nothing anyone can reach.
-XboxFormatResult FormatCompatPartition();
+//
+// With erase, over the volume that's there too, for one that won't take the
+// emulator's files: once the user has said so, as what's on it goes. That's
+// the emulator, and whatever else someone put there - Original Xbox saves are
+// on Hdd1, under Compatibility\Xbox1.
+XboxFormatResult FormatCompatPartition(bool erase = false);
+
+// Whether the emulator's files went on HddX and read back whole, the last
+// time the queue put them there: false has the next try offer to erase it.
+// From the queue's thread. Forgotten when Omni360 closes - the files are then
+// tried again, which says so again if nothing has changed.
+void NoteXefuInstall(bool worked);
+bool XefuInstallFailed();
 
 // After a format that needs a restart: leaves Hdd1:\Omni360-xefu-pending.txt
 // so the next startup queues the emulator files without being asked.

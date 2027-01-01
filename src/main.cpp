@@ -24475,12 +24475,14 @@ static bool ChooseXboxEmulator(unsigned long titleId)
     return false;
 }
 
-// Makes the partition, then queues the emulator files (or, when the
-// console has to restart first, marks them for the next start and turns
-// the console off). False: nothing to play yet.
-static bool FormatXboxPartitionAndQueue()
+static void OfferToEraseXboxPartition();
+
+// Makes the partition - with erase, over the one there - then queues the
+// emulator files (or, when the console has to restart first, marks them for
+// the next start and turns the console off). False: nothing to play yet.
+static bool FormatXboxPartitionAndQueue(bool erase = false)
 {
-    switch (FormatCompatPartition())
+    switch (FormatCompatPartition(erase))
     {
     case XBOX_FORMAT_OK:
         // On to the emulator files, which the new partition doesn't have -
@@ -24508,11 +24510,25 @@ static bool FormatXboxPartitionAndQueue()
         return false; // only if the SMC didn't take it
     }
     case XBOX_FORMAT_ALREADY_THERE:
+        OfferToEraseXboxPartition(); // there, and it still didn't mount
+        return false;
     default:
         ShowMessageUI(Tr(STR_COULDNT_FIX_IT), Tr(STR_THE_EMULATOR_COULDNT_BE_SET),
                       Tr(STR_NOTHING_WAS_CHANGED_THE_LOG));
         return false;
     }
+}
+
+// The partition is there and no good - it won't mount, or the emulator's
+// files wouldn't go on it: erased and set up again, if they say so (#225).
+// If they don't, the next try is an ordinary one, for after they've made
+// room there themselves.
+static void OfferToEraseXboxPartition()
+{
+    NoteXefuInstall(true);
+    if (ShowWarningUI(Tr(STR_EMULATOR_ERASE_TITLE), Tr(STR_EMULATOR_ERASE_MESSAGE), Tr(STR_EMULATOR_ERASE_DETAIL),
+                      Tr(STR_EMULATOR_ERASE)))
+        FormatXboxPartitionAndQueue(true);
 }
 
 // Before an Original Xbox game: whether the 360's emulator is set up, and
@@ -24528,8 +24544,10 @@ static bool XboxEmulatorReady(unsigned long titleId)
         if (!IsUnlistedXboxTitleId(titleId) || XboxEmulatorIsHacked())
             return ChooseXboxEmulator(titleId);
         // The retail emulator is there; the pack goes over it.
-        if (ShowConfirmUI(Tr(STR_EMULATOR_MISSING), Tr(STR_THIS_GAME_NEEDS_THE_UNLOCKED),
-                          Tr(STR_OMNI360_CAN_DOWNLOAD_AND_INSTALL), Tr(STR_FIX_IT)))
+        if (XefuInstallFailed())
+            OfferToEraseXboxPartition();
+        else if (ShowConfirmUI(Tr(STR_EMULATOR_MISSING), Tr(STR_THIS_GAME_NEEDS_THE_UNLOCKED),
+                               Tr(STR_OMNI360_CAN_DOWNLOAD_AND_INSTALL), Tr(STR_FIX_IT)))
             ReportEnqueue((EnqueueResult)QueueXefuPack(), Tr(STR_ORIGINAL_XBOX_EMULATOR));
         return false;
     }
@@ -24538,8 +24556,10 @@ static bool XboxEmulatorReady(unsigned long titleId)
     // missing is in the log.
     if (state == XBOX_COMPAT_NO_FILES)
     {
-        if (ShowConfirmUI(Tr(STR_EMULATOR_MISSING), Tr(STR_THE_EMULATOR_THAT_PLAYS_ORIGINAL),
-                          Tr(STR_OMNI360_CAN_DOWNLOAD_AND_INSTALL), Tr(STR_FIX_IT)))
+        if (XefuInstallFailed())
+            OfferToEraseXboxPartition();
+        else if (ShowConfirmUI(Tr(STR_EMULATOR_MISSING), Tr(STR_THE_EMULATOR_THAT_PLAYS_ORIGINAL),
+                               Tr(STR_OMNI360_CAN_DOWNLOAD_AND_INSTALL), Tr(STR_FIX_IT)))
             ReportEnqueue((EnqueueResult)QueueXefuPack(), Tr(STR_ORIGINAL_XBOX_EMULATOR));
         return false;
     }
@@ -39160,7 +39180,8 @@ static void SetupReadChecks(SetupState &st)
     st.indieThere = IndieRuntimeThere();
     st.haveAuth = QuietAuthHeader(st.auth, sizeof(st.auth));
     // Queued already - this run, or at start after the partition's restart.
-    st.emulatorQueued = st.emulatorQueued || QueueHasJobNamed(Tr(STR_ORIGINAL_XBOX_EMULATOR));
+    st.emulatorQueued =
+        (st.emulatorQueued && !XefuInstallFailed()) || QueueHasJobNamed(Tr(STR_ORIGINAL_XBOX_EMULATOR));
     st.indieQueued = st.indieQueued || QueueHasJobNamed(INDIE_RUNTIME_NAME);
 }
 
@@ -39197,6 +39218,8 @@ static void SetupFixCheck(SetupState &st, int row)
                 st.emulatorQueued = true;
             }
         }
+        else if (XefuInstallFailed())
+            OfferToEraseXboxPartition(); // what it queued is found below
         else
         {
             ReportEnqueue((EnqueueResult)QueueXefuPack(), Tr(STR_ORIGINAL_XBOX_EMULATOR));
