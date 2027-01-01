@@ -79,7 +79,12 @@ STR(LIB_SORT_OLDEST_FIRST,  "Oldest first")
 STR(LIB_SORT_BIGGEST_FIRST, "Biggest first")
 STR(LIB_SORT_SMALLEST_FIRST, "Smallest first")
 STR(LIB_SORT_AGAIN,         "{1}. Pick it again to reverse.")
-// View's last row, on every page of Games + Apps (issue #160): the kinds of
+// Its rows for what's on a tile, each noted On or Off: a cover's banner down
+// its left, without which it's the front alone (issue #201), and the name
+// across the focused one (issue #210).
+STR(LIB_BANNERS,            "Banners on covers")
+STR(LIB_NAMES,              "Names on tiles")
+// View's last rows, on every page of Games + Apps (issue #160): the kinds of
 // game as entries of their own under Games in the sidebar.
 STR(LIB_SIDEBAR_KINDS,      "More games in the sidebar")
 // LT and RT's hint on Games sorted by release date: they jump a year.
@@ -137,10 +142,20 @@ STR(HIDE_GAME,              "Hide")
 STR(UNHIDE_GAME,            "Show in Games again")
 STR(GAME_HIDDEN,            "Hidden")
 STR(GAME_HIDDEN_WHERE,      "{1} is under Hidden in Games now. It's still installed.")
+// An app's, on Apps, Homebrew, Emulators and Ports, and its menu (issue #210).
+STR(APP_SHOW_OR_HIDE,       "Show or hide")
+STR(APP_SHOW_EVERYWHERE,    "Show everywhere")
+STR(APP_SHOW_EVERYWHERE_NOTE, "On its page and Home")
 STR(APP_HIDE,               "Hide from Home")
-STR(APP_UNHIDE,             "Show on Home again")
+STR(APP_HIDE_NOTE,          "On its page only")
+STR(APP_HIDE_EVERYWHERE,    "Hide everywhere")
+STR(APP_HIDE_EVERYWHERE_NOTE, "Only under Hidden")
 STR(APP_UNHIDDEN,           "On Home again")
+STR(APP_SHOWN_AGAIN,        "On its page and Home again")
 STR(APP_HIDDEN_WHERE,       "{1} won't show on Home now. It's still on its page.")
+STR(APP_HIDDEN_EVERYWHERE,  "{1} is under Hidden on its page now.")
+STR(SHELF_ALL_HIDDEN,       "Everything here is hidden")
+STR(SHELF_ALL_HIDDEN_HINT,  "It's all under Hidden, above.")
 STR(GAME_UNHIDDEN,          "Back in Games")
 STR(RENAME,                 "Rename")
 STR(ADD_TO_COLLECTION,      "Add to collection")

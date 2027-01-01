@@ -2758,6 +2758,13 @@ void UiSetTileStyle(int style)
 }
 
 static int g_libraryView = UI_LIBRARY_VIEW_MEDIUM;
+static bool g_libraryBanners = true, g_libraryNames = true;
+
+void UiSetLibraryTiles(bool banners, bool names)
+{
+    g_libraryBanners = banners;
+    g_libraryNames = names;
+}
 
 void UiSetLibraryView(int view)
 {
@@ -2894,6 +2901,19 @@ struct HomeTilesScope
         g_caseBanner = banner;
         g_caseFlat = flat;
     }
+};
+
+// Games + Apps' grids with their banners off (UiSetLibraryTiles) are drawn as
+// Portrait for as long as this lives; the Store's and everything else keep them.
+struct LibraryTilesScope
+{
+    int style;
+    LibraryTilesScope() : style(g_tileStyle)
+    {
+        if (!g_libraryBanners && g_tileStyle == UI_TILE_SQUARE)
+            g_tileStyle = UI_TILE_PORTRAIT;
+    }
+    ~LibraryTilesScope() { g_tileStyle = style; }
 };
 
 static UiHomeLayout g_homeLayout;
@@ -10245,11 +10265,13 @@ static void DrawLibraryFilters(const LibraryPageView &view, const LibraryLayout 
 
 int LibraryPageVisibleRows(const LibraryPageView &view)
 {
+    const LibraryTilesScope tiles;
     return ComputeLibraryLayout(view).fullRows;
 }
 
 int LibraryGridColumns()
 {
+    const LibraryTilesScope tiles;
     if (LibraryIsList())
         return 1;
     // Portrait's tiles are taller: one more across keeps them a size that
@@ -10549,6 +10571,13 @@ static bool ItemNamedUnfocused(const LibraryItems &it, int item)
     return TilesNamed() || ((ItemIsDisc(it, item) || it.view->isApps) && ItemBoxArt(it, item) == NULL);
 }
 
+// Whether the focused one does: always, unless View's Names on tiles is off -
+// and then still without a cover, as nothing else would say what it is.
+static bool ItemNamedFocused(const LibraryItems &it, int item)
+{
+    return !CardHasLogo(ItemWallpaperId(it, item)) && (g_libraryNames || ItemBoxArt(it, item) == NULL);
+}
+
 // The List view's rows: the plate, the cover small at its left - a square
 // a little inside the row - then the name, and on the right the game's kind.
 #define LIST_ROW_INSET   S(7.0f)
@@ -10577,7 +10606,16 @@ static void DrawListRowQuads(const LibraryItems &it, int item, float x, float y,
     if (h < rowH)
         return; // the peeking row: its plate is enough
     const float thumb = rowH - LIST_ROW_INSET * 2.0f;
-    DrawItemArt(it, item, x + LIST_ROW_INSET, y + LIST_ROW_INSET, thumb, thumb);
+    // A cover without its banner is narrower, in the middle of the same
+    // square; an icon or a letter fills the square either way.
+    const int style = g_tileStyle;
+    float coverW = thumb;
+    if (style == UI_TILE_PORTRAIT && ItemBoxArt(it, item) != NULL)
+        coverW = floorf(thumb * (float)COVER_FRONT_W / (float)COVER_SIZE);
+    else
+        g_tileStyle = UI_TILE_SQUARE;
+    DrawItemArt(it, item, x + LIST_ROW_INSET + floorf((thumb - coverW) * 0.5f), y + LIST_ROW_INSET, coverW, thumb);
+    g_tileStyle = style;
     DrawDiscProgress(it, item, x + LIST_ROW_INSET, y + LIST_ROW_INSET, thumb, thumb, 0.0f);
     DrawPillQuads(ListRowPills(it, item, x, y, w, rowH));
     if (focused)
@@ -10618,6 +10656,7 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
     if (!g_Initialized)
         return;
 
+    const LibraryTilesScope tiles;
     const InstalledGame *games = view.games;
     const int gameCount = (games != NULL && view.count > 0) ? view.count : 0;
 
@@ -10799,11 +10838,12 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
         FocusRing(focusOX, focusOY, focusS, focusH, r);
 
         // The name, on a band that darkens towards the foot of the tile.
-        if (!CardHasLogo(ItemWallpaperId(items, focusItem)))
+        const bool named = ItemNamedFocused(items, focusItem);
+        if (named)
             FillRoundGradient(focusOX, focusOY + focusH - bandH, focusS, bandH, r, 0x00000000, 0xD9000000, true);
 
         DrawPillQuads(PillsFor(items, focusItem, focusOX, focusOY, focusS));
-        DrawDiscProgress(items, focusItem, focusOX, focusOY, focusS, focusH, bandH);
+        DrawDiscProgress(items, focusItem, focusOX, focusOY, focusS, focusH, named ? bandH : 0.0f);
     }
 
     if (rowCount > L.fullRows)
@@ -10856,7 +10896,7 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
         const PageItem in(focusX + L.tile * 0.5f, focusY + L.tileH * 0.5f);
         DrawPillText(PillsFor(items, focusItem, focusOX, focusOY, focusS));
         DrawItemLetter(items, focusItem, focusOX, focusOY, focusS, focusH, bandH, true);
-        if (!CardHasLogo(ItemWallpaperId(items, focusItem)))
+        if (ItemNamedFocused(items, focusItem))
             MarqueeTextMid(focusOX + S(14.0f), focusOY + focusH - bandH * 0.5f + S(4.0f), 0.8f, COL_ON_IMAGE,
                        ItemName(items, focusItem), focusS - S(28.0f), true);
     }
