@@ -262,6 +262,9 @@
     <ClCompile Include="src\MultiDisc.cpp">
       <Filter>Source Files\Library</Filter>
     </ClCompile>
+    <ClCompile Include="src\SharedTitle.cpp">
+      <Filter>Source Files\Library</Filter>
+    </ClCompile>
     <ClCompile Include="src\ScanProgress.cpp">
       <Filter>Source Files\Library</Filter>
     </ClCompile>
@@ -1420,6 +1423,9 @@
       <Filter>Source Files\Library</Filter>
     </ClInclude>
     <ClInclude Include="src\MultiDisc.h">
+      <Filter>Source Files\Library</Filter>
+    </ClInclude>
+    <ClInclude Include="src\SharedTitle.h">
       <Filter>Source Files\Library</Filter>
     </ClInclude>
     <ClInclude Include="src\ScanProgress.h">

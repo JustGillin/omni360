@@ -26,6 +26,7 @@ end-to-end on real hardware against a real 27-game library.
 #include "StfsParser.h"
 #include "FolderGames.h"
 #include "MultiDisc.h"   // grouping multi-disc games, and which disc A starts
+#include "SharedTitle.h" // which game a name is, where two share a title ID
 #include "ScanProgress.h" // a library read's progress, issue #21
 #include "Launch.h"
 #include "Trainers.h" // the cheat picker
@@ -7555,18 +7556,28 @@ static LibraryFilter FilterOfGame(const InstalledGame &game)
 }
 static int g_marksVersion = 0; // up with every favourite or rename made here
 
-// The media ID of the title's installed copy - which release it is, for
-// XboxUnity to match updates by. 0 when it isn't installed or can't be read.
-static unsigned long InstalledMediaId(const Library &lib, unsigned long titleId)
+// A library copy's media ID - which release it is, for XboxUnity to match
+// updates by. 0 for no copy, or one that can't be read.
+static unsigned long InstalledMediaId(const InstalledGame *copy)
 {
-    for (int i = 0; i < lib.count; ++i)
-    {
-        unsigned long mediaId = 0;
-        if (lib.games[i].titleId == titleId &&
-            ReadGameMediaId(lib.games[i].packagePath, lib.games[i].folder, &mediaId))
-            return mediaId;
-    }
-    return 0;
+    unsigned long mediaId = 0;
+    return copy != NULL && ReadGameMediaId(copy->packagePath, copy->folder, &mediaId) ? mediaId : 0;
+}
+
+// Which Store game a name is, where its title ID is more than one's. False if
+// it's only one's, or the name doesn't say.
+#define MAX_SAME_TITLE 8 // five Original Xbox games have one between them
+static bool NamedStoreGame(unsigned long titleId, const char *name, StoreGame *out)
+{
+    StoreGame games[MAX_SAME_TITLE];
+    const char *names[MAX_SAME_TITLE];
+    const int count = StoreGamesByTitleId(titleId, games, MAX_SAME_TITLE);
+    for (int i = 0; i < count; ++i)
+        names[i] = games[i].name;
+    const int is = count > 1 ? ClosestName(name, names, count) : -1;
+    if (is >= 0)
+        *out = games[is];
+    return is >= 0;
 }
 
 static void RefreshGameMarks(const Library &lib)
@@ -7618,7 +7629,10 @@ static bool g_coverPrefetchFits = true;
 // one sharing its title ID with another entry that has a cover picked for it
 // alone; else, unless one was picked for the title ID, a game that shares
 // its title ID with another game (GTA IV with Episodes from Liberty City)
-// by its own name's cover - the Store's for it.
+// by its own name's cover - the Store's for it, whatever this copy is called.
+static bool StoreGameForInstalled(unsigned long titleId, const char *name, const InstalledGame *copy,
+                                  StoreGame *out); // with the game pages
+
 static void AssignEntryCovers(const Library &lib)
 {
     ClearArtFallbacks();
@@ -7651,7 +7665,12 @@ static void AssignEntryCovers(const Library &lib)
         if (shared && HasCustomCover(key))
             game.coverKey = key;
         else if (!HasCustomCover(game.titleId))
-            game.coverKey = ListedNameCoverKey(game.displayName);
+        {
+            StoreGame store[2];
+            const bool twoGames = StoreGamesByTitleId(game.titleId, store, 2) > 1 &&
+                                  StoreGameForInstalled(game.titleId, game.displayName, &game, &store[0]);
+            game.coverKey = ListedNameCoverKey(twoGames ? store[0].name : game.displayName);
+        }
     }
     ReadCustomCovers(); // any put there since: if there are, this is done again (CustomCoversChanged)
 
@@ -8101,6 +8120,13 @@ static void RebuildLibraryView(Library &lib, bool group)
         const char *listed = LookupTitleName(game.titleId);
         StoreGame store;
         if (listed == NULL && StoreGameByTitleId(game.titleId, &store) && store.name != NULL && store.name[0] != '\0')
+            listed = store.name;
+        // ...but a title ID can be two games', and the list has one name for
+        // both: "GTA IV" is no name for a folder of Episodes from Liberty City
+        // (#219). One that's right is left as it is: favourites go by it.
+        StoreGame named;
+        if (NamedStoreGame(game.titleId, game.displayName, &store) &&
+            !(NamedStoreGame(game.titleId, listed, &named) && strcmp(named.name, store.name) == 0))
             listed = store.name;
         if (listed != NULL)
             _snprintf(game.displayName, sizeof(game.displayName), shared ? "%s (extracted)" : "%s", listed);
@@ -23439,6 +23465,24 @@ static int g_storeGameBackCount = 0;
 static bool g_openingFromSimilar = false;
 
 static int RecordedStoreVersion(); // with the install states
+static bool IsStoreGameHere(unsigned long titleId, const char *name, unsigned long copyTitleId); // with the game pages
+
+// The title ID of the version chosen on the open page (ChooseVersion), for its
+// DLC, title updates, trainer and the rest: an edition's or a region's can be
+// its own - Batman: Arkham Asylum's Game of the Year Edition has one (#219).
+static unsigned long g_pageTitleId = 0;
+
+static unsigned long VersionTitleId(int version)
+{
+    const StoreDisc *disc = StoreReleaseDisc(StoreReleaseOf(&g_storeGame, version), 0);
+    return disc != NULL && disc->titleId != 0 ? disc->titleId : g_storeGame.titleId;
+}
+
+static void ChooseVersion(Shell &shell, int version)
+{
+    shell.storeVersionChosen = version;
+    g_pageTitleId = VersionTitleId(version);
+}
 
 // The library copy a page with no title ID was opened from, by its path -
 // homebrew without an execution ID, issue #38. Empty for any other page.
@@ -23483,8 +23527,17 @@ static void OpenStoreGame(Shell &shell, const StoreGame &game)
     shell.storeGameFocus = STORE_GAME_FOCUS_BUTTONS;
     // The version installed, where Omni360 installed one - Install says
     // Play for it - or else the best for the filters.
-    const int installedVersion = RecordedStoreVersion();
-    shell.storeVersionChosen = installedVersion >= 0 ? installedVersion : BestVersionForFilter(g_storeGame);
+    int version = RecordedStoreVersion();
+    if (version < 0)
+    {
+        // ...of the title ID the library has, installed some other way.
+        version = BestVersionForFilter(g_storeGame);
+        for (int v = 0; v < g_storeGame.versionCount &&
+                        !IsStoreGameHere(g_storeGame.titleId, g_storeGame.name, VersionTitleId(version)); ++v)
+            if (IsStoreGameHere(g_storeGame.titleId, g_storeGame.name, VersionTitleId(v)))
+                version = v;
+    }
+    ChooseVersion(shell, version);
     shell.storeShotsAsked = false;
     shell.storeSimilarScroll = 0;
     shell.storeGameScroll = 0.0f;
@@ -23614,8 +23667,7 @@ static void ShowStoreVersionDetails(int v)
         body += (body.empty() ? "" : "\n") + std::string(line);
     }
     // A region's own, where it has one: the game's is its first version's.
-    const StoreDisc *disc = StoreReleaseDisc(release, 0);
-    const unsigned long titleId = (disc != NULL && disc->titleId != 0) ? disc->titleId : g_storeGame.titleId;
+    const unsigned long titleId = VersionTitleId(v);
     if (titleId != 0)
     {
         _snprintf(line, sizeof(line), "%s: %08lX", Tr(STR_ADDON_TITLE_ID), titleId);
@@ -23670,7 +23722,7 @@ static void ChooseStoreVersion(Shell &shell)
     if (picked >= 0)
     {
         // Back on Install, which now speaks for it: the next A installs it.
-        shell.storeVersionChosen = picked;
+        ChooseVersion(shell, picked);
         shell.storeGameFocus = STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_INSTALL;
     }
 }
@@ -23804,11 +23856,11 @@ static int RecordedStoreVersion()
 }
 
 // A disc counts as installed once the installer has installed it from this
-// zip - or, for a single-disc version, once the library has its game, however
-// it got there, unless Omni360 installed another version of it: then the
+// zip - or, once the library has its game with as many discs, however it got
+// there, unless Omni360 installed another version with its title ID: then the
 // library's copy is that one. A title ID can't say which disc of several is
 // installed.
-static bool TitleIdShared(unsigned long titleId); // with the game pages
+static bool IsCopyOf(const InstalledGame &copy, const StoreGame &game); // with the game pages
 
 static StoreDiscProgress ProgressOfDisc(const Library &lib, const StoreRelease *release, const StoreDisc *disc,
                                         const QueueJobSnapshot *jobs, int jobCount, float *outFraction)
@@ -23828,24 +23880,38 @@ static StoreDiscProgress ProgressOfDisc(const Library &lib, const StoreRelease *
         return STORE_DISC_INSTALLED;
     // An extracted game's folder holds every disc of it, so it speaks for a
     // multi-disc version too.
-    if (disc->titleId != 0 && RecordedStoreVersion() < 0 && !TitleIdShared(disc->titleId))
+    const int recorded = RecordedStoreVersion();
+    if (disc->titleId != 0 && (recorded < 0 || VersionTitleId(recorded) != disc->titleId))
     {
         for (int i = 0; i < lib.count; ++i)
         {
-            if (lib.games[i].titleId == disc->titleId && (release->discCount == 1 || lib.games[i].folder))
+            const InstalledGame &copy = lib.games[i];
+            if (copy.titleId == disc->titleId && (copy.folder || 1 + copy.otherDiscCount >= release->discCount) &&
+                IsCopyOf(copy, g_storeGame))
                 return STORE_DISC_INSTALLED;
         }
     }
     return STORE_DISC_NOT_INSTALLED;
 }
 
+// The disc in the drive as a library copy, for telling which Store game it is.
+static InstalledGame DiscAsCopy(const Shell &shell)
+{
+    InstalledGame copy;
+    memset(&copy, 0, sizeof(copy));
+    copy.titleId = shell.disc.titleId;
+    copy.mediaId = shell.disc.mediaId;
+    _snprintf(copy.displayName, sizeof(copy.displayName) - 1, "%s", shell.discName);
+    return copy;
+}
+
 // The disc in the drive is this page's game, ready and not already on its
 // way: the page offers to install from the drive, which beats downloading
 // the same game over again.
-static bool DiscInDriveFor(const Shell &shell, unsigned long titleId)
+static bool DiscInDriveForPage(const Shell &shell)
 {
-    return titleId != 0 && shell.disc.state == DISC_READY && !shell.disc.installing &&
-           shell.disc.titleId == titleId;
+    return g_pageTitleId != 0 && shell.disc.state == DISC_READY && !shell.disc.installing &&
+           shell.disc.titleId == g_pageTitleId && IsCopyOf(DiscAsCopy(shell), g_storeGame);
 }
 
 // A disc install of this title, waiting or running. The disc worker's jobs
@@ -23884,7 +23950,7 @@ static StoreInstallState StoreVersionState(const Library &lib, int version, floa
     // A disc install first, whatever the Store has: it is this game being
     // installed, and it is the one the Queue page is showing.
     float discFraction = -1.0f;
-    const StoreInstallState fromDisc = DiscJobState(g_storeGame.titleId, &discFraction);
+    const StoreInstallState fromDisc = DiscJobState(VersionTitleId(version), &discFraction);
     if (fromDisc != STORE_INSTALL_AVAILABLE)
     {
         *outFraction = discFraction;
@@ -23981,10 +24047,10 @@ static bool GamePageManages(const Library &lib)
     static int libraryGeneration = -1, removals = -1;
     static bool manages = false, wanted = false, asking = false;
     static ContentAsk ask;
-    if (title != g_storeGame.titleId || libraryGeneration != g_libraryGeneration || removals != g_storageRemovals)
+    if (title != g_pageTitleId || libraryGeneration != g_libraryGeneration || removals != g_storageRemovals)
     {
-        const bool sameGame = title == g_storeGame.titleId;
-        title = g_storeGame.titleId;
+        const bool sameGame = title == g_pageTitleId;
+        title = g_pageTitleId;
         libraryGeneration = g_libraryGeneration;
         removals = g_storageRemovals;
         const bool inLibrary = title != 0 && LibraryGameByTitleId(lib, title) != NULL;
@@ -24016,11 +24082,6 @@ static bool GamePageManages(const Library &lib)
     return manages;
 }
 
-// A game's page over the library, by its title ID: as the Store has it - on
-// the version that's installed, where it can tell - or, for a game the Store
-// hasn't got (an arcade game, homebrew, a disc it lacks), a page of its own
-// under the name given, with no versions to install. Find DLC and Title
-// updates work either way. For a library game, and the disc in the drive.
 // ---------------------------------------------------------------------------
 // One title ID, two games
 // ---------------------------------------------------------------------------
@@ -24029,9 +24090,13 @@ static bool GamePageManages(const Library &lib)
 // Store game by that. Where two share one - GTA IV and Episodes from Liberty
 // City - the library's copy is told apart by its media ID: Installed.txt
 // says which of a Store game's zips went in under which (GameZipInstalledAs).
-// A copy installed some other way has no note, so its name decides.
+// A copy installed some other way has no note, so its name decides
+// (NamedStoreGame) - the one it was given with Rename, if any. Every copy is
+// one Store game's: both had it, and so both said Installed (issue #219).
 
-#define MAX_SAME_TITLE 4
+// The media ID of Episodes from Liberty City's disc, all but Japan's. A copy
+// of it can be called "GTA IV", its title's name, and nothing else.
+#define EPISODES_MEDIA_ID 0x06759F9CUL
 
 // A name to compare: letters and digits, lower case - "Grand Theft Auto:
 // Episodes from Liberty City" and "Grand Theft Auto - Episodes..." agree.
@@ -24044,90 +24109,181 @@ static void NameKey(const char *name, char *out, size_t outSize)
     out[o] = '\0';
 }
 
-static bool SameGameName(const char *a, const char *b)
+// Whether any of a version's zips was installed as one of copy's discs.
+static bool ReleaseInstalledAs(const StoreRelease *release, const InstalledGame &copy)
 {
-    char x[256], y[256];
-    NameKey(a, x, sizeof(x));
-    NameKey(b, y, sizeof(y));
-    return x[0] != '\0' && strcmp(x, y) == 0;
-}
-
-// Whether any of game's zips was installed as one of copy's discs.
-static bool StoreGameInstalledAs(const StoreGame &game, const InstalledGame &copy)
-{
-    for (int v = 0; v < game.versionCount; ++v)
+    for (int d = 0; release != NULL && d < release->discCount; ++d)
     {
-        const StoreRelease *release = StoreReleaseOf(&game, v);
-        for (int d = 0; release != NULL && d < release->discCount; ++d)
-        {
-            const StoreDisc *disc = StoreReleaseDisc(release, d);
-            unsigned long titleId = 0, mediaId = 0;
-            if (disc == NULL || !GameZipInstalledAs(disc->zip, &titleId, &mediaId) || titleId != copy.titleId)
-                continue;
-            if (mediaId == copy.mediaId)
+        const StoreDisc *disc = StoreReleaseDisc(release, d);
+        unsigned long titleId = 0, mediaId = 0;
+        if (disc == NULL || !GameZipInstalledAs(disc->zip, &titleId, &mediaId) || titleId != copy.titleId)
+            continue;
+        if (mediaId == copy.mediaId)
+            return true;
+        for (int o = 0; o < copy.otherDiscCount; ++o)
+            if (copy.otherDiscs[o].mediaId == mediaId)
                 return true;
-            for (int o = 0; o < copy.otherDiscCount; ++o)
-                if (copy.otherDiscs[o].mediaId == mediaId)
-                    return true;
-        }
     }
     return false;
 }
 
-// The Store game a library copy is: by its install note, then its name; else
-// the one StoreGameByTitleId finds. False if the Store has none.
-static bool StoreGameForInstalled(unsigned long titleId, const InstalledGame *copy, StoreGame *out)
+// The Store game a library copy is: by its install note, then its names; else
+// the one StoreGameByTitleId finds. copy is NULL for a game that isn't here,
+// with only a name. False if the Store has none.
+static bool StoreGameForInstalled(unsigned long titleId, const char *name, const InstalledGame *copy, StoreGame *out)
 {
     StoreGame games[MAX_SAME_TITLE];
-    const int count = StoreGamesByTitleId(titleId, games, MAX_SAME_TITLE);
-    if (count > 1 && copy != NULL)
+    const int count = copy != NULL ? StoreGamesByTitleId(titleId, games, MAX_SAME_TITLE) : 0;
+    for (int i = 0; count > 1 && i < count; ++i)
+        for (int v = 0; v < games[i].versionCount; ++v)
+            if (ReleaseInstalledAs(StoreReleaseOf(&games[i], v), *copy))
+            {
+                *out = games[i];
+                return true;
+            }
+    if (copy != NULL && copy->mediaId == EPISODES_MEDIA_ID)
+        name = "Episodes from Liberty City";
+    else if (copy != NULL && NamedStoreGame(titleId, RenamedTo(titleId, copy->displayName), out))
+        return true;
+    return NamedStoreGame(titleId, name, out) || StoreGameByTitleId(titleId, out);
+}
+
+// Whether a library copy with one of game's title IDs is that game, and not
+// another that shares it.
+static bool IsCopyOf(const InstalledGame &copy, const StoreGame &game)
+{
+    StoreGame is[2];
+    return StoreGamesByTitleId(copy.titleId, is, 2) < 2 ||
+           (StoreGameForInstalled(copy.titleId, copy.displayName, &copy, &is[0]) && strcmp(is[0].name, game.name) == 0);
+}
+
+// What the Store's tiles say is installed: each library copy as the Store
+// game it is, by that game's own title ID and name - or for an Arcade game,
+// and any other the Store's discs don't have, by its title ID alone. Worked
+// out when the library or a name in it changes, as the tiles ask every frame.
+struct StoreGameHere
+{
+    unsigned long titleId;
+    const char *name;          // NULL for any
+    unsigned long copyTitleId; // the copy's, which may be another version's
+};
+static StoreGameHere *g_here = NULL;
+static int g_hereCount = 0;
+
+static int CompareHere(const void *a, const void *b)
+{
+    const unsigned long x = ((const StoreGameHere *)a)->titleId, y = ((const StoreGameHere *)b)->titleId;
+    return x < y ? -1 : x > y ? 1 : 0;
+}
+
+static void RefreshStoreGamesHere(const Library &lib)
+{
+    static int generation = -1, count = -1, marks = -1;
+    static const InstalledGame *games = NULL;
+    if (generation == g_libraryGeneration && count == lib.count && games == lib.games && marks == g_marksVersion)
+        return;
+    marks = g_marksVersion;
+    generation = g_libraryGeneration;
+    count = lib.count;
+    games = lib.games;
+    free(g_here);
+    g_hereCount = 0;
+    g_here = (StoreGameHere *)malloc((lib.count + 1) * sizeof(StoreGameHere));
+    for (int i = 0; g_here != NULL && i < lib.count; ++i)
     {
-        for (int i = 0; i < count; ++i)
-            if (StoreGameInstalledAs(games[i], *copy))
-            {
-                *out = games[i];
-                return true;
-            }
-        for (int i = 0; i < count; ++i)
-            if (SameGameName(games[i].name, copy->displayName))
-            {
-                *out = games[i];
-                return true;
-            }
+        const InstalledGame &copy = lib.games[i];
+        StoreGame game;
+        const bool disc = FilterOfGame(copy) != LIBRARY_FILTER_ARCADE &&
+                          StoreGameForInstalled(copy.titleId, copy.displayName, &copy, &game);
+        const StoreGameHere here = { disc ? game.titleId : copy.titleId, disc ? game.name : NULL, copy.titleId };
+        g_here[g_hereCount++] = here;
     }
-    return StoreGameByTitleId(titleId, out);
+    if (g_here != NULL)
+        qsort(g_here, g_hereCount, sizeof(StoreGameHere), CompareHere);
 }
 
-// Whether a title ID is more than one Store game's.
-static bool TitleIdShared(unsigned long titleId)
+// Whether the library has the Store game with this title ID and name - or,
+// with copyTitleId, a copy of it with that one.
+static bool IsStoreGameHere(unsigned long titleId, const char *name, unsigned long copyTitleId)
 {
-    StoreGame games[2];
-    return titleId != 0 && StoreGamesByTitleId(titleId, games, 2) > 1;
+    int lo = 0, hi = g_hereCount;
+    while (lo < hi)
+    {
+        const int mid = (lo + hi) / 2;
+        if (g_here[mid].titleId < titleId)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    for (; titleId != 0 && lo < g_hereCount && g_here[lo].titleId == titleId; ++lo)
+        if ((g_here[lo].name == NULL || (name != NULL && strcmp(g_here[lo].name, name) == 0)) &&
+            (copyTitleId == 0 || g_here[lo].copyTitleId == copyTitleId))
+            return true;
+    return false;
 }
 
-// The library's copy of a Store game: its title ID's, or where that's shared,
-// the copy that is this game - by its install note, then its name.
-static const InstalledGame *LibraryGameForStoreGame(const Library &lib, const StoreGame &game)
+// The version of the open page's game a library copy is, as near as can be
+// told: one it was installed from, then one with its title ID, then one that
+// counts as installed, then the edition its name says - Dark Arisen has
+// Dragon's Dogma's title ID. The one chosen already where no other is nearer.
+static int VersionOfCopy(const Shell &shell, const Library &lib, unsigned long titleId, const char *name,
+                         const InstalledGame *copy)
 {
-    if (!TitleIdShared(game.titleId))
-        return LibraryGameByTitleId(lib, game.titleId);
-    for (int i = 0; i < lib.count; ++i)
-        if (lib.games[i].titleId == game.titleId && StoreGameInstalledAs(game, lib.games[i]))
-            return &lib.games[i];
-    for (int i = 0; i < lib.count; ++i)
-        if (lib.games[i].titleId == game.titleId && SameGameName(game.name, lib.games[i].displayName))
-            return &lib.games[i];
-    return NULL;
+    std::string editions[MAX_SAME_TITLE];
+    const char *names[MAX_SAME_TITLE];
+    int editionOf[STORE_MAX_VERSIONS], editionCount = 0;
+    const int versions = min(g_storeGame.versionCount, STORE_MAX_VERSIONS);
+    for (int v = 0; v < versions; ++v)
+    {
+        char edition[128];
+        ReleaseEdition(StoreReleaseOf(&g_storeGame, v), edition, sizeof(edition));
+        const std::string full = std::string(g_storeGame.name) + " " + edition;
+        int e = 0;
+        while (e < editionCount && editions[e] != full)
+            ++e;
+        if (e == editionCount && e < MAX_SAME_TITLE)
+            editions[editionCount++] = full;
+        editionOf[v] = e;
+    }
+    for (int e = 0; e < editionCount; ++e)
+        names[e] = editions[e].c_str();
+    const int named = editionCount > 1 ? ClosestName(name, names, editionCount) : -1;
+
+    int best = shell.storeVersionChosen, bestRank = -1;
+    for (int i = -1; i < versions; ++i)
+    {
+        const int v = i < 0 ? shell.storeVersionChosen : i; // that one first
+        if (v < 0 || v >= versions)
+            continue;
+        float fraction = 0.0f;
+        bool partial = false;
+        const int rank = (copy != NULL && ReleaseInstalledAs(StoreReleaseOf(&g_storeGame, v), *copy) ? 8 : 0) +
+                         (VersionTitleId(v) == titleId ? 4 : 0) +
+                         (StoreVersionState(lib, v, &fraction, &partial) == STORE_INSTALL_INSTALLED ? 2 : 0) +
+                         (named >= 0 && editionOf[v] == named ? 1 : 0);
+        if (rank > bestRank)
+        {
+            best = v;
+            bestRank = rank;
+        }
+    }
+    return best;
 }
 
-// copy: the library game it's opened from, which says which Store game it is
-// where its title ID is two's; NULL for the disc in the drive.
+// A game's page over the library, by its title ID: as the Store has it - on
+// the version that's installed, where it can tell - or, for a game the Store
+// hasn't got (an arcade game, homebrew, a disc it lacks), a page of its own
+// under the name given, with no versions to install. Find DLC and Title
+// updates work either way. For a library game, and the disc in the drive.
+//
+// copy: the library game it's opened from, or the disc as one, which says
+// which Store game it is where its title ID is two's.
 static void OpenGameByTitleId(Shell &shell, const Library &lib, unsigned long titleId, const char *name,
                               const InstalledGame *copy = NULL)
 {
     static char ownName[256];
     StoreGame game;
-    if (!StoreGameForInstalled(titleId, copy, &game))
+    if (!StoreGameForInstalled(titleId, name, copy, &game))
     {
         // An arcade or indie game the Store has: its page from there. An
         // indie game is known by its name (see NameIndieGames).
@@ -24144,17 +24300,7 @@ static void OpenGameByTitleId(Shell &shell, const Library &lib, unsigned long ti
         game.titleId = titleId;
     }
     OpenStoreGame(shell, game);
-
-    for (int v = 0; v < g_storeGame.versionCount; ++v)
-    {
-        float fraction = 0.0f;
-        bool partial = false;
-        if (StoreVersionState(lib, v, &fraction, &partial) == STORE_INSTALL_INSTALLED)
-        {
-            shell.storeVersionChosen = v;
-            break;
-        }
-    }
+    ChooseVersion(shell, VersionOfCopy(shell, lib, titleId, name, copy));
 }
 
 // X on a library game.
@@ -24177,7 +24323,8 @@ static const InstalledGame *LibraryGameByTitleId(const Library &lib, unsigned lo
     return NULL;
 }
 
-// The library's copy of the game whose page is open, or NULL. An indie
+// The library's copy of the game whose page is open, or NULL - any of its
+// versions', but the chosen one's where it's here. An indie
 // game's page has no title ID - they all share one - so its copy is found
 // by the key the library gives it (NameIndieGames).
 static const InstalledGame *PageLibraryGame(const Library &lib)
@@ -24191,7 +24338,29 @@ static const InstalledGame *PageLibraryGame(const Library &lib)
                 return &lib.games[i];
         return NULL;
     }
-    return LibraryGameForStoreGame(lib, g_storeGame);
+    // Of its copies, one of the version chosen first, then the one it was
+    // opened from.
+    unsigned long ids[STORE_MAX_TITLE_IDS];
+    const int idCount = StoreGameTitleIds(g_storeGame, ids, STORE_MAX_TITLE_IDS);
+    const InstalledGame *best = NULL;
+    int bestRank = 0;
+    for (int i = 0; i < lib.count; ++i)
+    {
+        const InstalledGame &copy = lib.games[i];
+        int id = 0;
+        while (id < idCount && ids[id] != copy.titleId)
+            ++id;
+        if (id == idCount)
+            continue;
+        const int rank = 1 + (copy.titleId == g_pageTitleId ? 2 : 0) +
+                         (strcmp(copy.packagePath, g_pageCopyPath) == 0 ? 1 : 0);
+        if (rank > bestRank && IsCopyOf(copy, g_storeGame))
+        {
+            best = &copy;
+            bestRank = rank;
+        }
+    }
+    return best;
 }
 
 // Leaving stops the queue, so it asks first when there's anything in it
@@ -24738,18 +24907,20 @@ static int g_trainerChoices = 0;
 // Whether this library game starts a trainer with something on - for its
 // Options to say so. (Its page asks TrainerFactsFor, below, which doesn't wait
 // for the drive.)
-static bool TrainerOnFor(const Library &lib, unsigned long titleId)
+static bool TrainerOnFor(const InstalledGame &game)
 {
     static unsigned long title = 0;
     static int choices = -1, generation = -1;
+    static char name[sizeof(game.displayName)] = "";
     static bool on = false;
-    if (title != titleId || choices != g_trainerChoices || generation != g_libraryGeneration)
+    if (title != game.titleId || choices != g_trainerChoices || generation != g_libraryGeneration ||
+        strcmp(name, game.displayName) != 0)
     {
-        title = titleId;
+        title = game.titleId;
         choices = g_trainerChoices;
         generation = g_libraryGeneration;
-        const InstalledGame *game = LibraryGameByTitleId(lib, titleId);
-        on = game != NULL && TrainerSetToStart(titleId, game->displayName);
+        strcpy(name, game.displayName);
+        on = TrainerSetToStart(game.titleId, game.displayName);
     }
     return on;
 }
@@ -24766,6 +24937,7 @@ enum { TRAINER_OFFER_NONE, TRAINER_OFFER_HAS, TRAINER_OFFER_PACK };
 struct TrainerFacts
 {
     unsigned long titleId; // 0 for none looked up yet
+    const char *page;      // the page's game: two can have one title ID
     int choices, generation;
     char installed[256];   // the library's name for it, "" when it hasn't it
     char name[256];
@@ -24807,18 +24979,20 @@ static const TrainerFacts *TrainerFactsFor(const Library &lib, unsigned long tit
         g_trainerThread = NULL;
         g_trainerFacts = g_trainerLookup;
     }
-    if (g_trainerThread == NULL && (g_trainerFacts.titleId != titleId || g_trainerFacts.choices != g_trainerChoices ||
+    if (g_trainerThread == NULL && (g_trainerFacts.titleId != titleId || g_trainerFacts.page != g_storeGame.name ||
+                                    g_trainerFacts.choices != g_trainerChoices ||
                                     g_trainerFacts.generation != g_libraryGeneration))
     {
         TrainerFacts &f = g_trainerLookup;
         memset(&f, 0, sizeof(f));
         f.titleId = titleId;
+        f.page = g_storeGame.name;
         f.choices = g_trainerChoices;
         f.generation = g_libraryGeneration;
-        const InstalledGame *game = LibraryGameByTitleId(lib, titleId);
         const InstalledGame *copy = PageLibraryGame(lib);
         const char *name = copy != NULL ? copy->displayName : g_storeGame.name;
-        _snprintf(f.installed, sizeof(f.installed) - 1, "%s", game != NULL ? game->displayName : "");
+        _snprintf(f.installed, sizeof(f.installed) - 1, "%s",
+                  copy != NULL && copy->titleId == titleId ? copy->displayName : "");
         _snprintf(f.name, sizeof(f.name) - 1, "%s", name != NULL ? name : "");
         f.button = !StoreGameIsIndie() && !StoreGameIsXbox();
         g_trainerLookupDone = 0;
@@ -24834,7 +25008,7 @@ static const TrainerFacts *TrainerFactsFor(const Library &lib, unsigned long tit
             g_trainerFacts = f;
         }
     }
-    return g_trainerFacts.titleId == titleId ? &g_trainerFacts : NULL;
+    return g_trainerFacts.titleId == titleId && g_trainerFacts.page == g_storeGame.name ? &g_trainerFacts : NULL;
 }
 
 // The game page's Trainer button, by its label (issue #100): "Trainer" for
@@ -25061,7 +25235,7 @@ static StoreGameView MakeStoreGameView(Shell &shell, const Library &lib)
         for (int i = 0; i < lib.count; ++i)
         {
             const InstalledGame &copy = lib.games[i];
-            if (copy.titleId != g_storeGame.titleId || strcmp(copy.packagePath, g_pageCopyPath) != 0)
+            if (strcmp(copy.packagePath, g_pageCopyPath) != 0)
                 continue;
             if (copy.artKey != 0)
                 view.titleId = copy.artKey;
@@ -25072,11 +25246,11 @@ static StoreGameView MakeStoreGameView(Shell &shell, const Library &lib)
     }
     view.name = g_storeGame.name;
     {
-        const TrainerFacts *facts = TrainerFactsFor(lib, g_storeGame.titleId);
+        const TrainerFacts *facts = TrainerFactsFor(lib, g_pageTitleId);
         view.trainer = facts != NULL && facts->on ? Tr(STR_TRAINER_IS_ON) : NULL;
     }
     static char played[48];
-    view.played = PlayTimeLine(g_storeGame.titleId, played, sizeof(played));
+    view.played = PlayTimeLine(g_pageTitleId, played, sizeof(played));
 
     const StoreDetailsState state = GetStoreDetails(g_storeGame.titleId, &g_storeDetails);
     view.loading = (state == STORE_DETAILS_LOADING);
@@ -25132,7 +25306,7 @@ static StoreGameView MakeStoreGameView(Shell &shell, const Library &lib)
         view.buttons[0] = PageLibraryGame(lib) != NULL ? Tr(STR_PLAY) : Tr(STR_INSTALLED);
         break;
     default:
-        if (DiscInDriveFor(shell, g_storeGame.titleId))
+        if (DiscInDriveForPage(shell))
         {
             // Even for a game archive.org hasn't got, which has no version
             // to install and so would leave the button disabled.
@@ -25299,7 +25473,7 @@ static StoreGameView MakeStoreGameView(Shell &shell, const Library &lib)
     }
     // Its Trainer's button (issue #100), where the game has one or the pack
     // offers one: the picker for the one it has, the download for the pack's.
-    view.buttons[STORE_GAME_BUTTON_TRAINER] = TrainerButtonLabel(lib, g_storeGame.titleId);
+    view.buttons[STORE_GAME_BUTTON_TRAINER] = TrainerButtonLabel(lib, g_pageTitleId);
     if (GamePageManages(lib))
         view.buttons[STORE_GAME_BUTTON_MANAGE] = Tr(STR_STORAGE_MANAGE_SHORT); // else not shown
 
@@ -25670,7 +25844,7 @@ static bool PickGamesFolder(const char *name, const char *gamesPath, bool asFold
 static bool StoreOffersEverything(const Shell &shell, const Library &lib)
 {
     if (g_storeArcade != NULL || StoreGameIsXbox() || shell.page != SHELL_PAGE_STORE || g_storeGame.titleId == 0 ||
-        StoreVersionCount() == 0 || DiscInDriveFor(shell, g_storeGame.titleId))
+        StoreVersionCount() == 0 || DiscInDriveForPage(shell))
         return false;
     float fraction = 0.0f;
     bool partial = false;
@@ -25933,7 +26107,7 @@ static bool InstallStoreEverything(Shell &shell, const Library &lib, const char 
     const StoreRelease *release = StoreReleaseOf(&g_storeGame, shell.storeVersionChosen);
     char edition[128] = "";
     ReleaseEdition(release, edition, sizeof(edition));
-    const unsigned long titleId = g_storeGame.titleId;
+    const unsigned long titleId = g_pageTitleId;
     char addOns[MAX_TEXT_LENGTH];
     AddOnsPathFor(titleId, addOns, sizeof(addOns));
     std::string message = g_storeGame.name;
@@ -31312,7 +31486,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     const char *notes[OPTION_COUNT] = { NULL };
     for (int i = 0; i < count; ++i)
     {
-        if (options[i] == OPTION_TRAINER && TrainerOnFor(lib, titleId))
+        if (options[i] == OPTION_TRAINER && TrainerOnFor(lib.games[index]))
             notes[i] = Tr(STR_TRAINER_CHEAT_ON);
         else if (options[i] == OPTION_MOVE_DEFAULT)
             notes[i] = alreadyDefault ? Tr(STR_MOVE_TO_DEFAULT_ALREADY_NOTE)
@@ -31350,6 +31524,10 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         if (options[i] == OPTION_RENAME)
             focus = i;
     const int picked = ShowAlertListUI(shown, message, labels, notes, count, focus, icons);
+    // The Store's name for it, a second one to look for its DLC and updates
+    // under: "GTA IV" is Grand Theft Auto IV there.
+    StoreGame store;
+    const char *storeName = StoreGameForInstalled(titleId, name, &lib.games[index], &store) ? store.name : "";
     // The ones that are dialogs of their own open over the same held page.
     if (picked >= 0 && options[picked] == OPTION_TRAINER)
         ChooseTrainerCheats(titleId, shown);
@@ -31358,9 +31536,9 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     else if (picked >= 0 && options[picked] == OPTION_TRAINER_FROM_DRIVE)
         PickTrainerFromDrive(titleId, shown);
     else if (picked >= 0 && options[picked] == OPTION_DLC)
-        ManageDlc(titleId, name, "", auth);
+        ManageDlc(titleId, name, storeName, auth);
     else if (picked >= 0 && options[picked] == OPTION_TITLE_UPDATES)
-        ManageTitleUpdates(titleId, name, "", InstalledMediaId(lib, titleId), auth);
+        ManageTitleUpdates(titleId, name, storeName, InstalledMediaId(&lib.games[index]), auth);
     else if (picked >= 0 && options[picked] == OPTION_CHANGE_COVER)
     {
         // Sharing its title ID with another entry: a cover for this one alone (#53).
@@ -31444,12 +31622,14 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
         if (!SetRename(titleId, name, typed.c_str()))
             ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
         ResortLibrary(shell, lib, titleId, name);
+        RequestLibraryCovers(lib); // the name can say which game it is (StoreGameForInstalled)
         break;
     }
     case OPTION_ORIGINAL_NAME:
         if (!SetRename(titleId, name, NULL))
             ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
         ResortLibrary(shell, lib, titleId, name);
+        RequestLibraryCovers(lib);
         break;
     case OPTION_MOVE_DEFAULT:
         MoveGameToDefault(lib.games[index], shown, gamesPath);
@@ -32834,8 +33014,9 @@ static bool DiscTileAction(Shell &shell, const Library &lib, const char *gamesPa
 
     if (pressed & XINPUT_GAMEPAD_X)
     {
-        OpenGameByTitleId(shell, lib, disc.contentDisc && disc.contentTitleId != 0 ? disc.contentTitleId : disc.titleId,
-                          shell.discName);
+        const InstalledGame copy = DiscAsCopy(shell);
+        const bool addOns = disc.contentDisc && disc.contentTitleId != 0;
+        OpenGameByTitleId(shell, lib, addOns ? disc.contentTitleId : disc.titleId, shell.discName, addOns ? NULL : &copy);
         return false;
     }
 
@@ -37057,7 +37238,7 @@ static void RenderGamePageFrame(Shell &shell, const Library &lib, UiHint *hints,
             hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_DLC));
         else if (f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_UPDATES && !StoreGameIsIndie() && !StoreGameIsXbox())
             hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_TITLE_UPDATES), TrW(STR_UPDATES));
-        else if (f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_TRAINER && TrainerButtonLabel(lib, g_storeGame.titleId) != NULL)
+        else if (f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_TRAINER && TrainerButtonLabel(lib, g_pageTitleId) != NULL)
             hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_TRAINER));
         else if (f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_MANAGE)
             hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_STORAGE_MANAGE_GAME), TrW(STR_STORAGE_MANAGE_SHORT));
@@ -42128,7 +42309,7 @@ int main()
                     }
                 }
                 else if (f == STORE_GAME_FOCUS_BUTTONS && installState == STORE_INSTALL_AVAILABLE &&
-                         DiscInDriveFor(shell, g_storeGame.titleId))
+                         DiscInDriveForPage(shell))
                 {
                     // Install from disc: the same install the disc's tile
                     // starts, without going back to it.
@@ -42192,8 +42373,10 @@ int main()
                     {
                         acted = true;
                         TitleUpdateAuth auth = { &haveAuth, authHeader, sizeof(authHeader) };
-                        ManageTitleUpdates(g_storeGame.titleId, g_storeGame.name, edition,
-                                           InstalledMediaId(lib, g_storeGame.titleId), auth);
+                        const InstalledGame *copy = PageLibraryGame(lib);
+                        ManageTitleUpdates(g_pageTitleId, g_storeGame.name, edition,
+                                           InstalledMediaId(copy != NULL && copy->titleId == g_pageTitleId ? copy : NULL),
+                                           auth);
                         TakeOpenInFiles(shell, lib, gamesPath);
                     }
                     else
@@ -42202,7 +42385,7 @@ int main()
                         // dialogs over this page.
                         acted = true;
                         TitleUpdateAuth auth = { &haveAuth, authHeader, sizeof(authHeader) };
-                        ManageDlc(g_storeGame.titleId, g_storeGame.name, edition, auth);
+                        ManageDlc(g_pageTitleId, g_storeGame.name, edition, auth);
                         if (TakeDlcViewQueue())
                             OpenQueueCards(shell);
                         else
@@ -42214,20 +42397,20 @@ int main()
                     // Its parts on every drive, a page over this one.
                     // An indie game by the key the library knows it by.
                     ManageGameStorage(shell, lib, gamesPath,
-                                      StoreGameIsIndie() ? IndieGameKey(g_storeArcade->name) : g_storeGame.titleId,
+                                      StoreGameIsIndie() ? IndieGameKey(g_storeArcade->name) : g_pageTitleId,
                                       g_storeGame.name);
                     acted = true;
                 }
                 else if (f == STORE_GAME_FOCUS_BUTTONS + STORE_GAME_BUTTON_TRAINER &&
-                         TrainerButtonLabel(lib, g_storeGame.titleId) != NULL)
+                         TrainerButtonLabel(lib, g_pageTitleId) != NULL)
                 {
                     // Its trainer, or the pack's (issue #100): the library
                     // Options pickers, over this page.
                     char trainerPath[300];
-                    if (FindTrainer(g_storeGame.titleId, trainerPath, sizeof(trainerPath)))
-                        ChooseTrainerCheats(g_storeGame.titleId, g_storeGame.name);
+                    if (FindTrainer(g_pageTitleId, trainerPath, sizeof(trainerPath)))
+                        ChooseTrainerCheats(g_pageTitleId, g_storeGame.name);
                     else
-                        GetPackTrainer(g_storeGame.titleId, g_storeGame.name);
+                        GetPackTrainer(g_pageTitleId, g_storeGame.name);
                     acted = true;
                 }
             }
@@ -43238,13 +43421,13 @@ int main()
                 StoreLetterView view = MakeStoreLetterView(shell);
                 // Which of the tiles on screen are in the library - only
                 // those, as a letter can hold thousands of games.
+                RefreshStoreGamesHere(lib);
                 {
                     const int cols = StoreGridColumns();
                     const int from = shell.storeLetterScroll * cols;
                     const int to = from + (StoreLetterVisibleRows() + 2) * cols;
                     for (int t = from; t < to && t < shell.storeGameCount; ++t)
-                        g_storeTiles[t].installed = g_storeTiles[t].gameTitleId != 0 &&
-                                                    LibraryGameByTitleId(lib, g_storeTiles[t].gameTitleId) != NULL;
+                        g_storeTiles[t].installed = IsStoreGameHere(g_storeTiles[t].gameTitleId, g_storeTiles[t].name, 0);
                 }
                 RenderStoreLetterFrame(view, hints, hintCount);
                 shell.storeSelected = view.selected;
@@ -43332,11 +43515,11 @@ int main()
 
                 // Which of the rows' games are in the library, for their
                 // "Installed" pill - a few hundred lookups at most.
+                RefreshStoreGamesHere(lib);
                 for (int rw = 0; rw < g_rowCount; ++rw)
                 {
                     for (int t = 0; t < g_rowCounts[rw]; ++t)
-                        g_rowTiles[rw][t].installed = g_rowTiles[rw][t].gameTitleId != 0 &&
-                                                      LibraryGameByTitleId(lib, g_rowTiles[rw][t].gameTitleId) != NULL;
+                        g_rowTiles[rw][t].installed = IsStoreGameHere(g_rowTiles[rw][t].gameTitleId, g_rowTiles[rw][t].name, 0);
                 }
                 StorePageView view = MakeStoreView(shell);
                 RenderStoreFrame(view, hints, hintCount);

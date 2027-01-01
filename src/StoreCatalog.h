@@ -44,7 +44,7 @@ bool IsUnlistedXboxTitleId(unsigned long titleId);
 
 // One game by its title ID, any of its discs' - for the featured tiles, and
 // a library game's page: the 360's, then the Original Xbox's; of several
-// with it, a USA or World one first. False if no game has it.
+// with it, a USA one first, then a World one. False if no game has it.
 bool StoreGameByTitleId(unsigned long titleId, StoreGame *out);
 
 // Every game with a title ID - its own, or one of its discs' - up to max,
@@ -52,6 +52,11 @@ bool StoreGameByTitleId(unsigned long titleId, StoreGame *out);
 // two games (GTA IV and Episodes from Liberty City, 545407F2), split by
 // tools/data/store-splits.txt.
 int StoreGamesByTitleId(unsigned long titleId, StoreGame *out, int max);
+
+// A game's title IDs, its own first, then any others its discs have: a
+// region's or an edition's can be different. Up to max; returns how many.
+#define STORE_MAX_TITLE_IDS 16 // seven is the most any has
+int StoreGameTitleIds(const StoreGame &game, unsigned long *out, int max);
 
 // The game in the Store's own table with this name and system
 // (STORE_SYSTEM_*) - and title ID, where two share a name, as regional

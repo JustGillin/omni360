@@ -25,7 +25,8 @@
 //
 // A rename changes what Omni360 shows, nothing more: the package and its
 // folder keep their name, and the Store, DLC and title updates still go by
-// the original.
+// the original - except where two games have one title ID, when the new name
+// can say which this is (StoreGameForInstalled, main.cpp).
 
 // Reads the file. Once at startup; the rest keeps it in memory and writes
 // it back on each change.
