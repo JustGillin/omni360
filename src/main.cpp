@@ -21528,6 +21528,10 @@ struct Shell
     int storagePartsScroll;
     bool storageFromGame; // opened by a game page's Manage: B goes back to it
 
+    // What's on the drives changed since they were measured: measured again
+    // once the page is there to see it.
+    bool storageStale;
+
     // The file manager, in Storage's place while it's open: two folders side
     // by side ("" is the list of drives), which side has focus, and where
     // each is. filesStale lists them again - after a copy or move finishes.
@@ -28167,6 +28171,7 @@ static void StartStoragePage(Shell &shell, const Library &lib, const char *games
     shell.storageList = false;
     shell.storageParts = false;
     shell.filesOpen = false;
+    shell.storageStale = false;
     BeginStorageScan(lib, gamesPath);
     MeasureCache(false); // Saved pictures, in Clean up
 }
@@ -35219,12 +35224,13 @@ static void HandleFinishedDownloads(Shell &shell, bool &haveAuth)
     QueueJobSnapshot job;
 
     // A copy, move or delete: the file manager's folders are listed again,
-    // and the Storage page measures again when it's next shown.
+    // and the Storage page measures again - now, or once it's back in view.
     FinishedFileJob file;
     while (TakeFinishedFileJob(&job, &file))
     {
         shell.stale = true;
         shell.filesStale = true;
+        shell.storageStale = true;
         // However it ended: one stopped partway can have moved or deleted some.
         const bool movedGame = file.kind == FILE_JOB_MOVE_GAME, deleted = file.kind == FILE_JOB_DELETE;
         if (deleted)
@@ -35263,6 +35269,7 @@ static void HandleFinishedDownloads(Shell &shell, bool &haveAuth)
     {
         shell.stale = true;
         shell.filesStale = true; // the drives have less free
+        shell.storageStale = true;
         if (job.outcome == QUEUE_OUTCOME_INSTALLED)
         {
             shell.rescanLibrary = true;
@@ -35288,6 +35295,7 @@ static void HandleFinishedDownloads(Shell &shell, bool &haveAuth)
     while (TakeFinishedQueueJob(&job))
     {
         shell.stale = true;
+        shell.storageStale = true;
 
         // Refused keys: rebuild the header from the file next time, so keys
         // fixed outside Settings - by replacing ArchiveOrgKeys.txt over FTP -
@@ -37340,6 +37348,7 @@ static void RenameSelectedFile(Shell &shell)
     TakeFilesChanges(shell);
     ClearFilesMarks(pane);
     shell.filesStale = true;
+    shell.storageStale = true;
     SelectFilesName(shell, pane, name);
     if (_stricmp(shell.filesPath[0], shell.filesPath[1]) == 0)
         ListFilesPane(shell, 1 - pane);
@@ -42115,7 +42124,19 @@ int main()
             {
                 shell.page = SHELL_PAGE_SETTINGS;
                 shell.settings.section = SETTINGS_SECTION_STORAGE;
-                inStorageSection = true; // already measured
+                inStorageSection = true; // measured on the way in
+            }
+
+            // Something changed since, in Files or by an install: measured
+            // again, after the last of Files' jobs and with the library
+            // that leaves.
+            const bool shown = (shell.page == SHELL_PAGE_STORAGE || inStorageSection) && !shell.filesOpen &&
+                               !shell.storageParts;
+            if (shell.storageStale && shown && PendingFileJobCount() == 0 && !shell.rescanLibrary &&
+                !shell.rescanShelves && !g_rescan.running)
+            {
+                shell.storageStale = false;
+                BeginStorageScan(lib, gamesPath);
             }
         }
         ShowScanProgress(shell, g_rescan.running || (load.fresh != NULL && !load.freshRead));
