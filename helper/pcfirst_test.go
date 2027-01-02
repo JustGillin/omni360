@@ -300,7 +300,7 @@ func TestPCQueueForXboxAndDone(t *testing.T) {
 
 	p := &pairing{ID: "pc", Tokens: map[string]string{"console-token": "now"}}
 	mux := http.NewServeMux()
-	registerHandlers(mux, s, p, q, nil)
+	registerHandlers(mux, s, p, q, nil, nil)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 

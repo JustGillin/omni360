@@ -244,7 +244,17 @@ func TestRefusals(t *testing.T) {
 	quick.status.Store(404)
 	wait(t, d, body, 15*time.Second)
 
+	// Its files can take a second to go (removeSoon), and with them still
+	// there nothing would be asked for again.
 	s.forget("item", "a game.zip")
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(d.path + ".progress"); os.IsNotExist(err) {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("a forgotten download's files are still there")
+		}
+	}
 	if d, err = s.get("item", "a game.zip", ""); err != nil {
 		t.Fatal(err)
 	}

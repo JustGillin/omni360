@@ -17,12 +17,39 @@
 //
 // HTTP, on port 36061:
 //
-//	GET  /hello?p=P&v=V                -> "omni360-helper 2 <id> <version>"
+//	GET  /hello?p=P&v=V[&mem_free=M&mem_total=M&temp_cpu=C&temp_gpu=C&temp_mem=C&temp_case=C]
+//	                                    -> "omni360-helper 2 <id> <version>"
+//	GET  /api/guide/live?t=TOKEN...     GuidePlugin outbound telemetry poll + queued power command
+//	GET  /api/dash/status?k=TOKEN       OmniDash app: helper, console, queue and keys_saved
+//	POST /api/dash/power?k=TOKEN        OmniDash app: queue restart or poweroff (game or dashboard with pwv>=2)
+//	GET  /api/dash/screenshot?k=TOKEN   OmniDash app: PNG from XBDM's screenshot command
+//	GET  /api/dash/catalog?k=TOKEN      OmniDash app: Store catalog search/filter
+//	GET  /api/dash/queue?k=TOKEN        OmniDash app: full PC download queue
+//	POST /api/dash/queue/add?k=TOKEN    OmniDash app: queue a Store game on the PC
+//	POST /api/dash/queue/retry?k=TOKEN  OmniDash app: retry a failed PC download
+//	POST /api/dash/queue/remove?k=TOKEN OmniDash app: remove a PC queue job
+//	POST /api/dash/keys?k=TOKEN         OmniDash app: save archive.org keys on the PC
+//	GET  /api/dash/cover?k=TOKEN&id=N   OmniDash app: scaled cover as raw RGBA
+//	GET  /api/dash/ftp/list?k=TOKEN&path=P
+//	POST /api/dash/ftp/{upload,mkdir,delete,rename}?k=TOKEN
+//	GET  /api/dash/ftp/download?k=TOKEN&path=P
+//	GET  /api/dash/games?k=TOKEN        OmniDash app: installed games from console
+//	GET  /api/dash/game_icon?k=TOKEN&idx=N
+//	GET  /api/dash/marks?k=TOKEN        OmniDash app: marks and collections
+//	POST /api/dash/marks/update?k=TOKEN
+//	POST /api/dash/marks/reload?k=TOKEN (restarts Omni360 via SITE EXEC, never hardware)
+//	GET  /api/dash/library/diagnose?k=TOKEN
+//	GET  /api/dash/queue/diagnose?k=TOKEN
+//	POST /api/dash/update/helper?k=TOKEN OmniDash app: check and install the
+//	                                    helper's signed self-update now
+//	                                    The /api/dash/* routes stay off until the user
+//	                                    picks Connect phone with QR; disconnecting turns
+//	                                    them off and clears the token.
 //	GET  /pair/request                  -> "<request id> <code>"; asks on the PC
 //	GET  /pair/wait?r=ID                -> "<token> <id>" once allowed
 //	POST /fetch?item=I&file=F           start (or keep) a download; the
-//	                                    request's Authorization header is
-//	                                    passed to archive.org, held in memory
+//	                                    request's Authorization: LOW header is
+//	                                    passed to archive.org but never saved
 //	GET  /file/<item>/<file>           the file; Range supported; waits for
 //	                                    bytes not downloaded yet
 //	GET  /status?item=I&file=F          "<size> <bytes done>"
@@ -46,6 +73,9 @@
 // -terminal prints) lets the user queue Store games while the console is off
 // (issue #157). It downloads into the same cache with archive.org keys saved on the PC; see pcfirst.go. When a
 // paired console starts, it asks /pc/queue and installs the games itself.
+// The same loopback server also serves /qr (dash_pair.go), the OmniDash QR
+// pairing page opened from the tray by "Connect phone with QR". Opening that
+// page turns the /api/dash/* routes on; Disconnect phone turns them off again.
 package main
 
 import (
@@ -80,9 +110,11 @@ type app struct {
 	logPath      string
 	pinned       bool   // -cache was given: the tray can't change the folder
 	pcURL        string // local page for downloading games on the PC first
+	pcQRURL      string // loopback-only QR pairing page for the OmniDash app
 	pc           *pcQueue
-	terminal     bool // -terminal was given: no tray
 	local        *localQueue
+	dashAccess   *dashAccess // OmniDash LAN routes, off until Connect phone with QR
+	terminal     bool        // -terminal was given: no tray
 }
 
 func main() {
@@ -92,6 +124,11 @@ func main() {
 	conns := flag.Int("connections", 8, "connections to Internet Archive, shared by every download")
 	cacheGB := flag.Int64("cache-gb", 50, "how much the downloads folder may hold, in GB")
 	flag.IntVar(&httpPort, "port", httpPort, "HTTP port the console reads from")
+	dashTokenFlag := flag.String("dash-token", "", "token the OmniDash app uses after Connect phone with QR (default: generated on connect)")
+	ftpHostFlag := flag.String("ftp-host", "", "console FTP host for the OmniDash app (default: the paired console's address)")
+	ftpPortFlag := flag.Int("ftp-port", 21, "console FTP port for the OmniDash app")
+	ftpUserFlag := flag.String("ftp-user", "xboxftp", "console FTP username for the OmniDash app (default xboxftp, as Omni360)")
+	ftpPassFlag := flag.String("ftp-pass", "xboxftp", "console FTP password for the OmniDash app (default xboxftp, as Omni360)")
 	showVersion := flag.Bool("version", false, "print the version and quit")
 	terminal := flag.Bool("terminal", false, "answer pairing in this terminal, with no tray or dialogs (Linux only)")
 	flag.Parse()
@@ -151,8 +188,13 @@ func main() {
 	name, _ := os.Hostname()
 	go announce(name, a.pair.ID)
 
+	a.dashAccess = newDashAccess(*dataDir, *dashTokenFlag)
 	mux := http.NewServeMux()
-	registerHandlers(mux, a.store, a.pair, a.pc, a.local)
+	registerHandlers(mux, a.store, a.pair, a.pc, a.local, a.dashAccess)
+	ftpCfg := dashFTPConfig{Host: *ftpHostFlag, Port: *ftpPortFlag, User: *ftpUserFlag, Pass: *ftpPassFlag}
+	registerDashExtra(mux, a.pc, a.dashAccess, ftpCfg, a.dataDir, func() string { return a.pair.consoleStatus().Address })
+	registerGuideLiveRoutes(mux, a.pair, a.dashAccess, func() string { return a.pair.consoleStatus().Address })
+	registerDashHelperUpdateRoute(mux, a.dashAccess, a.updates, a)
 	a.srv = &http.Server{
 		Handler:           logRequests(mux),
 		ReadHeaderTimeout: 30 * time.Second,
@@ -193,9 +235,11 @@ func startPcPage(a *app) {
 		log.Printf("download page couldn't start: %v", err)
 		return
 	}
-	a.pcURL = "http://" + ln.Addr().String() + "/?k=" + token
+	base := "http://" + ln.Addr().String()
+	a.pcURL = base + "/?k=" + token
+	a.pcQRURL = base + "/qr?k=" + token
 	pagePairing, pageStore = a.pair, a.store
-	srv := &http.Server{Handler: newPcMux(q, a.local, token), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: newPcMuxWithDash(q, a.local, token, a.dashAccess, httpPort), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 			log.Printf("download page stopped: %v", err)
@@ -228,6 +272,12 @@ func (a *app) restart(cmd *exec.Cmd) error {
 		log.Printf("restarting")
 		return syscall.Exec(cmd.Path, cmd.Args, os.Environ())
 	}
+	return restartImpl(a, cmd)
+}
+
+// restartImpl is a var so tests can observe a verified update swap without
+// quitting the test runner or touching a tray icon.
+var restartImpl = func(a *app, cmd *exec.Cmd) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -327,9 +377,12 @@ func subnetBroadcasts() []broadcastTarget {
 
 func logRequests(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// The console's status comes every 3 seconds: about 2 MB a day of
-		// lines saying nothing, in a log only cleared when the helper starts.
-		if r.URL.Path != "/pc/console/status" {
+		// The console's status comes every 3 seconds, and the Guide plugin's
+		// and the phone's about as often: megabytes a day of lines saying
+		// nothing, in a log only cleared when the helper starts.
+		switch r.URL.Path {
+		case "/pc/console/status", "/api/guide/live", "/api/dash/status":
+		default:
 			log.Printf("%s %s %s %s", r.RemoteAddr, r.Method, r.URL.Path, r.Header.Get("Range"))
 		}
 		h.ServeHTTP(w, r)

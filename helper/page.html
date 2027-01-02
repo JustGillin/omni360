@@ -5,94 +5,87 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Omni360 Helper - Download games</title>
 <style>
+/* OmniDash dark theme */
   :root {
     color-scheme: dark;
-    --bg: #0e1411;
-    --panel: #17211c;
-    --panel-2: #1d2a23;
-    --line: #2d3d34;
-    --text: #eef5f1;
-    --muted: #9fb2a8;
-    --accent: #9bf00b;
-    --accent-ink: #102000;
-    --danger: #ff8f8f;
-    --warn: #ffd479;
+    --bg: #161616;
+    --panel: #1D1E1C;
+    --panel-2: #242622;
+    --line: #2F322E;
+    --text: #F2F1EC;
+    --muted: #96978F;
+    --accent: #74D874;
+    --accent-ink: #161616;
+    --cream: #F2F1EC;
+    --cream-hi: #FFFFFF;
+    --danger: #FF7066;
+    --warn: #F0BE12;
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--text);
-    font: 15px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif;
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.55 Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
   }
-  main { max-width: 880px; margin: 0 auto; padding: 28px 18px 60px; }
-  header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-  .brand { color: var(--accent); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; font-size: 12px; }
-  .conn { color: var(--muted); font-size: 12px; }
+  main { max-width: 900px; margin: 0 auto; padding: 36px 20px 64px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  .header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .brand { color: var(--accent); font-weight: 700; letter-spacing: .02em; font-size: 13px; }
+  .conn { color: var(--muted); font-size: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; }
   .conn.bad { color: var(--danger); }
-  h1 { font-size: 26px; line-height: 1.2; margin: 0 0 8px; font-weight: 650; }
-  .lead { color: var(--muted); margin: 0 0 22px; max-width: 70ch; }
+  h1 { font-size: 30px; line-height: 1.15; margin: 0 0 10px; font-weight: 700; letter-spacing: -.5px; }
+  .lead { color: var(--muted); margin: 0 0 22px; max-width: 68ch; }
   section.panel {
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    padding: 16px;
-    margin-bottom: 16px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 18px;
+    padding: 20px; margin-bottom: 16px;
   }
-  h2 { font-size: 17px; margin: 0 0 10px; font-weight: 600; }
+  h2 { font-size: 17px; margin: 0 0 10px; font-weight: 650; }
   p { margin: 0 0 10px; }
   .muted, .help { color: var(--muted); font-size: 13px; }
-  .help { margin: 10px 0 0; }
+  .help { margin: 12px 0 0; }
   a { color: var(--accent); }
   .notice { min-height: 22px; margin-bottom: 12px; font-size: 14px; }
   .notice.ok { color: var(--accent); }
   .notice.err { color: var(--danger); }
   form.keys { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
-  label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+  label { display: grid; gap: 6px; font-size: 12px; color: var(--muted); }
   input, select, button { font: inherit; }
   input, select {
-    width: 100%;
-    background: var(--panel-2);
-    color: var(--text);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 9px 10px;
-    min-width: 0;
+    width: 100%; background: #121312; color: var(--text);
+    border: 1px solid var(--line); border-radius: 12px; padding: 10px 13px; min-width: 0;
   }
+  input::placeholder { color: #6C6E68; }
   input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
+    outline: 2px solid var(--cream); outline-offset: 2px;
   }
-  .keys-state { margin-bottom: 10px; font-size: 13px; color: var(--muted); }
+  .keys-state { margin-bottom: 12px; font-size: 13px; color: var(--muted); }
   .keys-state.saved { color: var(--accent); }
   .toolbar { display: grid; grid-template-columns: 1fr 190px; gap: 10px; margin-bottom: 12px; }
+  .toolbar input, .toolbar select { border-radius: 999px; padding: 10px 16px; }
   .btn {
     display: inline-flex; align-items: center; justify-content: center;
-    border-radius: 8px; border: 1px solid var(--line);
+    border-radius: 999px; border: 1px solid var(--line);
     background: var(--panel-2); color: var(--text);
-    padding: 8px 12px; cursor: pointer; white-space: nowrap;
+    padding: 9px 16px; cursor: pointer; white-space: nowrap; font-size: 13px; font-weight: 600;
   }
-  .btn:hover:not(:disabled) { border-color: #496153; }
-  .btn:disabled { opacity: .5; cursor: default; }
-  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 650; }
-  .btn.small { padding: 6px 11px; font-size: 13px; }
+  .btn:hover:not(:disabled) { background: #2B2E29; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.primary { background: var(--cream); color: var(--accent-ink); border-color: var(--cream); font-weight: 650; }
+  .btn.primary:hover:not(:disabled) { background: var(--cream-hi); border-color: var(--cream-hi); }
+  .btn.small { padding: 7px 13px; font-size: 12.5px; }
   .btn.danger { color: var(--danger); }
   .game {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    padding: 10px 0; border-top: 1px solid var(--line);
+    padding: 12px 0; border-top: 1px solid var(--line);
   }
   .game:first-child { border-top: 0; }
   .game-info { min-width: 0; }
   .game-name { overflow-wrap: anywhere; }
-  .game-meta { color: var(--muted); font-size: 12px; margin-top: 1px; }
-  .more { color: var(--muted); font-size: 13px; padding-top: 8px; }
+  .game-meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .more { color: var(--muted); font-size: 13px; padding-top: 10px; }
   .job {
-    background: var(--panel-2);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: 11px 12px;
-    margin-top: 9px;
+    background: var(--panel-2); border: 1px solid var(--line); border-radius: 14px;
+    padding: 13px 14px; margin-top: 10px;
   }
   .job:first-child { margin-top: 0; }
   .job-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
@@ -103,7 +96,7 @@
   .job-state.xbox { color: var(--warn); }
   .job-error { color: var(--danger); font-size: 13px; margin-top: 4px; }
   .job-sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
-  .bar { height: 6px; background: #0f1813; border-radius: 99px; overflow: hidden; margin: 9px 0 6px; }
+  .bar { height: 6px; background: #2B2E29; border-radius: 99px; overflow: hidden; margin: 10px 0 6px; }
   .fill { height: 100%; width: 0; background: var(--accent); border-radius: 99px; transition: width .3s linear; }
   .job-bottom { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   .job-bytes { color: var(--muted); font-size: 12px; }
@@ -137,7 +130,10 @@
 <main>
   <header>
     <span class="brand">Omni360 Helper</span>
-    <span id="conn" class="conn" aria-live="polite">Connecting...</span>
+    <div class="header-actions">
+      <a id="pairLink" class="btn primary" href="#">Connect phone with QR</a>
+      <span id="conn" class="conn" aria-live="polite">Connecting...</span>
+    </div>
   </header>
   <h1>Download games on this PC</h1>
   <p class="lead">Queue Store games, or send a game already on this PC. When the Xbox is on, Omni360 copies it over the network into the folders from Settings. Console Status below shows whether the Xbox is connected, what it is doing, the queue, and both download speeds, so a long install can be watched with the TV off.</p>
@@ -222,6 +218,8 @@
 (function () {
   'use strict';
   var token = new URLSearchParams(location.search).get('k') || '';
+  var pairLink = document.getElementById('pairLink');
+  if (pairLink) pairLink.href = '/qr?k=' + encodeURIComponent(token);
   var catalog = [];
   var state = { keysSaved: false, jobs: [] };
   var queuedFiles = new Set();

@@ -16,7 +16,7 @@ func TestConsoleStatusRequiresTokenAndStoresReport(t *testing.T) {
 	s := newStore(dir, 1, 1<<20)
 	p := &pairing{ID: "pc", Tokens: map[string]string{"console-token": "now"}}
 	mux := http.NewServeMux()
-	registerHandlers(mux, s, p, newPcQueue(s, dir), nil)
+	registerHandlers(mux, s, p, newPcQueue(s, dir), nil, nil)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 

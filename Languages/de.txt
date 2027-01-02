@@ -1417,6 +1417,7 @@ PROFILE_EMPTY = Hier erscheinen Spiele, die du angemeldet spielst.
 PROFILE_SORT_TIME = Meiste Spielzeit
 PROFILE_SORT_ACHIEVEMENTS = Meiste Erfolge
 GUIDE_TEMPS_HELP = Temperaturen, Titel-ID und Update-Version.
+GUIDE_LIVE = Live-Status für OmniDash
 FOLDER_INSTALL_LOCKED = Neues für {1} kommt hierhin, daher wird hier immer gesucht. Um das zu ändern, wähle unter Wohin Neues kommt einen anderen Ordner.
 FOLDER_OG_LOCKED = Neue Original-Xbox-Spiele kommen hierhin, daher wird hier immer gesucht. Um das zu ändern, wähle unter Wohin Neues kommt einen anderen Ordner.
 FOLDER_CONTENT_LOCKED = Die Konsole speichert Arcade-Spiele, DLC und Updates in Content-Ordnern, daher sucht Omni360 immer dort.

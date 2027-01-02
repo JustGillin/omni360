@@ -11,9 +11,10 @@ import (
 	"strings"
 )
 
-func registerHandlers(mux *http.ServeMux, s *store, p *pairing, q *pcQueue, local *localQueue) {
+func registerHandlers(mux *http.ServeMux, s *store, p *pairing, q *pcQueue, local *localQueue, auth dashAuth) {
 	mux.HandleFunc("/pair/request", p.handleRequest)
 	mux.HandleFunc("/pair/wait", p.handleWait)
+	mux.HandleFunc("/api/dash/status", handleDashStatus(p, q, auth))
 
 	// The games queued on the PC page that are ready (or being fetched) for
 	// this paired console. Only a console with the pairing token may see them.
@@ -135,6 +136,12 @@ func registerHandlers(mux *http.ServeMux, s *store, p *pairing, q *pcQueue, loca
 		// whether its protocol matches.
 		p.allowed(r)
 		fmt.Fprintf(w, "omni360-helper %d %s %s", protocol, p.ID, helperVersion)
+	})
+
+	// /health: unauthenticated liveness probe for clients on the LAN.
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		fmt.Fprintf(w, "ok %s", helperVersion)
 	})
 
 	mux.HandleFunc("/fetch", p.requireToken(func(w http.ResponseWriter, r *http.Request) {

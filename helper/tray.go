@@ -38,6 +38,9 @@ func runTray(a *app) {
 		systray.AddSeparator()
 		openCache := systray.AddMenuItem("Open downloads folder", a.downloadsDir)
 		downloadGames := systray.AddMenuItem("Download games on this PC", "Pick Store games to download while your Xbox is off")
+		connectPhone := systray.AddMenuItem("Connect phone with QR", "Show a QR code that sets up the OmniDash Android app")
+		disconnectPhone := systray.AddMenuItem("Disconnect phone", "Turn off OmniDash access and change the dash token")
+		disconnectPhone.Hide()
 		changeCache := systray.AddMenuItem("Change downloads folder…", "Where this PC keeps games while your Xbox copies them")
 		if a.pinned {
 			changeCache.SetTooltip("Set by -cache when the helper was started")
@@ -70,6 +73,11 @@ func runTray(a *app) {
 					xbox.SetTitle("Your Xbox needs a newer helper - update this one")
 				default:
 					xbox.SetTitle("Connected to your Xbox (" + from + ")")
+				}
+				if a.dashAccess != nil && a.dashAccess.active() {
+					disconnectPhone.Show()
+				} else {
+					disconnectPhone.Hide()
 				}
 				line := s.summary(connected)
 				status.SetTitle(line)
@@ -113,6 +121,14 @@ func runTray(a *app) {
 				case <-downloadGames.ClickedCh:
 					if a.pcURL != "" {
 						openURL(a.pcURL)
+					}
+				case <-connectPhone.ClickedCh:
+					if a.pcQRURL != "" {
+						openURL(a.pcQRURL)
+					}
+				case <-disconnectPhone.ClickedCh:
+					if a.dashAccess != nil {
+						a.dashAccess.disconnect()
 					}
 				case <-changeCache.ClickedCh:
 					go a.changeDownloads()

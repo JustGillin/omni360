@@ -1417,6 +1417,7 @@ PROFILE_EMPTY = Spil, du spiller, mens du er logget ind, vises her.
 PROFILE_SORT_TIME = Mest spilletid
 PROFILE_SORT_ACHIEVEMENTS = Flest bedrifter
 GUIDE_TEMPS_HELP = Temperaturer, titel-ID og opdateringsversion.
+GUIDE_LIVE = Live-status til OmniDash
 FOLDER_INSTALL_LOCKED = Nye {1} havner her, så der ledes altid her. Vælg en anden mappe under Hvor nye ting havner for at ændre det.
 FOLDER_OG_LOCKED = Nye Original Xbox-spil havner her, så der ledes altid her. Vælg en anden mappe under Hvor nye ting havner for at ændre det.
 FOLDER_CONTENT_LOCKED = Konsollen gemmer arcadespil, DLC og opdateringer i Content-mapper, så Omni360 leder altid i dem.

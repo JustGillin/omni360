@@ -154,6 +154,7 @@ GuidePluginResult LoadGuidePlugin(bool guide = true);
 // version - this one - hasn't said so yet. LoadGuidePlugin doesn't write the
 // file while a plugin is loaded, so a file that isn't the plugin inside this
 // XEX is the old one's. Then GuidePluginPowerOffSaid, once it's been said.
+// NULL for version asks whether or not it's been said.
 bool GuidePluginNeedsPowerOff(const char *version);
 void GuidePluginPowerOffSaid(const char *version);
 

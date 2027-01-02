@@ -154,9 +154,10 @@ type pcQueue struct {
 	keysPath  string
 	queuePath string
 
-	mu   sync.Mutex
-	keys archiveKeys
-	jobs []*pcJob
+	keysSaveMu sync.Mutex
+	mu         sync.Mutex
+	keys       archiveKeys
+	jobs       []*pcJob
 
 	wake chan struct{}
 }
@@ -232,7 +233,15 @@ func (q *pcQueue) saveQueueLocked() {
 
 func (q *pcQueue) saveKeys(k archiveKeys) error {
 	b, _ := json.MarshalIndent(k, "", "  ")
-	return os.WriteFile(q.keysPath, b, 0o600)
+	tmp := q.keysPath + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, q.keysPath); err != nil {
+		_ = os.Remove(tmp)
+		return os.WriteFile(q.keysPath, b, 0o600)
+	}
+	return nil
 }
 
 func (q *pcQueue) startPending() {
@@ -465,7 +474,10 @@ func (q *pcQueue) saveUserKeys(access, secret string) (string, error) {
 		}
 		return "", errors.New(reason)
 	}
-	if err := q.saveKeys(k); err != nil {
+	q.keysSaveMu.Lock()
+	err := q.saveKeys(k)
+	q.keysSaveMu.Unlock()
+	if err != nil {
 		return "", fmt.Errorf("couldn't save the keys: %w", err)
 	}
 	q.mu.Lock()
@@ -608,6 +620,13 @@ var (
 // 127.0.0.1 keeps the page off the LAN; the token keeps a random website open
 // in the same browser from driving the API.
 func newPcMux(q *pcQueue, local *localQueue, token string) *http.ServeMux {
+	return newPcMuxWithDash(q, local, token, nil, 0)
+}
+
+// newPcMuxWithDash also serves the loopback-only OmniDash QR pairing page. Only
+// this loopback mux ever hands the dash token back (to render the QR); the LAN
+// mux never exposes it, and archive.org keys are never returned by any route.
+func newPcMuxWithDash(q *pcQueue, local *localQueue, token string, access *dashAccess, port int) *http.ServeMux {
 	mux := http.NewServeMux()
 	allowed := func(w http.ResponseWriter, r *http.Request) bool {
 		got := r.URL.Query().Get("k")
@@ -935,5 +954,6 @@ func newPcMux(q *pcQueue, local *localQueue, token string) *http.ServeMux {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
+	registerDashPairRoutes(mux, allowed, q, access, port)
 	return mux
 }

@@ -1417,6 +1417,7 @@ PROFILE_EMPTY = Oturum açıkken oynadığın oyunlar burada görünür.
 PROFILE_SORT_TIME = En uzun oynanan
 PROFILE_SORT_ACHIEVEMENTS = En çok başarım
 GUIDE_TEMPS_HELP = Sıcaklıklar, başlık kimliği ve güncelleme sürümü.
+GUIDE_LIVE = OmniDash için Canlı Durum
 FOLDER_INSTALL_LOCKED = Yeni {1} buraya kaydedilir ve klasör her zaman taranır. Değiştirmek için Yeni öğelerin kaydedileceği yer'den başka klasör seç.
 FOLDER_OG_LOCKED = Yeni Original Xbox oyunları buraya kaydedilir, bu yüzden burası her zaman taranır. Bunu değiştirmek için Yeni öğelerin kaydedileceği yer altında başka bir klasör seç.
 FOLDER_CONTENT_LOCKED = Konsol Arcade oyunlarını, DLC'yi ve güncellemeleri Content klasörlerinde saklar; Omni360 bu klasörleri her zaman tarar.

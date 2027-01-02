@@ -1231,6 +1231,8 @@ bool GuidePluginNeedsPowerOff(const char *version)
     OwnDataPath(GUIDE_PLUGIN_NAME, path, sizeof(path), false);
     if (!GuidePluginInside(&data, &size) || CompareGuidePlugin(path, data, size) != GUIDE_FILE_OTHER)
         return false;
+    if (version == NULL)
+        return true;
 
     char said[32] = "";
     OwnDataPath(GUIDE_PLUGIN_SAID, path, sizeof(path), false);

@@ -1417,6 +1417,7 @@ PROFILE_EMPTY = Qui compaiono i giochi a cui giochi mentre hai effettuato l'acce
 PROFILE_SORT_TIME = Più tempo di gioco
 PROFILE_SORT_ACHIEVEMENTS = Più obiettivi
 GUIDE_TEMPS_HELP = Temperature, ID titolo e versione dell'aggiornamento.
+GUIDE_LIVE = Stato in tempo reale per OmniDash
 FOLDER_INSTALL_LOCKED = Le novità per {1} vanno qui, quindi si cerca sempre qui. Per cambiarlo, scegli un'altra cartella in Dove vanno le novità.
 FOLDER_OG_LOCKED = I nuovi giochi Xbox originale vanno qui, quindi viene sempre esaminata. Per cambiarlo, scegli un'altra cartella in Dove vanno le novità.
 FOLDER_CONTENT_LOCKED = La console tiene giochi arcade, DLC e aggiornamenti nelle cartelle Content, quindi Omni360 cerca sempre lì.

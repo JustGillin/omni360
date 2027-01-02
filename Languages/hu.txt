@@ -1417,6 +1417,7 @@ PROFILE_EMPTY = Itt jelennek meg a bejelentkezve játszott játékaid.
 PROFILE_SORT_TIME = Leghosszabb játékidő
 PROFILE_SORT_ACHIEVEMENTS = Legtöbb eredmény
 GUIDE_TEMPS_HELP = Hőmérsékletek, Title ID és frissítésverzió.
+GUIDE_LIVE = Élő állapot az OmniDashnek
 FOLDER_INSTALL_LOCKED = Az új {1} ide kerülnek, ezért a rendszer mindig keresi ezt a mappát. A módosításhoz válassz másik mappát az Új elemek helye résznél.
 FOLDER_OG_LOCKED = Ide kerülnek az új Original Xbox játékok, ezért mindig keres itt. Ha ezt módosítanád, válassz másik mappát az Új elemek helye részben.
 FOLDER_CONTENT_LOCKED = A konzol a Content mappákban tárolja az Arcade-játékokat, DLC-ket és frissítéseket, ezért az Omni360 mindig keresi ezeket.

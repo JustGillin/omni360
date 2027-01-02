@@ -76,7 +76,7 @@ func TestLocalQueueConvertsIsoAndServesRanges(t *testing.T) {
 
 	p := &pairing{ID: "pc", Tokens: map[string]string{"console-token": "now"}}
 	mux := http.NewServeMux()
-	registerHandlers(mux, newStore(dir, 1, 1<<20), p, newPcQueue(newStore(dir, 1, 1<<20), dir), q)
+	registerHandlers(mux, newStore(dir, 1, 1<<20), p, newPcQueue(newStore(dir, 1, 1<<20), dir), q, nil)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
@@ -284,7 +284,7 @@ func TestOlderPcQueueUnchanged(t *testing.T) {
 	local := newLocalQueue(dir)
 	p := &pairing{ID: "pc", Tokens: map[string]string{"console-token": "now"}}
 	mux := http.NewServeMux()
-	registerHandlers(mux, s, p, pc, local)
+	registerHandlers(mux, s, p, pc, local, nil)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
@@ -466,7 +466,7 @@ func TestLargeFolderDoesNotOverflowQueueAndPaginates(t *testing.T) {
 
 	p := &pairing{ID: "pc", Tokens: map[string]string{"tok": "now"}}
 	mux := http.NewServeMux()
-	registerHandlers(mux, newStore(dir, 1, 1<<20), p, newPcQueue(newStore(dir, 1, 1<<20), dir), q)
+	registerHandlers(mux, newStore(dir, 1, 1<<20), p, newPcQueue(newStore(dir, 1, 1<<20), dir), q, nil)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
@@ -553,7 +553,7 @@ func TestStoppedJobWaitsToBeSentAgain(t *testing.T) {
 
 	p := &pairing{ID: "pc", Tokens: map[string]string{"console-token": "now"}}
 	mux := http.NewServeMux()
-	registerHandlers(mux, newStore(dir, 1, 1<<20), p, nil, q)
+	registerHandlers(mux, newStore(dir, 1, 1<<20), p, nil, q, nil)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	get := func(path string) (int, string) {
