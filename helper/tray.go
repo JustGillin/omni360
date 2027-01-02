@@ -119,13 +119,9 @@ func runTray(a *app) {
 				case <-openCache.ClickedCh:
 					openPath(a.downloadsDir)
 				case <-downloadGames.ClickedCh:
-					if a.pcURL != "" {
-						openURL(a.pcURL)
-					}
+					openLocalPage(a.pcURL)
 				case <-connectPhone.ClickedCh:
-					if a.pcQRURL != "" {
-						openURL(a.pcQRURL)
-					}
+					openLocalPage(a.pcQRURL)
 				case <-disconnectPhone.ClickedCh:
 					if a.dashAccess != nil {
 						a.dashAccess.disconnect()
@@ -249,14 +245,16 @@ func openPath(path string) {
 	}
 }
 
-func openURL(url string) {
-	switch runtime.GOOS {
-	case "windows":
-		exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
-	case "darwin":
-		exec.Command("open", url).Start()
-	default:
-		exec.Command("xdg-open", url).Start()
+// openLocalPage shows the helper's loopback page in the default browser. If
+// Windows can't start the browser, show the address so pairing isn't a dead end.
+func openLocalPage(url string) {
+	if url == "" {
+		go showError("Omni360 Helper", "The local page didn't start. Restart Omni360 Helper and check the log if it happens again.")
+		return
+	}
+	if err := openURL(url); err != nil {
+		log.Printf("couldn't open the browser: %v", err)
+		go showError("Omni360 Helper", "Couldn't open your browser.\n\nOpen this address in your browser:\n"+url+"\n\n"+err.Error())
 	}
 }
 
