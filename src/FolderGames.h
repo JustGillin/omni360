@@ -78,4 +78,8 @@ bool ReadPinnedExecutable(const char *exe, bool asGame, InstalledGame *out);
 // removed.
 int RemoveFolderGame(const InstalledGame &game);
 
+// Takes away a folder an install made and couldn't finish, and what it had
+// put there. Only for one that wasn't there before it: nothing's checked.
+void RemoveUnfinishedFolder(const char *path);
+
 #endif

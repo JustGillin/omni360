@@ -30,6 +30,8 @@ Look for `WSA error 10060` in `DebugInfo.txt`. It means every connection is timi
 
 If its Queue row says it ended before it was all there, press **Install** again. What came down is kept, and only the rest is downloaded.
 
+If it says **Not enough memory to unpack it**, update Omni360. Up to v0.51.0-beta it said that about any `.zip` over 2 GB, and some `.7z` files packed at high settings.
+
 If it says **Refused by ConsoleMods**, something has changed on their site. Please report it.
 
 ## Games are missing

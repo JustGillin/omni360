@@ -8,6 +8,7 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <string.h>
 
 // OutputConsole.h's, on the console.
 extern "C" void __cdecl dprintf(const char *format, ...)
@@ -36,7 +37,12 @@ int main(int argc, char **argv)
         return 2;
     }
     int skipped = 0;
-    const SevenZipResult result = ExtractSevenZip(argv[1], argv[2], argc > 3 ? argv[3] : NULL, Progress, &skipped);
+    // "xex" for the folder its .xex is in, as a port's copy is unpacked.
+    char folder[600];
+    const char *strip = argc > 3 ? argv[3] : NULL;
+    if (strip != NULL && strcmp(strip, "xex") == 0)
+        strip = SevenZipXexFolder(argv[1], folder, sizeof(folder)) && folder[0] != '\0' ? folder : NULL;
+    const SevenZipResult result = ExtractSevenZip(argv[1], argv[2], strip, Progress, &skipped);
     printf("%s: %s (%d progress reports, %d left out)\n", argv[1], SevenZipResultText(result), g_reports, skipped);
     return result == SEVEN_ZIP_OK ? 0 : 1;
 }

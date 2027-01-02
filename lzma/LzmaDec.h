@@ -71,9 +71,15 @@ typedef struct
   UInt32 numProbs;
   unsigned tempBufSize;
   Byte tempBuf[LZMA_REQUIRED_INPUT_MAX];
+
+  /* Omni360: for a dicBufSize smaller than the dictionary. A match from
+     further back than dicBufSize is copied by this instead of from dic: len
+     bytes, from (back) before dicPos, to dest. NULL when dic holds it all. */
+  void (*farCopy)(void *farFrom, Byte *dest, SizeT dicPos, UInt32 back, unsigned len);
+  void *farFrom;
 } CLzmaDec;
 
-#define LzmaDec_CONSTRUCT(p) { (p)->dic = NULL; (p)->probs = NULL; }
+#define LzmaDec_CONSTRUCT(p) { (p)->dic = NULL; (p)->probs = NULL; (p)->farCopy = NULL; /* Omni360 */ }
 #define LzmaDec_Construct(p) LzmaDec_CONSTRUCT(p)
 
 void LzmaDec_Init(CLzmaDec *p);

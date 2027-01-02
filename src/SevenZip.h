@@ -6,15 +6,21 @@
 // ---------------------------------------------------------------------------
 //
 // With 7-Zip's own decoder (lzma\, see OMNI360.txt there). A solid block of
-// up to SEVEN_ZIP_MAX_BLOCK is decoded whole, into memory; a bigger one - 266MB
-// in RetroArch 360 V3's archive - a megabyte at a time into its files, as
-// long as it's plain LZMA or LZMA2, as 7-Zip packs nearly everything. A big
-// block with a filter in front (BCJ, Delta) is refused before anything is
-// written - a 360 has 512MB for everything.
+// up to SEVEN_ZIP_WHOLE_BLOCK is decoded whole, into memory; a bigger one -
+// 266MB in RetroArch 360 V3's archive - a megabyte at a time into its files,
+// as long as it's plain LZMA or LZMA2, as 7-Zip packs nearly everything. That
+// takes as much memory as the archive's dictionary, or less and a file on the
+// drive when there isn't that much to spare (SevenZip.cpp). A block with a
+// filter in front (BCJ, Delta) is decoded whole up to SEVEN_ZIP_MAX_BLOCK, and
+// a bigger one refused before anything is written - a 360 has 512MB for
+// everything.
 //
-// The PC test (tools\test_7z) builds with a small limit, to put the streaming
-// through its paces on small archives.
+// The PC test (tools\test_7z) builds with small limits, to put the streaming
+// and the file through their paces.
 
+#ifndef SEVEN_ZIP_WHOLE_BLOCK
+#define SEVEN_ZIP_WHOLE_BLOCK (32ULL * 1024 * 1024)
+#endif
 #ifndef SEVEN_ZIP_MAX_BLOCK
 #define SEVEN_ZIP_MAX_BLOCK (192ULL * 1024 * 1024)
 #endif
@@ -33,8 +39,8 @@ enum SevenZipResult
 
 const char *SevenZipResultText(SevenZipResult result);
 
-// Called after each file with how far through the archive's unpacked bytes
-// it is. Return false to stop.
+// Called after each file, or megabyte of a big block, with how far through
+// the archive's unpacked bytes it is. Return false to stop.
 typedef bool (*SevenZipProgressFn)(unsigned long long bytesDone, unsigned long long bytesTotal);
 
 // Unpacks every file in archivePath under destDir, which is made if it
@@ -50,5 +56,10 @@ typedef bool (*SevenZipProgressFn)(unsigned long long bytesDone, unsigned long l
 // (may be NULL) is how many.
 SevenZipResult ExtractSevenZip(const char *archivePath, const char *destDir, const char *stripFolder,
                                SevenZipProgressFn progress, int *skippedNames = 0);
+
+// The folder in the archive its .xex is in, for ExtractSevenZip's stripFolder:
+// the shallowest, default.xex before another at the same depth, "" for the
+// top. False when there's none. ZipXexFolder (ZipExtract.h) for a .7z.
+bool SevenZipXexFolder(const char *archivePath, char *folder, size_t folderSize);
 
 #endif

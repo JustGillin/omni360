@@ -339,9 +339,9 @@ shows what it is and where to follow it.
   - **post**: their page for it, `https://`, which the phone opens.
   - **unpack**: optional, the folder in the zip that is the port, which may
     end in `*` for a name that starts so (`"Hollow Knight PT-BR*"`). Without
-    one, the console takes the folder of the zip's shallowest `default.xex`
-    (or other `.xex`, not a `.dll.xex`). Either way the rest of the zip
-    (their readme, banner and links) is left out. A `.7z` is unpacked whole.
+    one, the console takes the folder of the file's shallowest `default.xex`
+    (or other `.xex`, not a `.dll.xex`). Either way the rest of the file
+    (their readme, banner and links) is left out.
   - **note**: what to know first, added to **About**: `"Its text is in
     Brazilian Portuguese."`
   - **game** and **xex**: optional, as a port's own (see [Ports](#ports)),

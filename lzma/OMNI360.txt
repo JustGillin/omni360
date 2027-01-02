@@ -11,12 +11,15 @@ the LZMA, LZMA2 and PPMd decoders, and their headers. 7zAlloc.c, 7zFile.c and
 CpuArch.c, which are Windows- and x86-specific, aren't used - SevenZip.cpp has
 its own allocator and file stream. lzma.txt is the SDK's own documentation.
 
-Two changes, each marked "Omni360:":
+Three changes, each marked "Omni360":
   - CpuArch.h's big-endian test also takes _M_PPCBE, the Xbox 360 compiler's
     own define - without it, the file stops the build, as it can't tell the
     byte order.
   - 7zDec.c defines Z7_PPMD_SUPPORT, which the SDK leaves off, so an archive
     packed with PPMd unpacks too.
+  - LzmaDec.h and LzmaDec.c can decode with less memory than the dictionary:
+    a match from further back than dicBufSize is asked of farCopy, which
+    SevenZip.cpp answers from a file on the drive.
 
 tools/test_7z/run_test.py checks the decoder on a PC against archives 7-Zip
 makes.

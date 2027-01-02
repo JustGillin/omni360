@@ -42,9 +42,19 @@ static unsigned long Le32(const unsigned char *p)
     return (unsigned long)p[0] | ((unsigned long)p[1] << 8) | ((unsigned long)p[2] << 16) | ((unsigned long)p[3] << 24);
 }
 
+// Every size and seek in here is 64-bit: a long stops at 2GB, and a zip can be
+// up to FATX's 4GB. ftell's answer for a bigger one is -1, which as a size to
+// allocate made a 2.4GB port "Not enough memory to unpack it".
 static bool ReadAt(FILE *f, unsigned long offset, void *buffer, size_t size)
 {
-    return fseek(f, (long)offset, SEEK_SET) == 0 && fread(buffer, 1, size, f) == size;
+    return _fseeki64(f, (__int64)offset, SEEK_SET) == 0 && fread(buffer, 1, size, f) == size;
+}
+
+// How long f is; 0 if it can't say.
+static unsigned long long FileLength(FILE *f)
+{
+    const __int64 length = _fseeki64(f, 0, SEEK_END) == 0 ? _ftelli64(f) : -1;
+    return length > 0 ? (unsigned long long)length : 0;
 }
 
 // Every folder along path, made in turn; already there is fine.
@@ -165,8 +175,8 @@ static ZipResult UnpackMember(FILE *zip, const ZipMember &m, const char *destPat
     unsigned char local[30];
     if (!ReadAt(zip, m.localOffset, local, sizeof(local)) || Le32(local) != 0x04034b50)
         return ZIP_CORRUPT;
-    const unsigned long dataStart = m.localOffset + 30 + Le16(local + 26) + Le16(local + 28);
-    if (fseek(zip, (long)dataStart, SEEK_SET) != 0)
+    const __int64 dataStart = (__int64)m.localOffset + 30 + Le16(local + 26) + Le16(local + 28);
+    if (_fseeki64(zip, dataStart, SEEK_SET) != 0)
         return ZIP_CORRUPT;
 
     FILE *file = fopen(destPath, "wb");
@@ -282,8 +292,7 @@ static ZipResult Extract(const char *archivePath, const char *destDir, const cha
     FILE *zip = fopen(archivePath, "rb");
     if (zip == NULL)
         return ZIP_NOT_ZIP;
-    fseek(zip, 0, SEEK_END);
-    const long fileSize = ftell(zip);
+    const unsigned long long fileSize = FileLength(zip);
 
     // The end-of-central-directory record, searched for from the end.
     const unsigned long tailSize = (unsigned long)(fileSize < ZIP_TAIL_MAX ? fileSize : ZIP_TAIL_MAX);
@@ -295,7 +304,7 @@ static ZipResult Extract(const char *archivePath, const char *destDir, const cha
 
     if (tail == NULL || in == NULL || out == NULL)
         result = ZIP_NO_MEMORY;
-    else if (tailSize < 22 || !ReadAt(zip, (unsigned long)fileSize - tailSize, tail, tailSize))
+    else if (tailSize < 22 || !ReadAt(zip, (unsigned long)(fileSize - tailSize), tail, tailSize))
         result = ZIP_NOT_ZIP;
 
     unsigned long entries = 0, dirSize = 0, dirOffset = 0;
@@ -313,7 +322,7 @@ static ZipResult Extract(const char *archivePath, const char *destDir, const cha
             dirOffset = Le32(tail + at + 16);
             if (entries == 0xFFFF || dirOffset == 0xFFFFFFFF)
                 result = ZIP_UNSUPPORTED; // zip64
-            else if ((unsigned long long)dirOffset + dirSize > (unsigned long long)fileSize)
+            else if ((unsigned long long)dirOffset + dirSize > fileSize)
                 result = ZIP_CORRUPT;
         }
     }
@@ -500,8 +509,7 @@ bool ZipXexFolder(const char *archivePath, char *folder, size_t folderSize)
     FILE *zip = fopen(archivePath, "rb");
     if (zip == NULL)
         return false;
-    fseek(zip, 0, SEEK_END);
-    const long fileSize = ftell(zip);
+    const unsigned long long fileSize = FileLength(zip);
     const unsigned long tailSize = (unsigned long)(fileSize < ZIP_TAIL_MAX ? fileSize : ZIP_TAIL_MAX);
     unsigned char *tail = (unsigned char *)malloc(tailSize > 0 ? tailSize : 1);
     unsigned char *dir = NULL;
@@ -511,7 +519,7 @@ bool ZipXexFolder(const char *archivePath, char *folder, size_t folderSize)
 
     // The end-of-central-directory record and the directory, as Extract reads them.
     unsigned long entries = 0, dirSize = 0, dirOffset = 0;
-    bool ok = tail != NULL && tailSize >= 22 && ReadAt(zip, (unsigned long)fileSize - tailSize, tail, tailSize);
+    bool ok = tail != NULL && tailSize >= 22 && ReadAt(zip, (unsigned long)(fileSize - tailSize), tail, tailSize);
     if (ok)
     {
         long at = (long)tailSize - 22;
@@ -524,7 +532,7 @@ bool ZipXexFolder(const char *archivePath, char *folder, size_t folderSize)
             dirSize = Le32(tail + at + 12);
             dirOffset = Le32(tail + at + 16);
             ok = entries != 0xFFFF && dirOffset != 0xFFFFFFFF &&
-                 (unsigned long long)dirOffset + dirSize <= (unsigned long long)fileSize;
+                 (unsigned long long)dirOffset + dirSize <= fileSize;
         }
     }
     if (ok)

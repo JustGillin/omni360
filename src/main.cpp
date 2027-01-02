@@ -35655,8 +35655,12 @@ static void HandleFinishedDownloads(Shell &shell, bool &haveAuth)
             shell.rescanLibrary = true;
 
         // Homebrew: new on its Apps, Homebrew or Emulators page.
+        // One that failed took its folder away again, which the Store's page
+        // may have marked INSTALLED while it was there.
         if (job.kind == QUEUE_JOB_HOMEBREW && job.outcome == QUEUE_OUTCOME_INSTALLED)
             shell.rescanShelves = true;
+        else if (job.kind == QUEUE_JOB_HOMEBREW && shell.storeInHomebrew)
+            RefreshHomebrewPage();
 
         // A game sent from the PC helper's local page: refresh the library
         // and extracted folder games.

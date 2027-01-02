@@ -1366,6 +1366,11 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
         return;
     }
     int skippedNames = 0;
+    // The folder counts as the install, in the Store and the library: one
+    // this makes and can't finish is taken away again. Only when the drive
+    // says it wasn't there, not when it couldn't say.
+    const bool newFolder = hb.folder[0] != '\0' && GetFileAttributesA(dest) == (DWORD)-1 &&
+                           GetLastError() == ERROR_FILE_NOT_FOUND;
 
     // Before these had a name each, every homebrew download went through one
     // shared "Omni360-download.7z". A build from then that stopped part way
@@ -1559,13 +1564,16 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
         // The ConsoleMods wiki's own uploads, the xefu packs among them, are
         // zips rather than the repo's .7z archives.
         const bool isZip = UrlIsZip(hb.urls[i]);
-        // A port copy's zip (Featured.h) that names no folder: the game's is
-        // the one its .xex is in, and the packer's readme and links around
-        // it are left out.
+        // A port copy (Featured.h) that names no folder, or a .7z, whose
+        // unpacker doesn't take the names with a * in them: the game's is the one
+        // its .xex is in, and the packer's readme and links around it are
+        // left out - and their folder, whose name can be too long for the
+        // drive (Mario Kart Wii's is 50 characters).
         char xexFolder[600];
-        if (isZip && hb.unpack[0] == '\0' && fromPhone)
+        if (fromPhone && (hb.unpack[0] == '\0' || !isZip))
         {
-            if (ZipXexFolder(archive, xexFolder, sizeof(xexFolder)))
+            if (isZip ? ZipXexFolder(archive, xexFolder, sizeof(xexFolder))
+                      : SevenZipXexFolder(archive, xexFolder, sizeof(xexFolder)))
                 unpackFolder = xexFolder[0] != '\0' ? xexFolder : NULL;
             dprintf("[homebrew] the game's .xex is %s\n", xexFolder[0] != '\0' ? "in a folder" : "at the top, or not found");
         }
@@ -1582,9 +1590,14 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
             // drive. Set aside for now, that is worth keeping: carrying on
             // asks for a range past its end, is told 416, and unpacks what is
             // already here without fetching any of it again.
-            if (!ActiveJobStoppingForNow())
+            const bool givenUp = !ActiveJobStoppingForNow();
+            if (givenUp)
                 remove(archive);
-            SetResult(result, QUEUE_OUTCOME_CANCELLED, Tr(STR_CANCELLED), Tr(STR_SOME_OF_ITS_FILES_MAY));
+            const bool takenAway = givenUp && newFolder && i == 0 && !onHddX;
+            if (takenAway)
+                RemoveUnfinishedFolder(dest);
+            SetResult(result, QUEUE_OUTCOME_CANCELLED, Tr(STR_CANCELLED),
+                      Tr(takenAway ? STR_NOTHING_WAS_INSTALLED : STR_SOME_OF_ITS_FILES_MAY));
             return;
         }
 
@@ -1605,6 +1618,8 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
         remove(archive); // unpacked, or no good - either way it is spent
         if (unpacked != SEVEN_ZIP_OK)
         {
+            if (newFolder && i == 0 && !onHddX)
+                RemoveUnfinishedFolder(dest);
             char detail[160];
             _snprintf(detail, sizeof(detail), "%s: %s.", UrlFileName(url),
                       isZip ? ZipResultText(zipped) : SevenZipResultText(unpacked));

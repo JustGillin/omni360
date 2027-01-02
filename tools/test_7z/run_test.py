@@ -69,6 +69,23 @@ def same_tree(a, b):
     return all(same_tree(os.path.join(a, d), os.path.join(b, d)) for d in cmp.common_dirs)
 
 
+def make_far(root):
+    """12MB that won't pack, then 12MB cut out of it: matches up to 24MB back."""
+    rnd = random.Random(7)
+    os.makedirs(root)
+    first = rnd.randbytes(12 << 20)
+    with open(os.path.join(root, "a.bin"), "wb") as f:
+        f.write(first)
+    with open(os.path.join(root, "b.bin"), "wb") as f:
+        size = 0
+        while size < 12 << 20:
+            length = rnd.choice((7, 40, 300, 4000, 70000))
+            at = rnd.randrange(len(first) - length)
+            piece = first[at:at + length] + rnd.randbytes(rnd.randrange(3))
+            f.write(piece)
+            size += len(piece)
+
+
 def main():
     if subprocess.call(["cmd", "/c", os.path.join(HERE, "build.bat")]) != 0:
         return 1
@@ -131,6 +148,40 @@ def main():
         dest = os.path.join(WORK, "out", mode, "in-folder-beside")
         ok = subprocess.call([exe, beside, dest, "MyApp"]) == 0 and same_tree(expected, dest)
         print(f"{'ok  ' if ok else 'FAIL'} in-folder-beside ({mode})")
+        failures += 0 if ok else 1
+
+    # A dictionary bigger than the memory there is for it: what's further back
+    # comes from its file. Every byte of the second file is a repeat of the
+    # first, from anywhere in it, in pieces of a few bytes to a few thousand.
+    # With 8MB of dictionary its file goes round three times.
+    far = os.path.join(WORK, "far")
+    make_far(far)
+    for name, method, size in (("far-lzma2", "LZMA2", "32m"), ("far-lzma", "LZMA", "32m"), ("far-ring", "LZMA2", "8m")):
+        archive = os.path.join(WORK, name + ".7z")
+        subprocess.check_call([SEVEN, "a", "-bd", "-y", archive, f"-m0={method}:d={size}", "-ms=on", "*"], cwd=far,
+                              stdout=subprocess.DEVNULL)
+        for mode, exe in exes + [("3MB of memory", os.path.join(HERE, "build", "test_7z_far.exe"))]:
+            dest = os.path.join(WORK, "out", mode, name)
+            ok = subprocess.call([exe, archive, dest]) == 0 and same_tree(far, dest)
+            ok = ok and not os.path.exists(os.path.join(WORK, "Omni360-unpacking.tmp"))
+            print(f"{'ok  ' if ok else 'FAIL'} {name} ({mode})")
+            failures += 0 if ok else 1
+
+    # A port's copy, in a folder of its packer's whose name the drive can't
+    # hold, beside their readme: unpacked from the folder its .xex is in, and
+    # a failure, not an install of nothing, when it's unpacked whole.
+    packer = os.path.join(WORK, "packer")
+    long = os.path.join(packer, "A port of a game v1.0 [EN] (from whoever packed it)")
+    shutil.copytree(src, os.path.join(long, "The Port"))
+    with open(os.path.join(long, "README.txt"), "w") as f:
+        f.write("links\n")
+    archive = os.path.join(WORK, "packer.7z")
+    subprocess.check_call([SEVEN, "a", "-bd", "-y", archive, "*"], cwd=packer, stdout=subprocess.DEVNULL)
+    for mode, exe in exes:
+        dest = os.path.join(WORK, "out", mode, "packer")
+        ok = subprocess.call([exe, archive, dest, "xex"]) == 0 and same_tree(expected, dest)
+        ok = ok and subprocess.call([exe, archive, dest + "-whole"]) != 0
+        print(f"{'ok  ' if ok else 'FAIL'} port-in-a-packers-folder ({mode})")
         failures += 0 if ok else 1
 
     # Not a 7z at all: refused, nothing written.

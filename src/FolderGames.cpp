@@ -803,6 +803,13 @@ bool ReadPinnedExecutable(const char *exe, bool asGame, InstalledGame *out)
     return true;
 }
 
+void RemoveUnfinishedFolder(const char *path)
+{
+    bool ok = true;
+    const int removed = DeleteTree(path, 0, &ok);
+    dprintf("[library] took away the unfinished %s: %d file(s)%s\n", path, removed, ok ? "" : ", some couldn't be");
+}
+
 int RemoveFolderGame(const InstalledGame &game)
 {
     // Never a drive, a pinned executable file, nor a folder that no longer

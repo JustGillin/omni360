@@ -288,8 +288,16 @@ int Z7_FASTCALL LZMA_DECODE_REAL(CLzmaDec *p, SizeT limit, const Byte *bufLimit)
       }
       else
       {
-        unsigned matchByte = dic[dicPos - rep0 + (dicPos < rep0 ? dicBufSize : 0)];
+        unsigned matchByte;
         unsigned offs = 0x100;
+        if (rep0 > dicBufSize) /* Omni360: further back than dic goes (see farCopy) */
+        {
+          Byte farByte;
+          p->farCopy(p->farFrom, &farByte, dicPos, rep0, 1);
+          matchByte = farByte;
+        }
+        else
+          matchByte = dic[dicPos - rep0 + (dicPos < rep0 ? dicBufSize : 0)];
         state -= (state < 10) ? 3 : 6;
         symbol = 1;
         #ifdef Z7_LZMA_SIZE_OPT
@@ -347,7 +355,10 @@ int Z7_FASTCALL LZMA_DECODE_REAL(CLzmaDec *p, SizeT limit, const Byte *bufLimit)
             // so we don't need the following check:
             // if (dicPos == limit) { state = state < kNumLitStates ? 9 : 11; len = 1; break; }
             
-            dic[dicPos] = dic[dicPos - rep0 + (dicPos < rep0 ? dicBufSize : 0)];
+            if (rep0 > dicBufSize) /* Omni360 */
+              p->farCopy(p->farFrom, dic + dicPos, dicPos, rep0, 1);
+            else
+              dic[dicPos] = dic[dicPos - rep0 + (dicPos < rep0 ? dicBufSize : 0)];
             dicPos++;
             processedPos++;
             state = state < kNumLitStates ? 9 : 11;
@@ -567,7 +578,12 @@ int Z7_FASTCALL LZMA_DECODE_REAL(CLzmaDec *p, SizeT limit, const Byte *bufLimit)
         processedPos += (UInt32)curLen;
 
         len -= curLen;
-        if (curLen <= dicBufSize - pos)
+        if (rep0 > dicBufSize) /* Omni360 */
+        {
+          p->farCopy(p->farFrom, dic + dicPos, dicPos, rep0, curLen);
+          dicPos += (SizeT)curLen;
+        }
+        else if (curLen <= dicBufSize - pos)
         {
           Byte *dest = dic + dicPos;
           ptrdiff_t src = (ptrdiff_t)pos - (ptrdiff_t)dicPos;
@@ -641,6 +657,12 @@ static void Z7_FASTCALL LzmaDec_WriteRem(CLzmaDec *p, SizeT limit)
     dic = p->dic;
     rep0 = p->reps[0];
     dicBufSize = p->dicBufSize;
+    if (rep0 > dicBufSize) /* Omni360 */
+    {
+      p->farCopy(p->farFrom, dic + dicPos, dicPos, (UInt32)rep0, len);
+      p->dicPos = dicPos + len;
+      return;
+    }
     do
     {
       dic[dicPos] = dic[dicPos - rep0 + (dicPos < rep0 ? dicBufSize : 0)];
@@ -746,10 +768,18 @@ static ELzmaDummy LzmaDec_TryDummy(const CLzmaDec *p, const Byte *buf, const Byt
       }
       else
       {
-        unsigned matchByte = p->dic[p->dicPos - p->reps[0] +
-            (p->dicPos < p->reps[0] ? p->dicBufSize : 0)];
+        unsigned matchByte;
         unsigned offs = 0x100;
         unsigned symbol = 1;
+        if (p->reps[0] > p->dicBufSize) /* Omni360 */
+        {
+          Byte farByte;
+          p->farCopy(p->farFrom, &farByte, p->dicPos, p->reps[0], 1);
+          matchByte = farByte;
+        }
+        else
+          matchByte = p->dic[p->dicPos - p->reps[0] +
+              (p->dicPos < p->reps[0] ? p->dicBufSize : 0)];
         do
         {
           unsigned bit;
