@@ -47,6 +47,7 @@ static bool g_lockMade = false;
 static unsigned long g_title = 0;
 static DWORD g_user = 0;
 static LONG g_generation = 0;
+static bool g_pictures = false; // asked for with their pictures
 static AchievementsState g_state = ACHIEVEMENTS_NONE;
 static AchievementInfo g_list[ACH_MAX];
 static int g_count = 0;
@@ -302,6 +303,8 @@ struct Job
     unsigned long titleId;
     DWORD user;
     LONG generation;
+    bool pictures;
+    bool haveList; // read already, for its count: only the pictures are wanted
 };
 
 static DWORD WINAPI ReadEntry(LPVOID param)
@@ -310,11 +313,23 @@ static DWORD WINAPI ReadEntry(LPVOID param)
     free(param);
 
     AchievementInfo *list = (AchievementInfo *)malloc(sizeof(AchievementInfo) * ACH_MAX);
-    int count = list != NULL ? ReadAll(job.titleId, job.user, list) : -1;
+    int count = -1;
     bool preview = false;
-    if (count > 0)
+    if (job.haveList)
+    {
+        EnterCriticalSection(&g_lock);
+        if (list != NULL && job.generation == g_generation)
+        {
+            count = g_count;
+            memcpy(list, g_list, sizeof(AchievementInfo) * count);
+        }
+        LeaveCriticalSection(&g_lock);
+    }
+    else if (list != NULL)
+        count = ReadAll(job.titleId, job.user, list);
+    if (count > 0 && !job.haveList)
         SortForPage(list, count);
-    else if (list != NULL && job.generation == g_generation)
+    else if (count <= 0 && list != NULL && job.pictures && job.generation == g_generation)
     {
         // Not played on this profile: what Xbox Live can show of them.
         count = ProbePictures(job.titleId, list);
@@ -323,7 +338,7 @@ static DWORD WINAPI ReadEntry(LPVOID param)
 
     EnterCriticalSection(&g_lock);
     const bool current = (job.generation == g_generation);
-    if (current)
+    if (current && !job.haveList)
     {
         if (count > 0)
             memcpy(g_list, list, sizeof(AchievementInfo) * count);
@@ -331,12 +346,13 @@ static DWORD WINAPI ReadEntry(LPVOID param)
         g_state = count <= 0 ? ACHIEVEMENTS_EMPTY : preview ? ACHIEVEMENTS_PREVIEW : ACHIEVEMENTS_READY;
     }
     LeaveCriticalSection(&g_lock);
-    if (current)
-        dprintf("[achievements] %08lX: %d\n", job.titleId, count > 0 ? count : 0);
+    if (current && !job.haveList)
+        dprintf("[achievements] %08lX: %d%s\n", job.titleId, count > 0 ? count : 0,
+                job.pictures ? "" : ", for their count");
 
     // The row's pictures, in its order. A secret one still locked has none
     // to show.
-    unsigned char *png = (unsigned char *)malloc(TILE_MAX_BYTES);
+    unsigned char *png = job.pictures ? (unsigned char *)malloc(TILE_MAX_BYTES) : NULL;
     for (int i = 0; current && png != NULL && i < count && i < ACH_ICONS; ++i)
     {
         if (job.generation != g_generation)
@@ -376,20 +392,28 @@ static DWORD WINAPI ReadEntry(LPVOID param)
     return 0;
 }
 
-void RequestAchievements(unsigned long titleId, DWORD userIndex)
+void RequestAchievements(unsigned long titleId, DWORD userIndex, bool pictures)
 {
     EnsureLock();
     EnterCriticalSection(&g_lock);
-    if (titleId == g_title && userIndex == g_user && g_state != ACHIEVEMENTS_NONE)
+    const bool same = titleId == g_title && userIndex == g_user && g_state != ACHIEVEMENTS_NONE;
+    if (same && (g_pictures || !pictures))
     {
         LeaveCriticalSection(&g_lock);
         return;
     }
+    // Home had their count, and now the game's page wants the rest: the list
+    // stays as it is, and up.
+    const bool haveList = same && g_state == ACHIEVEMENTS_READY;
     g_title = titleId;
     g_user = userIndex;
+    g_pictures = pictures;
     g_generation++;
-    g_count = 0;
-    g_state = titleId != 0 ? ACHIEVEMENTS_LOADING : ACHIEVEMENTS_NONE;
+    if (!haveList)
+    {
+        g_count = 0;
+        g_state = titleId != 0 ? ACHIEVEMENTS_LOADING : ACHIEVEMENTS_NONE;
+    }
     for (int i = 0; i < ACH_ICONS; ++i)
     {
         if (g_icons[i].pixels != NULL)
@@ -407,16 +431,20 @@ void RequestAchievements(unsigned long titleId, DWORD userIndex)
     job->titleId = titleId;
     job->user = userIndex;
     job->generation = generation;
-    HANDLE thread = CreateThread(NULL, 128 * 1024, ReadEntry, job, 0, NULL);
+    job->pictures = pictures;
+    job->haveList = haveList;
+    HANDLE thread = CreateThread(NULL, 128 * 1024, ReadEntry, job, CREATE_SUSPENDED, NULL);
     if (thread == NULL)
     {
         free(job);
         EnterCriticalSection(&g_lock);
-        if (generation == g_generation)
+        if (generation == g_generation && !haveList)
             g_state = ACHIEVEMENTS_EMPTY;
         LeaveCriticalSection(&g_lock);
         return;
     }
+    XSetThreadProcessor(thread, 3); // off the UI's core, which a thread otherwise starts on, and XAudio2's
+    ResumeThread(thread);
     CloseHandle(thread);
 }
 

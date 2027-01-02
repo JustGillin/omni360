@@ -25877,7 +25877,7 @@ static void FillGameAchievements(StoreGameView &view, const Library &lib)
     g_gameAchTitle = title;
     if (title == 0)
         return;
-    RequestAchievements(title, g_profileUser >= 0 ? (DWORD)g_profileUser : 0);
+    RequestAchievements(title, g_profileUser >= 0 ? (DWORD)g_profileUser : 0, true);
     g_gameAchViewTitle = view.titleId; // the pictures are drawn by the page's title ID
     PumpGameAchievementIcons();
 
@@ -29213,7 +29213,7 @@ static const char *HomeNameDetail(const HomePageView &view, const Library &lib, 
         }
         else if (asked != titleId && GetTickCount() - since > 500)
         {
-            RequestAchievements(titleId, g_profileUser >= 0 ? (DWORD)g_profileUser : 0);
+            RequestAchievements(titleId, g_profileUser >= 0 ? (DWORD)g_profileUser : 0, false);
             asked = titleId;
         }
         const AchievementInfo *list = NULL;

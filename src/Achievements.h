@@ -51,7 +51,13 @@ enum AchievementsState
 //
 // Reads titleId's for the profile signed in as userIndex, unless it's what's
 // already read or being read. Each new title drops the last one's.
-void RequestAchievements(unsigned long titleId, DWORD userIndex);
+//
+// pictures: their pictures too, and those of a game not played. Home has only
+// the count to show, and says false: it asked for the front game's pictures
+// as well, each one a file to find in the Store's folder among thousands, and
+// the apps folders read at the same time took 18 s rather than 2 (GTA IV's 65
+// in front, 2027-01-02).
+void RequestAchievements(unsigned long titleId, DWORD userIndex, bool pictures);
 
 // Where titleId's are. When ready, list is its achievements in the page's
 // order - earned ones newest first, then the rest as the game lists them -
