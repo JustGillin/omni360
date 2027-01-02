@@ -714,12 +714,94 @@ static void IgnoreLog(const char *, ...)
 {
 }
 
+bool IsExecutablePath(const char *path)
+{
+    if (path == NULL)
+        return false;
+    const size_t len = strlen(path);
+    return len > 4 && (_stricmp(path + len - 4, ".xex") == 0 || _stricmp(path + len - 4, ".xbe") == 0);
+}
+
+bool ReadPinnedExecutable(const char *exe, bool asGame, InstalledGame *out)
+{
+    if (exe == NULL || exe[0] == '\0' || out == NULL || !IsExecutablePath(exe) || !IsFile(exe))
+        return false;
+    GodTitleInfo info;
+    const GodResult result = GodReadExecutableFile(exe, &info);
+    if (result != GOD_OK)
+    {
+        memset(&info, 0, sizeof(info));
+        if (asGame)
+        {
+            unsigned long kind = ExecutableKind(exe);
+            if (kind == 0)
+            {
+                const size_t len = strlen(exe);
+                kind = (len > 4 && _stricmp(exe + len - 4, ".xbe") == 0)
+                           ? GOD_CONTENT_XBOX_ORIGINAL
+                           : GOD_CONTENT_GAMES_ON_DEMAND;
+            }
+            info.contentType = kind;
+        }
+    }
+
+    memset(out, 0, sizeof(*out));
+    out->titleId = info.titleId;
+    out->contentType = info.contentType;
+    out->folder = true;
+    out->mediaId = info.contentType == GOD_CONTENT_XBOX_ORIGINAL ? 0 : info.mediaId;
+    out->discNumber = info.discNumber;
+    out->discCount = info.discCount;
+    _snprintf(out->packagePath, sizeof(out->packagePath), "%s", exe);
+    out->packagePath[sizeof(out->packagePath) - 1] = '\0';
+    out->addedAt = FileAddedAt(out->packagePath);
+
+    // Prefer the header name; else for a non-default executable use its own
+    // file stem (e.g. RetroArch.xex -> RetroArch), and for default.xex/xbe
+    // use the parent folder's name.
+    if (info.name[0] != '\0')
+    {
+        _snprintf(out->displayName, sizeof(out->displayName), "%s", info.name);
+    }
+    else
+    {
+        const char *file = LastPart(exe);
+        const bool isDefault = (_stricmp(file, "default.xex") == 0 || _stricmp(file, "default.xbe") == 0);
+        char dir[512];
+        _snprintf(dir, sizeof(dir), "%s", exe);
+        dir[sizeof(dir) - 1] = '\0';
+        char *slash = strrchr(dir, '\\');
+        if (slash != NULL)
+            *slash = '\0';
+        else
+            dir[0] = '\0';
+        const char *folderName = LastPart(dir);
+        if (isDefault && folderName[0] != '\0')
+        {
+            _snprintf(out->displayName, sizeof(out->displayName), "%s", folderName);
+        }
+        else
+        {
+            char stem[256];
+            _snprintf(stem, sizeof(stem), "%s", file);
+            stem[sizeof(stem) - 1] = '\0';
+            const size_t slen = strlen(stem);
+            if (slen > 4)
+                stem[slen - 4] = '\0';
+            _snprintf(out->displayName, sizeof(out->displayName), "%s", stem[0] != '\0' ? stem : file);
+        }
+    }
+    out->displayName[sizeof(out->displayName) - 1] = '\0';
+    return true;
+}
+
 int RemoveFolderGame(const InstalledGame &game)
 {
-    // Never a drive, nor a folder that no longer holds this game - the scan,
-    // run again on just that folder, has to find it there.
+    // Never a drive, a pinned executable file, nor a folder that no longer
+    // holds this game - the scan, run again on just that folder, has to find
+    // it there.
     const char *path = game.packagePath;
-    if (!game.folder || LastPart(path)[0] == '\0')
+    if (!game.folder || IsExecutablePath(path) || LastPart(path)[0] == '\0')
         return 0;
     InstalledGame check;
     if (EnumerateFolderGames(path, &check, 1, 0, IgnoreLog) != 1 || check.titleId != game.titleId ||

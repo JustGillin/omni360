@@ -58,6 +58,8 @@ If your games are on more than one drive:
 
 **Where Omni360 looks**, on **Library**, lists every folder that's read for your games and apps:
 
+- To add a single `.xex` or `.xbe` without adding its whole folder (for example, one homebrew tool in a mixed folder or a specific executable beside several others), highlight it in **Storage → Browse files** and press **Y → Add to Games or Apps**, then pick Games, Apps, Homebrew, Emulators or Ports. Pins are kept in `GameMarks.txt` and survive rescans; take one back off with **Y → Remove from Games** (or whichever page it's on) in **Files** or on that page — the file itself stays on the drive.
+
 - Every drive's **Content** folder, and every folder from **Where new things go**, is always looked in. These say **Always looked in**, and can't be removed here. To change where something installs, use **Settings → Downloads**.
 - **Add a folder** adds any other folder on the hard drive or a USB drive, and asks what's in it: games, homebrew, apps, emulators or ports. **A** on a folder you added opens its options: **Shown in** (the page its contents go on), **Scan depth**, **Change folder** and **Remove from this list**. **X** removes it too. Removing a folder only takes it off the list; nothing on the drive is deleted.
 - One folder can be looked in for more than one kind. The line under it counts each, like "48 games · 2 apps".
