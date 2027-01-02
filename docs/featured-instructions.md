@@ -330,10 +330,11 @@ shows what it is and where to follow it.
   shares, behind link shorteners (Tokyo Games'). The Store gives it a blue
   UNOFFICIAL pill in place of NO RELEASE, says in **About** that it isn't an
   official release, and gives it
-  **Get it from** *by*: the person gets through the shorteners on their
-  phone and pastes the MediaFire address, and the console downloads it from
-  there. Nothing is hosted, and the direct link is never put in this file:
-  that would skip the shorteners the site is paid by.
+  **Get it from** *by*: the person gets through the shorteners in a browser,
+  downloads the file, and sends it to the console from the page its QR code
+  opens (MediaFire doesn't let the console download it). Nothing is hosted,
+  and the direct link is never put in this file: that would skip the
+  shorteners the site is paid by.
   - **by**: who built it, up to 31 bytes: `"Tokyo Games"`.
   - **post**: their page for it, `https://`, which the phone opens.
   - **unpack**: optional, the folder in the zip that is the port, which may
@@ -349,7 +350,7 @@ shows what it is and where to follow it.
     its **game** fetches that from Internet Archive once the copy is in, and
     the port isn't installed until it is. Check the copy's readme for what
     it needs: a recompiled port started without its ROM can hang.
-  Only `.zip` and `.7z` files on MediaFire are taken.
+  Only `.zip` and `.7z` files up to 4 GB are taken: a `.rar` isn't.
 
   ```json
   "copy": { "by": "Tokyo Games",

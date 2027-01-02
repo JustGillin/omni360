@@ -101,9 +101,9 @@ void GetServiceNotice(char *out, size_t outSize);
 // shares (Tokyo Games' site), behind link shorteners only a person can get
 // through. Its "by", "post" (their page for it), "unpack" (the zip's folder
 // that is the port) and "note" (its language, say). Get it from them shows
-// a QR code for a phone page that opens the post, and takes the MediaFire
-// address the shortener ends on; the console reads the file's link from
-// that page itself and installs it as any port (downloadFile.h). Nothing of
+// a QR code for a page that opens the post, and takes the file it ends in
+// once the person has downloaded it: its host lets only a browser have it
+// (PhoneSignIn.h). The console installs that as any port. Nothing of
 // it is hosted, and the page says it isn't an official release. Older apps
 // ignore "copy" and show the port as listed.
 #define FEATURED_HOMEBREW_MAX 160 // the homebrew and the ports together; about 5 KB each (0.45.0 and older: 64)

@@ -2355,7 +2355,8 @@ enum QueueRowTone
     QUEUE_ROW_WAITING,
     QUEUE_ROW_ACTIVE,
     QUEUE_ROW_DONE,
-    QUEUE_ROW_FAILED
+    QUEUE_ROW_FAILED,
+    QUEUE_ROW_CANCELLED // dim like a waiting one, but not counted as to do
 };
 
 struct QueueRowView
@@ -2802,7 +2803,7 @@ int ShowAlertButtonsUI(const char *heading, const char *message, const char *det
 // ALERT_CLOSED_BY_POLL. For a phone doing what the buttons would.
 #define ALERT_CLOSED_BY_POLL (-2)
 int ShowAlertQrUI(const char *heading, const char *message, const char *detailLine, const char **labels, int count,
-                  int focus, const unsigned char *qr, int qrSize, bool (*poll)());
+                  int focus, const unsigned char *qr, int qrSize, bool (*poll)(), int maxMessageLines = 5);
 
 // ShowAlertButtonsUI with the game's cover, as ShowAlertCoverUI.
 int ShowAlertCoverButtonsUI(const char *heading, const char *message, const char *detailLine, const char **labels,

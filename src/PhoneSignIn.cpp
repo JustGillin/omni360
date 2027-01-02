@@ -2,7 +2,7 @@
 #include "ArchiveOrgSignIn.h"
 #include "ArchiveOrgDLC.h" // BuildIas3AuthHeader, CheckArchiveOrgKeys
 #include "StoreArt.h"     // SteamGridCheckKey
-#include "downloadFile.h" // MediaFireFileAddress, MediaFireDirectUrl
+#include "DownloadQueue.h" // PHONE_FILE_PREFIX, PhoneFilePath
 #include "Strings.h"
 #include "OutputConsole.h"
 
@@ -25,6 +25,8 @@ static volatile LONG g_stop = 0;
 static char g_code[16];
 static PhoneForm g_form = PHONE_FORM_ARCHIVE_ORG;
 static std::string g_copyName, g_copyBy, g_copyPost; // PHONE_FORM_COPY's - see SetPhoneCopy
+static std::string g_copyKindFolder, g_copyFolder;
+static volatile LONG g_copyPercent = -1;
 
 // What the phone signed in with, until the question takes it.
 static bool g_done = false;
@@ -82,6 +84,8 @@ static void PageStart(std::string &page, const char *title)
             "font-size:17px;font-weight:600;margin-top:4px}button:disabled{opacity:.6}"
             ".error{background:#3a2412;border-left:4px solid #e8a33d;padding:10px 12px;border-radius:6px;color:#f3d6ad}"
             "details{margin-top:26px}summary{color:#9bd88f;cursor:pointer;margin-bottom:12px}"
+            ".bar{height:8px;border-radius:4px;background:#333;overflow:hidden;margin:0 0 10px}"
+            ".bar i{display:block;height:100%;width:0;background:#107c10}"
             "a{color:#9bd88f}.small{font-size:14px;color:#888;margin-top:26px}"
             "a.go{display:block;text-align:center;padding:13px;border-radius:24px;border:1px solid #9bd88f;"
             "text-decoration:none;font-weight:600}"
@@ -97,9 +101,7 @@ static void PageEnd(std::string &page)
     // The button's words while it waits, as a JS string: quotes and
     // backslashes escaped, and no "<" that could end the script.
     page += "\"";
-    for (const char *p = Tr(g_form == PHONE_FORM_STEAMGRID ? STR_STEAMGRIDDB_CHECKING
-                            : g_form == PHONE_FORM_COPY    ? STR_PHONE_COPY_CHECKING
-                                                           : STR_PHONE_SIGNING_IN);
+    for (const char *p = Tr(g_form == PHONE_FORM_STEAMGRID ? STR_STEAMGRIDDB_CHECKING : STR_PHONE_SIGNING_IN);
          *p != '\0'; ++p)
     {
         if (*p == '"' || *p == '\\')
@@ -155,24 +157,28 @@ static void SteamGridFormPage(std::string &page, const char *error)
     PageEnd(page);
 }
 
-// A port copy's form: who built it, a button to their page, and one field,
-// the MediaFire address their download ends on.
-static void CopyFormPage(std::string &page, const char *error)
+// One of the copy page's words, where its script finds it.
+static void AppendData(std::string &page, const char *name, StringId id)
+{
+    page += std::string(" data-") + name + "=\"";
+    AppendEscaped(page, Tr(id));
+    page += "\"";
+}
+
+// A port copy's page: who built it, a button to their page, and the file
+// downloaded there, to send. The script looks at the file's first bytes and
+// asks whether there's room before sending any of it: an answer given while
+// a browser is still sending never reaches the person.
+static void CopyFormPage(std::string &page)
 {
     PageStart(page, g_copyName.c_str());
-    char text[400];
+    char text[800];
     TrFormat(text, sizeof(text), STR_PHONE_COPY_INTRO, g_copyBy.c_str());
     text[sizeof(text) - 1] = '\0';
-    page += "<p>";
+    page += "<div id=\"all\"><p>";
     AppendEscaped(page, text);
-    page += "</p>";
-    if (error != NULL && error[0] != '\0')
-    {
-        page += "<p class=\"error\">";
-        AppendEscaped(page, error);
-        page += "</p>";
-    }
-    // Their page, in a tab of its own, so this one stays for the paste.
+    page += "</p><p class=\"error\" id=\"bad\" hidden></p>";
+    // Their page, in a tab of its own, so this one stays for the file.
     TrFormat(text, sizeof(text), STR_PHONE_COPY_OPEN, g_copyBy.c_str());
     text[sizeof(text) - 1] = '\0';
     page += "<p><a class=\"go\" target=\"_blank\" rel=\"noopener noreferrer\" href=\"";
@@ -181,13 +187,43 @@ static void CopyFormPage(std::string &page, const char *error)
     AppendEscaped(page, text);
     page += "</a></p><p>";
     AppendEscaped(page, Tr(STR_PHONE_COPY_STEPS));
-    page += "</p><form method=\"post\"><input type=\"hidden\" name=\"mode\" value=\"copy\"><label>";
-    AppendEscaped(page, Tr(STR_PHONE_COPY_ADDRESS));
-    page += "<input name=\"address\" type=\"url\" inputmode=\"url\" autocomplete=\"off\" autocapitalize=\"off\" "
-            "spellcheck=\"false\" placeholder=\"https://www.mediafire.com/file/...\" required></label><button>";
+    page += "</p><label>";
+    AppendEscaped(page, Tr(STR_PHONE_COPY_CHOOSE));
+    page += "<input type=\"file\" id=\"file\"></label><button id=\"send\">";
     AppendEscaped(page, Tr(STR_PHONE_COPY_SEND));
-    page += "</button></form>";
-    PageEnd(page);
+    page += "</button><div id=\"going\" hidden><div class=\"bar\"><i id=\"bar\"></i></div><p>";
+    AppendEscaped(page, Tr(STR_PHONE_COPY_SENDING));
+    page += " <span id=\"pct\"></span></p></div></div><div id=\"words\" hidden";
+    AppendData(page, "not", STR_PHONE_COPY_NOT_ARCHIVE);
+    AppendData(page, "rar", STR_PHONE_COPY_IS_RAR);
+    AppendData(page, "big", STR_PHONE_COPY_TOO_BIG);
+    AppendData(page, "lost", STR_PHONE_COPY_LOST);
+    AppendData(page, "title", STR_PHONE_COPY_DONE_TITLE);
+    AppendData(page, "done", STR_PHONE_COPY_DONE);
+    page += "></div></main><script>(function(){"
+            "var $=function(x){return document.getElementById(x)},words=$('words').dataset,"
+            "at=location.pathname+'/file';"
+            "function show(n){$('bar').style.width=n+'%';$('pct').textContent=n+'%'}"
+            "function busy(on){$('send').hidden=on;$('file').disabled=on;$('going').hidden=!on}"
+            "function bad(why){busy(false);$('bad').textContent=why;$('bad').hidden=false;"
+            "$('bad').scrollIntoView({block:'center'})}"
+            "function ask(how,url,body,then){var x=new XMLHttpRequest();x.open(how,url);"
+            "x.onerror=function(){bad(words.lost)};"
+            "x.onload=function(){if(x.status===200)then();else bad(x.responseText||words.lost)};"
+            "if(body)x.upload.onprogress=function(e){if(e.lengthComputable)show(Math.floor(e.loaded*100/e.total))};"
+            "x.send(body)}"
+            "$('send').onclick=function(){var f=$('file').files[0];if(!f){$('file').click();return}"
+            "$('bad').hidden=true;if(f.size>4294967295)return bad(words.big);"
+            "var r=new FileReader();r.onerror=function(){bad(words.lost)};"
+            "r.onload=function(){var b=new Uint8Array(r.result),starts=function(want){"
+            "for(var i=0;i<want.length;i++)if(b[i]!==want[i])return false;return true},"
+            "type=starts([80,75,3,4])?'zip':starts([55,122,188,175,39,28])?'7z':'';"
+            "if(!type)return bad(starts([82,97,114,33])?words.rar:words.not);"
+            "busy(true);show(0);ask('GET',at+'?size='+f.size,null,function(){"
+            "ask('POST',at+'?type='+type,f,function(){document.querySelector('h1').textContent=words.title;"
+            "var p=document.createElement('p');p.textContent=words.done;"
+            "$('all').replaceWith(p)})})};"
+            "r.readAsArrayBuffer(f.slice(0,8))}})()</script></body></html>";
 }
 
 static void FormPage(std::string &page, const char *error, const char *email)
@@ -199,7 +235,7 @@ static void FormPage(std::string &page, const char *error, const char *email)
     }
     if (g_form == PHONE_FORM_COPY)
     {
-        CopyFormPage(page, error);
+        CopyFormPage(page);
         return;
     }
     PageStart(page, Tr(STR_SIGN_IN_TO_ARCHIVE_ORG));
@@ -329,27 +365,7 @@ static void Reply(SOCKET s, const char *status, const std::string &page)
 static bool SignInFromPhone(const char *body, std::string &error, std::string &email)
 {
     std::string access, secret, screenName;
-    if (g_form == PHONE_FORM_COPY)
-    {
-        // A MediaFire file's page, whose link the console can read: the
-        // same reading the download does, so one that passes here will go.
-        std::string pasted = FormField(body, "address");
-        Trim(pasted);
-        char address[256], direct[2048];
-        if (!MediaFireFileAddress(pasted.c_str(), address, sizeof(address)))
-        {
-            error = Tr(STR_PHONE_COPY_NOT_MEDIAFIRE);
-            return false;
-        }
-        if (MediaFireDirectUrl(address, direct, sizeof(direct)) != 200)
-        {
-            error = Tr(STR_PHONE_COPY_UNREACHABLE);
-            return false;
-        }
-        access = address;
-        dprintf("[phone] a MediaFire address came from the phone\n"); // not the address: it may hold '%'
-    }
-    else if (g_form == PHONE_FORM_STEAMGRID)
+    if (g_form == PHONE_FORM_STEAMGRID)
     {
         // A SteamGridDB key: letters and digits, and only one it says is good.
         access = FormField(body, "key");
@@ -442,6 +458,144 @@ static bool SignInFromPhone(const char *body, std::string &error, std::string &e
     return true;
 }
 
+// The headers' Content-Length, its name in any case. -1 if there isn't one.
+static long long BodyLength(const char *headers, const char *end)
+{
+    for (const char *p = strstr(headers, "\r\n"); p != NULL && p < end; p = strstr(p + 2, "\r\n"))
+        if (_strnicmp(p + 2, "Content-Length:", 15) == 0)
+            return _atoi64(p + 17);
+    return -1;
+}
+
+// Room for the archive and, beside it, what's in it - at least as much again.
+static bool RoomForCopy(long long size)
+{
+    unsigned long long freeBytes = 0;
+    return !DriveFreeSpace(g_copyKindFolder, &freeBytes) || freeBytes / 2 > (unsigned long long)size;
+}
+
+#define COPY_BUFFER (256 * 1024) // written to the drive this much at a time
+#define COPY_STALL_MS 20000 // nothing at all for this long: the browser's gone
+
+// The archive a browser is sending - what came with the headers, then the
+// rest - written beside where it'll be unpacked, and named for the job only
+// once it's all here. False, with nothing kept, if it wasn't.
+static bool ReceiveCopy(SOCKET client, const char *already, int alreadyLen, long long length, bool sevenZip)
+{
+    if (length <= 8 || length > 0xFFFFFFFFLL || alreadyLen > length)
+        return false;
+    CreateDirectoryA(g_copyKindFolder.c_str(), NULL); // the first port; already there is fine
+    const std::string part = g_copyKindFolder + "\\Omni360-sent.part";
+    char *buffer = (char *)malloc(COPY_BUFFER);
+    HANDLE file = buffer != NULL ? CreateFileA(part.c_str(), GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                                               FILE_ATTRIBUTE_NORMAL, NULL)
+                                 : INVALID_HANDLE_VALUE;
+    if (file == INVALID_HANDLE_VALUE)
+    {
+        dprintf("[phone] couldn't make the file for a port's copy: %lu\n", GetLastError());
+        free(buffer);
+        return false;
+    }
+    // Whatever the headers' read took with them fits: REQUEST_MAX is less.
+    memcpy(buffer, already, alreadyLen);
+    int filled = alreadyLen;
+    long long have = alreadyLen;
+    bool ok = true, looked = false;
+    const DWORD started = GetTickCount();
+    DWORD last = started;
+    InterlockedExchange(&g_copyPercent, 0);
+    for (;;)
+    {
+        if (!looked && filled >= 8)
+        {
+            looked = true;
+            ok = memcmp(buffer, sevenZip ? "7z\xBC\xAF\x27\x1C" : "PK\x03\x04", sevenZip ? 6 : 4) == 0;
+        }
+        if (ok && (filled == COPY_BUFFER || (have == length && filled > 0)))
+        {
+            DWORD written = 0;
+            ok = WriteFile(file, buffer, filled, &written, NULL) && written == (DWORD)filled;
+            filled = 0;
+            InterlockedExchange(&g_copyPercent, (LONG)(have * 100 / length));
+        }
+        if (!ok || have == length)
+            break;
+        // A second at a time, so Not now on the console is never kept waiting.
+        fd_set readable;
+        FD_ZERO(&readable);
+        FD_SET(client, &readable);
+        timeval wait = { 1, 0 };
+        const int ready = select(0, &readable, NULL, NULL, &wait);
+        if (InterlockedCompareExchange(&g_stop, 0, 0) != 0 || ready < 0 ||
+            (ready == 0 && GetTickCount() - last > COPY_STALL_MS))
+            break;
+        if (ready == 0)
+            continue;
+        const long long left = length - have;
+        const int room = COPY_BUFFER - filled;
+        const int got = recv(client, buffer + filled, left < room ? (int)left : room, 0);
+        if (got <= 0)
+            break;
+        last = GetTickCount();
+        filled += got;
+        have += got;
+    }
+    ok = ok && looked && have == length;
+    if (!CloseHandle(file))
+        ok = false;
+    free(buffer);
+
+    // Its url: the page's own code, so it's never another's, and the port's
+    // folder, which is what the queue calls it.
+    const std::string url = std::string(PHONE_FILE_PREFIX) + g_code + "/" + g_copyFolder + (sevenZip ? ".7z" : ".zip");
+    if (ok)
+    {
+        char kept[600];
+        PhoneFilePath(g_copyKindFolder.c_str(), url.c_str(), kept, sizeof(kept));
+        DeleteFileA(kept);
+        ok = MoveFileA(part.c_str(), kept) != FALSE;
+    }
+    if (!ok)
+        DeleteFileA(part.c_str());
+    const DWORD ms = GetTickCount() - started;
+    dprintf("[phone] a port's copy: %I64d of %I64d bytes in %lu ms, %s\n", have, length, ms, ok ? "kept" : "not kept");
+    InterlockedExchange(&g_copyPercent, -1);
+    if (ok)
+    {
+        EnterCriticalSection(&g_lock);
+        Wipe(g_secret);
+        g_access = url;
+        g_screenName.clear();
+        g_done = true;
+        LeaveCriticalSection(&g_lock);
+    }
+    return ok;
+}
+
+// The copy page's own requests, under its address: whether there's room for
+// a file, then the file. False if it's neither.
+static bool ServeCopyFile(SOCKET client, const char *method, const char *rest, const char *request, int have,
+                          const char *bodyStart)
+{
+    if (strcmp(method, "GET") == 0 && strncmp(rest, "/file?size=", 11) == 0)
+    {
+        const bool room = RoomForCopy(_atoi64(rest + 11));
+        Reply(client, room ? "200 OK" : "409 Conflict", room ? "ok" : Tr(STR_PHONE_COPY_NO_ROOM));
+        return true;
+    }
+    if (strcmp(method, "POST") == 0 && strncmp(rest, "/file?type=", 11) == 0 && bodyStart != NULL)
+    {
+        EnterCriticalSection(&g_lock);
+        const bool had = g_done;
+        LeaveCriticalSection(&g_lock);
+        const bool ok = !had && ReceiveCopy(client, bodyStart, (int)(request + have - bodyStart),
+                                            BodyLength(request, bodyStart), strcmp(rest + 11, "7z") == 0);
+        Reply(client, ok ? "200 OK" : "400 Bad Request", ok ? "ok" : Tr(STR_PHONE_COPY_LOST));
+        return true;
+    }
+    return false;
+}
+
 static void Serve(SOCKET client)
 {
     // A few seconds to send it all: a phone, not a slow link.
@@ -470,6 +624,8 @@ static void Serve(SOCKET client)
                     cl = strstr(request, "\ncontent-length:");
                 if (cl != NULL && cl < end)
                     contentLength = atoi(cl + 16);
+                if (g_form == PHONE_FORM_COPY)
+                    break; // a file isn't read in here
             }
         }
         if (bodyStart != NULL && (request + have) - bodyStart >= contentLength)
@@ -483,9 +639,13 @@ static void Serve(SOCKET client)
     char method[8] = "", path[64] = "";
     sscanf(request, "%7s %63s", method, path);
     std::string page;
-    const bool ours = path[0] == '/' && strcmp(path + 1, g_code) == 0;
+    const size_t codeLen = strlen(g_code);
+    const bool under = path[0] == '/' && codeLen > 0 && strncmp(path + 1, g_code, codeLen) == 0;
+    const bool ours = under && path[1 + codeLen] == '\0';
     const bool steamGrid = g_form == PHONE_FORM_STEAMGRID;
     const bool copy = g_form == PHONE_FORM_COPY;
+    if (copy && under && !ours && ServeCopyFile(client, method, path + 1 + codeLen, request, have, bodyStart))
+        return;
     if (!ours)
     {
         MessagePage(page,
@@ -493,13 +653,13 @@ static void Serve(SOCKET client)
                     Tr(STR_PHONE_PAGE_CLOSED));
         Reply(client, "404 Not Found", page);
     }
-    else if (strcmp(method, "POST") == 0 && bodyStart != NULL)
+    else if (!copy && strcmp(method, "POST") == 0 && bodyStart != NULL)
     {
         std::string error, email;
         if (SignInFromPhone(bodyStart, error, email))
             MessagePage(page,
-                        Tr(copy ? STR_PHONE_COPY_DONE_TITLE : steamGrid ? STR_STEAMGRIDDB_KEY_SAVED : STR_PHONE_DONE_TITLE),
-                        Tr(copy ? STR_PHONE_COPY_DONE : steamGrid ? STR_PHONE_STEAMGRIDDB_DONE : STR_PHONE_DONE_TEXT));
+                        Tr(steamGrid ? STR_STEAMGRIDDB_KEY_SAVED : STR_PHONE_DONE_TITLE),
+                        Tr(steamGrid ? STR_PHONE_STEAMGRIDDB_DONE : STR_PHONE_DONE_TEXT));
         else
             FormPage(page, error.c_str(), email.c_str());
         Reply(client, "200 OK", page);
@@ -541,13 +701,21 @@ static DWORD WINAPI ListenThread(LPVOID)
     return 0;
 }
 
-void SetPhoneCopy(const char *name, const char *by, const char *post)
+void SetPhoneCopy(const char *name, const char *by, const char *post, const char *kindFolder, const char *folder)
 {
     EnsureLock();
     StopPhoneSignIn(); // never changed under a page that's up
     g_copyName = name != NULL ? name : "";
     g_copyBy = by != NULL ? by : "";
     g_copyPost = post != NULL ? post : "";
+    g_copyKindFolder = kindFolder != NULL ? kindFolder : "";
+    g_copyFolder = folder != NULL ? folder : "";
+    DeleteFileA((g_copyKindFolder + "\\Omni360-sent.part").c_str()); // one cut off by the console going off
+}
+
+int PhoneCopyPercent()
+{
+    return (int)InterlockedCompareExchange(&g_copyPercent, 0, 0);
 }
 
 bool StartPhoneSignIn(char *url, unsigned int urlSize, PhoneForm form)
@@ -577,6 +745,14 @@ bool StartPhoneSignIn(char *url, unsigned int urlSize, PhoneForm form)
     BOOL yes = TRUE;
     setsockopt(s, SOL_SOCKET, XBOX_SO_BYPASS_SECURITY, (PCSTR)&yes, sizeof(yes));
     setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (PCSTR)&yes, sizeof(yes));
+    if (form == PHONE_FORM_COPY)
+    {
+        // A whole port is coming: room to take it in big pieces, and a little
+        // beside a download, as the FTP server's sockets have
+        // (FTP_WINDOW_KB). Set here, as what's accepted gets the same.
+        int receive = LineInUse() ? 32 * 1024 : 128 * 1024;
+        setsockopt(s, SOL_SOCKET, SO_RCVBUF, (PCSTR)&receive, sizeof(receive));
+    }
     sockaddr_in sa;
     memset(&sa, 0, sizeof(sa));
     sa.sin_family = AF_INET;

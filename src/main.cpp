@@ -4497,12 +4497,14 @@ static bool SetSettingsValue(const char *key, const char *value)
     SettingsIn *in = OpenSettings(inCopy) ? &inCopy : NULL;
     if (in != NULL)
     {
-        char line[512];
-        while (SettingsGets(line, sizeof(line), in) != NULL)
+        // Whole lines: a part left over from a long one would stay behind as
+        // a line of its own each time it's replaced.
+        std::string line;
+        while (SettingsGetsWholeLine(line, in))
         {
             // Same matching rule as GetSettingsPath, so the line replaced here
             // is the line that would have been read.
-            if (!replaced && line[0] != '#' && strncmp(line, key, keyLen) == 0)
+            if (!replaced && line[0] != '#' && line.compare(0, keyLen, key) == 0)
             {
                 contents += key;
                 contents += value;
@@ -4702,10 +4704,10 @@ static bool WriteSettingsLines(const char *key, const char *const *values, int c
     SettingsIn *in = OpenSettings(inCopy) ? &inCopy : NULL;
     if (in != NULL)
     {
-        char line[512];
-        while (SettingsGets(line, sizeof(line), in) != NULL)
+        std::string line;
+        while (SettingsGetsWholeLine(line, in))
         {
-            if (line[0] != '#' && strncmp(line, key, keyLen) == 0)
+            if (line[0] != '#' && line.compare(0, keyLen, key) == 0)
             {
                 if (!placed)
                     contents += paths;
@@ -15007,14 +15009,19 @@ static bool SaveLookAsTheme()
     SettingsIn in;
     if (OpenSettings(in))
     {
-        char line[512];
-        while (SettingsGets(line, sizeof(line), &in))
-            if (line[0] != '#' && IsLookSetting(line) && !IsThemeOwnKey(line) && LineHasValue(line))
+        // Whole lines: a tile's, with an app's path and a picture's, can run
+        // past any buffer, and its name is the last thing on it.
+        std::string line;
+        while (SettingsGetsWholeLine(line, &in))
+        {
+            const char *l = line.c_str();
+            if (l[0] != '#' && IsLookSetting(l) && !IsThemeOwnKey(l) && LineHasValue(l))
             {
-                text += ThemeArtLine(line);
+                text += ThemeArtLine(l);
                 if (text[text.size() - 1] != '\n')
                     text += "\n";
             }
+        }
     }
 
     // Home's wallpaper, when the background is it, into its Wallpapers by
@@ -27084,47 +27091,62 @@ enum ItemPageResult
     ITEM_PAGE_OPTIONS
 };
 
-// What the copy's phone page sent, taken by the question's check each frame.
-static std::string g_phoneCopyAddress;
+// What the copy's page took, by the question's check each frame, and the
+// question's last line: where the page is, or how much has come.
+static std::string g_phoneCopyFile;
+static char g_portCopyWhere[400], g_portCopyLine[400];
 static bool PhoneSentCopy()
 {
+    const int percent = PhoneCopyPercent();
+    if (percent < 0)
+        strcpy(g_portCopyLine, g_portCopyWhere);
+    else
+    {
+        char number[8];
+        _snprintf(number, sizeof(number), "%d", percent);
+        number[sizeof(number) - 1] = '\0';
+        TrFormat(g_portCopyLine, sizeof(g_portCopyLine), STR_PORT_COPY_RECEIVING, number);
+    }
     std::string secret, name;
-    return PhoneSignInDone(g_phoneCopyAddress, secret, name);
+    return PhoneSignInDone(g_phoneCopyFile, secret, name);
 }
 
 // Get it from Tokyo Games: a listed port's copy (Featured.h). Its download
-// is behind link shorteners only a person can get through, so it's done on
-// a phone: a QR code for a page that opens their post and takes the
-// MediaFire address it ends on, checked there. True with address set, as
-// MediaFireFileAddress makes it, once one's come.
-static bool AskForPortCopy(const FeaturedHomebrew &port, char *address, size_t size)
+// is behind link shorteners only a person can get through, and its host
+// only lets a browser have it (MediaFire's check, since January 2027), so
+// it's done in one: an address and a QR code for a page that opens their
+// post and takes the file it ends in. True with url set, the one a queued
+// job has for the file, once it's come (PHONE_FILE_PREFIX).
+static bool AskForPortCopy(const FeaturedHomebrew &port, const char *kindFolder, char *url, size_t size)
 {
-    SetPhoneCopy(port.name, port.copyBy, port.copyPost);
-    char url[96] = "";
-    const bool phone = StartPhoneSignIn(url, sizeof(url), PHONE_FORM_COPY);
-    const int qrSize = phone ? MakeSignInQr(url) : 0;
-    char scan[192] = "", heading[128], explain[500];
+    SetPhoneCopy(port.name, port.copyBy, port.copyPost, kindFolder, port.folder);
+    char page[96] = "";
+    const bool phone = StartPhoneSignIn(page, sizeof(page), PHONE_FORM_COPY);
+    const int qrSize = phone ? MakeSignInQr(page) : 0;
+    char heading[128], explain[1000];
+    g_portCopyWhere[0] = '\0';
     if (phone)
-        TrFormat(scan, sizeof(scan), STR_PORT_COPY_SCAN, url + 7); // without "http://", as it's typed
-    scan[sizeof(scan) - 1] = '\0';
+        TrFormat(g_portCopyWhere, sizeof(g_portCopyWhere), STR_PORT_COPY_SCAN, page + 7); // without "http://", as it's typed
+    g_portCopyWhere[sizeof(g_portCopyWhere) - 1] = '\0';
+    strcpy(g_portCopyLine, g_portCopyWhere);
     TrFormat(heading, sizeof(heading), STR_PORT_GET_COPY, port.copyBy);
     heading[sizeof(heading) - 1] = '\0';
     TrFormat(explain, sizeof(explain), STR_PORT_COPY_EXPLAIN, port.copyBy);
     explain[sizeof(explain) - 1] = '\0';
     const char *labels[1] = { Tr(STR_NOT_NOW) };
-    g_phoneCopyAddress.clear();
-    int choice = ShowAlertQrUI(heading, explain, phone ? scan : NULL, labels, 1, 0, g_signInQr, qrSize,
-                               phone ? PhoneSentCopy : NULL);
+    g_phoneCopyFile.clear();
+    int choice = ShowAlertQrUI(heading, explain, phone ? g_portCopyLine : NULL, labels, 1, 0, g_signInQr, qrSize,
+                               phone ? PhoneSentCopy : NULL, 8);
     if (choice != ALERT_CLOSED_BY_POLL && phone && PhoneSentCopy())
         choice = ALERT_CLOSED_BY_POLL;
+    const bool sent = choice == ALERT_CLOSED_BY_POLL && !g_phoneCopyFile.empty();
     StopPhoneSignIn();
-    const bool sent = choice == ALERT_CLOSED_BY_POLL && !g_phoneCopyAddress.empty();
     if (sent)
     {
-        _snprintf(address, size, "%s", g_phoneCopyAddress.c_str());
-        address[size - 1] = '\0';
+        _snprintf(url, size, "%s", g_phoneCopyFile.c_str());
+        url[size - 1] = '\0';
     }
-    g_phoneCopyAddress.clear();
+    g_phoneCopyFile.clear();
     return sent;
 }
 
@@ -27227,7 +27249,7 @@ static ItemPageResult ShowHomebrewDetails(Shell &shell, const HomebrewShown &ite
             page.pill = STORE_TILE_PILL_UNOFFICIAL;
             // A copy someone else built and shares: said plainly, with what
             // to know about it, and Get it from them where Install goes.
-            char unofficial[400];
+            char unofficial[800];
             TrFormat(unofficial, sizeof(unofficial), STR_PORT_COPY_UNOFFICIAL, item.port->copyBy);
             unofficial[sizeof(unofficial) - 1] = '\0';
             body += std::string("\n\n") + unofficial;
@@ -27323,11 +27345,6 @@ static ItemPageResult ShowHomebrewDetails(Shell &shell, const HomebrewShown &ite
         !ShowConfirmUI(Tr(STR_INSTALL_AGAIN_2), item.title,
                        Tr(STR_FILES_IT_BRINGS_ARE_REPLACED), Tr(STR_INSTALL)))
         return ITEM_PAGE_DONE;
-    // A copy's file is the one the phone sends: its MediaFire page.
-    char copyAddress[256] = "";
-    if (chosen == copyButton && !AskForPortCopy(*item.port, copyAddress, sizeof(copyAddress)))
-        return ITEM_PAGE_DONE;
-
     // The first of its kind: its install folder is looked in once it's
     // there, so the pages are read again and its page turns up in the
     // sidebar. Nothing is written - the folder is its kind's either way.
@@ -27335,6 +27352,12 @@ static ItemPageResult ShowHomebrewDetails(Shell &shell, const HomebrewShown &ite
     // for here if there are none, as any download from it does.
     char auth[IAS3_AUTH_HEADER_MAX] = "";
     if (item.port != NULL && item.port->gameCount > 0 && !GetArchiveOrgAuthHeader(auth, sizeof(auth)))
+        return ITEM_PAGE_DONE;
+
+    // A copy's file comes from a browser, before there's anything to queue.
+    // Last of the questions: nothing after it may turn back and leave it.
+    char copyUrl[256] = "";
+    if (chosen == copyButton && !AskForPortCopy(*item.port, kindFolder, copyUrl, sizeof(copyUrl)))
         return ITEM_PAGE_DONE;
 
     if (!set)
@@ -27349,9 +27372,9 @@ static ItemPageResult ShowHomebrewDetails(Shell &shell, const HomebrewShown &ite
         spec.urls[u][sizeof(spec.urls[u]) - 1] = '\0';
     }
     spec.urlCount = item.urlCount < HOMEBREW_MAX_URLS ? item.urlCount : HOMEBREW_MAX_URLS;
-    if (copyAddress[0] != '\0')
+    if (copyUrl[0] != '\0')
     {
-        _snprintf(spec.urls[0], sizeof(spec.urls[0]), "%s", copyAddress);
+        _snprintf(spec.urls[0], sizeof(spec.urls[0]), "%s", copyUrl);
         spec.urls[0][sizeof(spec.urls[0]) - 1] = '\0';
         spec.urlCount = 1;
     }
@@ -27371,7 +27394,15 @@ static ItemPageResult ShowHomebrewDetails(Shell &shell, const HomebrewShown &ite
         memcpy(spec.games, port.games, sizeof(spec.games));
         spec.gameCount = port.gameCount;
     }
-    ReportEnqueue(EnqueueHomebrew(spec, auth), item.title);
+    const EnqueueResult queued = EnqueueHomebrew(spec, auth);
+    if (copyUrl[0] != '\0' && queued != ENQUEUE_ADDED)
+    {
+        // Nothing will unpack it, so it isn't left on the drive.
+        char sent[600];
+        PhoneFilePath(kindFolder, copyUrl, sent, sizeof(sent));
+        DeleteFileA(sent);
+    }
+    ReportEnqueue(queued, item.title);
     return ITEM_PAGE_DONE;
 }
 
@@ -34387,7 +34418,7 @@ static QueueRowTone ToneForOutcome(QueueOutcome outcome)
     case QUEUE_OUTCOME_ALREADY_INSTALLED:
         return QUEUE_ROW_DONE;
     case QUEUE_OUTCOME_CANCELLED:
-        return QUEUE_ROW_WAITING; // dim - it simply isn't happening
+        return QUEUE_ROW_CANCELLED;
     default:
         return QUEUE_ROW_FAILED;
     }

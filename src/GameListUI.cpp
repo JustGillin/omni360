@@ -12868,12 +12868,12 @@ bool ShowAlertCoverUI(const char *heading, const char *message, const char *deta
 }
 
 int ShowAlertQrUI(const char *heading, const char *message, const char *detailLine, const char **labels, int count,
-                  int focus, const unsigned char *qr, int qrSize, bool (*poll)())
+                  int focus, const unsigned char *qr, int qrSize, bool (*poll)(), int maxMessageLines)
 {
     g_alertQr = qrSize > 0 ? qr : NULL;
     g_alertQrSize = qrSize;
     g_alertPoll = poll;
-    const int result = ShowAlertButtonsUI(heading, message, detailLine, labels, count, 5, focus);
+    const int result = ShowAlertButtonsUI(heading, message, detailLine, labels, count, maxMessageLines, focus);
     g_alertQr = NULL;
     g_alertQrSize = 0;
     g_alertPoll = NULL;

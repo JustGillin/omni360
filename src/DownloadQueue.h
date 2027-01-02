@@ -234,6 +234,14 @@ struct HomebrewJobSpec
     int gameCount;
 };
 
+// An archive sent to the console from a browser rather than downloaded (a
+// port copy's, PhoneSignIn.h): its url is phone://<code>/<name>.zip or .7z,
+// and the file is where that url's download would wait, PhoneFilePath's, put
+// there before the job's queued. The job only unpacks it.
+#define PHONE_FILE_PREFIX "phone://"
+bool IsPhoneFile(const char *url);
+void PhoneFilePath(const char *kindFolder, const char *url, char *out, size_t outSize);
+
 // authHeader: archive.org's, for a port's game; NULL or "" for none.
 EnqueueResult EnqueueHomebrew(const HomebrewJobSpec &spec, const char *authHeader = NULL);
 

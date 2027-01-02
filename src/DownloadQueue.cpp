@@ -952,6 +952,16 @@ static void HomebrewStagingPath(const char *kindFolder, const char *url, char *o
     out[outSize - 1] = '\0';
 }
 
+bool IsPhoneFile(const char *url)
+{
+    return url != NULL && strncmp(url, PHONE_FILE_PREFIX, sizeof(PHONE_FILE_PREFIX) - 1) == 0;
+}
+
+void PhoneFilePath(const char *kindFolder, const char *url, char *out, size_t outSize)
+{
+    HomebrewStagingPath(kindFolder, url, out, outSize);
+}
+
 // Where a URL leads. A featured homebrew's file is a GitHub Release's, which
 // github.com sends on by a redirect to where it's kept - a signed address
 // good for a few minutes, so it's asked for on every run, a resume included,
@@ -969,11 +979,6 @@ static bool RedirectingHost(const char *url)
 
 static int FollowRedirects(const char *url, char *out, size_t outSize)
 {
-    // A file on MediaFire: its page gives the download's own address, which
-    // doesn't last, so it's asked for here each run, as GitHub's is.
-    if (IsMediaFireFileAddress(url))
-        return MediaFireDirectUrl(url, out, outSize);
-
     _snprintf(out, outSize, "%s", url);
     out[outSize - 1] = '\0';
     if (!RedirectingHost(url))
@@ -1378,7 +1383,8 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
     for (int i = 0; i < hb.urlCount; ++i)
     {
         char url[600];
-        if (hb.mirror[0] != '\0')
+        const bool fromPhone = IsPhoneFile(hb.urls[i]);
+        if (hb.mirror[0] != '\0' && !fromPhone)
             _snprintf(url, sizeof(url), "%s/%s", hb.mirror, UrlFileName(hb.urls[i]));
         else
             _snprintf(url, sizeof(url), "%s", hb.urls[i]);
@@ -1408,7 +1414,18 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
         HomebrewStagingPath(stagingFolder, hb.urls[i], archive, sizeof(archive));
 
         int status = 0;
-        if (_strnicmp(url, "http://", 7) == 0)
+        if (fromPhone)
+        {
+            // Here before the job was. Gone, if the drive's been cleared since.
+            if (FileSizeOf(archive) == 0)
+            {
+                dprintf("[homebrew] the file sent for it isn't in %s any more\n", stagingFolder);
+                SetResult(result, QUEUE_OUTCOME_FAILED, Tr(STR_COULDNT_UNPACK_IT), Tr(STR_NOTHING_WAS_INSTALLED));
+                return;
+            }
+            status = 200;
+        }
+        else if (_strnicmp(url, "http://", 7) == 0)
         {
             // The LAN mirror: no Range, so always from the start.
             remove(archive);
@@ -1546,7 +1563,7 @@ static void RunHomebrew(const QueueJob &job, JobResult &result)
         // the one its .xex is in, and the packer's readme and links around
         // it are left out.
         char xexFolder[600];
-        if (isZip && hb.unpack[0] == '\0' && IsMediaFireFileAddress(hb.urls[i]))
+        if (isZip && hb.unpack[0] == '\0' && fromPhone)
         {
             if (ZipXexFolder(archive, xexFolder, sizeof(xexFolder)))
                 unpackFolder = xexFolder[0] != '\0' ? xexFolder : NULL;
@@ -2659,6 +2676,13 @@ void CancelQueueJob(int id)
                 LocalTransferStopped(job.local.id); // behind this, on a thread of its own
             if (job.kind == QUEUE_JOB_DLC_PACK && job.pack.only[0] == '\0')
                 PcHelperForget(job.pack.item[0] != '\0' ? job.pack.item : "msx360gcdlc", job.pack.filename);
+            if (job.kind == QUEUE_JOB_HOMEBREW && IsPhoneFile(job.homebrew.urls[0]))
+            {
+                // Nothing else would ever pick up a file sent for this one.
+                char sent[600];
+                PhoneFilePath(job.homebrew.kindFolder, job.homebrew.urls[0], sent, sizeof(sent));
+                remove(sent);
+            }
             if (job.kind == QUEUE_JOB_DLC_PACK && (forget = (ForgottenPack *)malloc(sizeof(*forget))) != NULL)
             {
                 forget->pack = job.pack;

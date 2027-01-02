@@ -30,9 +30,10 @@
 // to show ("http://192.168.1.20:36065/k3f9tq").
 // form: what the page asks for - an Internet Archive sign-in, a SteamGridDB
 // key (checked with SteamGridDB before it's taken; handed over as
-// accessKey, the other two empty), or a port copy's MediaFire address (see
-// SetPhoneCopy; checked by reading the file's link from its page, and
-// handed over as accessKey, made MediaFireFileAddress's).
+// accessKey, the other two empty), or a port copy's archive (see
+// SetPhoneCopy): a .zip or .7z the browser sends, kept where the job that
+// unpacks it looks, and handed over as accessKey, the url that job has for
+// it (PHONE_FILE_PREFIX, DownloadQueue.h).
 enum PhoneForm
 {
     PHONE_FORM_ARCHIVE_ORG,
@@ -42,9 +43,15 @@ enum PhoneForm
 bool StartPhoneSignIn(char *url, unsigned int urlSize, PhoneForm form = PHONE_FORM_ARCHIVE_ORG);
 
 // What PHONE_FORM_COPY's page is for: the port's name, who built the copy,
-// and their page for it, which the phone opens - the person gets through
-// its link shorteners there. Call it before StartPhoneSignIn.
-void SetPhoneCopy(const char *name, const char *by, const char *post);
+// and their page for it, which the browser opens - the person gets through
+// its link shorteners there, and downloads the file, as its host (MediaFire)
+// only lets a browser. kindFolder and folder are the port's, where the
+// archive is kept until it's unpacked and what it's named for. Call it
+// before StartPhoneSignIn.
+void SetPhoneCopy(const char *name, const char *by, const char *post, const char *kindFolder, const char *folder);
+
+// How much of the archive has come, 0 to 100, or -1 while none is coming.
+int PhoneCopyPercent();
 
 // Whether the phone has signed in. When it has, the keys and the account's
 // screen name are handed over - once - for the caller to save.
