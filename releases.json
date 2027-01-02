@@ -1,0 +1,693 @@
+{
+ "updated": "2027-01-02T18:22:26Z",
+ "releases": [
+  {
+   "repo": "Tupapa2712/AnyLink360",
+   "asset": "-omni360.zip",
+   "version": "v6.2.0",
+   "published": "2027-01-02",
+   "url": "https://github.com/Tupapa2712/AnyLink360/releases/download/v6.2.0/AnyLink360-6.2.0-omni360.zip",
+   "size": 15289584
+  },
+  {
+   "repo": "revive360/tube360",
+   "asset": "-xbox360.zip",
+   "version": "v0.4.6",
+   "published": "2026-12-21",
+   "url": "https://github.com/revive360/tube360/releases/download/v0.4.6/tube360-v0.4.6-xbox360.zip",
+   "size": 8663992
+  },
+  {
+   "repo": "samueljoseramosgomez/tube360-ultra",
+   "asset": ".zip",
+   "version": "v9.0.1",
+   "published": "2026-12-28",
+   "url": "https://github.com/samueljoseramosgomez/tube360-ultra/releases/download/v9.0.1/Replay360-Ultra-Ver-9.0.1.zip",
+   "size": 23531003
+  },
+  {
+   "repo": "sebastian09781/Blue360",
+   "asset": ".zip",
+   "version": "v3.4.2",
+   "published": "2026-12-27",
+   "url": "https://github.com/sebastian09781/Blue360/releases/download/v3.4.2/Blue360_v3.4.2.zip",
+   "size": 7974861
+  },
+  {
+   "repo": "PrincessGhostface/XenonNow",
+   "asset": ".zip",
+   "version": "v0.1.9",
+   "published": "2026-12-01",
+   "url": "https://github.com/PrincessGhostface/XenonNow/releases/download/v0.1.9/XenonNow-v0.1.9.zip",
+   "size": 2337483
+  },
+  {
+   "repo": "Mxchievous/Stremio360",
+   "asset": "default.xex",
+   "version": "v0.1.1",
+   "published": "2026-12-17",
+   "url": "https://github.com/Mxchievous/Stremio360/releases/download/v0.1.1/default.xex",
+   "size": 8531968
+  },
+  {
+   "repo": "Digiex/Silta360",
+   "asset": "Silta360-1*.zip",
+   "version": "v1.1.1",
+   "published": "2026-12-31",
+   "url": "https://github.com/Digiex/Silta360/releases/download/v1.1.1/Silta360-1.1.1.zip",
+   "size": 26017233
+  },
+  {
+   "repo": "becaring/3Shipsty",
+   "asset": ".zip",
+   "version": "v1.0.8",
+   "published": "2026-11-09",
+   "url": "https://github.com/becaring/3Shipsty/releases/download/v1.0.8/3Shipsty-1.0.8.zip",
+   "size": 63474409
+  },
+  {
+   "repo": "wasdconnor/MajorasMask360",
+   "asset": "mm360.xex",
+   "version": "v1.2",
+   "published": "2026-10-31",
+   "url": "https://github.com/wasdconnor/MajorasMask360/releases/download/v1.2/mm360.xex",
+   "size": 25280512
+  },
+  {
+   "repo": "becaring/Warwing",
+   "asset": ".zip",
+   "version": "v1.0.6",
+   "published": "2026-11-09",
+   "url": "https://github.com/becaring/Warwing/releases/download/v1.0.6/Warwing-1.0.6.zip",
+   "size": 9171870
+  },
+  {
+   "repo": "SrPereira117/ProjectMidas-360",
+   "asset": ".zip",
+   "version": "v1.0.0",
+   "published": "2026-11-18",
+   "url": "https://github.com/SrPereira117/ProjectMidas-360/releases/download/v1.0.0/ProjectMidas360.zip",
+   "size": 3234700
+  },
+  {
+   "repo": "xenosworks/dusklight-xenon",
+   "asset": "Dusklight-Xbox360-*.zip",
+   "version": "xenon-0.1.2.0",
+   "published": "2026-11-07",
+   "url": "https://github.com/xenosworks/dusklight-xenon/releases/download/xenon-0.1.2.0/Dusklight-Xbox360-0.1.2.0.zip",
+   "size": 21477307
+  },
+  {
+   "repo": "dougieprishpreed/ctr360",
+   "asset": "CTR360-Xbox360-*.zip",
+   "version": "v1.0.6",
+   "published": "2027-01-01",
+   "url": "https://github.com/dougieprishpreed/ctr360/releases/download/v1.0.6/CTR360-Xbox360-1.0.6.0.zip",
+   "size": 1421325
+  },
+  {
+   "repo": "oktanon/SMAS-Xbox-360",
+   "asset": "SuperMarioAllStars.xex",
+   "version": "v1.0",
+   "published": "2026-11-12",
+   "url": "https://github.com/oktanon/SMAS-Xbox-360/releases/download/v1.0/SuperMarioAllStars.xex",
+   "size": 7221248
+  },
+  {
+   "repo": "sirdankz/Dino-Block-Stacker",
+   "asset": "DinoBlockStacker-*-Xbox360.zip",
+   "version": "v1.3.0",
+   "published": "2026-10-28",
+   "url": "https://github.com/sirdankz/Dino-Block-Stacker/releases/download/v1.3.0/DinoBlockStacker-v1.2.9-Xbox360.zip",
+   "size": 32128560
+  },
+  {
+   "repo": "xenosworks/starship-xenon",
+   "asset": "Starship-Xbox360-*.zip",
+   "version": "xenon-0.2.1.0",
+   "published": "2026-11-07",
+   "url": "https://github.com/xenosworks/starship-xenon/releases/download/xenon-0.2.1.0/Starship-Xbox360-0.2.1.0.zip",
+   "size": 6797624
+  },
+  {
+   "repo": "wanszai/Sega-Rally-Championship-1995",
+   "asset": "SegaRally-x360-*.zip",
+   "version": "0.0.6",
+   "published": "2026-12-11",
+   "url": "https://github.com/wanszai/Sega-Rally-Championship-1995/releases/download/0.0.6/SegaRally-x360-0.0.6.zip",
+   "size": 8581095
+  },
+  {
+   "repo": "dougieprishpreed/leon360",
+   "asset": "leon360.zip",
+   "version": "v1.0.0",
+   "published": "2026-12-18",
+   "url": "https://github.com/dougieprishpreed/leon360/releases/download/v1.0.0/leon360.zip",
+   "size": 12181444
+  },
+  {
+   "repo": "Matherzinho/Killer-Box-360",
+   "asset": "KillerInstinct.xex",
+   "version": "teste23",
+   "published": "2026-12-08",
+   "url": "https://github.com/Matherzinho/Killer-Box-360/releases/download/teste23/KillerInstinct.xex",
+   "size": 21377024
+  },
+  {
+   "repo": "wanszai/Virtua-Fighter---Xbox360",
+   "asset": "VirtuaFighter.zip",
+   "version": "1.0.2",
+   "published": "2026-07-08",
+   "url": "https://github.com/wanszai/Virtua-Fighter---Xbox360/releases/download/1.0.2/VirtuaFighter.zip",
+   "size": 7528893
+  },
+  {
+   "repo": "wanszai/Scud-Race",
+   "asset": "-X360.zip",
+   "version": "0.0.17",
+   "published": "2026-11-07",
+   "url": "https://github.com/wanszai/Scud-Race/releases/download/0.0.17/ScudRace-X360.zip",
+   "size": 7650481
+  },
+  {
+   "repo": "wanszai/DaytonaUSA2",
+   "asset": "-X360.zip",
+   "version": "0.0.18",
+   "published": "2026-12-05",
+   "url": "https://github.com/wanszai/DaytonaUSA2/releases/download/0.0.18/DaytonaUSA2-0.0.18-X360.zip",
+   "size": 10037815
+  },
+  {
+   "repo": "wanszai/Virtua-Racing---Xbox360",
+   "asset": "XBOX360-*.zip",
+   "version": "1.0.3",
+   "published": "2026-08-22",
+   "url": "https://github.com/wanszai/Virtua-Racing---Xbox360/releases/download/1.0.3/XBOX360-VirtuaRacing103.zip",
+   "size": 7957840
+  },
+  {
+   "repo": "wanszai/Ridge-Racer-Collection",
+   "asset": "RidgeRacerCollectionX360_*.zip",
+   "version": "1.1.1",
+   "published": "2026-09-01",
+   "url": "https://github.com/wanszai/Ridge-Racer-Collection/releases/download/1.1.1/RidgeRacerCollectionX360_1.1.1.zip",
+   "size": 9885130
+  },
+  {
+   "repo": "wanszai/Dirt-Dash-XBOX-360-Releases",
+   "asset": ".zip",
+   "version": "v1.0.0",
+   "published": "2026-06-05",
+   "url": "https://github.com/wanszai/Dirt-Dash-XBOX-360-Releases/releases/download/v1.0.0/DirtDash.zip",
+   "size": 5316942
+  },
+  {
+   "repo": "Dh0mp5eur/REDRIVER2-X360",
+   "asset": ".zip",
+   "version": "v1.0",
+   "published": "2026-12-28",
+   "url": "https://github.com/Dh0mp5eur/REDRIVER2-X360/releases/download/v1.0/REDRIVER2-X360-v1.0.zip",
+   "size": 4748341
+  },
+  {
+   "repo": "Sebastian007bennyS/VCS360",
+   "asset": "-BETA.zip",
+   "version": "1.0.1-beta",
+   "published": "2026-12-23",
+   "url": "https://github.com/Sebastian007bennyS/VCS360/releases/download/1.0.1-beta/VCS360-1.0.1-BETA.zip",
+   "size": 23630944
+  },
+  {
+   "repo": "codepdbh/melee360",
+   "asset": "-xbox360.zip",
+   "version": "v0.1.0-alpha.4",
+   "published": "2026-11-25",
+   "url": "https://github.com/codepdbh/melee360/releases/download/v0.1.0-alpha.4/MELEE360-v0.1.0-alpha.4-xbox360.zip",
+   "size": 3330465
+  },
+  {
+   "repo": "DaveRB96/AmongUs360",
+   "asset": ".zip",
+   "version": "Beta1.1",
+   "published": "2026-10-24",
+   "url": "https://github.com/DaveRB96/AmongUs360/releases/download/Beta1.1/AmongUs3601.1.zip",
+   "size": 612266566
+  },
+  {
+   "repo": "joojoooo/FlappyBird",
+   "asset": ".zip",
+   "version": "final",
+   "published": "2025-05-31",
+   "url": "https://github.com/joojoooo/FlappyBird/releases/download/final/FlappyBird_11_12_2020_build.zip",
+   "size": 31191237
+  },
+  {
+   "repo": "gitubkkaa-lab/Super-Mombo-Quest-360",
+   "asset": "MomboQuest.zip",
+   "version": "Demo",
+   "published": "2026-12-16",
+   "url": "https://github.com/gitubkkaa-lab/Super-Mombo-Quest-360/releases/download/Demo/MomboQuest.zip",
+   "size": 133094879
+  },
+  {
+   "repo": "gitubkkaa-lab/RedBall360DefinitiveEdition",
+   "asset": ".zip",
+   "version": "Update",
+   "published": "2026-12-08",
+   "url": "https://github.com/gitubkkaa-lab/RedBall360DefinitiveEdition/releases/download/Update/RedBallDefinitive360.1.1.zip",
+   "size": 167578449
+  },
+  {
+   "repo": "XenonWojtan/360sweeper",
+   "asset": ".zip",
+   "version": "v1_0_1",
+   "published": "2026-03-24",
+   "url": "https://github.com/XenonWojtan/360sweeper/releases/download/v1_0_1/360sweeperv1.0.1.zip",
+   "size": 4269370
+  },
+  {
+   "repo": "friendly-neighbor-92/SRB2-Xbox360",
+   "asset": "SRB2-360-*.zip",
+   "version": "latest",
+   "published": "2026-10-15",
+   "url": "https://github.com/friendly-neighbor-92/SRB2-Xbox360/releases/download/latest/SRB2-360-latest.zip",
+   "size": 346738935
+  },
+  {
+   "repo": "radmanplays/360rdle",
+   "asset": "360rdle.xex",
+   "version": "nightly-cd32eef",
+   "published": "2026-12-08",
+   "url": "https://github.com/radmanplays/360rdle/releases/download/nightly-cd32eef/360rdle.xex",
+   "size": 765952
+  },
+  {
+   "repo": "radmanplays/OpenWheels",
+   "asset": "Openwheels-Xbox360-Packaged.zip",
+   "version": "1.0",
+   "published": "2026-12-16",
+   "url": "https://github.com/radmanplays/OpenWheels/releases/download/1.0/Openwheels-Xbox360-Packaged.zip",
+   "size": 26858112
+  },
+  {
+   "repo": "friendly-neighbor-92/wiidash360",
+   "asset": "wiidash360.zip",
+   "version": "latest",
+   "published": "2026-11-14",
+   "url": "https://github.com/friendly-neighbor-92/wiidash360/releases/download/latest/wiidash360.zip",
+   "size": 325595796
+  },
+  {
+   "repo": "MDashK/sonic3air-xbox360",
+   "asset": "sonic3air_xbox360_*.zip",
+   "version": "v1.1",
+   "published": "2026-10-19",
+   "url": "https://github.com/MDashK/sonic3air-xbox360/releases/download/v1.1/sonic3air_xbox360_v1.1.zip",
+   "size": 6842550
+  },
+  {
+   "repo": "wanszai/Ace-Driver-Collection-X360-Releases",
+   "asset": "AceDriverCollection.zip",
+   "version": "v1.0.1",
+   "published": "2026-05-16",
+   "url": "https://github.com/wanszai/Ace-Driver-Collection-X360-Releases/releases/download/v1.0.1/AceDriverCollection.zip",
+   "size": 5158650
+  },
+  {
+   "repo": "PaulAtreides67/batrider360",
+   "asset": "batrider360_*.zip",
+   "version": "v0.43",
+   "published": "2026-11-28",
+   "url": "https://github.com/PaulAtreides67/batrider360/releases/download/v0.43/batrider360_v0.43.zip",
+   "size": 104635624
+  },
+  {
+   "repo": "maes773/TalkingCap-xenon",
+   "asset": "TalkingCap*.zip",
+   "version": "v0.1.0-beta",
+   "published": "2027-01-01",
+   "url": "https://github.com/maes773/TalkingCap-xenon/releases/download/v0.1.0-beta/TalkingCap-xenon.v0.1.0.beta.zip",
+   "size": 11706310
+  },
+  {
+   "repo": "rogerzinho9/gow-collection-x360",
+   "asset": "Installer.zip",
+   "version": "installer-v1",
+   "published": "2026-12-18",
+   "url": "https://github.com/rogerzinho9/gow-collection-x360/releases/download/installer-v1/GOW-Collection-X360-Installer.zip",
+   "size": 9433599
+  },
+  {
+   "repo": "dougieprishpreed/isaac360",
+   "asset": "convert.zip",
+   "version": "v1.0.6",
+   "published": "2027-01-01",
+   "url": "https://github.com/dougieprishpreed/isaac360/releases/download/v1.0.6/isaac360convert.zip",
+   "size": 45497598
+  },
+  {
+   "repo": "dougieprishpreed/spire360",
+   "asset": "convert.zip",
+   "version": "v0.1.3",
+   "published": "2027-01-01",
+   "url": "https://github.com/dougieprishpreed/spire360/releases/download/v0.1.3/spire360convert.zip",
+   "size": 95731917
+  },
+  {
+   "repo": "MDashK/Grand-Theft-Auto-2-Recompiled",
+   "asset": "GTA2_X360.zip",
+   "version": "v1.0",
+   "published": "2026-12-28",
+   "url": "https://github.com/MDashK/Grand-Theft-Auto-2-Recompiled/releases/download/v1.0/GTA2_X360.zip",
+   "size": 8387443
+  },
+  {
+   "repo": "dougieprishpreed/cuphead360",
+   "asset": "convert.zip",
+   "version": "v1.0.3",
+   "published": "2027-01-01",
+   "url": "https://github.com/dougieprishpreed/cuphead360/releases/download/v1.0.3/cuphead360convert.zip",
+   "size": 66281888
+  },
+  {
+   "repo": "dougieprishpreed/balatro360",
+   "asset": "Balatro360-Xbox360-*.zip",
+   "version": "v1.0.5",
+   "published": "2027-01-01",
+   "url": "https://github.com/dougieprishpreed/balatro360/releases/download/v1.0.5/Balatro360-Xbox360-1.0.5.0.zip",
+   "size": 2405577
+  },
+  {
+   "repo": "Matherzinho/NSMBW---Xbox-360-Port",
+   "asset": "NSMBW360-Xbox360.zip",
+   "version": "v1.0",
+   "published": "2026-12-24",
+   "url": "https://github.com/Matherzinho/NSMBW---Xbox-360-Port/releases/download/v1.0/NSMBW360-Xbox360.zip",
+   "size": 23611142
+  },
+  {
+   "repo": "MDashK/Daytona-USA-PC-Recomp",
+   "asset": "DaytonaUSAPC_X360.zip",
+   "version": "v1.0",
+   "published": "2026-12-28",
+   "url": "https://github.com/MDashK/Daytona-USA-PC-Recomp/releases/download/v1.0/DaytonaUSAPC_X360.zip",
+   "size": 6380688
+  },
+  {
+   "repo": "ChupathingyCE/warthog-360",
+   "asset": "chupathingy-360-*.zip",
+   "version": "test-20261229",
+   "published": "2026-12-30",
+   "url": "https://github.com/ChupathingyCE/warthog-360/releases/download/test-20261229/chupathingy-360-test-20261229.zip",
+   "size": 11444561
+  },
+  {
+   "repo": "dougieprishpreed/clover360",
+   "asset": "convert.zip",
+   "version": "v1.0.3",
+   "published": "2027-01-01",
+   "url": "https://github.com/dougieprishpreed/clover360/releases/download/v1.0.3/clover360convert.zip",
+   "size": 110178329
+  },
+  {
+   "repo": "MDashK/sonic-r-xbox360",
+   "asset": "SonicR_X360-*.zip",
+   "version": "v1.0",
+   "published": "2026-12-27",
+   "url": "https://github.com/MDashK/sonic-r-xbox360/releases/download/v1.0/SonicR_X360-v1.0.zip",
+   "size": 5780294
+  },
+  {
+   "repo": "Matherzinho/Alien-Trilogi-HD---Xbox-360-Port",
+   "asset": "Alien-Trilogy-360-*.zip",
+   "version": "v0.1.0",
+   "published": "2026-12-23",
+   "url": "https://github.com/Matherzinho/Alien-Trilogi-HD---Xbox-360-Port/releases/download/v0.1.0/Alien-Trilogy-360-v0.1.0.zip",
+   "size": 4966480
+  },
+  {
+   "repo": "radmanplays/Butterscotch-360-xSDK",
+   "asset": "",
+   "version": "nightly-519f27e",
+   "published": "2026-12-25",
+   "url": "https://github.com/radmanplays/Butterscotch-360-xSDK/releases/download/nightly-519f27e/butterscotch.xex",
+   "size": 3510272
+  },
+  {
+   "repo": "larn503/xray_x360",
+   "asset": "_eng.zip",
+   "version": "xenon_1.0",
+   "published": "2026-12-16",
+   "url": "https://github.com/larn503/xray_x360/releases/download/xenon_1.0/xenon_1.0_eng.zip",
+   "size": 14069847
+  },
+  {
+   "repo": "Matherzinho/Barnyard---Xbox-360-Port",
+   "asset": "Barnyard360-Xbox360.zip",
+   "version": "v1.0",
+   "published": "2026-12-26",
+   "url": "https://github.com/Matherzinho/Barnyard---Xbox-360-Port/releases/download/v1.0/Barnyard360-Xbox360.zip",
+   "size": 76099509
+  },
+  {
+   "repo": "MDashK/Rush2049-Vita-X360",
+   "asset": "Rush2049_X360.zip",
+   "version": "v1.0",
+   "published": "2026-12-28",
+   "url": "https://github.com/MDashK/Rush2049-Vita-X360/releases/download/v1.0/Rush2049_X360.zip",
+   "size": 1888128
+  },
+  {
+   "repo": "dougieprishpreed/crab360",
+   "asset": "convert.zip",
+   "version": "v0.1.0",
+   "published": "2026-12-07",
+   "url": "https://github.com/dougieprishpreed/crab360/releases/download/v0.1.0/crab360convert.zip",
+   "size": 20910883
+  },
+  {
+   "repo": "JuggyMcNutty/port-ex-machina",
+   "asset": "DX-xbox360.zip",
+   "version": "2027.01.02-d9e32de1",
+   "published": "2027-01-02",
+   "url": "https://github.com/JuggyMcNutty/port-ex-machina/releases/download/2027.01.02-d9e32de1/DX-xbox360.zip",
+   "size": 13889504
+  },
+  {
+   "repo": "PaulAtreides67/ibara360",
+   "asset": ".zip",
+   "version": "v1.11",
+   "published": "2027-01-02",
+   "url": "https://github.com/PaulAtreides67/ibara360/releases/download/v1.11/ibara360-1.11.zip",
+   "size": 158552379
+  },
+  {
+   "repo": "MDashK/Daytona-USA-Deluxe-Recomp",
+   "asset": "DaytonaUSADX_X360.zip",
+   "version": "v1.10",
+   "published": "2026-12-04",
+   "url": "https://github.com/MDashK/Daytona-USA-Deluxe-Recomp/releases/download/v1.10/DaytonaUSADX_X360.zip",
+   "size": 2824001
+  },
+  {
+   "repo": "David2dev-svg/butterscotch-360-refresh-hotfix",
+   "asset": "default.xex",
+   "version": "v0.3.3-hotfix",
+   "published": "2026-12-12",
+   "url": "https://github.com/David2dev-svg/butterscotch-360-refresh-hotfix/releases/download/v0.3.3-hotfix/default.xex",
+   "size": 5513216
+  },
+  {
+   "repo": "owl8319-source/heretic360",
+   "asset": "heretic.xex",
+   "version": "v0.8.5",
+   "published": "2026-12-04",
+   "url": "https://github.com/owl8319-source/heretic360/releases/download/v0.8.5/heretic.xex",
+   "size": 3432448
+  },
+  {
+   "repo": "owl8319-source/witchaven360",
+   "asset": "witchaven.xex",
+   "version": "v0.3.2",
+   "published": "2026-12-04",
+   "url": "https://github.com/owl8319-source/witchaven360/releases/download/v0.3.2/witchaven.xex",
+   "size": 3174400
+  },
+  {
+   "repo": "owl8319-source/strife360",
+   "asset": "Strife360-*.zip",
+   "version": "0.6.2",
+   "published": "2026-12-04",
+   "url": "https://github.com/owl8319-source/strife360/releases/download/0.6.2/Strife360-v0.6.2.zip",
+   "size": 1477998
+  },
+  {
+   "repo": "BirdSentinel/rvgl-for-consoles",
+   "asset": "rvgl_360_*.zip",
+   "version": "v1.0.0",
+   "published": "2026-11-14",
+   "url": "https://github.com/BirdSentinel/rvgl-for-consoles/releases/download/v1.0.0/rvgl_360_23.1030a1.zip",
+   "size": 2169702
+  },
+  {
+   "repo": "MDashK/cvs2-naomi-dc",
+   "asset": "CvS2-X360-*.zip",
+   "version": "v1.10",
+   "published": "2026-12-04",
+   "url": "https://github.com/MDashK/cvs2-naomi-dc/releases/download/v1.10/CvS2-X360-v1.00.zip",
+   "size": 7878986
+  },
+  {
+   "repo": "MDashK/TeamForever-v4-1.3",
+   "asset": "Sonic1Forever-Xbox360.zip",
+   "version": "s1f_s2a_v1.1",
+   "published": "2026-10-27",
+   "url": "https://github.com/MDashK/TeamForever-v4-1.3/releases/download/s1f_s2a_v1.1/Sonic1Forever-Xbox360.zip",
+   "size": 17125989
+  },
+  {
+   "repo": "Sergey004/FNAF1-Recomp-proj",
+   "asset": "default.zip",
+   "version": "v2.191",
+   "published": "2026-12-23",
+   "url": "https://github.com/Sergey004/FNAF1-Recomp-proj/releases/download/v2.191/default.zip",
+   "size": 4362950
+  },
+  {
+   "repo": "wanszai/XbPaprium-Releases",
+   "asset": "-xbox360.rar",
+   "version": "0.2.1",
+   "published": "2026-03-19",
+   "url": "https://github.com/wanszai/XbPaprium-Releases/releases/download/0.2.1/XbPaprium-xbox360.rar",
+   "size": 3849817
+  },
+  {
+   "repo": "ardashev120101/Halo360FPS",
+   "asset": "Halo-360-FPS-Installer.html",
+   "version": "v0.5.3657",
+   "published": "2027-01-02",
+   "url": "https://github.com/ardashev120101/Halo360FPS/releases/download/v0.5.3657/Halo-360-FPS-Installer.html",
+   "size": 16959844
+  },
+  {
+   "repo": "MDashK/TeamForever-v4-1.3",
+   "asset": "Sonic2Absolute-Xbox360.zip",
+   "version": "s1f_s2a_v1.1",
+   "published": "2026-10-27",
+   "url": "https://github.com/MDashK/TeamForever-v4-1.3/releases/download/s1f_s2a_v1.1/Sonic2Absolute-Xbox360.zip",
+   "size": 15048701
+  },
+  {
+   "repo": "Mayo1970/ioQuake360",
+   "asset": "ioquake360.xex",
+   "version": "v1.0",
+   "published": "2026-11-06",
+   "url": "https://github.com/Mayo1970/ioQuake360/releases/download/v1.0/ioquake360.xex",
+   "size": 5218304
+  },
+  {
+   "repo": "MDashK/SegaRallyChampionshipPC",
+   "asset": "SegaRallyChPC_X360.zip",
+   "version": "v1.0",
+   "published": "2026-12-04",
+   "url": "https://github.com/MDashK/SegaRallyChampionshipPC/releases/download/v1.0/SegaRallyChPC_X360.zip",
+   "size": 30804872
+  },
+  {
+   "repo": "glasscleaner0/Pinball-Port-Creator",
+   "asset": "PinballPort-Creator-*.zip",
+   "version": "v0.0.15-r3",
+   "published": "2026-11-20",
+   "url": "https://github.com/glasscleaner0/Pinball-Port-Creator/releases/download/v0.0.15-r3/PinballPort-Creator-0.0.15-r3.zip",
+   "size": 3758985
+  },
+  {
+   "repo": "owl8319-source/hexen360",
+   "asset": "hexen.xex",
+   "version": "v0.2",
+   "published": "2026-12-04",
+   "url": "https://github.com/owl8319-source/hexen360/releases/download/v0.2/hexen.xex",
+   "size": 3624960
+  },
+  {
+   "repo": "Mayo1970/ioQuake360",
+   "asset": "ioquake360_ta.xex",
+   "version": "v1.0",
+   "published": "2026-11-06",
+   "url": "https://github.com/Mayo1970/ioQuake360/releases/download/v1.0/ioquake360_ta.xex",
+   "size": 5439488
+  },
+  {
+   "repo": "Mayo1970/ioQuake360",
+   "asset": "ioquake360_oa.xex",
+   "version": "v1.0",
+   "published": "2026-11-06",
+   "url": "https://github.com/Mayo1970/ioQuake360/releases/download/v1.0/ioquake360_oa.xex",
+   "size": 5763072
+  },
+  {
+   "repo": "Anes223HD/Super-Mario-64-HD-Xbox360",
+   "asset": "Sm64.Github.7z",
+   "version": "1.0V",
+   "published": "2026-12-23",
+   "url": "https://github.com/Anes223HD/Super-Mario-64-HD-Xbox360/releases/download/1.0V/Sm64.Github.7z",
+   "size": 15021546
+  },
+  {
+   "repo": "UncreativeXenon/RSDKv5-Decompilation",
+   "asset": "RSDKv5_v0_1_3.zip",
+   "version": "0.1.3",
+   "published": "2026-02-12",
+   "url": "https://github.com/UncreativeXenon/RSDKv5-Decompilation/releases/download/0.1.3/RSDKv5_v0_1_3.zip",
+   "size": 3586639
+  },
+  {
+   "repo": "sebbz360/gMod360",
+   "asset": "gManagerBeta-v3b4.zip",
+   "version": "v3b4",
+   "published": "2026-12-26",
+   "url": "https://github.com/sebbz360/gMod360/releases/download/v3b4/gManagerBeta-v3b4.zip",
+   "size": 553878372
+  },
+  {
+   "repo": "MDashK/Sega-Rally-2-PC-Recomp",
+   "asset": "SegaRally2-Recomp-*_X360.zip",
+   "version": "v1.0",
+   "published": "2026-12-30",
+   "url": "https://github.com/MDashK/Sega-Rally-2-PC-Recomp/releases/download/v1.0/SegaRally2-Recomp-v1.0_X360.zip",
+   "size": 12834116
+  },
+  {
+   "repo": "Hentxy7/Vector-360-edition",
+   "asset": "Vector360-Edition*.zip",
+   "version": "v1.0-beta",
+   "published": "2026-12-30",
+   "url": "https://github.com/Hentxy7/Vector-360-edition/releases/download/v1.0-beta/Vector360-Edition-1.0-Beta.zip",
+   "size": 16546342
+  },
+  {
+   "repo": "arcadebenchstudios/pixel-gun-360",
+   "asset": "pixelgun360.xex",
+   "version": "v0.1.1",
+   "published": "2026-12-27",
+   "url": "https://github.com/arcadebenchstudios/pixel-gun-360/releases/download/v0.1.1/pixelgun360.xex",
+   "size": 614400
+  },
+  {
+   "repo": "Scrazeloppe/xbox360-blue-archive-64",
+   "asset": "sm64coopdx-360-blue-archive-*.zip",
+   "version": "x83",
+   "published": "2026-12-23",
+   "url": "https://github.com/Scrazeloppe/xbox360-blue-archive-64/releases/download/x83/sm64coopdx-360-blue-archive-x83.zip",
+   "size": 9652673
+  },
+  {
+   "repo": "OnionMastori2/XenonHearth",
+   "asset": "XenonHearth-*.zip",
+   "version": "v1.2",
+   "published": "2026-12-30",
+   "url": "https://github.com/OnionMastori2/XenonHearth/releases/download/v1.2/XenonHearth-1.2.zip",
+   "size": 9968595
+  }
+ ]
+}
