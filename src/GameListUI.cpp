@@ -10334,10 +10334,27 @@ static int ItemGameIndex(const LibraryItems &it, int item)
     return it.view->order != NULL ? it.view->order[i] : i;
 }
 
+// An app among the games, on Collections: the shelf it's from, and where on
+// it. NULL for a game - and on an app's own page, whose games are the shelf.
+static const LibraryShelfItems *ItemShelf(const LibraryItems &it, int item, int *at)
+{
+    if (ItemIsDisc(it, item) || it.view->order == NULL || it.view->shelves == NULL)
+        return NULL;
+    const int entry = ItemGameIndex(it, item);
+    if (entry >= 0)
+        return NULL;
+    *at = (-entry - 1) % it.view->shelfSize;
+    return &it.view->shelves[(-entry - 1) / it.view->shelfSize];
+}
+
 static D3DTexture *ItemBoxArt(const LibraryItems &it, int item)
 {
     if (ItemIsDisc(it, item))
         return it.view->discTitleId != 0 ? BoxArtFor(it.view->discTitleId) : NULL;
+    int at;
+    const LibraryShelfItems *shelf = ItemShelf(it, item, &at);
+    if (shelf != NULL)
+        return BoxArtFor(shelf->coverKeys[at]);
     if (it.view->coverKeys != NULL)
         return BoxArtFor(it.view->coverKeys[ItemGameIndex(it, item)]);
     return BoxArtFor(GameCoverKey(it.view->games[ItemGameIndex(it, item)]));
@@ -10345,7 +10362,8 @@ static D3DTexture *ItemBoxArt(const LibraryItems &it, int item)
 
 static const Icon *ItemIcon(const LibraryItems &it, int item)
 {
-    if (ItemIsDisc(it, item) || it.icons == NULL)
+    int at;
+    if (ItemIsDisc(it, item) || it.icons == NULL || ItemShelf(it, item, &at) != NULL)
         return NULL;
     return LibraryIcon(it.icons, ItemGameIndex(it, item));
 }
@@ -10354,6 +10372,10 @@ static const char *ItemName(const LibraryItems &it, int item)
 {
     if (ItemIsDisc(it, item))
         return it.view->discName != NULL ? it.view->discName : "";
+    int at;
+    const LibraryShelfItems *shelf = ItemShelf(it, item, &at);
+    if (shelf != NULL)
+        return shelf->names[at] != NULL ? shelf->names[at] : shelf->items[at].displayName;
     const int game = ItemGameIndex(it, item);
     if (it.view->names != NULL && it.view->names[game] != NULL)
         return it.view->names[game];
@@ -10385,6 +10407,10 @@ static bool ItemShowsLetter(const LibraryItems &it, int item)
 {
     if (ItemIsDisc(it, item) || ItemBoxArt(it, item) != NULL)
         return false;
+    int at;
+    const LibraryShelfItems *shelf = ItemShelf(it, item, &at);
+    if (shelf != NULL)
+        return g_tileStyle != UI_TILE_WIDE || !HasCustomArt(shelf->coverKeys[at], false);
     if (it.view->isApps) // unless a Wide tile has the wallpaper you gave it to show
         return g_tileStyle != UI_TILE_WIDE || it.view->coverKeys == NULL ||
                !HasCustomArt(it.view->coverKeys[ItemGameIndex(it, item)], false);
@@ -10439,6 +10465,10 @@ static unsigned long ItemWallpaperId(const LibraryItems &it, int item)
     if (ItemIsDisc(it, item))
         return it.view->discTitleId;
     // An app's by its cover's key: a wallpaper or logo you gave it.
+    int at;
+    const LibraryShelfItems *shelf = ItemShelf(it, item, &at);
+    if (shelf != NULL)
+        return shelf->coverKeys[at];
     if (it.view->coverKeys != NULL)
         return it.view->coverKeys[ItemGameIndex(it, item)];
     if (it.view->isApps || it.view->games == NULL)
@@ -10568,7 +10598,9 @@ static bool ItemNamedUnfocused(const LibraryItems &it, int item)
 {
     if (CardHasLogo(ItemWallpaperId(it, item)))
         return false;
-    return TilesNamed() || ((ItemIsDisc(it, item) || it.view->isApps) && ItemBoxArt(it, item) == NULL);
+    int at;
+    const bool app = it.view->isApps || ItemShelf(it, item, &at) != NULL;
+    return TilesNamed() || ((ItemIsDisc(it, item) || app) && ItemBoxArt(it, item) == NULL);
 }
 
 // Whether the focused one does: always, unless View's Names on tiles is off -
@@ -10586,6 +10618,10 @@ static bool ItemNamedFocused(const LibraryItems &it, int item)
 
 static const char *ItemDetail(const LibraryItems &it, int item)
 {
+    int at;
+    const LibraryShelfItems *shelf = ItemShelf(it, item, &at);
+    if (shelf != NULL)
+        return shelf->detail;
     if (ItemIsDisc(it, item) || it.view->details == NULL)
         return NULL;
     return it.view->details[ItemGameIndex(it, item)];
@@ -10689,7 +10725,8 @@ void RenderLibraryFrame(LibraryPageView &view, const UiHint *hints, int hintCoun
 
     // The focused game's wallpaper, once the focus has rested on it: its page
     // comes up (Travel) with it already there. As Home does.
-    if (!view.isApps && view.focused && selected < items.count)
+    int appAt;
+    if (!view.isApps && view.focused && selected < items.count && ItemShelf(items, selected, &appAt) == NULL)
     {
         static unsigned long resting = 0;
         static double since = 0.0;
@@ -28817,7 +28854,10 @@ void RenderStorageFrame(StoragePageView &view, const UiHint *hints, int hintCoun
             FillRound(L.pillX[d], L.pillY, L.pillW[d], L.pillH, g_M.radius, picked ? COL_GREEN : COL_SURFACE);
             if (view.focused && view.zone == STORAGE_ZONE_DRIVES && view.index == d)
                 FocusRing(L.pillX[d], L.pillY, L.pillW[d], L.pillH, g_M.radius);
-            DrawNavIcon(view.drives[d].usb ? NAV_ICON_USB : NAV_ICON_DRIVE, L.pillX[d] + S(16.0f + 13.0f),
+            DrawNavIcon(view.drives[d].usb      ? NAV_ICON_USB
+                        : view.drives[d].memory ? NAV_ICON_MEMORY
+                                                : NAV_ICON_DRIVE,
+                        L.pillX[d] + S(16.0f + 13.0f),
                         L.pillY + L.pillH * 0.5f, S(26.0f), picked ? COL_ON_ACCENT : COL_TEXT2);
         }
     }

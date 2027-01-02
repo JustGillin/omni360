@@ -30,7 +30,7 @@ Where Omni360 puts your games, where it looks for them, and what you can do with
 **Settings → Library → Where Omni360 looks** lists every folder that's read for your games and apps.
 
 - **Always looked in**: every drive's **Content** folder, and every folder from **Where new things go**. You can't remove these here.
-- **Add a folder** adds any other, on the hard drive or a USB drive, and asks what's in it: games, homebrew, apps, emulators or ports.
+- **Add a folder** adds any other, on the hard drive, a USB drive or a memory unit, and asks what's in it: games, homebrew, apps, emulators or ports.
 - **A** on a folder you added changes the page it's shown on, its scan depth or its location. **X** takes it off the list. Nothing on the drive is deleted.
 
 **To add just one `.xex` or `.xbe`**, such as a tool in a folder of other things, highlight it in **Settings → Storage → Browse files**, press **Y → Add to Games or Apps** and pick a page. **Y → Change where it's listed** moves it, and **Y → Remove from Games** takes it off. The file stays where it is, and stays listed if you rename or move it in **Browse files**.
@@ -72,7 +72,7 @@ Press **Y** on a tile.
 
 | Choice | What it does |
 |---|---|
-| **Add to collection** | Puts the game in a list you name, like Racing or Co-op night. **New collection** makes one. Press **Y** on a collection's name to rename or delete it. |
+| **Add to collection** | Puts the game or app in a list you name, like Racing or Co-op night. **New collection** makes one. Press **Y** on a collection's name to rename or delete it. |
 | **Hide** | Takes a game out of Games, Collections and Home's carousels. It stays installed, under **Hidden** at the top of Games, where **Y → Show in Games again** brings it back. |
 | **Show or hide** | For apps, homebrew, emulators and ports: hides them from Home only, or everywhere. |
 | **Change cover**, **background**, **logo**, **banner** | See [Covers and artwork](covers.md). |
@@ -83,7 +83,7 @@ Press **Y** on a tile.
 | **Details** | Where it is, its size, title ID and media ID. **Open in file manager** goes to its folder. |
 | **Move to default** | Moves a game to its folder from **Where new things go**. Its saves, DLC and updates stay where they are, and still work. |
 
-To show a collection on Home, open **Edit Home**, pick a carousel and change **Show** to its name.
+**Collections** in the sidebar shows your favourites and each collection, with games and apps together. To show a collection on Home, open **Edit Home**, pick a carousel and change **Show** to its name.
 
 Favourites, collections, hidden games and the other choices here are kept in `GameMarks.txt` beside Omni360, so a rescan or reinstall doesn't lose them.
 

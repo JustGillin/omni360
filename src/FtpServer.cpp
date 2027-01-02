@@ -720,7 +720,7 @@ static bool HandleSite(FtpSession &session, const char *arg)
         if (attributes == (DWORD)-1 || (attributes & FILE_ATTRIBUTE_DIRECTORY))
             return Reply(session, "550 No such file.");
         if (!CanLaunchFrom(path))
-            return Reply(session, "550 Only from Hdd1 or a USB drive.");
+            return Reply(session, "550 Only from Hdd1, a USB drive or a memory unit.");
         char logged[FTP_PATH_SIZE * 2];
         dprintf("[ftp] %s: asked to start %s\n", session.clientName, ForLog(path, logged, sizeof(logged)));
         const bool replied = Reply(session, "200 Starting it.");

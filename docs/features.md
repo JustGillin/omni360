@@ -59,7 +59,7 @@ How to: [Covers and artwork](guides/covers.md)
 - **Any kind of install**: Games on Demand packages, plain `default.xex` folders, Arcade and indie games, and ports whose `.xex` has its own name. If a folder has more than one, **Y → Start from file** picks which one its cover starts.
 - **Sort** by name, last played, date added, release date or size with **View → Sort**. Pick the same one again to reverse it.
 - **View** also changes the tile size, hides banners and names, and lists each kind of game in the sidebar.
-- **Favourites and collections** for games and apps alike.
+- **Favourites and collections** for games, apps and ports alike, together on one page.
 - **Hide** what you don't want to see with **Y → Hide**. It stays installed, under **Hidden**. Apps can be hidden from Home alone with **Y → Show or hide**.
 - **Multi-disc games are one tile.** **A** asks which disc to start, and **X** there makes one the default. **Settings → Library → Group multi-disc games** lists each disc instead.
 - **Move to default** in the **Y** menu moves a game to its folder from **Where new things go**, from any drive.
@@ -142,7 +142,7 @@ How to: [While you play](guides/in-game.md)
 - **Add any `.xex` or `.xbe`** to Games, Apps, Homebrew, Emulators or Ports with **Y → Add to Games or Apps**, without adding its folder in Settings. **Y → Remove from Games** takes it off the page and leaves the file where it is.
 - **Merging folders.** Copying a folder onto one with the same name adds what's new and never overwrites what's there. If you move it, files that were already there stay behind in the old folder.
 - **USB drives.** A popup shows a drive's free space when you plug it in. exFAT and NTFS drives, which the console can't use on its own, can be read: copy files off them, install a game from an ISO, or pick a picture or font. You can't write to them or play games from them.
-- **Memory units** and built-in flash memory show up too, as `Mu0:`, `Mu1:` and `OnBoardMU:`.
+- **Memory units** and built-in memory work too, as `Mu0:`, `Mu1:` and `OnBoardMU:`, and a drive fitted in place of the built-in memory shows up as `OnBoardMU:`. You can keep games and apps on them.
 - **Storage** in Settings shows what fills each drive, and lists games and apps by size, name or how long since you played them.
 - **FTP** from a PC. See [Connecting over FTP](guides/files-and-drives.md#connecting-over-ftp).
 

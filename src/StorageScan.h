@@ -21,7 +21,7 @@
 // Leftover is only a hint: a game played from its disc has DLC and updates
 // and no installed game, which the caller has to rule out.
 
-#define STORAGE_MAX_DRIVES     4    // Hdd1, Usb0-2
+#define STORAGE_MAX_DRIVES     7    // Hdd1, Usb0-2, built-in memory, and the memory unit slots
 #define STORAGE_MAX_ROOTS      (12 + 512) // content-layout folders walked: the library's folders, then each
                                            // folder a nested package's title ID folder is in (issue #94)
 #define STORAGE_MAX_FOLDERS    256  // folder games handed in
@@ -73,7 +73,7 @@ enum StorageGameClass
 
 struct StorageDrive
 {
-    char name[8];                 // "Hdd1"
+    char name[12];                // "Hdd1", "OnBoardMU"
     bool present;                 // capacity could be read
     unsigned long long capacity;
     unsigned long long freeBytes;
@@ -220,7 +220,7 @@ inline bool StoragePartIsAvatarItem(const StoragePart &part)
     return strstr(part.path, "\\00009000\\") != NULL;
 }
 
-// "Hdd1", "Usb0"... for a drive index; "" for none.
+// "Hdd1", "Usb0", "OnBoardMU"... for a drive index; "" for none.
 const char *StorageDriveName(int drive);
 
 // Whether the title has anything removable on any drive - a package of a

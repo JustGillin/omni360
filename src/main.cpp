@@ -211,35 +211,48 @@ static bool StartsAtPowerOn();
 // Aurora's OnBoardMU is one name for whichever internal flash MU the board
 // has: Trinity and Corona Slim 4 GB keep it under different \Device names
 // from big-block NAND. The three paths are the ones InputBridgePlugin and
-// DashLaunch use. A link XAM or DashLaunch already made is left alone.
+// DashLaunch use. A link XAM or DashLaunch already made is left alone - and
+// which device it is found under a name of its own, as starting a game from
+// it takes the device (SetOnBoardMuDevice).
+static bool DriveRootThere(const char *drive)
+{
+    char root[24];
+    _snprintf(root, sizeof(root), "%s\\", drive);
+    root[sizeof(root) - 1] = '\0';
+    const DWORD attributes = GetFileAttributesA(root);
+    return attributes != (DWORD)-1 && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+}
+
 static bool MountOnBoardMu()
 {
-    char root[] = "OnBoardMU:\\";
-    DWORD attributes = GetFileAttributesA(root);
-    if (attributes != (DWORD)-1 && (attributes & FILE_ATTRIBUTE_DIRECTORY))
-        return true;
-
+    const bool linked = DriveRootThere("OnBoardMU:");
+    const char *name = linked ? "OnBoardTry:" : "OnBoardMU:";
     static const char *const devices[] = {
         "\\Device\\BuiltInMuUsb\\Storage",
         "\\Device\\BuiltInMuMmc\\Storage",
         "\\Device\\BuiltInMuSfc",
     };
-    for (int i = 0; i < (int)(sizeof(devices) / sizeof(devices[0])); ++i)
+    const char *device = NULL;
+    for (int i = 0; i < (int)(sizeof(devices) / sizeof(devices[0])) && device == NULL; ++i)
     {
-        mount("OnBoardMU:", (char *)devices[i]);
-        attributes = GetFileAttributesA(root);
-        if (attributes != (DWORD)-1 && (attributes & FILE_ATTRIBUTE_DIRECTORY))
-        {
-            dprintf("[storage] OnBoardMU: linked to %s\n", devices[i]);
-            return true;
-        }
+        mount(name, (char *)devices[i]);
+        if (DriveRootThere(name))
+            device = devices[i];
     }
-
-    char linkPath[] = "\\??\\OnBoardMU:";
-    STRING linkName;
-    RtlInitAnsiString(&linkName, linkPath);
-    ObDeleteSymbolicLink(&linkName);
-    return false;
+    SetOnBoardMuDevice(device);
+    if (linked || device != NULL)
+        dprintf("[storage] OnBoardMU: is %s%s\n", device != NULL ? device : "a device not known here",
+                linked ? ", linked already" : "");
+    if (linked || device == NULL)
+    {
+        char linkPath[32];
+        _snprintf(linkPath, sizeof(linkPath), "\\??\\%s", name);
+        linkPath[sizeof(linkPath) - 1] = '\0';
+        STRING linkName;
+        RtlInitAnsiString(&linkName, linkPath);
+        ObDeleteSymbolicLink(&linkName);
+    }
+    return linked || device != NULL;
 }
 
 bool CheckGameMounted()
@@ -5936,7 +5949,8 @@ struct StorageStatus
 // (DriveWatchEntry). Asked where it was needed - by Home's storage widget
 // every ten seconds, and after every dialog - it held the page up for 16 to
 // 140 ms with the drive busy (people's logs, 2026-12).
-static const char *const kSpaceRoots[] = { "Hdd1:\\", "Usb0:\\", "Usb1:\\", "Usb2:\\" };
+static const char *const kSpaceRoots[] = { "Hdd1:\\", "Usb0:\\", "Usb1:\\", "Usb2:\\",
+                                           "OnBoardMU:\\", "Mu0:\\", "Mu1:\\" };
 #define SPACE_DRIVES (int)(sizeof(kSpaceRoots) / sizeof(kSpaceRoots[0]))
 struct DriveSpaces
 {
@@ -5996,6 +6010,20 @@ static bool DriveSpace(const char *root, unsigned long long *free, unsigned long
     *free = freeBytes.QuadPart;
     *total = totalBytes.QuadPart;
     return *total != 0;
+}
+
+// What the Storage page and Home's widget call a drive, by its name ("Usb0",
+// with or without what follows).
+static void StorageDriveTitle(const char *drive, char *out, size_t outSize)
+{
+    if (_strnicmp(drive, "Usb", 3) == 0)
+        TrFormat(out, outSize, STR_STORAGE_USB_DRIVE, TrNum(atoi(drive + 3) + 1));
+    else if (_strnicmp(drive, "Mu", 2) == 0)
+        TrFormat(out, outSize, STR_STORAGE_MEMORY_UNIT, TrNum(atoi(drive + 2) + 1));
+    else
+        _snprintf(out, outSize, "%s",
+                  Tr(_strnicmp(drive, "OnBoardMU", 9) == 0 ? STR_STORAGE_BUILT_IN : STR_STORAGE_HARD_DRIVE));
+    out[outSize - 1] = '\0';
 }
 
 static void ReadStorageStatus(const char *path, StorageStatus *out)
@@ -7597,6 +7625,7 @@ static bool g_librarySortReversed = false;
 static int g_sortOrder[MAX_INSTALLED_GAMES]; // library indexes, in the sort's order
 static int g_sortCount = 0;                  // games in it; not lib.count while it's being worked out
 static int g_sortVersion = 0;                // up with every new order
+static int g_sortKeysVersion = 0;            // and with what it goes by, though the games' order came out the same
 
 // The n-th game in the sort's order, as a library index: A to Z until the
 // order for this library is ready.
@@ -7625,12 +7654,39 @@ static void ReadLibrarySort()
     g_sidebarKinds = _stricmp(value, "yes") == 0;
 }
 
+// A list of games and apps together - a carousel's, Favourites', a
+// collection's - holds entries: a library game's index, or for an app off a
+// shelf a negative number, so a game's index stays itself.
+#define LIBRARY_ENTRIES_MAX (MAX_INSTALLED_GAMES + SHELF_COUNT * MAX_SHELF_ITEMS)
+
+static int ShelfEntry(int shelf, int item)
+{
+    return -(1 + shelf * MAX_SHELF_ITEMS + item);
+}
+
+// Which app a negative entry is.
+static void ShelfOfEntry(int entry, int *shelf, int *item)
+{
+    const int at = -entry - 1;
+    *shelf = at / MAX_SHELF_ITEMS;
+    *item = at % MAX_SHELF_ITEMS;
+}
+
+static const InstalledGame &EntryGame(const Library &lib, int entry)
+{
+    if (entry >= 0)
+        return lib.games[entry];
+    int shelf, item;
+    ShelfOfEntry(entry, &shelf, &item);
+    return g_shelves[shelf].items[item];
+}
+
 static const char *g_shownNames[MAX_INSTALLED_GAMES]; // a rename, or NULL
-static int g_favouriteOrder[MAX_INSTALLED_GAMES];     // the favourites, as library indexes, in its order
+static int g_favouriteOrder[LIBRARY_ENTRIES_MAX];     // the favourites, as entries, in the sort's order
 static int g_favouriteShown = 0;
-// The collection Collections shows, as library indexes: hidden games left out,
-// as on Favourites.
-static int g_collectionOrder[MAX_INSTALLED_GAMES];
+// The collection Collections shows, as entries: hidden games left out, as on
+// Favourites, and apps hidden everywhere.
+static int g_collectionOrder[LIBRARY_ENTRIES_MAX];
 static int g_collectionShown = 0;
 // Hidden games (issue #73): out of every list but the Hidden filter's - a
 // hidden favourite included.
@@ -7674,7 +7730,7 @@ static int g_filterOrder[MAX_INSTALLED_GAMES]; // the chosen kind's games, as li
 // whose names hold it - out of the favourites or the chosen kind, when one is.
 // Empty: no search.
 static char g_libraryQuery[64] = "";
-static int g_searchOrder[MAX_INSTALLED_GAMES];
+static int g_searchOrder[LIBRARY_ENTRIES_MAX];
 static int g_searchShown = 0;
 static int g_filterShown = 0;
 // The filters the row shows: on Games a LibraryFilter each; on Collections
@@ -7790,13 +7846,24 @@ static bool NamedStoreGame(unsigned long titleId, const char *name, StoreGame *o
     return is >= 0;
 }
 
+// The favourite apps, or a collection's (0 for the favourites), put among the
+// games already in order, where the sort has them. False while some of their
+// files' dates are still to be read. With the sort, below.
+static bool AddMarkedApps(const Library &lib, unsigned long collection, int *order, int *count);
+static unsigned long ShelvesKey();
+
 static void RefreshGameMarks(const Library &lib)
 {
-    static int builtVersion = -1, builtGeneration = -1, builtCount = -1, builtSort = -1;
+    static int builtVersion = -1, builtGeneration = -1, builtCount = -1, builtSort = -1, builtKeys = -1;
+    static unsigned long builtShelves = 0;
     static const InstalledGame *builtGames = NULL;
+    const unsigned long shelves = ShelvesKey();
     if (builtVersion == g_marksVersion && builtGeneration == g_libraryGeneration && builtCount == lib.count &&
-        builtGames == lib.games && builtSort == g_sortVersion)
+        builtGames == lib.games && builtSort == g_sortVersion && builtKeys == g_sortKeysVersion &&
+        builtShelves == shelves)
         return;
+    builtShelves = shelves;
+    builtKeys = g_sortKeysVersion;
     builtVersion = g_marksVersion;
     builtGeneration = g_libraryGeneration;
     builtCount = lib.count;
@@ -7815,6 +7882,8 @@ static void RefreshGameMarks(const Library &lib)
         else if (IsFavourite(lib.games[i].titleId, lib.games[i].displayName))
             g_favouriteOrder[g_favouriteShown++] = i;
     }
+    if (!AddMarkedApps(lib, 0, g_favouriteOrder, &g_favouriteShown))
+        builtVersion = -1; // again next frame
 }
 
 // The disc in the drive's title ID, while there's a game disc in it - its
@@ -29389,7 +29458,13 @@ static void FillHomeTileViews(HomePageView &view, const Shell &shell, const Libr
         {
             v.favourites = true;
             for (int i = 0; i < g_favouriteShown && v.coverCount < HOME_FAVOURITE_COVERS; ++i)
-                v.covers[v.coverCount++] = lib.games[g_favouriteOrder[i]].titleId;
+            {
+                const int entry = g_favouriteOrder[i];
+                int s = 0, at = 0;
+                if (entry < 0)
+                    ShelfOfEntry(entry, &s, &at);
+                v.covers[v.coverCount++] = entry < 0 ? g_shelves[s].coverKeys[at] : lib.games[entry].titleId;
+            }
             v.titleId = v.coverCount > 0 ? v.covers[0] : 0;
             _snprintf(labels[t], sizeof(labels[t]), "%s", Tr(STR_NAV_FAVOURITES));
             if (v.coverCount == 0)
@@ -29476,8 +29551,8 @@ static void FillHomeTileViews(HomePageView &view, const Shell &shell, const Libr
 }
 
 // The storage widget's drives: the one content installs to, as the sidebar
-// has it, or every drive - the hard drive and the USB ones - put into words
-// again when how full one is changes.
+// has it, or every drive - the hard drive, the USB ones and memory units -
+// put into words again when how full one is changes.
 static void FillHomeDrives(HomePageView &view, const Shell &shell, const UiHomeLayout &lay, int copy)
 {
     view.driveCount[copy] = 0;
@@ -29495,7 +29570,7 @@ static void FillHomeDrives(HomePageView &view, const Shell &shell, const UiHomeL
         d.used = shell.storage.used;
         return;
     }
-    static const char *const kRoots[HOME_DRIVES_MAX] = { "Hdd1:\\", "Usb0:\\", "Usb1:\\", "Usb2:\\" };
+    typedef char everyDriveFits[SPACE_DRIVES == HOME_DRIVES_MAX ? 1 : -1];
     static StorageStatus statuses[HOME_DRIVES_MAX];
     static LONG readAt = -1;
     static int readIn = -1;
@@ -29504,22 +29579,14 @@ static void FillHomeDrives(HomePageView &view, const Shell &shell, const UiHomeL
         readAt = g_driveSpaces.changes;
         readIn = CurrentLanguage();
         for (int i = 0; i < HOME_DRIVES_MAX; ++i)
-            ReadStorageStatus(kRoots[i], &statuses[i]);
+            ReadStorageStatus(kSpaceRoots[i], &statuses[i]);
     }
     for (int i = 0; i < HOME_DRIVES_MAX; ++i)
     {
         if (statuses[i].used < 0.0f)
             continue; // not there
         HomeDriveView &d = view.drives[copy][view.driveCount[copy]++];
-        if (i == 0)
-            _snprintf(d.name, sizeof(d.name), "%s", Tr(STR_STORAGE_HARD_DRIVE));
-        else
-        {
-            char n[8];
-            _snprintf(n, sizeof(n), "%d", i);
-            n[sizeof(n) - 1] = '\0';
-            TrFormat(d.name, sizeof(d.name), STR_STORAGE_USB_DRIVE, n);
-        }
+        StorageDriveTitle(kSpaceRoots[i], d.name, sizeof(d.name));
         _snprintf(d.detail, sizeof(d.detail), "%s", statuses[i].detail);
         _snprintf(d.total, sizeof(d.total), "%s", statuses[i].total);
         d.name[sizeof(d.name) - 1] = d.detail[sizeof(d.detail) - 1] = d.total[sizeof(d.total) - 1] = '\0';
@@ -29544,20 +29611,6 @@ struct CarouselOrderSlot
 };
 static CarouselOrderSlot g_orderSlots[CAROUSEL_ORDER_SLOTS];
 
-// A carousel entry that's an app off a shelf, not a library game: negative,
-// so a game's index stays itself.
-static int ShelfEntry(int shelf, int item)
-{
-    return -(1 + shelf * MAX_SHELF_ITEMS + item);
-}
-
-static const InstalledGame &CarouselEntryGame(const Library &lib, int entry)
-{
-    if (entry >= 0)
-        return lib.games[entry];
-    const int at = -entry - 1;
-    return g_shelves[at / MAX_SHELF_ITEMS].items[at % MAX_SHELF_ITEMS];
-}
 
 // Whether Show takes in a shelf's apps: Games and apps every shelf's, and
 // Homebrew the Homebrew page's (issue #90) - after the homebrew games in
@@ -29712,10 +29765,10 @@ static int CarouselOrder(const Library &lib, int *out, int most)
         {
             const int g = cached[a];
             const unsigned long long t = when[a];
-            const char *name = ShownName(CarouselEntryGame(lib, g));
+            const char *name = ShownName(EntryGame(lib, g));
             int b = a - 1;
             while (b >= 0 && (g_carouselOrder != 0 ? when[b] < t
-                                                   : _stricmp(ShownName(CarouselEntryGame(lib, cached[b])), name) > 0))
+                                                   : _stricmp(ShownName(EntryGame(lib, cached[b])), name) > 0))
             {
                 cached[b + 1] = cached[b];
                 when[b + 1] = when[b];
@@ -32621,8 +32674,8 @@ static bool LibraryUsesFilterOrder(const Shell &shell)
     return !shell.libraryFavourites && (LibraryFiltered(shell) || g_hiddenShown > 0 || LibrarySorted());
 }
 
-// The games the page shows, as library indexes: the favourites, or one
-// filter's; NULL for every game in the library's own order.
+// What the page shows, as entries: the favourites or a collection, apps among
+// them, or one filter's games; NULL for every game in the library's own order.
 static const int *LibraryOrder(const Shell &shell, int *count)
 {
     if (g_libraryQuery[0] != '\0')
@@ -32662,14 +32715,33 @@ static int LibraryShownGames(const Shell &shell, const Library &lib)
     return LibraryOrder(shell, &count) != NULL ? count : lib.count;
 }
 
-static int LibraryGameAt(const Shell &shell, const Library &lib, int item)
+// An item's entry. NO_LIBRARY_ENTRY for the disc's tile, and past the end.
+#define NO_LIBRARY_ENTRY 0x7FFFFFFF
+static int LibraryEntryAt(const Shell &shell, const Library &lib, int item)
 {
     const int i = item - LibraryDiscItems(shell);
     if (i < 0 || i >= LibraryShownGames(shell, lib))
-        return -1;
+        return NO_LIBRARY_ENTRY;
     int count = 0;
     const int *order = LibraryOrder(shell, &count);
     return order != NULL ? order[i] : i;
+}
+
+// Its game, as a library index: -1 for anything else, an app among them.
+static int LibraryGameAt(const Shell &shell, const Library &lib, int item)
+{
+    const int entry = LibraryEntryAt(shell, lib, item);
+    return entry >= 0 && entry != NO_LIBRARY_ENTRY ? entry : -1;
+}
+
+// Its app, on Collections: which shelf, and where on it.
+static bool LibraryAppAt(const Shell &shell, const Library &lib, int item, int *shelf, int *at)
+{
+    const int entry = LibraryEntryAt(shell, lib, item);
+    if (entry >= 0)
+        return false;
+    ShelfOfEntry(entry, shelf, at);
+    return *at < g_shelves[*shelf].count;
 }
 
 // An item's letter for LT and RT: its shown name's first, as the library is
@@ -32677,18 +32749,19 @@ static int LibraryGameAt(const Shell &shell, const Library &lib, int item)
 // A to Z, and 0 for the disc's tile.
 static char LibraryItemLetter(const Shell &shell, const Library &lib, int item)
 {
-    const int game = LibraryGameAt(shell, lib, item);
-    if (game < 0)
+    const int entry = LibraryEntryAt(shell, lib, item);
+    if (entry == NO_LIBRARY_ENTRY)
         return 0;
+    const InstalledGame &game = EntryGame(lib, entry);
     if (g_librarySort == LIBRARY_SORT_RELEASED)
     {
         // By release date, a year is a "letter": 2007's games together.
-        const unsigned long date = ReleaseDateOf(lib.games[game].titleId);
+        const unsigned long date = ReleaseDateOf(game.titleId);
         return date >= 19010000 ? (char)(date / 10000 - 1900) : '#';
     }
     if (g_librarySort != LIBRARY_SORT_NAME)
         return 1; // nothing to jump between
-    const char c = (char)toupper((unsigned char)ShownName(lib.games[game])[0]);
+    const char c = (char)toupper((unsigned char)ShownName(game)[0]);
     return (c >= 'A' && c <= 'Z') ? c : '#';
 }
 
@@ -32925,6 +32998,9 @@ static void RefreshLibrarySort(const Library &lib)
     }
     if (snap != NULL)
         StorageSnapshotRelease();
+    g_sortTurned = g_librarySortReversed;
+    if (changed || (pending && !unread))
+        g_sortKeysVersion++;
     pending = unread;
     if (unread)
     {
@@ -32941,7 +33017,6 @@ static void RefreshLibrarySort(const Library &lib)
     static int order[MAX_INSTALLED_GAMES];
     for (int i = 0; i < count; ++i)
         order[i] = i;
-    g_sortTurned = g_librarySortReversed;
     if (count > 1)
         qsort(order, count, sizeof(order[0]), CompareSorted);
     if (g_sortCount != count || memcmp(order, g_sortOrder, count * sizeof(order[0])) != 0)
@@ -32950,6 +33025,89 @@ static void RefreshLibrarySort(const Library &lib)
         g_sortCount = count;
         g_sortVersion++;
     }
+}
+
+// An app's key for the sort chosen, as g_sortKeys has each game's. By name,
+// none has one.
+static unsigned long long AppSortKey(int shelf, int item, const StorageSnapshot *snap, int *budget, bool *unread)
+{
+    const InstalledGame &app = g_shelves[shelf].items[item];
+    unsigned long long key = 0;
+    switch (g_librarySort)
+    {
+    case LIBRARY_SORT_PLAYED:
+    {
+        FILETIME when;
+        if (LastPlayedOf(g_shelves[shelf].coverKeys[item], &when))
+            key = ((unsigned long long)when.dwHighDateTime << 32) | when.dwLowDateTime;
+        break;
+    }
+    case LIBRARY_SORT_ADDED:
+        key = AddedAtOf(app, budget, unread);
+        break;
+    case LIBRARY_SORT_RELEASED:
+        key = app.titleId != 0 ? ReleaseDateOf(app.titleId) : 0;
+        break;
+    case LIBRARY_SORT_SIZE:
+    {
+        char folder[512];
+        const unsigned long id = StorageAppFolder(app, folder, sizeof(folder));
+        for (int i = 0; snap != NULL && i < snap->appCount; ++i)
+            if (snap->apps[i].key == id)
+                key += snap->apps[i].bytes;
+        break;
+    }
+    }
+    return key;
+}
+
+// Whether a goes after b: CompareSorted's order, for entries.
+static bool EntryGoesAfter(const Library &lib, int a, unsigned long long ka, int b, unsigned long long kb)
+{
+    const int byName = CompareGamesByName(&EntryGame(lib, a), &EntryGame(lib, b));
+    if (g_librarySort == LIBRARY_SORT_NAME)
+        return g_sortTurned ? byName < 0 : byName > 0;
+    if (ka == kb)
+        return byName > 0;
+    if (ka == 0 || kb == 0)
+        return ka == 0;
+    return (ka > kb) == g_sortTurned;
+}
+
+static bool AddMarkedApps(const Library &lib, unsigned long collection, int *order, int *count)
+{
+    if (!g_shelvesRead)
+        return true; // ShelvesKey changes once they are
+    const StorageSnapshot *snap = g_librarySort == LIBRARY_SORT_SIZE ? StorageSnapshotAcquire() : NULL;
+    static unsigned long long keys[SHELF_COUNT * MAX_SHELF_ITEMS]; // the apps', by -entry - 1
+    int budget = 24;
+    bool unread = false;
+    for (int s = 0; s < SHELF_COUNT; ++s)
+    {
+        for (int i = 0; i < g_shelves[s].count && *count < LIBRARY_ENTRIES_MAX; ++i)
+        {
+            const InstalledGame &app = g_shelves[s].items[i];
+            if (!(collection != 0 ? InCollection(collection, app.titleId, app.displayName)
+                                  : IsFavourite(app.titleId, app.displayName)) ||
+                AppHiddenFrom(app.titleId, app.displayName) == APP_HIDDEN_EVERYWHERE)
+                continue;
+            const int entry = ShelfEntry(s, i);
+            const unsigned long long key = AppSortKey(s, i, snap, &budget, &unread);
+            keys[-entry - 1] = key;
+            int at = (*count)++;
+            for (; at > 0; --at)
+            {
+                const int before = order[at - 1];
+                if (!EntryGoesAfter(lib, before, before < 0 ? keys[-before - 1] : g_sortKeys[before], entry, key))
+                    break;
+                order[at] = before;
+            }
+            order[at] = entry;
+        }
+    }
+    if (snap != NULL)
+        StorageSnapshotRelease();
+    return !unread;
 }
 
 // Sorts the library into the filters, every frame: which kinds it has - the
@@ -32964,12 +33122,16 @@ static void UpdateLibraryFilters(Shell &shell, const Library &lib)
     if (shell.libraryCollection != 0 && CollectionName(shell.libraryCollection) == NULL)
         shell.libraryCollection = 0;
     {
-        static int builtVersion = -1, builtGeneration = -1, builtCount = -1, builtSort = -1;
-        static unsigned long builtId = 0;
+        static int builtVersion = -1, builtGeneration = -1, builtCount = -1, builtSort = -1, builtKeys = -1;
+        static unsigned long builtId = 0, builtShelves = 0;
+        const unsigned long shelves = ShelvesKey();
         if (shell.libraryCollection != 0 &&
             (builtVersion != g_marksVersion || builtGeneration != g_libraryGeneration || builtCount != lib.count ||
-             builtId != shell.libraryCollection || builtSort != g_sortVersion))
+             builtId != shell.libraryCollection || builtSort != g_sortVersion || builtKeys != g_sortKeysVersion ||
+             builtShelves != shelves))
         {
+            builtKeys = g_sortKeysVersion;
+            builtShelves = shelves;
             builtVersion = g_marksVersion;
             builtGeneration = g_libraryGeneration;
             builtCount = lib.count;
@@ -32982,6 +33144,8 @@ static void UpdateLibraryFilters(Shell &shell, const Library &lib)
                 if (!g_gameHidden[i] && InCollection(builtId, lib.games[i].titleId, lib.games[i].displayName))
                     g_collectionOrder[g_collectionShown++] = i;
             }
+            if (!AddMarkedApps(lib, builtId, g_collectionOrder, &g_collectionShown))
+                builtVersion = -1; // again next frame
         }
     }
     int perKind[LIBRARY_FILTER_COUNT] = { 0 };
@@ -33026,7 +33190,7 @@ static void UpdateLibraryFilters(Shell &shell, const Library &lib)
         {
             const int i = base != NULL ? base[n] : n;
             char have[256];
-            NameKey(ShownName(lib.games[i]), have, sizeof(have));
+            NameKey(ShownName(EntryGame(lib, i)), have, sizeof(have));
             if (want[0] == '\0' || strstr(have, want) != NULL)
                 g_searchOrder[g_searchShown++] = i;
         }
@@ -33129,6 +33293,30 @@ static LibraryPageView MakeLibraryView(const Shell &shell, const Library &lib, c
     view.count = lib.count;
     view.names = g_shownNames;
     view.order = LibraryOrder(shell, &view.orderCount);
+    // Collections' apps, each from its own page's list.
+    view.shelves = NULL;
+    view.shelfSize = MAX_SHELF_ITEMS;
+    if (shell.libraryFavourites && view.order != NULL)
+    {
+        static LibraryShelfItems shelves[SHELF_COUNT];
+        static const char *shelfNames[SHELF_COUNT][MAX_SHELF_ITEMS];
+        for (int s = 0; s < SHELF_COUNT; ++s)
+        {
+            shelves[s].items = g_shelves[s].items;
+            shelves[s].coverKeys = g_shelves[s].coverKeys;
+            shelves[s].names = shelfNames[s];
+            shelves[s].detail = Tr(kFolderKindPages[kShelfFolderKinds[s]]);
+        }
+        for (int i = 0; i < view.orderCount; ++i)
+        {
+            if (view.order[i] >= 0)
+                continue;
+            int s, at;
+            ShelfOfEntry(view.order[i], &s, &at);
+            shelfNames[s][at] = RenamedTo(g_shelves[s].items[at].titleId, g_shelves[s].items[at].displayName);
+        }
+        view.shelves = shelves;
+    }
     view.filters = NULL;
     view.filterCount = 0;
     view.filter = 0;
@@ -33316,8 +33504,6 @@ static bool DiscArtOptions(const Shell &shell)
     return true;
 }
 
-// Y on an app, homebrew or emulator: rename it, as a game can be. There's
-// no favourite here - Favorites is a page of games.
 // X on an item on the Apps, Homebrew, Emulators or Ports page: its page.
 // The Store's, where its lists have it - in the folder the Store installs it
 // to - with Play first; otherwise one of what the library knows of it.
@@ -33379,6 +33565,7 @@ static ItemPageResult OpenShelfItemPage(Shell &shell, Shelf &shelf, int kind)
     return ITEM_PAGE_DONE;
 }
 
+// Y on one, there or on Collections or Home: its options.
 static void ShelfItemOptions(Shell &shell, Shelf &shelf)
 {
     if (shelf.selected < 0 || shelf.selected >= shelf.count)
@@ -36822,11 +37009,8 @@ static StoragePageView MakeStorageView(Shell &shell, const Library &lib)
             const int i = v.driveCount++;
             v.driveIndex[i] = d;
             v.drives[i].usb = _strnicmp(drive.name, "Usb", 3) == 0;
-            if (v.drives[i].usb)
-                TrFormat(v.name[i], sizeof(v.name[i]), STR_STORAGE_USB_DRIVE, TrNum(atoi(drive.name + 3) + 1));
-            else
-                TrFormat(v.name[i], sizeof(v.name[i]), STR_STORAGE_HARD_DRIVE);
-            v.name[i][sizeof(v.name[i]) - 1] = '\0';
+            v.drives[i].memory = _strnicmp(drive.name, "Mu", 2) == 0 || _stricmp(drive.name, "OnBoardMU") == 0;
+            StorageDriveTitle(drive.name, v.name[i], sizeof(v.name[i]));
             char freeText[32], totalText[32];
             StorageBytes(drive.freeBytes, freeText, sizeof(freeText));
             StorageBytes(drive.capacity, totalText, sizeof(totalText));
@@ -43323,6 +43507,8 @@ int main()
             const int itemCount = LibraryShownGames(shell, lib) + discItems;
             const bool onDisc = discItems > 0 && shell.librarySelected == 0;
             const int chosenGame = LibraryGameAt(shell, lib, shell.librarySelected);
+            int appShelf = 0, appAt = 0;
+            const bool onApp = LibraryAppAt(shell, lib, shell.librarySelected, &appShelf, &appAt);
             const bool hasFilters = g_filterOfferedCount > 0;
             // On the row at the start of the frame: its press is spent there,
             // even when it took focus down into the games.
@@ -43468,6 +43654,25 @@ int main()
                 // On a game: favourite it, or rename it.
                 TitleUpdateAuth auth = { &haveAuth, authHeader, sizeof(authHeader) };
                 LibraryGameOptions(shell, lib, chosenGame, gamesPath, auth);
+                acted = true;
+            }
+            else if (onApp && (pressed & XINPUT_GAMEPAD_A))
+            {
+                PlayApp(g_shelves[appShelf].items[appAt]);
+                acted = true;
+            }
+            else if (onApp && (pressed & (XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_Y)))
+            {
+                // An app on Collections: its page and its options, as on the
+                // page it's from.
+                Shelf &shelf = g_shelves[appShelf];
+                shelf.selected = appAt;
+                if ((pressed & XINPUT_GAMEPAD_Y) || OpenShelfItemPage(shell, shelf, appShelf) == ITEM_PAGE_OPTIONS)
+                {
+                    ShelfItemOptions(shell, shelf);
+                    TakeOpenInFiles(shell, lib, gamesPath); // Details' Open in file manager
+                    UpdateLibraryFilters(shell, lib);       // taken out of the collection, or renamed
+                }
                 acted = true;
             }
             else if ((pressed & XINPUT_GAMEPAD_Y) && !shell.libraryFavourites)
@@ -44653,7 +44858,7 @@ int main()
                         if (g_coverDiscTitleId != 0) // its cover, background and logo
                             hintCount = AddHint(hints, hintCount, UI_BUTTON_Y, TrW(STR_OPTIONS));
                     }
-                    else if (LibraryGameAt(shell, lib, shell.librarySelected) >= 0)
+                    else if (LibraryEntryAt(shell, lib, shell.librarySelected) != NO_LIBRARY_ENTRY)
                     {
                         hintCount = AddHint(hints, hintCount, UI_BUTTON_A, TrW(STR_PLAY));
                         hintCount = AddHint(hints, hintCount, UI_BUTTON_X, TrW(STR_VIEW_GAME), TrW(STR_VIEW));

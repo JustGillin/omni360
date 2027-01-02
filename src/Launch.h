@@ -20,8 +20,13 @@ void LaunchInstalledGame(const InstalledGame &game);
 // package (XeXMenu is one), started as a library game's would be.
 void LaunchApp(const char *path);
 
-// Whether path is on a drive the loader can be given: Hdd1 or a USB drive.
+// Whether path is on a drive the loader can be given: Hdd1, a USB drive or a
+// memory unit.
 bool CanLaunchFrom(const char *path);
+
+// The device built-in memory is ("\Device\BuiltInMuUsb\Storage"), which goes
+// by the board; NULL for none. device is kept, not copied.
+void SetOnBoardMuDevice(const char *device);
 
 // The game disc in the drive - default.xex, or an Original Xbox disc's
 // default.xbe - as the dashboard starts one.

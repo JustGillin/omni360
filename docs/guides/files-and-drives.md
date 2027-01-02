@@ -37,7 +37,9 @@ When you copy from one:
 
 ## Memory units
 
-A memory unit shows up in **Browse files** as `Mu0:` or `Mu1:`. Built-in flash memory, such as a 4 GB Slim's, is `OnBoardMU:`. You can copy, move, rename and delete on them like on the hard drive, and over FTP they're `/Mu0`, `/Mu1` and `/OnBoardMU`.
+A memory unit shows up in **Browse files** as `Mu0:` or `Mu1:`. Built-in memory, such as a 4 GB Slim's or a drive fitted in its place, is `OnBoardMU:`. You can copy, move, rename and delete on them like on the hard drive, and over FTP they're `/Mu0`, `/Mu1` and `/OnBoardMU`.
+
+**Settings → Storage** lists them as **Memory unit 1**, **Memory unit 2** and **Built-in memory**. To keep games or apps on one, [add its folder](library.md#where-omni360-looks) as you would on a USB drive.
 
 ## Connecting over FTP
 
@@ -63,7 +65,7 @@ Each can be 3 to 63 characters, without a colon. Put nothing else on the line.
 
 **Uploads are slower while Omni360 is downloading**, as they share the connection. For a big folder, pause the Queue first.
 
-Two extra commands: `SITE REBOOT` restarts the console, and `SITE EXEC /Hdd1/Homebrew/App/default.xex` closes Omni360 and starts that file, from Hdd1 or a USB drive. Both stop downloads and installs first, and wait while a message or menu is open on the console.
+Two extra commands: `SITE REBOOT` restarts the console, and `SITE EXEC /Hdd1/Homebrew/App/default.xex` closes Omni360 and starts that file, from Hdd1, a USB drive or a memory unit. Both stop downloads and installs first, and wait while a message or menu is open on the console.
 
 ## Game names beside title IDs
 

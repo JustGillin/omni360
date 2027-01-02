@@ -21,7 +21,7 @@ DESCRIPTION : What's taking the space on each drive - see StorageScan.h.
 #define CONTENT_SUFFIX "\\Content\\0000000000000000"
 #define XNA_RUNTIME_TITLE 0x584E07D2UL // indie games install as its "DLC"
 
-static const char *const kDrives[STORAGE_MAX_DRIVES] = { "Hdd1", "Usb0", "Usb1", "Usb2" };
+static const char *const kDrives[STORAGE_MAX_DRIVES] = { "Hdd1", "Usb0", "Usb1", "Usb2", "OnBoardMU", "Mu0", "Mu1" };
 static const char *const kPartialFolders[] = { "Omni360Staging", "Omni360-partial" };
 
 // Two snapshots: the one handed out, and the one the next scan fills.

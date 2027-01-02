@@ -1408,7 +1408,7 @@ struct HomeNavView
 };
 
 // A drive, as Home's storage widget shows it.
-#define HOME_DRIVES_MAX 4
+#define HOME_DRIVES_MAX 7 // the hard drive, three USB drives, built-in memory and two memory units
 struct HomeDriveView
 {
     char name[48];   // "Hard drive", "USB drive 1" - or the install drive's "Hdd1"
@@ -1636,6 +1636,15 @@ enum LibraryDiscTile
 //
 // A game's icon is decoded the first time it's drawn without a cover, and kept
 // until ShutdownGameListUI or ReleaseGameListIcons.
+// The apps on one of the Apps pages, for a grid that shows some among games.
+struct LibraryShelfItems
+{
+    const InstalledGame *items;
+    const unsigned long *coverKeys; // as LibraryPageView's
+    const char *const *names;       // only those in order
+    const char *detail;             // what the List view calls them: "Ports"
+};
+
 struct LibraryPageView
 {
     const InstalledGame *games;
@@ -1669,8 +1678,13 @@ struct LibraryPageView
     // order lists them, as indexes into games, and orderCount is how many.
     // NULL shows every game in games' order. games and count stay the whole
     // library either way - the covers are built for all of it.
+    //
+    // On Collections some are apps: a negative entry is item (-entry - 1) %
+    // shelfSize of shelves[(-entry - 1) / shelfSize].
     const int *order;
     int orderCount;
+    const LibraryShelfItems *shelves;
+    int shelfSize;
 
     // Games' filters, a row of pills under the heading as on the dashboard:
     // filterCount labels, filter the chosen one. 0 draws no row (Favourites,
@@ -2431,7 +2445,7 @@ void RenderQueueFrame(QueuePageView &view, const UiHint *hints, int hintCount);
 // on it, a row each. One page that scrolls as a whole. main.cpp works out
 // every line; this only draws.
 
-#define STORAGE_VIEW_DRIVES  4
+#define STORAGE_VIEW_DRIVES  7
 
 enum StorageShare
 {
@@ -2465,6 +2479,7 @@ struct StorageDriveView
     const char *name;     // "Hard drive"
     const char *freeLine; // "125.1 GB free of 293.3 GB"
     bool usb;
+    bool memory;          // a memory unit, or the built-in one
 };
 
 struct StorageItemView

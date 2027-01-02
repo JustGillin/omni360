@@ -45,22 +45,31 @@ static XamContentLaunchImageFromFileInternalFn FindLaunchFromFile()
 // The drives main.cpp mounts, by the devices behind them. A path handed to
 // the loader is read after this title has ended, when its drive names are
 // gone with it, so it goes by the device.
-static const char *const kDrives[][2] = {
+static const char *g_drives[][2] = {
     { "Hdd1:", "\\Device\\Harddisk0\\Partition1" },
     { "Usb0:", "\\Device\\Mass0" },
     { "Usb1:", "\\Device\\Mass1" },
     { "Usb2:", "\\Device\\Mass2" },
+    { "Mu0:", "\\Device\\Mu0" },
+    { "Mu1:", "\\Device\\Mu1" },
+    { "OnBoardMU:", NULL }, // whichever this board's is: SetOnBoardMuDevice
 };
+#define LAUNCH_DRIVES (int)(sizeof(g_drives) / sizeof(g_drives[0]))
+
+void SetOnBoardMuDevice(const char *device)
+{
+    g_drives[LAUNCH_DRIVES - 1][1] = device;
+}
 
 // path by its device, into out. False if its drive isn't one of those.
 static bool DevicePath(const char *path, char *out, size_t outSize)
 {
-    for (int i = 0; i < sizeof(kDrives) / sizeof(kDrives[0]); ++i)
+    for (int i = 0; i < LAUNCH_DRIVES; ++i)
     {
-        const size_t len = strlen(kDrives[i][0]);
-        if (_strnicmp(path, kDrives[i][0], len) == 0)
+        const size_t len = strlen(g_drives[i][0]);
+        if (g_drives[i][1] != NULL && _strnicmp(path, g_drives[i][0], len) == 0)
         {
-            _snprintf(out, outSize, "%s%s", kDrives[i][1], path + len);
+            _snprintf(out, outSize, "%s%s", g_drives[i][1], path + len);
             out[outSize - 1] = '\0';
             return true;
         }
@@ -122,12 +131,12 @@ static void LaunchPackage(const char *path, const char *xexName)
 // Returns only if the loader refused it.
 static void LaunchByDriveName(const char *path)
 {
-    for (int i = 0; i < sizeof(kDrives) / sizeof(kDrives[0]); ++i)
+    for (int i = 0; i < LAUNCH_DRIVES; ++i)
     {
-        const size_t len = strlen(kDrives[i][0]);
-        if (_strnicmp(path, kDrives[i][0], len) == 0)
+        const size_t len = strlen(g_drives[i][0]);
+        if (g_drives[i][1] != NULL && _strnicmp(path, g_drives[i][0], len) == 0)
         {
-            mount(kDrives[i][0], (char *)kDrives[i][1]);
+            mount(g_drives[i][0], (char *)g_drives[i][1]);
             dprintf("[launch] %s\n", path);
             FinishWriting();
             XLaunchNewImage(path, 0);

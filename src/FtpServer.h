@@ -24,9 +24,10 @@
 // network; it is no protection beyond that - FTP sends both in the clear.
 //
 // SITE REBOOT restarts the console and SITE EXEC <file> starts a program from
-// Hdd1 or a USB drive, for someone working on the console from a PC. Both end
-// Omni360, so they only leave a request here: the main loop takes it and
-// leaves as its Exit menu does, with the downloads and installs stopped first.
+// Hdd1, a USB drive or a memory unit, for someone working on the console from
+// a PC. Both end Omni360, so they only leave a request here: the main loop
+// takes it and leaves as its Exit menu does, with the downloads and installs
+// stopped first.
 // It isn't taken while a message or menu is open over the page, and a second
 // request before then replaces the first.
 
