@@ -367,17 +367,20 @@ the public list of them all. The Docs workflow fails if the page is out of
 date.
 
 **Finding new ports.** `tools/find_ports.py` searches GitHub and Internet
-Archive (and Reddit's r/360hacks, given a Reddit app key) for ports, looks
+Archive (and Reddit's r/360hacks and r/x360ports, given a Reddit app key) for
+ports, reads Tokyo Games' new posts for who made each one, looks
 through every repo of the makers already in this file, and
 sorts what it finds by each one's latest release or upload: **Ready to add** has a `.xex` and needs nothing
 done on a PC, **Needs a PC step** has a `.xex`, or a release that builds one,
 but its README or release notes ask for something run on a PC first (God of
 War Collection's installer builds the game on a PC), **No console build yet** is a port with no `.xex` released,
+**On Tokyo Games** is their posts nobody has looked at yet, for a **copy**,
 and **Homebrew, apps and tools** isn't a game. The PC-step guess comes from
 the README's wording, so read the quote it shows. The Port candidates
 workflow runs it daily and keeps the **Port candidates** issue up to date,
 commenting when new ones turn up. A lead that's been looked at and isn't
-wanted goes in `tools/data/ports-seen.txt`, so it stops being listed; ports
+wanted goes in `tools/data/ports-seen.txt`, so it stops being listed, and a
+Tokyo Games post goes in `tools/data/tokyo-seen.txt`; ports
 already in this file are skipped by themselves.
 
 Check with `python tools/featured.py check --releases`, which asks GitHub for

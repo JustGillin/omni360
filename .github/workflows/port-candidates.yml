@@ -1,4 +1,4 @@
-# Once a day, looks on GitHub and Internet Archive for new Xbox 360 ports that
+# Once a day, looks on GitHub, Internet Archive and Tokyo Games for new Xbox 360 ports that
 # could go in the Store's Ports list and keeps the "Port candidates" issue up to date, with a comment when
 # new ones turn up. It only lists them: nothing goes in featured.json without
 # a person adding it. tools/find_ports.py says how leads are found and sorted.
@@ -22,7 +22,9 @@ concurrency:
 jobs:
   find:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # A few minutes most days. After CACHE_VERSION changes every repo is looked
+    # at again, which takes hours at the 1,000 requests an hour a job gets.
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -38,7 +40,7 @@ jobs:
       - name: Find ports
         env:
           GH_TOKEN: ${{ github.token }}
-          # Optional: a Reddit "script" app's key, to search r/360hacks too.
+          # Optional: a Reddit "script" app's key, to search r/360hacks and r/x360ports too.
           REDDIT_CLIENT_ID: ${{ secrets.REDDIT_CLIENT_ID }}
           REDDIT_CLIENT_SECRET: ${{ secrets.REDDIT_CLIENT_SECRET }}
         run: python tools/find_ports.py --issue --cache ports-cache.json

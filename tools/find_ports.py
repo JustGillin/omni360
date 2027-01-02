@@ -18,9 +18,15 @@ Where leads come from:
   - Internet Archive: software items uploaded in the last --days days that
     talk about the Xbox 360 and a port, a recomp or a xex. Internet Archive
     lists what's inside a .zip, .7z or .rar itself, so those are looked in.
+  - Tokyo Games (tokyogamesrgh.com), a Brazilian site that builds and shares
+    others' ports: its list of posts, and the page of each one not looked at
+    yet for who it credits. Any GitHub repository credited is a lead of its
+    own. The post is listed apart, as its file is a copy behind link
+    shorteners: an entry's "copy" (docs/featured-instructions.md), never its
+    release.
   - Reddit, only when REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET are set (a
-    "script" app from reddit.com/prefs/apps): new posts in r/360hacks that
-    mention a port, and any GitHub repository they link to. Reddit refuses
+    "script" app from reddit.com/prefs/apps): new posts in r/360hacks
+    and r/x360ports that mention a port, and any GitHub repository they link to. Reddit refuses
     scripts that don't sign in, and approves new apps one by one, so without
     a key it's skipped. Most posts link to GitHub or Internet Archive anyway.
 
@@ -41,7 +47,8 @@ release really has a .xex in it.
 Already known, and not listed again: every repo and Internet Archive item in
 featured.json's ports and homebrew, and every one in tools/data/ports-seen.txt
 (one "owner/repo  decision  note" or "ia:identifier  decision  note" a line,
-for ones looked at and turned down). A lead whose text names a game already
+for ones looked at and turned down). A Tokyo Games post is known once an
+entry's "copy" has it, or it's in tools/data/tokyo-seen.txt. A lead whose text names a game already
 in Ports is listed, marked "maybe already in Ports".
 
 GitHub is asked with GITHUB_TOKEN or GH_TOKEN, else `gh auth token`.
@@ -66,6 +73,7 @@ import store_lists  # featured.json and ports.json
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FEATURED = os.path.join(ROOT, 'featured.json')
 SEEN = os.path.join(ROOT, 'tools', 'data', 'ports-seen.txt')
+TOKYO_SEEN = os.path.join(ROOT, 'tools', 'data', 'tokyo-seen.txt')
 ISSUE_TITLE = 'Port candidates'
 UA = 'omni360-port-finder/1.0'
 
@@ -88,27 +96,36 @@ GITHUB_QUERIES = [
     # and in C or C++, as a port is; the sorting below throws the rest out.
     '360 in:name language:C',
     '360 in:name language:C++',
+    # No "port" anywhere: TalkingCap-xenon is "an enhancement of TLOZ: The
+    # Minish Cap for Xbox 360". "para" is Portuguese and Spanish.
+    '"for xbox 360"',
+    '"on xbox 360"',
+    '"para xbox 360"',
+    'para xbox360',
+    'xenon in:name language:C',
+    'topic:recomp xbox360',
 ]
 
-REDDIT_SUBS = ['360hacks']
+REDDIT_SUBS = ['360hacks', 'x360ports']
 REDDIT_WORDS = re.compile(r'\b(port|ported|recomp|decomp|native|xex)\b', re.I)
 
 # A project that turns a 360 game into something for another machine.
 AWAY = re.compile(r'\b(pc|windows|linux|macos|android|ios|iphone|switch|nx|vita|ps3|ps4|ps5|wii ?u|3ds|steam ?deck)\b', re.I)
 # "Condemned (Xbox 360)": the 360 game is where it comes from...
 FROM_360 = re.compile(r'\(xbox ?360\)|xbox ?360 version of|from (?:the|an?) xbox ?360|of the xbox ?360'
+                      r'|xbox ?360,? (?:statically )?recompiled|native (?:windows )?pc ports?\b'
                       r'|xenon ?recomp|rex ?glue', re.I)  # XenonRecomp and ReXGlue take 360 games to PCs and phones
 # ...unless it also says it runs there.
-TO_360 = re.compile(r'(?:for|on|to) (?:the |a |your )?(?:modded |real )?xbox ?360|xbox ?360 port|\b(?:rgh|jtag|xenon|libxenon|xex)\b', re.I)
+TO_360 = re.compile(r'\b(?:for|on|to|para|pra|no|en) (?:the |a |your |o |el |la )?(?:modded |real )?xbox ?360|xbox ?360 port|\b(?:rgh|jtag|xenon|libxenon|xex)\b', re.I)
 # Plainly to the console: what can outweigh AWAY. Not "xbox 360 port" or
 # "xenon", which a Switch port of a 360 game or a XenonRecomp build says too.
-TO_360_PLAIN = re.compile(r'\b(?:for|on|to) (?:the |a |your )?(?:modded |real )?xbox ?360\b(?! (?:game|version|xbla|\(\d{4}\)))'
+TO_360_PLAIN = re.compile(r'\b(?:for|on|to|para|pra|no|en) (?:the |a |your |o |el |la )?(?:modded |real )?xbox ?360\b(?! (?:game|version|xbla|\(\d{4}\)))'
                           r'|\b(?:rgh|jtag|libxenon)\b|\bnative xbox ?360 port|\bnative \.?xex\b', re.I)
 # Homebrew that isn't a game: listed apart, since Ports is for games.
 TOOL = re.compile(r'\b(plugins?|dashlaunch|emulators?|dashboard|dash|xbdm|rpc|sdk|adk|template|kit|library|lib\w*|'
                   r'exploit|flasher|manager|client|apps?|browser|patch\w*|youtube|stream\w*|skin|launcher|'
                   r'player|media|tool\w*|parser|extractor|server|framework|engine|hypervisor|usb|bluetooth|'
-                  r'recompiler|xenonrecomp|fork of|issues|list|files|portfolio)\b', re.I)
+                  r'emulador\w*|cliente|trainers?|recompiler|xenonrecomp|fork of|issues|list|files|portfolio)\b', re.I)
 NOT_INCLUDED = re.compile(r'\b(?:game |rom |iso )?(?:files?|data|assets) (?:are |is )?not included\b', re.I)
 # Nor does "not an emulator", "no game files or SDK included", "1-4 players",
 # "built with the Xbox 360 SDK" or a game whose name has one of TOOL's words
@@ -227,6 +244,86 @@ def makers_repos(owners, days):
                 found.setdefault(item['full_name'].lower(), item)
     log('Makers already in Ports: %d repositories from %d makers' % (len(found), len(owners)))
     return found
+
+
+# ---- Tokyo Games
+
+TOKYO = 'https://www.tokyogamesrgh.com'
+TOKYO_MAX = 25    # pages read in a run, at over 1 MB each: normally one or two
+TOKYO_UA = {'User-Agent': 'port-finder/1.0'}
+
+
+def tokyo_slug(url):
+    return urllib.parse.unquote(url.rstrip('/').rsplit('/', 1)[-1]).lower()
+
+
+def tokyo_known():
+    """The posts an entry's copy has, and the ones looked at and left."""
+    slugs = {tokyo_slug(p['copy']['post']) for p in store_lists.load().get('listed_ports', [])
+             if p.get('copy', {}).get('post')}
+    if os.path.exists(TOKYO_SEEN):
+        with open(TOKYO_SEEN, encoding='utf-8') as f:
+            slugs |= {line.split('#', 1)[0].strip().lower() for line in f}
+    return slugs - {''}
+
+
+def tokyo_credits(page):
+    """(who made it, the GitHub repos credited) from a post's Creditos."""
+    text = re.sub(r'<(script|style)\b.*?</\1>', '', page, flags=re.S | re.I)
+    text = html.unescape(re.sub(r'<[^>]+>', '\n', text))
+    m = re.search(r'\bcr[\u00e9e]ditos?\b', text, re.I)
+    if not m:
+        return None, []
+    block = re.split(r'Breve Resumo|Considera\S+ Final', text[m.end():], maxsplit=1)[0][:3000]
+    block = re.sub(r'\s+', ' ', block).strip()
+    repos = []
+    for r in re.findall(r'github\.com/([\w.-]+/[\w.-]+)', block):
+        r = re.sub(r'(?:\.git)?\.?$', '', r)
+        if r not in repos:
+            repos.append(r)
+    made = re.search(r'([^.|]{2,80}?) \S (?:Cria\S+|Cr\S+) do port', block)
+    return (made.group(1).strip() if made else None), repos
+
+
+def search_tokyo(ported):
+    """Posts of ports not looked at yet, and every repo they credit. ported is
+    the repos already in Ports, by what the Store calls each."""
+    status, _, body = http(TOKYO + '/blog-posts-sitemap.xml', TOKYO_UA)
+    if status != 200:
+        log('Tokyo Games: no list of posts (HTTP %s)' % status)
+        return [], []
+    posts = re.findall(r'<loc>([^<]+)</loc>\s*(?:<lastmod>([^<]*)</lastmod>)?', body.decode('utf-8', 'replace'))
+    known_slugs = tokyo_known()
+    # "-port" as a word: a slug with "sports" or "portal" is a retail game.
+    new = [(u, d[:10]) for u, d in posts
+           if re.search(r'(?:^|-)port(?:-|$)', tokyo_slug(u)) and tokyo_slug(u) not in known_slugs]
+    new.sort(key=lambda p: p[1], reverse=True)
+    log('Tokyo Games: %d posts, %d new ports' % (len(posts), len(new)))
+    cands, leads = [], []
+    for url, date in new[:TOKYO_MAX]:
+        key = 'tokyo:' + tokyo_slug(url)
+        hit = CACHE.get(key)
+        if hit and hit.get('pushed_at') == date:
+            made, repos = hit['result']
+        else:
+            status, _, page = http(url, TOKYO_UA)
+            if status != 200:
+                continue
+            made, repos = tokyo_credits(page.decode('utf-8', 'replace'))
+            CACHE[key] = {'pushed_at': date, 'result': [made, repos]}
+            time.sleep(1)
+        leads += repos
+        have = [ported[r.lower()] for r in repos if r.lower() in ported]
+        name = re.sub(r'(?:-legendado|-pt-br|-rgh|-xbox-360|-port|-\d{4})+(?=-|$)', '', tokyo_slug(url)).replace('-', ' ')
+        desc = ('made by %s' % made) if made else 'see its credits for who made it'
+        if repos:
+            desc += '; credits ' + ', '.join(repos)
+        if have:
+            desc += '. **Already in Ports** (%s): add this as its `copy`' % ', '.join(have)
+        cands.append({'repo': 'Tokyo Games: ' + name.strip(), 'url': url, 'desc': desc, 'stars': 0,
+                      'pushed': date, 'group': 'tokyo', 'release': None, 'xex': [], 'unread': [],
+                      'pc': None, 'game': None})
+    return cands, leads
 
 
 # ---- Reddit (optional)
@@ -499,7 +596,7 @@ def snippet(text, m, width=60):
 
 CACHE = {}
 # Bump when the sorting changes, so a cache made by the old rules is dropped.
-CACHE_VERSION = 4
+CACHE_VERSION = 5
 
 
 def examine(full, meta=None):
@@ -639,13 +736,14 @@ GROUPS = [
     ('ready', 'Ready to add', 'A release with a .xex; the README asks for nothing on a PC.'),
     ('pc', 'Needs a PC step', 'A release with a .xex, or one that builds it, but the README or the release notes mention a step on a PC (a guess from their wording: see the quote).'),
     ('nobuild', 'No console build yet', 'A port for the console, but no .xex in a release yet. Worth watching.'),
+    ('tokyo', 'On Tokyo Games', 'Posts not looked at yet. Their files are copies: an entry links the maker\'s own page, with the post as its `copy`. Left out? Add the post\'s last part to `tools/data/tokyo-seen.txt`.'),
     ('tool', 'Homebrew, apps and tools', 'Not games, so not for Ports, but maybe for the Homebrew page: only creators who said yes go there.'),
 ]
 
 
 def report(cands, reddit, old_repos=frozenset()):
     today = datetime.date.today().isoformat()
-    out = ['Leads for the Store\'s **Ports** list from GitHub and Internet Archive, found by '
+    out = ['Leads for the Store\'s **Ports** list from GitHub, Internet Archive and Tokyo Games, found by '
            '`tools/find_ports.py` (updated %s). Nothing is added by itself: tick one and ask for its '
            '`featured.json` entry, or add it to `tools/data/ports-seen.txt` to stop it coming back.' % today, '']
     for key, title, about in GROUPS:
@@ -656,7 +754,7 @@ def report(cands, reddit, old_repos=frozenset()):
         out.append('')
         for c in sorted(items, key=lambda c: (c['url'].lower() in old_repos, -c['stars'], c['repo'].lower())):
             new = '' if c['url'].lower() in old_repos else ' 🆕'
-            stars = '' if c['url'].startswith('https://archive.org/') else ' ★%d' % c['stars']
+            stars = '' if c['url'].startswith(('https://archive.org/', TOKYO)) else ' ★%d' % c['stars']
             line = '- [ ] **[%s](%s)**%s%s - %s' % (c['repo'].replace(']', ')'), c['url'], new, stars,
                                                    c['desc'] or '(no description)')
             out.append(line)
@@ -665,6 +763,8 @@ def report(cands, reddit, old_repos=frozenset()):
                 bits.append('[Internet Archive](%s), uploaded %s' % (c['release']['url'], c['release']['date']))
             elif c['release']:
                 bits.append('release [%s](%s), %s' % (c['release']['tag'], c['release']['url'], c['release']['date']))
+            elif c['group'] == 'tokyo':
+                bits.append('posted or changed %s' % c['pushed'])
             else:
                 bits.append('no release; pushed %s' % c['pushed'])
             if c['xex']:
@@ -724,40 +824,50 @@ def main():
     ap.add_argument('--issue', action='store_true', help='update the "%s" issue' % ISSUE_TITLE)
     ap.add_argument('--repo', action='append', default=[], help='check this owner/repo (can repeat)')
     ap.add_argument('--out', help='write the report here as well')
-    ap.add_argument('--only', choices=['github', 'ia'], help='search only GitHub or only Internet Archive')
+    ap.add_argument('--only', choices=['github', 'ia', 'tokyo'], help='search only GitHub, Internet Archive or Tokyo Games')
     ap.add_argument('--cache', help='a JSON file of what each repo was found to be, kept between runs')
     args = ap.parse_args()
     if not TOKEN:
         log('No GitHub token: set GITHUB_TOKEN or sign in with gh. Searches will be slow or refused.')
 
     repos, names, seen, listed = known()
-    if args.repo:
-        leads = {r.lower(): None for r in args.repo}
-        reddit = {}
-    else:
-        leads = search_github(args.days) if args.only != 'ia' else {}
-        if args.only != 'ia':
-            for r, item in makers_repos(MAKERS, args.days).items():
-                leads.setdefault(r, item)
-        reddit = search_reddit(args.days) if args.only != 'ia' else {}
-        REDDIT_USED = bool(os.environ.get('REDDIT_CLIENT_ID'))
-        for r in reddit:
-            leads.setdefault(r, None)
-        if args.only != 'github':
-            leads.update(search_ia(args.days))
-        for r in list(leads):
-            if r in repos or r in seen:
-                del leads[r]
-        for r in listed:
-            leads.setdefault(r, None)
+    cands = []
     if args.cache and os.path.exists(args.cache):
         with open(args.cache, encoding='utf-8') as f:
             saved = json.load(f)
         if saved.get('version') == CACHE_VERSION:
             CACHE.update(saved.get('repos', {}))
+    if args.repo:
+        leads = {r.lower(): None for r in args.repo}
+        reddit = {}
+    else:
+        hub = args.only in (None, 'github')
+        leads = search_github(args.days) if hub else {}
+        if hub:
+            for r, item in makers_repos(MAKERS, args.days).items():
+                leads.setdefault(r, item)
+        reddit = search_reddit(args.days) if hub else {}
+        REDDIT_USED = bool(os.environ.get('REDDIT_CLIENT_ID'))
+        for r in reddit:
+            leads.setdefault(r, None)
+        if args.only in (None, 'ia'):
+            leads.update(search_ia(args.days))
+        if args.only in (None, 'tokyo'):
+            data = store_lists.load()
+            cands, credited = search_tokyo({p['repo'].lower(): p['name'] for k in ('ports', 'pc_ports', 'listed_ports')
+                                            for p in data.get(k, []) if p.get('repo')})
+            for r in credited:
+                leads.setdefault(r.lower(), None)
+        for r in list(leads):
+            if r in repos or r in seen:
+                del leads[r]
+        for r in listed:
+            leads.setdefault(r, None)
     log('Looking at %d leads (%d known from the cache)' % (len(leads), sum(1 for r in leads if r in CACHE)))
 
-    cands = []
+    for c in cands:
+        c['maybe'] = already_named(c, names) if '**Already in Ports**' not in c['desc'] else None
+        log('  %-45s %s' % (c['repo'][:45], c['group']))
     for full, meta in sorted(leads.items()):
         if full.startswith('ia:'):
             c = examine_ia(meta)
