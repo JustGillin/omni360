@@ -1,0 +1,4 @@
+LaunchBox Games Database, Overcooked! (Windows):
+box: https://images.launchbox-app.com/r2_f197c6ef-eaf9-4b7c-bb8c-9d4f25b0af49.png
+wallpaper: https://images.launchbox-app.com/2a7cbbc1-f305-48e1-b57e-6899c184b346.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

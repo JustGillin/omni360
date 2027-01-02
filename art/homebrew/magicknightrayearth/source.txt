@@ -1,0 +1,4 @@
+LaunchBox Games Database, Magic Knight Rayearth (Sega Saturn):
+box: https://images.launchbox-app.com/3e4dee80-f528-422c-be62-1aebc6561871.jpg
+wallpaper: https://images.launchbox-app.com/05955280-6dbb-4074-9575-55acc7c6704c.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

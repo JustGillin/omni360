@@ -809,6 +809,24 @@
           "zip_size": 9709097
         }
       ]
+    },
+    {
+      "name": "Zelda: The Minish Cap",
+      "author": "maes773",
+      "repo": "maes773/TalkingCap-xenon",
+      "asset": "TalkingCap*.zip",
+      "unpack": "MinishCap360",
+      "folder": "Zelda - The Minish Cap",
+      "description": "TalkingCap: The Legend of Zelda: The Minish Cap, the Game Boy Advance game, running natively on the Xbox 360. An experimental beta: a widescreen mode that shows more of the map, 25 achievements of its own, and the right stick moves the camera. Loading takes longer than on the original.\n\nPress L3 (click the left stick) to open its menu. The picture starts small: Picture size, under Video, makes it larger, and Aspect ratio has the widescreen mode. Start skips a cutscene.",
+      "game": {
+        "name": "The Minish Cap (USA)",
+        "url": "https://archive.org/download/ef_gba_no-intro_2024-02-21/Legend%20of%20Zelda%2C%20The%20-%20The%20Minish%20Cap%20%28USA%29.zip",
+        "take": ".gba",
+        "save_as": "tmc.gba",
+        "size": 16777216,
+        "crc": "ABCEBBB1",
+        "zip_size": 7579411
+      }
     }
   ]
 }

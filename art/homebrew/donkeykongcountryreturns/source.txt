@@ -1,0 +1,4 @@
+LaunchBox Games Database, Donkey Kong Country Returns (Nintendo Wii):
+box: https://images.launchbox-app.com/bacfa917-a687-4bd0-97f2-22e9d2a2ceb4.jpg
+wallpaper: https://images.launchbox-app.com/3dcd1fe7-1175-4894-b2df-61d74bea4152.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

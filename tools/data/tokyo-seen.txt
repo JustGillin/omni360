@@ -107,3 +107,8 @@ virtua-fighter-v1-0-2-xbox-360-rgh-port-2026
 virtua-racing-v1-0-3-xbox-360-rgh-port-2026
 witchaven-360-v0-3-2-xbox-360-rgh-port-2026
 wordle-360-v1-xbox-360-rgh-port-2026
+
+# Looked at on 2027-01-01.
+overcooked-v2-5-0-xbox-360-rgh-legendado-pt-br-port-2026   # in Ports, its maker's page only: a whole game still on sale
+the-henry-stickmin-collection-xbox-360-rgh-port   # the same
+vector-360-edition-beta-1-0-xbox-360-rgh-port   # in Ports, from its maker's release

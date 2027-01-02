@@ -1,0 +1,4 @@
+LaunchBox Games Database, Super Mario Galaxy (Nintendo Wii):
+box: https://images.launchbox-app.com/7a1a4534-4a67-468d-b218-397293981bf5.jpg
+wallpaper: https://images.launchbox-app.com/r2_121b8719-b8fd-42cf-8b63-b3c8d38fe844.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

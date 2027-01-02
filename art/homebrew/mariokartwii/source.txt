@@ -1,0 +1,4 @@
+LaunchBox Games Database, Mario Kart Wii (Nintendo Wii):
+box: https://images.launchbox-app.com/48d25208-91e4-4e2d-89d7-6c3359313528.jpg
+wallpaper: https://images.launchbox-app.com/15babd2d-1c73-48da-abde-3bed1988126f.png
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

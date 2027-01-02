@@ -1,0 +1,4 @@
+LaunchBox Games Database, Tenchu: Stealth Assassins (Sony Playstation):
+box: https://images.launchbox-app.com/083a759d-d04b-4206-9d08-a64aad5f8098.jpg
+wallpaper: https://images.launchbox-app.com/961a8de2-4a30-43bf-adfe-d78a33044195.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

@@ -403,6 +403,56 @@
       "folder": "gMod 360",
       "description": "A Garry's Mod-style sandbox made from your own Xbox 360 copy of The Orange Box, with its Title Update 5: physics props, ragdolls, Garry's Mod weapons and addons. gManager, a Windows program, builds it. A beta.",
       "pc_steps": "1. Copy your Orange Box's game folder (with default.xex, hl2 and ep2) to a PC, extracted from its disc image if it is one, with its Title Update 5 file.\n2. Unpack gManagerBeta-v3b4.zip on a Windows 10 or 11 PC and run gManager.exe.\n3. Pick the game folder and the update file, and press Inject gMod. It needs about 4 GB free.\n4. Copy the folder to the console, as Hdd1:\\Games\\gMod, say."
+    },
+    {
+      "name": "Sega Rally 2",
+      "author": "MDashK",
+      "repo": "MDashK/Sega-Rally-2-PC-Recomp",
+      "asset": "SegaRally2-Recomp-*_X360.zip",
+      "installs": true,
+      "unpack": "Xbox360",
+      "folder": "Sega Rally 2",
+      "description": "Sega Rally 2's 1999 PC version, recompiled to run natively on the Xbox 360 at 60 fps, in widescreen. The game's files come from your own copy of its 25th Anniversary Edition for PC.",
+      "pc_steps": "1. On a Windows PC, download SegaRally2-Recomp_X360.zip from the port's GitHub page and unzip it.\n2. Run Converter\\SR2Convert.exe, choose the setup of the 25th Anniversary Edition 2.1.0 (with its two .bin files beside it), then Xbox 360, a language and a folder to put it in. It writes about 860 MB.\n3. Copy what's in the Sega Rally 2 folder it makes beside default.xex."
+    },
+    {
+      "name": "Vector",
+      "author": "Hentxy7",
+      "repo": "Hentxy7/Vector-360-edition",
+      "asset": "Vector360-Edition*.zip",
+      "installs": true,
+      "unpack": "Vector360-Edition*",
+      "folder": "Vector",
+      "description": "Vector, Nekki's parkour runner, as a beta: the old phone version (1.2.1) translated to run natively on the Xbox 360, with the tricks and gadget unlocked. It's in Brazilian Portuguese. The game's files come from your own Vector 1.2.1 APK; the newer Vector Classic doesn't work.",
+      "pc_steps": "1. On a PC with Python 3, download Vector360-Edition from the port's GitHub page and unzip it.\n2. Put your own Vector 1.2.1 APK in that folder and run: python preparador.py your-vector.apk\n3. Copy what's in the Vector360 folder it makes beside default.xex."
+    },
+    {
+      "name": "Pixel Gun 360",
+      "author": "arcadebenchstudios",
+      "repo": "arcadebenchstudios/pixel-gun-360",
+      "asset": "pixelgun360.xex",
+      "installs": true,
+      "folder": "Pixel Gun 360",
+      "description": "Pixel Gun 3D, as it was in versions 2.7 and 2.8, on the Xbox 360: split screen for up to four players in the co-op campaign, Deathmatch and Capture the Flag, with bots. The maps, weapons and sounds come from your own copy of the game.",
+      "pc_steps": "1. On a PC with Python 3.10 or newer and ffmpeg, download the project from the port's GitHub page and unzip it.\n2. Export your own Pixel Gun 3D 2.7 to a Unity project with AssetRipper (2.8 too, for two more maps).\n3. In the project's folder, run: python -m pip install -r tools/requirements.txt\n4. Run: python tools/packager.py. Choose the 2.7 folder, then Build Data Pack.\n5. Copy the data folder it makes beside pixelgun360.xex."
+    },
+    {
+      "name": "Blue Archive Mario 64 Co-op",
+      "author": "Scrazeloppe",
+      "repo": "Scrazeloppe/xbox360-blue-archive-64",
+      "asset": "sm64coopdx-360-blue-archive-*.zip",
+      "folder": "sm64coopdx-360",
+      "description": "Super Mario 64 online co-op on the Xbox 360, from sm64coopdx 1.4: play alone, with friends on other consoles, or with people on PC. Made for the Blue Archive character packs, and it runs other Lua mods too. You add your own ROM and the packs on a PC.",
+      "pc_steps": "1. On a Windows PC, download sm64coopdx-360-blue-archive from the port's GitHub page and unzip it.\n2. Get what its page lists: your own Super Mario 64 (USA) ROM, Character Select from sm64coopdx 1.4 for PC, and the Blue Archive packs from GameBanana.\n3. Run Setup.bat and give it the ROM and the mods. It builds the finished folder.\n4. Copy that folder to the console."
+    },
+    {
+      "name": "Magic Knight Rayearth (XenonHearth)",
+      "author": "OnionMastori2",
+      "repo": "OnionMastori2/XenonHearth",
+      "asset": "XenonHearth-*.zip",
+      "folder": "Magic Knight Rayearth",
+      "description": "Magic Knight Rayearth, the Sega Saturn RPG, recompiled to run natively on the Xbox 360, with achievements and saves in your profile. Its setup builds the game on your PC from your own USA disc.",
+      "pc_steps": "1. On a Windows PC, download XenonHearth from the port's GitHub page and unzip it.\n2. Run XenonHearth Setup.exe and choose the .cue of your own Magic Knight Rayearth (USA) disc.\n3. Choose Plain XEX, which makes a Magic Knight Rayearth folder with default.xex in it.\n4. Copy that folder to the console."
     }
   ],
   "listed_ports": [
@@ -803,7 +853,11 @@
       "repo": "EduDicaseGameplay/ShadowOfTheColossus-X360",
       "folder": "Shadow of the Colossus",
       "description": "Shadow of the Colossus, the PS2 game, as a native Xbox 360 .xex with the console's own graphics, sound and controller, up to 720p. In development, and playable on real consoles. Built from your own copy.",
-      "page": "https://github.com/EduDicaseGameplay/ShadowOfTheColossus-X360"
+      "page": "https://github.com/EduDicaseGameplay/ShadowOfTheColossus-X360",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/shadow-of-the-colossus-xbox-360-rgh-port"
+      }
     },
     {
       "name": "Bloody Roar Extreme",
@@ -955,6 +1009,85 @@
         "by": "Tokyo Games",
         "post": "https://www.tokyogamesrgh.com/post/run-and-gun-v1-xbox-360-rgh-port-2026"
       }
+    },
+    {
+      "name": "Mario Kart Wii",
+      "author": "EduDicaseGameplay",
+      "repo": "EduDicaseGameplay/MarioKartWii-X360",
+      "folder": "Mario Kart Wii",
+      "description": "Mario Kart Wii, translated to run natively on the Xbox 360: up to 720p widescreen, split screen for up to four and the console's own button prompts. In development; its maker measured races at close to 60 fps on real consoles. Built from your own copy.",
+      "page": "https://github.com/EduDicaseGameplay/MarioKartWii-X360",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/mario-kart-wii-v1-0-xbox-360-rgh-port"
+      }
+    },
+    {
+      "name": "Super Mario Galaxy",
+      "author": "EduDicaseGameplay",
+      "repo": "EduDicaseGameplay/SuperMarioGalaxy-X360",
+      "folder": "Super Mario Galaxy",
+      "description": "Super Mario Galaxy, the Wii game, statically recompiled to run natively on the Xbox 360 at 720p with the console's own controller. A work in progress: its maker hasn't played it all the way through yet. Built from your own copy.",
+      "page": "https://github.com/EduDicaseGameplay/SuperMarioGalaxy-X360",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/super-mario-galaxy-xbox-360-rgh-port"
+      }
+    },
+    {
+      "name": "Super Mario Galaxy 2",
+      "author": "EduDicaseGameplay",
+      "repo": "EduDicaseGameplay/SuperMarioGalaxy2-X360",
+      "folder": "Super Mario Galaxy 2",
+      "description": "Super Mario Galaxy 2, the Wii game, as a native Xbox 360 program with the console's own controls, button icons and vibration, up to 720p. In development, and tested by its maker on a real console. Built from your own copy.",
+      "page": "https://github.com/EduDicaseGameplay/SuperMarioGalaxy2-X360",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/super-mario-galaxy-2-xbox-360-rgh-port"
+      }
+    },
+    {
+      "name": "Donkey Kong Country Returns",
+      "author": "EduDicaseGameplay",
+      "repo": "EduDicaseGameplay/DonkeyKongCountryReturns-X360",
+      "folder": "Donkey Kong Country Returns",
+      "description": "Donkey Kong Country Returns, the Wii game, translated to run natively on the Xbox 360, in widescreen with local co-op. Early: the first Jungle levels run on a real console, with bugs in the sound and graphics. Built from your own copy.",
+      "page": "https://github.com/EduDicaseGameplay/DonkeyKongCountryReturns-X360",
+      "copy": {
+        "by": "Tokyo Games",
+        "post": "https://www.tokyogamesrgh.com/post/donkey-kong-country-returns-xbox-360-rgh-port"
+      }
+    },
+    {
+      "name": "Overcooked",
+      "author": "ivysGabriel",
+      "repo": "ivysGabriel/Overcooked-para-Xbox360",
+      "folder": "Overcooked",
+      "description": "Overcooked, the kitchen co-op game, ported to the Xbox 360. Its page is in Portuguese. Omni360 doesn't install this one: what its maker shares has the whole game in it, and Overcooked is still sold.",
+      "page": "https://github.com/ivysGabriel/Overcooked-para-Xbox360"
+    },
+    {
+      "name": "The Henry Stickmin Collection",
+      "author": "PixelMaskNewPortsDev",
+      "folder": "Henry Stickmin Collection",
+      "description": "The Henry Stickmin Collection, PuffballsUnited's choose-what-happens cartoon games, ported to the Xbox 360. Its maker posts it on Reddit.",
+      "page": "https://www.reddit.com/r/x360ports/s/Zk2J6wHsuJ"
+    },
+    {
+      "name": "Tenchu: Stealth Assassins",
+      "author": "MiguelBCosta",
+      "repo": "MiguelBCosta/TenchuSARecomp360",
+      "folder": "Tenchu Stealth Assassins",
+      "description": "Tenchu: Stealth Assassins, the PlayStation game, statically recompiled for the Xbox 360 and PC. Its maker has run it only in an emulator so far, not on a real console. Built from your own copy of the USA version.",
+      "page": "https://github.com/MiguelBCosta/TenchuSARecomp360"
+    },
+    {
+      "name": "Kandidatos Kart",
+      "author": "ivysGabriel",
+      "repo": "ivysGabriel/Kandidatos-Kart-Port-para-Xbox-360",
+      "folder": "Kandidatos Kart",
+      "description": "Kandidatos Kart, a Brazilian kart racer, ported to the Xbox 360. Its maker keeps the build among the project's files on GitHub rather than in a release. Its page is in Portuguese.",
+      "page": "https://github.com/ivysGabriel/Kandidatos-Kart-Port-para-Xbox-360"
     }
   ]
 }

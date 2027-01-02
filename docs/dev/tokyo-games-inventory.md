@@ -119,6 +119,28 @@ match `port` are retail games: "sports", Portal, Motorsport).
   (pidiotto: no post link), Cube Master and Gunzle (Reddit, no art),
   Slither.io (MW, YouTube), Sonic.exe and Subway Surfers (no credits).
 
+## Batch 6 (2027-01-01)
+
+Nine new ports since batch 5. `tools/find_ports.py` reads the site's list of
+posts from now on, so new ones turn up in the Port candidates issue.
+
+- **listed_ports with a copy**: Mario Kart Wii, Super Mario Galaxy, Super
+  Mario Galaxy 2, Donkey Kong Country Returns (all EduDicaseGameplay). Shadow
+  of the Colossus was listed already and now has its copy.
+- **listed_ports without one**: Overcooked (ivysGabriel; GZEE-SCRIPTS-DEV has
+  an updated build) and The Henry Stickmin Collection (PixelMaskNewPortsDev,
+  Reddit; the short link Tokyo credits, not opened). Both are still on sale,
+  and Overcooked's release was seen to hold the whole game.
+- **pc_ports**: Vector (Hentxy7).
+- **Not added**: Soul Knight (Kaio Tomaz: no page of theirs found yet).
+
+Added the same day, not from Tokyo: The Minish Cap (**ports**), Sega Rally 2,
+Pixel Gun 360, Blue Archive Mario 64 Co-op and Magic Knight Rayearth
+(**pc_ports**), Tenchu and Kandidatos Kart (**listed_ports**). Left out:
+valenzer17's Super Mario Bros. 3 (its zip is an NES emulator's filters beside
+smb3.nes), Vtgamer998's Budokai Tenkaichi 3 (its page says it isn't finished)
+and Chess360 (homebrew).
+
 ## Found for batch 2 (as first surveyed)
 
 Finder verdicts from `tools/find_ports.py --repo` (with the rule fixes below).

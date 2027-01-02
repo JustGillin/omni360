@@ -1,0 +1,3 @@
+LaunchBox Games Database, Pixel Gun 3D (Windows):
+box: https://images.launchbox-app.com/d8e1d0b9-73a2-4205-96c4-ffec249ffb61.png
+Made with: python tools/homebrew_art.py make "<folder>" --box <box>

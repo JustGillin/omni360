@@ -1,0 +1,3 @@
+LaunchBox Games Database, Vector (Windows):
+box: https://images.launchbox-app.com/8422cae0-1130-41f4-bfb1-5d6bc14cf741.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box>

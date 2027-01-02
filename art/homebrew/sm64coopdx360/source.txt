@@ -1,0 +1,4 @@
+LaunchBox Games Database, Super Mario 64 (Nintendo 64):
+box: https://images.launchbox-app.com/7626b423-054f-4261-9fba-16067cf1e9a3.jpg
+wallpaper: https://images.launchbox-app.com/dbe91a33-38cb-4607-ae8f-44fb52cf5790.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

@@ -1,0 +1,4 @@
+LaunchBox Games Database, Sega Rally 2 (Sega Dreamcast):
+box: https://images.launchbox-app.com/d7b77c67-ff67-49a6-b602-fd21e8e51bd3.jpg
+wallpaper: https://images.launchbox-app.com/f6a84fed-c1c1-4d7b-a164-4c7fa4db2fd5.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

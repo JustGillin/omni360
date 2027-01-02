@@ -1,0 +1,4 @@
+LaunchBox Games Database, The Legend of Zelda: The Minish Cap (Nintendo Game Boy Advance):
+box: https://images.launchbox-app.com/0fe2ca8b-4307-4913-a1b2-46720c1a82d1.jpg
+wallpaper: https://images.launchbox-app.com/r2_9cb02220-fd03-41b4-a5ec-31a7eec5de09.jpg
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>

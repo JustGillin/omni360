@@ -1,0 +1,4 @@
+LaunchBox Games Database, The Henry Stickmin Collection (Windows):
+box: https://images.launchbox-app.com/26a7a547-6932-45fb-ad71-4b514437394a.jpg
+wallpaper: https://images.launchbox-app.com/fb744bf0-ab80-4d95-a893-64e415c2161b.png
+Made with: python tools/homebrew_art.py make "<folder>" --box <box> --wallpaper <wallpaper>
