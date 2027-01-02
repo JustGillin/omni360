@@ -130,6 +130,15 @@
       "folder": "Stremio360",
       "kind": "app",
       "description": "Stremio on the Xbox 360: browse movies and shows from your Stremio add-ons and play them on the console, with audio track switching and volume control. It updates itself from its own Settings.\n\nNeeds its companion app running on your PC or Android phone on the same network, which gets the streams ready for the 360. Some streams may not play yet."
+    },
+    {
+      "name": "Silta360",
+      "author": "Digiex",
+      "repo": "Digiex/Silta360",
+      "asset": "Silta360-1*.zip",
+      "folder": "Silta360",
+      "kind": "app",
+      "description": "Play System Link games with friends over the internet, with no account and no PC left running. It works with other consoles that have Silta360, and with the xenia-edge emulator.\n\nOpen it each time you turn the console on, then start your game and choose System Link in its menus. Make a private room to play with people you know: in a public lobby, others can see your gamertag and IP address.\n\nIt's new, so expect some rough edges. Leave Start with the console off unless you can put launch.ini back from a PC."
     }
   ],
   "ports": [

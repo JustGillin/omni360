@@ -1,0 +1,2 @@
+cover: https://raw.githubusercontent.com/Digiex/Silta360/v1.1.1/site/card.png, cut to 15,0-605,630, its top row carried up to fill the height
+wallpaper: https://raw.githubusercontent.com/Digiex/Silta360/v1.1.1/app/Silta360.App/SplashScreenImage.png, cut to 300,0-1189,500 (above its name)
