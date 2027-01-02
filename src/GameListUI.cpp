@@ -27183,7 +27183,7 @@ void RenderStoreGameFrame(StoreGameView &view, const UiHint *hints, int hintCoun
     for (int i = 0; i < shotCount; ++i)
     {
         const float x = g_M.contentX + i * (L.shotW + L.shotGap);
-        const StoreArtTexture *shot = StoreArtFor(view.titleId, STORE_ART_SCREEN + view.screenshots[i]);
+        const StoreArtTexture *shot = StoreArtFor(view.shotsKey, STORE_ART_SCREEN + view.screenshots[i]);
         const bool focused = (i == focusShot && pageFocused);
         if (focused)
             ShadowRound(x, L.shotsY + S(8.0f), L.shotW, L.shotH, r, S(20.0f), COL_SHADOW);

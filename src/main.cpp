@@ -25801,6 +25801,7 @@ static void LaunchBoxShots(Shell &shell, unsigned long key, const char *list, St
         const char *space = strchr(p, ' ');
         p = space != NULL ? space + 1 : p + strlen(p);
     }
+    view.shotsKey = key;
     view.screenshots = numbers;
     view.screenshotCount = count;
     if (!shell.storeShotsAsked && count > 0)
@@ -26036,6 +26037,7 @@ static StoreGameView MakeStoreGameView(Shell &shell, const Library &lib)
         view.rating = d.rating;
         view.ratings = d.ratings;
         view.description = d.description;
+        view.shotsKey = g_storeGame.titleId; // not the copy's wallpaper key, which GTA IV's has
         view.screenshots = d.screenshots;
         view.screenshotCount = d.screenshotCount;
 
@@ -26255,7 +26257,7 @@ static StoreGameView MakeStoreGameView(Shell &shell, const Library &lib)
         for (int i = 0; i < view.screenshotCount && i < STORE_GAME_SHOTS; ++i)
             g_gameShots[g_gameShotCount++] = view.screenshots[i];
     }
-    g_gameShotsKey = view.titleId;
+    g_gameShotsKey = view.shotsKey;
     g_gameHasAbout = !view.loading;
     {
         const char *text = (view.description != NULL && view.description[0] != '\0') ? view.description

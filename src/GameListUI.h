@@ -2246,7 +2246,8 @@ enum StoreXboxSupport
 
 struct StoreGameView
 {
-    unsigned long titleId;  // for the wallpaper and screenshots
+    unsigned long titleId;  // for the wallpaper - a library copy's own, where it has one
+    unsigned long shotsKey; // for the screenshots: what they were asked for by
     unsigned long coverKey; // for the box - StoreCoverKey
     bool indie;             // an indie game: its box is the indie banner beside its name
     const char *name;
