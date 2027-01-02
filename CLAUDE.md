@@ -8,7 +8,9 @@ A change isn't done while a document still describes the old behaviour. When a c
 
 | If the change touches... | Update |
 |---|---|
-| a feature someone would notice, or its limits | `README.md` (What it does, Known limitations, screenshot captions) |
+| a feature someone would notice | `docs/features.md`: a short bullet under the heading it belongs to |
+| something it can't do, or does in a surprising way | `docs/known-limitations.md` |
+| what Omni360 is, how it's installed, or a screenshot's subject | `README.md`, and only then (see below) |
 | setup, folders, settings, sign-in, troubleshooting | `docs/Setup Guide.md` |
 | how a feature works underneath, or which files do it | `docs/how-it-works.md` |
 | a project, folder or core file added, removed or renamed | `docs/project-layout.md`, and `COMPILING.md` if the build changes |
@@ -19,7 +21,9 @@ A change isn't done while a document still describes the old behaviour. When a c
 | something Omni360 can or can't do that `docs/comparison.md` lists | `docs/comparison.md`'s Omni360 column and section |
 | releasing, signing, translations | `RELEASING.md`, `Languages/README.md` |
 
-Search the docs for the feature's name, its setting or its file before finishing: a behaviour is often described in more than one place (the README and the Setup Guide both cover downloads, for example). If a page is wrong about something you didn't change, fix it or say so.
+**Keep the README short: about 1,000 words.** It's for someone deciding whether to install Omni360, often on a phone: first setup's help QR code opens it. A new feature goes in `docs/features.md`, not here. If one is big enough for the README, rewrite or replace a line instead of adding one. No lists of settings, buttons, games or makers.
+
+Search the docs for the feature's name, its setting or its file before finishing: a behaviour is often described in more than one place (`docs/features.md` and the Setup Guide both cover downloads, for example). If a page is wrong about something you didn't change, fix it or say so.
 
 Don't write new documents about how the code works inside. That goes in comments in the source, beside the code, where it stays true: most files open with what they do, and the networking layer is described at the top of `src/downloadFile.h` and `src/XboxTLS.h`. A new page in `docs/` is for people using Omni360, or for an overview the source can't give. Add any new page to `docs/docs.md`.
 

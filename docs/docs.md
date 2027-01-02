@@ -2,6 +2,8 @@
 
 ## Using Omni360
 
+- [Everything Omni360 does](features.md) - every feature, sorted by where you'd meet it.
+- [Known limitations](known-limitations.md) - what it can't do yet; check here before reporting a bug.
 - [Setup Guide](Setup%20Guide.md) - start-to-finish console setup, folders, and making Omni360 your dashboard.
 - [PC helper](pc-helper.md) - setting up and using Omni360 Helper on Windows, Mac or Linux.
 - [Download speed](download-speed.md) - why the 360 downloads slower than a PC, with measurements, and when the PC helper helps.
