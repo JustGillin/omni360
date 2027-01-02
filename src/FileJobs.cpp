@@ -1727,12 +1727,9 @@ void RemoveFileJob(int id)
     Unlock();
 }
 
-bool TakeFinishedFileJob(QueueJobSnapshot *out, bool *movedGame, bool *deleted)
+bool TakeFinishedFileJob(QueueJobSnapshot *out, FinishedFileJob *job)
 {
-    if (movedGame != NULL)
-        *movedGame = false;
-    if (deleted != NULL)
-        *deleted = false;
+    memset(job, 0, sizeof(*job));
     if (!g_lockReady)
         return false;
     bool found = false;
@@ -1742,10 +1739,10 @@ bool TakeFinishedFileJob(QueueJobSnapshot *out, bool *movedGame, bool *deleted)
         if (g_jobs[i].used && g_jobs[i].state == QUEUE_FINISHED && !g_jobs[i].handedOver)
         {
             g_jobs[i].handedOver = true;
-            if (movedGame != NULL)
-                *movedGame = (g_jobs[i].kind == FILE_JOB_MOVE_GAME);
-            if (deleted != NULL)
-                *deleted = (g_jobs[i].kind == FILE_JOB_DELETE);
+            job->kind = g_jobs[i].kind;
+            strncpy(job->source, g_jobs[i].source, sizeof(job->source) - 1);
+            if (job->kind != FILE_JOB_DELETE)
+                strncpy(job->destFolder, g_jobs[i].destFolder, sizeof(job->destFolder) - 1);
             Snapshot(g_jobs[i], *out);
             found = true;
         }

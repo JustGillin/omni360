@@ -77,6 +77,7 @@ struct InstalledGame
     char displayName[256];
     char packagePath[512]; // the package this info was read from - or a folder game's folder (its disc's, for a disc folder)
     bool folder;           // an extracted game's folder (FolderGames.h), not a package
+    bool pinned;           // one executable added from Files (GameMarks.h): folder too, packagePath the file itself
 
     // Which release and disc packagePath is, from its header; 0 where it
     // doesn't say. An Original Xbox game's media ID is always 0.

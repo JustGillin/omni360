@@ -97,6 +97,14 @@ int SnapshotFileJobs(QueueJobSnapshot *out, int maxJobs);
 int PendingFileJobCount();
 void CancelFileJob(int id);
 void RemoveFileJob(int id);
-bool TakeFinishedFileJob(QueueJobSnapshot *out, bool *movedGame = NULL, bool *deleted = NULL);
+
+// What a finished job was: its files, for whoever lists them.
+struct FinishedFileJob
+{
+    FileJobKind kind;
+    char source[512];
+    char destFolder[512]; // empty for a delete
+};
+bool TakeFinishedFileJob(QueueJobSnapshot *out, FinishedFileJob *job);
 
 #endif

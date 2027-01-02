@@ -111,6 +111,7 @@ struct StorageFolderGame
     unsigned long titleId;
     char path[512]; // "Hdd1:\Games\Halo 3"
     unsigned char gameClass; // StorageGameClass
+    bool pinned;    // one executable added from Files: its game's add-ons aren't leftovers, and that's all
 };
 
 // An app, homebrew, emulator or port on one of the shelf pages: its folder,

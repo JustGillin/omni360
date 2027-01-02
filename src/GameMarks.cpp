@@ -10,6 +10,8 @@ DESCRIPTION : Favourites, hidden and renamed games - see GameMarks.h.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <string>
+#include <vector>
 
 #ifndef GAME_MARKS_FILE
 #define GAME_MARKS_FILE "game:\\GameMarks.txt"
@@ -75,6 +77,39 @@ static int g_markCount = 0;
 // isn't used again.
 static unsigned long g_nextCollection = 1;
 
+// The pins as the reads of the drives take them: those run on threads of
+// their own, and g_marks is the UI thread's, moved up whenever a mark goes.
+struct PinnedExe
+{
+    PinTarget target;
+    std::string path;
+};
+static std::vector<PinnedExe> g_pins;
+static CRITICAL_SECTION g_pinLock;
+static bool g_pinLockReady = false;
+
+static void PublishPins()
+{
+    std::vector<PinnedExe> pins;
+    for (int i = 0; i < g_markCount; ++i)
+    {
+        if (g_marks[i].kind != MARK_PIN)
+            continue;
+        PinnedExe pin;
+        pin.target = ParsePinTarget(g_marks[i].shown);
+        pin.path = g_marks[i].name;
+        pins.push_back(pin);
+    }
+    if (!g_pinLockReady) // the first load, before any other thread starts
+    {
+        InitializeCriticalSection(&g_pinLock);
+        g_pinLockReady = true;
+    }
+    EnterCriticalSection(&g_pinLock);
+    g_pins.swap(pins);
+    LeaveCriticalSection(&g_pinLock);
+}
+
 static void CopyName(char *out, const char *from)
 {
     strncpy(out, from != NULL ? from : "", MARK_NAME_SIZE - 1);
@@ -106,7 +141,10 @@ void LoadGameMarks()
     // Binary: a package name with byte 0x1A (Ctrl-Z) must not end the file.
     FILE *f = fopen(GAME_MARKS_FILE, "rb");
     if (f == NULL)
+    {
+        PublishPins();
         return;
+    }
 
     char line[1024];
     while (fgets(line, sizeof(line), f) != NULL && g_markCount < GAME_MARKS_MAX)
@@ -169,6 +207,7 @@ void LoadGameMarks()
         g_markCount++;
     }
     fclose(f);
+    PublishPins();
     dprintf("[marks] %d favourites, hidden games and renames\n", g_markCount);
 }
 
@@ -582,7 +621,7 @@ PinTarget PinnedTargetFor(const char *exePath)
 
 bool SetPinnedExecutable(const char *exePath, PinTarget target)
 {
-    if (exePath == NULL || exePath[0] == '\0')
+    if (exePath == NULL || exePath[0] == '\0' || strlen(exePath) > PINNED_PATH_MAX)
         return false;
     const int at = FindPin(exePath);
     if (target < 0 || target >= PIN_TARGET_COUNT)
@@ -590,6 +629,7 @@ bool SetPinnedExecutable(const char *exePath, PinTarget target)
         if (at < 0)
             return true;
         RemoveMark(at);
+        PublishPins();
         return SaveGameMarks();
     }
     if (at >= 0)
@@ -607,38 +647,69 @@ bool SetPinnedExecutable(const char *exePath, PinTarget target)
         CopyName(mark.name, exePath);
         CopyName(mark.shown, kPinTargetWords[target]);
     }
+    PublishPins();
     return SaveGameMarks();
 }
 
-int PinnedExecutableCount()
+void PinnedExecutables(PinTarget target, std::vector<std::string> &out)
 {
-    int count = 0;
-    for (int i = 0; i < g_markCount; ++i)
+    out.clear();
+    if (!g_pinLockReady)
+        return;
+    EnterCriticalSection(&g_pinLock);
+    for (size_t i = 0; i < g_pins.size(); ++i)
     {
-        if (g_marks[i].kind == MARK_PIN)
-            count++;
+        if (g_pins[i].target == target)
+            out.push_back(g_pins[i].path);
     }
-    return count;
+    LeaveCriticalSection(&g_pinLock);
 }
 
-bool PinnedExecutableAt(int index, char *pathOut, size_t pathSize, PinTarget *targetOut)
+static bool FileIsThere(const char *path)
 {
-    if (index < 0)
-        return false;
-    for (int i = 0; i < g_markCount; ++i)
+    const DWORD attrs = GetFileAttributesA(path);
+    return attrs != (DWORD)-1 && !(attrs & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+bool MovePinnedExecutables(const char *from, const char *to)
+{
+    const size_t fromLength = strlen(from);
+    bool changed = false;
+    for (int i = g_markCount - 1; i >= 0; --i)
     {
-        if (g_marks[i].kind != MARK_PIN)
+        GameMark &mark = g_marks[i];
+        if (mark.kind != MARK_PIN || _strnicmp(mark.name, from, fromLength) != 0 ||
+            (mark.name[fromLength] != '\0' && mark.name[fromLength] != '\\'))
             continue;
-        if (index-- != 0)
+        // Not there any more, or it's as it was: a move that stopped partway,
+        // or left it for a file of its name already there.
+        if (FileIsThere(mark.name))
             continue;
-        if (pathOut != NULL && pathSize > 0)
+        if (to == NULL)
         {
-            strncpy(pathOut, g_marks[i].name, pathSize - 1);
-            pathOut[pathSize - 1] = '\0';
+            dprintf("[marks] a pinned file was deleted\n");
+            RemoveMark(i);
+            changed = true;
+            continue;
         }
-        if (targetOut != NULL)
-            *targetOut = ParsePinTarget(g_marks[i].shown);
-        return true;
+        const std::string moved = std::string(to) + (mark.name + fromLength);
+        const size_t length = moved.size();
+        const bool starts = length > 4 && (_stricmp(moved.c_str() + length - 4, ".xex") == 0 ||
+                                           _stricmp(moved.c_str() + length - 4, ".xbe") == 0);
+        // Renamed to something that doesn't start - a .bak, say - it's kept
+        // as it was, for when it's renamed back.
+        if (!starts || length > PINNED_PATH_MAX || !FileIsThere(moved.c_str()))
+            continue;
+        if (FindPin(moved.c_str()) >= 0)
+            RemoveMark(i);
+        else
+            CopyName(mark.name, moved.c_str());
+        changed = true;
     }
-    return false;
+    if (changed)
+    {
+        PublishPins();
+        SaveGameMarks();
+    }
+    return changed;
 }

@@ -218,13 +218,6 @@ void LaunchInstalledGame(const InstalledGame &game)
     StartTrainerFor(game.titleId, game.displayName);
     if (game.folder)
     {
-        // An executable pinned straight from Files: start that exact file.
-        if (EndsWith(game.packagePath, ".xex") || EndsWith(game.packagePath, ".xbe"))
-        {
-            LaunchByDriveName(game.packagePath);
-            LaunchExecutable(game.packagePath);
-            return;
-        }
         // Whichever the scan found it by - or, for a game whose install disc
         // was merged into it (Watch_Dogs), the executable that skips the
         // install step.
@@ -242,7 +235,8 @@ void LaunchInstalledGame(const InstalledGame &game)
             else
                 dprintf("[launch] %08lX starts through %s\n", game.titleId, special);
         }
-        // default.xex, default.xbe, or a port's own .xex (issue #124).
+        // default.xex, default.xbe, or a port's own .xex (issue #124) - or
+        // itself, for one file added from Files.
         if (exe[0] == '\0' && !FolderGameExecutable(game.packagePath, exe, sizeof(exe)))
         {
             _snprintf(exe, sizeof(exe), "%s\\default.xex", game.packagePath);

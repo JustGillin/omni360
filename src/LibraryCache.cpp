@@ -248,7 +248,7 @@ bool SaveLibraryCache(const char *folders, const InstalledGame *games, int count
         const InstalledGame &g = games[i];
         // 2 and 4 were the DLC and title update flags, no longer kept; older
         // files' are ignored.
-        const unsigned char flags = g.folder ? 1 : 0;
+        const unsigned char flags = (g.folder ? 1 : 0) | (g.pinned ? 8 : 0);
         ok = WriteLong(f, g.titleId) && WriteLong(f, g.contentType) && WriteBytes(f, &flags, 1) &&
              WriteString(f, g.displayName) && WriteString(f, g.packagePath) &&
              WriteLong(f, g.titleThumbnailSize) && WriteBytes(f, g.titleThumbnail, g.titleThumbnailSize) &&
@@ -354,6 +354,7 @@ int LoadLibraryCache(const char *folders, InstalledGame *games, int maxGames, in
             break;
         }
         g.folder = (flags & 1) != 0;
+        g.pinned = (flags & 8) != 0;
         count++;
     }
     fclose(f);
@@ -395,7 +396,7 @@ static bool PutShelves(CacheBuffer *f, const char *folders, const KeptShelf *she
         for (int i = 0; ok && i < *shelf.count; ++i)
         {
             const InstalledGame &g = shelf.items[i];
-            const unsigned char flags = g.folder ? 1 : 0;
+            const unsigned char flags = (g.folder ? 1 : 0) | (g.pinned ? 8 : 0);
             ok = WriteLong(f, g.titleId) && WriteLong(f, g.contentType) && WriteBytes(f, &flags, 1) &&
                  WriteString(f, g.displayName) && WriteString(f, g.packagePath) &&
                  WriteBytes(f, &g.addedAt, sizeof(g.addedAt));
@@ -453,6 +454,7 @@ bool LoadShelfCache(const char *folders, KeptShelf *shelves, int shelfCount)
                  ReadString(f, g.packagePath, sizeof(g.packagePath)) &&
                  ReadBytes(f, &g.addedAt, sizeof(g.addedAt));
             g.folder = (flags & 1) != 0;
+            g.pinned = (flags & 8) != 0;
         }
         *shelf.count = ok ? (int)count : 0;
     }

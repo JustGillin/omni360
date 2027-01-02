@@ -161,6 +161,13 @@ static const char *OtherXexPick(const OtherXex &x, bool lone)
 
 bool FolderGameExecutable(const char *dir, char *out, size_t outSize)
 {
+    // One added from Files is its own, not a folder with one in it.
+    if (IsExecutablePath(dir) && IsFile(dir))
+    {
+        _snprintf(out, outSize, "%s", dir);
+        out[outSize - 1] = '\0';
+        return true;
+    }
     static const char *const defaults[] = { "default.xex", "default.xbe" };
     for (int i = 0; i < 2; ++i)
     {
@@ -749,6 +756,7 @@ bool ReadPinnedExecutable(const char *exe, bool asGame, InstalledGame *out)
     out->titleId = info.titleId;
     out->contentType = info.contentType;
     out->folder = true;
+    out->pinned = true;
     out->mediaId = info.contentType == GOD_CONTENT_XBOX_ORIGINAL ? 0 : info.mediaId;
     out->discNumber = info.discNumber;
     out->discCount = info.discCount;
@@ -801,7 +809,7 @@ int RemoveFolderGame(const InstalledGame &game)
     // holds this game - the scan, run again on just that folder, has to find
     // it there.
     const char *path = game.packagePath;
-    if (!game.folder || IsExecutablePath(path) || LastPart(path)[0] == '\0')
+    if (!game.folder || game.pinned || LastPart(path)[0] == '\0')
         return 0;
     InstalledGame check;
     if (EnumerateFolderGames(path, &check, 1, 0, IgnoreLog) != 1 || check.titleId != game.titleId ||

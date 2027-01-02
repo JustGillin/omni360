@@ -58,7 +58,7 @@ If your games are on more than one drive:
 
 **Where Omni360 looks**, on **Library**, lists every folder that's read for your games and apps:
 
-- To add a single `.xex` or `.xbe` without adding its whole folder (for example, one homebrew tool in a mixed folder or a specific executable beside several others), highlight it in **Storage → Browse files** and press **Y → Add to Games or Apps**, then pick Games, Apps, Homebrew, Emulators or Ports. Pins are kept in `GameMarks.txt` and survive rescans; take one back off with **Y → Remove from Games** (or whichever page it's on) in **Files** or on that page — the file itself stays on the drive.
+- To add one `.xex` or `.xbe` without its folder (a tool in a folder of other things, or a second one beside a game's own, which shows as `Crysis (game.xex)`), highlight it in **Storage → Browse files**, press **Y → Add to Games or Apps**, and pick Games, Apps, Homebrew, Emulators or Ports. **Y → Change where it's listed** moves it to another page, and **Y → Remove from Games** (or whichever page it's on), there or on that page, takes it off again; the file stays on the drive. If it's renamed or moved in **Browse files**, it stays listed. One on a USB drive that isn't plugged in when Omni360 scans is left out until it scans again with the drive in.
 
 - Every drive's **Content** folder, and every folder from **Where new things go**, is always looked in. These say **Always looked in**, and can't be removed here. To change where something installs, use **Settings → Downloads**.
 - **Add a folder** adds any other folder on the hard drive or a USB drive, and asks what's in it: games, homebrew, apps, emulators or ports. **A** on a folder you added opens its options: **Shown in** (the page its contents go on), **Scan depth**, **Change folder** and **Remove from this list**. **X** removes it too. Removing a folder only takes it off the list; nothing on the drive is deleted.
@@ -88,7 +88,7 @@ An **exFAT** or **NTFS** USB drive shows up in **Settings → Storage → Browse
 
 Covers, wallpapers, fonts, startup videos, music and trainers can be picked straight from one too. A folder of sounds can't: copy it to the hard drive first.
 
-**Copying and moving.** In **Browse files**, a copy or move runs in the background, one at a time, with its progress bar in the **Queue**. Once it's added, **View in the queue** goes there; **Stay here** keeps browsing.
+**Copying and moving.** In **Browse files**, a copy or move runs in the background, one at a time, with its progress bar in the **Queue**. Once it's added, **View in the queue** goes there; **Stay here** keeps browsing. When the last of them is done, Games and the other pages are read again if anything changed in their folders, so a game you copied in shows up and one you deleted goes. A rename does the same.
 
 **Memory units.** A memory unit in either memory unit slot shows up in **Browse files** as `Mu0:` or `Mu1:`, with the same file actions as the hard drive: copy, move, rename, new folder and delete. A slot with no memory unit in it is left out. Built-in flash memory (such as a 4 GB Slim's) also shows up as `OnBoardMU:`. Over FTP they are `/Mu0`, `/Mu1` and `/OnBoardMU`, so saves and profiles can be copied to and from a PC.
 

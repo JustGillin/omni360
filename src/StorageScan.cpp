@@ -436,6 +436,11 @@ static void Scan(StorageSnapshot &snap, const StorageScanRequest &req)
         StorageTitle *t = TitleRecord(snap, req.folders[f].titleId, d);
         if (t == NULL)
             continue;
+        if (req.folders[f].pinned)
+        {
+            t->items[STORAGE_GAME]++;
+            continue;
+        }
         const unsigned long long bytes = FolderSize(req.folders[f].path, NULL);
         t->bytes[STORAGE_GAME] += bytes;
         t->items[STORAGE_GAME]++;
@@ -780,7 +785,7 @@ bool RemoveTitleContent(unsigned long titleId, int drive, unsigned kindMask, uns
         for (int f = 0; f < req.folderCount && f < STORAGE_MAX_FOLDERS; ++f)
         {
             const StorageFolderGame &folder = req.folders[f];
-            if (folder.titleId != titleId || DriveOf(folder.path) != drive)
+            if (folder.pinned || folder.titleId != titleId || DriveOf(folder.path) != drive)
                 continue;
 
             if (UnsafeFolderGame(folder.path, req, roots, rootCount))
@@ -900,7 +905,8 @@ bool StorageTitleHasContent(unsigned long titleId)
     }
     for (int f = 0; f < req.folderCount && f < STORAGE_MAX_FOLDERS; ++f)
     {
-        if (req.folders[f].titleId == titleId && GetFileAttributesA(req.folders[f].path) != INVALID_FILE_ATTRIBUTES)
+        if (!req.folders[f].pinned && req.folders[f].titleId == titleId &&
+            GetFileAttributesA(req.folders[f].path) != INVALID_FILE_ATTRIBUTES)
             return true;
     }
     return false;
@@ -1024,7 +1030,7 @@ int ListTitleParts(unsigned long titleId, int drive, StoragePart *out, int max)
     for (int f = 0; f < req.folderCount && f < STORAGE_MAX_FOLDERS; ++f)
     {
         const StorageFolderGame &folder = req.folders[f];
-        if (folder.titleId != titleId || DriveOf(folder.path) != drive)
+        if (folder.pinned || folder.titleId != titleId || DriveOf(folder.path) != drive)
             continue;
         const char *slash = strrchr(folder.path, '\\');
         AddPart(out, max, count, STORAGE_PART_FOLDER_GAME, STORAGE_GAME, titleId, drive, folder.path,
@@ -1126,7 +1132,8 @@ bool RemoveStoragePart(const StoragePart &part, unsigned long long *freed)
     else if (part.source == STORAGE_PART_FOLDER_GAME)
     {
         for (int f = 0; f < req.folderCount && f < STORAGE_MAX_FOLDERS && !where; ++f)
-            where = req.folders[f].titleId == part.titleId && _stricmp(req.folders[f].path, part.path) == 0;
+            where = !req.folders[f].pinned && req.folders[f].titleId == part.titleId &&
+                    _stricmp(req.folders[f].path, part.path) == 0;
         if (where && UnsafeFolderGame(part.path, req, roots, rootCount))
             where = false;
     }

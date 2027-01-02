@@ -1,6 +1,9 @@
 #ifndef GAME_MARKS_H
 #define GAME_MARKS_H
 
+#include <string>
+#include <vector>
+
 #include <stddef.h>
 
 // ---------------------------------------------------------------------------
@@ -127,10 +130,15 @@ enum PinTarget
     PIN_PORTS,
     PIN_TARGET_COUNT
 };
+#define PINNED_PATH_MAX 255 // a longer path can't be pinned
 PinTarget PinnedTargetFor(const char *exePath);
 // target PIN_NONE removes the pin; another target moves it there.
 bool SetPinnedExecutable(const char *exePath, PinTarget target);
-int PinnedExecutableCount();
-bool PinnedExecutableAt(int index, char *pathOut, size_t pathSize, PinTarget *targetOut);
+// A page's, copied out: the reads of the drives ask on threads of their own.
+// Everything else here is the UI thread's.
+void PinnedExecutables(PinTarget target, std::vector<std::string> &out);
+// Files moved or renamed from, a file or a folder, to to - or deleted it,
+// with to NULL: the pins on it or in it go with it. Whether any changed.
+bool MovePinnedExecutables(const char *from, const char *to);
 
 #endif

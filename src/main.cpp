@@ -4781,6 +4781,12 @@ struct Shelf
 };
 
 static Shelf g_shelves[SHELF_COUNT];
+
+static bool ShelfHasPage(const Shelf &shelf)
+{
+    return shelf.pathCount > 0 || shelf.count > 0;
+}
+
 static const char *const kShelfKeys[SHELF_COUNT] = { APPS_PATH_KEY, HOMEBREW_PATH_KEY, EMULATORS_PATH_KEY,
                                                       PORTS_PATH_KEY };
 
@@ -4908,22 +4914,15 @@ static void ScanShelf(Shelf &shelf, ShelfKind kind)
             item.displayName[sizeof(item.displayName) - 1] = '\0';
         }
     }
-    const PinTarget wantPin = PinTargetForShelf(kind);
-    const int pinCount = PinnedExecutableCount();
-    for (int p = 0; p < pinCount && shelf.count < MAX_SHELF_ITEMS; ++p)
+    std::vector<std::string> pins;
+    PinnedExecutables(PinTargetForShelf(kind), pins);
+    for (size_t p = 0; p < pins.size() && shelf.count < MAX_SHELF_ITEMS; ++p)
     {
-        char pinPath[512];
-        PinTarget target = PIN_NONE;
-        if (!PinnedExecutableAt(p, pinPath, sizeof(pinPath), &target) || target != wantPin)
-            continue;
-        bool duplicate = false;
-        for (int i = 0; i < shelf.count && !duplicate; ++i)
-            duplicate = (_stricmp(shelf.items[i].packagePath, pinPath) == 0);
-        if (duplicate)
-            continue;
-        InstalledGame pinned;
-        if (ReadPinnedExecutable(pinPath, false, &pinned))
-            shelf.items[shelf.count++] = pinned;
+        bool found = false; // by its folder too
+        for (int i = 0; i < shelf.count && !found; ++i)
+            found = _stricmp(shelf.items[i].packagePath, pins[p].c_str()) == 0;
+        if (!found && ReadPinnedExecutable(pins[p].c_str(), false, &shelf.items[shelf.count]))
+            shelf.count++;
     }
     if (shelf.count > 1)
         qsort(shelf.items, shelf.count, sizeof(InstalledGame), CompareGamesByName);
@@ -4966,15 +4965,6 @@ static void KeptShelvesOf(Shelf *shelves, KeptShelf *kept, std::string &folders)
             _snprintf(depth, sizeof(depth), "@%d|", shelf.depths[p]);
             depth[sizeof(depth) - 1] = '\0';
             folders += std::string(shelf.paths[p]) + depth;
-        }
-        const PinTarget wantPin = PinTargetForShelf((ShelfKind)s);
-        const int pinCount = PinnedExecutableCount();
-        for (int p = 0; p < pinCount; ++p)
-        {
-            char pinPath[512];
-            PinTarget target = PIN_NONE;
-            if (PinnedExecutableAt(p, pinPath, sizeof(pinPath), &target) && target == wantPin)
-                folders += std::string("pin:") + pinPath + "|";
         }
     }
 }
@@ -6610,6 +6600,14 @@ static int ShowAddOnDetails(const char *heading, const char *message, const char
 
 static unsigned long long GameSortBytes(const InstalledGame &game, const StorageSnapshot *snap, int *budget,
                                         bool *unread);
+
+// The size of a file added from Files, asked of the drive once.
+static unsigned long long AddedFileBytes(const InstalledGame &game)
+{
+    int budget = 1;
+    bool unread = false;
+    return GameSortBytes(game, NULL, &budget, &unread);
+}
 
 // A game's or app's Details (issue #116), as DLC and title updates have
 // theirs: where it is - each disc's, for a set - its size where Storage has
@@ -8271,10 +8269,10 @@ static void RebuildLibraryView(Library &lib, bool group)
     {
         entries[i] = DiscEntryOf(lib.rawGames[i]);
         // An extracted game left in a content folder is a mod installed
-        // beside its original (issue #46), not a disc of it.
+        // beside its original (issue #46), not a disc of it. Nor is a file
+        // added from Files, which was asked for by itself.
         entries[i].alone = lib.rawGames[i].folder &&
-                           (InContentTypeFolder(lib.rawGames[i].packagePath) ||
-                            IsExecutablePath(lib.rawGames[i].packagePath));
+                           (lib.rawGames[i].pinned || InContentTypeFolder(lib.rawGames[i].packagePath));
     }
     MultiDiscAssignSets(entries, discs, set);
 
@@ -8326,8 +8324,8 @@ static void RebuildLibraryView(Library &lib, bool group)
         // An extracted game in a content folder (a modded Rock Band 3, issue
         // #46) would be named for that folder, 00007000: always the title's
         // name instead - marked as the extracted one beside another entry.
-        const bool inContent = InContentTypeFolder(game.packagePath);
-        if (shared && !inContent)
+        const bool inContent = !game.pinned && InContentTypeFolder(game.packagePath);
+        if (shared && !inContent && !game.pinned)
             continue;
         const char *listed = LookupTitleName(game.titleId);
         StoreGame store;
@@ -8340,7 +8338,17 @@ static void RebuildLibraryView(Library &lib, bool group)
         if (NamedStoreGame(game.titleId, game.displayName, &store) &&
             !(NamedStoreGame(game.titleId, listed, &named) && strcmp(named.name, store.name) == 0))
             listed = store.name;
-        if (listed != NULL)
+        if (shared && game.pinned)
+        {
+            // A file added from Files beside the game it came with: the name
+            // is both's, and the file's says which is which.
+            const char *file = strrchr(game.packagePath, '\\');
+            file = file != NULL ? file + 1 : game.packagePath;
+            const std::string name = listed != NULL ? listed : game.displayName;
+            if (_strnicmp(name.c_str(), file, name.size()) != 0) // named after it already
+                _snprintf(game.displayName, sizeof(game.displayName), "%s (%s)", name.c_str(), file);
+        }
+        else if (listed != NULL)
             _snprintf(game.displayName, sizeof(game.displayName), shared ? "%s (extracted)" : "%s", listed);
         else if (inContent)
             _snprintf(game.displayName, sizeof(game.displayName), "Title %08lX", game.titleId);
@@ -8379,6 +8387,24 @@ static void RebuildLibraryView(Library &lib, bool group)
             ImageTimerMs() - start);
 }
 
+// Whether one of the folder games listed is the one this executable starts.
+static bool FolderGameStartsFrom(const Library &lib, const char *exePath)
+{
+    for (int i = 0; i < lib.rawCount; ++i)
+    {
+        const InstalledGame &game = lib.rawGames[i];
+        const size_t length = strlen(game.packagePath);
+        // Right inside its folder, before the drive's asked which it starts.
+        if (!game.folder || game.pinned || _strnicmp(exePath, game.packagePath, length) != 0 ||
+            exePath[length] != '\\' || strchr(exePath + length + 1, '\\') != NULL)
+            continue;
+        char starts[600];
+        if (FolderGameExecutable(game.packagePath, starts, sizeof(starts)) && _stricmp(starts, exePath) == 0)
+            return true;
+    }
+    return false;
+}
+
 // The library's folders read into the list, named and sorted. Nothing drawn
 // and nothing asked of the UI, so startup runs it on a thread of its own
 // while the loading screen animates, or behind the library kept from last
@@ -8403,34 +8429,14 @@ static void ReadLibrary(Library &lib, const LibraryFolders &folders)
         dprintf("Found %d installed games under %s\n", lib.folderFound[p], folders.paths[p]);
     }
 
-    const int pinCount = PinnedExecutableCount();
-    for (int p = 0; p < pinCount && lib.rawCount < MAX_INSTALLED_GAMES; ++p)
+    // The executables added from Files, less any a folder's game starts from.
+    std::vector<std::string> pins;
+    PinnedExecutables(PIN_GAMES, pins);
+    for (size_t p = 0; p < pins.size() && lib.rawCount < MAX_INSTALLED_GAMES; ++p)
     {
-        char pinPath[512];
-        PinTarget target = PIN_NONE;
-        if (!PinnedExecutableAt(p, pinPath, sizeof(pinPath), &target) || target != PIN_GAMES)
-            continue;
-        bool duplicate = false;
-        for (int i = 0; i < lib.rawCount && !duplicate; ++i)
-        {
-            const InstalledGame &existing = lib.rawGames[i];
-            if (_stricmp(existing.packagePath, pinPath) == 0)
-            {
-                duplicate = true;
-            }
-            else if (existing.folder && !IsExecutablePath(existing.packagePath))
-            {
-                char resolved[600];
-                if (FolderGameExecutable(existing.packagePath, resolved, sizeof(resolved)) &&
-                    _stricmp(resolved, pinPath) == 0)
-                    duplicate = true;
-            }
-        }
-        if (duplicate)
-            continue;
-        InstalledGame pinned;
-        if (ReadPinnedExecutable(pinPath, true, &pinned))
-            lib.rawGames[lib.rawCount++] = pinned;
+        if (!FolderGameStartsFrom(lib, pins[p].c_str()) &&
+            ReadPinnedExecutable(pins[p].c_str(), true, &lib.rawGames[lib.rawCount]))
+            lib.rawCount++;
     }
 
     RebuildLibraryView(lib, folders.groupDiscs);
@@ -8504,7 +8510,7 @@ static const InstalledGame *LibraryCopyOfDisc(const DiscInfo &disc)
     for (int i = 0; i < g_appLibrary->rawCount; ++i)
     {
         const InstalledGame &game = g_appLibrary->rawGames[i];
-        if (game.titleId != disc.titleId || (game.folder && InContentTypeFolder(game.packagePath)))
+        if (game.titleId != disc.titleId || game.pinned || (game.folder && InContentTypeFolder(game.packagePath)))
             continue;
         const bool same = disc.original ? game.contentType == GOD_CONTENT_XBOX_ORIGINAL
                                         : disc.mediaId != 0 && game.mediaId == disc.mediaId &&
@@ -8544,17 +8550,6 @@ static void LibraryFoldersKey(const LibraryFolders &list, char *out, size_t outS
         FormatScanDepth(list.paths[p], list.depths[p], folder, sizeof(folder));
         const size_t len = strlen(out);
         _snprintf(out + len, outSize - len, "%s%s", p > 0 ? "|" : "", folder);
-        out[outSize - 1] = '\0';
-    }
-    const int pinCount = PinnedExecutableCount();
-    for (int p = 0; p < pinCount; ++p)
-    {
-        char pinPath[512];
-        PinTarget target = PIN_NONE;
-        if (!PinnedExecutableAt(p, pinPath, sizeof(pinPath), &target) || target != PIN_GAMES)
-            continue;
-        const size_t len = strlen(out);
-        _snprintf(out + len, outSize - len, "%spin:%s", len > 0 ? "|" : "", pinPath);
         out[outSize - 1] = '\0';
     }
 }
@@ -19729,6 +19724,7 @@ static void FillStorageRequest(const Library &lib, const char *gamesPath, Storag
         // The whole game's folder, every disc of it.
         StorageFolderGame &f = request.folders[request.folderCount++];
         f.titleId = StorageKeyFor(lib.games[i]);
+        f.pinned = lib.games[i].pinned;
         FolderGameTopFolder(lib.games[i].packagePath, f.path, sizeof(f.path));
         // Its class for the Storage page's bar, as the library's filters
         // split games - and a folder game with no title ID is a homebrew
@@ -19745,12 +19741,15 @@ static void FillStorageRequest(const Library &lib, const char *gamesPath, Storag
             f.gameClass = STORAGE_GAME_360;
     }
     // The Apps, Homebrew, Emulators and Ports pages' items, each by its
-    // folder, so the Storage page can list them and show their share.
+    // folder, so the Storage page can list them and show their share. Not one
+    // added from Files: what its folder holds isn't all its own.
     for (int sh = 0; sh < SHELF_COUNT; ++sh)
     {
         const Shelf &shelf = ShelfFor(kShelfFolderKinds[sh]);
         for (int i = 0; i < shelf.count && request.homebrewCount < STORAGE_MAX_HOMEBREW; ++i)
         {
+            if (shelf.items[i].pinned)
+                continue;
             StorageHomebrew &h = request.homebrew[request.homebrewCount++];
             h.key = StorageAppFolder(shelf.items[i], h.path, sizeof(h.path));
         }
@@ -19777,17 +19776,31 @@ static void NoteStorageFolders(const Library &lib, const char *gamesPath)
     SetStorageScanFolders(request);
 }
 
+// The library's entry for a title in Storage (StorageKeyFor), -1 if none. One
+// added from Files shares the key with the game it came with, which is what
+// Storage counted, so it's only the answer when there's no other.
+static int StorageGameIndex(const Library &lib, unsigned long titleId)
+{
+    int added = -1;
+    for (int i = 0; i < lib.count; ++i)
+    {
+        if (StorageKeyFor(lib.games[i]) != titleId)
+            continue;
+        if (!lib.games[i].pinned)
+            return i;
+        if (added < 0)
+            added = i;
+    }
+    return added;
+}
+
 // A title's name for the scan's log: the library's - which names Original
 // Xbox games too - then the bundled list's.
 static const Library *g_storageNamesFrom = NULL;
 static const char *StorageTitleName(unsigned long titleId)
 {
-    for (int i = 0; g_storageNamesFrom != NULL && i < g_storageNamesFrom->count; ++i)
-    {
-        if (StorageKeyFor(g_storageNamesFrom->games[i]) == titleId)
-            return g_storageNamesFrom->games[i].displayName;
-    }
-    return LookupTitleName(titleId);
+    const int game = g_storageNamesFrom != NULL ? StorageGameIndex(*g_storageNamesFrom, titleId) : -1;
+    return game >= 0 ? g_storageNamesFrom->games[game].displayName : LookupTitleName(titleId);
 }
 
 // A finished scan, into the log once - for checking it against the drive
@@ -21707,7 +21720,8 @@ static void FocusSidebar(Shell &shell)
 }
 
 // Not in the sidebar. It lists its own group and nothing else: Games, Apps,
-// Homebrew or Emulators while each has folders set, and below a divider the
+// Homebrew or Emulators while each has folders set - or a file added to it
+// from Files, which can come from anywhere - and below a divider the
 // Queue - where what's installing into them is. Home, the Store and Settings
 // are reached from Home's nav row instead (the Queue is there too).
 static bool PageHidden(ShellPage page)
@@ -21716,7 +21730,7 @@ static bool PageHidden(ShellPage page)
         return !g_sidebarKinds || g_kindTypes < 2 || g_kindCount[KindPageFilter(page)] == 0;
     ShelfKind shelf;
     if (ShelfForPage(page, &shelf))
-        return g_shelves[shelf].pathCount == 0;
+        return !ShelfHasPage(g_shelves[shelf]);
     // Favourites is listed even with none, so there's somewhere that says
     // how to make one.
     return page != SHELL_PAGE_LIBRARY && page != SHELL_PAGE_FAVOURITES && page != SHELL_PAGE_QUEUE;
@@ -24415,6 +24429,17 @@ static void LookForContent(void *with)
     SayDone(&ask.done);
 }
 
+// Whether the library has a copy of the title that Storage can remove: not
+// only a file added from Files, which leaves its page as one that isn't
+// installed has it, for what DLC and updates there are.
+static bool StorageHasGame(const Library &lib, unsigned long titleId)
+{
+    for (int i = 0; i < lib.count; ++i)
+        if (lib.games[i].titleId == titleId && !lib.games[i].pinned)
+            return true;
+    return false;
+}
+
 // Whether the game page offers Manage: something of the game - the game,
 // DLC, an update - is on a drive. Looked for on the drive, so DLC for a game
 // played from its disc counts; asked again only when the game, the library
@@ -24433,7 +24458,7 @@ static bool GamePageManages(const Library &lib)
         title = g_pageTitleId;
         libraryGeneration = g_libraryGeneration;
         removals = g_storageRemovals;
-        const bool inLibrary = title != 0 && LibraryGameByTitleId(lib, title) != NULL;
+        const bool inLibrary = title != 0 && StorageHasGame(lib, title);
         wanted = title != 0 && !inLibrary;
         manages = inLibrary || (sameGame && wanted && manages); // as it was, until the answer
         if (inLibrary)
@@ -24442,7 +24467,7 @@ static bool GamePageManages(const Library &lib)
     if (asking && IsDone(&ask.done))
     {
         asking = false;
-        if (ask.titleId == title && !wanted && LibraryGameByTitleId(lib, title) == NULL)
+        if (ask.titleId == title && !wanted && !StorageHasGame(lib, title))
             manages = ask.there;
     }
     if (wanted && !asking)
@@ -28788,10 +28813,16 @@ static const char *HomeNameDetail(const HomePageView &view, const Library &lib, 
     }
     if (o[UI_OPT_NAME_SIZE_ON_DRIVE])
     {
-        // From the Storage page's last look round the drives, if there's been one.
+        // From the Storage page's last look round the drives, if there's been
+        // one - or the file's own, for one added from Files.
         unsigned long long bytes = 0;
-        const StorageSnapshot *snap = StorageSnapshotAcquire();
-        if (snap != NULL)
+        const int entry = tile.entry - 1;
+        const bool added = entry >= 0 && entry < lib.count && lib.games[entry].titleId == titleId &&
+                           lib.games[entry].pinned;
+        const StorageSnapshot *snap = added ? NULL : StorageSnapshotAcquire();
+        if (added)
+            bytes = AddedFileBytes(lib.games[entry]);
+        else if (snap != NULL)
         {
             for (int i = 0; i < snap->titleCount; ++i)
                 if (snap->titles[i].titleId == titleId)
@@ -31878,8 +31909,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     const bool favourite = IsFavourite(titleId, name);
     const bool hidden = IsHidden(titleId, name);
     const bool renamed = RenamedTo(titleId, name) != NULL;
-    const bool isExePin = IsExecutablePath(lib.games[index].packagePath);
-    const bool pinnedGame = isExePin && PinnedTargetFor(lib.games[index].packagePath) == PIN_GAMES;
+    const bool pinned = lib.games[index].pinned; // one file added from Files
 
     enum
     {
@@ -31943,7 +31973,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     char launchFolder[512];
     _snprintf(launchFolder, sizeof(launchFolder), "%s", lib.games[index].packagePath);
     launchFolder[sizeof(launchFolder) - 1] = '\0';
-    if (lib.games[index].folder && !isExePin && lib.games[index].contentType != GOD_CONTENT_XBOX_ORIGINAL)
+    if (lib.games[index].folder && !pinned && lib.games[index].contentType != GOD_CONTENT_XBOX_ORIGINAL)
     {
         labels[count] = Tr(STR_LAUNCH_FILE);
         options[count++] = OPTION_LAUNCH_FILE;
@@ -32002,24 +32032,28 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
     options[count++] = OPTION_DETAILS;
     // To this kind of game's folder in Where new things go. Not an extracted
     // game in a content type folder, which may share it with the original,
-    // nor an executable pinned from Files.
-    if (!isExePin && !(lib.games[index].folder && InContentTypeFolder(lib.games[index].packagePath)))
+    // nor a file added from Files.
+    if (!pinned && !(lib.games[index].folder && InContentTypeFolder(lib.games[index].packagePath)))
     {
         labels[count] = Tr(STR_MOVE_TO_DEFAULT);
         options[count++] = OPTION_MOVE_DEFAULT;
     }
     char unpinLabel[64];
     unpinLabel[0] = '\0';
-    if (pinnedGame)
+    if (pinned)
     {
         TrFormat(unpinLabel, sizeof(unpinLabel), STR_FILES_REMOVE_FROM_PAGE, Tr(STR_NAV_GAMES));
         unpinLabel[sizeof(unpinLabel) - 1] = '\0';
         labels[count] = unpinLabel;
         options[count++] = OPTION_UNPIN;
     }
-    // Last, as on the page: its parts on every drive.
-    labels[count] = Tr(STR_STORAGE_MANAGE_SHORT);
-    options[count++] = OPTION_MANAGE;
+    // Last, as on the page: its parts on every drive. A file added from Files
+    // isn't one of them.
+    if (!pinned)
+    {
+        labels[count] = Tr(STR_STORAGE_MANAGE_SHORT);
+        options[count++] = OPTION_MANAGE;
+    }
 
     char message[320] = "";
     if (renamed)
@@ -32160,11 +32194,7 @@ static void LibraryGameOptions(Shell &shell, Library &lib, int index, const char
             ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
         else
         {
-            ScanLibrary(lib, gamesPath);
-            SaveLibrary(lib, gamesPath);
-            RefreshGameMarks(lib);
-            if (shell.librarySelected >= lib.count)
-                shell.librarySelected = lib.count > 0 ? lib.count - 1 : 0;
+            shell.rescanLibrary = true;
             char msg[96];
             TrFormat(msg, sizeof(msg), STR_FILES_REMOVED_FROM_PAGE, Tr(STR_NAV_GAMES));
             msg[sizeof(msg) - 1] = '\0';
@@ -32452,7 +32482,9 @@ static int CompareSorted(const void *a, const void *b)
 static unsigned long long GameSortBytes(const InstalledGame &game, const StorageSnapshot *snap, int *budget,
                                         bool *unread)
 {
-    if (FilterOfGame(game) == LIBRARY_FILTER_INDIE)
+    // Nor does Storage count one added from Files: what it has under the title
+    // ID is the game the file came with.
+    if (game.pinned || FilterOfGame(game) == LIBRARY_FILTER_INDIE)
     {
         const GameFileFacts *f = GameFilesOf(game, budget);
         if (f == NULL)
@@ -33000,7 +33032,7 @@ static ItemPageResult OpenShelfItemPage(Shell &shell, Shelf &shelf, int kind)
     return ITEM_PAGE_DONE;
 }
 
-static void ShelfItemOptions(Shelf &shelf)
+static void ShelfItemOptions(Shell &shell, Shelf &shelf)
 {
     if (shelf.selected < 0 || shelf.selected >= shelf.count)
         return;
@@ -33015,10 +33047,7 @@ static void ShelfItemOptions(Shelf &shelf)
     const bool renamed = RenamedTo(titleId, name) != NULL;
     const bool favourite = IsFavourite(titleId, name);
     const AppHidden hidden = AppHiddenFrom(titleId, name);
-    const int shelfIdx = (int)(&shelf - g_shelves);
-    const bool validShelf = (shelfIdx >= 0 && shelfIdx < SHELF_COUNT);
-    const PinTarget shelfPin = validShelf ? PinTargetForShelf((ShelfKind)shelfIdx) : PIN_NONE;
-    const bool pinnedItem = (shelfPin != PIN_NONE && PinnedTargetFor(item.packagePath) == shelfPin);
+    const PinTarget page = PinTargetForShelf((ShelfKind)(&shelf - g_shelves));
 
     // As a game's Options have them, less what only a game has: favourite,
     // a collection, its name, its art (by its cover's key, #77), its details,
@@ -33063,9 +33092,9 @@ static void ShelfItemOptions(Shelf &shelf)
     ADD_APP_OPTION(APP_DETAILS, Tr(STR_GAME_DETAILS), UI_ICON_FILE);
     char unpinLabel[64];
     unpinLabel[0] = '\0';
-    if (pinnedItem)
+    if (item.pinned)
     {
-        TrFormat(unpinLabel, sizeof(unpinLabel), STR_FILES_REMOVE_FROM_PAGE, PinTargetPageName(shelfPin));
+        TrFormat(unpinLabel, sizeof(unpinLabel), STR_FILES_REMOVE_FROM_PAGE, PinTargetPageName(page));
         unpinLabel[sizeof(unpinLabel) - 1] = '\0';
         ADD_APP_OPTION(APP_UNPIN, unpinLabel, UI_ICON_UNDO);
     }
@@ -33106,27 +33135,16 @@ static void ShelfItemOptions(Shelf &shelf)
         hide = ShowAlertListUI(shown, NULL, wheres, whereNotes, APP_HIDDEN_COUNT, hidden);
     }
     ReleaseDialogBackdrop();
-    if (option == APP_UNPIN && validShelf)
+    if (option == APP_UNPIN)
     {
-        char exePath[512];
-        _snprintf(exePath, sizeof(exePath), "%s", item.packagePath);
-        exePath[sizeof(exePath) - 1] = '\0';
-        if (!SetPinnedExecutable(exePath, PIN_NONE))
+        if (!SetPinnedExecutable(item.packagePath, PIN_NONE))
         {
             ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
             return;
         }
-        if (g_appLibrary != NULL)
-            RescanShelves(*g_appLibrary);
-        else
-        {
-            ScanShelf(shelf, (ShelfKind)shelfIdx);
-            KeepShelves(g_shelves);
-        }
-        if (shelf.selected >= shelf.count)
-            shelf.selected = shelf.count > 0 ? shelf.count - 1 : 0;
+        shell.rescanShelves = true;
         char msg[96];
-        TrFormat(msg, sizeof(msg), STR_FILES_REMOVED_FROM_PAGE, PinTargetPageName(shelfPin));
+        TrFormat(msg, sizeof(msg), STR_FILES_REMOVED_FROM_PAGE, PinTargetPageName(page));
         msg[sizeof(msg) - 1] = '\0';
         ShowShellToast(msg, shown, UI_TOAST_SUCCESS, UI_SOUND_UNMARK);
         return;
@@ -35133,17 +35151,91 @@ static void EnsureFolderGamesScanned(bool ogDrive = false)
     }
 }
 
+// ---------------------------------------------------------------------------
+// Files' changes, on the library and the pages
+// ---------------------------------------------------------------------------
+
+// One of them under the other, or the same.
+static bool PathsMeet(const char *a, const char *b)
+{
+    size_t la = strlen(a), lb = strlen(b);
+    while (la > 0 && a[la - 1] == '\\')
+        la--;
+    while (lb > 0 && b[lb - 1] == '\\')
+        lb--;
+    const size_t n = la < lb ? la : lb;
+    const char *longer = la < lb ? b : a;
+    return n > 0 && _strnicmp(a, b, n) == 0 && (la == lb || longer[n] == '\\');
+}
+
+static bool g_filesChangedLibrary = false, g_filesChangedShelves = false;
+
+// Something at path came, went or changed: the lists read from a folder it's
+// in, or that holds it, are out of date. So are they when it's a folder they'd
+// have been read from, had it been there: a drive's Content, or the one a
+// kind installs to.
+static void NoteFilesChange(const char *path)
+{
+    for (int i = 0; i < g_libraryFolders.count && !g_filesChangedLibrary; ++i)
+        g_filesChangedLibrary = PathsMeet(path, g_libraryFolders.paths[i]);
+    for (int d = 0; LibraryDrive(d) != NULL && !g_filesChangedLibrary; ++d)
+        g_filesChangedLibrary = PathsMeet(path, (std::string(LibraryDrive(d)) + CONTENT_BASE_SUFFIX).c_str());
+    for (int s = 0; s < SHELF_COUNT && !g_filesChangedShelves; ++s)
+    {
+        for (int p = 0; p < g_shelves[s].pathCount && !g_filesChangedShelves; ++p)
+            g_filesChangedShelves = PathsMeet(path, g_shelves[s].paths[p]);
+        char install[MAX_TEXT_LENGTH];
+        int depth;
+        bool isSet;
+        KindInstallFolder(kShelfFolderKinds[s], install, sizeof(install), &depth, &isSet);
+        g_filesChangedShelves = g_filesChangedShelves || PathsMeet(path, install);
+    }
+}
+
+// source is at dest now, or deleted with dest NULL.
+static void FilesMoved(const char *source, const char *dest)
+{
+    NoteFilesChange(source);
+    if (dest != NULL)
+        NoteFilesChange(dest);
+    if (MovePinnedExecutables(source, dest)) // added from Files: on any page, from anywhere
+        g_filesChangedLibrary = g_filesChangedShelves = true;
+}
+
+// Once the last of Files' jobs is done: a game still being copied would be
+// listed from what there is of it, and the drive is busy.
+static void TakeFilesChanges(Shell &shell)
+{
+    if ((!g_filesChangedLibrary && !g_filesChangedShelves) || PendingFileJobCount() > 0)
+        return;
+    ForgetFoldersSeen(); // one of the lists' folders can have come or gone
+    shell.rescanLibrary = shell.rescanLibrary || g_filesChangedLibrary;
+    shell.rescanShelves = shell.rescanShelves || g_filesChangedShelves;
+    g_filesChangedLibrary = g_filesChangedShelves = false;
+}
+
 static void HandleFinishedDownloads(Shell &shell, bool &haveAuth)
 {
     QueueJobSnapshot job;
 
     // A copy, move or delete: the file manager's folders are listed again,
     // and the Storage page measures again when it's next shown.
-    bool movedGame = false, deleted = false;
-    while (TakeFinishedFileJob(&job, &movedGame, &deleted))
+    FinishedFileJob file;
+    while (TakeFinishedFileJob(&job, &file))
     {
         shell.stale = true;
         shell.filesStale = true;
+        // However it ended: one stopped partway can have moved or deleted some.
+        const bool movedGame = file.kind == FILE_JOB_MOVE_GAME, deleted = file.kind == FILE_JOB_DELETE;
+        if (deleted)
+            FilesMoved(file.source, NULL);
+        else if (file.kind == FILE_JOB_COPY)
+            NoteFilesChange(file.destFolder);
+        else if (file.kind == FILE_JOB_MOVE || movedGame)
+        {
+            const char *slash = strrchr(file.source, '\\');
+            FilesMoved(file.source, (std::string(file.destFolder) + (slash != NULL ? slash : "")).c_str());
+        }
         if (movedGame && (job.outcome == QUEUE_OUTCOME_INSTALLED || job.outcome == QUEUE_OUTCOME_PARTIAL))
         {
             shell.rescanLibrary = true;
@@ -35163,6 +35255,8 @@ static void HandleFinishedDownloads(Shell &shell, bool &haveAuth)
         ShowShellToast(job.resultText, message, done ? UI_TOAST_SUCCESS : UI_TOAST_ERROR,
                        !done ? UI_SOUND_ERROR : deleted ? UI_SOUND_DELETE : UI_SOUND_SUCCESS);
     }
+
+    TakeFilesChanges(shell);
 
     // A disc or game install: the game is new in the library, or it isn't.
     while (TakeFinishedDiscJob(&job) || TakeFinishedGameJob(&job))
@@ -35497,15 +35591,12 @@ static int CompareStorageRows(const void *a, const void *b)
 // list's - or its ID.
 static void StorageTitleNameFor(const Library &lib, unsigned long titleId, int *libraryIndex, char *out, size_t outSize)
 {
-    *libraryIndex = -1;
     const char *name = NULL;
-    for (int i = 0; i < lib.count && name == NULL; ++i)
-    {
-        if (StorageKeyFor(lib.games[i]) != titleId)
-            continue;
-        *libraryIndex = i;
-        name = (i < MAX_INSTALLED_GAMES && g_shownNames[i] != NULL) ? g_shownNames[i] : lib.games[i].displayName;
-    }
+    const int game = StorageGameIndex(lib, titleId);
+    *libraryIndex = game;
+    if (game >= 0)
+        name = (game < MAX_INSTALLED_GAMES && g_shownNames[game] != NULL) ? g_shownNames[game]
+                                                                          : lib.games[game].displayName;
     StoreGame store;
     if (name == NULL && StoreGameByTitleId(titleId, &store) && store.name != NULL && store.name[0] != '\0')
         name = store.name;
@@ -36305,6 +36396,8 @@ static void BuildStorageItems(const Shell &shell, const Library &lib, int drive)
         for (int i = 0; i < g_shelves[s].count && g_storageItemCount < STORAGE_ITEMS_MAX; ++i)
         {
             const InstalledGame &app = g_shelves[s].items[i];
+            if (app.pinned)
+                continue;
             char folder[512];
             const unsigned long key = StorageAppFolder(app, folder, sizeof(folder));
             int at = 0;
@@ -37243,6 +37336,8 @@ static void RenameSelectedFile(Shell &shell)
         ShowMessageUI(Tr(STR_FILES_COULDNT_RENAME), Tr(STR_FILES_NAME_TAKEN_OR_IN_USE), name);
         return;
     }
+    FilesMoved(source, dest);
+    TakeFilesChanges(shell);
     ClearFilesMarks(pane);
     shell.filesStale = true;
     SelectFilesName(shell, pane, name);
@@ -37292,38 +37387,35 @@ static void InstallIsoFile(Shell &shell, const FolderEntry &entry, const char *g
     StartInstall(info, name, DiscInstalledAnywhere(gamesPath, info), gamesPath, path);
 }
 
-// Pin a .xex or .xbe straight from Files into Games, Apps, Homebrew,
-// Emulators or Ports, or remove an existing pin.
-static void PinFilesExecutable(Library &lib, const char *gamesPath, const char *filePath, const char *fileName,
-                               bool removeOnly)
+// Y -> Add to Games or Apps on an .xex or .xbe: that one file on a page of
+// its own choosing, without its folder being added in Settings. The page is
+// read again behind Files. remove takes it off the page it's on.
+static void PinFilesExecutable(Shell &shell, const Library &lib, const char *filePath, const char *fileName, bool remove)
 {
     const PinTarget current = PinnedTargetFor(filePath);
     PinTarget chosen = PIN_NONE;
-    if (!removeOnly)
+    if (!remove)
     {
-        static const StringId kNotes[PIN_TARGET_COUNT] = {
-            STR_FOLDER_GAMES_HELP, STR_FOLDER_APPS_HELP, STR_FOLDER_HOMEBREW_HELP,
-            STR_FOLDER_EMULATORS_HELP, STR_FOLDER_PORTS_HELP
-        };
         const char *labels[PIN_TARGET_COUNT];
-        const char *notes[PIN_TARGET_COUNT];
         for (int i = 0; i < PIN_TARGET_COUNT; ++i)
-        {
             labels[i] = PinTargetPageName((PinTarget)i);
-            notes[i] = Tr(kNotes[i]);
-        }
-        const int focus = (current >= 0 && current < PIN_TARGET_COUNT) ? (int)current : 0;
-        const int picked = ShowAlertListUI(Tr(STR_FILES_WHERE_TO_LIST), fileName, labels, notes,
-                                           PIN_TARGET_COUNT, focus);
-        if (picked < 0 || picked >= PIN_TARGET_COUNT)
+        const int picked = ShowAlertListUI(Tr(STR_FILES_WHERE_TO_LIST), fileName, labels, NULL, PIN_TARGET_COUNT,
+                                           current != PIN_NONE ? current : 0);
+        if (picked < 0 || picked == current)
             return;
         chosen = (PinTarget)picked;
-        if (chosen == current)
+
+        // On that page already, by its folder: taking it off again would do
+        // nothing.
+        bool listed = chosen == PIN_GAMES && FolderGameStartsFrom(lib, filePath);
+        for (int s = 0; s < SHELF_COUNT && !listed && g_shelvesRead; ++s)
+            for (int i = 0; PinTargetForShelf((ShelfKind)s) == chosen && i < g_shelves[s].count && !listed; ++i)
+                listed = _stricmp(g_shelves[s].items[i].packagePath, filePath) == 0;
+        if (listed)
+        {
+            ShowShellToast(Tr(STR_ALREADY_ADDED), labels[chosen], UI_TOAST_INFO);
             return;
-    }
-    else if (current == PIN_NONE)
-    {
-        return;
+        }
     }
 
     if (!SetPinnedExecutable(filePath, chosen))
@@ -37331,26 +37423,23 @@ static void PinFilesExecutable(Library &lib, const char *gamesPath, const char *
         ShowShellToast(Tr(STR_NOT_SAVED), Tr(STR_GAMEMARKS_TXT_COULD_NOT_BE), UI_TOAST_ERROR);
         return;
     }
-    if (current == PIN_GAMES || chosen == PIN_GAMES)
+    const PinTarget touched[2] = { current, chosen };
+    for (int i = 0; i < 2; ++i)
     {
-        ScanLibrary(lib, gamesPath);
-        SaveLibrary(lib, gamesPath);
+        if (touched[i] == PIN_GAMES)
+            shell.rescanLibrary = true;
+        else if (touched[i] != PIN_NONE)
+            shell.rescanShelves = true;
     }
-    if ((current != PIN_NONE && current != PIN_GAMES) || (chosen != PIN_NONE && chosen != PIN_GAMES))
-    {
-        RescanShelves(lib);
-    }
-    char msg[96];
-    if (chosen == PIN_NONE)
-        TrFormat(msg, sizeof(msg), STR_FILES_REMOVED_FROM_PAGE, PinTargetPageName(current));
-    else
-        TrFormat(msg, sizeof(msg), STR_FILES_ADDED_TO_PAGE, PinTargetPageName(chosen));
-    msg[sizeof(msg) - 1] = '\0';
-    ShowShellToast(msg, fileName, UI_TOAST_SUCCESS, chosen == PIN_NONE ? UI_SOUND_UNMARK : UI_SOUND_MARK);
+    char message[96];
+    TrFormat(message, sizeof(message), remove ? STR_FILES_REMOVED_FROM_PAGE : STR_FILES_ADDED_TO_PAGE,
+             PinTargetPageName(remove ? current : chosen));
+    message[sizeof(message) - 1] = '\0';
+    ShowShellToast(message, fileName, UI_TOAST_SUCCESS, remove ? UI_SOUND_UNMARK : UI_SOUND_MARK);
 }
 
 // Y: what can be done to what's ticked - or the highlighted entry - as a list.
-static void FilesActions(Shell &shell, Library &lib, const char *gamesPath)
+static void FilesActions(Shell &shell, const Library &lib, const char *gamesPath)
 {
     const int pane = shell.filesPane;
     if (shell.filesPath[pane][0] == '\0')
@@ -37371,7 +37460,8 @@ static void FilesActions(Shell &shell, Library &lib, const char *gamesPath)
     char pinPath[MAX_TEXT_LENGTH] = "";
     char unpinLabel[64] = "";
     if (count == 1 && !disc && FilesEntryStarts(L.entries[targets[0]]) &&
-        FolderChild(shell.filesPath[pane], L.entries[targets[0]].name, pinPath, sizeof(pinPath)))
+        FolderChild(shell.filesPath[pane], L.entries[targets[0]].name, pinPath, sizeof(pinPath)) &&
+        strlen(pinPath) <= PINNED_PATH_MAX)
     {
         const PinTarget pinned = PinnedTargetFor(pinPath);
         labels[n] = Tr(pinned == PIN_NONE ? STR_FILES_ADD_TO_LIBRARY : STR_FILES_MOVE_IN_LIBRARY);
@@ -37427,8 +37517,8 @@ static void FilesActions(Shell &shell, Library &lib, const char *gamesPath)
     switch (actions[picked])
     {
     case ACT_INSTALL:    InstallIsoFile(shell, L.entries[targets[0]], gamesPath); break;
-    case ACT_PIN:        PinFilesExecutable(lib, gamesPath, pinPath, L.entries[targets[0]].name, false); break;
-    case ACT_UNPIN:      PinFilesExecutable(lib, gamesPath, pinPath, L.entries[targets[0]].name, true); break;
+    case ACT_PIN:        PinFilesExecutable(shell, lib, pinPath, L.entries[targets[0]].name, false); break;
+    case ACT_UNPIN:      PinFilesExecutable(shell, lib, pinPath, L.entries[targets[0]].name, true); break;
     case ACT_COPY:       QueueFilesCopy(shell, FILE_JOB_COPY); break;
     case ACT_MOVE:       QueueFilesCopy(shell, FILE_JOB_MOVE); break;
     case ACT_RENAME:     RenameSelectedFile(shell); break;
@@ -37444,7 +37534,7 @@ static void FilesActions(Shell &shell, Library &lib, const char *gamesPath)
 }
 
 // The page's input. True if something took over the screen.
-static bool FilesInput(Shell &shell, const UiInput &input, Library &lib, const char *gamesPath)
+static bool FilesInput(Shell &shell, const UiInput &input, const Library &lib, const char *gamesPath)
 {
     RefreshFiles(shell);
     const WORD pressed = input.pressed;
@@ -37777,6 +37867,9 @@ static StorageListView MakeStoragePartsView(const Shell &shell, const Library &l
     bool hasGame = false;
     for (int i = 0; i < g_storagePartCount; ++i)
         hasGame = hasGame || g_storageParts[i].kind == STORAGE_GAME || g_storageParts[i].kind == STORAGE_DISC_INSTALL;
+    // Nor does one added from Files have a part here, but it's installed.
+    for (int i = 0; i < lib.count && !hasGame; ++i)
+        hasGame = lib.games[i].pinned && StorageKeyFor(lib.games[i]) == shell.storagePartsTitle;
     view.note = Tr(hasGame ? STR_STORAGE_PARTS_NOTE : STR_STORAGE_PARTS_NOTE_NO_GAME);
     return view;
 }
@@ -37815,12 +37908,8 @@ static void ManageGameStorage(Shell &shell, const Library &lib, const char *game
     shell.storagePartsSelected = 0;
     shell.storagePartsScroll = 0;
     // titleId is Storage's key for it (StorageKeyFor).
-    const InstalledGame *game = NULL;
-    for (int i = 0; i < lib.count && game == NULL; ++i)
-        if (StorageKeyFor(lib.games[i]) == titleId)
-            game = &lib.games[i];
-    g_storagePartsLibrary = game != NULL ? (int)(game - lib.games) : -1;
-    SetStoragePartsIndie(game);
+    g_storagePartsLibrary = StorageGameIndex(lib, titleId);
+    SetStoragePartsIndie(g_storagePartsLibrary >= 0 ? &lib.games[g_storagePartsLibrary] : NULL);
     _snprintf(g_storagePartsName, sizeof(g_storagePartsName), "%s", name != NULL ? name : "");
     g_storagePartsName[sizeof(g_storagePartsName) - 1] = '\0';
     ReadStorageParts(shell);
@@ -38298,7 +38387,7 @@ static bool SameLibrary(const Library &a, const Library &b, int folderCount)
     for (int i = 0; i < a.rawCount; ++i)
     {
         const InstalledGame &x = a.rawGames[i], &y = b.rawGames[i];
-        if (x.titleId != y.titleId || x.contentType != y.contentType || x.folder != y.folder ||
+        if (x.titleId != y.titleId || x.contentType != y.contentType || x.folder != y.folder || x.pinned != y.pinned ||
             x.addedAt != y.addedAt || strcmp(x.packagePath, y.packagePath) != 0 || strcmp(x.displayName, y.displayName) != 0)
             return false;
     }
@@ -38667,6 +38756,26 @@ static void AnnounceScan(const Library &before, const Library &after, bool alway
                    progress.skipped > 0 ? UI_TOAST_INFO : UI_TOAST_SUCCESS);
 }
 
+// fresh in now's place, with the one picked still picked - or, once that's
+// gone, the one that was after it.
+static void TakeFreshShelf(Shelf &now, const Shelf &fresh)
+{
+    int selected = now.selected < fresh.count ? now.selected : fresh.count - 1;
+    for (int i = 0; i < fresh.count && now.selected >= 0 && now.selected < now.count; ++i)
+        if (strcmp(fresh.items[i].packagePath, now.items[now.selected].packagePath) == 0)
+            selected = i;
+    const int scroll = now.scroll;
+    const bool onView = now.onView, onFilters = now.onFilters, showHidden = now.showHidden;
+    const int place = now.place;
+    memcpy(&now, &fresh, sizeof(Shelf));
+    now.selected = selected > 0 ? selected : 0;
+    now.scroll = scroll;
+    now.onView = onView;
+    now.onFilters = onFilters;
+    now.showHidden = showHidden;
+    now.place = place;
+}
+
 // The apps' folders, read behind the lists kept from last time: whatever is
 // new or gone is taken, with the one picked on each page still picked. Once a
 // frame.
@@ -38686,20 +38795,7 @@ static void TakeShelvesReadBehind(Shell &shell, const Library &lib)
         if (same)
             continue;
         changed = true;
-        int selected = 0;
-        for (int i = 0; i < fresh.count && now.selected >= 0 && now.selected < now.count; ++i)
-            if (strcmp(fresh.items[i].packagePath, now.items[now.selected].packagePath) == 0)
-                selected = i;
-        const int scroll = now.scroll;
-        const bool onView = now.onView, onFilters = now.onFilters, showHidden = now.showHidden;
-        const int place = now.place;
-        memcpy(&now, &fresh, sizeof(Shelf));
-        now.selected = selected;
-        now.scroll = scroll;
-        now.onView = onView;
-        now.onFilters = onFilters;
-        now.showHidden = showHidden;
-        now.place = place;
+        TakeFreshShelf(now, fresh);
     }
     InterlockedExchange(&g_shelvesBehind, SHELVES_BEHIND_NONE);
     if (!changed)
@@ -38726,10 +38822,8 @@ static void PollLibraryRescan(Shell &shell, Library &lib, const char *gamesPath)
 
     if (g_rescan.shelves)
     {
-        // Selection and scroll start again, as they did when the pages were
-        // read in place.
         for (int s = 0; s < SHELF_COUNT; ++s)
-            memcpy(&g_shelves[s], &g_shelfFresh[s], sizeof(Shelf));
+            TakeFreshShelf(g_shelves[s], g_shelfFresh[s]);
         g_marksVersion++; // which are hidden from their pages
         g_shelfPathsNewer = false;
         RequestLibraryCovers(lib); // theirs are asked for after the library's
@@ -42211,7 +42305,7 @@ int main()
         // A shelf whose folders have just been cleared in Settings: back to
         // Games, which is the one page of the group that is always there.
         ShelfKind clearedShelf;
-        if (ShelfForPage(shell.page, &clearedShelf) && g_shelves[clearedShelf].pathCount == 0)
+        if (ShelfForPage(shell.page, &clearedShelf) && !ShelfHasPage(g_shelves[clearedShelf]))
             EnterPage(shell, SHELL_PAGE_LIBRARY, false);
 
         PublishSidebar(shell, lib);
@@ -42780,7 +42874,7 @@ int main()
                     if (FindHomeApp(home.recents[shell.homeSelected], &s, &i))
                     {
                         g_shelves[s].selected = i;
-                        ShelfItemOptions(g_shelves[s]);
+                        ShelfItemOptions(shell, g_shelves[s]);
                         TakeOpenInFiles(shell, lib, gamesPath); // Details' Open in file manager
                         acted = true;
                     }
@@ -43095,14 +43189,14 @@ int main()
                 // Its page, as X opens a game's; Y there is Options, as here.
                 if (OpenShelfItemPage(shell, shelf, kind) == ITEM_PAGE_OPTIONS)
                 {
-                    ShelfItemOptions(shelf);
+                    ShelfItemOptions(shell, shelf);
                     TakeOpenInFiles(shell, lib, gamesPath);
                 }
                 acted = true;
             }
             else if ((pressed & XINPUT_GAMEPAD_Y) && count > 0)
             {
-                ShelfItemOptions(shelf);
+                ShelfItemOptions(shell, shelf);
                 TakeOpenInFiles(shell, lib, gamesPath); // Details' Open in file manager
                 acted = true;
             }
