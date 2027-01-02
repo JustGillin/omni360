@@ -7,6 +7,7 @@ DESCRIPTION : the thread for the small jobs the page mustn't wait on. See
 
 #include "Behind.h"
 #include "LibraryCache.h"
+#include "SystemLink.h"
 #include "OutputConsole.h"
 
 #include <xtl.h>
@@ -123,5 +124,6 @@ void FinishWriting()
     FinishLibraryCacheWrite(5000);
     if (!FinishBehind(5000))
         dprintf("[behind] still busy after 5 s; leaving anyway\n");
+    SystemLinkSettled(); // leaving in order isn't the console stopping
     LogFlush();
 }

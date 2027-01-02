@@ -29,6 +29,7 @@ end-to-end on real hardware against a real 27-game library.
 #include "SharedTitle.h" // which game a name is, where two share a title ID
 #include "ScanProgress.h" // a library read's progress, issue #21
 #include "Launch.h"
+#include "SystemLink.h"
 #include "Trainers.h" // the cheat picker
 #include "LibraryCache.h"
 #include "Recents.h"
@@ -182,6 +183,7 @@ static bool StartsAtPowerOn();
 #define PLAY_TIME_KEY "play-time: "       // "off": don't count time played (the Guide plugin does); on unless turned off
 #define PLAY_TIME_FILE_NAME "PlayTime.txt" // the Guide plugin's count: GuidePlugin/main.cpp, beside its files
 #define GUIDE_TEMPS_KEY "guide-temps: "   // "off": hide temperatures, Title ID and TU version on the Guide's Home tab; on unless turned off
+#define SYSTEM_LINK_KEY "system-link: "   // where Silta360's plugin is, to start it with Omni360 (SystemLink.h); "off", or nothing, doesn't
 #define GUIDE_LIVE_KEY "guide-live: "     // "yes": GuidePlugin reports telemetry to the paired helper and accepts power commands
 #define TRAINER_MENU_KEY "trainer-menu: " // "back+rb", "back+lb", "lb+rb", "back+start" or "off": (GuidePlugin/) // the in-game trainer menu shortcut
 #define HOMEBREW_MIRROR_KEY "homebrew-mirror: " // for testing: homebrew from "http://PC:8000", a folder of the repo's .7z files
@@ -8712,6 +8714,7 @@ struct SettingsOutcome
     bool keysChanged;    // the saved keys were replaced or removed
     bool editHome;       // Edit Home: the caller goes to Home and edits it
     bool goHome;         // first setup ran again and ended on Go to Home
+    bool getSystemLink;  // Silta360's page in the Store
 };
 
 enum SettingsRow
@@ -8782,7 +8785,10 @@ enum SettingsRow
     SETTINGS_ROW_GUIDE_TEMPS,     // temperatures, Title ID and TU version on the Guide's Home tab
     SETTINGS_ROW_PLAY_TIME,       // the Guide plugin counting time played
     SETTINGS_ROW_GUIDE_LIVE,      // live telemetry and power controls through OmniDash
-    SETTINGS_ROW_TRAINER_MENU     // the in-game trainer menu's button pair
+    SETTINGS_ROW_TRAINER_MENU,    // the in-game trainer menu's button pair
+    SETTINGS_ROW_SYSTEM_LINK,     // Silta360 started with Omni360 (#212)
+    SETTINGS_ROW_SYSTEM_LINK_GET, // its page in the Store, while it isn't installed
+    SETTINGS_ROW_SYSTEM_LINK_OPEN // its own app
 };
 
 // A list hung from the focused row's control: one of count labels, with the
@@ -18345,6 +18351,224 @@ static void ToggleGuideLive()
         ShowAlertUI(Tr(STR_GUIDE_OLD), Tr(STR_GUIDE_OLD_DETAIL), NULL, NULL, NULL);
 }
 
+// ---- System Link over the internet (SystemLink.h)
+
+static const char *HomebrewKindFolder(int kind, bool *isSet);
+static const InstalledGame *SystemLinkApp(const char *plugin);
+static void PlayApp(const InstalledGame &app);
+static bool ConfirmLeaving();
+
+// Where Silta360 is: looked for behind the page, as a drive can take its time
+// to answer. Empty while it isn't installed, or isn't known to be yet.
+struct SystemLinkLook
+{
+    char places[3][MAX_TEXT_LENGTH]; // tried in order
+    char found[MAX_TEXT_LENGTH];
+    bool start;                      // and load it, if it's there
+    bool cut;                        // the console stopped as it was loaded last time: not again
+    SystemLinkStart started;
+};
+static SystemLinkLook g_systemLinkLook;
+static volatile long g_systemLinkLooked = 1; // 1 while none is under way
+static bool g_systemLinkLookTaken = true;
+static char g_systemLinkPlugin[MAX_TEXT_LENGTH] = "";
+
+static void LookForSystemLink(void *with)
+{
+    SystemLinkLook &look = *(SystemLinkLook *)with;
+    look.found[0] = '\0';
+    for (int i = 0; i < 3 && look.found[0] == '\0'; ++i)
+    {
+        if (look.places[i][0] != '\0' && FileExists(look.places[i]))
+            _snprintf(look.found, sizeof(look.found), "%s", look.places[i]);
+    }
+    look.found[sizeof(look.found) - 1] = '\0';
+    if (look.start && look.found[0] != '\0')
+    {
+        look.cut = SystemLinkStartCut();
+        if (!look.cut)
+            look.started = StartSystemLink(look.found);
+    }
+    SayDone(&g_systemLinkLooked);
+}
+
+// Whether Silta360 starts with Omni360, and if so from where.
+static bool SystemLinkOn(char *plugin, size_t size)
+{
+    GetSettingsPath(SYSTEM_LINK_KEY, "off", plugin, size);
+    if (_stricmp(plugin, "off") != 0)
+        return true;
+    plugin[0] = '\0';
+    return false;
+}
+
+static void AskForSystemLink(bool start)
+{
+    if (!g_systemLinkLookTaken)
+        return; // one's on its way
+    SystemLinkLook &look = g_systemLinkLook;
+    memset(&look, 0, sizeof(look));
+    const bool on = SystemLinkOn(look.places[0], sizeof(look.places[0]));
+    // Where the Store puts it, then one copied on by hand, by its folder's name.
+    bool set;
+    _snprintf(look.places[1], sizeof(look.places[1]), "%s\\" SYSTEM_LINK_FOLDER "\\" SYSTEM_LINK_PLUGIN,
+              HomebrewKindFolder(HOMEBREW_KIND_APP, &set));
+    look.places[1][sizeof(look.places[1]) - 1] = '\0';
+    const InstalledGame *app = SystemLinkApp(NULL);
+    if (app != NULL)
+    {
+        const char *file = strrchr(app->packagePath, '\\');
+        _snprintf(look.places[2], sizeof(look.places[2]), "%.*s\\" SYSTEM_LINK_PLUGIN,
+                  (int)(file - app->packagePath), app->packagePath);
+        look.places[2][sizeof(look.places[2]) - 1] = '\0';
+    }
+    look.start = start && on;
+    g_systemLinkLookTaken = false;
+    InterlockedExchange(&g_systemLinkLooked, 0);
+    RunBehind(LookForSystemLink, &look);
+}
+
+// Once a frame. Starts Silta360 a few seconds in, once the library and the
+// Store have had the drive, and says it did no harm a while after.
+#define SYSTEM_LINK_START_AFTER_MS  4000
+#define SYSTEM_LINK_SETTLED_MS     15000
+static DWORD g_systemLinkStartedAt = 0; // 0 for not since, or settled
+
+static void PollSystemLink()
+{
+    static DWORD first = 0;
+    static bool asked = false;
+    if (first == 0)
+        first = GetTickCount() | 1;
+    if (!asked && GetTickCount() - first >= SYSTEM_LINK_START_AFTER_MS)
+    {
+        asked = true;
+        AskForSystemLink(true);
+    }
+    if (g_systemLinkStartedAt != 0 && GetTickCount() - g_systemLinkStartedAt >= SYSTEM_LINK_SETTLED_MS)
+    {
+        g_systemLinkStartedAt = 0;
+        SystemLinkSettled();
+    }
+    if (g_systemLinkLookTaken || !IsDone(&g_systemLinkLooked))
+        return;
+    g_systemLinkLookTaken = true;
+    const SystemLinkLook &look = g_systemLinkLook;
+    _snprintf(g_systemLinkPlugin, sizeof(g_systemLinkPlugin), "%s", look.found);
+    g_systemLinkPlugin[sizeof(g_systemLinkPlugin) - 1] = '\0';
+    if (look.cut)
+    {
+        dprintf("[system link] the console stopped as Silta360 was loaded last time: turned off\n");
+        SetSettingsValue(SYSTEM_LINK_KEY, "off");
+        ForgetSystemLinkStart();
+        ShowShellToast(Tr(STR_SYSTEM_LINK_CUT), Tr(STR_SYSTEM_LINK_CUT_DETAIL), UI_TOAST_INFO);
+    }
+    else if (look.start && look.found[0] != '\0' && look.started == SYSTEM_LINK_STARTED)
+        g_systemLinkStartedAt = GetTickCount() | 1;
+}
+
+// The row's line: what it's for, or how it's going.
+static void SystemLinkHelp(char *out, size_t size)
+{
+    char plugin[MAX_TEXT_LENGTH];
+    const bool on = SystemLinkOn(plugin, sizeof(plugin));
+    StringId text = STR_SYSTEM_LINK_HELP;
+    SystemLinkStatus status;
+    if (g_systemLinkPlugin[0] == '\0')
+        text = STR_SYSTEM_LINK_GET_HELP;
+    else if (!DashLaunchLoaded())
+        text = STR_NEEDS_DASHLAUNCH;
+    else if (!SystemLinkRunning())
+        text = on ? STR_SYSTEM_LINK_STOPPED_HELP : STR_SYSTEM_LINK_HELP;
+    else if (!on)
+        text = STR_SYSTEM_LINK_ALREADY_HELP;
+    else if (GetSystemLinkStatus(&status))
+    {
+        // It goes online only for a room.
+        if (status.room[0] != '\0' && status.relaysUp == 0)
+            text = STR_SYSTEM_LINK_CONNECTING;
+        else if (status.room[0] != '\0')
+        {
+            TrFormat(out, size, STR_SYSTEM_LINK_IN_ROOM, status.room, TrNum(status.players));
+            out[size - 1] = '\0';
+            return;
+        }
+        else if (status.automatic)
+            text = status.noticeSeen ? STR_SYSTEM_LINK_READY : STR_SYSTEM_LINK_NOTICE_FIRST;
+        else
+            text = STR_SYSTEM_LINK_NO_ROOM;
+    }
+    _snprintf(out, size, "%s", Tr(text));
+    out[size - 1] = '\0';
+}
+
+// Silta360's own app, beside its plugin.
+static void OpenSystemLinkApp()
+{
+    const InstalledGame *app = SystemLinkApp(g_systemLinkPlugin);
+    if (app != NULL)
+    {
+        PlayApp(*app);
+        return;
+    }
+    // The Apps page hasn't been read yet, or has it under another name.
+    char path[MAX_TEXT_LENGTH];
+    const char *file = strrchr(g_systemLinkPlugin, '\\');
+    if (file == NULL || !ConfirmLeaving())
+        return;
+    _snprintf(path, sizeof(path), "%.*s\\default.xex", (int)(file - g_systemLinkPlugin), g_systemLinkPlugin);
+    path[sizeof(path) - 1] = '\0';
+    RenderLaunchFrame(Tr(STR_STARTING), SYSTEM_LINK_FOLDER, 0);
+    LaunchApp(path);
+    ShowMessageUI(Tr(STR_COULDNT_START_IT), SYSTEM_LINK_FOLDER, Tr(STR_THE_CONSOLES_LOADER_REFUSED_IT));
+}
+
+static void ToggleSystemLink()
+{
+    char plugin[MAX_TEXT_LENGTH];
+    if (SystemLinkOn(plugin, sizeof(plugin)))
+    {
+        if (!SetSettingsValue(SYSTEM_LINK_KEY, "off"))
+            ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+        else if (SystemLinkRunning())
+            ShowShellToast(Tr(STR_SYSTEM_LINK_OFF), Tr(STR_SYSTEM_LINK_OFF_DETAIL), UI_TOAST_INFO);
+        return;
+    }
+    const SystemLinkStart started = StartSystemLink(g_systemLinkPlugin);
+    if (started != SYSTEM_LINK_STARTED && started != SYSTEM_LINK_ALREADY)
+    {
+        ShowAlertUI(Tr(STR_SYSTEM_LINK),
+                    Tr(started == SYSTEM_LINK_NOVA            ? STR_SYSTEM_LINK_NOVA
+                       : started == SYSTEM_LINK_NO_DASHLAUNCH ? STR_GUIDE_HOME_NO_DASHLAUNCH
+                                                              : STR_SYSTEM_LINK_FAILED),
+                    NULL, NULL, NULL);
+        return;
+    }
+    if (started == SYSTEM_LINK_STARTED)
+        g_systemLinkStartedAt = GetTickCount() | 1;
+    if (!SetSettingsValue(SYSTEM_LINK_KEY, g_systemLinkPlugin))
+    {
+        ShowMessageUI(Tr(STR_NOT_SAVED), Tr(STR_SETTINGS_TXT_COULD_NOT_BE), NULL);
+        return;
+    }
+    // It reads its settings as it starts: a moment for what to say next.
+    SystemLinkStatus status;
+    const DWORD from = GetTickCount();
+    while (GetSystemLinkStatus(&status) && !status.automatic && status.room[0] == '\0' &&
+           GetTickCount() - from < 1000)
+        Sleep(50);
+    const bool publicUnsaid = status.automatic && !status.noticeSeen; // it says so itself too, in the game
+    if (status.room[0] != '\0' || (status.automatic && !publicUnsaid))
+    {
+        ShowShellToast(Tr(STR_SYSTEM_LINK_ON), Tr(STR_SYSTEM_LINK_READY), UI_TOAST_SUCCESS);
+        return;
+    }
+    const char *labels[2] = { Tr(STR_SYSTEM_LINK_OPEN), Tr(STR_NOT_NOW) };
+    if (ShowAlertButtonsUI(Tr(STR_SYSTEM_LINK_ON), Tr(publicUnsaid ? STR_SYSTEM_LINK_PUBLIC : STR_SYSTEM_LINK_MAKE_ROOM),
+                           NULL, labels, 2) == 0)
+        OpenSystemLinkApp();
+}
+
 static void ToggleGamesAsk()
 {
     if (!SetSettingsValue(GAMES_ASK_KEY, GamesAskOn() ? "off" : "yes"))
@@ -19556,6 +19780,7 @@ struct SettingsPage
     char helperHelp[160];
     char helperPc[64];
     char themeHelp[256];
+    char systemLinkHelp[320];
 
     // What the rows were made from - see SettingsPageOutdated.
     LONG updateStepShown;
@@ -20476,6 +20701,20 @@ static void BuildInGamePage(SettingsPage &page)
     AddSettingsSwitch(page, STR_GUIDE_LIVE, SETTINGS_ROW_GUIDE_LIVE, GuideLiveOn(),
                       dashLaunch ? Tr(STR_GUIDE_LIVE_HELP) : needs);
     AddSettingsChoice(page, STR_TRAINER_MENU, SETTINGS_ROW_TRAINER_MENU, dashLaunch ? Tr(STR_TRAINER_MENU_HELP) : needs);
+
+    AddSettingsHeading(page, STR_HEADING_SYSTEM_LINK);
+    SystemLinkHelp(page.systemLinkHelp, sizeof(page.systemLinkHelp));
+    if (g_systemLinkPlugin[0] == '\0')
+        AddSettingsRow(page, SETTINGS_CONTROL_BUTTON, Tr(STR_SYSTEM_LINK), SETTINGS_ROW_SYSTEM_LINK_GET,
+                       Tr(STR_SYSTEM_LINK_GET), page.systemLinkHelp);
+    else
+    {
+        char plugin[MAX_TEXT_LENGTH];
+        AddSettingsSwitch(page, STR_SYSTEM_LINK, SETTINGS_ROW_SYSTEM_LINK, SystemLinkOn(plugin, sizeof(plugin)),
+                          page.systemLinkHelp);
+        AddSettingsRow(page, SETTINGS_CONTROL_BUTTON, Tr(STR_SYSTEM_LINK_ROOMS), SETTINGS_ROW_SYSTEM_LINK_OPEN,
+                       Tr(STR_SYSTEM_LINK_OPEN), Tr(STR_SYSTEM_LINK_ROOMS_HELP));
+    }
 }
 
 static void BuildSettingsPage(SettingsPage &page, const Library &lib, const char *gamesPath)
@@ -20562,6 +20801,23 @@ static bool SettingsPageOutdated(const SettingsPage &page)
         const DWORD link = NetworkNow(&address);
         return link != page.linkShown || address != page.addressShown;
     }
+    if (page.section == SETTINGS_SECTION_IN_GAME)
+    {
+        // Silta360 getting online, or someone joining the room; or, while it
+        // isn't here, its download finishing.
+        static DWORD askedAt = 0, lookedAt = 0;
+        if (GetTickCount() - askedAt < 1000)
+            return false;
+        askedAt = GetTickCount();
+        if (g_systemLinkPlugin[0] == '\0' && GetTickCount() - lookedAt >= 5000)
+        {
+            lookedAt = GetTickCount();
+            AskForSystemLink(false);
+        }
+        char help[sizeof(page.systemLinkHelp)];
+        SystemLinkHelp(help, sizeof(help));
+        return strcmp(help, page.systemLinkHelp) != 0;
+    }
     if (page.section != SETTINGS_SECTION_DOWNLOADS)
         return false;
     char pcName[64];
@@ -20572,6 +20828,8 @@ static bool SettingsPageOutdated(const SettingsPage &page)
 // To a section, from its top.
 static void OpenSettingsSection(SettingsPage &page, int section, const Library &lib, const char *gamesPath)
 {
+    if (section == SETTINGS_SECTION_IN_GAME)
+        AskForSystemLink(false); // installed or deleted since it was last looked for
     page.section = section;
     page.count = 0; // the rows are another section's: nothing to keep the focus on
     page.focusRow = 0;
@@ -21220,6 +21478,9 @@ static SettingsOutcome RunSettingsRow(SettingsRow row, int arg, const char *labe
     case SETTINGS_ROW_GUIDE_TEMPS:  ToggleGuideTemps(); break;
     case SETTINGS_ROW_PLAY_TIME:    TogglePlayTime(); break;
     case SETTINGS_ROW_GUIDE_LIVE:   ToggleGuideLive(); break;
+    case SETTINGS_ROW_SYSTEM_LINK:  ToggleSystemLink(); break;
+    case SETTINGS_ROW_SYSTEM_LINK_GET: outcome.getSystemLink = true; break;
+    case SETTINGS_ROW_SYSTEM_LINK_OPEN: OpenSystemLinkApp(); break;
 
     default:                        PickSettingsChoice(row, label); break; // a value with a list
     }
@@ -26765,9 +27026,11 @@ static int HomebrewRowCount(int row)
 // The names behind every homebrew cover key: the Apps, Homebrew and Emulators
 // pages' items, by their names, and the catalog's and the featured ones', by
 // their folders - for the cover worker to search xboxunity for.
+static char g_featuredAppShown[MAX_TEXT_LENGTH] = ""; // OpenFeaturedApp's, by its folder
+
 static void NameHomebrewCovers()
 {
-    static const char *names[SHELF_COUNT * MAX_SHELF_ITEMS + HOMEBREW_ITEM_COUNT + FEATURED_HOMEBREW_MAX];
+    static const char *names[SHELF_COUNT * MAX_SHELF_ITEMS + HOMEBREW_ITEM_COUNT + FEATURED_HOMEBREW_MAX + 1];
     int named = 0;
     if (g_shelvesRead)
     {
@@ -26779,14 +27042,21 @@ static void NameHomebrewCovers()
         names[named++] = kHomebrewItems[i].folder;
     for (int i = 0; i < g_featuredHomebrewCount; ++i)
         names[named++] = g_featuredHomebrew[i].folder;
+    if (g_featuredAppShown[0] != '\0')
+        names[named++] = g_featuredAppShown;
     SetHomebrewCoverNames(names, named);
 
     // And which kind each shelf's are, for their banners.
     static const int kShelfBannerKinds[SHELF_COUNT] = { COVER_BANNER_KIND_APP, COVER_BANNER_KIND_HOMEBREW,
                                                         COVER_BANNER_KIND_EMULATOR, COVER_BANNER_KIND_PORT };
-    static unsigned long keys[SHELF_COUNT * MAX_SHELF_ITEMS + FEATURED_HOMEBREW_MAX];
-    static int kinds[SHELF_COUNT * MAX_SHELF_ITEMS + FEATURED_HOMEBREW_MAX];
+    static unsigned long keys[SHELF_COUNT * MAX_SHELF_ITEMS + FEATURED_HOMEBREW_MAX + 1];
+    static int kinds[SHELF_COUNT * MAX_SHELF_ITEMS + FEATURED_HOMEBREW_MAX + 1];
     int kept = 0;
+    if (g_featuredAppShown[0] != '\0')
+    {
+        keys[kept] = HomebrewCoverKey(g_featuredAppShown);
+        kinds[kept++] = COVER_BANNER_KIND_APP;
+    }
     for (int s = 0; s < SHELF_COUNT && g_shelvesRead; ++s)
     {
         for (int i = 0; i < g_shelves[s].count; ++i)
@@ -27203,6 +27473,27 @@ static const InstalledGame *ShelfCopyOf(int kind, const char *folder)
     for (int i = 0; i < shelf.count; ++i)
     {
         if (_strnicmp(shelf.items[i].packagePath, prefix, n) == 0)
+            return &shelf.items[i];
+    }
+    return NULL;
+}
+
+// Silta360 as the Apps page has it: the app in the same folder as plugin, or
+// with NULL the one in a folder of its name, wherever that is.
+static const InstalledGame *SystemLinkApp(const char *plugin)
+{
+    const Shelf &shelf = g_shelves[HOMEBREW_KIND_APP];
+    const size_t folder = plugin != NULL && strrchr(plugin, '\\') != NULL ? strrchr(plugin, '\\') + 1 - plugin : 0;
+    for (int i = 0; i < shelf.count; ++i)
+    {
+        const char *path = shelf.items[i].packagePath;
+        const char *file = strrchr(path, '\\');
+        if (file == NULL)
+            continue;
+        const size_t length = file + 1 - path;
+        const size_t name = sizeof("\\" SYSTEM_LINK_FOLDER "\\") - 1;
+        if (plugin != NULL ? length == folder && _strnicmp(path, plugin, length) == 0
+                           : length > name && _strnicmp(path + length - name, "\\" SYSTEM_LINK_FOLDER "\\", name) == 0)
             return &shelf.items[i];
     }
     return NULL;
@@ -27640,6 +27931,57 @@ static ItemPageResult ShowFeaturedEntry(Shell &shell, const FeaturedHomebrew &it
                                                                  : STR_HOMEBREW_ASKING_GITHUB);
     }
     return ShowHomebrewDetails(shell, shown);
+}
+
+// A featured app's page from anywhere else, by the folder it installs to.
+// Its release is asked for first, if it isn't known: B stops waiting.
+static void OpenFeaturedApp(Shell &shell, const char *folder)
+{
+    static FeaturedHomebrew all[FEATURED_HOMEBREW_MAX]; // too big for the stack
+    const FeaturedHomebrew *item = NULL;
+    bool left = false;
+    LookUpFeaturedHomebrew();
+    const DWORD from = GetTickCount();
+    bool waiting = false;
+    for (;;)
+    {
+        unsigned long changes = 0;
+        const int count = GetFeaturedHomebrew(all, FEATURED_HOMEBREW_MAX, &changes);
+        item = NULL;
+        for (int i = 0; i < count && item == NULL; ++i)
+        {
+            if (all[i].kind == HOMEBREW_KIND_APP && _stricmp(all[i].folder, folder) == 0)
+                item = &all[i];
+        }
+        const bool known = item != NULL && item->release != FEATURED_RELEASE_NOT_ASKED &&
+                           item->release != FEATURED_RELEASE_ASKING;
+        if (known || GetTickCount() - from > 15000)
+            break;
+        if (!waiting)
+            BeginProgressDialog();
+        waiting = true;
+        RenderProgressDialog(folder, Tr(STR_SYSTEM_LINK_ASKING), NULL, -1.0f, UI_BUTTON_B, TrW(STR_BUTTON_CANCEL));
+        if (PollUiInput().pressed & XINPUT_GAMEPAD_B)
+        {
+            left = true;
+            break;
+        }
+        PaceFrame();
+    }
+    if (waiting)
+        EndProgressDialog();
+    if (left)
+        return;
+    if (item == NULL)
+    {
+        ShowAlertUI(folder, Tr(STR_HOMEBREW_GITHUB_UNREACHABLE), NULL, NULL, NULL);
+        return;
+    }
+    // Its art goes by its name, which the Homebrew page gives - not opened yet.
+    _snprintf(g_featuredAppShown, sizeof(g_featuredAppShown), "%s", item->folder);
+    g_featuredAppShown[sizeof(g_featuredAppShown) - 1] = '\0';
+    NameHomebrewCovers();
+    ShowFeaturedEntry(shell, *item, ShelfCopyOf(item->kind, item->folder) != NULL, false);
 }
 
 static void ShowFeaturedHomebrew(Shell &shell, int index)
@@ -42261,6 +42603,7 @@ int main()
                     dlRest - dlFolders, partDisc - dlRest);
         UpdateDisc(shell, lib, gamesPath);
         LogSignInNotices();
+        PollSystemLink();
 
         const double partRefresh = ImageTimerMs();
         if (shell.page == SHELL_PAGE_SETTINGS && SettingsPageOutdated(shell.settings))
@@ -44032,6 +44375,8 @@ int main()
                     EnterPage(shell, SHELL_PAGE_HOME, false);
                     OpenHomeEdit();
                 }
+                if (changed.getSystemLink)
+                    OpenFeaturedApp(shell, SYSTEM_LINK_FOLDER);
                 if (changed.goHome)
                 {
                     shell.stale = true;

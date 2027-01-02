@@ -723,6 +723,23 @@ void OwnDataPath(const char *name, char *out, size_t outSize, bool device)
     out[outSize - 1] = '\0';
 }
 
+bool DevicePathOf(const char *path, char *out, size_t outSize)
+{
+    out[0] = '\0';
+    for (int i = 0; i < sizeof(kOwnDrives) / sizeof(kOwnDrives[0]); ++i)
+    {
+        const size_t len = strlen(kOwnDrives[i][1]);
+        if (_strnicmp(path, kOwnDrives[i][1], len) != 0 || path[len] != '\\')
+            continue;
+        if (strlen(kOwnDrives[i][2]) + strlen(path + len) + 1 > outSize)
+            return false;
+        _snprintf(out, outSize, "%s%s", kOwnDrives[i][2], path + len);
+        out[outSize - 1] = '\0';
+        return true;
+    }
+    return false;
+}
+
 bool OwnXexPath(char *out, size_t outSize)
 {
     if (!OwnModulePath(out, outSize))

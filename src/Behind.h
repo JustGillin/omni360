@@ -34,7 +34,8 @@ bool IsDone(const volatile long *done);
 bool FinishBehind(unsigned long ms);
 
 // Everything still on its way to a drive, before Omni360 ends: the library
-// kept for the next start, the queues, the log. Every way out calls it.
+// kept for the next start, the queues, the log; and that Silta360, if it was
+// just loaded, did no harm (SystemLink.h). Every way out calls it.
 void FinishWriting();
 
 #endif

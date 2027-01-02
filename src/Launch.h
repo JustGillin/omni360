@@ -132,6 +132,12 @@ void OwnDataFolder(char *out, size_t outSize, bool device);
 // A file in that folder, by name ("Omni360Guide.xex").
 void OwnDataPath(const char *name, char *out, size_t outSize, bool device);
 
+// The kernel's device path for one on the hard drive or a USB drive
+// ("Hdd1:\Apps\x.xex" is "\Device\Harddisk0\Partition1\Apps\x.xex"), as
+// StartSystemModule wants. False for any other drive, or when it's longer
+// than outSize.
+bool DevicePathOf(const char *path, char *out, size_t outSize);
+
 // The Guide plugin (GuidePlugin/), carried inside Omni360's XEX, written
 // beside Omni360's own files and loaded into the system through DashLaunch -
 // as Aurora loads its own - so it outlives Omni360 until the console is
