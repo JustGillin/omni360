@@ -41500,7 +41500,7 @@ int main()
     // X-Store, which this began as a fork of, is credited in the README's
     // Credits section - the modified-version notice AGPL-3.0 asks for.
     dprintf("Omni360 " CURRENT_VERSION "\n");
-    GoByKnownTitleId();
+    LogRunningTitle();
 
     // Whether opening the disc tray should leave the app running (see
     // xex.xml), and whether DashLaunch is loaded - the first thing to check

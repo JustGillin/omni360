@@ -75,11 +75,10 @@ DashLaunchSettingState DashLaunchSetting(const char *key);
 // running is the first question about a sign-in or a game that won't work.
 void LogLaunchPlugins();
 
-// The title ID Omni360 goes by while it runs, for consoles whose plugins keep
-// a list of the dashboards they know (issue #104; see Launch.cpp). Early, as
-// what it's for reads the ID whenever it likes.
-void GoByKnownTitleId();
-// With a sign-in notice: says in the log when a plugin has changed that ID.
+// Says in the log which title ID Omni360 runs as: a plugin that signs consoles
+// in to Xbox Live may have changed it (issue #104; see Launch.cpp).
+void LogRunningTitle();
+// With a sign-in notice: says so again when a plugin has changed it since.
 void LogTitleIdChanges();
 
 // Sets key = true under [Settings] in the first launch.ini DashLaunch reads -

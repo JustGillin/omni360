@@ -824,23 +824,22 @@ void LogLaunchPlugins()
 }
 
 // ---------------------------------------------------------------------------
-// The title ID Omni360 goes by
+// The title ID Omni360 runs as
 // ---------------------------------------------------------------------------
 //
 // The plugins that connect a modded console to Xbox Live look at which title
-// is running. XeXMenu, FreeStyle Dash, Aurora and DashLaunch are on a list in
-// them and pass for the Xbox Dashboard; a title they've never heard of, which
-// Omni360's FFFF0360 is, doesn't, and signing in fails with 80151912 until a
+// is running. XeXMenu, FreeStyle Dash and DashLaunch are on a list in them and
+// pass for the Xbox Dashboard; a title that isn't, as Omni360's FFFF0360
+// wasn't in January 2027, doesn't, and signing in fails with 80151912 until a
 // game starts (issue #104). Three public ones read the same way (XBLS,
 // LiveEmulation and UmbrellaLive, 2027-01-01): they stand in for the kernel's
 // RtlImageXexHeaderField and write the dashboard's ID over a listed one, in
 // the running title's own header.
 //
-// So while it runs, Omni360's header in memory has XeXMenu's ID, which is on
-// all three lists. The file on the drive keeps its own, which is what
-// DashLaunch, the library and the Guide plugin go by.
+// Omni360 keeps its own ID, for those lists to add. v0.51.0 took XeXMenu's in
+// memory once it ran, which wasn't enough to sign in. This only says in the
+// log which ID it runs as: FFFE07D1, the dashboard's, where a plugin knows it.
 
-#define KNOWN_TITLE_ID 0xFFFF0055UL // XeXMenu's
 #define XAM_GET_EXECUTION_ID 0x280
 #define KERNEL_IMAGE_XEX_HEADER_FIELD 299
 
@@ -894,24 +893,9 @@ static DWORD HeaderReader()
     return 0;
 }
 
-// A header's pages are marked read-only, which a modded console's kernel
-// doesn't hold anyone to; the plugins write here too. False on one that does.
-static bool SetTitleId(XEX_EXECUTION_ID *id, DWORD titleId)
-{
-    __try
-    {
-        *(volatile DWORD *)&id->TitleID = titleId;
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER)
-    {
-        return false;
-    }
-    return *(volatile DWORD *)&id->TitleID == titleId;
-}
-
 static DWORD g_titleIdSeen = 0;
 
-void GoByKnownTitleId()
+void LogRunningTitle()
 {
     // The system's function itself can be redirected too, which shows in how
     // it starts.
@@ -924,25 +908,14 @@ void GoByKnownTitleId()
             reader == (DWORD)own ? "the system" : "a plugin", (unsigned long)reader, (unsigned long)own,
             own != NULL ? (unsigned long)*(const DWORD *)own : 0UL);
 
-    XEX_EXECUTION_ID *id = RunningTitle();
+    const XEX_EXECUTION_ID *id = RunningTitle(); // asks the plugin, if there is one
     if (id == NULL)
     {
         dprintf("[sign-in] the running title's ID can't be read\n");
         return;
     }
     g_titleIdSeen = id->TitleID;
-    if (id->TitleID != OMNI360_TITLE_ID)
-        dprintf("[sign-in] already running as title %08lX\n", (unsigned long)id->TitleID);
-    else if (!SetTitleId(id, KNOWN_TITLE_ID))
-        dprintf("[sign-in] running as title %08lX: it can't be changed\n", (unsigned long)OMNI360_TITLE_ID);
-    else
-    {
-        g_titleIdSeen = KNOWN_TITLE_ID;
-        XEX_EXECUTION_ID *now = RunningTitle(); // asks the plugin, if there is one
-        dprintf("[sign-in] running as title %08lX\n", (unsigned long)(now != NULL ? now->TitleID : 0));
-        if (now != NULL)
-            g_titleIdSeen = now->TitleID;
-    }
+    dprintf("[sign-in] running as title %08lX\n", (unsigned long)g_titleIdSeen);
 }
 
 void LogTitleIdChanges()

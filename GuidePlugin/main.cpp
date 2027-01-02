@@ -1529,10 +1529,9 @@ static void NoteOmni360Path(HANDLE xam)
     GetTitleIdFn titleId = (GetTitleIdFn)XamExport(xam, XAM_GET_CURRENT_TITLE_ID);
     const DWORD id = titleId != NULL ? titleId() : 0;
     const PLDR_DATA_TABLE_ENTRY title = (XexExecutableModuleHandle != NULL) ? *XexExecutableModuleHandle : NULL;
-    // It goes by another ID once it's running, for plugins that sign consoles
-    // in to Xbox Live: XeXMenu's, which one may turn into the dashboard's.
-    // GoByKnownTitleId in Launch.cpp.
-    const bool omni360 = id == OMNI360_TITLE_ID || id == 0xFFFF0055 || id == 0xFFFE07D1;
+    // A plugin that signs consoles in to Xbox Live may have turned its ID into
+    // the dashboard's: "The title ID Omni360 runs as" in Launch.cpp.
+    const bool omni360 = id == OMNI360_TITLE_ID || id == 0xFFFE07D1;
     if (!omni360 || title == NULL || title->FullDllName.Buffer == NULL)
     {
         GuideLog("the running title is %08lX, not Omni360: Omni360 Home stays Xbox Home", id);
@@ -1912,7 +1911,7 @@ static DWORD PlayingTitle()
         return id;
     if (id == 0 || id == OMNI360_TITLE_ID || (id & 0xFFFF0000) == 0xFFFE0000 || // the console's own
         id == 0xF5D10000 || // Aurora and FSD
-        id == 0xFFFF0055 || // XeXMenu, and Omni360 once it runs (NoteOmni360Path)
+        id == 0xFFFF0055 || // XeXMenu, and Omni360 v0.51.0
         id == 0xFFFF011D)   // DashLaunch
         return 0;
     return id;
