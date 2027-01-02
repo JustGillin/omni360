@@ -41,7 +41,7 @@ There's a lot more, like trainers, system link over the internet and a phone app
 
 Stuck? The [Setup Guide](docs/Setup%20Guide.md) goes step by step.
 
-**Want it as your dashboard?** Choose **As my dashboard** in first setup, or turn on **Settings → System → Start Omni360 when the console turns on**. It needs DashLaunch. Keep Aurora or another file manager installed too, [on a button you can hold at startup](docs/Setup%20Guide.md#7-make-it-your-dashboard-optional), in case you ever need a way back in.
+**Want it as your dashboard?** Choose **As my dashboard** in first setup, or turn on **Settings → System → Start Omni360 when the console turns on**. It needs DashLaunch. Keep Aurora or another file manager installed too, [on a button you can hold at startup](docs/Setup%20Guide.md#5-make-it-your-dashboard-optional), in case you ever need a way back in.
 
 ## Screenshots
 
@@ -72,7 +72,7 @@ Get it for Windows, Mac or Linux from the [latest release](https://github.com/Ju
 - **Some features need DashLaunch**, such as starting with the console, time played and the Guide extras.
 - **Missing artwork or descriptions?** They come from Xbox Live's servers, which DashLaunch's `livestrong` setting blocks.
 
-[Known limitations](docs/known-limitations.md) has the full list. Check there and in [Troubleshooting](docs/Setup%20Guide.md#troubleshooting) before reporting a bug.
+[Known limitations](docs/known-limitations.md) has the full list. Check there and in [Troubleshooting](docs/guides/troubleshooting.md) before reporting a bug.
 
 ## Help out
 

@@ -1,6 +1,6 @@
 # Known limitations
 
-What Omni360 can't do yet, or does in a way that might surprise you. If something isn't working, try the Setup Guide's [Troubleshooting](Setup%20Guide.md#troubleshooting) too. If it's in neither, [open an issue](https://github.com/JustGillin/omni360/issues).
+What Omni360 can't do yet, or does in a way that might surprise you. If something isn't working, try [Troubleshooting](guides/troubleshooting.md) too. If it's in neither, [open an issue](https://github.com/JustGillin/omni360/issues).
 
 ## Downloads
 

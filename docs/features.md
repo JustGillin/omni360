@@ -1,6 +1,6 @@
 # Everything Omni360 does
 
-The full list, by where you'd meet it. The [README](../README.md) has the short version, and the [Setup Guide](Setup%20Guide.md) explains how to set each part up.
+The full list, by where you'd meet it. The [README](../README.md) has the short version, the [Setup Guide](Setup%20Guide.md) gets you started, and the guides linked from each part explain how to use it.
 
 **On this page:** [First setup](#first-setup) · [Home](#home) · [Themes, colours and sounds](#themes-colours-and-sounds) · [Covers and artwork](#covers-and-artwork) · [Your library](#your-library) · [The Store](#the-store) · [Xbox 360 games](#xbox-360-games) · [Original Xbox games](#original-xbox-games) · [Homebrew and ports](#homebrew-and-ports) · [Downloads](#downloads) · [Profiles and achievements](#profiles-and-achievements) · [While you play](#while-you-play) · [Files and drives](#files-and-drives) · [Phone and PC](#phone-and-pc) · [Languages and updates](#languages-and-updates)
 
@@ -27,7 +27,7 @@ Some features need DashLaunch running. They're marked **(DashLaunch)**.
   - tiles for favourite games, the Store's featured games, the disc in the drive, or your apps, with any of 1,500 icons or a picture of your own
   - widgets such as a clock, your downloads, or your profile with your avatar moving in it, up to four of each
   - pages beside and below the first, each with its own carousels. Click the right stick to zoom out and see them all.
-- **Use it as your dashboard (DashLaunch)**, with restart and turn off on **B**. See [Make it your dashboard](Setup%20Guide.md#7-make-it-your-dashboard-optional).
+- **Use it as your dashboard (DashLaunch)**, with restart and turn off on **B**. See [Make it your dashboard](Setup%20Guide.md#5-make-it-your-dashboard-optional).
 
 ## Themes, colours and sounds
 
@@ -37,6 +37,8 @@ Some features need DashLaunch running. They're marked **(DashLaunch)**.
 - **Three full sets of sounds**, Felt, Glass and Deep, from moving along a row to a download finishing.
 - **Background music**, if you want it: three tracks of Omni360's own, seven more to download, and any MP3s you add. Turn it on in **Settings → Customization → Background music**. It goes quiet when a game starts or you play music from the Guide.
 - **Startup animation**: the Omni360 logo forming, a terminal listing each step, a video of your own, and more.
+
+How to: [Startup animation, sounds and music](guides/startup-and-sound.md)
 
 ## Covers and artwork
 
@@ -48,6 +50,8 @@ Covers and wallpapers are found for you. To change one, press **Y** on a game, a
 - **Change background** and **Change logo** work the same way, with screenshots, fanart and Wallhaven's wallpapers to pick from.
 - **Change banner** picks the strip down the side of the cover from twenty-four, such as Platinum Hits, Kinect or a solid colour. **Settings → Customization → Box art banners** sets it for every game of a kind.
 - **Games that share a title ID**, like GTA IV and Episodes from Liberty City, each get their own.
+
+How to: [Covers and artwork](guides/covers.md)
 
 ## Your library
 
@@ -61,6 +65,8 @@ Covers and wallpapers are found for you. To change one, press **Y** on a game, a
 - **Move to default** in the **Y** menu moves a game to its folder from **Where new things go**, from any drive.
 - **Play or copy a disc.** Start a game from the disc, or install it to the hard drive. The tray opens when it's done.
 
+How to: [Your library](guides/library.md)
+
 ## The Store
 
 <img src="screenshots/store-popular.png" width="640" alt="The Store's Collections and Publishers rows">
@@ -69,6 +75,8 @@ Covers and wallpapers are found for you. To change one, press **Y** on a game, a
 - **A page for each game**, with its description, ratings, screenshots and artwork, mostly from Xbox Live's own catalogue.
 - **Versions** lets you pick another region or edition.
 - **Wishlist.** Press **Y** on a game's page to add it, for when you have room. **X** on the Store's front page opens the list.
+
+How to: [Installing from the Store](guides/store.md)
 
 ## Xbox 360 games
 
@@ -118,11 +126,15 @@ Covers and wallpapers are found for you. To change one, press **Y** on a game, a
 - **Who's playing today?** at start, if you want it: your profiles in a row, or one signed in for you. It's in **Settings → System → Sign in at start**. Thanks aRczi137!
 - **Switch profile** from your profile's page with **Y**, and give any profile a picture of its own.
 
+How to: [Profiles](guides/profiles.md)
+
 ## While you play
 
 - **In the Xbox Guide (DashLaunch)**: Omni360 Home in place of Xbox Home, plus the console's temperatures and the game's title ID and update number when there's room. A profile signed in to Xbox Live fills that tab with rows of its own. Both are in **Settings → In game**.
 - **Trainers (DashLaunch)**: cheats for playing offline, from the community pack on a game's page or your own Aurora trainers on a USB drive. **Back + RB** in the game turns them on and off. **Settings → In game → Trainer menu shortcut** changes the buttons.
 - **System Link online (DashLaunch)**: System Link games with friends over the internet, through jessenic's free [Silta360](https://github.com/Digiex/Silta360). Turn it on in **Settings → In game**. Your friends need it too.
+
+How to: [While you play](guides/in-game.md)
 
 ## Files and drives
 
@@ -132,7 +144,9 @@ Covers and wallpapers are found for you. To change one, press **Y** on a game, a
 - **USB drives.** A popup shows a drive's free space when you plug it in. exFAT and NTFS drives, which the console can't use on its own, can be read: copy files off them, install a game from an ISO, or pick a picture or font. You can't write to them or play games from them.
 - **Memory units** and built-in flash memory show up too, as `Mu0:`, `Mu1:` and `OnBoardMU:`.
 - **Storage** in Settings shows what fills each drive, and lists games and apps by size, name or how long since you played them.
-- **FTP** from a PC. See [Connecting over FTP](Setup%20Guide.md#connecting-over-ftp).
+- **FTP** from a PC. See [Connecting over FTP](guides/files-and-drives.md#connecting-over-ftp).
+
+How to: [Files and drives](guides/files-and-drives.md)
 
 ## Phone and PC
 

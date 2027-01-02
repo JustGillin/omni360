@@ -4,7 +4,16 @@
 
 - [Everything Omni360 does](features.md) - every feature, sorted by where you'd meet it.
 - [Known limitations](known-limitations.md) - what it can't do yet; check here before reporting a bug.
-- [Setup Guide](Setup%20Guide.md) - start-to-finish console setup, folders, and making Omni360 your dashboard.
+- [Setup Guide](Setup%20Guide.md) - from a modded console to your first game, and making Omni360 your dashboard.
+- Guides, one for each part of Omni360:
+  - [Your library](guides/library.md)
+  - [Installing from the Store](guides/store.md)
+  - [Covers and artwork](guides/covers.md)
+  - [Startup animation, sounds and music](guides/startup-and-sound.md)
+  - [While you play](guides/in-game.md)
+  - [Profiles](guides/profiles.md)
+  - [Files and drives](guides/files-and-drives.md)
+  - [Troubleshooting](guides/troubleshooting.md)
 - [PC helper](pc-helper.md) - setting up and using Omni360 Helper on Windows, Mac or Linux.
 - [Download speed](download-speed.md) - why the 360 downloads slower than a PC, with measurements, and when the PC helper helps.
 - [Making a theme](themes.md) - the theme folder and `theme.txt` (format 2), for theme creators.
