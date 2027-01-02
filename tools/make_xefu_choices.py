@@ -105,6 +105,7 @@ def clean_issues(text):
     t = re.sub(r"\[\[(?:[^|\]]*\|)?([^\]]*)\]\]", r"\1", t)   # [[page|text]]
     t = re.sub(r"\[https?://\S+\s+([^\]]*)\]", r"\1", t)       # [url text]
     t = re.sub(r"\[https?://\S+\]", "", t)
+    t = re.sub(r"https?://\S+", "", t)                        # a bare address: nothing to open it with
     t = re.sub(r"\{\{[^}]*\}\}", "", t)
     t = t.replace("'''", "").replace("''", "")
     t = re.sub(r"(?i)config[ -]?loader\s+", "", t)              # its config is part of Emulator 7 here
